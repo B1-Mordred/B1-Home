@@ -14,8 +14,9 @@ test -x /app/llama-server && test -r /models/model.gguf && test -r /models/proje
 case "$1" in
   gpu) command -v flock >/dev/null || exit 1
        exec 9<>/run/lock/b1-vram
-       layers=99 ;;
-  cpu) layers=0 ;;
+       layers=99
+       set -- --device CUDA0 ;;
+  cpu) layers=0; set -- ;;
   *) exit 1 ;;
 esac
 child=""
@@ -50,7 +51,7 @@ while :; do
   last=$ticket
   (cd /app && exec /app/llama-server -m /models/model.gguf --mmproj /models/projector.gguf --alias local-vision \
     --host /run/vision/model.sock --no-webui --no-warmup --no-cache-prompt --threads-http 3 $flags \
-    --parallel 1 --threads 4 --ctx-size 6144 --gpu-layers "$layers" --image-max-tokens 1024 --jinja) &
+    --parallel 1 --threads 4 --ctx-size 6144 --gpu-layers "$layers" "$@" --image-max-tokens 1024 --jinja) &
   child=$!
   echo "$ticket" > ready
   while test "$(lease 2>/dev/null || :)" = "$ticket"; do

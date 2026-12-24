@@ -13,6 +13,7 @@ flowchart TD
     K --> P["Aufgabenplaner"]
     P -->|Keine Werkzeuge| R
     W -->|Unix-Socket| U["Dokumente und Anwendungen"]
+    W -->|Geprüfte Bilder| QV["Qwen3-VL auf CUDA oder CPU"]
     W -.-> Z["GitHub nach Freigabe"]
     W -.-> M3["Mail, CalDAV und Home Assistant nach Freigabe"]
     T3["Terminalfreigabe auf B1"] -->|Einmalauftrag| W
@@ -33,6 +34,8 @@ flowchart TD
 Die `entry`-Instanz veröffentlicht nur die Oberfläche auf Loopback. Ihr einziger Anwendungsweg führt über einen Unix-Socket zum Webdienst. Die KI-Dienste liegen auf internen Compose-Netzen. Downloads laufen über kurzlebige Installationscontainer. Nur der optionale Modelladapter erhält eine Verbindung zum konfigurierten externen KI-Ziel. Der getrennte Recherchedienst teilt ein internes Netz mit der Oberfläche und erhält zusätzlich ein ausgehendes Netz. Er besitzt weder Modell- noch Login-Schlüssel, keinen Zugriff auf Notizen, Gedächtnis oder Skills und keinen Docker-Socket. Die Begrenzung auf lesende HTTPS-Abrufe setzt der Dienst selbst um. Sie ist keine separate Hardware-Firewall.
 
 Der [Arbeitsbereich](ARBEITSBEREICH.md) läuft auf B1 mit dem Ordner `.local/workspace` und dem zusätzlichen Dienst `studio`. Der Dienst verarbeitet Eingaben ohne Netzwerk und ohne Zugriff auf Projektordner, Zugangsdaten oder Datenbanken. Der Webdienst prüft Pfade und Freigaben. Der optional freigeschaltete GitHub-Dienst `forge` erhält einen eigenen Netzwerkzugang und ausschließlich seinen GitHub-Schlüssel. Der ebenfalls optionale Dienst `connect` erhält ausschließlich das freigegebene Profil für Mail, CalDAV oder Home Assistant. Siehe [Phase 12](PHASE-12.md). Mit `./b1 offline` starten die bereits installierten lokalen Dienste ohne die externen Adapter.
+
+Die [Bildverarbeitung](PHASE-13.md) nutzt den Dokumentendienst für die sichere Aufbereitung. Die Container `vision` und `vision-cuda` haben kein Netzwerk. Sie starten das Modell nur bei Bedarf. Der separate Bildpfad bleibt bei externer KI gesperrt.
 
 ## Suche
 
@@ -78,9 +81,9 @@ Für ein Update lokale Änderungen prüfen, `./b1 stop`, `git pull --ff-only`, `
 
 ## Offline-Import
 
-Bei gewöhnlichen Neustarts reicht `./b1 start`. Ein frischer Offline-Import setzt lokal bereitgestellte Docker-Images für genau diesen Stand voraus. Dazu gehören die gebauten Images `b1-home-web:3`, `b1-home-studio:3` und `b1-home-voice:1` sowie die per Digest referenzierten Images für Python, llama.cpp, Hermes und die passende Strata-Variante. Vorab prüfen, ob Docker die genauen Digests lokal auflösen kann. Das Installationsskript führt im Importmodus weder Pull noch Build aus.
+Bei gewöhnlichen Neustarts reicht `./b1 start`. Ein frischer Offline-Import setzt lokal bereitgestellte Docker-Images für genau diesen Stand voraus. Dazu gehören die gebauten Images `b1-home-web:3`, `b1-home-studio:3` und `b1-home-voice:1` sowie die per Digest referenzierten Images für Python, llama.cpp, Hermes und die passende Strata-Variante. Für die Bildanalyse mit CUDA kommt das in `stack.yaml` festgelegte `server-cuda`-Image hinzu. Bei `B1_VISION_GPU=off` genügt die CPU-Variante. Vorab prüfen, ob Docker die genauen Digests lokal auflösen kann. Das Installationsskript führt im Importmodus weder Pull noch Build aus.
 
-Lege die LFM3-Datei mit ihrem Originalnamen direkt in `.local/import`, beide GGUF-Dateien von Qwen4 mit ihrem jeweiligen Dateinamen in `.local/import/gpu` und die Sprachdateien mit den relativen Schlüsseln aus [voice.json](../config/voice.json) unter `.local/import/voice` ab. Für die lokale semantische Suche gehören `model_quantized.onnx` und `tokenizer.json` gemäß [embeddings.json](../config/embeddings.json) direkt nach `.local/import/embeddings/`. Der CPU-Import muss für die Gruppe 65532 im Container lesbar sein. Die private Projektwurzel `.local` bleibt auf dem Host für andere Benutzer gesperrt. `./b1 offline-import` startet ohne Recherchedienst. Setze `B1_WEB_ENABLED=false` in `.env`, wenn das so bleiben soll.
+Lege die LFM3-Datei mit ihrem Originalnamen direkt in `.local/import`, beide GGUF-Dateien von Qwen4 mit ihrem jeweiligen Dateinamen in `.local/import/gpu` und die Sprachdateien mit den relativen Schlüsseln aus [voice.json](../config/voice.json) unter `.local/import/voice` ab. Für die lokale semantische Suche gehören `model_quantized.onnx` und `tokenizer.json` gemäß [embeddings.json](../config/embeddings.json) direkt nach `.local/import/embeddings/`. Für Phase 13 sind `model.gguf` und `projector.gguf` nach [vision.json](../config/vision.json) unter `.local/import/vision/` erforderlich. Der CPU-Import muss für die Gruppe 65532 im Container lesbar sein. Die private Projektwurzel `.local` bleibt auf dem Host für andere Benutzer gesperrt. `./b1 offline-import` startet ohne Recherchedienst. Setze `B1_WEB_ENABLED=false` in `.env`, wenn das so bleiben soll.
 
 ## Fehler eingrenzen
 

@@ -418,7 +418,7 @@ class Vision:
                 self.ops.require(p,q)
                 after=await flows.worker(dict(pad["texts"],mode="desktop",events=step["events"]))
                 self.ops.require(p,q)
-                if (after["texts"]!=step["expected"] or after["image"]==pad["image"] or
+                if (after["texts"]!=step["expected"] or after["pixels"]==pad["pixels"] or
                         self.get(q,q["ref"],"pad") is not original):
                     raise ValueError("Keine bestätigte Änderung")
                 proof.append("Bild verändert und beide Fenstertexte geprüft.")

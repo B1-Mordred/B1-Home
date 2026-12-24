@@ -108,7 +108,15 @@ async def run(path):
         scan=await shelf.application("raster",json.dumps(dict(pdf=base64.b64encode(sample_pdf()).decode(),page=1)).encode())
         verified=await shelf.application("pixels",json.dumps(scan).encode())
         require("Orion" in verified["ocr"])
-        print("Phase 13 · PDF page to isolated pixels and local OCR OK",flush=True)
+        from . import visual_store
+        store.db.executescript(visual_store.SCHEMA)
+        store.db.create_function("vision_allowed",1,lambda p:int(p=="Demo"))
+        with store.db:
+            key=visual_store.save(store.db,"Demo",dict(verified,category="scan",caption="Projekt Orion"),"Notiz",1)
+        await visual_store.embed_batch(store.db)
+        require(store.db.execute("SELECT COUNT(vector) FROM frames").fetchone()[0]==1)
+        require(visual_store.detail(store.db,"Demo",key)["ocr"]==verified["ocr"])
+        print("Phase 13 · PDF page, isolated pixels, local OCR and E5 visual index OK",flush=True)
         result=await shelf.application("browser",
           b'<p>Orion</p><script>window.alert("unsafe")</script><a href="Test.html">Info</a>',"Orion")
         require(result["text"]=="Orion" and result["links"]==["Test.html"])

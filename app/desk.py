@@ -784,9 +784,10 @@ class Desk:
             raw=base64.b64decode(a["png"],validate=True)
             if not raw.startswith(b"\x89PNG\r\n\x1a\n") or len(raw)>2800000:
                 raise ValueError()
-            parts=(await shelf.application("ocr",raw))["parts"]
-            text="\n".join(r[1] for r in parts)[:4000]
-            return {"text":text,"label":"Texterkennung · flüchtig"}
+            frame=await operations.vision.sanitize(dict(image=a["png"]))
+            if frame["risk"]:
+                raise ValueError()
+            return {"text":frame["ocr"][:4000],"label":f"Texterkennung · flüchtig · {frame['masked']} geschwärzt"}
         if op=="context":
             text=cap(a["body"],4000)
             if shelf.SENSITIVE.search(text):

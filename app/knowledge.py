@@ -289,6 +289,8 @@ class Knowledge:
             p=memory.project(data["project"])
             if any(type(data.get(k)) is not bool for k in ("private","voiceMemory")):
                 raise ValueError()
+            if session.get("eyeSession") and getattr(self.front,"desk",None):
+                self.front.desk.ops.vision.stop(scope,session["eyeSession"])
             reset(session)
             session.update(project=p,private=data["private"],voiceMemory=data["voiceMemory"])
             return web.json_response(self.status(session))

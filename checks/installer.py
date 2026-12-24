@@ -229,6 +229,23 @@ echo 'WM_CLASS(STRING) = "mousepad", "Mousepad"'
         self.assertIn("--wait-timeout 120 web",log)
         self.assertIn("--wait-timeout 1800 strata",log)
 
+    def test_local_vision_starts_without_download_then_cpu_and_disabled(self):
+        log=self.invoke("install")
+        self.assertIn("fetch vision",log)
+        self.assertIn("--wait-timeout 35 vision-cuda",log)
+        self.assertIn("app.visioncheck",self.invoke("vision-check"))
+        log=self.invoke("offline")
+        for marker in (" pull "," fetch "," build "):
+            self.assertNotIn(marker,log)
+        self.assertIn("--wait-timeout 35 vision",log)
+        self.env["B1_VISION_GPU"]="off"
+        self.assertIn("stop vision-cuda",self.invoke("start"))
+        self.env["B1_VISION_ENABLED"]="false"
+        log=self.invoke("install")
+        self.assertNotIn("fetch vision",log)
+        self.assertIn("stop vision vision-cuda",log)
+        self.assertNotIn("app.visioncheck",self.invoke("vision-check",False))
+
     def test_isolated_search_disabled(self):
         self.env["B1_WEB_ENABLED"]="false"
         log=self.invoke("install")

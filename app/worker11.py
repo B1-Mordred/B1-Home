@@ -128,7 +128,13 @@ def desktop(q,root):
     proc=subprocess.run(["xvfb-run","-a","-s","-screen 0 1024x688x24 -nolisten tcp",
             "/usr/bin/python3","-I",str(Path(__file__).with_name("virtual.py")),str(root)],
             check=True,input=json.dumps(job).encode(),timeout=25,stdout=subprocess.PIPE)
-    return json.loads(proc.stdout)
+    # Compare visible pixel data, independently of scrot's PNG metadata.
+    import hashlib
+    from .pixels import load
+    result=json.loads(proc.stdout)
+    frame=load(result["image"])
+    result["pixels"]=hashlib.sha256(frame.tobytes()).hexdigest()
+    return result
 
 
 def work(q,root):

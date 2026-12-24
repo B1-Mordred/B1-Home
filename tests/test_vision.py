@@ -256,7 +256,7 @@ class VisionDesk(unittest.IsolatedAsyncioTestCase):
         self.grant(4)
         async def runner(job):
             editor=job["editor"]+("abc" if job["events"] else "")
-            return dict(texts=dict(editor=editor,notes=""),image="frame"+editor)
+            return dict(texts=dict(editor=editor,notes=""),image="frame"+editor,pixels="pixels"+editor)
         steps=[dict(op="append",text="abc",target="editor")]
         with patch("app.flows.worker",side_effect=runner):
             pad=await self.ask("eyePad")
@@ -274,6 +274,45 @@ class VisionDesk(unittest.IsolatedAsyncioTestCase):
                 await self.ask("eyeSteps",steps=[dict(op="host",target="editor",text="")],ref=ref)
             with self.assertRaises(ValueError):
                 await self.ask("eyeSteps",steps=[dict(steps[0],text="different")],ref=ref,auto=True,cap=3)
+
+    async def test_watch_budget_and_timeout(self):
+        ref=(await self.owner("eyeWatch"))["ref"]
+        clock=time.monotonic()
+        for i in range(12):
+            with patch("time.monotonic",return_value=clock+10*i):
+                response=await self.ask("eyeSample",ref=ref,image=RED)
+                self.assertEqual(response["stop"],i==11)
+        with self.assertRaises(KeyError):
+            await self.ask("eyeSample",ref=ref,image=RED)
+        r=await self.owner("eyeWatch")
+        with patch("time.monotonic",return_value=clock+181),self.assertRaises(ValueError):
+            await self.ask("eyeSample",ref=r["ref"],image=RED)
+
+    async def test_identical_pixels_never_confirm_an_action(self):
+        async def mock(job):
+            editor=job["editor"]+("abc" if job["events"] else "")
+            return dict(texts=dict(editor=editor,notes=""),image="metadata"+editor,pixels="same")
+        with patch("app.flows.worker",side_effect=mock):
+            pad=await self.ask("eyePad")
+            steps=[dict(op="append",text="abc",target="editor")]
+            with self.assertRaises(ValueError):
+                await self.act("eyeSteps",steps=steps,ref=pad["ref"])
+            self.assertEqual(self.eye.temps[pad["ref"]][3]["texts"]["editor"],"")
+
+    async def test_feedback_and_sensitive_paths_never_leak_to_log(self):
+        ref,result=await self.analyze()
+        await self.act("eyeSave",ref=ref,title="Privatfoto")
+        await self.act("eyeRate",review=result["review"],rating=1)
+        history=str(self.d.ops.history(self.p))
+        for value in ("Privatfoto","Dialog in Blau",ref,result["review"]):
+            self.assertNotIn(value,history)
+        with self.assertRaises(ValueError):
+            await self.ask("eyeSee",ref=ref,question="API-Key: secret")
+        with self.assertRaises(ValueError):
+            await self.ask("eyeWatch",auto=True,cap=4)
+        self.d.automation=False
+        with self.assertRaises(ValueError):
+            await self.ask("eyeWatch")
 
     async def test_forget_project(self):
         ref,r=await self.analyze()

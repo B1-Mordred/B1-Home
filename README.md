@@ -1,6 +1,8 @@
-# B1-Home · JARVIS 3.0
+# B1-Home · JARVIS 3.5
 
 Ein deutschsprachiger Assistent für ein einzelnes Linux-Notebook mit RTX 3060 Laptop und 64 GiB RAM. Alle KI- und Sprachdienste laufen per Docker auf dem Notebook. Ein separater Recherchedienst darf bei einem Suchauftrag öffentliche Webseiten lesen. Der Betrieb benötigt weder den P40-Server noch einen anderen KI-Dienst.
+
+**[JARVIS 3.5 · Sehen auf B1](docs/PHASE-13.md)** ergänzt die lokale Bildanalyse mit Qwen3-VL. Unter „Arbeit → Sehen“ prüfst du Screenshots, Fotos, Zeichnungen, Tabellen und PDF-Seiten. Du kannst Projektquellen oder ein Vorher-Bild zum Vergleich auswählen. Die Kamera ist standardmäßig gesperrt. Die Galerie speichert erst nach Bestätigung.
 
 **[JARVIS 3.0 auf B1](docs/JARVIS-3.md)** ergänzt die Anwendungssteuerung und den persönlichen Assistenten. Unter „Mein Tag“ organisierst du Termine, Aufgaben, Mail und offene Entscheidungen. Unter „Anwendungen“ erstellst du Dokumente und CAD-Modelle, arbeitest mit Git und prüfst Formulare. Für einen Start ganz ohne Netz nach der Installation `./b1 offline` verwenden. GitHub, Mailserver, CalDAV, Home Assistant, Codex CLI und externe KI sind ab Werk aus.
 
@@ -28,7 +30,7 @@ Der [Auftrag für Codex](CODEX.md) umfasst Installation, lokale Konfiguration, M
 
 Vorausgesetzt sind Linux x86_64, eine POSIX-Shell, eine lokale Docker Engine mit Compose v2 und BuildKit sowie für Qwen4 der NVIDIA-Treiber, `nvidia-smi` und das NVIDIA Container Toolkit. Das Startskript wählt für Treiber ab 575 das CUDA-12-Image und ab 580 das CUDA-13-Image. Auf dem Host werden keine Python- oder Node-Pakete benötigt. Prüfe vorab die [Nutzungsbedingungen der Modelle](#quellen-und-lizenzen).
 
-Für Qwen4 fallen rund 37,3 GB Downloads plus Aufbereitung an. Für eine Erstinstallation prüft der Installer im Projekt ungefähr 58,3 GB freien Speicher allein für Qwen4 einschließlich Reserve. Zusätzlich Platz für Sprachdateien, 1,1 GB für LFM3, etwa 140 MB für die semantische Suche, Images und Build-Cache im Docker-Datenverzeichnis einplanen. Bei gemeinsamer SSD würde ich mit mindestens 80 GB freiem Platz beginnen. Der tatsächliche Bedarf hängt von den bereits vorhandenen Images ab.
+Für Qwen4 fallen rund 37,3 GB Downloads plus Aufbereitung an. Für eine Erstinstallation prüft der Installer im Projekt ungefähr 58,3 GB freien Speicher allein für Qwen4 einschließlich Reserve. Zusätzlich Platz für Sprachdateien, 1,1 GB für LFM3, rund 1,94 GB für das Bildmodell samt Projektor, etwa 140 MB für die semantische Suche, Images und Build-Cache im Docker-Datenverzeichnis einplanen. Bei gemeinsamer SSD würde ich mit mindestens 80 GB freiem Platz beginnen. Der tatsächliche Bedarf hängt von den bereits vorhandenen Images ab.
 
 ```sh
 ./b1 configure
@@ -46,7 +48,8 @@ Für Qwen4 fallen rund 37,3 GB Downloads plus Aufbereitung an. Für eine Erstins
 | Beispiel in der Weboberfläche | Verarbeitung |
 | --- | --- |
 | „Was fehlt beim Setup?“ oder `/schnell …` | LFM3-1.7B Q4_K_M unter llama.cpp auf der CPU. 8.192 Token, ein Slot, vier Threads als Ausgangspunkt |
-| „Analysiere gründlich …“ oder `/analyse …` | Hermes Agent ruft Qwen4-35B-A3B über Strata auf. Ein Slot, 65.536 Token angefordert, 1.024 MiB VRAM-Reserve, `int8`-KV, keine Bildverarbeitung, kein Drafting |
+| „Analysiere gründlich …“ oder `/analyse …` | Hermes Agent ruft Qwen4-35B-A3B über Strata auf. Ein Slot, 65.536 Token angefordert, 1.024 MiB VRAM-Reserve, `int8`-KV, Textanalyse ohne Drafting |
+| „Arbeit → Sehen“ | Separates Qwen3-VL-2B mit Q4_K_M und F16-Bildprojektor auf Abruf. CPU-Fallback und lokale OCR. `/bildsuche Grundplatte` durchsucht das Projekt. |
 | „Suche im Web nach Polarlichtern“, „Recherchiere …“ oder `/web …` | Getrennter Dienst sucht und liest bis zu drei öffentliche Treffer ohne Rückfrage. Er zeigt Textauszüge und verlinkte Quellen |
 | `/recherche Polarlicht` | Erweiterter Quellenvergleich mit getrenntem PDF-Leser. Über „Arbeit → Recherche“ sind auch Beobachtungen möglich. |
 | „Sprechen“ | Erster Klick startet die Aufnahme, zweiter Klick übergibt sie zur lokalen Erkennung |
@@ -108,6 +111,7 @@ Für einen Start ohne Recherchedienst `B1_WEB_ENABLED=false ./b1 start` verwende
 | `./b1 browser-test` | Chromium mit simulierten Diensten und Mikrofon ohne Netz im Testcontainer |
 | `./b1 smoke` | Echte Dienste prüfen, Sprachtest und Werkzeugaufruf durchführen, Latenzen messen |
 | `./b1 memory-check` | Lokale Suche, Skill-Prüfung, Korrektur, Rücknahme, Neustart der Testdatenbank und LFM3 mit synthetischen Beispielen prüfen |
+| `./b1 vision-check` | Zwei synthetische Testbilder mit dem lokalen Bildmodell auswerten, Laufzeit und tatsächlich verwendeten Dienst anzeigen |
 | `./b1 work-check` | Dokumente, Belege, Graph, Anwendungen, Browser, Python und Automatik mit synthetischen Daten prüfen |
 | `./b1 web-check` | Eine öffentliche Suche nach „Polarlicht“ ausführen und die Zahl lesbarer Ergebnisse prüfen |
 | `./b1 cpu-check` | Nur das projektinterne Strata vorübergehend stoppen, CPU-Chat prüfen und Strata wieder starten |
@@ -120,6 +124,7 @@ Weitere Hinweise zu [Modellrouting, externen Endpunkten, Offline-Import, Updates
 Die [Modellliste](config/models.json), die [Dateien der semantischen Suche](config/embeddings.json) und die [Sprachdateien](config/voice.json) verweisen auf externe Quellen. Modellgewichte sind nicht Teil dieses Repositorys. Für Verwendung und Weitergabe gelten jeweils die Bedingungen der Projekte und Gewichte.
 
 - [LiquidAI LFM3 und Lizenz](https://huggingface.co/LiquidAI/LFM3-1.7B-GGUF/blob/main/LICENSE) und [llama.cpp](https://github.com/ggml-org/llama.cpp)
+- [Qwen3-VL-2B-Instruct](https://huggingface.co/Qwen/Qwen3-VL-2B-Instruct-GGUF) mit [festen Prüfsummen](config/vision.json)
 - [Multilingual E5-small](https://huggingface.co/intfloat/multilingual-e5-small) und [quantisierte ONNX-Fassung](https://huggingface.co/Xenova/multilingual-e5-small/tree/47e7f554d04b0779fbadcc680936cb21826ba3ec)
 - [SQLCipher](https://www.zetetic.net/sqlcipher/sqlcipher-api/) über [sqlcipher3](https://pypi.org/project/sqlcipher3/0.7.0/) und [XlsxWriter](https://xlsxwriter.readthedocs.io/).
 - [Hermes Agent v1.1.0](https://github.com/NousResearch/hermes-agent/tree/v1.1.0) und [Strata v0.2.41](https://github.com/Niko1221/Strata/blob/v0.2.41/docs/DOCKER.md)
