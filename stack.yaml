@@ -55,6 +55,9 @@ services:
     environment:
       <<: [*routing, *memory]
       B1_PORT: "${B1_PORT:-8787}"
+      B1_VISION_ENABLED: "${B1_VISION_ENABLED:-true}"
+      B1_VISION_GPU: "${B1_VISION_GPU:-auto}"
+      B1_VISION_CAMERA: "${B1_VISION_CAMERA:-false}"
       B1_WEB_ENABLED: "${B1_WEB_ENABLED:-true}"
       B1_GPU_IDLE_SECONDS: "${B1_GPU_IDLE_SECONDS:-900}"
       B1_BATTERY_SAVER: "${B1_BATTERY_SAVER:-true}"
@@ -82,6 +85,8 @@ services:
     volumes:
       - ./.local/keys/research:/run/b1/research:ro
       - ./.local/socket:/socket
+      - ./.local/vision/cpu:/vision/cpu
+      - ./.local/vision/gpu:/vision/gpu
       - ./.local/meter:/meter:ro
       - ./.local/state:/state
       - ./.local/vault/master:/run/b1/master:ro
@@ -119,6 +124,48 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+
+  vision:
+    <<: *cognitive
+    profiles: [eyes]
+    image: ghcr.io/ggml-org/llama.cpp:server-b13681@sha256:51eedc876589a6ac3f0d99b62aa37a538250801c3045e9fdf344cd3c3bdd63fe
+    init: true
+    entrypoint: ["/bin/sh", "/vision.sh", "cpu"]
+    mem_limit: 6g
+    pids_limit: 96
+    volumes:
+      - ./deploy/vision.sh:/vision.sh:ro
+      - ./.local/vision/cpu:/run/vision
+      - ./.local/assets/vision:/models:ro
+    healthcheck: &eyeHealth
+      test: ["CMD-SHELL", "test -e /tmp/vision-alive"]
+      interval: 3s
+      timeout: 3s
+      retries: 5
+
+  vision-cuda:
+    <<: *cognitive
+    profiles: [eyes-gpu]
+    image: ghcr.io/ggml-org/llama.cpp:server-cuda-b13681@sha256:c6ad467a2ce52c369a72e9f81140c0ebfd725b176f1351dfdb247d8d96d79f47
+    init: true
+    entrypoint: ["/bin/sh", "/vision.sh", "gpu"]
+    mem_limit: 6g
+    pids_limit: 128
+    environment:
+      B1_VRAM_RESERVE: "${B1_VRAM_RESERVE:-1024}"
+    volumes:
+      - ./deploy/vision.sh:/vision.sh:ro
+      - ./.local/vision/vram.lock:/run/lock/b1-vram
+      - ./.local/vision/gpu:/run/vision
+      - ./.local/assets/vision:/models:ro
+    healthcheck: *eyeHealth
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
 
   connect:
     <<: *runtime
@@ -286,6 +333,8 @@ services:
     volumes:
       - ./.local/keys/strata:/run/b1/strata:ro
       - ./deploy/gpu_idle.py:/gpu_idle.py:ro
+      - ./.local/vision/vram.lock:/run/lock/b1-vram:ro
+      - ./.local/vision/gpu:/vision-request:ro
       - ./.local/demand:/demand:ro
       - ./.local/meter:/meter
       - ./.local/strata:/data

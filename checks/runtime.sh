@@ -20,6 +20,10 @@ dc up -d --no-build --wait --wait-timeout 120 encoder skill-lab
 dc build studio
 dc up -d --no-build --wait --wait-timeout 100 studio
 ./b1 work-check
+dc run -T --rm --no-deps fetch vision
+dc up -d --no-build --wait --wait-timeout 35 vision
+dc exec -T web python -B -m app.visioncheck
+dc stop vision
 dc run -T --rm --no-deps fetch voice && dc up -d --no-build --wait --wait-timeout 180 voice || failed=1
 python3 -c 'import json; assert json.load(open(".local/progress/status.json"))["stage"] == "voice"' || failed=1
 dc up -d --wait --wait-timeout 200 hermes || failed=1

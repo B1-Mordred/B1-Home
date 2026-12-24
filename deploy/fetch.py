@@ -15,7 +15,7 @@ CONFIG = Path("/config")
 
 
 def catalog(group):
-    if group in ("voice","embeddings"):
+    if group in ("voice","embeddings","vision"):
         return json.loads((CONFIG / (group+".json")).read_text())
     if group!="gpu":
         raise ValueError("Gruppe unbekannt")
@@ -100,6 +100,9 @@ def prepare(group):
                    if p.is_file())) for k, i in items.items())
     reserve = 21_000_000_000 if group == "gpu" and not Path("/progress/packed").exists() else 1_000_000_000
     print(f"{group}: {free/1e9:.1f} GB frei, geplant {(need+reserve)/1e9:.1f} GB inkl. Reserve.")
+    if group=="vision":
+        need=sum(estimate for name,estimate in (("model.gguf",1_120_000_000),("projector.gguf",820_000_000))
+                 if not (root/name).is_file())
     if free < need + reserve:
         raise OSError("Zu wenig Platz für Modell und Aufbereitung")
     status = json.loads(STATE.read_text()) if STATE.exists() else {}

@@ -1,4 +1,5 @@
 """PID 2 inside the pinned Strata container. No host commands, Docker API, or network control."""
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -72,6 +73,17 @@ def shutdown(proc):
         raise
 
 
+LOCK=Path("/run/lock/b1-vram")
+VISION=Path("/vision-request/request")
+
+
+def wants_vision():
+    try:
+        return 0<=time.time()-VISION.stat().st_mtime<12
+    except OSError:
+        return False
+
+
 def supervise():
     signal.signal(signal.SIGTERM,stop)
     signal.signal(signal.SIGINT,stop)
@@ -79,6 +91,7 @@ def supervise():
     if idle and not 120<=idle<=86400:
         raise ValueError()
     mode="loading"
+    mutex=LOCK.open("rb") if LOCK.is_file() else None
     proc=None
     last=next_probe=0
     metrics={}
@@ -90,6 +103,13 @@ def supervise():
                 next_probe=now+8
             active=requested()
             if proc is None and (mode=="loading" or active):
+                if mutex:
+                    try:
+                        fcntl.flock(mutex,fcntl.LOCK_EX|fcntl.LOCK_NB)
+                    except BlockingIOError:
+                        publish("idle",metrics)
+                        time.sleep(1)
+                        continue
                 mode="loading"
                 publish(mode,metrics)
                 proc=subprocess.Popen(START)
@@ -106,16 +126,20 @@ def supervise():
                         pass
                 if active:
                     last=now
-                if mode=="ready" and idle and now-last>=(min(idle,180) if os.getenv("B1_BATTERY_SAVER","true")=="true" and battery() else idle) and not requested():
+                if mode=="ready" and idle and (wants_vision() or now-last>=(min(idle,180) if os.getenv("B1_BATTERY_SAVER","true")=="true" and battery() else idle)) and not requested():
                     publish("draining",metrics)
                     shutdown(proc)
                     mode="idle"
                     proc=None
+                    if mutex:
+                        fcntl.flock(mutex,fcntl.LOCK_UN)
             publish(mode,metrics)
             time.sleep(2 if mode!="loading" else 5)
     finally:
         if proc and proc.poll() is None:
             shutdown(proc)
+        if mutex:
+            mutex.close()
         publish("stopped",{})
     return 0
 
