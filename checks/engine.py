@@ -1,0 +1,38 @@
+"""CI only. Stand in for a GPU engine on a CPU-only runner, never an app fallback."""
+import json
+from aiohttp import web
+
+async def models(req):
+    return web.json_response({"object":"list","data":[{"id":"test-qwen","context_length":65536}]})
+
+
+async def reply(req):
+    data=await req.json()
+    names=[t["function"]["name"] for t in data.get("tools",[])]
+    print("B1 test inference: tools",names,"stream",data.get("stream"),flush=True)
+    ready=any(m["role"]=="tool" for m in data["messages"])
+    tool=next((x for x in names if x.endswith("b1_status")),None)
+    msg={"role":"assistant","content":"Status geprüft."}
+    reason="stop"
+    if tool and not ready:
+        reason="tool_calls"
+        msg={"role":"assistant","content":None,"tool_calls":[{"id":"call_b1","type":"function",
+             "function":{"name":tool,"arguments":"{}"}}]}
+    payload={"id":"chatcmpl-test","created":1,"model":"test-qwen","object":"chat.completion",
+             "usage":{"prompt_tokens":50,"completion_tokens":8,"total_tokens":58}}
+    choice={"index":0,"finish_reason":reason,"message":msg}
+    if not data.get("stream"):
+        return web.json_response({**payload,"choices":[choice]})
+    payload["object"]="chat.completion.chunk"
+    if tool and not ready:
+        msg["tool_calls"][0]["index"]=0
+    lines=[{**payload,"choices":[{"index":0,"finish_reason":None,"delta":msg}]},
+           {**payload,"choices":[{"index":0,"finish_reason":reason,"delta":{}}]}]
+    return web.Response(text="".join("data: "+json.dumps(x)+"\n\n" for x in lines)+"data: [DONE]\n\n",
+                        content_type="text/event-stream")
+
+
+app=web.Application()
+app.router.add_get("/v1/models",models)
+app.router.add_post("/v1/chat/completions",reply)
+web.run_app(app,port=8080,access_log=None)

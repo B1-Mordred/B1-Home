@@ -1,0 +1,10 @@
+services:
+  engine-test:
+    image: b1-home-web:1
+    entrypoint: [python, -B, /test/engine.py]
+    networks:
+      brain:
+        aliases: [strata]
+    volumes: [./checks:/test:ro]
+    read_only: true
+    cap_drop: [ALL]

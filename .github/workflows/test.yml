@@ -25,3 +25,6 @@ jobs:
         run: docker compose -f compose.yaml -f stack.yaml --profile voice build voice
       - name: Check text and recording UI with simulated services
         run: ./b1 browser-test
+      - name: Test real CPU chat, voice and Hermes with an isolated GPU test double
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        run: sh checks/runtime.sh
