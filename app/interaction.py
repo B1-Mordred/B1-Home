@@ -20,7 +20,7 @@ def desktop_job(q):
         job[name]=body
     for row in events:
         op=row["op"]
-        if op in ("window","focus") and row["window"] not in ("editor","notes"):
+        if op in ("window","focus","transfer") and row["window"] not in ("editor","notes"):
             raise ValueError()
         if op in ("window","click","drag"):
             x=personal.integer(row["x"],0,1023)
@@ -39,7 +39,7 @@ def desktop_job(q):
         elif op=="scroll":
             if type(row["up"])!=bool:
                 raise ValueError()
-        elif op!="focus":
+        elif op not in ("focus","transfer"):
             raise ValueError()
     return job
 

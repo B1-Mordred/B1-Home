@@ -15,6 +15,7 @@ def run(job,root):
     tk.Label(desk,text="B1    /    Eigener Desktop     •     Lokal und ohne Netzwerk",
              bg="#101c2c",fg="#72ead1",font=("DejaVu Sans",13,"bold")).pack(anchor="w",padx=20,pady=10)
     windows={}
+    transfers={}
     fields={}
     def focus(name):
         windows[name].lift()
@@ -36,7 +37,8 @@ def run(job,root):
             focus(b)
         bar=tk.Frame(win,bg="#385673")
         bar.pack(side="bottom",fill="x",padx=6,pady=4)
-        tk.Button(bar,text="Ins andere Fenster kopieren",command=copy).pack(side="left")
+        transfers[name]=tk.Button(bar,text="Ins andere Fenster kopieren",command=copy)
+        transfers[name].pack(side="left")
         tk.Button(bar,text="Alles markieren",command=lambda f=entry:f.tag_add("sel","1.0","end-1c")).pack(side="right")
         entry.pack(fill="both",expand=True,padx=3)
     desk.update()
@@ -51,6 +53,8 @@ def run(job,root):
             if op=="window":
                 windows[target].geometry("{w}x{h}+{x}+{y}".format(**step))
             focus(target)
+        if op=="transfer":
+            transfers[step["window"]].invoke()
         if op=="click":
             x("mousemove",step["x"],step["y"],"click",1)
         if op=="drag":

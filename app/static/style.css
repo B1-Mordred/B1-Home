@@ -115,3 +115,16 @@ article .hint{color:var(--muted);font-size:12px;margin:8px 0}
 #personal .row input[type=number]{max-width:7rem}
 #desk #outputTypes{padding:.75rem 0;gap:.8rem}
 #partsSource{display:block;margin:.55rem 0}
+
+#eyes .eyeBar{position:sticky;top:0;z-index:2;background:var(--panel);padding:8px 0}
+#eyes .eyeBar h2{margin:0 auto 0 0}
+#eyes #eyeCap{max-width:210px}
+#eyeStop{border-color:#e59089;color:#ffbeb6}
+#eyeLive{padding:10px 12px;color:#ffd9ac;background:#382b21;border-left:3px solid #ffbd72}
+#eyes canvas,#eyes img{display:block;max-width:100%;height:auto;margin:12px auto;border:1px solid var(--edge);border-radius:5px}
+#eyeCanvas{cursor:crosshair;touch-action:none}
+#eyes pre{max-height:46vh;overflow:auto}
+#eyes pre:empty{display:none}
+#eyeMatches .card button{margin:8px 5px 0 0}
+#eyes .card{margin:12px 0}
+#eyes input[type=file]{min-width:0}

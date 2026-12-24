@@ -1,0 +1,298 @@
+"use strict";
+window.visionUI=({panel,levels,sendAction,apply,action,bind,options,block,val,empty,run,project,interrupt})=>{
+  const canvas=$("eyeCanvas"),clean=$("eyeClean");
+  const text=(id,body)=>{$(id).textContent=body;};
+  const hide=(id,h=true)=>{$(id).hidden=h;};
+  const cap=()=>Number(val("eyeCap"));
+  const ask=(kind,p={})=>sendAction("operate",{kind,cap:cap(),...p});
+  const confirm=(kind,p,fn)=>apply(kind,{...p,cap:cap()},fn);
+  const copy=(source,dest)=>{
+    dest.width=source.width;dest.height=source.height;
+    dest.getContext("2d").drawImage(source,0,0);
+  };
+  const make=()=>document.createElement("canvas");
+  const check=mark=>{
+    if(mark!==epoch||!panel.open||$("eyes").hidden)throw new DOMException("Abbruch","AbortError");
+  };
+  let epoch=0,original=null,start=null,current=null,prior=null,review=null,profile=null,source="file",media=null;
+  let info={},ticket=null,timer=null,expiry=null,pad=null,back=null,queue=[],active=false;
+  options("eyeCap",[2,0,1,3,4].map(i=>[i,levels[i]]));
+  function render(s){
+    info=s.visual||{};
+    hide("eyeNav",!info.enabled);
+    hide("eyeCamera",!info.camera);
+    $("eyeAuthorize").disabled=!s.automation;
+    $("eyeAuto").disabled=!s.automation;
+    if(!info.enabled)return;
+    options("eyeKind",[["auto","Bildtyp automatisch"],...Object.entries(info.profiles)]);
+    options("eyeDoc",[["","Ohne Projektdokument"],...s.docs.map(r=>[r.id,r.name])]);
+    text("eyeState","Lokal auf B1 · "+info.count+" gespeicherte Bilder · "+info.embedded+" mit semantischem Index");
+  }
+  function stopTracks(){
+    const video=media;media=null;
+    clearTimeout(timer);clearTimeout(expiry);timer=expiry=null;
+    if(video){video.srcObject?.getTracks().forEach(t=>t.stop());video.srcObject=null;}
+    ticket=null;hide("eyeStart");hide("eyeLive");
+  }
+  function forgetOutput(){
+    current=null;review=profile=null;clean.width=clean.height=1;
+    hide("eyeReady");hide("eyeLearn");hide("eyeStorage");
+    empty("eyeOCR","eyeAnswer","eyeSkill","eyeInfo");$("eyeTitle").value="";
+    $("eyeStorage").open=false;
+  }
+  function reset(){
+    epoch++;
+    stopTracks();
+    if(active&&project()){
+      api("desk",{action:"endVision",project:project()}).catch(()=>{});
+    }
+    active=false;
+    forgetOutput();original=prior=start=pad=back=null;queue=[];
+    canvas.width=canvas.height=1;
+    hide("eyeRaw");hide("eyeStored");hide("eyeDesk");
+    $("eyeAfter").removeAttribute("src");$("eyeStored").removeAttribute("src");
+    empty("eyeDescription","eyeMatches","eyePairStatus","eyeQueue","eyeProof","eyeLive");
+    for(const input of $("eyes").querySelectorAll("input")){
+      if(input.type==="checkbox")input.checked=false;else input.value="";
+    }
+    for(const select of $("eyes").querySelectorAll("select"))select.selectedIndex=0;
+    for(const open of $("eyes").querySelectorAll("details"))open.open=false;
+  }
+  $("eyeStop").onclick=()=>{
+    interrupt();reset();
+    text("deskMessage","Bildverarbeitung gestoppt. Freigaben und flüchtige Bilder verworfen.");
+  };
+  window.addEventListener("pagehide",reset);
+  document.addEventListener("visibilitychange",()=>{
+    if(document.hidden&&media)$("eyeStop").click();
+  });
+  function place(node,kind,w,h){
+    if(w*h>14000000||Math.max(w,h)>8192||Math.min(w,h)<12)throw new Error("Bildgröße außerhalb der Grenzen.");
+    const scale=Math.min(1,2400/Math.max(w,h));
+    forgetOutput();source=kind;original=make();active=true;
+    original.width=Math.round(w*scale);original.height=Math.round(h*scale);
+    const ctx=original.getContext("2d");
+    ctx.fillStyle="white";ctx.fillRect(0,0,original.width,original.height);
+    ctx.drawImage(node,0,0,original.width,original.height);copy(original,canvas);
+    $("eyeBrush").value="mask";hide("eyeRaw",false);
+  }
+  async function loadBlob(blob,kind){
+    const mark=epoch;
+    const image=await createImageBitmap(blob);
+    try{check(mark);place(image,kind,image.width,image.height);}
+    finally{image.close();}
+  }
+  $("eyeFile").onchange=()=>{
+    const f=$("eyeFile").files[0];$("eyeFile").value="";
+    if(f)run(async()=>{
+      if(f.size>5242880||!["image/png","image/jpeg","image/webp"].includes(f.type))
+        throw new Error("Ein PNG-, JPEG- oder WebP-Bild bis 5 MiB auswählen.");
+      await loadBlob(f,"file");
+    });
+  };
+  function point(e){
+    const b=canvas.getBoundingClientRect();
+    return [Math.round(Math.max(0,Math.min(1,(e.clientX-b.left)/b.width))*canvas.width),
+            Math.round(Math.max(0,Math.min(1,(e.clientY-b.top)/b.height))*canvas.height)];
+  }
+  function rect(e){
+    const [x,y]=point(e);
+    return [Math.min(start.x,x),Math.min(start.y,y),Math.abs(start.x-x),Math.abs(start.y-y)];
+  }
+  canvas.onpointerdown=e=>{
+    if(!original||start||e.button!==0)return;
+    forgetOutput();
+    const [x,y]=point(e),saved=make();copy(canvas,saved);
+    start={x,y,saved,id:e.pointerId};
+    canvas.setPointerCapture(e.pointerId);
+  };
+  canvas.onpointermove=e=>{
+    if(start?.id!==e.pointerId)return;
+    const ctx=canvas.getContext("2d");ctx.drawImage(start.saved,0,0);
+    ctx.strokeStyle="#00d9bb";ctx.lineWidth=4;ctx.strokeRect(...rect(e));
+  };
+  canvas.onpointercancel=()=>{if(start)copy(start.saved,canvas);start=null;};
+  canvas.onpointerup=e=>{
+    if(start?.id!==e.pointerId)return;
+    const [x,y,w,h]=rect(e),saved=start.saved;start=null;
+    copy(saved,canvas);
+    if(w<3||h<3)return;
+    if(val("eyeBrush")==="crop"&&w>=12&&h>=12){
+      canvas.width=w;canvas.height=h;canvas.getContext("2d").drawImage(saved,-x,-y);
+      $("eyeBrush").value="mask";
+    }else{
+      const ctx=canvas.getContext("2d");ctx.fillStyle="black";ctx.fillRect(x,y,w,h);
+    }
+  };
+  bind("eyeRestore",()=>{forgetOutput();copy(original,canvas);});
+  function live(message){hide("eyeLive",false);text("eyeLive",message);}
+  async function capture(kind){
+    if(media)throw new Error("Die laufende Freigabe zuerst stoppen.");
+    const mark=epoch;
+    const stream=await (kind==="camera"?navigator.mediaDevices.getUserMedia({video:true,audio:false}):
+           navigator.mediaDevices.getDisplayMedia({video:true,audio:false}));
+    try{
+      check(mark);
+      const video=document.createElement("video");video.muted=true;video.playsInline=true;
+      media=video;video.srcObject=stream;
+      expiry=setTimeout(()=>$("eyeStop").click(),kind==="watch"?180000:15000);
+      stream.getVideoTracks()[0].onended=()=>{if(media===video)$("eyeStop").click();};
+      await video.play();check(mark);
+      if(kind==="watch")return video;
+      place(video,kind,video.videoWidth,video.videoHeight);
+    }finally{
+      if(kind!=="watch"||media?.srcObject!==stream){
+        stream.getTracks().forEach(t=>t.stop());
+        if(media?.srcObject===stream)stopTracks();
+      }
+    }
+  }
+  bind("eyeCamera",()=>capture("camera"));bind("eyeScreen",()=>capture("screen"));
+  function jpeg(node){
+    const data=node.toDataURL("image/jpeg",.92).split(",")[1];
+    if(!data||data.length>7000000)throw new Error("Bitte kleineren Ausschnitt wählen.");
+    return data;
+  }
+  async function drawClean(box){
+    const img=new Image(),mark=epoch,f=current;
+    img.src="data:image/jpeg;base64,"+f.image;
+    await img.decode();check(mark);
+    if(current!==f)return;
+    clean.width=f.width;clean.height=f.height;
+    const ctx=clean.getContext("2d");ctx.drawImage(img,0,0);
+    if(box){
+      ctx.strokeStyle="#e95c18";ctx.lineWidth=5;
+      ctx.strokeRect(box[0],box[1],box[2]-box[0],box[3]-box[1]);
+    }
+  }
+  bind("eyePreview",async()=>{
+    if(start||!original)throw new Error("Erst die Auswahl abschließen.");
+    forgetOutput();active=true;
+    current=await ask("eyeFrame",{image:jpeg(canvas),category:val("eyeKind"),source,dense:$("eyeDense").checked});
+    await drawClean();
+    text("eyeInfo",info.profiles[current.category]+" · "+current.masked+" automatisch geschwärzte Bereiche");
+    text("eyeOCR",current.ocr||"Kein Text erkannt.");
+    hide("eyeReady",false);
+    for(const id of ["eyeAnalyze","eyeSuggest","eyePair"])$(id).disabled=current.risk;
+    if(current.risk)text("eyeAnswer","Verdächtige Anweisung erkannt. Bild für das Modell gesperrt.");
+    $("eyeReady").scrollIntoView({block:"start"});
+  });
+  $("eyeKind").onchange=$("eyeDense").onchange=forgetOutput;
+  bind("eyePair",()=>{
+    prior=current.ref;text("eyePairStatus","Vorher-Bild vorgemerkt. Zweites Bild auswählen und prüfen.");
+  });
+  bind("eyeUnpair",()=>{prior=null;empty("eyePairStatus");});
+  async function analyze(kind){
+    if(prior===current.ref)throw new Error("Zweites Bild prüfen oder Vergleich lösen.");
+    const f=current;empty("eyeAnswer");hide("eyeLearn");hide("eyeStorage");
+    const result=await ask(kind,{ref:f.ref,before:prior,question:val("eyeQuestion"),doc:Number(val("eyeDoc")),
+      expected:val("eyeExpected"),target:val("eyeTarget")});
+    if(current!==f)return;
+    await drawClean(result.box);
+    const lines=[result.engine+" · Ergebnis prüfen",result.proof?.text,result.text,
+      result.source?"Projektquelle\n"+result.source:"",
+      kind==="eyeGuide"&&!result.box?"Kein eindeutiges Bedienelement markiert.":""];
+    text("eyeAnswer",lines.filter(Boolean).join("\n\n"));
+    hide("eyeStorage",result.risk);
+    profile=result.category;review=result.review;
+    hide("eyeLearn",!info.learning||result.risk);
+    skill(result.profile);
+    $("eyeAnswer").scrollIntoView({block:"nearest"});
+  }
+  bind("eyeAnalyze",()=>analyze("eyeSee"));bind("eyeSuggest",()=>analyze("eyeGuide"));
+  function skill(r){
+    text("eyeSkill","Strategie · "+r.label+" · Version "+r.version+" · Anpassung nur in diesem Projekt");
+    $("eyeYes").disabled=$("eyeNo").disabled=!review;$("eyeUndo").disabled=!r.version;
+  }
+  const voted=r=>{review=null;skill(r.profile);};
+  bind("eyeYes",()=>confirm("eyeRate",{review,rating:1},voted));
+  bind("eyeNo",()=>confirm("eyeRate",{review,rating:-1},voted));
+  bind("eyeUndo",()=>confirm("eyeUndo",{category:profile},voted));
+  bind("eyeSave",()=>confirm("eyeSave",{ref:current.ref,title:val("eyeTitle"),days:Number(val("eyeDays")||30)},
+    ()=>{hide("eyeStorage");$("eyeStorage").open=false;}));
+
+  async function search(near){
+    if(near&&!current)throw new Error("Zuerst ein Bild für den Vergleich prüfen.");
+    empty("eyeMatches","eyeDescription");hide("eyeStored");
+    const r=await ask("eyeFind",near?{ref:current.ref}:{term:val("eyeQuery")});
+    for(const entry of r.hits){
+      const id=entry.id;
+      const item=block($("eyeMatches"),entry.title,entry.method+" · bis "+new Date(entry.expires*1000).toLocaleDateString("de-DE"));
+      item.append(action("Anzeigen",async()=>{
+        const row=await ask("eyeOpen",{id});
+        $("eyeStored").src="data:image/jpeg;base64,"+row.image;hide("eyeStored",false);
+        text("eyeDescription",row.title+"\n\n"+row.caption+"\n\n"+row.ocr);
+        $("eyeStored").scrollIntoView({block:"nearest"});
+      }),action("Löschen",()=>confirm("eyeForget",{id},()=>reset())));
+    }
+    text("eyeDescription",r.text+(r.semantic?" · mit E5":""));
+  }
+  bind("eyeSearch",()=>search(false));bind("eyeSimilar",()=>search(true));
+  bind("eyeAuthorize",()=>{
+    if(media)throw new Error("Laufende Aufnahme zuerst stoppen.");
+    return confirm("eyeWatch",{term:val("eyeWatchTerm")},r=>{
+      active=true;ticket=r.ref;hide("eyeStart",false);
+      expiry=setTimeout(()=>$("eyeStop").click(),180000);
+    });
+  });
+  async function monitor(video,mark,key){
+    if(!media||mark!==epoch)return;
+    const frame=make(),scale=Math.min(1,1536/Math.max(video.videoWidth,video.videoHeight));
+    frame.width=Math.round(video.videoWidth*scale);frame.height=Math.round(video.videoHeight*scale);
+    frame.getContext("2d").drawImage(video,0,0,frame.width,frame.height);
+    try{
+      const data=await ask("eyeSample",{ref:key,image:jpeg(frame)});
+      check(mark);
+      if(data.stop){stopTracks();live("Beendet · "+data.text);return;}
+      live("Fensterfreigabe aktiv · "+data.text+" · noch bis zu "+data.remaining+" Prüfungen");
+      timer=setTimeout(()=>monitor(video,mark,key),11000);
+    }catch(e){
+      if(mark===epoch){stopTracks();live("Bildschirmprüfung beendet · "+e.message);}
+    }
+  }
+  bind("eyeStart",async()=>{
+    if(!ticket||media)throw new Error("Freigabe erneuern.");
+    hide("eyeStart");
+    const mark=epoch,key=ticket;
+    try{
+      const video=await capture("watch");check(mark);
+      live("Fensterfreigabe aktiv · lokale Prüfung");
+      await monitor(video,mark,key);
+    }catch(e){if(epoch===mark)stopTracks();throw e;}
+  });
+  function showQueue(){
+    text("eyeQueue",queue.map((r,i)=>(i+1)+". "+(r.target==="editor"?"Projekttext":"Notizen")+
+        (r.op==="copy"?" · Kopie aus anderem Fenster":" · "+r.text)).join("\n"));
+  }
+  function display(r){
+    pad=r;hide("eyeDesk",false);$("eyeAfter").src="data:image/png;base64,"+pad.image;
+    queue=[];showQueue();$("eyeBack").disabled=!back;
+  }
+  bind("eyeInit",async()=>{
+    active=true;
+    const r=await ask("eyePad",{editor:val("eyeSeed")});
+    back=null;display(r);empty("eyeProof");
+  });
+  bind("eyeAdd",()=>{
+    const op=val("eyeCommand"),arg=op==="copy"?"":val("eyeInput").trim();
+    if(queue.length>=6||op==="append"&&!/^[ -~]+$/.test(arg))throw new Error("Bis zu sechs Schritte und druckbare ASCII-Zeichen verwenden.");
+    queue.push({op,text:arg,target:val("eyeWindow")});$("eyeInput").value="";showQueue();
+  });
+  bind("eyeEmpty",()=>{queue=[];showQueue();});
+  bind("eyeRun",()=>{
+    if(!queue.length)throw new Error("Zuerst einen Schritt ergänzen.");
+    const auto=$("eyeAuto").checked;$("eyeAuto").checked=false;
+    return confirm("eyeSteps",{ref:pad.ref,steps:queue,auto},r=>{
+      back=pad;display(r);text("eyeProof",r.text);
+    });
+  });
+  bind("eyeBack",()=>{
+    const r=back;back=null;display(r);text("eyeProof","Ausgangsstand wiederhergestellt.");
+  });
+  bind("eyeInspect",async()=>{
+    const blob=new Blob([Uint8Array.from(atob(pad.image),s=>s.charCodeAt(0))],{type:"image/png"});
+    await loadBlob(blob,"desktop");
+    $("eyeKind").value="ui";$("eyeRaw").scrollIntoView({block:"start"});
+  });
+  return {render,reset};
+};

@@ -22,7 +22,7 @@ ROUTER = "http://router:8080/v1"
 HERMES = "http://hermes:8642"
 VOICE = "http://voice:8090"
 SEARCH = "http://research:8095"
-ASSETS = {"/": "index.html", "/style.css": "style.css", "/ui.js": "ui.js", "/companion.js":"companion.js", "/flows.js":"flows.js", "/jarvis.js":"jarvis.js", "/desk.js":"desk.js", "/mic.js": "mic.js"}
+ASSETS = {"/": "index.html", "/style.css": "style.css", "/ui.js": "ui.js", "/vision.js":"vision.js", "/companion.js":"companion.js", "/flows.js":"flows.js", "/jarvis.js":"jarvis.js", "/desk.js":"desk.js", "/mic.js": "mic.js"}
 HELP = ("Du bist JARVIS, der lokale deutschsprachige Assistent in B1-Home. "
         "Antworte auf Deutsch, möglichst kurz und konkret. Du hast keinen Systemzugriff. "
         "Erfinde keine Messungen, Befehle oder durchgeführten Aktionen. "
@@ -118,6 +118,8 @@ class Front:
         if self.sessions[sid]["busy"]:
             return fail(409, "Bitte zuerst die Antwort abbrechen.")
         obj = self.sessions.pop(sid)
+        if self.desk and obj.get("eyeSession"):
+            self.desk.ops.vision.stop(obj["project"],obj["eyeSession"])
         if self.mic[0] == sid:
             self.mic = ("", 0)
         if req.path == "/api/reset":
@@ -459,8 +461,9 @@ class Front:
         app.router.add_get("/api/status",self.status)
         app.router.add_get("/api/notes",self.notes)
         async def security(_, res):
+            camera="(self)" if self.desk and not self.remote and os.getenv("B1_VISION_CAMERA")=="true" and desk.enabled("B1_VISION_ENABLED") else "()"
             res.headers.update({"Cache-Control":"no-store", "X-Content-Type-Options":"nosniff",
-              "Referrer-Policy":"no-referrer", "X-DNS-Prefetch-Control":"off", "Permissions-Policy":"microphone=(self), camera=()",
+              "Referrer-Policy":"no-referrer", "X-DNS-Prefetch-Control":"off", "Permissions-Policy":"microphone=(self), display-capture=(self), camera="+camera,
               "Content-Security-Policy":"default-src 'self'; media-src 'self' blob:; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'"})
         app.on_response_prepare.append(security)
         async def close(_):

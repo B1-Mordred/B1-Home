@@ -22,7 +22,10 @@ dc up -d --no-build --wait --wait-timeout 100 studio
 ./b1 work-check
 dc run -T --rm --no-deps fetch vision
 dc up -d --no-build --wait --wait-timeout 35 vision
-dc exec -T web python -B -m app.visioncheck
+if ! dc exec -T -e B1_SYNTHETIC_PROBE=1 web python -B -m app.visioncheck; then
+  dc exec -T vision sh -c 'tail -100 /tmp/startup.log | cut -c1-240' || true
+  exit 1
+fi
 dc stop vision
 dc run -T --rm --no-deps fetch voice && dc up -d --no-build --wait --wait-timeout 180 voice || failed=1
 python3 -c 'import json; assert json.load(open(".local/progress/status.json"))["stage"] == "voice"' || failed=1

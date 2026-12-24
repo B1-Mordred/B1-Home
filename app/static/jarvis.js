@@ -2,7 +2,9 @@
 "use strict";
 window.jarvisUI=({panel,levels,sendAction,confirmAction,action,bind,options,block,download,reload,val,empty,show,run})=>{
   const labels={task:"Aufgabe",event:"Termin",decision:"Entscheidung",draft:"E-Mail-Entwurf",inbox:"Posteingang"};
-  const names={workHours:"Arbeitszeiten",events:"Kalender",reserve:"Fokuszeiten",dayPlan:"Tagesplan",slots:"Freie Zeiten",
+  const names={eyeFrame:"Bildvorschau",eyeSee:"Bildanalyse",eyeGuide:"Bildhinweis",eyeWatch:"Bildschirmfreigabe",
+    eyeSample:"Zustandsprüfung",eyePad:"Testdesktop",eyeSteps:"Visueller Prüflauf",eyeFind:"Bildersuche",eyeOpen:"Bild öffnen",
+    eyeSave:"Bild speichern",eyeForget:"Bild löschen",eyeRate:"Visueller Skill",eyeUndo:"Bewertung zurücknehmen",workHours:"Arbeitszeiten",events:"Kalender",reserve:"Fokuszeiten",dayPlan:"Tagesplan",slots:"Freie Zeiten",
     meeting:"Terminvorbereitung",risks:"Fristen",archive:"IMAP-Archiv",resetCursor:"Abrufstand zurücksetzen",letters:"Mailsuche",letter:"Mailtext",commitments:"Zusagen",
     dismissLead:"Vorschlag ausblenden",extract:"Aufgaben erkennen",importMail:"Archivimport",eraseLetter:"Archivnachricht löschen",
     clearArchive:"Archiv leeren",davScan:"Kalendervergleich",davBatch:"Kalenderimport",davApply:"Kalenderabgleich",homeStatus:"Gerätestatus",flow:"Ablauf",suggest:"Vorschlag",virtual:"Desktop",interactive:"Interaktion",designPart:"Baugruppe",delegate:"Entwicklung",acceptCode:"Codeentwurf",multiPR:"Mehrdateien-PR",history:"Protokoll",reviewResult:"Lokale Prüfung",result:"Rückgabe",card:"Eintrag",detail:"Eintrag anzeigen",purge:"Löschen",summary:"Übersicht",export:"Export",
@@ -272,5 +274,5 @@ window.jarvisUI=({panel,levels,sendAction,confirmAction,action,bind,options,bloc
     $("sendSearch").textContent="Öffentlich suchen";
     empty("handoffs","agendaText","agendaList","entryParent","actions","appPath","pageLinks","pageFields","entity","appOutput","morningState");
   }
-  return {render,reset,loadSteps:flow.load};
+  return {render,reset,apply,loadSteps:flow.load};
 };

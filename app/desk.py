@@ -69,7 +69,7 @@ class Desk:
             self.plan.executing[p][1].cancel()
         self.ops.revoked(p)
         self.shelf.drop(p)
-        for t in personal.TABLES+operations.companion.TABLES+("programs","plans","timers","alerts","journal","past","summaries","monitors","gaps","lessons"):
+        for t in personal.TABLES+operations.companion.TABLES+operations.vision.store.TABLES+("programs","plans","timers","alerts","journal","past","summaries","monitors","gaps","lessons"):
             self.db.execute(f"DELETE FROM {t} WHERE project=?",(p,))
         self.pending.pop(p,None)
 
@@ -144,6 +144,7 @@ class Desk:
                     await operations.dayplan.refresh(self.ops)
                     await self.shelf.embed_batch()
                     await operations.mailbox12.embed_batch(self.db)
+                    await operations.vision.store.embed_batch(self.db)
             except ERRORS:
                 self.error="Hintergrundprüfung oder Vektorsuche verzögert."
 
@@ -256,7 +257,7 @@ class Desk:
             monitors=rows("SELECT * FROM monitors WHERE project=? ORDER BY id DESC"),
             load=self.front.governor.view(),config=self.front.governor.config(),
             benchmarks=[dict(r) for r in self.db.execute("SELECT * FROM benchmarks ORDER BY created DESC LIMIT 8")],
-            policy=self.policy.view(p),organizer=self.ops.state(p),
+            policy=self.policy.view(p),organizer=self.ops.state(p),visual=self.ops.vision.state(p),
             facts=rows("SELECT id,body FROM items WHERE project=? AND kind<>'episode' ORDER BY created DESC LIMIT 200"),
             past=rows("SELECT slot,body,source,created,ended FROM past WHERE project=? ORDER BY ended DESC LIMIT 25"),
             shared=rows("""SELECT i.id,i.body,s.target FROM items i JOIN shared s ON i.id=s.item
@@ -723,6 +724,14 @@ class Desk:
     async def dispatch(self,p,s,a):
         op=a["action"]
         ident=a.get("id")
+        if op=="endVision":
+            session=s.pop("eyeSession",None)
+            if session:
+                self.ops.vision.stop(p,session)
+                pending=s.get("deskPending")
+                if pending and pending[3]=="operate" and pending[4]["kind"] in operations.vision.ALL:
+                    self.ops.discard(s,"Verworfen")
+            return {"text":"Bildverarbeitung gestoppt."}
         if op=="operate":
             return await self.ops.request(p,s,a)
         self.policy.check(p,op)
@@ -816,9 +825,9 @@ class Desk:
         data=await req.clone(client_max_size=12*1024*1024).json()
         if not isinstance(data,dict):
             raise ValueError()
-        if data.get("project")!=p or s["busy"] and data.get("action")!="halt":
+        if data.get("project")!=p or s["busy"] and data.get("action") not in ("halt","endVision"):
             return fail(409,"Projekt prüfen oder laufende Anfrage beenden.")
-        if data.get("action")=="halt":
+        if data.get("action") in ("halt","endVision"):
             return web.json_response(await self.dispatch(p,s,data))
         confirming=data.get("action")=="confirm" or (data.get("action")=="operate" and data.get("auto") is True)
         if confirming and p in self.issuing:
@@ -832,6 +841,9 @@ class Desk:
         try:
             return web.json_response(await self.dispatch(p,s,data))
         except ERRORS:
+            if isinstance(kind,str) and kind in operations.vision.ALL:
+                return fail(422,"Bildauftrag abgelehnt oder abgelaufen. Vorschau, Berechtigungen, Anmeldecode, "
+                                "Bildformat und lokalen Dienst prüfen.")
             if kind in ("davScan","davApply","davBatch"):
                 return fail(422,"Kalenderabgleich nicht bestätigt. Profil und Freigabe prüfen. "
                                 "Vor einer weiteren Änderung den Serverstand neu vergleichen.")

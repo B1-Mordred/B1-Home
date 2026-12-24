@@ -12,7 +12,7 @@ import secrets
 import shutil
 import time
 
-from . import companion, calendar12 as cal, dayplan, mailbox12, flows, interaction, assembly, authority, bridge, connections, craft, forge, personal, research, shelf, workspace
+from . import vision, companion, calendar12 as cal, dayplan, mailbox12, flows, interaction, assembly, authority, bridge, connections, craft, forge, personal, research, shelf, workspace
 from .personal import clean, integer
 
 CARD_TOOL={"event":"calendar","task":"tasks","decision":"tasks","draft":"mail","inbox":"mail"}
@@ -30,6 +30,10 @@ READ.update(companion.READ)
 DRAFT.update(companion.DRAFT)
 SECRET.update(companion.SECRET)
 ACTIONS.update(companion.TOOLS)
+ACTIONS.update(vision.ALL)
+READ.update(vision.READ)
+DRAFT.update(vision.DRAFT)
+SECRET.update(vision.SECRET)
 RETENTION=7*86400
 COMMAND=re.compile(r"^/(heute|aufgaben|termine|entscheidungen|post|vorbereiten)(?:\s+#?([0-9]{1,9}))?$",re.I)
 
@@ -69,6 +73,7 @@ class Operations:
         self.db=desk.db
         self.db.executescript(personal.SCHEMA)
         self.companion=companion.Companion(self)
+        self.vision=vision.Vision(self)
         self.running={}
         self.last=0
 
@@ -97,6 +102,7 @@ class Operations:
 
     def revoked(self,p):
         self.companion.drop(p)
+        self.vision.stop(p)
         for task in tuple(self.running.get(p,())):
             task.cancel()
         self.db.execute("DELETE FROM tickets WHERE project=? AND state IN ('pending','result')",(p,))
@@ -106,6 +112,8 @@ class Operations:
     def require(self,p,q):
         if self.d.front.remote:
             raise ValueError()
+        if q["kind"] in vision.ALL:
+            self.vision.check(p,q)
         for tool in q["tools"]:
             self.d.policy.require(p,tool,q["level"],q["cap"])
         if q["epoch"]!=self.d.policy.view(p)["epoch"]:
@@ -124,17 +132,22 @@ class Operations:
             raise ValueError()
         return json.loads(row[0]),row[1]
 
-    def intent(self,p,a):
+    def intent(self,p,a,s):
         k=a["kind"]
         if k not in ACTIONS:
             raise ValueError()
         n=0 if k in READ else 1 if k in DRAFT else 2
         auto=a.get("auto",False)
-        if type(auto)!=bool or auto and k not in PRODUCTS|{"flow","reserve"}:
+        if type(auto)!=bool or auto and k not in PRODUCTS|{"flow","reserve","eyeSteps"}:
             raise ValueError()
         tools=[TOOLS.get(k)]
         i=integer(a.get("id",0))
         extra={}
+        if k in vision.ALL:
+            if s.get("private") or s.get("project")!=p:
+                raise ValueError()
+            tools,n=vision.permissions(a,n)
+            extra["scope"]=(p,s.setdefault("eyeSession",secrets.token_urlsafe(24)),self.d.policy.view(p)["epoch"])
         if k in companion.TOOLS:
             tools,n=companion.permissions(a,n)
         if k in ("card","detail","export","purge","deliver"):
@@ -204,6 +217,8 @@ class Operations:
         k=q["kind"]
         if k in companion.TOOLS:
             return await self.companion.read(p,q,a)
+        if k in vision.ALL:
+            return await self.vision.perform(p,q,self.vision.read,a)
         if k=="suggest":
             if a.get("model") is True:
                 steps=await flows.model_steps(self.d,p,a["goal"],a.get("path",""),a.get("name",""),q["cap"])
@@ -409,6 +424,8 @@ class Operations:
         k=q["kind"]
         if k in companion.TOOLS:
             return await self.companion.prepare(p,q,a)
+        if k in vision.ALL:
+            return self.vision.prepare(p,q,a)
         if k=="flow":
             plan,preview=await asyncio.to_thread(flows.compile_plan,self.d.files,p,a["steps"])
             q["flow"]=plan
@@ -517,7 +534,7 @@ class Operations:
         self.discard(s,"Ersetzt")
         try:
             revision=self.d.revision.get(p,0)
-            q=self.intent(p,a)
+            q=self.intent(p,a,s)
             if k in READ|DRAFT:
                 result=await self.read(p,q,a)
                 self.require(p,q)
@@ -595,6 +612,8 @@ class Operations:
         k=q["kind"]
         if k in companion.TOOLS:
             return await self.companion.execute(p,q)
+        if k in vision.ALL:
+            return await self.vision.perform(p,q,self.vision.execute)
         i=q["id"]
         text="Erledigt."
         info=""
@@ -699,6 +718,7 @@ class Operations:
                              OR state='running' AND expires<=?""",(now,now-86400))
             self.db.execute("DELETE FROM delegations WHERE id NOT IN (SELECT id FROM tickets)")
         self.companion.tick(now)
+        self.vision.tick(now)
         if not self.d.automation or self.d.front.remote:
             return
         due=self.db.execute("""SELECT * FROM cards WHERE done=0 AND due>0 AND (notified=0 OR kind='event')

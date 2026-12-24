@@ -136,6 +136,13 @@ async def run(restart):
             await consent("operate",kind="revert",id=next(r["id"] for r in log if r["kind"]=="importMail" and r["reversible"]))
             assert not (await desk("operate",kind="letters",term="Zeichnung"))["hits"]
             print("Phase 12 · encrypted mailbox, owner preview and index rollback OK",flush=True)
+            testpad=await desk("operate",kind="eyePad",editor="Orion")
+            changed=await consent("operate",kind="eyeSteps",ref=testpad["ref"],
+                                  steps=[dict(op="copy",target="notes",text="")])
+            assert changed["texts"]["notes"]=="Orion" and changed["image"]!=testpad["image"]
+            assert changed["previous"]==testpad["ref"]
+            await desk("endVision")
+            print("Phase 13 · isolated graphical action and postcondition OK",flush=True)
             print("JARVIS 3 · controlled Office export, digest check, undo and one-use editor handoff OK",flush=True)
             response=await submit("chat",**task)
             first=await until(1)

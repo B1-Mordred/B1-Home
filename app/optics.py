@@ -63,7 +63,7 @@ async def serve(folder,payload):
                 await asyncio.sleep(.25)
             async with client.post("http://local/v1/chat/completions",json=payload,allow_redirects=False) as res:
                 if res.status!=200:
-                    raise ValueError()
+                    raise ValueError("Vision HTTP "+str(res.status))
                 result=await res.json()
             answer=result["choices"][0]["message"]["content"]
             if not isinstance(answer,str) or not answer.strip() or len(answer)>14000:
@@ -93,5 +93,7 @@ async def infer(images,task,limit=600):
                 async with asyncio.timeout(240):
                     return await serve(folder,payload),("CUDA" if mode=="gpu" else "CPU")
             except FAILED:
+                if mode=="cpu" and os.getenv("B1_SYNTHETIC_PROBE")=="1":
+                    raise
                 continue
         raise ValueError("Kein lokales Bildmodell erreichbar")

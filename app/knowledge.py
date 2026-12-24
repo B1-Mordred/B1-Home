@@ -45,7 +45,7 @@ async def embed(texts,kind):
 
 
 def reset(session):
-    for k in ("last","lastJob","activeSource","permit","rememberPending","deskPending","autoDocs"):
+    for k in ("last","lastJob","activeSource","permit","rememberPending","deskPending","autoDocs","eyeSession"):
         session.pop(k,None)
     session.update(history=[],summary=[],agent_id=secrets.token_hex(16))
 

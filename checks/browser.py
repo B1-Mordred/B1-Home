@@ -7,7 +7,8 @@ from aiohttp import web
 from playwright.async_api import async_playwright
 sys.path[:0]=['.','tests']
 from test_integration import Upstream,secret
-from app import router,web as ui,entry,voice
+from app import router,web as ui,entry,voice,vision,visioncheck,pixels
+import base64
 
 async def main():
     with patch.dict(os.environ, {'B1_PORT':'8787', 'B1_ENDPOINT_MODE':'local', 'B1_ALLOW_REMOTE':'false'}), tempfile.TemporaryDirectory() as d,patch.object(ui,'key',secret),patch.object(router,'key',secret),patch.object(voice,'key',secret):
@@ -106,6 +107,22 @@ async def main():
                             await page.click("#planDay")
                             await page.wait_for_selector('#daySummary:has-text("Regelbasiert")')
                             print("Phase 12 · browser recurrence, exclusions, drafts and day planner OK",flush=True)
+                            await page.click("#eyeNav")
+                            assert not await page.is_visible("#eyeCamera")
+                            with patch.object(pixels,"words",return_value=[]):
+                                synthetic=pixels.process(dict(image=visioncheck.tile((240,10,10))))
+                            with patch.object(vision,"sanitize",return_value=synthetic),patch.object(
+                                    vision.optics,"infer",return_value=("Rote Testfläche","CPU")):
+                                await page.set_input_files("#eyeFile",{"name":"Bild.png","mimeType":"image/png",
+                                    "buffer":base64.b64decode(visioncheck.tile((240,10,10)))})
+                                await page.wait_for_selector("#eyeRaw:visible")
+                                await page.click("#eyePreview")
+                                await page.wait_for_selector("#eyeReady:visible")
+                                await page.click("#eyeAnalyze")
+                                await page.wait_for_selector('#eyeAnswer:has-text("Rote Testfläche")')
+                                await page.click("#eyeStop")
+                                assert not await page.is_visible("#eyeReady")
+                            print("Phase 13 · browser mask preview, local result and stop OK",flush=True)
                             await page.click('[data-panel="tasks"]')
                             await page.fill("#goal","Berechne 17 * 6")
                             await page.click("#runGoal")

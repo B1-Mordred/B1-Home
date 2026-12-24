@@ -3,6 +3,13 @@
 set -eu
 umask 077
 cd /run/vision
+export HOME=/tmp
+unset LLAMA_ARG_HOST LLAMA_ARG_PORT
+flags=--log-disable
+if test "${B1_SYNTHETIC_PROBE:-0}" = 1; then
+  flags=
+  exec >/tmp/startup.log 2>&1
+fi
 test -x /app/llama-server && test -r /models/model.gguf && test -r /models/projector.gguf || exit 1
 case "$1" in
   gpu) command -v flock >/dev/null || exit 1
@@ -41,9 +48,9 @@ while :; do
     fi
   fi
   last=$ticket
-  /app/llama-server -m /models/model.gguf --mmproj /models/projector.gguf --alias local-vision \
-    --host /run/vision/model.sock --no-webui --no-warmup --no-cache-prompt --log-disable \
-    --parallel 1 --threads 4 --ctx-size 6144 --gpu-layers "$layers" --image-max-tokens 1024 --jinja &
+  (cd /app && exec /app/llama-server -m /models/model.gguf --mmproj /models/projector.gguf --alias local-vision \
+    --host /run/vision/model.sock --no-webui --no-warmup --no-cache-prompt --threads-http 3 $flags \
+    --parallel 1 --threads 4 --ctx-size 6144 --gpu-layers "$layers" --image-max-tokens 1024 --jinja) &
   child=$!
   echo "$ticket" > ready
   while test "$(lease 2>/dev/null || :)" = "$ticket"; do

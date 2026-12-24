@@ -95,7 +95,7 @@ def process(data):
         text=" ".join(v[4] for v in row)
         y=min(v[1] for v in row)
         end=max(v[3] for v in row)
-        if SECRET.search(text) or SECRET.search(text.replace(" ","")):
+        if SECRET.search(text) or re.search(r"(?i)(passwort|password|apikey|privatekey|secretkey|[\w.+-]+@[\w.-]+\.)",text.replace(" ","")):
             pad=max(10,end-y)
             redacted.append((max(0,y-pad),min(im.height-1,end+2*pad)))
         found.append(dict(text=text[:600],box=[min(v[0] for v in row),y,max(v[2] for v in row),end],

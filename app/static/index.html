@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <title>JARVIS · B1 Home</title><link rel="stylesheet" href="/style.css">
-  <script defer src="/ui.js"></script><script defer src="/flows.js"></script><script defer src="/companion.js"></script><script defer src="/jarvis.js"></script><script defer src="/desk.js"></script>
+  <script defer src="/ui.js"></script><script defer src="/flows.js"></script><script defer src="/companion.js"></script><script defer src="/vision.js"></script><script defer src="/jarvis.js"></script><script defer src="/desk.js"></script>
 </head>
 <body>
 <header><div class="brand"><b>B1</b> HOME</div><div class="tag" id="network">LOKAL</div><time id="clock"></time><button id="logout" hidden>Abmelden</button></header>
@@ -96,7 +96,7 @@
   <header class="bar"><div><small id="deskProject"></small><h1 id="deskTitle">Arbeitsbereich</h1></div>
     <button id="panic" title="Aktuelle Aufträge abbrechen und dieses Projekt auf Stufe 0 setzen">Projekt stoppen</button><button id="deskReload">Aktualisieren</button><button id="deskClose">Schließen</button></header>
   <nav aria-label="Arbeitsbereiche" id="deskNav">
-    <button data-panel="flows">Abläufe</button><button data-panel="personal">Mein Tag</button><button data-panel="apps">Anwendungen</button><button data-panel="activity">Protokoll</button>
+    <button data-panel="flows">Abläufe</button><button data-panel="personal">Mein Tag</button><button data-panel="eyes" id="eyeNav" hidden>Sehen</button><button data-panel="apps">Anwendungen</button><button data-panel="activity">Protokoll</button>
     <button data-panel="sources">Wissen</button><button data-panel="tasks">Aufträge</button>
     <button data-panel="tools">Werkzeuge</button><button data-panel="scripts">Python-Skills</button>
     <button data-panel="rules">Automatik</button><button data-panel="investigate">Recherche</button>
@@ -175,6 +175,76 @@
     <label class="toggle"><input type="checkbox" id="flowAuto">Diesen Ablauf ohne Rückfrage ausführen · nur für rücknehmbare Standardaktionen ab Stufe 3, für Kombinationen ab 4</label>
     <div class="row"><button id="executeFlow" class="primary">Vorschau öffnen</button><button id="stopFlow">Projekt stoppen</button></div>
     <pre id="flowOutput"></pre>
+  </section>
+  <section id="eyes" hidden>
+    <div class="row eyeBar"><h2>Sehen</h2><select id="eyeCap" aria-label="Autonomie für Bildauftrag"></select>
+      <button id="eyeStop">Bildverarbeitung stoppen</button></div>
+    <small id="eyeState"></small>
+    <div id="eyeLive" role="status" hidden></div>
+    <div class="card">
+      <strong>Bild auswählen</strong>
+      <div class="row"><input type="file" id="eyeFile" aria-label="Lokales Bild" accept="image/png,image/jpeg,image/webp">
+        <button id="eyeScreen">Einzelnen Screenshot aufnehmen</button><button id="eyeCamera" hidden>Kamerafoto aufnehmen</button></div>
+      <small>PNG, JPEG oder WebP bis 5 MiB. Einmalige Aufnahme ohne Ton. Das Original bleibt in dieser Ansicht.</small>
+      <div id="eyeRaw" hidden>
+        <div class="row"><select id="eyeBrush" aria-label="Bereich bearbeiten"><option value="mask">Schwärzen</option><option value="crop">Ausschnitt wählen</option></select>
+          <button id="eyeRestore">Original anzeigen</button>
+          <label class="toggle"><input id="eyeDense" type="checkbox"> Dichter Text</label></div>
+        <canvas id="eyeCanvas" aria-label="Mit der Maus oder dem Finger einen Bereich markieren"></canvas>
+        <small>Rechteck ziehen, um private Bereiche zu schwärzen oder einen Ausschnitt für Details zu wählen. Gesichter und QR-Codes selbst abdecken.</small>
+        <div class="row"><select id="eyeKind" aria-label="Bildtyp"></select><button id="eyePreview" class="primary">Text erkennen und Masken prüfen</button></div>
+      </div>
+    </div>
+    <div class="card" id="eyeReady" hidden>
+      <strong id="eyeInfo"></strong>
+      <p>Kontrolliere die Vorschau. Die Erkennung kann vertrauliche Inhalte übersehen. Nur dieses Bild wird zur lokalen Analyse übergeben.</p>
+      <canvas id="eyeClean" aria-label="Geprüfte Bildvorschau"></canvas>
+      <details><summary>Erkannter Text · ungeprüft</summary><pre id="eyeOCR"></pre></details>
+      <div class="row"><button id="eyePair">Als Vorher-Bild verwenden</button><button id="eyeUnpair">Vergleich lösen</button></div>
+      <small id="eyePairStatus"></small>
+      <label>Frage zum Bild<input id="eyeQuestion" maxlength="720" placeholder="Welche Maße sind eindeutig lesbar?"></label>
+      <label>Optionales Projektdokument für den Abgleich<select id="eyeDoc"></select></label>
+      <div class="row"><label>Gesuchtes Bedienelement<input id="eyeTarget" maxlength="100" placeholder="Weiter"></label>
+        <label>Erwarteter Text nach Änderung<input id="eyeExpected" maxlength="160" placeholder="Installation abgeschlossen"></label></div>
+      <div class="row"><button id="eyeAnalyze" class="primary">Lokal analysieren</button><button id="eyeSuggest">Bedienelement zeigen</button></div>
+      <pre id="eyeAnswer"></pre>
+      <div id="eyeLearn" hidden><small id="eyeSkill"></small>
+        <div class="row"><button id="eyeYes">Hilfreich</button><button id="eyeNo">Ungenau</button><button id="eyeUndo">Bewertung zurücknehmen</button></div>
+      </div>
+      <details id="eyeStorage" hidden><summary>Im Projekt speichern</summary>
+        <small>Bild, erkannter Text und Analyse werden verschlüsselt gespeichert. Ohne Bestätigung bleiben sie flüchtig.</small>
+        <div class="row"><label>Titel<input id="eyeTitle" maxlength="140"></label>
+          <label>Tage bis zur Löschung<input id="eyeDays" type="number" min="1" max="365" placeholder="30"></label>
+          <button id="eyeSave">Speichern prüfen</button></div>
+      </details>
+    </div>
+    <details id="eyeArchive"><summary>Visuelles Gedächtnis</summary>
+      <div class="row"><input id="eyeQuery" type="search" aria-label="Gespeicherte Bilder" maxlength="260" placeholder="Begriff oder Bedeutung">
+        <button id="eyeSearch">Suchen</button><button id="eyeSimilar">Ähnliches Bild suchen</button></div>
+      <small>Eine leere Suche zeigt die letzten Bilder. Die Ähnlichkeit vergleicht Farben und Anordnung.</small>
+      <div id="eyeMatches"></div><img id="eyeStored" alt="Gespeichertes Bild" hidden><pre id="eyeDescription"></pre>
+    </details>
+    <details><summary>Zeitlich begrenzte Bildschirmprüfung</summary>
+      <p>Wähle ein Fenster ohne private Inhalte. Bis zu zwölf Stichproben in drei Minuten. Lokale Hinweise zu Fehlern, Änderungen und gesuchtem Text. Keine Speicherung der Aufnahmen. Das Wechseln des Arbeitsbereichs beendet die Freigabe.</p>
+      <div class="row"><input id="eyeWatchTerm" placeholder="Optionaler Suchtext" aria-label="Suchtext für die Bildschirmprüfung" maxlength="80">
+        <button id="eyeAuthorize">Beobachtung freigeben</button><button id="eyeStart" hidden>Fenster wählen und starten</button></div>
+    </details>
+    <details id="eyeSandbox"><summary>Aktionen auf dem isolierten Desktop überprüfen</summary>
+      <p>Zwei lokale Testfenster. Jeder Schritt muss eine Bildänderung und den erwarteten Text in beiden Fenstern ergeben. Bei Fehler bleibt der Ausgangsstand erhalten.</p>
+      <div class="row"><input id="eyeSeed" aria-label="Projekttext" maxlength="800" placeholder="Projekttext"><button id="eyeInit">Testdesktop öffnen</button></div>
+      <div id="eyeDesk" hidden>
+        <img id="eyeAfter" alt="Isolierter Testdesktop">
+        <div class="row"><select id="eyeCommand" aria-label="Aktion"><option value="append">Text anfügen</option><option value="copy">Aus anderem Fenster kopieren</option></select>
+        <select id="eyeWindow" aria-label="Zielfenster"><option value="editor">Projekttext</option><option value="notes">Notizen</option></select>
+        <input id="eyeInput" maxlength="180" aria-label="Testtext" placeholder="ASCII-Text"><button id="eyeAdd">Schritt hinzufügen</button></div>
+        <pre id="eyeQueue"></pre>
+        <small>Ein Schritt ab Stufe 2 mit Vorschau. Direkte Ausführung ab Stufe 3, zwei bis sechs Schritte ab Stufe 4.</small>
+        <label class="toggle"><input type="checkbox" id="eyeAuto"> Gewählte Schritte direkt ausführen</label>
+        <div class="row"><button id="eyeRun">Prüflauf starten</button><button id="eyeEmpty">Schritte leeren</button>
+          <button id="eyeBack" disabled>Zurück zum Ausgangsstand</button><button id="eyeInspect">Aktuelles Bild analysieren</button></div>
+        <pre id="eyeProof"></pre>
+      </div>
+    </details>
   </section>
   <section id="personal" hidden>
     <h2>Mein Tag</h2>
