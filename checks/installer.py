@@ -73,6 +73,29 @@ case "$*" in *driver_version*) echo 580.22.1;; *) echo 6144;; esac
         self.assertIn("B1_IMPORT_ONLY=1",calls)
         self.assertNotIn("--wait-timeout 90 research",calls)
 
+    def test_memory_and_idle_review(self):
+        log=self.invoke("install")
+        self.assertLess(log.index("fetch embeddings"),log.index("--wait-timeout 120 encoder"))
+        self.assertIn("--wait-timeout 90 skill-lab",log)
+        self.assertIn("--wait-timeout 120 encoder",self.invoke("start"))
+        log=self.invoke("memory-check")
+        self.assertIn("app.memorycheck --benchmark",log)
+        self.assertIn("python -m app.review",log)
+        self.env["B1_SKILL_REVIEW"]="false"
+        self.assertNotIn("python -m app.review",self.invoke("memory-check"))
+        self.env["B1_SKILLS_ENABLED"]="false"
+        log=self.invoke("start")
+        self.assertIn("stop skill-lab",log)
+        self.assertIn("--wait-timeout 120 encoder",log)
+
+    def test_memory_disabled(self):
+        self.env["B1_MEMORY_ENABLED"]="false"
+        log=self.invoke("install")
+        self.assertIn("stop encoder skill-lab",log)
+        self.assertNotIn("fetch embeddings",log)
+        self.assertNotIn("--wait-timeout 90 skill-lab",log)
+        self.assertNotIn("app.memorycheck",self.invoke("memory-check",False))
+
     def test_isolated_search_disabled(self):
         self.env["B1_WEB_ENABLED"]="false"
         log=self.invoke("install")

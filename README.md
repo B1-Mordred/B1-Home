@@ -18,7 +18,7 @@ Der [Auftrag für Codex](CODEX.md) umfasst Installation, lokale Konfiguration, M
 
 Vorausgesetzt sind Linux x86_64, eine POSIX-Shell, eine lokale Docker Engine mit Compose v2 und BuildKit sowie für Qwen4 der NVIDIA-Treiber, `nvidia-smi` und das NVIDIA Container Toolkit. Das Startskript wählt für Treiber ab 575 das CUDA-12-Image und ab 580 das CUDA-13-Image. Auf dem Host werden keine Python- oder Node-Pakete benötigt. Prüfe vorab die [Nutzungsbedingungen der Modelle](#quellen-und-lizenzen).
 
-Für Qwen4 fallen rund 37,3 GB Downloads plus Aufbereitung an. Für eine Erstinstallation prüft der Installer im Projekt ungefähr 58,3 GB freien Speicher allein für Qwen4 einschließlich Reserve. Zusätzlich Platz für Sprachdateien, 1,1 GB für LFM3, Images und Build-Cache im Docker-Datenverzeichnis einplanen. Bei gemeinsamer SSD würde ich mit mindestens 80 GB freiem Platz beginnen. Der tatsächliche Bedarf hängt von den bereits vorhandenen Images ab.
+Für Qwen4 fallen rund 37,3 GB Downloads plus Aufbereitung an. Für eine Erstinstallation prüft der Installer im Projekt ungefähr 58,3 GB freien Speicher allein für Qwen4 einschließlich Reserve. Zusätzlich Platz für Sprachdateien, 1,1 GB für LFM3, etwa 140 MB für die semantische Suche, Images und Build-Cache im Docker-Datenverzeichnis einplanen. Bei gemeinsamer SSD würde ich mit mindestens 80 GB freiem Platz beginnen. Der tatsächliche Bedarf hängt von den bereits vorhandenen Images ab.
 
 ```sh
 ./b1 configure
@@ -40,11 +40,20 @@ Für Qwen4 fallen rund 37,3 GB Downloads plus Aufbereitung an. Für eine Erstins
 | „Suche im Web nach Polarlichtern“, „Recherchiere …“ oder `/web …` | Getrennter Dienst sucht und liest bis zu drei öffentliche Treffer ohne Rückfrage. Er zeigt Textauszüge und verlinkte Quellen |
 | „Sprechen“ | Erster Klick startet die Aufnahme, zweiter Klick übergibt sie zur lokalen Erkennung |
 | „Hey Jarvis“ | In den Audioeinstellungen aktivieren und das Mikrofon freigeben. Nach dem Aktivierungswort kurz pausieren und sprechen |
+| [„Gedächtnis & Skills“](docs/GEDAECHTNIS.md) | Projekt wählen, privat sprechen, frühere Gespräche und Fakten suchen, gelernte Abläufe anzeigen, pausieren oder zurücksetzen |
 | „Notizen und Erinnerungen“ | Schreiben und Löschen erfordern eine Bestätigung in der Oberfläche. Erinnerungen erscheinen im geöffneten Tab |
 
 Im Modus **Automatisch** lösen ausdrückliche Suchaufträge die Webrecherche aus. Eine normale Unterhaltungsfrage bleibt lokal. Im Modus **Web** wird jede Eingabe als Suchanfrage behandelt. Der Kurzchat läuft auch bei ausgefallener Analyse. Die Oberfläche zeigt nicht verfügbare Routen an. Ein automatischer Wechsel zu einem fremden Modell findet nicht statt.
 
 Audio verwendet openWakeWord, faster-whisper Small mit deutscher Erkennung und Piper mit der Stimme Thorsten. Das Mikrofon bleibt anfangs aus. Browser können Hintergrundtabs pausieren. Während der Wiedergabe pausiert die Erkennung. `./b1 listener-on` startet bei Bedarf den separaten Linux-ALSA-Container mit Zugriff auf die gewählten ALSA-Steuer- und PCM-Geräte, `./b1 listener-off` beendet ihn. Prüfe zuvor die Geräte in `.env`. Browser und Hintergrunddienst sollten nicht gleichzeitig aufnehmen. Aufgezeichnete Sprache wird nicht als Datei gespeichert.
+
+## Gedächtnis und Lernen
+
+**Das lokale Gedächtnis ist beim ersten Start aktiv.** Die angemeldete Oberfläche speichert geeignete getippte Fragen und Antwortauszüge standardmäßig 90 Tage. Fakten, Präferenzen, Entscheidungen und Skills bleiben bis zur Änderung oder Löschung. Die Datenbank und Sicherungen auf B1 sind unverschlüsselt. Wähle vor einer vertraulichen Frage „Privates Gespräch“ oder schalte den Langzeitspeicher in `.env` mit `B1_MEMORY_ENABLED=false` ab. Für Spracheingaben im Browser ist eine gesonderte Freigabe nötig.
+
+Kurzchat und Analyse teilen sich den Projektkontext. Die Suche kombiniert SQLite-Volltextsuche und mehrsprachige Vektoren auf der CPU. Bei geeigneten Aufgaben lernt JARVIS im Leerlauf neue Abläufe. Über „Hilfreich“ und „Verbessern“ gibst du Rückmeldung. Nur geprüfte Folgen fest vorgegebener Schritte können aktiv werden. Sie verleihen keine zusätzlichen Rechte. Die [Anleitung mit Beispiel, Grenzen und Datenschutz](docs/GEDAECHTNIS.md) beschreibt Rücknahmen, Aufbewahrung und Löschung.
+
+Beim Update auf diese Version `./b1 install` ausführen. Die neuen Container und Modelldateien werden bei einem reinen Neustart nicht installiert.
 
 ## Websuche und Sicherheit
 
@@ -52,7 +61,7 @@ Die Standardeinstellung ist `B1_WEB_ENABLED=true`. Diese Freigabe gilt für lese
 
 - Ohne Schlüssel wird die HTML-Suche von DuckDuckGo verwendet. Ist sie blockiert oder liefert sie keine Treffer, folgt die deutsche Wikipedia. Beide können Zugriffe begrenzen. Mit einem eigenen Schlüssel in `.local/keys/search-token` wird ausschließlich die Brave Search API für die Suche verwendet. Nach einer Änderung des Schlüssels den Recherchedienst neu erstellen, siehe [Betrieb](docs/BETRIEB.md).
 - Der Lesedienst prüft HTTPS, Port 443 und jede DNS-Antwort einschließlich der Weiterleitungen. Er erlaubt öffentliche IPv4-Ziele und begrenzt Abrufzeit, Größe, Anzahl und Datentyp. Er führt keine Seitenprogramme aus. Webseiten mit Anmeldung, JavaScript-Pflicht oder Zugriffssperren können ausfallen.
-- Quellen bleiben **ungeprüfte Daten**. Die Auswahl der Textstellen erfolgt lokal anhand des Suchbegriffs. Kein Webtext gelangt automatisch in Modellverlauf, Hermes, Werkzeugaufrufe, Notizen oder die Sprachausgabe. Die Sprachausgabe meldet die Anzahl der Quellen. Die Oberfläche rendert Auszüge als Text. Ein vom Benutzer geöffneter Quellenlink verlässt den geschützten Leser.
+- Quellen bleiben **ungeprüfte Daten**. Die Auswahl der Textstellen erfolgt lokal anhand des Suchbegriffs. Kein Webtext gelangt automatisch in Modellverlauf, Hermes, Werkzeugaufrufe, Notizen, Gedächtnis, Skills oder die Sprachausgabe. Die Sprachausgabe meldet die Anzahl der Quellen. Die Oberfläche rendert Auszüge als Text. Ein vom Benutzer geöffneter Quellenlink verlässt den geschützten Leser.
 - Suchaufträge stammen aus der angemeldeten Oberfläche oder dem aktivierten Sprachkanal. Das Aktivierungswort identifiziert keine Person. Schalte es bei fremden Schallquellen aus. Irreführende Inhalte und absichtlich manipulierte Seiten bleiben möglich. Öffne Links und übernimm Empfehlungen mit Bedacht.
 
 Für einen Start ohne Recherchedienst `B1_WEB_ENABLED=false ./b1 start` verwenden. Dauerhaft lässt sich dies in `.env` setzen. Ohne Internet funktionieren die lokalen Funktionen mit bereits installierten Dateien weiter.
@@ -66,17 +75,19 @@ Für einen Start ohne Recherchedienst `B1_WEB_ENABLED=false ./b1 start` verwende
 | `./b1 test` | Automatisierte Tests im Container mit lokalen Testdaten |
 | `./b1 browser-test` | Chromium mit simulierten Diensten und Mikrofon ohne Netz im Testcontainer |
 | `./b1 smoke` | Echte Dienste prüfen, Sprachtest und Werkzeugaufruf durchführen, Latenzen messen |
+| `./b1 memory-check` | Lokale Suche, Skill-Prüfung, Korrektur, Rücknahme, Neustart der Testdatenbank und LFM3 mit synthetischen Beispielen prüfen |
 | `./b1 web-check` | Eine öffentliche Suche nach „Polarlicht“ ausführen und die Zahl lesbarer Ergebnisse prüfen |
 | `./b1 cpu-check` | Nur das projektinterne Strata vorübergehend stoppen, CPU-Chat prüfen und Strata wieder starten |
-| `./b1 backup`, `./b1 restore ID` | Lokale Einstellungen, Zugangsdaten und Notizen sichern oder wiederherstellen |
+| `./b1 backup`, `./b1 restore ID` | Lokale Einstellungen, Zugangsdaten, Notizen, Gedächtnis und Skills sichern oder wiederherstellen |
 
 Weitere Hinweise zu [Modellrouting, externen Endpunkten, Offline-Import, Updates und Fehlersuche](docs/BETRIEB.md) sowie die [automatisierten Docker-Tests](https://github.com/B1-Mordred/B1-Home/actions). Die GPU-Inferenz wird in der CI simuliert. Die echte GPU-Abnahme erfolgt auf B1.
 
 ## Quellen und Lizenzen
 
-Die [Modellliste](config/models.json) und die [Sprachdateien](config/voice.json) verweisen auf externe Quellen. Modellgewichte sind nicht Teil dieses Repositorys. Für Verwendung und Weitergabe gelten jeweils die Bedingungen der Projekte und Gewichte.
+Die [Modellliste](config/models.json), die [Dateien der semantischen Suche](config/embeddings.json) und die [Sprachdateien](config/voice.json) verweisen auf externe Quellen. Modellgewichte sind nicht Teil dieses Repositorys. Für Verwendung und Weitergabe gelten jeweils die Bedingungen der Projekte und Gewichte.
 
 - [LiquidAI LFM3 und Lizenz](https://huggingface.co/LiquidAI/LFM3-1.7B-GGUF/blob/main/LICENSE) und [llama.cpp](https://github.com/ggml-org/llama.cpp)
+- [Multilingual E5-small](https://huggingface.co/intfloat/multilingual-e5-small) und [quantisierte ONNX-Fassung](https://huggingface.co/Xenova/multilingual-e5-small/tree/47e7f554d04b0779fbadcc680936cb21826ba3ec)
 - [Hermes Agent v1.1.0](https://github.com/NousResearch/hermes-agent/tree/v1.1.0) und [Strata v0.2.41](https://github.com/Niko1221/Strata/blob/v0.2.41/docs/DOCKER.md)
 - [Qwen4 ISTA-DASLab](https://huggingface.co/ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF) mit [Unsloth-PLE](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF) laut [Strata-Katalog](https://github.com/Niko1221/Strata/blob/v0.2.41/terminal/strata_control/qwen4_family.py)
 - [openWakeWord](https://github.com/dscripka/openWakeWord#license). Die mitgelieferten vortrainierten Aktivierungsmodelle stehen unter CC BY-NC-SA 4.0. Für eine kommerzielle Nutzung vorher die Lizenz des Aktivierungsmodells klären.

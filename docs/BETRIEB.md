@@ -9,6 +9,9 @@ flowchart TD
     B["Browser auf B1"] --> E["Loopback 127.0.0.1"]
     E -->|Unix-Socket| W["Lokale Oberfläche"]
     A["ALSA optional"] --> W
+    W --> K["Projektgedächtnis auf B1"]
+    K -->|Unix-Socket| D["E5 auf CPU"]
+    K -->|Schrittkennungen| L["Isoliertes Prüflabor"]
     W --> V["Sprache auf CPU"]
     W -->|Kurzchat| R["Inferenz-Router"]
     W -->|Analyse| H["Hermes"]
@@ -21,7 +24,7 @@ flowchart TD
     S --> T["Suchanbieter und öffentliche Seiten"]
 ```
 
-Die `entry`-Instanz veröffentlicht nur die Oberfläche auf Loopback. Ihr einziger Anwendungsweg führt über einen Unix-Socket zum Webdienst. Die KI-Dienste liegen auf internen Compose-Netzen. Downloads laufen über kurzlebige Installationscontainer. Nur der optionale Modelladapter erhält eine Verbindung zum konfigurierten externen KI-Ziel. Der getrennte Recherchedienst teilt ein internes Netz mit der Oberfläche und erhält zusätzlich ein ausgehendes Netz. Er besitzt weder Modell- noch Login-Schlüssel, keinen Zugriff auf die Notizen und keinen Docker-Socket. Die Begrenzung auf lesende HTTPS-Abrufe setzt der Dienst selbst um. Sie ist keine separate Hardware-Firewall.
+Die `entry`-Instanz veröffentlicht nur die Oberfläche auf Loopback. Ihr einziger Anwendungsweg führt über einen Unix-Socket zum Webdienst. Die KI-Dienste liegen auf internen Compose-Netzen. Downloads laufen über kurzlebige Installationscontainer. Nur der optionale Modelladapter erhält eine Verbindung zum konfigurierten externen KI-Ziel. Der getrennte Recherchedienst teilt ein internes Netz mit der Oberfläche und erhält zusätzlich ein ausgehendes Netz. Er besitzt weder Modell- noch Login-Schlüssel, keinen Zugriff auf Notizen, Gedächtnis oder Skills und keinen Docker-Socket. Die Begrenzung auf lesende HTTPS-Abrufe setzt der Dienst selbst um. Sie ist keine separate Hardware-Firewall.
 
 ## Suche
 
@@ -42,7 +45,7 @@ Standard ist das [B1 AI Hub Chat-Protokoll](https://github.com/B1-Mordred/localA
 
 1. In `.env` die Basisadresse als `B1_REMOTE_URL=https://hub.example.org/v1` und die externe Modell-ID als `B1_AGENT_MODEL=chat-quality` setzen. Die Beispieladresse durch das eigene Ziel ersetzen. Als `B1_API_PROFILE` entweder `b1-hub` oder `openai` wählen. `B1_TIMEOUT` gilt in Sekunden. Nur einen Endpunkt mit ausreichendem Kontext, Chat-Completions, Streaming und Werkzeugunterstützung verwenden.
 2. Das Token in `.local/keys/remote-token` speichern. Beim B1-Hub die Berechtigungen `models:read` und `inference:write` verwenden. Eine eigene CA ist unter `.local/keys/ca.pem` möglich. Nur dem Besitzer Zugriff gewähren.
-3. `./b1 remote-on` fordert die Bestätigung des konfigurierten Ziels. Die Analyse überträgt ab dann die Anfrage samt relevantem Dialogkontext und ggf. Ergebnissen der lokalen Statuswerkzeuge. Im B1-Profil unterbindet `b1_tools: []` zusätzliche serverseitige Werkzeuge. Der Kurzchat bleibt lokal.
+3. `./b1 remote-on` fordert die Bestätigung des konfigurierten Ziels. Die Analyse überträgt ab dann die Anfrage samt relevantem Dialogkontext und ggf. Ergebnissen der lokalen Statuswerkzeuge. Im B1-Profil unterbindet `b1_tools: []` zusätzliche serverseitige Werkzeuge. Der Kurzchat bleibt lokal. Solange ein externer Adapter aktiv ist, sind für die gesamte Weboberfläche Abruf, Speicherung und Skill-Lernen deaktiviert. Bereits gespeicherte Inhalte bleiben auf B1.
 4. `./b1 remote-off` entfernt den Adapter und startet wieder lokal. Eventuelle abweichende Modellaliase in `.env` vor der nächsten Abnahme zurücksetzen. Bei Nichterreichbarkeit gibt es keinen automatischen Anbieterwechsel.
 
 ## Speicherorte und Sicherung
@@ -51,22 +54,23 @@ Standard ist das [B1 AI Hub Chat-Protokoll](https://github.com/B1-Mordred/localA
 | --- | --- |
 | `.env` und `.local/keys` | Lokale Konfiguration und vertrauliche Zugänge |
 | `.local/state/notes.sqlite` | Explizit bestätigte Notizen und Erinnerungen |
+| `.local/state/memory.sqlite` | Lokale Angaben, archivierte Gesprächsauszüge, Vektoren, Erfahrungen, Skill-Versionen und Prüfwerte |
 | `.local/assets` und `.local/strata` | Modellquellen, Prüfsummen und Stratas aufbereitete Dateien |
 | `.local/progress` und `.local/reports` | Installationsfortschritt und lokale Testmessungen |
 | Docker-Volumes `small` und `credentials` | CPU-Modell und dessen interner Zugang |
 | `.local/backups` | Unverschlüsselte private Sicherungen, einschließlich der Schlüssel |
 
-Der Dialog der Weboberfläche bleibt im Arbeitsspeicher. Hermes verwendet für die Sitzungsdaten ein flüchtiges Dateisystem. „Neues Gespräch“ wechselt die Sitzung. `./b1 stop` beendet die Dienste. Notizen bleiben erhalten. Schütze das gesamte Benutzerkonto, die lokalen Docker-Rechte und die Sicherungen.
+„Neues Gespräch“ beendet den aktiven Dialog und wechselt die flüchtige Hermes-Sitzung. Geeignete Texteingaben und Antwortauszüge bleiben standardmäßig 90 Tage im lokalen Archiv. Dauerhafte Angaben und Skills bleiben bis zur Änderung oder Löschung. Notizen und Termine haben eine eigene Datenbank. Die [Anleitung zu Gedächtnis und Skills](GEDAECHTNIS.md) beschreibt den privaten Modus und die Datenpflege. Schütze das gesamte Benutzerkonto, die lokalen Docker-Rechte und die Sicherungen.
 
-Vor Aktualisierungen `./b1 backup` ausführen, die ausgegebene ID und den aktuellen Commit notieren. Für eine unabhängige Sicherung die Daten geschützt auf einen eigenen Datenträger kopieren. Der lokale Snapshot umfasst die Einstellungen, Schlüssel unter `.local/keys` und die Notizdatenbank. Er enthält weder Images noch Gewichte oder Docker-Volumes.
+Vor Aktualisierungen `./b1 backup` ausführen, die ausgegebene ID und den aktuellen Commit notieren. Für eine unabhängige Sicherung die Daten geschützt auf einen eigenen Datenträger kopieren. Der lokale Snapshot umfasst die Einstellungen, Schlüssel unter `.local/keys` sowie beide SQLite-Datenbanken. Ältere Sicherungen ohne Gedächtnisdatei lassen das aktuelle Gedächtnis beim Wiederherstellen unverändert. Eine Löschung im laufenden System bereinigt keine Sicherungen. Er enthält weder Images noch Gewichte oder Docker-Volumes.
 
-Für ein Update lokale Änderungen prüfen, `./b1 stop`, `git pull --ff-only`, `./b1 install` und `./b1 smoke` ausführen. Für einen Rückweg den zuvor notierten Commit mit sauberem Arbeitsbaum wieder auschecken, die passenden Images und Modelle bereitstellen und bei Bedarf `./b1 restore ID` ausführen. Restore sichert zuerst den aktuellen Zustand, beendet die Projektcontainer und spielt die gesicherten Dateien ein. Danach `./b1 start` und die Tests ausführen. Docker-Volumes bleiben erhalten.
+Für ein Update lokale Änderungen prüfen, `./b1 stop`, `git pull --ff-only`, `./b1 install`, `./b1 memory-check` und `./b1 smoke` ausführen. Für einen Rückweg den zuvor notierten Commit mit sauberem Arbeitsbaum wieder auschecken, die passenden Images und Modelle bereitstellen und bei Bedarf `./b1 restore ID` ausführen. Restore sichert zuerst den aktuellen Zustand, beendet die Projektcontainer und spielt die gesicherten Dateien ein. Danach `./b1 start` und die Tests ausführen. Docker-Volumes bleiben erhalten.
 
 ## Offline-Import
 
 Bei gewöhnlichen Neustarts reicht `./b1 start`. Ein frischer Offline-Import setzt lokal bereitgestellte Docker-Images für genau diesen Stand voraus. Dazu gehören die gebauten Images `b1-home-web:1` und `b1-home-voice:1` sowie die per Digest referenzierten Images für Python, llama.cpp, Hermes und die passende Strata-Variante. Vorab prüfen, ob Docker die genauen Digests lokal auflösen kann. Das Installationsskript führt im Importmodus weder Pull noch Build aus.
 
-Lege die LFM3-Datei mit ihrem Originalnamen direkt in `.local/import`, beide GGUF-Dateien von Qwen4 mit ihrem jeweiligen Dateinamen in `.local/import/gpu` und die Sprachdateien mit den relativen Schlüsseln aus [voice.json](../config/voice.json) unter `.local/import/voice` ab. Der CPU-Import muss für die Gruppe 65532 im Container lesbar sein. Die private Projektwurzel `.local` bleibt auf dem Host für andere Benutzer gesperrt. `./b1 offline-import` startet ohne Recherchedienst. Setze `B1_WEB_ENABLED=false` in `.env`, wenn das so bleiben soll.
+Lege die LFM3-Datei mit ihrem Originalnamen direkt in `.local/import`, beide GGUF-Dateien von Qwen4 mit ihrem jeweiligen Dateinamen in `.local/import/gpu` und die Sprachdateien mit den relativen Schlüsseln aus [voice.json](../config/voice.json) unter `.local/import/voice` ab. Für die lokale semantische Suche gehören `model_quantized.onnx` und `tokenizer.json` gemäß [embeddings.json](../config/embeddings.json) direkt nach `.local/import/embeddings/`. Der CPU-Import muss für die Gruppe 65532 im Container lesbar sein. Die private Projektwurzel `.local` bleibt auf dem Host für andere Benutzer gesperrt. `./b1 offline-import` startet ohne Recherchedienst. Setze `B1_WEB_ENABLED=false` in `.env`, wenn das so bleiben soll.
 
 ## Fehler eingrenzen
 
@@ -77,6 +81,7 @@ Lege die LFM3-Datei mit ihrem Originalnamen direkt in `.local/import`, beide GGU
 | Speicher knapp | Mit einem Slot beginnen. VRAM-Reserve erhöhen, `B1_KV=q4_0` testen und Messungen vergleichen. Bei Bedarf `B1_FAST_THREADS` reduzieren |
 | Sprachdienst fehlt | Platz und Vollständigkeit der Sprachmodelle prüfen. Nach abgebrochenem Download `./b1 install` wiederholen |
 | Kein Ton oder kein Mikrofon | Loopback-Adresse, Audiofreigabe und Gerätauswahl prüfen. Optionalen Listener beenden. Im Browser den Tab aktiv halten |
+| Nur Worttreffer oder ausstehende Skill-Prüfungen | Projekt, privaten Modus und Eingabequelle prüfen. `./b1 memory-check` aufrufen. Bei fehlendem Encoder `./b1 install` wiederholen. Auf die nächste Leerlaufphase warten und die Ansicht aktualisieren |
 | Suche liefert nichts | `./b1 web-check` prüfen. Sperren, Suchanbieter, DNS und HTTPS kontrollieren. Optional Brave konfigurieren |
 | Port belegt | `B1_PORT` in `.env` anpassen und `./b1 start` ausführen. Nur die ausgegebene Loopback-URL verwenden |
 

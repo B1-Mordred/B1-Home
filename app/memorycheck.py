@@ -2,10 +2,13 @@
 import asyncio
 import os
 from pathlib import Path
+import sys
 import tempfile
+import time
+import numpy as np
 from .knowledge import assess,embed
 from .learning import Learner
-from .memory import Store,decode_vectors
+from .memory import DIM, Store, decode_vectors
 
 
 def require(result):
@@ -23,7 +26,9 @@ async def test(base):
         raw=await embed([row["body"] for row in rows],"passage")
         store.index(rows,raw)
         q="Where do I park my bicycle?"
+        start=time.perf_counter()
         vec=await embed([q],"query")
+        print(f"E5-Abfrage über den lokalen Socket {(time.perf_counter()-start)*1000:.1f} ms",flush=True)
         rank=decode_vectors(raw,3) @ decode_vectors(vec,1)[0]
         require(rank[0]>rank[1])
         semantic=store.search("Demo",q,vec)
@@ -59,6 +64,38 @@ async def test(base):
         reopened.close()
 
 
+def benchmark(base):
+    """Time the search itself independently of inference and personal data."""
+    store=Store(base)
+    try:
+        rng=np.random.default_rng(42)
+        now=int(time.time())
+        with store.db:
+            for start in range(0,10000,250):
+                matrix=rng.standard_normal((250,DIM),dtype=np.float32)
+                matrix/=np.linalg.norm(matrix,axis=1,keepdims=True)
+                if start==0:
+                    reference=matrix[0].astype("<f4").tobytes()
+                store.db.executemany("""INSERT INTO items(project,kind,source,body,created,vector)
+                  VALUES('Benchmark','episode','typed',?,?,?)""",
+                  ((f"Bauteil {i} Gruppe{i%50}",now,v.astype("<f4").tobytes())
+                   for i,v in enumerate(matrix,start)))
+        durations=[]
+        for _ in range(21):
+            start=time.perf_counter()
+            top=store.search("Benchmark","Gruppe0",reference,limit=5)
+            durations.append((time.perf_counter()-start)*1000)
+            require(len(top)==5 and top[0]["body"]=="Bauteil 0 Gruppe0")
+        p50,p95=np.percentile(durations[1:],[50,95])
+        print(f"Hybridsuche, 10.000 synthetische Einträge, 20 Abfragen ohne Inferenz · "
+              f"Median {p50:.1f} ms · P95 {p95:.1f} ms",flush=True)
+    finally:
+        store.close()
+
+
 if __name__=="__main__":
     with tempfile.TemporaryDirectory() as tmp:
         asyncio.run(test(Path(tmp)))
+    if "--benchmark" in sys.argv:
+        with tempfile.TemporaryDirectory() as tmp:
+            benchmark(Path(tmp))

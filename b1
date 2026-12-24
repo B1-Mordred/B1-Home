@@ -216,7 +216,7 @@ case "$action" in
     elif test "$action" = smoke; then echo "Erst ./b1 install ausführen."; failed=1; fi ;;
   memory-check)
     test -z "$overlay" && test "$B1_MEMORY_ENABLED" = true || exit 1
-    runjob check app.memorycheck
+    runjob check app.memorycheck --benchmark
     review=${B1_SKILL_REVIEW:-$(read_value B1_SKILL_REVIEW)}
     if test "$B1_SKILLS_ENABLED" = true && test "${review:-true}" = true; then
       compose exec -T web python -m app.review
