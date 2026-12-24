@@ -2,12 +2,12 @@
 "use strict";
 window.jarvisUI=({panel,levels,sendAction,confirmAction,action,bind,options,block,download,reload,val,empty})=>{
   const labels={task:"Aufgabe",event:"Termin",decision:"Entscheidung",draft:"E-Mail-Entwurf",inbox:"Posteingang"};
-  const names={card:"Eintrag",detail:"Eintrag anzeigen",purge:"Löschen",summary:"Übersicht",export:"Export",
+  const names={history:"Protokoll",reviewResult:"Lokale Prüfung",result:"Rückgabe",card:"Eintrag",detail:"Eintrag anzeigen",purge:"Löschen",summary:"Übersicht",export:"Export",
     eml:"E-Mail",ics:"Kalender",morning:"Tagesplan",deliver:"Versand",fetch:"Abruf",light:"Home Assistant",
     host:"Terminal",part:"Maße",loadSource:"Quelltext",office:"Office",cad:"CAD",git:"Git",pr:"GitHub",
     revert:"Rücknahme",fill:"Formular",page:"Browser",diagnose:"Linux",review:"Codeprüfung",draft:"Mail formulieren",
     move:"Verschieben",getFile:"Download",findFiles:"Dateisuche",options:"Verbindungen"};
-  let data=null,editing=null,nav=null;
+  let data=null,editing=null,nav=null,cursor=0;
   const time=t=>new Date(t*1000).toLocaleString("de-DE",{timeZone:"Europe/Berlin",dateStyle:"medium",timeStyle:"short"});
   const fieldTime=t=>t?new Date(t*1000).toLocaleString("sv-SE",{timeZone:"Europe/Berlin"}).slice(0,16).replace(" ","T"):"";
   for(const id of ["orgCap","appCap"]){
@@ -208,9 +208,22 @@ window.jarvisUI=({panel,levels,sendAction,confirmAction,action,bind,options,bloc
     $("receiveMail").hidden=$("homeSection").hidden=!data.connect;
     $("codexChoice").disabled=!data.codex;
     list();
-    empty("actions");
+    empty("actions","handoffs");
+    for(const result of data.results){
+      const box=block($("handoffs"),"Rückgabe · "+result.verb,"Verfügbar bis "+time(result.expires));
+      const row=element("div",undefined,"row");
+      row.append(action("Lesen",async()=>showApp(await ask("result",{id:result.id}))),
+                 action("Lokal prüfen",async()=>showApp(await ask("reviewResult",{id:result.id}))));
+      box.append(row);
+    }
     if(!data.activity.length)$("actions").append(element("p","Noch keine Aktionen in diesem Projekt."));
-    for(const a of data.activity){
+    historyPage(data.activity);
+  }
+  bind("earlier",async()=>historyPage((await ask("history",{id:cursor})).rows));
+  function historyPage(rows){
+    cursor=rows.at(-1)?.id||0;
+    $("earlier").hidden=rows.length<60;
+    for(const a of rows){
       const box=block($("actions"),(names[a.kind]||a.kind)+" · "+a.outcome,time(a.created)+"  "+a.info);
       if(a.reversible)box.append(action("Rückgängig",async()=>{
         const msg=await apply("revert",{id:a.id});
@@ -224,7 +237,7 @@ window.jarvisUI=({panel,levels,sendAction,confirmAction,action,bind,options,bloc
     $("stepUp").hidden=$("sendSearch").hidden=$("tryFill").hidden=true;
     $("extraCode").value="";
     $("sendSearch").textContent="Öffentlich suchen";
-    empty("agendaText","agendaList","entryParent","actions","appPath","pageLinks","pageFields","entity","appOutput","morningState");
+    empty("handoffs","agendaText","agendaList","entryParent","actions","appPath","pageLinks","pageFields","entity","appOutput","morningState");
   }
   return {render,reset};
 };

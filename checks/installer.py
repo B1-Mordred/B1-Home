@@ -137,6 +137,33 @@ case "$*" in *driver_version*) echo 580.22.1;; *) echo 6144;; esac
         self.assertNotIn("--wait-timeout 70 forge",self.invoke("start"))
         self.assertIn("stop forge",self.invoke("github-off"))
 
+    def test_connections_require_consent_and_same_file(self):
+        self.invoke("install")
+        profile=self.root/".local/connections.json"
+        profile.write_text('{"project":"A"}')
+        self.assertNotIn("--wait-timeout 70 connect",self.invoke("start"))
+        r=subprocess.run(["/bin/sh","b1","links-on"],cwd=self.root,env=self.env,
+                         input=b"FREIGEBEN\n",capture_output=True)
+        self.assertEqual(r.returncode,0,r.stderr.decode())
+        self.assertIn("--wait-timeout 70 connect",self.trace.read_text())
+        self.assertEqual(profile.stat().st_mode & 0o777,0o600)
+        self.assertNotIn("--wait-timeout 70 connect",self.invoke("offline-import"))
+        profile.write_text('{"project":"B"}')
+        self.assertNotIn("--wait-timeout 70 connect",self.invoke("start"))
+        self.assertIn("stop connect",self.invoke("links-off"))
+
+    def test_offline_start_overrides_egress_grants_without_download(self):
+        self.invoke("install")
+        (self.root/".local/remote.enabled").touch()
+        (self.root/".local/github.enabled").write_text("/main")
+        log=self.invoke("offline")
+        self.assertIn("stop adapter forge connect research",log)
+        for marker in (" pull "," fetch "," build ","--wait-timeout 70 forge","--wait-timeout 120 adapter",
+                       "--wait-timeout 90 research","--wait-timeout 70 connect"):
+            self.assertNotIn(marker,log)
+        self.assertIn("--wait-timeout 120 web",log)
+        self.assertIn("--wait-timeout 1800 strata",log)
+
     def test_isolated_search_disabled(self):
         self.env["B1_WEB_ENABLED"]="false"
         log=self.invoke("install")

@@ -63,7 +63,7 @@ Der gesamte Arbeitsbereich kann ohne GitHub betrieben werden. Nur wenn du einen 
 
 Mit `./b1 github-on` gibst du das konkrete Ziel im Terminal frei. `./b1 github-off` beendet den Adapter und entfernt die lokale Freigabe. Eine Änderung am Ziel erfordert erneute Freigabe. Öffentliches Lesen ist ohne Token möglich. Für private Inhalte oder Schreibzugriffe ein auf genau dieses Repository begrenztes Token in `.local/keys/github-token` ablegen. Dateirechte auf `600` setzen. Nur die benötigten Inhaltsrechte vergeben. Schlüssel wechseln, indem du den Adapter vor der Änderung ausschaltest und danach wieder aktivierst.
 
-Die Oberfläche liest nach eigenem Auftrag einzelne Textdateien über die GitHub-API. Ein Export überträgt nach Bestätigung den gezeigten Text als MD, TXT oder PATCH unter `docs/b1-home/` auf einem neuen Branch. Prüfe den Export auf vertrauliche Daten. Filter können Geheimnisse übersehen. Es gibt keinen automatischen Merge, Pull Request oder Schreibzugriff auf den Basisbranch. Ein Branch kann auf GitHub vorhandene Workflows auslösen.
+Die Oberfläche liest nach eigenem Auftrag einzelne Textdateien über die GitHub-API. Ein Export überträgt nach Bestätigung den gezeigten Text als MD, TXT oder PATCH unter `docs/b1-home/` auf einem neuen Branch. Prüfe den Export auf vertrauliche Daten. Filter können Geheimnisse übersehen. Der Export löst keinen Merge oder Schreibzugriff auf den Basisbranch aus. [JARVIS 3.0](JARVIS-3.md) bietet zusätzlich eine getrennt zu bestätigende Funktion für Entwurfs-PRs. Ein Branch kann auf GitHub vorhandene Workflows auslösen.
 
 ## 4 · Ausführbare Python-Skills
 

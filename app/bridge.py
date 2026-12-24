@@ -1,12 +1,13 @@
 """Short-lived, single-use requests. Host polling only via an explicit terminal command."""
 import base64
+import json
 import os
 from pathlib import Path
 import re
 import secrets
 import sys
 import time
-from . import authority, storage
+from . import authority, storage, personal
 
 SERVICES=("studio","voice","encoder","skill-lab")
 VERBS=("start","stop","restart","status","code","codex")
@@ -58,6 +59,32 @@ def claim(db,ident,consume):
         return verb,service,prompt
 
 
+def finish(db,ident,mode,body=b""):
+    """Keep only a short-lived text response, never execute or index it."""
+    if mode not in ("ok","failed"):
+        raise ValueError()
+    with db:
+        row=db.execute("""DELETE FROM tickets WHERE id=? AND state='running'
+                           RETURNING project,verb,service,epoch""",(ident,)).fetchone()
+        if not row:
+            raise ValueError()
+        p,verb,service,epoch=row
+        current=db.execute("SELECT epoch FROM authority WHERE project=?",(p,)).fetchone()
+        if mode=="ok" and service=="editor" and epoch==(current[0] if current else 0):
+            try:
+                if not 0<len(body)<=48000:
+                    raise ValueError()
+                text=personal.clean(body.decode(),48000,lines=True)
+            except ValueError:
+                mode="failed"
+            else:
+                db.execute("INSERT INTO tickets VALUES(?,?,?,?,?,?,?,'result')",
+                           (ident,p,epoch,int(time.time())+86400,verb,service,text))
+        db.execute("INSERT INTO activity(project,kind,created,outcome,info,undo) VALUES(?,?,?,?,?,'')",
+                   (p,"host",int(time.time()),mode,verb+" · "+service))
+    return mode
+
+
 def main():
     if os.getenv("B1_ENDPOINT_MODE","local")!="local" or os.getenv("B1_WORKBENCH_ENABLED")!="true":
         raise ValueError()
@@ -65,19 +92,15 @@ def main():
     try:
         mode,ident=sys.argv[1:3]
         if mode in ("ok","failed"):
-            with db:
-                row=db.execute("""DELETE FROM tickets WHERE id=? AND state='running'
-                                   RETURNING project,verb,service""",(ident,)).fetchone()
-                if not row:
-                    raise ValueError()
-                db.execute("INSERT INTO activity(project,kind,created,outcome,info,undo) VALUES(?,?,?,?,?,'')",
-                       (row[0],"host",int(time.time()),mode,row[1]+" · "+row[2]))
+            body=sys.stdin.buffer.read(48001) if sys.argv[3:]==["result"] else b""
+            if finish(db,ident,mode,body)=="failed":
+                raise ValueError()
             return
         verb,service,prompt=claim(db,ident,mode=="claim")
         if mode=="show":
             print(verb,service)
             if prompt:
-                print("Textumfang",len(prompt.encode()),"Byte")
+                print("Auftrag (JSON)",json.dumps(prompt,ensure_ascii=True))
         elif mode=="claim":
             print(verb,service,base64.b64encode(prompt.encode()).decode() or "-")
         else:

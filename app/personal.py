@@ -24,6 +24,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS imported_card ON cards(project,origin) WHERE o
 CREATE TABLE IF NOT EXISTS morning(project TEXT PRIMARY KEY,clock TEXT,workflow INT,last TEXT,epoch INT);
 CREATE TABLE IF NOT EXISTS activity(
  id INTEGER PRIMARY KEY AUTOINCREMENT,project TEXT,kind TEXT,created INT,outcome TEXT,info TEXT,undo TEXT);
+CREATE INDEX IF NOT EXISTS undo_expiry ON activity(created) WHERE undo<>'';
 CREATE INDEX IF NOT EXISTS recent_activity ON activity(project,id);
 CREATE TABLE IF NOT EXISTS tickets(id TEXT PRIMARY KEY,project TEXT,epoch INT,expires INT,verb TEXT,
  service TEXT,prompt TEXT,state TEXT);
@@ -144,6 +145,7 @@ def remove(db,p,i,rev):
     if before["rev"]!=rev or any(c["parent"]==i for c in items(db,p)):
         raise ValueError("Verknüpfungen zuerst lösen")
     db.execute("DELETE FROM cards WHERE project=? AND id=?",(p,i))
+    db.execute("DELETE FROM alerts WHERE project=? AND title=?",(p,LABEL[before["kind"]]+" #"+str(i)))
     # Do not keep deleted mail, attachments or old values in undo data.
     db.execute("UPDATE activity SET undo='' WHERE project=? AND undo<>'' AND undo LIKE ?",
                (p,'%"op": "card", "id": '+str(i)+',%'))
@@ -223,6 +225,13 @@ class Plain(HTMLParser):
 
 
 def mail(blob):
+    try:
+        return decode_message(blob)
+    except (LookupError,RecursionError,TypeError) as error:
+        raise ValueError("Keine lesbare Textnachricht") from error
+
+
+def decode_message(blob):
     if not 1<=len(blob)<=1024*1024:
         raise ValueError()
     msg=BytesParser(policy=policy.default).parsebytes(blob)
@@ -260,6 +269,8 @@ def calendar(blob):
     events=[]
     current=None
     for line in text.splitlines():
+        if line.startswith("METHOD:") and line!="METHOD:PUBLISH":
+            raise ValueError("Kalenderaktualisierungen nicht unterstützt")
         if line=="BEGIN:VEVENT":
             if current is not None or len(events)>=30:
                 raise ValueError()
@@ -271,6 +282,8 @@ def calendar(blob):
         elif current is not None:
             raw,_,v=line.partition(":")
             k,_,params=raw.partition(";")
+            if k=="STATUS" and v=="CANCELLED":
+                raise ValueError()
             if k in ("RRULE","EXRULE","EXDATE","RDATE","RECURRENCE-ID","BEGIN","ATTACH"):
                 raise ValueError("Nur einfache Einzeltermine")
             if k in ("SUMMARY","DESCRIPTION","LOCATION"):

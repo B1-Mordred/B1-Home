@@ -1,5 +1,7 @@
 # JARVIS 2.0 auf B1
 
+Die auf diesen Funktionen aufbauenden Phasen 11 und 12 sind in [JARVIS 3.0](JARVIS-3.md) beschrieben.
+
 Das Notebook stellt Modelle, Gedächtnis, Ausführung und Bedienoberfläche bereit. Im Normalbetrieb sind kein P40-Server, kein Netzlaufwerk und kein externer KI-Zugang nötig. Der lokale Router verwendet die B1-Hub-Schnittstelle. Für die optionale öffentliche Recherche benötigt nur der Lesedienst eine Internetverbindung. Der optionale GitHub-Adapter bleibt ausgeschaltet.
 
 ## Installation und Aktualisierung
@@ -28,7 +30,7 @@ Originaldateien und Berichte unter `.local/workspace`, aktive Dienstschlüssel, 
 
 ## Autonomie im Arbeitsbereich
 
-**Arbeit → Autonomie** zeigt die Projektstufe und sieben Werkzeuggrenzen. Änderungen erfordern eine Vorschau, die aktive Besitzersitzung und die erneute Eingabe des lokalen Anmeldecodes. Der wirksame Wert ist das Minimum aus `B1_AUTONOMY_MAX`, Projekt, betroffenem Werkzeug und gegebenenfalls Auftragsgrenze. Neue Projekte, Werkzeuggrenzen und Aufträge beginnen auf Stufe 2. Eine höhere Projektstufe allein genügt also nicht.
+**Arbeit → Autonomie** zeigt die Projektstufe und die einzelnen Werkzeuggrenzen. Änderungen erfordern eine Vorschau, die aktive Besitzersitzung und die erneute Eingabe des lokalen Anmeldecodes. Der wirksame Wert ist das Minimum aus `B1_AUTONOMY_MAX`, Projekt, betroffenem Werkzeug und gegebenenfalls Auftragsgrenze. Neue Projekte, Werkzeuggrenzen und Aufträge beginnen auf Stufe 2. Eine höhere Projektstufe allein genügt also nicht.
 
 | Stufe | Was JARVIS ausführen darf |
 | --- | --- |

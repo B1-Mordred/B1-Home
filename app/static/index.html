@@ -196,6 +196,7 @@
       <select id="hostService" aria-label="Dienst"><option>studio</option><option>encoder</option><option>skill-lab</option><option>voice</option></select></div>
       <label>Auftragstext für VS Code oder Codex<textarea id="hostText" rows="3" maxlength="16000"></textarea></label>
       <button id="requestHost">Terminalauftrag prüfen</button>
+      <div id="handoffs"></div>
     </details>
     <details id="homeSection" hidden><summary>Home Assistant</summary>
       <button id="loadEntities">Freigegebene Geräte laden</button>
@@ -207,7 +208,7 @@
   <section id="activity" hidden>
     <h2>Protokoll und Rücknahme</h2>
     <small>Mein Tag und Anwendungen · Rücknahme bis zu sieben Tage bei unverändertem Stand. Weitere Aktionen stehen unter Automatik.</small>
-    <div id="actions"></div>
+    <div id="actions"></div><button id="earlier" hidden>Ältere Aktionen</button>
   </section>
   <section id="sources">
     <h2>Projektwissen</h2>

@@ -210,9 +210,9 @@ class Desk:
                     if self.automation and self.policy.limit(p,"rules")>=2:
                         self.schedule.notify(p,f"Auftrag {ident}",status)
                         self.schedule.event(p,"Auftrag beendet")
+                self.ops.tick()
                 if not self.automation:
                     continue
-                self.ops.tick()
                 await self.schedule.tick(heavy=self.front.governor.idle())
                 self.last_state.update((p,t[0]) for p,t in self.plan.executing.items())
                 if previous is None or time.monotonic()-previous[0]>45:
@@ -818,13 +818,10 @@ class Desk:
             return fail(409,"Projekt prüfen oder laufende Anfrage beenden.")
         if data.get("action")=="halt":
             return web.json_response(await self.dispatch(p,s,data))
-        if data.get("action")=="confirm" and p in self.issuing:
-            return fail(409,"Eine Freigabe läuft bereits.")
-        s["busy"]=True
         confirming=data.get("action")=="confirm" or (data.get("action")=="operate" and data.get("auto") is True)
         if confirming and p in self.issuing:
-            s["busy"]=False
             return fail(409,"Eine Freigabe läuft bereits.")
+        s["busy"]=True
         if confirming:
             self.issuing.add(p)
         try:

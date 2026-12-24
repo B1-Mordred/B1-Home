@@ -1,6 +1,7 @@
 """Disposable CI stack. Trigger the actual web worker and check reuse after a restart."""
 import asyncio
 import json
+import subprocess
 import sys
 import aiohttp
 
@@ -65,7 +66,18 @@ async def run(restart):
             log=(await overview())["organizer"]["activity"]
             await consent("operate",kind="revert",id=next(r["id"] for r in log if r["kind"]=="office" and r["reversible"]))
             assert "Ergebnisse/Teile.xlsx" not in (await overview())["files"]
-            print("JARVIS 3 · controlled Office export, digest check and undo OK",flush=True)
+            ticket=await desk("operate",kind="host",verb="code",service="editor",prompt="Synthetic task")
+            reply=await desk("confirm",token=ticket["token"],code=key("login"))
+            ident=reply["text"].split()[-1]
+            def bridge(op,*args,body=b""):
+                return subprocess.run([sys.executable,"-m","app.bridge",op,ident,*args],
+                         input=body,capture_output=True,timeout=10)
+            assert bridge("show").returncode==0
+            assert bridge("claim").returncode==0 and bridge("claim").returncode!=0
+            assert bridge("ok","result",body=b"Test reply").returncode==0
+            result=(await overview())["organizer"]["results"][0]
+            assert (await desk("operate",kind="result",id=result["id"]))["text"]=="Test reply"
+            print("JARVIS 3 · controlled Office export, digest check, undo and one-use editor handoff OK",flush=True)
             response=await submit("chat",**task)
             first=await until(1)
             plan=first["versions"][0]["plan"]

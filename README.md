@@ -1,6 +1,8 @@
-# B1-Home · JARVIS 2.0
+# B1-Home · JARVIS 3.0
 
 Ein deutschsprachiger Assistent für ein einzelnes Linux-Notebook mit RTX 3060 Laptop und 64 GiB RAM. Alle KI- und Sprachdienste laufen per Docker auf dem Notebook. Ein separater Recherchedienst darf bei einem Suchauftrag öffentliche Webseiten lesen. Der Betrieb benötigt weder den P40-Server noch einen anderen KI-Dienst.
+
+**[JARVIS 3.0 auf B1](docs/JARVIS-3.md)** ergänzt die Anwendungssteuerung und den persönlichen Assistenten. Unter „Mein Tag“ organisierst du Termine, Aufgaben, Mail und offene Entscheidungen. Unter „Anwendungen“ erstellst du Dokumente und CAD-Modelle, arbeitest mit Git und prüfst Formulare. Für einen Start ganz ohne Netz nach der Installation `./b1 offline` verwenden. GitHub, Mailserver, Home Assistant, Codex CLI und externe KI sind ab Werk aus.
 
 **[Anleitung für JARVIS 2.0](docs/JARVIS-2.md)** · Die fünf Autonomiestufen beginnen standardmäßig bei 2. Unter „Arbeit“ findest du die Freigaben, nachvollziehbare Aufträge, Quellenvergleiche mit XLSX-Ausgabe, Recherche, Python-Skills und die Auslastung auf B1.
 
@@ -59,6 +61,9 @@ Audio verwendet openWakeWord, faster-whisper Small mit deutscher Erkennung und P
 
 | Bereich | Beispiel |
 | --- | --- |
+| Mein Tag | `/heute`, `/aufgaben` oder `/vorbereiten 1` im Chat. Kalender, Erinnerungen, Entscheidungen und E-Mails unter „Arbeit“. |
+| Anwendungen | Office, CAD, Dateisuche, Verschieben, Git, Browser, Linux-Diagnose und einmalige Terminalaufträge. |
+| Protokoll | Freigaben nachvollziehen und unveränderte Ergebnisse innerhalb von sieben Tagen zurücknehmen. |
 | Wissen | Projektordner freigeben, PDF, DOCX oder XLSX importieren und mit `/wissen Was enthält Orion?` nach Belegen fragen. Die Suche kombiniert Text, Vektoren und einen Beziehungsgraphen. |
 | Aufträge | `/auftrag Vergleiche die Varianten und erstelle dann eine Prüfliste`. In der Auftragsmaske sind zusätzlich Datenquelle, Verarbeitungsschritte und Pflichtbegriffe wählbar. |
 | Werkzeuge | Text bearbeiten, Dateien nach Vorschau speichern, Anwendungen und einen isolierten HTML-Leser nutzen oder einen lokalen Git-Patch erstellen. |
@@ -67,7 +72,7 @@ Audio verwendet openWakeWord, faster-whisper Small mit deutscher Erkennung und P
 
 Der Arbeitsordner liegt unter `.local/workspace/<Projekt>/`. Nur freigegebene Ordner werden indexiert. Notizen lassen sich einzeln einbeziehen. Die Werkzeuge arbeiten innerhalb von Docker. Es gibt keinen universellen Shell-Zugang oder Zugriff auf persönliche Browserprofile. Der optionale GitHub-Adapter bleibt bis zur gesonderten Freigabe ausgeschaltet. Der Arbeitsbereich funktioniert vollständig lokal.
 
-Vor einem Update den alten Stand sichern. Nach dem Wechsel auf 2.0 zuerst `./b1 configure`, `./b1 test` und `./b1 backup` ausführen. Nach Aktualisierung des Checkouts sind `./b1 install` und `./b1 work-check` erforderlich. Das zusätzliche Image `b1-home-studio:3` enthält Chromium, Poppler, Pandoc und Tesseract.
+Vor einem Update den alten Stand sichern. Nach dem Wechsel auf 3.0 zuerst `./b1 configure`, `./b1 test` und `./b1 backup` ausführen. Nach Aktualisierung des Checkouts sind `./b1 install` und `./b1 work-check` erforderlich. Das zusätzliche Image `b1-home-studio:3` enthält Chromium, Poppler, Pandoc, Tesseract, LibreOffice, FreeCAD, OpenSCAD und Git.
 
 ## Gedächtnis und Lernen
 

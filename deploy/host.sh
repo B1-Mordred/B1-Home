@@ -34,14 +34,23 @@ EOF
       trap 'rm -rf -- "$scratch"' EXIT
       printf '%s' "$payload" | base64 -d > "$scratch/Auftrag.md" || return 1
       case "$verb" in
-        code) code --disable-extensions --user-data-dir "$scratch/profile" --new-window --wait "$scratch/Auftrag.md" && success=ok ;;
+        code)
+          mkdir -p "$scratch/profile/User"
+          printf '%s\n' '{"telemetry.telemetryLevel":"off","update.mode":"none","extensions.autoCheckUpdates":false}' > "$scratch/profile/User/settings.json"
+          reply="$scratch/Auftrag.md"
+          code --disable-extensions --user-data-dir "$scratch/profile" --new-window --wait "$reply" && success=ok ;;
         codex)
           test "$B1_CODEX_ENABLED" = true || return 1
+          reply="$scratch/Antwort.txt"
           (cd "$scratch" && codex exec --ignore-user-config --ignore-rules --ephemeral --sandbox read-only \
-              --skip-git-repo-check - < Auftrag.md) && success=ok ;;
+              --skip-git-repo-check -o Antwort.txt - < Auftrag.md) && success=ok ;;
       esac ;;
     *) return 1 ;;
   esac
-  compose exec -T web python -m app.bridge "$success" "$1" || return 1
+  if test "$service" = editor && test "$success" = ok && test -f "$reply" && ! test -L "$reply"; then
+    compose exec -T web python -m app.bridge ok "$1" result < "$reply" || return 1
+  else
+    compose exec -T web python -m app.bridge "$success" "$1" || return 1
+  fi
   test "$success" = ok
 }
