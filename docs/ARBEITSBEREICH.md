@@ -36,7 +36,7 @@ Die Ordnerfreigabe gilt bis zum Widerruf. Der Dienst liest neue und veränderte 
 | Text und Code | Zeile oder Zeilenbereich. UTF-8. Quellcode wird als Text gelesen. |
 | HTML | Statischer Artikeltext. Aktive Inhalte werden verworfen. |
 
-Es gelten 8 MiB je Datei, bis zu 500 zugelassene Dateien, sechs Unterverzeichnisebenen und 4.000 betrachtete Verzeichniseinträge je Projekt. Weitere Grenzen betreffen extrahierte Textmenge, Abschnitte und die Größe komprimierter Office-Inhalte. Nur Daten in diesen Ordner legen, die JARVIS lokal verarbeiten darf.
+Es gelten 8 MiB je Datei, bis zu 500 indexierbare Dateien, sechs Unterverzeichnisebenen und 25.000 betrachtete Verzeichniseinträge je Projekt. Die [Dateiabläufe](PHASE-11.md) arbeiten unabhängig vom Index mit bis zu 500 Verschiebungen je Durchgang. Weitere Grenzen betreffen extrahierte Textmenge, Abschnitte und die Größe komprimierter Office-Inhalte. Nur Daten in diesen Ordner legen, die JARVIS lokal verarbeiten darf.
 
 SQLite FTS5, E5-Vektoren und ein lokaler Beziehungsgraph liefern die Fundstellen. Der Graph erkennt sprachliche Muster wie „nutzt“, „enthält“, „gehört zu“ und „benötigt“. Er berücksichtigt direkte Beziehungen und eine weitere Verbindung. Er kann Zusammenhänge übersehen oder falsch zuordnen. Die Nummern in einer Antwort werden mit den mitgelieferten Belegen abgeglichen. Dieser Test prüft die Existenz der Referenz. Die inhaltliche Aussage ist anhand der Fundstelle zu prüfen.
 

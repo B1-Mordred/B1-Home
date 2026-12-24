@@ -45,6 +45,18 @@ class Workflow(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.ls(),["A/a.md","B/a.md","Ergebnisse/f.md"])
         self.assertEqual(self.files.read(self.p,"B/a.md"),b"B/a.md")
 
+    async def test_large_tree_organize_in_bounded_batches(self):
+        for i in range(515):
+            self.save(f"Ordner{i%8}/Projekt/Datei{i:04}.md")
+        self.grant(3)
+        await self.ask("flow",steps=[dict(ORDER,limit=500)],auto=True,cap=3)
+        self.assertEqual(sum(p.startswith("Ablage/") for p in self.ls()),500)
+        await self.ask("flow",steps=[ORDER],auto=True,cap=3)
+        self.assertEqual(sum(p.startswith("Ablage/") for p in self.ls()),515)
+        await self.act("revert",id=self.undo_id("flow"))
+        await self.act("revert",id=self.undo_id("flow"))
+        self.assertEqual(sum(p.startswith("Ordner") for p in self.ls()),515)
+
     async def test_source_change_and_conflict_abort_whole_batch(self):
         self.save("A.md")
         self.save("B.md")
@@ -181,6 +193,69 @@ class Workflow(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(ValueError):
                 await forge.git(None,"org/project","main",msg)
             self.assertEqual(mock.call_count,3)
+
+    async def test_result_is_bound_to_original_selection_and_project(self):
+        self.save("src/a.py","a=1\n")
+        selection=dict(paths=["src/a.py","tests/test_a.py"],goal="Mit Tests",name="Aenderung",
+                       base=flows.fingerprint({"src/a.py":"a=1\n"}))
+        request=await self.ask("host",verb="code",service="editor",selection=selection)
+        self.assertIn("src/a.py",request["preview"])
+        receipt=await self.confirm(request,"owner")
+        i=receipt["text"].split()[-1]
+        bridge.claim(self.db,i,True)
+        response=json.dumps({"src/a.py":"a=2\n","tests/test_a.py":"# example\n"}).encode()
+        bridge.finish(self.db,i,"ok",response)
+        result=self.d.ops.state(self.p)["results"][0]
+        self.assertTrue(result["tracked"])
+        loaded=(await self.ask("acceptCode",id=result["id"]))["step"]
+        self.assertEqual(loaded["changes"]["src/a.py"],"a=2\n")
+        self.assertFalse(loaded["apply"])
+        self.assertEqual(self.files.read(self.p,"src/a.py"),b"a=1\n")
+        self.files._commit(self.p,"src/a.py",b"a=3\n",workspace.digest(b"a=1\n"))
+        with self.assertRaises(ValueError):
+            await self.ask("acceptCode",id=result["id"])
+        with self.assertRaises(ValueError):
+            await self.ask("host",verb="code",service="editor",selection=selection)
+
+    async def test_local_model_can_only_propose_limited_steps(self):
+        model=AsyncMock()
+        self.grant(1)
+        with patch.object(self.d.plan,"model",model):
+            model.return_value=json.dumps({"steps":[dict(mode="cad",spec=PLATE,formats=["step","docx"])]})
+            r=await self.ask("suggest",goal="Konstruktion entwerfen",name="Skizze",model=True)
+            self.assertEqual(r["steps"][0]["name"],"Skizze")
+            self.assertNotIn("deskPending",self.s)
+            self.assertEqual(self.ls(),[])
+            for bad in (dict(mode="host",verb="linux"),dict(mode="organize",by="year"),
+                    dict(mode="document",body="test",format="docx",auto=True),
+                    dict(mode="office",path="abc.docx",changes=[])):
+                model.return_value=json.dumps({"steps":[bad]})
+                with self.assertRaises(ValueError):
+                    await self.ask("suggest",goal="Erstelle eine Datei",model=True)
+
+    async def test_form_desktop_document_pipeline(self):
+        self.save("Formular.html","<h1>Test</h1>")
+        self.save("Werte.md","Eintrag")
+        page=dict(mode="interactive",path="Formular.html",events=[dict(op="expect",target="Test")],name="Web")
+        virtual=dict(mode="virtual",path="Werte.md",field="notes",name="Notiz",events=[dict(op="focus",window="notes")])
+        doc=dict(mode="document",format="docx",body="Hinweis · {{bericht}}",name="Notizen")
+        async def service(op,data):
+            if op=="interact":
+                self.assertEqual(json.loads(data)["url"],"https://offline.invalid/")
+                return {"text":"Test"}
+            if op=="flow":
+                self.assertEqual(json.loads(data)["mode"],"desktop")
+                return {"texts":{"notes":"Ausgabe"}}
+            self.assertEqual(json.loads(data)["body"],"Hinweis · Ausgabe")
+            return dict(extension="docx",data=flows.encode(b"doc"))
+        with patch.object(flows.shelf,"application",service):
+            await self.act("flow",steps=[page,virtual,doc])
+        self.assertEqual(self.files.read(self.p,"Ergebnisse/Notiz.txt"),b"Ausgabe")
+        self.assertEqual(self.files.read(self.p,"Ergebnisse/Notizen.docx"),b"doc")
+        await self.act("revert",id=self.undo_id("flow"))
+        self.assertEqual(self.ls(),["Formular.html","Werte.md"])
+        with self.assertRaises(ValueError):
+            await self.ask("flow",steps=[dict(page,url="https://invalid.invalid")])
 
     def test_scoped_host_and_input(self):
         with patch.dict(os.environ,B1_DOCKER_EXTRA="fast,container.archive",B1_USER_UNITS="local.service",

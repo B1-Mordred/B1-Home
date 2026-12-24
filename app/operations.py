@@ -17,12 +17,12 @@ from .personal import clean, integer
 
 CARD_TOOL={"event":"calendar","task":"tasks","decision":"tasks","draft":"mail","inbox":"mail"}
 TOOLS={"flow":"plan","multiPR":"github","interactive":"browser","virtual":"desktop",
-       "suggest":"plan","designPart":"cad","delegate":"git","office":"office","cad":"cad","git":"git","move":"files","findFiles":"files",
+       "suggest":"plan","designPart":"cad","delegate":"git","acceptCode":"git","office":"office","cad":"cad","git":"git","move":"files","findFiles":"files",
        "result":"desktop","reviewResult":"desktop","history":"rules","getFile":"files","loadSource":"files","part":"cad","diagnose":"desktop","review":"git","pr":"github","draft":"mail",
        "fill":"browser","page":"browser","morning":"rules","fetch":"mail","deliver":"mail",
        "light":"home","summary":"tasks","ics":"calendar","eml":"mail","options":"home"}
 READ={"designPart","result","history","summary","diagnose","export","getFile","loadSource","part","findFiles","page","options","detail"}
-DRAFT={"suggest","delegate","interactive","virtual","reviewResult","review","draft","fill"}
+DRAFT={"suggest","delegate","acceptCode","interactive","virtual","reviewResult","review","draft","fill"}
 SECRET={"multiPR","pr","deliver","light","host","fetch"}
 PRODUCTS={"office","cad","git"}
 ACTIONS=set(TOOLS)|{"card","detail","purge","export","host","revert"}
@@ -78,7 +78,9 @@ class Operations:
         cards=[{k:v for k,v in r.items() if k!="body"} for r in rows]
         m=self.db.execute("SELECT clock,workflow FROM morning WHERE project=?",(p,)).fetchone()
         activity=self.history(p)
-        results=[dict(r) for r in self.db.execute("""SELECT rowid AS id,verb,expires FROM tickets WHERE project=?
+        results=[dict(r) for r in self.db.execute("""SELECT rowid AS id,verb,expires,
+                 EXISTS(SELECT 1 FROM delegations d WHERE d.id=tickets.id AND d.project=tickets.project) AS tracked
+                 FROM tickets WHERE project=?
                  AND state='result' AND expires>? ORDER BY rowid DESC LIMIT 20""",(p,now))]
         return dict(cards=cards,host=bridge.settings(),results=results,activity=activity,morning=dict(m) if m else None,
                     connect=os.getenv("B1_CONNECT_ENABLED")=="true",codex=os.getenv("B1_CODEX_ENABLED")=="true")
@@ -92,6 +94,7 @@ class Operations:
         for task in tuple(self.running.get(p,())):
             task.cancel()
         self.db.execute("DELETE FROM tickets WHERE project=? AND state IN ('pending','result')",(p,))
+        self.db.execute("DELETE FROM delegations WHERE project=?",(p,))
         self.db.execute("DELETE FROM morning WHERE project=?",(p,))
 
     def require(self,p,q):
@@ -159,8 +162,12 @@ class Operations:
             tools.append("files" if a.get("path") else "research")
         if k=="virtual" and a.get("path"):
             tools.append("files")
+        if k=="acceptCode":
+            tools.extend(["files","desktop"])
         if k=="host":
             tools=[bridge.role(a["verb"])]
+            if "selection" in a:
+                tools.extend(["files","git"])
         if k=="morning":
             if type(a["workflow"])!=bool:
                 raise ValueError()
@@ -183,6 +190,9 @@ class Operations:
     async def read(self,p,q,a):
         k=q["kind"]
         if k=="suggest":
+            if a.get("model") is True:
+                steps=await flows.model_steps(self.d,p,a["goal"],a.get("path",""),a.get("name",""),q["cap"])
+                return dict(steps=steps,text="Lokaler KI-Entwurf. Bitte alle Werte und Texte in der Vorschau prüfen.")
             steps=flows.suggest(self.d.files,p,a["goal"],a.get("path",""),a.get("name",""))
             tools,_=flows.requirements(steps,False)
             for role in tools:
@@ -191,6 +201,17 @@ class Operations:
         if k=="designPart":
             path=a["path"]
             return dict(spec=assembly.load(self.d.files.read(p,path),workspace.check(path)))
+        if k=="acceptCode":
+            record=self.db.execute("""SELECT d.selection,t.prompt FROM tickets t
+                   JOIN delegations d ON t.id=d.id AND t.project=d.project
+                   WHERE t.rowid=? AND t.project=? AND t.state='result' AND t.expires>?""",
+                   (q["id"],p,int(time.time()))).fetchone()
+            if not record:
+                raise ValueError()
+            step=json.loads(record[0])
+            step["changes"]=json.loads(record[1])
+            flows.code_changes(self.d.files,p,step)
+            return dict(step=step)
         if k=="delegate":
             row,prompt,context=flows.delegation(self.d.files,p,a["paths"],a["goal"])
             row["name"]=clean(a.get("name") or "Aenderung",80)
@@ -253,8 +274,9 @@ class Operations:
             return await connections.call(p,"options")
         if k=="findFiles":
             needle=clean(a["term"],140,True).casefold()
-            hits=[x for x in self.d.files.files(p) if needle in x.casefold()]
-            return {"text":"\n".join(hits[:200]) or "Keine Treffer."}
+            inventory=await asyncio.to_thread(self.d.files.files,p)
+            hits=[x for x in inventory if needle in x.casefold()]
+            return {"text":"\n".join(hits[:200]) or "Keine Treffer.","paths":hits[:200],"count":len(hits)}
         if k=="loadSource":
             if workspace.check(a["path"]) not in workspace.TEXT:
                 raise ValueError()
@@ -398,6 +420,17 @@ class Operations:
                     +patch(path,current["text"],body))
         if k=="host":
             prompt=clean(a.get("prompt",""),48000,True,True)
+            if "selection" in a:
+                selection=a["selection"]
+                if a["verb"] not in ("code","codex") or prompt:
+                    raise ValueError()
+                row,system,data=flows.delegation(self.d.files,p,selection["paths"],selection["goal"])
+                if row["base"]!=selection["base"]:
+                    raise ValueError()
+                row["name"]=clean(selection["name"],80)
+                q["selection"]=row
+                prompt=(json.dumps(json.loads(data)["source"],ensure_ascii=False,indent=2)
+                        if a["verb"]=="code" else system+"\n"+data)
             bridge.validate(a["verb"],a["service"],prompt)
             if shelf.SENSITIVE.search(prompt):
                 raise ValueError()
@@ -588,6 +621,11 @@ class Operations:
         with self.db:
             if k=="host":
                 ident=bridge.ticket(self.db,p,q["epoch"],q["verb"],q["service"],q["prompt"])
+                if "selection" in q:
+                    sel=q["selection"]
+                    if flows.fingerprint(flows.inputs(self.d.files,p,sel["paths"]))!=sel["base"]:
+                        raise ValueError()
+                    self.db.execute("INSERT INTO delegations VALUES(?,?,?)",(ident,p,json.dumps(sel)))
                 text="Binnen 180 Sekunden am B1-Terminal prüfen und bestätigen\n./b1 host "+ident
                 info=q["verb"]+" · "+q["service"]
             elif k=="card":
@@ -631,6 +669,7 @@ class Operations:
                 self.audit(p,"host","Abgelaufen",verb+" · "+service)
             self.db.execute("""DELETE FROM tickets WHERE state IN ('pending','result') AND expires<=?
                              OR state='running' AND expires<=?""",(now,now-86400))
+            self.db.execute("DELETE FROM delegations WHERE id NOT IN (SELECT id FROM tickets)")
         if not self.d.automation or self.d.front.remote:
             return
         due=self.db.execute("""SELECT * FROM cards WHERE done=0 AND due>0 AND notified=0

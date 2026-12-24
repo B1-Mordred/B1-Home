@@ -2,7 +2,7 @@
 window.flowUI=({ask,apply,bind,options,action,block,empty,val,show,run,reload})=>{
   const sample={"parts":[{"name":"Grundplatte","shape":"box","size":[90,80,6],"holes":[{"diameter":6,"radius":29,"count":4,"angle":45}],"cuts":[{"shape":"box","size":[12,10,9],"at":[0,0,-1]}]},{"name":"Klemmring","shape":"cylinder","diameter":40,"height":20,"at":[0,0,6],"holes":[{"diameter":30}]}]};
   const pretty=obj=>JSON.stringify(obj,null,2);
-  const title={cad:"Konstruktion",document:"Bericht",develop:"Entwicklung",organize:"Sortieren",office:"Bearbeitung"};
+  const title={virtual:"Desktop",interactive:"HTML-Formular",cad:"Konstruktion",document:"Bericht",develop:"Entwicklung",organize:"Sortieren",office:"Bearbeitung"};
   const parse=(id,initial="[]")=>JSON.parse(val(id).trim()||initial);
   const name=d=>val("flowName").trim()||d;
   const path=()=>val("flowPath");
@@ -41,12 +41,20 @@ window.flowUI=({ask,apply,bind,options,action,block,empty,val,show,run,reload})=
     });
   }
   const add=step=>load([...steps,step]);
+  bind("findFlowFile",async()=>{
+    const r=await ask("findFiles",{term:val("flowFilter")});
+    options("flowPath",[["","Keine Quelle"],...r.paths.map(x=>[x,x])]);
+    if(r.count===1)$("flowPath").value=r.paths[0];
+    return r.paths.length+" von "+r.count+" Treffern zur Auswahl.";
+  });
   bind("replaceFlow",()=>load(parse("flowJson")));
   bind("clearFlow",()=>load([]));
-  bind("proposeFlow",async()=>{
-    const r=await ask("suggest",{goal:val("flowGoal"),path:path(),name:name("")});
+  async function propose(model){
+    const r=await ask("suggest",{model,goal:val("flowGoal"),path:path(),name:name("")});
     load(r.steps);return r.text;
-  });
+  }
+  bind("proposeFlow",()=>propose(false));
+  bind("modelFlow",()=>propose(true));
   bind("executeFlow",async()=>{
     if(val("flowJson")!==pretty(steps))throw new Error("Geänderte Schritte zuerst aktualisieren.");
     const auto=$("flowAuto").checked;
@@ -84,8 +92,10 @@ window.flowUI=({ask,apply,bind,options,action,block,empty,val,show,run,reload})=
   function parts(spec,file){
     partPath=file;$("partSpec").value=pretty(spec);
     $("partsSource").textContent=file?"Quelle · "+file:"Neue Konstruktion";
-    boxes[1].disabled=/\.step$/i.test(file);
-    if(boxes[1].disabled)boxes[1].checked=false;
+    for(const box of boxes.filter(b=>["json","scad"].includes(b.value))){
+      box.disabled=/\.step$/i.test(file);
+      if(box.disabled)box.checked=false;
+    }
   }
   bind("sampleParts",()=>parts(sample,""));
   bind("restoreParts",async()=>{
@@ -119,8 +129,8 @@ window.flowUI=({ask,apply,bind,options,action,block,empty,val,show,run,reload})=
     dev=r.step;
     $("devChanges").value=pretty(mode==="local"?dev.changes:r.source);
     if(["code","codex"].includes(mode)){
-      const prompt=mode==="code"?pretty(r.source):r.prompt;
-      const msg=await apply("host",{verb:mode,service:"editor",prompt});
+      const selection={paths:dev.paths,base:dev.base,name:dev.name,goal:val("devGoal")||"Quelltext und Tests bearbeiten."};
+      const msg=await apply("host",{verb:mode,service:"editor",selection});
       $("flowOutput").textContent=msg;return msg;
     }
   }
@@ -134,13 +144,12 @@ window.flowUI=({ask,apply,bind,options,action,block,empty,val,show,run,reload})=
   bind("refreshDev",async()=>{await reload();});
   function returns(results){
     empty("devReturns");
-    for(const result of results.filter(x=>["code","codex"].includes(x.verb))){
+    for(const result of results.filter(x=>x.tracked)){
       $("devReturns").append(action(result.verb+" #"+result.id+" zum Prüfen laden",async()=>{
-        if(!dev)throw new Error("Zuerst die zugehörigen Quell- und Testdateien einlesen.");
-        const v=JSON.parse((await ask("result",{id:result.id})).text);
-        if(!v||Array.isArray(v)||typeof v!=="object"||Object.keys(v).some(k=>!dev.paths.includes(k)||typeof v[k]!=="string"))
-          throw new Error("Rückgabe und Dateiauswahl passen nicht zusammen.");
-        $("devChanges").value=pretty(v);$("devApply").checked=false;
+        dev=(await ask("acceptCode",{id:result.id})).step;
+        $("devPaths").value=dev.paths.join("\n");$("flowName").value=dev.name;
+        $("devChanges").value=pretty(dev.changes);$("devApply").checked=false;
+        return "Basis geprüft. Änderungen kontrollieren und Testlauf vorbereiten.";
       }));
     }
   }
@@ -156,6 +165,15 @@ window.flowUI=({ask,apply,bind,options,action,block,empty,val,show,run,reload})=
     $("dynamicValue").value=$("dynamicTarget").value="";
   }
   bind("dynamicClear",cleanPage);
+  bind("dynamicToFlow",()=>{
+    if(val("dynamicUrl").trim()||!val("appPath"))throw new Error("Nur lokale HTML-Dateien als Ablaufschritt möglich.");
+    add({mode:"interactive",path:val("appPath"),events:parse("dynamicEvents"),name:"Formular-"+(steps.length+1)});
+    show("flows");
+  });
+  bind("desktopToFlow",()=>{
+    add({mode:"virtual",path:val("appPath"),field:val("desktopWin"),events:parse("desktopEvents"),name:"Fenster-"+(steps.length+1)});
+    show("flows");
+  });
   bind("addDynamic",()=>{
     const steps=parse("dynamicEvents");
     steps.push({op:val("dynamicAction"),target:val("dynamicTarget"),value:val("dynamicValue")});

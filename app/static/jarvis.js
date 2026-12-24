@@ -2,7 +2,7 @@
 "use strict";
 window.jarvisUI=({panel,levels,sendAction,confirmAction,action,bind,options,block,download,reload,val,empty,show,run})=>{
   const labels={task:"Aufgabe",event:"Termin",decision:"Entscheidung",draft:"E-Mail-Entwurf",inbox:"Posteingang"};
-  const names={flow:"Ablauf",suggest:"Vorschlag",virtual:"Desktop",interactive:"Interaktion",designPart:"Baugruppe",delegate:"Entwicklung",multiPR:"Mehrdateien-PR",history:"Protokoll",reviewResult:"Lokale Prüfung",result:"Rückgabe",card:"Eintrag",detail:"Eintrag anzeigen",purge:"Löschen",summary:"Übersicht",export:"Export",
+  const names={flow:"Ablauf",suggest:"Vorschlag",virtual:"Desktop",interactive:"Interaktion",designPart:"Baugruppe",delegate:"Entwicklung",acceptCode:"Codeentwurf",multiPR:"Mehrdateien-PR",history:"Protokoll",reviewResult:"Lokale Prüfung",result:"Rückgabe",card:"Eintrag",detail:"Eintrag anzeigen",purge:"Löschen",summary:"Übersicht",export:"Export",
     eml:"E-Mail",ics:"Kalender",morning:"Tagesplan",deliver:"Versand",fetch:"Abruf",light:"Home Assistant",
     host:"Terminal",part:"Maße",loadSource:"Quelltext",office:"Office",cad:"CAD",git:"Git",pr:"GitHub",
     revert:"Rücknahme",fill:"Formular",page:"Browser",diagnose:"Linux",review:"Codeprüfung",draft:"Mail formulieren",
@@ -131,7 +131,12 @@ window.jarvisUI=({panel,levels,sendAction,confirmAction,action,bind,options,bloc
     return apply(kind,{...params,auto,name:val("productName")});
   };
   bind("productDownload",async()=>saveDownload(await ask("getFile",{path:path()})));
-  bind("pathSearch",async()=>showApp(await ask("findFiles",{term:val("pathFilter")})));
+  bind("pathSearch",async()=>{
+    const r=await ask("findFiles",{term:val("pathFilter")});
+    options("appPath",[["","Datei auswählen"],...r.paths.map(x=>[x,x])]);
+    if(r.count===1)$("appPath").value=r.paths[0];
+    showApp(r);
+  });
   bind("moveFile",()=>apply("move",{path:path(),dest:val("newPath")}));
   bind("makeDocument",()=>produce("office",{format:val("officeType"),pdf:$("officePDF").checked,
     title:val("officeTitle"),body:val("officeBody"),path:$("officeAdd").checked?path():""}));

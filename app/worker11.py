@@ -15,7 +15,7 @@ def cad(q,root):
     spec=assembly.normalize(q["spec"])
     formats=set(q["formats"])
     if q.get("step"):
-        if "scad" in formats:
+        if formats & {"scad","json"}:
             raise ValueError()
         (root/"input.step").write_bytes(base64.b64decode(q["step"],validate=True))
     env=dict(os.environ,HOME=str(root))

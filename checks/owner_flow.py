@@ -84,6 +84,12 @@ async def run(restart):
             await batch_undo()
             assert "Ergebnisse/Flansch.step" not in (await overview())["files"]
             print("Phase 11 · CAD to Office, measurements, revised draft and group undo OK",flush=True)
+            desktop=dict(mode="virtual",field="editor",events=[dict(op="focus",window="editor"),
+                         dict(op="type",text="Orion")],name="Fenster")
+            await consent("operate",kind="flow",steps=[desktop,doc])
+            assert "Ergebnisse/Fenster.txt" in (await overview())["files"]
+            await batch_undo()
+            print("Phase 11 · virtual desktop to Office with group undo OK",flush=True)
             selected=["Quelle.md","src/teil.py","tests/test_teil.py"]
             dev=await desk("operate",kind="delegate",paths=selected,goal="Rechenregel prüfen")
             row=dev["step"]

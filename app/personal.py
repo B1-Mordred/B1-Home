@@ -28,8 +28,9 @@ CREATE INDEX IF NOT EXISTS undo_expiry ON activity(created) WHERE undo<>'';
 CREATE INDEX IF NOT EXISTS recent_activity ON activity(project,id);
 CREATE TABLE IF NOT EXISTS tickets(id TEXT PRIMARY KEY,project TEXT,epoch INT,expires INT,verb TEXT,
  service TEXT,prompt TEXT,state TEXT);
+CREATE TABLE IF NOT EXISTS delegations(id TEXT PRIMARY KEY,project TEXT,selection TEXT);
 """
-TABLES=("cards","morning","activity","tickets")
+TABLES=("cards","morning","activity","tickets","delegations")
 
 
 def clean(x,n,empty=False,lines=False):

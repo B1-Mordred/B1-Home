@@ -111,8 +111,9 @@
       <label>Projektquelle<select id="flowPath"></select></label>
       <label>Name für neue Dateien<input id="flowName" maxlength="88" placeholder="Montage-02"></label>
     </div>
+    <div class="row"><input id="flowFilter" placeholder="Weitere Dateien suchen" aria-label="Projektdatei suchen" maxlength="140"><button id="findFlowFile">Quellen filtern</button></div>
     <label>Auftrag<textarea id="flowGoal" maxlength="1200" placeholder="Ändere die Bohrungen auf 6 mm und erstelle eine technische Dokumentation mit Stückliste."></textarea></label>
-    <div class="row"><button id="proposeFlow" class="primary">Ablauf vorschlagen</button><button id="clearFlow">Ablauf leeren</button></div>
+    <div class="row"><button id="proposeFlow" class="primary">Ablauf vorschlagen</button><button id="modelFlow">Mit lokaler KI planen</button><button id="clearFlow">Ablauf leeren</button></div>
     <details><summary>Ordner automatisch organisieren</summary>
       <div class="capgrid">
         <label>Unterordner<input id="groupSource" placeholder="Ganzes Projekt"></label>
@@ -263,14 +264,14 @@
       <div class="row"><button id="tryFill" hidden>Nur offline ausfüllen</button><button id="sendSearch" hidden>Öffentlich suchen</button></div>
     </details>
     <details id="interactivePanel"><summary>Interaktive Webseiten und mehrstufige Formulare</summary>
-      <small>Wähle oben eine lokale HTML-Datei oder gib eine öffentliche Adresse ein. Der Lesedienst holt die Seite und bis zu acht gleichnamige Hostressourcen. Alle Eingaben bleiben im isolierten Browser. Verwende nur öffentliche Daten.</small>
+      <small>Wähle oben eine lokale HTML-Datei oder gib eine öffentliche Adresse ein. Der Lesedienst holt die Seite und bis zu acht Skript- und CSS-Dateien vom selben Host. Alle Eingaben bleiben im isolierten Browser. Verwende nur öffentliche Daten.</small>
       <label>Öffentliche HTTPS-Adresse<input id="dynamicUrl" type="url" placeholder="Leer für eine lokale HTML-Datei"></label>
       <div class="capgrid">
         <label>Aktion<select id="dynamicAction"><option value="fill">Eingeben</option><option value="click">Klicken</option><option value="select">Auswählen</option><option value="check">Anhaken</option><option value="uncheck">Abwählen</option><option value="press">Taste</option><option value="hover">Mauszeiger</option><option value="expect">Text prüfen</option></select></label>
         <label>Ziel<input id="dynamicTarget" placeholder="#stadt, @stadt oder Feldname"></label>
         <label>Wert<input id="dynamicValue"></label>
       </div>
-      <div class="row"><button id="addDynamic">Schritt hinzufügen</button><button id="dynamicRun">Seite öffnen und Schritte testen</button><button id="dynamicClear">Leeren</button></div>
+      <div class="row"><button id="addDynamic">Schritt hinzufügen</button><button id="dynamicRun">Seite öffnen und Schritte testen</button><button id="dynamicClear">Leeren</button><button id="dynamicToFlow">Lokale Seite in Ablauf übernehmen</button></div>
       <label>Formularschritte<textarea id="dynamicEvents" class="structured" rows="4"></textarea></label>
       <pre id="dynamicText"></pre><img id="dynamicImage" alt="Webseite im isolierten Browser" hidden>
     </details>
@@ -283,7 +284,7 @@
         <label>Aktion<select id="desktopOp"><option value="focus">Aktivieren</option><option value="type">Schreiben</option><option value="key">Taste</option><option value="window">Position und Größe</option><option value="drag">Ziehen</option><option value="up">Nach oben scrollen</option><option value="down">Nach unten scrollen</option></select></label>
         <label>Text, Taste oder vier Koordinaten<input id="desktopArg" placeholder="Return oder 20 80 500 360"></label>
       </div>
-      <button id="desktopSend">Aktion anwenden</button>
+      <div class="row"><button id="desktopSend">Aktion anwenden</button><button id="desktopToFlow">Fenstertext in Ablauf übernehmen</button></div>
       <label>Eingabefolge<textarea id="desktopEvents" class="structured" rows="4" spellcheck="false"></textarea></label>
       <div class="row"><button id="editorToDoc">Projekttext für Office übernehmen</button><button id="notesToDoc">Notizen für Office übernehmen</button></div>
     </details>

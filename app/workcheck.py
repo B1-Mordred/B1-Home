@@ -57,7 +57,11 @@ async def phase11():
     data=await job("cad",spec=spec,formats=["step","scad","fcstd","xlsx","docx","pdf"],title="Projekt")
     from . import assembly
     require(assembly.load(base64.b64decode(data["outputs"]["fcstd"]),".fcstd")==assembly.normalize(spec))
-    print("Phase 11 · CAD, Stückliste, bearbeitete Office-Dateien und PDF OK",flush=True)
+    plate=await job("cad",title="Teil",spec={"parts":[{"shape":"box","size":[55,42,5]}]},formats=["step"])
+    revised=await job("cad",title="Teil",step=plate["outputs"]["step"],formats=["step","fcstd","stl"],
+        spec={"parts":[{"shape":"box","size":[55,42,5],"holes":[{"diameter":5}]}]})
+    require(abs(float(revised["report"].split(";")[-1])-11451.825)<.01)
+    print("Phase 11 · CAD, STEP-Import, Bohrvolumen, Stückliste, bearbeitete Office-Dateien und PDF OK",flush=True)
     before={"src/mod.py":"def plus(n): return n\n","tests/test_mod.py":"import unittest\nfrom src.mod import plus\n"
             "class T(unittest.TestCase):\n def test_valid(self): self.assertEqual(plus(1),2)\n"
             " def test_isolation(self):\n  with self.assertRaises(PermissionError): open('/etc/hosts')\n"}

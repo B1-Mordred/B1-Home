@@ -38,6 +38,71 @@ case "$*" in *driver_version*) echo 580.22.1;; *) echo 6144;; esac
         self.assertEqual(r.returncode==0,success,r.stderr.decode())
         return self.trace.read_text()
 
+    def test_scoped_host_actions(self):
+        import base64
+        (self.root/"deploy").mkdir()
+        shutil.copyfile("deploy/host.sh",self.root/"deploy/host.sh")
+        self.invoke("configure")
+        with (self.root/".env").open("a") as out:
+            out.write("\nB1_DOCKER_EXTRA=fast,container.archive\nB1_USER_UNITS=test.service\nB1_X11_EDITORS=Mousepad\n")
+        self.exe("docker",'''#!/bin/sh
+echo "$@" >> "$TRACE"
+if test "$1" = context; then echo unix:///var/run/docker.sock; fi
+case "$*" in
+   *"app.bridge show"*) echo "$VERB $SERVICE" ;;
+   *"app.bridge claim"*) echo "$VERB $SERVICE $DATA" ;;
+   *"app.bridge ok "*" result"*) cat > "$TRACE.reply";;
+   *"ps --all -q"*) echo abcde ;;
+   "inspect --type container"*) echo ffff ;;
+   "inspect "*"io.b1-home.managed"*) echo "$LABEL";;
+   "inspect "*"working_dir"*) pwd -P ;;
+   "inspect "*"service"*) echo "$SERVICE";;
+   "inspect "*"RestartCount"*) echo running;;
+   "inspect "*"State.Status"*) if test -f "$TRACE.recovered"; then echo "running healthy"; else echo "running unhealthy"; fi;;
+   "inspect "*"Name"*) echo /archive;;
+   "stats "*) echo "RAM 124 MiB";;
+   "restart "*) touch "$TRACE.recovered";;
+esac
+exit 0
+''')
+        self.exe("code",'''#!/bin/sh
+for target do :; done
+test "$(cat "$target")" = "Input" || exit 2
+echo Response > "$target"
+''')
+        self.exe("systemctl",'#!/bin/sh\necho "$@" >> "$TRACE"\n')
+        self.exe("xdotool",'''#!/bin/sh
+echo "$@" >> "$TRACE"
+case "$1" in selectwindow|getactivewindow) echo 119;; esac
+''')
+        self.exe("xprop",'''#!/bin/sh
+echo 'WM_CLASS(STRING) = "mousepad", "Mousepad"'
+''')
+        def live(verb,service="studio",approve=b"FREIGEBEN\n",token="e"*32,status=0,label="true"):
+            self.trace.write_text('')
+            reply=self.root/'trace.reply'
+            reply.unlink(missing_ok=True)
+            (self.root/'trace.recovered').unlink(missing_ok=True)
+            data={"code":"Input","xkey":"Down"}.get(verb)
+            cfg=dict(self.env,VERB=verb,SERVICE=service,LABEL=label,XDG_SESSION_TYPE="x11",DISPLAY=":test",
+                     DATA=base64.b64encode(data.encode()).decode() if data else '-')
+            result=subprocess.run(["/bin/sh","b1","host",token],env=cfg,cwd=self.root,input=approve,
+                                  capture_output=True,timeout=10)
+            self.assertEqual(result.returncode,status,(verb,result.stderr))
+            return self.trace.read_text(),(reply.read_text().strip() if reply.exists() else '')
+        for verb in ("stop","start","restart"):
+            self.assertIn("\n"+verb+" abcde\n",live(verb)[0])
+        self.assertEqual(live("status")[1],"running")
+        self.assertEqual(live("stats","fast")[1],"RAM 124 MiB")
+        self.assertEqual(live("code","editor")[1],"Response")
+        self.assertIn("restart ffff",live("recover","container.archive")[0])
+        self.assertNotIn("restart ffff",live("restart","container.archive",status=1,label="false")[0])
+        self.assertIn("--user restart test.service",live("repair","test.service")[0])
+        self.assertNotIn("--user restart",live("repair","other.service",status=1)[0])
+        self.assertIn("key --window 119 --clearmodifiers Down",live("xkey","Mousepad")[0])
+        self.assertNotIn("app.bridge claim",live('restart',approve=b"NEIN\n",status=1)[0])
+        self.assertNotIn("app.bridge",live('restart',token='demo',status=1)[0])
+
     def test_missing_vault_never_rekeys_existing_ciphertext(self):
         self.invoke("configure")
         key=self.root/".local/vault/master"

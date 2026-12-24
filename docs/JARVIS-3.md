@@ -32,21 +32,26 @@ Unter **Arbeit → Anwendungen** einen neuen Namen ohne Endung eintragen und das
 
 ## Phase 11 · Anwendungen
 
+[Ausführliche Anleitung mit Beispielen, Einstellungen und Grenzen](PHASE-11.md)
+
+Unter **Arbeit → Abläufe** können bis zu acht Schritte kombiniert werden. Der getippte Chatbefehl `/ablauf` mit einem Auftrag erstellt einen Vorschlag. Das lokale Modell ist über **Mit lokaler KI planen** zuschaltbar. Nur der angemeldete Benutzer startet eine Ausführung.
+
 | Werkzeug | Funktion und Grenzen |
 |---|---|
-| Dateien | Dateinamen suchen, Dateien umbenennen oder in Unterordner verschieben. Relativ zum aktiven Projekt, höchstens 8 MiB je Datei, keine Verzeichniswechsel über `..`, keine symbolischen oder mehrfach verlinkten Dateien. Die Endung bleibt erhalten. Für die Inhaltssuche den Ordner unter „Wissen“ freigeben. |
-| Office | DOCX mit Absätzen und `## `-Überschriften, XLSX mit Semikolon als Spaltentrenner und PPTX mit `---` zwischen Folien. Ein vorhandenes Dokument kann als neue Kopie um eine Seite, ein Blatt oder weitere Folien ergänzt werden. „Als PDF“ rendert die neue Fassung in LibreOffice. Kein interaktiver Zugriff auf geöffnete Office-Fenster. |
-| CAD | Platte oder Ring in Millimetern mit mittiger Bohrung. FreeCAD erzeugt FCStd und STEP, OpenSCAD liefert den parametrischen Quelltext oder STL. „Maße aus B1-SCAD laden“ prüft den Aufbau, bevor du Werte ändern und eine neue Version erstellen kannst. Beliebige Makros und Fremdskripte werden nicht ausgeführt. |
-| Browser | Lokales HTML oder öffentliche HTTPS-Adresse ohne URL-Parameter öffnen, Links einzeln verfolgen und sichtbare Textfelder des ersten Formulars ausfüllen. Chromium prüft eine offline rekonstruierte Kopie ohne JavaScript oder Original-Aktion. Online ist eine vom Besitzer ausgelöste GET-Suche am selben Host unter `/search` oder `/suche` möglich. Keine Logins, Zahlungen, Bestellungen oder allgemeinen POST-Anfragen. |
-| Git | Projekttext laden, mit dem lokalen Analysemodell prüfen und eine bearbeitete Fassung als Patch oder Git-Bundle ausgeben. Git verwendet für Original und Änderung ein temporäres Repository ohne Hooks. Ein Bundle hat eine eigene Historie. Einen Patch vor dem Übernehmen im Zielprojekt mit `git apply --check` prüfen. |
-| GitHub | Optional einen Text aus einem fest konfigurierten Repository lesen und die neue Fassung als Entwurfs-PR bereitstellen. Siehe Freigaben unten. |
-| Linux | Kernel, Architektur, Laufzeit, Systemlast, verfügbaren Speicher laut `/proc` und freien Platz des Projektlaufwerks anzeigen. Die Werte stammen aus der Containersicht. |
-| Docker | Über einen einmaligen Auftrag den Status eines vorhandenen B1-Dienstes im Terminal anzeigen oder ihn starten, stoppen oder neu starten. Zulässig sind `studio`, `voice`, `encoder` und `skill-lab`. |
-| VS Code und Codex | Einen Auftrag als Text übergeben, die Antwort zurücklesen und mit dem lokalen Modell prüfen. Der Benutzer muss das jeweilige Hostprogramm für diese optionale Funktion installiert haben. |
+| Dateien | Rekursive Suche und Sortierung nach Typ, Endung und Datum. Bis zu 500 Verschiebungen je Durchgang mit Konfliktprüfung und gemeinsamer Rücknahme. |
+| Office | DOCX, XLSX und PPTX erstellen, ergänzen, gezielt ändern und formatieren. PDF-Export über LibreOffice. Änderungen an Office-Dokumenten werden als neue Kopie abgelegt. |
+| CAD | FreeCAD und OpenSCAD für Einzelteile und Baugruppen, Lochkreise, Ergänzungen, Ausschnitte, STEP-Import, B1-Parameter, Volumen, Stückliste und technische Dokumentation. |
+| Browser | Öffentliche Seiten lesen und auf einer isolierten Kopie interagieren. Clientseitige Formulare mit mehreren Schritten und Kontrollpunkten. Keine angemeldeten Sitzungen oder Formularübermittlung. |
+| Desktop | Eigener Docker-Bildschirm mit zwei Textfenstern, Maus, Tastatur und Fensterauswahl. Optional gezielte Einzelaktionen in ausgewählten X11-Editoren auf B1. |
+| Git | Lokale Vorschläge mit mehreren Dateien, Python-Tests unter Prozessbeschränkungen, Branch, Patch und Bundle. Übernahme nur nach Freigabe und erfolgreichen Tests. |
+| GitHub | Optional einen oder mehrere Quelltexte auf einem neuen Branch als Entwurfs-PR bereitstellen. |
+| Linux | Diagnose im Container. Auf Wunsch Terminaldiagnose auf B1 und kontrollierter Neustart fehlgeschlagener, freigegebener Benutzer-Units. |
+| Docker | Status, Auslastung und Steuerung vorhandener Dienste über Einzelaufträge. Zusätzliche Ziele und Wiederherstellung nur innerhalb der festgelegten Grenzen. |
+| VS Code und Codex | Optionale Delegation, Rückgabe und Basisabgleich mit den ausgewählten Projektdateien. Die lokale Alternative funktioniert ohne beide Hostprogramme. |
 
 **Beispiel für eine Konstruktion** · Lege einen Ring mit Außendurchmesser 90 mm, Höhe 20 mm und Bohrung 70 mm unter `Ring-01.scad` an. Wähle diese Datei aus, lade die Maße und exportiere sie unter einem neuen Namen als STEP. Die Geometrieprüfung im Worker ersetzt keine technische Freigabe für eine Fertigung.
 
-**Dokumentgrenzen** · Bis zu 5 MiB für ein zu ergänzendes Office-Dokument und jedes erzeugte Produkt, 40.000 Zeichen für neue Inhalte. Bis zu 1.000 Tabellenzeilen mit 60 Spalten oder 30 Folien mit jeweils höchstens neun Textzeilen. Neue Tabellenwerte sind Text. Unter anderem werden aktive Inhalte, Makros, externe Beziehungen, eingebettete Objekte und Tabellenformeln bei der Bearbeitung gesperrt. Ein Import als Projektdatei ist keine Sicherheitsprüfung der Originaldatei. Prüfe fremde Dokumente vor dem Öffnen auf dem Host.
+**Dokumentgrenzen** · Bis zu 5 MiB für ein zu ergänzendes Office-Dokument und jedes erzeugte Produkt, 40.000 Zeichen für neue Inhalte. Bis zu 1.000 Tabellenzeilen mit 60 Spalten oder 30 Folien mit jeweils höchstens neun Textzeilen. Neue Tabellenwerte sind standardmäßig Text. Bei der gezielten Zellbearbeitung sind Zahlen möglich. Unter anderem werden aktive Inhalte, Makros, externe Beziehungen, eingebettete Objekte und Tabellenformeln bei der Bearbeitung gesperrt. Ein Import als Projektdatei ist keine Sicherheitsprüfung der Originaldatei. Prüfe fremde Dokumente vor dem Öffnen auf dem Host.
 
 ## Phase 12 · Persönlicher Assistent
 
@@ -64,10 +69,10 @@ Der kleinste Wert aus `B1_AUTONOMY_MAX`, Projekt, allen beteiligten Werkzeugen u
 | Stufe | Verhalten der neuen Funktionen |
 |---|---|
 | 0 · Beobachten | Lesen, lokale Diagnose, Kalenderansicht und öffentliche Lesezugriffe bei eingeschalteter Recherche. |
-| 1 · Entwerfen | Zusätzlich Vorschläge für E-Mails, Codeprüfung und lokales Ausfüllen eines Formulars. |
+| 1 · Entwerfen | Zusätzlich Entwürfe für Abläufe, E-Mails und Code sowie isolierte Browser- und Desktop-Interaktionen. |
 | 2 · Kontrolliert | Nach einer einmaligen Vorschau und Bestätigung Änderungen im Projekt vornehmen. Die Freigabe gilt 90 Sekunden und ist an Sitzung, Projekt und Berechtigungsstand gebunden. |
-| 3 · Rücknehmbar | Nur auf ausdrücklichen Wunsch neue Office-, CAD- und Git-Produkte im Ergebnisordner anlegen. Erfordert Stufe 3 auch für Dateien und das jeweilige Werkzeug. |
-| 4 · Erweitert | Zusätzlich den begrenzten täglichen Ablauf mit Terminvorbereitung und Ablage einrichten. Erfordert Stufe 4 für Regeln, Kalender, Aufgaben, Mail und Dateien. |
+| 3 · Rücknehmbar | Ausdrücklich gestartete rücknehmbare Einzelschritte, darunter Sortierungen und neue Ausgaben. Codeausführung weiterhin mit Freigabe und Anmeldecode. |
+| 4 · Erweitert | Zusätzlich rücknehmbare Kombinationen wie CAD mit Dokumentation oder die tägliche Terminvorbereitung mit Ablage. Alle beteiligten Werkzeuge müssen Stufe 4 erlauben. |
 
 **Projekt stoppen** setzt die Stufe auf 0, entzieht offene Freigaben und bricht laufende Aufträge im Webdienst ab. Bereits an externe Dienste übergebene Nachrichten, bereits gestartete Hostprogramme oder erfolgte Containeraktionen kann JARVIS damit nicht zurückholen. Die Standardoptionen für Automatik und Dateizugriff bleiben separate Grenzen.
 
@@ -87,7 +92,7 @@ Eine erfolgreiche Textrückgabe bis 48.000 Byte ist nach „Aktualisieren“ unt
 
 ### GitHub
 
-Die [Einrichtung von GitHub](ARBEITSBEREICH.md#optionaler-github-zugang) bleibt maßgeblich. Für Entwurfs-PRs braucht das auf das Zielrepository begrenzte Token Schreibrechte für Inhalte und Pull Requests. Freigegeben sind einzelne bestehende Textdateien unter `src/`, `lib/`, `app/`, `tests/` oder `docs/`. Vorschau, Anmeldecode und erneuter Abgleich der Quelldatei sind erforderlich. Es entstehen ein neuer Branch und ein Entwurfs-PR. Ein Push kann CI starten. Bei einem Fehler kann der Branch bereits bestehen. Vor einem erneuten Versuch auf GitHub prüfen.
+Die [Einrichtung von GitHub](ARBEITSBEREICH.md#optionaler-github-zugang) bleibt maßgeblich. Für Entwurfs-PRs braucht das auf das Zielrepository begrenzte Token Schreibrechte für Inhalte und Pull Requests. Freigegeben sind einzelne bestehende Textdateien und geprüfte Entwicklungsänderungen mit mehreren Dateien unter `src/`, `lib/`, `app/`, `tests/` oder `docs/`. Vorschau, Anmeldecode und erneuter Abgleich der Quelldatei sind erforderlich. Es entstehen ein neuer Branch und ein Entwurfs-PR. Ein Push kann CI starten. Bei einem Fehler kann der Branch bereits bestehen. Vor einem erneuten Versuch auf GitHub prüfen.
 
 ### Mail und Home Assistant
 
