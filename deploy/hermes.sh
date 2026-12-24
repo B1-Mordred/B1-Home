@@ -20,8 +20,8 @@ spec = {
     "auxiliary":{"transient_retries":0},
     "memory":{"memory_enabled":False,"user_profile_enabled":False},
     "telemetry":{"enabled":False}, "fallback_providers":[],
-    "platform_toolsets":{"api_server":["mcp-b1"], "cli":[]},
-    "mcp_servers":{"b1":{"command":"/opt/hermes/.venv/bin/python","args":["-IB","/b1/status_mcp.py"]}},
+    "platform_toolsets":{"api_server":["b1"], "cli":[]},
+    "mcp_servers":{"b1":{"protocol":"handshake","enabled":True,"command":"/opt/hermes/.venv/bin/python","args":["-IB","/b1/status_mcp.py"]}},
     "gateway":{"platforms":{"api_server":{"tool_progress_events":False}}},
 }
 home=Path("/opt/data")

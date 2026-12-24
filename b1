@@ -4,8 +4,8 @@ cd "$(dirname "$0")"
 umask 077
 action=${1:-help}
 case "$action" in
-  install|setup|browser-test|configure|start|stop|status|login|chat|ask|doctor|smoke|backup|restore|test|remote-on|remote-off|listener-on|listener-off|offline-import|cpu-check|web-check) ;;
-  *) echo "B1-Home: ./b1 install | setup | configure | start | stop | status | login | chat | ask 'Frage' | doctor | smoke | cpu-check | web-check | backup | restore ID | test | browser-test | offline-import | remote-on | remote-off | listener-on | listener-off"; exit 0 ;;
+  install|setup|browser-test|configure|start|stop|status|login|chat|ask|doctor|smoke|backup|restore|test|remote-on|remote-off|listener-on|listener-off|offline-import|cpu-check|web-check|web-reload) ;;
+  *) echo "B1-Home: ./b1 install | setup | configure | start | stop | status | login | chat | ask 'Frage' | doctor | smoke | cpu-check | web-check | web-reload | backup | restore ID | test | browser-test | offline-import | remote-on | remote-off | listener-on | listener-off"; exit 0 ;;
 esac
 export B1_UID="$(id -u)" B1_GID="$(id -g)"
 export B1_ENDPOINT_MODE=local B1_ALLOW_REMOTE=false
@@ -185,6 +185,9 @@ case "$action" in
       else runjob check app.checks || failed=1; fi
     elif test "$action" = smoke; then echo "Erst ./b1 install ausführen."; failed=1; fi ;;
   web-check) runjob check app.webcheck ;;
+  web-reload)
+    test -f .local/web.ready && test "$B1_WEB_ENABLED" = true || { echo "Websuche nicht eingerichtet oder deaktiviert."; exit 1; }
+    compose up --pull never --no-build --force-recreate -d --wait --wait-timeout 90 research ;;
   cpu-check)
     test -f .local/gpu.ready
     trap 'launch 1800 strata' EXIT

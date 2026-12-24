@@ -78,9 +78,27 @@ def api(path, payload=None):
         return json.load(conn)
 
 
+def progress():
+    # The installer supplies only public names and integer counters.
+    phases = {"cpu":"Basischat", "gpu":"Qwen4", "voice":"Sprachdienst", "agent":"Hermes",
+              "ready":"abgeschlossen", "degraded":"Teilbetrieb", "error":"Fehler"}
+    try:
+        item=json.loads(Path("/progress/status.json").read_text())
+        phase=phases[item["stage"]]
+        done,total,free,files=(max(0,int(item.get(k,0))) for k in ("done","total","free","files"))
+        result=f"Einrichtung: {phase}. {free/1e9:.1f} GB frei. "
+        if total:
+            result+=f"{files} Dateien geprüft, {done/1e9:.2f} von ca. {total/1e9:.2f} GB. "
+        if item["stage"] in ("error","degraded"):
+            result+="Prüfe mit ./b1 status und ./b1 doctor die betroffene Komponente. "
+        return result
+    except (OSError,ValueError,TypeError,KeyError,AttributeError):
+        return ""
+
+
 def status():
     gpu = os.environ.get("B1_GPU_STATUS", "nicht geprüft")
-    return ("Docker läuft. LFM3-1.7B Q4_K_M läuft lokal per llama.cpp auf der CPU. "
+    return progress()+("Docker läuft. LFM3-1.7B Q4_K_M läuft lokal per llama.cpp auf der CPU. "
             f"NVIDIA: {gpu}. Der Basischat prüft weder Hermes noch Strata oder Qwen4. "
             "Befehle im Projekt: ./b1 doctor prüft den Basischat, ./b1 stop stoppt ihn, "
             "./b1 start startet ihn offline, ./b1 test prüft den Code. "

@@ -79,6 +79,7 @@ services:
     volumes:
       - ./bootstrap:/src/bootstrap:ro
       - credentials:/keys:ro
+      - ./.local/progress:/progress:ro
 
   tests:
     <<: *python

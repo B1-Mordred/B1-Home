@@ -85,7 +85,9 @@ async def run(quick=False):
         async def analysis():
             async def tool_count():
                 async with http.get(ROUTER[:-3]+"/health",headers=auth(key("router-agent"))) as r:
-                    return (await r.json())["tool_returns"]
+                    policy = await r.json()
+                    print("Hermes-Werkzeuge",policy.get("offered",[]),flush=True)
+                    return policy["tool_returns"]
             before = await tool_count()
             times = await chat("Rufe das verfügbare Werkzeug b1_status genau einmal auf und nenne die gemeldete Phase.", "analysis")
             if await tool_count() <= before:

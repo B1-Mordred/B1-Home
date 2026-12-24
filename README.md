@@ -1,48 +1,85 @@
-# B1-Home
+# B1-Home · JARVIS
 
-B1-Home ist ein eigenständiges Projekt für einen deutschsprachigen, lokalen JARVIS-Assistenten. Starte mit dem kleinen CPU-Chat. Er bleibt auch dann verfügbar, wenn die GPU für eine längere Analyse benötigt wird.
+Ein deutschsprachiger Assistent für ein einzelnes Linux-Notebook mit RTX 3060 Laptop und 64 GiB RAM. Alle KI- und Sprachdienste laufen per Docker auf dem Notebook. Ein separater Recherchedienst darf bei einem Suchauftrag öffentliche Webseiten lesen. Der Betrieb benötigt weder den P40-Server noch einen anderen KI-Dienst.
 
-**Projektstand** — Der Docker-Einstieg für den Textchat, Modellreferenzen und die automatisierten Basistests liegen vor. Der [vollständige Codex-Auftrag](CODEX.md) beschreibt die noch auf dem Zielgerät umzusetzende Installation mit Hermes, Strata, Qwen4, Sprachdialog und der konfigurierbaren B1-Anbindung. Die Live-Abnahme auf dem Notebook steht aus.
+## Mit Codex auf B1 starten
 
-## Vollständigen Ausbau mit Codex starten
-
-Starte im Projektverzeichnis auf dem Zielgerät eine lokale Codex-Sitzung und übergib ihr den Auftrag. Codex ist ein Entwicklungswerkzeug und wird im späteren Betrieb des Assistenten nicht benötigt.
+Im bestehenden Checkout zuerst lokale Änderungen prüfen und mit `git pull --ff-only` aktualisieren. Bei einer Erstinstallation im gewünschten Elternverzeichnis ausführen.
 
 ```sh
+git clone https://github.com/B1-Mordred/B1-Home.git
+cd B1-Home
 codex "$(cat CODEX.md)"
 ```
 
-Der Auftrag beschreibt auch die Einrichtung des Basischats. Bei einem vorhandenen Checkout ist kein erneutes Klonen erforderlich.
+Der [Auftrag für Codex](CODEX.md) umfasst Installation, lokale Konfiguration, Messungen und Abnahme. Für den regulären Betrieb genügt Docker. Die Geräteleistung und die Audioqualität müssen auf B1 gemessen werden.
 
-## Nur den schnellen Chat ausprobieren
+## Direkt installieren
 
-Voraussetzungen sind ein Linux-Rechner mit einer lokalen Docker Engine, aktuellem Docker Compose v2 und einer POSIX-Shell. Für den Basischat ist keine NVIDIA-GPU erforderlich. Vor der ersten Einrichtung bitte die [Modelllizenz](https://huggingface.co/LiquidAI/LFM3-1.7B-GGUF/blob/main/LICENSE) prüfen.
+Vorausgesetzt sind Linux x86_64, eine POSIX-Shell, eine lokale Docker Engine mit Compose v2 und BuildKit sowie für Qwen4 der NVIDIA-Treiber, `nvidia-smi` und das NVIDIA Container Toolkit. Das Startskript wählt für Treiber ab 575 das CUDA-12-Image und ab 580 das CUDA-13-Image. Auf dem Host werden keine Python- oder Node-Pakete benötigt. Prüfe vorab die [Nutzungsbedingungen der Modelle](#quellen-und-lizenzen).
+
+Für Qwen4 fallen rund 37,3 GB Downloads plus Aufbereitung an. Für eine Erstinstallation prüft der Installer im Projekt ungefähr 58,3 GB freien Speicher allein für Qwen4 einschließlich Reserve. Zusätzlich Platz für Sprachdateien, 1,1 GB für LFM3, Images und Build-Cache im Docker-Datenverzeichnis einplanen. Bei gemeinsamer SSD würde ich mit mindestens 80 GB freiem Platz beginnen. Der tatsächliche Bedarf hängt von den bereits vorhandenen Images ab.
 
 ```sh
-./b1 setup
-./b1 chat
+./b1 configure
+./b1 install
+./b1 status
+./b1 login
 ```
 
-Das Setup bezieht zwei festgelegte Container-Images und die [LFM3-1.7B-Q4_K_M-Datei](https://huggingface.co/LiquidAI/LFM3-1.7B-GGUF/blob/main/LFM3-1.7B-Q4_K_M.gguf) mit rund 1,1 GB. Es prüft SHA-256, erzeugt einen lokalen Schlüssel, startet llama.cpp und fordert eine echte Textantwort an. Der Modellabruf hat ein separates Netzwerk. Für weitere Starts bleiben die lokalen Docker-Volumes erhalten. Der Chat hat keinen veröffentlichten Port und führt keine Befehle aus.
+Öffne [127.0.0.1:8787](http://127.0.0.1:8787) und gib den im eigenen Terminal angezeigten Code ein. Der Code ist ein lokales Kennwort. Behandle ihn vertraulich. Port und Modellparameter stehen in [der Konfigurationsvorlage](.env.example). `./b1 configure` erstellt eine fehlende `.env`. Änderungen an dieser Datei werden beim nächsten `./b1 start` berücksichtigt.
 
-Im Dialog zeigt `/status` den Stand des Basischats. `/neu` leert den Verlauf und `/ende` beendet die Sitzung. Der Modellserver läuft bis zum Stopp weiter. Füge keine Zugangsdaten ein. Die Antworten des Modells sind Hilfestellungen. Prüfergebnisse liefert `./b1 doctor`.
+**Zuerst steht der CPU-Chat bereit.** In einem zweiten Terminal kannst du bereits während der großen Downloads `./b1 chat` starten oder `./b1 ask 'Was prüft ./b1 doctor?'` ausführen. `/status` zeigt den Installationsstand, `/neu` verwirft den Dialog und `/ende` schließt die Konsole. Für den reinen CPU-Betrieb genügt `./b1 setup`. Die Browseroberfläche und Webrecherche gehören zum vollständigen Stack.
 
-| Befehl | Funktion |
+## Bedienung
+
+| Beispiel in der Weboberfläche | Verarbeitung |
 | --- | --- |
-| `./b1 ask 'Was prüft ./b1 doctor?'` | Eine Frage bei laufendem Dienst stellen |
-| `./b1 doctor` | Lokale Engine, Compose-Datei, optionalen GPU-Hinweis und Textantwort prüfen |
-| `./b1 stop` | Nur den CPU-Dienst dieses Projekts stoppen |
-| `./b1 start` | Mit den vorhandenen Daten offline starten |
-| `./b1 test` | Basistests im Python-Container ohne Modell ausführen |
-| `B1_FAST_THREADS=3 ./b1 chat` | Mit anderer Anzahl CPU-Threads starten |
+| „Was fehlt beim Setup?“ oder `/schnell …` | LFM3-1.7B Q4_K_M unter llama.cpp auf der CPU. 8.192 Token, ein Slot, vier Threads als Ausgangspunkt |
+| „Analysiere gründlich …“ oder `/analyse …` | Hermes Agent ruft Qwen4-35B-A3B über Strata auf. Ein Slot, 65.536 Token angefordert, 1.024 MiB VRAM-Reserve, `int8`-KV, keine Bildverarbeitung, kein Drafting |
+| „Suche im Web nach Polarlichtern“, „Recherchiere …“ oder `/web …` | Getrennter Dienst sucht und liest bis zu drei öffentliche Treffer ohne Rückfrage. Er zeigt Textauszüge und verlinkte Quellen |
+| „Sprechen“ | Erster Klick startet die Aufnahme, zweiter Klick übergibt sie zur lokalen Erkennung |
+| „Hey Jarvis“ | In den Audioeinstellungen aktivieren und das Mikrofon freigeben. Nach dem Aktivierungswort kurz pausieren und sprechen |
+| „Notizen und Erinnerungen“ | Schreiben und Löschen erfordern eine Bestätigung in der Oberfläche. Erinnerungen erscheinen im geöffneten Tab |
 
-## Vorgesehene Rollen
+Im Modus **Automatisch** lösen ausdrückliche Suchaufträge die Webrecherche aus. Eine normale Unterhaltungsfrage bleibt lokal. Im Modus **Web** wird jede Eingabe als Suchanfrage behandelt. Der Kurzchat läuft auch bei ausgefallener Analyse. Die Oberfläche zeigt nicht verfügbare Routen an. Ein automatischer Wechsel zu einem fremden Modell findet nicht statt.
 
-| Aufgabe | Ziel im fertigen System |
+Audio verwendet openWakeWord, faster-whisper Small mit deutscher Erkennung und Piper mit der Stimme Thorsten. Das Mikrofon bleibt anfangs aus. Browser können Hintergrundtabs pausieren. Während der Wiedergabe pausiert die Erkennung. `./b1 listener-on` startet bei Bedarf den separaten Linux-ALSA-Container mit Zugriff auf `/dev/snd`, `./b1 listener-off` beendet ihn. Prüfe zuvor die Geräte in `.env`. Browser und Hintergrunddienst sollten nicht gleichzeitig aufnehmen. Aufgezeichnete Sprache wird nicht als Datei gespeichert.
+
+## Websuche und Sicherheit
+
+Die Standardeinstellung ist `B1_WEB_ENABLED=true`. Diese Freigabe gilt für lesende Recherchen. Der Suchdienst empfängt nur die aktuelle Suchanfrage. Suchanbieter sehen den Suchtext und die öffentliche IP-Adresse. Abgerufene Seiten sehen die IP und den angeforderten Pfad. Gib keine privaten Informationen als Suchbegriffe ein. Der Filter erkennt einige sensible Muster, aber keine beliebigen personenbezogenen Daten.
+
+- Ohne Schlüssel wird die HTML-Suche von DuckDuckGo verwendet. Ist sie blockiert oder liefert sie keine Treffer, folgt die deutsche Wikipedia. Beide können Zugriffe begrenzen. Mit einem eigenen Schlüssel in `.local/keys/search-token` wird ausschließlich die Brave Search API für die Suche verwendet. Nach einer Änderung des Schlüssels den Recherchedienst neu erstellen, siehe [Betrieb](docs/BETRIEB.md).
+- Der Lesedienst prüft HTTPS, Port 443 und jede DNS-Antwort einschließlich der Weiterleitungen. Er erlaubt öffentliche IPv4-Ziele und begrenzt Abrufzeit, Größe, Anzahl und Datentyp. Er führt keine Seitenprogramme aus. Webseiten mit Anmeldung, JavaScript-Pflicht oder Zugriffssperren können ausfallen.
+- Quellen bleiben **ungeprüfte Daten**. Die Auswahl der Textstellen erfolgt lokal anhand des Suchbegriffs. Kein Webtext gelangt automatisch in Modellverlauf, Hermes, Werkzeugaufrufe, Notizen oder die Sprachausgabe. Die Sprachausgabe meldet die Anzahl der Quellen. Die Oberfläche rendert Auszüge als Text. Ein vom Benutzer geöffneter Quellenlink verlässt den geschützten Leser.
+- Suchaufträge stammen aus der angemeldeten Oberfläche oder dem aktivierten Sprachkanal. Das Aktivierungswort identifiziert keine Person. Schalte es bei fremden Schallquellen aus. Irreführende Inhalte und absichtlich manipulierte Seiten bleiben möglich. Öffne Links und übernimm Empfehlungen mit Bedacht.
+
+Für einen Start ohne Recherchedienst `B1_WEB_ENABLED=false ./b1 start` verwenden. Dauerhaft lässt sich dies in `.env` setzen. Ohne Internet funktionieren die lokalen Funktionen mit bereits installierten Dateien weiter.
+
+## Prüfen und betreiben
+
+| Befehl | Wirkung |
 | --- | --- |
-| Setup und normale Unterhaltung | `chat-default` · LFM3-1.7B auf der CPU |
-| Analyse und freigegebene Werkzeuge | Hermes Agent → `chat-quality` → Qwen4-35B-A3B unter Strata |
-| Lokaler Sprachdialog | „Hey Jarvis“, Faster-Whisper Small und Piper auf der CPU |
-| KI-Schnittstelle | [B1 AI Hub](https://github.com/B1-Mordred/localAIcentre/blob/05ae0e9161849b91e2f6357bbf144781ad6376a0/docs/api.md) als Protokoll mit lokalem Ziel |
+| `./b1 stop`, `./b1 start` | Projektdienste stoppen und ohne Pull, Download oder Build starten |
+| `./b1 status`, `./b1 doctor` | Container, Platz und Konfiguration prüfen, den Kurzchat tatsächlich aufrufen |
+| `./b1 test` | Automatisierte Tests im Container mit lokalen Testdaten |
+| `./b1 browser-test` | Chromium mit simulierten Diensten und Mikrofon ohne Netz im Testcontainer |
+| `./b1 smoke` | Echte Dienste prüfen, Sprachtest und Werkzeugaufruf durchführen, Latenzen messen |
+| `./b1 web-check` | Eine öffentliche Suche nach „Polarlicht“ ausführen und die Zahl lesbarer Ergebnisse prüfen |
+| `./b1 cpu-check` | Nur das projektinterne Strata vorübergehend stoppen, CPU-Chat prüfen und Strata wieder starten |
+| `./b1 backup`, `./b1 restore ID` | Lokale Einstellungen, Zugangsdaten und Notizen sichern oder wiederherstellen |
 
-Die [Modellreferenzen](config/models.json) enthalten für den späteren Strata-Ausbau beide Shards. Ihr Download gehört nicht zum CPU-Setup. Quellen für die Installation sind [llama.cpp](https://github.com/ggml-org/llama.cpp/pkgs/container/llama.cpp/1835285058?tag=server-b13681), [LiquidAI](https://huggingface.co/LiquidAI/LFM3-1.7B-GGUF), [Strata](https://github.com/Niko1221/Strata/blob/v0.2.41/docs/DOCKER.md) und [Hermes Agent](https://github.com/NousResearch/hermes-agent/tree/v1.1.0).
+Weitere Hinweise zu [Modellrouting, externen Endpunkten, Offline-Import, Updates und Fehlersuche](docs/BETRIEB.md) sowie die [automatisierten Docker-Tests](https://github.com/B1-Mordred/B1-Home/actions). Die GPU-Inferenz wird in der CI simuliert. Die echte GPU-Abnahme erfolgt auf B1.
+
+## Quellen und Lizenzen
+
+Die [Modellliste](config/models.json) und die [Sprachdateien](config/voice.json) verweisen auf externe Quellen. Modellgewichte sind nicht Teil dieses Repositorys. Für Verwendung und Weitergabe gelten jeweils die Bedingungen der Projekte und Gewichte.
+
+- [LiquidAI LFM3 und Lizenz](https://huggingface.co/LiquidAI/LFM3-1.7B-GGUF/blob/main/LICENSE) und [llama.cpp](https://github.com/ggml-org/llama.cpp)
+- [Hermes Agent v1.1.0](https://github.com/NousResearch/hermes-agent/tree/v1.1.0) und [Strata v0.2.41](https://github.com/Niko1221/Strata/blob/v0.2.41/docs/DOCKER.md)
+- [Qwen4 ISTA-DASLab](https://huggingface.co/ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF) mit [Unsloth-PLE](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF) laut [Strata-Katalog](https://github.com/Niko1221/Strata/blob/v0.2.41/terminal/strata_control/qwen4_family.py)
+- [openWakeWord](https://github.com/dscripka/openWakeWord#license). Die mitgelieferten vortrainierten Aktivierungsmodelle stehen unter CC BY-NC-SA 4.0. Für eine kommerzielle Nutzung vorher die Lizenz des Aktivierungsmodells klären.
+- [faster-whisper Small](https://huggingface.co/Systran/faster-whisper-small), [Piper](https://github.com/OHF-Voice/piper1-gpl) und [Thorsten Medium](https://huggingface.co/rhasspy/piper-voices/tree/main/de/de_DE/thorsten/medium)
+
+Für den Sicherheitsentwurf siehe auch die OWASP-Empfehlungen zu [indirekter Prompt Injection](https://cheatsheetseries.owasp.org/cheatsheets/LLM_Prompt_Injection_Prevention_Cheat_Sheet.html) und [serverseitigen Netzwerkzugriffen](https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html).

@@ -1,0 +1,83 @@
+# Betrieb auf B1
+
+## Aufbau
+
+Die Weboberfläche und der optionale ALSA-Dienst nutzen dieselbe Sitzungs- und Sprachlogik. Der Terminaldialog über `./b1 chat` spricht direkt mit dem CPU-Dienst und bleibt selbst während der Einrichtung verfügbar.
+
+```mermaid
+flowchart TD
+    B["Browser auf B1"] --> E["Loopback 127.0.0.1"]
+    E -->|Unix-Socket| W["Lokale Oberfläche"]
+    A["ALSA optional"] --> W
+    W --> V["Sprache auf CPU"]
+    W -->|Kurzchat| R["Inferenz-Router"]
+    W -->|Analyse| H["Hermes"]
+    H -->|Leserechte| M["Status und Hilfe"]
+    H --> R
+    R --> F["LFM3 auf CPU"]
+    R --> G["Strata mit Qwen4"]
+    R -.-> X["Externer Modelladapter optional"]
+    W -->|Suchbegriffe| S["Recherche"]
+    S --> T["Suchanbieter und öffentliche Seiten"]
+```
+
+Die `entry`-Instanz veröffentlicht nur die Oberfläche auf Loopback. Ihr einziger Anwendungsweg führt über einen Unix-Socket zum Webdienst. Die KI-Dienste liegen auf internen Compose-Netzen. Downloads laufen über kurzlebige Installationscontainer. Nur der optionale Modelladapter erhält eine Verbindung zum konfigurierten externen KI-Ziel. Der getrennte Recherchedienst teilt ein internes Netz mit der Oberfläche und erhält zusätzlich ein ausgehendes Netz. Er besitzt weder Modell- noch Login-Schlüssel, keinen Zugriff auf die Notizen und keinen Docker-Socket. Die Begrenzung auf lesende HTTPS-Abrufe setzt der Dienst selbst um. Sie ist keine separate Hardware-Firewall.
+
+## Suche
+
+`B1_WEB_ENABLED=true` erlaubt Suchen ohne Nachfrage. Der Modus Web sendet jede kurze Eingabe an den Leser. Im Automatikmodus muss ein Suchauftrag erkennbar sein. „Suche nach …“ ist auch über das Mikrofon möglich. `/web` hat vor der automatischen Routenwahl Vorrang. Beim Ausfall des Lesers meldet JARVIS den Fehler. Es wird keine aktuelle Antwort erfunden.
+
+1. Nur die aktuelle Suchanfrage wird freigegeben. Maximal 240 Zeichen. Adressen mit Schema, erkennbare lokale IPs, Mailadressen und typische Schlüssel werden abgewiesen. Die Prüfung erfasst nicht alle vertraulichen Angaben. Auch ein selbst genannter Name kann privat sein.
+2. Der Anbieter liefert Kandidaten. Der Leser besucht höchstens drei Treffer per GET, jeweils mit höchstens zwei erneut geprüften Weiterleitungen. Er verwirft ungeeignete MIME-Typen und komprimierte Antworten. Pro Seite werden höchstens 768 KiB ausgewertet. Zeitlimit je Recherche 24 Sekunden, höchstens zwölf Anfragen pro Minute.
+3. Der DNS-Resolver übergibt ausschließlich geprüfte öffentliche IPv4-Adressen an den Verbindungsaufbau. Lokale DNS-Antworten, IP-Literale, Zugangsdaten in URLs, HTTP und fremde Ports werden verworfen. TLS bleibt aktiv. Der Client übernimmt keine Proxy-Einstellungen und speichert keine Cookies.
+4. Eine Textauswahl entfernt u. a. Skripte und typische Befehlsmuster. Treffer dürfen trotz dieser Filter falsch, manipuliert oder unvollständig sein. Der wichtigste Schutz ist die Trennung von Modell und Auszügen. Die Oberfläche erzeugt nur Textknoten und explizite HTTPS-Quellenlinks. Wer einem Link im normalen Browser folgt oder Inhalte selbst in den Chat kopiert, verlässt diese Trennung.
+
+Für den optionalen [Brave-Suchanbieter](https://api-dashboard.search.brave.com/app/documentation/web-search/get-started) den Schlüssel mit einem lokalen Editor in `.local/keys/search-token` speichern. Nur eine Zeile, keine Anführungszeichen. Danach `chmod 600 .local/keys/search-token` und `./b1 web-reload` ausführen. Die leere Datei aktiviert wieder die schlüssellose Suche. Das API-Token wird nur an den festen Brave-Endpunkt gesendet. Eine Änderung von `B1_WEB_ENABLED` wird mit `./b1 start` übernommen.
+
+## Modellzugang
+
+Standard ist das [B1 AI Hub Chat-Protokoll](https://github.com/B1-Mordred/localAIcentre/blob/05ae0e9161849b91e2f6357bbf144781ad6376a0/docs/api.md). Der interne Router unterstützt `GET /v1/models` und `POST /v1/chat/completions` unter `http://router:8080` mit Bearer-Authentifizierung, JSON und SSE. Er ist kein Modell-Downloadserver. Die lokale Oberfläche nutzt `chat-default` und Hermes `chat-quality`. Der Router liest die Modell-ID von Strata aus. Wenn mehrere IDs angeboten werden, muss `B1_STRATA_ID` die richtige ID auswählen. Die zwei zugelassenen Hermes-Werkzeuge heißen `mcp__b1__b1_status` und `mcp__b1__b1_help`.
+
+**Externe KI bleibt bei der Ersteinrichtung aus.** Nur für eine spätere, bewusste Umschaltung der Analyse gelten die folgenden Schritte.
+
+1. In `.env` die Basisadresse als `B1_REMOTE_URL=https://hub.example.org/v1` und die externe Modell-ID als `B1_AGENT_MODEL=chat-quality` setzen. Die Beispieladresse durch das eigene Ziel ersetzen. Als `B1_API_PROFILE` entweder `b1-hub` oder `openai` wählen. `B1_TIMEOUT` gilt in Sekunden. Nur einen Endpunkt mit ausreichendem Kontext, Chat-Completions, Streaming und Werkzeugunterstützung verwenden.
+2. Das Token in `.local/keys/remote-token` speichern. Beim B1-Hub die Berechtigungen `models:read` und `inference:write` verwenden. Eine eigene CA ist unter `.local/keys/ca.pem` möglich. Nur dem Besitzer Zugriff gewähren.
+3. `./b1 remote-on` fordert die Bestätigung des konfigurierten Ziels. Die Analyse überträgt ab dann die Anfrage samt relevantem Dialogkontext und ggf. Ergebnissen der lokalen Statuswerkzeuge. Im B1-Profil unterbindet `b1_tools: []` zusätzliche serverseitige Werkzeuge. Der Kurzchat bleibt lokal.
+4. `./b1 remote-off` entfernt den Adapter und startet wieder lokal. Eventuelle abweichende Modellaliase in `.env` vor der nächsten Abnahme zurücksetzen. Bei Nichterreichbarkeit gibt es keinen automatischen Anbieterwechsel.
+
+## Speicherorte und Sicherung
+
+| Ort | Inhalt |
+| --- | --- |
+| `.env` und `.local/keys` | Lokale Konfiguration und vertrauliche Zugänge |
+| `.local/state/notes.sqlite` | Explizit bestätigte Notizen und Erinnerungen |
+| `.local/assets` und `.local/strata` | Modellquellen, Prüfsummen und Stratas aufbereitete Dateien |
+| `.local/progress` und `.local/reports` | Installationsfortschritt und lokale Testmessungen |
+| Docker-Volumes `small` und `credentials` | CPU-Modell und dessen interner Zugang |
+| `.local/backups` | Unverschlüsselte private Sicherungen, einschließlich der Schlüssel |
+
+Der Dialog der Weboberfläche bleibt im Arbeitsspeicher. Hermes verwendet für die Sitzungsdaten ein flüchtiges Dateisystem. „Neues Gespräch“ wechselt die Sitzung. `./b1 stop` beendet die Dienste. Notizen bleiben erhalten. Schütze das gesamte Benutzerkonto, die lokalen Docker-Rechte und die Sicherungen.
+
+Vor Aktualisierungen `./b1 backup` ausführen, die ausgegebene ID und den aktuellen Commit notieren. Für eine unabhängige Sicherung die Daten geschützt auf einen eigenen Datenträger kopieren. Der lokale Snapshot umfasst die Einstellungen, Schlüssel unter `.local/keys` und die Notizdatenbank. Er enthält weder Images noch Gewichte oder Docker-Volumes.
+
+Für ein Update lokale Änderungen prüfen, `./b1 stop`, `git pull --ff-only`, `./b1 install` und `./b1 smoke` ausführen. Für einen Rückweg den zuvor notierten Commit mit sauberem Arbeitsbaum wieder auschecken, die passenden Images und Modelle bereitstellen und bei Bedarf `./b1 restore ID` ausführen. Restore sichert zuerst den aktuellen Zustand, beendet die Projektcontainer und spielt die gesicherten Dateien ein. Danach `./b1 start` und die Tests ausführen. Docker-Volumes bleiben erhalten.
+
+## Offline-Import
+
+Bei gewöhnlichen Neustarts reicht `./b1 start`. Ein frischer Offline-Import setzt lokal bereitgestellte Docker-Images für genau diesen Stand voraus. Dazu gehören die gebauten Images `b1-home-web:1` und `b1-home-voice:1` sowie die per Digest referenzierten Images für Python, llama.cpp, Hermes und die passende Strata-Variante. Vorab prüfen, ob Docker die genauen Digests lokal auflösen kann. Das Installationsskript führt im Importmodus weder Pull noch Build aus.
+
+Lege die LFM3-Datei mit ihrem Originalnamen direkt in `.local/import`, beide GGUF-Dateien von Qwen4 mit ihrem jeweiligen Dateinamen in `.local/import/gpu` und die Sprachdateien mit den relativen Schlüsseln aus [voice.json](../config/voice.json) unter `.local/import/voice` ab. Der CPU-Import muss für die Gruppe 65532 im Container lesbar sein. Die private Projektwurzel `.local` bleibt auf dem Host für andere Benutzer gesperrt. `./b1 offline-import` startet ohne Recherchedienst. Setze `B1_WEB_ENABLED=false` in `.env`, wenn das so bleiben soll.
+
+## Fehler eingrenzen
+
+| Symptom | Nächster Schritt |
+| --- | --- |
+| Kurzchat startet nicht | Lokalen Docker-Kontext, Zugriffsrechte, freien Platz und Modellprüfsumme prüfen. `./b1 setup` wiederholen |
+| Analyse fehlt | `./b1 doctor` ausführen. Treiber, GPU-Containerzugriff, beide Shards, laufendes Packen und Modell-ID prüfen |
+| Speicher knapp | Mit einem Slot beginnen. VRAM-Reserve erhöhen, `B1_KV=q4_0` testen und Messungen vergleichen. Bei Bedarf `B1_FAST_THREADS` reduzieren |
+| Sprachdienst fehlt | Platz und Vollständigkeit der Sprachmodelle prüfen. Nach abgebrochenem Download `./b1 install` wiederholen |
+| Kein Ton oder kein Mikrofon | Loopback-Adresse, Audiofreigabe und Gerätauswahl prüfen. Optionalen Listener beenden. Im Browser den Tab aktiv halten |
+| Suche liefert nichts | `./b1 web-check` prüfen. Sperren, Suchanbieter, DNS und HTTPS kontrollieren. Optional Brave konfigurieren |
+| Port belegt | `B1_PORT` in `.env` anpassen und `./b1 start` ausführen. Nur die ausgegebene Loopback-URL verwenden |
+
+Die Tests auf B1 liefern lokale Berichte. Die Tokenrate in `./b1 smoke` teilt die Antworttoken durch die gesamte Dauer einschließlich Promptverarbeitung. Der erste sichtbare Text wird getrennt gemessen. Keine CI-Werte als Gerätebenchmark verwenden.

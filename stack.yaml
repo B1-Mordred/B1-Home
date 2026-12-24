@@ -125,6 +125,7 @@ services:
     user: "${B1_UID:-1000}:${B1_GID:-1000}"
     restart: "on-failure:2"
     stop_grace_period: 60s
+    logging: {driver: "none"}
     security_opt: ["no-new-privileges:true"]
     networks: [brain]
     environment:

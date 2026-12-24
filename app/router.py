@@ -81,6 +81,7 @@ class Router:
             self.url = "http://adapter:8080/v1" if self.remote else "http://strata:8080/v1"
             self.token = key("link" if self.remote else "strata")
         self.tool_returns = 0
+        self.offered = set()
         self.timeout = int(os.getenv("B1_TIMEOUT", "300"))
         self.slot = asyncio.Lock()
 
@@ -143,6 +144,10 @@ class Router:
         if payload.get("tools"):
             if light:
                 return fail(403, "Basischat hat keine Werkzeuge.")
+            if role == "hermes":
+                self.offered.update(t["function"]["name"] for t in payload["tools"]
+                                    if isinstance(t,dict) and isinstance(t.get("function"),dict)
+                                    and re.fullmatch(r"[a-zA-Z0-9_-]{1,64}",t["function"].get("name","")))
             # Even extra tools supplied by a newer agent are never offered to inference.
             payload["tools"] = [t for t in payload["tools"] if tool_ok(t)]
             if not payload["tools"]:
@@ -204,6 +209,7 @@ class Router:
         status = {"ok": True, "remote": self.remote}
         if "hermes" in self.clients and authorized(request, self.clients["hermes"]):
             status["tool_returns"] = self.tool_returns
+            status["offered"] = sorted(self.offered)[:50]
         return web.json_response(status)
 
 

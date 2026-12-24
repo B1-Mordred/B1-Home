@@ -53,7 +53,7 @@ async function refresh(){
     $("step").textContent=label[p.stage] || "Kurzchat";
     $("progress").hidden=!p.total || p.done>=p.total;
     $("progress").value=p.total?p.done/p.total:0;
-    $("storage").textContent=[p.free?Math.round(p.free/1e9)+" GB frei":"",p.vram?p.vram+" MiB VRAM":"",s.fast?"Kurzchat bereit":"Kurzchat aus"].filter(Boolean).join(" · ");
+    $("storage").textContent=[p.free?Math.round(p.free/1e9)+" GB frei":"",p.vram?p.vram+" MiB VRAM":"",p.files?p.files+" Dateien geprüft":"",p.gpu?"GPU geprüft":"",s.fast?"Kurzchat bereit":"Kurzchat aus"].filter(Boolean).join(" · ");
     $("mic").disabled=$("wake").disabled=$("speak").disabled=!s.voice&&!stream;
   }catch(e){error(e);}
 }

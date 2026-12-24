@@ -30,6 +30,8 @@ def digest(file):
 def store(file, data):
     tmp = file.with_suffix(".tmp")
     tmp.write_text(json.dumps(data, sort_keys=True))
+    if file == STATE:
+        tmp.chmod(0o644)
     tmp.replace(file)
 
 
