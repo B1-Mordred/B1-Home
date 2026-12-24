@@ -12,7 +12,7 @@ import time
 
 import aiohttp
 from aiohttp import web
-from . import authority, agenda, forge, knowledge, memory, planner, programs, reports, resources, shelf, workspace, webreports
+from . import authority, agenda, forge, knowledge, memory, planner, programs, reports, resources, shelf, workspace, webreports, operations, personal
 from .common import fail, send, sse_response
 
 ERRORS=(*knowledge.UNAVAILABLE,*storage.ERRORS,IndexError,AttributeError)
@@ -54,6 +54,7 @@ class Desk:
         self.last_state=set()
         self.revision={}
         self.issuing=set()
+        self.ops=operations.Operations(self)
         self.error=""
         if not self.python:
             with self.db:
@@ -66,15 +67,17 @@ class Desk:
             self.policy.change(p,min(2,rights["level"]),{k:min(2,v) for k,v in rights["tools"].items()})
         if p in self.plan.executing:
             self.plan.executing[p][1].cancel()
+        self.ops.revoked(p)
         self.shelf.drop(p)
-        for t in ("programs","plans","timers","alerts","journal","past","summaries","monitors","gaps","lessons"):
+        for t in personal.TABLES+("programs","plans","timers","alerts","journal","past","summaries","monitors","gaps","lessons"):
             self.db.execute(f"DELETE FROM {t} WHERE project=?",(p,))
         self.pending.pop(p,None)
 
     def projects(self):
         return [r[0] for r in self.db.execute("""SELECT project FROM shelves UNION SELECT project
            FROM plans UNION SELECT project FROM timers UNION SELECT project FROM programs
-           UNION SELECT project FROM docs UNION SELECT project FROM journal UNION SELECT project FROM authority""")]
+           UNION SELECT project FROM docs UNION SELECT project FROM journal UNION SELECT project FROM authority UNION SELECT project FROM cards
+           UNION SELECT project FROM morning UNION SELECT project FROM activity""")]
 
     def count(self,p):
         return self.db.execute("SELECT COUNT(*) FROM alerts WHERE project=? AND seen=0",(p,)).fetchone()[0]
@@ -192,7 +195,7 @@ class Desk:
             try:
                 for current in tuple(self.front.sessions.values()):
                     if current.get("deskPending") and current["deskPending"][2]<time.monotonic():
-                        current.pop("deskPending",None)
+                        self.ops.discard(current,"Abgelaufen")
                 for p,ident in tuple(self.last_state):
                     if self.plan.executing.get(p,(None,))[0]==ident:
                         continue
@@ -209,6 +212,7 @@ class Desk:
                         self.schedule.event(p,"Auftrag beendet")
                 if not self.automation:
                     continue
+                self.ops.tick()
                 await self.schedule.tick(heavy=self.front.governor.idle())
                 self.last_state.update((p,t[0]) for p,t in self.plan.executing.items())
                 if previous is None or time.monotonic()-previous[0]>45:
@@ -250,7 +254,7 @@ class Desk:
             monitors=rows("SELECT * FROM monitors WHERE project=? ORDER BY id DESC"),
             load=self.front.governor.view(),config=self.front.governor.config(),
             benchmarks=[dict(r) for r in self.db.execute("SELECT * FROM benchmarks ORDER BY created DESC LIMIT 8")],
-            policy=self.policy.view(p),
+            policy=self.policy.view(p),organizer=self.ops.state(p),
             facts=rows("SELECT id,body FROM items WHERE project=? AND kind<>'episode' ORDER BY created DESC LIMIT 200"),
             past=rows("SELECT slot,body,source,created,ended FROM past WHERE project=? ORDER BY ended DESC LIMIT 25"),
             shared=rows("""SELECT i.id,i.body,s.target FROM items i JOIN shared s ON i.id=s.item
@@ -282,6 +286,7 @@ class Desk:
         if p in self.plan.executing:
             self.plan.executing[p][1].cancel()
         with self.db:
+            self.ops.revoked(p)
             self.db.execute("UPDATE plans SET status='Unterbrochen' WHERE project=? AND status='Wartet'",(p,))
             if min(self.policy.limit(p,"rules"),self.policy.limit(p,"research"))<2:
                 self.db.execute("UPDATE monitors SET enabled=0 WHERE project=?",(p,))
@@ -482,7 +487,7 @@ class Desk:
         elif action=="import":
             name=cap(data["path"],120)
             if (not self.writes or "/" in name or workspace.check(name) not in
-                    (".pdf",".docx",".xlsx",".txt",".md",".csv",".rst",".json")):
+                    (".pdf",".docx",".xlsx",".pptx",".txt",".md",".csv",".rst",".json")):
                 raise ValueError()
             blob=base64.b64decode(data["data"],validate=True)
             if not 0<len(blob)<=workspace.LIMIT or self.files.current(p,name) is not None:
@@ -600,6 +605,8 @@ class Desk:
                 or saved[5]!=self.revision.get(p,0)):
             raise ValueError()
         _,_,_,action,a,_=saved
+        if action=="operate":
+            return await self.ops.commit(p,a,data)
         ident=a.get("id")
         result={"text":"Erledigt."}
         self.policy.check(p,action)
@@ -714,6 +721,8 @@ class Desk:
     async def dispatch(self,p,s,a):
         op=a["action"]
         ident=a.get("id")
+        if op=="operate":
+            return await self.ops.request(p,s,a)
         self.policy.check(p,op)
         if op=="halt":
             self.set_policy(p,0,{})
@@ -721,7 +730,7 @@ class Desk:
         if op=="confirm":
             return await self.confirm(p,s,a)
         if op=="discard":
-            s.pop("deskPending",None)
+            self.ops.discard(s,"Verworfen")
             return {"text":"Verworfen."}
         if op=="autoDocs":
             if type(a["enabled"]) is not bool:
@@ -812,7 +821,10 @@ class Desk:
         if data.get("action")=="confirm" and p in self.issuing:
             return fail(409,"Eine Freigabe läuft bereits.")
         s["busy"]=True
-        confirming=data.get("action")=="confirm"
+        confirming=data.get("action")=="confirm" or (data.get("action")=="operate" and data.get("auto") is True)
+        if confirming and p in self.issuing:
+            s["busy"]=False
+            return fail(409,"Eine Freigabe läuft bereits.")
         if confirming:
             self.issuing.add(p)
         try:

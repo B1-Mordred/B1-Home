@@ -30,12 +30,13 @@ FROM web AS studio
 USER root
 ENV HOME=/tmp LANG=C.UTF-8
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    git openscad freecad-python3 python3-numpy libreoffice-writer libreoffice-calc libreoffice-impress \
+    git openscad freecad-python3 python3-numpy libnss-wrapper libreoffice-writer libreoffice-calc libreoffice-impress \
     chromium fonts-liberation poppler-utils tesseract-ocr tesseract-ocr-deu tesseract-ocr-eng pandoc && \
+    ln -s "$(find /usr/lib -name libnss_wrapper.so -print -quit)" /opt/b1-nss.so && \
     rm -rf /var/lib/apt/lists/* && python -m pip install --no-cache-dir playwright==1.56.0 \
         python-docx==1.2.0 python-pptx==1.0.2 openpyxl==3.1.5 defusedxml==0.7.1
 USER 65532:65532
-RUN set -e; cd /tmp; for format in FCStd step; do \
-    echo '["plate",40,25,3,5]' | QT_QPA_PLATFORM=offscreen /usr/bin/python3 -I /srv/app/part.py "/tmp/part.$format"; \
-    test -s "/tmp/part.$format"; rm -f "/tmp/part.$format"; done
+RUN set -e; test -f /opt/b1-nss.so; for format in fcstd step; do \
+    printf '{"kind":"cad","format":"%s","shape":"plate","width":40,"depth":25,"height":3,"hole":5}' "$format" \
+    | QT_QPA_PLATFORM=offscreen python -m app.craft >/dev/null; done
 CMD ["app.studio"]

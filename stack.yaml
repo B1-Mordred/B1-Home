@@ -1,5 +1,5 @@
 x-runtime: &runtime
-  image: b1-home-web:2
+  image: b1-home-web:3
   user: "${B1_UID:-1000}:${B1_GID:-1000}"
   read_only: true
   restart: unless-stopped
@@ -10,7 +10,7 @@ x-runtime: &runtime
   networks: [core]
 x-cognitive: &cognitive
   profiles: [cognitive]
-  image: b1-home-web:2
+  image: b1-home-web:3
   user: "${B1_UID:-1000}:${B1_GID:-1000}"
   read_only: true
   restart: unless-stopped
@@ -70,6 +70,8 @@ services:
       B1_FILE_WRITES: "${B1_FILE_WRITES:-true}"
       B1_PYTHON_ENABLED: "${B1_PYTHON_ENABLED:-true}"
       B1_AUTOMATION_ENABLED: "${B1_AUTOMATION_ENABLED:-true}"
+      B1_CODEX_ENABLED: "${B1_CODEX_ENABLED:-false}"
+      B1_CONNECT_ENABLED: "${B1_CONNECT_ENABLED:-false}"
       B1_GITHUB_ENABLED: "${B1_GITHUB_ENABLED:-false}"
       B1_GITHUB_REPO: "${B1_GITHUB_REPO:-}"
       B1_GITHUB_BRANCH: "${B1_GITHUB_BRANCH:-main}"
@@ -83,6 +85,7 @@ services:
       - ./.local/workspace:/work
       - ./.local/studio:/studio:ro
       - ./.local/forge:/forge:ro
+      - ./.local/connect:/connect:ro
       - ./.local/keys/router-plan:/run/b1/router-plan:ro
       - ./.local/lab:/lab:ro
       - ./.local/encoder:/encoder:ro
@@ -113,6 +116,23 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+
+  connect:
+    <<: *runtime
+    command: [app.connections]
+    profiles: [personal]
+    networks: [external_link]
+    mem_limit: 192m
+    environment:
+      B1_CONNECT_HASH: "${B1_CONNECT_HASH:-}"
+    volumes:
+      - ./.local/connections.json:/run/b1/connect.json:ro
+      - ./.local/connect:/connect
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.socket(socket.AF_UNIX).connect('/connect/service.sock')"]
+      interval: 5s
+      timeout: 3s
+      retries: 8
 
   forge:
     <<: *runtime
@@ -349,6 +369,7 @@ networks:
   retrieval: {internal: true}
   public_read: {}
   github_only: {}
+  external_link: {}
   core: {internal: true}
   agents: {internal: true}
   brain: {internal: true}

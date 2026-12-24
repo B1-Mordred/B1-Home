@@ -57,6 +57,15 @@ async def run(restart):
             assert (await desk("tool",path="Quelle.md",app="markdown"))["text"]
             await consent("timer",kind="Hinweis",body="CI-Erinnerung",due=100,period=0)
             print("Owner CI: workspace, graph, application and schedule OK",flush=True)
+            await consent("operate",kind="card",item={"kind":"task","title":"Montageplan","priority":3})
+            assert "Montageplan" in (await desk("operate",kind="summary"))["text"]
+            await consent("operate",kind="office",title="Baugruppe",body="Teil;Menge\nRing;2",
+                          name="Teile",format="xlsx")
+            assert "Ergebnisse/Teile.xlsx" in (await overview())["files"]
+            log=(await overview())["organizer"]["activity"]
+            await consent("operate",kind="revert",id=next(r["id"] for r in log if r["kind"]=="office" and r["reversible"]))
+            assert "Ergebnisse/Teile.xlsx" not in (await overview())["files"]
+            print("JARVIS 3 · controlled Office export, digest check and undo OK",flush=True)
             response=await submit("chat",**task)
             first=await until(1)
             plan=first["versions"][0]["plan"]
@@ -68,6 +77,7 @@ async def run(restart):
             await until(2)
             print("Owner CI: automatic creation and correction in idle worker OK")
         else:
+            assert (await overview())["organizer"]["cards"][0]["title"]=="Montageplan"
             assert (await inspect())["skills"][0]["active"]==2
             assert (await overview())["docs"] and (await overview())["alerts"]
             reply=await submit("chat",**task)
@@ -107,6 +117,7 @@ async def run(restart):
             await submit("knowledge",action="confirm",token=erase["token"])
             assert not (await inspect())["items"] and not (await inspect())["skills"]
             assert not (await overview())["docs"] and not (await overview())["programs"]
+            assert not (await overview())["organizer"]["cards"] and not (await overview())["organizer"]["activity"]
             print("Owner CI: restart, application, rollback and project erasure OK")
         await submit("logout")
 

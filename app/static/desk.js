@@ -38,6 +38,7 @@
   };
   sections.forEach(b=>b.onclick=()=>show(b.dataset.panel));
   function reset(){
+    extra.reset();
     epoch++;ctrl?.abort();ctrl=null;state=null;original=null;job=null;
     for(const i of panel.querySelectorAll("input,textarea"))if(i.type==="checkbox")i.checked=false;else i.value="";
     for(const i of panel.querySelectorAll("details"))i.open=false;
@@ -131,7 +132,8 @@
     link.download=name;link.click();setTimeout(()=>URL.revokeObjectURL(link.href),4000);
   }
   const levels=["0 · Beobachten","1 · Entwerfen","2 · Kontrolliert","3 · Rücknehmbar","4 · Erweitert"];
-  const toolNames={plan:"Aufträge",files:"Dateien",python:"Python-Skills",memory:"Gedächtnis",rules:"Regeln",research:"Webbeobachtung",github:"GitHub"};
+  const toolNames={plan:"Aufträge",files:"Dateien",python:"Python-Skills",memory:"Gedächtnis",rules:"Regeln",research:"Webbeobachtung",github:"GitHub",office:"Office",cad:"CAD",browser:"Browser",git:"Git",desktop:"Desktop",docker:"Docker",calendar:"Kalender",mail:"E-Mail",tasks:"Aufgaben und Entscheidungen",home:"Smart Home"};
+  const extra=window.jarvisUI({panel,levels,sendAction,confirmAction,action,bind,options,block,download,reload,val,empty});
   function renderControl(s){
     empty("past","sharedFacts","watchList","benches","gaps","caps");
     $("briefing").textContent=s.briefing||"Noch keine Projektzusammenfassung.";
@@ -199,6 +201,7 @@
   function render(s){
     $("deskProject").textContent="B1  /  "+s.project+"  ·  Stufe "+s.policy.level;
     renderControl(s);
+    extra.render(s);
     $("autoDocs").checked=s.autoDocs;
     $("folder").textContent=".local/workspace/"+s.project+"/";
     $("indexToggle").textContent=s.watch?"Index entfernen":"Ordner freigeben";

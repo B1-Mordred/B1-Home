@@ -22,7 +22,7 @@ ROUTER = "http://router:8080/v1"
 HERMES = "http://hermes:8642"
 VOICE = "http://voice:8090"
 SEARCH = "http://research:8095"
-ASSETS = {"/": "index.html", "/style.css": "style.css", "/ui.js": "ui.js", "/desk.js":"desk.js", "/mic.js": "mic.js"}
+ASSETS = {"/": "index.html", "/style.css": "style.css", "/ui.js": "ui.js", "/jarvis.js":"jarvis.js", "/desk.js":"desk.js", "/mic.js": "mic.js"}
 HELP = ("Du bist JARVIS, der lokale deutschsprachige Assistent in B1-Home. "
         "Antworte auf Deutsch, möglichst kurz und konkret. Du hast keinen Systemzugriff. "
         "Erfinde keine Messungen, Befehle oder durchgeführten Aktionen. "
@@ -203,6 +203,17 @@ class Front:
                 await send(out,details)
                 await send(out,b"[DONE]")
                 return out
+            personal=desk.operations.COMMAND.fullmatch(prompt)
+            if personal:
+                if (not self.desk or req[SID]=="device" or self.remote or session["private"]
+                        or data.get("source","typed")!="typed"):
+                    return fail(403,"Persönliche Übersicht nur lokal per Texteingabe.")
+                try:
+                    result=await self.desk.dispatch(session["project"],session,
+                        dict(action="operate",kind="summary",mode=personal[1].lower(),id=int(personal[2] or 0)))
+                except desk.ERRORS:
+                    return fail(422,"Termin und Projektnummer prüfen.")
+                return await self.desk.send_result(req,result)
             match=desk.COMMANDS.fullmatch(prompt)
             if mode == "web" and not match:
                 return await self.research(req, text)

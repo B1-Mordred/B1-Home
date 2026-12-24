@@ -1,0 +1,230 @@
+
+"use strict";
+window.jarvisUI=({panel,levels,sendAction,confirmAction,action,bind,options,block,download,reload,val,empty})=>{
+  const labels={task:"Aufgabe",event:"Termin",decision:"Entscheidung",draft:"E-Mail-Entwurf",inbox:"Posteingang"};
+  const names={card:"Eintrag",detail:"Eintrag anzeigen",purge:"Löschen",summary:"Übersicht",export:"Export",
+    eml:"E-Mail",ics:"Kalender",morning:"Tagesplan",deliver:"Versand",fetch:"Abruf",light:"Home Assistant",
+    host:"Terminal",part:"Maße",loadSource:"Quelltext",office:"Office",cad:"CAD",git:"Git",pr:"GitHub",
+    revert:"Rücknahme",fill:"Formular",page:"Browser",diagnose:"Linux",review:"Codeprüfung",draft:"Mail formulieren",
+    move:"Verschieben",getFile:"Download",findFiles:"Dateisuche",options:"Verbindungen"};
+  let data=null,editing=null,nav=null;
+  const time=t=>new Date(t*1000).toLocaleString("de-DE",{timeZone:"Europe/Berlin",dateStyle:"medium",timeStyle:"short"});
+  const fieldTime=t=>t?new Date(t*1000).toLocaleString("sv-SE",{timeZone:"Europe/Berlin"}).slice(0,16).replace(" ","T"):"";
+  for(const id of ["orgCap","appCap"]){
+    options(id,[2,0,1,3,4].map(k=>[k,levels[k]]));
+  }
+  async function ask(kind,params={}){
+    const cap=Number(val($("personal").hidden?"appCap":"orgCap"));
+    return await sendAction("operate",{kind,cap,...params});
+  }
+  async function apply(kind,params={}){
+    let out=await ask(kind,params);
+    if(out.token){
+      $("stepUp").hidden=!out.sensitive;
+      $("extraCode").value="";
+      let ok,code;
+      try{
+        ok=await confirmAction(out.preview);
+        code=val("extraCode");
+      }finally{$("stepUp").hidden=true;$("extraCode").value="";}
+      if(!ok||!panel.open){
+        if(panel.open)await sendAction("discard");
+        return "Verworfen.";
+      }
+      out=await sendAction("confirm",{token:out.token,code});
+    }
+    await reload();
+    if(!$("apps").hidden)$("appOutput").textContent=out.text;
+    return out.text;
+  }
+  const saveDownload=out=>download(out.filename,Uint8Array.from(atob(out.data),c=>c.charCodeAt(0)));
+  const syncType=()=>{
+    $("entryFinish").hidden=val("entryType")!=="event";
+    $("draftCard").hidden=val("entryType")!=="draft";
+  };
+  function edit(item={}){
+    editing=item.id?item:null;
+    $("entryType").disabled=!!editing;
+    $("entryLabel").textContent=editing?"Eintrag #"+item.id+" bearbeiten":"Neuer Eintrag";
+    for(const [key,value] of Object.entries({Title:item.title,Type:item.kind||"task",Priority:item.priority||2,
+      Due:fieldTime(item.due),End:fieldTime(item.end),Lead:item.lead??15,Place:item.place,Contact:item.contact,
+      Body:item.body,Parent:item.parent||0}))$("entry"+key).value=value??"";
+    syncType();
+  }
+  function focusEdit(item){
+    edit(item);
+    $("agendaEdit").open=true;
+    $("entryTitle").focus();
+  }
+  $("entryType").onchange=syncType;
+  $("newCard").onclick=()=>focusEdit();
+  $("clearCard").onclick=()=>edit();
+  bind("storeCard",async()=>{
+    const item={kind:val("entryType"),title:val("entryTitle"),body:val("entryBody"),due:val("entryDue"),
+      end:val("entryType")==="event"?val("entryEnd"):"",lead:Number(val("entryLead")||15),
+      parent:Number(val("entryParent")),priority:Number(val("entryPriority")),place:val("entryPlace"),
+      contact:val("entryContact"),done:editing?.done||false};
+    const msg=await apply("card",{id:editing?.id||0,rev:editing?.rev,item});
+    if(msg!=="Verworfen."){edit();$("agendaEdit").open=false;}
+    return msg;
+  });
+  bind("draftCard",async()=>{
+    const r=await ask("draft",{body:val("entryBody")});
+    $("entryBody").value=r.text;
+    return "Lokaler Vorschlag. Empfänger und Inhalt bitte prüfen.";
+  });
+  const agendaText=text=>{$("agendaText").textContent=text;$("agendaText").scrollIntoView({block:"nearest"});};
+  bind("today",async()=>agendaText((await ask("summary")).text));
+  bind("scheduleDay",()=>{
+    if(!val("morningTime"))throw new Error("Uhrzeit auswählen.");
+    return apply("morning",{clock:val("morningTime"),workflow:$("dailyFile").checked});
+  });
+  bind("stopDay",()=>apply("morning",{clock:"",workflow:false}));
+  bind("loadCard",async()=>{
+    const f=$("agendaImport").files[0];
+    if(!f||f.size>1048576||!/\.(ics|eml)$/i.test(f.name))throw new Error("ICS oder EML bis 1 MiB auswählen.");
+    const url=await new Promise((resolve,reject)=>{
+      const r=new FileReader();r.onload=()=>resolve(r.result);r.onerror=()=>reject(r.error);r.readAsDataURL(f);
+    });
+    $("agendaImport").value="";
+    return await apply(f.name.slice(-3).toLowerCase(),{data:url.split(",")[1]});
+  });
+  bind("receiveMail",()=>apply("fetch"));
+  function list(){
+    empty("agendaList");
+    const filter=val("agendaFilter"),needle=val("entrySearch").toLowerCase();
+    const rows=data.cards.filter(c=>c.title.toLowerCase().includes(needle)&&
+      (filter==="closed"?c.done:!c.done&&(!filter||c.kind===filter)));
+    if(filter==="event")rows.sort((a,b)=>a.due-b.due);
+    if(!rows.length)$("agendaList").append(element("small","Keine passenden Einträge."));
+    for(const c of rows){
+      const {id,rev,kind}=c, box=block($("agendaList"),"#"+id+"  "+c.title,[labels[kind],
+        c.due?time(c.due):"",c.priority===3?"Hoch":"",c.contact,c.place,c.parent?"→ #"+c.parent:""].filter(Boolean).join(" · "));
+      const row=element("div",undefined,"row");
+      const detail=()=>ask("detail",{id});
+      row.append(action("Anzeigen",async()=>agendaText((await detail()).text)));
+      if(kind!=="inbox")row.append(action("Bearbeiten",async()=>focusEdit((await detail()).item)));
+      else row.append(action("Antwort entwerfen",()=>focusEdit({kind:"draft",title:"Re: "+c.title,contact:c.contact,parent:id})));
+      if(kind==="event")row.append(action("Vorbereiten",async()=>agendaText((await ask("summary",{mode:"vorbereiten",id})).text)));
+      if(["event","draft"].includes(kind))row.append(action(kind==="event"?"ICS":"EML",async()=>saveDownload(await ask("export",{id}))));
+      if(kind==="draft"&&data.connect&&!c.done)row.append(action("Versand prüfen",()=>apply("deliver",{id,rev})));
+      row.append(action(c.done?"Öffnen":"Erledigt",async()=>{
+        const item=(await detail()).item;
+        return await apply("card",{id,rev,item:{...item,done:!c.done}});
+      }),action("Löschen",async()=>{
+        const result=await apply("purge",{id,rev});
+        if(result!=="Verworfen."){empty("agendaText");if(editing?.id===id)edit();}
+        return result;
+      }));
+      box.append(row);
+    }
+  }
+  $("agendaFilter").onchange=list;
+  $("entrySearch").oninput=list;
+  const path=()=>val("appPath");
+  const showApp=result=>{$("appOutput").textContent=result.text;$("appOutput").scrollIntoView({block:"nearest"});};
+  const produce=(kind,params)=>{
+    if(!val("productName"))throw new Error("Bitte einen neuen Dateinamen ohne Endung angeben.");
+    const auto=$("instant").checked;
+    $("instant").checked=false;
+    return apply(kind,{...params,auto,name:val("productName")});
+  };
+  bind("productDownload",async()=>saveDownload(await ask("getFile",{path:path()})));
+  bind("pathSearch",async()=>showApp(await ask("findFiles",{term:val("pathFilter")})));
+  bind("moveFile",()=>apply("move",{path:path(),dest:val("newPath")}));
+  bind("makeDocument",()=>produce("office",{format:val("officeType"),pdf:$("officePDF").checked,
+    title:val("officeTitle"),body:val("officeBody"),path:$("officeAdd").checked?path():""}));
+  $("shape").onchange=()=>{$("cadDepth").disabled=val("shape")==="ring";};
+  bind("loadPart",async()=>{
+    const dims=await ask("part",{path:path()});
+    $("shape").value=dims.shape;$("shape").onchange();
+    $("cadWidth").value=dims.width;$("cadHeight").value=dims.height;
+    $("cadDepth").value=dims.depth;$("cadBore").value=dims.hole;
+    return "Maße geladen. Original bleibt erhalten.";
+  });
+  bind("makePart",()=>produce("cad",{format:val("cadType"),shape:val("shape"),width:Number(val("cadWidth")),
+    depth:Number(val(val("shape")==="ring"?"cadWidth":"cadDepth")),height:Number(val("cadHeight")),hole:Number(val("cadBore"))}));
+  bind("readSource",async()=>{$("newSource").value=(await ask("loadSource",{path:path()})).text;});
+  bind("checkSource",async()=>showApp(await ask("review",{path:path()})));
+  for(const [id,format] of [["gitPatch","patch"],["gitBundle","bundle"]]){
+    bind(id,()=>produce("git",{format,path:path(),body:val("newSource")}));
+  }
+  bind("readRemote",async()=>{$("newSource").value=(await sendAction("github",{path:val("pullPath")})).text;});
+  bind("draftPull",()=>apply("pr",{path:val("pullPath"),body:val("newSource")}));
+
+  async function visit(params){
+    nav=null;
+    empty("pageLinks","pageFields","appOutput");
+    $("tryFill").hidden=$("sendSearch").hidden=true;
+    nav=await ask("page",params);
+    for(const url of nav.links)$("pageLinks").append(action(url,()=>{
+      $("pageUrl").value=url;
+      return visit({navigation:{url}});
+    }));
+    for(const name of nav.fields){
+      const label=element("label",name),field=element("input");
+      field.autocomplete="off";field.maxLength=1500;field.dataset.key=name;
+      label.append(field);$("pageFields").append(label);
+    }
+    $("tryFill").hidden=!nav.fields.length;
+    $("sendSearch").hidden=!nav.search;
+    if(nav.search)$("sendSearch").textContent="Öffentlich suchen · "+nav.search;
+    showApp(nav);
+  }
+  bind("openLocal",()=>{
+    if(!path())throw new Error("Lokale HTML-Datei auswählen.");
+    return visit({path:path()});
+  });
+  bind("openPublic",()=>visit({navigation:{url:val("pageUrl")}}));
+  const values=()=>Object.fromEntries([...$("pageFields").querySelectorAll("input")].map(f=>[f.dataset.key,f.value]));
+  bind("tryFill",async()=>showApp(await ask("fill",{values:values()})));
+  bind("sendSearch",async()=>{
+    const name=nav.fields[0],value=values()[name],url=nav.search;
+    if(await confirmAction("Öffentliche GET-Suche\n"+url+"\n"+name+" = "+value)&&panel.open)
+      await visit({navigation:{url,name,value}});
+  });
+  bind("diagnoseB1",async()=>showApp(await ask("diagnose")));
+  const editor=()=>["code","codex"].includes(val("hostVerb"));
+  $("hostVerb").onchange=()=>{$("hostService").disabled=editor();$("hostText").disabled=!editor();};
+  bind("requestHost",()=>apply("host",{verb:val("hostVerb"),service:editor()?"editor":val("hostService"),
+    prompt:editor()?val("hostText"):""}));
+  bind("loadEntities",async()=>{
+    const opts=await ask("options");
+    options("entity",opts.entities.map(x=>[x,x]));
+  });
+  bind("applyHome",()=>apply("light",{entity:val("entity"),state:val("homeState")}));
+  function render(s){
+    const first=!data;
+    data=s.organizer;
+    options("appPath",[["","Datei auswählen"],...s.files.map(x=>[x,x])]);
+    options("entryParent",[[0,"Keine Verknüpfung"],...data.cards.filter(c=>!c.parent).map(c=>[c.id,"#"+c.id+" "+c.title])]);
+    if(first){
+      edit();$("hostVerb").onchange();$("shape").onchange();
+      $("morningTime").value=data.morning?.clock||"07:30";
+      $("dailyFile").checked=!!data.morning?.workflow;
+    }
+    $("morningState").textContent=data.morning?"Aktiv ab "+data.morning.clock+" Uhr"+(data.morning.workflow?" · mit Datei":""):"Morgenübersicht aus";
+    $("pullGroup").hidden=!s.github;
+    $("receiveMail").hidden=$("homeSection").hidden=!data.connect;
+    $("codexChoice").disabled=!data.codex;
+    list();
+    empty("actions");
+    if(!data.activity.length)$("actions").append(element("p","Noch keine Aktionen in diesem Projekt."));
+    for(const a of data.activity){
+      const box=block($("actions"),(names[a.kind]||a.kind)+" · "+a.outcome,time(a.created)+"  "+a.info);
+      if(a.reversible)box.append(action("Rückgängig",async()=>{
+        const msg=await apply("revert",{id:a.id});
+        if(msg!=="Verworfen."){empty("agendaText");edit();}
+        return msg;
+      }));
+    }
+  }
+  function reset(){
+    data=editing=nav=null;
+    $("stepUp").hidden=$("sendSearch").hidden=$("tryFill").hidden=true;
+    $("extraCode").value="";
+    $("sendSearch").textContent="Öffentlich suchen";
+    empty("agendaText","agendaList","entryParent","actions","appPath","pageLinks","pageFields","entity","appOutput","morningState");
+  }
+  return {render,reset};
+};

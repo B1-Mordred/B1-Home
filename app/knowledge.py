@@ -335,7 +335,7 @@ class Knowledge:
                         self.front.desk.wipe(scope)
                     else:
                         existing={r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-                        for table in ("shelves","docs","programs","plans","timers","alerts","journal","monitors","gaps","lessons"):
+                        for table in ("shelves","docs","programs","plans","timers","alerts","journal","monitors","gaps","lessons","cards","activity","morning","tickets"):
                             if table in existing:
                                 db.execute(f"DELETE FROM {table} WHERE project=?",(scope,))
                     db.execute("DELETE FROM shared WHERE target=?",(scope,))

@@ -4,7 +4,7 @@ Das Notebook stellt Modelle, Gedächtnis, Ausführung und Bedienoberfläche bere
 
 ## Installation und Aktualisierung
 
-Für eine Neuinstallation [README](../README.md) und [CODEX.md](../CODEX.md) verwenden. Für ein bestehendes System lokale Änderungen erhalten, aktive Aufträge abschließen und den bisherigen Stand sichern. Eine Sicherung mit einem älteren Stand kann Klartext enthalten. Das aktualisierte Web-Image heißt `b1-home-web:2`. Ohne dieses Image startet der neue Sicherungsdienst nicht.
+Für eine Neuinstallation [README](../README.md) und [CODEX.md](../CODEX.md) verwenden. Für ein bestehendes System lokale Änderungen erhalten, aktive Aufträge abschließen und den bisherigen Stand sichern. Eine Sicherung mit einem älteren Stand kann Klartext enthalten. Das aktualisierte Web-Image heißt `b1-home-web:3`. Ohne dieses Image startet der neue Sicherungsdienst nicht.
 
 ```sh
 git pull --ff-only

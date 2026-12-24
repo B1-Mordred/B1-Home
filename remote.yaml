@@ -1,7 +1,7 @@
 # Loaded only via ./b1 remote-on. Never included by the normal installation.
 services:
   adapter:
-    image: b1-home-web:2
+    image: b1-home-web:3
     user: "${B1_UID:-1000}:${B1_GID:-1000}"
     command: [app.router]
     read_only: true

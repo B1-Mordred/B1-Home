@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <title>JARVIS · B1 Home</title><link rel="stylesheet" href="/style.css">
-  <script defer src="/ui.js"></script><script defer src="/desk.js"></script>
+  <script defer src="/ui.js"></script><script defer src="/jarvis.js"></script><script defer src="/desk.js"></script>
 </head>
 <body>
 <header><div class="brand"><b>B1</b> HOME</div><div class="tag" id="network">LOKAL</div><time id="clock"></time><button id="logout" hidden>Abmelden</button></header>
@@ -96,12 +96,119 @@
   <header class="bar"><div><small id="deskProject"></small><h1 id="deskTitle">Arbeitsbereich</h1></div>
     <button id="panic" title="Aktuelle Aufträge abbrechen und dieses Projekt auf Stufe 0 setzen">Projekt stoppen</button><button id="deskReload">Aktualisieren</button><button id="deskClose">Schließen</button></header>
   <nav aria-label="Arbeitsbereiche" id="deskNav">
+    <button data-panel="personal">Mein Tag</button><button data-panel="apps">Anwendungen</button><button data-panel="activity">Protokoll</button>
     <button data-panel="sources">Wissen</button><button data-panel="tasks">Aufträge</button>
     <button data-panel="tools">Werkzeuge</button><button data-panel="scripts">Python-Skills</button>
     <button data-panel="rules">Automatik</button><button data-panel="investigate">Recherche</button>
     <button data-panel="control">Autonomie</button><button data-panel="power">System</button>
   </nav>
   <div id="deskMessage" role="status"></div>
+  <section id="personal" hidden>
+    <h2>Mein Tag</h2>
+    <div class="row"><button id="today" class="primary">Tagesübersicht</button><button id="newCard">Neuer Eintrag</button>
+      <label>Autonomie für diese Aktion<select id="orgCap"></select></label></div>
+    <pre id="agendaText"></pre>
+    <details id="agendaEdit">
+      <summary id="entryLabel">Aufgabe, Termin, Entscheidung oder E-Mail</summary>
+      <div class="capgrid">
+        <label>Eintrag<select id="entryType"><option value="task">Aufgabe</option><option value="event">Termin</option><option value="decision">Entscheidung</option><option value="draft">E-Mail-Entwurf</option></select></label>
+        <label>Priorität<select id="entryPriority"><option value="2">Normal</option><option value="3">Hoch</option><option value="1">Niedrig</option></select></label>
+        <label>Verknüpfen mit<select id="entryParent"></select></label>
+      </div>
+      <label>Titel oder Betreff<input id="entryTitle" maxlength="180"></label>
+      <div class="capgrid">
+        <label>Fällig oder Beginn · Berlin<input type="datetime-local" id="entryDue"></label>
+        <label id="entryFinish">Ende · Berlin<input type="datetime-local" id="entryEnd"></label>
+        <label>Minuten vorher erinnern<input type="number" id="entryLead" min="0" max="10080" placeholder="15"></label>
+        <label>Ort<input id="entryPlace" maxlength="160"></label>
+        <label>Kontakt oder Empfänger<input id="entryContact" maxlength="255"></label>
+      </div>
+      <label>Notizen oder Nachricht<textarea id="entryBody" maxlength="12000" rows="5"></textarea></label>
+      <div class="row"><button id="storeCard" class="primary">Speichern prüfen</button>
+        <button id="draftCard">Stichpunkte als E-Mail formulieren</button><button id="clearCard">Zurücksetzen</button></div>
+    </details>
+    <details>
+      <summary>Briefing und Import</summary>
+      <p id="morningState"></p>
+      <div class="row"><label>Täglich ab (Berlin)<input id="morningTime" type="time"></label>
+        <label class="toggle"><input id="dailyFile" type="checkbox">Mit Terminvorbereitung als Datei · Stufe 4</label>
+        <button id="scheduleDay">Einrichten</button><button id="stopDay">Aus</button></div>
+      <small>Hinweise erscheinen unter Automatik. Nur einzelne Kalendertermine und E-Mail-Text. Keine Anhänge, keine automatischen Antworten.</small>
+      <div class="row"><input id="agendaImport" type="file" accept=".ics,.eml" aria-label="ICS oder EML"><button id="loadCard">Import prüfen</button></div>
+      <button id="receiveMail" hidden>IMAP-Abruf prüfen</button>
+    </details>
+    <div class="row">
+      <select id="agendaFilter" aria-label="Einträge filtern"><option value="">Alle offenen Einträge</option><option value="event">Kalender</option>
+        <option value="task">Aufgaben</option><option value="decision">Entscheidungen</option><option value="draft">E-Mail-Entwürfe</option>
+        <option value="inbox">Posteingang</option><option value="closed">Abgeschlossen</option></select>
+      <input id="entrySearch" type="search" placeholder="Titel suchen" aria-label="Titel suchen">
+    </div>
+    <div id="agendaList"></div>
+  </section>
+  <section id="apps" hidden>
+    <h2>Anwendungen</h2>
+    <div class="capgrid">
+      <label>Autonomie für diese Aktion<select id="appCap"></select></label>
+      <label>Projektdatei<select id="appPath"></select></label>
+      <label>Neuer Name ohne Endung<input id="productName" maxlength="100" placeholder="Bericht"></label>
+    </div>
+    <label class="toggle"><input type="checkbox" id="instant">Office, CAD und Git ohne Rückfrage in Ergebnisse ablegen · ab Stufe 3</label>
+    <details><summary>Dateiablage</summary>
+      <div class="row"><input id="pathFilter" placeholder="Dateinamen suchen" aria-label="Dateinamen suchen"><button id="pathSearch">Suchen</button><button id="productDownload">Herunterladen</button></div>
+      <div class="row"><input id="newPath" placeholder="Archiv/Notiz.md" aria-label="Neuer Projektpfad"><button id="moveFile">Umbenennen oder verschieben</button></div>
+    </details>
+    <details><summary>Office · Word, Excel, PowerPoint und PDF</summary>
+      <div class="row"><select id="officeType" aria-label="Office-Format"><option value="docx">DOCX</option><option value="xlsx">XLSX</option><option value="pptx">PPTX</option></select>
+        <label class="toggle"><input type="checkbox" id="officeAdd">Ausgewählte Datei als Kopie ergänzen</label>
+        <label class="toggle"><input type="checkbox" id="officePDF">Als PDF mit LibreOffice ausgeben</label></div>
+      <label>Titel<input id="officeTitle" maxlength="140"></label>
+      <label>Text, Tabelle mit Semikolon oder Folien mit --- in eigener Zeile<textarea id="officeBody" rows="6" maxlength="40000"></textarea></label>
+      <button id="makeDocument">Dokument erstellen</button>
+    </details>
+    <details><summary>Konstruktion · FreeCAD und OpenSCAD</summary>
+      <div class="capgrid">
+        <label>Bauteil<select id="shape"><option value="plate">Platte</option><option value="ring">Ring</option></select></label>
+        <label>Format<select id="cadType"><option value="fcstd">FreeCAD</option><option value="step">STEP</option><option value="scad">OpenSCAD</option><option value="stl">STL</option></select></label>
+        <label>Breite oder Ø in mm<input type="number" step="0.001" id="cadWidth"></label>
+        <label>Tiefe in mm<input type="number" step="0.001" id="cadDepth"></label>
+        <label>Höhe in mm<input type="number" step="0.001" id="cadHeight"></label>
+        <label>Bohrung Ø in mm<input type="number" step="0.001" id="cadBore"></label>
+      </div>
+      <button id="loadPart">Maße aus B1-SCAD laden</button>
+      <button id="makePart">Neue Version erzeugen</button>
+    </details>
+    <details><summary>Entwicklung · Git und GitHub</summary>
+      <div class="row"><button id="readSource">Projekttext öffnen</button><button id="checkSource">Mit lokalem Modell prüfen</button></div>
+      <label>Neue Fassung der Datei<textarea id="newSource" rows="8" maxlength="120000" spellcheck="false"></textarea></label>
+      <div class="row"><button id="gitPatch">Patch erstellen</button><button id="gitBundle">Git-Bundle erstellen</button></div>
+      <div id="pullGroup" hidden><label>GitHub-Pfad<input id="pullPath" placeholder="src/demo.py"></label>
+        <div class="row"><button id="readRemote">GitHub-Text laden</button><button id="draftPull">Entwurfs-PR prüfen</button></div></div>
+    </details>
+    <details><summary>Browser · Lesen und Formulare ausfüllen</summary>
+      <small>Öffentliche HTTPS-Seite ohne URL-Parameter oder lokale HTML-Datei. Inhalte sind ungeprüft. Formulare werden offline nachgebaut.</small>
+      <div class="row"><input id="pageUrl" type="url" aria-label="Öffentliche URL" placeholder="https://…"><button id="openPublic">Öffentlich lesen</button><button id="openLocal">Lokal lesen</button></div>
+      <div id="pageLinks"></div><div id="pageFields" class="capgrid"></div>
+      <div class="row"><button id="tryFill" hidden>Nur offline ausfüllen</button><button id="sendSearch" hidden>Öffentlich suchen</button></div>
+    </details>
+    <details><summary>B1 · Linux, Docker und Entwicklungsaufträge</summary>
+      <button id="diagnoseB1">Linux-Diagnose</button>
+      <div class="row"><select id="hostVerb" aria-label="Host-Aktion"><option value="status">Docker-Status</option><option value="start">Starten</option><option value="restart">Neu starten</option><option value="stop">Stoppen</option><option value="code">VS Code</option><option value="codex" id="codexChoice">Codex CLI · ggf. extern</option></select>
+      <select id="hostService" aria-label="Dienst"><option>studio</option><option>encoder</option><option>skill-lab</option><option>voice</option></select></div>
+      <label>Auftragstext für VS Code oder Codex<textarea id="hostText" rows="3" maxlength="16000"></textarea></label>
+      <button id="requestHost">Terminalauftrag prüfen</button>
+    </details>
+    <details id="homeSection" hidden><summary>Home Assistant</summary>
+      <button id="loadEntities">Freigegebene Geräte laden</button>
+      <div class="row"><select id="entity" aria-label="Gerät"></select><select id="homeState" aria-label="Aktion"><option value="read">Status</option><option value="on">Einschalten</option><option value="off">Ausschalten</option></select>
+        <button id="applyHome">Aktion prüfen</button></div>
+    </details>
+    <pre id="appOutput"></pre>
+  </section>
+  <section id="activity" hidden>
+    <h2>Protokoll und Rücknahme</h2>
+    <small>Mein Tag und Anwendungen · Rücknahme bis zu sieben Tage bei unverändertem Stand. Weitere Aktionen stehen unter Automatik.</small>
+    <div id="actions"></div>
+  </section>
   <section id="sources">
     <h2>Projektwissen</h2>
     <details><summary>Projektstand und frühere Angaben</summary>
@@ -115,7 +222,7 @@
     </details>
     <p id="folder"></p><small>PDF, DOCX, XLSX, HTML und Text bis 8 MiB je Datei. Importiere nur zulässige Projektdaten. Dateien im Ordner bleiben bei einer Löschung des Index erhalten.</small>
     <div class="row"><button id="indexToggle"></button><button id="scan">Jetzt einlesen</button><button id="rescan">Fehler erneut prüfen</button></div>
-    <div class="row"><input type="file" id="sourceFile" accept=".pdf,.docx,.xlsx,.txt,.md,.csv,.rst,.json" aria-label="Dokument wählen"><button id="importSource">Datei hinzufügen</button></div>
+    <div class="row"><input type="file" id="sourceFile" accept=".pdf,.docx,.xlsx,.pptx,.txt,.md,.csv,.rst,.json" aria-label="Dokument wählen"><button id="importSource">Datei hinzufügen</button></div>
     <details><summary id="docCount">Quellen</summary><div id="docList"></div>
       <div class="row"><select id="sharedNote" aria-label="Notiz auswählen"></select><button id="includeNote">Notiz einbeziehen</button></div>
     </details>
@@ -219,5 +326,5 @@
     <details><summary>Letzte Aktionen</summary><div id="audit"></div></details>
   </section>
 </dialog>
-<dialog id="confirm"><h2 id="confirmTitle"></h2><p id="preview"></p><form method="dialog" class="bar"><button value="no">Zurück</button><button value="yes" class="primary">Bestätigen</button></form></dialog>
+<dialog id="confirm"><h2 id="confirmTitle"></h2><p id="preview"></p><label id="stepUp" hidden>Lokaler Anmeldecode<input type="password" id="extraCode" autocomplete="off"></label><form method="dialog" class="bar"><button value="no">Zurück</button><button value="yes" class="primary">Bestätigen</button></form></dialog>
 </body></html>

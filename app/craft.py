@@ -192,8 +192,17 @@ def cad(q,folder):
         subprocess.run(["openscad","-o",str(path),str(src)],check=True,timeout=22,stdout=subprocess.DEVNULL)
     else:
         path=folder/("part.FCStd" if fmt=="fcstd" else "part.step")
+        # FreeCAD 0.20 uses getpwuid even when HOME is set. Compose runs with the owner's
+        # numeric UID, which need not exist in the image. Keep identity data per job.
+        env=dict(os.environ,HOME=str(folder))
+        if Path("/opt/b1-nss.so").is_file():
+            user=folder/"passwd"
+            group=folder/"group"
+            user.write_text(f"studio:x:{os.getuid()}:{os.getgid()}:Studio:{folder}:/bin/false\n")
+            group.write_text(f"studio:x:{os.getgid()}:\n")
+            env.update(LD_PRELOAD="/opt/b1-nss.so",NSS_WRAPPER_PASSWD=str(user),NSS_WRAPPER_GROUP=str(group))
         subprocess.run(["/usr/bin/python3","-I",str(Path(__file__).with_name("part.py")),str(path)],
-                       input=json.dumps(spec).encode(),timeout=26,check=True,stdout=subprocess.DEVNULL)
+                       input=json.dumps(spec).encode(),timeout=26,check=True,env=env,stdout=subprocess.DEVNULL)
     data=path.read_bytes()
     if len(data)<100:
         raise ValueError()

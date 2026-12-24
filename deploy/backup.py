@@ -61,6 +61,11 @@ def restore(name):
             for name in ("timers","monitors"):
                 if name in tables:
                     db.execute(f"UPDATE {name} SET enabled=0")
+            for name in ("tickets","morning"):
+                if name in tables:
+                    db.execute(f"DELETE FROM {name}")
+            if "activity" in tables:
+                db.execute("UPDATE activity SET undo=''")
             if "authority" in tables:
                 db.execute("UPDATE authority SET level=min(level,2),epoch=epoch+1")
             if "program_rights" in tables:

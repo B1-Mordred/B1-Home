@@ -4,8 +4,8 @@ cd "$(dirname "$0")"
 umask 077
 action=${1:-help}
 case "$action" in
-  install|setup|browser-test|configure|start|stop|status|login|chat|ask|doctor|smoke|backup|restore|test|remote-on|remote-off|listener-on|listener-off|offline-import|cpu-check|web-check|memory-check|work-check|github-on|github-off|web-reload) ;;
-  *) echo "B1-Home: ./b1 install | setup | configure | start | stop | status | login | chat | ask 'Frage' | doctor | smoke | cpu-check | web-check | memory-check | work-check | github-on | github-off | web-reload | backup | restore ID | test | browser-test | offline-import | remote-on | remote-off | listener-on | listener-off"; exit 0 ;;
+  install|setup|browser-test|configure|start|stop|status|login|chat|ask|doctor|smoke|backup|restore|test|remote-on|remote-off|listener-on|listener-off|offline-import|cpu-check|web-check|memory-check|work-check|github-on|github-off|links-on|links-off|host|web-reload) ;;
+  *) echo "B1-Home: ./b1 install | setup | configure | start | stop | status | login | chat | ask 'Frage' | doctor | smoke | cpu-check | web-check | memory-check | work-check | github-on | github-off | links-on | links-off | host ID | web-reload | backup | restore ID | test | browser-test | offline-import | remote-on | remote-off | listener-on | listener-off"; exit 0 ;;
 esac
 export B1_UID="$(id -u)" B1_GID="$(id -g)"
 export B1_ENDPOINT_MODE=local B1_ALLOW_REMOTE=false
@@ -19,8 +19,8 @@ else
 fi
 case "$endpoint" in unix://*) ;; *) echo "Lokaler Docker-Socket erforderlich." >&2; exit 1 ;; esac
 docker info >/dev/null || { echo "Docker Engine nicht erreichbar." >&2; exit 1; }
-mkdir -p .local/demand .local/meter .local/workspace .local/studio .local/forge .local/lab .local/encoder .local/socket .local/keys .local/state .local/assets .local/progress .local/reports .local/backups .local/import .local/strata
-chmod 700 .local/demand .local/meter .local/workspace .local/studio .local/forge .local .local/keys .local/lab .local/encoder .local/state
+mkdir -p .local/demand .local/meter .local/workspace .local/studio .local/forge .local/connect .local/lab .local/encoder .local/socket .local/keys .local/state .local/assets .local/progress .local/reports .local/backups .local/import .local/strata
+chmod 700 .local/demand .local/meter .local/workspace .local/studio .local/forge .local/connect .local .local/keys .local/lab .local/encoder .local/state
 chmod 755 .local/progress .local/import
 mkdir -p .local/vault
 chmod 700 .local/vault
@@ -33,7 +33,7 @@ if ! test -s .local/vault/master; then
     fi
   done
   if test "$sealed" = 1 || test -f .local/vault/initialized || test -n "$(find .local/backups -name secrets.sqlite -print -quit)"; then
-    case "$action" in stop|remote-off|github-off|status) ;; *) echo "Tresorschlüssel .local/vault/master aus separater Sicherung wiederherstellen." >&2; exit 1 ;; esac
+    case "$action" in stop|remote-off|github-off|links-off|status) ;; *) echo "Tresorschlüssel .local/vault/master aus separater Sicherung wiederherstellen." >&2; exit 1 ;; esac
   else
     od -An -N32 -tx1 /dev/urandom | tr -d ' \n' > ".local/vault/master.$$"
     test "$(wc -c < ".local/vault/master.$$")" -eq 64
@@ -102,6 +102,16 @@ if test "$action" != offline-import && test "$B1_WORKBENCH_ENABLED" = true &&
     export B1_GITHUB_ENABLED=true B1_GITHUB_REPO="$active_repo" B1_GITHUB_BRANCH="${active_branch:-main}"
   fi
 fi
+export B1_CONNECT_HASH="" B1_CONNECT_ENABLED=false B1_CODEX_ENABLED=false
+if test "$action" != offline-import && test "$B1_WORKBENCH_ENABLED" = true; then
+  if test "$(read_value B1_CODEX_ENABLED)" = true; then export B1_CODEX_ENABLED=true; fi
+  if test -f .local/connections.json && ! test -L .local/connections.json && test "$action" != links-off; then
+    B1_CONNECT_HASH=$(sha256sum .local/connections.json | cut -d' ' -f1)
+    if test -f .local/connect.enabled && test "$(cat .local/connect.enabled)" = "$B1_CONNECT_HASH"; then
+      export B1_CONNECT_ENABLED=true
+    fi
+  fi
+fi
 compose --profile '*' config -q
 report() {
   free=$(df -Pk .local | awk 'END{printf "%.0f",$4*1024}')
@@ -145,6 +155,11 @@ install_voice() {
   touch .local/voice.ready
 }
 start_workspace() {
+  if test "$B1_CONNECT_ENABLED" = true; then
+    launch 70 connect || failed=1
+  else
+    compose --profile personal stop connect
+  fi
   if test "$B1_GITHUB_ENABLED" = true; then
     launch 70 forge || failed=1
   else
@@ -262,6 +277,19 @@ case "$action" in
       if test "$action" = doctor; then runjob check app.checks quick || failed=1
       else runjob check app.checks || failed=1; fi
     elif test "$action" = smoke; then echo "Erst ./b1 install ausführen."; failed=1; fi ;;
+  host) . ./deploy/host.sh; host_action "${2:-}" ;;
+  links-on)
+    test "$B1_WORKBENCH_ENABLED" = true && test -f .local/web.ready && test -n "$B1_CONNECT_HASH" || exit 1
+    chmod 600 .local/connections.json
+    echo "Mail oder Home Assistant gemäß .local/connections.json aktivieren? FREIGEBEN eingeben."
+    read -r consent
+    test "$consent" = FREIGEBEN || exit 1
+    printf '%s\n' "$B1_CONNECT_HASH" > .local/connect.enabled
+    exec ./b1 start ;;
+  links-off)
+    rm -f .local/connect.enabled
+    compose --profile personal stop connect
+    if test -f .local/web.ready; then exec ./b1 start; fi ;;
   github-on)
     test "$B1_WORKBENCH_ENABLED" = true && test -f .local/web.ready || exit 1
     repo=$(read_value B1_GITHUB_REPO)
@@ -299,16 +327,16 @@ case "$action" in
   start) start_all ;;
   stop) overlay="$overlay -f audio.yaml"; compose --profile '*' stop ;;
   backup)
-    docker image inspect b1-home-web:2 >/dev/null 2>&1 || { echo "Zuerst das aktuelle Web-Image mit ./b1 test bauen oder offline laden."; exit 1; }
+    docker image inspect b1-home-web:3 >/dev/null 2>&1 || { echo "Zuerst das aktuelle Web-Image mit ./b1 test bauen oder offline laden."; exit 1; }
     runjob vault ;;
   restore)
     overlay="$overlay -f audio.yaml"
     test -n "${2:-}" || { echo "Sicherungs-ID angeben"; exit 1; }
     case "$2" in *[!0-9]*) exit 2;; esac
     test -d ".local/backups/$2/keys" || test -f ".local/backups/$2/secrets.sqlite"
-    docker image inspect b1-home-web:2 >/dev/null 2>&1 || { echo "Aktuelles Web-Image fehlt."; exit 1; }
+    docker image inspect b1-home-web:3 >/dev/null 2>&1 || { echo "Aktuelles Web-Image fehlt."; exit 1; }
     compose --profile '*' down
-    rm -f .local/github.enabled
+    rm -f .local/github.enabled .local/connect.enabled
     runjob vault "$2"
     echo "Mit ./b1 start aktivieren." ;;
   remote-on)

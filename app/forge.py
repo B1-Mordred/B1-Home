@@ -1,4 +1,4 @@
-"""Optional GitHub adapter. One configured repository, new documentation branches only."""
+"""Optional GitHub adapter. One configured repository, new branches only."""
 import asyncio
 import base64
 import os
@@ -9,7 +9,7 @@ from urllib.parse import quote
 import aiohttp
 from aiohttp import web
 from .common import errors
-from .workspace import check
+from .workspace import check, TEXT
 
 
 def coordinates(repo,base):
@@ -17,6 +17,13 @@ def coordinates(repo,base):
             or not re.fullmatch(r"[\w-][\w.-]{0,79}",base,re.ASCII) or ".." in repo+base):
         raise ValueError()
     return f"https://api.github.com/repos/{repo}"
+
+
+def source_path(path):
+    if (check(path) not in (".py",".c",".h",".cpp",".php",".js",".css",".md",".txt") or
+            not re.fullmatch(r"(?:src|lib|app|tests|docs)/[a-zA-Z0-9._/-]+",path)):
+        raise ValueError()
+    return path
 
 
 def export_name(name):
@@ -36,16 +43,17 @@ async def git(client,repo,base,msg):
     url=coordinates(repo,base)
     if msg["op"]=="read":
         path=msg["path"]
-        if check(path) in (".pdf",".docx",".xlsx"):
+        if check(path) not in TEXT:
             raise ValueError()
         result=await request(client,"GET",url+"/contents/"+quote(path)+"?ref="+quote(base))
         if result.get("type")!="file" or result.get("encoding")!="base64" or result.get("size",1e6)>120000:
             raise ValueError()
         return {"text":base64.b64decode(result["content"]).decode(),"sha":result["sha"]}
-    if msg["op"]!="publish":
+    pr=msg["op"]=="pr"
+    if not pr and msg["op"]!="publish":
         raise ValueError()
     branch=msg["branch"]
-    target=export_name(msg["name"])
+    target=source_path(msg["path"]) if pr else export_name(msg["name"])
     body=msg["body"].encode()
     if not re.fullmatch(r"b1-home/[0-9a-f]{24}",branch) or not 1<=len(body)<=64000:
         raise ValueError()
@@ -53,7 +61,12 @@ async def git(client,repo,base,msg):
     sha=head["object"]["sha"]
     if not re.fullmatch("[0-9a-f]{40}",sha):
         raise ValueError()
-    # Do not create a ref until every object exists. No overwrite, force, merge or PR.
+    if pr:
+        actual=await request(client,"GET",url+"/contents/"+quote(target)+"?ref="+sha)
+        if (actual.get("type")!="file" or actual.get("sha")!=msg["expected"] or
+                not re.fullmatch("[0-9a-f]{40}",msg["expected"])):
+            raise ValueError()
+    # Do not create a ref until every object exists. No overwrite, force or merge.
     commit=await request(client,"GET",url+"/git/commits/"+sha)
     tree=await request(client,"POST",url+"/git/trees",{"base_tree":commit["tree"]["sha"],
           "tree":[{"path":target,"mode":"100644","type":"blob","content":msg["body"]}]})
@@ -62,6 +75,10 @@ async def git(client,repo,base,msg):
     ref=await request(client,"POST",url+"/git/refs",{"ref":"refs/heads/"+branch,"sha":new["sha"]})
     if ref["object"]["sha"]!=new["sha"]:
         raise ValueError()
+    if pr:
+        result=await request(client,"POST",url+"/pulls",{"head":branch,"base":base,"draft":True,
+                              "title":"B1-Home · "+target,"body":"Manuell freigegebener Entwurf. Bitte prüfen."})
+        return {"text":f"https://github.com/{repo}/pull/{int(result['number'])}","sha":new["sha"]}
     return {"text":f"https://github.com/{repo}/blob/{branch}/"+quote(target),"sha":new["sha"]}
 
 
@@ -70,7 +87,7 @@ def service(repo,base,token):
     lock=asyncio.Lock()
     async def work(req):
         data=await req.json()
-        if data.pop("repo")!=repo or data.pop("base")!=base or data.get("op")=="publish" and not token:
+        if data.pop("repo")!=repo or data.pop("base")!=base or data.get("op") in ("publish","pr") and not token:
             raise web.HTTPForbidden()
         headers={"Accept":"application/vnd.github+json","User-Agent":"B1-Home"}
         if token:
