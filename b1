@@ -55,7 +55,7 @@ test -f .local/keys/github-token || : > .local/keys/github-token
 test -f .local/keys/search-token || : > .local/keys/search-token
 B1_WEB_ENABLED=${B1_WEB_ENABLED:-$(read_value B1_WEB_ENABLED)}
 export B1_WEB_ENABLED=${B1_WEB_ENABLED:-true}
-case "$action" in offline-import|offline) export B1_WEB_ENABLED=false;; esac
+case "$action" in offline-import|offline) export B1_WEB_ENABLED=false B1_DOCKER_EXTRA="" B1_USER_UNITS="" B1_X11_EDITORS="";; esac
 case "$B1_WEB_ENABLED" in true|false) ;; *) echo "B1_WEB_ENABLED muss true oder false sein"; exit 1 ;; esac
 B1_MEMORY_ENABLED=${B1_MEMORY_ENABLED:-$(read_value B1_MEMORY_ENABLED)}
 B1_SKILLS_ENABLED=${B1_SKILLS_ENABLED:-$(read_value B1_SKILLS_ENABLED)}

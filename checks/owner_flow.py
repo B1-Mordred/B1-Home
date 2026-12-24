@@ -66,6 +66,36 @@ async def run(restart):
             log=(await overview())["organizer"]["activity"]
             await consent("operate",kind="revert",id=next(r["id"] for r in log if r["kind"]=="office" and r["reversible"]))
             assert "Ergebnisse/Teile.xlsx" not in (await overview())["files"]
+            async def batch_undo(code=""):
+                state=await overview()
+                i=next(r["id"] for r in state["organizer"]["activity"] if r["kind"]=="flow" and r["reversible"])
+                preview=await desk("operate",kind="revert",id=i)
+                await desk("confirm",token=preview["token"],code=code)
+            spec={"parts":[{"shape":"box","name":"Flansch","size":[80,60,8],
+                            "holes":[{"diameter":5,"count":4,"radius":18}]}]}
+            cad=dict(mode="cad",spec=spec,formats=["step","docx","xlsx","json"],name="Flansch")
+            doc=dict(mode="document",format="docx",name="Technik",body="Prüfwerte\n{{bericht}}")
+            await consent("operate",kind="flow",steps=[cad,doc])
+            files=(await overview())["files"]
+            assert all("Ergebnisse/"+path in files for path in ["Flansch.xlsx","Flansch.step","Technik.docx"])
+            proposal=await desk("operate",kind="suggest",path="Ergebnisse/Flansch.json",
+                                goal="Ändere die Bohrungen auf 6 mm und erstelle eine technische Dokumentation")
+            assert proposal["steps"][0]["spec"]["parts"][0]["holes"][0]["diameter"]==6
+            await batch_undo()
+            assert "Ergebnisse/Flansch.step" not in (await overview())["files"]
+            print("Phase 11 · CAD to Office, measurements, revised draft and group undo OK",flush=True)
+            selected=["Quelle.md","src/teil.py","tests/test_teil.py"]
+            dev=await desk("operate",kind="delegate",paths=selected,goal="Rechenregel prüfen")
+            row=dev["step"]
+            row.update(apply=True,changes={"src/teil.py":"a=7\n","tests/test_teil.py":
+                 "import unittest\nfrom src.teil import a\nclass Case(unittest.TestCase):\n def test_value(self): self.assertEqual(a,7)\n"})
+            preview=await desk("operate",kind="flow",steps=[row])
+            assert preview["sensitive"]
+            result=await desk("confirm",token=preview["token"],code=key("login"))
+            assert "Ran 1 test" in result["text"] and "src/teil.py" in (await overview())["files"]
+            await batch_undo(key("login"))
+            assert "src/teil.py" not in (await overview())["files"]
+            print("Phase 11 · multi-file development, tests, apply and rollback OK",flush=True)
             ticket=await desk("operate",kind="host",verb="code",service="editor",prompt="Synthetic task")
             reply=await desk("confirm",token=ticket["token"],code=key("login"))
             ident=reply["text"].split()[-1]

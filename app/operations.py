@@ -12,17 +12,18 @@ import secrets
 import shutil
 import time
 
-from . import authority, bridge, connections, craft, forge, personal, research, shelf, workspace
+from . import flows, interaction, assembly, authority, bridge, connections, craft, forge, personal, research, shelf, workspace
 from .personal import clean, integer
 
 CARD_TOOL={"event":"calendar","task":"tasks","decision":"tasks","draft":"mail","inbox":"mail"}
-TOOLS={"office":"office","cad":"cad","git":"git","move":"files","findFiles":"files",
+TOOLS={"flow":"plan","multiPR":"github","interactive":"browser","virtual":"desktop",
+       "suggest":"plan","designPart":"cad","delegate":"git","office":"office","cad":"cad","git":"git","move":"files","findFiles":"files",
        "result":"desktop","reviewResult":"desktop","history":"rules","getFile":"files","loadSource":"files","part":"cad","diagnose":"desktop","review":"git","pr":"github","draft":"mail",
        "fill":"browser","page":"browser","morning":"rules","fetch":"mail","deliver":"mail",
        "light":"home","summary":"tasks","ics":"calendar","eml":"mail","options":"home"}
-READ={"result","history","summary","diagnose","export","getFile","loadSource","part","findFiles","page","options","detail"}
-DRAFT={"reviewResult","review","draft","fill"}
-SECRET={"pr","deliver","light","host","fetch"}
+READ={"designPart","result","history","summary","diagnose","export","getFile","loadSource","part","findFiles","page","options","detail"}
+DRAFT={"suggest","delegate","interactive","virtual","reviewResult","review","draft","fill"}
+SECRET={"multiPR","pr","deliver","light","host","fetch"}
 PRODUCTS={"office","cad","git"}
 ACTIONS=set(TOOLS)|{"card","detail","purge","export","host","revert"}
 RETENTION=7*86400
@@ -79,12 +80,12 @@ class Operations:
         activity=self.history(p)
         results=[dict(r) for r in self.db.execute("""SELECT rowid AS id,verb,expires FROM tickets WHERE project=?
                  AND state='result' AND expires>? ORDER BY rowid DESC LIMIT 20""",(p,now))]
-        return dict(cards=cards,results=results,activity=activity,morning=dict(m) if m else None,
+        return dict(cards=cards,host=bridge.settings(),results=results,activity=activity,morning=dict(m) if m else None,
                     connect=os.getenv("B1_CONNECT_ENABLED")=="true",codex=os.getenv("B1_CODEX_ENABLED")=="true")
 
     def history(self,p,before=0):
         return [dict(r) for r in self.db.execute("""SELECT id,kind,created,outcome,info,
-             undo<>'' AND created>=? AS reversible FROM activity WHERE project=? AND (?=0 OR id<?)
+             undo<>'' AND created>=? AS reversible,instr(undo,\'"old":\')>0 AS publishable FROM activity WHERE project=? AND (?=0 OR id<?)
              ORDER BY id DESC LIMIT 60""",(int(time.time())-RETENTION,p,before,before))]
 
     def revoked(self,p):
@@ -100,7 +101,11 @@ class Operations:
             self.d.policy.require(p,tool,q["level"],q["cap"])
         if q["epoch"]!=self.d.policy.view(p)["epoch"]:
             raise ValueError()
-        if q["kind"] in PRODUCTS|{"move"} and not self.d.writes:
+        if q["kind"]=="flow" and q["level"]>2 and not self.d.automation:
+            raise ValueError()
+        if q["kind"]=="flow" and "python" in q["tools"] and not self.d.python:
+            raise ValueError()
+        if q["kind"] in PRODUCTS|{"move","flow"} and not self.d.writes:
             raise ValueError()
 
     def undo_data(self,p,i):
@@ -116,7 +121,7 @@ class Operations:
             raise ValueError()
         n=0 if k in READ else 1 if k in DRAFT else 2
         auto=a.get("auto",False)
-        if type(auto)!=bool or auto and k not in PRODUCTS:
+        if type(auto)!=bool or auto and k not in PRODUCTS|{"flow"}:
             raise ValueError()
         tools=[TOOLS.get(k)]
         i=integer(a.get("id",0))
@@ -142,9 +147,20 @@ class Operations:
         if k=="revert":
             undo,info=self.undo_data(p,i)
             tools=undo["tools"]
-            extra=dict(undo=undo,info=info)
+            extra=dict(undo=undo,info=info,sensitive="python" in tools)
+        if k=="flow":
+            tools,n=flows.requirements(a["steps"],auto)
+            extra["sensitive"]="python" in tools
+        if k=="multiPR":
+            tools=["git","github","files"]
+        if k in ("suggest","designPart","delegate"):
+            tools.append("files")
+        if k=="interactive":
+            tools.append("files" if a.get("path") else "research")
+        if k=="virtual" and a.get("path"):
+            tools.append("files")
         if k=="host":
-            tools=["desktop" if a["verb"] in ("code","codex") else "docker"]
+            tools=[bridge.role(a["verb"])]
         if k=="morning":
             if type(a["workflow"])!=bool:
                 raise ValueError()
@@ -159,13 +175,60 @@ class Operations:
             tools.append("git")
         if k=="page":
             tools.append("files" if a.get("path") else "research")
-        q=dict(kind=k,id=i,level=3 if auto else n,tools=tools,cap=authority.level(a.get("cap",2)),
+        q=dict(kind=k,id=i,level=3 if auto and k in PRODUCTS else n,tools=tools,cap=authority.level(a.get("cap",2)),
                epoch=self.d.policy.view(p)["epoch"],**extra)
         self.require(p,q)
         return q
 
     async def read(self,p,q,a):
         k=q["kind"]
+        if k=="suggest":
+            steps=flows.suggest(self.d.files,p,a["goal"],a.get("path",""),a.get("name",""))
+            tools,_=flows.requirements(steps,False)
+            for role in tools:
+                self.d.policy.require(p,role,1,q["cap"])
+            return dict(steps=steps,text="Ablauf vorbereitet. Bitte Parameter und Ziele prüfen.")
+        if k=="designPart":
+            path=a["path"]
+            return dict(spec=assembly.load(self.d.files.read(p,path),workspace.check(path)))
+        if k=="delegate":
+            row,prompt,context=flows.delegation(self.d.files,p,a["paths"],a["goal"])
+            row["name"]=clean(a.get("name") or "Aenderung",80)
+            if a.get("local") is True:
+                result=await self.d.plan.model("analysis",prompt,context)
+                changes=json.loads(result)
+                if not isinstance(changes,dict) or not changes or not set(changes)<=set(row["paths"]):
+                    raise ValueError()
+                row["changes"]={path:flows.content(v) for path,v in changes.items()}
+            return dict(step=row,prompt=prompt+"\n"+context,source=json.loads(context)["source"])
+        if k=="virtual":
+            job=interaction.desktop_job(a)
+            if a.get("path"):
+                if workspace.check(a["path"]) not in workspace.TEXT:
+                    raise ValueError()
+                job["editor"]=source(self.d.files.read(p,a["path"]))
+            return await flows.worker(job)
+        if k=="interactive":
+            events=interaction.steps(a["events"])
+            if a.get("path"):
+                if workspace.check(a["path"]) not in (".html",".htm"):
+                    raise ValueError()
+                raw=self.d.files.read(p,a["path"])
+                if len(raw)>research.LIMIT:
+                    raise ValueError()
+                snapshot=dict(url="https://offline.invalid/",html=raw.decode())
+            else:
+                if not self.d.front.research_enabled:
+                    raise ValueError()
+                from .web import SEARCH
+                async with self.d.front.http.post(SEARCH+"/snapshot",
+                        json=dict(url=research.address(a["url"])),headers=self.d.front.research_headers,
+                        allow_redirects=False,timeout=27) as response:
+                    if response.status!=200:
+                        raise ValueError()
+                    snapshot=await response.json()
+            return await shelf.application("interact",json.dumps(dict(snapshot,events=events),
+                                                ensure_ascii=False).encode())
         if k=="history":
             return {"rows":self.history(p,q["id"])}
         if k in ("result","reviewResult"):
@@ -307,6 +370,15 @@ class Operations:
 
     async def prepare(self,p,q,a):
         k=q["kind"]
+        if k=="flow":
+            plan,preview=await asyncio.to_thread(flows.compile_plan,self.d.files,p,a["steps"])
+            q["flow"]=plan
+            return "Ablauf · "+", ".join(q["tools"])+"\n"+preview
+        if k=="multiPR":
+            undo,_=self.undo_data(p,q["id"])
+            q["pr"],detail=await flows.propose_pr(self.d,p,undo)
+            return ("Extern · GitHub "+self.d.repo+" · "+self.d.base+" → "+q["pr"]["branch"]
+                    +"\nEntwurfs-PR. Kann CI auslösen.\n"+detail)
         if k in PRODUCTS:
             return self.product(p,q,a)
         if k=="move":
@@ -325,7 +397,7 @@ class Operations:
                     +"Neuer Branch "+q["pr"]["branch"]+" und Entwurfs-PR. Kann CI auslösen.\n"
                     +patch(path,current["text"],body))
         if k=="host":
-            prompt=clean(a.get("prompt",""),16000,True,True)
+            prompt=clean(a.get("prompt",""),48000,True,True)
             bridge.validate(a["verb"],a["service"],prompt)
             if shelf.SENSITIVE.search(prompt):
                 raise ValueError()
@@ -340,6 +412,8 @@ class Operations:
         if k=="revert":
             u=q["undo"]
             detail="Rückgängig · "+q["info"]
+            if u["op"]=="batch":
+                detail+="\n"+"\n".join(c["path"]+" → "+c.get("dest","Vorversion" if c.get("old") is not None else "entfernen") for c in u["changes"])
             if u["op"]=="card":
                 detail+="\n"+(personal.outlook(u["old"]) if u["old"] else "Eintrag löschen")
             return detail
@@ -399,12 +473,12 @@ class Operations:
             self.require(p,q)
             if self.d.revision.get(p,0)!=revision:
                 raise ValueError()
-            if q["level"]==3:
+            if a.get("auto") is True:
                 return await self.commit(p,q,{})
             token=secrets.token_hex(20)
             s["deskPending"]=(p,token,time.monotonic()+90,"operate",q,revision)
             self.log(p,k,"Vorschau")
-            return {"token":token,"preview":p+"\n"+detail,"sensitive":k in SECRET}
+            return {"token":token,"preview":p+"\n"+detail,"sensitive":k in SECRET or bool(q.get("sensitive"))}
         except Exception:
             self.log(p,k,"Abgelehnt")
             raise
@@ -430,6 +504,8 @@ class Operations:
                 personal.remove(self.db,p,item["id"],item["rev"])
         elif not self.d.writes:
             raise ValueError()
+        elif u["op"]=="batch":
+            flows.revert(self.d.files,p,u["changes"])
         elif u["op"]=="product":
             self.d.files.discard_product(p,u["path"],u["sha"])
         elif u["op"]=="move":
@@ -444,7 +520,7 @@ class Operations:
         self.running.setdefault(p,set()).add(task)
         try:
             self.require(p,q)
-            if k in SECRET:
+            if k in SECRET or q.get("sensitive"):
                 authority.credentials(self.d.front,data.get("code",""))
             self.log(p,k,"Gestartet")
             output=await self.execute(p,q)
@@ -465,6 +541,8 @@ class Operations:
         text="Erledigt."
         info=""
         undo=None
+        if k=="flow":
+            return await flows.run(self,p,q)
         if k in PRODUCTS:
             result=await shelf.application("craft",json.dumps(q["job"],ensure_ascii=False).encode())
             self.require(p,q)
@@ -478,7 +556,10 @@ class Operations:
             self.d.files.move(p,q["path"],q["dest"],q["sha"])
             undo=dict(op="move",path=q["dest"],dest=q["path"],sha=q["sha"])
             info=q["path"]+" → "+q["dest"]
-        elif k=="pr":
+        elif k in ("pr","multiPR"):
+            if k=="multiPR":
+                undo,_=self.undo_data(p,q["id"])
+                flows.check_undo(self.d.files,p,undo["changes"])
             self.log(p,k,"Übertragung",q["pr"]["branch"])
             result=await self.d.github(q["pr"])
             text=info=result["text"]

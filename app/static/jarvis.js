@@ -1,8 +1,8 @@
 
 "use strict";
-window.jarvisUI=({panel,levels,sendAction,confirmAction,action,bind,options,block,download,reload,val,empty})=>{
+window.jarvisUI=({panel,levels,sendAction,confirmAction,action,bind,options,block,download,reload,val,empty,show,run})=>{
   const labels={task:"Aufgabe",event:"Termin",decision:"Entscheidung",draft:"E-Mail-Entwurf",inbox:"Posteingang"};
-  const names={history:"Protokoll",reviewResult:"Lokale Prüfung",result:"Rückgabe",card:"Eintrag",detail:"Eintrag anzeigen",purge:"Löschen",summary:"Übersicht",export:"Export",
+  const names={flow:"Ablauf",suggest:"Vorschlag",virtual:"Desktop",interactive:"Interaktion",designPart:"Baugruppe",delegate:"Entwicklung",multiPR:"Mehrdateien-PR",history:"Protokoll",reviewResult:"Lokale Prüfung",result:"Rückgabe",card:"Eintrag",detail:"Eintrag anzeigen",purge:"Löschen",summary:"Übersicht",export:"Export",
     eml:"E-Mail",ics:"Kalender",morning:"Tagesplan",deliver:"Versand",fetch:"Abruf",light:"Home Assistant",
     host:"Terminal",part:"Maße",loadSource:"Quelltext",office:"Office",cad:"CAD",git:"Git",pr:"GitHub",
     revert:"Rücknahme",fill:"Formular",page:"Browser",diagnose:"Linux",review:"Codeprüfung",draft:"Mail formulieren",
@@ -10,11 +10,11 @@ window.jarvisUI=({panel,levels,sendAction,confirmAction,action,bind,options,bloc
   let data=null,editing=null,nav=null,cursor=0;
   const time=t=>new Date(t*1000).toLocaleString("de-DE",{timeZone:"Europe/Berlin",dateStyle:"medium",timeStyle:"short"});
   const fieldTime=t=>t?new Date(t*1000).toLocaleString("sv-SE",{timeZone:"Europe/Berlin"}).slice(0,16).replace(" ","T"):"";
-  for(const id of ["orgCap","appCap"]){
+  for(const id of ["orgCap","appCap","flowCap"]){
     options(id,[2,0,1,3,4].map(k=>[k,levels[k]]));
   }
   async function ask(kind,params={}){
-    const cap=Number(val($("personal").hidden?"appCap":"orgCap"));
+    const cap=Number(val(!$("flows").hidden?"flowCap":$("personal").hidden?"appCap":"orgCap"));
     return await sendAction("operate",{kind,cap,...params});
   }
   async function apply(kind,params={}){
@@ -37,6 +37,7 @@ window.jarvisUI=({panel,levels,sendAction,confirmAction,action,bind,options,bloc
     if(!$("apps").hidden)$("appOutput").textContent=out.text;
     return out.text;
   }
+  const flow=window.flowUI({ask,apply,bind,options,action,block,empty,val,show,run,reload});
   const saveDownload=out=>download(out.filename,Uint8Array.from(atob(out.data),c=>c.charCodeAt(0)));
   const syncType=()=>{
     $("entryFinish").hidden=val("entryType")!=="event";
@@ -185,9 +186,18 @@ window.jarvisUI=({panel,levels,sendAction,confirmAction,action,bind,options,bloc
   });
   bind("diagnoseB1",async()=>showApp(await ask("diagnose")));
   const editor=()=>["code","codex"].includes(val("hostVerb"));
-  $("hostVerb").onchange=()=>{$("hostService").disabled=editor();$("hostText").disabled=!editor();};
+  const windowVerb=()=>val("hostVerb").startsWith("x");
+  $("hostVerb").onchange=()=>{
+    if(!data)return;
+    const verb=val("hostVerb");
+    const allowed=windowVerb()?data.host.windows:verb==="repair"?data.host.units:verb==="linux"?["host"]:data.host.services;
+    options("hostService",allowed.map(n=>[n,n]));
+    $("hostService").disabled=editor()||verb==="linux";
+    $("hostText").disabled=!editor()&&(!windowVerb()||verb==="xfocus");
+    $("requestHost").disabled=!editor()&&!allowed.length;
+  };
   bind("requestHost",()=>apply("host",{verb:val("hostVerb"),service:editor()?"editor":val("hostService"),
-    prompt:editor()?val("hostText"):""}));
+    prompt:$("hostText").disabled?"":val("hostText")}));
   bind("loadEntities",async()=>{
     const opts=await ask("options");
     options("entity",opts.entities.map(x=>[x,x]));
@@ -196,6 +206,9 @@ window.jarvisUI=({panel,levels,sendAction,confirmAction,action,bind,options,bloc
   function render(s){
     const first=!data;
     data=s.organizer;
+    data.github=!!s.github;
+    flow.render(s,first);
+    $("x11Actions").hidden=!data.host.windows.length;
     options("appPath",[["","Datei auswählen"],...s.files.map(x=>[x,x])]);
     options("entryParent",[[0,"Keine Verknüpfung"],...data.cards.filter(c=>!c.parent).map(c=>[c.id,"#"+c.id+" "+c.title])]);
     if(first){
@@ -225,6 +238,8 @@ window.jarvisUI=({panel,levels,sendAction,confirmAction,action,bind,options,bloc
     $("earlier").hidden=rows.length<60;
     for(const a of rows){
       const box=block($("actions"),(names[a.kind]||a.kind)+" · "+a.outcome,time(a.created)+"  "+a.info);
+      if(a.reversible&&a.kind==="flow"&&a.publishable&&data.github)
+        box.append(action("GitHub-Entwurfs-PR prüfen",()=>apply("multiPR",{id:a.id})));
       if(a.reversible)box.append(action("Rückgängig",async()=>{
         const msg=await apply("revert",{id:a.id});
         if(msg!=="Verworfen."){empty("agendaText");edit();}
@@ -233,11 +248,12 @@ window.jarvisUI=({panel,levels,sendAction,confirmAction,action,bind,options,bloc
     }
   }
   function reset(){
+    flow.reset();
     data=editing=nav=null;
     $("stepUp").hidden=$("sendSearch").hidden=$("tryFill").hidden=true;
     $("extraCode").value="";
     $("sendSearch").textContent="Öffentlich suchen";
     empty("handoffs","agendaText","agendaList","entryParent","actions","appPath","pageLinks","pageFields","entity","appOutput","morningState");
   }
-  return {render,reset};
+  return {render,reset,loadSteps:flow.load};
 };

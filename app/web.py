@@ -22,7 +22,7 @@ ROUTER = "http://router:8080/v1"
 HERMES = "http://hermes:8642"
 VOICE = "http://voice:8090"
 SEARCH = "http://research:8095"
-ASSETS = {"/": "index.html", "/style.css": "style.css", "/ui.js": "ui.js", "/jarvis.js":"jarvis.js", "/desk.js":"desk.js", "/mic.js": "mic.js"}
+ASSETS = {"/": "index.html", "/style.css": "style.css", "/ui.js": "ui.js", "/flows.js":"flows.js", "/jarvis.js":"jarvis.js", "/desk.js":"desk.js", "/mic.js": "mic.js"}
 HELP = ("Du bist JARVIS, der lokale deutschsprachige Assistent in B1-Home. "
         "Antworte auf Deutsch, möglichst kurz und konkret. Du hast keinen Systemzugriff. "
         "Erfinde keine Messungen, Befehle oder durchgeführten Aktionen. "
@@ -203,6 +203,17 @@ class Front:
                 await send(out,details)
                 await send(out,b"[DONE]")
                 return out
+            if prompt.lower().startswith("/ablauf "):
+                if (not self.desk or req[SID]=="device" or self.remote or session["private"]
+                        or data.get("source","typed")!="typed"):
+                    return fail(403,"Abläufe nur lokal per Texteingabe.")
+                try:
+                    result=await self.desk.dispatch(session["project"],session,
+                        dict(action="operate",kind="suggest",goal=prompt.split(" ",1)[1]))
+                except desk.ERRORS:
+                    return fail(422,"Bitte die Datei im Auftrag benennen oder unter Arbeit → Abläufe auswählen.")
+                return await self.desk.send_result(req,{"text":result["text"],
+                    "flowDraft":dict(project=session["project"],steps=result["steps"])})
             personal=desk.operations.COMMAND.fullmatch(prompt)
             if personal:
                 if (not self.desk or req[SID]=="device" or self.remote or session["private"]
@@ -429,7 +440,7 @@ class Front:
         async def security(_, res):
             res.headers.update({"Cache-Control":"no-store", "X-Content-Type-Options":"nosniff",
               "Referrer-Policy":"no-referrer", "X-DNS-Prefetch-Control":"off", "Permissions-Policy":"microphone=(self), camera=()",
-              "Content-Security-Policy":"default-src 'self'; media-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'"})
+              "Content-Security-Policy":"default-src 'self'; media-src 'self' blob:; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'"})
         app.on_response_prepare.append(security)
         async def close(_):
             self.db.close()

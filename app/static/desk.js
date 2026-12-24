@@ -133,7 +133,16 @@
   }
   const levels=["0 · Beobachten","1 · Entwerfen","2 · Kontrolliert","3 · Rücknehmbar","4 · Erweitert"];
   const toolNames={plan:"Aufträge",files:"Dateien",python:"Python-Skills",memory:"Gedächtnis",rules:"Regeln",research:"Webbeobachtung",github:"GitHub",office:"Office",cad:"CAD",browser:"Browser",git:"Git",desktop:"Desktop",docker:"Docker",calendar:"Kalender",mail:"E-Mail",tasks:"Aufgaben und Entscheidungen",home:"Smart Home"};
-  const extra=window.jarvisUI({panel,levels,sendAction,confirmAction,action,bind,options,block,download,reload,val,empty});
+  const extra=window.jarvisUI({panel,levels,sendAction,confirmAction,action,bind,options,block,download,reload,val,empty,show,run});
+  window.openFlow=async data=>{
+    if(!active)return;
+    panel.showModal();
+    show("flows");
+    run(async()=>{
+      await reload();
+      if(state?.project===data.project)extra.loadSteps(data.steps);
+    });
+  };
   function renderControl(s){
     empty("past","sharedFacts","watchList","benches","gaps","caps");
     $("briefing").textContent=s.briefing||"Noch keine Projektzusammenfassung.";

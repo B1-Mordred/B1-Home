@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <title>JARVIS · B1 Home</title><link rel="stylesheet" href="/style.css">
-  <script defer src="/ui.js"></script><script defer src="/jarvis.js"></script><script defer src="/desk.js"></script>
+  <script defer src="/ui.js"></script><script defer src="/flows.js"></script><script defer src="/jarvis.js"></script><script defer src="/desk.js"></script>
 </head>
 <body>
 <header><div class="brand"><b>B1</b> HOME</div><div class="tag" id="network">LOKAL</div><time id="clock"></time><button id="logout" hidden>Abmelden</button></header>
@@ -96,13 +96,85 @@
   <header class="bar"><div><small id="deskProject"></small><h1 id="deskTitle">Arbeitsbereich</h1></div>
     <button id="panic" title="Aktuelle Aufträge abbrechen und dieses Projekt auf Stufe 0 setzen">Projekt stoppen</button><button id="deskReload">Aktualisieren</button><button id="deskClose">Schließen</button></header>
   <nav aria-label="Arbeitsbereiche" id="deskNav">
-    <button data-panel="personal">Mein Tag</button><button data-panel="apps">Anwendungen</button><button data-panel="activity">Protokoll</button>
+    <button data-panel="flows">Abläufe</button><button data-panel="personal">Mein Tag</button><button data-panel="apps">Anwendungen</button><button data-panel="activity">Protokoll</button>
     <button data-panel="sources">Wissen</button><button data-panel="tasks">Aufträge</button>
     <button data-panel="tools">Werkzeuge</button><button data-panel="scripts">Python-Skills</button>
     <button data-panel="rules">Automatik</button><button data-panel="investigate">Recherche</button>
     <button data-panel="control">Autonomie</button><button data-panel="power">System</button>
   </nav>
   <div id="deskMessage" role="status"></div>
+  <section id="flows" hidden>
+    <h2>Arbeitsabläufe</h2>
+    <p>Wähle die Quelle, beschreibe das Ziel oder stelle unten die Schritte zusammen. Die Vorschau zeigt alle Dateien und Änderungen.</p>
+    <div class="capgrid">
+      <label>Autonomie für diesen Ablauf<select id="flowCap"></select></label>
+      <label>Projektquelle<select id="flowPath"></select></label>
+      <label>Name für neue Dateien<input id="flowName" maxlength="88" placeholder="Montage-02"></label>
+    </div>
+    <label>Auftrag<textarea id="flowGoal" maxlength="1200" placeholder="Ändere die Bohrungen auf 6 mm und erstelle eine technische Dokumentation mit Stückliste."></textarea></label>
+    <div class="row"><button id="proposeFlow" class="primary">Ablauf vorschlagen</button><button id="clearFlow">Ablauf leeren</button></div>
+    <details><summary>Ordner automatisch organisieren</summary>
+      <div class="capgrid">
+        <label>Unterordner<input id="groupSource" placeholder="Ganzes Projekt"></label>
+        <label>Zielordner<input id="groupTarget" placeholder="Ablage"></label>
+        <label>Gruppierung<select id="sortBy"><option value="type">Dokumenttyp</option><option value="extension">Endung</option><option value="month">Jahr und Monat</option><option value="year">Jahr</option><option value="type-month">Typ und Monat</option></select></label>
+        <label>Maximale Anzahl<input id="groupLimit" type="number" min="1" max="500" placeholder="250"></label>
+      </div>
+      <button id="addSort">Sortierung hinzufügen</button>
+    </details>
+    <details><summary>Office-Datei bearbeiten</summary>
+      <small>Wähle oben eine DOCX-, XLSX- oder PPTX-Datei. Ein leeres Ersatzfeld löscht den Suchtext. Für eine reine Formatänderung denselben Text eintragen.</small>
+      <div class="capgrid">
+        <label>Suchtext oder Zelle<input id="editFind" placeholder="Entwurf oder B4"></label>
+        <label>Neuer Wert<input id="editValue"></label>
+        <label>Blattname oder Foliennummer<input id="editLocation" placeholder="Erstes Blatt / alle Folien"></label>
+        <label>Schriftgröße<input id="editSize" type="number" min="6" max="80"></label>
+        <label>Textfarbe in Hex<input id="editColor" maxlength="6" placeholder="134D70"></label>
+      </div>
+      <div class="row"><label class="toggle"><input id="editBold" type="checkbox">Fett</label>
+        <label class="toggle"><input id="editItalic" type="checkbox">Kursiv</label>
+        <label class="toggle"><input id="editNumber" type="checkbox">Als Zahl</label>
+        <label class="toggle"><input id="editPdf" type="checkbox">Auch als PDF</label>
+      </div>
+      <button id="addEdit">Änderung hinzufügen</button>
+    </details>
+    <details id="partsPanel"><summary>CAD-Baugruppe und technische Unterlagen</summary>
+      <div class="row"><button id="sampleParts">Beispiel laden</button><button id="restoreParts">Quelle einlesen</button><button id="appendPart">Teil ergänzen</button></div>
+      <small>Millimeter und Grad. Eine Zylinderbohrung kann mit count und radius zum Lochkreis werden. Für STEP müssen die Maße des ersten Grundkörpers mit dem Original übereinstimmen.</small>
+      <small id="partsSource"></small><label>Bauteile und Formelemente<textarea id="partSpec" class="structured" spellcheck="false" rows="12"></textarea></label>
+      <div id="outputTypes" class="row"></div>
+      <button id="addAssembly">Prüfung und Exporte hinzufügen</button>
+    </details>
+    <details><summary>Bericht aus vorherigem Schritt erstellen</summary>
+      <div class="capgrid">
+        <label>Ausgabename<input id="reportName" placeholder="Pruefbericht"></label>
+        <label>Format<select id="reportType"><option>docx</option><option>xlsx</option><option>pptx</option><option>pdf</option></select></label>
+      </div>
+      <label>Inhalt mit Platzhalter für das letzte Ergebnis<textarea id="reportBody" placeholder="{{bericht}}" rows="4"></textarea></label>
+      <button id="addReport">Bericht hinzufügen</button>
+    </details>
+    <details id="devPanel"><summary>Entwicklung delegieren, testen und übernehmen</summary>
+      <small>Quelltext und Tests im Projekt auswählen. Neue Dateien in der Liste ergänzen. Mindestens eine test_*.py wird gebraucht. Die Testumgebung stellt Python und einen Teil der Standardbibliothek bereit.</small>
+      <div class="row"><button id="addDevPath">Projektquelle hinzufügen</button><button id="devPathsReset">Auswahl löschen</button></div>
+      <label>Dateipfade, einer je Zeile<textarea id="devPaths" rows="4" placeholder="src/teil.py&#10;tests/test_teil.py"></textarea></label>
+      <label>Entwicklungsauftrag<textarea id="devGoal" rows="3" placeholder="Passe die Berechnung an und ergänze die Tests."></textarea></label>
+      <div class="row"><button id="devLocal">Lokal delegieren</button><button id="devManual">Selbst bearbeiten</button>
+        <button id="devCode">VS Code</button><button id="devCodex" hidden>Codex CLI · ggf. extern</button></div>
+      <button id="refreshDev">Rückgaben aktualisieren</button><div id="devReturns"></div>
+      <label>Neue Dateiinhalte als JSON-Objekt<textarea id="devChanges" class="structured" rows="8" spellcheck="false"></textarea></label>
+      <label class="toggle"><input type="checkbox" id="devApply">Nach erfolgreichen Tests auch die Projektdateien ändern</label>
+      <button id="buildDev">Entwicklung als eigenen Ablauf vorbereiten</button>
+      <small>Es entstehen ein Git-Patch und ein Bundle. Einen Entwurfs-PR kannst du nach erfolgreicher Übernahme unter Protokoll separat freigeben.</small>
+    </details>
+    <h2>Ausführungsplan</h2><div id="flowRows"></div>
+    <details><summary>Schritte direkt als JSON bearbeiten</summary>
+      <textarea id="flowJson" class="structured" rows="12" aria-label="Schritte" spellcheck="false"></textarea>
+      <button id="replaceFlow">Schritte aktualisieren</button>
+    </details>
+    <label class="toggle"><input type="checkbox" id="flowAuto">Diesen Ablauf ohne Rückfrage ausführen · nur für rücknehmbare Standardaktionen ab Stufe 3, für Kombinationen ab 4</label>
+    <div class="row"><button id="executeFlow" class="primary">Vorschau öffnen</button><button id="stopFlow">Projekt stoppen</button></div>
+    <pre id="flowOutput"></pre>
+  </section>
   <section id="personal" hidden>
     <h2>Mein Tag</h2>
     <div class="row"><button id="today" class="primary">Tagesübersicht</button><button id="newCard">Neuer Eintrag</button>
@@ -190,11 +262,39 @@
       <div id="pageLinks"></div><div id="pageFields" class="capgrid"></div>
       <div class="row"><button id="tryFill" hidden>Nur offline ausfüllen</button><button id="sendSearch" hidden>Öffentlich suchen</button></div>
     </details>
+    <details id="interactivePanel"><summary>Interaktive Webseiten und mehrstufige Formulare</summary>
+      <small>Wähle oben eine lokale HTML-Datei oder gib eine öffentliche Adresse ein. Der Lesedienst holt die Seite und bis zu acht gleichnamige Hostressourcen. Alle Eingaben bleiben im isolierten Browser. Verwende nur öffentliche Daten.</small>
+      <label>Öffentliche HTTPS-Adresse<input id="dynamicUrl" type="url" placeholder="Leer für eine lokale HTML-Datei"></label>
+      <div class="capgrid">
+        <label>Aktion<select id="dynamicAction"><option value="fill">Eingeben</option><option value="click">Klicken</option><option value="select">Auswählen</option><option value="check">Anhaken</option><option value="uncheck">Abwählen</option><option value="press">Taste</option><option value="hover">Mauszeiger</option><option value="expect">Text prüfen</option></select></label>
+        <label>Ziel<input id="dynamicTarget" placeholder="#stadt, @stadt oder Feldname"></label>
+        <label>Wert<input id="dynamicValue"></label>
+      </div>
+      <div class="row"><button id="addDynamic">Schritt hinzufügen</button><button id="dynamicRun">Seite öffnen und Schritte testen</button><button id="dynamicClear">Leeren</button></div>
+      <label>Formularschritte<textarea id="dynamicEvents" class="structured" rows="4"></textarea></label>
+      <pre id="dynamicText"></pre><img id="dynamicImage" alt="Webseite im isolierten Browser" hidden>
+    </details>
+    <details id="desktopPanel"><summary>Isolierter Desktop mit Maus und Tastatur</summary>
+      <small>Wahlweise eine Textdatei oben auswählen. Der Desktop wird mit jedem Lauf neu erstellt. Ein Klick in die Abbildung ergänzt die Mausaktion und spielt die Folge ab.</small>
+      <div class="row"><button id="startDesktop">Desktop öffnen</button><button id="backDesktop">Letzte Aktion zurück</button><button id="clearDesktop">Neu beginnen</button></div>
+      <img id="desktopImage" alt="Virtueller B1-Desktop mit Projekttext und Notizen" hidden>
+      <div class="capgrid">
+        <label>Fenster<select id="desktopWin"><option value="editor">Projekttext</option><option value="notes">Notizen</option></select></label>
+        <label>Aktion<select id="desktopOp"><option value="focus">Aktivieren</option><option value="type">Schreiben</option><option value="key">Taste</option><option value="window">Position und Größe</option><option value="drag">Ziehen</option><option value="up">Nach oben scrollen</option><option value="down">Nach unten scrollen</option></select></label>
+        <label>Text, Taste oder vier Koordinaten<input id="desktopArg" placeholder="Return oder 20 80 500 360"></label>
+      </div>
+      <button id="desktopSend">Aktion anwenden</button>
+      <label>Eingabefolge<textarea id="desktopEvents" class="structured" rows="4" spellcheck="false"></textarea></label>
+      <div class="row"><button id="editorToDoc">Projekttext für Office übernehmen</button><button id="notesToDoc">Notizen für Office übernehmen</button></div>
+    </details>
     <details><summary>B1 · Linux, Docker und Entwicklungsaufträge</summary>
       <button id="diagnoseB1">Linux-Diagnose</button>
-      <div class="row"><select id="hostVerb" aria-label="Host-Aktion"><option value="status">Docker-Status</option><option value="start">Starten</option><option value="restart">Neu starten</option><option value="stop">Stoppen</option><option value="code">VS Code</option><option value="codex" id="codexChoice">Codex CLI · ggf. extern</option></select>
+      <div class="row"><select id="hostVerb" aria-label="Host-Aktion"><option value="status">Docker-Status</option><option value="stats">Docker-Auslastung</option>
+      <option value="recover">Defekten Dienst wiederherstellen</option><option value="linux">B1-Systembericht</option>
+      <option value="repair">Fehlgeschlagene Benutzer-Unit starten</option>
+      <optgroup id="x11Actions" label="Aktives X11-Fenster"><option value="xfocus">Aktivieren</option><option value="xmove">Verschieben</option><option value="xresize">Größe ändern</option><option value="xclick">Klicken</option><option value="xkey">Navigationstaste</option><option value="xtype">Text eingeben</option></optgroup><option value="start">Starten</option><option value="restart">Neu starten</option><option value="stop">Stoppen</option><option value="code">VS Code</option><option value="codex" id="codexChoice">Codex CLI · ggf. extern</option></select>
       <select id="hostService" aria-label="Dienst"><option>studio</option><option>encoder</option><option>skill-lab</option><option>voice</option></select></div>
-      <label>Auftragstext für VS Code oder Codex<textarea id="hostText" rows="3" maxlength="16000"></textarea></label>
+      <label>Auftragstext oder X11-Eingabe (zwei Zahlen, Taste oder Text)<textarea id="hostText" rows="3" maxlength="16000"></textarea></label>
       <button id="requestHost">Terminalauftrag prüfen</button>
       <div id="handoffs"></div>
     </details>

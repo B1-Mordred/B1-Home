@@ -39,8 +39,46 @@ async def request(client,method,url,body=None):
         return await res.json()
 
 
+async def multi(client,url,repo,base,msg):
+    branch=msg["branch"]
+    changes=msg["changes"]
+    if (not re.fullmatch("b1-home/[0-9a-f]{24}",branch) or not 1<=len(changes)<=24 or
+            len({source_path(f["path"]) for f in changes})!=len(changes)):
+        raise ValueError()
+    head=await request(client,"GET",url+"/git/ref/heads/"+base)
+    sha=head["object"]["sha"]
+    if not re.fullmatch("[0-9a-f]{40}",sha):
+        raise ValueError()
+    current=await request(client,"GET",url+"/git/commits/"+sha)
+    parent=current["tree"]["sha"]
+    snapshot=await request(client,"GET",url+"/git/trees/"+parent+"?recursive=1")
+    if snapshot.get("truncated",True):
+        raise ValueError()
+    items={e["path"]:e for e in snapshot["tree"]}
+    entries=[]
+    for f in changes:
+        path=f["path"]
+        old=items.get(path)
+        if ((old is None and f["expected"] is not None) or (old and (old["type"]!="blob" or
+                old["mode"] not in ("100644","100755") or old["sha"]!=f["expected"])) or
+                not isinstance(f["body"],str) or len(f["body"].encode())>100000):
+            raise ValueError("Übernahmebasis nicht identisch")
+        entries.append(dict(path=path,content=f["body"],mode=old["mode"] if old else "100644",type="blob"))
+    tree=await request(client,"POST",url+"/git/trees",dict(base_tree=parent,tree=entries))
+    new=await request(client,"POST",url+"/git/commits",dict(message="B1-Home · geprüfte Änderungen",
+                                                           tree=tree["sha"],parents=[sha]))
+    ref=await request(client,"POST",url+"/git/refs",dict(ref="refs/heads/"+branch,sha=new["sha"]))
+    if ref["object"]["sha"]!=new["sha"]:
+        raise ValueError()
+    pr=await request(client,"POST",url+"/pulls",dict(head=branch,base=base,draft=True,
+                title="B1-Home · Entwicklungsvorschlag",body="Lokal getestet. Bitte den gesamten Diff prüfen."))
+    return {"text":f"https://github.com/{repo}/pull/{int(pr['number'])}","sha":new["sha"]}
+
+
 async def git(client,repo,base,msg):
     url=coordinates(repo,base)
+    if msg["op"]=="multi":
+        return await multi(client,url,repo,base,msg)
     if msg["op"]=="read":
         path=msg["path"]
         if check(path) not in TEXT:
@@ -87,7 +125,7 @@ def service(repo,base,token):
     lock=asyncio.Lock()
     async def work(req):
         data=await req.json()
-        if data.pop("repo")!=repo or data.pop("base")!=base or data.get("op") in ("publish","pr") and not token:
+        if data.pop("repo")!=repo or data.pop("base")!=base or data.get("op") in ("publish","pr","multi") and not token:
             raise web.HTTPForbidden()
         headers={"Accept":"application/vnd.github+json","User-Agent":"B1-Home"}
         if token:

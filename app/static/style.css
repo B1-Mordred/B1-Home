@@ -99,3 +99,11 @@ article .hint{color:var(--muted);font-size:12px;margin:8px 0}
 #extraCode{display:block;width:100%;min-width:0}
 #desk textarea{min-height:84px;resize:vertical;height:auto}
 #desk .row{flex-wrap:wrap}
+
+#desk textarea.structured{font: .84rem/1.5 ui-monospace,monospace;white-space:pre;overflow:auto;min-height:7em}
+#desktopImage,#dynamicImage{max-width:100%;height:auto;margin:.75rem auto;border-radius:6px}
+#desktopImage{cursor:crosshair}
+#flowRows .card,#devReturns{overflow-wrap:anywhere}
+#desk #flowOutput:empty,#dynamicText:empty{display:none}
+#desk #outputTypes{padding:.75rem 0;gap:.8rem}
+#partsSource{display:block;margin:.55rem 0}

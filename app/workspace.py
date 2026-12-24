@@ -78,7 +78,7 @@ class Workspace:
             with os.scandir(fd) as entries:
                 for entry in entries:
                     visited += 1
-                    if visited > 4000:
+                    if visited > 25000:
                         raise ValueError("Projekt zu groß")
                     name = entry.name
                     if not PART.fullmatch(name) or HIDDEN.search(name):
@@ -190,6 +190,10 @@ class Workspace:
         check(path)
         if not path.startswith("Ergebnisse/"):
             raise ValueError()
+        self.remove_created(scope,path,expected)
+
+    def remove_created(self,scope,path,expected):
+        check(path)
         *folders,name=path.split("/")
         with self.directory(scope,folders) as fd:
             if digest(source_bytes(fd,name))!=expected:
