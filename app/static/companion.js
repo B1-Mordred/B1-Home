@@ -53,10 +53,11 @@ window.companionUI=({ask,apply,bind,options,action,block,empty,val,time,fieldTim
     plan.blocks.forEach((b,index)=>{
       const label=element("label",undefined,"toggle");
       const check=element("input");check.type="checkbox";check.value=index;
-      label.append(check,moment(b.due)+" · "+b.title);
+      check.disabled=!b.bookable;
+      label.append(check,moment(b.due)+" · "+b.title+(b.bookable?"":" · bereits verknüpft, nur Vorschlag"));
       $("dayBlocks").append(label);
     });
-    $("bookFocus").hidden=!plan.blocks.length;
+    $("bookFocus").hidden=!plan.blocks.some(b=>b.bookable);
   }
   bind("planDay",()=>day(false));bind("aiDay",()=>day(true));
   bind("riskList",async()=>{clearDay();fill("daySummary",(await ask("risks")).text);});
@@ -123,6 +124,10 @@ window.companionUI=({ask,apply,bind,options,action,block,empty,val,time,fieldTim
     if(!val("imapFolder"))throw new Error("Zuerst einen freigegebenen Ordner laden.");
     fill("archiveInfo",await apply("archive",{folder:val("imapFolder"),limit:number("imapLimit",250)}));
   });
+  bind("resetCursor",async()=>{
+    if(!val("imapFolder"))throw new Error("Zuerst einen freigegebenen Ordner laden.");
+    fill("archiveInfo",await apply("resetCursor",{folder:val("imapFolder")}));
+  });
   bind("importBatch",async()=>{
     const files=[...$("emlBatch").files];
     if(!files.length||files.length>100||files.some(f=>!f.name.toLowerCase().endsWith(".eml"))||
@@ -175,7 +180,7 @@ window.companionUI=({ask,apply,bind,options,action,block,empty,val,time,fieldTim
     if(["light","fan"].includes(domain))states.push(["level",domain==="light"?"Helligkeit":"Drehzahl"]);
     options("homeState",states);$("levelLabel").hidden=val("homeState")!=="level";
   }
-  $("entity").onchange=homeControls;
+  $("entity").onchange=()=>{$("homeState").value="read";homeControls();};
   $("homeState").onchange=homeControls;
   bind("homeOverview",()=>apply("homeStatus"));
   function reset(){

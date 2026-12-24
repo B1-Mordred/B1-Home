@@ -202,7 +202,8 @@ def compare(db,p,account_key,remote):
         elif server["uid"]!=link["uid"]:
             add(name,"UID geändert",["detach"],item,server,link)
         elif not item:
-            add(name,"Lokal entfernt",["pull"]+(["delete"] if server["tag"]==link["etag"] and server["writable"] else []),
+            add(name,"Lokal entfernt",["pull"]+(["delete"] if server["tag"]==link["etag"] and
+                digest(server["item"])==link["base"] and server["writable"] else []),
                 None,server,link)
         else:
             local_changed=digest(item)!=link["base"]

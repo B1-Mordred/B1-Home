@@ -150,8 +150,7 @@ class Operations:
                     skips=fields.pop("skipDates")
                     if not isinstance(skips,list) or len(skips)>256:
                         raise ValueError()
-                    start=datetime.fromtimestamp(fields["due"],personal.ZONE).time().replace(tzinfo=None)
-                    fields["exclude"]=[personal.wall(datetime.combine(datetime.strptime(v,"%Y-%m-%d").date(),start)) for v in skips]
+                    fields["exclude"]=cal.exceptions(fields["due"],fields.get("tz"),skips)
                 item=personal.card(fields)
             else:
                 item=current
@@ -484,7 +483,7 @@ class Operations:
             if k=="eml":
                 q["letter"]=mailbox12.parse(blob)
             return "Import ungeprüfter Inhalte\n"+"\n\n".join(personal.outlook(x)+
-                                                      personal.validate(self.db,p,x) for x in rows)
+                                                      personal.validate(self.db,p,x) for x in rows)+cal.overlaps(rows)
         opts=await connections.call(p,"options")
         q["options"]=opts
         if k=="fetch" and opts["account"]:

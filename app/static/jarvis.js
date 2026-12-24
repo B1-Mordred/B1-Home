@@ -3,7 +3,7 @@
 window.jarvisUI=({panel,levels,sendAction,confirmAction,action,bind,options,block,download,reload,val,empty,show,run})=>{
   const labels={task:"Aufgabe",event:"Termin",decision:"Entscheidung",draft:"E-Mail-Entwurf",inbox:"Posteingang"};
   const names={workHours:"Arbeitszeiten",events:"Kalender",reserve:"Fokuszeiten",dayPlan:"Tagesplan",slots:"Freie Zeiten",
-    meeting:"Terminvorbereitung",risks:"Fristen",archive:"IMAP-Archiv",letters:"Mailsuche",letter:"Mailtext",commitments:"Zusagen",
+    meeting:"Terminvorbereitung",risks:"Fristen",archive:"IMAP-Archiv",resetCursor:"Abrufstand zurücksetzen",letters:"Mailsuche",letter:"Mailtext",commitments:"Zusagen",
     dismissLead:"Vorschlag ausblenden",extract:"Aufgaben erkennen",importMail:"Archivimport",eraseLetter:"Archivnachricht löschen",
     clearArchive:"Archiv leeren",davScan:"Kalendervergleich",davBatch:"Kalenderimport",davApply:"Kalenderabgleich",homeStatus:"Gerätestatus",flow:"Ablauf",suggest:"Vorschlag",virtual:"Desktop",interactive:"Interaktion",designPart:"Baugruppe",delegate:"Entwicklung",acceptCode:"Codeentwurf",multiPR:"Mehrdateien-PR",history:"Protokoll",reviewResult:"Lokale Prüfung",result:"Rückgabe",card:"Eintrag",detail:"Eintrag anzeigen",purge:"Löschen",summary:"Übersicht",export:"Export",
     eml:"E-Mail",ics:"Kalender",morning:"Tagesplan",deliver:"Versand",fetch:"Abruf",light:"Home Assistant",
@@ -93,6 +93,7 @@ window.jarvisUI=({panel,levels,sendAction,confirmAction,action,bind,options,bloc
   bind("loadCard",async()=>{
     const f=$("agendaImport").files[0];
     if(!f||f.size>1048576||!/\.(ics|eml)$/i.test(f.name))throw new Error("ICS oder EML bis 1 MiB auswählen.");
+    if(/\.ics$/i.test(f.name)&&f.size>512000)throw new Error("ICS-Datei bis 512.000 Byte auswählen.");
     const url=await new Promise((resolve,reject)=>{
       const r=new FileReader();r.onload=()=>resolve(r.result);r.onerror=()=>reject(r.error);r.readAsDataURL(f);
     });

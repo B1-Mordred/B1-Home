@@ -9,16 +9,16 @@ from . import caldav, calendar12 as cal, connections, dayplan, mailbox12 as mail
 
 READ={"events","risks","letters","letter","commitments"}
 DRAFT={"dayPlan","slots","meeting","extract"}
-SECRET={"davScan","davApply","davBatch","archive","eraseLetter","homeStatus","clearArchive"}
+SECRET={"davScan","davApply","davBatch","archive","resetCursor","eraseLetter","homeStatus","clearArchive"}
 TOOLS={
     "events":["calendar"],"slots":["calendar"],"risks":["calendar","tasks"],
     "dayPlan":["calendar","tasks","plan"],"reserve":["calendar","tasks","plan"],
     "workHours":["calendar","tasks","rules"],"meeting":["calendar","tasks","files","memory","mail","plan"],
     "extract":["tasks"],"letters":["mail"],"letter":["mail"],"commitments":["tasks","mail"],
     "dismissLead":["tasks","mail"],"importMail":["mail"],"eraseLetter":["mail"],"clearArchive":["mail"],
-    "archive":["mail"],"davScan":["calendar"],"davApply":["calendar"],"davBatch":["calendar"],"homeStatus":["home"]}
+    "archive":["mail"],"resetCursor":["mail"],"davScan":["calendar"],"davApply":["calendar"],"davBatch":["calendar"],"homeStatus":["home"]}
 TABLES=("letters","letter_parts","mail_cursors","leads","dav_links","work_hours","risk_marks","plan_refresh")
-NETWORK={"davScan","davApply","davBatch","archive","homeStatus"}
+NETWORK={"davScan","davApply","davBatch","archive","resetCursor","homeStatus"}
 
 
 def permissions(a,n):
@@ -175,7 +175,7 @@ class Companion:
             for n in indices:
                 block=rows[pe.integer(n,0,len(rows)-1)]
                 src=pe.get(self.db,p,block["id"])
-                if src["done"] or src["parent"] or block["due"]<=time.time():
+                if src["done"] or src["parent"] or not block["bookable"] or block["due"]<=time.time():
                     raise ValueError()
                 item=pe.card(dict(kind="event",title=("Fokus · "+src["title"])[:180],
                                   due=block["due"],end=block["end"],parent=src["id"],lead=5))
@@ -205,6 +205,16 @@ class Companion:
         q["options"]=options
         if k=="homeStatus" and options["entities"]:
             return "Gerätezustände lesen\n"+"\n".join(options["entities"])
+        if k=="resetCursor":
+            q["account"]=options["folders"][a["folder"]]
+            cursor=self.db.execute("SELECT validity,position FROM mail_cursors WHERE project=? AND account=?",
+                                   (p,q["account"])).fetchone()
+            if not cursor:
+                raise ValueError()
+            q["cursor"]=tuple(cursor)
+            return (f"Abrufstand zurücksetzen · {options['account']} / {a['folder']} · UID {cursor[1]}\n"
+                    "Der nächste Abruf beginnt von vorn. Archivnachrichten bleiben erhalten. Bei geänderten "
+                    "Serverkennungen können Dubletten entstehen. Kein Zugriff auf das Postfach bei diesem Schritt.")
         if k=="archive":
             folder=a["folder"]
             key=options["folders"][folder]
@@ -223,7 +233,8 @@ class Companion:
                 if not q["group"]:
                     raise ValueError()
                 return calendar["url"]+"\nNur lokal übernehmen · "+str(len(q["group"]))+"\n\n"+"\n\n".join(
-                    caldav.prepare(self.db,p,row,"pull") for row in q["group"])
+                    caldav.prepare(self.db,p,row,"pull") for row in q["group"])+cal.overlaps(
+                    row["server"]["item"] for row in q["group"])
             q.update(dav=rows[pe.integer(a["index"],0,len(rows)-1)],choice=a["choice"])
             return calendar["url"]+"\n"+caldav.prepare(self.db,p,q["dav"],q["choice"])
         raise ValueError()
@@ -311,6 +322,18 @@ class Companion:
                 if any(c["due"]<=time.time() or pe.validate(self.db,p,c) for c in q["cards"]):
                     raise ValueError("Zeitplan nicht mehr aktuell")
                 undo=dict(op="import",items=[pe.save(self.db,p,c) for c in q["cards"]],tools=q["tools"])
+            elif k=="resetCursor":
+                key=q["account"]
+                if self.db.execute("""DELETE FROM mail_cursors WHERE project=? AND account=? AND validity=?
+                        AND position=?""",(p,key,*q["cursor"])).rowcount!=1:
+                    raise ValueError()
+                # Pre-reset imports stay reversible without rewinding a later generation.
+                for i,raw in self.db.execute("""SELECT id,undo FROM activity
+                        WHERE project=? AND kind='archive' AND undo<>'' AND instr(undo,?)>0""",(p,key)).fetchall():
+                    old=json.loads(raw)
+                    if old.get("cursor") and old["cursor"][0]==key:
+                        old["cursor"]=None
+                        self.db.execute("UPDATE activity SET undo=? WHERE project=? AND id=?",(json.dumps(old),p,i))
             elif k=="eraseLetter":
                 if self.db.execute("DELETE FROM letters WHERE project=? AND id=? AND card IS NULL",
                                    (p,q["id"])).rowcount!=1:

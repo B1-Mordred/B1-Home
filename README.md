@@ -2,13 +2,15 @@
 
 Ein deutschsprachiger Assistent für ein einzelnes Linux-Notebook mit RTX 3060 Laptop und 64 GiB RAM. Alle KI- und Sprachdienste laufen per Docker auf dem Notebook. Ein separater Recherchedienst darf bei einem Suchauftrag öffentliche Webseiten lesen. Der Betrieb benötigt weder den P40-Server noch einen anderen KI-Dienst.
 
-**[JARVIS 3.0 auf B1](docs/JARVIS-3.md)** ergänzt die Anwendungssteuerung und den persönlichen Assistenten. Unter „Mein Tag“ organisierst du Termine, Aufgaben, Mail und offene Entscheidungen. Unter „Anwendungen“ erstellst du Dokumente und CAD-Modelle, arbeitest mit Git und prüfst Formulare. Für einen Start ganz ohne Netz nach der Installation `./b1 offline` verwenden. GitHub, Mailserver, Home Assistant, Codex CLI und externe KI sind ab Werk aus.
+**[JARVIS 3.0 auf B1](docs/JARVIS-3.md)** ergänzt die Anwendungssteuerung und den persönlichen Assistenten. Unter „Mein Tag“ organisierst du Termine, Aufgaben, Mail und offene Entscheidungen. Unter „Anwendungen“ erstellst du Dokumente und CAD-Modelle, arbeitest mit Git und prüfst Formulare. Für einen Start ganz ohne Netz nach der Installation `./b1 offline` verwenden. GitHub, Mailserver, CalDAV, Home Assistant, Codex CLI und externe KI sind ab Werk aus.
 
 **[Phase 11 im Einsatz](docs/PHASE-11.md)** verbindet unter „Arbeit → Abläufe“ mehrere Werkzeuge. Beispielsweise kannst du die Bohrungen einer Baugruppe ändern, STEP, Stückliste und Dokumentation erzeugen und alle Ausgaben gemeinsam zurücknehmen. Für eine erste Probe genügt das enthaltene CAD-Beispiel. Der Chatbefehl `/ablauf Sortiere die Dateien nach Typ und Monat` erzeugt einen prüfbaren Entwurf.
 
 **[Anleitung für JARVIS 2.0](docs/JARVIS-2.md)** · Die fünf Autonomiestufen beginnen standardmäßig bei 2. Unter „Arbeit“ findest du die Freigaben, nachvollziehbare Aufträge, Quellenvergleiche mit XLSX-Ausgabe, Recherche, Python-Skills und die Auslastung auf B1.
 
 **Wichtig bei der Umstellung** · `./b1 configure` erzeugt `.local/vault/master`. Sichere diesen Schlüssel getrennt und geschützt. Die Datenbanken und neuen Sicherungen benötigen ihn dauerhaft. Ursprüngliche Projektdateien und ältere Sicherungen separat schützen.
+
+**[Phase 12 einrichten und testen](docs/PHASE-12.md)** erklärt Serientermine, freie Zeiten, die Suche im lokalen Mailarchiv, Zusagen, Terminvorbereitung mit Projektquellen, Tagesplanung und Fristwarnungen. Optional können einzelne Kalender, Postfächer und Geräte freigegeben werden.
 
 ## Mit Codex auf B1 starten
 
@@ -63,7 +65,7 @@ Audio verwendet openWakeWord, faster-whisper Small mit deutscher Erkennung und P
 
 | Bereich | Beispiel |
 | --- | --- |
-| Mein Tag | `/heute`, `/aufgaben` oder `/vorbereiten 1` im Chat. Kalender, Erinnerungen, Entscheidungen und E-Mails unter „Arbeit“. |
+| Mein Tag | `/heute`, `/tagesplan`, `/fristen`, `/besprechung 1` und `/mailsuche Angebot` im Chat. Kalender, Aufgaben, Entscheidungen, E-Mails und Planung unter „Arbeit“. |
 | Abläufe | Arbeitsaufträge planen, Quelldateien prüfen, Bearbeitungen kombinieren, Python-Tests ausführen und Ergebnisse gemeinsam zurücknehmen. |
 | Anwendungen | Office, CAD, Dateisuche, Verschieben, Git, Browser, Linux-Diagnose und einmalige Terminalaufträge. |
 | Protokoll | Freigaben nachvollziehen und unveränderte Ergebnisse innerhalb von sieben Tagen zurücknehmen. |

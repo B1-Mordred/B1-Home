@@ -119,6 +119,19 @@ async def run(restart):
             hit=await desk("operate",kind="letters",term="Zeichnung")
             assert hit["hits"] and hit["hits"][0]["title"]=="Orion"
             assert (await desk("operate",kind="commitments"))["suggestions"]
+            await consent("operate",kind="card",item=dict(kind="event",title="Orion",
+                          due="2032-03-23T09:00",end="2032-03-23T10:00",
+                          repeat="FREQ=WEEKLY;COUNT=3",skipDates=["2032-03-30"]))
+            agenda=await desk("operate",kind="events",start="2032-03-22",days=19)
+            assert len(agenda["events"])==2
+            occurrence=agenda["events"][1]
+            meeting=await desk("operate",kind="meeting",id=occurrence["id"],due=occurrence["due"])
+            assert "Quelle.md" in meeting["text"] and "Mail #" in meeting["text"]
+            assert "snapshot" in await desk("operate",kind="dayPlan")
+            log=(await overview())["organizer"]["activity"]
+            await consent("operate",kind="revert",id=next(r["id"] for r in log if r["kind"]=="card" and r["reversible"]))
+            assert not (await desk("operate",kind="events",start="2032-03-22",days=19))["events"]
+            print("Phase 12 · local recurrence, linked sources and planning OK",flush=True)
             log=(await overview())["organizer"]["activity"]
             await consent("operate",kind="revert",id=next(r["id"] for r in log if r["kind"]=="importMail" and r["reversible"]))
             assert not (await desk("operate",kind="letters",term="Zeichnung"))["hits"]

@@ -823,12 +823,24 @@ class Desk:
         confirming=data.get("action")=="confirm" or (data.get("action")=="operate" and data.get("auto") is True)
         if confirming and p in self.issuing:
             return fail(409,"Eine Freigabe läuft bereits.")
+        pending=s.get("deskPending") if data.get("action")=="confirm" else None
+        kind=(pending[4].get("kind") if pending and pending[3]=="operate"
+              else data.get("kind") if data.get("action")=="operate" else None)
         s["busy"]=True
         if confirming:
             self.issuing.add(p)
         try:
             return web.json_response(await self.dispatch(p,s,data))
         except ERRORS:
+            if kind in ("davScan","davApply","davBatch"):
+                return fail(422,"Kalenderabgleich nicht bestätigt. Profil und Freigabe prüfen. "
+                                "Vor einer weiteren Änderung den Serverstand neu vergleichen.")
+            if kind in ("archive","resetCursor"):
+                return fail(422,"Abrufstand, Profil und Freigabe prüfen. Bereits archivierte Pakete bleiben erhalten. "
+                                "Bei geänderten Serverkennungen zuerst das Postfach prüfen.")
+            if kind in ("deliver","light","homeStatus"):
+                return fail(422,"Ausführung nicht bestätigt. Freigabe und Verbindung prüfen. "
+                                "Vor einer Wiederholung den Zustand des Geräts oder des Postfachs prüfen.")
             return fail(422,"Aktion abgelehnt. Projekt, Eingaben, Quelle, Freigabe und Dienststatus prüfen.")
         finally:
             s["busy"]=False

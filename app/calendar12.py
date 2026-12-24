@@ -55,6 +55,23 @@ def rule(value):
     return ";".join(k+"="+out[k] for k in sorted(out,key=lambda k:k!="FREQ"))
 
 
+def exceptions(due,tz,dates):
+    """The editor shows Berlin dates, including for a UTC-based recurrence."""
+    clock=datetime.fromtimestamp(due,UTC if tz=="UTC" else pe.ZONE).time()
+    result=[]
+    for value in dates:
+        day=datetime.strptime(value,"%Y-%m-%d").date()
+        if tz=="UTC":
+            options=[pe.wall(datetime.combine(d,clock),UTC) for d in (day-timedelta(days=1),day)]
+            matches=[t for t in options if datetime.fromtimestamp(t,pe.ZONE).date()==day]
+            if len(matches)!=1:
+                raise ValueError("Keine eindeutige Ausnahme für diese Ortszeit")
+            result.append(matches[0])
+        else:
+            result.append(pe.wall(datetime.combine(day,clock)))
+    return result
+
+
 def properties(data,due,end):
     tz=data.get("tz","Europe/Berlin")
     if tz not in ("UTC","Europe/Berlin") or type(data.get("allDay",False))!=bool:
@@ -142,6 +159,20 @@ def conflicts(rows,item,ident):
         if len(found)>5:
             break
     return sorted(found)
+
+
+def overlaps(rows):
+    """Also check the proposed events against each other, before committing any."""
+    earlier=[]
+    warnings=[]
+    for item in rows:
+        if item["kind"]!="event":
+            continue
+        hits=conflicts(earlier,item,0)
+        if hits:
+            warnings.append(item["title"]+" · "+", ".join(hits[:6]))
+        earlier.append(dict(item,id=-1-len(earlier)))
+    return "\n\nZeitüberschneidung innerhalb der Übernahme\n"+"\n".join(warnings) if warnings else ""
 
 
 def parse(blob):

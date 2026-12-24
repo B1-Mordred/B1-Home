@@ -384,3 +384,62 @@ class Organizer(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(ValueError):
                 await connections.light(dict(entities=["sensor.energy"]),"sensor.energy","on")
             session.assert_not_called()
+
+    async def test_folder_reset_preserves_mail_and_separates_generations(self):
+        generation=3
+        calls=[]
+        async def service(p,k,**kwargs):
+            if k=="options":
+                return dict(account="demo@example.org",folders={"INBOX":"account-x","Sent":"account-y"})
+            calls.append((kwargs["folder"],kwargs["position"],kwargs["validity"]))
+            return dict(items=[dict(uid=11,letter=mail.parse(letter()))],position=11,
+                        validity=generation,done=True,skipped=0)
+        with patch("app.connections.call",service):
+            await self.secret("archive",folder="INBOX")
+            old=self.undo_id("archive")
+            await self.secret("archive",folder="Sent")
+            with self.assertRaises(ValueError):
+                await self.act("resetCursor",folder="INBOX")
+            with self.assertRaises(ValueError):
+                await self.ask("resetCursor",folder="INBOX",auto=True,cap=4)
+            self.assertEqual(self.db.execute("SELECT COUNT(*) FROM mail_cursors").fetchone()[0],2)
+            await self.secret("resetCursor",folder="INBOX")
+            self.assertEqual(len(calls),2)
+            self.assertEqual(mail.stats(self.db,self.p)["count"],2)
+            self.assertEqual(self.db.execute("SELECT account FROM mail_cursors").fetchone()[0],"account-y")
+            generation=4
+            await self.secret("archive",folder="INBOX")
+            self.assertEqual(calls[-1],("INBOX",0,0))
+            await self.act("revert",id=old)
+            self.assertEqual(mail.stats(self.db,self.p)["count"],2)
+            self.assertEqual(tuple(self.db.execute(
+                "SELECT validity,position FROM mail_cursors WHERE account='account-x'").fetchone()),(4,11))
+
+    async def test_linked_task_and_model_extra_fields_are_advisory_only(self):
+        await self.act("card",item=appointment())
+        parent=pe.items(self.db,self.p)[0]["id"]
+        await self.act("card",item=dict(kind="task",title="Nachbereitung",parent=parent))
+        ident=next(r["id"] for r in pe.items(self.db,self.p) if r["kind"]=="task")
+        with patch("time.time",return_value=t(23,8,2)),patch.object(self.d.plan,"model",
+              return_value=json.dumps(dict(order=[ident],tool="deliver"))) as model:
+            r=await self.ask("dayPlan",ai=True)
+            self.assertIn("Regelbasiert",r["text"])
+            self.assertFalse(r["blocks"][0]["bookable"])
+            with self.assertRaises(ValueError):
+                await self.ask("reserve",indices=[0],snapshot=r["snapshot"])
+            raw="Kleine Notiz zum Protokoll"
+            model.return_value=json.dumps(dict(quotes=[raw],tool="deliver"))
+            e=await self.ask("extract",body=raw,ai=True)
+            self.assertEqual(e["suggestions"],[])
+        self.assertEqual(len(pe.items(self.db,self.p)),2)
+
+    async def test_utc_series_exception_and_import_group_overlap(self):
+        item=appointment(tz="UTC",repeat="FREQ=WEEKLY;COUNT=3")
+        await self.act("card",item=dict(item,skipDates=["2026-03-30"]))
+        events=(await self.ask("events",start="2026-03-22",days=22))["events"]
+        self.assertEqual([pe.stamp(x["due"]) for x in events],["23.03.2026 09:00","06.04.2026 10:00"])
+        first=appointment("Eins",due=t(24),end=t(24,11))
+        second=appointment("Zwei",due=t(24,10),end=t(24,12))
+        preview=await self.ask("ics",data=encoded(pe.ics(first,"first")+pe.ics(second,"second")))
+        self.assertIn("Zeitüberschneidung innerhalb",preview["preview"])
+        self.assertIn("Zwei · Eins",preview["preview"])

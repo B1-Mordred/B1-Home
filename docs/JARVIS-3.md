@@ -55,12 +55,16 @@ Unter **Arbeit → Abläufe** können bis zu acht Schritte kombiniert werden. De
 
 ## Phase 12 · Persönlicher Assistent
 
-- **Kalender** verwendet die Zeitzone Europe/Berlin. Die Vorschau weist auf Überschneidungen hin. Nicht eindeutige oder übersprungene Ortszeiten beim Zeitwechsel werden abgelehnt. Einzeltermine lassen sich als ICS exportieren oder in Gruppen bis 30 importieren. Serien, ganztägige Ereignisse, eingebettete Alarme und Einladungsantworten werden nicht automatisch übernommen.
+Die [Anleitung zu Phase 12](PHASE-12.md) beschreibt Einrichtung, Projektgrenzen, Abnahme und unterstützte Kalenderformate.
+
+- **Kalender** verwendet die Zeitzone Europe/Berlin. Kalenderansicht, Konfliktprüfung, freie Zeiten, Serien, Ausnahmen und ganztägige Termine funktionieren lokal. ICS-Dateien lassen sich gruppenweise importieren. Der optionale CalDAV-Abgleich zeigt Konflikte vor einer Übernahme in die gewählte Richtung.
 - **Aufgaben und Entscheidungen** erhalten Priorität und optional Fälligkeit, Kontakt, Ort und einen Bezug zu einem Eintrag. Überfällige und kurzfristige Aufgaben steigen in der Liste auf. Abgeschlossene Einträge können erneut geöffnet werden. Vor endgültigem Löschen sind Verknüpfungen zu lösen.
 - **Erinnerungen** erscheinen über das Hinweissystem unter „Automatik“. Dafür müssen B1 und der Webdienst laufen, die Automatik aktiv und Regeln sowie das betreffende Werkzeug auf mindestens Stufe 2 sein. Bei ausgeschaltetem Notebook gibt es keine Benachrichtigung. Abgelaufene Termine werden beim nachträglichen Prüfen übersprungen.
 - **Tagesübersicht** kann täglich ab einer gewählten Uhrzeit erscheinen. Auf Stufe 4 erstellt die ausdrücklich eingerichtete Variante zusätzlich eine Vorbereitung für den nächsten Termin und legt beides als `Ergebnisse/Tagesplan-JJJJ-MM-TT.txt` ab. Diese Tagespläne werden von der automatischen Indexierung ausgeschlossen. Die Ausgabe kann persönliche Informationen enthalten. Eine Änderung der Autonomierechte entfernt den Zeitplan.
 - **E-Mail** arbeitet standardmäßig lokal mit EML-Dateien bis 1 MiB. Der Import übernimmt Betreff, Absender und Text. Er lädt keine Bilder nach und führt keine Anhänge aus. Ein Klick auf „Antwort entwerfen“ übernimmt Empfänger und Betreff. Das kleine Sprachmodell formuliert bei Bedarf die eingegebenen Stichpunkte. Beim EML-Export bleibt der Versand beim Nutzer.
-- **Datenschutz** · Pro Projekt sind bis zu 500 Einträge vorgesehen. Gespeicherte Einträge bleiben bis zum Löschen erhalten. Die Löschung des Projektgedächtnisses umfasst Karten, Protokoll und Freigaben für diese Funktionen. Arbeitsdateien, exportierte Nachrichten, bereits erzeugte Hinweise, ältere Sicherungen und externe Kopien separat prüfen.
+- **Mailarchiv und Zusagen** erlauben größere Bestände unabhängig von den Posteingangskarten. Die lokale Volltext- und Vektorsuche liefert Quellen. JARVIS markiert mögliche Verpflichtungen als überprüfbare Vorschläge.
+- **Tagesplanung** berücksichtigt Arbeitszeit, Aufwand und Fristrisiko. Die lokale KI kann Vorschläge priorisieren. Die Terminvorbereitung bezieht Projektwissen und Mails ein. Über `/tagesplan`, `/fristen`, `/besprechung 1` und `/mailsuche Angebot` sind diese Funktionen auch direkt erreichbar.
+- **Datenschutz** · Pro Projekt sind bis zu 500 Karten vorgesehen. Gespeicherte Einträge bleiben bis zum Löschen erhalten. Die Löschung des Projektgedächtnisses umfasst Karten, Archiv, Protokoll und Freigaben für diese Funktionen. Arbeitsdateien, exportierte Nachrichten, bereits erzeugte Hinweise, ältere Sicherungen und externe Kopien separat prüfen.
 
 ## Autonomie und Sicherheitsgrenzen
 
@@ -71,8 +75,8 @@ Der kleinste Wert aus `B1_AUTONOMY_MAX`, Projekt, allen beteiligten Werkzeugen u
 | 0 · Beobachten | Lesen, lokale Diagnose, Kalenderansicht und öffentliche Lesezugriffe bei eingeschalteter Recherche. |
 | 1 · Entwerfen | Zusätzlich Entwürfe für Abläufe, E-Mails und Code sowie isolierte Browser- und Desktop-Interaktionen. |
 | 2 · Kontrolliert | Nach einer einmaligen Vorschau und Bestätigung Änderungen im Projekt vornehmen. Die Freigabe gilt 90 Sekunden und ist an Sitzung, Projekt und Berechtigungsstand gebunden. |
-| 3 · Rücknehmbar | Ausdrücklich gestartete rücknehmbare Einzelschritte, darunter Sortierungen und neue Ausgaben. Codeausführung weiterhin mit Freigabe und Anmeldecode. |
-| 4 · Erweitert | Zusätzlich rücknehmbare Kombinationen wie CAD mit Dokumentation oder die tägliche Terminvorbereitung mit Ablage. Alle beteiligten Werkzeuge müssen Stufe 4 erlauben. |
+| 3 · Rücknehmbar | Ausdrücklich gestartete rücknehmbare Einzelschritte, darunter ein Fokusblock, Sortierungen und neue Ausgaben. Codeausführung weiterhin mit Freigabe und Anmeldecode. |
+| 4 · Erweitert | Zusätzlich rücknehmbare Kombinationen wie mehrere Fokusblöcke, CAD mit Dokumentation oder die tägliche Terminvorbereitung mit Ablage. Automatische KI-Planungshinweise sind separat aktivierbar. Alle beteiligten Werkzeuge müssen Stufe 4 erlauben. |
 
 **Projekt stoppen** setzt die Stufe auf 0, entzieht offene Freigaben und bricht laufende Aufträge im Webdienst ab. Bereits an externe Dienste übergebene Nachrichten, bereits gestartete Hostprogramme oder erfolgte Containeraktionen kann JARVIS damit nicht zurückholen. Die Standardoptionen für Automatik und Dateizugriff bleiben separate Grenzen.
 
@@ -94,7 +98,7 @@ Eine erfolgreiche Textrückgabe bis 48.000 Byte ist nach „Aktualisieren“ unt
 
 Die [Einrichtung von GitHub](ARBEITSBEREICH.md#optionaler-github-zugang) bleibt maßgeblich. Für Entwurfs-PRs braucht das auf das Zielrepository begrenzte Token Schreibrechte für Inhalte und Pull Requests. Freigegeben sind einzelne bestehende Textdateien und geprüfte Entwicklungsänderungen mit mehreren Dateien unter `src/`, `lib/`, `app/`, `tests/` oder `docs/`. Vorschau, Anmeldecode und erneuter Abgleich der Quelldatei sind erforderlich. Es entstehen ein neuer Branch und ein Entwurfs-PR. Ein Push kann CI starten. Bei einem Fehler kann der Branch bereits bestehen. Vor einem erneuten Versuch auf GitHub prüfen.
 
-### Mail und Home Assistant
+### Mail, CalDAV und Home Assistant
 
 Die Datei `.local/connections.json` wird ausschließlich im optionalen Dienst `connect` als Nur-Lese-Datei eingehängt. Schütze sie mit Modus `600` und sichere sie separat. Das normale Datenbank-Backup enthält diese Datei nicht. Das folgende Beispiel verwendet Platzhalter. Nicht benötigte Abschnitte weglassen.
 
@@ -106,20 +110,27 @@ Die Datei `.local/connections.json` wird ausschließlich im optionalen Dienst `c
     "imap": "imap.example.org",
     "smtp": "smtp.example.org",
     "password": "SEPARATES_APP_PASSWORT",
-    "recipients": ["test@example.org"]
+    "folders": ["INBOX", "Sent"],
+    "recipients": []
+  },
+  "calendar": {
+    "url": "https://calendar.example.org/dav/ich/privat/",
+    "username": "ich",
+    "password": "SEPARATES_KALENDER_PASSWORT"
   },
   "home": {
     "url": "https://home.example.org:8123",
     "token": "SEPARATER_ZUGANG",
-    "entities": ["light.schreibtisch"]
+    "entities": ["light.schreibtisch", "sensor.raumtemperatur", "fan.buero"]
   }
 }
 ```
 
 `./b1 links-on` bindet die Terminalfreigabe an den Inhalt der Konfiguration. Nach Änderungen ist eine neue Freigabe nötig. `./b1 links-off` stoppt den Dienst. Vor einem Profilwechsel zuerst ausschalten. Der aktive Adapter bedient nur das angegebene Projekt. Eine Wiederherstellung entfernt GitHub- und Verbindungsfreigaben, Terminalaufträge, Tagespläne für die Zukunft und Rücknahmedaten.
 
-- IMAP über TLS auf Port 993 liest nach Freigabe höchstens die letzten fünf Nachrichten aus dem Posteingang ohne Lesemarkierung. Der Abgleich erfolgt beim Abruf. SMTP über TLS auf Port 465 sendet je Bestätigung nur an eine freigegebene Einzeladresse. Der Entwurf wird vor der Übergabe geschlossen. Bei einem Verbindungsabbruch zuerst im Mailkonto nachsehen. Keine automatische Wiederholung.
-- Home Assistant verwendet HTTPS mit gültigem Zertifikat auf Port 443 oder 8123. Nur einzeln aufgeführte `light.`- und `switch.`-Entitäten werden gelesen oder ein- und ausgeschaltet. Jede Aktion erfordert Bestätigung und Anmeldecode. Nur unkritische Verbraucher freigeben. Ein Schalter kann andere Automatisierungen auslösen. Keine sicherheitsrelevanten Geräte eintragen.
+- IMAP über TLS auf Port 993 liest ohne Lesemarkierung. Der Kurzabruf liest die letzten fünf Nachrichten, das Archiv liest bei Bedarf erlaubte Ordner schrittweise bis zum aktuellen Stand. SMTP über TLS auf Port 465 sendet je Bestätigung nur an eine freigegebene Einzeladresse. Der Entwurf wird vor der Übergabe geschlossen. Bei einem Verbindungsabbruch zuerst im Mailkonto nachsehen. Keine automatische Wiederholung.
+- CalDAV benötigt eine konkrete HTTPS-Kalenderadresse mit abschließendem Schrägstrich. Lesen und Schreiben erfordern jeweils eine Freigabe. Die [Abgleichregeln](PHASE-12.md#caldav-in-beide-richtungen) behandeln gleichzeitige Änderungen und Löschungen.
+- Home Assistant verwendet HTTPS mit gültigem Zertifikat auf Port 443 oder 8123. Zulässig sind bestimmte Sensoren, Lichter, Schalter, boolesche Helfer und Lüfter aus der expliziten Liste. Sensoren sind ausschließlich lesbar. Unterstützte Lichter und Lüfter können prozentual eingestellt werden. Jede Aktion erfordert Bestätigung und Anmeldecode. Nur unkritische Verbraucher freigeben. Ein Schalter kann andere Automatisierungen auslösen. Keine sicherheitsrelevanten Geräte eintragen.
 
 ## Abnahme auf dem Notebook
 

@@ -14,7 +14,7 @@ flowchart TD
     P -->|Keine Werkzeuge| R
     W -->|Unix-Socket| U["Dokumente und Anwendungen"]
     W -.-> Z["GitHub nach Freigabe"]
-    W -.-> M3["Mail und Home Assistant nach Freigabe"]
+    W -.-> M3["Mail, CalDAV und Home Assistant nach Freigabe"]
     T3["Terminalfreigabe auf B1"] -->|Einmalauftrag| W
     K -->|Unix-Socket| D["E5 auf CPU"]
     K -->|Schrittkennungen| L["Isoliertes Prüflabor"]
@@ -32,7 +32,7 @@ flowchart TD
 
 Die `entry`-Instanz veröffentlicht nur die Oberfläche auf Loopback. Ihr einziger Anwendungsweg führt über einen Unix-Socket zum Webdienst. Die KI-Dienste liegen auf internen Compose-Netzen. Downloads laufen über kurzlebige Installationscontainer. Nur der optionale Modelladapter erhält eine Verbindung zum konfigurierten externen KI-Ziel. Der getrennte Recherchedienst teilt ein internes Netz mit der Oberfläche und erhält zusätzlich ein ausgehendes Netz. Er besitzt weder Modell- noch Login-Schlüssel, keinen Zugriff auf Notizen, Gedächtnis oder Skills und keinen Docker-Socket. Die Begrenzung auf lesende HTTPS-Abrufe setzt der Dienst selbst um. Sie ist keine separate Hardware-Firewall.
 
-Der [Arbeitsbereich](ARBEITSBEREICH.md) läuft auf B1 mit dem Ordner `.local/workspace` und dem zusätzlichen Dienst `studio`. Der Dienst verarbeitet Eingaben ohne Netzwerk und ohne Zugriff auf Projektordner, Zugangsdaten oder Datenbanken. Der Webdienst prüft Pfade und Freigaben. Der optional freigeschaltete GitHub-Dienst `forge` erhält einen eigenen Netzwerkzugang und ausschließlich seinen GitHub-Schlüssel. Der ebenfalls optionale Dienst `connect` erhält ausschließlich das freigegebene Profil für Mail oder Home Assistant. Siehe [JARVIS 3.0](JARVIS-3.md). Mit `./b1 offline` starten die bereits installierten lokalen Dienste ohne die externen Adapter.
+Der [Arbeitsbereich](ARBEITSBEREICH.md) läuft auf B1 mit dem Ordner `.local/workspace` und dem zusätzlichen Dienst `studio`. Der Dienst verarbeitet Eingaben ohne Netzwerk und ohne Zugriff auf Projektordner, Zugangsdaten oder Datenbanken. Der Webdienst prüft Pfade und Freigaben. Der optional freigeschaltete GitHub-Dienst `forge` erhält einen eigenen Netzwerkzugang und ausschließlich seinen GitHub-Schlüssel. Der ebenfalls optionale Dienst `connect` erhält ausschließlich das freigegebene Profil für Mail, CalDAV oder Home Assistant. Siehe [Phase 12](PHASE-12.md). Mit `./b1 offline` starten die bereits installierten lokalen Dienste ohne die externen Adapter.
 
 ## Suche
 
