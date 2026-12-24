@@ -10,15 +10,23 @@ COMPLEX = re.compile(r"\b(analysier\w*|debug\w*|programmier\w*|prüfe den code|e
 
 
 def route(text, mode="auto"):
-    if mode not in ("auto", "fast", "analysis"):
+    if mode not in ("auto", "fast", "analysis", "web"):
         raise ValueError()
     if BLOCK.search(text):
         return "blocked", text
-    for target, prefix in [("fast", r"/schnell|kurz antworten"),
+    for target, prefix in [("web", r"/web"),
+                           ("fast", r"/schnell|kurz antworten"),
                            ("analysis", r"/analyse|analysiere gründlich")]:
         match = re.match(r"^(?:" + prefix + r")(?:[\s,:.!]+|$)", text, re.I)
         if match:
             return target, text[match.end():].strip()
+    if mode in {"auto", "web"}:
+        match = re.match(r"^(?:(?:bitte )?(?:such(?:e)?|recherchiere|google|such mal|suche mal|"
+                         r"suche im internet|suche im web|suche online|websuche)\b|"
+                         r"kannst du (?:bitte )?(?:recherchieren|suchen))"
+                         r"[\s,:.!]*(?:(?:mal|im internet|online|im web|nach|für mich)\s+)*", text, re.I)
+        if match:
+            return "web", text[match.end():].strip()
     if mode != "auto":
         return mode, text
     if re.fullmatch(r"(mach das|erledige das|los|prüfe das|und jetzt)[.?! ]*", text, re.I):

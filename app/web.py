@@ -12,6 +12,7 @@ import time
 import aiohttp
 from aiohttp import web
 from .common import CHAT, AGENT, app_for, auth, authorized, events, fail, key, send, serve, sse_response
+from .research import query, target
 from .dialogue import Visible, conversation, route, spoken
 
 SID = web.RequestKey("sid", str)
@@ -19,6 +20,7 @@ STATIC = Path(__file__).parent / "static"
 ROUTER = "http://router:8080/v1"
 HERMES = "http://hermes:8642"
 VOICE = "http://voice:8090"
+SEARCH = "http://research:8095"
 ASSETS = {"/": "index.html", "/style.css": "style.css", "/ui.js": "ui.js", "/mic.js": "mic.js"}
 HELP = ("Du bist JARVIS, der lokale deutschsprachige Assistent in B1-Home. "
         "Antworte auf Deutsch, möglichst kurz und konkret. Du hast keinen Systemzugriff. "
@@ -46,6 +48,8 @@ class Front:
         self.device = key("device")
         self.router_headers = auth(key("router-ui"))
         self.hermes_headers = auth(key("hermes"))
+        self.research_enabled = os.getenv("B1_WEB_ENABLED", "true") == "true"
+        self.research_headers = auth(key("research"))
         self.voice_headers = auth(key("voice"))
         self.port = int(os.getenv("B1_PORT", "8787"))
         self.fast = os.getenv("B1_CHAT_MODEL", CHAT)
@@ -135,13 +139,15 @@ class Front:
 
     async def state(self):
         if self.cache[0] < time.monotonic():
-            ids, agent, voice = await asyncio.gather(
+            ids, agent, voice, search = await asyncio.gather(
                 self.probe(ROUTER + "/models", self.router_headers, True),
                 self.probe(HERMES + "/health", self.hermes_headers),
-                self.probe(VOICE + "/health", self.voice_headers))
+                self.probe(VOICE + "/health", self.voice_headers),
+                self.probe(SEARCH + "/health", self.research_headers) if self.research_enabled
+                    else asyncio.sleep(0, result=False))
             self.cache = time.monotonic() + 4, {
                 "fast": self.fast in ids, "quality": self.agent in ids, "hermes": agent,
-                "voice": voice, "remote": self.remote, "chatAlias": self.fast, "agentAlias": self.agent}
+                "search": search, "webEnabled": self.research_enabled, "voice": voice, "remote": self.remote, "chatAlias": self.fast, "agentAlias": self.agent}
         return {**self.cache[1], "progress": progress(self.step)}
 
     async def status(self, req):
@@ -155,6 +161,8 @@ class Front:
         mode, text = route(prompt, data.get("mode", "auto"))
         if mode == "blocked":
             return fail(403, "Systemänderungen sind im Sprach- und Textchat gesperrt.")
+        if mode == "web" and not text:
+            return fail(422, "Was soll ich im Web suchen?")
         if mode == "clarify" or not text:
             return fail(422, "Was soll ich genau prüfen? Wähle Kurz oder Analyse.")
         if mode == "fast" and len(text.encode()) > 4800:
@@ -164,9 +172,45 @@ class Front:
             return fail(409, "Eine Antwort ist bereits unterwegs.")
         session["busy"] = True
         try:
+            if mode == "web":
+                return await self.research(req, text)
             return await self.respond(req, session, mode, text)
         finally:
             session["busy"] = False
+
+    async def research(self, req, text):
+        # No conversation, model, tools, notes, audio, generated follow-up or write-back.
+        if not self.research_enabled:
+            return fail(403, "Websuche ist lokal abgeschaltet.")
+        try:
+            term = query(text)
+        except ValueError:
+            return fail(422, "Nur kurze öffentliche Suchbegriffe ohne Adressen oder Zugangsdaten senden.")
+        async with self.http.post(SEARCH+"/search", json={"query":term},
+                    headers=self.research_headers, allow_redirects=False, timeout=27) as result:
+            if result.status == 429:
+                return fail(429,"Bitte kurz warten und die Suche wiederholen.")
+            if result.status != 200:
+                return fail(503,"Suche nicht verfügbar. Es wurde keine Antwort generiert.")
+            data = await result.json()
+        provider = data["provider"]
+        if provider not in {"Brave","DuckDuckGo","Wikipedia DE"}:
+            return fail(502,"Anbieter unbekannt.")
+        sources = []
+        for record in data["sources"][:3]:
+            url = target(record["url"])
+            sources.append({"url":url, "title":str(record["title"])[:125],
+                            "excerpt":str(record["excerpt"])[:360]})
+        if not sources:
+            return fail(404, "Keine lesbaren öffentlichen Treffer bei "+provider+".")
+        stream = sse_response()
+        await stream.prepare(req)
+        await send(stream, {"route":"web"})
+        await send(stream, {"text":"Websuche über "+provider+". Ungeprüfte Auszüge aus "
+                            + str(len(sources)) + (" Quelle." if len(sources)==1 else " Quellen.")})
+        await send(stream, {"sources":sources})
+        await send(stream,b"[DONE]")
+        return stream
 
     async def respond(self, req, session, mode, text):
         fast = mode == "fast"
@@ -294,7 +338,7 @@ class Front:
         app.router.add_get("/api/notes",self.notes)
         async def security(_, res):
             res.headers.update({"Cache-Control":"no-store", "X-Content-Type-Options":"nosniff",
-              "Referrer-Policy":"no-referrer", "Permissions-Policy":"microphone=(self), camera=()",
+              "Referrer-Policy":"no-referrer", "X-DNS-Prefetch-Control":"off", "Permissions-Policy":"microphone=(self), camera=()",
               "Content-Security-Policy":"default-src 'self'; media-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'"})
         app.on_response_prepare.append(security)
         async def close(_):

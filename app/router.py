@@ -14,7 +14,7 @@ from .common import (CHAT, AGENT, app_for, auth, authorized, events, fail, key, 
                      serve, sse_response)
 
 INTERFACE = {"b1_tools", "b1_tool_max_iterations", "runtime_policy", "reasoning"}
-SAFE_TOOL = re.compile(r"(?:mcp[_-]b1[_-]+)?b1_(?:status|help)\Z")
+SAFE_TOOL = re.compile(r"mcp__b1__b1_(?:status|help)\Z")
 
 
 def endpoint(value):

@@ -118,7 +118,7 @@ async def run(quick=False):
                 print(label, value,flush=True)
             except Exception as exc:
                 results[label] = False
-                print(label,"FEHLER",type(exc).__name__,flush=True)
+                print(label,"FEHLER",type(exc).__name__, str(exc) if type(exc) is RuntimeError else "",flush=True)
 
         status = await devices()
         print("Dienste", status)

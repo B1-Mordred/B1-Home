@@ -18,5 +18,10 @@ dc run -T --rm --no-deps fetch voice && dc up -d --no-build --wait --wait-timeou
 dc up -d --wait --wait-timeout 200 hermes || failed=1
 dc run -T --rm --no-deps check app.checks || failed=1
 dc logs --tail 8 engine-test
+# Start the actual isolated reader. Only the standalone web-check command
+# sends a fixed, non-personal public test term. Providers can rate-limit CI.
+export B1_WEB_ENABLED=true
+dc up -d --no-build --wait --wait-timeout 90 research web
+./b1 web-check || echo '::warning::Public search probe unavailable from this runner'
 dc ps -a
 exit "$failed"

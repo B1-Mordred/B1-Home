@@ -35,8 +35,10 @@ services:
     environment:
       <<: *routing
       B1_PORT: "${B1_PORT:-8787}"
-    networks: [core, agents, speech]
+      B1_WEB_ENABLED: "${B1_WEB_ENABLED:-true}"
+    networks: [core, agents, speech, retrieval]
     volumes:
+      - ./.local/keys/research:/run/b1/research:ro
       - ./.local/socket:/socket
       - ./.local/state:/state
       - ./.local/progress:/progress:ro
@@ -47,6 +49,22 @@ services:
       - ./.local/keys/router-ui:/run/b1/router-ui:ro
     healthcheck:
       test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1',8787),2).close()"]
+      interval: 10s
+      timeout: 4s
+      retries: 5
+
+  research:
+    <<: *runtime
+    command: [app.research]
+    profiles: [research]
+    mem_limit: 192m
+    pids_limit: 48
+    networks: [retrieval, public_read]
+    volumes:
+      - ./.local/keys/research:/run/b1/research:ro
+      - ./.local/keys/search-token:/run/b1/search-token:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8095/health',timeout=2)"]
       interval: 10s
       timeout: 4s
       retries: 5
@@ -201,6 +219,8 @@ services:
 
 networks:
   loopback: {}
+  retrieval: {internal: true}
+  public_read: {}
   core: {internal: true}
   agents: {internal: true}
   brain: {internal: true}

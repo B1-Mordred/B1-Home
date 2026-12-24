@@ -14,10 +14,14 @@
     <li><i id="fast"></i>Kurzchat <small>LFM3 · CPU</small></li>
     <li><i id="hermes"></i>Agent <small>Hermes</small></li>
     <li><i id="quality"></i>Analyse <small id="engine">Qwen4 · Strata</small></li>
+    <li><i id="search"></i>Websuche <small id="searchState">Wird geprüft</small></li>
     <li><i id="voice"></i>Sprache <small>Deutsch</small></li>
   </ul>
   <details open><summary>Einrichtung</summary><p id="step">Status wird geladen …</p>
   <progress id="progress" max="1" value="0" hidden></progress><small id="storage"></small></details>
+  <details><summary>Websuche</summary>
+  <p>Mit „Suche nach …“ oder <code>/web</code> sendest du Suchbegriffe an einen Suchdienst. Bis zu drei öffentliche Seiten werden gelesen. Keine privaten Daten eingeben.</p>
+  <small>Auszüge sind ungeprüft. Sie bleiben außerhalb des KI-Verlaufs. Links öffnen externe Seiten in deinem Browser.</small></details>
   <details><summary>Audio</summary>
   <label>Eingabe<select id="input"><option value="">Standardmikrofon</option></select></label>
   <label>Ausgabe<select id="output"><option value="">Standardlautsprecher</option></select></label>
@@ -42,9 +46,9 @@
   </div>
   <div id="alerts" role="alert"></div>
   <div class="bar"><span id="listening">Mikrofon aus</span><button id="cancel" hidden>■ Abbrechen</button></div>
-  <form id="composer"><textarea id="question" rows="2" aria-label="Nachricht" placeholder="Schreib eine Nachricht …" maxlength="30000"></textarea>
+  <form id="composer"><textarea id="question" rows="2" aria-label="Nachricht" placeholder="Nachricht oder /web Suchbegriff …" maxlength="30000"></textarea>
     <div class="bar">
-      <select id="mode" aria-label="Modellwahl"><option value="auto">Automatisch</option><option value="fast">Kurz · LFM3</option><option value="analysis">Analyse · Hermes</option></select>
+      <select id="mode" aria-label="Modellwahl"><option value="auto">Automatisch</option><option value="fast">Kurz · LFM3</option><option value="analysis">Analyse · Hermes</option><option value="web">Web · öffentlich</option></select>
       <button id="mic" type="button" aria-pressed="false" title="Klicken zum Starten und Stoppen"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v5"/></svg><span>Sprechen</span></button>
       <button id="send" class="primary" aria-label="Senden">Senden ↑</button>
     </div>

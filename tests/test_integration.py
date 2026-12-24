@@ -224,7 +224,7 @@ class Integration(unittest.IsolatedAsyncioTestCase):
 
     async def test_router_tool_contract_and_limits(self):
         payload={"model":"chat-quality","messages":[{"role":"user","content":"status"}],
-                 "tools":[{"type":"function","function":{"name":n}} for n in ("mcp_b1_b1_status","terminal")]}
+                 "tools":[{"type":"function","function":{"name":n}} for n in ("mcp__b1__b1_status","terminal")]}
         async def post():
             return await self.agent.post("/v1/chat/completions",json=payload)
         result=await (await post()).json()
@@ -270,3 +270,31 @@ class Integration(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await r.json())["text"],"Hallo")
         res=await self.client.post("/api/audio/acquire",headers=auth(secret("device")))
         self.assertEqual(res.status,409)
+
+    async def test_search_does_not_cross_model_or_history_boundary(self):
+        await self.login()
+        seen=[]
+        async def handler(req):
+            self.assertEqual(req.headers["Authorization"],auth(secret("research"))["Authorization"])
+            seen.append(await req.json())
+            return web.json_response({"provider":"Brave","sources":[
+                {"title":"News","url":"https://example.org","excerpt":"Untrusted external material."}]})
+        app=web.Application()
+        app.router.add_post("/search",handler)
+        service=await self.listen(app)
+        self.startpatch(patch.object(ui,"SEARCH",str(service.make_url("/")).rstrip("/")))
+        await (await self.post("chat", prompt="Private Nachricht")).read()
+        self.assertEqual((await self.post("chat",prompt="/web test@domain.com")).status,422)
+        response=await self.post("chat",prompt="Suche nach Polarlichtern")
+        rows=[d async for d in events(response.content)]
+        self.assertEqual(json.loads(rows[0]),{"route":"web"})
+        self.assertIn(b"Untrusted",rows[2])
+        self.assertEqual(rows[-1],b"[DONE]")
+        self.assertEqual(seen,[{"query":"Polarlichtern"}])
+        self.assertEqual(len(self.up.requests),1)
+        await (await self.post("chat",prompt="Weiter")).read()
+        self.assertNotIn("Untrusted",str(self.up.requests))
+        self.assertNotIn("Polarlichtern",str(self.up.requests))
+        self.front.research_enabled=False
+        self.assertEqual((await self.post("chat",prompt="/web Test")).status,403)
+        self.assertEqual(len(seen),1)

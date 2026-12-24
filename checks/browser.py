@@ -14,8 +14,14 @@ async def main():
         class Fake:
             def execute(self,op,b):
                 return {"text":"Hallo aus dem Mikrofon"} if op=="stt" else {"ok":True,"awake":False}
+        async def find(req):
+            return web.json_response({"provider":"Wikipedia DE","sources":[{"url":"https://example.org/news",
+                  "title":"Testseite","excerpt":"<img src=x onerror=alert()>: nicht vertrauenswürdig"}]})
+        search=web.Application()
+        search.router.add_post("/search",find)
         v=voice.Worker(Fake())
-        async with TestServer(Upstream().app()) as up,TestServer(v.app()) as speak:
+        async with TestServer(Upstream().app()) as up,TestServer(v.app()) as speak,TestServer(search) as lookup:
+            ui.SEARCH=str(lookup.make_url("/")).rstrip("/")
             engine=router.Router()
             engine.fast_url=str(up.make_url('/fast/v1'))
             engine.url=str(up.make_url('/strata/v1'))
@@ -53,6 +59,14 @@ async def main():
                             await page.fill('#question','Prüfe die Konfiguration')
                             await page.press('#question','Enter')
                             await page.get_by_text('JARVIS · Hermes').wait_for()
+                            await page.select_option('#mode','web')
+                            await page.fill('#question','Polarlichter')
+                            await page.click('#send')
+                            await page.wait_for_selector('.sources a')
+                            assert await page.locator('.sources a').get_attribute('rel')=='noopener noreferrer'
+                            assert not await page.locator('.sources img').count()
+                            assert '<img' in await page.locator('.sources p').text_content()
+                            await page.select_option('#mode','auto')
                             await page.click('#memory summary')
                             await page.fill('#body','Lokale Notiz')
                             await page.click('#notes button')

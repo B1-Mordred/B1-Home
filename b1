@@ -4,8 +4,8 @@ cd "$(dirname "$0")"
 umask 077
 action=${1:-help}
 case "$action" in
-  install|setup|browser-test|configure|start|stop|status|login|chat|ask|doctor|smoke|backup|restore|test|remote-on|remote-off|listener-on|listener-off|offline-import|cpu-check) ;;
-  *) echo "B1-Home: ./b1 install | setup | configure | start | stop | status | login | chat | ask 'Frage' | doctor | smoke | cpu-check | backup | restore ID | test | browser-test | offline-import | remote-on | remote-off | listener-on | listener-off"; exit 0 ;;
+  install|setup|browser-test|configure|start|stop|status|login|chat|ask|doctor|smoke|backup|restore|test|remote-on|remote-off|listener-on|listener-off|offline-import|cpu-check|web-check) ;;
+  *) echo "B1-Home: ./b1 install | setup | configure | start | stop | status | login | chat | ask 'Frage' | doctor | smoke | cpu-check | web-check | backup | restore ID | test | browser-test | offline-import | remote-on | remote-off | listener-on | listener-off"; exit 0 ;;
 esac
 export B1_UID="$(id -u)" B1_GID="$(id -g)"
 export B1_ENDPOINT_MODE=local B1_ALLOW_REMOTE=false
@@ -23,7 +23,7 @@ mkdir -p .local/socket .local/keys .local/state .local/assets .local/progress .l
 chmod 700 .local .local/keys
 chmod 755 .local/progress .local/import
 test -f .env || cp .env.example .env
-for k in router-ui router-agent hermes voice device login strata link; do
+for k in router-ui router-agent hermes voice device login strata link research; do
   if ! test -s ".local/keys/$k"; then
     od -An -N24 -tx1 /dev/urandom | tr -d ' \n' > ".local/keys/$k.new"
     test "$(wc -c < ".local/keys/$k.new")" -eq 48
@@ -31,6 +31,11 @@ for k in router-ui router-agent hermes voice device login strata link; do
   fi
 done
 read_value() { sed -n "s/^$1=//p" .env | tail -n 1; }
+test -f .local/keys/search-token || : > .local/keys/search-token
+B1_WEB_ENABLED=${B1_WEB_ENABLED:-$(read_value B1_WEB_ENABLED)}
+export B1_WEB_ENABLED=${B1_WEB_ENABLED:-true}
+if test "$action" = offline-import; then export B1_WEB_ENABLED=false; fi
+case "$B1_WEB_ENABLED" in true|false) ;; *) echo "B1_WEB_ENABLED muss true oder false sein"; exit 1 ;; esac
 port=${B1_PORT:-$(read_value B1_PORT)}
 port=${port:-8787}
 case "$port" in ''|*[!0-9]*) echo "B1_PORT ungültig"; exit 1;; esac
@@ -117,10 +122,18 @@ install_agent() {
   launch 300 hermes || return 1
   touch .local/agent.ready
 }
+start_search() {
+  if test "$B1_WEB_ENABLED" = true; then
+    launch 90 research || { echo "Websuche nicht verfügbar."; failed=1; }
+  else
+    compose --profile research stop research
+  fi
+}
 start_all() {
   launch 180 fast
   if test -f .local/web.ready; then
     launch 120 router
+    start_search
     launch 120 web
     launch 120 entry
     intro
@@ -141,6 +154,7 @@ case "$action" in
     cpu_setup || { report error; exit 1; }
     if test "${B1_IMPORT_ONLY:-0}" != 1; then compose build web; fi
     launch 90 router
+    start_search
     launch 90 web
     launch 90 entry
     touch .local/web.ready
@@ -170,6 +184,7 @@ case "$action" in
       if test "$action" = doctor; then runjob check app.checks quick || failed=1
       else runjob check app.checks || failed=1; fi
     elif test "$action" = smoke; then echo "Erst ./b1 install ausführen."; failed=1; fi ;;
+  web-check) runjob check app.webcheck ;;
   cpu-check)
     test -f .local/gpu.ready
     trap 'launch 1800 strata' EXIT

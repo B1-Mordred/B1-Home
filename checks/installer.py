@@ -43,6 +43,7 @@ case "$*" in *driver_version*) echo 580.22.1;; *) echo 6144;; esac
         self.assertLess(log.index("assistant smoke"),log.index("pull strata"))
         self.assertNotIn("remote.yaml",log)
         self.assertIn("fetch gpu",log)
+        self.assertIn("--wait-timeout 90 research",log)
         key=(self.root/".local/keys/login").read_text()
         self.assertEqual(len(key),48)
         self.assertNotIn(key,log)
@@ -70,6 +71,14 @@ case "$*" in *driver_version*) echo 580.22.1;; *) echo 6144;; esac
         self.assertNotIn(" pull ",calls)
         self.assertNotIn(" build ",calls)
         self.assertIn("B1_IMPORT_ONLY=1",calls)
+        self.assertNotIn("--wait-timeout 90 research",calls)
+
+    def test_isolated_search_disabled(self):
+        self.env["B1_WEB_ENABLED"]="false"
+        log=self.invoke("install")
+        self.assertIn("stop research",log)
+        self.assertNotIn("--wait-timeout 90 research",log)
+        self.assertIn("--wait-timeout 90 web",log)
 
 
 if __name__=="__main__":

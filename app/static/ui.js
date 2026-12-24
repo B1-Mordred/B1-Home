@@ -42,10 +42,11 @@ async function refresh(){
   try {
     const s=await (await api("status")).json();
     if(!active)return;
-    for(const id of ["fast","hermes","quality","voice"]){
+    for(const id of ["fast","hermes","quality","voice","search"]){
       $(id).classList.toggle("live",!!s[id]);$(id).parentNode.title=s[id]?"Bereit":"Nicht bereit";
     }
-    $("network").textContent=s.remote?"EXTERNE ANALYSE":"LOKAL";
+    $("network").textContent=s.remote?"EXTERNE ANALYSE":"KI LOKAL";
+    $("searchState").textContent=s.webEnabled?(s.search?"Öffentlich":"Nicht bereit"):"Aus";
     $("network").classList.toggle("remote",s.remote);
     $("engine").textContent=s.remote?"Externer Hub":"Qwen4 · Strata";
     const p=s.progress, label={cpu:"Basis bereit",agent:"Hermes wird eingerichtet",voice:"Sprachmodelle",gpu:"Qwen4 wird vorbereitet",ready:"Installation abgeschlossen",error:"Einrichtung prüfen",degraded:"Teilbetrieb · ./b1 doctor"};
@@ -56,6 +57,9 @@ async function refresh(){
     $("mic").disabled=$("wake").disabled=$("speak").disabled=!s.voice&&!stream;
   }catch(e){error(e);}
 }
+$("mode").onchange=()=>{
+  $("question").placeholder=$("mode").value==="web"?"Öffentliche Suche · keine privaten Daten eingeben":"Nachricht oder /web Suchbegriff …";
+};
 function bubble(user,label,text){
   $("welcome").hidden=true;
   const a=document.createElement("article"),p=document.createElement("p"),tag=document.createElement("small");
@@ -104,7 +108,22 @@ async function submit(text){
         if(row==="data: [DONE]"){end=true;continue;}
         const obj=JSON.parse(row.slice(6));
         if(obj.error)throw new Error(obj.error);
-        if(obj.route)tag.textContent=obj.route==="fast"?"JARVIS · LFM3":"JARVIS · Hermes";
+        if(obj.route)tag.textContent=({fast:"JARVIS · LFM3",analysis:"JARVIS · Hermes",web:"Web · Quellen"})[obj.route];
+        if(obj.sources) {
+          const list=document.createElement("ol");
+          list.className="sources";
+          for(const row of obj.sources){
+            const u=new URL(row.url);
+            if(u.protocol!=="https:"||u.port||u.username||u.password)continue;
+            const item=document.createElement("li"),link=document.createElement("a"),quote=document.createElement("p");
+            link.href=u.href;link.rel="noopener noreferrer";link.target="_blank";link.referrerPolicy="no-referrer";
+            link.textContent=u.hostname;
+            const title=document.createElement("strong");title.textContent=row.title;
+            quote.textContent="„"+row.excerpt+"“";
+            item.append(link,title,quote);list.append(item);
+          }
+          p.parentNode.append(list);$("feed").scrollTop=$("feed").scrollHeight;
+        }
         if(obj.text){
           p.textContent+=obj.text;$("feed").scrollTop=$("feed").scrollHeight;speech+=obj.text;
           const match=speech.match(/^([\s\S]*?[.!?])\s+/);

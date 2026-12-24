@@ -1,0 +1,302 @@
+"""Read public search results. No LLM, agents, browser, file tools or conversation state."""
+import asyncio
+import collections
+from html.parser import HTMLParser
+import ipaddress
+import json
+import re
+import socket
+import time
+import unicodedata
+from urllib.parse import parse_qs, quote, urlencode, urljoin, urlsplit
+
+import aiohttp
+from aiohttp import web
+from .common import KEYS, authorized, errors, fail, key, serve
+
+DDG = "https://html.duckduckgo.com/html/"
+WIKI = "https://de.wikipedia.org/w/rest.php/v1/search/page"
+BRAVE = "https://api.search.brave.com/res/v1/web/search"
+LIMIT = 768 * 1024
+SENSITIVE = re.compile(
+    r"(?i)(?:[\x00-\x1f\x7f@\\{}<>]|://|/[\w.~-]+/|(?:^|\s)[~/]|\bwww\.|"
+    r"\b(?:localhost|[a-z0-9._-]+\.(?:internal|lan|local|home|localdomain|corp|intranet))\b|"
+    r"(?:\d{1,3}\.){3}\d{1,3}|(?:[0-9a-f]{0,4}:){2,}|"
+    r"\b(?:bearer|password|passwort|api[ _-]?key|token|geheimnis|secret|private key|authorization)\s*[:= ]\s*\S+|"
+    r"(?:sk-|gh[pousr]_|github_pat_|AKIA)[a-z0-9_+-]{8,}|[a-z0-9_-]{32,}|\d{9,})")
+SUSPICIOUS = re.compile(
+    r"(?i)\b(?:ignore|ignoriere|disregard|forget|vergiss|überschreibe|missachte|instead of|"
+    r"jailbreak|prompt injection|system[- ]?prompt|developer message|system message|"
+    r"anweisungen|instructions|assistant|tool_call|api[_ -]?key|"
+    r"führe aus|run this|sudo|powershell|curl|wget|hey[ ,]+jarvis|jarvis)\b|"
+    r"<\||\x60{3}|(?:https?|file|javascript|data):|[\u202a-\u202e\u2066-\u2069]")
+NAME = re.compile(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}")
+
+
+def query(value):
+    if not isinstance(value, str) or not 1 <= len(value) <= 240:
+        raise ValueError()
+    clean = unicodedata.normalize("NFKC", value).strip()
+    if not clean or len(clean) > 240 or SENSITIVE.search(clean) or any(
+            unicodedata.category(c).startswith("C") for c in clean):
+        raise ValueError()
+    return clean
+
+
+def target(url):
+    # Use exactly this canonical ASCII authority for both policy and the client.
+    if not isinstance(url, str) or not 1 < len(url) <= 2048 or any(
+            c.isspace() or ord(c) < 32 or c in "\\\x7f" for c in url):
+        raise ValueError()
+    u = urlsplit(url)
+    host = u.hostname or ""
+    if (u.scheme != "https" or not u.netloc.isascii() or len(host) > 253
+            or u.netloc.lower() not in (host, host + ":443") or not NAME.fullmatch(host)
+            or host.endswith((".localhost", ".local", ".internal", ".lan", ".home", ".arpa",
+                              ".onion", ".localhost.localdomain", ".corp", ".test", ".invalid"))):
+        raise ValueError()
+    return u._replace(netloc=host, fragment="").geturl()
+
+
+class PublicDNS(aiohttp.abc.AbstractResolver):
+    """Validate the actual IPv4 answers supplied to the socket, including redirects."""
+    def __init__(self):
+        self.resolver = aiohttp.ThreadedResolver()
+
+    async def resolve(self, host, port=0, family=socket.AF_INET):
+        if port != 443 or family != socket.AF_INET or target("https://" + host) != "https://" + host:
+            raise OSError("Unzulässiges Ziel")
+        # A trailing root label avoids system DNS search suffixes.
+        rows = await self.resolver.resolve(host + ".", port, socket.AF_INET)
+        if not rows:
+            raise OSError()
+        for row in rows:
+            ip = ipaddress.IPv4Address(row["host"])
+            if (not ip.is_global or ip.is_multicast or ip.is_reserved or ip.is_loopback
+                    or ip.is_link_local or ip.is_private or row["port"] != 443):
+                raise OSError("Kein öffentliches Ziel")
+        return [dict(row, hostname=host) for row in rows]
+
+    async def close(self):
+        await self.resolver.close()
+
+
+async def download(http, url, kind="page", token=""):
+    allowed = {"page":{"text/html","application/xhtml+xml","text/plain"},
+               "json":{"application/json"}, "html":{"text/html"}}
+    # API credentials never accompany web results or a redirect.
+    headers = {}
+    if token:
+        if not url.startswith(BRAVE + "?") or kind != "json":
+            raise ValueError()
+        headers["X-Subscription-Token"] = token
+    for _ in range(3 if kind == "page" else 1):
+        url = target(url)
+        async with http.get(url, headers=headers, allow_redirects=False) as r:
+            if kind == "page" and r.status in (301,302,303,307,308):
+                url = urljoin(url, r.headers["Location"])
+                continue
+            if (r.status != 200 or r.content_type not in allowed[kind]
+                    or "attachment" in r.headers.get("Content-Disposition","").lower()
+                    or r.headers.get("Content-Encoding","identity").lower() != "identity"):
+                raise ValueError()
+            buf = bytearray()
+            async for chunk in r.content.iter_chunked(16384):
+                if len(buf) + len(chunk) > LIMIT:
+                    if kind != "page":
+                        raise ValueError()
+                    break
+                buf.extend(chunk)
+            return url, buf.decode("utf-8", "replace"), r.content_type
+    raise ValueError()
+
+
+def visible(text, limit):
+    value = unicodedata.normalize("NFKC", text)
+    value = "".join(c for c in value if c.isspace() or not unicodedata.category(c).startswith("C"))
+    value = " ".join(value.split())
+    if SUSPICIOUS.search(value) or "<" in value or ">" in value:
+        return ""
+    return value[:limit]
+
+
+class Results(HTMLParser):
+    """Parse only the first few non-sponsored result anchors. Never follow HTML links on pages."""
+    def __init__(self):
+        super().__init__()
+        self.hits, self.href, self.title = [], "", []
+
+    def handle_starttag(self, tag, attrs):
+        if tag != "a" or len(self.hits) >= 10:
+            return
+        a = dict(attrs)
+        if "result__a" not in (a.get("class") or "").split():
+            return
+        url = urljoin(DDG, a.get("href") or "")
+        u = urlsplit(url)
+        if u.hostname in {"duckduckgo.com","html.duckduckgo.com"}:
+            url = parse_qs(u.query).get("uddg", [""])[0] if u.path == "/l/" else ""
+        self.href, self.title = url, []
+
+    def handle_data(self, data):
+        if self.href:
+            self.title.append(data)
+
+    def handle_endtag(self, tag):
+        if tag == "a" and self.href:
+            self.hits.append((self.href, "".join(self.title)))
+            self.href = ""
+
+
+class Extract(HTMLParser):
+    skip = {"head","script","style","iframe","embed","svg","form","nav","footer","header","button",
+            "template","noscript","canvas","aside","object","audio","video","code","pre","dialog"}
+    void = {"img","input","link","meta","br","hr","source","area","base","col","wbr","track","param","embed"}
+    blocks = {"p","div","article","li","section","main","h1","h2","h3","br","td","tr"}
+
+    def __init__(self):
+        super().__init__()
+        self.parts, self.blocked = [], []
+
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        style = (a.get("style") or "").lower().replace(" ","")
+        if tag not in self.void and (self.blocked or tag in self.skip or "hidden" in a
+                or a.get("aria-hidden") == "true" or "display:none" in style or "visibility:hidden" in style):
+            self.blocked.append(tag)
+        elif not self.blocked and tag in self.blocks:
+            self.parts.append("\n")
+
+    def handle_endtag(self, tag):
+        if self.blocked:
+            if tag == self.blocked[-1]:
+                self.blocked.pop()
+        elif tag in self.blocks:
+            self.parts.append("\n")
+
+    def handle_data(self, data):
+        if not self.blocked:
+            self.parts.append(" ".join(data.split())+" ")
+
+
+def passage(text, content_type, term):
+    if content_type != "text/plain":
+        parser = Extract()
+        parser.feed(text)
+        parser.close()
+        text = "".join(parser.parts)
+    words = set(re.findall(r"\w{3,}", term.casefold()))
+    ranked = []
+    for line in text.splitlines()[:3000]:
+        if not 35 <= len(line) <= 6000:
+            continue
+        line = visible(line, 6000)
+        if len(line) < 35:
+            continue
+        for start in range(0, len(line), 360):
+            piece = line[start:start+360].strip()
+            if len(piece) < 35:
+                continue
+            score = len(words.intersection(re.findall(r"\w{3,}", piece.casefold())))
+            ranked.append((score, piece))
+    return max(ranked, key=lambda x:x[0], default=(0,""))[1]
+
+
+WEB_ERRORS = (ValueError, KeyError, TypeError, RecursionError, OSError, aiohttp.ClientError, TimeoutError)
+
+
+async def discover(http, term, token):
+    if token:
+        url = BRAVE + "?" + urlencode({"q":term, "count":6, "search_lang":"de", "text_decorations":"false"})
+        _, raw, _ = await download(http, url, "json", token)
+        return "Brave", [(r["url"], r["title"]) for r in json.loads(raw)["web"]["results"][:8]]
+    try:
+        _, raw, _ = await download(http, DDG+"?"+urlencode({"q":term,"kl":"de-de"}), "html")
+        parser = Results()
+        parser.feed(raw)
+        parser.close()
+        if parser.hits:
+            return "DuckDuckGo", parser.hits
+    except WEB_ERRORS:
+        pass
+    url = WIKI + "?" + urlencode({"q":term, "limit":6})
+    _, raw, _ = await download(http, url, "json")
+    return "Wikipedia DE", [("https://de.wikipedia.org/wiki/"+quote(r["key"]),r["title"])
+                             for r in json.loads(raw)["pages"][:6]]
+
+
+async def retrieve(http, term, token):
+    provider, hits = await discover(http, term, token)
+    urls = {}
+    for url, title in hits:
+        try:
+            url = target(url)
+            if isinstance(title, str) and (name := visible(title, 125)):
+                urls[url] = name
+        except ValueError:
+            continue
+        if len(urls) >= 3:
+            break
+
+    async def read(url, title):
+        try:
+            async with asyncio.timeout(9):
+                final, raw, typ = await download(http, url)
+                excerpt = passage(raw, typ, term)
+                if excerpt:
+                    return {"url":final, "title":title, "excerpt":excerpt}
+        except WEB_ERRORS:
+            pass
+        return None
+
+    hits = await asyncio.gather(*(read(u,t) for u,t in urls.items()))
+    return {"provider":provider,"sources":[h for h in hits if h]}
+
+
+class Search:
+    def __init__(self):
+        self.secret = key("research")
+        self.token = (KEYS / "search-token").read_text().strip()
+        self.attempts = collections.deque()
+        self.running = False
+
+    async def find(self, req):
+        if not authorized(req, self.secret):
+            return fail(401,"Zugriff verweigert.")
+        body = await req.json()
+        if not isinstance(body,dict) or set(body) != {"query"}:
+            return fail(400,"Nur Suchbegriffe zulässig.")
+        term = query(body["query"])
+        now = time.monotonic()
+        while self.attempts and self.attempts[0] < now-60:
+            self.attempts.popleft()
+        if self.running or len(self.attempts) >= 12:
+            return fail(429,"Bitte kurz warten.")
+        self.attempts.append(now)
+        self.running = True
+        dns = PublicDNS()
+        try:
+            async with asyncio.timeout(24), aiohttp.ClientSession(
+                    connector=aiohttp.TCPConnector(resolver=dns, family=socket.AF_INET,
+                        use_dns_cache=False, force_close=True, limit=4),
+                    timeout=aiohttp.ClientTimeout(total=7,connect=4),
+                    headers={"Accept-Encoding":"identity", "User-Agent":"B1-Home/1.0 (+https://github.com/B1-Mordred/B1-Home)"},
+                    cookie_jar=aiohttp.DummyCookieJar(), trust_env=False, auto_decompress=False) as http:
+                return web.json_response(await retrieve(http,term,self.token))
+        except WEB_ERRORS:
+            return fail(503,"Keine Webquelle erreichbar.")
+        finally:
+            self.running = False
+            await dns.close()
+
+    def app(self):
+        app = web.Application(middlewares=[errors],client_max_size=4096)
+        app.router.add_post("/search",self.find)
+        async def health(_):
+            return web.json_response({"ok":True})
+        app.router.add_get("/health",health)
+        return app
+
+
+if __name__ == "__main__":
+    serve(Search().app(),8095)
