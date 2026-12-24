@@ -1,0 +1,119 @@
+"""Local persistent triggers. Schedules cannot approve actions or acquire credentials."""
+import asyncio
+import json
+import time
+from . import memory, programs
+
+SCHEMA="""
+CREATE TABLE IF NOT EXISTS timers(
+ id INTEGER PRIMARY KEY AUTOINCREMENT,project TEXT,kind TEXT,body TEXT,period INTEGER,
+ due INTEGER,event TEXT,program INTEGER,enabled INTEGER DEFAULT 1,last INTEGER DEFAULT 0);
+CREATE INDEX IF NOT EXISTS timers_due ON timers(enabled,due);
+CREATE TABLE IF NOT EXISTS alerts(
+ id INTEGER PRIMARY KEY AUTOINCREMENT,project TEXT,created INTEGER,title TEXT,body TEXT,
+ seen INTEGER DEFAULT 0);
+CREATE INDEX IF NOT EXISTS alerts_scope ON alerts(project,id);
+CREATE TABLE IF NOT EXISTS journal(
+ id INTEGER PRIMARY KEY AUTOINCREMENT,project TEXT,created INTEGER,action TEXT,outcome TEXT);
+"""
+
+
+class Agenda:
+    def __init__(self,db,planner):
+        self.db=db
+        self.planner=planner
+        self.db.executescript(SCHEMA)
+
+    def log(self,p,action,outcome="OK"):
+        with self.db:
+            self.db.execute("INSERT INTO journal(project,created,action,outcome) VALUES(?,?,?,?)",
+                      (p,int(time.time()),action,outcome))
+            self.db.execute("""DELETE FROM journal WHERE project=? AND id NOT IN
+                (SELECT id FROM journal WHERE project=? ORDER BY id DESC LIMIT 300)""",(p,p))
+
+    def notify(self,p,title,body):
+        with self.db:
+            self.db.execute("INSERT INTO alerts(project,created,title,body) VALUES(?,?,?,?)",
+                   (p,int(time.time()),title,body[:5000]))
+            self.db.execute("""DELETE FROM alerts WHERE project=? AND id NOT IN
+                  (SELECT id FROM alerts WHERE project=? ORDER BY id DESC LIMIT 100)""",(p,p))
+
+    def validate(self,p,params):
+        kind=params["kind"]
+        body=params["body"]
+        event=params.get("event","")
+        due=params["due"]
+        period=params["period"]
+        program=params.get("program")
+        if (kind not in ("Hinweis","Analyse","Projektfrage","Python") or not memory.safe(body,700)
+                or event not in ("","Dateiänderung","Dienst ausgefallen","Auftrag beendet")
+                or type(due)!=int or not 1<=due<4102444800
+                or type(period)!=int or period and not 300<=period<=31536000
+                or event=="Auftrag beendet" and kind in ("Analyse","Projektfrage")
+                or self.db.execute("SELECT COUNT(*) FROM timers WHERE project=?",(p,)).fetchone()[0]>=60):
+            raise ValueError()
+        if event=="Dateiänderung" and not self.planner.shelf.epoch(p):
+            raise ValueError("Ordner nicht freigegeben")
+        if kind=="Python" and programs.get(self.db,p,program)["status"]!="aktiv":
+            raise ValueError()
+        return (kind,body,period,0 if event else due,event,program if kind=="Python" else None)
+
+    def add(self,p,params):
+        with self.db:
+            return self.db.execute("""INSERT INTO timers(project,kind,body,period,due,event,program)
+                     VALUES(?,?,?,?,?,?,?)""",(p,*self.validate(p,params))).lastrowid
+
+    def event(self,p,event,now=None):
+        now=now or int(time.time())
+        with self.db:
+            self.db.execute("""UPDATE timers SET due=? WHERE project=? AND event=? AND enabled=1
+                  AND due=0 AND ?-last>=60""",(now,p,event,now))
+
+    async def tick(self,now=None):
+        now=now or int(time.time())
+        rows=self.db.execute("SELECT * FROM timers WHERE enabled=1 AND due>0 AND due<=? ORDER BY due,id LIMIT 10",
+                             (now,)).fetchall()
+        for row in rows:
+            p,kind,body=row["project"],row["kind"],row["body"]
+            if kind in ("Projektfrage","Analyse") and self.planner.executing:
+                continue
+            # Reserve once before dispatch. Collapse missed intervals on restart.
+            period=row["period"]
+            due=(0 if row["event"] or not period else row["due"]+((now-row["due"])//period+1)*period)
+            with self.db:
+                claim=self.db.execute("""UPDATE timers SET last=?,due=?,enabled=?
+                       WHERE id=? AND due=? AND enabled=1""",
+                       (now,due,int(bool(due or row["event"])),row["id"],row["due"]))
+                if claim.rowcount!=1:
+                    continue
+            try:
+                if kind in ("Projektfrage","Analyse"):
+                    ident=self.planner.create(p,body,grounded=kind=="Projektfrage")
+                    self.planner.start(p,ident)
+                    result="Auftrag "+str(ident)+" gestartet"
+                elif kind=="Python":
+                    result=await programs.apply(self.db,p,row["program"],body)
+                    if not self.db.execute("SELECT id FROM timers WHERE id=?",(row["id"],)).fetchone():
+                        continue
+                else:
+                    result=body
+                self.notify(p,row["event"] or kind,result)
+                self.log(p,"Regel "+str(row["id"]))
+            except Exception:
+                with self.db:
+                    if self.db.execute("UPDATE timers SET enabled=0 WHERE id=?",(row["id"],)).rowcount:
+                        self.notify(p,"Regel pausiert","Ausführung fehlgeschlagen. Berechtigungen prüfen.")
+
+    def suggestions(self,p,stage):
+        tips=[]
+        if stage in ("error","degraded"):
+            tips.append("Einrichtung unvollständig. Prüfe den lokalen Dienststatus und den letzten Abnahmetest.")
+        if self.db.execute("SELECT 1 FROM docs WHERE project=? AND state<>'bereit'",(p,)).fetchone():
+            tips.append("Einige Quellen sind nicht lesbar. Prüfe Format und Textschicht oder verwende die Texterkennung.")
+        if self.db.execute("SELECT 1 FROM plans WHERE project=? AND status IN ('Unterbrochen','Prüfung offen','Belege fehlen')",(p,)).fetchone():
+            tips.append("Ein Auftrag braucht Aufmerksamkeit. Prüfe Teilantworten und Quellen vor einem erneuten Lauf.")
+        if self.db.execute("SELECT 1 FROM programs WHERE project=? AND status='Entwurf'",(p,)).fetchone():
+            tips.append("Ein Python-Entwurf wartet auf den isolierten Test.")
+        if self.db.execute("SELECT 1 FROM jobs WHERE project=? AND rating=-1 AND pending=1",(p,)).fetchone():
+            tips.append("Eine Korrektur ist für die nächste Arbeitspause vorgemerkt.")
+        return tips

@@ -58,3 +58,23 @@ article small{color:var(--a);margin:0 0 7px;font-weight:650}.user{align-self:fle
 .card details{padding:10px 0;font-size:14px}.card small{margin:6px 0}
 article .hint{color:var(--muted);font-size:12px;margin:8px 0}
 @media(max-width:600px){#library{padding:16px}#library h1{font-size:14px}#mindbar button{font-size:12px}#mindstate{font-size:11px}}
+
+#desk{width:min(900px,96vw);max-height:92dvh;overflow:auto;overflow-wrap:anywhere;overscroll-behavior:contain}
+#desk header{background:none;height:auto;padding:0 0 12px;border:0}
+#desk header div{flex:1}
+#desk header small,#deskNav button[aria-current=true],#deskProject{color:var(--a)}
+#desk h1{font-size:20px;letter-spacing:1px}#desk h2{margin:18px 0 10px}
+#deskNav{display:flex;gap:6px;flex-wrap:wrap;border-bottom:1px solid var(--edge);padding-bottom:10px}
+#deskNav button[aria-current=true]{border-color:var(--a);background:#143334}
+#desk button{font-size:13px;padding:8px 11px}#desk .card{padding:12px}
+#desk p,#desk pre{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55}
+#desk pre{font-size:13px;margin:12px 0;color:#a6e3db}
+#desk small,.evidence small{line-height:1.5}
+#desk label:not(.toggle){display:grid;gap:6px;margin:12px 0}
+#desk textarea,#desk input:not([type=checkbox]),#desk select{width:100%;max-width:100%;min-width:0}
+#desk .row>*:not(button){flex:1;min-width:135px}#desk .row{margin:12px 0}
+#desk details,.evidence details{padding:12px 0}#desk summary{cursor:pointer}
+#deskMessage{color:var(--a);white-space:pre-wrap;margin:10px 0}
+#deskMessage[role=alert]{color:#ffb592}
+#confirm{max-height:85dvh;overflow:auto}#confirm #preview{max-height:47dvh;overflow:auto}
+@media(max-width:600px){#desk{padding:14px}#desk header{display:flex;flex-wrap:wrap}#desk h1{font-size:16px}#desk button{font-size:12px}}

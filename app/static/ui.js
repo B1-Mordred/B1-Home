@@ -26,7 +26,7 @@ function signed(ok) {
   $("main").hidden=$("logout").hidden=!ok;
   $("gate").hidden=ok;
   if(ok){ refresh(); notes(); $("question").focus(); }
-  else { clearLibrary();stop(); closeMic(); $("wake").checked=false; $("feed").querySelectorAll("article").forEach(e=>e.remove());
+  else { window.deskReset?.();clearLibrary();stop(); closeMic(); $("wake").checked=false; $("feed").querySelectorAll("article").forEach(e=>e.remove());
     $("welcome").hidden=false; $("entries").replaceChildren(); entries=[]; $("question").value=$("body").value=""; $("alerts").textContent=""; }
 }
 $("login").onsubmit=async e=>{
@@ -110,8 +110,10 @@ async function submit(text,source="typed"){
         if(row==="data: [DONE]"){end=true;continue;}
         const obj=JSON.parse(row.slice(6));
         if(obj.error)throw new Error(obj.error);
-        if(obj.route)tag.textContent=({fast:"JARVIS · LFM3",analysis:"JARVIS · Hermes",web:"Web · Quellen"})[obj.route];
+        if(obj.route)tag.textContent=({fast:"JARVIS · LFM3",analysis:"JARVIS · Hermes",web:"Web · Quellen",desk:"JARVIS · Projekt"})[obj.route];
         if(obj.memory)feedbackBox(p.parentNode,obj.memory);
+        if(obj.refs)window.showEvidence?.(p.parentNode,obj.refs);
+        if(obj.forget){$("find").value=obj.forget;$("knowledge").click();}
         if(obj.sources) {
           const list=document.createElement("ol");
           list.className="sources";
@@ -288,6 +290,9 @@ function clearLibrary(){
   $("dictation").checked=$("private").checked=false;
 }
 function showMode(info){
+  $("work").hidden=!info.desk;
+  $("work").textContent=info.unread?"Arbeit · "+info.unread:"Arbeit";
+  window.deskScope?.(info);
   $("knowledge").disabled=!info.enabled;
   $("mindstate").textContent=info.enabled?(info.private?"Privat · nur diese Sitzung":
     info.project+" · "+(info.voiceMemory?"Text und Sprache":"Text")+" lokal gespeichert"):(info.message||"Aus");
@@ -393,7 +398,7 @@ $("settings").onsubmit=async e=>{
   try{
     const state=await (await api("knowledge",{action:"settings",project:$("scope").value.trim(),
           private:$("private").checked,voiceMemory:$("dictation").checked})).json();
-    cleanFeed();showMode(state);$("find").value=$("fact").value="";await loadMemory();
+    window.deskReset?.();cleanFeed();showMode(state);$("find").value=$("fact").value="";await loadMemory();
   }catch(err){$("minderror").textContent=err.message;}
 };
 $("wipe").onclick=()=>changeMemory({action:"wipe"});

@@ -1,0 +1,83 @@
+"""Networkless, stateless document and application host. No data volumes or keys."""
+import asyncio
+import json
+import os
+import signal
+import sys
+import tempfile
+from html import escape
+
+from aiohttp import web
+from .common import errors
+from .extract import parse_article
+
+OPS={"text","docx","xlsx","pdf","html","htm","ocr","markdown","statistics","browser"}
+
+
+async def browse(raw, term):
+    from playwright.async_api import async_playwright
+    # Rebuild a passive view. Never render authored markup, forms, actions or active links.
+    page=parse_article(raw)
+    if sum(map(len,page.parts))>300000 or len(page.parts)>5000:
+        raise ValueError()
+    fragment="".join("<p>"+escape(t)+"</p>" for t in page.parts)
+    html=("<meta http-equiv='Content-Security-Policy' content=\"default-src 'none'\">"
+          "<details><summary>Inhalt</summary><article>"+fragment+"</article></details>")
+    async with async_playwright() as pw:
+        browser=await pw.chromium.launch(executable_path="/usr/bin/chromium",
+            args=["--disable-background-networking","--disable-dev-shm-usage","--disable-extensions"])
+        try:
+            ctx=await browser.new_context(offline=True,java_script_enabled=False,
+                                          service_workers="block",accept_downloads=False)
+            await ctx.route("**/*",lambda route:route.abort())
+            tab=await ctx.new_page()
+            tab.set_default_timeout(5000)
+            await tab.set_content(html)
+            await tab.locator("summary").click()
+            rows=tab.locator("article p")
+            if term:
+                rows=rows.filter(has_text=term)
+            texts=await rows.all_inner_texts()
+            return {"text":"\n".join(texts)[:24000],"hits":len(texts),"links":page.links}
+        finally:
+            await browser.close()
+
+
+async def process(op,blob,term=""):
+    if op not in OPS or not blob or len(blob)>8*1024**2 or len(term)>120:
+        raise ValueError()
+    if op=="browser":
+        return await asyncio.wait_for(browse(blob,term),24)
+    with tempfile.TemporaryDirectory() as d:
+        proc=await asyncio.create_subprocess_exec(sys.executable,"-B","-m","app.extract",op,
+                    stdin=asyncio.subprocess.PIPE,stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.DEVNULL,start_new_session=True,
+                    env={"PATH":"/usr/local/bin:/usr/bin:/bin","LANG":"C.UTF-8",
+                         "HOME":d,"TMPDIR":d,"OMP_THREAD_LIMIT":"2"})
+        try:
+            data,_=await asyncio.wait_for(proc.communicate(blob),28)
+            if proc.returncode or len(data)>3*1024**2:
+                raise ValueError()
+            return {"parts":json.loads(data)}
+        finally:
+            if proc.returncode is None:
+                try:
+                    os.killpg(proc.pid,signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                await proc.wait()
+
+
+def service():
+    lock=asyncio.Lock()
+    async def work(req):
+        async with lock:
+            return web.json_response(await process(req.match_info["op"],await req.read(),req.query.get("term","")))
+    app=web.Application(client_max_size=8*1024**2+1,middlewares=[errors])
+    app.router.add_post("/{op}",work)
+    return app
+
+
+if __name__=="__main__":
+    os.umask(0o077)
+    web.run_app(service(),path="/studio/app.sock",access_log=None,handler_cancellation=True)

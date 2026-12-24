@@ -1,0 +1,142 @@
+"""The only host workspace. Walk using directory descriptors; never follow links."""
+import contextlib
+import hashlib
+import os
+from pathlib import PurePosixPath
+import re
+import secrets
+import stat
+
+from .memory import project
+
+LIMIT = 8 * 1024 * 1024
+TEXT = {".txt", ".md", ".csv", ".json", ".rst", ".log", ".py", ".js", ".css",
+        ".php", ".c", ".cpp", ".h", ".ini", ".yaml", ".yml", ".html", ".htm", ".patch"}
+OUTPUT = {".txt", ".md", ".csv", ".json", ".patch"}
+READABLE = TEXT | {".pdf", ".docx", ".xlsx"}
+PART = re.compile(r"[\wÄÖÜäöüß][\w .()+-]{0,119}")
+HIDDEN = re.compile(r"(?i)(?:^|[_. -])(secrets?|credentials?|private[-_ ]?key|passwd|passwords?|"
+                    r"tokens?|id_rsa|cookies?|auth|anmeldecode)(?:[_. -]|$)")
+DIR = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+
+
+def digest(blob):
+    return hashlib.sha256(blob).hexdigest()
+
+
+def check(path, writing=False):
+    if (not isinstance(path, str) or len(path) > 400 or len(path.split("/")) > 7
+            or any(not PART.fullmatch(x) or HIDDEN.search(x) or x.endswith((".", " "))
+                   for x in path.split("/"))):
+        raise ValueError("Unzulässiger Projektpfad")
+    suffix = PurePosixPath(path).suffix.lower()
+    if suffix not in (OUTPUT if writing else READABLE):
+        raise ValueError("Dateityp gesperrt")
+    return suffix
+
+
+def source_bytes(fd, name):
+    f = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd)
+    with os.fdopen(f, "rb") as stream:
+        info = os.fstat(f)
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size > LIMIT:
+            raise ValueError("Keine zulässige Datei")
+        blob = stream.read(LIMIT+1)
+        if len(blob)>LIMIT:
+            raise ValueError()
+        return blob
+
+
+class Workspace:
+    def __init__(self, path="/work"):
+        self.root = path
+
+    @contextlib.contextmanager
+    def directory(self, scope, parts=(), create=False):
+        if project(scope) != scope:
+            raise ValueError()
+        fd = os.open(self.root, DIR)
+        try:
+            for part in (scope, *parts):
+                if create:
+                    with contextlib.suppress(FileExistsError):
+                        os.mkdir(part, 0o700, dir_fd=fd)
+                child = os.open(part, DIR, dir_fd=fd)
+                os.close(fd)
+                fd = child
+            yield fd
+        finally:
+            os.close(fd)
+
+    def files(self, scope):
+        result = {}
+        visited = 0
+
+        def walk(fd, prefix):
+            nonlocal visited
+            with os.scandir(fd) as entries:
+                for entry in entries:
+                    visited += 1
+                    if visited > 4000:
+                        raise ValueError("Projekt zu groß")
+                    name = entry.name
+                    if not PART.fullmatch(name) or HIDDEN.search(name):
+                        continue
+                    path = "/".join([*prefix, name])
+                    if entry.is_dir(follow_symlinks=False) and len(prefix)<6:
+                        with self.directory(scope, (*prefix, name)) as sub:
+                            walk(sub, (*prefix, name))
+                    elif entry.is_file(follow_symlinks=False):
+                        try:
+                            check(path)
+                        except ValueError:
+                            continue
+                        info = entry.stat(follow_symlinks=False)
+                        if info.st_nlink==1 and info.st_size<=LIMIT:
+                            result[path] = f"{info.st_ino}-{info.st_ctime_ns}-{info.st_size}"
+        try:
+            with self.directory(scope) as fd:
+                walk(fd, ())
+        except FileNotFoundError:
+            pass
+        return dict(sorted(result.items()))
+
+    def read(self, scope, path):
+        check(path)
+        *folders, name = path.split("/")
+        with self.directory(scope, folders) as fd:
+            return source_bytes(fd, name)
+
+    def current(self, scope, path):
+        try:
+            return self.read(scope, path)
+        except FileNotFoundError:
+            return None
+
+    def write(self, scope, path, body, expected):
+        check(path, True)
+        if not isinstance(body, str) or not 1<=len(body.encode())<=128000 or "\0" in body:
+            raise ValueError()
+        blob = body.encode()
+        *folders, name = path.split("/")
+        with self.directory(scope, folders, True) as fd:
+            tmp = ".pending-" + secrets.token_hex(16)
+            out = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=fd)
+            try:
+                with os.fdopen(out, "wb") as stream:
+                    stream.write(blob)
+                    stream.flush()
+                    os.fsync(stream.fileno())
+                if expected is None:
+                    os.link(tmp, name, src_dir_fd=fd, dst_dir_fd=fd, follow_symlinks=False)
+                else:
+                    if digest(source_bytes(fd, name)) != expected:
+                        raise ValueError("Inhalt seit Vorschau geändert")
+                    os.replace(tmp, name, src_dir_fd=fd, dst_dir_fd=fd)
+                os.fsync(fd)
+            finally:
+                with contextlib.suppress(FileNotFoundError):
+                    os.unlink(tmp, dir_fd=fd)
+        if self.read(scope, path) != blob:
+            raise OSError("Schreibkontrolle fehlgeschlagen")
+        return digest(blob)

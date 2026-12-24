@@ -3,6 +3,8 @@ import os
 from aiohttp import web
 from .common import errors
 from .skills import evaluate
+from . import programs
+import asyncio
 
 
 async def assess(req):
@@ -10,7 +12,15 @@ async def assess(req):
 
 
 def lab():
-    app=web.Application(client_max_size=16384,middlewares=[errors])
+    lock=asyncio.Lock()
+    async def run(req):
+        data=await req.json()
+        if set(data)!={"steps","text"}:
+            raise ValueError()
+        async with lock:
+            return web.json_response({"result":await programs.execute(data["steps"],data["text"])})
+    app=web.Application(client_max_size=330000,middlewares=[errors])
+    app.router.add_post("/run",run)
     app.router.add_post("/assess",assess)
     return app
 

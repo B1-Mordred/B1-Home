@@ -6,7 +6,7 @@ BLOCK = re.compile(r"\b(sudo|powershell|rm -[rf]|shutdown|reboot|formatiere|inst
                    r"starte .*(?:server|rechner|dienst) neu|führe .*befehl)\b", re.I)
 COMPLEX = re.compile(r"\b(analysier\w*|debug\w*|programmier\w*|prüfe den code|erklär\w* ausführlich|"
                      r"code.review|python|architektur|quellcode|php|sql|werkzeug|berechne|"
-                     r"vergleiche|implementier\w*|hermes)\b|\x60{3}", re.I)
+                     r"plan(?:e|en|ung)|entwirf|konzipiere|vergleiche|implementier\w*|hermes)\b|\x60{3}", re.I)
 
 
 def route(text, mode="auto"):

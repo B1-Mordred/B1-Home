@@ -13,7 +13,7 @@ import aiohttp
 from aiohttp import web
 from .common import CHAT, AGENT, app_for, auth, authorized, events, fail, key, send, serve, sse_response
 from .research import query, target
-from . import knowledge, memory
+from . import knowledge, memory, desk
 from .dialogue import Visible, conversation, route, spoken
 
 SID = web.RequestKey("sid", str)
@@ -22,7 +22,7 @@ ROUTER = "http://router:8080/v1"
 HERMES = "http://hermes:8642"
 VOICE = "http://voice:8090"
 SEARCH = "http://research:8095"
-ASSETS = {"/": "index.html", "/style.css": "style.css", "/ui.js": "ui.js", "/mic.js": "mic.js"}
+ASSETS = {"/": "index.html", "/style.css": "style.css", "/ui.js": "ui.js", "/desk.js":"desk.js", "/mic.js": "mic.js"}
 HELP = ("Du bist JARVIS, der lokale deutschsprachige Assistent in B1-Home. "
         "Antworte auf Deutsch, möglichst kurz und konkret. Du hast keinen Systemzugriff. "
         "Erfinde keine Messungen, Befehle oder durchgeführten Aktionen. "
@@ -64,6 +64,8 @@ class Front:
         self.db.execute("CREATE TABLE IF NOT EXISTS notes(id TEXT PRIMARY KEY, body TEXT, due INTEGER)")
         self.cache = (0, {})
         self.mind = knowledge.Knowledge(self,base)
+        self.desk = (desk.Desk(self,auth(key("router-plan"))) if self.mind.store and
+                      desk.enabled("B1_WORKBENCH_ENABLED") else None)
 
     @staticmethod
     def new_session():
@@ -160,6 +162,11 @@ class Front:
             data["memory"]=self.mind.status(self.sessions[req[SID]])
         return web.json_response(data)
 
+    async def work(self,req):
+        if not self.desk or req[SID]=="device":
+            return fail(403,"Projektfunktionen nicht freigegeben.")
+        return await self.desk.api(req,self.sessions[req[SID]])
+
     async def manage(self,req):
         return await self.mind.manage(req,self.sessions[req[SID]])
 
@@ -187,6 +194,11 @@ class Front:
             source=data.get("source","typed")
             if source not in ("typed","voice","paste"):
                 return fail(422,"Unbekannte Quelle.")
+            match=desk.COMMANDS.fullmatch(prompt) if mode!="web" else None
+            if match:
+                if not self.desk or req[SID]=="device":
+                    return fail(403,"Projektfunktion gesperrt.")
+                return await self.desk.command(req,session,match,source)
             enabled=self.mind.begin(session,req[SID]=="device",source,text)
             recalled,skill=await self.mind.prepare(session,text) if enabled else ([],None)
             start=time.monotonic()
@@ -318,6 +330,8 @@ class Front:
                 return fail(409, "Bestätigung abgelaufen.")
             _, _, ident, body, due = pending
             if ident:
+                if self.desk:
+                    self.desk.shelf.remove_note(ident)
                 self.db.execute("DELETE FROM notes WHERE id=?", (ident,))
             else:
                 self.db.execute("INSERT INTO notes VALUES(?,?,?)", (secrets.token_hex(10), body, due))
@@ -366,6 +380,10 @@ class Front:
                            ("reset",self.clear), ("audio/{op}",self.audio), ("notes",self.notes)):
             app.router.add_post("/api/"+name, func)
         app.cleanup_ctx.append(self.mind.lifecycle)
+        if self.desk:
+            app.cleanup_ctx.append(self.desk.lifecycle)
+        app.router.add_get("/api/desk",self.work)
+        app.router.add_post("/api/desk",self.work)
         app.router.add_get("/api/knowledge",self.manage)
         app.router.add_post("/api/knowledge",self.manage)
         app.router.add_get("/api/status",self.status)

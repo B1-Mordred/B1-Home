@@ -119,6 +119,8 @@ class Router:
                 self.ssl.load_verify_locations("/run/b1/ca.pem")
         else:
             self.clients = {"web": key("router-ui"), "hermes": key("router-agent")}
+            if not self.remote:
+                self.clients["planner"]=key("router-plan")
             self.fast_url = "http://fast:8080/v1"
             self.fast_key = key(os.getenv("B1_FAST_KEY", "/cpu/fast"))
             self.url = "http://adapter:8080/v1" if self.remote else "http://strata:8080/v1"
@@ -180,6 +182,9 @@ class Router:
         if alias not in (self.alias, self.quality):
             return fail(404, "Modellalias fehlt.")
         light = alias == self.alias
+        if role=="planner" and (set(payload)-{"messages","model","temperature","max_tokens","stream","chat_template_kwargs"}
+                or any(m.get("role") not in ("system","user") for m in payload["messages"])):
+            return fail(403, "Planung ohne Werkzeuge.")
         if light != (role == "web"):
             return fail(403, "Modell für diesen Client gesperrt.")
         if payload.get("b1_tools") or payload.get("runtime_policy", "any") != "any":

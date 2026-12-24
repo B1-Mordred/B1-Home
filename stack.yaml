@@ -56,11 +56,22 @@ services:
       <<: [*routing, *memory]
       B1_PORT: "${B1_PORT:-8787}"
       B1_WEB_ENABLED: "${B1_WEB_ENABLED:-true}"
+      B1_WORKBENCH_ENABLED: "${B1_WORKBENCH_ENABLED:-true}"
+      B1_FILE_WRITES: "${B1_FILE_WRITES:-true}"
+      B1_PYTHON_ENABLED: "${B1_PYTHON_ENABLED:-true}"
+      B1_AUTOMATION_ENABLED: "${B1_AUTOMATION_ENABLED:-true}"
+      B1_GITHUB_ENABLED: "${B1_GITHUB_ENABLED:-false}"
+      B1_GITHUB_REPO: "${B1_GITHUB_REPO:-}"
+      B1_GITHUB_BRANCH: "${B1_GITHUB_BRANCH:-main}"
     networks: [core, agents, speech, retrieval]
     volumes:
       - ./.local/keys/research:/run/b1/research:ro
       - ./.local/socket:/socket
       - ./.local/state:/state
+      - ./.local/workspace:/work
+      - ./.local/studio:/studio:ro
+      - ./.local/forge:/forge:ro
+      - ./.local/keys/router-plan:/run/b1/router-plan:ro
       - ./.local/lab:/lab:ro
       - ./.local/encoder:/encoder:ro
       - ./.local/progress:/progress:ro
@@ -74,6 +85,40 @@ services:
       interval: 10s
       timeout: 4s
       retries: 5
+
+  studio:
+    <<: *cognitive
+    image: b1-home-studio:1
+    build: {context: ., dockerfile: deploy/Dockerfile, target: studio}
+    command: [app.studio]
+    init: true
+    mem_limit: 1152m
+    pids_limit: 180
+    tmpfs: ["/tmp:size=180m,mode=1777,noexec,nosuid,nodev"]
+    volumes: [./.local/studio:/studio]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.socket(socket.AF_UNIX).connect('/studio/app.sock')"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  forge:
+    <<: *runtime
+    command: [app.forge]
+    profiles: [github]
+    networks: [github_only]
+    mem_limit: 160m
+    environment:
+      B1_GITHUB_REPO: "${B1_GITHUB_REPO:-}"
+      B1_GITHUB_BRANCH: "${B1_GITHUB_BRANCH:-main}"
+    volumes:
+      - ./.local/keys/github-token:/run/b1/github-token:ro
+      - ./.local/forge:/forge
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.socket(socket.AF_UNIX).connect('/forge/github.sock')"]
+      interval: 5s
+      timeout: 3s
+      retries: 8
 
   skill-lab:
     <<: *cognitive
@@ -131,6 +176,7 @@ services:
       - credentials:/cpu:ro
       - ./.local/keys/router-ui:/run/b1/router-ui:ro
       - ./.local/keys/router-agent:/run/b1/router-agent:ro
+      - ./.local/keys/router-plan:/run/b1/router-plan:ro
       - ./.local/keys/strata:/run/b1/strata:ro
       - ./.local/keys/link:/run/b1/link:ro
     healthcheck:
@@ -274,6 +320,7 @@ networks:
   loopback: {}
   retrieval: {internal: true}
   public_read: {}
+  github_only: {}
   core: {internal: true}
   agents: {internal: true}
   brain: {internal: true}

@@ -17,6 +17,9 @@ curl --fail --max-time 10 -s http://127.0.0.1:8787/ | grep -q JARVIS
 dc run -T --rm --no-deps fetch embeddings
 dc up -d --no-build --wait --wait-timeout 120 encoder skill-lab
 ./b1 memory-check
+dc build studio
+dc up -d --no-build --wait --wait-timeout 100 studio
+./b1 work-check
 dc run -T --rm --no-deps fetch voice && dc up -d --no-build --wait --wait-timeout 180 voice || failed=1
 python3 -c 'import json; assert json.load(open(".local/progress/status.json"))["stage"] == "voice"' || failed=1
 dc up -d --wait --wait-timeout 200 hermes || failed=1

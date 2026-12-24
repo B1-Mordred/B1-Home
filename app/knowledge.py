@@ -45,7 +45,7 @@ async def embed(texts,kind):
 
 
 def reset(session):
-    for k in ("last","lastJob","activeSource","permit","rememberPending"):
+    for k in ("last","lastJob","activeSource","permit","rememberPending","deskPending"):
         session.pop(k,None)
     session.update(history=[],summary=[],agent_id=secrets.token_hex(16))
 
@@ -218,6 +218,8 @@ class Knowledge:
                 else:
                     job=self.learn.trace(scope,item,text,answer,mode,elapsed,skill)
                     if job:
+                        if getattr(self.front,"desk",None) and source=="typed":
+                            self.front.desk.learn(scope,text)
                         info["job"]=session["lastJob"]=job
                 if skill:
                     info["used"]=skill["kind"]+" · v"+str(skill["active"])
@@ -229,7 +231,10 @@ class Knowledge:
             self.last=time.monotonic()
 
     def status(self,session):
-        return {"enabled":bool(self.store),"learning":bool(self.learn),"project":session["project"],
+        desk=getattr(self.front,"desk",None)
+        return {"desk":bool(desk and not session["private"]),
+                "unread":desk.count(session["project"]) if desk and not session["private"] else 0,
+                "enabled":bool(self.store),"learning":bool(self.learn),"project":session["project"],
                 "private":session["private"],"voiceMemory":session["voiceMemory"],
                 "message":self.reason or self.warning,"vectors":self.vectors,
                 "encoder":Path(EMBED).is_socket(),"lab":Path(LAB).is_socket(),"checked":self.checked}
@@ -257,6 +262,8 @@ class Knowledge:
             skills=self.learn.catalogue(scope) if self.learn else [],
             errors=[dict(r) for r in db.execute("""SELECT kind,ms,quality,created,outcome,rating,correction FROM jobs
                   WHERE project=? AND (rating=-1 OR outcome IN ('unavailable','weak')) ORDER BY id DESC LIMIT 20""",(scope,))])
+        if getattr(self.front,"desk",None):
+            result["scopes"]=sorted(set(result["scopes"]+self.front.desk.projects()))
         return web.json_response(result)
 
     async def manage(self,req,session):
@@ -305,6 +312,8 @@ class Knowledge:
                            AND (instr(body,?) OR instr(answer,?))""",(scope,row["body"],row["body"]))
             elif op=="wipe":
                 with db:
+                    if getattr(self.front,"desk",None):
+                        self.front.desk.wipe(scope)
                     for table in ("items","jobs","skills"):
                         db.execute(f"DELETE FROM {table} WHERE project=?",(scope,))
             elif self.learn:
@@ -324,7 +333,7 @@ class Knowledge:
                 return fail(422,"Nur kurze Angaben ohne Links, Geheimnisse oder Befehle speichern.")
             label=body
         elif op=="wipe":
-            label="Alle Erinnerungen, Lernbeispiele und Skills in diesem Projekt löschen"
+            label="Projektgedächtnis, Index, Aufträge, Regeln, Hinweise und Skills löschen. Dateien und separate Notizen bleiben erhalten."
         else:
             if type(ident) is not int:
                 raise ValueError()

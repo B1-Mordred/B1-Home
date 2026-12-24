@@ -25,3 +25,12 @@ COPY app ./app
 USER 65532:65532
 ENTRYPOINT ["python","-m"]
 CMD ["app.voice"]
+
+FROM web AS studio
+USER root
+ENV HOME=/tmp LANG=C.UTF-8
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    chromium fonts-liberation poppler-utils tesseract-ocr tesseract-ocr-deu tesseract-ocr-eng pandoc && \
+    rm -rf /var/lib/apt/lists/* && python -m pip install --no-cache-dir playwright==1.56.0
+USER 65532:65532
+CMD ["app.studio"]

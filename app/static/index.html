@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <title>JARVIS · B1 Home</title><link rel="stylesheet" href="/style.css">
-  <script defer src="/ui.js"></script>
+  <script defer src="/ui.js"></script><script defer src="/desk.js"></script>
 </head>
 <body>
 <header><div class="brand"><b>B1</b> HOME</div><div class="tag" id="network">LOKAL</div><time id="clock"></time><button id="logout" hidden>Abmelden</button></header>
@@ -38,7 +38,7 @@
 </aside>
 <section id="chat">
   <div class="bar"><h1>JARVIS</h1><button id="reset">＋ Neues Gespräch</button></div>
-  <div id="mindbar"><button id="knowledge">Gedächtnis &amp; Skills</button><small id="mindstate" aria-live="polite"></small></div>
+  <div id="mindbar"><button id="knowledge">Gedächtnis &amp; Skills</button><button id="work" hidden>Arbeit</button><small id="mindstate" aria-live="polite"></small></div>
   <div id="feed" role="log" aria-live="polite">
     <section id="welcome"><div class="orb" aria-hidden="true"><canvas id="wave" width="360" height="160"></canvas></div>
       <h3>Wobei kann ich helfen?</h3>
@@ -90,6 +90,88 @@
     <form class="row" id="searchform"><input type="search" id="find" placeholder="Erinnerungen und Gespräche suchen" aria-label="Gedächtnis durchsuchen" maxlength="240"><button>Suchen</button></form>
     <div id="results"></div>
     <div class="bar"><button id="prev">Zurück</button><button id="next">Weiter</button></div>
+  </section>
+</dialog>
+<dialog id="desk" aria-labelledby="deskTitle">
+  <header class="bar"><div><small id="deskProject"></small><h1 id="deskTitle">Arbeitsbereich</h1></div>
+    <button id="deskReload">Aktualisieren</button><button id="deskClose">Schließen</button></header>
+  <nav aria-label="Arbeitsbereiche" id="deskNav">
+    <button data-panel="sources">Wissen</button><button data-panel="tasks">Aufträge</button>
+    <button data-panel="tools">Werkzeuge</button><button data-panel="scripts">Python-Skills</button>
+    <button data-panel="rules">Automatik</button>
+  </nav>
+  <div id="deskMessage" role="status"></div>
+  <section id="sources">
+    <h2>Projektwissen</h2>
+    <p id="folder"></p><small>PDF, DOCX, XLSX, HTML und Text bis 8 MiB je Datei. Importiere nur zulässige Projektdaten. Dateien im Ordner bleiben bei einer Löschung des Index erhalten.</small>
+    <div class="row"><button id="indexToggle"></button><button id="scan">Jetzt einlesen</button><button id="rescan">Fehler erneut prüfen</button></div>
+    <details><summary id="docCount">Quellen</summary><div id="docList"></div>
+      <div class="row"><select id="sharedNote" aria-label="Notiz auswählen"></select><button id="includeNote">Notiz einbeziehen</button></div>
+    </details>
+    <label>Frage oder Begriff<input id="localTerm" maxlength="850" placeholder="Welche Komponenten verwendet Projekt Atlas?"></label>
+    <div class="row"><button class="primary" id="askLocal">Mit Belegen antworten</button><button id="findLocal">Fundstellen und Wissensgraph</button></div>
+    <article id="evidence"></article>
+  </section>
+  <section id="tasks" hidden>
+    <h2>Auftrag planen und ausführen</h2>
+    <small>Lokale Teilfragen mit Abhängigkeiten und Ergebnisprüfung. Der Verlauf wird im Projekt gespeichert. Dateien bleiben bis zur Freigabe unverändert.</small>
+    <label>Ziel<textarea id="goal" rows="3" maxlength="900" placeholder="Vergleiche die Varianten und erstelle dann eine Prüfliste."></textarea></label>
+    <label>Erforderliche Begriffe im Ergebnis, optional<input id="criterion" maxlength="180" placeholder="Kosten, Risiken"></label>
+    <label class="toggle"><input id="grounded" type="checkbox">Projektquellen als Belege verlangen</label>
+    <details><summary>Werkzeug vor der Analyse ausführen</summary>
+      <label>Datei<select id="taskPath"></select></label>
+      <label>Anwendung<select id="taskApp"></select></label>
+      <label>Freigegebener Python-Skill<select id="taskProgram"></select></label>
+    </details>
+    <div class="row"><button id="runGoal" class="primary">Auftrag starten</button></div>
+    <div id="planList"></div><article id="planDetail"></article>
+  </section>
+  <section id="tools" hidden>
+    <h2>Dateien und Anwendungen</h2>
+    <label>Projektdatei<select id="toolPath"></select></label>
+    <div class="row"><select id="toolApp" aria-label="Anwendung"></select><input id="toolTerm" maxlength="100" placeholder="Suchbegriff in HTML" aria-label="Suchbegriff in HTML"></div>
+    <div class="row"><button id="runTool" class="primary">Öffnen und verarbeiten</button><button id="stopTool">Abbrechen</button><button id="screen">Bildschirm einmalig lesen</button></div>
+    <small>Chromium durchsucht eine passive lokale Leseansicht. Die Bildschirmfreigabe endet nach einem Bild. Die Texterkennung läuft lokal.</small>
+    <div id="localLinks"></div>
+    <label>Text oder Ergebnis<textarea id="editor" rows="8" maxlength="128000" spellcheck="false"></textarea></label>
+    <div class="row"><button id="situation">Situation einschätzen</button><button id="clearEditor">Leeren</button></div>
+    <p id="advice"></p>
+    <label>Ziel relativ zum Projektordner<input id="targetFile" maxlength="400" placeholder="Berichte/Ergebnis.md"></label>
+    <div class="row"><button id="saveFile">Speichern prüfen</button><button id="patchFile">Git-Patch erstellen</button></div>
+    <small>Schreibformate sind TXT, MD, JSON, CSV und PATCH. Für einen Patch den ursprünglichen Dateinamen wählen.</small>
+    <details><summary>GitHub</summary><p id="githubStatus"></p>
+      <label>Pfad zum Lesen oder Exportname<input id="githubPath" maxlength="400" placeholder="README.md"></label>
+      <div class="row"><button id="ghRead">Extern lesen</button><button id="ghWrite">Export auf neuen Branch prüfen</button></div>
+    </details>
+  </section>
+  <section id="scripts" hidden>
+    <h2>Ausführbare Skills</h2>
+    <small>JARVIS erzeugt aus geprüften Bausteinen Python-Code für Text. Kein Dateizugriff, kein Netzwerk. Eigene Beispiele bleiben im Projekt.</small>
+    <label>Name für neue oder verbesserte Version<input id="programName" maxlength="48" placeholder="Liste aufräumen"></label>
+    <label>Was soll der Skill tun?<input id="programGoal" maxlength="500" placeholder="Leerzeilen entfernen, Duplikate entfernen und alphabetisch sortieren"></label>
+    <label>Testeingabe<textarea id="sample" maxlength="3000" rows="2"></textarea></label>
+    <label>Erwartete Ausgabe, optional<textarea id="expected" maxlength="3000" rows="2"></textarea></label>
+    <div class="row"><button id="design" class="primary">Entwickeln und testen</button></div>
+    <div id="catalog"></div>
+    <label>Text für den aktiven Skill<textarea id="programInput" maxlength="40000" rows="4"></textarea></label>
+    <pre id="programResult"></pre>
+  </section>
+  <section id="rules" hidden>
+    <h2>Hinweise und Zeitpläne</h2>
+    <small>Regeln laufen lokal, auch bei geschlossenem Tab. Hinweise erscheinen nach der Anmeldung. Es gibt keine automatische Veröffentlichung oder Dateifreigabe.</small>
+    <div id="tips"></div><div id="inbox"></div>
+    <div class="row"><button id="markSeen">Als gelesen markieren</button><button id="clearAlerts">Hinweise löschen</button></div>
+    <details><summary>Neue Regel</summary>
+      <label>Auslöser<select id="event"><option value="">Zeitpunkt</option><option>Dateiänderung</option><option>Dienst ausgefallen</option><option>Auftrag beendet</option></select></label>
+      <label>Lokale Zeit<input type="datetime-local" id="startAt"></label>
+      <label>Intervall<select id="period"><option value="0">Einmalig</option><option value="300">5 Minuten</option><option value="3600">Stündlich</option><option value="86400">24 Stunden</option><option value="604800">7 Tage</option></select></label>
+      <label>Aufgabe<select id="timerKind"><option>Hinweis</option><option>Analyse</option><option>Projektfrage</option><option>Python</option></select></label>
+      <label>Python-Version<select id="timerVersion"></select></label>
+      <label>Hinweis, Ziel oder Testtext<textarea id="timerBody" maxlength="700" rows="3"></textarea></label>
+      <button id="addTimer" class="primary">Regel prüfen</button>
+    </details>
+    <div id="timerList"></div>
+    <details><summary>Letzte Aktionen</summary><div id="audit"></div></details>
   </section>
 </dialog>
 <dialog id="confirm"><h2 id="confirmTitle"></h2><p id="preview"></p><form method="dialog" class="bar"><button value="no">Zurück</button><button value="yes" class="primary">Bestätigen</button></form></dialog>
