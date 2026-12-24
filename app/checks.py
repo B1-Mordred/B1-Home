@@ -65,11 +65,18 @@ async def run(quick=False):
             import audioop
             with wave.open(io.BytesIO(wav)) as src:
                 raw,_ = audioop.ratecv(src.readframes(src.getnframes()),2,1,src.getframerate(),16000,None)
-            text = json.loads(await post("audio/stt",data=raw))["text"]
+            await post("audio/acquire",data=b"")
+            try:
+                wake = json.loads(await post("audio/wake",data=bytes(2560*10)))
+                if wake.get("awake") is not False:
+                    raise ValueError("Wake")
+                text = json.loads(await post("audio/stt",data=raw))["text"]
+            finally:
+                await post("audio/release",data=b"")
             match = SequenceMatcher(None, phrase.casefold(), text.casefold()).ratio()
             if match < .55:
                 raise ValueError("STT")
-            return {"tts_s":round(latency,3),"similarity":round(match,2)}
+            return {"tts_s":round(latency,3),"similarity":round(match,2),"silent_wake":False}
 
         async def tool():
             async with http.get(HERMES+"/v1/toolsets",headers=auth(key("hermes"))) as r:
@@ -91,7 +98,7 @@ async def run(quick=False):
             before = await tool_count()
             times = await chat("Rufe das verfügbare Werkzeug b1_status genau einmal auf und nenne die gemeldete Phase.", "analysis")
             if await tool_count() <= before:
-                raise RuntimeError("Kein Werkzeugergebnis am Router")
+                raise RuntimeError("Kein B1-Status am Router")
             return times
 
         async def speed():

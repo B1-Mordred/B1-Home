@@ -2,6 +2,7 @@
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import sys
@@ -88,7 +89,9 @@ def prepare(group):
     root = ROOT / group
     root.mkdir(exist_ok=True)
     lock = ROOT / (group + ".sha256.json")
-    pins = json.loads(lock.read_text()) if lock.exists() else {}
+    pins = {}
+    if not all(re.fullmatch(r"[a-f0-9]{64}", item.get("sha256","")) for item in items.values()):
+        raise ValueError("Prüfsumme fehlt")
     total = sum(i.get("bytes", 0) for i in items.values())
     free = shutil.disk_usage(root).free
     need = sum(max(0, i.get("bytes", 0) - sum(p.stat().st_size for p in (root/k, root/(k+".part"))
@@ -104,8 +107,6 @@ def prepare(group):
                       free=shutil.disk_usage(root).free, files=index)
         store(STATE, status)
     for index, (name, spec) in enumerate(items.items()):
-        if not spec.get("sha256") and name in pins:
-            spec["sha256"] = pins[name]
         dest = root / name
         print(f"[{index+1}/{len(items)}] {name}", flush=True)
         for attempt in range(3):

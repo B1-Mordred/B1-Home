@@ -15,10 +15,6 @@ failed=0
 dc up -d --no-build --wait --wait-timeout 90 engine-test router web entry
 curl --fail --max-time 10 -s http://127.0.0.1:8787/ | grep -q JARVIS
 dc run -T --rm --no-deps fetch voice && dc up -d --no-build --wait --wait-timeout 180 voice || failed=1
-# Only the checksums of public model files. Never show private state or environment.
-if test -f .local/assets/voice.sha256.json; then
-  python3 -m json.tool .local/assets/voice.sha256.json
-fi
 dc up -d --wait --wait-timeout 200 hermes || failed=1
 dc run -T --rm --no-deps check app.checks || failed=1
 dc logs --tail 8 engine-test

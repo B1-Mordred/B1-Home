@@ -11,6 +11,12 @@ async def reply(req):
     names=[t["function"]["name"] for t in data.get("tools",[])]
     print("B1 test inference: tools",names,"stream",data.get("stream"),flush=True)
     ready=any(m["role"]=="tool" for m in data["messages"])
+    if ready:
+        verified=any(m.get("tool_call_id")=="call_b1" and "stage" in str(m.get("content")) and "cpu" in str(m.get("content"))
+                     for m in data["messages"] if m["role"]=="tool")
+        print("B1 test inference: actual status in tool response",verified,flush=True)
+        if not verified:
+            return web.json_response({"error":{"message":"No B1 status"}},status=422)
     tool=next((x for x in names if x.endswith("b1_status")),None)
     msg={"role":"assistant","content":"Status geprüft."}
     reason="stop"

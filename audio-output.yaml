@@ -1,0 +1,5 @@
+# Add the second control device only for separate input and output cards.
+services:
+  listener:
+    devices:
+      - "/dev/snd/controlC${B1_PLAYBACK_CARD:-1}:/dev/snd/controlC${B1_PLAYBACK_CARD:-1}:rw"

@@ -13,5 +13,8 @@ services:
       B1_AUDIO_INPUT: "${B1_AUDIO_INPUT:-plughw:0,0}"
       B1_AUDIO_OUTPUT: "${B1_AUDIO_OUTPUT:-plughw:0,0}"
     volumes: [./.local/keys/device:/run/b1/device:ro]
-    devices: ["/dev/snd:/dev/snd"]
+    devices:
+      - "/dev/snd/controlC${B1_CAPTURE_CARD:-0}:/dev/snd/controlC${B1_CAPTURE_CARD:-0}:rw"
+      - "/dev/snd/pcmC${B1_CAPTURE_CARD:-0}D${B1_CAPTURE_DEVICE:-0}c:/dev/snd/pcmC${B1_CAPTURE_CARD:-0}D${B1_CAPTURE_DEVICE:-0}c:rw"
+      - "/dev/snd/pcmC${B1_PLAYBACK_CARD:-0}D${B1_PLAYBACK_DEVICE:-0}p:/dev/snd/pcmC${B1_PLAYBACK_CARD:-0}D${B1_PLAYBACK_DEVICE:-0}p:rw"
     tmpfs: ["/tmp:size=32m,mode=1777,noexec,nosuid,nodev"]

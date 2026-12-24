@@ -36,7 +36,7 @@ Für den optionalen [Brave-Suchanbieter](https://api-dashboard.search.brave.com/
 
 ## Modellzugang
 
-Standard ist das [B1 AI Hub Chat-Protokoll](https://github.com/B1-Mordred/localAIcentre/blob/05ae0e9161849b91e2f6357bbf144781ad6376a0/docs/api.md). Der interne Router unterstützt `GET /v1/models` und `POST /v1/chat/completions` unter `http://router:8080` mit Bearer-Authentifizierung, JSON und SSE. Er ist kein Modell-Downloadserver. Die lokale Oberfläche nutzt `chat-default` und Hermes `chat-quality`. Der Router liest die Modell-ID von Strata aus. Wenn mehrere IDs angeboten werden, muss `B1_STRATA_ID` die richtige ID auswählen. Die zwei zugelassenen Hermes-Werkzeuge heißen `mcp__b1__b1_status` und `mcp__b1__b1_help`.
+Standard ist das [B1 AI Hub Chat-Protokoll](https://github.com/B1-Mordred/localAIcentre/blob/05ae0e9161849b91e2f6357bbf144781ad6376a0/docs/api.md). Der interne Router unterstützt `GET /v1/models` und `POST /v1/chat/completions` unter `http://router:8080` mit Bearer-Authentifizierung, JSON und SSE. Er ist kein Modell-Downloadserver. Die lokale Oberfläche nutzt `chat-default` und Hermes `chat-quality`. Der Router liest die Modell-ID von Strata aus. Wenn mehrere IDs angeboten werden, muss `B1_STRATA_ID` die richtige ID auswählen. Die allgemeine Werkzeugsuche von Hermes ist deaktiviert. Der Router prüft auch die vom Modell vorgeschlagenen Aufrufe einschließlich zusammengesetzter Streaming-Fragmente. Die zwei zugelassenen Hermes-Werkzeuge heißen `mcp__b1__b1_status` und `mcp__b1__b1_help`.
 
 **Externe KI bleibt bei der Ersteinrichtung aus.** Nur für eine spätere, bewusste Umschaltung der Analyse gelten die folgenden Schritte.
 

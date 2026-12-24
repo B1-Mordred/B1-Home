@@ -49,6 +49,49 @@ def tool_ok(item):
     return isinstance(item, dict) and bool(SAFE_TOOL.fullmatch(item.get("function", {}).get("name", "")))
 
 
+class ToolGate:
+    """Hold tool deltas until they form complete, allowed, parameterless calls."""
+    def __init__(self, payload):
+        self.allowed = {t["function"]["name"] for t in payload.get("tools") or [] if tool_ok(t)}
+        if payload.get("tool_choice") == "none":
+            self.allowed.clear()
+        self.pending = {}
+        self.buffer = []
+        self.size = 0
+
+    def inspect(self, packet):
+        for choice in packet.get("choices", []):
+            value = choice.get("delta") or choice.get("message") or {}
+            if value.get("function_call"):
+                raise ValueError()
+            for index, call in enumerate(value.get("tool_calls") or []):
+                if not self.allowed or call.get("type") not in (None,"function"):
+                    raise ValueError()
+                slot = choice.get("index",0), call.get("index",index)
+                entry = self.pending.setdefault(slot, ["",""])
+                fn = call.get("function") or {}
+                entry[0] += fn.get("name") or ""
+                entry[1] += fn.get("arguments") or ""
+                if len(self.pending)>2 or len(entry[0])>64 or len(entry[1])>256:
+                    raise ValueError()
+
+    def hold(self, packet, size):
+        self.inspect(packet)
+        if not self.pending:
+            return False
+        self.size += size
+        if self.size > 65536 or len(self.buffer) >= 512:
+            raise ValueError()
+        self.buffer.append(packet)
+        return True
+
+    def validated(self):
+        for name, args in self.pending.values():
+            if name not in self.allowed or json.loads(args.strip() or "{}") != {}:
+                raise ValueError()
+        return self.buffer
+
+
 class Router:
     def __init__(self, adapter=False):
         self.adapter = adapter
@@ -164,15 +207,23 @@ class Router:
             if not result:
                 return fail(503, "Angefordertes Modell nicht bereit.")
             url, token, model, _ = result
-            if role == "hermes" and payload["messages"][-1].get("role") == "tool":
+            last = payload["messages"][-1]
+            if (role == "hermes" and last.get("role") == "tool" and last.get("tool_call_id")
+                    and "stage" in str(last.get("content"))):
                 self.tool_returns += 1
             data = translate(payload, model, self.adapter and self.profile == "b1-hub")
+            gate = ToolGate(payload)
             async with self.http.post(url + "/chat/completions", headers=auth(token), json=data,
                                       ssl=self.ssl, allow_redirects=False, timeout=self.timeout) as src:
                 if src.status != 200:
                     return fail(src.status if 400 <= src.status < 600 else 502, "Inferenz abgewiesen.")
                 if not data.get("stream"):
                     body = await src.json(content_type=None)
+                    try:
+                        gate.inspect(body)
+                        gate.validated()
+                    except (ValueError,TypeError,AttributeError):
+                        return fail(502, "Werkzeugaufruf nicht zulässig.")
                     body["model"] = alias
                     return web.json_response(body)
                 if src.content_type != "text/event-stream":
@@ -182,14 +233,17 @@ class Router:
                 try:
                     async for raw in events(src.content):
                         if raw == b"[DONE]":
+                            for checked in gate.validated():
+                                await send(out, checked)
                             await send(out, raw)
                             return out
                         packet = json.loads(raw)
                         if "error" in packet:
                             break
                         packet["model"] = alias
-                        await send(out, packet)
-                except (ValueError, aiohttp.ClientError, TimeoutError):
+                        if not gate.hold(packet,len(raw)):
+                            await send(out, packet)
+                except (ValueError, TypeError, AttributeError, aiohttp.ClientError, TimeoutError):
                     pass
                 await send(out, {"error": {"message": "Stream abgebrochen."}})
                 await send(out, b"[DONE]")

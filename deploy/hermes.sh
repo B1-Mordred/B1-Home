@@ -20,6 +20,8 @@ spec = {
     "auxiliary":{"transient_retries":0},
     "memory":{"memory_enabled":False,"user_profile_enabled":False},
     "telemetry":{"enabled":False}, "fallback_providers":[],
+    # Expose exactly the two MCP schemas directly, without a generic tool_call bridge.
+    "tools":{"tool_search":{"enabled":"off","defer":[]}},
     "platform_toolsets":{"api_server":["b1"], "cli":[]},
     "mcp_servers":{"b1":{"protocol":"handshake","enabled":True,"command":"/opt/hermes/.venv/bin/python","args":["-IB","/b1/status_mcp.py"]}},
     "gateway":{"platforms":{"api_server":{"tool_progress_events":False}}},

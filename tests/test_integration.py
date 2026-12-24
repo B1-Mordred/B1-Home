@@ -298,3 +298,47 @@ class Integration(unittest.IsolatedAsyncioTestCase):
         self.front.research_enabled=False
         self.assertEqual((await self.post("chat",prompt="/web Test")).status,403)
         self.assertEqual(len(seen),1)
+
+    async def test_hub_on_isolated_peer(self):
+        received=[]
+        async def handler(request):
+            self.assertEqual(request.headers["Authorization"],auth(secret("remote-token"))["Authorization"])
+            self.assertNotIn("X-B1-Agent-Conversation",request.headers)
+            if request.method=="GET":
+                return web.json_response({"data":[{"id":"my-hub-model","max_model_len":65536}]})
+            received.append(await request.json())
+            return web.json_response({"choices":[{"message":{"content":"Test"}}]})
+        peer=web.Application()
+        peer.router.add_get("/v1/models",handler)
+        peer.router.add_post("/v1/chat/completions",handler)
+        service=await self.listen(peer)
+        with patch.dict(os.environ,{"B1_ENDPOINT_MODE":"remote","B1_ALLOW_REMOTE":"true",
+                                  "B1_REMOTE_URL":"https://test.invalid/v1","B1_AGENT_MODEL":"my-hub-model"}):
+            adapter=router.Router(adapter=True)
+        adapter.url=str(service.make_url("/v1"))
+        adapter.ssl=None  # in-process loopback peer only
+        site=await self.listen(adapter.app())
+        client=TestClient(site,headers=auth(secret("link")))
+        self.addAsyncCleanup(client.close)
+        result=await client.get("/v1/models")
+        self.assertEqual((await result.json())["data"][0]["id"],"chat-quality")
+        payload={"model":"chat-quality","messages":[{"role":"user","content":"Test"}]}
+        res=await client.post("/v1/chat/completions",json=payload)
+        self.assertEqual((await res.json())["model"],"chat-quality")
+        self.assertEqual(received,[{**payload,"model":"my-hub-model","b1_tools":[]}])
+
+    def test_fragmented_tool_gate(self):
+        allowed={"type":"function","function":{"name":"mcp__b1__b1_status"}}
+        def chunk(name,args):
+            return {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"name":name,"arguments":args}}]}}]}
+        gate=router.ToolGate({"tools":[allowed]})
+        self.assertTrue(gate.hold(chunk("mcp__b1__","{"),55))
+        self.assertTrue(gate.hold(chunk("b1_status","}"),55))
+        self.assertEqual(len(gate.validated()),2)
+        for name,args in [("web_search","{}"),("terminal","{}"),("mcp__b1__b1_status",'{"x":"x"}')]:
+            gate=router.ToolGate({"tools":[allowed]})
+            self.assertTrue(gate.hold(chunk(name,args),100))
+            with self.assertRaises(ValueError):
+                gate.validated()
+        with self.assertRaises(ValueError):
+            router.ToolGate({}).hold(chunk("mcp__b1__b1_status","{}"),20)

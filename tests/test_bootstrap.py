@@ -106,6 +106,11 @@ class BootstrapTests(unittest.TestCase):
             self.assertRegex(obj["sha256"], r"^[0-9a-f]{64}$")
             self.assertRegex(obj["revision"], r"^[0-9a-f]{40}$")
 
+    def test_voice_pins(self):
+        for row in json.loads((ROOT / "config" / "voice.json").read_text()).values():
+            self.assertRegex(row["sha256"], r"^[0-9a-f]{64}$")
+            self.assertTrue(row["url"].startswith("https://"))
+
     def test_setup_chat_has_no_published_ports(self):
         compose = (ROOT / "compose.yaml").read_text()
         self.assertNotIn("docker.sock", compose)
