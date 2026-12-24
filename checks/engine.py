@@ -12,8 +12,18 @@ async def reply(req):
     print("B1 test inference: tools",names,"stream",data.get("stream"),flush=True)
     ready=any(m["role"]=="tool" for m in data["messages"])
     if ready:
-        verified=any(m.get("tool_call_id")=="call_b1" and "stage" in str(m.get("content")) and "cpu" in str(m.get("content"))
-                     for m in data["messages"] if m["role"]=="tool")
+        # The real downloader has replaced the initial CPU marker with the voice phase.
+        # Correlate with the assistant's actual call ID (some clients normalize IDs).
+        ids = {call["id"] for m in data["messages"] if m["role"]=="assistant"
+               for call in m.get("tool_calls") or []
+               if call.get("function",{}).get("name")=="mcp__b1__b1_status"}
+        results = [m for m in data["messages"] if m["role"]=="tool"]
+        verified = any(m.get("tool_call_id") in ids and "stage" in str(m.get("content"))
+                       and "voice" in str(m.get("content")) for m in results)
+        if not verified:
+            print("Status fields", [(m.get("tool_call_id") in ids, "stage" in str(m.get("content")),
+                                     "voice" in str(m.get("content")), "error" in str(m.get("content")).lower())
+                                     for m in results],flush=True)
         print("B1 test inference: actual status in tool response",verified,flush=True)
         if not verified:
             return web.json_response({"error":{"message":"No B1 status"}},status=422)
