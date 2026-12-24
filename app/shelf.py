@@ -113,11 +113,13 @@ class Shelf:
           WHERE d.project=? GROUP BY d.id ORDER BY d.name LIMIT 500""",(p,))]
 
     async def scan(self,p,limit=20):
+        def allowed():
+            return bool(self.db.execute("SELECT can_index(?)",(p,)).fetchone()[0])
         epoch=self.epoch(p)
         if not epoch:
             return []
         inventory=await asyncio.to_thread(self.files.files,p)
-        if epoch!=self.epoch(p):
+        if not allowed() or epoch!=self.epoch(p):
             return []
         known={r[0]:r[1] for r in self.db.execute(
                "SELECT name,stamp FROM docs WHERE project=? AND stamp<>'note'",(p,))}
@@ -128,7 +130,7 @@ class Shelf:
             self.db.executemany("DELETE FROM docs WHERE project=? AND name=?",[(p,n) for n in changes])
         todo=[n for n in inventory if known.get(n)!=inventory[n]]
         for name in todo[:limit]:
-            if epoch!=self.epoch(p):
+            if not allowed() or epoch!=self.epoch(p):
                 break
             sha=""
             try:
@@ -137,11 +139,11 @@ class Shelf:
                 ext=check(name)[1:]
                 op=ext if ext in ("docx","xlsx","pdf","html","htm") else "text"
                 parsed=await application(op,raw)
-                if self.epoch(p)!=epoch:
+                if not allowed() or self.epoch(p)!=epoch:
                     break
                 self.add(p,name,inventory[name],sha,parsed["parts"])
             except (OSError,ValueError,TypeError,KeyError,aiohttp.ClientError,TimeoutError):
-                if self.epoch(p)==epoch:
+                if allowed() and self.epoch(p)==epoch:
                     with self.db:
                         self.db.execute("""INSERT OR IGNORE INTO docs(project,name,stamp,hash,state)
                              VALUES(?,?,?,?,?)""",(p,name,inventory[name],sha,"Fehler beim Einlesen"))
@@ -150,12 +152,12 @@ class Shelf:
         return changes
 
     async def embed_batch(self):
-        rows=self.db.execute("SELECT id,body FROM parts WHERE vector IS NULL ORDER BY id LIMIT 8").fetchall()
+        rows=self.db.execute("SELECT t.id,t.body FROM parts t JOIN docs d ON d.id=t.doc WHERE t.vector IS NULL AND can_index(d.project) ORDER BY t.id LIMIT 8").fetchall()
         if rows:
             blob=await knowledge.embed([r[1] for r in rows],"passage")
             vs=memory.decode_vectors(blob,len(rows))
             with self.db:
-                self.db.executemany("UPDATE parts SET vector=? WHERE id=?",
+                self.db.executemany("UPDATE parts SET vector=? WHERE id=? AND doc IN (SELECT id FROM docs WHERE can_index(project))",
                                     [(v.tobytes(),row[0]) for v,row in zip(vs,rows)])
 
     def graph(self,p,term=""):

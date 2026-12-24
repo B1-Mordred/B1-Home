@@ -158,3 +158,14 @@ class Workspace:
         if self.read(scope, path) != blob:
             raise OSError("Schreibkontrolle fehlgeschlagen")
         return digest(blob)
+
+    def undo(self,scope,path,expected):
+        check(path)
+        if not re.fullmatch(r"Ergebnisse/Auftrag-[0-9]+-[a-f0-9]{16}\.(md|xlsx)",path):
+            raise ValueError()
+        folder,name=path.split("/")
+        with self.directory(scope,[folder]) as fd:
+            if digest(source_bytes(fd,name))!=expected:
+                raise ValueError("Ausgabe inzwischen geändert")
+            os.unlink(name,dir_fd=fd)
+            os.fsync(fd)

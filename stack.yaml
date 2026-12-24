@@ -56,6 +56,16 @@ services:
       <<: [*routing, *memory]
       B1_PORT: "${B1_PORT:-8787}"
       B1_WEB_ENABLED: "${B1_WEB_ENABLED:-true}"
+      B1_GPU_IDLE_SECONDS: "${B1_GPU_IDLE_SECONDS:-900}"
+      B1_BATTERY_SAVER: "${B1_BATTERY_SAVER:-true}"
+      B1_AUTO_BENCH: "${B1_AUTO_BENCH:-true}"
+      B1_BENCH_PROFILE: "${B1_BENCH_PROFILE:-default}"
+      B1_FAST_THREADS: "${B1_FAST_THREADS:-4}"
+      B1_STRATA_IMAGE: "${B1_STRATA_IMAGE:-}"
+      B1_STRATA_ID: "${B1_STRATA_ID:-}"
+      B1_VRAM_RESERVE: "${B1_VRAM_RESERVE:-1024}"
+      B1_KV: "${B1_KV:-int8}"
+      B1_AUTONOMY_MAX: "${B1_AUTONOMY_MAX:-4}"
       B1_WORKBENCH_ENABLED: "${B1_WORKBENCH_ENABLED:-true}"
       B1_FILE_WRITES: "${B1_FILE_WRITES:-true}"
       B1_PYTHON_ENABLED: "${B1_PYTHON_ENABLED:-true}"
@@ -67,6 +77,7 @@ services:
     volumes:
       - ./.local/keys/research:/run/b1/research:ro
       - ./.local/socket:/socket
+      - ./.local/meter:/meter:ro
       - ./.local/state:/state
       - ./.local/vault/master:/run/b1/master:ro
       - ./.local/workspace:/work
@@ -174,6 +185,8 @@ services:
     group_add: ["65532"]
     networks: [private, core, brain, agents]
     volumes:
+      - ./.local/demand:/demand
+      - ./.local/meter:/meter:ro
       - credentials:/cpu:ro
       - ./.local/keys/router-ui:/run/b1/router-ui:ro
       - ./.local/keys/router-agent:/run/b1/router-agent:ro
@@ -221,11 +234,20 @@ services:
     profiles: [gpu]
     user: "${B1_UID:-1000}:${B1_GID:-1000}"
     restart: "on-failure:2"
-    stop_grace_period: 60s
+    stop_grace_period: 120s
+    entrypoint: ["/usr/bin/tini","--","/opt/strata/terminal/python/bin/python3","-IB","/gpu_idle.py"]
+    healthcheck:
+      test: ["CMD", "/opt/strata/terminal/python/bin/python3","-IB","/gpu_idle.py","check"]
+      interval: 20s
+      timeout: 10s
+      start_period: 2h
+      retries: 5
     logging: {driver: "none"}
     security_opt: ["no-new-privileges:true"]
     networks: [brain]
     environment:
+      B1_GPU_IDLE_SECONDS: "${B1_GPU_IDLE_SECONDS:-900}"
+      B1_BATTERY_SAVER: "${B1_BATTERY_SAVER:-true}"
       FAMILY: qwen4-35b-a3b
       MODEL: GSQ-RCO-IQ3_XXS
       MODEL_PATH: /models
@@ -240,6 +262,9 @@ services:
       API_KEY_FILE: /run/b1/strata
     volumes:
       - ./.local/keys/strata:/run/b1/strata:ro
+      - ./deploy/gpu_idle.py:/gpu_idle.py:ro
+      - ./.local/demand:/demand:ro
+      - ./.local/meter:/meter
       - ./.local/strata:/data
       - ./.local/assets/gpu:/models:ro
     deploy:

@@ -1,5 +1,6 @@
 """Read public search results. No LLM, agents, browser, file tools or conversation state."""
 import asyncio
+import base64
 import collections
 from html.parser import HTMLParser
 import ipaddress
@@ -81,32 +82,40 @@ class PublicDNS(aiohttp.abc.AbstractResolver):
         await self.resolver.close()
 
 
-async def download(http, url, kind="page", token=""):
+async def download(http, url, kind="page", token="", host=None):
     allowed = {"page":{"text/html","application/xhtml+xml","text/plain"},
                "json":{"application/json"}, "html":{"text/html"}}
+    allowed["report"]=allowed["page"]|{"application/pdf"}
     # API credentials never accompany web results or a redirect.
     headers = {}
     if token:
         if not url.startswith(BRAVE + "?") or kind != "json":
             raise ValueError()
         headers["X-Subscription-Token"] = token
-    for _ in range(3 if kind == "page" else 1):
+    for _ in range(3 if kind in ("page","report") else 1):
         url = target(url)
+        if host and urlsplit(url).hostname!=host:
+            raise ValueError()
         async with http.get(url, headers=headers, allow_redirects=False) as r:
-            if kind == "page" and r.status in (301,302,303,307,308):
+            if kind in ("page","report") and r.status in (301,302,303,307,308):
                 url = urljoin(url, r.headers["Location"])
                 continue
+            pdf=kind=="report" and r.content_type=="application/pdf"
             if (r.status != 200 or r.content_type not in allowed[kind]
-                    or "attachment" in r.headers.get("Content-Disposition","").lower()
+                    or not pdf and "attachment" in r.headers.get("Content-Disposition","").lower()
                     or r.headers.get("Content-Encoding","identity").lower() != "identity"):
                 raise ValueError()
             buf = bytearray()
             async for chunk in r.content.iter_chunked(16384):
-                if len(buf) + len(chunk) > LIMIT:
-                    if kind != "page":
+                if len(buf) + len(chunk) > (3*1024**2 if pdf else LIMIT):
+                    if pdf or kind not in ("page","report"):
                         raise ValueError()
                     break
                 buf.extend(chunk)
+            if pdf:
+                if not buf.startswith(b"%PDF-"):
+                    raise ValueError()
+                return url,base64.b64encode(buf).decode("ascii"),r.content_type
             return url, buf.decode("utf-8", "replace"), r.content_type
     raise ValueError()
 
@@ -253,6 +262,76 @@ async def retrieve(http, term, token):
     return {"provider":provider,"sources":[h for h in hits if h]}
 
 
+class References(Extract):
+    def __init__(self,url):
+        super().__init__()
+        self.url=url
+        self.links=[]
+
+    def handle_starttag(self,tag,attrs):
+        super().handle_starttag(tag,attrs)
+        if tag!="a" or self.blocked or len(self.links)>=2:
+            return
+        try:
+            dest=target(urljoin(self.url,dict(attrs).get("href") or ""))
+            u=urlsplit(dest)
+            if (not u.query and u.hostname==urlsplit(self.url).hostname and dest!=self.url and
+                re.fullmatch(r"/[A-Za-z0-9._/-]{1,250}",u.path) and ".." not in u.path and
+                re.search(r"(?i)(?:datasheet|datenblatt|specification|release-notes|changelog|\.pdf$)",u.path)):
+                self.links.append(dest)
+        except (ValueError,TypeError):
+            pass
+
+
+async def explore(http,term,token):
+    # Only owner text plus fixed suffixes. No query can come from documents or a model.
+    terms=[term]+[term+" "+s for s in ("Datenblatt Hersteller","Preis Version release") if len(term)+len(s)<240]
+    candidates={}
+    for phrase in terms:
+        try:
+            provider,hits=await discover(http,query(phrase),token)
+        except WEB_ERRORS:
+            continue
+        selected=0
+        for url,title in hits:
+            try:
+                url=target(url)
+                title=visible(title,125)
+                if title and url not in candidates:
+                    candidates[url]=(title,provider)
+                    selected+=1
+                if selected>=2:
+                    break
+            except WEB_ERRORS:
+                continue
+    sources={}
+    links={}
+    async def read(url,name,provider,host=None):
+        try:
+            final,raw,typ=await download(http,url,"report",host=host)
+            if final in sources:
+                return
+            row={"title":name,"url":final,"provider":provider}
+            if typ=="application/pdf":
+                if sum("pdf" in r for r in sources.values())<2:
+                    sources[final]=dict(row,pdf=raw)
+                return
+            excerpt=passage(raw,typ,term)
+            if excerpt:
+                sources[final]=dict(row,excerpt=excerpt)
+            if not host and typ!="text/plain":
+                parser=References(final)
+                parser.feed(raw)
+                for link in parser.links:
+                    if link not in candidates:
+                        links[link]=(name,provider,urlsplit(final).hostname)
+        except WEB_ERRORS:
+            return
+    await asyncio.gather(*(read(u,*a) for u,a in candidates.items()))
+    await asyncio.gather(*(read(u,*a) for u,a in list(links.items())[:2]))
+    return {"sources":list(sources.values()),"queries":terms}
+
+
 class Search:
     def __init__(self):
         self.secret = key("research")
@@ -270,18 +349,22 @@ class Search:
         now = time.monotonic()
         while self.attempts and self.attempts[0] < now-60:
             self.attempts.popleft()
-        if self.running or len(self.attempts) >= 12:
+        deep=req.path=="/report"
+        cost=3 if deep else 1
+        if self.running or len(self.attempts)+cost>12:
             return fail(429,"Bitte kurz warten.")
-        self.attempts.append(now)
+        self.attempts.extend([now]*cost)
         self.running = True
         dns = PublicDNS()
         try:
-            async with asyncio.timeout(24), aiohttp.ClientSession(
+            async with asyncio.timeout(45 if deep else 24), aiohttp.ClientSession(
                     connector=aiohttp.TCPConnector(resolver=dns, family=socket.AF_INET,
                         use_dns_cache=False, force_close=True, limit=4),
                     timeout=aiohttp.ClientTimeout(total=7,connect=4),
                     headers={"Accept-Encoding":"identity", "User-Agent":"B1-Home/1.0 (+https://github.com/B1-Mordred/B1-Home)"},
                     cookie_jar=aiohttp.DummyCookieJar(), trust_env=False, auto_decompress=False) as http:
+                if deep:
+                    return web.json_response(await explore(http,term,self.token))
                 return web.json_response(await retrieve(http,term,self.token))
         except WEB_ERRORS:
             return fail(503,"Keine Webquelle erreichbar.")
@@ -292,6 +375,7 @@ class Search:
     def app(self):
         app = web.Application(middlewares=[errors],client_max_size=4096)
         app.router.add_post("/search",self.find)
+        app.router.add_post("/report",self.find)
         async def health(_):
             return web.json_response({"ok":True})
         app.router.add_get("/health",health)

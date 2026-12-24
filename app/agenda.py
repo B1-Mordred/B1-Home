@@ -20,6 +20,7 @@ class Agenda:
     def __init__(self,db,planner):
         self.db=db
         self.planner=planner
+        self.policy=None
         self.db.executescript(SCHEMA)
 
     def log(self,p,action,outcome="OK"):
@@ -52,6 +53,8 @@ class Agenda:
             raise ValueError()
         if event=="Dateiänderung" and not self.planner.shelf.epoch(p):
             raise ValueError("Ordner nicht freigegeben")
+        if kind=="Python":
+            programs.authorize(self.db,p,program,"timers")
         if kind=="Python" and programs.get(self.db,p,program)["status"]!="aktiv":
             raise ValueError()
         return (kind,body,period,0 if event else due,event,program if kind=="Python" else None)
@@ -63,6 +66,8 @@ class Agenda:
 
     def event(self,p,event,now=None):
         now=now or int(time.time())
+        if self.policy and self.policy.limit(p,"rules")<2:
+            return
         with self.db:
             self.db.execute("""UPDATE timers SET due=? WHERE project=? AND event=? AND enabled=1
                   AND due=0 AND ?-last>=60""",(now,p,event,now))
@@ -73,6 +78,9 @@ class Agenda:
                              (now,)).fetchall()
         for row in rows:
             p,kind,body=row["project"],row["kind"],row["body"]
+            tool={"Analyse":"plan","Projektfrage":"plan","Python":"python"}.get(kind,"rules")
+            if self.policy and min(self.policy.limit(p,"rules"),self.policy.limit(p,tool))<2:
+                continue
             if kind in ("Projektfrage","Analyse") and self.planner.executing:
                 continue
             # Reserve once before dispatch. Collapse missed intervals on restart.
@@ -90,6 +98,7 @@ class Agenda:
                     self.planner.start(p,ident)
                     result="Auftrag "+str(ident)+" gestartet"
                 elif kind=="Python":
+                    programs.authorize(self.db,p,row["program"],"timers")
                     result=await programs.apply(self.db,p,row["program"],body)
                     if not self.db.execute("SELECT id FROM timers WHERE id=?",(row["id"],)).fetchone():
                         continue

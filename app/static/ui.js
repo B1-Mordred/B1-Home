@@ -110,7 +110,7 @@ async function submit(text,source="typed"){
         if(row==="data: [DONE]"){end=true;continue;}
         const obj=JSON.parse(row.slice(6));
         if(obj.error)throw new Error(obj.error);
-        if(obj.route==="desk")readOut=false;
+        if(obj.route==="desk"||obj.route==="web")readOut=false;
         if(obj.route)tag.textContent=({fast:"JARVIS · LFM3",analysis:"JARVIS · Hermes",web:"Web · Quellen",desk:"JARVIS · Projekt"})[obj.route];
         if(obj.memory)feedbackBox(p.parentNode,obj.memory);
         if(obj.refs)window.showEvidence?.(p.parentNode,obj.refs);

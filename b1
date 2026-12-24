@@ -19,8 +19,8 @@ else
 fi
 case "$endpoint" in unix://*) ;; *) echo "Lokaler Docker-Socket erforderlich." >&2; exit 1 ;; esac
 docker info >/dev/null || { echo "Docker Engine nicht erreichbar." >&2; exit 1; }
-mkdir -p .local/workspace .local/studio .local/forge .local/lab .local/encoder .local/socket .local/keys .local/state .local/assets .local/progress .local/reports .local/backups .local/import .local/strata
-chmod 700 .local/workspace .local/studio .local/forge .local .local/keys .local/lab .local/encoder .local/state
+mkdir -p .local/demand .local/meter .local/workspace .local/studio .local/forge .local/lab .local/encoder .local/socket .local/keys .local/state .local/assets .local/progress .local/reports .local/backups .local/import .local/strata
+chmod 700 .local/demand .local/meter .local/workspace .local/studio .local/forge .local .local/keys .local/lab .local/encoder .local/state
 chmod 755 .local/progress .local/import
 mkdir -p .local/vault
 chmod 700 .local/vault

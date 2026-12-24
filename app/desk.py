@@ -12,7 +12,7 @@ import time
 
 import aiohttp
 from aiohttp import web
-from . import agenda, forge, knowledge, memory, planner, programs, shelf, workspace
+from . import authority, agenda, forge, knowledge, memory, planner, programs, reports, resources, shelf, workspace, webreports
 from .common import fail, send, sse_response
 
 ERRORS=(*knowledge.UNAVAILABLE,*storage.ERRORS,IndexError,AttributeError)
@@ -37,11 +37,13 @@ class Desk:
     def __init__(self,front,headers,root="/work"):
         self.front=front
         self.db=front.mind.store.db
+        self.policy=front.mind.store.policy
         self.files=workspace.Workspace(root)
         self.shelf=shelf.Shelf(self.db,self.files)
         self.plan=planner.Planner(front,self.shelf,headers)
         self.schedule=agenda.Agenda(self.db,self.plan)
-        self.db.executescript(programs.TABLES)
+        self.schedule.policy=self.policy
+        self.db.executescript(programs.TABLES+webreports.SCHEMA+resources.BENCH)
         self.python=enabled("B1_PYTHON_ENABLED") and bool(front.mind.learn)
         self.automation=enabled("B1_AUTOMATION_ENABLED")
         self.writes=enabled("B1_FILE_WRITES")
@@ -62,29 +64,33 @@ class Desk:
         if p in self.plan.executing:
             self.plan.executing[p][1].cancel()
         self.shelf.drop(p)
-        for t in ("programs","plans","timers","alerts","journal"):
+        for t in ("programs","plans","timers","alerts","journal","past","summaries","monitors","gaps"):
             self.db.execute(f"DELETE FROM {t} WHERE project=?",(p,))
         self.pending.pop(p,None)
 
     def projects(self):
         return [r[0] for r in self.db.execute("""SELECT project FROM shelves UNION SELECT project
            FROM plans UNION SELECT project FROM timers UNION SELECT project FROM programs
-           UNION SELECT project FROM docs UNION SELECT project FROM journal""")]
+           UNION SELECT project FROM docs UNION SELECT project FROM journal UNION SELECT project FROM authority""")]
 
     def count(self,p):
         return self.db.execute("SELECT COUNT(*) FROM alerts WHERE project=? AND seen=0",(p,)).fetchone()[0]
 
     async def lifecycle(self,_):
-        tasks=[asyncio.create_task(self.poll()),asyncio.create_task(self.indexer())]
+        if self.automation:
+            self.plan.resume()
+        tasks=[asyncio.create_task(self.benchmark()),asyncio.create_task(self.observe()),asyncio.create_task(self.poll()),asyncio.create_task(self.indexer())]
         try:
             yield
         finally:
+            self.plan.closing=True
             tasks.extend(t for _,t in self.plan.executing.values())
             for task in tasks:
                 task.cancel()
             await asyncio.gather(*tasks,return_exceptions=True)
 
     async def scan(self,p,limit=15):
+        self.policy.require(p,"files")
         async with self.scanning:
             changes=await self.shelf.scan(p,limit)
             if changes and self.shelf.epoch(p) and self.automation:
@@ -96,17 +102,19 @@ class Desk:
         tick=0
         while True:
             await asyncio.sleep(3)
+            if not self.front.governor.idle():
+                continue
             try:
                 if time.monotonic()>tick and Path("/studio/app.sock").is_socket():
                     tick=time.monotonic()+35
-                    for p, in self.db.execute("SELECT project FROM shelves").fetchall():
+                    for p, in self.db.execute("SELECT project FROM shelves WHERE can_index(project)").fetchall():
                         try:
                             await self.scan(p,5)
                         except ERRORS:
                             self.error="Projektindex prüfen. Dateigrenzen und Zugriff kontrollieren."
                 if self.pending and not any(s["busy"] for s in self.front.sessions.values()):
                     p,(goal,spec)=self.pending.popitem()
-                    if self.python:
+                    if self.python and self.policy.limit(p,"python")>=2:
                         name="Automatisch · "+" ".join(spec)
                         name=name.replace(" · "," ")[:48]
                         if not self.db.execute("SELECT 1 FROM programs WHERE project=? AND name=?",(p,name)).fetchone():
@@ -121,8 +129,46 @@ class Desk:
 
     def learn(self,p,text):
         steps=programs.rules(text)
-        if self.python and len(steps)>=2 and memory.safe(text):
+        if not (self.python and self.policy.limit(p,"python")>=2 and memory.safe(text)):
+            return
+        if not steps:
+            if not re.search(r"(?i)werkzeug|datei|tabelle|liste|spalte|auswert|transformier|formatier",text):
+                return
+            signature="Ungedeckt · "+" ".join(sorted(set(re.findall(r"(?i)\b\w{4,18}\b",text.casefold())))[:4])
+        else:
+            signature=" ".join(steps)
+        with self.db:
+            count=self.db.execute("""INSERT INTO gaps VALUES(?,?,1,?) ON CONFLICT(project,signature)
+                  DO UPDATE SET count=count+1,last=excluded.last RETURNING count""",
+                  (p,signature,int(time.time()))).fetchone()[0]
+            self.db.execute("""DELETE FROM gaps WHERE project=? AND rowid NOT IN
+                (SELECT rowid FROM gaps WHERE project=? ORDER BY last DESC LIMIT 100)""",(p,p))
+        if steps and count>=2:
             self.pending[p]=(text,steps)
+        elif not steps and count==2 and self.automation:
+            self.schedule.notify(p,"Wiederholte Aufgabe ohne Werkzeug","Unter Python-Skills prüfen. Keine Rechte vergeben.")
+
+    async def benchmark(self):
+        if not self.automation or not enabled("B1_AUTO_BENCH") or self.front.remote:
+            return
+        while True:
+            await asyncio.sleep(90)
+            if not self.front.governor.idle() or self.plan.executing or time.monotonic()-self.front.mind.last<60:
+                continue
+            for engine in ("fast","analysis"):
+                try:
+                    await self.front.governor.benchmark(self.plan,engine)
+                except ERRORS:
+                    break
+
+    async def observe(self):
+        while True:
+            await asyncio.sleep(30)
+            if self.front.governor.idle():
+                try:
+                    await webreports.tick(self)
+                except ERRORS:
+                    self.error="Öffentliche Beobachtung verzögert."
 
     async def poll(self):
         previous=None
@@ -133,19 +179,23 @@ class Desk:
                     if current.get("deskPending") and current["deskPending"][2]<time.monotonic():
                         current.pop("deskPending",None)
                 for p,ident in tuple(self.last_state):
-                    if p in self.plan.executing:
+                    if self.plan.executing.get(p,(None,))[0]==ident:
                         continue
-                    self.last_state.discard((p,ident))
                     try:
                         status=self.plan.get(p,ident)["status"]
                     except ValueError:
+                        self.last_state.discard((p,ident))
                         continue
-                    if self.automation:
+                    if status in ("Wartet","Läuft"):
+                        continue
+                    self.last_state.discard((p,ident))
+                    if self.automation and self.policy.limit(p,"rules")>=2:
                         self.schedule.notify(p,f"Auftrag {ident}",status)
                         self.schedule.event(p,"Auftrag beendet")
                 if not self.automation:
                     continue
-                await self.schedule.tick()
+                if self.front.governor.idle():
+                    await self.schedule.tick()
                 self.last_state.update((p,t[0]) for p,t in self.plan.executing.items())
                 if previous is None or time.monotonic()-previous[0]>45:
                     data=await self.front.state()
@@ -164,21 +214,66 @@ class Desk:
             return [dict(r) for r in self.db.execute(query,(p,))]
         tools=rows("SELECT * FROM programs WHERE project=? ORDER BY id DESC LIMIT 100") if self.python else []
         for t in tools:
+            t["rights"]=programs.rights(self.db,p,t["id"])
+            trial=self.db.execute("SELECT * FROM trials WHERE program=?",(t["id"],)).fetchone()
+            t["trial"]=dict(trial) if trial else None
             t["spec"]=json.loads(t["spec"])
             t["code"]=programs.source(t["spec"])
         files=[]
         if Path(self.files.root).is_dir():
             files=list(self.files.files(p))[:500]
         return dict(project=p,files=files,watch=bool(self.shelf.epoch(p)),docs=self.shelf.summary(p),
-            plans=rows("SELECT id,goal,status,created FROM plans WHERE project=? ORDER BY id DESC LIMIT 50"),
+            plans=rows("SELECT id,goal,status,created,cap,review FROM plans WHERE project=? ORDER BY id DESC LIMIT 50"),
             programs=tools,python=self.python,automation=self.automation,writes=self.writes,github=self.repo,
             branch=self.base,alerts=rows("SELECT * FROM alerts WHERE project=? ORDER BY id DESC LIMIT 30"),
             timers=rows("SELECT * FROM timers WHERE project=? ORDER BY id DESC"),
             log=rows("SELECT * FROM journal WHERE project=? ORDER BY id DESC LIMIT 30"),
             tips=self.schedule.suggestions(p,progress(self.front.step).get("stage")) if self.automation else [],
-            warning=self.error,studio=Path("/studio/app.sock").is_socket())
+            gaps=rows("SELECT signature,count FROM gaps WHERE project=? AND count>=2 ORDER BY count DESC LIMIT 10"),
+            monitors=rows("SELECT * FROM monitors WHERE project=? ORDER BY id DESC"),
+            load=self.front.governor.view(),config=self.front.governor.config(),
+            benchmarks=[dict(r) for r in self.db.execute("SELECT * FROM benchmarks ORDER BY created DESC LIMIT 8")],
+            policy=self.policy.view(p),
+            facts=rows("SELECT id,body FROM items WHERE project=? AND kind<>'episode' ORDER BY created DESC LIMIT 200"),
+            past=rows("SELECT slot,body,source,created,ended FROM past WHERE project=? ORDER BY ended DESC LIMIT 25"),
+            shared=rows("""SELECT i.id,i.body,s.target FROM items i JOIN shared s ON i.id=s.item
+                            WHERE i.project=? ORDER BY i.id LIMIT 100"""),
+            briefing=self.briefing(p),warning=self.error,studio=Path("/studio/app.sock").is_socket())
+
+    def briefing(self,p):
+        summary=self.db.execute("SELECT body FROM summaries WHERE project=?",(p,)).fetchone()
+        lines=[summary[0]] if summary else []
+        for r in self.db.execute("SELECT id,status,goal FROM plans WHERE project=? ORDER BY id DESC LIMIT 5",(p,)):
+            lines.append(f"#{r[0]} · {r[1]} · {r[2][:130]}")
+        for subject,relation,objects in self.db.execute("""SELECT e.subject,e.relation,group_concat(DISTINCT e.object)
+              FROM edges e JOIN parts t ON t.id=e.part JOIN docs d ON d.id=t.doc
+              WHERE d.project=? AND lower(e.relation) IN ('ist','läuft auf','verantwortet')
+              GROUP BY lower(e.subject),lower(e.relation) HAVING count(DISTINCT lower(e.object))>1 LIMIT 8""",(p,)):
+            lines.append(f"Möglicher Widerspruch · {subject} {relation} {objects[:180]}")
+        return "\n".join(lines)
+
+    def set_policy(self,p,n,tools):
+        if any(s.get("busy") and s.get("project")==p for s in self.front.sessions.values()) and p not in self.issuing and n:
+            raise ValueError()
+        self.policy.change(p,n,tools)
+        self.revision[p]=self.revision.get(p,0)+1
+        self.pending.pop(p,None)
+        for s in self.front.sessions.values():
+            if s.get("project")==p:
+                knowledge.reset(s)
+                s["pending"]=None
+        if p in self.plan.executing:
+            self.plan.executing[p][1].cancel()
+        with self.db:
+            self.db.execute("UPDATE plans SET status='Unterbrochen' WHERE project=? AND status='Wartet'",(p,))
+            if min(self.policy.limit(p,"rules"),self.policy.limit(p,"research"))<2:
+                self.db.execute("UPDATE monitors SET enabled=0 WHERE project=?",(p,))
+            if self.policy.limit(p,"rules")<2:
+                self.db.execute("UPDATE timers SET enabled=0 WHERE project=?",(p,))
+        self.schedule.log(p,"Autonomie",str(n))
 
     def recipe(self,p,data):
+        self.policy.require(p,"files")
         path=data["path"]
         ext=workspace.check(path)
         op=data.get("app","text")
@@ -186,6 +281,9 @@ class Desk:
              or (op=="browser" and ext not in (".html",".htm")) or (op=="markdown" and ext!=".md")):
             raise ValueError("Unzulässige Kombination")
         ident=data.get("program")
+        if ident:
+            self.policy.require(p,"python")
+            programs.authorize(self.db,p,ident,"plans")
         if ident and (not self.python or programs.get(self.db,p,ident)["status"]!="aktiv"):
             raise ValueError()
         return dict(path=path,app=op,program=ident,term=str(data.get("term",""))[:100])
@@ -229,15 +327,55 @@ class Desk:
                     raise ValueError()
                 return await reply.json()
 
-    async def start(self,p,data):
-        if self.plan.executing:
+    def output(self,p,ident,fmt):
+        row=self.plan.get(p,ident)
+        if row["status"] not in ("Abgeschlossen","Prüfung offen") or not row["result"]:
             raise ValueError()
+        return reports.render(row,fmt)
+
+    def save_result(self,p,ident,fmt,automatic=False,expected=None):
+        row=self.plan.get(p,ident)
+        self.policy.require(p,"files",3 if automatic else 2,row["cap"])
+        if (row["artifact"] or not self.writes or automatic and
+                (row["epoch"]!=self.policy.view(p)["epoch"] or not row["review"].startswith("ok · ")
+                 or row["format"]!=fmt or row["status"]!="Abgeschlossen" or not self.automation)):
+            raise ValueError()
+        blob=self.output(p,ident,fmt)
+        sha=workspace.digest(blob)
+        if not automatic and sha!=expected:
+            raise ValueError()
+        name=f"Ergebnisse/Auftrag-{ident}-{secrets.token_hex(8)}.{fmt}"
+        # Reserve a single fresh path before writing. A restart cannot duplicate this effect.
+        with self.db:
+            self.db.execute("UPDATE plans SET artifact=?,digest=? WHERE id=?",(name,sha,ident))
+        try:
+            self.files.upload(p,name,blob)
+        except (OSError,ValueError):
+            if self.files.current(p,name)!=blob:
+                with self.db:
+                    self.db.execute("UPDATE plans SET artifact='',digest='' WHERE id=?",(ident,))
+            raise
+        self.schedule.log(p,"Ergebnis erstellt",name)
+        return name
+
+    async def start(self,p,data):
+        self.policy.require(p,"plan",1)
         goal=cap(data["goal"],900)
+        limit=self.policy.limit(p,"plan",data.get("cap",2))
+        if data.get("path") and data.get("auto") is True:
+            self.policy.require(p,"files",4,limit)
+            ext=workspace.check(data["path"])
+            op="pdf" if ext==".pdf" else "markdown" if ext==".md" else "statistics" if re.search(
+                r"(?i)Wörter|Zeilenanzahl|Statistik",goal) else "text"
+            data=dict(data,app=op,program=None)
+            if self.python and self.policy.limit(p,"python",limit)>=4:
+                data["program"]=programs.choose(self.db,p,goal)
         recipe=self.recipe(p,data) if data.get("path") else {}
-        ident=self.plan.create(p,goal,data.get("criterion",""),data.get("grounded") is True,recipe)
+        ident=self.plan.create(p,goal,data.get("criterion",""),data.get("grounded") is True,recipe,
+                               limit,data.get("format",""))
         self.plan.start(p,ident)
         self.last_state.add((p,ident))
-        return {"id":ident,"text":f"Auftrag {ident} läuft. Details unter Arbeit → Aufträge."}
+        return {"id":ident,"text":f"Auftrag {ident} angenommen. Details unter Arbeit → Aufträge."}
 
     async def answer(self,req,p,text):
         result=await self.plan.ask(p,text)
@@ -248,6 +386,8 @@ class Desk:
             return fail(403,"Projektfunktion nur für freigegebene Eingaben verfügbar.")
         p=session["project"]
         op=(match[1] or match[2]).lower()
+        if op in ("werkzeug","skill"):
+            self.policy.check(p,"design" if op=="werkzeug" else "run")
         text=cap(match[3],900)
         data={}
         if op in ("auftrag","plane den auftrag"):
@@ -268,6 +408,7 @@ class Desk:
             if not self.python or source!="typed":
                 return fail(403,"Erstellung gesperrt.")
             spec=await self.plan.design(text)
+            self.policy.check(p,"design")
             ident=programs.draft(self.db,p,"Werkzeug "+secrets.token_hex(3),spec)
             await programs.test(self.db,p,ident)
             data={"text":"Entwurf geprüft. Vor dem Einsatz unter Arbeit → Python-Skills freigeben."}
@@ -285,10 +426,35 @@ class Desk:
 
     def preview(self,p,s,data):
         action=data["action"]
+        self.policy.check(p,action)
         ident=data.get("id")
         detail=""
         payload={"id":ident}
-        if action=="import":
+        if action=="policy":
+            n=data["level"]
+            limits=self.policy.validate(n,data["tools"])
+            payload={"level":n,"tools":limits}
+            detail=f"Autonomie {n} · Obergrenzen {limits}\nHintergrundaufträge werden unterbrochen. Anmeldecode erneut eingeben."
+        elif action in ("share","unshare"):
+            target=memory.project(data["target"])
+            row=self.db.execute("SELECT body FROM items WHERE project=? AND id=? AND kind<>'episode'",(p,ident)).fetchone()
+            if not row or target==p:
+                raise ValueError()
+            payload.update(target=target,body=row[0])
+            detail=("Lesefreigabe an " if action=="share" else "Lesefreigabe widerrufen für ")+target+"\n"+row[0]
+        elif action=="monitor" and self.automation and self.front.research_enabled:
+            self.policy.require(p,"rules")
+            term,mode,period=webreports.monitor(self.db,p,data)
+            payload.update(term=term,mode=mode,period=period)
+            detail=f"Öffentliche Websuche alle {period//3600} Stunden · {mode}\n{term}\nInklusive Suchvarianten mit festen Zusätzen."
+        elif action=="unwatch":
+            r=self.db.execute("SELECT term FROM monitors WHERE id=? AND project=?",(ident,p)).fetchone()
+            if not r:
+                raise ValueError()
+            detail="Öffentliche Beobachtung löschen · "+r[0]
+        elif action=="clearPast":
+            detail="Frühere Werte des Projektgedächtnisses löschen."
+        elif action=="import":
             name=cap(data["path"],120)
             if (not self.writes or "/" in name or workspace.check(name) not in
                     (".pdf",".docx",".xlsx",".txt",".md",".csv",".rst",".json")):
@@ -349,6 +515,14 @@ class Desk:
             if not row:
                 raise ValueError()
             detail="Notiz aus dem Index entfernen · "+row[0]
+        elif action=="permit" and self.python:
+            if programs.get(self.db,p,ident)["status"]!="aktiv":
+                raise ValueError()
+            flags=[data[k] for k in ("plans","timers","auto")]
+            if not all(type(v) is bool for v in flags) or flags[2] and not flags[0]:
+                raise ValueError()
+            payload["flags"]=flags
+            detail=f"Python #{ident} · Aufträge {flags[0]} · Regeln {flags[1]} · automatische Auswahl {flags[2]}"
         elif action in PROGRAM_ACTIONS:
             if not self.python:
                 raise ValueError()
@@ -371,6 +545,20 @@ class Desk:
                 raise ValueError()
             detail={"pauseTimer":"Regel pausieren","resumeTimer":"Regel aktivieren",
                     "removeTimer":"Regel löschen"}[action]+" · "+row["body"]
+        elif action in ("saveResult","undo"):
+            if not self.writes:
+                raise ValueError()
+            row=self.plan.get(p,ident)
+            if action=="undo":
+                if not row["artifact"]:
+                    raise ValueError()
+                payload.update(path=row["artifact"],sha=row["digest"])
+                detail="Unveränderte Ausgabe entfernen · "+row["artifact"]
+            else:
+                self.policy.require(p,"files",2,row["cap"])
+                blob=self.output(p,ident,data["format"])
+                payload.update(format=data["format"],sha=workspace.digest(blob))
+                detail=f"Neue {data['format']}-Datei im Projektordner Ergebnisse · {len(blob)} Byte\n"+row["result"]
         elif action=="deletePlan":
             detail="Auftrag und gespeicherte Ergebnisse löschen\n"+self.plan.get(p,ident)["goal"]
         elif action=="clearAlerts":
@@ -389,7 +577,33 @@ class Desk:
         _,_,_,action,a,_=saved
         ident=a.get("id")
         result={"text":"Erledigt."}
-        if action=="import":
+        self.policy.check(p,action)
+        if action=="policy":
+            authority.credentials(self.front,data.get("code",""))
+            self.set_policy(p,a["level"],a["tools"])
+            return {"text":"Autonomie aktualisiert."}
+        if action in ("share","unshare"):
+            if not self.db.execute("SELECT 1 FROM items WHERE project=? AND id=? AND body=? AND kind<>'episode'",
+                                   (p,ident,a["body"])).fetchone():
+                raise ValueError()
+            with self.db:
+                self.db.execute("INSERT OR IGNORE INTO shared VALUES(?,?)" if action=="share" else
+                                "DELETE FROM shared WHERE item=? AND target=?",(ident,a["target"]))
+            for other in self.front.sessions.values():
+                if other.get("project")==a["target"]:
+                    knowledge.reset(other)
+        elif action=="monitor" and self.automation and self.front.research_enabled:
+            self.policy.require(p,"rules")
+            with self.db:
+                self.db.execute("INSERT INTO monitors(project,term,mode,period,due) VALUES(?,?,?,?,?)",
+                                (p,*webreports.monitor(self.db,p,a),int(time.time())))
+        elif action=="unwatch":
+            with self.db:
+                self.db.execute("DELETE FROM monitors WHERE project=? AND id=?",(p,ident))
+        elif action=="clearPast":
+            with self.db:
+                self.db.execute("DELETE FROM past WHERE project=?",(p,))
+        elif action=="import":
             sha=self.files.upload(p,a["path"],a["blob"])
             result={"text":"Datei importiert. Für die Suche den Ordner freigeben.","hash":sha}
         elif action in ("write","patch"):
@@ -420,11 +634,17 @@ class Desk:
         elif action=="unlink":
             with self.db:
                 self.db.execute("DELETE FROM docs WHERE project=? AND id=? AND stamp='note'",(p,ident))
+        elif action=="permit" and self.python:
+            if programs.get(self.db,p,ident)["status"]!="aktiv":
+                raise ValueError()
+            with self.db:
+                self.db.execute("INSERT OR REPLACE INTO program_rights VALUES(?,?,?,?)",(ident,*a["flags"]))
         elif action in PROGRAM_ACTIONS:
             if programs.get(self.db,p,ident)["status"]!=a["status"]:
                 raise ValueError()
             if action=="activate":
                 await programs.test(self.db,p,ident)
+            self.policy.require(p,"python")
             programs.change(self.db,p,ident,action)
         elif action=="timer":
             self.schedule.add(p,a)
@@ -439,6 +659,15 @@ class Desk:
                         raise ValueError()
                     self.db.execute("UPDATE timers SET enabled=? WHERE project=? AND id=?",
                                     (int(action=="resumeTimer"),p,ident))
+        elif action=="saveResult":
+            result={"text":self.save_result(p,ident,a["format"],expected=a["sha"])}
+        elif action=="undo":
+            row=self.plan.get(p,ident)
+            if not self.writes or a["path"]!=row["artifact"] or a["sha"]!=row["digest"]:
+                raise ValueError()
+            self.files.undo(p,row["artifact"],row["digest"])
+            with self.db:
+                self.db.execute("UPDATE plans SET artifact='',digest='' WHERE id=?",(ident,))
         elif action=="deletePlan":
             if self.plan.executing.get(p,(None,))[0]==ident:
                 raise ValueError()
@@ -454,6 +683,10 @@ class Desk:
     async def dispatch(self,p,s,a):
         op=a["action"]
         ident=a.get("id")
+        self.policy.check(p,op)
+        if op=="halt":
+            self.set_policy(p,0,{})
+            return {"text":"Projekt angehalten. Nur Beobachtung aktiv."}
         if op=="confirm":
             return await self.confirm(p,s,a)
         if op=="discard":
@@ -473,6 +706,10 @@ class Desk:
             return await self.plan.ask(p,cap(a["term"],900))
         if op=="start":
             return await self.start(p,a)
+        if op=="report":
+            return await webreports.report(self.front,a["term"])
+        if op=="download":
+            return {"blob":base64.b64encode(self.output(p,ident,a["format"])).decode()}
         if op=="inspect":
             return self.plan.get(p,ident)
         if op=="retry":
@@ -480,9 +717,13 @@ class Desk:
             self.last_state.add((p,ident))
             return {"text":"Auftrag erneut gestartet."}
         if op=="cancel":
-            if self.plan.executing.get(p,(None,))[0]!=ident:
+            row=self.plan.get(p,ident)
+            if row["status"] not in ("Wartet","Läuft"):
                 raise ValueError()
-            self.plan.executing[p][1].cancel()
+            with self.db:
+                self.db.execute("UPDATE plans SET status='Abgebrochen' WHERE id=?",(ident,))
+            if self.plan.executing.get(p,(None,))[0]==ident:
+                self.plan.executing[p][1].cancel()
             return {"text":"Abbruch angefordert."}
         if op=="tool":
             result=await self.tool(p,a)
@@ -516,6 +757,7 @@ class Desk:
                 if not memory.safe(goal) or shelf.SENSITIVE.search(a.get("sample","")):
                     raise ValueError()
                 spec=await self.plan.design(goal)
+                self.policy.check(p,"design")
                 ident=programs.draft(self.db,p,cap(a["name"],48),spec,a.get("sample",""),a.get("expected"))
             if op=="run":
                 return {"text":await programs.apply(self.db,p,ident,a["body"])}
@@ -532,8 +774,10 @@ class Desk:
         data=await req.clone(client_max_size=12*1024*1024).json()
         if not isinstance(data,dict):
             raise ValueError()
-        if data.get("project")!=p or s["busy"]:
+        if data.get("project")!=p or s["busy"] and data.get("action")!="halt":
             return fail(409,"Projekt prüfen oder laufende Anfrage beenden.")
+        if data.get("action")=="halt":
+            return web.json_response(await self.dispatch(p,s,data))
         if data.get("action")=="confirm" and p in self.issuing:
             return fail(409,"Eine Freigabe läuft bereits.")
         s["busy"]=True

@@ -2,7 +2,7 @@
 import json
 import os
 import re
-from . import storage
+from . import storage, authority
 import time
 import unicodedata
 from pathlib import Path
@@ -142,6 +142,16 @@ END;
 CREATE TRIGGER IF NOT EXISTS upd AFTER UPDATE OF body,answer ON items BEGIN
  UPDATE words SET body=new.body,answer=new.answer WHERE rowid=old.id;
 END;
+CREATE TABLE IF NOT EXISTS past(
+ project TEXT,slot TEXT,body TEXT,source TEXT,created INTEGER,ended INTEGER);
+CREATE INDEX IF NOT EXISTS history ON past(project,slot,ended);
+CREATE TABLE IF NOT EXISTS shared(
+ item INTEGER REFERENCES items(id) ON DELETE CASCADE, target TEXT, PRIMARY KEY(item,target));
+CREATE INDEX IF NOT EXISTS shares ON shared(target);
+CREATE TABLE IF NOT EXISTS summaries(project TEXT PRIMARY KEY,body TEXT,updated INTEGER);
+CREATE TRIGGER IF NOT EXISTS invalidate_summary AFTER DELETE ON items BEGIN
+ DELETE FROM summaries WHERE project=old.project;
+END;
 CREATE TABLE IF NOT EXISTS jobs(
  id INTEGER PRIMARY KEY AUTOINCREMENT, project TEXT NOT NULL, item INTEGER REFERENCES items(id) ON DELETE CASCADE,
  kind TEXT NOT NULL, anchors TEXT NOT NULL, requested TEXT NOT NULL, observed TEXT NOT NULL,
@@ -165,6 +175,7 @@ class Store:
         self.path=Path(base)/"memory.sqlite"
         self.db=storage.connect(self.path,rows=True)
         self.db.executescript(SCHEMA)
+        self.policy=authority.Policy(self.db)
         self.path.chmod(0o600)
         self.days=max(1,min(3650,int(os.getenv("B1_EPISODE_DAYS","90"))))
         self.maintenance()
@@ -176,6 +187,8 @@ class Store:
         now=int(time.time())
         expiry=now+self.days*DAY if kind=="episode" else 0
         if slot:
+            self.db.execute("""INSERT INTO past SELECT project,slot,body,source,created,? FROM items
+                WHERE project=? AND slot=? AND body<>?""",(now,scope,slot,body))
             self.db.execute("DELETE FROM items WHERE project=? AND slot=? AND body<>?",(scope,slot,body))
         row=self.db.execute("""INSERT INTO items(project,kind,body,answer,slot,source,created,expires,searchable)
           VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(project,kind,body) DO UPDATE SET
@@ -204,7 +217,7 @@ class Store:
             return self.put(scope,"episode",prompt,clean[:3500],source=source,recall=not extracted)
 
     def needs_index(self):
-        return self.db.execute("""SELECT id,body,answer FROM items WHERE vector IS NULL
+        return self.db.execute("""SELECT id,body,answer FROM items WHERE vector IS NULL AND can_learn(project)
                                   ORDER BY id LIMIT 8""").fetchall()
 
     def index(self,rows,blob):
@@ -251,26 +264,53 @@ class Store:
             for row in self.db.execute("""SELECT id FROM items WHERE project=? AND kind IN ('preference','person')
                                      ORDER BY created DESC,id DESC LIMIT 3""",(scope,)):
                 score[row[0]]=score.get(row[0],0)+1.2
+        if score:
+            for i,created,source,kind in self.db.execute(
+                    "SELECT id,created,source,kind FROM items WHERE project=?",(scope,)):
+                if i in score:
+                    age=max(0,now-created)/DAY
+                    trust=1.3 if source=="manual" else .85 if source=="voice" else 1
+                    score[i]*=trust*(.70+.30/(1+age/(14 if kind=="episode" else 180)))
         keys=sorted(score,key=lambda i:(-score[i],-i))[offset:offset+limit]
         if not keys:
             return []
         rows=self.db.execute(f"SELECT {cols} FROM items i WHERE {where} AND i.id IN ("+
                              ",".join("?"*len(keys))+")",(scope,now,*keys))
         byid={r["id"]:r for r in rows}
-        if recall:
+        if recall and self.policy.limit(scope,"memory")>=2:
             with self.db:
                 self.db.executemany("UPDATE items SET recalled=recalled+1 WHERE id=?",[(k,) for k in keys])
         return [pack(byid[k],score[k]) for k in keys if k in byid]
 
     def recall(self,scope,text,vector):
         rows=self.search(scope,text,vector,limit=7,recall=True)
-        return [{"typ":r["kind"],"aussage":r["body"][:260]} for r in rows
+        local=[{"typ":r["kind"],"aussage":r["body"][:260]} for r in rows
                 if safe(r["body"]) and r["body"]!=text][:5]
+        words=set(skills.tokens(text))
+        others=self.db.execute("""SELECT i.project,i.kind,i.body FROM shared s JOIN items i ON i.id=s.item
+            WHERE s.target=? AND i.kind<>'episode' ORDER BY i.created DESC LIMIT 100""",(scope,))
+        linked=[{"typ":k,"aussage":b[:260],"aus":p} for p,k,b in others
+                if safe(b) and self.policy.limit(p,"memory")>=2 and words.intersection(skills.tokens(b))]
+        return local+linked[:2]
+
+    def consolidate(self,p):
+        # Summaries are derived data, never independent authorities for recall.
+        if self.policy.limit(p,"memory")<2:
+            return
+        blocks=[]
+        for kind in ("decision","fact","preference","person","episode"):
+            rows=self.db.execute("""SELECT body FROM items WHERE project=? AND kind=? AND searchable=1
+                   ORDER BY created DESC,id DESC LIMIT 2""",(p,kind))
+            blocks.extend(kind+" · "+r[0][:180] for r in rows)
+        with self.db:
+            self.db.execute("INSERT OR REPLACE INTO summaries VALUES(?,?,?)",
+                            (p,"\n".join(blocks),int(time.time())))
 
     def maintenance(self):
         now=int(time.time())
         with self.db:
             self.db.execute("DELETE FROM items WHERE expires>0 AND expires<=?",(now,))
+            self.db.execute("DELETE FROM past WHERE ended<?",(now-self.days*DAY,))
             self.db.execute("DELETE FROM jobs WHERE created<?",(now-self.days*DAY,))
             for scope, in self.db.execute("SELECT DISTINCT project FROM items").fetchall():
                 # Bounded eviction by usage then age. Owner-curated knowledge never expires implicitly.

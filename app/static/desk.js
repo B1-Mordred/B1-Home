@@ -45,7 +45,8 @@
     $("startAt").disabled=$("period").disabled=false;
     empty("deskProject","folder","docList","evidence","planList","planDetail","tips","inbox","catalog",
           "timerList","audit","programResult","toolPath","sharedNote","taskPath","timerVersion","taskProgram",
-          "localLinks","advice","githubStatus","deskMessage");
+          "localLinks","advice","githubStatus","deskMessage","briefing","past","sharedFacts","watchList","publicReport",
+          "pressure","benches","gaps","caps","limits","factId");
   }
   window.deskReset=()=>{if(panel.open)panel.close();reset();};
   window.deskScope=s=>{if(state&&(!s.desk||state.project!==s.project))window.deskReset();};
@@ -109,12 +110,14 @@
     });
   }
   async function change(op,data={}){
+    const code=op==="policy"?val("ownerCode"):undefined;
+    $("ownerCode").value="";
     const preview=await sendAction(op,data);
     if(!await confirmAction(preview.preview)||!panel.open){
       if(panel.open)await sendAction("discard");
       return "Verworfen.";
     }
-    const out=await sendAction("confirm",{token:preview.token});
+    const out=await sendAction("confirm",{token:preview.token,code});
     if(op==="write")original={path:data.path,hash:out.hash};
     if(op==="disable"||op==="unlink")empty("evidence");
     if(op==="deletePlan"){job=null;empty("planDetail");}
@@ -122,8 +125,79 @@
     await reload();
     return out.text;
   }
+  function download(name,data){
+    const link=element("a");
+    link.href=URL.createObjectURL(new Blob([data],{type:"application/octet-stream"}));
+    link.download=name;link.click();setTimeout(()=>URL.revokeObjectURL(link.href),4000);
+  }
+  const levels=["0 · Beobachten","1 · Entwerfen","2 · Kontrolliert","3 · Rücknehmbar","4 · Erweitert"];
+  const toolNames={plan:"Aufträge",files:"Dateien",python:"Python-Skills",memory:"Gedächtnis",rules:"Regeln",research:"Webbeobachtung",github:"GitHub"};
+  function renderControl(s){
+    empty("past","sharedFacts","watchList","benches","gaps","caps");
+    $("briefing").textContent=s.briefing||"Noch keine Projektzusammenfassung.";
+    options("factId",s.facts.map(f=>[f.id,f.body.slice(0,100)]));
+    $("shareFact").disabled=!s.facts.length;
+    for(const f of s.shared){
+      block($("sharedFacts"),f.target,f.body).append(action("Widerrufen",()=>change("unshare",{id:f.id,target:f.target})));
+    }
+    for(const f of s.past)block($("past"),f.body,"Ersetzt am "+time(f.ended)+" · "+f.source);
+    for(const g of s.gaps)block($("gaps"),g.signature,g.count+" ähnliche Anfragen");
+    $("limits").textContent="Aktiv · "+levels[s.policy.level]+" · globale Obergrenze "+s.policy.maximum;
+    options("projectLevel",levels.map((label,i)=>[i,label]).slice(0,s.policy.maximum+1));
+    $("projectLevel").value=String(s.policy.level);
+    for(const [k,v] of Object.entries(s.policy.tools)){
+      const label=element("label",toolNames[k]),input=element("select");
+      input.dataset.tool=k;
+      for(const [n,name] of levels.entries())input.append(new Option(name,n));
+      input.value=String(v);label.append(input);$("caps").append(label);
+    }
+    for(const m of s.monitors){
+      block($("watchList"),m.mode+" · "+m.term,(m.enabled?"Nächste Suche "+time(m.due):"Pausiert")+(m.last?" · letzter Vergleich "+time(m.last):""))
+        .append(action("Entfernen",()=>change("unwatch",{id:m.id})));
+    }
+    const l=s.load,g=l.gpu;
+    $("pressure").textContent=["Priorität · "+l.priority,"CPU · "+(l.cpu==null?"offen":l.cpu+" %"),
+      "RAM verfügbar · "+(l.free==null?"offen":l.free+" MiB"),
+      "GPU · "+(g.mode||"keine Messung")+(g.total?" · "+g.used+" / "+g.total+" MiB · "+g.busy+" %":""),
+      "Akku · "+(l.battery==null?"keine Daten":l.battery?"Entladung":"Netzbetrieb"),
+      "Verlaufsbudget · "+l.fast+" / "+l.analysis+" Byte","Konfiguration · "+s.config].join("\n");
+    for(const b of s.benchmarks){
+      const samples=JSON.parse(b.observed);
+      block($("benches"),b.engine+" · "+b.correct+"/"+b.total+" · "+b.ms+" ms",
+        time(b.created)+" · "+b.config+" · RAM frei "+samples.map(r=>r.free??"–").join(" → ")+" MiB · VRAM belegt "+
+        samples.map(r=>r.gpu.used??"–").join(" → ")+" MiB");
+    }
+  }
+  bind("clearPast",()=>change("clearPast"));
+  bind("shareFact",()=>change("share",{id:Number(val("factId")),target:val("shareWith")}));
+  bind("refreshLoad",reload);
+  bind("applyCaps",()=>change("policy",{level:Number(val("projectLevel")),
+    tools:Object.fromEntries([...$("caps").querySelectorAll("select")].map(el=>[el.dataset.tool,Number(el.value)]))}));
+  $("panic").onclick=()=>{
+    ctrl?.abort();ctrl=null;
+    run(async()=>{const out=await sendAction("halt");await reload();return out.text;});
+  };
+  bind("investigateNow",async()=>{
+    empty("publicReport");
+    const r=await sendAction("report",{term:val("publicTerm")});
+    const box=$("publicReport");box.append(element("p",r.text));
+    r.sources.forEach((s,i)=>{
+      const card=block(box,"["+(i+1)+"] "+s.title,s.excerpt),link=element("a",s.url);
+      const u=new URL(s.url);
+      if(u.protocol==="https:"&&!u.port&&!u.username&&!u.password){
+        link.href=u.href;link.rel="noopener noreferrer";link.target="_blank";link.referrerPolicy="no-referrer";
+        card.append(link);
+      }
+    });
+  });
+  bind("savePublic",async()=>{
+    if(!$("publicReport").textContent)throw new Error("Zuerst recherchieren.");
+    download("Recherche.txt",$("publicReport").innerText);
+  });
+  bind("startWatch",()=>change("monitor",{term:val("publicTerm"),mode:val("watchMode"),period:Number(val("watchRate"))}));
   function render(s){
-    $("deskProject").textContent="B1  /  "+s.project;
+    $("deskProject").textContent="B1  /  "+s.project+"  ·  Stufe "+s.policy.level;
+    renderControl(s);
     $("autoDocs").checked=s.autoDocs;
     $("folder").textContent=".local/workspace/"+s.project+"/";
     $("indexToggle").textContent=s.watch?"Index entfernen":"Ordner freigeben";
@@ -154,12 +228,16 @@
     $("githubStatus").textContent=s.github?"Extern · "+s.github+" / "+s.branch+" · Export nur als neuer Branch.":"Ausgeschaltet. Lokale Patches sind offline möglich.";
     $("ghWrite").disabled=$("ghRead").disabled=!s.github;
     $("design").disabled=!s.python;
-    options("taskProgram",[["","Ohne Skill"],...s.programs.filter(x=>x.status==="aktiv").map(t=>[t.id,t.name+" v"+t.revision])]);
-    options("timerVersion",[["","Keine Version"],...s.programs.filter(x=>x.status==="aktiv").map(t=>[t.id,t.name+" v"+t.revision])]);
+    options("taskProgram",[["","Ohne Skill"],...s.programs.filter(x=>x.status==="aktiv"&&x.rights.plans).map(t=>[t.id,t.name+" v"+t.revision])]);
+    options("timerVersion",[["","Keine Version"],...s.programs.filter(x=>x.status==="aktiv"&&x.rights.timers).map(t=>[t.id,t.name+" v"+t.revision])]);
     for(const t of s.programs){
       const id=t.id, el=block($("catalog"),t.name+" · v"+t.revision+" · "+t.status,
          t.tests+" Tests · "+t.runs+" Läufe · "+t.failures+" Fehler · zuletzt "+t.ms+" ms");
       el.append(textBox("Python prüfen",t.code));
+      if(t.trial){
+        const x=t.trial;
+        el.append(element("small","Testlauf "+x.ms+" ms"+(x.previous?" · Vorgänger "+x.previous+" ms, "+x.matched+"/"+x.count+" gleiche Ergebnisse":"")));
+      }
       if(t.sample)el.append(textBox("Testbeispiel",t.sample+"\n→\n"+t.expected));
       const buttons=row();
       const cmd=(label,op)=>buttons.append(action(label,()=>change(op,{id})));
@@ -168,6 +246,16 @@
           $("programResult").textContent=(await sendAction("run",{id,body:val("programInput")})).text;
           await reload();
         }));
+        const rights=element("details");
+        rights.append(element("summary","Zusätzliche Rechte dieser Version"));
+        const checks={};
+        for(const [k,v] of Object.entries({plans:"In Dateiaufträgen",timers:"In bestätigten Regeln",auto:"Automatisch wählen (nur mit Auftragsrecht)"})){
+          const lab=element("label",undefined,"toggle"), input=element("input");
+          input.type="checkbox";input.checked=Boolean(t.rights[k]);checks[k]=input;
+          lab.append(input,document.createTextNode(v));rights.append(lab);
+        }
+        rights.append(action("Rechte prüfen",()=>change("permit",{id,plans:checks.plans.checked,timers:checks.timers.checked,auto:checks.auto.checked})));
+        el.append(rights);
         cmd("Pausieren","pauseProgram");
         if(t.parent)cmd("Zurücksetzen","revert");
       }
@@ -241,7 +329,29 @@
       const r=block(box,(i+1)+". "+s.question,s.state+" · "+(s.used||s.model)+(s.needs.length?" · benötigt "+s.needs.join(", "):""));
       if(s.answer)r.append(element("p",s.answer));
     });
-    box.append(element("p",a.result));
+    const completed=a.steps.filter(s=>s.state==="Geprüft").length;
+    const bar=element("progress");bar.max=Math.max(a.steps.length,1);bar.value=completed;
+    bar.setAttribute("aria-label","Geprüfte Teilschritte");
+    box.append(bar,element("small",completed+"/"+a.steps.length+" · Stufe "+a.cap+" · "+a.retry+" Umplanungen"),
+        element("p",a.review),element("p",a.result));
+    if(a.result&&["Abgeschlossen","Prüfung offen"].includes(a.status)){
+      const exportRow=row();
+      for(const format of ["xlsx","md"]){
+        exportRow.append(action(format.toUpperCase()+" laden",async()=>{
+          const data=await sendAction("download",{id,format});
+          download("Auftrag-"+id+"."+format,Uint8Array.from(atob(data.blob),v=>v.charCodeAt(0)));
+        }));
+        if(!a.artifact&&state.writes&&a.cap>=2)exportRow.append(action(format.toUpperCase()+" ablegen",async()=>{
+          const note=await change("saveResult",{id,format});await inspect(id);return note;
+        }));
+      }
+      box.append(exportRow);
+    }
+    if(a.artifact){
+      box.append(element("p",a.artifact),action("Ablage rückgängig",async()=>{
+        const note=await change("undo",{id});await inspect(id);return note;
+      }));
+    }
     window.showEvidence(box,a.refs);
     if(a.status==="Abgeschlossen")box.append(actionButton("Zur Dateiablage",()=>{
       $("editor").value=a.result+"\n\n"+a.refs.map((r,i)=>"["+(i+1)+"] "+r.name+" · "+r.location).join("\n");
@@ -250,6 +360,7 @@
   }
   bind("runGoal",async()=>{
     const r=await sendAction("start",{goal:val("goal"),criterion:val("criterion"),grounded:$("grounded").checked,
+      cap:Number(val("capLevel")),format:val("resultFormat"),auto:$("chooseTool").checked,
       path:val("taskPath"),app:val("taskApp"),program:Number(val("taskProgram"))||null});
     await reload();await inspect(r.id);return r.text;
   });

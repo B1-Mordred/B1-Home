@@ -109,7 +109,8 @@ class Knowledge:
         next_clean=time.monotonic()+3600
         while True:
             await asyncio.sleep(3)
-            if (time.monotonic()-self.last<self.idle or
+            if (getattr(self.front,"governor",None) and not self.front.governor.idle() or
+                    time.monotonic()-self.last<self.idle or
                     any(s["busy"] for s in self.front.sessions.values())):
                 continue
             try:
@@ -123,7 +124,7 @@ class Knowledge:
     async def reflect(self):
         # Only the pending, local, successful turn is eligible. Never review a web response.
         row=self.store.db.execute("""SELECT j.id,j.observed,i.body,i.answer FROM jobs j JOIN items i
-              ON i.id=j.item AND i.project=j.project WHERE j.pending=1 AND j.rating>=0 AND
+              ON i.id=j.item AND i.project=j.project WHERE can_learn(j.project) AND j.pending=1 AND j.rating>=0 AND
               j.outcome='ok' AND i.kind='episode' AND i.source IN ('typed','voice') ORDER BY j.id LIMIT 1""").fetchone()
         if not row or not memory.safe(row["body"]) or not memory.safe(row["answer"]):
             return
@@ -143,6 +144,10 @@ class Knowledge:
             self.review_task=None
 
     async def cycle(self):
+        for p, in self.store.db.execute("""SELECT DISTINCT project FROM items WHERE can_learn(project)
+              AND project NOT IN (SELECT project FROM summaries WHERE updated>?) LIMIT 4""",
+              (int(time.time())-90,)).fetchall():
+            self.store.consolidate(p)
         rows=self.store.needs_index()
         if rows:
             try:
@@ -202,6 +207,8 @@ class Knowledge:
 
     def finish(self,session,source,text,answer,mode,elapsed,skill,failed=False):
         scope=session["project"]
+        if self.store.policy.limit(scope,"memory")<2:
+            return {"saved":False}
         try:
             if failed:
                 if self.learn:
@@ -287,6 +294,8 @@ class Knowledge:
             return web.json_response(self.status(session))
         if session["private"]:
             return fail(403,"Privates Gespräch.")
+        if self.store.policy.limit(scope,"memory")<2:
+            return fail(403,"Projektgedächtnis ist schreibgeschützt.")
         if op=="feedback" and self.learn:
             self.learn.feedback(scope,data["job"],data["rating"],data.get("correction",""))
             return web.json_response({"ok":True})
@@ -307,6 +316,12 @@ class Knowledge:
                     row=db.execute("SELECT * FROM items WHERE project=? AND id=?",(scope,ident)).fetchone()
                     if not row:
                         raise ValueError()
+                    if row["slot"]:
+                        db.execute("""DELETE FROM items WHERE project=? AND kind='episode' AND EXISTS
+                            (SELECT 1 FROM past WHERE project=? AND slot=? AND
+                            (instr(items.body,past.body)>0 OR instr(items.answer,past.body)>0))""",
+                            (scope,scope,row["slot"]))
+                        db.execute("DELETE FROM past WHERE project=? AND slot=?",(scope,row["slot"]))
                     db.execute("DELETE FROM items WHERE project=? AND id=?",(scope,ident))
                     if row["kind"]!="episode":
                         # Clear dependent quotations in the searchable archive as well.
@@ -321,7 +336,8 @@ class Knowledge:
                         for table in ("shelves","docs","programs","plans","timers","alerts","journal"):
                             if table in existing:
                                 db.execute(f"DELETE FROM {table} WHERE project=?",(scope,))
-                    for table in ("items","jobs","skills"):
+                    db.execute("DELETE FROM shared WHERE target=?",(scope,))
+                    for table in ("items","jobs","skills","past","summaries"):
                         db.execute(f"DELETE FROM {table} WHERE project=?",(scope,))
             elif self.learn:
                 self.learn.control(scope,ident,op)

@@ -78,3 +78,11 @@ article .hint{color:var(--muted);font-size:12px;margin:8px 0}
 #deskMessage[role=alert]{color:#ffb592}
 #confirm{max-height:85dvh;overflow:auto}#confirm #preview{max-height:47dvh;overflow:auto}
 @media(max-width:600px){#desk{padding:14px}#desk header{display:flex;flex-wrap:wrap}#desk h1{font-size:16px}#desk button{font-size:12px}}
+#desk .capgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:0 12px}
+#desk .capgrid label{margin:6px 0}
+#desk #panic{border-color:#d98764;color:#ffc9a9}
+#desk #pressure,#desk #limits{color:var(--a);font-variant-numeric:tabular-nums}
+#desk #publicReport a{color:var(--a);overflow-wrap:anywhere}
+#desk #publicReport p{margin:8px 0}
+#desk progress{accent-color:var(--a);max-width:100%}
+@media(max-width:610px){#desk header{flex-wrap:wrap}#desk header div{flex-basis:100%}#desk #deskNav{gap:4px}#desk #deskNav button{font-size:12px;padding:7px}}

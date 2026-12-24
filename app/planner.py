@@ -4,7 +4,7 @@ import json
 import re
 import time
 import aiohttp
-from . import knowledge, memory, programs
+from . import authority, knowledge, memory, programs, verification, workspace
 from .dialogue import Visible, route
 
 
@@ -14,10 +14,10 @@ CREATE TABLE IF NOT EXISTS plans(
  steps TEXT,status TEXT,result TEXT,refs TEXT,created INTEGER,recipe TEXT);
 CREATE INDEX IF NOT EXISTS plan_scope ON plans(project,id);
 """
-PLAN={"type":"object","properties":{"steps":{"type":"array","minItems":1,"maxItems":4,
+PLAN={"type":"object","properties":{"steps":{"type":"array","minItems":1,"maxItems":12,
  "items":{"type":"object","properties":{
-    "question":{"type":"string","maxLength":280},
-    "needs":{"type":"array","maxItems":3,"items":{"type":"integer","minimum":1,"maximum":3}},
+    "question":{"type":"string","maxLength":900},
+    "needs":{"type":"array","maxItems":11,"items":{"type":"integer","minimum":1,"maximum":11}},
     "model":{"type":"string","enum":["fast","analysis"]}},
     "required":["question","needs","model"],"additionalProperties":False}}},
  "required":["steps"],"additionalProperties":False}
@@ -30,13 +30,13 @@ ENCODE=lambda x:json.dumps(x,ensure_ascii=False,separators=(",",":"))
 
 def validate(obj):
     if (not isinstance(obj,dict) or set(obj)!={"steps"} or not isinstance(obj["steps"],list)
-            or not 1<=len(obj["steps"])<=4):
+            or not 1<=len(obj["steps"])<=12):
         raise ValueError()
     steps=[]
     for i,step in enumerate(obj["steps"],1):
         if (not isinstance(step,dict) or set(step)!={"question","needs","model"}
-                or not memory.safe(step["question"],280) or step["model"] not in ("fast","analysis")
-                or not isinstance(step["needs"],list) or len(step["needs"])>3
+                or not memory.safe(step["question"],900) or step["model"] not in ("fast","analysis")
+                or not isinstance(step["needs"],list) or len(step["needs"])>11
                 or any(type(n)!=int or not 1<=n<i for n in step["needs"])):
             raise ValueError()
         steps.append({**step,"state":"offen","needs":sorted(set(step["needs"]))})
@@ -45,10 +45,10 @@ def validate(obj):
 
 def split(goal):
     parts=[s.strip() for s in re.split(r"(?i)\s*(?:;|\n|,? (?:und )?(?:dann|danach|anschließend) )\s*",goal) if s.strip()]
-    if len(parts)==1 and route(goal)[0]=="analysis":
+    if len(parts)==1 and len(goal)<=850 and route(goal)[0]=="analysis" and not verification.expression(goal):
         parts=["Bestimme Anforderungen und offene Punkte zu "+goal,goal]
-    return validate({"steps":[{"question":q[:280],"model":"analysis" if route(q)[0]=="analysis" else "fast",
-                  "needs":[i] if i else []} for i,q in enumerate(parts[:4])]})
+    return validate({"steps":[{"question":q,"model":"analysis" if route(q)[0]=="analysis" else "fast",
+                  "needs":[i] if i else []} for i,q in enumerate(parts)]})
 
 
 def adequate(text,n,criterion=""):
@@ -76,13 +76,23 @@ class Planner:
         self.db=shelf.db
         self.headers=headers
         self.db.executescript(TABLES)
+        columns={r[1] for r in self.db.execute("PRAGMA table_info(plans)")}
+        for name,definition in {"cap":"INT DEFAULT 2","epoch":"INT DEFAULT 0","format":"TEXT DEFAULT ''",
+             "review":"TEXT DEFAULT ''","artifact":"TEXT DEFAULT ''","digest":"TEXT DEFAULT ''",
+             "retry":"INT DEFAULT 0","fingerprint":"TEXT DEFAULT ''"}.items():
+            if name not in columns:
+                self.db.execute(f"ALTER TABLE plans ADD COLUMN {name} {definition}")
         self.executing={}
+        self.closing=False
         with self.db:
             self.db.execute("UPDATE plans SET status='Unterbrochen' WHERE status IN ('Läuft','Wartet')")
 
     async def model(self,engine,system,user,schema=None):
         if self.front.remote or engine not in ("fast","analysis"):
             raise ValueError()
+        governor=getattr(self.front,"governor",None)
+        if governor:
+            await governor.yield_voice()
         light=engine=="fast"
         req={"model":self.front.fast if light else self.front.agent,
              "messages":[{"role":"system","content":system},{"role":"user","content":user}],
@@ -106,8 +116,10 @@ class Planner:
             return json.loads(result) if schema else result[:6500]
 
     async def decompose(self,goal):
+        if re.search(r"(?i);|\n| (?:dann|danach|anschließend) ",goal):
+            return split(goal)
         try:
-            resp=await self.model("fast","Zerlege das Ziel in 1 bis 4 konkrete Teilfragen. "
+            resp=await self.model("fast","Zerlege das Ziel in 1 bis 12 konkrete Teilfragen. "
                 "Pro Eintrag question, needs (Liste früherer Schrittnummern ab 1) und model. "
                 "fast für einfache Teilfragen, analysis für komplexe Vergleiche, Planung und Code. "
                 "Nur JSON. Keine Aktionen, Dateinamen oder Werkzeuge hinzufügen.",goal,PLAN)
@@ -134,17 +146,28 @@ class Planner:
         return self.shelf.find(p,q,await self.front.mind.vector(q))
 
     async def answer(self,engine,question,rows,prior=None,criterion="",context=None):
+        expr=verification.expression(question)
+        if expr and not rows and not criterion:
+            return f"Ergebnis der Rechnung · {expr} = {verification.calculate(expr):f}","Dezimalrechner"
         system=SAFETY
         if rows:
             system+=" Nutze nur die folgenden Belege. Zitiere die verwendeten Nummern in eckigen Klammern wie [1]."
         payload={"Frage":question,"Pflichtbegriffe":criterion,"Zwischenergebnisse":prior or [],
                  "Hinweise":context or [],"Belege":[{"Nummer":n,"Text":r["body"][:580]}
                                                   for n,r in enumerate(rows,1)]}
+        governor=getattr(self.front,"governor",None)
+        if governor:
+            budget=governor.view()["fast" if engine=="fast" else "analysis"]
+            for field in ("Hinweise","Zwischenergebnisse"):
+                while payload[field] and len(ENCODE(payload).encode())>budget:
+                    payload[field]=payload[field][1:]
         for mode in ([engine,"analysis"] if engine=="fast" else [engine]):
             try:
                 result=await self.model(mode,system,ENCODE(payload))
-                if adequate(result,len(rows),criterion):
+                if adequate(result,len(rows),criterion) and not verification.issues(result,rows):
                     return result,mode
+                payload["Korrektur"]="Pflichtbegriffe, Belegnummern, Messwerte und Rechnung prüfen. "+", ".join(
+                    verification.issues(result,rows))
             except (*knowledge.UNAVAILABLE,IndexError,AttributeError):
                 continue
         raise ValueError("Keine überprüfbare Antwort")
@@ -159,12 +182,30 @@ class Planner:
             answer,engine="Nur Fundstellen verfügbar.\n"+quotes(refs),"Auszüge"
         return {"answer":answer,"refs":refs,"engine":engine}
 
-    def create(self,p,goal,criterion="",grounded=False,recipe=None):
-        if not memory.safe(goal,900) or (criterion and not memory.safe(criterion,180)):
+    def policy(self):
+        return getattr(getattr(getattr(self.front,"mind",None),"store",None),"policy",None)
+
+    def create(self,p,goal,criterion="",grounded=False,recipe=None,cap=2,fmt=""):
+        if (not memory.safe(goal,900) or (criterion and not memory.safe(criterion,180))
+                or fmt not in ("","xlsx","md") or not authority.level(cap)):
             raise ValueError()
+        split(goal)  # Reject excessive explicit plans before queueing.
+        policy=self.policy()
+        epoch=0
+        if policy:
+            cap=policy.limit(p,"plan",cap)
+            policy.require(p,"plan",1,cap)
+            if recipe:
+                policy.require(p,"files",2,cap)
+                if recipe.get("program"):
+                    policy.require(p,"python",2,cap)
+            epoch=policy.view(p)["epoch"]
+        if self.db.execute("SELECT COUNT(*) FROM plans WHERE status IN ('Läuft','Wartet')").fetchone()[0]>=20:
+            raise ValueError("Warteschlange voll")
         with self.db:
-            return self.db.execute("INSERT INTO plans(project,goal,criterion,grounded,steps,status,result,refs,created,recipe)"
-               " VALUES(?,?,?,?,'[]','Wartet','','[]',?,?)",(p,goal,criterion,int(grounded),int(time.time()),ENCODE(recipe or {}))).lastrowid
+            return self.db.execute("""INSERT INTO plans(project,goal,criterion,grounded,steps,status,result,refs,
+               created,recipe,cap,epoch,format) VALUES(?,?,?,?,'[]','Wartet','','[]',?,?,?,?,?)""",
+               (p,goal,criterion,int(grounded),int(time.time()),ENCODE(recipe or {}),cap,epoch,fmt)).lastrowid
 
     def get(self,p,ident):
         row=self.db.execute("SELECT * FROM plans WHERE project=? AND id=?",(p,ident)).fetchone()
@@ -173,63 +214,184 @@ class Planner:
         return unpack(row)
 
     def start(self,p,ident):
-        if self.executing:
-            raise ValueError("Auftrag läuft")
-        if self.get(p,ident)["status"]=="Läuft":
+        row=self.get(p,ident)
+        if row["status"]=="Läuft" or row["artifact"] or self.executing.get(p,(None,))[0]==ident:
             raise ValueError()
+        policy=self.policy()
+        if policy:
+            policy.require(p,"plan",1,row["cap"])
+            if policy.view(p)["epoch"]!=row["epoch"]:
+                raise ValueError("Geänderte Rechte. Auftrag neu anlegen.")
+        with self.db:
+            self.db.execute("UPDATE plans SET status='Wartet' WHERE id=?",(ident,))
+        self.drain()
+
+    def drain(self):
+        if self.closing or self.executing:
+            return
+        r=self.db.execute("SELECT project,id FROM plans WHERE status='Wartet' ORDER BY id LIMIT 1").fetchone()
+        if not r:
+            return
+        p,ident=r
         task=asyncio.create_task(self.run(p,ident))
         self.executing[p]=(ident,task)
-        task.add_done_callback(lambda _:self.executing.pop(p,None))
+        def done(t):
+            self.executing.pop(p,None)
+            if not self.closing:
+                self.drain()
+        task.add_done_callback(done)
+
+    def resume(self):
+        policy=self.policy()
+        if not policy:
+            return
+        with self.db:
+            for p,i,n,epoch in self.db.execute("""SELECT project,id,cap,epoch FROM plans
+                      WHERE status='Unterbrochen' AND artifact='' ORDER BY id LIMIT 20""").fetchall():
+                if policy.limit(p,"plan",n)>=4 and epoch==policy.view(p)["epoch"]:
+                    self.db.execute("UPDATE plans SET status='Wartet' WHERE id=?",(i,))
+        self.drain()
+
+    async def critique(self,goal,text,refs,criterion):
+        # A separate, stateless, tool-less pass cannot authorize actions.
+        try:
+            verdict=await self.model("fast",SAFETY+" Prüfe unabhängig die vorgeschlagene Antwort gegen Ziel, "
+                 "Belege und Pflichtbegriffe. Nenne fehlende Fakten oder Widersprüche im JSON. "
+                 "Ohne ausreichende Grundlage antworte mit finding unklar.",
+                 ENCODE({"Ziel":goal,"Entwurf":text[:2500],"Pflicht":criterion,"Belege":quotes(refs)}),
+                 verification.REVIEW)
+            if verdict.get("finding") in ("ok","Lücke","Widerspruch","unklar") and isinstance(verdict["reason"],str):
+                return verdict["finding"],verdict["reason"][:240]
+        except (*knowledge.UNAVAILABLE,IndexError,AttributeError):
+            pass
+        return "unklar","Zweitprüfung nicht verfügbar"
 
     async def run(self,p,ident):
         row=self.get(p,ident)
         goal,criterion=row["goal"],row["criterion"]
-        steps=[]
+        steps=row["steps"]
         refs=[]
+        review=""
+        policy=self.policy()
+        fingerprint=""
+        retries=row["retry"]
+        def check():
+            if policy:
+                policy.require(p,"plan",1,row["cap"])
+                if row["epoch"]!=policy.view(p)["epoch"]:
+                    raise ValueError()
         def update(status,answer=""):
             with self.db:
-                self.db.execute("UPDATE plans SET steps=?,status=?,result=?,refs=? WHERE id=? AND project=?",
-                   (ENCODE(steps),status,answer,ENCODE(refs),ident,p))
+                self.db.execute("""UPDATE plans SET steps=?,status=?,result=?,refs=?,review=?,retry=?,fingerprint=?
+                    WHERE id=? AND project=?""",(ENCODE(steps),status,answer,ENCODE(refs),review,retries,
+                                                fingerprint,ident,p))
+        async def solve(question,mode,deps,required="",hints=None):
+            nonlocal retries
+            try:
+                return await self.answer(mode,question,refs,deps,required,hints)
+            except ValueError:
+                if retries>=2:
+                    raise
+                retries+=1
+                check()
+                # Break down the failing node without adding a single capability.
+                fixes=await self.decompose("Ermittle die fehlenden Angaben für "+question[:240])
+                sub,_=await self.answer("fast",fixes[0]["question"],refs,deps,context=hints)
+                return await self.answer("analysis",question,refs,[*deps,sub[:700]],required,hints)
         try:
+            check()
+            if row["artifact"]:
+                raise ValueError()
             update("Läuft")
-            async with asyncio.timeout(720):
-                steps=await self.decompose(goal)
+            async with asyncio.timeout(1200):
+                if not steps:
+                    steps=split(goal) if verification.expression(goal) else await self.decompose(goal)
                 if row["recipe"]:
                     recipe=row["recipe"]
                     data=await self.front.desk.tool(p,recipe)
                     if not data["text"]:
                         raise ValueError()
-                    refs.append({"name":recipe["path"],"body":data["text"][:1500],
+                    refs.append({"name":recipe["path"],"body":data["text"][:3000],
                                 "location":data["label"],"hash":data["hash"]})
                 if row["grounded"]:
-                    refs.extend(await self.evidence(p,goal))
+                    docs=await self.evidence(p,goal)
                     for step in steps:
-                        if len(refs)>=6:
+                        if len(docs)>=6:
                             break
                         for r in await self.evidence(p,step["question"]):
-                            if r not in refs and len(refs)<6:
-                                refs.append(r)
-                    if not refs:
+                            if r not in docs and len(docs)<6:
+                                docs.append(r)
+                    if not docs:
                         update("Belege fehlen")
                         return
+                    refs.extend(docs)
                 context=self.front.mind.store.recall(p,goal,None)
+                fingerprint=workspace.digest(ENCODE([refs,context]).encode())
+                if fingerprint!=row["fingerprint"]:
+                    steps=[dict(question=s["question"],model=s["model"],needs=s["needs"],state="offen")
+                           for s in steps]
                 for s in steps:
+                    check()
+                    if s["state"]=="Geprüft" and s.get("answer"):
+                        continue
                     s["state"]="Läuft"
                     update("Läuft")
                     deps=[steps[j-1]["answer"][:800] for j in s["needs"]]
-                    response,used=await self.answer(s["model"],s["question"],refs,deps,context=context)
+                    response,used=await solve(s["question"],s["model"],deps,hints=context)
                     s.update(answer=response,used=used,state="Geprüft")
+                    update("Läuft")
                 outputs=[s["answer"][:900] for s in steps]
                 if len(steps)>1 or criterion or steps[0]["question"]!=goal:
-                    response,used=await self.answer("analysis" if any(s["used"]=="analysis" for s in steps)
-                            else "fast","Führe die Ergebnisse zusammen. "+goal,refs,outputs,criterion,context)
+                    response,used=await solve("Führe die Ergebnisse zusammen. "+goal,
+                          "analysis" if any(s["used"]=="analysis" for s in steps) else "fast",
+                          outputs,criterion,context)
                 else:
-                    response=steps[0]["answer"]
-                update("Abgeschlossen",response)
+                    response,used=steps[0]["answer"],steps[0]["used"]
+                if used=="Dezimalrechner":
+                    verdict,note="ok","Direkt lokal berechnet"
+                else:
+                    verdict,note=await self.critique(goal,response,refs,criterion)
+                    if verdict in ("Widerspruch","Lücke") and retries<2:
+                        retries+=1
+                        review="Korrektur · "+verdict
+                        update("Läuft")
+                        try:
+                            response,used=await self.answer("analysis",goal,refs,
+                               [response[:900],"Kritisch nachprüfen · "+note],criterion,context)
+                            verdict,note=await self.critique(goal,response,refs,criterion)
+                        except ValueError:
+                            verdict="unklar"
+                check()
+                review=verdict+" · "+note
+                # Check source identity at completion, not just at retrieval.
+                for r in refs:
+                    if "id" in r:
+                        doc=self.db.execute("""SELECT d.stamp FROM docs d JOIN parts t ON t.doc=d.id
+                             WHERE d.project=? AND t.id=? AND d.hash=?""",(p,r["id"],r["hash"])).fetchone()
+                        if not doc:
+                            raise ValueError()
+                        if doc[0]=="note":
+                            continue
+                    if workspace.digest(self.shelf.files.read(p,r["name"]))!=r["hash"]:
+                        raise ValueError("Quellenstand geändert")
+                if any(c[2]=="Abweichung" for c in verification.compare(refs)):
+                    review+=" · Abweichende Quellenwerte im Vergleich prüfen."
+                    verdict="unklar"
+                if verdict!="ok":
+                    response="Vorläufig · Fachprüfung offen.\n"+response
+                update("Prüfung offen" if refs and verdict!="ok" else "Abgeschlossen",response)
+                if (verdict=="ok" and row["format"] and policy and policy.limit(p,"files",row["cap"])>=3
+                        and self.front.desk.writes and self.front.desk.automation):
+                    try:
+                        self.front.desk.save_result(p,ident,row["format"],automatic=True)
+                    except (ValueError,OSError):
+                        review+=" · Ablage fehlgeschlagen"
+                        update("Abgeschlossen",response)
         except asyncio.CancelledError:
-            update("Abgebrochen")
+            update("Unterbrochen" if self.closing else "Abgebrochen")
             raise
         except Exception:
             for s in steps:
-                if s["state"]=="Läuft": s["state"]="Fehler"
-            update("Prüfung offen","Teil- oder Endergebnis fehlt, ist ungeprüft oder erfüllt das Kriterium nicht.")
+                if s["state"]=="Läuft":
+                    s["state"]="Fehler"
+            update("Prüfung offen","Teil- oder Endergebnis fehlt, Quellenstand geändert oder Kriterium nicht erfüllt.")

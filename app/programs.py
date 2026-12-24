@@ -22,6 +22,23 @@ OPS={
  "bullets": ("Aufzählung ausgeben","rows = ['- ' + x for x in rows]",r"aufzähl|stichpunkt"),
  "join": ("Durch Kommas trennen","rows = [', '.join(rows)]",r"kommagetrennt|durch komma"),
 }
+# Parameters are bounded ordinals, never arbitrary Python, regular expressions or paths.
+for field in range(2,17):
+    OPS["field"+str(field)]=(f"Spalte {field} aus einfachen Semikolon-Zeilen",
+        f"rows = [x.split(';')[{field-1}] for x in rows if x.count(';') >= {field-1}]",
+        rf"(?:spalte\s+{field}\b|\b{field}\.\s*spalte)")
+OPS.update({
+    "sum":("Ganze Zahlen je Zeile summieren",
+           "rows = [str(sum(int(x) for x in rows if re.fullmatch(r'[-+]?[0-9]{1,14}', x)))]",
+           r"summe|summier|addier"),
+    "numeric":("Ganze Zahlen nach Wert sortieren",
+           "rows = sorted((x for x in rows if re.fullmatch(r'[-+]?[0-9]{1,14}', x)), key=int)",
+           r"numerisch|nach wert sortieren"),
+    "frequency":("Häufigkeit identischer Zeilen",
+           "from collections import Counter\nrows = [str(n)+';'+x for x,n in Counter(rows).items()]",
+           r"häufigkeit|vorkommen"),
+    "skipheader":("Kopfzeile überspringen","rows = rows[1:]",r"ohne kopfzeile|kopfzeile (?:entfern|überspring)"),
+})
 SCHEMA={"type":"object","properties":{"steps":{"type":"array","maxItems":7,
             "items":{"type":"string","enum":list(OPS)}}},"required":["steps"],"additionalProperties":False}
 TABLES="""
@@ -30,13 +47,23 @@ CREATE TABLE IF NOT EXISTS programs(
  spec TEXT,sample TEXT,expected TEXT,status TEXT,tests INTEGER,runs INTEGER DEFAULT 0,
  failures INTEGER DEFAULT 0,ms INTEGER DEFAULT 0,parent INTEGER,
  UNIQUE(project,name,revision));
+CREATE TABLE IF NOT EXISTS program_rights(
+ program INTEGER PRIMARY KEY REFERENCES programs(id) ON DELETE CASCADE,
+ plans INT DEFAULT 0,timers INT DEFAULT 0,auto INT DEFAULT 0);
+CREATE TABLE IF NOT EXISTS trials(
+ program INTEGER PRIMARY KEY REFERENCES programs(id) ON DELETE CASCADE,
+ count INT,ms INT,previous INT,matched INT);
+CREATE TABLE IF NOT EXISTS gaps(project TEXT,signature TEXT,count INT,last INT,PRIMARY KEY(project,signature));
 CREATE UNIQUE INDEX IF NOT EXISTS one_program ON programs(project,name) WHERE status='aktiv';
 """
 
 
 def rules(goal):
     pairs=[(m.start(),k) for k,(_,__,pattern) in OPS.items() if (m:=re.search(pattern,goal,re.I))]
-    return [k for _,k in sorted(pairs)][:7]
+    ops=[k for _,k in sorted(pairs)]
+    if "numeric" in ops and "sort" in ops:
+        ops.remove("sort")
+    return ops[:7]
 
 
 def validate(spec):
@@ -69,6 +96,18 @@ def reference(spec,text):
         if k=="lower": rows=list(map(str.lower,rows))
         if k=="column": rows=[s.split(";",1)[0] for s in rows]
         if k=="numbers": rows=[n for s in rows for n in re.findall("[0-9]+",s)]
+        if k.startswith("field"):
+            index=int(k[5:])-1
+            rows=[r[index] for r in (s.split(";") for s in rows) if len(r)>index]
+        if k in ("numeric","sum"):
+            nums=[x for x in rows if re.fullmatch("[+-]?[0-9]{1,14}",x)]
+            rows=[str(sum(map(int,nums)))] if k=="sum" else sorted(nums,key=lambda x:int(x))
+        if k=="frequency":
+            counts={}
+            for s in rows:
+                counts[s]=counts.get(s,0)+1
+            rows=[f"{n};{s}" for s,n in counts.items()]
+        if k=="skipheader": rows=rows[1:]
         if k=="first": del rows[10:]
         if k=="count": rows=[f"{len(rows)}"]
         if k=="bullets": rows=["- %s"%s for s in rows]
@@ -144,14 +183,36 @@ async def test(db,p,ident):
     spec=json.loads(row["spec"])
     cases=[(" \nb\nA\nb\nÄ\n 3;7\n",None),("",None),("0\n0\n9\n2\n" * 10,None),
            ("__import__('os')\n$HOME\nhttps://example.invalid",None)]
+    # Generate boundary cases from the actual operators in this revision.
+    for step in spec:
+        if step.startswith("field") or step=="column":
+            n=int(step[5:]) if step.startswith("field") else 1
+            cases.append(("short\n"+";".join(map(str,range(n)))+"\n"+";"*n,None))
+        if step in ("numeric","sum","numbers"):
+            cases.append(("-10\n2\n-8\n+9\n123456789012345\n2\nabc",None))
+        if step in ("unique","frequency","clean","upper","lower"):
+            cases.append((" Å \nÄ\n\n A \nStraße\nÅ\nÄ\nÄ\n",None))
     cases.extend(db.execute("""SELECT sample,expected FROM programs WHERE project=? AND name=?
               AND sample<>'' AND (id=? OR status IN ('aktiv','Archiv','Pausiert'))""",
               (p,row["name"],ident)))
+    parent=db.execute("SELECT id,spec FROM programs WHERE project=? AND name=? AND status='aktiv'",
+                      (p,row["name"])).fetchone()
+    previous=matched=0
+    if parent:
+        old=json.loads(parent["spec"])
+        then=time.monotonic()
+        for sample,expected in cases:
+            prior=await run(old,sample)
+            matched+=int(prior==(expected if expected is not None else reference(spec,sample)))
+        previous=int((time.monotonic()-then)*1000)
+    then=time.monotonic()
     for sample,expected in cases:
         out=await run(spec,sample)
         if expected is not None and out!=expected:
             raise ValueError("Früheres Beispiel nicht mehr erfüllt")
     with db:
+        db.execute("INSERT OR REPLACE INTO trials VALUES(?,?,?,?,?)",
+                   (ident,len(cases),int((time.monotonic()-then)*1000),previous,matched))
         db.execute("""UPDATE programs SET tests=?,status='Geprüft' WHERE id=? AND status=?""",
                 (len(cases),ident,row["status"]))
     return get(db,p,ident)
@@ -174,6 +235,24 @@ def change(db,p,ident,action):
             db.execute("DELETE FROM programs WHERE project=? AND name=?",(p,row["name"]))
         else:
             raise ValueError()
+
+
+def rights(db,p,ident):
+    get(db,p,ident)
+    row=db.execute("SELECT plans,timers,auto FROM program_rights WHERE program=?",(ident,)).fetchone()
+    return dict(row) if row else {"plans":0,"timers":0,"auto":0}
+
+
+def choose(db,p,goal):
+    spec=rules(goal)
+    matches=[i for i,raw in db.execute("""SELECT id,spec FROM programs JOIN program_rights ON program=id
+          WHERE project=? AND status='aktiv' AND plans=1 AND auto=1""",(p,)) if json.loads(raw)==spec]
+    return matches[0] if len(matches)==1 else None
+
+
+def authorize(db,p,ident,kind):
+    if kind not in ("plans","timers","auto") or not rights(db,p,ident)[kind]:
+        raise ValueError("Skill-Verwendung nicht freigegeben")
 
 
 async def apply(db,p,ident,text):

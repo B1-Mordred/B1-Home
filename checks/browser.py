@@ -57,7 +57,7 @@ async def main():
                             await page.fill('#localTerm','Atlas')
                             await page.click('#findLocal')
                             await page.wait_for_selector('#evidence:has-text("Keine Fundstelle")')
-                            for tab in ("tasks","tools","scripts","rules","sources"):
+                            for tab in ("tasks","tools","scripts","rules","investigate","control","power","sources"):
                                 await page.click('[data-panel="'+tab+'"]')
                                 await page.wait_for_selector('#'+tab)
                             await page.click('#deskClose')

@@ -94,15 +94,25 @@
 </dialog>
 <dialog id="desk" aria-labelledby="deskTitle">
   <header class="bar"><div><small id="deskProject"></small><h1 id="deskTitle">Arbeitsbereich</h1></div>
-    <button id="deskReload">Aktualisieren</button><button id="deskClose">Schließen</button></header>
+    <button id="panic" title="Aktuelle Aufträge abbrechen und dieses Projekt auf Stufe 0 setzen">Projekt stoppen</button><button id="deskReload">Aktualisieren</button><button id="deskClose">Schließen</button></header>
   <nav aria-label="Arbeitsbereiche" id="deskNav">
     <button data-panel="sources">Wissen</button><button data-panel="tasks">Aufträge</button>
     <button data-panel="tools">Werkzeuge</button><button data-panel="scripts">Python-Skills</button>
-    <button data-panel="rules">Automatik</button>
+    <button data-panel="rules">Automatik</button><button data-panel="investigate">Recherche</button>
+    <button data-panel="control">Autonomie</button><button data-panel="power">System</button>
   </nav>
   <div id="deskMessage" role="status"></div>
   <section id="sources">
     <h2>Projektwissen</h2>
+    <details><summary>Projektstand und frühere Angaben</summary>
+      <p id="briefing"></p><div id="past"></div><button id="clearPast">Frühere Werte löschen</button>
+    </details>
+    <details><summary>Einzelne Erinnerungen mit einem Projekt teilen</summary>
+      <small>Nur die gewählte Aussage wird als Lesereferenz freigegeben. Bei einer Korrektur erlischt die Freigabe. Bereits erstellte Ergebnisse bleiben erhalten.</small>
+      <label>Aussage<select id="factId"></select></label>
+      <label>Zielprojekt<input id="shareWith" maxlength="48"></label>
+      <button id="shareFact">Freigabe prüfen</button><div id="sharedFacts"></div>
+    </details>
     <p id="folder"></p><small>PDF, DOCX, XLSX, HTML und Text bis 8 MiB je Datei. Importiere nur zulässige Projektdaten. Dateien im Ordner bleiben bei einer Löschung des Index erhalten.</small>
     <div class="row"><button id="indexToggle"></button><button id="scan">Jetzt einlesen</button><button id="rescan">Fehler erneut prüfen</button></div>
     <div class="row"><input type="file" id="sourceFile" accept=".pdf,.docx,.xlsx,.txt,.md,.csv,.rst,.json" aria-label="Dokument wählen"><button id="importSource">Datei hinzufügen</button></div>
@@ -116,11 +126,15 @@
   </section>
   <section id="tasks" hidden>
     <h2>Auftrag planen und ausführen</h2>
-    <small>Lokale Teilfragen mit Abhängigkeiten und Ergebnisprüfung. Der Verlauf wird im Projekt gespeichert. Dateien bleiben bis zur Freigabe unverändert.</small>
+    <small>Lokale Teilfragen mit Abhängigkeiten und Ergebnisprüfung. Der Verlauf wird im Projekt gespeichert. Automatische Ablage erfordert mindestens Stufe 3 für Projekt, Aufträge, Dateien und diesen Auftrag.</small>
     <label>Ziel<textarea id="goal" rows="3" maxlength="900" placeholder="Vergleiche die Varianten und erstelle dann eine Prüfliste."></textarea></label>
     <label>Erforderliche Begriffe im Ergebnis, optional<input id="criterion" maxlength="180" placeholder="Kosten, Risiken"></label>
     <label class="toggle"><input id="grounded" type="checkbox">Projektquellen als Belege verlangen</label>
+    <div class="row"><label>Auftragsgrenze<select id="capLevel"><option value="2">2 · Kontrolliert</option><option value="1">1 · Entwurf</option><option value="3">3 · Ablage</option><option value="4">4 · Erweitert</option></select></label>
+      <label>Ausgabe<select id="resultFormat"><option value="">Nur im Projektverlauf</option><option value="xlsx">XLSX mit Quellenvergleich</option><option value="md">Markdown</option></select></label>
+    </div>
     <details><summary>Werkzeug vor der Analyse ausführen</summary>
+      <label class="toggle"><input id="chooseTool" type="checkbox">Stufe 4 · Anwendung und erlaubten Skill für die gewählte Datei automatisch wählen</label>
       <label>Datei<select id="taskPath"></select></label>
       <label>Anwendung<select id="taskApp"></select></label>
       <label>Freigegebener Python-Skill<select id="taskProgram"></select></label>
@@ -147,7 +161,7 @@
     </details>
   </section>
   <section id="scripts" hidden>
-    <h2>Ausführbare Skills</h2>
+    <h2>Ausführbare Skills</h2><details><summary>Häufige Aufgaben und fehlende Werkzeuge</summary><div id="gaps"></div></details>
     <small>JARVIS erzeugt aus geprüften Bausteinen Python-Code für Text. Kein Dateizugriff, kein Netzwerk. Eigene Beispiele bleiben im Projekt.</small>
     <label>Name für neue oder verbesserte Version<input id="programName" maxlength="48" placeholder="Liste aufräumen"></label>
     <label>Was soll der Skill tun?<input id="programGoal" maxlength="500" placeholder="Leerzeilen entfernen, Duplikate entfernen und alphabetisch sortieren"></label>
@@ -157,6 +171,34 @@
     <div id="catalog"></div>
     <label>Text für den aktiven Skill<textarea id="programInput" maxlength="40000" rows="4"></textarea></label>
     <pre id="programResult"></pre>
+  </section>
+  <section id="investigate" hidden>
+    <h2>Öffentliche Recherche</h2>
+    <small>Der Suchbegriff wird mit festen Suchvarianten öffentlich abgefragt. Keine vertraulichen Daten eingeben. Auszüge, Preise und Versionsnummern sind ungeprüft. Sie werden nicht zum Lernen verwendet.</small>
+    <label>Suchbegriff<input id="publicTerm" maxlength="240" placeholder="Produkt oder Software"></label>
+    <div class="row"><button id="investigateNow" class="primary">Quellen vergleichen</button><button id="savePublic">Bericht als Text laden</button></div>
+    <article id="publicReport"></article>
+    <h2>Änderungen beobachten</h2>
+    <div class="row"><label>Merkmal<select id="watchMode"><option>Preis</option><option>Version</option><option>Produkt</option></select></label>
+    <label>Intervall<select id="watchRate"><option value="86400">Täglich</option><option value="3600">Stündlich</option><option value="604800">Wöchentlich</option></select></label></div>
+    <button id="startWatch">Beobachtung prüfen</button><div id="watchList"></div>
+  </section>
+  <section id="control" hidden>
+    <h2>Autonomie für dieses Projekt</h2>
+    <p id="limits"></p>
+    <label>Projektstufe<select id="projectLevel"></select></label>
+    <div id="caps" class="capgrid"></div>
+    <p>Es gilt die niedrigste Grenze. Stufe 3 erlaubt neue rücknehmbare Berichte. Stufe 4 erlaubt zusätzlich die automatische Werkzeugwahl sowie die Wiederaufnahme nach Neustart. Veröffentlichungen, das Ersetzen von Dateien und ausführbare Skills brauchen weiterhin deine Bestätigung.</p>
+    <label>Lokaler Anmeldecode<input id="ownerCode" type="password" autocomplete="off" maxlength="64"></label>
+    <button id="applyCaps" class="primary">Grenzen prüfen</button>
+  </section>
+  <section id="power" hidden>
+    <h2>Auslastung auf B1</h2>
+    <p id="pressure"></p>
+    <button id="refreshLoad">Messwerte aktualisieren</button>
+    <h2>Lokale Modelltests</h2>
+    <small>Drei feste Kurztests je Konfiguration, im Leerlauf. Die Messzeit umfasst alle drei Antworten. Keine Gesprächsinhalte.</small>
+    <div id="benches"></div>
   </section>
   <section id="rules" hidden>
     <h2>Hinweise und Zeitpläne</h2>

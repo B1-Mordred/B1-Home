@@ -1,5 +1,6 @@
 """B1's chat subset. The router never calls the agent, only inference engines."""
 import asyncio
+from . import resources
 import json
 import os
 import re
@@ -162,6 +163,9 @@ class Router:
         flags = [False] if self.adapter else [True, False]
         results = await asyncio.gather(*(self.available(i) for i in flags))
         rows = []
+        if not self.adapter and not self.remote and not results[1] and resources.gpu().get("mode") in ("idle","draining"):
+            # Expose only the local alias. Always rediscover the actual engine on wake.
+            results[1]=(None,None,None,65536)
         for light, result in zip(flags, results):
             if result:
                 row = {"id": self.alias if light else self.quality, "object": "model",
@@ -207,8 +211,17 @@ class Router:
             return fail(429, "Analyse läuft bereits.")
         if not light:
             await self.slot.acquire()
+        lease=None
         try:
+            if not light and not self.remote and not self.adapter and resources.DEMAND.parent.is_dir():
+                resources.DEMAND.touch()
+                lease=asyncio.create_task(resources.lease())
             result = await self.available(light)
+            if lease and not result and resources.gpu().get("mode") in ("idle","draining","loading"):
+                deadline=time.monotonic()+min(175,self.timeout*.6)
+                while not result and time.monotonic()<deadline:
+                    await asyncio.sleep(2)
+                    result=await self.available(False)
             if not result:
                 return fail(503, "Angefordertes Modell nicht bereit.")
             url, token, model, _ = result
@@ -254,6 +267,9 @@ class Router:
                 await send(out, b"[DONE]")
                 return out
         finally:
+            if lease:
+                lease.cancel()
+                await asyncio.gather(lease,return_exceptions=True)
             if not light:
                 self.slot.release()
 

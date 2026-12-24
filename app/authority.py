@@ -1,0 +1,78 @@
+"""Owner policy. Models, task descriptions and tools cannot modify these ceilings."""
+import hmac
+import json
+import os
+import time
+
+TOOLS = ("plan","files","memory","python","rules","research","github")
+TABLES = """
+CREATE TABLE IF NOT EXISTS authority(project TEXT PRIMARY KEY, level INTEGER, tools TEXT, epoch INTEGER);
+"""
+READ = {"inspect","find","ask","autoDocs","screen","context","discard","cancel","report","download"}
+DRAFT = {"design","test","start","retry"}
+GROUPS = {
+    "files": {"write","patch","import","scan","enable","rescan","disable","note","unlink","tool","saveResult","undo"},
+    "python": {"design","test","run","activate","pauseProgram","revert","deleteProgram","permit"},
+    "rules": {"timer","pauseTimer","resumeTimer","removeTimer","clearAlerts","seen"},
+    "research": {"report","monitor","unwatch"},
+    "memory": {"share","unshare","clearPast"},
+    "github": {"github","publish"},
+}
+
+
+def level(n):
+    if type(n) is not int or not 0 <= n <= 4:
+        raise ValueError("Stufe 0 bis 4 erforderlich")
+    return n
+
+
+def credentials(front, code):
+    now = time.monotonic()
+    while front.fails and front.fails[0] < now - 60:
+        front.fails.popleft()
+    if len(front.fails) >= 8 or not hmac.compare_digest(str(code).encode(),front.login_key.encode()):
+        front.fails.append(now)
+        raise ValueError("Lokalen Anmeldecode prüfen")
+
+
+class Policy:
+    def __init__(self,db):
+        self.db=db
+        self.maximum=level(int(os.getenv("B1_AUTONOMY_MAX","4")))
+        db.executescript(TABLES)
+        self.rules={p:(n,json.loads(tools),epoch) for p,n,tools,epoch in db.execute("SELECT * FROM authority")}
+        db.create_function("can_learn",1,lambda p:int(self.limit(p,"memory")>=2))
+        db.create_function("can_index",1,lambda p:int(self.limit(p,"files")>=2))
+
+    def view(self,p):
+        n,tools,epoch=self.rules.get(p,(2,{},0))
+        return dict(maximum=self.maximum,level=min(n,self.maximum),epoch=epoch,
+                    tools={t:tools.get(t,2) for t in TOOLS})
+
+    def limit(self,p,tool,task=4):
+        if tool not in TOOLS:
+            raise ValueError()
+        n,tools,_=self.rules.get(p,(2,{},0))
+        return min(self.maximum,n,tools.get(tool,2),level(task))
+
+    def require(self,p,tool,n=2,task=4):
+        if self.limit(p,tool,task)<n:
+            raise ValueError("Autonomiestufe oder Werkzeugfreigabe fehlt")
+
+    def check(self,p,op):
+        if op in READ or op in ("policy","halt","confirm"):
+            return
+        group=next((k for k,ops in GROUPS.items() if op in ops),"plan")
+        self.require(p,group,1 if op in DRAFT else 2)
+
+    def validate(self,n,tools):
+        if level(n)>self.maximum or not isinstance(tools,dict) or not set(tools)<=set(TOOLS):
+            raise ValueError()
+        return {k:level(tools.get(k,2)) for k in TOOLS}
+
+    def change(self,p,n,tools):
+        limits=self.validate(n,tools)
+        epoch=self.view(p)["epoch"]+1
+        with self.db:
+            self.db.execute("INSERT OR REPLACE INTO authority VALUES(?,?,?,?)",(p,n,json.dumps(limits),epoch))
+        self.rules[p]=(n,limits,epoch)

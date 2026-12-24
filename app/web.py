@@ -13,7 +13,7 @@ import aiohttp
 from aiohttp import web
 from .common import CHAT, AGENT, app_for, auth, authorized, events, fail, key, send, serve, sse_response
 from .research import query, target
-from . import knowledge, memory, desk
+from . import knowledge, memory, desk, webreports, resources
 from .dialogue import Visible, conversation, route, spoken
 
 SID = web.RequestKey("sid", str)
@@ -63,6 +63,7 @@ class Front:
         self.db.execute("PRAGMA secure_delete=ON")
         self.db.execute("CREATE TABLE IF NOT EXISTS notes(id TEXT PRIMARY KEY, body TEXT, due INTEGER)")
         self.cache = (0, {})
+        self.governor=resources.Governor(self)
         self.mind = knowledge.Knowledge(self,base)
         self.desk = (desk.Desk(self,auth(key("router-plan"))) if self.mind.store and
                       desk.enabled("B1_WORKBENCH_ENABLED") else None)
@@ -189,10 +190,25 @@ class Front:
             return fail(409, "Eine Antwort ist bereits unterwegs.")
         session["busy"] = True
         try:
+            if prompt.lower().startswith("/recherche "):
+                if req[SID]=="device" or data.get("source","typed")!="typed" or not self.research_enabled:
+                    return fail(403,"Öffentliche Recherche nur bei aktivierter Websuche per Texteingabe.")
+                try:
+                    details=await webreports.report(self,prompt.split(" ",1)[1])
+                except desk.ERRORS:
+                    return fail(422,"Keine lesbaren Quellen. Suchbegriff oder Webdienst prüfen.")
+                out=sse_response()
+                await out.prepare(req)
+                await send(out,{"route":"web"})
+                await send(out,details)
+                await send(out,b"[DONE]")
+                return out
             match=desk.COMMANDS.fullmatch(prompt)
             if mode == "web" and not match:
                 return await self.research(req, text)
             source=data.get("source","typed")
+            if source=="voice":
+                self.governor.voice()
             if source not in ("typed","voice","paste"):
                 return fail(422,"Unbekannte Quelle.")
             if match:
@@ -273,7 +289,8 @@ class Front:
             data = {"model": "hermes-agent"}
         data["stream"] = True
         system,prompt=knowledge.augment(session,system,text,fast,recalled,skill)
-        data["messages"] = conversation(session["history"], system, prompt, 7000 if fast else 48000)
+        budget=self.governor.view()["fast" if fast else "analysis"]
+        data["messages"] = conversation(session["history"], system, prompt, budget)
         if not fast:
             # Hermes owns its history. Supply only the most recent conversational handoff.
             if len(data["messages"]) > 2 and session.get("last") == "fast":
@@ -328,6 +345,8 @@ class Front:
             rows = self.db.execute("SELECT id,body,due FROM notes ORDER BY rowid DESC")
             return web.json_response([{"id": k, "body": b, "due": d} for k, b, d in rows])
         obj = self.sessions[req[SID]]
+        if self.mind.store and self.mind.store.policy.limit(obj["project"],"memory")<2:
+            return fail(403,"Notizen sind schreibgeschützt.")
         data = await req.json()
         if "confirm" in data:
             pending, obj["pending"] = obj["pending"], None
@@ -358,6 +377,8 @@ class Front:
         sid, now = req[SID], time.monotonic()
         if path not in {"wake", "stt", "tts", "acquire", "release"}:
             raise web.HTTPNotFound()
+        if path in ("stt","tts"):
+            self.governor.voice()
         if path != "tts":
             if self.mic[0] != sid and self.mic[1] > now:
                 return fail(409, "Mikrofon bereits in anderer Sitzung aktiv.")

@@ -1,0 +1,118 @@
+"""Local read-only sensors and cooperative admission control for background work."""
+import asyncio
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import time
+
+METER=Path("/meter/gpu.json")
+DEMAND=Path("/demand/analysis")
+BENCH="""CREATE TABLE IF NOT EXISTS benchmarks(
+ config TEXT,engine TEXT,created INT,ms INT,correct INT,total INT,observed TEXT,
+ PRIMARY KEY(config,engine));"""
+
+
+def gpu():
+    try:
+        if METER.stat().st_size>512:
+            return {}
+        d=json.loads(METER.read_text())
+        if (d["mode"] in ("ready","idle","loading","draining","stopped") and 0<=time.time()-d["at"]<25):
+            return {k:v for k,v in d.items() if k=="mode" or k in ("used","total","busy") and type(v) is int}
+    except (ValueError,TypeError,KeyError,OSError):
+        pass
+    return {}
+
+
+async def lease():
+    while True:
+        DEMAND.touch()
+        await asyncio.sleep(6)
+
+
+def sensors(prev=None):
+    current=None
+    cpu=None
+    ram=None
+    battery=None
+    try:
+        ticks=list(map(int,Path("/proc/stat").read_text().splitlines()[0].split()[1:9]))
+        current=sum(ticks),ticks[3]+ticks[4]
+        if prev and current[0]>prev[0]:
+            cpu=max(0,min(100,round(100*(1-(current[1]-prev[1])/(current[0]-prev[0])))))
+        mem={k:int(v) for k,v in re.findall(r"^(\w+):\s+(\d+)",Path("/proc/meminfo").read_text(),re.M)}
+        ram=mem["MemAvailable"]//1024
+        for path in Path("/sys/class/power_supply").glob("*/status"):
+            if path.read_text().strip()=="Discharging":
+                battery=True
+                break
+            battery=False
+    except (ValueError,KeyError,IndexError,OSError):
+        pass
+    return dict(cpu=cpu,free=ram,battery=battery,gpu=gpu()),current
+
+
+class Governor:
+    def __init__(self,front):
+        self.front=front
+        self.data,self.prev=sensors()
+        self.voice_until=0
+        self.last=0
+
+    def voice(self):
+        self.voice_until=time.monotonic()+6
+
+    def view(self):
+        now=time.monotonic()
+        if now-self.last>4:
+            self.data,self.prev=sensors(self.prev)
+            self.last=now
+        g=self.data["gpu"]
+        pressure=(self.data["free"] is not None and self.data["free"]<4096 or
+                  (self.data["cpu"] or 0)>90 or g.get("busy",0)>94 or
+                  g.get("total",0)>0 and g["total"]-g.get("used",0)<256)
+        voice=now<self.voice_until
+        eco=bool(self.data["battery"]) and os.getenv("B1_BATTERY_SAVER","true")=="true"
+        return dict(self.data,priority="Sprache" if voice else "Akku" if eco else "Last" if pressure else "Normal",
+                    fast=3700 if eco or pressure else 7000,analysis=16000 if eco or pressure else 48000)
+
+    def idle(self):
+        return self.view()["priority"]=="Normal" and not any(s.get("busy") for s in self.front.sessions.values())
+
+    async def yield_voice(self):
+        while time.monotonic()<self.voice_until:
+            await asyncio.sleep(.2)
+
+    def config(self):
+        params=[self.front.fast,self.front.agent,self.view()["gpu"].get("total"),
+                *(os.getenv(k,"") for k in ("B1_FAST_THREADS","B1_STRATA_IMAGE","B1_VRAM_RESERVE",
+                  "B1_KV","B1_STRATA_ID","B1_GPU_IDLE_SECONDS","B1_BENCH_PROFILE"))]
+        path=Path("/srv/config/models.json")
+        if path.is_file():
+            params.append(path.read_text())
+        return hashlib.sha256(json.dumps(params).encode()).hexdigest()[:16]
+
+    async def benchmark(self,plan,engine):
+        db=plan.db
+        stamp=self.config()
+        if db.execute("SELECT 1 FROM benchmarks WHERE config=? AND engine=?",(stamp,engine)).fetchone():
+            return
+        if engine=="analysis" and self.view()["gpu"].get("mode")!="ready":
+            return  # Do not wake the GPU to run a benchmark.
+        then=time.monotonic()
+        before=self.view()
+        passed=0
+        for prompt,answer in [("Wie viel ist 19 mal 7?","133"),("Sortiere aufsteigend. Ausgabe mit Kommas. 8, 3, 5","3,5,8"),
+                              ("Gib nur das zweite Wort aus. rot grün blau","grün")]:
+            if not self.idle() or plan.executing:
+                return
+            result=await plan.model(engine,"Antworte nur mit dem Ergebnis.",prompt)
+            passed+=int(result.strip().lower().replace(" ","").rstrip(".")==answer)
+        elapsed=int((time.monotonic()-then)*1000)
+        after,_=sensors(self.prev)
+        with db:
+            db.execute("INSERT OR REPLACE INTO benchmarks VALUES(?,?,?,?,?,?,?)",
+                       (stamp,engine,int(time.time()),elapsed,passed,3,json.dumps([before,after])))
+            db.execute("DELETE FROM benchmarks WHERE rowid NOT IN (SELECT rowid FROM benchmarks ORDER BY created DESC LIMIT 20)")

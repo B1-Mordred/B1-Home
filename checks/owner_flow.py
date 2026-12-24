@@ -91,6 +91,18 @@ async def run(restart):
             assert len(state["steps"])>=2 and "geprüft" in state["result"].lower()
             assert all(step["state"]=="Geprüft" for step in state["steps"])
             print("Owner CI: planner, steps and synthesis with required term OK",flush=True)
+            preview=await desk("policy",level=3,tools={"files":3,"plan":3})
+            await desk("confirm",token=preview["token"],code=key("login"))
+            math=await desk("start",goal="Berechne 17 * 6",cap=3,format="xlsx")
+            for _ in range(20):
+                result=await desk("inspect",id=math["id"])
+                if result["status"] not in ("Wartet","Läuft"):
+                    break
+                await asyncio.sleep(.2)
+            assert result["artifact"].endswith(".xlsx") and "102" in result["result"],result["status"]
+            await consent("undo",id=math["id"])
+            assert not (await desk("inspect",id=math["id"]))["artifact"]
+            print("Owner CI: project permissions, arithmetic, XLSX and undo OK",flush=True)
             erase=await submit("knowledge",action="wipe")
             await submit("knowledge",action="confirm",token=erase["token"])
             assert not (await inspect())["items"] and not (await inspect())["skills"]

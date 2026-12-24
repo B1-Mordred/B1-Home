@@ -178,7 +178,7 @@ class Learner:
         return case,ident,skill["active"] if skill else 0
 
     async def work(self,assess):
-        job=self.db.execute("SELECT * FROM jobs WHERE pending=1 ORDER BY id LIMIT 1").fetchone()
+        job=self.db.execute("SELECT * FROM jobs WHERE pending=1 AND can_learn(project) ORDER BY id LIMIT 1").fetchone()
         if not job:
             return False
         proposed=self.proposal(job)
@@ -192,7 +192,7 @@ class Learner:
         if result!=skills.evaluate(case):
             raise ValueError("Laborprüfung ungültig")
         with self.db:
-            current=self.db.execute("SELECT * FROM jobs WHERE id=?",(job["id"],)).fetchone()
+            current=self.db.execute("SELECT * FROM jobs WHERE id=? AND can_learn(project)",(job["id"],)).fetchone()
             if not current or tuple(current)!=tuple(job) or self.proposal(current)!=proposed:
                 return True
             self.db.execute("UPDATE jobs SET pending=0 WHERE id=?",(job["id"],))
