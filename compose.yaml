@@ -1,0 +1,99 @@
+name: b1-home
+x-isolated: &isolated
+  security_opt: ["no-new-privileges:true"]
+  read_only: true
+  cap_drop: ["ALL"]
+  tmpfs: ["/tmp:size=64m,mode=1777,noexec,nosuid,nodev"]
+  networks: [private]
+
+x-python: &python
+  <<: *isolated
+  image: python:3.12-slim-bookworm@sha256:632b142d1919e68b62ff253ce73cec78dc0ea7ae7809f096f50e36311ac3d0b2
+  working_dir: /src
+  entrypoint: ["python", "-IB", "/src/bootstrap/assistant.py"]
+
+services:
+  prepare:
+    <<: *python
+    profiles: [install]
+    user: "0:65532"
+    command: ["prepare"]
+    networks: [download]
+    volumes:
+      - ./bootstrap:/src/bootstrap:ro
+      - ./config/models.json:/src/config/models.json:ro
+      - small:/models
+      - credentials:/keys
+
+  fast:
+    <<: *isolated
+    image: ghcr.io/ggml-org/llama.cpp:server-b13681@sha256:51eedc876589a6ac3f0d99b62aa37a538250801c3045e9fdf344cd3c3bdd63fe
+    user: "65532:65532"
+    restart: unless-stopped
+    volumes:
+      - small:/models:ro
+      - credentials:/keys:ro
+    command:
+      - -m
+      - /models/chat-default.gguf
+      - --alias
+      - chat-default
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8080"
+      - --api-key-file
+      - /keys/fast
+      - --no-webui
+      - --no-warmup
+      - --jinja
+      - --reasoning
+      - "off"
+      - --reasoning-format
+      - deepseek
+      - --ctx-size
+      - "8192"
+      - --parallel
+      - "1"
+      - --gpu-layers
+      - "0"
+      - --threads
+      - "${B1_FAST_THREADS:-4}"
+      - --log-disable
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 60s
+
+  assistant:
+    <<: *python
+    profiles: [cli]
+    user: "65532:65532"
+    depends_on:
+      fast:
+        condition: service_healthy
+    command: ["chat"]
+    volumes:
+      - ./bootstrap:/src/bootstrap:ro
+      - credentials:/keys:ro
+
+  tests:
+    <<: *python
+    profiles: [check]
+    user: "65532:65532"
+    entrypoint: ["python", "-IB", "-m", "unittest", "discover", "-s", "tests"]
+    volumes:
+      - ./bootstrap:/src/bootstrap:ro
+      - ./config/models.json:/src/config/models.json:ro
+      - ./tests:/src/tests:ro
+      - ./compose.yaml:/src/compose.yaml:ro
+
+volumes:
+  small:
+  credentials:
+networks:
+  private:
+    internal: true
+  download: {}

@@ -1,0 +1,63 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")"
+compose() {
+  docker compose -p b1-home -f compose.yaml "$@"
+}
+check_docker() {
+  if ! command -v docker >/dev/null 2>&1 || ! docker compose version >/dev/null 2>&1; then
+    echo "Docker Engine und Compose v2 werden benötigt." >&2
+    exit 1
+  fi
+  if test -n "${DOCKER_CONTEXT:-}" || test -z "${DOCKER_HOST:-}"; then
+    endpoint=$(docker context inspect --format '{{.Endpoints.docker.Host}}')
+  else
+    endpoint=$DOCKER_HOST
+  fi
+  case "$endpoint" in
+    unix://*) ;;
+    *) echo "Für B1-Home ist ein lokaler Docker-Socket erforderlich." >&2; exit 1 ;;
+  esac
+  docker info >/dev/null || { echo "Lokale Docker Engine nicht erreichbar." >&2; exit 1; }
+  compose config -q
+}
+gpu_hint() {
+  if ! command -v nvidia-smi >/dev/null 2>&1; then
+    echo "nicht geprüft"
+  elif nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits 2>/dev/null | grep -Eq '^[0-9]+$'; then
+    echo "Treiber meldet GPU, Containerzugriff noch ungeprüft"
+  else
+    echo "Treiber meldet keine GPU"
+  fi
+}
+case "${1:-help}" in
+  setup|chat|ask|start|stop|doctor|test) check_docker ;;
+  *) echo "Aufruf: ./b1 setup | chat | ask 'Frage' | start | stop | doctor | test"; exit 0 ;;
+esac
+case "$1" in
+  setup)
+    compose --profile install pull prepare fast
+    compose run --rm --no-deps --pull never prepare
+    compose up -d --wait --wait-timeout 180 --pull never fast
+    compose run --rm -T --no-deps --pull never assistant smoke
+    echo "Lokaler Textchat ist bereit. Für den Dialog ./b1 chat starten."
+    ;;
+  chat)
+    compose up -d --wait --wait-timeout 180 --pull never fast
+    compose run --rm --no-deps --pull never -e "B1_GPU_STATUS=$(gpu_hint)" assistant chat
+    ;;
+  ask)
+    shift
+    test "$#" -gt 0 || { echo "Bitte eine Frage übergeben." >&2; exit 2; }
+    printf '%s\n' "$*" | compose run --rm -T --no-deps --pull never -e "B1_GPU_STATUS=$(gpu_hint)" assistant ask
+    ;;
+  start) compose up -d --wait --wait-timeout 180 --pull never fast ;;
+  stop) compose stop fast ;;
+  doctor)
+    echo "Docker Engine und Compose-Konfiguration verfügbar."
+    echo "NVIDIA: $(gpu_hint)"
+    compose ps fast
+    compose run --rm -T --no-deps --pull never assistant smoke
+    ;;
+  test) compose run --rm -T --no-deps tests ;;
+esac

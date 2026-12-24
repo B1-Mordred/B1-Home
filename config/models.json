@@ -1,0 +1,37 @@
+{
+  "chat-default": {
+    "purpose": "setup_and_conversation",
+    "backend": "llama.cpp-cpu",
+    "repository": "LiquidAI/LFM3-1.7B-GGUF",
+    "revision": "cd0c74c575b5c416f3011b5b4c298077f26ca8c2",
+    "file": "LFM3-1.7B-Q4_K_M.gguf",
+    "sha256": "3793e1e6e2266919d6e015287221b41100175a98eddaba92e111aed3b05c93c4",
+    "context": 8192
+  },
+  "chat-quality": {
+    "purpose": "agent_and_analysis",
+    "backend": "strata-cuda",
+    "family": "qwen4-35b-a3b",
+    "model": "GSQ-RCO-IQ3_XXS",
+    "context": 65536,
+    "parallel": 1,
+    "vision": false,
+    "reference": "https://github.com/Niko1221/Strata/blob/b931c30634583e5db46bb8ef95433b13d588c249/terminal/strata_control/qwen4_family.py",
+    "files": [
+      {
+        "repository": "ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF",
+        "revision": "57c1c9fe6aeb68330d48cbe970f17e514896ba88",
+        "file": "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf",
+        "bytes": 15537914144,
+        "sha256": "6c9edd5ee7913f23bb57160408b0f9c7acf9d92354b84dcaba7bdbc0a0e5b033"
+      },
+      {
+        "repository": "unsloth/Qwen4-35B-A3B-GGUF",
+        "revision": "252c8a4e6592fd0e6e9a603f0230eb55eddcbe5c",
+        "file": "UD-Q6_K_XL/Qwen4-35B-A3B-UD-Q6_K_XL-00002-of-00002.gguf",
+        "bytes": 21760487616,
+        "sha256": "537fac733dd303202d4d13e517fd27eb0726b4e6452a45ae6540fa5db067ba0e"
+      }
+    ]
+  }
+}
