@@ -214,7 +214,13 @@ case "$action" in
       if test "$action" = doctor; then runjob check app.checks quick || failed=1
       else runjob check app.checks || failed=1; fi
     elif test "$action" = smoke; then echo "Erst ./b1 install ausführen."; failed=1; fi ;;
-  memory-check) test -z "$overlay" && test "$B1_MEMORY_ENABLED" = true || exit 1; runjob check app.memorycheck ;;
+  memory-check)
+    test -z "$overlay" && test "$B1_MEMORY_ENABLED" = true || exit 1
+    runjob check app.memorycheck
+    review=${B1_SKILL_REVIEW:-$(read_value B1_SKILL_REVIEW)}
+    if test "$B1_SKILLS_ENABLED" = true && test "${review:-true}" = true; then
+      compose exec -T web python -m app.review
+    fi ;;
   web-check) runjob check app.webcheck ;;
   web-reload)
     test -f .local/web.ready && test "$B1_WEB_ENABLED" = true || { echo "Websuche nicht eingerichtet oder deaktiviert."; exit 1; }

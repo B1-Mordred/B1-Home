@@ -44,7 +44,13 @@ class Learner:
         clean=safe(answer,12000)
         completed=not error and bool(clean)
         observed=skills.observed(answer) if completed else []
-        score=skills.quality(answer,wants) if completed else 0
+        checks=wants
+        if applied:
+            # Assess learned output requirements even when the owner does not repeat them.
+            plan=json.loads(applied["plan"])
+            extras=[s for s in plan if s in skills.PATTERNS and s not in skills.BASE[kind]]
+            checks=skills.merge([*extras,*wants])
+        score=skills.quality(answer,checks) if completed else 0
         ident,revision=(applied["id"],applied["active"]) if applied else (None,None)
         outcome="unavailable" if error else "excluded" if not clean else "weak" if score<80 else "ok"
         with self.db:
@@ -137,7 +143,7 @@ class Learner:
 
     def proposal(self,job):
         # A first failed task alone is not evidence that a procedure worked.
-        if (job["rating"]<0 or (not job["rating"] and job["quality"]<80)) and not job["skill"]:
+        if (job["rating"]<0 or (not job["rating"] and job["quality"]<80)) and not job["skill"] and job["correction"]=="[]":
             return None
         scope=job["project"]
         if job["skill"]:
@@ -159,7 +165,7 @@ class Learner:
                   if t["rating"]>0 or (not t["rating"] and t["quality"]>=80)]
         corrections=skills.merge([s for t in reversed(traces) for s in json.loads(t["correction"])])
         wants=json.loads(job["requested"])
-        if job["rating"]<0 and not corrections:
+        if (job["rating"]<0 or (not job["rating"] and job["quality"]<80)) and not corrections:
             extra=next((k for k in ("test","assumptions","example","risks") if k not in previous),None)
             if extra:
                 corrections.append(extra)

@@ -26,6 +26,8 @@ async def test(base):
         vec=await embed([q],"query")
         rank=decode_vectors(raw,3) @ decode_vectors(vec,1)[0]
         require(rank[0]>rank[1])
+        semantic=store.search("Demo",q,vec)
+        require(semantic and "Garage" in semantic[0]["body"])
         require(store.search("Demo","Garage")[0]["body"].startswith("Das Fahrrad"))
         require(len(store.search("Demo",""))==2)
         print("E5 auf CPU, mehrsprachiger Vergleich, FTS5 und Projekttrennung OK", flush=True)

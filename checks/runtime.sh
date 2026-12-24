@@ -3,7 +3,7 @@
 set -eu
 test "${GITHUB_ACTIONS:-}" = true
 test "${RUNNER_ENVIRONMENT:-}" = github-hosted
-export B1_UID="$(id -u)" B1_GID="$(id -g)" B1_WEB_ENABLED=false
+export B1_UID="$(id -u)" B1_GID="$(id -g)" B1_WEB_ENABLED=false B1_IDLE_SECONDS=2
 dc() {
   docker compose -p b1-home -f compose.yaml -f stack.yaml -f checks/runtime.yaml --profile '*' "$@"
 }
@@ -21,6 +21,11 @@ dc run -T --rm --no-deps fetch voice && dc up -d --no-build --wait --wait-timeou
 python3 -c 'import json; assert json.load(open(".local/progress/status.json"))["stage"] == "voice"' || failed=1
 dc up -d --wait --wait-timeout 200 hermes || failed=1
 dc run -T --rm --no-deps check app.checks || failed=1
+if test "$failed" = 0; then
+  dc exec -T web python - create < checks/owner_flow.py
+  dc up -d --force-recreate --no-deps --no-build --wait --wait-timeout 90 web
+  dc exec -T web python - restart < checks/owner_flow.py
+fi
 dc logs --tail 8 engine-test
 if test "$failed" != 0; then
   dc exec -T -w /opt/hermes hermes /opt/hermes/.venv/bin/python - < checks/hermes_probe.py || true

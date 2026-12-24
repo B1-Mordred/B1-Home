@@ -1,4 +1,4 @@
-"""Memory lifecycle, authenticated owner controls and idle-time model-free promotion."""
+"""Memory lifecycle, authenticated owner controls and idle-time procedure review."""
 import asyncio
 import contextlib
 import json
@@ -12,7 +12,7 @@ import time
 import aiohttp
 from aiohttp import web
 from .common import fail
-from . import memory, skills
+from . import memory, skills, review
 from .learning import Learner
 
 EMBED = "/encoder/e5.sock"
@@ -79,6 +79,7 @@ class Knowledge:
         self.warning=""
         self.vectors=False
         self.checked=False
+        self.review_task=None
         self.last=time.monotonic()
         self.idle=max(2,min(3600,int(os.getenv("B1_IDLE_SECONDS","12"))))
         if front.remote:
@@ -119,6 +120,28 @@ class Knowledge:
             except (sqlite3.Error,*UNAVAILABLE):
                 self.warning="Hintergrundverarbeitung verzögert."
 
+    async def reflect(self):
+        # Only the pending, local, successful turn is eligible. Never review a web response.
+        row=self.store.db.execute("""SELECT j.id,j.observed,i.body,i.answer FROM jobs j JOIN items i
+              ON i.id=j.item AND i.project=j.project WHERE j.pending=1 AND j.rating>=0 AND
+              j.outcome='ok' AND i.kind='episode' AND i.source IN ('typed','voice') ORDER BY j.id LIMIT 1""").fetchone()
+        if not row or not memory.safe(row["body"]) or not memory.safe(row["answer"]):
+            return
+        try:
+            self.review_task=asyncio.create_task(review.select(row["body"],row["answer"]))
+            suggested=await self.review_task
+            labels=skills.merge([*suggested,*json.loads(row["observed"])])
+            with self.store.db:
+                self.store.db.execute("UPDATE jobs SET observed=? WHERE id=? AND pending=1 AND rating>=0",
+                                      (json.dumps(labels),row["id"]))
+        except asyncio.CancelledError:
+            if asyncio.current_task().cancelling():
+                raise
+        except (*UNAVAILABLE,IndexError,AttributeError):
+            pass  # Deterministic extraction remains available without the reviewer.
+        finally:
+            self.review_task=None
+
     async def cycle(self):
         rows=self.store.needs_index()
         if rows:
@@ -131,6 +154,9 @@ class Knowledge:
                 self.vectors=False
         if self.learn:
             try:
+                if (Path(LAB).is_socket() and os.getenv("B1_SKILL_REVIEW","true")=="true"
+                       and not any(s["busy"] for s in self.front.sessions.values())):
+                    await self.reflect()
                 for _ in range(6):
                     if not await self.learn.work(assess):
                         break
@@ -152,6 +178,8 @@ class Knowledge:
 
     def begin(self,session,device,source,text):
         self.last=time.monotonic()
+        if self.review_task:
+            self.review_task.cancel()
         # Browser dictation is explicitly opt-in. The unattended ALSA device has no memory rights.
         allowed=bool(self.store and not device and not session["private"] and memory.safe(text) and
                      (source=="typed" or source=="voice" and session["voiceMemory"]))
@@ -216,6 +244,8 @@ class Knowledge:
             raise ValueError()
         offset=max(0,min(100000,int(req.query.get("offset","0"))))
         v=await self.vector(text)
+        if session["project"]!=scope or session["private"]:
+            return fail(409,"Gespräch hat sich geändert. Bitte erneut laden.")
         db=self.store.db
         rows=self.store.search(scope,text,v,limit=21,offset=offset)
         result.update(items=rows[:20],more=len(rows)>20,offset=offset,
