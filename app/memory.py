@@ -2,7 +2,7 @@
 import json
 import os
 import re
-import sqlite3
+from . import storage
 import time
 import unicodedata
 from pathlib import Path
@@ -163,8 +163,7 @@ CREATE TABLE IF NOT EXISTS versions(
 class Store:
     def __init__(self, base):
         self.path=Path(base)/"memory.sqlite"
-        self.db=sqlite3.connect(self.path)
-        self.db.row_factory=sqlite3.Row
+        self.db=storage.connect(self.path,rows=True)
         self.db.executescript(SCHEMA)
         self.path.chmod(0o600)
         self.days=max(1,min(3650,int(os.getenv("B1_EPISODE_DAYS","90"))))

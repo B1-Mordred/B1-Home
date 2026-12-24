@@ -22,6 +22,19 @@ docker info >/dev/null || { echo "Docker Engine nicht erreichbar." >&2; exit 1; 
 mkdir -p .local/workspace .local/studio .local/forge .local/lab .local/encoder .local/socket .local/keys .local/state .local/assets .local/progress .local/reports .local/backups .local/import .local/strata
 chmod 700 .local/workspace .local/studio .local/forge .local .local/keys .local/lab .local/encoder .local/state
 chmod 755 .local/progress .local/import
+mkdir -p .local/vault
+chmod 700 .local/vault
+if ! test -s .local/vault/master; then
+  if test -f .local/vault/initialized || test -n "$(find .local/backups -name secrets.sqlite -print -quit)"; then
+    case "$action" in stop|remote-off|github-off|status) ;; *) echo "Tresorschlüssel .local/vault/master aus separater Sicherung wiederherstellen." >&2; exit 1 ;; esac
+  else
+    od -An -N32 -tx1 /dev/urandom | tr -d ' \n' > ".local/vault/master.$$"
+    test "$(wc -c < ".local/vault/master.$$")" -eq 64
+    ln ".local/vault/master.$$" .local/vault/master || test -s .local/vault/master
+    rm -f ".local/vault/master.$$"
+  fi
+fi
+touch .local/vault/initialized
 test -f .env || cp .env.example .env
 for k in router-plan router-ui router-agent hermes voice device login strata link research; do
   if ! test -s ".local/keys/$k"; then
@@ -283,7 +296,7 @@ case "$action" in
     overlay="$overlay -f audio.yaml"
     test -n "${2:-}" || { echo "Sicherungs-ID angeben"; exit 1; }
     case "$2" in *[!0-9]*) exit 2;; esac
-    test -d ".local/backups/$2/keys"
+    test -d ".local/backups/$2/keys" || test -f ".local/backups/$2/secrets.sqlite"
     compose --profile '*' down
     rm -f .local/github.enabled
     runjob vault "$2"

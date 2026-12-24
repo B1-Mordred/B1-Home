@@ -68,6 +68,7 @@ services:
       - ./.local/keys/research:/run/b1/research:ro
       - ./.local/socket:/socket
       - ./.local/state:/state
+      - ./.local/vault/master:/run/b1/master:ro
       - ./.local/workspace:/work
       - ./.local/studio:/studio:ro
       - ./.local/forge:/forge:ro
@@ -306,14 +307,16 @@ services:
       - ./.local/encoder:/encoder:ro
 
   vault:
-    <<: *runtime
-    image: python:3.12-slim-bookworm@sha256:632b142d1919e68b62ff253ce73cec78dc0ea7ae7809f096f50e36311ac3d0b2
+    <<: *cognitive
     profiles: [check]
     restart: "no"
-    entrypoint: ["python", "-IB", "/backup.py"]
+    entrypoint: ["python", "-B", "-m", "deploy.backup"]
+    mem_limit: 768m
     volumes:
-      - ./deploy/backup.py:/backup.py:ro
-      - ./.local:/local
+      - ./.local/state:/local/state
+      - ./.local/backups:/local/backups
+      - ./.local/keys:/local/keys
+      - ./.local/vault/master:/run/b1/master:ro
       - ./.env:/envfile
 
 networks:

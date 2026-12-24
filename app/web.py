@@ -6,7 +6,7 @@ import json
 import os
 from pathlib import Path
 import secrets
-import sqlite3
+from . import storage
 import time
 
 import aiohttp
@@ -59,7 +59,7 @@ class Front:
         self.sessions = {"device": self.new_session()}
         self.fails = collections.deque()
         self.mic = ("", 0)
-        self.db = sqlite3.connect(base / "notes.sqlite", isolation_level=None)
+        self.db = storage.connect(base / "notes.sqlite", isolation_level=None)
         self.db.execute("PRAGMA secure_delete=ON")
         self.db.execute("CREATE TABLE IF NOT EXISTS notes(id TEXT PRIMARY KEY, body TEXT, due INTEGER)")
         self.cache = (0, {})

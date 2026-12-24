@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 import re
 import secrets
-import sqlite3
+from . import storage
 import time
 
 import aiohttp
@@ -91,7 +91,7 @@ class Knowledge:
                 self.store=memory.Store(base)
                 if os.getenv("B1_SKILLS_ENABLED","true")=="true":
                     self.learn=Learner(self.store)
-            except (OSError,sqlite3.Error):
+            except (OSError,*storage.ERRORS):
                 self.reason="Lokales Gedächtnis nicht verfügbar. Datenbank und Speicherplatz prüfen."
 
     async def lifecycle(self,_):
@@ -117,7 +117,7 @@ class Knowledge:
                     self.store.maintenance()
                     next_clean=time.monotonic()+3600
                 await self.cycle()
-            except (sqlite3.Error,*UNAVAILABLE):
+            except (*storage.ERRORS,*UNAVAILABLE):
                 self.warning="Hintergrundverarbeitung verzögert."
 
     async def reflect(self):
@@ -196,7 +196,7 @@ class Knowledge:
             recalled=self.store.recall(p,text,v)
             skill=self.learn.match(p,text) if self.learn else None
             return recalled,skill
-        except (sqlite3.Error,*UNAVAILABLE):
+        except (*storage.ERRORS,*UNAVAILABLE):
             self.warning="Kontext nicht verfügbar."
             return [],None
 
@@ -225,7 +225,7 @@ class Knowledge:
                 if skill:
                     info["used"]=skill["kind"]+" · v"+str(skill["active"])
             return info
-        except (sqlite3.Error,*UNAVAILABLE):
+        except (*storage.ERRORS,*UNAVAILABLE):
             self.warning="Gedächtnis konnte nicht aktualisiert werden."
             return {"saved":False}
         finally:

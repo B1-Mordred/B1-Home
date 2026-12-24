@@ -7,7 +7,7 @@ import os
 from pathlib import Path, PurePosixPath
 import re
 import secrets
-import sqlite3
+from . import storage
 import time
 
 import aiohttp
@@ -15,7 +15,7 @@ from aiohttp import web
 from . import agenda, forge, knowledge, memory, planner, programs, shelf, workspace
 from .common import fail, send, sse_response
 
-ERRORS=(*knowledge.UNAVAILABLE,sqlite3.Error,IndexError,AttributeError)
+ERRORS=(*knowledge.UNAVAILABLE,*storage.ERRORS,IndexError,AttributeError)
 COMMANDS=re.compile(r"^(?:/(wissen|auftrag|skill|werkzeug|vergiss)|"
                     r"(durchsuche meine unterlagen|im projektwissen|plane den auftrag|vergiss))[\s,:]+(.+)$",re.I|re.S)
 APPS={"text":"Datei","browser":"Chromium","markdown":"Pandoc","statistics":"Zeilen, Wörter, Byte",
