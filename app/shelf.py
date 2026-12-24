@@ -37,7 +37,7 @@ SENSITIVE=re.compile(r"(?i)(?:-----BEGIN .*KEY|(?:passwort|password|api[_-]?key|
 
 async def application(op,raw,term=""):
     async with aiohttp.ClientSession(connector=aiohttp.UnixConnector(path="/studio/app.sock"),
-           trust_env=False,timeout=aiohttp.ClientTimeout(total=48)) as client:
+           trust_env=False,timeout=aiohttp.ClientTimeout(total=78 if op=="flow" else 48)) as client:
         async with client.post("http://local/"+op,params={"term":term},data=raw,allow_redirects=False) as res:
             if res.status!=200:
                 raise ValueError("Datei oder Aktion nicht unterstützt")

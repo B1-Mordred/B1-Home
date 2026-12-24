@@ -30,7 +30,7 @@ FROM web AS studio
 USER root
 ENV HOME=/tmp LANG=C.UTF-8
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    git openscad freecad-python3 python3-numpy libnss-wrapper libreoffice-writer libreoffice-calc libreoffice-impress \
+    xvfb xauth xdotool scrot python3-tk libseccomp2 git openscad freecad-python3 python3-numpy libnss-wrapper libreoffice-writer libreoffice-calc libreoffice-impress \
     chromium fonts-liberation poppler-utils tesseract-ocr tesseract-ocr-deu tesseract-ocr-eng pandoc && \
     ln -s "$(find /usr/lib -name libnss_wrapper.so -print -quit)" /opt/b1-nss.so && \
     rm -rf /var/lib/apt/lists/* && python -m pip install --no-cache-dir playwright==1.56.0 \

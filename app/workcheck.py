@@ -49,6 +49,37 @@ def blank():
             chunk(b"IDAT",zlib.compress((b"\0"+b"\xff"*400)*120))+chunk(b"IEND",b""))
 
 
+async def phase11():
+    async def job(mode,**params):
+        return await shelf.application("flow",json.dumps(dict(params,mode=mode)).encode())
+    spec={"parts":[{"shape":"box","size":[80,80,5],"holes":[{"diameter":5,"count":4,"radius":22}]},
+                   {"shape":"cylinder","diameter":25,"height":10,"holes":[{"diameter":10}],"at":[0,0,5]}]}
+    data=await job("cad",spec=spec,formats=["step","scad","fcstd","xlsx","docx","pdf"],title="Projekt")
+    from . import assembly
+    require(assembly.load(base64.b64decode(data["outputs"]["fcstd"]),".fcstd")==assembly.normalize(spec))
+    print("Phase 11 · CAD, Stückliste, bearbeitete Office-Dateien und PDF OK",flush=True)
+    before={"src/mod.py":"def plus(n): return n\n","tests/test_mod.py":"import unittest\nfrom src.mod import plus\n"
+            "class T(unittest.TestCase):\n def test_valid(self): self.assertEqual(plus(1),2)\n"
+            " def test_isolation(self):\n  with self.assertRaises(PermissionError): open('/etc/hosts')\n"}
+    after={**before,"src/mod.py":"def plus(n): return n+1\n","docs/info.md":"Beispiel\n"}
+    data=await job("develop",before=before,after=after)
+    require(set(data["outputs"])=={"bundle","patch"} and "Ran 2 tests" in data["report"])
+    print("Phase 11 · Git, Python-Tests und Prozessisolation OK",flush=True)
+    desk=await job("desktop",editor="",notes="",events=[
+        dict(op="window",window="notes",x=420,y=75,w=540,h=510),dict(op="focus",window="editor"),
+        dict(op="click",x=64,y=130),dict(op="type",text="Orion"),dict(op="key",key="Return")])
+    require("Orion" in desk["texts"]["editor"] and len(desk["image"])>500)
+    print("Phase 11 · X11-Fenster, Maus, Tastatur und Bild OK",flush=True)
+    page=dict(url="https://offline.invalid/",html="""<select id="group"><option>A</option><option>B</option></select>
+        <input id="agree" type="checkbox"><input id="city">
+        <button id="next" onclick="if(document.querySelector('#group').value=='B' && document.querySelector('#agree').checked) document.body.innerText=document.querySelector('#city').value">OK</button>""",
+        events=[dict(op="select",target="#group",value="B"),dict(op="check",target="#agree"),
+          dict(op="fill",target="#city",value="Berlin"),dict(op="click",target="#next"),dict(op="expect",target="Berlin")])
+    result=await shelf.application("interact",json.dumps(page).encode())
+    require(result["text"]=="Berlin" and result["count"]==5)
+    print("Phase 11 · Interaktive Seite und Formular offline OK",flush=True)
+
+
 async def run(path):
     store=memory.Store(path)
     try:
@@ -90,6 +121,13 @@ async def run(path):
             if fmt=="pdf":
                 require(raw.startswith(b"%PDF-"))
             print("Studio geprüft",fmt,flush=True)
+            if fmt in ("docx","xlsx","pptx"):
+                edit={"cell":"A1","value":"Sirius"} if fmt=="xlsx" else {"find":"Orion","value":"Sirius"}
+                edit["style"]={"bold":True,"color":"365183"}
+                edited=await shelf.application("flow",json.dumps(dict(mode="office",input=result["data"],
+                                  format=fmt,changes=[edit],pdf=False)).encode())
+                require("Sirius" in edited["report"] or "Treffer" in edited["report"])
+        await phase11()
         if os.getenv("B1_PYTHON_ENABLED","true")==os.getenv("B1_SKILLS_ENABLED","true")=="true":
             store.db.executescript(programs.TABLES)
             ident=programs.draft(store.db,"Demo","Liste",["unique","sort"],"B\nA\nB","A\nB")

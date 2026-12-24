@@ -85,6 +85,8 @@ class PublicDNS(aiohttp.abc.AbstractResolver):
 async def download(http, url, kind="page", token="", host=None):
     allowed = {"page":{"text/html","application/xhtml+xml","text/plain"},
                "json":{"application/json"}, "html":{"text/html"}}
+    allowed["script"]={"text/javascript","application/javascript","application/x-javascript"}
+    allowed["stylesheet"]={"text/css"}
     allowed["report"]=allowed["page"]|{"application/pdf"}
     # API credentials never accompany web results or a redirect.
     headers = {}
@@ -413,6 +415,43 @@ def destination(data):
     return url+"?"+urlencode({data["name"]:query(data["value"])})
 
 
+class Assets(HTMLParser):
+    def __init__(self,url):
+        super().__init__()
+        self.url=url
+        self.found={}
+
+    def handle_starttag(self,tag,attrs):
+        a=dict(attrs)
+        if len(self.found)>=8 or not (tag=="script" or tag=="link" and a.get("rel")=="stylesheet"):
+            return
+        try:
+            path=address(urljoin(self.url,a["src" if tag=="script" else "href"]))
+            u=urlsplit(path)
+            if u.hostname==urlsplit(self.url).hostname and re.fullmatch(r"/[A-Za-z0-9._/-]+\.(?:js|css|mjs)",u.path):
+                self.found[path]="script" if tag=="script" else "stylesheet"
+        except (ValueError,TypeError,KeyError):
+            return
+
+
+async def snapshot(http,url):
+    final,html,_=await download(http,url)
+    final=address(final)
+    parser=Assets(final)
+    parser.feed(html)
+    assets={}
+    budget=1600000
+    for path,kind in parser.found.items():
+        try:
+            _,text,_=await download(http,path,kind,host=urlsplit(final).hostname)
+            if len(text.encode())<=budget:
+                assets[path]=[kind,text]
+                budget-=len(text.encode())
+        except WEB_ERRORS:
+            pass
+    return dict(url=final,html=html,assets=assets)
+
+
 class Search:
     def __init__(self):
         self.secret = key("research")
@@ -424,7 +463,7 @@ class Search:
         if not authorized(req, self.secret):
             return fail(401,"Zugriff verweigert.")
         body = await req.json()
-        nav=req.path=="/navigate"
+        nav=req.path in ("/navigate","/snapshot")
         if not isinstance(body,dict) or not nav and set(body) != {"query"}:
             return fail(400,"Nur Suchbegriffe zulässig.")
         term = destination(body) if nav else query(body["query"])
@@ -445,6 +484,8 @@ class Search:
                     timeout=aiohttp.ClientTimeout(total=7,connect=4),
                     headers={"Accept-Encoding":"identity", "User-Agent":"B1-Home/1.0 (+https://github.com/B1-Mordred/B1-Home)"},
                     cookie_jar=aiohttp.DummyCookieJar(), trust_env=False, auto_decompress=False) as http:
+                if req.path=="/snapshot":
+                    return web.json_response(await snapshot(http,address(term)))
                 if nav:
                     url,text,_=await download(http,term)
                     return web.json_response(navigate(target(url),text))
@@ -462,6 +503,7 @@ class Search:
         app.router.add_post("/search",self.find)
         app.router.add_post("/report",self.find)
         app.router.add_post("/navigate",self.find)
+        app.router.add_post("/snapshot",self.find)
         async def health(_):
             return web.json_response({"ok":True})
         app.router.add_get("/health",health)
