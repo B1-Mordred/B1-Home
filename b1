@@ -25,7 +25,14 @@ chmod 755 .local/progress .local/import
 mkdir -p .local/vault
 chmod 700 .local/vault
 if ! test -s .local/vault/master; then
-  if test -f .local/vault/initialized || test -n "$(find .local/backups -name secrets.sqlite -print -quit)"; then
+  sealed=0
+  for db in .local/state/notes.sqlite .local/state/memory.sqlite; do
+    if test -s "$db"; then
+      header=$(dd if="$db" bs=15 count=1 2>/dev/null | od -An -tx1 | tr -d ' \n')
+      if test "$header" != 53514c69746520666f726d61742033; then sealed=1; fi
+    fi
+  done
+  if test "$sealed" = 1 || test -f .local/vault/initialized || test -n "$(find .local/backups -name secrets.sqlite -print -quit)"; then
     case "$action" in stop|remote-off|github-off|status) ;; *) echo "Tresorschlüssel .local/vault/master aus separater Sicherung wiederherstellen." >&2; exit 1 ;; esac
   else
     od -An -N32 -tx1 /dev/urandom | tr -d ' \n' > ".local/vault/master.$$"
@@ -291,12 +298,15 @@ case "$action" in
     runjob assistant smoke ;;
   start) start_all ;;
   stop) overlay="$overlay -f audio.yaml"; compose --profile '*' stop ;;
-  backup) runjob vault ;;
+  backup)
+    docker image inspect b1-home-web:2 >/dev/null 2>&1 || { echo "Zuerst das aktuelle Web-Image mit ./b1 test bauen oder offline laden."; exit 1; }
+    runjob vault ;;
   restore)
     overlay="$overlay -f audio.yaml"
     test -n "${2:-}" || { echo "Sicherungs-ID angeben"; exit 1; }
     case "$2" in *[!0-9]*) exit 2;; esac
     test -d ".local/backups/$2/keys" || test -f ".local/backups/$2/secrets.sqlite"
+    docker image inspect b1-home-web:2 >/dev/null 2>&1 || { echo "Aktuelles Web-Image fehlt."; exit 1; }
     compose --profile '*' down
     rm -f .local/github.enabled
     runjob vault "$2"

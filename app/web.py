@@ -345,7 +345,8 @@ class Front:
             rows = self.db.execute("SELECT id,body,due FROM notes ORDER BY rowid DESC")
             return web.json_response([{"id": k, "body": b, "due": d} for k, b, d in rows])
         obj = self.sessions[req[SID]]
-        if self.mind.store and self.mind.store.policy.limit(obj["project"],"memory")<2:
+        if (int(os.getenv("B1_AUTONOMY_MAX","4"))<2 or
+                self.mind.store and self.mind.store.policy.limit(obj["project"],"memory")<2):
             return fail(403,"Notizen sind schreibgeschützt.")
         data = await req.json()
         if "confirm" in data:

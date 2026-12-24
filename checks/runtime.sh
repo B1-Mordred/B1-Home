@@ -29,6 +29,17 @@ if test "$failed" = 0; then
   dc up -d --force-recreate --no-deps --no-build --wait --wait-timeout 90 web
   dc exec -T web python - restart < checks/owner_flow.py
 fi
+# Exercise the actual networkless backup service with synthetic CI data only.
+./b1 backup
+python3 - <<'PY'
+from pathlib import Path
+latest=max(Path(".local/backups").glob("[0-9]*"))
+for name in ("notes.sqlite","memory.sqlite","secrets.sqlite"):
+    with (latest/name).open("rb") as f:
+        assert f.read(16)!=b"SQLite format 3\0"
+assert not (latest/"keys").exists() and not (latest/"settings").exists()
+print("Encrypted Docker backup OK")
+PY
 dc logs --tail 8 engine-test
 if test "$failed" != 0; then
   dc exec -T -w /opt/hermes hermes /opt/hermes/.venv/bin/python - < checks/hermes_probe.py || true

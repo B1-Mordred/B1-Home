@@ -546,3 +546,53 @@ class Integration(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((await (await submit("run",id=ident,body="x\nx")).json())["text"],"x")
             self.assertEqual((await confirm(await submit("pauseProgram",id=ident))).status,200)
             self.assertEqual((await submit("run",id=ident,body="Text")).status,422)
+
+    async def test_policy_is_owner_only_rechecked_and_stop_is_immediate(self):
+        await self.login()
+        async def submit(action,**items):
+            return await self.post("desk",project="Allgemein",action=action,**items)
+        async def change(n,code):
+            token=(await (await submit("policy",level=n,tools={"plan":4,"files":4})).json())["token"]
+            return await submit("confirm",token=token,code=code)
+        self.assertEqual((await change(4,"not-a-key")).status,422)
+        self.assertEqual((await change(4,secret("login"))).status,200)
+        self.assertEqual(self.front.desk.policy.limit("Allgemein","files",1),1)
+        self.assertEqual(self.front.desk.policy.limit("Allgemein","python"),2)
+        token=(await (await submit("enable")).json())["token"]
+        self.assertEqual((await submit("halt")).status,200)
+        self.assertEqual((await submit("confirm",token=token)).status,422)
+        for action,args in [("write",dict(path="A.md",body="abc")),("start",dict(goal="Aufgabe")),
+                            ("monitor",dict(term="PC",mode="Preis",period=3600)),("enable",{})]:
+            self.assertEqual((await submit(action,**args)).status,422)
+        self.assertEqual((await self.post("notes",body="Neu")).status,403)
+        self.assertEqual((await self.post("knowledge",action="add",kind="fact",body="Fakt")).status,403)
+        self.assertEqual((await submit("find",term="test")).status,200)
+        self.assertEqual((await change(1,secret("login"))).status,200)
+        self.assertEqual((await submit("write",path="report.md",body="Text")).status,422)
+        self.assertEqual((await submit("policy",level=5,tools={})).status,422)
+        self.assertEqual((await submit("policy",level=3,tools={"shell":4})).status,422)
+
+    async def test_share_only_one_fact_never_archive(self):
+        await self.login()
+        store=self.front.mind.store
+        a=store.entry("Allgemein","fact","Orion ist ein Sommerprojekt")
+        b=store.record("Allgemein","Eine andere Anfrage","Archiv","typed")
+        async def share(i,action):
+            r=await self.post("desk",project="Allgemein",action=action,id=i,target="Nord")
+            if r.status!=200:
+                return r.status
+            confirm=await self.post("desk",project="Allgemein",action="confirm",token=(await r.json())["token"])
+            return confirm.status
+        self.assertFalse(store.recall("Nord","Orion",None))
+        self.assertEqual(await share(b,"share"),422)
+        self.assertEqual(await share(a,"share"),200)
+        self.assertEqual(store.recall("Nord","Orion",None)[0]["aus"],"Allgemein")
+        self.assertEqual(await share(a,"unshare"),200)
+        self.assertFalse(store.recall("Nord","Orion",None))
+        self.assertEqual(await share(a,"share"),200)
+        store.entry("Allgemein","fact","Orion ist ein Winterprojekt")
+        self.assertFalse(store.recall("Nord","Orion",None))
+        self.assertEqual(store.db.execute("SELECT COUNT(*) FROM past").fetchone()[0],1)
+        store.consolidate("Allgemein")
+        self.assertNotIn("Sommerprojekt",self.front.desk.briefing("Allgemein"))
+        self.assertIn("Winterprojekt",self.front.desk.briefing("Allgemein"))

@@ -1,6 +1,6 @@
 # Auf B1 mit JARVIS arbeiten
 
-Der Arbeitsbereich ist in der angemeldeten Weboberfläche unter **Arbeit** verfügbar. Wähle vorher in **Gedächtnis & Skills** ein Projekt. Der Bereich setzt ein aktives lokales Gedächtnis voraus. Die Oberfläche kennt einen Besitzer. Projekte trennen Daten nach Thema, alle Projekte teilen sich denselben Anmeldecode.
+Für die neuen Funktionen und Freigabegrenzen gilt die [Anleitung zu JARVIS 2.0](JARVIS-2.md). Der Arbeitsbereich ist in der angemeldeten Weboberfläche unter **Arbeit** verfügbar. Wähle vorher in **Gedächtnis & Skills** ein Projekt. Der Bereich setzt ein aktives lokales Gedächtnis voraus. Die Oberfläche kennt einen Besitzer. Projekte trennen Daten nach Thema, alle Projekte teilen sich denselben Anmeldecode.
 
 ## Ein erster Auftrag
 
@@ -44,11 +44,11 @@ Für den automatischen Kurzchat lässt sich die Suche bei passenden Begriffen f�
 
 ## 2 · Ziele, Teilaufgaben und Ergebnisprüfung
 
-LFM3 schlägt bis zu vier Teilfragen, Abhängigkeiten und lokale Modellrouten vor. Der Dienst prüft die Struktur und erlaubt nur Verweise auf frühere Schritte. Bei unbrauchbarer Ausgabe greift eine regelbasierte Zerlegung. Der erste Schritt kann eine ausgewählte Datei mit einer Anwendung und einem freigegebenen Python-Skill vorbereiten. Die Auswahl stammt aus dem Formular des Besitzers. Keine Modellausgabe darf selbst ein Werkzeug starten oder ein Ziel für Schreibzugriffe festlegen.
+LFM3 schlägt bis zu zwölf Teilfragen, Abhängigkeiten und lokale Modellrouten vor. Der Dienst prüft die Struktur und erlaubt nur Verweise auf frühere Schritte. Bei unbrauchbarer Ausgabe greift eine regelbasierte Zerlegung. Der erste Schritt kann eine ausgewählte Datei mit einer Anwendung und einem freigegebenen Python-Skill vorbereiten. Bei einem ausdrücklich freigegebenen Auftrag der Stufe 4 kann der Dienst die Anwendung und einen eindeutig passenden freigegebenen Skill selbst wählen. Die Eingabedatei bestimmt der Besitzer. Keine Modellausgabe darf selbst ein Werkzeug starten oder ein Ziel für Schreibzugriffe festlegen.
 
 Übernommene Zwischenergebnisse sind begrenzt. Bei einer unvollständigen Kurzantwort oder ungültigen Quellenangabe versucht der Planer die lokale Qwen4-Route über Strata. Die normale Analyse im Chat bleibt bei Hermes. Der Planer hat ein eigenes Router-Konto ohne Werkzeuge. Für die Schlussprüfung können durch Kommas getrennte Pflichtbegriffe vorgegeben werden. „Abgeschlossen“ bedeutet, dass die formalen Prüfungen bestanden sind. „Prüfung offen“ oder „Belege fehlen“ erfordern eine Prüfung der Details.
 
-Ein Auftrag darf gleichzeitig laufen, maximal zwölf Minuten. Er lässt sich abbrechen oder wiederholen. Laufende Aufträge werden nach dem Neustart als unterbrochen angezeigt. Ziele, Teilantworten und verwendete Auszüge bleiben im Projekt, bis du den Auftrag oder das Projektgedächtnis löschst. Auch nach Entzug einer Ordnerfreigabe können ältere Aufträge bereits übernommene Auszüge enthalten.
+Ein Auftrag darf gleichzeitig laufen, maximal zwanzig Minuten. Die Warteschlange fasst einschließlich laufender Aufträge zwanzig Einträge. Er lässt sich abbrechen oder wiederholen. Nach einem Neustart kann der Dienst bei Stufe 4 mit unveränderten Freigaben an gespeicherten Prüfpunkten fortfahren. Andere unterbrochene Aufträge bleiben sichtbar. Ziele, Teilantworten und verwendete Auszüge bleiben im Projekt, bis du den Auftrag oder das Projektgedächtnis löschst. Auch nach Entzug einer Ordnerfreigabe können ältere Aufträge bereits übernommene Auszüge enthalten.
 
 ## 3 · Werkzeuge und Dateifreigaben
 
@@ -67,7 +67,7 @@ Die Oberfläche liest nach eigenem Auftrag einzelne Textdateien über die GitHub
 
 ## 4 · Ausführbare Python-Skills
 
-Eine geeignete getippte Aufgabe mit mehreren erkannten Textoperationen kann im Leerlauf einen neuen Entwurf auslösen. Alternativ ein Ziel in „Python-Skills“ eingeben. Die lokale KI wählt Verarbeitungsschritte. Bei einem Ausfall greift die regelbasierte Zuordnung. Der Compiler erzeugt eigenständigen Python-Code aus maximal sieben zugelassenen Operationen wie Bereinigung, Sortierung, Duplikatentfernung, Spaltenauswahl und Zählen. Es gibt keinen allgemeinen Code-Upload.
+Eine wiederholt gestellte getippte Aufgabe mit erkannten Textoperationen kann im Leerlauf einen neuen Entwurf auslösen. Alternativ ein Ziel in „Python-Skills“ eingeben. Die lokale KI wählt Verarbeitungsschritte. Bei einem Ausfall greift die regelbasierte Zuordnung. Der Compiler erzeugt eigenständigen Python-Code aus maximal sieben zugelassenen Operationen wie Bereinigung, Sortierung, Duplikatentfernung, Spaltenauswahl und Zählen. Es gibt keinen allgemeinen Code-Upload.
 
 **Beispiel für einen eigenen Skill** · „Liste aufräumen“ als Namen verwenden. Als Ziel „Duplikate entfernen und alphabetisch sortieren“ eingeben. Testeingabe mit drei Zeilen `B`, `A` und `B`. Erwartete Ausgabe mit zwei Zeilen `A` und `B`. Nach der Prüfung den Code ansehen und aktivieren.
 
@@ -92,6 +92,6 @@ Die Übersicht meldet unter anderem unlesbare Quellen, offene Aufgaben und warte
 | `B1_SKILLS_ENABLED` | `true` | Schaltet beide Skill-Arten ab |
 | `B1_MEMORY_ENABLED` | `true` | Schaltet Gedächtnis und Arbeitsbereich ab |
 
-Die Umschaltung auf externe KI deaktiviert den Arbeitsbereich. Der private Modus sperrt den Zugriff aus dem jeweiligen Gespräch. Alle persistenten Arbeitsdaten liegen unverschlüsselt in `.local/state/memory.sqlite`. Die Archivfrist von 90 Tagen gilt nicht für Index, Aufträge, Regeln und Programme. Die Oberfläche hält je Projekt die letzten 100 Hinweise und 300 Protokolleinträge vor. Das Projektgedächtnis zu löschen entfernt auch die Arbeitsdaten aus der aktiven Datenbank. Die Originaldateien, separate Notizen, vorhandene Sicherungen und schon veröffentlichte GitHub-Inhalte bleiben bestehen. `./b1 backup` enthält die SQLite-Daten und Zugangsdaten. Sichere `.local/workspace` bei Bedarf gesondert.
+Die Umschaltung auf externe KI deaktiviert den Arbeitsbereich. Der private Modus sperrt den Zugriff aus dem jeweiligen Gespräch. Die Arbeitsdatenbank liegt mit SQLCipher verschlüsselt in `.local/state/memory.sqlite`. Die Archivfrist von 90 Tagen gilt nicht für Index, Aufträge, Regeln und Programme. Die Oberfläche hält je Projekt die letzten 100 Hinweise und 300 Protokolleinträge vor. Das Projektgedächtnis zu löschen entfernt auch die Arbeitsdaten aus der aktiven Datenbank. Die Originaldateien, separate Notizen, vorhandene Sicherungen und schon veröffentlichte GitHub-Inhalte bleiben bestehen. `./b1 backup` enthält die SQLite-Daten und Zugangsdaten. Sichere `.local/workspace` bei Bedarf gesondert.
 
 `./b1 work-check` prüft mit synthetischen Beispielen Dokumente, Fundstellen, Beziehungen, lokale Anwendungen, OCR, Chromium, Python und Terminverarbeitung. Der Test berührt keine persönlichen Arbeitsdateien oder Datenbanken. Eine reale Bildschirmfreigabe, die Leistungsfähigkeit von Qwen4 und die Hardwareabnahme müssen auf B1 geprüft werden.

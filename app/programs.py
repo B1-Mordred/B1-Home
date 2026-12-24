@@ -58,8 +58,24 @@ CREATE UNIQUE INDEX IF NOT EXISTS one_program ON programs(project,name) WHERE st
 """
 
 
+PARAM=re.compile(r"(?:contains|without|prefix):([0-9a-f]{2,96})")
+
+
+def literal(step):
+    match=PARAM.fullmatch(step)
+    if not match:
+        raise ValueError()
+    token=bytes.fromhex(match[1]).decode("utf-8")
+    if not re.fullmatch(r"[\w .+/-]{1,24}",token) or not token.strip():
+        raise ValueError()
+    return token.casefold()
+
+
 def rules(goal):
     pairs=[(m.start(),k) for k,(_,__,pattern) in OPS.items() if (m:=re.search(pattern,goal,re.I))]
+    for match in re.finditer(r'(?i)\b(enthält|beginnt mit|ohne den text)\s+["„]([\w .+/-]{1,24})["“]',goal):
+        op={"enthält":"contains","beginnt mit":"prefix","ohne den text":"without"}[match[1].casefold()]
+        pairs.append((match.start(),op+":"+match[2].encode().hex()))
     ops=[k for _,k in sorted(pairs)]
     if "numeric" in ops and "sort" in ops:
         ops.remove("sort")
@@ -68,16 +84,23 @@ def rules(goal):
 
 def validate(spec):
     if (not isinstance(spec,list) or not 1<=len(spec)<=7 or
-            not all(isinstance(k,str) and k in OPS for k in spec) or len(set(spec))!=len(spec)):
+            not all(isinstance(k,str) and (k in OPS or literal(k)) for k in spec) or len(set(spec))!=len(spec)):
         raise ValueError("Keine zulässige Folge")
     return spec
 
 
 def source(spec):
-    # No interpolation of program names, descriptions, queries, inputs, paths or model code.
+    # Only a validated hex literal and trusted templates may enter the generated source.
     code=["import re, sys","rows = sys.stdin.read().splitlines()"]
     for k in validate(spec):
-        code.append(OPS[k][1])
+        if k in OPS:
+            code.append(OPS[k][1])
+        else:
+            op,hex_text=k.split(":")
+            code.append("needle = bytes.fromhex('"+hex_text+"').decode('utf-8').casefold()")
+            condition={"contains":"needle in x.casefold()","without":"needle not in x.casefold()",
+                       "prefix":"x.casefold().startswith(needle)"}[op]
+            code.append("rows = [x for x in rows if "+condition+"]")
     return "\n".join(code+["sys.stdout.write('\\n'.join(rows))",""])
 
 
@@ -86,6 +109,11 @@ def reference(spec,text):
         raise ValueError()
     rows=text.splitlines()
     for k in validate(spec):
+        if k not in OPS:
+            token=literal(k)
+            op=k.split(":")[0]
+            rows=[s for s in rows if (s.casefold().find(token)==0 if op=="prefix" else
+                                      (s.casefold().find(token)>=0)==(op=="contains"))]
         if k=="clean": rows=list(filter(bool,map(str.strip,rows)))
         if k=="unique":
             seen=set()
@@ -185,6 +213,9 @@ async def test(db,p,ident):
            ("__import__('os')\n$HOME\nhttps://example.invalid",None)]
     # Generate boundary cases from the actual operators in this revision.
     for step in spec:
+        if step not in OPS:
+            token=literal(step)
+            cases.append((f"{token}\nXXX{token}\nother\n{token.upper()}123",None))
         if step.startswith("field") or step=="column":
             n=int(step[5:]) if step.startswith("field") else 1
             cases.append(("short\n"+";".join(map(str,range(n)))+"\n"+";"*n,None))
@@ -241,6 +272,19 @@ def rights(db,p,ident):
     get(db,p,ident)
     row=db.execute("SELECT plans,timers,auto FROM program_rights WHERE program=?",(ident,)).fetchone()
     return dict(row) if row else {"plans":0,"timers":0,"auto":0}
+
+
+def successor(db,p,spec):
+    """Offer a new revision only for a unique matching prefix, without inheriting grants."""
+    matches=[]
+    for name,raw,status in db.execute("""SELECT name,spec,status FROM programs
+            WHERE project=? AND status IN ('aktiv','Entwurf','Geprüft','Pausiert')""",(p,)):
+        current=json.loads(raw)
+        if current==spec:
+            return None
+        if status=="aktiv" and current==spec[:len(current)]:
+            matches.append(name)
+    return matches[0] if len(matches)==1 else ""
 
 
 def choose(db,p,goal):

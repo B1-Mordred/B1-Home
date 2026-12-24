@@ -1,5 +1,5 @@
 x-runtime: &runtime
-  image: b1-home-web:1
+  image: b1-home-web:2
   user: "${B1_UID:-1000}:${B1_GID:-1000}"
   read_only: true
   restart: unless-stopped
@@ -10,7 +10,7 @@ x-runtime: &runtime
   networks: [core]
 x-cognitive: &cognitive
   profiles: [cognitive]
-  image: b1-home-web:1
+  image: b1-home-web:2
   user: "${B1_UID:-1000}:${B1_GID:-1000}"
   read_only: true
   restart: unless-stopped

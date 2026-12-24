@@ -309,6 +309,8 @@ class Knowledge:
             if any(s["busy"] for s in affected):
                 return fail(409,"Andere Antwort im selben Projekt läuft noch.")
             db=self.store.db
+            targets={r[0] for r in db.execute("""SELECT DISTINCT s.target FROM shared s JOIN items i ON i.id=s.item
+                  WHERE i.project=?""",(scope,))}
             if op=="add":
                 self.store.entry(scope,kind,body)
             elif op=="forget":
@@ -333,7 +335,7 @@ class Knowledge:
                         self.front.desk.wipe(scope)
                     else:
                         existing={r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-                        for table in ("shelves","docs","programs","plans","timers","alerts","journal"):
+                        for table in ("shelves","docs","programs","plans","timers","alerts","journal","monitors","gaps","lessons"):
                             if table in existing:
                                 db.execute(f"DELETE FROM {table} WHERE project=?",(scope,))
                     db.execute("DELETE FROM shared WHERE target=?",(scope,))
@@ -343,6 +345,10 @@ class Knowledge:
                 self.learn.control(scope,ident,op)
             else:
                 raise ValueError()
+            if op in ("wipe","forget","add"):
+                for other in self.front.sessions.values():
+                    if other.get("project") in targets:
+                        reset(other)
             if op in ("wipe","forget","forgetSkill","rollback","pause"):
                 for s in affected:
                     reset(s)

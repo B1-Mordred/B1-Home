@@ -49,14 +49,27 @@ def expression(goal):
     return ""
 
 
+def claims(text):
+    for line in text.splitlines():
+        # Studio represents a spreadsheet row as "A1=Name | B1=Wert".
+        fields=re.findall(r"(?:^| \| )[A-Z]{1,3}\d{1,7}=([^|]+)",line)
+        if len(fields)==2:
+            yield fields[0].strip()[:55],fields[1].strip()[:90]
+        else:
+            yield from CLAIM.findall(line[:180])
+
+
 def compare(rows):
     groups={}
     for i,r in enumerate(rows,1):
-        for k,v in CLAIM.findall(r["body"][:3000]):
-            groups.setdefault(k.strip().casefold(),{})[i]=v.strip()
-    return [(k," · ".join(f"[{i}] {v}" for i,v in entries.items()),
-             "Abweichung" if len(set(entries.values()))>1 else "Übereinstimmung" if len(entries)>1 else "Einzelbeleg")
-             for k,entries in groups.items()][:120]
+        for k,v in claims(r["body"][:3000]):
+            values=groups.setdefault(k.strip().casefold(),{})
+            values.setdefault(v.strip(),[]).append(i)
+    if len(groups)>120:
+        raise ValueError("Zu viele Merkmale")
+    return [(k," · ".join("".join(f"[{i}]" for i in ids)+" "+v for v,ids in entries.items()),
+             "Abweichung" if len(entries)>1 else "Übereinstimmung" if len(next(iter(entries.values())))>1 else "Einzelbeleg")
+             for k,entries in groups.items()]
 
 
 def issues(text,rows):

@@ -141,6 +141,7 @@
       block($("sharedFacts"),f.target,f.body).append(action("Widerrufen",()=>change("unshare",{id:f.id,target:f.target})));
     }
     for(const f of s.past)block($("past"),f.body,"Ersetzt am "+time(f.ended)+" · "+f.source);
+    for(const l of s.lessons)block($("gaps"),l.category+" · "+l.kind,l.n+" Prüffälle · zuletzt "+time(l.last));
     for(const g of s.gaps)block($("gaps"),g.signature,g.count+" ähnliche Anfragen");
     $("limits").textContent="Aktiv · "+levels[s.policy.level]+" · globale Obergrenze "+s.policy.maximum;
     options("projectLevel",levels.map((label,i)=>[i,label]).slice(0,s.policy.maximum+1));
@@ -211,7 +212,7 @@
     options("sharedNote",entries.map(n=>[n.id,n.body.slice(0,60)]));
     $("includeNote").disabled=!entries.length;
     for(const plan of s.plans){
-      const el=block($("planList"),"#"+plan.id+" · "+plan.goal,plan.status+" · "+time(plan.created));
+      const el=block($("planList"),"#"+plan.id+" · "+plan.goal,plan.status+(plan.review&&!plan.review.startsWith("ok · ")?" · Fachprüfung offen":"")+" · "+time(plan.created));
       const buttons=row();
       buttons.append(action("Details",()=>inspect(plan.id)));
       if(["Läuft","Wartet"].includes(plan.status)){
@@ -359,7 +360,7 @@
     }));
   }
   bind("runGoal",async()=>{
-    const r=await sendAction("start",{goal:val("goal"),criterion:val("criterion"),grounded:$("grounded").checked,
+    const r=await sendAction("start",{goal:val("goal"),criterion:val("criterion"),grounded:$("grounded").checked,compare:$("compareValues").checked,
       cap:Number(val("capLevel")),format:val("resultFormat"),auto:$("chooseTool").checked,
       path:val("taskPath"),app:val("taskApp"),program:Number(val("taskProgram"))||null});
     await reload();await inspect(r.id);return r.text;

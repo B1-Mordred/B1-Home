@@ -82,6 +82,9 @@ class Planner:
              "retry":"INT DEFAULT 0","fingerprint":"TEXT DEFAULT ''"}.items():
             if name not in columns:
                 self.db.execute(f"ALTER TABLE plans ADD COLUMN {name} {definition}")
+        self.db.execute("""CREATE TABLE IF NOT EXISTS lessons(
+            project TEXT,category TEXT,kind TEXT,n INTEGER,last INTEGER,
+            PRIMARY KEY(project,category,kind))""")
         self.executing={}
         self.closing=False
         with self.db:
@@ -131,6 +134,9 @@ class Planner:
         return split(goal)
 
     async def design(self,goal):
+        rules=programs.rules(goal)
+        if any(":" in step for step in rules):
+            return programs.validate(rules)
         try:
             result=await self.model("fast","Erstelle eine nützliche Datenverarbeitung nach Wunsch. "
                 "Gib ein JSON-Objekt mit steps zurück. Nur Schritte in sinnvoller Reihenfolge aus "+
@@ -161,7 +167,7 @@ class Planner:
             for field in ("Hinweise","Zwischenergebnisse"):
                 while payload[field] and len(ENCODE(payload).encode())>budget:
                     payload[field]=payload[field][1:]
-        for mode in ([engine,"analysis"] if engine=="fast" else [engine]):
+        for mode in ([engine,"analysis"] if engine=="fast" else [engine,"fast"]):
             try:
                 result=await self.model(mode,system,ENCODE(payload))
                 if adequate(result,len(rows),criterion) and not verification.issues(result,rows):
@@ -252,6 +258,30 @@ class Planner:
                     self.db.execute("UPDATE plans SET status='Wartet' WHERE id=?",(i,))
         self.drain()
 
+    async def compare_documents(self,p):
+        refs=[]
+        stamps={}
+        rows=self.db.execute("""SELECT t.id,d.name,d.hash,t.location,t.body,d.stamp FROM docs d
+                       JOIN parts t ON t.doc=d.id WHERE d.project=? AND d.state='bereit'
+                       AND d.name NOT LIKE 'Ergebnisse/%' ORDER BY d.id,t.id LIMIT 2001""",(p,)).fetchall()
+        if len(rows)>2000:
+            raise ValueError("Zu viele Abschnitte")
+        for r in rows:
+            if not any(verification.claims(r["body"])):
+                continue
+            if r["name"] not in stamps:
+                if r["stamp"]!="note":
+                    raw=await asyncio.to_thread(self.shelf.files.read,p,r["name"])
+                    if workspace.digest(raw)!=r["hash"]:
+                        raise ValueError("Index veraltet")
+                stamps[r["name"]]=r["hash"]
+            refs.append({k:r[k] for k in ("id","name","hash","location","body")})
+            if len(refs)>120:
+                raise ValueError("Zu viele Fundstellen")
+        if len(stamps)<2:
+            return []
+        return refs
+
     async def critique(self,goal,text,refs,criterion):
         # A separate, stateless, tool-less pass cannot authorize actions.
         try:
@@ -275,6 +305,12 @@ class Planner:
         policy=self.policy()
         fingerprint=""
         retries=row["retry"]
+        category="Dokument" if row["grounded"] or row["recipe"] else route(goal)[0]
+        def record_issue(kind):
+            if policy and policy.limit(p,"memory",row["cap"])>=2:
+                with self.db:
+                    self.db.execute("""INSERT INTO lessons VALUES(?,?,?,1,?) ON CONFLICT(project,category,kind)
+                        DO UPDATE SET n=n+1,last=excluded.last""",(p,category,kind,int(time.time())))
         def check():
             if policy:
                 policy.require(p,"plan",1,row["cap"])
@@ -294,6 +330,7 @@ class Planner:
                     raise
                 retries+=1
                 check()
+                record_issue("Belege und Vollständigkeit prüfen")
                 # Break down the failing node without adding a single capability.
                 fixes=await self.decompose("Ermittle die fehlenden Angaben für "+question[:240])
                 sub,_=await self.answer("fast",fixes[0]["question"],refs,deps,context=hints)
@@ -304,16 +341,37 @@ class Planner:
                 raise ValueError()
             update("Läuft")
             async with asyncio.timeout(1200):
+                comparison=row["recipe"].get("compare") is True
+                if comparison:
+                    refs=await self.compare_documents(p)
+                    if not refs:
+                        update("Belege fehlen","Mindestens zwei Quellen mit benannten Werten nötig.")
+                        return
+                    table=verification.compare(refs)
+                    conflicts=[k for k,_,state in table if state=="Abweichung"]
+                    response=(f"{len(table)} Merkmale verglichen. {len(conflicts)} mögliche Widersprüche. "+
+                              " · ".join(conflicts[:20]))
+                    steps=[dict(question=goal,needs=[],model="Vergleich",used="Merkmalsvergleich",
+                                state="Geprüft",answer=response)]
+                    review="ok · Wortlaut und Fundstellen geprüft. Bedeutung und Einheiten manuell beurteilen."
+                    if not adequate(response,0,criterion):
+                        review="unklar · Prüfbegriffe fehlen"
+                        update("Prüfung offen",response)
+                        return
                 if not steps:
                     steps=split(goal) if verification.expression(goal) else await self.decompose(goal)
-                if row["recipe"]:
+                if row["recipe"] and not comparison:
                     recipe=row["recipe"]
+                    if recipe.get("auto") and policy:
+                        policy.require(p,"files",4,row["cap"])
+                        if recipe.get("program"):
+                            policy.require(p,"python",4,row["cap"])
                     data=await self.front.desk.tool(p,recipe)
                     if not data["text"]:
                         raise ValueError()
                     refs.append({"name":recipe["path"],"body":data["text"][:3000],
                                 "location":data["label"],"hash":data["hash"]})
-                if row["grounded"]:
+                if row["grounded"] and not comparison:
                     docs=await self.evidence(p,goal)
                     for step in steps:
                         if len(docs)>=6:
@@ -327,7 +385,10 @@ class Planner:
                     refs.extend(docs)
                 context=self.front.mind.store.recall(p,goal,None)
                 fingerprint=workspace.digest(ENCODE([refs,context]).encode())
-                if fingerprint!=row["fingerprint"]:
+                lessons=self.db.execute("""SELECT kind FROM lessons WHERE project=? AND category=? AND last>?
+                         ORDER BY n DESC LIMIT 3""",(p,category,int(time.time())-30*86400))
+                context=context+[{"frühere Prüfprobleme":r[0]} for r in lessons]
+                if not comparison and fingerprint!=row["fingerprint"]:
                     steps=[dict(question=s["question"],model=s["model"],needs=s["needs"],state="offen")
                            for s in steps]
                 for s in steps:
@@ -341,18 +402,23 @@ class Planner:
                     s.update(answer=response,used=used,state="Geprüft")
                     update("Läuft")
                 outputs=[s["answer"][:900] for s in steps]
-                if len(steps)>1 or criterion or steps[0]["question"]!=goal:
+                if comparison:
+                    used="Merkmalsvergleich"
+                elif len(steps)>1 or criterion or steps[0]["question"]!=goal:
                     response,used=await solve("Führe die Ergebnisse zusammen. "+goal,
                           "analysis" if any(s["used"]=="analysis" for s in steps) else "fast",
                           outputs,criterion,context)
                 else:
                     response,used=steps[0]["answer"],steps[0]["used"]
-                if used=="Dezimalrechner":
+                if comparison:
+                    verdict,note="ok",review.split(" · ",1)[1]
+                elif used=="Dezimalrechner":
                     verdict,note="ok","Direkt lokal berechnet"
                 else:
                     verdict,note=await self.critique(goal,response,refs,criterion)
                     if verdict in ("Widerspruch","Lücke") and retries<2:
                         retries+=1
+                        record_issue("Lücken vermeiden" if verdict=="Lücke" else "Widersprüche prüfen")
                         review="Korrektur · "+verdict
                         update("Läuft")
                         try:
@@ -364,6 +430,7 @@ class Planner:
                 check()
                 review=verdict+" · "+note
                 # Check source identity at completion, not just at retrieval.
+                verified=set()
                 for r in refs:
                     if "id" in r:
                         doc=self.db.execute("""SELECT d.stamp FROM docs d JOIN parts t ON t.doc=d.id
@@ -372,9 +439,13 @@ class Planner:
                             raise ValueError()
                         if doc[0]=="note":
                             continue
-                    if workspace.digest(self.shelf.files.read(p,r["name"]))!=r["hash"]:
+                    if r["name"] in verified:
+                        continue
+                    if workspace.digest(await asyncio.to_thread(self.shelf.files.read,p,r["name"]))!=r["hash"]:
                         raise ValueError("Quellenstand geändert")
-                if any(c[2]=="Abweichung" for c in verification.compare(refs)):
+                    verified.add(r["name"])
+                check()
+                if not comparison and any(c[2]=="Abweichung" for c in verification.compare(refs)):
                     review+=" · Abweichende Quellenwerte im Vergleich prüfen."
                     verdict="unklar"
                 if verdict!="ok":

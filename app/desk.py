@@ -61,10 +61,13 @@ class Desk:
 
     def wipe(self,p):
         self.revision[p]=self.revision.get(p,0)+1
+        rights=self.policy.view(p)
+        if rights["level"]>2 or any(v>2 for v in rights["tools"].values()):
+            self.policy.change(p,min(2,rights["level"]),{k:min(2,v) for k,v in rights["tools"].items()})
         if p in self.plan.executing:
             self.plan.executing[p][1].cancel()
         self.shelf.drop(p)
-        for t in ("programs","plans","timers","alerts","journal","past","summaries","monitors","gaps"):
+        for t in ("programs","plans","timers","alerts","journal","past","summaries","monitors","gaps","lessons"):
             self.db.execute(f"DELETE FROM {t} WHERE project=?",(p,))
         self.pending.pop(p,None)
 
@@ -93,7 +96,7 @@ class Desk:
         self.policy.require(p,"files")
         async with self.scanning:
             changes=await self.shelf.scan(p,limit)
-            if changes and self.shelf.epoch(p) and self.automation:
+            if changes and self.shelf.epoch(p) and self.automation and self.policy.limit(p,"rules")>=2:
                 self.schedule.event(p,"Dateiänderung")
                 self.schedule.notify(p,"Projektordner geändert",", ".join(changes[:8]))
             return changes
@@ -112,15 +115,27 @@ class Desk:
                             await self.scan(p,5)
                         except ERRORS:
                             self.error="Projektindex prüfen. Dateigrenzen und Zugriff kontrollieren."
-                if self.pending and not any(s["busy"] for s in self.front.sessions.values()):
+                if (self.pending and self.front.governor.idle() and
+                        time.monotonic()-self.front.mind.last>=self.front.mind.idle):
                     p,(goal,spec)=self.pending.popitem()
                     if self.python and self.policy.limit(p,"python")>=2:
-                        name="Automatisch · "+" ".join(spec)
-                        name=name.replace(" · "," ")[:48]
-                        if not self.db.execute("SELECT 1 FROM programs WHERE project=? AND name=?",(p,name)).fetchone():
+                        name="Automatisch "+" ".join(k.split(":")[0] for k in spec)[:25]
+                        name+=" "+workspace.digest(json.dumps(spec).encode())[:8]
+                        proposed=programs.successor(self.db,p,spec)
+                        if proposed is None:
+                            continue
+                        name=proposed or name
+                        previous=self.db.execute("SELECT * FROM programs WHERE project=? AND name=? ORDER BY id DESC LIMIT 1",
+                                                 (p,name)).fetchone()
+                        if not previous or previous["status"]=="aktiv" or previous["status"]=="Verworfen" and previous["failures"]>0:
+                            if previous and previous["status"]=="Verworfen":
+                                spec=await self.plan.design(goal)
+                                if spec==json.loads(previous["spec"]):
+                                    continue
+                            self.policy.require(p,"python")
                             ident=programs.draft(self.db,p,name,spec)
                             await programs.test(self.db,p,ident)
-                            if self.automation:
+                            if self.automation and self.policy.limit(p,"rules")>=2:
                                 self.schedule.notify(p,"Neuer Skill geprüft",name+" wartet auf Freigabe.")
                 if not any(s["busy"] for s in self.front.sessions.values()):
                     await self.shelf.embed_batch()
@@ -129,14 +144,14 @@ class Desk:
 
     def learn(self,p,text):
         steps=programs.rules(text)
-        if not (self.python and self.policy.limit(p,"python")>=2 and memory.safe(text)):
+        if not (self.python and self.policy.limit(p,"memory")>=2 and self.policy.limit(p,"python")>=2 and memory.safe(text)):
             return
         if not steps:
             if not re.search(r"(?i)werkzeug|datei|tabelle|liste|spalte|auswert|transformier|formatier",text):
                 return
             signature="Ungedeckt · "+" ".join(sorted(set(re.findall(r"(?i)\b\w{4,18}\b",text.casefold())))[:4])
         else:
-            signature=" ".join(steps)
+            signature=" ".join(k.split(":")[0] for k in steps)
         with self.db:
             count=self.db.execute("""INSERT INTO gaps VALUES(?,?,1,?) ON CONFLICT(project,signature)
                   DO UPDATE SET count=count+1,last=excluded.last RETURNING count""",
@@ -194,14 +209,15 @@ class Desk:
                         self.schedule.event(p,"Auftrag beendet")
                 if not self.automation:
                     continue
-                if self.front.governor.idle():
-                    await self.schedule.tick()
+                await self.schedule.tick(heavy=self.front.governor.idle())
                 self.last_state.update((p,t[0]) for p,t in self.plan.executing.items())
                 if previous is None or time.monotonic()-previous[0]>45:
                     data=await self.front.state()
                     online={key for key in ("fast","quality","voice","hermes") if data.get(key)}
                     if previous and previous[1]-online:
                         for p in self.projects():
+                            if self.policy.limit(p,"rules")<2:
+                                continue
                             self.schedule.event(p,"Dienst ausgefallen")
                             self.schedule.notify(p,"Dienst nicht erreichbar",", ".join(sorted(previous[1]-online)))
                     previous=(time.monotonic(),online)
@@ -229,6 +245,7 @@ class Desk:
             timers=rows("SELECT * FROM timers WHERE project=? ORDER BY id DESC"),
             log=rows("SELECT * FROM journal WHERE project=? ORDER BY id DESC LIMIT 30"),
             tips=self.schedule.suggestions(p,progress(self.front.step).get("stage")) if self.automation else [],
+            lessons=rows("SELECT * FROM lessons WHERE project=? ORDER BY last DESC LIMIT 12"),
             gaps=rows("SELECT signature,count FROM gaps WHERE project=? AND count>=2 ORDER BY count DESC LIMIT 10"),
             monitors=rows("SELECT * FROM monitors WHERE project=? ORDER BY id DESC"),
             load=self.front.governor.view(),config=self.front.governor.config(),
@@ -253,13 +270,13 @@ class Desk:
         return "\n".join(lines)
 
     def set_policy(self,p,n,tools):
-        if any(s.get("busy") and s.get("project")==p for s in self.front.sessions.values()) and p not in self.issuing and n:
-            raise ValueError()
+        targets={r[0] for r in self.db.execute("""SELECT DISTINCT target FROM shared
+                JOIN items ON item=id WHERE project=?""",(p,))}
         self.policy.change(p,n,tools)
         self.revision[p]=self.revision.get(p,0)+1
         self.pending.pop(p,None)
         for s in self.front.sessions.values():
-            if s.get("project")==p:
+            if s.get("project")==p or s.get("project") in targets:
                 knowledge.reset(s)
                 s["pending"]=None
         if p in self.plan.executing:
@@ -284,9 +301,12 @@ class Desk:
         if ident:
             self.policy.require(p,"python")
             programs.authorize(self.db,p,ident,"plans")
+            if data.get("auto") is True:
+                self.policy.require(p,"python",4)
+                programs.authorize(self.db,p,ident,"auto")
         if ident and (not self.python or programs.get(self.db,p,ident)["status"]!="aktiv"):
             raise ValueError()
-        return dict(path=path,app=op,program=ident,term=str(data.get("term",""))[:100])
+        return dict(path=path,app=op,program=ident,auto=data.get("auto") is True,term=str(data.get("term",""))[:100])
 
     async def tool(self,p,data):
         cfg=self.recipe(p,data)
@@ -310,6 +330,7 @@ class Desk:
                 text="\n".join(f"{k} · {s}" for k,s in result["parts"])
         label=APPS[op]
         if cfg["program"]:
+            self.recipe(p,data)
             text=await programs.apply(self.db,p,cfg["program"],text)
             label+=" + Python #"+str(cfg["program"])
         return dict(text=text[:128000],truncated=len(text)>128000,links=links,label=label,
@@ -371,6 +392,10 @@ class Desk:
             if self.python and self.policy.limit(p,"python",limit)>=4:
                 data["program"]=programs.choose(self.db,p,goal)
         recipe=self.recipe(p,data) if data.get("path") else {}
+        if data.get("compare") is True:
+            if recipe:
+                raise ValueError()
+            recipe={"compare":True}
         ident=self.plan.create(p,goal,data.get("criterion",""),data.get("grounded") is True,recipe,
                                limit,data.get("format",""))
         self.plan.start(p,ident)
@@ -579,6 +604,9 @@ class Desk:
         result={"text":"Erledigt."}
         self.policy.check(p,action)
         if action=="policy":
+            if any(other is not s and other.get("project")==p and other.get("busy")
+                   for other in self.front.sessions.values()):
+                raise ValueError()
             authority.credentials(self.front,data.get("code",""))
             self.set_policy(p,a["level"],a["tools"])
             return {"text":"Autonomie aktualisiert."}
@@ -602,6 +630,9 @@ class Desk:
                 self.db.execute("DELETE FROM monitors WHERE project=? AND id=?",(p,ident))
         elif action=="clearPast":
             with self.db:
+                self.db.execute("""DELETE FROM items WHERE project=? AND kind='episode' AND EXISTS
+                      (SELECT 1 FROM past WHERE project=? AND
+                      (instr(items.body,past.body)>0 OR instr(items.answer,past.body)>0))""",(p,p))
                 self.db.execute("DELETE FROM past WHERE project=?",(p,))
         elif action=="import":
             sha=self.files.upload(p,a["path"],a["blob"])
@@ -715,7 +746,7 @@ class Desk:
         if op=="retry":
             self.plan.start(p,ident)
             self.last_state.add((p,ident))
-            return {"text":"Auftrag erneut gestartet."}
+            return {"text":"Auftrag erneut eingereiht."}
         if op=="cancel":
             row=self.plan.get(p,ident)
             if row["status"] not in ("Wartet","Läuft"):

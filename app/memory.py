@@ -224,7 +224,7 @@ class Store:
         vectors=decode_vectors(blob,len(rows))
         with self.db:
             for row,vec in zip(rows,vectors):
-                self.db.execute("UPDATE items SET vector=? WHERE id=? AND body=? AND answer=? AND vector IS NULL",
+                self.db.execute("UPDATE items SET vector=? WHERE id=? AND body=? AND answer=? AND vector IS NULL AND can_learn(project)",
                                 (vec.tobytes(),row["id"],row["body"],row["answer"]))
 
     def search(self,scope,text="",query_vector=None,limit=20,offset=0,recall=False):
@@ -265,9 +265,12 @@ class Store:
                                      ORDER BY created DESC,id DESC LIMIT 3""",(scope,)):
                 score[row[0]]=score.get(row[0],0)+1.2
         if score:
-            for i,created,source,kind in self.db.execute(
-                    "SELECT id,created,source,kind FROM items WHERE project=?",(scope,)):
-                if i in score:
+            candidates=list(score)
+            for start in range(0,len(candidates),400):
+                batch=candidates[start:start+400]
+                for i,created,source,kind in self.db.execute(
+                    "SELECT id,created,source,kind FROM items WHERE project=? AND id IN ("+
+                    ",".join("?"*len(batch))+")",(scope,*batch)):
                     age=max(0,now-created)/DAY
                     trust=1.3 if source=="manual" else .85 if source=="voice" else 1
                     score[i]*=trust*(.70+.30/(1+age/(14 if kind=="episode" else 180)))
@@ -291,6 +294,12 @@ class Store:
             WHERE s.target=? AND i.kind<>'episode' ORDER BY i.created DESC LIMIT 100""",(scope,))
         linked=[{"typ":k,"aussage":b[:260],"aus":p} for p,k,b in others
                 if safe(b) and self.policy.limit(p,"memory")>=2 and words.intersection(skills.tokens(b))]
+        if re.search(r"(?i)\b(früher|vormals|vorher|damals|verlauf|geändert)\b",text):
+            old=self.db.execute("""SELECT body,ended FROM past WHERE project=? AND ended>?
+                        ORDER BY ended DESC LIMIT 50""",(scope,int(time.time())-self.days*DAY))
+            history=[{"typ":"veraltet","aussage":b[:240],"bis":time.strftime("%Y-%m-%d",time.gmtime(end))}
+                     for b,end in old if safe(b) and words.intersection(skills.tokens(b))]
+            return history[:3]+local[:3]+linked[:1]
         return local+linked[:2]
 
     def consolidate(self,p):
@@ -311,6 +320,7 @@ class Store:
         with self.db:
             self.db.execute("DELETE FROM items WHERE expires>0 AND expires<=?",(now,))
             self.db.execute("DELETE FROM past WHERE ended<?",(now-self.days*DAY,))
+            self.db.execute("DELETE FROM summaries WHERE updated<?",(now-3600,))
             self.db.execute("DELETE FROM jobs WHERE created<?",(now-self.days*DAY,))
             for scope, in self.db.execute("SELECT DISTINCT project FROM items").fetchall():
                 # Bounded eviction by usage then age. Owner-curated knowledge never expires implicitly.

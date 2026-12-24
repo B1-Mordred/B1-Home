@@ -38,6 +38,20 @@ case "$*" in *driver_version*) echo 580.22.1;; *) echo 6144;; esac
         self.assertEqual(r.returncode==0,success,r.stderr.decode())
         return self.trace.read_text()
 
+    def test_missing_vault_never_rekeys_existing_ciphertext(self):
+        self.invoke("configure")
+        key=self.root/".local/vault/master"
+        self.assertEqual(len(key.read_text()),64)
+        self.assertEqual(key.stat().st_mode & 0o777,0o600)
+        key.unlink()
+        self.invoke("start",False)
+        self.assertFalse(key.exists())
+        (key.parent/"initialized").unlink()
+        (self.root/".local/state/memory.sqlite").write_bytes(b"encrypted-or-unknown")
+        self.invoke("start",False)
+        self.assertFalse(key.exists())
+        self.invoke("stop")
+
     def test_order_and_offline(self):
         log = self.invoke("install")
         self.assertLess(log.index("assistant smoke"),log.index("build voice"))

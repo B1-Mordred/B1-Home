@@ -60,6 +60,13 @@ async def main():
                             for tab in ("tasks","tools","scripts","rules","investigate","control","power","sources"):
                                 await page.click('[data-panel="'+tab+'"]')
                                 await page.wait_for_selector('#'+tab)
+                            await page.click('[data-panel="control"]')
+                            assert await page.input_value("#projectLevel")=="2"
+                            assert await page.locator("#caps select").count()==7
+                            await page.click('[data-panel="tasks"]')
+                            await page.fill("#goal","Berechne 17 * 6")
+                            await page.click("#runGoal")
+                            await page.wait_for_selector('#planDetail:has-text("102")',timeout=12000)
                             await page.click('#deskClose')
                             await page.fill('#question','Hallo Welt')
                             await page.click('#send')

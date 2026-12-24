@@ -129,6 +129,7 @@
     <small>Lokale Teilfragen mit Abhängigkeiten und Ergebnisprüfung. Der Verlauf wird im Projekt gespeichert. Automatische Ablage erfordert mindestens Stufe 3 für Projekt, Aufträge, Dateien und diesen Auftrag.</small>
     <label>Ziel<textarea id="goal" rows="3" maxlength="900" placeholder="Vergleiche die Varianten und erstelle dann eine Prüfliste."></textarea></label>
     <label>Erforderliche Begriffe im Ergebnis, optional<input id="criterion" maxlength="180" placeholder="Kosten, Risiken"></label>
+    <label class="toggle"><input id="compareValues" type="checkbox">Alle indizierten Quellen nach benannten Werten vergleichen, ohne Modell. Statt einer Einzeldatei verwenden.</label>
     <label class="toggle"><input id="grounded" type="checkbox">Projektquellen als Belege verlangen</label>
     <div class="row"><label>Auftragsgrenze<select id="capLevel"><option value="2">2 · Kontrolliert</option><option value="1">1 · Entwurf</option><option value="3">3 · Ablage</option><option value="4">4 · Erweitert</option></select></label>
       <label>Ausgabe<select id="resultFormat"><option value="">Nur im Projektverlauf</option><option value="xlsx">XLSX mit Quellenvergleich</option><option value="md">Markdown</option></select></label>

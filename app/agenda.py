@@ -72,12 +72,14 @@ class Agenda:
             self.db.execute("""UPDATE timers SET due=? WHERE project=? AND event=? AND enabled=1
                   AND due=0 AND ?-last>=60""",(now,p,event,now))
 
-    async def tick(self,now=None):
+    async def tick(self,now=None,heavy=True):
         now=now or int(time.time())
         rows=self.db.execute("SELECT * FROM timers WHERE enabled=1 AND due>0 AND due<=? ORDER BY due,id LIMIT 10",
                              (now,)).fetchall()
         for row in rows:
             p,kind,body=row["project"],row["kind"],row["body"]
+            if not heavy and kind!="Hinweis":
+                continue
             tool={"Analyse":"plan","Projektfrage":"plan","Python":"python"}.get(kind,"rules")
             if self.policy and min(self.policy.limit(p,"rules"),self.policy.limit(p,tool))<2:
                 continue

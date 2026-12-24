@@ -21,7 +21,7 @@ def gpu():
         d=json.loads(METER.read_text())
         if (d["mode"] in ("ready","idle","loading","draining","stopped") and 0<=time.time()-d["at"]<25):
             return {k:v for k,v in d.items() if k=="mode" or k in ("used","total","busy") and type(v) is int}
-    except (ValueError,TypeError,KeyError,OSError):
+    except (ValueError,TypeError,KeyError,OSError,RecursionError):
         pass
     return {}
 
@@ -106,7 +106,8 @@ class Governor:
         passed=0
         for prompt,answer in [("Wie viel ist 19 mal 7?","133"),("Sortiere aufsteigend. Ausgabe mit Kommas. 8, 3, 5","3,5,8"),
                               ("Gib nur das zweite Wort aus. rot grün blau","grün")]:
-            if not self.idle() or plan.executing:
+            if (not self.idle() or plan.executing or
+                    engine=="analysis" and self.view()["gpu"].get("mode")!="ready"):
                 return
             result=await plan.model(engine,"Antworte nur mit dem Ergebnis.",prompt)
             passed+=int(result.strip().lower().replace(" ","").rstrip(".")==answer)

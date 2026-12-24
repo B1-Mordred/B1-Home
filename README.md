@@ -1,6 +1,10 @@
-# B1-Home · JARVIS
+# B1-Home · JARVIS 2.0
 
 Ein deutschsprachiger Assistent für ein einzelnes Linux-Notebook mit RTX 3060 Laptop und 64 GiB RAM. Alle KI- und Sprachdienste laufen per Docker auf dem Notebook. Ein separater Recherchedienst darf bei einem Suchauftrag öffentliche Webseiten lesen. Der Betrieb benötigt weder den P40-Server noch einen anderen KI-Dienst.
+
+**[Anleitung für JARVIS 2.0](docs/JARVIS-2.md)** · Die fünf Autonomiestufen beginnen standardmäßig bei 2. Unter „Arbeit“ findest du die Freigaben, nachvollziehbare Aufträge, Quellenvergleiche mit XLSX-Ausgabe, Recherche, Python-Skills und die Auslastung auf B1.
+
+**Wichtig bei der Umstellung** · `./b1 configure` erzeugt `.local/vault/master`. Sichere diesen Schlüssel getrennt und geschützt. Die Datenbanken und neuen Sicherungen benötigen ihn dauerhaft. Ursprüngliche Projektdateien und ältere Sicherungen separat schützen.
 
 ## Mit Codex auf B1 starten
 
@@ -38,6 +42,7 @@ Für Qwen4 fallen rund 37,3 GB Downloads plus Aufbereitung an. Für eine Erstins
 | „Was fehlt beim Setup?“ oder `/schnell …` | LFM3-1.7B Q4_K_M unter llama.cpp auf der CPU. 8.192 Token, ein Slot, vier Threads als Ausgangspunkt |
 | „Analysiere gründlich …“ oder `/analyse …` | Hermes Agent ruft Qwen4-35B-A3B über Strata auf. Ein Slot, 65.536 Token angefordert, 1.024 MiB VRAM-Reserve, `int8`-KV, keine Bildverarbeitung, kein Drafting |
 | „Suche im Web nach Polarlichtern“, „Recherchiere …“ oder `/web …` | Getrennter Dienst sucht und liest bis zu drei öffentliche Treffer ohne Rückfrage. Er zeigt Textauszüge und verlinkte Quellen |
+| `/recherche Polarlicht` | Erweiterter Quellenvergleich mit getrenntem PDF-Leser. Über „Arbeit → Recherche“ sind auch Beobachtungen möglich. |
 | „Sprechen“ | Erster Klick startet die Aufnahme, zweiter Klick übergibt sie zur lokalen Erkennung |
 | „Hey Jarvis“ | In den Audioeinstellungen aktivieren und das Mikrofon freigeben. Nach dem Aktivierungswort kurz pausieren und sprechen |
 | [„Arbeit“](docs/ARBEITSBEREICH.md) | Projektquellen, Aufträge, Werkzeuge, ausführbare Python-Skills und Automatik |
@@ -62,11 +67,11 @@ Audio verwendet openWakeWord, faster-whisper Small mit deutscher Erkennung und P
 
 Der Arbeitsordner liegt unter `.local/workspace/<Projekt>/`. Nur freigegebene Ordner werden indexiert. Notizen lassen sich einzeln einbeziehen. Die Werkzeuge arbeiten innerhalb von Docker. Es gibt keinen universellen Shell-Zugang oder Zugriff auf persönliche Browserprofile. Der optionale GitHub-Adapter bleibt bis zur gesonderten Freigabe ausgeschaltet. Der Arbeitsbereich funktioniert vollständig lokal.
 
-Bei einem Update zuerst `./b1 backup` ausführen. Nach Aktualisierung des Checkouts sind `./b1 install` und `./b1 work-check` erforderlich. Das zusätzliche Image `b1-home-studio:1` enthält Chromium, Poppler, Pandoc und Tesseract.
+Vor einem Update den alten Stand sichern. Nach dem Wechsel auf 2.0 zuerst `./b1 configure`, `./b1 test` und `./b1 backup` ausführen. Nach Aktualisierung des Checkouts sind `./b1 install` und `./b1 work-check` erforderlich. Das zusätzliche Image `b1-home-studio:1` enthält Chromium, Poppler, Pandoc und Tesseract.
 
 ## Gedächtnis und Lernen
 
-**Das lokale Gedächtnis ist beim ersten Start aktiv.** Die angemeldete Oberfläche speichert geeignete getippte Fragen und Antwortauszüge standardmäßig 90 Tage. Fakten, Präferenzen, Entscheidungen und Skills bleiben bis zur Änderung oder Löschung. Die Datenbank und Sicherungen auf B1 sind unverschlüsselt. Wähle vor einer vertraulichen Frage „Privates Gespräch“ oder schalte den Langzeitspeicher in `.env` mit `B1_MEMORY_ENABLED=false` ab. Für Spracheingaben im Browser ist eine gesonderte Freigabe nötig.
+**Das lokale Gedächtnis ist beim ersten Start aktiv.** Die angemeldete Oberfläche speichert geeignete getippte Fragen und Antwortauszüge standardmäßig 90 Tage. Fakten, Präferenzen, Entscheidungen und Skills bleiben bis zur Änderung oder Löschung. Notizen, Gedächtnis und neue Sicherungen werden mit SQLCipher verschlüsselt. Wähle vor einer vertraulichen Frage „Privates Gespräch“ oder schalte den Langzeitspeicher in `.env` mit `B1_MEMORY_ENABLED=false` ab. Für Spracheingaben im Browser ist eine gesonderte Freigabe nötig.
 
 Kurzchat und Analyse teilen sich den Projektkontext. Die Suche kombiniert SQLite-Volltextsuche und mehrsprachige Vektoren auf der CPU. Bei geeigneten Aufgaben lernt JARVIS im Leerlauf neue Abläufe. Über „Hilfreich“ und „Verbessern“ gibst du Rückmeldung. Beratende Abläufe können nach Prüfung automatisch aktiv werden. Ausführbare Python-Skills brauchen zusätzlich eine Bestätigung. Sie erhalten ausschließlich Text als Eingabe und liefern Text zurück. Die [Anleitung mit Beispiel, Grenzen und Datenschutz](docs/GEDAECHTNIS.md) beschreibt Rücknahmen, Aufbewahrung und Löschung.
 
@@ -78,7 +83,7 @@ Die Standardeinstellung ist `B1_WEB_ENABLED=true`. Diese Freigabe gilt für lese
 
 - Ohne Schlüssel wird die HTML-Suche von DuckDuckGo verwendet. Ist sie blockiert oder liefert sie keine Treffer, folgt die deutsche Wikipedia. Beide können Zugriffe begrenzen. Mit einem eigenen Schlüssel in `.local/keys/search-token` wird ausschließlich die Brave Search API für die Suche verwendet. Nach einer Änderung des Schlüssels den Recherchedienst neu erstellen, siehe [Betrieb](docs/BETRIEB.md).
 - Der Lesedienst prüft HTTPS, Port 443 und jede DNS-Antwort einschließlich der Weiterleitungen. Er erlaubt öffentliche IPv4-Ziele und begrenzt Abrufzeit, Größe, Anzahl und Datentyp. Er führt keine Seitenprogramme aus. Webseiten mit Anmeldung, JavaScript-Pflicht oder Zugriffssperren können ausfallen.
-- Quellen bleiben **ungeprüfte Daten**. Die Auswahl der Textstellen erfolgt lokal anhand des Suchbegriffs. Kein Webtext gelangt automatisch in Modellverlauf, Hermes, Werkzeugaufrufe, Notizen, Gedächtnis, Skills oder die Sprachausgabe. Die Sprachausgabe meldet die Anzahl der Quellen. Die Oberfläche rendert Auszüge als Text. Ein vom Benutzer geöffneter Quellenlink verlässt den geschützten Leser.
+- Quellen bleiben **ungeprüfte Daten**. Die Auswahl der Textstellen erfolgt lokal anhand des Suchbegriffs. Kein Webtext gelangt automatisch in Modellverlauf, Hermes, Werkzeugaufrufe, Notizen, Gedächtnis, Skills oder die Sprachausgabe. Die Webantwort bleibt stumm. Die Oberfläche rendert Auszüge als Text. Ein vom Benutzer geöffneter Quellenlink verlässt den geschützten Leser.
 - Suchaufträge stammen aus der angemeldeten Oberfläche oder dem aktivierten Sprachkanal. Das Aktivierungswort identifiziert keine Person. Schalte es bei fremden Schallquellen aus. Irreführende Inhalte und absichtlich manipulierte Seiten bleiben möglich. Öffne Links und übernimm Empfehlungen mit Bedacht.
 
 Für einen Start ohne Recherchedienst `B1_WEB_ENABLED=false ./b1 start` verwenden. Dauerhaft lässt sich dies in `.env` setzen. Ohne Internet funktionieren die lokalen Funktionen mit bereits installierten Dateien weiter.
@@ -106,6 +111,7 @@ Die [Modellliste](config/models.json), die [Dateien der semantischen Suche](conf
 
 - [LiquidAI LFM3 und Lizenz](https://huggingface.co/LiquidAI/LFM3-1.7B-GGUF/blob/main/LICENSE) und [llama.cpp](https://github.com/ggml-org/llama.cpp)
 - [Multilingual E5-small](https://huggingface.co/intfloat/multilingual-e5-small) und [quantisierte ONNX-Fassung](https://huggingface.co/Xenova/multilingual-e5-small/tree/47e7f554d04b0779fbadcc680936cb21826ba3ec)
+- [SQLCipher](https://www.zetetic.net/sqlcipher/sqlcipher-api/) über [sqlcipher3](https://pypi.org/project/sqlcipher3/0.7.0/) und [XlsxWriter](https://xlsxwriter.readthedocs.io/).
 - [Hermes Agent v1.1.0](https://github.com/NousResearch/hermes-agent/tree/v1.1.0) und [Strata v0.2.41](https://github.com/Niko1221/Strata/blob/v0.2.41/docs/DOCKER.md)
 - [Qwen4 ISTA-DASLab](https://huggingface.co/ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF) mit [Unsloth-PLE](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF) laut [Strata-Katalog](https://github.com/Niko1221/Strata/blob/v0.2.41/terminal/strata_control/qwen4_family.py)
 - [openWakeWord](https://github.com/dscripka/openWakeWord#license). Die mitgelieferten vortrainierten Aktivierungsmodelle stehen unter CC BY-NC-SA 4.0. Für eine kommerzielle Nutzung vorher die Lizenz des Aktivierungsmodells klären.

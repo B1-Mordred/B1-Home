@@ -53,6 +53,18 @@ def restore(name):
     for file in files:
         if (source / file).is_file():
             storage.export(source / file, state / (file + ".restore"))
+    # A historical snapshot is not a fresh grant for unattended effects.
+    recovered=state/"memory.sqlite.restore"
+    if (source/"memory.sqlite").is_file():
+        with closing(storage.sealed(recovered, storage.MASTER)) as db, db:
+            tables={r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            for name in ("timers","monitors"):
+                if name in tables:
+                    db.execute(f"UPDATE {name} SET enabled=0")
+            if "authority" in tables:
+                db.execute("UPDATE authority SET level=min(level,2),epoch=epoch+1")
+            if "program_rights" in tables:
+                db.execute("DELETE FROM program_rights")
     for file in files:
         if (source / file).is_file():
             for ext in ("-wal","-shm","-journal"):
