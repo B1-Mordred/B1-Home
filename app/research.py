@@ -332,6 +332,87 @@ async def explore(http,term,token):
     return {"sources":list(sources.values()),"queries":terms}
 
 
+
+def address(url):
+    from urllib.parse import unquote
+    u=urlsplit(target(url))
+    if (u.query or len(u.path)>480 or re.search(r"(?i)(?:token|password|secret|logout|delete|unsubscribe|@|[\\?#])",
+                                                 unquote(u.path))):
+        raise ValueError()
+    return u.geturl()
+
+
+def field(name):
+    if (not isinstance(name,str) or not re.fullmatch(r"[a-zA-Z][a-zA-Z0-9_-]{0,40}",name)
+            or re.search(r"(?i)pass|pwd|token|key|secret|card|iban|pin|cvc|cvv|credit|otp|auth",name)):
+        raise ValueError()
+    return name
+
+
+class Page(Extract):
+    skip=Extract.skip-{"form","nav","header"}
+
+    def __init__(self,url):
+        super().__init__()
+        self.url=url
+        self.links=[]
+        self.fields=[]
+        self.form=False
+        self.first=True
+        self.search=""
+
+    def handle_starttag(self,tag,attrs):
+        super().handle_starttag(tag,attrs)
+        if self.blocked:
+            return
+        a=dict(attrs)
+        try:
+            if tag=="a" and self.url and len(self.links)<24:
+                dest=address(urljoin(self.url,a.get("href") or ""))
+                if dest!=self.url and dest not in self.links:
+                    self.links.append(dest)
+            if tag=="form" and self.first:
+                self.first=False
+                self.form=True
+                if self.url and (a.get("method") or "get").lower()=="get":
+                    dest=address(urljoin(self.url,a.get("action") or ""))
+                    u=urlsplit(dest)
+                    if u.hostname==urlsplit(self.url).hostname and u.path in ("/suche","/search"):
+                        self.search=dest
+            if (self.form and tag in ("input","textarea") and (a.get("type") or "text").lower() in
+                    ("text","search","email","number") and not {"hidden","style","disabled","readonly","aria-hidden"}&a.keys()
+                    and len(self.fields)<14):
+                name=field(a.get("name"))
+                if name not in self.fields:
+                    self.fields.append(name)
+        except (ValueError,TypeError):
+            return
+
+    def handle_endtag(self,tag):
+        if tag=="form":
+            self.form=False
+        super().handle_endtag(tag)
+
+
+def navigate(url,text):
+    page=Page(url)
+    page.feed(text)
+    result="\n".join(filter(None,(visible(x,850) for x in "".join(page.parts).splitlines())))
+    search=page.search if len(page.fields)==1 and page.fields[0] in ("q","s","query","search") else ""
+    return dict(text=(url or "Lokales HTML")+"\nUngeprüfte Inhalte\n"+result[:9000],
+                links=page.links,fields=page.fields,search=search)
+
+
+def destination(data):
+    url=address(data["url"])
+    if set(data)=={"url"}:
+        return url
+    if (set(data)!={"url","name","value"} or data["name"] not in ("q","s","query","search")
+            or urlsplit(url).path not in ("/search","/suche")):
+        raise ValueError()
+    return url+"?"+urlencode({data["name"]:query(data["value"])})
+
+
 class Search:
     def __init__(self):
         self.secret = key("research")
@@ -343,9 +424,10 @@ class Search:
         if not authorized(req, self.secret):
             return fail(401,"Zugriff verweigert.")
         body = await req.json()
-        if not isinstance(body,dict) or set(body) != {"query"}:
+        nav=req.path=="/navigate"
+        if not isinstance(body,dict) or not nav and set(body) != {"query"}:
             return fail(400,"Nur Suchbegriffe zulässig.")
-        term = query(body["query"])
+        term = destination(body) if nav else query(body["query"])
         now = time.monotonic()
         while self.attempts and self.attempts[0] < now-60:
             self.attempts.popleft()
@@ -363,6 +445,9 @@ class Search:
                     timeout=aiohttp.ClientTimeout(total=7,connect=4),
                     headers={"Accept-Encoding":"identity", "User-Agent":"B1-Home/1.0 (+https://github.com/B1-Mordred/B1-Home)"},
                     cookie_jar=aiohttp.DummyCookieJar(), trust_env=False, auto_decompress=False) as http:
+                if nav:
+                    url,text,_=await download(http,term)
+                    return web.json_response(navigate(target(url),text))
                 if deep:
                     return web.json_response(await explore(http,term,self.token))
                 return web.json_response(await retrieve(http,term,self.token))
@@ -376,6 +461,7 @@ class Search:
         app = web.Application(middlewares=[errors],client_max_size=4096)
         app.router.add_post("/search",self.find)
         app.router.add_post("/report",self.find)
+        app.router.add_post("/navigate",self.find)
         async def health(_):
             return web.json_response({"ok":True})
         app.router.add_get("/health",health)

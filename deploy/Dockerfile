@@ -1,7 +1,7 @@
 FROM python:3.12-slim-bookworm@sha256:632b142d1919e68b62ff253ce73cec78dc0ea7ae7809f096f50e36311ac3d0b2 AS web
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 WORKDIR /srv
-RUN python -m pip install --no-cache-dir --only-binary=:all: aiohttp==3.14.5 numpy==1.26.4 sqlcipher3==0.7.0 XlsxWriter==3.2.9
+RUN python -m pip install --no-cache-dir --only-binary=:all: aiohttp==3.14.5 numpy==1.26.4 sqlcipher3==0.7.0 XlsxWriter==3.2.9 tzdata==2025.2
 COPY app ./app
 COPY tests ./tests
 COPY bootstrap ./bootstrap
@@ -30,9 +30,12 @@ FROM web AS studio
 USER root
 ENV HOME=/tmp LANG=C.UTF-8
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    git openscad freecad-python3 libreoffice-writer libreoffice-calc libreoffice-impress \
+    git openscad freecad-python3 python3-numpy libreoffice-writer libreoffice-calc libreoffice-impress \
     chromium fonts-liberation poppler-utils tesseract-ocr tesseract-ocr-deu tesseract-ocr-eng pandoc && \
     rm -rf /var/lib/apt/lists/* && python -m pip install --no-cache-dir playwright==1.56.0 \
         python-docx==1.2.0 python-pptx==1.0.2 openpyxl==3.1.5 defusedxml==0.7.1
 USER 65532:65532
+RUN set -e; cd /tmp; for format in FCStd step; do \
+    echo '["plate",40,25,3,5]' | QT_QPA_PLATFORM=offscreen /usr/bin/python3 -I /srv/app/part.py "/tmp/part.$format"; \
+    test -s "/tmp/part.$format"; rm -f "/tmp/part.$format"; done
 CMD ["app.studio"]

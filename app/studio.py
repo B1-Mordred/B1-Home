@@ -11,10 +11,10 @@ from aiohttp import web
 from .common import errors
 from .extract import parse_article
 
-OPS={"craft","text","docx","xlsx","pdf","html","htm","ocr","markdown","statistics","browser"}
+OPS={"fill","craft","text","docx","xlsx","pdf","html","htm","ocr","markdown","statistics","browser"}
 
 
-async def browse(raw, term):
+async def browse(raw, term, values=None):
     from playwright.async_api import async_playwright
     # Rebuild a passive view. Never render authored markup, forms, actions or active links.
     page=parse_article(raw)
@@ -23,6 +23,12 @@ async def browse(raw, term):
     fragment="".join("<p>"+escape(t)+"</p>" for t in page.parts)
     html=("<meta http-equiv='Content-Security-Policy' content=\"default-src 'none'\">"
           "<details><summary>Inhalt</summary><article>"+fragment+"</article></details>")
+    if values:
+        from .research import field
+        if not isinstance(values,dict) or len(values)>14:
+            raise ValueError()
+        html=("<meta http-equiv='Content-Security-Policy' content=\"default-src 'none'; form-action 'none'\">"
+              +"".join("<label>"+escape(field(name))+"<textarea></textarea></label>" for name in values))
     async with async_playwright() as pw:
         browser=await pw.chromium.launch(executable_path="/usr/bin/chromium",
             args=["--disable-background-networking","--disable-dev-shm-usage","--disable-extensions"])
@@ -33,6 +39,17 @@ async def browse(raw, term):
             tab=await ctx.new_page()
             tab.set_default_timeout(5000)
             await tab.set_content(html)
+            if values:
+                result={}
+                for i,(name,value) in enumerate(values.items()):
+                    if not isinstance(value,str) or len(value)>1500:
+                        raise ValueError()
+                    area=tab.locator("textarea").nth(i)
+                    await area.fill(value)
+                    result[name]=await area.input_value()
+                if result!=values:
+                    raise ValueError()
+                return {"text":"Offline ausgefüllt · nichts gesendet\n"+json.dumps(result,ensure_ascii=False,indent=2)}
             await tab.locator("summary").click()
             rows=tab.locator("article p")
             if term:
@@ -46,6 +63,8 @@ async def browse(raw, term):
 async def process(op,blob,term=""):
     if op not in OPS or not blob or len(blob)>8*1024**2 or len(term)>120:
         raise ValueError()
+    if op=="fill":
+        return await asyncio.wait_for(browse(b"<p>Formular</p>","",json.loads(blob)),24)
     if op=="browser":
         return await asyncio.wait_for(browse(blob,term),24)
     with tempfile.TemporaryDirectory() as d:

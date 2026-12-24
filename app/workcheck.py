@@ -73,6 +73,8 @@ async def run(path):
         result=await shelf.application("browser",
           b'<p>Orion</p><script>window.alert("unsafe")</script><a href="Test.html">Info</a>',"Orion")
         require(result["text"]=="Orion" and result["links"]==["Test.html"])
+        filled=await shelf.application("fill",json.dumps({"name":"B1","q":"Orion"}).encode())
+        require("Orion" in filled["text"])
         print("Pandoc, OCR und isolierter Chromium-Lauf OK",flush=True)
         for fmt in ("docx","xlsx","pptx","pdf","scad","stl","fcstd","step","bundle","patch"):
             q=dict(kind="office" if fmt in ("docx","xlsx","pptx","pdf") else

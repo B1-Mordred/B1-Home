@@ -118,7 +118,8 @@ class Shelf:
         epoch=self.epoch(p)
         if not epoch:
             return []
-        inventory=await asyncio.to_thread(self.files.files,p)
+        from .workspace import ARTIFACTS
+        inventory={k:v for k,v in (await asyncio.to_thread(self.files.files,p)).items() if check(k) not in ARTIFACTS}
         if not allowed() or epoch!=self.epoch(p):
             return []
         known={r[0]:r[1] for r in self.db.execute(

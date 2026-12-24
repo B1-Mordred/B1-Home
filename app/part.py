@@ -4,7 +4,8 @@ from pathlib import Path
 import sys
 
 if __name__=="__main__":
-    sys.path[:0]=["/usr/lib/freecad/lib","/usr/lib/freecad-python3/lib"]
+    sys.path[:0]=[str(p.parent) for p in Path("/usr/lib").glob("freecad*/**/FreeCAD.so")]
+    sys.path.extend(["/usr/lib/freecad/lib","/usr/lib/freecad-python3/lib"])
     import FreeCAD as App
     import Part
     shape,a,b,h,d=json.load(sys.stdin)
@@ -27,8 +28,9 @@ if __name__=="__main__":
         result=doc.addObject("Part::Cut","Result")
         result.Base=obj
         result.Tool=hole
-        obj.Visibility=False
-        hole.Visibility=False
+        if hasattr(obj,"Visibility"):
+            obj.Visibility=False
+            hole.Visibility=False
         obj=result
     doc.recompute()
     if not obj.Shape.isValid() or obj.Shape.Volume<=0:
@@ -36,5 +38,5 @@ if __name__=="__main__":
     if file.suffix==".FCStd":
         doc.saveAs(str(file))
     else:
-        Part.export([obj],str(file))
+        obj.Shape.exportStep(str(file))
     App.closeDocument(doc.Name)

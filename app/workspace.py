@@ -13,7 +13,8 @@ LIMIT = 8 * 1024 * 1024
 TEXT = {".txt", ".md", ".csv", ".json", ".rst", ".log", ".py", ".js", ".css",
         ".php", ".c", ".cpp", ".h", ".ini", ".yaml", ".yml", ".html", ".htm", ".patch"}
 OUTPUT = {".txt", ".md", ".csv", ".json", ".patch"}
-READABLE = TEXT | {".pdf", ".docx", ".xlsx"}
+ARTIFACTS = {".pptx",".fcstd",".step",".stl",".scad",".bundle"}
+READABLE = TEXT | ARTIFACTS | {".pdf", ".docx", ".xlsx"}
 PART = re.compile(r"[\wÄÖÜäöüß][\w .()+-]{0,119}")
 HIDDEN = re.compile(r"(?i)(?:^|[_. -])(secrets?|credentials?|private[-_ ]?key|passwd|passwords?|"
                     r"tokens?|id_rsa|cookies?|auth|anmeldecode)(?:[_. -]|$)")
@@ -115,14 +116,14 @@ class Workspace:
 
     def upload(self,scope,path,blob):
         suffix=check(path)
-        if suffix not in (".pdf",".docx",".xlsx",".txt",".md",".csv",".rst",".json"):
+        if suffix not in (".pdf",".docx",".xlsx",".pptx",".txt",".md",".csv",".rst",".json"):
             raise ValueError()
         if not 0<len(blob)<=LIMIT:
             raise ValueError()
         if suffix==".pdf":
             if not blob.startswith(b"%PDF-"):
                 raise ValueError()
-        elif suffix in (".docx",".xlsx"):
+        elif suffix in (".docx",".xlsx",".pptx"):
             if not blob.startswith(b"PK\x03\x04"):
                 raise ValueError()
         elif b"\0" in blob or not blob.decode("utf-8-sig").strip():
@@ -167,5 +168,31 @@ class Workspace:
         with self.directory(scope,[folder]) as fd:
             if digest(source_bytes(fd,name))!=expected:
                 raise ValueError("Ausgabe inzwischen geändert")
+            os.unlink(name,dir_fd=fd)
+            os.fsync(fd)
+
+    def move(self,scope,path,dest,expected):
+        import ctypes
+        if check(path)!=check(dest) or path==dest:
+            raise ValueError()
+        *source,name=path.split("/")
+        *target,out=dest.split("/")
+        with self.directory(scope,source) as a, self.directory(scope,target,True) as b:
+            if digest(source_bytes(a,name))!=expected:
+                raise ValueError()
+            # RENAME_NOREPLACE, including races with other writers.
+            if ctypes.CDLL(None,use_errno=True).renameat2(a,os.fsencode(name),b,os.fsencode(out),1):
+                raise OSError("Ziel prüfen")
+            os.fsync(a)
+            os.fsync(b)
+
+    def discard_product(self,scope,path,expected):
+        check(path)
+        if not path.startswith("Ergebnisse/"):
+            raise ValueError()
+        *folders,name=path.split("/")
+        with self.directory(scope,folders) as fd:
+            if digest(source_bytes(fd,name))!=expected:
+                raise ValueError()
             os.unlink(name,dir_fd=fd)
             os.fsync(fd)
