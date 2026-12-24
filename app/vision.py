@@ -6,9 +6,9 @@ import os
 import re
 import secrets
 import time
-from . import flows, optics, personal as pe, pixels, shelf, visual_store as store
+from . import assembly, workspace, flows, optics, personal as pe, pixels, shelf, visual_store as store
 
-READ={"eyeFrame","eyeSee","eyeFind","eyeOpen","eyeSample"}
+READ={"eyePage","eyeFrame","eyeSee","eyeFind","eyeOpen","eyeSample"}
 DRAFT={"eyeGuide","eyePad"}
 SECRET={"eyeForget","eyeWatch"}
 WRITES={"eyeSave","eyeForget","eyeRate","eyeUndo","eyeWatch","eyeSteps"}
@@ -59,6 +59,8 @@ def permissions(a,n):
             n=3
         if n>2:
             tools.append("rules")
+    if k in ("eyeSee","eyeGuide") and a.get("cad"):
+        tools.extend(["files","cad"])
     if k in ("eyeSee","eyeGuide") and a.get("doc"):
         tools.append("files")
     return tools,n
@@ -203,6 +205,26 @@ class Vision:
             if not rows:
                 raise ValueError()
             doc=plain("\n".join(f"{r[0]} · {r[1]} · {r[2][:300]}" for r in rows),2000)
+        if a.get("cad"):
+            if doc:
+                raise ValueError()
+            path=a["cad"]
+            ext=workspace.check(path)
+            if ext not in (".fcstd",".scad",".json"):
+                raise ValueError()
+            spec=assembly.load(self.d.files.read(p,path),ext)
+            parts=spec["parts"]
+            lines=["B1-CAD · "+path+" · Sollmaße in mm · "+str(len(parts))+" Teile"]
+            for part in parts[:10]:
+                holes=part["holes"]
+                diameters=", ".join(str(h["diameter"]) for h in holes[:8])
+                size=" × ".join(str(x) for x in assembly.dimensions(part))
+                lines.append(f'{part["name"]} · {size} · {len(holes)} Bohrungen · Ø {diameters or "–"}'+
+                             (" …" if len(holes)>8 else ""))
+            if len(parts)>10:
+                lines.append("Nur die ersten zehn Teile gezeigt.")
+            doc=plain("\n".join(lines),2200)
+            instructions+=" Vergleiche ablesbare Maße und Bohrungen mit dem Soll. Keine Maßfreigabe. Unklare Ablesung als offen markieren."
         images=([old["image"]] if old else [])+[f["image"]]
         blocked=any(x["risk"] for x in (old,f) if x)
         prompt=(instructions+"\n"+variant_text+
@@ -242,6 +264,11 @@ class Vision:
 
     async def read(self,p,q,a):
         k=q["kind"]
+        if k=="eyePage":
+            page=pe.integer(a["page"],1,500)
+            if not isinstance(a["pdf"],str) or len(a["pdf"])>7_000_000:
+                raise ValueError()
+            return await shelf.application("raster",json.dumps(dict(page=page,pdf=a["pdf"])).encode())
         if k=="eyeFrame":
             if a.get("source")=="camera" and os.getenv("B1_VISION_CAMERA")!="true":
                 raise ValueError()
@@ -252,13 +279,20 @@ class Vision:
             if category not in PROFILES:
                 raise ValueError()
             f.update(category=category,caption="")
+            if len(f["image"])>3_000_000:
+                raise ValueError()
             return dict(ref=self.hold(q,"frame",f),**{key:f[key] for key in
                         ("image","ocr","masked","risk","category","width","height")})
         if k in ("eyeSee","eyeGuide"):
             return await self.analyze(p,q,a)
         if k=="eyeFind":
             near=base64.b64decode(self.get(q,a["ref"])["signature"]) if a.get("ref") else None
-            return await store.find(self.d,p,plain(a.get("term",""),260),near)
+            term=plain(a.get("term",""),260)
+            if near and not term:
+                f=self.get(q,a["ref"])
+                if not f["risk"]:
+                    term=f["caption"][:220] or f["ocr"][:220]
+            return await store.find(self.d,p,term,near)
         if k=="eyeOpen":
             r=store.detail(self.db,p,q["id"])
             return dict(text=r["caption"],**r)
@@ -311,6 +345,8 @@ class Vision:
             return f"Bild #{r['id']} · {r['title']}\nBild, Analyse, Texterkennung und Suchindex endgültig löschen."
         if k=="eyeWatch":
             q["term"]=plain(a.get("term",""),80)
+            if any(row[0]==q["scope"] and row[1]=="watch" and row[2]>time.monotonic() for row in self.temps.values()):
+                raise ValueError()
             q["masks"]=a.get("masks",[])
             q["crop"]=a.get("crop")
             if not isinstance(q["masks"],list) or len(q["masks"])>32:

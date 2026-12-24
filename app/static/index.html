@@ -2,7 +2,7 @@
 <html lang="de">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>JARVIS · B1 Home</title><link rel="stylesheet" href="/style.css">
+  <title>JARVIS 3.5 · B1 Home</title><link rel="stylesheet" href="/style.css">
   <script defer src="/ui.js"></script><script defer src="/flows.js"></script><script defer src="/companion.js"></script><script defer src="/vision.js"></script><script defer src="/jarvis.js"></script><script defer src="/desk.js"></script>
 </head>
 <body>
@@ -186,6 +186,12 @@
       <div class="row"><input type="file" id="eyeFile" aria-label="Lokales Bild" accept="image/png,image/jpeg,image/webp">
         <button id="eyeScreen">Einzelnen Screenshot aufnehmen</button><button id="eyeCamera" hidden>Kamerafoto aufnehmen</button></div>
       <small>PNG, JPEG oder WebP bis 5 MiB. Einmalige Aufnahme ohne Ton. Das Original bleibt in dieser Ansicht.</small>
+      <details><summary>Seite einer gescannten PDF öffnen</summary>
+        <small>Das PDF wird ausschließlich im isolierten Dokumentendienst auf B1 gerendert. Nur die ausgewählte Seite erscheint als Vorschau.</small>
+        <div class="row"><input type="file" id="eyePdf" aria-label="PDF bis 5 MiB" accept="application/pdf">
+          <label>Seite<input id="eyePage" type="number" min="1" max="500" placeholder="1"></label>
+          <button id="eyeRaster">Seite öffnen</button></div>
+      </details>
       <div id="eyeRaw" hidden>
         <div class="row"><select id="eyeBrush" aria-label="Bereich bearbeiten"><option value="mask">Schwärzen</option><option value="crop">Ausschnitt wählen</option></select>
           <button id="eyeRestore">Original anzeigen</button>
@@ -203,7 +209,8 @@
       <div class="row"><button id="eyePair">Als Vorher-Bild verwenden</button><button id="eyeUnpair">Vergleich lösen</button></div>
       <small id="eyePairStatus"></small>
       <label>Frage zum Bild<input id="eyeQuestion" maxlength="720" placeholder="Welche Maße sind eindeutig lesbar?"></label>
-      <label>Optionales Projektdokument für den Abgleich<select id="eyeDoc"></select></label>
+      <label>Projektquelle für den Abgleich<select id="eyeDoc"></select></label>
+      <small>Bei B1-CAD vergleicht JARVIS die sichtbare Zeichnung mit Maßen und Bohrungen aus der gewählten Datei. Maße vor der Verwendung nachprüfen.</small>
       <div class="row"><label>Gesuchtes Bedienelement<input id="eyeTarget" maxlength="100" placeholder="Weiter"></label>
         <label>Erwarteter Text nach Änderung<input id="eyeExpected" maxlength="160" placeholder="Installation abgeschlossen"></label></div>
       <div class="row"><button id="eyeAnalyze" class="primary">Lokal analysieren</button><button id="eyeSuggest">Bedienelement zeigen</button></div>
@@ -221,7 +228,7 @@
     <details id="eyeArchive"><summary>Visuelles Gedächtnis</summary>
       <div class="row"><input id="eyeQuery" type="search" aria-label="Gespeicherte Bilder" maxlength="260" placeholder="Begriff oder Bedeutung">
         <button id="eyeSearch">Suchen</button><button id="eyeSimilar">Ähnliches Bild suchen</button></div>
-      <small>Eine leere Suche zeigt die letzten Bilder. Die Ähnlichkeit vergleicht Farben und Anordnung.</small>
+      <small>Eine leere Suche zeigt die letzten Bilder. Ähnliche Bilder werden nach Farbe, Anordnung und bei verfügbarem E5-Index nach Bildbeschreibung gesucht.</small>
       <div id="eyeMatches"></div><img id="eyeStored" alt="Gespeichertes Bild" hidden><pre id="eyeDescription"></pre>
     </details>
     <details><summary>Zeitlich begrenzte Bildschirmprüfung</summary>
@@ -422,11 +429,13 @@
       <div class="row"><button id="addDynamic">Schritt hinzufügen</button><button id="dynamicRun">Seite öffnen und Schritte testen</button><button id="dynamicClear">Leeren</button><button id="dynamicToFlow">Lokale Seite in Ablauf übernehmen</button></div>
       <label>Formularschritte<textarea id="dynamicEvents" class="structured" rows="4"></textarea></label>
       <pre id="dynamicText"></pre><img id="dynamicImage" alt="Webseite im isolierten Browser" hidden>
+      <button id="eyeWeb" hidden>Browserbild unter „Sehen“ prüfen</button>
     </details>
     <details id="desktopPanel"><summary>Isolierter Desktop mit Maus und Tastatur</summary>
       <small>Wahlweise eine Textdatei oben auswählen. Der Desktop wird mit jedem Lauf neu erstellt. Ein Klick in die Abbildung ergänzt die Mausaktion und spielt die Folge ab.</small>
       <div class="row"><button id="startDesktop">Desktop öffnen</button><button id="backDesktop">Letzte Aktion zurück</button><button id="clearDesktop">Neu beginnen</button></div>
       <img id="desktopImage" alt="Virtueller B1-Desktop mit Projekttext und Notizen" hidden>
+      <button id="eyeDesktop" hidden>Desktopbild unter „Sehen“ prüfen</button>
       <div class="capgrid">
         <label>Fenster<select id="desktopWin"><option value="editor">Projekttext</option><option value="notes">Notizen</option></select></label>
         <label>Aktion<select id="desktopOp"><option value="focus">Aktivieren</option><option value="type">Schreiben</option><option value="key">Taste</option><option value="window">Position und Größe</option><option value="drag">Ziehen</option><option value="up">Nach oben scrollen</option><option value="down">Nach unten scrollen</option></select></label>

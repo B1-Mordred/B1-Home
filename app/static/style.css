@@ -29,7 +29,7 @@ input[type=checkbox]{accent-color:var(--a);width:18px;height:18px}#notes button{
 .orb:before,.orb:after{content:"";position:absolute;inset:-9%;border:1px dashed #65b5bb5d;border-radius:50%;animation:turn 58s linear infinite}
 .orb:after{inset:5px;border:2px solid var(--a);border-color:#64e5cf transparent #379097 transparent;animation-duration:12s}
 @keyframes turn{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.orb:after,.orb:before{animation:none}}
-canvas{position:absolute;width:82%;left:9%;top:32%}.mini{width:70px}
+#wave{position:absolute;width:82%;left:9%;top:32%}.mini{width:70px}
 #composer{padding:12px 14px;background:var(--panel);border-radius:18px;border:1px solid #34465d}
 #composer:focus-within{border-color:#60e4ce99}textarea{resize:vertical}
 #question{width:100%;min-height:52px;max-height:23vh;background:transparent;border:none;outline:none;padding:4px}
@@ -123,6 +123,7 @@ article .hint{color:var(--muted);font-size:12px;margin:8px 0}
 #eyeLive{padding:10px 12px;color:#ffd9ac;background:#382b21;border-left:3px solid #ffbd72}
 #eyes canvas,#eyes img{display:block;max-width:100%;height:auto;margin:12px auto;border:1px solid var(--edge);border-radius:5px}
 #eyeCanvas{cursor:crosshair;touch-action:none}
+#eyes :is(button,input,select,canvas,.card){scroll-margin-block:110px 24px}
 #eyes pre{max-height:46vh;overflow:auto}
 #eyes pre:empty{display:none}
 #eyeMatches .card button{margin:8px 5px 0 0}

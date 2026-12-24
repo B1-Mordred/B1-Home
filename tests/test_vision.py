@@ -137,6 +137,30 @@ class VisionDesk(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(ValueError):
                 await self.ask("eyeSee",ref=after,doc=99999)
 
+    async def test_drawing_and_cad_use_project_data_only(self):
+        spec=dict(parts=[dict(shape="box",size=[48,36,8],holes=[dict(diameter=6)])])
+        self.d.files.write(self.p,"Platte.json",json.dumps(spec),None)
+        ref=await self.frame(category="drawing")
+        with patch.object(optics,"infer",return_value=("Befund","CPU")) as model:
+            r=await self.ask("eyeSee",ref=ref,cad="Platte.json")
+            self.assertIn("48.0 × 36.0 × 8.0",r["source"])
+            self.assertIn("Ø 6.0",model.await_args.args[1])
+            with self.assertRaises(ValueError):
+                await self.ask("eyeSee",ref=ref,cad="../Platte.json")
+            tools=self.d.policy.view(self.p)["tools"]
+            tools["cad"]=0
+            self.d.set_policy(self.p,2,tools)
+            ref=await self.frame(category="drawing")
+            with self.assertRaises(ValueError):
+                await self.ask("eyeGuide",ref=ref,cad="Platte.json")
+    async def test_page_guards(self):
+        with patch("app.shelf.application",return_value=dict(image="sample")) as app:
+            for n in (False,-1,0,501):
+                with self.assertRaises(ValueError):
+                    await self.ask("eyePage",page=n,pdf="sample")
+            app.assert_not_called()
+            self.assertEqual((await self.ask("eyePage",page=1,pdf="sample"))["image"],"sample")
+
     async def test_gallery_and_fts_vector_and_forgetting(self):
         ref,_=await self.analyze()
         self.assertFalse(self.eye.state(self.p)["count"])

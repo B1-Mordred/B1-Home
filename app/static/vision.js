@@ -1,5 +1,5 @@
 "use strict";
-window.visionUI=({panel,levels,sendAction,apply,action,bind,options,block,val,empty,run,project,interrupt})=>{
+window.visionUI=({panel,levels,sendAction,apply,action,bind,options,block,val,empty,show,run,project,interrupt})=>{
   const canvas=$("eyeCanvas"),clean=$("eyeClean");
   const text=(id,body)=>{$(id).textContent=body;};
   const hide=(id,h=true)=>{$(id).hidden=h;};
@@ -20,12 +20,14 @@ window.visionUI=({panel,levels,sendAction,apply,action,bind,options,block,val,em
   function render(s){
     info=s.visual||{};
     hide("eyeNav",!info.enabled);
+    hide("eyeWeb",!info.enabled);hide("eyeDesktop",!info.enabled);
     hide("eyeCamera",!info.camera);
     $("eyeAuthorize").disabled=!s.automation;
     $("eyeAuto").disabled=!s.automation;
     if(!info.enabled)return;
     options("eyeKind",[["auto","Bildtyp automatisch"],...Object.entries(info.profiles)]);
-    options("eyeDoc",[["","Ohne Projektdokument"],...s.docs.map(r=>[r.id,r.name])]);
+    options("eyeDoc",[["","Ohne Projektdokument"],...s.docs.map(r=>[r.id,r.name]),
+          ...s.files.filter(f=>/\.(fcstd|scad|json)$/i.test(f)).map(f=>["cad:"+f,"B1-CAD · "+f])]);
     text("eyeState","Lokal auf B1 · "+info.count+" gespeicherte Bilder · "+info.embedded+" mit semantischem Index");
   }
   function stopTracks(){
@@ -90,6 +92,24 @@ window.visionUI=({panel,levels,sendAction,apply,action,bind,options,block,val,em
       await loadBlob(f,"file");
     });
   };
+  const fromData=(data,type)=>new Blob([Uint8Array.from(atob(data),s=>s.charCodeAt(0))],{type});
+  bind("eyeRaster",async()=>{
+    const file=$("eyePdf").files[0];
+    if(!file||file.size>5242880||!file.name.toLowerCase().endsWith(".pdf"))throw new Error("PDF bis 5 MiB auswählen.");
+    const pdf=await new Promise((resolve,reject)=>{
+      const r=new FileReader();r.onload=()=>resolve(r.result.split(",")[1]);r.onerror=()=>reject(r.error);r.readAsDataURL(file);
+    });
+    const data=await ask("eyePage",{pdf,page:Number(val("eyePage")||1)});
+    await loadBlob(fromData(data.image,"image/jpeg"),"scan");$("eyeKind").value="scan";
+  });
+  for(const [button,id] of [["eyeWeb","dynamicImage"],["eyeDesktop","desktopImage"]]){
+    bind(button,async()=>{
+      const img=$(id);
+      if(img.hidden||!img.src.startsWith("data:image/png;base64,"))throw new Error("Zuerst die isolierte Ansicht öffnen.");
+      show("eyes");
+      await loadBlob(fromData(img.src.split(",")[1],"image/png"),"desktop");$("eyeKind").value="ui";
+    });
+  }
   function point(e){
     const b=canvas.getBoundingClientRect();
     return [Math.round(Math.max(0,Math.min(1,(e.clientX-b.left)/b.width))*canvas.width),
@@ -127,7 +147,7 @@ window.visionUI=({panel,levels,sendAction,apply,action,bind,options,block,val,em
   bind("eyeRestore",()=>{forgetOutput();copy(original,canvas);});
   function live(message){hide("eyeLive",false);text("eyeLive",message);}
   async function capture(kind){
-    if(media)throw new Error("Die laufende Freigabe zuerst stoppen.");
+    if(media||ticket&&kind!=="watch")throw new Error("Die laufende Freigabe zuerst stoppen.");
     const mark=epoch;
     const stream=await (kind==="camera"?navigator.mediaDevices.getUserMedia({video:true,audio:false}):
            navigator.mediaDevices.getDisplayMedia({video:true,audio:false}));
@@ -135,7 +155,7 @@ window.visionUI=({panel,levels,sendAction,apply,action,bind,options,block,val,em
       check(mark);
       const video=document.createElement("video");video.muted=true;video.playsInline=true;
       media=video;video.srcObject=stream;
-      expiry=setTimeout(()=>$("eyeStop").click(),kind==="watch"?180000:15000);
+      if(kind!=="watch")expiry=setTimeout(()=>$("eyeStop").click(),15000);
       stream.getVideoTracks()[0].onended=()=>{if(media===video)$("eyeStop").click();};
       await video.play();check(mark);
       if(kind==="watch")return video;
@@ -185,7 +205,9 @@ window.visionUI=({panel,levels,sendAction,apply,action,bind,options,block,val,em
   async function analyze(kind){
     if(prior===current.ref)throw new Error("Zweites Bild prüfen oder Vergleich lösen.");
     const f=current;empty("eyeAnswer");hide("eyeLearn");hide("eyeStorage");
-    const result=await ask(kind,{ref:f.ref,before:prior,question:val("eyeQuestion"),doc:Number(val("eyeDoc")),
+    const source=val("eyeDoc");
+    const result=await ask(kind,{ref:f.ref,before:prior,question:val("eyeQuestion"),
+      ...(source.startsWith("cad:")?{cad:source.slice(4)}:{doc:Number(source)}),
       expected:val("eyeExpected"),target:val("eyeTarget")});
     if(current!==f)return;
     await drawClean(result.box);
@@ -229,9 +251,9 @@ window.visionUI=({panel,levels,sendAction,apply,action,bind,options,block,val,em
   }
   bind("eyeSearch",()=>search(false));bind("eyeSimilar",()=>search(true));
   bind("eyeAuthorize",()=>{
-    if(media)throw new Error("Laufende Aufnahme zuerst stoppen.");
+    if(ticket||media)throw new Error("Laufende Freigabe zuerst stoppen.");
     return confirm("eyeWatch",{term:val("eyeWatchTerm")},r=>{
-      active=true;ticket=r.ref;hide("eyeStart",false);
+      stopTracks();active=true;ticket=r.ref;hide("eyeStart",false);
       expiry=setTimeout(()=>$("eyeStop").click(),180000);
     });
   });
@@ -247,7 +269,7 @@ window.visionUI=({panel,levels,sendAction,apply,action,bind,options,block,val,em
       live("Fensterfreigabe aktiv · "+data.text+" · noch bis zu "+data.remaining+" Prüfungen");
       timer=setTimeout(()=>monitor(video,mark,key),11000);
     }catch(e){
-      if(mark===epoch){stopTracks();live("Bildschirmprüfung beendet · "+e.message);}
+      if(mark===epoch){reset();live("Bildschirmprüfung beendet · "+e.message);}
     }
   }
   bind("eyeStart",async()=>{
@@ -258,7 +280,7 @@ window.visionUI=({panel,levels,sendAction,apply,action,bind,options,block,val,em
       const video=await capture("watch");check(mark);
       live("Fensterfreigabe aktiv · lokale Prüfung");
       await monitor(video,mark,key);
-    }catch(e){if(epoch===mark)stopTracks();throw e;}
+    }catch(e){if(epoch===mark)reset();throw e;}
   });
   function showQueue(){
     text("eyeQueue",queue.map((r,i)=>(i+1)+". "+(r.target==="editor"?"Projekttext":"Notizen")+

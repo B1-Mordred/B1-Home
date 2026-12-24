@@ -109,7 +109,7 @@ async def find(d,p,term,signature=None):
         if i not in scores or score>scores[i][0]:
             scores[i]=(score,method)
     words=re.findall(r"\w+",term)[:16]
-    if words:
+    if words and not signature:
         match=" OR ".join('"'+w+'"' for w in words)
         for pos,(i,) in enumerate(db.execute("""SELECT f.id FROM frames f JOIN frame_text
                 ON f.id=frame_text.rowid WHERE f.project=? AND f.expires>? AND frame_text MATCH ?
@@ -120,7 +120,7 @@ async def find(d,p,term,signature=None):
             if vector is not None and v:
                 score=float(np.dot(vector,memory.decode_vectors(v,1)[0]))
                 if score>=.79:
-                    mark(i,(score-.75)*5,"Bedeutung")
+                    mark(i,(score-.75)*5 if not signature else min(.99,score),"Bedeutung")
             if signature:
                 mark(i,similarity(s,signature),"Farbe und Anordnung")
     if not term and not signature:

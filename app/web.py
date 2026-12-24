@@ -217,20 +217,23 @@ class Front:
                 return await self.desk.send_result(req,{"text":result["text"],
                     "flowDraft":dict(project=session["project"],steps=result["steps"])})
             cmd=prompt.split(maxsplit=1)
-            if cmd[0].casefold() in ("/tagesplan","/fristen","/mailsuche","/besprechung"):
+            if cmd[0].casefold() in ("/tagesplan","/fristen","/mailsuche","/besprechung","/bildsuche"):
                 if not self.desk or req[SID]=="device" or self.remote or session["private"] or data.get("source","typed")!="typed":
                     return fail(403,"Persönliche Daten nur im lokalen Arbeitsbereich.")
                 try:
                     arg=cmd[1] if len(cmd)>1 else ""
-                    kind={"/tagesplan":"dayPlan","/fristen":"risks","/mailsuche":"letters","/besprechung":"meeting"}[cmd[0].casefold()]
+                    kind={"/tagesplan":"dayPlan","/fristen":"risks","/mailsuche":"letters","/besprechung":"meeting","/bildsuche":"eyeFind"}[cmd[0].casefold()]
                     args={"kind":kind,"action":"operate"}
                     if kind=="meeting":
                         args.update(id=int(arg.lstrip("#")),ai=True)
-                    elif kind=="letters":
+                    elif kind in ("letters","eyeFind"):
                         args.update(term=arg)
                     elif kind=="dayPlan":
                         args.update(ai=True)
                     result=await self.desk.dispatch(session["project"],session,args)
+                    if kind=="eyeFind":
+                        result["text"]="Visuelles Gedächtnis · Arbeit → Sehen\n"+("\n".join(
+                            f"#{r['id']} · {r['title']} · {r['method']}" for r in result["hits"][:8]) or "Keine Treffer.")
                     if kind=="letters":
                         result["text"]="Mailarchiv · Fremdinhalte\n"+("\n\n".join(f"#{r['id']} · {r['title']}\n{r['excerpt']}"
                                                 for r in result["hits"][:5]) or "Keine Treffer.")

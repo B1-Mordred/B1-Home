@@ -105,6 +105,10 @@ async def run(path):
         print("PDF, DOCX, XLSX, lokaler Index, Quellen und Graph OK",flush=True)
         require("Orion" in str(await shelf.application("markdown",b"# Orion")))
         require("parts" in await shelf.application("ocr",blank()))
+        scan=await shelf.application("raster",json.dumps(dict(pdf=base64.b64encode(sample_pdf()).decode(),page=1)).encode())
+        verified=await shelf.application("pixels",json.dumps(scan).encode())
+        require("Orion" in verified["ocr"])
+        print("Phase 13 · PDF page to isolated pixels and local OCR OK",flush=True)
         result=await shelf.application("browser",
           b'<p>Orion</p><script>window.alert("unsafe")</script><a href="Test.html">Info</a>',"Orion")
         require(result["text"]=="Orion" and result["links"]==["Test.html"])

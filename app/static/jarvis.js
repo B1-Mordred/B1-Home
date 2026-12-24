@@ -2,7 +2,7 @@
 "use strict";
 window.jarvisUI=({panel,levels,sendAction,confirmAction,action,bind,options,block,download,reload,val,empty,show,run})=>{
   const labels={task:"Aufgabe",event:"Termin",decision:"Entscheidung",draft:"E-Mail-Entwurf",inbox:"Posteingang"};
-  const names={eyeFrame:"Bildvorschau",eyeSee:"Bildanalyse",eyeGuide:"Bildhinweis",eyeWatch:"Bildschirmfreigabe",
+  const names={eyePage:"PDF-Seite",eyeFrame:"Bildvorschau",eyeSee:"Bildanalyse",eyeGuide:"Bildhinweis",eyeWatch:"Bildschirmfreigabe",
     eyeSample:"Zustandsprüfung",eyePad:"Testdesktop",eyeSteps:"Visueller Prüflauf",eyeFind:"Bildersuche",eyeOpen:"Bild öffnen",
     eyeSave:"Bild speichern",eyeForget:"Bild löschen",eyeRate:"Visueller Skill",eyeUndo:"Bewertung zurücknehmen",workHours:"Arbeitszeiten",events:"Kalender",reserve:"Fokuszeiten",dayPlan:"Tagesplan",slots:"Freie Zeiten",
     meeting:"Terminvorbereitung",risks:"Fristen",archive:"IMAP-Archiv",resetCursor:"Abrufstand zurücksetzen",letters:"Mailsuche",letter:"Mailtext",commitments:"Zusagen",

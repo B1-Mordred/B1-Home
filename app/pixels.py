@@ -114,5 +114,18 @@ def process(data):
                 masked=len(redacted)+len(boxes),risk=risk,signature=signature)
 
 
+def raster(data):
+    page=data["page"]
+    raw=base64.b64decode(data["pdf"],validate=True)
+    if type(page)!=int or not 1<=page<=500 or not raw.startswith(b"%PDF-") or len(raw)>5*1024**2:
+        raise ValueError()
+    result=subprocess.run(["pdftoppm","-f",str(page),"-l",str(page),"-singlefile","-scale-to","1800","-jpeg","-"],
+                    input=raw,capture_output=True,timeout=18,check=True)
+    if not result.stdout.startswith(b"\xff\xd8") or len(result.stdout)>2_200_000:
+        raise ValueError()
+    return dict(image=base64.b64encode(result.stdout).decode())
+
+
 if __name__=="__main__":
-    print(json.dumps(process(json.load(sys.stdin)),ensure_ascii=False))
+    op=raster if sys.argv[1:]==["raster"] else process
+    print(json.dumps(op(json.load(sys.stdin)),ensure_ascii=False))
