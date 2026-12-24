@@ -37,7 +37,26 @@ async def run(restart):
         await submit("login",code=key("login"))
         await submit("knowledge",action="settings",project="CI-Beispiel",private=False,voiceMemory=False)
         task={"prompt":"Prüfe den Einrichtungsstatus von Docker im Projekt Orion.","mode":"analysis"}
+        async def desk(action,**items):
+            return await submit("desk",action=action,project="CI-Beispiel",**items)
+
+        async def consent(action,**items):
+            preview=await desk(action,**items)
+            return await desk("confirm",token=preview["token"])
+
+        async def overview():
+            async with client.get("/api/desk") as res:
+                res.raise_for_status()
+                return await res.json()
+
         if not restart:
+            await consent("write",path="Quelle.md",body="Atlas nutzt Orion. Orion enthält Kupfer.")
+            await consent("enable")
+            await desk("scan")
+            assert (await desk("find",term="Kupfer"))["refs"][0]["name"]=="Quelle.md"
+            assert (await desk("tool",path="Quelle.md",app="markdown"))["text"]
+            await consent("timer",kind="Hinweis",body="CI-Erinnerung",due=100,period=0)
+            print("Owner CI: workspace, graph, application and schedule OK",flush=True)
             response=await submit("chat",**task)
             first=await until(1)
             plan=first["versions"][0]["plan"]
@@ -50,13 +69,21 @@ async def run(restart):
             print("Owner CI: automatic creation and correction in idle worker OK")
         else:
             assert (await inspect())["skills"][0]["active"]==2
+            assert (await overview())["docs"] and (await overview())["alerts"]
             reply=await submit("chat",**task)
             assert reply["used"].endswith("v2")
             await submit("knowledge",action="feedback",job=reply["job"],rating=-1,correction="")
             assert (await inspect())["skills"][0]["active"]==1
+            await desk("design",goal="Duplikate entfernen",name="CI-Test")
+            prog=(await overview())["programs"][0]
+            assert prog["status"]=="Geprüft"
+            await consent("activate",id=prog["id"])
+            await desk("run",id=prog["id"],body="a\na\nb")
+            print("Owner CI: Python design, sandbox and approval OK",flush=True)
             erase=await submit("knowledge",action="wipe")
             await submit("knowledge",action="confirm",token=erase["token"])
             assert not (await inspect())["items"] and not (await inspect())["skills"]
+            assert not (await overview())["docs"] and not (await overview())["programs"]
             print("Owner CI: restart, application, rollback and project erasure OK")
         await submit("logout")
 

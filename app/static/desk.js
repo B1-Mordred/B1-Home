@@ -42,6 +42,7 @@
     for(const i of panel.querySelectorAll("input,textarea"))if(i.type==="checkbox")i.checked=false;else i.value="";
     for(const i of panel.querySelectorAll("details"))i.open=false;
     for(const i of panel.querySelectorAll("select"))i.selectedIndex=0;
+    $("startAt").disabled=$("period").disabled=false;
     empty("deskProject","folder","docList","evidence","planList","planDetail","tips","inbox","catalog",
           "timerList","audit","programResult","toolPath","sharedNote","taskPath","timerVersion","taskProgram",
           "localLinks","advice","githubStatus","deskMessage");

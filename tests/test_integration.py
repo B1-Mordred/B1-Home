@@ -179,8 +179,8 @@ class Integration(unittest.IsolatedAsyncioTestCase):
         self.addAsyncCleanup(server.close)
         return server
 
-    async def post(self,path,**body):
-        return await self.client.post("/api/"+path,headers=self.origin,json=body)
+    async def post(self,endpoint,**body):
+        return await self.client.post("/api/"+endpoint,headers=self.origin,json=body)
 
     async def login(self):
         self.assertEqual((await self.post("login",code=secret("login"))).status,200)
@@ -433,3 +433,80 @@ class Integration(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["skills"][0]["active"],1)
         self.assertTrue(result["errors"])
         self.assertEqual((await self.post("knowledge",action="execute",code="shell")).status,400)
+
+    async def test_project_gate_confirmation_stale_and_wipe(self):
+        desk=self.front.desk
+        root=Path(self.temp.name)/"files"
+        root.mkdir()
+        desk.files.root=root
+        async def submit(action,**items):
+            return await self.post("desk",project="Allgemein",action=action,**items)
+        async def confirm(r):
+            return await submit("confirm",token=(await r.json())["token"])
+        self.assertNotEqual((await self.client.get("/api/desk")).status,200)
+        self.assertNotEqual((await self.client.get("/api/desk",headers=auth(secret("device")))).status,200)
+        await self.login()
+        self.assertEqual((await self.client.get("/api/desk")).status,200)
+        self.assertEqual((await self.post("desk",project="Andere",action="write")).status,409)
+        self.assertEqual((await submit("shell")).status,422)
+        self.assertEqual((await submit("github",path="README.md")).status,422)
+        item=dict(path="Project.md",body="Atlas verwendet Orion.")
+        pending=await submit("write",**item)
+        self.assertFalse(desk.files.files("Allgemein"))
+        self.assertEqual((await confirm(pending)).status,200)
+        self.assertEqual((await confirm(pending)).status,422)
+        self.assertEqual((await (await submit("tool",path=item["path"])).json())["text"],item["body"])
+        pending=await submit("write",**item)
+        (root/"Allgemein"/item["path"]).write_text("Neu")
+        self.assertEqual((await confirm(pending)).status,422)
+        self.assertEqual((await confirm(await submit("enable"))).status,200)
+        from app import extract
+        async def decode(op,raw):
+            return {"parts":extract.decode(op,raw)}
+        with patch("app.shelf.application",decode):
+            self.assertEqual((await submit("scan")).status,200)
+        self.assertEqual((await (await self.client.get("/api/desk")).json())["docs"][0]["chunks"],1)
+        self.assertEqual((await confirm(await submit("timer",kind="Hinweis",body="Zeit",period=0,due=2000000000))).status,200)
+        await self.post("knowledge",action="settings",project="Allgemein",private=True,voiceMemory=False)
+        self.assertEqual((await self.client.get("/api/desk")).status,403)
+        self.assertEqual((await submit("tool",path="Project.md")).status,403)
+        await self.post("knowledge",action="settings",project="Allgemein",private=False,voiceMemory=False)
+        pending=await submit("write",**item)
+        token=await (await self.post("knowledge",action="wipe")).json()
+        await self.post("knowledge",action="confirm",token=token["token"])
+        self.assertEqual((await confirm(pending)).status,422)
+        info=await (await self.client.get("/api/desk")).json()
+        self.assertFalse(info["docs"] or info["watch"] or info["timers"])
+        self.assertEqual(info["files"],["Project.md"])
+
+    async def test_project_note_opt_in_and_command_isolation(self):
+        await self.login()
+        pending=await (await self.post("notes",body="Atlas nutzt Orion.")).json()
+        await self.post("notes",confirm=pending["token"])
+        ident=(await (await self.client.get("/api/notes")).json())[0]["id"]
+        def docs():
+            return self.front.desk.shelf.find("Allgemein","Atlas")
+        self.assertFalse(docs())
+        pending=await (await self.post("desk",project="Allgemein",action="note",id=ident)).json()
+        await self.post("desk",action="confirm",project="Allgemein",token=pending["token"])
+        self.assertTrue(docs())
+        resp=await self.post("chat",prompt="/wissen Atlas")
+        self.assertEqual(resp.status,200)
+        self.assertIn("Notiz/",await resp.text())
+        self.assertFalse(self.front.mind.store.search("Allgemein","Atlas"))
+        self.assertEqual((await self.post("chat",prompt="/auftrag Plane die Montage",source="paste")).status,403)
+        self.assertEqual((await self.post("chat",prompt="/wissen Atlas",source="voice")).status,403)
+        resp=await self.post("chat",prompt="Vergiss Atlas")
+        self.assertIn("forget",await resp.text())
+        self.assertTrue(docs())
+        deletion=await (await self.post("notes",delete=ident)).json()
+        await self.post("notes",confirm=deletion["token"])
+        self.assertFalse(docs())
+
+    async def test_quality_planner_token_has_no_tools(self):
+        async with TestClient(self.rt,headers=auth(secret("router-plan"))) as c:
+            data={"model":"chat-quality","messages":[{"role":"user","content":"Test"}]}
+            for extra in ({"tools":[{"function":{"name":"b1_status"}}]},{"functions":[]},
+                          {"model":"chat-default"},{"messages":[{"role":"tool","content":"test"}]}):
+                self.assertEqual((await c.post("/v1/chat/completions",json={**data,**extra})).status,403)
+            self.assertEqual((await c.post("/v1/chat/completions",json=data)).status,200)

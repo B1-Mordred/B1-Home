@@ -111,7 +111,7 @@ class Shelf:
 
     def summary(self,p):
         return [dict(r) for r in self.db.execute("""SELECT d.id,d.name,d.state,count(t.id) chunks,
-          count(t.vector) indexed FROM docs d LEFT JOIN parts t ON t.doc=d.id
+          count(t.vector) AS "indexed" FROM docs d LEFT JOIN parts t ON t.doc=d.id
           WHERE d.project=? GROUP BY d.id ORDER BY d.name LIMIT 500""",(p,))]
 
     async def scan(self,p,limit=20):

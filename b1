@@ -246,12 +246,12 @@ case "$action" in
     test "$B1_WORKBENCH_ENABLED" = true && test -f .local/web.ready || exit 1
     repo=$(read_value B1_GITHUB_REPO)
     branch=$(read_value B1_GITHUB_BRANCH)
-    printf '%s\\n' "$repo" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9-]*/[a-zA-Z0-9_-][a-zA-Z0-9_.-]*$' || exit 1
-    printf '%s\\n' "${branch:-main}" | grep -Eq '^[A-Za-z0-9_-][a-zA-Z0-9_.-]*$' || exit 1
+    printf '%s\n' "$repo" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9-]*/[a-zA-Z0-9_-][a-zA-Z0-9_.-]*$' || exit 1
+    printf '%s\n' "${branch:-main}" | grep -Eq '^[A-Za-z0-9_-][a-zA-Z0-9_.-]*$' || exit 1
     echo "Externes GitHub für $repo auf ${branch:-main} einschalten? FREIGEBEN eingeben."
     read -r consent
     test "$consent" = FREIGEBEN || exit 1
-    printf '%s\\n' "$repo/${branch:-main}" > .local/github.enabled
+    printf '%s\n' "$repo/${branch:-main}" > .local/github.enabled
     exec ./b1 start ;;
   github-off)
     rm -f .local/github.enabled
@@ -280,12 +280,12 @@ case "$action" in
   stop) overlay="$overlay -f audio.yaml"; compose --profile '*' stop ;;
   backup) runjob vault ;;
   restore)
-    rm -f .local/github.enabled
     overlay="$overlay -f audio.yaml"
     test -n "${2:-}" || { echo "Sicherungs-ID angeben"; exit 1; }
     case "$2" in *[!0-9]*) exit 2;; esac
     test -d ".local/backups/$2/keys"
     compose --profile '*' down
+    rm -f .local/github.enabled
     runjob vault "$2"
     echo "Mit ./b1 start aktivieren." ;;
   remote-on)
