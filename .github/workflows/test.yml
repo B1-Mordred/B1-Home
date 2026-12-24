@@ -1,0 +1,27 @@
+name: B1 local-stack checks
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Validate scripts and offline setup order
+        run: |
+          sh -n b1
+          sh -n deploy/hermes.sh
+          node --check app/static/ui.js
+          node --check app/static/mic.js
+          python3 checks/installer.py
+          docker compose -f compose.yaml -f stack.yaml -f audio.yaml --profile '*' config --quiet
+          B1_REMOTE_URL=https://test.invalid/v1 docker compose -f compose.yaml -f stack.yaml -f remote.yaml --profile '*' config --quiet
+      - name: Run isolated integration tests with synthetic data
+        run: ./b1 test
+      - name: Verify the voice image and imports
+        run: docker compose -f compose.yaml -f stack.yaml --profile voice build voice
+      - name: Check text and recording UI with simulated services
+        run: ./b1 browser-test

@@ -1,0 +1,27 @@
+FROM python:3.12-slim-bookworm@sha256:632b142d1919e68b62ff253ce73cec78dc0ea7ae7809f096f50e36311ac3d0b2 AS web
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+WORKDIR /srv
+RUN python -m pip install --no-cache-dir --only-binary=:all: aiohttp==3.14.5
+COPY app ./app
+COPY tests ./tests
+COPY bootstrap ./bootstrap
+COPY config ./config
+COPY compose.yaml stack.yaml remote.yaml audio.yaml ./
+COPY deploy ./deploy
+USER 65532:65532
+ENTRYPOINT ["python","-m"]
+CMD ["app.web"]
+
+FROM python:3.11-slim-bookworm@sha256:239247b4474bd06f64928957080b8b3f0e6b889288c1d1c9cbe77ad489628254 AS voice
+ENV HF_HUB_OFFLINE=1 HF_HUB_DISABLE_TELEMETRY=1 OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=1 \
+    PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 HOME=/tmp
+WORKDIR /srv
+RUN apt-get update && apt-get install -y --no-install-recommends libgomp1 alsa-utils && rm -rf /var/lib/apt/lists/*
+RUN python -m pip install --no-cache-dir --only-binary=:all: \
+    numpy==1.26.4 onnxruntime==1.22.1 aiohttp==3.14.5 \
+    piper-tts==1.3.0 faster-whisper==1.2.1 openwakeword==0.6.0 && \
+    python -c "from openwakeword.model import Model; from faster_whisper import WhisperModel; from piper import PiperVoice; assert hasattr(PiperVoice,'synthesize_wav')"
+COPY app ./app
+USER 65532:65532
+ENTRYPOINT ["python","-m"]
+CMD ["app.voice"]

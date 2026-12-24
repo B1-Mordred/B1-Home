@@ -1,0 +1,207 @@
+x-runtime: &runtime
+  image: b1-home-web:1
+  user: "${B1_UID:-1000}:${B1_GID:-1000}"
+  read_only: true
+  restart: unless-stopped
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  tmpfs: ["/tmp:size=64m,mode=1777,noexec,nosuid,nodev"]
+  logging: {driver: "none"}
+  networks: [core]
+x-routing: &routing
+  B1_API_PROFILE: "${B1_API_PROFILE:-b1-hub}"
+  B1_ENDPOINT_MODE: "${B1_ENDPOINT_MODE:-local}"
+  B1_ALLOW_REMOTE: "${B1_ALLOW_REMOTE:-false}"
+  B1_CHAT_MODEL: "${B1_CHAT_MODEL:-chat-default}"
+  B1_AGENT_MODEL: "${B1_AGENT_MODEL:-chat-quality}"
+  B1_TIMEOUT: "${B1_TIMEOUT:-300}"
+
+services:
+  entry:
+    <<: *runtime
+    command: [app.entry]
+    networks: [loopback]
+    ports: ["127.0.0.1:${B1_PORT:-8787}:8787"]
+    volumes: [./.local/socket:/socket:ro]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1',8787),2).close()"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  web:
+    <<: *runtime
+    build: {context: ., dockerfile: deploy/Dockerfile, target: web}
+    environment:
+      <<: *routing
+      B1_PORT: "${B1_PORT:-8787}"
+    networks: [core, agents, speech]
+    volumes:
+      - ./.local/socket:/socket
+      - ./.local/state:/state
+      - ./.local/progress:/progress:ro
+      - ./.local/keys/login:/run/b1/login:ro
+      - ./.local/keys/device:/run/b1/device:ro
+      - ./.local/keys/voice:/run/b1/voice:ro
+      - ./.local/keys/hermes:/run/b1/hermes:ro
+      - ./.local/keys/router-ui:/run/b1/router-ui:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1',8787),2).close()"]
+      interval: 10s
+      timeout: 4s
+      retries: 5
+
+  router:
+    <<: *runtime
+    command: [app.router]
+    environment:
+      <<: *routing
+      B1_STRATA_ID: "${B1_STRATA_ID:-}"
+    group_add: ["65532"]
+    networks: [private, core, brain, agents]
+    volumes:
+      - credentials:/cpu:ro
+      - ./.local/keys/router-ui:/run/b1/router-ui:ro
+      - ./.local/keys/router-agent:/run/b1/router-agent:ro
+      - ./.local/keys/strata:/run/b1/strata:ro
+      - ./.local/keys/link:/run/b1/link:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health',timeout=2)"]
+      interval: 10s
+      timeout: 4s
+      retries: 5
+
+  hermes:
+    image: nousresearch/hermes-agent:v1.1.0@sha256:38afae4252f6dddc5a5121f478819e5e87a74ef7b0d9ee8be660209aaa69c068
+    profiles: [agent]
+    entrypoint: ["/bin/sh", "/b1/hermes.sh"]
+    restart: "on-failure:3"
+    logging: {driver: "none"}
+    environment:
+      <<: *routing
+      API_SERVER_HOST: 0.0.0.0
+      API_SERVER_ENABLED: "true"
+      API_SERVER_PORT: "8642"
+      HERMES_SKIP_CONFIG_MIGRATION: "1"
+      HF_HUB_OFFLINE: "1"
+      DO_NOT_TRACK: "1"
+      HERMES_NO_UPDATE_CHECK: "1"
+    networks: [agents]
+    tmpfs: ["/opt/data:size=512m,mode=0755,nosuid,nodev"]
+    volumes:
+      - ./deploy/hermes.sh:/b1/hermes.sh:ro
+      - ./deploy/status_mcp.py:/b1/status_mcp.py:ro
+      - ./.local/progress:/progress:ro
+      - ./.local/keys/hermes:/run/b1/hermes:ro
+      - ./.local/keys/router-agent:/run/b1/router-agent:ro
+    healthcheck:
+      test: ["CMD", "/opt/hermes/.venv/bin/python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8642/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      start_period: 100s
+      retries: 10
+
+  strata:
+    image: "${B1_STRATA_IMAGE:-ghcr.io/niko1221/strata:0.2.41-cuda13@sha256:c68fb8aff36cdc62dd0691d28fbf1c1b915db94ee6d9d6b860740c8484df8a65}"
+    profiles: [gpu]
+    user: "${B1_UID:-1000}:${B1_GID:-1000}"
+    restart: "on-failure:2"
+    stop_grace_period: 60s
+    security_opt: ["no-new-privileges:true"]
+    networks: [brain]
+    environment:
+      FAMILY: qwen4-35b-a3b
+      MODEL: GSQ-RCO-IQ3_XXS
+      MODEL_PATH: /models
+      CONTEXT: "65536"
+      PARALLEL: "1"
+      VISION: "off"
+      LOOP: "off"
+      DRAFTING: "off"
+      TUNE: skip
+      KV: "${B1_KV:-int8}"
+      STRATA_SET: "vram-reserve-mib=${B1_VRAM_RESERVE:-1024}"
+      API_KEY_FILE: /run/b1/strata
+    volumes:
+      - ./.local/keys/strata:/run/b1/strata:ro
+      - ./.local/strata:/data
+      - ./.local/assets/gpu:/models:ro
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+
+  voice:
+    <<: *runtime
+    profiles: [voice]
+    image: b1-home-voice:1
+    build: {context: ., dockerfile: deploy/Dockerfile, target: voice}
+    networks: [speech]
+    environment:
+      B1_WAKE_THRESHOLD: "${B1_WAKE_THRESHOLD:-0.55}"
+    volumes:
+      - ./.local/keys/voice:/run/b1/voice:ro
+      - ./.local/assets/voice:/models:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1',8090),2).close()"]
+      interval: 10s
+      timeout: 4s
+      start_period: 120s
+      retries: 6
+
+  fetch:
+    <<: *runtime
+    image: python:3.12-slim-bookworm@sha256:632b142d1919e68b62ff253ce73cec78dc0ea7ae7809f096f50e36311ac3d0b2
+    profiles: [install]
+    restart: "no"
+    entrypoint: ["python", "-IB", "/fetch.py"]
+    networks: [download]
+    volumes:
+      - ./deploy/fetch.py:/fetch.py:ro
+      - ./config:/config:ro
+      - ./.local/assets:/assets
+      - ./.local/import:/import:ro
+      - ./.local/progress:/progress
+
+  unit:
+    <<: *runtime
+    profiles: [check]
+    restart: "no"
+    command: [unittest, discover, -s, tests, -v]
+
+  check:
+    <<: *runtime
+    profiles: [check]
+    restart: "no"
+    command: [app.checks]
+    environment:
+      <<: *routing
+      B1_PORT: "${B1_PORT:-8787}"
+    networks: [core, agents, speech]
+    volumes:
+      - ./.local/keys/device:/run/b1/device:ro
+      - ./.local/keys/voice:/run/b1/voice:ro
+      - ./.local/keys/router-agent:/run/b1/router-agent:ro
+      - ./.local/keys/hermes:/run/b1/hermes:ro
+      - ./.local/reports:/reports
+
+  vault:
+    <<: *runtime
+    image: python:3.12-slim-bookworm@sha256:632b142d1919e68b62ff253ce73cec78dc0ea7ae7809f096f50e36311ac3d0b2
+    profiles: [check]
+    restart: "no"
+    entrypoint: ["python", "-IB", "/backup.py"]
+    volumes:
+      - ./deploy/backup.py:/backup.py:ro
+      - ./.local:/local
+      - ./.env:/envfile
+
+networks:
+  loopback: {}
+  core: {internal: true}
+  agents: {internal: true}
+  brain: {internal: true}
+  speech: {internal: true}

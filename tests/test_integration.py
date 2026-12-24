@@ -1,0 +1,272 @@
+"""Network tests run against ephemeral loopback doubles. No hardware needed."""
+import io
+import json
+import hashlib
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from aiohttp import web, CookieJar
+from aiohttp.test_utils import TestClient, TestServer
+
+from app import router, web as ui, voice
+from app.dialogue import Visible, route, spoken
+from app.common import auth, events
+from deploy import status_mcp, fetch
+
+TOKEN = "test-only-" + "0"*28
+
+
+def secret(name):
+    return TOKEN + name
+
+
+def chunk(choice):
+    return b"data: " + json.dumps({"choices":[{"index":0,"delta":choice}]}).encode() + b"\n\n"
+
+
+class Upstream:
+    def __init__(self):
+        self.requests = []
+        self.ready = True
+        self.ctx = 65536
+
+    async def get(self, req):
+        prefix = req.match_info["role"]
+        if prefix == "strata" and not self.ready:
+            raise web.HTTPServiceUnavailable()
+        if prefix in ("fast","strata"):
+            expected = secret("/cpu/fast" if prefix=="fast" else "strata")
+            if req.headers.get("Authorization") != "Bearer " + expected:
+                raise web.HTTPUnauthorized()
+        if req.path.endswith("/models"):
+            name = "chat-default" if prefix == "fast" else "native-qwen"
+            return web.json_response({"data":[{"id":name,"context_length":self.ctx}]})
+        return web.json_response({"status":"ok"})
+
+    async def chat(self, req):
+        body = await req.json()
+        self.requests.append((req.match_info["role"], body))
+        if body.get("stream"):
+            stream = web.StreamResponse(headers={"Content-Type":"text/event-stream"})
+            await stream.prepare(req)
+            await stream.write(b": heartbeat\n\n")
+            await stream.write(chunk({"reasoning_content":"private"}))
+            for s in ("<thi","nk>private</thi","nk>Hallo ", "B1"):
+                await stream.write(chunk({"content":s}))
+            await stream.write(b"data: [DONE]\n\n")
+            return stream
+        return web.json_response({"choices":[{"message":{"content":"OK"}}]})
+
+    def app(self):
+        app=web.Application()
+        app.router.add_get("/{role}/v1/models", self.get)
+        app.router.add_get("/{role}/health", self.get)
+        app.router.add_post("/{role}/v1/chat/completions", self.chat)
+        return app
+
+
+class Policy(unittest.TestCase):
+    def test_explicit_and_implicit_routing(self):
+        self.assertEqual(route("Guten Morgen")[0],"fast")
+        self.assertEqual(route("Analysiere diesen Quellcode")[0],"analysis")
+        self.assertEqual(route("/schnell Analysiere diesen Code")[0],"fast")
+        self.assertEqual(route("Analysiere gründlich: Beispiel"),("analysis","Beispiel"))
+        self.assertEqual(route("/analyse sudo reboot")[0],"blocked")
+        self.assertEqual(route("Mach das!")[0],"clarify")
+
+    def test_hidden_fragments(self):
+        f=Visible()
+        text="Hallo <think>unsichtbar</think><tool_call>no</tool_call>Welt"
+        self.assertEqual("".join(f.push(t) for t in text)+f.finish(),"Hallo Welt")
+        self.assertEqual(spoken("**Text** https://example.invalid"),"Text")
+
+    def test_local_is_default_even_with_url(self):
+        self.assertFalse(router.remote_enabled({"B1_REMOTE_URL":"https://example.invalid/v1"}))
+        for item in ({"B1_ALLOW_REMOTE":"true"},{"B1_ENDPOINT_MODE":"remote"}):
+            with self.assertRaises(ValueError):
+                router.remote_enabled(item)
+        self.assertTrue(router.remote_enabled({"B1_ALLOW_REMOTE":"true","B1_ENDPOINT_MODE":"remote"}))
+
+    def test_prevent_bad_targets(self):
+        for url in ["http://hub/v1","https://user@server/v1","https://a.com/../v1",
+                    "https://a.com/v1?token=foo","https://a.com/%2e/v1","https://foo/v1#x"]:
+            with self.assertRaises(ValueError):
+                router.endpoint(url)
+        self.assertEqual(router.endpoint("https://example.invalid:999/ai/v1/"),"https://example.invalid:999/ai/v1")
+
+    def test_hub_adapter(self):
+        payload={"tools":[{"type":"function"}],"runtime_policy":"any","stream":True,
+                 "b1_tools":["web_fetch"], "messages":[{"role":"tool","tool_call_id":"foo"}]}
+        result=router.translate(payload,"my-model",True)
+        self.assertEqual(result["b1_tools"],[])
+        self.assertNotIn("runtime_policy",result)
+        self.assertEqual(result["model"],"my-model")
+        self.assertEqual(result["messages"],payload["messages"])
+        self.assertNotIn("b1_tools",router.translate(payload,"test"))
+
+    def test_no_arbitrary_mcp_tools(self):
+        self.assertEqual(len(status_mcp.dispatch({"method":"tools/list"})["tools"]),2)
+        for data in ({"name":"terminal"},{"name":"b1_status","arguments":{"path":"/"}}):
+            with self.assertRaises(ValueError):
+                status_mcp.dispatch({"method":"tools/call","params":data})
+
+    def test_partial_download_resumes(self):
+        with tempfile.TemporaryDirectory() as t:
+            path=Path(t,"voice")
+            Path(str(path)+".part").write_bytes(b"hel")
+            item={"bytes":5,"sha256":hashlib.sha256(b"hello").hexdigest(),"url":"https://example.invalid/test"}
+            with patch.object(fetch.request,"build_opener") as opener:
+                resp=io.BytesIO(b"lo")
+                resp.status,resp.headers=206,{"Content-Range":"bytes 3-4/5"}
+                opener.return_value.open.return_value=resp
+                self.assertEqual(fetch.receive(item,path,lambda x:None),item["sha256"])
+                self.assertEqual(path.read_bytes(),b"hello")
+                fetch.receive(item,path,lambda x:None)
+                opener.return_value.open.assert_called_once()
+
+    def test_offline_import_rejects_bad_hash(self):
+        with tempfile.TemporaryDirectory() as t:
+            source=Path(t,"input")
+            source.write_bytes(b"incorrect")
+            target=Path(t,"output")
+            with self.assertRaises(ValueError):
+                fetch.receive({"sha256":"f"*64},target,lambda x:None,source)
+            self.assertFalse(target.exists())
+
+    def test_sanitized_progress(self):
+        with tempfile.TemporaryDirectory() as d:
+            p=Path(d)/"status"
+            p.write_text('{"stage":"gpu","done":23,"password":"bad"}')
+            self.assertNotIn("password",ui.progress(p))
+            self.assertEqual(ui.progress(p)["done"],23)
+
+
+class Integration(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.temp=tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.startpatch(patch.dict(os.environ,{},clear=True))
+        self.startpatch(patch.object(ui,"key",secret))
+        self.startpatch(patch.object(router,"key",secret))
+        self.up=Upstream()
+        self.source=await self.listen(self.up.app())
+        self.model=router.Router()
+        self.model.fast_url=str(self.source.make_url("/fast/v1"))
+        self.model.url=str(self.source.make_url("/strata/v1"))
+        self.rt=await self.listen(self.model.app())
+        self.startpatch(patch.object(ui,"ROUTER",str(self.rt.make_url("/v1"))))
+        self.startpatch(patch.object(ui,"HERMES",str(self.source.make_url("/hermes"))))
+        self.startpatch(patch.object(ui,"VOICE",str(self.source.make_url("/voice"))))
+        self.front=ui.Front(Path(self.temp.name),Path(self.temp.name,"progress.json"))
+        self.site=await self.listen(self.front.app())
+        self.front.port=self.site.port
+        self.origin={"Origin":str(self.site.make_url("/")).rstrip("/")}
+        self.client=TestClient(self.site,cookie_jar=CookieJar(unsafe=True))
+        self.addAsyncCleanup(self.client.close)
+        self.agent=TestClient(self.rt,headers=auth(secret("router-agent")))
+        self.addAsyncCleanup(self.agent.close)
+
+    def startpatch(self,p):
+        p.start()
+        self.addCleanup(p.stop)
+
+    async def listen(self,app):
+        server=TestServer(app)
+        await server.start_server()
+        self.addAsyncCleanup(server.close)
+        return server
+
+    async def post(self,path,**body):
+        return await self.client.post("/api/"+path,headers=self.origin,json=body)
+
+    async def login(self):
+        self.assertEqual((await self.post("login",code=secret("login"))).status,200)
+
+    async def test_login_origin_and_host(self):
+        self.assertEqual((await self.client.get("/api/status")).status,401)
+        self.assertEqual((await self.client.get("/",headers={"Host":"other.invalid"})).status,403)
+        self.assertEqual((await self.client.post("/api/login",json={})).status,403)
+        self.assertEqual((await self.post("login",code="wrong")).status,401)
+        await self.login()
+        self.assertTrue((await (await self.client.get("/api/status")).json())["fast"])
+        await self.post("logout")
+        self.assertEqual((await self.client.get("/api/status")).status,401)
+
+    async def test_cpu_stream_and_history(self):
+        await self.login()
+        for text in ("Hallo","Was war das?"):
+            response=await self.post("chat",prompt=text)
+            records=[d async for d in events(response.content)]
+            self.assertEqual(records[-1],b"[DONE]")
+            self.assertNotIn(b"private",b"".join(records))
+            self.assertEqual("".join(json.loads(d).get("text","") for d in records[:-1]),"Hallo B1")
+        self.assertEqual(len(self.up.requests[-1][1]["messages"]),4)
+        await self.post("reset")
+        await (await self.post("chat",prompt="Neu")).read()
+        self.assertEqual(len(self.up.requests[-1][1]["messages"]),2)
+
+    async def test_analysis_isolated_from_fast(self):
+        await self.login()
+        await (await self.post("chat",prompt="/analyse Prüfe diesen Verlauf")).read()
+        self.assertEqual([x[0] for x in self.up.requests],["hermes"])
+        self.assertEqual((await self.post("chat",prompt="sudo reboot")).status,403)
+
+    async def test_unavailable_never_substituted(self):
+        await self.login()
+        self.up.ready=False
+        self.assertEqual((await self.post("chat",prompt="/analyse Test")).status,503)
+        self.assertFalse(self.up.requests)
+        await (await self.post("chat",prompt="Hallo")).read()
+        self.assertEqual(self.up.requests[0][0],"fast")
+
+    async def test_router_tool_contract_and_limits(self):
+        payload={"model":"chat-quality","messages":[{"role":"user","content":"status"}],
+                 "tools":[{"type":"function","function":{"name":n}} for n in ("mcp_b1_b1_status","terminal")]}
+        async def post():
+            return await self.agent.post("/v1/chat/completions",json=payload)
+        result=await (await post()).json()
+        self.assertEqual(result["model"],"chat-quality")
+        self.assertEqual(self.up.requests[-1][1]["model"],"native-qwen")
+        self.assertEqual(len(self.up.requests[-1][1]["tools"]),1)
+        payload["b1_tools"]=["web_search"]
+        self.assertEqual((await post()).status,422)
+        del payload["b1_tools"]
+        payload["model"]="chat-default"
+        self.assertEqual((await post()).status,403)
+        payload["model"]="chat-quality"
+        self.up.ctx=8192
+        self.assertEqual((await post()).status,503)
+
+    async def test_notes_preview_one_time_and_restart(self):
+        await self.login()
+        res=await (await self.post("notes",body="Test")).json()
+        self.assertEqual(await (await self.client.get("/api/notes")).json(),[])
+        self.assertEqual((await self.post("notes",confirm=res["token"])).status,200)
+        self.assertEqual((await self.post("notes",confirm=res["token"])).status,409)
+        other=ui.Front(Path(self.temp.name))
+        self.assertEqual(other.db.execute("SELECT body FROM notes").fetchone()[0],"Test")
+        other.db.close()
+        data=await (await self.client.get("/api/notes")).json()
+        self.assertEqual(len(data),1)
+        res=await (await self.post("notes",delete=data[0]["id"])).json()
+        await self.post("notes",confirm=res["token"])
+        self.assertEqual(await (await self.client.get("/api/notes")).json(),[])
+
+    async def test_audio_proxy_exclusive(self):
+        class Fake:
+            def execute(self,op,data):
+                return {"text":"Hallo"} if op=="stt" else {"ok":True}
+        with patch.object(voice,"key",secret):
+            service=voice.Worker(Fake())
+        self.addCleanup(service.pool.shutdown)
+        target=await self.listen(service.app())
+        self.startpatch(patch.object(ui,"VOICE",str(target.make_url("/")).rstrip("/")))
+        await self.login()
+        await self.post("audio/acquire")
+        r=await self.client.post("/api/audio/stt",data=b"pcm",headers=self.origin)
+        self.assertEqual((await r.json())["text"],"Hallo")
+        res=await self.client.post("/api/audio/acquire",headers=auth(secret("device")))
+        self.assertEqual(res.status,409)

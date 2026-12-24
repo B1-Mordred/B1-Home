@@ -22,6 +22,7 @@ services:
     volumes:
       - ./bootstrap:/src/bootstrap:ro
       - ./config/models.json:/src/config/models.json:ro
+      - ./.local/import:/import:ro
       - small:/models
       - credentials:/keys
 
@@ -83,7 +84,7 @@ services:
     <<: *python
     profiles: [check]
     user: "65532:65532"
-    entrypoint: ["python", "-IB", "-m", "unittest", "discover", "-s", "tests"]
+    entrypoint: ["python", "-IB", "-m", "unittest", "discover", "-s", "tests", "-p", "test_bootstrap.py"]
     volumes:
       - ./bootstrap:/src/bootstrap:ro
       - ./config/models.json:/src/config/models.json:ro

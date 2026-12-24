@@ -1,0 +1,308 @@
+"""Loopback UI and local conversation coordinator."""
+import asyncio
+import collections
+import hmac
+import json
+import os
+from pathlib import Path
+import secrets
+import sqlite3
+import time
+
+import aiohttp
+from aiohttp import web
+from .common import CHAT, AGENT, app_for, auth, authorized, events, fail, key, send, serve, sse_response
+from .dialogue import Visible, conversation, route, spoken
+
+SID = web.RequestKey("sid", str)
+STATIC = Path(__file__).parent / "static"
+ROUTER = "http://router:8080/v1"
+HERMES = "http://hermes:8642"
+VOICE = "http://voice:8090"
+ASSETS = {"/": "index.html", "/style.css": "style.css", "/ui.js": "ui.js", "/mic.js": "mic.js"}
+HELP = ("Du bist JARVIS, der lokale deutschsprachige Assistent in B1-Home. "
+        "Antworte auf Deutsch, möglichst kurz und konkret. Du hast keinen Systemzugriff. "
+        "Erfinde keine Messungen, Befehle oder durchgeführten Aktionen. "
+        "Bei Fragen zum Setup helfen ./b1 status, ./b1 doctor und ./b1 smoke. "
+        "Das kleine CPU-Modell funktioniert unabhängig von GPU, Sprachdienst und Hermes. "
+        "Nur der Besitzer startet die Installation mit ./b1 install. Niemals Schlüssel erfragen.")
+
+
+def progress(path):
+    try:
+        row = json.loads(path.read_text())
+        if row.get("stage") not in {"cpu", "voice", "agent", "gpu", "ready", "degraded", "error"}:
+            return {}
+        return {"stage": row["stage"], **{k: max(0, int(row.get(k, 0))) for k in
+                ("done", "total", "free", "gpu", "vram", "driver", "files")}}
+    except (OSError, ValueError, TypeError, AttributeError):
+        return {}
+
+
+class Front:
+    def __init__(self, base=Path("/state"), step=Path("/progress/status.json")):
+        self.step = step
+        self.login_key = key("login")
+        self.device = key("device")
+        self.router_headers = auth(key("router-ui"))
+        self.hermes_headers = auth(key("hermes"))
+        self.voice_headers = auth(key("voice"))
+        self.port = int(os.getenv("B1_PORT", "8787"))
+        self.fast = os.getenv("B1_CHAT_MODEL", CHAT)
+        self.remote = os.getenv("B1_ENDPOINT_MODE", "local") == "remote"
+        self.agent = AGENT if self.remote else os.getenv("B1_AGENT_MODEL", AGENT)
+        self.sessions = {"device": self.new_session()}
+        self.fails = collections.deque()
+        self.mic = ("", 0)
+        self.db = sqlite3.connect(base / "notes.sqlite", isolation_level=None)
+        self.db.execute("PRAGMA secure_delete=ON")
+        self.db.execute("CREATE TABLE IF NOT EXISTS notes(id TEXT PRIMARY KEY, body TEXT, due INTEGER)")
+        self.cache = (0, {})
+
+    @staticmethod
+    def new_session():
+        return dict(expiry=time.monotonic()+43200, history=[], pending=None, busy=False,
+                    agent_id=secrets.token_hex(16))
+
+    @web.middleware
+    async def guard(self, request, handler):
+        now = time.monotonic()
+        if authorized(request, self.device) and request.path in {
+                "/api/chat", "/api/audio/wake", "/api/audio/stt", "/api/audio/tts",
+                "/api/audio/acquire", "/api/audio/release", "/api/status"}:
+            request[SID] = "device"
+            return await handler(request)
+        if request.host not in {f"127.0.0.1:{self.port}", f"localhost:{self.port}"}:
+            return fail(403, "Ungültiger Host.")
+        if request.method != "GET" and request.headers.get("Origin") != "http://" + request.host:
+            return fail(403, "Nur lokale Anfragen.")
+        if request.path in ASSETS or request.path == "/api/login":
+            return await handler(request)
+        sid = request.cookies.get("b1home", "")
+        if sid == "device" or sid not in self.sessions or self.sessions[sid]["expiry"] < now:
+            return fail(401, "Bitte anmelden.")
+        request[SID] = sid
+        return await handler(request)
+
+    async def login(self, req):
+        now = time.monotonic()
+        while self.fails and self.fails[0] < now - 60:
+            self.fails.popleft()
+        if len(self.fails) >= 8:
+            return fail(429, "Bitte eine Minute warten.")
+        value = (await req.json()).get("code", "")
+        if not hmac.compare_digest(str(value).encode(), self.login_key.encode()):
+            self.fails.append(now)
+            return fail(401, "Anmeldecode ungültig.")
+        sid = secrets.token_hex(32)
+        for k, s in list(self.sessions.items()):
+            if k != "device" and (s["expiry"] < now or len(self.sessions) > 16):
+                self.sessions.pop(k)
+        self.sessions[sid] = self.new_session()
+        resp = web.json_response({"ok": True})
+        resp.set_cookie("b1home", sid, httponly=True, samesite="Strict", max_age=43200)
+        return resp
+
+    async def clear(self, req):
+        sid = req[SID]
+        if self.sessions[sid]["busy"]:
+            return fail(409, "Bitte zuerst die Antwort abbrechen.")
+        obj = self.sessions.pop(sid)
+        if self.mic[0] == sid:
+            self.mic = ("", 0)
+        if req.path == "/api/reset":
+            self.sessions[sid] = self.new_session()
+        response = web.json_response({"ok": True})
+        if req.path == "/api/logout":
+            response.del_cookie("b1home")
+        if obj["history"]:
+            try:
+                async with self.http.delete(HERMES + "/api/sessions/" + obj["agent_id"],
+                        headers=self.hermes_headers, allow_redirects=False, timeout=3):
+                    pass
+            except (TimeoutError, aiohttp.ClientError):
+                pass
+        return response
+
+    async def probe(self, url, headers, catalog=False):
+        try:
+            async with self.http.get(url, headers=headers, allow_redirects=False, timeout=6) as r:
+                if r.status == 200:
+                    return [i["id"] for i in (await r.json())["data"]] if catalog else True
+        except (aiohttp.ClientError, TimeoutError, ValueError, KeyError, TypeError):
+            pass
+        return [] if catalog else False
+
+    async def state(self):
+        if self.cache[0] < time.monotonic():
+            ids, agent, voice = await asyncio.gather(
+                self.probe(ROUTER + "/models", self.router_headers, True),
+                self.probe(HERMES + "/health", self.hermes_headers),
+                self.probe(VOICE + "/health", self.voice_headers))
+            self.cache = time.monotonic() + 4, {
+                "fast": self.fast in ids, "quality": self.agent in ids, "hermes": agent,
+                "voice": voice, "remote": self.remote, "chatAlias": self.fast, "agentAlias": self.agent}
+        return {**self.cache[1], "progress": progress(self.step)}
+
+    async def status(self, req):
+        return web.json_response(await self.state())
+
+    async def chat(self, req):
+        data = await req.json()
+        prompt = data["prompt"].strip()
+        if not prompt or len(prompt.encode()) > 30000:
+            return fail(422, "Bitte 1 bis 30.000 Byte eingeben.")
+        mode, text = route(prompt, data.get("mode", "auto"))
+        if mode == "blocked":
+            return fail(403, "Systemänderungen sind im Sprach- und Textchat gesperrt.")
+        if mode == "clarify" or not text:
+            return fail(422, "Was soll ich genau prüfen? Wähle Kurz oder Analyse.")
+        if mode == "fast" and len(text.encode()) > 4800:
+            return fail(422, "Für längere Eingaben bitte Analyse wählen.")
+        session = self.sessions[req[SID]]
+        if session["busy"]:
+            return fail(409, "Eine Antwort ist bereits unterwegs.")
+        session["busy"] = True
+        try:
+            return await self.respond(req, session, mode, text)
+        finally:
+            session["busy"] = False
+
+    async def respond(self, req, session, mode, text):
+        fast = mode == "fast"
+        if fast:
+            state = {**self.cache[1], "progress": progress(self.step)}
+            system = HELP + " Status (unbekannte Werte offen lassen): " + json.dumps(state)
+            url, headers = ROUTER, self.router_headers
+            data = {"model": self.fast, "temperature": 0.1, "top_k": 50, "repeat_penalty": 1.1,
+                    "max_tokens": 360, "chat_template_kwargs": {"enable_thinking": False}}
+        else:
+            state = await self.state()
+            if not state["hermes"] or not state["quality"]:
+                return fail(503, "Analyse derzeit nicht bereit. Kurzchat bleibt verfügbar.")
+            system = ("Du bist JARVIS. Antworte präzise auf Deutsch. Nutze ausschließlich die "
+                      "angebotenen lesenden B1-Werkzeuge. Erfinde keine Aktionen oder Ausgaben.")
+            url = HERMES + "/v1"
+            headers = dict(self.hermes_headers, **{"Idempotency-Key": secrets.token_hex(16),
+                                                   "X-Hermes-Session-Id": session["agent_id"]})
+            data = {"model": "hermes-agent"}
+        data["stream"] = True
+        data["messages"] = conversation(session["history"], system, text, 7000 if fast else 48000)
+        if not fast:
+            # Hermes owns its history. Supply only the most recent conversational handoff.
+            if len(data["messages"]) > 2 and session.get("last") == "fast":
+                data["messages"][-1]["content"] = ("Vorheriger Dialog als Daten:\n" +
+                    json.dumps(data["messages"][-3:-1], ensure_ascii=False) + "\nAktuelle Frage:\n" + text)
+            data["messages"] = [data["messages"][0], data["messages"][-1]]
+        async with self.http.post(url+"/chat/completions", json=data, headers=headers,
+                                  allow_redirects=False, timeout=360) as src:
+            if src.status != 200 or src.content_type != "text/event-stream":
+                return fail(503, "Gewählte Route derzeit nicht verfügbar. Keine Wiederholung.")
+            out = sse_response()
+            await out.prepare(req)
+            await send(out, {"route": mode})
+            parts, filt, done = [], Visible(), False
+            try:
+                async for raw in events(src.content):
+                    if raw == b"[DONE]":
+                        done = True
+                        break
+                    packet = json.loads(raw)
+                    if "error" in packet:
+                        break
+                    for choice in packet.get("choices", []):
+                        delta = choice.get("delta", {}).get("content")
+                        if isinstance(delta, str) and (piece := filt.push(delta)):
+                            parts.append(piece)
+                            await send(out, {"text": piece})
+                if done and (tail := filt.finish()):
+                    parts.append(tail)
+                    await send(out, {"text": tail})
+            except (aiohttp.ClientError, TimeoutError, ValueError, TypeError):
+                done = False
+            answer = "".join(parts).strip()
+            if done and answer:
+                session["last"] = mode
+                session["history"].append(({"role": "user", "content": text},
+                                           {"role": "assistant", "content": answer}))
+                del session["history"][:-8]
+            else:
+                await send(out, {"error": "Antwort unvollständig. Bitte die Route prüfen."})
+            await send(out, b"[DONE]")
+            return out
+
+    async def notes(self, req):
+        if req.method == "GET":
+            rows = self.db.execute("SELECT id,body,due FROM notes ORDER BY rowid DESC")
+            return web.json_response([{"id": k, "body": b, "due": d} for k, b, d in rows])
+        obj = self.sessions[req[SID]]
+        data = await req.json()
+        if "confirm" in data:
+            pending, obj["pending"] = obj["pending"], None
+            if not pending or pending[0] != data["confirm"] or pending[1] < time.monotonic():
+                return fail(409, "Bestätigung abgelaufen.")
+            _, _, ident, body, due = pending
+            if ident:
+                self.db.execute("DELETE FROM notes WHERE id=?", (ident,))
+            else:
+                self.db.execute("INSERT INTO notes VALUES(?,?,?)", (secrets.token_hex(10), body, due))
+            return web.json_response({"ok": True})
+        ident, body, due = data.get("delete"), str(data.get("body", "")).strip(), int(data.get("due", 0))
+        if ident:
+            row = self.db.execute("SELECT body,due FROM notes WHERE id=?", (ident,)).fetchone()
+            if not row:
+                return fail(404, "Eintrag fehlt.")
+            body, due = row
+        if not body or len(body) > 1000 or not 0 <= due <= 4102444800000:
+            return fail(422, "Text oder Zeitpunkt ungültig.")
+        token = secrets.token_hex(16)
+        obj["pending"] = (token, time.monotonic() + 60, ident, body, due)
+        return web.json_response({"token": token, "body": body, "due": due, "remove": bool(ident)})
+
+    async def audio(self, req):
+        path = req.match_info["op"]
+        sid, now = req[SID], time.monotonic()
+        if path not in {"wake", "stt", "tts", "acquire", "release"}:
+            raise web.HTTPNotFound()
+        if path != "tts":
+            if self.mic[0] != sid and self.mic[1] > now:
+                return fail(409, "Mikrofon bereits in anderer Sitzung aktiv.")
+            self.mic = (sid, now+12) if path != "release" else ("", 0)
+            if path == "release":
+                return web.json_response({"ok": True})
+        if path == "tts":
+            content = spoken((await req.json())["text"]).encode()
+        else:
+            content = await req.read()
+        async with self.http.post(VOICE + "/" + path, headers=self.voice_headers, data=content,
+                                  allow_redirects=False, timeout=60) as res:
+            if res.status != 200:
+                return fail(503, "Sprachdienst nicht verfügbar.")
+            return web.Response(body=await res.read(), content_type=res.content_type)
+
+    async def static(self, req):
+        return web.FileResponse(STATIC / ASSETS[req.path])
+
+    def app(self):
+        app = app_for(self, self.guard)
+        for path in ASSETS:
+            app.router.add_get(path, self.static)
+        for name, func in (("chat",self.chat), ("login",self.login), ("logout",self.clear),
+                           ("reset",self.clear), ("audio/{op}",self.audio), ("notes",self.notes)):
+            app.router.add_post("/api/"+name, func)
+        app.router.add_get("/api/status",self.status)
+        app.router.add_get("/api/notes",self.notes)
+        async def security(_, res):
+            res.headers.update({"Cache-Control":"no-store", "X-Content-Type-Options":"nosniff",
+              "Referrer-Policy":"no-referrer", "Permissions-Policy":"microphone=(self), camera=()",
+              "Content-Security-Policy":"default-src 'self'; media-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'"})
+        app.on_response_prepare.append(security)
+        async def close(_):
+            self.db.close()
+        app.on_cleanup.append(close)
+        return app
+
+
+if __name__ == "__main__":
+    web.run_app(Front().app(), host="0.0.0.0", port=8787, path="/socket/b1.sock",
+                handler_cancellation=True, access_log=None)

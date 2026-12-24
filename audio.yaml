@@ -1,0 +1,17 @@
+services:
+  listener:
+    image: b1-home-voice:1
+    user: "${B1_UID:-1000}:${B1_GID:-1000}"
+    group_add: ["${B1_AUDIO_GID:-29}"]
+    command: [app.listener]
+    restart: "no"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [speech]
+    environment:
+      B1_AUDIO_INPUT: "${B1_AUDIO_INPUT:-plughw:0,0}"
+      B1_AUDIO_OUTPUT: "${B1_AUDIO_OUTPUT:-plughw:0,0}"
+    volumes: [./.local/keys/device:/run/b1/device:ro]
+    devices: ["/dev/snd:/dev/snd"]
+    tmpfs: ["/tmp:size=32m,mode=1777,noexec,nosuid,nodev"]

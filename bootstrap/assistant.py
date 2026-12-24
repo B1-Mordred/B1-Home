@@ -84,7 +84,7 @@ def status():
             f"NVIDIA: {gpu}. Der Basischat prüft weder Hermes noch Strata oder Qwen4. "
             "Befehle im Projekt: ./b1 doctor prüft den Basischat, ./b1 stop stoppt ihn, "
             "./b1 start startet ihn offline, ./b1 test prüft den Code. "
-            "CODEX.md beschreibt den Ausbau um Sprachsteuerung, Hermes und Qwen4.")
+            "./b1 install richtet Sprachsteuerung, Hermes und Qwen4 ein. ./b1 login zeigt den Browserzugang.")
 
 
 def visible(message):
@@ -135,7 +135,14 @@ def main(action):
     if action == "prepare":
         source = json.loads(MANIFEST.read_text())[ALIAS]
         client = urllib.request.build_opener(HttpsOnly())
-        prepare(source, MODELS / (ALIAS + ".gguf"), KEY, client.open)
+        def fetch(url, timeout):
+            local = Path("/import") / source["file"]
+            if local.is_file():
+                return local.open("rb")
+            if os.getenv("B1_IMPORT_ONLY") == "1":
+                raise ValueError("Offline-Datei fehlt.")
+            return client.open(url, timeout=timeout)
+        prepare(source, MODELS / (ALIAS + ".gguf"), KEY, fetch)
         return
     if not any(model["id"] == ALIAS for model in api("/models")["data"]):
         raise ValueError("Alias chat-default fehlt.")

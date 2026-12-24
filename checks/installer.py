@@ -1,0 +1,76 @@
+"""Black-box tests of the POSIX orchestration. Docker commands are recorded only."""
+import os
+from pathlib import Path
+import tempfile
+import shutil
+import subprocess
+import unittest
+
+
+class Installer(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        for f in ("b1",".env.example"):
+            shutil.copyfile(f,self.root/f)
+        self.trace=self.root/"trace"
+        self.env={"TRACE":str(self.trace),"PATH":str(self.root)+":/usr/bin:/bin"}
+        self.exe("docker", '''#!/bin/sh
+echo "$@" >> "$TRACE"
+if test "$1" = context; then echo unix:///var/run/docker.sock; fi
+case "$*" in *--entrypoint*nvidia-smi*) if test -n "$GPU_FAIL"; then exit 1; fi ;; esac
+exit 0
+''')
+        self.exe("nvidia-smi",'''#!/bin/sh
+case "$*" in *driver_version*) echo 580.22.1;; *) echo 6144;; esac
+''')
+
+    def exe(self, name, text):
+        p = self.root/name
+        p.write_text(text)
+        p.chmod(0o755)
+
+    def invoke(self, step, success=True):
+        self.trace.write_text("")
+        r=subprocess.run(["/bin/sh","b1",step], cwd=self.root, env=self.env, capture_output=True)
+        self.assertEqual(r.returncode==0,success,r.stderr.decode())
+        return self.trace.read_text()
+
+    def test_order_and_offline(self):
+        log = self.invoke("install")
+        self.assertLess(log.index("assistant smoke"),log.index("build voice"))
+        self.assertLess(log.index("assistant smoke"),log.index("pull strata"))
+        self.assertNotIn("remote.yaml",log)
+        self.assertIn("fetch gpu",log)
+        key=(self.root/".local/keys/login").read_text()
+        self.assertEqual(len(key),48)
+        self.assertNotIn(key,log)
+        calls=self.invoke("start")
+        self.assertNotIn(" fetch ",calls)
+        self.assertNotIn(" pull ",calls)
+        self.assertIn("--no-build",calls)
+        self.assertEqual((self.root/".local/keys/login").read_text(),key)
+
+    def test_cpu_usable_on_gpu_failure(self):
+        self.env["GPU_FAIL"]="1"
+        calls=self.invoke("install",False)
+        self.assertIn("assistant smoke",calls)
+        self.assertNotIn("fetch gpu",calls)
+        self.assertIn("pull hermes",calls)
+        self.assertNotIn("--wait-timeout 1800 strata",self.invoke("start"))
+
+    def test_refuse_network_docker(self):
+        self.env["DOCKER_HOST"]="tcp://host.invalid:2376"
+        calls=self.invoke("install",False)
+        self.assertNotIn("pull ",calls)
+
+    def test_no_download_on_import(self):
+        calls=self.invoke("offline-import")
+        self.assertNotIn(" pull ",calls)
+        self.assertNotIn(" build ",calls)
+        self.assertIn("B1_IMPORT_ONLY=1",calls)
+
+
+if __name__=="__main__":
+    unittest.main()

@@ -1,0 +1,9 @@
+FROM mcr.microsoft.com/playwright/python:v1.56.0-noble
+WORKDIR /srv
+RUN python -m pip install --no-cache-dir playwright==1.56.0 aiohttp==3.14.5
+COPY app ./app
+COPY tests ./tests
+COPY deploy ./deploy
+COPY checks ./checks
+USER pwuser
+CMD ["python", "-B", "checks/browser.py"]

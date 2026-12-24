@@ -1,63 +1,209 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")"
+umask 077
+action=${1:-help}
+case "$action" in
+  install|setup|browser-test|configure|start|stop|status|login|chat|ask|doctor|smoke|backup|restore|test|remote-on|remote-off|listener-on|listener-off|offline-import|cpu-check) ;;
+  *) echo "B1-Home: ./b1 install | setup | configure | start | stop | status | login | chat | ask 'Frage' | doctor | smoke | cpu-check | backup | restore ID | test | browser-test | offline-import | remote-on | remote-off | listener-on | listener-off"; exit 0 ;;
+esac
+export B1_UID="$(id -u)" B1_GID="$(id -g)"
+export B1_ENDPOINT_MODE=local B1_ALLOW_REMOTE=false
+unset COMPOSE_PROFILES COMPOSE_FILE
+command -v docker >/dev/null && docker compose version >/dev/null || {
+  echo "Lokale Docker Engine und Compose v2 fehlen." >&2; exit 1; }
+if test -n "${DOCKER_CONTEXT:-}" || test -z "${DOCKER_HOST:-}"; then
+  endpoint=$(docker context inspect --format '{{.Endpoints.docker.Host}}')
+else
+  endpoint=$DOCKER_HOST
+fi
+case "$endpoint" in unix://*) ;; *) echo "Lokaler Docker-Socket erforderlich." >&2; exit 1 ;; esac
+docker info >/dev/null || { echo "Docker Engine nicht erreichbar." >&2; exit 1; }
+mkdir -p .local/socket .local/keys .local/state .local/assets .local/progress .local/reports .local/backups .local/import .local/strata
+chmod 700 .local .local/keys
+chmod 755 .local/progress .local/import
+test -f .env || cp .env.example .env
+for k in router-ui router-agent hermes voice device login strata link; do
+  if ! test -s ".local/keys/$k"; then
+    od -An -N24 -tx1 /dev/urandom | tr -d ' \n' > ".local/keys/$k.new"
+    test "$(wc -c < ".local/keys/$k.new")" -eq 48
+    mv ".local/keys/$k.new" ".local/keys/$k"
+  fi
+done
+read_value() { sed -n "s/^$1=//p" .env | tail -n 1; }
+port=${B1_PORT:-$(read_value B1_PORT)}
+port=${port:-8787}
+case "$port" in ''|*[!0-9]*) echo "B1_PORT ungültig"; exit 1;; esac
+driver=0
+vram=0
+gpu=0
+if command -v nvidia-smi >/dev/null; then
+  driver=$(nvidia-smi --query-gpu=driver_version --format=csv,noheader 2>/dev/null | sed -n '1s/^\([0-9]*\).*/\1/p')
+  vram=$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits 2>/dev/null | sed -n '1{s/[^0-9]//g;p;}')
+fi
+driver=${driver:-0}
+vram=${vram:-0}
+if test "$driver" -ge 580; then
+  export B1_STRATA_IMAGE=ghcr.io/niko1221/strata:0.2.41-cuda13@sha256:c68fb8aff36cdc62dd0691d28fbf1c1b915db94ee6d9d6b860740c8484df8a65
+else
+  export B1_STRATA_IMAGE=ghcr.io/niko1221/strata:0.2.41-cuda12@sha256:a68dd4c95a575cdaae007290ff990363faf8bd0dccce6bd27accff79bbf1e002
+fi
+# Explicit profiles only. Neither .env nor exported COMPOSE_PROFILES can activate the adapter.
+overlay=""
 compose() {
-  docker compose -p b1-home -f compose.yaml "$@"
+  docker compose -p b1-home -f compose.yaml -f stack.yaml $overlay "$@"
 }
-check_docker() {
-  if ! command -v docker >/dev/null 2>&1 || ! docker compose version >/dev/null 2>&1; then
-    echo "Docker Engine und Compose v2 werden benötigt." >&2
-    exit 1
-  fi
-  if test -n "${DOCKER_CONTEXT:-}" || test -z "${DOCKER_HOST:-}"; then
-    endpoint=$(docker context inspect --format '{{.Endpoints.docker.Host}}')
-  else
-    endpoint=$DOCKER_HOST
-  fi
-  case "$endpoint" in
-    unix://*) ;;
-    *) echo "Für B1-Home ist ein lokaler Docker-Socket erforderlich." >&2; exit 1 ;;
-  esac
-  docker info >/dev/null || { echo "Lokale Docker Engine nicht erreichbar." >&2; exit 1; }
-  compose config -q
+if test -f .local/remote.enabled && test "$action" != remote-off; then
+  case "$action" in install|setup|offline-import|smoke|doctor|restore|cpu-check)
+    echo "Lokale Installation und Tests erfordern zuerst ./b1 remote-off." >&2; exit 1 ;; esac
+  export B1_ENDPOINT_MODE=remote B1_ALLOW_REMOTE=true
+  overlay="-f remote.yaml"
+fi
+compose --profile '*' config -q
+report() {
+  free=$(df -Pk .local | awk 'END{printf "%.0f",$4*1024}')
+  printf '{"stage":"%s","free":%s,"gpu":%s,"vram":%s,"driver":%s}\n' "$1" "$free" "$gpu" "$vram" "$driver" > .local/progress/status.tmp
+  chmod 644 .local/progress/status.tmp
+  mv .local/progress/status.tmp .local/progress/status.json
 }
-gpu_hint() {
-  if ! command -v nvidia-smi >/dev/null 2>&1; then
-    echo "nicht geprüft"
-  elif nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits 2>/dev/null | grep -Eq '^[0-9]+$'; then
-    echo "Treiber meldet GPU, Containerzugriff noch ungeprüft"
-  else
-    echo "Treiber meldet keine GPU"
+intro() {
+  echo "B1-Home · http://127.0.0.1:$port · Anmeldung mit ./b1 login"
+}
+launch() {
+  compose up --pull never --no-build -d --wait --wait-timeout "$1" "$2"
+}
+pull() {
+  if test "${B1_IMPORT_ONLY:-0}" != 1; then compose --profile '*' pull "$@"; fi
+}
+runjob() {
+  compose run --rm --no-deps --pull never -T "$@"
+}
+cpu_setup() {
+  pull prepare fast || return 1
+  runjob -e "B1_IMPORT_ONLY=${B1_IMPORT_ONLY:-0}" prepare || return 1
+  launch 180 fast || return 1
+  runjob assistant smoke || return 1
+  echo "Kurzchat läuft. ./b1 chat funktioniert in einem zweiten Terminal."
+}
+gpu_probe() {
+  if test "$driver" -lt 575; then echo "Für das Strata-Image fehlt Treiber 575 oder neuer."; return 1; fi
+  if ! compose run --rm --no-deps --pull never -T --entrypoint nvidia-smi strata \
+    --query-gpu=name,memory.total,memory.free,driver_version --format=csv; then
+    echo "NVIDIA-Containerzugriff fehlt. Treiber und NVIDIA Container Toolkit prüfen." >&2
+    return 1
+  fi
+  gpu=1
+}
+install_voice() {
+  report voice
+  if test "${B1_IMPORT_ONLY:-0}" != 1; then compose build voice || return 1; fi
+  runjob -e "B1_IMPORT_ONLY=${B1_IMPORT_ONLY:-0}" fetch voice || return 1
+  launch 240 voice || return 1
+  touch .local/voice.ready
+}
+install_gpu() {
+  report gpu
+  pull strata || return 1
+  gpu_probe || return 1
+  report gpu
+  runjob -e "B1_IMPORT_ONLY=${B1_IMPORT_ONLY:-0}" fetch gpu || return 1
+  echo "Strata bereitet Qwen4 vor. Das kann beim ersten Start mehrere Minuten dauern."
+  launch 3600 strata || return 1
+  touch .local/gpu.ready .local/progress/packed
+}
+install_agent() {
+  report agent
+  pull hermes || return 1
+  launch 300 hermes || return 1
+  touch .local/agent.ready
+}
+start_all() {
+  launch 180 fast
+  if test -f .local/web.ready; then
+    launch 120 router
+    launch 120 web
+    launch 120 entry
+    intro
+    if test -f .local/voice.ready; then launch 240 voice || failed=1; fi
+    if test -n "$overlay"; then launch 120 adapter || failed=1
+    elif test -f .local/gpu.ready; then launch 1800 strata || failed=1; fi
+    if test -f .local/agent.ready; then launch 300 hermes || failed=1; fi
   fi
 }
-case "${1:-help}" in
-  setup|chat|ask|start|stop|doctor|test) check_docker ;;
-  *) echo "Aufruf: ./b1 setup | chat | ask 'Frage' | start | stop | doctor | test"; exit 0 ;;
+failed=0
+case "$action" in
+  configure) echo "Lokale Einstellungen in .env ändern und ./b1 start aufrufen."; cat .env.example ;;
+  login) intro; printf 'Anmeldecode: '; cat .local/keys/login; printf '\n' ;;
+  setup) cpu_setup ;;
+  install|offline-import)
+    if test "$action" = offline-import; then export B1_IMPORT_ONLY=1; fi
+    report cpu
+    cpu_setup || { report error; exit 1; }
+    if test "${B1_IMPORT_ONLY:-0}" != 1; then compose build web; fi
+    launch 90 router
+    launch 90 web
+    launch 90 entry
+    touch .local/web.ready
+    intro
+    install_voice || { echo "Sprachdienst unvollständig."; failed=1; }
+    install_gpu || { echo "Lokale Analyse unvollständig."; failed=1; }
+    install_agent || { echo "Hermes unvollständig."; failed=1; }
+    if test "$failed" = 0; then report ready; else report degraded; fi
+    compose --profile '*' ps -a
+    runjob check app.checks quick || failed=1
+    ;;
+  chat) launch 180 fast
+    compose run --rm --no-deps --pull never -e "B1_GPU_STATUS=Treiber $driver, VRAM $vram MiB" assistant chat ;;
+  ask) shift; test "$#" -gt 0 || exit 2
+    printf '%s\n' "$*" | runjob -e "B1_GPU_STATUS=Treiber $driver, VRAM $vram MiB" assistant ask ;;
+  test) compose build web; runjob unit ;;
+  browser-test) docker build -t b1-home-browser:1 -f deploy/Browserfile .; docker run --rm --network none --shm-size=512m b1-home-browser:1 ;;
+  status) compose --profile '*' ps -a; df -h .local
+    if test -f .local/progress/status.json; then cat .local/progress/status.json; echo; fi ;;
+  doctor|smoke)
+    uname -sm; getconf _NPROCESSORS_ONLN; free -h; df -h .local
+    echo "Docker-Datenpfad: $(docker info --format '{{.DockerRootDir}}')"
+    compose --profile '*' ps -a
+    runjob assistant smoke || failed=1
+    if test -f .local/web.ready; then
+      gpu_probe || failed=1
+      if test "$action" = doctor; then runjob check app.checks quick || failed=1
+      else runjob check app.checks || failed=1; fi
+    elif test "$action" = smoke; then echo "Erst ./b1 install ausführen."; failed=1; fi ;;
+  cpu-check)
+    test -f .local/gpu.ready
+    trap 'launch 1800 strata' EXIT
+    compose stop strata
+    runjob assistant smoke ;;
+  start) start_all ;;
+  stop) overlay="$overlay -f audio.yaml"; compose --profile '*' stop ;;
+  backup) runjob vault ;;
+  restore)
+    overlay="$overlay -f audio.yaml"
+    test -n "${2:-}" || { echo "Sicherungs-ID angeben"; exit 1; }
+    case "$2" in *[!0-9]*) exit 2;; esac
+    test -d ".local/backups/$2/keys"
+    compose --profile '*' down
+    runjob vault "$2"
+    echo "Mit ./b1 start aktivieren." ;;
+  remote-on)
+    test -f .local/web.ready && test -f .local/agent.ready || exit 1
+    test -s .local/keys/remote-token || { echo "Token-Datei fehlt."; exit 1; }
+    touch .local/keys/ca.pem
+    echo "Analyse inkl. Dialogkontext an $(read_value B1_REMOTE_URL) freigeben? FREIGEBEN eingeben."
+    read -r consent
+    test "$consent" = FREIGEBEN || exit 1
+    touch .local/remote.enabled
+    exec ./b1 start ;;
+  remote-off)
+    if test -f .local/remote.enabled; then
+      B1_REMOTE_URL=https://disabled.invalid/v1 docker compose -p b1-home -f compose.yaml -f stack.yaml -f remote.yaml rm --stop --force adapter
+      rm -f .local/remote.enabled
+      exec ./b1 start
+    fi ;;
+  listener-on|listener-off)
+    export B1_AUDIO_GID="$(stat -c '%g' /dev/snd/controlC0 2>/dev/null || echo 29)"
+    overlay="$overlay -f audio.yaml"
+    if test "$action" = listener-on; then launch 90 listener; else compose stop listener; fi ;;
 esac
-case "$1" in
-  setup)
-    compose --profile install pull prepare fast
-    compose run --rm --no-deps --pull never prepare
-    compose up -d --wait --wait-timeout 180 --pull never fast
-    compose run --rm -T --no-deps --pull never assistant smoke
-    echo "Lokaler Textchat ist bereit. Für den Dialog ./b1 chat starten."
-    ;;
-  chat)
-    compose up -d --wait --wait-timeout 180 --pull never fast
-    compose run --rm --no-deps --pull never -e "B1_GPU_STATUS=$(gpu_hint)" assistant chat
-    ;;
-  ask)
-    shift
-    test "$#" -gt 0 || { echo "Bitte eine Frage übergeben." >&2; exit 2; }
-    printf '%s\n' "$*" | compose run --rm -T --no-deps --pull never -e "B1_GPU_STATUS=$(gpu_hint)" assistant ask
-    ;;
-  start) compose up -d --wait --wait-timeout 180 --pull never fast ;;
-  stop) compose stop fast ;;
-  doctor)
-    echo "Docker Engine und Compose-Konfiguration verfügbar."
-    echo "NVIDIA: $(gpu_hint)"
-    compose ps fast
-    compose run --rm -T --no-deps --pull never assistant smoke
-    ;;
-  test) compose run --rm -T --no-deps tests ;;
-esac
+exit "$failed"

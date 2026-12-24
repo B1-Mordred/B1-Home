@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>JARVIS · B1 Home</title><link rel="stylesheet" href="/style.css">
+  <script defer src="/ui.js"></script>
+</head>
+<body>
+<header><div class="brand"><b>B1</b> HOME</div><div class="tag" id="network">LOKAL</div><time id="clock"></time><button id="logout" hidden>Abmelden</button></header>
+<main id="main" hidden>
+<aside>
+  <h2>System</h2>
+  <ul id="status">
+    <li><i id="fast"></i>Kurzchat <small>LFM3 · CPU</small></li>
+    <li><i id="hermes"></i>Agent <small>Hermes</small></li>
+    <li><i id="quality"></i>Analyse <small id="engine">Qwen4 · Strata</small></li>
+    <li><i id="voice"></i>Sprache <small>Deutsch</small></li>
+  </ul>
+  <details open><summary>Einrichtung</summary><p id="step">Status wird geladen …</p>
+  <progress id="progress" max="1" value="0" hidden></progress><small id="storage"></small></details>
+  <details><summary>Audio</summary>
+  <label>Eingabe<select id="input"><option value="">Standardmikrofon</option></select></label>
+  <label>Ausgabe<select id="output"><option value="">Standardlautsprecher</option></select></label>
+  <label class="toggle"><input type="checkbox" id="wake">„Hey Jarvis“ aktivieren</label>
+  <label class="toggle"><input type="checkbox" id="speak">Antworten vorlesen</label>
+  <small>Nur im geöffneten Tab. Der Browser muss das Mikrofon freigeben.</small>
+  </details>
+  <details id="memory"><summary>Notizen und Erinnerungen</summary>
+    <form id="notes"><textarea placeholder="Neue Notiz" aria-label="Notiz" id="body" maxlength="1000" required></textarea>
+    <label>Optional erinnern am<input type="datetime-local" id="due"></label>
+    <button>Eintrag prüfen</button></form>
+    <small>Erinnerungen erscheinen bei geöffneter Oberfläche.</small><section id="entries"></section>
+  </details>
+</aside>
+<section id="chat">
+  <div class="bar"><h1>JARVIS</h1><button id="reset">＋ Neues Gespräch</button></div>
+  <div id="feed" role="log" aria-live="polite">
+    <section id="welcome"><div class="orb" aria-hidden="true"><canvas id="wave" width="360" height="160"></canvas></div>
+      <h3>Wobei kann ich helfen?</h3>
+      <div class="suggestions"><button data-text="/schnell Was fehlt noch beim Setup?">Setup prüfen</button><button data-text="/analyse Nutze b1_status und erkläre mir den letzten Prüfstand.">System analysieren</button></div>
+    </section>
+  </div>
+  <div id="alerts" role="alert"></div>
+  <div class="bar"><span id="listening">Mikrofon aus</span><button id="cancel" hidden>■ Abbrechen</button></div>
+  <form id="composer"><textarea id="question" rows="2" aria-label="Nachricht" placeholder="Schreib eine Nachricht …" maxlength="30000"></textarea>
+    <div class="bar">
+      <select id="mode" aria-label="Modellwahl"><option value="auto">Automatisch</option><option value="fast">Kurz · LFM3</option><option value="analysis">Analyse · Hermes</option></select>
+      <button id="mic" type="button" aria-pressed="false" title="Klicken zum Starten und Stoppen"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v5"/></svg><span>Sprechen</span></button>
+      <button id="send" class="primary" aria-label="Senden">Senden ↑</button>
+    </div>
+  </form>
+</section>
+</main>
+<section id="gate">
+  <form id="login"><div class="orb mini"></div><h1>JARVIS</h1><p>Lokale Anmeldung</p>
+    <label>Anmeldecode<input id="code" type="password" autocomplete="current-password" required></label>
+    <button class="primary">Verbinden →</button><small>Zeige den Code mit <code>./b1 login</code> im Terminal an.</small>
+    <p id="autherror" role="alert"></p>
+  </form>
+</section>
+<dialog id="confirm"><h2 id="confirmTitle"></h2><p id="preview"></p><form method="dialog" class="bar"><button value="no">Zurück</button><button value="yes" class="primary">Bestätigen</button></form></dialog>
+</body></html>

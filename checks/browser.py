@@ -1,0 +1,76 @@
+"""Exercise the browser UI with local endpoints only and a fake microphone."""
+import asyncio,sys,tempfile,os
+from pathlib import Path
+from unittest.mock import patch
+from aiohttp.test_utils import TestServer
+from aiohttp import web
+from playwright.async_api import async_playwright
+sys.path[:0]=['.','tests']
+from test_integration import Upstream,secret
+from app import router,web as ui,entry,voice
+
+async def main():
+    with patch.dict(os.environ, {'B1_PORT':'8787', 'B1_ENDPOINT_MODE':'local', 'B1_ALLOW_REMOTE':'false'}), tempfile.TemporaryDirectory() as d,patch.object(ui,'key',secret),patch.object(router,'key',secret),patch.object(voice,'key',secret):
+        class Fake:
+            def execute(self,op,b):
+                return {"text":"Hallo aus dem Mikrofon"} if op=="stt" else {"ok":True,"awake":False}
+        v=voice.Worker(Fake())
+        async with TestServer(Upstream().app()) as up,TestServer(v.app()) as speak:
+            engine=router.Router()
+            engine.fast_url=str(up.make_url('/fast/v1'))
+            engine.url=str(up.make_url('/strata/v1'))
+            async with TestServer(engine.app()) as chain:
+                ui.ROUTER=str(chain.make_url('/v1'))
+                ui.HERMES=str(up.make_url('/hermes'))
+                ui.VOICE=str(speak.make_url('/')).rstrip('/')
+                front=ui.Front(Path(d))
+                runner=web.AppRunner(front.app(),handler_cancellation=True)
+                await runner.setup()
+                location=d+'/b1.sock'
+                await web.UnixSite(runner,location).start()
+                old=asyncio.open_unix_connection
+                with patch('asyncio.open_unix_connection',lambda path:old(location)):
+                    async with await asyncio.start_server(entry.proxy,'127.0.0.1',0) as proxy:
+                        front.port=proxy.sockets[0].getsockname()[1]
+                        async with async_playwright() as pw:
+                            browser=await pw.chromium.launch(headless=True,executable_path=os.getenv('CHROMIUM'),
+                                    args=['--disable-dev-shm-usage','--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream','--disable-background-networking'])
+                            page=await browser.new_page(viewport={'width':1360,'height':865})
+                            page.set_default_timeout(5000)
+                            errors=[]
+                            page.on('pageerror',lambda e: errors.append(str(e)))
+                            page.on('console',lambda msg:print(msg.type,msg.text[:150]) if msg.type=='error' else None)
+                            await page.goto(f'http://127.0.0.1:{front.port}/')
+                            await page.wait_for_timeout(300)
+                            await page.fill('#code',secret("login"))
+                            await page.click('#login button')
+                            await page.wait_for_selector('#fast.live')
+                            await page.screenshot(path=d+'/desktop.png')
+                            await page.fill('#question','Hallo Welt')
+                            await page.click('#send')
+                            await page.get_by_text('Hallo B1',exact=True).first.wait_for()
+                            await page.select_option('#mode','analysis')
+                            await page.fill('#question','Prüfe die Konfiguration')
+                            await page.press('#question','Enter')
+                            await page.get_by_text('JARVIS · Hermes').wait_for()
+                            await page.click('#memory summary')
+                            await page.fill('#body','Lokale Notiz')
+                            await page.click('#notes button')
+                            await page.click('#confirm button.primary')
+                            await page.wait_for_selector('#entries button')
+                            await page.click('#reset')
+                            await page.click('#mic')
+                            await page.wait_for_selector('#mic[aria-pressed=true]')
+                            await asyncio.sleep(.8)
+                            await page.click('#mic')
+                            await page.get_by_text('Hallo aus dem Mikrofon',exact=True).first.wait_for()
+                            await page.set_viewport_size({'width':390,'height':840})
+                            await page.screenshot(path=d+'/mobile.png',full_page=True)
+                            assert await page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+                            await page.click('#logout')
+                            await page.wait_for_selector('#login')
+                            print("browser checks",errors)
+                            assert not errors
+                            await browser.close()
+                await runner.cleanup()
+asyncio.run(main())

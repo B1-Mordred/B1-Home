@@ -1,0 +1,25 @@
+# Loaded only via ./b1 remote-on. Never included by the normal installation.
+services:
+  adapter:
+    image: b1-home-web:1
+    user: "${B1_UID:-1000}:${B1_GID:-1000}"
+    command: [app.router]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: "on-failure:2"
+    networks: [brain, outbound]
+    environment:
+      B1_ROLE: adapter
+      B1_API_PROFILE: "${B1_API_PROFILE:-b1-hub}"
+      B1_ENDPOINT_MODE: remote
+      B1_ALLOW_REMOTE: "true"
+      B1_REMOTE_URL: "${B1_REMOTE_URL:?HTTPS endpoint required}"
+      B1_AGENT_MODEL: "${B1_AGENT_MODEL:-chat-quality}"
+      B1_TIMEOUT: "${B1_TIMEOUT:-300}"
+    volumes:
+      - ./.local/keys/link:/run/b1/link:ro
+      - ./.local/keys/remote-token:/run/b1/remote-token:ro
+      - ./.local/keys/ca.pem:/run/b1/ca.pem:ro
+networks:
+  outbound: {}

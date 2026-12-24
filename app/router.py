@@ -1,0 +1,211 @@
+"""B1's chat subset. The router never calls the agent, only inference engines."""
+import asyncio
+import json
+import os
+import re
+import ssl
+import time
+from urllib.parse import urlsplit
+
+import aiohttp
+from aiohttp import web
+
+from .common import (CHAT, AGENT, app_for, auth, authorized, events, fail, key, send,
+                     serve, sse_response)
+
+INTERFACE = {"b1_tools", "b1_tool_max_iterations", "runtime_policy", "reasoning"}
+SAFE_TOOL = re.compile(r"(?:mcp[_-]b1[_-]+)?b1_(?:status|help)\Z")
+
+
+def endpoint(value):
+    parsed = urlsplit(value)
+    if (parsed.scheme != "https" or not parsed.hostname or parsed.username is not None
+            or parsed.query or parsed.fragment or parsed.port == 0
+            or not re.fullmatch(r"https://[a-zA-Z0-9.\-]+(:[0-9]+)?(/[a-zA-Z0-9_.-]+)*/v1/?", value)
+            or ".." in value or "/./" in value):
+        raise ValueError("HTTPS-Basisadresse mit /v1 erforderlich")
+    return value.rstrip("/")
+
+
+def remote_enabled(env):
+    mode = env.get("B1_ENDPOINT_MODE", "local")
+    allowed = env.get("B1_ALLOW_REMOTE", "false")
+    if mode == "local" and allowed == "false":
+        return False
+    if mode != "remote" or allowed != "true":
+        raise ValueError("Remote-Modus braucht eine getrennte Freigabe")
+    return True
+
+
+def translate(payload, model, hub=False):
+    data = {k: v for k, v in payload.items() if k not in INTERFACE}
+    data["model"] = model
+    if hub:
+        data["b1_tools"] = []
+    return data
+
+
+def tool_ok(item):
+    return isinstance(item, dict) and bool(SAFE_TOOL.fullmatch(item.get("function", {}).get("name", "")))
+
+
+class Router:
+    def __init__(self, adapter=False):
+        self.adapter = adapter
+        self.remote = remote_enabled(os.environ)
+        self.profile = os.getenv("B1_API_PROFILE", "b1-hub")
+        if self.profile not in ("openai", "b1-hub"):
+            raise ValueError("Unbekanntes API-Profil")
+        self.clients = {}
+        self.ssl = None
+        self.remote_model = os.getenv("B1_AGENT_MODEL", AGENT)
+        self.alias = os.getenv("B1_CHAT_MODEL", CHAT)
+        self.quality = AGENT if self.remote else self.remote_model
+        if not all(re.fullmatch(r"[a-zA-Z][a-zA-Z0-9._+-]{0,127}", a)
+                   for a in (self.alias, self.quality)) or self.alias == self.quality:
+            raise ValueError("Ungültige Modellaliase")
+        if adapter:
+            if not self.remote:
+                raise ValueError("Adapter ist nicht freigegeben")
+            self.clients = {"adapter": key("link")}
+            self.quality = AGENT
+            self.url = endpoint(os.environ["B1_REMOTE_URL"])
+            self.token = key("remote-token")
+            self.ssl = ssl.create_default_context()
+            if os.path.isfile("/run/b1/ca.pem") and os.path.getsize("/run/b1/ca.pem"):
+                self.ssl.load_verify_locations("/run/b1/ca.pem")
+        else:
+            self.clients = {"web": key("router-ui"), "hermes": key("router-agent")}
+            self.fast_url = "http://fast:8080/v1"
+            self.fast_key = key(os.getenv("B1_FAST_KEY", "/cpu/fast"))
+            self.url = "http://adapter:8080/v1" if self.remote else "http://strata:8080/v1"
+            self.token = key("link" if self.remote else "strata")
+        self.tool_returns = 0
+        self.timeout = int(os.getenv("B1_TIMEOUT", "300"))
+        self.slot = asyncio.Lock()
+
+    async def discover(self, light):
+        url, token = (self.fast_url, self.fast_key) if light else (self.url, self.token)
+        async with self.http.get(url + "/models", headers=auth(token), ssl=self.ssl,
+                                 allow_redirects=False, timeout=4) as response:
+            if response.status != 200:
+                raise OSError("Model catalog unavailable")
+            rows = (await response.json(content_type=None))["data"]
+            choices = {item["id"]: item for item in rows}
+            expected = (CHAT if light else self.remote_model if self.adapter
+                        else AGENT if self.remote else os.getenv("B1_STRATA_ID", ""))
+            if not expected and len(choices) == 1:
+                expected = next(iter(choices))
+            if expected not in choices:
+                raise OSError("Missing or ambiguous model")
+            row = choices[expected]
+            cap = row.get("context_length") or row.get("max_model_len") or row.get("n_ctx")
+            if not light and cap and int(cap) < 64000:
+                raise OSError("Agent context too small")
+            return url, token, expected, cap
+
+    async def available(self, light):
+        try:
+            return await self.discover(light)
+        except (aiohttp.ClientError, TimeoutError, OSError, ValueError, KeyError, TypeError):
+            return None
+
+    async def models(self, request):
+        if not any(authorized(request, v) for v in self.clients.values()):
+            return fail(401, "Zugang fehlt.")
+        flags = [False] if self.adapter else [True, False]
+        results = await asyncio.gather(*(self.available(i) for i in flags))
+        rows = []
+        for light, result in zip(flags, results):
+            if result:
+                row = {"id": self.alias if light else self.quality, "object": "model",
+                       "owned_by": "b1-home", "created": 0}
+                if result[3]:
+                    row["context_length"] = result[3]
+                rows.append(row)
+        return web.json_response({"object": "list", "data": rows})
+
+    async def chat(self, request):
+        role = next((name for name, value in self.clients.items() if authorized(request, value)), None)
+        if not role:
+            return fail(401, "Zugang fehlt.")
+        payload = await request.json()
+        if not isinstance(payload, dict) or not isinstance(payload.get("messages"), list) or not payload["messages"]:
+            return fail(422, "Nachrichten fehlen.")
+        alias = payload.get("model", self.alias)
+        if alias not in (self.alias, self.quality):
+            return fail(404, "Modellalias fehlt.")
+        light = alias == self.alias
+        if light != (role == "web"):
+            return fail(403, "Modell für diesen Client gesperrt.")
+        if payload.get("b1_tools") or payload.get("runtime_policy", "any") != "any":
+            return fail(422, "Serverwerkzeuge und fremde Laufzeitvorgaben sind gesperrt.")
+        if payload.get("tools"):
+            if light:
+                return fail(403, "Basischat hat keine Werkzeuge.")
+            # Even extra tools supplied by a newer agent are never offered to inference.
+            payload["tools"] = [t for t in payload["tools"] if tool_ok(t)]
+            if not payload["tools"]:
+                payload.pop("tools")
+                payload.pop("tool_choice", None)
+        if isinstance(payload.get("tool_choice"), dict) and not tool_ok(payload["tool_choice"]):
+            return fail(403, "Werkzeug nicht freigegeben.")
+        if not light and self.slot.locked():
+            return fail(429, "Analyse läuft bereits.")
+        if not light:
+            await self.slot.acquire()
+        try:
+            result = await self.available(light)
+            if not result:
+                return fail(503, "Angefordertes Modell nicht bereit.")
+            url, token, model, _ = result
+            if role == "hermes" and payload["messages"][-1].get("role") == "tool":
+                self.tool_returns += 1
+            data = translate(payload, model, self.adapter and self.profile == "b1-hub")
+            async with self.http.post(url + "/chat/completions", headers=auth(token), json=data,
+                                      ssl=self.ssl, allow_redirects=False, timeout=self.timeout) as src:
+                if src.status != 200:
+                    return fail(src.status if 400 <= src.status < 600 else 502, "Inferenz abgewiesen.")
+                if not data.get("stream"):
+                    body = await src.json(content_type=None)
+                    body["model"] = alias
+                    return web.json_response(body)
+                if src.content_type != "text/event-stream":
+                    return fail(502, "SSE fehlt.")
+                out = sse_response()
+                await out.prepare(request)
+                try:
+                    async for raw in events(src.content):
+                        if raw == b"[DONE]":
+                            await send(out, raw)
+                            return out
+                        packet = json.loads(raw)
+                        if "error" in packet:
+                            break
+                        packet["model"] = alias
+                        await send(out, packet)
+                except (ValueError, aiohttp.ClientError, TimeoutError):
+                    pass
+                await send(out, {"error": {"message": "Stream abgebrochen."}})
+                await send(out, b"[DONE]")
+                return out
+        finally:
+            if not light:
+                self.slot.release()
+
+    def app(self):
+        app = app_for(self)
+        app.router.add_get("/v1/models", self.models)
+        app.router.add_post("/v1/chat/completions", self.chat)
+        app.router.add_get("/health", self.health)
+        return app
+
+    async def health(self, request):
+        status = {"ok": True, "remote": self.remote}
+        if "hermes" in self.clients and authorized(request, self.clients["hermes"]):
+            status["tool_returns"] = self.tool_returns
+        return web.json_response(status)
+
+
+if __name__ == "__main__":
+    serve(Router(os.getenv("B1_ROLE") == "adapter").app(), 8080)

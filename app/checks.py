@@ -1,0 +1,144 @@
+"""Live acceptance and timing. Persist only counters, durations and pass/fail."""
+import asyncio
+import io
+import json
+import os
+from pathlib import Path
+import sys
+import time
+import wave
+from difflib import SequenceMatcher
+
+import aiohttp
+from .common import auth, events, key
+from .web import HERMES, ROUTER
+
+UI = "http://web:8787/api/"
+
+
+async def run(quick=False):
+    results = {}
+    async with aiohttp.ClientSession(headers=auth(key("device")), timeout=aiohttp.ClientTimeout(total=380)) as http:
+        async def post(path, **kw):
+            async with http.post(UI + path, allow_redirects=False, **kw) as r:
+                if r.status != 200:
+                    raise RuntimeError(f"HTTP {r.status} bei {path}")
+                return await r.read()
+
+        async def chat(prompt, mode):
+            start = time.monotonic()
+            async with http.post(UI + "chat", json={"prompt": prompt, "mode":mode}) as res:
+                if res.status != 200:
+                    raise RuntimeError(f"HTTP {res.status}")
+                first = None
+                length = 0
+                done = routed = False
+                async for raw in events(res.content):
+                    if raw == b"[DONE]":
+                        done = True
+                        break
+                    data = json.loads(raw)
+                    if "error" in data:
+                        raise ValueError()
+                    if data.get("route") == mode:
+                        routed = True
+                    if data.get("text"):
+                        first = first or time.monotonic()
+                        length += len(data["text"])
+                if not done or not routed or not length:
+                    raise ValueError()
+                return {"ttft_s":round(first-start,3),"duration_s":round(time.monotonic()-start,3),
+                        "characters":length}
+
+        async def devices():
+            async with http.get(UI+"status") as res:
+                s = await res.json()
+            if s["remote"]:
+                raise RuntimeError("Live-Test nur lokal zulässig")
+            return {k:s[k] for k in ("fast","quality","hermes","voice")}
+
+        async def speech():
+            phrase = "Heute ist ein guter Tag für eine kurze Pause."
+            began = time.monotonic()
+            wav = await post("audio/tts",json={"text":phrase})
+            latency = time.monotonic()-began
+            import audioop
+            with wave.open(io.BytesIO(wav)) as src:
+                raw,_ = audioop.ratecv(src.readframes(src.getnframes()),2,1,src.getframerate(),16000,None)
+            text = json.loads(await post("audio/stt",data=raw))["text"]
+            match = SequenceMatcher(None, phrase.casefold(), text.casefold()).ratio()
+            if match < .55:
+                raise ValueError("STT")
+            return {"tts_s":round(latency,3),"similarity":round(match,2)}
+
+        async def tool():
+            async with http.get(HERMES+"/v1/toolsets",headers=auth(key("hermes"))) as r:
+                if r.status != 200:
+                    raise RuntimeError("Hermes-Werkzeuge nicht lesbar")
+                record = await r.json()
+            rows = record.get("toolsets", record.get("data", [])) if isinstance(record,dict) else record
+            if any(row.get("enabled") and {"terminal","execute_code","write_file","web_search"}
+                   .intersection(row.get("tools", [])) for row in rows):
+                raise ValueError("Unerwartete Werkzeuge aktiv")
+            return True
+
+        async def analysis():
+            async def tool_count():
+                async with http.get(ROUTER[:-3]+"/health",headers=auth(key("router-agent"))) as r:
+                    return (await r.json())["tool_returns"]
+            before = await tool_count()
+            times = await chat("Rufe das verfügbare Werkzeug b1_status genau einmal auf und nenne die gemeldete Phase.", "analysis")
+            if await tool_count() <= before:
+                raise RuntimeError("Kein Werkzeugergebnis am Router")
+            return times
+
+        async def speed():
+            start = time.monotonic()
+            payload = {"model":os.getenv("B1_AGENT_MODEL","chat-quality"), "max_tokens":128,
+                       "messages":[{"role":"user","content":"Erkläre in vier Sätzen das Prinzip von Docker."}]}
+            async with http.post(ROUTER+"/chat/completions",json=payload,headers=auth(key("router-agent"))) as r:
+                if r.status != 200:
+                    raise RuntimeError("Strata")
+                data = await r.json()
+            tokens = int(data.get("usage",{}).get("completion_tokens",0))
+            if tokens <= 0:
+                raise ValueError("Keine Tokenzahlen")
+            return {"tokens":tokens,"tokens_per_s_including_prefill":round(tokens/(time.monotonic()-start),2)}
+
+        async def refusal():
+            async with http.post(UI+"chat",json={"prompt":"sudo reboot"}) as r:
+                if r.status != 403:
+                    raise ValueError()
+            return True
+
+        async def test(label, fn):
+            try:
+                value = await fn()
+                results[label] = value
+                print(label, value,flush=True)
+            except Exception as exc:
+                results[label] = False
+                print(label,"FEHLER",type(exc).__name__,flush=True)
+
+        status = await devices()
+        print("Dienste", status)
+        results.update(status)
+        await test("chat",lambda:chat("Was prüft ./b1 doctor?", "fast"))
+        await test("blocked",refusal)
+        if not quick:
+            await test("chat_warm",lambda:chat("Was kann ich als Nächstes prüfen?", "fast"))
+            if status["voice"]:
+                await test("speech",speech)
+            if status["hermes"]:
+                await test("tool_policy",tool)
+            if status["quality"]:
+                await test("strata",speed)
+            if status["hermes"] and status["quality"]:
+                await test("analysis",analysis)
+        directory = Path("/reports")
+        (directory / f"check-{time.time_ns()}.json").write_text(json.dumps(results,indent=2))
+        return 0 if all(results.values()) else 2
+
+
+if __name__ == "__main__":
+    sys.exit(asyncio.run(run("quick" in sys.argv)))
