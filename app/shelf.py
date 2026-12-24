@@ -1,9 +1,7 @@
 """Local evidence with per-project FTS, vectors and a source-backed relationship graph."""
 import asyncio
-import json
 import re
 import secrets
-import time
 import aiohttp
 import numpy as np
 from . import knowledge, memory, skills
@@ -179,6 +177,13 @@ class Shelf:
                         return out
             keys=neighbors
         return out
+
+    def relevant(self,p,term):
+        # Automatic look-up requires clear lexical evidence; explicit /wissen also uses vectors.
+        words={w for w in skills.tokens(term) if len(w)>=4}
+        if not words:
+            return False
+        return any(words.intersection(skills.tokens(row["body"])) for row in self.find(p,term,None,3))
 
     def find(self,p,term,vector=None,count=5):
         words=skills.tokens(term)[:20] or re.findall(r"\w+",term.casefold())[:8]

@@ -180,9 +180,11 @@ async def apply(db,p,ident,text):
     row=get(db,p,ident)
     if row["status"]!="aktiv":
         raise ValueError()
+    spec=json.loads(row["spec"])
+    reference(spec,text)  # Reject out-of-range input without penalizing a version.
     start=time.monotonic()
     try:
-        result=await run(json.loads(row["spec"]),text)
+        result=await run(spec,text)
     except ValueError:
         with db:
             db.execute("UPDATE programs SET failures=failures+1 WHERE id=?",(ident,))

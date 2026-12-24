@@ -6,7 +6,6 @@ import time
 import aiohttp
 from . import knowledge, memory, programs
 from .dialogue import Visible, route
-from .common import auth
 
 
 TABLES="""

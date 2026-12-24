@@ -1,7 +1,6 @@
 """Owner boundary for project tools. No model or document can call this dispatcher."""
 import asyncio
 import base64
-import contextlib
 import difflib
 import json
 import os
@@ -98,7 +97,7 @@ class Desk:
         while True:
             await asyncio.sleep(3)
             try:
-                if time.monotonic()>tick:
+                if time.monotonic()>tick and Path("/studio/app.sock").is_socket():
                     tick=time.monotonic()+35
                     for p, in self.db.execute("SELECT project FROM shelves").fetchall():
                         try:
@@ -130,6 +129,9 @@ class Desk:
         while True:
             await asyncio.sleep(4)
             try:
+                for current in tuple(self.front.sessions.values()):
+                    if current.get("deskPending") and current["deskPending"][2]<time.monotonic():
+                        current.pop("deskPending",None)
                 for p,ident in tuple(self.last_state):
                     if p in self.plan.executing:
                         continue
@@ -237,6 +239,10 @@ class Desk:
         self.last_state.add((p,ident))
         return {"id":ident,"text":f"Auftrag {ident} läuft. Details unter Arbeit → Aufträge."}
 
+    async def answer(self,req,p,text):
+        result=await self.plan.ask(p,text)
+        return await self.send_result(req,{"text":result["answer"],"refs":result["refs"]})
+
     async def command(self,req,session,match,source):
         if session["private"] or (source!="typed" and not (source=="voice" and session["voiceMemory"])):
             return fail(403,"Projektfunktion nur für freigegebene Eingaben verfügbar.")
@@ -266,8 +272,10 @@ class Desk:
             await programs.test(self.db,p,ident)
             data={"text":"Entwurf geprüft. Vor dem Einsatz unter Arbeit → Python-Skills freigeben."}
         else:
-            result=await self.plan.ask(p,text)
-            data={"text":result["answer"],"refs":result["refs"]}
+            return await self.answer(req,p,text)
+        return await self.send_result(req,data)
+
+    async def send_result(self,req,data):
         out=sse_response()
         await out.prepare(req)
         await send(out,{"route":"desk"})
@@ -280,7 +288,17 @@ class Desk:
         ident=data.get("id")
         detail=""
         payload={"id":ident}
-        if action in ("write","patch","publish"):
+        if action=="import":
+            name=cap(data["path"],120)
+            if (not self.writes or "/" in name or workspace.check(name) not in
+                    (".pdf",".docx",".xlsx",".txt",".md",".csv",".rst",".json")):
+                raise ValueError()
+            blob=base64.b64decode(data["data"],validate=True)
+            if not 0<len(blob)<=workspace.LIMIT or self.files.current(p,name) is not None:
+                raise ValueError()
+            payload={"path":name,"blob":blob}
+            detail=f"Neue Datei im Projektordner ablegen · {name} · {len(blob)} Byte\nSHA-256 {workspace.digest(blob)}"
+        elif action in ("write","patch","publish"):
             name=cap(data["path"],400)
             body=data["body"]
             if not isinstance(body,str) or not 1<=len(body.encode())<=128000 or "\0" in body:
@@ -371,7 +389,10 @@ class Desk:
         _,_,_,action,a,_=saved
         ident=a.get("id")
         result={"text":"Erledigt."}
-        if action in ("write","patch"):
+        if action=="import":
+            sha=self.files.upload(p,a["path"],a["blob"])
+            result={"text":"Datei importiert. Für die Suche den Ordner freigeben.","hash":sha}
+        elif action in ("write","patch"):
             sha=self.files.write(p,a["path"],a["body"],a["expected"])
             result={"text":"Gespeichert und geprüft · "+a["path"],"hash":sha}
         elif action=="publish":
@@ -386,6 +407,9 @@ class Desk:
                     self.db.execute("DELETE FROM docs WHERE project=? AND state<>'bereit' AND stamp<>'note'",(p,))
             result={"text":"Ordner freigegeben. Der Index wird im Hintergrund aktualisiert."}
         elif action=="disable":
+            for other in self.front.sessions.values():
+                if other["project"]==p:
+                    other.pop("autoDocs",None)
             with self.db:
                 self.db.execute("DELETE FROM shelves WHERE project=?",(p,))
                 self.db.execute("DELETE FROM docs WHERE project=? AND stamp<>'note'",(p,))
@@ -399,6 +423,8 @@ class Desk:
         elif action in PROGRAM_ACTIONS:
             if programs.get(self.db,p,ident)["status"]!=a["status"]:
                 raise ValueError()
+            if action=="activate":
+                await programs.test(self.db,p,ident)
             programs.change(self.db,p,ident,action)
         elif action=="timer":
             self.schedule.add(p,a)
@@ -430,6 +456,14 @@ class Desk:
         ident=a.get("id")
         if op=="confirm":
             return await self.confirm(p,s,a)
+        if op=="discard":
+            s.pop("deskPending",None)
+            return {"text":"Verworfen."}
+        if op=="autoDocs":
+            if type(a["enabled"]) is not bool:
+                raise ValueError()
+            s["autoDocs"]=a["enabled"]
+            return {"text":"Suchoption für das aktuelle Gespräch aktualisiert."}
         if op=="scan":
             return {"changes":await self.scan(p,25)}
         if op=="find":
@@ -494,8 +528,10 @@ class Desk:
             return fail(403,"Im privaten oder externen Modus gesperrt.")
         p=s["project"]
         if req.method=="GET":
-            return web.json_response(self.state(p))
-        data=await req.json()
+            return web.json_response(dict(self.state(p),autoDocs=bool(s.get("autoDocs"))))
+        data=await req.clone(client_max_size=12*1024*1024).json()
+        if not isinstance(data,dict):
+            raise ValueError()
         if data.get("project")!=p or s["busy"]:
             return fail(409,"Projekt prüfen oder laufende Anfrage beenden.")
         if data.get("action")=="confirm" and p in self.issuing:

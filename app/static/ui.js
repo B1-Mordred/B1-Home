@@ -101,7 +101,7 @@ async function submit(text,source="typed"){
   try {
     const res=await api("chat",{prompt:text.trim(),mode:$("mode").value,source},req.signal);
     const reader=res.body.pipeThrough(new TextDecoderStream()).getReader();
-    let buffer="",speech="",end=false;
+    let buffer="",speech="",end=false,readOut=true;
     while(true){
       const chunk=await reader.read();if(chunk.done)break;
       buffer+=chunk.value;const records=buffer.split("\n\n");buffer=records.pop();
@@ -110,6 +110,7 @@ async function submit(text,source="typed"){
         if(row==="data: [DONE]"){end=true;continue;}
         const obj=JSON.parse(row.slice(6));
         if(obj.error)throw new Error(obj.error);
+        if(obj.route==="desk")readOut=false;
         if(obj.route)tag.textContent=({fast:"JARVIS · LFM3",analysis:"JARVIS · Hermes",web:"Web · Quellen",desk:"JARVIS · Projekt"})[obj.route];
         if(obj.memory)feedbackBox(p.parentNode,obj.memory);
         if(obj.refs)window.showEvidence?.(p.parentNode,obj.refs);
@@ -130,7 +131,9 @@ async function submit(text,source="typed"){
           p.parentNode.append(list);$("feed").scrollTop=$("feed").scrollHeight;
         }
         if(obj.text){
-          p.textContent+=obj.text;$("feed").scrollTop=$("feed").scrollHeight;speech+=obj.text;
+          p.textContent+=obj.text;$("feed").scrollTop=$("feed").scrollHeight;
+          if(!readOut)continue;
+          speech+=obj.text;
           const match=speech.match(/^([\s\S]*?[.!?])\s+/);
           if(match && !speech.includes("\x60\x60\x60")){say(match[1]);speech=speech.slice(match[0].length);}
         }

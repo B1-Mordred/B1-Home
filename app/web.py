@@ -189,16 +189,21 @@ class Front:
             return fail(409, "Eine Antwort ist bereits unterwegs.")
         session["busy"] = True
         try:
-            if mode == "web":
+            match=desk.COMMANDS.fullmatch(prompt)
+            if mode == "web" and not match:
                 return await self.research(req, text)
             source=data.get("source","typed")
             if source not in ("typed","voice","paste"):
                 return fail(422,"Unbekannte Quelle.")
-            match=desk.COMMANDS.fullmatch(prompt) if mode!="web" else None
             if match:
                 if not self.desk or req[SID]=="device":
                     return fail(403,"Projektfunktion gesperrt.")
                 return await self.desk.command(req,session,match,source)
+            if (self.desk and mode=="fast" and data.get("mode","auto")=="auto" and prompt==text
+                    and req[SID]!="device" and not session["private"] and session.get("autoDocs")
+                    and (source=="typed" or source=="voice" and session["voiceMemory"])
+                    and memory.safe(text,900) and self.desk.shelf.relevant(session["project"],text)):
+                return await self.desk.answer(req,session["project"],text)
             enabled=self.mind.begin(session,req[SID]=="device",source,text)
             recalled,skill=await self.mind.prepare(session,text) if enabled else ([],None)
             start=time.monotonic()

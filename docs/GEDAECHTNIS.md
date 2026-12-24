@@ -26,9 +26,9 @@ Die automatische Erkennung nutzt Sprachmuster und kann Angaben übersehen oder f
 
 JARVIS übernimmt höchstens fünf passende frühere Angaben oder Eingaben für eine Frage. Sie sind als unverbindliche Daten gekennzeichnet. Die aktuelle Frage hat Vorrang. Kurzchat und Analyse erhalten zusammen mit der Kurzfassung maximal 1.500 bzw. 4.800 Byte Zusatzkontext aus dieser Auswahl. Beim Wechsel zu einem ausgeschlossenen Eingabekanal oder zurück wird der aktive Dialogkontext zurückgesetzt. Die eigene dauerhafte Profil- und Gedächtnisfunktion von Hermes bleibt deaktiviert.
 
-## Wie ein Skill entsteht
+## Wie ein beratender Skill entsteht
 
-Ein Skill ist eine wiederverwendbare Folge geprüfter Arbeitsschritte. Mögliche Aufgaben sind Vergleich, Fehlersuche, Berechnung, Planung, Prüfung, Erklärung und Analyse. Die Auswahl verlangt eine passende Aufgabenart und gemeinsame Themenwörter im aktuellen Projekt.
+Der [Arbeitsbereich](ARBEITSBEREICH.md) bietet zusätzlich ausführbare Python-Skills mit separater Berechtigungsprüfung. Ein beratender Skill ist eine wiederverwendbare Folge geprüfter Arbeitsschritte. Mögliche Aufgaben sind Vergleich, Fehlersuche, Berechnung, Planung, Prüfung, Erklärung und Analyse. Die Auswahl verlangt eine passende Aufgabenart und gemeinsame Themenwörter im aktuellen Projekt.
 
 1. JARVIS erfasst bei geeigneten Aufgaben die geforderten und die erkennbaren Schritte. „Hilfreich“ und „Verbessern“ haben Vorrang vor der automatischen Formprüfung. „Erfahrungen und Fehler“ zeigt die letzten problematischen Versuche.
 2. Im Leerlauf ergänzt das lokale LFM3 die Auswertung erfolgreicher Beispiele. Die Ausgabe ist auf maximal fünf bekannte Schrittkennungen beschränkt. Ein neuer Dialog kann diese Auswertung abbrechen. Bei Ausfall greift die regelbasierte Auswertung. Ein leerer oder fehlgeschlagener Aufruf erzeugt für sich allein keinen Skill.
@@ -45,7 +45,7 @@ Die [Liste zulässiger Schritte](../app/skills.py) ist Bestandteil des Programms
 - **Websuche** bleibt lesend und getrennt. Weder Suchtext noch Treffer werden im Gedächtnis abgelegt. Der Leser bekommt keinen Verlauf und keine Skills. Auch im privaten Gespräch geht eine ausdrücklich ausgelöste Suche an den gewählten Suchdienst. Bei aktivierter externer Analyse bleibt der lokale Gedächtniszugriff für den gesamten Webchat aus.
 - **Schutz vor Manipulation** beruht vor allem auf der Trennung der Dienste und den festen Rechten. Filter verwerfen zusätzlich erkennbare Geheimnisse, Befehle und verdächtige Inhalte. Sie erfassen nicht alles. Abgetippte Fremdinhalte und manipulierte Browseranfragen können wie eigene Eingaben wirken. Keine Zugangsdaten eingeben.
 - **Speicherort** ist `.local/state/memory.sqlite`. Die Datenbank und lokale Sicherungen sind unverschlüsselt. Schütze Gerät, Konto, Docker-Zugang und Sicherungen. Für sensible Inhalte vor der ersten Nachricht „Privates Gespräch“ einschalten.
-- **Löschen** einzelner Angaben entfernt auch Archivbeiträge mit demselben wörtlichen Zitat. Umformulierungen oder bereits gelernte Abläufe können erhalten bleiben. „Projektgedächtnis löschen“ entfernt die Angaben, Gesprächseinträge, Lernbeispiele und Skills des aktiven Projekts nach Bestätigung. Separate Notizen, Erinnerungen mit Termin und bestehende Sicherungen bleiben erhalten. Die Löschung ist keine garantierte physische Datenträgerbereinigung.
+- **Löschen** einzelner Angaben entfernt auch Archivbeiträge mit demselben wörtlichen Zitat. Umformulierungen oder bereits gelernte Abläufe können erhalten bleiben. „Projektgedächtnis löschen“ entfernt die Angaben, Gesprächseinträge, Lernbeispiele und Skills des aktiven Projekts nach Bestätigung. Die Freigabe des Projektordners, der Dokumentenindex, Aufträge, Zeitpläne und Hinweise entfallen ebenfalls. Die Dateien im Projektordner bleiben erhalten. Separate Notizen, Erinnerungen mit Termin und bestehende Sicherungen bleiben erhalten. Die Löschung ist keine garantierte physische Datenträgerbereinigung.
 
 ## Konfiguration und Überprüfung
 

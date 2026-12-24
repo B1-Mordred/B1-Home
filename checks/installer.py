@@ -14,6 +14,7 @@ class Installer(unittest.TestCase):
         self.root = Path(temp.name)
         for f in ("b1",".env.example"):
             shutil.copyfile(f,self.root/f)
+        (self.root/"b1").chmod(0o700)
         self.trace=self.root/"trace"
         self.env={"TRACE":str(self.trace),"PATH":str(self.root)+":/usr/bin:/bin"}
         self.exe("docker", '''#!/bin/sh
@@ -95,6 +96,32 @@ case "$*" in *driver_version*) echo 580.22.1;; *) echo 6144;; esac
         self.assertNotIn("fetch embeddings",log)
         self.assertNotIn("--wait-timeout 90 skill-lab",log)
         self.assertNotIn("app.memorycheck",self.invoke("memory-check",False))
+
+    def test_desk_profiles_and_local_checks(self):
+        log=self.invoke("install")
+        self.assertIn("build studio",log)
+        self.assertIn("--wait-timeout 100 studio",log)
+        self.assertIn("stop forge",log)
+        self.assertIn("exec -T web python -m app.workcheck",self.invoke("work-check"))
+        self.env["B1_WORKBENCH_ENABLED"]="false"
+        log=self.invoke("start")
+        self.assertIn("stop studio",log)
+        self.assertNotIn("--wait-timeout 100 studio",log)
+        self.invoke("work-check",False)
+
+    def test_explicit_github_lease_and_offline(self):
+        self.invoke("install")
+        settings=self.root/".env"
+        settings.write_text("B1_GITHUB_REPO=example/demo\nB1_GITHUB_BRANCH=main\n")
+        self.assertNotIn("--wait-timeout 70 forge",self.invoke("start"))
+        self.trace.write_text("")
+        r=subprocess.run(["/bin/sh","b1","github-on"],cwd=self.root,env=self.env,input=b"FREIGEBEN\n",capture_output=True)
+        self.assertEqual(r.returncode,0,r.stderr.decode())
+        self.assertIn("--wait-timeout 70 forge",self.trace.read_text())
+        self.assertNotIn("--wait-timeout 70 forge",self.invoke("offline-import"))
+        settings.write_text("B1_GITHUB_REPO=example/changed\n")
+        self.assertNotIn("--wait-timeout 70 forge",self.invoke("start"))
+        self.assertIn("stop forge",self.invoke("github-off"))
 
     def test_isolated_search_disabled(self):
         self.env["B1_WEB_ENABLED"]="false"

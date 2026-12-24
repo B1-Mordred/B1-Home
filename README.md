@@ -40,6 +40,7 @@ Für Qwen4 fallen rund 37,3 GB Downloads plus Aufbereitung an. Für eine Erstins
 | „Suche im Web nach Polarlichtern“, „Recherchiere …“ oder `/web …` | Getrennter Dienst sucht und liest bis zu drei öffentliche Treffer ohne Rückfrage. Er zeigt Textauszüge und verlinkte Quellen |
 | „Sprechen“ | Erster Klick startet die Aufnahme, zweiter Klick übergibt sie zur lokalen Erkennung |
 | „Hey Jarvis“ | In den Audioeinstellungen aktivieren und das Mikrofon freigeben. Nach dem Aktivierungswort kurz pausieren und sprechen |
+| [„Arbeit“](docs/ARBEITSBEREICH.md) | Projektquellen, Aufträge, Werkzeuge, ausführbare Python-Skills und Automatik |
 | [„Gedächtnis & Skills“](docs/GEDAECHTNIS.md) | Projekt wählen, privat sprechen, frühere Gespräche und Fakten suchen, gelernte Abläufe anzeigen, pausieren oder zurücksetzen |
 | „Notizen und Erinnerungen“ | Schreiben und Löschen erfordern eine Bestätigung in der Oberfläche. Erinnerungen erscheinen im geöffneten Tab |
 
@@ -47,13 +48,29 @@ Im Modus **Automatisch** lösen ausdrückliche Suchaufträge die Webrecherche au
 
 Audio verwendet openWakeWord, faster-whisper Small mit deutscher Erkennung und Piper mit der Stimme Thorsten. Das Mikrofon bleibt anfangs aus. Browser können Hintergrundtabs pausieren. Während der Wiedergabe pausiert die Erkennung. `./b1 listener-on` startet bei Bedarf den separaten Linux-ALSA-Container mit Zugriff auf die gewählten ALSA-Steuer- und PCM-Geräte, `./b1 listener-off` beendet ihn. Prüfe zuvor die Geräte in `.env`. Browser und Hintergrunddienst sollten nicht gleichzeitig aufnehmen. Aufgezeichnete Sprache wird nicht als Datei gespeichert.
 
+## Lokaler Arbeitsbereich
+
+Öffne nach der Anmeldung **Arbeit**. Das [Handbuch mit Beispielauftrag](docs/ARBEITSBEREICH.md) zeigt den vollständigen Ablauf vom ersten Dokument bis zum geprüften Ergebnis.
+
+| Bereich | Beispiel |
+| --- | --- |
+| Wissen | Projektordner freigeben, PDF, DOCX oder XLSX importieren und mit `/wissen Was enthält Orion?` nach Belegen fragen. Die Suche kombiniert Text, Vektoren und einen Beziehungsgraphen. |
+| Aufträge | `/auftrag Vergleiche die Varianten und erstelle dann eine Prüfliste`. In der Auftragsmaske sind zusätzlich Datenquelle, Verarbeitungsschritte und Pflichtbegriffe wählbar. |
+| Werkzeuge | Text bearbeiten, Dateien nach Vorschau speichern, Anwendungen und einen isolierten HTML-Leser nutzen oder einen lokalen Git-Patch erstellen. |
+| Python-Skills | `/werkzeug Entferne Duplikate und sortiere die Zeilen`. Den getesteten Entwurf prüfen und ausdrücklich zur Verwendung freigeben. |
+| Automatik | Eine Projektanalyse bei Dateiänderungen starten, wiederkehrende Aufgaben einrichten oder den Text eines einmalig freigegebenen Bildschirmbildes auswerten. |
+
+Der Arbeitsordner liegt unter `.local/workspace/<Projekt>/`. Nur freigegebene Ordner werden indexiert. Notizen lassen sich einzeln einbeziehen. Die Werkzeuge arbeiten innerhalb von Docker. Es gibt keinen universellen Shell-Zugang oder Zugriff auf persönliche Browserprofile. Der optionale GitHub-Adapter bleibt bis zur gesonderten Freigabe ausgeschaltet. Der Arbeitsbereich funktioniert vollständig lokal.
+
+Bei einem Update zuerst `./b1 backup` ausführen. Nach Aktualisierung des Checkouts sind `./b1 install` und `./b1 work-check` erforderlich. Das zusätzliche Image `b1-home-studio:1` enthält Chromium, Poppler, Pandoc und Tesseract.
+
 ## Gedächtnis und Lernen
 
 **Das lokale Gedächtnis ist beim ersten Start aktiv.** Die angemeldete Oberfläche speichert geeignete getippte Fragen und Antwortauszüge standardmäßig 90 Tage. Fakten, Präferenzen, Entscheidungen und Skills bleiben bis zur Änderung oder Löschung. Die Datenbank und Sicherungen auf B1 sind unverschlüsselt. Wähle vor einer vertraulichen Frage „Privates Gespräch“ oder schalte den Langzeitspeicher in `.env` mit `B1_MEMORY_ENABLED=false` ab. Für Spracheingaben im Browser ist eine gesonderte Freigabe nötig.
 
-Kurzchat und Analyse teilen sich den Projektkontext. Die Suche kombiniert SQLite-Volltextsuche und mehrsprachige Vektoren auf der CPU. Bei geeigneten Aufgaben lernt JARVIS im Leerlauf neue Abläufe. Über „Hilfreich“ und „Verbessern“ gibst du Rückmeldung. Nur geprüfte Folgen fest vorgegebener Schritte können aktiv werden. Sie verleihen keine zusätzlichen Rechte. Die [Anleitung mit Beispiel, Grenzen und Datenschutz](docs/GEDAECHTNIS.md) beschreibt Rücknahmen, Aufbewahrung und Löschung.
+Kurzchat und Analyse teilen sich den Projektkontext. Die Suche kombiniert SQLite-Volltextsuche und mehrsprachige Vektoren auf der CPU. Bei geeigneten Aufgaben lernt JARVIS im Leerlauf neue Abläufe. Über „Hilfreich“ und „Verbessern“ gibst du Rückmeldung. Beratende Abläufe können nach Prüfung automatisch aktiv werden. Ausführbare Python-Skills brauchen zusätzlich eine Bestätigung. Sie erhalten ausschließlich Text als Eingabe und liefern Text zurück. Die [Anleitung mit Beispiel, Grenzen und Datenschutz](docs/GEDAECHTNIS.md) beschreibt Rücknahmen, Aufbewahrung und Löschung.
 
-Beim Update auf diese Version `./b1 install` ausführen. Die neuen Container und Modelldateien werden bei einem reinen Neustart nicht installiert.
+Index, Aufgaben, Regeln und Programme bleiben bis zur Löschung bestehen. Die 90-Tage-Frist gilt für das Gesprächsarchiv. Originaldateien im Arbeitsordner bitte separat sichern.
 
 ## Websuche und Sicherheit
 
@@ -76,6 +93,7 @@ Für einen Start ohne Recherchedienst `B1_WEB_ENABLED=false ./b1 start` verwende
 | `./b1 browser-test` | Chromium mit simulierten Diensten und Mikrofon ohne Netz im Testcontainer |
 | `./b1 smoke` | Echte Dienste prüfen, Sprachtest und Werkzeugaufruf durchführen, Latenzen messen |
 | `./b1 memory-check` | Lokale Suche, Skill-Prüfung, Korrektur, Rücknahme, Neustart der Testdatenbank und LFM3 mit synthetischen Beispielen prüfen |
+| `./b1 work-check` | Dokumente, Belege, Graph, Anwendungen, Browser, Python und Automatik mit synthetischen Daten prüfen |
 | `./b1 web-check` | Eine öffentliche Suche nach „Polarlicht“ ausführen und die Zahl lesbarer Ergebnisse prüfen |
 | `./b1 cpu-check` | Nur das projektinterne Strata vorübergehend stoppen, CPU-Chat prüfen und Strata wieder starten |
 | `./b1 backup`, `./b1 restore ID` | Lokale Einstellungen, Zugangsdaten, Notizen, Gedächtnis und Skills sichern oder wiederherstellen |

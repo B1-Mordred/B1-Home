@@ -490,9 +490,14 @@ class Integration(unittest.IsolatedAsyncioTestCase):
         pending=await (await self.post("desk",project="Allgemein",action="note",id=ident)).json()
         await self.post("desk",action="confirm",project="Allgemein",token=pending["token"])
         self.assertTrue(docs())
-        resp=await self.post("chat",prompt="/wissen Atlas")
+        resp=await self.post("chat",prompt="/wissen Atlas",mode="web")
         self.assertEqual(resp.status,200)
         self.assertIn("Notiz/",await resp.text())
+        await self.post("desk",action="autoDocs",enabled=True,project="Allgemein")
+        resp=await self.post("chat",prompt="Was verwendet Atlas?")
+        self.assertIn("Notiz/",await resp.text())
+        await self.post("reset")
+        self.assertFalse((await (await self.client.get("/api/desk")).json())["autoDocs"])
         self.assertFalse(self.front.mind.store.search("Allgemein","Atlas"))
         self.assertEqual((await self.post("chat",prompt="/auftrag Plane die Montage",source="paste")).status,403)
         self.assertEqual((await self.post("chat",prompt="/wissen Atlas",source="voice")).status,403)
@@ -510,3 +515,34 @@ class Integration(unittest.IsolatedAsyncioTestCase):
                           {"model":"chat-default"},{"messages":[{"role":"tool","content":"test"}]}):
                 self.assertEqual((await c.post("/v1/chat/completions",json={**data,**extra})).status,403)
             self.assertEqual((await c.post("/v1/chat/completions",json=data)).status,200)
+
+    async def test_import_confirmation_and_self_created_skill(self):
+        import base64
+        from app import programs,workcheck
+        await self.login()
+        desk=self.front.desk
+        root=Path(self.temp.name)/"project"
+        root.mkdir()
+        desk.files.root=root
+        async def submit(action,**items):
+            return await self.post("desk",project="Allgemein",action=action,**items)
+        async def confirm(r):
+            return await submit("confirm",token=(await r.json())["token"])
+        for name,raw in (("paper.pdf",workcheck.sample_pdf()),("test.docx",workcheck.archive({"word/document.xml":"<doc/>"}))):
+            pending=await submit("import",path=name,data=base64.b64encode(raw).decode())
+            self.assertFalse(desk.files.current("Allgemein",name))
+            self.assertEqual((await confirm(pending)).status,200)
+            self.assertEqual(desk.files.read("Allgemein",name),raw)
+        self.assertEqual((await submit("import",path="test.py",data="c3RyaW5n")).status,422)
+        self.assertEqual((await submit("import",path="paper.pdf",data="c3RyaW5n")).status,422)
+        with patch("app.programs.run",programs.execute):
+            design=await submit("design",goal="Duplikate entfernen und sortieren",name="Bereinigen",
+                              sample="b\na\nb",expected="a\nb")
+            self.assertEqual(design.status,200)
+            info=await (await self.client.get("/api/desk")).json()
+            ident=info["programs"][0]["id"]
+            self.assertEqual((await submit("run",id=ident,body="Text")).status,422)
+            self.assertEqual((await confirm(await submit("activate",id=ident))).status,200)
+            self.assertEqual((await (await submit("run",id=ident,body="x\nx")).json())["text"],"x")
+            self.assertEqual((await confirm(await submit("pauseProgram",id=ident))).status,200)
+            self.assertEqual((await submit("run",id=ident,body="Text")).status,422)

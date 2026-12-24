@@ -105,9 +105,11 @@
     <h2>Projektwissen</h2>
     <p id="folder"></p><small>PDF, DOCX, XLSX, HTML und Text bis 8 MiB je Datei. Importiere nur zulässige Projektdaten. Dateien im Ordner bleiben bei einer Löschung des Index erhalten.</small>
     <div class="row"><button id="indexToggle"></button><button id="scan">Jetzt einlesen</button><button id="rescan">Fehler erneut prüfen</button></div>
+    <div class="row"><input type="file" id="sourceFile" accept=".pdf,.docx,.xlsx,.txt,.md,.csv,.rst,.json" aria-label="Dokument wählen"><button id="importSource">Datei hinzufügen</button></div>
     <details><summary id="docCount">Quellen</summary><div id="docList"></div>
       <div class="row"><select id="sharedNote" aria-label="Notiz auswählen"></select><button id="includeNote">Notiz einbeziehen</button></div>
     </details>
+    <label class="toggle"><input id="autoDocs" type="checkbox">Im Automatik-Kurzchat bei passenden Begriffen Projektquellen nutzen</label>
     <label>Frage oder Begriff<input id="localTerm" maxlength="850" placeholder="Welche Komponenten verwendet Projekt Atlas?"></label>
     <div class="row"><button class="primary" id="askLocal">Mit Belegen antworten</button><button id="findLocal">Fundstellen und Wissensgraph</button></div>
     <article id="evidence"></article>

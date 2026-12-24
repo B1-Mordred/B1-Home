@@ -113,11 +113,29 @@ class Workspace:
         except FileNotFoundError:
             return None
 
+    def upload(self,scope,path,blob):
+        suffix=check(path)
+        if suffix not in (".pdf",".docx",".xlsx",".txt",".md",".csv",".rst",".json"):
+            raise ValueError()
+        if not 0<len(blob)<=LIMIT:
+            raise ValueError()
+        if suffix==".pdf":
+            if not blob.startswith(b"%PDF-"):
+                raise ValueError()
+        elif suffix in (".docx",".xlsx"):
+            if not blob.startswith(b"PK\x03\x04"):
+                raise ValueError()
+        elif b"\0" in blob or not blob.decode("utf-8-sig").strip():
+            raise ValueError()
+        return self._commit(scope,path,blob,None)
+
     def write(self, scope, path, body, expected):
         check(path, True)
         if not isinstance(body, str) or not 1<=len(body.encode())<=128000 or "\0" in body:
             raise ValueError()
-        blob = body.encode()
+        return self._commit(scope,path,body.encode(),expected)
+
+    def _commit(self,scope,path,blob,expected):
         *folders, name = path.split("/")
         with self.directory(scope, folders, True) as fd:
             tmp = ".pending-" + secrets.token_hex(16)

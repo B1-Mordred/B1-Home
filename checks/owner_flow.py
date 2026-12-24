@@ -80,6 +80,17 @@ async def run(restart):
             await consent("activate",id=prog["id"])
             await desk("run",id=prog["id"],body="a\na\nb")
             print("Owner CI: Python design, sandbox and approval OK",flush=True)
+            goal=await desk("start",goal="Plane eine Inspektion und dann vergleiche zwei Verfahren",
+                            criterion="geprüft")
+            for _ in range(160):
+                state=await desk("inspect",id=goal["id"])
+                if state["status"] not in ("Wartet","Läuft"):
+                    break
+                await asyncio.sleep(1)
+            assert state["status"]=="Abgeschlossen",state["status"]
+            assert len(state["steps"])>=2 and "geprüft" in state["result"].lower()
+            assert all(step["state"]=="Geprüft" for step in state["steps"])
+            print("Owner CI: planner, steps and synthesis with required term OK",flush=True)
             erase=await submit("knowledge",action="wipe")
             await submit("knowledge",action="confirm",token=erase["token"])
             assert not (await inspect())["items"] and not (await inspect())["skills"]

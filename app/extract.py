@@ -1,10 +1,7 @@
 """Bounded file decoding and fixed command-line applications inside the offline worker."""
-from html import escape
 from html.parser import HTMLParser
 import io
 import json
-import os
-from pathlib import Path
 import re
 import resource
 import subprocess

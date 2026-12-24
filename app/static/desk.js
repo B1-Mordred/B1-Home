@@ -110,7 +110,10 @@
   }
   async function change(op,data={}){
     const preview=await sendAction(op,data);
-    if(!await confirmAction(preview.preview)||!panel.open)return "Verworfen.";
+    if(!await confirmAction(preview.preview)||!panel.open){
+      if(panel.open)await sendAction("discard");
+      return "Verworfen.";
+    }
     const out=await sendAction("confirm",{token:preview.token});
     if(op==="write")original={path:data.path,hash:out.hash};
     if(op==="disable"||op==="unlink")empty("evidence");
@@ -121,6 +124,7 @@
   }
   function render(s){
     $("deskProject").textContent="B1  /  "+s.project;
+    $("autoDocs").checked=s.autoDocs;
     $("folder").textContent=".local/workspace/"+s.project+"/";
     $("indexToggle").textContent=s.watch?"Index entfernen":"Ordner freigeben";
     $("scan").disabled=$("rescan").disabled=!s.watch;
@@ -146,7 +150,7 @@
     }
     const files=s.files.map(n=>[n,n]);
     options("toolPath",files);options("taskPath",[["","Keine Datei"],...files]);
-    $("saveFile").disabled=$("patchFile").disabled=!s.writes;
+    $("importSource").disabled=$("saveFile").disabled=$("patchFile").disabled=!s.writes;
     $("githubStatus").textContent=s.github?"Extern · "+s.github+" / "+s.branch+" · Export nur als neuer Branch.":"Ausgeschaltet. Lokale Patches sind offline möglich.";
     $("ghWrite").disabled=$("ghRead").disabled=!s.github;
     $("design").disabled=!s.python;
@@ -190,6 +194,22 @@
     }
     for(const r of s.log)$("audit").append(element("p",time(r.created)+" · "+r.action+" · "+r.outcome));
   }
+  $("autoDocs").onchange=()=>run(async()=>{
+    const r=await sendAction("autoDocs",{enabled:$("autoDocs").checked});return r.text;
+  });
+  bind("importSource",async()=>{
+    const file=$("sourceFile").files[0];
+    if(!file||file.size>8*1024*1024)throw new Error("Datei bis 8 MiB auswählen.");
+    const mark=epoch;
+    const url=await new Promise((resolve,reject)=>{
+      const r=new FileReader();r.onload=()=>resolve(r.result);r.onerror=()=>reject(r.error);r.readAsDataURL(file);
+    });
+    if(mark!==epoch)return;
+    const result=await change("import",{path:file.name,data:url.split(",")[1]});
+    $("sourceFile").value="";
+    if(state?.watch){await sendAction("scan");await reload();}
+    return result;
+  });
   bind("indexToggle",()=>change(state.watch?"disable":"enable"));
   bind("scan",async()=>{await sendAction("scan");return reload();});
   bind("rescan",()=>change("rescan"));

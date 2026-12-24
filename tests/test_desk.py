@@ -1,10 +1,8 @@
 """Synthetic projects only. No tests are allowed to reach a real external API."""
-import asyncio
 import json
 import os
 from pathlib import Path
 import tempfile
-import time
 import unittest
 from unittest.mock import patch
 

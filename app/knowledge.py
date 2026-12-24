@@ -45,7 +45,7 @@ async def embed(texts,kind):
 
 
 def reset(session):
-    for k in ("last","lastJob","activeSource","permit","rememberPending","deskPending"):
+    for k in ("last","lastJob","activeSource","permit","rememberPending","deskPending","autoDocs"):
         session.pop(k,None)
     session.update(history=[],summary=[],agent_id=secrets.token_hex(16))
 
@@ -210,6 +210,9 @@ class Knowledge:
             item=self.store.record(scope,text,answer,source)
             info={"saved":bool(item)}
             if self.learn and item:
+                if (getattr(self.front,"desk",None) and source=="typed" and memory.safe(answer,12000)
+                        and skills.quality(answer,skills.signals(text))>=80):
+                    self.front.desk.learn(scope,text)
                 if re.match(r"^(?:korrektur|verbesserung|nächstes mal)\b",text,re.I) and session.get("lastJob"):
                     if skills.signals(text):
                         with contextlib.suppress(ValueError):
@@ -218,8 +221,6 @@ class Knowledge:
                 else:
                     job=self.learn.trace(scope,item,text,answer,mode,elapsed,skill)
                     if job:
-                        if getattr(self.front,"desk",None) and source=="typed":
-                            self.front.desk.learn(scope,text)
                         info["job"]=session["lastJob"]=job
                 if skill:
                     info["used"]=skill["kind"]+" · v"+str(skill["active"])
@@ -233,6 +234,7 @@ class Knowledge:
     def status(self,session):
         desk=getattr(self.front,"desk",None)
         return {"desk":bool(desk and not session["private"]),
+                "autoDocs":bool(desk and session.get("autoDocs") and not session["private"]),
                 "unread":desk.count(session["project"]) if desk and not session["private"] else 0,
                 "enabled":bool(self.store),"learning":bool(self.learn),"project":session["project"],
                 "private":session["private"],"voiceMemory":session["voiceMemory"],
@@ -314,6 +316,11 @@ class Knowledge:
                 with db:
                     if getattr(self.front,"desk",None):
                         self.front.desk.wipe(scope)
+                    else:
+                        existing={r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+                        for table in ("shelves","docs","programs","plans","timers","alerts","journal"):
+                            if table in existing:
+                                db.execute(f"DELETE FROM {table} WHERE project=?",(scope,))
                     for table in ("items","jobs","skills"):
                         db.execute(f"DELETE FROM {table} WHERE project=?",(scope,))
             elif self.learn:

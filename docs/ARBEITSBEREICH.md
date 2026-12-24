@@ -1,0 +1,97 @@
+# Auf B1 mit JARVIS arbeiten
+
+Der Arbeitsbereich ist in der angemeldeten Weboberfläche unter **Arbeit** verfügbar. Wähle vorher in **Gedächtnis & Skills** ein Projekt. Der Bereich setzt ein aktives lokales Gedächtnis voraus. Die Oberfläche kennt einen Besitzer. Projekte trennen Daten nach Thema, alle Projekte teilen sich denselben Anmeldecode.
+
+## Ein erster Auftrag
+
+1. Wähle das Projekt **Atlas**. Öffne **Arbeit → Werkzeuge** und schreibe zwei Zeilen in das Textfeld. Verwende etwa „Atlas nutzt Orion.“ und „Orion enthält Kupfer.“. Gib als Ziel `Material.md` an. Prüfe den vollständigen Inhalt und bestätige.
+2. Öffne **Wissen**, gib den Ordner frei und klicke auf „Jetzt einlesen“. Suche nach „Atlas“. Im Wissensgraph lassen sich Begriffe anklicken. Die Angaben führen zur Datei und zum Textabschnitt zurück.
+3. Frage im Chat `/wissen Was enthält Orion?`. Wenn die Modelle nicht antworten oder keine gültigen Belegnummern liefern, zeigt JARVIS die gefundenen Passagen direkt an.
+4. Öffne **Aufträge**. Verwende „Bestimme das Material von Orion und nenne dann eine offene Frage“. Wähle „Projektquellen als Belege verlangen“. Setze „Kupfer“ als Prüfbegriff. Starte den Auftrag und öffne „Details“. Prüfe Belege und Antwort. Über „Zur Dateiablage“ übernimmst du das Ergebnis in den Editor. Erst die bestätigte Vorschau schreibt es in den Projektordner.
+5. Lege unter **Automatik** eine Regel für „Dateiänderung“ an. Wähle „Projektfrage“ und gib „Was hat sich für Orion ergeben?“ ein. Beim nächsten erkannten Wechsel startet eine neue Auswertung des aktuellen Index. Ein vollständiger Versionsvergleich wird dadurch nicht erzeugt.
+
+### Chatbefehle
+
+| Eingabe | Wirkung |
+| --- | --- |
+| `/wissen Welche Abmessungen hat die Welle?` | Sucht im freigegebenen Projektwissen und zeigt Belegstellen. Funktioniert auch mit „Durchsuche meine Unterlagen …“. |
+| `/auftrag Vergleiche die Varianten und erstelle dann eine Prüfliste` | Beginnt eine lokal gespeicherte Aufgabe. Für verpflichtende Dokumentbelege, Werkzeuge und Prüfkriterien die Maske „Aufträge“ verwenden. |
+| `/werkzeug Entferne Duplikate und sortiere die Zeilen` | Erstellt und testet einen Python-Entwurf. Vor dem Einsatz unter „Python-Skills“ prüfen und freigeben. |
+| `/skill Liste aufräumen: Text` | Führt genau die aktive Version mit dem eingegebenen Text aus. Für mehrere Zeilen eignet sich das Textfeld im Arbeitsbereich. |
+| „Vergiss meine alte Adresse“ | Öffnet die Gedächtnissuche mit dem Suchbegriff. Die passende Angabe auswählen und das Vergessen bestätigen. |
+
+Projektbefehle sind von der Websuche getrennt. Ihre Ergebnisse werden zum Schutz vor fremden Anweisungen nur angezeigt. Eingefügte Fremdtexte starten keine Projektbefehle. Verwende für eigene mehrzeilige Eingaben die Masken. Sprachzugriff setzt die ausdrückliche Browserfreigabe für Spracheingaben im Gedächtnis voraus. Aufträge und neue Werkzeugentwürfe erfordern eine Texteingabe. Der separate ALSA-Dienst hat keinen Zugang. Die öffentlichen Suchtreffer bleiben außerhalb von Planung und Lernen.
+
+## 1 · Projektwissen und Quellen
+
+Der lokale Arbeitsordner ist `.local/workspace/<Projekt>/` relativ zum Checkout. Der Installer erstellt das Stammverzeichnis. Beim Freigeben entsteht der Projektordner. Die Oberfläche kann PDF, DOCX, XLSX, TXT, MD, CSV, RST und JSON als **neue** Dateien übernehmen. Weitere zugelassene Text-, HTML- und Quellcodedateien lassen sich im Projektordner ablegen. Versteckte Dateien, typische Geheimnisdateien, Verknüpfungen, Sonderdateien und Mehrfachverlinkungen werden ausgeschlossen. Die genauen Namen und Endungen regelt [workspace.py](../app/workspace.py).
+
+Die Ordnerfreigabe gilt bis zum Widerruf. Der Dienst liest neue und veränderte Dateien in kleinen Gruppen und entfernt verschwundene Quellen aus dem Index. Eine Prüfung startet etwa alle 35 Sekunden. Bei großen Beständen kann der Aufbau länger dauern. „Aktualisieren“ zeigt den Stand der Vektoren. Nach einem Ausfall des Lesedienstes „Fehler erneut prüfen“ verwenden. Einzelne persönliche Notizen musst du für jedes Projekt separat auswählen. Beim Löschen einer Notiz entfernt der Dienst auch ihre verknüpften Fundstellen.
+
+| Format | Beleg und Grenzen |
+| --- | --- |
+| PDF | Textschicht mit Seitenzahl, maximal die ersten 300 Seiten. Für Scans lässt sich ein Ausschnitt über die einmalige Bildschirmfreigabe lesen. |
+| DOCX | Absatznummern einschließlich Tabellenabsätzen im Dokumentkörper. Keine Makros oder externen Inhalte. |
+| XLSX | Blatt, Zeile und Zelladresse. Gespeicherte Zellwerte, keine Neuberechnung von Formeln. |
+| Text und Code | Zeile oder Zeilenbereich. UTF-8. Quellcode wird als Text gelesen. |
+| HTML | Statischer Artikeltext. Aktive Inhalte werden verworfen. |
+
+Es gelten 8 MiB je Datei, bis zu 500 zugelassene Dateien, sechs Unterverzeichnisebenen und 4.000 betrachtete Verzeichniseinträge je Projekt. Weitere Grenzen betreffen extrahierte Textmenge, Abschnitte und die Größe komprimierter Office-Inhalte. Nur Daten in diesen Ordner legen, die JARVIS lokal verarbeiten darf.
+
+SQLite FTS5, E5-Vektoren und ein lokaler Beziehungsgraph liefern die Fundstellen. Der Graph erkennt sprachliche Muster wie „nutzt“, „enthält“, „gehört zu“ und „benötigt“. Er berücksichtigt direkte Beziehungen und eine weitere Verbindung. Er kann Zusammenhänge übersehen oder falsch zuordnen. Die Nummern in einer Antwort werden mit den mitgelieferten Belegen abgeglichen. Dieser Test prüft die Existenz der Referenz. Die inhaltliche Aussage ist anhand der Fundstelle zu prüfen.
+
+Für den automatischen Kurzchat lässt sich die Suche bei passenden Begriffen für das laufende Gespräch einschalten. Ein neues Gespräch oder Kontextwechsel setzt die Option zurück. Die ausdrückliche Abfrage über `/wissen` nutzt auch semantische Treffer. B1 behandelt Dokumente als ungeprüftes Material, verarbeitet sie in separaten Modellaufrufen ohne Werkzeuge und übernimmt die Ergebnisse nicht automatisch als Erinnerungen oder Trainingsdaten.
+
+## 2 · Ziele, Teilaufgaben und Ergebnisprüfung
+
+LFM3 schlägt bis zu vier Teilfragen, Abhängigkeiten und lokale Modellrouten vor. Der Dienst prüft die Struktur und erlaubt nur Verweise auf frühere Schritte. Bei unbrauchbarer Ausgabe greift eine regelbasierte Zerlegung. Der erste Schritt kann eine ausgewählte Datei mit einer Anwendung und einem freigegebenen Python-Skill vorbereiten. Die Auswahl stammt aus dem Formular des Besitzers. Keine Modellausgabe darf selbst ein Werkzeug starten oder ein Ziel für Schreibzugriffe festlegen.
+
+Übernommene Zwischenergebnisse sind begrenzt. Bei einer unvollständigen Kurzantwort oder ungültigen Quellenangabe versucht der Planer die lokale Qwen4-Route über Strata. Die normale Analyse im Chat bleibt bei Hermes. Der Planer hat ein eigenes Router-Konto ohne Werkzeuge. Für die Schlussprüfung können durch Kommas getrennte Pflichtbegriffe vorgegeben werden. „Abgeschlossen“ bedeutet, dass die formalen Prüfungen bestanden sind. „Prüfung offen“ oder „Belege fehlen“ erfordern eine Prüfung der Details.
+
+Ein Auftrag darf gleichzeitig laufen, maximal zwölf Minuten. Er lässt sich abbrechen oder wiederholen. Laufende Aufträge werden nach dem Neustart als unterbrochen angezeigt. Ziele, Teilantworten und verwendete Auszüge bleiben im Projekt, bis du den Auftrag oder das Projektgedächtnis löschst. Auch nach Entzug einer Ordnerfreigabe können ältere Aufträge bereits übernommene Auszüge enthalten.
+
+## 3 · Werkzeuge und Dateifreigaben
+
+- **Dateien** lassen sich lesen, als Text bearbeiten und nach einer einmaligen Vorschau schreiben. Schreibformate sind TXT, MD, CSV, JSON und PATCH. Die Freigabe ist an Projekt und Sitzung gebunden, gilt 90 Sekunden und kann einmal verwendet werden. Bei geänderten Dateiinhalten verwirft der Dienst den Schreibversuch. Prüfe die Vorschau besonders beim Ersetzen. Es gibt keine automatische Dateiversionierung.
+- **Anwendungen** laufen im isolierten Docker-Dienst `studio`. Er kann mit Poppler PDF-Text extrahieren, Markdown mit Pandoc konvertieren und mit `wc` Zeilen, Wörter und Bytes zählen. Laufende Verarbeitung lässt sich abbrechen. Die Oberfläche hat keinen Zugriff auf die Shell oder beliebige Programme des Hostsystems.
+- **Browser** nutzt Chromium lokal für eine passive Leseansicht von HTML-Dateien. Der Dienst durchsucht sichtbaren Text und bietet lokale HTML-Links innerhalb des Projekts an. Er verwendet kein persönliches Browserprofil, keine Webseitenanmeldungen und keine aktiven Seitenprogramme. Die öffentliche HTTPS-Recherche bleibt ein separater Dienst.
+- **Git** erzeugt aus dem ursprünglichen Text einer Projektdatei und dem geänderten Editorinhalt einen lokalen Unified Diff. Wähle den ursprünglichen Pfad ohne Leerzeichen und „Git-Patch erstellen“. Prüfe den Patch vor der Übernahme in eine Arbeitskopie. Der Dienst führt keine Repository-Skripte aus.
+
+### Optionaler GitHub-Zugang
+
+Der gesamte Arbeitsbereich kann ohne GitHub betrieben werden. Nur wenn du einen externen Zugang möchtest, trägst du `B1_GITHUB_REPO` und `B1_GITHUB_BRANCH` in `.env` ein. Beispielwerte sind `B1-Mordred/B1-Home` und `main`. Der Branchname darf keinen Schrägstrich enthalten.
+
+Mit `./b1 github-on` gibst du das konkrete Ziel im Terminal frei. `./b1 github-off` beendet den Adapter und entfernt die lokale Freigabe. Eine Änderung am Ziel erfordert erneute Freigabe. Öffentliches Lesen ist ohne Token möglich. Für private Inhalte oder Schreibzugriffe ein auf genau dieses Repository begrenztes Token in `.local/keys/github-token` ablegen. Dateirechte auf `600` setzen. Nur die benötigten Inhaltsrechte vergeben. Schlüssel wechseln, indem du den Adapter vor der Änderung ausschaltest und danach wieder aktivierst.
+
+Die Oberfläche liest nach eigenem Auftrag einzelne Textdateien über die GitHub-API. Ein Export überträgt nach Bestätigung den gezeigten Text als MD, TXT oder PATCH unter `docs/b1-home/` auf einem neuen Branch. Prüfe den Export auf vertrauliche Daten. Filter können Geheimnisse übersehen. Es gibt keinen automatischen Merge, Pull Request oder Schreibzugriff auf den Basisbranch. Ein Branch kann auf GitHub vorhandene Workflows auslösen.
+
+## 4 · Ausführbare Python-Skills
+
+Eine geeignete getippte Aufgabe mit mehreren erkannten Textoperationen kann im Leerlauf einen neuen Entwurf auslösen. Alternativ ein Ziel in „Python-Skills“ eingeben. Die lokale KI wählt Verarbeitungsschritte. Bei einem Ausfall greift die regelbasierte Zuordnung. Der Compiler erzeugt eigenständigen Python-Code aus maximal sieben zugelassenen Operationen wie Bereinigung, Sortierung, Duplikatentfernung, Spaltenauswahl und Zählen. Es gibt keinen allgemeinen Code-Upload.
+
+**Beispiel für einen eigenen Skill** · „Liste aufräumen“ als Namen verwenden. Als Ziel „Duplikate entfernen und alphabetisch sortieren“ eingeben. Testeingabe mit drei Zeilen `B`, `A` und `B`. Erwartete Ausgabe mit zwei Zeilen `A` und `B`. Nach der Prüfung den Code ansehen und aktivieren.
+
+Der Dienst `skill-lab` hat keinen Netzwerkzugang. Python läuft in einem getrennten Prozess mit Zeit- und Speichergrenzen. Nur Text gelangt hinein und wieder heraus. Der Dienst vergleicht Ergebnisse mit einer getrennten Referenzberechnung, festen Testfällen und früheren Beispielen. Das Websystem prüft das Ergebnis nochmals. Eine ungültige Ausführung kann die Version sperren und den Vorgänger reaktivieren. Neue Versionen mit gleichem Namen benötigen erneut Freigabe. Die rein beratenden [Ablauf-Skills](GEDAECHTNIS.md) werden weiterhin automatisch optimiert.
+
+## 5 · Automatik und aktuelle Situation
+
+Regeln können einmalig, im festen Intervall oder bei einer Dateiänderung, einem ausgefallenen Dienst oder dem Abschluss eines Auftrags auslösen. Unterstützt sind lokale Hinweise, Analyseaufträge, Projektfragen und bereits freigegebene Python-Versionen mit festem Texteingang. Automatik darf keine Dateien veröffentlichen, Rechte erteilen oder Aktionen bestätigen. Eine Endlosschleife aus Auftragsabschluss und neuem Analyseauftrag ist gesperrt.
+
+Die Ausführung erfordert laufende B1-Dienste. Verpasste Intervalle werden zusammengefasst. Ein festes 24-Stunden-Intervall folgt der Zeitdauer, bei Zeitumstellungen kann sich die Ortszeit verschieben. Die Anzeige erfolgt in der Weboberfläche. Eine Regel wirkt auch nach Abmeldung oder während eines privaten Gesprächs weiter, bis sie pausiert oder gelöscht wird. Private Gesprächsinhalte gelangen nicht in diese Regeln.
+
+Die Übersicht meldet unter anderem unlesbare Quellen, offene Aufgaben und wartende Entwürfe. Für eine konkrete Situation kannst du im Browser einmalig ein Fenster oder einen Bildschirm freigeben. Die Aufnahme endet nach dem ersten Bild. Tesseract erkennt lokal deutschen und englischen Text. Prüfe den Text und entferne bei Bedarf vertrauliche Teile vor „Situation einschätzen“. Bild und Ausgabe werden dabei nicht als dauerhafte Einträge gespeichert. Kein dauerhaftes Mitschneiden und keine Fernsteuerung des Desktops.
+
+## Betrieb und Rechte
+
+| Variable in `.env` | Voreinstellung | Auswirkung bei `false` |
+| --- | --- | --- |
+| `B1_WORKBENCH_ENABLED` | `true` | Schaltet den gesamten Arbeitsbereich einschließlich Hintergrundregeln ab |
+| `B1_FILE_WRITES` | `true` | Sperrt Import und Schreiben im Projektordner |
+| `B1_PYTHON_ENABLED` | `true` | Schaltet ausführbare Skills ab |
+| `B1_AUTOMATION_ENABLED` | `true` | Stoppt Regeln und automatische Hinweise |
+| `B1_SKILLS_ENABLED` | `true` | Schaltet beide Skill-Arten ab |
+| `B1_MEMORY_ENABLED` | `true` | Schaltet Gedächtnis und Arbeitsbereich ab |
+
+Die Umschaltung auf externe KI deaktiviert den Arbeitsbereich. Der private Modus sperrt den Zugriff aus dem jeweiligen Gespräch. Alle persistenten Arbeitsdaten liegen unverschlüsselt in `.local/state/memory.sqlite`. Die Archivfrist von 90 Tagen gilt nicht für Index, Aufträge, Regeln und Programme. Die Oberfläche hält je Projekt die letzten 100 Hinweise und 300 Protokolleinträge vor. Das Projektgedächtnis zu löschen entfernt auch die Arbeitsdaten aus der aktiven Datenbank. Die Originaldateien, separate Notizen, vorhandene Sicherungen und schon veröffentlichte GitHub-Inhalte bleiben bestehen. `./b1 backup` enthält die SQLite-Daten und Zugangsdaten. Sichere `.local/workspace` bei Bedarf gesondert.
+
+`./b1 work-check` prüft mit synthetischen Beispielen Dokumente, Fundstellen, Beziehungen, lokale Anwendungen, OCR, Chromium, Python und Terminverarbeitung. Der Test berührt keine persönlichen Arbeitsdateien oder Datenbanken. Eine reale Bildschirmfreigabe, die Leistungsfähigkeit von Qwen4 und die Hardwareabnahme müssen auf B1 geprüft werden.

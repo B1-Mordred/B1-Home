@@ -1,6 +1,4 @@
 """Local persistent triggers. Schedules cannot approve actions or acquire credentials."""
-import asyncio
-import json
 import time
 from . import memory, programs
 
