@@ -1,5 +1,7 @@
 """Synthetic checks of actual local services. Does not read the owner's databases or project files."""
 import asyncio
+import base64
+import json
 import io
 import os
 from pathlib import Path
@@ -72,6 +74,20 @@ async def run(path):
           b'<p>Orion</p><script>window.alert("unsafe")</script><a href="Test.html">Info</a>',"Orion")
         require(result["text"]=="Orion" and result["links"]==["Test.html"])
         print("Pandoc, OCR und isolierter Chromium-Lauf OK",flush=True)
+        for fmt in ("docx","xlsx","pptx","pdf","scad","stl","fcstd","step","bundle","patch"):
+            q=dict(kind="office" if fmt in ("docx","xlsx","pptx","pdf") else
+                   "cad" if fmt in ("fcstd","stl","scad","step") else "git",
+                   format="docx" if fmt=="pdf" else fmt,pdf=fmt=="pdf",
+                   title="B1",body="Atlas;Prüfung\nOrion;123",shape="plate",width=40,depth=25,height=3,
+                   hole=5,path="demo.txt",old="Alt")
+            result=await shelf.application("craft",json.dumps(q).encode())
+            raw=base64.b64decode(result["data"],validate=True)
+            require(result["extension"]==fmt and len(raw)>100)
+            if fmt in ("docx","xlsx","pptx","fcstd"):
+                require(zipfile.is_zipfile(io.BytesIO(raw)))
+            if fmt=="pdf":
+                require(raw.startswith(b"%PDF-"))
+            print("Studio geprüft",fmt,flush=True)
         if os.getenv("B1_PYTHON_ENABLED","true")==os.getenv("B1_SKILLS_ENABLED","true")=="true":
             store.db.executescript(programs.TABLES)
             ident=programs.draft(store.db,"Demo","Liste",["unique","sort"],"B\nA\nB","A\nB")

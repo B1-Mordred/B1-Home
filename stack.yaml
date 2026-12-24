@@ -100,13 +100,13 @@ services:
 
   studio:
     <<: *cognitive
-    image: b1-home-studio:1
+    image: b1-home-studio:3
     build: {context: ., dockerfile: deploy/Dockerfile, target: studio}
     command: [app.studio]
     init: true
-    mem_limit: 1152m
+    mem_limit: 1792m
     pids_limit: 180
-    tmpfs: ["/tmp:size=180m,mode=1777,noexec,nosuid,nodev"]
+    tmpfs: ["/tmp:size=384m,mode=1777,noexec,nosuid,nodev"]
     volumes: [./.local/studio:/studio]
     healthcheck:
       test: ["CMD", "python", "-c", "import socket; socket.socket(socket.AF_UNIX).connect('/studio/app.sock')"]

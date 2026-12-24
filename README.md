@@ -67,7 +67,7 @@ Audio verwendet openWakeWord, faster-whisper Small mit deutscher Erkennung und P
 
 Der Arbeitsordner liegt unter `.local/workspace/<Projekt>/`. Nur freigegebene Ordner werden indexiert. Notizen lassen sich einzeln einbeziehen. Die Werkzeuge arbeiten innerhalb von Docker. Es gibt keinen universellen Shell-Zugang oder Zugriff auf persönliche Browserprofile. Der optionale GitHub-Adapter bleibt bis zur gesonderten Freigabe ausgeschaltet. Der Arbeitsbereich funktioniert vollständig lokal.
 
-Vor einem Update den alten Stand sichern. Nach dem Wechsel auf 2.0 zuerst `./b1 configure`, `./b1 test` und `./b1 backup` ausführen. Nach Aktualisierung des Checkouts sind `./b1 install` und `./b1 work-check` erforderlich. Das zusätzliche Image `b1-home-studio:1` enthält Chromium, Poppler, Pandoc und Tesseract.
+Vor einem Update den alten Stand sichern. Nach dem Wechsel auf 2.0 zuerst `./b1 configure`, `./b1 test` und `./b1 backup` ausführen. Nach Aktualisierung des Checkouts sind `./b1 install` und `./b1 work-check` erforderlich. Das zusätzliche Image `b1-home-studio:3` enthält Chromium, Poppler, Pandoc und Tesseract.
 
 ## Gedächtnis und Lernen
 

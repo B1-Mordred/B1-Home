@@ -11,7 +11,7 @@ from aiohttp import web
 from .common import errors
 from .extract import parse_article
 
-OPS={"text","docx","xlsx","pdf","html","htm","ocr","markdown","statistics","browser"}
+OPS={"craft","text","docx","xlsx","pdf","html","htm","ocr","markdown","statistics","browser"}
 
 
 async def browse(raw, term):
@@ -49,16 +49,17 @@ async def process(op,blob,term=""):
     if op=="browser":
         return await asyncio.wait_for(browse(blob,term),24)
     with tempfile.TemporaryDirectory() as d:
-        proc=await asyncio.create_subprocess_exec(sys.executable,"-B","-m","app.extract",op,
+        proc=await asyncio.create_subprocess_exec(sys.executable,"-B","-m","app.craft" if op=="craft" else "app.extract",op,
                     stdin=asyncio.subprocess.PIPE,stdout=asyncio.subprocess.PIPE,
                     stderr=asyncio.subprocess.DEVNULL,start_new_session=True,
                     env={"PATH":"/usr/local/bin:/usr/bin:/bin","LANG":"C.UTF-8",
-                         "HOME":d,"TMPDIR":d,"OMP_THREAD_LIMIT":"2"})
+                         "HOME":d,"TMPDIR":d,"OMP_THREAD_LIMIT":"2","OPENBLAS_NUM_THREADS":"1",
+                         "QT_QPA_PLATFORM":"offscreen","SAL_USE_VCLPLUGIN":"svp"})
         try:
-            data,_=await asyncio.wait_for(proc.communicate(blob),28)
-            if proc.returncode or len(data)>3*1024**2:
+            data,_=await asyncio.wait_for(proc.communicate(blob),40 if op=="craft" else 28)
+            if proc.returncode or len(data)>(8 if op=="craft" else 3)*1024**2:
                 raise ValueError()
-            return {"parts":json.loads(data)}
+            return json.loads(data) if op=="craft" else {"parts":json.loads(data)}
         finally:
             if proc.returncode is None:
                 try:

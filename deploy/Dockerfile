@@ -30,7 +30,9 @@ FROM web AS studio
 USER root
 ENV HOME=/tmp LANG=C.UTF-8
 RUN apt-get update && apt-get install -y --no-install-recommends \
+    git openscad freecad-python3 libreoffice-writer libreoffice-calc libreoffice-impress \
     chromium fonts-liberation poppler-utils tesseract-ocr tesseract-ocr-deu tesseract-ocr-eng pandoc && \
-    rm -rf /var/lib/apt/lists/* && python -m pip install --no-cache-dir playwright==1.56.0
+    rm -rf /var/lib/apt/lists/* && python -m pip install --no-cache-dir playwright==1.56.0 \
+        python-docx==1.2.0 python-pptx==1.0.2 openpyxl==3.1.5 defusedxml==0.7.1
 USER 65532:65532
 CMD ["app.studio"]
