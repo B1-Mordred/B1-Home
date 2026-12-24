@@ -141,6 +141,7 @@ class Desk:
                             if self.automation and self.policy.limit(p,"rules")>=2:
                                 self.schedule.notify(p,"Neuer Skill geprüft",name+" wartet auf Freigabe.")
                 if not any(s["busy"] for s in self.front.sessions.values()):
+                    await operations.dayplan.refresh(self.ops)
                     await self.shelf.embed_batch()
                     await operations.mailbox12.embed_batch(self.db)
             except ERRORS:

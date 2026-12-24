@@ -6,6 +6,7 @@ import time
 from . import calendar12 as cal, knowledge, mailbox12, personal as pe, shelf
 
 SCHEMA="""
+CREATE TABLE IF NOT EXISTS plan_refresh(project TEXT PRIMARY KEY,signature TEXT,stamp INT);
 CREATE TABLE IF NOT EXISTS work_hours(project TEXT PRIMARY KEY,settings TEXT,epoch INT);
 CREATE TABLE IF NOT EXISTS risk_marks(project TEXT,card INT,rev TEXT,reason TEXT,PRIMARY KEY(project,card));
 CREATE TABLE IF NOT EXISTS leads(project TEXT,letter INT,phrase TEXT,due INT,kind TEXT,
@@ -15,7 +16,7 @@ CREATE TRIGGER IF NOT EXISTS expire_leads AFTER DELETE ON letters BEGIN
 CREATE TRIGGER IF NOT EXISTS remove_risk AFTER DELETE ON cards BEGIN
  DELETE FROM risk_marks WHERE project=old.project AND card=old.id; END;
 """
-DEFAULT=dict(start=8,stop=18,buffer=10,weekend=False,warn=False)
+DEFAULT=dict(start=8,stop=18,buffer=10,weekend=False,warn=False,refresh=False)
 PATTERN=re.compile(r"\b(?:ich (?:werde|muss|kümmere|melde|schicke|sende|übernehme|liefere)|"
                    r"wir (?:werden|müssen|liefern)|bitte|kannst du|könntest du|"
                    r"(?:aufgabe|frist|abgabe|rückmeldung|zusage|entscheidung|erledigen|fällig|to.?do)|"
@@ -28,7 +29,7 @@ def settings(db,p):
 
 
 def validate(cfg):
-    if set(cfg)!=set(DEFAULT) or not all(type(cfg[k])==bool for k in ("warn","weekend")):
+    if set(cfg)!=set(DEFAULT) or not all(type(cfg[k])==bool for k in ("warn","weekend","refresh")):
         raise ValueError()
     pe.integer(cfg["start"],0,22)
     pe.integer(cfg["stop"],cfg["start"]+1,23)
@@ -267,6 +268,8 @@ async def packet(desk,p,item,term="",ai=False):
         raise ValueError()
     q=pe.clean(term or item["title"],240)
     summary=pe.summary(desk.db,p,mode="vorbereiten",ident=item["id"])
+    if item.get("repeat"):
+        summary="Vorkommen · "+pe.stamp(item["due"])+" – "+pe.stamp(item["end"])+"\n"+summary
     vector=None
     if hasattr(desk.front.mind,"vector") and not shelf.SENSITIVE.search(q):
         vector=await desk.front.mind.vector(q)
@@ -296,3 +299,37 @@ async def packet(desk,p,item,term="",ai=False):
         else:
             lines.insert(0,"Sensible Muster erkannt · ohne KI")
     return dict(text="\n".join(lines),sources=sources)
+
+
+async def refresh(ops,now=None):
+    """Opted-in level four can refresh an advisory plan. Never book, sync or send here."""
+    now=now or int(time.time())
+    dt=datetime.fromtimestamp(now,pe.ZONE)
+    today=dt.date().isoformat()
+    db=ops.db
+    def allowed(p,epoch):
+        return (ops.d.automation and not ops.d.front.remote and ops.d.policy.view(p)["epoch"]==epoch
+                and all(ops.d.policy.limit(p,t)>=4 for t in ("rules","plan","calendar","tasks")))
+    for p,raw,epoch in db.execute("SELECT project,settings,epoch FROM work_hours").fetchall():
+        cfg=json.loads(raw)
+        if (not cfg.get("refresh") or not allowed(p,epoch) or not cfg["start"]<=dt.hour<cfg["stop"]
+                or not cfg["weekend"] and dt.weekday()>4):
+            continue
+        def signature():
+            return pe.fingerprint([today,raw,[(r["id"],r["rev"]) for r in pe.items(db,p)
+                    if r["kind"] in ("task","decision","event")]])
+        previous=db.execute("SELECT signature,stamp FROM plan_refresh WHERE project=?",(p,)).fetchone()
+        if previous and now-previous[1]<1800:
+            continue
+        digest=signature()
+        if previous and previous[0]==digest:
+            continue
+        report=await day(ops.d,p,True,now)
+        if (not allowed(p,epoch) or signature()!=digest or not db.execute(
+                "SELECT 1 FROM work_hours WHERE project=? AND settings=? AND epoch=?",(p,raw,epoch)).fetchone()):
+            continue
+        with db:
+            db.execute("INSERT OR REPLACE INTO plan_refresh VALUES(?,?,?)",(p,digest,now))
+            ops.audit(p,"dayPlan","Neu geplant")
+        ops.d.schedule.notify(p,"Aktualisierter Tagesplan",report["text"])
+        break

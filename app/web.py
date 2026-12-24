@@ -22,7 +22,7 @@ ROUTER = "http://router:8080/v1"
 HERMES = "http://hermes:8642"
 VOICE = "http://voice:8090"
 SEARCH = "http://research:8095"
-ASSETS = {"/": "index.html", "/style.css": "style.css", "/ui.js": "ui.js", "/flows.js":"flows.js", "/jarvis.js":"jarvis.js", "/desk.js":"desk.js", "/mic.js": "mic.js"}
+ASSETS = {"/": "index.html", "/style.css": "style.css", "/ui.js": "ui.js", "/companion.js":"companion.js", "/flows.js":"flows.js", "/jarvis.js":"jarvis.js", "/desk.js":"desk.js", "/mic.js": "mic.js"}
 HELP = ("Du bist JARVIS, der lokale deutschsprachige Assistent in B1-Home. "
         "Antworte auf Deutsch, möglichst kurz und konkret. Du hast keinen Systemzugriff. "
         "Erfinde keine Messungen, Befehle oder durchgeführten Aktionen. "
@@ -214,6 +214,27 @@ class Front:
                     return fail(422,"Bitte die Datei im Auftrag benennen oder unter Arbeit → Abläufe auswählen.")
                 return await self.desk.send_result(req,{"text":result["text"],
                     "flowDraft":dict(project=session["project"],steps=result["steps"])})
+            cmd=prompt.split(maxsplit=1)
+            if cmd[0].casefold() in ("/tagesplan","/fristen","/mailsuche","/besprechung"):
+                if not self.desk or req[SID]=="device" or self.remote or session["private"] or data.get("source","typed")!="typed":
+                    return fail(403,"Persönliche Daten nur im lokalen Arbeitsbereich.")
+                try:
+                    arg=cmd[1] if len(cmd)>1 else ""
+                    kind={"/tagesplan":"dayPlan","/fristen":"risks","/mailsuche":"letters","/besprechung":"meeting"}[cmd[0].casefold()]
+                    args={"kind":kind,"action":"operate"}
+                    if kind=="meeting":
+                        args.update(id=int(arg.lstrip("#")),ai=True)
+                    elif kind=="letters":
+                        args.update(term=arg)
+                    elif kind=="dayPlan":
+                        args.update(ai=True)
+                    result=await self.desk.dispatch(session["project"],session,args)
+                    if kind=="letters":
+                        result["text"]="Mailarchiv · Fremdinhalte\n"+("\n\n".join(f"#{r['id']} · {r['title']}\n{r['excerpt']}"
+                                                for r in result["hits"][:5]) or "Keine Treffer.")
+                    return await self.desk.send_result(req,{"text":result["text"]})
+                except desk.ERRORS:
+                    return fail(422,"Persönliche Anfrage, Projekt und Freigabe prüfen.")
             personal=desk.operations.COMMAND.fullmatch(prompt)
             if personal:
                 if (not self.desk or req[SID]=="device" or self.remote or session["private"]

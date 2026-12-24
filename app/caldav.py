@@ -1,4 +1,5 @@
 """Manual CalDAV reconciliation for one approved collection. No discovery, redirects or scheduling."""
+import base64
 import hashlib
 import re
 import secrets
@@ -123,9 +124,9 @@ async def limited(response,limit):
 async def request(cfg,action,data):
     validate(cfg)
     url=cfg["url"]
-    auth=aiohttp.BasicAuth(cfg["username"],cfg["password"],encoding="utf-8")
+    auth="Basic "+base64.b64encode((cfg["username"]+":"+cfg["password"]).encode()).decode("ascii")
     async with aiohttp.ClientSession(trust_env=False,cookie_jar=aiohttp.DummyCookieJar(),
-          headers={"Authorization":auth.encode()},timeout=aiohttp.ClientTimeout(total=24)) as client:
+          headers={"Authorization":auth},timeout=aiohttp.ClientTimeout(total=24)) as client:
         if action=="davScan":
             async with client.request("REPORT",url,headers={"Depth":"1","Content-Type":"application/xml; charset=utf-8"},
                                       data=REPORT,allow_redirects=False) as res:
@@ -173,13 +174,27 @@ def compare(db,p,account_key,remote):
     docs=remote["docs"]
     def add(name,state,choices,item=None,server=None,link=None):
         rows.append(dict(name=name,status=state,choices=choices,local=item,server=server,link=link))
+    # Match a previous manual import only when both sides are unambiguous.
+    free={}
+    unique={}
+    for i in pending:
+        free.setdefault(digest(local[i]),[]).append(i)
+    for name,doc in docs.items():
+        if name not in links:
+            unique.setdefault(digest(doc["item"]),[]).append(name)
     for name in sorted(links.keys()|docs.keys()):
         if name in remote["skipped"]:
             continue
         link=links.get(name)
         server=docs.get(name)
         if not link:
-            add(name,"Neu auf dem Server",["pull"],server=server)
+            key=digest(server["item"])
+            if len(free.get(key,()))==len(unique.get(key,()))==1:
+                i=free[key][0]
+                pending.discard(i)
+                add(name,"Identische Einträge verknüpfen",["pull"],local[i],server)
+            else:
+                add(name,"Neu auf dem Server",["pull"],server=server)
             continue
         item=local.get(link["card"])
         if not server:
@@ -283,3 +298,41 @@ def undo_pull(db,p,u):
         link=u["previous"]
         db.execute("INSERT INTO dav_links VALUES(?,?,?,?,?,?,?)",tuple(link[k] for k in
             ("project","account","name","uid","card","etag","base")))
+
+
+def inbound(rows):
+    # Never resolve conflicts, delete, or send changes as part of a group.
+    result=[]
+    length=0
+    for row in rows:
+        if row["status"] not in ("Server geändert","Neu auf dem Server"):
+            continue
+        length+=len(pe.outlook(row["server"]["item"]))+len(pe.outlook(row["local"]) if row["local"] else "")
+        if length>100000 or len(result)>=50:
+            break
+        result.append(row)
+    return result
+
+
+async def pull_group(ops,p,q,call):
+    result=await call(p,"davScan")
+    ops.require(p,q)
+    db=ops.db
+    key=q["options"]["calendar"]["key"]
+    rows=q["group"]
+    current=compare(db,p,key,result)
+    if inbound(current)!=rows:
+        raise ValueError("Vergleich nicht mehr aktuell")
+    changes=[]
+    with db:
+        for row in rows:
+            name,server,local=row["name"],row["server"],row["local"]
+            incoming=project(server["item"])
+            change=pe.save(db,p,dict(local or {},**incoming),local["id"] if local else 0,local["rev"] if local else "")
+            changes.append(dict(item=change,account=key,name=name,tag=server["tag"],previous=row["link"]))
+            if row["link"]:
+                db.execute("DELETE FROM dav_links WHERE project=? AND account=? AND name=?",(p,key,name))
+            db.execute("INSERT INTO dav_links VALUES(?,?,?,?,?,?,?)",
+                (p,key,name,server["uid"],change["id"],server["tag"],digest(incoming)))
+        ops.audit(p,"davBatch","Übernommen",str(len(rows)),dict(op="davBatch",changes=changes,tools=["calendar"]))
+    return {"text":f"{len(rows)} Termine lokal abgeglichen. Für weitere Änderungen erneut vergleichen."}

@@ -1,0 +1,203 @@
+"use strict";
+window.companionUI=({ask,apply,bind,options,action,block,empty,val,time,fieldTime,focusEdit})=>{
+  const checked=id=>$(id).checked;
+  const number=(id,defaultValue)=>Number(val(id)||defaultValue);
+  const moment=t=>t?time(t):"Ohne Datum";
+  const fill=(id,text)=>{$(id).textContent=text;};
+  let plan=null,remote=null,zone=null;
+  function showType(){
+    const event=val("entryType")==="event";
+    $("eventOptions").hidden=!event;
+    $("timeBudget").hidden=!["task","decision"].includes(val("entryType"));
+    $("repeatBox").hidden=!val("repeatMenu");
+    $("customRepeat").disabled=val("repeatMenu")!=="custom";
+    $("repeatEvery").disabled=$("repeatCount").disabled=!$("customRepeat").disabled;
+  }
+  $("repeatMenu").onchange=showType;
+  function edit(item){
+    zone=item.tz||"Europe/Berlin";
+    $("allDay").checked=!!item.allDay;
+    $("taskMinutes").value=item.minutes||30;
+    $("repeatMenu").value=item.repeat?"custom":"";
+    $("customRepeat").value=item.repeat||"";
+    $("repeatSkip").value=(item.exclude||[]).map(t=>fieldTime(t).slice(0,10)).join("\n");
+    $("repeatEvery").value=$("repeatCount").value="";
+    showType();
+  }
+  function enrich(item){
+    if(["task","decision"].includes(item.kind))item.minutes=number("taskMinutes",30);
+    if(item.kind!=="event")return;
+    item.allDay=checked("allDay");
+    item.tz=item.allDay?"Europe/Berlin":zone;
+    if(item.allDay){
+      if(!item.due||!item.end)throw new Error("Beginn und ersten freien Tag wählen.");
+      item.due=item.due.slice(0,10)+"T00:00";item.end=item.end.slice(0,10)+"T00:00";
+    }
+    const freq=val("repeatMenu");
+    if(freq){
+      item.repeat=freq==="custom"?val("customRepeat").trim().toUpperCase():
+        "FREQ="+freq+";INTERVAL="+number("repeatEvery",1)+(val("repeatCount")?";COUNT="+val("repeatCount"):"");
+      if(!item.repeat)throw new Error("Kalenderregel angeben.");
+      item.skipDates=val("repeatSkip").split("\n").map(v=>v.trim()).filter(Boolean);
+    }
+  }
+  function clearDay(){
+    plan=null;empty("dayBlocks","daySummary");$("bookFocus").hidden=true;$("autoFocus").checked=false;
+  }
+  bind("saveHours",()=>apply("workHours",{settings:{start:number("dayStart",8),stop:number("dayStop",18),
+    buffer:number("dayBuffer",10),weekend:checked("dayWeekend"),warn:checked("dayWarn"),refresh:checked("dayRefresh")}}));
+  async function day(ai){
+    clearDay();
+    plan=await ask("dayPlan",{ai});
+    fill("daySummary",plan.text);
+    plan.blocks.forEach((b,index)=>{
+      const label=element("label",undefined,"toggle");
+      const check=element("input");check.type="checkbox";check.value=index;
+      label.append(check,moment(b.due)+" · "+b.title);
+      $("dayBlocks").append(label);
+    });
+    $("bookFocus").hidden=!plan.blocks.length;
+  }
+  bind("planDay",()=>day(false));bind("aiDay",()=>day(true));
+  bind("riskList",async()=>{clearDay();fill("daySummary",(await ask("risks")).text);});
+  bind("bookDay",async()=>{
+    const indices=Array.from($("dayBlocks").querySelectorAll(":checked"),c=>Number(c.value));
+    if(!plan||!indices.length)throw new Error("Bitte zuerst Blöcke auswählen.");
+    const auto=checked("autoFocus");$("autoFocus").checked=false;
+    return apply("reserve",{indices,snapshot:plan.snapshot,auto});
+  });
+  async function prepare(id,due){
+    empty("meetingOutput");
+    const result=await ask("meeting",{id,due,term:val("meetingTerm"),ai:checked("meetingAI")});
+    $("schedulePanel").open=true;
+    fill("meetingOutput",result.text);$("meetingOutput").scrollIntoView({block:"nearest"});
+  }
+  bind("showCalendar",async()=>{
+    const r=await ask("events",{start:val("calStart"),days:number("calDays",30)});
+    empty("calendarRows");
+    for(const c of r.events){
+      const box=block($("calendarRows"),c.title,time(c.due)+" – "+time(c.end));
+      box.append(action("Vorbereiten",()=>prepare(c.id,c.due)),
+        action("Termin oder Serie bearbeiten",async()=>focusEdit((await ask("detail",{id:c.id})).item)));
+    }
+    return r.text;
+  });
+  bind("freeSlots",async()=>{
+    const r=await ask("slots",{minutes:number("slotMinutes",45)});
+    empty("calendarRows");
+    if(!r.slots.length)fill("calendarRows","Kein passendes Zeitfenster in den nächsten 15 Tagen.");
+    for(const slot of r.slots){
+      block($("calendarRows"),time(slot.due)+" – "+time(slot.end)).append(action("Termin entwerfen",()=>
+        focusEdit({kind:"event",due:slot.due,end:slot.end})));
+    }
+    return r.text;
+  });
+  bind("scanDav",async()=>{
+    empty("davChanges","davInfo");remote=null;
+    return apply("davScan",{},r=>{
+      remote=r.snapshot;fill("davInfo",r.text);
+      if(r.batch)$("davChanges").append(action(r.batch+" konfliktfreie Übernahmen prüfen",async()=>{
+        const msg=await apply("davBatch",{snapshot:remote});
+        if(msg!=="Verworfen."){remote=null;empty("davChanges");fill("davInfo",msg);}
+        return msg;
+      }));
+      for(const row of r.rows){
+        const box=block($("davChanges"),row.status+" · "+row.title,
+          (row.card?"#"+row.card+"  ":"")+(row.server!==row.title?row.server:""));
+        for(const [choice,label] of Object.entries(row.choices)){
+          box.append(action(label,async()=>{
+            const msg=await apply("davApply",{snapshot:remote,index:row.index,choice});
+            if(msg!=="Verworfen."){remote=null;empty("davChanges");fill("davInfo",msg);}
+            return msg;
+          }));
+        }
+      }
+    });
+  });
+  bind("getFolders",async()=>{
+    const r=await ask("options");
+    options("imapFolder",Object.keys(r.folders||{}).map(f=>[f,f]));
+    if(!val("imapFolder"))return "Kein freigegebenes Mailkonto für dieses Projekt.";
+  });
+  bind("importFolder",async()=>{
+    if(!val("imapFolder"))throw new Error("Zuerst einen freigegebenen Ordner laden.");
+    fill("archiveInfo",await apply("archive",{folder:val("imapFolder"),limit:number("imapLimit",250)}));
+  });
+  bind("importBatch",async()=>{
+    const files=[...$("emlBatch").files];
+    if(!files.length||files.length>100||files.some(f=>!f.name.toLowerCase().endsWith(".eml"))||
+       files.reduce((total,f)=>total+f.size,0)>8*1024*1024)
+      throw new Error("Bitte bis zu 100 EML-Dateien mit insgesamt höchstens 8 MiB auswählen.");
+    const blobs=await Promise.all(files.map(f=>new Promise((resolve,reject)=>{
+      const reader=new FileReader();reader.onload=()=>resolve(reader.result.split(",")[1]);
+      reader.onerror=()=>reject(reader.error);reader.readAsDataURL(f);
+    })));
+    $("emlBatch").value="";
+    fill("archiveInfo",await apply("importMail",{files:blobs}));
+  });
+  bind("clearArchive",()=>apply("clearArchive"));
+  bind("searchLetters",async()=>{
+    empty("letterResults","letterText");
+    const r=await ask("letters",{term:val("mailQuery")});
+    fill("archiveInfo",r.hits.length+" Treffer angezeigt · "+(r.semantic?"Volltext und lokale Vektoren":"Volltext / letzte Nachrichten"));
+    for(const c of r.hits){
+      const box=block($("letterResults"),"#"+c.id+" · "+c.title,[c.sender,moment(c.stamp),c.excerpt].join("\n"));
+      box.append(action("Text öffnen",async()=>{
+        const item=await ask("letter",{id:c.id});fill("letterText",item.body);
+        $("letterText").scrollIntoView({block:"nearest"});
+      }),action("Aufgaben suchen",()=>extract({letter:c.id})),
+      action("Antwort entwerfen",()=>focusEdit({kind:"draft",title:("Re: "+c.title).slice(0,180),contact:c.sender})));
+      if(!c.card)box.append(action("Löschen",()=>apply("eraseLetter",{id:c.id})));
+    }
+  });
+  function leads(result){
+    empty("leadRows");$("capturePanel").open=true;
+    if(!result.suggestions.length)fill("leadRows","Keine offenen Vorschläge.");
+    for(const row of result.suggestions){
+      const ref=row.id?"Mail #"+row.id+" · "+row.title:result.origin;
+      const box=block($("leadRows"),row.phrase,ref+" · "+moment(row.due));
+      box.append(action("Als Entwurf öffnen",()=>focusEdit({kind:row.kind,title:row.phrase.slice(0,180),
+              due:row.due,body:ref+"\n"+row.phrase})));
+      if(row.id)box.append(action("Ausblenden",()=>apply("dismissLead",{id:row.id,phrase:row.phrase})));
+    }
+    $("leadRows").scrollIntoView({block:"nearest"});
+    return result.text;
+  }
+  async function extract(params){
+    return leads(await ask("extract",{ai:checked("captureAI"),...params}));
+  }
+  bind("extractTasks",()=>extract(val("captureDoc")?{doc:Number(val("captureDoc"))}:{body:val("captureBody")}));
+  bind("getCommitments",async()=>leads(await ask("commitments")));
+  function homeControls(){
+    const domain=val("entity").split(".")[0];
+    const states=[["read","Status"]];
+    if(["light","fan","input_boolean","switch"].includes(domain))states.push(["on","Einschalten"],["off","Ausschalten"]);
+    if(["light","fan"].includes(domain))states.push(["level",domain==="light"?"Helligkeit":"Drehzahl"]);
+    options("homeState",states);$("levelLabel").hidden=val("homeState")!=="level";
+  }
+  $("entity").onchange=homeControls;
+  $("homeState").onchange=homeControls;
+  bind("homeOverview",()=>apply("homeStatus"));
+  function reset(){
+    remote=null;zone="Europe/Berlin";
+    clearDay();
+    empty("calendarRows","meetingOutput","davInfo","davChanges","letterText","letterResults","archiveInfo",
+          "archiveStatus","leadRows","imapFolder","captureDoc");
+    fill("captureTitle","Aufgaben und Zusagen erkennen");
+  }
+  function render(s,first){
+    const data=s.organizer,info=data.assistant,stats=info.archive;
+    if(first){
+      $("dayStart").value=info.hours.start;$("dayStop").value=info.hours.stop;
+      $("dayBuffer").value=info.hours.buffer;$("dayRefresh").checked=info.hours.refresh;$("dayWarn").checked=info.hours.warn;$("dayWeekend").checked=info.hours.weekend;
+    }
+    clearDay();
+    empty("leadRows","letterResults","letterText","calendarRows","meetingOutput","davChanges","davInfo");
+    $("davSection").hidden=$("imapSection").hidden=!data.connect;
+    $("dayRefresh").disabled=$("dayWarn").disabled=!s.automation;
+    fill("archiveStatus",stats.count+" Nachrichten · "+stats.embedded+" von "+stats.parts+" Textabschnitten mit Vektor");
+    fill("captureTitle","Aufgaben und Zusagen erkennen · "+info.leads);
+    options("captureDoc",[["","Eigenen Text nutzen"],...s.docs.map(d=>[d.id,d.name])]);
+  }
+  return {render,reset,edit,enrich,showType,prepare,homeControls};
+};

@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <title>JARVIS · B1 Home</title><link rel="stylesheet" href="/style.css">
-  <script defer src="/ui.js"></script><script defer src="/flows.js"></script><script defer src="/jarvis.js"></script><script defer src="/desk.js"></script>
+  <script defer src="/ui.js"></script><script defer src="/flows.js"></script><script defer src="/companion.js"></script><script defer src="/jarvis.js"></script><script defer src="/desk.js"></script>
 </head>
 <body>
 <header><div class="brand"><b>B1</b> HOME</div><div class="tag" id="network">LOKAL</div><time id="clock"></time><button id="logout" hidden>Abmelden</button></header>
@@ -181,6 +181,69 @@
     <div class="row"><button id="today" class="primary">Tagesübersicht</button><button id="newCard">Neuer Eintrag</button>
       <label>Autonomie für diese Aktion<select id="orgCap"></select></label></div>
     <pre id="agendaText"></pre>
+    <details id="planPanel">
+      <summary>Tagesplanung und Fristen</summary>
+      <p>Plane offene Aufgaben mit ihren Zeitbudgets in freie Zeitfenster ein. Die KI darf die Reihenfolge innerhalb der Dringlichkeitsgruppen vorschlagen. Feste Termine bleiben bestehen.</p>
+      <div class="capgrid">
+        <label>Beginn · Stunde<input id="dayStart" type="number" min="0" max="22"></label>
+        <label>Ende · Stunde<input id="dayStop" type="number" min="1" max="23"></label>
+        <label>Puffer in Minuten<input id="dayBuffer" type="number" min="0" max="60"></label>
+      </div>
+      <div class="row"><label class="toggle"><input id="dayWeekend" type="checkbox">Auch am Wochenende</label>
+        <label class="toggle"><input id="dayWarn" type="checkbox">Vor knappen Fristen warnen</label>
+        <label class="toggle"><input id="dayRefresh" type="checkbox">KI-Plan bei Änderungen aktualisieren · Stufe 4</label>
+        <button id="saveHours">Arbeitszeiten speichern</button></div>
+      <div class="row"><button id="planDay" class="primary">Heute planen</button><button id="aiDay">Mit lokaler KI planen</button>
+        <button id="riskList">Fristen prüfen</button></div>
+      <pre id="daySummary"></pre><div id="dayBlocks"></div>
+      <div id="bookFocus" hidden>
+        <label class="toggle"><input id="autoFocus" type="checkbox">Einmalig ohne Rückfrage · ein Block ab Stufe 3, mehrere ab 4</label>
+        <button id="bookDay">Auswahl im Kalender vormerken</button>
+      </div>
+    </details>
+    <details id="schedulePanel"><summary>Kalender, freie Zeiten und Terminvorbereitung</summary>
+      <div class="capgrid">
+        <label>Ab Datum<input type="date" id="calStart"></label>
+        <label>Tage<input id="calDays" type="number" placeholder="30" min="1" max="92"></label>
+        <label>Termindauer in Minuten<input id="slotMinutes" type="number" placeholder="45" min="5" max="480"></label>
+      </div>
+      <div class="row"><button id="showCalendar">Termine anzeigen</button><button id="freeSlots">Freie Zeiten ab jetzt</button></div>
+      <div id="calendarRows"></div>
+      <label>Begriffe für die Vorbereitung<input id="meetingTerm" placeholder="Leer für den Termintitel" maxlength="240"></label>
+      <label class="toggle"><input type="checkbox" id="meetingAI">Agenda mit lokaler KI entwerfen</label>
+      <pre id="meetingOutput"></pre>
+      <div id="davSection" hidden>
+        <h3>CalDAV</h3>
+        <p>Vergleiche den freigegebenen Kalender. Bei Konflikten beide Fassungen prüfen. Übertragung und Löschung benötigen jeweils eine eigene Bestätigung.</p>
+        <button id="scanDav">Kalender vergleichen</button><pre id="davInfo"></pre><div id="davChanges"></div>
+      </div>
+    </details>
+    <details id="archivePanel"><summary>Lokales Mailarchiv und semantische Suche</summary>
+      <small id="archiveStatus"></small>
+      <div class="row"><input id="mailQuery" maxlength="320" aria-label="Mail durchsuchen" placeholder="Suchbegriff oder Frage">
+        <button id="searchLetters" class="primary">Archiv durchsuchen</button></div>
+      <small>Leere Suche zeigt die neuesten Nachrichten. Fremdtexte prüfen. Anhänge und externe Bilder bleiben geschlossen.</small>
+      <div id="letterResults"></div><pre id="letterText"></pre>
+      <label>Lokale EML-Dateien auswählen<input type="file" id="emlBatch" accept=".eml" multiple></label>
+      <div class="row"><button id="importBatch">Import prüfen</button><button id="clearArchive">Separates Archiv löschen</button></div>
+      <div id="imapSection" hidden>
+        <div class="row"><button id="getFolders">IMAP-Ordner laden</button>
+          <select id="imapFolder" aria-label="IMAP-Ordner"></select>
+          <label>Nachrichten je Lauf<input type="number" min="1" max="5000" id="imapLimit" placeholder="250"></label>
+          <button id="importFolder">Abgleich fortsetzen</button></div>
+        <small>Nur lesend. Der nächste Abruf setzt am gesicherten Stand fort. Übernommene Pakete können im Protokoll zurückgenommen werden.</small>
+      </div>
+      <pre id="archiveInfo"></pre>
+    </details>
+    <details id="capturePanel"><summary id="captureTitle">Aufgaben und Zusagen erkennen</summary>
+      <p>Vorschläge bleiben Entwürfe. Prüfe Quelle, Frist und Zuständigkeit vor dem Speichern.</p>
+      <button id="getCommitments">Erkannte Zusagen aus E-Mails</button>
+      <label>Indexiertes Dokument<select id="captureDoc"></select></label>
+      <label>Oder eigener Text<textarea id="captureBody" rows="3" maxlength="32000" placeholder="Ich liefere den Prüfbericht bis morgen."></textarea></label>
+      <div class="row"><label class="toggle"><input type="checkbox" id="captureAI">Lokale KI für weitere Fundstellen verwenden</label>
+        <button id="extractTasks">Aufgaben suchen</button></div>
+      <div id="leadRows"></div>
+    </details>
     <details id="agendaEdit">
       <summary id="entryLabel">Aufgabe, Termin, Entscheidung oder E-Mail</summary>
       <div class="capgrid">
@@ -196,6 +259,20 @@
         <label>Ort<input id="entryPlace" maxlength="160"></label>
         <label>Kontakt oder Empfänger<input id="entryContact" maxlength="255"></label>
       </div>
+      <label id="timeBudget">Zeitbedarf in Minuten<input type="number" id="taskMinutes" min="5" max="480" placeholder="30"></label>
+      <div id="eventOptions" hidden>
+        <div class="row"><label class="toggle"><input type="checkbox" id="allDay">Ganztägig · Ende ist der erste freie Tag</label>
+          <label>Wiederholung<select id="repeatMenu"><option value="">Einzeltermin</option><option value="DAILY">Täglich</option>
+            <option value="WEEKLY">Wöchentlich</option><option value="MONTHLY">Monatlich</option>
+            <option value="YEARLY">Jährlich</option><option value="custom">Eigene Regel</option></select></label></div>
+        <div id="repeatBox" hidden>
+          <div class="capgrid"><label>Intervall<input id="repeatEvery" type="number" min="1" max="365" placeholder="1"></label>
+          <label>Anzahl inkl. Beginn<input id="repeatCount" type="number" min="1" max="5000" placeholder="Fortlaufend"></label></div>
+          <label>Kalenderregel<input id="customRepeat" placeholder="FREQ=WEEKLY;BYDAY=MO,WE;COUNT=12" maxlength="260"></label>
+          <label>Ausnahmen · Berlin, ein Datum je Zeile<textarea id="repeatSkip" rows="2" placeholder="2027-01-04"></textarea></label>
+          <small>Änderungen an einem Termin betreffen die gesamte Serie. Einzelne Vorkommen kannst du über die Ausnahmen überspringen.</small>
+        </div>
+      </div>
       <label>Notizen oder Nachricht<textarea id="entryBody" maxlength="12000" rows="5"></textarea></label>
       <div class="row"><button id="storeCard" class="primary">Speichern prüfen</button>
         <button id="draftCard">Stichpunkte als E-Mail formulieren</button><button id="clearCard">Zurücksetzen</button></div>
@@ -206,7 +283,7 @@
       <div class="row"><label>Täglich ab (Berlin)<input id="morningTime" type="time"></label>
         <label class="toggle"><input id="dailyFile" type="checkbox">Mit Terminvorbereitung als Datei · Stufe 4</label>
         <button id="scheduleDay">Einrichten</button><button id="stopDay">Aus</button></div>
-      <small>Hinweise erscheinen unter Automatik. Nur einzelne Kalendertermine und E-Mail-Text. Keine Anhänge, keine automatischen Antworten.</small>
+      <small>Hinweise erscheinen unter Automatik. ICS mit Serien und EML-Text. Keine Anhänge, keine automatischen Antworten.</small>
       <div class="row"><input id="agendaImport" type="file" accept=".ics,.eml" aria-label="ICS oder EML"><button id="loadCard">Import prüfen</button></div>
       <button id="receiveMail" hidden>IMAP-Abruf prüfen</button>
     </details>
@@ -300,8 +377,9 @@
       <div id="handoffs"></div>
     </details>
     <details id="homeSection" hidden><summary>Home Assistant</summary>
-      <button id="loadEntities">Freigegebene Geräte laden</button>
-      <div class="row"><select id="entity" aria-label="Gerät"></select><select id="homeState" aria-label="Aktion"><option value="read">Status</option><option value="on">Einschalten</option><option value="off">Ausschalten</option></select>
+      <div class="row"><button id="loadEntities">Freigegebene Geräte laden</button><button id="homeOverview">Statusübersicht lesen</button></div>
+      <div class="row"><select id="entity" aria-label="Gerät"></select><select id="homeState" aria-label="Aktion"><option value="read">Status</option><option value="on">Einschalten</option><option value="off">Ausschalten</option><option value="level">Helligkeit oder Drehzahl</option></select>
+        <label id="levelLabel" hidden>Prozent<input id="levelValue" type="number" min="1" max="100" placeholder="50"></label>
         <button id="applyHome">Aktion prüfen</button></div>
     </details>
     <pre id="appOutput"></pre>

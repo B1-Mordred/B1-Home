@@ -268,3 +268,119 @@ class Organizer(unittest.IsolatedAsyncioTestCase):
         await self.d.dispatch(self.p,self.s,dict(action="halt"))
         with self.assertRaises(ValueError):
             await self.ask("dayPlan",cap=4)
+
+    async def test_group_import_rechecked_and_reversible(self):
+        docs={f"{i}.ics":dict(item=appointment(title=f"Termin {i}",due=t(23+i),end=t(23+i,10)),
+                               uid=f"n{i}",tag=f'"t{i}"',writable=True) for i in range(3)}
+        async def service(p,k,**kw):
+            if k=="options":
+                return dict(calendar=dict(key="key",url="https://example.org/c/"))
+            self.assertEqual(k,"davScan")
+            return dict(docs=json.loads(json.dumps(docs)),skipped=[])
+        with patch("app.connections.call",service):
+            scan=await self.secret("davScan")
+            self.assertEqual(scan["batch"],3)
+            docs["1.ics"]["tag"]='"other"'
+            with self.assertRaises(ValueError):
+                await self.secret("davBatch",snapshot=scan["snapshot"])
+            self.assertFalse(pe.items(self.db,self.p))
+            scan=await self.secret("davScan")
+            await self.secret("davBatch",snapshot=scan["snapshot"])
+            self.assertEqual(len(pe.items(self.db,self.p)),3)
+            self.assertFalse((await self.secret("davScan"))["rows"])
+            await self.act("revert",id=self.undo_id("davBatch"))
+            self.assertFalse(pe.items(self.db,self.p))
+            self.assertEqual(len((await self.secret("davScan"))["rows"]),3)
+
+    async def test_idle_advice_needs_four_and_cannot_book(self):
+        cfg=dict(dayplan.DEFAULT,refresh=True)
+        self.grant(3)
+        with self.assertRaises(ValueError):
+            await self.ask("workHours",settings=cfg,cap=4)
+        self.grant(4)
+        await self.act("workHours",settings=cfg,cap=4)
+        await self.act("card",item=dict(kind="task",title="Plan prüfen"))
+        with patch.object(self.d.plan,"model",return_value='{"order":[1]}') as model:
+            await dayplan.refresh(self.d.ops,t(23))
+            await dayplan.refresh(self.d.ops,t(23,11))
+            self.assertEqual(model.await_count,1)
+            self.assertEqual(len(pe.items(self.db,self.p)),1)
+            self.assertEqual(self.d.count(self.p),1)
+            await self.act("card",item=dict(kind="task",title="Liste prüfen"))
+            await dayplan.refresh(self.d.ops,t(23,12))
+            self.assertEqual(self.d.count(self.p),2)
+            self.grant(0)
+            await dayplan.refresh(self.d.ops,t(23,15))
+            self.assertEqual(model.await_count,2)
+
+    def test_imap_uid_paging_and_generation_guard(self):
+        account=dict(account="demo@example.org",imap="mail.example.org",password="demo",folders=["INBOX"])
+        with patch("app.mailbox12.imaplib.IMAP4_SSL") as imap:
+            client=imap.return_value.__enter__.return_value
+            client.select.return_value=("OK",[b"3"])
+            client.response.side_effect=lambda key:(key,[b"19" if key=="UIDVALIDITY" else b"101"])
+            def uid(cmd,*args):
+                if cmd=="search":
+                    return "OK",[b"23 95 100"]
+                self.assertIn("BODY.PEEK[]",args[1])
+                return "OK",[(b"UID",letter())]
+            client.uid.side_effect=uid
+            result=mail.page(account,"INBOX",0,20,2)
+            client.select.assert_called_with('"INBOX"',readonly=True)
+            self.assertEqual(result["position"],95)
+            self.assertFalse(result["done"])
+            with self.assertRaises(ValueError):
+                mail.page(account,"INBOX",22,0,20)
+            with self.assertRaises(ValueError):
+                mail.page(account,"Other",0,0,20)
+
+    async def test_caldav_http_conditions_and_fixed_collection(self):
+        from unittest.mock import MagicMock
+        config=dict(url="https://example.org/calendar/",username="demo",password="demo")
+        item=appointment()
+        cfg=connections.profile(json.dumps(dict(project="Atlas",calendar=config)))
+        self.assertEqual(cfg["calendar"],config)
+        for url in ("http://example.org/calendar/","https://other@example.org/c/",
+                    "https://example.org/c/?q=1","https://example.org/c/../b/"):
+            with self.assertRaises(ValueError):
+                caldav.validate(dict(config,url=url))
+        def resp(status,body=b""):
+            mock=MagicMock()
+            mock.__aenter__.return_value=mock
+            mock.status=status
+            mock.headers={"ETag":'"new"'}
+            async def parts():
+                yield body
+            mock.content.iter_chunked.side_effect=lambda _:parts()
+            return mock
+        with patch("app.caldav.aiohttp.ClientSession") as session:
+            client=session.return_value.__aenter__.return_value
+            client.put=MagicMock(return_value=resp(201))
+            client.get=MagicMock(return_value=resp(200,pe.ics(item,"one")))
+            data=dict(name="b1-one.ics",tag="",uid="one",item=item)
+            result=await caldav.request(config,"davPut",data)
+            self.assertEqual(result["tag"],'"new"')
+            self.assertEqual(client.put.call_args.kwargs["headers"]["If-None-Match"],"*")
+            self.assertFalse(client.put.call_args.kwargs["allow_redirects"])
+            client.put.return_value=resp(412)
+            with self.assertRaises(ValueError):
+                await caldav.request(config,"davPut",dict(data,tag='"old"'))
+            self.assertEqual(client.put.call_args.kwargs["headers"]["If-Match"],'"old"')
+            self.assertEqual(client.put.call_count,2)
+            self.assertEqual(client.get.call_count,1)
+
+    async def test_card_edit_preserves_exceptions_and_permissions(self):
+        item=appointment(repeat="FREQ=WEEKLY;COUNT=4")
+        await self.act("card",item=dict(item,skipDates=["2026-03-30"]))
+        event=pe.items(self.db,self.p)[0]
+        self.assertEqual(event["exclude"],[t(30)])
+        with self.assertRaises(ValueError):
+            await self.ask("meeting",id=event["id"],due=t(30))
+        with self.assertRaises(ValueError):
+            await self.ask("reserve",snapshot="bad",indices=[],auto=True,cap=2)
+
+    async def test_home_sensor_is_read_only_even_with_direct_request(self):
+        with patch("app.connections.aiohttp.ClientSession") as session:
+            with self.assertRaises(ValueError):
+                await connections.light(dict(entities=["sensor.energy"]),"sensor.energy","on")
+            session.assert_not_called()

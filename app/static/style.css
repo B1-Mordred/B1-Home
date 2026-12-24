@@ -104,6 +104,14 @@ article .hint{color:var(--muted);font-size:12px;margin:8px 0}
 #desktopImage,#dynamicImage{max-width:100%;height:auto;margin:.75rem auto;border-radius:6px}
 #desktopImage{cursor:crosshair}
 #flowRows .card,#devReturns{overflow-wrap:anywhere}
-#desk #flowOutput:empty,#dynamicText:empty{display:none}
+#desk #flowOutput:empty,#dynamicText:empty,#personal pre:empty{display:none}
+#personal pre{max-height:46vh;overflow:auto}
+#letterResults small,#leadRows small{white-space:pre-wrap;overflow-wrap:anywhere}
+#dayBlocks .toggle{display:flex;align-items:center;margin:.45rem 0}
+#personal .card button{margin:.35rem .4rem 0 0}
+#personal details details{margin:.5rem 0}
+#personal h3{margin-top:1.2rem}
+#personal #repeatSkip{min-height:4rem}
+#personal .row input[type=number]{max-width:7rem}
 #desk #outputTypes{padding:.75rem 0;gap:.8rem}
 #partsSource{display:block;margin:.55rem 0}

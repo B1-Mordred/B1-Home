@@ -194,7 +194,7 @@ def find(db,p,term,vector=None,count=15):
             matrix=np.frombuffer(b"".join(row[2] for row in rows),dtype="<f4").reshape(len(rows),memory.DIM)
             sim=np.einsum("ij,j->i",matrix,v)
             for k in np.flatnonzero(sim>=.79):
-                i,letter=rows[k][:2]
+                i,letter=rows[k][0],rows[k][1]
                 remember(i,letter,(float(sim[k])-.75)*5)
     if not term:
         for i,letter in db.execute("""SELECT min(t.id),l.id FROM letters l JOIN letter_parts t ON t.letter=l.id

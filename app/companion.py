@@ -9,16 +9,16 @@ from . import caldav, calendar12 as cal, connections, dayplan, mailbox12 as mail
 
 READ={"events","risks","letters","letter","commitments"}
 DRAFT={"dayPlan","slots","meeting","extract"}
-SECRET={"davScan","davApply","archive","eraseLetter","homeStatus","clearArchive"}
+SECRET={"davScan","davApply","davBatch","archive","eraseLetter","homeStatus","clearArchive"}
 TOOLS={
     "events":["calendar"],"slots":["calendar"],"risks":["calendar","tasks"],
     "dayPlan":["calendar","tasks","plan"],"reserve":["calendar","tasks","plan"],
     "workHours":["calendar","tasks","rules"],"meeting":["calendar","tasks","files","memory","mail","plan"],
     "extract":["tasks"],"letters":["mail"],"letter":["mail"],"commitments":["tasks","mail"],
     "dismissLead":["tasks","mail"],"importMail":["mail"],"eraseLetter":["mail"],"clearArchive":["mail"],
-    "archive":["mail"],"davScan":["calendar"],"davApply":["calendar"],"homeStatus":["home"]}
-TABLES=("letters","letter_parts","mail_cursors","leads","dav_links","work_hours","risk_marks")
-NETWORK={"davScan","davApply","archive","homeStatus"}
+    "archive":["mail"],"davScan":["calendar"],"davApply":["calendar"],"davBatch":["calendar"],"homeStatus":["home"]}
+TABLES=("letters","letter_parts","mail_cursors","leads","dav_links","work_hours","risk_marks","plan_refresh")
+NETWORK={"davScan","davApply","davBatch","archive","homeStatus"}
 
 
 def permissions(a,n):
@@ -31,13 +31,19 @@ def permissions(a,n):
             tools.append("files")
         if a.get("ai"):
             tools.append("plan")
+    if k=="workHours" and a["settings"].get("refresh") is True:
+        tools.append("plan")
+        n=4
     if k=="reserve" and a.get("auto") is True:
         n=4 if len(a["indices"])>1 else 3
     return tools,n
 
 
 def undo(db,p,u):
-    if u["op"]=="dav":
+    if u["op"]=="davBatch":
+        for row in reversed(u["changes"]):
+            caldav.undo_pull(db,p,row)
+    elif u["op"]=="dav":
         caldav.undo_pull(db,p,u)
     elif u["op"]=="letters":
         for ident in u["ids"]:
@@ -51,7 +57,7 @@ def undo(db,p,u):
 
 
 def occurrence(row,now):
-    if not row.get("repeat") or row["done"]:
+    if not row.get("repeat") or row["done"] or row["due"]>now:
         return row
     upcoming=next(cal.instances(row,now,now+cal.DAY*732),None)
     return upcoming or dict(row,finished=True)
@@ -76,6 +82,7 @@ class Companion:
             if r[0]==p:
                 del self.snapshots[k]
         self.db.execute("DELETE FROM work_hours WHERE project=?",(p,))
+        self.db.execute("DELETE FROM plan_refresh WHERE project=?",(p,))
         self.db.execute("DELETE FROM risk_marks WHERE project=?",(p,))
 
     def tick(self,now):
@@ -129,6 +136,11 @@ class Companion:
             return result
         if k=="meeting":
             c=pe.get(self.db,p,q["id"])
+            if a.get("due"):
+                due=pe.integer(a["due"],1)
+                c=next((x for x in cal.instances(c,due,due+1) if x["due"]==due),None)
+                if c is None:
+                    raise ValueError()
             return await dayplan.packet(self.d,p,c,a.get("term",""),a.get("ai") is True)
         if k=="letters":
             return await mail.search(self.d,p,a["term"])
@@ -146,12 +158,13 @@ class Companion:
         k=q["kind"]
         if k=="workHours":
             cfg=dayplan.validate(a["settings"])
-            if cfg["warn"] and not self.d.automation:
+            if (cfg["warn"] or cfg["refresh"]) and not self.d.automation:
                 raise ValueError()
             q["settings"]=cfg
             return (f"Arbeitszeit Berlin · {cfg['start']} bis {cfg['stop']} Uhr · Puffer {cfg['buffer']} Minuten\n"
                    +("Jeden Tag" if cfg["weekend"] else "Montag bis Freitag")+
-                   (" · Fristrisiken automatisch melden" if cfg["warn"] else " · Fristwarnung aus"))
+                   (" · Fristrisiken automatisch melden" if cfg["warn"] else " · Fristwarnung aus")+
+                   ("\nLokale KI bei Änderungen im Leerlauf einplanen · nur Vorschläge" if cfg["refresh"] else ""))
         if k=="reserve":
             rows=self.snapshot(p,"plan",a["snapshot"])
             indices=a["indices"]
@@ -201,10 +214,16 @@ class Companion:
         calendar=options["calendar"]
         if k=="davScan":
             return "CalDAV-Kalender lesend vergleichen · "+calendar["url"]
-        if k=="davApply":
+        if k in ("davApply","davBatch"):
             key,rows=self.snapshot(p,"dav",a["snapshot"])
             if key!=calendar["key"]:
                 raise ValueError()
+            if k=="davBatch":
+                q["group"]=caldav.inbound(rows)
+                if not q["group"]:
+                    raise ValueError()
+                return calendar["url"]+"\nNur lokal übernehmen · "+str(len(q["group"]))+"\n\n"+"\n\n".join(
+                    caldav.prepare(self.db,p,row,"pull") for row in q["group"])
             q.update(dav=rows[pe.integer(a["index"],0,len(rows)-1)],choice=a["choice"])
             return calendar["url"]+"\n"+caldav.prepare(self.db,p,q["dav"],q["choice"])
         raise ValueError()
@@ -270,7 +289,9 @@ class Companion:
             self.ops.log(p,k,"Verglichen",str(len(rows)))
             tag=self.store(p,"dav",(key,rows))
             return dict(text=f"{len(rows)} Unterschiede · {len(result['skipped'])} geschützte oder nicht unterstützte Einträge",
-                        snapshot=tag,rows=caldav.summary(rows))
+                        snapshot=tag,rows=caldav.summary(rows),batch=len(caldav.inbound(rows)))
+        if k=="davBatch":
+            return await caldav.pull_group(self.ops,p,q,connections.call)
         if k=="davApply":
             return await caldav.apply(self.ops,p,q,connections.call)
         if k=="importMail":

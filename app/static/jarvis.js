@@ -2,7 +2,10 @@
 "use strict";
 window.jarvisUI=({panel,levels,sendAction,confirmAction,action,bind,options,block,download,reload,val,empty,show,run})=>{
   const labels={task:"Aufgabe",event:"Termin",decision:"Entscheidung",draft:"E-Mail-Entwurf",inbox:"Posteingang"};
-  const names={flow:"Ablauf",suggest:"Vorschlag",virtual:"Desktop",interactive:"Interaktion",designPart:"Baugruppe",delegate:"Entwicklung",acceptCode:"Codeentwurf",multiPR:"Mehrdateien-PR",history:"Protokoll",reviewResult:"Lokale Prüfung",result:"Rückgabe",card:"Eintrag",detail:"Eintrag anzeigen",purge:"Löschen",summary:"Übersicht",export:"Export",
+  const names={workHours:"Arbeitszeiten",events:"Kalender",reserve:"Fokuszeiten",dayPlan:"Tagesplan",slots:"Freie Zeiten",
+    meeting:"Terminvorbereitung",risks:"Fristen",archive:"IMAP-Archiv",letters:"Mailsuche",letter:"Mailtext",commitments:"Zusagen",
+    dismissLead:"Vorschlag ausblenden",extract:"Aufgaben erkennen",importMail:"Archivimport",eraseLetter:"Archivnachricht löschen",
+    clearArchive:"Archiv leeren",davScan:"Kalendervergleich",davBatch:"Kalenderimport",davApply:"Kalenderabgleich",homeStatus:"Gerätestatus",flow:"Ablauf",suggest:"Vorschlag",virtual:"Desktop",interactive:"Interaktion",designPart:"Baugruppe",delegate:"Entwicklung",acceptCode:"Codeentwurf",multiPR:"Mehrdateien-PR",history:"Protokoll",reviewResult:"Lokale Prüfung",result:"Rückgabe",card:"Eintrag",detail:"Eintrag anzeigen",purge:"Löschen",summary:"Übersicht",export:"Export",
     eml:"E-Mail",ics:"Kalender",morning:"Tagesplan",deliver:"Versand",fetch:"Abruf",light:"Home Assistant",
     host:"Terminal",part:"Maße",loadSource:"Quelltext",office:"Office",cad:"CAD",git:"Git",pr:"GitHub",
     revert:"Rücknahme",fill:"Formular",page:"Browser",diagnose:"Linux",review:"Codeprüfung",draft:"Mail formulieren",
@@ -17,7 +20,7 @@ window.jarvisUI=({panel,levels,sendAction,confirmAction,action,bind,options,bloc
     const cap=Number(val(!$("flows").hidden?"flowCap":$("personal").hidden?"appCap":"orgCap"));
     return await sendAction("operate",{kind,cap,...params});
   }
-  async function apply(kind,params={}){
+  async function apply(kind,params={},done=null){
     let out=await ask(kind,params);
     if(out.token){
       $("stepUp").hidden=!out.sensitive;
@@ -34,16 +37,21 @@ window.jarvisUI=({panel,levels,sendAction,confirmAction,action,bind,options,bloc
       out=await sendAction("confirm",{token:out.token,code});
     }
     await reload();
+    if(!panel.open)return;
+    if(done)done(out);
     if(!$("apps").hidden)$("appOutput").textContent=out.text;
     return out.text;
   }
   const flow=window.flowUI({ask,apply,bind,options,action,block,empty,val,show,run,reload});
   const saveDownload=out=>download(out.filename,Uint8Array.from(atob(out.data),c=>c.charCodeAt(0)));
+  const pro=window.companionUI({ask,apply,bind,options,action,block,empty,val,time,fieldTime,focusEdit});
   const syncType=()=>{
+    pro.showType();
     $("entryFinish").hidden=val("entryType")!=="event";
     $("draftCard").hidden=val("entryType")!=="draft";
   };
   function edit(item={}){
+    pro.edit(item);
     editing=item.id?item:null;
     $("entryType").disabled=!!editing;
     $("entryLabel").textContent=editing?"Eintrag #"+item.id+" bearbeiten":"Neuer Eintrag";
@@ -65,6 +73,7 @@ window.jarvisUI=({panel,levels,sendAction,confirmAction,action,bind,options,bloc
       end:val("entryType")==="event"?val("entryEnd"):"",lead:Number(val("entryLead")||15),
       parent:Number(val("entryParent")),priority:Number(val("entryPriority")),place:val("entryPlace"),
       contact:val("entryContact"),done:editing?.done||false};
+    pro.enrich(item);
     const msg=await apply("card",{id:editing?.id||0,rev:editing?.rev,item});
     if(msg!=="Verworfen."){edit();$("agendaEdit").open=false;}
     return msg;
@@ -100,13 +109,14 @@ window.jarvisUI=({panel,levels,sendAction,confirmAction,action,bind,options,bloc
     if(!rows.length)$("agendaList").append(element("small","Keine passenden Einträge."));
     for(const c of rows){
       const {id,rev,kind}=c, box=block($("agendaList"),"#"+id+"  "+c.title,[labels[kind],
-        c.due?time(c.due):"",c.priority===3?"Hoch":"",c.contact,c.place,c.parent?"→ #"+c.parent:""].filter(Boolean).join(" · "));
+        c.finished?"Serie beendet":c.due?time(c.due):"",c.repeat?"Serie":"",c.minutes?c.minutes+" Min.":"",c.priority===3?"Hoch":"",c.contact,c.place,c.parent?"→ #"+c.parent:""].filter(Boolean).join(" · "));
       const row=element("div",undefined,"row");
       const detail=()=>ask("detail",{id});
       row.append(action("Anzeigen",async()=>agendaText((await detail()).text)));
       if(kind!=="inbox")row.append(action("Bearbeiten",async()=>focusEdit((await detail()).item)));
       else row.append(action("Antwort entwerfen",()=>focusEdit({kind:"draft",title:"Re: "+c.title,contact:c.contact,parent:id})));
-      if(kind==="event")row.append(action("Vorbereiten",async()=>agendaText((await ask("summary",{mode:"vorbereiten",id})).text)));
+      if(kind==="event")row.append(action("Vorbereiten",async()=>agendaText((await ask("summary",{mode:"vorbereiten",id})).text)),
+        action("Mit Projektwissen",()=>pro.prepare(id,c.due)));
       if(["event","draft"].includes(kind))row.append(action(kind==="event"?"ICS":"EML",async()=>saveDownload(await ask("export",{id}))));
       if(kind==="draft"&&data.connect&&!c.done)row.append(action("Versand prüfen",()=>apply("deliver",{id,rev})));
       row.append(action(c.done?"Öffnen":"Erledigt",async()=>{
@@ -205,14 +215,15 @@ window.jarvisUI=({panel,levels,sendAction,confirmAction,action,bind,options,bloc
     prompt:$("hostText").disabled?"":val("hostText")}));
   bind("loadEntities",async()=>{
     const opts=await ask("options");
-    options("entity",opts.entities.map(x=>[x,x]));
+    options("entity",opts.entities.map(x=>[x,x]));pro.homeControls();
   });
-  bind("applyHome",()=>apply("light",{entity:val("entity"),state:val("homeState")}));
+  bind("applyHome",()=>apply("light",{entity:val("entity"),state:val("homeState"),
+    levelValue:val("homeState")==="level"?Number(val("levelValue")||50):null}));
   function render(s){
     const first=!data;
     data=s.organizer;
     data.github=!!s.github;
-    flow.render(s,first);
+    flow.render(s,first);pro.render(s,first);
     $("x11Actions").hidden=!data.host.windows.length;
     options("appPath",[["","Datei auswählen"],...s.files.map(x=>[x,x])]);
     options("entryParent",[[0,"Keine Verknüpfung"],...data.cards.filter(c=>!c.parent).map(c=>[c.id,"#"+c.id+" "+c.title])]);
@@ -253,7 +264,7 @@ window.jarvisUI=({panel,levels,sendAction,confirmAction,action,bind,options,bloc
     }
   }
   function reset(){
-    flow.reset();
+    flow.reset();pro.reset();
     data=editing=nav=null;
     $("stepUp").hidden=$("sendSearch").hidden=$("tryFill").hidden=true;
     $("extraCode").value="";
