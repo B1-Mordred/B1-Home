@@ -1,7 +1,7 @@
 FROM python:3.12-slim-bookworm@sha256:632b142d1919e68b62ff253ce73cec78dc0ea7ae7809f096f50e36311ac3d0b2 AS web
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 WORKDIR /srv
-RUN python -m pip install --no-cache-dir --only-binary=:all: aiohttp==3.14.5
+RUN python -m pip install --no-cache-dir --only-binary=:all: aiohttp==3.14.5 numpy==1.26.4
 COPY app ./app
 COPY tests ./tests
 COPY bootstrap ./bootstrap
@@ -19,7 +19,7 @@ WORKDIR /srv
 RUN apt-get update && apt-get install -y --no-install-recommends libgomp1 alsa-utils && rm -rf /var/lib/apt/lists/*
 RUN python -m pip install --no-cache-dir --only-binary=:all: \
     numpy==1.26.4 onnxruntime==1.22.1 aiohttp==3.14.5 \
-    piper-tts==1.3.0 faster-whisper==1.2.1 openwakeword==0.6.0 && \
+    tokenizers==0.21.4 piper-tts==1.3.0 faster-whisper==1.2.1 openwakeword==0.6.0 && \
     python -c "from openwakeword.model import Model; from faster_whisper import WhisperModel; from piper import PiperVoice; assert hasattr(PiperVoice,'synthesize_wav')"
 COPY app ./app
 USER 65532:65532

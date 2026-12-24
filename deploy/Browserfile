@@ -1,6 +1,6 @@
 FROM mcr.microsoft.com/playwright/python:v1.56.0-noble@sha256:a7f6cf3ae520c9d670ad956572c13747ed5abdbba5123a01526f873ed1662528
 WORKDIR /srv
-RUN python -m pip install --no-cache-dir playwright==1.56.0 aiohttp==3.14.5
+RUN python -m pip install --no-cache-dir playwright==1.56.0 aiohttp==3.14.5 numpy==1.26.4
 COPY app ./app
 COPY tests ./tests
 COPY deploy ./deploy

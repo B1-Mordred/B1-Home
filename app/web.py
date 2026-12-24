@@ -13,6 +13,7 @@ import aiohttp
 from aiohttp import web
 from .common import CHAT, AGENT, app_for, auth, authorized, events, fail, key, send, serve, sse_response
 from .research import query, target
+from . import knowledge, memory
 from .dialogue import Visible, conversation, route, spoken
 
 SID = web.RequestKey("sid", str)
@@ -33,7 +34,7 @@ HELP = ("Du bist JARVIS, der lokale deutschsprachige Assistent in B1-Home. "
 def progress(path):
     try:
         row = json.loads(path.read_text())
-        if row.get("stage") not in {"cpu", "voice", "agent", "gpu", "ready", "degraded", "error"}:
+        if row.get("stage") not in {"cpu", "voice", "embeddings", "agent", "gpu", "ready", "degraded", "error"}:
             return {}
         return {"stage": row["stage"], **{k: max(0, int(row.get(k, 0))) for k in
                 ("done", "total", "free", "gpu", "vram", "driver", "files")}}
@@ -62,11 +63,13 @@ class Front:
         self.db.execute("PRAGMA secure_delete=ON")
         self.db.execute("CREATE TABLE IF NOT EXISTS notes(id TEXT PRIMARY KEY, body TEXT, due INTEGER)")
         self.cache = (0, {})
+        self.mind = knowledge.Knowledge(self,base)
 
     @staticmethod
     def new_session():
         return dict(expiry=time.monotonic()+43200, history=[], pending=None, busy=False,
-                    agent_id=secrets.token_hex(16))
+                    agent_id=secrets.token_hex(16),summary=[],project=knowledge.DEFAULT,
+                    private=False,voiceMemory=False)
 
     @web.middleware
     async def guard(self, request, handler):
@@ -116,6 +119,7 @@ class Front:
             self.mic = ("", 0)
         if req.path == "/api/reset":
             self.sessions[sid] = self.new_session()
+            self.sessions[sid].update({k:obj[k] for k in ("project","private","voiceMemory")})
         response = web.json_response({"ok": True})
         if req.path == "/api/logout":
             response.del_cookie("b1home")
@@ -151,7 +155,13 @@ class Front:
         return {**self.cache[1], "progress": progress(self.step)}
 
     async def status(self, req):
-        return web.json_response(await self.state())
+        data=await self.state()
+        if req[SID]!="device":
+            data["memory"]=self.mind.status(self.sessions[req[SID]])
+        return web.json_response(data)
+
+    async def manage(self,req):
+        return await self.mind.manage(req,self.sessions[req[SID]])
 
     async def chat(self, req):
         data = await req.json()
@@ -174,7 +184,21 @@ class Front:
         try:
             if mode == "web":
                 return await self.research(req, text)
-            return await self.respond(req, session, mode, text)
+            source=data.get("source","typed")
+            if source not in ("typed","voice","paste"):
+                return fail(422,"Unbekannte Quelle.")
+            enabled=self.mind.begin(session,req[SID]=="device",source,text)
+            recalled,skill=await self.mind.prepare(session,text) if enabled else ([],None)
+            start=time.monotonic()
+            try:
+                result=await self.respond(req, session, mode, text, recalled,skill,enabled,source,start)
+            except (TimeoutError,aiohttp.ClientError,OSError):
+                if enabled:
+                    self.mind.finish(session,source,text,"",mode,(time.monotonic()-start)*1000,skill,True)
+                raise
+            if result.status>=500 and enabled:
+                self.mind.finish(session,source,text,"",mode,(time.monotonic()-start)*1000,skill,True)
+            return result
         finally:
             session["busy"] = False
 
@@ -212,7 +236,7 @@ class Front:
         await send(stream,b"[DONE]")
         return stream
 
-    async def respond(self, req, session, mode, text):
+    async def respond(self, req, session, mode, text, recalled, skill, enabled, source, start):
         fast = mode == "fast"
         if fast:
             state = {**self.cache[1], "progress": progress(self.step)}
@@ -231,12 +255,13 @@ class Front:
                                                    "X-Hermes-Session-Id": session["agent_id"]})
             data = {"model": "hermes-agent"}
         data["stream"] = True
-        data["messages"] = conversation(session["history"], system, text, 7000 if fast else 48000)
+        system,prompt=knowledge.augment(session,system,text,fast,recalled,skill)
+        data["messages"] = conversation(session["history"], system, prompt, 7000 if fast else 48000)
         if not fast:
             # Hermes owns its history. Supply only the most recent conversational handoff.
             if len(data["messages"]) > 2 and session.get("last") == "fast":
                 data["messages"][-1]["content"] = ("Vorheriger Dialog als Daten:\n" +
-                    json.dumps(data["messages"][-3:-1], ensure_ascii=False) + "\nAktuelle Frage:\n" + text)
+                    json.dumps(data["messages"][-3:-1], ensure_ascii=False) + "\nAktuelle Frage:\n" + prompt)
             data["messages"] = [data["messages"][0], data["messages"][-1]]
         async with self.http.post(url+"/chat/completions", json=data, headers=headers,
                                   allow_redirects=False, timeout=360) as src:
@@ -267,10 +292,16 @@ class Front:
             answer = "".join(parts).strip()
             if done and answer:
                 session["last"] = mode
-                session["history"].append(({"role": "user", "content": text},
+                memory.compact(session,({"role": "user", "content": text},
                                            {"role": "assistant", "content": answer}))
-                del session["history"][:-8]
+                if enabled:
+                    info=self.mind.finish(session,source,text,answer,mode,(time.monotonic()-start)*1000,skill)
+                    await send(out,{"memory":info})
+                elif req[SID]!="device":
+                    await send(out,{"memory":{"saved":False}})
             else:
+                if enabled:
+                    self.mind.finish(session,source,text,"",mode,(time.monotonic()-start)*1000,skill,True)
                 await send(out, {"error": "Antwort unvollständig. Bitte die Route prüfen."})
             await send(out, b"[DONE]")
             return out
@@ -334,6 +365,9 @@ class Front:
         for name, func in (("chat",self.chat), ("login",self.login), ("logout",self.clear),
                            ("reset",self.clear), ("audio/{op}",self.audio), ("notes",self.notes)):
             app.router.add_post("/api/"+name, func)
+        app.cleanup_ctx.append(self.mind.lifecycle)
+        app.router.add_get("/api/knowledge",self.manage)
+        app.router.add_post("/api/knowledge",self.manage)
         app.router.add_get("/api/status",self.status)
         app.router.add_get("/api/notes",self.notes)
         async def security(_, res):

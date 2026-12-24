@@ -43,3 +43,18 @@ article small{color:var(--a);margin:0 0 7px;font-weight:650}.user{align-self:fle
 @media(max-width:780px){main{display:flex;flex-direction:column-reverse;height:auto}header{height:56px}time,#mic span{display:none}header button,#composer button,#mode{padding:9px;font-size:13px}.bar{gap:6px}#chat{height:calc(100dvh - 56px);padding:12px}aside{border-top:1px solid var(--edge)}.suggestions{gap:6px}.suggestions button{font-size:12px;padding:8px}.orb{width:min(17vh,140px)}}
 
 .sources{padding-left:1.5rem;overflow-wrap:anywhere}.sources li{display:list-item;margin:1rem 0}.sources a{color:#86e6d5;text-decoration:underline}.sources strong{display:block;unicode-bidi:isolate;margin:.35rem 0}.sources p{line-height:1.5}
+
+#mindbar,.row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:6px 0}
+#mindbar button,.row button,.row select,.card button{font-size:13px;padding:6px 10px}
+#mindbar button{color:var(--a)}#mindstate{flex:1;min-width:110px;text-align:right;font-size:12px}
+#library{width:min(720px,94vw);max-height:90dvh;overflow:auto;overflow-wrap:anywhere}
+#library h1{font-size:16px;letter-spacing:1px}#library small{line-height:1.55}
+#library .row{margin:14px 0}#library form>button{margin-top:10px}
+#library #searchform button{margin:0}#find{flex:1;min-width:120px}
+#library textarea{width:100%}#library p{margin:8px 0}
+#stats{margin:20px 0 8px;color:var(--a);font-size:14px}
+#minderror,#wipe{color:#ffc383}#library li{display:list-item;padding:3px}
+.card{background:var(--base);border:1px solid var(--edge);border-radius:14px;padding:16px;margin:12px 0}
+.card details{padding:10px 0;font-size:14px}.card small{margin:6px 0}
+article .hint{color:var(--muted);font-size:12px;margin:8px 0}
+@media(max-width:600px){#library{padding:16px}#library h1{font-size:14px}#mindbar button{font-size:12px}#mindstate{font-size:11px}}

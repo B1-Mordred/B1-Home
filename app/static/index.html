@@ -38,6 +38,7 @@
 </aside>
 <section id="chat">
   <div class="bar"><h1>JARVIS</h1><button id="reset">＋ Neues Gespräch</button></div>
+  <div id="mindbar"><button id="knowledge">Gedächtnis &amp; Skills</button><small id="mindstate" aria-live="polite"></small></div>
   <div id="feed" role="log" aria-live="polite">
     <section id="welcome"><div class="orb" aria-hidden="true"><canvas id="wave" width="360" height="160"></canvas></div>
       <h3>Wobei kann ich helfen?</h3>
@@ -62,5 +63,34 @@
     <p id="autherror" role="alert"></p>
   </form>
 </section>
+<dialog id="library" aria-labelledby="library-title">
+  <div class="bar"><h1 id="library-title">Gedächtnis &amp; Skills</h1><form method="dialog"><button>Schließen</button></form></div>
+  <p id="minderror" role="alert"></p>
+  <form id="settings">
+    <label>Projekt wählen oder anlegen<input id="scope" list="scopes" maxlength="48" required></label>
+    <datalist id="scopes"></datalist>
+    <label class="toggle"><input id="private" type="checkbox">Privates Gespräch ohne Langzeitspeicher und Lernen</label>
+    <label class="toggle"><input id="dictation" type="checkbox">Auch Spracheingaben im Browser zum Lernen verwenden</label>
+    <small>Änderungen beginnen ein neues Gespräch. Die Wahl gilt für diese Anmeldung. Das Aktivierungswort prüft keine Identität.</small>
+    <button class="primary">Übernehmen</button>
+  </form>
+  <section id="mindcontents">
+    <div id="stats"></div>
+    <small>Geeignete Texteingaben und Antwortauszüge bleiben auf B1. Persönliche Angaben können länger gespeichert bleiben als Gespräche. Webtreffer und eingefügte Texte werden nicht gelernt.</small>
+    <div class="row"><button id="updateMind">Aktualisieren</button><button id="wipe">Projektgedächtnis löschen</button></div>
+    <details id="workflows"><summary id="workflowTitle">Gelernte Skills</summary>
+      <small>Nur lesende Abläufe. Die Quote berücksichtigt Rückmeldungen und automatische Formprüfungen. Sie bewertet keine inhaltliche Richtigkeit.</small>
+      <div id="skillList"></div>
+    </details>
+    <details><summary>Erfahrungen und Fehler</summary><div id="lessons"></div></details>
+    <details><summary>Angabe hinzufügen</summary>
+      <form id="factform"><label>Art<select id="kind"><option value="fact">Fakt</option><option value="preference">Präferenz</option><option value="decision">Entscheidung</option><option value="person">Person</option></select></label>
+      <label>Eintrag<textarea id="fact" rows="2" maxlength="360" required></textarea></label><button>Eintrag prüfen</button></form>
+    </details>
+    <form class="row" id="searchform"><input type="search" id="find" placeholder="Erinnerungen und Gespräche suchen" aria-label="Gedächtnis durchsuchen" maxlength="240"><button>Suchen</button></form>
+    <div id="results"></div>
+    <div class="bar"><button id="prev">Zurück</button><button id="next">Weiter</button></div>
+  </section>
+</dialog>
 <dialog id="confirm"><h2 id="confirmTitle"></h2><p id="preview"></p><form method="dialog" class="bar"><button value="no">Zurück</button><button value="yes" class="primary">Bestätigen</button></form></dialog>
 </body></html>

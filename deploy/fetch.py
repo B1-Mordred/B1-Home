@@ -15,8 +15,10 @@ CONFIG = Path("/config")
 
 
 def catalog(group):
-    if group == "voice":
-        return json.loads((CONFIG / "voice.json").read_text())
+    if group in ("voice","embeddings"):
+        return json.loads((CONFIG / (group+".json")).read_text())
+    if group!="gpu":
+        raise ValueError("Gruppe unbekannt")
     model = json.loads((CONFIG / "models.json").read_text())["chat-quality"]
     return {Path(row["file"]).name: dict(row,
               url="https://huggingface.co/{repository}/resolve/{revision}/{file}".format(**row))

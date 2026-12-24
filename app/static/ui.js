@@ -1,5 +1,6 @@
 "use strict";
 const $ = id => document.getElementById(id);
+let pasted=false;
 let active=false, busy=false, req=null, output=new Audio(), playback=Promise.resolve(), generation=0;
 let stream=null,ctx=null,manual=false,recording=false,frames=[],silence=0,voiced=false;
 let sending=false,waking=false,queue=[],epoch=0,entries=[],announced=new Set();
@@ -25,7 +26,7 @@ function signed(ok) {
   $("main").hidden=$("logout").hidden=!ok;
   $("gate").hidden=ok;
   if(ok){ refresh(); notes(); $("question").focus(); }
-  else { stop(); closeMic(); $("wake").checked=false; $("feed").querySelectorAll("article").forEach(e=>e.remove());
+  else { clearLibrary();stop(); closeMic(); $("wake").checked=false; $("feed").querySelectorAll("article").forEach(e=>e.remove());
     $("welcome").hidden=false; $("entries").replaceChildren(); entries=[]; $("question").value=$("body").value=""; $("alerts").textContent=""; }
 }
 $("login").onsubmit=async e=>{
@@ -45,11 +46,12 @@ async function refresh(){
     for(const id of ["fast","hermes","quality","voice","search"]){
       $(id).classList.toggle("live",!!s[id]);$(id).parentNode.title=s[id]?"Bereit":"Nicht bereit";
     }
+    if(s.memory)showMode(s.memory);
     $("network").textContent=s.remote?"EXTERNE ANALYSE":"KI LOKAL";
     $("searchState").textContent=s.webEnabled?(s.search?"Öffentlich":"Nicht bereit"):"Aus";
     $("network").classList.toggle("remote",s.remote);
     $("engine").textContent=s.remote?"Externer Hub":"Qwen4 · Strata";
-    const p=s.progress, label={cpu:"Basis bereit",agent:"Hermes wird eingerichtet",voice:"Sprachmodelle",gpu:"Qwen4 wird vorbereitet",ready:"Installation abgeschlossen",error:"Einrichtung prüfen",degraded:"Teilbetrieb · ./b1 doctor"};
+    const p=s.progress, label={cpu:"Basis bereit",agent:"Hermes wird eingerichtet",embeddings:"Vektormodell wird eingerichtet",voice:"Sprachmodelle",gpu:"Qwen4 wird vorbereitet",ready:"Installation abgeschlossen",error:"Einrichtung prüfen",degraded:"Teilbetrieb · ./b1 doctor"};
     $("step").textContent=label[p.stage] || "Kurzchat";
     $("progress").hidden=!p.total || p.done>=p.total;
     $("progress").value=p.total?p.done/p.total:0;
@@ -91,13 +93,13 @@ function say(sentence){
   }).catch(error);
 }
 $("speak").onchange=()=>{if(!$("speak").checked){output.pause();finishSound?.();}};
-async function submit(text){
+async function submit(text,source="typed"){
   if(!text.trim()||busy)return;
   busy=true;$("send").disabled=true;$("cancel").hidden=false;$("alerts").textContent="";
   req=new AbortController();const mark=generation;
   bubble(true,"",text);const [tag,p]=bubble(false,"Wird verarbeitet …","");
   try {
-    const res=await api("chat",{prompt:text.trim(),mode:$("mode").value},req.signal);
+    const res=await api("chat",{prompt:text.trim(),mode:$("mode").value,source},req.signal);
     const reader=res.body.pipeThrough(new TextDecoderStream()).getReader();
     let buffer="",speech="",end=false;
     while(true){
@@ -109,6 +111,7 @@ async function submit(text){
         const obj=JSON.parse(row.slice(6));
         if(obj.error)throw new Error(obj.error);
         if(obj.route)tag.textContent=({fast:"JARVIS · LFM3",analysis:"JARVIS · Hermes",web:"Web · Quellen"})[obj.route];
+        if(obj.memory)feedbackBox(p.parentNode,obj.memory);
         if(obj.sources) {
           const list=document.createElement("ol");
           list.className="sources";
@@ -138,7 +141,9 @@ async function submit(text){
   }finally{busy=false;req=null;$("cancel").hidden=true;$("send").disabled=false;waking=false;queue=[];}
 }
 $("cancel").onclick=stop;
-$("composer").onsubmit=e=>{e.preventDefault();if(!busy){const t=$("question").value;$("question").value="";submit(t);}};
+$("composer").onsubmit=e=>{e.preventDefault();if(!busy){const t=$("question").value;$("question").value="";submit(t,pasted?"paste":"typed");pasted=false;}};
+$("question").onpaste=$("question").ondrop=()=>{pasted=true;};
+$("question").oninput=()=>{if(!$("question").value)pasted=false;};
 $("question").onkeydown=e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing){e.preventDefault();$("composer").requestSubmit();}};
 document.querySelectorAll("[data-text]").forEach(b=>b.onclick=()=>submit(b.dataset.text));
 
@@ -218,7 +223,7 @@ async function finish(){
   try{
     if(raw.length<3840)throw new Error("Bitte etwas länger sprechen.");
     const r=await (await api("audio/stt",raw)).json();
-    if(r.text && active)await submit(r.text);else if(active)throw new Error("Keine Sprache erkannt.");
+    if(r.text && active)await submit(r.text,"voice");else if(active)throw new Error("Keine Sprache erkannt.");
   }catch(e){error(e);}finally{sending=false;}
 }
 async function frame(samples){
@@ -261,3 +266,136 @@ $("input").onchange=()=>{closeMic();if($("wake").checked)openMic(false);};
 window.addEventListener("pagehide",closeMic);
 draw();devices().catch(()=>{});
 api("status").then(()=>signed(true)).catch(()=>signed(false));setInterval(refresh,6000);
+
+// Local owner-only memory controls. Render stored text literally.
+let libraryEpoch=0,pageOffset=0;
+const recordTypes={episode:"Gespräch",decision:"Entscheidung",preference:"Präferenz",fact:"Fakt",person:"Person"};
+function element(name,text,cls){
+  const node=document.createElement(name);if(text!==undefined)node.textContent=text;if(cls)node.className=cls;
+  return node;
+}
+function actionButton(label,action){
+  const b=element("button",label);b.type="button";b.onclick=action;return b;
+}
+function cleanFeed(){
+  $("feed").querySelectorAll("article").forEach(i=>i.remove());
+  $("question").value="";pasted=false;$("welcome").hidden=false;
+}
+function clearLibrary(){
+  libraryEpoch++;$("confirm").close();$("library").close();
+  for(const id of ["results","scopes","skillList","lessons","stats","minderror","preview","mindstate"])$(id).replaceChildren();
+  for(const id of ["scope","find","fact"])$(id).value="";
+  $("dictation").checked=$("private").checked=false;
+}
+function showMode(info){
+  $("knowledge").disabled=!info.enabled;
+  $("mindstate").textContent=info.enabled?(info.private?"Privat · nur diese Sitzung":
+    info.project+" · "+(info.voiceMemory?"Text und Sprache":"Text")+" lokal gespeichert"):(info.message||"Aus");
+}
+function feedbackBox(article,info){
+  const desc=[info.saved?"Lokal gespeichert":"Ohne Langzeitspeicher",info.used?"Skill "+info.used:"",info.corrected?"Korrektur erfasst":""];
+  article.append(element("small",desc.filter(Boolean).join(" · "),"hint"));
+  if(!info.job)return;
+  const row=element("div",undefined,"row votes"),correction=element("select");
+  correction.setAttribute("aria-label","Gewünschte Verbesserung");
+  for(const s of ["","Kürzer","Ausführlicher","Tabelle","Nummerierte Liste","Beispiel","Risiken","Test","Annahmen","Rollback"]){
+    correction.add(new Option(s||"Verbesserung wählen",s));
+  }
+  async function sendRating(rating){
+    try{
+      await api("knowledge",{action:"feedback",job:info.job,rating,correction:rating===-1?correction.value:""});
+      row.replaceChildren(element("small","Rückmeldung erfasst. Prüfung in der nächsten Pause."));
+    }catch(e){error(e);}
+  }
+  row.append(actionButton("Hilfreich",()=>sendRating(1)),correction,actionButton("Verbessern",()=>sendRating(-1)));
+  article.append(row);
+}
+async function changeMemory(data){
+  try{
+    const preview=await (await api("knowledge",data)).json();
+    $("preview").textContent=preview.label;
+    $("confirmTitle").textContent="Änderung bestätigen?";
+    const dlg=$("confirm");dlg.returnValue="no";dlg.showModal();
+    dlg.onclose=async()=>{
+      if(dlg.returnValue!=="yes")return;
+      try{
+        await api("knowledge",{action:"confirm",token:preview.token});
+        if(["wipe","forget","forgetSkill","rollback","pause"].includes(data.action))cleanFeed();
+        $("fact").value="";await loadMemory();
+      }catch(e){$("minderror").textContent=e.message;}
+    };
+  }catch(e){$("minderror").textContent=e.message;}
+}
+function showSkills(list){
+  $("workflowTitle").textContent="Gelernte Skills · "+list.length;
+  const box=$("skillList");box.replaceChildren();
+  if(!list.length)box.append(element("p","Noch keine geprüften Abläufe in diesem Projekt."));
+  for(const skill of list){
+    const panel=element("section",undefined,"card");
+    panel.append(element("strong",skill.kind+" · "+skill.anchors.join(", ")),
+      element("small",(skill.paused?"Pausiert":"Aktiv")+" · v"+skill.active+" · "+skill.note));
+    for(const v of skill.versions){
+      const detail=element("details"), rate=v.runs?Math.round(v.success*100)+" % · Ø "+v.ms+" ms":"ohne Messwerte";
+      detail.append(element("summary","v"+v.rev+(v.rejected?" · zurückgenommen":"")+" · "+v.runs+" Einsätze · "+rate));
+      detail.append(element("small","Labor · "+v.tests+" Prüfungen · "+v.baseline+" → "+v.score+" Punkte · Bewertungen +"+v.positive+" / −"+v.negative));
+      const steps=element("ol");
+      for(const instruction of v.plan)steps.append(element("li",instruction));
+      detail.append(steps);panel.append(detail);
+    }
+    const row=element("div",undefined,"row"), act=a=>changeMemory({action:a,id:skill.id});
+    row.append(actionButton(skill.paused?"Aktivieren":"Pausieren",()=>act(skill.paused?"resume":"pause")));
+    if(skill.versions.some(v=>v.rev===skill.active&&v.parent))row.append(actionButton("Zurücksetzen",()=>act("rollback")));
+    row.append(actionButton("Löschen",()=>act("forgetSkill")));panel.append(row);box.append(panel);
+  }
+}
+async function loadMemory(offset=0){
+  const mark=++libraryEpoch;
+  $("minderror").textContent="";
+  try{
+    const state=await (await api("knowledge?q="+encodeURIComponent($("find").value)+"&offset="+offset)).json();
+    if(mark!==libraryEpoch||!active)return;
+    pageOffset=offset;showMode(state);
+    $("scope").value=state.project;$("private").checked=state.private;$("dictation").checked=state.voiceMemory;
+    $("minderror").textContent=state.message;
+    $("scopes").replaceChildren(...(state.scopes||[]).map(s=>new Option(s,s)));
+    $("mindcontents").hidden=state.private||!state.enabled;
+    for(const id of ["results","skillList","lessons","stats"])$(id).replaceChildren();
+    if($("mindcontents").hidden)return;
+    const count=Object.values(state.counts).reduce((a,b)=>a+b,0);
+    $("stats").textContent=count+" Einträge · "+(state.encoder?state.indexed+" mit Vektor":"Nur Volltext")+
+       " · "+(state.learning?(state.lab?state.pending+" Lernaufgaben offen":"Labor nicht bereit"):"Lernen aus");
+    showSkills(state.skills);
+    $("workflows").hidden=!state.learning;
+    if(!state.errors.length)$("lessons").append(element("small","Keine offenen Fehler vermerkt."));
+    for(const issue of state.errors){
+      const reason=issue.rating<0?"Korrektur":issue.outcome==="weak"?"Formprüfung":"Dienst nicht bereit";
+      $("lessons").append(element("p",new Date(issue.created*1000).toLocaleString("de-DE")+" · "+issue.kind+" · "+reason+" · "+issue.ms+" ms"));
+    }
+    for(const r of state.items){
+      const section=element("section",undefined,"card");
+      section.append(element("small",recordTypes[r.kind]+" · "+new Date(r.created*1000).toLocaleString("de-DE")+
+        " · "+({typed:"Texteingabe",manual:"Manuell",voice:"Sprache"}[r.source]||"Lokal")),element("p",r.body));
+      if(r.answer){
+        const d=element("details");d.append(element("summary","Antwortauszug · ungeprüft"),element("p",r.answer));section.append(d);
+      }
+      section.append(actionButton("Vergessen",()=>changeMemory({action:"forget",id:r.id})));$("results").append(section);
+    }
+    if(!state.items.length)$("results").append(element("p","Keine passenden Erinnerungen."));
+    $("prev").disabled=!offset;$("next").disabled=!state.more;
+  }catch(e){$("minderror").textContent=e.message;}
+}
+$("knowledge").onclick=()=>{$("library").showModal();loadMemory();};
+$("updateMind").onclick=()=>loadMemory(pageOffset);
+$("prev").onclick=()=>loadMemory(Math.max(0,pageOffset-20));
+$("next").onclick=()=>loadMemory(pageOffset+20);
+$("settings").onsubmit=async e=>{
+  e.preventDefault();
+  try{
+    const state=await (await api("knowledge",{action:"settings",project:$("scope").value.trim(),
+          private:$("private").checked,voiceMemory:$("dictation").checked})).json();
+    cleanFeed();showMode(state);$("find").value=$("fact").value="";await loadMemory();
+  }catch(err){$("minderror").textContent=err.message;}
+};
+$("wipe").onclick=()=>changeMemory({action:"wipe"});
+$("searchform").onsubmit=e=>{e.preventDefault();loadMemory();};
+$("factform").onsubmit=e=>{e.preventDefault();changeMemory({action:"add",kind:$("kind").value,body:$("fact").value});};

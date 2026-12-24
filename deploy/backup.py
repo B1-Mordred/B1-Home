@@ -1,4 +1,4 @@
-"""Private, same-host backups of settings, keys and explicit notes. No chat history."""
+"""Private, same-host backups of settings, keys, notes and the local knowledge base."""
 from pathlib import Path
 import json
 import os
@@ -18,10 +18,11 @@ def snapshot():
     shutil.copytree(root / "keys",backup / "keys")
     if Path("/envfile").is_file():
         shutil.copyfile("/envfile",backup / "settings")
-    db = root / "state" / "notes.sqlite"
-    if db.exists():
-        with sqlite3.connect(db) as src, sqlite3.connect(backup / "notes.sqlite") as out:
-            src.backup(out)
+    for file in ("notes.sqlite","memory.sqlite"):
+        db = root / "state" / file
+        if db.exists():
+            with sqlite3.connect(db) as src, sqlite3.connect(backup / file) as out:
+                src.backup(out)
     print("Sicherung",name, flush=True)
 
 
@@ -36,8 +37,12 @@ if __name__ == "__main__":
         for p in (source / "keys").iterdir():
             if p.is_file() and not p.is_symlink():
                 shutil.copyfile(p, root / "keys" / p.name)
-        if (source / "notes.sqlite").exists():
-            shutil.copyfile(source / "notes.sqlite",root / "state" / "notes.sqlite")
+        for file in ("notes.sqlite","memory.sqlite"):
+            if (source / file).exists():
+                destfile=root / "state" / file
+                with sqlite3.connect(source / file) as src, sqlite3.connect(destfile) as out:
+                    src.backup(out)
+                destfile.chmod(0o600)
         if (source / "settings").exists():
             shutil.copyfile(source / "settings", "/envfile")
         print("Wiederhergestellt. Fernzugriff bleibt deaktiviert.")
