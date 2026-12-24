@@ -125,7 +125,7 @@ services:
     command: [app.connections]
     profiles: [personal]
     networks: [external_link]
-    mem_limit: 192m
+    mem_limit: 384m
     environment:
       B1_CONNECT_HASH: "${B1_CONNECT_HASH:-}"
     volumes:

@@ -281,7 +281,7 @@ case "$action" in
   links-on)
     test "$B1_WORKBENCH_ENABLED" = true && test -f .local/web.ready && test -n "$B1_CONNECT_HASH" || exit 1
     chmod 600 .local/connections.json
-    echo "Mail oder Home Assistant gemäß .local/connections.json aktivieren? FREIGEBEN eingeben."
+    echo "Mail, CalDAV oder Home Assistant gemäß .local/connections.json aktivieren? FREIGEBEN eingeben."
     read -r consent
     test "$consent" = FREIGEBEN || exit 1
     printf '%s\n' "$B1_CONNECT_HASH" > .local/connect.enabled

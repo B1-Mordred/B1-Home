@@ -69,7 +69,7 @@ class Desk:
             self.plan.executing[p][1].cancel()
         self.ops.revoked(p)
         self.shelf.drop(p)
-        for t in personal.TABLES+("programs","plans","timers","alerts","journal","past","summaries","monitors","gaps","lessons"):
+        for t in personal.TABLES+operations.companion.TABLES+("programs","plans","timers","alerts","journal","past","summaries","monitors","gaps","lessons"):
             self.db.execute(f"DELETE FROM {t} WHERE project=?",(p,))
         self.pending.pop(p,None)
 
@@ -142,6 +142,7 @@ class Desk:
                                 self.schedule.notify(p,"Neuer Skill geprüft",name+" wartet auf Freigabe.")
                 if not any(s["busy"] for s in self.front.sessions.values()):
                     await self.shelf.embed_batch()
+                    await operations.mailbox12.embed_batch(self.db)
             except ERRORS:
                 self.error="Hintergrundprüfung oder Vektorsuche verzögert."
 

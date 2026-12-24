@@ -12,6 +12,7 @@ import secrets
 import time
 import unicodedata
 from zoneinfo import ZoneInfo
+from . import calendar12 as cal
 
 ZONE=ZoneInfo("Europe/Berlin")
 LABEL={"event":"Termin","task":"Aufgabe","decision":"Entscheidung","inbox":"Posteingang","draft":"E-Mail-Entwurf"}
@@ -80,7 +81,10 @@ def card(data):
     contact=clean(data.get("contact",""),255,True)
     if kind=="draft" and contact:
         address(contact)
-    return dict(kind=kind,title=title,body=body,due=due,end=end,contact=contact,
+    extra=cal.properties(data,due,end) if kind=="event" else {}
+    if kind in ("task","decision"):
+        extra["minutes"]=integer(data.get("minutes",30),5,480)
+    return dict(kind=kind,title=title,body=body,due=due,end=end,contact=contact,**extra,
         lead=integer(data.get("lead",15),0,10080),priority=integer(data.get("priority",2),1,3),
         done=bool(integer(data.get("done",0),0,1)) if type(data.get("done"))!=bool else data["done"],
         parent=integer(data.get("parent",0)),place=clean(data.get("place",""),160,True))
@@ -89,6 +93,9 @@ def card(data):
 def outlook(item):
     return "\n".join(filter(None,[LABEL[item["kind"]]+" · "+item["title"],
           (stamp(item["due"])+(" – "+stamp(item["end"]) if item["end"] else "")+" · Berlin") if item["due"] else "",
+          item.get("repeat",""),"Ganztägig" if item.get("allDay") else "",
+          "Ausnahmen · "+", ".join(stamp(t) for t in item["exclude"]) if item.get("exclude") else "",
+          str(item["minutes"])+" Minuten" if "minutes" in item else "",
           item["place"],item["contact"],"Priorität "+str(item["priority"])+
           (f" · Erinnerung {item['lead']} Minuten vorher" if item["due"] else ""),
           f"Verknüpft mit #{item['parent']}" if item["parent"] else "",
@@ -117,8 +124,7 @@ def validate(db,p,item,i=0):
         raise ValueError()
     if item["kind"]!="event" or item["done"]:
         return ""
-    conflicts=[c["title"] for c in items(db,p) if c["kind"]=="event" and c["id"]!=i and not c["done"]
-               and c["due"]<item["end"] and item["due"]<c["end"]]
+    conflicts=cal.conflicts(items(db,p),item,i)
     return "\nZeitüberschneidung · "+", ".join(conflicts[:6]) if conflicts else ""
 
 
@@ -186,7 +192,7 @@ def summary(db,p,now=None,mode="heute",ident=0):
             continue
         subset=[r for r in rows if r["kind"]==k]
         if k=="event":
-            subset=sorted((r for r in subset if r["end"]>=now),key=lambda c:c["due"])
+            subset=cal.events(subset,now,now+(2 if mode=="heute" else 367)*cal.DAY)
             if mode=="heute":
                 subset=[c for c in subset if datetime.fromtimestamp(c["due"],ZONE).date()<=today.date()]
         if event:
@@ -263,54 +269,13 @@ def eml(data,account=""):
 
 
 def calendar(blob):
-    """Deliberately narrow iCalendar import. Reject unsupported time or recurrence semantics."""
-    if not 1<=len(blob)<=512000:
-        raise ValueError()
-    text=re.sub(r"\r?\n[ \t]","",blob.decode("utf-8-sig"))
-    events=[]
-    current=None
-    for line in text.splitlines():
-        if line.startswith("METHOD:") and line!="METHOD:PUBLISH":
-            raise ValueError("Kalenderaktualisierungen nicht unterstützt")
-        if line=="BEGIN:VEVENT":
-            if current is not None or len(events)>=30:
-                raise ValueError()
-            current={}
-        elif line=="END:VEVENT" and current is not None:
-            current.setdefault("end",current["due"]+3600)
-            events.append(card(dict(current,kind="event")))
-            current=None
-        elif current is not None:
-            raw,_,v=line.partition(":")
-            k,_,params=raw.partition(";")
-            if k=="STATUS" and v=="CANCELLED":
-                raise ValueError()
-            if k in ("RRULE","EXRULE","EXDATE","RDATE","RECURRENCE-ID","BEGIN","ATTACH"):
-                raise ValueError("Nur einfache Einzeltermine")
-            if k in ("SUMMARY","DESCRIPTION","LOCATION"):
-                current[{"SUMMARY":"title","DESCRIPTION":"body","LOCATION":"place"}[k]]=re.sub(
-                      r"\\([\\,;nN])",lambda m:"\n" if m[1].lower()=="n" else m[1],v)
-            if k in ("DTSTART","DTEND"):
-                if params not in ("","TZID=Europe/Berlin","TZID=UTC"):
-                    raise ValueError()
-                dt=datetime.strptime(v.rstrip("Z"),"%Y%m%dT%H%M%S")
-                current["due" if k=="DTSTART" else "end"]=wall(dt,timezone.utc if v.endswith("Z") or params=="TZID=UTC" else ZONE)
-    if current is not None or not events:
-        raise ValueError()
-    return events
+    return cal.parse(blob)
 
 
-def ics(item):
+def ics(item,uid=None):
     if item["kind"]!="event":
         raise ValueError()
-    def utc(t):
-        return datetime.fromtimestamp(t,timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    def esc(s):
-        return s.replace("\\","\\\\").replace(",","\\,").replace(";","\\;").replace("\r","").replace("\n","\\n")
-    lines=["BEGIN:VCALENDAR","VERSION:2.0","PRODID:-//B1//Home//DE","BEGIN:VEVENT",
-           f"UID:jarvis-{item['id']}@b1.invalid","DTSTAMP:"+utc(time.time()),"DTSTART:"+utc(item["due"]),
-           "DTEND:"+utc(item["end"]),"SUMMARY:"+esc(item["title"]),"LOCATION:"+esc(item["place"]),
-           "DESCRIPTION:"+esc(item["body"]),"END:VEVENT","END:VCALENDAR"]
+    lines=cal.export_lines(item,uid or f"jarvis-{item['id']}@b1.invalid",time.time())
     result=[]
     for line in lines:
         current=""

@@ -1,4 +1,4 @@
-"""Opt-in outbound adapter. Only a fixed mail account and named lights or switches."""
+"""Opt-in outbound adapter. Fixed mail account, approved CalDAV collection and individual devices."""
 import asyncio
 import hashlib
 import imaplib
@@ -12,7 +12,7 @@ from urllib.parse import urlsplit
 
 import aiohttp
 from aiohttp import web
-from . import personal
+from . import personal, caldav, mailbox12
 from .common import errors
 
 SOCKET="/connect/service.sock"
@@ -21,12 +21,17 @@ HOST=re.compile(r"[a-zA-Z0-9][a-zA-Z0-9.-]{1,200}")
 
 def profile(raw):
     config=json.loads(raw)
-    if set(config)-{"project","mail","home"} or not ("home" in config or "mail" in config):
+    if set(config)-{"project","mail","home","calendar"} or not ({"home","mail","calendar"}&set(config)):
         raise ValueError()
     personal.clean(config["project"],48)
+    if "calendar" in config:
+        caldav.validate(config["calendar"])
     if "mail" in config:
         m=config["mail"]
-        if set(m)!={"account","imap","smtp","password","recipients"}:
+        folders=m.get("folders",["INBOX"])
+        if (set(m)-{"folders"}!={"account","imap","smtp","password","recipients"} or
+                not isinstance(folders,list) or not 1<=len(folders)<=30 or len(set(folders))!=len(folders) or
+                not all(re.fullmatch(r"[a-zA-Z0-9_][a-zA-Z0-9_. /&-]{0,99}",name) for name in folders)):
             raise ValueError()
         personal.address(m["account"])
         personal.clean(m["password"],500)
@@ -43,7 +48,7 @@ def profile(raw):
                 u.username is not None or u.password is not None or u.path or u.fragment or u.query or
                 u.port not in (443,8123,None) or not isinstance(h["entities"],list) or
                 not 1<=len(h["entities"])<=30 or
-                not all(re.fullmatch(r"(?:light|switch)\.[a-z0-9_]{1,64}",s) for s in h["entities"])):
+                not all(re.fullmatch(r"(?:light|switch|input_boolean|fan|sensor|binary_sensor)\.[a-z0-9_]{1,64}",s) for s in h["entities"])):
             raise ValueError()
         personal.clean(h["token"],4096)
     return config
@@ -78,30 +83,91 @@ def deliver(m,draft):
         client.sendmail(m["account"],[draft["contact"]],raw)
 
 
-async def light(h,entity,state):
-    if entity not in h["entities"] or state not in ("on","off","read"):
+def validate_control(entity,state,level=None):
+    domain=entity.partition(".")[0]
+    if state=="read" and level is None:
+        return
+    if domain in ("light","switch","input_boolean","fan") and state in ("on","off") and level is None:
+        return
+    if state=="level" and domain in ("light","fan"):
+        personal.integer(level,1,100)
+        return
+    raise ValueError("Aktion für dieses Gerät gesperrt")
+
+
+def reading(entity,data):
+    if data["entity_id"]!=entity:
         raise ValueError()
+    state=personal.clean(data["state"],100)
+    domain=entity.partition(".")[0]
+    attrs=data.get("attributes",{})
+    value=None
+    unit=""
+    if domain=="sensor":
+        unit=personal.clean(attrs.get("unit_of_measurement") or "",24,True)
+    elif state not in ("on","off","unknown","unavailable"):
+        raise ValueError()
+    elif state=="on":
+        if domain=="light" and attrs.get("brightness") is not None:
+            value=round(personal.integer(attrs["brightness"],0,255)*100/255)
+        if domain=="fan" and attrs.get("percentage") is not None:
+            value=personal.integer(attrs["percentage"],0,100)
+    label=state+(" "+unit if unit else "")+(f" · {value} %" if value is not None else "")
+    return dict(text=entity+" · "+label,state=state,level=value)
+
+
+async def light(h,entity,state,level=None):
+    if entity not in h["entities"]:
+        raise ValueError()
+    validate_control(entity,state,level)
     url=h["url"]+"/api/"
+    domain=entity.partition(".")[0]
     async with aiohttp.ClientSession(trust_env=False,cookie_jar=aiohttp.DummyCookieJar(),
             timeout=aiohttp.ClientTimeout(total=10),headers={"Authorization":"Bearer "+h["token"]}) as client:
         async def read():
             async with client.get(url+"states/"+entity,allow_redirects=False) as res:
-                if res.status!=200 or (res.content_length or 0)>100000:
-                    raise ValueError()
-                data=await res.json()
-                if data["entity_id"]!=entity or data["state"] not in ("on","off"):
-                    raise ValueError()
-                return data["state"]
-        before=await read()
-        if state!="read" and state!=before:
-            path="services/"+entity.split(".")[0]+"/turn_"+state
-            async with client.post(url+path,json={"entity_id":entity},allow_redirects=False) as res:
                 if res.status!=200:
                     raise ValueError()
-            await asyncio.sleep(.5)
-            if await read()!=state:
+                return reading(entity,json.loads(await caldav.limited(res,100000)))
+        before=await read()
+        if state=="read" or state==before["state"]:
+            return before
+        if before["state"] not in ("on","off"):
+            raise ValueError()
+        payload=dict(entity_id=entity)
+        if state=="level":
+            if domain=="light":
+                operation="turn_on"
+                payload["brightness_pct"]=level
+            else:
+                operation="set_percentage"
+                payload["percentage"]=level
+        else:
+            operation="turn_"+state
+        async with client.post(url+"services/"+domain+"/"+operation,json=payload,allow_redirects=False) as res:
+            if res.status!=200:
                 raise ValueError()
-        return dict(text=entity+" · "+(before if state=="read" else state),before=before)
+        # A delayed sensor response must never cause a duplicate write.
+        for delay in (.4,.8,1.2):
+            await asyncio.sleep(delay)
+            current=await read()
+            if state=="level":
+                if current["state"]=="on" and current["level"] is not None and abs(current["level"]-level)<=1:
+                    return current
+            elif current["state"]==state:
+                return current
+        raise ValueError("Gerätezustand manuell prüfen")
+
+
+async def snapshot(h):
+    gate=asyncio.Semaphore(6)
+    async def one(entity):
+        async with gate:
+            try:
+                return (await light(h,entity,"read"))["text"]
+            except (ValueError,TypeError,KeyError,aiohttp.ClientError,OSError):
+                return entity+" · keine Antwort"
+    return {"text":"\n".join(await asyncio.gather(*(one(e) for e in h["entities"])))}
 
 
 def service(cfg):
@@ -114,15 +180,25 @@ def service(cfg):
         async with lock:
             if action=="options":
                 m=cfg.get("mail",{})
+                c=cfg.get("calendar")
                 return web.json_response({"account":m.get("account",""),"recipients":m.get("recipients",[]),
+                                          "folders":{f:mailbox12.origin(m,f) for f in m.get("folders",["INBOX"])} if m else {},
+                                          "calendar":dict(url=c["url"],key=caldav.account(c)) if c else None,
                                           "entities":cfg.get("home",{}).get("entities",[])})
+            if action in ("davScan","davPut","davGet","davDelete"):
+                return web.json_response(await caldav.request(cfg["calendar"],action,data))
+            if action=="archive":
+                return web.json_response(await asyncio.to_thread(mailbox12.page,cfg["mail"],data["folder"],
+                    data["validity"],data["position"],data["limit"]))
+            if action=="homeStatus":
+                return web.json_response(await snapshot(cfg["home"]))
             if action=="fetch":
                 return web.json_response({"items":await asyncio.to_thread(receive,cfg["mail"])})
             if action=="deliver":
                 await asyncio.to_thread(deliver,cfg["mail"],data["draft"])
                 return web.json_response({"text":"SMTP hat die Nachricht angenommen."})
             if action=="light":
-                return web.json_response(await light(cfg["home"],data["entity"],data["state"]))
+                return web.json_response(await light(cfg["home"],data["entity"],data["state"],data.get("level")))
             raise ValueError()
     app=web.Application(client_max_size=128000,middlewares=[errors])
     app.router.add_post("/operate",perform)

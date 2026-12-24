@@ -132,6 +132,19 @@ async def run(path):
                                   format=fmt,changes=[edit],pdf=False)).encode())
                 require("Sirius" in edited["report"] or "Treffer" in edited["report"])
         await phase11()
+        from . import mailbox12, personal, dayplan, knowledge
+        store.db.executescript(personal.SCHEMA+mailbox12.SCHEMA+dayplan.SCHEMA)
+        store.db.create_function("mail_allowed",1,lambda p:int(p=="Demo"))
+        with store.db:
+            message=mailbox12.parse(b"Subject: Orion\nFrom: a@example.org\n\nBitte die Montage morgen vorbereiten.")
+            mid=mailbox12.add(store.db,"Demo",message)
+            dayplan.cache_leads(store.db,"Demo",mid)
+        await mailbox12.embed_batch(store.db)
+        vector=await knowledge.embed(["Montage vorbereiten"],"query")
+        require(mailbox12.stats(store.db,"Demo")["embedded"]==1)
+        require(mailbox12.find(store.db,"Demo","Orion",vector) and not mailbox12.find(store.db,"Andere","Orion",vector))
+        require(store.db.execute("SELECT COUNT(*) FROM leads").fetchone()[0]==1)
+        print("Phase 12 · lokaler E5-Mailindex, Projektschutz und Zusagenerkennung OK",flush=True)
         if os.getenv("B1_PYTHON_ENABLED","true")==os.getenv("B1_SKILLS_ENABLED","true")=="true":
             store.db.executescript(programs.TABLES)
             ident=programs.draft(store.db,"Demo","Liste",["unique","sort"],"B\nA\nB","A\nB")

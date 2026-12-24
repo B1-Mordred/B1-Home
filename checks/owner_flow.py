@@ -113,6 +113,16 @@ async def run(restart):
             assert bridge("ok","result",body=b"Test reply").returncode==0
             result=(await overview())["organizer"]["results"][0]
             assert (await desk("operate",kind="result",id=result["id"]))["text"]=="Test reply"
+            import base64
+            eml=base64.b64encode(b"Subject: Orion\nFrom: a@example.org\n\nBitte die Zeichnung morgen schicken.").decode()
+            await consent("operate",kind="importMail",files=[eml])
+            hit=await desk("operate",kind="letters",term="Zeichnung")
+            assert hit["hits"] and hit["hits"][0]["title"]=="Orion"
+            assert (await desk("operate",kind="commitments"))["suggestions"]
+            log=(await overview())["organizer"]["activity"]
+            await consent("operate",kind="revert",id=next(r["id"] for r in log if r["kind"]=="importMail" and r["reversible"]))
+            assert not (await desk("operate",kind="letters",term="Zeichnung"))["hits"]
+            print("Phase 12 · encrypted mailbox, owner preview and index rollback OK",flush=True)
             print("JARVIS 3 · controlled Office export, digest check, undo and one-use editor handoff OK",flush=True)
             response=await submit("chat",**task)
             first=await until(1)

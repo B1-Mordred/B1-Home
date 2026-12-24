@@ -12,7 +12,7 @@ import secrets
 import shutil
 import time
 
-from . import flows, interaction, assembly, authority, bridge, connections, craft, forge, personal, research, shelf, workspace
+from . import companion, calendar12 as cal, dayplan, mailbox12, flows, interaction, assembly, authority, bridge, connections, craft, forge, personal, research, shelf, workspace
 from .personal import clean, integer
 
 CARD_TOOL={"event":"calendar","task":"tasks","decision":"tasks","draft":"mail","inbox":"mail"}
@@ -26,6 +26,10 @@ DRAFT={"suggest","delegate","acceptCode","interactive","virtual","reviewResult",
 SECRET={"multiPR","pr","deliver","light","host","fetch"}
 PRODUCTS={"office","cad","git"}
 ACTIONS=set(TOOLS)|{"card","detail","purge","export","host","revert"}
+READ.update(companion.READ)
+DRAFT.update(companion.DRAFT)
+SECRET.update(companion.SECRET)
+ACTIONS.update(companion.TOOLS)
 RETENTION=7*86400
 COMMAND=re.compile(r"^/(heute|aufgaben|termine|entscheidungen|post|vorbereiten)(?:\s+#?([0-9]{1,9}))?$",re.I)
 
@@ -64,6 +68,7 @@ class Operations:
         self.d=desk
         self.db=desk.db
         self.db.executescript(personal.SCHEMA)
+        self.companion=companion.Companion(self)
         self.running={}
         self.last=0
 
@@ -74,7 +79,7 @@ class Operations:
 
     def state(self,p):
         now=int(time.time())
-        rows=personal.ordered(personal.items(self.db,p),now)
+        rows=personal.ordered([companion.occurrence(r,now) for r in personal.items(self.db,p)],now)
         cards=[{k:v for k,v in r.items() if k!="body"} for r in rows]
         m=self.db.execute("SELECT clock,workflow FROM morning WHERE project=?",(p,)).fetchone()
         activity=self.history(p)
@@ -82,7 +87,7 @@ class Operations:
                  EXISTS(SELECT 1 FROM delegations d WHERE d.id=tickets.id AND d.project=tickets.project) AS tracked
                  FROM tickets WHERE project=?
                  AND state='result' AND expires>? ORDER BY rowid DESC LIMIT 20""",(p,now))]
-        return dict(cards=cards,host=bridge.settings(),results=results,activity=activity,morning=dict(m) if m else None,
+        return dict(cards=cards,assistant=self.companion.state(p),host=bridge.settings(),results=results,activity=activity,morning=dict(m) if m else None,
                     connect=os.getenv("B1_CONNECT_ENABLED")=="true",codex=os.getenv("B1_CODEX_ENABLED")=="true")
 
     def history(self,p,before=0):
@@ -91,6 +96,7 @@ class Operations:
              ORDER BY id DESC LIMIT 60""",(int(time.time())-RETENTION,p,before,before))]
 
     def revoked(self,p):
+        self.companion.drop(p)
         for task in tuple(self.running.get(p,())):
             task.cancel()
         self.db.execute("DELETE FROM tickets WHERE project=? AND state IN ('pending','result')",(p,))
@@ -124,11 +130,13 @@ class Operations:
             raise ValueError()
         n=0 if k in READ else 1 if k in DRAFT else 2
         auto=a.get("auto",False)
-        if type(auto)!=bool or auto and k not in PRODUCTS|{"flow"}:
+        if type(auto)!=bool or auto and k not in PRODUCTS|{"flow","reserve"}:
             raise ValueError()
         tools=[TOOLS.get(k)]
         i=integer(a.get("id",0))
         extra={}
+        if k in companion.TOOLS:
+            tools,n=companion.permissions(a,n)
         if k in ("card","detail","export","purge","deliver"):
             current=personal.get(self.db,p,i) if i else None
             if k!="card" and not current:
@@ -189,6 +197,8 @@ class Operations:
 
     async def read(self,p,q,a):
         k=q["kind"]
+        if k in companion.TOOLS:
+            return await self.companion.read(p,q,a)
         if k=="suggest":
             if a.get("model") is True:
                 steps=await flows.model_steps(self.d,p,a["goal"],a.get("path",""),a.get("name",""),q["cap"])
@@ -392,6 +402,8 @@ class Operations:
 
     async def prepare(self,p,q,a):
         k=q["kind"]
+        if k in companion.TOOLS:
+            return await self.companion.prepare(p,q,a)
         if k=="flow":
             plan,preview=await asyncio.to_thread(flows.compile_plan,self.d.files,p,a["steps"])
             q["flow"]=plan
@@ -463,6 +475,8 @@ class Operations:
             blob=base64.b64decode(a["data"],validate=True)
             rows=personal.calendar(blob) if k=="ics" else [personal.mail(blob)]
             q.update(rows=rows)
+            if k=="eml":
+                q["letter"]=mailbox12.parse(blob)
             return "Import ungeprüfter Inhalte\n"+"\n\n".join(personal.outlook(x)+
                                                       personal.validate(self.db,p,x) for x in rows)
         opts=await connections.call(p,"options")
@@ -475,9 +489,11 @@ class Operations:
                 raise ValueError()
             personal.eml(item,opts["account"])
             return "Unwiderruflich senden über "+opts["account"]+"\n"+personal.outlook(item)
-        if k=="light" and a["entity"] in opts["entities"] and a["state"] in ("read","on","off"):
-            q.update(entity=a["entity"],state=a["state"])
-            return "Home Assistant · "+q["entity"]+" · "+q["state"]
+        if k=="light" and a["entity"] in opts["entities"]:
+            connections.validate_control(a["entity"],a["state"],a.get("levelValue"))
+            q.update(entity=a["entity"],state=a["state"],levelValue=a.get("levelValue"))
+            return "Home Assistant · "+q["entity"]+" · "+q["state"]+(
+                    " · "+str(q["levelValue"])+" %" if q["state"]=="level" else "")
         raise ValueError()
 
     def log(self,p,k,status,info=""):
@@ -527,7 +543,9 @@ class Operations:
         u=q["undo"]
         if u!=self.undo_data(p,q["id"])[0]:
             raise ValueError()
-        if u["op"]=="card":
+        if u["op"] in ("letters","dav"):
+            companion.undo(self.db,p,u)
+        elif u["op"]=="card":
             if u["old"]:
                 personal.save(self.db,p,u["old"],u["id"],u["rev"])
             else:
@@ -570,6 +588,8 @@ class Operations:
 
     async def execute(self,p,q):
         k=q["kind"]
+        if k in companion.TOOLS:
+            return await self.companion.execute(p,q)
         i=q["id"]
         text="Erledigt."
         info=""
@@ -601,7 +621,7 @@ class Operations:
                 raise ValueError()
             self.require(p,q)
             if k=="light":
-                result=await connections.call(p,"light",entity=q["entity"],state=q["state"])
+                result=await connections.call(p,"light",entity=q["entity"],state=q["state"],level=q["levelValue"])
                 text=info=result["text"]
             elif k=="fetch":
                 result=await connections.call(p,"fetch")
@@ -646,6 +666,9 @@ class Operations:
                     fingerprint=personal.fingerprint(item)
                     if not self.db.execute("SELECT 1 FROM cards WHERE project=? AND origin=?",(p,fingerprint)).fetchone():
                         changes.append(personal.save(self.db,p,item,origin=fingerprint))
+                        if item["kind"]=="inbox":
+                            letter=mailbox12.from_card(self.db,p,changes[-1]["id"],q.get("letter"))
+                            dayplan.cache_leads(self.db,p,letter)
                 if changes:
                     undo=dict(op="import",items=changes)
                 info=text=f"Neu importiert · {len(changes)}"
@@ -670,18 +693,25 @@ class Operations:
             self.db.execute("""DELETE FROM tickets WHERE state IN ('pending','result') AND expires<=?
                              OR state='running' AND expires<=?""",(now,now-86400))
             self.db.execute("DELETE FROM delegations WHERE id NOT IN (SELECT id FROM tickets)")
+        self.companion.tick(now)
         if not self.d.automation or self.d.front.remote:
             return
-        due=self.db.execute("""SELECT * FROM cards WHERE done=0 AND due>0 AND notified=0
+        due=self.db.execute("""SELECT * FROM cards WHERE done=0 AND due>0 AND (notified=0 OR kind='event')
                                AND due<=? ORDER BY due""",(now+604800,))
         for row in due.fetchall():
             p=row["project"]
             c=personal.unpack(row)
+            if c.get("repeat"):
+                c=next(cal.instances(c,now,now+604801),None)
+                if c is None or row["notified"]==c["due"]:
+                    continue
+            elif row["notified"]:
+                continue
             if (c["due"]-c["lead"]*60>now or min(self.d.policy.limit(p,"rules"),
                     self.d.policy.limit(p,CARD_TOOL[c["kind"]]))<2):
                 continue
             with self.db:
-                self.db.execute("UPDATE cards SET notified=1 WHERE id=?",(c["id"],))
+                self.db.execute("UPDATE cards SET notified=? WHERE id=?",(c["due"],c["id"]))
                 if c["end"] and c["end"]<=now:
                     continue
                 title=personal.LABEL[c["kind"]]+" #"+str(c["id"])
@@ -698,8 +728,7 @@ class Operations:
             undo=None
             info=day
             if workflow:
-                events=[c for c in personal.items(self.db,p) if c["kind"]=="event" and
-                        not c["done"] and c["due"]>=now]
+                events=cal.events(personal.items(self.db,p),now,now+366*cal.DAY)
                 report=result
                 if events:
                     ident=min(events,key=lambda c:c["due"])["id"]

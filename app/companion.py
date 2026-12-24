@@ -1,0 +1,304 @@
+"""Phase 12 dispatcher. Each draft and reconciliation snapshot is local, scoped and short-lived."""
+import asyncio
+import base64
+import json
+import secrets
+import time
+from datetime import datetime
+from . import caldav, calendar12 as cal, connections, dayplan, mailbox12 as mail, personal as pe
+
+READ={"events","risks","letters","letter","commitments"}
+DRAFT={"dayPlan","slots","meeting","extract"}
+SECRET={"davScan","davApply","archive","eraseLetter","homeStatus","clearArchive"}
+TOOLS={
+    "events":["calendar"],"slots":["calendar"],"risks":["calendar","tasks"],
+    "dayPlan":["calendar","tasks","plan"],"reserve":["calendar","tasks","plan"],
+    "workHours":["calendar","tasks","rules"],"meeting":["calendar","tasks","files","memory","mail","plan"],
+    "extract":["tasks"],"letters":["mail"],"letter":["mail"],"commitments":["tasks","mail"],
+    "dismissLead":["tasks","mail"],"importMail":["mail"],"eraseLetter":["mail"],"clearArchive":["mail"],
+    "archive":["mail"],"davScan":["calendar"],"davApply":["calendar"],"homeStatus":["home"]}
+TABLES=("letters","letter_parts","mail_cursors","leads","dav_links","work_hours","risk_marks")
+NETWORK={"davScan","davApply","archive","homeStatus"}
+
+
+def permissions(a,n):
+    k=a["kind"]
+    tools=list(TOOLS[k])
+    if k=="extract":
+        if a.get("letter"):
+            tools.append("mail")
+        if a.get("doc"):
+            tools.append("files")
+        if a.get("ai"):
+            tools.append("plan")
+    if k=="reserve" and a.get("auto") is True:
+        n=4 if len(a["indices"])>1 else 3
+    return tools,n
+
+
+def undo(db,p,u):
+    if u["op"]=="dav":
+        caldav.undo_pull(db,p,u)
+    elif u["op"]=="letters":
+        for ident in u["ids"]:
+            if db.execute("DELETE FROM letters WHERE project=? AND id=? AND card IS NULL",(p,ident)).rowcount!=1:
+                raise ValueError()
+        if u.get("cursor"):
+            key,validity,after,before=u["cursor"]
+            if db.execute("UPDATE mail_cursors SET position=? WHERE project=? AND account=? AND validity=? AND position=?",
+                          (before,p,key,validity,after)).rowcount!=1:
+                raise ValueError()
+
+
+def occurrence(row,now):
+    if not row.get("repeat") or row["done"]:
+        return row
+    upcoming=next(cal.instances(row,now,now+cal.DAY*732),None)
+    return upcoming or dict(row,finished=True)
+
+
+class Companion:
+    def __init__(self,ops):
+        self.ops=ops
+        self.d=ops.d
+        self.db=ops.db
+        self.snapshots={}
+        self.last=0
+        self.db.executescript(mail.SCHEMA+caldav.SCHEMA+dayplan.SCHEMA)
+        self.db.create_function("mail_allowed",1,lambda p:int(self.d.policy.limit(p,"mail")>=2))
+        with self.db:
+            for p,i in self.db.execute("""SELECT project,id FROM cards c WHERE kind='inbox' AND mail_allowed(project)
+                    AND NOT EXISTS(SELECT 1 FROM letters l WHERE l.project=c.project AND l.card=c.id)""").fetchall():
+                dayplan.cache_leads(self.db,p,mail.from_card(self.db,p,i))
+
+    def drop(self,p):
+        for k,r in tuple(self.snapshots.items()):
+            if r[0]==p:
+                del self.snapshots[k]
+        self.db.execute("DELETE FROM work_hours WHERE project=?",(p,))
+        self.db.execute("DELETE FROM risk_marks WHERE project=?",(p,))
+
+    def tick(self,now):
+        for k,row in tuple(self.snapshots.items()):
+            if row[2]<time.monotonic():
+                del self.snapshots[k]
+        if self.d.automation and not self.d.front.remote and not 0<=now-self.last<60:
+            self.last=now
+            dayplan.warn(self.ops,now)
+
+    def store(self,p,kind,value):
+        while len(self.snapshots)>=6:
+            self.snapshots.pop(next(iter(self.snapshots)))
+        key=secrets.token_urlsafe(24)
+        self.snapshots[key]=(p,kind,time.monotonic()+300,self.d.revision.get(p,0)+int(kind=='dav'),value)
+        return key
+
+    def snapshot(self,p,kind,key):
+        scope,op,until,revision,val=self.snapshots[key]
+        if scope!=p or op!=kind or until<time.monotonic() or self.d.revision.get(p,0)!=revision:
+            raise ValueError("Vorschlag abgelaufen. Neu laden.")
+        return val
+
+    def state(self,p):
+        cfg=dayplan.settings(self.db,p)
+        return dict(hours=cfg,archive=mail.stats(self.db,p),leads=self.db.execute(
+            "SELECT count(*) FROM leads WHERE project=?",(p,)).fetchone()[0])
+
+    async def read(self,p,q,a):
+        k=q["kind"]
+        now=int(time.time())
+        if k=="events":
+            start=pe.wall(datetime.strptime(a["start"],"%Y-%m-%d")) if a.get("start") else now
+            days=pe.integer(a.get("days",30),1,92)
+            items=cal.events(pe.items(self.db,p),start,start+days*cal.DAY)
+            return dict(text=f"{len(items)} Termine · bis zu 250 angezeigt",
+                        events=[{key:c[key] for key in ("id","title","due","end","rev")} for c in items[:250]])
+        if k=="slots":
+            result=dayplan.slots(pe.items(self.db,p),now,dayplan.settings(self.db,p),a["minutes"])
+            return dict(slots=result,text="Freie Zeitfenster für die nächsten 15 Tage")
+        if k=="risks":
+            risks=dayplan.risks(self.db,p,now)
+            return dict(text="\n".join(dayplan.risk_text(r) for r in risks) or "Aktuell kein erkennbares Fristrisiko.")
+        if k=="dayPlan":
+            rev=self.d.revision.get(p,0)
+            result=await dayplan.day(self.d,p,a.get("ai") is True,now)
+            self.ops.require(p,q)
+            if rev!=self.d.revision.get(p,0):
+                raise ValueError()
+            result["snapshot"]=self.store(p,"plan",result["blocks"])
+            return result
+        if k=="meeting":
+            c=pe.get(self.db,p,q["id"])
+            return await dayplan.packet(self.d,p,c,a.get("term",""),a.get("ai") is True)
+        if k=="letters":
+            return await mail.search(self.d,p,a["term"])
+        if k=="letter":
+            return mail.get(self.db,p,q["id"])
+        if k=="extract":
+            return await dayplan.extract(self.d,p,a)
+        if k=="commitments":
+            rows=self.db.execute("""SELECT l.id,l.title,s.phrase,s.due,s.kind FROM leads s JOIN letters l
+                ON l.id=s.letter AND l.project=s.project WHERE s.project=? ORDER BY l.id DESC LIMIT 100""",(p,))
+            return dict(suggestions=[dict(r) for r in rows])
+        raise ValueError()
+
+    async def prepare(self,p,q,a):
+        k=q["kind"]
+        if k=="workHours":
+            cfg=dayplan.validate(a["settings"])
+            if cfg["warn"] and not self.d.automation:
+                raise ValueError()
+            q["settings"]=cfg
+            return (f"Arbeitszeit Berlin · {cfg['start']} bis {cfg['stop']} Uhr · Puffer {cfg['buffer']} Minuten\n"
+                   +("Jeden Tag" if cfg["weekend"] else "Montag bis Freitag")+
+                   (" · Fristrisiken automatisch melden" if cfg["warn"] else " · Fristwarnung aus"))
+        if k=="reserve":
+            rows=self.snapshot(p,"plan",a["snapshot"])
+            indices=a["indices"]
+            if (not isinstance(indices,list) or not 1<=len(indices)<=30 or len(set(indices))!=len(indices)
+                    or q["level"]>=3 and not self.d.automation):
+                raise ValueError()
+            q["cards"]=[]
+            for n in indices:
+                block=rows[pe.integer(n,0,len(rows)-1)]
+                src=pe.get(self.db,p,block["id"])
+                if src["done"] or src["parent"] or block["due"]<=time.time():
+                    raise ValueError()
+                item=pe.card(dict(kind="event",title=("Fokus · "+src["title"])[:180],
+                                  due=block["due"],end=block["end"],parent=src["id"],lead=5))
+                if pe.validate(self.db,p,item):
+                    raise ValueError()
+                q["cards"].append(item)
+            return "Lokal im Kalender eintragen\n"+"\n\n".join(map(pe.outlook,q["cards"]))
+        if k=="dismissLead":
+            q["phrase"]=pe.clean(a["phrase"],400)
+            return "Vorschlag ausblenden · Mail #"+str(q["id"])+"\n"+q["phrase"]
+        if k=="importMail":
+            files=a["files"]
+            if not isinstance(files,list) or not 1<=len(files)<=100:
+                raise ValueError()
+            q["letters"]=await asyncio.to_thread(lambda:[mail.parse(base64.b64decode(v,validate=True)) for v in files])
+            return "Lokales Mailarchiv · Text ohne Anhänge indexieren\n"+"\n".join(
+                    row["sender"]+" · "+row["title"] for row in q["letters"])
+        if k=="eraseLetter":
+            item=mail.get(self.db,p,q["id"])
+            if item["card"]:
+                raise ValueError("Posteingangseintrag direkt löschen")
+            return "Dauerhaft aus dem Archiv entfernen · "+item["title"]
+        if k=="clearArchive":
+            size=self.db.execute("SELECT COUNT(*) FROM letters WHERE project=? AND card IS NULL",(p,)).fetchone()[0]
+            return f"{size} selbstständige Archivnachrichten, Index und Abrufstände unwiderruflich löschen. Posteingangskarten bleiben erhalten."
+        options=await connections.call(p,"options")
+        q["options"]=options
+        if k=="homeStatus" and options["entities"]:
+            return "Gerätezustände lesen\n"+"\n".join(options["entities"])
+        if k=="archive":
+            folder=a["folder"]
+            key=options["folders"][folder]
+            q.update(folder=folder,account=key,limit=pe.integer(a.get("limit",250),1,5000))
+            return (f"IMAP lesend · {options['account']} / {folder}\nBis zu {q['limit']} Nachrichten ab dem letzten Stand "
+                    "lokal indexieren. Keine Anhänge öffnen, keine Lesemarkierung. Bei Abbruch bleiben abgeschlossene Pakete bestehen.")
+        calendar=options["calendar"]
+        if k=="davScan":
+            return "CalDAV-Kalender lesend vergleichen · "+calendar["url"]
+        if k=="davApply":
+            key,rows=self.snapshot(p,"dav",a["snapshot"])
+            if key!=calendar["key"]:
+                raise ValueError()
+            q.update(dav=rows[pe.integer(a["index"],0,len(rows)-1)],choice=a["choice"])
+            return calendar["url"]+"\n"+caldav.prepare(self.db,p,q["dav"],q["choice"])
+        raise ValueError()
+
+    def save_mail(self,p,q,letters,cursor=None):
+        ids=[]
+        with self.db:
+            for key,letter in letters:
+                ident=mail.add(self.db,p,letter,key)
+                if ident:
+                    ids.append(ident)
+                    dayplan.cache_leads(self.db,p,ident)
+            if cursor:
+                key,validity,position,_=cursor
+                self.db.execute("INSERT OR REPLACE INTO mail_cursors VALUES(?,?,?,?)",(p,key,validity,position))
+            u=dict(op="letters",ids=ids,tools=["mail"],cursor=cursor) if ids else None
+            self.ops.audit(p,q["kind"],"Indexiert",str(len(ids)),u)
+        return len(ids)
+
+    async def archive(self,p,q):
+        key=q["account"]
+        saved=self.db.execute("SELECT validity,position FROM mail_cursors WHERE project=? AND account=?",(p,key)).fetchone()
+        validity,pos=tuple(saved) if saved else (0,0)
+        added=skipped=seen=0
+        done=False
+        for _ in range(250):
+            self.ops.require(p,q)
+            batch=await connections.call(p,"archive",folder=q["folder"],validity=validity,
+                    position=pos,limit=min(25,q["limit"]-seen))
+            self.ops.require(p,q)
+            if (validity and validity!=batch["validity"] or batch["position"]<pos or
+                    batch["position"]==pos and not batch["done"]):
+                raise ValueError("Abrufstand prüfen")
+            validity=batch["validity"]
+            letters=[(f"imap:{key}:{validity}:{row['uid']}",row["letter"]) for row in batch["items"]]
+            added+=self.save_mail(p,q,letters,[key,validity,batch["position"],pos])
+            pos=batch["position"]
+            skipped+=batch["skipped"]
+            seen+=len(letters)+batch["skipped"]
+            done=batch["done"]
+            if done or seen>=q["limit"]:
+                break
+            await asyncio.sleep(.2)
+        return {"text":f"Neu indexiert · {added} · nicht lesbar oder zu groß · {skipped} · UID {pos}\n"+
+            ("Ordner bis zum aktuellen Stand geprüft." if done else "Weiterer Abruf ab dem gespeicherten Stand möglich.")}
+
+    async def execute(self,p,q):
+        k=q["kind"]
+        if k in NETWORK:
+            if await connections.call(p,"options")!=q["options"]:
+                raise ValueError()
+            self.ops.require(p,q)
+            self.ops.log(p,k,"Freigegeben")
+        if k=="homeStatus":
+            return await connections.call(p,"homeStatus")
+        if k=="archive":
+            return await self.archive(p,q)
+        if k=="davScan":
+            result=await connections.call(p,"davScan")
+            self.ops.require(p,q)
+            key=q["options"]["calendar"]["key"]
+            rows=caldav.compare(self.db,p,key,result)
+            self.ops.log(p,k,"Verglichen",str(len(rows)))
+            tag=self.store(p,"dav",(key,rows))
+            return dict(text=f"{len(rows)} Unterschiede · {len(result['skipped'])} geschützte oder nicht unterstützte Einträge",
+                        snapshot=tag,rows=caldav.summary(rows))
+        if k=="davApply":
+            return await caldav.apply(self.ops,p,q,connections.call)
+        if k=="importMail":
+            total=self.save_mail(p,q,[(None,row) for row in q["letters"]])
+            return {"text":f"{total} neue E-Mails lokal indexiert."}
+        undo=None
+        with self.db:
+            if k=="workHours":
+                self.db.execute("INSERT OR REPLACE INTO work_hours VALUES(?,?,?)",
+                    (p,json.dumps(q["settings"]),q["epoch"]))
+                self.db.execute("DELETE FROM risk_marks WHERE project=?",(p,))
+            elif k=="dismissLead":
+                if self.db.execute("DELETE FROM leads WHERE project=? AND letter=? AND phrase=?",
+                                   (p,q["id"],q["phrase"])).rowcount!=1:
+                    raise ValueError()
+            elif k=="reserve":
+                if any(c["due"]<=time.time() or pe.validate(self.db,p,c) for c in q["cards"]):
+                    raise ValueError("Zeitplan nicht mehr aktuell")
+                undo=dict(op="import",items=[pe.save(self.db,p,c) for c in q["cards"]],tools=q["tools"])
+            elif k=="eraseLetter":
+                if self.db.execute("DELETE FROM letters WHERE project=? AND id=? AND card IS NULL",
+                                   (p,q["id"])).rowcount!=1:
+                    raise ValueError()
+            elif k=="clearArchive":
+                self.db.execute("DELETE FROM letters WHERE project=? AND card IS NULL",(p,))
+                self.db.execute("DELETE FROM mail_cursors WHERE project=?",(p,))
+                self.db.execute("UPDATE activity SET undo='' WHERE project=? AND kind IN ('archive','importMail')",(p,))
+            else:
+                raise ValueError()
+            self.ops.audit(p,k,"Automatisch" if q["level"]>2 else "Freigegeben","",undo)
+        return {"text":"Erledigt."}
