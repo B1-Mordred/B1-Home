@@ -62,13 +62,16 @@ def export(source, dest, master=None):
             src.execute("ATTACH DATABASE ? AS sealed KEY " + key, (str(temp),))
             src.execute("BEGIN")
             src.execute("SELECT sqlcipher_export('sealed')").fetchone()
+            counts = {}
             for (name,) in src.execute("SELECT name FROM main.sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"):
                 table = '"' + name.replace('"','""') + '"'
-                n, m = src.execute(f"SELECT (SELECT count(*) FROM main.{table}), (SELECT count(*) FROM sealed.{table})").fetchone()
-                if n != m:
-                    raise RuntimeError("Datenbankkopie unvollständig")
+                counts[table] = src.execute(f"SELECT count(*) FROM main.{table}").fetchone()[0]
             src.execute("COMMIT")
         with closing(sealed(temp, master)) as verify:
+            # Virtual FTS tables become visible after reopening the exported schema.
+            for table, count in counts.items():
+                if verify.execute(f"SELECT count(*) FROM {table}").fetchone()[0] != count:
+                    raise RuntimeError("Datenbankkopie unvollständig")
             if verify.execute("PRAGMA integrity_check").fetchone()[0] != "ok" or plain(temp):
                 raise RuntimeError("Integritätsprüfung fehlgeschlagen")
         temp.chmod(0o600)
