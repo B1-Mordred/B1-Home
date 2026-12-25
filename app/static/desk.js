@@ -29,6 +29,10 @@
   };
   const sections=[...$("deskNav").querySelectorAll("button")];
   const show=id=>{
+    if(!panel.open)return;
+    if(panel.dataset.section==="dimensions"&&id!=="dimensions")measures.clear();
+    panel.dataset.section=id;
+    window.consoleUI.highlight(id);
     if(id!=="rooms"&&!$("rooms").hidden)rooms.reset();
     if(id==="rooms")rooms.enter();
     if(id!=="eyes"&&!$("eyes").hidden)eyes.reset();
@@ -37,11 +41,17 @@
       $(b.dataset.panel).hidden=!chosen;
       b.setAttribute("aria-current",String(chosen));
     });
+    const chosen=sections.find(b=>b.dataset.panel===id);
+    if(chosen){
+      $("deskTitle").textContent=chosen.textContent;
+      $("deskNav").scrollLeft=chosen.offsetLeft-$("deskNav").clientWidth/2+chosen.offsetWidth/2;
+    }
     panel.scrollTop=0;
+    if(id==="dimensions"&&state){measures.enter(state);$("leaveMeasure").focus({preventScroll:true});}
   };
   sections.forEach(b=>b.onclick=()=>show(b.dataset.panel));
   function reset(){
-    partner.reset();board.reset();initiative.reset();
+    measures.clear();partner.reset();board.reset();initiative.reset();
     rooms.reset();
     eyes.reset();
     extra.reset();
@@ -55,10 +65,24 @@
           "localLinks","advice","githubStatus","deskMessage","briefing","past","sharedFacts","watchList","publicReport",
           "pressure","benches","gaps","caps","limits","factId");
   }
-  window.deskReset=()=>{if(panel.open)panel.close();reset();};
-  window.deskScope=s=>{if(state&&(!s.desk||state.project!==s.project))window.deskReset();};
-  panel.onclose=reset;
-  $("deskClose").onclick=()=>panel.close();
+  window.deskReset=()=>{
+    if(panel.open){panel.close();reset();window.consoleUI.returnFromWork();}
+  };
+  window.deskScope=s=>{
+    if(!state)return;
+    const revoked=panel.dataset.section==="dimensions"&&(!s.partner||state.policy.epoch!==s.policyEpoch);
+    if(!s.desk||state.project!==s.project||revoked)window.deskReset();
+  };
+  panel.onclose=()=>{if(!panel.open&&$("main").dataset.view==="work"){reset();window.consoleUI.returnFromWork();}};
+  $("deskClose").onclick=window.deskReset;
+  $("leaveMeasure").onclick=()=>show("sources");
+  function openDesk(){
+    if(!panel.open){
+      window.consoleUI.view("work");
+      panel.show();
+      show("sources");
+    }
+  }
   function options(id,values){
     const old=val(id);
     $(id).replaceChildren(...values.map(([k,label])=>new Option(label,k)));
@@ -93,13 +117,12 @@
     if(state&&s.project!==state.project){window.deskReset();return;}
     state=s;
     render(s);
+    if(panel.dataset.section==="dimensions")measures.enter(s);
     return s.warning||(!s.studio?"Anwendungsdienst wird vorbereitet.":"");
   }
   $("work").onclick=()=>{
-    if(!active)return;
-    panel.showModal();
-    show($("work").textContent.includes("·")?"rules":"sources");
-    run(reload);
+    if(panel.open&&!["personal","rooms"].includes(panel.dataset.section)){window.deskReset();return;}
+    window.goWorkspace("sources");
   };
   bind("deskReload",reload);
   function confirmAction(preview){
@@ -142,13 +165,29 @@
   toolNames.initiative="Eigeninitiative";toolNames.delegation="Projektaufträge";
   toolNames.partner="Werkstatt";toolNames.practice="Lernabläufe";
   const partner=window.partnerUI({panel,sendAction,confirmAction,action,bind,options,block,reload,val,empty,show,levels,run,load:rows=>extra.loadSteps(rows)});
-  window.goWorkspace=id=>{
-    if(!active||$("work").hidden||ctrl||$("confirm").open||document.querySelector("dialog[open]:not(#desk)")||!sections.some(b=>b.dataset.panel===id))return;
-    if(!panel.open)panel.showModal();
-    run(async()=>{
-      await reload();
+  const measures=window.dimensionUI({sendAction,show,download});
+  window.goWorkspace=(id,focusQueue=false)=>{
+    if(!active||$("work").disabled||ctrl||document.querySelector("dialog:modal"))return;
+    if(id==="voice"){window.consoleUI.view("voice");return;}
+    if(!sections.some(b=>b.dataset.panel===id))return;
+    if(panel.open&&state&&!focusQueue){
       if(sections.some(b=>b.dataset.panel===id&&!b.hidden))show(id);
-      else show("sources");
+      return;
+    }
+    openDesk();
+    run(async()=>{
+      const mark=epoch;
+      const warning=await reload();
+      if(mark!==epoch||!panel.open||!state)return;
+      if(!sections.some(b=>b.dataset.panel===id&&!b.hidden)){
+        show("sources");return "Dieser Bereich ist für das Projekt nicht verfügbar.";
+      }
+      show(id);
+      if(focusQueue){
+        const card=$("wOrders").querySelector('[data-approval]')||$("wOrders");
+        card.scrollIntoView({block:"center"});
+      }
+      return warning;
     });
   };
   const board=window.boardUI({panel,sendAction,confirmAction,action,bind,options,block,reload,val,empty,show,levels});
@@ -159,7 +198,7 @@
     project:()=>state?.project,interrupt:()=>{ctrl?.abort();ctrl=null;}});
   window.openFlow=async data=>{
     if(!active)return;
-    panel.showModal();
+    openDesk();
     show("flows");
     run(async()=>{
       await reload();
@@ -213,11 +252,11 @@
     ctrl?.abort();ctrl=null;
     run(async()=>{const out=await sendAction("halt");await reload();return out.text;});
   };
-  $("allStop").onclick=$("globalStop").onclick=async()=>{
+  $("allStop").onclick=async()=>{
     if(!active)return;
     ctrl?.abort();ctrl=null;
     stop();closeMic();$("wake").checked=false;
-    rooms.reset(true);eyes.reset();
+    rooms.reset(true);eyes.reset();measures.clear();
     try{
       const out=await (await api("desk",{action:"emergency"})).json();
       $("alerts").textContent=out.text;
@@ -245,6 +284,8 @@
   bind("startWatch",()=>change("monitor",{term:val("publicTerm"),mode:val("watchMode"),period:Number(val("watchRate"))}));
   function render(s){
     board.render(s);initiative.render(s);
+    $("dimensionNav").hidden=!s.partner?.available||s.initiative.stopped||Math.min(s.policy.level,s.policy.tools.partner,s.policy.tools.memory)<2;
+    window.consoleUI.project(s);
     $("panic").disabled=$("applyCaps").disabled=s.initiative.stopped;
     rooms.render(s);
     eyes.render(s);

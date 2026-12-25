@@ -1,6 +1,6 @@
 # JARVIS 6.0 · Lokale Werkstatt auf B1
 
-Unter **Arbeit → Werkstatt** kannst du ein Projekt modellieren, Varianten prüfen und einen vorgeführten Ablauf als persönliche Fähigkeit speichern. Die Schaltfläche **J** am Bildschirmrand öffnet den Schnellzugriff. Für eine erste Probe genügen ein leeres Projekt, Stufe 2 und der lokale Studio-Dienst.
+Unter **Projekte → Werkstatt** kannst du ein Projekt modellieren, Varianten prüfen und einen vorgeführten Ablauf als persönliche Fähigkeit speichern. Das **JARVIS**-Logo oben links öffnet den Schnellzugriff der [Konsole](KONSOLE.md). Für eine erste Probe genügen ein leeres Projekt, Stufe 2 und der lokale Studio-Dienst.
 
 ## Update auf B1
 
@@ -62,7 +62,7 @@ Für eigene Vorführungen **Vorführung starten** wählen. Im Bereich **Abläufe
 
 | Phase | Bedienung und Grenzen |
 | --- | --- |
-| 17.1 · Oberfläche | Die Anzeige unterscheidet Bereitschaft, Weckwort, Zuhören, Denken und Sprechen. **J** bietet Vollbild, Werkstatt und Fensterverwaltung. Texte, Prüfberichte und per Doppelklick ausgewählte Chatbeiträge lassen sich anheften. Bis zu fünf Arbeitskopien im Tab. Am Titel ziehen oder Pfeiltasten verwenden, mit Umschalt- und Pfeiltaste die Größe ändern. Bei Projektwechsel, Privatmodus und Abmeldung verschwinden die Fenster. |
+| 17.1 · Oberfläche | Die Anzeige unterscheidet Bereitschaft, Weckwort, Zuhören, Denken und Sprechen. **JARVIS** bietet Vollbild, Werkstatt und Fensterverwaltung. Texte, Prüfberichte und per Doppelklick ausgewählte Chatbeiträge lassen sich anheften. Bis zu fünf Arbeitskopien im Tab. Am Titel ziehen oder Pfeiltasten verwenden, mit Umschalt- und Pfeiltaste die Größe ändern. Bei Projektwechsel, Privatmodus und Abmeldung verschwinden die Fenster. |
 | 17.2 · Gespräch | Unter **Stimmen** je Profil und Eingang „Gespräch und Rückfragen“ sowie bei Bedarf „Gegensprechen im Dialog“ und „Persönliche Werkstatt und Navigation“ aktivieren. „Öffne die Werkstatt“ wechselt im autorisierten Browser die Ansicht. Kontext folgt derselben geprüften Stimme über freigegebene Eingänge. Kurze Rückfragen können auf das vorherige Thema Bezug nehmen. |
 | 17.3 · Sehen | Unter **Sehen** einen gültigen Projektauftrag wählen. Bildschirm oder Fenster gezielt freigeben, Ausschnitt und Masken prüfen. „Zeigeziel finden“ schätzt ein eindeutiges Zeigeziel. „Arbeitsschritt prüfen“ gleicht sichtbare Hinweise mit der offenen Checkliste ab. Die Fensterbeobachtung verwendet höchstens zwölf Stichproben in drei Minuten. |
 | 17.4 · Projektzwilling | Mechanik, Elektronik, Software, Konstruktion, Entscheidungen und Fortschritt mit Quelle, Grenzen, Bestand und Bedarf verbinden. Bis zu 120 Einträge und 25 Stände je Projekt. Quantifizierte Abhängigkeiten rechnen Änderungen mit einem festen Faktor in derselben Einheit weiter. Andere Bezüge werden als manuelle Prüfpunkte ausgewiesen. |

@@ -191,6 +191,37 @@ class Lab(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):
             await self.lab("build", rev=self.state()["rev"], path=name)
 
+    async def test_dimensions_read_only_and_bound_to_file_revision_and_permissions(self):
+        path = "Basis.json"
+        body = json.dumps(dict(parts=[dict(name="Basis", shape="box", size=[78, 62, 7])]))
+        self.document(path, body)
+        self.document("Fremd.json", body)
+        await self.approve("cad", rev=0, path=path)
+        old = self.state()["rev"]
+        await self.approve("apply", rev=old, name="1 Basis · X", value="80")
+        rev = self.state()["rev"]
+        self.grant(2)
+        data = await self.lab("dimensions", rev=rev, path=path)
+        self.assertEqual(data["targets"], [[80, 62, 7]])
+        self.assertEqual(data["parts"][0]["size"], [78, 62, 7])
+        self.assertEqual(self.state()["rev"], rev)
+        self.assertEqual(self.d.files.read(P, path), body.encode())
+        for version, name in [(old, path), (rev, "Fremd.json"), (rev, "../Basis.json")]:
+            with self.subTest(path=name), self.assertRaises(ValueError):
+                await self.lab("dimensions", rev=version, path=name)
+        for key in ("files", "cad", "partner", "memory"):
+            self.grant(4, **{key: 1})
+            with self.subTest(tool=key), self.assertRaises(ValueError):
+                await self.lab("dimensions", rev=rev, path=path)
+        self.grant(4)
+        self.s["private"] = True
+        with self.assertRaises(ValueError):
+            await self.lab("dimensions", rev=rev, path=path)
+        self.s["private"] = False
+        self.document(path, body + " ")
+        with self.assertRaises(ValueError):
+            await self.lab("dimensions", rev=rev, path=path)
+
     async def test_roles_sequential_review_once_and_no_model_authority(self):
         await self.add(row())
         self.d.plan.model = AsyncMock(
@@ -500,7 +531,7 @@ class Speech(speakers.Rig, unittest.IsolatedAsyncioTestCase):
         self.h.selection.delay = 0.001
         self.bypass_signal()
         data = dict(speakers.fields(), rights={"browser": ["partner", "context", "duplex"]})
-        self.h.vault.enroll(self.p, profiles.details(data), speakers.references())
+        self.profile_id = self.h.vault.enroll(self.p, profiles.details(data), speakers.references())
         await self.arm()
 
     async def test_navigation_only_in_authorised_browser(self):
@@ -510,6 +541,31 @@ class Speech(speakers.Rig, unittest.IsolatedAsyncioTestCase):
         self.assertEqual(commands.parse("Zeige mir das Kontrollzentrum").arg, "controlCenter")
         self.h.last_words.clear()
         self.assertEqual((await self.speak(2, True)).status, 403)
+        self.assertFalse(self.h.pending)
+
+    async def test_console_navigation_respects_current_project_and_source(self):
+        parsed = commands.parse("Zeig mir den Maßvergleich für TeSeek Mini.")
+        self.assertEqual((parsed.arg, parsed.value), ("dimensions", "teseek mini"))
+        self.text = "Zeig mir den Maßvergleich"
+        self.assertEqual((await self.speak(6)).status, 403)
+        data = dict(speakers.fields(), rights={"browser": ["partner", "context", "duplex", "files"]})
+        self.h.vault.change(self.p, self.profile_id, profiles.details(data))
+        await self.arm()
+        for i, (words, view) in enumerate([
+            ("Öffne den Arbeitsmodus", "sources"),
+            ("Zeige mir den Maßvergleich für Allgemein.", "dimensions"),
+            ("Zurück zum Sprachmodus", "voice"),
+        ], 1):
+            self.text = words
+            self.h.last_words.clear()
+            answer = await self.speak(i)
+            self.assertEqual((await answer.json())["view"], view)
+        self.text = "Zeig mir den Maßvergleich für TeSeek Mini."
+        self.h.last_words.clear()
+        self.assertEqual((await self.speak(4)).status, 403)
+        self.text = "Zeig mir den Maßvergleich"
+        self.h.last_words.clear()
+        self.assertEqual((await self.speak(5, True)).status, 403)
         self.assertFalse(self.h.pending)
 
     async def overlap(self):

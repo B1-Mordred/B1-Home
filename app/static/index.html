@@ -3,18 +3,37 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <title>JARVIS 6.0 · B1 Home</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/partner.css">
+  <link rel="stylesheet" href="/console.css">
   <script defer src="/initiative.js"></script><script defer src="/delegation.js"></script>
-  <script defer src="/ui.js"></script><script defer src="/speakers.js"></script><script defer src="/flows.js"></script><script defer src="/companion.js"></script><script defer src="/vision.js"></script><script defer src="/jarvis.js"></script><script defer src="/rooms.js"></script><script defer src="/partner.js"></script><script defer src="/desk.js"></script>
+  <script defer src="/ui.js"></script><script defer src="/ring.js"></script><script defer src="/console.js"></script><script defer src="/dimensions.js"></script>
+  <script defer src="/speakers.js"></script><script defer src="/flows.js"></script><script defer src="/companion.js"></script><script defer src="/vision.js"></script><script defer src="/jarvis.js"></script><script defer src="/rooms.js"></script><script defer src="/partner.js"></script><script defer src="/desk.js"></script>
 </head>
 <body>
-<header><div class="brand"><b>B1</b> HOME</div><div class="tag" id="network">LOKAL</div><time id="clock"></time><button id="allStop" title="Alle Projekte und Stationen sofort stoppen" hidden>Notstopp</button><button id="logout" hidden>Abmelden</button></header>
-<main id="main" hidden>
+<header id="topline">
+  <div id="labDock">
+    <button id="dockToggle" aria-expanded="false" aria-label="JARVIS Schnellzugriff" aria-controls="dockTools" disabled>
+      <svg viewBox="0 0 42 48" aria-hidden="true">
+        <defs><linearGradient id="ice" x1="0" x2=".8" y1="1" y2="0">
+          <stop stop-color="#0488aa"/><stop offset=".62" stop-color="#11ebfa"/><stop offset="1" stop-color="#94ffff"/>
+        </linearGradient></defs>
+        <path fill="url(#ice)" d="M37 1Q39 0 39 3L38 19Q38 23 34 27L21 40Q16 45 11 44L2 40L14 30L23 31L24 19Q24 14 29 9Z"/>
+        <path fill="#017b9d" d="M14 30L23 31L34 26L21 40Z"/><path fill="#8effff" opacity=".55" d="M23 31L24 20L37 22Z"/>
+      </svg>JARVIS
+    </button>
+    <div id="dockTools" hidden><strong id="dockState">Bereit</strong><button id="dockHome">Sprachmodus</button><button id="dockLab" hidden>Werkstatt</button><button id="dockMeasure" hidden>Maßvergleich</button><button id="dockChat">Frage stellen</button><button id="dockFull">Vollbild</button><button id="dockClear" hidden>Fenster schließen</button></div>
+  </div>
+  <button id="voiceOpen" hidden>Stimmen</button>
+  <button id="allStop" title="Alle Projekte und Stationen sofort stoppen" hidden>Notstopp</button>
+  <time id="clock"></time>
+</header>
+<main id="main" hidden data-view="voice">
 <div id="pinLayer"></div>
-<div id="labDock" hidden>
-  <button id="dockToggle" aria-expanded="false" aria-label="JARVIS Schnellzugriff">J</button>
-  <div id="dockTools" hidden><strong id="dockState">Bereit</strong><button id="dockLab">Werkstatt</button><button id="dockChat">Frage stellen</button><button id="dockFull">Vollbild</button><button id="dockClear">Fenster schließen</button></div>
-</div>
-<aside>
+<div id="stage">
+  <div id="surface" hidden>
+    <aside id="preferences" class="scene" hidden aria-labelledby="prefsTitle">
+      <div class="bar"><h1 id="prefsTitle">Einstellungen</h1><button id="logout" hidden>Abmelden</button></div>
+      <div class="row"><button id="knowledge">Gedächtnis &amp; Skills</button><button id="prefsFull">Vollbild</button></div>
+      <small id="mindstate" aria-live="polite"></small>
   <h2>System</h2>
   <ul id="status">
     <li><i id="fast"></i>Kurzchat <small>LFM3 · CPU</small></li>
@@ -28,7 +47,7 @@
   <details><summary>Websuche</summary>
   <p>Mit „Suche nach …“ oder <code>/web</code> sendest du Suchbegriffe an einen Suchdienst. Bis zu drei öffentliche Seiten werden gelesen. Keine privaten Daten eingeben.</p>
   <small>Auszüge sind ungeprüft. Sie bleiben außerhalb des KI-Verlaufs. Links öffnen externe Seiten in deinem Browser.</small></details>
-  <details><summary>Audio</summary>
+  <details open><summary>Audio</summary>
   <label>Eingabe<select id="input"><option value="">Standardmikrofon</option></select></label>
   <details id="moreInputs" hidden><summary>Weitere Mikrofone</summary><small>Bis zu drei zusätzliche Eingänge für „Hey Jarvis“. Bei unterstützten Browsern kannst du jedem Eingang einen Lautsprecher zuordnen. Änderungen werden beim nächsten Einschalten aktiv.</small><div id="additionalMics"></div></details>
   <label>Ausgabe<select id="output"><option value="">Standardlautsprecher</option></select></label>
@@ -43,109 +62,29 @@
     <small>Erinnerungen erscheinen bei geöffneter Oberfläche.</small><section id="entries"></section>
   </details>
 </aside>
-<section id="chat">
-  <div class="bar"><h1>JARVIS</h1><button id="reset">＋ Neues Gespräch</button></div>
-  <div id="mindbar"><button id="knowledge">Gedächtnis &amp; Skills</button><button id="work" hidden>Arbeit</button><button id="voiceOpen" hidden>Stimmen</button><small id="mindstate" aria-live="polite"></small></div>
+<section id="chat" class="scene" hidden aria-labelledby="chatTitle">
+  <div class="bar"><h1 id="chatTitle">Gespräche</h1><button id="reset">＋ Neues Gespräch</button></div>
   <div id="feed" role="log" aria-live="polite">
-    <section id="welcome"><div class="orb" aria-hidden="true"><canvas id="wave" width="360" height="160"></canvas></div>
-      <small id="labPhase">Bereit</small><h3>Wobei kann ich helfen?</h3>
+    <section id="welcome">
+      <h3>Wobei kann ich helfen?</h3>
       <div class="suggestions"><button data-text="/schnell Was fehlt noch beim Setup?">Setup prüfen</button><button data-text="/analyse Nutze b1_status und erkläre mir den letzten Prüfstand.">System analysieren</button></div>
     </section>
   </div>
-  <div id="alerts" role="alert"></div>
-  <div class="bar"><span id="listening">Mikrofon aus</span><button id="cancel" hidden>■ Abbrechen</button></div>
-  <form id="composer"><textarea id="question" rows="2" aria-label="Nachricht" placeholder="Nachricht oder /web Suchbegriff …" maxlength="30000"></textarea>
+  <form id="composer" hidden>
+    <textarea id="question" rows="2" aria-label="Nachricht" placeholder="Nachricht oder /web Suchbegriff …" maxlength="30000"></textarea>
     <div class="bar">
       <select id="mode" aria-label="Modellwahl"><option value="auto">Automatisch</option><option value="fast">Kurz · LFM3</option><option value="analysis">Analyse · Hermes</option><option value="web">Web · öffentlich</option></select>
-      <button id="mic" type="button" aria-pressed="false" title="Klicken zum Starten und Stoppen"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v5"/></svg><span>Sprechen</span></button>
       <button id="send" class="primary" aria-label="Senden">Senden ↑</button>
     </div>
   </form>
 </section>
-</main>
-<section id="gate">
-  <form id="login"><div class="orb mini"></div><h1>JARVIS</h1><p>Lokale Anmeldung</p>
-    <label>Anmeldecode<input id="code" type="password" autocomplete="current-password" required></label>
-    <button class="primary">Verbinden →</button><small>Zeige den Code mit <code>./b1 login</code> im Terminal an.</small>
-    <p id="autherror" role="alert"></p>
-  </form>
-</section>
-<dialog id="voicePanel" aria-labelledby="voiceTitle">
-  <div class="bar"><div><h2 id="voiceTitle">Stimmen auf B1</h2><strong id="voiceScope"></strong></div>
-    <button id="voiceStop">Sofort sperren</button><button id="voiceClose">Schließen</button></div>
-  <p id="voiceState" role="status"></p><p id="voiceNotice" role="alert"></p>
-  <section id="voiceRequests"></section>
-  <section class="card" id="voiceOwner">
-    <label>Lokaler Anmeldecode<input id="voiceCode" type="password" maxlength="128" autocomplete="off"></label>
-    <small>Den Code am B1 eintippen. Jede Freigabe und jede Änderung benötigt ihn erneut.</small>
-    <div class="row"><button id="voiceArm" class="primary">Für diese Anmeldung aktivieren</button>
-    <button id="voiceReload">Aktualisieren</button><button id="voiceLegacy" hidden>Zurück zum klassischen Sprachchat</button></div>
-  </section>
-  <div id="voicePeople"></div>
-  <details id="voiceStations"><summary>Sprachstationen im Dauerbetrieb</summary>
-    <p id="stationState" role="status"></p>
-    <small>Ab Stufe 3 für Sprachbefehle und Regeln. Kameras brauchen dieselbe Freigabe und einen Rückkanal. Standardmäßig nur Ton. Für ALSA zusätzlich ./b1 listener-station verwenden.</small>
-    <div id="stationChannels" class="capgrid"></div>
-    <label class="toggle" id="observationRow" hidden><input type="checkbox" id="observationConsent">Ich erlaube die ausgewählte lokale Bildauswertung ohne offenen Browser für höchstens 60 Minuten. Alle Personen im Raum sind informiert. Kein Bildarchiv und kein automatischer Wiederanlauf der Bildauswertung.</label>
-    <label class="toggle"><input type="checkbox" id="stationConsent">Ich erlaube den ausgewählten Mikrofonen und Lautsprechern den Betrieb ohne offene Anmeldung, bis ich die Freigabe widerrufe.</label>
-    <label class="toggle"><input type="checkbox" id="stationResume">Ton auch nach Neustart fortsetzen, nur Stufe 4</label>
-    <div class="row"><button id="stationStart">Mit Code starten</button><button id="stationJoin" hidden>Mit Code verbinden</button></div>
-    <small>„Sofort sperren“ beendet alle Stationen. Eine Abmeldung der steuernden Sitzung beendet sie ebenfalls. Ein geschlossener Tab beendet sie nicht.</small>
-  </details>
-  <details id="voiceEdit"><summary id="voiceEditTitle">Stimme einrichten</summary>
-    <div class="capgrid">
-      <label>Name oder Kürzel<input id="voiceName" maxlength="36" autocomplete="off"></label>
-      <label>Rolle<select id="voiceRole"><option value="guest">Gast · bis 2</option><option value="family">Familie · bis 3</option><option value="admin">Administrator · bis 4</option></select></label>
-    </div>
-    <p>„Gespräch und Rückfragen“ merkt sich drei Frage-Antwort-Paare bis zu drei Minuten im Arbeitsspeicher. Nach der Antwort hört dieser Eingang zwölf Sekunden auf Rückfragen derselben Stimme. Kalender, Aufgaben und Projektwissen können im Raum mitgehört werden. Nur in passenden Räumen freigeben.</p>
-    <div class="capgrid" id="voiceChannels"></div>
-    <small>Raumauskünfte brauchen eine Freigabe am fragenden Eingang und an der betreffenden Kamera. „Gesicht zusätzlich prüfen“ sperrt Befehle dieses Profils am Eingang, bis du unter Arbeit → Räume die Referenz eingerichtet hast. Beim Entfernen des letzten Gesichtshäkchens wird die Referenz gelöscht.</small>
-    <small>0 sperrt den Eingang. 1 erlaubt Fragen, 2 Timer, 3 Aufgabenentwürfe, 4 zusätzlich Lichtentwürfe und manuelle PTZ-Impulse im selben Raum. Projekt- und Werkzeuggrenzen gelten weiter.</small>
-    <label class="toggle" id="voiceConsentRow"><input type="checkbox" id="voiceConsent">Die Person willigt in drei Sprachproben und die lokale Speicherung ihres verschlüsselten Stimmprofils ein.</label>
-    <div class="row"><button id="voiceBegin">Drei Proben vorbereiten</button><button id="voiceUpdate" hidden>Rechte übernehmen</button><button id="voiceCancel">Abbrechen</button></div>
-  </details>
-  <section id="voiceTraining" class="card" hidden>
-    <small id="voiceStep"></small><strong id="voicePhrase"></strong>
-    <p>Über das unter Audio gewählte Mikrofon sprechen. Nach dem letzten Wort stoppen. Nach spätestens zwölf Sekunden endet die Probe automatisch.</p>
-    <div class="row"><button id="voiceRecord" class="primary">Probe starten</button><button id="voiceSave" hidden>Profil verschlüsselt speichern</button><button id="voiceDiscard">Verwerfen</button></div>
-  </section>
-  <small>Stimmen können imitiert werden. Bei Aufgaben und Licht entscheidet der Besitzer am B1. Rohaufnahmen bleiben im Arbeitsspeicher. Sperren beendet auch die Raumverbindungen.</small>
-</dialog>
-<dialog id="library" aria-labelledby="library-title">
-  <div class="bar"><h1 id="library-title">Gedächtnis &amp; Skills</h1><form method="dialog"><button>Schließen</button></form></div>
-  <p id="minderror" role="alert"></p>
-  <form id="settings">
-    <label>Projekt wählen oder anlegen<input id="scope" list="scopes" maxlength="48" required></label>
-    <datalist id="scopes"></datalist>
-    <label class="toggle"><input id="private" type="checkbox">Privates Gespräch ohne Langzeitspeicher und Lernen</label>
-    <label class="toggle"><input id="dictation" type="checkbox">Auch Spracheingaben im Browser zum Lernen verwenden</label>
-    <small>Änderungen beginnen ein neues Gespräch. Die Wahl gilt für diese Anmeldung. Das Aktivierungswort prüft keine Identität.</small>
-    <button class="primary">Übernehmen</button>
-  </form>
-  <section id="mindcontents">
-    <div id="stats"></div>
-    <small>Geeignete Texteingaben und Antwortauszüge bleiben auf B1. Persönliche Angaben können länger gespeichert bleiben als Gespräche. Webtreffer und eingefügte Texte werden nicht gelernt.</small>
-    <div class="row"><button id="updateMind">Aktualisieren</button><button id="wipe">Projektgedächtnis löschen</button></div>
-    <details id="workflows"><summary id="workflowTitle">Gelernte Skills</summary>
-      <small>Nur lesende Abläufe. Die Quote berücksichtigt Rückmeldungen und automatische Formprüfungen. Sie bewertet keine inhaltliche Richtigkeit.</small>
-      <div id="skillList"></div>
-    </details>
-    <details><summary>Erfahrungen und Fehler</summary><div id="lessons"></div></details>
-    <details><summary>Angabe hinzufügen</summary>
-      <form id="factform"><label>Art<select id="kind"><option value="fact">Fakt</option><option value="preference">Präferenz</option><option value="decision">Entscheidung</option><option value="person">Person</option></select></label>
-      <label>Eintrag<textarea id="fact" rows="2" maxlength="360" required></textarea></label><button>Eintrag prüfen</button></form>
-    </details>
-    <form class="row" id="searchform"><input type="search" id="find" placeholder="Erinnerungen und Gespräche suchen" aria-label="Gedächtnis durchsuchen" maxlength="240"><button>Suchen</button></form>
-    <div id="results"></div>
-    <div class="bar"><button id="prev">Zurück</button><button id="next">Weiter</button></div>
-  </section>
-</dialog>
-<dialog id="desk" aria-labelledby="deskTitle">
+<dialog class="scene" id="desk" aria-labelledby="deskTitle">
   <header class="bar"><div><small id="deskProject"></small><h1 id="deskTitle">Arbeitsbereich</h1></div>
-    <button id="globalStop" title="Alle Projekte und Stationen sofort stoppen">Notstopp</button>
+
     <button id="panic" title="Aktuelle Aufträge abbrechen und dieses Projekt auf Stufe 0 setzen">Projekt stoppen</button><button id="deskReload">Aktualisieren</button><button id="deskClose">Schließen</button></header>
   <nav aria-label="Arbeitsbereiche" id="deskNav">
     <button data-panel="partner" id="partnerNav" hidden>Werkstatt</button>
+    <button data-panel="dimensions" id="dimensionNav" hidden>Maßvergleich</button>
     <button data-panel="controlCenter" id="boardNav">Kontrollzentrum</button>
     <button data-panel="initiative" id="initiativeNav">Eigeninitiative</button>
     <button data-panel="flows">Abläufe</button><button data-panel="personal">Mein Tag</button><button data-panel="eyes" id="eyeNav" hidden>Sehen</button><button data-panel="rooms" id="roomNav" hidden>Räume</button><button data-panel="apps">Anwendungen</button><button data-panel="activity">Protokoll</button>
@@ -155,6 +94,31 @@
     <button data-panel="control">Autonomie</button><button data-panel="power">System</button>
   </nav>
   <div id="deskMessage" role="status"></div>
+  <section id="dimensions" hidden>
+    <button id="leaveMeasure">‹ Projekte</button>
+    <div id="modelSpace">
+      <canvas id="modelView" width="900" height="640" tabindex="0" aria-label="Isometrische Vorschau. Zum Drehen ziehen oder Pfeiltasten verwenden."></canvas>
+      <button id="alignModel">Ansicht zurücksetzen</button>
+    </div>
+    <div id="reading">
+      <div class="modelName"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M2 24V8q0-3 3-3h8l4 4h10q3 0 3 3v12q0 3-3 3H5q-3 0-3-3Z"/></svg><small id="measureProject"></small></div>
+      <h3>Maßvergleich</h3>
+      <label id="fileChoice" hidden>B1-Baugruppe<select id="measureFile"></select></label>
+      <p id="measureInfo"></p>
+      <button id="demoModel">Beispiel ansehen</button>
+      <div id="measureData" hidden>
+        <select id="measureAxis" aria-label="Bauteil und Maß"></select>
+        <dl>
+          <div><dt>Soll · Projektzwilling</dt><dd id="targetSize"></dd></div>
+          <div><dt>Ist · CAD-Datei</dt><dd id="fileSize"></dd></div>
+          <div><dt>Abweichung</dt><dd id="deltaSize"></dd></div>
+        </dl>
+        <div class="row"><button id="measureSource"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 4Q6 2 12 5Q18 2 22 4V20Q18 18 12 21Q6 18 2 20ZM12 5V21"/></svg>Quelle</button>
+          <button id="measureReport"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 2H15L20 7V22H5ZM14 2V8H20M8 12H16M8 16H13"/></svg>Bericht</button></div>
+      </div>
+      <button id="measureModel">Zum Projektzwilling</button>
+    </div>
+  </section>
   <section id="partner" hidden>
     <div class="labHero">
       <div><small>B1 &nbsp; / &nbsp; JARVIS 6.0</small><h3>Werkstatt</h3></div>
@@ -190,7 +154,7 @@
         <button id="labNode" class="primary">Eintrag prüfen</button> <button id="labNew">Leeren</button>
       </details>
       <details><summary>CAD übernehmen oder ein Projekt verknüpfen</summary>
-        <label>B1-Modell im Projekt<input id="labCadFile" placeholder="Halter.json"></label><button id="labCad">Maße einlesen</button> <button id="labBuild">CAD, Stückliste und Montagebericht vorbereiten</button>
+        <label>B1-Modell im Projekt<input id="labCadFile" placeholder="Halter.json"></label><button id="labCad">Maße einlesen</button> <button data-open="dimensions">Maßvergleich</button> <button id="labBuild">CAD, Stückliste und Montagebericht vorbereiten</button>
         <div class="row"><label>Eintrag<select id="labShare"></select></label><label>Zielprojekt<input id="labOther"></label></div>
         <button id="labOffer">Änderungssignal anbieten</button><div id="labOffers"></div>
       </details>
@@ -941,6 +905,140 @@
     </details>
     <div id="timerList"></div>
     <details><summary>Letzte Aktionen</summary><div id="audit"></div></details>
+  </section>
+</dialog>
+  </div>
+  <div id="presence">
+    <button type="button" id="core" aria-label="Zum Sprachmodus" title="Sprachmodus" disabled>
+      <svg id="tails" aria-hidden="true" viewBox="0 0 1200 240" preserveAspectRatio="none">
+        <defs>
+          <linearGradient id="tailTint"><stop stop-color="#1bafff" stop-opacity="0"/>
+            <stop offset=".26" stop-color="#26cdee" stop-opacity=".65"/><stop offset=".41" stop-color="#137bd5" stop-opacity="0"/>
+            <stop offset=".59" stop-color="#137bd5" stop-opacity="0"/><stop offset=".74" stop-color="#2ab6e8" stop-opacity=".6"/>
+            <stop offset="1" stop-color="#1bafff" stop-opacity="0"/></linearGradient>
+        </defs>
+        <g stroke="url(#tailTint)" stroke-width=".8" opacity=".34" id="tailPaths"></g>
+      </svg>
+      <canvas id="wave" width="720" height="720" aria-hidden="true"></canvas>
+    </button>
+    <div id="caption">
+      <div id="labPhase" role="status">Bereit</div>
+      <button id="transcript" hidden title="Gespräch öffnen"></button>
+      <span id="listening">Mikrofon aus</span>
+      <div id="alerts" role="alert"></div>
+    </div>
+    <button id="cancel" hidden>Abbrechen</button>
+  </div>
+</div>
+<footer id="consoleBase">
+  <div id="indicators">
+    <span id="network">Verbinde …</span>
+    <button id="ceiling" title="Projektstufe und Werkzeugrechte" disabled>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 3 6v6q0 6 9 10 9-4 9-10V6Z M8 12l3 3 5-6"/></svg>
+      <span id="projectLevelLabel">–</span>
+    </button>
+  </div>
+  <nav id="controls" aria-label="JARVIS">
+    <svg id="deck" aria-hidden="true" viewBox="0 0 1100 184" preserveAspectRatio="none">
+      <defs>
+        <linearGradient id="rail"><stop stop-color="#65b4db" stop-opacity="0"/>
+          <stop offset=".18" stop-color="#7eb1ce" stop-opacity=".6"/>
+          <stop offset=".5" stop-color="#bffbff"/><stop offset=".82" stop-color="#7eb1ce" stop-opacity=".6"/>
+          <stop offset="1" stop-color="#65b4db" stop-opacity="0"/></linearGradient>
+        <linearGradient id="face" x2="0" y2="1">
+          <stop stop-color="#174058"/><stop offset=".36" stop-color="#0d2030" stop-opacity=".8"/>
+          <stop offset="1" stop-color="#040d18" stop-opacity=".4"/></linearGradient>
+      </defs>
+      <path d="M4 103 Q4 48 78 48 H440 C490 48 478 3 550 3 S610 48 660 48 H1022 Q1096 48 1096 103 Q1096 158 1022 158 H642 C596 158 619 181 550 181 S504 158 458 158 H78 Q4 158 4 103Z" fill="url(#face)" stroke="url(#rail)" stroke-width="1.6"/>
+    </svg>
+    <button id="keys" data-view="keyboard"><svg viewBox="0 0 32 32"><rect x="2" y="7" width="28" height="18" rx="3"/><path d="M7 12h1m4 0h1m5 0h1m5 0h1M7 16h1m4 0h1m5 0h1m5 0h1M11 20h10"/></svg><span>Tastatur</span></button>
+    <button id="history" data-view="chat"><svg viewBox="0 0 32 32"><path d="M12 23q-3 3-7 4l1-6C-3 10 11 1 21 7s3 18-9 16ZM26 10q8 6 1 13l1 4-6-2-4 1"/></svg><span>Gespräche</span></button>
+    <button id="work" disabled><svg viewBox="0 0 32 32"><path d="M2 24V8q0-3 3-3h8l4 4h10q3 0 3 3v12q0 3-3 3H5q-3 0-3-3Z"/></svg><span>Projekte</span></button>
+    <button id="mic" aria-pressed="false" title="Klicken zum Starten und Stoppen" disabled>
+      <svg viewBox="0 0 32 32" aria-hidden="true"><rect x="11.5" y="2" width="9" height="19" rx="4.5"/><path d="M7 15v1a9 9 0 0 0 18 0v-1M16 25v5m-4 0h8"/></svg><span class="sr">Sprechen</span>
+    </button>
+    <button id="todayView"><svg viewBox="0 0 32 32"><rect x="4" y="6" width="24" height="22" rx="3"/><path d="M10 3v6m12-6v6M4 13h24"/></svg><span>Mein Tag</span></button>
+    <button id="roomView"><svg viewBox="0 0 32 32"><path d="m16 2 13 7v14l-13 7-13-7V9Zm0 28V16L3 9m13 7 13-7"/></svg><span>Räume</span></button>
+    <button id="prefs" data-view="settings"><svg viewBox="0 0 32 32"><path d="M13 3h6l1 4 2 1 4-1 3 5-3 3v2l3 3-3 5-4-1-2 1-1 4h-6l-1-4-2-1-4 1-3-5 3-3v-2l-3-3 3-5 4 1 2-1Z"/><circle cx="16" cy="16" r="4.5"/></svg><span>Einstellungen</span></button>
+  </nav>
+  <button id="notices" hidden><span></span><svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></button>
+</footer>
+</main>
+<section id="gate">
+  <form id="login"><div class="orb mini"></div><h1>JARVIS</h1><p>Lokale Anmeldung</p>
+    <label>Anmeldecode<input id="code" type="password" autocomplete="current-password" required></label>
+    <button class="primary">Verbinden →</button><small>Zeige den Code mit <code>./b1 login</code> im Terminal an.</small>
+    <p id="autherror" role="alert"></p>
+  </form>
+</section>
+<dialog id="voicePanel" aria-labelledby="voiceTitle">
+  <div class="bar"><div><h2 id="voiceTitle">Stimmen auf B1</h2><strong id="voiceScope"></strong></div>
+    <button id="voiceStop">Sofort sperren</button><button id="voiceClose">Schließen</button></div>
+  <p id="voiceState" role="status"></p><p id="voiceNotice" role="alert"></p>
+  <section id="voiceRequests"></section>
+  <section class="card" id="voiceOwner">
+    <label>Lokaler Anmeldecode<input id="voiceCode" type="password" maxlength="128" autocomplete="off"></label>
+    <small>Den Code am B1 eintippen. Jede Freigabe und jede Änderung benötigt ihn erneut.</small>
+    <div class="row"><button id="voiceArm" class="primary">Für diese Anmeldung aktivieren</button>
+    <button id="voiceReload">Aktualisieren</button><button id="voiceLegacy" hidden>Zurück zum klassischen Sprachchat</button></div>
+  </section>
+  <div id="voicePeople"></div>
+  <details id="voiceStations"><summary>Sprachstationen im Dauerbetrieb</summary>
+    <p id="stationState" role="status"></p>
+    <small>Ab Stufe 3 für Sprachbefehle und Regeln. Kameras brauchen dieselbe Freigabe und einen Rückkanal. Standardmäßig nur Ton. Für ALSA zusätzlich ./b1 listener-station verwenden.</small>
+    <div id="stationChannels" class="capgrid"></div>
+    <label class="toggle" id="observationRow" hidden><input type="checkbox" id="observationConsent">Ich erlaube die ausgewählte lokale Bildauswertung ohne offenen Browser für höchstens 60 Minuten. Alle Personen im Raum sind informiert. Kein Bildarchiv und kein automatischer Wiederanlauf der Bildauswertung.</label>
+    <label class="toggle"><input type="checkbox" id="stationConsent">Ich erlaube den ausgewählten Mikrofonen und Lautsprechern den Betrieb ohne offene Anmeldung, bis ich die Freigabe widerrufe.</label>
+    <label class="toggle"><input type="checkbox" id="stationResume">Ton auch nach Neustart fortsetzen, nur Stufe 4</label>
+    <div class="row"><button id="stationStart">Mit Code starten</button><button id="stationJoin" hidden>Mit Code verbinden</button></div>
+    <small>„Sofort sperren“ beendet alle Stationen. Eine Abmeldung der steuernden Sitzung beendet sie ebenfalls. Ein geschlossener Tab beendet sie nicht.</small>
+  </details>
+  <details id="voiceEdit"><summary id="voiceEditTitle">Stimme einrichten</summary>
+    <div class="capgrid">
+      <label>Name oder Kürzel<input id="voiceName" maxlength="36" autocomplete="off"></label>
+      <label>Rolle<select id="voiceRole"><option value="guest">Gast · bis 2</option><option value="family">Familie · bis 3</option><option value="admin">Administrator · bis 4</option></select></label>
+    </div>
+    <p>„Gespräch und Rückfragen“ merkt sich drei Frage-Antwort-Paare bis zu drei Minuten im Arbeitsspeicher. Nach der Antwort hört dieser Eingang zwölf Sekunden auf Rückfragen derselben Stimme. Kalender, Aufgaben und Projektwissen können im Raum mitgehört werden. Nur in passenden Räumen freigeben.</p>
+    <div class="capgrid" id="voiceChannels"></div>
+    <small>Raumauskünfte brauchen eine Freigabe am fragenden Eingang und an der betreffenden Kamera. „Gesicht zusätzlich prüfen“ sperrt Befehle dieses Profils am Eingang, bis du unter Projekte → Räume die Referenz eingerichtet hast. Beim Entfernen des letzten Gesichtshäkchens wird die Referenz gelöscht.</small>
+    <small>0 sperrt den Eingang. 1 erlaubt Fragen, 2 Timer, 3 Aufgabenentwürfe, 4 zusätzlich Lichtentwürfe und manuelle PTZ-Impulse im selben Raum. Projekt- und Werkzeuggrenzen gelten weiter.</small>
+    <label class="toggle" id="voiceConsentRow"><input type="checkbox" id="voiceConsent">Die Person willigt in drei Sprachproben und die lokale Speicherung ihres verschlüsselten Stimmprofils ein.</label>
+    <div class="row"><button id="voiceBegin">Drei Proben vorbereiten</button><button id="voiceUpdate" hidden>Rechte übernehmen</button><button id="voiceCancel">Abbrechen</button></div>
+  </details>
+  <section id="voiceTraining" class="card" hidden>
+    <small id="voiceStep"></small><strong id="voicePhrase"></strong>
+    <p>Über das unter Audio gewählte Mikrofon sprechen. Nach dem letzten Wort stoppen. Nach spätestens zwölf Sekunden endet die Probe automatisch.</p>
+    <div class="row"><button id="voiceRecord" class="primary">Probe starten</button><button id="voiceSave" hidden>Profil verschlüsselt speichern</button><button id="voiceDiscard">Verwerfen</button></div>
+  </section>
+  <small>Stimmen können imitiert werden. Bei Aufgaben und Licht entscheidet der Besitzer am B1. Rohaufnahmen bleiben im Arbeitsspeicher. Sperren beendet auch die Raumverbindungen.</small>
+</dialog>
+<dialog id="library" aria-labelledby="library-title">
+  <div class="bar"><h1 id="library-title">Gedächtnis &amp; Skills</h1><form method="dialog"><button>Schließen</button></form></div>
+  <p id="minderror" role="alert"></p>
+  <form id="settings">
+    <label>Projekt wählen oder anlegen<input id="scope" list="scopes" maxlength="48" required></label>
+    <datalist id="scopes"></datalist>
+    <label class="toggle"><input id="private" type="checkbox">Privates Gespräch ohne Langzeitspeicher und Lernen</label>
+    <label class="toggle"><input id="dictation" type="checkbox">Auch Spracheingaben im Browser zum Lernen verwenden</label>
+    <small>Änderungen beginnen ein neues Gespräch. Die Wahl gilt für diese Anmeldung. Das Aktivierungswort prüft keine Identität.</small>
+    <button class="primary">Übernehmen</button>
+  </form>
+  <section id="mindcontents">
+    <div id="stats"></div>
+    <small>Geeignete Texteingaben und Antwortauszüge bleiben auf B1. Persönliche Angaben können länger gespeichert bleiben als Gespräche. Webtreffer und eingefügte Texte werden nicht gelernt.</small>
+    <div class="row"><button id="updateMind">Aktualisieren</button><button id="wipe">Projektgedächtnis löschen</button></div>
+    <details id="workflows"><summary id="workflowTitle">Gelernte Skills</summary>
+      <small>Nur lesende Abläufe. Die Quote berücksichtigt Rückmeldungen und automatische Formprüfungen. Sie bewertet keine inhaltliche Richtigkeit.</small>
+      <div id="skillList"></div>
+    </details>
+    <details><summary>Erfahrungen und Fehler</summary><div id="lessons"></div></details>
+    <details><summary>Angabe hinzufügen</summary>
+      <form id="factform"><label>Art<select id="kind"><option value="fact">Fakt</option><option value="preference">Präferenz</option><option value="decision">Entscheidung</option><option value="person">Person</option></select></label>
+      <label>Eintrag<textarea id="fact" rows="2" maxlength="360" required></textarea></label><button>Eintrag prüfen</button></form>
+    </details>
+    <form class="row" id="searchform"><input type="search" id="find" placeholder="Erinnerungen und Gespräche suchen" aria-label="Gedächtnis durchsuchen" maxlength="240"><button>Suchen</button></form>
+    <div id="results"></div>
+    <div class="bar"><button id="prev">Zurück</button><button id="next">Weiter</button></div>
   </section>
 </dialog>
 <dialog id="confirm"><h2 id="confirmTitle"></h2><p id="preview"></p><label id="stepUp" hidden>Lokaler Anmeldecode<input type="password" id="extraCode" autocomplete="off"></label><form method="dialog" class="bar"><button value="no">Zurück</button><button value="yes" class="primary">Bestätigen</button></form></dialog>

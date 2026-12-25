@@ -389,7 +389,7 @@ class Engine:
                 )
                 self.db.execute(
                     """INSERT INTO alerts(project,created,title,body) VALUES(?,?,'Eigeninitiative',?)""",
-                    (p, now, "Ein neuer Hinweis liegt unter Arbeit → Eigeninitiative vor."),
+                    (p, now, "Ein neuer Hinweis liegt unter Projekte → Eigeninitiative vor."),
                 )
                 self.db.execute(
                     """DELETE FROM alerts WHERE project=? AND id NOT IN

@@ -39,6 +39,8 @@ ASSETS["/initiative.js"]="initiative.js"
 ASSETS["/delegation.js"]="delegation.js"
 ASSETS["/partner.js"]="partner.js"
 ASSETS["/partner.css"]="partner.css"
+for asset in ("console.css", "console.js", "ring.js", "model.js", "dimensions.js"):
+    ASSETS["/" + asset] = asset
 HELP = ("Du bist JARVIS, der lokale deutschsprachige Assistent in B1-Home. "
         "Antworte auf Deutsch, möglichst kurz und konkret. Du hast keinen Systemzugriff. "
         "Erfinde keine Messungen, Befehle oder durchgeführten Aktionen. "
@@ -272,7 +274,7 @@ class Front:
                     result=await self.desk.dispatch(session["project"],session,
                         dict(action="operate",kind="suggest",goal=prompt.split(" ",1)[1]))
                 except desk.ERRORS:
-                    return fail(422,"Bitte die Datei im Auftrag benennen oder unter Arbeit → Abläufe auswählen.")
+                    return fail(422,"Bitte die Datei im Auftrag benennen oder unter Projekte → Abläufe auswählen.")
                 return await self.desk.send_result(req,{"text":result["text"],
                     "flowDraft":dict(project=session["project"],steps=result["steps"])})
             cmd=prompt.split(maxsplit=1)
@@ -291,7 +293,7 @@ class Front:
                         args.update(ai=True)
                     result=await self.desk.dispatch(session["project"],session,args)
                     if kind=="eyeFind":
-                        result["text"]="Visuelles Gedächtnis · Arbeit → Sehen\n"+("\n".join(
+                        result["text"]="Visuelles Gedächtnis · Projekte → Sehen\n"+("\n".join(
                             f"#{r['id']} · {r['title']} · {r['method']}" for r in result["hits"][:8]) or "Keine Treffer.")
                     if kind=="letters":
                         result["text"]="Mailarchiv · Fremdinhalte\n"+("\n\n".join(f"#{r['id']} · {r['title']}\n{r['excerpt']}"

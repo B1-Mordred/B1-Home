@@ -27,7 +27,8 @@ function signed(ok) {
   $("main").hidden=$("logout").hidden=!ok;
   if(!ok)$("allStop").hidden=true;
   $("gate").hidden=ok;
-  if(ok){ refresh(); notes(); $("question").focus(); }
+  window.consoleUI.session(ok);
+  if(ok){ refresh(); notes(); }
   else { window.pinScope?.(null);window.voiceUI?.reset();window.deskReset?.();clearLibrary();stop(); closeMic(); $("wake").checked=false; $("feed").querySelectorAll("article").forEach(e=>e.remove());
     $("welcome").hidden=false; $("entries").replaceChildren(); entries=[]; $("question").value=$("body").value=""; $("alerts").textContent=""; }
 }
@@ -38,7 +39,7 @@ $("login").onsubmit=async e=>{
 };
 $("logout").onclick=async()=>{stop();try{await api("logout",{});signed(false);}catch(e){error(e);}};
 $("reset").onclick=async()=>{stop();try{await api("reset",{});$("feed").querySelectorAll("article").forEach(i=>i.remove());
-  $("welcome").hidden=false;$("alerts").textContent="";}catch(e){error(e);}};
+  cleanFeed();$("alerts").textContent="";}catch(e){error(e);}};
 
 async function refresh(){
   if(!active)return;
@@ -52,7 +53,7 @@ async function refresh(){
     $("allStop").hidden=!s.stopAvailable;
     $("allStop").textContent=s.stopped?"Stopp aktiv":"Notstopp";
     window.voiceUI?.status(s);
-    $("network").textContent=s.remote?"EXTERNE ANALYSE":"KI LOKAL";
+    $("network").textContent=s.remote?"Externe Analyse":"Lokal auf B1";
     $("searchState").textContent=s.webEnabled?(s.search?"Öffentlich":"Nicht bereit"):"Aus";
     $("network").classList.toggle("remote",s.remote);
     $("engine").textContent=s.remote?"Externer Hub":"Qwen4 · Strata";
@@ -61,8 +62,9 @@ async function refresh(){
     $("progress").hidden=!p.total || p.done>=p.total;
     $("progress").value=p.total?p.done/p.total:0;
     $("storage").textContent=[p.free?Math.round(p.free/1e9)+" GB frei":"",p.vram?p.vram+" MiB VRAM":"",p.files?p.files+" Dateien geprüft":"",p.gpu?"GPU geprüft":"",s.fast?"Kurzchat bereit":"Kurzchat aus"].filter(Boolean).join(" · ");
-    $("mic").disabled=$("wake").disabled=$("speak").disabled=!s.voice&&!stream;
-    if(s.voiceMode==="locked")$("mic").disabled=$("wake").disabled=true;
+    $("wake").disabled=$("speak").disabled=!s.voice&&!stream;
+    if(s.voiceMode==="locked")$("wake").disabled=true;
+    window.consoleUI.status(s);
   }catch(e){error(e);}
 }
 $("mode").onchange=()=>{
@@ -73,12 +75,15 @@ function bubble(user,label,text){
   const a=document.createElement("article"),p=document.createElement("p"),tag=document.createElement("small");
   tag.textContent=label;p.textContent=text;
   if(user)a.className="user";else a.append(tag);
-  a.append(p);$("feed").append(a);a.scrollIntoView({block:"end"});return [tag,p];
+  a.append(p);$("feed").append(a);
+  $("feed").scrollTop=$("feed").scrollHeight;
+  if(text)window.consoleUI.caption(text);
+  return [tag,p];
 }
 let finishSound=null;
 function stop(){
   generation++;req?.abort();output.pause();if(finishSound)finishSound();
-  playback=Promise.resolve();$("cancel").hidden=true;
+  playback=Promise.resolve();$("cancel").hidden=true;window.consoleUI.phase();
 }
 function interruptOutput(id){
   if(id&&id===outputId){output.pause();finishSound?.();}
@@ -107,16 +112,16 @@ function say(sentence,serial=null,slot="0",sink=$("output").value){
 }
 $("speak").onchange=()=>{if(!$("speak").checked){output.pause();finishSound?.();}};
 async function submit(text,source="typed"){
-  if(!text.trim()||busy)return;
+  if(!text.trim()||busy||recording||sending&&source!=="voice")return;
   busy=true;$("send").disabled=true;$("cancel").hidden=false;$("alerts").textContent="";
-  req=new AbortController();const mark=generation;
+  req=new AbortController();const mark=generation;window.consoleUI.phase();
   bubble(true,"",text);const [tag,p]=bubble(false,"Wird verarbeitet …","");
   try {
     const res=await api("chat",{prompt:text.trim(),mode:$("mode").value,source},req.signal);
     const reader=res.body.pipeThrough(new TextDecoderStream()).getReader();
     let buffer="",speech="",end=false,readOut=true;
     while(true){
-      const chunk=await reader.read();if(chunk.done)break;
+      const chunk=await reader.read();if(mark!==generation)return;if(chunk.done)break;
       buffer+=chunk.value;const records=buffer.split("\n\n");buffer=records.pop();
       for(const row of records){
         if(!row.startsWith("data: "))continue;
@@ -147,6 +152,7 @@ async function submit(text,source="typed"){
         }
         if(obj.text){
           p.textContent+=obj.text;$("feed").scrollTop=$("feed").scrollHeight;
+          window.consoleUI.caption(p.textContent);
           if(!readOut)continue;
           speech+=obj.text;
           const match=speech.match(/^([\s\S]*?[.!?])\s+/);
@@ -158,10 +164,10 @@ async function submit(text,source="typed"){
     if(generation===mark){say(speech);await playback;}
   }catch(e){
     tag.textContent=e.name==="AbortError"?"Abgebrochen":"Nicht ausgeführt";error(e);
-  }finally{busy=false;req=null;$("cancel").hidden=true;$("send").disabled=false;waking=false;queue=[];}
+  }finally{busy=false;req=null;$("cancel").hidden=true;$("send").disabled=false;waking=false;queue=[];window.consoleUI.phase();}
 }
 $("cancel").onclick=stop;
-$("composer").onsubmit=e=>{e.preventDefault();if(!busy){const t=$("question").value;$("question").value="";submit(t,pasted?"paste":"typed");pasted=false;}};
+$("composer").onsubmit=e=>{e.preventDefault();if(!busy&&!recording&&!sending){const t=$("question").value;$("question").value="";submit(t,pasted?"paste":"typed");pasted=false;}};
 $("question").onpaste=$("question").ondrop=()=>{pasted=true;};
 $("question").oninput=()=>{if(!$("question").value)pasted=false;};
 $("question").onkeydown=e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing){e.preventDefault();$("composer").requestSubmit();}};
@@ -192,23 +198,19 @@ async function preview(data){
   }catch(e){error(e);}
 }
 $("notes").onsubmit=e=>{e.preventDefault();preview({body:$("body").value,due:$("due").value?new Date($("due").value).getTime():0});};
-setInterval(()=>{
+function tick(){
   $("clock").textContent=new Date().toLocaleTimeString("de-DE",{hour:"2-digit",minute:"2-digit"});
   for(const n of entries) if(active && n.due && n.due<=Date.now()&&!announced.has(n.id)){
     announced.add(n.id);bubble(false,"Erinnerung",n.body);
   }
-},1000);
-
-function draw(level=0){
-  const c=$("wave").getContext("2d");c.clearRect(0,0,360,160);c.lineWidth=5;c.strokeStyle="#83ffe4";c.lineCap="round";
-  for(let i=0;i<39;i++){
-    const a=4+Math.pow(Math.sin(i/38*Math.PI),2)*(12+Math.sin(i*1.35+level)*9+Math.cos(i*.32)*7+15*level);
-    c.beginPath();c.moveTo(9+i*9,80-a);c.lineTo(9+i*9,80+a);c.stroke();
-  }
 }
+tick();
+setInterval(tick,1000);
+
 function micState(){
   $("mic").setAttribute("aria-pressed",String(recording));
   $("mic").querySelector("span").textContent=recording?"Fertig":"Sprechen";
+  window.consoleUI.phase();
   $("listening").textContent=recording?"Aufnahme läuft …":!stream?"Mikrofon aus":
     window.voiceUI?.replyOpen()?"Rückfrage ohne „Hey Jarvis“ möglich":"Warte auf „Hey Jarvis“";
 }
@@ -228,7 +230,7 @@ function closeMic(){
   voiceSerial=null;window.voiceUI?.closeInputs();
   epoch++;recording=manual=waking=false;queue=[];frames=[];
   if(stream){stream.getTracks().forEach(t=>t.stop());api("audio/release",{}).catch(()=>{});}
-  stream=null;ctx?.close().catch(()=>{});ctx=null;micState();draw();
+  stream=null;ctx?.close().catch(()=>{});ctx=null;micState();window.lightRing.input(0);
 }
 function combine(all){
   const raw=new Int16Array(all.length*1280);
@@ -242,19 +244,20 @@ function record(button,follow="",prefix=[]){
 async function finish(){
   if(!recording)return;
   recording=false;sending=true;
-  const raw=combine(frames),serial=voiceSerial;frames=[];micState();
+  const raw=combine(frames),serial=voiceSerial,mark=generation;frames=[];micState();
   if(!$("wake").checked)closeMic();
   try{
     if(raw.length<3840)throw new Error("Bitte etwas länger sprechen.");
     if(serial){await window.voiceUI.command(raw,serial,"0",followToken);return;}
     const r=await (await api("audio/stt",raw)).json();
+    if(mark!==generation)return;
     if(r.text && active)await submit(r.text,"voice");else if(active)throw new Error("Keine Sprache erkannt.");
-  }catch(e){error(e);}finally{sending=false;}
+  }catch(e){error(e);}finally{sending=false;window.consoleUI.phase();}
 }
 async function frame(samples){
   if(!stream||busy||sending)return;
   const mean=Math.sqrt(samples.reduce((k,n)=>k+n*n,0)/samples.length);
-  draw(Math.min(mean/1100,2));
+  if(recording)window.lightRing.input(Math.min(mean/2600,1));
   if(recording){
     frames.push(samples);if(mean>460){voiced=true;silence=0;}else silence++;
     if(frames.length>=375||(!manual&&((voiced&&silence>12)||(!voiced&&frames.length>70))))await finish();
@@ -277,7 +280,7 @@ async function openMic(button){
   $("alerts").textContent="";
   try{
     if(!navigator.mediaDevices)throw new Error("Mikrofonzugriff nur über localhost.");
-    ctx=new AudioContext();await ctx.resume();
+    ctx=new AudioContext();window.consoleUI.phase();await ctx.resume();
     if(mark!==epoch)return;
     await ctx.audioWorklet.addModule("/mic.js");
     if(mark!==epoch)return;
@@ -300,8 +303,10 @@ $("mic").onclick=()=>recording?finish():openMic(true);
 $("wake").onchange=()=>$("wake").checked?openMic(false):closeMic();
 $("input").onchange=()=>{closeMic();if($("wake").checked)openMic(false);};
 window.addEventListener("pagehide",closeMic);
-draw();devices().catch(()=>{});
-api("status").then(()=>signed(true)).catch(()=>signed(false));setInterval(refresh,6000);
+document.addEventListener("DOMContentLoaded",()=>{
+  devices().catch(()=>{});
+  api("status").then(()=>signed(true)).catch(()=>signed(false));setInterval(refresh,6000);
+});
 
 // Local owner-only memory controls. Render stored text literally.
 let libraryEpoch=0,pageOffset=0;
@@ -314,6 +319,7 @@ function actionButton(label,action){
   const b=element("button",label);b.type="button";b.onclick=action;return b;
 }
 function cleanFeed(){
+  window.consoleUI.caption("");
   $("feed").querySelectorAll("article").forEach(i=>i.remove());
   $("question").value="";pasted=false;$("welcome").hidden=false;
 }
@@ -324,8 +330,8 @@ function clearLibrary(){
   $("dictation").checked=$("private").checked=false;
 }
 function showMode(info){
-  $("work").hidden=!info.desk;
-  $("work").textContent=info.unread?"Arbeit · "+info.unread:"Arbeit";
+  $("work").disabled=!info.desk;
+  window.consoleUI.scope(info);
   window.pinScope?.(info);
   window.deskScope?.(info);
   $("knowledge").disabled=!info.enabled;

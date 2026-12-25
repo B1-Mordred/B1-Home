@@ -317,17 +317,20 @@ def safe_json(obj):
             raise ValueError()
 
 
-def design(d, p, a):
-    """Populate an editable, review-only studio plan for exactly one pinned source."""
+def linked_model(d, p, a):
+    """Match the exact revision and every bound axis before exposing CAD geometry."""
     rev, rows = read(d.db, p)
     if rev != pe.integer(a["rev"], 1):
         raise ValueError()
-    for k in ("files", "cad", "office", "plan"):
+    for k in ("files", "cad"):
         d.policy.require(p, k, 2)
     name = path(a["path"])
+    if not any(r["path"] == name for r in rows.values()):
+        raise ValueError()
     raw = d.files.read(p, name)
-    model = assembly.load(raw, workspace.check(name))
     sha = workspace.digest(raw)
+    model = assembly.load(raw, workspace.check(name))
+    targets = []
     for j, r in enumerate(model["parts"], 1):
         axes = []
         for slot in "XYZ":
@@ -335,13 +338,24 @@ def design(d, p, a):
             if row["path"] != name or row["sha"] != sha or row["unit"] != "mm":
                 raise ValueError("Baugruppe erneut einlesen")
             axes.append(float(number(row["value"])))
+        targets.append(axes)
+    return dict(rev=rev, name=name, parts=model["parts"], targets=targets), rows
+
+
+def design(d, p, a):
+    """Populate an editable, review-only studio plan for exactly one pinned source."""
+    for k in ("office", "plan"):
+        d.policy.require(p, k, 2)
+    linked, rows = linked_model(d, p, a)
+    rev, name = linked["rev"], linked["name"]
+    for r, axes in zip(linked["parts"], linked["targets"], strict=True):
         if r["shape"] == "cylinder":
             if axes[0] != axes[1]:
                 raise ValueError("Durchmesser X und Y prüfen")
             r.update(diameter=axes[0], height=axes[2])
         else:
             r["size"] = axes
-    spec = assembly.normalize(model)
+    spec = assembly.normalize({"parts": linked["parts"]})
     prefix = f"Variante-{rev}"
     steps = [
         dict(

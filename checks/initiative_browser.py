@@ -102,7 +102,7 @@ class Browser(unittest.IsolatedAsyncioTestCase):
                 )
                 await page.click("#initQuiet")
                 await page.wait_for_selector('#initStatus:has-text("Ruhe bis")')
-                await page.click("#globalStop")
+                await page.click("#allStop")
                 await page.wait_for_selector('#initMode:has-text("Notstopp")')
                 self.assertFalse(engine.config(p)[1])
                 await page.click("#initRelease")

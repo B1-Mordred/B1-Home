@@ -1,7 +1,7 @@
 "use strict";
 // Working windows only live in the current authenticated project and tab.
 (()=>{
-  const layer=$("pinLayer"),dock=$("labDock");
+  const layer=$("pinLayer");
   let scope="",top=1;
   const clear=()=>{layer.replaceChildren();top=1;};
   const toggle=open=>{
@@ -10,13 +10,17 @@
   window.pinScope=info=>{
     const next=info?.desk&&info.partner&&!info.private?info.project:"";
     $("pinText").hidden=!next;
-    if(!next||scope!==next){clear();toggle(false);}
-    scope=next;dock.hidden=!next;
+    if(!info||scope!==next){clear();toggle(false);}
+    scope=next;
+    $("dockLab").hidden=$("dockMeasure").hidden=$("dockClear").hidden=!next;
   };
   $("dockToggle").onclick=()=>toggle($("dockTools").hidden);
+  $("dockHome").onclick=()=>{toggle(false);window.consoleUI.view("voice");};
+  document.addEventListener("pointerdown",e=>{if(!e.target.closest("#labDock"))toggle(false);});
   $("dockClear").onclick=()=>{clear();toggle(false);};
   $("dockLab").onclick=()=>{toggle(false);window.goWorkspace("partner");};
-  $("dockChat").onclick=()=>{toggle(false);$("question").focus();};
+  $("dockMeasure").onclick=()=>{toggle(false);window.goWorkspace("dimensions");};
+  $("dockChat").onclick=()=>{toggle(false);window.consoleUI.view("keyboard");};
   $("dockFull").onclick=async()=>{
     try{
       if(document.fullscreenElement)await document.exitFullscreen();
@@ -25,16 +29,6 @@
     toggle(false);
   };
   document.addEventListener("fullscreenchange",()=>{$("dockFull").textContent=document.fullscreenElement?"Vollbild beenden":"Vollbild";});
-  function phase(){
-    const playing=!output.paused;
-    const mode=recording?"hear":playing?"talk":busy||sending?"think":stream?"ready":"idle";
-    if($("main").dataset.phase===mode)return;
-    $("main").dataset.phase=mode;
-    $("labPhase").textContent=$("dockState").textContent=({idle:"Bereit",ready:"Hört auf Weckwort",talk:"Spricht",hear:"Hört zu",think:"Denkt nach"})[mode];
-  }
-  for(const name of ["playing","pause","ended"])output.addEventListener(name,phase);
-  for(const id of ["mic","cancel","listening","send"])new MutationObserver(phase).observe($(id),{attributes:true,childList:true});
-  phase();
   const place=(el,x,y)=>{
     el.style.left=Math.max(2,Math.min(innerWidth-el.offsetWidth-2,x))+"px";
     el.style.top=Math.max(60,Math.min(innerHeight-el.offsetHeight-2,y))+"px";
@@ -72,7 +66,7 @@
     content.append(element("p",text));card.append(bar,content);layer.append(card);
     place(card,innerWidth-card.offsetWidth-60-layer.children.length*24,75+layer.children.length*25);
     card.onpointerdown=focus;focus();window.movePane(card,grip,focus);
-    if($("desk").open)$("desk").close();
+    if($("desk").open)window.consoleUI.view("voice");
     grip.focus();
   };
   addEventListener("resize",()=>{for(const el of layer.children)place(el,el.offsetLeft,el.offsetTop);});

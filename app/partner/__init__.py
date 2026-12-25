@@ -411,6 +411,10 @@ class Lab:
         if op == "simulation":
             self.ensure(p, 2, s)
             return await self.tracked(p, "Lernprobe", self.demo(p, s, a, check))
+        if op == "dimensions":
+            self.ensure(p, 2, s)
+            comparison, _ = twin.linked_model(d, p, a)
+            return comparison
         if op == "build":
             self.ensure(p, 2, s)
             return twin.design(d, p, a)

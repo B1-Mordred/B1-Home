@@ -173,7 +173,7 @@ window.boardUI=({panel,sendAction,confirmAction,action,bind,options,block,reload
     }
     if(!closed){
       if(!active&&(r.state!=="Prüfen"||q.cap>=3)&&r.used+(q.units||actionCount[q.kind])<=q.limit)cmd("Fortsetzen prüfen","resume");
-      if(r.state==="Prüfen"&&q.cap===2)cmd("Ablage prüfen","approve");
+      if(r.state==="Prüfen"&&q.cap===2){card.dataset.approval="";cmd("Ablage prüfen","approve");}
       if(r.steps.length<q.milestones.length&&r.state!=="Läuft")cmd("Schritt erledigt","next");
       if(!q.quiet&&r.state!=="Läuft")cmd("Nur bei Problemen","quiet");
       cmd("Selbst übernehmen","take");cmd("Abbrechen","abort");

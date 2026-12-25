@@ -170,7 +170,7 @@ window.roomsUI=({panel,levels,options,val,confirmAction,project})=>{
       bar.append(grip,btn("Andocken",dock),btn("Beenden",stop));
       frame.append(bar,canvas);panel.append(frame);floating=frame;
       frame.style.left=Math.max(2,innerWidth-frame.offsetWidth-18)+"px";
-      frame.style.top="80px";
+      frame.style.top=Math.max(90,panel.getBoundingClientRect().bottom-frame.offsetHeight-10)+"px";
       const front=()=>{for(const view of panel.querySelectorAll(".livePane"))view.style.zIndex=view===frame?"12":"11";};
       frame.onpointerdown=front;window.movePane(frame,grip,front);front();grip.focus();
     }

@@ -36,7 +36,7 @@ class Intent:
     value: str = ""
 
 
-PAGES={"werkstatt":"partner","projektzwilling":"partner","kontrollzentrum":"controlCenter",
+PAGES={"sprachmodus":"voice","arbeitsmodus":"sources","werkstatt":"partner","projektzwilling":"partner","kontrollzentrum":"controlCenter",
        "abläufe":"flows","mein tag":"personal","sehen":"eyes","räume":"rooms","diagnose":"partner",
        "anwendungen":"apps","wissen":"sources","system":"power","aufträge":"tasks"}
 
@@ -51,7 +51,11 @@ def parse(text, previous=""):
         raise ValueError()
     clean = text.strip().rstrip(".?!")
     simple = re.sub(r"^bitte +", "", clean.casefold().replace(",", "").strip())
+    if normal(simple) == "zurück zum sprachmodus":
+        return Intent("nav", 3, "partner", "voice")
     nav=re.fullmatch(r"(?:zeige|zeig|öffne) (?:mir )?(?:(?:die|den|das) )?(.+)",normal(simple))
+    if nav and (match := re.fullmatch(r"massvergleich(?: für (.+))?", nav[1])):
+        return Intent("nav", 3, "partner", "dimensions", match[1] or "")
     if nav and nav[1] in PAGES:return Intent("nav",3,"partner",PAGES[nav[1]])
     delegation=work_voice.parse(normal(simple))
     if delegation:
@@ -179,6 +183,14 @@ async def dispatch(hub, ctx, text):
     if intent.name=="nav":
         if ctx.previous or ctx.source!="browser" or "partner" not in ctx.rights:raise ValueError()
         hub.front.desk.partner.ensure(ctx.project,3)
+        if intent.arg == "dimensions":
+            # Never switch project, open a file from speech or disclose its contents aloud.
+            if intent.value and intent.value != normal(ctx.project):
+                raise ValueError()
+            if "files" not in ctx.rights:
+                raise ValueError()
+            for tool in ("files", "cad"):
+                hub.front.desk.policy.require(ctx.project, tool, 2)
         ctx.nav=intent.arg
         return "Ansicht am B1 ausgewählt."
     if intent.name=="mission":

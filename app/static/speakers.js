@@ -329,7 +329,7 @@ window.voiceUI=(()=>{
       c.stream.getTracks().forEach(t=>t.stop());c.node.port.onmessage=null;
       binary("audio/release",new Uint8Array(),{"X-B1-Slot":slot}).catch(()=>{});
     }
-    inputsBySlot.clear();
+    inputsBySlot.clear();window.consoleUI.extra(false);
   }
   async function extra(context,primary){
     const first=primary.getAudioTracks()[0]?.getSettings?.().deviceId;
@@ -341,20 +341,26 @@ window.voiceUI=(()=>{
       const source=await navigator.mediaDevices.getUserMedia({audio:{deviceId:{exact:id},echoCancellation:true,noiseSuppression:true,channelCount:1}});
       if(stream!==primary){source.getTracks().forEach(t=>t.stop());return;}
       const node=new AudioWorkletNode(context,"b1-pcm");
-      inputsBySlot.set(slot,{stream:source,node,sink});
+      const channel={stream:source,node,sink,capturing:false};
+      inputsBySlot.set(slot,channel);
+      function captureState(on){
+        channel.capturing=on;
+        window.consoleUI.extra([...inputsBySlot.values()].some(c=>c.capturing));
+      }
       const {serial}=await binary("audio/acquire",new Uint8Array(),headers);
       if(!serial||primary!==stream)throw new Error("Freigabe erneuern.");
       let waiting=false,clip=null,quiet=0,heard=false,chunks=[],follow="";
       headers["X-B1-Voice"]=serial;
       node.port.onmessage=async e=>{
         if(stream!==primary)return;
-        if(busy){clip=null;chunks=[];return;}
+        if(busy){if(clip)captureState(false);clip=null;chunks=[];return;}
         try{
           if(clip){
             clip.push(e.data);
+            window.lightRing.input(Math.min(1,Math.sqrt(e.data.reduce((sum,n)=>sum+n*n,0)/e.data.length)/2600));
             if(e.data.some(x=>Math.abs(x)>1800)){heard=true;quiet=0;}else quiet++;
             if(clip.length>=150||quiet>=(heard?12:45)){
-              const speech=combine(clip);clip=null;waiting=true;
+              const speech=combine(clip);clip=null;waiting=true;captureState(false);
               try{if(heard)await command(speech,serial,slot,follow);}finally{waiting=false;}
             }
           }else if(!waiting){
@@ -363,7 +369,7 @@ window.voiceUI=(()=>{
             const prefix=chunks.splice(0),data=await binary("audio/wake",combine(prefix),headers);
             if(stream===primary){interruptOutput(data.cut);listening(slot,data);}
             waiting=false;if(data.awake&&stream===primary&&!busy){
-              follow=data.follow||"";clip=follow?prefix:[];quiet=0;heard=!!follow;
+              follow=data.follow||"";clip=follow?prefix:[];quiet=0;heard=!!follow;captureState(true);
             }
           }
         }catch(e){if(stream===primary){stopInputs();error(e);}}

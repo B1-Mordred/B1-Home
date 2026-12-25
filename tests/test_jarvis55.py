@@ -175,6 +175,8 @@ class Orders(unittest.IsolatedAsyncioTestCase):
         i = await self.create(cap=2)
         await self.b.tick()
         self.assertFalse(self.ls())
+        self.assertEqual(self.b.approvals(P), 1)
+        self.assertEqual(self.b.approvals("Anderes Projekt"), 0)
         first = await self.req("approve", dict(id=i))
         self.document("Soll.txt", "Breite = 70 mm")
         with self.assertRaises(ValueError):
@@ -183,6 +185,7 @@ class Orders(unittest.IsolatedAsyncioTestCase):
         await self.save("approve", dict(id=i))
         self.assertEqual(len(self.ls()), 1)
         self.assertEqual(self.b.get(P, i)["state"], "Erledigt")
+        self.assertEqual(self.b.approvals(P), 0)
         with self.assertRaises(ValueError):
             await self.save("approve", dict(id=i))
 

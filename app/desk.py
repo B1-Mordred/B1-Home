@@ -434,7 +434,7 @@ class Desk:
                                limit,data.get("format",""))
         self.plan.start(p,ident)
         self.last_state.add((p,ident))
-        return {"id":ident,"text":f"Auftrag {ident} angenommen. Details unter Arbeit → Aufträge."}
+        return {"id":ident,"text":f"Auftrag {ident} angenommen. Details unter Projekte → Aufträge."}
 
     async def answer(self,req,p,text):
         result=await self.plan.ask(p,text)
@@ -470,7 +470,7 @@ class Desk:
             self.policy.check(p,"design")
             ident=programs.draft(self.db,p,"Werkzeug "+secrets.token_hex(3),spec)
             await programs.test(self.db,p,ident)
-            data={"text":"Entwurf geprüft. Vor dem Einsatz unter Arbeit → Python-Skills freigeben."}
+            data={"text":"Entwurf geprüft. Vor dem Einsatz unter Projekte → Python-Skills freigeben."}
         else:
             return await self.answer(req,p,text)
         return await self.send_result(req,data)

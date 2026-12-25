@@ -134,6 +134,15 @@ class Board(Runner):
                 break
         return "\n".join(text)
 
+    def approvals(self, p):
+        """Count only offers shown as "Ablage prüfen" in this project's queue."""
+        if not self.enabled or self.d.policy.stopped or self.d.initiative.private(p):
+            return 0
+        recent = self.db.execute(
+            "SELECT state,spec FROM mandates WHERE project=? ORDER BY id DESC LIMIT 40", (p,)
+        )
+        return sum(state == "Prüfen" and json.loads(spec)["cap"] == 2 for state, spec in recent)
+
     def state(self, p):
         result = dict(
             available=self.enabled,
@@ -528,4 +537,4 @@ class Board(Runner):
             raise ValueError()
         self.d.policy.require(p, "delegation", 1)
         self.voices[p] = (time.monotonic() + 300, clean(title, 240), handoff, recipe)
-        return "Entwurf für fünf Minuten unter Arbeit → Kontrollzentrum. Quellen, Frist und Freigabe am Gerät prüfen."
+        return "Entwurf für fünf Minuten unter Projekte → Kontrollzentrum. Quellen, Frist und Freigabe am Gerät prüfen."

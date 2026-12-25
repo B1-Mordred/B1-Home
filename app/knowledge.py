@@ -240,8 +240,14 @@ class Knowledge:
 
     def status(self,session):
         desk=getattr(self.front,"desk",None)
-        return {"desk":bool(desk and not session["private"]),
-                "partner":bool(desk and desk.partner.enabled and not session["private"] and not desk.policy.stopped),
+        local = bool(desk and not session["private"] and not self.front.remote)
+        project = session["project"]
+        policy = desk.policy.view(project) if local else {}
+        return {"desk":local,
+                "level":policy.get("level"),"policyEpoch":policy.get("epoch"),
+                "cameras":bool(local and self.front.rooms.enabled),
+                "approvals":desk.board.approvals(project) if local else 0,
+                "partner":bool(local and desk.partner.enabled and not desk.policy.stopped and not desk.initiative.private(project)),
                 "autoDocs":bool(desk and session.get("autoDocs") and not session["private"]),
                 "unread":desk.count(session["project"]) if desk and not session["private"] else 0,
                 "enabled":bool(self.store),"learning":bool(self.learn),"project":session["project"],
