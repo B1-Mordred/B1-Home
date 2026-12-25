@@ -34,43 +34,91 @@ def route(text, mode="auto"):
     return ("analysis" if COMPLEX.search(text) or len(text) > 1100 else "fast"), text
 
 
+class NoFinalAnswer(ValueError):
+    """The model did not provide a usable public answer."""
+
+
 class Visible:
-    tags = ("think", "thinking", "reasoning", "tool_call", "tool_response", "function")
+    """Filter nested model markup. A stray reasoning close invalidates the draft before it.
+
+    Complete responses use one pass over the entire content. Incremental consumers
+    must also discard previously buffered chunks on restart, or stop if already sent.
+    """
+    reasoning = ("think", "thinking", "reasoning")
+    tags = reasoning + ("tool_call", "tool_response", "function")
+    angles = re.compile(r"<([^<>]*)(>?)")
+    controls = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
+
     def __init__(self):
         self.hidden = []
         self.pending = ""
+        self.restart = False
+
+    @classmethod
+    def complete(cls, content):
+        if not isinstance(content, str):
+            raise NoFinalAnswer()
+        filt = cls()
+        return (filt.push(content) + filt.finish()).strip()
+
+    @staticmethod
+    def _tag(body):
+        body = body.strip().lower()
+        closing = body.startswith("/")
+        name = re.split(r"[\s=/]", body[1:].lstrip() if closing else body, maxsplit=1)[0]
+        return closing, name
 
     def push(self, text):
-        self.pending += text
+        text = self.pending + self.controls.sub("", text)
+        self.pending = ""
+        self.restart = False
         visible = []
-        while self.pending:
-            before, start, tail = self.pending.partition("<")
+        pos = 0
+        for match in self.angles.finditer(text):
             if not self.hidden:
-                visible.append(before)
-            if not start:
-                self.pending = ""
+                visible.append(text[pos:match.start()])
+            pos = match.end()
+            body, end = match.groups()
+            if not end and pos == len(text):
+                if len(body) > 4096:
+                    raise NoFinalAnswer("Malformed tag")
+                self.pending = match[0]
                 break
-            tag, end, rest = tail.partition(">")
-            if not end:
-                self.pending = "<" + tail
-                if len(tail) > 4096:
-                    raise ValueError("Malformed tag")
-                break
-            name = re.split(r"[\s=]", tag.lower().strip())[0]
-            if name in self.tags:
-                self.hidden.append(name)
-            elif name.startswith("/") and name[1:] in self.tags:
-                if self.hidden and self.hidden[-1] == name[1:]:
+            closing, name = self._tag(body)
+            if name not in self.tags:
+                # Preserve ordinary markup and comparisons such as "2 < 3".
+                if not self.hidden:
+                    visible.append(match[0])
+            elif not end:
+                raise NoFinalAnswer()
+            elif not closing:
+                if not body.rstrip().endswith("/"):
+                    self.hidden.append(name)
+            elif self.hidden:
+                # A mismatched close can never reveal an enclosing hidden block.
+                if self.hidden[-1] == name:
                     self.hidden.pop()
-            elif not self.hidden:
-                visible.append("<" + tag + ">")
-            self.pending = rest
-        return re.sub(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]", "", "".join(visible))
+            elif name in self.reasoning:
+                # LFM3 may omit the opener even with enable_thinking=false.
+                visible.clear()
+                self.restart = True
+            else:
+                # An unframed tool payload cannot be treated as an answer.
+                raise NoFinalAnswer()
+        if not self.hidden:
+            visible.append(text[pos:])
+        return "".join(visible)
 
     def finish(self):
-        if self.hidden or any(("<" + t).startswith(self.pending.lower()) for t in self.tags):
+        pending, self.pending = self.pending, ""
+        if self.hidden or not pending:
             return ""
-        return self.pending
+        closing, name = self._tag(pending[1:])
+        if any(tag.startswith(name) for tag in self.tags):
+            if closing:
+                raise NoFinalAnswer()
+            return ""
+        return pending
 
 
 def conversation(prior, system, question, budget):
@@ -86,5 +134,7 @@ def conversation(prior, system, question, budget):
 
 
 def spoken(text):
+    # Select the final section before dropping generic markup, URLs or code.
+    text = Visible.complete(text)
     text = re.sub(r"(?s)\x60{3}.*?(?:\x60{3}|$)|<[^>]*>|https?://\S+", " ", text)
-    return " ".join(re.sub(r"[\x60#*_~\[\]{}|]", "", text).split())[:600]
+    return " ".join(re.sub(r"[\x60#*_~\[\]{}|]", "", text).split())[:600].rstrip()

@@ -149,11 +149,12 @@ async def conversation(front, text, history=(), style=""):
             raise ValueError()
         data = json.loads(await res.read())
     reply = data["choices"][0]["message"]
-    if reply.get("tool_calls") or not isinstance(reply.get("content"), str):
+    if reply.get("tool_calls") or reply.get("function_call"):
         raise ValueError()
-    visible = dialogue.Visible()
-    out = dialogue.spoken(visible.push(reply["content"]) + visible.finish())[:380]
-    if not out or pixels.SECRET.search(out):
+    out = dialogue.spoken(reply.get("content"))[:380].rstrip()
+    if not out:
+        raise dialogue.NoFinalAnswer()
+    if pixels.SECRET.search(out):
         raise ValueError()
     return out
 

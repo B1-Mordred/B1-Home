@@ -95,6 +95,12 @@ Jede Rückfrage wird am gleichen Eingang erneut geprüft. Das Fenster läuft zw�
 
 „Ja“ und „Nein“ sind Gesprächsbeiträge. Sie bestätigen keine Aktion. Kurze Rückfragen können keine neue Websuche, Geräteaktion, Anmeldung oder Profiländerung auslösen. Für neue Aufträge einen vollständigen Satz sprechen. Bei einer zu kurzen Probe hilft beispielsweise „Meine Anfrage lautet, welche Termine habe ich heute?“. Stille verlängert die aktive Sprachzeit nicht. Für die [Einzelabfrage von Status und Uhrzeit](JARVIS-4.1.md#kurze-eingaben-im-browser) gelten eigene Grenzen.
 
+### Welche Antwort wird vorgelesen?
+
+Liefert LFM3 ein einzelnes `</think>` ohne öffnenden Marker, verwirft JARVIS den Entwurf davor. Korrekt umschlossene Denkabschnitte bleiben auch bei Verschachtelung verborgen. Gewollte Wiederholungen im Antworttext bleiben erhalten. Erst danach kürzt JARVIS die Sprachantwort auf 380 Zeichen. Anzeige, freigegebener Gesprächsverlauf und Sprachausgabe verwenden denselben Text. Fehlt eine verwendbare Antwort, bittet die Oberfläche um eine neue Frage. Es gibt dann keinen neuen Gesprächseintrag und keine Sprachausgabe.
+
+Im LFM3-Kurzchat erscheint die Route sofort und der Antworttext nach Abschluss der Generierung. So kann auch ein später Marker keinen bereits vorgelesenen Entwurf hinterlassen. Hermes überträgt sichtbaren Text weiterhin fortlaufend. Kommt dort nach der Ausgabe ein verwaister Schlussmarker, bricht JARVIS die Antwort ab und übernimmt sie nicht in den lokalen Verlauf.
+
 ## Websuche im geprüften Sprachdialog
 
 1. Eine Webvariante starten. Im Projekt die Grenzen für Projekt, Sprache und Recherche auf mindestens Stufe 3 stellen.

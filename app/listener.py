@@ -25,9 +25,11 @@ async def classic(http, pcm):
         chunks = []
         async for message in events(r.content):
             if message == b"[DONE]":
-                break
-            chunks.append(json.loads(message).get("text", ""))
-    return spoken("".join(chunks))
+                return spoken("".join(chunks))
+            packet = json.loads(message)
+            if "error" in packet:
+                return
+            chunks.append(packet.get("text", ""))
 
 
 async def recorder():

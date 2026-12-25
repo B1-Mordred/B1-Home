@@ -20,7 +20,7 @@ from aiohttp import web
 from .common import CHAT, AGENT, app_for, auth, authorized, events, fail, key, send, sse_response
 from .research import query, target
 from . import knowledge, memory, desk, webreports, resources
-from .dialogue import Visible, conversation, route, spoken
+from .dialogue import NoFinalAnswer, Visible, conversation, route, spoken
 
 SID = web.RequestKey("sid", str)
 STATIC = Path(__file__).parent / "static"
@@ -496,6 +496,9 @@ class Front:
             await out.prepare(req)
             await send(out, {"route": mode})
             parts, filt, done = [], Visible(), False
+            # LFM3 may only identify a draft at its closing tag. Keep the bounded
+            # fast reply until DONE. Hermes still sends visible deltas immediately.
+            received = 0
             try:
                 async for raw in events(src.content):
                     if raw == b"[DONE]":
@@ -506,12 +509,30 @@ class Front:
                         break
                     for choice in packet.get("choices", []):
                         delta = choice.get("delta", {}).get("content")
-                        if isinstance(delta, str) and (piece := filt.push(delta)):
+                        if not isinstance(delta, str):
+                            continue
+                        if fast:
+                            received += len(delta)
+                            if received > 65536:
+                                raise ValueError()
+                        piece = filt.push(delta)
+                        if filt.restart:
+                            if not fast and parts:
+                                # Already published text cannot be recalled. Do not join
+                                # the two answers or commit an ambiguous turn to memory.
+                                raise NoFinalAnswer()
+                            parts.clear()
+                        if piece:
                             parts.append(piece)
-                            await send(out, {"text": piece})
+                            if not fast:
+                                await send(out, {"text": piece})
                 if done and (tail := filt.finish()):
                     parts.append(tail)
-                    await send(out, {"text": tail})
+                    if not fast:
+                        await send(out, {"text": tail})
+                if fast and done and any(p.strip() for p in parts):
+                    for piece in parts:
+                        await send(out, {"text": piece})
             except (aiohttp.ClientError, TimeoutError, ValueError, TypeError):
                 done = False
             answer = "".join(parts).strip()
@@ -609,10 +630,12 @@ class Front:
             if path == "release":
                 return web.json_response({"ok": True})
         if path == "tts":
-            content = spoken((await req.json())["text"]).encode()
             lease=req.headers.get("X-B1-Voice")
             if lease and (lease!=self.speakers.serial or self.speakers.state(sid)!="verified"):
                 return fail(403,"Sprachausgabe gesperrt.")
+            content = spoken((await req.json())["text"]).encode()
+            if not content:
+                return fail(422, "Keine sichtbare Sprachantwort.")
         else:
             content = await req.read()
             if path=="stt" and self.speakers.sound.overlaps(content):

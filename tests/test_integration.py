@@ -58,7 +58,7 @@ class Upstream:
                 await stream.write(chunk({"content":s}))
             await stream.write(b"data: [DONE]\n\n")
             return stream
-        return web.json_response({"choices":[{"message":{"content":"OK"}}]})
+        return web.json_response({"choices":[{"message":getattr(self, "message", {"content":"OK"})}]})
 
     def app(self):
         app=web.Application()

@@ -114,8 +114,9 @@ class Planner:
             m=choice["message"]
             if choice.get("finish_reason")=="length" or m.get("tool_calls") or m.get("function_call"):
                 raise ValueError()
-            f=Visible()
-            result=(f.push(m["content"])+f.finish()).strip()
+            result=Visible.complete(m.get("content"))
+            if not result:
+                raise ValueError("Keine sichtbare Modellantwort.")
             return json.loads(result) if schema else result[:6500]
 
     async def decompose(self,goal):

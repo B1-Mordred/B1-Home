@@ -13,6 +13,7 @@ from aiohttp import web
 
 from .. import authority, storage
 from ..common import fail
+from ..dialogue import NoFinalAnswer
 from ..cameras import speech
 from . import acoustics, commands, dialog, profiles, rooms
 from .cues import Cues
@@ -639,14 +640,15 @@ class Speakers:
             if ui is not None and ctx.nav:ui["view"]=ctx.nav
             if ui is not None and ctx.intent.name == "web" and ctx.report:
                 ui["sources"] = ctx.report["sources"]
-            self.dialog.finish(ctx, text, response)
             if not ctx.short and ctx.intent.name in ("info", "dialog"):
                 with suppress(ValueError):
                     extra = rooms.hint(ctx)
                     if not extra:
                         extra = self.front.desk.initiative.hint(ctx)
                     if extra:
-                        response = response[:320] + extra
+                        response = response[:320].rstrip() + extra
+            # The same public response goes to the client and the permitted short history.
+            self.dialog.finish(ctx, text, response)
             if ctx.intent.name not in ("dialog", "info", "clear", "web"):
                 self.front.desk.schedule.log(
                     ctx.project,
@@ -694,6 +696,8 @@ class Speakers:
                 follow=req.headers.get("X-B1-Follow", ""),ui=ui,
             )
             return web.json_response({"answer": answer,**ui})
+        except NoFinalAnswer:
+            return web.json_response({"answer": "", "retry": "Keine vollständige Antwort erhalten. Bitte erneut fragen."})
         except ShortSpeech:
             if sid == "device":
                 return fail(403, "Stimmprüfung nicht möglich.")

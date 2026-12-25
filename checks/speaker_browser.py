@@ -230,6 +230,79 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
             finally:
                 await browser.close()
 
+    async def test_verified_answers_reach_the_dom_history_and_piper_once(self):
+        from aiohttp import web
+        from app import web as ui
+        from app.speakers import profiles
+        from test_cues import cue_wav
+        from test_final_answer import HISTORY, QUESTION, SEVEN
+
+        calls = []
+
+        async def synthesize(request):
+            calls.append(await request.text())
+            return web.Response(body=cue_wav(), content_type="audio/wav")
+
+        service = web.Application()
+        service.router.add_post("/tts", synthesize)
+        endpoint = await self.listen(service)
+        self.startpatch(patch.object(ui, "VOICE", str(endpoint.make_url("/")).rstrip("/")))
+        person = self.h.vault.enroll(self.p, profiles.details(dict(
+            fixture.fields(), rights={"browser": ["context"]})), fixture.references())
+        await self.arm()
+        self.front.cache = (float("inf"), dict(voice=True, fast=True, quality=False, hermes=False))
+        async with async_playwright() as pw:
+            browser = await pw.chromium.launch(
+                headless=True, executable_path=os.getenv("CHROMIUM"),
+                args=["--disable-dev-shm-usage","--disable-gpu","--mute-audio"])
+            try:
+                page = await browser.new_page()
+                page.set_default_timeout(6000)
+                site = str(self.site.make_url("/"))
+                await page.context.add_cookies([{"name":"b1home", "value":self.sid, "url":site}])
+                await page.add_init_script('localStorage.setItem("b1.voice.wake","off")')
+                requests = []
+                page.on("request", lambda r: requests.append(r.post_data_json["text"])
+                        if r.url.endswith("/api/audio/tts") else None)
+                await page.goto(site)
+                await page.wait_for_function('()=>voiceUI.mode()==="verified"&&$("speak").checked')
+                expected = []
+                for i, (question, raw, answer) in enumerate((
+                    (HISTORY[0]["content"], HISTORY[1]["content"], HISTORY[1]["content"]),
+                    (QUESTION, SEVEN + "</think>" + SEVEN, SEVEN),
+                    ("Und acht plus eins?", "Vorläufig.</think>**Neun.** Ja, neun.", "Neun. Ja, neun."),
+                    ("Und zehn plus eins?", "Vorläufig.</think> ", ""),
+                ), 1):
+                    while self.h.sound.muted():
+                        await asyncio.sleep(.05)
+                    self.text = question
+                    self.up.message = {"content": raw}
+                    token = self.h.dialog.token("browser/0")
+                    self.assertEqual(bool(token), i > 1)
+                    await page.evaluate("""async ([n,serial,token])=>{
+                      await voiceUI.command(new Uint8Array(96000).fill(n),serial,"0",token);
+                      await playback;
+                    }""", [i, self.h.serial, token])
+                    if answer:
+                        expected.append(answer)
+                    else:
+                        self.assertIn("erneut fragen", await page.text_content("#alerts"))
+                    self.assertEqual(await page.locator("#feed article p").all_text_contents(), expected)
+                    saved = self.h.dialog.history[(self.p, person)][1]
+                    self.assertEqual([a for _, a in saved], expected)
+                    self.assertEqual(requests, expected)
+                    self.assertEqual(calls, expected)
+                # The ordinary chat uses submit() and can start TTS at a sentence boundary.
+                self.up.answer = ["Entwurf. ", "</th", "ink>", "Drei plus ", "vier ergibt sieben."]
+                await page.evaluate("()=>submit('/schnell Und drei plus vier?')")
+                expected.append(SEVEN)
+                self.assertEqual(await page.locator("#feed article:not(.user) p").all_text_contents(), expected)
+                self.assertEqual(self.front.sessions[self.sid]["history"][-1][1]["content"], SEVEN)
+                self.assertEqual(requests, expected)
+                self.assertEqual(calls, expected)
+            finally:
+                await browser.close()
+
     async def test_observation_is_separate_and_consent_clears_on_changes(self):
         self.front.rooms.enabled = True
         self.register()
