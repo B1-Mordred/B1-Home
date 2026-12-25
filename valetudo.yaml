@@ -1,0 +1,43 @@
+# Separate from the ESP broker. The web service sees only the Unix socket.
+x-base: &base
+  image: b1-home-valetudo:1
+  user: "${B1_UID:-1000}:${B1_GID:-1000}"
+  read_only: true
+  restart: "no"
+  init: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  tmpfs: ["/tmp:size=32m,mode=1777,noexec,nosuid,nodev"]
+  logging: {driver: "none"}
+  pids_limit: 40
+  mem_limit: 384m
+  cpus: 1.5
+services:
+  vacuum:
+    <<: *base
+    build: {context: ., dockerfile: deploy/Nodefile}
+    command: [app.valetudo.gateway]
+    environment:
+      B1_IOT_ADDRESS: "${B1_IOT_ADDRESS:-127.0.0.1}"
+    ports: ["${B1_IOT_ADDRESS:-127.0.0.1}:8884:8884"]
+    networks: [vacuum-lan]
+    volumes:
+      - ./.local/vacuum:/vacuum
+      - ./.local/valetudo/broker:/broker
+      - ./.local/valetudo/accounts:/accounts:ro
+      - ./.local/valetudo/keys:/device-keys:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.socket(socket.AF_UNIX).connect('/vacuum/gateway.sock'); socket.create_connection(('127.0.0.1',8884),2).close()"]
+      interval: 8s
+      timeout: 3s
+      retries: 5
+  provision:
+    <<: *base
+    profiles: [setup]
+    network_mode: none
+    command: [app.valetudo.gateway, add]
+    volumes:
+      - ./.local/valetudo/accounts:/accounts
+      - ./.local/valetudo/keys:/device-keys
+networks:
+  vacuum-lan: {driver: bridge}

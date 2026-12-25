@@ -16,6 +16,7 @@ class Installer(unittest.TestCase):
             shutil.copyfile(f,self.root/f)
         (self.root/"deploy").mkdir()
         shutil.copyfile("deploy/nodes.sh", self.root/"deploy/nodes.sh")
+        shutil.copyfile("deploy/valetudo.sh", self.root/"deploy/valetudo.sh")
         shutil.copyfile("deploy/cameras.sh", self.root/"deploy/cameras.sh")
         (self.root/"b1").chmod(0o700)
         self.trace=self.root/"trace"
@@ -215,6 +216,24 @@ echo 'WM_CLASS(STRING) = "mousepad", "Mousepad"'
         self.assertNotIn("devices.yaml",log)
         self.assertIn("terminals.yaml down",self.invoke("offline"))
         self.assertNotIn("terminals.yaml",self.invoke("start"))
+
+    def test_valetudo_offline_and_revoke(self):
+        self.invoke("install")
+        self.invoke("offline-valetudo",False)
+        with (self.root/".env").open("a") as f:
+            f.write("\nB1_IOT_ADDRESS=192.168.65.2\nB1_VALETUDO_ENABLED=true\n")
+        self.assertIn("valetudo.yaml build vacuum",self.invoke("valetudo-install"))
+        self.assertIn("--network none",self.invoke("valetudo-test"))
+        self.invoke("offline-valetudo",False)
+        (self.root/".local/valetudo/keys/valetudo").write_bytes(bytes(32))
+        log=self.invoke("offline-valetudo")
+        self.assertLess(log.index("stop adapter forge connect research"),log.index("-d vacuum"))
+        self.assertIn("up --no-build --pull never --wait --wait-timeout 60 -d vacuum",log)
+        self.assertNotIn("devices.yaml",log)
+        self.assertNotIn(" build ",log)
+        self.assertIn("valetudo.yaml --profile * down",self.invoke("offline"))
+        self.invoke("valetudo-signal",False)
+        self.assertNotIn("valetudo.yaml",self.invoke("start"))
 
     def test_device_offline_and_explicit_usb(self):
         self.invoke("install")

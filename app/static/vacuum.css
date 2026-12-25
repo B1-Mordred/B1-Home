@@ -1,0 +1,17 @@
+#vacPanel{border-block:1px solid var(--edge);padding:.9rem 0 1.1rem;margin:0 0 1.4rem;overflow-wrap:anywhere}
+#vacPanel .vacHeader{display:flex;align-items:center;justify-content:space-between;gap:.7rem;flex-wrap:wrap}
+#vacPanel h3{margin:.25rem 0;color:var(--light);font-weight:500;font-size:clamp(20px,2.1vw,30px)}
+#vacPanel .vacHeader small,#vacVitals{color:var(--a);font-variant-numeric:tabular-nums}
+#vacPanel .vacGrid{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);align-items:center;gap:1.4rem;margin:1.2rem 0}
+#vacMap{display:block;width:100%;height:auto;cursor:crosshair;background:radial-gradient(#224252 1px, transparent 1px) 0 0/18px 18px;border:1px solid var(--edge);border-radius:14px}
+#vacPanel .row{align-items:flex-end;gap:.5rem;margin:.75rem 0}
+#vacPanel :is(input,select,label){min-width:0;max-width:100%}
+#vacPanel label{flex:1 1 7rem;margin:0}
+#vacPanel #vacDays label{flex:0 1 auto}
+#vacStop{border-color:#e58269;color:#ffb397;min-width:6rem}
+#vacCaption{display:block;margin-top:.5rem}
+#vacNotice,#vacRuleState,#vacLog p{font-size:.92rem;margin:.4rem 0}
+#vacNotice{color:#ffd39e}
+#nodeMap .vacMarker{fill:#fff;stroke:#0bdcc3;stroke-width:4;vector-effect:non-scaling-stroke}
+#nodes .nodeScene:has(.nodeSide[hidden]){grid-template-columns:minmax(0,1fr)}
+@media(max-width:850px){#vacPanel .vacGrid{grid-template-columns:minmax(0,1fr);gap:.8rem}}

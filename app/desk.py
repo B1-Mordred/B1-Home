@@ -12,6 +12,7 @@ from .initiative import Initiative
 from .delegation import Board
 from .partner import Lab
 from .nodes.home import Home
+from .valetudo.control import Vacuums
 from .world import World
 import time
 
@@ -64,6 +65,7 @@ class Desk:
         self.board=Board(self)
         self.partner=Lab(self)
         self.nodes=Home(self)
+        self.vacuum=Vacuums(self)
         self.world=World(self)
         self.error=""
         if not self.python:
@@ -74,6 +76,7 @@ class Desk:
         self.board.erase(p)
         self.partner.erase(p)
         self.world.erase(p)
+        self.vacuum.erase(p)
         self.nodes.erase(p)
         self.initiative.erase(p)
         if getattr(self.front, "speakers",None):
@@ -97,6 +100,7 @@ class Desk:
            UNION SELECT project FROM morning UNION SELECT project FROM activity UNION SELECT project FROM initiative UNION SELECT project FROM mandates
            UNION SELECT project FROM mandate_facts UNION SELECT project FROM mandate_lessons
            UNION SELECT project FROM partner_models UNION SELECT project FROM partner_skills UNION SELECT project FROM partner_notes
+           UNION SELECT project FROM vacuums UNION SELECT project FROM vacuum_events
            UNION SELECT project FROM node_rooms UNION SELECT project FROM node_devices
            UNION SELECT project FROM world_items UNION SELECT project FROM world_events UNION SELECT project FROM world_lessons""")]
 
@@ -107,12 +111,13 @@ class Desk:
         if self.automation and not self.policy.stopped:
             self.plan.resume()
         await self.world.displays.start()
-        tasks=[asyncio.create_task(self.world.loop()),asyncio.create_task(self.benchmark()),asyncio.create_task(self.observe()),asyncio.create_task(self.poll()),asyncio.create_task(self.indexer()),asyncio.create_task(self.board.loop()),asyncio.create_task(self.partner.loop()),asyncio.create_task(self.nodes.loop())]
+        tasks=[asyncio.create_task(self.vacuum.loop()),asyncio.create_task(self.world.loop()),asyncio.create_task(self.benchmark()),asyncio.create_task(self.observe()),asyncio.create_task(self.poll()),asyncio.create_task(self.indexer()),asyncio.create_task(self.board.loop()),asyncio.create_task(self.partner.loop()),asyncio.create_task(self.nodes.loop())]
         try:
             yield
         finally:
             self.plan.closing=True
             await self.world.shutdown()
+            await self.vacuum.shutdown()
             await self.nodes.shutdown()
             tasks.extend(t for _,t in self.plan.executing.values())
             for task in tasks:
@@ -291,7 +296,7 @@ class Desk:
             benchmarks=[dict(r) for r in self.db.execute("SELECT * FROM benchmarks ORDER BY created DESC LIMIT 8")],
             cameras=bool(getattr(getattr(self.front,"rooms",None),"enabled",False)),
             policy=self.policy.view(p),organizer=self.ops.state(p),visual=self.ops.vision.state(p),
-            initiative=self.initiative.state(p),control=self.board.state(p),partner=self.partner.state(p),nodes=self.nodes.state(p),
+            initiative=self.initiative.state(p),control=self.board.state(p),partner=self.partner.state(p),nodes=self.nodes.state(p),vacuum=self.vacuum.state(p),
             facts=rows("SELECT id,body FROM items WHERE project=? AND kind<>'episode' ORDER BY created DESC LIMIT 200"),
             past=rows("SELECT slot,body,source,created,ended FROM past WHERE project=? ORDER BY ended DESC LIMIT 25"),
             shared=rows("""SELECT i.id,i.body,s.target FROM items i JOIN shared s ON i.id=s.item
@@ -327,6 +332,7 @@ class Desk:
             self.partner.abort(p)
             self.world.stop(p,"Rechte geändert")
             self.nodes.abort(p)
+            self.vacuum.abort(p)
             self.initiative.halt(p)
             self.ops.revoked(p)
             self.db.execute("UPDATE plans SET status='Unterbrochen' WHERE project=? AND status='Wartet'",(p,))
@@ -656,6 +662,8 @@ class Desk:
             return await result if asyncio.iscoroutine(result) else result
         if action=="world":
             return await self.world.commit(p,s,a,data)
+        if action=="vacuum":
+            return await self.vacuum.commit(p,s,a,data)
         if action=="nodes":
             return await self.nodes.commit(p,s,a,data)
         if action=="partner":
@@ -777,6 +785,8 @@ class Desk:
         ident=a.get("id")
         if op=="world":
             return await self.world.request(p,s,a)
+        if op=="vacuum":
+            return await self.vacuum.request(p,s,a)
         if op=="nodes":
             return await self.nodes.request(p,s,a)
         if op=="partner":
@@ -914,6 +924,11 @@ class Desk:
                 return web.json_response(self.world.halt(p,data["verb"],data.get("name","")))
             except ERRORS:
                 return fail(422,"Freigabe prüfen.")
+        if data.get("action")=="vacuumStop" and data.get("project")==p:
+            try:
+                return web.json_response(await self.vacuum.halt(p,data["device"]))
+            except ERRORS:
+                return fail(422,"Roboter prüfen. STOP unbestätigt.")
         if data.get("action")=="nodeStop" and data.get("project")==p:
             try:
                 return web.json_response(self.nodes.stop(p,data["device"]))
@@ -945,6 +960,8 @@ class Desk:
         except ERRORS:
             if data.get("action")=="world" or pending and pending[3]=="world":
                 return fail(422,"Arbeitsplatz · Eingaben, Projektfreigaben, Anmeldecode, Messwerte und Dienststatus prüfen.")
+            if data.get("action")=="vacuum" or pending and pending[3]=="vacuum":
+                return fail(422,"Sauger · Freigabe, Ziel, Anmeldecode und aktuellen Gerätestatus prüfen. Unbestätigte Befehle nicht wiederholen.")
             if data.get("action")=="nodes" or pending and pending[3]=="nodes":
                 return fail(422,"Geräte · Eingaben, Stufen, Anmeldecode, USB-Anschluss und Rückmeldung prüfen.")
             if data.get("action")=="partner" or pending and pending[3]=="partner":

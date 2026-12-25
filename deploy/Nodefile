@@ -5,6 +5,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends mosquitto && rm
     python -m pip install --no-cache-dir --only-binary=:all: aiohttp==3.14.5 paho-mqtt==2.2.0 cryptography==50.0.2
 COPY app/__init__.py ./app/
 COPY app/nodes ./app/nodes
+COPY app/valetudo ./app/valetudo
+COPY checks/valetudo_mqtt.py ./checks/
 COPY checks/nodes_docker.py ./checks/
 USER 65532:65532
 ENTRYPOINT ["python","-m"]

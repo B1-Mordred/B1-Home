@@ -80,6 +80,7 @@ class Initiative(Engine):
                 d.partner.abort(project)
                 d.world.stop(project,"Globaler Notstopp")
                 d.nodes.abort(project)
+                d.vacuum.abort(project,"Globaler Notstopp",force=True)
                 d.ops.revoked(project)
         d.schedule.log(p, "Globaler Notstopp")
         return {"text": "Notstopp aktiv. Projekte angehalten, Freigaben widerrufen."}

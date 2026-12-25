@@ -583,6 +583,7 @@ class Speakers:
                         "mission": "Kontrollzentrum",
                         "nav":"Ansicht gewechselt",
                         "nodes":"Raum und Geräte",
+                        "vacuum":"Saugroboter",
                         "world":"Arbeitsplatz abgerufen",
                     }[ctx.intent.name],
                 )

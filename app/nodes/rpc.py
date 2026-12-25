@@ -3,12 +3,13 @@
 import asyncio
 import json
 import os
+import signal
 from pathlib import Path
 import tempfile
 import aiohttp
 from aiohttp import web
 
-SOCKETS = {"bus": "/iot/bus.sock", "build": "/forge65/build.sock", "usb": "/usb65/usb.sock"}
+SOCKETS = {"vacuum": "/vacuum/gateway.sock", "bus": "/iot/bus.sock", "build": "/forge65/build.sock", "usb": "/usb65/usb.sock"}
 
 
 def save(path, data):
@@ -44,7 +45,7 @@ async def serve(service, worker, start=None):
     lock = asyncio.Lock()
 
     async def request(req):
-        if req.content_type != "application/json" or service != "bus" and lock.locked():
+        if req.content_type != "application/json" or (service not in ("bus", "vacuum") and lock.locked()):
             raise web.HTTPConflict()
         async with lock:
             try:
@@ -62,12 +63,20 @@ async def serve(service, worker, start=None):
     if start:
         app.cleanup_ctx.append(start)
     app.router.add_post("/run", request)
-    runner = web.AppRunner(app, access_log=None, handle_signals=True)
+    # Allow a gateway to stop active leases while its MQTT connection still exists.
+    runner = web.AppRunner(app, access_log=None, handle_signals=service != "vacuum")
     await runner.setup()
-    path = Path(SOCKETS[service])
-    path.unlink(missing_ok=True)
-    await web.UnixSite(runner, str(path)).start()
+    stop = asyncio.Event()
+    signals = (signal.SIGTERM, signal.SIGINT) if service == "vacuum" else ()
+    loop = asyncio.get_running_loop()
+    for sig in signals:
+        loop.add_signal_handler(sig, stop.set)
     try:
-        await asyncio.Event().wait()
+        path = Path(SOCKETS[service])
+        path.unlink(missing_ok=True)
+        await web.UnixSite(runner, str(path)).start()
+        await stop.wait()
     finally:
+        for sig in signals:
+            loop.remove_signal_handler(sig)
         await runner.cleanup()

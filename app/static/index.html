@@ -3,10 +3,10 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <title>JARVIS 7.0 · B1 Home</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/partner.css">
-  <link rel="stylesheet" href="/console.css"><link rel="stylesheet" href="/nodes.css"><link rel="stylesheet" href="/world.css">
+  <link rel="stylesheet" href="/console.css"><link rel="stylesheet" href="/nodes.css"><link rel="stylesheet" href="/vacuum.css"><link rel="stylesheet" href="/world.css">
   <script defer src="/initiative.js"></script><script defer src="/delegation.js"></script>
   <script defer src="/ui.js"></script><script defer src="/ring.js"></script><script defer src="/console.js"></script><script defer src="/dimensions.js"></script>
-  <script defer src="/speakers.js"></script><script defer src="/flows.js"></script><script defer src="/companion.js"></script><script defer src="/vision.js"></script><script defer src="/jarvis.js"></script><script defer src="/rooms.js"></script><script defer src="/partner.js"></script><script defer src="/nodes.js"></script><script defer src="/world.js"></script><script defer src="/desk.js"></script>
+  <script defer src="/speakers.js"></script><script defer src="/flows.js"></script><script defer src="/companion.js"></script><script defer src="/vision.js"></script><script defer src="/jarvis.js"></script><script defer src="/rooms.js"></script><script defer src="/partner.js"></script><script defer src="/nodes.js"></script><script defer src="/vacuum.js"></script><script defer src="/world.js"></script><script defer src="/desk.js"></script>
 </head>
 <body>
 <header id="topline">
@@ -246,6 +246,63 @@
   </section>
   <section id="nodes" hidden>
     <div class="nodeStrip"><div><small>B1 &nbsp; / &nbsp; JARVIS 6.5</small><h3>Wohnung und Geräte</h3></div><output id="nodeLink"></output></div>
+    <section id="vacPanel" hidden aria-label="Valetudo">
+      <div class="vacHeader">
+        <div><small>VALETUDO &nbsp; / &nbsp; LOKAL</small><h3 id="vacState" role="status">Saugroboter</h3></div>
+        <div class="row"><label>Roboter<select id="vacSelect"></select></label><button id="vacStop">Stopp</button></div>
+      </div>
+      <details id="vacPairBox">
+        <summary>Roboter und Freigabe</summary>
+        <p>Mit <code>./b1 valetudo-add KENNUNG</code> am B1 einrichten. Hier nur die Kennung eintragen. Das MQTT-Passwort bleibt außerhalb der Konsole.</p>
+        <div class="row"><label>Neue Kennung<input id="vacId" maxlength="31" placeholder="sauger"></label>
+          <label>Gerätestufe<select id="vacCap"></select></label><button id="vacPair">Binden</button>
+          <button id="vacLimit">Stufe für Auswahl ändern</button><button id="vacForget">Bindung löschen</button></div>
+      </details>
+      <div id="vacBody" hidden>
+        <div class="vacGrid">
+          <div>
+            <canvas id="vacMap" width="960" height="600" aria-label="Live-Karte in Zentimetern. Zone mit zwei Eckpunkten auswählen."></canvas>
+            <small id="vacCaption"></small>
+          </div>
+          <div>
+            <div id="vacVitals"></div><p id="vacNotice" role="status"></p>
+            <div class="row" id="vacBasic">
+              <button data-vac="start">Alles starten / Weiter</button><button data-vac="pause">Pause</button>
+              <button data-vac="home">Zur Station</button><button data-vac="locate">Suchton</button><button data-vac="empty">Absaugen</button>
+            </div>
+            <div class="row">
+              <label>Ziel<select id="vacTarget"></select></label>
+              <label>Reinigung<select id="vacMode"></select></label><button id="vacSetMode">Modus setzen</button>
+            </div>
+            <div class="row"><button id="vacSim">Simulieren</button><button class="primary" id="vacClean">Reinigung prüfen</button></div>
+            <div class="row"><label>Saugstufe<select id="vacFan"></select></label><button id="vacSetFan">Übernehmen</button>
+              <label>Wasser<select id="vacWater"></select></label><button id="vacSetWater">Übernehmen</button></div>
+            <small id="vacSettings"></small>
+          </div>
+        </div>
+        <details id="vacMapping">
+          <summary>Räume und Zonen</summary>
+          <p>Raum im Grundriss unten anlegen und dem Segment der Roboterkarte zuordnen. Den Ort im Raum zeigt die Live-Karte.</p>
+          <div class="row"><label>Grundriss<select id="vacRoom"></select></label><label>Segment<select id="vacSegment"></select></label><button id="vacLink">Zuordnen</button></div>
+          <p>Für eine rechteckige Zone zwei gegenüberliegende Ecken auf der Karte anklicken oder die Koordinaten in cm eintragen.</p>
+          <div class="row"><label>Zonenname<input id="vacAreaName" maxlength="44"></label>
+            <label>X₁<input id="vacX" type="number" min="0"></label><label>Y₁<input id="vacY" type="number" min="0"></label>
+            <label>X₂<input id="vacX2" type="number" min="0"></label><label>Y₂<input id="vacY2" type="number" min="0"></label>
+            <button id="vacArea">Zone speichern</button><button id="vacUnlink">Ausgewähltes Ziel löschen</button></div>
+        </details>
+        <details id="vacAuto">
+          <summary>Bei Abwesenheit reinigen</summary>
+          <p>Stufe 4 mit Regeln. Das gewählte Ziel und die Betriebsart gelten einmal täglich innerhalb des Zeitfensters. Ein unabhängiger Melder muss Abwesenheit und Gesprächsstatus laufend bestätigen. Ende spätestens nach sieben Tagen oder beim Neustart.</p>
+          <label class="toggle" id="vacPhysicalBox" hidden><input type="checkbox" id="vacPhysical">Gerät ohne Moduswahl. Aufsatz geprüft, aktuelle Einstellungen für diese Regel freigeben.</label>
+          <div class="row" id="vacDays"></div>
+          <div class="row"><label>Von<input id="vacFrom" type="time"></label><label>Bis<input id="vacTo" type="time"></label>
+            <label>Höchstens Minuten<input type="number" id="vacMinutes" min="5" max="120"></label>
+            <button id="vacRule">Regel prüfen</button><button id="vacDisarm">Beenden</button></div>
+        </details>
+        <p id="vacRuleState"></p>
+        <details><summary>Wartung und Verlauf</summary><div id="vacParts"></div><div id="vacLog"></div></details>
+      </div>
+    </section>
     <p id="nodeOffline">Das lokale Gerätenetz ist ausgeschaltet. Die Einrichtung auf B1 ist in docs/JARVIS-6.5.md beschrieben.</p>
     <div id="nodeWorkspace" hidden>
       <div class="nodeScene">

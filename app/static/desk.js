@@ -32,7 +32,9 @@
     if(!panel.open)return;
     if(panel.dataset.section==="dimensions"&&id!=="dimensions")measures.clear();
     if(panel.dataset.section==="world"&&id!=="world")world.leave();
+    if(panel.dataset.section==="nodes"&&id!=="nodes")vacuum.leave();
     panel.dataset.section=id;
+    if(id==="nodes"&&state)vacuum.enter();
     if(id==="world"&&state)world.enter(state.project);
     window.consoleUI.highlight(id);
     if(id!=="rooms"&&!$("rooms").hidden)rooms.reset();
@@ -53,7 +55,7 @@
   };
   sections.forEach(b=>b.onclick=()=>show(b.dataset.panel));
   function reset(){
-    world.reset();measures.clear();nodes.reset();partner.reset();board.reset();initiative.reset();
+    world.reset();measures.clear();vacuum.reset();nodes.reset();partner.reset();board.reset();initiative.reset();
     rooms.reset();
     eyes.reset();
     extra.reset();
@@ -72,7 +74,7 @@
   };
   window.deskScope=s=>{
     if(!state)return;
-    const revoked=panel.dataset.section==="world"&&state.policy.epoch!==s.policyEpoch||panel.dataset.section==="dimensions"&&(!s.partner||state.policy.epoch!==s.policyEpoch);
+    const revoked=["nodes","world"].includes(panel.dataset.section)&&state.policy.epoch!==s.policyEpoch||panel.dataset.section==="dimensions"&&(!s.partner||state.policy.epoch!==s.policyEpoch);
     if(!s.desk||state.project!==s.project||revoked)window.deskReset();
   };
   panel.onclose=()=>{if(!panel.open&&$("main").dataset.view==="work"){reset();window.consoleUI.returnFromWork();}};
@@ -166,10 +168,12 @@
   const toolNames={plan:"Aufträge",files:"Dateien",python:"Python-Skills",memory:"Gedächtnis",rules:"Regeln",research:"Webbeobachtung",github:"GitHub",office:"Office",cad:"CAD",browser:"Browser",git:"Git",desktop:"Desktop",docker:"Docker",calendar:"Kalender",mail:"E-Mail",tasks:"Aufgaben und Entscheidungen",home:"Smart Home",vision:"Sehen",cameras:"Kameras und Räume",speakers:"Sprachbefehle"};
   toolNames.initiative="Eigeninitiative";toolNames.delegation="Projektaufträge";
   toolNames.partner="Werkstatt";toolNames.practice="Lernabläufe";
+  toolNames.vacuum="Valetudo · Saugroboter";
   toolNames.nodes="Geräte und Räume";toolNames.firmware="Firmware und USB";
   toolNames.world="Arbeitsplatz";toolNames.regulation="Zielregelung";toolNames.terminals="Übergabe und Terminal-USB";
   const world=window.worldUI({panel,sendAction,confirmAction,action,bind,options,block,val,empty,show,levels,run});
-  const nodes=window.nodeUI({panel,sendAction,confirmAction,action,bind,options,block,reload,val,empty,levels,run});
+  const vacuum=window.vacuumUI({panel,sendAction,confirmAction,bind,options,reload,val,empty,run});
+  const nodes=window.nodeUI({panel,vacuum,sendAction,confirmAction,action,bind,options,block,reload,val,empty,levels,run});
   const partner=window.partnerUI({panel,sendAction,confirmAction,action,bind,options,block,reload,val,empty,show,levels,run,load:rows=>extra.loadSteps(rows)});
   const measures=window.dimensionUI({sendAction,show,download});
   window.goWorkspace=(id,focusQueue=false)=>{
@@ -298,7 +302,7 @@
     eyes.render(s);
     $("deskProject").textContent="B1  /  "+s.project+"  ·  Stufe "+s.policy.level;
     renderControl(s);
-    extra.render(s);partner.render(s);nodes.render(s);
+    extra.render(s);partner.render(s);nodes.render(s);vacuum.render(s);
     $("autoDocs").checked=s.autoDocs;
     $("folder").textContent=".local/workspace/"+s.project+"/";
     $("indexToggle").textContent=s.watch?"Index entfernen":"Ordner freigeben";

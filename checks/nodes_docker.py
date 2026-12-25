@@ -20,6 +20,10 @@ async def until(test):
 
 
 class Broker(unittest.IsolatedAsyncioTestCase):
+    async def test_valetudo(self):
+        from checks.valetudo_mqtt import main
+        await main()
+
     async def test_nodes(self):
         with tempfile.TemporaryDirectory() as work:
             root = Path(work)

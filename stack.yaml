@@ -80,6 +80,7 @@ services:
       B1_DELEGATION_ENABLED: "${B1_DELEGATION_ENABLED:-true}"
       B1_WORLD_ENABLED: "${B1_WORLD_ENABLED:-true}"
       B1_TERMINALS_ENABLED: "${B1_TERMINALS_ENABLED:-false}"
+      B1_VALETUDO_ENABLED: "${B1_VALETUDO_ENABLED:-false}"
       B1_NODES_ENABLED: "${B1_NODES_ENABLED:-false}"
       B1_PARTNER_ENABLED: "${B1_PARTNER_ENABLED:-true}"
       B1_DOCKER_EXTRA: "${B1_DOCKER_EXTRA:-}"
@@ -103,6 +104,7 @@ services:
       - ./.local/workspace:/work
       - ./.local/studio:/studio:ro
       - ./.local/iot:/iot:ro
+      - ./.local/vacuum:/vacuum:ro
       - ./.local/stations70:/stations70
       - ./.local/forge65:/forge65:ro
       - ./.local/usb65:/usb65:ro

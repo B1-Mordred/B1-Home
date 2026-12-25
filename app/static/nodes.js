@@ -1,5 +1,5 @@
 "use strict";
-window.nodeUI=({panel,sendAction,confirmAction,bind,options,reload,val,empty,levels,run})=>{
+window.nodeUI=({panel,vacuum,sendAction,confirmAction,bind,options,reload,val,empty,levels,run})=>{
   let scope="",model=null,probe=null,selected="",updating=false,epoch=0;
   const number=id=>$(id).valueAsNumber;
   const set=(id,v)=>$(id).value=v;
@@ -49,6 +49,7 @@ window.nodeUI=({panel,sendAction,confirmAction,bind,options,reload,val,empty,lev
         mark.onclick=()=>{set("nodeSelect",d.device);selectDevice();};
       }
     }
+    vacuum.marker();
   }
   function addObject(obj={}){
     const list=$("nodeObjects");
@@ -131,7 +132,7 @@ window.nodeUI=({panel,sendAction,confirmAction,bind,options,reload,val,empty,lev
   function live(){
     const d=active(),box=$("nodeLive");
     empty("nodeLive","nodeLog");
-    $("nodeLink").textContent=model.enabled?[(model.online?"MQTT verbunden":"MQTT getrennt"),model.usb?"USB aktiviert":"USB gesperrt","Stufe "+model.level].join("  ·  "):"Inaktiv";
+    $("nodeLink").textContent=model.enabled?[(model.online?"MQTT verbunden":"MQTT getrennt"),model.usb?"USB aktiviert":"USB gesperrt","Stufe "+model.level].join("  ·  "):model.floor?"Grundriss · lokal":"Inaktiv";
     for(const e of model.events)$("nodeLog").append(element("p",at(e.stamp)+" · "+e.text));
     if(!d){box.append(element("p","Raum anlegen, Board prüfen und Komponenten auswählen."));return;}
     box.append(element("strong",d.state+" · "+d.room+" · Stufe "+d.level),element("small",d.device),element("p",d.working||d.note));
@@ -151,7 +152,9 @@ window.nodeUI=({panel,sendAction,confirmAction,bind,options,reload,val,empty,lev
   function render(s){
     const first=!model||scope!==s.project;
     model=s.nodes;scope=s.project;
-    $("nodeOffline").hidden=model.enabled;$("nodeWorkspace").hidden=!model.enabled;
+    $("nodeOffline").hidden=model.floor;$("nodeWorkspace").hidden=!model.floor;
+    $("nodeSetup").hidden=!model.enabled;
+    $("nodeLive").parentElement.hidden=!model.enabled;
     if(first)setup();
     const list=model.rooms.map(r=>[r.name,r.name]);
     for(const id of ["nodeLocation","nodeMoveRoom"])options(id,list);

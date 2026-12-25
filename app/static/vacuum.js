@@ -1,0 +1,215 @@
+"use strict";
+window.vacuumUI=({panel,sendAction,confirmAction,bind,options,reload,val,empty,run})=>{
+  const canvas=$("vacMap"),ctx=canvas.getContext("2d");
+  let scope="",model=null,floor=[],epoch=0,live=null,origin=null,first=null,reading=false;
+  const setting={vacuum:"Saugen",mop:"Wischen",vacuum_and_mop:"Saugen und Wischen",vacuum_then_mop:"Erst saugen, dann wischen",
+    min:"Minimal",low:"Niedrig",medium:"Mittel",high:"Hoch",turbo:"Turbo",max:"Maximal",off:"Aus"};
+  const states={docked:"An der Station",idle:"Bereit",cleaning:"Reinigung läuft",paused:"Pausiert",error:"Störung",returning:"Rückfahrt",manual_control:"Manuelle Fahrt",moving:"Unterwegs"};
+  const dev=()=>val("vacSelect"),num=id=>$(id).valueAsNumber;
+  const box=()=>["vacX","vacY","vacX2","vacY2"].map(num);
+  const target=()=>{const t=val("vacTarget");return {action:t.split("/")[0],arg:t.split("/")[1],mode:val("vacMode")||null};};
+  const text=(id,value)=>$(id).textContent=value;
+  const active=()=>panel.open&&panel.dataset.section==="nodes"&&model?.enabled&&dev()&&!document.hidden;
+  function locationName(){
+    if(!live?.ready||!live.frame)return "";
+    return Object.entries(live.rooms||{}).find(([name,t])=>t.frame===live.frame&&t.id===live.current&&t.name===live.segments[t.id])?.[0]||"";
+  }
+  function marker(){
+    const svg=$("nodeMap");
+    svg.querySelector(".vacMarker")?.remove();
+    const room=floor.find(r=>r.name===locationName());
+    if(!room)return;
+    const mark=document.createElementNS(svg.namespaceURI,"circle");
+    for(const [k,v] of Object.entries({class:"vacMarker",cx:room.x+room.width*.5,cy:room.y+room.depth*.73,r:Math.min(room.width,room.depth)*.065}))
+      mark.setAttribute(k,String(v));
+    const label=document.createElementNS(svg.namespaceURI,"title");
+    label.textContent="Sauger im Raum "+room.name+" · symbolische Position";mark.append(label);svg.append(mark);
+  }
+  function draw(){
+    ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,canvas.width,canvas.height);origin=null;
+    const m=live?.ready&&live.map;
+    if(!m){
+      ctx.font="25px system-ui";ctx.fillStyle="#a3bfce";ctx.textAlign="center";ctx.fillText("Keine aktuelle Karte",480,300);return;
+    }
+    const p=m.pixel;
+    let left=m.width,top=m.height,right=0,bottom=0;
+    for(const l of m.layers)for(let i=0;i<l.runs.length;i+=3){
+      const a=l.runs;left=Math.min(left,p*a[i]);top=Math.min(top,p*a[i+1]);
+      right=Math.max(right,p*(a[i]+a[i+2]));bottom=Math.max(bottom,p*(a[i+1]+1));
+    }
+    if(right<=left||bottom<=top)return;
+    const scale=Math.min(884/(right-left),524/(bottom-top)),x=480-(right+left)*scale/2,y=300-(bottom+top)*scale/2;
+    origin={scale,x,y};ctx.setTransform(scale,0,0,scale,x,y);
+    for(const kind of ["floor","segment","wall"])for(const l of m.layers){
+      if(l.kind!==kind)continue;
+      ctx.fillStyle=kind==="wall"?"#a5cfde":kind==="floor"?"#143349":l.id===live.current?"#18675f":l.id===val("vacSegment")?"#285778":"#20415c";
+      for(let i=0;i<l.runs.length;i+=3)ctx.fillRect(l.runs[i]*p,l.runs[i+1]*p,l.runs[i+2]*p,p+.4/scale);
+    }
+    for(const e of m.entities){
+      const a=e.points;
+      if(["robot_position","charger_location"].includes(e.kind))continue;
+      ctx.beginPath();ctx.moveTo(a[0],a[1]);
+      for(let i=2;i<a.length;i+=2)ctx.lineTo(a[i],a[i+1]);
+      const path=e.kind.includes("path");
+      if(!path&&e.kind!=="virtual_wall")ctx.closePath();
+      ctx.strokeStyle=path?"#69f4dd":e.kind==="active_zone"?"#f8cb70":"#ff896c";ctx.lineWidth=(path?2:4)/scale;ctx.stroke();
+    }
+    for(const e of m.entities){
+      if(!["robot_position","charger_location"].includes(e.kind))continue;
+      const [a,b]=e.points;
+      ctx.fillStyle=e.kind==="robot_position"?"#ffffff":"#ffbd73";ctx.beginPath();
+      ctx.arc(a,b,13/scale,0,2*Math.PI);ctx.fill();ctx.strokeStyle="#092235";ctx.lineWidth=4/scale;ctx.stroke();
+    }
+    const [a,b,c,d]=box();
+    if([a,b,c,d].every(Number.isFinite)){
+      ctx.strokeStyle="#ffd280";ctx.lineWidth=3/scale;ctx.strokeRect(a,b,c-a,d-b);
+    }
+    if(first){ctx.fillStyle="#ffd280";ctx.beginPath();ctx.arc(...first,8/scale,0,Math.PI*2);ctx.fill();}
+  }
+  canvas.onclick=e=>{
+    if(!origin)return;
+    const rect=canvas.getBoundingClientRect();
+    const point=[Math.round(((e.clientX-rect.left)*960/rect.width-origin.x)/origin.scale),
+      Math.round(((e.clientY-rect.top)*600/rect.height-origin.y)/origin.scale)];
+    if(!first){first=point;$("vacMapping").open=true;}
+    else{
+      ["vacX","vacY","vacX2","vacY2"].forEach((id,i)=>$(id).value=(i<2?Math.min:Math.max)(first[i%2],point[i%2]));
+      first=null;
+    }
+    draw();
+  };
+  for(const id of ["vacX","vacY","vacX2","vacY2","vacSegment"])$(id).oninput=draw;
+  function clear(){
+    live=first=null;
+    empty("vacCaption","vacVitals","vacNotice","vacRuleState","vacSettings","vacParts","vacLog","vacSegment","vacTarget","vacMode","vacFan","vacWater");
+    for(const id of ["vacX","vacY","vacX2","vacY2","vacAreaName"])$(id).value="";
+    draw();marker();
+  }
+  function leave(){epoch++;clear();$("vacPhysical").checked=false;$("vacBody").hidden=true;}
+  function reset(){
+    leave();scope="";model=null;floor=[];$("vacPanel").hidden=true;
+    empty("vacSelect","vacRoom","vacDays","vacState");
+  }
+  function controls(){
+    const r=live,k=target().action,eligible=r?.ready&&r.actions.includes(k);
+    $("vacSetMode").disabled=!r?.ready||r.level<3||!val("vacMode");
+    $("vacClean").disabled=!eligible||r.level<3;
+    $("vacSim").disabled=!eligible;
+    $("vacUnlink").disabled=!(r?.level>=2)||k==="start";
+    $("vacRule").disabled=!eligible||!r.canArm||k==="start"||!(val("vacMode")||$("vacPhysical").checked);
+  }
+  for(const id of ["vacTarget","vacMode","vacPhysical"])$(id).onchange=controls;
+  function update(){
+    const r=live,enabled=k=>r.ready&&r.level>=3&&r.actions.includes(k);
+    text("vacState",r.ready?states[r.state]:"Keine aktuelle Verbindung");
+    text("vacVitals",["Stufe "+r.level,r.battery!=null?"Akku "+r.battery+" %":"Akku –",r.ready?"vor "+r.age+" s":"",locationName()].filter(Boolean).join(" · "));
+    text("vacNotice",[r.error,r.job,r.call?"Telefonat aktiv":"",r.dock==="error"?"Station prüfen":""].filter(Boolean).join(" · "));
+    const valid=t=>r.ready&&r.frame&&t.frame===r.frame;
+    const targets=[["start","Gesamte Wohnung"]];
+    for(const [name,v] of Object.entries(r.rooms||{}))targets.push(["room/"+name,name+(valid(v)&&v.name===r.segments[v.id]?"":" · prüfen")]);
+    for(const [name,v] of Object.entries(r.zones||{}))targets.push(["zone/"+name,"Zone · "+name+(valid(v)?"":" · prüfen")]);
+    options("vacTarget",targets);
+    options("vacSegment",Object.entries(r.segments||{}).map(([id,name])=>[id,name+" · "+id]));
+    for(const [id,k] of [["vacFan","fan"],["vacWater","water"],["vacMode","mode"]]){
+      const list=(r.choices?.[k]||[]).map(t=>[t,setting[t]]);
+      if(k==="mode")list.unshift(["","Wie eingestellt"]);
+      options(id,list);
+    }
+    text("vacSettings",Object.values(r.settings||{}).filter(Boolean).map(k=>setting[k]).join(" · "));
+    for(const button of $("vacBasic").querySelectorAll("button"))button.disabled=!enabled(button.dataset.vac);
+    $("vacSetFan").disabled=!enabled("fan");$("vacSetWater").disabled=!enabled("water");
+    $("vacPhysicalBox").hidden=!r.ready||r.actions.includes("mode");
+    if($("vacPhysicalBox").hidden)$("vacPhysical").checked=false;
+    controls();
+    $("vacDisarm").disabled=!r.rule;
+    $("vacLink").disabled=!r.ready||!r.frame||r.level<2||!r.actions.includes("room")||!floor.length;
+    $("vacArea").disabled=!r.ready||!r.frame||r.level<2||!r.actions.includes("zone");
+    text("vacCaption",r.map?"Weiß · Roboter    /    Orange · Station    /    Türkis · Fahrweg":"Keine aktuellen Kartendaten.");
+    text("vacRuleState",[r.rule||(r.canArm?"Automatik aus":"Automatik benötigt Stufe 4 und Regeln"),r.away==null?"Kein frisches Anwesenheitssignal":r.away?"Abwesend":"Anwesend",
+      r.rule?"Bestätigt abwesend "+r.awaySeconds+" / 120 s":"",r.last?"Letzter Autostart "+r.last:""].filter(Boolean).join(" · "));
+    text("vacParts",Object.entries(r.parts||{}).map(([k,value])=>k.replace(/^part:/,"").replace(/^dock:/,"Station · ")+" "+value+(typeof value==="number"?(r.percent?.includes(k)?" %":" s"):"")).join(" · ")||"Keine Wartungswerte gemeldet.");
+    $("vacLog").replaceChildren(...(r.events||[]).map(item=>element("p",new Date(item.stamp*1000).toLocaleString("de-DE")+" · "+item.text)));
+    draw();marker();
+  }
+  async function poll(){
+    if(!active()||reading||$("confirm").open)return;
+    const mark=epoch,id=dev();reading=true;
+    try{
+      const data=await sendAction("vacuum",{verb:"view",device:id});
+      if(mark!==epoch||data.project!==scope||!active()||id!==dev())return;
+      if(live?.frame&&live.frame!==data.frame)clear();
+      live=data;$("vacBody").hidden=!data.level;update();
+    }catch{if(mark===epoch){leave();text("vacState","Keine aktuellen Daten");}}
+    finally{reading=false;}
+  }
+  function enter(){if(active())poll();}
+  function select(){
+    leave();
+    const r=model?.devices.find(d=>d.device===dev());
+    $("vacCap").value=r?.cap??Math.min(2,model.level);
+    for(const opt of $("vacCap").options)opt.disabled=Number(opt.value)>model.level;
+    for(const id of ["vacLimit","vacForget","vacStop"])$(id).disabled=!r;
+    $("vacPair").disabled=model.level<2;
+    if(model.level<2)$("vacLimit").disabled=$("vacForget").disabled=true;
+    text("vacState",r?"Verbindung prüfen …":model.level<2?"Keine Freigabe zur Einrichtung":"Saugroboter einrichten");
+    enter();
+  }
+  function render(s){
+    const changed=scope!==s.project;
+    model=s.vacuum;scope=s.project;floor=s.nodes.rooms;
+    $("vacPanel").hidden=!model?.enabled;
+    if(!model?.enabled){leave();return;}
+    if(changed||!$("vacDays").childElementCount){
+      options("vacCap",["0 · Aus","1 · Lesen und simulieren","2 · Einrichten","3 · Einzeln bestätigen","4 · Abwesenheitsregel"].map((text,i)=>[i,text]));
+      $("vacFrom").value="09:00";$("vacTo").value="17:00";$("vacMinutes").value=60;
+      $("vacDays").replaceChildren(...["Mo","Di","Mi","Do","Fr","Sa","So"].map((name,i)=>{
+        const label=element("label",undefined,"toggle"),el=element("input");
+        el.type="checkbox";el.value=i;label.append(el,document.createTextNode(name));return label;
+      }));
+    }
+    options("vacRoom",floor.map(r=>[r.name,r.name]));
+    options("vacSelect",model.devices.map(r=>[r.device,r.device]));
+    $("vacPairBox").open=!model.devices.length;
+    select();
+  }
+  async function save(verb,params={}){
+    const result=await sendAction("vacuum",{verb,value:{device:dev(),...params}});
+    if(!result.token)return result.text;
+    $("stepUp").hidden=false;$("extraCode").value="";
+    let ok,code;
+    try{ok=await confirmAction(result.preview);code=val("extraCode");}
+    finally{$("stepUp").hidden=true;$("extraCode").value="";}
+    if(!ok||!panel.open){if(panel.open)await sendAction("discard");return "Verworfen.";}
+    const out=await sendAction("confirm",{token:result.token,code});
+    await reload();
+    if(verb==="pair"){$("vacId").value="";$("vacSelect").value=params.device;select();}
+    return out.text;
+  }
+  $("vacSelect").onchange=select;
+  $("vacStop").onclick=async()=>{
+    const project=scope,id=dev();
+    try{
+      const res=await (await api("desk",{action:"vacuumStop",project,device:id})).json();
+      if(scope===project&&dev()===id){text("deskMessage",res.text);enter();}
+    }catch{if(scope===project)text("deskMessage","STOP unbestätigt. Roboter am Gerät anhalten.");}
+  };
+  for(const b of $("vacBasic").querySelectorAll("button"))
+    b.onclick=()=>run(()=>save("command",{command:{action:b.dataset.vac}}));
+  bind("vacPair",()=>save("pair",{device:val("vacId").trim(),cap:Number(val("vacCap"))}));
+  bind("vacLimit",()=>save("limit",{cap:Number(val("vacCap"))}));
+  bind("vacForget",()=>save("forget"));
+  bind("vacLink",()=>save("link",{id:val("vacSegment"),name:val("vacRoom")}));
+  bind("vacArea",()=>save("area",{name:val("vacAreaName").trim(),box:box()}));
+  bind("vacUnlink",()=>save("unlink",{kind:target().action==="room"?"rooms":"zones",name:target().arg}));
+  bind("vacSim",()=>save("simulate",{command:target()}));
+  bind("vacClean",()=>save("command",{command:target()}));
+  bind("vacSetMode",()=>save("command",{command:{action:"mode",arg:val("vacMode")}}));
+  bind("vacSetFan",()=>save("command",{command:{action:"fan",arg:val("vacFan")}}));
+  bind("vacSetWater",()=>save("command",{command:{action:"water",arg:val("vacWater")}}));
+  bind("vacRule",()=>save("rule",{command:target(),physical:$("vacPhysical").checked,schedule:{start:num("vacFrom")/60000,end:num("vacTo")/60000,minutes:num("vacMinutes"),
+    days:[...$("vacDays").querySelectorAll("input:checked")].map(e=>Number(e.value))}}));
+  bind("vacDisarm",()=>save("disarm"));
+  document.addEventListener("visibilitychange",()=>document.hidden?leave():enter());
+  setInterval(poll,3000);
+  return {reset,render,leave,enter,marker};
+};

@@ -253,7 +253,8 @@ class Home:
 
     def state(self, p):
         visible = self.enabled and not self.d.front.remote and not self.d.initiative.private(p)
-        rooms = self.rooms(p) if visible else {}
+        floor = visible or self.d.vacuum.level(p) >= 1
+        rooms = self.rooms(p) if floor else {}
         rows = []
         now = time.monotonic()
         for r in self.devices(p) if visible else ():
@@ -313,6 +314,7 @@ class Home:
             )
         return dict(
             enabled=visible,
+            floor=floor,
             level=self.level(p),
             online=visible and self.online,
             usb=visible and Path(rpc.SOCKETS["usb"]).is_socket(),
@@ -401,16 +403,21 @@ class Home:
             except Exception:
                 continue
 
+    def floor_warning(self, p):
+        if self.d.vacuum.rows(p):
+            return "\nAlle Saugeraufträge und Regeln des Projekts enden. Raumsegment neu zuordnen."
+        return ""
+
     def validate(self, p, s, op, a):
         if (
             s.get("project") != p
             or s.get("private")
             or s.get("expiry", float("inf")) <= time.monotonic()
             or op not in NAMES
-            or not self.available(p)
         ):
             raise ValueError()
-        self.require(p, 2)
+        if op not in ("room", "dropRoom") or self.d.vacuum.level(p) < 2:
+            self.require(p, 2)
         rooms = self.rooms(p)
         if op == "probe":
             self.require(p, 2, None, "firmware")
@@ -433,12 +440,12 @@ class Home:
             for r in self.devices(p):
                 if r["room"] == room["name"]:
                     twin.position(r, room)
-            return c.dump(room) + "\nGeräte in diesem Raum werden pausiert."
+            return c.dump(room) + "\nGeräte in diesem Raum werden pausiert." + self.floor_warning(p)
         if op == "dropRoom":
             c.fields(a, ("name",))
             if a["name"] not in rooms or any(r["room"] == a["name"] for r in self.devices(p)):
                 raise ValueError()
-            return a["name"]
+            return a["name"] + self.floor_warning(p)
         dev = c.ident(a["device"])
         if dev in self.jobs or self.d.world.control.reserved(p, dev):
             raise ValueError("Geräteauftrag läuft")
@@ -615,6 +622,8 @@ class Home:
                 probe=dict(device=device, board=board),
             )
         with self.db:
+            if op in ("room", "dropRoom"):
+                self.d.vacuum.room_changed(p, a["name"])
             if op == "room":
                 room = twin.room(a)
                 for r in self.devices(p):

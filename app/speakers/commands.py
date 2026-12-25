@@ -51,6 +51,9 @@ def parse(text, previous=""):
         raise ValueError()
     clean = text.strip().rstrip(".?!")
     simple = re.sub(r"^bitte +", "", clean.casefold().replace(",", "").strip())
+    from ..valetudo.voice import parse as vacuum_intent
+    vacuum=vacuum_intent(simple)
+    if vacuum:return Intent("vacuum",3,"vacuum",*vacuum)
     from ..world.model import intent as world_intent
     world=world_intent(simple)
     if world and (world[0]!="where" or "hingelegt" in simple or "abgelegt" in simple):
@@ -191,6 +194,9 @@ async def dispatch(hub, ctx, text):
         answer=hub.front.desk.world.query(ctx.project,(intent.arg,intent.value),session,ctx)
         if session and intent.arg!="where":ctx.nav="world"
         return answer
+    if intent.name=="vacuum":
+        from ..valetudo.voice import handle
+        return await handle(hub,ctx,intent)
     if intent.name=="nodes":return await hub.front.desk.nodes.voice(ctx,intent)
     if intent.name=="nav":
         if ctx.previous or ctx.source!="browser" or "partner" not in ctx.rights:raise ValueError()

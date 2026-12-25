@@ -3,6 +3,13 @@ set -eu
 cd "$(dirname "$0")"
 umask 077
 action=${1:-help}
+with_vacuum=false
+export B1_VALETUDO_ENABLED=false
+case "$action" in
+  offline-valetudo) with_vacuum=true; action=offline ;;
+  offline|offline-devices|offline-cameras|offline-terminals|offline-devices-cameras|offline-cameras-terminals|offline-devices-terminals|offline-devices-cameras-terminals)
+    if test "${2:-}" = --valetudo; then with_vacuum=true; fi ;;
+esac
 with_nodes=false
 with_terminals=false
 export B1_TERMINALS_ENABLED=false
@@ -16,8 +23,8 @@ case "$action" in
   offline-devices-cameras) with_nodes=true; action=offline-cameras ;;
 esac
 case "$action" in
-  terminal-flash|world-install|terminals-install|terminals-off|nodes-scan|nodes-install|nodes-wifi|nodes-usb|nodes-detach|nodes-off|speakers-install|cameras-install|cameras-test|cameras-on|cameras-off|offline-cameras|install|setup|browser-test|configure|start|offline|stop|status|login|chat|ask|doctor|smoke|backup|restore|test|remote-on|remote-off|listener-on|listener-station|listener-off|offline-import|cpu-check|web-check|memory-check|work-check|vision-check|github-on|github-off|links-on|links-off|host|web-reload) ;;
-  *) echo "B1-Home: ./b1 install | setup | configure | start | offline | stop | status | terminal-flash PORT PAKET | world-install | terminals-install | terminals-off | offline-terminals | offline-cameras-terminals | offline-devices-terminals | offline-devices-cameras-terminals | nodes-scan | nodes-install | nodes-wifi | offline-devices | offline-devices-cameras | nodes-usb /dev/ttyUSB0 | nodes-detach | nodes-off | login | chat | ask 'Frage' | doctor | smoke | cpu-check | web-check | memory-check | work-check | vision-check | github-on | github-off | links-on | links-off | host ID | web-reload | speakers-install | cameras-install | cameras-test | cameras-on | cameras-off | offline-cameras | backup | restore ID | test | browser-test | offline-import | remote-on | remote-off | listener-on | listener-station | listener-off"; exit 0 ;;
+  valetudo-install|valetudo-test|valetudo-add|valetudo-signal|valetudo-remove|valetudo-off|terminal-flash|world-install|terminals-install|terminals-off|nodes-scan|nodes-install|nodes-wifi|nodes-usb|nodes-detach|nodes-off|speakers-install|cameras-install|cameras-test|cameras-on|cameras-off|offline-cameras|install|setup|browser-test|configure|start|offline|stop|status|login|chat|ask|doctor|smoke|backup|restore|test|remote-on|remote-off|listener-on|listener-station|listener-off|offline-import|cpu-check|web-check|memory-check|work-check|vision-check|github-on|github-off|links-on|links-off|host|web-reload) ;;
+  *) echo "B1-Home: ./b1 install | setup | valetudo-install | valetudo-add KENNUNG | valetudo-remove KENNUNG | valetudo-signal KENNUNG | valetudo-test | offline-valetudo | offline-devices --valetudo | valetudo-off | configure | start | offline | stop | status | terminal-flash PORT PAKET | world-install | terminals-install | terminals-off | offline-terminals | offline-cameras-terminals | offline-devices-terminals | offline-devices-cameras-terminals | nodes-scan | nodes-install | nodes-wifi | offline-devices | offline-devices-cameras | nodes-usb /dev/ttyUSB0 | nodes-detach | nodes-off | login | chat | ask 'Frage' | doctor | smoke | cpu-check | web-check | memory-check | work-check | vision-check | github-on | github-off | links-on | links-off | host ID | web-reload | speakers-install | cameras-install | cameras-test | cameras-on | cameras-off | offline-cameras | backup | restore ID | test | browser-test | offline-import | remote-on | remote-off | listener-on | listener-station | listener-off"; exit 0 ;;
 esac
 export B1_UID="$(id -u)" B1_GID="$(id -g)"
 export B1_ENDPOINT_MODE=local B1_ALLOW_REMOTE=false
@@ -45,6 +52,9 @@ fi
 mkdir -p .local/demand .local/meter .local/workspace .local/studio .local/forge .local/connect .local/lab .local/encoder .local/socket .local/keys .local/state .local/assets .local/progress .local/reports .local/backups .local/import .local/strata
 chmod 700 .local/demand .local/meter .local/workspace .local/studio .local/forge .local/connect .local .local/keys .local/lab .local/encoder .local/state
 chmod 755 .local/progress .local/import
+test ! -L .local/vacuum
+mkdir -p .local/vacuum
+chmod 700 .local/vacuum
 test ! -L .local/stations70
 mkdir -p .local/stations70 .local/iot .local/forge65 .local/usb65
 chmod 700 .local/stations70 .local/iot .local/forge65 .local/usb65
@@ -64,7 +74,7 @@ if ! test -s .local/vault/master; then
     fi
   done
   if test "$sealed" = 1 || test -f .local/vault/initialized || test -n "$(find .local/backups -name secrets.sqlite -print -quit)"; then
-    case "$action" in stop|terminals-off|nodes-off|nodes-detach|cameras-off|remote-off|github-off|links-off|status) ;; *) echo "Tresorschlüssel .local/vault/master aus separater Sicherung wiederherstellen." >&2; exit 1 ;; esac
+    case "$action" in stop|valetudo-off|terminals-off|nodes-off|nodes-detach|cameras-off|remote-off|github-off|links-off|status) ;; *) echo "Tresorschlüssel .local/vault/master aus separater Sicherung wiederherstellen." >&2; exit 1 ;; esac
   else
     od -An -N32 -tx1 /dev/urandom | tr -d ' \n' > ".local/vault/master.$$"
     test "$(wc -c < ".local/vault/master.$$")" -eq 64
@@ -156,8 +166,9 @@ if test "$B1_VISION_ENABLED" != true; then export B1_VISION_CAMERA=false; fi
 export B1_CAMERAS_ENABLED=false B1_CAMERA_HASH="" B1_CAMERA_LINK_HASH=""
 . ./deploy/cameras.sh
 . ./deploy/nodes.sh
+. ./deploy/valetudo.sh
 case "$action" in
-  start|stop|restore|remote-on|install|offline-import|offline|offline-cameras|remote-off|web-reload) terminal_down; node_down ;;
+  start|stop|restore|remote-on|install|offline-import|offline|offline-cameras|remote-off|web-reload) terminal_down; node_down; vacuum_down ;;
 esac
 case "$action" in
   start|offline-cameras|install)
@@ -433,6 +444,26 @@ case "$action" in
   world-install) compose build web studio ;;
   terminals-install) compose build web studio; terminal_compose build gateway ;;
   terminals-off) terminal_down ;;
+  valetudo-install)
+    compose build web
+    vacuum_compose build vacuum ;;
+  valetudo-add)
+    test "$#" -eq 2 && test -t 0 && test -t 1 || { echo "Lokal ./b1 valetudo-add KENNUNG aufrufen." >&2; exit 1; }
+    vacuum_dirs
+    vacuum_compose --profile setup run --rm --no-deps --pull never provision app.valetudo.gateway add "$2" ;;
+  valetudo-remove)
+    test "$#" -eq 2 && test -t 0 && test -t 1 && test ! -f .local/valetudo.active || {
+      echo "Erst die Bindung in JARVIS löschen und ./b1 valetudo-off aufrufen. Lokal ./b1 valetudo-remove KENNUNG verwenden." >&2; exit 1; }
+    vacuum_dirs
+    vacuum_compose --profile setup run --rm --no-deps --pull never provision app.valetudo.gateway remove "$2" ;;
+  valetudo-signal)
+    test "$#" -eq 2 && test -f .local/valetudo.active || { echo "Nur mit aktivem Valetudo-Dienst und einer Kennung." >&2; exit 1; }
+    node_address
+    vacuum_compose exec -T vacuum python -m app.valetudo.presence "$2" ;;
+  valetudo-test)
+    docker run --rm --pull never --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
+      --tmpfs /tmp:mode=1777,noexec,nosuid,nodev,size=32m b1-home-valetudo:1 checks.valetudo_mqtt ;;
+  valetudo-off) vacuum_down ;;
   nodes-scan) node_scan ;;
   nodes-install)
     compose build web
@@ -467,6 +498,7 @@ case "$action" in
     # Stop optional egress before starting any local workers, including after a prior remote session.
     B1_REMOTE_URL=https://disabled.invalid/v1 docker compose -p b1-home -f compose.yaml -f stack.yaml -f remote.yaml --profile '*' stop adapter forge connect research
     if test "$with_nodes" = true; then node_start; fi
+    if test "$with_vacuum" = true; then vacuum_start; fi
     if test "$with_terminals" = true; then terminal_start; fi
     start_all ;;
   start) start_all ;;
