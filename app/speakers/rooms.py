@@ -159,14 +159,14 @@ def respond(ctx, action, arg):
             (
                 (stamp, v.grant.room, text)
                 for v in rows
-                for stamp, kind, text in v.events
+                for stamp, kind, text in v.events_for(rows)
                 if kind in {"unusual", "link"}
             ),
             reverse=True,
         )
         return (
             ". ".join(
-                f"{dialog.safe(room, 48)} vor {int(now - t)} Sekunden. {text}"
+                f"{dialog.safe(room, 48)} vor {int(now - t)} Sekunden. {dialog.safe(text, 100)}"
                 for t, room, text in events[:2]
             )
             or "Keine aktuellen Raumhinweise."

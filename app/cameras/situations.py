@@ -159,7 +159,8 @@ class Observation:
                     ]
                     if len(exits) == 1:
                         previous = exits[0]
-                        self.event(now, "link", "Möglicher Wechsel aus " + previous.grant.room)
+                        # Resolve the source only when both leases are still visible to the reader.
+                        self.event(now, "link", previous.key)
                         previous.last_exit = None
             elif not count and old:
                 self.occupied = None
@@ -195,7 +196,20 @@ class Observation:
             return changed
         return []
 
-    def view(self, now):
+    def events_for(self, visible):
+        origins = {
+            v.key: v.grant.room
+            for v in visible
+            if "link" in v.flags and v.grant.scope == self.grant.scope
+        }
+        for stamp, kind, value in reversed(self.events):
+            if kind == "link":
+                if value not in origins:
+                    continue
+                value = "Möglicher Wechsel aus " + origins[value]
+            yield stamp, kind, value
+
+    def view(self, now, visible=()):
         self.expire(now)
         g = self.grant
         span = self.frames[-1] - self.frames[0] if self.frames else 0
@@ -215,7 +229,7 @@ class Observation:
                 dict(label=k, seconds=int(now - t), position=pos, score=score, number=n)
                 for k, (t, pos, score, n) in sorted(self.sightings.items(), key=lambda x: -x[1][0])
             ],
-            events=[dict(seconds=int(now - t), kind=k, text=s) for t, k, s in reversed(self.events)],
+            events=[dict(seconds=int(now - t), kind=k, text=s) for t, k, s in self.events_for(visible)],
         )
 
     def single_person(self):

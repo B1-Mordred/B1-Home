@@ -125,7 +125,7 @@ class Hub:
                 rows = situations.visible(self, scope)
                 return web.json_response(
                     dict(
-                        rooms=[s.view(now) for s in rows],
+                        rooms=[s.view(now, rows) for s in rows],
                         training=self.pairing.status(scope),
                         faces=list(self.pairing.profiles(scope.project)),
                     )

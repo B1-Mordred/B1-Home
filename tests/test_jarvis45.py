@@ -86,7 +86,10 @@ class Observations(unittest.TestCase):
             second.update([], t, 12)
         for t in (11, 12):
             second.update([item()], t, 12, (first, second))
-        self.assertIn("Möglicher Wechsel aus Küche", str(second.events))
+        current = second.view(12, [first, second])
+        self.assertIn("Möglicher Wechsel aus Küche", str(current))
+        self.assertNotIn(first.key, str(current))
+        self.assertNotIn("Wechsel", str(second.view(12, [second, feed("Küche")])))
         self.assertIsNone(first.last_exit)
 
     def test_sightings_include_position_without_person_or_unstable_objects(self):
@@ -254,6 +257,36 @@ class LocalRooms(base.Rig, unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.h.dialog.history)
         self.assertFalse(self.up.requests)
         self.assertFalse(self.h.pending or self.h.timers)
+
+    async def test_room_change_requires_both_live_grants_and_both_profile_permissions(self):
+        self.enroll()
+        self.h.vault.enroll(
+            P,
+            profiles.details(
+                dict(
+                    base.fields(),
+                    name="Andere",
+                    sources={"cam/buero": 3},
+                    rights={"cam/buero": ["scene"]},
+                )
+            ),
+            base.references(2),
+        )
+        await self.arm()
+        a = self.stream()
+        b = self.stream("buero", "Arbeitszimmer")
+        now = time.monotonic()
+        for offset in range(8):
+            a.scene.update([item()] if offset < 3 else [], now - 7 + offset, 12)
+            b.scene.update([item()] if offset >= 6 else [], now - 7 + offset, 12, [a.scene])
+        self.assertIn("Wechsel aus Diele", await self.say(b, "Gibt es Raumhinweise?"))
+        self.proof = base.measure(2)
+        self.assertEqual(await self.say(b, "Was ist passiert?"), "Keine aktuellen Raumhinweise.")
+        self.assertIn("Wechsel aus Diele", str(await (await self.call("situations")).json()))
+        a.revoked = True
+        self.proof = base.measure()
+        self.assertEqual(await self.say(b, "Was war ungewöhnlich?"), "Keine aktuellen Raumhinweise.")
+        self.assertNotIn("Wechsel", str(await (await self.call("situations")).json()))
 
     async def test_personal_location_notes_are_distinct_from_detections_and_expire(self):
         self.enroll()
