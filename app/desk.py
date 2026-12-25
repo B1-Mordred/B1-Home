@@ -13,6 +13,7 @@ from .delegation import Board
 from .partner import Lab
 from .nodes.home import Home
 from .valetudo.control import Vacuums
+from .valetudo.geometry import SurveyError
 from .world import World
 from .life import Life
 import time
@@ -670,6 +671,8 @@ class Desk:
             return self.life.commit(p,s,a,data)
         if action=="world":
             return await self.world.commit(p,s,a,data)
+        if action=="survey":
+            return await self.vacuum.survey.commit(p,s,a,data)
         if action=="vacuum":
             return await self.vacuum.commit(p,s,a,data)
         if action=="nodes":
@@ -795,6 +798,8 @@ class Desk:
             return await self.life.request(p,s,a)
         if op=="world":
             return await self.world.request(p,s,a)
+        if op=="survey":
+            return await self.vacuum.survey.request(p,s,a)
         if op=="vacuum":
             return await self.vacuum.request(p,s,a)
         if op=="nodes":
@@ -971,7 +976,11 @@ class Desk:
             self.issuing.add(p)
         try:
             return web.json_response(await self.dispatch(p,s,data))
+        except SurveyError as error:
+            return fail(422,str(error))
         except ERRORS:
+            if data.get("action")=="survey" or pending and pending[3]=="survey":
+                return fail(422,"Vermessung · Eingaben, Anmeldecode, Freigaben und Datenstand prüfen. Vergleich neu laden.")
             if data.get("action")=="life" or pending and pending[3]=="life":
                 return fail(422,"Persönliche Autonomie · Eingaben, Anmeldecode, Projektfreigaben und Datenstand prüfen.")
             if data.get("action")=="world" or pending and pending[3]=="world":

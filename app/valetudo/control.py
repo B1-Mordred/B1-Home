@@ -11,6 +11,7 @@ from .. import authority, knowledge
 from ..nodes import catalog as c
 from ..nodes import rpc, twin
 from . import protocol as v
+from .survey import Surveys
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS vacuums(project TEXT, device TEXT PRIMARY KEY, body TEXT);
@@ -65,6 +66,7 @@ class Vacuums:
     def __init__(self, d):
         self.d, self.db = d, d.db
         self.db.executescript(SCHEMA)
+        self.survey = Surveys(self)
         self.enabled = os.getenv("B1_VALETUDO_ENABLED") == "true" and not d.front.remote
         self.call = rpc.call
         self.jobs = {}
@@ -182,6 +184,7 @@ class Vacuums:
     def cancel(self, r, why, force=False):
         """Synchronous revocation precedes any suspension point, including MQTT I/O."""
         dev, p = r["device"], r["project"]
+        self.survey.stop(r)
         active = self.jobs.pop(dev, None) or dev in self.pending
         self.arms.pop(dev, None)
         self.away.pop(dev, None)
@@ -216,7 +219,7 @@ class Vacuums:
 
     def erase(self, p):
         self.abort(p)
-        for t in ("vacuums", "vacuum_events"):
+        for t in ("vacuums", "vacuum_events", "vacuum_surveys"):
             self.db.execute(f"DELETE FROM {t} WHERE project=?", (p,))
 
     async def inspect(self, p, s, dev, include_map=True):
@@ -241,7 +244,8 @@ class Vacuums:
         self.check(p, s)
         if not self.current(r) or not self.level(p, r):
             raise ValueError()
-        for key in ("basis", "seq", "connection", "continuity"):
+        data["survey"] = self.survey.state(r, view)
+        for key in ("basis", "seq", "connection", "continuity", "surveyRun", "surveyRooms"):
             view.pop(key, None)
         events = [
             {"stamp": t, "text": m}
@@ -469,6 +473,7 @@ class Vacuums:
                 if self.cancel(r, TITLES[op]):
                     self.spawn(self.safe_stop(r))
                 if op == "forget":
+                    self.survey.forget(r)
                     self.db.execute("DELETE FROM vacuums WHERE device=? AND project=?", (dev, p))
                 elif op == "limit":
                     r["cap"] = plan["cap"]
@@ -707,6 +712,8 @@ class Vacuums:
             if job:
                 await self.monitor(r, view, job, now)
                 return
+            if dev in self.survey.active:
+                self.spawn(self.survey.observe(r, view))
             if not arm:
                 return
             if (
@@ -749,6 +756,8 @@ class Vacuums:
         except Exception:  # noqa: BLE001 - any monitoring failure must revoke the running job
             self.away.pop(dev, None)
             self.observed.pop(dev, None)
+            if self.current(r):
+                self.survey.stop(r)
             if self.current(r) and self.jobs.get(dev) is job and (dev in self.jobs or dev in self.arms):
                 with self.db:
                     stop = self.cancel(r, "Freigabe, Zeitfenster oder Rückmeldung verloren · Automatik aus")
@@ -768,6 +777,7 @@ class Vacuums:
 
     async def shutdown(self):
         self.closing = True
+        self.survey.active.clear()
         if self.enabled:
             with self.db:
                 for p in {

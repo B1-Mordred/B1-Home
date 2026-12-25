@@ -1,18 +1,22 @@
 """Full local Valetudo consent flow in Chromium. Real web, simulated robot."""
 
+import asyncio
 import os
 import sys
 import unittest
 from pathlib import Path
+from zipfile import ZipFile
 
 from playwright.async_api import async_playwright
 
 sys.path[:0] = [str(Path(__file__).resolve().parents[1] / f) for f in (".", "tests", "checks")]
 import initiative_browser as baseline
 import test_integration as integration
+from test_survey import grid
 from test_valetudo import Sim
 
 from app import authority
+from app.valetudo import protocol as v
 
 
 class Browser(baseline.Browser):
@@ -22,6 +26,7 @@ class Browser(baseline.Browser):
         desk = self.front.desk
         desk.vacuum.enabled = True
         sim = Sim()
+        sim.feed.ingest(v.MAP, grid())
         desk.vacuum.call = sim.call
         desk.set_policy("Allgemein", 4, dict.fromkeys(authority.TOOLS, 4))
         key = integration.secret("login")
@@ -85,6 +90,30 @@ class Browser(baseline.Browser):
                     await page.click("#vacStop")
                     await page.wait_for_selector('#deskMessage:has-text("STOP gesendet")')
                     self.assertEqual(sim.sent[-1][1], "STOP")
+                    sent = list(sim.sent)
+                    await page.click("#surveyPanel > summary")
+                    await page.click("#surveyReport")
+                    await page.wait_for_selector('#surveyMeta:has-text("Live-Vorschau")')
+                    self.assertTrue(await page.is_disabled("#surveyRows input"))
+                    await page.click("#surveyStart")
+                    await confirm("Messreihe beginnen")
+                    await page.wait_for_selector('#surveyStatus:has-text("Erfassung aktiv")')
+                    for _ in range(2):
+                        sim.feed.ingest(v.STATUS, b"cleaning")
+                        sim.feed.ingest(v.MAP, grid())
+                        sim.feed.ingest(v.STATUS, b"docked")
+                        sim.feed.ingest(v.MAP, grid())
+                        await desk.vacuum.tick(desk.vacuum.rows("Allgemein")[0])
+                        await asyncio.gather(*tuple(desk.vacuum.tasks))
+                    await page.wait_for_selector('#surveyStatus:has-text("2 Fahrten")')
+                    await page.click("#surveySetup summary")
+                    for i, (axis, cm) in enumerate([("width", "320"), ("depth", "220")]):
+                        await page.select_option(f"#surveyRef{i}", axis + "/Wohnzimmer")
+                        await page.fill(f"#surveyCm{i}", cm)
+                    await page.click("#surveyReport")
+                    await page.wait_for_selector('#surveyMeta:has-text("Restabweichung")')
+                    self.assertEqual(await page.locator("#surveyMap rect").count(), 2)
+                    self.assertFalse(await page.is_checked("#surveyRows input"))
                     await page.set_viewport_size({"width": 390, "height": 844})
                     await page.wait_for_timeout(300)
                     self.assertTrue(
@@ -92,7 +121,21 @@ class Browser(baseline.Browser):
                             "() => nodeWorkspace.scrollWidth <= nodeWorkspace.clientWidth+2"
                         )
                     )
+                    await page.check("#surveyRows input")
+                    await page.click("#surveyApply")
+                    await confirm("320 × 220")
+                    await page.wait_for_selector("#surveyUndo:enabled")
+                    await page.click("#surveyPanel > details > summary")
+                    async with page.expect_download() as grab:
+                        await page.click("#surveyExport")
+                        await confirm("Sweet Home 3D")
+                    download = await grab.value
+                    self.assertEqual(download.suggested_filename, "B1-Grundriss.sh3d")
+                    with ZipFile(await download.path()) as archive:
+                        self.assertIn(b'x="320"', archive.read("Home.xml"))
+                    self.assertEqual(sim.sent, sent)
                     await page.click("#deskClose")
+                    self.assertEqual(await page.text_content("#surveyStatus"), "")
                     self.assertEqual(await page.text_content("#vacVitals"), "")
                     self.assertFalse(errors or external, (errors, external))
                 except Exception:

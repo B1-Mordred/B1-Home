@@ -146,9 +146,20 @@ async def main():
             g.leases["flur"] = (send["run"], time.monotonic() - 1, True)
             await wait(lambda: len(received) > 1)
             assert received[1:] == [("flur", root_topic + v.BASIC + "/set", b"STOP", False)]
+            # Only a fresh segment seen while cleaning, followed by docking and a new map, qualifies.
+            measurement = zlib.compress(json.dumps(geo).encode())
+            robot.publish(root_topic + v.MAP, measurement)
+            robot.publish(root_topic + v.STATUS, "docked")
+            await wait(lambda: g.feeds["flur"].view()["state"] == "docked")
+            assert not (await rpc.call("vacuum", "view", **auth))["surveyRun"]
+            robot.publish(root_topic + v.MAP, measurement)
+            await wait(lambda: g.feeds["flur"].view()["surveyRun"])
+            measured = await rpc.call("vacuum", "view", **auth)
+            assert measured["surveyRooms"] == ["19"]
             robot.publish(root_topic + "$state", "lost", retain=True)
             await wait(lambda: not g.feeds["flur"].online)
             assert not g.feeds["flur"].view()["ready"]
+            assert not g.feeds["flur"].view()["surveyRun"]
             print("Valetudo · TLS, ACL, Karte, Raum, Präsenz, Wiederholungsschutz und Notstopp OK")
         finally:
             for client in clients:

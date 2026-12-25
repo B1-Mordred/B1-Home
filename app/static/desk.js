@@ -176,7 +176,7 @@
   Object.assign(toolNames,{journey:"Persönliche Autonomie",habits:"Profil und Gewohnheiten",repairs:"Sensor-Selbsttest",household:"Haushalt",roomnet:"Raumdaten am Terminal"});
   const life=window.lifeUI({panel,sendAction,confirmAction,action,bind,options,block,val,empty,show,levels,run});
   const world=window.worldUI({panel,sendAction,confirmAction,action,bind,options,block,val,empty,show,levels,run});
-  const vacuum=window.vacuumUI({panel,sendAction,confirmAction,bind,options,reload,val,empty,run});
+  const vacuum=window.vacuumUI({panel,sendAction,confirmAction,bind,options,reload,val,empty,run,download});
   const nodes=window.nodeUI({panel,vacuum,sendAction,confirmAction,action,bind,options,block,reload,val,empty,levels,run});
   const partner=window.partnerUI({panel,sendAction,confirmAction,action,bind,options,block,reload,val,empty,show,levels,run,load:rows=>extra.loadSteps(rows)});
   const measures=window.dimensionUI({sendAction,show,download});

@@ -232,6 +232,7 @@ class Feed:
 
     def reset(self):
         self.online = False
+        self.reset_survey()
         self.connection = secrets.token_hex(16)
         self.percent = set()
         self.ticket = secrets.token_hex(16)
@@ -241,6 +242,10 @@ class Feed:
         self.sequence = 0
         self.signal = None
         self.continuity = secrets.token_hex(16)
+
+    def reset_survey(self):
+        self.cleaning = self.completed = None
+        self.visited = set()
 
     def put(self, key, value):
         self.sequence += 1
@@ -272,7 +277,15 @@ class Feed:
         if retained:
             return
         if path == MAP:
-            self.put("map", map_view(raw))
+            geo = map_view(raw)
+            old = self.values.get("map")
+            if old and old[1]["frame"] != geo["frame"]:
+                self.reset_survey()
+            if self.cleaning and geo["current"]:
+                stamp, state, _ = self.values["state"]
+                if state == "cleaning" and time.monotonic() - stamp <= FRESH:
+                    self.visited.add(geo["current"])
+            self.put("map", geo)
             return
         if len(raw) > 8192:
             raise ValueError()
@@ -292,7 +305,20 @@ class Feed:
         elif path == STATUS:
             if value not in STATES:
                 raise ValueError()
+            # Count a cleaning cycle once, never an MQTT refresh, reconnect or retained status.
+            previous = self.values.get("state")
+            if (
+                previous is None or time.monotonic() - previous[0] > FRESH
+                or value in ("error", "manual_control") or self.completed and value != "docked"
+            ):
+                self.reset_survey()
+            if value == "cleaning" and self.cleaning is None:
+                self.cleaning = secrets.token_hex(16)
+                self.completed = None
             self.put("state", value)
+            if value == "docked" and self.cleaning:
+                self.completed = (self.cleaning, self.sequence)
+                self.cleaning = None
         elif path == BATTERY:
             self.put("battery", integer(json.loads(value)))
         elif path == DOCK:
@@ -338,6 +364,8 @@ class Feed:
         )
         geo = fresh.get("map")
         available = self.online and status is not None
+        finished = (self.completed and status == "docked" and geo and self.visited
+                    and self.values["map"][2] > self.completed[1])
         actions = [
             k
             for k, v in COMMANDS.items()
@@ -346,6 +374,8 @@ class Feed:
         result = {
             "ready": available,
             "connection": self.connection,
+            "surveyRun": self.completed[0] if finished else None,
+            "surveyRooms": sorted(self.visited) if finished else [],
             "continuity": self.continuity,
             "percent": sorted(self.percent),
             "state": status,

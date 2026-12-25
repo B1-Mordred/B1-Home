@@ -36,6 +36,10 @@ Die lokale Valetudo-Oberfläche öffnen und MQTT einrichten. Für das Beispiel g
 
 Warten, bis der Roboter seinen Status und seine Karte erneut sendet. Veraltete Werte aus dem MQTT-Speicher reichen zum Start nicht. Bei fehlender Verbindung Kennung, Präfix, Uhrzeit, Zertifikatskette und B1-Adresse prüfen. Niemals den Kontoschlüssel, den privaten Serverschlüssel oder den Melderzugang auf dem Roboter hinterlegen.
 
+## Wohnungsvermessung
+
+Unter **Projekte → Geräte → Wohnung vermessen** kannst du zugeordnete Räume über mehrere Fahrten vermessen, mit manuellen Referenzstrecken kalibrieren und mit dem Grundriss vergleichen. Jede Übernahme und der lokale Sweet-Home-3D-Export erfordern deine Bestätigung. Siehe [Messablauf, Grenzen und Rücknahme](VERMESSUNG.md).
+
 ## Erste Reinigung unter Aufsicht
 
 1. **Projekte → Geräte → Roboter und Freigabe** öffnen. Die Kennung `sauger` zunächst auf Stufe 2 an genau ein Projekt binden. Vorschau mit dem lokalen B1-Anmeldecode bestätigen. MQTT-Passwörter gehören ausschließlich in die jeweiligen Clients.
@@ -44,7 +48,7 @@ Warten, bis der Roboter seinen Status und seine Karte erneut sendet. Veraltete W
 4. Ein einzelnes Ziel wählen und **Simulieren**. Die Vorschau löst keine Bewegung aus. Erst danach die benötigten Grenzen auf 3 setzen. Mit **Reinigung prüfen** Ziel und Betriebsart bestätigen. **Alles starten / Weiter** verwendet das Gesamtprogramm bzw. setzt den pausierten Auftrag fort.
 5. Statusänderung am Gerät beobachten. **Stopp** beendet die JARVIS-Freigabe sofort und fordert den Roboter zum Anhalten auf. Bei ausbleibender Rückmeldung direkt am Roboter stoppen. Eine Netzwerkverbindung kann keinen physischen Not-Aus garantieren.
 
-Bei einem Wechsel von Karte, Etage oder Raumaufteilung alle Zuordnungen neu prüfen. B1 vergleicht Kartengröße, Raster, verfügbare Kartenkennungen, Segment-IDs und bei Räumen auch den Segmentnamen. Manche Modelle melden keine stabile Kartenkennung. Zwei gleich strukturierte Karten können dann ununterscheidbar sein. Bei solchen Geräten nur eine feste Karte für die Automatik nutzen. Nach Änderungen des B1-Grundrisses enden die Projektaufträge und das betroffene Segment muss neu zugeordnet werden.
+Bei einem Wechsel von Karte, Etage oder Raumaufteilung alle Zuordnungen neu prüfen. B1 vergleicht Kartengröße, Raster, verfügbare Kartenkennungen, Segment-IDs und bei Räumen auch den Segmentnamen. Manche Modelle melden keine stabile Kartenkennung. Zwei gleich strukturierte Karten können dann ununterscheidbar sein. Bei solchen Geräten nur eine feste Karte für die Automatik nutzen. Nach manuellen Änderungen des B1-Grundrisses enden die Projektaufträge und das betroffene Segment muss neu zugeordnet werden.
 
 ## Rechte und Bedienung
 
@@ -85,7 +89,7 @@ Ein Telefonat pausiert eine bestätigte manuelle Reinigung. Bei einer automatisc
 ## Daten, Ausfälle und Abnahme
 
 - B1 betreibt einen separaten Mosquitto mit TLS und individuellen Zugriffslisten. Das Websystem besitzt nur den lokalen Unix-Socket. Nur der Gateway-Prozess kann fest definierte Befehle ohne Retain senden. Ein Roboter kann weder den Melder noch ein anderes Gerät ansprechen. Keine freien MQTT-Themen, Shellbefehle, externen URLs oder Firmwareeingriffe über die Oberfläche.
-- Die Live-Karte bleibt im Arbeitsspeicher. Raum- und Zonenzuordnungen, Gerätegrenzen und die letzten 80 Ereignisse pro Projekt liegen im lokalen Projektspeicher. Hinweise zu Fehlern, niedrigem Akku und fälliger Wartung erscheinen zusätzlich in der JARVIS-Ablage. B1 setzt keine Wartungszähler zurück.
+- Die Live-Karte bleibt im Arbeitsspeicher. Bei freigegebener Vermessung bleiben bis zu zwölf abgeleitete Auswertungen je Roboter lokal gespeichert. Raum- und Zonenzuordnungen, Gerätegrenzen und die letzten 80 Ereignisse pro Projekt liegen im lokalen Projektspeicher. Hinweise zu Fehlern, niedrigem Akku und fälliger Wartung erscheinen zusätzlich in der JARVIS-Ablage. B1 setzt keine Wartungszähler zurück.
 - Statuswerte gelten höchstens 75 Sekunden. Manuelle Starts benötigen mindestens 20 % Akku. Bleibt die erwartete Rückmeldung länger als 45 Sekunden aus, beendet JARVIS den Auftrag ohne erneuten Start. Der Gateway überwacht aktive Reinigungen unabhängig vom Webprozess und versucht bei fehlender Erneuerung nach 12 Sekunden einen Stopp. Bei Stromausfall, Funkverlust oder nicht reagierendem Gerät kann der Roboter weiterfahren.
 - Verschlüsselte Gerätezugänge unter `.local/valetudo/accounts`, Brokerzertifikate unter `.local/valetudo/broker` und den Schlüssel unter `.local/valetudo/keys` separat geschützt sichern. Den Schlüssel getrennt vom Kontobestand aufbewahren. Die normale Projektsicherung ersetzt diese Sicherungen nicht. Die CA ist an die B1-Adresse gebunden.
 - Zur Entfernung zuerst **Stopp**, danach **Bindung löschen**, `./b1 valetudo-off` und `./b1 valetudo-remove sauger`. Das entfernt beide Brokerzugänge. Für einen Passwortwechsel anschließend neu anlegen und neu binden.

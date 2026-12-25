@@ -409,6 +409,16 @@ class Home:
             except Exception:
                 continue
 
+    def store_room(self, p, room):
+        """Share the same actuator and presence invalidation for edits and survey approvals."""
+        for r in self.devices(p):
+            if r["room"] == room["name"]:
+                self.pause(r, "Raum geändert")
+        self.presence.pop((p, room["name"]), None)
+        self.db.execute(
+            "INSERT OR REPLACE INTO node_rooms VALUES(?,?,?)", (p, room["name"], c.dump(room))
+        )
+
     def floor_warning(self, p):
         if self.d.vacuum.rows(p):
             return "\nAlle Saugeraufträge und Regeln des Projekts enden. Raumsegment neu zuordnen."
@@ -635,14 +645,7 @@ class Home:
             if op in ("room", "dropRoom"):
                 self.d.vacuum.room_changed(p, a["name"])
             if op == "room":
-                room = twin.room(a)
-                for r in self.devices(p):
-                    if r["room"] == room["name"]:
-                        self.pause(r, "Raum geändert")
-                self.presence.pop((p, room["name"]), None)
-                self.db.execute(
-                    "INSERT OR REPLACE INTO node_rooms VALUES(?,?,?)", (p, room["name"], c.dump(room))
-                )
+                self.store_room(p, twin.room(a))
             elif op == "dropRoom":
                 self.presence.pop((p, a["name"]), None)
                 self.db.execute("DELETE FROM node_rooms WHERE project=? AND name=?", (p, a["name"]))

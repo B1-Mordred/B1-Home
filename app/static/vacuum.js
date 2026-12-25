@@ -1,11 +1,12 @@
 "use strict";
-window.vacuumUI=({panel,sendAction,confirmAction,bind,options,reload,val,empty,run})=>{
+window.vacuumUI=({panel,sendAction,confirmAction,bind,options,reload,val,empty,run,download})=>{
   const canvas=$("vacMap"),ctx=canvas.getContext("2d");
   let scope="",model=null,floor=[],epoch=0,live=null,origin=null,first=null,reading=false;
   const setting={vacuum:"Saugen",mop:"Wischen",vacuum_and_mop:"Saugen und Wischen",vacuum_then_mop:"Erst saugen, dann wischen",
     min:"Minimal",low:"Niedrig",medium:"Mittel",high:"Hoch",turbo:"Turbo",max:"Maximal",off:"Aus"};
   const states={docked:"An der Station",idle:"Bereit",cleaning:"Reinigung läuft",paused:"Pausiert",error:"Störung",returning:"Rückfahrt",manual_control:"Manuelle Fahrt",moving:"Unterwegs"};
   const dev=()=>val("vacSelect"),num=id=>$(id).valueAsNumber;
+  const survey=window.surveyUI({bind,options,val,sendAction,save,dev,empty});
   const box=()=>["vacX","vacY","vacX2","vacY2"].map(num);
   const target=()=>{const t=val("vacTarget");return {action:t.split("/")[0],arg:t.split("/")[1],mode:val("vacMode")||null};};
   const text=(id,value)=>$(id).textContent=value;
@@ -80,7 +81,7 @@ window.vacuumUI=({panel,sendAction,confirmAction,bind,options,reload,val,empty,r
   };
   for(const id of ["vacX","vacY","vacX2","vacY2","vacSegment"])$(id).oninput=draw;
   function clear(){
-    live=first=null;
+    live=first=null;survey.clear();
     empty("vacCaption","vacVitals","vacNotice","vacRuleState","vacSettings","vacParts","vacLog","vacSegment","vacTarget","vacMode","vacFan","vacWater");
     for(const id of ["vacX","vacY","vacX2","vacY2","vacAreaName"])$(id).value="";
     draw();marker();
@@ -100,6 +101,7 @@ window.vacuumUI=({panel,sendAction,confirmAction,bind,options,reload,val,empty,r
   }
   for(const id of ["vacTarget","vacMode","vacPhysical"])$(id).onchange=controls;
   function update(){
+    survey.update(live,floor);
     const r=live,enabled=k=>r.ready&&r.level>=3&&r.actions.includes(k);
     text("vacState",r.ready?states[r.state]:"Keine aktuelle Verbindung");
     text("vacVitals",["Stufe "+r.level,r.battery!=null?"Akku "+r.battery+" %":"Akku –",r.ready?"vor "+r.age+" s":"",locationName()].filter(Boolean).join(" · "));
@@ -172,8 +174,8 @@ window.vacuumUI=({panel,sendAction,confirmAction,bind,options,reload,val,empty,r
     $("vacPairBox").open=!model.devices.length;
     select();
   }
-  async function save(verb,params={}){
-    const result=await sendAction("vacuum",{verb,value:{device:dev(),...params}});
+  async function save(verb,params={},action="vacuum"){
+    const result=await sendAction(action,{verb,value:{device:dev(),...params}});
     if(!result.token)return result.text;
     $("stepUp").hidden=false;$("extraCode").value="";
     let ok,code;
@@ -181,7 +183,9 @@ window.vacuumUI=({panel,sendAction,confirmAction,bind,options,reload,val,empty,r
     finally{$("stepUp").hidden=true;$("extraCode").value="";}
     if(!ok||!panel.open){if(panel.open)await sendAction("discard");return "Verworfen.";}
     const out=await sendAction("confirm",{token:result.token,code});
-    await reload();
+    if(action==="survey"&&verb==="export"){
+      download("B1-Grundriss.sh3d",Uint8Array.from(atob(out.blob),v=>v.charCodeAt(0)));
+    }else await reload();
     if(verb==="pair"){$("vacId").value="";$("vacSelect").value=params.device;select();}
     return out.text;
   }

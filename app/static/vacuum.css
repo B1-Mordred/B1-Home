@@ -15,3 +15,19 @@
 #nodeMap .vacMarker{fill:#fff;stroke:#0bdcc3;stroke-width:4;vector-effect:non-scaling-stroke}
 #nodes .nodeScene:has(.nodeSide[hidden]){grid-template-columns:minmax(0,1fr)}
 @media(max-width:850px){#vacPanel .vacGrid{grid-template-columns:minmax(0,1fr);gap:.8rem}}
+
+#surveyStatus{color:var(--a)}
+#surveyPanel :is(p,small){font-size:.92rem;line-height:1.55;margin:.4rem 0}
+#surveyPanel :is(.toggle,summary){line-height:1.45}
+#surveyPanel button{max-width:100%;white-space:normal}
+#surveyPanel .stable{color:#69f4dd}
+#surveyPanel .changed{color:#ffd280}
+#surveyPanel .uncertain{color:#ffac96}
+#surveyMap{display:block;width:100%;height:clamp(200px,36vh,440px);margin:.7rem 0;border-radius:12px;background:#0a1c29}
+#surveyMap rect{fill:currentColor;fill-opacity:.13;stroke:currentColor;stroke-width:3;vector-effect:non-scaling-stroke}
+#surveyMap .original{fill:none;stroke:#bfced9;stroke-width:1.5;stroke-dasharray:6 5}
+#surveyMap text{text-anchor:middle;dominant-baseline:central;fill:#fff}
+#surveyRows{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,21rem),1fr));gap:1rem;margin:1rem 0;font-variant-numeric:tabular-nums}
+#surveyRows section{padding:.8rem;border:1px solid var(--edge);border-radius:12px;min-width:0}
+#surveyRows label{font-weight:600}
+#surveyRefs label:first-child{flex-grow:2}

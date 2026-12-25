@@ -8,6 +8,8 @@ Ein deutschsprachiger Assistent für ein einzelnes Linux-Notebook mit RTX 3060 L
 
 **[Valetudo · Lokale Saugroboter](docs/VALETUDO.md)** ergänzt **Projekte → Geräte** um Live-Karte, Raum- und Zonenreinigung, Wartung, deutsche Sprachbefehle und zeitlich begrenzte Abwesenheitsregeln. Voraussetzung ist ein Roboter mit laufendem Valetudo. Nach der Einrichtung startet `./b1 offline-valetudo` den separaten TLS-Broker und JARVIS ohne Cloud. Die Erweiterung ist standardmäßig aus.
 
+**[Wohnungsvermessung und Sweet Home 3D](docs/VERMESSUNG.md)** vergleicht wiederholte Valetudo-Fahrten mit dem B1-Grundriss. Zwei bis drei Referenzmaße kalibrieren bei Bedarf die Karte. Nur bestätigte Raumänderungen werden übernommen. Den Plan kannst du lokal als `.sh3d` herunterladen.
+
 **[JARVIS 7.0 · Arbeitsplatz](docs/JARVIS-7.md)** bündelt unter **Projekte → Arbeitsplatz** den letzten Projektstand, Material, Zeichnungen, nächste Schritte und Sensormessungen. Starte mit „Lass uns an der Montierung weiterarbeiten“. Das [Update auf B1](docs/JARVIS-7.md#update-auf-b1) benötigt Web und Studio aus demselben Stand. `./b1 offline` genügt für die erste Probe. Geräte, LAN-Terminals, USB und automatische Regelung erfordern eigene Freigaben.
 
 **[JARVIS 6.5 · Wohnung und Geräte](docs/JARVIS-6.5.md)** ergänzt unter **Projekte → Geräte** den Wohnungsgrundriss, lokale ESP32- und ESP8266-Firmware, Sensordiagnose, Zeit- und Energielimits sowie freigegebene Licht- und Lüfterregeln. [Einrichtung und erster Test mit der LED-Eckleuchte](docs/JARVIS-6.5.md#auf-b1-einrichten). Nach der Vorbereitung startet `./b1 offline-devices` die Erweiterung ohne Downloads. USB, Kameras und Automatik brauchen eigene Freigaben.

@@ -6,7 +6,7 @@
   <link rel="stylesheet" href="/console.css"><link rel="stylesheet" href="/nodes.css"><link rel="stylesheet" href="/vacuum.css"><link rel="stylesheet" href="/world.css"><link rel="stylesheet" href="/life.css">
   <script defer src="/initiative.js"></script><script defer src="/delegation.js"></script>
   <script defer src="/ui.js"></script><script defer src="/ring.js"></script><script defer src="/console.js"></script><script defer src="/dimensions.js"></script>
-  <script defer src="/speakers.js"></script><script defer src="/flows.js"></script><script defer src="/companion.js"></script><script defer src="/vision.js"></script><script defer src="/jarvis.js"></script><script defer src="/rooms.js"></script><script defer src="/partner.js"></script><script defer src="/nodes.js"></script><script defer src="/vacuum.js"></script><script defer src="/world.js"></script><script defer src="/life.js"></script><script defer src="/desk.js"></script>
+  <script defer src="/speakers.js"></script><script defer src="/flows.js"></script><script defer src="/companion.js"></script><script defer src="/vision.js"></script><script defer src="/jarvis.js"></script><script defer src="/rooms.js"></script><script defer src="/partner.js"></script><script defer src="/nodes.js"></script><script defer src="/survey.js"></script><script defer src="/vacuum.js"></script><script defer src="/world.js"></script><script defer src="/life.js"></script><script defer src="/desk.js"></script>
 </head>
 <body>
 <header id="topline">
@@ -356,6 +356,53 @@
             <label>X₁<input id="vacX" type="number" min="0"></label><label>Y₁<input id="vacY" type="number" min="0"></label>
             <label>X₂<input id="vacX2" type="number" min="0"></label><label>Y₂<input id="vacY2" type="number" min="0"></label>
             <button id="vacArea">Zone speichern</button><button id="vacUnlink">Ausgewähltes Ziel löschen</button></div>
+        </details>
+        <details id="surveyPanel" hidden>
+          <summary>Wohnung vermessen und als Sweet Home 3D exportieren</summary>
+          <p id="surveyStatus" role="status"></p>
+          <small>Ordne zuerst die Räume zu. Für die Übernahme sind zwei abgeschlossene Fahrten mit aktueller Karte nötig.
+            Die Messreihe startet keine Reinigung. Sie speichert bis zu zwölf Auswertungen lokal.</small>
+          <div class="row">
+            <button id="surveyStart">Messreihe beginnen</button><button id="surveyPause">Pausieren</button>
+            <button id="surveyCapture">Letzte Fahrt erfassen</button><button id="surveyClear">Verlauf löschen</button>
+          </div>
+          <div id="surveySetup">
+            <div class="row">
+              <label>Karte drehen<select id="surveyTurn">
+                <option value="auto">Automatisch</option><option value="0">0°</option><option value="1">90°</option>
+                <option value="2">180°</option><option value="3">270°</option>
+              </select></label>
+              <label>Basisraum<select id="surveyAnchor"></select></label>
+              <label class="toggle"><input id="surveyMove" type="checkbox">Lage mit anpassen</label>
+            </div>
+            <small>Die linke obere Ecke des Basisraums bleibt fest. Ohne Lageanpassung behalten alle Räume ihre Position.</small>
+            <details>
+              <summary>Maßstab mit Referenzstrecken prüfen</summary>
+              <p>Optional nach zwei Fahrten zwei oder drei Strecken zwischen gegenüberliegenden Wänden nachmessen. Breite und Tiefe beziehen sich auf den B1-Grundriss.</p>
+              <div id="surveyRefs"></div>
+            </details>
+          </div>
+          <div class="row">
+            <button id="surveyReport" class="primary">Mit Grundriss vergleichen</button>
+            <button id="surveyUndo">Letzte Übernahme rückgängig machen</button>
+          </div>
+          <div id="surveyResult" hidden>
+            <p id="surveyMeta"></p>
+            <svg id="surveyMap" role="img" aria-label="Bestehender Grundriss und vorgeschlagene Raummaße"></svg>
+            <small>Gestrichelt · Bestand &nbsp; <span class="stable">Türkis · unverändert</span> &nbsp;
+              <span class="changed">Gelb · Änderung</span> &nbsp; <span class="uncertain">Koralle · prüfen</span></small>
+            <div id="surveyRows"></div>
+            <div class="row"><button id="surveyApply" class="primary" disabled>Auswahl prüfen und übernehmen</button></div>
+          </div>
+          <details>
+            <summary>Sweet Home 3D · .sh3d</summary>
+            <p>Alle bestätigten Räume mit Wandachsen, Maßlinien und beschrifteten Objektumrissen. Höhe und Stärke sind Vorgaben.</p>
+            <div class="row">
+              <label>Wandhöhe in cm<input type="number" id="surveyHeight" min="180" max="600" value="250"></label>
+              <label>Wandstärke in cm<input type="number" id="surveyThickness" min="1" max="80" value="10"></label>
+              <button id="surveyExport">Grundriss herunterladen</button>
+            </div>
+          </details>
         </details>
         <details id="vacAuto">
           <summary>Bei Abwesenheit reinigen</summary>

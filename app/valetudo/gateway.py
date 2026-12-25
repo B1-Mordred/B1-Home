@@ -152,10 +152,12 @@ log_dest none
                 feed.signal = None
             elif path == v.MAP:
                 feed.values.pop("map", None)
+                feed.reset_survey()
             elif path == v.SEGMENTS:
                 feed.values.pop("segments", None)
             elif path == v.STATUS:
                 feed.values.pop("state", None)
+                feed.reset_survey()
             elif path == v.BATTERY:
                 feed.values.pop("battery", None)
             elif path == v.DOCK:
