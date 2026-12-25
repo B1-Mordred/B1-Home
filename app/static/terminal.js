@@ -103,7 +103,7 @@
      $("photo").hidden=!result.camera||!v?.objects?.length;
      document.body.dataset.state="show";
      if(!v){
-       set("place",feed.room+" · "+feed.name);
+       set("place",feed.room===feed.name?feed.name:feed.room+" · "+feed.name);
        set("status",result.talk?"Sprich „Raumstatus“ oder „Messwerte“ nach dem Antippen.":"Lokale Raumansicht");
        return;
      }

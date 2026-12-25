@@ -507,7 +507,7 @@ class Life:
         if self.h.trials.get(dev) is t["trial"]:
             self.h.pause(self.h.get(t["p"], dev), "Reparatur beendet")
 
-    def stop(self, p):
+    def stop(self, p, *, preserve_rooms=False):
         self.follow.pop(p, None)
         self.disarm(p)
         for dev, t in list(self.repairs.items()):
@@ -517,7 +517,7 @@ class Life:
             if t["p"] == p:
                 self.end_test(dev, t)
         for r in self.w.displays.clients.values():
-            if r["p"] == p:
+            if r["p"] == p and not preserve_rooms:
                 r.pop("feed", None)
         for s in self.d.front.sessions.values():
             if s.get("deskPending") and s["deskPending"][0] == p and s["deskPending"][3] == "life":

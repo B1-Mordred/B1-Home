@@ -54,15 +54,21 @@ class Gateway(unittest.IsolatedAsyncioTestCase):
                     for url, change, code in (
                         ("/api/desk", {}, 404),
                         ("/view/desk", {}, 403),
+                        ("/view/house", {}, 403),
+                        ("/view/feed", {}, 403),
+                        ("/view/roomStop", {"Origin": "https://wrong"}, 403),
                         ("/view/poll", {"Origin": "https://wrong"}, 403),
                         ("/view/poll", {"Host": "wrong"}, 403),
                         ("/view/poll", {}, 200),
+                        ("/view/roomStop", {}, 200),
                     ):
                         async with http.post(
                             base + url, json={}, headers={**headers, **change}, ssl=client
                         ) as r:
                             self.assertEqual(r.status, code)
-                    self.assertEqual(requests, [("/poll", "display", None, {})])
+                    self.assertEqual(
+                        requests, [("/poll", "display", None, {}), ("/roomStop", "display", None, {})]
+                    )
             finally:
                 await outside.cleanup()
                 await inside.cleanup()

@@ -142,7 +142,7 @@ window.lifeUI=({panel,sendAction,confirmAction,action,bind,options,block,val,sho
   function clients(){
     set("Clients",data.terminals.length?"":"Keine gekoppelten Raumterminals.");
     for(const r of data.terminals){
-      const card=block(el("Clients"),r.room+" · "+r.name,[r.online?"verbunden":"offline",r.feed?"Raumdaten aktiv":"keine Raumdaten",r.active?"privater Arbeitsstand":"",Math.ceil(r.remaining/60)+" min"].filter(Boolean).join(" · "));
+      const card=block(el("Clients"),r.room===r.name?r.name:r.room+" · "+r.name,[r.online?"verbunden":"offline",r.feed?"Raumdaten aktiv":"keine Raumdaten",r.active?"privater Arbeitsstand":"",Math.ceil(r.remaining/60)+" min"].filter(Boolean).join(" · "));
       const choices=[];
       function choice(label){
         const row=element("label",undefined,"toggle"),f=element("input");f.type="checkbox";

@@ -1,6 +1,7 @@
 #life{overflow-wrap:anywhere;--focus:#72e8d2}
 #life .lifeTop{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:1.15rem 0}
-#life .lifeTop>div{flex:1}
+#life .lifeTop>div{flex:1;display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+#life .lifeTop small{letter-spacing:.13em}
 #life h3{margin:.35rem 0;font-size:clamp(20px,2.1vw,30px);font-weight:440;line-height:1.28}
 #lifeStatus,#life .card strong,#life .lifeLead small{color:var(--focus)}
 #life .lifeLead{margin-top:1.25rem;background:linear-gradient(100deg,#1641478a,transparent);border-left:2px solid var(--focus);padding:16px 20px}

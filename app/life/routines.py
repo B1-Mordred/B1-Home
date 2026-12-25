@@ -34,11 +34,16 @@ def diagnostics(life, p):
     return result
 
 
-def sensor(life, p, r):
+def sensor(life, p, r, testing=False):
     h = life.h
     life.w.require(p, 3, "journey", "repairs", "home", "nodes", "rules")
     h.require(p, 3, r, "rules")
-    if c.outputs(r["spec"]) or not h.release(r, r["active"])["tested"] or r["rule"] or r["target"]:
+    if (
+        c.outputs(r["spec"])
+        or not h.release(r, r["active"])["tested"]
+        or r["rule"]
+        or r["target"] != (r["active"] if testing else "")
+    ):
         raise ValueError()
     return c.digest([r[k] for k in ("room", "binding", "active", "spec", "cap", "name")])
 
@@ -104,10 +109,34 @@ def recover(life, p, dev, lease):
     h.validate(p, lease["s"], "resume", dict(device=dev))
     life.repairs.pop(dev)
     h.trial(r, r["active"], None)
+    h.trials[dev]["repair"] = True
     life.testing[dev] = dict(lease, trial=h.trials[dev], generation=r["generation"])
     journal.event(
         life.db, p, "Verbindung", "Frische Daten nach Ausfall · einmaliger Selbsttest · " + r["name"]
     )
+
+
+def authorized_trial(life, r, trial):
+    """Check at the source of each sample, including the final admission sample."""
+    p = r["project"]
+    grant = life.testing.get(r["device"])
+    return bool(
+        grant
+        and grant["trial"] is trial
+        and life.valid(p, grant)
+        and grant["generation"] == r["generation"]
+        and sensor(life, p, r, testing=True) == grant["binding"]
+    )
+
+
+def guard(life, p, run):
+    """Revalidate the household interlock on both calculation and MQTT dispatch."""
+    ticket = life.house.get(p)
+    if not ticket or ticket.get("run") != run["id"] or not life.valid(p, ticket):
+        raise ValueError()
+    life.w.require(p, ticket["tier"], "journey", "household", "regulation", "rules", "nodes", "home")
+    if vacuum_busy(life, p) or life.quiet(p):
+        raise ValueError()
 
 
 def vacuum_busy(life, p):
@@ -146,8 +175,7 @@ def supervise(life, p, ticket):
             life.house.pop(p)
             journal.event(life.db, p, "Haushalt", "Regelung beendet · keine Wiederholung")
             return
-        if vacuum_busy(life, p) or life.quiet(p):
-            raise ValueError()
+        guard(life, p, run)
         return
     q = ticket["config"]
     if run or life.w.control.preview(p, q, dry=True)["proof"] != ticket["proof"]:
@@ -169,6 +197,7 @@ def supervise(life, p, ticket):
     if data["proof"] != ticket["proof"] or ticket["end"] - time.monotonic() < q["seconds"]:
         raise ValueError()
     ctrl.start(p, ticket["s"], data)
+    ctrl.runs[p]["household"] = True
     ticket.update(run=ctrl.runs[p]["id"], state="Regelung läuft")
     journal.event(
         life.db,

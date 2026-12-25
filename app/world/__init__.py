@@ -80,12 +80,12 @@ class World:
             (p, p),
         )
 
-    def stop(self, p, reason="Arbeitsplatz gestoppt"):
+    def stop(self, p, reason="Arbeitsplatz gestoppt", *, preserve_rooms=False):
         if hasattr(self.d, "life"):
-            self.d.life.stop(p)
+            self.d.life.stop(p, preserve_rooms=preserve_rooms)
         self.control.stop(p, reason)
         self.active.pop(p, None)
-        self.displays.drop(p)
+        self.displays.drop(p, preserve_rooms=preserve_rooms)
         for s in self.d.front.sessions.values():
             if s.get("project") == p:
                 for k in ("worldDraft", "worldScan", "worldDemo", "worldKit", "worldInstruction"):
@@ -644,7 +644,7 @@ class World:
                 s.pop("worldScan", None)
                 if op == "finish":
                     self.d.life.capture(p, s, op, self.active.get(p, {}).get("plan"), r)
-                    self.stop(p, "Fortschritt gesichert")
+                    self.stop(p, "Fortschritt gesichert", preserve_rooms=True)
             elif op == "forget":
                 self.db.execute("DELETE FROM world_items WHERE project=? AND id=?", (p, a["id"]))
                 self.stop(p, "Kontext widerrufen")

@@ -893,6 +893,11 @@ class Home:
             r["stats"] = twin.new_stats(clock)
         stats = r["stats"]
         trial = self.trials.get(dev)
+        if trial and trial.get("repair"):
+            from ..life import routines
+            if not routines.authorized_trial(self.d.life, r, trial):
+                self.pause(r, "Selbsttest nicht mehr freigegeben")
+                return
         if trial and now >= trial["end"]:
             self.trials.pop(dev, None)
             if (
@@ -913,6 +918,9 @@ class Home:
             return
         stamp = now - row["age"]
         sample = c.sample(r["spec"], row["sample"])
+        if trial and trial.get("repair") and stamp >= trial["start"] and sample["version"] != r["target"]:
+            self.pause(r, "Abweichende Firmware beim Selbsttest")
+            return
         if trial and (stamp < trial["start"] or sample["version"] != r["target"]):
             return
         if old and old["sample"]["n"] == sample["n"]:
@@ -927,6 +935,9 @@ class Home:
         if not prior and stats["warn"]:
             self.log(p, r["name"] + " · " + stats["warn"][0])
         if trial:
+            if trial.get("repair") and (problems or any(sample["levels"].values())):
+                self.pause(r, "Selbsttest wegen fehlerhafter Messung abgebrochen")
+                return
             if problems or any(sample["levels"].values()):
                 trial["seen"] = 0
                 r["note"] = "Selbsttest · " + (" / ".join(problems) or "Ausgang nicht ausgeschaltet")

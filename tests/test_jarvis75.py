@@ -507,3 +507,58 @@ class Personal(unittest.IsolatedAsyncioTestCase):
         self.grant(3, plan=0)
         with self.assertRaises(ValueError):
             self.l.answer(P, self.s, "was habe ich zuletzt gemacht")
+
+    async def test_expired_repair_cannot_admit_between_supervisor_ticks(self):
+        await self.setup_devices()
+        self.release(SENSOR)
+        await self.approve("repair", device=SENSOR, minutes=10)
+        self.rows[SENSOR]["age"] = c.FRESH + 1
+        await self.feed()
+        self.rows[SENSOR]["age"] = 0
+        await self.feed()
+        self.l.tick()
+        await self.feed()
+        self.assertEqual(self.h.trials[SENSOR]["seen"], 1)
+        self.h.live[SENSOR]["stamp"] -= 2
+        self.l.testing[SENSOR]["end"] = time.monotonic() - 1
+        await self.feed()
+        self.assertEqual(self.h.get(P, SENSOR)["state"], "Pausiert")
+        self.assertFalse(self.h.trials)
+        self.l.tick()
+        self.assertFalse(self.l.testing)
+
+    async def test_house_quiet_at_dispatch_drops_outputs_without_scheduler(self):
+        await self.setup_devices()
+        await self.approve("house", control=Q, minutes=20)
+        self.l.tick()
+        await self.feed()
+        self.assertTrue(self.h.lease)
+        self.l.quiet = lambda p: True
+        with self.assertRaises(ValueError):
+            self.w.control.guard(P, self.h.lease[LIGHT])
+        await self.feed()
+        self.assertFalse(self.w.control.runs or self.h.lease)
+
+    async def test_finish_closes_private_work_only_explicit_stop_drops_room(self):
+        await self.setup_devices()
+        await self.save("session", **GOAL)
+        a, b = await self.pair("alpha"), await self.pair("beta")
+        await self.approve("feed", name="alpha", devices=[SENSOR], hints=False)
+        await self.save("transfer", name="alpha", note="Geheim")
+        self.assertIn("Geheim", str(await self.t.exchange("poll", a, {})))
+        await self.save("finish", kind="checkpoint", subject="Ring", value="Test beendet")
+        state = await self.t.exchange("poll", a, {})
+        self.assertIsNone(state["view"])
+        self.assertNotIn("Geheim", str(state))
+        self.assertIn("feed", state)
+        with self.assertRaises(KeyError):
+            await self.t.exchange("poll", b, {})
+        self.w.halt(P, "stop")
+        self.assertFalse(self.t.clients)
+
+    async def test_minute_rounding_on_weekly_estimate(self):
+        await self.approve("goal", **dict(PLAN, weekly=90))
+        r = j.records(self.db, P, "goal")[0]
+        j.forecast([r], [], dict(parts=[], jobs=[], devices=[]), r["body"]["created"] + 5)
+        self.assertEqual(r["required"], 90)
+        self.assertFalse(r["late"])

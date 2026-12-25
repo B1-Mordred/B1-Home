@@ -45,10 +45,12 @@ class Displays:
                 ):
                     self.drop(r["p"], r["name"])
 
-    def drop(self, p, name=None):
+    def drop(self, p, name=None, *, preserve_rooms=False):
         for store in self.waiting, self.clients:
             for k, r in list(store.items()):
                 if r["p"] == p and (not name or name == r["name"]):
+                    if preserve_rooms and "feed" in r:
+                        continue
                     store.pop(k)
         active = self.focus.get(p)
         if active and (not name or active["name"] == name):

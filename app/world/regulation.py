@@ -101,6 +101,9 @@ class Regulator:
             or not self.w.valid(p, run["session"])
         ):
             raise ValueError()
+        if run and run.get("household"):
+            from ..life import routines
+            routines.guard(self.w.d.life, p, run)
         devices = {dev: self.h.get(p, dev) for dev in ids(q)}
         part, measure, unit = CHANNEL[q["output"]]
         for dev, r in devices.items():

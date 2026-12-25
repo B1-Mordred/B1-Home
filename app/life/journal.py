@@ -269,12 +269,19 @@ def forecast(goals, episodes, graph, now, adaptive=False, patterns=()):
             continue
         weeks = (b["due"] - now) / DAY / 7
         work = remain * b["minutes"]
-        weekly = math.ceil(work / max(weeks, 1 / 7))
+        # Round the remaining window up to planning minutes, not elapsed request seconds.
+        available = max(1, math.ceil((b["due"] - now) / 60))
+        weekly = math.ceil(work * 7 * 1440 / available)
         rate = b["weekly"]
         if done >= 2 and now - b["created"] >= 7 * DAY:
             rate = min(rate, done * b["minutes"] * 7 * DAY / (now - b["created"]))
         estimate = now + math.ceil(7 * DAY * work / rate)
-        r.update(finish=estimate, required=weekly, late=estimate > b["due"], remaining=work)
+        r.update(
+            finish=estimate,
+            required=weekly,
+            late=weeks <= 0 or estimate > now + available * 60,
+            remaining=work,
+        )
         title = b["title"]
         slot = ""
         if adaptive:
