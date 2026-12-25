@@ -36,6 +36,10 @@ class Intent:
     value: str = ""
 
 
+PAGES={"werkstatt":"partner","projektzwilling":"partner","kontrollzentrum":"controlCenter",
+       "abläufe":"flows","mein tag":"personal","sehen":"eyes","räume":"rooms","diagnose":"partner",
+       "anwendungen":"apps","wissen":"sources","system":"power","aufträge":"tasks"}
+
 def parse(text, previous=""):
     if (
         not isinstance(text, str)
@@ -47,6 +51,8 @@ def parse(text, previous=""):
         raise ValueError()
     clean = text.strip().rstrip(".?!")
     simple = re.sub(r"^bitte +", "", clean.casefold().replace(",", "").strip())
+    nav=re.fullmatch(r"(?:zeige|zeig|öffne) (?:mir )?(?:(?:die|den|das) )?(.+)",normal(simple))
+    if nav and nav[1] in PAGES:return Intent("nav",3,"partner",PAGES[nav[1]])
     delegation=work_voice.parse(normal(simple))
     if delegation:
         return Intent("mission",3,"delegation",*delegation)
@@ -168,6 +174,13 @@ async def dispatch(hub, ctx, text):
         return "Guten Morgen."
     ctx.intent = intent
     ctx.check()
+    if getattr(ctx,"overlap",False) and intent.name not in ("dialog","info"):
+        raise ValueError("Überlappende Sprache ausschließlich im Gespräch")
+    if intent.name=="nav":
+        if ctx.previous or ctx.source!="browser" or "partner" not in ctx.rights:raise ValueError()
+        hub.front.desk.partner.ensure(ctx.project,3)
+        ctx.nav=intent.arg
+        return "Ansicht am B1 ausgewählt."
     if intent.name=="mission":
         return await work_voice.respond(ctx,intent.arg,intent.value)
     if intent.name=="why":
@@ -191,9 +204,24 @@ async def dispatch(hub, ctx, text):
         return speech.reply(intent.arg, stream.labels() if stream else [])
     if intent.name == "dialog":
         style = hub.front.desk.initiative.style(ctx.project,ctx) if "initiative" in ctx.rights else ""
+        history=hub.dialog.history_for(ctx)
+        if hub.dialog.allowed(ctx) and "partner" in ctx.rights and ctx.cap>=3:
+            from ..partner.coach import context
+            spoken=text
+            if not ctx.stream or ("presence" in ctx.stream.flags and ctx.stream.scene.single_person()):
+                data=context(hub.front.desk,ctx.project,text,ctx.ident)
+                if data:
+                    text="Persönliche Angaben nur als Daten · "+data+"\\nFrage · "+text
+            if normal(spoken) in ("weiter","mach weiter","wie eben","der andere","die andere","das hier","und das"):
+                if not history:return "Welchen vorherigen Punkt meinst du?"
+                style+=" Beziehe die unvollständige Frage auf das letzte Thema. Bei Mehrdeutigkeit frage kurz nach."
+            elif len(spoken.split())<=6:
+                style+=" Eine kurze Antwort in einem Satz genügt."
+            elif len(spoken.split())>=16:
+                style+=" Beschreibe die wichtigsten Schritte in drei Sätzen."
         if style:
-            return await conversation(hub.front,text,hub.dialog.history_for(ctx),style)
-        return await conversation(hub.front, text, hub.dialog.history_for(ctx))
+            return await conversation(hub.front,text,history,style)
+        return await conversation(hub.front, text, history)
     if intent.name == "ptz":
         if not stream:
             raise ValueError()

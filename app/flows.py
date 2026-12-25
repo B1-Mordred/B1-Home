@@ -457,17 +457,16 @@ def publish(files,p,plan,artifacts):
         raise
 
 
-async def run(ops,p,q):
-    plan=q["flow"]
-    files=ops.d.files
+async def render(files,p,plan,guard,progress):
+    """Run isolated tools into bounded memory. Never publish from a demonstration."""
     await asyncio.to_thread(verify,files,p,plan)
     artifacts={}
     reports=[]
     async with asyncio.timeout(240):
         for index,(job,dest) in enumerate(plan["jobs"],1):
-            ops.require(p,q)
+            guard()
             mode=job["mode"]
-            ops.log(p,"flow","Schritt "+str(index),mode+" → "+", ".join(dest.values()))
+            progress("Schritt "+str(index),mode+" → "+", ".join(dest.values()))
             if mode in ("virtual","interactive"):
                 if mode=="interactive":
                     result=await shelf.application("interact",json.dumps(job,ensure_ascii=False).encode())
@@ -486,8 +485,8 @@ async def run(ops,p,q):
                 outputs=result["outputs"]
                 report=result["report"]
                 if mode=="develop" and not outputs:
-                    ops.log(p,"flow","Tests fehlgeschlagen")
-                    return {"text":"Abgebrochen, keine Dateien angelegt.\n"+report,"failed":True}
+                    progress("Tests fehlgeschlagen","")
+                    return {},[report],False
             if set(outputs)!=set(dest):
                 raise ValueError()
             for fmt,b64 in outputs.items():
@@ -499,7 +498,18 @@ async def run(ops,p,q):
                 raise ValueError()
             reports.append(report[:12000])
     await asyncio.sleep(0)
-    ops.require(p,q)
+    guard()
+    verify(files,p,plan)
+    return artifacts,reports,True
+
+
+async def run(ops,p,q):
+    files=ops.d.files
+    plan=q["flow"]
+    artifacts,reports,ok=await render(files,p,plan,lambda:ops.require(p,q),
+        lambda step,detail:ops.log(p,"flow",step,detail))
+    if not ok:
+        return {"text":"Abgebrochen, keine Dateien angelegt.\n"+reports[0],"failed":True}
     changes=publish(files,p,plan,artifacts)
     info=f"{len(changes)} Dateien · "+", ".join(artifacts)
     undo=dict(op="batch",changes=changes,tools=q["tools"])

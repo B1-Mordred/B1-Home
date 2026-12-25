@@ -21,6 +21,7 @@ class Turn:
     token: str
     until: float
     intent: str
+    duplex: bool = False
 
 
 class Dialogue:
@@ -83,7 +84,9 @@ class Dialogue:
             turns = self.history.get(key, (0, deque(maxlen=3)))[1]
             turns.append((text[:500], answer[:380]))
             self.history[key] = (now + HISTORY, turns)
-        self.windows[ctx.channel] = Turn(ctx.ident, secrets.token_urlsafe(24), now + WINDOW, kind)
+        self.windows[ctx.channel] = Turn(ctx.ident, secrets.token_urlsafe(24), now + WINDOW, kind,
+            kind=="dialog" and "duplex" in ctx.rights and ctx.cap>=3 and
+            ctx.hub.front.desk.partner.enabled and ctx.hub.front.desk.policy.limit(ctx.project,"partner",ctx.cap)>=3)
 
     def token(self, channel):
         entry = self.windows.get(channel)

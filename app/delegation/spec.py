@@ -35,6 +35,7 @@ TRIGGERS = {
     "object": "Bei bestätigter Objektsichtung",
 }
 KINDS = {
+    "routine": "Gelernter Arbeitsablauf",
     "report": "Prüfbericht",
     "compare": "Quellenvergleich mit XLSX",
     "sheet": "Gelernte Tabellenauswertung",
@@ -60,6 +61,8 @@ DEFAULTS = dict(
     restart=False,
     quiet=False,
     lesson=0,
+    version=0,
+    parameter="",
     device="",
     target="",
     alternatives=[],
@@ -147,6 +150,8 @@ def variants(rows):
 
 def cost(q):
     # A report and every extra artifact, isolation job or CAD generation consume an action.
+    if q["kind"] == "routine":
+        return q.get("units", 2)
     return {"report": 1, "compare": 2, "sheet": 2, "tests": 2, "cad": 4}[q["kind"]]
 
 
@@ -186,7 +191,14 @@ def parse(data, now):
         raise ValueError()
     if q["limit"] < cost(q):
         raise ValueError()
-    if t == "change" and not q["paths"]:
+    if k == "routine":
+        pe.integer(q["version"], 1)
+        q["parameter"] = clean(q["parameter"], 180, True)
+        if q["criteria"] != ["Funktionsprüfung"]:
+            raise ValueError()
+    elif pe.integer(q["version"]) or q["parameter"] != "":
+        raise ValueError()
+    if t == "change" and not q["paths"] and k != "routine":
         raise ValueError()
     if t == "object":
         q["device"] = clean(q["device"], 31)
@@ -243,6 +255,8 @@ def tools(q):
         keys.add("office")
     if q["kind"] == "cad":
         keys.add("cad")
+    if q["kind"] == "routine":
+        keys.update(("partner", "practice", *q["tools"]))
     if q["kind"] == "tests":
         keys.add("python")
     if q["trigger"] == "meeting":
@@ -283,8 +297,11 @@ def description(q):
                         "priority",
                         "changes",
                         "lesson",
+                        "version",
+                        "parameter",
+                        "routineName",
                     )
-                    if q[k]
+                    if q.get(k)
                 }
             ),
             "Nur Bericht zur Prüfung."

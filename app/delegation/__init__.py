@@ -196,12 +196,18 @@ class Board(Runner):
 
     def build(self, p, a, now, draft=False):
         q = spec.parse(a, now)
+        if q["kind"] == "routine":
+            from ..partner import practice
+
+            practice.bind(self.d, p, q)
         self.require(p, q, draft)
         source = ev.capture(self.d, p, q)
         result = ev.assess(q, source, [])
         if q["cap"] >= 3 and q["trigger"] == "once":
             q["baseline"] = ev.baseline(source)
         test_preview = ""
+        if q["kind"] == "routine":
+            test_preview = "\nGelerntes Verfahren · " + dump(practice.check(self.d, p, q)["recipe"])
         if q["kind"] == "tests":
             if source["missing"] or sum(len(b) for b in source["docs"].values()) > 180000:
                 raise ValueError()
@@ -418,6 +424,8 @@ class Board(Runner):
         i = 0
         if op == "approve":
             row, source, result = value
+            if row["spec"]["kind"] == "routine":
+                return self.d.partner.manual(p, s, row, source, result)
             row["used"] += cost(row["spec"])
             self.publish(p, row, source, result, {}, "owner", now, False, manual=True)
             return dict(text="Überprüft und abgelegt.")

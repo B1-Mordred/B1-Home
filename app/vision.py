@@ -313,6 +313,16 @@ class Vision:
             self.ops.require(p,q)
             if self.get(q,a["ref"],"watch") is not w:
                 raise ValueError()
+            hint=""
+            if w.get("job") and not f["risk"]:
+                from .delegation import visual
+                self.d.partner.ensure(p,2)
+                i,rev=w["job"]
+                job=visual.guard(self.d.board,p,i,2)
+                if rev!=job["rev"]:
+                    self.temps.pop(a["ref"],None)
+                    raise ValueError()
+                hint=" · "+visual.step_hint(job,f["ocr"])
             delta=distance(w["old"],f) if w["old"] else 0
             w["old"]={"signature":f["signature"]}
             message=("Verdächtiger Bildinhalt · Beobachtung beendet" if f["risk"] else
@@ -324,7 +334,7 @@ class Vision:
             w["previous"]=message
             if f["risk"] or not w["remaining"]:
                 self.temps.pop(a["ref"],None)
-            return dict(text=message or "Keine neue Meldung",change=delta,stop=f["risk"] or not w["remaining"],
+            return dict(text=(message or "Keine neue Meldung")+hint,change=delta,stop=f["risk"] or not w["remaining"],
                         remaining=w["remaining"])
         raise ValueError()
 
@@ -345,6 +355,13 @@ class Vision:
             return f"Bild #{r['id']} · {r['title']}\nBild, Analyse, Texterkennung und Suchindex endgültig löschen."
         if k=="eyeWatch":
             q["term"]=plain(a.get("term",""),80)
+            q["job"]=None
+            if a.get("order"):
+                from .delegation import visual
+                self.d.partner.ensure(p,2)
+                order=pe.integer(a["order"],1)
+                row=visual.guard(self.d.board,p,order,2)
+                q["job"]=(order,row["rev"])
             if any(row[0]==q["scope"] and row[1]=="watch" and row[2]>time.monotonic() for row in self.temps.values()):
                 raise ValueError()
             q["masks"]=a.get("masks",[])
@@ -357,7 +374,8 @@ class Vision:
             return ("Bildschirm beobachten · höchstens 3 Minuten und 12 Stichproben · kein Ton\n"
                     "Nach der Freigabe das gewünschte Fenster im Browser wählen. Kein Kamerazugriff. "
                     "Lokale Texterkennung, Meldungen ohne Bildinhalt, keine Speicherung der Bilder oder Klicks.\n"
-                    "Suchtext · "+(q["term"] or "nur Fehler und Änderungen"))
+                    "Suchtext · "+(q["term"] or "nur Fehler und Änderungen")+
+                    (f"\nSchrittvergleich mit Auftrag #{q['job'][0]} · nur lesend" if q["job"] else ""))
         if k=="eyeRate":
             ref,category,variant,ver=self.get(q,a["review"],"result")
             f=self.get(q,ref)
@@ -429,7 +447,7 @@ class Vision:
         if k=="eyeWatch":
             self.ops.log(p,k,"Zeitlich freigegeben")
             key=self.hold(q,"watch",dict(remaining=12,last=-100,term=q["term"],crop=q["crop"],
-                      masks=q["masks"],old=None,previous=""),180)
+                      masks=q["masks"],job=q["job"],old=None,previous=""),180)
             return dict(ref=key,text="Für höchstens drei Minuten freigegeben.")
         with self.db:
             if k=="eyeSave":

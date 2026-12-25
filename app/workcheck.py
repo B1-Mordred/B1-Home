@@ -56,6 +56,12 @@ async def phase11():
                    {"shape":"cylinder","diameter":25,"height":10,"holes":[{"diameter":10}],"at":[0,0,5]}]}
     data=await job("cad",spec=spec,formats=["step","scad","fcstd","xlsx","docx","pdf"],title="Projekt")
     from . import assembly
+    from .partner import practice
+    manual=base64.b64decode(data["outputs"]["docx"])
+    require("Montageprüfung 02" in practice.content(manual,"docx"))
+    with zipfile.ZipFile(io.BytesIO(manual)) as z:
+        require(len([n for n in z.namelist() if n.startswith("word/media/")])>=2)
+    print("JARVIS 6.0 · Montagebericht mit zwei Maßskizzen geprüft",flush=True)
     require(assembly.load(base64.b64decode(data["outputs"]["fcstd"]),".fcstd")==assembly.normalize(spec))
     plate=await job("cad",title="Teil",spec={"parts":[{"shape":"box","size":[55,42,5]}]},formats=["step"])
     revised=await job("cad",title="Teil",step=plate["outputs"]["step"],formats=["step","fcstd","stl"],
@@ -156,6 +162,14 @@ async def run(path):
                                   format=fmt,changes=[edit],pdf=False)).encode())
                 require("Sirius" in edited["report"] or "Treffer" in edited["report"])
         await phase11()
+        from types import SimpleNamespace
+        from .partner import practice
+        step=dict(mode="document",name="Protokoll",title="Baugruppe",format="docx",body="Teil A")
+        demo=dict(recipe=dict(steps=[step],key="0/body"),tests=[["Teil A","Teil A"],["Teil B","Teil B"]],sources={})
+        original=list(folder.files("Demo"))
+        proof=await practice.trial(SimpleNamespace(files=folder),"Demo",demo,lambda:None)
+        require(proof.count("Bestanden")==2 and original==list(folder.files("Demo")))
+        print("JARVIS 6.0 · Lernprobe mit zwei echten DOCX-Ausgaben ohne Ablage OK",flush=True)
         from . import mailbox12, personal, dayplan, knowledge
         store.db.executescript(personal.SCHEMA+mailbox12.SCHEMA+dayplan.SCHEMA)
         store.db.create_function("mail_allowed",1,lambda p:int(p=="Demo"))

@@ -6,6 +6,7 @@ from datetime import datetime
 import io
 import json
 import os
+import re
 import secrets
 import shutil
 import time
@@ -211,6 +212,10 @@ class Runner:
             raise ValueError()
         for k in tools(q):
             self.d.policy.require(p, k, level)
+        if q["kind"] == "routine":
+            from ..partner import practice
+
+            practice.check(self.d, p, q)
         if q["kind"] == "tests" and not self.d.python:
             raise ValueError()
         if q["trigger"] == "object" and q["target"] not in situations.OBJECTS:
@@ -332,10 +337,19 @@ class Runner:
             or sum(map(len, outputs.values())) > q["output"] * 1024**2
         ):
             raise ValueError()
-        if not self.d.writes or any(x not in ("txt", "xlsx", "step") for x in outputs):
+        if not self.d.writes or any(
+            x not in ("txt", "xlsx", "step")
+            and (
+                q["kind"] != "routine"
+                or not re.fullmatch(
+                    r"(?:[1-9]|10)\.(?:txt|xlsx|docx|pptx|pdf|step|stl|scad|fcstd|json|md)", x
+                )
+            )
+            for x in outputs
+        ):
             raise ValueError()
         base = f"Ergebnisse/Projekt-{i}-{secrets.token_hex(8)}"
-        files = {base + "." + fmt: blob for fmt, blob in outputs.items()}
+        files = {base + ("-" if "." in fmt else ".") + fmt: blob for fmt, blob in outputs.items()}
         changes = [dict(path=k, sha=workspace.digest(v)) for k, v in files.items()]
         with self.db:
             rid = self.db.execute(
@@ -399,6 +413,16 @@ class Runner:
         q = row["spec"]
         if result["issues"]:
             return {}
+        if q["kind"] == "routine":
+            from ..partner import practice
+
+            return await practice.execute(
+                self.d,
+                p,
+                row,
+                result,
+                lambda: self.verify(p, row, int(time.time()), source, row["event"]),
+            )
         if q["kind"] == "tests":
             data = {k: v.decode("utf-8-sig") for k, v in source["docs"].items()}
             response = await flows.worker(dict(mode="checkTests", files=data))
@@ -553,6 +577,7 @@ class Runner:
                 self.publish(
                     p, row, source, result, outputs, token, int(time.time()), q["trigger"] != "once"
                 )
+                self.d.partner.measure(p, "Auftrag · " + q["kind"], clock, not result["issues"])
         except asyncio.CancelledError:
             if self.db.execute(
                 "SELECT 1 FROM mandates WHERE project=? AND id=? AND state='Läuft'", (p, i)
@@ -560,6 +585,7 @@ class Runner:
                 self.update(p, row, "Pausiert", "Unterbrochen. Freigabe prüfen.")
             raise
         except ERRORS:
+            self.d.partner.measure(p, "Auftrag · " + q["kind"], clock, False)
             latest = self.get(p, i)
             if latest["rev"] != row["rev"] or latest["state"] not in ACTIVE:
                 return

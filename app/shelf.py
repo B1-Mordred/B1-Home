@@ -123,7 +123,7 @@ class Shelf:
             return []
         from .workspace import ARTIFACTS
         inventory={k:v for k,v in (await asyncio.to_thread(self.files.files,p)).items() if check(k) not in ARTIFACTS
-                   and not re.fullmatch(r"Ergebnisse/(?:Tagesplan-\d{4}-\d{2}-\d{2}\.txt|Projekt-\d+-[a-f0-9]{16}\.(?:txt|xlsx))",k)}
+                   and not re.fullmatch(r"Ergebnisse/(?:Tagesplan-\d{4}-\d{2}-\d{2}\.txt|Projekt-\d+-[a-f0-9]{16}(?:-\d{1,2})?\.(?:txt|xlsx|docx|pdf|json|md))",k)}
 
         if not allowed() or epoch!=self.epoch(p):
             return []

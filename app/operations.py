@@ -598,12 +598,14 @@ class Operations:
         k=q["kind"]
         task=asyncio.current_task()
         self.running.setdefault(p,set()).add(task)
+        started,done=time.monotonic(),False
         try:
             self.require(p,q)
             if k in SECRET or q.get("sensitive"):
                 authority.credentials(self.d.front,data.get("code",""))
             self.log(p,k,"Gestartet")
             output=await self.execute(p,q)
+            done=not isinstance(output,dict) or not output.get("failed")
             if k in ("flow","office") and not q.get("auto"):
                 self.d.initiative.remember(p,k)
             self.d.revision[p]=self.d.revision.get(p,0)+1
@@ -616,6 +618,7 @@ class Operations:
             raise
         finally:
             self.running[p].discard(task)
+            self.d.partner.measure(p,"Werkzeug · "+k,started,done)
 
     async def execute(self,p,q):
         k=q["kind"]

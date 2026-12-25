@@ -45,7 +45,7 @@ async def embed(texts,kind):
 
 
 def reset(session):
-    for k in ("last","lastJob","activeSource","permit","rememberPending","deskPending","autoDocs","eyeSession","demo55"):
+    for k in ("last","lastJob","activeSource","permit","rememberPending","deskPending","autoDocs","eyeSession","demo55","practice60","partnerSession"):
         session.pop(k,None)
     session.update(history=[],summary=[],agent_id=secrets.token_hex(16))
 
@@ -241,6 +241,7 @@ class Knowledge:
     def status(self,session):
         desk=getattr(self.front,"desk",None)
         return {"desk":bool(desk and not session["private"]),
+                "partner":bool(desk and desk.partner.enabled and not session["private"] and not desk.policy.stopped),
                 "autoDocs":bool(desk and session.get("autoDocs") and not session["private"]),
                 "unread":desk.count(session["project"]) if desk and not session["private"] else 0,
                 "enabled":bool(self.store),"learning":bool(self.learn),"project":session["project"],
@@ -344,8 +345,11 @@ class Knowledge:
                     else:
                         from .initiative.settings import TABLES as initiative_tables
                         from .delegation.spec import TABLES as board_tables
+                        from .partner.coach import TABLES as partner_tables
                         existing={r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-                        for table in board_tables+initiative_tables+("shelves","docs","programs","plans","timers","alerts","journal","monitors","gaps","lessons","cards","activity","morning","tickets"):
+                        if "partner_links" in existing:
+                            db.execute("DELETE FROM partner_links WHERE target=?",(scope,))
+                        for table in partner_tables+board_tables+initiative_tables+("shelves","docs","programs","plans","timers","alerts","journal","monitors","gaps","lessons","cards","activity","morning","tickets"):
                             if table in existing:
                                 db.execute(f"DELETE FROM {table} WHERE project=?",(scope,))
                     db.execute("DELETE FROM shared WHERE target=?",(scope,))

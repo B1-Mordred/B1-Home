@@ -2,13 +2,18 @@
 <html lang="de">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>JARVIS 5.5 · B1 Home</title><link rel="stylesheet" href="/style.css">
+  <title>JARVIS 6.0 · B1 Home</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/partner.css">
   <script defer src="/initiative.js"></script><script defer src="/delegation.js"></script>
-  <script defer src="/ui.js"></script><script defer src="/speakers.js"></script><script defer src="/flows.js"></script><script defer src="/companion.js"></script><script defer src="/vision.js"></script><script defer src="/jarvis.js"></script><script defer src="/rooms.js"></script><script defer src="/desk.js"></script>
+  <script defer src="/ui.js"></script><script defer src="/speakers.js"></script><script defer src="/flows.js"></script><script defer src="/companion.js"></script><script defer src="/vision.js"></script><script defer src="/jarvis.js"></script><script defer src="/rooms.js"></script><script defer src="/partner.js"></script><script defer src="/desk.js"></script>
 </head>
 <body>
 <header><div class="brand"><b>B1</b> HOME</div><div class="tag" id="network">LOKAL</div><time id="clock"></time><button id="allStop" title="Alle Projekte und Stationen sofort stoppen" hidden>Notstopp</button><button id="logout" hidden>Abmelden</button></header>
 <main id="main" hidden>
+<div id="pinLayer"></div>
+<div id="labDock" hidden>
+  <button id="dockToggle" aria-expanded="false" aria-label="JARVIS Schnellzugriff">J</button>
+  <div id="dockTools" hidden><strong id="dockState">Bereit</strong><button id="dockLab">Werkstatt</button><button id="dockChat">Frage stellen</button><button id="dockFull">Vollbild</button><button id="dockClear">Fenster schließen</button></div>
+</div>
 <aside>
   <h2>System</h2>
   <ul id="status">
@@ -43,7 +48,7 @@
   <div id="mindbar"><button id="knowledge">Gedächtnis &amp; Skills</button><button id="work" hidden>Arbeit</button><button id="voiceOpen" hidden>Stimmen</button><small id="mindstate" aria-live="polite"></small></div>
   <div id="feed" role="log" aria-live="polite">
     <section id="welcome"><div class="orb" aria-hidden="true"><canvas id="wave" width="360" height="160"></canvas></div>
-      <h3>Wobei kann ich helfen?</h3>
+      <small id="labPhase">Bereit</small><h3>Wobei kann ich helfen?</h3>
       <div class="suggestions"><button data-text="/schnell Was fehlt noch beim Setup?">Setup prüfen</button><button data-text="/analyse Nutze b1_status und erkläre mir den letzten Prüfstand.">System analysieren</button></div>
     </section>
   </div>
@@ -140,6 +145,7 @@
     <button id="globalStop" title="Alle Projekte und Stationen sofort stoppen">Notstopp</button>
     <button id="panic" title="Aktuelle Aufträge abbrechen und dieses Projekt auf Stufe 0 setzen">Projekt stoppen</button><button id="deskReload">Aktualisieren</button><button id="deskClose">Schließen</button></header>
   <nav aria-label="Arbeitsbereiche" id="deskNav">
+    <button data-panel="partner" id="partnerNav" hidden>Werkstatt</button>
     <button data-panel="controlCenter" id="boardNav">Kontrollzentrum</button>
     <button data-panel="initiative" id="initiativeNav">Eigeninitiative</button>
     <button data-panel="flows">Abläufe</button><button data-panel="personal">Mein Tag</button><button data-panel="eyes" id="eyeNav" hidden>Sehen</button><button data-panel="rooms" id="roomNav" hidden>Räume</button><button data-panel="apps">Anwendungen</button><button data-panel="activity">Protokoll</button>
@@ -149,9 +155,81 @@
     <button data-panel="control">Autonomie</button><button data-panel="power">System</button>
   </nav>
   <div id="deskMessage" role="status"></div>
+  <section id="partner" hidden>
+    <div class="labHero">
+      <div><small>B1 &nbsp; / &nbsp; JARVIS 6.0</small><h3>Werkstatt</h3></div>
+      <span id="labStatus"></span>
+      <button id="labPin">Ansicht anheften</button>
+    </div>
+    <div id="labTabs" class="row">
+      <button data-tab="labOverview">Überblick</button><button data-tab="labModel">Projektzwilling</button>
+      <button data-tab="labLearn">Lernstudio</button><button data-tab="labMemory">Mein Profil</button><button data-tab="labMetrics">Diagnose</button>
+    </div>
+    <div id="labOverview">
+      <div class="labTile" id="labCount"></div>
+      <div class="row"><button id="labInspect" class="primary">Projekt prüfen</button><button id="labSummary">Stand festhalten</button><button id="labWatch">Hinweise</button></div>
+      <small>Hinweise ab Stufe 3 bei aktiver Eigeninitiative. Ruhezeiten und Auslastung gelten auch hier.</small>
+      <div class="row"><button data-open="flows">Abläufe</button><button data-open="apps">Anwendungen</button><button data-open="controlCenter">Aufträge</button><button data-open="eyes">Sichtprüfung</button><button data-open="power">System</button></div>
+      <div id="labEvents"></div>
+    </div>
+    <div id="labModel" hidden>
+      <h2>Varianten prüfen</h2>
+      <div class="row"><label>Ausgangsmaß<select id="labRoot"></select></label><label>Neuer Wert<input id="labTarget" inputmode="decimal"></label></div>
+      <label>Fragestellung<input id="labQuestion" maxlength="360" placeholder="Welche Teile muss ich bei einem größeren Rohr anpassen?"></label>
+      <label class="toggle"><input id="labReason" type="checkbox">Lokales Modell für Hypothesen und unabhängige Gegenprüfung verwenden</label>
+      <button class="primary" id="labSimulate">Simulieren</button>
+      <details id="labForm"><summary>Projekteintrag anlegen oder ändern</summary>
+        <div class="row"><label>Name<input id="labName" maxlength="72"></label><label>Bereich<select id="labArea"></select></label></div>
+        <div class="row"><label>Wert<input id="labValue" maxlength="136"></label><label>Einheit<select id="labUnit"></select></label>
+        <label>Minimum<input id="labLow"></label><label>Maximum<input id="labHigh"></label></div>
+        <label>Grund oder Quelle<input id="labWhy" maxlength="240"></label>
+        <label>Projektdatei für Versionsvergleich (optional)<input id="labPath" maxlength="225"></label>
+        <div class="row"><label>Abhängig von<select id="labDriver"></select></label><label>Faktor für die Änderung<input id="labFactor" placeholder="1"></label>
+        <label>Bedarf<input type="number" id="labNeed" min="0"></label><label>Bestand<input type="number" id="labStock" min="0"></label></div>
+        <label>Weitere Abhängigkeiten für die manuelle Prüfung (ein Name je Zeile)<textarea rows="2" id="labLinks"></textarea></label>
+        <button id="labNode" class="primary">Eintrag prüfen</button> <button id="labNew">Leeren</button>
+      </details>
+      <details><summary>CAD übernehmen oder ein Projekt verknüpfen</summary>
+        <label>B1-Modell im Projekt<input id="labCadFile" placeholder="Halter.json"></label><button id="labCad">Maße einlesen</button> <button id="labBuild">CAD, Stückliste und Montagebericht vorbereiten</button>
+        <div class="row"><label>Eintrag<select id="labShare"></select></label><label>Zielprojekt<input id="labOther"></label></div>
+        <button id="labOffer">Änderungssignal anbieten</button><div id="labOffers"></div>
+      </details>
+      <div id="labRows"></div>
+      <details><summary>Versionsverlauf</summary><div id="labVersions"></div></details>
+    </div>
+    <div id="labLearn" hidden>
+      <h2>Aus einer Vorführung lernen</h2>
+      <small>Nur die angezeigten Schritte aus „Abläufe“ werden geprüft. Keine Tastatur- oder Hintergrundaufzeichnung. Beide Tests laufen ohne Ablage.</small>
+      <div class="row"><button id="labBegin">Vorführung starten</button><button id="labTake">Ablauf übernehmen</button><button id="labSample">Beispiel laden</button></div>
+      <details><summary>Ausgewählte Schritte</summary><pre id="labDemonstration"></pre></details>
+      <div class="row"><label>Name der Fähigkeit<input id="labSkillName" maxlength="64"></label><label>Obergrenze<select id="labCap"></select></label></div>
+      <div class="row"><label>Veränderlicher Wert<select id="labVariable"></select></label><label>Zweites Beispiel<input id="labExample" maxlength="180"></label></div>
+      <div class="row"><label>Erwarteter Text im Original<input id="labExpected" maxlength="140"></label><label>Erwarteter Text im zweiten Test<input id="labExpected2" maxlength="140"></label></div>
+      <label class="toggle"><input type="checkbox" id="labNight">Ab Stufe 4 täglich bei Leerlauf prüfen und bei Abweichung zur geprüften Version zurückkehren</label>
+      <div class="row"><button id="labTrial">Beide Beispiele testen</button><button id="labLearnNow" class="primary" disabled>Getestete Version freigeben</button></div>
+      <h2>Versionen und Aufträge</h2>
+      <small>Einmalige Aufträge laufen ab Stufe 2 mit separater Freigabe zur Ablage. Wiederholungen benötigen Stufe 4. Jeder Auftrag gilt sieben Tage.</small>
+      <div id="labSkills"></div>
+    </div>
+    <div id="labMemory" hidden>
+      <label>Profil<select id="labPerson"></select></label>
+      <div class="row"><label>Thema<input id="labTopic" maxlength="72"></label><label>Art<select id="labKind"></select></label></div>
+      <label>Angabe<input id="labFact" maxlength="240"></label><label>Warum merken?<input id="labSource" maxlength="240"></label>
+      <label>Nach wie vielen Tagen überprüfen?<input type="number" min="1" max="3650" id="labDays" placeholder="90"></label>
+      <label class="toggle"><input type="checkbox" id="labContext">Bei passender Frage verwenden. Annahmen bleiben ausgeschlossen.</label>
+      <button id="labRemember" class="primary">Angabe prüfen</button>
+      <div id="labNotes"></div>
+    </div>
+    <div id="labMetrics" hidden>
+      <div id="labHealth"></div>
+      <div class="row"><button id="labDocker">Docker-Diagnose</button><button data-open="power">Systemdiagnose</button><button data-open="control">Autonomie</button><button id="labErase">Werkstatt für dieses Projekt löschen</button></div>
+    </div>
+    <div id="labResults" hidden><div class="bar"><strong>Prüfbericht</strong><button id="labHide">Schließen</button></div>
+      <pre id="labResult"></pre><div class="row" id="labChoices"></div></div>
+  </section>
   <section id="controlCenter" hidden>
     <div class="boardTop">
-      <div><small>B1 · JARVIS 5.5</small><h3>Kontrollzentrum</h3></div>
+      <div><small>B1 · JARVIS 6.0</small><h3>Kontrollzentrum</h3></div>
       <button id="newOrder" class="primary">Projektauftrag anlegen</button>
     </div>
     <div id="workCounts" class="numberGrid"></div>
@@ -393,6 +471,7 @@
       <button id="replaceFlow">Schritte aktualisieren</button>
     </details>
     <label class="toggle"><input type="checkbox" id="flowAuto">Diesen Ablauf ohne Rückfrage ausführen · nur für rücknehmbare Standardaktionen ab Stufe 3, für Kombinationen ab 4</label>
+    <div class="row" id="labRecord" hidden><strong id="labRecorded"></strong><button id="labFinish">Vorführung abschließen</button><button id="labCancel">Verwerfen</button></div>
     <div class="row"><button id="executeFlow" class="primary">Vorschau öffnen</button><button id="stopFlow">Projekt stoppen</button></div>
     <pre id="flowOutput"></pre>
   </section>
@@ -509,6 +588,7 @@
     </details>
     <details><summary>Zeitlich begrenzte Bildschirmprüfung</summary>
       <p>Wähle ein Fenster ohne private Inhalte. Bis zu zwölf Stichproben in drei Minuten. Lokale Hinweise zu Fehlern, Änderungen und gesuchtem Text. Keine Speicherung der Aufnahmen. Das Wechseln des Arbeitsbereichs beendet die Freigabe.</p>
+      <label class="toggle" id="eyeMatchLabel" hidden><input type="checkbox" id="eyeMatch">Arbeitsschritt des oben gewählten Projektauftrags mitlesen</label>
       <div class="row"><input id="eyeWatchTerm" placeholder="Optionaler Suchtext" aria-label="Suchtext für die Bildschirmprüfung" maxlength="80">
         <button id="eyeAuthorize">Beobachtung freigeben</button><button id="eyeStart" hidden>Fenster wählen und starten</button></div>
     </details>
@@ -793,6 +873,7 @@
     <div class="row"><button id="runTool" class="primary">Öffnen und verarbeiten</button><button id="stopTool">Abbrechen</button><button id="screen">Bildschirm einmalig lesen</button></div>
     <small>Chromium durchsucht eine passive lokale Leseansicht. Die Bildschirmfreigabe endet nach einem Bild. Die Texterkennung läuft lokal.</small>
     <div id="localLinks"></div>
+    <button id="pinText">Text anheften</button>
     <label>Text oder Ergebnis<textarea id="editor" rows="8" maxlength="128000" spellcheck="false"></textarea></label>
     <div class="row"><button id="situation">Situation einschätzen</button><button id="clearEditor">Leeren</button></div>
     <p id="advice"></p>

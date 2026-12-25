@@ -51,6 +51,9 @@ def cad(q,root):
         outputs["xlsx"]=craft.document(dict(format="xlsx",title="Stückliste",body=summary),root)[1]
     if {"docx","pdf"}&formats:
         doc=craft.document(dict(format="docx",title=q["title"],body=report),root)[1]
+        if not q.get("step"):
+            from .manual60 import illustrated
+            doc=illustrated(doc,spec)
         if "docx" in formats:
             outputs["docx"]=doc
         if "pdf" in formats:

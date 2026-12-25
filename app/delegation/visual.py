@@ -2,12 +2,15 @@
 
 import asyncio
 import base64
+import re
 import time
 from .. import optics, vision, personal as pe
 from . import evidence as ev
 from .spec import dump
 
 QUESTIONS = {
+    "guide": "Prüfe den aktuellen Arbeitsschritt. Zeige einen sichtbaren Widerspruch oder nenne die nächste manuelle Prüfung. Beurteile keine verdeckten Teile.",
+    "point": "Welches Bauteil oder Bedienelement ist im letzten Bild direkt unter dem deutlichen Zeigefinger oder Mauszeiger? Nur bei genau einem eindeutigen Ziel in der ersten Zeile PUNKT X Y mit ganzzahligen Koordinaten von 0 bis 1000 relativ zum Bild von links oben. Danach kurze Erklärung. Bei Unsicherheit nur UNKLAR.",
     "inspect": "Vergleiche den sichtbaren Aufbau mit den freigegebenen Anforderungen.",
     "wrong": "Was könnte falsch montiert sein? Nenne die Stelle und einen manuellen Prüfschritt.",
     "missing": "Welche Teile der angegebenen Liste sind nicht sichtbar? Unterscheide verdeckt von fehlend.",
@@ -16,6 +19,10 @@ QUESTIONS = {
     "document": "Erstelle einen kurzen Bildbericht mit sichtbaren Teilen, Befunden und offenen Punkten.",
 }
 SPOKEN = {
+    "worauf zeige ich": "point",
+    "was ist das hier": "point",
+    "begleite den aufbau": "guide",
+    "prüfe den nächsten schritt": "guide",
     "schau dir das hier an": "inspect",
     "schau dir das an": "inspect",
     "was habe ich falsch montiert": "wrong",
@@ -24,6 +31,33 @@ SPOKEN = {
     "zeig mir die abweichung": "show",
     "dokumentiere den aufbau": "document",
 }
+
+
+def step_hint(row, ocr):
+    todo = [step for i, step in enumerate(row["spec"]["milestones"]) if i not in row["steps"]]
+    if not todo:
+        return "Kein offener manueller Schritt. Auftrag anhand der Kriterien prüfen."
+    hint = "Manuell zu bestätigen · " + todo[0]
+    visible = " ".join(ocr.casefold().split())
+    if todo[0].casefold() not in visible and any(
+        len(step) >= 4 and step.casefold() in visible for step in todo[1:]
+    ):
+        hint += " · Hinweis auf einen späteren Schritt sichtbar. Reihenfolge prüfen."
+    return hint
+
+
+def pointer(frame, answer):
+    lines = answer.splitlines()
+    hit = re.fullmatch(r"PUNKT ([0-9]{1,4}) ([0-9]{1,4})", lines[0].strip()) if lines else None
+    if not hit or len(lines) < 2 or any(line.startswith(("PUNKT", "UNKLAR")) for line in lines[1:]):
+        return None
+    x, y = map(int, hit.groups())
+    if max(x, y) > 1000:
+        return None
+    w, h = frame["width"], frame["height"]
+    u, v = round(x * w / 1000), round(y * h / 1000)
+    pad = max(8, min(w, h) // 20)
+    return [max(0, u - pad), max(0, v - pad), min(w, u + pad), min(h, v + pad)]
 
 
 def changed(before, after):
@@ -68,10 +102,13 @@ async def inspect(board, p, i, frame, old, op, level, check):
     if op == "after" and not old:
         raise ValueError()
     q = row["spec"]
+    if op in ("point", "guide"):
+        board.d.partner.ensure(p, level)
     snap = ev.capture(board.d, p, q)
     reference = ev.assess(q, snap, row["steps"])
     info = dict(
         ziel=q["title"],
+        schritt=step_hint(row, frame["ocr"]),
         kriterien=q["criteria"],
         offen=reference["issues"][:8],
         belege=[{k: r[k][:240] for k in ("name", "location", "body")} for r in snap["refs"][:6]],
@@ -95,9 +132,17 @@ async def inspect(board, p, i, frame, old, op, level, check):
         or ev.capture(board.d, p, q)["signature"] != snap["signature"]
     ):
         raise ValueError()
-    text = vision.plain(answer[:4000], 4000)
+    text = "" if op == "point" else vision.plain(answer[:4000], 4000)
     box = changed(old, frame)
-    if not box:
+    if op == "point":
+        box = pointer(frame, answer) if engine != "OCR" else None
+        label = "Geschätztes Zeigeziel. Markierung prüfen." if box else "Kein sicheres Zeigeziel."
+        text = (
+            vision.plain("\n".join(answer.splitlines()[1:])[:4000], 4000)
+            if box
+            else "Zeige bitte auf genau ein sichtbares Teil."
+        )
+    elif not box:
         for key in q["criteria"]:
             box = vision.target(frame, key.split("=")[0].strip())
             if box:
@@ -108,6 +153,8 @@ async def inspect(board, p, i, frame, old, op, level, check):
     notes = [engine + " · Projektauftrag #" + str(i), label, text]
     if old:
         notes.insert(1, vision.verify(old, frame, "")["text"])
+    if op == "guide":
+        notes.insert(1, step_hint(row, frame["ocr"]))
     if snap["missing"]:
         notes.append("Quellen fehlen. Vergleich unvollständig.")
     notes.append("Sichtprüfung ohne Maß- oder Montagefreigabe.")

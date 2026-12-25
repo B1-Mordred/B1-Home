@@ -1,0 +1,56 @@
+#main{--pulse:var(--a);--rate:16s}
+#main[data-phase=think]{--pulse:#c0aaff;--rate:3s}
+#main[data-phase=hear]{--pulse:#ffc77f;--rate:5s}
+#main[data-phase=talk]{--pulse:#89ccff;--rate:6s}
+#main[data-phase=ready]{--pulse:#7ff6cb;--rate:10s}
+#labPhase,#labStatus,.labHero small{font:12px ui-monospace,monospace;text-transform:uppercase;letter-spacing:1.75px;color:var(--pulse)}
+#labPhase{margin:8px 0}
+#main .orb{box-shadow:0 0 64px color-mix(in srgb,var(--pulse) 16%,transparent),inset 0 0 26px #9ee7ff1c;transition:box-shadow .3s}
+#main .orb:after{animation-duration:var(--rate);border-color:var(--pulse) transparent var(--pulse) transparent}
+#main .orb:before{border-color:var(--pulse);opacity:.5}
+#labDock{position:fixed;right:9px;top:44%;z-index:9;display:flex;align-items:flex-end;flex-direction:column;gap:6px}
+#dockToggle{border-radius:50%;color:var(--pulse);border:1px solid currentColor;width:36px;height:36px;padding:0;background:#0a1e2c;font-weight:650;box-shadow:0 0 20px #38869b44}
+#dockTools,.labPane{background:#101b28;border:1px solid #335064;border-radius:16px;box-shadow:0 14px 36px #0007}
+#dockTools{display:grid;gap:6px;padding:12px;max-height:49dvh;overflow:auto}
+#dockState{font-size:13px;color:var(--pulse);text-align:center}
+#pinLayer{position:fixed;inset:0;pointer-events:none;z-index:8}
+.labPane{pointer-events:auto;position:absolute;display:flex;flex-direction:column;resize:both;overflow:hidden;min-width:min(230px,94vw);width:min(380px,92vw);max-width:96vw;height:290px;max-height:calc(100dvh - 70px);min-height:110px}
+.labPane .bar{background:#163045;border-radius:15px 15px 0 0;padding:6px 10px}
+.labPane strong{cursor:move;touch-action:none;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;user-select:none;color:var(--a);font-size:13px;padding:7px}
+.labPane button{padding:3px 8px}
+.labPane>div+div{overflow:auto;padding:16px}
+.labPane p{white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px}
+.labPane canvas{width:100%;height:auto}
+.labHero{display:flex;gap:12px;flex-wrap:wrap;justify-content:space-between;align-items:center;padding:20px;border-radius:15px;background:radial-gradient(ellipse at 98% 0%,#2358604f,transparent 58%),linear-gradient(120deg,#132739,#101d30);border:1px solid #2a4b60}
+.labHero h3{margin:6px 0 0;font-size:29px;font-weight:500;line-height:1.25}
+#desk #labTabs button{background:transparent;color:var(--muted);border:0;border-bottom:2px solid transparent;border-radius:0}
+#desk #labTabs [aria-current=true]{border-bottom-color:var(--a);color:var(--a)}
+.labTile{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+#desk .labTile button{text-align:left;padding:14px;background:#111f2e}
+.labTile strong{font:26px ui-monospace,monospace;color:var(--a)}
+.labTile small{margin-top:5px}
+#labResults{padding:14px;margin:12px 0;border-radius:14px;border:1px solid #397474;background:#0a171e}
+#partner .card button{margin:7px 5px 0 0}
+#desk #partner .row{flex-wrap:wrap}
+#labRecord{border:1px solid #e8ad57;border-radius:12px;padding:12px}
+#partner select{overflow:hidden;text-overflow:ellipsis}
+#partner .card{min-width:0}
+#desk #partner .row>label{margin:0}
+.focusRoom{outline:2px solid var(--a);outline-offset:3px}
+@media(min-width:781px){:fullscreen #main{max-width:none}:fullscreen #desk{width:min(1140px,96vw)}}
+@media(max-width:780px){
+ #labDock{top:auto;bottom:calc(12px + env(safe-area-inset-bottom));right:8px;flex-direction:column-reverse}
+ #dockToggle{width:32px;height:32px}
+ #composer>.bar{padding-right:34px}
+ #desk .labTile button{padding:9px}
+ .labTile small{font-size:11px}
+ #desk #labTabs{gap:4px}#desk #labTabs button{padding:7px 5px}
+ .labHero{padding:14px}
+ #desk header{flex-wrap:wrap}#desk header div{min-width:145px}
+}
+@media(prefers-reduced-motion:reduce){#main .orb:after,#main .orb:before{animation:none}#main .orb{transition:none}}
+#desk .livePane{z-index:11;height:268px;box-shadow:0 12px 55px #000b;border-color:#368479}
+#desk .livePane canvas{min-height:0;object-fit:contain;flex:1;background:#05090e}
+#desk .livePane .bar{gap:4px;padding:5px}
+#desk .livePane button{font-size:12px;padding:6px}
+#desk .livePane strong{font-size:12px}

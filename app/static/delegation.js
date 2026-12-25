@@ -172,7 +172,7 @@ window.boardUI=({panel,sendAction,confirmAction,action,bind,options,block,reload
       row.append(action(text,async()=>{const r=await sendAction("missionPause",{id,tomorrow});await reload();return r.text;}));
     }
     if(!closed){
-      if(!active&&(r.state!=="Prüfen"||q.cap>=3)&&r.used+actionCount[q.kind]<=q.limit)cmd("Fortsetzen prüfen","resume");
+      if(!active&&(r.state!=="Prüfen"||q.cap>=3)&&r.used+(q.units||actionCount[q.kind])<=q.limit)cmd("Fortsetzen prüfen","resume");
       if(r.state==="Prüfen"&&q.cap===2)cmd("Ablage prüfen","approve");
       if(r.steps.length<q.milestones.length&&r.state!=="Läuft")cmd("Schritt erledigt","next");
       if(!q.quiet&&r.state!=="Läuft")cmd("Nur bei Problemen","quiet");
@@ -233,7 +233,7 @@ window.boardUI=({panel,sendAction,confirmAction,action,bind,options,block,reload
 };
 
 window.workSight={
-  types:[["inspect","Aufbau vergleichen"],["wrong","Montage prüfen"],["missing","Fehlende Teile"],["after","Änderungen prüfen"],["show","Abweichung zeigen"],["document","Aufbau dokumentieren"]],
+  types:[["inspect","Aufbau vergleichen"],["point","Zeigeziel finden"],["guide","Arbeitsschritt prüfen"],["wrong","Montage prüfen"],["missing","Fehlende Teile"],["after","Änderungen prüfen"],["show","Abweichung zeigen"],["document","Aufbau dokumentieren"]],
   orders:(s,level=2)=>(s.control?.available?s.control.orders:[]).filter(r=>r.spec.cap>=level&&["Bereit","Wartet","Prüfen"].includes(r.state)).map(r=>[r.id,"#"+r.id+" · "+r.spec.title]),
   report(canvas,answer){
     if(!answer||!canvas.width||canvas.width<2)return;
@@ -262,13 +262,27 @@ window.workSight={
     const stop=actionButton("Beenden",()=>send("workStop"));
     const review=actionButton("Sichtprüfung starten",()=>send("workInspect",{op:question.value}));
     const save=actionButton("Bildbericht als PNG sichern",()=>this.report(canvas,result.textContent));
-    panel.append(element("summary","Projekt am Arbeitsplatz prüfen"),note,select,fixed,start,stop,question,review,canvas,result,save);
+    const follow=element("input"),auto=element("label",undefined,"toggle");
+    const pin=actionButton("Bildbericht anheften",()=>window.openPane("Sichtprüfung",result.textContent,canvas));
+    auto.append(follow,"Schritt alle 18 s prüfen · maximal 9 Bilder je Freigabe");follow.type="checkbox";
+    let next,count=0;
+    function schedule(){
+      clearTimeout(next);
+      if(!follow.checked||!alive()||!select.disabled||count>=9)return;
+      next=setTimeout(()=>{
+        if(!alive()||!follow.checked||!select.disabled)return;
+        send("workInspect",{op:"guide"});count++;schedule();
+      },18000);
+    }
+    follow.onchange=schedule;
+    panel.append(element("summary","Projekt am Arbeitsplatz prüfen"),note,select,fixed,start,stop,question,review,auto,canvas,result,save,pin);
     parent.append(panel);
     let version=0;
     function set(enabled){
       version++;select.disabled=fixed.disabled=start.hidden=enabled;
       stop.hidden=review.hidden=question.hidden=!enabled;
-      save.hidden=canvas.hidden=true;canvas.width=canvas.height=1;
+      clearTimeout(next);auto.hidden=!enabled;follow.checked=false;count=0;
+      pin.hidden=save.hidden=canvas.hidden=true;canvas.width=canvas.height=1;
       result.textContent=enabled?"Bereit für eine Sichtprüfung.":"";
     }
     set(false);
@@ -283,7 +297,7 @@ window.workSight={
       if(data.box){
         const [x,y,a,b]=data.box;ctx.strokeStyle="#ff9c40";ctx.lineWidth=5;ctx.strokeRect(x,y,a-x,b-y);
       }
-      result.textContent=data.text;save.hidden=canvas.hidden=false;
+      result.textContent=data.text;pin.hidden=save.hidden=canvas.hidden=false;
     };
   }
 };

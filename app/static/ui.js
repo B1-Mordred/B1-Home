@@ -28,7 +28,7 @@ function signed(ok) {
   if(!ok)$("allStop").hidden=true;
   $("gate").hidden=ok;
   if(ok){ refresh(); notes(); $("question").focus(); }
-  else { window.voiceUI?.reset();window.deskReset?.();clearLibrary();stop(); closeMic(); $("wake").checked=false; $("feed").querySelectorAll("article").forEach(e=>e.remove());
+  else { window.pinScope?.(null);window.voiceUI?.reset();window.deskReset?.();clearLibrary();stop(); closeMic(); $("wake").checked=false; $("feed").querySelectorAll("article").forEach(e=>e.remove());
     $("welcome").hidden=false; $("entries").replaceChildren(); entries=[]; $("question").value=$("body").value=""; $("alerts").textContent=""; }
 }
 $("login").onsubmit=async e=>{
@@ -326,6 +326,7 @@ function clearLibrary(){
 function showMode(info){
   $("work").hidden=!info.desk;
   $("work").textContent=info.unread?"Arbeit · "+info.unread:"Arbeit";
+  window.pinScope?.(info);
   window.deskScope?.(info);
   $("knowledge").disabled=!info.enabled;
   $("mindstate").textContent=info.enabled?(info.private?"Privat · nur diese Sitzung":

@@ -20,6 +20,7 @@ window.visionUI=({panel,levels,sendAction,apply,action,bind,options,block,val,em
   function render(s){
     info=s.visual||{};
     const jobs=window.workSight.orders(s);
+    hide("eyeMatchLabel",!jobs.length||!s.partner?.available);
     hide("eyeProject",!jobs.length);options("eyeOrder",jobs);options("eyeReview",window.workSight.types);
     hide("eyeNav",!info.enabled);
     hide("eyeWeb",!info.enabled);hide("eyeDesktop",!info.enabled);
@@ -263,7 +264,7 @@ window.visionUI=({panel,levels,sendAction,apply,action,bind,options,block,val,em
   bind("eyeSearch",()=>search(false));bind("eyeSimilar",()=>search(true));
   bind("eyeAuthorize",()=>{
     if(ticket||media)throw new Error("Laufende Freigabe zuerst stoppen.");
-    return confirm("eyeWatch",{term:val("eyeWatchTerm")},r=>{
+    return confirm("eyeWatch",{term:val("eyeWatchTerm"),order:$("eyeMatch").checked&&!$("eyeMatchLabel").hidden?Number(val("eyeOrder")):0},r=>{
       stopTracks();active=true;ticket=r.ref;hide("eyeStart",false);
       expiry=setTimeout(()=>$("eyeStop").click(),180000);
     });

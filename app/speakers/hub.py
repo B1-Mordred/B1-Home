@@ -35,6 +35,8 @@ class Access:
     previous: str = ""
     channel: str = ""
     person: object = None
+    overlap: bool = False
+    nav: str = ""
 
     def check(self):
         h = self.hub
@@ -61,6 +63,7 @@ class Speakers:
         self.serial = secrets.token_urlsafe(24)
         self.enrollment = None
         self.sound = Sound()
+        self.prefix = None
         self.dialog = dialog.Dialogue()
         self.selection = acoustics.Selection()
         self.pending = {}
@@ -104,6 +107,7 @@ class Speakers:
         self.pending = {k: v for k, v in self.pending.items() if v[3] > now}
         self.wakes = {k: v for k, v in self.wakes.items() if v[1] > now}
         self.last_words = {k: v for k, v in self.last_words.items() if now - v < 6}
+        if self.prefix and self.prefix[0]<=now:self.prefix=None
         self.sound.expire()
         self.dialog.expire()
         self.stations.expire(now)
@@ -149,6 +153,7 @@ class Speakers:
         self.dialog.reset()
         self.selection.reset()
         self.sound.stop()
+        self.prefix=None
         self.owner = self.project = self.epoch = None
         self.serial = secrets.token_urlsafe(24)
         self.pending.clear()
@@ -462,7 +467,7 @@ class Speakers:
         ctx.check()
         return ctx
 
-    async def hear(self, sid, raw, serial, stream=None, *, slot="0", follow=""):
+    async def hear(self, sid, raw, serial, stream=None, *, slot="0", follow="",ui=None):
         """One clip, one trusted source, one decision. Ignore caller-supplied text, roles and scores."""
         self.expire()
         ctx = self.channel(sid, stream, slot)
@@ -489,6 +494,9 @@ class Speakers:
         task = asyncio.current_task()
         self.jobs.add(task)
         self.busy = True
+        started=time.monotonic()
+        voice_ok=False
+        prefix,self.prefix=self.prefix,None
         try:
             self.front.governor.voice()
             proof = await self.worker("speaker", raw)
@@ -505,7 +513,17 @@ class Speakers:
                 ctx.rights = tuple(person.rights.get(ctx.source, ()))
             if follow:
                 self.dialog.resume(ctx, follow)
-            result = await self.worker("stt", raw)
+            clip=raw
+            if (person and follow and prefix and prefix[0]>time.monotonic() and
+                    prefix[1:5]==(ctx.channel,ctx.ident,follow,sound_epoch) and
+                    "duplex" in ctx.rights and ctx.previous=="dialog"):
+                self.front.desk.partner.ensure(ctx.project,3)
+                ctx.overlap=True
+                clip=(prefix[5]+raw)[:960000]
+                combined=self.vault.identify(ctx.project,await self.worker("speaker",clip))
+                ctx.check()
+                if not combined or combined.ident!=ctx.ident:return ""
+            result = await self.worker("stt", clip)
             ctx.check()
             if sound_epoch != self.sound.epoch or self.sound.muted():
                 return ""
@@ -527,7 +545,8 @@ class Speakers:
             effective = self.front.desk.policy.limit(ctx.project, "speakers", ctx.cap)
             if effective < 1:
                 return ""
-            if await self.front.rooms.pairing.verify(ctx, text):
+            voice_ok=True
+            if not ctx.overlap and await self.front.rooms.pairing.verify(ctx, text):
                 return "Probe bestätigt. Bitte am B1 weiter."
             if sound_epoch != self.sound.epoch or self.sound.muted():
                 return ""
@@ -535,6 +554,7 @@ class Speakers:
             if ctx.intent.name=="mission" and ctx.intent.arg=="panic":
                 return ""
             ctx.check()
+            if ui is not None and ctx.nav:ui["view"]=ctx.nav
             self.dialog.finish(ctx, text, response)
             if ctx.intent.name in ("info", "dialog"):
                 with suppress(ValueError):
@@ -558,12 +578,15 @@ class Speakers:
                         "scene": "Raumauskunft",
                         "why": "Entscheidung erklärt",
                         "mission": "Kontrollzentrum",
+                        "nav":"Ansicht gewechselt",
                     }[ctx.intent.name],
                 )
             return response
         finally:
             self.busy = False
             self.jobs.discard(task)
+            desk=self.front.desk
+            if desk:desk.partner.measure(ctx.project,"Sprache und Stimmprüfung",started,voice_ok)
 
     async def command(self, req, sid):
         try:
@@ -573,14 +596,15 @@ class Speakers:
                 and req.headers.get("X-B1-Audio") != self.stations.device
             ):
                 raise ValueError()
+            ui={}
             answer = await self.hear(
                 sid,
                 await req.read(),
                 req.headers.get("X-B1-Voice", ""),
                 slot=req.headers.get("X-B1-Slot", "0"),
-                follow=req.headers.get("X-B1-Follow", ""),
+                follow=req.headers.get("X-B1-Follow", ""),ui=ui,
             )
-            return web.json_response({"answer": answer})
+            return web.json_response({"answer": answer,**ui})
         except UNAVAILABLE:
             return fail(403, "Sprachbefehl nicht freigegeben oder Stimme nicht sicher erkannt.")
 
@@ -651,12 +675,21 @@ class Speakers:
         )
 
     def interrupt(self, channel, raw):
+        track=self.sound.playing
         token = self.sound.interrupt(channel, raw)
         if token:
             self.dialog.playback(channel, 0.65)
+            entry=self.dialog.windows.get(channel)
+            if track and track.lead and entry and entry.duplex and self.dialog.token(channel):
+                self.prefix=(time.monotonic()+12,channel,entry.speaker,entry.token,self.sound.epoch,b"".join(track.lead))
+                track.lead.clear()
         return token
 
     def playback(self, channel, samples):
+        self.prefix=None
         track = self.sound.begin(channel, samples)
+        entry=self.dialog.windows.get(channel)
+        if entry and entry.duplex and self.dialog.token(channel):
+            track.lead=deque(maxlen=3)
         self.dialog.playback(channel, track.duration + 0.65)
         return track

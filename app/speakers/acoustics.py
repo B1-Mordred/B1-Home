@@ -75,7 +75,7 @@ def subtract(mic, ref):
 
 
 class Playback:
-    """Retain reference samples only for active playback. Residual audio can only request silence."""
+    """Opted-in residuals may prefix an identified conversational reply, never a command."""
 
     def __init__(self, channel, raw):
         self.channel = channel
@@ -84,6 +84,7 @@ class Playback:
         self.ref = np.frombuffer(raw, "<i2").astype(np.float32)
         self.duration = len(self.ref) / 16000
         self.hits = 0
+        self.lead = None
         self.cancelled = False
 
     def interrupt(self, raw):
@@ -100,14 +101,17 @@ class Playback:
             ref = self.ref[max(0, edge - 16000) : max(0, edge + 3200)]
             clean = subtract(mic, ref)
             residual = float(np.std(clean))
-            # Three consecutive blocks of non-echo sound. Never transcribe these blocks.
+            # Three residual blocks. Retention requires a short-lived, verified dialogue.
             if residual > 520 and residual > 0.38 * np.std(mic):
+                if self.lead is not None:
+                    self.lead.append(np.clip(clean,-32767,32767).astype("<i2").tobytes())
                 self.hits += 1
                 if self.hits >= 3:
                     self.cancelled = True
                     return True
             else:
                 self.hits = 0
+                if self.lead is not None:self.lead.clear()
         return False
 
 

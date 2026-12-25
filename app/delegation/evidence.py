@@ -126,7 +126,7 @@ def capture(d, p, q):
     skipped = set()
     refs = []
     size = 0
-    use_index = q["paths"] and q["kind"] not in ("cad", "tests")
+    use_index = q["paths"] and q["kind"] not in ("cad", "tests", "routine")
     if use_index and not d.shelf.epoch(p):
         raise ValueError("Projektindex nicht freigegeben")
     for name in q["paths"]:
@@ -291,6 +291,8 @@ def assess(q, source, done, previous=None):
             loc = next(
                 (r["name"] + " · " + r["location"] for r in refs if needle in r["body"].casefold()), ""
             )
+            if q["kind"] == "routine" and needle == "funktionsprüfung":
+                loc = "Laufprüfung erforderlich"
             if not loc and needle in rows and len(rows[needle]) == 1:
                 loc = "Beleg im Projekt"
             if not loc and any(needle == q["milestones"][i].casefold() for i in done):
@@ -317,7 +319,7 @@ def assess(q, source, done, previous=None):
         values=values,
         edges=edges,
         variants=variants,
-        pending=q["kind"] in ("cad", "tests"),
+        pending=q["kind"] in ("cad", "tests", "routine"),
     )
 
 

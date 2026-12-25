@@ -6,7 +6,7 @@ window.voiceUI=(()=>{
   const inputsBySlot=new Map(), editor=$("voiceEdit");
   const permissions={context:"Gespräch und Rückfragen",calendar:"Kalender",tasks:"Aufgaben",files:"Projektwissen",
     scene:"Raumauskünfte",reports:"Auftragsergebnisse vorlesen",pair:"Gesicht zusätzlich prüfen",
-    initiative:"Eigeninitiative und Erklärungen",delegation:"Projektaufträge und globaler Notstopp"};
+    initiative:"Eigeninitiative und Erklärungen",delegation:"Projektaufträge und globaler Notstopp",partner:"Persönliche Werkstatt und Navigation",duplex:"Gegensprechen im Dialog"};
   let listeningSlot="";
   function listening(slot,data){
     if(data.listeningForReply||data.follow){
@@ -292,6 +292,7 @@ window.voiceUI=(()=>{
     if(!active||mark!==generation||mode!=="verified")return;
     if(slot!=="0"&&(!channel||inputsBySlot.get(slot)!==channel))return;
     if(result.answer){
+      if(result.view)window.goWorkspace?.(result.view);
       bubble(false,"JARVIS · lokal",result.answer);say(result.answer,serial,slot,sink);
       refresh();
     }else if(!$("wake").checked)$("alerts").textContent="Keine Freigabe oder mehrfach gehört.";

@@ -9,6 +9,7 @@ window.roomsUI=({panel,levels,options,val,confirmAction,project})=>{
     follow:["detect","ptz"],announce:["talk","notify"],presence:["detect"],locate:["detect"],link:["presence"],
     events:["presence"],face:["presence","identify"],chime:["events","talk"]};
   const cards=new Map(), checks=new Map();
+  let focusAfter=0;
   let stamp=0, policy, inventory, timer, visible=false;
   const show=s=>{$("roomStatus").textContent=s;};
   const set=(id,flag)=>{$(id).hidden=!flag;};
@@ -133,10 +134,10 @@ window.roomsUI=({panel,levels,options,val,confirmAction,project})=>{
       if(audio)await audio.resume();
       const {ticket}=await post("ticket",{id,flags,target,cap,...(flags.includes("events")?settings:{})});
       if(!valid(mark)){audio?.close();return;}
-      card(id,room,flags,ticket,audio,mark);
+      card(id,room,flags,ticket,audio,mark,cap,target);
     }catch(e){audio?.close();throw e;}
   });
-  function card(id,room,flags,ticket,audio,mark){
+  function card(id,room,flags,ticket,audio,mark,cap,target){
     const box=element("section",undefined,"card roomCard"), title=element("div",undefined,"row");
     const msg=element("p","Verbindung wird aufgebaut …"),status=element("small",flags.map(k=>labels[k]).join(" · "));
     const canvas=element("canvas"),ctx=canvas.getContext("2d");
@@ -157,14 +158,38 @@ window.roomsUI=({panel,levels,options,val,confirmAction,project})=>{
       mic?.getTracks().forEach(t=>t.stop());mic=null;
       if(button)button.setAttribute("aria-pressed","false");
     }
+    let floating=null;
+    function dock(){
+      if(!floating)return;
+      objects.before(canvas);floating.remove();floating=null;
+    }
+    function float(){
+      if(!live()||floating||!flags.includes("video"))return;
+      const frame=element("section",undefined,"labPane livePane"),bar=element("div",undefined,"bar");
+      const grip=element("strong","LIVE · "+room);
+      bar.append(grip,btn("Andocken",dock),btn("Beenden",stop));
+      frame.append(bar,canvas);panel.append(frame);floating=frame;
+      frame.style.left=Math.max(2,innerWidth-frame.offsetWidth-18)+"px";
+      frame.style.top="80px";
+      const front=()=>{for(const view of panel.querySelectorAll(".livePane"))view.style.zIndex=view===frame?"12":"11";};
+      frame.onpointerdown=front;window.movePane(frame,grip,front);front();grip.focus();
+    }
     function stop(){
       if(!active)return;
+      dock();
       active=false;release();audio?.close().catch(()=>{});
       ws.close();ctx.clearRect(0,0,800,450);box.remove();cards.delete(id);
     }
     title.append(element("strong",room+" · "+id),btn("Beenden",stop));
     box.append(title,status,canvas,objects,commands,msg);$("roomCards").prepend(box);
-    cards.set(id,{stop});
+    if(flags.includes("video")&&policy.partner)title.append(btn("Livefenster",float));
+    const focus=element("input");focus.type="checkbox";
+    if(flags.includes("detect")&&flags.includes("video")&&policy.partner&&Math.min(cap,policy.level,policy.tools.partner,policy.tools.cameras)>=4){
+      const label=element("label",undefined,"toggle");
+      label.append(focus,"Bei stabilem Ziel diese Liveansicht hervorheben · "+target);box.append(label);
+      focus.onchange=()=>box.classList.remove("focusRoom");
+    }
+    cards.set(id,{stop,dock});
     ws.onopen=()=>{if(live())ws.send(JSON.stringify({ticket}));else stop();};
     ws.onclose=()=>{if(active){stop();show(room+" · Verbindung beendet. Rechte, Profil und Medienkanäle prüfen.");}};
     function inputRow(title,limit,fn){
@@ -264,19 +289,25 @@ window.roomsUI=({panel,levels,options,val,confirmAction,project})=>{
         if(workView&&data.type?.startsWith("work"))workView(data).catch(()=>stop());
         if(data.type==="objects"){
           bounding=data.items;
+          if(focus.checked&&!document.hidden&&live()&&performance.now()>focusAfter&&
+              bounding.some(o=>o.label===target&&o.hits>=3&&o.score>=.65)){
+            for(const other of $("roomCards").children)other.classList.remove("focusRoom");
+            box.classList.add("focusRoom");box.scrollIntoView({block:"nearest"});focusAfter=performance.now()+8000;
+          }
           objects.textContent=bounding.map(o=>o.label+" "+o.id+" · "+Math.round(o.score*100)+" %").join("  /  ")||"Kein Objekt erkannt";
         }
       }else if(new Uint8Array(e.data)[0]===86)paint(e.data);
       else if(monitoring)play(e.data);
     };
   }
+  window.addEventListener("resize",()=>{for(const r of cards.values())r.dock();});
   window.addEventListener("pagehide",()=>reset());
   document.addEventListener("visibilitychange",()=>{
     if(document.hidden&&visible)reset();
     else if(!document.hidden&&panel.open&&!$("rooms").hidden)enter();
   });
   return {reset,enter,render(s){
-    policy={...s.policy,automation:s.automation,vision:s.visual.enabled,orders:window.workSight.orders(s,3)};
+    policy={...s.policy,partner:s.partner?.available,automation:s.automation,vision:s.visual.enabled,orders:window.workSight.orders(s,3)};
     set("roomNav",s.cameras);
     if(!s.cameras&&visible)reset();
   }};

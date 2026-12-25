@@ -41,7 +41,7 @@
   };
   sections.forEach(b=>b.onclick=()=>show(b.dataset.panel));
   function reset(){
-    board.reset();initiative.reset();
+    partner.reset();board.reset();initiative.reset();
     rooms.reset();
     eyes.reset();
     extra.reset();
@@ -140,6 +140,17 @@
   const levels=["0 · Beobachten","1 · Entwerfen","2 · Kontrolliert","3 · Rücknehmbar","4 · Erweitert"];
   const toolNames={plan:"Aufträge",files:"Dateien",python:"Python-Skills",memory:"Gedächtnis",rules:"Regeln",research:"Webbeobachtung",github:"GitHub",office:"Office",cad:"CAD",browser:"Browser",git:"Git",desktop:"Desktop",docker:"Docker",calendar:"Kalender",mail:"E-Mail",tasks:"Aufgaben und Entscheidungen",home:"Smart Home",vision:"Sehen",cameras:"Kameras und Räume",speakers:"Sprachbefehle"};
   toolNames.initiative="Eigeninitiative";toolNames.delegation="Projektaufträge";
+  toolNames.partner="Werkstatt";toolNames.practice="Lernabläufe";
+  const partner=window.partnerUI({panel,sendAction,confirmAction,action,bind,options,block,reload,val,empty,show,levels,run,load:rows=>extra.loadSteps(rows)});
+  window.goWorkspace=id=>{
+    if(!active||$("work").hidden||ctrl||$("confirm").open||document.querySelector("dialog[open]:not(#desk)")||!sections.some(b=>b.dataset.panel===id))return;
+    if(!panel.open)panel.showModal();
+    run(async()=>{
+      await reload();
+      if(sections.some(b=>b.dataset.panel===id&&!b.hidden))show(id);
+      else show("sources");
+    });
+  };
   const board=window.boardUI({panel,sendAction,confirmAction,action,bind,options,block,reload,val,empty,show,levels});
   const initiative=window.initiativeUI({panel,sendAction,confirmAction,action,bind,options,block,reload,val,empty,show});
   const rooms=window.roomsUI({panel,levels,options,val,confirmAction,project:()=>state?.project});
@@ -239,7 +250,7 @@
     eyes.render(s);
     $("deskProject").textContent="B1  /  "+s.project+"  ·  Stufe "+s.policy.level;
     renderControl(s);
-    extra.render(s);
+    extra.render(s);partner.render(s);
     $("autoDocs").checked=s.autoDocs;
     $("folder").textContent=".local/workspace/"+s.project+"/";
     $("indexToggle").textContent=s.watch?"Index entfernen":"Ordner freigeben";

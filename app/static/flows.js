@@ -26,6 +26,7 @@ window.flowUI=({ask,apply,bind,options,action,block,empty,val,show,run,reload})=
     $("flowAuto").checked=false;manual();
     empty("flowRows","flowOutput");
     $("flowJson").value=pretty(steps);
+    window.recordSteps?.(steps);
     $("executeFlow").disabled=!steps.length;
     steps.forEach((s,i)=>{
       const subtitle=s.mode==="organize"?(s.folder||"Projekt")+" → "+s.target+" · "+s.by+" · bis "+s.limit:

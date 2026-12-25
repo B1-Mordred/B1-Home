@@ -77,6 +77,7 @@ class Initiative(Engine):
             self.halt(project)
             with self.db:
                 d.board.stop(project)
+                d.partner.abort(project)
                 d.ops.revoked(project)
         d.schedule.log(p, "Globaler Notstopp")
         return {"text": "Notstopp aktiv. Projekte angehalten, Freigaben widerrufen."}
@@ -107,6 +108,7 @@ class Initiative(Engine):
     def drop_voice(self, p, ident):
         with self.db:
             self.db.execute("DELETE FROM initiative_voice WHERE project=? AND person=?", (p, ident))
+            self.db.execute("DELETE FROM partner_notes WHERE project=? AND person=?", (p, ident))
         self.d.revision[p] = self.d.revision.get(p, 0) + 1
 
     def style(self, p, ctx=None):
