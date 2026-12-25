@@ -2,11 +2,11 @@
 <html lang="de">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>JARVIS 6.0 · B1 Home</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/partner.css">
-  <link rel="stylesheet" href="/console.css">
+  <title>JARVIS 6.5 · B1 Home</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/partner.css">
+  <link rel="stylesheet" href="/console.css"><link rel="stylesheet" href="/nodes.css">
   <script defer src="/initiative.js"></script><script defer src="/delegation.js"></script>
   <script defer src="/ui.js"></script><script defer src="/ring.js"></script><script defer src="/console.js"></script><script defer src="/dimensions.js"></script>
-  <script defer src="/speakers.js"></script><script defer src="/flows.js"></script><script defer src="/companion.js"></script><script defer src="/vision.js"></script><script defer src="/jarvis.js"></script><script defer src="/rooms.js"></script><script defer src="/partner.js"></script><script defer src="/desk.js"></script>
+  <script defer src="/speakers.js"></script><script defer src="/flows.js"></script><script defer src="/companion.js"></script><script defer src="/vision.js"></script><script defer src="/jarvis.js"></script><script defer src="/rooms.js"></script><script defer src="/partner.js"></script><script defer src="/nodes.js"></script><script defer src="/desk.js"></script>
 </head>
 <body>
 <header id="topline">
@@ -83,6 +83,7 @@
 
     <button id="panic" title="Aktuelle Aufträge abbrechen und dieses Projekt auf Stufe 0 setzen">Projekt stoppen</button><button id="deskReload">Aktualisieren</button><button id="deskClose">Schließen</button></header>
   <nav aria-label="Arbeitsbereiche" id="deskNav">
+    <button data-panel="nodes" id="nodesNav">Geräte</button>
     <button data-panel="partner" id="partnerNav" hidden>Werkstatt</button>
     <button data-panel="dimensions" id="dimensionNav" hidden>Maßvergleich</button>
     <button data-panel="controlCenter" id="boardNav">Kontrollzentrum</button>
@@ -117,6 +118,85 @@
           <button id="measureReport"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 2H15L20 7V22H5ZM14 2V8H20M8 12H16M8 16H13"/></svg>Bericht</button></div>
       </div>
       <button id="measureModel">Zum Projektzwilling</button>
+    </div>
+  </section>
+  <section id="nodes" hidden>
+    <div class="nodeStrip"><div><small>B1 &nbsp; / &nbsp; JARVIS 6.5</small><h3>Wohnung und Geräte</h3></div><output id="nodeLink"></output></div>
+    <p id="nodeOffline">Das lokale Gerätenetz ist ausgeschaltet. Die Einrichtung auf B1 ist in docs/JARVIS-6.5.md beschrieben.</p>
+    <div id="nodeWorkspace" hidden>
+      <div class="nodeScene">
+        <div><svg id="nodeMap" role="img" aria-label="Grundriss mit Geräten" viewBox="0 0 640 320"></svg><div id="nodeRooms"></div></div>
+        <div class="nodeSide">
+          <div class="row"><label>Gerät<select id="nodeSelect"></select></label><button id="nodeHalt">Gerät stoppen</button></div>
+          <div id="nodeLive" role="status"></div>
+        </div>
+      </div>
+      <details id="nodeRoomEdit">
+        <summary>Grundriss bearbeiten</summary>
+        <p>Maße in cm. Raumpositionen beziehen sich auf die Wohnung, Objekte und Geräte auf die linke obere Raumecke. Räume dürfen sich nicht überschneiden.</p>
+        <div class="capgrid">
+          <label>Raum<input id="nodeRoom" maxlength="44" placeholder="Wohnzimmer"></label>
+          <label>Breite<input type="number" id="nodeWidth"></label><label>Tiefe<input type="number" id="nodeDepth"></label>
+          <label>Position X<input type="number" id="nodeRX"></label><label>Position Y<input type="number" id="nodeRY"></label>
+        </div>
+        <label class="toggle"><input id="nodeCamera" type="checkbox">Aktive, freigegebene Kamera im gleichnamigen Raum als zweite Bedingung verwenden</label>
+        <label class="toggle"><input id="nodeVoice" type="checkbox">Verifizierten Raumstatus und kurzzeitige Sprachhinweise erlauben</label>
+        <div id="nodeObjects"></div>
+        <div class="row"><button id="nodeAddObject">+ Möbel oder Technik</button><button id="nodeRoomSave">Raum prüfen</button><button id="nodeRoomNew">Neuer Raum</button><button id="nodeRoomRemove">Raum entfernen</button></div>
+      </details>
+      <details id="nodeSetup">
+        <summary>ESP per USB einrichten</summary>
+        <p>Auf B1 mit <code>./b1 nodes-usb /dev/ttyUSB0</code> den passenden Anschluss auswählen. Lasten vorher hardwareseitig trennen. Die Chipabfrage kann das Board neu starten.</p>
+        <div class="row"><button id="nodeProbe">USB-Chip prüfen</button><output id="nodeIdentity">Kein Chip gewählt</output><button id="nodeExample">Beispiel · LED-Eckleuchte</button></div>
+        <div class="capgrid">
+          <label>Boardprofil<select id="nodeBoard"></select></label>
+          <label>Bezeichnung<input id="nodeName" maxlength="44" placeholder="Eckleuchte"></label>
+          <label>Raum<select id="nodeLocation"></select></label><label>X in cm<input type="number" id="nodeX"></label><label>Y in cm<input type="number" id="nodeY"></label>
+          <label>Gerätestufe<select id="nodeCap"></select></label>
+          <label>PWM-Limit in %<input type="number" id="nodeMax" min="1" max="100"></label>
+          <label>Stopp ab °C mit BME280<input type="number" id="nodeHeat"></label>
+          <label>Stopp ab mA mit INA219<input type="number" id="nodeCurrent"></label>
+        </div>
+        <div class="capgrid" id="nodeParts"></div>
+        <div class="row"><button id="nodeDraft">Anschlussplan anzeigen</button></div>
+        <pre id="nodeWiring"></pre>
+        <label class="toggle"><input type="checkbox" id="nodeChecked">Boardvariante, Verdrahtung und unabhängigen Lastschutz geprüft</label>
+        <button id="nodeRegister">Gerät zuordnen</button>
+      </details>
+      <div id="nodeTools" hidden>
+        <details id="nodeControl">
+          <summary>Ausgang testen und Automatik begrenzen</summary>
+          <p>Ein Ausgang zur Zeit. Ein Befehl läuft am Gerät nach spätestens 15 Sekunden ohne Erneuerung aus. Nach einem Stopp ist eine neue Prüfung nötig.</p>
+          <div class="capgrid"><label>Ausgang<select id="nodeOut"></select></label><label>Ziel in % · Anzeige nur 100<input id="nodePct" type="number"></label><label>Dauer in Sekunden<input id="nodeSeconds" type="number" min="15" max="600"></label></div>
+          <button id="nodeSet">Einmaligen Test prüfen</button>
+          <h4>Regel für 24 Stunden</h4>
+          <p>Nur mit Bewegung am Gerät. LED unter der gewählten Helligkeit oder Kleinlüfter ab der gewählten Temperatur. Bei widersprüchlichen Signalen bleibt der Ausgang aus.</p>
+          <div class="capgrid">
+            <label>Schwelle in lx bzw. °C<input type="number" id="nodeThreshold"></label>
+            <label>Ab Stunde · Berlin<input type="number" id="nodeFrom"></label><label>Bis Stunde · Berlin<input type="number" id="nodeTo"></label>
+            <label>Starts pro Tag<input type="number" id="nodeRuns"></label>
+            <label>Wh pro Tag · 0 ohne Limit<input type="number" id="nodeWh"></label>
+          </div>
+          <label class="toggle"><input id="nodeAdapt" type="checkbox">Stufe 4 · aus bestätigten Testwerten lernen und das Ziel nur absenken</label>
+          <div class="row"><button id="nodeProposal" hidden>Gelernten Vorschlag laden</button><button id="nodeSim">Simulieren</button><button id="nodeRule">Regel prüfen</button><button id="nodeDisarm">Regel beenden</button></div>
+        </details>
+        <details id="nodeFlashPanel">
+          <summary>Firmware, Selbsttest und Wiederherstellung</summary>
+          <pre id="nodePlan"></pre>
+          <div class="row"><button id="nodeCompile">Firmware erstellen</button><button id="nodeResume">Erneut prüfen</button></div>
+          <label>Signiertes Image<select id="nodeVersion"></select></label>
+          <small id="nodeDigest"></small>
+          <label class="toggle"><input id="nodeErase" type="checkbox">Überschreiben per USB zulassen. Bestehende Firmware geht verloren.</label>
+          <label class="toggle"><input id="nodeRecover" type="checkbox">Stufe 4 · bei fehlgeschlagenem Selbsttest einmalig die zuletzt aktive geprüfte Version per USB wiederherstellen</label>
+          <div class="row"><button id="nodeFlash">Flashen prüfen</button><button id="nodeRollback">Geprüfte Version zurückspielen</button></div>
+        </details>
+        <details>
+          <summary>Position, Autonomie und Widerruf</summary>
+          <div class="row"><label>Raum<select id="nodeMoveRoom"></select></label><label>X<input type="number" id="nodeMoveX"></label><label>Y<input type="number" id="nodeMoveY"></label><button id="nodeMove">Verschieben</button></div>
+          <div class="row"><label>Gerätestufe<select id="nodeLimit"></select></label><button id="nodeSaveLimit">Stufe ändern</button><button id="nodeRemove">Gerät entfernen</button></div>
+        </details>
+      </div>
+      <details><summary>Geräteprotokoll</summary><div id="nodeLog"></div></details>
     </div>
   </section>
   <section id="partner" hidden>

@@ -67,6 +67,9 @@ def restore(name):
             for name in ("timers","monitors"):
                 if name in tables:
                     db.execute(f"UPDATE {name} SET enabled=0")
+            if "node_devices" in tables:
+                db.execute("""UPDATE node_devices SET body=json_set(body,'$.state','Pausiert','$.rule',NULL,
+                    '$.cap',min(json_extract(body,'$.cap'),2),'$.target','','$.note','Wiederherstellung · Freigabe prüfen')""")
             if "partner_skills" in tables:
                 db.execute("UPDATE partner_skills SET status='Geprüft',epoch=-1 WHERE status='Aktiv'")
             for table in ("partner_signals","partner_links"):

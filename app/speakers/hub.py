@@ -579,6 +579,7 @@ class Speakers:
                         "why": "Entscheidung erklärt",
                         "mission": "Kontrollzentrum",
                         "nav":"Ansicht gewechselt",
+                        "nodes":"Raum und Geräte",
                     }[ctx.intent.name],
                 )
             return response

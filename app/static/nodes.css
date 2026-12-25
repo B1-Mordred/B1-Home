@@ -1,0 +1,34 @@
+#nodes .nodeStrip,#nodes .nodeScene{display:grid;align-items:center;gap:1.5rem;grid-template-columns:1fr auto;margin:1.1rem 0}
+#nodes .nodeStrip h3{margin:.25rem 0;font-weight:450;font-size:clamp(20px,2.1vw,32px)}
+#nodes .nodeStrip output,#nodeLive strong{color:var(--a);font-variant-numeric:tabular-nums}
+#nodes .nodeScene{grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);align-items:start}
+#nodeMap{display:block;width:100%;height:clamp(180px,30dvh,390px);background:radial-gradient(#224252 1px, transparent 1px) 0 0/18px 18px;border:1px solid var(--edge);border-radius:14px}
+#nodeMap text{fill:var(--light);font-weight:550;paint-order:stroke;stroke:#05101c;stroke-width:3px}
+#nodeMap rect{fill:#0a2335;stroke:#457893;stroke-width:2;vector-effect:non-scaling-stroke}
+#nodeMap .nodeOccupied{fill:#0a3945;stroke:var(--a)}
+#nodeMap .nodeItem{fill:#224354;stroke:#5590a5;stroke-width:1}
+#nodeMap circle{fill:#faad70;stroke:#061624;stroke-width:2}
+#nodeMap circle.nodeReady{fill:#5cecd3}
+#nodeRooms{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+#nodeRooms button{background:transparent}
+#nodeHalt{color:#ffac98;border-color:#bc715b}
+#nodes :is(.nodeSide,.nodeSide>div){min-width:0}
+#desk #nodes .nodeSide .row{margin-top:0;align-items:end}
+#desk #nodes .nodeSide .row label{margin:0}
+#nodeLive{font-variant-numeric:tabular-nums}
+#nodeLive p,#nodeLog p{font-size:.9rem;margin:.5rem 0}
+#nodeLive .nodeWarn{color:#ffc19e}
+#nodes .nodeMeasures{display:flex;flex-wrap:wrap;gap:8px;margin:.75rem 0}
+#nodes .nodeMeasures span{border-inline-start:2px solid #337880;padding-inline:8px;color:var(--light)}
+#nodes .nodeMeasures small{display:block}
+#nodes .nodeObject{display:grid;grid-template-columns:1.6fr 1.6fr repeat(4,1fr) auto;gap:6px;align-items:end}
+#desk #nodes .nodeObject label{min-width:0;margin:6px 0}
+#nodes .nodeObject button{margin-bottom:6px}
+#nodes #nodeParts .toggle{margin:7px 0}
+#nodes #nodeParts select{max-width:100px}
+#nodeDigest{display:block;overflow-wrap:anywhere}
+#nodes h4{margin:1.2em 0 .4em}
+@media(max-width:780px){
+  #nodes .nodeScene,#nodes .nodeStrip{grid-template-columns:1fr;gap:8px}
+  #nodes .nodeObject{grid-template-columns:repeat(2,minmax(0,1fr));border-top:1px solid var(--edge)}
+}

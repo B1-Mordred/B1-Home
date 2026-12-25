@@ -6,7 +6,7 @@ window.voiceUI=(()=>{
   const inputsBySlot=new Map(), editor=$("voiceEdit");
   const permissions={context:"Gespräch und Rückfragen",calendar:"Kalender",tasks:"Aufgaben",files:"Projektwissen",
     scene:"Raumauskünfte",reports:"Auftragsergebnisse vorlesen",pair:"Gesicht zusätzlich prüfen",
-    initiative:"Eigeninitiative und Erklärungen",delegation:"Projektaufträge und globaler Notstopp",partner:"Persönliche Werkstatt und Navigation",duplex:"Gegensprechen im Dialog"};
+    initiative:"Eigeninitiative und Erklärungen",delegation:"Projektaufträge und globaler Notstopp",partner:"Persönliche Werkstatt und Navigation",duplex:"Gegensprechen im Dialog",nodes:"Raumstatus, Anwesenheit und Gerätestopp"};
   let listeningSlot="";
   function listening(slot,data){
     if(data.listeningForReply||data.follow){

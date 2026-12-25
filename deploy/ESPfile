@@ -1,0 +1,24 @@
+# syntax=docker/dockerfile:1.9
+FROM python:3.12-slim-bookworm@sha256:632b142d1919e68b62ff253ce73cec78dc0ea7ae7809f096f50e36311ac3d0b2 AS validation
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 HOME=/opt/esp USER=builder \
+    PLATFORMIO_CORE_DIR=/opt/esp/platformio ESPHOME_DATA_DIR=/opt/esp/data IDF_TOOLS_PATH=/opt/esp/espressif
+WORKDIR /srv
+RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates build-essential \
+    libffi-dev libssl-dev libusb-1.0-0 libfreetype6 unzip pkg-config cmake xz-utils file && rm -rf /var/lib/apt/lists/* && \
+    python -m pip install --no-cache-dir esphome==2026.12.2 esptool==5.7.0 aiohttp==3.14.5 cryptography==50.0.2
+COPY app/__init__.py ./app/
+COPY app/nodes ./app/nodes
+COPY checks/nodes_firmware.py ./checks/
+ARG B1_UID=1000
+ARG B1_GID=1000
+RUN mkdir -p /opt/esp && chown "$B1_UID:$B1_GID" /opt/esp
+USER ${B1_UID}:${B1_GID}
+RUN --network=none python -m app.nodes.agent validate && python -m checks.nodes_firmware -v
+ENTRYPOINT ["python","-m","app.nodes.agent"]
+CMD ["build"]
+
+FROM validation AS prepared
+# The build context excludes .local, credentials and snapshots. Each pass gets a clean workspace.
+RUN python -m app.nodes.agent prepare
+ENV UV_OFFLINE=1 PIP_NO_INDEX=1
+RUN --network=none python -m app.nodes.agent prepare

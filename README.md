@@ -1,8 +1,10 @@
-# B1-Home · JARVIS 6.0
+# B1-Home · JARVIS 6.5
 
 Ein deutschsprachiger Assistent für ein einzelnes Linux-Notebook mit RTX 3060 Laptop und 64 GiB RAM. Alle KI- und Sprachdienste laufen per Docker auf dem Notebook. Ein separater Recherchedienst darf bei einem Suchauftrag öffentliche Webseiten lesen. Der Betrieb benötigt weder den P40-Server noch einen anderen KI-Dienst.
 
 **[JARVIS-Konsole · Sprachmodus und Arbeitsmodus](docs/KONSOLE.md)** startet mit einem animierten Lichtring. Über **Projekte**, **Mein Tag** oder **Räume** öffnest du die Arbeitsansicht. Ein Klick auf den kleinen Ring führt zurück. Über das JARVIS-Logo erreichst du Vollbild und den 3D-Maßvergleich. Die Konsole läuft im bestehenden lokalen Webcontainer. In älteren Anleitungen entspricht „Arbeit“ dem heutigen **Projekte**.
+
+**[JARVIS 6.5 · Wohnung und Geräte](docs/JARVIS-6.5.md)** ergänzt unter **Projekte → Geräte** den Wohnungsgrundriss, lokale ESP32- und ESP8266-Firmware, Sensordiagnose, Zeit- und Energielimits sowie freigegebene Licht- und Lüfterregeln. [Einrichtung und erster Test mit der LED-Eckleuchte](docs/JARVIS-6.5.md#auf-b1-einrichten). Nach der Vorbereitung startet `./b1 offline-devices` die Erweiterung ohne Downloads. USB, Kameras und Automatik brauchen eigene Freigaben.
 
 **[JARVIS 6.0 · Werkstatt](docs/JARVIS-6.md)** verbindet unter **Projekte → Werkstatt** den versionierten Projektzwilling mit Variantenprüfung, illustrierten Montageberichten, Lernstudio, persönlichen Profilen und Diagnose. Die [ersten beiden Proben](docs/JARVIS-6.md#zwei-erste-proben) funktionieren auf Stufe 2 ohne Kamera. Für das [Update auf B1](docs/JARVIS-6.md#update-auf-b1) die Images für **web und studio** aktualisieren. Die Werkstatt läuft lokal. Gegensprechen, automatische Tests und Projektbegleitung erfordern eine eigene Freigabe.
 

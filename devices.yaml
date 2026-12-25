@@ -1,0 +1,83 @@
+# Local extension, launched explicitly by b1. Never attach a device to the web or build container.
+x-isolated: &isolated
+  user: "${B1_UID:-1000}:${B1_GID:-1000}"
+  read_only: true
+  restart: "no"
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  tmpfs: ["/tmp:size=64m,mode=1777,noexec,nosuid,nodev"]
+  logging: {driver: "none"}
+  pids_limit: 64
+  mem_limit: 256m
+  init: true
+services:
+  bus:
+    <<: *isolated
+    image: b1-home-nodes:1
+    build: {context: ., dockerfile: deploy/Nodefile}
+    environment:
+      B1_IOT_ADDRESS: "${B1_IOT_ADDRESS:-127.0.0.1}"
+    ports: ["${B1_IOT_ADDRESS:-127.0.0.1}:8883:8883"]
+    networks: [local-broker]
+    volumes:
+      - ./.local/iot:/iot
+      - ./.local/nodes/broker:/broker
+      - ./.local/nodes/registry:/registry
+      - ./.local/device-keys/registry:/device-keys/registry:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.socket(socket.AF_UNIX).connect('/iot/bus.sock'); socket.create_connection(('127.0.0.1',8883),2).close()"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+  build:
+    <<: *isolated
+    image: b1-home-esp:1
+    build:
+      context: .
+      dockerfile: deploy/ESPfile
+      args: {B1_UID: "${B1_UID:-1000}", B1_GID: "${B1_GID:-1000}"}
+    network_mode: none
+    # Tool metadata and caches may change in this disposable layer. YAML and sources stay in RAM.
+    read_only: false
+    tmpfs: ["/tmp:size=1536m,mode=1777,nosuid,nodev,exec"]
+    mem_limit: 5g
+    pids_limit: 256
+    cpus: 2
+    volumes:
+      - ./.local/forge65:/forge65
+      - ./.local/nodes/registry:/registry:ro
+      - ./.local/nodes/wireless:/wireless:ro
+      - ./.local/nodes/releases:/releases
+      - ./.local/nodes/signer:/signer
+      - ./.local/nodes/trust:/trust
+      - ./.local/device-keys:/device-keys:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.socket(socket.AF_UNIX).connect('/forge65/build.sock')"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+  usb:
+    <<: *isolated
+    profiles: [program]
+    image: b1-home-esp:1
+    command: [usb]
+    network_mode: none
+    mem_limit: 512m
+    group_add: ["${B1_ESP_GID:-65534}"]
+    devices: ["${B1_ESP_PORT:-/dev/null}:/dev/b1esp:rw"]
+    volumes:
+      - ./.local/usb65:/usb65
+      - ./.local/nodes/releases:/releases:ro
+      - ./.local/nodes/trust:/trust:ro
+      - ./.local/device-keys/archive:/device-keys/archive:ro
+  wifi:
+    <<: *isolated
+    profiles: [setup]
+    image: b1-home-nodes:1
+    command: [app.nodes.vault]
+    network_mode: none
+    volumes:
+      - ./.local/nodes/wireless:/wireless
+      - ./.local/device-keys:/device-keys
+networks:
+  local-broker: {driver: bridge}

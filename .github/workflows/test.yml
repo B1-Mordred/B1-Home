@@ -3,6 +3,27 @@ on: [push, pull_request, workflow_dispatch]
 permissions:
   contents: read
 jobs:
+  devices:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Check optional device stack
+        run: |
+          sh -n deploy/nodes.sh
+          node --check app/static/nodes.js
+          docker compose -f devices.yaml --profile '*' config --quiet
+      - name: Verify TLS and broker isolation on loopback
+        run: |
+          docker build -f deploy/Nodefile -t b1-home-nodes:1 .
+          docker run --rm --read-only --network none --tmpfs /tmp:mode=1777 b1-home-nodes:1 checks.nodes_docker -v
+      - name: Verify board templates, signatures and simulated USB
+        run: docker build --progress=plain --target validation -f deploy/ESPfile -t b1-esp-check .
+      - name: Compile ESP32 and ESP8266 firmware twice, second run without a network
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        run: docker build --progress=plain -f deploy/ESPfile -t b1-home-esp:1 .
   integration:
     runs-on: ubuntu-latest
     timeout-minutes: 20

@@ -1,0 +1,103 @@
+"""Real loopback Mosquitto with two simulated boards. No radio or hardware required."""
+
+import asyncio
+import json
+from pathlib import Path
+import tempfile
+import unittest
+import paho.mqtt.client as mqtt
+
+from app.nodes import gate, vault, catalog as c
+from unittest.mock import patch
+
+
+async def until(test):
+    for _ in range(60):
+        if test():
+            return
+        await asyncio.sleep(0.05)
+    raise AssertionError("Zeitüberschreitung")
+
+
+class Broker(unittest.IsolatedAsyncioTestCase):
+    async def test_nodes(self):
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            folder = root / "registry"
+            folder.mkdir()
+            original = patch.object(vault, "KEYS", root)
+            original.start()
+            self.addCleanup(original.stop)
+            (root / "registry-key").mkdir()
+            vault.KEYS = root / "registry-key"
+            (vault.KEYS / "registry").write_bytes(b"X" * 32)
+            g = gate.Gate("192.168.65.2", root, folder)
+            spec = c.profile(dict(board="esp32dev", parts=["led", "lux"]))
+            a, b = [dict(device="esp-" + k * 12, binding=k * 32, spec=spec) for k in ("a", "b")]
+            clients = []
+            try:
+                for args in (a, b):
+                    await g.request("enroll", args)
+                self.assertTrue(g.online)
+                ca = root / "ca.crt"
+                m1, m2 = [], []
+                for args, hist in ((a, m1), (b, m2)):
+                    dev = args["device"]
+                    client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, dev)
+                    clients.append(client)
+                    client.tls_set(ca_certs=str(ca))
+                    client.username_pw_set(
+                        dev, json.loads(vault.read(folder / dev, "registry"))["password"]
+                    )
+                    client.on_message = lambda m, u, msg, hist=hist: hist.append(json.loads(msg.payload))
+                    client.connect("127.0.0.1", 8883)
+                    client.loop_start()
+                    await until(client.is_connected)
+                    client.subscribe("b1/+/cmd")
+                frame = dict(
+                    n=111, version="3" * 32, ack=0, guard=True, levels={"led": 0}, values={"lux": 20}
+                )
+                topic = "b1/" + a["device"]
+                clients[1].publish(topic + "/state", c.dump(frame))
+                clients[1].publish(topic + "/cmd", '{"n":0}')
+                await asyncio.sleep(0.25)
+                self.assertEqual(g.rows, {})
+                self.assertFalse(m1 or m2)
+                clients[0].publish(topic + "/state", c.dump(frame))
+                await until(lambda: g.rows)
+                snapshot = await g.request("snapshot", {})
+                self.assertEqual(snapshot["rows"][a["device"]]["sample"], frame)
+                self.assertNotIn("password", c.dump(snapshot))
+                cmd = dict(a, n=111, version="3" * 32, seq=56, levels={"led": 50})
+                for invalid in (
+                    dict(cmd, binding=b["binding"]),
+                    dict(cmd, levels={"led": 95}),
+                    dict(cmd, n=4),
+                ):
+                    with self.assertRaises(ValueError):
+                        await g.request("set", invalid)
+                await g.request("set", cmd)
+                await until(lambda: m1)
+                self.assertEqual(m1[0]["led"], 50)
+                self.assertFalse(m2)
+                clients[0].publish(topic + "/state", c.dump(frame))
+                await asyncio.sleep(0.1)
+                with self.assertRaises(ValueError):
+                    await g.request("set", cmd)
+                await g.request("stop", a)
+                await until(lambda: len(m1) > 1)
+                self.assertEqual(m1[1], dict(n=0, seq=0))
+                await g.request("remove", a)
+                self.assertFalse((folder / a["device"]).exists())
+                self.assertNotIn(a["device"], (root / "users").read_text())
+                self.assertFalse(g.rows)
+                print("JARVIS 6.5 · MQTT TLS, getrennte Konten, Rückmeldung, Widerruf und Stopp OK")
+            finally:
+                for client in clients:
+                    client.disconnect()
+                    await asyncio.to_thread(client.loop_stop)
+                await g.down()
+
+
+if __name__ == "__main__":
+    unittest.main()

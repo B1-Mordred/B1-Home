@@ -78,6 +78,7 @@ class Initiative(Engine):
             with self.db:
                 d.board.stop(project)
                 d.partner.abort(project)
+                d.nodes.abort(project)
                 d.ops.revoked(project)
         d.schedule.log(p, "Globaler Notstopp")
         return {"text": "Notstopp aktiv. Projekte angehalten, Freigaben widerrufen."}

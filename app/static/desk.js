@@ -51,7 +51,7 @@
   };
   sections.forEach(b=>b.onclick=()=>show(b.dataset.panel));
   function reset(){
-    measures.clear();partner.reset();board.reset();initiative.reset();
+    measures.clear();nodes.reset();partner.reset();board.reset();initiative.reset();
     rooms.reset();
     eyes.reset();
     extra.reset();
@@ -164,6 +164,8 @@
   const toolNames={plan:"Aufträge",files:"Dateien",python:"Python-Skills",memory:"Gedächtnis",rules:"Regeln",research:"Webbeobachtung",github:"GitHub",office:"Office",cad:"CAD",browser:"Browser",git:"Git",desktop:"Desktop",docker:"Docker",calendar:"Kalender",mail:"E-Mail",tasks:"Aufgaben und Entscheidungen",home:"Smart Home",vision:"Sehen",cameras:"Kameras und Räume",speakers:"Sprachbefehle"};
   toolNames.initiative="Eigeninitiative";toolNames.delegation="Projektaufträge";
   toolNames.partner="Werkstatt";toolNames.practice="Lernabläufe";
+  toolNames.nodes="Geräte und Räume";toolNames.firmware="Firmware und USB";
+  const nodes=window.nodeUI({panel,sendAction,confirmAction,action,bind,options,block,reload,val,empty,levels,run});
   const partner=window.partnerUI({panel,sendAction,confirmAction,action,bind,options,block,reload,val,empty,show,levels,run,load:rows=>extra.loadSteps(rows)});
   const measures=window.dimensionUI({sendAction,show,download});
   window.goWorkspace=(id,focusQueue=false)=>{
@@ -291,7 +293,7 @@
     eyes.render(s);
     $("deskProject").textContent="B1  /  "+s.project+"  ·  Stufe "+s.policy.level;
     renderControl(s);
-    extra.render(s);partner.render(s);
+    extra.render(s);partner.render(s);nodes.render(s);
     $("autoDocs").checked=s.autoDocs;
     $("folder").textContent=".local/workspace/"+s.project+"/";
     $("indexToggle").textContent=s.watch?"Index entfernen":"Ordner freigeben";

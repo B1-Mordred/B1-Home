@@ -14,7 +14,7 @@ from .. import authority, storage
 from .model import MODEL, DIM, unit
 
 ROLES = {"guest": 2, "family": 3, "admin": 4}
-RIGHTS = {"context": 2, "calendar": 3, "tasks": 3, "files": 3, "scene": 3, "pair": 3, "reports": 3, "initiative": 3, "delegation": 3,"partner":3,"duplex":3}
+RIGHTS = {"context": 2, "calendar": 3, "tasks": 3, "files": 3, "scene": 3, "pair": 3, "reports": 3, "initiative": 3, "delegation": 3,"partner":3,"duplex":3,"nodes":3}
 ALPHABET = "Sonne Winter Garten Morgen Apfel Wasser Blume Himmel Tasche Feder Fenster Wolke Kaffee Regen Brille Sommer".split()
 MATCH = 0.56
 MARGIN = 0.10

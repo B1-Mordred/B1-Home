@@ -51,6 +51,8 @@ def parse(text, previous=""):
         raise ValueError()
     clean = text.strip().rstrip(".?!")
     simple = re.sub(r"^bitte +", "", clean.casefold().replace(",", "").strip())
+    node=re.fullmatch(r"(raumstatus|ich bin im|gerätestopp) ([\w ]{1,44})",normal(simple))
+    if node:return Intent("nodes",3,"nodes",node[1],node[2])
     if normal(simple) == "zurück zum sprachmodus":
         return Intent("nav", 3, "partner", "voice")
     nav=re.fullmatch(r"(?:zeige|zeig|öffne) (?:mir )?(?:(?:die|den|das) )?(.+)",normal(simple))
@@ -180,6 +182,7 @@ async def dispatch(hub, ctx, text):
     ctx.check()
     if getattr(ctx,"overlap",False) and intent.name not in ("dialog","info"):
         raise ValueError("Überlappende Sprache ausschließlich im Gespräch")
+    if intent.name=="nodes":return await hub.front.desk.nodes.voice(ctx,intent)
     if intent.name=="nav":
         if ctx.previous or ctx.source!="browser" or "partner" not in ctx.rights:raise ValueError()
         hub.front.desk.partner.ensure(ctx.project,3)

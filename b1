@@ -3,9 +3,15 @@ set -eu
 cd "$(dirname "$0")"
 umask 077
 action=${1:-help}
+with_nodes=false
+export B1_NODES_ENABLED=false B1_ESP_PORT=/dev/null B1_ESP_GID=65534 B1_IOT_ADDRESS=127.0.0.1
 case "$action" in
-  speakers-install|cameras-install|cameras-test|cameras-on|cameras-off|offline-cameras|install|setup|browser-test|configure|start|offline|stop|status|login|chat|ask|doctor|smoke|backup|restore|test|remote-on|remote-off|listener-on|listener-station|listener-off|offline-import|cpu-check|web-check|memory-check|work-check|vision-check|github-on|github-off|links-on|links-off|host|web-reload) ;;
-  *) echo "B1-Home: ./b1 install | setup | configure | start | offline | stop | status | login | chat | ask 'Frage' | doctor | smoke | cpu-check | web-check | memory-check | work-check | vision-check | github-on | github-off | links-on | links-off | host ID | web-reload | speakers-install | cameras-install | cameras-test | cameras-on | cameras-off | offline-cameras | backup | restore ID | test | browser-test | offline-import | remote-on | remote-off | listener-on | listener-station | listener-off"; exit 0 ;;
+  offline-devices) with_nodes=true; action=offline ;;
+  offline-devices-cameras) with_nodes=true; action=offline-cameras ;;
+esac
+case "$action" in
+  nodes-scan|nodes-install|nodes-wifi|nodes-usb|nodes-detach|nodes-off|speakers-install|cameras-install|cameras-test|cameras-on|cameras-off|offline-cameras|install|setup|browser-test|configure|start|offline|stop|status|login|chat|ask|doctor|smoke|backup|restore|test|remote-on|remote-off|listener-on|listener-station|listener-off|offline-import|cpu-check|web-check|memory-check|work-check|vision-check|github-on|github-off|links-on|links-off|host|web-reload) ;;
+  *) echo "B1-Home: ./b1 install | setup | configure | start | offline | stop | status | nodes-scan | nodes-install | nodes-wifi | offline-devices | offline-devices-cameras | nodes-usb /dev/ttyUSB0 | nodes-detach | nodes-off | login | chat | ask 'Frage' | doctor | smoke | cpu-check | web-check | memory-check | work-check | vision-check | github-on | github-off | links-on | links-off | host ID | web-reload | speakers-install | cameras-install | cameras-test | cameras-on | cameras-off | offline-cameras | backup | restore ID | test | browser-test | offline-import | remote-on | remote-off | listener-on | listener-station | listener-off"; exit 0 ;;
 esac
 export B1_UID="$(id -u)" B1_GID="$(id -g)"
 export B1_ENDPOINT_MODE=local B1_ALLOW_REMOTE=false
@@ -22,6 +28,8 @@ docker info >/dev/null || { echo "Docker Engine nicht erreichbar." >&2; exit 1; 
 mkdir -p .local/demand .local/meter .local/workspace .local/studio .local/forge .local/connect .local/lab .local/encoder .local/socket .local/keys .local/state .local/assets .local/progress .local/reports .local/backups .local/import .local/strata
 chmod 700 .local/demand .local/meter .local/workspace .local/studio .local/forge .local/connect .local .local/keys .local/lab .local/encoder .local/state
 chmod 755 .local/progress .local/import
+mkdir -p .local/iot .local/forge65 .local/usb65
+chmod 700 .local/iot .local/forge65 .local/usb65
 mkdir -p .local/rooms .local/camera-dial
 chmod 700 .local/rooms .local/camera-dial
 mkdir -p .local/vision/cpu .local/vision/gpu
@@ -38,7 +46,7 @@ if ! test -s .local/vault/master; then
     fi
   done
   if test "$sealed" = 1 || test -f .local/vault/initialized || test -n "$(find .local/backups -name secrets.sqlite -print -quit)"; then
-    case "$action" in stop|cameras-off|remote-off|github-off|links-off|status) ;; *) echo "Tresorschlüssel .local/vault/master aus separater Sicherung wiederherstellen." >&2; exit 1 ;; esac
+    case "$action" in stop|nodes-off|nodes-detach|cameras-off|remote-off|github-off|links-off|status) ;; *) echo "Tresorschlüssel .local/vault/master aus separater Sicherung wiederherstellen." >&2; exit 1 ;; esac
   else
     od -An -N32 -tx1 /dev/urandom | tr -d ' \n' > ".local/vault/master.$$"
     test "$(wc -c < ".local/vault/master.$$")" -eq 64
@@ -129,6 +137,10 @@ if test "$B1_WORKBENCH_ENABLED" != true; then export B1_VISION_ENABLED=false; fi
 if test "$B1_VISION_ENABLED" != true; then export B1_VISION_CAMERA=false; fi
 export B1_CAMERAS_ENABLED=false B1_CAMERA_HASH="" B1_CAMERA_LINK_HASH=""
 . ./deploy/cameras.sh
+. ./deploy/nodes.sh
+case "$action" in
+  start|stop|restore|remote-on|install|offline-import|offline|offline-cameras|remote-off|web-reload) node_down ;;
+esac
 case "$action" in
   start|offline-cameras|install)
     if test "$B1_WORKBENCH_ENABLED" = true && test -z "$overlay" && camera_grant; then
@@ -400,6 +412,20 @@ case "$action" in
     trap 'launch 1800 strata' EXIT
     compose stop strata
     runjob assistant smoke ;;
+  nodes-scan) node_scan ;;
+  nodes-install)
+    compose build web
+    node_compose build bus build ;;
+  nodes-wifi)
+    node_address
+    node_dirs
+    node_key_check
+    node_compose --profile setup run --rm --no-deps --pull never wifi ;;
+  nodes-usb)
+    test "$#" -eq 2 || { echo "Genau einen Anschluss angeben." >&2; exit 1; }
+    node_attach "$2" ;;
+  nodes-detach) node_detach ;;
+  nodes-off) node_down ;;
   speakers-install)
     if test -f .local/cameras.enabled; then
       compose --profile '*' build web voice cameras
@@ -419,6 +445,7 @@ case "$action" in
   offline|offline-cameras)
     # Stop optional egress before starting any local workers, including after a prior remote session.
     B1_REMOTE_URL=https://disabled.invalid/v1 docker compose -p b1-home -f compose.yaml -f stack.yaml -f remote.yaml --profile '*' stop adapter forge connect research
+    if test "$with_nodes" = true; then node_start; fi
     start_all ;;
   start) start_all ;;
   stop) overlay="$overlay -f audio.yaml"; compose --profile '*' stop ;;

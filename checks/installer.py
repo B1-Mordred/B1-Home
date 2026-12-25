@@ -15,6 +15,7 @@ class Installer(unittest.TestCase):
         for f in ("b1",".env.example"):
             shutil.copyfile(f,self.root/f)
         (self.root/"deploy").mkdir()
+        shutil.copyfile("deploy/nodes.sh", self.root/"deploy/nodes.sh")
         shutil.copyfile("deploy/cameras.sh", self.root/"deploy/cameras.sh")
         (self.root/"b1").chmod(0o700)
         self.trace=self.root/"trace"
@@ -202,6 +203,23 @@ echo 'WM_CLASS(STRING) = "mousepad", "Mousepad"'
         settings.write_text("B1_GITHUB_REPO=example/changed\n")
         self.assertNotIn("--wait-timeout 70 forge",self.invoke("start"))
         self.assertIn("stop forge",self.invoke("github-off"))
+
+    def test_device_offline_and_explicit_usb(self):
+        self.invoke("install")
+        self.invoke("offline-devices",False)
+        with (self.root/".env").open("a") as f:f.write("\nB1_IOT_ADDRESS=192.168.65.2\n")
+        self.invoke("nodes-wifi")
+        for k in ("registry","archive","signer","wifi"):
+            (self.root/(".local/device-keys/"+k)).write_bytes(bytes(32))
+        (self.root/".local/nodes/wireless/wifi.json").write_bytes(b"fixture")
+        log=self.invoke("offline-devices")
+        self.assertIn("up --no-build --pull never --wait --wait-timeout 90 -d bus build",log)
+        self.assertNotIn("recreate -d usb",log)
+        self.assertLess(log.index("stop adapter forge connect research"),log.index("-d bus build"))
+        self.invoke("nodes-usb",False)
+        self.assertIn("rm -sf usb",self.invoke("nodes-detach"))
+        self.assertIn("devices.yaml --profile * down",self.invoke("offline"))
+        self.assertNotIn("devices.yaml",self.invoke("start"))
 
     def test_connections_require_consent_and_same_file(self):
         self.invoke("install")
