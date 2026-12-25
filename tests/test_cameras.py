@@ -425,6 +425,9 @@ class Frontend(RoomRig, unittest.IsolatedAsyncioTestCase):
 
     async def test_live_privacy_and_spoken_chat_guard(self):
         sock = await self.open()
+        # A silent video is not a feedback path. Playing speech still closes the gate.
+        self.assertEqual((await self.post("chat", prompt="Hallo", source="voice")).status, 200)
+        self.front.speakers.sound.output(1)
         self.assertEqual((await self.post("chat", prompt="Licht", source="voice")).status, 403)
         self.assertEqual((await self.call("privacy")).status, 200)
         await sock.receive(timeout=3)

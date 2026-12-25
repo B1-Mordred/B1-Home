@@ -1,0 +1,180 @@
+"""Owner-managed, project-local voiceprints. No audio, words or names outside the vault."""
+
+from dataclasses import dataclass
+import hashlib
+import hmac
+import json
+import re
+import secrets
+import time
+
+import numpy as np
+
+from .. import authority, storage
+from .model import MODEL, DIM, unit
+
+ROLES = {"guest": 2, "family": 3, "admin": 4}
+ALPHABET = "Sonne Winter Garten Morgen Apfel Wasser Blume Himmel Tasche Feder Fenster Wolke Kaffee Regen Brille Sommer".split()
+MATCH = 0.56
+MARGIN = 0.10
+SCHEMA = """
+PRAGMA secure_delete=ON;
+CREATE TABLE IF NOT EXISTS profiles(
+ id TEXT PRIMARY KEY,project TEXT NOT NULL,name TEXT NOT NULL,role TEXT NOT NULL,
+ sources TEXT NOT NULL,model TEXT NOT NULL,reference BLOB NOT NULL,
+ UNIQUE(project,name));
+CREATE TABLE IF NOT EXISTS replay(id TEXT,digest TEXT PRIMARY KEY,expires INTEGER);
+CREATE TABLE IF NOT EXISTS protection(slot INTEGER PRIMARY KEY,secret BLOB NOT NULL);
+"""
+
+
+def phrase():
+    return " ".join(secrets.SystemRandom().sample(ALPHABET, 5))
+
+
+def normal(text):
+    return " ".join(re.findall(r"\w+", text.casefold()))
+
+
+def details(data):
+    name, role, sources = data["name"], data["role"], data["sources"]
+    if (
+        not isinstance(name, str)
+        or not re.fullmatch(r"[\w -]{1,36}", name)
+        or name != name.strip()
+        or role not in ROLES
+        or not isinstance(sources, dict)
+        or not 1 <= len(sources) <= 18
+    ):
+        raise ValueError()
+    for k, n in sources.items():
+        if (
+            not re.fullmatch(r"browser|device|cam/[a-z][a-z0-9_-]{0,30}", k)
+            or authority.level(n) > ROLES[role]
+        ):
+            raise ValueError()
+    return name, role, sources
+
+
+@dataclass(frozen=True)
+class Person:
+    ident: str
+    name: str
+    role: str
+    sources: dict
+    reference: np.ndarray
+
+    def cap(self, source):
+        return min(ROLES[self.role], authority.level(self.sources.get(source, 0)))
+
+
+def measurement(data, enroll=False):
+    if data["model"] != MODEL or data["frames"] < (85 if enroll else 48) or len(data["segments"]) > 16:
+        raise ValueError()
+    return unit(data["vector"]), [unit(x) for x in data["segments"]]
+
+
+class Vault:
+    def __init__(self, base, master=None):
+        self.db = storage.connect(base / "speakers.sqlite", master=master)
+        self.db.executescript(SCHEMA)
+        self.protected = bool(self.db.execute("SELECT 1 FROM protection").fetchone())
+
+    def profiles(self, p):
+        for i, name, role, sources, model, raw in self.db.execute(
+            "SELECT id,name,role,sources,model,reference FROM profiles WHERE project=? ORDER BY name", (p,)
+        ):
+            if model != MODEL or len(raw) != 3 * DIM * 4:
+                raise ValueError()
+            yield Person(i, name, role, json.loads(sources), np.frombuffer(raw, "<f4").reshape((3, DIM)))
+
+    def enroll(self, p, details, rows):
+        # Enrollment requires three independently prompted consistent samples.
+        name, role, sources = details
+        refs = np.stack([unit(x) for x in rows])
+        if refs.shape != (3, DIM) or np.min(refs @ refs.T) < 0.42:
+            raise ValueError()
+        others = list(self.profiles(p))
+        if len(others) >= 16 or any(
+            a.name.casefold() == name.casefold()
+            or float(unit(a.reference.mean(0)) @ unit(refs.mean(0))) > 0.50
+            for a in others
+        ):
+            raise ValueError()
+        ident = secrets.token_hex(16)
+        with self.db:
+            self.db.execute("INSERT OR IGNORE INTO protection VALUES(1,?)", (secrets.token_bytes(32),))
+            self.db.execute(
+                "INSERT INTO profiles VALUES(?,?,?,?,?,?,?)",
+                (ident, p, name, role, json.dumps(sources), MODEL, refs.astype("<f4").tobytes()),
+            )
+        self.protected = True
+        return ident
+
+    def change(self, p, ident, fields=None):
+        with self.db:
+            if fields is None:
+                cur = self.db.execute("DELETE FROM profiles WHERE project=? AND id=?", (p, ident))
+                self.db.execute("DELETE FROM replay WHERE id=?", (ident,))
+            else:
+                name, role, sources = fields
+                cur = self.db.execute(
+                    "UPDATE profiles SET name=?,role=?,sources=? WHERE project=? AND id=?",
+                    (name, role, json.dumps(sources), p, ident),
+                )
+            if cur.rowcount != 1:
+                raise ValueError()
+
+    def erase(self, p):
+        for person in list(self.profiles(p)):
+            self.change(p, person.ident)
+
+    def protect(self):
+        with self.db:
+            self.db.execute("INSERT OR IGNORE INTO protection VALUES(1,?)", (secrets.token_bytes(32),))
+        self.protected = True
+
+    def disable(self):
+        if self.db.execute("SELECT 1 FROM profiles").fetchone():
+            raise ValueError()
+        with self.db:
+            self.db.execute("DELETE FROM protection")
+            self.db.execute("DELETE FROM replay")
+        self.protected = False
+
+    def identify(self, p, data):
+        vector, segments = measurement(data)
+        # Compare *all* enrolled people before considering a channel's access rights.
+        ranking = []
+        for person in self.profiles(p):
+            center = unit(person.reference.mean(0))
+            ranking.append((float(center @ vector), person, center))
+        ranking.sort(key=lambda hit: hit[0], reverse=True)
+        if not ranking or ranking[0][0] < MATCH:
+            return None
+        score, person, center = ranking[0]
+        if len(ranking) > 1 and score - ranking[1][0] < MARGIN:
+            return None
+        if sum(person.reference @ vector >= 0.40) < 2:
+            return None
+        if any(
+            center @ v < 0.37 or any((other @ v) + 0.04 > center @ v for _, _, other in ranking[1:])
+            for v in segments
+        ):
+            return None
+        return person
+
+    def fresh(self, ident, raw):
+        # A keyed exact-match stamp survives a service restart. No reusable audio is stored.
+        secret = self.db.execute("SELECT secret FROM protection").fetchone()[0]
+        digest = hmac.digest(secret, raw, hashlib.sha256)
+        now = int(time.time())
+        with self.db:
+            self.db.execute("DELETE FROM replay WHERE expires<=?", (now,))
+            cur = self.db.execute(
+                "INSERT OR IGNORE INTO replay VALUES(?,?,?)", (ident, digest, now + 86400)
+            )
+            self.db.execute(
+                "DELETE FROM replay WHERE rowid IN (SELECT rowid FROM replay ORDER BY rowid DESC LIMIT -1 OFFSET 2048)"
+            )
+        return cur.rowcount == 1

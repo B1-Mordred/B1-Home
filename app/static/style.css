@@ -140,3 +140,20 @@ article .hint{color:var(--muted);font-size:12px;margin:8px 0}
 #rooms .roomTalk[aria-pressed=true]{color:#111;background:#ffc383}
 #rooms .toggle:has(:disabled){opacity:.6}
 #roomFlags{padding:10px 0}
+
+#voicePanel{width:min(760px,96vw);max-height:92dvh;padding:clamp(12px,3vw,26px);overflow:auto}
+#voicePanel .bar{flex-wrap:wrap}
+#voicePanel .bar>div{margin-right:auto}
+#voicePanel :is(.card,details){margin:12px 0;padding:14px}
+#voicePanel p{white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px}
+#voicePanel button{overflow-wrap:anywhere}
+#voicePanel :is(input,select,label){min-width:0}
+#voicePanel .card label{margin-top:0}
+#voiceState,#voicePhrase{display:block;color:var(--a);margin:14px 0}
+#voiceStop,#voiceNotice{color:#ffb7a4}
+#voicePhrase{font-size:clamp(18px,3vw,27px);line-height:1.55;overflow-wrap:anywhere}
+#voiceRequests .card{border-color:var(--a)}
+#voiceRecord[aria-pressed=true]{background:#ffd293}
+#voicePanel .capgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:8px;margin-bottom:12px}
+#voicePanel .toggle input{flex-shrink:0}
+#voiceOpen[data-pending=yes],#roomProfiles[data-pending=yes]{color:var(--a);border-color:var(--a)}

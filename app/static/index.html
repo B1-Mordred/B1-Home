@@ -2,8 +2,8 @@
 <html lang="de">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>JARVIS 4.0 · B1 Home</title><link rel="stylesheet" href="/style.css">
-  <script defer src="/ui.js"></script><script defer src="/flows.js"></script><script defer src="/companion.js"></script><script defer src="/vision.js"></script><script defer src="/jarvis.js"></script><script defer src="/rooms.js"></script><script defer src="/desk.js"></script>
+  <title>JARVIS 4.1 · B1 Home</title><link rel="stylesheet" href="/style.css">
+  <script defer src="/ui.js"></script><script defer src="/speakers.js"></script><script defer src="/flows.js"></script><script defer src="/companion.js"></script><script defer src="/vision.js"></script><script defer src="/jarvis.js"></script><script defer src="/rooms.js"></script><script defer src="/desk.js"></script>
 </head>
 <body>
 <header><div class="brand"><b>B1</b> HOME</div><div class="tag" id="network">LOKAL</div><time id="clock"></time><button id="logout" hidden>Abmelden</button></header>
@@ -24,6 +24,7 @@
   <small>Auszüge sind ungeprüft. Sie bleiben außerhalb des KI-Verlaufs. Links öffnen externe Seiten in deinem Browser.</small></details>
   <details><summary>Audio</summary>
   <label>Eingabe<select id="input"><option value="">Standardmikrofon</option></select></label>
+  <details id="moreInputs" hidden><summary>Weitere Mikrofone</summary><small>Bis zu drei zusätzliche Eingänge für „Hey Jarvis“. Beim nächsten Einschalten aktiv.</small><div id="additionalMics"></div></details>
   <label>Ausgabe<select id="output"><option value="">Standardlautsprecher</option></select></label>
   <label class="toggle"><input type="checkbox" id="wake">„Hey Jarvis“ aktivieren</label>
   <label class="toggle"><input type="checkbox" id="speak">Antworten vorlesen</label>
@@ -38,7 +39,7 @@
 </aside>
 <section id="chat">
   <div class="bar"><h1>JARVIS</h1><button id="reset">＋ Neues Gespräch</button></div>
-  <div id="mindbar"><button id="knowledge">Gedächtnis &amp; Skills</button><button id="work" hidden>Arbeit</button><small id="mindstate" aria-live="polite"></small></div>
+  <div id="mindbar"><button id="knowledge">Gedächtnis &amp; Skills</button><button id="work" hidden>Arbeit</button><button id="voiceOpen" hidden>Stimmen</button><small id="mindstate" aria-live="polite"></small></div>
   <div id="feed" role="log" aria-live="polite">
     <section id="welcome"><div class="orb" aria-hidden="true"><canvas id="wave" width="360" height="160"></canvas></div>
       <h3>Wobei kann ich helfen?</h3>
@@ -63,6 +64,35 @@
     <p id="autherror" role="alert"></p>
   </form>
 </section>
+<dialog id="voicePanel" aria-labelledby="voiceTitle">
+  <div class="bar"><div><h2 id="voiceTitle">Stimmen auf B1</h2><strong id="voiceScope"></strong></div>
+    <button id="voiceStop">Sofort sperren</button><button id="voiceClose">Schließen</button></div>
+  <p id="voiceState" role="status"></p><p id="voiceNotice" role="alert"></p>
+  <section id="voiceRequests"></section>
+  <section class="card" id="voiceOwner">
+    <label>Lokaler Anmeldecode<input id="voiceCode" type="password" maxlength="128" autocomplete="off"></label>
+    <small>Den Code am B1 eintippen. Jede Freigabe und jede Änderung benötigt ihn erneut.</small>
+    <div class="row"><button id="voiceArm" class="primary">Für diese Anmeldung aktivieren</button>
+    <button id="voiceReload">Aktualisieren</button><button id="voiceLegacy" hidden>Zurück zum klassischen Sprachchat</button></div>
+  </section>
+  <div id="voicePeople"></div>
+  <details id="voiceEdit"><summary id="voiceEditTitle">Stimme einrichten</summary>
+    <div class="capgrid">
+      <label>Name oder Kürzel<input id="voiceName" maxlength="36" autocomplete="off"></label>
+      <label>Rolle<select id="voiceRole"><option value="guest">Gast · bis 2</option><option value="family">Familie · bis 3</option><option value="admin">Administrator · bis 4</option></select></label>
+    </div>
+    <div class="capgrid" id="voiceChannels"></div>
+    <small>0 sperrt den Eingang. 1 erlaubt Fragen, 2 Timer, 3 Aufgabenentwürfe, 4 zusätzlich Lichtentwürfe und manuelle PTZ-Impulse im selben Raum. Projekt- und Werkzeuggrenzen gelten weiter.</small>
+    <label class="toggle" id="voiceConsentRow"><input type="checkbox" id="voiceConsent">Die Person willigt in drei Sprachproben und die lokale Speicherung ihres verschlüsselten Stimmprofils ein.</label>
+    <div class="row"><button id="voiceBegin">Drei Proben vorbereiten</button><button id="voiceUpdate" hidden>Rechte übernehmen</button><button id="voiceCancel">Abbrechen</button></div>
+  </details>
+  <section id="voiceTraining" class="card" hidden>
+    <small id="voiceStep"></small><strong id="voicePhrase"></strong>
+    <p>Über das unter Audio gewählte Mikrofon sprechen. Nach dem letzten Wort stoppen. Nach spätestens zwölf Sekunden endet die Probe automatisch.</p>
+    <div class="row"><button id="voiceRecord" class="primary">Probe starten</button><button id="voiceSave" hidden>Profil verschlüsselt speichern</button><button id="voiceDiscard">Verwerfen</button></div>
+  </section>
+  <small>Stimmen können imitiert werden. Bei Aufgaben und Licht entscheidet der Besitzer am B1. Rohaufnahmen bleiben im Arbeitsspeicher. Sperren beendet auch die Raumverbindungen.</small>
+</dialog>
 <dialog id="library" aria-labelledby="library-title">
   <div class="bar"><h1 id="library-title">Gedächtnis &amp; Skills</h1><form method="dialog"><button>Schließen</button></form></div>
   <p id="minderror" role="alert"></p>
@@ -179,6 +209,7 @@
   <section id="rooms" hidden>
     <div class="row roomBar">
       <h2>Räume auf B1</h2>
+      <button id="roomProfiles">Stimmen</button>
       <button id="roomPrivacy">Privatsphäre · alle Kameras stoppen</button>
     </div>
     <p id="roomStatus" role="status"></p>
@@ -194,7 +225,7 @@
       </div>
       <div class="capgrid" id="roomFlags"></div>
       <small>Die Zahl zeigt die Mindeststufe. Mikrofon und Lautsprecher lassen sich getrennt freigeben.
-      Nach „Hey Jarvis“ sind Uhrzeit, Status und erkannte Objekte verfügbar. Sprachbefehle steuern keine Geräte.</small>
+      Bei aktiver Stimmprüfung braucht „Hey Jarvis“ die Kamerafreigabe identify. Ohne eingerichtete Stimmprofile sind nur feste Auskünfte möglich.</small>
       <div class="row"><button id="roomOpen" class="primary">Verbindung prüfen und starten</button></div>
     </div>
     <div id="roomCards"></div>

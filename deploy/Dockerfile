@@ -19,11 +19,19 @@ ENV HF_HUB_OFFLINE=1 HF_HUB_DISABLE_TELEMETRY=1 OMP_NUM_THREADS=2 OPENBLAS_NUM_T
 WORKDIR /srv
 RUN apt-get update && apt-get install -y --no-install-recommends libgomp1 alsa-utils && rm -rf /var/lib/apt/lists/*
 RUN python -m pip install --no-cache-dir --only-binary=:all: \
-    numpy==1.26.4 onnxruntime==1.22.1 aiohttp==3.14.5 \
+    numpy==1.26.4 onnxruntime==1.22.1 sherpa-onnx==2.0.4 aiohttp==3.14.5 \
     tokenizers==0.21.4 piper-tts==1.3.0 faster-whisper==1.2.1 openwakeword==0.6.0 && \
     python -c "from openwakeword.model import Model; from faster_whisper import WhisperModel; from piper import PiperVoice; assert hasattr(PiperVoice,'synthesize_wav')"
+# Local speaker recognition. WeSpeaker VoxCeleb ResNet34-LM via k2-fsa (CC BY 4.0).
+ADD --checksum=sha256:ce2c5db3fb2c438f1d58de35577c951bc27ea0d41ef74968de4a480a1a59e39b https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/wespeaker_en_voxceleb_resnet34_LM.onnx /opt/speakers/wespeaker.onnx
+ADD --checksum=sha256:b516992c4d866942045d788c33455e2c3fa06bb2d3a5c5ffbf72905af0e45569 https://huggingface.co/Tamarillo/voice-deepfake-guard-base/resolve/6105a3ad3f242b839f1faaa870260406965d23fa/onnx/model_quantized.onnx /opt/speakers/guard.onnx
+RUN chmod 0444 /opt/speakers/* && cp /usr/share/common-licenses/Apache-2.0 /opt/speakers/LICENSE.guard && \
+    printf '%s\n' 'WeSpeaker VoxCeleb ResNet34-LM, WeSpeaker contributors, CC BY 4.0' \
+    'https://github.com/wenet-e2e/wespeaker/blob/master/docs/pretrained.md' 'https://creativecommons.org/licenses/by/4.0/' \
+    'Tamarillo Voice Deepfake Guard Base, Apache 2.0, https://huggingface.co/Tamarillo/voice-deepfake-guard-base' > /opt/speakers/NOTICE
 COPY app ./app
 USER 65532:65532
+RUN python -c "from pathlib import Path; from app.speakers.model import Extractor; Extractor(Path('/opt/speakers')).check()"
 ENTRYPOINT ["python","-m"]
 CMD ["app.voice"]
 

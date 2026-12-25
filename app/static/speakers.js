@@ -1,0 +1,262 @@
+"use strict";
+window.voiceUI=(()=>{
+  const panel=$("voicePanel"), roles={guest:"Gast",family:"Familie",admin:"Administrator"};
+  const limits={guest:2,family:3,admin:4}, modes={classic:"Klassischer Sprachchat",verified:"Stimmprüfung aktiv",locked:"Sprachzugriff gesperrt"};
+  let scope="",mode="classic",revision=0,edit=null,challenge=null,capture=null,available={},busyUI=false;
+  const inputsBySlot=new Map(), editor=$("voiceEdit");
+  const notice=text=>{$("voiceNotice").textContent=text;};
+  const valid=mark=>panel.open&&mark===revision&&active;
+  const call=async(action,options={})=>(await api("speakers",{action,project:scope,...options})).json();
+  const authenticated=(action,options={})=>{
+    const code=$("voiceCode").value.trim();
+    $("voiceCode").value="";
+    if(!code){$("voiceCode").focus();throw new Error("Bitte den lokalen Anmeldecode eingeben.");}
+    return call(action,{...options,code});
+  };
+  async function run(fn){
+    if(busyUI)return;
+    const mark=revision;
+    busyUI=true;notice("");
+    try{await fn(mark);}catch(e){if(valid(mark))notice(e.message);}
+    finally{busyUI=false;}
+  }
+  const bind=(id,fn)=>{$(id).onclick=()=>run(fn);};
+  function release(){
+    const c=capture;capture=null;
+    if(c){
+      clearTimeout(c.timer);
+      c.stream?.getTracks().forEach(t=>t.stop());
+      c.ctx?.close().catch(()=>{});
+      c.frames=[];
+    }
+    $("voiceRecord").setAttribute("aria-pressed","false");
+    $("voiceRecord").textContent="Probe starten";
+  }
+  const stopInputs=()=>{$("wake").checked=false;closeMic();};
+  function discard(){
+    release();
+    if(challenge)call("cancel").catch(()=>{});
+    challenge=null;edit=null;
+    $("voiceTraining").hidden=true;editor.hidden=false;editor.open=false;
+    $("voicePhrase").textContent=$("voiceName").value="";
+    $("voiceConsent").checked=false;
+    $("voiceRole").value="guest";
+    $("voiceConsentRow").hidden=$("voiceBegin").hidden=false;
+    $("voiceUpdate").hidden=true;
+    $("voiceEditTitle").textContent="Stimme einrichten";
+    fields();
+  }
+  function reset(){
+    revision++;
+    discard();
+    if(panel.open)panel.close();
+    $("voiceCode").value="";
+    $("voicePeople").replaceChildren();$("voiceRequests").replaceChildren();
+    $("voiceChannels").replaceChildren();available={};notice("");
+  }
+  function fields(sources={browser:1}){
+    const target=$("voiceChannels");
+    target.replaceChildren();
+    for(const key of new Set([...Object.keys(available),...Object.keys(sources)])){
+      const row=element("label",available[key]||key+" · nicht verbunden");
+      const select=element("select");
+      select.dataset.source=key;
+      for(let i=0;i<=limits[$("voiceRole").value];i++)
+        select.add(new Option(i?"Stufe "+i:"Gesperrt",i));
+      select.value=String(Math.min(sources[key]||0,limits[$("voiceRole").value]));
+      row.append(select);target.append(row);
+    }
+  }
+  const levels=()=>Object.fromEntries([...$("voiceChannels").querySelectorAll("select")].map(el=>[el.dataset.source,Number(el.value)]));
+  $("voiceRole").onchange=()=>fields(levels());
+  function details(){
+    const sources=Object.fromEntries(Object.entries(levels()).filter(([,n])=>n>0));
+    if(!Object.keys(sources).length&&!edit)throw new Error("Mindestens einen Eingang freigeben.");
+    if(!Object.keys(sources).length)sources.browser=0;
+    return {name:$("voiceName").value.trim(),role:$("voiceRole").value,sources};
+  }
+  function editing(row){
+    edit=row.id;
+    editor.open=true;
+    $("voiceEditTitle").textContent="Freigaben ändern";
+    $("voiceRole").value=row.role;$("voiceName").value=row.name;
+    $("voiceConsentRow").hidden=$("voiceBegin").hidden=true;
+    $("voiceUpdate").hidden=false;
+    fields(row.sources);
+    editor.scrollIntoView({block:"nearest"});
+  }
+  async function load(mark){
+    const state=await call("list");
+    if(!valid(mark))return;
+    $("voiceScope").textContent=scope+" · höchstens Stufe "+state.cap;
+    $("voiceState").textContent=modes[state.mode];
+    $("voiceArm").disabled=!state.profiles.length||!state.cap;
+    $("voiceLegacy").hidden=state.mode!=="locked"||state.profiles.length>0;
+    available=state.sources;
+    if(!editor.open)fields();
+    $("voicePeople").replaceChildren();$("voiceRequests").replaceChildren();
+    for(const item of state.pending){
+      const box=element("section",undefined,"card");
+      box.append(element("strong","Sprachvorschlag · "+(available[item.source]||item.source)),element("p",item.text));
+      const row=element("div",undefined,"row");
+      row.append(actionButton("Mit Code bestätigen",()=>run(async id=>{
+        await authenticated("approve",{token:item.token});await load(id);notice("Am B1 bestätigt.");
+      })),actionButton("Verwerfen",()=>run(async id=>{await call("deny",{token:item.token});await load(id);})));
+      box.append(row);$("voiceRequests").append(box);
+    }
+    for(const person of state.profiles){
+      const box=element("section",undefined,"card"), row=element("div",undefined,"row");
+      box.append(element("strong",person.name+" · "+roles[person.role]),
+        element("small",Object.entries(person.sources).map(([k,v])=>(available[k]||k)+" · "+v).join(" / ")));
+      row.append(actionButton("Bearbeiten",()=>editing(person)),actionButton("Profil löschen",()=>run(async id=>{
+        if(!window.confirm("Stimmprofil von "+person.name+" dauerhaft löschen?"))return;
+        await authenticated("remove",{id:person.id});discard();await load(id);await refresh();
+      })));box.append(row);$("voicePeople").append(box);
+    }
+    $("voicePeople").hidden=!!challenge;
+  }
+  const open=()=>{panel.showModal();run(load);};
+  $("voiceOpen").onclick=$("roomProfiles").onclick=open;
+  $("voiceClose").onclick=()=>panel.close();panel.onclose=reset;
+  $("voiceStop").onclick=async()=>{
+    revision++;stopInputs();stop();discard();$("voiceCode").value="";
+    try{await call("stop");await load(revision);await refresh();notice("Sprachfreigaben entzogen und Kameras beendet.");}
+    catch(e){notice(e.message);}
+  };
+  bind("voiceReload",load);
+  bind("voiceArm",async mark=>{
+    stopInputs();await authenticated("arm");await load(mark);await refresh();
+    notice("Eingänge unter Audio, Räume oder über den B1-Listener einzeln starten.");
+  });
+  bind("voiceLegacy",async mark=>{
+    if(!window.confirm("Ohne Stimmprüfung zum klassischen Sprachchat zurückkehren?"))return;
+    await authenticated("legacy");await load(mark);await refresh();
+  });
+  bind("voiceUpdate",async mark=>{
+    await authenticated("update",{id:edit,...details()});discard();await load(mark);await refresh();
+  });
+  $("voiceCancel").onclick=$("voiceDiscard").onclick=()=>{discard();$("voicePeople").hidden=false;notice("");};
+  function show(e){
+    challenge=e;editor.hidden=true;$("voiceTraining").hidden=false;$("voicePeople").hidden=true;
+    $("voiceSave").hidden=e.count!==3;$("voiceRecord").hidden=e.count===3;
+    $("voiceStep").textContent=e.count<3?"Probe "+(e.count+1)+" von 3 · Bitte vorlesen":"Drei Proben geprüft";
+    $("voicePhrase").textContent=e.phrase||"Anmeldecode eingeben und speichern";
+  }
+  bind("voiceBegin",async mark=>{
+    if(!$("voiceConsent").checked)throw new Error("Eine Einwilligung ist erforderlich.");
+    stopInputs();
+    const response=await authenticated("begin",{...details(),consent:true});
+    if(valid(mark)){show(response);await refresh();}
+    else call("cancel").catch(()=>{});
+  });
+  bind("voiceSave",async mark=>{
+    await authenticated("save",{token:challenge.token});challenge=null;discard();await load(mark);await refresh();
+    notice("Verschlüsselt gespeichert. Mit dem Anmeldecode aktivieren.");
+  });
+  async function finish(mark){
+    const sample=combine(capture.frames),previous=challenge;
+    release();notice("Prüfe Sprachprobe lokal …");
+    const result=await binary("speaker-sample",sample,{"X-B1-Challenge":previous.token});
+    if(valid(mark)&&challenge===previous){show(result);notice("");}
+  }
+  bind("voiceRecord",async mark=>{
+    if(capture){await finish(mark);return;}
+    const source=$("input").value,c={frames:[],ctx:new AudioContext()};
+    capture=c;
+    try{
+      await c.ctx.resume();await c.ctx.audioWorklet.addModule("/mic.js");
+      c.stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,channelCount:1,
+        ...(source?{deviceId:{exact:source}}:{})}});
+      if(capture!==c||!valid(mark)){c.stream.getTracks().forEach(t=>t.stop());return;}
+      const node=new AudioWorkletNode(c.ctx,"b1-pcm");
+      node.port.onmessage=e=>{if(capture===c&&c.frames.length<150)c.frames.push(e.data);};
+      c.ctx.createMediaStreamSource(c.stream).connect(node).connect(c.ctx.destination);
+      $("voiceRecord").textContent="Probe beenden";$("voiceRecord").setAttribute("aria-pressed","true");
+      c.timer=setTimeout(()=>{if(capture===c)run(finish);},12000);
+    }catch(e){release();throw e;}
+  });
+  async function binary(path,body,headers){
+    const r=await fetch("/api/"+path,{method:"POST",body,headers,cache:"no-store"});
+    const result=await r.json().catch(()=>({}));
+    if(!r.ok)throw new Error(result.error?.message||"Sprachkanal nicht verfügbar.");
+    return result;
+  }
+  async function command(raw,serial){
+    const mark=generation;
+    const result=await binary("voice-command",raw,{"X-B1-Voice":serial});
+    if(!active||mark!==generation||mode!=="verified")return;
+    if(result.answer){
+      bubble(false,"JARVIS · lokal",result.answer);say(result.answer);
+      refresh();
+    }else $("alerts").textContent="Keine Freigabe oder mehrfach gehört.";
+  }
+  function inputs(list){
+    const box=$("additionalMics");
+    const enabled=new Set([...box.querySelectorAll("input:checked")].map(x=>x.value));
+    box.replaceChildren();
+    for(const d of list.filter(x=>x.kind==="audioinput"&&x.deviceId&&x.deviceId!=="default")){
+      const label=element("label",undefined,"toggle"), input=element("input");
+      input.type="checkbox";input.value=d.deviceId;input.checked=enabled.has(d.deviceId);
+      label.append(input,document.createTextNode(d.label||"Eingang "+(box.children.length+1)));
+      box.append(label);
+    }
+  }
+  function closeInputs(){
+    for(const [slot,c] of inputsBySlot){
+      c.stream.getTracks().forEach(t=>t.stop());c.node.port.onmessage=null;
+      binary("audio/release",new Uint8Array(),{"X-B1-Slot":slot}).catch(()=>{});
+    }
+    inputsBySlot.clear();
+  }
+  async function extra(context,primary){
+    const first=primary.getAudioTracks()[0]?.getSettings?.().deviceId;
+    const selected=[...$("additionalMics").querySelectorAll("input:checked")].map(x=>x.value).filter(x=>x!==first);
+    if(selected.length>3)throw new Error("Maximal drei zusätzliche Mikrofone auswählen.");
+    for(const [i,id] of selected.entries()){
+      const slot=String(i+1),headers={"X-B1-Slot":slot};
+      const source=await navigator.mediaDevices.getUserMedia({audio:{deviceId:{exact:id},echoCancellation:true,noiseSuppression:true,channelCount:1}});
+      if(stream!==primary){source.getTracks().forEach(t=>t.stop());return;}
+      const node=new AudioWorkletNode(context,"b1-pcm");
+      inputsBySlot.set(slot,{stream:source,node});
+      const {serial}=await binary("audio/acquire",new Uint8Array(),headers);
+      if(!serial||primary!==stream)throw new Error("Freigabe erneuern.");
+      let waiting=false,clip=null,quiet=0,heard=false,chunks=[];
+      node.port.onmessage=async e=>{
+        if(stream!==primary||busy||sending)return;
+        try{
+          if(clip){
+            clip.push(e.data);
+            if(e.data.some(x=>Math.abs(x)>1800)){heard=true;quiet=0;}else quiet++;
+            if(clip.length>=150||quiet>=(heard?12:45)){
+              const speech=combine(clip);clip=null;waiting=true;
+              try{if(heard)await command(speech,serial);}finally{waiting=false;}
+            }
+          }else if(!waiting){
+            chunks.push(e.data);if(chunks.length<2)return;
+            waiting=true;
+            const data=await binary("audio/wake",combine(chunks.splice(0)),headers);
+            waiting=false;if(data.awake){clip=[];quiet=0;heard=false;}
+          }
+        }catch(e){if(stream===primary){stopInputs();error(e);}}
+      };
+      context.createMediaStreamSource(source).connect(node).connect(context.destination);
+    }
+  }
+  function status(s){
+    if(scope&&scope!==s.speakerProject||!s.speakerPanel&&panel.open)reset();
+    const changed=mode!==s.voiceMode;
+    if(changed&&stream)stopInputs();
+    scope=s.speakerProject;mode=s.voiceMode;
+    if(changed)window.dispatchEvent(new Event("b1-voice-mode"));
+    $("voiceOpen").hidden=$("roomProfiles").hidden=!s.speakerPanel;
+    $("moreInputs").hidden=mode!=="verified";
+    for(const id of ["voiceOpen","roomProfiles"]){
+      $(id).textContent=s.speakerPending?"Stimmen · "+s.speakerPending+" prüfen":mode==="verified"?"Stimmen · aktiv":"Stimmen";
+      $(id).dataset.pending=s.speakerPending?"yes":"no";
+    }
+  }
+  document.addEventListener("visibilitychange",()=>{
+    if(document.hidden){if(panel.open)reset();if(mode==="verified")stopInputs();}
+  });
+  return {status,reset,command,extra,inputs,closeInputs,mode:()=>mode};
+})();

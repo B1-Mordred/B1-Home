@@ -15,6 +15,7 @@ FLAGS = {
     "ptz": 2,
     "detect": 2,
     "wake": 3,
+    "identify": 3,
     "answer": 3,
     "notify": 3,
     "follow": 4,
@@ -23,6 +24,7 @@ FLAGS = {
 DEPENDS = {
     "ptz": {"video"},
     "wake": {"listen"},
+    "identify": {"wake"},
     "answer": {"wake", "talk"},
     "detect": {"video"},
     "follow": {"ptz", "detect"},

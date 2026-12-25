@@ -1,6 +1,8 @@
-# B1-Home · JARVIS 4.0
+# B1-Home · JARVIS 4.1
 
 Ein deutschsprachiger Assistent für ein einzelnes Linux-Notebook mit RTX 3060 Laptop und 64 GiB RAM. Alle KI- und Sprachdienste laufen per Docker auf dem Notebook. Ein separater Recherchedienst darf bei einem Suchauftrag öffentliche Webseiten lesen. Der Betrieb benötigt weder den P40-Server noch einen anderen KI-Dienst.
+
+**[JARVIS 4.1 · Sprechererkennung](docs/JARVIS-4.1.md)** ergänzt verschlüsselte Stimmprofile, freie lokale Fragen und begrenzte Befehle über Browser, USB, ALSA und ONVIF-Kameras. Die Stimmprüfung ist optional. Nach dem Update `./b1 speakers-install` und `./b1 offline` oder bei bereits freigegebenen Kameras `./b1 offline-cameras` ausführen. Im Chat **Stimmen** öffnen. Dort regelt der Besitzer die Rechte je Person und Eingang.
 
 **[JARVIS 4.0 · Räume und lokale Kameras](docs/PHASE-14.md)** ergänzt ONVIF-PTZ, Livebild, Gegensprechen, Aktivierungswort, lokale Objekterkennung und begrenzte Nachführung. Die Kameradienste sind standardmäßig aus. Für die optionale Erweiterung einmal `./b1 cameras-install` ausführen und die [Gerätefreigabe](docs/PHASE-14.md#erste-einrichtung-auf-b1) einrichten. Danach startet `./b1 offline-cameras` B1 mit lokalen Kameras ohne externe Adapter. `./b1 offline` stoppt auch die Kameradienste.
 
@@ -62,7 +64,7 @@ Für Qwen4 fallen rund 37,3 GB Downloads plus Aufbereitung an. Für eine Erstins
 
 Im Modus **Automatisch** lösen ausdrückliche Suchaufträge die Webrecherche aus. Eine normale Unterhaltungsfrage bleibt lokal. Im Modus **Web** wird jede Eingabe als Suchanfrage behandelt. Der Kurzchat läuft auch bei ausgefallener Analyse. Die Oberfläche zeigt nicht verfügbare Routen an. Ein automatischer Wechsel zu einem fremden Modell findet nicht statt.
 
-Audio verwendet openWakeWord, faster-whisper Small mit deutscher Erkennung und Piper mit der Stimme Thorsten. Das Mikrofon bleibt anfangs aus. Browser können Hintergrundtabs pausieren. Während der Wiedergabe pausiert die Erkennung. `./b1 listener-on` startet bei Bedarf den separaten Linux-ALSA-Container mit Zugriff auf die gewählten ALSA-Steuer- und PCM-Geräte, `./b1 listener-off` beendet ihn. Prüfe zuvor die Geräte in `.env`. Browser und Hintergrunddienst sollten nicht gleichzeitig aufnehmen. Aufgezeichnete Sprache wird nicht als Datei gespeichert.
+Audio verwendet openWakeWord, faster-whisper Small mit deutscher Erkennung und Piper mit der Stimme Thorsten. Das Mikrofon bleibt anfangs aus. Browser können Hintergrundtabs pausieren. Während der Wiedergabe pausiert die Erkennung. `./b1 listener-on` startet bei Bedarf den separaten Linux-ALSA-Container mit Zugriff auf die gewählten ALSA-Steuer- und PCM-Geräte, `./b1 listener-off` beendet ihn. Prüfe zuvor die Geräte in `.env`. Im klassischen Modus teilen sich Browser und Hintergrunddienst einen exklusiven Eingang. Mit aktiver Stimmprüfung sind mehrere freigegebene Eingänge parallel möglich. Aufgezeichnete Sprache wird nicht als Datei gespeichert.
 
 ## Lokaler Arbeitsbereich
 
@@ -111,6 +113,7 @@ Für einen Start ohne Recherchedienst `B1_WEB_ENABLED=false ./b1 start` verwende
 | `./b1 stop`, `./b1 start` | Projektdienste stoppen und ohne Pull, Download oder Build starten |
 | `./b1 status`, `./b1 doctor` | Container, Platz und Konfiguration prüfen, den Kurzchat tatsächlich aufrufen |
 | `./b1 test` | Automatisierte Tests im Container mit lokalen Testdaten |
+| `./b1 speakers-install` | Web- und Sprach-Images aktualisieren, bei aktiver Kamerafreigabe auch das Medien-Image |
 | `./b1 browser-test` | Chromium mit simulierten Diensten und Mikrofon ohne Netz im Testcontainer |
 | `./b1 smoke` | Echte Dienste prüfen, Sprachtest und Werkzeugaufruf durchführen, Latenzen messen |
 | `./b1 memory-check` | Lokale Suche, Skill-Prüfung, Korrektur, Rücknahme, Neustart der Testdatenbank und LFM3 mit synthetischen Beispielen prüfen |

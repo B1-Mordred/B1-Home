@@ -6,4 +6,4 @@ COPY tests ./tests
 COPY deploy ./deploy
 COPY checks ./checks
 USER pwuser
-CMD ["sh", "-ec", "python -B checks/browser.py && python -B checks/camera_browser.py -v"]
+CMD ["sh", "-ec", "python -B checks/browser.py && python -B checks/camera_browser.py -v && python -B checks/speaker_browser.py -v"]

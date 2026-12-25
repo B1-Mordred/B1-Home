@@ -103,6 +103,8 @@ class Operations:
     def revoked(self,p):
         if getattr(self.d.front, "rooms", None):
             self.d.front.rooms.revoke(project=p)
+            if getattr(self.d.front, "speakers",None):
+                self.d.front.speakers.lock(project=p)
         self.companion.drop(p)
         self.vision.stop(p)
         for task in tuple(self.running.get(p,())):

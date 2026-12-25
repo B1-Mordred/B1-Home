@@ -80,14 +80,14 @@ Die wirksame Stufe ist das Minimum aus `B1_AUTONOMY_MAX`, Projekt, Werkzeug **Ka
 | 0 · Beobachten | Lokales Inventar im Projekt ansehen. Keine Verbindung zum Gerät. | Keine aktive Spur |
 | 1 · Entwerfen | Gerätefunktionen prüfen, Livebild ansehen, aktuelle Aufnahme auf ausdrückliche Frage lokal analysieren. | `video` |
 | 2 · Kontrolliert | Mithören, Gegensprechen, Piper-Durchsage, manuelle PTZ-Impulse, Presets und Objekterkennung. | `listen`, `talk`, `ptz`, `detect` |
-| 3 · Rücknehmbar | Aktivierungswort, feste Antworten über denselben Raumlautsprecher, lokale Ereignismeldung. | `wake`, `answer`, `notify` |
+| 3 · Rücknehmbar | Aktivierungswort, optionale Stimmprüfung, Antworten über denselben Raumlautsprecher, lokale Ereignismeldung. | `wake`, `identify`, `answer`, `notify` |
 | 4 · Erweitert | Begrenzte automatische PTZ-Nachführung und eine fest vorgegebene Durchsage bei einem Ereignis. | `follow`, `announce` |
 
 - `listen` gibt das Kameramikrofon frei. `talk` gibt den Lautsprecher frei. Beide lassen sich unabhängig vom Bild einsetzen. `ptz` und `detect` setzen das Bild voraus. Für die Einzelbildanalyse benötigt „Sehen“ Stufe 1, für die Erkennung Stufe 2 und ein eingeschaltetes Bildsystem.
-- `wake` benötigt `listen`. `answer` benötigt zusätzlich `talk`. Bei „Hey Jarvis“ kurz pausieren und dann „Wie spät ist es?“, „Status“ oder „Was siehst du?“ fragen. Die letzte Antwort nutzt die aktuellen Objektklassen. Ohne freigegebene Raumausgabe erscheint die Antwort in der Oberfläche. Die erste meldende Kamera erhält für vier Sekunden Vorrang.
+- `wake` benötigt `listen`. `answer` benötigt zusätzlich `talk`. Bei „Hey Jarvis“ kurz pausieren und dann „Wie spät ist es?“, „Status“ oder „Was siehst du?“ fragen. Die letzte Antwort nutzt die aktuellen Objektklassen. Ohne freigegebene Raumausgabe erscheint die Antwort in der Oberfläche. Im klassischen Modus erhält die erste meldende Kamera für vier Sekunden Vorrang.
 - `notify` setzt `detect` voraus. `announce` ergänzt `notify` und `talk`. Bei drei aufeinanderfolgenden Treffern desselben Ziels und einer aktuellen Konfidenz ab 65 % erscheint unter „Automatik“ eine allgemeine Meldung, höchstens einmal pro Minute je Verbindung. Die optionale Ansage bleibt immer gleich.
 - `follow` setzt `detect` und `ptz` voraus. Wähle eine Zielklasse. Bei einem eindeutigen stabilen Ziel richtet B1 die Kamera in maximal zwölf kurzen Impulsen nach. Die Nachführung endet bei Verlust, Mehrdeutigkeit oder manuellem Eingriff. „PTZ stoppen“ beendet auch die laufende Bewegung. Erneute automatische Nachführung erfordert eine neue Verbindung.
-- Alle Funktionen ab Stufe 3 benötigen zusätzlich die entsprechende Stufe für „Regeln“ und aktivierte Automatik. Selbst auf Stufe 4 gibt es keinen Weg vom Kameraton zum freien Chat, zu Werkzeugen, Schaltern, Dateien, Netzwerkabfragen oder Freigaben. Der normale Sprachchat pausiert während einer Kameraverbindung. Der frühe Abbruch einer bereits gesprochenen Durchsage kann das Gehörte nicht zurücknehmen.
+- Alle Funktionen ab Stufe 3 benötigen zusätzlich die entsprechende Stufe für „Regeln“ und aktivierte Automatik. Ab [JARVIS 4.1](JARVIS-4.1.md) ermöglicht `identify` zusammen mit `wake` freie lokale Fragen und die dort beschriebenen Befehle. Bei aktiver Stimmprüfung ist diese zusätzliche Kamerafreigabe für das Aktivierungswort erforderlich. Während der Tonausgabe greift eine kurze Rückkopplungssperre. Reines Video lässt den Sprachchat aktiv. Der frühe Abbruch einer bereits gesprochenen Durchsage kann das Gehörte nicht zurücknehmen.
 
 ## Verarbeitung und Grenzen
 

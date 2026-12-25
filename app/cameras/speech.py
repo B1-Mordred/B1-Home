@@ -1,4 +1,4 @@
-"""Camera language is untrusted. Only exact, read-only local phrases have replies."""
+"""Classic room phrases and the separate, opt-in speaker verification path."""
 
 import asyncio
 import io
@@ -57,6 +57,9 @@ class RoomVoice:
         self.recording = None
         self.silence = 0
         self.heard = False
+        self.identities = getattr(stream.hub.front, "speakers", None)
+        self.serial = self.mark = None
+        self.processing = False
 
     def mute(self, duration=1.5):
         self.paused = time.monotonic() + duration
@@ -66,6 +69,11 @@ class RoomVoice:
             self.pending.get_nowait()
 
     def feed(self, raw):
+        if self.processing:
+            return
+        if self.identities and self.identities.sound.muted():
+            self.mute(0.1)
+            return
         if self.pending.full():
             self.mute(0.3)
         if time.monotonic() >= self.paused:
@@ -82,9 +90,13 @@ class RoomVoice:
                     result = await self.stream.voice("room-wake", self.key + block)
                     if not result.get("awake") or self.reset or time.monotonic() < self.paused:
                         continue
-                    if time.monotonic() < self.stream.hub.next_wake:
-                        continue
-                    self.stream.hub.next_wake = time.monotonic() + 4
+                    if self.identities:
+                        self.serial = self.identities.serial
+                        self.mark = self.identities.sound.epoch
+                    if "identify" not in self.stream.flags:
+                        if time.monotonic() < self.stream.hub.next_wake:
+                            continue
+                        self.stream.hub.next_wake = time.monotonic() + 4
                     self.recording, self.silence, self.heard = [], 0, False
                     await self.stream.notice("Hey Jarvis erkannt. Kurze Frage stellen.")
                     continue
@@ -98,13 +110,29 @@ class RoomVoice:
                     samples = b"".join(self.recording)
                     self.recording = None
                     if self.heard:
-                        result = await self.stream.voice("stt", samples)
+                        if self.identities and self.mark != self.identities.sound.epoch:
+                            self.mute()
+                            continue
+                        if "identify" in self.stream.flags:
+                            from ..speakers.hub import UNAVAILABLE
+
+                            self.processing = True
+                            try:
+                                text = await self.identities.hear(
+                                    self.stream.grant.scope.sid, samples, self.serial, self.stream
+                                )
+                            except UNAVAILABLE:
+                                text = ""
+                            finally:
+                                self.processing = False
+                        else:
+                            result = await self.stream.voice("stt", samples)
+                            text = reply(result["text"], self.stream.labels())
                         if self.reset:
                             continue
-                        text = reply(result["text"], self.stream.labels())
                         await self.stream.notice(text or "Keine freigegebene Frage erkannt.")
                         if text and "answer" in self.stream.flags:
-                            await self.stream.say(text)
+                            await self.stream.say(text[:160])
                     self.mute()
         finally:
             self.mute()

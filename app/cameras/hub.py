@@ -67,6 +67,16 @@ class Hub:
         if self.scope(grant.scope.sid) != grant.scope or grant.end <= time.monotonic():
             raise ValueError()
         policy.permitted(self.desk, grant.scope.project, grant.flags, grant.cap)
+        self.voice_access(grant)
+
+    def voice_access(self,grant):
+        if "wake" not in grant.flags or not getattr(self.front,"speakers",None):
+            return
+        expected="verified" if "identify" in grant.flags else "classic"
+        if self.front.speakers.state(grant.scope.sid)!=expected:
+            raise ValueError()
+        if expected=="verified" and "cam/"+grant.device not in self.front.speakers.sources:
+            raise ValueError()
 
     def revoke(self, sid=None, project=None):
         def match(scope):
@@ -96,6 +106,7 @@ class Hub:
         data = await req.json()
         op = data["action"]
         if op == "privacy":
+            self.front.speakers.lock()
             self.revoke()
             return web.json_response({"locked": True})
         if op == "end":
@@ -143,6 +154,7 @@ class Hub:
                 finally:
                     self.probes.pop(task, None)
             grant = policy.grant(self.desk, scope, matches[0], data)
+            self.voice_access(grant)
             self.tickets = {
                 k: (g, t) for k, (g, t) in self.tickets.items() if t > time.monotonic() and g.scope.sid != sid
             }
@@ -254,6 +266,7 @@ class Stream:
         return [r["label"] for r in self.seen] if time.monotonic() - self.updated < 2 else []
 
     def mute(self):
+        self.hub.front.speakers.sound.output(0.08)
         if self.ear:
             self.ear.mute()
 

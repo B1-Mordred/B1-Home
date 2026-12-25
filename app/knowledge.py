@@ -293,6 +293,8 @@ class Knowledge:
                 for sid, state in self.front.sessions.items():
                     if state is session:
                         self.front.rooms.revoke(sid=sid)
+                        if getattr(self.front, "speakers",None):
+                            self.front.speakers.lock(sid=sid)
             if session.get("eyeSession") and getattr(self.front,"desk",None):
                 self.front.desk.ops.vision.stop(scope,session["eyeSession"])
             reset(session)

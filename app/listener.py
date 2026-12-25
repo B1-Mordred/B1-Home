@@ -12,7 +12,7 @@ URL = "http://web:8787/api/"
 PIPE = asyncio.subprocess.PIPE
 
 
-async def answer(http, pcm):
+async def classic(http, pcm):
     async with http.post(URL+"audio/stt", data=pcm) as r:
         text = (await r.json()).get("text", "")
     if not text:
@@ -25,7 +25,17 @@ async def answer(http, pcm):
             if message == b"[DONE]":
                 break
             chunks.append(json.loads(message).get("text",""))
-    result = spoken("".join(chunks))
+    return spoken("".join(chunks))
+
+
+async def answer(http,pcm,serial=None):
+    if serial:
+        async with http.post(URL+"voice-command", data=pcm, headers={"X-B1-Voice":serial}) as res:
+            if res.status!=200:
+                return
+            result=(await res.json())["answer"]
+    else:
+        result=await classic(http,pcm)
     if result:
         async with http.post(URL+"audio/tts", json={"text":result}) as r:
             if r.status != 200:
@@ -38,10 +48,14 @@ async def main():
     async with aiohttp.ClientSession(headers=auth(key("device"))) as http:
         while True:
             async with http.post(URL+"audio/acquire") as r:
+                if r.status == 403:
+                    print("Sprachzugriff gesperrt. Bei Bedarf lokal freigeben und Listener erneut starten.")
+                    return
                 if r.status == 409:
                     print("Anderes Mikrofon aktiv. Listener beendet.")
                     return
                 r.raise_for_status()
+                serial=(await r.json()).get("serial")
             proc = await asyncio.create_subprocess_exec("arecord", "-q","-D",os.environ["B1_AUDIO_INPUT"],
                 "-t","raw","-f","S16_LE","-r","16000","-c","1",stdout=PIPE)
             buf = bytearray()
@@ -49,6 +63,8 @@ async def main():
                 while True:
                     data = await proc.stdout.readexactly(2560)
                     async with http.post(URL+"audio/wake",data=data) as r:
+                        if r.status==403:
+                            return
                         r.raise_for_status()
                         if (await r.json())["awake"]:
                             break
@@ -68,7 +84,7 @@ async def main():
                     proc.terminate()
                 await proc.communicate()
             if voiced:
-                await answer(http, buf)
+                await answer(http, buf, serial)
 
 
 if __name__ == "__main__":

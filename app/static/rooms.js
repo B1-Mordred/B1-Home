@@ -1,9 +1,9 @@
 "use strict";
 window.roomsUI=({panel,levels,options,val,confirmAction,project})=>{
   const labels={video:"Livebild",listen:"Kameramikrofon",talk:"Lautsprecher und Sprechtaste",ptz:"Schwenken, Neigen und Zoom",
-    detect:"Objekte erkennen",wake:"„Hey Jarvis“",answer:"Im Raum antworten",notify:"Ereignis melden",
+    detect:"Objekte erkennen",wake:"„Hey Jarvis“",identify:"Stimmprofil prüfen",answer:"Im Raum antworten",notify:"Ereignis melden",
     follow:"Ziel mit PTZ nachführen",announce:"Ereignis im Raum ansagen"};
-  const needs={ptz:["video"],detect:["video"],wake:["listen"],answer:["talk","wake"],notify:["detect"],
+  const needs={ptz:["video"],detect:["video"],wake:["listen"],identify:["wake"],answer:["talk","wake"],notify:["detect"],
     follow:["detect","ptz"],announce:["talk","notify"]};
   const cards=new Map(), checks=new Map();
   let stamp=0, policy, inventory, timer, visible=false;
@@ -30,11 +30,17 @@ window.roomsUI=({panel,levels,options,val,confirmAction,project})=>{
     const cap=Math.min(policy.level,policy.tools.cameras,Number(val("roomCap")));
     for(const [key,input] of checks){
       const disabled=!d?.allow.includes(key)||cap<inventory.levels[key]||
+        (key==="identify"&&window.voiceUI?.mode()!=="verified")||
+        (key==="wake"&&(window.voiceUI?.mode()==="locked"||
+          (window.voiceUI?.mode()==="verified"&&!d.allow.includes("identify"))))||
         (key==="detect"&&(!policy.vision||policy.tools.vision<2))||
         (inventory.levels[key]>=3&&(!policy.automation||policy.tools.rules<inventory.levels[key]))||
         needs[key]?.some(n=>!checks.get(n).checked);
       input.disabled=Boolean(disabled);
       if(disabled)input.checked=false;
+      else if(key==="identify"&&checks.get("wake").checked){
+        input.checked=true;input.disabled=true;
+      }
     }
     $("roomTarget").disabled=!checks.get("detect").checked;
     $("roomOpen").disabled=!(checks.get("video").checked||checks.get("listen").checked||checks.get("talk").checked);
@@ -78,6 +84,7 @@ window.roomsUI=({panel,levels,options,val,confirmAction,project})=>{
       finally{$(id).disabled=false;if(valid(mark))rights();}
     };
   }
+  window.addEventListener("b1-voice-mode",rights);
   $("roomDevice").onchange=select;
   $("roomCap").onchange=rights;
   click("roomUnlock",async mark=>{
@@ -99,7 +106,7 @@ window.roomsUI=({panel,levels,options,val,confirmAction,project})=>{
     catch(e){show("Sperre nicht bestätigt. Bei Bedarf ./b1 cameras-off verwenden.");}
   };
   click("roomOpen",async mark=>{
-    const id=val("roomDevice"),flags=[...checks].filter(([,c])=>c.checked&&!c.disabled).map(([k])=>k);
+    const id=val("roomDevice"),flags=[...checks].filter(([k,c])=>c.checked&&(!c.disabled||k==="identify")).map(([k])=>k);
     const target=val("roomTarget"),cap=Number(val("roomCap"));
     const room=inventory.devices.find(d=>d.id===id).room;
     if(cards.has(id))throw new Error("Diese Kamera ist bereits geöffnet.");
@@ -107,7 +114,7 @@ window.roomsUI=({panel,levels,options,val,confirmAction,project})=>{
         (flags.includes("detect")?"\nZiel für Ereignisse und Nachführung · "+target:"")+
         "\n"+levels[cap]+" · maximal 15 Minuten. Keine Speicherung von Bild oder Ton.";
     if(!await confirmAction(details)||!valid(mark))return;
-    $("wake").checked=false;closeMic();
+
     const audio=flags.some(k=>k==="listen"||k==="talk")?new AudioContext():null;
     try{
       if(audio)await audio.resume();

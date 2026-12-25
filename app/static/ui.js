@@ -3,6 +3,7 @@ const $ = id => document.getElementById(id);
 let pasted=false;
 let active=false, busy=false, req=null, output=new Audio(), playback=Promise.resolve(), generation=0;
 let stream=null,ctx=null,manual=false,recording=false,frames=[],silence=0,voiced=false;
+let voiceSerial=null;
 let sending=false,waking=false,queue=[],epoch=0,entries=[],announced=new Set();
 
 function error(e) { if(e.name!=="AbortError") $("alerts").textContent=e.message; }
@@ -26,7 +27,7 @@ function signed(ok) {
   $("main").hidden=$("logout").hidden=!ok;
   $("gate").hidden=ok;
   if(ok){ refresh(); notes(); $("question").focus(); }
-  else { window.deskReset?.();clearLibrary();stop(); closeMic(); $("wake").checked=false; $("feed").querySelectorAll("article").forEach(e=>e.remove());
+  else { window.voiceUI?.reset();window.deskReset?.();clearLibrary();stop(); closeMic(); $("wake").checked=false; $("feed").querySelectorAll("article").forEach(e=>e.remove());
     $("welcome").hidden=false; $("entries").replaceChildren(); entries=[]; $("question").value=$("body").value=""; $("alerts").textContent=""; }
 }
 $("login").onsubmit=async e=>{
@@ -47,6 +48,7 @@ async function refresh(){
       $(id).classList.toggle("live",!!s[id]);$(id).parentNode.title=s[id]?"Bereit":"Nicht bereit";
     }
     if(s.memory)showMode(s.memory);
+    window.voiceUI?.status(s);
     $("network").textContent=s.remote?"EXTERNE ANALYSE":"KI LOKAL";
     $("searchState").textContent=s.webEnabled?(s.search?"Öffentlich":"Nicht bereit"):"Aus";
     $("network").classList.toggle("remote",s.remote);
@@ -57,6 +59,7 @@ async function refresh(){
     $("progress").value=p.total?p.done/p.total:0;
     $("storage").textContent=[p.free?Math.round(p.free/1e9)+" GB frei":"",p.vram?p.vram+" MiB VRAM":"",p.files?p.files+" Dateien geprüft":"",p.gpu?"GPU geprüft":"",s.fast?"Kurzchat bereit":"Kurzchat aus"].filter(Boolean).join(" · ");
     $("mic").disabled=$("wake").disabled=$("speak").disabled=!s.voice&&!stream;
+    if(s.voiceMode==="locked")$("mic").disabled=$("wake").disabled=true;
   }catch(e){error(e);}
 }
 $("mode").onchange=()=>{
@@ -208,8 +211,10 @@ async function devices(){
     if([...select.options].some(o=>o.value===value))select.value=value;
   }
   $("output").disabled=!output.setSinkId;
+  window.voiceUI?.inputs(list);
 }
 function closeMic(){
+  voiceSerial=null;window.voiceUI?.closeInputs();
   epoch++;recording=manual=waking=false;queue=[];frames=[];
   if(stream){stream.getTracks().forEach(t=>t.stop());api("audio/release",{}).catch(()=>{});}
   stream=null;ctx?.close().catch(()=>{});ctx=null;micState();draw();
@@ -225,10 +230,11 @@ function record(button){
 async function finish(){
   if(!recording)return;
   recording=false;sending=true;
-  const raw=combine(frames);frames=[];micState();
+  const raw=combine(frames),serial=voiceSerial;frames=[];micState();
   if(!$("wake").checked)closeMic();
   try{
     if(raw.length<3840)throw new Error("Bitte etwas länger sprechen.");
+    if(serial){await window.voiceUI.command(raw,serial);return;}
     const r=await (await api("audio/stt",raw)).json();
     if(r.text && active)await submit(r.text,"voice");else if(active)throw new Error("Keine Sprache erkannt.");
   }catch(e){error(e);}finally{sending=false;}
@@ -261,7 +267,9 @@ async function openMic(button){
     const id=$("input").value;
     stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,channelCount:1,
       ...(id?{deviceId:{exact:id}}:{})}});
-    await api("audio/acquire",{});
+    const lease=await (await api("audio/acquire",{})).json();
+    voiceSerial=lease.serial||null;
+    if(voiceSerial&&$("wake").checked)await window.voiceUI.extra(ctx,stream);
     const node=new AudioWorkletNode(ctx,"b1-pcm");node.port.onmessage=e=>frame(e.data);
     ctx.createMediaStreamSource(stream).connect(node).connect(ctx.destination);
     if(button)record(true);else micState();await devices();

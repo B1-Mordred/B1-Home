@@ -4,8 +4,8 @@ cd "$(dirname "$0")"
 umask 077
 action=${1:-help}
 case "$action" in
-  cameras-install|cameras-test|cameras-on|cameras-off|offline-cameras|install|setup|browser-test|configure|start|offline|stop|status|login|chat|ask|doctor|smoke|backup|restore|test|remote-on|remote-off|listener-on|listener-off|offline-import|cpu-check|web-check|memory-check|work-check|vision-check|github-on|github-off|links-on|links-off|host|web-reload) ;;
-  *) echo "B1-Home: ./b1 install | setup | configure | start | offline | stop | status | login | chat | ask 'Frage' | doctor | smoke | cpu-check | web-check | memory-check | work-check | vision-check | github-on | github-off | links-on | links-off | host ID | web-reload | cameras-install | cameras-test | cameras-on | cameras-off | offline-cameras | backup | restore ID | test | browser-test | offline-import | remote-on | remote-off | listener-on | listener-off"; exit 0 ;;
+  speakers-install|cameras-install|cameras-test|cameras-on|cameras-off|offline-cameras|install|setup|browser-test|configure|start|offline|stop|status|login|chat|ask|doctor|smoke|backup|restore|test|remote-on|remote-off|listener-on|listener-off|offline-import|cpu-check|web-check|memory-check|work-check|vision-check|github-on|github-off|links-on|links-off|host|web-reload) ;;
+  *) echo "B1-Home: ./b1 install | setup | configure | start | offline | stop | status | login | chat | ask 'Frage' | doctor | smoke | cpu-check | web-check | memory-check | work-check | vision-check | github-on | github-off | links-on | links-off | host ID | web-reload | speakers-install | cameras-install | cameras-test | cameras-on | cameras-off | offline-cameras | backup | restore ID | test | browser-test | offline-import | remote-on | remote-off | listener-on | listener-off"; exit 0 ;;
 esac
 export B1_UID="$(id -u)" B1_GID="$(id -g)"
 export B1_ENDPOINT_MODE=local B1_ALLOW_REMOTE=false
@@ -31,7 +31,7 @@ mkdir -p .local/vault
 chmod 700 .local/vault
 if ! test -s .local/vault/master; then
   sealed=0
-  for db in .local/state/notes.sqlite .local/state/memory.sqlite; do
+  for db in .local/state/notes.sqlite .local/state/memory.sqlite .local/state/speakers.sqlite; do
     if test -s "$db"; then
       header=$(dd if="$db" bs=15 count=1 2>/dev/null | od -An -tx1 | tr -d ' \n')
       if test "$header" != 53514c69746520666f726d61742033; then sealed=1; fi
@@ -380,6 +380,13 @@ case "$action" in
     trap 'launch 1800 strata' EXIT
     compose stop strata
     runjob assistant smoke ;;
+  speakers-install)
+    if test -f .local/cameras.enabled; then
+      compose --profile '*' build web voice cameras
+      runjob camera-test
+    else
+      compose --profile '*' build web voice
+    fi ;;
   cameras-install)
     compose --profile '*' build web voice cameras
     runjob camera-test ;;

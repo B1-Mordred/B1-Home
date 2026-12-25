@@ -33,7 +33,7 @@ def permitted(desk, p, selected, cap):
         if not vision.enabled():
             raise ValueError()
         desk.policy.require(p, "vision", 2, level)
-    for flag in selected.intersection(("wake", "answer", "follow", "notify", "announce")):
+    for flag in selected.intersection(("wake", "identify", "answer", "follow", "notify", "announce")):
         if not desk.automation:
             raise ValueError()
         desk.policy.require(p, "rules", config.FLAGS[flag], level)

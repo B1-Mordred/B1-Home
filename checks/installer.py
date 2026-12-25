@@ -292,6 +292,18 @@ exit 0
         self.assertIn("--pull never -T camera-test", calls)
         self.assertNotIn(" build ", calls)
 
+    def test_speaker_upgrade_and_offline(self):
+        self.invoke("install")
+        self.assertIn("build web voice",self.invoke("speakers-install"))
+        (self.root/".local/cameras.enabled").write_text("grant")
+        build=self.invoke("speakers-install")
+        self.assertIn("build web voice cameras",build)
+        self.assertIn("--pull never -T camera-test",build)
+        offline=self.invoke("offline")
+        self.assertNotIn(" build ",offline)
+        self.assertNotIn(" pull ",offline)
+        self.assertNotIn(" listener",offline)
+
     def test_isolated_search_disabled(self):
         self.env["B1_WEB_ENABLED"]="false"
         log=self.invoke("install")

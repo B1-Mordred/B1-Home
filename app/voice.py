@@ -25,6 +25,7 @@ class Speech:
                 embedding_model_path=str(models / "embedding_model.onnx"))
         self.wake = self.new_wake()
         self.rooms = {}
+        self.extractor = None
         self.threshold = float(os.getenv("B1_WAKE_THRESHOLD", "0.55"))
         self.hits = 0
 
@@ -40,23 +41,33 @@ class Speech:
             self.rooms.pop(name, None)
             return {"ok": True}
         if op == "room-reset":
-            if name not in self.rooms and len(self.rooms) >= 4:
+            if name not in self.rooms and len(self.rooms) >= 12:
                 raise ValueError()
             engine = self.rooms[name][0] if name in self.rooms else self.new_wake()
             engine.reset()
             self.rooms[name] = (engine, 0, now)
             return {"ok": True}
-        if op != "room-wake" or name not in self.rooms or len(audio) != 2560:
+        if (op != "room-wake" or name not in self.rooms or not 2560 <= len(audio) <= 25600
+                or len(audio) % 2560):
             raise ValueError()
         engine, hits, _ = self.rooms[name]
-        score = max(engine.predict(self.np.frombuffer(audio, dtype="<i2")).values(), default=0)
-        hits = hits+1 if score >= self.threshold else 0
-        if hits >= 2:
-            engine.reset()
+        for chunk in self.np.frombuffer(audio, dtype="<i2").reshape((-1,1280)):
+            score = max(engine.predict(chunk).values(), default=0)
+            hits = hits+1 if score >= self.threshold else 0
+            if hits >= 2:
+                engine.reset()
+                break
         self.rooms[name] = (engine, hits if hits < 2 else 0, now)
         return {"awake": hits >= 2}
 
     def execute(self, op, raw):
+        if op in ("speaker-ready","speaker"):
+            from .speakers.model import Extractor, MODEL
+            if self.extractor is None:
+                self.extractor = Extractor(Path("/opt/speakers"))
+            if op == "speaker-ready":
+                return {"model":MODEL}
+            return self.extractor.verify(raw)
         if op.startswith("room-"):
             return self.room(op, raw)
         if op == "acquire":
@@ -98,6 +109,7 @@ class Worker:
         self.secret = key("voice")
         from concurrent.futures import ThreadPoolExecutor
         self.pool = ThreadPoolExecutor(max_workers=1)
+        self.verifier = ThreadPoolExecutor(max_workers=1)
 
     async def work(self, req):
         if not authorized(req, self.secret):
@@ -105,8 +117,9 @@ class Worker:
         if req.path == "/health":
             return web.json_response({"ready": True})
         data = await req.read()
-        result = await asyncio.get_running_loop().run_in_executor(self.pool, self.engine.execute,
-                                                                req.match_info["op"], data)
+        op = req.match_info["op"]
+        pool = self.verifier if op in ("speaker","speaker-ready") else self.pool
+        result = await asyncio.get_running_loop().run_in_executor(pool,self.engine.execute,op,data)
         if isinstance(result, bytes):
             return web.Response(body=result, content_type="audio/wav")
         return web.json_response(result)

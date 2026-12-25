@@ -8,6 +8,7 @@ from pathlib import Path
 import secrets
 from . import storage
 from .cameras import hub
+from .speakers.hub import Speakers
 import time
 
 import aiohttp
@@ -23,7 +24,7 @@ ROUTER = "http://router:8080/v1"
 HERMES = "http://hermes:8642"
 VOICE = "http://voice:8090"
 SEARCH = "http://research:8095"
-ASSETS = {"/": "index.html", "/style.css": "style.css", "/ui.js": "ui.js", "/rooms.js":"rooms.js", "/vision.js":"vision.js", "/companion.js":"companion.js", "/flows.js":"flows.js", "/jarvis.js":"jarvis.js", "/desk.js":"desk.js", "/mic.js": "mic.js"}
+ASSETS = {"/": "index.html", "/style.css": "style.css", "/ui.js": "ui.js", "/rooms.js":"rooms.js", "/speakers.js":"speakers.js", "/vision.js":"vision.js", "/companion.js":"companion.js", "/flows.js":"flows.js", "/jarvis.js":"jarvis.js", "/desk.js":"desk.js", "/mic.js": "mic.js"}
 HELP = ("Du bist JARVIS, der lokale deutschsprachige Assistent in B1-Home. "
         "Antworte auf Deutsch, möglichst kurz und konkret. Du hast keinen Systemzugriff. "
         "Erfinde keine Messungen, Befehle oder durchgeführten Aktionen. "
@@ -69,6 +70,7 @@ class Front:
         self.desk = (desk.Desk(self,auth(key("router-plan"))) if self.mind.store and
                       desk.enabled("B1_WORKBENCH_ENABLED") else None)
         self.rooms = hub.Hub(self)
+        self.speakers = Speakers(self,base)
 
     @staticmethod
     def new_session():
@@ -81,7 +83,7 @@ class Front:
         now = time.monotonic()
         if authorized(request, self.device) and request.path in {
                 "/api/chat", "/api/audio/wake", "/api/audio/stt", "/api/audio/tts",
-                "/api/audio/acquire", "/api/audio/release", "/api/status"}:
+                "/api/audio/acquire", "/api/audio/release", "/api/voice-command", "/api/status"}:
             request[SID] = "device"
             return await handler(request)
         if request.host not in {f"127.0.0.1:{self.port}", f"localhost:{self.port}"}:
@@ -110,6 +112,7 @@ class Front:
         for k, s in list(self.sessions.items()):
             if k != "device" and (s["expiry"] < now or len(self.sessions) > 16):
                 self.rooms.revoke(sid=k)
+                self.speakers.lock(sid=k)
                 self.sessions.pop(k)
         self.sessions[sid] = self.new_session()
         resp = web.json_response({"ok": True})
@@ -121,6 +124,7 @@ class Front:
         if self.sessions[sid]["busy"]:
             return fail(409, "Bitte zuerst die Antwort abbrechen.")
         self.rooms.revoke(sid=sid)
+        self.speakers.lock(sid=sid)
         obj = self.sessions.pop(sid)
         if self.desk and obj.get("eyeSession"):
             self.desk.ops.vision.stop(obj["project"],obj["eyeSession"])
@@ -165,8 +169,12 @@ class Front:
 
     async def status(self, req):
         data=await self.state()
+        data["voiceMode"]=self.speakers.state(req[SID])
         if req[SID]!="device":
             data["memory"]=self.mind.status(self.sessions[req[SID]])
+            data["speakerPanel"]=self.speakers.available and not self.sessions[req[SID]]["private"]
+            data["speakerProject"]=self.sessions[req[SID]]["project"]
+            data["speakerPending"]=len(self.speakers.pending) if self.speakers.owner==req[SID] else 0
         return web.json_response(data)
 
     async def work(self,req):
@@ -179,8 +187,9 @@ class Front:
 
     async def chat(self, req):
         data = await req.json()
-        if self.rooms.live and (req[SID] == "device" or data.get("source") == "voice"):
-            return fail(403, "Sprachchat während einer Kameraverbindung pausiert.")
+        if req[SID]=="device" or data.get("source")=="voice":
+            if self.speakers.vault.protected or self.speakers.sound.muted() or self.speakers.enrollment:
+                return fail(403,"Sprachzugriff gesperrt. Aktuellen Mikrofonkanal verwenden.")
         prompt = data["prompt"].strip()
         if not prompt or len(prompt.encode()) > 30000:
             return fail(422, "Bitte 1 bis 30.000 Byte eingeben.")
@@ -432,8 +441,16 @@ class Front:
         sid, now = req[SID], time.monotonic()
         if path not in {"wake", "stt", "tts", "acquire", "release"}:
             raise web.HTTPNotFound()
+        if path=="tts" and sid=="device" and self.speakers.state(sid)=="locked":
+            return fail(403,"Sprachausgabe gesperrt.")
+        if path!="tts" and self.speakers.vault.protected:
+            if path=="stt" or self.speakers.state(sid)!="verified":
+                return fail(403,"Sprecherkennung gesperrt. Unter Stimmen lokal aktivieren.")
+            return await self.speakers.wake(req,sid,path)
         if path in ("stt","tts"):
             self.governor.voice()
+        if path=="wake" and self.speakers.sound.muted():
+            return web.json_response({"awake":False})
         if path != "tts":
             if self.mic[0] != sid and self.mic[1] > now:
                 return fail(409, "Mikrofon bereits in anderer Sitzung aktiv.")
@@ -448,7 +465,16 @@ class Front:
                                   allow_redirects=False, timeout=60) as res:
             if res.status != 200:
                 return fail(503, "Sprachdienst nicht verfügbar.")
-            return web.Response(body=await res.read(), content_type=res.content_type)
+            body=await res.read()
+            if path=="tts":
+                # Thorsten medium returns mono PCM 22.05 kHz. Block acoustic loopback.
+                self.speakers.sound.output(len(body)/44100)
+            return web.Response(body=body, content_type=res.content_type)
+
+    async def speaker(self,req):
+        handler={"/api/speakers":self.speakers.control,"/api/voice-command":self.speakers.command,
+                 "/api/speaker-sample":self.speakers.sample}[req.path]
+        return await handler(req,req[SID])
 
     async def camera(self, req):
         if req.method == "POST":
@@ -468,6 +494,9 @@ class Front:
         app.cleanup_ctx.append(self.mind.lifecycle)
         if self.desk:
             app.cleanup_ctx.append(self.desk.lifecycle)
+        app.cleanup_ctx.append(self.speakers.lifetime)
+        for path in ("/api/speakers","/api/speaker-sample","/api/voice-command"):
+            app.router.add_post(path,self.speaker)
         app.on_shutdown.append(self.rooms.close)
         app.router.add_post("/api/rooms",self.camera)
         app.router.add_get("/api/rooms/live",self.camera,allow_head=False)

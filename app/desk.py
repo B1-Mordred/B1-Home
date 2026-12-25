@@ -61,6 +61,8 @@ class Desk:
                 self.db.execute("UPDATE timers SET enabled=0 WHERE kind='Python'")
 
     def wipe(self,p):
+        if getattr(self.front, "speakers",None):
+            self.front.speakers.vault.erase(p)
         self.revision[p]=self.revision.get(p,0)+1
         rights=self.policy.view(p)
         if rights["level"]>2 or any(v>2 for v in rights["tools"].values()):

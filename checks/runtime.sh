@@ -35,6 +35,22 @@ python3 -c 'import json; assert json.load(open(".local/progress/status.json"))["
 dc up -d --wait --wait-timeout 200 hermes || failed=1
 dc run -T --rm --no-deps check app.checks || failed=1
 if test "$failed" = 0; then
+  # Exercise the actual authenticated voice service with no biometric or speech data.
+  dc exec -T web python - <<'PYTHON'
+import asyncio
+import aiohttp
+from app.common import auth, key
+from app.speakers.model import MODEL
+
+async def probe():
+    async with aiohttp.ClientSession(headers=auth(key("voice")),trust_env=False) as http:
+        async with http.post("http://voice:8090/speaker-ready",data=b"",timeout=60) as res:
+            assert res.status==200 and (await res.json())["model"]==MODEL
+        async with http.post("http://voice:8090/speaker",data=bytes(96000),timeout=10) as res:
+            assert res.status==400
+        print("JARVIS 4.1 · speaker models loaded and silence rejected")
+asyncio.run(probe())
+PYTHON
   dc exec -T web python - create < checks/owner_flow.py
   dc up -d --force-recreate --no-deps --no-build --wait --wait-timeout 90 web
   dc exec -T web python - restart < checks/owner_flow.py
@@ -47,6 +63,7 @@ latest=max(Path(".local/backups").glob("[0-9]*"))
 for name in ("notes.sqlite","memory.sqlite","secrets.sqlite"):
     with (latest/name).open("rb") as f:
         assert f.read(16)!=b"SQLite format 3\0"
+assert not (latest/"speakers.sqlite").exists()
 assert not (latest/"keys").exists() and not (latest/"settings").exists()
 print("Encrypted Docker backup OK")
 PY
