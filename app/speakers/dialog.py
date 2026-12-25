@@ -29,15 +29,21 @@ class Dialogue:
     def __init__(self):
         self.windows = {}
         self.history = {}
+        self.deferred = {}
+        self.places = {}
 
     def reset(self):
         self.windows.clear()
         self.history.clear()
+        self.deferred.clear()
+        self.places.clear()
 
     def expire(self):
         now = time.monotonic()
         self.windows = {k: v for k, v in self.windows.items() if v.until > now}
         self.history = {k: v for k, v in self.history.items() if v[0] > now}
+        self.deferred = {k: v for k, v in self.deferred.items() if v["until"] > now}
+        self.places = {k: v for k, v in self.places.items() if v[0] > now}
 
     @staticmethod
     def allowed(ctx):
@@ -68,7 +74,7 @@ class Dialogue:
     def finish(self, ctx, text, answer):
         self.windows.clear()
         kind = ctx.intent.name
-        if not self.allowed(ctx) or kind not in READ | {"dialog", "info"}:
+        if not self.allowed(ctx) or kind not in READ | {"dialog", "info", "scene"}:
             return
         now = time.monotonic()
         if kind == "dialog":

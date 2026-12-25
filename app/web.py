@@ -185,6 +185,7 @@ class Front:
         if req[SID]!="device":
             data["memory"]=self.mind.status(self.sessions[req[SID]])
             data["voiceStations"]=bool(self.speakers.stations.config)
+            data["observing"]=self.speakers.stations.observation_end>time.monotonic()
             data["speakerPanel"]=self.speakers.available and not self.sessions[req[SID]]["private"]
             data["speakerProject"]=self.sessions[req[SID]]["project"]
             data["speakerPending"]=len(self.speakers.pending) if self.speakers.owner==req[SID] else 0

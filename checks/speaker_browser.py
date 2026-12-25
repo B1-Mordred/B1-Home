@@ -5,11 +5,13 @@ import os
 import sys
 import unittest
 from pathlib import Path
+from unittest.mock import AsyncMock, patch
 
 from playwright.async_api import async_playwright
 
 sys.path[:0] = [str(Path(__file__).resolve().parents[1] / folder) for folder in (".", "tests")]
 import test_speakers as fixture
+import test_cameras
 
 
 class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
@@ -20,6 +22,66 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
         self.bypass_signal()
         self.h.stations.device = "local-test"
         self.h.stations.binding = "a" * 64
+
+    async def test_observation_is_separate_and_consent_clears_on_changes(self):
+        self.front.rooms.enabled = True
+        self.register()
+        inventory = test_cameras.config.inventory(test_cameras.ALL, self.p)
+        self.startpatch(patch.object(test_cameras.hub, "request", AsyncMock(return_value=inventory)))
+        async with async_playwright() as pw:
+            browser = await pw.chromium.launch(
+                headless=True,
+                executable_path=os.getenv("CHROMIUM"),
+                args=["--disable-dev-shm-usage", "--disable-gpu", "--disable-background-networking"],
+            )
+            try:
+                page = await browser.new_page(viewport={"width": 390, "height": 844})
+                errors = []
+                page.on("pageerror", lambda e: errors.append(str(e)))
+                page.set_default_timeout(10000)
+                await page.goto(str(self.site.make_url("/")))
+                await page.fill("#code", self.code)
+                await page.click("#login button")
+                await page.click("#voiceOpen")
+                await page.click("#voicePeople button:has-text('Bearbeiten')")
+                self.assertEqual(
+                    await page.locator(
+                        '#voiceChannels [data-channel="browser"] [data-permission="pair"]'
+                    ).count(),
+                    0,
+                )
+                await page.check('#voiceChannels [data-channel="cam/diele"] [data-permission="pair"]')
+                await page.check('#voiceChannels [data-channel="cam/diele"] [data-permission="scene"]')
+                await page.fill("#voiceCode", self.code)
+                await page.click("#voiceUpdate")
+                await page.wait_for_selector("#voicePeople:has-text('Gesicht zusätzlich prüfen')")
+                await page.click("#voiceStations summary")
+                select = '#stationChannels [data-source="cam/diele"]'
+                await page.select_option(select, "3")
+                self.assertFalse(await page.is_visible("#stationChannels details"))
+                await page.select_option(select, "4")
+                await page.click("#stationChannels summary")
+                self.assertTrue(await page.is_disabled('#stationChannels [data-feature="face"]'))
+                await page.check('#stationChannels [data-feature="presence"]')
+                await page.check('#stationChannels [data-feature="face"]')
+                await page.check("#observationConsent")
+                await page.check('#stationChannels [data-feature="events"]')
+                self.assertFalse(await page.is_checked("#observationConsent"))
+                await page.check("#stationConsent")
+                await page.click("#stationStart")
+                await page.wait_for_selector("#voiceNotice:has-text('eigene Zustimmung')")
+                self.assertFalse(self.h.stations.config)
+                await page.select_option(select, "3")
+                self.assertFalse(await page.is_visible("#observationRow"))
+                self.assertFalse(await page.locator("#stationChannels input:checked").count())
+                self.assertTrue(
+                    await page.evaluate(
+                        "()=>{const p=document.querySelector('#voicePanel');return p.scrollWidth<=p.clientWidth+1;}"
+                    )
+                )
+                self.assertFalse(errors, errors)
+            finally:
+                await browser.close()
 
     async def test_profile(self):
         async with async_playwright() as pw:

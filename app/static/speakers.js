@@ -4,7 +4,8 @@ window.voiceUI=(()=>{
   const limits={guest:2,family:3,admin:4}, modes={classic:"Klassischer Sprachchat",verified:"Stimmprüfung aktiv",locked:"Sprachzugriff gesperrt"};
   let scope="",mode="classic",revision=0,edit=null,challenge=null,capture=null,available={},busyUI=false;
   const inputsBySlot=new Map(), editor=$("voiceEdit");
-  const permissions={context:"Gespräch und Rückfragen",calendar:"Kalender",tasks:"Aufgaben",files:"Projektwissen"};
+  const permissions={context:"Gespräch und Rückfragen",calendar:"Kalender",tasks:"Aufgaben",files:"Projektwissen",
+    scene:"Raumauskünfte",reports:"Auftragsergebnisse vorlesen",pair:"Gesicht zusätzlich prüfen"};
   let listeningSlot="";
   function listening(slot,data){
     if(data.listeningForReply||data.follow){
@@ -79,6 +80,7 @@ window.voiceUI=(()=>{
       const box=element("section");box.dataset.channel=key;
       row.append(select);box.append(row);
       for(const [name,title] of Object.entries(permissions)){
+        if(["pair","reports"].includes(name)&&!key.startsWith("cam/"))continue;
         const label=element("label",undefined,"toggle"), input=element("input");
         input.type="checkbox";input.dataset.permission=name;
         input.checked=!!rights[key]?.includes(name);
@@ -130,6 +132,8 @@ window.voiceUI=(()=>{
     $("stationJoin").hidden=!activeStations.length||state.mode==="verified";
     $("stationChannels").replaceChildren();
     $("stationConsent").checked=$("stationResume").checked=false;
+    $("observationConsent").checked=false;$("observationRow").hidden=true;
+    if(state.observationSeconds)$("stationState").textContent+="\nBildauswertung · noch "+Math.ceil(state.observationSeconds/60)+" min · "+state.observing.join(", ");
     $("stationResume").disabled=state.cap<4;
     for(const key of state.stations||[]){
       const row=element("label",available[key]||key),select=element("select");
@@ -137,7 +141,33 @@ window.voiceUI=(()=>{
       select.add(new Option("Aus",0));
       for(let n=3;n<=state.cap;n++)select.add(new Option("Stufe "+n,n));
       select.value=String(state.stationCaps?.[key]||0);
-      row.append(select);$("stationChannels").append(row);
+      const card=element("div");
+      row.append(select);card.append(row);$("stationChannels").append(card);
+      const allow=state.stationAllowed?.[key]||[];
+      if(state.cap<4||!allow.includes("detect"))continue;
+      const menu=element("details");menu.hidden=true;
+      menu.append(element("summary","Bildauswertung · 60 Minuten"),element("small","Ruhezeit 22–7 Uhr · mehr als zwei Personen · ab zehn Minuten Aufenthalt."));
+      const choices={presence:"Anwesenheit",locate:"Gegenstände merken",link:"Raumwechsel",events:"Hinweise auf B1",chime:"Raumhinweis ansagen",face:"Gesicht abgleichen"};
+      for(const [name,title] of Object.entries(choices)){
+        if(!allow.includes(name))continue;
+        const label=element("label",undefined,"toggle"),input=element("input");
+        input.type="checkbox";input.dataset.observe=key;input.dataset.feature=name;
+        label.append(input,document.createTextNode(title));menu.append(label);
+      }
+      card.append(menu);
+      function update(){
+        menu.hidden=select.value!=="4";
+        const checked=name=>menu.querySelector('[data-feature="'+name+'"]')?.checked;
+        for(const box of menu.querySelectorAll("input")){
+          const item=box.dataset.feature;
+          box.disabled=menu.hidden||(["link","face","events"].includes(item)&&!checked("presence"))||
+            (item==="chime"&&!checked("events"));
+          if(box.disabled)box.checked=false;
+        }
+        $("observationRow").hidden=!$("stationChannels").querySelector("input:checked");
+        $("observationConsent").checked=false;
+      }
+      select.onchange=menu.onchange=update;update();
     }
     $("stationStart").disabled=state.cap<3||!state.profiles.length||!state.stations?.length;
     if(!editor.open)fields();
@@ -178,10 +208,18 @@ window.voiceUI=(()=>{
     if(!Object.keys(sources).length||!$("stationConsent").checked)
       throw new Error("Eingänge und Freigabe für den Dauerbetrieb prüfen.");
     const resume=$("stationResume").checked;
-    const summary=Object.entries(sources).map(([k,n])=>available[k]+" · "+n).join("\n");
+    const observe={};
+    for(const box of $("stationChannels").querySelectorAll("input:checked:not(:disabled)")){
+      const opts=observe[box.dataset.observe]??={features:[]};
+      opts.features.push(box.dataset.feature);
+    }
+    const observationConsent=$("observationConsent").checked;
+    if(Object.keys(observe).length&&!observationConsent)throw new Error("Für die Bildauswertung ist eine eigene Zustimmung nötig.");
+    const summary=Object.entries(sources).map(([k,n])=>available[k]+" · "+n+
+      (observe[k]?" · 60 Minuten Bildauswertung · "+observe[k].features.join(", "):" · nur Ton")).join("\n");
     if(!window.confirm("Sprachstationen ohne offenen Browser starten?\n"+summary+"\n"+
       (resume?"Auch nach einem Neustart.":"Bis zum nächsten Neustart.")+" Bisherige Sprach- und Kamerafreigaben enden."))return;
-    stopInputs();await authenticated("stations",{sources,resume,consent:true});await load(mark);await refresh();
+    stopInputs();await authenticated("stations",{sources,resume,consent:true,observe,observationConsent});await load(mark);await refresh();
     notice("Dauerbetrieb eingerichtet. Mit „Aktualisieren“ die Verbindungen prüfen.");
   });
   bind("stationJoin",async mark=>{
@@ -341,7 +379,7 @@ window.voiceUI=(()=>{
     $("voiceOpen").hidden=$("roomProfiles").hidden=!s.speakerPanel;
     $("moreInputs").hidden=mode!=="verified";
     for(const id of ["voiceOpen","roomProfiles"]){
-      $(id).textContent=s.speakerPending?"Stimmen · "+s.speakerPending+" prüfen":s.voiceStations?"Stimmen · Dauerbetrieb":mode==="verified"?"Stimmen · aktiv":"Stimmen";
+      $(id).textContent=s.observing?"Stimmen · Bildauswertung":s.speakerPending?"Stimmen · "+s.speakerPending+" prüfen":s.voiceStations?"Stimmen · Dauerbetrieb":mode==="verified"?"Stimmen · aktiv":"Stimmen";
       $(id).dataset.pending=s.speakerPending?"yes":"no";
     }
   }

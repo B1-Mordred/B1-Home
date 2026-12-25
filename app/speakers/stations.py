@@ -1,4 +1,4 @@
-"""Explicit local audio-only grants. No browser cookie or camera video in headless mode."""
+"""Renewable audio grants. Optional observation leases are bounded and never persisted."""
 
 import asyncio
 import json
@@ -9,7 +9,7 @@ import time
 import aiohttp
 
 from .. import authority
-from ..cameras import hub as cameras, policy
+from ..cameras import hub as cameras, policy, situations
 from .profiles import MODEL
 
 STATION = "voice-station"
@@ -24,6 +24,7 @@ class Stations:
         self.tasks = set()
         self.status = {}
         self.last_device = 0
+        self.observation_end = 0
         self.binding = os.getenv("B1_STATION_BIND", "")
         self.device = os.getenv("B1_AUDIO_BIND", "")
 
@@ -69,6 +70,7 @@ class Stations:
 
     def stop(self, keep=False):
         self.config = None
+        self.observation_end = 0
         self.status.clear()
         self.last_device = 0
         for task in self.tasks:
@@ -91,7 +93,7 @@ class Stations:
         if row:
             try:
                 cfg = json.loads(row[0])
-                if cfg["resume"] is not True:
+                if cfg["resume"] is not True or "observe" in cfg:
                     raise ValueError()
                 self.check_policy(cfg)
                 self.install(cfg, STATION)
@@ -113,6 +115,31 @@ class Stations:
         )
         self.check_policy(grant)
         serial = h.serial
+        observe = data.get("observe", {})
+        if not isinstance(observe, dict) or not observe.keys() <= grant["sources"].keys():
+            raise ValueError()
+        if observe:
+            if data.get("observationConsent") is not True:
+                raise ValueError()
+            for source, opts in observe.items():
+                if (
+                    not source.startswith("cam/")
+                    or grant["sources"][source] != 4
+                    or not isinstance(opts, dict)
+                    or not opts.keys() <= {"features", "quiet", "maximum", "linger", "target"}
+                ):
+                    raise ValueError()
+                features = opts["features"]
+                if (
+                    not isinstance(features, list)
+                    or not features
+                    or not set(features) <= situations.FEATURES
+                    or len(features) != len(set(features))
+                ):
+                    raise ValueError()
+                for tool in ("speakers", "rules", "cameras", "vision"):
+                    h.front.desk.policy.require(p, tool, 4)
+            grant["observe"] = observe
         people = list(h.vault.profiles(p))
         if not all(any(v.cap(k) > 0 for v in people) for k in grant["sources"]):
             raise ValueError()
@@ -120,7 +147,7 @@ class Stations:
             inventory = await cameras.request("inventory", p)
             for source, cap in grant["sources"].items():
                 if source != "device":
-                    self.grant(grant, source, cap, inventory)
+                    self.grant(grant, source, cap, inventory, preflight=True)
         if (await h.worker("speaker-ready", b""))["model"] != MODEL:
             raise ValueError()
         if h.local(sid) != p or serial != h.serial:
@@ -130,12 +157,14 @@ class Stations:
         h.front.rooms.revoke()
         if grant["resume"]:
             with h.vault.db:
-                h.vault.db.execute("INSERT INTO station VALUES(1,?)", (json.dumps(grant),))
+                audio_only = {k: v for k, v in grant.items() if k != "observe"}
+                h.vault.db.execute("INSERT INTO station VALUES(1,?)", (json.dumps(audio_only),))
         self.install(grant, sid)
 
     def install(self, cfg, sid):
         h = self.h
         self.config = cfg
+        self.observation_end = time.monotonic() + 3600 if cfg.get("observe") else 0
         h.owner, h.project, h.epoch = sid, cfg["project"], cfg["epoch"]
         h.sources = set(cfg["sources"])
         if any(person.cap("browser") for person in h.vault.profiles(h.project)):
@@ -149,13 +178,35 @@ class Stations:
             self.tasks.add(task)
             task.add_done_callback(self.tasks.discard)
 
-    def grant(self, cfg, source, cap, rows):
+    def scope(self):
+        if not self.config:
+            return None
+        return policy.Scope(STATION, self.h.project, self.h.epoch, self.h.front.rooms.generation)
+
+    def extras(self, cfg, source, preflight=False):
+        if not preflight and self.observation_end <= time.monotonic():
+            return {}
+        return cfg.get("observe", {}).get(source, {})
+
+    def channels(self, cfg, source, preflight=False):
+        opts = self.extras(cfg, source, preflight)
+        if not opts:
+            return frozenset(FLAGS)
+        for tool in ("speakers", "rules", "cameras", "vision"):
+            self.h.front.desk.policy.require(cfg["project"], tool, 4)
+        return frozenset(FLAGS + ("video", "detect")) | frozenset(opts["features"])
+
+    def grant(self, cfg, source, cap, rows, preflight=False):
         matched = [d for d in rows if source == "cam/" + d["id"]]
         if len(matched) != 1:
             raise ValueError()
         scope = policy.Scope(STATION, cfg["project"], cfg["epoch"], self.h.front.rooms.generation)
+        opts = self.extras(cfg, source, preflight)
         return policy.grant(
-            self.h.front.desk, scope, matched[0], dict(id=matched[0]["id"], cap=cap, flags=list(FLAGS))
+            self.h.front.desk,
+            scope,
+            matched[0],
+            dict(**opts, id=matched[0]["id"], cap=cap, flags=sorted(self.channels(cfg, source, preflight))),
         )
 
     def check(self, grant):
@@ -166,7 +217,8 @@ class Stations:
             or grant.scope.epoch != self.h.epoch
             or grant.scope.generation != self.h.front.rooms.generation
             or grant.end <= time.monotonic()
-            or grant.flags != frozenset(FLAGS)
+            or grant.scope.sid != STATION
+            or grant.flags != self.channels(self.config, "cam/" + grant.device)
             or self.config["sources"].get("cam/" + grant.device) != grant.cap
         ):
             raise ValueError()

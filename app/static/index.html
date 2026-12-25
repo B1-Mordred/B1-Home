@@ -2,7 +2,7 @@
 <html lang="de">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>JARVIS 4.2 · B1 Home</title><link rel="stylesheet" href="/style.css">
+  <title>JARVIS 4.5 · B1 Home</title><link rel="stylesheet" href="/style.css">
   <script defer src="/ui.js"></script><script defer src="/speakers.js"></script><script defer src="/flows.js"></script><script defer src="/companion.js"></script><script defer src="/vision.js"></script><script defer src="/jarvis.js"></script><script defer src="/rooms.js"></script><script defer src="/desk.js"></script>
 </head>
 <body>
@@ -78,10 +78,11 @@
   <div id="voicePeople"></div>
   <details id="voiceStations"><summary>Sprachstationen im Dauerbetrieb</summary>
     <p id="stationState" role="status"></p>
-    <small>Ab Stufe 3 für Sprachbefehle und Regeln. Kameras brauchen dieselbe Freigabe und einen Rückkanal. Nur Ton, kein Livebild. Ein offener Tab ist nicht nötig. Für ALSA zusätzlich ./b1 listener-station verwenden.</small>
+    <small>Ab Stufe 3 für Sprachbefehle und Regeln. Kameras brauchen dieselbe Freigabe und einen Rückkanal. Standardmäßig nur Ton. Für ALSA zusätzlich ./b1 listener-station verwenden.</small>
     <div id="stationChannels" class="capgrid"></div>
+    <label class="toggle" id="observationRow" hidden><input type="checkbox" id="observationConsent">Ich erlaube die ausgewählte lokale Bildauswertung ohne offenen Browser für höchstens 60 Minuten. Alle Personen im Raum sind informiert. Kein Bildarchiv und kein automatischer Wiederanlauf der Bildauswertung.</label>
     <label class="toggle"><input type="checkbox" id="stationConsent">Ich erlaube den ausgewählten Mikrofonen und Lautsprechern den Betrieb ohne offene Anmeldung, bis ich die Freigabe widerrufe.</label>
-    <label class="toggle"><input type="checkbox" id="stationResume">Auch nach Neustart fortsetzen, nur Stufe 4</label>
+    <label class="toggle"><input type="checkbox" id="stationResume">Ton auch nach Neustart fortsetzen, nur Stufe 4</label>
     <div class="row"><button id="stationStart">Mit Code starten</button><button id="stationJoin" hidden>Mit Code verbinden</button></div>
     <small>„Sofort sperren“ beendet alle Stationen. Eine Abmeldung der steuernden Sitzung beendet sie ebenfalls. Ein geschlossener Tab beendet sie nicht.</small>
   </details>
@@ -92,7 +93,7 @@
     </div>
     <p>„Gespräch und Rückfragen“ merkt sich drei Frage-Antwort-Paare bis zu drei Minuten im Arbeitsspeicher. Nach der Antwort hört dieser Eingang zwölf Sekunden auf Rückfragen derselben Stimme. Kalender, Aufgaben und Projektwissen können im Raum mitgehört werden. Nur in passenden Räumen freigeben.</p>
     <div class="capgrid" id="voiceChannels"></div>
-    <small>Gespräch erlaubt drei Dialogpaare für drei Minuten und Rückfragen für zwölf Sekunden. Jede Äußerung wird neu geprüft. Leserechte ab Stufe 3 erlauben, Projektdaten im gewählten Raum laut auszugeben. Auch andere Personen im Raum können sie hören.</small>
+    <small>Raumauskünfte brauchen eine Freigabe am fragenden Eingang und an der betreffenden Kamera. „Gesicht zusätzlich prüfen“ sperrt Befehle dieses Profils am Eingang, bis du unter Arbeit → Räume die Referenz eingerichtet hast. Beim Entfernen des letzten Gesichtshäkchens wird die Referenz gelöscht.</small>
     <small>0 sperrt den Eingang. 1 erlaubt Fragen, 2 Timer, 3 Aufgabenentwürfe, 4 zusätzlich Lichtentwürfe und manuelle PTZ-Impulse im selben Raum. Projekt- und Werkzeuggrenzen gelten weiter.</small>
     <label class="toggle" id="voiceConsentRow"><input type="checkbox" id="voiceConsent">Die Person willigt in drei Sprachproben und die lokale Speicherung ihres verschlüsselten Stimmprofils ein.</label>
     <div class="row"><button id="voiceBegin">Drei Proben vorbereiten</button><button id="voiceUpdate" hidden>Rechte übernehmen</button><button id="voiceCancel">Abbrechen</button></div>
@@ -235,12 +236,38 @@
         <label>Ziel für Ereignisse und Nachführung<select id="roomTarget"></select></label>
       </div>
       <div class="capgrid" id="roomFlags"></div>
+      <div id="sceneSettings" class="capgrid" hidden>
+        <label>Ruhe ab Stunde<input id="quietStart" type="number" min="0" max="23" value="22"></label>
+        <label>Ruhe bis Stunde<input id="quietEnd" type="number" min="0" max="23" value="7"></label>
+        <label>Maximale Personenzahl<input id="sceneMaximum" type="number" min="1" max="10" value="2"></label>
+        <label>Aufenthalt ab Minuten<input id="sceneLinger" type="number" min="1" max="60" value="10"></label>
+      </div>
       <small>Die Zahl zeigt die Mindeststufe. Mikrofon und Lautsprecher lassen sich getrennt freigeben.
       Bei aktiver Stimmprüfung braucht „Hey Jarvis“ die Kamerafreigabe identify. Ohne eingerichtete Stimmprofile sind nur feste Auskünfte möglich.</small>
       <div class="row"><button id="roomOpen" class="primary">Verbindung prüfen und starten</button></div>
     </div>
     <div id="roomCards"></div>
-    <small>Beim Verlassen dieses Bereichs oder Ausblenden des Tabs enden die Verbindungen.
+    <section class="card" id="scenePanel">
+      <div class="row"><h3>Raumübersicht</h3><button id="sceneRefresh">Aktualisieren</button></div>
+      <small id="sceneState" role="status">Für Anwesenheit oder Gegenstände die gewünschte Kamera freigeben.</small>
+      <div id="sceneRooms"></div>
+      <label>Gegenstand finden<input type="search" id="sceneSearch" placeholder="z. B. Fernbedienung" maxlength="52" autocomplete="off"></label>
+      <div id="sceneMatches"></div>
+      <div id="sceneEvents"></div>
+      <small>Nur bestätigte Sichtungen der letzten 15 Minuten in aktiven Verbindungen. Ein möglicher Wechsel verknüpft Ereignisse, ohne eine Person zu identifizieren. Hinweise sind keine Alarme.</small>
+    </section>
+    <details class="card" id="facePanel">
+      <summary>Gesicht und Stimme gemeinsam prüfen</summary>
+      <p>Aktiviere unter Stimmen für das Profil „Gesicht zusätzlich prüfen“. Öffne dann die passende Kamera mit Anwesenheit, Stimmprüfung und Gesichtsabgleich. Für jede Probe allein vor die Kamera treten und nach „Hey Jarvis“ die fünf angezeigten Wörter sprechen. Haltung leicht ändern.</p>
+      <label>Stimmprofil<select id="facePerson"></select></label>
+      <label>Kamera der laufenden Verbindung<select id="faceDevice"></select></label>
+      <label class="toggle"><input type="checkbox" id="faceConsent">Die Person willigt in drei Proben, die verschlüsselte Speicherung der Gesichtsmerkmale auf B1 und den Vergleich an den gewählten Eingängen ein.</label>
+      <label>Lokaler Anmeldecode<input id="faceCode" type="password" maxlength="128" autocomplete="off"></label>
+      <div class="row"><button id="faceBegin">Einrichtung starten</button><button id="faceCancel">Abbrechen</button><button id="faceDelete">Referenz löschen</button></div>
+      <strong id="faceProgress" role="status"></strong>
+      <p id="faceNotice" role="alert"></p>
+    </details>
+    <small>Beim Verlassen dieses Bereichs oder Ausblenden des Tabs enden interaktive Verbindungen. Separat freigegebene Stationen laufen weiter.
     B1 speichert weder Bild noch Ton. Eigene Aufnahmen der Kamera sind davon unabhängig.</small>
   </section>
   <section id="eyes" hidden>

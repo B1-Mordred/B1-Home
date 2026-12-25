@@ -20,6 +20,12 @@ FLAGS = {
     "notify": 3,
     "follow": 4,
     "announce": 4,
+    "presence": 2,
+    "locate": 2,
+    "link": 3,
+    "events": 3,
+    "face": 3,
+    "chime": 4,
 }
 DEPENDS = {
     "ptz": {"video"},
@@ -30,6 +36,12 @@ DEPENDS = {
     "follow": {"ptz", "detect"},
     "notify": {"detect"},
     "announce": {"notify", "talk"},
+    "presence": {"detect"},
+    "locate": {"detect"},
+    "link": {"presence"},
+    "events": {"presence"},
+    "face": {"presence", "identify"},
+    "chime": {"events", "talk"},
 }
 NETWORKS = tuple(map(ipaddress.ip_network, ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")))
 CONFIG = Path("/devices/cameras.json")
@@ -93,7 +105,11 @@ def parse(raw):
             raise ValueError()
         d = dict({"http": 80, "rtsp": 554, "devicePath": "/onvif/device_service"}, **row)
         ident = d["id"]
-        if not isinstance(ident, str) or not re.fullmatch("[a-z][a-z0-9_-]{0,30}", ident) or ident in devices:
+        if (
+            not isinstance(ident, str)
+            or not re.fullmatch("[a-z][a-z0-9_-]{0,30}", ident)
+            or ident in devices
+        ):
             raise ValueError()
         if not isinstance(d["host"], str) or not any(
             ipaddress.IPv4Address(d["host"]) in net for net in NETWORKS

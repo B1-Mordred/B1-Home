@@ -140,6 +140,15 @@ article .hint{color:var(--muted);font-size:12px;margin:8px 0}
 #rooms .roomTalk[aria-pressed=true]{color:#111;background:#ffc383}
 #rooms .toggle:has(:disabled){opacity:.6}
 #roomFlags{padding:10px 0}
+#sceneRooms{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,205px),1fr));gap:10px;margin:12px 0}
+#sceneRooms section{background:var(--panel);padding:12px;border:1px solid var(--edge);border-radius:11px}
+#scenePanel h3{margin:0 auto 0 0}
+#scenePanel p,#facePanel p{font-size:14px;line-height:1.55}
+#scenePanel,#facePanel,#stationChannels>div{overflow-wrap:anywhere;min-width:0}
+#sceneEvents{border-left:2px solid #e6b971;padding-left:10px}
+#sceneRooms b,#faceProgress,#sceneMatches strong{display:block;color:var(--a);margin:7px 0}
+#faceNotice{color:#ffb7a4}
+#stationChannels details{margin:6px 0;padding:8px;font-size:13px}
 
 #voicePanel{width:min(760px,96vw);max-height:92dvh;padding:clamp(12px,3vw,26px);overflow:auto}
 #voicePanel .bar{flex-wrap:wrap}

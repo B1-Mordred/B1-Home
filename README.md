@@ -1,8 +1,10 @@
-# B1-Home · JARVIS 4.2
+# B1-Home · JARVIS 4.5
 
 Ein deutschsprachiger Assistent für ein einzelnes Linux-Notebook mit RTX 3060 Laptop und 64 GiB RAM. Alle KI- und Sprachdienste laufen per Docker auf dem Notebook. Ein separater Recherchedienst darf bei einem Suchauftrag öffentliche Webseiten lesen. Der Betrieb benötigt weder den P40-Server noch einen anderen KI-Dienst.
 
-**[JARVIS 4.2 · Sprachstationen und Gespräche](docs/JARVIS-4.2.md)** wählt bei mehreren Mikrofonen einen Eingang für die Antwort, filtert Wiedergabeechos und lässt sich unterbrechen. Unter **Stimmen** kannst du Rückfragen, Kalender, Aufgaben und Projektwissen pro Stimmprofil und Eingang erlauben. Dauerbetrieb und Wiederanlauf benötigen getrennte Freigaben. Beim Update bleiben alle neuen Rechte aus. Nach `./b1 speakers-install` mit `./b1 offline` starten. Mit bereits freigegebenen LAN-Kameras stattdessen `./b1 offline-cameras` verwenden.
+**[JARVIS 4.5 · Situationsbewusstsein](docs/JARVIS-4.5.md)** zeigt unter **Arbeit → Räume** Anwesenheit, mögliche Raumwechsel, Gegenstände und ungewöhnliche Ereignisse. Du kannst einen Hinweis in einen anderen Raum verschieben. Optional prüft B1 nach der Stimme zusätzlich das Gesicht. Bestehende Kameras und Sprachstationen erhalten keine neuen Rechte. Bei eingerichteten Kameras nach dem Update `./b1 cameras-install` verwenden. Die Anleitung erklärt die Gerätefreigabe und den Offline-Start.
+
+**[JARVIS 4.2 · Sprachstationen und Gespräche](docs/JARVIS-4.2.md)** wählt bei mehreren Mikrofonen einen Eingang für die Antwort, filtert Wiedergabeechos und lässt sich unterbrechen. Unter **Stimmen** kannst du Rückfragen, Kalender, Aufgaben und Projektwissen pro Stimmprofil und Eingang erlauben. Dauerbetrieb und Wiederanlauf benötigen getrennte Freigaben. Ohne Kameras nach `./b1 speakers-install` mit `./b1 offline` starten.
 
 **[JARVIS 4.1 · Sprechererkennung](docs/JARVIS-4.1.md)** erklärt die Einrichtung verschlüsselter Stimmprofile, freie lokale Fragen und begrenzte Befehle über Browser, USB, ALSA und ONVIF-Kameras.
 

@@ -13,7 +13,7 @@ from aiohttp import web
 from .. import authority, storage
 from ..common import fail
 from ..cameras import speech
-from . import acoustics, commands, dialog, profiles
+from . import acoustics, commands, dialog, profiles, rooms
 from .sound import Sound
 from .stations import STATION, Stations
 
@@ -34,6 +34,7 @@ class Access:
     rights: tuple = ()
     previous: str = ""
     channel: str = ""
+    person: object = None
 
     def check(self):
         h = self.hub
@@ -144,6 +145,7 @@ class Speakers:
         if not match(self.owner, self.project):
             return
         self.stations.stop(keep=shutdown)
+        self.front.rooms.pairing.forget()
         self.dialog.reset()
         self.selection.reset()
         self.sound.stop()
@@ -247,6 +249,7 @@ class Speakers:
                         self.pending.pop(token, None)
             sources = {"browser": "Browser und USB", "device": "B1 · ALSA"}
             stations = ["device"] if self.stations.device else []
+            allowed = {}
             if self.front.rooms.enabled:
                 from ..cameras.hub import request
 
@@ -259,6 +262,7 @@ class Speakers:
 
                                 if set(FLAGS) <= set(d["allow"]):
                                     stations.append("cam/" + d["id"])
+                                    allowed["cam/" + d["id"]] = d["allow"]
             if self.local(sid) != p or self.serial != generation:
                 raise ValueError()
             return dict(
@@ -267,6 +271,15 @@ class Speakers:
                 pending=previews,
                 sources=sources,
                 stations=stations,
+                stationAllowed=allowed,
+                observationSeconds=max(0, int(self.stations.observation_end - time.monotonic()))
+                if self.project == p
+                else 0,
+                observing=list(self.stations.config.get("observe", {}))
+                if self.stations.config
+                and self.project == p
+                and self.stations.observation_end > time.monotonic()
+                else [],
                 active=dict(self.stations.status) if self.stations.config and self.project == p else {},
                 stationCaps=self.stations.config["sources"]
                 if self.stations.config and self.project == p
@@ -482,6 +495,7 @@ class Speakers:
             if person and not person.cap(ctx.source):
                 return ""
             if person:
+                ctx.person = person
                 ctx.ident = person.ident
                 ctx.cap = min(person.cap(ctx.source), stream.grant.cap if stream else 4)
                 if self.stations.config:
@@ -511,9 +525,18 @@ class Speakers:
             effective = self.front.desk.policy.limit(ctx.project, "speakers", ctx.cap)
             if effective < 1:
                 return ""
+            if await self.front.rooms.pairing.verify(ctx, text):
+                return "Probe bestätigt. Bitte am B1 weiter."
+            if sound_epoch != self.sound.epoch or self.sound.muted():
+                return ""
             response = await commands.dispatch(self, ctx, text)
             ctx.check()
             self.dialog.finish(ctx, text, response)
+            if ctx.intent.name in ("info", "dialog"):
+                with suppress(ValueError):
+                    extra = rooms.hint(ctx)
+                    if extra:
+                        response = response[:320] + extra
             if ctx.intent.name not in ("dialog", "info", "clear"):
                 self.front.desk.schedule.log(
                     ctx.project,
@@ -526,6 +549,7 @@ class Speakers:
                         "tasks": "Aufgaben gelesen",
                         "files": "Projektquelle gelesen",
                         "calendar": "Kalender gelesen",
+                        "scene": "Raumauskunft",
                     }[ctx.intent.name],
                 )
             return response

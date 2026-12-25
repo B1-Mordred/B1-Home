@@ -1,5 +1,7 @@
 # JARVIS 4.0 · Räume und lokale Kameras
 
+Für die zusätzlichen Kamerarechte, Raumauskünfte und den freiwilligen Gesichtsabgleich ab Version 4.5 siehe [Situationsbewusstsein](JARVIS-4.5.md).
+
 Hier geht es um interaktive Kameraansichten. Für den separat freigegebenen Audiobetrieb ohne offenen Browser gilt die [Anleitung zu JARVIS 4.2](JARVIS-4.2.md#dauerbetrieb-ohne-browser).
 
 Unter **Arbeit → Räume** kannst du bis zu vier Kameras gleichzeitig öffnen, in einen Raum sprechen, Kamerapositionen anfahren und JARVIS Bilder auswerten lassen. Jede Verbindung erfordert eine Auswahl und eine Bestätigung. Sie endet nach spätestens 15 Minuten. Der Arbeitsbereich muss sichtbar bleiben. Beim Start sind alle Kameras gesperrt.

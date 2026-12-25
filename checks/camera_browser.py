@@ -2,8 +2,10 @@
 
 import os
 import sys
+import time
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from playwright.async_api import async_playwright
 
@@ -17,6 +19,62 @@ class Browser(fixture.RoomRig, unittest.IsolatedAsyncioTestCase):
         env = os.environ.copy()
         await super().asyncSetUp()
         os.environ.update(env)
+
+    async def test_situations(self):
+        async with async_playwright() as pw:
+            browser = await pw.chromium.launch(
+                headless=True,
+                executable_path=os.getenv("CHROMIUM"),
+                args=["--disable-dev-shm-usage", "--disable-gpu", "--disable-background-networking"],
+            )
+            try:
+                page = await browser.new_page(viewport={"width": 1280, "height": 920})
+                errors = []
+                page.on("pageerror", lambda e: errors.append(str(e)))
+                page.set_default_timeout(10000)
+                await page.goto(str(self.site.make_url("/")))
+                await page.fill("#code", secret("login"))
+                await page.click("#login button")
+                await page.click("#work")
+                await page.click("#roomNav")
+                await page.fill("#roomCode", secret("login"))
+                await page.click("#roomUnlock")
+                await page.wait_for_selector("#roomOpen")
+                self.assertTrue(await page.is_disabled("#room_presence"))
+                await page.check("#room_detect")
+                await page.check("#room_presence")
+                await page.check("#room_locate")
+                self.assertTrue(await page.is_disabled("#room_events"))
+                self.assertTrue(await page.is_disabled("#room_face"))
+                with patch("app.cameras.detect.infer", return_value=[]):
+                    await page.click("#roomOpen")
+                    await page.wait_for_selector('#preview:has-text("Gegenstände merken")')
+                    await page.click('#confirm button[value="yes"]')
+                    await page.wait_for_selector("#roomCards canvas")
+                    stream = next(iter(self.rooms.live))
+
+                    for t in (time.monotonic() - 1, time.monotonic()):
+                        stream.scene.update(
+                            [fixture.person(), dict(fixture.person(), label="Handy")], t, 10
+                        )
+                    await page.click("#sceneRefresh")
+                    await page.wait_for_selector('#sceneRooms:has-text("Eine Person")')
+                    await page.fill("#sceneSearch", "handy")
+                    await page.wait_for_selector('#sceneMatches:has-text("Handy")')
+                    await page.fill("#sceneSearch", "Tasse")
+                    await page.wait_for_selector('#sceneMatches:has-text("Keine passende")')
+                    await page.set_viewport_size({"width": 390, "height": 844})
+                    self.assertTrue(
+                        await page.evaluate(
+                            "()=>{const p=document.querySelector('#desk');return p.scrollWidth<=p.clientWidth+1;}"
+                        )
+                    )
+                    await page.click("#roomPrivacy")
+                    await page.wait_for_selector('#roomStatus:has-text("Alle Kameras")')
+                    self.assertFalse(await page.locator("#sceneRooms section").count())
+                    self.assertFalse(errors, errors)
+            finally:
+                await browser.close()
 
     async def test_rooms(self):
         chromium = os.getenv("CHROMIUM")

@@ -7,7 +7,7 @@ from dataclasses import dataclass
 
 from .. import connections, dialogue, pixels
 from ..cameras import speech
-from . import dialog
+from . import dialog, rooms
 from .profiles import normal
 
 MINUTES = dict(
@@ -47,6 +47,12 @@ def parse(text, previous=""):
     simple = re.sub(r"^bitte +", "", clean.casefold().replace(",", "").strip())
     if speech.reply(simple, []):
         return Intent("info", 1, "speakers", simple)
+    scene = rooms.parse(simple)
+    if scene:
+        action, details = scene
+        if action in ("defer", "mark") and UNSAFE.search(simple):
+            raise ValueError()
+        return Intent("scene", 3, "cameras", action, details)
     reading = dialog.query(simple, previous)
     if reading:
         tool, arg = reading
@@ -142,12 +148,29 @@ async def prepare(hub, ctx, intent):
 async def dispatch(hub, ctx, text):
     stream = ctx.stream
     intent = parse(text, ctx.previous)
+    if (
+        intent.name == "scene"
+        and intent.arg == "morning"
+        and normal(text) in {"guten morgen", "guten morgen jarvis"}
+        and (not ctx.stream or "scene" not in ctx.rights or "calendar" not in ctx.rights)
+    ):
+        ctx.intent = Intent("info", 1, "speakers")
+        ctx.check()
+        return "Guten Morgen."
     ctx.intent = intent
     ctx.check()
+    if intent.name == "scene":
+        if ctx.previous and (intent.arg == "mark" or (intent.arg == "defer" and intent.value[1])):
+            raise ValueError()
+        return rooms.respond(ctx, intent.arg, intent.value)
     if ctx.previous and intent.name not in dialog.READ | {"info", "dialog", "clear"}:
         raise ValueError()
     if intent.name == "clear":
         hub.dialog.history.pop((ctx.project, ctx.ident), None)
+        hub.dialog.deferred.pop((ctx.project, ctx.ident), None)
+        hub.dialog.places = {
+            k: v for k, v in hub.dialog.places.items() if k[:2] != (ctx.project, ctx.ident)
+        }
         return "Gespräch beendet."
     if intent.name in dialog.READ:
         return dialog.read(ctx, intent)

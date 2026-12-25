@@ -1,5 +1,7 @@
 # JARVIS 4.2 · Sprachstationen und persönliche Gespräche auf B1
 
+Für reine Sprachstationen gelten die folgenden Regeln weiterhin. [JARVIS 4.5](JARVIS-4.5.md) ergänzt eine ausdrücklich und getrennt freizugebende Bildauswertung für höchstens 60 Minuten. Eine bestehende Audiofreigabe bleibt auf Ton begrenzt.
+
 B1 kann über das Notebook, USB-Mikrofone und freigegebene ONVIF-Kameras auf „Hey Jarvis“ reagieren. Hören mehrere Mikrofone denselben Satz, verarbeitet B1 eine Aufnahme und antwortet am zugeordneten Lautsprecher. Für Räume ohne geöffneten Browser gibt es einen eigenen Dauerbetrieb.
 
 **Nach dem Update sind alle neuen Rechte aus.** Bestehende Stimmprofile behalten ihre bisherigen Grenzen. Jedes neue Leserecht, der Gesprächskontext, der Dauerbetrieb und der automatische Wiederanlauf benötigen eine eigene Entscheidung. Informiere alle Personen im Raum über aktive Mikrofone und die mögliche Wiedergabe persönlicher Inhalte.

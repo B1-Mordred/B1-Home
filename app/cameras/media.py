@@ -9,11 +9,11 @@ from pathlib import Path
 import aiohttp
 from aiohttp import WSMsgType, web
 
-from . import config, detect, link, onvif, relay
+from . import config, detect, face, link, onvif, relay
 
 
 class Channel:
-    def __init__(self, camera, selected, socket):
+    def __init__(self, camera, selected, socket, metadata=False):
         self.camera, self.selected, self.socket = camera, selected, socket
         self.pipe = relay.Relay(camera, selected)
         self.latest = None
@@ -21,20 +21,31 @@ class Channel:
         self.ready = False
         self.steering = None
         self.last = 0
+        self.metadata = metadata
+        self.sample = None
+        self.last_face = 0
 
     async def video(self, reader):
         while True:
             frame = await asyncio.wait_for(reader.readexactly(800 * 450 * 3), 15)
             if "detect" in self.selected:
                 self.latest = frame
-            await self.socket.send_bytes(b"V" + await asyncio.to_thread(relay.jpeg, frame))
+            if "face" in self.selected:
+                self.sample = (time.monotonic(), frame)
+            if not self.metadata:
+                await self.socket.send_bytes(b"V" + await asyncio.to_thread(relay.jpeg, frame))
 
     async def analysis(self):
         while True:
             if self.latest:
                 frame, self.latest = self.latest, None
+                started = time.monotonic()
                 hits = self.tracker.track(await asyncio.to_thread(detect.infer, frame))
-                await self.socket.send_json({"type": "objects", "items": hits})
+                took = (time.monotonic() - started) * 1000
+                if took < 3000:
+                    await self.socket.send_json({"type": "objects", "items": hits, "ms": round(took)})
+                else:
+                    self.tracker = detect.Tracker()
             await asyncio.sleep(0.35)
 
     async def audio(self, reader):
@@ -54,9 +65,20 @@ class Channel:
                 raise ValueError()
             if message.type == WSMsgType.BINARY and "talk" in self.selected:
                 await self.pipe.speak(message.data)
-            elif message.type == WSMsgType.TEXT and "ptz" in self.selected:
+            elif message.type == WSMsgType.TEXT:
                 data = message.json()
-                if data == {"type": "stop"}:
+                if data.get("type") == "face" and "face" in self.selected:
+                    now = time.monotonic()
+                    result = None
+                    if self.sample and now - self.sample[0] < 0.8 and now - self.last_face > 1:
+                        self.last_face = now
+                        result = await asyncio.to_thread(face.extract, self.sample[1])
+                    await self.socket.send_json(
+                        dict(type="face", nonce=data["nonce"], vector=result, model=face.MODEL)
+                    )
+                elif "ptz" not in self.selected:
+                    raise ValueError()
+                elif data == {"type": "stop"}:
                     if self.steering and not self.steering.done():
                         self.steering.cancel()
                         await asyncio.gather(self.steering, return_exceptions=True)
@@ -101,7 +123,7 @@ class Channel:
                 await asyncio.gather(self.steering, return_exceptions=True)
             with suppress(*onvif.UNAVAILABLE):
                 await self.camera.stop()
-            self.latest = None
+            self.latest = self.sample = None
 
 
 def service(devices):
@@ -154,7 +176,7 @@ def service(devices):
             busy.add(ident)
             camera = onvif.Camera(d)
             async with asyncio.timeout(910):
-                await Channel(camera, selected, socket).run()
+                await Channel(camera, selected, socket, args.get("metadata") is True).run()
         except (
             *onvif.UNAVAILABLE,
             asyncio.IncompleteReadError,

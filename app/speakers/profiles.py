@@ -14,7 +14,7 @@ from .. import authority, storage
 from .model import MODEL, DIM, unit
 
 ROLES = {"guest": 2, "family": 3, "admin": 4}
-RIGHTS = {"context": 2, "calendar": 3, "tasks": 3, "files": 3}
+RIGHTS = {"context": 2, "calendar": 3, "tasks": 3, "files": 3, "scene": 3, "pair": 3, "reports": 3}
 ALPHABET = "Sonne Winter Garten Morgen Apfel Wasser Blume Himmel Tasche Feder Fenster Wolke Kaffee Regen Brille Sommer".split()
 MATCH = 0.56
 MARGIN = 0.10
@@ -28,6 +28,7 @@ CREATE TABLE IF NOT EXISTS replay(id TEXT,digest TEXT PRIMARY KEY,expires INTEGE
 CREATE TABLE IF NOT EXISTS protection(slot INTEGER PRIMARY KEY,secret BLOB NOT NULL);
 CREATE TABLE IF NOT EXISTS voice_rights(id TEXT PRIMARY KEY,rights TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS station(slot INTEGER PRIMARY KEY,grant_json TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS face_reference(id TEXT PRIMARY KEY,model TEXT NOT NULL,reference BLOB NOT NULL);
 """
 
 
@@ -68,6 +69,8 @@ def details(data):
                 for key in choices
             )
         ):
+            raise ValueError()
+        if ("pair" in choices or "reports" in choices) and not source.startswith("cam/"):
             raise ValueError()
     return name, role, sources, rights
 
@@ -159,6 +162,8 @@ class Vault:
                 )
             if cur.rowcount != 1:
                 raise ValueError()
+            if fields is None or not any("pair" in row for row in (rights[0] if rights else {}).values()):
+                self.db.execute("DELETE FROM face_reference WHERE id=?", (ident,))
             self.db.execute("DELETE FROM station")
 
     def erase(self, p):

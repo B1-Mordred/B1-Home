@@ -2,19 +2,24 @@
 window.roomsUI=({panel,levels,options,val,confirmAction,project})=>{
   const labels={video:"Livebild",listen:"Kameramikrofon",talk:"Lautsprecher und Sprechtaste",ptz:"Schwenken, Neigen und Zoom",
     detect:"Objekte erkennen",wake:"„Hey Jarvis“",identify:"Stimmprofil prüfen",answer:"Im Raum antworten",notify:"Ereignis melden",
-    follow:"Ziel mit PTZ nachführen",announce:"Ereignis im Raum ansagen"};
+    follow:"Ziel mit PTZ nachführen",announce:"Ereignis im Raum ansagen",
+    presence:"Anwesenheit",locate:"Gegenstände merken",link:"Raumwechsel verknüpfen",events:"Ungewöhnliche Ereignisse melden",
+    face:"Gesichtsabgleich nach Stimmprüfung",chime:"Raumhinweis ansagen"};
   const needs={ptz:["video"],detect:["video"],wake:["listen"],identify:["wake"],answer:["talk","wake"],notify:["detect"],
-    follow:["detect","ptz"],announce:["talk","notify"]};
+    follow:["detect","ptz"],announce:["talk","notify"],presence:["detect"],locate:["detect"],link:["presence"],
+    events:["presence"],face:["presence","identify"],chime:["events","talk"]};
   const cards=new Map(), checks=new Map();
   let stamp=0, policy, inventory, timer, visible=false;
   const show=s=>{$("roomStatus").textContent=s;};
   const set=(id,flag)=>{$(id).hidden=!flag;};
   const post=async(action,args={})=>(await api("rooms",{action,project:project(),...args})).json();
   const valid=mark=>mark===stamp&&panel.open&&visible&&!document.hidden;
+  const scene=window.sceneUI(post,valid,options,val,confirmAction);
   function reset(global=false){
     stamp++;
     const open=visible;
     visible=false;clearTimeout(timer);
+    scene.reset();
     for(const card of cards.values())card.stop();
     cards.clear();checks.clear();
     $("roomCards").replaceChildren();$("roomFlags").replaceChildren();
@@ -31,10 +36,13 @@ window.roomsUI=({panel,levels,options,val,confirmAction,project})=>{
     for(const [key,input] of checks){
       const disabled=!d?.allow.includes(key)||cap<inventory.levels[key]||
         (key==="identify"&&window.voiceUI?.mode()!=="verified")||
+        (key==="face"&&policy.tools.speakers<3)||
         (key==="wake"&&(window.voiceUI?.mode()==="locked"||
           (window.voiceUI?.mode()==="verified"&&!d.allow.includes("identify"))))||
         (key==="detect"&&(!policy.vision||policy.tools.vision<2))||
+        (["presence","locate","link","events","face","chime"].includes(key)&&policy.tools.vision<inventory.levels[key])||
         (inventory.levels[key]>=3&&(!policy.automation||policy.tools.rules<inventory.levels[key]))||
+        (["events","chime"].includes(key)&&checks.get("notify").checked)||
         needs[key]?.some(n=>!checks.get(n).checked);
       input.disabled=Boolean(disabled);
       if(disabled)input.checked=false;
@@ -43,6 +51,7 @@ window.roomsUI=({panel,levels,options,val,confirmAction,project})=>{
       }
     }
     $("roomTarget").disabled=!checks.get("detect").checked;
+    set("sceneSettings",checks.get("events").checked);
     $("roomOpen").disabled=!(checks.get("video").checked||checks.get("listen").checked||checks.get("talk").checked);
   }
   function select(){
@@ -72,6 +81,7 @@ window.roomsUI=({panel,levels,options,val,confirmAction,project})=>{
         checks.set(key,input);$("roomFlags").append(box);
       }
       select();armed(data.armed);
+      scene.start(mark);
       if(!data.devices.length){set("roomGrant",false);show("Für dieses Projekt ist keine Kamera eingerichtet.");}
       else show("Kamerazugriffe auf B1 · "+data.active+" aktiv. "+(policy.level<1?"Nur Inventar auf Stufe 0.":""));
     }catch(e){if(valid(mark))show(e.message);}
@@ -109,16 +119,19 @@ window.roomsUI=({panel,levels,options,val,confirmAction,project})=>{
     const id=val("roomDevice"),flags=[...checks].filter(([k,c])=>c.checked&&(!c.disabled||k==="identify")).map(([k])=>k);
     const target=val("roomTarget"),cap=Number(val("roomCap"));
     const room=inventory.devices.find(d=>d.id===id).room;
+    const settings={quiet:[$("quietStart").valueAsNumber,$("quietEnd").valueAsNumber],maximum:$("sceneMaximum").valueAsNumber,linger:$("sceneLinger").valueAsNumber};
     if(cards.has(id))throw new Error("Diese Kamera ist bereits geöffnet.");
     const details=room+" · "+id+"\n"+flags.map(k=>labels[k]).join(", ")+
         (flags.includes("detect")?"\nZiel für Ereignisse und Nachführung · "+target:"")+
+        (flags.includes("events")?"\nRuhezeit "+settings.quiet.join("–")+" Uhr · über "+settings.maximum+" Personen · ab "+settings.linger+" Minuten":"")+
+        (flags.includes("face")?"\nZusätzlicher Vergleich mit dem Stimmprofil. Nur mit Einwilligung.":"")+
         "\n"+levels[cap]+" · maximal 15 Minuten. Keine Speicherung von Bild oder Ton.";
     if(!await confirmAction(details)||!valid(mark))return;
 
     const audio=flags.some(k=>k==="listen"||k==="talk")?new AudioContext():null;
     try{
       if(audio)await audio.resume();
-      const {ticket}=await post("ticket",{id,flags,target,cap});
+      const {ticket}=await post("ticket",{id,flags,target,cap,...(flags.includes("events")?settings:{})});
       if(!valid(mark)){audio?.close();return;}
       card(id,room,flags,ticket,audio,mark);
     }catch(e){audio?.close();throw e;}
@@ -263,4 +276,101 @@ window.roomsUI=({panel,levels,options,val,confirmAction,project})=>{
     set("roomNav",s.cameras);
     if(!s.cameras&&visible)reset();
   }};
+};
+
+window.sceneUI=(post,valid,options,val,confirmAction)=>{
+  let mark=null,timer=null,revision=0,rooms=[],profiles=[],training=null;
+  const ago=n=>n<60?"vor "+n+" s":"vor "+Math.floor(n/60)+" min";
+  const recent=(field,limit)=>rooms.flatMap(r=>r[field].map(x=>({...x,room:r.room})))
+      .sort((a,b)=>a.seconds-b.seconds).slice(0,limit);
+  function search(){
+    const term=val("sceneSearch").trim().toLocaleLowerCase("de");
+    const box=$("sceneMatches");
+    box.replaceChildren();
+    const matches=recent("sightings",320).filter(x=>x.label.toLocaleLowerCase("de").includes(term));
+    if(!matches.length){box.append(element("small","Keine passende Sichtung."));return;}
+    for(const x of matches.slice(0,term?8:4)){
+      box.append(element("strong",x.label+" · "+x.room+" · "+ago(x.seconds)),
+        element("small",x.position+" im Bild · "+x.score+" % Modellwert"+(x.number>1?" · mehrere Treffer":"")));
+    }
+  }
+  $("sceneSearch").oninput=search;
+  function choices(){
+    const person=profiles.find(p=>p.id===val("facePerson"));
+    const old=val("faceDevice");
+    options("faceDevice",rooms.filter(r=>!r.station&&r.face&&person?.devices.includes(r.device))
+      .map(r=>[r.device,r.room+" · "+r.device]));
+    if([...$("faceDevice").options].some(o=>o.value===old))$("faceDevice").value=old;
+    $("faceBegin").disabled=!!training||!person||person.enrolled||!val("faceDevice");
+    $("faceDelete").disabled=!person?.enrolled;
+    $("faceCancel").disabled=!training;
+    $("faceProgress").textContent=training?"Probe "+(training.count+1)+" von 3 · "+training.device+" · "+training.phrase:
+      person?.enrolled?"Referenz gespeichert. Gesicht und Stimme erforderlich.":!person?"Noch kein Profil mit Gesichtsprüfung ausgewählt.":
+      val("faceDevice")?"Bereit für drei Proben.":"Bitte eine passende Kamera mit Gesichtsabgleich öffnen.";
+  }
+  $("facePerson").onchange=choices;
+  function render(data){
+    rooms=data.rooms;
+    const target=$("sceneRooms");target.replaceChildren();
+    $("sceneState").textContent=rooms.length?"Lokale Bildauswertung · "+rooms.length+" aktiv":"Keine aktive Raumauswertung.";
+    for(const r of rooms){
+      const box=element("section");
+      box.append(element("strong",r.room+" · "+r.device),
+        element("b",!r.online?"Keine aktuellen Daten":!r.presence?"Objektsuche":r.count===null?"Noch unsicher":
+          r.count===0?"Keine Person erkannt":r.count===1?"Eine Person erkannt":r.count+" Personen erkannt"));
+      if(r.station)box.append(element("small","Zeitlich begrenzte Stationsauswertung"));
+      if(r.fps!==null&&r.inferenceMs!==null)box.append(element("small",r.fps.toLocaleString("de")+" Auswertungen/s · p95 "+r.inferenceMs+" ms"));
+      target.append(box);
+    }
+    search();
+    const events=$("sceneEvents");events.replaceChildren();
+    for(const e of recent("events",6))events.append(element("p",e.room+" · "+e.text+" · "+ago(e.seconds)));
+    const old=val("facePerson");
+    if(JSON.stringify(data.faces)!==JSON.stringify(profiles)){
+      profiles=data.faces;
+      options("facePerson",profiles.map(p=>[p.id,p.name]));
+      if(profiles.some(p=>p.id===old))$("facePerson").value=old;
+    }
+    training=data.training;choices();
+  }
+  async function refreshNow(){
+    if(mark===null||!valid(mark))return;
+    const request=++revision;
+    clearTimeout(timer);
+    try{
+      const data=await post("situations");
+      if(valid(mark)&&request===revision)render(data);
+    }catch(e){
+      if(valid(mark)&&request===revision){
+        render({rooms:[],faces:[],training:null});
+        $("sceneState").textContent="Raumauswertung nicht verfügbar.";
+      }
+    }finally{
+      if(valid(mark)&&request===revision)timer=setTimeout(refreshNow,training?900:2300);
+    }
+  }
+  $("sceneRefresh").onclick=refreshNow;
+  for(const action of ["faceBegin","faceCancel","faceDelete"]){
+    $(action).onclick=async()=>{
+      const args={id:val("faceDevice"),person:val("facePerson"),consent:$("faceConsent").checked};
+      const current=mark;
+      $("faceNotice").textContent="";
+      if(action==="faceBegin"&&!args.consent){$("faceNotice").textContent="Einwilligung erforderlich.";return;}
+      if(action==="faceDelete"&&!await confirmAction("Gesichtsreferenz dieses Profils löschen und alle laufenden Sprach- und Kamerafreigaben beenden?"))return;
+      if(!valid(current))return;
+      args.code=val("faceCode").trim();$("faceCode").value="";
+      $("faceConsent").checked=false;
+      try{await post(action,args);if(valid(current))await refreshNow();}
+      catch(e){if(valid(current))$("faceNotice").textContent=e.message;}
+    };
+  }
+  return {
+    start(id){mark=id;refreshNow();},
+    reset(){
+      revision++;clearTimeout(timer);mark=null;rooms=[];profiles=[];training=null;
+      for(const id of ["facePerson","faceDevice","faceProgress","faceNotice","sceneRooms","sceneMatches","sceneEvents","sceneState"])$(id).replaceChildren();
+      $("faceCode").value=$("sceneSearch").value="";
+      $("faceConsent").checked=$("facePanel").open=false;
+    }
+  };
 };

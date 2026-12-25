@@ -13,7 +13,7 @@ from aiohttp import WSMsgType, web
 
 from .. import authority, optics, pixels, vision
 from ..common import fail
-from . import config, detect, link, policy, relay, speech
+from . import config, detect, face, link, policy, relay, situations, speech
 
 
 def client(timeout=25):
@@ -43,6 +43,7 @@ class Hub:
         self.live = {}
         self.probes = {}
         self.next_wake = 0
+        self.pairing = face.Pairing(self)
         self.enabled = os.getenv("B1_CAMERAS_ENABLED") == "true" and bool(front.desk) and not front.remote
 
     @property
@@ -84,10 +85,13 @@ class Hub:
 
         if sid is None and project is None:
             self.generation += 1
+        if self.pairing.training and match(self.pairing.training["stream"].grant.scope):
+            self.pairing.forget()
         self.arms = {s: t for s, t in self.arms.items() if not match(s)}
         self.tickets = {k: (g, t) for k, (g, t) in self.tickets.items() if not match(g.scope)}
         for stream, task in tuple(self.live.items()):
             if match(stream.grant.scope):
+                stream.scene.clear()
                 stream.revoked = True
                 task.cancel()
         for task, scope in tuple(self.probes.items()):
@@ -116,6 +120,30 @@ class Hub:
             scope = self.scope(sid)
             if data.get("project") != scope.project:
                 raise ValueError()
+            if op == "situations":
+                now = time.monotonic()
+                rows = situations.visible(self, scope)
+                return web.json_response(
+                    dict(
+                        rooms=[s.view(now) for s in rows],
+                        training=self.pairing.status(scope),
+                        faces=list(self.pairing.profiles(scope.project)),
+                    )
+                )
+            if op in ("faceBegin", "faceCancel", "faceDelete"):
+                if op != "faceCancel":
+                    authority.credentials(self.front, data["code"])
+                self.pairing.manage(scope, data)
+                self.desk.schedule.log(
+                    scope.project,
+                    "Gesicht und Stimme",
+                    {
+                        "faceBegin": "Einrichtung gestartet",
+                        "faceCancel": "Abgebrochen",
+                        "faceDelete": "Referenz gelöscht",
+                    }[op],
+                )
+                return web.json_response({"ok": True})
             if op == "list":
                 devices = await request("inventory", scope.project)
                 if self.scope(sid) != scope:
@@ -214,6 +242,26 @@ class Stream:
         # A voice station must not relay its microphone into a different room by default.
         self.monitor = "listen" in self.flags and self.ear is None
         self.presets = {}
+        self.scene = situations.Observation(self)
+        self.evidence = None
+
+    async def face_sample(self):
+        self.check("face")
+        if self.evidence or not self.scene.single_person():
+            raise ValueError()
+        nonce = secrets.token_hex(16)
+        future = asyncio.get_running_loop().create_future()
+        self.evidence = nonce, future
+        try:
+            async with asyncio.timeout(2.5):
+                await self.backend.send_json(dict(type="face", nonce=nonce))
+                result = await future
+            self.check("face")
+            if not self.scene.single_person() or result is None:
+                raise ValueError()
+            return result
+        finally:
+            self.evidence = None
 
     def check(self, flag=None):
         if (
@@ -230,6 +278,8 @@ class Stream:
     async def watchdog(self):
         while True:
             self.check()
+            self.scene.expire(time.monotonic())
+            self.hub.pairing.expire()
             await asyncio.sleep(0.5)
 
     async def run(self):
@@ -241,7 +291,10 @@ class Stream:
                     self.check()
                     await self.backend.send_json(
                         dict(
-                            id=self.grant.device, project=self.grant.scope.project, flags=sorted(self.flags)
+                            id=self.grant.device,
+                            project=self.grant.scope.project,
+                            flags=sorted(self.flags),
+                            metadata=self.socket is None,
                         )
                     )
                     jobs = [self.watchdog(), self.incoming()]
@@ -252,6 +305,13 @@ class Stream:
                     await link.race(*jobs)
         finally:
             self.revoked, self.frame, self.seen = True, None, []
+            self.hub.pairing.forget(self)
+            self.scene.clear()
+            dialog = self.hub.front.speakers.dialog
+            dialog.deferred = {
+                k: v for k, v in dialog.deferred.items() if self.scene.key not in (v["from"], v["to"])
+            }
+            dialog.places = {k: v for k, v in dialog.places.items() if self.scene.key != v[1]}
             tasks = [t for t in (self.tts, self.analysis) if t]
             for t in tasks:
                 t.cancel()
@@ -346,14 +406,16 @@ class Stream:
 
         self.analysis = asyncio.create_task(analyze(self.frame[1]))
 
-    async def objects(self, items):
+    async def objects(self, items, ms=None):
         self.check("detect")
-        if len(items) > 20 or any(item["label"] not in detect.LABELS for item in items):
-            raise ValueError()
+        situations.validate(items)
         now = time.monotonic()
         self.seen, self.updated = items, now
-        await self.socket.send_json({"type": "objects", "items": items})
+        if self.socket is not None:
+            await self.socket.send_json({"type": "objects", "items": items})
         self.check()
+        if self.flags & situations.FEATURES:
+            await self.scene.accept(items, ms)
         if self.follow:
             direction = self.follow.step(items, now)
             if direction == "stop":
@@ -365,7 +427,7 @@ class Stream:
         match = any(
             o["label"] == self.grant.target and o["hits"] >= 3 and o["score"] >= 0.65 for o in items
         )
-        if match and "notify" in self.flags and now >= self.next_event:
+        if match and "notify" in self.flags and "events" not in self.flags and now >= self.next_event:
             self.check("notify")
             self.next_event = now + 60
             self.hub.desk.schedule.notify(
@@ -382,6 +444,8 @@ class Stream:
                 raw = message.data
                 if raw[:1] == b"V" and raw[1:3] == b"\xff\xd8":
                     self.check("video")
+                    if self.socket is None:
+                        raise ValueError()
                     self.frame = (time.monotonic(), raw[1:])
                 elif raw[:1] == b"A" and len(raw) == relay.PCM + 1:
                     self.check("listen")
@@ -406,7 +470,13 @@ class Stream:
                             dict(type="ready", presets=self.presets, monitor=self.monitor)
                         )
                 elif data["type"] == "objects":
-                    await self.objects(data["items"])
+                    await self.objects(data["items"], data.get("ms"))
+                elif data["type"] == "face":
+                    self.check("face")
+                    if self.evidence and data.get("model") == face.MODEL:
+                        nonce, future = self.evidence
+                        if nonce == data.get("nonce") and not future.done():
+                            future.set_result(data["vector"])
                 elif data["type"] == "moveFailed":
                     self.follow = None
                     await self.notice("PTZ fehlgeschlagen. Nachführung deaktiviert.")

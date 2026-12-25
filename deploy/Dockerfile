@@ -55,18 +55,22 @@ FROM web AS cameras
 USER root
 ENV OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=1 HOME=/tmp
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg && rm -rf /var/lib/apt/lists/* && \
-    python -m pip install --no-cache-dir --only-binary=:all: onnxruntime==1.22.1
+    python -m pip install --no-cache-dir --only-binary=:all: onnxruntime==1.22.1 opencv-python-headless==4.11.0.86 numpy==1.26.4
+ADD --checksum=sha256:8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4 https://media.githubusercontent.com/media/opencv/opencv_zoo/48b10fa505aeb51fbd127fc60a5c660040e823b7/models/face_detection_yunet/face_detection_yunet_2023mar.onnx /opt/yunet.onnx
+ADD --checksum=sha256:0ba9fbfa01b5270c96627c4ef784da859931e02f04419c829e83484087c34e79 https://media.githubusercontent.com/media/opencv/opencv_zoo/48b10fa505aeb51fbd127fc60a5c660040e823b7/models/face_recognition_sface/face_recognition_sface_2021dec.onnx /opt/sface.onnx
 ADD --checksum=sha256:1929e3f41bbb9dae76e0180a25271f019c66e291aef316e225fd044fbb51686c https://github.com/AlexxIT/go2rtc/releases/download/v1.11.0/go2rtc_linux_amd64 /usr/local/bin/go2rtc
 ADD --checksum=sha256:c5c2d13e59ae883e6af3b45daea64af4833a4951c92d116ec270d9ddbe998063 https://media.githubusercontent.com/media/opencv/opencv_zoo/48b10fa505aeb51fbd127fc60a5c660040e823b7/models/object_detection_yolox/object_detection_yolox_2022nov.onnx /opt/yolox.onnx
 # Verbatim upstream licenses, independent of raw file hosting during the build.
 # https://github.com/AlexxIT/go2rtc/blob/085d6ab6dbccc86b41f6416ff6dd072ed557ca72/LICENSE
 # https://github.com/opencv/opencv_zoo/blob/48b10fa505aeb51fbd127fc60a5c660040e823b7/models/object_detection_yolox/LICENSE
-COPY deploy/licenses/LICENSE.go2rtc deploy/licenses/LICENSE.yolox /opt/
+COPY deploy/licenses/LICENSE.go2rtc deploy/licenses/LICENSE.yolox deploy/licenses/LICENSE.sface deploy/licenses/LICENSE.yunet /opt/
 RUN printf '%s\n' \
+    'c83b8120c50ccbd4c4f96edf53141bdd566ebb8f8e9227e415326aa1b1aba958  /opt/LICENSE.yunet' \
+    'cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30  /opt/LICENSE.sface' \
     'b0dcf4855af5a72b4dfbd9117c207b330f4cc35658576a0b5351d6e2becac546  /opt/LICENSE.go2rtc' \
     '0ec3668d3274bcf29e8a29e9576d5a2cd96fc78d3c5bec4387355a796e5d9088  /opt/LICENSE.yolox' | sha256sum -c - && \
-    chmod 0555 /usr/local/bin/go2rtc && chmod 0444 /opt/yolox.onnx /opt/LICENSE.*
+    chmod 0555 /usr/local/bin/go2rtc && chmod 0444 /opt/*.onnx /opt/LICENSE.*
 COPY checks/camera_stream.py ./checks/
 USER 65532:65532
-RUN go2rtc --version && python -c "from app.cameras.detect import model; model()"
+RUN go2rtc --version && python -c "from app.cameras.detect import model; model(); from app.cameras.face import smoke; smoke()"
 CMD ["app.cameras.media"]

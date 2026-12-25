@@ -314,7 +314,8 @@ class Authorization(unittest.IsolatedAsyncioTestCase):
             self.rooms.scope("device")
 
     async def test_event_cooldown_no_recordings_and_automation(self):
-        g = self.grant(4, list(config.FLAGS))
+        # Exercise the original target alert. Situational alerts are an independent choice.
+        g = self.grant(4, ["video","detect","ptz","talk","notify","follow","announce"])
         stream = hub.Stream(self.rooms, g, AsyncMock())
         stream.backend, stream.say = AsyncMock(), AsyncMock()
         await stream.objects([person()])
