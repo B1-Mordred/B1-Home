@@ -1,6 +1,7 @@
 """Optional explicit ALSA satellite. No microphone is used by the default stack."""
 
 import asyncio
+import base64
 import json
 import os
 
@@ -143,6 +144,7 @@ async def listen(http):
             buf.extend(data)
         silent = 0
         voiced = bool(follow)
+        cue = result.get("cue") if not follow else None
         for n in range(375 - int(bool(follow))):
             if serial and n % 8 == 0:
                 async with http.post(URL + "audio/lease", headers=headers, timeout=2) as r:
@@ -154,10 +156,27 @@ async def listen(http):
                 silent, voiced = 0, True
             else:
                 silent += 1
+            if cue and not voiced and silent == 4:
+                # Close arecord, including its pipe buffer, before the loudspeaker starts.
+                await close_process(proc)
+                proc = None
+                async with http.post(URL + "audio/cue", json={"cue": cue}, headers=headers, timeout=5) as r:
+                    if r.status != 200:
+                        return False
+                    signal = await r.json()
+                if signal.get("skip"):
+                    return True
+                if signal.get("audio"):
+                    await output(http, base64.b64decode(signal["audio"], validate=True), None, None)
+                    await asyncio.sleep(.7)
+                proc = await recorder()
+                buf.clear()
+                silent, cue = 0, None
             if silent > (12 if voiced else 70):
                 break
     finally:
-        await close_process(proc)
+        if proc:
+            await close_process(proc)
     if voiced:
         await answer(http, buf, serial, follow)
     return True

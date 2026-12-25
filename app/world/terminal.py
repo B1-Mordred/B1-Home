@@ -225,7 +225,7 @@ class Displays:
                             ({"world", "research"} & set(person.rights.get(source, ())))
                             for person in hub.vault.profiles(p)))
 
-    async def wake(self, r, clip):
+    async def wake(self, r, clip, *, output=False):
         now = time.monotonic()
         if not isinstance(clip, str) or len(clip) > 34136 or now - r["last"] > 12:
             raise ValueError()
@@ -265,7 +265,9 @@ class Displays:
             tail = result.get("tail", 0)
             if type(tail) is not int or not 0 <= tail < len(raw) // 2560:
                 raise ValueError()
-            return dict(awake=bool(result["awake"] and current()), tail=tail)
+            awake = bool(result["awake"] and current())
+            cue = hub.cues.offer(key) if awake and output and r.get("wake_key") == key else {}
+            return dict(awake=awake, tail=tail, **cue)
         finally:
             r.pop("waking", None)
 
@@ -431,8 +433,20 @@ class Displays:
                         wakePhrase=self.w.d.front.character.data["wake"] if enabled and hasattr(self.w.d.front, "character") else "",
                         camera=r["camera"] and view is not None)
         if op == "wake":
-            c.fields(data, ("clip",))
-            return await self.wake(r, data["clip"])
+            c.fields(data, ("clip", "speak"))
+            return await self.wake(r, data["clip"], output=c.flag(data.get("speak", False)))
+        if op == "cue":
+            c.fields(data, ("cue",))
+            hub = self.w.d.front.speakers
+            key = r["wake_key"]
+
+            def valid():
+                return (r.get("wake_key") == key and self.handsfree(r)
+                        and time.monotonic() - r["last"] <= 12
+                        and id(self.access(r)[0]) == r.get("wake_view")
+                        and id(r.get("feed")) == r.get("wake_grant"))
+
+            return await hub.cues.claim(key, data["cue"], valid)
         if op == "roomStop":
             c.fields(data, ())
             if not self.feed(r):

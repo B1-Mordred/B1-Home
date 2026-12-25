@@ -108,7 +108,8 @@ class Front:
             return await handler(request)
         if authorized(request, self.device) and request.path in {
                 "/api/chat", "/api/audio/wake", "/api/audio/stt", "/api/audio/tts",
-                "/api/audio/acquire", "/api/audio/release", "/api/audio/lease", "/api/voice-command", "/api/status"}:
+                "/api/audio/acquire", "/api/audio/release", "/api/audio/lease", "/api/audio/cue",
+                "/api/voice-command", "/api/status"}:
             request[SID] = "device"
             return await handler(request)
         if request.host not in {f"127.0.0.1:{self.port}", f"localhost:{self.port}"}:
@@ -578,7 +579,7 @@ class Front:
             if sid=="device":
                 self.speakers.stations.device_alive()
             return web.json_response({"ok":True})
-        if path not in {"wake", "stt", "tts", "acquire", "release"}:
+        if path not in {"wake", "cue", "stt", "tts", "acquire", "release"}:
             raise web.HTTPNotFound()
         if path=="tts" and sid=="device" and self.speakers.state(sid)=="locked":
             return fail(403,"Sprachausgabe gesperrt.")
@@ -586,6 +587,17 @@ class Front:
             if path=="stt" or self.speakers.state(sid)!="verified":
                 return fail(403,"Sprecherkennung gesperrt. Unter Stimmen lokal aktivieren.")
             return await self.speakers.wake(req,sid,path)
+        if path == "cue":
+            lease = self.mic
+            ticket = (await req.json())["cue"]
+
+            def valid():
+                return (not self.speakers.vault.protected and self.mic == lease and lease[0] == sid
+                        and time.monotonic() < lease[1] and sid in self.sessions
+                        and not self.sessions[sid]["private"]
+                        and (sid == "device" or self.session_valid(self.sessions[sid])))
+
+            return web.json_response(await self.speakers.cues.claim(lease, ticket, valid))
         if path in ("stt","tts"):
             self.governor.voice()
         if path=="wake" and self.speakers.sound.muted():
@@ -606,6 +618,7 @@ class Front:
             if path=="stt" and self.speakers.sound.overlaps(content):
                 return fail(403,"Aufnahme überschneidet sich mit der Tonausgabe.")
         wake_before = self.character.data["wake"]
+        lease_before = self.mic
         async with self.http.post(VOICE + "/" + path, headers=self.voice_headers, data=content,
                                   allow_redirects=False, timeout=60) as res:
             if res.status != 200:
@@ -613,6 +626,10 @@ class Front:
             body=await res.read()
             if path=="wake" and (wake_before!=self.character.data["wake"] or self.speakers.sound.muted()):
                 return web.json_response({"awake":False})
+            if path == "wake" and self.mic == lease_before and not self.sessions[sid]["private"]:
+                result = json.loads(body)
+                if result.get("awake") and not self.speakers.vault.protected:
+                    return web.json_response({**result, **self.speakers.cues.offer(lease_before)})
             headers={}
             if path=="tts" and lease:
                 from .cameras.speech import pcm

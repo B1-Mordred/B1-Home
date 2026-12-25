@@ -11,7 +11,7 @@ from aiohttp import web
 from .nodes import catalog, gate
 
 PUBLIC = {"/": "terminal.html", "/terminal.css": "terminal.css", "/terminal.js": "terminal.js", "/mic.js": "mic.js"}
-OPS = {"request", "claim", "wake", "pair", "poll", "close", "voice", "picture", "roomStop"}
+OPS = {"request", "claim", "wake", "cue", "pair", "poll", "close", "voice", "picture", "roomStop"}
 
 
 def app(host, socket="/stations70/view.sock"):

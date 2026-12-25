@@ -24,7 +24,7 @@ window.consoleUI=(()=>{
   }
   function phase(follow=true){
     const capturing=recording||extraInput;
-    const name=capturing?"hear":!output.paused?"talk":busy||sending?"think":
+    const name=activeCue?"talk":capturing?"hear":!output.paused?"talk":busy||sending?"think":
       stream?"ready":ctx?"waiting":stopped||locked?"off":"idle";
     const labels={hear:"Ich höre zu",talk:"Ich spreche",think:sending&&!busy?"Ich erkenne Sprache …":"Ich denke nach …",
       ready:"Bereit",waiting:"Mikrofon wird geöffnet …",idle:available?"Bereit":"Sprachdienst nicht bereit",
@@ -41,7 +41,7 @@ window.consoleUI=(()=>{
     text.disabled=!!summary;
     $("listening").hidden=extraInput||!!(value&&!stream)||(!stream&&!available)||sending||busy||name==="talk"||name==="waiting";
     $("send").disabled=busy||sending||recording;
-    $("mic").disabled=!recording&&(locked||(!available&&!stream)||!!(ctx&&!stream)||sending||busy);
+    $("mic").disabled=!!activeCue||!recording&&(locked||(!available&&!stream)||!!(ctx&&!stream)||sending||busy);
     if(before)glide(before,300);
   }
   function caption(value){

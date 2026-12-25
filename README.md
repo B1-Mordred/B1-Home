@@ -2,7 +2,7 @@
 
 Ein deutschsprachiger Assistent für ein einzelnes Linux-Notebook mit RTX 3060 Laptop und 64 GiB RAM. Alle KI- und Sprachdienste laufen per Docker auf dem Notebook. Ein separater Recherchedienst darf bei einem Suchauftrag öffentliche Webseiten lesen. Der Betrieb benötigt weder den P40-Server noch einen anderen KI-Dienst.
 
-**[Stimme und Persönlichkeit](docs/SPRACHDIALOG.md#stimme-und-persönlichkeit)** liegen unter **Einstellungen**. Profile verbinden eine eigene Soul-Beschreibung mit Ton, Antwortlänge, gelegentlichem Sarkasmus und lokaler Piper-Ausgabe. Ein eigener Aktivierungstext ist anstelle von „Hey Jarvis“ möglich.
+**[Stimme und Persönlichkeit](docs/SPRACHDIALOG.md#stimme-und-persönlichkeit)** liegen unter **Einstellungen**. Profile verbinden eine eigene Soul-Beschreibung mit Ton, Antwortlänge, gelegentlichem Sarkasmus und lokaler Piper-Ausgabe. Ein eigener Aktivierungstext kann „Hey Jarvis“ ersetzen. Nach einer kurzen Pause wählt JARVIS zufällig eine der [Bestätigungen des Profils](docs/SPRACHDIALOG.md#gesprochene-bestätigungen) aus.
 
 **[Sprachdialog und Anmeldung ohne Code](docs/SPRACHDIALOG.md)** erklärt kurze Rückfragen, die öffentliche Websuche mit geprüfter Stimme und die einmalige Browserfreigabe. Mit `./b1 web-terminals` bleiben Modelle und Sprache lokal, während der Recherchedienst öffentliche Quellen abrufen kann. `./b1 offline-terminals` sperrt die Internetsuche.
 

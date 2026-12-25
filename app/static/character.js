@@ -9,6 +9,7 @@
     if(!player)return;
     const old=player;player=null;old.pause();URL.revokeObjectURL(old.src);
     field("preview").textContent="Hörprobe";
+    field("previewCue").textContent="Bestätigung testen";
   }
   function display(){
     const row=settings.profiles[settings.active];
@@ -27,6 +28,7 @@
     field("speaker").value=String(row.speaker);
     field("remove").disabled=settings.profiles.length===1;
     field("new").disabled=settings.profiles.length>=8;
+    field("previewCue").disabled=!row.cues.length;
   }
   function render(){
     stopPreview();
@@ -38,6 +40,7 @@
     field("speaker").dataset.model="";
     if(!voices.some(v=>v.id===row.voice))list.add(new Option(row.voice+" · lokal prüfen",row.voice));
     for(const key of keys)field(key).value=row[key];
+    field("cues").value=row.cues.join("\n");
     field("wake").value=settings.wake;
     display();
   }
@@ -50,10 +53,15 @@
     display();message("");
   };
   field("wake").oninput=()=>{settings.wake=field("wake").value.trim();message("");};
+  field("cues").oninput=()=>{
+    const list=field("cues").value.split("\n").map(line=>line.trim()).filter(Boolean);
+    settings.profiles[settings.active].cues=list;
+    display();message("");
+  };
   selector.onchange=()=>{settings.active=Number(selector.value);render();message("");};
   field("new").onclick=()=>{
     if(settings.profiles.length>=8)return;
-    const row={...settings.profiles[settings.active]};
+    const row=structuredClone(settings.profiles[settings.active]);
     let n=1;
     while(settings.profiles.some(p=>p.name.toLowerCase()==="profil "+n))n++;
     row.name="Profil "+n;
@@ -70,6 +78,14 @@
   };
   async function send(action){
     if(pending||!active||!panel.open)return;
+    if(action!=="get"){
+      const bad=settings.profiles.find(row=>row.cues.length>16||row.cues.some(
+        s=>s.length>48||!(/^\p{L}[\p{L} .,!?'’…-]*$/u.test(s))||s.match(/\p{L}+/gu).length>5));
+      if(bad){message(bad.name+" · Bis zu 16 kurze Bestätigungen mit je 5 Wörtern. Nur Buchstaben und Satzzeichen.");return;}
+      const duplicate=settings.profiles.find(row=>new Set(row.cues.map(
+        s=>s.toLowerCase().match(/\p{L}+/gu).join(" "))).size!==row.cues.length);
+      if(duplicate){message(duplicate.name+" · Doppelte Bestätigung entfernen.");return;}
+    }
     const mark=revision;
     pending=true;editor.inert=true;message(action==="get"?"Lokale Stimmen werden geladen …":"");
     try{
@@ -81,14 +97,14 @@
         ({settings,voices,defaults}=data);
         render();editor.hidden=false;
         message(voices.length?"":"Sprachdienst noch nicht bereit. Einstellungen sind lokal verfügbar.");
-      }else if(action==="preview"){
+      }else if(action==="preview"||action==="previewCue"){
         const blob=await response.blob();
         if(mark!==revision)return;
         const audio=player=new Audio(URL.createObjectURL(blob));
         audio.onended=audio.onerror=()=>{if(player===audio)stopPreview();};
         if(audio.setSinkId)await audio.setSinkId($("output").value);
         if(player!==audio)return;
-        await audio.play();field("preview").textContent="Hörprobe stoppen";
+        await audio.play();if(player===audio)field(action).textContent="Hörprobe stoppen";
       }else{
         await refresh();micState();
         message("Gespeichert. Aktives Profil · "+settings.profiles[settings.active].name);
@@ -97,11 +113,12 @@
     finally{if(mark===revision){pending=false;editor.inert=false;}}
   }
   field("preview").onclick=()=>player?stopPreview():send("preview");
+  field("previewCue").onclick=()=>player?stopPreview():send("previewCue");
   field("save").onclick=()=>{stopPreview();send("save");};
   panel.ontoggle=()=>{
     revision++;pending=false;editor.hidden=true;stopPreview();settings=undefined;message("");
     if(panel.open)send("get");
-    else{field("soul").value="";field("wake").value="";selector.replaceChildren();}
+    else{field("soul").value="";field("cues").value="";field("wake").value="";selector.replaceChildren();}
   };
   document.addEventListener("visibilitychange",()=>{if(document.hidden)stopPreview();});
   window.addEventListener("pagehide",stopPreview);

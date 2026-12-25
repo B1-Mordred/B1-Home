@@ -358,7 +358,7 @@ window.voiceUI=(()=>{
       headers["X-B1-Voice"]=serial;
       node.port.onmessage=async e=>{
         if(stream!==primary)return;
-        if(busy){if(clip)captureState(false);clip=null;chunks=[];return;}
+        if(busy||activeCue){if(clip)captureState(false);clip=null;chunks=[];return;}
         try{
           if(clip){
             clip.push(e.data);
@@ -374,10 +374,12 @@ window.voiceUI=(()=>{
             if(checkingWake||chunks.length<2)return;
             checkingWake=true;
             const prefix=chunks.splice(0,10),data=await binary("audio/wake",combine(prefix),headers);
-            checkingWake=false;
-            if(stream!==primary||inputsBySlot.get(slot)!==channel||busy)return;
+            const current=()=>stream===primary&&inputsBySlot.get(slot)===channel;
+            if(!current()||busy||activeCue){checkingWake=false;return;}
             interruptOutput(data.cut);listening(slot,data);
-            const start=afterWake(data,prefix,chunks);
+            let start=afterWake(data,prefix,chunks);
+            if(start&&data.cue&&!data.follow)start=await acknowledge(data.cue,start,chunks,headers,sink||$("output").value,current);
+            checkingWake=false;
             if(start){
               follow=data.follow||"";clip=start;quiet=0;
               heard=!!follow||start.some(s=>micLevel(s)>460);captureState(true);
@@ -405,5 +407,6 @@ window.voiceUI=(()=>{
   document.addEventListener("visibilitychange",()=>{
     if(document.hidden){if(panel.open)reset();if(mode==="verified")stopInputs();}
   });
-  return {status,reset,command,extra,inputs,closeInputs,listening,replyOpen:()=>!!listeningSlot,mode:()=>mode};
+  return {status,reset,command,extra,inputs,closeInputs,listening,replyOpen:()=>!!listeningSlot,
+    capturing:()=>[...inputsBySlot.values()].some(c=>c.capturing),mode:()=>mode};
 })();

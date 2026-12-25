@@ -88,6 +88,10 @@ class Gateway(unittest.IsolatedAsyncioTestCase):
                                          headers={**headers, "X-View": "@paired"}, ssl=client) as r:
                         self.assertEqual(r.status, 200)
                     self.assertEqual(requests[-1], ("/wake", "new-device", None, {"clip":"test"}))
+                    async with http.post(base + "/view/cue", json={"cue": "once"},
+                                         headers={**headers, "X-View": "@paired"}, ssl=client) as r:
+                        self.assertEqual(r.status, 200)
+                    self.assertEqual(requests[-1], ("/cue", "new-device", None, {"cue": "once"}))
             finally:
                 await outside.cleanup()
                 await inside.cleanup()

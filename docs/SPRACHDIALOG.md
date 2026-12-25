@@ -56,11 +56,28 @@ Das optionale [Thorsten-Emotional-Modell](https://huggingface.co/rhasspy/piper-v
 
 Der Aktivierungstext ist für alle Eingänge auf B1 gleich und unabhängig vom aktiven Profil. Die Vorgabe „Hey Jarvis“ verwendet weiterhin openWakeWord. Ein anderer Text ersetzt diese Vorgabe auf allen freigegebenen Browser-, USB-, ALSA-, Kamera- und Raumterminaleingängen. Das bisherige Aktivierungswort wird dann nicht parallel ausgewertet. Zurückwechseln ist durch Speichern von „Hey Jarvis“ möglich.
 
-1. Einen markanten, gut aussprechbaren Satz mit einem bis zehn Wörtern und höchstens 80 Zeichen wählen, beispielsweise „Hallo Sternwarte“. Das ist kein Kennwort. Den Satz in höchstens etwa fünf Sekunden sprechen.
+1. Einen markanten, gut aussprechbaren Satz mit einem bis zehn Wörtern und höchstens 80 Zeichen wählen, beispielsweise „Hallo Computer“. Das ist kein Kennwort. Den Satz in höchstens etwa fünf Sekunden sprechen.
 2. Kurz pausieren. B1 trennt den Aktivierungssatz bei rund 240 ms Sprechpause und prüft ihn lokal mit Whisper Small. Auf die Aufnahmebestätigung warten, dann die Frage stellen. Bei einem durchgesprochenen Satz samt Auftrag bleibt die Aktivierung aus.
 3. Der erkannte Wortlaut muss übereinstimmen. Großschreibung und Satzzeichen spielen keine Rolle. Bei ähnlicher Schreibweise kann B1 dieselbe Aufnahme mit einem längeren Analysefenster erneut prüfen. Eine bloße Ähnlichkeit genügt nie. Bei Ablehnungen einen leichter erkennbaren Satz ausprobieren.
 
 Der eigene Aktivierungstext erfordert mehr CPU-Zeit als der feste Detektor. Während des Lauschens analysiert B1 dafür kurze Sprachabschnitte im Arbeitsspeicher. Es speichert dafür weder Audiodateien noch Transkripte. Die Verarbeitung kann unter Last mehrere Sekunden dauern. Die Mikrofontaste bleibt verfügbar. Ein Aktivierungstreffer startet nur die Aufnahme. Für die folgende Frage gelten die gleichen Stimm- und Rechteprüfungen wie zuvor.
+
+### Gesprochene Bestätigungen
+
+Unter **Einstellungen → Stimme & Persönlichkeit → Bestätigungen nach dem Aktivierungswort** pro Zeile eine Antwort eintragen. Im Profil **Natürlich** sind diese vier Antworten voreingestellt.
+
+```text
+Ja?
+Bitte?
+Ich höre.
+Ich bin ganz Ohr.
+```
+
+**Bestätigung testen** spielt einen zufälligen Eintrag mit der gerade gewählten Stimme ab. **Übernehmen** speichert die Liste im jeweiligen Profil. Das Feld leeren und übernehmen, um das Signal auszuschalten. Eine einzige Zeile ergibt eine feste Antwort. Bei mehreren passenden Einträgen vermeidet JARVIS direkte Wiederholungen. Die Liste erlaubt bis zu 16 verschiedene Antworten mit je höchstens fünf Wörtern und 48 Zeichen. Einträge mit dem aktuellen Aktivierungstext überspringt JARVIS. Nur unverfänglichen Text verwenden. Die Ansage ist im Raum vor der Stimmprüfung hörbar.
+
+Nach dem Aktivierungstext kurz warten. Wenn in den ersten rund 320 ms schon weitere Sprache erkannt wird, entfällt die Ansage. Beim schnellen Standarddetektor kannst du damit auch direkt weitersprechen. Bei einem eigenen Aktivierungstext weiterhin die Pause zur Erkennung einhalten. Nach der Ansage wartet das Mikrofon noch rund 0,7 Sekunden auf das Abklingen des Echos. Am Lichtring oder am Terminal auf **Ich höre zu** achten. Bei manueller Aufnahme und im offenen Rückfragefenster entfällt das Signal.
+
+Im Browser und am Raumterminal schaltet **Antworten vorlesen** auch die Bestätigung stumm. Für USB nutzt JARVIS den zum Mikrofon gewählten Ausgang. Der lokale ALSA-Dienst schließt die Aufnahme während der Ansage. Bei Kameras müssen Gegensprechen und Antworten freigegeben sein. Die Ausgabe erfolgt lokal über Piper. Bei gleichzeitigen Treffern kann nur ein Eingang die Ansage abrufen. Eine Bestätigung öffnet keine Berechtigungen und löst keinen Auftrag aus.
 
 ## Kurze Rückfragen am Browser und über USB
 

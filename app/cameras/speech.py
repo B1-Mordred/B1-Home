@@ -1,6 +1,7 @@
 """Classic room phrases and the separate, opt-in speaker verification path."""
 
 import asyncio
+import base64
 import io
 import secrets
 import time
@@ -62,6 +63,7 @@ class RoomVoice:
         self.serial = self.mark = None
         self.processing = False
         self.follow = ""
+        self.cue = None
         self.channel = "cam/" + stream.grant.device if "identify" in stream.flags else ""
 
     def mute(self, duration=1.5):
@@ -85,6 +87,37 @@ class RoomVoice:
             self.mute(0.3)
         if time.monotonic() >= self.paused:
             self.pending.put_nowait(raw)
+
+    async def acknowledge(self):
+        stream = self.stream
+        hub = self.identities
+
+        def current():
+            stream.check("answer")
+            stream.check("talk")
+            return (not self.reset and time.monotonic() >= stream.ptt and
+                    (not stream.tts or stream.tts.done()) and self.serial == hub.serial)
+
+        self.processing = True
+        try:
+            signal = await hub.cues.claim(self.key, self.cue, current)
+            if signal.get("skip"):
+                self.mute(.2)
+            elif signal.get("audio"):
+                # Reserve this backchannel and discard capture until the echo guard ends.
+                wav = base64.b64decode(signal["audio"], validate=True)
+                self.mark = hub.sound.epoch
+                stream.tts = asyncio.create_task(playback(stream, wav, cue=True))
+                await stream.tts
+                await asyncio.sleep(.7)
+                if current() and self.mark == hub.sound.epoch:
+                    self.recording, self.silence = [], 0
+                    await stream.notice("Ich höre zu.")
+                else:
+                    self.mute(.2)
+        finally:
+            self.processing = False
+            self.cue = None
 
     async def run(self):
         try:
@@ -117,9 +150,12 @@ class RoomVoice:
                         0,
                         bool(self.follow),
                     )
-                    await self.stream.notice(
-                        "Rückfrage gehört." if self.follow else "Aktivierungswort erkannt. Kurze Frage stellen."
-                    )
+                    self.cue = None
+                    if (not self.follow and self.identities and {"answer", "talk"} <= self.stream.flags
+                            and not token):
+                        self.cue = self.identities.cues.offer(self.key).get("cue")
+                    notice = "Aktivierungswort erkannt." if self.cue else "Aktivierungswort erkannt. Kurze Frage stellen."
+                    await self.stream.notice("Rückfrage gehört." if self.follow else notice)
                     continue
                 self.recording.append(block)
                 volume = np.abs(np.frombuffer(block, dtype="<i2").astype(np.int32)).mean()
@@ -127,6 +163,9 @@ class RoomVoice:
                     self.heard, self.silence = True, 0
                 else:
                     self.silence += 1
+                if self.cue and not self.heard and self.silence >= 4 and self.pending.empty():
+                    await self.acknowledge()
+                    continue
                 if len(self.recording) >= 100 or (self.heard and self.silence >= 12) or self.silence >= 45:
                     samples = b"".join(self.recording)
                     self.recording = None
@@ -171,7 +210,7 @@ class RoomVoice:
                 pass  # The worker also evicts abandoned room keys.
 
 
-async def playback(stream, wav, *, reply=False):
+async def playback(stream, wav, *, reply=False, cue=False):
     samples = pcm(wav, 45 if reply else 20)
     if reply:
         stream.check("identify")
@@ -181,6 +220,9 @@ async def playback(stream, wav, *, reply=False):
         if reply:
             if track.cancelled:
                 return
+        elif cue:
+            stream.check("answer")
+            stream.check("talk")
         else:
             stream.mute()
         await stream.backend.send_bytes(samples[i : i + PCM].ljust(PCM, b"\0"))

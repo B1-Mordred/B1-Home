@@ -111,6 +111,7 @@ class Browser(baseline.Browser):
                 self.assertFalse(await panel.is_visible("#display"))
                 from types import SimpleNamespace
                 from unittest.mock import AsyncMock, Mock
+                from test_cues import cue_wav
                 hub = self.front.speakers
                 who = SimpleNamespace(cap=lambda src: 3, rights={"term/werkbank": ["world"]})
                 await panel.evaluate("""()=>{
@@ -133,6 +134,13 @@ class Browser(baseline.Browser):
                     self.assertTrue(await panel.is_checked("#speak"))
                     await panel.wait_for_timeout(550)
                     self.assertIn("room-wake", [call.args[0] for call in worker.await_args_list])
+                    with patch.object(hub.cues, "render", AsyncMock(return_value=(cue_wav(), .08))) as render:
+                        worker.return_value = {"awake": True}
+                        await panel.wait_for_selector('#micState:has-text("Ich höre zu")')
+                        render.assert_awaited_once()
+                        self.assertIn(render.await_args.args[0], self.front.character.data["profiles"][0]["cues"])
+                        self.assertFalse(hub.sound.muted())
+                        worker.return_value = {"awake": False}
                     await panel.uncheck("#wake")
                     self.assertTrue(await panel.evaluate("()=>tracks.every(t=>t.readyState==='ended')"))
                     await panel.check("#wake")

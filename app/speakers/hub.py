@@ -15,6 +15,7 @@ from .. import authority, storage
 from ..common import fail
 from ..cameras import speech
 from . import acoustics, commands, dialog, profiles, rooms
+from .cues import Cues
 from .model import FOLLOW_FRAMES, PUBLIC_FRAMES, ShortSpeech, unit
 from .sound import Sound
 from .stations import STATION, Stations
@@ -72,6 +73,7 @@ class Speakers:
         self.serial = secrets.token_urlsafe(24)
         self.enrollment = None
         self.sound = Sound()
+        self.cues = Cues(self)
         self.prefix = None
         self.dialog = dialog.Dialogue()
         self.selection = acoustics.Selection()
@@ -168,6 +170,7 @@ class Speakers:
         self.dialog.reset()
         self.selection.reset()
         self.sound.stop()
+        self.cues.reset()
         self.prefix=None
         self.owner = self.project = self.epoch = None
         self.serial = secrets.token_urlsafe(24)
@@ -734,6 +737,14 @@ class Speakers:
             raise ValueError()
         if req.headers.get("X-B1-Voice", self.serial) != self.serial:
             raise ValueError()
+        if op == "cue":
+            ticket = (await req.json())["cue"]
+
+            def valid():
+                return (self.state(sid) == "verified" and self.wakes.get(pair) == current
+                        and current[1] > time.monotonic() and not self.dialog.token(ctx.channel))
+
+            return web.json_response(await self.cues.claim(current[0], ticket, valid))
         raw = await req.read()
         if not 2560 <= len(raw) <= 25600 or len(raw) % 2560:
             raise ValueError()
@@ -756,19 +767,12 @@ class Speakers:
         tail = result.get("tail", 0)
         if type(tail) is not int or not 0 <= tail < len(raw) // 2560:
             raise ValueError()
-        return web.json_response(
-            {
-                "awake": bool(
-                    result["awake"]
-                    and mark == self.sound.epoch
-                    and self.state(sid) == "verified"
-                    and self.wakes.get(pair, (None,))[0] == key
-                ),
-                "listeningForReply": bool(follow and self.dialog.token(ctx.channel) == follow),
-                "replyToken": self.dialog.token(ctx.channel),
-                "tail": tail,
-            }
-        )
+        awake = bool(result["awake"] and mark == self.sound.epoch and self.state(sid) == "verified"
+                     and self.wakes.get(pair, (None,))[0] == key)
+        reply_token = self.dialog.token(ctx.channel)
+        cue = self.cues.offer(key) if awake and not reply_token else {}
+        return web.json_response(dict(awake=awake, listeningForReply=bool(follow and reply_token),
+                                      replyToken=reply_token, tail=tail, **cue))
 
     def interrupt(self, channel, raw):
         track=self.sound.playing

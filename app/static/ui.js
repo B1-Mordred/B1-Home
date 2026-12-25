@@ -126,8 +126,16 @@ function bubble(user,label,text){
   if(text)window.consoleUI.caption(text);
   return [tag,p];
 }
-let finishSound=null;
+let finishSound=null, activeCue=null;
+function stopCue(){
+  if(activeCue){
+    activeCue.cancelled=true;
+    activeCue.player?.pause();
+    activeCue.finish?.();
+  }
+}
 function stop(){
+  stopCue();
   generation++;req?.abort();output.pause();if(finishSound)finishSound();
   playback=Promise.resolve();$("cancel").hidden=true;window.consoleUI.phase();
 }
@@ -174,7 +182,7 @@ function defaultsForVoice(s){
   $("wake").checked=voiceSetting("wake");
   if($("wake").checked)openMic(false);
 }
-$("speak").onchange=()=>{rememberVoiceSetting("speak");if(!$("speak").checked){output.pause();finishSound?.();}};
+$("speak").onchange=()=>{rememberVoiceSetting("speak");if(!$("speak").checked){stopCue();output.pause();finishSound?.();}};
 async function submit(text,source="typed"){
   if(!text.trim()||busy||recording||sending&&source!=="voice")return;
   busy=true;$("send").disabled=true;$("cancel").hidden=false;$("alerts").textContent="";
@@ -279,6 +287,7 @@ async function devices(){
   window.voiceUI?.inputs(list);
 }
 function closeMic(){
+  stopCue();
   voiceSerial=null;manualReply="";window.voiceUI?.closeInputs();
   epoch++;recording=manual=waking=false;queue=[];frames=[];
   if(stream){stream.getTracks().forEach(t=>t.stop());api("audio/release",{}).catch(()=>{});}
@@ -310,6 +319,42 @@ function afterWake(data,batch,pending){
   }
   return buffered;
 }
+async function acknowledge(ticket,start,pending,headers,sink,current){
+  // Keep the command intact when the speaker carries straight on after the wake word.
+  if(!$("speak").checked||start.some(f=>micLevel(f)>460))return start;
+  const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+  if(start.length<4)await wait(80*(4-start.length));
+  if(!current()||activeCue||document.hidden||busy||recording||sending||window.voiceUI?.capturing())return null;
+  if(pending.length>wakeBufferLimit()){pending.length=0;return null;}
+  start.push(...pending.splice(0));
+  if(!$("speak").checked||start.some(f=>micLevel(f)>460))return start;
+  const cue=activeCue={cancelled:false};
+  window.consoleUI.phase();
+  let url,timeout;
+  try{
+    const r=await (await api("audio/cue",{cue:ticket},AbortSignal.timeout(5000),headers)).json();
+    if(!current()||cue.cancelled||r.skip||document.hidden||busy)return null;
+    if(!r.audio)return [];
+    const bytes=Uint8Array.from(atob(r.audio),c=>c.charCodeAt(0));
+    url=URL.createObjectURL(new Blob([bytes],{type:"audio/wav"}));
+    const player=cue.player=new Audio(url);
+    if(player.setSinkId)await player.setSinkId(sink);
+    if(!current()||cue.cancelled||document.hidden||busy)return null;
+    await new Promise(resolve=>{
+      cue.finish=player.onended=resolve;
+      player.onerror=()=>{$("alerts").textContent="Bestätigung konnte nicht abgespielt werden.";resolve();};
+      timeout=setTimeout(()=>{player.pause();resolve();},5500);
+      player.play().catch(player.onerror);
+    });
+    await wait(700);
+    return current()&&!cue.cancelled&&!document.hidden&&!busy?[]:null;
+  }catch(e){if(current())error(e);return null;}
+  finally{
+    clearTimeout(timeout);
+    if(url)URL.revokeObjectURL(url);
+    pending.length=0;activeCue=null;micState();
+  }
+}
 function record(button,follow="",prefix=[]){
   followToken=follow;
   if(button){epoch++;waking=false;}
@@ -318,6 +363,10 @@ function record(button,follow="",prefix=[]){
 }
 async function finish(){
   if(!recording)return;
+  if(!manual&&!voiced){
+    recording=false;frames=[];micState();window.lightRing.input(0);
+    return;
+  }
   recording=false;sending=true;
   const raw=combine(frames),serial=voiceSerial,mark=generation;frames=[];micState();
   if(!$("wake").checked)closeMic();
@@ -330,7 +379,7 @@ async function finish(){
   }catch(e){error(e);}finally{sending=false;window.consoleUI.phase();}
 }
 async function frame(samples){
-  if(!stream||busy||sending)return;
+  if(!stream||busy||sending||activeCue)return;
   const mean=micLevel(samples);
   if(recording)window.lightRing.input(Math.min(mean/2600,1));
   if(recording){
@@ -342,11 +391,13 @@ async function frame(samples){
     const mark=epoch;waking=true;
     try{
       const prefix=queue.splice(0,voiceSerial?10:5);
-      const data=await (await api("audio/wake",combine(prefix),undefined,voiceSerial?{"X-B1-Voice":voiceSerial}:{})).json();
-      if(mark!==epoch)return;
+      const headers=voiceSerial?{"X-B1-Voice":voiceSerial}:{};
+      const data=await (await api("audio/wake",combine(prefix),undefined,headers)).json();
+      if(mark!==epoch||activeCue)return;
       manualReply=data.replyToken||"";
       interruptOutput(data.cut);window.voiceUI?.listening("0",data);
-      const start=afterWake(data,prefix,queue);
+      let start=afterWake(data,prefix,queue);
+      if(start&&data.cue&&!data.follow)start=await acknowledge(data.cue,start,queue,headers,$("output").value,()=>mark===epoch);
       if(start&&!busy&&!recording&&!sending)record(false,data.follow||"",start);
     }catch(e){if(mark===epoch){$("wake").checked=false;closeMic();error(e);}}
     finally{if(mark===epoch)waking=false;}
@@ -386,7 +437,7 @@ $("mic").onclick=()=>recording?finish():openMic(true);
 $("wake").onchange=()=>{rememberVoiceSetting("wake");if($("wake").checked)openMic(false);else closeMic();};
 document.addEventListener("click",()=>{if(ctx?.state==="suspended")ctx.resume().catch(error);});
 document.addEventListener("visibilitychange",()=>{
-  if(document.hidden)audioReady=false;else refresh();
+  if(document.hidden){stopCue();audioReady=false;}else refresh();
 });
 $("voicePanel").addEventListener("close",()=>{if(active)refresh();});
 $("input").onchange=()=>{closeMic();if($("wake").checked)openMic(false);};

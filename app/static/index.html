@@ -65,6 +65,9 @@
       <label>Variation der Aussprache <output id="variationValue"></output><input type="range" id="characterVariation" min="0" max="100"></label>
       <label>Lautstärke <output id="volumeValue"></output><input type="range" id="characterVolume" min="35" max="100"></label>
       <button id="characterPreview">Hörprobe</button>
+      <label>Bestätigungen nach dem Aktivierungswort<textarea id="characterCues" rows="4" maxlength="784" placeholder="Ja?&#10;Ich höre."></textarea></label>
+      <small>Eine kurze Antwort pro Zeile, maximal 16 verschiedene. Jeweils bis zu fünf Wörter und 48 Zeichen. JARVIS wählt zufällig. Leer lassen für eine stille Aktivierung.</small>
+      <button id="characterPreviewCue">Bestätigung testen</button>
       <label>Aktivierungstext für alle Eingänge<input id="characterWake" maxlength="80" autocomplete="off"></label>
       <small>Bei einem eigenen Satz lokal sprechen, kurz pausieren und auf das Aufnahmesignal warten. Ein bis zehn Wörter. „Hey Jarvis“ nutzt den schnellen Standarddetektor.</small>
       <div class="row"><button class="primary" id="characterSave">Übernehmen</button><button id="characterReset">Vorgaben laden</button></div>

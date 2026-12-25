@@ -81,6 +81,10 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
                 await page.fill("#characterName", "Sternwarte")
                 await page.fill("#characterSoul", "Trocken und gelassen.")
                 await page.fill("#characterWake", "Hallo Computer")
+                await page.fill("#characterCues", "Bitte?\nbitte.")
+                await page.click("#characterSave")
+                await page.wait_for_selector('#characterMessage:has-text("Doppelte Bestätigung")')
+                await page.fill("#characterCues", "Alles klar?\n\n Ich lausche. ")
                 await page.select_option("#characterTone", "dry")
                 await page.select_option("#characterVoice", "de_DE-thorsten_emotional-medium")
                 await page.select_option("#characterSpeaker", "0")
@@ -88,6 +92,8 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
                 await page.wait_for_selector('#characterMessage:has-text("Gespeichert")')
                 self.assertEqual(self.front.character.data["profiles"][3]["speaker"], 0)
                 self.assertEqual(self.front.character.data["profiles"][3]["soul"], "Trocken und gelassen.")
+                self.assertEqual(self.front.character.data["profiles"][3]["cues"], ["Alles klar?", "Ich lausche."])
+                self.assertNotIn("Ich lausche.", self.front.character.data["profiles"][0]["cues"])
                 self.assertIn("Hallo Computer", await page.text_content("#wakeLabel"))
                 self.assertTrue(await page.evaluate("()=>{const p=$('preferences');return p.scrollWidth<=p.clientWidth+1;}"))
                 await page.reload()
@@ -96,6 +102,9 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
                 await page.wait_for_selector("#characterName")
                 self.assertEqual(await page.input_value("#characterName"), "Sternwarte")
                 self.assertEqual(await page.input_value("#characterSpeaker"), "0")
+                self.assertEqual(await page.input_value("#characterCues"), "Alles klar?\nIch lausche.")
+                await page.fill("#characterCues", "")
+                self.assertTrue(await page.is_disabled("#characterPreviewCue"))
                 await page.click("#characterReset")
                 await page.click("#characterSave")
                 await page.wait_for_selector('#characterMessage:has-text("Gespeichert")')
@@ -126,7 +135,8 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
                     const old=window.fetch;
                     window.fetch=async (url,args)=>{
                         if(url==="/api/audio/wake")
-                            return new Promise(resolve=>{release=()=>resolve(reply({awake:true,tail:1}));});
+                            return new Promise(resolve=>{release=()=>resolve(reply({awake:true,tail:1,cue:"unused"}));});
+                        if(url==="/api/audio/cue")throw Error("Direct speech interrupted");
                         if(url==="/api/audio/acquire")return reply({serial:"unit-test"});
                         if(url==="/api/voice-command"){
                             traces.push([args.headers["X-B1-Slot"],args.body[0],args.body[1280]]);
@@ -136,7 +146,7 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
                     };
                     const primary={getAudioTracks:()=>[],getTracks:()=>[]};
                     window.voiceUI.status({voiceMode:"verified",speakerPanel:true,speakerProject:"Allgemein"});
-                    stream=primary;voiceSerial="unit-test";$("wake").checked=true;
+                    stream=primary;voiceSerial="unit-test";$("wake").checked=$("speak").checked=true;
                     await frame(block(1111));
                     const wake=frame(block(2222));
                     await frame(block(3333));
@@ -168,6 +178,55 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
                     ["1", 2222, 3333], "Bitte alles wiederholen.",
                     [3, 4], [1, 2, 3, 4], None,
                 ])
+            finally:
+                await browser.close()
+
+    async def test_acknowledgement_plays_before_capture_and_ignores_loopback(self):
+        import base64
+        from test_cues import cue_wav
+
+        async with async_playwright() as pw:
+            browser = await pw.chromium.launch(
+                headless=True, executable_path=os.getenv("CHROMIUM"),
+                args=["--disable-dev-shm-usage", "--disable-gpu", "--mute-audio"])
+            try:
+                page = await browser.new_page()
+                await page.goto(str(self.site.make_url("/")))
+                await page.fill("#code", self.code)
+                await page.click("#login button")
+                await page.wait_for_selector("#main")
+                trace = await page.evaluate("""async audio=>{
+                  const trace=[],frameOf=n=>new Int16Array(1280).fill(n);
+                  const old=window.fetch,reply=data=>({ok:true,json:async()=>data});
+                  window.fetch=async (url,args)=>{
+                    if(url==="/api/audio/wake")return reply({awake:true,cue:"once"});
+                    if(url==="/api/audio/cue"){
+                      trace.push(JSON.parse(args.body),args.headers["X-B1-Voice"]);
+                      return reply({audio});
+                    }
+                    return old(url,args);
+                  };
+                  const play=HTMLMediaElement.prototype.play;
+                  HTMLMediaElement.prototype.play=function(){
+                    trace.push(["play",recording,$("main").dataset.phase]);
+                    frame(frameOf(9876));
+                    this.addEventListener("ended",()=>trace.push(["end",recording]));
+                    return play.call(this);
+                  };
+                  stream={getTracks:()=>[]};voiceSerial="unit-test";
+                  $("wake").checked=$("speak").checked=true;
+                  await frame(frameOf(0));await frame(frameOf(0));
+                  await frame(frameOf(1234));
+                  trace.push([recording,frames.length,frames[0]?.[0]]);
+                  record(false);
+                  for(let i=0;i<71;i++)await frame(frameOf(0));
+                  trace.push([recording,frames.length,$("alerts").textContent]);
+                  $("speak").checked=false;
+                  trace.push((await acknowledge("mute",[],[],{},"",()=>true)).length);
+                  stream=null;return trace;
+                }""", base64.b64encode(cue_wav()).decode())
+                self.assertEqual(trace, [{"cue":"once"}, "unit-test", ["play",False,"talk"],
+                                         ["end",False], [True,1,1234], [False,0,""], 0])
             finally:
                 await browser.close()
 

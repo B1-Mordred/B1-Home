@@ -171,13 +171,14 @@ class Speech:
             custom = self.trigger(b"", raw, settings)
             if custom is not None:
                 return custom
-            for chunk in samples.reshape((-1, 1280)):
+            chunks = samples.reshape((-1, 1280))
+            for index, chunk in enumerate(chunks):
                 score = max(self.wake.predict(chunk).values(), default=0)
                 self.hits = self.hits + 1 if score >= self.threshold else 0
                 if self.hits >= 2:
                     self.hits = 0
                     self.wake.reset()
-                    return {"awake": True}
+                    return {"awake": True, "tail": len(chunks) - index - 1}
             return {"awake": False}
         if op == "stt":
             pieces, _ = self.stt.transcribe(samples.astype("float32") / 32768, language="de",

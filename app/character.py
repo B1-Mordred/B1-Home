@@ -1,10 +1,12 @@
 """Local voice and writing preferences. Never consulted by authentication or authorization."""
 import json
 import re
+import secrets
 import unicodedata
 
 DEFAULT_WAKE = "Hey Jarvis"
 DEFAULT_VOICE = "de_DE-thorsten-medium"
+DEFAULT_CUES = ("Ja?", "Bitte?", "Ich höre.", "Ich bin ganz Ohr.")
 HEADER = "X-B1-Sound"
 SAMPLE = "Guten Abend. Ich bin bereit. Womit fangen wir heute an?"
 TONES = {"natural": "Sprich natürlich, zugewandt und ungekünstelt. Variiere Satzlängen.",
@@ -28,12 +30,22 @@ def normalized(text):
 def defaults():
     base = dict(name="Natürlich", soul="Aufmerksam, gelassen und neugierig. Duze mich.",
                 tone="natural", length="normal", wit=15, voice=DEFAULT_VOICE, speaker=0,
-                speed=100, variation=55, volume=95)
+                speed=100, variation=55, volume=95, cues=list(DEFAULT_CUES))
     return dict(wake=DEFAULT_WAKE, active=0, profiles=[
-        base, dict(base, name="Sachlich", tone="direct", soul="Ruhig und präzise.", wit=0,
+        base, dict(base, name="Sachlich", cues=["Ja?", "Bereit."], tone="direct", soul="Ruhig und präzise.", wit=0,
                    length="brief", variation=30),
-        dict(base, name="Trocken", tone="dry", wit=25, speed=103,
+        dict(base, name="Trocken", tone="dry", cues=["Ja?", "Ganz Ohr.", "Was gibt’s?", "Ich lausche."], wit=25, speed=103,
              soul="Aufmerksam und schlagfertig. Bleibe freundlich und respektvoll.") ])
+
+
+def choose_cue(settings, previous=""):
+    """Keep the wake phrase out of the speaker, including after a change of wake word."""
+    trigger = " " + normalized(settings["wake"]) + " "
+    choices = [s for s in settings["profiles"][settings["active"]]["cues"]
+               if trigger not in " " + normalized(s) + " "]
+    if len(choices) > 1 and previous in choices:
+        choices.remove(previous)
+    return secrets.choice(choices) if choices else ""
 
 
 def validate_sound(data):
@@ -67,8 +79,22 @@ def validate(data):
         raise ValueError()
     names = set()
     for i, row in enumerate(rows):
+        if isinstance(row, dict) and "cues" not in row:
+            # Profiles saved before spoken acknowledgements keep their voice and style.
+            row["cues"] = list(DEFAULT_CUES)
         if not isinstance(row, dict) or row.keys() != defaults()["profiles"][0].keys():
             raise ValueError()
+        if not isinstance(row["cues"], list) or len(row["cues"]) > 16:
+            raise ValueError()
+        seen = set()
+        for cue in row["cues"]:
+            if (not isinstance(cue, str) or not 1 <= len(cue) <= 48 or not cue[0].isalpha()
+                    or any(not c.isalpha() and c not in " .,!?'’…-" for c in cue)):
+                raise ValueError()
+            key = normalized(cue)
+            if cue.strip() != cue or len(key.split()) > 5 or key in seen:
+                raise ValueError()
+            seen.add(key)
         if (not re.fullmatch(r"[\w äöüÄÖÜß.-]{1,32}", row["name"]) or not row["name"].strip()
                 or row["name"].strip().casefold() in names or row["tone"] not in TONES
                 or row["length"] not in LENGTHS or type(row["wit"]) is not int
@@ -90,6 +116,9 @@ class Character:
     def use(self, data):
         self.data = data
         self.credit = 0
+        self.previous_preview = ""
+        if hasattr(self.front, "speakers"):
+            self.front.speakers.cues.reset()
         config = sound(data)
         if config == sound(defaults()):
             self.front.voice_headers.pop(HEADER, None)
@@ -144,21 +173,28 @@ async def settings(front, request, sid):
             except (OSError, ClientError, TimeoutError, ValueError, KeyError):
                 voices = []
             return web.json_response(dict(settings=character.data, defaults=defaults(), voices=voices))
-        if action not in ("save", "preview"):
+        if action not in ("save", "preview", "previewCue"):
             raise ValueError()
         selected = validate(data["settings"])
-        if pixels.SECRET.search(selected["wake"]) or any(pixels.SECRET.search(p["soul"]) for p in selected["profiles"]):
+        if pixels.SECRET.search(selected["wake"]) or any(
+                pixels.SECRET.search(s) for p in selected["profiles"] for s in [p["soul"], *p["cues"]]):
             raise ValueError()
         config = sound(selected)
         if config["voice"] != DEFAULT_VOICE or config["speaker"]:
             voices = (await front.speakers.worker("voices", b""))["voices"]
             if not any(v["id"] == config["voice"] and config["speaker"] < v["count"] for v in voices):
                 raise ValueError()
-        if action == "preview":
+        if action in ("preview", "previewCue"):
             if front.desk and front.desk.policy.stopped:
                 raise ValueError()
+            phrase = SAMPLE
+            if action == "previewCue":
+                phrase = choose_cue(selected, character.previous_preview)
+                if not phrase:
+                    return fail(400, "Keine Bestätigung ohne Aktivierungstext verfügbar.")
+                character.previous_preview = phrase
             headers = {**front.voice_headers, HEADER: json.dumps(config, ensure_ascii=True)}
-            async with front.http.post(VOICE + "/tts", data=SAMPLE.encode(), headers=headers,
+            async with front.http.post(VOICE + "/tts", data=phrase.encode(), headers=headers,
                                        allow_redirects=False, timeout=30) as reply:
                 if reply.status != 200:
                     raise ValueError()
@@ -180,4 +216,4 @@ async def settings(front, request, sid):
             front.speakers.sound.output(.2)
         return web.json_response(dict(ok=True))
     except (ValueError, KeyError, TypeError, OSError, ClientError, TimeoutError):
-        return fail(400, "Profil, Aktivierungstext und lokal verfügbare Stimme prüfen.")
+        return fail(400, "Profil, Bestätigungen, Aktivierungstext und lokal verfügbare Stimme prüfen.")

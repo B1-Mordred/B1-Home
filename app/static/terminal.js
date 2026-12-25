@@ -18,6 +18,7 @@
  function stopWake(){
    const state=hot;hot=null;
    if(state){
+     if(state.cue&&track){track.pause();track.onended?.();}
      state.source?.getTracks().forEach(t=>t.stop());
      state.audio.close().catch(()=>{});
    }
@@ -41,14 +42,20 @@
    set("reply",r.text);
    if(r.sources?.length)set("references","Web · "+[...new Set(r.sources.map(s=>s.host))].join(" · "));
    if(!r.audio||!$("speak").checked)return;
-   const player=track=new Audio(URL.createObjectURL(new Blob([Uint8Array.from(atob(r.audio),c=>c.charCodeAt(0))],{type:"audio/wav"})));
+   await play(r.audio,rev);
+ }
+ async function play(audio,rev){
+   const player=track=new Audio(URL.createObjectURL(new Blob([Uint8Array.from(atob(audio),c=>c.charCodeAt(0))],{type:"audio/wav"})));
+   let timeout;
    try{
      await new Promise(resolve=>{
        player.onended=player.onerror=resolve;
+       timeout=setTimeout(()=>{player.pause();resolve();},hot?.cue?5500:50000);
        player.play().catch(()=>{if(rev===serial)set("micState","Ton durch Klick erlauben.");resolve();});
      });
      await new Promise(resolve=>setTimeout(resolve,700));
    }finally{
+     clearTimeout(timeout);
      if(track===player)track=null;
      URL.revokeObjectURL(player.src);
    }
@@ -90,11 +97,29 @@
        if(pending||queue.length<2)return;
        const batch=queue.splice(0,10);pending=true;
        try{
-         const r=await call("wake",{clip:pcm(batch)});
+         const r=await call("wake",{clip:pcm(batch),speak:$("speak").checked});
          if(hot!==state)return;
          if(queue.length>limit){queue=[];if(r.awake)set("reply","Verzögerung. Bitte erneut sprechen.");return;}
          if(!r.awake)return;
-         const tail=Number.isInteger(r.tail)&&r.tail>0&&r.tail<batch.length?batch.slice(-r.tail):[];
+         let tail=Number.isInteger(r.tail)&&r.tail>0&&r.tail<batch.length?batch.slice(-r.tail):[];
+         if(r.cue&&$("speak").checked&&!tail.some(level)&&!queue.some(level)){
+           const missing=4-tail.length-queue.length;
+           if(missing>0)await new Promise(resolve=>setTimeout(resolve,80*missing));
+           if(hot!==state||document.hidden)return;
+           if(queue.length>limit){queue=[];return;}
+           if($("speak").checked&&!queue.some(level)){
+             working=state.cue=true;
+             set("micState","Aktivierung erkannt …");
+             try{
+               const signal=await call("cue",{cue:r.cue});
+               if(hot!==state||document.hidden)return;
+               if(signal.skip){queue=[];ready();return;}
+               if(signal.audio&&$("speak").checked)await play(signal.audio,rev);
+               if(hot!==state||document.hidden)return;
+               queue=[];tail=[];
+             }finally{working=state.cue=false;}
+           }
+         }
          speech=tail.concat(queue);queue=[];quiet=0;
          if(limit>10){
            const first=speech.findIndex(level);
@@ -191,7 +216,7 @@
  }
  async function call(op,data={},token=key){
    const response=await fetch("/view/"+op,{method:"POST",headers:{"Content-Type":"application/json","X-View":token},
-     cache:"no-store",credentials:"same-origin",redirect:"error",body:JSON.stringify(data),signal:AbortSignal.timeout(op==="poll"?4500:op==="wake"?16000:90000)});
+     cache:"no-store",credentials:"same-origin",redirect:"error",body:JSON.stringify(data),signal:AbortSignal.timeout(op==="poll"||op==="cue"?5000:op==="wake"?16000:90000)});
    if(!response.ok)throw Error();
    return response.json();
  }
