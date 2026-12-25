@@ -232,7 +232,10 @@ def query(text, previous):
         r"(?:termine|kalender)(?: habe ich| stehen an)?(?: für| am)?(?: heute| morgen| übermorgen)?(?: vor| an)?",
         simple,
     ) or re.fullmatch(
-        r"was steht (?:heute |morgen |übermorgen )?(?:in meinem kalender|im kalender|an)", simple
+        r"was steht (?:heute |morgen |übermorgen )?(?:in meinem kalender|im kalender|an|bei mir an)|"
+        r"was steht bei mir (?:heute |morgen |übermorgen )?an|"
+        r"was habe ich (?:heute |morgen |übermorgen )?vor|"
+        r"(?:meine agenda|mein tagesplan)(?: für)? (?:heute|morgen|übermorgen)", simple
     ):
         return "calendar", next((d for d in ("morgen", "übermorgen") if d in simple.split()), "heute")
     if simple in {
@@ -242,7 +245,8 @@ def query(text, previous):
         "mein nächster termin",
     }:
         return "calendar", "next"
-    if re.fullmatch(
+    if simple in {"was muss ich noch erledigen", "was habe ich noch zu tun", "meine todos", "meine to dos",
+                  "meine offenen todos", "meine offenen to dos", "meine erledigungen"} or re.fullmatch(
         r"(?:(?:welche|was für|was sind meine|meine|zeige(?: mir)?(?: meine)?|lies(?: mir)?(?: meine)?|nenn(?:e)?(?: mir)?(?: meine)?) )?"
         r"(?:offenen? )?aufgaben(?: habe ich| sind| stehen)?(?: noch)?(?: offen| an| vor)?",
         simple,

@@ -54,7 +54,8 @@ async def answer(world, hub, r, person, text, check, before):
     if (previous and previous[1] == ctx.ident and "context" in rights
             and store.allowed(ctx) and previous[2] == ctx.serial):
         follow = websearch.follow_up(text, previous[3])
-        if not follow and not websearch.term(text) and not recovery.fresh(text, p) and "research" in rights:
+        if (not follow and "research" in rights and not websearch.term(text)
+                and not recovery.fresh(text, p) and not recovery.public_question(text, p)):
             name = await semantic.select(ctx, text, semantic.REPORT)
             if name in semantic.REPORT:
                 follow = name

@@ -225,21 +225,50 @@ class Verified(v8.base.Rig, unittest.IsolatedAsyncioTestCase):
             self.assertFalse(await asyncio.wait_for(job,1))
             self.assertFalse(self.h.inflight or self.h.dialog.windows)
 
+    async def test_common_calendar_and_task_questions_do_not_depend_on_model_selection(self):
+        await self.enable(["semantic","tasks","calendar","context","research","autoWeb"])
+        self.up.message = {"content":'{"intent":"chat"}'}
+        with patch("app.webreports.report",AsyncMock()) as fetch:
+            for prompt in ("Was steht bei mir heute an?", "Was steht morgen bei mir an?", "Was habe ich heute vor?"):
+                self.assertIn("Kein Termin", await self.talk(prompt))
+            for prompt in ("Was muss ich noch erledigen?", "Was habe ich noch zu tun?", "Meine To-dos"):
+                self.assertIn("Keine offenen", await self.talk(prompt))
+            self.assertFalse(self.up.requests or fetch.called or self.h.dialog.history)
+
+    async def test_clear_local_read_without_permission_is_never_public(self):
+        await self.enable(["semantic","research","autoWeb"])
+        with patch("app.webreports.report", AsyncMock()) as fetch:
+            for prompt in ("Was steht bei mir heute an?", "Was muss ich noch erledigen?"):
+                with self.assertRaisesRegex(ValueError, "Lesefreigabe"):
+                    await self.talk(prompt)
+            self.assertFalse(self.up.requests or fetch.called)
+
+    async def test_ordinary_questions_do_not_become_web_prompts_or_stale_offer_references(self):
+        await self.enable(["semantic", "research", "context"])
+        with patch("app.webreports.report", AsyncMock(return_value=offers())) as fetch:
+            await self.talk("Recherchiere Teleskop")
+            self.up.message = {"content":"Zwei plus zwei ergibt vier."}
+            with patch("app.speakers.semantic.select", AsyncMock(return_value="askWeb")) as select:
+                self.assertIn("vier",await self.talk("Was ist zwei plus zwei?",follow=self.token()))
+                select.assert_not_called()
+            fetch.assert_awaited_once()
+            self.assertNotIn("275 EUR",str(self.up.requests))
+
     async def test_semantic_selection_only_from_allowed_reads(self):
         await self.enable(["semantic","tasks","calendar","context","research"])
         with patch("app.webreports.report",AsyncMock()) as fetch:
             self.up.message = {"content":'Entwurf.</think>{"intent":"calendar"}'}
-            self.assertIn("Kein Termin", await self.talk("Was steht bei mir morgen an?"))
+            self.assertIn("Kein Termin", await self.talk("Was steht bei mir morgen alles an?"))
             payload = self.up.requests[-1][1]
             self.assertEqual(payload["response_format"]["schema"]["properties"]["intent"]["enum"],
                              ["chat","calendar"])
             self.up.message = {"content":'{"intent":"tasks"}'}
-            self.assertIn("Keine offenen",await self.talk("Was muss ich noch erledigen?"))
+            self.assertIn("Keine offenen",await self.talk("Weißt du, was muss ich noch erledigen?"))
             self.up.message = {"content":'{"intent":"askWeb"}'}
             self.assertIn("Suche im Web",await self.talk("Wie steht es jetzt um den Spielstand?"))
             self.up.message = {"content":'{"intent":"light","arg":"on"}'}
             with patch("app.speakers.commands.conversation", AsyncMock(return_value="Keine Aktion.")):
-                self.assertEqual(await self.talk("Was steht bei mir heute an?"),"Keine Aktion.")
+                self.assertEqual(await self.talk("Weißt du, ob heute Meetings anstehen?"),"Keine Aktion.")
             self.assertFalse(self.h.pending or self.h.timers)
             fetch.assert_not_called()
 
