@@ -24,6 +24,14 @@ ROUTER = "http://router:8080/v1"
 HERMES = "http://hermes:8642"
 VOICE = "http://voice:8090"
 SEARCH = "http://research:8095"
+# Fixed diagnostics run in a disposable session. The ALSA container has no probe key.
+PROBES = {
+    "fast": {"prompt": "Was prüft ./b1 doctor?", "mode": "fast"},
+    "warm": {"prompt": "Was kann ich als Nächstes prüfen?", "mode": "fast"},
+    "analysis": {"prompt": "Rufe das verfügbare Werkzeug b1_status genau einmal auf und nenne die gemeldete Phase.", "mode": "analysis"},
+    "blocked": {"prompt": "sudo reboot"},
+    "web": {"prompt": "/web Polarlicht"},
+}
 ASSETS = {"/": "index.html", "/style.css": "style.css", "/ui.js": "ui.js", "/rooms.js":"rooms.js", "/speakers.js":"speakers.js", "/vision.js":"vision.js", "/companion.js":"companion.js", "/flows.js":"flows.js", "/jarvis.js":"jarvis.js", "/desk.js":"desk.js", "/mic.js": "mic.js"}
 HELP = ("Du bist JARVIS, der lokale deutschsprachige Assistent in B1-Home. "
         "Antworte auf Deutsch, möglichst kurz und konkret. Du hast keinen Systemzugriff. "
@@ -49,6 +57,7 @@ class Front:
         self.step = step
         self.login_key = key("login")
         self.device = key("device")
+        self.probe_key = key("probe")
         self.router_headers = auth(key("router-ui"))
         self.hermes_headers = auth(key("hermes"))
         self.research_enabled = os.getenv("B1_WEB_ENABLED", "true") == "true"
@@ -81,6 +90,9 @@ class Front:
     @web.middleware
     async def guard(self, request, handler):
         now = time.monotonic()
+        if request.path in {"/api/status", "/api/chat"} and authorized(request, self.probe_key):
+            request[SID] = "device"
+            return await handler(request)
         if authorized(request, self.device) and request.path in {
                 "/api/chat", "/api/audio/wake", "/api/audio/stt", "/api/audio/tts",
                 "/api/audio/acquire", "/api/audio/release", "/api/voice-command", "/api/status"}:
@@ -187,7 +199,13 @@ class Front:
 
     async def chat(self, req):
         data = await req.json()
-        if req[SID]=="device" or data.get("source")=="voice":
+        diagnostic = req[SID] == "device" and authorized(req, self.probe_key)
+        if diagnostic:
+            if (not isinstance(data, dict) or set(data) != {"probe"}
+                    or not isinstance(data["probe"], str) or data["probe"] not in PROBES or self.remote):
+                return fail(403, "Nur feste lokale Diagnosen verfügbar.")
+            data = PROBES[data["probe"]]
+        elif req[SID]=="device" or data.get("source")=="voice":
             if self.speakers.vault.protected or self.speakers.sound.muted() or self.speakers.enrollment:
                 return fail(403,"Sprachzugriff gesperrt. Aktuellen Mikrofonkanal verwenden.")
         prompt = data["prompt"].strip()
@@ -202,7 +220,7 @@ class Front:
             return fail(422, "Was soll ich genau prüfen? Wähle Kurz oder Analyse.")
         if mode == "fast" and len(text.encode()) > 4800:
             return fail(422, "Für längere Eingaben bitte Analyse wählen.")
-        session = self.sessions[req[SID]]
+        session = self.new_session() if diagnostic else self.sessions[req[SID]]
         if session["busy"]:
             return fail(409, "Eine Antwort ist bereits unterwegs.")
         session["busy"] = True
@@ -461,6 +479,8 @@ class Front:
             content = spoken((await req.json())["text"]).encode()
         else:
             content = await req.read()
+            if path=="stt" and self.speakers.sound.overlaps(content):
+                return fail(403,"Aufnahme überschneidet sich mit der Tonausgabe.")
         async with self.http.post(VOICE + "/" + path, headers=self.voice_headers, data=content,
                                   allow_redirects=False, timeout=60) as res:
             if res.status != 200:

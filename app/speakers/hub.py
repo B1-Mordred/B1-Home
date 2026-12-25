@@ -326,7 +326,7 @@ class Speakers:
             e = current
             e["busy"] = True
             raw = await req.read()
-            if not 64000 <= len(raw) <= 384000 or len(raw) % 2:
+            if not 64000 <= len(raw) <= 384000 or len(raw) % 2 or self.sound.overlaps(raw):
                 raise ValueError()
             vector, _ = profiles.measurement(await self.worker("speaker", raw), True)
             words = (await self.worker("stt", raw))["text"]

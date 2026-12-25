@@ -142,6 +142,10 @@ class Identity(unittest.TestCase):
         with patch("time.monotonic", return_value=101.5):
             self.assertTrue(gate.muted())
         with patch("time.monotonic", return_value=104):
+            self.assertFalse(gate.muted())
+            self.assertTrue(gate.overlaps(raw.tobytes()))
+            self.assertFalse(gate.overlaps(bytes(32000)))
+        with patch("time.monotonic", return_value=110):
             self.assertFalse(gate.claim(bytes(640) + (raw * 2).tobytes()))
         with patch("time.monotonic", return_value=230):
             self.assertTrue(gate.claim(raw.tobytes()))
@@ -314,6 +318,28 @@ class Flow(Rig, unittest.IsolatedAsyncioTestCase):
         self.assertEqual([x["role"] for x in data["messages"]], ["system", "user"])
         self.assertFalse(self.front.sessions[self.sid]["history"])
         self.assertFalse(self.front.sessions["device"]["history"])
+
+    async def test_diagnostics_are_isolated_from_device_profile_and_history(self):
+        self.register()
+        self.assertEqual(self.h.state("device"), "locked")
+        probe, device = auth(integration.secret("probe")), auth(integration.secret("device"))
+        status = await self.client.get("/api/status", headers=probe)
+        self.assertEqual(status.status, 200)
+        self.assertEqual((await status.json())["voiceMode"], "locked")
+        start = {"probe": "fast"}
+        self.assertEqual((await self.client.post("/api/chat", headers=device, json=start)).status, 403)
+        for data in ({"prompt": "Hallo"}, {**start, "prompt": "Hallo"}, {"probe": "custom"}, {"probe": "blocked"}):
+            self.assertEqual((await self.client.post("/api/chat", headers=probe, json=data)).status, 403)
+        for path in ("audio/stt", "audio/acquire", "voice-command", "speakers"):
+            self.assertEqual((await self.client.post("/api/" + path, headers=probe, data=b"")).status, 403)
+        for name in ("fast", "warm"):
+            res = await self.client.post("/api/chat", headers=probe, json={"probe": name})
+            self.assertEqual(res.status, 200)
+            self.assertIn(b"[DONE]", await res.read())
+        self.assertEqual(len(self.up.requests), 2)
+        self.assertEqual(len(self.up.requests[-1][1]["messages"]), 2)
+        self.assertFalse(self.front.sessions["device"]["history"])
+        self.assertEqual(self.h.state("device"), "locked")
 
     async def test_roles_sources_unknown_and_model_failure(self):
         self.register("guest", {"device": 1, "browser": 2})

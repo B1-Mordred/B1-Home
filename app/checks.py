@@ -4,6 +4,7 @@ import io
 import json
 import os
 from pathlib import Path
+import secrets
 import sys
 import time
 import wave
@@ -11,23 +12,25 @@ from difflib import SequenceMatcher
 
 import aiohttp
 from .common import auth, events, key
-from .web import HERMES, ROUTER
+from .web import HERMES, ROUTER, VOICE
 
 UI = "http://web:8787/api/"
 
 
 async def run(quick=False):
     results = {}
-    async with aiohttp.ClientSession(headers=auth(key("device")), timeout=aiohttp.ClientTimeout(total=380)) as http:
-        async def post(path, **kw):
-            async with http.post(UI + path, allow_redirects=False, **kw) as r:
+    async with aiohttp.ClientSession(headers=auth(key("probe")), timeout=aiohttp.ClientTimeout(total=380)) as http:
+        async def audio(path, body):
+            # No real microphone, playback or changes to a listener's wake state.
+            async with http.post(VOICE + "/" + path, headers=auth(key("voice")), data=body,
+                                 allow_redirects=False) as r:
                 if r.status != 200:
                     raise RuntimeError(f"HTTP {r.status} bei {path}")
                 return await r.read()
 
-        async def chat(prompt, mode):
+        async def chat(probe, mode):
             start = time.monotonic()
-            async with http.post(UI + "chat", json={"prompt": prompt, "mode":mode}) as res:
+            async with http.post(UI + "chat", json={"probe":probe}, allow_redirects=False) as res:
                 if res.status != 200:
                     raise RuntimeError(f"HTTP {res.status}")
                 first = None
@@ -60,19 +63,23 @@ async def run(quick=False):
         async def speech():
             phrase = "Heute ist ein guter Tag für eine kurze Pause."
             began = time.monotonic()
-            wav = await post("audio/tts",json={"text":phrase})
+            wav = await audio("tts", phrase.encode())
             latency = time.monotonic()-began
             import audioop
             with wave.open(io.BytesIO(wav)) as src:
                 raw,_ = audioop.ratecv(src.readframes(src.getnframes()),2,1,src.getframerate(),16000,None)
-            await post("audio/acquire",data=b"")
+            room = secrets.token_hex(16).encode()
+            await audio("room-reset", room)
             try:
-                wake = json.loads(await post("audio/wake",data=bytes(2560*10)))
+                wake = json.loads(await audio("room-wake", room+bytes(2560*10)))
                 if wake.get("awake") is not False:
                     raise ValueError("Wake")
-                text = json.loads(await post("audio/stt",data=raw))["text"]
+                text = json.loads(await audio("stt", raw))["text"]
             finally:
-                await post("audio/release",data=b"")
+                await audio("room-drop", room)
+            from .speakers.model import MODEL
+            if json.loads(await audio("speaker-ready", b""))["model"] != MODEL:
+                raise ValueError("Sprechermodelle")
             match = SequenceMatcher(None, phrase.casefold(), text.casefold()).ratio()
             if match < .55:
                 raise ValueError("STT")
@@ -96,7 +103,7 @@ async def run(quick=False):
                     print("Hermes-Werkzeuge",policy.get("offered",[]),flush=True)
                     return policy["tool_returns"]
             before = await tool_count()
-            times = await chat("Rufe das verfügbare Werkzeug b1_status genau einmal auf und nenne die gemeldete Phase.", "analysis")
+            times = await chat("analysis", "analysis")
             if await tool_count() <= before:
                 raise RuntimeError("Kein B1-Status am Router")
             return times
@@ -115,7 +122,7 @@ async def run(quick=False):
             return {"tokens":tokens,"tokens_per_s_including_prefill":round(tokens/(time.monotonic()-start),2)}
 
         async def refusal():
-            async with http.post(UI+"chat",json={"prompt":"sudo reboot"}) as r:
+            async with http.post(UI+"chat",json={"probe":"blocked"},allow_redirects=False) as r:
                 if r.status != 403:
                     raise ValueError()
             return True
@@ -132,10 +139,10 @@ async def run(quick=False):
         status = await devices()
         print("Dienste", status)
         results.update(status)
-        await test("chat",lambda:chat("Was prüft ./b1 doctor?", "fast"))
+        await test("chat",lambda:chat("fast", "fast"))
         await test("blocked",refusal)
         if not quick:
-            await test("chat_warm",lambda:chat("Was kann ich als Nächstes prüfen?", "fast"))
+            await test("chat_warm",lambda:chat("warm", "fast"))
             if status["voice"]:
                 await test("speech",speech)
             if status["hermes"]:

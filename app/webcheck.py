@@ -6,10 +6,10 @@ from .common import auth, events, key
 
 
 async def run():
-    async with aiohttp.ClientSession(headers=auth(key("device")),trust_env=False,
+    async with aiohttp.ClientSession(headers=auth(key("probe")),trust_env=False,
                                      timeout=aiohttp.ClientTimeout(total=35)) as http:
         async with http.post("http://web:8787/api/chat",allow_redirects=False,
-                             json={"prompt":"/web Polarlicht"}) as response:
+                             json={"probe":"web"}) as response:
             if response.status != 200:
                 print("Websuche nicht verfügbar. HTTP",response.status)
                 return 1

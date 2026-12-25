@@ -159,8 +159,22 @@ window.roomsUI=({panel,levels,options,val,confirmAction,project})=>{
       row.append(input,btn(title,()=>{if(input.value.trim()){fn(input.value.trim());input.value="";}}));
       commands.append(row);
     }
-    function ready(presets){
+    let monitorButton=null,monitoring=false;
+    function monitor(enabled){
+      monitoring=enabled;
+      monitorButton.textContent=enabled?"Mithören beenden":"Am B1 mithören";
+      monitorButton.setAttribute("aria-pressed",String(enabled));
+      monitorButton.disabled=false;
+      status.textContent=flags.map(k=>labels[k]).join(" · ")+(enabled?" · Mithören aktiv, Sprachbefehle pausiert":"");
+    }
+    function ready(presets,enabled){
       msg.textContent="Lokal verbunden";
+      if(flags.includes("listen")){
+        monitorButton=btn("Am B1 mithören",()=>{
+          monitorButton.disabled=true;send("monitor",{active:!monitoring});
+        });
+        commands.append(monitorButton);monitor(enabled);
+      }
       if(flags.includes("ptz")){
         const row=element("div",undefined,"row");
         for(const [direction,text] of Object.entries({left:"Links",right:"Rechts",up:"Hoch",down:"Runter",in:"Zoom +",out:"Zoom −"}))
@@ -228,14 +242,15 @@ window.roomsUI=({panel,levels,options,val,confirmAction,project})=>{
       if(!live())return;
       if(typeof e.data==="string"){
         const data=JSON.parse(e.data);
-        if(data.type==="ready")ready(data.presets);
+        if(data.type==="ready")ready(data.presets,data.monitor);
+        if(data.type==="monitor"&&monitorButton)monitor(data.active);
         if(data.type==="note")msg.textContent=data.text;
         if(data.type==="objects"){
           bounding=data.items;
           objects.textContent=bounding.map(o=>o.label+" "+o.id+" · "+Math.round(o.score*100)+" %").join("  /  ")||"Kein Objekt erkannt";
         }
       }else if(new Uint8Array(e.data)[0]===86)paint(e.data);
-      else if(flags.includes("listen"))play(e.data);
+      else if(monitoring)play(e.data);
     };
   }
   window.addEventListener("pagehide",()=>reset());

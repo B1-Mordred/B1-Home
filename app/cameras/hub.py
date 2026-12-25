@@ -1,4 +1,4 @@
-"""Authenticated boundary for live camera windows. No camera data enters chat or tool dispatch."""
+"""Authenticated live camera windows. Only verified speech can enter the scoped command path."""
 
 import asyncio
 import base64
@@ -209,6 +209,8 @@ class Stream:
         self.ptt = 0
         self.follow = policy.Follow(grant.target) if "follow" in self.flags else None
         self.ear = speech.RoomVoice(self) if "wake" in self.flags else None
+        # A voice station must not relay its microphone into a different room by default.
+        self.monitor = "listen" in self.flags and self.ear is None
         self.presets = {}
 
     def check(self, flag=None):
@@ -361,8 +363,12 @@ class Stream:
                     self.frame = (time.monotonic(), raw[1:])
                 elif raw[:1] == b"A" and len(raw) == relay.PCM + 1:
                     self.check("listen")
-                    if self.ear:
-                        self.ear.feed(raw[1:])
+                    if not self.monitor:
+                        if self.ear:
+                            self.ear.feed(raw[1:])
+                        continue
+                    # The browser schedules at most 400 ms ahead, plus one PCM block.
+                    self.hub.front.speakers.sound.output(0.5)
                 else:
                     raise ValueError()
                 await self.socket.send_bytes(raw)
@@ -371,7 +377,7 @@ class Stream:
                 if data["type"] == "ready":
                     if "ptz" in self.flags:
                         self.presets = data["presets"]
-                    await self.socket.send_json(dict(type="ready", presets=self.presets))
+                    await self.socket.send_json(dict(type="ready", presets=self.presets, monitor=self.monitor))
                 elif data["type"] == "objects":
                     await self.objects(data["items"])
                 elif data["type"] == "moveFailed":
@@ -399,7 +405,15 @@ class Stream:
             if message.type != WSMsgType.TEXT:
                 raise ValueError()
             data = message.json()
-            if data["type"] == "say":
+            if data["type"] == "monitor":
+                self.check("listen")
+                if type(data["active"]) is not bool:
+                    raise ValueError()
+                self.monitor = data["active"]
+                if self.ear:
+                    self.ear.mute(0.5)
+                await self.socket.send_json(dict(type="monitor", active=self.monitor))
+            elif data["type"] == "say":
                 await self.say(data["text"])
             elif data["type"] == "inspect":
                 await self.inspect(data["question"])

@@ -71,6 +71,28 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
                 await page.click("#voiceArm")
                 await page.wait_for_selector("#voiceState:has-text('Stimmprüfung aktiv')")
                 await page.click("#voiceClose")
+                # All four browser inputs must acquire separate wake states and release their tracks.
+                await page.evaluate("""() => {
+                    window.voiceUI.inputs([1,2,3].map(i=>({kind:"audioinput", deviceId:"mic"+i})));
+                    document.querySelectorAll('#additionalMics input').forEach(el=>el.checked=true);
+                    document.querySelector('#wake').click();
+                }""")
+                await page.wait_for_function("()=>window.stubs.filter(t=>t.readyState==='live').length===4")
+                await page.wait_for_selector('#listening:has-text("Warte auf")')
+                self.assertEqual({slot for _, slot in self.h.wakes}, {"0", "1", "2", "3"})
+                await page.evaluate("()=>document.querySelector('#wake').click()")
+                self.assertTrue(await page.evaluate("()=>window.stubs.every(t=>t.readyState==='ended')"))
+                # A permission dialog can complete after the user switched off the microphone.
+                await page.evaluate("""() => {
+                    const get=navigator.mediaDevices.getUserMedia;
+                    navigator.mediaDevices.getUserMedia=()=>new Promise(resolve=>{
+                        window.allowLate=()=>{navigator.mediaDevices.getUserMedia=get;resolve(get());};
+                    });
+                    document.querySelector('#wake').click();
+                }""")
+                await page.wait_for_function("()=>!!window.allowLate")
+                await page.evaluate("()=>{document.querySelector('#wake').click();window.allowLate();}")
+                await page.wait_for_function("()=>window.stubs.every(t=>t.readyState==='ended')")
                 self.text = "Neue Aufgabe Pflanzen gießen"
                 await page.click("#mic")
                 await page.wait_for_selector('#mic[aria-pressed="true"]')

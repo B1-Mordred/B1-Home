@@ -34,7 +34,7 @@ Bei Kamerabetrieb auf dem Vorbereitungsrechner zusätzlich `./b1 cameras-install
 1. Im gewünschten Projekt unter **Arbeit → Autonomie** die Grenzen prüfen. Das Werkzeug **Sprachbefehle** startet wie das Projekt üblicherweise auf Stufe 2. Die Änderung einer Stufe beendet bestehende Freigaben.
 2. Unter **Audio** das Mikrofon für die drei Proben wählen. Im Chat **Stimmen → Stimme einrichten** öffnen. Ein Kürzel genügt. Rolle und Stufe je Eingang wählen. Alle Browsermikrofone teilen die Berechtigung „Browser und USB“. Der ALSA-Eingang und jede Kamera besitzen eigene Grenzen.
 3. Nur mit Einwilligung der sprechenden Person fortfahren. Anmeldecode eingeben, **Drei Proben vorbereiten** wählen und die drei zufälligen Wortfolgen einzeln über **Probe starten** vorlesen. Nach dem letzten Wort **Probe beenden** drücken. Deutlich sprechen, zwischen den Wörtern kurz pausieren und die Entfernung leicht variieren. Jede Probe dauert zwei bis zwölf Sekunden. Die Einrichtung verfällt nach vier Minuten.
-4. Zum Speichern erneut den Code eingeben und **Profil verschlüsselt speichern** wählen. Dann mit einem frischen Code **Für diese Anmeldung aktivieren**. Eine einzelne lokale Anmeldung steuert die Freigabe. Die Aktivierung schaltet selbst kein Mikrofon ein.
+4. Zum Speichern erneut den Code eingeben und **Profil verschlüsselt speichern** wählen. Dann den Code nochmals eingeben und **Für diese Anmeldung aktivieren** wählen. Eine einzelne lokale Anmeldung steuert die Freigabe. Die Aktivierung schaltet selbst kein Mikrofon ein.
 5. Mit **Sprechen** eine Frage testen, etwa „Wie lange kocht Reis?“. Für freihändiges Sprechen **Hey Jarvis** einschalten und nach dem Aktivierungswort kurz pausieren. Die Aktion **Sofort sperren** beendet alle Sprachfreigaben, laufende Sprachtimer und Kameraverbindungen. Für den ALSA-Dienst zusätzlich `./b1 listener-off` verwenden.
 
 Bei einem neuen Profil, einer Änderung der Rechte, Abmeldung, einem Projektwechsel, einem Projektstopp, dem Ende der Anmeldung oder Neustart ist erneut eine lokale Aktivierung nötig. Über **Bearbeiten** lassen sich alle Eingänge auf 0 setzen. **Profil löschen** entfernt das Profil. Nach dem Löschen des letzten Profils bleibt der Sprachzugriff gesperrt, bis der Besitzer den klassischen Sprachchat ausdrücklich mit seinem Code reaktiviert. Das Löschen eines Projektgedächtnisses löscht auch dessen Stimmprofile.
@@ -56,6 +56,12 @@ Für eine Kamera vor Änderungen `./b1 cameras-off` ausführen. In `.local/camer
 ```
 
 Mit `./b1 cameras-on` die Ziele prüfen und erneut freigeben. Die Kamera erscheint nun unter **Stimmen**. Dem Profil dort die Kamerastufe zuweisen. Für die Sprachstation müssen Projekt, **Kameras und Räume**, **Regeln** und die Raumverbindung mindestens Stufe 3 erlauben und Automatik aktiv sein. Die gewünschte Befehlsstufe wird unter **Sprachbefehle** und im Stimmprofil festgelegt. Unter **Arbeit → Räume** Kameramikrofon und Aktivierungswort wählen. Bei aktiver Stimmprüfung ist `identify` zwingend. Für reine Eingabe `talk` und `answer` weglassen. Dann erscheint die Antwort in der Raumkarte. Für PTZ zusätzlich `video` und `ptz` genehmigen. Für die Objektfrage `video` und `detect` ergänzen.
+
+### Kameraton am B1 mithören
+
+Bei einer Sprachstation mit „Hey Jarvis“ bleibt die Wiedergabe des Kameramikrofons am Browser anfangs aus. JARVIS hört auf der Kamera und kann im selben Raum antworten. Ohne Aktivierungswort startet ein freigegebenes Kameramikrofon mit lokaler Wiedergabe.
+
+Über **Am B1 mithören** und **Mithören beenden** wechselst du zwischen beiden Betriebsarten. Solange B1 den Kameraton zum Mithören überträgt, pausieren die Sprachbefehle an allen Eingängen. Damit sinkt das Risiko, dass ein zweites Mikrofon die wiedergegebene Stimme mit anderen Raumrechten verarbeitet. Beim Umschalten verwirft B1 Aufnahmen, die sich mit der Wiedergabe überschneiden. Das Livebild läuft weiter.
 
 ## Rollen und Befehle
 
@@ -97,3 +103,4 @@ Eine unbekannte Stimme bekommt bei ausreichender Signalqualität auf einem aktiv
 - [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) 2.0.4 und [WeSpeaker VoxCeleb ResNet34-LM](https://github.com/k2-fsa/sherpa-onnx/releases/tag/speaker-recongition-models), WeSpeaker-Mitwirkende, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), unverändertes ONNX-Modell.
 - [Tamarillo Voice Deepfake Guard Base](https://huggingface.co/Tamarillo/voice-deepfake-guard-base/tree/6105a3ad3f242b839f1faaa870260406965d23fa), unveränderte mehrsprachige INT8-Ausgabe, Apache 2.0. Synthetikwert ab 0,20 führt zur Ablehnung. Das Modell liefert eine Schätzung.
 - `./b1 test` prüft Rollen, Rechte, Sperren und Freigaben. `./b1 browser-test` prüft zusätzlich die Einrichtung mit simulierten Eingängen. Beim Bau laufen beide Modelle mit einem stillen Testsignal. Die Docker-Integration prüft außerdem den authentifizierten Sprachdienst und die Ablehnung von Stille.
+- `./b1 doctor` und `./b1 smoke` verwenden einen eigenen Diagnoseschlüssel mit fest vorgegebenen Testanfragen. Der Audiotest von `./b1 smoke` nutzt einen eigenen Zustand für das Aktivierungswort und prüft die Modellversion. Er funktioniert auch bei gesperrten Stimmen, ohne Mikrofone zu öffnen oder eine Freigabe aufzuheben.

@@ -388,7 +388,8 @@ class RoomRig:
         async def fake(backend):
             reader = asyncio.StreamReader()
             reader.feed_data(bytes([255, 0, 0]) * (800 * 450))
-            yield reader, None
+            self.camera_audio = asyncio.StreamReader() if "listen" in backend.selected else None
+            yield reader if "video" in backend.selected else None, self.camera_audio
 
         self.startpatch(patch.object(relay.Relay, "decode", fake))
         await self.login()
@@ -436,7 +437,7 @@ class Frontend(RoomRig, unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.rooms.arms)
 
     async def test_ptz_or_audio_without_permission_terminates(self):
-        for command in ({"type": "move", "direction": "left"}, bytes(relay.PCM)):
+        for command in ({"type": "move", "direction": "left"}, bytes(relay.PCM), {"type":"monitor", "active":True}):
             sock = await self.open()
             if isinstance(command, dict):
                 await sock.send_json(command)
@@ -444,6 +445,32 @@ class Frontend(RoomRig, unittest.IsolatedAsyncioTestCase):
                 await sock.send_bytes(command)
             self.assertEqual((await sock.receive_json(timeout=3))["type"], "unavailable")
             await sock.close()
+
+    async def test_voice_station_relay_requires_monitor_and_gates_other_microphones(self):
+        self.front.desk.set_policy("Allgemein", 3, {"cameras": 3, "rules": 3})
+        self.assertEqual((await self.call("arm", code=integration.secret("login"))).status, 200)
+        reply = await self.call("ticket", id="diele", flags=["listen", "wake"], cap=3)
+        self.assertEqual(reply.status, 200)
+        async with self.client.ws_connect("/api/rooms/live", headers=self.origin) as sock:
+            await sock.send_json(await reply.json())
+            ready = await sock.receive_json(timeout=3)
+            self.assertFalse(ready["monitor"])
+            stream = next(iter(self.rooms.live))
+            delivered = asyncio.Event()
+            stream.ear.feed = lambda data: delivered.set()
+            self.camera_audio.feed_data(bytes(relay.PCM))
+            await asyncio.wait_for(delivered.wait(), 3)
+            self.assertFalse(self.front.speakers.sound.muted())
+            delivered.clear()
+            await sock.send_json({"type": "monitor", "active": True})
+            self.assertTrue((await sock.receive_json(timeout=3))["active"])
+            self.camera_audio.feed_data(bytes(relay.PCM))
+            self.assertEqual(await sock.receive_bytes(timeout=3), b"A" + bytes(relay.PCM))
+            self.assertFalse(delivered.is_set())
+            self.assertTrue(self.front.speakers.sound.muted())
+            await sock.send_json({"type": "monitor", "active": False})
+            self.assertFalse((await sock.receive_json(timeout=3))["active"])
+            self.assertEqual((await self.post("chat", prompt="Hallo", source="voice")).status, 403)
 
     async def test_stop_on_project_halt_private_switch_and_logout(self):
         for action in ("halt", "private", "logout"):

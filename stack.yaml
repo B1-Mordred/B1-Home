@@ -102,6 +102,7 @@ services:
       - ./.local/progress:/progress:ro
       - ./.local/keys/login:/run/b1/login:ro
       - ./.local/keys/device:/run/b1/device:ro
+      - ./.local/keys/probe:/run/b1/probe:ro
       - ./.local/keys/voice:/run/b1/voice:ro
       - ./.local/keys/hermes:/run/b1/hermes:ro
       - ./.local/keys/router-ui:/run/b1/router-ui:ro
@@ -455,7 +456,7 @@ services:
       B1_PORT: "${B1_PORT:-8787}"
     networks: [core, agents, speech]
     volumes:
-      - ./.local/keys/device:/run/b1/device:ro
+      - ./.local/keys/probe:/run/b1/probe:ro
       - ./.local/keys/voice:/run/b1/voice:ro
       - ./.local/keys/router-agent:/run/b1/router-agent:ro
       - ./.local/keys/hermes:/run/b1/hermes:ro

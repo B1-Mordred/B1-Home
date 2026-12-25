@@ -39,9 +39,13 @@ class Sound:
     def muted(self):
         return time.monotonic() < self.until
 
+    def overlaps(self, raw):
+        # A long recording can finish after the playback guard has already expired.
+        return bool(self.until and time.monotonic() - len(raw) / 32000 < self.until)
+
     def claim(self, raw):
         now = time.monotonic()
-        if self.muted() or now < self.last + 1.5:
+        if self.overlaps(raw) or now < self.last + 1.5:
             return False
         length, key = signature(raw)
         self.expire()

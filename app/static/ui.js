@@ -258,22 +258,29 @@ async function frame(samples){
 }
 async function openMic(button){
   if(stream){if(button)record(true);return;}
-  if(busy||sending)return;
+  if(busy||sending||ctx)return;
+  const mark=epoch;
   $("alerts").textContent="";
   try{
     if(!navigator.mediaDevices)throw new Error("Mikrofonzugriff nur über localhost.");
     ctx=new AudioContext();await ctx.resume();
+    if(mark!==epoch)return;
     await ctx.audioWorklet.addModule("/mic.js");
+    if(mark!==epoch)return;
     const id=$("input").value;
-    stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,channelCount:1,
+    const source=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,channelCount:1,
       ...(id?{deviceId:{exact:id}}:{})}});
+    if(mark!==epoch){source.getTracks().forEach(t=>t.stop());return;}
+    stream=source;
     const lease=await (await api("audio/acquire",{})).json();
+    if(mark!==epoch)return;
     voiceSerial=lease.serial||null;
     if(voiceSerial&&$("wake").checked)await window.voiceUI.extra(ctx,stream);
+    if(mark!==epoch)return;
     const node=new AudioWorkletNode(ctx,"b1-pcm");node.port.onmessage=e=>frame(e.data);
     ctx.createMediaStreamSource(stream).connect(node).connect(ctx.destination);
     if(button)record(true);else micState();await devices();
-  }catch(e){$("wake").checked=false;closeMic();error(e);}
+  }catch(e){if(mark===epoch){$("wake").checked=false;closeMic();error(e);}}
 }
 $("mic").onclick=()=>recording?finish():openMic(true);
 $("wake").onchange=()=>$("wake").checked?openMic(false):closeMic();

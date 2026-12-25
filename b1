@@ -48,7 +48,7 @@ if ! test -s .local/vault/master; then
 fi
 touch .local/vault/initialized
 test -f .env || cp .env.example .env
-for k in router-plan router-ui router-agent hermes voice device login strata link research; do
+for k in router-plan router-ui router-agent hermes voice device probe login strata link research; do
   if ! test -s ".local/keys/$k"; then
     od -An -N24 -tx1 /dev/urandom | tr -d ' \n' > ".local/keys/$k.new"
     test "$(wc -c < ".local/keys/$k.new")" -eq 48

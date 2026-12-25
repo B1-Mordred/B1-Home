@@ -222,7 +222,8 @@ window.voiceUI=(()=>{
       if(!serial||primary!==stream)throw new Error("Freigabe erneuern.");
       let waiting=false,clip=null,quiet=0,heard=false,chunks=[];
       node.port.onmessage=async e=>{
-        if(stream!==primary||busy||sending)return;
+        if(stream!==primary)return;
+        if(busy||sending){clip=null;chunks=[];return;}
         try{
           if(clip){
             clip.push(e.data);
@@ -235,7 +236,7 @@ window.voiceUI=(()=>{
             chunks.push(e.data);if(chunks.length<2)return;
             waiting=true;
             const data=await binary("audio/wake",combine(chunks.splice(0)),headers);
-            waiting=false;if(data.awake){clip=[];quiet=0;heard=false;}
+            waiting=false;if(data.awake&&stream===primary&&!busy&&!sending){clip=[];quiet=0;heard=false;}
           }
         }catch(e){if(stream===primary){stopInputs();error(e);}}
       };
@@ -245,7 +246,7 @@ window.voiceUI=(()=>{
   function status(s){
     if(scope&&scope!==s.speakerProject||!s.speakerPanel&&panel.open)reset();
     const changed=mode!==s.voiceMode;
-    if(changed&&stream)stopInputs();
+    if(changed&&(stream||ctx))stopInputs();
     scope=s.speakerProject;mode=s.voiceMode;
     if(changed)window.dispatchEvent(new Event("b1-voice-mode"));
     $("voiceOpen").hidden=$("roomProfiles").hidden=!s.speakerPanel;
