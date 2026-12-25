@@ -14,7 +14,14 @@ jobs:
         run: |
           sh -n deploy/nodes.sh
           node --check app/static/nodes.js
+          node --check app/static/terminal.js
+          node --check app/static/world.js
+          docker compose -f terminals.yaml config --quiet
           docker compose -f devices.yaml --profile '*' config --quiet
+      - name: Verify the terminal HTTPS boundary without a network
+        run: |
+          docker build -f deploy/Terminalfile -t b1-home-terminals:1 .
+          docker run --rm --read-only --network none --tmpfs /tmp:mode=1777 b1-home-terminals:1 checks.terminals_docker -v
       - name: Verify TLS and broker isolation on loopback
         run: |
           docker build -f deploy/Nodefile -t b1-home-nodes:1 .

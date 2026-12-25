@@ -1,0 +1,72 @@
+"""Validate the LAN listener and the narrow Unix link under Docker --network none."""
+
+import ssl
+import tempfile
+import unittest
+from pathlib import Path
+
+from aiohttp import ClientSession, web
+
+from app.nodes.gate import certificates
+from app.terminal_gateway import app
+
+
+class Gateway(unittest.IsolatedAsyncioTestCase):
+    async def test_boundary(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            host = "192.168.65.2"
+            root = Path(tmp)
+            socket = tmp + "/view"
+            ca, _ = certificates(root, host)
+            server = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            server.load_cert_chain(root / "server.crt", root / "server.key")
+            client = ssl.create_default_context(cadata=ca)
+            requests = []
+
+            async def accept(req):
+                requests.append(
+                    (req.path, req.headers.get("X-View"), req.headers.get("Cookie"), await req.json())
+                )
+                return web.json_response({"view": None})
+
+            local = web.Application()
+            local.router.add_post("/{op}", accept)
+            inside = web.AppRunner(local)
+            outside = web.AppRunner(app(host, socket))
+            await inside.setup()
+            await outside.setup()
+            try:
+                await web.UnixSite(inside, socket).start()
+                await web.TCPSite(outside, "127.0.0.1", 0, ssl_context=server).start()
+                base = "https://127.0.0.1:" + str(outside.addresses[0][1])
+                headers = {
+                    "Host": host + ":8843",
+                    "Origin": "https://" + host + ":8843",
+                    "Cookie": "sid=owner",
+                    "X-View": "display",
+                }
+                async with ClientSession() as http:
+                    for url in ("/", "/terminal.js", "/terminal.css"):
+                        async with http.get(base + url, headers=headers, ssl=client) as r:
+                            self.assertEqual(r.status, 200)
+                            self.assertEqual(r.headers["Cache-Control"], "no-store")
+                            self.assertTrue(await r.read())
+                    for url, change, code in (
+                        ("/api/desk", {}, 404),
+                        ("/view/desk", {}, 403),
+                        ("/view/poll", {"Origin": "https://wrong"}, 403),
+                        ("/view/poll", {"Host": "wrong"}, 403),
+                        ("/view/poll", {}, 200),
+                    ):
+                        async with http.post(
+                            base + url, json={}, headers={**headers, **change}, ssl=client
+                        ) as r:
+                            self.assertEqual(r.status, code)
+                    self.assertEqual(requests, [("/poll", "display", None, {})])
+            finally:
+                await outside.cleanup()
+                await inside.cleanup()
+
+
+if __name__ == "__main__":
+    unittest.main()

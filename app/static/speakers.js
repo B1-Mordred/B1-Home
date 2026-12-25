@@ -6,7 +6,7 @@ window.voiceUI=(()=>{
   const inputsBySlot=new Map(), editor=$("voiceEdit");
   const permissions={context:"Gespräch und Rückfragen",calendar:"Kalender",tasks:"Aufgaben",files:"Projektwissen",
     scene:"Raumauskünfte",reports:"Auftragsergebnisse vorlesen",pair:"Gesicht zusätzlich prüfen",
-    initiative:"Eigeninitiative und Erklärungen",delegation:"Projektaufträge und globaler Notstopp",partner:"Persönliche Werkstatt und Navigation",duplex:"Gegensprechen im Dialog",nodes:"Raumstatus, Anwesenheit und Gerätestopp"};
+    initiative:"Eigeninitiative und Erklärungen",delegation:"Projektaufträge und globaler Notstopp",partner:"Persönliche Werkstatt und Navigation",duplex:"Gegensprechen im Dialog",nodes:"Raumstatus, Anwesenheit und Gerätestopp",world:"Arbeitsplatz und bestätigte Ablageorte"};
   let listeningSlot="";
   function listening(slot,data){
     if(data.listeningForReply||data.follow){
@@ -81,6 +81,7 @@ window.voiceUI=(()=>{
       const box=element("section");box.dataset.channel=key;
       row.append(select);box.append(row);
       for(const [name,title] of Object.entries(permissions)){
+        if(key.startsWith("term/")&&name!=="world")continue;
         if(["pair","reports"].includes(name)&&!key.startsWith("cam/"))continue;
         const label=element("label",undefined,"toggle"), input=element("input");
         input.type="checkbox";input.dataset.permission=name;

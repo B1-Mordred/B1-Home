@@ -48,6 +48,7 @@ services:
       - ./.local/nodes/registry:/registry:ro
       - ./.local/nodes/wireless:/wireless:ro
       - ./.local/nodes/releases:/releases
+      - ./.local/nodes/transfer:/transfer
       - ./.local/nodes/signer:/signer
       - ./.local/nodes/trust:/trust
       - ./.local/device-keys:/device-keys:ro

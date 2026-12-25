@@ -31,7 +31,9 @@
   const show=id=>{
     if(!panel.open)return;
     if(panel.dataset.section==="dimensions"&&id!=="dimensions")measures.clear();
+    if(panel.dataset.section==="world"&&id!=="world")world.leave();
     panel.dataset.section=id;
+    if(id==="world"&&state)world.enter(state.project);
     window.consoleUI.highlight(id);
     if(id!=="rooms"&&!$("rooms").hidden)rooms.reset();
     if(id==="rooms")rooms.enter();
@@ -51,7 +53,7 @@
   };
   sections.forEach(b=>b.onclick=()=>show(b.dataset.panel));
   function reset(){
-    measures.clear();nodes.reset();partner.reset();board.reset();initiative.reset();
+    world.reset();measures.clear();nodes.reset();partner.reset();board.reset();initiative.reset();
     rooms.reset();
     eyes.reset();
     extra.reset();
@@ -70,7 +72,7 @@
   };
   window.deskScope=s=>{
     if(!state)return;
-    const revoked=panel.dataset.section==="dimensions"&&(!s.partner||state.policy.epoch!==s.policyEpoch);
+    const revoked=panel.dataset.section==="world"&&state.policy.epoch!==s.policyEpoch||panel.dataset.section==="dimensions"&&(!s.partner||state.policy.epoch!==s.policyEpoch);
     if(!s.desk||state.project!==s.project||revoked)window.deskReset();
   };
   panel.onclose=()=>{if(!panel.open&&$("main").dataset.view==="work"){reset();window.consoleUI.returnFromWork();}};
@@ -165,6 +167,8 @@
   toolNames.initiative="Eigeninitiative";toolNames.delegation="Projektaufträge";
   toolNames.partner="Werkstatt";toolNames.practice="Lernabläufe";
   toolNames.nodes="Geräte und Räume";toolNames.firmware="Firmware und USB";
+  toolNames.world="Arbeitsplatz";toolNames.regulation="Zielregelung";toolNames.terminals="Übergabe und Terminal-USB";
+  const world=window.worldUI({panel,sendAction,confirmAction,action,bind,options,block,val,empty,show,levels,run});
   const nodes=window.nodeUI({panel,sendAction,confirmAction,action,bind,options,block,reload,val,empty,levels,run});
   const partner=window.partnerUI({panel,sendAction,confirmAction,action,bind,options,block,reload,val,empty,show,levels,run,load:rows=>extra.loadSteps(rows)});
   const measures=window.dimensionUI({sendAction,show,download});
@@ -286,6 +290,7 @@
   bind("startWatch",()=>change("monitor",{term:val("publicTerm"),mode:val("watchMode"),period:Number(val("watchRate"))}));
   function render(s){
     board.render(s);initiative.render(s);
+    if(panel.dataset.section==="world")world.enter(s.project);
     $("dimensionNav").hidden=!s.partner?.available||s.initiative.stopped||Math.min(s.policy.level,s.policy.tools.partner,s.policy.tools.memory)<2;
     window.consoleUI.project(s);
     $("panic").disabled=$("applyCaps").disabled=s.initiative.stopped;

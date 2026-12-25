@@ -51,6 +51,21 @@ class Firmware(unittest.TestCase):
         with self.assertRaises(InvalidTag):
             a.serial("flash", self.m)
 
+    def test_terminal_package(self):
+        from app.nodes import portable
+        with patch.object(portable, "ROOT", self.file.parent), patch.object(a,"credential",return_value=self.m):
+            res=portable.issue(self.m)
+        raw=(self.file.parent/res["file"]).read_bytes()
+        self.assertNotIn(self.raw,raw)
+        m,blob,receipt=portable.unpack(raw,res["code"])
+        self.assertEqual((m["sha"],blob,c.digest(receipt.encode())),(self.m["sha"],self.raw,res["receipt"]))
+        with self.assertRaises(InvalidTag):
+            portable.unpack(raw[:-1],res["code"])
+        with self.assertRaises(ValueError):
+            portable.unpack(raw,res["code"][:32]+"0"*32)
+        with patch("time.time",return_value=res["expires"]),self.assertRaises(ValueError):
+            portable.unpack(raw,res["code"])
+
     def test_matching_board_only(self):
         for name in ("write_flash", "verify_flash"):
             inspect.signature(getattr(esptool, name)).bind(None, [(0, self.raw)])

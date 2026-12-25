@@ -130,6 +130,7 @@ async function submit(text,source="typed"){
         if(obj.error)throw new Error(obj.error);
         if(obj.route==="desk"||obj.route==="web")readOut=false;
         if(obj.route)tag.textContent=({fast:"JARVIS · LFM3",analysis:"JARVIS · Hermes",web:"Web · Quellen",desk:"JARVIS · Projekt"})[obj.route];
+        if(obj.workplace&&obj.route===undefined&&tag.textContent==="JARVIS · Projekt")p.parentNode.append(actionButton("Arbeitsplatz öffnen",()=>window.goWorkspace("world")));
         if(obj.flowDraft&&obj.route===undefined&&tag.textContent==="JARVIS · Projekt")
           p.parentNode.append(actionButton("Ablauf prüfen",()=>window.openFlow(obj.flowDraft)));
         if(obj.memory)feedbackBox(p.parentNode,obj.memory);

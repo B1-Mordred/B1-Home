@@ -1,0 +1,355 @@
+"use strict";
+window.worldUI=({panel,sendAction,confirmAction,action,bind,options,block,val,empty,show,levels})=>{
+  const $w=name=>$("world"+name), get=name=>val("world"+name), put=(name,v)=>$w(name).value=v;
+  const set=(name,v)=>$w(name).textContent=v, num=name=>$w(name).valueAsNumber, yes=name=>$w(name).checked;
+  const on=(key,fn)=>bind("world"+key,fn), call=(verb,value={})=>sendAction("world",{verb,value});
+  const stamp=t=>new Date(t*1000).toLocaleString("de-DE");
+  const controls=["Low","High","Maximum","Step","Seconds","Changes","Watts","Wh"];
+  const defaults={Low:450,High:550,Maximum:60,Step:10,Seconds:120,Changes:12,Watts:25,Wh:5,Duration:20,Minutes:30,Days:30};
+  let model,project="",rev=0,loop,running=false,loading=false,scan="",demo=[],trial="",photo=null,rect=null,origin=null;
+  let codeTimer,kitTimer,clientState="",editId=0;
+  const visible=()=>panel.open&&panel.dataset.section==="world"&&!!project;
+  const selected=name=>Array.from($w(name).querySelectorAll("input:checked"),e=>e.value);
+  const reveal=name=>{
+    const el=$w(name);
+    if(el.tagName==="DETAILS")el.open=true;
+    el.scrollIntoView({block:"center"});
+  };
+  function checks(name,items){
+    const was=selected(name);
+    set(name,"");
+    for(const [key,text] of items){
+      const label=element("label",undefined,"toggle"),input=element("input");
+      input.type="checkbox";input.value=key;input.checked=was.includes(key);
+      label.append(input,document.createTextNode(text));$w(name).append(label);
+    }
+  }
+  function forgetImage(){
+    scan="";photo?.close();photo=null;rect=origin=null;
+    const c=$w("Crop");c.width=1;c.hidden=true;
+    put("Upload","");set("Matches","");$w("FromScan").checked=false;
+  }
+  function leave(){
+    rev++;clearInterval(loop);clearTimeout(codeTimer);clearTimeout(kitTimer);
+    forgetImage();cancelEdit();set("Code","");set("Kit","");put("Receipt","");$w("Checked").checked=false;
+    set("Doc","");$w("Doc").hidden=true;loading=false;running=false;clientState="";
+    $w("Body").hidden=true;
+  }
+  function reset(){
+    leave();project="";model=null;demo=[];trial="";
+    for(const id of ["Title","Cards","Reasons","Edges","Records","Results","Versions","Clients","Targets","Events","Diagnostic","Status","Live","Simulation","Order","Found","Outputs","Gateway"])set(id,"");
+    for(const el of $w("").querySelectorAll("select"))el.replaceChildren();
+    for(const el of $w("").querySelectorAll("input")){if(el.type==="checkbox")el.checked=false;else el.value="";}
+  }
+  async function enter(p){
+    const fresh=project!==p;
+    if(fresh){reset();project=p;for(const [id,v] of Object.entries(defaults))put(id,v);}
+    else leave();
+    const mark=rev;
+    set("Title","Arbeitsplatz");set("Status","Wird geladen …");
+    try{
+      await refresh(mark,true);
+      if(mark===rev&&visible()&&model?.level)loop=setInterval(pulse,3200);
+    }catch{if(mark===rev)set("Status","Projekt und Zugriff prüfen. Über Aktualisieren erneut laden.");}
+  }
+  async function refresh(mark=rev,fill=false){
+    loading=true;
+    try{
+      const data=await call("view");
+      if(mark!==rev||!visible())return;
+      model=data;
+      $w("Body").hidden=!data.level;
+      if(!data.level){set("Status",data.enabled?"Keine Freigabe · Autonomie prüfen":"Arbeitsplatz deaktiviert");return;}
+      const g=data.graph;
+      set("Status",levels[data.level]);
+      options("worldMode",[["auto","Aus Kontext"],...Object.entries(data.modes)]);
+      options("worldKind",Object.entries(data.kinds));
+      options("worldRoom",[["","Projektweit"],...g.rooms.map(n=>[n,n])]);
+      options("worldLesson",[[0,"Nach Tätigkeit"],...data.lessons.filter(r=>r.active).map(r=>[r.id,r.name+" · v"+r.version])]);
+      const current=data.draft||data.plan;
+      if(current&&fill){
+        put("Goal",current.goal);put("Mode",current.mode||current.context?.mode||"auto");put("Room",current.room||"");
+        put("Lesson",current.lesson||0);put("Minutes",current.minutes||30);
+      }
+      $w("Start").disabled=$w("Save").disabled=$w("Repair").disabled=data.level<2;
+      $w("Finish").disabled=!data.plan;
+      $w("Pair").disabled=data.level<3;
+      $w("Gateway").textContent=data.gateway?"Einmalcode am Zielgerät eingeben. Danach den aktiven Arbeitsstand separat freigeben.":"Für LAN-Terminals B1 mit ./b1 offline-terminals starten.";
+      $w("Network").hidden=!data.gateway;
+      options("worldBinary",g.devices.flatMap(d=>d.versions.map(v=>[d.device+"/"+v.version,d.name+" · "+v.version.slice(0,12)+(v.tested?" · geprüft":" · neu")])));
+      $w("Export").disabled=$w("Installed").disabled=!get("Binary")||data.level<3;
+      checks("Targets",[...new Set(g.records.filter(r=>r.kind==="reference").map(r=>r.subject))].map(k=>[k,"Bildvergleich · "+k]));
+      clients(data.terminals,true);live(data.regulation);deviceOptions();edges();memory();lessons();
+      set("Diagnostic",data.diagnostic.concat([data.issues.expired+" abgelaufen · "+data.issues.unlinked.length+" Raumverweise offen"]).join("\n"));
+      set("Events","");
+      for(const row of data.events)$w("Events").append(element("p",stamp(row.stamp)+" · "+row.text));
+      if(data.draft&&fill){const view=await call("design",data.draft);if(mark===rev)cards(view.plan,false);}
+      else cards(data.plan,!!data.plan);
+      if(data.instruction){
+        demo=[];put("Description",data.instruction);order();reveal("Learn");$w("Name").focus();
+      }
+    }finally{if(mark===rev)loading=false;}
+  }
+  async function pulse(){
+    if(!visible()||running||loading||document.hidden||$("confirm").open)return;
+    const mark=rev;running=true;
+    try{
+      const status=await call("pulse");
+      if(mark!==rev||!visible())return;
+      if(!!model.plan!==status.active)await refresh(mark);
+      else{live(status.regulation);clients(status.terminals);}
+    }catch{if(mark===rev)set("Live","Rückmeldung fehlt · Status prüfen.");}
+    finally{if(mark===rev)running=false;}
+  }
+  async function change(verb,args){
+    const mark=rev,pre=verb==="next"?await sendAction("mission",{verb,value:args}):await call(verb,args);
+    if(mark!==rev)return;
+    $("stepUp").hidden=false;$("extraCode").value="";
+    let ok,code;
+    try{ok=await confirmAction(pre.preview);code=val("extraCode");}
+    finally{$("stepUp").hidden=true;$("extraCode").value="";}
+    if(mark!==rev)return;
+    if(!ok){await sendAction("discard");return "Verworfen.";}
+    const r=await sendAction("confirm",{token:pre.token,code});
+    if(mark!==rev)return;
+    if(r.pair){clearTimeout(codeTimer);set("Code","Einmalcode · "+r.pair);codeTimer=setTimeout(()=>set("Code",""),120000);}
+    if(r.kit){
+      clearTimeout(kitTimer);
+      set("Kit",".local/nodes/transfer/"+r.file+"\nPaketcode · "+r.kit+"\n"+r.seconds+" Sekunden gültig");
+      kitTimer=setTimeout(()=>set("Kit",""),r.seconds*1000);
+    }
+    if(verb==="transfer"){$w("Dialog").checked=false;put("Note","");}
+    if(verb==="installed"){set("Kit","");put("Receipt","");$w("Checked").checked=false;}
+    if(["remember","correct","finish","forget"].includes(verb)){cancelEdit();put("Value","");set("Found","");forgetImage();}
+    if(verb==="teach"){demo=[];trial="";put("Description","");}
+    await refresh(mark);
+    return r.text;
+  }
+  async function stop(verb,name=""){
+    const mark=rev;
+    try{
+      const r=await api("desk",{action:"worldStop",project,verb,name});
+      const data=await r.json();
+      if(mark!==rev)return;
+      set("Status",data.text);set("Code","");
+      if(verb==="stop"){forgetImage();cancelEdit();set("Kit","");set("Doc","");set("Found","");}
+      await refresh(mark);
+    }catch{if(mark===rev)set("Status","Stopp nicht bestätigt · Gerät vor Ort prüfen.");}
+  }
+  $w("Halt").onclick=()=>stop("stop");
+  $w("Off").onclick=()=>stop("off");
+  $w("Disconnect").onclick=()=>stop("disconnect");
+  $w("Devices").onclick=()=>show("nodes");
+  $w("Audit").onclick=()=>show("power");
+  function draft(){return {goal:get("Goal").trim(),room:get("Room"),mode:get("Mode"),lesson:Number(get("Lesson")),minutes:num("Minutes")};}
+  on("Design",async()=>{
+    const mark=rev,r=await call("design",draft());if(mark===rev)cards(r.plan,false);
+    return "Vorschau · Geräte bleiben unverändert.";
+  });
+  on("Start",()=>change("session",draft()));
+  async function readDoc(d){
+    const mark=rev,r=await call("open",{id:d.id,hash:d.hash});
+    if(mark!==rev)return;
+    const el=$w("Doc");el.hidden=false;el.replaceChildren(element("h4",r.name),actionButton("Schließen",()=>{el.hidden=true;el.replaceChildren();}));
+    for(const part of r.rows)el.append(element("small",part.location),element("p",part.body));
+    reveal("Doc");
+    return "Auszug · Stand "+d.hash.slice(0,12);
+  }
+  function cards(p,active){
+    set("Cards","");set("Doc","");$w("Doc").hidden=true;
+    $w("").dataset.mode=p?.context.mode||"";
+    set("Title",p?(active?"Aktiv · ":"Vorschau · ")+p.context.title:"Arbeitsplatz");
+    set("Reasons",p?[p.goal,p.context.unclear?"Bitte Tätigkeit festlegen":p.context.explicit?"Manuell gewählt":"Vermutete Tätigkeit",
+        ...p.context.reasons,...p.issues].join("  ·  "):"Formuliere ein Ziel oder wähle eine Tätigkeit. Fehlende Angaben bleiben offen.");
+    if(!p)return;
+    const lux=p.goal.match(/(?:zwischen|auf)\s+(\d{1,4})(?:\s+und\s+(\d{1,4}))?\s+lux/i);
+    if(lux&&!active){
+      put("Channel","led");put("Low",lux[2]?+lux[1]:Math.max(1,+lux[1]-50));put("High",lux[2]?+lux[2]:+lux[1]+50);deviceOptions();
+    }
+    for(const [index,phase] of p.phases.entries()){
+      const card=block($w("Cards"),String(index+1).padStart(2,"0")+"  ·  "+phase.title);
+      card.dataset.phase=phase.key;
+      if(phase.missing)card.append(element("small","Noch keine bestätigte Quelle."));
+      const list=element("ul");
+      for(const line of phase.lines)list.append(element("li",line));
+      card.append(list);
+      const jump=(label,id)=>card.append(actionButton(label,()=>show(id)));
+      if(phase.key==="drawing"){
+        for(const doc of p.docs)card.append(action(doc.name,()=>readDoc(doc)));
+        if(!$("dimensionNav").hidden)jump("Maßvergleich","dimensions");
+        jump("Quellen","sources");
+      }else if(phase.key==="measure"){
+        card.append(actionButton("Regelung prüfen",()=>reveal("Control")));jump("Geräte","nodes");
+      }else if(phase.key==="record")card.append(actionButton("Ergebnis festhalten",()=>{
+        put("Kind","checkpoint");kindChanged();if(!get("Subject"))put("Subject",p.goal.slice(0,62));reveal("Memory");$w("Value").focus();
+      }));
+      else if(phase.key==="inspect")card.append(actionButton("Bild vergleichen",()=>{$w("Memory").open=true;reveal("Vision");}));
+      else if(phase.key==="next"&&p.job&&active){
+        card.append(action("Schritt als erledigt prüfen",()=>change("next",{id:p.job})));
+        jump("Auftrag öffnen","controlCenter");
+      }
+      else if(phase.key==="parts"&&!$("partnerNav").hidden)jump("Werkstatt","partner");
+      else if(phase.key==="brief")jump("Projektwissen","sources");
+      else if(p.context.mode==="day")jump("Mein Tag","personal");
+      else jump("Aufträge","controlCenter");
+    }
+  }
+  function deviceOptions(){
+    const rows=model.graph.devices.filter(d=>d.room===get("Room")&&d.valid);
+    const select=key=>rows.filter(d=>d.parts.includes(key)).map(d=>[d.device,d.name]);
+    const chan=get("Channel"),sensors=select(chan==="led"?"lux":"bme");
+    options("worldSensor",sensors);options("worldMotion",select("motion"));
+    options("worldStandby",[["","Keiner"],...sensors.filter(([id])=>id!==get("Sensor"))]);
+    const possible=rows.filter(d=>d.parts.includes(chan));
+    checks("Outputs",possible.map(d=>[d.device,d.name+" · max. "+d.maximum+" %"]));
+    if(!possible.length)set("Outputs","Im gewählten Raum ist kein passender Ausgang bereit.");
+    $w("Adaptive").disabled=$w("Standby").disabled=model.level<4;
+    $w("Regulate").disabled=model.level<3||!possible.length;
+    set("Simulation","");
+  }
+  $w("Channel").onchange=()=>{
+    const light=get("Channel")==="led";put("Low",light?450:23);put("High",light?550:25);deviceOptions();
+  };
+  $w("Room").onchange=$w("Sensor").onchange=deviceOptions;
+  function regulation(){
+    const values={room:get("Room"),output:get("Channel"),sensor:get("Sensor"),motion:get("Motion"),standby:get("Standby"),outputs:selected("Outputs"),adaptive:yes("Adaptive")};
+    for(const id of controls)values[id.toLowerCase()]=num(id);
+    return values;
+  }
+  on("Simulate",async()=>{set("Simulation",(await call("simulate",regulation())).text);return "Simulation beendet.";});
+  on("Regulate",()=>change("control",regulation()));
+  function live(r){
+    $w("Off").disabled=!r.active;
+    set("Live",r.active?[r.note,r.sensor,(r.value??"–")+(r.config.output==="led"?" lx":" °C"),r.level+" %",r.updates+" Änderungen",r.wh+" Wh",r.seconds+" s"].join("  ·  "):r.note);
+  }
+  function edges(){
+    set("Edges","");
+    const needle=get("Filter").trim().toLowerCase();
+    const rows=model.graph.edges.filter(e=>[e.subject,e.relation,e.value,e.room,e.origin].join(" ").toLowerCase().includes(needle));
+    $w("Edges").append(element("small",rows.length+" Beziehungen · bis zu 100 Treffer"));
+    for(const r of rows.slice(0,100))block($w("Edges"),r.subject+"  ·  "+r.relation+"  ·  "+r.value,
+      [r.room,r.origin,r.confidence,stamp(r.stamp),r.expires?"gültig bis "+stamp(r.expires):""].filter(Boolean).join("  ·  "));
+  }
+  $w("Filter").oninput=edges;
+  function kindChanged(){$w("RelationLabel").hidden=get("Kind")!=="link";}
+  $w("Kind").onchange=kindChanged;
+  function memory(){
+    kindChanged();set("Records","");
+    for(const row of model.graph.records){
+      const card=block($w("Records"),row.subject+" · "+row.relation+" · "+row.value,
+        [row.room,row.origin,stamp(row.stamp),"bis "+stamp(row.expires)].filter(Boolean).join("  ·  "));
+      card.append(actionButton("Korrigieren",()=>{
+        editId=row.id;put("Kind",row.kind);kindChanged();put("Subject",row.subject);put("Value",row.value);
+        put("Room",row.room);deviceOptions();put("Relation",row.relation);
+        put("Days",Math.max(1,Math.ceil((row.expires-Date.now()/1000)/86400)));
+        $w("CancelEdit").hidden=false;set("Save","Korrektur prüfen");reveal("Value");
+      }));
+      card.append(action("Vergessen",()=>change("forget",{id:row.id})));
+    }
+  }
+  function note(finish){
+    const kind=finish?"checkpoint":get("Kind");
+    const a={kind,subject:get("Subject"),value:get("Value"),room:get("Room"),days:num("Days")};
+    if(kind==="link")a.relation=get("Relation");
+    if(kind==="reference"||kind==="location"&&yes("FromScan"))a.scan=scan;
+    return a;
+  }
+  on("Find",async()=>{set("Found",(await call("find",{subject:get("Subject")})).text);});
+  function cancelEdit(){
+    if(editId){put("Subject","");put("Value","");}
+    editId=0;set("Save","Eintrag prüfen");$w("CancelEdit").hidden=true;
+  }
+  $w("CancelEdit").onclick=cancelEdit;
+  on("Save",()=>editId?change("correct",{id:editId,note:note(false)}):change("remember",note(false)));
+  on("Finish",()=>change("finish",note(true)));
+  const canvas=$w("Crop");
+  function draw(){
+    const ctx=canvas.getContext("2d");ctx.drawImage(photo,0,0,canvas.width,canvas.height);
+    if(rect){ctx.lineWidth=3;ctx.strokeStyle="#58eed9";ctx.strokeRect(...rect);}
+  }
+  function coords(e){
+    const b=canvas.getBoundingClientRect();
+    return [Math.max(0,Math.min(canvas.width,(e.clientX-b.left)*canvas.width/b.width)),Math.max(0,Math.min(canvas.height,(e.clientY-b.top)*canvas.height/b.height))];
+  }
+  canvas.onpointerdown=e=>{origin=coords(e);canvas.setPointerCapture(e.pointerId);scan="";set("Matches","");};
+  canvas.onpointermove=e=>{
+    if(!origin)return;
+    const [x,y]=coords(e),[u,v]=origin;
+    rect=[Math.min(x,u),Math.min(y,v),Math.abs(x-u),Math.abs(y-v)];draw();
+  };
+  canvas.onpointerup=canvas.onpointercancel=()=>{origin=null;};
+  $w("Upload").onchange=async()=>{
+    const file=$w("Upload").files[0],mark=rev;
+    forgetImage();
+    try{
+      if(!file||file.size>15000000)throw Error();
+      const f=await createImageBitmap(file);
+      if(mark!==rev||photo){f.close();return;}
+      photo=f;
+      const scale=Math.min(1,1100/Math.max(f.width,f.height));
+      canvas.width=f.width*scale;canvas.height=f.height*scale;canvas.hidden=false;draw();
+    }catch{set("Matches","Bild prüfen · höchstens 15 MB.");}
+  };
+  $w("Clear").onclick=forgetImage;
+  on("Inspect",async()=>{
+    if(!photo)return "Bild wählen.";
+    const img=photo,area=rect,[x,y,w,h]=area||[0,0,canvas.width,canvas.height],scale=photo.width/canvas.width;
+    if(Math.min(w,h)<32)return "Größeren Ausschnitt wählen.";
+    const clip=element("canvas");clip.width=w;clip.height=h;
+    clip.getContext("2d").drawImage(photo,x*scale,y*scale,w*scale,h*scale,0,0,w,h);
+    const res=await call("image",{image:clip.toDataURL("image/jpeg",.9).split(",")[1]});
+    if(photo!==img||area!==rect)return;
+    scan=res.scan;
+    set("Matches",[(res.candidate?"Ähnlich · "+res.candidate:"Keine eindeutige Zuordnung"),...res.hits.map(v=>v.subject+" · "+v.score+"/100"),
+      res.change!==undefined?"Abweichung zur letzten Aufnahme · "+res.change+"/100":"",res.regions?.join(" · ")].filter(Boolean).join("\n"));
+    if(res.candidate)put("Subject",res.candidate);
+    else{put("Kind","reference");kindChanged();}
+    return "Ausschnitt geprüft · zum Speichern oben den Eintrag bestätigen.";
+  });
+  function order(){
+    trial="";set("Results","");$w("Teach").disabled=true;
+    set("Order",demo.map(k=>model.labels[k]).join(" → ")||"Beschreibung verwenden");
+  }
+  function lessons(){
+    set("Choices","");set("Versions","");order();
+    for(const [key,title] of Object.entries(model.labels))$w("Choices").append(actionButton(title,()=>{
+      if(!demo.includes(key))demo.push(key);order();
+    }));
+    for(const r of model.lessons){
+      const card=block($w("Versions"),r.name+" · v"+r.version+(r.active?" · aktiv":""),r.recipe.cards.map(k=>model.labels[k]).join(" → "));
+      if(!r.active)card.append(action("Erneut testen und aktivieren",()=>change("restore",{id:r.id})));
+      card.append(action("Löschen",()=>change("retire",{id:r.id})));
+    }
+  }
+  $w("Undo").onclick=()=>{demo.pop();order();};
+  $w("Name").oninput=$w("Description").oninput=order;
+  on("Trial",async()=>{
+    order();const mark=rev,proposal=()=>JSON.stringify([get("Name"),get("Description"),demo]),signature=proposal();
+    const res=await call("trial",{name:get("Name"),description:get("Description"),cards:demo});
+    if(mark!==rev||proposal()!==signature)return;
+    trial=res.trial;$w("Teach").disabled=model.level<2;
+    set("Results",res.cards.map(k=>model.labels[k]).join(" → ")+"\n"+res.cases.map(o=>o.name+" · "+o.shown+" verfügbar, "+o.missing+" offen").join("\n"));
+    return "Drei Prüfungen im Studio bestanden.";
+  });
+  on("Teach",()=>change("teach",{trial}));
+  on("Pair",()=>change("pair",{name:get("Station"),room:get("Place"),talk:yes("Talk"),camera:yes("Camera"),minutes:num("Duration")}));
+  function clients(rows,force=false){
+    const summary=JSON.stringify(rows.map(r=>[r.name,r.room,r.online,r.active,Math.ceil(r.remaining/60)]));
+    if(!force&&clientState===summary)return;
+    clientState=summary;set("Clients","");
+    for(const r of rows){
+      const card=block($w("Clients"),r.name+" · "+r.room,[r.online?"verbunden":"wartet",r.active?"Übergabe aktiv":"gesperrt",Math.ceil(r.remaining/60)+" min"].join(" · "));
+      if(r.online&&model.plan)card.append(action("Stand übergeben",()=>change("transfer",{name:r.name,note:get("Note"),dialog:yes("Dialog"),objects:r.camera?selected("Targets"):[]})));
+      card.append(actionButton("Trennen",()=>stop("disconnect",r.name)));
+    }
+  }
+  function kit(verb){
+    const [device,version]=get("Binary").split("/");
+    const args={device,version,checked:yes("Checked")};
+    if(verb==="installed")args.receipt=get("Receipt");
+    return change(verb,args);
+  }
+  on("Export",()=>kit("portable"));on("Installed",()=>kit("installed"));
+  on("Repair",()=>change("repair",{}));
+  return {enter,reset,leave};
+};

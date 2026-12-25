@@ -78,6 +78,7 @@ class Initiative(Engine):
             with self.db:
                 d.board.stop(project)
                 d.partner.abort(project)
+                d.world.stop(project,"Globaler Notstopp")
                 d.nodes.abort(project)
                 d.ops.revoked(project)
         d.schedule.log(p, "Globaler Notstopp")

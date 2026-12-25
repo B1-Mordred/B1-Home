@@ -8,6 +8,7 @@ from pathlib import Path
 import secrets
 from . import storage
 from .initiative import WHY
+from .world import model as world_model
 from .speakers.profiles import normal
 from .cameras import hub
 from .speakers.hub import Speakers
@@ -39,7 +40,7 @@ ASSETS["/initiative.js"]="initiative.js"
 ASSETS["/delegation.js"]="delegation.js"
 ASSETS["/partner.js"]="partner.js"
 ASSETS["/partner.css"]="partner.css"
-for asset in ("nodes.css", "nodes.js", "console.css", "console.js", "ring.js", "model.js", "dimensions.js"):
+for asset in ("world.css","world.js","nodes.css", "nodes.js", "console.css", "console.js", "ring.js", "model.js", "dimensions.js"):
     ASSETS["/" + asset] = asset
 HELP = ("Du bist JARVIS, der lokale deutschsprachige Assistent in B1-Home. "
         "Antworte auf Deutsch, möglichst kurz und konkret. Du hast keinen Systemzugriff. "
@@ -146,6 +147,8 @@ class Front:
         self.rooms.revoke(sid=sid)
         self.speakers.lock(sid=sid)
         obj = self.sessions.pop(sid)
+        if self.desk:
+            with self.desk.db:self.desk.world.stop(obj["project"],"Sitzung beendet")
         if self.desk and obj.get("eyeSession"):
             self.desk.ops.vision.stop(obj["project"],obj["eyeSession"])
         if self.mic[0] == sid:
@@ -237,6 +240,13 @@ class Front:
             return fail(409, "Eine Antwort ist bereits unterwegs.")
         session["busy"] = True
         try:
+            parsed=world_model.intent(prompt)
+            if parsed and (parsed[0]!="where" or normal(prompt).endswith((" hingelegt"," abgelegt"))) and self.desk and self.desk.world.enabled and not diagnostic and req[SID]!="device" and data.get("source","typed")=="typed" and not session["private"] and not self.remote:
+                try:
+                    result=self.desk.world.query(session["project"],parsed,session)
+                except desk.ERRORS:
+                    return fail(422,"Arbeitsplatz und Projektfreigabe prüfen.")
+                return await self.desk.send_result(req,{"text":result,"workplace":parsed[0]!="where"})
             if prompt.casefold().startswith("/delegieren ") or normal(prompt) in ("projektstand","projektbericht","was brauchst du noch von mir","welche entscheidungen stehen noch aus"):
                 if (not self.desk or req[SID]=="device" or data.get("source","typed")!="typed"
                         or session["private"] or self.remote or not self.desk.board.enabled):

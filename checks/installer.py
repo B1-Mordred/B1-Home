@@ -204,6 +204,18 @@ echo 'WM_CLASS(STRING) = "mousepad", "Mousepad"'
         self.assertNotIn("--wait-timeout 70 forge",self.invoke("start"))
         self.assertIn("stop forge",self.invoke("github-off"))
 
+    def test_terminal_offline_and_revoke(self):
+        self.invoke("install")
+        self.invoke("offline-terminals",False)
+        with (self.root/".env").open("a") as f:f.write("\nB1_IOT_ADDRESS=192.168.65.2\n")
+        self.assertIn("terminals.yaml build gateway",self.invoke("terminals-install"))
+        log=self.invoke("offline-terminals")
+        self.assertLess(log.index("stop adapter forge connect research"),log.index("-d gateway"))
+        self.assertIn("up --no-build --pull never --wait --wait-timeout 90 -d gateway",log)
+        self.assertNotIn("devices.yaml",log)
+        self.assertIn("terminals.yaml down",self.invoke("offline"))
+        self.assertNotIn("terminals.yaml",self.invoke("start"))
+
     def test_device_offline_and_explicit_usb(self):
         self.invoke("install")
         self.invoke("offline-devices",False)

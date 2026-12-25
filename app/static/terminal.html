@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>JARVIS · Terminal</title>
+  <link rel="stylesheet" href="/terminal.css">
+  <script defer src="/terminal.js"></script>
+</head>
+<body>
+  <header><b>JARVIS</b><span id="place">B1 · Lokales Terminal</span><button id="leave" hidden>Trennen</button></header>
+  <main>
+    <div class="orb" aria-hidden="true"><div></div></div>
+    <section id="join">
+      <h1>Mit B1 verbinden</h1>
+      <p>Einmalcode unter Projekte → Arbeitsplatz → Terminals erzeugen.</p>
+      <label>Einmalcode<input id="code" type="password" maxlength="60" autocomplete="off"></label>
+      <button id="pair">Koppeln</button>
+    </section>
+    <section id="display" hidden>
+      <small id="kind"></small>
+      <h1 id="goal"></h1>
+      <p id="note"></p><div id="dialog"></div>
+      <ol id="steps"></ol>
+      <p id="panels"></p>
+      <div class="tools"><button id="talk" hidden>Sprechen</button>
+      <label id="photo" hidden>Objekt prüfen<input id="file" type="file" accept="image/jpeg,image/png" capture="environment"></label></div>
+      <p id="reply" aria-live="polite"></p>
+    </section>
+    <p id="status" role="status"></p>
+  </main>
+</body>
+</html>

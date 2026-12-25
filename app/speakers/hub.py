@@ -253,6 +253,9 @@ class Speakers:
                     except ValueError:
                         self.pending.pop(token, None)
             sources = {"browser": "Browser und USB", "device": "B1 · ALSA"}
+            if getattr(self.front.desk,"world",None):
+                for station in self.front.desk.world.displays.state(p):
+                    if station["talk"]:sources["term/"+station["name"]]="Terminal · "+station["name"]
             stations = ["device"] if self.stations.device else []
             allowed = {}
             if self.front.rooms.enabled:
@@ -580,6 +583,7 @@ class Speakers:
                         "mission": "Kontrollzentrum",
                         "nav":"Ansicht gewechselt",
                         "nodes":"Raum und Geräte",
+                        "world":"Arbeitsplatz abgerufen",
                     }[ctx.intent.name],
                 )
             return response

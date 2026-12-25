@@ -80,7 +80,7 @@ def identity(esp):
 
 
 def serial(op, a):
-    import esptool
+    m = blob = None
 
     if op not in ("flash", "probe"):
         raise ValueError()
@@ -92,6 +92,14 @@ def serial(op, a):
         m = verify(PUB.read_bytes(), manifest, blob)
         if any(m[k] != a[k] for k in ("device", "binding", "sha", "version", "spec")):
             raise ValueError()
+    return program(op, m, blob)
+
+
+def program(op, m, blob):
+    import esptool
+
+    if op not in ("flash", "probe"):
+        raise ValueError()
     # Do not reconnect between the identity check and the flash.
     with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
         esp = esptool.detect_chip(port=PORT, connect_attempts=3)
@@ -189,6 +197,9 @@ def build(a):
 
 
 async def builder(op, a):
+    if op == "portable":
+        from .portable import issue
+        return await asyncio.to_thread(issue, a)
     if op == "build":
         return await asyncio.to_thread(build, a)
     if op == "purge":

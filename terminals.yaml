@@ -1,0 +1,25 @@
+services:
+  gateway:
+    image: b1-home-terminals:1
+    build: {context: ., dockerfile: deploy/Terminalfile}
+    user: "${B1_UID:-1000}:${B1_GID:-1000}"
+    read_only: true
+    restart: unless-stopped
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: ["/tmp:size=16m,mode=1777,noexec,nosuid,nodev"]
+    logging: {driver: "none"}
+    mem_limit: 192m
+    pids_limit: 32
+    ports: ["${B1_IOT_ADDRESS:-127.0.0.1}:8843:8843"]
+    environment:
+      B1_IOT_ADDRESS: "${B1_IOT_ADDRESS:-127.0.0.1}"
+    volumes:
+      - ./.local/stations70:/stations70:ro
+      - ./.local/terminal-tls:/terminal-tls
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1',8843),2).close()"]
+      interval: 10s
+      timeout: 4s
+      retries: 5
+      start_period: 8s

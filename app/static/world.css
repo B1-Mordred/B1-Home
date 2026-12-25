@@ -1,0 +1,30 @@
+#world{--accent:var(--a);overflow-wrap:anywhere}
+#world[data-mode=assembly]{--accent:#70e1c5}
+#world[data-mode=design]{--accent:#9dc9ff}
+#world[data-mode=repair]{--accent:#ffbe87}
+#world[data-mode=electronics]{--accent:#c6b8ff}
+#world :is(.worldHead,.worldVitals){display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-block:1.2rem}
+#world .worldHead>div,#worldLive{flex:1}
+#worldTitle{margin:.25rem 0;font-weight:450;font-size:clamp(20px,2.1vw,32px)}
+#world :is(output,.card strong){font-variant-numeric:tabular-nums;color:var(--accent)}
+#world :is(output,p){white-space:pre-line}
+#world :is(.worldFocus,#worldDoc){border-left:2px solid var(--accent);padding:4px 16px 14px;background:linear-gradient(90deg,#15314788,transparent)}
+#world .worldGrid,#worldCards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:8px 14px}
+#worldCards{grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr))}
+#desk #world .row{align-items:end;gap:10px}
+#desk #world .row label{min-width:min(100%,110px);margin:0;flex:1 1 124px}
+#desk #world :is(.row,.worldGrid) label:has(input[type=checkbox]){flex:0 1 auto}
+#world :is(input,select,button){max-width:100%;min-width:0}
+#world .card{min-width:0;margin:0;padding:16px;transition:border-color .22s}
+#world .card:hover{border-color:var(--accent)}
+#world .card ul{padding-inline-start:18px;margin-block:8px;font-size:.95rem}
+#world .card li{margin-block:5px}
+#world .card button{margin-right:8px;white-space:normal;overflow-wrap:anywhere}
+#world :is(#worldRecords,#worldEdges,#worldVersions,#worldClients,#worldEvents){display:grid;gap:7px;max-height:42dvh;overflow:auto;margin-block:12px}
+#world :is(#worldCode,#worldKit){display:block;font-family:monospace;user-select:all;margin-block:12px}
+#worldCrop{width:min(100%,600px);touch-action:none;cursor:crosshair;margin-block:12px}
+#worldHalt,#worldOff{color:#ffb498;border-color:#985847}
+#world :is(#worldEvents,#worldReasons){font-size:.92em;color:#adc9dd}
+#worldEvents p{margin:0}
+#world [data-phase=next]{border-top:2px solid var(--accent)}
+@media(max-width:620px){#world :is(.worldHead,.worldVitals){align-items:start;gap:6px;flex-direction:column}#world .worldFocus{padding-inline:10px}}

@@ -19,6 +19,7 @@ reports/
 *.pem
 *.crt
 *.key
+*.b1
 *.log
 *.db*
 *.sqlite*

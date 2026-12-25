@@ -346,8 +346,9 @@ class Home:
         with contextlib.suppress(Exception):
             await self.call("bus", "stop", **key(r))
 
-    def pause(self, r, reason, clear=True):
+    def pause(self, r, reason, clear=True, *, lost=False):
         dev = r["device"]
+        self.d.world.control.interrupt(r["project"], dev, lost=lost)
         self.lease.pop(dev, None)
         self.live.pop(dev, None)
         self.trials.pop(dev, None)
@@ -439,7 +440,7 @@ class Home:
                 raise ValueError()
             return a["name"]
         dev = c.ident(a["device"])
-        if dev in self.jobs:
+        if dev in self.jobs or self.d.world.control.reserved(p, dev):
             raise ValueError("Geräteauftrag läuft")
         if op == "register":
             c.fields(a, ("device", "spec", "name", "room", "x", "y", "cap", "checked"))
@@ -836,7 +837,7 @@ class Home:
         if not cmd["confirmed"]:
             cmd["confirmed"] = True
             r["note"] = "Ausgang vom Gerät bestätigt"
-            if not cmd["auto"] and self.d.policy.limit(r["project"], "memory") >= 2:
+            if not cmd["auto"] and "world" not in cmd and self.d.policy.limit(r["project"], "memory") >= 2:
                 channel = cmd["output"]
                 manual = r["manual"].setdefault(channel, [])
                 manual.append(cmd["levels"][channel])
@@ -887,7 +888,7 @@ class Home:
         if not row or not 0 <= row["age"] <= c.FRESH:
             if r["state"] == "Bereit" and (old or dev in self.lease or r["rule"]):
                 stats["failures"] += 1
-                self.pause(r, "Keine frische Rückmeldung · Verbindung prüfen")
+                self.pause(r, "Keine frische Rückmeldung · Verbindung prüfen", lost=True)
             return
         stamp = now - row["age"]
         sample = c.sample(r["spec"], row["sample"])
@@ -946,6 +947,8 @@ class Home:
         if not rule and not cmd:
             return
         frame = self.ready(r)
+        if cmd and "world" in cmd:
+            self.d.world.control.guard(p, cmd)
         if rule:
             cfg = rule["data"]
             self.require(p, 4 if cfg["adapt"] else 3, r, "rules")
@@ -1040,6 +1043,7 @@ class Home:
                         self.update(r, rows.get(dev), now, wall, clock)
                 except FAIL:
                     self.pause(r, "Ungültige Gerätedaten")
+            self.d.world.control.tick()
         for r in self.devices():
             dev = r["device"]
             if dev not in self.lease and not r["rule"]:

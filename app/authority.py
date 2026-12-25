@@ -5,7 +5,7 @@ import os
 import time
 
 TOOLS = ("plan","files","memory","python","rules","research","github","office","cad","browser",
-         "git","desktop","docker","calendar","mail","tasks","home","vision","cameras","speakers","initiative","delegation","partner","practice","nodes","firmware")
+         "git","desktop","docker","calendar","mail","tasks","home","vision","cameras","speakers","initiative","delegation","partner","practice","nodes","firmware","world","regulation","terminals")
 TABLES = """
 CREATE TABLE IF NOT EXISTS authority(project TEXT PRIMARY KEY, level INTEGER, tools TEXT, epoch INTEGER);
 CREATE TABLE IF NOT EXISTS emergency(slot INTEGER PRIMARY KEY CHECK(slot=1));

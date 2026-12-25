@@ -14,7 +14,7 @@ from .. import authority, storage
 from .model import MODEL, DIM, unit
 
 ROLES = {"guest": 2, "family": 3, "admin": 4}
-RIGHTS = {"context": 2, "calendar": 3, "tasks": 3, "files": 3, "scene": 3, "pair": 3, "reports": 3, "initiative": 3, "delegation": 3,"partner":3,"duplex":3,"nodes":3}
+RIGHTS = {"context": 2, "calendar": 3, "tasks": 3, "files": 3, "scene": 3, "pair": 3, "reports": 3, "initiative": 3, "delegation": 3,"partner":3,"duplex":3,"nodes":3,"world":3}
 ALPHABET = "Sonne Winter Garten Morgen Apfel Wasser Blume Himmel Tasche Feder Fenster Wolke Kaffee Regen Brille Sommer".split()
 MATCH = 0.56
 MARGIN = 0.10
@@ -53,7 +53,7 @@ def details(data):
         raise ValueError()
     for k, n in sources.items():
         if (
-            not re.fullmatch(r"browser|device|cam/[a-z][a-z0-9_-]{0,30}", k)
+            not re.fullmatch(r"browser|device|cam/[a-z][a-z0-9_-]{0,30}|term/[a-z][a-z0-9_-]{0,22}", k)
             or authority.level(n) > ROLES[role]
         ):
             raise ValueError()
@@ -70,6 +70,7 @@ def details(data):
             )
         ):
             raise ValueError()
+        if source.startswith("term/") and set(choices)-{"world"}:raise ValueError()
         if ("pair" in choices or "reports" in choices) and not source.startswith("cam/"):
             raise ValueError()
     return name, role, sources, rights

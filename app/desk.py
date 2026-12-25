@@ -12,6 +12,7 @@ from .initiative import Initiative
 from .delegation import Board
 from .partner import Lab
 from .nodes.home import Home
+from .world import World
 import time
 
 import aiohttp
@@ -63,6 +64,7 @@ class Desk:
         self.board=Board(self)
         self.partner=Lab(self)
         self.nodes=Home(self)
+        self.world=World(self)
         self.error=""
         if not self.python:
             with self.db:
@@ -71,6 +73,7 @@ class Desk:
     def wipe(self,p):
         self.board.erase(p)
         self.partner.erase(p)
+        self.world.erase(p)
         self.nodes.erase(p)
         self.initiative.erase(p)
         if getattr(self.front, "speakers",None):
@@ -94,7 +97,8 @@ class Desk:
            UNION SELECT project FROM morning UNION SELECT project FROM activity UNION SELECT project FROM initiative UNION SELECT project FROM mandates
            UNION SELECT project FROM mandate_facts UNION SELECT project FROM mandate_lessons
            UNION SELECT project FROM partner_models UNION SELECT project FROM partner_skills UNION SELECT project FROM partner_notes
-           UNION SELECT project FROM node_rooms UNION SELECT project FROM node_devices""")]
+           UNION SELECT project FROM node_rooms UNION SELECT project FROM node_devices
+           UNION SELECT project FROM world_items UNION SELECT project FROM world_events UNION SELECT project FROM world_lessons""")]
 
     def count(self,p):
         return self.db.execute("SELECT COUNT(*) FROM alerts WHERE project=? AND seen=0",(p,)).fetchone()[0]
@@ -102,11 +106,13 @@ class Desk:
     async def lifecycle(self,_):
         if self.automation and not self.policy.stopped:
             self.plan.resume()
-        tasks=[asyncio.create_task(self.benchmark()),asyncio.create_task(self.observe()),asyncio.create_task(self.poll()),asyncio.create_task(self.indexer()),asyncio.create_task(self.board.loop()),asyncio.create_task(self.partner.loop()),asyncio.create_task(self.nodes.loop())]
+        await self.world.displays.start()
+        tasks=[asyncio.create_task(self.world.loop()),asyncio.create_task(self.benchmark()),asyncio.create_task(self.observe()),asyncio.create_task(self.poll()),asyncio.create_task(self.indexer()),asyncio.create_task(self.board.loop()),asyncio.create_task(self.partner.loop()),asyncio.create_task(self.nodes.loop())]
         try:
             yield
         finally:
             self.plan.closing=True
+            await self.world.shutdown()
             await self.nodes.shutdown()
             tasks.extend(t for _,t in self.plan.executing.values())
             for task in tasks:
@@ -319,6 +325,7 @@ class Desk:
         with self.db:
             self.board.stop(p)
             self.partner.abort(p)
+            self.world.stop(p,"Rechte geändert")
             self.nodes.abort(p)
             self.initiative.halt(p)
             self.ops.revoked(p)
@@ -647,6 +654,8 @@ class Desk:
         if action=="mission":
             result=self.board.commit(p,s,a,data)
             return await result if asyncio.iscoroutine(result) else result
+        if action=="world":
+            return await self.world.commit(p,s,a,data)
         if action=="nodes":
             return await self.nodes.commit(p,s,a,data)
         if action=="partner":
@@ -766,6 +775,8 @@ class Desk:
     async def dispatch(self,p,s,a):
         op=a["action"]
         ident=a.get("id")
+        if op=="world":
+            return await self.world.request(p,s,a)
         if op=="nodes":
             return await self.nodes.request(p,s,a)
         if op=="partner":
@@ -898,6 +909,11 @@ class Desk:
             raise ValueError()
         if data.get("action")=="emergency":
             return web.json_response(self.initiative.emergency(p))
+        if data.get("action")=="worldStop" and data.get("project")==p:
+            try:
+                return web.json_response(self.world.halt(p,data["verb"],data.get("name","")))
+            except ERRORS:
+                return fail(422,"Freigabe prüfen.")
         if data.get("action")=="nodeStop" and data.get("project")==p:
             try:
                 return web.json_response(self.nodes.stop(p,data["device"]))
@@ -927,6 +943,8 @@ class Desk:
         try:
             return web.json_response(await self.dispatch(p,s,data))
         except ERRORS:
+            if data.get("action")=="world" or pending and pending[3]=="world":
+                return fail(422,"Arbeitsplatz · Eingaben, Projektfreigaben, Anmeldecode, Messwerte und Dienststatus prüfen.")
             if data.get("action")=="nodes" or pending and pending[3]=="nodes":
                 return fail(422,"Geräte · Eingaben, Stufen, Anmeldecode, USB-Anschluss und Rückmeldung prüfen.")
             if data.get("action")=="partner" or pending and pending[3]=="partner":

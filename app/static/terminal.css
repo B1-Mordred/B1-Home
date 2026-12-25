@@ -1,0 +1,26 @@
+:root{color-scheme:dark;font:17px/1.5 system-ui;color:#e1f4ff;background:#030b14}
+body{margin:0;min-height:100dvh;background:radial-gradient(ellipse at 50% 30%,#082232,#030b14 70%)}
+header,main,.tools{display:flex;align-items:center;justify-content:center;gap:1.2rem}
+header{padding:1.25rem 5%;font-size:.84rem;color:#a6bccf;flex-wrap:wrap}
+b{letter-spacing:.32em;color:white;margin-right:auto}
+main{width:min(90vw,820px);margin:7vh auto 0;flex-direction:column;text-align:center;padding-bottom:10vh}
+section{width:100%;overflow-wrap:anywhere}
+h1{font-size:clamp(23px,4vw,48px);font-weight:420;line-height:1.16;margin:.35em 0}
+small,#status,#reply{color:#55ecfc}
+#panels, #note, p{color:#a6bccf}
+ol{text-align:left;padding-left:1.8rem}
+li{padding:.55em .2em;border-bottom:1px solid #264352}
+[hidden]{display:none!important}
+button,input,#photo{font:inherit;background:#0d2435;border:1px solid #2a6178;padding:.62em 1em;color:inherit;border-radius:12px;cursor:pointer}
+input{display:block;cursor:text;width:min(78vw,320px);margin:.5em auto 1em}
+input[type=file]{width:min(62vw,240px);font-size:13px;margin:6px auto 0}
+.tools{flex-wrap:wrap}
+#pair,#talk{border-color:#13bcd7}
+.orb{width:clamp(124px,24vmin,240px);aspect-ratio:1;border:1px solid #307fce;box-shadow:0 0 34px #00d9ff22,inset 0 0 25px #0f70a64d;border-radius:50%;position:relative;transition:width .6s}
+.orb div,.orb:before,.orb:after{content:"";position:absolute;inset:5px;border:3px solid transparent;border-top-color:#33cfff;border-left-color:#285cdd;border-radius:50%;filter:drop-shadow(0 0 6px #00c8ff);animation:orbit 7s linear infinite}
+.orb:before{inset:13px;border-top-color:#5bf8ee;animation-direction:reverse;animation-duration:5s}
+.orb:after{inset:9px;border-width:1px;border-bottom-color:#82beff;animation-duration:3s}
+body[data-state=show] .orb{width:88px}
+body[data-state=talk] .orb div{animation-duration:1s;border-color:#1eeded #235eaf #cf9fff}
+@keyframes orbit{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.orb div,.orb:before,.orb:after{animation:none}}

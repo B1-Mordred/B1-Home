@@ -12,7 +12,7 @@ node_address() {
   export B1_IOT_ADDRESS
 }
 node_dirs() {
-  for path in .local/device-keys .local/nodes .local/nodes/broker .local/nodes/registry .local/nodes/releases .local/nodes/signer .local/nodes/trust .local/nodes/wireless; do
+  for path in .local/device-keys .local/nodes .local/nodes/broker .local/nodes/registry .local/nodes/releases .local/nodes/signer .local/nodes/transfer .local/nodes/trust .local/nodes/wireless; do
     test ! -L "$path"
     mkdir -p "$path"
     chmod 700 "$path"
@@ -78,4 +78,29 @@ node_scan() {
     count=$((count+1))
   done
   printf '%s serielle USB-Anschlüsse gefunden. Kein Gerät wurde geöffnet.\n' "$count"
+}
+
+terminal_compose() {
+  docker compose -p b1-terminals -f terminals.yaml "$@"
+}
+terminal_down() {
+  if test -f .local/terminals.active; then
+    terminal_compose down
+    rm -f .local/terminals.active .local/stations70/view.sock
+  fi
+}
+terminal_start() {
+  test "$B1_WORKBENCH_ENABLED" = true && test -f .local/web.ready &&
+    test "${B1_WORLD_ENABLED:-$(read_value B1_WORLD_ENABLED)}" != false || {
+      echo "Zuerst den lokalen Arbeitsplatz aktivieren." >&2; exit 1; }
+  node_address
+  test ! -L .local/terminal-tls
+  mkdir -p .local/terminal-tls
+  chmod 700 .local/terminal-tls
+  # Always close the old owner sessions before binding a fresh display socket.
+  compose stop web
+  touch .local/terminals.active
+  terminal_compose up --no-build --pull never --wait --wait-timeout 90 -d gateway || { terminal_down; exit 1; }
+  export B1_TERMINALS_ENABLED=true
+  echo "Terminal unter https://$B1_IOT_ADDRESS:8843 · CA in .local/terminal-tls/ca.crt"
 }

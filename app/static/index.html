@@ -2,11 +2,11 @@
 <html lang="de">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>JARVIS 6.5 · B1 Home</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/partner.css">
-  <link rel="stylesheet" href="/console.css"><link rel="stylesheet" href="/nodes.css">
+  <title>JARVIS 7.0 · B1 Home</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/partner.css">
+  <link rel="stylesheet" href="/console.css"><link rel="stylesheet" href="/nodes.css"><link rel="stylesheet" href="/world.css">
   <script defer src="/initiative.js"></script><script defer src="/delegation.js"></script>
   <script defer src="/ui.js"></script><script defer src="/ring.js"></script><script defer src="/console.js"></script><script defer src="/dimensions.js"></script>
-  <script defer src="/speakers.js"></script><script defer src="/flows.js"></script><script defer src="/companion.js"></script><script defer src="/vision.js"></script><script defer src="/jarvis.js"></script><script defer src="/rooms.js"></script><script defer src="/partner.js"></script><script defer src="/nodes.js"></script><script defer src="/desk.js"></script>
+  <script defer src="/speakers.js"></script><script defer src="/flows.js"></script><script defer src="/companion.js"></script><script defer src="/vision.js"></script><script defer src="/jarvis.js"></script><script defer src="/rooms.js"></script><script defer src="/partner.js"></script><script defer src="/nodes.js"></script><script defer src="/world.js"></script><script defer src="/desk.js"></script>
 </head>
 <body>
 <header id="topline">
@@ -83,6 +83,7 @@
 
     <button id="panic" title="Aktuelle Aufträge abbrechen und dieses Projekt auf Stufe 0 setzen">Projekt stoppen</button><button id="deskReload">Aktualisieren</button><button id="deskClose">Schließen</button></header>
   <nav aria-label="Arbeitsbereiche" id="deskNav">
+    <button data-panel="world" id="worldNav">Arbeitsplatz</button>
     <button data-panel="nodes" id="nodesNav">Geräte</button>
     <button data-panel="partner" id="partnerNav" hidden>Werkstatt</button>
     <button data-panel="dimensions" id="dimensionNav" hidden>Maßvergleich</button>
@@ -118,6 +119,129 @@
           <button id="measureReport"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 2H15L20 7V22H5ZM14 2V8H20M8 12H16M8 16H13"/></svg>Bericht</button></div>
       </div>
       <button id="measureModel">Zum Projektzwilling</button>
+    </div>
+  </section>
+  <section id="world" hidden>
+    <div class="worldHead">
+      <div><small>B1 &nbsp; / &nbsp; JARVIS 7.0</small><h3 id="worldTitle">Arbeitsplatz</h3></div>
+      <output id="worldStatus"></output>
+      <button id="worldHalt">Arbeitsplatz stoppen</button>
+    </div>
+    <div id="worldBody" hidden>
+      <div class="worldFocus">
+        <label>Was möchtest du erreichen?<input id="worldGoal" maxlength="200" placeholder="An der TeSeek-Mini-Montierung weiterarbeiten"></label>
+        <div class="row">
+          <label>Tätigkeit<select id="worldMode"></select></label>
+          <label>Ort<select id="worldRoom"></select></label>
+          <label>Ablauf<select id="worldLesson"></select></label>
+          <label>Minuten<input id="worldMinutes" type="number" min="2" max="180"></label>
+          <button id="worldDesign" class="primary">Vorschau</button>
+          <button id="worldStart">Arbeitsplatz aktivieren</button>
+        </div>
+      </div>
+      <p id="worldReasons"></p>
+      <div id="worldCards"></div>
+      <article id="worldDoc" hidden></article>
+      <div class="worldVitals">
+        <output id="worldLive" aria-live="polite"></output><button id="worldOff">Regelung beenden</button>
+      </div>
+      <details id="worldControl">
+        <summary>Licht und Lüfter regeln</summary>
+        <p>Wähle oben den Raum. Nur geprüfte Kleinspannungsgeräte mit unabhängiger Abschaltung verwenden. Eine Simulation sendet keine Befehle.</p>
+        <div class="worldGrid">
+          <label>Ziel<select id="worldChannel"><option value="led">Licht · Lux</option><option value="fan">Lüfter · °C</option></select></label>
+          <label>Messung<select id="worldSensor"></select></label>
+          <label>Bewegung<select id="worldMotion"></select></label>
+          <label>Ersatzsensor · Stufe 4<select id="worldStandby"></select></label>
+        </div>
+        <div id="worldOutputs" class="row"></div>
+        <div class="worldGrid">
+          <label>Untergrenze<input type="number" id="worldLow"></label>
+          <label>Obergrenze<input type="number" id="worldHigh"></label>
+          <label>Maximal %<input type="number" id="worldMaximum" min="1" max="100"></label>
+          <label>Schritt %<input type="number" id="worldStep" min="1" max="15"></label>
+          <label>Sekunden<input type="number" id="worldSeconds" min="15" max="600"></label>
+          <label>Änderungen<input type="number" id="worldChanges" min="1" max="30"></label>
+          <label>Gesamtlast W<input type="number" id="worldWatts" min="1" max="400"></label>
+          <label>Budget Wh<input type="number" id="worldWh" min="1" max="100"></label>
+        </div>
+        <label class="toggle"><input id="worldAdaptive" type="checkbox">Schrittweite bei Überschwingen verringern · Stufe 4</label>
+        <div class="row"><button id="worldSimulate">Simulieren</button><button id="worldRegulate">Regelung freigeben</button><button id="worldDevices">Geräte prüfen</button></div>
+        <p id="worldSimulation"></p>
+      </details>
+      <details id="worldMemory">
+        <summary>Objekte, Entscheidungen und Fortschritt</summary>
+        <div class="row">
+          <label>Art<select id="worldKind"></select></label>
+          <label>Gegenstand oder Thema<input id="worldSubject" maxlength="62" placeholder="GPS-Empfänger"></label>
+          <label id="worldRelationLabel" hidden>Beziehung<input id="worldRelation" maxlength="52" placeholder="gehört zu"></label>
+          <label>Aufbewahrung in Tagen<input id="worldDays" type="number" min="1" max="730"></label>
+        </div>
+        <label>Angabe für den oben ausgewählten Ort<input id="worldValue" maxlength="260" placeholder="Schublade 2 am Arbeitstisch"></label>
+        <div class="row"><button id="worldFind">Zuletzt gesehen</button><button id="worldSave">Eintrag prüfen</button><button id="worldCancelEdit" hidden>Korrektur abbrechen</button>
+          <button id="worldFinish">Fortschritt sichern und beenden</button></div>
+        <p id="worldFound"></p>
+        <details id="worldVision">
+          <summary>Gegenstand oder Montagestand vergleichen</summary>
+          <p>Nur den Gegenstand aufnehmen. Ausschnitt per Ziehen markieren. Für einen Vorher-Nachher-Vergleich zwei Aufnahmen nacheinander prüfen. Ähnlichkeit ist ein Hinweis.</p>
+          <input type="file" id="worldUpload" accept="image/jpeg,image/png" capture="environment" aria-label="Nahaufnahme">
+          <canvas id="worldCrop" hidden></canvas>
+          <div class="row"><button id="worldInspect">Ausschnitt prüfen</button><button id="worldClear">Bild verwerfen</button></div>
+          <p id="worldMatches"></p>
+          <label class="toggle"><input id="worldFromScan" type="checkbox">Geprüften Treffer für den Ablageort verwenden</label>
+        </details>
+        <div id="worldRecords"></div>
+      </details>
+      <details id="worldLearn">
+        <summary>Ablauf zeigen oder beschreiben</summary>
+        <p>Wähle die Schritte der Reihe nach oder beschreibe den Ablauf. Die Prüfung verwendet ausschließlich Beispieldaten.</p>
+        <div class="row"><label>Name<input id="worldName" maxlength="44" placeholder="Montageprüfung"></label>
+          <label>Beschreibung<input id="worldDescription" maxlength="360" placeholder="Zeichnung, dann Material, dann Protokoll"></label></div>
+        <div class="row" id="worldChoices"></div>
+        <p id="worldOrder"></p>
+        <div class="row"><button id="worldUndo">Schritt zurück</button><button id="worldTrial">Ablauf testen</button><button id="worldTeach">Version übernehmen</button></div>
+        <p id="worldResults"></p><div id="worldVersions"></div>
+      </details>
+      <details id="worldTerminals">
+        <summary>Terminals und Übergabe</summary>
+        <p id="worldGateway"></p>
+        <div id="worldNetwork">
+          <div class="row"><label>Terminal-ID<input id="worldStation" maxlength="23" placeholder="werkbank"></label>
+            <label>Standort<input id="worldPlace" maxlength="44" placeholder="Werkstatt"></label>
+            <label>Minuten<input type="number" id="worldDuration" min="2" max="60"></label></div>
+          <div class="row">
+            <label class="toggle"><input id="worldTalk" type="checkbox">Stimmabfrage</label>
+            <label class="toggle"><input id="worldCamera" type="checkbox">Bildvergleich</label>
+            <button id="worldPair">Kopplung freigeben</button>
+          </div>
+          <output id="worldCode"></output>
+          <label>Hinweis für das nächste Terminal<input id="worldNote" maxlength="360"></label>
+          <label class="toggle"><input id="worldDialog" type="checkbox">Letzten kurzen Dialog nach Vorschau mitgeben</label>
+          <div id="worldTargets" class="row"></div>
+          <div id="worldClients"></div>
+          <button id="worldDisconnect">Alle Terminals trennen</button>
+        </div>
+        <details id="worldPortable">
+          <summary>USB am Linux-Terminal</summary>
+          <p>Nur für registrierte Boards. Paket und Code enthalten gemeinsam alle Zugangsdaten des Geräts. Ausschließlich an einem vertrauenswürdigen Terminal verwenden. Nach Ausgabe offline nicht widerrufbar.</p>
+          <label>Gerät und Firmware<select id="worldBinary"></select></label>
+          <label class="toggle"><input id="worldChecked" type="checkbox">Lasten getrennt und Überschreiben des Boards geprüft</label>
+          <button id="worldExport">Paket vorbereiten</button><output id="worldKit"></output>
+          <div class="row"><label>Prüfcode vom USB-Terminal<input type="password" id="worldReceipt" autocomplete="off"></label>
+            <button id="worldInstalled">Rückmeldung testen</button></div>
+        </details>
+      </details>
+      <details id="worldMap">
+        <summary>Weltmodell und Quellen</summary>
+        <label>Nach Gegenstand, Projekt, Raum oder Beziehung filtern<input type="search" id="worldFilter"></label>
+        <div id="worldEdges"></div>
+      </details>
+      <details id="worldHealth">
+        <summary>Betrieb und Diagnose</summary>
+        <p id="worldDiagnostic"></p>
+        <div class="row"><button id="worldRepair">Abgelaufene Einträge und Raumbezüge prüfen</button><button id="worldAudit">System öffnen</button></div>
+        <div id="worldEvents"></div>
+      </details>
     </div>
   </section>
   <section id="nodes" hidden>

@@ -45,7 +45,7 @@ async def embed(texts,kind):
 
 
 def reset(session):
-    for k in ("last","lastJob","activeSource","permit","rememberPending","deskPending","autoDocs","eyeSession","demo55","practice60","partnerSession","nodeProbe"):
+    for k in ("last","lastJob","activeSource","permit","rememberPending","deskPending","autoDocs","eyeSession","demo55","practice60","partnerSession","nodeProbe","worldDraft","worldScan","worldDemo","worldKit","worldInstruction"):
         session.pop(k,None)
     session.update(history=[],summary=[],agent_id=secrets.token_hex(16))
 
@@ -304,6 +304,9 @@ class Knowledge:
                             self.front.speakers.lock(sid=sid)
             if session.get("eyeSession") and getattr(self.front,"desk",None):
                 self.front.desk.ops.vision.stop(scope,session["eyeSession"])
+            if getattr(self.front,"desk",None) and (p!=scope or data["private"]):
+                with self.store.db:
+                    self.front.desk.world.stop(scope,"Projektwechsel oder Privatsphäre")
             reset(session)
             session.update(project=p,private=data["private"],voiceMemory=data["voiceMemory"])
             return web.json_response(self.status(session))
@@ -353,12 +356,13 @@ class Knowledge:
                         from .delegation.spec import TABLES as board_tables
                         from .partner.coach import TABLES as partner_tables
                         from .nodes.home import TABLES as node_tables
+                        from .world.model import TABLES as world_tables
                         existing={r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
                         if "partner_links" in existing:
                             db.execute("DELETE FROM partner_links WHERE target=?",(scope,))
                         if "node_devices" in existing:
                             db.execute("INSERT OR REPLACE INTO node_revoke SELECT device,json_extract(body,'$.binding') FROM node_devices WHERE project=?",(scope,))
-                        for table in node_tables+partner_tables+board_tables+initiative_tables+("shelves","docs","programs","plans","timers","alerts","journal","monitors","gaps","lessons","cards","activity","morning","tickets"):
+                        for table in world_tables+node_tables+partner_tables+board_tables+initiative_tables+("shelves","docs","programs","plans","timers","alerts","journal","monitors","gaps","lessons","cards","activity","morning","tickets"):
                             if table in existing:
                                 db.execute(f"DELETE FROM {table} WHERE project=?",(scope,))
                     db.execute("DELETE FROM shared WHERE target=?",(scope,))

@@ -1,0 +1,339 @@
+"""Short-lived, owner-selected displays. No admin session, prompts, arbitrary TTS or commands on the wire."""
+
+import base64
+import collections
+import os
+import re
+import secrets
+import time
+from pathlib import Path
+
+from aiohttp import web
+
+from ..delegation.spec import clean
+from ..nodes import catalog as c
+from ..speakers.profiles import normal
+from . import objects
+
+SOCKET = "/stations70/view.sock"
+
+
+class Displays:
+    def __init__(self, w):
+        self.w = w
+        self.enabled = os.getenv("B1_TERMINALS_ENABLED") == "true" and w.enabled
+        self.waiting = {}
+        self.clients = {}
+        self.focus = {}
+        self.limit = collections.deque()
+        self.runner = None
+
+    def prune(self):
+        now = time.monotonic()
+        if self.runner and not Path(SOCKET).is_socket():
+            self.enabled = False
+            self.waiting.clear()
+            self.clients.clear()
+            self.focus.clear()
+        for store in (self.waiting, self.clients):
+            for r in list(store.values()):
+                if (
+                    now >= r["expires"]
+                    or r["epoch"] != self.w.epoch(r["p"])
+                    or not self.w.valid(r["p"], r["s"])
+                    or self.w.level(r["p"], "terminals") < 3
+                ):
+                    self.drop(r["p"], r["name"])
+
+    def drop(self, p, name=None):
+        for store in self.waiting, self.clients:
+            for k, r in list(store.items()):
+                if r["p"] == p and (not name or name == r["name"]):
+                    store.pop(k)
+        active = self.focus.get(p)
+        if active and (not name or active["name"] == name):
+            self.focus.pop(p, None)
+
+    def state(self, p):
+        self.prune()
+        return [
+            dict(
+                name=v["name"],
+                room=v["room"],
+                talk=v["talk"],
+                camera=v["camera"],
+                remaining=round(v["expires"] - time.monotonic()),
+                active=self.focus.get(p, {}).get("name") == v["name"],
+                online=time.monotonic() - v["last"] <= 12,
+            )
+            for v in self.clients.values()
+            if v["p"] == p
+        ]
+
+    def validate(self, p, s, op, a):
+        self.w.require(p, 3, "terminals")
+        self.prune()
+        if not self.enabled:
+            raise ValueError()
+        name = a["name"]
+        if not re.fullmatch("[a-z][a-z0-9_-]{0,22}", name):
+            raise ValueError()
+        if op == "pair":
+            c.fields(a, ("name", "room", "minutes", "talk", "camera"))
+            room = c.label(a["room"])
+            minutes = c.integer(a["minutes"], 2, 60)
+            if c.flag(a["talk"]):
+                self.w.require(p, 3, "speakers")
+            if c.flag(a["camera"]):
+                self.w.require(p, 3, "vision", "cameras")
+            if (
+                any(
+                    r["name"] == name and r["p"] == p
+                    for r in [*self.clients.values(), *self.waiting.values()]
+                )
+                or len(self.clients) + len(self.waiting) >= 16
+            ):
+                raise ValueError()
+            return dict(
+                detail=f"Terminal {name} · {room} · {minutes} min · Stimmabfrage {a['talk']} · Objektvergleich {a['camera']}\nKein Projektinhalt vor getrennter Übergabe."
+            )
+        c.fields(a, ("name", "note", "objects", "dialog"))
+        (r,) = [v for v in self.clients.values() if v["name"] == name and v["p"] == p]
+        if time.monotonic() - r["last"] > 12 or r["s"] is not s:
+            raise ValueError()
+        scene = self.w.scene(p)
+        if not scene or self.w.active[p]["session"] is not s:
+            raise ValueError()
+        self.w.require(p, 3, "plan")
+        note = clean(a.get("note", ""), 360, True)
+        dialog = []
+        if c.flag(a.get("dialog", False)):
+            if not s.get("history"):
+                raise ValueError()
+            for item in s["history"][-1]:
+                content = clean(" ".join(item["content"].split()), 800)
+                dialog.append(content)
+            if len(dialog) != 2:
+                raise ValueError()
+        targets = a.get("objects", [])
+        if (
+            not isinstance(targets, list)
+            or len(targets) > 8
+            or targets
+            and (not r["camera"] or not set(targets) <= {x["subject"] for x in self.w.references(p)})
+        ):
+            raise ValueError()
+        view = dict(
+            objects=targets,
+            dialog=dialog,
+            title=scene["goal"],
+            activity=scene["context"]["title"],
+            steps=scene["next"][:3],
+            panels=[x["title"] for x in scene["phases"]],
+            note=note,
+            room=r["room"],
+            name=name,
+        )
+        return dict(
+            detail="Exklusive Übergabe. Alte Anzeige wird gesperrt.\n" + c.dump(view),
+            view=view,
+            identity=r["identity"],
+        )
+
+    def commit(self, p, s, op, a, proof):
+        if op == "pair":
+            code = secrets.token_urlsafe(16)
+            self.waiting[c.digest(code.encode())] = dict(
+                a,
+                p=p,
+                s=s,
+                expires=time.monotonic() + 120,
+                epoch=self.w.epoch(p),
+                identity=secrets.token_hex(16),
+            )
+            return dict(text="Einmalcode · 120 Sekunden gültig", pair=code)
+        self.focus[p] = dict(
+            name=a["name"], view=proof["view"], identity=proof["identity"], scene=self.w.active[p]["id"]
+        )
+        return dict(text="Arbeitsstand an " + a["name"] + " übergeben.")
+
+    def authorize(self, r):
+        self.prune()
+        p = r["p"]
+        if not any(row is r for row in self.clients.values()):
+            raise ValueError()
+        focus = self.focus.get(p, {})
+        if (
+            focus.get("identity") != r["identity"]
+            or self.w.active.get(p, {}).get("id") != focus.get("scene")
+            or not self.w.scene(p)
+        ):
+            raise ValueError()
+        if self.focus.get(p) is not focus:
+            raise ValueError()
+        return focus["view"]
+
+    async def speak(self, r, clip):
+        from ..web import VOICE
+
+        p = r["p"]
+        self.w.require(p, 3, "speakers", "terminals")
+        source = "term/" + r["name"]
+        hub = self.w.d.front.speakers
+        serial = hub.serial
+        view = self.authorize(r)
+
+        def check():
+            self.w.require(p, 3, "speakers", "terminals")
+            if (
+                self.authorize(r) is not view
+                or hub.serial != serial
+                or hub.project != p
+                or not hub.valid()
+                or hub.enrollment
+                or source not in hub.sources
+                or hub.sound.muted()
+            ):
+                raise ValueError()
+
+        check()
+        if not r["talk"] or hub.busy or not isinstance(clip, str) or len(clip) > 430000:
+            raise ValueError()
+        now = time.monotonic()
+        while hub.limits and now - hub.limits[0] > 60:
+            hub.limits.popleft()
+        if len(hub.limits) >= 24:
+            raise ValueError()
+        hub.limits.append(now)
+        raw = base64.b64decode(clip, validate=True)
+        if not 32000 <= len(raw) <= 320000 or len(raw) % 2 or not hub.sound.claim(raw):
+            raise ValueError()
+        before = hub.sound.epoch
+        hub.busy = True
+        try:
+            self.w.d.front.governor.voice()
+            proof = await hub.worker("speaker", raw)
+            check()
+            person = hub.vault.identify(p, proof)
+            if (
+                not person
+                or person.cap(source) < 3
+                or "world" not in person.rights.get(source, ())
+                or not hub.vault.fresh(person.ident, raw)
+            ):
+                raise ValueError()
+            phrase = normal((await hub.worker("stt", raw))["text"])
+            check()
+            if before != hub.sound.epoch or hash(phrase) in hub.last_words:
+                raise ValueError()
+            allowed = {
+                "arbeitsstand": view["activity"] + " · " + view["title"],
+                "nächster arbeitsschritt": (view["steps"] or ["Kein offener Schritt übergeben."])[0],
+                "was wolltest du mir sagen": view["note"] or "Kein Hinweis übergeben.",
+            }
+            reply = allowed[phrase][:340]
+            hub.last_words[hash(phrase)] = time.monotonic()
+            async with hub.front.http.post(
+                VOICE + "/tts",
+                headers=hub.front.voice_headers,
+                data=reply.encode(),
+                timeout=30,
+                allow_redirects=False,
+            ) as response:
+                if response.status != 200:
+                    raise ValueError()
+                data = await response.read()
+            check()
+            if before != hub.sound.epoch or not 44 < len(data) < 2000000:
+                raise ValueError()
+            hub.sound.output(len(data) / 44100 + 1)
+            return dict(text=reply, audio=base64.b64encode(data).decode())
+        finally:
+            hub.busy = False
+
+    async def exchange(self, op, bearer, data):
+        if not self.enabled:
+            raise ValueError()
+        self.prune()
+        now = time.monotonic()
+        if op == "pair":
+            c.fields(data, ("code",))
+            while self.limit and now - self.limit[0] > 60:
+                self.limit.popleft()
+            if len(self.limit) >= 10:
+                raise ValueError()
+            self.limit.append(now)
+            r = self.waiting.pop(c.digest(data["code"].encode()))
+            token = secrets.token_urlsafe(32)
+            self.clients[c.digest(token.encode())] = r
+            r.update(expires=now + r["minutes"] * 60, last=now, next=0)
+            return dict(token=token, name=r["name"])
+        r = self.clients[c.digest(bearer.encode())]
+        p = r["p"]
+        if op == "close":
+            self.drop(p, r["name"])
+            return dict(closed=True)
+        if op == "poll":
+            c.fields(data, ())
+            if now - r["last"] > 15 and self.focus.get(p, {}).get("name") == r["name"]:
+                self.focus.pop(p, None)
+            r["last"] = now
+            try:
+                view = self.authorize(r)
+            except ValueError:
+                return dict(view=None)
+            return dict(view=view, talk=r["talk"], camera=r["camera"])
+        view = self.authorize(r)
+        if now < r["next"] or now - r["last"] > 12:
+            raise ValueError()
+        r["next"] = now + 4
+        if op == "voice":
+            c.fields(data, ("clip",))
+            return await self.speak(r, data["clip"])
+        if op == "picture" and r["camera"]:
+            c.fields(data, ("image",))
+            self.w.require(p, 3, "vision", "cameras", "terminals")
+            # Only compare to object names explicitly selected for this handoff.
+            refs = [x for x in self.w.references(p) if x["subject"] in view.get("objects", [])]
+            if not refs:
+                raise ValueError()
+            if self.w.requests.locked():
+                raise ValueError()
+            async with self.w.requests:
+                _, result = await objects.inspect(data["image"], refs)
+            if self.authorize(r) is not view:
+                raise ValueError()
+            return dict(
+                text=("Ähnlich · " + result["candidate"]) if result["candidate"] else "Zuordnung unklar."
+            )
+        raise ValueError()
+
+    async def handle(self, req):
+        try:
+            if req.content_type != "application/json":
+                raise ValueError()
+            result = await self.exchange(
+                req.match_info["op"], req.headers.get("X-View", ""), await req.json()
+            )
+            return web.json_response(result)
+        except Exception:
+            return web.json_response({}, status=403)
+
+    async def start(self):
+        if not self.enabled:
+            return
+        app = web.Application(client_max_size=3000000)
+        app.router.add_post("/{op}", self.handle)
+        self.runner = web.AppRunner(app, access_log=None)
+        await self.runner.setup()
+        path = Path(SOCKET)
+        path.unlink(missing_ok=True)
+        await web.UnixSite(self.runner, SOCKET).start()
+        path.chmod(0o600)
+
+    async def close(self):
+        self.waiting.clear()
+        self.clients.clear()
+        self.focus.clear()
+        if self.runner:
+            await self.runner.cleanup()

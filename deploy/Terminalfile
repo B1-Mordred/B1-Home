@@ -1,0 +1,11 @@
+FROM python:3.12-slim-bookworm@sha256:632b142d1919e68b62ff253ce73cec78dc0ea7ae7809f096f50e36311ac3d0b2
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+WORKDIR /srv
+RUN python -m pip install --no-cache-dir --only-binary=:all: aiohttp==3.14.5 cryptography==50.0.2
+COPY app/__init__.py app/terminal_gateway.py ./app/
+COPY app/nodes/__init__.py app/nodes/catalog.py app/nodes/gate.py app/nodes/vault.py app/nodes/rpc.py ./app/nodes/
+COPY app/static/terminal.* ./app/static/
+COPY checks/terminals_docker.py ./checks/
+USER 65532:65532
+ENTRYPOINT ["python","-m"]
+CMD ["app.terminal_gateway"]
