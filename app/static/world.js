@@ -68,7 +68,7 @@ window.worldUI=({panel,sendAction,confirmAction,action,bind,options,block,val,em
       options("worldLesson",[[0,"Nach Tätigkeit"],...data.lessons.filter(r=>r.active).map(r=>[r.id,r.name+" · v"+r.version])]);
       const current=data.draft||data.plan;
       if(current&&fill){
-        put("Goal",current.goal);put("Mode",current.mode||current.context?.mode||"auto");put("Room",current.room||"");
+        put("Goal",current.request||current.goal);put("Mode",current.mode||current.context?.mode||"auto");put("Room",current.room||"");
         put("Lesson",current.lesson||0);put("Minutes",current.minutes||30);
       }
       $w("Start").disabled=$w("Save").disabled=$w("Repair").disabled=data.level<2;
@@ -123,6 +123,7 @@ window.worldUI=({panel,sendAction,confirmAction,action,bind,options,block,val,em
     if(["remember","correct","finish","forget"].includes(verb)){cancelEdit();put("Value","");set("Found","");forgetImage();}
     if(verb==="teach"){demo=[];trial="";put("Description","");}
     await refresh(mark);
+    if(verb==="session"&&mark===rev)panel.scrollTop=0;
     return r.text;
   }
   async function stop(verb,name=""){
@@ -162,9 +163,8 @@ window.worldUI=({panel,sendAction,confirmAction,action,bind,options,block,val,em
     set("Reasons",p?[p.goal,p.context.unclear?"Bitte Tätigkeit festlegen":p.context.explicit?"Manuell gewählt":"Vermutete Tätigkeit",
         ...p.context.reasons,...p.issues].join("  ·  "):"Formuliere ein Ziel oder wähle eine Tätigkeit. Fehlende Angaben bleiben offen.");
     if(!p)return;
-    const lux=p.goal.match(/(?:zwischen|auf)\s+(\d{1,4})(?:\s+und\s+(\d{1,4}))?\s+lux/i);
-    if(lux&&!active){
-      put("Channel","led");put("Low",lux[2]?+lux[1]:Math.max(1,+lux[1]-50));put("High",lux[2]?+lux[2]:+lux[1]+50);deviceOptions();
+    if(p.light&&!active){
+      put("Channel","led");put("Low",p.light[0]);put("High",p.light[1]);deviceOptions();
     }
     for(const [index,phase] of p.phases.entries()){
       const card=block($w("Cards"),String(index+1).padStart(2,"0")+"  ·  "+phase.title);

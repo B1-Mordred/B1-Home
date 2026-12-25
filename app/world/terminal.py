@@ -104,7 +104,9 @@ class Displays:
         scene = self.w.scene(p)
         if not scene or self.w.active[p]["session"] is not s:
             raise ValueError()
-        self.w.require(p, 3, "plan")
+        # A change of output channel must also respect the source tool ceilings.
+        tools = {tool for group in scene["step_tools"][:3] for tool in group}
+        self.w.require(p, 3, "plan", *tools)
         note = clean(a.get("note", ""), 360, True)
         dialog = []
         if c.flag(a.get("dialog", False)):

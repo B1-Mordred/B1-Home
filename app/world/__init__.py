@@ -131,13 +131,14 @@ class World:
             return None
         if fresh["next"] != r["plan"]["next"]:
             self.displays.focus.pop(p, None)
+        fresh["context"]["explicit"] = r["plan"]["context"]["explicit"]
         r["plan"] = fresh
         return fresh
 
     def draft(self, p, a, g=None):
         self.require(p, 1, "plan")
         c.fields(a, ("goal", "room", "mode", "minutes", "lesson"))
-        goal = spec.clean(a["goal"], 200)
+        goal, light = model.goal_and_range(a["goal"])
         room = a.get("room", "")
         minutes = c.integer(a.get("minutes", 30), 2, 180)
         lesson = c.integer(a.get("lesson", 0), 0, 2**31 - 1)
@@ -147,7 +148,7 @@ class World:
             (item,) = [r for r in self.lessons(p) if r["id"] == lesson and r["active"]]
             cards = worldlab.validate(item["recipe"]["cards"])
         plan = model.plan(g or model.graph(self.d, p), p, goal, room, a.get("mode", "auto"), cards)
-        plan.update(minutes=minutes, lesson=lesson)
+        plan.update(minutes=minutes, lesson=lesson, light=light, request=a["goal"])
         return plan
 
     def issues(self, p):
@@ -252,19 +253,19 @@ class World:
         if ctx:
             self.require(p, 3, "delegation", "plan")
         plan = self.scene(p) if op == "next" else None
+        q = None
         if not plan:
             q = dict(goal=arg or "Arbeitsstand", mode="auto")
             plan = self.draft(p, q)
-            if s is not None:
-                s["worldDraft"] = q
-        if ctx and plan["context"]["mode"] == "day":
-            if not {"tasks", "calendar"}.issubset(ctx.rights):
+        if ctx:
+            required = set(plan["step_tools"][0]) if plan["step_tools"] else set()
+            if plan["context"]["mode"] == "day":
+                required.update(("tasks", "calendar"))
+            if not required.issubset(ctx.rights):
                 raise ValueError()
-            self.require(p, 3, "tasks", "calendar")
-        if ctx and not plan["job"] and plan["context"]["mode"] != "day" and plan["next"]:
-            if "partner" not in ctx.rights:
-                raise ValueError()
-            self.require(p, 3, "partner")
+            self.require(p, 3, *required)
+        if s is not None and q:
+            s["worldDraft"] = q
         overview = plan["context"]["title"] + " · " + p + ". "
         if plan["context"]["unclear"]:
             overview += "Tätigkeit bitte prüfen. "

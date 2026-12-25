@@ -16,6 +16,86 @@ import test_integration as integration
 class Browser(baseline.Browser):
     test_initiative = None
 
+    async def test_terminal_handoff_and_revoke(self):
+        from aiohttp import web
+
+        from app import authority
+
+        desk = self.front.desk
+        desk.set_policy("Allgemein", 3, dict.fromkeys(authority.TOOLS, 3))
+        displays = desk.world.displays
+        displays.enabled = True
+        # The gateway's TLS and Unix transport are exercised by terminals_docker.
+        # Use a second loopback origin with exactly the station UI and its RPC handler here.
+        station = web.Application()
+
+        async def asset(req):
+            return web.FileResponse(
+                Path(__file__).resolve().parents[1]
+                / "app"
+                / "static"
+                / ("terminal." + req.match_info["ext"])
+            )
+
+        station.router.add_get("/terminal.{ext:html|css|js}", asset)
+        station.router.add_post("/view/{op}", displays.handle)
+        site = await self.listen(station)
+        async with async_playwright() as pw:
+            browser = await pw.chromium.launch(
+                headless=True,
+                executable_path=os.getenv("CHROMIUM"),
+                args=["--disable-dev-shm-usage", "--disable-gpu", "--disable-background-networking"],
+            )
+            try:
+                owner = await browser.new_page(viewport={"width": 1280, "height": 920})
+                panel = await browser.new_page(viewport={"width": 390, "height": 844})
+                owner.set_default_timeout(7000)
+                panel.set_default_timeout(9000)
+                errors = []
+                for page in [owner, panel]:
+                    page.on("pageerror", lambda e: errors.append(str(e)))
+                key = integration.secret("login")
+
+                async def confirm():
+                    await owner.fill("#extraCode", key)
+                    await owner.click('#confirm button[value="yes"]')
+                    await owner.wait_for_selector("#confirm", state="hidden")
+
+                await owner.goto(str(self.site.make_url("/")))
+                await owner.fill("#code", key)
+                await owner.click("#login button")
+                await owner.click("#work")
+                await owner.click("#worldNav")
+                await owner.fill("#worldGoal", "Montage TeSeek")
+                await owner.click("#worldStart")
+                await confirm()
+                await owner.wait_for_selector('#worldTitle:has-text("Aktiv · Montage")')
+                await owner.click("#worldTerminals > summary")
+                await owner.fill("#worldStation", "werkbank")
+                await owner.fill("#worldPlace", "Werkstatt")
+                await owner.click("#worldPair")
+                await confirm()
+                await owner.wait_for_selector('#worldCode:has-text("Einmalcode")')
+                code = (await owner.text_content("#worldCode")).split()[-1]
+                await panel.goto(str(site.make_url("/terminal.html")))
+                await panel.fill("#code", code)
+                await panel.click("#pair")
+                await panel.wait_for_selector('#status:has-text("Warte")')
+                self.assertFalse(await panel.is_visible("#display"))
+                await owner.fill("#worldNote", "Halter links")
+                await owner.click('#worldClients button:has-text("Stand übergeben")')
+                await confirm()
+                await panel.wait_for_selector('#note:has-text("Halter links")')
+                self.assertFalse(await panel.is_visible("#talk"))
+                self.assertFalse(await panel.is_visible("#photo"))
+                self.assertEqual(await panel.context.cookies(), [])
+                await owner.click("#worldDisconnect")
+                await panel.wait_for_selector("#join", state="visible")
+                self.assertEqual(await panel.text_content("#note"), "")
+                self.assertFalse(errors, errors)
+            finally:
+                await browser.close()
+
     async def test_world(self):
         from app import shelf, studio
 
@@ -85,6 +165,15 @@ class Browser(baseline.Browser):
                     )
                     await page.click("#deskClose")
                     self.assertEqual(await page.text_content("#worldRecords"), "")
+                    await page.set_viewport_size({"width": 1280, "height": 920})
+                    await page.click("#keys")
+                    await page.fill("#question", "Halte meinen Arbeitsplatz zwischen 420 und 540 Lux")
+                    await page.click("#send")
+                    await page.click('#feed button:has-text("Arbeitsplatz öffnen")')
+                    await page.wait_for_selector('#worldTitle:has-text("Vorschau · Wohnung")')
+                    self.assertEqual(await page.input_value("#worldLow"), "420")
+                    self.assertEqual(await page.input_value("#worldHigh"), "540")
+                    self.assertFalse(self.front.desk.world.control.runs)
                     self.assertFalse(errors or external, (errors, external))
                 except Exception:
                     print(

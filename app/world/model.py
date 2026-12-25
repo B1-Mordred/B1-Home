@@ -55,18 +55,39 @@ WHERE = re.compile(
 )
 
 
+LIGHT = re.compile(
+    r"((?:jarvis )?(?:halte|regle|stelle) [a-zäöüß ]{1,84}?) "
+    r"(?:zwischen ([0-9]{1,4}) und ([0-9]{1,4})|auf ([0-9]{1,4})) lux(?: ein)?",
+    re.I,
+)
+
+
+def goal_and_range(text):
+    # Parse this closed numeric phrase before the general IBAN detector sees a run of
+    # letters, digits and spaces. Keep all free text under the normal content checks.
+    if not isinstance(text, str) or len(text) > 200:
+        raise ValueError()
+    target = LIGHT.fullmatch(text.strip().rstrip(".!?"))
+    if not target:
+        return spec.clean(text, 200), None
+    if target[4]:
+        center = c.integer(int(target[4]), 1, 2500)
+        low, high = max(1, center - 50), center + 50
+    else:
+        low = c.integer(int(target[2]), 1, 2500)
+        high = c.integer(int(target[3]), low + 10, 3000)
+    return spec.clean(f"{target[1]} · {low}–{high} Lux", 200), [low, high]
+
+
 def intent(text):
     text = normal(text)
-    if m := RESUME.fullmatch(text):
-        return ("resume", m[1] or m[2])
+    if RESUME.fullmatch(text):
+        return ("resume", text.removeprefix("jarvis "))
     if m := WHERE.fullmatch(text):
         return ("where", m[1])
     if m := re.fullmatch(r"(?:jarvis )?lerne (?:den )?ablauf ([\w ]{1,240})", text):
         return ("learn", m[1])
-    if re.fullmatch(
-        r"(?:jarvis )?(?:halte|regle|stelle) [\w ]{1,84}?(?:zwischen |auf )?\d{1,4}(?: und \d{1,4})? lux(?: ein)?",
-        text,
-    ):
+    if LIGHT.fullmatch(text):
         return ("resume", text)
     if text in (
         "arbeitsstand",
@@ -407,8 +428,10 @@ def plan(g, p, goal, room="", mode="auto", cards=None):
         if not room or room == v["room"]
     ]
     upcoming = [job["title"] + " · " + s for job in jobs for s in job["next"]]
+    step_tools = [["delegation"]] * len(upcoming)
     if ctx["mode"] == "day":
         upcoming = g["tasks"] + upcoming
+        step_tools = [["tasks", "calendar"]] * len(g["tasks"]) + step_tools
     leader = next((job for job in jobs if job["next"] and job["state"] != "Läuft"), None)
     if (
         ctx["mode"] == "day"
@@ -419,8 +442,14 @@ def plan(g, p, goal, room="", mode="auto", cards=None):
         leader = None
     if not upcoming:
         upcoming += ["Material prüfen · " + v["name"] for v in g["parts"] if v["need"] > v["stock"]]
+        step_tools = [["partner"]] * len(upcoming)
     if not upcoming:
-        upcoming += ["Offener Punkt · " + r["value"] for r in g["edges"] if r["relation"] == "Offen"]
+        upcoming += [
+            "Offener Punkt · " + r["value"]
+            for r in g["edges"]
+            if r["relation"] == "Offen" and r["origin"] == "Projektwissen"
+        ]
+        step_tools = [["delegation"]] * len(upcoming)
     phases = worldlab.evaluate(
         keys,
         dict(
@@ -440,6 +469,7 @@ def plan(g, p, goal, room="", mode="auto", cards=None):
         phases=phases,
         docs=docs[:6],
         next=upcoming[:4],
+        step_tools=step_tools[:4],
         job=leader["id"] if leader else 0,
         missing=[s["title"] for s in phases if s["missing"]],
         issues=[s for s in parts if " · fehlt" in s],

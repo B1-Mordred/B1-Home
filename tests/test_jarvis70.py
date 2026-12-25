@@ -336,6 +336,25 @@ class Companion(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.h.lease)
         self.assertFalse(self.w.level(P))
 
+    async def test_typed_lux_only_prepares_a_bounded_range(self):
+        for text, expected in (
+            ("Halte meinen Arbeitsplatz zwischen 450 und 550 Lux", [450, 550]),
+            ("Regle das Licht auf 490 Lux", [440, 540]),
+        ):
+            self.w.query(P, model.intent(text), self.s)
+            p = (await self.req("design", **self.s["worldDraft"]))["plan"]
+            self.assertEqual(p["light"], expected)
+            self.assertEqual(p["context"]["mode"], "home")
+            self.assertFalse(self.w.control.runs)
+        for text in (
+            "Halte das Licht zwischen 550 und 450 Lux",
+            "Regle mein Passwort auf 123 Lux",
+            "Halte das Licht zwischen 9000 und 9999 Lux",
+            "Schlüssel DE123456789012345678",
+        ):
+            with self.assertRaises(ValueError):
+                await self.req("design", goal=text)
+
     async def test_real_milestones_material_and_reapproval(self):
         from app.partner import twin as parts
 
@@ -420,6 +439,36 @@ class Companion(unittest.IsolatedAsyncioTestCase):
             self.assertRaises(ValueError),
         ):
             await self.req("trial", name="A", description="Material", cards=[])
+
+    async def test_source_tool_limit_applies_to_terminal_and_speech(self):
+        from app.partner import twin as parts
+
+        self.grant(4, partner=2)
+        m = parts.node(
+            self.d,
+            P,
+            dict(
+                name="Halter", area="Mechanik", value="80", unit="mm", reason="Skizze", stock=1, need=2
+            ),
+        )
+        parts.save(self.db, P, {"Halter": m}, "Baugruppe", int(time.time()))
+        self.w.displays.enabled = True
+        await self.save("session", **GOAL)
+        code = (await self.save("pair", **PAIR))["pair"]
+        await self.w.displays.exchange("pair", "", dict(code=code))
+        with self.assertRaises(ValueError):
+            await self.req("transfer", name="werkbank")
+        ctx = SimpleNamespace(
+            check=lambda: None,
+            stream=None,
+            overlap=False,
+            cap=4,
+            previous="",
+            rights=["world", "partner", "delegation"],
+        )
+        with self.assertRaises(ValueError):
+            self.w.query(P, ("resume", "Montage"), self.s, ctx)
+        self.assertNotIn("worldDraft", self.s)
 
     async def test_terminal_scope_handoff_dialog_and_revoke(self):
         t = self.w.displays
