@@ -1,11 +1,12 @@
 """One public query per authorized search. Reports are isolated from personal chat."""
 import asyncio
+import aiohttp
 import json
 import re
 from urllib.parse import urlsplit
 
 from .. import dialogue, pixels, research, shelf, webreports
-from . import findings
+from . import comparisons, findings, capabilities
 from .profiles import normal
 
 PLACE = r"(?:im (?:internet|web|netz)|online)"
@@ -31,13 +32,30 @@ PUBLIC_SECRET = re.compile(
 SOURCES = {"quellen", "welche quellen", "welche quellen hast du", "woher weißt du das", "und die quellen"}
 MORE = {"weiter", "mehr", "mehr dazu", "und die unterschiede", "unterschiede", "was sind die unterschiede",
         "vergleiche die ergebnisse", "werte die ergebnisse aus"}
-STOP = set("mit und von das der die den eine einen ein ist was wie wann wo sind für bei welche gibt es aus".split())
+STOP = set(("mit und von das der die den eine einen ein ist was wie wann wo sind für bei welche gibt es aus "
+            "funktioniert bedeutet kostet kosten teuer wer über erkläre erklär wird wurde entstand besteht "
+            "eines einem durch wofür woraus wieso warum wieviel viel du weißt kannst").split())
 
 
 def term(text):
     clean = text.strip().rstrip(".?!")
+    clean = re.sub(r"(?i)^(?:bitte|jarvis)[, ]+", "", clean)
+    # A status question must never become an outbound query.
+    if capabilities.question(clean):
+        return ""
+    extra = re.fullmatch(
+        rf"(?i)(?:(?:kannst|könntest|würdest) du (?:bitte )?(?:mal )?{PLACE} "
+        rf"(?:nachsehen|nachschauen|recherchieren|prüfen|suchen)|"
+        rf"(?:schau|sieh|schau[e]? bitte|sieh bitte) (?:doch )?(?:mal )?{PLACE} nach|"
+        rf"(?:suche?|recherchier[e]?) (?:bitte )?(?:mal )?(?:für mich )?{PLACE})"
+        rf"[\s,:]+(?:nach )?(.+)", clean)
+    if extra:
+        return public(extra[1])
+    if topical := re.fullmatch(rf"(?i)(?:kannst|könntest|würdest) du (?:bitte )?(.+) {PLACE} "
+                               rf"(?:nachsehen|nachschauen|recherchieren|suchen|prüfen)", clean):
+        return public(topical[1])
     match = re.fullmatch(
-        rf"(?:kannst|könntest) du (?:bitte )?{PLACE} (?:nach )?(.+?) (?:suchen|nachsehen|nachschauen|recherchieren)",
+        rf"(?:kannst|könntest|würdest) du (?:bitte )?(?:mal )?{PLACE} (?:nach )?(.+?) (?:suchen|nachsehen|nachschauen|recherchieren)",
         clean, re.I) or START.fullmatch(clean) or END.fullmatch(clean)
     if not match:
         return ""
@@ -47,7 +65,8 @@ def term(text):
 def public(value):
     value = research.query(value)
     if (len(value) < 2 or not value.isprintable()
-            or any(rx.search(value) for rx in (research.SUSPICIOUS, pixels.SECRET, shelf.SENSITIVE, PRIVATE, CONTROL))):
+            or any(rx.search(value) for rx in (research.SUSPICIOUS, pixels.SECRET, shelf.SENSITIVE,
+                                              PRIVATE, CONTROL, PUBLIC_SECRET))):
         raise ValueError()
     return value
 
@@ -55,6 +74,14 @@ def public(value):
 def automatic(text):
     """Derive a narrow, standalone public term from this utterance only."""
     t = text.strip().rstrip(".?!")
+    # Remove the impersonal "es" only in these complete weather questions.
+    rain = re.fullmatch(r"(?i)(?:regnet es (heute|morgen) in ([\wäöüß -]{2,40})|"
+                        r"wird es (heute|morgen) in ([\wäöüß -]{2,40}) regnen)", t)
+    if rain:
+        t = "Regen " + " in ".join(x for x in rain.groups() if x)
+    t = re.sub(r"(?i)^(wie (?:warm|kalt) (?:ist|wird)) es (heute|morgen) in ", r"\1 \2 in ", t)
+    t = re.sub(r"(?i)^(wie (?:warm|kalt) (?:ist|wird)|wie wird) es in (.+) (heute|morgen)$", r"\1 \3 in \2", t)
+    t = re.sub(r"(?i)^(?:gibt es (?:neue )?neuigkeiten|welche (?:neuen |aktuellen )?(?:nachrichten|neuigkeiten) gibt es) zu ", "Nachrichten zu ", t)
     if (len(t) > 140 or not re.fullmatch(r"[\w äöüÄÖÜß.+-]+", t)
             or re.search(r"(?i)\b(?:ich|wir|mir|mich|uns|hier|daheim|dort|dafür|davon|diese\w*|er|sie|es|"
                          r"und|oder|nachbar\w*|wohn\w*|straße|strasse|patient\w*|mitarbeiter\w*|gehalt|"
@@ -65,6 +92,11 @@ def automatic(text):
         return ""
     topic = r"([\w+-]{2,28}(?: [\w+.-]{1,24}){0,3})"
     for pattern, kind in (
+        (rf"regen (heute|morgen) in {topic}", "Regen"),
+        (rf"wie (?:warm|kalt) (?:ist|wird) (heute|morgen) in {topic}", "Temperatur"),
+        (rf"(?:wetterbericht|wettervorhersage) (?:für )?(heute|morgen) (?:in|für) {topic}", "Wetter"),
+        (rf"(?:welche )?(?:aktuellen |neuen )?(?:nachrichten|neuigkeiten) zu {topic}", "Nachrichten"),
+        (rf"welche {topic}-version ist (?:gerade |derzeit )?aktuell", "aktuelle Version"),
         (rf"(?:welche|was ist die) (?:neueste |aktuelle )?version von {topic} ist (?:aktuell|derzeit aktuell|die neueste)", "aktuelle Version"),
         (rf"(?:wie lautet|was ist|welche ist) die (?:neueste|aktuelle) version von {topic}", "aktuelle Version"),
         (rf"(?:was kostet|wie teuer ist) (?:der |ein |die |das )?{topic} (?:heute|derzeit|aktuell|momentan)", "aktueller Preis"),
@@ -84,11 +116,33 @@ def automatic(text):
 
 def follow_up(text, report=None):
     simple = normal(text)
+    if report and report.get("pending"):
+        if simple in {"ja", "ja bitte", "bitte nachsehen", "ja bitte prüfe die versandkosten",
+                      "ja bitte prüfe die versandkosten nochmal"}:
+            return "confirmShipping"
+        if simple in {"nein", "nein danke", "lass es"}:
+            return "declineShipping"
     if simple in SOURCES:
         return "sources"
     if simple in MORE:
         return "more"
     return findings.intent(simple) or (findings.question(simple, report) if report else "")
+
+
+def supports(question, sentence):
+    """Reject obvious mismatches, including a shop price offered as an explanation."""
+    t = normal(question)
+    if sentence.strip().endswith("?"):
+        return False
+    price = webreports.PATTERNS["Preis"].search(sentence)
+    if t.startswith(("was kostet ", "was kosten ", "wie teuer ist ")):
+        return price or re.search(r"(?i)\b(?:kostenlos|gratis|kostenfrei|dollar|franken|euro)\b", sentence)
+    if t.startswith(("was ist ", "was sind ", "was bedeutet ", "wie funktioniert ", "erklär", "warum ")):
+        if price or re.search(r"(?i)\b(?:bestellen|warenkorb|versandkosten|jetzt kaufen)\b", sentence):
+            return False
+    if t.startswith("wann "):
+        return re.search(r"\b\d{3,4}\b|\b\d{1,2}\.\s*\w+", sentence)
+    return True
 
 
 def evaluate(query, report):
@@ -106,7 +160,8 @@ def evaluate(query, report):
             words = set(normal(sentence).split())
             return sum(word in words or (len(word) >= 7 and word.endswith("en") and word[:-2] in words)
                        for word in keys)
-        sentences = [s for s in re.split(r"(?<=[.!?])\s+", excerpt) if len(s) >= 12]
+        sentences = [s for s in re.split(r"(?<=[.!?])\s+", excerpt)
+                     if len(s) >= 12 and supports(query, s)]
         if not sentences or not relevance(title + " " + excerpt):
             continue
         best = max(sentences, key=lambda s: (relevance(s), bool(re.search(r"\d", s))))
@@ -120,10 +175,14 @@ def evaluate(query, report):
             ranked.append(dict(url=url, title=title, excerpt=excerpt, claim=claim))
     if not ranked:
         raise ValueError()
-    return webreports.compare(query, ranked)
+    report = webreports.compare(query, ranked)
+    comparisons.assess(report)
+    return report
 
 
 def spoken(report, follow=""):
+    if follow == "declineShipping":
+        return "Gut, ich bleibe bei den vorhandenen Angaben."
     if follow and follow not in ("sources", "more", "summary"):
         return findings.answer(report, follow)
     by_host = {}
@@ -212,18 +271,67 @@ async def summarize(front, term, report):
     report["conclusion"] = findings.conclusion(selected, obj["focus"])
 
 
-async def answer(front, query, check, report=None, follow="", *, synthesis=False):
+async def refine_shipping(front, report, check):
+    # Only the original public term. No URLs, source text, personal data or model output.
+    term = public(report["term"] + " Versandkosten")
+    failure = "Ich konnte den Versand für genau diese Angebote nicht eindeutig prüfen."
+    try:
+        extra = await asyncio.wait_for(webreports.report(front, term), timeout=28)
+        checked = evaluate(report["term"], extra)
+    except research.WEB_ERRORS:
+        check()
+        return failure
+    check()
+    rows = report["sources"][:]
+    for i in report["pair"]:
+        old = rows[i-1]
+        price, cost = comparisons.amounts(old)
+        if cost is not None:
+            continue
+        same = [r for r in checked["sources"] if r["url"] == old["url"]]
+        if len(same) != 1 or price is None or comparisons.amounts(same[0])[0] != price:
+            return failure
+        rows[i-1] = same[0]
+    report["sources"] = rows
+    report.pop("conclusion", None)
+    comparisons.assess(report)
+    return spoken(report, "shipping")
+
+
+async def answer(front, query, check, report=None, follow="", *, synthesis=False, refine=False,
+                 full=True, automatic=False):
     check()
     if follow:
         if not report:
             raise ValueError()
-        return spoken(report, follow)[:380].rstrip(), report
+        pending = report.pop("pending", False)
+        if follow == "confirmShipping":
+            if not (pending and refine and front.research_enabled and not front.remote):
+                raise ValueError()
+            if not full:
+                report["pending"] = True
+                return "Bitte bestätige mit einem ganzen Satz. Ja, bitte prüfe die Versandkosten.", report
+            return await refine_shipping(front, report, check), report
+        response = spoken(report, follow)
+        if (follow == "shipping" and refine and report.get("missingShipping") and report.get("term")
+                and len(report["term"]) <= 220 and not report.get("asked") and front.research_enabled):
+            report["pending"] = report["asked"] = True
+            response += " Soll ich die Versandkosten im Web nachsehen?"
+        return response[:380].rstrip(), report
     query = public(query)
     if front.remote or not front.research_enabled:
         return "Die Internetsuche ist ausgeschaltet. Deine Anfrage bleibt lokal.", None
     try:
         data = await asyncio.wait_for(webreports.report(front, query), timeout=38)
         result = evaluate(query, data)
+    except webreports.SearchUnavailable as exc:
+        check()
+        if exc.status == 429:
+            return "Die Suche ist gerade ausgelastet. Bitte versuche es in einer Minute erneut.", None
+        return "Die Websuche ist freigegeben. Der Suchdienst konnte gerade keine öffentliche Quelle erreichen.", None
+    except (TimeoutError, OSError, aiohttp.ClientError):
+        check()
+        return "Der Suchdienst antwortet gerade nicht. Die Websuche bleibt freigegeben.", None
     except research.WEB_ERRORS:
         check()
         return "Ich konnte keine passenden Webquellen auswerten.", None
@@ -234,4 +342,9 @@ async def answer(front, query, check, report=None, follow="", *, synthesis=False
         except (*research.WEB_ERRORS, AttributeError, IndexError):
             pass
         check()
-    return spoken(result)[:380].rstrip(), result
+    result["term"] = query
+    result["auto"] = automatic
+    response = spoken(result)
+    if automatic and not all(r["freshness"] == "innerhalb von 30 Tagen" for r in result["sources"][:2]):
+        response = "Aktualität nicht gesichert. " + response
+    return response[:380].rstrip(), result

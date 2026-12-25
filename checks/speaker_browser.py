@@ -62,6 +62,98 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
             finally:
                 await browser.close()
 
+    async def test_typed_recovery_renders_only_checked_web_sources(self):
+        from test_voice_dialog import hits
+        self.front.cache = (float("inf"), dict(voice=False, fast=True, quality=False, hermes=False, search=True))
+        self.up.answer = ["Entwurf.</thi", "nk>Ich weiß es nicht."]
+        async with async_playwright() as pw:
+            browser = await pw.chromium.launch(headless=True, executable_path=os.getenv("CHROMIUM"),
+                args=["--disable-dev-shm-usage","--disable-gpu","--disable-background-networking"])
+            try:
+                page = await browser.new_page()
+                page.set_default_timeout(10000)
+                await page.goto(str(self.site.make_url("/")))
+                await page.fill("#code", self.code)
+                await page.click("#login button")
+                await page.click("#work")
+                await page.wait_for_selector('#deskProject:has-text("Allgemein")')
+                await page.click('[data-panel="sources"]')
+                async with page.expect_response(lambda r:r.url.endswith("/api/desk") and r.request.method=="POST") as grant:
+                    await page.check("#autoResearch")
+                self.assertEqual((await grant.value).status, 200)
+                await page.click("#deskClose")
+                await page.click("#keys")
+                with patch("app.webreports.report", AsyncMock(return_value=hits())) as fetch:
+                    await page.fill("#question","Was kostet ein Teleskop?")
+                    await page.press("#question","Enter")
+                    await page.wait_for_selector('#feed:has-text("240 EUR")')
+                    self.assertEqual(await page.locator("#feed .sources li").count(),2)
+                    self.assertNotIn("Entwurf", await page.inner_text("#feed"))
+                    self.assertNotIn("weiß es nicht", await page.inner_text("#feed"))
+                    fetch.assert_awaited_once_with(self.front,"Was kostet ein Teleskop")
+            finally:
+                await browser.close()
+
+    async def test_microphone_approval_verified_web_and_revoke(self):
+        from app.speakers import profiles
+        from test_voice_dialog import hits
+        self.h.vault.enroll(self.p,profiles.details(dict(fixture.fields(),
+            rights={"browser":["context","research","autoWeb"]})),fixture.references())
+        await self.arm()
+        self.front.cache = (float("inf"), dict(voice=True, fast=True, quality=False, hermes=False, search=True))
+        self.h.selection.delay = .001
+        async with async_playwright() as pw:
+            browser = await pw.chromium.launch(headless=True,executable_path=os.getenv("CHROMIUM"),
+                args=["--disable-dev-shm-usage","--disable-gpu","--mute-audio"])
+            try:
+                page = await browser.new_page(viewport={"width":390, "height":844})
+                page.set_default_timeout(10000)
+                errors=[]
+                page.on("pageerror",lambda e: errors.append(str(e)))
+                site = str(self.site.make_url("/"))
+                await page.context.add_cookies([{"name":"b1home","value":self.sid,"url":site}])
+                await page.add_init_script('localStorage.setItem("b1.voice.wake","off");localStorage.setItem("b1.voice.speak","off");')
+                await page.goto(site)
+                await page.wait_for_function('()=>voiceUI.mode()==="verified"')
+                await page.evaluate("""async ()=>{
+                    const track={readyState:"live",getSettings:()=>({deviceId:"synthetic-A"}),label:"Test USB"};
+                    await voiceUI.identify("0",{getAudioTracks:()=>[track]},false);
+                }""")
+
+                async def say(n, text):
+                    self.text=text
+                    await page.evaluate("""async ([n,serial])=>{
+                        await voiceUI.command(new Uint8Array(96000).fill(n),serial);
+                    }""",[n,self.h.serial])
+                    return await page.locator("#feed article > p").last.text_content()
+
+                with patch("app.webreports.report",AsyncMock(return_value=hits())) as fetch:
+                    self.assertIn("Webfreigabe",await say(3,"Hast du Internetzugriff?"))
+                    await page.click("#voiceOpen")
+                    await page.click("#micGrants summary")
+                    await page.wait_for_selector("#micList:has-text('Test USB')")
+                    await page.check("#micList input")
+                    await page.fill("#voiceCode",self.code)
+                    await page.click("#micSave")
+                    await page.wait_for_selector("#micList:has-text('freigegeben')")
+                    await page.click("#voiceDiagnostics summary")
+                    await page.wait_for_selector("#voiceTests:has-text('6 von 6')")
+                    await page.click("#voiceClose")
+                    self.assertIn("öffentliche Quellen",await say(4,"Welche Quellen kannst du nutzen?"))
+                    self.assertIn("240 EUR",await say(5,"Suche im Web nach Teleskop"))
+                    self.assertEqual(await page.locator("#feed .sources li").count(),2)
+                    await page.click("#voiceOpen")
+                    await page.click("#micGrants summary")
+                    await page.fill("#voiceCode",self.code)
+                    await page.click("#micRevoke")
+                    await page.wait_for_selector("#micList:has-text('lokal')")
+                    await page.click("#voiceClose")
+                    self.assertIn("Webfreigabe",await say(6,"Recherchiere Polarlichter"))
+                    fetch.assert_awaited_once_with(self.front,"Teleskop")
+                self.assertFalse(errors)
+            finally:
+                await browser.close()
+
     async def test_jarvis8_permissions_and_local_measurements(self):
         self.register()
         async with async_playwright() as pw:
@@ -345,7 +437,7 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
                     else:
                         self.assertIn("erneut fragen", await page.text_content("#alerts"))
                     self.assertEqual(await page.locator("#feed article p").all_text_contents(), expected)
-                    saved = self.h.dialog.history[(self.p, person)][1]
+                    saved = self.h.dialog.history[(self.p, person, "browser/0")][1]
                     self.assertEqual([a for _, a in saved], expected)
                     self.assertEqual(requests, expected)
                     self.assertEqual(calls, expected)

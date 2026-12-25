@@ -95,6 +95,7 @@
         const data=await response.json();
         if(mark!==revision)return;
         ({settings,voices,defaults}=data);
+        $("characterRules").textContent="Im aktiven Profil · "+data.traits;
         render();editor.hidden=false;
         message(voices.length?"":"Sprachdienst noch nicht bereit. Einstellungen sind lokal verfügbar.");
       }else if(action==="preview"||action==="previewCue"){
@@ -106,6 +107,9 @@
         if(player!==audio)return;
         await audio.play();if(player===audio)field(action).textContent="Hörprobe stoppen";
       }else{
+        const result=await response.json();
+        if(mark!==revision)return;
+        $("characterRules").textContent="Im aktiven Profil · "+result.traits;
         await refresh();micState();
         message("Gespeichert. Aktives Profil · "+settings.profiles[settings.active].name);
       }
@@ -118,7 +122,7 @@
   panel.ontoggle=()=>{
     revision++;pending=false;editor.hidden=true;stopPreview();settings=undefined;message("");
     if(panel.open)send("get");
-    else{field("soul").value="";field("cues").value="";field("wake").value="";selector.replaceChildren();}
+    else{$("characterRules").textContent="";field("soul").value="";field("cues").value="";field("wake").value="";selector.replaceChildren();}
   };
   document.addEventListener("visibilitychange",()=>{if(document.hidden)stopPreview();});
   window.addEventListener("pagehide",stopPreview);

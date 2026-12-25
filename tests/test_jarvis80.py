@@ -33,6 +33,8 @@ class Dialogue(base.Rig, unittest.IsolatedAsyncioTestCase):
         data = dict(base.fields(), rights={"browser": rights, **others})
         self.person = self.h.vault.enroll(self.p, profiles.details(data), base.references())
         await self.arm()
+        if "research" in rights:
+            self.assertEqual((await self.control("microphones", mapping={"0":"a"*64})).status,200)
 
     async def test_offer_questions_stay_in_the_report(self):
         await self.enable(["research", "context"])

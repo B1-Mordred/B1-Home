@@ -101,15 +101,21 @@ class LocalCharacter(base.Rig, unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("Nebensatz", saved.style("Und jetzt?", ["Medikamente"]))
         await (await self.post("chat", prompt="Erkläre die Umlaufbahn")).read()
         messages = self.up.requests[-1][1]["messages"]
-        self.assertIn("geduldig", messages[-1]["content"])
+        self.assertEqual(messages[-1]["content"],"Erkläre die Umlaufbahn")
+        self.assertIn("Erkläre Fachwörter",messages[0]["content"])
+        self.assertNotIn("Stilwunsch",str(messages))
         self.assertNotIn("geduldig", messages[0]["content"])
         self.assertNotIn("Sternwarte", str(messages))
         self.register()
         await self.arm()
         self.bypass_signal()
         self.h.selection.delay = .001
+        self.h.sound.until = 0  # Simulate the end of the wake-phrase change echo guard.
         self.assertEqual((await self.speak()).status, 200)
-        self.assertIn("geduldig", self.up.requests[-1][1]["messages"][-1]["content"])
+        sent = self.up.requests[-1][1]["messages"]
+        self.assertEqual(sent[-1]["content"],self.text)
+        self.assertIn("Erkläre Fachwörter",sent[0]["content"])
+        self.assertNotIn(row["soul"],str(sent))
         self.assertNotIn("tools", self.up.requests[-1][1])
         self.front.sessions[self.sid]["private"] = True
         self.assertEqual((await self.post("character", action="get")).status, 403)

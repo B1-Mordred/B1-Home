@@ -287,11 +287,26 @@ class References(Extract):
 
 async def explore(http,term,token):
     # Only owner text plus fixed suffixes. No query can come from documents or a model.
-    terms=[term]+[term+" "+s for s in ("Datenblatt Hersteller","Preis Version release") if len(term)+len(s)<240]
+    suffixes = ("Datenblatt Hersteller", "Preis Version release")
+    if re.search(r"(?i)\b(?:regen|wetter|wettervorhersage|temperatur|schnee)\b", term):
+        suffixes = ("Wetterbericht", "Vorhersage Niederschlag")
+    elif re.search(r"(?i)\b(?:nachrichten|neuigkeiten|aktuelle lage)\b", term):
+        suffixes = ("Nachrichten heute", "Pressemitteilung")
+    elif re.search(r"(?i)\bversandkosten\b", term):
+        suffixes = ("Versand Lieferung", "Preis inklusive Versand")
+    elif re.search(r"(?i)\bversion\b", term):
+        suffixes = ("Release Notes", "offizielle Veröffentlichung")
+    elif re.match(r"(?i)^(?:was kostet|was kosten|wie teuer|aktueller preis)\b", term):
+        suffixes = ("Preisvergleich", "Angebote inklusive Versand")
+    elif re.match(r"(?i)^(?:was|wie|wann|wo|wer|warum|wofür|woraus|wodurch|erklär\w*)\b", term):
+        suffixes = ("Erklärung", "Grundlagen")
+    terms = [term] + [term+" "+s for s in suffixes if len(term)+len(s)<240]
     candidates={}
+    reached = False
     for phrase in terms:
         try:
             provider,hits=await discover(http,query(phrase),token)
+            reached = True
         except WEB_ERRORS:
             continue
         selected=0
@@ -306,6 +321,8 @@ async def explore(http,term,token):
                     break
             except WEB_ERRORS:
                 continue
+    if not reached:
+        raise OSError("Kein Suchanbieter erreichbar")
     sources={}
     links={}
     async def read(url,name,provider,host=None):

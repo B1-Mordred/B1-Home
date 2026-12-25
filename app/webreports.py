@@ -47,6 +47,12 @@ def compare(term,sources):
     return {"text":"\n".join(lines),"sources":sources}
 
 
+class SearchUnavailable(ValueError):
+    def __init__(self,status):
+        self.status = status
+        super().__init__("Webdienst nicht verfügbar")
+
+
 async def report(front,term):
     from .web import SEARCH
     if not front.research_enabled:
@@ -55,7 +61,7 @@ async def report(front,term):
     async with front.http.post(SEARCH+"/report",json={"query":term},headers=front.research_headers,
                                allow_redirects=False,timeout=48) as r:
         if r.status!=200:
-            raise ValueError()
+            raise SearchUnavailable(r.status)
         data=await r.json()
     sources=[]
     for rec in data["sources"][:8]:

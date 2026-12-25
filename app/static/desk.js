@@ -309,6 +309,8 @@
     renderControl(s);
     extra.render(s);partner.render(s);nodes.render(s);vacuum.render(s);
     $("autoDocs").checked=s.autoDocs;
+    $("autoResearch").checked=!!s.autoResearch;
+    $("autoResearch").disabled=!s.canResearch && !s.autoResearch;
     $("folder").textContent=".local/workspace/"+s.project+"/";
     $("indexToggle").textContent=s.watch?"Index entfernen":"Ordner freigeben";
     $("scan").disabled=$("rescan").disabled=!s.watch;
@@ -396,6 +398,9 @@
   }
   $("autoDocs").onchange=()=>run(async()=>{
     const r=await sendAction("autoDocs",{enabled:$("autoDocs").checked});return r.text;
+  });
+  $("autoResearch").onchange=()=>run(async()=>{
+    const r=await sendAction("autoResearch",{enabled:$("autoResearch").checked});return r.text;
   });
   bind("importSource",async()=>{
     const file=$("sourceFile").files[0];

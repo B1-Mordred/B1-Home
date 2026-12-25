@@ -47,6 +47,24 @@ def speech(raw, *, public_only=False, follow=False):
     return frames[start:end].reshape(-1), len(active)
 
 
+def follow_signal(waveform):
+    """Condition the short embedding only after raw VAD and anti-spoof checks.
+
+    Suppress DC and sub-voice rumble without extending, cutting or repeating a clip.
+    Keep higher frequencies and limit the gain for low-output USB microphones.
+    """
+    centered = waveform - float(np.mean(waveform))
+    spectrum = np.fft.rfft(centered)
+    hz = np.fft.rfftfreq(len(centered), 1 / 16000)
+    spectrum *= np.clip((hz-35)/50, 0.1, 1)
+    audio = np.fft.irfft(spectrum, n=len(centered))
+    rms = float(np.sqrt(np.mean(audio**2)))
+    if not np.isfinite(rms) or rms < .005:
+        raise ShortSpeech()
+    gain = min(3., max(1., .07/rms), .98/max(.001,float(np.max(np.abs(audio)))))
+    return (gain * audio).astype(np.float32)
+
+
 class Extractor:
     def __init__(self, path):
         import onnxruntime as rt
@@ -109,7 +127,7 @@ class Extractor:
         if not self.classify(waveform):
             raise ValueError()
         return dict(model=FOLLOW_MODEL if follow else PUBLIC_MODEL, frames=n,
-                    vector=self.vector(waveform).tolist())
+                    vector=self.vector(follow_signal(waveform) if follow else waveform).tolist())
 
     def check(self):
         # Smoke-test both exported graphs without reading an actual microphone.

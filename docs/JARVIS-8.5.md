@@ -1,0 +1,82 @@
+# JARVIS 8.5 · Quellen, Rückfragen und Persönlichkeit
+
+B1 entscheidet für jede Anfrage, welche Daten es lesen darf. „Hast du Internetzugriff?“ und „Welche Tools kannst du nutzen?“ beantworten die lokalen Dienste direkt. Im geprüften Sprachdialog zählen das erkannte Profil und der aktive Eingang. Der Hinweis auf die letzte Websuche bezieht sich auf das aktuelle Projekt und höchstens die letzten zehn Minuten. Er ist keine Live-Prüfung einer Website.
+
+## Bestehendes System auf B1 aktualisieren
+
+Vorher eigene Änderungen prüfen, einen laufenden ALSA-Listener anhalten und den Tresorschlüssel getrennt sichern. Die Befehle setzen eine eingerichtete Installation voraus.
+
+```sh
+cd /srv/b1-home
+git status --short
+./b1 backup
+git switch main
+git pull --ff-only origin main
+./b1 speakers-install
+./b1 test
+```
+
+Für gekoppelte LAN-Terminals zusätzlich `./b1 terminals-install` ausführen. Die Dienste greifen auf das neu gebaute Anwendungsimage zu. Der erste Build kann Paketquellen benötigen. Ein getrenntes System kann wie bisher [offline vorbereitet werden](JARVIS-4.1.md#auf-b1-aktualisieren). Es sind keine neuen Modellgewichte erforderlich.
+
+| Gewünschter Start | Browser, USB und B1 | Zusätzlich Raumterminals |
+| --- | --- | --- |
+| Vollständig lokal | `./b1 offline` | `./b1 offline-terminals` |
+| Öffentliche Recherche zulassen | `./b1 web` | `./b1 web-terminals` |
+
+Für weitere bereits eingerichtete Geräte gelten die [Startvarianten](JARVIS-8.0.md#bestehende-installation-aktualisieren). Bei einer Webvariante kann `./b1 web-check` mit einem öffentlichen Testbegriff den Suchweg prüfen. Modelle, Stimmprüfung und Sprachsynthese bleiben lokal. Nur die optionale öffentliche Recherche benötigt eine Internetverbindung.
+
+## Websuche für die Stimme einrichten
+
+1. In der Projektsteuerung die Grenzen für Sprache und Recherche prüfen. Für automatische Abfragen zusätzlich Regeln prüfen.
+2. Unter **Stimmen → Bearbeiten** beim richtigen Eingang **Websuche** auswählen. Für Rückfragen **Gespräch und Rückfragen** einschalten. Bei Bedarf unter **Dialog & Recherche · 8.5** die automatische Websuche für aktuelle Fragen und Wissenslücken zulassen. Änderungen bestätigen und die Stimmprüfung wieder aktivieren.
+3. **Auch bei bestehenden Profilen** unter **Einstellungen → Audio** ein konkretes Gerät wählen und das Aktivierungswort einschalten. Unter **Stimmen → Webfreigabe für Browser-Mikrofone** die aktiven Mikrofone auswählen und **Auswahl mit Code freigeben**. Die Auswahl ersetzt die bisherige Liste dieses Browsers im Projekt. **Alle hier sperren** entfernt sie.
+4. Über genau diesen Eingang „Hast du Internetzugriff?“ fragen. Danach „Suche im Web nach Polarlichtern“ und „Welche Quellen?“ probieren. Bei einer Sperre nennt JARVIS die fehlende Voraussetzung. Eine fehlende Stimmprüfung gibt keine Auskunft über das Profil.
+
+Die Browserfreigabe bindet Platz und Prüfsumme der vom Browser gemeldeten Gerätekennung an das Projekt. Sie gilt für die aktuelle Sitzung oder im [gekoppelten Browser](SPRACHDIALOG.md) bis zu 30 Tage. Der Browser liefert keinen manipulationssicheren Hardwarebeweis. Ein Standardalias, eine fehlende Kennung oder ein Wechsel von Gerät, Browser oder Platz kann eine neue Freigabe erfordern. Eine Platzsperre im Profil geht vor. Für ALSA gilt die eingerichtete Gerätebindung. Kameras und Terminals behalten ihre eigenen Freigaben. Der Code schützt Änderungen an Freigaben. Eine bestehende Browserkopplung bleibt für die normale Anmeldung nutzbar.
+
+Die niedrigste zulässige Stufe aus Rolle, Eingang, Station, Projekt, globaler Grenze und beteiligten Werkzeugen entscheidet. Eine Stufe allein schaltet keine Profilrechte ein.
+
+| Mindeststufe | Funktion | Zusätzliche Bedingung |
+| --- | --- | --- |
+| 0 | Kein Sprachzugriff | Gilt auch bei Notstopp |
+| 1 | Lokale Einzelfragen und Status | Geprüfter Spracheingang |
+| 2 | Rückfragen und „Vergiss die letzte Antwort“ | Gesprächsrecht und Gedächtnis ab 2. Situativer Ausdruck separat ab 2 |
+| 3 | Kalender, Aufgaben, Projektwissen, Raum- und Gerätestatus | Leserecht für die jeweilige Quelle, eingerichteter Dienst und passende Werkzeugstufe |
+| 3 | Lokale Auswahl von Lesefunktionen, vertiefte Analyse, Belegauswahl | Jeweils separat freigeben. Planung ab 3 und die Rechte für die jeweilige Quelle |
+| 3 | Explizite Recherche | Websuche am Eingang, Recherche ab 3, Webbetrieb und vollständige Stimmprüfung |
+| 3 | Vorlieben, erweiterter Verlauf, Übergabe | Jeweils separat freigeben. Gespräch und Gedächtnis ab 3 |
+| 4 | Automatische Recherche | Websuche und Automatik am Eingang. Sprache, Recherche und Regeln ab 4. Am Raumterminal auch Terminals ab 4 |
+
+### Wie JARVIS eine Antwort sucht
+
+* „Was steht morgen an?“ nutzt bei entsprechender Freigabe den Kalender. „Suche im Projekt nach Orion“ bleibt eine Projektabfrage. Solche privaten Aufträge werden auch bei leeren Ergebnissen nicht zur öffentlichen Recherche.
+* Bei einer gewöhnlichen Sachfrage kann JARVIS zuerst passende freigegebene Projektauszüge liefern. Dazu braucht es Projektwissen und lokale KI-Auswahl. Andernfalls versucht es eine lokale Antwort. Bei erkennbarer Unkenntnis, fehlendem Zugriff laut Modell, Zeitüberschreitung oder leerer Antwort kann es mit den erforderlichen Freigaben eine eigenständige öffentliche Frage nachschlagen. Eine überzeugend formulierte falsche Antwort lässt sich auf diesem Weg nicht zuverlässig erkennen.
+* Ausdrückliche Suchaufträge und klar erkennbare aktuelle Fragen wie „Regnet es morgen in München?“ können direkt zum Suchdienst gehen. „Was ist das?“ hat allein kein öffentliches Thema. JARVIS bittet bei Bedarf um einen einzelnen Suchbegriff. Kurzäußerungen und überlappende Sprache starten keine neue automatische Suche.
+* Für selbst getippte Fragen gibt es unter **Projektwissen** die eigene Option **Im Automatik-Kurzchat bei Wissenslücken öffentlich recherchieren**. Sie setzt Webbetrieb sowie Recherche und Regeln ab 4 voraus und gilt nur für das aktuelle Gespräch. Einfügen, Privatmodus, reiner Kurzmodus, Analyse und Sprache sind davon ausgenommen. Ein Gesprächs- oder Projektwechsel löscht die Wahl.
+* Der Suchdienst erhält ausschließlich das freigegebene Thema aus der aktuellen Eingabe und kann feste Zusätze wie „Erklärung“ verwenden. Anbieter sehen den Suchtext und die öffentliche IP-Adresse. Auch eine kurze Frage kann unerkannte private Details enthalten. Für vertrauliche Gespräche die automatische Recherche deaktivieren oder offline starten.
+* Keine frühere Nachricht, Sprachaufnahme, Stimmvorlage, Modellantwort oder Passage aus Projektdateien wird in einen Suchauftrag kopiert. Öffentliche Belege bleiben vom persönlichen Modellverlauf und von der Befehlsausführung getrennt. Bei fehlenden Ergebnissen unterscheidet JARVIS eine gesperrte Suche, Überlastung, Nichterreichbarkeit und fehlende passende Belege.
+
+## Was die zehn Phasen ändern
+
+| Phase | Funktion und Prüfung |
+| --- | --- |
+| 22.1 | Das lokale Modell kann unter erlaubten Leseabsichten auswählen. Nur serverseitig vorgegebene Kategorien und aus der aktuellen Frage ermittelte Parameter gelten. Modelltext startet keine Aktion. |
+| 22.2 | „Vergleiche das erste mit dem zweiten Angebot“, „Wie viel spare ich?“ und „Und mit Versand?“ behalten den Bezug. Bei fehlendem Vergleichswert fragt JARVIS nach. |
+| 22.3 | B1 kennzeichnet Datumsangaben, doppelte Belege und abweichende Aussagen. Zwei Websites können dieselbe Quelle verwenden. Für eine zusätzliche Versandsuche braucht es die gesonderte Freigabe und eine vollständig geprüfte Bestätigung. |
+| 22.4 | Kurze Rückfragen erhalten eine zusätzliche Filterung tiefer Störgeräusche. Nach leerer Erkennung ist ein zweiter lokaler Erkennungsversuch mit demselben geprüften Signal möglich. Identität, Echo, Wiedergabe- und Ähnlichkeitsschwellen bleiben maßgeblich. |
+| 22.5 | Mikrofonwechsel trennen den bisherigen Dialog am Browserplatz. Die Besitzeransicht zeigt die Rechte je Eingang. Eine fehlende Webfreigabe lässt lokale Fragen zu. |
+| 22.6 | Eine laufende Browserantwort oder Recherche lässt sich abbrechen. Bei freigegebenem Gegensprechen kann „Bitte die Suche abbrechen“ vom selben Mikrofon und erneut erkannten Sprecher genügen. Bereits übermittelte Suchbegriffe lassen sich nicht zurückholen. |
+| 22.7 | „Merke dir, ich mag sachliche Antworten“, „Was sind meine Antwortvorlieben?“ und „Vergiss meine Vorlieben“ verwalten feste Optionen pro Stimmprofil und Eingangsart. Browser und USB teilen die Vorlieben. Gesprächsverläufe bleiben pro Platz getrennt. |
+| 22.8 | Vor einer vertieften Antwort prüft B1 Freigabe, Modellbereitschaft, Ressourcen und Laufzeiten. Nach Ausfall oder hoher Latenz pausiert die vertiefte Route bis zu 90 Sekunden. Ein abgelehnter Werkzeugaufruf wird nicht wiederholt. |
+| 22.9 | Bekannte Wünsche aus der Soul werden zu Verhaltensregeln. Piper kann bei situativem Ausdruck Satzpausen und Sprechtempo anpassen. Die Antwort bleibt eine einzige Audiodatei. |
+| 22.10 | **Stimmen → Dialogqualität** zeigt lokale Selbsttests, Laufzeiten der Verarbeitungsschritte und erkennbare Verlangsamungen. Messwerte bleiben flüchtig und enthalten keine Sprachinhalte. Der Selbsttest braucht weder Netz noch Mikrofon. |
+
+## Persönlichkeit überprüfen
+
+Unter **Einstellungen → Stimme & Persönlichkeit** das Profil wählen und **Übernehmen** drücken. Die Anzeige **Im aktiven Profil** listet die erkannten Regeln. „Neugierig und gelassen. Duze mich.“ setzt eine gezielte Rückfrage bei Unklarheit, eine ruhige Wortwahl und die Du-Ansprache. „Sieze mich. Kurz und präzise. Kein Sarkasmus.“ aktiviert die höfliche Anrede, das Ergebnis zuerst und eine Humorsperre. Der freie Text bleibt im lokalen Profil. Nur bekannte Verhaltensregeln erreichen das Modell. Unbekannte Wünsche werden ignoriert.
+
+Zum Vergleich in zwei neuen Gesprächen dieselbe Frage stellen, etwa „Was kann ich heute Abend kochen?“. Die Hörprobe zeigt den Klang der Stimme. Für die Textwirkung ist ein freier Dialog nötig. Lokale Modelle können einzelne Stilregeln übergehen. Sensorwerte, Sicherheitsmeldungen, Freigaben und Quellenzitate bleiben sachlich und werden nicht vom Stilmodell umgeschrieben.
+
+## Reproduzierbare Tests
+
+`./b1 test` prüft die Dialogwege mit lokalen Testdiensten. `./b1 browser-test` prüft unter anderem die Mikrofonfreigabe, die Anzeige und die einmalige Sprachausgabe. Für den Live-Test auf B1 die Antwort auf eine ausdrückliche Suche mit den angezeigten Belegen vergleichen, danach den Mikrofonplatz sperren und dieselbe Funktion mit einem anderen Suchbegriff prüfen. Die lokale Uhrzeit muss weiterhin erreichbar sein.

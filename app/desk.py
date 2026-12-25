@@ -794,6 +794,18 @@ class Desk:
     async def dispatch(self,p,s,a):
         op=a["action"]
         ident=a.get("id")
+        if op == "autoResearch":
+            if type(a["enabled"]) is not bool or s.get("private") or self.front.remote:
+                raise ValueError()
+            if a["enabled"]:
+                if not self.front.research_enabled:
+                    raise ValueError()
+                self.policy.require(p, "research", 4)
+                self.policy.require(p, "rules", 4)
+                s["autoResearch"] = (p, self.policy.view(p)["epoch"])
+                return {"text":"Öffentliche Nachsuche für selbst getippte Fragen in diesem Gespräch aktiviert."}
+            s.pop("autoResearch", None)
+            return {"text":"Automatische Nachsuche für getippte Fragen aus."}
         if op=="life":
             return await self.life.request(p,s,a)
         if op=="world":
@@ -928,7 +940,10 @@ class Desk:
             return fail(403,"Im privaten oder externen Modus gesperrt.")
         p=s["project"]
         if req.method=="GET":
-            return web.json_response(dict(self.state(p),autoDocs=bool(s.get("autoDocs"))))
+            return web.json_response(dict(self.state(p), autoDocs=bool(s.get("autoDocs")),
+                autoResearch=bool(s.get("autoResearch")),
+                canResearch=self.front.research_enabled and
+                min(self.policy.limit(p,"research"),self.policy.limit(p,"rules")) == 4))
         data=await req.clone(client_max_size=12*1024*1024).json()
         if not isinstance(data,dict):
             raise ValueError()

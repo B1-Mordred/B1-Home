@@ -7,13 +7,15 @@ window.voiceUI=(()=>{
   const permissions={research:"Websuche · Suchbegriff verlässt B1",context:"Gespräch und Rückfragen",calendar:"Kalender",tasks:"Aufgaben",files:"Projektwissen",
     scene:"Raumauskünfte",reports:"Auftragsergebnisse vorlesen",pair:"Gesicht zusätzlich prüfen",
     initiative:"Eigeninitiative und Erklärungen",delegation:"Projektaufträge und globaler Notstopp",partner:"Persönliche Werkstatt und Navigation",duplex:"Gegensprechen im Dialog",nodes:"Raumstatus, Anwesenheit und Gerätestopp",vacuum:"Saugerstatus, Stopp und Vorschläge",world:"Arbeitsplatz und bestätigte Ablageorte"};
-  const advanced={expression:"Situativer Ausdruck · Stufe 2",extended:"Längerer Verlauf · 10 Minuten",
+  const advanced={semantic:"Lokale KI für Rückfragen und erlaubte Lesezugriffe",
+    refine:"Versandsuche nach Bestätigung",preferences:"Persönliche Antwortvorlieben speichern",
+    expression:"Situativer Ausdruck · Stufe 2",extended:"Längerer Verlauf · 10 Minuten",
     handoff:"Gespräch in einen anderen Raum mitnehmen",deep:"Komplexe Fragen lokal analysieren",
-    summary:"Quellen mit lokaler KI auswählen",autoWeb:"Automatische Websuche · Stufe 4",
+    summary:"Quellen mit lokaler KI auswählen",autoWeb:"Automatische Websuche bei aktuellen Fragen und Wissenslücken · Stufe 4",
     offline0:"Web am Hauptmikrofon sperren",offline1:"Web an USB 1 sperren",
     offline2:"Web an USB 2 sperren",offline3:"Web an USB 3 sperren"};
   Object.assign(permissions,advanced);
-  const needs={extended:"context",handoff:"context",summary:"research",autoWeb:"research",
+  const needs={preferences:"context",refine:"research",extended:"context",handoff:"context",summary:"research",autoWeb:"research",
     offline0:"research",offline1:"research",offline2:"research",offline3:"research"};
   let listeningSlot="";
   function listening(slot,data){
@@ -71,6 +73,8 @@ window.voiceUI=(()=>{
     if(panel.open)panel.close();
     $("voiceCode").value="";
     $("voicePeople").replaceChildren();$("voiceRequests").replaceChildren();
+    $("micGrants").open=false;$("micList").replaceChildren();$("micStatus").textContent="";
+    $("voiceTimings").replaceChildren();$("voiceTests").textContent="";
     $("voiceDiagnostics").open=false;$("voiceMetrics").replaceChildren();
     $("voiceHints").textContent=$("voiceBreakdown").textContent="";
     $("voiceChannels").replaceChildren();available={};notice("");
@@ -91,11 +95,11 @@ window.voiceUI=(()=>{
       const box=element("section");box.dataset.channel=key;
       row.append(select);box.append(row);
       const options=element("details");
-      options.append(element("summary","Dialog & Recherche · 8.0"),
-        element("small","Längerer Verlauf und Übergabe brauchen Gesprächsrechte. Analyse und KI-Auswahl benötigen Planung auf Stufe 3."));
+      options.append(element("summary","Dialog & Recherche · 8.5"),
+        element("small","Längerer Verlauf und Übergabe brauchen Gesprächsrechte. Lokale KI-Auswahl und Analyse benötigen Planung ab Stufe 3. Websuche braucht bei Browsern eine Mikrofonfreigabe."));
       const checks={};
       for(const [name,title] of Object.entries(permissions)){
-        if(key.startsWith("term/")&&!["world","research","context","handoff","summary","expression","autoWeb"].includes(name))continue;
+        if(key.startsWith("term/")&&!["world","research","context","handoff","summary","expression","autoWeb","semantic","refine"].includes(name))continue;
         if(name.startsWith("offline")&&key!=="browser")continue;
         if(["pair","reports"].includes(name)&&!key.startsWith("cam/"))continue;
         const label=element("label",undefined,"toggle"), input=element("input");
@@ -150,10 +154,17 @@ window.voiceUI=(()=>{
       denied:"Nicht freigegeben",failed:"Dienstfehler",empty:"Keine finale Antwort",pause:"Pause",
       cancelled:"Abbruch",timeout:"Zeitüberschreitung",lost:"Rückfrage abgelaufen",
       fast:"Kurzchat",deep:"Lokale Analyse",fallback:"Ausweichmodell",web:"Websuche",
-      follow:"Quellenrückfrage",auto:"Automatische Suche",local:"Lokal",room:"Raumterminal"};
+      follow:"Quellenrückfrage",auto:"Automatische Suche",blocked:"Quellenfreigabe",local:"Lokal",room:"Raumterminal"};
     $("voiceBreakdown").textContent=Object.entries({...q.counts,...q.routes}).filter(([k])=>names[k])
       .map(([k,v])=>names[k]+" "+v).join(" · ");
     $("voiceHints").textContent=q.hints.join(" ");
+    const stages=$("voiceTimings");stages.replaceChildren();
+    const labels={identity:"Stimmprüfung",stt:"Texterkennung",search:"Recherche",speech:"Sprachsynthese",
+      fast:"Kurzchat",deep:"Analyse",playback:"Browserstart"};
+    for(const [k,v] of Object.entries(q.stages||{})){
+      stages.append(element("p",labels[k]+" · "+v.count+" Messungen · Median "+v.median+" ms · P95 "+v.p95+" ms"+(v.slower?" · langsamer":"")));
+    }
+    $("voiceTests").textContent=[q.web,q.selfTest].filter(Boolean).join(" ");
   }
   bind("voiceMeasure",async mark=>{const state=await call("list");if(valid(mark))quality(state.quality);});
   async function load(mark){
@@ -162,6 +173,7 @@ window.voiceUI=(()=>{
     $("voiceScope").textContent=scope+" · höchstens Stufe "+state.cap;
     $("voiceState").textContent=modes[state.mode];
     quality(state.quality);
+    renderGrants(state);
     $("voiceArm").disabled=!state.profiles.length||!state.cap;
     $("voiceArm").dataset.background=state.background?"yes":"no";
     $("voiceLegacy").hidden=state.mode!=="locked"||state.profiles.length>0;
@@ -227,6 +239,7 @@ window.voiceUI=(()=>{
       box.append(element("strong",person.name+" · "+roles[person.role]),
         element("small",Object.entries(person.sources).map(([k,v])=>[available[k]||k,v,
           ...(person.rights?.[k]||[]).map(name=>permissions[name])].join(" · ")).join(" / ")));
+      for(const line of person.access||[])box.append(element("small",line));
       row.append(actionButton("Bearbeiten",()=>editing(person)),actionButton("Profil löschen",()=>run(async id=>{
         if(!window.confirm("Stimmprofil von "+person.name+" dauerhaft löschen?"))return;
         await authenticated("remove",{id:person.id});discard();await load(id);await refresh();
@@ -318,17 +331,96 @@ window.voiceUI=(()=>{
       c.timer=setTimeout(()=>{if(capture===c)run(finish);},12000);
     }catch(e){release();throw e;}
   });
+  const microphones=new Map(),pending=new Map();
+  async function identify(slot,source,interruptible){
+    const track=source.getAudioTracks()[0],id=track?.getSettings?.().deviceId;
+    let stamp="";
+    if(id&&id!=="default"&&id!=="communications"&&crypto.subtle){
+      const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode("B1-mic-v1/"+id));
+      stamp=Array.from(new Uint8Array(digest),n=>n.toString(16).padStart(2,"0")).join("");
+    }
+    if(!track||track.readyState==="ended")return "";
+    microphones.set(slot,{track,stamp,id,interruptible});
+    return stamp;
+  }
+  function stampFor(slot){
+    const row=microphones.get(slot);
+    return row?.track.readyState==="live"&&row.id===row.track.getSettings?.().deviceId?row.stamp:"";
+  }
+  function renderGrants(state){
+    const box=$("micList");box.replaceChildren();
+    const grants=state.micGrants||{};
+    $("micStatus").textContent=(state.research?"Öffentliche Suche aktiviert. ":"Websuche ausgeschaltet. ")+
+      (state.persistentMics?"Gilt für den gekoppelten Browser. ":"Gilt für diese Anmeldung. ")+
+      Object.keys(grants).length+" Plätze freigegeben.";
+    if(!microphones.size)box.append(element("p","Zuerst das gewünschte Mikrofon auswählen und das Aktivierungswort einschalten."));
+    for(const [slot,mic] of microphones){
+      const stamp=stampFor(slot);
+      const label=element("label",undefined,"toggle"),input=element("input");
+      input.type="checkbox";input.value=stamp;input.dataset.slot=slot;
+      input.checked=!!stamp&&stamp===grants[slot];input.disabled=!stamp||!state.research;
+      const name=(slot==="0"?"Hauptmikrofon":"USB "+slot)+" · "+(mic.track.label||"Unbekannter Eingang");
+      label.append(input,document.createTextNode(name+(stamp?
+        (input.checked?" · freigegeben":" · lokal"):" · in den Einstellungen ein konkretes Gerät auswählen")));
+      box.append(label);
+    }
+    $("micSave").disabled=!state.research||!box.querySelector("input:enabled");
+    $("micRevoke").disabled=!Object.keys(grants).length;
+  }
+  async function grantsFor(mark,mapping){
+    await authenticated("microphones",{mapping});
+    await load(mark);if(valid(mark))notice("Webfreigaben für diesen Browser aktualisiert.");
+  }
+  bind("micSave",mark=>{
+    const mapping={};
+    for(const el of $("micList").querySelectorAll("input:checked")){
+      if(!el.value||stampFor(el.dataset.slot)!==el.value)throw new Error("Gerät geändert. Bitte aktualisieren.");
+      mapping[el.dataset.slot]=el.value;
+    }
+    return grantsFor(mark,mapping);
+  });
+  bind("micRevoke",mark=>grantsFor(mark,{}));
+  function cancelPending(){
+    for(const {turn} of pending.values())call("cancelTurn",{turn}).catch(()=>{});
+    pending.clear();
+  }
+  function interrupt(slot,frame){
+    const item=pending.get(slot);
+    if(!item||item.checking||!microphones.get(slot)?.interruptible||document.hidden||item.mark!==generation)return;
+    const loud=micLevel(frame)>600;
+    if(!item.clip.length&&!loud)return;
+    item.clip.push(frame);item.quiet=loud?0:item.quiet+1;
+    if(item.clip.length<48&&item.quiet<10)return;
+    const clip=combine(item.clip);item.clip=[];
+    if(clip.length<16000)return;
+    item.checking=true;
+    binary("voice-command",clip,{...item.headers,"X-B1-Interrupt":"1"}).then(data=>{
+      if(data.cancelled&&item.mark===generation)$("alerts").textContent="Anfrage abgebrochen.";
+    }).catch(()=>{}).finally(()=>{item.checking=false;});
+  }
+  function playing(ticket){call("playing",{ticket}).catch(()=>{});}
   async function binary(path,body,headers){
     const r=await fetch("/api/"+path,{method:"POST",body,headers,cache:"no-store"});
     const result=await r.json().catch(()=>({}));
     if(!r.ok)throw new Error(result.error?.message||"Sprachkanal nicht verfügbar.");
     return result;
   }
-  async function command(raw,serial,slot="0",follow=""){
+  async function command(raw,serial,slot="0",follow="",stamp=stampFor(slot)){
     const mark=generation;
     const channel=inputsBySlot.get(slot);
     const sink=channel?.sink||$("output").value;
-    const result=await binary("voice-command",raw,{"X-B1-Voice":serial,"X-B1-Slot":slot,"X-B1-Follow":follow});
+    if(pending.has(slot))return;
+    const turn=Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,"0")).join("");
+    const headers={"X-B1-Voice":serial,"X-B1-Slot":slot,"X-B1-Follow":follow,"X-B1-Input":stamp,"X-B1-Turn":turn};
+    const item={turn,mark,headers,clip:[],checking:false,quiet:0};
+    pending.set(slot,item);$("cancel").hidden=false;
+    let result;
+    try{result=await binary("voice-command",raw,headers);}
+    catch(e){if(mark===generation)throw e;return;}
+    finally{
+      if(pending.get(slot)===item)pending.delete(slot);
+      if(!pending.size&&!busy&&!outputId)$("cancel").hidden=true;
+    }
     if(!active||mark!==generation||mode!=="verified")return;
     if(slot!=="0"&&(!channel||inputsBySlot.get(slot)!==channel))return;
     if(result.retry){$("alerts").textContent=result.retry;return;}
@@ -336,10 +428,10 @@ window.voiceUI=(()=>{
     if(result.answer){
       $("alerts").textContent="";
       if(result.view)window.goWorkspace?.(result.view);
-      const title=({deep:"Lokale Analyse",fallback:"Kurzchat",auto:"Automatische Suche"})[result.voiceRoute];
+      const title=({deep:"Lokale Analyse",fallback:"Kurzchat",auto:"Automatische Suche",web:"Web",follow:"Quellenrückfrage",blocked:"Quellenfreigabe"})[result.voiceRoute];
       const [,p]=bubble(false,"JARVIS · "+(title||(result.sources?"Web":"lokal")),result.answer);
       if(result.sources)renderSources(p.parentNode,result.sources);
-      say(result.answer,serial,slot,sink);
+      say(result.answer,serial,slot,sink,result.playTicket);
       refresh();
     }else if(!$("wake").checked)$("alerts").textContent="Keine Freigabe oder mehrfach gehört.";
   }
@@ -375,7 +467,7 @@ window.voiceUI=(()=>{
       c.stream.getTracks().forEach(t=>t.stop());c.node.port.onmessage=null;
       binary("audio/release",new Uint8Array(),{"X-B1-Slot":slot}).catch(()=>{});
     }
-    inputsBySlot.clear();window.consoleUI.extra(false);
+    microphones.clear();inputsBySlot.clear();window.consoleUI.extra(false);
   }
   async function extra(context,primary){
     const first=primary.getAudioTracks()[0]?.getSettings?.().deviceId;
@@ -393,12 +485,14 @@ window.voiceUI=(()=>{
         channel.capturing=on;
         window.consoleUI.extra([...inputsBySlot.values()].some(c=>c.capturing));
       }
-      const {serial}=await binary("audio/acquire",new Uint8Array(),headers);
+      const {serial,interruptible}=await binary("audio/acquire",new Uint8Array(),headers);
+      await identify(slot,source,interruptible);
       if(!serial||primary!==stream)throw new Error("Freigabe erneuern.");
       let waiting=false,checkingWake=false,clip=null,quiet=0,heard=false,chunks=[],follow="";
       headers["X-B1-Voice"]=serial;
       node.port.onmessage=async e=>{
         if(stream!==primary)return;
+        if(waiting&&!busy&&!activeCue)interrupt(slot,e.data);
         if(busy||activeCue){clearEdge(slot);if(clip)captureState(false);clip=null;chunks=[];return;}
         try{
           if(clip){
@@ -448,6 +542,6 @@ window.voiceUI=(()=>{
   document.addEventListener("visibilitychange",()=>{
     if(document.hidden){if(panel.open)reset();if(mode==="verified")stopInputs();}
   });
-  return {status,reset,command,extra,inputs,closeInputs,listening,replyOpen:()=>!!listeningSlot,
+  return {status,reset,command,extra,inputs,closeInputs,listening,identify,stampFor,cancelPending,interrupt,playing,replyOpen:()=>!!listeningSlot,
     capturing:()=>[...inputsBySlot.values()].some(c=>c.capturing),mode:()=>mode};
 })();

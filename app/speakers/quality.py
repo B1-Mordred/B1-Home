@@ -8,6 +8,48 @@ import time
 class Quality:
     def __init__(self):
         self.rows = {}
+        self.searches = {}
+        self.stages = {}
+
+    def timing(self, project, stage, started, *, failed=False):
+        if stage not in {"fast","deep","identity","stt","search","speech","playback"}:
+            return
+        if project not in self.stages and len(self.stages) >= 32:
+            self.stages.pop(next(iter(self.stages)))
+        now = time.monotonic()
+        rows = self.stages.setdefault(project, {}).setdefault(stage, deque(maxlen=32))
+        rows.append((now, max(0, round((now-started)*1000)), failed))
+
+    def slow(self, project, stage):
+        rows = list(self.stages.get(project, {}).get(stage, ()))
+        if not rows or time.monotonic() - rows[-1][0] >= 90:
+            return False
+        return rows[-1][2] or (len(rows) >= 3 and median(r[1] for r in rows[-3:]) > 12000)
+
+    def measures(self, project):
+        result = {}
+        for stage, rows in self.stages.get(project, {}).items():
+            times = sorted(r[1] for r in rows if not r[2])
+            if not times:
+                continue
+            n = len(times)
+            result[stage] = dict(count=n, median=round(median(times)), p95=times[ceil(.95*n)-1])
+            if n >= 10:
+                ordered = [r[1] for r in rows if not r[2]]
+                before, after = median(ordered[:-5]), median(ordered[-5:])
+                result[stage]["slower"] = after > before*1.5 and after > before + 500
+        return result
+
+    def web(self, project, success):
+        if len(self.searches) >= 32 and project not in self.searches:
+            self.searches.pop(next(iter(self.searches)))
+        self.searches[project] = (time.monotonic(), success)
+
+    def last_web(self, project):
+        stamp, ok = self.searches.get(project, (0, None))
+        if ok is None or time.monotonic() - stamp > 600:
+            return ""
+        return "Die letzte Suche lieferte Belege." if ok else "Die letzte Suche lieferte keine nutzbaren Belege."
 
     def add(self, project, start, outcome, route="", follow=False):
         if outcome not in {"answered", "identity", "short", "transcript", "replay", "denied",
@@ -35,7 +77,12 @@ class Quality:
             hints.append("Antworten fehlen. Modell- und Dienststatus auf B1 prüfen.")
         if routes["fallback"]:
             hints.append("Das Analysemodell war ausgelastet oder vorübergehend nicht verfügbar.")
-        return dict(total=len(rows), answered=len(times), counts=dict(counts), routes=dict(routes),
+        stages = self.measures(project)
+        if self.slow(project, "deep"):
+            hints.append("Lokale Analyse pausiert vorübergehend. Der schnelle Dialog bleibt aktiv.")
+        if any(s.get("slower") for s in stages.values()):
+            hints.append("Die letzten fünf Messungen sind deutlich langsamer als die vorherigen.")
+        return dict(stages=stages, web=self.last_web(project), total=len(rows), answered=len(times), counts=dict(counts), routes=dict(routes),
                     follow=len(follow), lost=sum(r[0] not in ("answered","pause") for r in follow),
                     median=round(median(times)) if times else None,
                     p95=times[ceil(.95 * len(times))-1] if times else None, hints=hints)

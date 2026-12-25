@@ -11,6 +11,7 @@ from .initiative import WHY
 from .world import model as world_model
 from .life import QUESTIONS as LIFE_QUESTIONS
 from .speakers.profiles import normal
+from .speakers import capabilities, recovery, websearch
 from .cameras import hub
 from .speakers.hub import Speakers
 import time
@@ -44,8 +45,7 @@ ASSETS["/partner.js"]="partner.js"
 ASSETS["/partner.css"]="partner.css"
 for asset in ("life.js", "life.css", "survey.js", "vacuum.js", "vacuum.css", "world.css","world.js","nodes.css", "nodes.js", "console.css", "console.js", "ring.js", "model.js", "dimensions.js"):
     ASSETS["/" + asset] = asset
-HELP = ("Du bist JARVIS, der lokale deutschsprachige Assistent in B1-Home. "
-        "Antworte auf Deutsch, möglichst kurz und konkret. Du hast keinen Systemzugriff. "
+HELP = ("Antworte auf Deutsch, möglichst kurz und konkret. Führe keine Systembefehle aus. "
         "Erfinde keine Messungen, Befehle oder durchgeführten Aktionen. "
         "Bei Fragen zum Setup helfen ./b1 status, ./b1 doctor und ./b1 smoke. "
         "Das kleine CPU-Modell funktioniert unabhängig von GPU, Sprachdienst und Hermes. "
@@ -290,6 +290,13 @@ class Front:
         session["busy"] = True
         try:
             question=normal(prompt).removeprefix("jarvis ")
+            if (not diagnostic and data.get("source","typed") in {"voice", "typed"}
+                    and data.get("mode", "auto") != "web" and capabilities.question(prompt)):
+                out = sse_response()
+                await out.prepare(req)
+                await send(out, {"route":"fast", "text":capabilities.classic(self)})
+                await send(out, b"[DONE]")
+                return out
             if question in LIFE_QUESTIONS and self.desk and self.desk.life.enabled and not diagnostic and req[SID]!="device" and data.get("source","typed")=="typed" and not session["private"] and not self.remote:
                 try:
                     result=self.desk.life.answer(session["project"],session,question)
@@ -379,6 +386,28 @@ class Front:
                     return fail(422,"Termin und Projektnummer prüfen.")
                 return await self.desk.send_result(req,result)
             match=desk.COMMANDS.fullmatch(prompt)
+            if (data.get("source") == "voice" and not match and not diagnostic
+                    and data.get("mode","auto") in {"auto","web"} and not self.remote):
+                try:
+                    term = websearch.term(prompt) or (websearch.public(text) if mode == "web" else "")
+                except ValueError:
+                    return fail(422,"Nur einen öffentlichen Suchbegriff nennen.")
+                if term:
+                    def check_voice():
+                        if (self.speakers.vault.protected or self.speakers.enrollment or self.speakers.sound.muted()
+                                or self.remote or req[SID] not in self.sessions
+                                or self.desk and self.desk.policy.stopped):
+                            raise ValueError()
+                    try:
+                        reply, report = await websearch.answer(self, term, check_voice)
+                        check_voice()
+                    except ValueError:
+                        return fail(403,"Sprachsuche gesperrt.")
+                    out = sse_response()
+                    await out.prepare(req)
+                    await send(out, {"route":"voiceWeb", "text":reply, "sources":report["sources"] if report else []})
+                    await send(out, b"[DONE]")
+                    return out
             if mode == "web" and not match:
                 return await self.research(req, text)
             source=data.get("source","typed")
@@ -399,7 +428,10 @@ class Front:
             recalled,skill=await self.mind.prepare(session,text) if enabled else ([],None)
             start=time.monotonic()
             try:
-                result=await self.respond(req, session, mode, text, recalled,skill,enabled,source,start)
+                grant = (session.get("autoResearch") if self.desk and source == "typed" and mode == "fast"
+                         and data.get("mode", "auto") == "auto" and prompt == text and req[SID] != "device"
+                         and not diagnostic and not self.remote and not session["private"] else None)
+                result=await self.respond(req, session, mode, text, recalled,skill,enabled,source,start, grant=grant)
             except (TimeoutError,aiohttp.ClientError,OSError):
                 if enabled:
                     self.mind.finish(session,source,text,"",mode,(time.monotonic()-start)*1000,skill,True)
@@ -444,11 +476,40 @@ class Front:
         await send(stream,b"[DONE]")
         return stream
 
-    async def respond(self, req, session, mode, text, recalled, skill, enabled, source, start):
+    async def recover_typed(self, req, session, grant, text, out):
+        """Only the current original question is eligible. End the stream outside chat memory."""
+        project, epoch = grant
+
+        def check():
+            if (self.sessions.get(req[SID]) is not session or session.get("autoResearch") is not grant
+                    or session["project"] != project or self.desk.policy.view(project)["epoch"] != epoch
+                    or session["private"] or self.remote or not self.session_valid(session)
+                    or not self.research_enabled):
+                raise ValueError()
+            self.desk.policy.require(project, "research", 4)
+            self.desk.policy.require(project, "rules", 4)
+
+        check()
+        term = recovery.public_question(text, project) or recovery.fresh(text, project)
+        if not term:
+            await send(out, {"text":"Lokal fehlt mir die Antwort. Für eine öffentliche Suche brauche ich ein eigenständiges Thema ohne persönliche Details."})
+        else:
+            answer, report = await websearch.answer(self, term, check, automatic=True)
+            check()
+            if not report:
+                answer = "Lokal fehlt mir die Antwort. " + answer
+            await send(out, {"route":"web", "text":answer, "sources":report["sources"] if report else []})
+        await send(out, b"[DONE]")
+        return out
+
+    async def respond(self, req, session, mode, text, recalled, skill, enabled, source, start, *, grant=None):
         fast = mode == "fast"
+        use_character = fast and not self.remote and not session["private"] and not authorized(req, self.probe_key)
         if fast:
             state = {**self.cache[1], "progress": progress(self.step)}
-            system = HELP + " Status (unbekannte Werte offen lassen): " + json.dumps(state)
+            intro = self.character.introduction() if use_character else "Du bist JARVIS, der lokale Assistent in B1-Home."
+            system = (intro + " " + HELP + " B1 prüft Quellen und Rechte separat. Unsicherheiten kenntlich machen. "
+                      "Status (unbekannte Werte offen lassen) " + json.dumps(state))
             url, headers = ROUTER, self.router_headers
             data = {"model": self.fast, "temperature": 0.1, "top_k": 50, "repeat_penalty": 1.1,
                     "max_tokens": 360, "chat_template_kwargs": {"enable_thinking": False}}
@@ -467,13 +528,10 @@ class Front:
             style=self.desk.life.style(session["project"],session) or self.desk.initiative.style(session["project"])
             if style:
                 system+=" "+style
-        use_character = fast and not self.remote and not session["private"] and not authorized(req, self.probe_key)
         if use_character:
             recent = [item["content"] for turn in session["history"][-2:] for item in turn]
             system += " " + self.character.style(text, recent)
         system,prompt=knowledge.augment(session,system,text,fast,recalled,skill)
-        if use_character:
-            prompt = self.character.wording(prompt)
         if self.desk and not session["private"] and source=="typed" and req[SID]!="device":
             from .partner.coach import context
             selected=context(self.desk, session["project"],text)
@@ -508,6 +566,9 @@ class Front:
                     if "error" in packet:
                         break
                     for choice in packet.get("choices", []):
+                        if grant and (choice.get("finish_reason") in {"tool_calls", "function_call", "content_filter"}
+                                or choice.get("delta", {}).get("tool_calls") or choice.get("delta", {}).get("function_call")):
+                            raise ValueError()
                         delta = choice.get("delta", {}).get("content")
                         if not isinstance(delta, str):
                             continue
@@ -531,6 +592,11 @@ class Front:
                     if not fast:
                         await send(out, {"text": tail})
                 if fast and done and any(p.strip() for p in parts):
+                    local = "".join(parts)
+                    if grant and (capabilities.DENIAL.search(local) or recovery.MISS.search(local)):
+                        return await self.recover_typed(req, session, grant, text, out)
+                    if use_character and capabilities.DENIAL.search(local):
+                        parts = [capabilities.classic(self)]
                     for piece in parts:
                         await send(out, {"text": piece})
             except (aiohttp.ClientError, TimeoutError, ValueError, TypeError):
@@ -643,6 +709,7 @@ class Front:
         wake_before = self.character.data["wake"]
         lease_before = self.mic
         headers = self.voice_headers
+        synthesis_start = time.monotonic()
         if path == "tts" and lease:
             channel = self.speakers.channel(sid, slot=req.headers.get("X-B1-Slot", "0")).channel
             headers = self.speakers.speech_headers(channel, content.decode())
@@ -664,6 +731,7 @@ class Front:
                 if lease!=ctx.serial:
                     return fail(403,"Sprachausgabe gesperrt.")
                 active=self.speakers.playback(ctx.channel,pcm(body,45))
+                self.speakers.quality.timing(ctx.project,"speech",synthesis_start)
                 headers["X-B1-Playback"]=active.track
             elif path=="tts":
                 # Thorsten medium returns mono PCM 22.05 kHz. Block acoustic loopback.

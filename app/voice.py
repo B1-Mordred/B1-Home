@@ -78,7 +78,19 @@ class Speech:
             noise_scale=min(.88, self.tts.config.noise_scale * (.65 + .7 * variation)),
             noise_w_scale=min(.95, self.tts.config.noise_w_scale * (.60 + .8 * variation)),
             volume=settings["volume"] / 100)
-        self.tts.synthesize_wav(phrase, target, syn_config=config)
+        pause = settings.get("pause_ms", 0)
+        if not pause:
+            self.tts.synthesize_wav(phrase, target, syn_config=config)
+            return
+        # One synthesis pass and one WAV. Pauses are only between Piper sentences.
+        for i, chunk in enumerate(self.tts.synthesize(phrase, syn_config=config)):
+            if not i:
+                target.setframerate(chunk.sample_rate)
+                target.setsampwidth(chunk.sample_width)
+                target.setnchannels(chunk.sample_channels)
+            elif i < 6:
+                target.writeframes(bytes(chunk.sample_rate * pause // 1000 * chunk.sample_width * chunk.sample_channels))
+            target.writeframes(chunk.audio_int16_bytes)
 
     def trigger(self, key, audio, settings):
         phrase = settings["wake"] if settings else character.DEFAULT_WAKE
@@ -180,6 +192,15 @@ class Speech:
                     self.wake.reset()
                     return {"awake": True, "tail": len(chunks) - index - 1}
             return {"awake": False}
+        if op == "stt-follow":
+            # Only used after an authenticated short reply came back empty from standard VAD.
+            from .speakers.activation import transcribe_phrase
+            from .speakers.model import follow_signal, speech
+            if len(raw) > 128000:
+                raise ValueError()
+            waveform, _ = speech(raw, public_only=True, follow=True)
+            text, silence, confidence = transcribe_phrase(self.stt, follow_signal(waveform))
+            return {"text":text.strip() if silence < .15 and confidence >= -.55 else ""}
         if op == "stt":
             pieces, _ = self.stt.transcribe(samples.astype("float32") / 32768, language="de",
                              beam_size=2, vad_filter=True, condition_on_previous_text=False)

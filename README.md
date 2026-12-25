@@ -1,4 +1,6 @@
-# B1-Home · JARVIS 8.0
+# B1-Home · JARVIS 8.5
+
+**[JARVIS 8.5 · Quellen, Rückfragen und Persönlichkeit](docs/JARVIS-8.5.md)** erklärt die verfügbaren Quellen je Eingang und recherchiert bei erkennbaren Wissenslücken auf Wunsch öffentlich. **Nach dem Update Browser- und USB-Mikrofone unter Stimmen für die Websuche freigeben.** Für automatische Recherche sind die gesonderte Freigabe und Stufe 4 nötig. Unter **Stimme & Persönlichkeit** zeigt B1 die erkannten Stilregeln. Für reinen Lokalbetrieb bleibt `./b1 offline` verfügbar.
 
 **[JARVIS 8.0 · Gespräch und Recherche](docs/JARVIS-8.0.md)** ergänzt Rückfragen zu Suchergebnissen, lokale Quellenauswahl, längere Gespräche und die erneute Stimmprüfung beim Raumwechsel. Unter **Stimmen → Bearbeiten → Dialog & Recherche** werden die zusätzlichen Rechte pro Person und Eingang vergeben. Die automatische Websuche ist separat gesperrt, bis sie ausdrücklich auf Stufe 4 freigegeben wird. Mit `./b1 offline` bleibt die Recherche abgeschaltet.
 

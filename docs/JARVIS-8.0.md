@@ -1,5 +1,7 @@
 # JARVIS 8.0 · Gespräch und Recherche auf B1
 
+**Ab [JARVIS 8.5](JARVIS-8.5.md)** brauchen auch bisherige Browser- und USB-Mikrofone eine eigene Webfreigabe. Die Anleitung beschreibt die automatische Recherche bei Wissenslücken und die Anzeige der erkannten Stilregeln.
+
 Alle Modelle, die Sprecherprüfung, die Auswertung und die Sprachsynthese laufen auf B1. Für aktuelle öffentliche Informationen braucht der getrennte Recherchedienst Internetzugang. Die neuen Rechte sind bei bestehenden Profilen aus. Der Betrieb mit `./b1 offline` bleibt vollständig lokal. Für JARVIS 8.0 ist kein weiteres Modell nötig.
 
 ## Bestehende Installation aktualisieren

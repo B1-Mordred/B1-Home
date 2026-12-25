@@ -112,7 +112,10 @@ function renderSources(parent,rows){
     link.textContent=u.hostname;
     const title=document.createElement("strong");title.textContent=row.title;
     quote.textContent="„"+row.excerpt+"“";
-    item.append(link,title,quote);list.append(item);
+    item.append(link,title,quote);
+    if(row.freshness)item.append(element("small","Stand "+(row.asOf?row.asOf+" · ":"")+row.freshness+
+      (row.duplicate?" · gleiche Website oder gleicher Text":"")+(row.origin?" · "+row.origin:"")));
+    list.append(item);
   }
   parent.append(list);$("feed").scrollTop=$("feed").scrollHeight;
 }
@@ -135,6 +138,7 @@ function stopCue(){
   }
 }
 function stop(){
+  window.voiceUI?.cancelPending();
   stopCue();
   generation++;req?.abort();output.pause();if(finishSound)finishSound();
   playback=Promise.resolve();$("cancel").hidden=true;window.consoleUI.phase();
@@ -142,7 +146,7 @@ function stop(){
 function interruptOutput(id){
   if(id&&id===outputId){output.pause();finishSound?.();}
 }
-function say(sentence,serial=null,slot="0",sink=$("output").value){
+function say(sentence,serial=null,slot="0",sink=$("output").value,ticket=""){
   if(!$("speak").checked||!sentence.trim())return;
   const mark=generation;
   playback=playback.then(async()=>{
@@ -159,9 +163,10 @@ function say(sentence,serial=null,slot="0",sink=$("output").value){
       if(mark!==generation)return;
       await new Promise((resolve,reject)=>{
         finishSound=resolve;output.onended=resolve;output.onerror=()=>reject(new Error("Audioausgabe fehlgeschlagen."));
+        output.onplaying=()=>{if(ticket&&mark===generation)window.voiceUI?.playing(ticket);output.onplaying=null;};
         output.play().catch(reject);
       });
-    } finally {finishSound=null;outputId=null;if(!busy)$("cancel").hidden=true;URL.revokeObjectURL(url);}
+    } finally {output.onplaying=null;finishSound=null;outputId=null;if(!busy)$("cancel").hidden=true;URL.revokeObjectURL(url);}
   }).catch(error);
 }
 function voiceSetting(name){
@@ -201,7 +206,7 @@ async function submit(text,source="typed"){
         const obj=JSON.parse(row.slice(6));
         if(obj.error)throw new Error(obj.error);
         if(obj.route==="desk"||obj.route==="web")readOut=false;
-        if(obj.route)tag.textContent=({fast:"JARVIS · LFM3",analysis:"JARVIS · Hermes",web:"Web · Quellen",desk:"JARVIS · Projekt"})[obj.route];
+        if(obj.route)tag.textContent=({fast:"JARVIS · LFM3",analysis:"JARVIS · Hermes",voiceWeb:"JARVIS · Web",web:"Web · Quellen",desk:"JARVIS · Projekt"})[obj.route];
         if(obj.personalDesk&&obj.route===undefined&&tag.textContent==="JARVIS · Projekt")p.parentNode.append(actionButton("Persönliche Autonomie öffnen",()=>window.goWorkspace("life")));
         if(obj.workplace&&obj.route===undefined&&tag.textContent==="JARVIS · Projekt")p.parentNode.append(actionButton("Arbeitsplatz öffnen",()=>window.goWorkspace("world")));
         if(obj.flowDraft&&obj.route===undefined&&tag.textContent==="JARVIS · Projekt")
@@ -387,17 +392,18 @@ async function finish(){
     return;
   }
   recording=false;sending=true;
-  const raw=combine(frames),serial=voiceSerial,mark=generation;frames=[];micState();
+  const raw=combine(frames),serial=voiceSerial,stamp=window.voiceUI?.stampFor("0")||"",mark=generation;frames=[];micState();
   if(!$("wake").checked)closeMic();
   try{
     if(raw.length<3840)throw new Error(serial?"Bitte alles mit „Meine Anfrage lautet …“ wiederholen.":"Bitte etwas länger sprechen.");
-    if(serial){await window.voiceUI.command(raw,serial,"0",followToken);return;}
+    if(serial){await window.voiceUI.command(raw,serial,"0",followToken,stamp);return;}
     const r=await (await api("audio/stt",raw)).json();
     if(mark!==generation)return;
     if(r.text && active)await submit(r.text,"voice");else if(active)throw new Error("Keine Sprache erkannt.");
   }catch(e){error(e);}finally{sending=false;window.consoleUI.phase();}
 }
 async function frame(samples){
+  if(stream&&sending&&$("wake").checked&&!activeCue)window.voiceUI?.interrupt("0",samples);
   if(!stream||busy||sending||activeCue){clearEdge("0");return;}
   const mean=micLevel(samples);
   if(recording)window.lightRing.input(Math.min(mean/2600,1));
@@ -444,7 +450,11 @@ async function openMic(button){
     if(mark!==epoch)return;
     voiceSerial=lease.serial||null;
     if(window.voiceUI?.mode()==="verified"&&!voiceSerial)throw new Error("Stimmprüfung nicht verfügbar.");
-    if(voiceSerial&&$("wake").checked)await window.voiceUI.extra(ctx,stream);
+    if(voiceSerial){
+      await window.voiceUI.identify("0",source,lease.interruptible);
+      if(mark!==epoch)return;
+      if($("wake").checked)await window.voiceUI.extra(ctx,stream);
+    }
     if(mark!==epoch)return;
     const node=new AudioWorkletNode(ctx,"b1-pcm");node.port.onmessage=e=>frame(e.data);
     ctx.createMediaStreamSource(stream).connect(node).connect(ctx.destination);

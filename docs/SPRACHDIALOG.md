@@ -1,5 +1,7 @@
 # JARVIS · Kurze Rückfragen, Websuche und Gerätefreigabe
 
+**Ab [JARVIS 8.5](JARVIS-8.5.md)** brauchen auch bisherige Browser- und USB-Mikrofone eine eigene Webfreigabe. Die Anleitung beschreibt die automatische Recherche bei Wissenslücken und die Anzeige der erkannten Stilregeln.
+
 Die [Erweiterungen ab JARVIS 8.0](JARVIS-8.0.md) erklären die zusätzlichen Rechte pro Eingang, die lokale KI-Auswertung, das Mitnehmen eines Gesprächs und die optionale automatische Recherche. Die folgenden Beispiele gelten für die bisherigen Grundeinstellungen.
 
 ## Auf einer bestehenden B1-Installation aktualisieren
@@ -48,7 +50,7 @@ Unter **Einstellungen → Stimme & Persönlichkeit** ein Profil wählen oder mit
 | Sarkastischer Unterton | Das Profil **Natürlich** erlaubt bei 15 von 100 geeigneten Antworten im Mittel eine trockene Bemerkung zur Situation. **Sachlich** schaltet sie aus, **Trocken** erlaubt sie höchstens bei jeder vierten geeigneten Antwort. Das Modell entscheidet, ob die Bemerkung passt. |
 | Lokale Stimme | Auswahl aus installierten deutschen Piper-Modellen und, je nach Modell, deren Sprechern oder Ausdrucksvarianten. Sprechtempo von 80 bis 120 Prozent, Variation der Aussprache und Lautstärke sind getrennt regelbar. |
 
-Die Soul gilt für den freien lokalen Sprachdialog und den lokalen Kurzchat. Der freigegebene Text erreicht das lokale Modell als Benutzerwunsch. Er ändert weder Berechtigungen noch Werkzeugfreigaben. Bei erkannten ernsten Themen erhält das Modell eine sachliche Stilvorgabe. Die Erkennung verwendet Schlüsselwörter und kann Kontext übersehen. Feste Systemantworten, Gerätefreigaben und Webauszüge werden unabhängig von der Soul gebildet. Im Privatmodus und für externe Modelle werden keine Soul-Texte ergänzt. Einstellungen sind B1-weit und liegen mit den Notizen im verschlüsselten lokalen Speicher.
+Die Soul gilt für den freien lokalen Sprachdialog und den lokalen Kurzchat. Ab 8.5 erhält das lokale Modell ausschließlich feste Regeln für erkannte Stilwünsche. Der eingegebene Wortlaut bleibt im Profil. Die Regeln ändern weder Berechtigungen noch Werkzeugfreigaben. Bei erkannten ernsten Themen erhält das Modell eine sachliche Stilvorgabe. Die Erkennung verwendet Schlüsselwörter und kann Kontext übersehen. Feste Systemantworten, Gerätefreigaben und Webauszüge werden unabhängig von der Soul gebildet. Im Privatmodus und für externe Modelle werden keine Soul-Texte ergänzt. Einstellungen sind B1-weit und liegen mit den Notizen im verschlüsselten lokalen Speicher.
 
 **Mehr Ausdruck ausprobieren.** Nach `./b1 voices-install` die Einstellungen neu öffnen, **thorsten emotional-medium** auswählen und zunächst **Neutral** oder **Amüsiert** anhören. Das optionale Modell ergänzt acht Varianten. Ein amüsierter Ton gilt bei Auswahl auch für gewöhnliche Antworten. Für gelegentlichen Sarkasmus am besten eine neutrale Stimme mit dem Profil **Natürlich** kombinieren. Die Texteinstellung und der Stimmklang sind unabhängig.
 
@@ -107,7 +109,8 @@ Im LFM3-Kurzchat erscheint die Route sofort und der Antworttext nach Abschluss d
 
 1. Eine Webvariante starten. Im Projekt die Grenzen für Projekt, Sprache und Recherche auf mindestens Stufe 3 stellen.
 2. Unter **Stimmen** nur bei den gewünschten Eingängen der jeweiligen Person **Websuche · Suchbegriff verlässt B1** aktivieren. Die Rolle muss mindestens Familie sein. Für Nachfragen zusätzlich **Gespräch und Rückfragen** aktivieren. Bestehende Profile erhalten kein neues Recht durch das Update.
-3. Explizit suchen, etwa „Suche im Internet nach Polarlichtern in Bayern“ oder „Recherchiere die aktuelle Version von FreeCAD“. Ein solcher Satz funktioniert auch nach einer lokalen Frage. „Suche im Projekt nach Orion“ bleibt eine lokale Projektabfrage.
+3. Bei Browser und USB unter **Stimmen → Webfreigabe für Browser-Mikrofone** das konkrete, aktive Mikrofon auswählen und die Auswahl bestätigen.
+4. Explizit suchen, etwa „Suche im Internet nach Polarlichtern in Bayern“ oder „Recherchiere die aktuelle Version von FreeCAD“. Ein solcher Satz funktioniert auch nach einer lokalen Frage. „Suche im Projekt nach Orion“ bleibt eine lokale Projektabfrage.
 
 An den getrennten Recherchedienst geht nur der erkannte Suchbegriff. Der Anbieter erhält Suchtext und öffentliche IP-Adresse. Abgerufene Websites sehen die aufgerufenen Seiten und die IP-Adresse. Persönliche Informationen können trotz Filtern in einem diktierten Suchbegriff stehen. Bei vertraulichen Inhalten offline bleiben. Audio, Stimmprofil, Projektdateien und vorangegangene Dialoge werden dem Suchbegriff nicht automatisch hinzugefügt.
 

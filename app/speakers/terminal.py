@@ -3,7 +3,7 @@ from dataclasses import dataclass
 import time
 
 from .. import pixels
-from . import commands, dialog, websearch
+from . import capabilities, commands, dialog, recovery, semantic, websearch
 from .profiles import normal
 
 
@@ -25,6 +25,8 @@ class RoomTurn:
     edit = ""
     route = "room"
     intent = None
+    report = None
+    previous = ""
 
 
 async def answer(world, hub, r, person, text, check, before):
@@ -40,6 +42,8 @@ async def answer(world, hub, r, person, text, check, before):
     store = getattr(hub, "dialog", None)
     if store:
         store.expire()
+    if capabilities.question(text):
+        return capabilities.status(ctx), None, ctx
     if phrase in dialog.TAKE | dialog.RESUME:
         return store.handoff(ctx, phrase in dialog.TAKE), None, ctx
     if phrase in {"gespräch beenden", "dialog beenden", "vergiss dieses gespräch"} and "context" in rights:
@@ -50,12 +54,18 @@ async def answer(world, hub, r, person, text, check, before):
     if (previous and previous[1] == ctx.ident and "context" in rights
             and store.allowed(ctx) and previous[2] == ctx.serial):
         follow = websearch.follow_up(text, previous[3])
+        if not follow and not websearch.term(text) and not recovery.fresh(text, p) and "research" in rights:
+            name = await semantic.select(ctx, text, semantic.REPORT)
+            if name in semantic.REPORT:
+                follow = name
     query = websearch.term(text)
     auto = False
     if not query and not follow and "autoWeb" in rights:
-        query = websearch.automatic(text)
+        query = recovery.fresh(text, p)
         auto = bool(query)
     if query or follow:
+        if follow == "confirmShipping" and previous[3].get("auto"):
+            auto = True
         synthesis = "summary" in rights and world.level(p, "plan") >= 3
 
         def web_check():
@@ -71,7 +81,11 @@ async def answer(world, hub, r, person, text, check, before):
                 world.require(p, 3, "plan")
 
         reply, report = await websearch.answer(hub.front, query, web_check,
-            previous[3] if follow else None, follow, synthesis=synthesis)
+            previous[3] if follow else None, follow, synthesis=synthesis,
+            refine="refine" in rights and store and store.allowed(ctx), automatic=auto)
+        web_check()
+        if query and hub.front.research_enabled and hasattr(hub, "quality"):
+            hub.quality.web(p, bool(report))
         ctx.route = "follow" if follow else "auto" if auto else "web"
         if report and store and store.allowed(ctx):
             store.room_reports[channel] = (time.monotonic() + dialog.WINDOW, ctx.ident, ctx.serial, report)
@@ -95,10 +109,15 @@ async def answer(world, hub, r, person, text, check, before):
             ctx.edit = "correct"
         if dialog.SHIFT.match(text):
             ctx.edit = "new"
-        reply = await commands.conversation(hub.front, text, store.history_for(ctx, text), ctx=ctx)
+        reply = await commands.free_answer(hub, ctx, text, text, store.history_for(ctx, text), "")
     check()
     if hub.sound.epoch != before or not store.advanced(ctx, "handoff"):
         raise ValueError()
+    if ctx.intent.name == "web":
+        world.require(p, 4, "speakers", "terminals", "research", "rules")
+        if ctx.report:
+            store.room_reports[channel] = (time.monotonic() + dialog.WINDOW, ctx.ident, ctx.serial, ctx.report)
+        return reply, ctx.report, ctx
     store.finish(ctx, text, reply)
     hub.prepare_delivery(ctx, text, reply)
     return reply, None, ctx

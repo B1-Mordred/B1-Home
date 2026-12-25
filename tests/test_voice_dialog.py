@@ -38,6 +38,7 @@ class ShortWindow(base.Rig, unittest.IsolatedAsyncioTestCase):
             self.h.vault.enroll(self.p, profiles.details(dict(base.fields(), name=f"Profil{i}", rights=rights)),
                                 base.references(i))
         await self.arm()
+        await self.control("microphones", mapping={"0":"a"*64})
 
     async def worker(self, op, body):
         if op == "speaker" and len(body) != 96000:
@@ -46,12 +47,12 @@ class ShortWindow(base.Rig, unittest.IsolatedAsyncioTestCase):
             return dict(model=model.FOLLOW_MODEL, frames=16, vector=base.vector(self.index).tolist())
         return await super().worker(op, body)
 
-    async def talk(self, text, *, follow="", short=False, slot="0", device=False, ui=None):
+    async def talk(self, text, *, follow="", short=False, slot="0", device=False, ui=None, mic="a"*64, turn=""):
         self.text = text
         self.number += 1
         raw = clip(16, seed=self.number) if short else base.block(self.number)
         return await self.h.hear("device" if device else self.sid, raw, self.h.serial,
-                                 follow=follow, slot=slot, ui=ui)
+                                 follow=follow, slot=slot, ui=ui, mic=mic, turn=turn)
 
     def token(self):
         return self.h.dialog.token("browser/0")
@@ -124,7 +125,7 @@ class ShortWindow(base.Rig, unittest.IsolatedAsyncioTestCase):
         target = await self.listen(service)
         self.startpatch(patch.object(ui, "SEARCH", str(target.make_url("/")).rstrip("/")))
         await self.talk("Erkläre das vertrauliche Thema Alfa")
-        headers = {**self.origin, "X-B1-Voice": self.h.serial, "X-B1-Follow": self.token()}
+        headers = {**self.origin, "X-B1-Voice": self.h.serial, "X-B1-Follow": self.token(), "X-B1-Input":"a"*64}
         self.text = "Suche im Internet nach Teleskop"
         result = await self.client.post("/api/voice-command", data=base.block(200), headers=headers)
         self.assertEqual(result.status, 200)

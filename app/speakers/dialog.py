@@ -96,12 +96,7 @@ class Dialogue:
 
     @staticmethod
     def key(ctx):
-        # Preserve the shared three-turn B1 desktop/ALSA context of existing profiles.
-        pair = (ctx.project, ctx.ident)
-        if (ctx.source in {"browser", "device"} and ctx.channel in {"browser/0", "device"}
-                and not {"extended", "handoff"}.intersection(ctx.rights)):
-            return pair
-        return (*pair, ctx.channel)
+        return (ctx.project, ctx.ident, ctx.channel)
 
     def forget(self, project, ident):
         key = (project, ident)
@@ -281,7 +276,7 @@ def read(ctx, intent, now=None):
     desk = ctx.hub.front.desk
     if intent.name == "files":
         if not desk.shelf.epoch(ctx.project):
-            raise ValueError()
+            return "Für dieses Projekt ist noch kein durchsuchbares Projektwissen eingerichtet."
         for row in desk.shelf.find(ctx.project, intent.arg, count=5):
             if row["name"].startswith(("@", "Notiz/")) or not row["body"]:
                 continue

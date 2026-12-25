@@ -15,11 +15,11 @@ from .model import COMMAND_FRAMES, DIM, FOLLOW_FRAMES, FOLLOW_MODEL, MODEL, PUBL
 
 ROLES = {"guest": 2, "family": 3, "admin": 4}
 RIGHTS = {"context": 2, "research": 3, "calendar": 3, "tasks": 3, "files": 3, "scene": 3, "pair": 3, "reports": 3, "initiative": 3, "delegation": 3,"partner":3,"duplex":3,"nodes":3,"world":3,"vacuum":3}
-RIGHTS.update(extended=3, handoff=3, deep=3, summary=3, autoWeb=4, expression=2)
+RIGHTS.update(semantic=3, preferences=3, refine=3, extended=3, handoff=3, deep=3, summary=3, autoWeb=4, expression=2)
 RIGHTS.update({f"offline{i}": 3 for i in range(4)})
-REQUIRES = {"extended": "context", "handoff": "context", "autoWeb": "research",
+REQUIRES = {"refine": "research", "preferences": "context", "extended": "context", "handoff": "context", "autoWeb": "research",
             "summary": "research", **{f"offline{i}": "research" for i in range(4)}}
-TERMINAL_RIGHTS = {"world", "research", "context", "handoff", "summary", "autoWeb", "expression"}
+TERMINAL_RIGHTS = {"refine", "semantic", "world", "research", "context", "handoff", "summary", "autoWeb", "expression"}
 ALPHABET = "Sonne Winter Garten Morgen Apfel Wasser Blume Himmel Tasche Feder Fenster Wolke Kaffee Regen Brille Sommer".split()
 MATCH = 0.56
 MARGIN = 0.10
@@ -32,6 +32,8 @@ CREATE TABLE IF NOT EXISTS profiles(
 CREATE TABLE IF NOT EXISTS replay(id TEXT,digest TEXT PRIMARY KEY,expires INTEGER);
 CREATE TABLE IF NOT EXISTS protection(slot INTEGER PRIMARY KEY,secret BLOB NOT NULL);
 CREATE TABLE IF NOT EXISTS voice_rights(id TEXT PRIMARY KEY,rights TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS voice_preferences(
+ id TEXT,source TEXT,kind TEXT,value TEXT,PRIMARY KEY(id,source,kind));
 CREATE TABLE IF NOT EXISTS station(slot INTEGER PRIMARY KEY,grant_json TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS face_reference(id TEXT PRIMARY KEY,model TEXT NOT NULL,reference BLOB NOT NULL);
 """
@@ -177,6 +179,10 @@ class Vault:
                 )
             if cur.rowcount != 1:
                 raise ValueError()
+            retained = set() if fields is None else {k for k, v in (rights[0] if rights else {}).items() if "preferences" in v}
+            for src, in self.db.execute("SELECT DISTINCT source FROM voice_preferences WHERE id=?", (ident,)).fetchall():
+                if src not in retained:
+                    self.db.execute("DELETE FROM voice_preferences WHERE id=? AND source=?", (ident,src))
             if fields is None or not any("pair" in row for row in (rights[0] if rights else {}).values()):
                 self.db.execute("DELETE FROM face_reference WHERE id=?", (ident,))
             self.db.execute("DELETE FROM station")

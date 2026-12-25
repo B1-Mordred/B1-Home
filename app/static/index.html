@@ -54,7 +54,8 @@
       <div class="row"><button id="characterNew">Kopieren</button><button id="characterRemove">Entfernen</button></div>
       <label>Profilname<input id="characterName" maxlength="32"></label>
       <label>Soul · Charakter und Ansprache<textarea id="characterSoul" maxlength="240" rows="3" placeholder="Aufmerksam, gelassen und neugierig. Duze mich."></textarea></label>
-      <small>Stilwünsche für lokale Gespräche. Keine Zugangsdaten oder Handlungsaufträge hinterlegen.</small>
+      <small>JARVIS übersetzt bekannte Stilwünsche in feste Sprachregeln. Freitext wird dem Modell nicht vorgelesen. Unbekannte Wünsche bleiben ohne Wirkung.</small>
+      <small id="characterRules" role="status"></small>
       <label>Ton<select id="characterTone"><option value="natural">Natürlich</option><option value="direct">Direkt</option><option value="dry">Trocken</option></select></label>
       <label>Antwortlänge<select id="characterLength"><option value="brief">Kurz</option><option value="normal">Normal</option><option value="explain">Erläuternd</option></select></label>
       <label>Sarkastischer Unterton <output id="witValue"></output><input type="range" min="0" max="25" step="1" id="characterWit"></label>
@@ -1211,6 +1212,8 @@
       <div class="row"><select id="sharedNote" aria-label="Notiz auswählen"></select><button id="includeNote">Notiz einbeziehen</button></div>
     </details>
     <label class="toggle"><input id="autoDocs" type="checkbox">Im Automatik-Kurzchat bei passenden Begriffen Projektquellen nutzen</label>
+    <label class="toggle"><input id="autoResearch" type="checkbox">Im Automatik-Kurzchat bei Wissenslücken öffentlich recherchieren</label>
+    <small>Nur für selbst getippte Fragen im aktuellen Gespräch. Der öffentliche Suchbegriff verlässt B1. Erfordert Websuche und Stufe 4 für Recherche und Regeln. Sprache hat eigene Freigaben unter Stimmen.</small>
     <label>Frage oder Begriff<input id="localTerm" maxlength="850" placeholder="Welche Komponenten verwendet Projekt Atlas?"></label>
     <div class="row"><button class="primary" id="askLocal">Mit Belegen antworten</button><button id="findLocal">Fundstellen und Wissensgraph</button></div>
     <article id="evidence"></article>
@@ -1384,10 +1387,13 @@
   <p id="voiceState" role="status"></p><p id="voiceNotice" role="alert"></p>
   <section id="voiceRequests"></section>
   <details id="voiceDiagnostics">
-    <summary>Dialogqualität · JARVIS 8.0</summary>
+    <summary>Dialogqualität · JARVIS 8.5</summary>
     <small>Letzte 120 Versuche im Arbeitsspeicher dieses Projekts. Zeiten von der Stimmprüfung bis zum Antworttext. Ohne Aufnahmen, Inhalte oder Namen.</small>
     <div class="capgrid" id="voiceMetrics"></div>
     <p id="voiceBreakdown"></p>
+    <div id="voiceTimings"></div>
+    <small>Browserstart misst die Zeit von der Übergabe des Sprachbefehls bis zum Wiedergabestart. Die Messung kann je nach Gerät abweichen.</small>
+    <p id="voiceTests"></p>
     <p id="voiceHints" role="status"></p>
     <button id="voiceMeasure">Messwerte aktualisieren</button>
   </details>
@@ -1397,6 +1403,14 @@
     <div class="row"><button id="voiceArm" class="primary">Für diese Anmeldung aktivieren</button>
     <button id="voiceReload">Aktualisieren</button><button id="voiceLegacy" hidden>Zurück zum klassischen Sprachchat</button></div>
   </section>
+  <details id="micGrants">
+    <summary>Webfreigabe für Browser-Mikrofone</summary>
+    <p id="micStatus"></p>
+    <small>Hier nur die aktiven Mikrofone auswählen, die öffentliche Suchbegriffe senden dürfen. Die Freigabe gilt zusätzlich zu den Profilrechten. Bei einem Geräte- oder Platzwechsel die Zuordnung erneut prüfen.</small>
+    <div id="micList"></div>
+    <div class="row"><button id="micSave">Auswahl mit Code freigeben</button>
+    <button id="micRevoke">Alle hier sperren</button></div>
+  </details>
   <div id="voicePeople"></div>
   <details id="voiceStations"><summary>Sprachstationen im Dauerbetrieb</summary>
     <p id="stationState" role="status"></p>

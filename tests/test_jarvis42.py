@@ -197,7 +197,7 @@ class Experience(base.Rig, unittest.IsolatedAsyncioTestCase):
         token = self.h.dialog.token("browser/0")
         self.assertEqual(await self.talk("So?", device=True, follow=token), "")
         await self.talk("Erkläre Schritt vier noch einmal", device=True)
-        self.assertEqual(len(self.up.requests[-1][1]["messages"]), 8)
+        self.assertEqual(len(self.up.requests[-1][1]["messages"]), 2)  # ALSA has its own history.
         self.proof = base.measure(2)
         with self.assertRaises(ValueError):
             await self.talk("Wie ging das?", device=True, follow=self.h.dialog.token("device"))
@@ -205,7 +205,7 @@ class Experience(base.Rig, unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.up.requests[-1][1]["messages"]), 2)
         self.proof = base.measure()
         self.assertIn("beendet", await self.talk("Gespräch beenden"))
-        self.assertNotIn((self.p, first), self.h.dialog.history)
+        self.assertFalse(any(k[:2] == (self.p, first) for k in self.h.dialog.history))
         self.assertFalse(self.h.dialog.windows)
         self.assertEqual(len(self.h.dialog.history), 1)
         for key, row in self.h.dialog.history.items():

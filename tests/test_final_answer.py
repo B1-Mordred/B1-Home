@@ -143,7 +143,7 @@ class FinalAnswer(base.Rig, unittest.IsolatedAsyncioTestCase):
             previous = [m["content"] for m in self.up.requests[-1][1]["messages"] if m["role"]=="assistant"]
             self.assertEqual(previous, answers[-3:])
             answers.append(expected)
-            saved = self.h.dialog.history[(self.p, person)][1]
+            saved = self.h.dialog.history[(self.p, person, "browser/0")][1]
             self.assertEqual([a for _, a in saved], answers[-3:])
             r = await self.client.post("/api/audio/tts", headers=headers, json={"text":result["answer"]})
             self.assertEqual(await r.read(), cue_wav())
@@ -184,7 +184,7 @@ class FinalAnswer(base.Rig, unittest.IsolatedAsyncioTestCase):
             playback.assert_awaited_once()
         self.assertEqual(self.started.count("speaker"), 1)
         self.assertEqual(said, [SEVEN])
-        self.assertEqual(list(self.h.dialog.history[(self.p, person)][1]), [(QUESTION, SEVEN)])
+        self.assertEqual(list(self.h.dialog.history[(self.p, person, "device")][1]), [(QUESTION, SEVEN)])
 
     async def test_classic_listener_drops_failed_and_interrupted_streams(self):
         async def transcribe(req):

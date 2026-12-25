@@ -16,7 +16,7 @@ from .. import authority, character, storage
 from ..common import fail
 from ..dialogue import NoFinalAnswer
 from ..cameras import speech
-from . import acoustics, commands, dialog, profiles, rooms
+from . import acoustics, capabilities, commands, diagnostics, dialog, inputs, profiles, rooms
 from .cues import Cues
 from .model import FOLLOW_FRAMES, PUBLIC_FRAMES, ShortSpeech, unit
 from .sound import Sound
@@ -52,10 +52,12 @@ class Access:
     report: object = None
     edit: str = ""
     route: str = "local"
+    mic: str = ""
+    cancelled: bool = False
 
     def check(self):
         h = self.hub
-        if self.serial != h.serial or self.project != h.project or h.state(self.sid) != "verified":
+        if self.cancelled or self.serial != h.serial or self.project != h.project or h.state(self.sid) != "verified":
             raise ValueError()
         if self.stream:
             self.stream.check("identify")
@@ -74,6 +76,10 @@ class Speakers:
     def __init__(self, front, base):
         self.front = front
         self.vault = profiles.Vault(base)
+        self.vault.db.execute(inputs.TABLE)
+        self.inputs = {}
+        self.inflight = {}
+        self.play_times = {}
         self.owner = self.project = self.epoch = None
         self.serial = secrets.token_urlsafe(24)
         self.enrollment = None
@@ -132,6 +138,7 @@ class Speakers:
         self.wakes = {k: v for k, v in self.wakes.items() if v[1] > now}
         self.last_words = {k: v for k, v in self.last_words.items() if now - v < 6}
         if self.prefix and self.prefix[0]<=now:self.prefix=None
+        self.play_times = {k:v for k,v in self.play_times.items() if now - v[0] < 90}
         self.delivery = {k:v for k,v in self.delivery.items() if v[0] > now}
         self.sound.expire()
         self.dialog.expire()
@@ -175,6 +182,8 @@ class Speakers:
             return
         self.stations.stop(keep=shutdown)
         self.delivery.clear()
+        self.inputs.clear()
+        self.play_times.clear()
         self.front.rooms.pairing.forget()
         self.dialog.reset()
         self.selection.reset()
@@ -285,8 +294,10 @@ class Speakers:
     async def manage(self, sid, p, action, data):
         if action == "list":
             generation = self.serial
+            grants = inputs.load(self, sid, p)
             rows = [
-                dict(id=v.ident, name=v.name, role=v.role, sources=v.sources, rights=v.rights)
+                dict(id=v.ident, name=v.name, role=v.role, sources=v.sources, rights=v.rights,
+                     access=capabilities.audit(self, p, v, grants))
                 for v in self.vault.profiles(p)
             ]
             previews = []
@@ -320,7 +331,10 @@ class Speakers:
                 raise ValueError()
             return dict(
                 profiles=rows,
-                quality=self.quality.report(p),
+                micGrants=grants,
+                persistentMics="browser" in self.front.sessions[sid],
+                research=self.front.research_enabled and not self.front.remote,
+                quality=dict(self.quality.report(p),selfTest=diagnostics.check()),
                 mode=self.state(sid),
                 pending=previews,
                 sources=sources,
@@ -342,6 +356,14 @@ class Speakers:
                 background=bool(self.stations.config),
                 cap=self.front.desk.policy.limit(p, "speakers"),
             )
+        if action == "cancelTurn":
+            return {"cancelled":self.cancel(sid, data["turn"])}
+        if action == "playing":
+            started, owner, project, serial = self.play_times.pop(data["ticket"])
+            if owner != sid or p != project or self.serial != serial or self.state(sid) != "verified":
+                raise ValueError()
+            self.quality.timing(p,"playback",started)
+            return {}
         if action == "cancel":
             if self.enrollment and self.enrollment["sid"] == sid:
                 self.enrollment = None
@@ -362,7 +384,12 @@ class Speakers:
                     self.jobs.discard(asyncio.current_task())
             return {}
         authority.credentials(self.front, data["code"])
-        if action == "stations":
+        if action == "microphones":
+            if data["mapping"]:
+                self.front.desk.policy.require(p, "speakers", 3)
+                self.front.desk.policy.require(p, "research", 3)
+            inputs.save(self, sid, p, data["mapping"])
+        elif action == "stations":
             await self.stations.activate(sid, p, data)
         elif action == "join":
             if not self.stations.config or p != self.project or not self.valid():
@@ -429,6 +456,7 @@ class Speakers:
             p,
             "Stimmprofile",
             {
+                "microphones": "Webfreigaben für Mikrofone geändert",
                 "legacy": "Klassisch",
                 "remove": "Entfernt",
                 "update": "Rechte geändert",
@@ -541,10 +569,85 @@ class Speakers:
         self.last_words[key] = time.monotonic()
         return speech.reply(question, [])
 
-    async def hear(self, sid, raw, serial, stream=None, *, slot="0", follow="",ui=None):
+    def web_input(self, ctx):
+        if ctx.source != "browser":
+            return True
+        slot = ctx.channel.split("/")[-1]
+        return bool(ctx.mic and self.inputs.get(ctx.channel) == ctx.mic and
+                    inputs.load(self, ctx.sid, ctx.project).get(slot) == ctx.mic)
+
+    def cancel(self, sid, turn):
+        job = self.inflight.get((sid, turn))
+        if not job:
+            return False
+        ctx, task = job
+        if ctx and ctx.intent and ctx.intent.name not in {"dialog", "web"}:
+            return False
+        if ctx:
+            ctx.cancelled = True
+        task.cancel()
+        return True
+
+    async def barge(self, sid, req):
+        """One verified stop phrase, bound to the same in-progress read, never a new command."""
+        turn = req.headers["X-B1-Turn"]
+        job = self.inflight.get((sid, turn))
+        if not job or not job[0]:
+            return False
+        ctx = job[0]
+        if (not ctx.intent or ctx.intent.name not in {"dialog","web"} or not ctx.ident
+                or ctx.source != "browser" or ctx.short or ctx.overlap or "duplex" not in ctx.rights
+                or ctx.channel != "browser/" + req.headers["X-B1-Slot"]
+                or req.headers["X-B1-Voice"] != ctx.serial or req.headers.get("X-B1-Input","") != ctx.mic):
+            return False
+        ctx.check()
+        self.front.desk.partner.ensure(ctx.project, 3)
+        if ctx.cap < 3 or self.front.desk.policy.limit(ctx.project, "speakers",ctx.cap) < 3:
+            return False
+        epoch = self.sound.epoch
+        raw = await req.read()
+        if (self.sound.muted() or len(self.limits) >= 24 or not 32000 <= len(raw) <= 144000
+                or len(raw) % 2 or not self.sound.claim(raw)):
+            return False
+        self.limits.append(time.monotonic())
+        person = self.vault.identify(ctx.project, await self.worker("speaker", raw))
+        ctx.check()
+        if not person or ctx.ident != person.ident or not self.vault.fresh(ctx.ident, raw):
+            return False
+        phrase = profiles.normal((await self.worker("stt",raw))["text"])
+        ctx.check()
+        if (self.inflight.get((sid, turn)) is not job or self.sound.epoch != epoch or self.sound.muted()
+                or hash(phrase) in self.last_words or phrase not in dialog.STOP |
+                {"stoppe die suche", "stopp die suche", "bitte abbrechen", "brich die suche ab",
+                 "abbrechen", "recherche abbrechen", "bitte die suche abbrechen"}):
+            return False
+        self.last_words[hash(phrase)] = time.monotonic()
+        return self.cancel(sid,turn)
+
+    async def hear(self, sid, raw, serial, stream=None, *, slot="0", follow="", ui=None, mic="", turn=""):
+        if not turn:
+            return await self.process(sid, raw, serial, stream, slot, follow, ui, mic, "")
+        if (sid == "device" or stream or not re.fullmatch("[a-f0-9]{32}",turn)
+                or len(self.inflight) >= 8 or (sid,turn) in self.inflight):
+            raise ValueError()
+        task = asyncio.current_task()
+        self.inflight[sid,turn] = (None,task)
+        try:
+            return await self.process(sid,raw,serial,stream,slot,follow,ui,mic,turn)
+        except (asyncio.CancelledError, ValueError):
+            context = self.inflight[sid,turn][0]
+            if context and context.cancelled:
+                return ""
+            raise
+        finally:
+            self.inflight.pop((sid,turn),None)
+
+    async def process(self, sid, raw, serial, stream, slot, follow, ui, mic, turn):
         """One clip, one trusted source, one decision. Ignore caller-supplied text, roles and scores."""
         self.expire()
         ctx = self.channel(sid, stream, slot)
+        if turn:
+            self.inflight[sid,turn] = (ctx,asyncio.current_task())
         now = time.monotonic()
         if serial != ctx.serial or len(raw) % 2 or not 0 < len(raw) <= 960000:
             raise ValueError()
@@ -552,6 +655,13 @@ class Speakers:
             raise ValueError()
         if self.busy or self.enrollment or self.sound.muted():
             return ""
+        if ctx.source == "browser":
+            if mic and not inputs.STAMP.fullmatch(mic):
+                raise ValueError()
+            ctx.mic = mic
+            if self.inputs.get(ctx.channel, "") != mic:
+                self.dialog.disconnect(ctx.channel)
+                self.inputs[ctx.channel] = mic
         if follow and self.dialog.token(ctx.channel) != follow:
             self.quality.add(ctx.project, now, "lost", follow=True)
             return ""
@@ -631,8 +741,16 @@ class Speakers:
                 combined=self.vault.identify(ctx.project,await self.worker("speaker",clip))
                 ctx.check()
                 if not combined or combined.ident!=ctx.ident:return ""
+            self.quality.timing(ctx.project, "identity",started)
+            decoding = time.monotonic()
             outcome = "transcript" if person else "identity"
             result = await self.worker("stt", clip)
+            if ctx.short and not result["text"].strip():
+                ctx.check()
+                if sound_epoch != self.sound.epoch or self.sound.muted():
+                    return ""
+                result = await self.worker("stt-follow", clip)
+            self.quality.timing(ctx.project, "stt",decoding)
             ctx.check()
             if sound_epoch != self.sound.epoch or self.sound.muted():
                 return ""
@@ -679,7 +797,7 @@ class Speakers:
             if ui is not None and ctx.nav:ui["view"]=ctx.nav
             if ui is not None and ctx.intent.name == "pause":
                 ui["paused"] = True
-            if ui is not None and ctx.route in {"deep", "fallback", "auto"}:
+            if ui is not None and ctx.route in {"deep", "fallback", "auto", "web", "follow"}:
                 ui["voiceRoute"] = ctx.route
             if ui is not None and ctx.intent.name == "web" and ctx.report:
                 ui["sources"] = ctx.report["sources"]
@@ -693,7 +811,7 @@ class Speakers:
             # The same public response goes to the client and the permitted short history.
             self.dialog.finish(ctx, text, response)
             self.prepare_delivery(ctx, text, response)
-            if ctx.intent.name not in ("dialog", "info", "clear", "web", "handoff", "pause"):
+            if ctx.intent.name not in ("dialog", "info", "clear", "web", "handoff", "pause", "capabilities", "preference"):
                 self.front.desk.schedule.log(
                     ctx.project,
                     "Sprachbefehl",
@@ -732,7 +850,7 @@ class Speakers:
             outcome = "failed"
             raise
         finally:
-            self.quality.add(ctx.project, started, outcome, ctx.route, follow)
+            self.quality.add(ctx.project, started, "cancelled" if ctx.cancelled else outcome, ctx.route, follow)
             if follow and self.dialog.token(ctx.channel) == follow:
                 self.dialog.windows.pop(ctx.channel, None)
             self.busy = False
@@ -744,18 +862,26 @@ class Speakers:
         try:
             if (
                 sid == "device"
-                and self.stations.config
+                and (self.stations.config or self.stations.device)
                 and req.headers.get("X-B1-Audio") != self.stations.device
             ):
                 raise ValueError()
+            if req.headers.get("X-B1-Interrupt") == "1":
+                return web.json_response({"cancelled": await self.barge(sid, req)})
+            begin = time.monotonic()
             ui={}
             answer = await self.hear(
                 sid,
                 await req.read(),
                 req.headers.get("X-B1-Voice", ""),
                 slot=req.headers.get("X-B1-Slot", "0"),
-                follow=req.headers.get("X-B1-Follow", ""),ui=ui,
+                follow=req.headers.get("X-B1-Follow", ""), ui=ui,
+                mic=req.headers.get("X-B1-Input", ""), turn=req.headers.get("X-B1-Turn", ""),
             )
+            if answer and sid != "device" and req.headers.get("X-B1-Turn") and len(self.play_times) < 64:
+                ticket = secrets.token_urlsafe(20)
+                self.play_times[ticket] = (begin, sid, self.project, self.serial)
+                ui["playTicket"] = ticket
             return web.json_response({"answer": answer,**ui})
         except NoFinalAnswer:
             return web.json_response({"answer": "", "retry": "Keine vollständige Antwort erhalten. Bitte erneut fragen."})
@@ -763,6 +889,8 @@ class Speakers:
             if sid == "device":
                 return fail(403, "Stimmprüfung nicht möglich.")
             return web.json_response({"answer": "", "retry": RETRY})
+        except commands.SourceUnavailable as exc:
+            return web.json_response({"answer": str(exc), "voiceRoute": "blocked"})
         except UNAVAILABLE:
             return fail(403, "Sprachbefehl nicht freigegeben oder Stimme nicht sicher erkannt.")
 
@@ -791,7 +919,9 @@ class Speakers:
             self.wakes[pair] = (key, now + 90, self.sound.epoch)
             if sid == "device":
                 self.stations.device_alive()
-            return web.json_response({"ok": True, "verified": True, "serial": serial,
+            interruptible = (sid != "device" and self.front.desk.partner.enabled and any(
+                "duplex" in person.rights.get("browser", ()) for person in self.vault.profiles(ctx.project)))
+            return web.json_response({"ok": True, "verified": True, "serial": serial, "interruptible":interruptible,
                                       "replyToken": self.dialog.token(ctx.channel)})
         if op == "release":
             if current:
