@@ -29,6 +29,8 @@
   };
   const sections=[...$("deskNav").querySelectorAll("button")];
   const show=id=>{
+    if(id!=="rooms"&&!$("rooms").hidden)rooms.reset();
+    if(id==="rooms")rooms.enter();
     if(id!=="eyes"&&!$("eyes").hidden)eyes.reset();
     sections.forEach(b=>{
       const chosen=b.dataset.panel===id;
@@ -39,6 +41,7 @@
   };
   sections.forEach(b=>b.onclick=()=>show(b.dataset.panel));
   function reset(){
+    rooms.reset();
     eyes.reset();
     extra.reset();
     epoch++;ctrl?.abort();ctrl=null;state=null;original=null;job=null;
@@ -134,7 +137,8 @@
     link.download=name;link.click();setTimeout(()=>URL.revokeObjectURL(link.href),4000);
   }
   const levels=["0 · Beobachten","1 · Entwerfen","2 · Kontrolliert","3 · Rücknehmbar","4 · Erweitert"];
-  const toolNames={plan:"Aufträge",files:"Dateien",python:"Python-Skills",memory:"Gedächtnis",rules:"Regeln",research:"Webbeobachtung",github:"GitHub",office:"Office",cad:"CAD",browser:"Browser",git:"Git",desktop:"Desktop",docker:"Docker",calendar:"Kalender",mail:"E-Mail",tasks:"Aufgaben und Entscheidungen",home:"Smart Home",vision:"Sehen"};
+  const toolNames={plan:"Aufträge",files:"Dateien",python:"Python-Skills",memory:"Gedächtnis",rules:"Regeln",research:"Webbeobachtung",github:"GitHub",office:"Office",cad:"CAD",browser:"Browser",git:"Git",desktop:"Desktop",docker:"Docker",calendar:"Kalender",mail:"E-Mail",tasks:"Aufgaben und Entscheidungen",home:"Smart Home",vision:"Sehen",cameras:"Kameras und Räume"};
+  const rooms=window.roomsUI({panel,levels,options,val,confirmAction,project:()=>state?.project});
   const extra=window.jarvisUI({panel,levels,sendAction,confirmAction,action,bind,options,block,download,reload,val,empty,show,run});
   const eyes=window.visionUI({panel,levels,sendAction,apply:extra.apply,action,bind,options,block,val,empty,show,run,
     project:()=>state?.project,interrupt:()=>{ctrl?.abort();ctrl=null;}});
@@ -190,6 +194,7 @@
   bind("applyCaps",()=>change("policy",{level:Number(val("projectLevel")),
     tools:Object.fromEntries([...$("caps").querySelectorAll("select")].map(el=>[el.dataset.tool,Number(el.value)]))}));
   $("panic").onclick=()=>{
+    rooms.reset();
     ctrl?.abort();ctrl=null;
     run(async()=>{const out=await sendAction("halt");await reload();return out.text;});
   };
@@ -212,6 +217,7 @@
   });
   bind("startWatch",()=>change("monitor",{term:val("publicTerm"),mode:val("watchMode"),period:Number(val("watchRate"))}));
   function render(s){
+    rooms.render(s);
     eyes.render(s);
     $("deskProject").textContent="B1  /  "+s.project+"  ·  Stufe "+s.policy.level;
     renderControl(s);

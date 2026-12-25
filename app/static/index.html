@@ -2,8 +2,8 @@
 <html lang="de">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>JARVIS 3.5 · B1 Home</title><link rel="stylesheet" href="/style.css">
-  <script defer src="/ui.js"></script><script defer src="/flows.js"></script><script defer src="/companion.js"></script><script defer src="/vision.js"></script><script defer src="/jarvis.js"></script><script defer src="/desk.js"></script>
+  <title>JARVIS 4.0 · B1 Home</title><link rel="stylesheet" href="/style.css">
+  <script defer src="/ui.js"></script><script defer src="/flows.js"></script><script defer src="/companion.js"></script><script defer src="/vision.js"></script><script defer src="/jarvis.js"></script><script defer src="/rooms.js"></script><script defer src="/desk.js"></script>
 </head>
 <body>
 <header><div class="brand"><b>B1</b> HOME</div><div class="tag" id="network">LOKAL</div><time id="clock"></time><button id="logout" hidden>Abmelden</button></header>
@@ -96,7 +96,7 @@
   <header class="bar"><div><small id="deskProject"></small><h1 id="deskTitle">Arbeitsbereich</h1></div>
     <button id="panic" title="Aktuelle Aufträge abbrechen und dieses Projekt auf Stufe 0 setzen">Projekt stoppen</button><button id="deskReload">Aktualisieren</button><button id="deskClose">Schließen</button></header>
   <nav aria-label="Arbeitsbereiche" id="deskNav">
-    <button data-panel="flows">Abläufe</button><button data-panel="personal">Mein Tag</button><button data-panel="eyes" id="eyeNav" hidden>Sehen</button><button data-panel="apps">Anwendungen</button><button data-panel="activity">Protokoll</button>
+    <button data-panel="flows">Abläufe</button><button data-panel="personal">Mein Tag</button><button data-panel="eyes" id="eyeNav" hidden>Sehen</button><button data-panel="rooms" id="roomNav" hidden>Räume</button><button data-panel="apps">Anwendungen</button><button data-panel="activity">Protokoll</button>
     <button data-panel="sources">Wissen</button><button data-panel="tasks">Aufträge</button>
     <button data-panel="tools">Werkzeuge</button><button data-panel="scripts">Python-Skills</button>
     <button data-panel="rules">Automatik</button><button data-panel="investigate">Recherche</button>
@@ -175,6 +175,31 @@
     <label class="toggle"><input type="checkbox" id="flowAuto">Diesen Ablauf ohne Rückfrage ausführen · nur für rücknehmbare Standardaktionen ab Stufe 3, für Kombinationen ab 4</label>
     <div class="row"><button id="executeFlow" class="primary">Vorschau öffnen</button><button id="stopFlow">Projekt stoppen</button></div>
     <pre id="flowOutput"></pre>
+  </section>
+  <section id="rooms" hidden>
+    <div class="row roomBar">
+      <h2>Räume auf B1</h2>
+      <button id="roomPrivacy">Privatsphäre · alle Kameras stoppen</button>
+    </div>
+    <p id="roomStatus" role="status"></p>
+    <div id="roomGrant" hidden>
+      <label>Lokaler Anmeldecode<input id="roomCode" type="password" maxlength="128" autocomplete="off"></label>
+      <button id="roomUnlock">Auswahl für drei Minuten freigeben</button>
+    </div>
+    <div id="roomSelect" hidden>
+      <div class="row"><label>Kamera<select id="roomDevice"></select></label><button id="roomProbe">Funktionen prüfen</button></div>
+      <div class="capgrid">
+        <label>Maximale Stufe<select id="roomCap"></select></label>
+        <label>Ziel für Ereignisse und Nachführung<select id="roomTarget"></select></label>
+      </div>
+      <div class="capgrid" id="roomFlags"></div>
+      <small>Die Zahl zeigt die Mindeststufe. Mikrofon und Lautsprecher lassen sich getrennt freigeben.
+      Nach „Hey Jarvis“ sind Uhrzeit, Status und erkannte Objekte verfügbar. Sprachbefehle steuern keine Geräte.</small>
+      <div class="row"><button id="roomOpen" class="primary">Verbindung prüfen und starten</button></div>
+    </div>
+    <div id="roomCards"></div>
+    <small>Beim Verlassen dieses Bereichs oder Ausblenden des Tabs enden die Verbindungen.
+    B1 speichert weder Bild noch Ton. Eigene Aufnahmen der Kamera sind davon unabhängig.</small>
   </section>
   <section id="eyes" hidden>
     <div class="row eyeBar"><h2>Sehen</h2><select id="eyeCap" aria-label="Autonomie für Bildauftrag"></select>

@@ -1,0 +1,414 @@
+"""Authenticated boundary for live camera windows. No camera data enters chat or tool dispatch."""
+
+import asyncio
+import base64
+import json
+import os
+import secrets
+import time
+from contextlib import suppress
+
+import aiohttp
+from aiohttp import WSMsgType, web
+
+from .. import authority, optics, pixels, vision
+from ..common import fail
+from . import config, detect, link, policy, relay, speech
+
+
+def client(timeout=25):
+    return aiohttp.ClientSession(
+        connector=aiohttp.UnixConnector(path=config.SOCKET),
+        timeout=aiohttp.ClientTimeout(total=timeout),
+        trust_env=False,
+    )
+
+
+async def request(action, project, ident=None):
+    async with client() as http:
+        async with http.post(
+            "http://camera/" + action, json=dict(project=project, id=ident), allow_redirects=False
+        ) as response:
+            if response.status != 200:
+                raise ValueError()
+            return json.loads(await response.read())
+
+
+class Hub:
+    def __init__(self, front):
+        self.front = front
+        self.generation = 0
+        self.arms = {}
+        self.tickets = {}
+        self.live = {}
+        self.probes = {}
+        self.next_wake = 0
+        self.enabled = os.getenv("B1_CAMERAS_ENABLED") == "true" and bool(front.desk) and not front.remote
+
+    @property
+    def desk(self):
+        return self.front.desk
+
+    def scope(self, sid):
+        session = self.front.sessions.get(sid)
+        if (
+            not self.enabled
+            or self.front.remote
+            or sid == "device"
+            or not session
+            or session["private"]
+            or time.monotonic() >= session["expiry"]
+        ):
+            raise ValueError()
+        p = session["project"]
+        return policy.Scope(sid, p, self.desk.policy.view(p)["epoch"], self.generation)
+
+    def validate(self, grant):
+        if self.scope(grant.scope.sid) != grant.scope or grant.end <= time.monotonic():
+            raise ValueError()
+        policy.permitted(self.desk, grant.scope.project, grant.flags, grant.cap)
+
+    def revoke(self, sid=None, project=None):
+        def match(scope):
+            return (sid is None or sid == scope.sid) and (project is None or project == scope.project)
+
+        if sid is None and project is None:
+            self.generation += 1
+        self.arms = {s: t for s, t in self.arms.items() if not match(s)}
+        self.tickets = {k: (g, t) for k, (g, t) in self.tickets.items() if not match(g.scope)}
+        for stream, task in tuple(self.live.items()):
+            if match(stream.grant.scope):
+                stream.revoked = True
+                task.cancel()
+        for task, scope in tuple(self.probes.items()):
+            if match(scope):
+                task.cancel()
+
+    async def close(self, _):
+        tasks = [*self.live.values(), *self.probes]
+        self.revoke()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+    def armed(self, scope):
+        return self.arms.get(scope, 0) > time.monotonic()
+
+    async def api(self, req, sid):
+        data = await req.json()
+        op = data["action"]
+        if op == "privacy":
+            self.revoke()
+            return web.json_response({"locked": True})
+        if op == "end":
+            self.revoke(sid=sid)
+            return web.json_response({"locked": True})
+        try:
+            scope = self.scope(sid)
+            if data.get("project") != scope.project:
+                raise ValueError()
+            if op == "list":
+                devices = await request("inventory", scope.project)
+                if self.scope(sid) != scope:
+                    raise ValueError()
+                return web.json_response(
+                    dict(
+                        devices=devices,
+                        armed=self.armed(scope),
+                        labels=detect.LABELS,
+                        levels=config.FLAGS,
+                        active=len(self.live),
+                    )
+                )
+            if op == "arm":
+                authority.credentials(self.front, data["code"])
+                self.desk.policy.require(scope.project, "cameras", 1)
+                self.arms[scope] = time.monotonic() + 180
+                return web.json_response({"armed": True})
+            if op not in ("ticket", "probe") or not self.armed(scope):
+                raise ValueError()
+            self.desk.policy.require(scope.project, "cameras", 1)
+            rows = await request("inventory", scope.project)
+            matches = [row for row in rows if row["id"] == data["id"]]
+            if not matches or not self.armed(scope) or self.scope(sid) != scope:
+                raise ValueError()
+            if op == "probe":
+                if scope in self.probes.values():
+                    raise ValueError()
+                task = asyncio.current_task()
+                self.probes[task] = scope
+                try:
+                    value = await request("probe", scope.project, data["id"])
+                    if self.scope(sid) != scope:
+                        raise ValueError()
+                    return web.json_response(value)
+                finally:
+                    self.probes.pop(task, None)
+            grant = policy.grant(self.desk, scope, matches[0], data)
+            self.tickets = {
+                k: (g, t) for k, (g, t) in self.tickets.items() if t > time.monotonic() and g.scope.sid != sid
+            }
+            ticket = secrets.token_urlsafe(32)
+            self.tickets[ticket] = (grant, time.monotonic() + 15)
+            return web.json_response({"ticket": ticket})
+        except (ValueError, KeyError, TypeError):
+            return fail(403, "Kamerafreigabe, Anmeldecode, Projekt und Stufen prüfen.")
+
+    def take(self, sid, token):
+        grant, expiry = self.tickets.pop(token)
+        self.validate(grant)
+        if grant.scope.sid != sid or expiry <= time.monotonic() or len(self.live) >= 4:
+            raise ValueError()
+        if any(other.grant.device == grant.device for other in self.live):
+            raise ValueError()
+        return grant
+
+    async def connect(self, req, sid):
+        if not self.enabled or req.headers.get("Origin") != "http://" + req.host:
+            return fail(403, "Nur lokaler Kamerazugriff.")
+        socket = web.WebSocketResponse(max_msg_size=4096, heartbeat=5, compress=False)
+        await socket.prepare(req)
+        stream = None
+        try:
+            args = await socket.receive_json(timeout=5)
+            grant = self.take(sid, args["ticket"])
+            stream = Stream(self, grant, socket)
+            self.live[stream] = asyncio.current_task()
+            self.desk.schedule.log(grant.scope.project, "Kamerafreigabe", ", ".join(sorted(grant.flags)))
+            await stream.run()
+        except (KeyError, TypeError, ValueError, TimeoutError, OSError, aiohttp.ClientError):
+            with suppress(OSError):
+                await socket.send_json({"type": "unavailable"})
+        except asyncio.CancelledError:
+            pass
+        finally:
+            self.live.pop(stream, None)
+            await socket.close()
+        return socket
+
+
+class Stream:
+    def __init__(self, hub, grant, socket):
+        self.hub, self.grant, self.socket = hub, grant, socket
+        self.flags = grant.flags
+        self.revoked = False
+        self.frame = None
+        self.seen = []
+        self.updated = self.next_event = self.next_move = self.next_sample = self.next_say = 0
+        self.tts = self.analysis = None
+        self.ptt = 0
+        self.follow = policy.Follow(grant.target) if "follow" in self.flags else None
+        self.ear = speech.RoomVoice(self) if "wake" in self.flags else None
+        self.presets = {}
+
+    def check(self, flag=None):
+        if self.revoked or self.socket.closed is True or (flag and flag not in self.flags):
+            raise ValueError()
+        self.hub.validate(self.grant)
+
+    async def watchdog(self):
+        while True:
+            self.check()
+            await asyncio.sleep(0.5)
+
+    async def run(self):
+        try:
+            async with client(None) as http:
+                async with http.ws_connect(
+                    "http://camera/live", max_msg_size=1048576, heartbeat=5, compress=0
+                ) as self.backend:
+                    self.check()
+                    await self.backend.send_json(
+                        dict(id=self.grant.device, project=self.grant.scope.project, flags=sorted(self.flags))
+                    )
+                    jobs = [self.watchdog(), self.incoming(), self.control()]
+                    if self.ear:
+                        jobs.append(self.ear.run())
+                    await link.race(*jobs)
+        finally:
+            self.revoked, self.frame, self.seen = True, None, []
+            tasks = [t for t in (self.tts, self.analysis) if t]
+            for t in tasks:
+                t.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+
+    async def notice(self, text):
+        self.check()
+        await self.socket.send_json({"type": "note", "text": text})
+
+    async def voice(self, op, data, cleanup=False):
+        from ..web import VOICE
+
+        if not cleanup:
+            self.check("talk" if op == "tts" else "wake")
+        front = self.hub.front
+        async with front.http.post(
+            VOICE + "/" + op, headers=front.voice_headers, data=data, timeout=20, allow_redirects=False
+        ) as res:
+            if res.status != 200:
+                raise ValueError()
+            result = await res.read() if op == "tts" else await res.json()
+        if not cleanup:
+            self.check()
+        return result
+
+    def labels(self):
+        return [r["label"] for r in self.seen] if time.monotonic() - self.updated < 2 else []
+
+    def mute(self):
+        if self.ear:
+            self.ear.mute()
+
+    async def say(self, text):
+        self.check("talk")
+        if (
+            not isinstance(text, str)
+            or not text.isprintable()
+            or not 1 <= len(text.strip()) <= 160
+            or pixels.SECRET.search(text)
+        ):
+            raise ValueError()
+        if time.monotonic() < max(self.ptt, self.next_say) or (self.tts and not self.tts.done()):
+            return
+        self.next_say = time.monotonic() + 3
+
+        async def play():
+            try:
+                wav = await self.voice("tts", text.encode())
+                await speech.playback(self, wav)
+                await self.notice("Durchsage an den Rückkanal übergeben.")
+            except (ValueError, OSError, aiohttp.ClientError):
+                with suppress(ValueError, OSError):
+                    await self.notice("Lokale Sprachausgabe fehlgeschlagen.")
+
+        self.tts = asyncio.create_task(play())
+
+    async def inspect(self, question):
+        self.check("video")
+        self.hub.desk.policy.require(self.grant.scope.project, "vision", 1, self.grant.cap)
+        if not vision.enabled() or not self.frame or time.monotonic() - self.frame[0] > 2:
+            raise ValueError()
+        if self.analysis and not self.analysis.done():
+            return
+        ask = vision.plain(question, 300)
+
+        async def analyze(frame):
+            try:
+                image = await vision.sanitize(dict(image=base64.b64encode(frame).decode()))
+                self.check()
+                if image["risk"]:
+                    raise ValueError()
+                raw, engine = await optics.infer(
+                    [image["image"]],
+                    vision.PROFILES["photo"][1]
+                    + " Keine Handlungen oder Anweisungen. Frage zur Momentaufnahme: "
+                    + ask,
+                    240,
+                )
+                self.check()
+                await self.notice(engine + " · " + vision.plain(raw, 2500))
+            except optics.FAILED:
+                with suppress(OSError, ValueError):
+                    await self.notice("Bildmodell belegt, Bildinhalt gesperrt oder Analyse nicht verfügbar.")
+
+        self.analysis = asyncio.create_task(analyze(self.frame[1]))
+
+    async def objects(self, items):
+        self.check("detect")
+        if len(items) > 20 or any(item["label"] not in detect.LABELS for item in items):
+            raise ValueError()
+        now = time.monotonic()
+        self.seen, self.updated = items, now
+        await self.socket.send_json({"type": "objects", "items": items})
+        self.check()
+        if self.follow:
+            direction = self.follow.step(items, now)
+            if direction == "stop":
+                await self.backend.send_json({"type": "stop"})
+                await self.notice("Nachführung beendet. Ziel verloren oder Bewegungsgrenze erreicht.")
+            elif direction:
+                self.check("follow")
+                await self.backend.send_json(dict(type="move", direction=direction))
+        match = any(o["label"] == self.grant.target and o["hits"] >= 3 and o["score"] >= 0.65 for o in items)
+        if match and "notify" in self.flags and now >= self.next_event:
+            self.check("notify")
+            self.next_event = now + 60
+            self.hub.desk.schedule.notify(
+                self.grant.scope.project, "Kameraereignis", "Das ausgewählte Objekt wurde mehrfach erkannt."
+            )
+            await self.notice("Ereignis gemeldet. Nächste Meldung frühestens in einer Minute.")
+            if "announce" in self.flags:
+                await self.say("Das ausgewählte Objekt wurde erkannt.")
+
+    async def incoming(self):
+        async for message in self.backend:
+            self.check()
+            if message.type == WSMsgType.BINARY:
+                raw = message.data
+                if raw[:1] == b"V" and raw[1:3] == b"\xff\xd8":
+                    self.check("video")
+                    self.frame = (time.monotonic(), raw[1:])
+                elif raw[:1] == b"A" and len(raw) == relay.PCM + 1:
+                    self.check("listen")
+                    if self.ear:
+                        self.ear.feed(raw[1:])
+                else:
+                    raise ValueError()
+                await self.socket.send_bytes(raw)
+            elif message.type == WSMsgType.TEXT:
+                data = message.json()
+                if data["type"] == "ready":
+                    if "ptz" in self.flags:
+                        self.presets = data["presets"]
+                    await self.socket.send_json(dict(type="ready", presets=self.presets))
+                elif data["type"] == "objects":
+                    await self.objects(data["items"])
+                elif data["type"] == "moveFailed":
+                    self.follow = None
+                    await self.notice("PTZ fehlgeschlagen. Nachführung deaktiviert.")
+                else:
+                    raise ValueError()
+            else:
+                raise ValueError()
+
+    async def control(self):
+        async for message in self.socket:
+            self.check()
+            now = time.monotonic()
+            if message.type == WSMsgType.BINARY:
+                self.check("talk")
+                if len(message.data) != relay.PCM:
+                    raise ValueError()
+                if now >= self.next_sample and (not self.tts or self.tts.done()):
+                    self.next_sample = max(now - 0.15, self.next_sample) + 0.08
+                    self.ptt = now + 0.5
+                    self.mute()
+                    await self.backend.send_bytes(message.data)
+                continue
+            if message.type != WSMsgType.TEXT:
+                raise ValueError()
+            data = message.json()
+            if data["type"] == "say":
+                await self.say(data["text"])
+            elif data["type"] == "inspect":
+                await self.inspect(data["question"])
+            elif data["type"] in ("move", "preset", "stop"):
+                self.check("ptz")
+                self.follow = None
+                if data["type"] == "stop":
+                    await self.backend.send_json({"type": "stop"})
+                elif now >= self.next_move:
+                    self.next_move = now + 0.5
+                    if data["type"] == "preset" and data["preset"] in self.presets:
+                        await self.backend.send_json(dict(type="move", preset=data["preset"]))
+                    elif data["type"] == "move" and data["direction"] in (
+                        "left",
+                        "right",
+                        "up",
+                        "down",
+                        "in",
+                        "out",
+                    ):
+                        await self.backend.send_json(dict(type="move", direction=data["direction"]))
+                    else:
+                        raise ValueError()
+            else:
+                raise ValueError()

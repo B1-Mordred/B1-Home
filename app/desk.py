@@ -257,6 +257,7 @@ class Desk:
             monitors=rows("SELECT * FROM monitors WHERE project=? ORDER BY id DESC"),
             load=self.front.governor.view(),config=self.front.governor.config(),
             benchmarks=[dict(r) for r in self.db.execute("SELECT * FROM benchmarks ORDER BY created DESC LIMIT 8")],
+            cameras=bool(getattr(getattr(self.front,"rooms",None),"enabled",False)),
             policy=self.policy.view(p),organizer=self.ops.state(p),visual=self.ops.vision.state(p),
             facts=rows("SELECT id,body FROM items WHERE project=? AND kind<>'episode' ORDER BY created DESC LIMIT 200"),
             past=rows("SELECT slot,body,source,created,ended FROM past WHERE project=? ORDER BY ended DESC LIMIT 25"),

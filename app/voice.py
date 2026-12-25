@@ -2,6 +2,8 @@
 import asyncio
 import io
 import os
+import re
+import time
 from pathlib import Path
 import wave
 from aiohttp import web
@@ -18,13 +20,45 @@ class Speech:
         self.stt = WhisperModel(str(models / "whisper"), device="cpu", compute_type="int8",
                                 cpu_threads=3, local_files_only=True)
         self.tts = PiperVoice.load(str(models / "de_DE-thorsten-medium.onnx"), use_cuda=False)
-        self.wake = Model(wakeword_models=[str(models / "hey_jarvis_v0.1.onnx")],
+        self.new_wake = lambda: Model(wakeword_models=[str(models / "hey_jarvis_v0.1.onnx")],
                 inference_framework="onnx", melspec_model_path=str(models / "melspectrogram.onnx"),
                 embedding_model_path=str(models / "embedding_model.onnx"))
+        self.wake = self.new_wake()
+        self.rooms = {}
         self.threshold = float(os.getenv("B1_WAKE_THRESHOLD", "0.55"))
         self.hits = 0
 
+    def room(self, op, raw):
+        name, audio = raw[:32], raw[32:]
+        now = time.monotonic()
+        if not re.fullmatch(b"[0-9a-f]{32}", name):
+            raise ValueError()
+        for k, (_, _, last) in list(self.rooms.items()):
+            if now - last > 90:
+                del self.rooms[k]
+        if op == "room-drop":
+            self.rooms.pop(name, None)
+            return {"ok": True}
+        if op == "room-reset":
+            if name not in self.rooms and len(self.rooms) >= 4:
+                raise ValueError()
+            engine = self.rooms[name][0] if name in self.rooms else self.new_wake()
+            engine.reset()
+            self.rooms[name] = (engine, 0, now)
+            return {"ok": True}
+        if op != "room-wake" or name not in self.rooms or len(audio) != 2560:
+            raise ValueError()
+        engine, hits, _ = self.rooms[name]
+        score = max(engine.predict(self.np.frombuffer(audio, dtype="<i2")).values(), default=0)
+        hits = hits+1 if score >= self.threshold else 0
+        if hits >= 2:
+            engine.reset()
+        self.rooms[name] = (engine, hits if hits < 2 else 0, now)
+        return {"awake": hits >= 2}
+
     def execute(self, op, raw):
+        if op.startswith("room-"):
+            return self.room(op, raw)
         if op == "acquire":
             self.wake.reset()
             self.hits = 0

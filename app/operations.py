@@ -101,6 +101,8 @@ class Operations:
              ORDER BY id DESC LIMIT 60""",(int(time.time())-RETENTION,p,before,before))]
 
     def revoked(self,p):
+        if getattr(self.d.front, "rooms", None):
+            self.d.front.rooms.revoke(project=p)
         self.companion.drop(p)
         self.vision.stop(p)
         for task in tuple(self.running.get(p,())):

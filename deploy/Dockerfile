@@ -1,7 +1,8 @@
+# syntax=docker/dockerfile:1.9
 FROM python:3.12-slim-bookworm@sha256:632b142d1919e68b62ff253ce73cec78dc0ea7ae7809f096f50e36311ac3d0b2 AS web
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 WORKDIR /srv
-RUN python -m pip install --no-cache-dir --only-binary=:all: aiohttp==3.14.5 pillow==13.0.0 numpy==1.26.4 sqlcipher3==0.7.0 XlsxWriter==3.2.9 python-dateutil==2.9.0.post0 tzdata==2025.2
+RUN python -m pip install --no-cache-dir --only-binary=:all: aiohttp==3.14.5 pillow==13.0.0 numpy==1.26.4 sqlcipher3==0.7.0 XlsxWriter==3.2.9 python-dateutil==2.9.0.post0 tzdata==2025.2 defusedxml==0.7.1
 COPY app ./app
 COPY tests ./tests
 COPY bootstrap ./bootstrap
@@ -34,9 +35,25 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     chromium fonts-liberation poppler-utils tesseract-ocr tesseract-ocr-deu tesseract-ocr-eng pandoc && \
     ln -s "$(find /usr/lib -name libnss_wrapper.so -print -quit)" /opt/b1-nss.so && \
     rm -rf /var/lib/apt/lists/* && python -m pip install --no-cache-dir playwright==1.56.0 \
-        python-docx==1.2.0 python-pptx==1.0.2 openpyxl==3.1.5 defusedxml==0.7.1
+        python-docx==1.2.0 python-pptx==1.0.2 openpyxl==3.1.5
 USER 65532:65532
 RUN set -e; test -f /opt/b1-nss.so; for format in fcstd step; do \
     printf '{"kind":"cad","format":"%s","shape":"plate","width":40,"depth":25,"height":3,"hole":5}' "$format" \
     | QT_QPA_PLATFORM=offscreen python -m app.craft >/dev/null; done
 CMD ["app.studio"]
+
+# Optional, Linux amd64. go2rtc runs in pipe mode, without web or signaling servers.
+FROM web AS cameras
+USER root
+ENV OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=1 HOME=/tmp
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg && rm -rf /var/lib/apt/lists/* && \
+    python -m pip install --no-cache-dir --only-binary=:all: onnxruntime==1.22.1
+ADD --checksum=sha256:1929e3f41bbb9dae76e0180a25271f019c66e291aef316e225fd044fbb51686c https://github.com/AlexxIT/go2rtc/releases/download/v1.11.0/go2rtc_linux_amd64 /usr/local/bin/go2rtc
+ADD --checksum=sha256:c5c2d13e59ae883e6af3b45daea64af4833a4951c92d116ec270d9ddbe998063 https://media.githubusercontent.com/media/opencv/opencv_zoo/48b10fa505aeb51fbd127fc60a5c660040e823b7/models/object_detection_yolox/object_detection_yolox_2022nov.onnx /opt/yolox.onnx
+ADD --checksum=sha256:b0dcf4855af5a72b4dfbd9117c207b330f4cc35658576a0b5351d6e2becac546 https://raw.githubusercontent.com/AlexxIT/go2rtc/085d6ab6dbccc86b41f6416ff6dd072ed557ca72/LICENSE /opt/LICENSE.go2rtc
+ADD --checksum=sha256:0ec3668d3274bcf29e8a29e9576d5a2cd96fc78d3c5bec4387355a796e5d9088 https://raw.githubusercontent.com/opencv/opencv_zoo/48b10fa505aeb51fbd127fc60a5c660040e823b7/models/object_detection_yolox/LICENSE /opt/LICENSE.yolox
+RUN chmod 0555 /usr/local/bin/go2rtc && chmod 0444 /opt/yolox.onnx /opt/LICENSE.*
+COPY checks/camera_stream.py ./checks/
+USER 65532:65532
+RUN go2rtc --version && python -c "from app.cameras.detect import model; model()"
+CMD ["app.cameras.media"]

@@ -5,7 +5,7 @@ import os
 import time
 
 TOOLS = ("plan","files","memory","python","rules","research","github","office","cad","browser",
-         "git","desktop","docker","calendar","mail","tasks","home","vision")
+         "git","desktop","docker","calendar","mail","tasks","home","vision","cameras")
 TABLES = """
 CREATE TABLE IF NOT EXISTS authority(project TEXT PRIMARY KEY, level INTEGER, tools TEXT, epoch INTEGER);
 """

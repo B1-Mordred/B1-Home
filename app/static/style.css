@@ -129,3 +129,14 @@ article .hint{color:var(--muted);font-size:12px;margin:8px 0}
 #eyeMatches .card button{margin:8px 5px 0 0}
 #eyes .card{margin:12px 0}
 #eyes input[type=file]{min-width:0}
+
+#rooms .roomBar{position:sticky;top:0;z-index:2;background:var(--panel);padding:8px 0}
+#rooms .roomBar h2{margin:0 auto 0 0}
+#roomPrivacy{border-color:#e59089;color:#ffbeb6}
+#roomStatus,#roomCards p{white-space:pre-wrap;color:var(--a);font-size:14px}
+#rooms .roomCard{margin:14px 0;padding:14px}
+#rooms canvas{width:100%;height:auto;background:#05090f;margin:10px 0;border-radius:6px}
+#rooms .roomTalk{margin-top:8px;touch-action:none;user-select:none}
+#rooms .roomTalk[aria-pressed=true]{color:#111;background:#ffc383}
+#rooms .toggle:has(:disabled){opacity:.6}
+#roomFlags{padding:10px 0}

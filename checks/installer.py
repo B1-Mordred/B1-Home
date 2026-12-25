@@ -14,6 +14,8 @@ class Installer(unittest.TestCase):
         self.root = Path(temp.name)
         for f in ("b1",".env.example"):
             shutil.copyfile(f,self.root/f)
+        (self.root/"deploy").mkdir()
+        shutil.copyfile("deploy/cameras.sh", self.root/"deploy/cameras.sh")
         (self.root/"b1").chmod(0o700)
         self.trace=self.root/"trace"
         self.env={"TRACE":str(self.trace),"PATH":str(self.root)+":/usr/bin:/bin"}
@@ -40,7 +42,6 @@ case "$*" in *driver_version*) echo 580.22.1;; *) echo 6144;; esac
 
     def test_scoped_host_actions(self):
         import base64
-        (self.root/"deploy").mkdir()
         shutil.copyfile("deploy/host.sh",self.root/"deploy/host.sh")
         self.invoke("configure")
         with (self.root/".env").open("a") as out:
@@ -245,6 +246,51 @@ echo 'WM_CLASS(STRING) = "mousepad", "Mousepad"'
         self.assertNotIn("fetch vision",log)
         self.assertIn("stop vision vision-cuda",log)
         self.assertNotIn("app.visioncheck",self.invoke("vision-check",False))
+
+    def test_camera_opt_in_scoped_links_and_offline_modes(self):
+        self.invoke("install")
+        path = self.root/".local/cameras.json"
+        path.write_text('[{"id":"test","password":"unique-fixture-password"}]')
+        self.assertNotIn("--wait-timeout 75 cameras",self.invoke("start"))
+        self.invoke("offline-cameras",False)
+        self.exe("docker", '''#!/bin/sh
+echo "$@" >> "$TRACE"
+if test "$1" = context; then echo unix:///var/run/docker.sock; fi
+case "$*" in *"cameras app.cameras.config") echo '{"test":{"host":"192.168.10.11","http":80,"rtsp":554}}';; esac
+exit 0
+''')
+        def approve(value):
+            return subprocess.run(["/bin/sh","b1","cameras-on"], cwd=self.root, env=self.env,
+                                  input=value+b"\n", capture_output=True)
+        self.assertNotEqual(approve(b"NEIN").returncode,0)
+        self.assertFalse((self.root/".local/cameras.enabled").exists())
+        self.trace.write_text("")
+        ok = approve(b"FREIGEBEN")
+        self.assertEqual(ok.returncode,0,ok.stderr.decode())
+        self.assertNotIn("unique-fixture-password",self.trace.read_text())
+        self.assertNotIn(b"unique-fixture-password",ok.stdout)
+        self.assertIn("--wait-timeout 75 cameras",self.trace.read_text())
+        self.assertEqual(path.stat().st_mode & 0o777,0o600)
+        for action in ("offline","offline-import"):
+            log = self.invoke(action)
+            self.assertIn("stop cameras cam-link",log)
+            self.assertNotIn("--wait-timeout 75 cameras",log)
+        log = self.invoke("offline-cameras")
+        for marker in (" build "," pull "," fetch ","--wait-timeout 90 research","--wait-timeout 70 connect"):
+            self.assertNotIn(marker,log)
+        self.assertIn("--wait-timeout 40 cam-link",log)
+        self.assertIn("--wait-timeout 75 cameras",log)
+        path.write_text("changed")
+        self.assertNotIn("--wait-timeout 75 cameras",self.invoke("start"))
+        self.assertIn("stop cameras cam-link",self.invoke("cameras-off"))
+        self.assertFalse((self.root/".local/cameras.enabled").exists())
+
+    def test_camera_images_never_build_on_normal_start(self):
+        self.invoke("install")
+        self.assertIn("build web voice cameras", self.invoke("cameras-install"))
+        calls = self.invoke("cameras-test")
+        self.assertIn("--pull never -T camera-test", calls)
+        self.assertNotIn(" build ", calls)
 
     def test_isolated_search_disabled(self):
         self.env["B1_WEB_ENABLED"]="false"

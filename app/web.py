@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import secrets
 from . import storage
+from .cameras import hub
 import time
 
 import aiohttp
@@ -22,7 +23,7 @@ ROUTER = "http://router:8080/v1"
 HERMES = "http://hermes:8642"
 VOICE = "http://voice:8090"
 SEARCH = "http://research:8095"
-ASSETS = {"/": "index.html", "/style.css": "style.css", "/ui.js": "ui.js", "/vision.js":"vision.js", "/companion.js":"companion.js", "/flows.js":"flows.js", "/jarvis.js":"jarvis.js", "/desk.js":"desk.js", "/mic.js": "mic.js"}
+ASSETS = {"/": "index.html", "/style.css": "style.css", "/ui.js": "ui.js", "/rooms.js":"rooms.js", "/vision.js":"vision.js", "/companion.js":"companion.js", "/flows.js":"flows.js", "/jarvis.js":"jarvis.js", "/desk.js":"desk.js", "/mic.js": "mic.js"}
 HELP = ("Du bist JARVIS, der lokale deutschsprachige Assistent in B1-Home. "
         "Antworte auf Deutsch, möglichst kurz und konkret. Du hast keinen Systemzugriff. "
         "Erfinde keine Messungen, Befehle oder durchgeführten Aktionen. "
@@ -67,6 +68,7 @@ class Front:
         self.mind = knowledge.Knowledge(self,base)
         self.desk = (desk.Desk(self,auth(key("router-plan"))) if self.mind.store and
                       desk.enabled("B1_WORKBENCH_ENABLED") else None)
+        self.rooms = hub.Hub(self)
 
     @staticmethod
     def new_session():
@@ -107,6 +109,7 @@ class Front:
         sid = secrets.token_hex(32)
         for k, s in list(self.sessions.items()):
             if k != "device" and (s["expiry"] < now or len(self.sessions) > 16):
+                self.rooms.revoke(sid=k)
                 self.sessions.pop(k)
         self.sessions[sid] = self.new_session()
         resp = web.json_response({"ok": True})
@@ -117,6 +120,7 @@ class Front:
         sid = req[SID]
         if self.sessions[sid]["busy"]:
             return fail(409, "Bitte zuerst die Antwort abbrechen.")
+        self.rooms.revoke(sid=sid)
         obj = self.sessions.pop(sid)
         if self.desk and obj.get("eyeSession"):
             self.desk.ops.vision.stop(obj["project"],obj["eyeSession"])
@@ -175,6 +179,8 @@ class Front:
 
     async def chat(self, req):
         data = await req.json()
+        if self.rooms.live and (req[SID] == "device" or data.get("source") == "voice"):
+            return fail(403, "Sprachchat während einer Kameraverbindung pausiert.")
         prompt = data["prompt"].strip()
         if not prompt or len(prompt.encode()) > 30000:
             return fail(422, "Bitte 1 bis 30.000 Byte eingeben.")
@@ -444,6 +450,11 @@ class Front:
                 return fail(503, "Sprachdienst nicht verfügbar.")
             return web.Response(body=await res.read(), content_type=res.content_type)
 
+    async def camera(self, req):
+        if req.method == "POST":
+            return await self.rooms.api(req, req[SID])
+        return await self.rooms.connect(req, req[SID])
+
     async def static(self, req):
         return web.FileResponse(STATIC / ASSETS[req.path])
 
@@ -457,6 +468,9 @@ class Front:
         app.cleanup_ctx.append(self.mind.lifecycle)
         if self.desk:
             app.cleanup_ctx.append(self.desk.lifecycle)
+        app.on_shutdown.append(self.rooms.close)
+        app.router.add_post("/api/rooms",self.camera)
+        app.router.add_get("/api/rooms/live",self.camera,allow_head=False)
         app.router.add_get("/api/desk",self.work)
         app.router.add_post("/api/desk",self.work)
         app.router.add_get("/api/knowledge",self.manage)

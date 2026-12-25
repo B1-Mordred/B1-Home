@@ -57,6 +57,7 @@ services:
       B1_PORT: "${B1_PORT:-8787}"
       B1_VISION_ENABLED: "${B1_VISION_ENABLED:-true}"
       B1_VISION_GPU: "${B1_VISION_GPU:-auto}"
+      B1_CAMERAS_ENABLED: "${B1_CAMERAS_ENABLED:-false}"
       B1_VISION_CAMERA: "${B1_VISION_CAMERA:-false}"
       B1_WEB_ENABLED: "${B1_WEB_ENABLED:-true}"
       B1_GPU_IDLE_SECONDS: "${B1_GPU_IDLE_SECONDS:-900}"
@@ -85,6 +86,7 @@ services:
     volumes:
       - ./.local/keys/research:/run/b1/research:ro
       - ./.local/socket:/socket
+      - ./.local/rooms:/rooms:ro
       - ./.local/vision/cpu:/vision/cpu
       - ./.local/vision/gpu:/vision/gpu
       - ./.local/meter:/meter:ro
@@ -108,6 +110,64 @@ services:
       interval: 10s
       timeout: 4s
       retries: 5
+
+  cam-link:
+    <<: *runtime
+    profiles: [rooms]
+    command: [app.cameras.link]
+    init: true
+    mem_limit: 96m
+    pids_limit: 32
+    networks: [camera_lan]
+    environment:
+      B1_CAMERA_LINK_HASH: "${B1_CAMERA_LINK_HASH:-}"
+    volumes:
+      - ./.local/camera-dial:/dial
+      - type: bind
+        source: ./.local/camera-targets.json
+        target: /devices/targets.json
+        read_only: true
+        bind: {create_host_path: false}
+    healthcheck:
+      test: ["CMD", "python", "-c", "from pathlib import Path; assert Path('/dial/ready').is_file()"]
+      interval: 3s
+      timeout: 3s
+      retries: 5
+
+  cameras:
+    <<: *cognitive
+    profiles: [rooms]
+    image: b1-home-cameras:4
+    build: {context: ., dockerfile: deploy/Dockerfile, target: cameras}
+    command: [app.cameras.media]
+    init: true
+    mem_limit: 1536m
+    pids_limit: 144
+    environment:
+      B1_CAMERA_HASH: "${B1_CAMERA_HASH:-}"
+    volumes:
+      - ./.local/camera-dial:/dial:ro
+      - ./.local/rooms:/rooms
+      - type: bind
+        source: ./.local/cameras.json
+        target: /devices/cameras.json
+        read_only: true
+        bind: {create_host_path: false}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.socket(socket.AF_UNIX).connect('/rooms/service.sock')"]
+      interval: 5s
+      timeout: 3s
+      retries: 8
+
+  camera-test:
+    <<: *cognitive
+    profiles: [check]
+    image: b1-home-cameras:4
+    restart: "no"
+    init: true
+    mem_limit: 1024m
+    pids_limit: 144
+    entrypoint: [python, -B, checks/camera_stream.py, -v]
 
   studio:
     <<: *cognitive
@@ -417,6 +477,7 @@ services:
       - ./.env:/envfile
 
 networks:
+  camera_lan: {}
   loopback: {}
   retrieval: {internal: true}
   public_read: {}

@@ -289,6 +289,10 @@ class Knowledge:
             p=memory.project(data["project"])
             if any(type(data.get(k)) is not bool for k in ("private","voiceMemory")):
                 raise ValueError()
+            if getattr(self.front, "rooms", None):
+                for sid, state in self.front.sessions.items():
+                    if state is session:
+                        self.front.rooms.revoke(sid=sid)
             if session.get("eyeSession") and getattr(self.front,"desk",None):
                 self.front.desk.ops.vision.stop(scope,session["eyeSession"])
             reset(session)

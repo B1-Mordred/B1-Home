@@ -1,6 +1,8 @@
-# B1-Home · JARVIS 3.5
+# B1-Home · JARVIS 4.0
 
 Ein deutschsprachiger Assistent für ein einzelnes Linux-Notebook mit RTX 3060 Laptop und 64 GiB RAM. Alle KI- und Sprachdienste laufen per Docker auf dem Notebook. Ein separater Recherchedienst darf bei einem Suchauftrag öffentliche Webseiten lesen. Der Betrieb benötigt weder den P40-Server noch einen anderen KI-Dienst.
+
+**[JARVIS 4.0 · Räume und lokale Kameras](docs/PHASE-14.md)** ergänzt ONVIF-PTZ, Livebild, Gegensprechen, Aktivierungswort, lokale Objekterkennung und begrenzte Nachführung. Die Kameradienste sind standardmäßig aus. Für die optionale Erweiterung einmal `./b1 cameras-install` ausführen und die [Gerätefreigabe](docs/PHASE-14.md#erste-einrichtung-auf-b1) einrichten. Danach startet `./b1 offline-cameras` B1 mit lokalen Kameras ohne externe Adapter. `./b1 offline` stoppt auch die Kameradienste.
 
 **[JARVIS 3.5 · Sehen auf B1](docs/PHASE-13.md)** ergänzt die lokale Bildanalyse mit Qwen3-VL. Unter „Arbeit → Sehen“ prüfst du Screenshots, Fotos, Zeichnungen, Tabellen und PDF-Seiten. Du kannst Projektquellen oder ein Vorher-Bild zum Vergleich auswählen. Die Kamera ist standardmäßig gesperrt. Die Galerie speichert erst nach Bestätigung.
 
@@ -68,6 +70,7 @@ Audio verwendet openWakeWord, faster-whisper Small mit deutscher Erkennung und P
 
 | Bereich | Beispiel |
 | --- | --- |
+| [Räume](docs/PHASE-14.md) | Kameras projektweise freigeben, hören, sprechen, schwenken und lokal auswerten. „Privatsphäre“ stoppt alle Raumverbindungen. |
 | Mein Tag | `/heute`, `/tagesplan`, `/fristen`, `/besprechung 1` und `/mailsuche Angebot` im Chat. Kalender, Aufgaben, Entscheidungen, E-Mails und Planung unter „Arbeit“. |
 | Abläufe | Arbeitsaufträge planen, Quelldateien prüfen, Bearbeitungen kombinieren, Python-Tests ausführen und Ergebnisse gemeinsam zurücknehmen. |
 | Anwendungen | Office, CAD, Dateisuche, Verschieben, Git, Browser, Linux-Diagnose und einmalige Terminalaufträge. |

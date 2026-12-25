@@ -8,6 +8,9 @@ dc() {
   docker compose -p b1-home -f compose.yaml -f stack.yaml -f checks/runtime.yaml --profile '*' "$@"
 }
 ./b1 configure >/dev/null
+# Build the optional camera image and test real RTP in a networkless container.
+dc build cameras
+./b1 cameras-test
 echo '{"stage":"cpu","gpu":0}' > .local/progress/status.json
 chmod 644 .local/progress/status.json
 failed=0

@@ -1,0 +1,13 @@
+[
+  {
+    "id": "wohnzimmer",
+    "project": "Allgemein",
+    "room": "Wohnzimmer",
+    "host": "192.168.10.81",
+    "http": 80,
+    "rtsp": 554,
+    "user": "b1-lokal",
+    "password": "BITTE_LOKAL_ERSETZEN",
+    "allow": ["video"]
+  }
+]
