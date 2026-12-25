@@ -1,5 +1,7 @@
 # JARVIS 4.0 · Räume und lokale Kameras
 
+Hier geht es um interaktive Kameraansichten. Für den separat freigegebenen Audiobetrieb ohne offenen Browser gilt die [Anleitung zu JARVIS 4.2](JARVIS-4.2.md#dauerbetrieb-ohne-browser).
+
 Unter **Arbeit → Räume** kannst du bis zu vier Kameras gleichzeitig öffnen, in einen Raum sprechen, Kamerapositionen anfahren und JARVIS Bilder auswerten lassen. Jede Verbindung erfordert eine Auswahl und eine Bestätigung. Sie endet nach spätestens 15 Minuten. Der Arbeitsbereich muss sichtbar bleiben. Beim Start sind alle Kameras gesperrt.
 
 **Sofort stoppen** kannst du über „Privatsphäre · alle Kameras stoppen“. Die Taste beendet auf B1 sämtliche Raumverbindungen und entzieht alle aktuellen Freigaben, auch in anderen Sitzungen. Mit `./b1 cameras-off` stoppst du die beiden Kameradienste und löschst die Freigabe auf dem Rechner. Die Kameras selbst bleiben eingeschaltet. Prüfe eigene SD-Aufzeichnungen, Cloudfunktionen und Herstellerzugriffe separat.

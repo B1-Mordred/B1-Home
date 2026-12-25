@@ -4,12 +4,14 @@ services:
     user: "${B1_UID:-1000}:${B1_GID:-1000}"
     group_add: ["${B1_AUDIO_GID:-29}"]
     command: [app.listener]
-    restart: "no"
+    restart: "${B1_LISTENER_RESTART:-no}"
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     networks: [speech]
     environment:
+      B1_STATION_LISTENER: "${B1_STATION_LISTENER:-0}"
+      B1_AUDIO_BIND: "${B1_AUDIO_BIND:-}"
       B1_AUDIO_INPUT: "${B1_AUDIO_INPUT:-plughw:0,0}"
       B1_AUDIO_OUTPUT: "${B1_AUDIO_OUTPUT:-plughw:0,0}"
     volumes: [./.local/keys/device:/run/b1/device:ro]

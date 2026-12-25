@@ -4,8 +4,8 @@ cd "$(dirname "$0")"
 umask 077
 action=${1:-help}
 case "$action" in
-  speakers-install|cameras-install|cameras-test|cameras-on|cameras-off|offline-cameras|install|setup|browser-test|configure|start|offline|stop|status|login|chat|ask|doctor|smoke|backup|restore|test|remote-on|remote-off|listener-on|listener-off|offline-import|cpu-check|web-check|memory-check|work-check|vision-check|github-on|github-off|links-on|links-off|host|web-reload) ;;
-  *) echo "B1-Home: ./b1 install | setup | configure | start | offline | stop | status | login | chat | ask 'Frage' | doctor | smoke | cpu-check | web-check | memory-check | work-check | vision-check | github-on | github-off | links-on | links-off | host ID | web-reload | speakers-install | cameras-install | cameras-test | cameras-on | cameras-off | offline-cameras | backup | restore ID | test | browser-test | offline-import | remote-on | remote-off | listener-on | listener-off"; exit 0 ;;
+  speakers-install|cameras-install|cameras-test|cameras-on|cameras-off|offline-cameras|install|setup|browser-test|configure|start|offline|stop|status|login|chat|ask|doctor|smoke|backup|restore|test|remote-on|remote-off|listener-on|listener-station|listener-off|offline-import|cpu-check|web-check|memory-check|work-check|vision-check|github-on|github-off|links-on|links-off|host|web-reload) ;;
+  *) echo "B1-Home: ./b1 install | setup | configure | start | offline | stop | status | login | chat | ask 'Frage' | doctor | smoke | cpu-check | web-check | memory-check | work-check | vision-check | github-on | github-off | links-on | links-off | host ID | web-reload | speakers-install | cameras-install | cameras-test | cameras-on | cameras-off | offline-cameras | backup | restore ID | test | browser-test | offline-import | remote-on | remote-off | listener-on | listener-station | listener-off"; exit 0 ;;
 esac
 export B1_UID="$(id -u)" B1_GID="$(id -g)"
 export B1_ENDPOINT_MODE=local B1_ALLOW_REMOTE=false
@@ -139,6 +139,26 @@ case "$action" in
       exit 1
     fi ;;
 esac
+# Bind unattended grants to the selected ALSA pair and approved camera configuration.
+capture_name=${B1_AUDIO_INPUT:-$(read_value B1_AUDIO_INPUT)}
+playback_name=${B1_AUDIO_OUTPUT:-$(read_value B1_AUDIO_OUTPUT)}
+audio_card_identity() {
+  printf '%s\n' "$1"
+  card=${1#*:}
+  card=${card%,*}
+  case "$card" in ''|*[!0-9]*) return 0 ;; esac
+  # Include the ALSA ID and bus path when available, so changing card order closes old grants.
+  node="/sys/class/sound/card$card"
+  if test -r "$node/id"; then cat "$node/id"; fi
+  if test -e "$node/device"; then readlink -f "$node/device"; fi
+}
+export B1_AUDIO_BIND=$( { audio_card_identity "${capture_name:-plughw:0,0}"; audio_card_identity "${playback_name:-plughw:0,0}"; } | sha256sum | cut -d' ' -f1)
+camera_identity=""
+if test "$B1_CAMERAS_ENABLED" = true; then
+  camera_identity=$(stat -c '%i %z' .local/cameras.enabled)
+fi
+export B1_STATION_BIND=$(printf '%s\n' "$B1_CAMERA_HASH" "$B1_CAMERA_LINK_HASH" "$camera_identity" | sha256sum | cut -d' ' -f1)
+export B1_STATION_LISTENER=0 B1_LISTENER_RESTART=no
 compose --profile '*' config -q
 report() {
   free=$(df -Pk .local | awk 'END{printf "%.0f",$4*1024}')
@@ -430,9 +450,12 @@ case "$action" in
       rm -f .local/remote.enabled
       exec ./b1 start
     fi ;;
-  listener-on|listener-off)
+  listener-on|listener-station|listener-off)
     overlay="$overlay -f audio.yaml"
-    if test "$action" = listener-on; then
+    if test "$action" != listener-off; then
+      if test "$action" = listener-station; then
+        export B1_STATION_LISTENER=1 B1_LISTENER_RESTART=unless-stopped
+      fi
       in=${B1_AUDIO_INPUT:-$(read_value B1_AUDIO_INPUT)}
       out=${B1_AUDIO_OUTPUT:-$(read_value B1_AUDIO_OUTPUT)}
       for hw in "${in:-plughw:0,0}" "${out:-plughw:0,0}"; do

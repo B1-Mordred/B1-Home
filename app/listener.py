@@ -1,4 +1,5 @@
 """Optional explicit ALSA satellite. No microphone is used by the default stack."""
+
 import asyncio
 import json
 import os
@@ -13,78 +14,175 @@ PIPE = asyncio.subprocess.PIPE
 
 
 async def classic(http, pcm):
-    async with http.post(URL+"audio/stt", data=pcm) as r:
+    async with http.post(URL + "audio/stt", data=pcm) as r:
         text = (await r.json()).get("text", "")
     if not text:
         return
-    async with http.post(URL+"chat", json={"prompt":text}) as r:
+    async with http.post(URL + "chat", json={"prompt": text}) as r:
         if r.status != 200:
             return
         chunks = []
         async for message in events(r.content):
             if message == b"[DONE]":
                 break
-            chunks.append(json.loads(message).get("text",""))
+            chunks.append(json.loads(message).get("text", ""))
     return spoken("".join(chunks))
 
 
-async def answer(http,pcm,serial=None):
+async def recorder():
+    return await asyncio.create_subprocess_exec(
+        "arecord",
+        "-q",
+        "-D",
+        os.environ["B1_AUDIO_INPUT"],
+        "-t",
+        "raw",
+        "-f",
+        "S16_LE",
+        "-r",
+        "16000",
+        "-c",
+        "1",
+        stdout=PIPE,
+    )
+
+
+async def close_process(proc):
+    if proc.returncode is None:
+        try:
+            proc.terminate()
+        except ProcessLookupError:
+            pass
+    try:
+        await asyncio.wait_for(proc.communicate(), 2)
+    except TimeoutError:
+        if proc.returncode is None:
+            proc.kill()
+        await proc.wait()
+
+
+async def output(http, wav, serial, track):
+    """Use a separate capture stream during playback, for interruption only."""
+    player = await asyncio.create_subprocess_exec(
+        "aplay", "-q", "-D", os.environ["B1_AUDIO_OUTPUT"], stdin=PIPE
+    )
+    playing = asyncio.create_task(player.communicate(wav))
+    proc = None
+    try:
+        if serial and track:
+            proc = await recorder()
+            while not playing.done():
+                try:
+                    raw = await asyncio.wait_for(proc.stdout.readexactly(2560), 0.8)
+                except (asyncio.IncompleteReadError, TimeoutError):
+                    # Some ALSA devices do not support simultaneous capture and playback.
+                    async with http.post(
+                        URL + "audio/lease", headers={"X-B1-Voice": serial}, timeout=2
+                    ) as r:
+                        if r.status != 200:
+                            return
+                    await asyncio.sleep(0.2)
+                    continue
+                async with http.post(
+                    URL + "audio/wake", data=raw, headers={"X-B1-Voice": serial}, timeout=2
+                ) as r:
+                    if r.status != 200 or (await r.json()).get("cut") == track:
+                        return
+        await playing
+    finally:
+        if not playing.done() and player.returncode is None:
+            try:
+                player.terminate()
+            except ProcessLookupError:
+                pass
+        await asyncio.gather(playing, return_exceptions=True)
+        if proc:
+            await close_process(proc)
+
+
+async def answer(http, pcm, serial=None, follow=""):
+    headers = {}
     if serial:
-        async with http.post(URL+"voice-command", data=pcm, headers={"X-B1-Voice":serial}) as res:
-            if res.status!=200:
+        headers = {"X-B1-Voice": serial}
+        async with http.post(
+            URL + "voice-command", data=pcm, headers={**headers, "X-B1-Follow": follow}
+        ) as res:
+            if res.status != 200:
                 return
-            result=(await res.json())["answer"]
+            result = (await res.json())["answer"]
     else:
-        result=await classic(http,pcm)
+        result = await classic(http, pcm)
     if result:
-        async with http.post(URL+"audio/tts", json={"text":result}) as r:
+        async with http.post(URL + "audio/tts", json={"text": result}, headers=headers) as r:
             if r.status != 200:
                 return
-            player = await asyncio.create_subprocess_exec("aplay","-q","-D",os.environ["B1_AUDIO_OUTPUT"],stdin=PIPE)
-            await player.communicate(await r.read())
+            await output(http, await r.read(), serial, r.headers.get("X-B1-Playback"))
+
+
+async def listen(http):
+    async with http.post(URL + "audio/acquire") as r:
+        if r.status in (403, 409):
+            return False
+        r.raise_for_status()
+        serial = (await r.json()).get("serial")
+    proc = await recorder()
+    buf = bytearray()
+    headers = {"X-B1-Voice": serial} if serial else {}
+    try:
+        while True:
+            data = await asyncio.wait_for(proc.stdout.readexactly(2560), 3)
+            async with http.post(URL + "audio/wake", data=data, headers=headers, timeout=5) as r:
+                if r.status == 403:
+                    return False
+                r.raise_for_status()
+                result = await r.json()
+                if result["awake"]:
+                    break
+        follow = result.get("follow", "")
+        if follow:
+            buf.extend(data)
+        silent = 0
+        voiced = bool(follow)
+        for n in range(375 - int(bool(follow))):
+            if serial and n % 8 == 0:
+                async with http.post(URL + "audio/lease", headers=headers, timeout=2) as r:
+                    if r.status != 200:
+                        return False
+            frame = await asyncio.wait_for(proc.stdout.readexactly(2560), 3)
+            buf.extend(frame)
+            if np.abs(np.frombuffer(frame, "<i2").astype("float32")).mean() > 320:
+                silent, voiced = 0, True
+            else:
+                silent += 1
+            if silent > (12 if voiced else 70):
+                break
+    finally:
+        await close_process(proc)
+    if voiced:
+        await answer(http, buf, serial, follow)
+    return True
 
 
 async def main():
-    async with aiohttp.ClientSession(headers=auth(key("device"))) as http:
+    station = os.getenv("B1_STATION_LISTENER") == "1"
+    headers = {
+        **auth(key("device")),
+        "X-B1-Audio": os.getenv("B1_AUDIO_BIND", ""),
+        "X-B1-Station": "1" if station else "0",
+    }
+    async with aiohttp.ClientSession(headers=headers, trust_env=False) as http:
         while True:
-            async with http.post(URL+"audio/acquire") as r:
-                if r.status == 403:
-                    print("Sprachzugriff gesperrt. Bei Bedarf lokal freigeben und Listener erneut starten.")
-                    return
-                if r.status == 409:
-                    print("Anderes Mikrofon aktiv. Listener beendet.")
-                    return
-                r.raise_for_status()
-                serial=(await r.json()).get("serial")
-            proc = await asyncio.create_subprocess_exec("arecord", "-q","-D",os.environ["B1_AUDIO_INPUT"],
-                "-t","raw","-f","S16_LE","-r","16000","-c","1",stdout=PIPE)
-            buf = bytearray()
             try:
-                while True:
-                    data = await proc.stdout.readexactly(2560)
-                    async with http.post(URL+"audio/wake",data=data) as r:
-                        if r.status==403:
-                            return
-                        r.raise_for_status()
-                        if (await r.json())["awake"]:
-                            break
-                silent = 0
-                voiced = False
-                for n in range(375):
-                    frame = await proc.stdout.readexactly(2560)
-                    buf.extend(frame)
-                    if np.abs(np.frombuffer(frame, "<i2").astype("float32")).mean() > 320:
-                        silent, voiced = 0, True
-                    else:
-                        silent += 1
-                    if silent > (12 if voiced else 70):
-                        break
-            finally:
-                if proc.returncode is None:
-                    proc.terminate()
-                await proc.communicate()
-            if voiced:
-                await answer(http, buf, serial)
+                if await listen(http):
+                    continue
+            except (aiohttp.ClientError, OSError, asyncio.IncompleteReadError, ValueError):
+                if not station:
+                    raise
+            if not station:
+                print("Mikrofon belegt oder gesperrt. Freigabe prüfen und Listener neu starten.")
+                return
+            # For a persistent listener the device stays closed until a local station grant exists.
+            await asyncio.sleep(4)
 
 
 if __name__ == "__main__":

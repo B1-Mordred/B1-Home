@@ -3,16 +3,16 @@ const $ = id => document.getElementById(id);
 let pasted=false;
 let active=false, busy=false, req=null, output=new Audio(), playback=Promise.resolve(), generation=0;
 let stream=null,ctx=null,manual=false,recording=false,frames=[],silence=0,voiced=false;
-let voiceSerial=null;
+let voiceSerial=null,followToken="",outputId=null;
 let sending=false,waking=false,queue=[],epoch=0,entries=[],announced=new Set();
 
 function error(e) { if(e.name!=="AbortError") $("alerts").textContent=e.message; }
-async function api(path, body, signal) {
-  const args={signal,cache:"no-store"};
+async function api(path, body, signal, headers={}) {
+  const args={signal,cache:"no-store",headers};
   if(body!==undefined) {
     args.method="POST";
     if(body instanceof Int16Array) args.body=body;
-    else {args.body=JSON.stringify(body);args.headers={"Content-Type":"application/json"};}
+    else {args.body=JSON.stringify(body);args.headers={...headers,"Content-Type":"application/json"};}
   }
   const r=await fetch("/api/"+path,args);
   if(!r.ok) {
@@ -77,22 +77,29 @@ function stop(){
   generation++;req?.abort();output.pause();if(finishSound)finishSound();
   playback=Promise.resolve();$("cancel").hidden=true;
 }
-function say(sentence){
+function interruptOutput(id){
+  if(id&&id===outputId){output.pause();finishSound?.();}
+}
+function say(sentence,serial=null,slot="0",sink=$("output").value){
   if(!$("speak").checked||!sentence.trim())return;
   const mark=generation;
   playback=playback.then(async()=>{
     if(mark!==generation)return;
-    const r=await api("audio/tts",{text:sentence});
+    const r=await api("audio/tts",{text:sentence},undefined,serial?{"X-B1-Voice":serial,"X-B1-Slot":slot}:{});
     if(mark!==generation)return;
     const url=URL.createObjectURL(await r.blob());
+    if(mark!==generation){URL.revokeObjectURL(url);return;}
+    outputId=r.headers.get("X-B1-Playback");
+    if(outputId)$("cancel").hidden=false;
     try {
       output.src=url;
-      if(output.setSinkId)await output.setSinkId($("output").value);
+      if(output.setSinkId)await output.setSinkId(sink);
+      if(mark!==generation)return;
       await new Promise((resolve,reject)=>{
         finishSound=resolve;output.onended=resolve;output.onerror=()=>reject(new Error("Audioausgabe fehlgeschlagen."));
         output.play().catch(reject);
       });
-    } finally {finishSound=null;URL.revokeObjectURL(url);}
+    } finally {finishSound=null;outputId=null;if(!busy)$("cancel").hidden=true;URL.revokeObjectURL(url);}
   }).catch(error);
 }
 $("speak").onchange=()=>{if(!$("speak").checked){output.pause();finishSound?.();}};
@@ -199,7 +206,8 @@ function draw(level=0){
 function micState(){
   $("mic").setAttribute("aria-pressed",String(recording));
   $("mic").querySelector("span").textContent=recording?"Fertig":"Sprechen";
-  $("listening").textContent=recording?"Aufnahme läuft …":stream?"Warte auf „Hey Jarvis“":"Mikrofon aus";
+  $("listening").textContent=recording?"Aufnahme läuft …":!stream?"Mikrofon aus":
+    window.voiceUI?.replyOpen()?"Rückfrage ohne „Hey Jarvis“ möglich":"Warte auf „Hey Jarvis“";
 }
 async function devices(){
   if(!navigator.mediaDevices)return;
@@ -224,8 +232,9 @@ function combine(all){
   all.forEach((f,i)=>raw.set(f,i*1280));
   return raw;
 }
-function record(button){
-  manual=button;recording=true;voiced=false;silence=0;frames=[];queue=[];micState();
+function record(button,follow="",prefix=[]){
+  followToken=follow;
+  manual=button;recording=true;voiced=!!follow;silence=0;frames=prefix;queue=[];micState();
 }
 async function finish(){
   if(!recording)return;
@@ -234,7 +243,7 @@ async function finish(){
   if(!$("wake").checked)closeMic();
   try{
     if(raw.length<3840)throw new Error("Bitte etwas länger sprechen.");
-    if(serial){await window.voiceUI.command(raw,serial);return;}
+    if(serial){await window.voiceUI.command(raw,serial,"0",followToken);return;}
     const r=await (await api("audio/stt",raw)).json();
     if(r.text && active)await submit(r.text,"voice");else if(active)throw new Error("Keine Sprache erkannt.");
   }catch(e){error(e);}finally{sending=false;}
@@ -251,8 +260,10 @@ async function frame(samples){
     if(waking||queue.length<2)return;
     const mark=epoch;waking=true;
     try{
-      const data=await (await api("audio/wake",combine(queue.splice(0)))).json();
-      if(mark===epoch&&data.awake&&!busy&&!recording)record(false);
+      const prefix=queue.splice(0);
+      const data=await (await api("audio/wake",combine(prefix),undefined,voiceSerial?{"X-B1-Voice":voiceSerial}:{})).json();
+      if(mark===epoch){interruptOutput(data.cut);window.voiceUI?.listening("0",data);}
+      if(mark===epoch&&data.awake&&!busy&&!recording)record(false,data.follow||"",data.follow?[...prefix,...queue]:[]);
     }catch(e){$("wake").checked=false;closeMic();error(e);}finally{waking=false;}
   }
 }

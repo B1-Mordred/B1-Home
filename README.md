@@ -1,8 +1,10 @@
-# B1-Home · JARVIS 4.1
+# B1-Home · JARVIS 4.2
 
 Ein deutschsprachiger Assistent für ein einzelnes Linux-Notebook mit RTX 3060 Laptop und 64 GiB RAM. Alle KI- und Sprachdienste laufen per Docker auf dem Notebook. Ein separater Recherchedienst darf bei einem Suchauftrag öffentliche Webseiten lesen. Der Betrieb benötigt weder den P40-Server noch einen anderen KI-Dienst.
 
-**[JARVIS 4.1 · Sprechererkennung](docs/JARVIS-4.1.md)** ergänzt verschlüsselte Stimmprofile, freie lokale Fragen und begrenzte Befehle über Browser, USB, ALSA und ONVIF-Kameras. Die Stimmprüfung ist optional. Nach dem Update `./b1 speakers-install` und `./b1 offline` oder bei bereits freigegebenen Kameras `./b1 offline-cameras` ausführen. Im Chat **Stimmen** öffnen. Dort regelt der Besitzer die Rechte je Person und Eingang.
+**[JARVIS 4.2 · Sprachstationen und Gespräche](docs/JARVIS-4.2.md)** wählt bei mehreren Mikrofonen einen Eingang für die Antwort, filtert Wiedergabeechos und lässt sich unterbrechen. Unter **Stimmen** kannst du Rückfragen, Kalender, Aufgaben und Projektwissen pro Stimmprofil und Eingang erlauben. Dauerbetrieb und Wiederanlauf benötigen getrennte Freigaben. Beim Update bleiben alle neuen Rechte aus. Nach `./b1 speakers-install` mit `./b1 offline` starten. Mit bereits freigegebenen LAN-Kameras stattdessen `./b1 offline-cameras` verwenden.
+
+**[JARVIS 4.1 · Sprechererkennung](docs/JARVIS-4.1.md)** erklärt die Einrichtung verschlüsselter Stimmprofile, freie lokale Fragen und begrenzte Befehle über Browser, USB, ALSA und ONVIF-Kameras.
 
 **[JARVIS 4.0 · Räume und lokale Kameras](docs/PHASE-14.md)** ergänzt ONVIF-PTZ, Livebild, Gegensprechen, Aktivierungswort, lokale Objekterkennung und begrenzte Nachführung. Die Kameradienste sind standardmäßig aus. Für die optionale Erweiterung einmal `./b1 cameras-install` ausführen und die [Gerätefreigabe](docs/PHASE-14.md#erste-einrichtung-auf-b1) einrichten. Danach startet `./b1 offline-cameras` B1 mit lokalen Kameras ohne externe Adapter. `./b1 offline` stoppt auch die Kameradienste.
 
@@ -114,6 +116,7 @@ Für einen Start ohne Recherchedienst `B1_WEB_ENABLED=false ./b1 start` verwende
 | `./b1 status`, `./b1 doctor` | Container, Platz und Konfiguration prüfen, den Kurzchat tatsächlich aufrufen |
 | `./b1 test` | Automatisierte Tests im Container mit lokalen Testdaten |
 | `./b1 speakers-install` | Web- und Sprach-Images aktualisieren, bei aktiver Kamerafreigabe auch das Medien-Image |
+| `./b1 listener-station` | Optionaler ALSA-Dauerbetrieb auf B1. Der Container wartet auf eine gültige Stationsfreigabe. Mit `./b1 listener-off` anhalten. |
 | `./b1 browser-test` | Chromium mit simulierten Diensten und Mikrofon ohne Netz im Testcontainer |
 | `./b1 smoke` | Echte Dienste prüfen, Sprachtest und Werkzeugaufruf durchführen, Latenzen messen |
 | `./b1 memory-check` | Lokale Suche, Skill-Prüfung, Korrektur, Rücknahme, Neustart der Testdatenbank und LFM3 mit synthetischen Beispielen prüfen |

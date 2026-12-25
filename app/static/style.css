@@ -156,4 +156,11 @@ article .hint{color:var(--muted);font-size:12px;margin:8px 0}
 #voiceRecord[aria-pressed=true]{background:#ffd293}
 #voicePanel .capgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:8px;margin-bottom:12px}
 #voicePanel .toggle input{flex-shrink:0}
+#voiceChannels>section{min-width:0;border:1px solid #ffffff24;border-radius:12px;padding:12px}
+#voiceChannels label{overflow-wrap:anywhere}
+#voiceChannels .toggle,#voiceStations .toggle{display:flex;align-items:flex-start;gap:8px;margin:9px 0;font-size:13px}
+#voiceChannels label:has(input:disabled){opacity:.52}
+#voiceStations summary{cursor:pointer}
+#stationChannels{margin-top:12px}
+#stationState{color:#83ffe4}
 #voiceOpen[data-pending=yes],#roomProfiles[data-pending=yes]{color:var(--a);border-color:var(--a)}

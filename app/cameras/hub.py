@@ -69,13 +69,13 @@ class Hub:
         policy.permitted(self.desk, grant.scope.project, grant.flags, grant.cap)
         self.voice_access(grant)
 
-    def voice_access(self,grant):
-        if "wake" not in grant.flags or not getattr(self.front,"speakers",None):
+    def voice_access(self, grant):
+        if "wake" not in grant.flags or not getattr(self.front, "speakers", None):
             return
-        expected="verified" if "identify" in grant.flags else "classic"
-        if self.front.speakers.state(grant.scope.sid)!=expected:
+        expected = "verified" if "identify" in grant.flags else "classic"
+        if self.front.speakers.state(grant.scope.sid) != expected:
             raise ValueError()
-        if expected=="verified" and "cam/"+grant.device not in self.front.speakers.sources:
+        if expected == "verified" and "cam/" + grant.device not in self.front.speakers.sources:
             raise ValueError()
 
     def revoke(self, sid=None, project=None):
@@ -156,7 +156,9 @@ class Hub:
             grant = policy.grant(self.desk, scope, matches[0], data)
             self.voice_access(grant)
             self.tickets = {
-                k: (g, t) for k, (g, t) in self.tickets.items() if t > time.monotonic() and g.scope.sid != sid
+                k: (g, t)
+                for k, (g, t) in self.tickets.items()
+                if t > time.monotonic() and g.scope.sid != sid
             }
             ticket = secrets.token_urlsafe(32)
             self.tickets[ticket] = (grant, time.monotonic() + 15)
@@ -214,9 +216,16 @@ class Stream:
         self.presets = {}
 
     def check(self, flag=None):
-        if self.revoked or self.socket.closed is True or (flag and flag not in self.flags):
+        if (
+            self.revoked
+            or (self.socket is not None and self.socket.closed is True)
+            or (flag and flag not in self.flags)
+        ):
             raise ValueError()
-        self.hub.validate(self.grant)
+        if self.socket is None:
+            self.hub.front.speakers.stations.check(self.grant)
+        else:
+            self.hub.validate(self.grant)
 
     async def watchdog(self):
         while True:
@@ -231,9 +240,13 @@ class Stream:
                 ) as self.backend:
                     self.check()
                     await self.backend.send_json(
-                        dict(id=self.grant.device, project=self.grant.scope.project, flags=sorted(self.flags))
+                        dict(
+                            id=self.grant.device, project=self.grant.scope.project, flags=sorted(self.flags)
+                        )
                     )
-                    jobs = [self.watchdog(), self.incoming(), self.control()]
+                    jobs = [self.watchdog(), self.incoming()]
+                    if self.socket is not None:
+                        jobs.append(self.control())
                     if self.ear:
                         jobs.append(self.ear.run())
                     await link.race(*jobs)
@@ -246,7 +259,8 @@ class Stream:
 
     async def notice(self, text):
         self.check()
-        await self.socket.send_json({"type": "note", "text": text})
+        if self.socket is not None:
+            await self.socket.send_json({"type": "note", "text": text})
 
     async def voice(self, op, data, cleanup=False):
         from ..web import VOICE
@@ -272,23 +286,27 @@ class Stream:
         if self.ear:
             self.ear.mute()
 
-    async def say(self, text):
+    async def say(self, text, *, reply=False):
         self.check("talk")
+        if reply:
+            self.check("answer")
+            self.check("identify")
         if (
             not isinstance(text, str)
             or not text.isprintable()
-            or not 1 <= len(text.strip()) <= 160
+            or not 1 <= len(text.strip()) <= (380 if reply else 160)
             or pixels.SECRET.search(text)
         ):
             raise ValueError()
-        if time.monotonic() < max(self.ptt, self.next_say) or (self.tts and not self.tts.done()):
+        earliest = self.ptt if reply else max(self.ptt, self.next_say)
+        if time.monotonic() < earliest or (self.tts and not self.tts.done()):
             return
         self.next_say = time.monotonic() + 3
 
         async def play():
             try:
                 wav = await self.voice("tts", text.encode())
-                await speech.playback(self, wav)
+                await speech.playback(self, wav, reply=reply)
                 await self.notice("Durchsage an den Rückkanal übergeben.")
             except (ValueError, OSError, aiohttp.ClientError):
                 with suppress(ValueError, OSError):
@@ -322,7 +340,9 @@ class Stream:
                 await self.notice(engine + " · " + vision.plain(raw, 2500))
             except optics.FAILED:
                 with suppress(OSError, ValueError):
-                    await self.notice("Bildmodell belegt, Bildinhalt gesperrt oder Analyse nicht verfügbar.")
+                    await self.notice(
+                        "Bildmodell belegt, Bildinhalt gesperrt oder Analyse nicht verfügbar."
+                    )
 
         self.analysis = asyncio.create_task(analyze(self.frame[1]))
 
@@ -342,7 +362,9 @@ class Stream:
             elif direction:
                 self.check("follow")
                 await self.backend.send_json(dict(type="move", direction=direction))
-        match = any(o["label"] == self.grant.target and o["hits"] >= 3 and o["score"] >= 0.65 for o in items)
+        match = any(
+            o["label"] == self.grant.target and o["hits"] >= 3 and o["score"] >= 0.65 for o in items
+        )
         if match and "notify" in self.flags and now >= self.next_event:
             self.check("notify")
             self.next_event = now + 60
@@ -377,7 +399,12 @@ class Stream:
                 if data["type"] == "ready":
                     if "ptz" in self.flags:
                         self.presets = data["presets"]
-                    await self.socket.send_json(dict(type="ready", presets=self.presets, monitor=self.monitor))
+                    if self.socket is None:
+                        self.hub.front.speakers.stations.status["cam/" + self.grant.device] = "Verbunden"
+                    else:
+                        await self.socket.send_json(
+                            dict(type="ready", presets=self.presets, monitor=self.monitor)
+                        )
                 elif data["type"] == "objects":
                     await self.objects(data["items"])
                 elif data["type"] == "moveFailed":

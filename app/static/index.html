@@ -2,7 +2,7 @@
 <html lang="de">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>JARVIS 4.1 · B1 Home</title><link rel="stylesheet" href="/style.css">
+  <title>JARVIS 4.2 · B1 Home</title><link rel="stylesheet" href="/style.css">
   <script defer src="/ui.js"></script><script defer src="/speakers.js"></script><script defer src="/flows.js"></script><script defer src="/companion.js"></script><script defer src="/vision.js"></script><script defer src="/jarvis.js"></script><script defer src="/rooms.js"></script><script defer src="/desk.js"></script>
 </head>
 <body>
@@ -24,7 +24,7 @@
   <small>Auszüge sind ungeprüft. Sie bleiben außerhalb des KI-Verlaufs. Links öffnen externe Seiten in deinem Browser.</small></details>
   <details><summary>Audio</summary>
   <label>Eingabe<select id="input"><option value="">Standardmikrofon</option></select></label>
-  <details id="moreInputs" hidden><summary>Weitere Mikrofone</summary><small>Bis zu drei zusätzliche Eingänge für „Hey Jarvis“. Beim nächsten Einschalten aktiv.</small><div id="additionalMics"></div></details>
+  <details id="moreInputs" hidden><summary>Weitere Mikrofone</summary><small>Bis zu drei zusätzliche Eingänge für „Hey Jarvis“. Bei unterstützten Browsern kannst du jedem Eingang einen Lautsprecher zuordnen. Änderungen werden beim nächsten Einschalten aktiv.</small><div id="additionalMics"></div></details>
   <label>Ausgabe<select id="output"><option value="">Standardlautsprecher</option></select></label>
   <label class="toggle"><input type="checkbox" id="wake">„Hey Jarvis“ aktivieren</label>
   <label class="toggle"><input type="checkbox" id="speak">Antworten vorlesen</label>
@@ -76,12 +76,23 @@
     <button id="voiceReload">Aktualisieren</button><button id="voiceLegacy" hidden>Zurück zum klassischen Sprachchat</button></div>
   </section>
   <div id="voicePeople"></div>
+  <details id="voiceStations"><summary>Sprachstationen im Dauerbetrieb</summary>
+    <p id="stationState" role="status"></p>
+    <small>Ab Stufe 3 für Sprachbefehle und Regeln. Kameras brauchen dieselbe Freigabe und einen Rückkanal. Nur Ton, kein Livebild. Ein offener Tab ist nicht nötig. Für ALSA zusätzlich ./b1 listener-station verwenden.</small>
+    <div id="stationChannels" class="capgrid"></div>
+    <label class="toggle"><input type="checkbox" id="stationConsent">Ich erlaube den ausgewählten Mikrofonen und Lautsprechern den Betrieb ohne offene Anmeldung, bis ich die Freigabe widerrufe.</label>
+    <label class="toggle"><input type="checkbox" id="stationResume">Auch nach Neustart fortsetzen, nur Stufe 4</label>
+    <div class="row"><button id="stationStart">Mit Code starten</button><button id="stationJoin" hidden>Mit Code verbinden</button></div>
+    <small>„Sofort sperren“ beendet alle Stationen. Eine Abmeldung der steuernden Sitzung beendet sie ebenfalls. Ein geschlossener Tab beendet sie nicht.</small>
+  </details>
   <details id="voiceEdit"><summary id="voiceEditTitle">Stimme einrichten</summary>
     <div class="capgrid">
       <label>Name oder Kürzel<input id="voiceName" maxlength="36" autocomplete="off"></label>
       <label>Rolle<select id="voiceRole"><option value="guest">Gast · bis 2</option><option value="family">Familie · bis 3</option><option value="admin">Administrator · bis 4</option></select></label>
     </div>
+    <p>„Gespräch und Rückfragen“ merkt sich drei Frage-Antwort-Paare bis zu drei Minuten im Arbeitsspeicher. Nach der Antwort hört dieser Eingang zwölf Sekunden auf Rückfragen derselben Stimme. Kalender, Aufgaben und Projektwissen können im Raum mitgehört werden. Nur in passenden Räumen freigeben.</p>
     <div class="capgrid" id="voiceChannels"></div>
+    <small>Gespräch erlaubt drei Dialogpaare für drei Minuten und Rückfragen für zwölf Sekunden. Jede Äußerung wird neu geprüft. Leserechte ab Stufe 3 erlauben, Projektdaten im gewählten Raum laut auszugeben. Auch andere Personen im Raum können sie hören.</small>
     <small>0 sperrt den Eingang. 1 erlaubt Fragen, 2 Timer, 3 Aufgabenentwürfe, 4 zusätzlich Lichtentwürfe und manuelle PTZ-Impulse im selben Raum. Projekt- und Werkzeuggrenzen gelten weiter.</small>
     <label class="toggle" id="voiceConsentRow"><input type="checkbox" id="voiceConsent">Die Person willigt in drei Sprachproben und die lokale Speicherung ihres verschlüsselten Stimmprofils ein.</label>
     <div class="row"><button id="voiceBegin">Drei Proben vorbereiten</button><button id="voiceUpdate" hidden>Rechte übernehmen</button><button id="voiceCancel">Abbrechen</button></div>

@@ -18,6 +18,8 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
         await super().asyncSetUp()
         os.environ.update(env)
         self.bypass_signal()
+        self.h.stations.device = "local-test"
+        self.h.stations.binding = "a" * 64
 
     async def test_profile(self):
         async with async_playwright() as pw:
@@ -53,6 +55,8 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
                 await page.fill("#voiceName", "Testperson")
                 await page.select_option("#voiceRole", "family")
                 await page.select_option('#voiceChannels [data-source="browser"]', "3")
+                await page.check('#voiceChannels [data-channel="browser"] [data-permission="context"]')
+                await page.select_option('#voiceChannels [data-source="device"]', "3")
                 await page.check("#voiceConsent")
                 await page.fill("#voiceCode", self.code)
                 await page.click("#voiceBegin")
@@ -67,19 +71,32 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
                 await page.fill("#voiceCode", self.code)
                 await page.click("#voiceSave")
                 await page.wait_for_selector("#voicePeople:has-text('Testperson')")
+                self.assertEqual(next(iter(self.h.vault.profiles(self.p))).rights, {"browser": ["context"]})
                 await page.fill("#voiceCode", self.code)
                 await page.click("#voiceArm")
                 await page.wait_for_selector("#voiceState:has-text('Stimmprüfung aktiv')")
                 await page.click("#voiceClose")
                 # All four browser inputs must acquire separate wake states and release their tracks.
                 await page.evaluate("""() => {
-                    window.voiceUI.inputs([1,2,3].map(i=>({kind:"audioinput", deviceId:"mic"+i})));
+                    output.setSinkId=async () => {};
+                    const devices=[1,2,3].map(i=>({kind:"audioinput", deviceId:"mic"+i}));
+                    devices.push({kind:"audiooutput",deviceId:"room-a",label:"Diele"});
+                    window.voiceUI.inputs(devices);
                     document.querySelectorAll('#additionalMics input').forEach(el=>el.checked=true);
+                    document.querySelector('#additionalMics select').value="room-a";
                     document.querySelector('#wake').click();
                 }""")
                 await page.wait_for_function("()=>window.stubs.filter(t=>t.readyState==='live').length===4")
                 await page.wait_for_selector('#listening:has-text("Warte auf")')
                 self.assertEqual({slot for _, slot in self.h.wakes}, {"0", "1", "2", "3"})
+                await page.evaluate("""async () => {
+                    const old=say;
+                    try {
+                        say=(text,serial,slot,sink)=>{window.target=[slot,sink];};
+                        await window.voiceUI.command(new Uint8Array(96000).fill(13),voiceSerial,"1");
+                    } finally {say=old;}
+                }""")
+                self.assertEqual(await page.evaluate("window.target"), ["1", "room-a"])
                 await page.evaluate("()=>document.querySelector('#wake').click()")
                 self.assertTrue(await page.evaluate("()=>window.stubs.every(t=>t.readyState==='ended')"))
                 # A permission dialog can complete after the user switched off the microphone.
@@ -114,6 +131,18 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
                 await page.wait_for_selector("#voiceState:has-text('gesperrt')")
                 self.assertFalse(self.h.valid())
                 self.assertFalse(self.h.pending)
+                await page.click("#voiceStations summary")
+                await page.select_option('#stationChannels [data-source="device"]', "3")
+                await page.check("#stationConsent")
+                await page.fill("#voiceCode", self.code)
+                page.once("dialog", lambda dialog: asyncio.create_task(dialog.accept()))
+                await page.click("#stationStart")
+                await page.wait_for_selector("#stationState:has-text('ALSA wartet')")
+                self.assertFalse(self.h.stations.config["resume"])
+                self.assertEqual(self.h.stations.config["sources"], {"device": 3})
+                await page.click("#voiceStop")
+                await page.wait_for_selector("#stationState:has-text('Dauerbetrieb aus')")
+                self.assertIsNone(self.h.stations.config)
                 self.assertFalse(errors, errors)
             finally:
                 await browser.close()

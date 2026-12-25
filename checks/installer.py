@@ -311,6 +311,26 @@ exit 0
         self.assertNotIn("--wait-timeout 90 research",log)
         self.assertIn("--wait-timeout 90 web",log)
 
+    def test_listener_station_requires_explicit_command_and_valid_alsa_selection(self):
+        self.invoke("configure")
+        self.env["B1_AUDIO_INPUT"]="not-an-alsa-pair"
+        self.assertNotIn("--wait-timeout 90 listener",self.invoke("listener-station",False))
+        self.env["B1_AUDIO_INPUT"]="plughw:0,0"
+        self.env["B1_AUDIO_OUTPUT"]="plughw:1,0"
+        # Stand in for character devices only in the temporary copy. Docker is a recorder.
+        script=self.root/"b1"
+        script.write_text(script.read_text().replace('test -c "$dev"', 'test -c /dev/null')
+                          .replace('stat -c \'%g\' "/dev/snd/controlC$B1_CAPTURE_CARD"', "stat -c '%g' /dev/null"))
+        self.exe("docker",'''#!/bin/sh
+echo "$@ $B1_STATION_LISTENER/$B1_LISTENER_RESTART $B1_AUDIO_BIND" >> "$TRACE"
+if test "$1" = context; then echo unix:///var/run/docker.sock; fi
+''')
+        background=self.invoke("listener-station")
+        self.assertIn("audio-output.yaml",background)
+        self.assertRegex(background,r"--wait-timeout 90 listener 1/unless-stopped [0-9a-f]{64}")
+        self.assertIn("--wait-timeout 90 listener 0/no",self.invoke("listener-on"))
+        self.assertIn("stop listener",self.invoke("listener-off"))
+
 
 if __name__=="__main__":
     unittest.main()

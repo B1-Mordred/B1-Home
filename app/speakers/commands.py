@@ -7,6 +7,7 @@ from dataclasses import dataclass
 
 from .. import connections, dialogue, pixels
 from ..cameras import speech
+from . import dialog
 from .profiles import normal
 
 MINUTES = dict(
@@ -20,7 +21,7 @@ MOVES = {"links": "left", "rechts": "right", "oben": "up", "unten": "down", "her
 UNSAFE = re.compile(
     r"\b(?:lösche\w*|entferne\w*|sende\w*|öffne\w*|entsperr\w*|starte\w*|schalte\w*|"
     r"installier\w*|überweis\w*|kaufe?\b|führe|beende|freigeben|bestätig\w*|passwort|"
-    r"anmeldecode|alarm\w*|schloss|sudo|terminal|kamera|timer|aufgabe|licht)\b"
+    r"anmeldecode|alarm\w*|schloss|sudo|terminal|kamera|timer|aufgaben?|termine?|kalender|projektwissen|licht)\b"
 )
 
 
@@ -33,7 +34,7 @@ class Intent:
     value: str = ""
 
 
-def parse(text):
+def parse(text, previous=""):
     if (
         not isinstance(text, str)
         or not text.isprintable()
@@ -46,6 +47,12 @@ def parse(text):
     simple = re.sub(r"^bitte +", "", clean.casefold().replace(",", "").strip())
     if speech.reply(simple, []):
         return Intent("info", 1, "speakers", simple)
+    reading = dialog.query(simple, previous)
+    if reading:
+        tool, arg = reading
+        if tool == "clear":
+            return Intent("clear", 1, "speakers")
+        return Intent(tool, 3, tool, arg)
     m = re.fullmatch(
         r"(?:(?:stelle?|setze?|starte?) (?:einen? |den )?)?timer (?:auf |für )?(\w+) minuten?", simple
     )
@@ -72,14 +79,14 @@ def parse(text):
     return Intent("dialog", 1, "speakers", text)
 
 
-async def conversation(front, text):
-    """Stateless local CPU inference with no tools, prior history, memory or web search."""
+async def conversation(front, text, history=()):
+    """Local chat. Only short verified conversational history may be included."""
     from ..web import ROUTER
 
     prompt = "Du bist JARVIS. Antworte auf Deutsch mit höchstens drei kurzen Sätzen. Du hast keinen Zugriff auf persönliche Daten, Werkzeuge oder Geräte. Behaupte keine Ausführung."
     payload = {
         "model": front.fast,
-        "messages": [{"role": "system", "content": prompt}, {"role": "user", "content": text}],
+        "messages": [{"role": "system", "content": prompt}, *history, {"role": "user", "content": text}],
         "max_tokens": 160,
         "stream": False,
         "temperature": 0.2,
@@ -134,13 +141,20 @@ async def prepare(hub, ctx, intent):
 
 async def dispatch(hub, ctx, text):
     stream = ctx.stream
-    intent = parse(text)
+    intent = parse(text, ctx.previous)
     ctx.intent = intent
     ctx.check()
+    if ctx.previous and intent.name not in dialog.READ | {"info", "dialog", "clear"}:
+        raise ValueError()
+    if intent.name == "clear":
+        hub.dialog.history.pop((ctx.project, ctx.ident), None)
+        return "Gespräch beendet."
+    if intent.name in dialog.READ:
+        return dialog.read(ctx, intent)
     if intent.name == "info":
         return speech.reply(intent.arg, stream.labels() if stream else [])
     if intent.name == "dialog":
-        return await conversation(hub.front, text)
+        return await conversation(hub.front, text, hub.dialog.history_for(ctx))
     if intent.name == "ptz":
         if not stream:
             raise ValueError()

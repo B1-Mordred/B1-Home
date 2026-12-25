@@ -572,7 +572,7 @@ class Flow(Rig, unittest.IsolatedAsyncioTestCase):
                 if stream.say.called:
                     break
                 await asyncio.sleep(0.01)
-            stream.say.assert_awaited_once_with("OK")
+            stream.say.assert_awaited_once_with("OK", reply=True)
             self.assertEqual(self.started, ["speaker-ready", "speaker", "stt"])
             self.assertEqual(len(self.up.requests), 1)
             self.assertFalse(self.front.sessions[self.sid]["history"])

@@ -4,6 +4,15 @@ window.voiceUI=(()=>{
   const limits={guest:2,family:3,admin:4}, modes={classic:"Klassischer Sprachchat",verified:"Stimmprüfung aktiv",locked:"Sprachzugriff gesperrt"};
   let scope="",mode="classic",revision=0,edit=null,challenge=null,capture=null,available={},busyUI=false;
   const inputsBySlot=new Map(), editor=$("voiceEdit");
+  const permissions={context:"Gespräch und Rückfragen",calendar:"Kalender",tasks:"Aufgaben",files:"Projektwissen"};
+  let listeningSlot="";
+  function listening(slot,data){
+    if(data.listeningForReply||data.follow){
+      if(listeningSlot!==slot){listeningSlot=slot;micState();}
+    }else if(listeningSlot===slot){
+      listeningSlot="";micState();
+    }
+  }
   const notice=text=>{$("voiceNotice").textContent=text;};
   const valid=mark=>panel.open&&mark===revision&&active;
   const call=async(action,options={})=>(await api("speakers",{action,project:scope,...options})).json();
@@ -53,8 +62,11 @@ window.voiceUI=(()=>{
     $("voiceCode").value="";
     $("voicePeople").replaceChildren();$("voiceRequests").replaceChildren();
     $("voiceChannels").replaceChildren();available={};notice("");
+    $("stationChannels").replaceChildren();$("voiceStations").open=false;
+    $("stationConsent").checked=$("stationResume").checked=false;
+    $("stationState").textContent="";
   }
-  function fields(sources={browser:1}){
+  function fields(sources={browser:1},rights={}){
     const target=$("voiceChannels");
     target.replaceChildren();
     for(const key of new Set([...Object.keys(available),...Object.keys(sources)])){
@@ -64,16 +76,33 @@ window.voiceUI=(()=>{
       for(let i=0;i<=limits[$("voiceRole").value];i++)
         select.add(new Option(i?"Stufe "+i:"Gesperrt",i));
       select.value=String(Math.min(sources[key]||0,limits[$("voiceRole").value]));
-      row.append(select);target.append(row);
+      const box=element("section");box.dataset.channel=key;
+      row.append(select);box.append(row);
+      for(const [name,title] of Object.entries(permissions)){
+        const label=element("label",undefined,"toggle"), input=element("input");
+        input.type="checkbox";input.dataset.permission=name;
+        input.checked=!!rights[key]?.includes(name);
+        label.append(input,document.createTextNode(title));box.append(label);
+      }
+      select.onchange=()=>{
+        for(const el of box.querySelectorAll("input")){
+          el.disabled=Number(select.value)<(el.dataset.permission==="context"?2:3);
+          if(el.disabled)el.checked=false;
+        }
+      };
+      select.onchange();target.append(box);
     }
   }
   const levels=()=>Object.fromEntries([...$("voiceChannels").querySelectorAll("select")].map(el=>[el.dataset.source,Number(el.value)]));
-  $("voiceRole").onchange=()=>fields(levels());
+  const grants=()=>Object.fromEntries([...$("voiceChannels").querySelectorAll("section")].map(
+    box=>[box.dataset.channel,[...box.querySelectorAll("input:checked:not(:disabled)")].map(el=>el.dataset.permission)]
+  ).filter(([,v])=>v.length));
+  $("voiceRole").onchange=()=>fields(levels(),grants());
   function details(){
     const sources=Object.fromEntries(Object.entries(levels()).filter(([,n])=>n>0));
     if(!Object.keys(sources).length&&!edit)throw new Error("Mindestens einen Eingang freigeben.");
     if(!Object.keys(sources).length)sources.browser=0;
-    return {name:$("voiceName").value.trim(),role:$("voiceRole").value,sources};
+    return {name:$("voiceName").value.trim(),role:$("voiceRole").value,sources,rights:grants()};
   }
   function editing(row){
     edit=row.id;
@@ -82,7 +111,7 @@ window.voiceUI=(()=>{
     $("voiceRole").value=row.role;$("voiceName").value=row.name;
     $("voiceConsentRow").hidden=$("voiceBegin").hidden=true;
     $("voiceUpdate").hidden=false;
-    fields(row.sources);
+    fields(row.sources,row.rights);
     editor.scrollIntoView({block:"nearest"});
   }
   async function load(mark){
@@ -91,8 +120,26 @@ window.voiceUI=(()=>{
     $("voiceScope").textContent=scope+" · höchstens Stufe "+state.cap;
     $("voiceState").textContent=modes[state.mode];
     $("voiceArm").disabled=!state.profiles.length||!state.cap;
+    $("voiceArm").dataset.background=state.background?"yes":"no";
     $("voiceLegacy").hidden=state.mode!=="locked"||state.profiles.length>0;
     available=state.sources;
+    const activeStations=Object.entries(state.active||{});
+    $("stationState").textContent=activeStations.length?
+      activeStations.map(([k,v])=>(available[k]||k)+" · "+v).join("\n")+(state.resume?"\nWiederanlauf aktiv":""):
+      (state.background?"Dauerbetrieb in anderem Projekt":"Dauerbetrieb aus");
+    $("stationJoin").hidden=!activeStations.length||state.mode==="verified";
+    $("stationChannels").replaceChildren();
+    $("stationConsent").checked=$("stationResume").checked=false;
+    $("stationResume").disabled=state.cap<4;
+    for(const key of state.stations||[]){
+      const row=element("label",available[key]||key),select=element("select");
+      select.dataset.source=key;
+      select.add(new Option("Aus",0));
+      for(let n=3;n<=state.cap;n++)select.add(new Option("Stufe "+n,n));
+      select.value=String(state.stationCaps?.[key]||0);
+      row.append(select);$("stationChannels").append(row);
+    }
+    $("stationStart").disabled=state.cap<3||!state.profiles.length||!state.stations?.length;
     if(!editor.open)fields();
     $("voicePeople").replaceChildren();$("voiceRequests").replaceChildren();
     for(const item of state.pending){
@@ -107,7 +154,8 @@ window.voiceUI=(()=>{
     for(const person of state.profiles){
       const box=element("section",undefined,"card"), row=element("div",undefined,"row");
       box.append(element("strong",person.name+" · "+roles[person.role]),
-        element("small",Object.entries(person.sources).map(([k,v])=>(available[k]||k)+" · "+v).join(" / ")));
+        element("small",Object.entries(person.sources).map(([k,v])=>[available[k]||k,v,
+          ...(person.rights?.[k]||[]).map(name=>permissions[name])].join(" · ")).join(" / ")));
       row.append(actionButton("Bearbeiten",()=>editing(person)),actionButton("Profil löschen",()=>run(async id=>{
         if(!window.confirm("Stimmprofil von "+person.name+" dauerhaft löschen?"))return;
         await authenticated("remove",{id:person.id});discard();await load(id);await refresh();
@@ -124,7 +172,23 @@ window.voiceUI=(()=>{
     catch(e){notice(e.message);}
   };
   bind("voiceReload",load);
+  bind("stationStart",async mark=>{
+    const sources=Object.fromEntries([...$("stationChannels").querySelectorAll("select")].map(
+      el=>[el.dataset.source,Number(el.value)]).filter(([,n])=>n));
+    if(!Object.keys(sources).length||!$("stationConsent").checked)
+      throw new Error("Eingänge und Freigabe für den Dauerbetrieb prüfen.");
+    const resume=$("stationResume").checked;
+    const summary=Object.entries(sources).map(([k,n])=>available[k]+" · "+n).join("\n");
+    if(!window.confirm("Sprachstationen ohne offenen Browser starten?\n"+summary+"\n"+
+      (resume?"Auch nach einem Neustart.":"Bis zum nächsten Neustart.")+" Bisherige Sprach- und Kamerafreigaben enden."))return;
+    stopInputs();await authenticated("stations",{sources,resume,consent:true});await load(mark);await refresh();
+    notice("Dauerbetrieb eingerichtet. Mit „Aktualisieren“ die Verbindungen prüfen.");
+  });
+  bind("stationJoin",async mark=>{
+    await authenticated("join");await load(mark);await refresh();
+  });
   bind("voiceArm",async mark=>{
+    if($("voiceArm").dataset.background==="yes"&&!window.confirm("Dauerbetrieb einschließlich Wiederanlauf beenden und nur diese Sitzung aktivieren?"))return;
     stopInputs();await authenticated("arm");await load(mark);await refresh();
     notice("Eingänge unter Audio, Räume oder über den B1-Listener einzeln starten.");
   });
@@ -181,27 +245,46 @@ window.voiceUI=(()=>{
     if(!r.ok)throw new Error(result.error?.message||"Sprachkanal nicht verfügbar.");
     return result;
   }
-  async function command(raw,serial){
+  async function command(raw,serial,slot="0",follow=""){
     const mark=generation;
-    const result=await binary("voice-command",raw,{"X-B1-Voice":serial});
+    const channel=inputsBySlot.get(slot);
+    const sink=channel?.sink||$("output").value;
+    const result=await binary("voice-command",raw,{"X-B1-Voice":serial,"X-B1-Slot":slot,"X-B1-Follow":follow});
     if(!active||mark!==generation||mode!=="verified")return;
+    if(slot!=="0"&&(!channel||inputsBySlot.get(slot)!==channel))return;
     if(result.answer){
-      bubble(false,"JARVIS · lokal",result.answer);say(result.answer);
+      bubble(false,"JARVIS · lokal",result.answer);say(result.answer,serial,slot,sink);
       refresh();
-    }else $("alerts").textContent="Keine Freigabe oder mehrfach gehört.";
+    }else if(!$("wake").checked)$("alerts").textContent="Keine Freigabe oder mehrfach gehört.";
   }
   function inputs(list){
     const box=$("additionalMics");
     const enabled=new Set([...box.querySelectorAll("input:checked")].map(x=>x.value));
+    const sinks=new Map([...box.querySelectorAll("select")].map(s=>[s.dataset.mic,s.value]));
+    const outputs=list.filter(d=>d.kind==="audiooutput"&&d.deviceId&&d.deviceId!=="default");
     box.replaceChildren();
     for(const d of list.filter(x=>x.kind==="audioinput"&&x.deviceId&&x.deviceId!=="default")){
       const label=element("label",undefined,"toggle"), input=element("input");
       input.type="checkbox";input.value=d.deviceId;input.checked=enabled.has(d.deviceId);
-      label.append(input,document.createTextNode(d.label||"Eingang "+(box.children.length+1)));
-      box.append(label);
+      const row=element("div"),name=d.label||"Eingang "+(box.children.length+1);
+      label.append(input,document.createTextNode(name));row.append(label);
+      if(output.setSinkId){
+        const select=element("select");
+        select.dataset.mic=d.deviceId;
+        select.setAttribute("aria-label","Antwort für "+name);
+        select.add(new Option("Hauptausgabe",""));
+        for(const target of outputs)select.add(new Option(target.label||"Ausgabe "+select.length,target.deviceId));
+        const old=sinks.get(d.deviceId);
+        if(old&&!outputs.some(o=>o.deviceId===old))select.add(new Option("Ausgabe fehlt",old));
+        select.value=old||"";
+        input.onchange=()=>{select.hidden=!input.checked;};
+        input.onchange();row.append(select);
+      }
+      box.append(row);
     }
   }
   function closeInputs(){
+    listeningSlot="";
     for(const [slot,c] of inputsBySlot){
       c.stream.getTracks().forEach(t=>t.stop());c.node.port.onmessage=null;
       binary("audio/release",new Uint8Array(),{"X-B1-Slot":slot}).catch(()=>{});
@@ -210,33 +293,38 @@ window.voiceUI=(()=>{
   }
   async function extra(context,primary){
     const first=primary.getAudioTracks()[0]?.getSettings?.().deviceId;
-    const selected=[...$("additionalMics").querySelectorAll("input:checked")].map(x=>x.value).filter(x=>x!==first);
+    const selected=[...$("additionalMics").querySelectorAll("input:checked")].filter(x=>x.value!==first);
     if(selected.length>3)throw new Error("Maximal drei zusätzliche Mikrofone auswählen.");
-    for(const [i,id] of selected.entries()){
+    for(const [i,input] of selected.entries()){
+      const id=input.value,sink=input.closest("div").querySelector("select")?.value||"";
       const slot=String(i+1),headers={"X-B1-Slot":slot};
       const source=await navigator.mediaDevices.getUserMedia({audio:{deviceId:{exact:id},echoCancellation:true,noiseSuppression:true,channelCount:1}});
       if(stream!==primary){source.getTracks().forEach(t=>t.stop());return;}
       const node=new AudioWorkletNode(context,"b1-pcm");
-      inputsBySlot.set(slot,{stream:source,node});
+      inputsBySlot.set(slot,{stream:source,node,sink});
       const {serial}=await binary("audio/acquire",new Uint8Array(),headers);
       if(!serial||primary!==stream)throw new Error("Freigabe erneuern.");
-      let waiting=false,clip=null,quiet=0,heard=false,chunks=[];
+      let waiting=false,clip=null,quiet=0,heard=false,chunks=[],follow="";
+      headers["X-B1-Voice"]=serial;
       node.port.onmessage=async e=>{
         if(stream!==primary)return;
-        if(busy||sending){clip=null;chunks=[];return;}
+        if(busy){clip=null;chunks=[];return;}
         try{
           if(clip){
             clip.push(e.data);
             if(e.data.some(x=>Math.abs(x)>1800)){heard=true;quiet=0;}else quiet++;
             if(clip.length>=150||quiet>=(heard?12:45)){
               const speech=combine(clip);clip=null;waiting=true;
-              try{if(heard)await command(speech,serial);}finally{waiting=false;}
+              try{if(heard)await command(speech,serial,slot,follow);}finally{waiting=false;}
             }
           }else if(!waiting){
             chunks.push(e.data);if(chunks.length<2)return;
             waiting=true;
-            const data=await binary("audio/wake",combine(chunks.splice(0)),headers);
-            waiting=false;if(data.awake&&stream===primary&&!busy&&!sending){clip=[];quiet=0;heard=false;}
+            const prefix=chunks.splice(0),data=await binary("audio/wake",combine(prefix),headers);
+            if(stream===primary){interruptOutput(data.cut);listening(slot,data);}
+            waiting=false;if(data.awake&&stream===primary&&!busy){
+              follow=data.follow||"";clip=follow?prefix:[];quiet=0;heard=!!follow;
+            }
           }
         }catch(e){if(stream===primary){stopInputs();error(e);}}
       };
@@ -246,18 +334,19 @@ window.voiceUI=(()=>{
   function status(s){
     if(scope&&scope!==s.speakerProject||!s.speakerPanel&&panel.open)reset();
     const changed=mode!==s.voiceMode;
+    if(changed&&outputId)interruptOutput(outputId);
     if(changed&&(stream||ctx))stopInputs();
     scope=s.speakerProject;mode=s.voiceMode;
     if(changed)window.dispatchEvent(new Event("b1-voice-mode"));
     $("voiceOpen").hidden=$("roomProfiles").hidden=!s.speakerPanel;
     $("moreInputs").hidden=mode!=="verified";
     for(const id of ["voiceOpen","roomProfiles"]){
-      $(id).textContent=s.speakerPending?"Stimmen · "+s.speakerPending+" prüfen":mode==="verified"?"Stimmen · aktiv":"Stimmen";
+      $(id).textContent=s.speakerPending?"Stimmen · "+s.speakerPending+" prüfen":s.voiceStations?"Stimmen · Dauerbetrieb":mode==="verified"?"Stimmen · aktiv":"Stimmen";
       $(id).dataset.pending=s.speakerPending?"yes":"no";
     }
   }
   document.addEventListener("visibilitychange",()=>{
     if(document.hidden){if(panel.open)reset();if(mode==="verified")stopInputs();}
   });
-  return {status,reset,command,extra,inputs,closeInputs,mode:()=>mode};
+  return {status,reset,command,extra,inputs,closeInputs,listening,replyOpen:()=>!!listeningSlot,mode:()=>mode};
 })();

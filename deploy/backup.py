@@ -50,6 +50,12 @@ def restore(name):
     if "login" not in data or any(not re.fullmatch("[A-Za-z0-9][A-Za-z0-9._-]*", k) for k in data):
         raise ValueError()
     state = root / "state"
+    # Keep local profiles but never combine an old policy with an unattended grant.
+    voices = state / "speakers.sqlite"
+    if voices.is_file():
+        with closing(storage.sealed(voices, storage.MASTER)) as db, db:
+            if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='station'").fetchone():
+                db.execute("DELETE FROM station")
     for file in files:
         if (source / file).is_file():
             storage.export(source / file, state / (file + ".restore"))

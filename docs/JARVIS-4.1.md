@@ -1,5 +1,7 @@
 # JARVIS 4.1 · Lokale Sprechererkennung
 
+Diese Anleitung beschreibt die sitzungsgebundene Aktivierung. [JARVIS 4.2](JARVIS-4.2.md) erweitert den Betrieb um separat erlaubte Sprachstationen, Echounterdrückung, Rückfragen und lokale Leserechte. Die folgenden Grenzen zu Anmeldung und Verlauf gelten für den Betrieb ohne diese zusätzlichen Freigaben.
+
 JARVIS kann denselben Benutzer am Notebook, über USB und an verschiedenen Kameras erkennen. Das Aktivierungswort startet eine Frage. Der lokale Sprachdienst prüft die Stimme des **anschließenden Satzes**. Der Besitzer entscheidet am B1, wer von welchem Eingang aus was tun darf. Alle Mikrofone bleiben bei der Installation aus.
 
 ## Auf B1 aktualisieren

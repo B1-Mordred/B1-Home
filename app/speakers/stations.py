@@ -1,0 +1,210 @@
+"""Explicit local audio-only grants. No browser cookie or camera video in headless mode."""
+
+import asyncio
+import json
+import os
+import re
+import time
+
+import aiohttp
+
+from .. import authority
+from ..cameras import hub as cameras, policy
+from .profiles import MODEL
+
+STATION = "voice-station"
+FLAGS = ("listen", "wake", "identify", "talk", "answer")
+RETRY = (ValueError, KeyError, TypeError, OSError, RuntimeError, aiohttp.ClientError)
+
+
+class Stations:
+    def __init__(self, speakers):
+        self.h = speakers
+        self.config = None
+        self.tasks = set()
+        self.status = {}
+        self.last_device = 0
+        self.binding = os.getenv("B1_STATION_BIND", "")
+        self.device = os.getenv("B1_AUDIO_BIND", "")
+
+    def check_policy(self, cfg):
+        h = self.h
+        p = cfg["project"]
+        level = 4 if cfg["resume"] else 3
+        if not h.available or h.front.remote or not h.front.desk.automation or not h.vault.protected:
+            raise ValueError()
+        desk = h.front.desk
+        if cfg["epoch"] != desk.policy.view(p)["epoch"] or cfg["model"] != MODEL:
+            raise ValueError()
+        desk.policy.require(p, "speakers", level)
+        desk.policy.require(p, "rules", level)
+        sources = cfg["sources"]
+        if not isinstance(sources, dict) or not 1 <= len(sources) <= 5 or type(cfg["resume"]) is not bool:
+            raise ValueError()
+        if sum(k != "device" for k in sources) > 4:
+            raise ValueError()
+        for source, cap in sources.items():
+            if authority.level(cap) < 3:
+                raise ValueError()
+            desk.policy.require(p, "speakers", cap)
+            if source == "device":
+                if not self.device or cfg["audio"] != self.device:
+                    raise ValueError()
+            elif source.startswith("cam/") and h.front.rooms.enabled:
+                if cfg["resume"] and (
+                    cfg["binding"] != self.binding or not re.fullmatch("[a-f0-9]{64}", self.binding)
+                ):
+                    raise ValueError()
+                policy.permitted(desk, p, frozenset(FLAGS), cap)
+                desk.policy.require(p, "cameras", level)
+            else:
+                raise ValueError()
+
+    def valid(self):
+        try:
+            self.check_policy(self.config)
+            return True
+        except (ValueError, KeyError, TypeError):
+            return False
+
+    def stop(self, keep=False):
+        self.config = None
+        self.status.clear()
+        self.last_device = 0
+        for task in self.tasks:
+            task.cancel()
+        if not keep:
+            with self.h.vault.db:
+                self.h.vault.db.execute("DELETE FROM station")
+
+    def device_alive(self):
+        if self.config and "device" in self.config["sources"]:
+            self.status["device"] = "Verbunden"
+            self.last_device = time.monotonic()
+
+    def expire(self, now):
+        if "device" in self.status and now - self.last_device > 8:
+            self.status["device"] = "ALSA wartet"
+
+    def load(self):
+        row = self.h.vault.db.execute("SELECT grant_json FROM station WHERE slot=1").fetchone()
+        if row:
+            try:
+                cfg = json.loads(row[0])
+                if cfg["resume"] is not True:
+                    raise ValueError()
+                self.check_policy(cfg)
+                self.install(cfg, STATION)
+            except (ValueError, TypeError, KeyError):
+                self.stop()
+
+    async def activate(self, sid, p, data):
+        if data.get("consent") is not True:
+            raise ValueError()
+        h = self.h
+        grant = dict(
+            project=p,
+            epoch=h.front.desk.policy.view(p)["epoch"],
+            sources=data["sources"],
+            resume=data.get("resume", False),
+            binding=self.binding,
+            audio=self.device,
+            model=MODEL,
+        )
+        self.check_policy(grant)
+        serial = h.serial
+        people = list(h.vault.profiles(p))
+        if not all(any(v.cap(k) > 0 for v in people) for k in grant["sources"]):
+            raise ValueError()
+        if any(s.startswith("cam/") for s in grant["sources"]):
+            inventory = await cameras.request("inventory", p)
+            for source, cap in grant["sources"].items():
+                if source != "device":
+                    self.grant(grant, source, cap, inventory)
+        if (await h.worker("speaker-ready", b""))["model"] != MODEL:
+            raise ValueError()
+        if h.local(sid) != p or serial != h.serial:
+            raise ValueError()
+        self.check_policy(grant)
+        h.lock()
+        h.front.rooms.revoke()
+        if grant["resume"]:
+            with h.vault.db:
+                h.vault.db.execute("INSERT INTO station VALUES(1,?)", (json.dumps(grant),))
+        self.install(grant, sid)
+
+    def install(self, cfg, sid):
+        h = self.h
+        self.config = cfg
+        h.owner, h.project, h.epoch = sid, cfg["project"], cfg["epoch"]
+        h.sources = set(cfg["sources"])
+        if any(person.cap("browser") for person in h.vault.profiles(h.project)):
+            h.sources.add("browser")
+        for source, cap in cfg["sources"].items():
+            if source == "device":
+                self.status[source] = "ALSA wartet"
+                continue
+            self.status[source] = "Startet"
+            task = asyncio.create_task(self.run(cfg, source, cap))
+            self.tasks.add(task)
+            task.add_done_callback(self.tasks.discard)
+
+    def grant(self, cfg, source, cap, rows):
+        matched = [d for d in rows if source == "cam/" + d["id"]]
+        if len(matched) != 1:
+            raise ValueError()
+        scope = policy.Scope(STATION, cfg["project"], cfg["epoch"], self.h.front.rooms.generation)
+        return policy.grant(
+            self.h.front.desk, scope, matched[0], dict(id=matched[0]["id"], cap=cap, flags=list(FLAGS))
+        )
+
+    def check(self, grant):
+        if (
+            not self.config
+            or not self.h.valid()
+            or grant.scope.project != self.h.project
+            or grant.scope.epoch != self.h.epoch
+            or grant.scope.generation != self.h.front.rooms.generation
+            or grant.end <= time.monotonic()
+            or grant.flags != frozenset(FLAGS)
+            or self.config["sources"].get("cam/" + grant.device) != grant.cap
+        ):
+            raise ValueError()
+
+    async def run(self, cfg, source, cap):
+        """Recheck the inventory and rights before each bounded connection, including renewals."""
+        h = self.h
+        rooms = h.front.rooms
+        delay = 1
+        while self.config is cfg and h.valid():
+            stream = None
+            since = time.monotonic()
+            try:
+                async with asyncio.timeout(12):
+                    rows = await cameras.request("inventory", h.project)
+                    grant = self.grant(cfg, source, cap, rows)
+                    if self.config is not cfg:
+                        return
+                    self.check(grant)
+                    if len(rooms.live) >= 4 or any(s.grant.device == grant.device for s in rooms.live):
+                        raise ValueError()
+                    if (await h.worker("speaker-ready", b""))["model"] != MODEL or self.config is not cfg:
+                        raise ValueError()
+                self.check(grant)
+                if len(rooms.live) >= 4 or any(s.grant.device == grant.device for s in rooms.live):
+                    raise ValueError()
+                stream = cameras.Stream(rooms, grant, None)
+                rooms.live[stream] = asyncio.current_task()
+                self.status[source] = "Verbindet"
+                await stream.run()
+            except RETRY:
+                pass
+            finally:
+                if stream:
+                    rooms.live.pop(stream, None)
+            if self.config is cfg:
+                self.status[source] = "Erneuter Verbindungsversuch"
+                if time.monotonic() - since > 30:
+                    delay = 1
+                await asyncio.sleep(delay)
+                delay = min(delay * 2, 30)

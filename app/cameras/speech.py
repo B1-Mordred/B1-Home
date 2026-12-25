@@ -30,14 +30,14 @@ def reply(text, labels):
     return ""
 
 
-def pcm(data):
+def pcm(data, limit=20):
     with wave.open(io.BytesIO(data), "rb") as f:
         rate, frames = f.getframerate(), f.getnframes()
         if (
             f.getnchannels() != 1
             or f.getsampwidth() != 2
             or not 8000 <= rate <= 48000
-            or not 0 < frames <= rate * 20
+            or not 0 < frames <= rate * limit
         ):
             raise ValueError()
         samples = np.frombuffer(f.readframes(frames), dtype="<i2")
@@ -60,6 +60,8 @@ class RoomVoice:
         self.identities = getattr(stream.hub.front, "speakers", None)
         self.serial = self.mark = None
         self.processing = False
+        self.follow = ""
+        self.channel = "cam/" + stream.grant.device if "identify" in stream.flags else ""
 
     def mute(self, duration=1.5):
         self.paused = time.monotonic() + duration
@@ -72,6 +74,8 @@ class RoomVoice:
         if self.processing:
             return
         if self.identities and self.identities.sound.muted():
+            if self.channel:
+                self.identities.interrupt(self.channel, raw)
             self.mute(0.1)
             return
         if self.pending.full():
@@ -87,7 +91,15 @@ class RoomVoice:
                     await self.stream.voice("room-reset", self.key)
                     self.reset = False
                 if self.recording is None:
-                    result = await self.stream.voice("room-wake", self.key + block)
+                    from ..speakers.acoustics import speaking
+
+                    token = self.identities.dialog.token(self.channel) if self.channel else ""
+                    self.follow = token if token and speaking(block) else ""
+                    result = (
+                        {"awake": True}
+                        if self.follow
+                        else await self.stream.voice("room-wake", self.key + block)
+                    )
                     if not result.get("awake") or self.reset or time.monotonic() < self.paused:
                         continue
                     if self.identities:
@@ -97,8 +109,14 @@ class RoomVoice:
                         if time.monotonic() < self.stream.hub.next_wake:
                             continue
                         self.stream.hub.next_wake = time.monotonic() + 4
-                    self.recording, self.silence, self.heard = [], 0, False
-                    await self.stream.notice("Hey Jarvis erkannt. Kurze Frage stellen.")
+                    self.recording, self.silence, self.heard = (
+                        ([block] if self.follow else []),
+                        0,
+                        bool(self.follow),
+                    )
+                    await self.stream.notice(
+                        "Rückfrage gehört." if self.follow else "Hey Jarvis erkannt. Kurze Frage stellen."
+                    )
                     continue
                 self.recording.append(block)
                 volume = np.abs(np.frombuffer(block, dtype="<i2").astype(np.int32)).mean()
@@ -119,7 +137,11 @@ class RoomVoice:
                             self.processing = True
                             try:
                                 text = await self.identities.hear(
-                                    self.stream.grant.scope.sid, samples, self.serial, self.stream
+                                    self.stream.grant.scope.sid,
+                                    samples,
+                                    self.serial,
+                                    self.stream,
+                                    follow=self.follow,
                                 )
                             except UNAVAILABLE:
                                 text = ""
@@ -132,8 +154,11 @@ class RoomVoice:
                             continue
                         await self.stream.notice(text or "Keine freigegebene Frage erkannt.")
                         if text and "answer" in self.stream.flags:
-                            await self.stream.say(text[:160])
-                    self.mute()
+                            if self.channel:
+                                await self.stream.say(text[:380], reply=True)
+                            else:
+                                await self.stream.say(text[:160])
+                    self.mute(0.25 if self.channel else 1.5)
         finally:
             self.mute()
             try:
@@ -143,10 +168,17 @@ class RoomVoice:
                 pass  # The worker also evicts abandoned room keys.
 
 
-async def playback(stream, wav):
-    samples = pcm(wav)
+async def playback(stream, wav, *, reply=False):
+    samples = pcm(wav, 45 if reply else 20)
+    if reply:
+        stream.check("identify")
+        track = stream.hub.front.speakers.playback("cam/" + stream.grant.device, samples)
     for i in range(0, len(samples), PCM):
         stream.check()
-        stream.mute()
+        if reply:
+            if track.cancelled:
+                return
+        else:
+            stream.mute()
         await stream.backend.send_bytes(samples[i : i + PCM].ljust(PCM, b"\0"))
         await asyncio.sleep(0.08)

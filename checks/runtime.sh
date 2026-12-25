@@ -48,7 +48,7 @@ async def probe():
             assert res.status==200 and (await res.json())["model"]==MODEL
         async with http.post("http://voice:8090/speaker",data=bytes(96000),timeout=10) as res:
             assert res.status==400
-        print("JARVIS 4.1 · speaker models loaded and silence rejected")
+        print("JARVIS 4.2 · speaker models loaded and silence rejected")
 asyncio.run(probe())
 PYTHON
   dc exec -T web python - create < checks/owner_flow.py

@@ -1,6 +1,6 @@
 """Owner-managed, project-local voiceprints. No audio, words or names outside the vault."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import hashlib
 import hmac
 import json
@@ -14,6 +14,7 @@ from .. import authority, storage
 from .model import MODEL, DIM, unit
 
 ROLES = {"guest": 2, "family": 3, "admin": 4}
+RIGHTS = {"context": 2, "calendar": 3, "tasks": 3, "files": 3}
 ALPHABET = "Sonne Winter Garten Morgen Apfel Wasser Blume Himmel Tasche Feder Fenster Wolke Kaffee Regen Brille Sommer".split()
 MATCH = 0.56
 MARGIN = 0.10
@@ -25,6 +26,8 @@ CREATE TABLE IF NOT EXISTS profiles(
  UNIQUE(project,name));
 CREATE TABLE IF NOT EXISTS replay(id TEXT,digest TEXT PRIMARY KEY,expires INTEGER);
 CREATE TABLE IF NOT EXISTS protection(slot INTEGER PRIMARY KEY,secret BLOB NOT NULL);
+CREATE TABLE IF NOT EXISTS voice_rights(id TEXT PRIMARY KEY,rights TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS station(slot INTEGER PRIMARY KEY,grant_json TEXT NOT NULL);
 """
 
 
@@ -53,7 +56,20 @@ def details(data):
             or authority.level(n) > ROLES[role]
         ):
             raise ValueError()
-    return name, role, sources
+    rights = data.get("rights", {})
+    if not isinstance(rights, dict) or not rights.keys() <= sources.keys():
+        raise ValueError()
+    for source, choices in rights.items():
+        if (
+            not isinstance(choices, list)
+            or len(choices) > len(RIGHTS)
+            or any(
+                not isinstance(key, str) or key not in RIGHTS or sources[source] < RIGHTS[key]
+                for key in choices
+            )
+        ):
+            raise ValueError()
+    return name, role, sources, rights
 
 
 @dataclass(frozen=True)
@@ -63,6 +79,7 @@ class Person:
     role: str
     sources: dict
     reference: np.ndarray
+    rights: dict = field(default_factory=dict)
 
     def cap(self, source):
         return min(ROLES[self.role], authority.level(self.sources.get(source, 0)))
@@ -81,16 +98,25 @@ class Vault:
         self.protected = bool(self.db.execute("SELECT 1 FROM protection").fetchone())
 
     def profiles(self, p):
-        for i, name, role, sources, model, raw in self.db.execute(
-            "SELECT id,name,role,sources,model,reference FROM profiles WHERE project=? ORDER BY name", (p,)
+        for i, name, role, sources, model, raw, rights in self.db.execute(
+            """SELECT p.id,name,role,sources,model,reference,r.rights FROM profiles p
+               LEFT JOIN voice_rights r ON r.id=p.id WHERE p.project=? ORDER BY name""",
+            (p,),
         ):
             if model != MODEL or len(raw) != 3 * DIM * 4:
                 raise ValueError()
-            yield Person(i, name, role, json.loads(sources), np.frombuffer(raw, "<f4").reshape((3, DIM)))
+            yield Person(
+                i,
+                name,
+                role,
+                json.loads(sources),
+                np.frombuffer(raw, "<f4").reshape((3, DIM)),
+                json.loads(rights or "{}"),
+            )
 
     def enroll(self, p, details, rows):
         # Enrollment requires three independently prompted consistent samples.
-        name, role, sources = details
+        name, role, sources, *rights = details
         refs = np.stack([unit(x) for x in rows])
         if refs.shape != (3, DIM) or np.min(refs @ refs.T) < 0.42:
             raise ValueError()
@@ -108,6 +134,10 @@ class Vault:
                 "INSERT INTO profiles VALUES(?,?,?,?,?,?,?)",
                 (ident, p, name, role, json.dumps(sources), MODEL, refs.astype("<f4").tobytes()),
             )
+            self.db.execute(
+                "INSERT INTO voice_rights VALUES(?,?)", (ident, json.dumps(rights[0] if rights else {}))
+            )
+            self.db.execute("DELETE FROM station")
         self.protected = True
         return ident
 
@@ -116,14 +146,20 @@ class Vault:
             if fields is None:
                 cur = self.db.execute("DELETE FROM profiles WHERE project=? AND id=?", (p, ident))
                 self.db.execute("DELETE FROM replay WHERE id=?", (ident,))
+                self.db.execute("DELETE FROM voice_rights WHERE id=?", (ident,))
             else:
-                name, role, sources = fields
+                name, role, sources, *rights = fields
                 cur = self.db.execute(
                     "UPDATE profiles SET name=?,role=?,sources=? WHERE project=? AND id=?",
                     (name, role, json.dumps(sources), p, ident),
                 )
+                self.db.execute(
+                    "INSERT OR REPLACE INTO voice_rights VALUES(?,?)",
+                    (ident, json.dumps(rights[0] if rights else {})),
+                )
             if cur.rowcount != 1:
                 raise ValueError()
+            self.db.execute("DELETE FROM station")
 
     def erase(self, p):
         for person in list(self.profiles(p)):

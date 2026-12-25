@@ -3,6 +3,7 @@
 from collections import deque
 import time
 import numpy as np
+from .acoustics import Playback
 
 
 def signature(raw):
@@ -30,8 +31,31 @@ class Sound:
         self.epoch = 0
         self.recent = deque(maxlen=32)
         self.last = 0
+        self.playing = None
+
+    def begin(self, channel, samples):
+        track = Playback(channel, samples)
+        track.previous_until = self.until
+        self.output(track.duration)
+        self.playing = track
+        return track
+
+    def interrupt(self, channel, raw):
+        active = self.playing
+        if active and active.channel == channel and active.interrupt(raw):
+            self.playing = None
+            self.epoch += 1
+            self.until = max(active.previous_until, time.monotonic() + 0.65)
+            return active.track
+        return ""
+
+    def stop(self):
+        if self.playing:
+            self.playing.cancelled = True
+            self.playing = None
 
     def output(self, duration):
+        self.stop()
         # Half-duplex guard spans the actual output plus the room's echo tail.
         self.until = max(self.until, time.monotonic() + duration + 0.65)
         self.epoch += 1
@@ -59,5 +83,7 @@ class Sound:
         return True
 
     def expire(self):
+        if not self.muted():
+            self.playing = None
         while self.recent and time.monotonic() - self.recent[0][0] > 120:
             self.recent.popleft()

@@ -95,7 +95,7 @@ class Front:
             return await handler(request)
         if authorized(request, self.device) and request.path in {
                 "/api/chat", "/api/audio/wake", "/api/audio/stt", "/api/audio/tts",
-                "/api/audio/acquire", "/api/audio/release", "/api/voice-command", "/api/status"}:
+                "/api/audio/acquire", "/api/audio/release", "/api/audio/lease", "/api/voice-command", "/api/status"}:
             request[SID] = "device"
             return await handler(request)
         if request.host not in {f"127.0.0.1:{self.port}", f"localhost:{self.port}"}:
@@ -124,7 +124,7 @@ class Front:
         for k, s in list(self.sessions.items()):
             if k != "device" and (s["expiry"] < now or len(self.sessions) > 16):
                 self.rooms.revoke(sid=k)
-                self.speakers.lock(sid=k)
+                self.speakers.detach(k)
                 self.sessions.pop(k)
         self.sessions[sid] = self.new_session()
         resp = web.json_response({"ok": True})
@@ -184,6 +184,7 @@ class Front:
         data["voiceMode"]=self.speakers.state(req[SID])
         if req[SID]!="device":
             data["memory"]=self.mind.status(self.sessions[req[SID]])
+            data["voiceStations"]=bool(self.speakers.stations.config)
             data["speakerPanel"]=self.speakers.available and not self.sessions[req[SID]]["private"]
             data["speakerProject"]=self.sessions[req[SID]]["project"]
             data["speakerPending"]=len(self.speakers.pending) if self.speakers.owner==req[SID] else 0
@@ -457,6 +458,16 @@ class Front:
     async def audio(self, req):
         path = req.match_info["op"]
         sid, now = req[SID], time.monotonic()
+        if sid=="device" and req.headers.get("X-B1-Station")=="1" and not self.speakers.stations.config:
+            return fail(403,"Dauerbetrieb ist aus.")
+        if sid=="device" and self.speakers.stations.config and req.headers.get("X-B1-Audio")!=self.speakers.stations.device:
+            return fail(403,"ALSA-Freigabe prüfen.")
+        if path=="lease":
+            if (self.speakers.state(sid)!="verified" or req.headers.get("X-B1-Voice")!=self.speakers.serial):
+                return fail(403,"Freigabe abgelaufen.")
+            if sid=="device":
+                self.speakers.stations.device_alive()
+            return web.json_response({"ok":True})
         if path not in {"wake", "stt", "tts", "acquire", "release"}:
             raise web.HTTPNotFound()
         if path=="tts" and sid=="device" and self.speakers.state(sid)=="locked":
@@ -477,6 +488,9 @@ class Front:
                 return web.json_response({"ok": True})
         if path == "tts":
             content = spoken((await req.json())["text"]).encode()
+            lease=req.headers.get("X-B1-Voice")
+            if lease and (lease!=self.speakers.serial or self.speakers.state(sid)!="verified"):
+                return fail(403,"Sprachausgabe gesperrt.")
         else:
             content = await req.read()
             if path=="stt" and self.speakers.sound.overlaps(content):
@@ -486,10 +500,18 @@ class Front:
             if res.status != 200:
                 return fail(503, "Sprachdienst nicht verfügbar.")
             body=await res.read()
-            if path=="tts":
+            headers={}
+            if path=="tts" and lease:
+                from .cameras.speech import pcm
+                ctx=self.speakers.channel(sid,slot=req.headers.get("X-B1-Slot","0"))
+                if lease!=ctx.serial:
+                    return fail(403,"Sprachausgabe gesperrt.")
+                active=self.speakers.playback(ctx.channel,pcm(body,45))
+                headers["X-B1-Playback"]=active.track
+            elif path=="tts":
                 # Thorsten medium returns mono PCM 22.05 kHz. Block acoustic loopback.
                 self.speakers.sound.output(len(body)/44100)
-            return web.Response(body=body, content_type=res.content_type)
+            return web.Response(body=body, content_type=res.content_type, headers=headers)
 
     async def speaker(self,req):
         handler={"/api/speakers":self.speakers.control,"/api/voice-command":self.speakers.command,
