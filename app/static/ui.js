@@ -288,6 +288,7 @@ async function devices(){
 }
 function closeMic(){
   stopCue();
+  for(const slot of followEdges.keys())clearEdge(slot);
   voiceSerial=null;manualReply="";window.voiceUI?.closeInputs();
   epoch++;recording=manual=waking=false;queue=[];frames=[];
   if(stream){stream.getTracks().forEach(t=>t.stop());api("audio/release",{}).catch(()=>{});}
@@ -301,7 +302,16 @@ function combine(all){
 function micLevel(samples){
   return Math.sqrt(samples.reduce((k,n)=>k+n*n,0)/samples.length);
 }
-function afterWake(data,batch,pending){
+// One 80 ms block can straddle the start of a very short reply. Retain the
+// previous edge only during the same authenticated, uninterrupted reply window.
+const followEdges=new Map();
+function clearEdge(slot){
+  clearTimeout(followEdges.get(slot)?.timer);
+  followEdges.delete(slot);
+}
+function afterWake(data,batch,pending,slot="0"){
+  const previous=followEdges.get(slot);
+  clearEdge(slot);
   // Keep the 80 ms blocks that arrived during the request, never the wake word.
   // If the queue overflowed, discard the entire request instead of truncating it.
   if(pending.length>wakeBufferLimit()){
@@ -309,10 +319,18 @@ function afterWake(data,batch,pending){
     if(data.awake)$("alerts").textContent="Sprachdienst verzögert. Bitte den ganzen Satz wiederholen.";
     return null;
   }
-  if(!data.awake)return null;
+  if(!data.awake){
+    if(data.listeningForReply&&data.replyToken&&batch.length){
+      followEdges.set(slot,{token:data.replyToken,frame:batch.at(-1),at:performance.now(),
+        timer:setTimeout(()=>clearEdge(slot),400)});
+    }
+    return null;
+  }
   const n=Number.isInteger(data.tail)&&data.tail>0&&data.tail<batch.length?data.tail:0;
   const start=data.follow?batch:n?batch.slice(-n):[];
   const buffered=start.concat(pending.splice(0));
+  if(data.follow&&previous?.token===data.follow&&performance.now()-previous.at<400)
+    buffered.unshift(previous.frame);
   if(!data.follow&&wakeBufferLimit()>10){
     const first=buffered.findIndex(frame=>micLevel(frame)>460);
     return first<0?[]:buffered.slice(Math.max(0,first-2));
@@ -356,6 +374,7 @@ async function acknowledge(ticket,start,pending,headers,sink,current){
   }
 }
 function record(button,follow="",prefix=[]){
+  clearEdge("0");
   followToken=follow;
   if(button){epoch++;waking=false;}
   manual=button;recording=true;voiced=!!follow||prefix.some(s=>micLevel(s)>460);
@@ -379,7 +398,7 @@ async function finish(){
   }catch(e){error(e);}finally{sending=false;window.consoleUI.phase();}
 }
 async function frame(samples){
-  if(!stream||busy||sending||activeCue)return;
+  if(!stream||busy||sending||activeCue){clearEdge("0");return;}
   const mean=micLevel(samples);
   if(recording)window.lightRing.input(Math.min(mean/2600,1));
   if(recording){

@@ -1,5 +1,7 @@
 # JARVIS · Kurze Rückfragen, Websuche und Gerätefreigabe
 
+Die [Erweiterungen ab JARVIS 8.0](JARVIS-8.0.md) erklären die zusätzlichen Rechte pro Eingang, die lokale KI-Auswertung, das Mitnehmen eines Gesprächs und die optionale automatische Recherche. Die folgenden Beispiele gelten für die bisherigen Grundeinstellungen.
+
 ## Auf einer bestehenden B1-Installation aktualisieren
 
 Vor dem Update lokale Änderungen prüfen, einen laufenden ALSA-Listener beenden und den Tresorschlüssel getrennt sichern. Die Sprachprüfung benötigt die neue Version von Web **und** Voice. Für Raumterminals auch das Gateway aktualisieren. Der Imagebau kann auf Paketquellen zugreifen. Für getrennte Netze gelten die [Hinweise zur Offline-Übertragung](JARVIS-4.1.md#auf-b1-aktualisieren).
@@ -110,6 +112,8 @@ Im LFM3-Kurzchat erscheint die Route sofort und der Antworttext nach Abschluss d
 An den getrennten Recherchedienst geht nur der erkannte Suchbegriff. Der Anbieter erhält Suchtext und öffentliche IP-Adresse. Abgerufene Websites sehen die aufgerufenen Seiten und die IP-Adresse. Persönliche Informationen können trotz Filtern in einem diktierten Suchbegriff stehen. Bei vertraulichen Inhalten offline bleiben. Audio, Stimmprofil, Projektdateien und vorangegangene Dialoge werden dem Suchbegriff nicht automatisch hinzugefügt.
 
 B1 wählt aus den Fundstellen passende Sätze aus, ordnet sie Websites zu und vergleicht erkannte Preise, Versionen oder Verfügbarkeiten. Die Angaben sind ungeprüft. Verschiedene Preise können sich z. B. auf unterschiedliche Ausstattung beziehen. Im Browser erscheinen die HTTPS-Quellen mit Auszügen. Die Sprachausgabe nennt die Quellen und Ergebnisse. Die Nachfragen nach Quellen und Unterschieden verwenden die vorhandenen Fundstellen im kurzen Gesprächsfenster. Webtexte gelangen weder zur Befehlsausführung noch in den Modellverlauf. Bei einer nicht verfügbaren Suche meldet JARVIS das Problem.
+
+Wer die lokale KI-Auswahl freigibt, erlaubt einem eigenen Aufruf des lokalen Kurzchatmodells die Auswertung gefilterter Belegsätze. Dieser Aufruf erhält weder den privaten Gesprächsverlauf noch Werkzeuge. Für automatische Suchen gelten eigene Freigaben. Der Offlinebetrieb sperrt beide Arten von Netzabfragen.
 
 ## Raumterminal verbinden
 

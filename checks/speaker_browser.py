@@ -62,6 +62,63 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
             finally:
                 await browser.close()
 
+    async def test_jarvis8_permissions_and_local_measurements(self):
+        self.register()
+        async with async_playwright() as pw:
+            browser = await pw.chromium.launch(headless=True, executable_path=os.getenv("CHROMIUM"),
+                args=["--disable-dev-shm-usage","--disable-gpu","--mute-audio"])
+            try:
+                page = await browser.new_page(viewport={"width":390, "height":844})
+                errors = []
+                page.on("pageerror", lambda e: errors.append(str(e)))
+                page.set_default_timeout(10000)
+                await page.goto(str(self.site.make_url("/")))
+                await page.fill("#code", self.code)
+                await page.click("#login button")
+                await page.click("#voiceOpen")
+                await page.click("#voicePeople button:has-text('Bearbeiten')")
+                box = page.locator('#voiceChannels [data-channel="browser"]')
+                def option(key):
+                    return box.locator(f'[data-permission="{key}"]')
+                await box.locator("summary").click()
+                self.assertTrue(await option("autoWeb").is_disabled())
+                self.assertTrue(await option("handoff").is_disabled())
+                await option("context").check()
+                await option("research").check()
+                await box.locator("select").select_option("3")
+                self.assertTrue(await option("autoWeb").is_disabled())
+                await box.locator("select").select_option("4")
+                for key in ["autoWeb","extended","handoff","deep","summary","expression","offline1"]:
+                    await option(key).check()
+                await page.fill("#voiceCode", self.code)
+                await page.click("#voiceUpdate")
+                await page.wait_for_selector("#voicePeople:has-text('Automatische Websuche')")
+                person = next(self.h.vault.profiles(self.p))
+                self.assertIn("offline1", person.rights["browser"])
+                self.assertNotIn("autoWeb", person.rights.get("device",[]))
+                self.h.quality.add(self.p, 0, "empty")
+                await page.click("#voiceDiagnostics summary")
+                await page.click("#voiceMeasure")
+                await page.wait_for_selector("#voiceBreakdown:has-text('Keine finale Antwort')")
+                self.assertIn("0 / 1", await page.text_content("#voiceMetrics"))
+                self.assertTrue(await page.evaluate("()=>voicePanel.scrollWidth<=voicePanel.clientWidth+1"))
+                edges = await page.evaluate("""async ()=>{
+                  const wait={awake:false,listeningForReply:true,replyToken:"one"};
+                  const answer={awake:true,follow:"one"};
+                  afterWake(wait,[8,9],[],"1");
+                  const a=afterWake(answer,[10],[],"0");
+                  const b=afterWake(answer,[10],[11],"1");
+                  afterWake(wait,[12],[],"1");
+                  const c=afterWake({...answer,follow:"other"},[13],[],"1");
+                  afterWake(wait,[14],[],"1");
+                  await new Promise(resolve=>setTimeout(resolve,450));
+                  return [a,b,c,afterWake(answer,[15],[],"1")];
+                }""")
+                self.assertEqual(edges,[[10],[9,10,11],[13],[15]])
+                self.assertFalse(errors)
+            finally:
+                await browser.close()
+
     async def test_personality_editor_and_wake_phrase(self):
         async with async_playwright() as pw:
             browser = await pw.chromium.launch(

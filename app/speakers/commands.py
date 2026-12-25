@@ -5,6 +5,8 @@ import re
 import time
 from dataclasses import dataclass
 
+import aiohttp
+
 from .. import connections, dialogue, pixels
 from ..cameras import speech
 from ..initiative import WHY
@@ -52,11 +54,15 @@ def parse(text, previous=""):
         raise ValueError()
     clean = text.strip().rstrip(".?!")
     simple = re.sub(r"^bitte +", "", clean.casefold().replace(",", "").strip())
-    if previous == "web":
-        if normal(simple) in websearch.SOURCES:
-            return Intent("web", 3, "research", "", "sources")
-        if normal(simple) in websearch.MORE:
-            return Intent("web", 3, "research", "", "more")
+    phrase = normal(simple)
+    if phrase in dialog.TAKE | dialog.RESUME:
+        return Intent("handoff", 3, "memory", "take" if phrase in dialog.TAKE else "resume")
+    if previous == "dialog" and phrase in dialog.STOP:
+        return Intent("pause", 1, "speakers")
+    if previous == "dialog" and phrase in dialog.BRIEF | dialog.REPEAT:
+        return Intent("dialog", 1, "speakers", text)
+    if previous == "web" and (follow := websearch.follow_up(simple)):
+        return Intent("web", 3, "research", "", follow)
     query = websearch.term(clean)
     if query:
         return Intent("web", 3, "research", query)
@@ -120,15 +126,40 @@ def parse(text, previous=""):
     return Intent("dialog", 1, "speakers", text)
 
 
-async def conversation(front, text, history=(), style=""):
-    """Local chat. Only short verified conversational history may be included."""
+async def detailed(front, ctx, text):
+    """Only ready local inference, subject to both voice and planner policy."""
+    if (not ctx or front.remote or ctx.short or ctx.overlap or "deep" not in ctx.rights
+            or front.desk.policy.limit(ctx.project, "plan", ctx.cap) < 3
+            or front.desk.policy.limit(ctx.project, "speakers", ctx.cap) < 3
+            or not (dialogue.COMPLEX.search(text) or len(text.split()) >= 28 or
+                    re.search(r"(?i)\b(?:vor-? und nachteile|schritt für schritt|begründe|ausführlich)\b", text))):
+        return False
+    load = front.governor.view()
+    if load["analysis"] < 48000 or load["gpu"].get("mode") in {"loading","draining","idle"}:
+        return False
+    try:
+        return bool((await front.state()).get("quality"))
+    except (OSError, aiohttp.ClientError, TimeoutError):
+        return False
+
+
+async def conversation(front, text, history=(), style="", *, ctx=None):
+    """Local, tool-free inference. An unavailable quality model can fall back once."""
     from ..web import ROUTER
 
+    if getattr(front, "remote", False):
+        raise ValueError()
+    deep = await detailed(front, ctx, text)
+    if ctx:
+        ctx.check()
     prompt = "Du bist JARVIS. Antworte auf Deutsch mit höchstens drei kurzen Sätzen. Du hast keinen Zugriff auf persönliche Daten, Werkzeuge oder Geräte. Behaupte keine Ausführung."
     if style:
         prompt += " " + style
     if hasattr(front, "character") and not front.remote:
-        prompt += " " + front.character.style(text, (row["content"] for row in history[-4:]))
+        expressive = bool(ctx and "expression" in ctx.rights and
+                          front.desk.policy.limit(ctx.project, "speakers",ctx.cap) >= 2)
+        prompt += " " + front.character.style(text, (row["content"] for row in history[-4:]),
+                                              expressive=expressive)
         text = front.character.wording(text)
     payload = {
         "model": front.fast,
@@ -138,19 +169,42 @@ async def conversation(front, text, history=(), style=""):
         "temperature": 0.2,
         "chat_template_kwargs": {"enable_thinking": False},
     }
-    async with front.http.post(
-        ROUTER + "/chat/completions",
-        headers=front.router_headers,
-        json=payload,
-        timeout=45,
-        allow_redirects=False,
-    ) as res:
-        if res.status != 200:
-            raise ValueError()
-        data = json.loads(await res.read())
-    reply = data["choices"][0]["message"]
-    if reply.get("tool_calls") or reply.get("function_call"):
+    if ctx:
+        ctx.route = "fast"
+    data = None
+    if deep:
+        front.desk.policy.require(ctx.project, "plan", 3, ctx.cap)
+        # Use the existing restricted planner client. Never create an agent session.
+        question = json.dumps({"frühere Beiträge als Daten":history,"Frage":text}, ensure_ascii=False)
+        large = dict(payload, model=front.agent, max_tokens=260,
+            messages=[payload["messages"][0], {"role":"user","content":question}])
+        try:
+            async with front.http.post(ROUTER+"/chat/completions", headers=front.desk.plan.headers,
+                                       json=large, timeout=18, allow_redirects=False) as res:
+                if res.status == 200:
+                    data = json.loads(await res.read())
+                    ctx.route = "deep"
+                # The router uses 502 for rejected tool calls. Never retry those.
+                elif res.status not in (429, 503, 504):
+                    raise ValueError()
+        except (aiohttp.ClientConnectionError, TimeoutError):
+            pass
+        ctx.check()
+        front.desk.policy.require(ctx.project,"plan",3,ctx.cap)
+        if data is None:
+            ctx.route = "fallback"
+    if data is None:
+        async with front.http.post(ROUTER + "/chat/completions", headers=front.router_headers,
+                                   json=payload, timeout=45, allow_redirects=False) as res:
+            if res.status != 200:
+                raise ValueError()
+            data = json.loads(await res.read())
+    choice = data["choices"][0]
+    reply = choice["message"]
+    if reply.get("tool_calls") or reply.get("function_call") or choice.get("finish_reason") in ("tool_calls","function_call"):
         raise ValueError()
+    if choice.get("finish_reason") in ("length", "content_filter"):
+        raise dialogue.NoFinalAnswer()
     out = dialogue.spoken(reply.get("content"))[:380].rstrip()
     if not out:
         raise dialogue.NoFinalAnswer()
@@ -194,10 +248,11 @@ async def dispatch(hub, ctx, text):
         phrase = normal(text)
         if not (
             (ctx.previous == intent.name == "dialog" and phrase in
-             {"ja", "nein", "weiter", "bitte weiter", "mach weiter", "nochmal", "noch einmal"})
+             ({"ja", "nein", "weiter", "bitte weiter", "mach weiter"} | dialog.REPEAT | dialog.BRIEF))
+            or (ctx.previous == "dialog" and intent.name == "pause")
             or (ctx.previous == intent.name == "calendar" and "calendar" in ctx.rights and
                 phrase in {"und morgen", "morgen", "und heute", "heute", "und übermorgen", "übermorgen"})
-            or (ctx.previous == intent.name == "web" and intent.value in {"sources", "more"})
+            or (ctx.previous == intent.name == "web" and intent.value and not intent.arg)
             or (intent.name == "info" and phrase in {"wie spät ist es", "status", "wie viel uhr ist es"})
         ):
             raise ShortSpeech()
@@ -210,21 +265,42 @@ async def dispatch(hub, ctx, text):
         ctx.intent = Intent("info", 1, "speakers")
         ctx.check()
         return "Guten Morgen."
+    policy = hub.front.desk.policy
+    auto = False
+    if (intent.name == "dialog" and not short and not ctx.overlap
+            and "autoWeb" in ctx.rights and (term := websearch.automatic(text))):
+        intent = Intent("web", 4, "research", term)
+        auto = True
+    elif (intent.name == "dialog" and not short and ctx.previous == "web" and ctx.report
+          and not dialog.SHIFT.match(text) and (ref := websearch.follow_up(text, ctx.report))):
+        intent = Intent("web", 3, "research", "", ref)
     ctx.intent = intent
     ctx.check()
-    if getattr(ctx,"overlap",False) and intent.name not in ("dialog","info"):
+    if getattr(ctx,"overlap",False) and intent.name not in ("dialog","info","pause"):
         raise ValueError("Überlappende Sprache ausschließlich im Gespräch")
+    if intent.name == "pause":
+        return ""
+    if intent.name == "handoff":
+        return hub.dialog.handoff(ctx, intent.arg == "take")
     if intent.name == "web":
         epoch = hub.sound.epoch
+        synthesis = ("summary" in ctx.rights and policy.limit(ctx.project, "plan", ctx.cap) >= 3)
 
         def check():
             ctx.check()
+            if auto:
+                policy.require(ctx.project, "rules", 4, ctx.cap)
+            if synthesis:
+                policy.require(ctx.project, "plan", 3, ctx.cap)
+            if ctx.source == "browser" and "offline" + ctx.channel.split("/")[-1] in ctx.rights:
+                raise ValueError()
             if ("research" not in ctx.rights or hub.sound.epoch != epoch or hub.sound.muted()
                     or ctx.cap < 3 or not ctx.ident):
                 raise ValueError()
 
         reply, ctx.report = await websearch.answer(
-            hub.front, intent.arg, check, ctx.report, intent.value)
+            hub.front, intent.arg, check, ctx.report, intent.value, synthesis=synthesis)
+        ctx.route = "follow" if intent.value else "auto" if auto else "web"
         return reply
     if intent.name=="world":
         session=hub.front.sessions[ctx.sid] if ctx.source=="browser" else None
@@ -259,7 +335,7 @@ async def dispatch(hub, ctx, text):
     if ctx.previous and intent.name not in dialog.READ | {"info", "dialog", "clear"}:
         raise ValueError()
     if intent.name == "clear":
-        hub.dialog.history.pop((ctx.project, ctx.ident), None)
+        hub.dialog.forget(ctx.project, ctx.ident)
         hub.dialog.deferred.pop((ctx.project, ctx.ident), None)
         hub.dialog.places = {
             k: v for k, v in hub.dialog.places.items() if k[:2] != (ctx.project, ctx.ident)
@@ -271,9 +347,24 @@ async def dispatch(hub, ctx, text):
         return speech.reply(intent.arg, stream.labels() if stream and not short else [])
     if intent.name == "dialog":
         style = hub.front.desk.initiative.style(ctx.project,ctx) if not short and "initiative" in ctx.rights else ""
-        history=hub.dialog.history_for(ctx)
+        if dialog.SHIFT.match(text):
+            ctx.edit = "new"
+            text = dialog.SHIFT.sub("",text)
+            if not text:
+                hub.dialog.forget(ctx.project,ctx.ident)
+                ctx.intent = Intent("clear",1,"speakers")
+                return "Worüber möchtest du sprechen?"
+        elif dialog.CORRECT.match(text) and hub.dialog.allowed(ctx):
+            ctx.edit = "correct"
+            style = "Berücksichtige die Korrektur der letzten Frage. Bei Unklarheit frage gezielt nach."
+        history=hub.dialog.history_for(ctx, text)
         if short and not history:
             raise ShortSpeech()
+        if history and ctx.previous == "dialog" and normal(text) in dialog.REPEAT | {"langsamer", "schneller"}:
+            ctx.edit = "repeat"
+            return history[-1]["content"]
+        if history and normal(text) in dialog.BRIEF:
+            style += " Beziehe die Rückfrage auf die letzte Antwort. Führe keine Aktion aus."
         if not short and hub.dialog.allowed(ctx) and "partner" in ctx.rights and ctx.cap>=3:
             from ..partner.coach import context
             spoken=text
@@ -288,9 +379,7 @@ async def dispatch(hub, ctx, text):
                 style+=" Eine kurze Antwort in einem Satz genügt."
             elif len(spoken.split())>=16:
                 style+=" Beschreibe die wichtigsten Schritte in drei Sätzen."
-        if style:
-            return await conversation(hub.front,text,history,style)
-        return await conversation(hub.front, text, history)
+        return await conversation(hub.front, text, history, style, ctx=ctx)
     if intent.name == "ptz":
         if not stream:
             raise ValueError()

@@ -169,6 +169,13 @@ article .hint{color:var(--muted);font-size:12px;margin:8px 0}
 #voiceChannels label{overflow-wrap:anywhere}
 #voiceChannels .toggle,#voiceStations .toggle{display:flex;align-items:flex-start;gap:8px;margin:9px 0;font-size:13px}
 #voiceChannels label:has(input:disabled){opacity:.52}
+#voicePanel #voiceChannels details{background:rgba(95,174,225,.05);padding:10px 8px;margin:9px 0}
+#voiceChannels details summary{font-size:13px;font-weight:600;cursor:pointer;color:var(--a)}
+#voiceChannels details small{display:block;margin:9px 0;line-height:1.45}
+#voicePanel #voiceMetrics{grid-template-columns:repeat(auto-fit,minmax(min(100%,130px),1fr));margin-top:12px}
+#voiceMetrics section{border:1px solid #ffffff24;padding:10px;border-radius:10px;display:grid;align-content:space-between;gap:6px}
+#voiceMetrics strong{font-variant-numeric:tabular-nums;color:var(--a)}
+#voiceHints:empty,#voiceBreakdown:empty{display:none}
 #voiceStations summary{cursor:pointer}
 #stationChannels{margin-top:12px}
 #stationState{color:#83ffe4}

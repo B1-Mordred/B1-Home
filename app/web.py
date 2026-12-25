@@ -642,7 +642,11 @@ class Front:
                 return fail(403,"Aufnahme überschneidet sich mit der Tonausgabe.")
         wake_before = self.character.data["wake"]
         lease_before = self.mic
-        async with self.http.post(VOICE + "/" + path, headers=self.voice_headers, data=content,
+        headers = self.voice_headers
+        if path == "tts" and lease:
+            channel = self.speakers.channel(sid, slot=req.headers.get("X-B1-Slot", "0")).channel
+            headers = self.speakers.speech_headers(channel, content.decode())
+        async with self.http.post(VOICE + "/" + path, headers=headers, data=content,
                                   allow_redirects=False, timeout=60) as res:
             if res.status != 200:
                 return fail(503, "Sprachdienst nicht verfügbar.")

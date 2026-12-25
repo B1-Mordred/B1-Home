@@ -1,6 +1,7 @@
 """Identity, permissions and revocation for all microphone transports."""
 
 import asyncio
+import json
 import re
 import secrets
 import time
@@ -11,7 +12,7 @@ from contextlib import suppress
 import aiohttp
 from aiohttp import web
 
-from .. import authority, storage
+from .. import authority, character, storage
 from ..common import fail
 from ..dialogue import NoFinalAnswer
 from ..cameras import speech
@@ -19,6 +20,7 @@ from . import acoustics, commands, dialog, profiles, rooms
 from .cues import Cues
 from .model import FOLLOW_FRAMES, PUBLIC_FRAMES, ShortSpeech, unit
 from .sound import Sound
+from .quality import Quality
 from .stations import STATION, Stations
 
 UNAVAILABLE = (ValueError, TypeError, KeyError, IndexError, OSError, aiohttp.ClientError, *storage.ERRORS)
@@ -48,6 +50,8 @@ class Access:
     short: bool = False
     evidence: tuple = ()
     report: object = None
+    edit: str = ""
+    route: str = "local"
 
     def check(self):
         h = self.hub
@@ -77,6 +81,8 @@ class Speakers:
         self.cues = Cues(self)
         self.prefix = None
         self.dialog = dialog.Dialogue()
+        self.quality = Quality()
+        self.delivery = {}
         self.selection = acoustics.Selection()
         self.pending = {}
         self.jobs = set()
@@ -126,6 +132,7 @@ class Speakers:
         self.wakes = {k: v for k, v in self.wakes.items() if v[1] > now}
         self.last_words = {k: v for k, v in self.last_words.items() if now - v < 6}
         if self.prefix and self.prefix[0]<=now:self.prefix=None
+        self.delivery = {k:v for k,v in self.delivery.items() if v[0] > now}
         self.sound.expire()
         self.dialog.expire()
         self.stations.expire(now)
@@ -167,6 +174,7 @@ class Speakers:
         if not match(self.owner, self.project):
             return
         self.stations.stop(keep=shutdown)
+        self.delivery.clear()
         self.front.rooms.pairing.forget()
         self.dialog.reset()
         self.selection.reset()
@@ -228,6 +236,22 @@ class Speakers:
             if r.status != 200:
                 raise ValueError()
             return await r.json()
+
+    def prepare_delivery(self, ctx, text, answer):
+        self.delivery.pop(ctx.channel, None)
+        if ("expression" not in ctx.rights or ctx.intent.name != "dialog" or
+                self.front.desk.policy.limit(ctx.project, "speakers", ctx.cap) < 2):
+            return
+        settings = self.front.character.data
+        data = character.delivery(settings, text, answer)
+        self.delivery[ctx.channel] = (time.monotonic()+20, hash(answer), settings, json.dumps(data))
+
+    def speech_headers(self, channel, answer):
+        hint = self.delivery.pop(channel, None)
+        if (hint and hint[0] > time.monotonic() and hint[1] == hash(answer)
+                and hint[2] is self.front.character.data):
+            return {**self.front.voice_headers, character.HEADER: hint[3]}
+        return self.front.voice_headers
 
     def local(self, sid):
         s = self.front.sessions[sid]
@@ -296,6 +320,7 @@ class Speakers:
                 raise ValueError()
             return dict(
                 profiles=rows,
+                quality=self.quality.report(p),
                 mode=self.state(sid),
                 pending=previews,
                 sources=sources,
@@ -528,8 +553,10 @@ class Speakers:
         if self.busy or self.enrollment or self.sound.muted():
             return ""
         if follow and self.dialog.token(ctx.channel) != follow:
+            self.quality.add(ctx.project, now, "lost", follow=True)
             return ""
         if len(raw) < (FOLLOW_FRAMES if follow else PUBLIC_FRAMES) * 640:
+            self.quality.add(ctx.project, now, "short", follow=follow)
             raise ShortSpeech()
         before = self.sound.epoch
         if not await self.selection.enter(ctx.channel, raw):
@@ -548,6 +575,7 @@ class Speakers:
         self.jobs.add(task)
         self.busy = True
         started=time.monotonic()
+        outcome = "identity"
         voice_ok=False
         prefix,self.prefix=self.prefix,None
         try:
@@ -571,6 +599,7 @@ class Speakers:
                         raise
                     answer = await self.public_reply(ctx, raw, sound_epoch)
                     voice_ok = bool(answer)
+                    outcome = "answered" if answer else "short"
                     return answer
             ctx.check()
             if ctx.short:
@@ -602,6 +631,7 @@ class Speakers:
                 combined=self.vault.identify(ctx.project,await self.worker("speaker",clip))
                 ctx.check()
                 if not combined or combined.ident!=ctx.ident:return ""
+            outcome = "transcript" if person else "identity"
             result = await self.worker("stt", clip)
             ctx.check()
             if sound_epoch != self.sound.epoch or self.sound.muted():
@@ -616,31 +646,44 @@ class Speakers:
             # Independent of the microphone, timestamp, gain, punctuation or selected profile.
             key = hash(profiles.normal(text))
             if key in self.last_words:
+                outcome = "replay"
                 return ""
             self.last_words[key] = time.monotonic()
             if not person:
                 public = profiles.normal(text)
                 if public in PUBLIC_QUESTIONS:
+                    outcome = "answered"
                     return speech.reply(public, [])
                 return ""
             if not self.vault.fresh(person.ident, raw):
+                outcome = "replay"
                 return ""
+            outcome = "denied"
             effective = self.front.desk.policy.limit(ctx.project, "speakers", ctx.cap)
             if effective < 1:
                 return ""
             voice_ok=True
             if not ctx.overlap and not ctx.short and await self.front.rooms.pairing.verify(ctx, text):
+                outcome = "answered"
                 return "Probe bestätigt. Bitte am B1 weiter."
             if sound_epoch != self.sound.epoch or self.sound.muted():
                 return ""
             response = await commands.dispatch(self, ctx, text)
             if ctx.intent.name=="mission" and ctx.intent.arg=="panic":
+                outcome = "pause"
                 return ""
             ctx.check()
+            if sound_epoch != self.sound.epoch or self.sound.muted():
+                outcome = "cancelled"
+                return ""
             if ui is not None and ctx.nav:ui["view"]=ctx.nav
+            if ui is not None and ctx.intent.name == "pause":
+                ui["paused"] = True
+            if ui is not None and ctx.route in {"deep", "fallback", "auto"}:
+                ui["voiceRoute"] = ctx.route
             if ui is not None and ctx.intent.name == "web" and ctx.report:
                 ui["sources"] = ctx.report["sources"]
-            if not ctx.short and ctx.intent.name in ("info", "dialog"):
+            if not ctx.short and not ctx.edit and ctx.intent.name in ("info", "dialog"):
                 with suppress(ValueError):
                     extra = rooms.hint(ctx)
                     if not extra:
@@ -649,7 +692,8 @@ class Speakers:
                         response = response[:320].rstrip() + extra
             # The same public response goes to the client and the permitted short history.
             self.dialog.finish(ctx, text, response)
-            if ctx.intent.name not in ("dialog", "info", "clear", "web"):
+            self.prepare_delivery(ctx, text, response)
+            if ctx.intent.name not in ("dialog", "info", "clear", "web", "handoff", "pause"):
                 self.front.desk.schedule.log(
                     ctx.project,
                     "Sprachbefehl",
@@ -670,8 +714,25 @@ class Speakers:
                         "world":"Arbeitsplatz abgerufen",
                     }[ctx.intent.name],
                 )
+            outcome = "answered" if response else "pause"
             return response
+        except NoFinalAnswer:
+            outcome = "empty"
+            raise
+        except ShortSpeech:
+            outcome = "short"
+            raise
+        except asyncio.CancelledError:
+            outcome = "cancelled"
+            raise
+        except TimeoutError:
+            outcome = "timeout"
+            raise
+        except (aiohttp.ClientError, OSError, KeyError, TypeError, IndexError):
+            outcome = "failed"
+            raise
         finally:
+            self.quality.add(ctx.project, started, outcome, ctx.route, follow)
             if follow and self.dialog.token(ctx.channel) == follow:
                 self.dialog.windows.pop(ctx.channel, None)
             self.busy = False

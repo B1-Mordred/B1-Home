@@ -313,6 +313,7 @@ class Stream:
             self.hub.pairing.forget(self)
             self.scene.clear()
             dialog = self.hub.front.speakers.dialog
+            dialog.disconnect("cam/" + self.grant.device)
             dialog.deferred = {
                 k: v for k, v in dialog.deferred.items() if self.scene.key not in (v["from"], v["to"])
             }
@@ -333,8 +334,10 @@ class Stream:
         if not cleanup:
             self.check("talk" if op == "tts" else "wake")
         front = self.hub.front
+        headers = (front.speakers.speech_headers("cam/" + self.grant.device, data.decode())
+                   if op == "tts" else front.voice_headers)
         async with front.http.post(
-            VOICE + "/" + op, headers=front.voice_headers, data=data, timeout=20, allow_redirects=False
+            VOICE + "/" + op, headers=headers, data=data, timeout=20, allow_redirects=False
         ) as res:
             if res.status != 200:
                 raise ValueError()

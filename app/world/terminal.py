@@ -210,6 +210,9 @@ class Displays:
         return view, feed
 
     def release_wake(self, r):
+        sessions = getattr(getattr(self.w.d.front, "speakers", None), "dialog", None)
+        if sessions:
+            sessions.disconnect("term/" + r["name"] + "/" + r["identity"])
         key = r.pop("wake_key", None)
         r.pop("wake_epoch", None)
         if key:
@@ -222,7 +225,7 @@ class Displays:
         return bool(r["talk"] and hub and hub.project == p and hub.valid() and not hub.enrollment
                     and source in hub.sources and self.w.level(p, "speakers", "terminals") >= 3
                     and any(person.cap(source) >= 3 and
-                            ({"world", "research"} & set(person.rights.get(source, ())))
+                            ({"world", "research", "handoff"} & set(person.rights.get(source, ())))
                             for person in hub.vault.profiles(p)))
 
     async def wake(self, r, clip, *, output=False):
@@ -274,7 +277,7 @@ class Displays:
     async def speak(self, r, clip, *, output=True):
         from ..life import rooms
         from ..web import VOICE
-        from ..speakers import websearch
+        from ..speakers import terminal
 
         p = r["p"]
         self.w.require(p, 3, "speakers", "terminals")
@@ -312,6 +315,7 @@ class Displays:
         if not 32000 <= len(raw) <= 320000 or len(raw) % 2 or not hub.sound.claim(raw):
             raise ValueError()
         before = hub.sound.epoch
+        outcome, route = "identity", "room"
         hub.busy = True
         try:
             self.w.d.front.governor.voice()
@@ -321,12 +325,14 @@ class Displays:
             if (
                 not person
                 or person.cap(source) < 3
-                or not {"world", "research"}.intersection(person.rights.get(source, ()))
+                or not {"world", "research", "handoff"}.intersection(person.rights.get(source, ()))
                 or not hub.vault.fresh(person.ident, raw)
             ):
                 raise ValueError()
-            text = (await hub.worker("stt", raw))["text"]
+            outcome = "transcript"
+            text = (await hub.worker("stt", raw))["text"].strip()
             phrase = normal(text)
+            outcome = "denied"
             check()
             if before != hub.sound.epoch or hash(phrase) in hub.last_words:
                 raise ValueError()
@@ -337,26 +343,29 @@ class Displays:
             }
             if feed and phrase in ("raumstatus", "messwerte", "wie ist das raumklima"):
                 allowed[phrase] = rooms.spoken(self.feed(r))
-            query = websearch.term(text)
             rights = person.rights[source]
             report = None
-            if query:
-                def web_check():
-                    check()
-                    self.w.require(p, 3, "research")
-                    if "research" not in rights or before != hub.sound.epoch:
-                        raise ValueError()
-                reply, report = await websearch.answer(hub.front, query, web_check)
-            else:
+            headers = hub.front.voice_headers if output else None
+            if phrase in allowed:
                 if "world" not in rights:
                     raise ValueError()
                 reply = allowed[phrase][:340]
+            else:
+                reply, report, ctx = await terminal.answer(self.w, hub, r, person, text, check, before)
+                route = ctx.route
+                if output and ctx.intent and ctx.intent.name == "dialog":
+                    headers = hub.speech_headers(ctx.channel, reply)
+            check()
+            if before != hub.sound.epoch:
+                raise ValueError()
             hub.last_words[hash(phrase)] = time.monotonic()
             if not output:
+                outcome = "answered"
                 return dict(text=reply, sources=report["sources"] if report else [])
+            outcome = "failed"
             async with hub.front.http.post(
                 VOICE + "/tts",
-                headers=hub.front.voice_headers,
+                headers=headers,
                 data=reply.encode(),
                 timeout=30,
                 allow_redirects=False,
@@ -368,9 +377,16 @@ class Displays:
             if before != hub.sound.epoch or not 44 < len(data) < 2000000:
                 raise ValueError()
             hub.sound.output(len(data) / 44100 + 1)
+            if report and hasattr(hub, "dialog"):
+                item = hub.dialog.room_reports.get(ctx.channel)
+                if item and item[3] is report:
+                    hub.dialog.room_reports[ctx.channel] = (hub.sound.until + 12, *item[1:])
+            outcome = "answered"
             return dict(text=reply, audio=base64.b64encode(data).decode(),
                         sources=report["sources"] if report else [])
         finally:
+            if hasattr(hub, "quality"):
+                hub.quality.add(p, now, outcome, route, route == "follow")
             hub.busy = False
 
     async def exchange(self, op, bearer, data):
@@ -417,6 +433,7 @@ class Displays:
         if op == "poll":
             c.fields(data, ())
             if now - r["last"] > 12:
+                self.release_wake(r)
                 r.pop("feed", None)
                 if self.focus.get(p, {}).get("name") == r["name"]:
                     self.focus.pop(p, None)

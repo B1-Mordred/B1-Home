@@ -2,7 +2,7 @@
 <html lang="de">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>JARVIS 7.5 · B1 Home</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/partner.css">
+  <title>JARVIS 8.0 · B1 Home</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/partner.css">
   <link rel="stylesheet" href="/console.css"><link rel="stylesheet" href="/nodes.css"><link rel="stylesheet" href="/vacuum.css"><link rel="stylesheet" href="/world.css"><link rel="stylesheet" href="/life.css">
   <script defer src="/initiative.js"></script><script defer src="/delegation.js"></script>
   <script defer src="/ui.js"></script><script defer src="/character.js"></script><script defer src="/ring.js"></script><script defer src="/console.js"></script><script defer src="/dimensions.js"></script>
@@ -151,7 +151,7 @@
   </section>
   <section id="life" hidden>
     <div class="lifeTop">
-      <div><small>JARVIS 7.5</small><output id="lifeStatus" role="status"></output></div>
+      <div><small>JARVIS 8.0</small><output id="lifeStatus" role="status"></output></div>
       <button id="lifeRefresh">Status prüfen</button><button id="lifeStop">Assistenz stoppen</button>
     </div>
     <div id="lifeBody" hidden>
@@ -217,7 +217,7 @@
   </section>
   <section id="world" hidden>
     <div class="worldHead">
-      <div><small>B1 &nbsp; / &nbsp; JARVIS 7.5</small><h3 id="worldTitle">Arbeitsplatz</h3></div>
+      <div><small>B1 &nbsp; / &nbsp; JARVIS 8.0</small><h3 id="worldTitle">Arbeitsplatz</h3></div>
       <output id="worldStatus"></output>
       <button id="worldHalt">Arbeitsplatz stoppen</button>
     </div>
@@ -1383,6 +1383,14 @@
     <button id="voiceStop">Sofort sperren</button><button id="voiceClose">Schließen</button></div>
   <p id="voiceState" role="status"></p><p id="voiceNotice" role="alert"></p>
   <section id="voiceRequests"></section>
+  <details id="voiceDiagnostics">
+    <summary>Dialogqualität · JARVIS 8.0</summary>
+    <small>Letzte 120 Versuche im Arbeitsspeicher dieses Projekts. Zeiten von der Stimmprüfung bis zum Antworttext. Ohne Aufnahmen, Inhalte oder Namen.</small>
+    <div class="capgrid" id="voiceMetrics"></div>
+    <p id="voiceBreakdown"></p>
+    <p id="voiceHints" role="status"></p>
+    <button id="voiceMeasure">Messwerte aktualisieren</button>
+  </details>
   <section class="card" id="voiceOwner">
     <label>Lokaler Anmeldecode<input id="voiceCode" type="password" maxlength="128" autocomplete="off"></label>
     <small>Den Code am B1 eintippen. Jede Freigabe und jede Änderung benötigt ihn erneut.</small>
@@ -1405,7 +1413,8 @@
       <label>Name oder Kürzel<input id="voiceName" maxlength="36" autocomplete="off"></label>
       <label>Rolle<select id="voiceRole"><option value="guest">Gast · bis 2</option><option value="family">Familie · bis 3</option><option value="admin">Administrator · bis 4</option></select></label>
     </div>
-    <p>„Gespräch und Rückfragen“ merkt sich drei Frage-Antwort-Paare bis zu drei Minuten im Arbeitsspeicher. Nach der Antwort hört dieser Eingang zwölf Sekunden auf Rückfragen derselben Stimme. Kalender, Aufgaben und Projektwissen können im Raum mitgehört werden. Nur in passenden Räumen freigeben.</p>
+    <p>„Gespräch und Rückfragen“ behält drei Antworten für drei Minuten im Arbeitsspeicher. Der längere Verlauf erlaubt zwölf Antworten für zehn Minuten. „Gespräch mitnehmen“ und „Gespräch hier fortsetzen“ benötigen beide Freigaben und dieselbe Stimme. Bei einem Raumterminal ist jede Frage erneut vollständig zu sprechen.</p>
+    <p>Nur in passenden Räumen freigeben. Automatische Websuche übermittelt auch ohne Suchbefehl öffentliche Suchbegriffe. Dafür müssen Sprache, Recherche und Regeln auf Stufe 4 stehen. Kalender, Aufgaben und Projektwissen können im Raum mitgehört werden.</p>
     <div class="capgrid" id="voiceChannels"></div>
     <small>Raumauskünfte brauchen eine Freigabe am fragenden Eingang und an der betreffenden Kamera. „Gesicht zusätzlich prüfen“ sperrt Befehle dieses Profils am Eingang, bis du unter Projekte → Räume die Referenz eingerichtet hast. Beim Entfernen des letzten Gesichtshäkchens wird die Referenz gelöscht.</small>
     <small>0 sperrt den Eingang. 1 erlaubt Fragen, 2 Timer, 3 Aufgabenentwürfe, 4 zusätzlich Lichtentwürfe und manuelle PTZ-Impulse im selben Raum. Projekt- und Werkzeuggrenzen gelten weiter.</small>

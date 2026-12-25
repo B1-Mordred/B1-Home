@@ -13,7 +13,33 @@ from .model import unit
 
 WINDOW = 12
 HISTORY = 180
+LONG_HISTORY = 600
+TRANSFER = 60
 READ = {"calendar", "tasks", "files"}
+TAKE = {"gespräch mitnehmen", "gespräch übergeben", "nimm das gespräch mit"}
+RESUME = {"gespräch hier fortsetzen", "gespräch fortsetzen", "setze das gespräch hier fort"}
+REPEAT = {"wiederhole das", "noch einmal", "nochmal", "wiederholen", "bitte wiederholen"}
+BRIEF = {"warum", "wieso", "weshalb", "genauer", "kürzer", "kurz bitte", "ein beispiel",
+         "wie genau", "etwas ausführlicher", "und dann", "auf deutsch", "langsamer", "schneller"}
+STOP = {"stopp", "stop", "pause", "genug", "danke das reicht", "lass gut sein"}
+SHIFT = re.compile(r"^(?:anderes thema|neues thema|themenwechsel)\b[\s,:.!-]*", re.I)
+CORRECT = re.compile(r"^(?:korrektur|(?:nein[,\s]+)?ich meinte|ich meine eigentlich)\b[\s,:.!-]*", re.I)
+
+
+def select(turns, text):
+    """Keep recent pairs and relevant earlier mentions, always in chronological order."""
+    focus = {w for w in normal(text).split() if len(w) >= 4 or w.isdecimal()}
+    focus.difference_update({"bitte", "noch", "einmal", "welche", "erkläre", "über", "dazu", "hatte"})
+    def weight(i):
+        words = set(normal(" ".join(turns[i])).split())
+        return (i >= len(turns)-2, len(words & focus), i)
+    chosen, left = [], 4800
+    for i in sorted(range(len(turns)), key=weight, reverse=True):
+        size = len(" ".join(turns[i]).encode()) + 64
+        if size <= left:
+            left -= size
+            chosen.append(i)
+    return [turns[i] for i in sorted(chosen)]
 
 
 @dataclass
@@ -33,12 +59,16 @@ class Dialogue:
     def __init__(self):
         self.windows = {}
         self.history = {}
+        self.transfers = {}
+        self.room_reports = {}
         self.deferred = {}
         self.places = {}
 
     def reset(self):
         self.windows.clear()
         self.history.clear()
+        self.transfers.clear()
+        self.room_reports.clear()
         self.deferred.clear()
         self.places.clear()
 
@@ -46,6 +76,8 @@ class Dialogue:
         now = time.monotonic()
         self.windows = {k: v for k, v in self.windows.items() if v.until > now}
         self.history = {k: v for k, v in self.history.items() if v[0] > now}
+        self.transfers = {k:v for k,v in self.transfers.items() if v[0] > now and v[1] in self.history}
+        self.room_reports = {k:v for k,v in self.room_reports.items() if v[0] > now}
         self.deferred = {k: v for k, v in self.deferred.items() if v["until"] > now}
         self.places = {k: v for k, v in self.places.items() if v[0] > now}
 
@@ -57,14 +89,76 @@ class Dialogue:
             and ctx.hub.front.desk.policy.limit(ctx.project, "memory", ctx.cap) >= 2
         )
 
-    def history_for(self, ctx):
+    @staticmethod
+    def advanced(ctx, permission):
+        return (permission in ctx.rights and Dialogue.allowed(ctx) and
+                all(ctx.hub.front.desk.policy.limit(ctx.project, k, ctx.cap) >= 3 for k in ("memory", "speakers")))
+
+    @staticmethod
+    def key(ctx):
+        # Preserve the shared three-turn B1 desktop/ALSA context of existing profiles.
+        pair = (ctx.project, ctx.ident)
+        if (ctx.source in {"browser", "device"} and ctx.channel in {"browser/0", "device"}
+                and not {"extended", "handoff"}.intersection(ctx.rights)):
+            return pair
+        return (*pair, ctx.channel)
+
+    def forget(self, project, ident):
+        key = (project, ident)
+        self.transfers.pop(key, None)
+        self.room_reports = {k:v for k,v in self.room_reports.items() if v[1] != ident}
+        self.history = {k:v for k,v in self.history.items() if k[:2] != key}
+        self.windows = {k:v for k,v in self.windows.items() if v.speaker != ident}
+
+    def disconnect(self, channel):
+        self.windows.pop(channel, None)
+        self.room_reports.pop(channel, None)
+        self.history = {k:v for k,v in self.history.items() if k[2:] != (channel,)}
         self.expire()
-        if not self.allowed(ctx):
+
+    def handoff(self, ctx, take):
+        """One short-lived pointer to ordinary chat, never tokens, tools, reports or audio."""
+        self.expire()
+        ctx.check()
+        if (not self.advanced(ctx, "handoff") or not ctx.ident or ctx.short or ctx.overlap
+                or (ctx.stream and ("link" not in ctx.stream.flags or not ctx.stream.scene.single_person()))):
+            raise ValueError()
+        who = (ctx.project, ctx.ident)
+        key = self.key(ctx)
+        now = time.monotonic()
+        if take:
+            if key not in self.history:
+                return "Hier gibt es kein Gespräch zum Mitnehmen."
+            self.transfers[who] = (now + TRANSFER, key, ctx.source, ctx.serial)
+            return "Sag am anderen Eingang innerhalb einer Minute „Gespräch hier fortsetzen“."
+        item = self.transfers.get(who)
+        if not item or item[1] == key:
+            return "Keine offene Übergabe von einem anderen Eingang."
+        _, old, source, serial = item
+        if (serial != ctx.serial or source not in ctx.hub.sources or ctx.person.cap(source) < 3
+                or not {"handoff", "context"}.issubset(ctx.person.rights.get(source, ()))):
+            raise ValueError()
+        self.transfers.pop(who)
+        until, turns = self.history.pop(old)
+        self.windows.pop(old[2], None)
+        extended = self.advanced(ctx, "extended")
+        self.history[key] = (min(until, now + (LONG_HISTORY if extended else HISTORY)),
+                             deque(turns, maxlen=12 if extended else 3))
+        ctx.edit = "resume"
+        return "Gespräch übernommen. Wo möchtest du weitermachen?"
+
+    def history_for(self, ctx, text=""):
+        self.expire()
+        if not self.allowed(ctx) or getattr(ctx, "edit", "") == "new":
             return []
-        rows = self.history.get((ctx.project, ctx.ident), (0, ()))
+        pairs = list(self.history.get(self.key(ctx), (0, ()))[1])
+        if getattr(ctx, "edit", "") == "correct" and pairs:
+            # Keep the question for an elliptical correction, omit the superseded answer.
+            pairs[-1] = (pairs[-1][0], "Die vorige Antwort wurde zurückgezogen.")
+        pairs = select(pairs, text) if self.advanced(ctx, "extended") else pairs[-3:]
         return [
             dict(role=role, content=value)
-            for pair in rows[1]
+            for pair in pairs
             for role, value in zip(("user", "assistant"), pair, strict=True)
         ]
 
@@ -91,15 +185,26 @@ class Dialogue:
     def finish(self, ctx, text, answer):
         self.windows.clear()
         kind = ctx.intent.name
+        edit = getattr(ctx, "edit", "")
+        if edit == "resume":
+            kind = "dialog"
         if not self.allowed(ctx) or kind not in READ | {"dialog", "info", "scene", "web"}:
             return
         now = time.monotonic()
-        if kind == "dialog":
+        if kind == "dialog" and edit not in ("repeat", "resume"):
             # Never include file excerpts, calendar entries or command results in model messages.
-            key = (ctx.project, ctx.ident)
-            turns = self.history.get(key, (0, deque(maxlen=3)))[1]
+            key = self.key(ctx)
+            extended = self.advanced(ctx, "extended")
+            turns = deque(self.history.get(key, (0, ()))[1], maxlen=12 if extended else 3)
+            if edit == "new":
+                turns.clear()
+            elif edit == "correct" and turns:
+                turns.pop()
+            self.transfers.pop((ctx.project, ctx.ident), None)
             turns.append((text[:500], answer[:380]))
-            self.history[key] = (now + HISTORY, turns)
+            self.history[key] = (now + (LONG_HISTORY if extended else HISTORY), turns)
+        if ctx.source.startswith("term/"):
+            return  # Room terminals require a full voice proof on every turn.
         self.windows[ctx.channel] = Turn(ctx.ident, secrets.token_urlsafe(24), now + WINDOW, kind,
             kind=="dialog" and "duplex" in ctx.rights and ctx.cap>=3 and
             ctx.hub.front.desk.partner.enabled and ctx.hub.front.desk.policy.limit(ctx.project,"partner",ctx.cap)>=3,

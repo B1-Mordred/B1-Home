@@ -15,6 +15,11 @@ from .model import COMMAND_FRAMES, DIM, FOLLOW_FRAMES, FOLLOW_MODEL, MODEL, PUBL
 
 ROLES = {"guest": 2, "family": 3, "admin": 4}
 RIGHTS = {"context": 2, "research": 3, "calendar": 3, "tasks": 3, "files": 3, "scene": 3, "pair": 3, "reports": 3, "initiative": 3, "delegation": 3,"partner":3,"duplex":3,"nodes":3,"world":3,"vacuum":3}
+RIGHTS.update(extended=3, handoff=3, deep=3, summary=3, autoWeb=4, expression=2)
+RIGHTS.update({f"offline{i}": 3 for i in range(4)})
+REQUIRES = {"extended": "context", "handoff": "context", "autoWeb": "research",
+            "summary": "research", **{f"offline{i}": "research" for i in range(4)}}
+TERMINAL_RIGHTS = {"world", "research", "context", "handoff", "summary", "autoWeb", "expression"}
 ALPHABET = "Sonne Winter Garten Morgen Apfel Wasser Blume Himmel Tasche Feder Fenster Wolke Kaffee Regen Brille Sommer".split()
 MATCH = 0.56
 MARGIN = 0.10
@@ -70,7 +75,15 @@ def details(data):
             )
         ):
             raise ValueError()
-        if source.startswith("term/") and set(choices)-{"world", "research"}:raise ValueError()
+        if any(key in choices and dep not in choices for key, dep in REQUIRES.items()):
+            raise ValueError()
+        if source != "browser" and any(k.startswith("offline") for k in choices):
+            raise ValueError()
+        if source.startswith("term/"):
+            if set(choices) - TERMINAL_RIGHTS or (
+                "context" in choices and not {"handoff", "research"}.intersection(choices)
+            ):
+                raise ValueError()
         if ("pair" in choices or "reports" in choices) and not source.startswith("cam/"):
             raise ValueError()
     return name, role, sources, rights
