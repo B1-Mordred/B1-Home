@@ -22,6 +22,7 @@ class Displays:
     def __init__(self, w):
         self.w = w
         self.enabled = os.getenv("B1_TERMINALS_ENABLED") == "true" and w.enabled
+        self.requests = {}
         self.waiting = {}
         self.clients = {}
         self.focus = {}
@@ -30,7 +31,9 @@ class Displays:
 
     def prune(self):
         now = time.monotonic()
+        self.requests = {k: v for k, v in self.requests.items() if v[1] > now}
         if self.runner and not Path(SOCKET).is_socket():
+            self.requests.clear()
             self.enabled = False
             self.waiting.clear()
             self.clients.clear()
@@ -52,6 +55,7 @@ class Displays:
                     if preserve_rooms and "feed" in r:
                         continue
                     store.pop(k)
+                    self.release_wake(r)
         active = self.focus.get(p)
         if active and (not name or active["name"] == name):
             self.focus.pop(p, None)
@@ -82,7 +86,10 @@ class Displays:
         if not re.fullmatch("[a-z][a-z0-9_-]{0,22}", name):
             raise ValueError()
         if op == "pair":
-            c.fields(a, ("name", "room", "minutes", "talk", "camera"))
+            c.fields(a, ("name", "room", "minutes", "talk", "camera", "request"))
+            label = a.get("request", "")
+            if "request" in a and label not in self.requests:
+                raise ValueError()
             room = c.label(a["room"])
             minutes = c.integer(a["minutes"], 2, 60)
             if c.flag(a["talk"]):
@@ -98,7 +105,7 @@ class Displays:
             ):
                 raise ValueError()
             return dict(
-                detail=f"Terminal {name} · {room} · {minutes} min · Stimmabfrage {a['talk']} · Objektvergleich {a['camera']}\nKein Projektinhalt vor getrennter Übergabe."
+                detail=(f"Anfrage {label} · Anzeige am Zielgerät abgleichen.\n" if label else "") + f"Terminal {name} · {room} · {minutes} min · Stimmabfrage {a['talk']} · Objektvergleich {a['camera']}\nKein Projektinhalt vor getrennter Übergabe."
             )
         c.fields(a, ("name", "note", "objects", "dialog"))
         (r,) = [v for v in self.clients.values() if v["name"] == name and v["p"] == p]
@@ -147,15 +154,22 @@ class Displays:
 
     def commit(self, p, s, op, a, proof):
         if op == "pair":
+            self.prune()
             code = secrets.token_urlsafe(16)
-            self.waiting[c.digest(code.encode())] = dict(
+            if "request" in a:
+                digest, deadline = self.requests.pop(a["request"])
+            else:
+                digest, deadline = c.digest(code.encode()), time.monotonic() + 120
+            self.waiting[digest] = dict(
                 a,
                 p=p,
                 s=s,
-                expires=time.monotonic() + 120,
+                expires=deadline,
                 epoch=self.w.epoch(p),
                 identity=secrets.token_hex(16),
             )
+            if "request" in a:
+                return dict(text="Anfrage bestätigt. Die Ansicht separat freigeben.")
             return dict(text="Einmalcode · 120 Sekunden gültig", pair=code)
         self.focus[p] = dict(
             name=a["name"], view=proof["view"], identity=proof["identity"], scene=self.w.active[p]["id"]
@@ -195,9 +209,70 @@ class Displays:
             view = None
         return view, feed
 
-    async def speak(self, r, clip):
+    def release_wake(self, r):
+        key = r.pop("wake_key", None)
+        r.pop("wake_epoch", None)
+        if key:
+            self.w.d.front.speakers.forget(key)
+
+    def handsfree(self, r):
+        hub = getattr(self.w.d.front, "speakers", None)
+        p = r["p"]
+        source = "term/" + r["name"]
+        return bool(r["talk"] and hub and hub.project == p and hub.valid() and not hub.enrollment
+                    and source in hub.sources and self.w.level(p, "speakers", "terminals") >= 3
+                    and any(person.cap(source) >= 3 and
+                            ({"world", "research"} & set(person.rights.get(source, ())))
+                            for person in hub.vault.profiles(p)))
+
+    async def wake(self, r, clip):
+        now = time.monotonic()
+        if not isinstance(clip, str) or len(clip) > 34136 or now - r["last"] > 12:
+            raise ValueError()
+        if r.get("waking") or now < r.get("wake_next", 0):
+            return {"awake": False}
+        raw = base64.b64decode(clip, validate=True)
+        if not 5120 <= len(raw) <= 25600 or len(raw) % 2560:
+            raise ValueError()
+        r["wake_next"] = now + .07
+        if not self.handsfree(r):
+            raise ValueError()
+        hub = self.w.d.front.speakers
+        serial, epoch = hub.serial, hub.sound.epoch
+        view, _ = self.access(r)
+        grant = r.get("feed")
+
+        def current():
+            return (hub.serial == serial and hub.sound.epoch == epoch and not hub.sound.muted()
+                    and not hub.busy and self.handsfree(r) and time.monotonic() - r["last"] <= 12
+                    and self.access(r)[0] is view and r.get("feed") is grant)
+
+        if hub.busy or hub.sound.muted():
+            return {"awake": False}
+        r["waking"] = True
+        try:
+            if "wake_key" not in r:
+                r["wake_key"] = secrets.token_hex(16).encode()
+            key = r["wake_key"]
+            if (r.get("wake_epoch") != (serial, epoch) or now - r.get("wake_last", 0) > 2
+                    or r.get("wake_view") != id(view) or r.get("wake_grant") != id(grant)):
+                await hub.worker("room-reset", key)
+                if not current():
+                    return {"awake": False}
+                r.update(wake_epoch=(serial, epoch), wake_view=id(view), wake_grant=id(grant))
+            r["wake_last"] = now
+            result = await hub.worker("room-wake", key + raw)
+            tail = result.get("tail", 0)
+            if type(tail) is not int or not 0 <= tail < len(raw) // 2560:
+                raise ValueError()
+            return dict(awake=bool(result["awake"] and current()), tail=tail)
+        finally:
+            r.pop("waking", None)
+
+    async def speak(self, r, clip, *, output=True):
         from ..life import rooms
         from ..web import VOICE
+        from ..speakers import websearch
 
         p = r["p"]
         self.w.require(p, 3, "speakers", "terminals")
@@ -244,11 +319,12 @@ class Displays:
             if (
                 not person
                 or person.cap(source) < 3
-                or "world" not in person.rights.get(source, ())
+                or not {"world", "research"}.intersection(person.rights.get(source, ()))
                 or not hub.vault.fresh(person.ident, raw)
             ):
                 raise ValueError()
-            phrase = normal((await hub.worker("stt", raw))["text"])
+            text = (await hub.worker("stt", raw))["text"]
+            phrase = normal(text)
             check()
             if before != hub.sound.epoch or hash(phrase) in hub.last_words:
                 raise ValueError()
@@ -259,8 +335,23 @@ class Displays:
             }
             if feed and phrase in ("raumstatus", "messwerte", "wie ist das raumklima"):
                 allowed[phrase] = rooms.spoken(self.feed(r))
-            reply = allowed[phrase][:340]
+            query = websearch.term(text)
+            rights = person.rights[source]
+            report = None
+            if query:
+                def web_check():
+                    check()
+                    self.w.require(p, 3, "research")
+                    if "research" not in rights or before != hub.sound.epoch:
+                        raise ValueError()
+                reply, report = await websearch.answer(hub.front, query, web_check)
+            else:
+                if "world" not in rights:
+                    raise ValueError()
+                reply = allowed[phrase][:340]
             hub.last_words[hash(phrase)] = time.monotonic()
+            if not output:
+                return dict(text=reply, sources=report["sources"] if report else [])
             async with hub.front.http.post(
                 VOICE + "/tts",
                 headers=hub.front.voice_headers,
@@ -275,7 +366,8 @@ class Displays:
             if before != hub.sound.epoch or not 44 < len(data) < 2000000:
                 raise ValueError()
             hub.sound.output(len(data) / 44100 + 1)
-            return dict(text=reply, audio=base64.b64encode(data).decode())
+            return dict(text=reply, audio=base64.b64encode(data).decode(),
+                        sources=report["sources"] if report else [])
         finally:
             hub.busy = False
 
@@ -284,6 +376,21 @@ class Displays:
             raise ValueError()
         self.prune()
         now = time.monotonic()
+        if op == "request":
+            c.fields(data, ())
+            if len(self.requests) >= 8:
+                raise ValueError()
+            token = secrets.token_urlsafe(32)
+            label = secrets.token_hex(5).upper()
+            self.requests[label] = (c.digest(token.encode()), now + 120)
+            return dict(label=label, token=token)
+        if op == "claim":
+            c.fields(data, ())
+            digest = c.digest(bearer.encode())
+            if any(row[0] == digest for row in self.requests.values()):
+                return dict(waiting=True)
+            if "request" not in self.waiting[digest]:
+                raise ValueError()
         if op == "pair":
             c.fields(data, ("code",))
             while self.limit and now - self.limit[0] > 60:
@@ -291,7 +398,11 @@ class Displays:
             if len(self.limit) >= 10:
                 raise ValueError()
             self.limit.append(now)
-            r = self.waiting.pop(c.digest(data["code"].encode()))
+            digest = c.digest(data["code"].encode())
+            if "request" in self.waiting[digest]:
+                raise ValueError()
+        if op in ("pair", "claim"):
+            r = self.waiting.pop(digest)
             token = secrets.token_urlsafe(32)
             self.clients[c.digest(token.encode())] = r
             r.update(expires=now + r["minutes"] * 60, last=now, next=0)
@@ -311,8 +422,17 @@ class Displays:
             try:
                 view, feed = self.access(r)
             except ValueError:
+                self.release_wake(r)
                 return dict(view=None)
-            return dict(view=view, feed=feed, talk=r["talk"], camera=r["camera"] and view is not None)
+            enabled = self.handsfree(r)
+            if not enabled:
+                self.release_wake(r)
+            return dict(view=view, feed=feed, talk=r["talk"], handsfree=enabled,
+                        wakePhrase=self.w.d.front.character.data["wake"] if enabled and hasattr(self.w.d.front, "character") else "",
+                        camera=r["camera"] and view is not None)
+        if op == "wake":
+            c.fields(data, ("clip",))
+            return await self.wake(r, data["clip"])
         if op == "roomStop":
             c.fields(data, ())
             if not self.feed(r):
@@ -328,8 +448,8 @@ class Displays:
             raise ValueError()
         r["next"] = now + 4
         if op == "voice":
-            c.fields(data, ("clip",))
-            return await self.speak(r, data["clip"])
+            c.fields(data, ("clip", "speak"))
+            return await self.speak(r, data["clip"], output=c.flag(data.get("speak", True)))
         if op == "picture" and r["camera"]:
             view = self.authorize(r)
             c.fields(data, ("image",))
@@ -373,6 +493,9 @@ class Displays:
         path.chmod(0o600)
 
     async def close(self):
+        self.requests.clear()
+        for row in self.clients.values():
+            self.release_wake(row)
         self.waiting.clear()
         self.clients.clear()
         self.focus.clear()

@@ -15,7 +15,7 @@ CONFIG = Path("/config")
 
 
 def catalog(group):
-    if group in ("voice","embeddings","vision"):
+    if group in ("voice","voices","embeddings","vision"):
         return json.loads((CONFIG / (group+".json")).read_text())
     if group!="gpu":
         raise ValueError("Gruppe unbekannt")
@@ -88,7 +88,7 @@ def receive(item, target, progress, source=None):
 
 def prepare(group):
     items = catalog(group)
-    root = ROOT / group
+    root = ROOT / ("voice" if group == "voices" else group)
     root.mkdir(exist_ok=True)
     lock = ROOT / (group + ".sha256.json")
     pins = {}
@@ -108,9 +108,10 @@ def prepare(group):
     status = json.loads(STATE.read_text()) if STATE.exists() else {}
     done = 0
     def update(n):
-        status.update(stage=group, done=done+n, total=total,
+        status.update(stage="voice" if group == "voices" else group, done=done+n, total=total,
                       free=shutil.disk_usage(root).free, files=index)
-        store(STATE, status)
+        if group != "voices":
+            store(STATE, status)
     for index, (name, spec) in enumerate(items.items()):
         dest = root / name
         print(f"[{index+1}/{len(items)}] {name}", flush=True)

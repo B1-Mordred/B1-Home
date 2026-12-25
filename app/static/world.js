@@ -74,12 +74,12 @@ window.worldUI=({panel,sendAction,confirmAction,action,bind,options,block,val,em
       $w("Start").disabled=$w("Save").disabled=$w("Repair").disabled=data.level<2;
       $w("Finish").disabled=!data.plan;
       $w("Pair").disabled=data.level<3;
-      $w("Gateway").textContent=data.gateway?"Einmalcode am Zielgerät eingeben. Danach den aktiven Arbeitsstand separat freigeben.":"Für LAN-Terminals B1 mit ./b1 offline-terminals starten.";
+      $w("Gateway").textContent=data.gateway?"Anzeige der Anfrage mit dem Zielgerät abgleichen und auswählen. Danach den Arbeitsstand oder die Raumansicht separat freigeben.":"Für LAN-Terminals B1 mit ./b1 offline-terminals starten.";
       $w("Network").hidden=!data.gateway;
       options("worldBinary",g.devices.flatMap(d=>d.versions.map(v=>[d.device+"/"+v.version,d.name+" · "+v.version.slice(0,12)+(v.tested?" · geprüft":" · neu")])));
       $w("Export").disabled=$w("Installed").disabled=!get("Binary")||data.level<3;
       checks("Targets",[...new Set(g.records.filter(r=>r.kind==="reference").map(r=>r.subject))].map(k=>[k,"Bildvergleich · "+k]));
-      clients(data.terminals,true);live(data.regulation);deviceOptions();edges();memory();lessons();
+      pairingRequests(data.pairingRequests);clients(data.terminals,true);live(data.regulation);deviceOptions();edges();memory();lessons();
       set("Diagnostic",data.diagnostic.concat([data.issues.expired+" abgelaufen · "+data.issues.unlinked.length+" Raumverweise offen"]).join("\n"));
       set("Events","");
       for(const row of data.events)$w("Events").append(element("p",stamp(row.stamp)+" · "+row.text));
@@ -97,7 +97,7 @@ window.worldUI=({panel,sendAction,confirmAction,action,bind,options,block,val,em
       const status=await call("pulse");
       if(mark!==rev||!visible())return;
       if(!!model.plan!==status.active)await refresh(mark);
-      else{live(status.regulation);clients(status.terminals);}
+      else{live(status.regulation);pairingRequests(status.pairingRequests);clients(status.terminals);}
     }catch{if(mark===rev)set("Live","Rückmeldung fehlt · Status prüfen.");}
     finally{if(mark===rev)running=false;}
   }
@@ -333,7 +333,15 @@ window.worldUI=({panel,sendAction,confirmAction,action,bind,options,block,val,em
     return "Drei Prüfungen im Studio bestanden.";
   });
   on("Teach",()=>change("teach",{trial}));
-  on("Pair",()=>change("pair",{name:get("Station"),room:get("Place"),talk:yes("Talk"),camera:yes("Camera"),minutes:num("Duration")}));
+  on("Pair",()=>change("pair",{name:get("Station"),room:get("Place"),talk:yes("Talk"),camera:yes("Camera"),minutes:num("Duration"),...(get("Request")?{request:get("Request")}:{})}));
+  function pairingRequests(labels=[]){
+    const select=$w("Request"),was=select.value;
+    if(JSON.stringify(labels)===select.dataset.labels)return;
+    select.dataset.labels=JSON.stringify(labels);
+    select.replaceChildren(new Option("Einmalcode erzeugen",""));
+    for(const label of labels)select.add(new Option("Ohne Code · "+label,label));
+    if(labels.includes(was))select.value=was;
+  }
   function clients(rows,force=false){
     const summary=JSON.stringify(rows.map(r=>[r.name,r.room,r.online,r.active,Math.ceil(r.remaining/60)]));
     if(!force&&clientState===summary)return;

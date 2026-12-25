@@ -1,6 +1,7 @@
 """CPU-only voice workers. PCM s16le at 16 kHz, one channel. No disk audio."""
 import asyncio
 import io
+import json
 import os
 import re
 import time
@@ -8,6 +9,11 @@ from pathlib import Path
 import wave
 from aiohttp import web
 from .common import app_for, authorized, fail, key, serve
+from .speakers.model import ShortSpeech
+from . import character
+from .speakers.activation import Trigger
+
+SPEAKER_OPS = ("speaker-ready", "speaker", "speaker-public", "speaker-follow")
 
 
 class Speech:
@@ -19,7 +25,10 @@ class Speech:
         self.np = np
         self.stt = WhisperModel(str(models / "whisper"), device="cpu", compute_type="int8",
                                 cpu_threads=3, local_files_only=True)
-        self.tts = PiperVoice.load(str(models / "de_DE-thorsten-medium.onnx"), use_cuda=False)
+        self.models = models
+        self.active_voice = character.DEFAULT_VOICE
+        self.tts = PiperVoice.load(str(models / (self.active_voice + ".onnx")), use_cuda=False)
+        self.custom = {}
         self.new_wake = lambda: Model(wakeword_models=[str(models / "hey_jarvis_v0.1.onnx")],
                 inference_framework="onnx", melspec_model_path=str(models / "melspectrogram.onnx"),
                 embedding_model_path=str(models / "embedding_model.onnx"))
@@ -29,7 +38,62 @@ class Speech:
         self.threshold = float(os.getenv("B1_WAKE_THRESHOLD", "0.55"))
         self.hits = 0
 
-    def room(self, op, raw):
+    def voices(self):
+        available = []
+        for model in sorted(self.models.glob("de_*.onnx")):
+            config = model.with_suffix(".onnx.json")
+            if (not re.fullmatch(r"de_[A-Z]{2}-[a-zA-Z0-9_-]{1,72}", model.stem)
+                    or model.is_symlink() or not model.is_file()
+                    or config.is_symlink() or not config.is_file() or config.stat().st_size > 2_000_000):
+                continue
+            try:
+                meta = json.loads(config.read_text(encoding="utf-8"))
+                count = meta["num_speakers"]
+                if meta["audio"]["sample_rate"] == 22050 and type(count) is int and 1 <= count <= 4096:
+                    available.append(dict(id=model.stem, count=count))
+            except (OSError, KeyError, ValueError, TypeError):
+                continue
+        return available
+
+    def synthesize(self, phrase, target, settings):
+        from piper import PiperVoice, SynthesisConfig
+        if settings is None:
+            settings = character.sound(character.defaults())
+        voice = settings["voice"]
+        if self.active_voice != voice:
+            if not any(row["id"] == voice for row in self.voices()):
+                raise ValueError()
+            engine = PiperVoice.load(str(self.models / (voice + ".onnx")), use_cuda=False)
+            if engine.config.sample_rate != 22050:
+                raise ValueError()
+            self.tts, self.active_voice = engine, voice
+        if settings["speaker"] >= self.tts.config.num_speakers:
+            raise ValueError()
+        variation = settings["variation"] / 100
+        speaker = settings["speaker"]
+        if voice == "de_DE-thorsten_emotional-medium" and character.SERIOUS.search(phrase):
+            speaker = 4  # neutral
+        config = SynthesisConfig(
+            speaker_id=speaker, length_scale=100 / settings["speed"],
+            noise_scale=min(.88, self.tts.config.noise_scale * (.65 + .7 * variation)),
+            noise_w_scale=min(.95, self.tts.config.noise_w_scale * (.60 + .8 * variation)),
+            volume=settings["volume"] / 100)
+        self.tts.synthesize_wav(phrase, target, syn_config=config)
+
+    def trigger(self, key, audio, settings):
+        phrase = settings["wake"] if settings else character.DEFAULT_WAKE
+        if character.normalized(phrase) == character.normalized(character.DEFAULT_WAKE):
+            if getattr(self, "custom", {}).pop(key, None):
+                engine = self.rooms[key][0] if key else self.wake
+                engine.reset()
+                if not key:
+                    self.hits = 0
+            return None
+        if key not in self.custom or self.custom[key].target != character.normalized(phrase):
+            self.custom[key] = Trigger(phrase)
+        return self.custom[key].detect(self.stt, audio)
+
+    def room(self, op, raw, settings=None):
         name, audio = raw[:32], raw[32:]
         now = time.monotonic()
         if not re.fullmatch(b"[0-9a-f]{32}", name):
@@ -37,6 +101,9 @@ class Speech:
         for k, (_, _, last) in list(self.rooms.items()):
             if now - last > 90:
                 del self.rooms[k]
+                getattr(self, "custom", {}).pop(k, None)
+        if op in ("room-drop", "room-reset"):
+            getattr(self, "custom", {}).pop(name, None)
         if op == "room-drop":
             self.rooms.pop(name, None)
             return {"ok": True}
@@ -51,26 +118,39 @@ class Speech:
                 or len(audio) % 2560):
             raise ValueError()
         engine, hits, _ = self.rooms[name]
-        for chunk in self.np.frombuffer(audio, dtype="<i2").reshape((-1,1280)):
+        custom = self.trigger(name, audio, settings)
+        if custom is not None:
+            self.rooms[name] = (engine, 0, now)
+            return custom
+        chunks = self.np.frombuffer(audio, dtype="<i2").reshape((-1,1280))
+        for index, chunk in enumerate(chunks):
             score = max(engine.predict(chunk).values(), default=0)
             hits = hits+1 if score >= self.threshold else 0
             if hits >= 2:
                 engine.reset()
                 break
         self.rooms[name] = (engine, hits if hits < 2 else 0, now)
-        return {"awake": hits >= 2}
+        # Only the blocks *after* the trigger may start a command.
+        return {"awake": hits >= 2, "tail": len(chunks) - index - 1 if hits >= 2 else 0}
 
-    def execute(self, op, raw):
-        if op in ("speaker-ready","speaker"):
+    def execute(self, op, raw, settings=None):
+        if op == "voices":
+            return {"voices": self.voices()}
+        if op in SPEAKER_OPS:
             from .speakers.model import Extractor, MODEL
             if self.extractor is None:
                 self.extractor = Extractor(Path("/opt/speakers"))
             if op == "speaker-ready":
                 return {"model":MODEL}
+            if op == "speaker-public":
+                return self.extractor.public_sample(raw)
+            if op == "speaker-follow":
+                return self.extractor.public_sample(raw, follow=True)
             return self.extractor.verify(raw)
         if op.startswith("room-"):
-            return self.room(op, raw)
+            return self.room(op, raw, settings)
         if op == "acquire":
+            self.custom.pop(b"", None)
             self.wake.reset()
             self.hits = 0
             return {"ok": True}
@@ -80,7 +160,7 @@ class Speech:
                 raise ValueError()
             file = io.BytesIO()
             with wave.open(file, "wb") as target:
-                self.tts.synthesize_wav(phrase, target)
+                self.synthesize(phrase, target, settings)
             return file.getvalue()
         if len(raw) % 2 or not 0 < len(raw) <= 32_000 * 35:
             raise ValueError()
@@ -88,6 +168,9 @@ class Speech:
         if op == "wake":
             if len(samples) % 1280 or len(samples) > 12800:
                 raise ValueError()
+            custom = self.trigger(b"", raw, settings)
+            if custom is not None:
+                return custom
             for chunk in samples.reshape((-1, 1280)):
                 score = max(self.wake.predict(chunk).values(), default=0)
                 self.hits = self.hits + 1 if score >= self.threshold else 0
@@ -118,8 +201,15 @@ class Worker:
             return web.json_response({"ready": True})
         data = await req.read()
         op = req.match_info["op"]
-        pool = self.verifier if op in ("speaker","speaker-ready") else self.pool
-        result = await asyncio.get_running_loop().run_in_executor(pool,self.engine.execute,op,data)
+        pool = self.verifier if op in SPEAKER_OPS else self.pool
+        try:
+            options = ()
+            if op in ("tts", "wake", "room-wake") and character.HEADER in req.headers:
+                settings = character.validate_sound(json.loads(req.headers[character.HEADER]))
+                options = (settings,)
+            result = await asyncio.get_running_loop().run_in_executor(pool,self.engine.execute,op,data,*options)
+        except ShortSpeech:
+            return fail(422, "Zu wenig Sprache für die Stimmprüfung.")
         if isinstance(result, bytes):
             return web.Response(body=result, content_type="audio/wav")
         return web.json_response(result)

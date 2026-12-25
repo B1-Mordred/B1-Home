@@ -3,6 +3,12 @@ set -eu
 cd "$(dirname "$0")"
 umask 077
 action=${1:-help}
+with_web=false
+case "$action" in
+  web|web-devices|web-cameras|web-terminals|web-devices-cameras|web-cameras-terminals|web-devices-terminals|web-devices-cameras-terminals)
+    with_web=true
+    action=offline${action#web} ;;
+esac
 with_vacuum=false
 export B1_VALETUDO_ENABLED=false
 case "$action" in
@@ -23,8 +29,8 @@ case "$action" in
   offline-devices-cameras) with_nodes=true; action=offline-cameras ;;
 esac
 case "$action" in
-  valetudo-install|valetudo-test|valetudo-add|valetudo-signal|valetudo-remove|valetudo-off|terminal-flash|world-install|terminals-install|terminals-off|nodes-scan|nodes-install|nodes-wifi|nodes-usb|nodes-detach|nodes-off|speakers-install|cameras-install|cameras-test|cameras-on|cameras-off|offline-cameras|install|setup|browser-test|configure|start|offline|stop|status|login|chat|ask|doctor|smoke|backup|restore|test|remote-on|remote-off|listener-on|listener-station|listener-off|offline-import|cpu-check|web-check|memory-check|work-check|vision-check|github-on|github-off|links-on|links-off|host|web-reload) ;;
-  *) echo "B1-Home: ./b1 install | setup | valetudo-install | valetudo-add KENNUNG | valetudo-remove KENNUNG | valetudo-signal KENNUNG | valetudo-test | offline-valetudo | offline-devices --valetudo | valetudo-off | configure | start | offline | stop | status | terminal-flash PORT PAKET | world-install | terminals-install | terminals-off | offline-terminals | offline-cameras-terminals | offline-devices-terminals | offline-devices-cameras-terminals | nodes-scan | nodes-install | nodes-wifi | offline-devices | offline-devices-cameras | nodes-usb /dev/ttyUSB0 | nodes-detach | nodes-off | login | chat | ask 'Frage' | doctor | smoke | cpu-check | web-check | memory-check | work-check | vision-check | github-on | github-off | links-on | links-off | host ID | web-reload | speakers-install | cameras-install | cameras-test | cameras-on | cameras-off | offline-cameras | backup | restore ID | test | browser-test | offline-import | remote-on | remote-off | listener-on | listener-station | listener-off"; exit 0 ;;
+  valetudo-install|valetudo-test|valetudo-add|valetudo-signal|valetudo-remove|valetudo-off|terminal-flash|world-install|terminals-install|terminals-off|nodes-scan|nodes-install|nodes-wifi|nodes-usb|nodes-detach|nodes-off|speakers-install|voices-install|cameras-install|cameras-test|cameras-on|cameras-off|offline-cameras|install|setup|browser-test|configure|start|offline|stop|status|login|trust|forget-browsers|chat|ask|doctor|smoke|backup|restore|test|remote-on|remote-off|listener-on|listener-station|listener-off|offline-import|cpu-check|web-check|memory-check|work-check|vision-check|github-on|github-off|links-on|links-off|host|web-reload) ;;
+  *) echo "B1-Home: ./b1 install | setup | valetudo-install | valetudo-add KENNUNG | valetudo-remove KENNUNG | valetudo-signal KENNUNG | valetudo-test | offline-valetudo | offline-devices --valetudo | valetudo-off | configure | start | offline | stop | status | terminal-flash PORT PAKET | world-install | terminals-install | terminals-off | offline-terminals | offline-cameras-terminals | offline-devices-terminals | offline-devices-cameras-terminals | nodes-scan | nodes-install | nodes-wifi | offline-devices | offline-devices-cameras | nodes-usb /dev/ttyUSB0 | nodes-detach | nodes-off | web | web-terminals | trust | forget-browsers | login | chat | ask 'Frage' | doctor | smoke | cpu-check | web-check | memory-check | work-check | vision-check | github-on | github-off | links-on | links-off | host ID | web-reload | speakers-install | voices-install | cameras-install | cameras-test | cameras-on | cameras-off | offline-cameras | backup | restore ID | test | browser-test | offline-import | remote-on | remote-off | listener-on | listener-station | listener-off"; exit 0 ;;
 esac
 export B1_UID="$(id -u)" B1_GID="$(id -g)"
 export B1_ENDPOINT_MODE=local B1_ALLOW_REMOTE=false
@@ -97,6 +103,7 @@ test -f .local/keys/search-token || : > .local/keys/search-token
 B1_WEB_ENABLED=${B1_WEB_ENABLED:-$(read_value B1_WEB_ENABLED)}
 export B1_WEB_ENABLED=${B1_WEB_ENABLED:-true}
 case "$action" in offline-import|offline|offline-cameras) export B1_WEB_ENABLED=false B1_DOCKER_EXTRA="" B1_USER_UNITS="" B1_X11_EDITORS="";; esac
+if test "$with_web" = true; then export B1_WEB_ENABLED=true; fi
 case "$B1_WEB_ENABLED" in true|false) ;; *) echo "B1_WEB_ENABLED muss true oder false sein"; exit 1 ;; esac
 B1_MEMORY_ENABLED=${B1_MEMORY_ENABLED:-$(read_value B1_MEMORY_ENABLED)}
 B1_SKILLS_ENABLED=${B1_SKILLS_ENABLED:-$(read_value B1_SKILLS_ENABLED)}
@@ -208,7 +215,7 @@ report() {
   mv .local/progress/status.tmp .local/progress/status.json
 }
 intro() {
-  echo "B1-Home · http://127.0.0.1:$port · Anmeldung mit ./b1 login"
+  echo "B1-Home · http://127.0.0.1:$port · Browser einmal mit ./b1 trust freigeben oder ./b1 login nutzen"
 }
 launch() {
   compose up --pull never --no-build -d --wait --wait-timeout "$1" "$2"
@@ -349,6 +356,8 @@ start_all() {
 failed=0
 case "$action" in
   configure) echo "Lokale Einstellungen in .env ändern und ./b1 start aufrufen."; cat .env.example ;;
+  trust) compose exec web python -m app.browser_access trust ;;
+  forget-browsers) compose exec -T web python -m app.browser_access forget ;;
   login) intro; printf 'Anmeldecode: '; cat .local/keys/login; printf '\n' ;;
   setup) cpu_setup ;;
   install|offline-import)
@@ -478,6 +487,8 @@ case "$action" in
     node_attach "$2" ;;
   nodes-detach) node_detach ;;
   nodes-off) node_down ;;
+  voices-install)
+    runjob -e "B1_IMPORT_ONLY=${B1_IMPORT_ONLY:-0}" fetch voices ;;
   speakers-install)
     if test -f .local/cameras.enabled; then
       compose --profile '*' build web voice cameras

@@ -4,7 +4,7 @@ window.voiceUI=(()=>{
   const limits={guest:2,family:3,admin:4}, modes={classic:"Klassischer Sprachchat",verified:"Stimmprüfung aktiv",locked:"Sprachzugriff gesperrt"};
   let scope="",mode="classic",revision=0,edit=null,challenge=null,capture=null,available={},busyUI=false;
   const inputsBySlot=new Map(), editor=$("voiceEdit");
-  const permissions={context:"Gespräch und Rückfragen",calendar:"Kalender",tasks:"Aufgaben",files:"Projektwissen",
+  const permissions={research:"Websuche · Suchbegriff verlässt B1",context:"Gespräch und Rückfragen",calendar:"Kalender",tasks:"Aufgaben",files:"Projektwissen",
     scene:"Raumauskünfte",reports:"Auftragsergebnisse vorlesen",pair:"Gesicht zusätzlich prüfen",
     initiative:"Eigeninitiative und Erklärungen",delegation:"Projektaufträge und globaler Notstopp",partner:"Persönliche Werkstatt und Navigation",duplex:"Gegensprechen im Dialog",nodes:"Raumstatus, Anwesenheit und Gerätestopp",vacuum:"Saugerstatus, Stopp und Vorschläge",world:"Arbeitsplatz und bestätigte Ablageorte"};
   let listeningSlot="";
@@ -81,7 +81,7 @@ window.voiceUI=(()=>{
       const box=element("section");box.dataset.channel=key;
       row.append(select);box.append(row);
       for(const [name,title] of Object.entries(permissions)){
-        if(key.startsWith("term/")&&name!=="world")continue;
+        if(key.startsWith("term/")&&!["world","research"].includes(name))continue;
         if(["pair","reports"].includes(name)&&!key.startsWith("cam/"))continue;
         const label=element("label",undefined,"toggle"), input=element("input");
         input.type="checkbox";input.dataset.permission=name;
@@ -229,8 +229,8 @@ window.voiceUI=(()=>{
   });
   bind("voiceArm",async mark=>{
     if($("voiceArm").dataset.background==="yes"&&!window.confirm("Dauerbetrieb einschließlich Wiederanlauf beenden und nur diese Sitzung aktivieren?"))return;
-    stopInputs();await authenticated("arm");await load(mark);await refresh();
-    notice("Eingänge unter Audio, Räume oder über den B1-Listener einzeln starten.");
+    stopInputs();audioReady=false;await authenticated("arm");await load(mark);await refresh();
+    notice("Im Browser starten Aktivierungswort und Vorlesen nach dem Schließen gemäß deinen Audioeinstellungen.");
   });
   bind("voiceLegacy",async mark=>{
     if(!window.confirm("Ohne Stimmprüfung zum klassischen Sprachchat zurückkehren?"))return;
@@ -292,9 +292,13 @@ window.voiceUI=(()=>{
     const result=await binary("voice-command",raw,{"X-B1-Voice":serial,"X-B1-Slot":slot,"X-B1-Follow":follow});
     if(!active||mark!==generation||mode!=="verified")return;
     if(slot!=="0"&&(!channel||inputsBySlot.get(slot)!==channel))return;
+    if(result.retry){$("alerts").textContent=result.retry;return;}
     if(result.answer){
+      $("alerts").textContent="";
       if(result.view)window.goWorkspace?.(result.view);
-      bubble(false,"JARVIS · lokal",result.answer);say(result.answer,serial,slot,sink);
+      const [,p]=bubble(false,result.sources?"JARVIS · Web":"JARVIS · lokal",result.answer);
+      if(result.sources)renderSources(p.parentNode,result.sources);
+      say(result.answer,serial,slot,sink);
       refresh();
     }else if(!$("wake").checked)$("alerts").textContent="Keine Freigabe oder mehrfach gehört.";
   }
@@ -350,7 +354,7 @@ window.voiceUI=(()=>{
       }
       const {serial}=await binary("audio/acquire",new Uint8Array(),headers);
       if(!serial||primary!==stream)throw new Error("Freigabe erneuern.");
-      let waiting=false,clip=null,quiet=0,heard=false,chunks=[],follow="";
+      let waiting=false,checkingWake=false,clip=null,quiet=0,heard=false,chunks=[],follow="";
       headers["X-B1-Voice"]=serial;
       node.port.onmessage=async e=>{
         if(stream!==primary)return;
@@ -358,19 +362,25 @@ window.voiceUI=(()=>{
         try{
           if(clip){
             clip.push(e.data);
-            window.lightRing.input(Math.min(1,Math.sqrt(e.data.reduce((sum,n)=>sum+n*n,0)/e.data.length)/2600));
-            if(e.data.some(x=>Math.abs(x)>1800)){heard=true;quiet=0;}else quiet++;
+            const level=micLevel(e.data);
+            window.lightRing.input(Math.min(1,level/2600));
+            if(level>460){heard=true;quiet=0;}else quiet++;
             if(clip.length>=150||quiet>=(heard?12:45)){
               const speech=combine(clip);clip=null;waiting=true;captureState(false);
               try{if(heard)await command(speech,serial,slot,follow);}finally{waiting=false;}
             }
           }else if(!waiting){
-            chunks.push(e.data);if(chunks.length<2)return;
-            waiting=true;
-            const prefix=chunks.splice(0),data=await binary("audio/wake",combine(prefix),headers);
-            if(stream===primary){interruptOutput(data.cut);listening(slot,data);}
-            waiting=false;if(data.awake&&stream===primary&&!busy){
-              follow=data.follow||"";clip=follow?prefix:[];quiet=0;heard=!!follow;captureState(true);
+            if(chunks.length<=wakeBufferLimit())chunks.push(e.data);
+            if(checkingWake||chunks.length<2)return;
+            checkingWake=true;
+            const prefix=chunks.splice(0,10),data=await binary("audio/wake",combine(prefix),headers);
+            checkingWake=false;
+            if(stream!==primary||inputsBySlot.get(slot)!==channel||busy)return;
+            interruptOutput(data.cut);listening(slot,data);
+            const start=afterWake(data,prefix,chunks);
+            if(start){
+              follow=data.follow||"";clip=start;quiet=0;
+              heard=!!follow||start.some(s=>micLevel(s)>460);captureState(true);
             }
           }
         }catch(e){if(stream===primary){stopInputs();error(e);}}

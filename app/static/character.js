@@ -1,0 +1,108 @@
+"use strict";
+(()=>{
+  const panel=$("characterPanel"),editor=$("characterEditor"),selector=$("characterProfiles");
+  const field=name=>$("character"+name[0].toUpperCase()+name.slice(1));
+  const keys=["name","soul","tone","length","wit","voice","speaker","speed","variation","volume"];
+  let settings, voices=[], defaults, revision=0, pending=false, player=null;
+  const message=text=>$("characterMessage").textContent=text;
+  function stopPreview(){
+    if(!player)return;
+    const old=player;player=null;old.pause();URL.revokeObjectURL(old.src);
+    field("preview").textContent="Hörprobe";
+  }
+  function display(){
+    const row=settings.profiles[settings.active];
+    for(const key of ["wit","speed","volume","variation"]){
+      $(key+"Value").textContent=row[key]===0?"aus":row[key]+" %";
+    }
+    const count=voices.find(v=>v.id===row.voice)?.count||1;
+    $("speakerNumber").hidden=count===1;
+    const names=["Amüsiert","Ärgerlich","Angewidert","Angetrunken","Neutral","Müde","Überrascht","Flüsternd"];
+    const emotional=row.voice==="de_DE-thorsten_emotional-medium";
+    if(field("speaker").dataset.model!==row.voice){
+      field("speaker").replaceChildren(...Array.from({length:count},(_,n)=>new Option(
+        emotional?names[n]:"Stimme "+(n+1),n)));
+      field("speaker").dataset.model=row.voice;
+    }
+    field("speaker").value=String(row.speaker);
+    field("remove").disabled=settings.profiles.length===1;
+    field("new").disabled=settings.profiles.length>=8;
+  }
+  function render(){
+    stopPreview();
+    const row=settings.profiles[settings.active];
+    selector.replaceChildren(...settings.profiles.map((p,i)=>new Option(p.name,i)));
+    selector.value=String(settings.active);
+    const list=field("voice");
+    list.replaceChildren(...voices.map(v=>new Option(v.id.replace(/^de_[A-Z]{2}-/,"").replaceAll("_"," "),v.id)));
+    field("speaker").dataset.model="";
+    if(!voices.some(v=>v.id===row.voice))list.add(new Option(row.voice+" · lokal prüfen",row.voice));
+    for(const key of keys)field(key).value=row[key];
+    field("wake").value=settings.wake;
+    display();
+  }
+  for(const key of keys)field(key).oninput=()=>{
+    if(!settings)return;
+    const row=settings.profiles[settings.active],input=field(key);
+    row[key]=key==="speaker"?Number(input.value):input.type==="range"?input.valueAsNumber:input.value;
+    if(key==="name")selector.selectedOptions[0].textContent=input.value;
+    if(key==="voice")row.speaker=row.voice==="de_DE-thorsten_emotional-medium"?4:0;
+    display();message("");
+  };
+  field("wake").oninput=()=>{settings.wake=field("wake").value.trim();message("");};
+  selector.onchange=()=>{settings.active=Number(selector.value);render();message("");};
+  field("new").onclick=()=>{
+    if(settings.profiles.length>=8)return;
+    const row={...settings.profiles[settings.active]};
+    let n=1;
+    while(settings.profiles.some(p=>p.name.toLowerCase()==="profil "+n))n++;
+    row.name="Profil "+n;
+    settings.active=settings.profiles.push(row)-1;
+    render();field("name").select();
+  };
+  field("remove").onclick=()=>{
+    if(settings.profiles.length<=1)return;
+    settings.profiles.splice(settings.active,1);settings.active=0;render();
+    message("Entfernen wird erst mit Übernehmen gespeichert.");
+  };
+  field("reset").onclick=()=>{
+    settings=structuredClone(defaults);render();message("Vorgaben geladen. Übernehmen speichert sie.");
+  };
+  async function send(action){
+    if(pending||!active||!panel.open)return;
+    const mark=revision;
+    pending=true;editor.inert=true;message(action==="get"?"Lokale Stimmen werden geladen …":"");
+    try{
+      const response=await api("character",action==="get"?{action}:{action,settings});
+      if(!active||!panel.open||mark!==revision)return;
+      if(action==="get"){
+        const data=await response.json();
+        if(mark!==revision)return;
+        ({settings,voices,defaults}=data);
+        render();editor.hidden=false;
+        message(voices.length?"":"Sprachdienst noch nicht bereit. Einstellungen sind lokal verfügbar.");
+      }else if(action==="preview"){
+        const blob=await response.blob();
+        if(mark!==revision)return;
+        const audio=player=new Audio(URL.createObjectURL(blob));
+        audio.onended=audio.onerror=()=>{if(player===audio)stopPreview();};
+        if(audio.setSinkId)await audio.setSinkId($("output").value);
+        if(player!==audio)return;
+        await audio.play();field("preview").textContent="Hörprobe stoppen";
+      }else{
+        await refresh();micState();
+        message("Gespeichert. Aktives Profil · "+settings.profiles[settings.active].name);
+      }
+    }catch(e){if(mark===revision){stopPreview();message(e.message);}}
+    finally{if(mark===revision){pending=false;editor.inert=false;}}
+  }
+  field("preview").onclick=()=>player?stopPreview():send("preview");
+  field("save").onclick=()=>{stopPreview();send("save");};
+  panel.ontoggle=()=>{
+    revision++;pending=false;editor.hidden=true;stopPreview();settings=undefined;message("");
+    if(panel.open)send("get");
+    else{field("soul").value="";field("wake").value="";selector.replaceChildren();}
+  };
+  document.addEventListener("visibilitychange",()=>{if(document.hidden)stopPreview();});
+  window.addEventListener("pagehide",stopPreview);
+})();

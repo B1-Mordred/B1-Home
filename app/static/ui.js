@@ -3,7 +3,7 @@ const $ = id => document.getElementById(id);
 let pasted=false;
 let active=false, busy=false, req=null, output=new Audio(), playback=Promise.resolve(), generation=0;
 let stream=null,ctx=null,manual=false,recording=false,frames=[],silence=0,voiced=false;
-let voiceSerial=null,followToken="",outputId=null;
+let voiceSerial=null,followToken="",manualReply="",outputId=null;
 let sending=false,waking=false,queue=[],epoch=0,entries=[],announced=new Set();
 
 function error(e) { if(e.name!=="AbortError") $("alerts").textContent=e.message; }
@@ -16,20 +16,46 @@ async function api(path, body, signal, headers={}) {
   }
   const r=await fetch("/api/"+path,args);
   if(!r.ok) {
-    if(r.status===401 && active) signed(false);
+    if(r.status===401 && active){
+      signed(false);
+      if(path!=="logout")resumeBrowser().catch(()=>signed(false));
+    }
     const msg=await r.json().catch(()=>({}));
     throw new Error(msg.error?.message || "Lokaler Dienst nicht erreichbar.");
   }
   return r;
 }
+let pendingBrowser, audioReady=false, wakePhrase="Hey Jarvis";
+function wakeBufferLimit(){return wakePhrase.toLowerCase()==="hey jarvis"?10:150;}
+const connectHint="Eigenen Browser einmal am B1 für 30 Tage freigeben.";
+async function resumeBrowser(){
+  const data=await (await api("browser",{action:"resume"})).json();
+  if(data.ok){signed(true);return;}
+  if(data.waiting&&!active){
+    pendingBrowser=setTimeout(()=>resumeBrowser().catch(()=>signed(false)),1800);
+  }else if(!active)signed(false);
+}
+$("connectBrowser").onclick=async()=>{
+  $("connectBrowser").disabled=true;
+  try{
+    const data=await (await api("browser",{action:"request"})).json();
+    $("connectInfo").textContent="Am B1 ./b1 trust ausführen und nur die Anzeige "+data.label+" bestätigen. Gültig für zwei Minuten.";
+    clearTimeout(pendingBrowser);
+    await resumeBrowser();
+  }catch(e){$("connectInfo").textContent=e.message;$("connectBrowser").disabled=false;}
+};
 function signed(ok) {
+  clearTimeout(pendingBrowser);
+  $("connectBrowser").disabled=false;
+  $("connectInfo").textContent=connectHint;
+  audioReady=false;
   active=ok;
   $("main").hidden=$("logout").hidden=!ok;
   if(!ok)$("allStop").hidden=true;
   $("gate").hidden=ok;
   window.consoleUI.session(ok);
   if(ok){ refresh(); notes(); }
-  else { window.pinScope?.(null);window.voiceUI?.reset();window.deskReset?.();clearLibrary();stop(); closeMic(); $("wake").checked=false; $("feed").querySelectorAll("article").forEach(e=>e.remove());
+  else { $("characterPanel").open=false;window.pinScope?.(null);window.voiceUI?.reset();window.deskReset?.();clearLibrary();stop(); closeMic(); $("wake").checked=false; $("feed").querySelectorAll("article").forEach(e=>e.remove());
     $("welcome").hidden=false; $("entries").replaceChildren(); entries=[]; $("question").value=$("body").value=""; $("alerts").textContent=""; }
 }
 $("login").onsubmit=async e=>{
@@ -52,6 +78,10 @@ async function refresh(){
     if(s.memory)showMode(s.memory);
     $("allStop").hidden=!s.stopAvailable;
     $("allStop").textContent=s.stopped?"Stopp aktiv":"Notstopp";
+    wakePhrase=s.wakePhrase||"Hey Jarvis";
+    $("wakeLabel").textContent="„"+wakePhrase+"“ aktivieren";
+    $("characterPanel").hidden=!!s.remote||!!s.memory?.private;
+    if($("characterPanel").hidden)$("characterPanel").open=false;
     window.voiceUI?.status(s);
     $("network").textContent=s.remote?"Externe Analyse":"Lokal auf B1";
     $("searchState").textContent=s.webEnabled?(s.search?"Öffentlich":"Nicht bereit"):"Aus";
@@ -65,11 +95,27 @@ async function refresh(){
     $("wake").disabled=$("speak").disabled=!s.voice&&!stream;
     if(s.voiceMode==="locked")$("wake").disabled=true;
     window.consoleUI.status(s);
+    defaultsForVoice(s);
   }catch(e){error(e);}
 }
 $("mode").onchange=()=>{
   $("question").placeholder=$("mode").value==="web"?"Öffentliche Suche · keine privaten Daten eingeben":"Nachricht oder /web Suchbegriff …";
 };
+function renderSources(parent,rows){
+  const list=document.createElement("ol");
+  list.className="sources";
+  for(const row of rows){
+    const u=new URL(row.url);
+    if(u.protocol!=="https:"||u.port||u.username||u.password)continue;
+    const item=document.createElement("li"),link=document.createElement("a"),quote=document.createElement("p");
+    link.href=u.href;link.rel="noopener noreferrer";link.target="_blank";link.referrerPolicy="no-referrer";
+    link.textContent=u.hostname;
+    const title=document.createElement("strong");title.textContent=row.title;
+    quote.textContent="„"+row.excerpt+"“";
+    item.append(link,title,quote);list.append(item);
+  }
+  parent.append(list);$("feed").scrollTop=$("feed").scrollHeight;
+}
 function bubble(user,label,text){
   $("welcome").hidden=true;
   const a=document.createElement("article"),p=document.createElement("p"),tag=document.createElement("small");
@@ -110,7 +156,25 @@ function say(sentence,serial=null,slot="0",sink=$("output").value){
     } finally {finishSound=null;outputId=null;if(!busy)$("cancel").hidden=true;URL.revokeObjectURL(url);}
   }).catch(error);
 }
-$("speak").onchange=()=>{if(!$("speak").checked){output.pause();finishSound?.();}};
+function voiceSetting(name){
+  try{return localStorage.getItem("b1.voice."+name)!=="off";}catch{return true;}
+}
+function rememberVoiceSetting(name){
+  try{localStorage.setItem("b1.voice."+name,$(name).checked?"on":"off");}catch{}
+}
+function defaultsForVoice(s){
+  const enabled=s.voiceBrowser&&s.voiceMode==="verified"&&!s.remote&&!s.stopped;
+  if(!enabled){
+    if(audioReady){$("wake").checked=false;closeMic();}
+    audioReady=false;return;
+  }
+  if(audioReady||!s.voice||busy||sending||document.hidden||$("voicePanel").open)return;
+  audioReady=true;
+  $("speak").checked=voiceSetting("speak");
+  $("wake").checked=voiceSetting("wake");
+  if($("wake").checked)openMic(false);
+}
+$("speak").onchange=()=>{rememberVoiceSetting("speak");if(!$("speak").checked){output.pause();finishSound?.();}};
 async function submit(text,source="typed"){
   if(!text.trim()||busy||recording||sending&&source!=="voice")return;
   busy=true;$("send").disabled=true;$("cancel").hidden=false;$("alerts").textContent="";
@@ -137,21 +201,7 @@ async function submit(text,source="typed"){
         if(obj.memory)feedbackBox(p.parentNode,obj.memory);
         if(obj.refs)window.showEvidence?.(p.parentNode,obj.refs);
         if(obj.forget){$("find").value=obj.forget;$("knowledge").click();}
-        if(obj.sources) {
-          const list=document.createElement("ol");
-          list.className="sources";
-          for(const row of obj.sources){
-            const u=new URL(row.url);
-            if(u.protocol!=="https:"||u.port||u.username||u.password)continue;
-            const item=document.createElement("li"),link=document.createElement("a"),quote=document.createElement("p");
-            link.href=u.href;link.rel="noopener noreferrer";link.target="_blank";link.referrerPolicy="no-referrer";
-            link.textContent=u.hostname;
-            const title=document.createElement("strong");title.textContent=row.title;
-            quote.textContent="„"+row.excerpt+"“";
-            item.append(link,title,quote);list.append(item);
-          }
-          p.parentNode.append(list);$("feed").scrollTop=$("feed").scrollHeight;
-        }
+        if(obj.sources)renderSources(p.parentNode,obj.sources);
         if(obj.text){
           p.textContent+=obj.text;$("feed").scrollTop=$("feed").scrollHeight;
           window.consoleUI.caption(p.textContent);
@@ -214,7 +264,7 @@ function micState(){
   $("mic").querySelector("span").textContent=recording?"Fertig":"Sprechen";
   window.consoleUI.phase();
   $("listening").textContent=recording?"Aufnahme läuft …":!stream?"Mikrofon aus":
-    window.voiceUI?.replyOpen()?"Rückfrage ohne „Hey Jarvis“ möglich":"Warte auf „Hey Jarvis“";
+    window.voiceUI?.replyOpen()?"Rückfrage ohne Aktivierungswort möglich":"Warte auf „"+wakePhrase+"“";
 }
 async function devices(){
   if(!navigator.mediaDevices)return;
@@ -229,7 +279,7 @@ async function devices(){
   window.voiceUI?.inputs(list);
 }
 function closeMic(){
-  voiceSerial=null;window.voiceUI?.closeInputs();
+  voiceSerial=null;manualReply="";window.voiceUI?.closeInputs();
   epoch++;recording=manual=waking=false;queue=[];frames=[];
   if(stream){stream.getTracks().forEach(t=>t.stop());api("audio/release",{}).catch(()=>{});}
   stream=null;ctx?.close().catch(()=>{});ctx=null;micState();window.lightRing.input(0);
@@ -239,9 +289,32 @@ function combine(all){
   all.forEach((f,i)=>raw.set(f,i*1280));
   return raw;
 }
+function micLevel(samples){
+  return Math.sqrt(samples.reduce((k,n)=>k+n*n,0)/samples.length);
+}
+function afterWake(data,batch,pending){
+  // Keep the 80 ms blocks that arrived during the request, never the wake word.
+  // If the queue overflowed, discard the entire request instead of truncating it.
+  if(pending.length>wakeBufferLimit()){
+    pending.length=0;
+    if(data.awake)$("alerts").textContent="Sprachdienst verzögert. Bitte den ganzen Satz wiederholen.";
+    return null;
+  }
+  if(!data.awake)return null;
+  const n=Number.isInteger(data.tail)&&data.tail>0&&data.tail<batch.length?data.tail:0;
+  const start=data.follow?batch:n?batch.slice(-n):[];
+  const buffered=start.concat(pending.splice(0));
+  if(!data.follow&&wakeBufferLimit()>10){
+    const first=buffered.findIndex(frame=>micLevel(frame)>460);
+    return first<0?[]:buffered.slice(Math.max(0,first-2));
+  }
+  return buffered;
+}
 function record(button,follow="",prefix=[]){
   followToken=follow;
-  manual=button;recording=true;voiced=!!follow;silence=0;frames=prefix;queue=[];micState();
+  if(button){epoch++;waking=false;}
+  manual=button;recording=true;voiced=!!follow||prefix.some(s=>micLevel(s)>460);
+  silence=0;frames=prefix;queue=[];micState();
 }
 async function finish(){
   if(!recording)return;
@@ -249,7 +322,7 @@ async function finish(){
   const raw=combine(frames),serial=voiceSerial,mark=generation;frames=[];micState();
   if(!$("wake").checked)closeMic();
   try{
-    if(raw.length<3840)throw new Error("Bitte etwas länger sprechen.");
+    if(raw.length<3840)throw new Error(serial?"Bitte alles mit „Meine Anfrage lautet …“ wiederholen.":"Bitte etwas länger sprechen.");
     if(serial){await window.voiceUI.command(raw,serial,"0",followToken);return;}
     const r=await (await api("audio/stt",raw)).json();
     if(mark!==generation)return;
@@ -258,31 +331,37 @@ async function finish(){
 }
 async function frame(samples){
   if(!stream||busy||sending)return;
-  const mean=Math.sqrt(samples.reduce((k,n)=>k+n*n,0)/samples.length);
+  const mean=micLevel(samples);
   if(recording)window.lightRing.input(Math.min(mean/2600,1));
   if(recording){
     frames.push(samples);if(mean>460){voiced=true;silence=0;}else silence++;
     if(frames.length>=375||(!manual&&((voiced&&silence>12)||(!voiced&&frames.length>70))))await finish();
   }else if($("wake").checked){
-    queue.push(samples);if(queue.length>10)queue.shift();
+    if(queue.length<=wakeBufferLimit())queue.push(samples);
     if(waking||queue.length<2)return;
     const mark=epoch;waking=true;
     try{
-      const prefix=queue.splice(0);
+      const prefix=queue.splice(0,voiceSerial?10:5);
       const data=await (await api("audio/wake",combine(prefix),undefined,voiceSerial?{"X-B1-Voice":voiceSerial}:{})).json();
-      if(mark===epoch){interruptOutput(data.cut);window.voiceUI?.listening("0",data);}
-      if(mark===epoch&&data.awake&&!busy&&!recording)record(false,data.follow||"",data.follow?[...prefix,...queue]:[]);
-    }catch(e){$("wake").checked=false;closeMic();error(e);}finally{waking=false;}
+      if(mark!==epoch)return;
+      manualReply=data.replyToken||"";
+      interruptOutput(data.cut);window.voiceUI?.listening("0",data);
+      const start=afterWake(data,prefix,queue);
+      if(start&&!busy&&!recording&&!sending)record(false,data.follow||"",start);
+    }catch(e){if(mark===epoch){$("wake").checked=false;closeMic();error(e);}}
+    finally{if(mark===epoch)waking=false;}
   }
 }
 async function openMic(button){
-  if(stream){if(button)record(true);return;}
+  if(stream){if(button)record(true,manualReply);return;}
   if(busy||sending||ctx)return;
   const mark=epoch;
   $("alerts").textContent="";
   try{
     if(!navigator.mediaDevices)throw new Error("Mikrofonzugriff nur über localhost.");
-    ctx=new AudioContext();window.consoleUI.phase();await ctx.resume();
+    ctx=new AudioContext();window.consoleUI.phase();
+    if(ctx.state==="suspended")$("listening").textContent="Zum Starten des Tons einmal klicken";
+    await ctx.resume();
     if(mark!==epoch)return;
     await ctx.audioWorklet.addModule("/mic.js");
     if(mark!==epoch)return;
@@ -294,20 +373,27 @@ async function openMic(button){
     const lease=await (await api("audio/acquire",{})).json();
     if(mark!==epoch)return;
     voiceSerial=lease.serial||null;
+    if(window.voiceUI?.mode()==="verified"&&!voiceSerial)throw new Error("Stimmprüfung nicht verfügbar.");
     if(voiceSerial&&$("wake").checked)await window.voiceUI.extra(ctx,stream);
     if(mark!==epoch)return;
     const node=new AudioWorkletNode(ctx,"b1-pcm");node.port.onmessage=e=>frame(e.data);
     ctx.createMediaStreamSource(stream).connect(node).connect(ctx.destination);
-    if(button)record(true);else micState();await devices();
+    manualReply=lease.replyToken||"";
+    if(button)record(true,manualReply);else micState();await devices();
   }catch(e){if(mark===epoch){$("wake").checked=false;closeMic();error(e);}}
 }
 $("mic").onclick=()=>recording?finish():openMic(true);
-$("wake").onchange=()=>$("wake").checked?openMic(false):closeMic();
+$("wake").onchange=()=>{rememberVoiceSetting("wake");if($("wake").checked)openMic(false);else closeMic();};
+document.addEventListener("click",()=>{if(ctx?.state==="suspended")ctx.resume().catch(error);});
+document.addEventListener("visibilitychange",()=>{
+  if(document.hidden)audioReady=false;else refresh();
+});
+$("voicePanel").addEventListener("close",()=>{if(active)refresh();});
 $("input").onchange=()=>{closeMic();if($("wake").checked)openMic(false);};
 window.addEventListener("pagehide",closeMic);
 document.addEventListener("DOMContentLoaded",()=>{
   devices().catch(()=>{});
-  api("status").then(()=>signed(true)).catch(()=>signed(false));setInterval(refresh,6000);
+  api("status").then(()=>signed(true)).catch(()=>resumeBrowser().catch(()=>signed(false)));setInterval(refresh,6000);
 });
 
 // Local owner-only memory controls. Render stored text literally.

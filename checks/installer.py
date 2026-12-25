@@ -136,6 +136,16 @@ echo 'WM_CLASS(STRING) = "mousepad", "Mousepad"'
         self.assertIn("--no-build",calls)
         self.assertEqual((self.root/".local/keys/login").read_text(),key)
 
+    def test_local_research_profile_and_pairing_admin(self):
+        self.invoke("install")
+        self.env["B1_WEB_ENABLED"] = "false"
+        self.assertIn("--wait-timeout 90 research", self.invoke("web"))
+        self.env["B1_WEB_ENABLED"] = "true"
+        self.assertNotIn("--wait-timeout 90 research", self.invoke("offline"))
+        self.assertIn("fetch voices", self.invoke("voices-install"))
+        self.assertIn("exec web python -m app.browser_access trust", self.invoke("trust"))
+        self.assertIn("exec -T web python -m app.browser_access forget", self.invoke("forget-browsers"))
+
     def test_cpu_usable_on_gpu_failure(self):
         self.env["GPU_FAIL"]="1"
         calls=self.invoke("install",False)
@@ -214,6 +224,10 @@ echo 'WM_CLASS(STRING) = "mousepad", "Mousepad"'
         self.assertLess(log.index("stop adapter forge connect research"),log.index("-d gateway"))
         self.assertIn("up --no-build --pull never --wait --wait-timeout 90 -d gateway",log)
         self.assertNotIn("devices.yaml",log)
+        linked=self.invoke("web-terminals")
+        self.assertIn("-d gateway",linked)
+        self.assertIn("--wait-timeout 90 research",linked)
+        self.assertNotIn("--wait-timeout 120 adapter",linked)
         self.assertIn("terminals.yaml down",self.invoke("offline"))
         self.assertNotIn("terminals.yaml",self.invoke("start"))
 

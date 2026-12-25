@@ -63,6 +63,7 @@ class World:
             and s.get("project") == p
             and not s.get("private")
             and s.get("expiry", float("inf")) > time.monotonic()
+            and ("browser" not in s or self.d.front.session_valid(s))
             and any(row is s for row in self.d.front.sessions.values())
         )
 
@@ -191,6 +192,7 @@ class World:
             regulation=self.control.view(p),
             lessons=self.lessons(p),
             terminals=self.displays.state(p),
+            pairingRequests=list(self.displays.requests),
             gateway=self.displays.enabled,
             remaining=max(0, int(self.active[p]["end"] - time.monotonic())) if plan else 0,
             diagnostic=model.diagnostic(self.d, p, g),
@@ -481,6 +483,7 @@ class World:
             return dict(
                 regulation=self.control.view(p),
                 terminals=self.displays.state(p),
+                pairingRequests=list(self.displays.requests),
                 active=bool(self.scene(p)),
             )
         if op == "image":

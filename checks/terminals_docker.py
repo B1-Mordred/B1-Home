@@ -27,6 +27,8 @@ class Gateway(unittest.IsolatedAsyncioTestCase):
                 requests.append(
                     (req.path, req.headers.get("X-View"), req.headers.get("Cookie"), await req.json())
                 )
+                if req.path in ("/request", "/claim"):
+                    return web.json_response({"token":"pending-ticket" if req.path=="/request" else "new-device"})
                 return web.json_response({"view": None})
 
             local = web.Application()
@@ -46,7 +48,7 @@ class Gateway(unittest.IsolatedAsyncioTestCase):
                     "X-View": "display",
                 }
                 async with ClientSession() as http:
-                    for url in ("/", "/terminal.js", "/terminal.css"):
+                    for url in ("/", "/terminal.js", "/terminal.css", "/mic.js"):
                         async with http.get(base + url, headers=headers, ssl=client) as r:
                             self.assertEqual(r.status, 200)
                             self.assertEqual(r.headers["Cache-Control"], "no-store")
@@ -69,6 +71,23 @@ class Gateway(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(
                         requests, [("/poll", "display", None, {}), ("/roomStop", "display", None, {})]
                     )
+                    for op, marker, name, secret in (
+                        ("request", "", "__Host-b1request", "pending-ticket"),
+                        ("claim", "@pending", "__Host-b1view", "new-device"),
+                    ):
+                        async with http.post(base + "/view/" + op, json={},
+                                             headers={**headers, "X-View": marker}, ssl=client) as r:
+                            self.assertEqual(r.status, 200)
+                            self.assertNotIn(secret, await r.text())
+                            cookie = r.cookies[name]
+                            self.assertTrue(cookie["secure"] and cookie["httponly"])
+                            self.assertEqual(cookie["samesite"], "Strict")
+                            headers["Cookie"] = name + "=" + cookie.value
+                    self.assertEqual(requests[-1], ("/claim", "pending-ticket", None, {}))
+                    async with http.post(base + "/view/wake", json={"clip": "test"},
+                                         headers={**headers, "X-View": "@paired"}, ssl=client) as r:
+                        self.assertEqual(r.status, 200)
+                    self.assertEqual(requests[-1], ("/wake", "new-device", None, {"clip":"test"}))
             finally:
                 await outside.cleanup()
                 await inside.cleanup()

@@ -9,6 +9,7 @@ import time
 
 from .. import calendar12, personal, pixels, shelf
 from .profiles import normal
+from .model import unit
 
 WINDOW = 12
 HISTORY = 180
@@ -22,6 +23,8 @@ class Turn:
     until: float
     intent: str
     duplex: bool = False
+    evidence: tuple = ()
+    report: object = None
 
 
 class Dialogue:
@@ -70,12 +73,25 @@ class Dialogue:
         entry = self.windows.pop(ctx.channel, None)
         if not entry or entry.speaker != ctx.ident or token != entry.token or not self.allowed(ctx):
             raise ValueError()
+        # Compare the present clip against the full utterance as well as recent
+        # turns. Short replies never replace their anchor or grant new rights.
+        if entry.evidence:
+            anchor = entry.evidence[0]
+            floor = 0.48 if ctx.short else 0.37
+            if (float(ctx.sample @ anchor) < floor
+                    or float(ctx.sample @ unit(sum(entry.evidence))) < floor):
+                raise ValueError()
+        if ctx.short:
+            if not entry.evidence or len(entry.evidence) >= 3:
+                raise ValueError()
+            ctx.evidence = (*entry.evidence, ctx.sample)
+        ctx.report = entry.report
         ctx.previous = entry.intent
 
     def finish(self, ctx, text, answer):
         self.windows.clear()
         kind = ctx.intent.name
-        if not self.allowed(ctx) or kind not in READ | {"dialog", "info", "scene"}:
+        if not self.allowed(ctx) or kind not in READ | {"dialog", "info", "scene", "web"}:
             return
         now = time.monotonic()
         if kind == "dialog":
@@ -86,7 +102,8 @@ class Dialogue:
             self.history[key] = (now + HISTORY, turns)
         self.windows[ctx.channel] = Turn(ctx.ident, secrets.token_urlsafe(24), now + WINDOW, kind,
             kind=="dialog" and "duplex" in ctx.rights and ctx.cap>=3 and
-            ctx.hub.front.desk.partner.enabled and ctx.hub.front.desk.policy.limit(ctx.project,"partner",ctx.cap)>=3)
+            ctx.hub.front.desk.partner.enabled and ctx.hub.front.desk.policy.limit(ctx.project,"partner",ctx.cap)>=3,
+            ctx.evidence or (ctx.sample,), ctx.report if kind == "web" else None)
 
     def token(self, channel):
         entry = self.windows.get(channel)

@@ -2,6 +2,10 @@
 
 Ein deutschsprachiger Assistent für ein einzelnes Linux-Notebook mit RTX 3060 Laptop und 64 GiB RAM. Alle KI- und Sprachdienste laufen per Docker auf dem Notebook. Ein separater Recherchedienst darf bei einem Suchauftrag öffentliche Webseiten lesen. Der Betrieb benötigt weder den P40-Server noch einen anderen KI-Dienst.
 
+**[Stimme und Persönlichkeit](docs/SPRACHDIALOG.md#stimme-und-persönlichkeit)** liegen unter **Einstellungen**. Profile verbinden eine eigene Soul-Beschreibung mit Ton, Antwortlänge, gelegentlichem Sarkasmus und lokaler Piper-Ausgabe. Ein eigener Aktivierungstext ist anstelle von „Hey Jarvis“ möglich.
+
+**[Sprachdialog und Anmeldung ohne Code](docs/SPRACHDIALOG.md)** erklärt kurze Rückfragen, die öffentliche Websuche mit geprüfter Stimme und die einmalige Browserfreigabe. Mit `./b1 web-terminals` bleiben Modelle und Sprache lokal, während der Recherchedienst öffentliche Quellen abrufen kann. `./b1 offline-terminals` sperrt die Internetsuche.
+
 **[JARVIS 7.5 · Persönliche Autonomie und Raumterminals](docs/JARVIS-7.5.md)** verbindet Ziele, Erlebnisse, Wochenbudgets, Quellen und Geräte. Starte unter **Projekte → Persönliche Autonomie** oder frage „Wo waren wir stehen geblieben?“. Mehrere Raumterminals zeigen gleichzeitig separat freigegebene Messwerte. Private Arbeitsstände bleiben an eine Anzeige gebunden. [Update und Offline-Start](docs/JARVIS-7.5.md#update-auf-b1).
 
 **[JARVIS-Konsole · Sprachmodus und Arbeitsmodus](docs/KONSOLE.md)** startet mit einem animierten Lichtring. Über **Projekte**, **Mein Tag** oder **Räume** öffnest du die Arbeitsansicht. Ein Klick auf den kleinen Ring führt zurück. Über das JARVIS-Logo erreichst du Vollbild und den 3D-Maßvergleich. Die Konsole läuft im bestehenden lokalen Webcontainer. In älteren Anleitungen entspricht „Arbeit“ dem heutigen **Projekte**.
@@ -62,10 +66,9 @@ Für Qwen4 fallen rund 37,3 GB Downloads plus Aufbereitung an. Für eine Erstins
 ./b1 configure
 ./b1 install
 ./b1 status
-./b1 login
 ```
 
-Öffne [127.0.0.1:8787](http://127.0.0.1:8787) und gib den im eigenen Terminal angezeigten Code ein. Der Code ist ein lokales Kennwort. Behandle ihn vertraulich. Port und Modellparameter stehen in [der Konfigurationsvorlage](.env.example). `./b1 configure` erstellt eine fehlende `.env`. Änderungen an dieser Datei werden beim nächsten `./b1 start` berücksichtigt.
+Öffne [127.0.0.1:8787](http://127.0.0.1:8787) und wähle **Ohne Code verbinden**. Bestätige die angezeigte Anfrage einmalig auf B1 mit `./b1 trust`. Alternativ zeigt `./b1 login` das lokale Kennwort an. Behandle ihn vertraulich. Port und Modellparameter stehen in [der Konfigurationsvorlage](.env.example). `./b1 configure` erstellt eine fehlende `.env`. Änderungen an dieser Datei werden beim nächsten `./b1 start` berücksichtigt.
 
 **Zuerst steht der CPU-Chat bereit.** In einem zweiten Terminal kannst du bereits während der großen Downloads `./b1 chat` starten oder `./b1 ask 'Was prüft ./b1 doctor?'` ausführen. `/status` zeigt den Installationsstand, `/neu` verwirft den Dialog und `/ende` schließt die Konsole. Für den reinen CPU-Betrieb genügt `./b1 setup`. Die Browseroberfläche und Webrecherche gehören zum vollständigen Stack.
 
@@ -79,14 +82,14 @@ Für Qwen4 fallen rund 37,3 GB Downloads plus Aufbereitung an. Für eine Erstins
 | „Suche im Web nach Polarlichtern“, „Recherchiere …“ oder `/web …` | Getrennter Dienst sucht und liest bis zu drei öffentliche Treffer ohne Rückfrage. Er zeigt Textauszüge und verlinkte Quellen |
 | `/recherche Polarlicht` | Erweiterter Quellenvergleich mit getrenntem PDF-Leser. Über „Arbeit → Recherche“ sind auch Beobachtungen möglich. |
 | „Sprechen“ | Erster Klick startet die Aufnahme, zweiter Klick übergibt sie zur lokalen Erkennung |
-| „Hey Jarvis“ | In den Audioeinstellungen aktivieren und das Mikrofon freigeben. Nach dem Aktivierungswort kurz pausieren und sprechen |
+| Aktivierungstext | Bei geprüfter Stimme ist „Hey Jarvis“ voreingestellt. Der Text ist unter **Stimme & Persönlichkeit** änderbar. Bei einem eigenen Satz erst das Aufnahmesignal abwarten. |
 | [„Arbeit“](docs/ARBEITSBEREICH.md) | Projektquellen, Aufträge, Werkzeuge, ausführbare Python-Skills und Automatik |
 | [„Gedächtnis & Skills“](docs/GEDAECHTNIS.md) | Projekt wählen, privat sprechen, frühere Gespräche und Fakten suchen, gelernte Abläufe anzeigen, pausieren oder zurücksetzen |
 | „Notizen und Erinnerungen“ | Schreiben und Löschen erfordern eine Bestätigung in der Oberfläche. Erinnerungen erscheinen im geöffneten Tab |
 
 Im Modus **Automatisch** lösen ausdrückliche Suchaufträge die Webrecherche aus. Eine normale Unterhaltungsfrage bleibt lokal. Im Modus **Web** wird jede Eingabe als Suchanfrage behandelt. Der Kurzchat läuft auch bei ausgefallener Analyse. Die Oberfläche zeigt nicht verfügbare Routen an. Ein automatischer Wechsel zu einem fremden Modell findet nicht statt.
 
-Audio verwendet openWakeWord, faster-whisper Small mit deutscher Erkennung und Piper mit der Stimme Thorsten. Das Mikrofon bleibt anfangs aus. Browser können Hintergrundtabs pausieren. Während der Wiedergabe pausiert die Erkennung. `./b1 listener-on` startet bei Bedarf den separaten Linux-ALSA-Container mit Zugriff auf die gewählten ALSA-Steuer- und PCM-Geräte, `./b1 listener-off` beendet ihn. Prüfe zuvor die Geräte in `.env`. Im klassischen Modus teilen sich Browser und Hintergrunddienst einen exklusiven Eingang. Mit aktiver Stimmprüfung sind mehrere freigegebene Eingänge parallel möglich. Aufgezeichnete Sprache wird nicht als Datei gespeichert.
+Audio verwendet openWakeWord, faster-whisper Small mit deutscher Erkennung und Piper mit der Stimme Thorsten. Ohne Stimmprüfung bleibt das Mikrofon anfangs aus. Bei aktiver Stimmprüfung für Browser und USB sind Aktivierungswort und Vorlesen standardmäßig eingeschaltet. Browser können Hintergrundtabs pausieren. Während der Wiedergabe pausiert die Erkennung. `./b1 listener-on` startet bei Bedarf den separaten Linux-ALSA-Container mit Zugriff auf die gewählten ALSA-Steuer- und PCM-Geräte, `./b1 listener-off` beendet ihn. Prüfe zuvor die Geräte in `.env`. Im klassischen Modus teilen sich Browser und Hintergrunddienst einen exklusiven Eingang. Mit aktiver Stimmprüfung sind mehrere freigegebene Eingänge parallel möglich. Aufgezeichnete Sprache wird nicht als Datei gespeichert.
 
 ## Lokaler Arbeitsbereich
 

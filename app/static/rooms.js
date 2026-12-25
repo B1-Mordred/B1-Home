@@ -1,7 +1,7 @@
 "use strict";
 window.roomsUI=({panel,levels,options,val,confirmAction,project})=>{
   const labels={video:"Livebild",listen:"Kameramikrofon",talk:"Lautsprecher und Sprechtaste",ptz:"Schwenken, Neigen und Zoom",
-    detect:"Objekte erkennen",wake:"„Hey Jarvis“",identify:"Stimmprofil prüfen",answer:"Im Raum antworten",notify:"Ereignis melden",
+    detect:"Objekte erkennen",wake:"Aktivierungswort",identify:"Stimmprofil prüfen",answer:"Im Raum antworten",notify:"Ereignis melden",
     follow:"Ziel mit PTZ nachführen",announce:"Ereignis im Raum ansagen",
     presence:"Anwesenheit",locate:"Gegenstände merken",link:"Raumwechsel verknüpfen",events:"Ungewöhnliche Ereignisse melden",
     face:"Gesichtsabgleich nach Stimmprüfung",chime:"Raumhinweis ansagen"};

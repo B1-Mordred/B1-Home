@@ -37,7 +37,7 @@ Bei Kamerabetrieb auf dem Vorbereitungsrechner zusätzlich `./b1 cameras-install
 2. Unter **Audio** das Mikrofon für die drei Proben wählen. Im Chat **Stimmen → Stimme einrichten** öffnen. Ein Kürzel genügt. Rolle und Stufe je Eingang wählen. Alle Browsermikrofone teilen die Berechtigung „Browser und USB“. Der ALSA-Eingang und jede Kamera besitzen eigene Grenzen.
 3. Nur mit Einwilligung der sprechenden Person fortfahren. Anmeldecode eingeben, **Drei Proben vorbereiten** wählen und die drei zufälligen Wortfolgen einzeln über **Probe starten** vorlesen. Nach dem letzten Wort **Probe beenden** drücken. Deutlich sprechen, zwischen den Wörtern kurz pausieren und die Entfernung leicht variieren. Jede Probe dauert zwei bis zwölf Sekunden. Die Einrichtung verfällt nach vier Minuten.
 4. Zum Speichern erneut den Code eingeben und **Profil verschlüsselt speichern** wählen. Dann den Code nochmals eingeben und **Für diese Anmeldung aktivieren** wählen. Eine einzelne lokale Anmeldung steuert die Freigabe. Die Aktivierung schaltet selbst kein Mikrofon ein.
-5. Mit **Sprechen** eine Frage testen, etwa „Wie lange kocht Reis?“. Für freihändiges Sprechen **Hey Jarvis** einschalten und nach dem Aktivierungswort kurz pausieren. Die Aktion **Sofort sperren** beendet alle Sprachfreigaben, laufende Sprachtimer und Kameraverbindungen. Für den ALSA-Dienst zusätzlich `./b1 listener-off` verwenden.
+5. Mit **Sprechen** eine Frage testen, etwa „Wie lange kocht Reis?“. Das Aktivierungswort und Vorlesen sind bei aktivierter Stimmprüfung für den Browser voreingestellt. Die Aktion **Sofort sperren** beendet alle Sprachfreigaben, laufende Sprachtimer und Kameraverbindungen. Für den ALSA-Dienst zusätzlich `./b1 listener-off` verwenden.
 
 Bei einem neuen Profil, einer Änderung der Rechte, Abmeldung, einem Projektwechsel, einem Projektstopp, dem Ende der Anmeldung oder Neustart ist erneut eine lokale Aktivierung nötig. Über **Bearbeiten** lassen sich alle Eingänge auf 0 setzen. **Profil löschen** entfernt das Profil. Nach dem Löschen des letzten Profils bleibt der Sprachzugriff gesperrt, bis der Besitzer den klassischen Sprachchat ausdrücklich mit seinem Code reaktiviert. Das Löschen eines Projektgedächtnisses löscht auch dessen Stimmprofile.
 
@@ -65,6 +65,17 @@ Bei einer Sprachstation mit „Hey Jarvis“ bleibt die Wiedergabe des Kameramik
 
 Über **Am B1 mithören** und **Mithören beenden** wechselst du zwischen beiden Betriebsarten. Solange B1 den Kameraton zum Mithören überträgt, pausieren die Sprachbefehle an allen Eingängen. Damit sinkt das Risiko, dass ein zweites Mikrofon die wiedergegebene Stimme mit anderen Raumrechten verarbeitet. Beim Umschalten verwirft B1 Aufnahmen, die sich mit der Wiedergabe überschneiden. Das Livebild läuft weiter.
 
+## Kurze Eingaben im Browser
+
+Hauptmikrofon und zusätzliche USB-Eingänge behalten beim Warten auf die Erkennung von „Hey Jarvis“ bis zu zehn Audioblöcke (800 ms) im Arbeitsspeicher. Vom Erkennungsblock selbst zählt nur der Teil nach dem Auslöser. Bei einem Überlauf verwirft der Browser die Aufnahme und bittet um Wiederholung.
+
+- Für „Status“ und „Uhrzeit“ kann schon eine direkte Frage mit 25 bis 47 aktiven Blöcken von je 20 ms genügen. Die gesamte Aufnahme darf dafür höchstens vier Sekunden dauern. Erforderlich sind die Signal- und Synthetikprüfung, ein eindeutiger Profiltreffer, die Browserfreigabe und der Wiederholungsschutz. Die Antwort kommt direkt aus B1. Sie enthält keine persönlichen Hinweise und öffnet kein Gesprächsfenster.
+- Im [laufenden Dialog](SPRACHDIALOG.md) können nach einer vollständigen Prüfung bis zu zwei eng begrenzte Rückfragen mit je mindestens 240 ms aktiver Sprache folgen. Das erfordert das Gesprächsrecht und neue, übereinstimmende Stimmnachweise am selben Eingang.
+- Für neue persönliche Anfragen, Websuchen und Aktionen bleiben mindestens eine Sekunde Aufnahme und 48 aktive Blöcke (960 ms) erforderlich. Schweigen und das Aktivierungswort zählen nicht als Stimmnachweis. Wenn der Browser zur Wiederholung auffordert, sprich den vollständigen Wunsch in einem Zug, zum Beispiel „Meine Anfrage lautet, welche Termine habe ich heute?“. Bei **Sprechen** erneut die Taste verwenden. Im freihändigen Betrieb die Anzeige für das Aktivierungswort oder die Rückfrage beachten.
+- Jede Wiederholung wird neu geprüft. Erst nach erfolgter Identifikation entfernt B1 die einleitenden Wörter „Meine Anfrage lautet“ und prüft den eigentlichen Wunsch mit denselben Rechten wie bisher. Die vorherige Aufnahme wird weder ergänzt noch nachträglich ausgeführt.
+
+Für das Update Weboberfläche und Sprachdienst gemeinsam mit `./b1 speakers-install` bauen, das bisherige Offline-Profil wieder starten und die Seite neu laden. Vorhandene Stimmprofile bleiben verwendbar.
+
 ## Rollen und Befehle
 
 Die niedrigste Grenze entscheidet. Es gelten die globale Höchststufe, das Projekt, das betroffene Werkzeug, **Sprachbefehle**, Rolle, Eingang und gegebenenfalls die Raumverbindung. Ein Profil kann niemals die Projektgrenzen anheben. Alle Änderungen am Profil sowie die Aktivierung brauchen eine Eingabe des lokalen Anmeldecodes. Der Code wird nie gesprochen.
@@ -90,7 +101,7 @@ Eine unbekannte Stimme bekommt bei ausreichender Signalqualität auf einem aktiv
 - B1 filtert sehr ähnliche Tonfolgen innerhalb von zwei Minuten, gleichlautende Transkripte für sechs Sekunden und identische bereits akzeptierte PCM-Daten anhand eines verschlüsselten, schlüsselgebundenen Prüfwertes für bis zu 24 Stunden. Auch eine absichtliche Wiederholung kann abgewiesen werden. Ein erstmalig abgespielter Mitschnitt bleibt ein Risiko.
 - `.local/state/speakers.sqlite` wird im Docker-Betrieb mit SQLCipher und dem vorhandenen Tresorschlüssel verschlüsselt. Sie enthält Stimmvektoren, Kürzel, Freigaben, Modellversion und die zeitlich begrenzten Prüfwerte. Die Datenbank gehört nicht zur regulären B1-Sicherung. Ein Restore ersetzt bestehende Stimmprofile nicht und aktiviert keine Sitzung. Beim Umzug auf einen frischen Rechner die Profile neu anlegen.
 - Keine Sprachproben, Audiomitschnitte oder vollständigen Sprachtranskripte werden im geschützten Modus archiviert oder zum Lernen verwendet. Prüftexte bleiben bis zur Entscheidung kurz im Speicher. Bestätigte Aufgaben werden wie manuell angelegte Aufgaben gespeichert. Das Protokoll enthält Aktionsarten und die regulären Einträge bestätigter Vorgänge.
-- Die eigentliche Eignung hängt vom Mikrofon, der Raumakustik und der Entfernung ab. Kurze Befehle können an der Mindestsprechzeit von knapp einer Sekunde scheitern. Bei Fehlablehnungen eine längere Formulierung versuchen. Die Kameraanbindung aus Phase 14 kann im LAN unverschlüsselt sein. Kamerazugriffe am Router einschränken.
+- Die eigentliche Eignung hängt vom Mikrofon, der Raumakustik und der Entfernung ab. Bei Fehlablehnungen die [Hinweise zu kurzen Eingaben](#kurze-eingaben-im-browser) beachten. Die Kameraanbindung aus Phase 14 kann im LAN unverschlüsselt sein. Kamerazugriffe am Router einschränken.
 
 ## Abnahme auf dem eigenen Gerät
 

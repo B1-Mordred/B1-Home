@@ -38,6 +38,10 @@ class Browser(baseline.Browser):
             )
 
         station.router.add_get("/terminal.{ext:html|css|js}", asset)
+        async def microphone(_):
+            return web.FileResponse(Path(__file__).resolve().parents[1] / "app" / "static" / "mic.js")
+
+        station.router.add_get("/mic.js", microphone)
         station.router.add_post("/view/{op}", displays.handle)
         site = await self.listen(station)
         async with async_playwright() as pw:
@@ -92,6 +96,50 @@ class Browser(baseline.Browser):
                 await owner.click("#worldDisconnect")
                 await panel.wait_for_selector("#join", state="visible")
                 self.assertEqual(await panel.text_content("#note"), "")
+
+                # No PIN on the terminal, compare its label on the owner UI instead.
+                await panel.click("#request")
+                await panel.wait_for_selector('#status:has-text("Anzeige bestätigen")')
+                label = next(iter(displays.requests))
+                self.assertIn(label, await panel.text_content("#status"))
+                await owner.wait_for_function("()=>document.querySelector('#worldRequest').options.length===2")
+                await owner.select_option("#worldRequest", label)
+                await owner.check("#worldTalk")
+                await owner.click("#worldPair")
+                await confirm()
+                await panel.wait_for_selector('#status:has-text("Warte")')
+                self.assertFalse(await panel.is_visible("#display"))
+                from types import SimpleNamespace
+                from unittest.mock import AsyncMock, Mock
+                hub = self.front.speakers
+                who = SimpleNamespace(cap=lambda src: 3, rights={"term/werkbank": ["world"]})
+                await panel.evaluate("""()=>{
+                  window.tracks=[];
+                  navigator.mediaDevices.getUserMedia=async()=>{
+                    const ctx=new AudioContext(),stream=ctx.createMediaStreamDestination().stream;
+                    window.tracks.push(...stream.getTracks());return stream;
+                  };
+                }""")
+                with patch.object(hub, "project", "Allgemein"), patch.object(hub, "sources", {"term/werkbank"}), \
+                     patch.object(hub, "valid", return_value=True), patch.object(hub.vault, "profiles", return_value=[who]), \
+                     patch.object(hub, "worker", AsyncMock(return_value={"awake":False})) as worker, \
+                     patch.object(hub, "forget", Mock()):
+                    await owner.click('#worldClients button:has-text("Stand übergeben")')
+                    await confirm()
+                    await panel.wait_for_selector("#voiceOptions")
+                    await panel.click("#place")
+                    await panel.wait_for_selector('#micState:has-text("Warte auf")')
+                    self.assertTrue(await panel.is_checked("#wake"))
+                    self.assertTrue(await panel.is_checked("#speak"))
+                    await panel.wait_for_timeout(550)
+                    self.assertIn("room-wake", [call.args[0] for call in worker.await_args_list])
+                    await panel.uncheck("#wake")
+                    self.assertTrue(await panel.evaluate("()=>tracks.every(t=>t.readyState==='ended')"))
+                    await panel.check("#wake")
+                    await panel.wait_for_function("()=>tracks.some(t=>t.readyState==='live')")
+                    await owner.click("#worldDisconnect")
+                    await panel.wait_for_selector("#join", state="visible")
+                    self.assertTrue(await panel.evaluate("()=>tracks.every(t=>t.readyState==='ended')"))
                 self.assertFalse(errors, errors)
             finally:
                 await browser.close()

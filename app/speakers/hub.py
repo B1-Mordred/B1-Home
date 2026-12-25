@@ -1,6 +1,7 @@
 """Identity, permissions and revocation for all microphone transports."""
 
 import asyncio
+import re
 import secrets
 import time
 from collections import deque
@@ -14,10 +15,14 @@ from .. import authority, storage
 from ..common import fail
 from ..cameras import speech
 from . import acoustics, commands, dialog, profiles, rooms
+from .model import FOLLOW_FRAMES, PUBLIC_FRAMES, ShortSpeech, unit
 from .sound import Sound
 from .stations import STATION, Stations
 
 UNAVAILABLE = (ValueError, TypeError, KeyError, IndexError, OSError, aiohttp.ClientError, *storage.ERRORS)
+PUBLIC_QUESTIONS = {"status", "wie spät ist es", "wie viel uhr ist es", "uhrzeit"}
+RETRY = "Zu wenig Sprache für die Stimmprüfung. Bitte alles mit „Meine Anfrage lautet …“ wiederholen."
+LEAD_IN = re.compile(r"^meine anfrage lautet\b[\s,:.?!–-]+", re.I)
 
 
 @dataclass
@@ -37,6 +42,10 @@ class Access:
     person: object = None
     overlap: bool = False
     nav: str = ""
+    sample: object = None
+    short: bool = False
+    evidence: tuple = ()
+    report: object = None
 
     def check(self):
         h = self.hub
@@ -96,6 +105,12 @@ class Speakers:
 
     def expire(self):
         now = time.monotonic()
+        for sid, session in list(self.front.sessions.items()):
+            if "browser" in session and not self.front.session_valid(session):
+                session["expiry"] = 0
+                self.front.rooms.revoke(sid=sid)
+                self.detach(sid)
+                self.front.sessions.pop(sid, None)
         if self.stations.config and self.owner != STATION:
             s = self.front.sessions.get(self.owner)
             if not s or s["expiry"] <= now:
@@ -135,7 +150,7 @@ class Speakers:
             and not self.front.remote
             and s["project"] == self.project
             and not s["private"]
-            and s["expiry"] > time.monotonic()
+            and self.front.session_valid(s)
             and self.front.desk.policy.view(self.project)["epoch"] == self.epoch
             and self.front.desk.policy.limit(self.project, "speakers") >= 1
         )
@@ -204,6 +219,8 @@ class Speakers:
         async with self.front.http.post(
             VOICE + "/" + op, data=body, headers=self.front.voice_headers, timeout=30, allow_redirects=False
         ) as r:
+            if op in ("speaker", "speaker-public", "speaker-follow") and r.status == 422:
+                raise ShortSpeech()
             if r.status != 200:
                 raise ValueError()
             return await r.json()
@@ -470,17 +487,46 @@ class Speakers:
         ctx.check()
         return ctx
 
+    async def public_reply(self, ctx, raw, epoch):
+        """Short clips can only get a fixed, public reply. No context or dispatch."""
+        def check():
+            ctx.check()
+            if ctx.source != "browser" or self.sound.epoch != epoch or self.sound.muted():
+                raise ValueError()
+
+        check()
+        if len(raw) > 4 * 32000:
+            raise ShortSpeech()
+        proof = await self.worker("speaker-public", raw)
+        check()
+        if not self.vault.claim_public_browser(ctx.project, proof, raw):
+            raise ShortSpeech()
+        result = await self.worker("stt", raw)
+        check()
+        question = profiles.normal(result["text"])
+        if question not in PUBLIC_QUESTIONS:
+            raise ShortSpeech()
+        key = hash(question)
+        if key in self.last_words:
+            return ""
+        self.last_words[key] = time.monotonic()
+        return speech.reply(question, [])
+
     async def hear(self, sid, raw, serial, stream=None, *, slot="0", follow="",ui=None):
         """One clip, one trusted source, one decision. Ignore caller-supplied text, roles and scores."""
         self.expire()
         ctx = self.channel(sid, stream, slot)
         now = time.monotonic()
-        if serial != ctx.serial or len(raw) % 2 or not 32000 <= len(raw) <= 960000:
+        if serial != ctx.serial or len(raw) % 2 or not 0 < len(raw) <= 960000:
+            raise ValueError()
+        if len(raw) < 32000 and ctx.source != "browser" and not follow:
             raise ValueError()
         if self.busy or self.enrollment or self.sound.muted():
             return ""
         if follow and self.dialog.token(ctx.channel) != follow:
             return ""
+        if len(raw) < (FOLLOW_FRAMES if follow else PUBLIC_FRAMES) * 640:
+            raise ShortSpeech()
         before = self.sound.epoch
         if not await self.selection.enter(ctx.channel, raw):
             return ""
@@ -490,7 +536,7 @@ class Speakers:
         now = time.monotonic()
         while self.limits and now - self.limits[0] > 60:
             self.limits.popleft()
-        if len(self.limits) >= 24 or not self.sound.claim(raw):
+        if len(self.limits) >= 24 or not self.sound.claim(raw, follow=bool(follow)):
             return ""
         self.limits.append(now)
         sound_epoch = self.sound.epoch
@@ -502,9 +548,33 @@ class Speakers:
         prefix,self.prefix=self.prefix,None
         try:
             self.front.governor.voice()
-            proof = await self.worker("speaker", raw)
+            try:
+                if len(raw) < 32000:
+                    raise ShortSpeech()
+                proof = await self.worker("speaker", raw)
+            except ShortSpeech:
+                if prefix:
+                    raise
+                if follow:
+                    entry = self.dialog.windows.get(ctx.channel)
+                    if not entry or not entry.evidence or len(entry.evidence) >= 3 or len(raw) > 128000:
+                        raise
+                    ctx.check()
+                    ctx.short = True
+                    proof = await self.worker("speaker-follow", raw)
+                else:
+                    if ctx.source != "browser":
+                        raise
+                    answer = await self.public_reply(ctx, raw, sound_epoch)
+                    voice_ok = bool(answer)
+                    return answer
             ctx.check()
-            person = self.vault.identify(ctx.project, proof)
+            if ctx.short:
+                person = self.vault.follow_match(ctx.project, proof, entry.speaker)
+            else:
+                person = self.vault.identify(ctx.project, proof)
+            if person:
+                ctx.sample = unit(proof["vector"])
             if person and not person.cap(ctx.source):
                 return ""
             if person:
@@ -516,6 +586,8 @@ class Speakers:
                 ctx.rights = tuple(person.rights.get(ctx.source, ()))
             if follow:
                 self.dialog.resume(ctx, follow)
+            elif not person or any(t.speaker != ctx.ident for t in self.dialog.windows.values()):
+                self.dialog.windows.clear()
             clip=raw
             if (person and follow and prefix and prefix[0]>time.monotonic() and
                     prefix[1:5]==(ctx.channel,ctx.ident,follow,sound_epoch) and
@@ -531,6 +603,10 @@ class Speakers:
             if sound_epoch != self.sound.epoch or self.sound.muted():
                 return ""
             text = result["text"].strip()
+            if person and not ctx.short and ctx.source == "browser" and not ctx.overlap:
+                # Only strip the optional spoken lead-in after a full fresh match.
+                # Deduplication, grammar and permissions still see the exact request.
+                text = LEAD_IN.sub("", text, count=1).strip()
             if not text:
                 return ""
             # Independent of the microphone, timestamp, gain, punctuation or selected profile.
@@ -540,7 +616,7 @@ class Speakers:
             self.last_words[key] = time.monotonic()
             if not person:
                 public = profiles.normal(text)
-                if public in ("status", "wie spät ist es", "wie viel uhr ist es", "uhrzeit"):
+                if public in PUBLIC_QUESTIONS:
                     return speech.reply(public, [])
                 return ""
             if not self.vault.fresh(person.ident, raw):
@@ -549,7 +625,7 @@ class Speakers:
             if effective < 1:
                 return ""
             voice_ok=True
-            if not ctx.overlap and await self.front.rooms.pairing.verify(ctx, text):
+            if not ctx.overlap and not ctx.short and await self.front.rooms.pairing.verify(ctx, text):
                 return "Probe bestätigt. Bitte am B1 weiter."
             if sound_epoch != self.sound.epoch or self.sound.muted():
                 return ""
@@ -558,15 +634,17 @@ class Speakers:
                 return ""
             ctx.check()
             if ui is not None and ctx.nav:ui["view"]=ctx.nav
+            if ui is not None and ctx.intent.name == "web" and ctx.report:
+                ui["sources"] = ctx.report["sources"]
             self.dialog.finish(ctx, text, response)
-            if ctx.intent.name in ("info", "dialog"):
+            if not ctx.short and ctx.intent.name in ("info", "dialog"):
                 with suppress(ValueError):
                     extra = rooms.hint(ctx)
                     if not extra:
                         extra = self.front.desk.initiative.hint(ctx)
                     if extra:
                         response = response[:320] + extra
-            if ctx.intent.name not in ("dialog", "info", "clear"):
+            if ctx.intent.name not in ("dialog", "info", "clear", "web"):
                 self.front.desk.schedule.log(
                     ctx.project,
                     "Sprachbefehl",
@@ -589,6 +667,8 @@ class Speakers:
                 )
             return response
         finally:
+            if follow and self.dialog.token(ctx.channel) == follow:
+                self.dialog.windows.pop(ctx.channel, None)
             self.busy = False
             self.jobs.discard(task)
             desk=self.front.desk
@@ -611,6 +691,10 @@ class Speakers:
                 follow=req.headers.get("X-B1-Follow", ""),ui=ui,
             )
             return web.json_response({"answer": answer,**ui})
+        except ShortSpeech:
+            if sid == "device":
+                return fail(403, "Stimmprüfung nicht möglich.")
+            return web.json_response({"answer": "", "retry": RETRY})
         except UNAVAILABLE:
             return fail(403, "Sprachbefehl nicht freigegeben oder Stimme nicht sicher erkannt.")
 
@@ -639,7 +723,8 @@ class Speakers:
             self.wakes[pair] = (key, now + 90, self.sound.epoch)
             if sid == "device":
                 self.stations.device_alive()
-            return web.json_response({"ok": True, "verified": True, "serial": serial})
+            return web.json_response({"ok": True, "verified": True, "serial": serial,
+                                      "replyToken": self.dialog.token(ctx.channel)})
         if op == "release":
             if current:
                 self.wakes.pop(pair, None)
@@ -668,6 +753,9 @@ class Speakers:
         mark = self.sound.epoch
         self.wakes[pair] = (key, now + 90, mark)
         result = await self.worker("room-wake", key + raw)
+        tail = result.get("tail", 0)
+        if type(tail) is not int or not 0 <= tail < len(raw) // 2560:
+            raise ValueError()
         return web.json_response(
             {
                 "awake": bool(
@@ -677,6 +765,8 @@ class Speakers:
                     and self.wakes.get(pair, (None,))[0] == key
                 ),
                 "listeningForReply": bool(follow and self.dialog.token(ctx.channel) == follow),
+                "replyToken": self.dialog.token(ctx.channel),
+                "tail": tail,
             }
         )
 

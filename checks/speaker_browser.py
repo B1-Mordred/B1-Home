@@ -15,6 +15,15 @@ import test_cameras
 
 
 class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
+    async def worker(self, op, body):
+        # A silent MediaStream must not trigger all four microphones every 160 ms.
+        if op == "voices":
+            return {"voices": [{"id":"de_DE-thorsten-medium","count":1},
+                               {"id":"de_DE-thorsten_emotional-medium","count":8}]}
+        if op == "room-wake" and not any(body[32:]):
+            return {"awake": False}
+        return await super().worker(op, body)
+
     async def asyncSetUp(self):
         env = os.environ.copy()
         await super().asyncSetUp()
@@ -22,6 +31,145 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
         self.bypass_signal()
         self.h.stations.device = "local-test"
         self.h.stations.binding = "a" * 64
+
+    async def test_code_free_trust_then_resume_without_an_owner_code(self):
+        async with async_playwright() as pw:
+            browser = await pw.chromium.launch(
+                headless=True, executable_path=os.getenv("CHROMIUM"),
+                args=["--disable-dev-shm-usage", "--disable-gpu", "--mute-audio"],
+            )
+            try:
+                page = await browser.new_page()
+                page.set_default_timeout(8000)
+                await page.goto(str(self.site.make_url("/")))
+                await page.click("#connectBrowser")
+                await page.wait_for_selector('#connectInfo:has-text("./b1 trust")')
+                label, _ = self.front.browsers.pending()[0]
+                self.assertIn(label, await page.text_content("#connectInfo"))
+                self.assertFalse(await page.is_visible("#main"))
+                self.front.browsers.approve(label)
+                await page.wait_for_selector("#main")
+                self.assertNotIn("b1browser", await page.evaluate("document.cookie"))
+                await page.context.clear_cookies(name="b1home")
+                await page.reload()
+                await page.wait_for_selector("#main")
+                self.assertEqual(await page.input_value("#code"), "")
+                await page.evaluate("()=>document.getElementById('logout').click()")
+                await page.wait_for_selector("#gate")
+                await page.reload()
+                await page.wait_for_selector("#gate")
+                self.assertFalse(any(c["name"] == "b1browser" for c in await page.context.cookies()))
+            finally:
+                await browser.close()
+
+    async def test_personality_editor_and_wake_phrase(self):
+        async with async_playwright() as pw:
+            browser = await pw.chromium.launch(
+                headless=True, executable_path=os.getenv("CHROMIUM"),
+                args=["--disable-dev-shm-usage","--disable-gpu","--mute-audio"])
+            try:
+                page = await browser.new_page(viewport={"width": 390, "height": 844})
+                errors = []
+                page.on("pageerror", lambda e: errors.append(str(e)))
+                page.set_default_timeout(9000)
+                await page.goto(str(self.site.make_url("/")))
+                await page.fill("#code", self.code)
+                await page.click("#login button")
+                await page.click("#prefs")
+                await page.click("#characterPanel > summary")
+                await page.click("#characterNew")
+                await page.fill("#characterName", "Sternwarte")
+                await page.fill("#characterSoul", "Trocken und gelassen.")
+                await page.fill("#characterWake", "Hallo Computer")
+                await page.select_option("#characterTone", "dry")
+                await page.select_option("#characterVoice", "de_DE-thorsten_emotional-medium")
+                await page.select_option("#characterSpeaker", "0")
+                await page.click("#characterSave")
+                await page.wait_for_selector('#characterMessage:has-text("Gespeichert")')
+                self.assertEqual(self.front.character.data["profiles"][3]["speaker"], 0)
+                self.assertEqual(self.front.character.data["profiles"][3]["soul"], "Trocken und gelassen.")
+                self.assertIn("Hallo Computer", await page.text_content("#wakeLabel"))
+                self.assertTrue(await page.evaluate("()=>{const p=$('preferences');return p.scrollWidth<=p.clientWidth+1;}"))
+                await page.reload()
+                await page.click("#prefs")
+                await page.click("#characterPanel > summary")
+                await page.wait_for_selector("#characterName")
+                self.assertEqual(await page.input_value("#characterName"), "Sternwarte")
+                self.assertEqual(await page.input_value("#characterSpeaker"), "0")
+                await page.click("#characterReset")
+                await page.click("#characterSave")
+                await page.wait_for_selector('#characterMessage:has-text("Gespeichert")')
+                self.assertIn("Hey Jarvis", await page.text_content("#wakeLabel"))
+                self.assertFalse(errors, errors)
+            finally:
+                await browser.close()
+
+    async def test_wake_latency_keeps_command_on_primary_and_usb(self):
+        async with async_playwright() as pw:
+            browser = await pw.chromium.launch(
+                headless=True, executable_path=os.getenv("CHROMIUM"),
+                args=["--disable-dev-shm-usage", "--disable-gpu", "--mute-audio"],
+            )
+            try:
+                page = await browser.new_page()
+                await page.goto(str(self.site.make_url("/")))
+                await page.fill("#code", self.code)
+                await page.click("#login button")
+                await page.wait_for_selector("#main")
+                traces = await page.evaluate("""async () => {
+                    // Delay each simulated wake response. The trigger is block 1,
+                    // the unprocessed tail is block 2, and block 3 arrives in flight.
+                    const block=n=>new Int16Array(1280).fill(n);
+                    const traces=[];
+                    let release,handler;
+                    const reply=data=>({ok:true,json:async()=>data});
+                    const old=window.fetch;
+                    window.fetch=async (url,args)=>{
+                        if(url==="/api/audio/wake")
+                            return new Promise(resolve=>{release=()=>resolve(reply({awake:true,tail:1}));});
+                        if(url==="/api/audio/acquire")return reply({serial:"unit-test"});
+                        if(url==="/api/voice-command"){
+                            traces.push([args.headers["X-B1-Slot"],args.body[0],args.body[1280]]);
+                            return reply({answer:"",retry:"Bitte alles wiederholen."});
+                        }
+                        return old(url,args);
+                    };
+                    const primary={getAudioTracks:()=>[],getTracks:()=>[]};
+                    window.voiceUI.status({voiceMode:"verified",speakerPanel:true,speakerProject:"Allgemein"});
+                    stream=primary;voiceSerial="unit-test";$("wake").checked=true;
+                    await frame(block(1111));
+                    const wake=frame(block(2222));
+                    await frame(block(3333));
+                    release();await wake;
+                    for(let i=0;i<13;i++)await frame(block(0));
+                    traces.push($("alerts").textContent);
+                    $("alerts").textContent="";
+                    window.voiceUI.inputs([{kind:"audioinput",deviceId:"usb"}]);
+                    $("additionalMics").querySelector("input").checked=true;
+                    navigator.mediaDevices.getUserMedia=async()=>primary;
+                    window.AudioWorkletNode=class {
+                        constructor(){this.port={set onmessage(callback){handler=callback;}};}
+                    };
+                    const context={createMediaStreamSource:()=>({connect:()=>({connect(){}})})};
+                    await window.voiceUI.extra(context,primary);
+                    await handler({data:block(1111)});
+                    const delayed=handler({data:block(2222)});
+                    await handler({data:block(3333)});
+                    release();await delayed;
+                    for(let i=0;i<12;i++)await handler({data:block(0)});
+                    traces.push($("alerts").textContent);
+                    traces.push(afterWake({awake:true},[1,2],[3,4]));
+                    traces.push(afterWake({awake:true,follow:"fresh"},[1,2],[3,4]));
+                    traces.push(afterWake({awake:true},[1,2],Array(11).fill(9)));
+                    return traces;
+                }""")
+                self.assertEqual(traces, [
+                    ["0", 2222, 3333], "Bitte alles wiederholen.",
+                    ["1", 2222, 3333], "Bitte alles wiederholen.",
+                    [3, 4], [1, 2, 3, 4], None,
+                ])
+            finally:
+                await browser.close()
 
     async def test_observation_is_separate_and_consent_clears_on_changes(self):
         self.front.rooms.enabled = True
@@ -138,6 +286,12 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
                 await page.click("#voiceArm")
                 await page.wait_for_selector("#voiceState:has-text('Stimmprüfung aktiv')")
                 await page.click("#voiceClose")
+                # Confirm defaults on a newly verified browser, then explicitly reselect inputs.
+                await page.wait_for_function("()=>stream&&voiceSerial&&$('wake').checked&&$('speak').checked")
+                self.assertEqual(len(self.h.wakes), 1)
+                await page.evaluate("()=>{$('wake').click();$('speak').click();}")
+                await page.evaluate("()=>refresh()")
+                self.assertTrue(await page.evaluate("()=>!stream&&!$('wake').checked&&!$('speak').checked"))
                 # All four browser inputs must acquire separate wake states and release their tracks.
                 await page.evaluate("""() => {
                     output.setSinkId=async () => {};

@@ -1,0 +1,12 @@
+{
+  "de_DE-thorsten_emotional-medium.onnx": {
+    "url": "https://huggingface.co/rhasspy/piper-voices/resolve/0ca208afc2a2ee102b1e961e72e0a7e4907be3d0/de/de_DE/thorsten_emotional/medium/de_DE-thorsten_emotional-medium.onnx",
+    "bytes": 76745905,
+    "sha256": "c1764e652266cd6dcebf1b95c61973df5970a5f5272e94b655ff1ddf9a99d1ff"
+  },
+  "de_DE-thorsten_emotional-medium.onnx.json": {
+    "url": "https://huggingface.co/rhasspy/piper-voices/resolve/0ca208afc2a2ee102b1e961e72e0a7e4907be3d0/de/de_DE/thorsten_emotional/medium/de_DE-thorsten_emotional-medium.onnx.json",
+    "bytes": 5031,
+    "sha256": "92895b9e99f7cfc13f4a9879da615c3d6e0baa4d660e26d7b685abdd27a6d1d3"
+  }
+}

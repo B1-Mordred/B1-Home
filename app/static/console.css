@@ -101,7 +101,14 @@ body:has(#main[hidden]){overflow:auto}
 #login{background:none;border:none}
 #login h1{display:none}
 #login p{font-size:20px}
-#login .orb{margin:18px auto 42px;box-shadow:0 0 62px #0086ef66;border-color:var(--a);background:radial-gradient(#061727,#0a2737)}
+#characterEditor{display:grid;gap:12px;padding:12px 0}
+#characterEditor label{display:grid;gap:6px;min-width:0}
+#characterEditor :is(select,input,textarea){width:100%;min-width:0;accent-color:var(--a)}
+#characterEditor output,#characterMessage{color:var(--a)}
+#characterEditor .row{flex-wrap:wrap}
+#characterEditor small{line-height:1.5}
+#connectBox{width:min(390px,90vw);padding:0 24px}#connectBox p{line-height:1.55;margin-top:12px}#connectBox button{width:100%}#connectBox h1{font-size:21px;letter-spacing:5px;margin:12px 0 18px}
+#connectBox .orb{margin:18px auto 42px;box-shadow:0 0 62px #0086ef66;border-color:var(--a);background:radial-gradient(#061727,#0a2737)}
 #main #desk{position:relative;inset:auto;width:min(100%,1520px);height:100%;max-width:none;max-height:none;overflow:auto;overflow-wrap:anywhere;border:0;border-radius:0;background:none;color:inherit;padding:0 16px 16px;scroll-padding-top:72px}
 #desk>header.bar{min-height:0;gap:8px;padding:6px 0 9px}
 #desk #deskProject{color:var(--muted);max-width:45vw;letter-spacing:0}

@@ -6,7 +6,7 @@ import json
 import os
 from pathlib import Path
 import secrets
-from . import storage
+from . import browser_access, character, storage
 from .initiative import WHY
 from .world import model as world_model
 from .life import QUESTIONS as LIFE_QUESTIONS
@@ -37,6 +37,7 @@ PROBES = {
     "web": {"prompt": "/web Polarlicht"},
 }
 ASSETS = {"/": "index.html", "/style.css": "style.css", "/ui.js": "ui.js", "/rooms.js":"rooms.js", "/speakers.js":"speakers.js", "/vision.js":"vision.js", "/companion.js":"companion.js", "/flows.js":"flows.js", "/jarvis.js":"jarvis.js", "/desk.js":"desk.js", "/mic.js": "mic.js"}
+ASSETS["/character.js"] = "character.js"
 ASSETS["/initiative.js"]="initiative.js"
 ASSETS["/delegation.js"]="delegation.js"
 ASSETS["/partner.js"]="partner.js"
@@ -66,6 +67,7 @@ class Front:
     def __init__(self, base=Path("/state"), step=Path("/progress/status.json")):
         self.step = step
         self.login_key = key("login")
+        self.browsers = browser_access.Browsers(base, self.login_key)
         self.device = key("device")
         self.probe_key = key("probe")
         self.router_headers = auth(key("router-ui"))
@@ -83,6 +85,7 @@ class Front:
         self.db = storage.connect(base / "notes.sqlite", isolation_level=None)
         self.db.execute("PRAGMA secure_delete=ON")
         self.db.execute("CREATE TABLE IF NOT EXISTS notes(id TEXT PRIMARY KEY, body TEXT, due INTEGER)")
+        self.character = character.Character(self)
         self.cache = (0, {})
         self.governor=resources.Governor(self)
         self.mind = knowledge.Knowledge(self,base)
@@ -112,13 +115,43 @@ class Front:
             return fail(403, "Ungültiger Host.")
         if request.method != "GET" and request.headers.get("Origin") != "http://" + request.host:
             return fail(403, "Nur lokale Anfragen.")
-        if request.path in ASSETS or request.path == "/api/login":
+        if request.path in ASSETS or request.path in {"/api/login", "/api/browser"}:
             return await handler(request)
         sid = request.cookies.get("b1home", "")
-        if sid == "device" or sid not in self.sessions or self.sessions[sid]["expiry"] < now:
+        if sid == "device" or sid not in self.sessions or not self.session_valid(self.sessions[sid]):
             return fail(401, "Bitte anmelden.")
+        browser = self.sessions[sid].get("browser")
+        if browser and not hmac.compare_digest(browser, self.browsers.digest(
+                request.host, request.cookies.get(browser_access.COOKIE, ""))):
+            return fail(401, "Browserfreigabe fehlt.")
         request[SID] = sid
         return await handler(request)
+
+    def session_valid(self, session):
+        return session["expiry"] > time.monotonic() and (
+            "browser" not in session or self.browsers.valid(session["browser"]))
+
+    async def browser(self, req):
+        data = await req.json()
+        cookie = browser_access.COOKIE
+        token = req.cookies.get(cookie, "")
+        digest = self.browsers.digest(req.host, token)
+        if data == {"action": "request"}:
+            try:
+                token, label = self.browsers.request(req.host)
+            except ValueError:
+                return fail(429, "Zu viele Anfragen. Bitte zwei Minuten warten.")
+            resp = web.json_response({"label": label})
+            resp.set_cookie(cookie, token, httponly=True, samesite="Strict", max_age=120, path="/api")
+            return resp
+        if data != {"action": "resume"}:
+            return fail(400, "Unbekannte Aktion.")
+        state = self.browsers.state(digest)
+        if not state or not state[0]:
+            return web.json_response({"ok": False, "waiting": bool(state)})
+        resp = self.open_session(digest)
+        resp.set_cookie(cookie, token, httponly=True, samesite="Strict", max_age=browser_access.TTL, path="/api")
+        return resp
 
     async def login(self, req):
         now = time.monotonic()
@@ -130,6 +163,10 @@ class Front:
         if not hmac.compare_digest(str(value).encode(), self.login_key.encode()):
             self.fails.append(now)
             return fail(401, "Anmeldecode ungültig.")
+        return self.open_session()
+
+    def open_session(self, browser=None):
+        now = time.monotonic()
         sid = secrets.token_hex(32)
         for k, s in list(self.sessions.items()):
             if k != "device" and (s["expiry"] < now or len(self.sessions) > 16):
@@ -137,6 +174,8 @@ class Front:
                 self.speakers.detach(k)
                 self.sessions.pop(k)
         self.sessions[sid] = self.new_session()
+        if browser:
+            self.sessions[sid]["browser"] = browser
         resp = web.json_response({"ok": True})
         resp.set_cookie("b1home", sid, httponly=True, samesite="Strict", max_age=43200)
         return resp
@@ -156,10 +195,13 @@ class Front:
             self.mic = ("", 0)
         if req.path == "/api/reset":
             self.sessions[sid] = self.new_session()
-            self.sessions[sid].update({k:obj[k] for k in ("project","private","voiceMemory")})
+            self.sessions[sid].update({k:obj[k] for k in ("project","private","voiceMemory","browser") if k in obj})
         response = web.json_response({"ok": True})
         if req.path == "/api/logout":
             response.del_cookie("b1home")
+            self.browsers.revoke(obj.get("browser", ""))
+            self.browsers.revoke(self.browsers.digest(req.host, req.cookies.get(browser_access.COOKIE, "")))
+            response.del_cookie(browser_access.COOKIE, path="/api")
         if obj["history"]:
             try:
                 async with self.http.delete(HERMES + "/api/sessions/" + obj["agent_id"],
@@ -200,10 +242,15 @@ class Front:
             data["stopped"]=bool(self.desk and self.desk.policy.stopped)
             data["voiceStations"]=bool(self.speakers.stations.config)
             data["observing"]=self.speakers.stations.observation_end>time.monotonic()
+            data["wakePhrase"] = self.character.data["wake"]
+            data["voiceBrowser"]=data["voiceMode"]=="verified" and "browser" in self.speakers.sources
             data["speakerPanel"]=self.speakers.available and not self.sessions[req[SID]]["private"]
             data["speakerProject"]=self.sessions[req[SID]]["project"]
             data["speakerPending"]=len(self.speakers.pending) if self.speakers.owner==req[SID] else 0
         return web.json_response(data)
+
+    async def character_settings(self, req):
+        return await character.settings(self, req, req[SID])
 
     async def work(self,req):
         if not self.desk or req[SID]=="device":
@@ -419,7 +466,13 @@ class Front:
             style=self.desk.life.style(session["project"],session) or self.desk.initiative.style(session["project"])
             if style:
                 system+=" "+style
+        use_character = fast and not self.remote and not session["private"] and not authorized(req, self.probe_key)
+        if use_character:
+            recent = [item["content"] for turn in session["history"][-2:] for item in turn]
+            system += " " + self.character.style(text, recent)
         system,prompt=knowledge.augment(session,system,text,fast,recalled,skill)
+        if use_character:
+            prompt = self.character.wording(prompt)
         if self.desk and not session["private"] and source=="typed" and req[SID]!="device":
             from .partner.coach import context
             selected=context(self.desk, session["project"],text)
@@ -552,11 +605,14 @@ class Front:
             content = await req.read()
             if path=="stt" and self.speakers.sound.overlaps(content):
                 return fail(403,"Aufnahme überschneidet sich mit der Tonausgabe.")
+        wake_before = self.character.data["wake"]
         async with self.http.post(VOICE + "/" + path, headers=self.voice_headers, data=content,
                                   allow_redirects=False, timeout=60) as res:
             if res.status != 200:
                 return fail(503, "Sprachdienst nicht verfügbar.")
             body=await res.read()
+            if path=="wake" and (wake_before!=self.character.data["wake"] or self.speakers.sound.muted()):
+                return web.json_response({"awake":False})
             headers={}
             if path=="tts" and lease:
                 from .cameras.speech import pcm
@@ -587,7 +643,7 @@ class Front:
         app = app_for(self, self.guard)
         for path in ASSETS:
             app.router.add_get(path, self.static)
-        for name, func in (("chat",self.chat), ("login",self.login), ("logout",self.clear),
+        for name, func in (("chat",self.chat), ("login",self.login), ("browser",self.browser), ("logout",self.clear),
                            ("reset",self.clear), ("audio/{op}",self.audio), ("notes",self.notes)):
             app.router.add_post("/api/"+name, func)
         app.cleanup_ctx.append(self.mind.lifecycle)
@@ -597,6 +653,7 @@ class Front:
         for path in ("/api/speakers","/api/speaker-sample","/api/voice-command"):
             app.router.add_post(path,self.speaker)
         app.on_shutdown.append(self.rooms.close)
+        app.router.add_post("/api/character", self.character_settings)
         app.router.add_post("/api/rooms",self.camera)
         app.router.add_get("/api/rooms/live",self.camera,allow_head=False)
         app.router.add_get("/api/desk",self.work)
@@ -613,6 +670,7 @@ class Front:
         app.on_response_prepare.append(security)
         async def close(_):
             self.db.close()
+            self.browsers.db.close()
         app.on_cleanup.append(close)
         return app
 

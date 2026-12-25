@@ -11,10 +11,10 @@ import time
 import numpy as np
 
 from .. import authority, storage
-from .model import MODEL, DIM, unit
+from .model import COMMAND_FRAMES, DIM, FOLLOW_FRAMES, FOLLOW_MODEL, MODEL, PUBLIC_FRAMES, PUBLIC_MODEL, unit
 
 ROLES = {"guest": 2, "family": 3, "admin": 4}
-RIGHTS = {"context": 2, "calendar": 3, "tasks": 3, "files": 3, "scene": 3, "pair": 3, "reports": 3, "initiative": 3, "delegation": 3,"partner":3,"duplex":3,"nodes":3,"world":3,"vacuum":3}
+RIGHTS = {"context": 2, "research": 3, "calendar": 3, "tasks": 3, "files": 3, "scene": 3, "pair": 3, "reports": 3, "initiative": 3, "delegation": 3,"partner":3,"duplex":3,"nodes":3,"world":3,"vacuum":3}
 ALPHABET = "Sonne Winter Garten Morgen Apfel Wasser Blume Himmel Tasche Feder Fenster Wolke Kaffee Regen Brille Sommer".split()
 MATCH = 0.56
 MARGIN = 0.10
@@ -70,7 +70,7 @@ def details(data):
             )
         ):
             raise ValueError()
-        if source.startswith("term/") and set(choices)-{"world"}:raise ValueError()
+        if source.startswith("term/") and set(choices)-{"world", "research"}:raise ValueError()
         if ("pair" in choices or "reports" in choices) and not source.startswith("cam/"):
             raise ValueError()
     return name, role, sources, rights
@@ -90,7 +90,8 @@ class Person:
 
 
 def measurement(data, enroll=False):
-    if data["model"] != MODEL or data["frames"] < (85 if enroll else 48) or len(data["segments"]) > 16:
+    if (data["model"] != MODEL or type(data["frames"]) is not int
+            or data["frames"] < (85 if enroll else COMMAND_FRAMES) or len(data["segments"]) > 16):
         raise ValueError()
     return unit(data["vector"]), [unit(x) for x in data["segments"]]
 
@@ -185,7 +186,26 @@ class Vault:
         self.protected = False
 
     def identify(self, p, data):
-        vector, segments = measurement(data)
+        return self._match(p, *measurement(data))
+
+    def follow_match(self, p, data, expected):
+        if (data["model"] != FOLLOW_MODEL or type(data["frames"]) is not int
+                or not FOLLOW_FRAMES <= data["frames"] < COMMAND_FRAMES):
+            raise ValueError()
+        person = self._match(p, unit(data["vector"]), ())
+        if not person or person.ident != expected:
+            raise ValueError()
+        return person
+
+    def claim_public_browser(self, p, data, raw):
+        """Only answer a public phrase. Never expose a Person to the command path."""
+        if (data["model"] != PUBLIC_MODEL or type(data["frames"]) is not int
+                or not PUBLIC_FRAMES <= data["frames"] < COMMAND_FRAMES):
+            raise ValueError()
+        person = self._match(p, unit(data["vector"]), ())
+        return bool(person and person.cap("browser") >= 1 and self.fresh(person.ident, raw))
+
+    def _match(self, p, vector, segments):
         # Compare *all* enrolled people before considering a channel's access rights.
         ranking = []
         for person in self.profiles(p):

@@ -51,7 +51,8 @@ class RoomVoice:
     def __init__(self, stream):
         self.stream = stream
         self.key = secrets.token_hex(16).encode()
-        self.pending = asyncio.Queue(12)
+        # A local Whisper wake decision can take longer than the fixed detector.
+        self.pending = asyncio.Queue(150)
         self.paused = 0
         self.reset = True
         self.recording = None
@@ -78,7 +79,9 @@ class RoomVoice:
                 self.identities.interrupt(self.channel, raw)
             self.mute(0.1)
             return
-        if self.pending.full():
+        prefs = getattr(self.stream.hub.front, "character", None)
+        limit = 150 if prefs and prefs.data["wake"] != "Hey Jarvis" else 12
+        if self.pending.qsize() >= limit:
             self.mute(0.3)
         if time.monotonic() >= self.paused:
             self.pending.put_nowait(raw)
@@ -115,7 +118,7 @@ class RoomVoice:
                         bool(self.follow),
                     )
                     await self.stream.notice(
-                        "Rückfrage gehört." if self.follow else "Hey Jarvis erkannt. Kurze Frage stellen."
+                        "Rückfrage gehört." if self.follow else "Aktivierungswort erkannt. Kurze Frage stellen."
                     )
                     continue
                 self.recording.append(block)

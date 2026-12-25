@@ -9,7 +9,8 @@ from .. import connections, dialogue, pixels
 from ..cameras import speech
 from ..initiative import WHY
 from ..delegation import voice as work_voice
-from . import dialog, rooms
+from . import dialog, rooms, websearch
+from .model import ShortSpeech
 from .profiles import normal
 
 MINUTES = dict(
@@ -51,6 +52,14 @@ def parse(text, previous=""):
         raise ValueError()
     clean = text.strip().rstrip(".?!")
     simple = re.sub(r"^bitte +", "", clean.casefold().replace(",", "").strip())
+    if previous == "web":
+        if normal(simple) in websearch.SOURCES:
+            return Intent("web", 3, "research", "", "sources")
+        if normal(simple) in websearch.MORE:
+            return Intent("web", 3, "research", "", "more")
+    query = websearch.term(clean)
+    if query:
+        return Intent("web", 3, "research", query)
     from ..valetudo.voice import parse as vacuum_intent
     vacuum=vacuum_intent(simple)
     if vacuum:return Intent("vacuum",3,"vacuum",*vacuum)
@@ -118,6 +127,9 @@ async def conversation(front, text, history=(), style=""):
     prompt = "Du bist JARVIS. Antworte auf Deutsch mit höchstens drei kurzen Sätzen. Du hast keinen Zugriff auf persönliche Daten, Werkzeuge oder Geräte. Behaupte keine Ausführung."
     if style:
         prompt += " " + style
+    if hasattr(front, "character") and not front.remote:
+        prompt += " " + front.character.style(text, (row["content"] for row in history[-4:]))
+        text = front.character.wording(text)
     payload = {
         "model": front.fast,
         "messages": [{"role": "system", "content": prompt}, *history, {"role": "user", "content": text}],
@@ -175,7 +187,19 @@ async def prepare(hub, ctx, intent):
 
 async def dispatch(hub, ctx, text):
     stream = ctx.stream
+    short = getattr(ctx, "short", False)
     intent = parse(text, ctx.previous)
+    if short:
+        phrase = normal(text)
+        if not (
+            (ctx.previous == intent.name == "dialog" and phrase in
+             {"ja", "nein", "weiter", "bitte weiter", "mach weiter", "nochmal", "noch einmal"})
+            or (ctx.previous == intent.name == "calendar" and "calendar" in ctx.rights and
+                phrase in {"und morgen", "morgen", "und heute", "heute", "und übermorgen", "übermorgen"})
+            or (ctx.previous == intent.name == "web" and intent.value in {"sources", "more"})
+            or (intent.name == "info" and phrase in {"wie spät ist es", "status", "wie viel uhr ist es"})
+        ):
+            raise ShortSpeech()
     if (
         intent.name == "scene"
         and intent.arg == "morning"
@@ -189,6 +213,18 @@ async def dispatch(hub, ctx, text):
     ctx.check()
     if getattr(ctx,"overlap",False) and intent.name not in ("dialog","info"):
         raise ValueError("Überlappende Sprache ausschließlich im Gespräch")
+    if intent.name == "web":
+        epoch = hub.sound.epoch
+
+        def check():
+            ctx.check()
+            if ("research" not in ctx.rights or hub.sound.epoch != epoch or hub.sound.muted()
+                    or ctx.cap < 3 or not ctx.ident):
+                raise ValueError()
+
+        reply, ctx.report = await websearch.answer(
+            hub.front, intent.arg, check, ctx.report, intent.value)
+        return reply
     if intent.name=="world":
         session=hub.front.sessions[ctx.sid] if ctx.source=="browser" else None
         answer=hub.front.desk.world.query(ctx.project,(intent.arg,intent.value),session,ctx)
@@ -231,11 +267,13 @@ async def dispatch(hub, ctx, text):
     if intent.name in dialog.READ:
         return dialog.read(ctx, intent)
     if intent.name == "info":
-        return speech.reply(intent.arg, stream.labels() if stream else [])
+        return speech.reply(intent.arg, stream.labels() if stream and not short else [])
     if intent.name == "dialog":
-        style = hub.front.desk.initiative.style(ctx.project,ctx) if "initiative" in ctx.rights else ""
+        style = hub.front.desk.initiative.style(ctx.project,ctx) if not short and "initiative" in ctx.rights else ""
         history=hub.dialog.history_for(ctx)
-        if hub.dialog.allowed(ctx) and "partner" in ctx.rights and ctx.cap>=3:
+        if short and not history:
+            raise ShortSpeech()
+        if not short and hub.dialog.allowed(ctx) and "partner" in ctx.rights and ctx.cap>=3:
             from ..partner.coach import context
             spoken=text
             if not ctx.stream or ("presence" in ctx.stream.flags and ctx.stream.scene.single_person()):

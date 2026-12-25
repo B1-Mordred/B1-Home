@@ -1,0 +1,100 @@
+# JARVIS · Kurze Rückfragen, Websuche und Gerätefreigabe
+
+## Auf einer bestehenden B1-Installation aktualisieren
+
+Vor dem Update lokale Änderungen prüfen, einen laufenden ALSA-Listener beenden und den Tresorschlüssel getrennt sichern. Die Sprachprüfung benötigt die neue Version von Web **und** Voice. Für Raumterminals auch das Gateway aktualisieren. Der Imagebau kann auf Paketquellen zugreifen. Für getrennte Netze gelten die [Hinweise zur Offline-Übertragung](JARVIS-4.1.md#auf-b1-aktualisieren).
+
+```sh
+cd /srv/b1-home
+git status --short
+git pull --ff-only
+./b1 backup
+./b1 speakers-install
+./b1 voices-install
+./b1 terminals-install
+./b1 test
+```
+
+`./b1 voices-install` ergänzt optional das Ausdrucksmodell für Thorsten. Ohne LAN-Terminals kann `./b1 terminals-install` entfallen. Anschließend **eine** Startvariante wählen.
+
+| Gewünschter Betrieb | Browser und USB | Zusätzlich Raumterminals |
+| --- | --- | --- |
+| Lokal ohne öffentliche Suche | `./b1 offline` | `./b1 offline-terminals` |
+| Lokale Modelle mit öffentlicher Suche | `./b1 web` | `./b1 web-terminals` |
+| Dazu freigegebene Kameras und Gerätedienste | `./b1 web-devices-cameras` | `./b1 web-devices-cameras-terminals` |
+
+Im letzten Fall gibt es entsprechend die Varianten mit dem Präfix `offline-`. Die Auswahl der Geräte, Kameras und optionalen Sauger bleibt erforderlich. Die Webvarianten schalten für diesen Start explizit den Recherchedienst ein, auch wenn `B1_WEB_ENABLED=false` in der Konfiguration steht. Das gilt auch für die textbasierte Suche. Externe Modelladapter, GitHub und die allgemeinen Verbindungsdienste bleiben bei diesen Startvarianten aus. `./b1 start` verwendet weiterhin die reguläre Konfiguration. Zum Abschalten der Websuche die passende Offline-Variante starten.
+
+## Eigener Browser ohne Code
+
+1. Auf B1 [127.0.0.1:8787](http://127.0.0.1:8787) öffnen und **Ohne Code verbinden** wählen.
+2. Innerhalb von zwei Minuten im Projektverzeichnis auf B1 `./b1 trust` aufrufen. Host und angezeigte Kennung vergleichen. Nur für den eigenen Browser bei Übereinstimmung mit **ja** bestätigen. Die Kennung dient dem Vergleich und muss nirgends eingegeben werden.
+3. Der Browser öffnet die Konsole. Beim nächsten Aufruf dieselbe Adresse und dasselbe Browserprofil verwenden. Die Freigabe gilt höchstens 30 Tage. Der Browser kann dann die normale zwölfstündige Sitzung auch nach einem Neustart neu eröffnen. Die gesonderte Aktivierung von Mikrofonen oder Kameras bleibt eine eigene Entscheidung.
+
+**Nur auf einem privaten Gerät freigeben.** Wer dieses Browserprofil benutzen kann, erhält regulären Zugriff auf die lokale Besitzeroberfläche. Das Stimmprofil dient ausschließlich der Sprachprüfung. Für sensible Änderungen wie neue Stimmprofile, Rechte, Sprachaktivierung und Freigabe eines Terminals bleibt die zusätzliche Bestätigung mit dem lokalen Kennwort erforderlich. Bei Bedarf zeigt `./b1 login` dieses an. Die einmalige Anmeldung per Kennwort bleibt für nicht dauerhaft vertraute Browser verfügbar.
+
+**Abmelden** widerruft die Freigabe des aktuellen Browsers. `./b1 forget-browsers` widerruft alle gespeicherten Browserfreigaben und offenen Anfragen. Bereits per Kennwort eröffnete Sitzungen und separat genehmigte Dauerstationen haben einen eigenen Lebenszyklus. Das Gerätegeheimnis steht in einem HttpOnly-Cookie. B1 speichert nur einen an Adresse und lokalen Anmeldeschlüssel gebundenen Prüfwert im verschlüsselten Gerätespeicher. Die Browserfreigaben sind kein Bestandteil der Projektsicherung.
+
+## Stimme und Persönlichkeit
+
+Unter **Einstellungen → Stimme & Persönlichkeit** ein Profil wählen oder mit **Kopieren** ein neues anlegen. Bis zu acht Profile sind auf B1 verfügbar. Erst **Übernehmen** speichert alle Änderungen und aktiviert das ausgewählte Profil. **Vorgaben laden** setzt den Entwurf auf die drei Werksprofile zurück. **Hörprobe** spielt mit den gewählten Einstellungen einen festen deutschen Satz über den gewählten Browserausgang ab.
+
+| Einstellung | Wirkung |
+| --- | --- |
+| Soul | Bis zu 240 Zeichen für Charakter und Ansprache. Beispiel „Du bist aufmerksam und gelassen. Duze mich und komm schnell zum Punkt.“ Keine Kennwörter, privaten Daten oder technischen Anweisungen hinterlegen. |
+| Ton und Antwortlänge | Natürlich, direkt oder trocken. Ein Satz, normale Länge oder schrittweise Erklärung innerhalb des jeweiligen Antwortlimits. |
+| Sarkastischer Unterton | Das Profil **Natürlich** erlaubt bei 15 von 100 geeigneten Antworten im Mittel eine trockene Bemerkung zur Situation. **Sachlich** schaltet sie aus, **Trocken** erlaubt sie höchstens bei jeder vierten geeigneten Antwort. Das Modell entscheidet, ob die Bemerkung passt. |
+| Lokale Stimme | Auswahl aus installierten deutschen Piper-Modellen und, je nach Modell, deren Sprechern oder Ausdrucksvarianten. Sprechtempo von 80 bis 120 Prozent, Variation der Aussprache und Lautstärke sind getrennt regelbar. |
+
+Die Soul gilt für den freien lokalen Sprachdialog und den lokalen Kurzchat. Der freigegebene Text erreicht das lokale Modell als Benutzerwunsch. Er ändert weder Berechtigungen noch Werkzeugfreigaben. Bei erkannten ernsten Themen erhält das Modell eine sachliche Stilvorgabe. Die Erkennung verwendet Schlüsselwörter und kann Kontext übersehen. Feste Systemantworten, Gerätefreigaben und Webauszüge werden unabhängig von der Soul gebildet. Im Privatmodus und für externe Modelle werden keine Soul-Texte ergänzt. Einstellungen sind B1-weit und liegen mit den Notizen im verschlüsselten lokalen Speicher.
+
+**Mehr Ausdruck ausprobieren.** Nach `./b1 voices-install` die Einstellungen neu öffnen, **thorsten emotional-medium** auswählen und zunächst **Neutral** oder **Amüsiert** anhören. Das optionale Modell ergänzt acht Varianten. Ein amüsierter Ton gilt bei Auswahl auch für gewöhnliche Antworten. Für gelegentlichen Sarkasmus am besten eine neutrale Stimme mit dem Profil **Natürlich** kombinieren. Die Texteinstellung und der Stimmklang sind unabhängig.
+
+Das optionale [Thorsten-Emotional-Modell](https://huggingface.co/rhasspy/piper-voices/blob/0ca208afc2a2ee102b1e961e72e0a7e4907be3d0/de/de_DE/thorsten_emotional/medium/MODEL_CARD) und die JSON-Datei werden nur bei der Installation bezogen und vor dem Einsatz anhand der [festen Prüfsummen](../config/voices.json) geprüft. Für eine Offline-Installation beide Dateien gemäß Katalog in `.local/import/voices/` bereitstellen und `B1_IMPORT_ONLY=1 ./b1 voices-install` aufrufen. Weitere vertrauenswürdige lokale Piper-Modelle können unter `.local/assets/voice/` als `de_DE-<name>.onnx` neben `de_DE-<name>.onnx.json` liegen. Das Modell muss zu Piper 1.3.0 passen und mono mit 22.050 Hz ausgeben.
+
+### Eigener Aktivierungstext
+
+Der Aktivierungstext ist für alle Eingänge auf B1 gleich und unabhängig vom aktiven Profil. Die Vorgabe „Hey Jarvis“ verwendet weiterhin openWakeWord. Ein anderer Text ersetzt diese Vorgabe auf allen freigegebenen Browser-, USB-, ALSA-, Kamera- und Raumterminaleingängen. Das bisherige Aktivierungswort wird dann nicht parallel ausgewertet. Zurückwechseln ist durch Speichern von „Hey Jarvis“ möglich.
+
+1. Einen markanten, gut aussprechbaren Satz mit einem bis zehn Wörtern und höchstens 80 Zeichen wählen, beispielsweise „Hallo Sternwarte“. Das ist kein Kennwort. Den Satz in höchstens etwa fünf Sekunden sprechen.
+2. Kurz pausieren. B1 trennt den Aktivierungssatz bei rund 240 ms Sprechpause und prüft ihn lokal mit Whisper Small. Auf die Aufnahmebestätigung warten, dann die Frage stellen. Bei einem durchgesprochenen Satz samt Auftrag bleibt die Aktivierung aus.
+3. Der erkannte Wortlaut muss übereinstimmen. Großschreibung und Satzzeichen spielen keine Rolle. Bei ähnlicher Schreibweise kann B1 dieselbe Aufnahme mit einem längeren Analysefenster erneut prüfen. Eine bloße Ähnlichkeit genügt nie. Bei Ablehnungen einen leichter erkennbaren Satz ausprobieren.
+
+Der eigene Aktivierungstext erfordert mehr CPU-Zeit als der feste Detektor. Während des Lauschens analysiert B1 dafür kurze Sprachabschnitte im Arbeitsspeicher. Es speichert dafür weder Audiodateien noch Transkripte. Die Verarbeitung kann unter Last mehrere Sekunden dauern. Die Mikrofontaste bleibt verfügbar. Ein Aktivierungstreffer startet nur die Aufnahme. Für die folgende Frage gelten die gleichen Stimm- und Rechteprüfungen wie zuvor.
+
+## Kurze Rückfragen am Browser und über USB
+
+Unter **Stimmen** das Profil bearbeiten und für **Browser und USB** das Recht **Gespräch und Rückfragen** wählen. Für Gesprächskontext müssen Sprache, Gedächtnis, Projekt und Eingang mindestens Stufe 2 erlauben. Für Kalenderantworten außerdem **Kalender** ab Stufe 3 aktivieren. Nach dem Speichern die Stimmprüfung für die Sitzung aktivieren und das Fenster schließen.
+
+Bei aktivierter Stimmprüfung und freigegebenem Browsereingang sind **„Hey Jarvis“** und **Antworten vorlesen** voreingestellt. Unter **Einstellungen → Audio** lassen sie sich getrennt ausschalten. Diese Entscheidung bleibt im Browser gespeichert. Beim ersten Start ggf. das Mikrofon erlauben und für die Tonwiedergabe einmal klicken. Im verdeckten Tab wird die Aufnahme beendet. Zusätzliche USB-Mikrofone werden weiterhin einzeln ausgewählt. Ohne Stimmprüfung öffnet die Konsole das Mikrofon beim Laden nicht automatisch.
+
+| Erste vollständig geprüfte Äußerung | Kurze Folgeäußerung im selben Gespräch |
+| --- | --- |
+| „Hey Jarvis, erkläre mir die Polachse einer Montierung.“ | „Weiter.“ oder „Noch einmal.“ |
+| „Welche Termine habe ich heute?“ | „Und morgen?“ |
+| „Suche im Internet nach Teleskopen mit 80 Millimeter Öffnung.“ | „Welche Quellen?“ oder „Unterschiede?“ |
+
+Jede Rückfrage wird am gleichen Eingang erneut geprüft. Das Fenster läuft zwölf Sekunden nach der Ausgabe ab. Bei Bedienung über die Mikrofontaste erneut **Sprechen** drücken. Bis zu zwei kurze Rückfragen mit je 240 bis 940 ms aktiver Sprache dürfen auf einen vollständig geprüften Satz folgen. Das ist eine Untergrenze der Signalprüfung und keine Garantie für das Erkennen einzelner Wörter. Die Aufnahme darf höchstens vier Sekunden lang sein. B1 prüft die Stimme gegen alle Profile und zusätzlich gegen die erste und die bisherige Stimme im aktuellen Fenster. Das Profil muss eindeutig übereinstimmen. Das Fenster ist einmal verwendbar und wird nach einer zulässigen Antwort erneuert. Die zusätzlichen Stimmmerkmale liegen nur im Arbeitsspeicher.
+
+„Ja“ und „Nein“ sind Gesprächsbeiträge. Sie bestätigen keine Aktion. Kurze Rückfragen können keine neue Websuche, Geräteaktion, Anmeldung oder Profiländerung auslösen. Für neue Aufträge einen vollständigen Satz sprechen. Bei einer zu kurzen Probe hilft beispielsweise „Meine Anfrage lautet, welche Termine habe ich heute?“. Stille verlängert die aktive Sprachzeit nicht. Für die [Einzelabfrage von Status und Uhrzeit](JARVIS-4.1.md#kurze-eingaben-im-browser) gelten eigene Grenzen.
+
+## Websuche im geprüften Sprachdialog
+
+1. Eine Webvariante starten. Im Projekt die Grenzen für Projekt, Sprache und Recherche auf mindestens Stufe 3 stellen.
+2. Unter **Stimmen** nur bei den gewünschten Eingängen der jeweiligen Person **Websuche · Suchbegriff verlässt B1** aktivieren. Die Rolle muss mindestens Familie sein. Für Nachfragen zusätzlich **Gespräch und Rückfragen** aktivieren. Bestehende Profile erhalten kein neues Recht durch das Update.
+3. Explizit suchen, etwa „Suche im Internet nach Polarlichtern in Bayern“ oder „Recherchiere die aktuelle Version von FreeCAD“. Ein solcher Satz funktioniert auch nach einer lokalen Frage. „Suche im Projekt nach Orion“ bleibt eine lokale Projektabfrage.
+
+An den getrennten Recherchedienst geht nur der erkannte Suchbegriff. Der Anbieter erhält Suchtext und öffentliche IP-Adresse. Abgerufene Websites sehen die aufgerufenen Seiten und die IP-Adresse. Persönliche Informationen können trotz Filtern in einem diktierten Suchbegriff stehen. Bei vertraulichen Inhalten offline bleiben. Audio, Stimmprofil, Projektdateien und vorangegangene Dialoge werden dem Suchbegriff nicht automatisch hinzugefügt.
+
+B1 wählt aus den Fundstellen passende Sätze aus, ordnet sie Websites zu und vergleicht erkannte Preise, Versionen oder Verfügbarkeiten. Die Angaben sind ungeprüft. Verschiedene Preise können sich z. B. auf unterschiedliche Ausstattung beziehen. Im Browser erscheinen die HTTPS-Quellen mit Auszügen. Die Sprachausgabe nennt die Quellen und Ergebnisse. Die Nachfragen nach Quellen und Unterschieden verwenden die vorhandenen Fundstellen im kurzen Gesprächsfenster. Webtexte gelangen weder zur Befehlsausführung noch in den Modellverlauf. Bei einer nicht verfügbaren Suche meldet JARVIS das Problem.
+
+## Raumterminal verbinden
+
+Die [LAN-Voraussetzungen und Zertifikate](JARVIS-7.5.md) bleiben erforderlich. Die Besitzeroberfläche bleibt auf B1.
+
+1. Am Terminal `https://<B1-IP>:8843` öffnen und **Ohne Code verbinden** wählen.
+2. Auf B1 **Projekte → Arbeitsplatz → Terminals** öffnen. Unter **Anfrage des Zielgeräts** die identische Kennung auswählen. Name, Raum, Dauer und ggf. **Stimmabfrage** wählen. Die Vorschau prüfen und am B1 bestätigen. Eine Anfrage läuft nach zwei Minuten ab.
+3. Die Raumansicht oder den Arbeitsstand separat freigeben. Dem Profil auf B1 für den Eingang `term/<name>` mindestens Stufe 3 und **Arbeitsplatz** für Raumfragen oder **Websuche** für öffentliche Suchaufträge geben. Die Stimmprüfung aktivieren.
+4. Bei sichtbarer, freigegebener Ansicht startet die Aktivierungsworterkennung. Die lokalen Schalter für Aktivierungswort und Vorlesen bleiben getrennt bedienbar. **Sprechen** funktioniert weiterhin manuell. Der Browser überträgt für das Aktivierungswort kurze Audioblöcke per HTTPS ausschließlich an B1. Dort hat jedes Terminal einen getrennten Erkennungszustand.
+
+Das Terminal kann innerhalb der verbleibenden Freigabe erneut verbinden. Die ursprüngliche Laufzeit von 2 bis 60 Minuten wird dadurch nicht verlängert. Eine längere Unterbrechung kann die Übergabe oder Raumansicht löschen. Bei Trennung, Widerruf oder Ablauf endet der Zugriff. Das Terminal erhält keinen Besitzerzugang. Es prüft jede Raum- und Webanfrage vollständig. Die verkürzten Gesprächsrückfragen gelten für die Dialogeingänge, nicht für das eingeschränkte Raumterminal.

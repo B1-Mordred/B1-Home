@@ -4,6 +4,15 @@ import numpy as np
 
 MODEL = "wespeaker-resnet34-lm-ce2c5db3-guard-b516992c-v1"
 DIM = 256
+COMMAND_FRAMES = 48
+PUBLIC_FRAMES = 25
+PUBLIC_MODEL = MODEL + "-public-only"
+FOLLOW_FRAMES = 12
+FOLLOW_MODEL = MODEL + "-follow-only"
+
+
+class ShortSpeech(ValueError):
+    """An incomplete sample, distinct from a failed identity or spoof check."""
 
 
 def unit(values):
@@ -14,9 +23,12 @@ def unit(values):
     return vector / norm
 
 
-def speech(raw):
-    if not 32000 <= len(raw) <= 32000 * 30 or len(raw) % 2:
+def speech(raw, *, public_only=False, follow=False):
+    if not raw or len(raw) > 32000 * 30 or len(raw) % 2:
         raise ValueError()
+    minimum = FOLLOW_FRAMES if follow else PUBLIC_FRAMES if public_only else COMMAND_FRAMES
+    if len(raw) < (minimum * 640 if public_only or follow else 32000):
+        raise ShortSpeech()
     samples = np.frombuffer(raw, "<i2").astype(np.float32) / 32768
     frames = samples[: len(samples) // 320 * 320].reshape(-1, 320)
     level = np.sqrt(np.mean(frames**2, axis=1))
@@ -24,12 +36,13 @@ def speech(raw):
     peak = np.percentile(level, 95)
     active = np.flatnonzero(level > max(0.005, peak * 0.1))
     if (
-        len(active) < 48
-        or peak < 0.012
+        peak < 0.012
         or peak < np.percentile(level, 10) * 1.8
         or np.mean(np.abs(samples) > 0.995) > 0.03
     ):
         raise ValueError()
+    if len(active) < minimum:
+        raise ShortSpeech()
     start, end = max(0, active[0] - 3), active[-1] + 4
     return frames[start:end].reshape(-1), len(active)
 
@@ -85,6 +98,18 @@ class Extractor:
         if any(float(x @ y) < 0.24 for i, x in enumerate(segments) for y in segments[:i]):
             raise ValueError()
         return dict(model=MODEL, frames=n, vector=v.tolist(), segments=[x.tolist() for x in segments])
+
+    def public_sample(self, raw, *, follow=False):
+        # Separate tags prevent enrollment, unrestricted dialogue and actions.
+        if len(raw) > 32000 * 4:
+            raise ValueError()
+        waveform, n = speech(raw, public_only=True, follow=follow)
+        if n >= COMMAND_FRAMES:
+            raise ShortSpeech()
+        if not self.classify(waveform):
+            raise ValueError()
+        return dict(model=FOLLOW_MODEL if follow else PUBLIC_MODEL, frames=n,
+                    vector=self.vector(waveform).tolist())
 
     def check(self):
         # Smoke-test both exported graphs without reading an actual microphone.

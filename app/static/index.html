@@ -5,7 +5,7 @@
   <title>JARVIS 7.5 · B1 Home</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/partner.css">
   <link rel="stylesheet" href="/console.css"><link rel="stylesheet" href="/nodes.css"><link rel="stylesheet" href="/vacuum.css"><link rel="stylesheet" href="/world.css"><link rel="stylesheet" href="/life.css">
   <script defer src="/initiative.js"></script><script defer src="/delegation.js"></script>
-  <script defer src="/ui.js"></script><script defer src="/ring.js"></script><script defer src="/console.js"></script><script defer src="/dimensions.js"></script>
+  <script defer src="/ui.js"></script><script defer src="/character.js"></script><script defer src="/ring.js"></script><script defer src="/console.js"></script><script defer src="/dimensions.js"></script>
   <script defer src="/speakers.js"></script><script defer src="/flows.js"></script><script defer src="/companion.js"></script><script defer src="/vision.js"></script><script defer src="/jarvis.js"></script><script defer src="/rooms.js"></script><script defer src="/partner.js"></script><script defer src="/nodes.js"></script><script defer src="/survey.js"></script><script defer src="/vacuum.js"></script><script defer src="/world.js"></script><script defer src="/life.js"></script><script defer src="/desk.js"></script>
 </head>
 <body>
@@ -47,11 +47,35 @@
   <details><summary>Websuche</summary>
   <p>Mit „Suche nach …“ oder <code>/web</code> sendest du Suchbegriffe an einen Suchdienst. Bis zu drei öffentliche Seiten werden gelesen. Keine privaten Daten eingeben.</p>
   <small>Auszüge sind ungeprüft. Sie bleiben außerhalb des KI-Verlaufs. Links öffnen externe Seiten in deinem Browser.</small></details>
+  <details id="characterPanel">
+    <summary>Stimme &amp; Persönlichkeit</summary>
+    <div id="characterEditor" hidden>
+      <label>Aktives Profil<select id="characterProfiles"></select></label>
+      <div class="row"><button id="characterNew">Kopieren</button><button id="characterRemove">Entfernen</button></div>
+      <label>Profilname<input id="characterName" maxlength="32"></label>
+      <label>Soul · Charakter und Ansprache<textarea id="characterSoul" maxlength="240" rows="3" placeholder="Aufmerksam, gelassen und neugierig. Duze mich."></textarea></label>
+      <small>Stilwünsche für lokale Gespräche. Keine Zugangsdaten oder Handlungsaufträge hinterlegen.</small>
+      <label>Ton<select id="characterTone"><option value="natural">Natürlich</option><option value="direct">Direkt</option><option value="dry">Trocken</option></select></label>
+      <label>Antwortlänge<select id="characterLength"><option value="brief">Kurz</option><option value="normal">Normal</option><option value="explain">Erläuternd</option></select></label>
+      <label>Sarkastischer Unterton <output id="witValue"></output><input type="range" min="0" max="25" step="1" id="characterWit"></label>
+      <small>Höchstens bei jeder vierten passenden Antwort. Freigaben, Warnungen und Webbefunde bleiben sachlich.</small>
+      <label>Lokale Piper-Stimme<select id="characterVoice"></select></label>
+      <label id="speakerNumber">Ausdruck oder Sprecher<select id="characterSpeaker"></select></label>
+      <label>Sprechtempo <output id="speedValue"></output><input type="range" id="characterSpeed" min="80" max="120"></label>
+      <label>Variation der Aussprache <output id="variationValue"></output><input type="range" id="characterVariation" min="0" max="100"></label>
+      <label>Lautstärke <output id="volumeValue"></output><input type="range" id="characterVolume" min="35" max="100"></label>
+      <button id="characterPreview">Hörprobe</button>
+      <label>Aktivierungstext für alle Eingänge<input id="characterWake" maxlength="80" autocomplete="off"></label>
+      <small>Bei einem eigenen Satz lokal sprechen, kurz pausieren und auf das Aufnahmesignal warten. Ein bis zehn Wörter. „Hey Jarvis“ nutzt den schnellen Standarddetektor.</small>
+      <div class="row"><button class="primary" id="characterSave">Übernehmen</button><button id="characterReset">Vorgaben laden</button></div>
+    </div>
+    <p id="characterMessage" role="status"></p>
+  </details>
   <details open><summary>Audio</summary>
   <label>Eingabe<select id="input"><option value="">Standardmikrofon</option></select></label>
-  <details id="moreInputs" hidden><summary>Weitere Mikrofone</summary><small>Bis zu drei zusätzliche Eingänge für „Hey Jarvis“. Bei unterstützten Browsern kannst du jedem Eingang einen Lautsprecher zuordnen. Änderungen werden beim nächsten Einschalten aktiv.</small><div id="additionalMics"></div></details>
+  <details id="moreInputs" hidden><summary>Weitere Mikrofone</summary><small>Bis zu drei zusätzliche Eingänge für das Aktivierungswort. Bei unterstützten Browsern kannst du jedem Eingang einen Lautsprecher zuordnen. Änderungen werden beim nächsten Einschalten aktiv.</small><div id="additionalMics"></div></details>
   <label>Ausgabe<select id="output"><option value="">Standardlautsprecher</option></select></label>
-  <label class="toggle"><input type="checkbox" id="wake">„Hey Jarvis“ aktivieren</label>
+  <label class="toggle"><input type="checkbox" id="wake"><span id="wakeLabel">„Hey Jarvis“ aktivieren</span></label>
   <label class="toggle"><input type="checkbox" id="speak">Antworten vorlesen</label>
   <small>Nur im geöffneten Tab. Der Browser muss das Mikrofon freigeben.</small>
   </details>
@@ -279,6 +303,7 @@
           <div class="row">
             <label class="toggle"><input id="worldTalk" type="checkbox">Stimmabfrage</label>
             <label class="toggle"><input id="worldCamera" type="checkbox">Bildvergleich</label>
+            <label>Anfrage des Zielgeräts<select id="worldRequest"><option value="">Einmalcode erzeugen</option></select></label>
             <button id="worldPair">Kopplung freigeben</button>
           </div>
           <output id="worldCode"></output>
@@ -840,7 +865,7 @@
         <label>Aufenthalt ab Minuten<input id="sceneLinger" type="number" min="1" max="60" value="10"></label>
       </div>
       <small>Die Zahl zeigt die Mindeststufe. Mikrofon und Lautsprecher lassen sich getrennt freigeben.
-      Bei aktiver Stimmprüfung braucht „Hey Jarvis“ die Kamerafreigabe identify. Ohne eingerichtete Stimmprofile sind nur feste Auskünfte möglich.</small>
+      Bei aktiver Stimmprüfung braucht das Aktivierungswort die Kamerafreigabe identify. Ohne eingerichtete Stimmprofile sind nur feste Auskünfte möglich.</small>
       <div class="row"><button id="roomOpen" class="primary">Verbindung prüfen und starten</button></div>
     </div>
     <div id="roomCards"></div>
@@ -855,7 +880,7 @@
     </section>
     <details class="card" id="facePanel">
       <summary>Gesicht und Stimme gemeinsam prüfen</summary>
-      <p>Aktiviere unter Stimmen für das Profil „Gesicht zusätzlich prüfen“. Öffne dann die passende Kamera mit Anwesenheit, Stimmprüfung und Gesichtsabgleich. Für jede Probe allein vor die Kamera treten und nach „Hey Jarvis“ die fünf angezeigten Wörter sprechen. Haltung leicht ändern.</p>
+      <p>Aktiviere unter Stimmen für das Profil „Gesicht zusätzlich prüfen“. Öffne dann die passende Kamera mit Anwesenheit, Stimmprüfung und Gesichtsabgleich. Für jede Probe allein vor die Kamera treten und nach dem Aktivierungstext die fünf angezeigten Wörter sprechen. Haltung leicht ändern.</p>
       <label>Stimmprofil<select id="facePerson"></select></label>
       <label>Kamera der laufenden Verbindung<select id="faceDevice"></select></label>
       <label class="toggle"><input type="checkbox" id="faceConsent">Die Person willigt in drei Proben, die verschlüsselte Speicherung der Gesichtsmerkmale auf B1 und den Vergleich an den gewählten Eingängen ein.</label>
@@ -1341,9 +1366,12 @@
 </footer>
 </main>
 <section id="gate">
-  <form id="login"><div class="orb mini"></div><h1>JARVIS</h1><p>Lokale Anmeldung</p>
+  <div id="connectBox"><div class="orb mini"></div><h1>JARVIS</h1>
+    <button class="primary" id="connectBrowser">Ohne Code verbinden</button>
+    <p id="connectInfo" role="status">Eigenen Browser einmal am B1 für 30 Tage freigeben.</p></div>
+  <form id="login">
     <label>Anmeldecode<input id="code" type="password" autocomplete="current-password" required></label>
-    <button class="primary">Verbinden →</button><small>Zeige den Code mit <code>./b1 login</code> im Terminal an.</small>
+    <button>Mit Code anmelden →</button><small>Alternativ den Code mit <code>./b1 login</code> im Terminal anzeigen.</small>
     <p id="autherror" role="alert"></p>
   </form>
 </section>

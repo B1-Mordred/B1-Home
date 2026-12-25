@@ -10,8 +10,8 @@ from aiohttp import web
 
 from .nodes import catalog, gate
 
-PUBLIC = {"/": "terminal.html", "/terminal.css": "terminal.css", "/terminal.js": "terminal.js"}
-OPS = {"pair", "poll", "close", "voice", "picture", "roomStop"}
+PUBLIC = {"/": "terminal.html", "/terminal.css": "terminal.css", "/terminal.js": "terminal.js", "/mic.js": "mic.js"}
+OPS = {"request", "claim", "wake", "pair", "poll", "close", "voice", "picture", "roomStop"}
 
 
 def app(host, socket="/stations70/view.sock"):
@@ -40,23 +40,42 @@ def app(host, socket="/stations70/view.sock"):
             return await forward(req)
 
     async def forward(req):
+        op = req.match_info["op"]
+        bearer = req.headers.get("X-View", "")[:64]
+        if bearer == "@paired":
+            bearer = req.cookies.get("__Host-b1view", "")
+        if bearer == "@pending":
+            bearer = req.cookies.get("__Host-b1request", "")
         try:
             async with aiohttp.ClientSession(
                 connector=aiohttp.UnixConnector(path=socket),
                 trust_env=False,
-                timeout=aiohttp.ClientTimeout(total=70),
+                timeout=aiohttp.ClientTimeout(total=90),
             ) as client:
                 async with client.post(
                     "http://local/" + req.match_info["op"],
                     data=await req.read(),
                     headers={
                         "Content-Type": "application/json",
-                        "X-View": req.headers.get("X-View", "")[:64],
+                        "X-View": bearer,
                     },
                     allow_redirects=False,
                 ) as res:
                     if res.status == 200:
-                        return web.Response(body=await res.read(), content_type="application/json")
+                        result = await res.json()
+                        token = result.pop("token", None)
+                        if token:
+                            result["token"] = "@pending" if op == "request" else "@paired"
+                        response = web.json_response(result)
+                        if token:
+                            pending = op == "request"
+                            response.set_cookie("__Host-b1request" if pending else "__Host-b1view",
+                                                token, httponly=True, secure=True, samesite="Strict",
+                                                max_age=120 if pending else 3600, path="/")
+                        if op in ("roomStop", "close"):
+                            response.set_cookie("__Host-b1view", "", secure=True, httponly=True,
+                                                samesite="Strict", max_age=0, path="/")
+                        return response
         except Exception:
             pass
         return web.json_response({}, status=403)

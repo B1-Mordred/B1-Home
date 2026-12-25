@@ -131,7 +131,7 @@ async def listen(http):
     try:
         while True:
             data = await asyncio.wait_for(proc.stdout.readexactly(2560), 3)
-            async with http.post(URL + "audio/wake", data=data, headers=headers, timeout=5) as r:
+            async with http.post(URL + "audio/wake", data=data, headers=headers, timeout=20) as r:
                 if r.status == 403:
                     return False
                 r.raise_for_status()

@@ -38,12 +38,12 @@ Der einmalige Imagebau kann Internet benötigen. Für einen isolierten B1 lassen
 
 1. Im neu geladenen [B1-Chat](http://127.0.0.1:8787) anmelden. Der lokale Code ist über `./b1 login` verfügbar. Im gewünschten Projekt unter **Arbeit → Autonomie** nur die benötigten Grenzen setzen.
 2. Unter **Stimmen** ein [Stimmprofil einrichten](JARVIS-4.1.md#erste-stimme-einrichten) oder **Bearbeiten** wählen. Je Eingang die Stufe und einzeln **Gespräch und Rückfragen**, **Kalender**, **Aufgaben** und **Projektwissen** wählen. Mit Code übernehmen. Änderungen beenden laufende Freigaben.
-3. Für eine Sitzung **Für diese Anmeldung aktivieren** wählen. Das Eingabegerät separat einschalten. Für einen unbeaufsichtigten Raum die Stationsfreigabe unten verwenden.
-4. Eine Frage mit „Hey Jarvis“ beginnen, kurz pausieren und einen vollständigen Satz sprechen. Die Sprecherprüfung benötigt knapp eine Sekunde aktive Sprache. Sehr kurze Rückfragen können abgelehnt werden.
+3. Für eine Sitzung **Für diese Anmeldung aktivieren** wählen. Das freigegebene Hauptmikrofon im Browser startet nach Schließen des Fensters gemäß den Audioeinstellungen. Für einen unbeaufsichtigten Raum die Stationsfreigabe unten verwenden.
+4. Eine Frage mit „Hey Jarvis“ beginnen, kurz pausieren und einen vollständigen Satz sprechen. Die Sprecherprüfung benötigt knapp eine Sekunde aktive Sprache. Für [kurze Rückfragen am selben Eingang](SPRACHDIALOG.md) ist eine verkürzte Prüfung möglich. Bei Ablehnung hilft die Einleitung „Meine Anfrage lautet …“. Für [Status und Uhrzeit im Browser](JARVIS-4.1.md#kurze-eingaben-im-browser) gibt es eine gesonderte Prüfung.
 
 | Eingang | Auswahl und Ausgabe |
 | --- | --- |
-| Browser | Unter **Audio** Eingabe, Ausgabe und **Antworten vorlesen** wählen. **Sprechen** ist für eine einzelne Frage gedacht. Für freihändige Rückfragen und Unterbrechungen **„Hey Jarvis“ aktivieren** einschalten. |
+| Browser | Unter **Audio** Eingabe, Ausgabe und **Antworten vorlesen** wählen. **Sprechen** ist für eine einzelne Frage gedacht. Aktivierungswort und Vorlesen sind voreingestellt und einzeln abschaltbar. |
 | Weitere USB-Mikrofone im Browser | Unter **Audio → Weitere Mikrofone** bis zu drei zusätzliche Eingänge wählen. Bei Unterstützung der Lautsprecherauswahl lässt sich jedem ein eigener Ausgang zuordnen. Sonst gilt die Hauptausgabe. Nach Änderungen die Aktivierung aus- und einschalten. Die Browsergeräte teilen ein Profilrecht. Für getrennte Leserechte je Raum eigene Kameras oder den ALSA-Eingang nutzen. |
 | Linux auf B1 | In `.env` die Werte `B1_AUDIO_INPUT` und `B1_AUDIO_OUTPUT` für das passende ALSA-Paar setzen, z. B. `plughw:0,0`. Nach Änderungen den lokalen Stack neu starten. Für eine Sitzung `./b1 listener-on` verwenden. Bei exklusiven Treibern dasselbe Mikrofon nur einmal öffnen. |
 | ONVIF | Die Antwort geht über den Rückkanal derselben Kamera. Im sitzungsgebundenen Modus unter **Arbeit → Räume** Mikrofon, Aktivierungswort, Stimmprüfung und Antwort aktivieren. Bei einer reinen Eingabekamera ist die Antwort nur in der Raumkarte verfügbar. |
@@ -72,7 +72,7 @@ Es zählt die niedrigste zutreffende Grenze aus globaler Höchststufe, Projekt, 
 | 0 | Eingang oder Werkzeug gesperrt. |
 | 1 | Einzelne lokale Fragen und begrenzte Statusauskünfte. Unbekannte Stimmen erhalten höchstens Uhrzeit oder Status. |
 | 2 | Bei zusätzlicher Freigabe **Gespräch und Rückfragen** und Gedächtnis ab 2 ist persönlicher Kontext möglich. Für Timer gelten weiterhin die Regeln ab 2. |
-| 3 | Leserechte für Kalender, Aufgaben und Projektwissen jeweils mit eigenem Häkchen und Werkzeug ab 3. Dauerbetrieb bis zum Neustart mit separater Zustimmung. Neue Aufgaben bleiben Vorschläge mit Bestätigung am B1. |
+| 3 | Leserechte für Kalender, Aufgaben, Projektwissen und [öffentliche Websuche](SPRACHDIALOG.md) jeweils mit eigenem Häkchen und Werkzeug ab 3. Dauerbetrieb bis zum Neustart mit separater Zustimmung. Neue Aufgaben bleiben Vorschläge mit Bestätigung am B1. |
 | 4 | Optionaler Wiederanlauf nach erneuter Prüfung. Die [bestehenden Grenzen für PTZ und Licht](JARVIS-4.1.md#rollen-und-befehle) gelten weiter. Nur eine interaktiv genehmigte PTZ-Verbindung kann die Kamera bewegen. Der optionale Lichtadapter ist in beiden Offline-Modi aus. |
 
 Die Stimme allein bestätigt keine Aufgabe und keine Lichtänderung. Auf B1 bleibt die Freigabe mit lokalem Code innerhalb von 60 Sekunden erforderlich. In den Rückfragen ohne Aktivierungswort sind Aktionen einschließlich Timer, PTZ und Vorschlägen gesperrt. Für einen neuen Befehl das Gespräch beenden oder das Rückfragefenster abwarten und neu mit „Hey Jarvis“ beginnen.
