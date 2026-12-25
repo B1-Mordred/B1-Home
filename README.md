@@ -1,6 +1,8 @@
-# B1-Home · JARVIS 4.5
+# B1-Home · JARVIS 5.0
 
 Ein deutschsprachiger Assistent für ein einzelnes Linux-Notebook mit RTX 3060 Laptop und 64 GiB RAM. Alle KI- und Sprachdienste laufen per Docker auf dem Notebook. Ein separater Recherchedienst darf bei einem Suchauftrag öffentliche Webseiten lesen. Der Betrieb benötigt weder den P40-Server noch einen anderen KI-Dienst.
+
+**[JARVIS 5.0 · Eigeninitiative](docs/JARVIS-5.0.md)** hilft bei Terminen, Fristen, Zielen und wiederkehrenden Aufgaben. Unter **Arbeit → Eigeninitiative** kannst du JARVIS zuerst in der Simulation beobachten und jede Entscheidung mit „Warum hast du das gemacht?“ nachvollziehen. Die Assistenz ist anfangs pausiert. Aufgaben, Fokuszeiten und Raumsignale brauchen eigene Freigaben. Der globale **Notstopp** bleibt auch nach einem Neustart wirksam. Die [Anleitung für das Update und den Offline-Betrieb](docs/JARVIS-5.0.md#update-auf-b1) beschreibt die fünf Stufen und die Abnahme auf B1.
 
 **[JARVIS 4.5 · Situationsbewusstsein](docs/JARVIS-4.5.md)** zeigt unter **Arbeit → Räume** Anwesenheit, mögliche Raumwechsel, Gegenstände und ungewöhnliche Ereignisse. Du kannst einen Hinweis in einen anderen Raum verschieben. Optional prüft B1 nach der Stimme zusätzlich das Gesicht. Bestehende Kameras und Sprachstationen erhalten keine neuen Rechte. Bei eingerichteten Kameras nach dem Update `./b1 cameras-install` verwenden. Die Anleitung erklärt die Gerätefreigabe und den Offline-Start.
 

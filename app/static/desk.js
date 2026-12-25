@@ -41,6 +41,7 @@
   };
   sections.forEach(b=>b.onclick=()=>show(b.dataset.panel));
   function reset(){
+    initiative.reset();
     rooms.reset();
     eyes.reset();
     extra.reset();
@@ -138,6 +139,8 @@
   }
   const levels=["0 · Beobachten","1 · Entwerfen","2 · Kontrolliert","3 · Rücknehmbar","4 · Erweitert"];
   const toolNames={plan:"Aufträge",files:"Dateien",python:"Python-Skills",memory:"Gedächtnis",rules:"Regeln",research:"Webbeobachtung",github:"GitHub",office:"Office",cad:"CAD",browser:"Browser",git:"Git",desktop:"Desktop",docker:"Docker",calendar:"Kalender",mail:"E-Mail",tasks:"Aufgaben und Entscheidungen",home:"Smart Home",vision:"Sehen",cameras:"Kameras und Räume",speakers:"Sprachbefehle"};
+  toolNames.initiative="Eigeninitiative";
+  const initiative=window.initiativeUI({panel,sendAction,confirmAction,action,bind,options,block,reload,val,empty,show});
   const rooms=window.roomsUI({panel,levels,options,val,confirmAction,project:()=>state?.project});
   const extra=window.jarvisUI({panel,levels,sendAction,confirmAction,action,bind,options,block,download,reload,val,empty,show,run});
   const eyes=window.visionUI({panel,levels,sendAction,apply:extra.apply,action,bind,options,block,val,empty,show,run,
@@ -198,6 +201,18 @@
     ctrl?.abort();ctrl=null;
     run(async()=>{const out=await sendAction("halt");await reload();return out.text;});
   };
+  $("allStop").onclick=$("globalStop").onclick=async()=>{
+    if(!active)return;
+    ctrl?.abort();ctrl=null;
+    stop();closeMic();$("wake").checked=false;
+    rooms.reset(true);eyes.reset();
+    try{
+      const out=await (await api("desk",{action:"emergency"})).json();
+      $("alerts").textContent=out.text;
+      if(panel.open){show("initiative");await reload();info(out.text);}
+      refresh();
+    }catch(e){if(panel.open)info(e.message,true);else error(e);}
+  };
   bind("investigateNow",async()=>{
     empty("publicReport");
     const r=await sendAction("report",{term:val("publicTerm")});
@@ -217,6 +232,8 @@
   });
   bind("startWatch",()=>change("monitor",{term:val("publicTerm"),mode:val("watchMode"),period:Number(val("watchRate"))}));
   function render(s){
+    initiative.render(s);
+    $("panic").disabled=$("applyCaps").disabled=s.initiative.stopped;
     rooms.render(s);
     eyes.render(s);
     $("deskProject").textContent="B1  /  "+s.project+"  ·  Stufe "+s.policy.level;
@@ -294,6 +311,7 @@
     for(const tip of s.tips)$("tips").append(element("p",tip,"card"));
     for(const a of s.alerts){
       const el=block($("inbox"),(a.seen?"":"● ")+a.title,time(a.created));
+      if(a.title==="Eigeninitiative")el.append(actionButton("Entscheidung ansehen",()=>show("initiative")));
       el.append(element("p",a.body));
     }
     $("addTimer").disabled=!s.automation;

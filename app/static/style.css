@@ -173,3 +173,14 @@ article .hint{color:var(--muted);font-size:12px;margin:8px 0}
 #stationChannels{margin-top:12px}
 #stationState{color:#83ffe4}
 #voiceOpen[data-pending=yes],#roomProfiles[data-pending=yes]{color:var(--a);border-color:var(--a)}
+
+#initiative .lead50{border-left:3px solid var(--a);background:linear-gradient(125deg,#142c30,var(--base))}
+#initMode{color:var(--a);font-size:17px}
+#initMode[data-live=true]{color:#ffdc9a}
+#initiative #initHistory .card{border-left:3px solid #347974}
+#initiative #initHistory [data-sim=true]{border-left-color:#667496}
+#initiative .card button{margin-right:6px;margin-top:8px}
+#initReason:not(:empty),#initTestResult:not(:empty){padding:12px 0;color:#a6e3db}
+#initRules progress{height:6px}
+#allStop,#globalStop{color:#ffbfaf;border-color:#ab5f50}
+@media(max-width:600px){body>header{gap:7px;padding:0 10px}body>header button{padding:7px;font-size:12px}body>header .brand{gap:4px}body>header .tag{letter-spacing:0;font-size:10px}}

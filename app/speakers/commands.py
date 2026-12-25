@@ -7,6 +7,7 @@ from dataclasses import dataclass
 
 from .. import connections, dialogue, pixels
 from ..cameras import speech
+from ..initiative import WHY
 from . import dialog, rooms
 from .profiles import normal
 
@@ -45,6 +46,8 @@ def parse(text, previous=""):
         raise ValueError()
     clean = text.strip().rstrip(".?!")
     simple = re.sub(r"^bitte +", "", clean.casefold().replace(",", "").strip())
+    if normal(simple) in WHY:
+        return Intent("why",3,"initiative")
     if speech.reply(simple, []):
         return Intent("info", 1, "speakers", simple)
     scene = rooms.parse(simple)
@@ -85,11 +88,13 @@ def parse(text, previous=""):
     return Intent("dialog", 1, "speakers", text)
 
 
-async def conversation(front, text, history=()):
+async def conversation(front, text, history=(), style=""):
     """Local chat. Only short verified conversational history may be included."""
     from ..web import ROUTER
 
     prompt = "Du bist JARVIS. Antworte auf Deutsch mit höchstens drei kurzen Sätzen. Du hast keinen Zugriff auf persönliche Daten, Werkzeuge oder Geräte. Behaupte keine Ausführung."
+    if style:
+        prompt += " " + style
     payload = {
         "model": front.fast,
         "messages": [{"role": "system", "content": prompt}, *history, {"role": "user", "content": text}],
@@ -159,6 +164,8 @@ async def dispatch(hub, ctx, text):
         return "Guten Morgen."
     ctx.intent = intent
     ctx.check()
+    if intent.name=="why":
+        return hub.front.desk.initiative.explain(ctx.project,ctx)
     if intent.name == "scene":
         if ctx.previous and (intent.arg == "mark" or (intent.arg == "defer" and intent.value[1])):
             raise ValueError()
@@ -177,6 +184,9 @@ async def dispatch(hub, ctx, text):
     if intent.name == "info":
         return speech.reply(intent.arg, stream.labels() if stream else [])
     if intent.name == "dialog":
+        style = hub.front.desk.initiative.style(ctx.project,ctx) if "initiative" in ctx.rights else ""
+        if style:
+            return await conversation(hub.front,text,hub.dialog.history_for(ctx),style)
         return await conversation(hub.front, text, hub.dialog.history_for(ctx))
     if intent.name == "ptz":
         if not stream:

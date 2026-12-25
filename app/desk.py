@@ -8,6 +8,7 @@ from pathlib import Path, PurePosixPath
 import re
 import secrets
 from . import storage
+from .initiative import Initiative
 import time
 
 import aiohttp
@@ -55,12 +56,14 @@ class Desk:
         self.revision={}
         self.issuing=set()
         self.ops=operations.Operations(self)
+        self.initiative=Initiative(self)
         self.error=""
         if not self.python:
             with self.db:
                 self.db.execute("UPDATE timers SET enabled=0 WHERE kind='Python'")
 
     def wipe(self,p):
+        self.initiative.erase(p)
         if getattr(self.front, "speakers",None):
             self.front.speakers.vault.erase(p)
         self.revision[p]=self.revision.get(p,0)+1
@@ -79,13 +82,13 @@ class Desk:
         return [r[0] for r in self.db.execute("""SELECT project FROM shelves UNION SELECT project
            FROM plans UNION SELECT project FROM timers UNION SELECT project FROM programs
            UNION SELECT project FROM docs UNION SELECT project FROM journal UNION SELECT project FROM authority UNION SELECT project FROM cards
-           UNION SELECT project FROM morning UNION SELECT project FROM activity""")]
+           UNION SELECT project FROM morning UNION SELECT project FROM activity UNION SELECT project FROM initiative""")]
 
     def count(self,p):
         return self.db.execute("SELECT COUNT(*) FROM alerts WHERE project=? AND seen=0",(p,)).fetchone()[0]
 
     async def lifecycle(self,_):
-        if self.automation:
+        if self.automation and not self.policy.stopped:
             self.plan.resume()
         tasks=[asyncio.create_task(self.benchmark()),asyncio.create_task(self.observe()),asyncio.create_task(self.poll()),asyncio.create_task(self.indexer())]
         try:
@@ -176,7 +179,7 @@ class Desk:
             return
         while True:
             await asyncio.sleep(90)
-            if not self.front.governor.idle() or self.plan.executing or time.monotonic()-self.front.mind.last<60:
+            if self.policy.stopped or not self.front.governor.idle() or self.plan.executing or time.monotonic()-self.front.mind.last<60:
                 continue
             for engine in ("fast","analysis"):
                 try:
@@ -215,13 +218,17 @@ class Desk:
                     if self.automation and self.policy.limit(p,"rules")>=2:
                         self.schedule.notify(p,f"Auftrag {ident}",status)
                         self.schedule.event(p,"Auftrag beendet")
+                if self.policy.stopped:
+                    continue
                 self.ops.tick()
                 if not self.automation:
                     continue
+                await self.initiative.tick()
                 await self.schedule.tick(heavy=self.front.governor.idle())
                 self.last_state.update((p,t[0]) for p,t in self.plan.executing.items())
                 if previous is None or time.monotonic()-previous[0]>45:
                     data=await self.front.state()
+                    self.initiative.health(data)
                     online={key for key in ("fast","quality","voice","hermes") if data.get(key)}
                     if previous and previous[1]-online:
                         for p in self.projects():
@@ -261,6 +268,7 @@ class Desk:
             benchmarks=[dict(r) for r in self.db.execute("SELECT * FROM benchmarks ORDER BY created DESC LIMIT 8")],
             cameras=bool(getattr(getattr(self.front,"rooms",None),"enabled",False)),
             policy=self.policy.view(p),organizer=self.ops.state(p),visual=self.ops.vision.state(p),
+            initiative=self.initiative.state(p),
             facts=rows("SELECT id,body FROM items WHERE project=? AND kind<>'episode' ORDER BY created DESC LIMIT 200"),
             past=rows("SELECT slot,body,source,created,ended FROM past WHERE project=? ORDER BY ended DESC LIMIT 25"),
             shared=rows("""SELECT i.id,i.body,s.target FROM items i JOIN shared s ON i.id=s.item
@@ -292,6 +300,7 @@ class Desk:
         if p in self.plan.executing:
             self.plan.executing[p][1].cancel()
         with self.db:
+            self.initiative.halt(p)
             self.ops.revoked(p)
             self.db.execute("UPDATE plans SET status='Unterbrochen' WHERE project=? AND status='Wartet'",(p,))
             if min(self.policy.limit(p,"rules"),self.policy.limit(p,"research"))<2:
@@ -613,6 +622,8 @@ class Desk:
         _,_,_,action,a,_=saved
         if action=="operate":
             return await self.ops.commit(p,a,data)
+        if action=="initiative":
+            return self.initiative.commit(p,s,a,data)
         ident=a.get("id")
         result={"text":"Erledigt."}
         self.policy.check(p,action)
@@ -727,6 +738,12 @@ class Desk:
     async def dispatch(self,p,s,a):
         op=a["action"]
         ident=a.get("id")
+        if op=="emergency":
+            return self.initiative.emergency(p)
+        if op=="initiativePause":
+            return self.initiative.pause(p,a.get("minutes"))
+        if op=="initiative":
+            return self.initiative.preview(p,s,a)
         if op=="endVision":
             session=s.pop("eyeSession",None)
             if session:
@@ -738,6 +755,8 @@ class Desk:
         if op=="operate":
             return await self.ops.request(p,s,a)
         self.policy.check(p,op)
+        if op=="halt" and self.policy.stopped:
+            return {"text":"Globaler Notstopp bereits aktiv."}
         if op=="halt":
             self.set_policy(p,0,{})
             return {"text":"Projekt angehalten. Nur Beobachtung aktiv."}
@@ -759,7 +778,10 @@ class Desk:
         if op=="ask":
             return await self.plan.ask(p,cap(a["term"],900))
         if op=="start":
-            return await self.start(p,a)
+            result=await self.start(p,a)
+            if a.get("compare") is True and a.get("format")=="xlsx" and not s.get("private") and s.get("project")==p:
+                self.initiative.remember(p,"comparison")
+            return result
         if op=="report":
             return await webreports.report(self.front,a["term"])
         if op=="download":
@@ -821,6 +843,10 @@ class Desk:
         return self.preview(p,s,a)
 
     async def api(self,req,s):
+        if req.method=="POST" and s["private"] and not self.front.remote:
+            data=await req.json()
+            if isinstance(data,dict) and data.get("action")=="emergency":
+                return web.json_response(self.initiative.emergency(s["project"]))
         if s["private"] or self.front.remote:
             return fail(403,"Im privaten oder externen Modus gesperrt.")
         p=s["project"]
@@ -829,9 +855,14 @@ class Desk:
         data=await req.clone(client_max_size=12*1024*1024).json()
         if not isinstance(data,dict):
             raise ValueError()
-        if data.get("project")!=p or s["busy"] and data.get("action") not in ("halt","endVision"):
+        if data.get("action")=="emergency":
+            return web.json_response(self.initiative.emergency(p))
+        if data.get("project")!=p or s["busy"] and data.get("action") not in ("halt","endVision","initiativePause"):
             return fail(409,"Projekt prüfen oder laufende Anfrage beenden.")
-        if data.get("action") in ("halt","endVision"):
+        if data.get("action") in ("halt","endVision","initiativePause"):
+            if data.get("action")=="initiativePause" and "minutes" in data and (
+                    type(data["minutes"]) is not int or not 5<=data["minutes"]<=1440):
+                return fail(422,"Ruhezeit prüfen.")
             return web.json_response(await self.dispatch(p,s,data))
         confirming=data.get("action")=="confirm" or (data.get("action")=="operate" and data.get("auto") is True)
         if confirming and p in self.issuing:

@@ -73,7 +73,7 @@ def parse(simple):
         ):
             return "locate", label or found[1]
     found = re.fullmatch(
-        r"(?:(?:die zusammenfassung |lies (?:sie|das) )?erst|erinnere mich) (?:in der|im|in) (.{1,48}?)(?: an (.{2,100}))?",
+        r"(?:(?:die zusammenfassung |lies (?:sie|das) )?erst|erinnere mich) (?:in der|im|in) (.{1,48}?)(?: daran| an (.{2,100}))?",
         query,
     )
     if found:

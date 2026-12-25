@@ -321,9 +321,11 @@ class Speakers:
             self.lock()
         elif action == "remove":
             self.vault.change(p, data["id"])
+            self.front.desk.initiative.drop_voice(p,data["id"])
             self.lock()
         elif action == "update":
             self.vault.change(p, data["id"], profiles.details(data))
+            self.front.desk.initiative.drop_voice(p,data["id"])
             self.lock()
         elif action == "arm":
             self.front.desk.policy.require(p, "speakers", 1)
@@ -535,6 +537,8 @@ class Speakers:
             if ctx.intent.name in ("info", "dialog"):
                 with suppress(ValueError):
                     extra = rooms.hint(ctx)
+                    if not extra:
+                        extra = self.front.desk.initiative.hint(ctx)
                     if extra:
                         response = response[:320] + extra
             if ctx.intent.name not in ("dialog", "info", "clear"):
@@ -550,6 +554,7 @@ class Speakers:
                         "files": "Projektquelle gelesen",
                         "calendar": "Kalender gelesen",
                         "scene": "Raumauskunft",
+                        "why": "Entscheidung erklärt",
                     }[ctx.intent.name],
                 )
             return response

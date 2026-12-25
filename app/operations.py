@@ -543,12 +543,15 @@ class Operations:
                 result=await self.read(p,q,a)
                 self.require(p,q)
                 self.log(p,k,"Gelesen" if k in READ else "Entwurf")
+                if q["cap"]>=2 and not s.get("private") and s.get("project")==p:
+                    self.d.initiative.remember(p,k)
                 return result
             detail=await self.prepare(p,q,a)
             self.require(p,q)
             if self.d.revision.get(p,0)!=revision:
                 raise ValueError()
             if a.get("auto") is True:
+                q["auto"]=True
                 return await self.commit(p,q,{})
             token=secrets.token_hex(20)
             s["deskPending"]=(p,token,time.monotonic()+90,"operate",q,revision)
@@ -601,6 +604,8 @@ class Operations:
                 authority.credentials(self.d.front,data.get("code",""))
             self.log(p,k,"Gestartet")
             output=await self.execute(p,q)
+            if k in ("flow","office") and not q.get("auto"):
+                self.d.initiative.remember(p,k)
             self.d.revision[p]=self.d.revision.get(p,0)+1
             return output
         except asyncio.CancelledError:

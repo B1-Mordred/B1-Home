@@ -5,9 +5,10 @@ import os
 import time
 
 TOOLS = ("plan","files","memory","python","rules","research","github","office","cad","browser",
-         "git","desktop","docker","calendar","mail","tasks","home","vision","cameras","speakers")
+         "git","desktop","docker","calendar","mail","tasks","home","vision","cameras","speakers","initiative")
 TABLES = """
 CREATE TABLE IF NOT EXISTS authority(project TEXT PRIMARY KEY, level INTEGER, tools TEXT, epoch INTEGER);
+CREATE TABLE IF NOT EXISTS emergency(slot INTEGER PRIMARY KEY CHECK(slot=1));
 """
 READ = {"inspect","find","ask","autoDocs","screen","context","discard","cancel","report","download"}
 DRAFT = {"design","test","start","retry"}
@@ -41,20 +42,21 @@ class Policy:
         self.db=db
         self.maximum=level(int(os.getenv("B1_AUTONOMY_MAX","4")))
         db.executescript(TABLES)
+        self.stopped=bool(db.execute("SELECT 1 FROM emergency").fetchone())
         self.rules={p:(n,json.loads(tools),epoch) for p,n,tools,epoch in db.execute("SELECT * FROM authority")}
         db.create_function("can_learn",1,lambda p:int(self.limit(p,"memory")>=2))
         db.create_function("can_index",1,lambda p:int(self.limit(p,"files")>=2))
 
     def view(self,p):
         n,tools,epoch=self.rules.get(p,(2,{},0))
-        return dict(maximum=self.maximum,level=min(n,self.maximum),epoch=epoch,
+        return dict(maximum=self.maximum,level=0 if self.stopped else min(n,self.maximum),epoch=epoch,
                     tools={t:tools.get(t,2) for t in TOOLS})
 
     def limit(self,p,tool,task=4):
         if tool not in TOOLS:
             raise ValueError()
         n,tools,_=self.rules.get(p,(2,{},0))
-        return min(self.maximum,n,tools.get(tool,2),level(task))
+        return min(0 if self.stopped else self.maximum,n,tools.get(tool,2),level(task))
 
     def require(self,p,tool,n=2,task=4):
         if self.limit(p,tool,task)<n:
@@ -67,7 +69,7 @@ class Policy:
         self.require(p,group,1 if op in DRAFT else 2)
 
     def validate(self,n,tools):
-        if level(n)>self.maximum or not isinstance(tools,dict) or not set(tools)<=set(TOOLS):
+        if self.stopped or level(n)>self.maximum or not isinstance(tools,dict) or not set(tools)<=set(TOOLS):
             raise ValueError()
         return {k:level(tools.get(k,2)) for k in TOOLS}
 

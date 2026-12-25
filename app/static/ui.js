@@ -25,6 +25,7 @@ async function api(path, body, signal, headers={}) {
 function signed(ok) {
   active=ok;
   $("main").hidden=$("logout").hidden=!ok;
+  if(!ok)$("allStop").hidden=true;
   $("gate").hidden=ok;
   if(ok){ refresh(); notes(); $("question").focus(); }
   else { window.voiceUI?.reset();window.deskReset?.();clearLibrary();stop(); closeMic(); $("wake").checked=false; $("feed").querySelectorAll("article").forEach(e=>e.remove());
@@ -48,6 +49,8 @@ async function refresh(){
       $(id).classList.toggle("live",!!s[id]);$(id).parentNode.title=s[id]?"Bereit":"Nicht bereit";
     }
     if(s.memory)showMode(s.memory);
+    $("allStop").hidden=!s.stopAvailable;
+    $("allStop").textContent=s.stopped?"Stopp aktiv":"Notstopp";
     window.voiceUI?.status(s);
     $("network").textContent=s.remote?"EXTERNE ANALYSE":"KI LOKAL";
     $("searchState").textContent=s.webEnabled?(s.search?"Öffentlich":"Nicht bereit"):"Aus";

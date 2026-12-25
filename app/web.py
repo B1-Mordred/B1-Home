@@ -7,13 +7,15 @@ import os
 from pathlib import Path
 import secrets
 from . import storage
+from .initiative import WHY
+from .speakers.profiles import normal
 from .cameras import hub
 from .speakers.hub import Speakers
 import time
 
 import aiohttp
 from aiohttp import web
-from .common import CHAT, AGENT, app_for, auth, authorized, events, fail, key, send, serve, sse_response
+from .common import CHAT, AGENT, app_for, auth, authorized, events, fail, key, send, sse_response
 from .research import query, target
 from . import knowledge, memory, desk, webreports, resources
 from .dialogue import Visible, conversation, route, spoken
@@ -33,6 +35,7 @@ PROBES = {
     "web": {"prompt": "/web Polarlicht"},
 }
 ASSETS = {"/": "index.html", "/style.css": "style.css", "/ui.js": "ui.js", "/rooms.js":"rooms.js", "/speakers.js":"speakers.js", "/vision.js":"vision.js", "/companion.js":"companion.js", "/flows.js":"flows.js", "/jarvis.js":"jarvis.js", "/desk.js":"desk.js", "/mic.js": "mic.js"}
+ASSETS["/initiative.js"]="initiative.js"
 HELP = ("Du bist JARVIS, der lokale deutschsprachige Assistent in B1-Home. "
         "Antworte auf Deutsch, möglichst kurz und konkret. Du hast keinen Systemzugriff. "
         "Erfinde keine Messungen, Befehle oder durchgeführten Aktionen. "
@@ -184,6 +187,8 @@ class Front:
         data["voiceMode"]=self.speakers.state(req[SID])
         if req[SID]!="device":
             data["memory"]=self.mind.status(self.sessions[req[SID]])
+            data["stopAvailable"]=bool(self.desk)
+            data["stopped"]=bool(self.desk and self.desk.policy.stopped)
             data["voiceStations"]=bool(self.speakers.stations.config)
             data["observing"]=self.speakers.stations.observation_end>time.monotonic()
             data["speakerPanel"]=self.speakers.available and not self.sessions[req[SID]]["private"]
@@ -227,6 +232,11 @@ class Front:
             return fail(409, "Eine Antwort ist bereits unterwegs.")
         session["busy"] = True
         try:
+            if prompt.lower()=="/warum" or normal(prompt) in WHY:
+                if (not self.desk or req[SID]=="device" or data.get("source","typed")!="typed"
+                        or session["private"] or self.remote):
+                    return fail(403,"Erklärung nur im lokalen Arbeitsbereich.")
+                return await self.desk.send_result(req,{"text":self.desk.initiative.explain(session["project"])})
             if prompt.lower().startswith("/recherche "):
                 if req[SID]=="device" or data.get("source","typed")!="typed" or not self.research_enabled:
                     return fail(403,"Öffentliche Recherche nur bei aktivierter Websuche per Texteingabe.")
@@ -371,6 +381,10 @@ class Front:
                                                    "X-Hermes-Session-Id": session["agent_id"]})
             data = {"model": "hermes-agent"}
         data["stream"] = True
+        if self.desk and not session["private"] and source=="typed" and req[SID]!="device":
+            style=self.desk.initiative.style(session["project"])
+            if style:
+                system+=" "+style
         system,prompt=knowledge.augment(session,system,text,fast,recalled,skill)
         budget=self.governor.view()["fast" if fast else "analysis"]
         data["messages"] = conversation(session["history"], system, prompt, budget)

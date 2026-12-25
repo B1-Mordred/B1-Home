@@ -5,7 +5,8 @@ window.voiceUI=(()=>{
   let scope="",mode="classic",revision=0,edit=null,challenge=null,capture=null,available={},busyUI=false;
   const inputsBySlot=new Map(), editor=$("voiceEdit");
   const permissions={context:"Gespräch und Rückfragen",calendar:"Kalender",tasks:"Aufgaben",files:"Projektwissen",
-    scene:"Raumauskünfte",reports:"Auftragsergebnisse vorlesen",pair:"Gesicht zusätzlich prüfen"};
+    scene:"Raumauskünfte",reports:"Auftragsergebnisse vorlesen",pair:"Gesicht zusätzlich prüfen",
+    initiative:"Eigeninitiative und Erklärungen"};
   let listeningSlot="";
   function listening(slot,data){
     if(data.listeningForReply||data.follow){

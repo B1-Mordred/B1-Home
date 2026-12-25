@@ -2,11 +2,12 @@
 <html lang="de">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>JARVIS 4.5 · B1 Home</title><link rel="stylesheet" href="/style.css">
+  <title>JARVIS 5.0 · B1 Home</title><link rel="stylesheet" href="/style.css">
+  <script defer src="/initiative.js"></script>
   <script defer src="/ui.js"></script><script defer src="/speakers.js"></script><script defer src="/flows.js"></script><script defer src="/companion.js"></script><script defer src="/vision.js"></script><script defer src="/jarvis.js"></script><script defer src="/rooms.js"></script><script defer src="/desk.js"></script>
 </head>
 <body>
-<header><div class="brand"><b>B1</b> HOME</div><div class="tag" id="network">LOKAL</div><time id="clock"></time><button id="logout" hidden>Abmelden</button></header>
+<header><div class="brand"><b>B1</b> HOME</div><div class="tag" id="network">LOKAL</div><time id="clock"></time><button id="allStop" title="Alle Projekte und Stationen sofort stoppen" hidden>Notstopp</button><button id="logout" hidden>Abmelden</button></header>
 <main id="main" hidden>
 <aside>
   <h2>System</h2>
@@ -136,8 +137,10 @@
 </dialog>
 <dialog id="desk" aria-labelledby="deskTitle">
   <header class="bar"><div><small id="deskProject"></small><h1 id="deskTitle">Arbeitsbereich</h1></div>
+    <button id="globalStop" title="Alle Projekte und Stationen sofort stoppen">Notstopp</button>
     <button id="panic" title="Aktuelle Aufträge abbrechen und dieses Projekt auf Stufe 0 setzen">Projekt stoppen</button><button id="deskReload">Aktualisieren</button><button id="deskClose">Schließen</button></header>
   <nav aria-label="Arbeitsbereiche" id="deskNav">
+    <button data-panel="initiative" id="initiativeNav">Eigeninitiative</button>
     <button data-panel="flows">Abläufe</button><button data-panel="personal">Mein Tag</button><button data-panel="eyes" id="eyeNav" hidden>Sehen</button><button data-panel="rooms" id="roomNav" hidden>Räume</button><button data-panel="apps">Anwendungen</button><button data-panel="activity">Protokoll</button>
     <button data-panel="sources">Wissen</button><button data-panel="tasks">Aufträge</button>
     <button data-panel="tools">Werkzeuge</button><button data-panel="scripts">Python-Skills</button>
@@ -145,6 +148,89 @@
     <button data-panel="control">Autonomie</button><button data-panel="power">System</button>
   </nav>
   <div id="deskMessage" role="status"></div>
+  <section id="initiative" hidden>
+    <section class="card lead50">
+      <div class="row"><strong id="initMode"></strong><small id="initStatus" role="status"></small></div>
+      <p id="initSummary"></p>
+      <div class="row">
+        <button id="initWhy">Warum hast du das gemacht?</button>
+        <button id="initQuiet">1 Stunde Ruhe</button><button id="initResume">Ruhe beenden</button>
+        <button id="initPause">Pausieren</button><button id="initRelease" hidden>Notstopp aufheben</button>
+      </div>
+      <p id="initReason" role="status"></p>
+    </section>
+    <details id="initSetup">
+      <summary>Freigaben und Verhalten</summary>
+      <p>Wähle die erlaubten Quellen. Für Ruhe während laufender Termine prüft JARVIS den lokalen Kalender. Alle Zeiten gelten für Berlin.</p>
+      <div class="capgrid">
+        <label>Betriebsart<select id="initSim"><option value="yes">Simulation</option><option value="no">Aktivbetrieb</option></select></label>
+        <label>Höchste Stufe<select id="initCap"></select></label>
+      </div>
+      <small>Stufe 0 pausiert die Assistenz, Stufe 1 erlaubt einen einmaligen Test. Höhere Grenzen unter Autonomie einstellen.</small>
+      <div class="capgrid">
+        <label class="toggle"><input id="initAgenda" type="checkbox">Termine und Fristen vorausschauen</label>
+        <label class="toggle"><input id="initJobs" type="checkbox">Auftragsergebnisse prüfen</label>
+        <label class="toggle"><input id="initHealth" type="checkbox">Speicher und Dienste beobachten</label>
+        <label class="toggle"><input id="initLearn" type="checkbox">Gewohnheiten und Bewertungen lernen</label>
+      </div>
+      <small>Für Gewohnheiten bleiben Funktion, Datum und Stunde bis zu 28 Tage lokal. Nie werden dadurch Rechte erweitert.</small>
+      <label id="initMitigation">Bei Systemengpass diese Analyseregel pausieren<select id="initTimer"></select></label>
+      <div class="capgrid">
+        <label>Ruhe ab Stunde<input id="initFrom" type="number" min="0" max="23"></label>
+        <label>Bis Stunde<input id="initTo" type="number" min="0" max="23"></label>
+        <label>Entscheidungen pro Tag<input id="initLimit" type="number" min="1" max="12"></label>
+        <label>Abstand in Minuten<input id="initGap" type="number" min="5" max="720"></label>
+      </div>
+      <h2>Antwortstil im lokalen Chat</h2>
+      <div class="capgrid">
+        <label>Ansprache<select id="initTone"></select></label><label>Umfang<select id="initDetail"></select></label>
+        <label class="toggle"><input id="initHumor" type="checkbox">Dezenter Humor</label>
+      </div>
+      <div class="row"><button id="initTest">Einmal testen</button>
+        <button id="initSave" class="primary">Freigabe prüfen</button></div>
+      <p id="initTestResult" role="status"></p>
+    </details>
+    <details id="initGoals"><summary>Langfristiges Ziel anlegen</summary>
+      <label>Ziel<input id="initGoal" maxlength="90" placeholder="Montierung für den Test vorbereiten"></label>
+      <label>Schritte in Reihenfolge, je einer pro Zeile<textarea id="initSteps" rows="3" maxlength="1616" placeholder="Maße prüfen&#10;Baugruppe vergleichen"></textarea></label>
+      <div class="capgrid">
+        <label>Bis wann?<input id="initDue" type="datetime-local"></label>
+        <label>Minuten je Schritt<input type="number" id="initMinutes" min="5" max="480"></label>
+        <label>Aktion je Schritt<select id="initGoalAction"></select></label>
+        <label>Optional im Projektindex erwartet<input id="initFile" maxlength="240" placeholder="Zeichnungen/DEC.pdf"></label>
+      </div>
+      <button id="initAddGoal">Ziel prüfen</button>
+    </details>
+    <details id="initRoutines"><summary>Persönliche Routine anlegen</summary>
+      <label>Name oder Erinnerung<input id="initTitle" maxlength="90" placeholder="Start in den Arbeitstag"></label>
+      <div class="capgrid">
+        <label>Inhalt<select id="initTemplate"></select></label>
+        <label>Wann?<input id="initClock" type="time"></label>
+        <label>Wochentage<select id="initDays"><option value="daily">Jeden Tag</option><option value="workdays">Mo bis Fr</option><option value="weekend">Sa und So</option></select></label>
+        <label>Aktion<select id="initRoutineAction"></select></label>
+        <label id="initCamera">Optional nur in diesem Raum<input id="initDevice" maxlength="31" placeholder="Kamera-ID aus der Konfiguration"></label>
+      </div>
+      <small>Eine Stunde Zeitfenster. Eine Kamera-ID setzt Stufe 4 und ein aktives Raumsignal voraus. Bei einer erkannten Person gibt es nur einen neutralen Hinweis.</small>
+      <button id="initAddRoutine">Routine prüfen</button>
+    </details>
+    <details><summary>Stimmprofile und persönliche Ansprache</summary>
+      <small>Erlaube unter Stimmen die Eigeninitiative je Mikrofon. Erklärungen enthalten keine Termine oder Dateinamen. Geänderte Stimmrechte setzen die Auswahl zurück.</small>
+      <div class="capgrid">
+        <label>Person<select id="initPerson"></select></label>
+        <label>Höchste Stufe<select id="initVoiceCap"></select></label>
+        <label>Ansprache<select id="initVoiceTone"></select></label>
+        <label>Umfang<select id="initVoiceDetail"></select></label>
+        <label class="toggle"><input type="checkbox" id="initVoiceHumor">Dezenter Humor</label>
+        <label class="toggle"><input type="checkbox" id="initVoiceHint">Neutraler Hinweis bei Ansprache im Raum</label>
+      </div>
+      <small id="initVoiceSources"></small><button id="initVoiceSave">Stimmprofil prüfen</button>
+    </details>
+    <h2>Ziele und Routinen</h2><div id="initRules"></div>
+    <h2>Entscheidungen und Rückmeldungen</h2>
+    <small>Nur die letzten 60 Einträge. Aufgaben und Fokuszeiten lassen sich unter Protokoll zurücknehmen. Pausierte Regeln kannst du unter Automatik wieder freigeben.</small>
+    <div id="initHistory"></div>
+    <details><summary>Gespeicherte Daten</summary><button id="initErase">Eigeninitiative im Projekt löschen</button></details>
+  </section>
   <section id="flows" hidden>
     <h2>Arbeitsabläufe</h2>
     <p>Wähle die Quelle, beschreibe das Ziel oder stelle unten die Schritte zusammen. Die Vorschau zeigt alle Dateien und Änderungen.</p>

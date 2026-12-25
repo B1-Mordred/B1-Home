@@ -1,4 +1,3 @@
-import sqlite3
 import tempfile
 import unittest
 from contextlib import closing
@@ -6,6 +5,7 @@ from pathlib import Path
 from unittest.mock import patch
 from app import storage, memory
 from deploy import backup
+from app.initiative.settings import SCHEMA
 
 
 @unittest.skipUnless(storage.cipher,"SQLCipher im Docker-Image")
@@ -28,8 +28,14 @@ class Vault(unittest.TestCase):
             with closing(storage.connect(dbpath,master=key,rows=True)) as db:
                 self.assertEqual(db.execute("SELECT * FROM items").fetchone()["project"],"abc")
                 db.executescript(memory.SCHEMA)
+                db.executescript(SCHEMA)
+                with db:
+                    db.execute("INSERT INTO initiative VALUES('abc',1,0,'{}',0)")
+                    db.execute("INSERT INTO initiative_voice VALUES('abc','demo','{}')")
+                    db.execute("INSERT INTO initiative_rules(project,kind,data) VALUES('abc','goal','Testziel')")
             self.assertFalse(storage.plain(dbpath))
             self.assertNotIn(b"Lieblingsprojekt",dbpath.read_bytes())
+            self.assertNotIn(b"Testziel",dbpath.read_bytes())
             with patch.multiple(backup,root=base,dest=base/"backups",settings=env),patch.object(storage,"MASTER",key):
                 backup.snapshot()
                 snap=next((base/"backups").iterdir())
@@ -40,6 +46,9 @@ class Vault(unittest.TestCase):
                 self.assertEqual(env.read_bytes(),b"SETTINGS=LOCAL")
                 with closing(storage.connect(dbpath,master=key)) as db:
                     self.assertEqual(db.execute("SELECT count(*) FROM items").fetchone()[0],1)
+                    self.assertEqual(db.execute("SELECT active FROM initiative").fetchone()[0],0)
+                    self.assertFalse(db.execute("SELECT * FROM initiative_voice").fetchone())
+                    self.assertEqual(db.execute("SELECT data FROM initiative_rules").fetchone()[0],"Testziel")
             key.write_text("ef"*32)
             with self.assertRaises(storage.ERRORS):
                 storage.connect(dbpath,master=key)
