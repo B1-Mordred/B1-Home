@@ -1,6 +1,8 @@
-# B1-Home · JARVIS 7.0
+# B1-Home · JARVIS 7.5
 
 Ein deutschsprachiger Assistent für ein einzelnes Linux-Notebook mit RTX 3060 Laptop und 64 GiB RAM. Alle KI- und Sprachdienste laufen per Docker auf dem Notebook. Ein separater Recherchedienst darf bei einem Suchauftrag öffentliche Webseiten lesen. Der Betrieb benötigt weder den P40-Server noch einen anderen KI-Dienst.
+
+**[JARVIS 7.5 · Persönliche Autonomie und Raumterminals](docs/JARVIS-7.5.md)** verbindet Ziele, Erlebnisse, Wochenbudgets, Quellen und Geräte. Starte unter **Projekte → Persönliche Autonomie** oder frage „Wo waren wir stehen geblieben?“. Mehrere Raumterminals zeigen gleichzeitig separat freigegebene Messwerte. Private Arbeitsstände bleiben an eine Anzeige gebunden. [Update und Offline-Start](docs/JARVIS-7.5.md#update-auf-b1).
 
 **[JARVIS-Konsole · Sprachmodus und Arbeitsmodus](docs/KONSOLE.md)** startet mit einem animierten Lichtring. Über **Projekte**, **Mein Tag** oder **Räume** öffnest du die Arbeitsansicht. Ein Klick auf den kleinen Ring führt zurück. Über das JARVIS-Logo erreichst du Vollbild und den 3D-Maßvergleich. Die Konsole läuft im bestehenden lokalen Webcontainer. In älteren Anleitungen entspricht „Arbeit“ dem heutigen **Projekte**.
 

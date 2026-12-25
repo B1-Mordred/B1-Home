@@ -71,6 +71,7 @@ class Vacuums:
         self.arms = {}
         self.away = {}
         self.notes = {}
+        self.observed = {}
         self.stopping = set()
         self.pending = set()
         self.tasks = set()
@@ -185,6 +186,7 @@ class Vacuums:
         self.arms.pop(dev, None)
         self.away.pop(dev, None)
         self.notes.pop(dev, None)
+        self.observed.pop(dev, None)
         self.revision(p)
         r["generation"] = secrets.token_hex(16)
         self.write(r)
@@ -516,6 +518,9 @@ class Vacuums:
             raise ValueError()
         key, arg, mode = self.resolve(r, view, command)
         if job is None:
+            if (getattr(self.d, "life", None) and self.d.life.house.get(p, {}).get("run")
+                    and key not in ("home", "pause", "stop")):
+                raise ValueError()
             if dev in self.jobs and key not in ("home", "pause"):
                 raise ValueError()
             if not auto:
@@ -666,6 +671,15 @@ class Vacuums:
             last = time.monotonic()
         self.notes[dev] = (warnings, last)
 
+    def idle(self, r):
+        dev = r["device"]
+        current = self.observed.get(dev)
+        return bool(
+            self.level(r["project"], r) and current and current[0] == r["generation"]
+            and time.monotonic() - current[1] < 8 and current[2]
+            and dev not in self.jobs and dev not in self.pending and dev not in self.stopping
+        )
+
     async def tick(self, r):
         dev, p = r["device"], r["project"]
         if dev in self.pending or dev in self.stopping:
@@ -688,6 +702,8 @@ class Vacuums:
                 raise ValueError()
             self.notify(r, view)
             now = time.monotonic()
+            self.observed[dev] = (r["generation"], now,
+                view["state"] in ("idle", "docked") and view.get("dock") in (None, "idle"))
             if job:
                 await self.monitor(r, view, job, now)
                 return
@@ -716,7 +732,8 @@ class Vacuums:
             if arm.get("presence", view["continuity"]) != view["continuity"]:
                 self.away.pop(dev, None)
             arm["presence"] = view["continuity"]
-            if not self.safe_away(p, view):
+            if (not self.safe_away(p, view) or
+                    getattr(self.d, "life", None) and self.d.life.house.get(p, {}).get("run")):
                 self.away.pop(dev, None)
                 return
             self.away.setdefault(dev, now)
@@ -731,6 +748,7 @@ class Vacuums:
                 await self.issue(r, view, arm["command"], True)
         except Exception:  # noqa: BLE001 - any monitoring failure must revoke the running job
             self.away.pop(dev, None)
+            self.observed.pop(dev, None)
             if self.current(r) and self.jobs.get(dev) is job and (dev in self.jobs or dev in self.arms):
                 with self.db:
                     stop = self.cancel(r, "Freigabe, Zeitfenster oder Rückmeldung verloren · Automatik aus")

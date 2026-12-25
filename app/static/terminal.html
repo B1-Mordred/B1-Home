@@ -17,12 +17,19 @@
       <button id="pair">Koppeln</button>
     </section>
     <section id="display" hidden>
+      <div id="roomFeed" hidden>
+        <small id="welcome"></small>
+        <div id="readings"></div>
+        <p id="comfort" aria-live="polite"></p>
+        <div class="tools"><button id="countdown">Kurzzeitwecker · 5 min</button>
+        <button id="roomStop">Haushaltsregelung hier stoppen und trennen</button></div>
+      </div>
       <small id="kind"></small>
       <h1 id="goal"></h1>
       <p id="note"></p><div id="dialog"></div>
       <ol id="steps"></ol>
       <p id="panels"></p>
-      <div class="tools"><button id="talk" hidden>Sprechen</button>
+      <div class="tools"><button id="talk" hidden>Sprechen</button><small id="micHint" hidden>Aufnahme endet bei Sprechpause</small>
       <label id="photo" hidden>Objekt prüfen<input id="file" type="file" accept="image/jpeg,image/png" capture="environment"></label></div>
       <p id="reply" aria-live="polite"></p>
     </section>

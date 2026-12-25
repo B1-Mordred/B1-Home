@@ -9,6 +9,7 @@ import secrets
 from . import storage
 from .initiative import WHY
 from .world import model as world_model
+from .life import QUESTIONS as LIFE_QUESTIONS
 from .speakers.profiles import normal
 from .cameras import hub
 from .speakers.hub import Speakers
@@ -40,7 +41,7 @@ ASSETS["/initiative.js"]="initiative.js"
 ASSETS["/delegation.js"]="delegation.js"
 ASSETS["/partner.js"]="partner.js"
 ASSETS["/partner.css"]="partner.css"
-for asset in ("vacuum.js", "vacuum.css", "world.css","world.js","nodes.css", "nodes.js", "console.css", "console.js", "ring.js", "model.js", "dimensions.js"):
+for asset in ("life.js", "life.css", "vacuum.js", "vacuum.css", "world.css","world.js","nodes.css", "nodes.js", "console.css", "console.js", "ring.js", "model.js", "dimensions.js"):
     ASSETS["/" + asset] = asset
 HELP = ("Du bist JARVIS, der lokale deutschsprachige Assistent in B1-Home. "
         "Antworte auf Deutsch, möglichst kurz und konkret. Du hast keinen Systemzugriff. "
@@ -240,6 +241,13 @@ class Front:
             return fail(409, "Eine Antwort ist bereits unterwegs.")
         session["busy"] = True
         try:
+            question=normal(prompt).removeprefix("jarvis ")
+            if question in LIFE_QUESTIONS and self.desk and self.desk.life.enabled and not diagnostic and req[SID]!="device" and data.get("source","typed")=="typed" and not session["private"] and not self.remote:
+                try:
+                    result=self.desk.life.answer(session["project"],session,question)
+                except desk.ERRORS:
+                    return fail(422,"Persönliche Autonomie und Projektfreigaben prüfen.")
+                return await self.desk.send_result(req,{"text":result,"personalDesk":True})
             parsed=world_model.intent(prompt)
             if parsed and (parsed[0]!="where" or normal(prompt).endswith((" hingelegt"," abgelegt"))) and self.desk and self.desk.world.enabled and not diagnostic and req[SID]!="device" and data.get("source","typed")=="typed" and not session["private"] and not self.remote:
                 try:
@@ -408,7 +416,7 @@ class Front:
             data = {"model": "hermes-agent"}
         data["stream"] = True
         if self.desk and not session["private"] and source=="typed" and req[SID]!="device":
-            style=self.desk.initiative.style(session["project"])
+            style=self.desk.life.style(session["project"],session) or self.desk.initiative.style(session["project"])
             if style:
                 system+=" "+style
         system,prompt=knowledge.augment(session,system,text,fast,recalled,skill)

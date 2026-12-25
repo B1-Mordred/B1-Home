@@ -102,7 +102,7 @@ window.worldUI=({panel,sendAction,confirmAction,action,bind,options,block,val,em
     finally{if(mark===rev)running=false;}
   }
   async function change(verb,args){
-    const mark=rev,pre=verb==="next"?await sendAction("mission",{verb,value:args}):await call(verb,args);
+    const mark=rev,pre=verb==="house"?await sendAction("life",{verb,value:args}):verb==="next"?await sendAction("mission",{verb,value:args}):await call(verb,args);
     if(mark!==rev)return;
     $("stepUp").hidden=false;$("extraCode").value="";
     let ok,code;
@@ -204,7 +204,7 @@ window.worldUI=({panel,sendAction,confirmAction,action,bind,options,block,val,em
     checks("Outputs",possible.map(d=>[d.device,d.name+" · max. "+d.maximum+" %"]));
     if(!possible.length)set("Outputs","Im gewählten Raum ist kein passender Ausgang bereit.");
     $w("Adaptive").disabled=$w("Standby").disabled=model.level<4;
-    $w("Regulate").disabled=model.level<3||!possible.length;
+    $w("House").disabled=$w("Regulate").disabled=model.level<3||!possible.length;
     set("Simulation","");
   }
   $w("Channel").onchange=()=>{
@@ -218,6 +218,7 @@ window.worldUI=({panel,sendAction,confirmAction,action,bind,options,block,val,em
   }
   on("Simulate",async()=>{set("Simulation",(await call("simulate",regulation())).text);return "Simulation beendet.";});
   on("Regulate",()=>change("control",regulation()));
+  on("House",()=>change("house",{control:regulation(),minutes:30}));
   function live(r){
     $w("Off").disabled=!r.active;
     set("Live",r.active?[r.note,r.sensor,(r.value??"–")+(r.config.output==="led"?" lx":" °C"),r.level+" %",r.updates+" Änderungen",r.wh+" Wh",r.seconds+" s"].join("  ·  "):r.note);

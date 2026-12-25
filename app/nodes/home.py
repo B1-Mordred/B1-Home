@@ -23,6 +23,7 @@ NAMES = {
     "dropRoom": "Leeren Raum entfernen",
     "probe": "USB-Chip abfragen · Neustart möglich",
     "register": "Gerät an dieses Projekt binden",
+    "commission": "Gerät zuordnen und Firmware automatisch bauen · USB-Schreiben separat bestätigen",
     "build": "Firmware lokal übersetzen, prüfen und signieren",
     "flash": "USB-Speicher überschreiben und prüfen",
     "rollback": "Geprüfte Firmware per USB wiederherstellen",
@@ -350,6 +351,9 @@ class Home:
 
     def pause(self, r, reason, clear=True, *, lost=False):
         dev = r["device"]
+        if hasattr(self.d, "life"):
+            from ..life import routines
+            routines.paused(self.d.life, r, lost)
         self.d.world.control.interrupt(r["project"], dev, lost=lost)
         self.lease.pop(dev, None)
         self.live.pop(dev, None)
@@ -357,6 +361,8 @@ class Home:
         self.since.pop(dev, None)
         self.next_run.pop(dev, None)
         r.update(generation=secrets.token_hex(16), state="Pausiert", rule=None, note=reason)
+        if hasattr(self.d, "life") and dev in self.d.life.repairs:
+            self.d.life.repairs[dev]["paused"] = r["generation"]
         if clear:
             r["target"] = ""
         self.save(r)
@@ -449,7 +455,11 @@ class Home:
         dev = c.ident(a["device"])
         if dev in self.jobs or self.d.world.control.reserved(p, dev):
             raise ValueError("Geräteauftrag läuft")
-        if op == "register":
+        if op in ("register", "commission"):
+            if op == "commission":
+                self.d.world.require(p, 3, "journey", "firmware", "home", "nodes")
+                if not self.d.life.enabled or authority.level(a["cap"]) < 3:
+                    raise ValueError()
             c.fields(a, ("device", "spec", "name", "room", "x", "y", "cap", "checked"))
             self.require(p, 2, None, "firmware")
             spec = c.profile(a["spec"])
@@ -547,7 +557,7 @@ class Home:
         text = self.validate(p, s, op, a)
         generation = (
             None
-            if op in ("room", "dropRoom", "register", "probe")
+            if op in ("room", "dropRoom", "register", "commission", "probe")
             else self.get(p, a["device"])["generation"]
         )
         return text, c.digest([text, a, generation, self.d.policy.view(p)["epoch"]])
@@ -636,7 +646,7 @@ class Home:
             elif op == "dropRoom":
                 self.presence.pop((p, a["name"]), None)
                 self.db.execute("DELETE FROM node_rooms WHERE project=? AND name=?", (p, a["name"]))
-            elif op == "register":
+            elif op in ("register", "commission"):
                 s.pop("nodeProbe", None)
                 self.save(
                     dict(
@@ -659,6 +669,8 @@ class Home:
                         stats=twin.new_stats(twin.clock()),
                     )
                 )
+                if op == "commission":
+                    self.job(self.get(p, dev), "build")
             else:
                 r = self.get(p, dev)
                 if op == "forget":

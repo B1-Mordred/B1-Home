@@ -2,11 +2,11 @@
 <html lang="de">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>JARVIS 7.0 · B1 Home</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/partner.css">
-  <link rel="stylesheet" href="/console.css"><link rel="stylesheet" href="/nodes.css"><link rel="stylesheet" href="/vacuum.css"><link rel="stylesheet" href="/world.css">
+  <title>JARVIS 7.5 · B1 Home</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/partner.css">
+  <link rel="stylesheet" href="/console.css"><link rel="stylesheet" href="/nodes.css"><link rel="stylesheet" href="/vacuum.css"><link rel="stylesheet" href="/world.css"><link rel="stylesheet" href="/life.css">
   <script defer src="/initiative.js"></script><script defer src="/delegation.js"></script>
   <script defer src="/ui.js"></script><script defer src="/ring.js"></script><script defer src="/console.js"></script><script defer src="/dimensions.js"></script>
-  <script defer src="/speakers.js"></script><script defer src="/flows.js"></script><script defer src="/companion.js"></script><script defer src="/vision.js"></script><script defer src="/jarvis.js"></script><script defer src="/rooms.js"></script><script defer src="/partner.js"></script><script defer src="/nodes.js"></script><script defer src="/vacuum.js"></script><script defer src="/world.js"></script><script defer src="/desk.js"></script>
+  <script defer src="/speakers.js"></script><script defer src="/flows.js"></script><script defer src="/companion.js"></script><script defer src="/vision.js"></script><script defer src="/jarvis.js"></script><script defer src="/rooms.js"></script><script defer src="/partner.js"></script><script defer src="/nodes.js"></script><script defer src="/vacuum.js"></script><script defer src="/world.js"></script><script defer src="/life.js"></script><script defer src="/desk.js"></script>
 </head>
 <body>
 <header id="topline">
@@ -83,6 +83,7 @@
 
     <button id="panic" title="Aktuelle Aufträge abbrechen und dieses Projekt auf Stufe 0 setzen">Projekt stoppen</button><button id="deskReload">Aktualisieren</button><button id="deskClose">Schließen</button></header>
   <nav aria-label="Arbeitsbereiche" id="deskNav">
+    <button data-panel="life" id="lifeNav">Persönliche Autonomie</button>
     <button data-panel="world" id="worldNav">Arbeitsplatz</button>
     <button data-panel="nodes" id="nodesNav">Geräte</button>
     <button data-panel="partner" id="partnerNav" hidden>Werkstatt</button>
@@ -121,9 +122,76 @@
       <button id="measureModel">Zum Projektzwilling</button>
     </div>
   </section>
+  <section id="life" hidden>
+    <div class="lifeTop">
+      <div><small>B1 &nbsp; / &nbsp; JARVIS 7.5</small><h3>Persönliche Autonomie</h3></div>
+      <button id="lifeRefresh">Aktualisieren</button><button id="lifeStop">Assistenz stoppen</button>
+    </div>
+    <output id="lifeStatus" role="status"></output>
+    <div id="lifeBody" hidden>
+      <div class="lifeLead"><small>NÄCHSTER SCHRITT</small><h3 id="lifeLead"></h3><div id="lifeAdvice"></div></div>
+      <div class="lifeTop"><button id="lifeWorld">Arbeitsplatz</button><button id="lifeNodes">Geräte und Sauger</button><button id="lifePower">Rechte und Notstopp</button></div>
+      <details id="lifePlan" open>
+        <summary>Ziele und Wochenplanung</summary>
+        <div id="lifeGoals"></div>
+        <details id="lifeNew"><summary>Neues Ziel</summary>
+          <label>Was soll fertig werden?<input id="lifeGoal" maxlength="110" placeholder="Montierung fertigstellen"></label>
+          <label>Meilensteine, je einer pro Zeile<textarea id="lifeSteps" rows="3" placeholder="Distanzring vermessen&#10;DEC-Achse montieren"></textarea></label>
+          <div class="lifeGrid">
+            <label>Raum<select id="lifeLocation"></select></label>
+            <label>Frist in Tagen<input id="lifeDays" type="number" min="1" max="365"></label>
+            <label>Min. pro Schritt<input id="lifeMinutes" type="number" min="5" max="600"></label>
+            <label>Min. pro Woche<input id="lifeWeekly" type="number" min="10" max="2400"></label>
+          </div>
+          <button id="lifeCreate" class="primary">Ziel prüfen</button>
+        </details>
+      </details>
+      <details id="lifeMemory"><summary>Erlebnisse und Zusammenhänge</summary>
+        <div class="lifeGrid"><label>Zuordnung<select id="lifeLink"></select></label><label>Raum<select id="lifeRoom"></select></label>
+        <label>Tage behalten<input id="lifeKeep" type="number" min="1" max="365"></label></div>
+        <label>Thema<input id="lifeTitle" maxlength="110"></label>
+        <label>Was war wichtig?<textarea id="lifeDetail" maxlength="480" rows="2"></textarea></label>
+        <button id="lifeRemember">Erlebnis prüfen</button>
+        <label>Im Projekt suchen<input type="search" id="lifeSearch" placeholder="Bauteil, Begriff oder Raum"></label>
+        <div id="lifeEpisodes"></div>
+      </details>
+      <details id="lifePerson"><summary>Profil und Begleitung</summary>
+        <p>Das Profil gilt für den lokalen Besitzer in diesem Projekt. Hinweise auf B1 enthalten keine privaten Details.</p>
+        <div class="lifeGrid"><label>Gesprächsstil<select id="lifeStyle"><option value="neutral">Standard</option><option value="kurz">Kurz</option><option value="erklärend">Erklärend</option></select></label>
+          <label>Hinweise pro Tag<input id="lifeRate" type="number" min="0" max="4"></label>
+          <label>Profildauer in Tagen<input id="lifeRetention" type="number" min="1" max="365"></label></div>
+        <label class="toggle"><input id="lifeLearn" type="checkbox"> Aus Rückmeldungen und wiederkehrenden Tätigkeiten lernen</label>
+        <button id="lifeConfigure">Profil prüfen und Lernwerte zurücksetzen</button>
+        <div id="lifeProfile"></div><div id="lifeHabits"></div>
+        <label>Stil auch im bestätigten Sprachdialog nutzen<select id="lifeVoice"></select></label>
+        <div class="lifeTop"><label>Begleitung in Minuten<input id="lifeWindow" type="number" min="5" max="240"></label>
+        <label class="toggle"><input type="checkbox" id="lifeCapture"> Arbeitsbeginn und Abschluss merken</label>
+        <label class="toggle"><input type="checkbox" id="lifeOptimize"> Wochenplan anpassen · Stufe 4</label>
+        <button id="lifeFollow">Begleitung freigeben</button></div>
+      </details>
+      <details id="lifeFusion"><summary>Quellen gemeinsam prüfen</summary>
+        <p>Messung und Raumhinweise mit einem aktuellen Bild und einer lokalen Quelle abgleichen. Für Sprache „Ich bin im …“ an einem freigegebenen Mikrofon melden.</p>
+        <div class="lifeGrid"><label>Raum<select id="lifePlace"></select></label><label>Dokument<select id="lifeDocument"></select></label>
+        <label>Begriff oder Maß<input id="lifeQuery" maxlength="110" placeholder="Halter 80 mm"></label></div>
+        <label>Optionales Foto<input type="file" id="lifeImage" accept="image/png,image/jpeg" capture="environment"></label>
+        <button id="lifeCompare">Belege abgleichen</button><div id="lifeResult"></div>
+      </details>
+      <details id="lifeTerminals"><summary>Verteilte Raumterminals</summary>
+        <p>Terminals im Arbeitsplatz koppeln. Die Raumansicht gilt nur für die gewählten Sensoren. Ein privater Arbeitsstand braucht eine eigene Übergabe.</p>
+        <button id="lifePair">Zur Kopplung</button><div id="lifeClients"></div>
+      </details>
+      <details id="lifeHome"><summary>Haushalt, Energie und Selbsttests</summary>
+        <p id="lifeHouse"></p><div id="lifeVacuum"></div>
+        <div class="lifeTop"><button id="lifeControl">Licht oder Lüfter planen</button><button id="lifeSetup">ESP und Valetudo einrichten</button></div>
+        <p>Selbsttest nur für reine Sensoren mit bereits geprüfter Firmware. Nach einem Verbindungsverlust gibt es höchstens einen Versuch innerhalb der Freigabe.</p>
+        <div id="lifeRepair"></div><div id="lifeSensors"></div>
+      </details>
+      <details id="lifeLog"><summary>Entscheidungen und Eingriffe</summary><div id="lifeEvents"></div></details>
+    </div>
+  </section>
   <section id="world" hidden>
     <div class="worldHead">
-      <div><small>B1 &nbsp; / &nbsp; JARVIS 7.0</small><h3 id="worldTitle">Arbeitsplatz</h3></div>
+      <div><small>B1 &nbsp; / &nbsp; JARVIS 7.5</small><h3 id="worldTitle">Arbeitsplatz</h3></div>
       <output id="worldStatus"></output>
       <button id="worldHalt">Arbeitsplatz stoppen</button>
     </div>
@@ -166,7 +234,7 @@
           <label>Budget Wh<input type="number" id="worldWh" min="1" max="100"></label>
         </div>
         <label class="toggle"><input id="worldAdaptive" type="checkbox">Schrittweite bei Überschwingen verringern · Stufe 4</label>
-        <div class="row"><button id="worldSimulate">Simulieren</button><button id="worldRegulate">Regelung freigeben</button><button id="worldDevices">Geräte prüfen</button></div>
+        <div class="row"><button id="worldSimulate">Simulieren</button><button id="worldRegulate">Regelung freigeben</button><button id="worldHouse">Bei Bedarf einmal starten · 30 min</button><button id="worldDevices">Geräte prüfen</button></div>
         <p id="worldSimulation"></p>
       </details>
       <details id="worldMemory">
@@ -343,6 +411,7 @@
         <pre id="nodeWiring"></pre>
         <label class="toggle"><input type="checkbox" id="nodeChecked">Boardvariante, Verdrahtung und unabhängigen Lastschutz geprüft</label>
         <button id="nodeRegister">Gerät zuordnen</button>
+        <button id="nodeCommission">Zuordnen und automatisch bauen</button>
       </details>
       <div id="nodeTools" hidden>
         <details id="nodeControl">

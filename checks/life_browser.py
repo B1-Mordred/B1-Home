@@ -1,0 +1,215 @@
+"""Owner and two isolated room clients, loopback only, synthetic sensors."""
+
+import os
+import sys
+import time
+import unittest
+from pathlib import Path
+
+from aiohttp import web
+from playwright.async_api import async_playwright
+
+sys.path[:0] = [str(Path(__file__).resolve().parents[1] / f) for f in (".", "tests", "checks")]
+import initiative_browser as baseline
+import test_integration as integration
+
+from app import authority
+from app.nodes import catalog as c
+from app.nodes import twin
+
+
+class Browser(baseline.Browser):
+    test_initiative = None
+
+    async def test_life(self):
+        desk = self.front.desk
+        p = "Allgemein"
+        desk.set_policy(p, 4, dict.fromkeys(authority.TOOLS, 4))
+        h = desk.nodes
+        h.enabled = True
+        t = desk.world.displays
+        t.enabled = True
+        station = web.Application()
+
+        async def asset(req):
+            return web.FileResponse(
+                Path(__file__).resolve().parents[1]
+                / "app"
+                / "static"
+                / ("terminal." + req.match_info["ext"])
+            )
+
+        station.router.add_get("/terminal.{ext:html|css|js}", asset)
+        station.router.add_post("/view/{op}", t.handle)
+        site = await self.listen(station)
+        rooms = [("flur", 120), ("werkbank", 486)]
+        for i, (name, lux) in enumerate(rooms):
+            room = twin.room(dict(name=name, x=500 * i, width=420, depth=350))
+            desk.db.execute("INSERT INTO node_rooms VALUES(?,?,?)", (p, name, c.dump(room)))
+            dev = f"esp-{i + 1:012x}"
+            spec = c.profile(dict(board="esp32dev", parts=["lux"]))
+            r = dict(
+                device=dev,
+                project=p,
+                name="Licht " + name,
+                binding="b" * 32,
+                generation="d" * 32,
+                room=name,
+                x=11,
+                y=10,
+                spec=spec,
+                cap=4,
+                state="Bereit",
+                note="",
+                active="a" * 32,
+                target="",
+                manual={},
+                rule=None,
+                stats=twin.new_stats(twin.clock()),
+            )
+            h.save(r)
+            h.live[dev] = dict(
+                stamp=time.monotonic(),
+                sample=dict(
+                    version=r["active"], n=1, guard=True, levels={}, values=dict(lux=lux), ack=0
+                ),
+                faults=[],
+            )
+        # The clock advances while Chromium fills the controls. Simulate fresh sensor arrivals.
+        original = h.ready
+
+        def ready(r):
+            h.live[r["device"]]["stamp"] = time.monotonic()
+            return original(r)
+
+        h.ready = ready
+        async with async_playwright() as pw:
+            browser = await pw.chromium.launch(
+                headless=True,
+                executable_path=os.getenv("CHROMIUM"),
+                args=["--disable-dev-shm-usage", "--disable-gpu", "--disable-background-networking"],
+            )
+            errors = []
+
+            async def page(w):
+                tab = await browser.new_page(viewport=dict(width=w, height=880))
+                tab.set_default_timeout(10000)
+                tab.on("pageerror", lambda e: errors.append(str(e)))
+                tab.on(
+                    "request",
+                    lambda r: (
+                        errors.append(r.url)
+                        if r.url.startswith("http")
+                        and not r.url.startswith((str(site.make_url("/")), str(self.site.make_url("/"))))
+                        else None
+                    ),
+                )
+                return tab
+
+            owner = await page(1250)
+            key = integration.secret("login")
+
+            async def confirm(text):
+                await owner.locator("#preview").filter(has_text=text).wait_for()
+                await owner.fill("#extraCode", key)
+                await owner.click('#confirm button[value="yes"]')
+                await owner.wait_for_selector("#confirm", state="hidden")
+                await owner.wait_for_selector('#deskMessage:has-text("bestätigt")')
+
+            try:
+                await owner.goto(str(self.site.make_url("/")))
+                await owner.fill("#code", key)
+                await owner.click("#login button")
+                await owner.click("#work")
+                await owner.click("#lifeNav")
+                await owner.click("#lifeNew > summary")
+                await owner.fill("#lifeGoal", "Montierung")
+                await owner.fill("#lifeSteps", "Ring prüfen\nHalter montieren")
+                await owner.click("#lifeCreate")
+                await confirm("Ring prüfen")
+                await owner.fill("#lifeGoals input:first-of-type >> nth=0", "Messung abgeschlossen")
+                await owner.click('#lifeGoals button:has-text("Schritt abschließen")')
+                await confirm("Messung abgeschlossen")
+                await owner.wait_for_selector('#lifeGoals:has-text("1 / 2")')
+                await owner.click("#lifeMemory > summary")
+                await owner.fill("#lifeTitle", "Distanzring")
+                await owner.fill("#lifeDetail", "Nur am B1 sichtbar")
+                await owner.click("#lifeRemember")
+                await confirm("Distanzring")
+                await owner.wait_for_selector('#lifeEpisodes:has-text("Nur am B1 sichtbar")')
+                await owner.click("#lifePerson > summary")
+                await owner.check("#lifeLearn")
+                await owner.click("#lifeConfigure")
+                await confirm("Lernen an")
+                await owner.click('#lifeProfile button:has-text("Kürzer")')
+                await confirm("Rückmeldung")
+                await owner.wait_for_selector('#lifeProfile:has-text("Stilwert 1")')
+                await owner.click('#lifeGoals button:has-text("Täglich prüfen")')
+                await confirm("auch nach Neustart")
+                await owner.wait_for_selector('#lifeGoals:has-text("Tägliche Prüfung")')
+                await owner.set_viewport_size({"width": 390, "height": 844})
+                await owner.wait_for_timeout(350)
+                self.assertTrue(await owner.evaluate("() => life.scrollWidth<=life.clientWidth+2"))
+                await owner.set_viewport_size({"width": 1250, "height": 880})
+                session = self.front.sessions[
+                    next(x["value"] for x in await owner.context.cookies() if x["name"] == "b1home")
+                ]
+                panels = []
+                for name, _ in rooms:
+                    pre = await desk.world.request(
+                        p,
+                        session,
+                        dict(
+                            verb="pair",
+                            value=dict(name=name, room=name, minutes=20, talk=False, camera=False),
+                        ),
+                    )
+                    code = (await desk.confirm(p, session, dict(token=pre["token"], code=key)))["pair"]
+                    tab = await page(390)
+                    await tab.goto(str(site.make_url("/terminal.html")))
+                    await tab.fill("#code", code)
+                    await tab.click("#pair")
+                    await tab.wait_for_selector('#status:has-text("Warte")')
+                    panels.append(tab)
+                await owner.click("#lifeTerminals > summary")
+                await owner.click("#lifeRefresh")
+                for name, _ in rooms:
+                    card = owner.locator("#lifeClients .card").filter(has_text="Licht " + name)
+                    await card.locator("input").first.check()
+                    await card.locator('button:has-text("Raumansicht")').click()
+                    await confirm("Messwerte im Raum")
+                for i, tab in enumerate(panels):
+                    await tab.wait_for_selector('#readings:has-text("' + str(rooms[i][1]) + ' lx")')
+                    self.assertNotIn(str(rooms[1 - i][1]), await tab.text_content("#readings"))
+                    self.assertNotIn("Distanzring", await tab.text_content("body"))
+                    self.assertEqual(await tab.context.cookies(), [])
+                await panels[0].click("#countdown")
+                await panels[0].wait_for_selector('#countdown:has-text("abbrechen")')
+                await panels[0].click("#roomStop")
+                await panels[0].wait_for_selector("#join")
+                self.assertTrue(await panels[1].is_visible("#roomFeed"))
+                await owner.click("#lifeStop")
+                await panels[1].wait_for_selector("#roomFeed", state="hidden")
+                self.assertEqual(await panels[1].text_content("#readings"), "")
+                await owner.click("#deskClose")
+                self.assertEqual(await owner.text_content("#lifeEpisodes"), "")
+                await owner.click("#keys")
+                await owner.fill("#question", "Wo waren wir stehen geblieben?")
+                await owner.click("#send")
+                await owner.wait_for_selector('#feed:has-text("Nur am B1 sichtbar")')
+                await owner.click('#feed button:has-text("Persönliche Autonomie öffnen")')
+                await owner.wait_for_selector('#lifeGoals:has-text("Halter montieren")')
+                self.assertFalse(errors, errors)
+            except Exception:
+                print(
+                    errors,
+                    await owner.text_content("#deskMessage"),
+                    await owner.text_content("#lifeStatus"),
+                )
+                raise
+            finally:
+                await browser.close()
+
+
+if __name__ == "__main__":
+    unittest.main()

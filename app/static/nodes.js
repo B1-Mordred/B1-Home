@@ -181,11 +181,11 @@ window.nodeUI=({panel,vacuum,sendAction,confirmAction,bind,options,reload,val,em
       probe=result.probe;set("nodeBoard",probe.board);
       $("nodeIdentity").textContent=probe.device+" · "+model.boards[probe.board].name;
     }
-    if(verb==="register"){probe=null;$("nodeIdentity").textContent="Zugeordnet";$("nodeSetup").open=false;$("nodeChecked").checked=false;}
+    if(["register","commission"].includes(verb)){probe=null;$("nodeIdentity").textContent="Zugeordnet";$("nodeSetup").open=false;$("nodeChecked").checked=false;}
     if(verb==="room")$("nodeRoomEdit").open=false;
     if(["flash","rollback"].includes(verb))$("nodeErase").checked=$("nodeRecover").checked=false;
     await reload();
-    if(verb==="register"){set("nodeSelect",value.device);selectDevice();}
+    if(["register","commission"].includes(verb)){set("nodeSelect",value.device);selectDevice();}
     return result.text;
   }
   const device=(op,args={})=>save(op,{device:val("nodeSelect"),...args});
@@ -207,8 +207,10 @@ window.nodeUI=({panel,vacuum,sendAction,confirmAction,bind,options,reload,val,em
     $("nodeWiring").textContent=(await sendAction("nodes",{verb:"draft",value:specification()})).text;
     return "Anschlussplan erstellt. Genaue Boardvariante und Verdrahtung prüfen.";
   });
-  bind("nodeRegister",()=>save("register",{spec:specification(),device:probe?.device||"",name:val("nodeName").trim(),cap:Number(val("nodeCap")),
-    room:val("nodeLocation"),x:number("nodeX"),y:number("nodeY"),checked:checked("nodeChecked")}));
+  const onboard=op=>save(op,{spec:specification(),device:probe?.device||"",name:val("nodeName").trim(),cap:Number(val("nodeCap")),
+    room:val("nodeLocation"),x:number("nodeX"),y:number("nodeY"),checked:checked("nodeChecked")});
+  bind("nodeRegister",()=>onboard("register"));
+  bind("nodeCommission",()=>onboard("commission"));
   bind("nodeCompile",()=>device("build"));
   bind("nodeResume",()=>device("resume"));
   bind("nodeFlash",()=>device("flash",{version:val("nodeVersion"),erase:checked("nodeErase"),recover:checked("nodeRecover")}));

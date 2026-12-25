@@ -55,6 +55,7 @@ class Initiative(Engine):
             self.db.execute("UPDATE timers SET enabled=0")
             self.db.execute("UPDATE monitors SET enabled=0")
             self.db.execute("UPDATE initiative SET active=0")
+            self.db.execute("DELETE FROM life_watch")
             self.db.execute("UPDATE plans SET status='Unterbrochen' WHERE status='Wartet'")
             for project in projects:
                 _, limits, epoch = d.policy.rules.get(project, (2, {}, 0))
@@ -109,6 +110,10 @@ class Initiative(Engine):
         return json.loads(row[0]) if row else None
 
     def drop_voice(self, p, ident):
+        if hasattr(self.d,"life"):
+            t=self.d.life.follow.get(p,{})
+            if t.get("voice",{}).get("person")==ident:
+                t.pop("voice")
         with self.db:
             self.db.execute("DELETE FROM initiative_voice WHERE project=? AND person=?", (p, ident))
             self.db.execute("DELETE FROM partner_notes WHERE project=? AND person=?", (p, ident))
@@ -122,6 +127,10 @@ class Initiative(Engine):
             q = self.voice_settings(ctx)
             if not q:
                 return ""
+            if hasattr(self.d,"life"):
+                personal=self.d.life.speaking(ctx)
+                if personal:
+                    return personal
         return cfg.prompt(q)
 
     def voice_settings(self, ctx):
@@ -489,6 +498,8 @@ class Initiative(Engine):
 
     def pause(self, p, minutes):
         with self.db:
+            if hasattr(self.d,"life"):
+                self.d.life.halt(p)
             if minutes is None:
                 self.halt(p)
                 label = "Eigeninitiative pausiert"

@@ -24,3 +24,10 @@ body[data-state=show] .orb{width:88px}
 body[data-state=talk] .orb div{animation-duration:1s;border-color:#1eeded #235eaf #cf9fff}
 @keyframes orbit{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){.orb div,.orb:before,.orb:after{animation:none}}
+#readings{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));gap:.8rem;margin:1.3rem auto}
+#readings article{display:grid;gap:.45rem;background:#061b29;border:1px solid #224356;border-radius:20px;padding:1.2rem .5rem}
+#readings strong{font-size:clamp(20px,3vw,30px);font-weight:450}
+#roomFeed{margin-bottom:1.5rem}
+#roomStop{color:#ffd3b3;font-size:.86rem}
+.tools{flex-wrap:wrap}
+#micHint{color:#acbdcf}

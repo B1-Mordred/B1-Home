@@ -31,10 +31,12 @@
   const show=id=>{
     if(!panel.open)return;
     if(panel.dataset.section==="dimensions"&&id!=="dimensions")measures.clear();
+    if(panel.dataset.section==="life"&&id!=="life")life.reset();
     if(panel.dataset.section==="world"&&id!=="world")world.leave();
     if(panel.dataset.section==="nodes"&&id!=="nodes")vacuum.leave();
     panel.dataset.section=id;
     if(id==="nodes"&&state)vacuum.enter();
+    if(id==="life"&&state)life.enter(state.project);
     if(id==="world"&&state)world.enter(state.project);
     window.consoleUI.highlight(id);
     if(id!=="rooms"&&!$("rooms").hidden)rooms.reset();
@@ -55,7 +57,7 @@
   };
   sections.forEach(b=>b.onclick=()=>show(b.dataset.panel));
   function reset(){
-    world.reset();measures.clear();vacuum.reset();nodes.reset();partner.reset();board.reset();initiative.reset();
+    life.reset();world.reset();measures.clear();vacuum.reset();nodes.reset();partner.reset();board.reset();initiative.reset();
     rooms.reset();
     eyes.reset();
     extra.reset();
@@ -74,7 +76,7 @@
   };
   window.deskScope=s=>{
     if(!state)return;
-    const revoked=["nodes","world"].includes(panel.dataset.section)&&state.policy.epoch!==s.policyEpoch||panel.dataset.section==="dimensions"&&(!s.partner||state.policy.epoch!==s.policyEpoch);
+    const revoked=["nodes","world","life"].includes(panel.dataset.section)&&state.policy.epoch!==s.policyEpoch||panel.dataset.section==="dimensions"&&(!s.partner||state.policy.epoch!==s.policyEpoch);
     if(!s.desk||state.project!==s.project||revoked)window.deskReset();
   };
   panel.onclose=()=>{if(!panel.open&&$("main").dataset.view==="work"){reset();window.consoleUI.returnFromWork();}};
@@ -171,6 +173,8 @@
   toolNames.vacuum="Valetudo · Saugroboter";
   toolNames.nodes="Geräte und Räume";toolNames.firmware="Firmware und USB";
   toolNames.world="Arbeitsplatz";toolNames.regulation="Zielregelung";toolNames.terminals="Übergabe und Terminal-USB";
+  Object.assign(toolNames,{journey:"Persönliche Autonomie",habits:"Profil und Gewohnheiten",repairs:"Sensor-Selbsttest",household:"Haushalt",roomnet:"Raumdaten am Terminal"});
+  const life=window.lifeUI({panel,sendAction,confirmAction,action,bind,options,block,val,empty,show,levels,run});
   const world=window.worldUI({panel,sendAction,confirmAction,action,bind,options,block,val,empty,show,levels,run});
   const vacuum=window.vacuumUI({panel,sendAction,confirmAction,bind,options,reload,val,empty,run});
   const nodes=window.nodeUI({panel,vacuum,sendAction,confirmAction,action,bind,options,block,reload,val,empty,levels,run});
@@ -294,6 +298,7 @@
   bind("startWatch",()=>change("monitor",{term:val("publicTerm"),mode:val("watchMode"),period:Number(val("watchRate"))}));
   function render(s){
     board.render(s);initiative.render(s);
+    if(panel.dataset.section==="life")life.enter(s.project);
     if(panel.dataset.section==="world")world.enter(s.project);
     $("dimensionNav").hidden=!s.partner?.available||s.initiative.stopped||Math.min(s.policy.level,s.policy.tools.partner,s.policy.tools.memory)<2;
     window.consoleUI.project(s);

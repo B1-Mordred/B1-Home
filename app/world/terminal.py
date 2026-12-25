@@ -63,6 +63,7 @@ class Displays:
                 talk=v["talk"],
                 camera=v["camera"],
                 remaining=round(v["expires"] - time.monotonic()),
+                feed="feed" in v,
                 active=self.focus.get(p, {}).get("name") == v["name"],
                 online=time.monotonic() - v["last"] <= 12,
             )
@@ -175,7 +176,25 @@ class Displays:
             raise ValueError()
         return focus["view"]
 
+    def feed(self, r):
+        from ..life import rooms
+        self.prune()
+        if not any(row is r for row in self.clients.values()):
+            raise ValueError()
+        return rooms.view(self.w.d.life, r)
+
+    def access(self, r):
+        feed = self.feed(r)
+        try:
+            view = self.authorize(r)
+        except ValueError:
+            if not feed:
+                raise
+            view = None
+        return view, feed
+
     async def speak(self, r, clip):
+        from ..life import rooms
         from ..web import VOICE
 
         p = r["p"]
@@ -183,12 +202,15 @@ class Displays:
         source = "term/" + r["name"]
         hub = self.w.d.front.speakers
         serial = hub.serial
-        view = self.authorize(r)
+        view, feed = self.access(r)
+        grant = r.get("feed")
 
         def check():
             self.w.require(p, 3, "speakers", "terminals")
             if (
-                self.authorize(r) is not view
+                self.access(r)[0] is not view
+                or r.get("feed") is not grant
+                or time.monotonic() - r["last"] > 12
                 or hub.serial != serial
                 or hub.project != p
                 or not hub.valid()
@@ -228,11 +250,13 @@ class Displays:
             check()
             if before != hub.sound.epoch or hash(phrase) in hub.last_words:
                 raise ValueError()
-            allowed = {
+            allowed = {} if view is None else {
                 "arbeitsstand": view["activity"] + " · " + view["title"],
                 "nächster arbeitsschritt": (view["steps"] or ["Kein offener Schritt übergeben."])[0],
                 "was wolltest du mir sagen": view["note"] or "Kein Hinweis übergeben.",
             }
+            if feed and phrase in ("raumstatus", "messwerte", "wie ist das raumklima"):
+                allowed[phrase] = rooms.spoken(self.feed(r))
             reply = allowed[phrase][:340]
             hub.last_words[hash(phrase)] = time.monotonic()
             async with hub.front.http.post(
@@ -277,15 +301,27 @@ class Displays:
             return dict(closed=True)
         if op == "poll":
             c.fields(data, ())
-            if now - r["last"] > 15 and self.focus.get(p, {}).get("name") == r["name"]:
-                self.focus.pop(p, None)
+            if now - r["last"] > 12:
+                r.pop("feed", None)
+                if self.focus.get(p, {}).get("name") == r["name"]:
+                    self.focus.pop(p, None)
             r["last"] = now
             try:
-                view = self.authorize(r)
+                view, feed = self.access(r)
             except ValueError:
                 return dict(view=None)
-            return dict(view=view, talk=r["talk"], camera=r["camera"])
-        view = self.authorize(r)
+            return dict(view=view, feed=feed, talk=r["talk"], camera=r["camera"] and view is not None)
+        if op == "roomStop":
+            c.fields(data, ())
+            if not self.feed(r):
+                raise ValueError()
+            with self.w.db:
+                task = self.w.d.life.house.get(p)
+                if task and task["config"]["room"] == r["room"]:
+                    self.w.d.life.disarm(p)
+                self.drop(p, r["name"])
+                self.w.d.revision[p] = self.w.d.revision.get(p, 0) + 1
+            return dict(closed=True)
         if now < r["next"] or now - r["last"] > 12:
             raise ValueError()
         r["next"] = now + 4
@@ -293,6 +329,7 @@ class Displays:
             c.fields(data, ("clip",))
             return await self.speak(r, data["clip"])
         if op == "picture" and r["camera"]:
+            view = self.authorize(r)
             c.fields(data, ("image",))
             self.w.require(p, 3, "vision", "cameras", "terminals")
             # Only compare to object names explicitly selected for this handoff.

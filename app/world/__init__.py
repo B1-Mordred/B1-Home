@@ -81,6 +81,8 @@ class World:
         )
 
     def stop(self, p, reason="Arbeitsplatz gestoppt"):
+        if hasattr(self.d, "life"):
+            self.d.life.stop(p)
         self.control.stop(p, reason)
         self.active.pop(p, None)
         self.displays.drop(p)
@@ -616,6 +618,7 @@ class World:
                     epoch=self.epoch(p),
                     end=time.monotonic() + result["plan"]["minutes"] * 60,
                 )
+                self.d.life.capture(p, s, op, result["plan"])
                 s.pop("worldDraft", None)
             elif op in ("remember", "finish", "correct"):
                 if op == "correct":
@@ -640,6 +643,7 @@ class World:
                 )
                 s.pop("worldScan", None)
                 if op == "finish":
+                    self.d.life.capture(p, s, op, self.active.get(p, {}).get("plan"), r)
                     self.stop(p, "Fortschritt gesichert")
             elif op == "forget":
                 self.db.execute("DELETE FROM world_items WHERE project=? AND id=?", (p, a["id"]))
@@ -704,6 +708,7 @@ class World:
             if kind == "stop":
                 return self.stop(p)
             if kind == "off":
+                self.d.life.disarm(p)
                 self.control.stop(p, "Manuell beendet")
             elif kind == "disconnect":
                 self.displays.drop(p, name or None)
