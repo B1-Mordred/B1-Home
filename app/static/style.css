@@ -184,3 +184,28 @@ article .hint{color:var(--muted);font-size:12px;margin:8px 0}
 #initRules progress{height:6px}
 #allStop,#globalStop{color:#ffbfaf;border-color:#ab5f50}
 @media(max-width:600px){body>header{gap:7px;padding:0 10px}body>header button{padding:7px;font-size:12px}body>header .brand{gap:4px}body>header .tag{letter-spacing:0;font-size:10px}}
+
+/* Local project control center */
+#controlCenter{padding-top:16px}
+.boardTop{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+.boardTop small{color:var(--a);letter-spacing:.13em;font-weight:650}
+.numberGrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:18px 0 12px}
+.numberGrid>div,#workDraft,#wReading{background:var(--panel);border:1px solid var(--edge);border-radius:12px;padding:14px}
+.numberGrid strong{display:block;color:var(--a);font-size:26px;font-variant-numeric:tabular-nums;line-height:1.2}
+.numberGrid small{margin-top:5px}
+#desk #workStatus,#desk #wJournal p{color:var(--muted);font:13px/1.65 system-ui,sans-serif;margin:8px 0 18px}
+#desk #wJournal p{border-bottom:1px solid var(--edge);margin:0;padding:9px 0}
+#desk #controlCenter details[open]>summary{color:var(--a);margin-bottom:12px}
+#desk #controlCenter summary{font-size:15px}
+#desk #wOrders .card{border-left:3px solid var(--a);padding:16px 18px}
+#desk #wOrders .card:is([data-state="Prüfen"],[data-state="Fehler"]){border-left-color:#f8bc73}
+#desk #wOrders .card:is([data-state="Pausiert"],[data-state="Abgebrochen"],[data-state="Abgelaufen"]){border-left-color:var(--muted)}
+#desk #wOrders .row{margin-bottom:0}
+#desk .orderState{font-size:14px;margin:10px 0}
+#desk .proof55:not(:empty){border-radius:10px;background:var(--base);padding:16px;font-size:14px;max-height:50dvh;overflow:auto}
+#desk .boardQueue{margin-bottom:24px}
+#demoCells{display:grid;grid-template-columns:repeat(auto-fit,minmax(115px,1fr));max-height:260px;overflow:auto;gap:5px}
+#demoCells button{font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+#desk .roomCard details canvas{width:100%;height:auto}
+#desk .roomCard details button,#desk .roomCard details select{margin-top:10px}
+@media(max-width:540px){.numberGrid{grid-template-columns:1fr 1fr}.numberGrid>div{padding:10px 12px}#desk #wOrders .card{padding:12px}}

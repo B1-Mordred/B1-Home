@@ -532,6 +532,8 @@ class Speakers:
             if sound_epoch != self.sound.epoch or self.sound.muted():
                 return ""
             response = await commands.dispatch(self, ctx, text)
+            if ctx.intent.name=="mission" and ctx.intent.arg=="panic":
+                return ""
             ctx.check()
             self.dialog.finish(ctx, text, response)
             if ctx.intent.name in ("info", "dialog"):
@@ -555,6 +557,7 @@ class Speakers:
                         "calendar": "Kalender gelesen",
                         "scene": "Raumauskunft",
                         "why": "Entscheidung erklärt",
+                        "mission": "Kontrollzentrum",
                     }[ctx.intent.name],
                 )
             return response

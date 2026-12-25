@@ -45,7 +45,7 @@ async def embed(texts,kind):
 
 
 def reset(session):
-    for k in ("last","lastJob","activeSource","permit","rememberPending","deskPending","autoDocs","eyeSession"):
+    for k in ("last","lastJob","activeSource","permit","rememberPending","deskPending","autoDocs","eyeSession","demo55"):
         session.pop(k,None)
     session.update(history=[],summary=[],agent_id=secrets.token_hex(16))
 
@@ -343,8 +343,9 @@ class Knowledge:
                         self.front.desk.wipe(scope)
                     else:
                         from .initiative.settings import TABLES as initiative_tables
+                        from .delegation.spec import TABLES as board_tables
                         existing={r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-                        for table in initiative_tables+("shelves","docs","programs","plans","timers","alerts","journal","monitors","gaps","lessons","cards","activity","morning","tickets"):
+                        for table in board_tables+initiative_tables+("shelves","docs","programs","plans","timers","alerts","journal","monitors","gaps","lessons","cards","activity","morning","tickets"):
                             if table in existing:
                                 db.execute(f"DELETE FROM {table} WHERE project=?",(scope,))
                     db.execute("DELETE FROM shared WHERE target=?",(scope,))

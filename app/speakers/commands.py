@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from .. import connections, dialogue, pixels
 from ..cameras import speech
 from ..initiative import WHY
+from ..delegation import voice as work_voice
 from . import dialog, rooms
 from .profiles import normal
 
@@ -46,6 +47,9 @@ def parse(text, previous=""):
         raise ValueError()
     clean = text.strip().rstrip(".?!")
     simple = re.sub(r"^bitte +", "", clean.casefold().replace(",", "").strip())
+    delegation=work_voice.parse(normal(simple))
+    if delegation:
+        return Intent("mission",3,"delegation",*delegation)
     if normal(simple) in WHY:
         return Intent("why",3,"initiative")
     if speech.reply(simple, []):
@@ -164,6 +168,8 @@ async def dispatch(hub, ctx, text):
         return "Guten Morgen."
     ctx.intent = intent
     ctx.check()
+    if intent.name=="mission":
+        return await work_voice.respond(ctx,intent.arg,intent.value)
     if intent.name=="why":
         return hub.front.desk.initiative.explain(ctx.project,ctx)
     if intent.name == "scene":

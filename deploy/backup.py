@@ -67,6 +67,10 @@ def restore(name):
             for name in ("timers","monitors"):
                 if name in tables:
                     db.execute(f"UPDATE {name} SET enabled=0")
+            if "mandates" in tables:
+                db.execute("UPDATE mandates SET state='Pausiert',rev=rev+1,last='Wiederherstellung' WHERE state NOT IN ('Abgebrochen','Erledigt','Übernommen','Abgelaufen')")
+            if "mandate_runs" in tables:
+                db.execute("UPDATE mandate_runs SET files='[]'")
             if "initiative" in tables:
                 db.execute("UPDATE initiative SET active=0")
             for name in ("tickets","delegations","morning","work_hours","risk_marks","plan_refresh","initiative_voice"):

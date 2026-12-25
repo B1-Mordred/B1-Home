@@ -44,7 +44,7 @@ async def application(op,raw,term=""):
             return await res.json()
 
 
-def chunks(parts):
+def chunks(parts,omitted=None):
     """Keep provenance even when grouping small paragraphs or source code lines."""
     text=first=last=""
     for where,body in parts:
@@ -52,6 +52,8 @@ def chunks(parts):
             raise ValueError()
         where=where[:96]
         if SENSITIVE.search(body):
+            if omitted is not None:
+                omitted.add(True)
             continue
         if text and (len(text)+len(body)>850 or not where.startswith(("Zeile ","Absatz "))):
             yield first+(" – "+last if last!=first else ""),text
@@ -94,13 +96,14 @@ class Shelf:
         self.add(p,"Notiz/"+ident,"note",digest(body.encode()),[("Notiz",body)])
 
     def add(self,p,name,stamp,sha,parts):
-        rows=list(chunks(parts))
+        omitted=set()
+        rows=list(chunks(parts,omitted))
         if len(rows)>1200:
             raise ValueError()
         with self.db:
             self.db.execute("DELETE FROM docs WHERE project=? AND name=?",(p,name))
             doc=self.db.execute("INSERT INTO docs(project,name,stamp,hash,state) VALUES(?,?,?,?,?)",
-               (p,name,stamp,sha,"bereit" if rows else "Kein lesbarer Text")).lastrowid
+               (p,name,stamp,sha,"Gefiltert" if omitted else "bereit" if rows else "Kein lesbarer Text")).lastrowid
             for where,body in rows:
                 n=self.db.execute("INSERT INTO parts(doc,location,body) VALUES(?,?,?)",
                                   (doc,where,body)).lastrowid
@@ -120,7 +123,7 @@ class Shelf:
             return []
         from .workspace import ARTIFACTS
         inventory={k:v for k,v in (await asyncio.to_thread(self.files.files,p)).items() if check(k) not in ARTIFACTS
-                   and not re.fullmatch(r"Ergebnisse/Tagesplan-\d{4}-\d{2}-\d{2}\.txt",k)}
+                   and not re.fullmatch(r"Ergebnisse/(?:Tagesplan-\d{4}-\d{2}-\d{2}\.txt|Projekt-\d+-[a-f0-9]{16}\.(?:txt|xlsx))",k)}
 
         if not allowed() or epoch!=self.epoch(p):
             return []

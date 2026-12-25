@@ -41,7 +41,7 @@
   };
   sections.forEach(b=>b.onclick=()=>show(b.dataset.panel));
   function reset(){
-    initiative.reset();
+    board.reset();initiative.reset();
     rooms.reset();
     eyes.reset();
     extra.reset();
@@ -139,7 +139,8 @@
   }
   const levels=["0 · Beobachten","1 · Entwerfen","2 · Kontrolliert","3 · Rücknehmbar","4 · Erweitert"];
   const toolNames={plan:"Aufträge",files:"Dateien",python:"Python-Skills",memory:"Gedächtnis",rules:"Regeln",research:"Webbeobachtung",github:"GitHub",office:"Office",cad:"CAD",browser:"Browser",git:"Git",desktop:"Desktop",docker:"Docker",calendar:"Kalender",mail:"E-Mail",tasks:"Aufgaben und Entscheidungen",home:"Smart Home",vision:"Sehen",cameras:"Kameras und Räume",speakers:"Sprachbefehle"};
-  toolNames.initiative="Eigeninitiative";
+  toolNames.initiative="Eigeninitiative";toolNames.delegation="Projektaufträge";
+  const board=window.boardUI({panel,sendAction,confirmAction,action,bind,options,block,reload,val,empty,show,levels});
   const initiative=window.initiativeUI({panel,sendAction,confirmAction,action,bind,options,block,reload,val,empty,show});
   const rooms=window.roomsUI({panel,levels,options,val,confirmAction,project:()=>state?.project});
   const extra=window.jarvisUI({panel,levels,sendAction,confirmAction,action,bind,options,block,download,reload,val,empty,show,run});
@@ -232,7 +233,7 @@
   });
   bind("startWatch",()=>change("monitor",{term:val("publicTerm"),mode:val("watchMode"),period:Number(val("watchRate"))}));
   function render(s){
-    initiative.render(s);
+    board.render(s);initiative.render(s);
     $("panic").disabled=$("applyCaps").disabled=s.initiative.stopped;
     rooms.render(s);
     eyes.render(s);
@@ -311,6 +312,7 @@
     for(const tip of s.tips)$("tips").append(element("p",tip,"card"));
     for(const a of s.alerts){
       const el=block($("inbox"),(a.seen?"":"● ")+a.title,time(a.created));
+      if(a.title==="Kontrollzentrum")el.append(actionButton("Kontrollzentrum öffnen",()=>show("controlCenter")));
       if(a.title==="Eigeninitiative")el.append(actionButton("Entscheidung ansehen",()=>show("initiative")));
       el.append(element("p",a.body));
     }

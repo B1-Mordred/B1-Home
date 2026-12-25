@@ -2,8 +2,8 @@
 <html lang="de">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>JARVIS 5.0 · B1 Home</title><link rel="stylesheet" href="/style.css">
-  <script defer src="/initiative.js"></script>
+  <title>JARVIS 5.5 · B1 Home</title><link rel="stylesheet" href="/style.css">
+  <script defer src="/initiative.js"></script><script defer src="/delegation.js"></script>
   <script defer src="/ui.js"></script><script defer src="/speakers.js"></script><script defer src="/flows.js"></script><script defer src="/companion.js"></script><script defer src="/vision.js"></script><script defer src="/jarvis.js"></script><script defer src="/rooms.js"></script><script defer src="/desk.js"></script>
 </head>
 <body>
@@ -140,6 +140,7 @@
     <button id="globalStop" title="Alle Projekte und Stationen sofort stoppen">Notstopp</button>
     <button id="panic" title="Aktuelle Aufträge abbrechen und dieses Projekt auf Stufe 0 setzen">Projekt stoppen</button><button id="deskReload">Aktualisieren</button><button id="deskClose">Schließen</button></header>
   <nav aria-label="Arbeitsbereiche" id="deskNav">
+    <button data-panel="controlCenter" id="boardNav">Kontrollzentrum</button>
     <button data-panel="initiative" id="initiativeNav">Eigeninitiative</button>
     <button data-panel="flows">Abläufe</button><button data-panel="personal">Mein Tag</button><button data-panel="eyes" id="eyeNav" hidden>Sehen</button><button data-panel="rooms" id="roomNav" hidden>Räume</button><button data-panel="apps">Anwendungen</button><button data-panel="activity">Protokoll</button>
     <button data-panel="sources">Wissen</button><button data-panel="tasks">Aufträge</button>
@@ -148,6 +149,97 @@
     <button data-panel="control">Autonomie</button><button data-panel="power">System</button>
   </nav>
   <div id="deskMessage" role="status"></div>
+  <section id="controlCenter" hidden>
+    <div class="boardTop">
+      <div><small>B1 · JARVIS 5.5</small><h3>Kontrollzentrum</h3></div>
+      <button id="newOrder" class="primary">Projektauftrag anlegen</button>
+    </div>
+    <div id="workCounts" class="numberGrid"></div>
+    <p id="workStatus" role="status"></p>
+    <details id="workMorning"><summary>Morgenbericht und offene Fragen</summary><p class="proof55" id="wBrief"></p></details>
+    <div id="workDraft" hidden><p id="draftTitle"></p><button id="useDraft">Entwurf öffnen</button></div>
+    <details id="workSetup">
+      <summary>Auftrag, Befugnisse und Frist</summary>
+      <label>Ziel<input id="wTitle" maxlength="240" placeholder="Montierung für den ersten Test vorbereiten"></label>
+      <div class="capgrid">
+        <label>Ergebnis<select id="wKind"><option value="report">Prüfbericht</option><option value="compare">Quellenvergleich mit XLSX</option><option value="sheet">Gelernte Tabellenauswertung</option><option value="cad">CAD-Variante mit STEP und Stückliste</option><option value="tests">Isolierte Python-Tests</option></select></label>
+        <label>Autonomiestufe<select id="wCap"></select></label>
+        <label>Fällig bis<input type="datetime-local" id="wDue"></label>
+        <label>Optionales Ziel aus Eigeninitiative<select id="wGoal"></select></label>
+      </div>
+      <label>Quellen im Projekt, ein Pfad pro Zeile<textarea id="wPaths" rows="2" placeholder="Sollwerte.xlsx&#10;Zeichnung.pdf"></textarea></label>
+      <div class="row"><select aria-label="Projektdatei" id="wFile"></select><button id="addWorkFile">Quelle hinzufügen</button></div>
+      <small>Bis zu acht ausgewählte Dateien. Unter Wissen den Index freigeben. CAD und Softwaretests lesen ausschließlich die gewählten Originale.</small>
+      <label id="wRecipe" hidden>Geprüfte Vorlage<select id="wLesson"></select></label>
+      <label id="wShape" hidden>Änderungen in mm, eine pro Zeile · Bauteil | x, y, z, diameter oder height | Wert<textarea id="wChanges" rows="2" placeholder="1 | x | 84"></textarea></label>
+      <p id="wInfo"></p>
+      <label>Erfolgskriterien, je ein Begriff oder Sollwert pro Zeile<textarea id="wCriteria" rows="2" placeholder="Bohrabstand = 35 mm&#10;Probelauf"></textarea></label>
+      <label>Manuell zu bestätigende Schritte, einer je Zeile<textarea id="wSteps" rows="3" placeholder="Aufbau prüfen&#10;Probelauf"></textarea></label>
+      <button id="wSuggest">Schritte lokal entwerfen</button>
+      <details id="wOptions"><summary>Alternativen bewerten</summary>
+        <label>Eine Zeile pro Alternative · Name | EUR | Stunden | Risiko 1–10 | Nutzen 1–10<textarea id="wVariants" rows="3" placeholder="Variante A | 60 | 2 | 4 | 8&#10;Variante B | 90 | 1 | 2 | 9"></textarea></label>
+        <label>Was wiegt dreifach?<select id="wPriority"><option value="balanced">Alles gleich wichtig</option><option value="cost">Kosten</option><option value="time">Zeit</option><option value="safe">Geringes Risiko</option><option value="benefit">Nutzen</option></select></label>
+      </details>
+      <details id="wLimits"><summary>Zeitfenster und Ressourcen</summary>
+        <div class="capgrid">
+          <label>Auslöser<select id="wTrigger"></select></label>
+          <label>Frühestens ab<input id="wStart" type="datetime-local"></label>
+          <label id="wObject" hidden>Kamera-ID<input id="wDevice" maxlength="31"></label>
+          <label id="wWhich" hidden>Objektklasse<input id="wTarget" maxlength="60" placeholder="Tasse"></label>
+          <label>Von Stunde<input id="wFrom" type="number" min="0" max="23"></label>
+          <label>Bis Stunde<input id="wTo" type="number" min="0" max="23"></label>
+          <label>Aktionen insgesamt<input id="wLimit" type="number" min="1" max="100"></label>
+          <label>Sekunden je Lauf<input id="wTime" type="number" min="5" max="180"></label>
+          <label>CPU bis %<input id="wCpu" type="number" min="10" max="95"></label>
+          <label>GPU bis %<input id="wGpu" type="number" min="10" max="95"></label>
+          <label>Freier RAM in MiB<input id="wRam" type="number" min="1024"></label>
+          <label>Speicherreserve in MiB<input id="wSpace" type="number" min="1024"></label>
+          <label>Ausgabe je Lauf in MiB<input id="wOutput" type="number" min="1" max="24"></label>
+        </div>
+        <small>Berliner Ortszeit. Gleiche Stunden erlauben ganztägige Ausführung. Alle Grenzen werden vor der Ablage erneut geprüft.</small>
+        <label class="toggle"><input id="wRestart" type="checkbox">Auch nach Neustart weiterarbeiten</label>
+        <label class="toggle"><input id="wSilent" type="checkbox">Nur bei Problemen melden</label>
+      </details>
+      <div class="row"><button id="wDry">Simulieren</button><button class="primary" id="wCreate">Freigabe prüfen</button></div>
+      <p class="proof55" id="wPreview" role="status"></p>
+    </details>
+    <section class="boardQueue"><div class="boardTop"><h2>Projektaufträge</h2><button id="boardReload">Aktualisieren</button></div>
+      <div id="wOrders"></div>
+      <section id="wReading" hidden><div class="boardTop"><h2 id="wReadingTitle"></h2><button id="readClose">Schließen</button></div>
+        <p id="wRead" class="proof55"></p>
+        <div id="wImpactRow" class="row"><input id="wTerm" maxlength="80" placeholder="Bauteil oder Entscheidung" aria-label="Abhängigkeiten suchen"><button id="wImpact">Begründung und Abhängigkeiten</button></div>
+        <p id="wRelation" class="proof55"></p>
+      </section>
+    </section>
+    <details id="workLearn"><summary>Auswertung vormachen</summary>
+      <p>Wähle ein freigegebenes XLSX-Beispiel. Nur die hier gezeigten Rechenschritte werden für fünf Minuten vorgemerkt. Es gibt keine Tastatur- oder Bildschirmaufzeichnung.</p>
+      <div class="capgrid"><label>Projektdatei<select id="demoFile"></select></label><label>Tabellenblatt<input id="demoSheet" placeholder="Tabelle1" maxlength="64"></label></div>
+      <div class="row"><button id="demoStart">Lernen starten</button><button id="demoEnd" hidden>Lernen beenden</button><small id="demoTime"></small></div>
+      <section id="demoActive" hidden>
+        <p>Für einen Spaltenbereich die erste und letzte Zahl anklicken oder die Anweisung direkt schreiben.</p>
+        <label>Funktion<select id="demoOp"><option>Summe</option><option>Mittelwert</option><option>Minimum</option><option>Maximum</option><option>Anzahl</option></select></label>
+        <div id="demoCells"></div>
+        <div class="capgrid"><label>Anweisung<input id="demoText" maxlength="160" placeholder="Summiere B2 bis B10"></label><label>Ergebnis im Original<input id="demoResult" inputmode="decimal"></label></div>
+        <button id="demoShow">Vergleichen und vormerken</button><p class="proof55" id="demoSteps"></p>
+        <label>Vorlage benennen<input id="demoName" maxlength="64"></label>
+        <button id="demoSave" class="primary">Mit Testdaten prüfen und speichern</button>
+      </section>
+      <div id="demoSaved"></div>
+    </details>
+    <details id="workFacts"><summary>Projektwissen und Entscheidungen</summary>
+      <div class="capgrid"><label>Begriff oder Bauteil<input id="fTopic" maxlength="80"></label><label>Einordnung<select id="fKind"><option>Bestätigt</option><option>Annahme</option><option>Entscheidung</option><option>Verworfen</option><option>Offen</option></select></label></div>
+      <label>Wert oder Aussage<input id="fValue" maxlength="180"></label>
+      <label>Begründung<input id="fReason" maxlength="240"></label>
+      <label>Quelle mit dieser Angabe<select id="fSource"></select></label>
+      <label>Zusammenhänge, ein Begriff pro Zeile<textarea id="fLinks" rows="2"></textarea></label>
+      <button id="fAdd">Angabe prüfen</button><div id="fList"></div>
+    </details>
+    <details id="workHistory"><summary>Berichte, Rücknahme und Protokoll</summary>
+      <small>Unveränderte Ausgaben lassen sich sieben Tage lang gemeinsam zurücknehmen. Das Protokoll zeigt die letzten 60 Ereignisse.</small>
+      <div id="wReports"></div><div id="wJournal"></div>
+    </details>
+    <details><summary>Datenverwaltung</summary><button id="boardErase">Kontrollzentrum im Projekt leeren</button></details>
+  </section>
   <section id="initiative" hidden>
     <section class="card lead50">
       <div class="row"><strong id="initMode"></strong><small id="initStatus" role="status"></small></div>
@@ -393,6 +485,10 @@
       <small>Bei B1-CAD vergleicht JARVIS die sichtbare Zeichnung mit Maßen und Bohrungen aus der gewählten Datei. Maße vor der Verwendung nachprüfen.</small>
       <div class="row"><label>Gesuchtes Bedienelement<input id="eyeTarget" maxlength="100" placeholder="Weiter"></label>
         <label>Erwarteter Text nach Änderung<input id="eyeExpected" maxlength="160" placeholder="Installation abgeschlossen"></label></div>
+      <details id="eyeProject"><summary>Mit Projektauftrag abgleichen</summary>
+        <label>Projektauftrag<select id="eyeOrder"></select></label><label>Sichtprüfung<select id="eyeReview"></select></label>
+        <div class="row"><button id="eyeCompareOrder">Aufbau prüfen</button><button id="eyeDocument" hidden>Bildbericht als PNG sichern</button></div>
+      </details>
       <div class="row"><button id="eyeAnalyze" class="primary">Lokal analysieren</button><button id="eyeSuggest">Bedienelement zeigen</button></div>
       <pre id="eyeAnswer"></pre>
       <div id="eyeLearn" hidden><small id="eyeSkill"></small>

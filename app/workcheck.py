@@ -69,6 +69,18 @@ async def phase11():
     data=await job("develop",before=before,after=after)
     require(set(data["outputs"])=={"bundle","patch"} and "Ran 2 tests" in data["report"])
     print("Phase 11 · Git, Python-Tests und Prozessisolation OK",flush=True)
+    failing=await job("checkTests",files=before)
+    passing=await job("checkTests",files=after)
+    require(failing["ok"] is False and passing["ok"] is True and "Ran 2 tests" in passing["report"])
+    print("JARVIS 5.5 · isolierter Testauftrag mit Fehler und Korrektur OK",flush=True)
+    from .delegation import runner as delegated, lessons as demo
+    table=delegated.workbook(dict(issues=[],lines=["Prüfung"],variants=[
+        dict(name=name,cost=cost,hours=1,risk=3,benefit=4,points=50)
+        for name,cost in [("A",10),("B",15)]],values=[]),[])
+    raw=await shelf.application("xlsx",table)
+    rows=[dict(location=where,body=body) for where,body in raw["parts"]]
+    require(demo.replay(rows,dict(sheet="Varianten",steps=[demo.parse("Summe B2:B3")]))==[("Summe B2:B3","25")])
+    print("JARVIS 5.5 · XLSX erstellt, im Studio gelesen und mit Lernvorlage geprüft OK",flush=True)
     desk=await job("desktop",editor="",notes="",events=[
         dict(op="window",window="notes",x=420,y=75,w=540,h=510),dict(op="focus",window="editor"),
         dict(op="click",x=64,y=130),dict(op="type",text="Orion"),dict(op="key",key="Return")])

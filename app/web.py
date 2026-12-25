@@ -36,6 +36,7 @@ PROBES = {
 }
 ASSETS = {"/": "index.html", "/style.css": "style.css", "/ui.js": "ui.js", "/rooms.js":"rooms.js", "/speakers.js":"speakers.js", "/vision.js":"vision.js", "/companion.js":"companion.js", "/flows.js":"flows.js", "/jarvis.js":"jarvis.js", "/desk.js":"desk.js", "/mic.js": "mic.js"}
 ASSETS["/initiative.js"]="initiative.js"
+ASSETS["/delegation.js"]="delegation.js"
 HELP = ("Du bist JARVIS, der lokale deutschsprachige Assistent in B1-Home. "
         "Antworte auf Deutsch, möglichst kurz und konkret. Du hast keinen Systemzugriff. "
         "Erfinde keine Messungen, Befehle oder durchgeführten Aktionen. "
@@ -232,6 +233,17 @@ class Front:
             return fail(409, "Eine Antwort ist bereits unterwegs.")
         session["busy"] = True
         try:
+            if prompt.casefold().startswith("/delegieren ") or normal(prompt) in ("projektstand","projektbericht","was brauchst du noch von mir","welche entscheidungen stehen noch aus"):
+                if (not self.desk or req[SID]=="device" or data.get("source","typed")!="typed"
+                        or session["private"] or self.remote or not self.desk.board.enabled):
+                    return fail(403,"Projektstand nur im lokalen Arbeitsbereich.")
+                p=session["project"]
+                try:
+                    result=(self.desk.board.draft(p,prompt.split(" ",1)[1]) if prompt.casefold().startswith("/delegieren ")
+                            else self.desk.board.overview(p))
+                except desk.ERRORS:
+                    return fail(422,"Auftrag und Projektgrenzen prüfen.")
+                return await self.desk.send_result(req,{"text":result})
             if prompt.lower()=="/warum" or normal(prompt) in WHY:
                 if (not self.desk or req[SID]=="device" or data.get("source","typed")!="typed"
                         or session["private"] or self.remote):

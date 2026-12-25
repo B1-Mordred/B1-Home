@@ -9,6 +9,7 @@ import re
 import secrets
 from . import storage
 from .initiative import Initiative
+from .delegation import Board
 import time
 
 import aiohttp
@@ -16,7 +17,7 @@ from aiohttp import web
 from . import authority, agenda, forge, knowledge, memory, planner, programs, reports, resources, shelf, workspace, webreports, operations, personal
 from .common import fail, send, sse_response
 
-ERRORS=(*knowledge.UNAVAILABLE,*storage.ERRORS,IndexError,AttributeError)
+ERRORS=(*knowledge.UNAVAILABLE,*storage.ERRORS,IndexError,AttributeError,ArithmeticError,RecursionError)
 COMMANDS=re.compile(r"^(?:/(wissen|auftrag|skill|werkzeug|vergiss)|"
                     r"(durchsuche meine unterlagen|im projektwissen|plane den auftrag|vergiss))[\s,:]+(.+)$",re.I|re.S)
 APPS={"text":"Datei","browser":"Chromium","markdown":"Pandoc","statistics":"Zeilen, Wörter, Byte",
@@ -57,12 +58,14 @@ class Desk:
         self.issuing=set()
         self.ops=operations.Operations(self)
         self.initiative=Initiative(self)
+        self.board=Board(self)
         self.error=""
         if not self.python:
             with self.db:
                 self.db.execute("UPDATE timers SET enabled=0 WHERE kind='Python'")
 
     def wipe(self,p):
+        self.board.erase(p)
         self.initiative.erase(p)
         if getattr(self.front, "speakers",None):
             self.front.speakers.vault.erase(p)
@@ -82,7 +85,8 @@ class Desk:
         return [r[0] for r in self.db.execute("""SELECT project FROM shelves UNION SELECT project
            FROM plans UNION SELECT project FROM timers UNION SELECT project FROM programs
            UNION SELECT project FROM docs UNION SELECT project FROM journal UNION SELECT project FROM authority UNION SELECT project FROM cards
-           UNION SELECT project FROM morning UNION SELECT project FROM activity UNION SELECT project FROM initiative""")]
+           UNION SELECT project FROM morning UNION SELECT project FROM activity UNION SELECT project FROM initiative UNION SELECT project FROM mandates
+           UNION SELECT project FROM mandate_facts UNION SELECT project FROM mandate_lessons""")]
 
     def count(self,p):
         return self.db.execute("SELECT COUNT(*) FROM alerts WHERE project=? AND seen=0",(p,)).fetchone()[0]
@@ -90,7 +94,7 @@ class Desk:
     async def lifecycle(self,_):
         if self.automation and not self.policy.stopped:
             self.plan.resume()
-        tasks=[asyncio.create_task(self.benchmark()),asyncio.create_task(self.observe()),asyncio.create_task(self.poll()),asyncio.create_task(self.indexer())]
+        tasks=[asyncio.create_task(self.benchmark()),asyncio.create_task(self.observe()),asyncio.create_task(self.poll()),asyncio.create_task(self.indexer()),asyncio.create_task(self.board.loop())]
         try:
             yield
         finally:
@@ -202,6 +206,8 @@ class Desk:
             await asyncio.sleep(4)
             try:
                 for current in tuple(self.front.sessions.values()):
+                    if current.get("demo55") and current["demo55"]["end"] <= time.monotonic():
+                        current.pop("demo55",None)
                     if current.get("deskPending") and current["deskPending"][2]<time.monotonic():
                         self.ops.discard(current,"Abgelaufen")
                 for p,ident in tuple(self.last_state):
@@ -268,7 +274,7 @@ class Desk:
             benchmarks=[dict(r) for r in self.db.execute("SELECT * FROM benchmarks ORDER BY created DESC LIMIT 8")],
             cameras=bool(getattr(getattr(self.front,"rooms",None),"enabled",False)),
             policy=self.policy.view(p),organizer=self.ops.state(p),visual=self.ops.vision.state(p),
-            initiative=self.initiative.state(p),
+            initiative=self.initiative.state(p),control=self.board.state(p),
             facts=rows("SELECT id,body FROM items WHERE project=? AND kind<>'episode' ORDER BY created DESC LIMIT 200"),
             past=rows("SELECT slot,body,source,created,ended FROM past WHERE project=? ORDER BY ended DESC LIMIT 25"),
             shared=rows("""SELECT i.id,i.body,s.target FROM items i JOIN shared s ON i.id=s.item
@@ -300,6 +306,7 @@ class Desk:
         if p in self.plan.executing:
             self.plan.executing[p][1].cancel()
         with self.db:
+            self.board.stop(p)
             self.initiative.halt(p)
             self.ops.revoked(p)
             self.db.execute("UPDATE plans SET status='Unterbrochen' WHERE project=? AND status='Wartet'",(p,))
@@ -624,6 +631,8 @@ class Desk:
             return await self.ops.commit(p,a,data)
         if action=="initiative":
             return self.initiative.commit(p,s,a,data)
+        if action=="mission":
+            return self.board.commit(p,s,a,data)
         ident=a.get("id")
         result={"text":"Erledigt."}
         self.policy.check(p,action)
@@ -680,6 +689,7 @@ class Desk:
                 if other["project"]==p:
                     other.pop("autoDocs",None)
             with self.db:
+                self.board.stop(p)
                 self.db.execute("DELETE FROM shelves WHERE project=?",(p,))
                 self.db.execute("DELETE FROM docs WHERE project=? AND stamp<>'note'",(p,))
         elif action=="note":
@@ -738,6 +748,15 @@ class Desk:
     async def dispatch(self,p,s,a):
         op=a["action"]
         ident=a.get("id")
+        if op=="mission":
+            if a.get("verb")=="visual":
+                from .delegation.visual import screen
+                return await screen(self.board,p,s,a["value"])
+            if a.get("verb")=="suggest":
+                return await self.board.suggest(p,s,a["value"])
+            return self.board.request(p,s,a)
+        if op=="missionPause":
+            return self.board.pause(p,s,a)
         if op=="emergency":
             return self.initiative.emergency(p)
         if op=="initiativePause":
@@ -857,8 +876,13 @@ class Desk:
             raise ValueError()
         if data.get("action")=="emergency":
             return web.json_response(self.initiative.emergency(p))
-        if data.get("project")!=p or s["busy"] and data.get("action") not in ("halt","endVision","initiativePause"):
+        if data.get("project")!=p or s["busy"] and data.get("action") not in ("halt","endVision","initiativePause","missionPause"):
             return fail(409,"Projekt prüfen oder laufende Anfrage beenden.")
+        if data.get("action")=="missionPause":
+            try:
+                return web.json_response(self.board.pause(p,s,data))
+            except ERRORS:
+                return fail(422,"Auftrag nicht verfügbar.")
         if data.get("action") in ("halt","endVision","initiativePause"):
             if data.get("action")=="initiativePause" and "minutes" in data and (
                     type(data["minutes"]) is not int or not 5<=data["minutes"]<=1440):
@@ -876,6 +900,8 @@ class Desk:
         try:
             return web.json_response(await self.dispatch(p,s,data))
         except ERRORS:
+            if data.get("action")=="mission" or pending and pending[3]=="mission":
+                return fail(422,"Projektauftrag abgelehnt. Eingaben, Quellenstand, Frist, Ressourcen und Freigabe prüfen.")
             if isinstance(kind,str) and kind in operations.vision.ALL:
                 return fail(422,"Bildauftrag abgelehnt oder abgelaufen. Vorschau, Berechtigungen, Anmeldecode, "
                                 "Bildformat und lokalen Dienst prüfen.")

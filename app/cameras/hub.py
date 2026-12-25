@@ -242,6 +242,7 @@ class Stream:
         # A voice station must not relay its microphone into a different room by default.
         self.monitor = "listen" in self.flags and self.ear is None
         self.presets = {}
+        self.workbench = None
         self.scene = situations.Observation(self)
         self.evidence = None
 
@@ -279,6 +280,9 @@ class Stream:
         while True:
             self.check()
             self.scene.expire(time.monotonic())
+            if self.workbench and self.workbench["end"]<=time.monotonic():
+                self.workbench=None
+                await self.socket.send_json({"type":"workEnd"})
             self.hub.pairing.expire()
             await asyncio.sleep(0.5)
 
@@ -305,6 +309,7 @@ class Stream:
                     await link.race(*jobs)
         finally:
             self.revoked, self.frame, self.seen = True, None, []
+            self.workbench=None
             self.hub.pairing.forget(self)
             self.scene.clear()
             dialog = self.hub.front.speakers.dialog
@@ -512,6 +517,19 @@ class Stream:
                 await self.socket.send_json(dict(type="monitor", active=self.monitor))
             elif data["type"] == "say":
                 await self.say(data["text"])
+            elif data["type"] in ("workStart","workInspect","workStop"):
+                from ..delegation import visual
+                try:
+                    if data["type"]=="workStop":
+                        self.workbench=None
+                        await self.socket.send_json({"type":"workEnd"})
+                    elif data["type"]=="workStart":
+                        visual.pair(self,data)
+                        await self.socket.send_json({"type":"workReady"})
+                    else:
+                        await visual.camera(self,data["op"])
+                except (KeyError,ValueError,TypeError,OSError):
+                    await self.notice("Projektprüfung gesperrt. Freigabe und Verbindung prüfen.")
             elif data["type"] == "inspect":
                 await self.inspect(data["question"])
             elif data["type"] in ("move", "preset", "stop"):

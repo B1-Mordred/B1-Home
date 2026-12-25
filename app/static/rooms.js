@@ -145,6 +145,7 @@ window.roomsUI=({panel,levels,options,val,confirmAction,project})=>{
     const commands=element("div"),objects=element("small","");
     const ws=new WebSocket("ws://"+location.host+"/api/rooms/live");
     ws.binaryType="arraybuffer";
+    let workView=null;
     let active=true, drawing=false, bounding=[], next=0, mic=null, button=null, capture=0, deadline;
     const live=()=>valid(mark)&&active&&ws.readyState===WebSocket.OPEN;
     const send=(type,fields={})=>{if(live())ws.send(JSON.stringify({type,...fields}));};
@@ -200,6 +201,8 @@ window.roomsUI=({panel,levels,options,val,confirmAction,project})=>{
         }
         commands.append(row);
       }
+      if(flags.includes("video")&&policy.vision&&policy.orders.length&&policy.tools.delegation>=3&&policy.level>=3)
+        workView=window.workSight.room(commands,policy.orders,flags.includes("ptz")?presets:{},send,live);
       if(flags.includes("video")&&policy.vision&&policy.tools.vision>=1)
         inputRow("Einzelbild prüfen",300,question=>{send("inspect",{question});msg.textContent="Lokale Bildanalyse …";});
       if(flags.includes("talk")){
@@ -258,6 +261,7 @@ window.roomsUI=({panel,levels,options,val,confirmAction,project})=>{
         if(data.type==="ready")ready(data.presets,data.monitor);
         if(data.type==="monitor"&&monitorButton)monitor(data.active);
         if(data.type==="note")msg.textContent=data.text;
+        if(workView&&data.type?.startsWith("work"))workView(data).catch(()=>stop());
         if(data.type==="objects"){
           bounding=data.items;
           objects.textContent=bounding.map(o=>o.label+" "+o.id+" · "+Math.round(o.score*100)+" %").join("  /  ")||"Kein Objekt erkannt";
@@ -272,7 +276,7 @@ window.roomsUI=({panel,levels,options,val,confirmAction,project})=>{
     else if(!document.hidden&&panel.open&&!$("rooms").hidden)enter();
   });
   return {reset,enter,render(s){
-    policy={...s.policy,automation:s.automation,vision:s.visual.enabled};
+    policy={...s.policy,automation:s.automation,vision:s.visual.enabled,orders:window.workSight.orders(s,3)};
     set("roomNav",s.cameras);
     if(!s.cameras&&visible)reset();
   }};

@@ -138,6 +138,10 @@ def desktop(q,root):
 
 
 def work(q,root):
+    if q["mode"]=="checkTests":
+        validate_sources(q["files"])
+        ok,report=test_code(q["files"],root)
+        return dict(ok=ok,report=report)
     if q["mode"]=="cad":
         outputs,report=cad(q,root)
     elif q["mode"]=="office":

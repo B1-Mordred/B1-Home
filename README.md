@@ -1,6 +1,8 @@
-# B1-Home · JARVIS 5.0
+# B1-Home · JARVIS 5.5
 
 Ein deutschsprachiger Assistent für ein einzelnes Linux-Notebook mit RTX 3060 Laptop und 64 GiB RAM. Alle KI- und Sprachdienste laufen per Docker auf dem Notebook. Ein separater Recherchedienst darf bei einem Suchauftrag öffentliche Webseiten lesen. Der Betrieb benötigt weder den P40-Server noch einen anderen KI-Dienst.
+
+**[JARVIS 5.5 · Projektaufträge](docs/JARVIS-5.5.md)** bündelt unter **Arbeit → Kontrollzentrum** Ziele, Quellen, Entscheidungen, gelernte Excel-Auswertungen und den Morgenbericht. Du kannst einen Auftrag simulieren, die Ergebnisse prüfen und unveränderte Ausgaben gemeinsam zurücknehmen. Anfangs ist kein Auftrag freigegeben. Die erste Auswahl ist Stufe 2 mit getrennter Bestätigung für die Ablage. Beim [Update auf B1](docs/JARVIS-5.5.md#update-auf-b1) die Images für **web und studio** aktualisieren. Die Projektarbeit funktioniert vollständig lokal per Docker.
 
 **[JARVIS 5.0 · Eigeninitiative](docs/JARVIS-5.0.md)** hilft bei Terminen, Fristen, Zielen und wiederkehrenden Aufgaben. Unter **Arbeit → Eigeninitiative** kannst du JARVIS zuerst in der Simulation beobachten und jede Entscheidung mit „Warum hast du das gemacht?“ nachvollziehen. Die Assistenz ist anfangs pausiert. Aufgaben, Fokuszeiten und Raumsignale brauchen eigene Freigaben. Der globale **Notstopp** bleibt auch nach einem Neustart wirksam. Die [Anleitung für das Update und den Offline-Betrieb](docs/JARVIS-5.0.md#update-auf-b1) beschreibt die fünf Stufen und die Abnahme auf B1.
 
