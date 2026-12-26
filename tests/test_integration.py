@@ -293,6 +293,30 @@ class Integration(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(self.model.slot.locked())
             self.assertFalse(self.up.requests)
 
+    async def test_hermes_default_and_text_only_32k_handoff(self):
+        await self.login()
+        self.assertEqual(self.model.context,65536)
+        self.assertFalse((await self.front.state()).get("textAnalysis"))
+        self.up.ctx=32768
+        self.front.cache=(0,{})
+        self.assertTrue((await self.front.state())["textAnalysis"])
+        for question in ("/analyse Prüfe den Bestand","/analyse Was wollte ich prüfen?"):
+            response=await self.post("chat",prompt=question)
+            self.assertEqual(response.status,200)
+            result=await response.read()
+            self.assertIn(b"Hallo B1",result)
+            self.assertNotIn(b"private",result)
+            role,body=self.up.requests[-1]
+            self.assertEqual(role,"strata")
+            self.assertNotIn("tools",body)
+            self.assertEqual([m["role"] for m in body["messages"]],["system","user"])
+        self.assertIn("Bestand",body["messages"][-1]["content"])
+        self.assertEqual((await self.post("chat",prompt="/analyse sudo reboot")).status,403)
+        tool={"type":"function","function":{"name":"mcp__b1__b1_status"}}
+        payload={"model":"chat-quality","messages":[{"role":"user","content":"Test"}],"tools":[tool]}
+        self.assertEqual((await self.agent.post("/v1/chat/completions",json=payload)).status,503)
+        self.assertEqual(len(self.up.requests),2)
+
     async def test_analysis_32k_is_real_and_bounded(self):
         self.up.ctx=32768
         catalog=await (await self.agent.get("/v1/models")).json()

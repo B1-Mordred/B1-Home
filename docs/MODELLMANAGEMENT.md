@@ -5,7 +5,7 @@ Der Docker-Stack läuft eigenständig auf B1. Für einen ersten Vergleich reiche
 ## Aktualisieren und prüfen
 
 1. Bei einem vorhandenen System die [gesicherte Aktualisierung](UPDATESICHERUNG.md) verwenden. Das Web-Image enthält auch den Router. Webdienst, Router, Strata und Hermes gemeinsam auf den neuen Stand bringen. Das bereits für den CPU-Chat vorgesehene llama.cpp-Image wird auch für optionale GGUF-Dateien verwendet.
-2. In `.env` die gewünschte Kontextgröße wählen. `B1_ANALYSIS_CONTEXT=32768` gilt auch, wenn der Eintrag bisher fehlt. Für den bisherigen 64K-Betrieb vor dem Start explizit `B1_ANALYSIS_CONTEXT=65536` setzen. Das ändert die Laufzeit und lässt die Gewichte unverändert.
+2. Die bestehende Qwen4-Konfiguration von B1 bleibt erhalten. `B1_ANALYSIS_CONTEXT=65536` gilt auch ohne Eintrag in `.env`. Ein 32K-Zusatzmodell benötigt keine Änderung an dieser Einstellung. Nur wenn Strata selbst mit kleinerem Kontext starten soll, `B1_ANALYSIS_CONTEXT=32768` setzen.
 3. Das bisherige lokale Startprofil aufrufen, z. B. `./b1 offline` oder `./b1 offline-terminals`. Für die lokale Variante mit Webrecherche das entsprechende Webprofil verwenden. Browser neu laden.
 4. Mit `./b1 model-status` oder **Arbeit → System → Messwerte aktualisieren** den Stand prüfen. Bei Problemen mit der ersten Sprachantwort auch die gesonderte Stimmprüfung und Transkription prüfen. Die Vergleichszeiten messen nur vollständige Textantworten.
 
@@ -18,6 +18,12 @@ Der Docker-Stack läuft eigenständig auf B1. Für einen ersten Vergleich reiche
 | `B1_ANALYSIS_CONTEXT` | 32.768 oder 65.536 für die lokale Analyseroute. Die Zahl in `config/models.json` bezeichnet das große Referenzprofil. |
 
 Die CPU-Referenz ist LFM3 mit 8.192 Token. Die Analyse-Referenz bleibt Qwen4 über den eigenen Strata-Dienst. Ein gleichnamiger LocalAI-Alias und das Qwen4-Compact-Profil des AI Hub sind separate Kandidaten. Der Router beachtet das kleinste gemeldete Fenster und den konfigurierten Höchstwert. Bei 32K stehen unter normaler Last bis zu 28.672 Byte für den geplanten Gesprächskontext bereit. Die Schranke vor der Weitergabe berücksichtigt konservativ UTF-8-Bytes, Nachrichtenzahl, Ausgabelimit und Werkzeugschemata. Sie ist eine Schätzung, kein modellgenauer Tokenizer. Bei Überschreitung wird die Anfrage vor dem Versand abgewiesen. Ein zu kleiner Zusatzkandidat wird vor dem Versand übersprungen.
+
+### Hermes und 32K
+
+Für die Werkzeugschleife benötigt die [eingebundene Hermes-Version](https://github.com/NousResearch/hermes-agent/blob/v1.1.0/agent/agent_init.py) am verwendeten Anschluss mindestens 64.000 Token. Im Standardprofil bleiben die zwei lesenden B1-Funktionen und die Prüfung des echten Werkzeugergebnisses in `./b1 smoke` erhalten. Zusätzliche 32K-Modelle können unabhängig davon an den werkzeugfreien Routen teilnehmen.
+
+Liegt das wirksame Fenster der lokalen Referenz zwischen 32.768 und 63.999 Token, nutzt `/analyse` den zugriffsbeschränkten, werkzeugfreien Textpfad. Unter **Einstellungen → System → Analyse** erscheint „Textanalyse ohne Agent“. Der Verlauf wird als Daten übergeben. Er kann keine Aktionen auslösen. Bei explizitem 32K-Profil prüft `./b1 smoke` diesen Textpfad und nennt die ausgelassene Hermes-Werkzeugprüfung. Eine ausgefallene Analyse wird nicht erneut an ein anderes Modell geschickt. Bei Druck auf den Grafikspeicher bleibt die Warteanzeige aktiv.
 
 ## Manueller Vergleich für den lokalen Codex
 

@@ -161,7 +161,7 @@ class Router:
                 raise OSError("Missing or ambiguous model")
             row = choices[expected]
             cap = model_context.capacity(row, model_context.SMALL if light else self.context,
-                                         1 if light else 64000 if self.remote else model_context.LOCAL)
+                                         1 if light else model_context.HERMES_MIN if self.remote else model_context.LOCAL)
             return url, token, expected, cap
 
     async def available(self, light):
@@ -299,6 +299,10 @@ class Router:
                     return fail(503, "Analyse wartet auf die GPU. Bitte später erneut versuchen.")
                 return fail(503, "Angefordertes Modell nicht bereit.")
             url, token, model, cap = result
+            if (role == "hermes" and cap < model_context.HERMES_MIN and
+                    (payload.get("tools") or payload.get("tool_choice") or
+                     any(m.get("role") == "tool" or m.get("tool_calls") for m in payload["messages"]))):
+                return fail(503, "Das Modellfenster reicht für Hermes-Werkzeuge nicht aus.")
             if not self.remote and not model_context.fits(payload, cap):
                 return fail(413, "Kontextbudget überschritten. Bitte Anfrage kürzen.")
             last = payload["messages"][-1]

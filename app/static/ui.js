@@ -90,7 +90,7 @@ async function refresh(){
     $("network").textContent=s.remote?"Externe Analyse":"Lokal auf B1";
     $("searchState").textContent=s.webEnabled?(s.search?"Öffentlich":"Nicht bereit"):"Aus";
     $("network").classList.toggle("remote",s.remote);
-    $("engine").textContent=s.remote?"Externer Hub":s.gpuWaiting?"Wartet auf GPU":"Qwen4 · Strata";
+    $("engine").textContent=s.remote?"Externer Hub":s.gpuWaiting?"Wartet auf GPU":s.textAnalysis?"Textanalyse ohne Agent":"Qwen4 · Strata";
     const p=s.progress, label={cpu:"Basis bereit",agent:"Hermes wird eingerichtet",embeddings:"Vektormodell wird eingerichtet",voice:"Sprachmodelle",gpu:"Qwen4 wird vorbereitet",ready:"Installation abgeschlossen",error:"Einrichtung prüfen",degraded:"Teilbetrieb · ./b1 doctor"};
     $("step").textContent=label[p.stage] || "Kurzchat";
     $("progress").hidden=!p.total || p.done>=p.total;

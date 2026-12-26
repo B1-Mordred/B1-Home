@@ -35,7 +35,7 @@ x-routing: &routing
   B1_CHAT_MODEL: "${B1_CHAT_MODEL:-chat-default}"
   B1_AGENT_MODEL: "${B1_AGENT_MODEL:-chat-quality}"
   B1_TIMEOUT: "${B1_TIMEOUT:-300}"
-  B1_ANALYSIS_CONTEXT: "${B1_ANALYSIS_CONTEXT:-32768}"
+  B1_ANALYSIS_CONTEXT: "${B1_ANALYSIS_CONTEXT:-65536}"
 
 services:
   entry:
@@ -443,7 +443,7 @@ services:
       FAMILY: qwen4-35b-a3b
       MODEL: GSQ-RCO-IQ3_XXS
       MODEL_PATH: /models
-      CONTEXT: "${B1_ANALYSIS_CONTEXT:-32768}"
+      CONTEXT: "${B1_ANALYSIS_CONTEXT:-65536}"
       PARALLEL: "1"
       VISION: "off"
       LOOP: "off"

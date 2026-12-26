@@ -150,7 +150,11 @@ async def run(quick=False):
             if status["quality"]:
                 await test("strata",speed)
             if status["hermes"] and status["quality"]:
-                await test("analysis",analysis)
+                if os.getenv("B1_ANALYSIS_CONTEXT") == "32768":
+                    print("32K · reine Textanalyse. Kein Hermes-Werkzeugtest in diesem Profil.", flush=True)
+                    await test("analysis_text",lambda:chat("analysis_text","analysis"))
+                else:
+                    await test("analysis",analysis)
         directory = Path("/reports")
         (directory / f"check-{time.time_ns()}.json").write_text(json.dumps(results,indent=2))
         return 0 if all(results.values()) else 2

@@ -117,7 +117,7 @@ test -f .local/keys/search-token || : > .local/keys/search-token
 export B1_MODEL_CATALOG="" B1_LOCAL_PROFILES=""
 B1_MODEL_MANAGEMENT=${B1_MODEL_MANAGEMENT:-$(read_value B1_MODEL_MANAGEMENT)}
 B1_ANALYSIS_CONTEXT=${B1_ANALYSIS_CONTEXT:-$(read_value B1_ANALYSIS_CONTEXT)}
-export B1_MODEL_MANAGEMENT=${B1_MODEL_MANAGEMENT:-true} B1_ANALYSIS_CONTEXT=${B1_ANALYSIS_CONTEXT:-32768}
+export B1_MODEL_MANAGEMENT=${B1_MODEL_MANAGEMENT:-true} B1_ANALYSIS_CONTEXT=${B1_ANALYSIS_CONTEXT:-65536}
 case "$action" in start|offline|offline-cameras|install|offline-import)
   case "$B1_ANALYSIS_CONTEXT" in 32768|65536) ;; *) echo "Ungültiges Kontextfenster." >&2; exit 1 ;; esac
   case "$B1_MODEL_MANAGEMENT" in true|false) ;; *) echo "Ungültige Modelloption." >&2; exit 1 ;; esac ;;

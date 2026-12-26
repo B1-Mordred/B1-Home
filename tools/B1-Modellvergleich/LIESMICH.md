@@ -87,7 +87,7 @@ Der Bericht enthält Modell-ID, Profil, Einzeldauer in Millisekunden, Prüfbefun
 | Lokale Suche | Multilingual E5-small | EmbeddingGemma 2 in einem separaten Index an denselben Suchanfragen testen |
 | Kamera und Etiketten | Qwen3-VL-2B und vorhandene Texterkennung | LFM3-VL-2B mit denselben anonymen Etiketten und Gerätefotos |
 
-**Kontextlimit** für die lokale Analyse ist standardmäßig 32.768 Token. Für das größere Referenzprofil kann `B1_ANALYSIS_CONTEXT=65536` gesetzt sein. Die Referenz verwendet höchstens das tatsächlich gemeldete Fenster. Die kurzen Fälle liefern keinen Nachweis über die Verarbeitungsqualität bei vollem Kontext.
+**Kontextlimit** der lokalen Qwen4-Referenz ist standardmäßig 65.536 Token. Für die Textanalyse ohne Agent unterstützt B1 auch `B1_ANALYSIS_CONTEXT=32768`. Zusätzliche 32K-Kandidaten lassen sich unabhängig davon vergleichen. Die Referenz verwendet höchstens das tatsächlich gemeldete Fenster. Die kurzen Fälle liefern keinen Nachweis über die Verarbeitungsqualität bei vollem Kontext.
 
 **Speicher und Tempo** für jeden Kandidaten einzeln bei gleicher Last erfassen. Dateigröße, RAM und VRAM sind unterschiedliche Größen. Unter Linux helfen `free -h`, `vmstat 1` und `nvidia-smi` bei der parallelen Beobachtung. Bei dauerhaftem Auslagern oder stockender Sprachausgabe abbrechen. Den Modellnamen, Quantisierung, Laufzeitversion, Kontext, GPU-Auslagerung und ggf. Schleifen dokumentieren. Kalte und warme Durchläufe trennen. Keine Bildgenerierung parallel zum ersten Vergleich.
 

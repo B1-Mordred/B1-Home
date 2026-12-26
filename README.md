@@ -94,7 +94,7 @@ Für Qwen4 fallen rund 37,3 GB Downloads plus Aufbereitung an. Für eine Erstins
 | Beispiel in der Weboberfläche | Verarbeitung |
 | --- | --- |
 | „Was fehlt beim Setup?“ oder `/schnell …` | Lokale Kurzroute mit LFM3-1.7B Q4_K_M als Referenz. 8.192 Token, ein Slot, vier CPU-Threads als Ausgangspunkt |
-| „Analysiere gründlich …“ oder `/analyse …` | Hermes Agent ruft Qwen4-35B-A3B über Strata auf. Ein Slot, 32.768 Token als Standard, optional 65.536, 1.024 MiB VRAM-Reserve, `int8`-KV, Textanalyse ohne Drafting |
+| „Analysiere gründlich …“ oder `/analyse …` | Qwen4 über Strata. Standard 65.536 Token mit Hermes und zwei lesenden B1-Werkzeugen. Optional reine Textanalyse mit 32.768 Token ohne Agent. Ein Slot, 1.024 MiB VRAM-Reserve, `int8`-KV. |
 | „Arbeit → Sehen“ | Separates Qwen3-VL-2B mit Q4_K_M und F16-Bildprojektor auf Abruf. CPU-Fallback und lokale OCR. `/bildsuche Grundplatte` durchsucht das Projekt. |
 | „Suche im Web nach Polarlichtern“, „Recherchiere …“ oder `/web …` | Getrennter Dienst sucht und liest bis zu drei öffentliche Treffer ohne Rückfrage. Er zeigt Textauszüge und verlinkte Quellen |
 | `/recherche Polarlicht` | Erweiterter Quellenvergleich mit getrenntem PDF-Leser. Über „Arbeit → Recherche“ sind auch Beobachtungen möglich. |

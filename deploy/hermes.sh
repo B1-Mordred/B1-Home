@@ -12,7 +12,7 @@ if os.environ.get('B1_ENDPOINT_MODE') == 'remote':
     alias = 'chat-quality'
 if not re.fullmatch(r'[A-Za-z][A-Za-z0-9._+-]{0,127}', alias):
     raise SystemExit("Invalid B1 alias")
-context = "65536" if os.environ.get("B1_ENDPOINT_MODE") == "remote" else os.getenv("B1_ANALYSIS_CONTEXT","32768")
+context = "65536" if os.environ.get("B1_ENDPOINT_MODE") == "remote" else os.getenv("B1_ANALYSIS_CONTEXT","65536")
 if context not in ("32768", "65536"):
     raise SystemExit("Invalid B1 context")
 spec = {

@@ -22,7 +22,7 @@ import aiohttp
 from aiohttp import web
 from .common import CHAT, AGENT, app_for, auth, authorized, events, fail, key, send, sse_response
 from .research import query, target
-from . import knowledge, memory, desk, webreports, resources
+from . import knowledge, memory, desk, webreports, resources, model_context
 from .dialogue import DIRECT_REPLY, FastReply, NoFinalAnswer, Visible, conversation, direct_answer, route, spoken
 
 SID = web.RequestKey("sid", str)
@@ -34,6 +34,7 @@ SEARCH = "http://research:8095"
 # Fixed diagnostics run in a disposable session. The ALSA container has no probe key.
 PROBES = {
     "fast": {"prompt": "Was prüft ./b1 doctor?", "mode": "fast"},
+    "analysis_text": {"prompt": "Vergleiche die Zahlen 17 und 25. Nenne die größere Zahl.", "mode": "analysis"},
     "warm": {"prompt": "Was kann ich als Nächstes prüfen?", "mode": "fast"},
     "analysis": {"prompt": "Rufe das verfügbare Werkzeug b1_status genau einmal auf und nenne die gemeldete Phase.", "mode": "analysis"},
     "blocked": {"prompt": "sudo reboot"},
@@ -227,7 +228,7 @@ class Front:
                         if item.get("id")==self.fast:
                             self.governor.prefer_fast_voice=item.get("b1_prefer_fast_voice") is True
                         cap = item.get("context_length")
-                        if item.get("id") == self.agent and type(cap) is int and cap >= 32768:
+                        if item.get("id") == self.agent and type(cap) is int and cap >= model_context.LOCAL:
                             self.governor.context = min(cap, self.governor.ceiling)
                     return [i["id"] for i in rows]
         except (aiohttp.ClientError, TimeoutError, ValueError, KeyError, TypeError):
@@ -244,6 +245,7 @@ class Front:
                     else asyncio.sleep(0, result=False))
             self.cache = time.monotonic() + 4, {
                 "fast": self.fast in ids, "quality": self.agent in ids, "hermes": agent,
+                "textAnalysis": not self.remote and self.governor.context < model_context.HERMES_MIN,
                 "search": search, "webEnabled": self.research_enabled, "voice": voice, "remote": self.remote, "chatAlias": self.fast, "agentAlias": self.agent}
         data = {**self.cache[1], "progress": progress(self.step)}
         if not self.remote and resources.gpu().get("mode") == "waiting":
@@ -607,6 +609,7 @@ class Front:
 
     async def respond(self, req, session, mode, text, recalled, skill, enabled, source, start, *, grant=None):
         fast = mode == "fast"
+        text_analysis = False
         use_character = fast and not self.remote and not session["private"] and not authorized(req, self.probe_key)
         if fast:
             state = {**self.cache[1], "progress": progress(self.step)}
@@ -620,14 +623,25 @@ class Front:
             state = await self.state()
             if state.get("gpuWaiting"):
                 return fail(503, "Analyse wartet auf die GPU. Bitte später erneut versuchen.")
-            if not state["hermes"] or not state["quality"]:
+            text_analysis = not self.remote and state.get("textAnalysis", False)
+            if not state["quality"] or not (state["hermes"] or text_analysis):
                 return fail(503, "Analyse derzeit nicht bereit. Kurzchat bleibt verfügbar.")
-            system = ("Du bist JARVIS. Antworte präzise auf Deutsch. Nutze ausschließlich die "
-                      "angebotenen lesenden B1-Werkzeuge. Erfinde keine Aktionen oder Ausgaben.")
-            url = HERMES + "/v1"
-            headers = dict(self.hermes_headers, **{"Idempotency-Key": secrets.token_hex(16),
-                                                   "X-Hermes-Session-Id": session["agent_id"]})
-            data = {"model": "hermes-agent"}
+            if text_analysis:
+                # The local planner credential cannot start agents or advertise tools.
+                # Select before sending any text. Never replay a failed agent request.
+                system = ("Du bist JARVIS. Antworte präzise auf Deutsch. Dies ist eine reine Textanalyse. "
+                          "Keine Werkzeuge oder Aktionen. Erfinde keine Ergebnisse.")
+                url = ROUTER
+                headers = {**auth(key("router-plan")), "X-B1-Task":"logic"}
+                data = {"model": self.agent, "temperature":0.2, "max_tokens":1536,
+                        "chat_template_kwargs":{"enable_thinking":False}}
+            else:
+                system = ("Du bist JARVIS. Antworte präzise auf Deutsch. Nutze ausschließlich die "
+                          "angebotenen lesenden B1-Werkzeuge. Erfinde keine Aktionen oder Ausgaben.")
+                url = HERMES + "/v1"
+                headers = dict(self.hermes_headers, **{"Idempotency-Key": secrets.token_hex(16),
+                                                       "X-Hermes-Session-Id": session["agent_id"]})
+                data = {"model": "hermes-agent"}
         system += " " + DIRECT_REPLY
         data["stream"] = True
         if self.desk and not session["private"] and source=="typed" and req[SID]!="device":
@@ -647,10 +661,11 @@ class Front:
         budget=self.governor.view()["fast" if fast else "analysis"]
         data["messages"] = conversation(session["history"], system, prompt, budget)
         if not fast:
-            # Hermes owns its history. Supply only the most recent conversational handoff.
-            if len(data["messages"]) > 2 and session.get("last") == "fast":
+            # The planner accepts system/user only. Hermes owns its separate history.
+            if len(data["messages"]) > 2 and (text_analysis or session.get("last") == "fast"):
+                previous = data["messages"][1:-1] if text_analysis else data["messages"][-3:-1]
                 data["messages"][-1]["content"] = ("Vorheriger Dialog als Daten:\n" +
-                    json.dumps(data["messages"][-3:-1], ensure_ascii=False) + "\nAktuelle Frage:\n" + prompt)
+                    json.dumps(previous, ensure_ascii=False) + "\nAktuelle Frage:\n" + prompt)
             data["messages"] = [data["messages"][0], data["messages"][-1]]
         async with self.http.post(url+"/chat/completions", json=data, headers=headers,
                                   allow_redirects=False, timeout=360) as src:
@@ -667,14 +682,14 @@ class Front:
             parts, filt, done = [], Visible(), False
             # LFM3 may only identify a draft at its closing tag. Keep the bounded
             # fast reply until DONE. Hermes still sends visible deltas immediately.
-            reply = FastReply() if fast else None
+            reply = FastReply() if fast or text_analysis else None
             try:
                 async for raw in events(src.content):
                     if raw == b"[DONE]":
                         done = True
                         break
                     packet = json.loads(raw)
-                    if fast:
+                    if reply is not None:
                         reply.receive(packet)
                         continue
                     if not isinstance(packet, dict) or "error" in packet:
@@ -695,10 +710,10 @@ class Front:
                         if piece:
                             parts.append(piece)
                             await send(out, {"text": piece})
-                if done and not fast and (tail := filt.finish()):
+                if done and reply is None and (tail := filt.finish()):
                     parts.append(tail)
                     await send(out, {"text": tail})
-                if fast and done:
+                if reply is not None and done:
                     local = direct_answer(text, reply.complete())
                     if grant and (not local or recovery.unanswered(local)):
                         return await self.recover_typed(req, session, grant, text, out)

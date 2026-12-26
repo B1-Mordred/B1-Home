@@ -6,12 +6,13 @@ import re
 SMALL = 8192
 LOCAL = 32768
 LARGE = 65536
+HERMES_MIN = 64000  # Pinned Hermes custom-provider minimum for tool calling.
 
 
 def configured(remote=False):
     if remote:
         return LARGE
-    value = os.getenv("B1_ANALYSIS_CONTEXT", "32768")
+    value = os.getenv("B1_ANALYSIS_CONTEXT", str(LARGE))
     if value not in ("32768", "65536"):
         raise ValueError("B1_ANALYSIS_CONTEXT muss 32768 oder 65536 sein.")
     return int(value)
