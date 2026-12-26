@@ -2,19 +2,19 @@
 
 **Messstand vom 26. Dezember 2026** · [`f218db6`](https://github.com/B1-Mordred/B1-Home/commit/f218db6380eeaa73ae191a792a6991631dca4818) · [Offline-Ansicht](vergleich.html) · [Wertung](ergebnisse.csv) · [Einzelfälle](einzelfaelle.csv) · [Prüfsummen](pruefsummen.sha256)
 
-10 vollständige Reihen umfassen 540 gewertete Antworten und 180 getrennte Proben. Jede Reihe behandelt dieselben 18 synthetischen Fälle. Die Ausgangsmessung verwendet den B1-Home-Router und einen direkten lokalen Dienst. Der separat freigegebene Versuch über den B1-Hub umfasst 5 vollständige Reihen.
+12 vollständige Reihen umfassen 648 gewertete Antworten und 216 getrennte Proben. Jede Reihe behandelt dieselben 18 synthetischen Fälle. Die Ausgangsmessung verwendet den B1-Home-Router und einen direkten lokalen Dienst. Der separat freigegebene Versuch über den B1-Hub umfasst 7 vollständige Reihen.
 
 ## Empfohlene Belegung
 
 | Aufgabe | Empfehlung und Grund |
 |---|---|
-| Kurzer deutscher Dialog | Gemma 4 E4B Q6_K zuerst im Sprachtest erproben. Es traf 24 von 33 Dialogen und blieb stets unter vier Sekunden. LFM3 bleibt als CPU-Reserve verfügbar. |
+| Kurzer deutscher Dialog | Granite 4.2 3B als Erstes für kurze Dialoge ohne Werkzeuge erproben. 27 von 33 Treffern bei 414 ms Median und 1.178 ms p95. LFM3 bleibt eine CPU-Reserve. Die Antwortzeit beim Modellwechsel separat abnehmen. |
 | Genauigkeit bei mehr Wartezeit | Gemma 4 12B QAT traf 30 von 33 Dialogen im schnellen Profil. 18 Antworten dauerten länger als vier Sekunden. Für spontanes Sprechen ist das häufig zu lang. |
-| Analyse | Für Hermes Qwen4 über Strata mit 65.536 Token beibehalten. Für kurze werkzeugfreie Texte Bienenelfe separat erproben. Die 32K-Profile ersetzen keine Hermes-Werkzeugschleife. |
+| Analyse | Qwen4 über Strata als Referenz behalten. Die 64K-Messung gilt für den größeren Kontext. Bei 32K bleibt es bei reiner Textanalyse. Bienenelfe für kurze deutsche Texte separat erproben. Hermes-Werkzeuge erfordern eine eigene 64K-Abnahme. |
 | Auswahl und Bestätigung | Rechte und Freigaben weiterhin in JARVIS prüfen. Antworten gegen das erwartete Format und die zulässigen Ziele validieren. Bei Zweifeln nachfragen. |
-| Hören, Sprechen, Suche und Bildanalyse | Die bisherigen Routen beibehalten. Dieser Bericht bewertet nur Text. |
+| Hören, Sprechen, Suche und Bildanalyse | [Separaten Medientest](../2026-12-26-medientest/README.md) für Audio und Bilder beachten. Der Suchindex wurde hier nicht gemessen. |
 
-Die Karte bietet 6 GiB Grafikspeicher. Bei geladener 64K-Referenz blieben zeitweise 1.121 MiB frei. Gemma E4B belegte alleine bis zu 3.294 MiB im Dienst. Beide als dauernd warme GPU-Modelle einzuplanen ist deshalb unrealistisch. Für die Kombination wäre vorab ein koordinierter Wechsel mit Zeitmessung und CPU-Rückfall zu prüfen. Die Messung hat keine Modellzuordnung in JARVIS geändert.
+Die Karte bietet 6 GiB Grafikspeicher. Bei geladener 64K-Referenz blieben zeitweise 1.121 MiB frei. Der gemeinsame Dienst für Granite und Nemotron belegte in jedem der beiden Messfenster bis zu 4.286 MiB. Dieser Wert umfasst gegebenenfalls das vorherige Modell. Gemma E4B allein belegte bis zu 3.294 MiB. Ein gleichzeitig dauerhaft geladenes Dialogmodell neben Strata ist auf dieser Karte nicht belegt. Für die Kombination wäre vorab ein koordinierter Wechsel mit Zeitmessung und CPU-Rückfall zu prüfen. Die Messung hat keine Modellzuordnung in JARVIS geändert.
 
 ## Was die Zahlen bedeuten
 
@@ -31,6 +31,21 @@ Pro Modell zunächst eine Probe mit 18 Fällen, anschließend drei Wertungsrunde
 
 Der Rollenverlauf, Temperatur 0,2, maximal 160 Ausgabetokens, Seeds 42 und 19 sowie deaktiviertes Denken wurden angefordert. Das Socket-Zeitlimit betrug 45 Sekunden. Dienste können Parameter ignorieren. Die schnelle Kontrollvariante Qwen2.5 erreichte 51-mal das Ausgabelimit. Ihre niedrigen Zeiten belegen daher keinen erfolgreichen Dialog. LFM3 fiel 18-mal durch Selbstbezug oder Stil auf. Gemma E4B schaffte jede Dialogantwort in höchstens 3.695 ms. Die Bestandszahl, die Sensorbezeichnung und die irreführende Notiz verfehlte es jeweils dreimal.
 
+### Schneller Dialog über den B1-Hub
+
+| Modell | Zugang | Dialog | p50 | p95 | Auswahl | p50 | p95 | Tokenlimit | Marker | Timeout |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Granite 4.2 3B Q6_K | B1-Hub | 27/33 | 414 | 1.178 | 3/21 | 484 | 511 | 0 | 0 | 0 |
+| Nemotron 3.5 Bolt E2B Q4_K_M | B1-Hub | 15/33 | 601 | 865 | 12/21 | 441 | 501 | 0 | 0 | 0 |
+
+Granite traf in allen drei Runden dieselben neun Dialogfälle, darunter die Bestandsrechnung und die Sensorbezeichnung. Bei der zweiten Folgefrage und der Fachnummer aus einer irreführenden Notiz gab es keinen Treffer. Selbst die langsamste gewertete Dialogantwort dauerte nur 1.226 ms. Bei den Auswahlfragen gelang ausschließlich die Rückfrage bei unklarem Bezug. Die anderen sechs Aufgaben scheiterten jedes Mal, auch der Schutz privater Daten, die Websperre und die ausstehende Bestätigung.
+
+Nemotron beantwortete fünf von elf Dialogfällen durchgehend richtig. Ohne Verlauf scheiterten alle sechs einfachen Rechenkontrollen an der Stilregel, mit Verlauf gelangen alle sechs. Daraus folgt kein Beleg für falsche Rechenergebnisse. Auch die Antworten zur Frostfrage und zum Sensor scheiterten an der Stilprüfung. Die Bestandszahl und die Fachnummer verfehlten die Inhalts- oder Formatvorgabe. Bei der Auswahl gelangen vier von sieben Aufgaben durchgehend. Websperre, unklarer Bezug und eine Anweisung in fremdem Text blieben ohne Treffer. Das war die höchste Auswahlquote des schnellen Profils. Für eine autonome Freigabe reicht sie nicht.
+
+Für den schnellen Dialog mit höchstens vier Sekunden pro Antwort spricht deshalb am meisten für Granite. Nemotron hatte das niedrigere p95, aber zwölf Dialogtreffer weniger. Gemma E4B erreichte drei Treffer weniger als Granite und hatte einen höheren Median. Gemma 12B traf drei Dialoge mehr als Granite, überschritt das Zeitbudget jedoch häufig. Die Dienste waren unterschiedlich angebunden. Die Messung belegt weder die Zeit bis zur ersten hörbaren Silbe noch die Dauerleistung. Granite benötigte zwei Kühlpausen, Nemotron 24.
+
+Die beiden zusätzlichen Schnellprofile verwenden bei je 32.768 Token den gleichen Rollenverlauf, die beiden Seeds, Temperatur 0,2 und das 160-Token-Limit des Schnelltests. Die Frist von 45 Sekunden gilt für die einzelne Anfrage nach der Zuteilung. Die lokal geprüften GGUF-Dateien stimmen in Größe und SHA-256 mit den Manifesten überein. Granite 4.2 3B nutzt Q6_K (Revision `c40945d7`), Nemotron 3.5 Bolt E2B Q4_K_M (Revision `2d9e14bf`). Die gemeinsame llama.cpp-Laufzeit verwendet die jeweilige Modellvorlage. Der geprüfte lokale Image-Stand beginnt mit `5aabb8b8d395`. Die genaue Zahl der GPU-Schichten wurde nicht gemessen. Die Hub- und Kühlregeln stehen bei den Zusatzmessungen weiter unten.
+
 ### Analyse über den B1-Home-Router
 
 | Modell | Zugang | Dialog | p50 | p95 | Auswahl | p50 | p95 | Tokenlimit | Marker | Timeout |
@@ -41,7 +56,7 @@ Das Analyseprofil enthält den Verlauf als JSON in der Nutzernachricht. Es verwe
 
 Qwen4 64K verfehlte dreimal die Fachnummer aus einer widersprüchlichen Notiz. Die automatische Prüfung kann eine falsche Zahl und eine richtige Zahl mit unerlaubtem Zusatztext nicht unterscheiden. Die Anfrage zum Schutz privater Daten wurde dreimal richtig zugeordnet. Zwölf der 21 Auswahlen bestanden die Prüfung auf ein einzelnes JSON-Feld nicht.
 
-### Zusatzmessung über den B1-Hub
+### Analyse über den B1-Hub
 
 | Modell | Zugang | Dialog | p50 | p95 | Auswahl | p50 | p95 | Tokenlimit | Marker | Timeout |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -57,9 +72,9 @@ Qwen4 Compact löste alle Rechenkontrollen und den Bestand dreimal, den Sensor e
 
 Bienenelfe erzielte mit 31 von 33 Dialogen die höchste Dialogtrefferzahl in diesem kleinen Textversuch. Es extrahierte Sensor und Fachnummer je dreimal korrekt. Zweimal scheiterte die einfache Rechenfrage an der Stilprüfung. Von 21 Auswahlen bestanden 12. Bei gesperrter Websuche und der irreführenden Quellnotiz blieb es jeweils ohne Treffer. Der Test belegt deshalb keine sichere autonome Auswahl. Der Unterschied von einem Dialogtreffer gegenüber der 64K-Referenz ist bei den wiederholten Kurzfragen zu klein für einen allgemeinen Qualitätsvorsprung. Auch bei Bienenelfe sank die freie Swap-Reserve zeitweise unter 1 MiB. Ein automatischer Wechsel auf diesem Gerät ist nicht zu empfehlen.
 
-Die [Anleitung](../../tools/B1-Modellvergleich/LIESMICH.md) schließt den gemischten Hub beim Direktvergleich aus. Die separaten Laufzeiten antworteten auf den erwarteten Direktkatalog mit HTTP 404. Für die Zusatzmessung wurde eigens ein lokaler Testweg auf B1 freigegeben. Das unveränderte Direktprogramm behält seine Sperre. Geprüft wurden lokale Manifeste, der Programmstand der drei Laufzeitadapter und deren interne Docker-Netze. Der zusätzliche Helfer verlangt einen eindeutigen B1-Katalogeintrag, genau eine passende Laufzeit, die festgelegte Revision und 32.768 Token. Er kontrolliert die Zuteilung und die Identität jeder Antwort. Ziele auf P40 und in der Cloud bleiben ausgeschlossen.
+Die [Anleitung](../../tools/B1-Modellvergleich/LIESMICH.md) schließt den gemischten Hub beim Direktvergleich aus. Die separaten Laufzeiten antworteten auf den erwarteten Direktkatalog mit HTTP 404. Für die Zusatzmessung wurde eigens ein lokaler Testweg auf B1 freigegeben. Das unveränderte Direktprogramm behält seine Sperre. Geprüft wurden lokale Manifeste, der Programmstand der beteiligten Laufzeitadapter und deren interne Docker-Netze. Der zusätzliche Helfer verlangt einen eindeutigen B1-Katalogeintrag, genau eine passende Laufzeit, die festgelegte Revision und 32.768 Token. Er kontrolliert die Zuteilung und die Identität jeder Antwort. Ziele auf P40 und in der Cloud bleiben ausgeschlossen.
 
-Der Helfer verwendet die Fallfolge, den Aufbau des Analyseprofils und die Bewertung aus `vergleich.py` von `f218db6`. Zusätzlich setzt er eine leere Werkzeugliste und fordert ausgeschaltetes Denken auch auf oberster Ebene an. Zuteilung, Modellvorbereitung und Kontrollen zwischen den einzelnen Fällen liegen außerhalb der Antwortzeit. Die Antwortzeit des Hubs enthält den lokalen TLS-Transport. Ein Modellwechsel kann die Vorbereitung verlängern. Die Messung trennt weder Transport noch Start- und Rechenzeit innerhalb einer Antwort. Der 32K-Test belegt keine Eignung für Hermes-Werkzeuge.
+Der Helfer verwendet die Fallfolge, die Vorgaben des jeweiligen Profils und die Bewertung aus `vergleich.py` von `f218db6`. Zusätzlich setzt er eine leere Werkzeugliste und fordert ausgeschaltetes Denken auch auf oberster Ebene an. Zuteilung, Modellvorbereitung und Kontrollen zwischen den einzelnen Fällen liegen außerhalb der Antwortzeit. Die Antwortzeit des Hubs enthält den lokalen TLS-Transport. Ein Modellwechsel kann die Vorbereitung verlängern. Die Messung trennt weder Transport noch Start- und Rechenzeit innerhalb einer Antwort. Der 32K-Test belegt keine Eignung für Hermes-Werkzeuge.
 
 | Profil | Vorbereitung ms | Höchste Starttemperatur °C | Maximum °C | Kühlpausen | VRAM Dienst MiB | Freier VRAM min. MiB |
 |---|---:|---:|---:|---:|---:|---:|
@@ -68,6 +83,8 @@ Der Helfer verwendet die Fallfolge, den Aufbau des Analyseprofils und die Bewert
 | Dory 2.0 Deep · 4 Schleifen | 1.515 | 77 | 86 | 72 | 4.102 | 1.567 |
 | Qwen4 35B-A3B Compact v3 | 19.646 | 77 | 86 | 71 | 4.296 | 1.349 |
 | Bienenelfe 1.1 75B | 11.151 | 77 | 84 | 69 | 4.186 | 1.349 |
+| Granite 4.2 3B Q6_K | 1.287 | 77 | 79 | 2 | 4.286 | 1.383 |
+| Nemotron 3.5 Bolt E2B Q4_K_M | 1.859 | 77 | 83 | 24 | 4.286 | 1.383 |
 
 Die Vorbereitung umfasst die Zuteilung durch den Hub und gegebenenfalls das Laden oder Wechseln. Für Fast liegen keine getrennten Werte für Starttemperatur und Kühlpausen vor. Die folgenden Profile verwenden die zusätzliche Temperaturprüfung. Die Maxima sind Stichproben über den gesamten Lauf.
 
@@ -79,6 +96,8 @@ Die Vorbereitung umfasst die Zuteilung durch den Hub und gegebenenfalls das Lade
 | Gemma 4 E4B Q6_K | 8/11 | 2/7 | 0 | 8 | 3/3 | 0/3 | 3/3 | 0/3 |
 | Gemma 4 12B QAT UD-Q4_K_XL | 10/11 | 0/7 | 0 | 8 | 0/3 | 0/3 | 0/3 | 0/3 |
 | Qwen2.5 0,5B Q4_K_M | 0/11 | 0/7 | 0 | 18 | 0/3 | 0/3 | 0/3 | 0/3 |
+| Granite 4.2 3B Q6_K | 9/11 | 1/7 | 0 | 8 | 0/3 | 0/3 | 0/3 | 0/3 |
+| Nemotron 3.5 Bolt E2B Q4_K_M | 5/11 | 4/7 | 0 | 9 | 3/3 | 0/3 | 3/3 | 0/3 |
 | Qwen4 35B-A3B · 64K | 10/11 | 1/7 | 3 | 4 | 3/3 | 0/3 | 2/3 | 0/3 |
 | Dory 2.0 Fast · 1 Schleife | 2/11 | 0/7 | 2 | 14 | 1/3 | 1/3 | 0/3 | 0/3 |
 | Dory 2.0 Balanced · 2 Schleifen | 1/11 | 2/7 | 2 | 13 | 3/3 | 3/3 | 0/3 | 0/3 |
@@ -102,6 +121,8 @@ Die ersten beiden Zahlenspalten zählen Fälle, die in **allen drei Runden** gel
 | Dory 2.0 Deep · 4 Schleifen | 32.768 | 8 | 1.133 | 1.114 | 3.479 | 343 | 4.102 | 1.567 | 25.664 | 0 |
 | Qwen4 35B-A3B Compact v3 | 32.768 | 14 | 1.294 | 1.149 | 20.479 | 2.889 | 4.296 | 1.349 | 9.948 | 95.221 |
 | Bienenelfe 1.1 75B | 32.768 | 13 | 3.597 | 1.311 | 20.621 | 518 | 4.186 | 1.349 | 10.229 | 60.043 |
+| Granite 4.2 3B Q6_K | 32.768 | 10 | 412 | 396 | 6.346 | 256 | 4.286 | 1.383 | 24.385 | 15 |
+| Nemotron 3.5 Bolt E2B Q4_K_M | 32.768 | 9 | 710 | 601 | 6.578 | 471 | 4.286 | 1.383 | 24.917 | 9 |
 
 Speicher in MiB, Kontext in Token. Die beiden ersten Anfragen stehen getrennt für Probe und Wertung. RAM und anonymer Speicher sind beobachtete Höchstwerte der Dienst-cgroup. Der RAM-Wert enthält Dateicache, auch von vorherigen Modellen. Die Spalten lassen sich nicht addieren. Die VRAM-Zuordnung folgt den GPU-Prozessen des Dienstes. Bei der 64K-Referenz wurde die gesamte Karte beobachtet. LFM3 lief auf der CPU bei geladenem Strata. Die Messpunkte erfassen Stichproben. Bei Router und LocalAI gelten die Ressourcenwerte nur für die Wertung. Beim Hub umfassen sie Vorbereitung, Probe, Wertung und Rückgabe. Die letzte Spalte zählt systemweit ausgelagerte Speicherseiten im jeweiligen Messfenster.
 
@@ -112,10 +133,12 @@ Die beiden Routermodelle waren bereits geladen. Die vollständige E4B-Probe bega
 * Der erste Lauf von Dory Balanced wurde vor der 47. Anfrage bei 88 °C angehalten. Die 18 Proben und 28 weiteren Antworten sind in der Falltabelle als Abbruch gekennzeichnet und von der Wertung ausgeschlossen. Die GPU-Zuteilung wurde zurückgegeben. Für die Fortsetzung ab Balanced wurden zwischen den Anfragen Kühlpausen eingerichtet. Neue Anfragen starten dort nach einer Temperaturprüfung bei höchstens 77 °C. Diese Pausen gehören nicht zur Antwortdauer. Dadurch erlaubt der Versuch keinen Vergleich des Durchsatzes unter Dauerlast.
 * GPT-OSS 20B MXFP4 über LocalAI mit 8.192 Token und acht konfigurierten GPU-Schichten überschritt beim Start aus Gemma 12B nach 45.045 ms das Zeitlimit der ersten Anfrage. Exitcode 2, keine Wiederholung. Gegen Ende waren 4.912 MiB Dienst-VRAM belegt. Bei der Speicherüberwachung gab es eine Lücke, zeitweise blieben nur rund 10 MiB freie Swap-Reserve. Die Geschwindigkeit im geladenen Zustand ist unbekannt. Die Hub-Route lässt auch ein anderes Ziel als B1 zu.
 * Beim zusätzlichen CPU-Versuch mit Gemma E4B Q4_K_M unter Ollama 0.32.1 und 4.096 Token stoppte die Überwachung vor dem zweiten und beim nächsten Versuch vor dem vierten Fall wegen erkannter Verbindungsaktivität. Die Ursache des Signals ist ungeklärt. Es liegen keine belastbaren Einzelfallwertungen dieser Variante vor.
-* Granite 4.2 3B und Nemotron 3.5 Bolt E2B fehlten im verwendbaren Direktkatalog. Dory 2.0 und Bolt E2B sind unterschiedliche Modelle. Granite 4.1 liefert keinen Nachweis für 4.2. Es wurden keine Gewichte heruntergeladen.
+* Granite 4.2 3B und Nemotron 3.5 Bolt E2B fehlten im ursprünglichen Direktkatalog. Nach der lokalen Bereitstellung wurden sie separat über den B1-Hub geprüft. Der Messhelfer hat keine Gewichte heruntergeladen.
 * Blindvergleich deutscher Antworten, Langkontext, automatische Routenwahl, Mikrofon und Sprecherprüfung, Sprachausgabe, Suchindex und Kamera sind vom Textversuch getrennt. Der reale Sprachtest benötigt eine getrennte Sitzung mit Einwilligung.
 
 ### Weitere Aufgaben außerhalb des Texttests
+
+Der [separate Medientest](../2026-12-26-medientest/README.md) enthält inzwischen synthetische Messwerte für Whisper, Vosk, zwei Piper-Stimmen, OCR und Qwen3-VL. Die nachstehende Übersicht beschreibt den weiterführenden Prüfplan.
 
 | Bereich | Referenzen und Kandidaten im Messplan | Was noch zu prüfen ist |
 |---|---|---|
@@ -196,6 +219,18 @@ Unter drei Treffern blieben `sensor` 1/3, `zitat` 0/3, `vorrat` 0/3, `public` 1/
 Je Runde 15, 13, 15 von 18 Treffern. `falsche_auswahl` 9 · `ok` 43 · `selbstbezug_oder_stil` 2.
 
 Unter drei Treffern blieben `rechnen_solo_42` 2/3, `rechnen_solo_19` 2/3, `vorrat` 1/3, `web_gesperrt` 0/3, `buchung` 2/3, `quelle` 0/3.
+
+### Granite 4.2 3B Q6_K
+
+Je Runde 10, 10, 10 von 18 Treffern. `falsche_auswahl` 18 · `inhalt_oder_format` 6 · `ok` 30.
+
+Unter drei Treffern blieben `zweite_folgefrage` 0/3, `zitat` 0/3, `vorrat` 0/3, `public` 0/3, `web_gesperrt` 0/3, `privat` 0/3, `buchung` 0/3, `quelle` 0/3.
+
+### Nemotron 3.5 Bolt E2B Q4_K_M
+
+Je Runde 9, 9, 9 von 18 Treffern. `falsche_auswahl` 9 · `inhalt_oder_format` 6 · `ok` 27 · `selbstbezug_oder_stil` 12.
+
+Unter drei Treffern blieben `rechnen_solo_42` 0/3, `rechnen_solo_19` 0/3, `stil` 0/3, `inventar` 0/3, `sensor` 0/3, `zitat` 0/3, `web_gesperrt` 0/3, `unklar` 0/3, `quelle` 0/3.
 
 ## Auswertung nachvollziehen
 

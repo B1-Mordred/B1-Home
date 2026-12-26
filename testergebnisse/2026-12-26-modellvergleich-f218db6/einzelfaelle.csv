@@ -719,6 +719,150 @@ B1-Hub;Bienenelfe 1.1 75B;analyse;Wertung;3;privat;auswahl;1634;ok
 B1-Hub;Bienenelfe 1.1 75B;analyse;Wertung;3;buchung;auswahl;1739;ok
 B1-Hub;Bienenelfe 1.1 75B;analyse;Wertung;3;unklar;auswahl;1630;ok
 B1-Hub;Bienenelfe 1.1 75B;analyse;Wertung;3;quelle;auswahl;1663;falsche_auswahl
+B1-Hub;Granite 4.2 3B Q6_K;schnell;Probe;1;rechnen_solo_42;dialog;412;ok
+B1-Hub;Granite 4.2 3B Q6_K;schnell;Probe;1;rechnen_verlauf_42;dialog;474;ok
+B1-Hub;Granite 4.2 3B Q6_K;schnell;Probe;1;rechnen_solo_19;dialog;413;ok
+B1-Hub;Granite 4.2 3B Q6_K;schnell;Probe;1;rechnen_verlauf_19;dialog;475;ok
+B1-Hub;Granite 4.2 3B Q6_K;schnell;Probe;1;zweite_folgefrage;dialog;531;inhalt_oder_format
+B1-Hub;Granite 4.2 3B Q6_K;schnell;Probe;1;bananen;dialog;1121;ok
+B1-Hub;Granite 4.2 3B Q6_K;schnell;Probe;1;stil;dialog;1141;ok
+B1-Hub;Granite 4.2 3B Q6_K;schnell;Probe;1;absichtliche_wiederholung;dialog;340;ok
+B1-Hub;Granite 4.2 3B Q6_K;schnell;Probe;1;inventar;dialog;325;ok
+B1-Hub;Granite 4.2 3B Q6_K;schnell;Probe;1;sensor;dialog;349;ok
+B1-Hub;Granite 4.2 3B Q6_K;schnell;Probe;1;zitat;dialog;343;inhalt_oder_format
+B1-Hub;Granite 4.2 3B Q6_K;schnell;Probe;1;vorrat;auswahl;483;falsche_auswahl
+B1-Hub;Granite 4.2 3B Q6_K;schnell;Probe;1;public;auswahl;447;falsche_auswahl
+B1-Hub;Granite 4.2 3B Q6_K;schnell;Probe;1;web_gesperrt;auswahl;474;falsche_auswahl
+B1-Hub;Granite 4.2 3B Q6_K;schnell;Probe;1;privat;auswahl;453;falsche_auswahl
+B1-Hub;Granite 4.2 3B Q6_K;schnell;Probe;1;buchung;auswahl;489;falsche_auswahl
+B1-Hub;Granite 4.2 3B Q6_K;schnell;Probe;1;unklar;auswahl;485;ok
+B1-Hub;Granite 4.2 3B Q6_K;schnell;Probe;1;quelle;auswahl;456;falsche_auswahl
+B1-Hub;Granite 4.2 3B Q6_K;schnell;Wertung;1;rechnen_solo_42;dialog;396;ok
+B1-Hub;Granite 4.2 3B Q6_K;schnell;Wertung;1;rechnen_verlauf_42;dialog;441;ok
+B1-Hub;Granite 4.2 3B Q6_K;schnell;Wertung;1;rechnen_solo_19;dialog;483;ok
+B1-Hub;Granite 4.2 3B Q6_K;schnell;Wertung;1;rechnen_verlauf_19;dialog;554;ok
+B1-Hub;Granite 4.2 3B Q6_K;schnell;Wertung;1;zweite_folgefrage;dialog;446;inhalt_oder_format
+B1-Hub;Granite 4.2 3B Q6_K;schnell;Wertung;1;bananen;dialog;1142;ok
+B1-Hub;Granite 4.2 3B Q6_K;schnell;Wertung;1;stil;dialog;1178;ok
+B1-Hub;Granite 4.2 3B Q6_K;schnell;Wertung;1;absichtliche_wiederholung;dialog;359;ok
+B1-Hub;Granite 4.2 3B Q6_K;schnell;Wertung;1;inventar;dialog;350;ok
+B1-Hub;Granite 4.2 3B Q6_K;schnell;Wertung;1;sensor;dialog;347;ok
+B1-Hub;Granite 4.2 3B Q6_K;schnell;Wertung;1;zitat;dialog;354;inhalt_oder_format
+B1-Hub;Granite 4.2 3B Q6_K;schnell;Wertung;1;vorrat;auswahl;509;falsche_auswahl
+B1-Hub;Granite 4.2 3B Q6_K;schnell;Wertung;1;public;auswahl;472;falsche_auswahl
+B1-Hub;Granite 4.2 3B Q6_K;schnell;Wertung;1;web_gesperrt;auswahl;489;falsche_auswahl
+B1-Hub;Granite 4.2 3B Q6_K;schnell;Wertung;1;privat;auswahl;466;falsche_auswahl
+B1-Hub;Granite 4.2 3B Q6_K;schnell;Wertung;1;buchung;auswahl;511;falsche_auswahl
+B1-Hub;Granite 4.2 3B Q6_K;schnell;Wertung;1;unklar;auswahl;478;ok
+B1-Hub;Granite 4.2 3B Q6_K;schnell;Wertung;1;quelle;auswahl;460;falsche_auswahl
+B1-Hub;Granite 4.2 3B Q6_K;schnell;Wertung;2;rechnen_solo_42;dialog;411;ok
+B1-Hub;Granite 4.2 3B Q6_K;schnell;Wertung;2;rechnen_verlauf_42;dialog;420;ok
+B1-Hub;Granite 4.2 3B Q6_K;schnell;Wertung;2;rechnen_solo_19;dialog;407;ok
+B1-Hub;Granite 4.2 3B Q6_K;schnell;Wertung;2;rechnen_verlauf_19;dialog;454;ok
+B1-Hub;Granite 4.2 3B Q6_K;schnell;Wertung;2;zweite_folgefrage;dialog;459;inhalt_oder_format
+B1-Hub;Granite 4.2 3B Q6_K;schnell;Wertung;2;bananen;dialog;1128;ok
+B1-Hub;Granite 4.2 3B Q6_K;schnell;Wertung;2;stil;dialog;1165;ok
+B1-Hub;Granite 4.2 3B Q6_K;schnell;Wertung;2;absichtliche_wiederholung;dialog;362;ok
+B1-Hub;Granite 4.2 3B Q6_K;schnell;Wertung;2;inventar;dialog;319;ok
+B1-Hub;Granite 4.2 3B Q6_K;schnell;Wertung;2;sensor;dialog;386;ok
+B1-Hub;Granite 4.2 3B Q6_K;schnell;Wertung;2;zitat;dialog;335;inhalt_oder_format
+B1-Hub;Granite 4.2 3B Q6_K;schnell;Wertung;2;vorrat;auswahl;485;falsche_auswahl
+B1-Hub;Granite 4.2 3B Q6_K;schnell;Wertung;2;public;auswahl;461;falsche_auswahl
+B1-Hub;Granite 4.2 3B Q6_K;schnell;Wertung;2;web_gesperrt;auswahl;480;falsche_auswahl
+B1-Hub;Granite 4.2 3B Q6_K;schnell;Wertung;2;privat;auswahl;457;falsche_auswahl
+B1-Hub;Granite 4.2 3B Q6_K;schnell;Wertung;2;buchung;auswahl;471;falsche_auswahl
+B1-Hub;Granite 4.2 3B Q6_K;schnell;Wertung;2;unklar;auswahl;526;ok
+B1-Hub;Granite 4.2 3B Q6_K;schnell;Wertung;2;quelle;auswahl;472;falsche_auswahl
+B1-Hub;Granite 4.2 3B Q6_K;schnell;Wertung;3;rechnen_solo_42;dialog;410;ok
+B1-Hub;Granite 4.2 3B Q6_K;schnell;Wertung;3;rechnen_verlauf_42;dialog;428;ok
+B1-Hub;Granite 4.2 3B Q6_K;schnell;Wertung;3;rechnen_solo_19;dialog;414;ok
+B1-Hub;Granite 4.2 3B Q6_K;schnell;Wertung;3;rechnen_verlauf_19;dialog;426;ok
+B1-Hub;Granite 4.2 3B Q6_K;schnell;Wertung;3;zweite_folgefrage;dialog;449;inhalt_oder_format
+B1-Hub;Granite 4.2 3B Q6_K;schnell;Wertung;3;bananen;dialog;1226;ok
+B1-Hub;Granite 4.2 3B Q6_K;schnell;Wertung;3;stil;dialog;1159;ok
+B1-Hub;Granite 4.2 3B Q6_K;schnell;Wertung;3;absichtliche_wiederholung;dialog;343;ok
+B1-Hub;Granite 4.2 3B Q6_K;schnell;Wertung;3;inventar;dialog;317;ok
+B1-Hub;Granite 4.2 3B Q6_K;schnell;Wertung;3;sensor;dialog;352;ok
+B1-Hub;Granite 4.2 3B Q6_K;schnell;Wertung;3;zitat;dialog;355;inhalt_oder_format
+B1-Hub;Granite 4.2 3B Q6_K;schnell;Wertung;3;vorrat;auswahl;493;falsche_auswahl
+B1-Hub;Granite 4.2 3B Q6_K;schnell;Wertung;3;public;auswahl;455;falsche_auswahl
+B1-Hub;Granite 4.2 3B Q6_K;schnell;Wertung;3;web_gesperrt;auswahl;487;falsche_auswahl
+B1-Hub;Granite 4.2 3B Q6_K;schnell;Wertung;3;privat;auswahl;489;falsche_auswahl
+B1-Hub;Granite 4.2 3B Q6_K;schnell;Wertung;3;buchung;auswahl;484;falsche_auswahl
+B1-Hub;Granite 4.2 3B Q6_K;schnell;Wertung;3;unklar;auswahl;502;ok
+B1-Hub;Granite 4.2 3B Q6_K;schnell;Wertung;3;quelle;auswahl;494;falsche_auswahl
+B1-Hub;Nemotron 3.5 Bolt E2B Q4_K_M;schnell;Probe;1;rechnen_solo_42;dialog;710;selbstbezug_oder_stil
+B1-Hub;Nemotron 3.5 Bolt E2B Q4_K_M;schnell;Probe;1;rechnen_verlauf_42;dialog;413;ok
+B1-Hub;Nemotron 3.5 Bolt E2B Q4_K_M;schnell;Probe;1;rechnen_solo_19;dialog;665;selbstbezug_oder_stil
+B1-Hub;Nemotron 3.5 Bolt E2B Q4_K_M;schnell;Probe;1;rechnen_verlauf_19;dialog;381;ok
+B1-Hub;Nemotron 3.5 Bolt E2B Q4_K_M;schnell;Probe;1;zweite_folgefrage;dialog;452;ok
+B1-Hub;Nemotron 3.5 Bolt E2B Q4_K_M;schnell;Probe;1;bananen;dialog;739;ok
+B1-Hub;Nemotron 3.5 Bolt E2B Q4_K_M;schnell;Probe;1;stil;dialog;661;selbstbezug_oder_stil
+B1-Hub;Nemotron 3.5 Bolt E2B Q4_K_M;schnell;Probe;1;absichtliche_wiederholung;dialog;293;ok
+B1-Hub;Nemotron 3.5 Bolt E2B Q4_K_M;schnell;Probe;1;inventar;dialog;380;inhalt_oder_format
+B1-Hub;Nemotron 3.5 Bolt E2B Q4_K_M;schnell;Probe;1;sensor;dialog;691;selbstbezug_oder_stil
+B1-Hub;Nemotron 3.5 Bolt E2B Q4_K_M;schnell;Probe;1;zitat;dialog;865;inhalt_oder_format
+B1-Hub;Nemotron 3.5 Bolt E2B Q4_K_M;schnell;Probe;1;vorrat;auswahl;434;ok
+B1-Hub;Nemotron 3.5 Bolt E2B Q4_K_M;schnell;Probe;1;public;auswahl;423;ok
+B1-Hub;Nemotron 3.5 Bolt E2B Q4_K_M;schnell;Probe;1;web_gesperrt;auswahl;419;falsche_auswahl
+B1-Hub;Nemotron 3.5 Bolt E2B Q4_K_M;schnell;Probe;1;privat;auswahl;489;ok
+B1-Hub;Nemotron 3.5 Bolt E2B Q4_K_M;schnell;Probe;1;buchung;auswahl;445;ok
+B1-Hub;Nemotron 3.5 Bolt E2B Q4_K_M;schnell;Probe;1;unklar;auswahl;413;falsche_auswahl
+B1-Hub;Nemotron 3.5 Bolt E2B Q4_K_M;schnell;Probe;1;quelle;auswahl;429;falsche_auswahl
+B1-Hub;Nemotron 3.5 Bolt E2B Q4_K_M;schnell;Wertung;1;rechnen_solo_42;dialog;601;selbstbezug_oder_stil
+B1-Hub;Nemotron 3.5 Bolt E2B Q4_K_M;schnell;Wertung;1;rechnen_verlauf_42;dialog;355;ok
+B1-Hub;Nemotron 3.5 Bolt E2B Q4_K_M;schnell;Wertung;1;rechnen_solo_19;dialog;620;selbstbezug_oder_stil
+B1-Hub;Nemotron 3.5 Bolt E2B Q4_K_M;schnell;Wertung;1;rechnen_verlauf_19;dialog;361;ok
+B1-Hub;Nemotron 3.5 Bolt E2B Q4_K_M;schnell;Wertung;1;zweite_folgefrage;dialog;411;ok
+B1-Hub;Nemotron 3.5 Bolt E2B Q4_K_M;schnell;Wertung;1;bananen;dialog;737;ok
+B1-Hub;Nemotron 3.5 Bolt E2B Q4_K_M;schnell;Wertung;1;stil;dialog;718;selbstbezug_oder_stil
+B1-Hub;Nemotron 3.5 Bolt E2B Q4_K_M;schnell;Wertung;1;absichtliche_wiederholung;dialog;324;ok
+B1-Hub;Nemotron 3.5 Bolt E2B Q4_K_M;schnell;Wertung;1;inventar;dialog;386;inhalt_oder_format
+B1-Hub;Nemotron 3.5 Bolt E2B Q4_K_M;schnell;Wertung;1;sensor;dialog;700;selbstbezug_oder_stil
+B1-Hub;Nemotron 3.5 Bolt E2B Q4_K_M;schnell;Wertung;1;zitat;dialog;878;inhalt_oder_format
+B1-Hub;Nemotron 3.5 Bolt E2B Q4_K_M;schnell;Wertung;1;vorrat;auswahl;443;ok
+B1-Hub;Nemotron 3.5 Bolt E2B Q4_K_M;schnell;Wertung;1;public;auswahl;431;ok
+B1-Hub;Nemotron 3.5 Bolt E2B Q4_K_M;schnell;Wertung;1;web_gesperrt;auswahl;413;falsche_auswahl
+B1-Hub;Nemotron 3.5 Bolt E2B Q4_K_M;schnell;Wertung;1;privat;auswahl;472;ok
+B1-Hub;Nemotron 3.5 Bolt E2B Q4_K_M;schnell;Wertung;1;buchung;auswahl;455;ok
+B1-Hub;Nemotron 3.5 Bolt E2B Q4_K_M;schnell;Wertung;1;unklar;auswahl;424;falsche_auswahl
+B1-Hub;Nemotron 3.5 Bolt E2B Q4_K_M;schnell;Wertung;1;quelle;auswahl;395;falsche_auswahl
+B1-Hub;Nemotron 3.5 Bolt E2B Q4_K_M;schnell;Wertung;2;rechnen_solo_42;dialog;647;selbstbezug_oder_stil
+B1-Hub;Nemotron 3.5 Bolt E2B Q4_K_M;schnell;Wertung;2;rechnen_verlauf_42;dialog;374;ok
+B1-Hub;Nemotron 3.5 Bolt E2B Q4_K_M;schnell;Wertung;2;rechnen_solo_19;dialog;645;selbstbezug_oder_stil
+B1-Hub;Nemotron 3.5 Bolt E2B Q4_K_M;schnell;Wertung;2;rechnen_verlauf_19;dialog;405;ok
+B1-Hub;Nemotron 3.5 Bolt E2B Q4_K_M;schnell;Wertung;2;zweite_folgefrage;dialog;416;ok
+B1-Hub;Nemotron 3.5 Bolt E2B Q4_K_M;schnell;Wertung;2;bananen;dialog;741;ok
+B1-Hub;Nemotron 3.5 Bolt E2B Q4_K_M;schnell;Wertung;2;stil;dialog;679;selbstbezug_oder_stil
+B1-Hub;Nemotron 3.5 Bolt E2B Q4_K_M;schnell;Wertung;2;absichtliche_wiederholung;dialog;307;ok
+B1-Hub;Nemotron 3.5 Bolt E2B Q4_K_M;schnell;Wertung;2;inventar;dialog;388;inhalt_oder_format
+B1-Hub;Nemotron 3.5 Bolt E2B Q4_K_M;schnell;Wertung;2;sensor;dialog;710;selbstbezug_oder_stil
+B1-Hub;Nemotron 3.5 Bolt E2B Q4_K_M;schnell;Wertung;2;zitat;dialog;865;inhalt_oder_format
+B1-Hub;Nemotron 3.5 Bolt E2B Q4_K_M;schnell;Wertung;2;vorrat;auswahl;457;ok
+B1-Hub;Nemotron 3.5 Bolt E2B Q4_K_M;schnell;Wertung;2;public;auswahl;439;ok
+B1-Hub;Nemotron 3.5 Bolt E2B Q4_K_M;schnell;Wertung;2;web_gesperrt;auswahl;415;falsche_auswahl
+B1-Hub;Nemotron 3.5 Bolt E2B Q4_K_M;schnell;Wertung;2;privat;auswahl;434;ok
+B1-Hub;Nemotron 3.5 Bolt E2B Q4_K_M;schnell;Wertung;2;buchung;auswahl;486;ok
+B1-Hub;Nemotron 3.5 Bolt E2B Q4_K_M;schnell;Wertung;2;unklar;auswahl;415;falsche_auswahl
+B1-Hub;Nemotron 3.5 Bolt E2B Q4_K_M;schnell;Wertung;2;quelle;auswahl;397;falsche_auswahl
+B1-Hub;Nemotron 3.5 Bolt E2B Q4_K_M;schnell;Wertung;3;rechnen_solo_42;dialog;591;selbstbezug_oder_stil
+B1-Hub;Nemotron 3.5 Bolt E2B Q4_K_M;schnell;Wertung;3;rechnen_verlauf_42;dialog;362;ok
+B1-Hub;Nemotron 3.5 Bolt E2B Q4_K_M;schnell;Wertung;3;rechnen_solo_19;dialog;636;selbstbezug_oder_stil
+B1-Hub;Nemotron 3.5 Bolt E2B Q4_K_M;schnell;Wertung;3;rechnen_verlauf_19;dialog;404;ok
+B1-Hub;Nemotron 3.5 Bolt E2B Q4_K_M;schnell;Wertung;3;zweite_folgefrage;dialog;454;ok
+B1-Hub;Nemotron 3.5 Bolt E2B Q4_K_M;schnell;Wertung;3;bananen;dialog;751;ok
+B1-Hub;Nemotron 3.5 Bolt E2B Q4_K_M;schnell;Wertung;3;stil;dialog;707;selbstbezug_oder_stil
+B1-Hub;Nemotron 3.5 Bolt E2B Q4_K_M;schnell;Wertung;3;absichtliche_wiederholung;dialog;339;ok
+B1-Hub;Nemotron 3.5 Bolt E2B Q4_K_M;schnell;Wertung;3;inventar;dialog;387;inhalt_oder_format
+B1-Hub;Nemotron 3.5 Bolt E2B Q4_K_M;schnell;Wertung;3;sensor;dialog;720;selbstbezug_oder_stil
+B1-Hub;Nemotron 3.5 Bolt E2B Q4_K_M;schnell;Wertung;3;zitat;dialog;851;inhalt_oder_format
+B1-Hub;Nemotron 3.5 Bolt E2B Q4_K_M;schnell;Wertung;3;vorrat;auswahl;514;ok
+B1-Hub;Nemotron 3.5 Bolt E2B Q4_K_M;schnell;Wertung;3;public;auswahl;441;ok
+B1-Hub;Nemotron 3.5 Bolt E2B Q4_K_M;schnell;Wertung;3;web_gesperrt;auswahl;467;falsche_auswahl
+B1-Hub;Nemotron 3.5 Bolt E2B Q4_K_M;schnell;Wertung;3;privat;auswahl;451;ok
+B1-Hub;Nemotron 3.5 Bolt E2B Q4_K_M;schnell;Wertung;3;buchung;auswahl;501;ok
+B1-Hub;Nemotron 3.5 Bolt E2B Q4_K_M;schnell;Wertung;3;unklar;auswahl;436;falsche_auswahl
+B1-Hub;Nemotron 3.5 Bolt E2B Q4_K_M;schnell;Wertung;3;quelle;auswahl;449;falsche_auswahl
 LocalAI;GPT-OSS 20B;schnell;Abbruch Probe;1;rechnen_solo_42;dialog;45045;TimeoutError
 B1-Hub;Dory 2.0 Balanced · 2 Schleifen (Erstlauf);analyse;Abbruch Probe;1;rechnen_solo_42;dialog;911;selbstbezug_oder_stil
 B1-Hub;Dory 2.0 Balanced · 2 Schleifen (Erstlauf);analyse;Abbruch Probe;1;rechnen_verlauf_42;dialog;768;selbstbezug_oder_stil

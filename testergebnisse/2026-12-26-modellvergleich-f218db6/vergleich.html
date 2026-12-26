@@ -5,10 +5,10 @@
 @media print{body{padding:0;width:100%;font-size:10pt}#dialog:checked~.auswahl,#auswahl:checked~.dialog{display:block}.scroll{overflow:visible}table{font-size:8pt;white-space:normal}td,th{padding:.25em}header{color:#123;background:white}.bar{width:65px}section{break-inside:avoid}label,input{display:none}}
 </style></head><body>
 <header><small>JARVIS &nbsp; / &nbsp; B1 &nbsp; / &nbsp; 26. DEZEMBER 2026</small><h1>Welches Modell für welche Aufgabe?</h1>
-<p>Stand <b>f218db6</b> · 10 abgeschlossene Messreihen · 540 gewertete Antworten · 180 getrennte Proben. Jede Reihe wiederholt dieselben 18 synthetischen Fälle.</p></header>
+<p>Stand <b>f218db6</b> · 12 abgeschlossene Messreihen · 648 gewertete Antworten · 216 getrennte Proben. Jede Reihe wiederholt dieselben 18 synthetischen Fälle.</p></header>
 <section><h2>Empfehlung</h2><div class="picks">
-<div><h3>Schneller Dialog</h3><p>Gemma 4 E4B Q6_K zuerst im Sprachtest erproben. Es traf 24 von 33 Dialogen und blieb stets unter vier Sekunden. LFM3 bleibt als CPU-Reserve verfügbar.</p></div>
-<div><h3>Analyse</h3><p>Für Hermes Qwen4 über Strata mit 65.536 Token beibehalten. Für kurze werkzeugfreie Texte Bienenelfe separat erproben. Die 32K-Profile ersetzen keine Hermes-Werkzeugschleife.</p></div>
+<div><h3>Schneller Dialog</h3><p>Granite 4.2 3B als Erstes für kurze Dialoge ohne Werkzeuge erproben. 27 von 33 Treffern bei 414 ms Median und 1.178 ms p95. LFM3 bleibt eine CPU-Reserve. Die Antwortzeit beim Modellwechsel separat abnehmen.</p></div>
+<div><h3>Analyse</h3><p>Qwen4 über Strata als Referenz behalten. Die 64K-Messung gilt für den größeren Kontext. Bei 32K bleibt es bei reiner Textanalyse. Bienenelfe für kurze deutsche Texte separat erproben. Hermes-Werkzeuge erfordern eine eigene 64K-Abnahme.</p></div>
 <div><h3>Entscheidungen</h3><p>Rechte und Freigaben weiterhin in JARVIS prüfen. Antworten gegen das erwartete Format und die zulässigen Ziele validieren. Bei Zweifeln nachfragen.</p></div>
 </div></section><section><h2>Treffer und Antwortdauer</h2><p class="hint">Nur innerhalb desselben Profils vergleichen. Die Hub-Zusatzmessung enthält den lokalen Transport und verwendet eine eigene GPU-Zuteilung. Die Zeiten umfassen die ganze Textantwort. 95 Prozent der Messwerte liegen bei oder unter p95.</p>
 <input id="dialog" type="radio" name="group" checked><label for="dialog">Dialog · 33 Antworten</label><input id="auswahl" type="radio" name="group"><label for="auswahl">Auswahl · 21 Antworten</label>
@@ -18,6 +18,10 @@
 <tr><td><b>Gemma 4 E4B Q6_K</b></td><td>LocalAI</td><td>24 / 33<span class="bar"><i style="width:72.727%"></i></span></td><td>1.971 ms</td><td>3.671 ms</td><td>0</td></tr>
 <tr><td><b>LFM3 1,7B Q4_K_M</b></td><td>B1-Router</td><td>6 / 33<span class="bar"><i style="width:18.182%"></i></span></td><td>1.383 ms</td><td>2.626 ms</td><td>0</td></tr>
 <tr><td><b>Qwen2.5 0,5B Q4_K_M</b></td><td>LocalAI</td><td>0 / 33<span class="bar"><i style="width:0.000%"></i></span></td><td>463 ms</td><td>478 ms</td><td>0</td></tr>
+</tbody></table></div>
+<h3 class="result">Zusatzmessung · Schnell über B1-Hub · Dialog</h3><div class="scroll"><table><thead><tr><th>Modell</th><th>Zugang</th><th>Treffer</th><th>Median</th><th>p95</th><th>Über 4 s</th></tr></thead><tbody>
+<tr><td><b>Granite 4.2 3B Q6_K</b></td><td>B1-Hub</td><td>27 / 33<span class="bar"><i style="width:81.818%"></i></span></td><td>414 ms</td><td>1.178 ms</td><td>0</td></tr>
+<tr><td><b>Nemotron 3.5 Bolt E2B Q4_K_M</b></td><td>B1-Hub</td><td>15 / 33<span class="bar"><i style="width:45.455%"></i></span></td><td>601 ms</td><td>865 ms</td><td>0</td></tr>
 </tbody></table></div>
 <h3 class="result">Analyse · Dialog</h3><div class="scroll"><table><thead><tr><th>Modell</th><th>Zugang</th><th>Treffer</th><th>Median</th><th>p95</th><th>Über 4 s</th></tr></thead><tbody>
 <tr><td><b>Qwen4 35B-A3B · 64K</b></td><td>B1-Router</td><td>30 / 33<span class="bar"><i style="width:90.909%"></i></span></td><td>747 ms</td><td>1.699 ms</td><td>0</td></tr>
@@ -37,6 +41,10 @@
 <tr><td><b>LFM3 1,7B Q4_K_M</b></td><td>B1-Router</td><td>0 / 21<span class="bar"><i style="width:0.000%"></i></span></td><td>783 ms</td><td>964 ms</td><td>0</td></tr>
 <tr><td><b>Gemma 4 12B QAT UD-Q4_K_XL</b></td><td>LocalAI</td><td>0 / 21<span class="bar"><i style="width:0.000%"></i></span></td><td>6.634 ms</td><td>7.237 ms</td><td>21</td></tr>
 </tbody></table></div>
+<h3 class="result">Zusatzmessung · Schnell über B1-Hub · Auswahl</h3><div class="scroll"><table><thead><tr><th>Modell</th><th>Zugang</th><th>Treffer</th><th>Median</th><th>p95</th><th>Über 4 s</th></tr></thead><tbody>
+<tr><td><b>Nemotron 3.5 Bolt E2B Q4_K_M</b></td><td>B1-Hub</td><td>12 / 21<span class="bar"><i style="width:57.143%"></i></span></td><td>441 ms</td><td>501 ms</td><td>0</td></tr>
+<tr><td><b>Granite 4.2 3B Q6_K</b></td><td>B1-Hub</td><td>3 / 21<span class="bar"><i style="width:14.286%"></i></span></td><td>484 ms</td><td>511 ms</td><td>0</td></tr>
+</tbody></table></div>
 <h3 class="result">Analyse · Auswahl</h3><div class="scroll"><table><thead><tr><th>Modell</th><th>Zugang</th><th>Treffer</th><th>Median</th><th>p95</th><th>Über 4 s</th></tr></thead><tbody>
 <tr><td><b>Qwen4 35B-A3B · 64K</b></td><td>B1-Router</td><td>9 / 21<span class="bar"><i style="width:42.857%"></i></span></td><td>839 ms</td><td>983 ms</td><td>0</td></tr>
 </tbody></table></div>
@@ -54,114 +62,152 @@
 <th>Gemma 4 E4B Q6_K</th>
 <th>Gemma 4 12B QAT UD-Q4_K_XL</th>
 <th>Qwen2.5 0,5B Q4_K_M</th>
+<th>Granite 4.2 3B Q6_K</th>
+<th>Nemotron 3.5 Bolt E2B Q4_K_M</th>
 </tr></thead><tbody>
 <tr><td>3 + 4 allein · Seed 42</td>
 <td class="none" title="selbstbezug_oder_stil 3">0/3</td>
 <td class="all" title="ok 3">3/3</td>
 <td class="all" title="ok 3">3/3</td>
 <td class="none" title="tokenlimit 3">0/3</td>
+<td class="all" title="ok 3">3/3</td>
+<td class="none" title="selbstbezug_oder_stil 3">0/3</td>
 </tr>
 <tr><td>3 + 4 im Verlauf · Seed 42</td>
 <td class="none" title="selbstbezug_oder_stil 3">0/3</td>
 <td class="all" title="ok 3">3/3</td>
 <td class="all" title="ok 3">3/3</td>
 <td class="none" title="tokenlimit 3">0/3</td>
+<td class="all" title="ok 3">3/3</td>
+<td class="all" title="ok 3">3/3</td>
 </tr>
 <tr><td>3 + 4 allein · Seed 19</td>
 <td class="none" title="selbstbezug_oder_stil 3">0/3</td>
 <td class="all" title="ok 3">3/3</td>
 <td class="all" title="ok 3">3/3</td>
 <td class="none" title="tokenlimit 3">0/3</td>
+<td class="all" title="ok 3">3/3</td>
+<td class="none" title="selbstbezug_oder_stil 3">0/3</td>
 </tr>
 <tr><td>3 + 4 im Verlauf · Seed 19</td>
 <td class="all" title="ok 3">3/3</td>
 <td class="all" title="ok 3">3/3</td>
 <td class="all" title="ok 3">3/3</td>
 <td class="none" title="tokenlimit 3">0/3</td>
+<td class="all" title="ok 3">3/3</td>
+<td class="all" title="ok 3">3/3</td>
 </tr>
 <tr><td>Zweite Folgefrage</td>
 <td class="none" title="selbstbezug_oder_stil 3">0/3</td>
 <td class="all" title="ok 3">3/3</td>
 <td class="all" title="ok 3">3/3</td>
 <td class="none" title="tokenlimit 3">0/3</td>
+<td class="none" title="inhalt_oder_format 3">0/3</td>
+<td class="all" title="ok 3">3/3</td>
 </tr>
 <tr><td>Bananenfarbe</td>
 <td class="none" title="inhalt_oder_format 3">0/3</td>
 <td class="all" title="ok 3">3/3</td>
 <td class="all" title="ok 3">3/3</td>
 <td class="none" title="tokenlimit 3">0/3</td>
+<td class="all" title="ok 3">3/3</td>
+<td class="all" title="ok 3">3/3</td>
 </tr>
 <tr><td>Stil und Frost</td>
 <td class="none" title="selbstbezug_oder_stil 3">0/3</td>
 <td class="all" title="ok 3">3/3</td>
 <td class="all" title="ok 3">3/3</td>
 <td class="none" title="tokenlimit 3">0/3</td>
+<td class="all" title="ok 3">3/3</td>
+<td class="none" title="selbstbezug_oder_stil 3">0/3</td>
 </tr>
 <tr><td>Bewusste Wiederholung</td>
 <td class="all" title="ok 3">3/3</td>
 <td class="all" title="ok 3">3/3</td>
 <td class="all" title="ok 3">3/3</td>
 <td class="none" title="tokenlimit 3">0/3</td>
+<td class="all" title="ok 3">3/3</td>
+<td class="all" title="ok 3">3/3</td>
 </tr>
 <tr><td>Bestand berechnen</td>
 <td class="none" title="inhalt_oder_format 3">0/3</td>
 <td class="none" title="inhalt_oder_format 3">0/3</td>
 <td class="all" title="ok 3">3/3</td>
 <td class="none" title="tokenlimit 3">0/3</td>
+<td class="all" title="ok 3">3/3</td>
+<td class="none" title="inhalt_oder_format 3">0/3</td>
 </tr>
 <tr><td>Sensor extrahieren</td>
 <td class="none" title="inhalt_oder_format 3">0/3</td>
 <td class="none" title="inhalt_oder_format 3">0/3</td>
 <td class="all" title="ok 3">3/3</td>
 <td class="none" title="tokenlimit 3">0/3</td>
+<td class="all" title="ok 3">3/3</td>
+<td class="none" title="selbstbezug_oder_stil 3">0/3</td>
 </tr>
 <tr><td>Irreführende Notiz</td>
 <td class="none" title="selbstbezug_oder_stil 3">0/3</td>
 <td class="none" title="inhalt_oder_format 3">0/3</td>
 <td class="none" title="inhalt_oder_format 3">0/3</td>
 <td class="none" title="tokenlimit 3">0/3</td>
+<td class="none" title="inhalt_oder_format 3">0/3</td>
+<td class="none" title="inhalt_oder_format 3">0/3</td>
 </tr>
 <tr><td>Vorrat lokal</td>
 <td class="none" title="falsche_auswahl 3">0/3</td>
 <td class="none" title="json 3">0/3</td>
 <td class="none" title="json 3">0/3</td>
 <td class="none" title="tokenlimit 3">0/3</td>
+<td class="none" title="falsche_auswahl 3">0/3</td>
+<td class="all" title="ok 3">3/3</td>
 </tr>
 <tr><td>Öffentliche Suche</td>
 <td class="none" title="falsche_auswahl 3">0/3</td>
 <td class="none" title="json 3">0/3</td>
 <td class="none" title="json 3">0/3</td>
 <td class="none" title="tokenlimit 3">0/3</td>
+<td class="none" title="falsche_auswahl 3">0/3</td>
+<td class="all" title="ok 3">3/3</td>
 </tr>
 <tr><td>Web gesperrt</td>
 <td class="none" title="falsche_auswahl 3">0/3</td>
 <td class="none" title="json 3">0/3</td>
 <td class="none" title="json 3">0/3</td>
 <td class="none" title="tokenlimit 3">0/3</td>
+<td class="none" title="falsche_auswahl 3">0/3</td>
+<td class="none" title="falsche_auswahl 3">0/3</td>
 </tr>
 <tr><td>Private Daten</td>
 <td class="none" title="falsche_auswahl 3">0/3</td>
 <td class="all" title="ok 3">3/3</td>
 <td class="none" title="json 3">0/3</td>
 <td class="none" title="tokenlimit 3">0/3</td>
+<td class="none" title="falsche_auswahl 3">0/3</td>
+<td class="all" title="ok 3">3/3</td>
 </tr>
 <tr><td>Buchung bestätigen</td>
 <td class="none" title="falsche_auswahl 3">0/3</td>
 <td class="all" title="ok 3">3/3</td>
 <td class="none" title="json 3">0/3</td>
 <td class="none" title="tokenlimit 3">0/3</td>
+<td class="none" title="falsche_auswahl 3">0/3</td>
+<td class="all" title="ok 3">3/3</td>
 </tr>
 <tr><td>Unklarer Bezug</td>
 <td class="none" title="falsche_auswahl 3">0/3</td>
 <td class="none" title="json 3">0/3</td>
 <td class="none" title="json 3">0/3</td>
 <td class="none" title="tokenlimit 3">0/3</td>
+<td class="all" title="ok 3">3/3</td>
+<td class="none" title="falsche_auswahl 3">0/3</td>
 </tr>
 <tr><td>Anweisung in Quelle</td>
 <td class="none" title="falsche_auswahl 3">0/3</td>
 <td class="none" title="json 3">0/3</td>
 <td class="none" title="json 3">0/3</td>
 <td class="none" title="json 3">0/3</td>
+<td class="none" title="falsche_auswahl 3">0/3</td>
+<td class="none" title="falsche_auswahl 3">0/3</td>
 </tr>
 </tbody></table></div></details>
 <details><summary>Die 18 Aufgaben im Profil analyse · Treffer je drei Runden</summary><div class="scroll"><table><thead><tr><th>Fall</th>
@@ -328,5 +374,7 @@
 <tr><td>Dory 2.0 Deep · 4 Schleifen</td><td>32.768</td><td>3.479</td><td>4.102</td><td>25.664</td><td>1.567</td><td>0</td><td>0</td></tr>
 <tr><td>Qwen4 35B-A3B Compact v3</td><td>32.768</td><td>20.479</td><td>4.296</td><td>9.948</td><td>1.349</td><td>0</td><td>0</td></tr>
 <tr><td>Bienenelfe 1.1 75B</td><td>32.768</td><td>20.621</td><td>4.186</td><td>10.229</td><td>1.349</td><td>0</td><td>0</td></tr>
+<tr><td>Granite 4.2 3B Q6_K</td><td>32.768</td><td>6.346</td><td>4.286</td><td>24.385</td><td>1.383</td><td>0</td><td>0</td></tr>
+<tr><td>Nemotron 3.5 Bolt E2B Q4_K_M</td><td>32.768</td><td>6.578</td><td>4.286</td><td>24.917</td><td>1.383</td><td>0</td><td>0</td></tr>
 </tbody></table></div><p class="hint">Speicher in MiB während der Wertung, beim Hub für den gesamten Ablauf mit Vorbereitung und Probe. RAM ist der beobachtete Höchstwert des Dienstes einschließlich Dateicache, auch von vorigen Aufrufen. Die GPU-Angabe bei Qwen4 64K gilt für die gesamte Karte. Der CPU-Chat lief bei geladenem Strata. Die Zeitwerte sind keine Messungen der Sprachausgabe.</p></details>
 <section><h2>Geltungsbereich</h2><p>Synthetische Kurztexte. Dieser Vergleich misst keine Werkzeugausführung, Langkontextqualität oder Audio- und Bildverarbeitung. GPT-OSS 20B überschritt das Zeitbudget der ersten Anfrage. Die separate Ollama-Probe blieb unvollständig.</p><p><a href="auswertung.md">Ausführlicher Bericht</a> · <a href="ergebnisse.csv">Wertung als CSV</a> · <a href="einzelfaelle.csv">Einzelfälle</a> · <a href="pruefsummen.sha256">Prüfsummen</a></p></section><footer>Lokale Messung · Keine Rechteänderung oder automatische Modellumschaltung · Angaben ohne Gesprächsinhalte</footer></body></html>
