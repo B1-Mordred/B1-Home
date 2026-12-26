@@ -245,9 +245,9 @@ class Flow(unittest.IsolatedAsyncioTestCase):
         proc=Mock()
         proc.poll.return_value=None
         with patch.object(gpu_idle,"STOP",False),patch.object(gpu_idle.signal,"signal"),\
-              patch.object(gpu_idle,"gpu",return_value={}),patch.object(gpu_idle,"battery",return_value=False),\
+              patch.object(gpu_idle,"gpu",return_value={"free":6011}),patch.object(gpu_idle,"battery",return_value=False),\
               patch.object(gpu_idle.time,"sleep"),patch.object(gpu_idle.time,"monotonic",side_effect=[1,1000,1001]),\
-              patch.object(gpu_idle,"publish",side_effect=record),patch.object(gpu_idle,"requested",side_effect=[False,False,False,True]),\
+              patch.object(gpu_idle,"publish",side_effect=record),patch.object(gpu_idle,"requested",side_effect=[False,False,False,True,True]),\
               patch.object(gpu_idle.subprocess,"Popen",return_value=proc) as start,\
               patch.object(gpu_idle.subprocess,"run",return_value=SimpleNamespace(returncode=0)):
             gpu_idle.supervise()

@@ -234,7 +234,11 @@ class Front:
             self.cache = time.monotonic() + 4, {
                 "fast": self.fast in ids, "quality": self.agent in ids, "hermes": agent,
                 "search": search, "webEnabled": self.research_enabled, "voice": voice, "remote": self.remote, "chatAlias": self.fast, "agentAlias": self.agent}
-        return {**self.cache[1], "progress": progress(self.step)}
+        data = {**self.cache[1], "progress": progress(self.step)}
+        if not self.remote and resources.gpu().get("mode") == "waiting":
+            # A previously cached engine list must not advertise a blocked wake-up.
+            data.update(quality=False, gpuWaiting=True)
+        return data
 
     async def status(self, req):
         data=await self.state()
@@ -603,6 +607,8 @@ class Front:
                     "max_tokens": 360, "chat_template_kwargs": {"enable_thinking": False}}
         else:
             state = await self.state()
+            if state.get("gpuWaiting"):
+                return fail(503, "Analyse wartet auf die GPU. Bitte später erneut versuchen.")
             if not state["hermes"] or not state["quality"]:
                 return fail(503, "Analyse derzeit nicht bereit. Kurzchat bleibt verfügbar.")
             system = ("Du bist JARVIS. Antworte präzise auf Deutsch. Nutze ausschließlich die "

@@ -12,6 +12,8 @@ STATE=Path("/meter/gpu.json")
 REQUEST=Path("/demand/analysis")
 HEALTH="/opt/strata/healthcheck.sh"
 START=["/opt/strata/entrypoint.sh","run"]
+# 4.5 GiB for B1's Qwen4 64K profile, before the configured driver/display reserve.
+MODEL_MIB=4608
 STOP=False
 
 
@@ -23,12 +25,22 @@ def publish(mode,metrics):
 
 def gpu():
     try:
-        text=subprocess.check_output(["nvidia-smi","--query-gpu=memory.used,memory.total,utilization.gpu",
+        text=subprocess.check_output(["nvidia-smi","--query-gpu=memory.used,memory.total,memory.free,utilization.gpu",
               "--format=csv,noheader,nounits","--id=0"],text=True,timeout=3)
-        used,total,busy=map(int,text.strip().split(","))
-        return dict(used=used,total=total,busy=busy)
+        used,total,free,busy=map(int,text.strip().split(","))
+        if not (0<=used<=total and 0<=free<=total and total>0 and 0<=busy<=100):
+            return {}
+        return dict(used=used,total=total,free=min(free,total-used),busy=busy)
     except (ValueError,subprocess.SubprocessError,OSError):
         return {}
+
+
+def required_mib():
+    # stack.yaml passes the existing B1_VRAM_RESERVE as a single Strata setting.
+    key,_,value=os.getenv("STRATA_SET","vram-reserve-mib=1024").partition("=")
+    if key!="vram-reserve-mib" or not value.isascii() or not value.isdecimal():
+        raise ValueError("Invalid VRAM reserve")
+    return MODEL_MIB+int(value)
 
 
 def battery():
@@ -51,9 +63,9 @@ def requested():
 def check():
     try:
         data=json.loads(STATE.read_text())
-        if data.get("mode")=="idle" and 0<=time.time()-data["at"]<25:
-            return 0
-    except (ValueError,OSError,KeyError):
+        if data["mode"] in ("idle","waiting") and 0<=time.time()-data["at"]<25:
+            return 0 if data["mode"]=="idle" else 1
+    except (ValueError,TypeError,OSError,KeyError):
         pass
     return subprocess.call([HEALTH])
 
@@ -84,13 +96,22 @@ def wants_vision():
         return False
 
 
+def wait_for_gpu(mutex,metrics):
+    if mutex:
+        fcntl.flock(mutex,fcntl.LOCK_UN)
+    publish("waiting",metrics)
+    time.sleep(5)
+
+
 def supervise():
     signal.signal(signal.SIGTERM,stop)
     signal.signal(signal.SIGINT,stop)
     idle=int(os.getenv("B1_GPU_IDLE_SECONDS","900"))
     if idle and not 120<=idle<=86400:
         raise ValueError()
-    mode="loading"
+    minimum=required_mib()
+    initial=True
+    mode="idle"
     mutex=LOCK.open("rb") if LOCK.is_file() else None
     proc=None
     last=next_probe=0
@@ -98,29 +119,55 @@ def supervise():
     try:
         while not STOP:
             now=time.monotonic()
-            if now>=next_probe:
-                metrics=gpu()
-                next_probe=now+8
             active=requested()
-            if proc is None and (mode=="loading" or active):
+            if proc is None and (initial or active):
                 if mutex:
                     try:
                         fcntl.flock(mutex,fcntl.LOCK_EX|fcntl.LOCK_NB)
                     except BlockingIOError:
-                        publish("idle",metrics)
+                        publish("waiting",{})
                         time.sleep(1)
                         continue
+                # The vision lock is local to B1-Home. External workloads can
+                # appear between two samples, so never reuse a cached reading.
+                metrics=gpu()
+                next_probe=now+8
+                if STOP:
+                    break
+                if not initial and not requested():
+                    # The demand can expire while the driver is answering.
+                    if mutex:
+                        fcntl.flock(mutex,fcntl.LOCK_UN)
+                    publish("idle",metrics)
+                    time.sleep(2)
+                    continue
+                if metrics.get("free",0)<minimum:
+                    wait_for_gpu(mutex,metrics)
+                    continue
                 mode="loading"
                 publish(mode,metrics)
                 proc=subprocess.Popen(START)
                 last=now
+            elif now>=next_probe:
+                metrics=gpu()
+                next_probe=now+8
             if proc is not None:
                 if proc.poll() is not None:
+                    # Code 6 is a generic launch failure. Only defer a failed
+                    # load if a new measurement independently shows contention.
+                    if mode=="loading" and proc.returncode==6:
+                        metrics=gpu()
+                        if metrics and metrics["free"]<minimum:
+                            proc=None
+                            mode="idle"
+                            wait_for_gpu(mutex,metrics)
+                            continue
                     return proc.returncode or 1
                 if mode=="loading":
                     try:
                         if subprocess.run([HEALTH],timeout=7).returncode==0:
                             mode="ready"
+                            initial=False
                             last=now
                     except subprocess.TimeoutExpired:
                         pass

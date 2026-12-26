@@ -1,4 +1,5 @@
 """Network tests run against ephemeral loopback doubles. No hardware needed."""
+import asyncio
 import io
 import json
 import hashlib
@@ -6,7 +7,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import AsyncMock, Mock, patch
 
 from aiohttp import web, CookieJar
 from aiohttp.test_utils import TestClient, TestServer
@@ -221,6 +222,76 @@ class Integration(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.up.requests)
         await (await self.post("chat",prompt="Hallo")).read()
         self.assertEqual(self.up.requests[0][0],"fast")
+
+    async def test_gpu_wait_expires_without_affecting_fast_or_remote(self):
+        await self.login()
+        self.assertTrue((await self.front.state())["quality"])
+        with patch.object(router.resources,"gpu",return_value={"mode":"waiting"}):
+            status=await (await self.client.get("/api/status")).json()
+            self.assertTrue(status["gpuWaiting"])
+            self.assertFalse(status["quality"])
+            response=await self.post("chat",prompt="/analyse Test")
+            self.assertEqual(response.status,503)
+            self.assertIn("wartet auf die GPU",(await response.json())["error"]["message"])
+            self.assertFalse(self.up.requests)
+            await (await self.post("chat",prompt="Hallo")).read()
+            self.assertEqual([x[0] for x in self.up.requests],["fast"])
+            with patch.object(self.front,"remote",True):
+                self.assertNotIn("gpuWaiting",await self.front.state())
+        self.assertTrue((await self.front.state())["quality"])
+
+    async def test_local_router_waits_for_gpu_then_releases_demand(self):
+        self.up.ready=False
+        payload={"model":"chat-quality","messages":[{"role":"user","content":"Test"}]}
+        demand=Path(self.temp.name,"demand")
+        with patch.object(router.resources,"DEMAND",demand), \
+             patch.object(router.resources,"gpu",return_value={"mode":"waiting"}):
+            discover=self.model.available
+            async def ready_after_first_probe(light):
+                result=await discover(light)
+                self.assertTrue(demand.exists())
+                self.assertTrue(self.model.slot.locked())
+                self.up.ready=True
+                return result
+            with patch.object(self.model,"available",ready_after_first_probe):
+                response=await self.agent.post("/v1/chat/completions",json=payload)
+            self.assertEqual(response.status,200)
+            self.assertEqual([x[0] for x in self.up.requests],["strata"])
+            self.assertFalse(self.model.slot.locked())
+            self.up.ready=False
+            self.model.timeout=0
+            response=await self.agent.post("/v1/chat/completions",json=payload)
+            self.assertEqual(response.status,503)
+            self.assertIn("GPU",(await response.json())["error"]["message"])
+            self.assertFalse(self.model.slot.locked())
+            self.assertEqual(len(self.up.requests),1)
+
+    async def test_cancel_gpu_wait_stops_lease_and_releases_slot(self):
+        started=asyncio.Event()
+        stopped=asyncio.Event()
+        async def lease():
+            try:
+                started.set()
+                await asyncio.Event().wait()
+            finally:
+                stopped.set()
+        request=Mock(headers=auth(secret("router-agent")))
+        request.json=AsyncMock(return_value={"model":"chat-quality","messages":[{"role":"user","content":"Test"}]})
+        with patch.object(router.resources,"DEMAND",Path(self.temp.name,"demand")), \
+             patch.object(router.resources,"lease",lease), \
+             patch.object(router.resources,"gpu",return_value={"mode":"waiting"}), \
+             patch.object(self.model,"available",AsyncMock(return_value=None)):
+            task=asyncio.create_task(self.model.chat(request))
+            try:
+                await asyncio.wait_for(started.wait(),2)
+                self.assertTrue(self.model.slot.locked())
+            finally:
+                task.cancel()
+                with self.assertRaises(asyncio.CancelledError):
+                    await task
+            self.assertTrue(stopped.is_set())
+            self.assertFalse(self.model.slot.locked())
+            self.assertFalse(self.up.requests)
 
     async def test_router_tool_contract_and_limits(self):
         payload={"model":"chat-quality","messages":[{"role":"user","content":"status"}],

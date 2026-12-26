@@ -10,6 +10,26 @@ from test_integration import Upstream,secret
 from app import router,web as ui,entry,voice,vision,visioncheck,pixels
 import base64
 
+async def check_gpu_wait(browser, url):
+    page=await browser.new_page(viewport={"width":390,"height":840})
+    page.set_default_timeout(7000)
+    try:
+        with patch.object(ui.resources,"gpu",return_value={"mode":"waiting"}):
+            await page.goto(url)
+            await page.fill("#code",secret("login"))
+            await page.click("#login button")
+            await page.click("#prefs")
+            await page.wait_for_selector('#engine:has-text("Wartet auf GPU")')
+            assert await page.locator("#quality.live").count()==0
+            assert await page.locator("#fast.live").count()==1
+            assert await page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        await page.reload()
+        await page.wait_for_selector("#quality.live",state="attached")
+        assert await page.text_content("#engine")=="Qwen4 · Strata"
+    finally:
+        await page.close()
+
+
 async def check_note_logout(browser, url):
     from datetime import datetime, timezone
 
@@ -292,6 +312,7 @@ async def main():
                             await page.click('#prefs')
                             await page.click('#logout')
                             await page.wait_for_selector('#login')
+                            await check_gpu_wait(browser, page.url)
                             await check_note_logout(browser, page.url)
                             await check_late_note_preview(page)
                             print("browser checks",errors)

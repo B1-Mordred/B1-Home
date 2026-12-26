@@ -337,7 +337,8 @@
     const l=s.load,g=l.gpu;
     $("pressure").textContent=["Priorität · "+l.priority,"CPU · "+(l.cpu==null?"offen":l.cpu+" %"),
       "RAM verfügbar · "+(l.free==null?"offen":l.free+" MiB"),
-      "GPU · "+(g.mode||"keine Messung")+(g.total?" · "+g.used+" / "+g.total+" MiB · "+g.busy+" %":""),
+      "GPU · "+(g.mode==="waiting"?"Analyse wartet auf GPU":g.mode||"keine Messung")+
+        (g.total?" · "+g.used+" / "+g.total+" MiB · "+g.busy+" %":""),
       "Akku · "+(l.battery==null?"keine Daten":l.battery?"Entladung":"Netzbetrieb"),
       "Verlaufsbudget · "+l.fast+" / "+l.analysis+" Byte","Konfiguration · "+s.config].join("\n");
     for(const b of s.benchmarks){

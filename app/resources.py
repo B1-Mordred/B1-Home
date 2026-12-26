@@ -19,7 +19,7 @@ def gpu():
         if METER.stat().st_size>512:
             return {}
         d=json.loads(METER.read_text())
-        if (d["mode"] in ("ready","idle","loading","draining","stopped") and 0<=time.time()-d["at"]<25):
+        if (d["mode"] in ("ready","idle","waiting","loading","draining","stopped") and 0<=time.time()-d["at"]<25):
             return {k:v for k,v in d.items() if k=="mode" or k in ("used","total","busy") and type(v) is int}
     except (ValueError,TypeError,KeyError,OSError,RecursionError):
         pass

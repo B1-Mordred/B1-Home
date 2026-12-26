@@ -226,12 +226,14 @@ class Router:
                 resources.DEMAND.touch()
                 lease=asyncio.create_task(resources.lease())
             result = await self.available(light)
-            if lease and not result and resources.gpu().get("mode") in ("idle","draining","loading"):
+            if lease and not result and resources.gpu().get("mode") in ("idle","draining","loading","waiting"):
                 deadline=time.monotonic()+min(175,self.timeout*.6)
                 while not result and time.monotonic()<deadline:
                     await asyncio.sleep(2)
                     result=await self.available(False)
             if not result:
+                if lease and resources.gpu().get("mode")=="waiting":
+                    return fail(503, "Analyse wartet auf die GPU. Bitte später erneut versuchen.")
                 return fail(503, "Angefordertes Modell nicht bereit.")
             url, token, model, _ = result
             last = payload["messages"][-1]

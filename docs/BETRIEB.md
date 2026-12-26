@@ -19,6 +19,38 @@ vergleichen und bei Abweichung die Abnahme offenlassen. Nach einem regulären
 Systemstart die lokale Analyse und die Dienstgesundheit erneut prüfen. Manuell
 angehaltene Dienste bleiben angehalten.
 
+### Wenn die Analyse auf die GPU wartet
+
+Unter **Einstellungen → System → Analyse** zeigt JARVIS bei blockiertem
+Start **Wartet auf GPU**. Der CPU-Kurzchat bleibt verfügbar. Die lokale
+Analyse startet von selbst, sobald die Prüfung erfolgreich ist. Eine
+abgewiesene Frage musst du erneut stellen. Ein bereits im Router wartender
+Auftrag hat eine begrenzte Wartezeit. Nach einem Abbruch läuft die
+Bedarfsmeldung innerhalb von 20 Sekunden aus. Der erste Start der Installation
+prüft auch ohne Auftrag weiter.
+
+Vor jedem Laden und Wiederaufwecken prüft Strata unter der Sperre des
+Bilddiensts den aktuell nutzbaren Grafikspeicher der ersten GPU.
+Für das 64K-Profil auf B1 veranschlagt die Startsteuerung 4.608 MiB
+zuzüglich der vorhandenen Reserve aus `B1_VRAM_RESERVE`. Mit der
+Standardreserve von 1.024 MiB müssen mindestens 5.632 MiB frei sein.
+Das ist ein Richtwert für dieses Profil. Treiber und Laufzeit können den
+tatsächlichen Verbrauch beeinflussen.
+
+Bei fehlender Messung oder zu wenig Speicher gibt die Steuerung die Sperre
+frei und misst nach fünf Sekunden erneut. Währenddessen bleibt die Analyse
+in der Bereitschaftsprüfung offen. Wenn der Bilddienst die Sperre hält,
+wird sie nach einer Sekunde erneut angefragt. Ein Ladefehler mit Exitcode 6
+führt nur dann zum Warten, wenn eine neue Messung zu wenig freien Speicher
+bestätigt. Andere Startfehler bleiben sichtbar.
+
+Die Sperre koordiniert B1-Home und seinen lokalen Bilddienst. Ein
+unabhängiger Scheduler kann nach der Messung selbst GPU-Speicher belegen.
+Plane große Aufgaben auf derselben GPU deshalb nacheinander. Prüfe bei
+anhaltendem Warten die Belegung, die Verfügbarkeit des GPU-Sensors und die
+eingestellte Reserve. B1-Home beendet keine fremden Prozesse und überträgt
+keinen Auftrag an andere Rechner.
+
 ### Dienste
 
 Die Weboberfläche und der optionale ALSA-Dienst nutzen dieselbe Sitzungs- und Sprachlogik. Der Terminaldialog über `./b1 chat` spricht direkt mit dem CPU-Dienst und bleibt selbst während der Einrichtung verfügbar.

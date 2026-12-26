@@ -333,7 +333,8 @@ window.partnerUI=({panel,sendAction,confirmAction,action,bind,options,block,relo
   }
   function metrics(h){
     const dest=$("labHealth"),l=h.load;
-    block(dest,"Last und Kapazität","CPU "+(l.cpu??"–")+" % · RAM frei "+(l.free??"–")+" MiB · GPU "+(l.gpu?.mode||"–")+" · "+l.priority);
+    const gpuMode=l.gpu?.mode==="waiting"?"wartet auf Freigabe":l.gpu?.mode||"–";
+    block(dest,"Last und Kapazität","CPU "+(l.cpu??"–")+" % · RAM frei "+(l.free??"–")+" MiB · GPU "+gpuMode+" · "+l.priority);
     block(dest,"Lokale Dienste",Object.entries(h.services).map(([k,v])=>k+" "+(v?"bereit":"aus")).join(" · ")||"Keine aktuelle Messung");
     block(dest,"Projekt",h.runs+" Läufe · "+h.actions+" Aktionen · "+h.positive+" von "+h.votes+" Rückmeldungen positiv");
     dest.append(element("h2","Median seit Start · bis zu 80 Messungen je Aufgabe"));
