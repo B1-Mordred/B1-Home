@@ -359,6 +359,22 @@ class Verified(v8.base.Rig, unittest.IsolatedAsyncioTestCase):
         self.assertEqual(clips[0],clips[1])
         self.assertFalse(self.h.timers or self.h.pending)
 
+    async def test_ambiguous_short_calendar_followup_requests_a_whole_question(self):
+        await self.enable(["research","autoWeb","context","calendar","scene"])
+        await self.talk("Was steht bei mir heute an?")
+        headers = {**self.origin, "X-B1-Voice":self.h.serial, "X-B1-Follow":self.token(), "X-B1-Input":"a"*64}
+        # A local Whisper run decoded a synthesized "Und morgen?" as this greeting.
+        self.text = "Guten Morgen!"
+        with patch("app.webreports.report",AsyncMock()) as fetch, patch("app.speakers.rooms.respond") as rooms:
+            response = await self.client.post("/api/voice-command", headers=headers, data=v8.voice.clip(16, seed=2))
+            result = await response.json()
+            self.assertEqual(result["answer"], "")
+            self.assertIn("Rückfrage", result["retry"])
+            self.assertNotIn("Stimmprüfung", result["retry"])
+            self.assertFalse(rooms.called or self.up.requests or fetch.called or self.token())
+            self.number += 1
+            self.assertIn("Kein Termin", await self.talk("Was steht bei mir morgen an?"))
+
 
     async def test_unanswered_local_question_searches_once_only_with_an_independent_public_term(self):
         await self.enable(["research","autoWeb","context","files"])

@@ -38,6 +38,10 @@ class Incomplete(dialogue.NoFinalAnswer):
     """Local generation ran out of text. A rejected payload never enters this path."""
 
 
+class UnclearFollowUp(ShortSpeech):
+    """The short proof matched but the words do not identify a permitted follow-up."""
+
+
 @dataclass(frozen=True)
 class Intent:
     name: str
@@ -371,7 +375,7 @@ async def dispatch(hub, ctx, text):
             or (ctx.previous == intent.name == "web" and intent.value and not intent.arg)
             or (intent.name == "info" and phrase in {"wie spät ist es", "status", "wie viel uhr ist es"})
         ):
-            raise ShortSpeech()
+            raise UnclearFollowUp()
     if (
         intent.name == "scene"
         and intent.arg == "morning"
@@ -493,7 +497,7 @@ async def dispatch(hub, ctx, text):
         if meaning in semantic.STYLE:
             style += " " + semantic.STYLE[meaning]
         if short and not history:
-            raise ShortSpeech()
+            raise UnclearFollowUp()
         if history and ctx.previous == "dialog" and normal(text) in dialog.REPEAT | {"langsamer", "schneller"}:
             ctx.edit = "repeat"
             return history[-1]["content"]

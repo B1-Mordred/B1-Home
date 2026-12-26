@@ -760,6 +760,8 @@ class Speakers:
                 # Deduplication, grammar and permissions still see the exact request.
                 text = LEAD_IN.sub("", text, count=1).strip()
             if not text:
+                if ctx.short and person:
+                    raise commands.UnclearFollowUp()
                 return ""
             # Independent of the microphone, timestamp, gain, punctuation or selected profile.
             key = hash(profiles.normal(text))
@@ -837,6 +839,9 @@ class Speakers:
         except NoFinalAnswer:
             outcome = "empty"
             raise
+        except commands.UnclearFollowUp:
+            outcome = "transcript"
+            raise
         except ShortSpeech:
             outcome = "short"
             raise
@@ -885,6 +890,10 @@ class Speakers:
             return web.json_response({"answer": answer,**ui})
         except NoFinalAnswer:
             return web.json_response({"answer": "", "retry": "Keine vollständige Antwort erhalten. Bitte erneut fragen."})
+        except commands.UnclearFollowUp:
+            if sid == "device":
+                return fail(403, "Rückfrage unklar.")
+            return web.json_response({"answer":"", "retry":"Die kurze Rückfrage war nicht eindeutig. Bitte stelle die vollständige Frage erneut."})
         except ShortSpeech:
             if sid == "device":
                 return fail(403, "Stimmprüfung nicht möglich.")
