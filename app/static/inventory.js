@@ -324,3 +324,134 @@ window.inventoryUI=({panel,sendAction,confirmAction,action,bind,options,block,re
   on("Unlink",()=>save("unlink",{model:data.model,node:get("Node")}));
   return {reset,enter};
 };
+
+// Only render the server's scoped project projection. Never persist cards on this device.
+window.assistanceUI=({panel,sendAction,confirmAction,action,block})=>{
+  const root=$("assistance"), call=(verb,value={})=>sendAction("assistance",{verb,value});
+  let generation=0;
+  const reset=()=>{generation++;root.replaceChildren();};
+  const alive=mark=>mark===generation&&panel.open&&panel.dataset.section==="assistance";
+  async function save(verb,value,section){
+    const mark=generation,preview=await call(verb,value);
+    if(!alive(mark))return;
+    let ok,code;
+    $("stepUp").hidden=false;$("extraCode").value="";
+    try{ok=await confirmAction(preview.preview);code=$("extraCode").value;}
+    finally{$("stepUp").hidden=true;$("extraCode").value="";}
+    if(!alive(mark))return;
+    if(!ok){await sendAction("discard");return "Verworfen.";}
+    const r=await sendAction("confirm",{token:preview.token,code});
+    if(alive(mark))await enter(section);
+    return r.text;
+  }
+  function group(name,opened){
+    const g=element("details");
+    g.append(element("summary",name));g.open=opened===name;root.append(g);return g;
+  }
+  function field(g,label,choices=null,initial=""){
+    const f=element(choices?"select":"input"),wrap=element("label",label);
+    if(choices)for(const [v,t] of choices)f.append(new Option(t,v));
+    if(typeof initial==="number"){f.type="number";f.min=1;}
+    if(initial!=="")f.value=initial;
+    wrap.append(f);g.append(wrap);
+    return ()=>f.type==="number"?f.valueAsNumber:f.value.trim();
+  }
+  const date=t=>new Date(t*1000).toLocaleDateString("de-DE");
+  const sentence=r=>[r.subject,r.relation,r.target].join(" ");
+  async function enter(opened="Arbeitsplan"){
+    reset();
+    const mark=generation;
+    root.append(element("p","Projektassistenz wird geladen …"));
+    try{
+      const data=await call("view");
+      if(!alive(mark))return;
+      root.replaceChildren();
+      const remove=(card,r,section)=>{if(data.level>=2)card.append(action("Löschen",()=>save("delete",{id:r.id},section)));};
+      const work="Arbeitsplan",net="Wissensnetz",sources="Datenblätter und Änderungen",lab="Leseregeln";
+      const plan=group(work,opened);
+      plan.append(element("p","In dieser Reihenfolge werden die Schritte mit freien Kalenderzeiten, der Stückliste und dem Inventar abgeglichen. Frage „Kann ich am kommenden Wochenende mein Projekt fertigstellen?“"));
+      for(const r of data.steps){
+        const tool=data.items.find(i=>i.id===r.item);
+        const card=block(plan,r.name,(r.done?"Erledigt · ":"Offen · ")+r.minutes+" Min."+(r.item?" · "+(tool?.name||"Werkzeug prüfen"):""));
+        if(data.level>=2)card.append(action(r.done?"Wieder öffnen":"Erledigt",()=>save("finish",{id:r.id},work)));
+        remove(card,r,work);
+      }
+      if(data.level>=2){
+        const name=field(plan,"Arbeitsschritt"),mins=field(plan,"Aufwand in Minuten",null,30);
+        const tool=field(plan,"Werkzeug",[[0,"Keines"],...data.items.filter(r=>r.asset).map(r=>[r.id,r.name])]);
+        plan.append(action("Schritt ergänzen",()=>save("step",{name:name(),minutes:mins(),item:+tool()},work)));
+      }
+      const graph=group(net,opened),term=field(graph,"Begriff im Projekt"),hits=element("div");
+      const render=rows=>{
+        hits.replaceChildren();
+        for(const r of rows)block(hits,sentence(r),[r.origin,r.trust,r.source,r.stamp?date(r.stamp):"",r.expires?"bis "+date(r.expires):""].filter(Boolean).join(" · "));
+        if(!rows.length)hits.append(element("p","Keine passenden Beziehungen."));
+      };
+      graph.append(action("Verbindungen anzeigen",async()=>{
+        const result=await call("view",{term:term()});if(alive(mark))render(result.edges);
+      }),hits);render(data.edges.slice(0,8));
+      const docs=data.docs.map(r=>[r.id,r.name]);
+      if(data.level>=2){
+        const subject=field(graph,"Begriff"),relation=field(graph,"Beziehung",data.relations.map(v=>[v,v])),target=field(graph,"Ziel");
+        const origin=field(graph,"Herkunft"),source=field(graph,"Beleg",[[0,"Manuell"],...docs]),days=field(graph,"Gültigkeit in Tagen",null,90);
+        graph.append(action("Beziehung bestätigen",()=>save("link",{subject:subject(),relation:relation(),target:target(),origin:origin(),days:days(),document:+source()},net)));
+      }
+      for(const r of data.links)remove(block(graph,sentence(r),r.origin+" · "+(r.stale?"Beleg geändert, bitte prüfen":"bis "+date(r.expires))),r,net);
+      const review=group(sources,opened);
+      if(!docs.length)review.append(element("p","Zuerst lokale Dokumente unter Quellen freigeben und einlesen."));
+      else{
+        const doc=field(review,"Projektdatei",docs),info=element("div");
+        if(data.items.length){
+          const item=field(review,"Zugeordneter Artikel",data.items.map(r=>[r.id,r.name]));
+          review.append(action("Datenblatt vergleichen",async()=>{
+            const result=await call("inspect",{item:+item(),document:+doc()});if(!alive(mark))return;
+            info.replaceChildren();block(info,result.source+" · "+result.item,[result.note,...result.values].join(" · "));
+          }),info);
+        }
+        if(data.level>=4)review.append(action("Stand 30 Tage beobachten",()=>save("watch",{document:+doc()},sources)));
+      }
+      for(const r of data.watches)remove(block(review,r.name,r.status+(r.monitoring?" · aktiv":" · beendet")),r,sources);
+      const rules=group(lab,opened),test=element("div");
+      async function trial(args){
+        test.replaceChildren();
+        const r=await call("trial",args);if(!alive(mark))return;
+        block(test,r.target+" · "+r.passed+" Tests bestanden",r.forms.join(" · "));
+        test.append(action("Geprüfte Regel aktivieren",()=>save("skill",{},lab)));
+      }
+      if(data.learning){
+        const phrase=field(rules,"Eigene Formulierung"),target=field(rules,"Leseziel",Object.entries(data.targets));
+        for(const v of data.suggestions||[]){
+          block(rules,v.count+" unklare Zuordnungen · "+data.targets[v.target],v.phrase)
+            .append(action("Vorschlag testen",()=>trial({phrase:v.phrase,target:v.target})));
+        }
+        rules.append(action("Isoliert testen",()=>trial({phrase:phrase(),target:target()})),test);
+      }else rules.append(element("p","Lernen erfordert lokale Freigaben für Projekt, Planung, Gedächtnis und Übung ab Stufe 3."));
+      for(const r of data.skills.slice().reverse()){
+        const card=block(rules,r.phrase+" → "+data.targets[r.target],"Version "+r.id+(r.active?" · aktiv":" · inaktiv"));
+        if(data.learning)card.append(action("Version erneut testen",()=>trial({id:r.id})));
+        remove(card,r,lab);
+      }
+      if(data.stations?.length){
+        const rooms="Raumausgabe",g=group(rooms,opened);
+        const station=field(g,"Zielterminal",data.stations.map(v=>[v.name,v.room+" · "+v.name+(v.shared?" · gemeinsam":"")]));
+        g.append(action("Gemeinsam genutzt",()=>save("shared",{name:station(),value:true},rooms)),
+          action("Einzelnutzung",()=>save("shared",{name:station(),value:false},rooms)));
+        g.append(element("p","Im gemeinsamen Modus werden Kalender, Aufgaben und Projektquellen nur an den privaten Empfang gesendet. Unter Stimmprofile mit Code aktivieren und abrufen."));
+        if(data.level>=4){
+          const message=field(g,"Hinweis",data.messages.map(v=>[v,v]));
+          g.append(action("Hinweis senden",()=>save("notify",{name:station(),value:message()},rooms)));
+        }
+        if(data.models.length){
+          const model=field(g,"Verknüpfte Baugruppe",data.models.map(v=>[v,v]));
+          g.append(action("Draufsicht freigeben",()=>save("projection",{name:station(),value:model()},rooms)));
+        }
+      }
+      const tools=group("Werkzeuge im Projekt",opened);
+      tools.append(element("p","Projektgrenzen gelten zusätzlich zu den persönlichen Rechten. Frage „Prüfe meine Werkzeuge“ nach deinem Sprachprofil."));
+      const load=data.resources;
+      block(tools,"B1 · "+load.priority,["CPU "+(load.cpu??"–")+" %","GPU "+(load.gpu??"–")+" %",(load.free??"–")+" MiB frei"].join(" · "));
+      for(const r of data.catalogue)block(tools,r.tool,"Stufe "+r.level+" · "+r.status);
+    }catch{if(alive(mark))root.replaceChildren(element("p","Bitte Projektassistenz und Gedächtnis unter Autonomie prüfen und neu laden."));}
+  }
+  return {enter,reset};
+};

@@ -64,10 +64,21 @@ def normalized(text):
     return " ".join(re.findall(r"[^\W_]+", unicodedata.normalize("NFKC", text).casefold()))
 
 
+EXPRESSION = {
+    "humor": {"light":"", "dry":"Bei Humor bleib trocken und knapp.", "gentle":"Nutze nur freundlichen Wortwitz ohne Spott."},
+    "initiative": {"normal":"", "quiet":"Lass ungebetene Vorschläge weg.", "suggest":"Biete bei Bedarf einen nächsten Schritt an."},
+    "curiosity": {"normal":"", "low":"Frage nur zur notwendigen Klärung nach.", "high":"Frage bei offenem Ziel nach dem wichtigsten Detail."},
+    "directness": {"normal":"", "direct":"Beginne mit dem Ergebnis.", "tactful":"Formuliere taktvoll und respektvoll."},
+    "pause": {"normal":0,"short":-30,"long":45},
+    "room": {"normal":0,"night":20,"adaptive":25},
+}
+STYLE_DEFAULTS={key:next(iter(values)) for key,values in EXPRESSION.items()}
+
+
 def defaults():
     base = dict(name="Natürlich", soul="Aufmerksam, gelassen und neugierig. Duze mich.",
                 tone="natural", length="normal", wit=15, voice=DEFAULT_VOICE, speaker=0,
-                speed=100, variation=55, volume=95, cues=list(DEFAULT_CUES))
+                speed=100, variation=55, volume=95, cues=list(DEFAULT_CUES), **STYLE_DEFAULTS)
     return dict(wake=DEFAULT_WAKE, active=0, profiles=[
         base, dict(base, name="Sachlich", cues=["Ja?", "Bereit."], tone="direct", soul="Ruhig und präzise.", wit=0,
                    length="brief", variation=30),
@@ -136,9 +147,29 @@ def delivery(settings, question, answer, *, habits=()):
             data["pause_ms"] = max(155, data["pause_ms"])
         if "deutliche pausen" in habits:
             data["pause_ms"] = min(240,data["pause_ms"]+60)
+    profile=settings["profiles"][settings["active"]]
+    if not SERIOUS.search(question+" "+answer):
+        data["pause_ms"]=min(240,max(0,data["pause_ms"]+EXPRESSION["pause"][profile.get("pause","normal")]))
     data["speed"] = min(120, max(80, data["speed"] + pace))
     data["variation"] = min(100, max(0, data["variation"] + variation))
     return validate_sound(data)
+
+
+def room_headers(settings,headers,noise,hour=None):
+    """Only reduce existing playback volume. Ambient level never affects access."""
+    from datetime import datetime
+    from .personal import ZONE
+    mode=settings["profiles"][settings["active"]].get("room","normal")
+    if mode=="normal":
+        return headers
+    if hour is None:
+        hour=datetime.now(ZONE).hour
+    reduction=EXPRESSION["room"][mode] if hour<7 or hour>=22 else 0
+    if mode=="adaptive" and noise<120:
+        reduction=max(12,reduction)
+    data=validate_sound(json.loads(headers[HEADER])) if HEADER in headers else sound(settings)
+    data["volume"]=max(35,data["volume"]-reduction)
+    return {**headers,HEADER:json.dumps(validate_sound(data))}
 
 
 def validate(data):
@@ -153,6 +184,10 @@ def validate(data):
         if isinstance(row, dict) and "cues" not in row:
             # Profiles saved before spoken acknowledgements keep their voice and style.
             row["cues"] = list(DEFAULT_CUES)
+        if isinstance(row,dict):
+            for key,default in STYLE_DEFAULTS.items():
+                if row.setdefault(key,default) not in EXPRESSION[key]:
+                    raise ValueError()
         if not isinstance(row, dict) or row.keys() != defaults()["profiles"][0].keys():
             raise ValueError()
         if not isinstance(row["cues"], list) or len(row["cues"]) > 16:
@@ -207,12 +242,12 @@ class Character:
             return "Sie sind JARVIS. Antworten Sie in ein bis drei kurzen Sätzen auf Deutsch in der höflichen Sie-Form."
         return "Du bist JARVIS. Antworte auf Deutsch in ein bis drei kurzen Sätzen."
 
-    def style(self, text, history=(), *, expressive=False, sober=False, dry=False):
+    def style(self, text, history=(), *, expressive=False, sober=False, dry=False, address_rule=""):
         """Only for free-form local chat, never for a tool, review, web result or fixed response."""
         profile = self.data["profiles"][self.data["active"]]
         history = tuple(history)
         rules = traits(profile["soul"])
-        address = [v for k,v in rules if k.endswith("-Ansprache")]
+        address = [address_rule] if address_rule else [v for k,v in rules if k.endswith("-Ansprache")]
         if sober or SERIOUS.search(text) or any(SERIOUS.search(s) for s in history):
             return " ".join(["Antworte einfühlsam und sachlich, ohne Humor, Ironie oder Sarkasmus.",*address])
         situation = ""
@@ -241,9 +276,14 @@ class Character:
                 "Richte ihn ausschließlich auf die Situation, nie auf eine Person. "
                 "Bei ernsten Themen, Unsicherheit, Risiken oder Fehlern immer sachlich bleiben."
                 if joke else "Verzichte diesmal auf Ironie und Sarkasmus.")
-        if expressive and dry and joke:
+        if joke and profile["humor"]=="gentle":
+            hint="Höchstens ein freundliches Wortspiel zur Situation, ohne Ironie oder Sarkasmus."
+        elif joke:
+            hint+=" "+EXPRESSION["humor"][profile["humor"]]
+        if expressive and dry and joke and profile["humor"]!="gentle":
             hint += " Bevorzuge eine knappe Untertreibung zur Situation."
         return " ".join(filter(None, (TONES[profile["tone"]], LENGTHS[profile["length"]], situation,
+                         *(EXPRESSION[k][profile[k]] for k in ("initiative","directness","curiosity")),
                          *(rule for label,rule in rules if not label.endswith("-Ansprache")), hint,
                          "Keine Kommentare zum eigenen Stil.", *address)))
 

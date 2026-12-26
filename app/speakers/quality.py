@@ -9,6 +9,7 @@ WHY = {"warum hast du gerade nicht auf mich reagiert", "warum hast du nicht auf 
        "warum hast du gerade nicht geantwortet", "warum hast du nicht geantwortet",
        "warum hast du mich nicht verstanden", "warum hast du nicht reagiert"}
 CAUSES = {
+    "switch":"Die Stimme passt nicht zum bisherigen Gespräch. Bitte starte eine neue Anfrage.",
     "identity":"Die Stimmprüfung war nicht eindeutig. Bitte sprich einen ganzen Satz.",
     "transcript":"Ich konnte die Worte nicht sicher verstehen. Bitte frage noch einmal.",
     "denied":"Die Prüfung der Freigaben oder des Befehls ist fehlgeschlagen.",
@@ -31,6 +32,7 @@ class Quality:
         self.searches = {}
         self.stages = {}
         self.tools = {}
+        self.samples = {}
         self.last = {}
 
     def record(self, project, channel, reason):
@@ -57,8 +59,13 @@ class Quality:
         result = "answered" if outcome=="answered" else "denied" if outcome=="denied" else "other"
         self.tools.setdefault(project,deque(maxlen=120)).append((intent.name,result))
 
+    def test(self,project,brief,ok):
+        if project not in self.samples and len(self.samples)>=32:
+            self.samples.pop(next(iter(self.samples)))
+        self.samples.setdefault(project,deque(maxlen=400)).append((brief,ok))
+
     def timing(self, project, stage, started, *, failed=False):
-        if stage not in {"fast","deep","identity","stt","search","speech","playback"}:
+        if stage not in {"fast","deep","identity","stt","search","speech","playback","cue","status"}:
             return
         if project not in self.stages and len(self.stages) >= 32:
             self.stages.pop(next(iter(self.stages)))
@@ -98,7 +105,7 @@ class Quality:
         return "Die letzte Suche lieferte Belege." if ok else "Die letzte Suche lieferte keine nutzbaren Belege."
 
     def add(self, project, start, outcome, route="", follow=False):
-        if outcome not in {"answered", "identity", "short", "transcript", "replay", "denied",
+        if outcome not in {"answered", "switch", "identity", "short", "transcript", "replay", "denied",
                            "failed", "empty", "pause", "cancelled", "timeout", "lost"}:
             return
         if route not in {"fast", "deep", "fallback", "web", "follow", "auto", "local", "room"}:
@@ -115,6 +122,10 @@ class Quality:
         routes = Counter(row[1] for row in rows if row[0] == "answered")
         follow = [r for r in rows if r[3]]
         hints = []
+        if counts["switch"]:
+            hints.append(CAUSES["switch"])
+        if counts["transcript"]>=3:
+            hints.append("Mehrfach unklare Wörter. Prüfe Kurzantworten mit dem lokalen Sprachtest.")
         if counts["short"] + counts["identity"] >= 3:
             hints.append("Mehrere unsichere Stimmproben. Mikrofonabstand und Raumgeräusche prüfen.")
         if times and times[ceil(.95 * len(times))-1] > 8000:
@@ -131,7 +142,11 @@ class Quality:
         tools = {}
         for name,result in self.tools.get(project,()):
             tools.setdefault(name,Counter())[result] += 1
-        return dict(tools=tools, stages=stages, web=self.last_web(project), total=len(rows), answered=len(times), counts=dict(counts), routes=dict(routes),
+        samples=[]
+        for brief,target in ((False,97),(True,95)):
+            results=[ok for short,ok in self.samples.get(project,()) if short==brief]
+            samples.append(dict(short=brief,target=target,passed=sum(results),total=len(results)))
+        return dict(samples=samples,tools=tools, stages=stages, web=self.last_web(project), total=len(rows), answered=len(times), counts=dict(counts), routes=dict(routes),
                     follow=len(follow), lost=sum(r[0] not in ("answered","pause") for r in follow),
                     median=round(median(times)) if times else None,
                     p95=times[ceil(.95 * len(times))-1] if times else None, hints=hints)

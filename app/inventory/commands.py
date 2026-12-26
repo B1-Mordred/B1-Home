@@ -170,9 +170,8 @@ def read(inv,p,op,query,ref=None):
     if op in ("plan","weekend","alternatives"):
         project_check(inv,p,query)
         lines=workshop.parts(inv,p,inv.items(p))[1]
-        answer=workshop.summary(lines,op=="alternatives")
-        if op=="weekend":
-            answer=workshop.weekend(inv.d,p)+" "+answer+" Die benötigte Bauzeit ist offen."
+        answer=(inv.d.assistance.weekend(p,lines) if op=="weekend"
+                else workshop.summary(lines,op=="alternatives"))
         return answer,("plan",)
     if op=="shopping":
         items=planning.shopping(inv.items(p))
@@ -285,7 +284,7 @@ async def handle(ctx):
     hub, p = ctx.hub, ctx.project
     inv = hub.front.desk.inventory
     intent = ctx.intent
-    if ctx.short or ctx.overlap:
+    if ctx.overlap or (ctx.short and not routing.brief_choice(ctx,intent)):
         raise ValueError()
     ctx.check()
     capabilities.enforce(ctx)

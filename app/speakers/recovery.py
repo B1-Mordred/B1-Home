@@ -122,6 +122,27 @@ def public_question(text, project=""):
         return ""
 
 
+def project_fact(ctx,text):
+    """Only exact, confirmed, fresh project entities. Never pass any of these to the model."""
+    if (ctx.short or ctx.overlap or ctx.source.startswith("term/") or
+            not {"partner","semantic"}<=set(ctx.rights) or
+            capabilities.level(ctx,"partner","plan","memory")<3):
+        return ""
+    _,term=_question(text)
+    if not term or len(term)<3:
+        return ""
+    d=ctx.hub.front.desk
+    if not d.partner.enabled or d.initiative.private(ctx.project):
+        return ""
+    rows=d.assistance.read(ctx.project,term,files=capabilities.permitted(ctx,"files"))
+    found=[r for r in rows if r["source"]=="partner" and normal(r["subject"])==normal(term)]
+    if not found:
+        return ""
+    if any(v["trust"]=="Widerspruch" for v in found):
+        return "Im Projekt gibt es widersprüchliche Angaben. Bitte die Belege im Wissensnetz prüfen."
+    return "Im Projekt. "+" ".join(f"{r['subject']} {r['relation']} {r['target']}." for r in found[:2])
+
+
 def local_document(ctx, text):
     """Opted-in project search. No document excerpt ever enters the model or the web."""
     if ("files" not in ctx.rights or "semantic" not in ctx.rights or ctx.short or ctx.overlap

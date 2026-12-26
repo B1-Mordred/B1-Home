@@ -11,6 +11,11 @@ async def assess(req):
     return web.json_response(evaluate(await req.json()))
 
 
+async def route_test(req):
+    from .reading_rules import trial
+    return web.json_response(trial(await req.json()))
+
+
 def lab():
     lock=asyncio.Lock()
     async def run(req):
@@ -22,6 +27,7 @@ def lab():
     app=web.Application(client_max_size=330000,middlewares=[errors])
     app.router.add_post("/run",run)
     app.router.add_post("/assess",assess)
+    app.router.add_post("/route-test",route_test)
     return app
 
 

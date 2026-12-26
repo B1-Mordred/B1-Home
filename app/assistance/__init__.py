@@ -1,0 +1,357 @@
+"""Local desk assistance. All persistence uses the existing encrypted project store."""
+import json
+import secrets
+from collections import deque
+import time
+from .. import authority, reading_rules as rules, knowledge as lab
+from ..delegation.spec import clean, fields, DAY
+from ..personal import integer
+from ..speakers import dialog, profiles
+from . import knowledge, planning, rooms
+
+SCHEMA="""
+CREATE TABLE IF NOT EXISTS assistance(
+ id INTEGER PRIMARY KEY AUTOINCREMENT,project TEXT NOT NULL,kind TEXT NOT NULL,
+ stamp INTEGER NOT NULL,expires INTEGER NOT NULL,body TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS assistance_scope ON assistance(project,kind,expires);
+"""
+TITLES={"notify":"Raumhinweis senden","projection":"Zeichnung freigeben","shared":"Ausgabe im Raum ändern",
+        "step":"Arbeitsschritt ergänzen","link":"Beziehung bestätigen","finish":"Erledigt-Status ändern",
+        "delete":"Eintrag löschen","skill":"Geprüfte Leseregel freigeben",
+        "watch":"Dokumentstand beobachten"}
+
+
+def label(v,n=72):
+    v=clean(v,n)
+    if dialog.safe(v,n)!=v or not profiles.normal(v):
+        raise ValueError()
+    return v
+
+
+class Assistance:
+    def __init__(self,d):
+        self.d,self.db=d,d.db
+        self.db.executescript(SCHEMA)
+        self.armed={}
+        self.watch={}
+        self.checked=0
+        self.scores={}
+        self.next_check=0
+
+    def erase(self,p):
+        self.db.execute("DELETE FROM assistance WHERE project=?",(p,))
+        self.revoke(p)
+
+    def revoke(self,p):
+        for state in (self.armed,self.watch,self.scores):
+            state.pop(p,None)
+
+    def rows(self,p,kind):
+        return [dict(json.loads(body),id=i,stamp=t,expires=e,kind=kind) for i,t,e,body in self.db.execute(
+            "SELECT id,stamp,expires,body FROM assistance WHERE project=? AND kind=? AND expires>? ORDER BY id LIMIT 128",
+            (p,kind,int(time.time())))]
+
+    def read(self,p,term,*,inventory=False,files=False,world=False):
+        self.d.partner.ensure(p,1)
+        return knowledge.matching(knowledge.edges(self.d,p,self.rows(p,"link"),
+                                  inventory=inventory,world=world,files=files),term)
+
+    def weekend(self,p,lines):
+        return planning.overview(self.d,p,self.rows(p,"step"),lines)
+
+    def epoch(self,p):
+        return self.d.policy.view(p)["epoch"]
+
+    def available(self,p):
+        return bool(self.d.front.mind.learn and self.d.policy.limit(p,"practice")>=3
+                    and self.d.policy.limit(p,"plan")>=3 and self.d.policy.limit(p,"memory")>=3
+                    and self.d.policy.limit(p,"partner")>=3 and self.d.partner.enabled
+                    and not self.d.initiative.private(p) and not self.d.front.remote)
+
+    def active(self,p):
+        if not self.available(p):
+            return {}
+        live=self.armed.get(p,{})
+        return {r["phrase"]:r for r in self.rows(p,"skill") if live.get(r["phrase"])==(r["id"],self.epoch(p))}
+
+    def feedback(self,ctx,success):
+        # A category, never an utterance, is remembered for at most 120 decisions.
+        # The model may only rank an existing, permission-filtered candidate.
+        options=getattr(ctx,"read_options",())
+        p=ctx.project
+        if not options or not self.available(p) or ctx.short or ctx.overlap:
+            return
+        if len(self.scores)>=32 and p not in self.scores:
+            self.scores.pop(next(iter(self.scores)))
+        if success and ctx.intent and ctx.intent.name in options:
+            result=ctx.intent.name
+        elif len(options)==1:
+            result=""
+        else:
+            return
+        self.scores.setdefault(p,deque(maxlen=120)).append((ctx.ident,result or options[0],bool(result)))
+
+    def ranked(self,ctx,options):
+        if not options or not self.available(ctx.project):
+            return list(options)
+        ctx.read_options=tuple(options)
+        def score(key):
+            return sum(1 if ok else -1 for who,name,ok in self.scores.get(ctx.project,())
+                       if (who,name)==(ctx.ident,key))
+        return sorted(options,key=score,reverse=True)
+
+    def suggestions(self,p):
+        if not self.available(p):
+            return []
+        rows=self.scores.get(p,())
+        examples={"calendar":"wie läuft mein vormittag","tasks":"was wartet noch auf mich"}
+        proposals=[]
+        for target,phrase in examples.items():
+            count=sum(name==target and not ok for _,name,ok in rows)
+            if count>=2 and not self.resolve(p,phrase):
+                proposals.append(dict(target=target,phrase=phrase,count=count))
+        return proposals
+
+    def resolve(self,p,text):
+        if not self.armed.get(p):
+            return ""
+        for rule in self.active(p).values():
+            target=rules.match(rules.build(rule["phrase"],rule["target"]),profiles.normal(text))
+            if target:
+                return target
+        return ""
+
+    def source(self,p,ident):
+        self.d.policy.require(p,"files",2)
+        if not self.d.shelf.epoch(p):
+            raise ValueError()
+        row=self.db.execute("""SELECT name,hash FROM docs WHERE project=? AND id=? AND stamp!='note'
+                              AND state='bereit' AND name NOT LIKE '@%'""",(p,ident)).fetchone()
+        if not row:
+            raise ValueError()
+        return dict(name=label(row[0],160),revision=row[1])
+
+    def watches(self,p):
+        if not self.d.policy.limit(p,"files") or not self.d.shelf.epoch(p):
+            return []
+        rows=self.rows(p,"watch")
+        for r in rows:
+            value=self.db.execute("SELECT hash FROM docs WHERE project=? AND name=? AND state='bereit'",
+                                  (p,r["name"])).fetchone()
+            r["status"]=("Quelle fehlt" if not value else "Unverändert" if value[0]==r["revision"] else "Quelle geändert")
+            r["monitoring"]=self.watch.get(p,{}).get(r["id"])==self.epoch(p)
+        return rows
+
+    def tick(self):
+        now=time.monotonic()
+        if now<self.checked:
+            return
+        self.checked=now+60
+        if self.armed and now>=self.next_check and self.d.front.governor.idle():
+            self.next_check=now+3600
+            for p in list(self.armed):
+                for phrase,row in self.active(p).items():
+                    try:
+                        result=self.check_rule(p,phrase,row["target"])
+                        if result["passed"]!=result["total"]:
+                            raise ValueError()
+                    except ValueError:
+                        self.armed[p].pop(phrase,None)
+        with self.db:
+            self.db.execute("DELETE FROM assistance WHERE expires<=?",(int(time.time()),))
+        for p in list(self.watch):
+            if (not self.d.automation or self.d.initiative.private(p) or self.d.policy.stopped or
+                    any(self.d.policy.limit(p,k)<4 for k in ("partner","rules","memory","files"))):
+                self.watch.pop(p,None)
+                continue
+            active={}
+            for r in self.watches(p):
+                if not r["monitoring"]:
+                    continue
+                if r["status"]=="Unverändert":
+                    active[r["id"]]=self.epoch(p)
+                else:
+                    self.d.schedule.notify(p,"Projektwissen prüfen","Ein beobachteter Dokumentstand hat sich geändert.")
+            self.watch[p]=active
+
+    def check_rule(self,p,phrase,target):
+        from ..speakers.commands import parse
+        if not self.available(p):
+            raise ValueError()
+        tested=rules.trial(dict(phrase=phrase,target=target))
+        for form in tested["spec"]["forms"]:
+            if parse(form).name!="dialog" or knowledge.QUERY.fullmatch(form):
+                raise ValueError()
+        for row in self.active(p).values():
+            if row["phrase"]!=phrase and set(rules.build(row["phrase"],row["target"])["forms"]) & set(tested["spec"]["forms"]):
+                raise ValueError()
+        return tested
+
+    async def trial(self,p,s,data):
+        """Generate a finite candidate and compare local dry-run results to the isolated skill lab."""
+        self.d.partner.ensure(p,3,s)
+        s.pop("readTrial",None)
+        a=data["value"]
+        fields(a,("phrase","target","id"))
+        if "id" in a:
+            prev=self.get(p,a["id"])
+            if prev["kind"]!="skill":
+                raise ValueError()
+            phrase,target=prev["phrase"],prev["target"]
+        else:
+            phrase,target=label(a["phrase"],64).casefold(),a["target"]
+        epoch=self.epoch(p)
+        expected=self.check_rule(p,phrase,target)
+        result=json.loads(await lab.local_call(lab.LAB,"route-test",dict(phrase=phrase,target=target),4))
+        self.d.partner.ensure(p,3,s)
+        if (epoch!=self.epoch(p) or result!=expected or result["passed"]!=result["total"] or
+                result!=self.check_rule(p,phrase,target)):
+            raise ValueError()
+        now=time.monotonic()
+        s["readTrial"]=(p,epoch,now+90,phrase,target,result["total"])
+        return dict(forms=result["spec"]["forms"],target=rules.READS[target],passed=result["passed"])
+
+    def get(self,p,ident):
+        ident=integer(ident,1)
+        row=self.db.execute("SELECT kind,body FROM assistance WHERE project=? AND id=? AND expires>?",
+                            (p,ident,int(time.time()))).fetchone()
+        if not row:
+            raise ValueError()
+        return dict(json.loads(row[1]),kind=row[0],id=ident)
+
+    def build(self,p,s,op,a):
+        self.d.partner.ensure(p,2,s)
+        if op in ("notify","projection","shared"):
+            return rooms.proof(self.d,p,s,op,a)
+        if op=="step":
+            self.d.inventory.ensure(p,2,s)
+            fields(a,("name","minutes","item"))
+            name=label(a["name"])
+            minutes=integer(a["minutes"],1,1440)
+            item=integer(a.get("item",0),0)
+            desc=""
+            if item:
+                asset=self.d.inventory.get(p,item)
+                if asset["kind"]!="asset":
+                    raise ValueError()
+                desc=" · "+asset["name"]+" ("+asset["code"]+")"
+            return dict(name=name,minutes=minutes,item=item,done=False),f"{name} · {minutes} Min.{desc}",365
+        if op=="link":
+            fields(a,("subject","relation","target","days","origin","document"))
+            subject,target=label(a["subject"]),label(a["target"],125)
+            if a["relation"] not in knowledge.RELATIONS:
+                raise ValueError()
+            relation=a["relation"]
+            origin=label(a.get("origin") or "Manuell",90)
+            days=integer(a.get("days",90),1,365)
+            doc=self.source(p,integer(a["document"],1)) if a.get("document") else None
+            if doc:
+                origin=doc["name"]
+            return dict(subject=subject,relation=relation,target=target,origin=origin,doc=doc),(
+                f"{subject} · {relation} · {target} · {origin} · {days} Tage"),days
+        if op=="watch":
+            fields(a,("document",))
+            if not self.d.automation:
+                raise ValueError()
+            for tool in ("rules","memory","partner","files"):
+                self.d.policy.require(p,tool,4)
+            r=self.source(p,integer(a["document"],1))
+            return r,r["name"]+" · 30 Tage oder bis zum nächsten Neustart · lokal",30
+        if op=="skill":
+            fields(a,())
+            scope,epoch,until,phrase,target,n=s["readTrial"]
+            if scope!=p or epoch!=self.epoch(p) or until<=time.monotonic():
+                raise ValueError()
+            self.check_rule(p,phrase,target)
+            return dict(phrase=phrase,target=target,tests=n),(
+                f"„{phrase}“ → {rules.READS[target]} · {n} Tests bestanden. Ersetzt eine frühere Version im Projekt."),90
+        if op in ("finish","delete"):
+            fields(a,("id",))
+            r=self.get(p,a["id"])
+            if op=="finish" and r["kind"]!="step":
+                raise ValueError()
+            if r["kind"]=="watch" or r.get("doc"):
+                self.d.policy.require(p,"files",2)
+            if r["kind"]=="skill":
+                self.d.policy.require(p,"practice",2)
+            title=r.get("name") or r.get("phrase") or r.get("subject")
+            return r, title+(" · wieder öffnen" if op=="finish" and r["done"] else ""),0
+        raise ValueError()
+
+    def request(self,p,s,data):
+        op,a=data["verb"],data.get("value",{})
+        self.d.partner.ensure(p,1,s)
+        if op=="view":
+            return self.view(p,s,a.get("term",""))
+        if op=="inspect":
+            return knowledge.inspect(self.d,p,integer(a["item"],1),integer(a["document"],1))
+        if op not in TITLES or not isinstance(a,dict):
+            raise ValueError()
+        proof=self.build(p,s,op,a)
+        token=secrets.token_hex(20)
+        payload=(op,a,proof,self.epoch(p))
+        s["deskPending"]=(p,token,time.monotonic()+90,"assistance",payload,self.d.revision.get(p,0))
+        return dict(token=token,preview=p+" · "+TITLES[op]+"\n"+proof[1],sensitive=True)
+
+    def commit(self,p,s,payload,data):
+        authority.credentials(self.d.front,data.get("code",""))
+        op,args,proof,epoch=payload
+        with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            if self.epoch(p)!=epoch or self.build(p,s,op,args)!=proof:
+                raise ValueError()
+            row,_,days=proof
+            if op in ("notify","projection","shared"):
+                rooms.apply(self.d,p,op,row)
+                ident=0
+            elif op in ("finish","delete"):
+                ident=row["id"]
+                if op=="delete":
+                    self.db.execute("DELETE FROM assistance WHERE project=? AND id=?",(p,ident))
+                else:
+                    updated=dict(row,done=not row["done"])
+                    for name in ("id","kind"):
+                        updated.pop(name)
+                    self.db.execute("UPDATE assistance SET body=? WHERE project=? AND id=?",(json.dumps(updated),p,ident))
+            else:
+                if len(self.rows(p,op))>=(32 if op=="step" else 96):
+                    raise ValueError()
+                now=int(time.time())
+                ident=self.db.execute("INSERT INTO assistance(project,kind,stamp,expires,body) VALUES(?,?,?,?,?)",
+                                      (p,op,now,now+days*DAY,json.dumps(row))).lastrowid
+        if op=="skill":
+            s.pop("readTrial",None)
+            self.armed.setdefault(p,{})[row["phrase"]]=(ident,epoch)
+        if op=="watch":
+            self.watch.setdefault(p,{})[ident]=epoch
+        if op=="delete" and row["kind"]=="watch":
+            self.watch.get(p,{}).pop(ident,None)
+        self.d.revision[p]=self.d.revision.get(p,0)+1
+        return dict(text="Projektassistenz aktualisiert.",id=ident)
+
+    def view(self,p,s,term):
+        from ..inventory import catalog
+        from ..speakers import capabilities
+        d=self.d
+        level=min(d.policy.limit(p,k) for k in ("partner","memory"))
+        files=bool(d.policy.limit(p,"files") and d.shelf.epoch(p))
+        inventory=bool(d.inventory.level(p))
+        docs=catalog.documents(d.inventory,p) if files else []
+        items=[dict(id=r["id"],name=r["name"],asset=r["kind"]=="asset",docs=r.get("documents",[]))
+               for r in d.inventory.items(p,docs={doc["id"]:doc for doc in docs}) if not r["archived"]] if inventory else []
+        links=[r for r in self.rows(p,"link") if not r.get("doc") or files]
+        for link in links:
+            doc=link.get("doc")
+            if doc and not any(r["name"]==doc["name"] and r["hash"]==doc["revision"] for r in docs):
+                link["stale"]=True
+        active=self.active(p)
+        skills=[dict(r,active=active.get(r["phrase"],{}).get("id")==r["id"]) for r in self.rows(p,"skill")] if d.policy.limit(p,"practice") else []
+        stations,models=rooms.choices(d,p,s)
+        load=d.front.governor.view()
+        resources=dict(free=load.get("free"),cpu=load.get("cpu"),gpu=load.get("gpu",{}).get("busy"),
+                       priority=load.get("priority",""))
+        return dict(resources=resources,stations=stations,models=models,messages=rooms.MESSAGES,level=level,steps=self.rows(p,"step"),items=items,links=links,
+                    edges=self.read(p,clean(term,70,True),inventory=inventory,files=files,world=True),
+                    relations=knowledge.RELATIONS,docs=docs,watches=self.watches(p),
+                    skills=skills,learning=self.available(p),targets=rules.READS,suggestions=self.suggestions(p),
+                    catalogue=capabilities.project_catalogue(d,p))

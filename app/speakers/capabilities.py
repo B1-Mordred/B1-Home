@@ -123,7 +123,7 @@ LOCAL = {
     "ptz": ("Kamerasteuerung", "cameras"),
     "initiative": ("Eigeninitiative", "initiative", "rules"),
     "delegation": ("Projektaufträge", "delegation"),
-    "partner": ("Werkstatt", "partner"),
+    "partner": ("Werkstatt", "partner", "memory"),
 }
 
 
@@ -187,3 +187,54 @@ def audit(hub, project, person):
     if locked:
         hints.append("Durch Projekt oder Stufe gesperrt · " + ", ".join(locked))
     return hints
+
+
+def project_catalogue(d,p):
+    """Policy snapshot only. Service availability is not a permission grant."""
+    from ..authority import TOOLS
+    known=getattr(d.front,"cache",(0,{}))[1] or {}
+    modules={"inventory":d.inventory.level(p)>0,"partner":d.partner.enabled,
+             "research":d.front.research_enabled and not d.front.remote,
+             "world":d.world.enabled,"nodes":d.nodes.enabled,"terminals":d.world.displays.enabled,
+             "rules":d.automation,"practice":bool(d.front.mind.learn),"python":d.python,
+             "github":bool(d.repo),"files":bool(d.shelf.epoch(p))}
+    probes={"research":"search","speakers":"voice","plan":"quality"}
+    result=[]
+    for tool in TOOLS:
+        limit=d.policy.limit(p,tool)
+        probe=known.get(probes.get(tool))
+        status=("gesperrt" if not limit else "inaktiv" if not modules.get(tool,True) else
+                "nicht erreichbar" if probe is False else "bereit" if probe is True else "ungeprüft")
+        result.append(dict(tool=tool,level=limit,status=status))
+    return result
+
+
+def catalogue(ctx):
+    """Resolve the effective user catalogue anew on every turn, including terminal restrictions."""
+    d=ctx.hub.front.desk
+    states={r["tool"]:r["status"] for r in project_catalogue(d,ctx.project)}
+    result=[]
+    for right,(name,*tools) in LOCAL.items():
+        if not permitted(ctx,right):
+            continue
+        if ctx.source.startswith("term/") and right!="world" and not (
+                ctx.workspace and right in READ | {"inventory","booking","partner"}):
+            continue
+        if right=="ptz" and (not ctx.stream or "ptz" not in ctx.stream.flags or ctx.stream.grant.cap<4):
+            continue
+        status=states[tools[0]]
+        result.append(dict(tool=right,label=name,minimum=RIGHTS[right],requires=tools,
+                           status=status,level=level(ctx,*tools),
+                           read=right in READ | {"inventory","partner","world","vacuum","nodes","scene"}))
+    if "research" in ctx.rights:
+        result.append(dict(tool="research",label="Suchdienst",minimum=3,requires=["research"],
+                           level=level(ctx,"research"),status=reason(ctx) or states["research"],
+                           read=True,automatic=not reason(ctx,True)))
+    return result
+
+
+def describe(ctx):
+    rows=catalogue(ctx)
+    ordered=sorted(rows,key=lambda r:r["tool"]!="research")
+    return " ".join(f"{r['label']} · Stufe {r['level']} · {r['status']}." for r in ordered) or (
+        "Für dieses Profil ist nur das lokale Gespräch verfügbar.")

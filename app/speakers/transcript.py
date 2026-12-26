@@ -3,7 +3,7 @@
 REPEAT = "Die Wörter waren nicht eindeutig. Bitte die ganze Frage langsam wiederholen."
 
 
-async def recover(worker, raw):
+async def recover(worker, raw, gain=1.):
     """Retry an empty, already authenticated clip once for explicit local reads only."""
     import numpy as np
     from . import commands
@@ -13,7 +13,7 @@ async def recover(worker, raw):
         cleaned = follow_signal(samples)
     except ShortSpeech:
         return {"text":""}
-    result = await worker("stt", (cleaned*32767).astype("<i2").tobytes())
+    result = await worker("stt", (cleaned*gain*32767).astype("<i2").tobytes())
     text = result["text"].strip()
     if not text or result.get("uncertain"):
         return {"text":""}

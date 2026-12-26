@@ -34,11 +34,34 @@
    frames.forEach((f,i)=>buffer.set(f,i*1280));
    return encode(new Uint8Array(buffer.buffer));
  }
+ let drawingTimer,noticeTimer;
+ function draw(drawing){
+   clearTimeout(drawingTimer);set("projection","");
+   if(!drawing)return;
+   for(const p of drawing.parts){
+     const label=document.createElement("p"),canvas=document.createElement("canvas");
+     canvas.width=260;canvas.height=148;
+     const [w,h]=p.size,scale=Math.min(250/w,138/h),c=canvas.getContext("2d");
+     label.textContent=p.name+" · "+p.size.join(" × ")+" mm · Stand "+drawing.rev;
+     c.translate(130,74);c.scale(scale,-scale);c.lineWidth=2/scale;c.strokeStyle="#71d5ed";
+     function circle(x,y,d){c.beginPath();c.arc(x,y,d/2,0,Math.PI*2);c.stroke();}
+     if(p.round)circle(0,0,w);else c.strokeRect(-w/2,-h/2,w,h);
+     for(const hole of p.holes)circle(hole.x,hole.y,hole.diameter);
+     $("projection").append(label,canvas);
+   }
+   drawingTimer=setTimeout(()=>draw(null),30000);
+ }
+ function notice(message){
+   if(!message)return;
+   clearTimeout(noticeTimer);set("roomNotice",message);
+   noticeTimer=setTimeout(()=>set("roomNotice",""),20000);
+ }
  async function answer(clip,rev){
    if(rev!==serial||document.hidden)return;
    set("references","");set("reply","Stimme wird geprüft …");
    const r=await call("voice",{clip,speak:$("speak").checked});
    if(rev!==serial||document.hidden)return;
+   draw(r.drawing);
    set("reply",r.text);
    if(r.sources?.length)set("references","Web · "+[...new Set(r.sources.map(s=>s.host))].join(" · "));
    if(!r.audio||!$("speak").checked)return;
@@ -202,6 +225,7 @@
    set("talk","Sprechen");
  }
  function blank(locked=false){
+   draw(null);set("roomNotice","");clearTimeout(noticeTimer);
    serial++;stop();allowWake=false;mode="";set("references","");samples.clear();until=0;clock();
    set("readings","");set("welcome","");set("comfort","");$("roomFeed").hidden=true;
    for(const id of ["kind","goal","note","dialog","steps","panels","reply"])set(id,"");
@@ -231,8 +255,8 @@
      const v=result.view,feed=result.feed;
      if(!v&&!feed){blank();return;}
      const next=JSON.stringify([v,feed?.serial,result.talk,result.camera,result.handsfree,result.wakePhrase]);
-     if(next===mode){renderRoom(feed);return;}
-     blank();mode=next;
+     if(next===mode){notice(result.notice);renderRoom(feed);return;}
+     blank();mode=next;notice(result.notice);
      $("display").hidden=false;renderRoom(feed);
      $("talk").hidden=$("micHint").hidden=$("voiceOptions").hidden=!result.talk;
      wakePhrase=result.wakePhrase||"Hey Jarvis";

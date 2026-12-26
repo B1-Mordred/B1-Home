@@ -76,6 +76,7 @@ class Displays:
             dict(
                 name=v["name"],
                 room=v["room"],
+                shared=bool(v.get("shared")),
                 talk=v["talk"],
                 camera=v["camera"],
                 remaining=round(v["expires"] - time.monotonic()),
@@ -301,11 +302,13 @@ class Displays:
         serial = hub.serial
         view, feed = self.access(r)
         grant = r.get("feed")
+        shared=r.get("shared",False)
 
         def check():
             self.w.require(p, 3, "speakers", "terminals")
             if (
                 self.access(r)[0] is not view
+                or r.get("shared",False)!=shared
                 or r.get("feed") is not grant
                 or time.monotonic() - r["last"] > 12
                 or hub.serial != serial
@@ -370,6 +373,8 @@ class Displays:
                 or not hub.vault.fresh(person.ident, raw)
             ):
                 raise ValueError()
+            if hasattr(hub,"personal_levels"):
+                hub.personal_levels.observe((channel,person.ident,""),raw)
             dialogue = getattr(hub, "dialog", None)
             booking = dialogue.bookings.pop((p, person.ident, source + "/" + r["identity"]), None) if dialogue else None
             outcome = "transcript"
@@ -379,7 +384,8 @@ class Displays:
                 check()
                 if before != hub.sound.epoch:
                     raise ValueError()
-                transcript = await recover(hub.worker, raw)
+                gain=hub.personal_levels.gain((channel,person.ident,"")) if hasattr(hub,"personal_levels") else 1.
+                transcript = await recover(hub.worker, raw,gain)
             text = transcript["text"].strip()
             if not text:
                 raise ValueError()
@@ -398,9 +404,16 @@ class Displays:
             rights = person.rights
             report = None
             headers = hub.front.voice_headers if output else None
+            from ..assistance import rooms as projections
             if transcript.get("uncertain"):
                 reply = REPEAT
-            elif phrase in allowed:
+            elif phrase in projections.SHOW:
+                drawing=projections.drawing(self.w,r,person)
+                check()
+                hub.last_words[hash(phrase)]=time.monotonic()
+                outcome="answered"
+                return dict(text="Freigegebene Bauteile in Draufsicht. Grundformen und Bohrungen in Millimetern.",drawing=drawing)
+            elif phrase in allowed and (not shared or phrase in ("raumstatus","messwerte","wie ist das raumklima")):
                 if "world" not in rights:
                     raise ValueError()
                 reply = allowed[phrase][:340]
@@ -420,6 +433,10 @@ class Displays:
                 outcome = "answered"
                 return dict(text=reply, sources=report["sources"] if report else [])
             outcome = "failed"
+            if "expression" in rights and hasattr(hub.front,"character"):
+                from .. import character
+                from ..speakers.acoustics import levels
+                headers=character.room_headers(hub.front.character.data,headers,levels(raw)[1])
             async with hub.front.http.post(
                 VOICE + "/tts",
                 headers=headers,
@@ -512,7 +529,10 @@ class Displays:
             enabled = self.handsfree(r)
             if not enabled:
                 self.release_wake(r)
-            return dict(view=view, feed=feed, talk=r["talk"], handsfree=enabled,
+            from ..assistance.rooms import notice
+            if view and r.get("shared"):
+                view=dict(view,objects=[],dialog=[],title="Gemeinsame Nutzung",activity="Raum",steps=[],panels=[],note="")
+            return dict(view=view, feed=feed, talk=r["talk"], handsfree=enabled, **notice(self.w,r),
                         wakePhrase=self.w.d.front.character.data["wake"] if enabled and hasattr(self.w.d.front, "character") else "",
                         camera=r["camera"] and view is not None)
         if op == "wake":
@@ -547,7 +567,7 @@ class Displays:
         if op == "voice":
             c.fields(data, ("clip", "speak"))
             return await self.speak(r, data["clip"], output=c.flag(data.get("speak", True)))
-        if op == "picture" and r["camera"]:
+        if op == "picture" and r["camera"] and not r.get("shared"):
             view = self.authorize(r)
             c.fields(data, ("image",))
             self.w.require(p, 3, "vision", "cameras", "terminals")

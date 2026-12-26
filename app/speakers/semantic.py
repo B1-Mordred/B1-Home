@@ -97,7 +97,11 @@ def candidates(ctx, text):
         options["vacuum"] = ("status", "")
     if not ctx.previous and t in {"wo war ich stehen geblieben", "woran habe ich zuletzt gearbeitet"}:
         options["world"] = ("next", "")
-    return {k:v for k,v in options.items() if capabilities.permitted(ctx,k)}
+    if not options:
+        return {}
+    available={r["tool"] for r in capabilities.catalogue(ctx) if r["read"] and r["status"] not in
+               {"gesperrt","inaktiv","nicht erreichbar"}}
+    return {k:v for k,v in options.items() if k in available}
 
 
 async def classify(ctx, text):
@@ -105,7 +109,8 @@ async def classify(ctx, text):
         return "chat", ()
     reads = candidates(ctx, text)
     if reads:
-        name = await select(ctx, text, list(reads))
+        choices=ctx.hub.front.desk.assistance.ranked(ctx,reads)
+        name = await select(ctx, text, choices)
         return name, reads.get(name, ())
     # A self-contained factual question takes the local answer path even after a web report.
     # Do not let an uncertain small model turn unrelated topics into a search prompt.

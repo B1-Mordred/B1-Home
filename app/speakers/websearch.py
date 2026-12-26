@@ -360,7 +360,18 @@ async def answer(front, query, check, report=None, follow="", *, synthesis=False
     if front.remote or not front.research_enabled:
         return "Die Internetsuche ist ausgeschaltet. Deine Anfrage bleibt lokal.", None
     try:
-        data = await asyncio.wait_for(webreports.report(front, query), timeout=38)
+        # A failed connection to the local reader can be re-established once. A slow
+        # response, rate limit or ambiguous external delivery must never be resubmitted.
+        async with asyncio.timeout(38):
+            try:
+                data=await webreports.report(front,query)
+            except aiohttp.ClientConnectorError:
+                check()
+                await asyncio.sleep(.15)
+                check()
+                if not front.research_enabled or front.remote:
+                    raise ValueError()
+                data=await webreports.report(front,query)
         result = evaluate(query, data)
     except webreports.SearchUnavailable as exc:
         check()

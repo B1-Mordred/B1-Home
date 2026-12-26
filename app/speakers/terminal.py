@@ -4,7 +4,7 @@ import time
 
 from .. import pixels
 from ..inventory import commands as stock
-from . import capabilities, commands, dialog, recovery, routing, semantic, websearch
+from . import privacy, capabilities, commands, dialog, recovery, routing, semantic, websearch
 from .profiles import normal
 from .quality import WHY
 
@@ -42,6 +42,12 @@ async def answer(world, hub, r, person, text, check, before, *, workspace, booki
     phrase = normal(text)
     if not phrase or len(text) > 500 or not text.isprintable() or text.startswith("/") or pixels.SECRET.search(text):
         raise ValueError()
+    text=routing.corrected(text)
+    if workspace and (private:=privacy.route(ctx,text,r.get("shared",False))):
+        return private,None,ctx
+    if r.get("shared") or normal(text).startswith("antworte privat "):
+        raise ValueError()
+    phrase=normal(text)
     store = getattr(hub, "dialog", None)
     if store:
         store.expire()
@@ -68,6 +74,18 @@ async def answer(world, hub, r, person, text, check, before, *, workspace, booki
         ctx.booking = booking
         reply = await stock.handle(ctx)
         return reply[:380], ctx.report, ctx
+    if phrase in {"prüfe meine werkzeuge","welche werkzeuge sind erreichbar","werkzeugstatus","werkzeugkatalog"}:
+        ctx.intent=commands.Intent("capabilities",1,"speakers","catalogue")
+        return capabilities.describe(ctx)[:380],None,ctx
+    if query:=commands.relations.QUERY.fullmatch(phrase):
+        if not workspace:
+            raise ValueError()
+        ctx.intent=commands.Intent("partner",3,"partner","knowledge",query[1])
+        capabilities.enforce(ctx)
+        world.require(p,3,"speakers","terminals","partner","memory")
+        rows=hub.front.desk.assistance.read(p,query[1],inventory=capabilities.permitted(ctx,"inventory"),
+                                            files=capabilities.permitted(ctx,"files"))
+        return commands.relations.reply(rows,query[1])[:380],None,ctx
     if phrase in WHY:
         ctx.intent = commands.Intent("capabilities", 1, "speakers", "diagnosis")
         capabilities.enforce(ctx)
@@ -122,6 +140,8 @@ async def answer(world, hub, r, person, text, check, before, *, workspace, booki
         raise KeyError("Unbekannte Raumabfrage")
     if not store.advanced(ctx, "handoff"):
         raise ValueError()
+    if store.continue_elsewhere(ctx,text):
+        ctx.edit=""
     history = store.history_for(ctx, text)
     if not history:
         raise ValueError("Keine bestätigte Gesprächsübergabe")

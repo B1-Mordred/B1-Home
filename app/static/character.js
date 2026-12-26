@@ -2,7 +2,7 @@
 (()=>{
   const panel=$("characterPanel"),editor=$("characterEditor"),selector=$("characterProfiles");
   const field=name=>$("character"+name[0].toUpperCase()+name.slice(1));
-  const keys=["name","soul","tone","length","wit","voice","speaker","speed","variation","volume"];
+  const keys=["name","soul","tone","length","wit","humor","curiosity","initiative","directness","pause","room","voice","speaker","speed","variation","volume"];
   let settings, voices=[], defaults, revision=0, pending=false, player=null;
   const message=text=>$("characterMessage").textContent=text;
   function stopPreview(){

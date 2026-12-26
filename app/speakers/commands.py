@@ -11,6 +11,7 @@ from .. import connections, dialogue, pixels
 from ..cameras import speech
 from ..initiative import WHY
 from ..inventory import commands as stock
+from ..assistance import knowledge as relations
 from ..delegation import voice as work_voice
 from .quality import WHY as DIAGNOSIS
 from . import capabilities, dialog, preferences, recovery, rooms, routing, semantic, websearch
@@ -69,6 +70,10 @@ def parse(text, previous=""):
     clean = text.strip().rstrip(".?!")
     simple = re.sub(r"^bitte +", "", clean.casefold().replace(",", "").strip())
     phrase = normal(simple)
+    if phrase in {"prüfe meine werkzeuge","welche werkzeuge sind erreichbar","werkzeugstatus","werkzeugkatalog"}:
+        return Intent("capabilities",1,"speakers","catalogue")
+    if query:=relations.QUERY.fullmatch(phrase):
+        return Intent("partner",3,"partner","knowledge",query[1])
     if phrase in DIAGNOSIS:
         return Intent("capabilities",1,"speakers","diagnosis")
     if count := dialog.count_query(text):
@@ -196,11 +201,13 @@ async def conversation(front, text, history=(), style="", *, ctx=None, question=
                           front.desk.policy.limit(ctx.project, "speakers",ctx.cap) >= 2)
         prefs = preferences.values(ctx) if ctx and preferences.allowed(ctx) else []
         prompt += " " + front.character.style(text, (row["content"] for row in history[-4:]),
-                                              expressive=expressive, sober="sachliche antworten" in prefs,
+                                              expressive=expressive, sober=bool({"sachliche antworten","ruhe beim arbeiten"}.intersection(prefs)),
+                                              address_rule=next((preferences.OPTIONS[v][1] for v in prefs
+                                                                 if preferences.OPTIONS[v][0]=="address"),""),
                                               dry="trockenen humor" in prefs)
         if prefs:
             prompt += " Persönliche Antwortvorlieben, nur bei unkritischen Themen. " + " ".join(
-                    preferences.OPTIONS[v][1] for v in prefs)
+                    preferences.OPTIONS[v][1] for v in prefs if preferences.OPTIONS[v][0]!="address")
     payload = {
         "model": front.fast,
         "messages": [{"role": "system", "content": prompt}, *history, {"role": "user", "content": text}],
@@ -377,12 +384,27 @@ async def free_answer(hub, ctx, text, question, history, style):
 async def dispatch(hub, ctx, text):
     stream = ctx.stream
     short = getattr(ctx, "short", False)
+    if not short and not ctx.overlap:
+        text=routing.corrected(text)
+    from . import privacy
+    shared=bool(stream and "scene" in ctx.rights and "presence" in getattr(stream,"flags",()) and
+                capabilities.level(ctx,"cameras","vision")>=3 and getattr(stream.scene,"count",0)>1)
+    if answer:=privacy.route(ctx,text,shared):
+        return answer
+    if shared and routing.plan(text):
+        raise ValueError()
     ctx.reference = routing.begin(ctx,text)
     if steps:=routing.plan(text):
         return routing.speak_plan(ctx,steps)
     intent = parse(text, ctx.previous)
     if not short and not ctx.overlap:
         intent = routing.follow(text,ctx.reference) or intent
+        if intent.name=="dialog" and not ctx.previous and not getattr(ctx,"booking",None) and "semantic" in ctx.rights and capabilities.level(ctx,"plan","practice")>=3:
+            intent=routing.learned(hub.front.desk,ctx.project,text) or intent
+    elif short and ctx.previous=="inventory" and not ctx.overlap:
+        candidate=routing.follow(text,ctx.reference)
+        if candidate and routing.brief_choice(ctx,candidate):
+            intent=candidate
     if getattr(ctx, "booking", None) and intent.name == "dialog" and normal(text) in {
             "ja", "nein", "abbrechen", "abbruch", "ok", "stopp", "mach das", "mach es"}:
         intent = Intent("booking", 4, "inventory", "cancel")
@@ -396,7 +418,8 @@ async def dispatch(hub, ctx, text):
     if short:
         phrase = normal(text)
         if not (
-            (ctx.previous == intent.name == "dialog" and phrase in
+            routing.brief_choice(ctx,intent)
+            or (ctx.previous == intent.name == "dialog" and phrase in
              ({"ja", "nein", "weiter", "bitte weiter", "mach weiter"} | dialog.REPEAT | dialog.BRIEF))
             or (ctx.previous in {"dialog", "web"} and intent.name == "pause")
             or (ctx.previous == intent.name == "calendar" and "calendar" in ctx.rights and
@@ -423,6 +446,10 @@ async def dispatch(hub, ctx, text):
           and not dialog.SHIFT.match(text) and (ref := websearch.follow_up(text, ctx.report))):
         intent = Intent("web", 3, "research", "", ref)
     if intent.name == "dialog" and not short and not ctx.overlap:
+        if fact := recovery.project_fact(ctx,text):
+            ctx.intent=Intent("partner",3,"partner","knowledge")
+            ctx.check()
+            return fact[:380]
         if excerpt := recovery.local_document(ctx,text):
             ctx.intent = Intent("files",3,"files")
             ctx.check()
@@ -465,9 +492,28 @@ async def dispatch(hub, ctx, text):
             ctx.display=(spoken,result)
             return spoken
         return result
+    if intent.name=="partner" and intent.arg=="knowledge":
+        hub.front.desk.partner.ensure(ctx.project,3)
+        rows=hub.front.desk.assistance.read(ctx.project,intent.value,
+              inventory=capabilities.permitted(ctx,"inventory"),files=capabilities.permitted(ctx,"files"))
+        info=relations.reply(rows,intent.value)
+        if len(info)>380:
+            brief=info[:379].rsplit(" ",1)[0].rstrip()+"…"
+            ctx.combined=True
+            ctx.display=(brief,info)
+            return brief
+        return info
     if intent.name == "preference":
         return preferences.apply(ctx, intent.arg)
     if intent.name == "capabilities":
+        if intent.arg=="catalogue":
+            info=capabilities.describe(ctx)
+            if len(info)>380:
+                brief=info[:379].rsplit(" ",1)[0].rstrip()+"…"
+                ctx.combined=True
+                ctx.display=(brief,info)
+                return brief
+            return info
         if intent.arg == "diagnosis":
             return hub.quality.explain(ctx.project,ctx.channel)
         if intent.arg == "missingSearch":
@@ -542,6 +588,8 @@ async def dispatch(hub, ctx, text):
         elif dialog.CORRECT.match(text) and hub.dialog.allowed(ctx):
             ctx.edit = "correct"
             style = "Berücksichtige die Korrektur der letzten Frage. Bei Unklarheit frage gezielt nach."
+        if not short and not shared and hub.dialog.continue_elsewhere(ctx,text):
+            ctx.edit=""
         history=hub.dialog.history_for(ctx, text)
         meaning = getattr(ctx, "meaning", "")
         if meaning == "clarify":

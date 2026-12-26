@@ -12,7 +12,7 @@ PRICE = {"was würde das kosten","was kostet das","wie teuer ist das","und was k
 
 
 def readonly(intent):
-    if intent.name not in READS:
+    if intent.name not in READS or intent.name=="capabilities" and intent.arg=="private":
         return False
     return (intent.name != "nodes" or intent.arg=="raumstatus") and (
         intent.name != "scene" or intent.arg in {"presence","events","locate"}) and (
@@ -167,14 +167,14 @@ def follow(text, ref):
 
 
 def plan(text):
-    """Compile explicit conjunctions to at most three deterministic local reads."""
+    """Compile explicit conjunctions to at most seven deterministic local reads."""
     from .. import pixels
     from .commands import parse
     if len(text)>500 or not text.isprintable() or text.startswith("/") or pixels.SECRET.search(text):
         return ()
-    parts=re.split(r"\s+und (?:dann )?(?=(?:welche|was|wie|wo|habe|haben|zeige|inventar|termine|"
+    parts=re.split(r"\s+(?:und|sowie|außerdem|ausserdem) (?:dann )?(?=(?:welche|was|wie|wo|habe|haben|zeige|inventar|termine|"
                    r"aufgaben|einkaufsliste|stückliste|meine)\b)", profiles.normal(text))
-    if not 2<=len(parts)<=3:
+    if not 2<=len(parts)<=7:
         return ()
     steps=[]
     for part in parts:
@@ -245,3 +245,42 @@ def speak_plan(ctx,steps,room_check=None):
         ctx.display=(spoken,full)
         return spoken
     return full
+
+
+def corrected(text):
+    """Replace a false start only if both clauses are independently permitted local reads."""
+    from .commands import parse
+    parts=re.split(r"\s+nein (?:ich meinte|ich meine|stattdessen) ",profiles.normal(text))
+    if len(parts)!=2:
+        return text
+    try:
+        parse(text)  # Apply the original length, control character and secret checks before normalization.
+        pair=[parse(part) for part in parts]
+    except ValueError:
+        raise ValueError("Bitte wiederhole die vollständige Anfrage.") from None
+    if not all(i.name in dialog.READ or i.name=="inventory" and i.arg in
+               {"lookup","list","shopping","low","plan","forecast"} for i in pair):
+        raise ValueError("Eine Aktion bitte als neuen Auftrag stellen.")
+    return parts[1]
+
+
+def learned(d,p,text):
+    from .commands import Intent
+    if (not text.isprintable() or len(text)>80 or text.lstrip().startswith("/") or
+            not re.fullmatch(r"[a-zA-ZäöüÄÖÜß ]+[.?!]?",text) or dialog.safe(text,80)=="Inhalt gesperrt"):
+        return None
+    target=d.assistance.resolve(p,text)
+    if target in {"today","calendar","tomorrow"}:
+        return Intent("calendar",3,"calendar","morgen" if target=="tomorrow" else "heute")
+    if target=="tasks":
+        return Intent("tasks",3,"tasks")
+    if target in {"shopping","plan","forecast"}:
+        return Intent("inventory",3,"inventory",target)
+
+
+def brief_choice(ctx,intent):
+    return bool(ctx.short and not ctx.overlap and ctx.previous=="inventory" and
+                ctx.reference and ctx.reference[0]=="choice" and intent.name=="inventory"
+                and intent.arg=="choose" and re.fullmatch(
+                r"(?:(?:den|die|das|der|nummer) )?(?:erste[nr]?|zweite[nr]?|dritte[nr]?|eins|zwei|drei|[123])",
+                profiles.normal(intent.value)))

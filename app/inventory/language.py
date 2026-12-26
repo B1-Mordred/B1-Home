@@ -12,7 +12,7 @@ NUMBER = (r"(ein|eins|eine|einen|zwei|drei|vier|fünf|sechs|sieben|acht|neun|zeh
           r"vierzehn|fünfzehn|sechzehn|siebzehn|achtzehn|neunzehn|zwanzig|dreissig|vierzig|fünfzig|hundert|[0-9]{1,7})")
 CHANGE = re.compile(r"(?:(?:nein|korrektur) )?(?:(?:nimm|reserviere|buche) )?(?:doch )?(?:nur )?"+
                     NUMBER+r" statt "+NUMBER+r"(?: stück)?")
-REVISE = re.compile(r"(?:(?:nein |korrektur )(?:doch )?(?:nur )?|(?:nein )?nimm (?:doch )?nur )"+NUMBER+r"(?: stück)?")
+REVISE = re.compile(r"(?:nur |(?:nein |korrektur )(?:doch )?(?:nur )?|(?:nein )?nimm (?:doch )?nur )"+NUMBER+r"(?: stück)?")
 OTHER = {"nein die anderen","nein die andere","nein den anderen","nein das andere","doch die anderen"}
 CHOICE = {"erste":0,"ersten":0,"eins":0,"zweite":1,"zweiten":1,"zwei":1,"dritte":2,"dritten":2,"drei":2}
 
@@ -26,7 +26,7 @@ def parse(t, raw):
              "reserviere schon mal das vorhandene material","reserviere das material für mein projekt",
              "reserviere die stückliste","reserviere was da ist"}:
         return "booking","batch",""
-    if m:=re.fullmatch(r"(?:kann ich|können wir) (?:dieses |am |nächstes |am nächsten )?wochenende "
+    if m:=re.fullmatch(r"(?:kann ich|können wir) (?:dieses |am |nächstes |kommendes |am kommenden |am nächsten )?wochenende "
                        r"(?:(?:meine?|die|das|den|unsere?) )?(.+?) (?:fertigbauen|fertig bauen|fertigstellen|abschliessen|bauen|montieren)",t):
         return "inventory","weekend",m[1]
     if t in {"stückliste","zeige die stückliste","was fehlt für den bau","was brauche ich noch für mein projekt",

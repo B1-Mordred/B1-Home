@@ -67,6 +67,7 @@ window.voiceUI=(()=>{
     fields();
   }
   function reset(){
+    first.length=0;
     markers.clear();
     revision++;
     discard();
@@ -147,7 +148,7 @@ window.voiceUI=(()=>{
          ["Rückfragen ohne Antwort",q.lost+" / "+q.follow]]){
       const card=element("section");card.append(element("small",label),element("strong",value));grid.append(card);
     }
-    const names={identity:"Stimme unklar",short:"Zu kurz",transcript:"Spracherkennung",replay:"Wiederholung",
+    const names={switch:"Sprecherwechsel",identity:"Stimme unklar",short:"Zu kurz",transcript:"Spracherkennung",replay:"Wiederholung",
       denied:"Nicht freigegeben",failed:"Dienstfehler",empty:"Keine finale Antwort",pause:"Pause",
       cancelled:"Abbruch",timeout:"Zeitüberschreitung",lost:"Rückfrage abgelaufen",
       fast:"Kurzchat",deep:"Lokale Analyse",fallback:"Ausweichmodell",web:"Websuche",
@@ -159,7 +160,11 @@ window.voiceUI=(()=>{
     for(const [index,c] of (q.calibration||[]).entries()){
       stages.append(element("p",c.kind+" "+(index+1)+" · "+c.samples+" Messungen · geschätzter Signalabstand "+c.snr+" dB · "+c.advice));
     }
-    const labels={identity:"Stimmprüfung",stt:"Texterkennung",search:"Recherche",speech:"Sprachsynthese",
+    for(const c of q.personal||[])stages.append(element("p","Profilmessung · "+c.kind+" · "+c.samples+" · "+c.advice));
+    for(const s of q.samples||[])stages.append(element("p",(s.short?"Kurzantworten":"Ganze Sätze")+" · Ziel ≥ "+s.target+" % · "+
+      (s.total?s.passed+" von "+s.total+" erkannt ("+(100*s.passed/s.total).toFixed(1)+" %)":"noch keine Testproben")));
+    if(first.length)stages.append(element("p","Erste Rückmeldung im Browser · Ziel < 2000 ms · P95 "+first.slice().sort((a,b)=>a-b)[Math.ceil(.95*first.length)-1]+" ms"));
+    const labels={cue:"Aktivierung bis Bestätigung · Ziel < 500 ms",status:"Status bis Text · Ziel < 1000 ms",identity:"Stimmprüfung",stt:"Texterkennung",search:"Recherche",speech:"Sprachsynthese",
       fast:"Kurzchat",deep:"Analyse",playback:"Browserstart"};
     for(const [k,v] of Object.entries(q.stages||{})){
       stages.append(element("p",labels[k]+" · "+v.count+" Messungen · Median "+v.median+" ms · P95 "+v.p95+" ms"+(v.slower?" · langsamer":"")));
@@ -255,6 +260,22 @@ window.voiceUI=(()=>{
       if(person.review)box.append(element("p","Bitte Profil und Eingänge prüfen. Aus den bisherigen Einstellungen wurden nur gemeinsame Rechte übernommen. Mikrofonbezogene Websperren entfallen."));
       for(const k of person.faceDevices)box.append(element("small","Gesicht zusätzlich prüfen · "+(available[k]||k)));
       for(const line of person.access||[])box.append(element("small",line));
+      if(person.rights.includes("handoff")&&person.rights.includes("context")){
+        row.append(actionButton("Privat empfangen",()=>run(async id=>{
+          const r=await authenticated("inbox",{id:person.id});if(valid(id))notice(r.text);
+        })),actionButton("Privat abrufen",()=>run(async id=>{
+          const r=await authenticated("collect",{id:person.id});
+          if(!valid(id))return;
+          notice(r.text);
+          setTimeout(()=>{if(valid(id)&&$("voiceNotice").textContent===r.text)notice("");},30000);
+        })));
+      }
+      if(person.level>=2&&person.rights.includes("context"))row.append(actionButton("Sprachtest",()=>run(async id=>{
+        if(!window.confirm("Acht Proben lokal prüfen? Das pausiert die aktive Stimmprüfung. Keine Befehle, keine Änderung des Profils. Zum Fortsetzen danach neu aktivieren."))return;
+        stopInputs();
+        const test=await authenticated("benchmark",{id:person.id,consent:true});
+        if(valid(id)){show(test);await refresh();}else call("cancel").catch(()=>{});
+      })));
       row.append(actionButton("Bearbeiten",()=>editing(person)),actionButton("Profil löschen",()=>run(async id=>{
         if(!window.confirm("Stimmprofil von "+person.name+" dauerhaft löschen?"))return;
         await authenticated("remove",{id:person.id});discard();await load(id);await refresh();
@@ -320,6 +341,12 @@ window.voiceUI=(()=>{
   $("voiceCancel").onclick=$("voiceDiscard").onclick=()=>{discard();$("voicePeople").hidden=false;notice("");};
   function show(e){
     challenge=e;editor.hidden=true;$("voiceTraining").hidden=false;$("voicePeople").hidden=true;
+    if(e.test){
+      $("voiceSave").hidden=true;$("voiceRecord").hidden=!e.phrase;
+      $("voiceStep").textContent=e.phrase?"Sprachtest · "+(e.count+1)+" von "+e.total:"Sprachtest abgeschlossen";
+      $("voicePhrase").textContent=e.phrase||e.passed+" von "+e.total+" erkannt. Zum Fortsetzen Stimmprüfung aktivieren.";
+      return;
+    }
     $("voiceSave").hidden=e.count!==3;$("voiceRecord").hidden=e.count===3;
     $("voiceStep").textContent=e.count<3?"Probe "+(e.count+1)+" von 3 · Bitte vorlesen":"Drei Proben geprüft";
     $("voicePhrase").textContent=e.phrase||"Anmeldecode eingeben und speichern";
@@ -339,7 +366,10 @@ window.voiceUI=(()=>{
     const sample=combine(capture.frames),previous=challenge;
     release();notice("Prüfe Sprachprobe lokal …");
     const result=await binary("speaker-sample",sample,{"X-B1-Challenge":previous.token});
-    if(valid(mark)&&challenge===previous){show(result);notice("");}
+    if(valid(mark)&&challenge===previous){
+      show(result);notice(result.reason||"");
+      if(result.test&&!result.phrase){const state=await call("list");if(valid(mark))quality(state.quality);}
+    }
   }
   bind("voiceRecord",async mark=>{
     if(capture){await finish(mark);return;}
@@ -403,6 +433,8 @@ window.voiceUI=(()=>{
     if(!r.ok)throw new Error(result.error?.message||"Sprachkanal nicht verfügbar.");
     return result;
   }
+  const first=[];
+  const cueStarted=ticket=>call("cueStarted",{ticket}).catch(()=>{});
   async function command(raw,serial,slot="0",follow="",stamp=stampFor(slot)){
     const mark=generation;
     const channel=inputsBySlot.get(slot);
@@ -414,10 +446,23 @@ window.voiceUI=(()=>{
     const item={turn,mark,headers,clip:[],checking:false,quiet:0};
     pending.set(slot,item);$("cancel").hidden=false;
     window.consoleUI.phase();
+    const start=performance.now(),message="Ich prüfe das noch …";
+    let reported=false;
+    const measure=()=>{first.push(Math.round(performance.now()-start));if(first.length>32)first.shift();reported=true;};
+    const progress=setTimeout(()=>{
+      if(mark===generation&&active&&pending.get(slot)===item&&!outputId&&!document.hidden){
+        $("alerts").textContent=message;measure();
+      }
+    },1200);
     let result;
     try{result=await binary("voice-command",raw,headers);}
     catch(e){if(mark===generation)throw e;return;}
     finally{
+      clearTimeout(progress);
+      if(mark===generation){
+        if(!reported&&result?.answer)measure();
+        if($("alerts").textContent===message)$("alerts").textContent="";
+      }
       if(pending.get(slot)===item)pending.delete(slot);
       if(!pending.size&&!busy&&!outputId)$("cancel").hidden=true;
       window.consoleUI.phase();
@@ -492,7 +537,7 @@ window.voiceUI=(()=>{
       const {serial,interruptible}=await binary("audio/acquire",new Uint8Array(),{...headers,"X-B1-Input":stamp});
       if(!serial||primary!==stream)throw new Error("Freigabe erneuern.");
       inputReady(slot,interruptible);
-      let waiting=false,checkingWake=false,clip=null,quiet=0,heard=false,chunks=[],follow="";
+      let waiting=false,checkingWake=false,clip=null,quiet=0,pause=0,heard=false,chunks=[],follow="";
       headers["X-B1-Voice"]=serial;
       node.port.onmessage=async e=>{
         if(stream!==primary)return;
@@ -503,9 +548,9 @@ window.voiceUI=(()=>{
             clip.push(e.data);
             const level=micLevel(e.data);
             window.lightRing.input(Math.min(1,level/2600));
-            if(micActive(e.data)){heard=true;quiet=0;}else quiet++;
-            if(clip.length>=150||quiet>=(heard?12:45)){
-              const speech=combine(clip);clip=null;waiting=true;captureState(false);
+            if(micActive(e.data)){if(heard&&quiet>=6)pause=5;heard=true;quiet=0;}else quiet++;
+            if(clip.length>=150||quiet>=(heard?12+pause:45)){
+              const speech=combine(clip);clip=null;pause=0;waiting=true;captureState(false);
               try{
                 if(heard)await command(speech,serial,slot,follow);
                 else if(!pending.size&&!outputId)$("alerts").textContent=noSpeech;
@@ -554,7 +599,7 @@ window.voiceUI=(()=>{
   document.addEventListener("visibilitychange",()=>{
     if(document.hidden){if(panel.open)reset();if(mode==="verified")stopInputs();}
   });
-  return {status,reset,command,extra,inputs,closeInputs,listening,identify,inputReady,stampFor,cancelPending,interrupt,playing,
+  return {status,reset,cueStarted,command,extra,inputs,closeInputs,listening,identify,inputReady,stampFor,cancelPending,interrupt,playing,
     processing:()=>pending.size>0,replyOpen:()=>!!listeningSlot,
     capturing:()=>[...inputsBySlot.values()].some(c=>c.capturing),mode:()=>mode};
 })();

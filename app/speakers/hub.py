@@ -16,7 +16,7 @@ from .. import authority, character, storage
 from ..common import fail
 from ..dialogue import NoFinalAnswer
 from ..cameras import speech
-from . import acoustics, capabilities, commands, diagnostics, dialog, inputs, preferences, profiles, rooms, routing
+from . import benchmark, privacy, acoustics, capabilities, commands, diagnostics, dialog, inputs, preferences, profiles, rooms, routing
 from .cues import Cues
 from .model import FOLLOW_FRAMES, PUBLIC_FRAMES, ShortSpeech, unit
 from .sound import Sound
@@ -91,7 +91,10 @@ class Speakers:
         self.vault = profiles.Vault(base)
         self.inputs = {}
         self.inflight = {}
+        self.inbox=privacy.Inbox(self)
         self.play_times = {}
+        self.cue_times = {}
+        self.personal_levels = acoustics.Calibration()
         self.owner = self.project = self.epoch = None
         self.persistent = False
         self.acquiring = asyncio.Lock()
@@ -156,10 +159,13 @@ class Speakers:
         if self.prefix and self.prefix[0]<=now:self.prefix=None
         self.play_times = {k:v for k,v in self.play_times.items() if now - v[0] < 90}
         self.delivery = {k:v for k,v in self.delivery.items() if v[0] > now}
-        if now>=self.practice_due and not self.busy:
+        if now>=self.practice_due and not self.busy and self.front.governor.idle():
             self.practice = diagnostics.practice()
             self.practice_due = now+3600
         self.selection.calibration.expire(now)
+        self.personal_levels.expire(now)
+        self.inbox.expire(now)
+        self.cue_times={k:v for k,v in self.cue_times.items() if now-v[0]<10}
         self.quality.last = {k:v for k,v in self.quality.last.items() if v[0]>now}
         self.sound.expire()
         self.dialog.expire()
@@ -169,6 +175,7 @@ class Speakers:
         """Passive cookie expiry never extends a browser lease to a background grant."""
         if self.stations.config and self.owner == sid:
             self.owner = STATION
+            self.inbox.rows.clear()
             self.pending.clear()
             self.dialog.reset()
             for pair in list(self.wakes):
@@ -210,7 +217,12 @@ class Speakers:
         self.stations.stop(keep=shutdown)
         self.delivery.clear()
         self.inputs.clear()
+        if self.project and getattr(self.front,"desk",None):
+            self.front.desk.assistance.scores.pop(self.project,None)
+        self.inbox.rows.clear()
         self.play_times.clear()
+        self.personal_levels.rows.clear()
+        self.cue_times.clear()
         self.front.rooms.pairing.forget()
         self.dialog.reset()
         self.selection.reset()
@@ -435,6 +447,7 @@ class Speakers:
                 permissions=profiles.RIGHTS,
                 requires=profiles.REQUIRES,
                 quality=dict(self.quality.report(p), selfTest=diagnostics.check(), practice=self.practice,
+                             personal=self.personal_levels.report() if p==self.project else [],
                              calibration=self.selection.calibration.report() if p==self.project else []),
                 mode=mode,
                 remembered=remembered,
@@ -461,6 +474,12 @@ class Speakers:
             )
         if action == "cancelTurn":
             return {"cancelled":self.cancel(sid, data["turn"])}
+        if action == "cueStarted":
+            start,owner,serial=self.cue_times.pop(data["ticket"])
+            if owner!=sid or serial!=self.serial or self.state(sid)!="verified" or self.project!=p:
+                raise ValueError()
+            self.quality.timing(p,"cue",start)
+            return {}
         if action == "playing":
             started, owner, project, serial = self.play_times.pop(data["ticket"])
             if owner != sid or p != project or self.serial != serial or self.state(sid) != "verified":
@@ -487,6 +506,8 @@ class Speakers:
                     self.jobs.discard(asyncio.current_task())
             return {}
         authority.credentials(self.front, data["code"])
+        if action in ("inbox","collect"):
+            return self.inbox.manage(sid,p,data["id"],action)
         if action == "stations":
             await self.stations.activate(sid, p, data)
         elif action == "join":
@@ -534,6 +555,15 @@ class Speakers:
                 self.owner, self.project = sid, p
                 self.sources = set(sources)
                 self.epoch = epoch
+        elif action == "benchmark":
+            self.front.desk.policy.require(p,"speakers",2)
+            if (data.get("consent") is not True or self.stations.config or self.busy or
+                    not any(v.ident==data["id"] and v.level>=2 and "context" in v.rights for v in self.vault.profiles(p))):
+                raise ValueError()
+            self.lock(keep_browser=True)
+            self.enrollment=dict(sid=sid,p=p,test=data["id"],expires=time.monotonic()+360,
+                                 epoch=self.front.desk.policy.view(p)["epoch"],rows=[],busy=False)
+            return benchmark.prompt(self.enrollment)
         elif action == "begin":
             if data["consent"] is not True:
                 raise ValueError()
@@ -552,7 +582,7 @@ class Speakers:
             return self.prompt(self.enrollment)
         elif action == "save":
             e = self.current(sid, p, data["token"])
-            if len(e["rows"]) != 3 or e["busy"]:
+            if "test" in e or len(e["rows"]) != 3 or e["busy"]:
                 raise ValueError()
             self.vault.enroll(p, e["details"], e["rows"])
             self.lock()
@@ -603,6 +633,15 @@ class Speakers:
             e = current
             e["busy"] = True
             raw = await req.read()
+            if "test" in e:
+                if not FOLLOW_FRAMES*640<=len(raw)<=384000 or len(raw)%2 or self.sound.overlaps(raw):
+                    raise ValueError()
+                result=await benchmark.sample(self,e,raw)
+                if self.enrollment is not e or e["expires"]<=time.monotonic() or self.local(sid)!=p or e["epoch"]!=self.front.desk.policy.view(p)["epoch"]:
+                    raise ValueError()
+                if not result["phrase"]:
+                    self.enrollment=None
+                return web.json_response(result)
             if not 64000 <= len(raw) <= 384000 or len(raw) % 2 or self.sound.overlaps(raw):
                 raise ValueError()
             vector, _ = profiles.measurement(await self.worker("speaker", raw), True)
@@ -660,6 +699,9 @@ class Speakers:
         if self.inputs.get(ctx.channel, "") != mic:
             self.dialog.disconnect(ctx.channel)
             self.selection.calibration.rows.pop(ctx.channel, None)
+            for key in list(self.personal_levels.rows):
+                if key[0]==ctx.channel:
+                    del self.personal_levels.rows[key]
             self.quality.last.pop((ctx.project, ctx.channel), None)
             self.inputs[ctx.channel] = mic
         ctx.mic = mic
@@ -875,6 +917,9 @@ class Speakers:
                 # A fresh identity consumes only that speaker's pending turn on that input.
                 ctx.booking = self.dialog.bookings.pop(self.dialog.key(ctx), None)
             if follow:
+                previous=self.dialog.windows.get(ctx.channel)
+                if person and previous and previous.speaker!=person.ident:
+                    outcome="switch"
                 self.dialog.resume(ctx, follow)
             else:
                 self.dialog.windows.pop(ctx.channel, None)
@@ -891,6 +936,9 @@ class Speakers:
             self.quality.timing(ctx.project, "identity",started)
             decoding = time.monotonic()
             outcome = "transcript" if person else "identity"
+            calibration=(ctx.channel,ctx.ident,mic)
+            if person and not ctx.short and not ctx.overlap:
+                self.personal_levels.observe(calibration,raw)
             result = await self.worker("stt", clip)
             recovered = False
             if (person and not ctx.short and not ctx.overlap and not ctx.booking and not follow
@@ -899,7 +947,7 @@ class Speakers:
                 ctx.check()
                 if sound_epoch != self.sound.epoch or self.sound.muted():
                     return ""
-                result = await recover(self.worker, clip)
+                result = await recover(self.worker, clip, self.personal_levels.gain(calibration))
                 recovered = True
             if ctx.short and not result["text"].strip():
                 ctx.check()
@@ -939,8 +987,8 @@ class Speakers:
             if effective < 1:
                 return ""
             voice_ok=True
-            if result.get("uncertain") and (routing.plan(text) or commands.parse(text, ctx.previous).name in (
-                    "web", "dialog", "askWeb", "inventory", "booking")):
+            if result.get("uncertain") and (ctx.short or routing.plan(text) or commands.parse(text, ctx.previous).name in (
+                    "web", "dialog", "askWeb", "inventory", "booking", "partner")):
                 # The pending booking was consumed at turn start. Never reuse
                 # an uncertain confirmation. Stop commands stay available.
                 ctx.check()
@@ -969,7 +1017,9 @@ class Speakers:
             if ui is not None and ctx.report and (ctx.intent.name=="web" or
                     ctx.intent.name=="inventory" and ctx.intent.arg=="sendPrice"):
                 ui["sources"] = ctx.report["sources"]
-            if not ctx.short and not ctx.edit and not ctx.display and ctx.intent.name in ("info", "dialog"):
+            if (not ctx.short and not ctx.edit and not ctx.display and ctx.intent.name in ("info", "dialog")
+                    and not (preferences.allowed(ctx) and "ruhe beim arbeiten" in preferences.values(ctx))
+                    and self.front.character.data["profiles"][self.front.character.data["active"]]["initiative"]!="quiet"):
                 with suppress(ValueError):
                     extra = rooms.hint(ctx)
                     if not extra:
@@ -1012,6 +1062,7 @@ class Speakers:
                         "nodes":"Raum und Geräte",
                         "vacuum":"Saugroboter",
                         "world":"Arbeitsplatz abgerufen",
+                        "partner":"Projektwissen geprüft",
                         "inventory":"Inventaranfrage",
                         "booking":"Buchungsdialog",
                     }[ctx.intent.name],
@@ -1042,6 +1093,10 @@ class Speakers:
                 self.quality.record(ctx.project,ctx.channel,final)
             self.quality.add(ctx.project, started, final, ctx.route, follow)
             self.quality.tool(ctx.project,ctx.intent,final)
+            if (self.serial==serial and getattr(ctx,"read_options",()) and final=="answered"):
+                self.front.desk.assistance.feedback(ctx,True)
+            if final=="answered" and ctx.intent and ctx.intent.name=="info":
+                self.quality.timing(ctx.project,"status",started)
             if follow and self.dialog.token(ctx.channel) == follow:
                 self.dialog.windows.pop(ctx.channel, None)
             if acquired:
@@ -1173,6 +1228,8 @@ class Speakers:
                      and self.wakes.get(pair, (None,))[0] == key)
         reply_token = self.dialog.token(ctx.channel)
         cue = self.cues.offer(key) if awake and not reply_token else {}
+        if cue and sid!="device" and len(self.cue_times)<64:
+            self.cue_times[cue["cue"]]=(time.monotonic(),sid,self.serial)
         return web.json_response(dict(awake=awake, listeningForReply=bool(follow and reply_token),
                                       replyToken=reply_token, tail=tail, **cue))
 

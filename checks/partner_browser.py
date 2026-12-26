@@ -348,6 +348,42 @@ class Browser(baseline.Browser):
             finally:
                 await browser.close()
 
+    async def test_project_assistance(self):
+        async with async_playwright() as pw:
+            browser = await pw.chromium.launch(headless=True, executable_path=os.getenv("CHROMIUM"),
+                args=["--disable-dev-shm-usage","--disable-gpu","--disable-background-networking"])
+            try:
+                page=await browser.new_page(viewport={"width":1200,"height":920})
+                page.set_default_timeout(7000)
+                errors=[]
+                page.on("pageerror",lambda e: errors.append(str(e)))
+                key=integration.secret("login")
+                await page.goto(str(self.site.make_url("/")))
+                await page.fill("#code",key)
+                await page.click("#login button")
+                await page.click("#work")
+                await page.click("#assistNav")
+                root=page.locator("#assistance")
+                await root.get_by_label("Arbeitsschritt",exact=True).fill("Passprobe")
+                await root.get_by_text("Schritt ergänzen",exact=True).click()
+                await page.wait_for_selector('#preview:has-text("Passprobe")')
+                await page.fill("#extraCode",key)
+                await page.click('#confirm button[value="yes"]')
+                await root.get_by_text("Passprobe",exact=True).wait_for()
+                await root.get_by_text("Wissensnetz",exact=True).click()
+                await root.get_by_label("Begriff",exact=True).fill("Temperatursensor")
+                await root.get_by_label("Ziel",exact=True).fill("Montierung")
+                await root.get_by_text("Beziehung bestätigen",exact=True).click()
+                await page.wait_for_selector('#preview:has-text("Montierung")')
+                await page.fill("#extraCode",key)
+                await page.click('#confirm button[value="yes"]')
+                await root.get_by_text("Temperatursensor passt zu Montierung",exact=True).first.wait_for()
+                await page.click("#invNav")
+                self.assertEqual(await root.inner_text(),"")
+                self.assertEqual(errors,[])
+            finally:
+                await browser.close()
+
     async def test_review_and_commit_bill(self):
         desk=self.front.desk
         inv,p=desk.inventory,"Allgemein"

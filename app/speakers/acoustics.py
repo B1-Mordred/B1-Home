@@ -51,10 +51,19 @@ class Calibration:
             if not rows:
                 del self.rows[channel]
 
+    def gain(self,key):
+        """Limit recovery amplification in noisy conditions. Never change identity audio."""
+        rows=self.rows.get(key,())
+        if len(rows)<3:
+            return 1.
+        return .65 if median(r[2] for r in rows)<10 or median(r[3] for r in rows)>.15 else 1.
+
     def report(self):
         self.expire(time.monotonic())
         summaries = []
         for channel, rows in self.rows.items():
+            if isinstance(channel,tuple):
+                channel=channel[0]
             kind = {"browser":"Browser", "device":"USB", "term":"Raumterminal"}.get(channel.split("/")[0],"Kamera")
             floor, snr, clip = (median(x[i] for x in rows) for i in range(1,4))
             advice = ("Kalibrierung läuft" if len(rows) < 3 else "Pegel reduzieren" if clip > .15

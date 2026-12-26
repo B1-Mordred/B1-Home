@@ -305,11 +305,25 @@ class Front:
                      and not session["private"] and not self.remote)
             p = session.get("project")
             topics = routing.typed(session,self.desk.policy,p) if typed else []
-            ref = routing.select(topics,prompt)
-            follow = routing.follow(prompt,ref) if ref else None
-            inventory = stock.parse(prompt)
-            steps = routing.plan(prompt)
-            local = None if prompt.startswith("/") else dialog.query(question,"")
+            try:
+                read_text=routing.corrected(prompt) if typed else prompt
+            except ValueError:
+                return fail(422,"Bitte die korrigierte Frage einzeln stellen.")
+            ref = routing.select(topics,read_text)
+            follow = routing.follow(read_text,ref) if ref else None
+            inventory = stock.parse(read_text)
+            steps = routing.plan(read_text)
+            local = None if prompt.startswith("/") else dialog.query(normal(read_text).removeprefix("jarvis "),"")
+            if typed and not prompt.startswith("/"):
+                if query:=commands.relations.QUERY.fullmatch(question):
+                    try:
+                        rows=self.desk.assistance.read(p,query[1],inventory=True,files=True,world=True)
+                        answer=commands.relations.reply(rows,query[1])
+                    except desk.ERRORS:
+                        return fail(403,"Projektwissen ist nicht freigegeben.")
+                    return await self.desk.send_result(req,{"text":answer})
+                if not any((inventory,steps,local,follow)):
+                    follow=routing.learned(self.desk,p,prompt)
             if follow and follow.name=="inventory":
                 inventory = ("inventory",follow.arg,follow.value)
             if steps or inventory or follow or (local and local[0] in dialog.READ and typed):

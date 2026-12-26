@@ -64,6 +64,12 @@
         <input type="range" min="0" max="25" step="1" id="characterWit">
       </div>
       <small>Höchstens bei jeder vierten passenden Antwort. Freigaben, Warnungen und Webbefunde bleiben sachlich.</small>
+      <label>Humor<select id="characterHumor"><option value="light">Dezent sarkastisch</option><option value="gentle">Sanft ohne Spott</option><option value="dry">Trocken und knapp</option></select></label>
+      <label>Eigeninitiative<select id="characterInitiative"><option value="normal">Situativ</option><option value="quiet">Zurückhaltend</option><option value="suggest">Nächsten Schritt anbieten</option></select></label>
+      <label>Neugier<select id="characterCuriosity"><option value="normal">Situativ</option><option value="low">Nur nötige Rückfragen</option><option value="high">Gezielt nachfragen</option></select></label>
+      <label>Direktheit<select id="characterDirectness"><option value="normal">Situativ</option><option value="direct">Ergebnis zuerst</option><option value="tactful">Behutsam</option></select></label>
+      <label>Satzpausen<select id="characterPause"><option value="normal">Automatisch</option><option value="short">Kürzer</option><option value="long">Länger</option></select></label>
+      <label>Raumlautstärke<select id="characterRoom"><option value="normal">Wie eingestellt</option><option value="night">Nachts leiser</option><option value="adaptive">Nachts und in ruhigen Räumen leiser</option></select></label>
       <label>Lokale Piper-Stimme<select id="characterVoice"></select></label>
       <label id="speakerNumber">Ausdruck oder Sprecher<select id="characterSpeaker"></select></label>
       <div class="characterSlider">
@@ -132,6 +138,7 @@
     <button data-panel="world" id="worldNav">Arbeitsplatz</button>
     <button data-panel="nodes" id="nodesNav">Geräte</button>
     <button data-panel="inventory" id="invNav">Inventar</button>
+    <button data-panel="assistance" id="assistNav">Projektassistenz</button>
     <button data-panel="partner" id="partnerNav" hidden>Werkstatt</button>
     <button data-panel="dimensions" id="dimensionNav" hidden>Maßvergleich</button>
     <button data-panel="controlCenter" id="boardNav">Kontrollzentrum</button>
@@ -168,6 +175,7 @@
       <button id="measureModel">Zum Projektzwilling</button>
     </div>
   </section>
+  <section id="assistance" hidden aria-labelledby="assistNav"></section>
   <section id="inventory" hidden>
     <div class="invBar"><output id="invStatus" role="status"></output><button id="invNew" class="primary" hidden>Artikel anlegen</button></div>
     <div id="invBody" hidden>
@@ -1547,7 +1555,7 @@
   <p id="voiceState" role="status"></p><p id="voiceNotice" role="alert"></p>
   <section id="voiceRequests"></section>
   <details id="voiceDiagnostics">
-    <summary>Dialogqualität · JARVIS 9.5</summary>
+    <summary>Dialogqualität · JARVIS 10.0</summary>
     <small>Letzte 120 Versuche im Arbeitsspeicher dieses Projekts. Zeiten von der Stimmprüfung bis zum Antworttext. Ohne Aufnahmen, Inhalte oder Namen.</small>
     <div class="capgrid" id="voiceMetrics"></div>
     <p id="voiceBreakdown"></p>

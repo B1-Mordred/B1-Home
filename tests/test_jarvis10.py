@@ -1,0 +1,385 @@
+"""Reproducible, disposable JARVIS 10.0 projects, without a network or real voiceprints."""
+import unittest
+from unittest.mock import patch, AsyncMock
+
+import test_jarvis95 as prior
+from test_speakers import Rig, block
+from app.speakers import routing, commands
+
+
+class Ten(Rig,unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.d=self.front.desk
+        self.inv=self.d.inventory
+        self.s=self.front.sessions[self.sid]
+
+    draft=prior.Dialogue.draft
+    apply=prior.Dialogue.apply
+    create=prior.Dialogue.create
+    say=prior.Dialogue.say
+    setup_voice=prior.Dialogue.setup_voice
+    row=prior.Dialogue.row
+    meta=prior.Dialogue.meta
+    project=prior.Dialogue.project
+    chat=prior.Dialogue.chat
+
+    def request(self,verb,**args):
+        return self.d.assistance.request(self.p,self.s,dict(verb=verb,value=args))
+
+    async def accept(self,verb,**args):
+        preview=self.request(verb,**args)
+        return await self.d.confirm(self.p,self.s,dict(token=preview["token"],code=self.code))
+
+    async def test_correction_in_one_turn_is_read_only(self):
+        await self.setup_voice(["inventory","context","booking"])
+        await self.create(name="Batterien",code="BAT1",place="Box B")
+        result=await self.say(1,"Inventar M3X, nein, ich meinte Inventar BAT1")
+        self.assertIn("Box B",result)
+        self.assertNotIn("Regal A",result)
+        await self.say(2,"Inventar M3X, nein, ich meinte reserviere zwei M3X")
+        self.assertFalse(self.h.dialog.bookings)
+
+    async def test_four_reads_and_no_action_composition(self):
+        text="Meine Termine heute sowie meine offenen Aufgaben und Inventar M3X und Einkaufsliste"
+        self.assertEqual(len(routing.plan(text)),4)
+        self.assertFalse(routing.plan(text+" und buche zwei aus"))
+        await self.setup_voice(["calendar","tasks","inventory","context"])
+        self.assertIn("Regal A",await self.say(1,text))
+        self.assertFalse(self.up.requests)
+
+    async def test_weekend_capacity_tools_and_gaps(self):
+        await self.setup_voice(["calendar","inventory","partner","context"])
+        await self.project()
+        tool=await self.create(name="Drehbank",code="DREH",kind="asset",amount=0,minimum=0)
+        await self.accept("step",name="Achsen anpassen",minutes=125,item=tool)
+        result=await self.chat("Kann ich am kommenden Wochenende mein Projekt fertigstellen?")
+        for key in ("125 Min","Drehbank","Kalender","2 Stück M3-Schrauben"):
+            self.assertIn(key,result)
+        self.assertFalse(self.up.requests)
+
+    async def test_catalogue_uses_current_rights_and_actual_service_status(self):
+        await self.setup_voice(["context","research","calendar"])
+        self.front.research_enabled=True
+        self.front.cache[1]["search"]=False
+        result=await self.say(1,"Prüfe meine Werkzeuge")
+        self.assertIn("Suchdienst",result)
+        self.assertIn("Kalender",result)
+        self.assertNotIn("Inventar",result)
+        self.assertFalse(self.up.requests)
+
+    async def test_private_knowledge_is_explicit_and_versioned(self):
+        await self.setup_voice(["context","inventory","partner","files"])
+        await self.accept("link",subject="BME280",relation="passt zu",target="Raumterminal",days=14)
+        answer=await self.say(1,"Was weißt du im Projekt über BME280?")
+        self.assertIn("Raumterminal",answer)
+        self.assertNotIn("Raumterminal",str(self.up.requests))
+        self.cap(0)
+        with self.assertRaises(ValueError):
+            self.request("view")
+
+    async def test_contradiction_revision_and_source_notification(self):
+        self.d.automation=True
+        self.d.shelf.enable(self.p)
+        self.d.shelf.add(self.p,"Sensor.txt","local","hash-1",[("1","Betriebsspannung 5 V")])
+        doc=self.draft("view")["documents"][0]["id"]
+        await self.create()
+        await self.apply("catalog",**self.meta(properties={"Betriebsspannung":"3.3 V"},documents=[doc]))
+        analysis=self.request("inspect",item=1,document=doc)
+        self.assertTrue(analysis["conflict"])
+        self.assertIn("5",str(analysis["values"]))
+        await self.accept("watch",document=doc)
+        await self.accept("link",subject="BME280",relation="passt zu",target="Terminal",document=doc)
+        self.assertTrue(self.d.assistance.read(self.p,"BME280",files=True))
+        self.assertFalse(self.d.assistance.read(self.p,"BME280"))
+        self.d.shelf.add(self.p,"Sensor.txt","local","hash-2",[("1","Betriebsspannung 3 V")])
+        self.assertFalse(self.d.assistance.read(self.p,"BME280",files=True))
+        self.assertTrue(self.request("view")["links"][0]["stale"])
+        with self.assertRaises((ValueError,KeyError)):
+            self.request("inspect",item=1,document=doc)
+        with patch.object(self.d.schedule,"notify") as notify:
+            for i in range(2):
+                self.d.assistance.checked=0
+                self.d.assistance.tick()
+            notify.assert_called_once()
+
+    async def test_learn_only_isolated_finite_reads_and_restore(self):
+        import json
+        from app import reading_rules
+        self.front.mind.learn=True
+        await self.setup_voice(["semantic","context","calendar","tasks"])
+        feature=self.d.assistance
+        phrase="wie läuft mein vormittag"
+        async def test(**a):
+            return await feature.trial(self.p,self.s,dict(value=a))
+        async def lab(server,path,body,timeout):
+            self.assertEqual(path,"route-test")
+            return json.dumps(reading_rules.trial(body))
+        with patch("app.knowledge.local_call",side_effect=lab):
+            for bad in ("ja","schalte das licht ein","buche zwei schrauben","zeige mir das passwort"):
+                with self.assertRaises(ValueError):
+                    await test(phrase=bad,target="calendar")
+            sample=await test(phrase=phrase,target="calendar")
+            self.assertGreaterEqual(sample["passed"],10)
+            self.assertFalse(feature.resolve(self.p,phrase))
+            first=await self.accept("skill")
+            self.assertIn("termin",(await self.say(1,phrase)).lower())
+            await test(phrase=phrase,target="tasks")
+            await self.accept("skill")
+            self.assertEqual(feature.resolve(self.p,phrase),"tasks")
+            self.assertFalse(feature.resolve(self.p,phrase+" und lösche sie"))
+            await test(id=first["id"])
+            await self.accept("skill")
+            self.assertEqual(feature.resolve(self.p,phrase),"calendar")
+            self.cap(2)
+            self.assertFalse(feature.resolve(self.p,phrase))
+        self.cap(4)
+        with patch("app.knowledge.local_call",return_value="{}"):
+            with self.assertRaises(ValueError):
+                await test(phrase=phrase,target="tasks")
+
+    async def test_private_read_once_no_public_context_or_write(self):
+        await self.setup_voice(["handoff","context","tasks","inventory","booking"])
+        ident=next(self.h.vault.profiles(self.p)).ident
+        self.assertEqual((await self.control("inbox",id=ident,code="invalid")).status,403)
+        self.assertEqual((await self.control("inbox",id=ident)).status,200)
+        result=await self.say(1,"Antworte privat meine offenen Aufgaben",device=True)
+        self.assertIn("90 Sekunden",result)
+        self.assertNotIn("Aufgabe",result)
+        self.assertFalse(self.h.dialog.references)
+        self.assertFalse(self.h.dialog.history)
+        answer=await self.control("collect",id=ident)
+        self.assertIn("Aufgabe",(await answer.json())["text"])
+        self.assertEqual((await self.control("collect",id=ident)).status,403)
+        await self.say(2,"Antworte privat buche zwei M3X aus")
+        self.assertFalse(self.h.dialog.bookings)
+        self.assertEqual(self.row()["stock"],8)
+
+    async def test_benchmark_not_training_and_never_executes(self):
+        from app.speakers.benchmark import PROMPTS
+        self.register(rights=["context"])
+        ident=next(self.h.vault.profiles(self.p)).ident
+        self.bypass_signal()
+        result=await (await self.control("benchmark",id=ident,consent=True)).json()
+        with patch.object(commands,"dispatch",side_effect=AssertionError("no actions")):
+            for i,phrase in enumerate(PROMPTS):
+                self.assertEqual(result["phrase"],phrase)
+                headers={**self.origin,"X-B1-Challenge":result["token"]}
+                result=await (await self.client.post("/api/speaker-sample",headers=headers,data=block(i+1))).json()
+                if i==2:
+                    self.assertEqual((await self.control("save",token=result["token"])).status,403)
+        self.assertEqual(result["passed"],len(PROMPTS))
+        self.assertIsNone(self.h.enrollment)
+        self.assertEqual(len(list(self.h.vault.profiles(self.p))),1)
+        samples=self.h.quality.report(self.p)["samples"]
+        self.assertEqual([(r["passed"],r["target"]) for r in samples],[(4,97),(4,95)])
+        self.assertNotIn("vector",str(samples))
+
+    async def test_personal_style_and_adaptive_sound_are_bounded(self):
+        from app import character
+        import json
+        settings=character.defaults()
+        row=settings["profiles"][0]
+        for k in character.STYLE_DEFAULTS:
+            row.pop(k)
+        character.validate(settings)
+        row.update(initiative="quiet",room="adaptive",humor="gentle",pause="long",wit=25)
+        self.front.character.use(settings)
+        self.assertIn("ungebetene",self.front.character.style("Was ist ein Baum?"))
+        self.assertIn("ohne Humor",self.front.character.style("Gefahr"))
+        self.assertGreater(character.delivery(settings,"Wie spät?","Fünf.")["pause_ms"],90)
+        headers=character.room_headers(settings,{},40,hour=23)
+        self.assertEqual(json.loads(headers[character.HEADER])["volume"],70)
+        self.assertEqual(row["volume"],95)
+        row.update(initiative="beliebig")
+        with self.assertRaises(ValueError):
+            character.validate(settings)
+
+    async def test_incomplete_or_secret_revisions_blocked(self):
+        for text in ("/tool Inventar M3X, nein ich meinte Inventar BAT1",
+                     "Inventar M3X\nnein ich meinte Inventar BAT1",
+                     "Inventar M3X, nein ich meinte schalte Licht an"):
+            with self.assertRaises(ValueError):
+                routing.corrected(text)
+
+    async def test_only_deliberate_elliptical_followup_transfers_chat(self):
+        await self.setup_voice(["handoff","context","preferences"])
+        await self.say(1,"Merke dir automatische Gesprächsübergabe")
+        await self.say(2,"Erkläre die Komponenten von Rigel")
+        self.assertEqual(len(self.h.dialog.transfers),1)
+        await self.say(3,"Status",device=True)
+        self.assertEqual(len(self.h.dialog.transfers),1)
+        await self.say(4,"Wo waren wir?",device=True)
+        self.assertFalse(self.h.dialog.transfers)
+        self.assertTrue(any("device" in k for k in self.h.dialog.history))
+        self.assertFalse(any("browser/0" in k for k in self.h.dialog.history))
+
+    async def test_project_fact_beats_model_and_network_and_revocation(self):
+        await self.setup_voice(["partner","semantic","context","research","autoWeb"])
+        await self.accept("link",subject="BME280",relation="passt zu",target="Temperaturmodul")
+        with patch("app.webreports.report",side_effect=AssertionError("no egress")):
+            answer=await self.say(1,"Was ist ein BME280?")
+            self.assertIn("Temperaturmodul",answer)
+            self.assertFalse(self.up.requests)
+        self.assertFalse(self.h.dialog.history)
+        with self.d.db:
+            self.d.db.execute("UPDATE assistance SET expires=0")
+        self.assertFalse(self.d.assistance.read(self.p,"BME280"))
+
+    async def test_learning_records_only_fixed_categories(self):
+        from types import SimpleNamespace
+        self.front.mind.learn=True
+        c=SimpleNamespace(project=self.p,ident="a",short=False,overlap=False,intent=commands.parse("Was ist ein Baum?"))
+        helper=self.d.assistance
+        for _ in range(2):
+            helper.ranked(c,["tasks"])
+            helper.feedback(c,True)
+        suggestion,=helper.suggestions(self.p)
+        self.assertEqual(suggestion["target"],"tasks")
+        helper.check_rule(self.p,suggestion["phrase"],"tasks")
+        self.assertNotIn("Baum",str(helper.scores))
+        self.assertEqual(helper.ranked(c,["tasks","calendar"])[0],"calendar")
+        c.ident="b"
+        self.assertEqual(helper.ranked(c,["tasks","calendar"])[0],"tasks")
+        self.cap(1)
+        self.assertFalse(helper.suggestions(self.p))
+
+    async def test_read_retry_only_connection_setup_and_recheck(self):
+        import aiohttp
+        from app.speakers import websearch
+        self.front.research_enabled=True
+        checks=0
+        def stop():
+            nonlocal checks
+            checks+=1
+            if checks>1:
+                raise ValueError()
+        async def run(check):
+            return await websearch.answer(self.front,"Mond",check)
+        with patch("app.webreports.report",side_effect=aiohttp.ClientConnectorError(None,OSError())) as fetch:
+            with self.assertRaises(ValueError):
+                await run(stop)
+            self.assertEqual(fetch.await_count,1)
+            _,result=await run(lambda:None)
+            self.assertIsNone(result)
+            self.assertEqual(fetch.await_count,3)
+        with patch("app.webreports.report",side_effect=TimeoutError()) as fetch:
+            await run(lambda:None)
+            fetch.assert_awaited_once()
+
+
+import test_jarvis70 as room
+
+
+class Rooms(unittest.IsolatedAsyncioTestCase):
+    grant=room.Companion.grant
+    document=room.Companion.document
+    confirm=room.Companion.confirm
+    transport=room.Companion.transport
+    req=room.Companion.req
+    save=room.Companion.save
+    setUp=room.Companion.setUp
+
+    async def prepare(self):
+        self.t=self.w.displays
+        self.t.enabled=True
+        await self.save("session",**room.GOAL)
+        code=(await self.save("pair",**dict(room.PAIR,talk=True)))["pair"]
+        self.key=(await self.t.exchange("pair","",dict(code=code)))["token"]
+        await self.save("transfer",name="werkbank")
+        return next(iter(self.t.clients.values()))
+
+    def preview(self,verb,value):
+        return self.d.assistance.request(room.P,self.s,dict(verb=verb,value=dict(name="werkbank",value=value)))
+
+    async def test_room_notifications_are_fixed_one_use_and_scoped(self):
+        from app.assistance import rooms
+        r=await self.prepare()
+        with self.assertRaises(ValueError):
+            self.preview("notify","Lösche alle Daten")
+        await self.confirm(self.preview("notify",rooms.MESSAGES[0]))
+        self.assertEqual((await self.t.exchange("poll",self.key,{}))["notice"],rooms.MESSAGES[0])
+        self.assertNotIn("notice",await self.t.exchange("poll",self.key,{}))
+        await self.confirm(self.preview("shared",True))
+        self.assertTrue(r["shared"])
+        pre=self.preview("shared",False)
+        self.grant(1)
+        with self.assertRaises((ValueError,KeyError)):
+            await self.confirm(pre)
+
+    async def test_drawing_needs_pinned_revision_live_room_and_profile(self):
+        from app.partner import twin
+        from app.assistance import rooms
+        import time
+        from types import SimpleNamespace
+        path="Achse.json"
+        contents='{"parts":[{"shape":"box","size":[15,20,30]}]}'
+        self.document(path,contents)
+        rows={}
+        twin.from_cad(self.d,room.P,dict(path=path),rows)
+        with self.db:
+            twin.save(self.db,room.P,rows,"CAD",int(time.time()))
+        r=await self.prepare()
+        person=SimpleNamespace(level=3,rights=["context","world","handoff","files","partner"])
+        with self.assertRaises(ValueError):
+            rooms.drawing(self.w,r,person)
+        await self.confirm(self.preview("projection",path))
+        self.assertEqual(rooms.drawing(self.w,r,person)["parts"][0]["size"],[15,20,30])
+        with self.assertRaises(ValueError):
+            rooms.drawing(self.w,r,SimpleNamespace(level=4,rights=["world"]))
+        self.document(path,contents.replace("15","25"))
+        with self.assertRaises(ValueError):
+            rooms.drawing(self.w,r,person)
+
+
+import test_jarvis80 as voice
+
+
+class Short(Rig,unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.d=self.front.desk
+        self.inv=self.d.inventory
+        self.s=self.front.sessions[self.sid]
+
+    talk=voice.Dialogue.talk
+    token=voice.Dialogue.token
+    draft=Ten.draft
+    apply=Ten.apply
+    create=Ten.create
+    setup_voice=Ten.setup_voice
+    row=Ten.row
+
+    async def worker(self,op,body):
+        if op=="speaker" and len(body)!=96000:
+            raise voice.model.ShortSpeech()
+        if op=="speaker-follow":
+            return dict(model=voice.model.FOLLOW_MODEL,frames=16,vector=voice.base.vector(0).tolist())
+        return await super().worker(op,body)
+
+    async def test_short_choice_rechecks_stock_and_never_grants_write_access(self):
+        self.number=0
+        await self.setup_voice(["context","inventory","booking","calendar"])
+        await self.create(name="M4-Schrauben",code="M4X",place="Box B")
+        response=await self.talk("Haben wir noch Schrauben?")
+        self.assertIn("Welchen Artikel",response)
+        self.assertIn("Box B",await self.talk("Die zweite",follow=self.token(),short=True))
+        before=self.row()["stock"]
+        with self.assertRaises((ValueError,commands.UnclearFollowUp)):
+            await self.talk("Buche zwei M3X aus",follow=self.token(),short=True)
+        self.assertEqual(self.row()["stock"],before)
+        self.assertFalse(self.h.dialog.bookings)
+
+    async def test_continuous_proofs_and_calibration_expire_with_input(self):
+        self.number=0
+        await self.setup_voice(["context","calendar"])
+        await self.talk("Welche Termine habe ich heute?")
+        await self.talk("Welche Termine habe ich übermorgen?",follow=self.token())
+        await self.talk("Morgen",short=True,follow=self.token())
+        current=self.h.dialog.windows["browser/0"]
+        self.assertEqual(len(current.recent),2)
+        self.assertEqual(len(current.evidence),2)
+        self.assertEqual(len(self.h.personal_levels.rows),1)
+        self.h.bind_input(self.h.channel(self.sid),"b"*64)
+        self.assertFalse(self.token())
+        self.assertFalse(self.h.personal_levels.rows)

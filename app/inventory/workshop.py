@@ -67,7 +67,7 @@ def summary(lines,alternatives=False):
     return " ".join(result)
 
 
-def weekend(desk,p,now=None):
+def weekend(desk,p,now=None,*,slots=None):
     """Largest continuous free slot within local 09–18 h, no event titles or remote feeds."""
     desk.policy.require(p,"calendar",1)
     stamp=int(time.time()) if now is None else now
@@ -95,6 +95,8 @@ def weekend(desk,p,now=None):
             lo=max(lo,(ev["end"]+59)//60*60)
         if lo<hi:
             blocks.append((lo,hi))
+        if slots is not None:
+            slots.extend(blocks)
         a,b=max(blocks,key=lambda pair:pair[1]-pair[0],default=(0,0))
         def clock(ts):
             return datetime.fromtimestamp(ts,personal.ZONE).strftime("%H:%M")

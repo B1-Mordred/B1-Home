@@ -77,12 +77,15 @@ class Desk:
         self.vacuum=Vacuums(self)
         self.world=World(self)
         self.life=Life(self)
+        from .assistance import Assistance
+        self.assistance=Assistance(self)
         self.error=""
         if not self.python:
             with self.db:
                 self.db.execute("UPDATE timers SET enabled=0 WHERE kind='Python'")
 
     def wipe(self,p):
+        self.assistance.erase(p)
         inventory.erase_project(self.db, p)
         self.board.erase(p)
         self.partner.erase(p)
@@ -111,7 +114,7 @@ class Desk:
            UNION SELECT project FROM docs UNION SELECT project FROM journal UNION SELECT project FROM authority UNION SELECT project FROM cards
            UNION SELECT project FROM morning UNION SELECT project FROM activity UNION SELECT project FROM initiative UNION SELECT project FROM mandates
            UNION SELECT project FROM mandate_facts UNION SELECT project FROM mandate_lessons
-           UNION SELECT project FROM inventory_items UNION SELECT project FROM inventory_grants
+           UNION SELECT project FROM inventory_items UNION SELECT project FROM inventory_grants UNION SELECT project FROM assistance
            UNION SELECT project FROM partner_models UNION SELECT project FROM partner_skills UNION SELECT project FROM partner_notes
            UNION SELECT project FROM vacuums UNION SELECT project FROM vacuum_events
            UNION SELECT project FROM node_rooms UNION SELECT project FROM node_devices
@@ -264,6 +267,7 @@ class Desk:
                 if self.policy.stopped:
                     continue
                 self.ops.tick()
+                self.assistance.tick()
                 if not self.automation:
                     continue
                 await self.initiative.tick()
@@ -336,6 +340,7 @@ class Desk:
         targets={r[0] for r in self.db.execute("""SELECT DISTINCT target FROM shared
                 JOIN items ON item=id WHERE project=?""",(p,))}
         self.policy.change(p,n,tools)
+        self.assistance.revoke(p)
         self.revision[p]=self.revision.get(p,0)+1
         self.pending.pop(p,None)
         for s in self.front.sessions.values():
@@ -708,6 +713,8 @@ class Desk:
         if action=="mission":
             result=self.board.commit(p,s,a,data)
             return await result if asyncio.iscoroutine(result) else result
+        if action=="assistance":
+            return self.assistance.commit(p,s,a,data)
         if action=="inventory":
             return self.inventory.commit(p,s,a,data)
         if action=="life":
@@ -883,6 +890,10 @@ class Desk:
     async def dispatch(self,p,s,a):
         op=a["action"]
         ident=a.get("id")
+        if op=="assistance":
+            if a["verb"]=="trial":
+                return await self.assistance.trial(p,s,a)
+            return self.assistance.request(p,s,a)
         if op=="inventory":
             if a["verb"] in ("scan", "photo"):
                 return await inventory.catalog.capture(self.inventory,p,s,a)
@@ -1084,6 +1095,8 @@ class Desk:
                 demo=s.get("demo55")
                 expired=not demo or demo["end"]<=time.monotonic()
                 return fail(422,"Vorschau abgelaufen. Bitte erneut prüfen.",reason="contextExpired" if expired else None)
+            if data.get("action")=="assistance" or pending and pending[3]=="assistance":
+                return fail(422,"Projektassistenz · Bitte Zuordnungen, Freigaben, Anmeldecode und Stand prüfen.")
             if data.get("action")=="inventory" or pending and pending[3]=="inventory":
                 return fail(422,"Inventar · Eingaben, Anmeldecode, Freigaben und Datenstand prüfen.")
             if data.get("action")=="survey" or pending and pending[3]=="survey":

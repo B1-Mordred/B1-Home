@@ -2,7 +2,7 @@
 const $ = id => document.getElementById(id);
 let pasted=false;
 let active=false, busy=false, req=null, output=new Audio(), playback=Promise.resolve(), generation=0;
-let stream=null,ctx=null,manual=false,recording=false,frames=[],silence=0,voiced=false;
+let stream=null,ctx=null,manual=false,recording=false,frames=[],silence=0,pauseFrames=0,voiced=false;
 let voiceSerial=null,followToken="",manualReply="",outputId=null;
 let sending=false,waking=false,queue=[],epoch=0,entries=[],announced=new Set();
 
@@ -429,6 +429,7 @@ async function acknowledge(ticket,start,pending,headers,sink,current){
     if(!current()||cue.cancelled||document.hidden||busy)return null;
     await new Promise(resolve=>{
       cue.finish=player.onended=resolve;
+      player.onplaying=()=>{player.onplaying=null;if(current())window.voiceUI?.cueStarted?.(ticket);};
       player.onerror=()=>{$("alerts").textContent="Bestätigung konnte nicht abgespielt werden.";resolve();};
       timeout=setTimeout(()=>{player.pause();resolve();},5500);
       player.play().catch(player.onerror);
@@ -448,7 +449,7 @@ function record(button,follow="",prefix=[]){
   if(button){epoch++;waking=false;}
   manual=button;recording=true;voiced=(!button&&!!follow)||prefix.some(micActive);
   $("alerts").textContent="";
-  silence=0;frames=prefix;queue=[];micState();
+  pauseFrames=0;silence=0;frames=prefix;queue=[];micState();
 }
 async function finish(){
   if(!recording)return;
@@ -475,10 +476,10 @@ async function frame(samples){
   if(!stream||busy||sending||activeCue){clearEdge("0");return;}
   if(recording){
     window.lightRing.input(Math.min(micLevel(samples)/2600,1));
-    frames.push(samples);if(micActive(samples)){voiced=true;silence=0;}else silence++;
+    frames.push(samples);if(micActive(samples)){if(voiced&&silence>=6)pauseFrames=5;voiced=true;silence=0;}else silence++;
     // Keep classic push-to-talk explicit. With verification the button also
     // finishes immediately, while hands-free speech uses a shorter pause.
-    if(frames.length>=375||((!manual||voiceSerial)&&(voiced?silence>=(manual?25:13):frames.length>70)))await finish();
+    if(frames.length>=375||((!manual||voiceSerial)&&(voiced?silence>=(manual?25:13+pauseFrames):frames.length>70)))await finish();
   }else if($("wake").checked){
     if(queue.length<=wakeBufferLimit())queue.push(samples);
     if(waking||queue.length<2)return;

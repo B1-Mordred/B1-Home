@@ -51,6 +51,7 @@ class Turn:
     duplex: bool = False
     evidence: tuple = ()
     report: object = None
+    recent: tuple = ()
 
 
 class Dialogue:
@@ -156,6 +157,18 @@ class Dialogue:
         ctx.edit = "resume"
         return "Gespräch übernommen. Wo möchtest du weitermachen?"
 
+    def continue_elsewhere(self,ctx,text):
+        from .profiles import normal
+        if normal(text) not in {"und weiter","wo waren wir","wie geht es damit weiter","mach da weiter",
+                                 "wiederhole die letzte antwort","zeig mir noch mal die zeichnung dazu"}:
+            return False
+        self.expire()
+        row=self.transfers.get((ctx.project,ctx.ident))
+        if not row or row[1]==self.key(ctx) or ctx.short or ctx.overlap:
+            return False
+        self.handoff(ctx,False)
+        return ctx.edit=="resume"
+
     def history_for(self, ctx, text=""):
         self.expire()
         if not self.allowed(ctx) or getattr(ctx, "edit", "") == "new":
@@ -184,6 +197,11 @@ class Dialogue:
             if (float(ctx.sample @ anchor) < floor
                     or float(ctx.sample @ unit(sum(entry.evidence))) < floor):
                 raise ValueError()
+        # Compare with up to two independently authenticated full turns as well.
+        # Only the fresh proof can open a new anchor. The short-turn budget stays fixed.
+        if entry.recent and float(ctx.sample @ unit(sum(entry.recent))) < (.48 if ctx.short else .37):
+            raise ValueError()
+        ctx.recent=entry.recent if ctx.short else (*entry.recent[-1:],ctx.sample)
         if ctx.short:
             if not entry.evidence or len(entry.evidence) >= 3:
                 raise ValueError()
@@ -221,12 +239,18 @@ class Dialogue:
             self.transfers.pop((ctx.project, ctx.ident), None)
             turns.append((text[:500], answer[:380]))
             self.history[key] = (now + (LONG_HISTORY if extended else HISTORY), turns)
+            from . import preferences
+            if (self.advanced(ctx,"handoff") and preferences.allowed(ctx) and
+                    (not ctx.stream or "link" in ctx.stream.flags) and
+                    "automatische gesprächsübergabe" in preferences.values(ctx)):
+                self.handoff(ctx,True)
         if ctx.source.startswith("term/"):
             return  # Room terminals require a full voice proof on every turn.
         self.windows[ctx.channel] = Turn(ctx.ident, secrets.token_urlsafe(24), now + WINDOW, kind,
             kind=="dialog" and "duplex" in ctx.rights and ctx.cap>=3 and
             ctx.hub.front.desk.partner.enabled and ctx.hub.front.desk.policy.limit(ctx.project,"partner",ctx.cap)>=3,
-            ctx.evidence or (ctx.sample,), ctx.report if kind == "web" else None)
+            ctx.evidence or (ctx.sample,), ctx.report if kind == "web" else None,
+            getattr(ctx,"recent",()) or ((ctx.sample,) if ctx.sample is not None else ()))
 
     def token(self, channel):
         entry = self.windows.get(channel)
