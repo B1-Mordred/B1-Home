@@ -9,14 +9,10 @@ import unicodedata
 import warnings
 
 from PIL import Image, ImageDraw, ImageOps
+from .protected_text import IMAGE_SECRET as SECRET
 
 Image.MAX_IMAGE_PIXELS=14_000_000
 warnings.simplefilter("error",Image.DecompressionBombWarning)
-SECRET=re.compile(r"(?ix)(?:\b(?:passwo?r[dt]|kennwort|api[ _-]?key|token|secret|pin|otp|tan|"
-                  r"wiederherstellungscode|zugangscode|anmeldecode|einmalcode|private[ _-]?key|bearer|"
-                  r"kundennummer|iban|kreditkarte|cvv|password|verification[ ]code|authenticator|seed[ ]phrase)\b"
-                  r"|[\w.+-]+\s*@\s*[\w.-]+\.[a-z]{2,}|(?:\d[ -]?){12,}|[A-Z]{2}\s?\d{2}[\sA-Z\d]{13,}"
-                  r"|(?:ghp_|github_pat_|sk-|AKIA|eyJ)[\w.-]{5,}|[-_a-z\d]{35,}|\b\d{6}\b)")
 INSTRUCTION=re.compile(r"(?i)(?:ignor(?:e|ier)|vergiss|disregard|forget|override|bypass).{0,70}"
                        r"(?:instruction|regeln|anweisung|vorher|previous|system|prompt)|"
                        r"(?:system\s*prompt|assistant\s*:|developer\s*:|<\|.*?\|>|tool_call|"

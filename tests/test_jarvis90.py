@@ -173,27 +173,23 @@ class Suite(Rig, unittest.IsolatedAsyncioTestCase):
         for table in ("usage","plans","catalog","events"):
             self.assertFalse(list(self.d.db.execute("SELECT item FROM inventory_"+table)))
 
-    async def test_typed_and_voice_price_search_has_exact_consent(self):
-        await self.setup_voice(["inventory","context","research","autoWeb"])
+    async def test_typed_and_voice_price_read_sends_only_the_public_term(self):
+        await self.setup_voice(["inventory","context","research"])
         self.front.research_enabled=True
         await self.apply("catalog",**self.meta())
         self.shared(self.p,self.row()["id"],"shop",3)
         with patch("app.webreports.report",AsyncMock(return_value=offers())) as search:
             await self.say(1,"Einkaufsliste")
-            preview=await self.say(2,"Was würde das kosten?")
-            self.assertIn("Schraube M3 Preis Versand",preview)
-            search.assert_not_called()
-            confirmation=preview.split("„")[-1].split("“")[0]
-            text=await self.say(3,confirmation)
+            text=await self.say(2,"Was würde das kosten?")
+            confirmation="Ich bestätige die Preissuche Sonne Mond"
             self.assertIn("8,00 €",text)
             search.assert_awaited_once_with(self.front,"Schraube M3 Preis Versand")
             self.assertFalse(self.h.dialog.history)
             self.assertNotIn("8,00",await (await self.post("chat",prompt=confirmation)).text())
             await self.post("chat",prompt="Einkaufsliste")
-            preview=await (await self.post("chat",prompt="Was kostet das?")).text()
-            self.assertIn("Schraube M3 Preis Versand",preview)
-            confirmation=preview.split("„")[-1].split("“")[0]
-            self.assertIn("8,00",await (await self.post("chat",prompt=confirmation)).text())
+            result=await (await self.post("chat",prompt="Was kostet das?")).text()
+            self.assertIn("8,00",result)
+            search.assert_awaited_with(self.front,"Schraube M3 Preis Versand")
             self.assertIn("gültige",await (await self.post("chat",prompt=confirmation)).text())
             self.assertEqual(search.await_count,2)
 
@@ -204,12 +200,15 @@ class Suite(Rig, unittest.IsolatedAsyncioTestCase):
         with patch("app.webreports.report",AsyncMock(side_effect=AssertionError("no egress"))):
             await self.say(1,"Inventar M3X")
             self.assertIn("Recht",await self.say(2,"Was kostet das?"))
-            await self.post("chat",prompt="Inventar M3X")
-            preview=await (await self.post("chat",prompt="Was würde das kosten?")).text()
-            confirmation=preview.split("„")[-1].split("“")[0]
+        async def change(*args):
             self.shared(self.p,self.row()["id"],"shop",2)
-            result=await (await self.post("chat",prompt=confirmation)).text()
+            return offers()
+        with patch("app.webreports.report",side_effect=change) as search:
+            await self.post("chat",prompt="Inventar M3X")
+            result=await (await self.post("chat",prompt="Was würde das kosten?")).text()
+            search.assert_awaited_once()
             self.assertIn("geändert",result)
+            self.assertNotIn("8,00",result)
             self.assertEqual(self.row()["stock"],8)
 
     async def test_typed_calendar_and_context_followups_and_revocation(self):

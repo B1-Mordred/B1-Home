@@ -13,6 +13,7 @@ from urllib.parse import parse_qs, quote, urlencode, urljoin, urlsplit
 
 import aiohttp
 from aiohttp import web
+from . import public_lookup
 from .common import KEYS, authorized, errors, fail, key, serve
 
 DDG = "https://html.duckduckgo.com/html/"
@@ -463,14 +464,14 @@ def navigate(url,text):
                 links=page.links,fields=page.fields,search=search)
 
 
-def destination(data):
+def destination(data,project=""):
     url=address(data["url"])
     if set(data)=={"url"}:
         return url
     if (set(data)!={"url","name","value"} or data["name"] not in ("q","s","query","search")
             or urlsplit(url).path not in ("/search","/suche")):
         raise ValueError()
-    return url+"?"+urlencode({data["name"]:query(data["value"])})
+    return url+"?"+urlencode({data["name"]:public_lookup.term(data["value"],project)})
 
 
 class Assets(HTMLParser):
@@ -530,7 +531,7 @@ class Search:
             feeds.parameters(body)
         if not isinstance(body,dict) or not (nav or location) and set(body) != {"query"}:
             return fail(400,"Nur Suchbegriffe zulässig.")
-        term = None if location else destination(body) if nav else query(body["query"])
+        term = None if location else destination(body) if nav else public_lookup.term(body["query"])
         now = time.monotonic()
         while self.attempts and self.attempts[0] < now-60:
             self.attempts.popleft()

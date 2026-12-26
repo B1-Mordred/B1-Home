@@ -1,7 +1,6 @@
-"""One-off, explicitly approved public queries. Keep quantities and project data on B1."""
+"""Only public catalog terms leave B1. Recheck stock, scope and permissions for each read."""
 import asyncio
 import re
-import secrets
 import time
 from decimal import Decimal
 from datetime import date
@@ -10,8 +9,8 @@ from urllib.parse import urlsplit
 import aiohttp
 
 from . import Problem, key, catalog, planning
-from .. import research, webreports, shelf
-from ..speakers import profiles, websearch, evidence, comparisons
+from .. import research, webreports, shelf, public_lookup
+from ..speakers import websearch, evidence, comparisons
 
 CONFIRM = "ich bestätige die preissuche"
 MONEY = r"(?<![\d.,])(\d{1,5}(?:[.,]\d{1,2})?)\s*(?:€|eur\b)"
@@ -111,30 +110,31 @@ def targets(inv,p,ref):
         term=catalog.public_term(inv,p,r)
         if not term or r["unit"]!="Stück":
             raise Problem("Jeder Stückartikel benötigt einen ausdrücklich freigegebenen öffentlichen Suchbegriff.")
-        name = websearch.public(term)
+        try:
+            name=public_lookup.term(term,p)
+        except ValueError as exc:
+            raise Problem("Für die Preissuche fehlt ein öffentlicher Artikelbegriff.") from exc
         result.append((r["id"],r["rev"],n,name,websearch.public(name+" Preis Versand")))
     return tuple(result)
 
 
 async def estimate(inv,p,op,phrase,ref,check):
-    """The proposal itself is a scoped, expiring reference consumed by the next full turn."""
+    """An authenticated price question authorizes only this read, never a purchase."""
     check()
     if op=="price":
-        terms = targets(inv,p,ref)
-        words = " ".join(secrets.SystemRandom().sample(profiles.ALPHABET,3))
-        message = ("Öffentlich suchen nach „"+"“, „".join(v[4] for v in terms)+"“. "
-                   "Zur Freigabe innerhalb einer Minute „Ich bestätige die Preissuche "+words+"“ sagen oder eingeben.")
-        if len(message)>380:
-            raise Problem("Bitte einen einzelnen Artikel für die Preissuche wählen.")
-        return message, ("quote",time.monotonic()+60,key(words),ref,terms), []
-    if (not ref or ref[0]!="quote" or time.monotonic()>=ref[1] or phrase!=CONFIRM+" "+ref[2]):
+        reference=ref
+        items=targets(inv,p,reference)
+    elif (op=="sendPrice" and ref and ref[0]=="quote" and time.monotonic()<ref[1]
+          and phrase==CONFIRM+" "+ref[2]):
+        # A previous client may still hold an unexpired challenge during an update.
+        reference,items=ref[3],ref[4]
+    else:
         raise Problem("Keine gültige Preisfreigabe. Bitte erneut anfragen.")
-    items = ref[4]
 
     def current():
         check()
-        if items != targets(inv,p,ref[3]):
-            raise Problem("Der Bedarf wurde geändert. Bitte die Preisfreigabe erneuern.")
+        if items != targets(inv,p,reference):
+            raise Problem("Der Bedarf wurde geändert. Bitte die Preisfrage erneut stellen.")
 
     async def lookup(entry):
         current()
@@ -147,14 +147,15 @@ async def estimate(inv,p,op,phrase,ref,check):
         properties=inv.get(p,entry[0]).get("properties",{})
         return compare_offers(entry,data["sources"],properties)
 
-    results = await asyncio.gather(*(lookup(entry) for entry in items))
+    # The isolated search service runs one interactive report at a time.
+    results=[await lookup(entry) for entry in items]
     current()
     sources = [o[2] for choices,_ in results for o in choices[:3]]
     for choices,note in results:
         if not choices and note:
-            return note+" Keine verlässliche Gesamtschätzung.",ref[3],sources
+            return note+" Keine verlässliche Gesamtschätzung.",reference,sources
     if not all(choices for choices,_ in results):
-        return "Kein belastbarer Gesamtpreis. Eindeutige Stückpreise und Versandkosten fehlen oder der Suchdienst ist nicht erreichbar.", ref[3], []
+        return "Kein belastbarer Gesamtpreis. Eindeutige Stückpreise und Versandkosten fehlen oder der Suchdienst ist nicht erreichbar.", reference, []
     offers=[choices[0] for choices,_ in results]
     total = sum(v[0] for v in offers)
     transport = sum(v[1] for v in offers)
@@ -168,4 +169,4 @@ async def estimate(inv,p,op,phrase,ref,check):
             + ". ".join(lines) + ".")
     if any(v[2]["freshness"]=="unbekannt" for v in offers):
         text+=" Stand teilweise unbekannt."
-    return re.sub(r"(?<=\d)\.(?=\d\d €)",",",text), ref[3], sources
+    return re.sub(r"(?<=\d)\.(?=\d\d €)",",",text), reference, sources

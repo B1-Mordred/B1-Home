@@ -74,7 +74,7 @@ class Verified(v8.base.Rig, unittest.IsolatedAsyncioTestCase):
         self.index = self.number = 0
 
     async def test_report_context_is_kept_for_short_ellipses(self):
-        await self.enable(["research", "context"])
+        await self.enable(["research", "context", "manualWeb"])
         with patch("app.webreports.report", AsyncMock(return_value=offers())) as fetch:
             await self.talk("Recherchiere Teleskop")
             self.assertIn("35 EUR", await self.talk("Vergleiche das erste mit dem zweiten Angebot", follow=self.token()))
@@ -103,7 +103,7 @@ class Verified(v8.base.Rig, unittest.IsolatedAsyncioTestCase):
             self.assertIn("ausgeschaltet", await self.talk("Hast du Zugang zum Internet?"))
             self.assertEqual(fetch.await_count, 1)
 
-    async def test_typed_recovery_requires_its_own_session_grant_and_isolated_public_input(self):
+    async def test_typed_recovery_defaults_on_for_isolated_public_input_and_respects_opt_out(self):
         async def consent(enabled):
             return await self.post("desk", action="autoResearch", project=self.p, enabled=enabled)
 
@@ -113,9 +113,10 @@ class Verified(v8.base.Rig, unittest.IsolatedAsyncioTestCase):
         with patch("app.webreports.report", AsyncMock(return_value=offers())) as fetch:
             self.up.answer = ["Ich weiß es nicht."]
             await chat("Was kostet ein Teleskop?")
-            fetch.assert_not_called()
+            fetch.assert_awaited_once_with(self.front, "Was kostet ein Teleskop")
+            fetch.reset_mock()
             self.cap(3)
-            self.assertNotEqual((await consent(True)).status, 200)
+            self.assertEqual((await consent(True)).status, 200)
             self.cap(4)
             self.assertEqual((await consent(True)).status, 200)
             await chat("Was ist mein persönliches Projekt?")
@@ -130,6 +131,7 @@ class Verified(v8.base.Rig, unittest.IsolatedAsyncioTestCase):
             self.assertNotIn("275 EUR", str(session["history"]))
             fetch.assert_awaited_once_with(self.front, "Was kostet ein Teleskop")
             await chat("Was kostet ein Teleskop?", source="paste")
+            self.assertEqual((await consent(False)).status, 200)
             await self.post("reset")
             await chat("Was kostet ein Teleskop?")
             self.assertEqual(fetch.await_count, 1)
@@ -154,18 +156,17 @@ class Verified(v8.base.Rig, unittest.IsolatedAsyncioTestCase):
                                              follow=self.h.dialog.token("browser/1")))
             self.assertEqual(fetch.await_count,4)
 
-    async def test_confirm_shipping_only_with_fresh_full_proof(self):
-        await self.enable(["research","context","refine"])
+    async def test_shipping_without_an_extra_confirmation_only_with_fresh_full_proof(self):
+        await self.enable(["research","context"])
         updated = offers()
         updated["sources"][0]["excerpt"] += " Versandkostenfrei."
         updated["sources"][1]["excerpt"] += " Versand 7 EUR."
         with patch("app.webreports.report", AsyncMock(side_effect=[offers(), updated])) as fetch:
             await self.talk("Suche im Internet nach Teleskop")
             await self.talk("Welches Angebot ist günstiger?",follow=self.token())
-            self.assertIn("Soll ich",await self.talk("Auch mit Versand?",follow=self.token()))
-            self.assertIn("ganzen Satz",await self.talk("Ja",follow=self.token(),short=True))
+            self.assertIn("vollständige",await self.talk("Auch mit Versand?",follow=self.token(),short=True))
             self.assertEqual(fetch.await_count,1)
-            answer = await self.talk("Ja bitte prüfe die Versandkosten",follow=self.token())
+            answer = await self.talk("Und inklusive Versand?",follow=self.token())
             self.assertIn("28 EUR",answer)
             self.assertEqual(fetch.await_count,2)
             fetch.assert_awaited_with(self.front,"Teleskop Versandkosten")
@@ -284,9 +285,12 @@ class Verified(v8.base.Rig, unittest.IsolatedAsyncioTestCase):
         for n in range(5):
             ctx.cap = n
             self.assertEqual(not capabilities.reason(ctx), n >= 3)
-            self.assertEqual(not capabilities.reason(ctx,True), n == 4)
+            self.assertEqual(not capabilities.reason(ctx,True), n >= 3)
             self.assertEqual("Kalender" in capabilities.local(ctx), n >= 3)
         ctx.rights = ("research",)
+        self.assertFalse(capabilities.reason(ctx,True))
+        ctx.rights = ("research","manualWeb")
+        self.assertFalse(capabilities.reason(ctx))
         self.assertTrue(capabilities.reason(ctx,True))
         self.front.research_enabled = False
         self.assertTrue(capabilities.reason(ctx))

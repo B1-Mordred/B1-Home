@@ -69,6 +69,30 @@ class Recovery(base.Rig, unittest.IsolatedAsyncioTestCase):
         self.assertEqual(rows.pop(), b"[DONE]")
         return [json.loads(x) for x in rows]
 
+    async def test_default_public_research_without_visiting_the_settings_panel(self):
+        await self.post("reset")
+        self.cap(2)
+        self.packets=[packet("Ich weiß es nicht.")]
+        await self.chat("Wie funktioniert ein Teleskop?")
+        self.fetch.assert_awaited_once_with(self.front,"Wie funktioniert ein Teleskop")
+        self.fetch.reset_mock()
+        await self.chat("Was ist die aktuelle Version von Firefox?",skipAutoSearch=True)
+        await self.chat("Was ist die aktuelle Version von Firefox?",source="paste")
+        await self.chat("Was ist die aktuelle Version von Firefox?",mode="fast")
+        self.cap(1)
+        await self.chat("Was ist die aktuelle Version von Firefox?")
+        self.fetch.assert_not_called()
+        for prompt in ("/web Polarlichter","/recherche Polarlichter"):
+            self.assertIn((await self.post("chat",prompt=prompt)).status,(403,422))
+        self.fetch.assert_not_called()
+
+    async def test_no_project_content_in_explicit_search_routes(self):
+        for prompt in ("/web ","/recherche ","Suche im Web nach "):
+            for term in (self.p+" Umsatz","mein Kalender","Teststraße 32"):
+                with self.subTest(prompt=prompt,term=term):
+                    self.assertEqual((await self.post("chat",prompt=prompt+term)).status,422)
+        self.fetch.assert_not_called()
+
     async def test_complete_empty_truncated_and_transient_failures(self):
         for i, (status, content, reason) in enumerate((
                 (200, "", "stop"), (200, "   ", "stop"), (200, "<think>Entwurf</think>", "stop"),
@@ -102,18 +126,23 @@ class Recovery(base.Rig, unittest.IsolatedAsyncioTestCase):
         self.fetch.assert_not_called()
         self.assertFalse(self.front.sessions[self.sid]["history"])
 
-    async def test_stated_current_answer_is_marked_but_never_triggers_a_presumptive_query(self):
+    async def test_fresh_public_questions_go_directly_to_evidence_unless_disabled(self):
+        self.packets = [packet("Die Version ist vier.")]
         for prompt in [f"Was ist die {adj} Version von Python?" for adj in ("aktuelle", "aktuellste", "neueste")] + [
                 "Was kostet ein Teleskop aktuell?"]:
             self.fetch.reset_mock()
-            self.packets = [packet("Die Version ist vier.")]
             rows = await self.chat(prompt)
-            self.assertTrue(any(r.get("searchOffer") for r in rows), prompt)
-            self.assertIn("Aktualität ungeprüft", str(rows))
-            self.fetch.assert_not_called()
-            self.packets = [packet("Ich weiß es nicht.")]
-            await self.chat(prompt)
-            self.fetch.assert_awaited_once()
+            self.assertEqual([r["route"] for r in rows if "route" in r], ["web"])
+            self.fetch.assert_awaited_once_with(self.front, "aktueller Preis Teleskop" if "Teleskop" in prompt
+                                                else "aktuelle Version Python")
+            self.assertNotIn("vier",str(rows))
+        self.assertEqual(self.calls,0)
+        self.fetch.reset_mock()
+        self.assertEqual((await self.option("autoResearch",False)).status,200)
+        rows = await self.chat("Was ist die aktuelle Version von Python?")
+        self.assertTrue(any(r.get("searchOffer") for r in rows))
+        self.assertIn("Aktualität ungeprüft", str(rows))
+        self.fetch.assert_not_called()
 
     async def test_safety_refusal_is_not_a_knowledge_gap(self):
         for reply in ("Ich kann das aus Sicherheitsgründen nicht beantworten.",
@@ -275,12 +304,14 @@ class Recovery(base.Rig, unittest.IsolatedAsyncioTestCase):
     async def test_stale_project_conversation_and_permission_cannot_grant_access(self):
         previous = await self.options()
         self.assertNotIn("docs", previous)
+        self.assertTrue(previous["autoResearch"])
+        self.assertEqual((await self.option("autoResearch", False)).status, 200)
         self.assertEqual((await self.post("reset")).status, 200)
         for name in ("autoDocs", "autoResearch"):
             self.assertEqual((await self.option(name, True, version=previous["searchVersions"][name])).status, 409)
             self.assertEqual((await self.post("desk", action=name, project="Fremd", enabled=True)).status, 409)
             self.assertEqual((await self.option(name, 1)).status, 422)
             self.assertFalse((await self.options())[name])
-        self.cap(3)
+        self.cap(1)
         self.assertEqual((await self.option("autoResearch", True)).status, 422)
         self.assertEqual((await self.option("autoResearch", False)).status, 200)

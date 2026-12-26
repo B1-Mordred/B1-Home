@@ -560,7 +560,7 @@
     if(option.saving)status.textContent=wanted+" wird geprüft. Beide automatischen Suchen pausieren in diesem Tab.";
     else if(option.unknown)status.textContent="Serverstand ungeklärt. Beide automatischen Suchen pausieren in diesem Tab. Bitte erneut speichern.";
     else if(option.wanted!==null)status.textContent=wanted+" fehlgeschlagen. Server bestätigt „"+confirmed+"“. Beide automatischen Suchen pausieren in diesem Tab.";
-    else status.textContent="Bestätigt · "+confirmed+(input.disabled?" · Websuche und Stufe 4 für Recherche und Regeln prüfen.":"");
+    else status.textContent="Bestätigt · "+confirmed+(input.disabled?" · Websuche und Recherche ab Stufe 2 prüfen.":"");
   }
   async function saveSearch(option,enabled){
     if(!state||option.project!==state.project||enabled===null)return;

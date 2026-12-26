@@ -34,8 +34,8 @@ class Dialogue(base.Rig, unittest.IsolatedAsyncioTestCase):
         self.person = self.h.vault.enroll(self.p, profiles.details(data), base.references())
         await self.arm()
 
-    async def test_offer_questions_stay_in_the_report(self):
-        await self.enable(["research", "context"])
+    async def test_offer_questions_stay_in_the_report_when_automatic_research_is_off(self):
+        await self.enable(["research", "context", "manualWeb"])
         with patch("app.webreports.report", AsyncMock(return_value=hits())) as search:
             await self.talk("Suche im Internet nach Teleskop")
             cheaper = await self.talk("Welches Angebot ist günstiger?", follow=self.token())
@@ -72,13 +72,20 @@ class Dialogue(base.Rig, unittest.IsolatedAsyncioTestCase):
             self.assertEqual(fetch.await_count, 4)
 
     async def test_research_ceiling_cannot_be_raised_by_a_profile(self):
-        self.front.desk.set_policy(self.p,4,{**dict.fromkeys(authority.TOOLS,4),"rules":3})
+        self.front.desk.set_policy(self.p,4,{**dict.fromkeys(authority.TOOLS,4),"research":2})
         await self.enable(["research","autoWeb"])
         with patch("app.webreports.report", AsyncMock(return_value=hits())) as fetch:
-            with self.assertRaises(ValueError):
-                await self.talk("Was kostet ein Teleskop heute?")
-            self.assertFalse(fetch.called)
-            self.assertIn("240 EUR", await self.talk("Suche im Web nach Teleskop"))
+            for question in ("Was kostet ein Teleskop heute?", "Suche im Web nach Teleskop"):
+                with self.assertRaises(ValueError):
+                    await self.talk(question)
+            fetch.assert_not_called()
+
+    async def test_one_off_public_read_does_not_need_rule_execution(self):
+        self.front.desk.set_policy(self.p,4,{**dict.fromkeys(authority.TOOLS,4),"rules":0,"research":3})
+        await self.enable(["research"])
+        with patch("app.webreports.report", AsyncMock(return_value=hits())) as fetch:
+            self.assertIn("240 EUR", await self.talk("Was kostet ein Teleskop heute?"))
+            fetch.assert_awaited_once_with(self.front, "aktueller Preis Teleskop")
 
     async def test_extractive_ai_uses_no_personal_context_or_tools_and_distrusts_output(self):
         await self.enable(["research","summary","context"])
@@ -301,7 +308,10 @@ class Dialogue(base.Rig, unittest.IsolatedAsyncioTestCase):
             await speak("Suche nach Teleskop")
             self.assertIn("240 EUR",(await speak("Welches Angebot ist günstiger?"))["text"])
             self.assertEqual(fetch.await_count,1)
-        self.assertEqual(self.started.count("speaker"),7)
+            self.assertIn("240 EUR",(await speak("Was kostet ein Teleskop heute?"))["text"])
+            self.assertEqual(fetch.await_count,2)
+            fetch.assert_awaited_with(self.front,"aktueller Preis Teleskop")
+        self.assertEqual(self.started.count("speaker"),8)
         t.release_wake(r)
         self.assertFalse(self.h.dialog.room_reports)
         with self.assertRaises(ValueError):
@@ -334,7 +344,8 @@ class Facts(unittest.TestCase):
         self.assertNotIn("Lieferbar", findings.conclusion(r["sources"],"Produkt"))
 
     def test_new_rights_require_explicit_dependencies_and_levels(self):
-        for cap, rights in ((3,["research","autoWeb"]),(4,["offline1","research"]),
+        for cap, rights in ((2,["research","autoWeb"]),(4,["offline1","research"]),
+                            (4,["research","autoWeb","manualWeb"]),(4,["manualWeb"]),
                             (4,["extended"]),(2,["context","deep"]),(4,["handoff"]),(4,["summary"])):
             with self.subTest(rights=rights), self.assertRaises(ValueError):
                 profiles.details(dict(base.fields(),level=cap,rights=rights))

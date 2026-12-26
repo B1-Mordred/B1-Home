@@ -1,6 +1,7 @@
 """One-way transition from an unanswered local question to a public, read-only search."""
 import re
 
+from .. import public_lookup
 from . import capabilities, dialog, websearch
 from .profiles import normal
 
@@ -77,16 +78,12 @@ def denial(reply):
     return _gap(reply) == "denial"
 
 
-def names_project(text, project):
-    return bool(project and " " + normal(project) + " " in " " + normal(text) + " ")
-
-
 def _ambiguous(subject):
     return PRIVATE.search(subject) or re.search(r"\b[A-ZÄÖÜ][a-zäöüß]+ [A-ZÄÖÜ][a-zäöüß]+\b", subject)
 
 
 def fresh(text, project):
-    if names_project(text, project):
+    if public_lookup.names_project(text, project):
         return ""
     # Normalize only the version question's adjective, never the product name.
     clean = text.strip().rstrip(".?!")
@@ -114,7 +111,7 @@ def public_question(text, project=""):
     topic = normal(subject)
     if topic in {"eins", "zwei", "mehr", "hier", "denn", "noch", "genau", "jetzt", "dies", "dazu", "etwas"}:
         return ""
-    if names_project(subject, project):
+    if public_lookup.names_project(subject, project):
         return ""
     try:
         return websearch.public(clean)
@@ -166,7 +163,7 @@ def local_document(ctx, text):
 
 def eligible(ctx, text):
     if (ctx.short or ctx.overlap or dialog.CORRECT.match(text) or dialog.SHIFT.match(text)
-            or "autoWeb" not in ctx.rights or capabilities.reason(ctx, True)):
+            or not public_lookup.voice_auto(ctx) or capabilities.reason(ctx, True)):
         return ""
     return public_question(text, ctx.project)
 

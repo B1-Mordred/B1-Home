@@ -128,6 +128,17 @@ class WebPolicy(unittest.IsolatedAsyncioTestCase):
                 self.addAsyncCleanup(client.close)
                 self.assertEqual((await client.post("/search",json={"query":"test"})).status,401)
                 self.assertEqual((await client.post("/search",json={"query":"test","url":"any"},headers=auth("local"))).status,400)
+                with patch.object(r,"explore",AsyncMock()) as deep,patch.object(r,"download",AsyncMock()) as page:
+                    for path,body in (
+                        ("/search",{"query":"meine Termine"}),
+                        ("/report",{"query":"Seriennummer 5678"}),
+                        ("/location",dict(kind="news",city="Mein Kalender",country="DE")),
+                        ("/navigate",dict(url="https://example.org/search",name="q",value="Testweg 4")),
+                    ):
+                        self.assertEqual((await client.post(path,json=body,headers=auth("local"))).status,400)
+                    deep.assert_not_called()
+                    page.assert_not_called()
+                    self.assertFalse(service.attempts)
                 fetch.assert_not_called()
                 self.assertEqual((await client.post("/search",json={"query":"test"},headers=auth("local"))).status,200)
                 fetch.assert_awaited_once()

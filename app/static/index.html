@@ -45,7 +45,7 @@
   <details open><summary>Einrichtung</summary><p id="step">Status wird geladen …</p>
   <progress id="progress" max="1" value="0" hidden></progress><small id="storage"></small></details>
   <details><summary>Websuche</summary>
-  <p>Mit „Suche nach …“ oder <code>/web</code> sendest du Suchbegriffe an einen Suchdienst. Bis zu drei öffentliche Seiten werden gelesen. Keine privaten Daten eingeben.</p>
+  <p>Bei aktiver Websuche sendet JARVIS öffentliche Suchbegriffe auf Anfrage und im Automatikmodus auch bei aktuellen Fragen und Wissenslücken an den Suchdienst. Bis zu drei öffentliche Seiten werden gelesen. Keine privaten Daten eingeben.</p>
   <small>Auszüge sind ungeprüft. Sie bleiben außerhalb des KI-Verlaufs. Links öffnen externe Seiten in deinem Browser.</small></details>
   <details id="characterPanel">
     <summary>Stimme &amp; Persönlichkeit</summary>
@@ -185,7 +185,7 @@
         <div class="invGrid">
           <div><h4>Einkaufsliste</h4><small>Pro Artikel gilt die höchste Fehlmenge aus Mindestbestand, Gesamtbedarf und eigenem Einkaufswunsch.</small>
             <div id="invShopping"></div>
-            <p>Für eine optionale Schätzung im Chat „Einkaufsliste“ und danach „Was würde das kosten?“ fragen. Die Suche erfordert eine eigene Freigabe.</p>
+            <p>Für eine optionale Schätzung im Chat „Einkaufsliste“ und danach „Was würde das kosten?“ fragen. JARVIS sucht direkt mit den öffentlichen Artikelbegriffen. Mengen, Bestände und Lagerorte bleiben auf B1.</p>
           </div>
           <div><h4>Verbrauch und Wartung</h4><small>Prognose aus 30 Tagen ab zwei Verbrauchstagen. Hinweise ab 14 Tagen Restzeit.</small><div id="invAdvice"></div></div>
         </div>
@@ -258,7 +258,7 @@
                 <label>Weitere Namen, einer pro Zeile<textarea id="invAliases" rows="2" placeholder="Zylinderschrauben"></textarea></label>
                 <label>Eigenschaften, eine pro Zeile<textarea id="invProps" rows="3" placeholder="Material = Edelstahl"></textarea></label>
                 <label>Öffentlicher Suchbegriff für Preise<input id="invTerm" maxlength="60" placeholder="Optional, z. B. Zylinderschraube M3x12"></label>
-                <small>Nur allgemeine Produktangaben eintragen. Der Suchbegriff wird erst nach Bestätigung im Dialog gesendet.</small>
+                <small>Nur allgemeine Produktangaben eintragen. Bei einer Preisfrage verwendet JARVIS diesen Begriff direkt.</small>
                 <label>Möglicher Ersatz · bis zu sechs eigene Artikel<select id="invAlternatives" multiple size="3"></select></label>
                 <small>Kompatibilität selbst prüfen. JARVIS schlägt freien Ersatz vor und bucht ihn nur auf ausdrücklichen Auftrag.</small>
                 <label>Projektwissen · Mehrfachauswahl<select id="invDocs" multiple size="4"></select></label>
@@ -1376,10 +1376,10 @@
     <label class="toggle"><input id="autoDocs" type="checkbox" aria-describedby="autoDocsStatus" disabled>Im Automatik-Kurzchat bei passenden Begriffen Projektquellen nutzen</label>
     <small id="autoDocsStatus" role="status" aria-live="polite"></small>
     <button id="autoDocsRetry" hidden>Projektsuche erneut speichern</button>
-    <label class="toggle"><input id="autoResearch" type="checkbox" aria-describedby="autoResearchStatus" disabled>Im Automatik-Kurzchat bei Wissenslücken öffentlich recherchieren</label>
+    <label class="toggle"><input id="autoResearch" type="checkbox" aria-describedby="autoResearchStatus" disabled>Im Automatik-Kurzchat bei aktuellen Fragen und Wissenslücken öffentlich recherchieren</label>
     <small id="autoResearchStatus" role="status" aria-live="polite"></small>
     <button id="autoResearchRetry" hidden>Öffentliche Nachsuche erneut speichern</button>
-    <small>Nur für selbst getippte Fragen im aktuellen Gespräch. Der öffentliche Suchbegriff verlässt B1. Erfordert Websuche und Stufe 4 für Recherche und Regeln. Sprache hat eigene Freigaben unter Stimmen.</small>
+    <small>Für selbst getippte öffentliche Fragen bei aktiver Websuche und Recherche ab Stufe 2 voreingestellt. Nur der geprüfte Suchbegriff verlässt B1. Unter Stimmen kannst du die Nachsuche je Person ausschalten.</small>
     <label>Frage oder Begriff<input id="localTerm" maxlength="850" placeholder="Welche Komponenten verwendet Projekt Atlas?"></label>
     <div class="row"><button class="primary" id="askLocal">Mit Belegen antworten</button><button id="findLocal">Fundstellen und Wissensgraph</button></div>
     <article id="evidence"></article>
@@ -1504,7 +1504,7 @@
           <label><input type="checkbox" name="feeds" value="air" checked> Luft und Pollen · 1 h</label>
           <label><input type="checkbox" name="feeds" value="news" checked> Lokale Nachrichten · 1 h</label>
         </div>
-        <label id="siteAccuracy" hidden><input type="checkbox" name="precise" checked> Wetter und Luft am eingetragenen GPS-Punkt über Open-Meteo abrufen. Abwählen für die öffentliche Ortsmitte.</label>
+        <label id="siteAccuracy" hidden><input type="checkbox" name="precise" checked> Wetter und Luft am eingetragenen GPS-Punkt über Open-Meteo abrufen (ab Stufe 3). Abwählen für die öffentliche Ortsmitte.</label>
         <h2>Zusätzliche Quellen</h2>
         <div class="siteFields">
           <div><label><input type="checkbox" name="feeds" value="warnings"> BBK-Warnungen · 10 min</label>
@@ -1679,7 +1679,7 @@
       <label>Rolle<select id="voiceRole"><option value="guest">Gast · bis 2</option><option value="family">Familie · bis 3</option><option value="admin">Administrator · bis 4</option></select></label>
     </div>
     <p>„Gespräch und Rückfragen“ behält drei Antworten für drei Minuten im Arbeitsspeicher. Der längere Verlauf erlaubt zwölf Antworten für zehn Minuten. „Gespräch mitnehmen“ und „Gespräch hier fortsetzen“ benötigen beide Freigaben und dieselbe Stimme. Bei einem Raumterminal ist jede Frage erneut vollständig zu sprechen.</p>
-    <p>Die Freigaben gelten für dieses Stimmprofil im gesamten Projekt. Automatische Websuche übermittelt auch ohne Suchbefehl öffentliche Suchbegriffe. Dafür müssen Sprache, Recherche und Regeln auf Stufe 4 stehen. Kalender, Aufgaben und Projektwissen können im Raum mitgehört werden.</p>
+    <p>Die Freigaben gelten für dieses Stimmprofil im gesamten Projekt. Automatische Websuche übermittelt auch ohne Suchbefehl öffentliche Suchbegriffe. Mit dem Recht Websuche ab Stufe 3 ist sie voreingestellt. Du kannst sie im erweiterten Dialog abwählen. Kalender, Aufgaben und Projektwissen können im Raum mitgehört werden.</p>
     <div class="capgrid" id="voiceRights"></div>
     <div id="voiceFaces"></div>
     <small>Raumauskünfte setzen eine freigegebene Kamera voraus. „Gesicht zusätzlich prüfen“ sperrt Befehle dieses Profils an der jeweiligen Kamera, bis du unter Projekte → Räume die Referenz eingerichtet hast. Beim Entfernen des letzten Gesichtshäkchens wird die Referenz gelöscht.</small>

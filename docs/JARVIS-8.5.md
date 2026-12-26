@@ -29,8 +29,8 @@ Wenn nach „Ich höre zu“ keine Antwort kommt, beachte den Hinweis unter dem 
 
 ## Websuche für die Stimme einrichten
 
-1. In der Projektsteuerung die Grenzen für Sprache und Recherche prüfen. Für automatische Abfragen zusätzlich Regeln prüfen.
-2. Unter **Stimmen → Bearbeiten** beim gewünschten Stimmprofil **Websuche** auswählen. Für Rückfragen **Gespräch und Rückfragen** einschalten. Bei Bedarf unter **Erweiterter Dialog und Recherche** zusätzlich die automatische Websuche zulassen. Änderungen mit dem lokalen Code bestätigen.
+1. In der Projektsteuerung die Grenzen für Sprache und Recherche prüfen. Beide müssen mindestens Stufe 3 erlauben.
+2. Unter **Stimmen → Bearbeiten** beim gewünschten Stimmprofil **Websuche** auswählen. Für Rückfragen **Gespräch und Rückfragen** einschalten. Unter **Erweiterter Dialog und Recherche** lässt sich die voreingestellte automatische Websuche abschalten. Änderungen mit dem lokalen Code bestätigen.
 3. Unter **Stimmen → Spracheingänge für dieses Projekt** die gewünschten Eingänge auswählen und **Für diese Anmeldung aktivieren** wählen. Die Auswahl betrifft nur die Sprachaufnahme. Die Websuche ist für diese Person über alle zugelassenen Eingänge verfügbar.
 4. „Hast du Internetzugriff?“ fragen. Danach „Suche im Web nach Polarlichtern“ und „Welche Quellen?“ probieren. Bei einer Sperre nennt JARVIS die fehlende Voraussetzung. Eine fehlende Stimmprüfung gibt keine Auskunft über das Profil.
 
@@ -75,7 +75,7 @@ Der Browser hält je Platz eine zufällige Kennung flüchtig im Tab. Damit bleib
 | 4 | Inventarzugang, Entnahme oder Umlagerung | Beide Inventarrechte, zweite Stimmprüfung, Einmalwörter und unveränderter Bestand. Auf Raumterminals nur mit übergebenem Arbeitsplatz und Freigabe auf Stufe 4 |
 | 3 | Explizite Recherche | Websuche im Profil, Recherche ab 3, Webbetrieb und vollständige Stimmprüfung |
 | 3 | Vorlieben, erweiterter Verlauf, Übergabe | Jeweils separat freigeben. Gespräch und Gedächtnis ab 3 |
-| 4 | Automatische Recherche | Websuche und Automatik im Profil. Sprache, Recherche und Regeln ab 4. Am Raumterminal auch Terminals ab 4 |
+| 3 | Automatische Recherche | Mit Websuche voreingestellt. Sprache und Recherche ab 3. Am Raumterminal auch Terminals ab 3 |
 
 ### Wie JARVIS eine Antwort sucht
 
@@ -83,7 +83,7 @@ Der Browser hält je Platz eine zufällige Kennung flüchtig im Tab. Damit bleib
 * Wenn Whisper eine kurze Rückfrage wie „Und morgen?“ als „Guten Morgen!“ versteht, fordert die Oberfläche im kurzen Kalenderdialog die vollständige Frage an. Dann hilft „Was steht bei mir morgen an?“. Eine unklare Rückfrage und zu wenig Sprache für die Stimmprüfung haben getrennte Hinweise.
 * Bei einer gewöhnlichen Sachfrage kann JARVIS zuerst passende freigegebene Projektauszüge liefern. Dazu braucht es Projektwissen und lokale KI-Auswahl. Andernfalls versucht es eine lokale Antwort. Bei erkennbarer Unkenntnis, fehlendem Zugriff laut Modell, Zeitüberschreitung oder leerer Antwort kann es mit den erforderlichen Freigaben eine eigenständige öffentliche Frage nachschlagen. Eine überzeugend formulierte falsche Antwort lässt sich auf diesem Weg nicht zuverlässig erkennen.
 * Ausdrückliche Suchaufträge und klar erkennbare aktuelle Fragen wie „Regnet es morgen in München?“ können direkt zum Suchdienst gehen. „Was ist das?“ hat allein kein öffentliches Thema. JARVIS bittet bei Bedarf um einen einzelnen Suchbegriff. Kurzäußerungen und überlappende Sprache starten keine neue automatische Suche.
-* Für selbst getippte Fragen gibt es unter **Projektwissen** die eigene Option **Im Automatik-Kurzchat bei Wissenslücken öffentlich recherchieren**. Sie setzt Webbetrieb sowie Recherche und Regeln ab 4 voraus und gilt nur für das aktuelle Gespräch. Einfügen, Privatmodus, reiner Kurzmodus, Analyse und Sprache sind davon ausgenommen. Ein Gesprächs- oder Projektwechsel löscht die Wahl.
+* Im Automatik-Kurzchat ist die [öffentliche Recherche](FREIGABEN.md) unter **Projektwissen** bei aktivem Webbetrieb ab Recherchestufe 2 voreingestellt. Die Option gilt nur für selbst getippte Fragen. Du kannst sie für die laufende Anmeldung ausschalten.
 * Der Suchdienst erhält ausschließlich das freigegebene Thema aus der aktuellen Eingabe und kann feste Zusätze wie „Erklärung“ verwenden. Anbieter sehen den Suchtext und die öffentliche IP-Adresse. Auch eine kurze Frage kann unerkannte private Details enthalten. Für vertrauliche Gespräche die automatische Recherche deaktivieren oder offline starten.
 * Keine frühere Nachricht, Sprachaufnahme, Stimmvorlage, Modellantwort oder Passage aus Projektdateien wird in einen Suchauftrag kopiert. Öffentliche Belege bleiben vom persönlichen Modellverlauf und von der Befehlsausführung getrennt. Bei fehlenden Ergebnissen unterscheidet JARVIS eine gesperrte Suche, Überlastung, Nichterreichbarkeit und fehlende passende Belege.
 
@@ -93,7 +93,7 @@ Der Browser hält je Platz eine zufällige Kennung flüchtig im Tab. Damit bleib
 | --- | --- |
 | 22.1 | Das lokale Modell kann unter erlaubten Leseabsichten auswählen. Nur serverseitig vorgegebene Kategorien und aus der aktuellen Frage ermittelte Parameter gelten. Modelltext startet keine Aktion. |
 | 22.2 | „Vergleiche das erste mit dem zweiten Angebot“, „Wie viel spare ich?“ und „Und mit Versand?“ behalten den Bezug. Bei fehlendem Vergleichswert fragt JARVIS nach. |
-| 22.3 | B1 kennzeichnet Datumsangaben, doppelte Belege und abweichende Aussagen. Zwei Websites können dieselbe Quelle verwenden. Für eine zusätzliche Versandsuche braucht es die gesonderte Freigabe und eine vollständig geprüfte Bestätigung. |
+| 22.3 | B1 kennzeichnet Datumsangaben, doppelte Belege und abweichende Aussagen. Zwei Websites können dieselbe Quelle verwenden. Bei aktiver Automatik und fehlenden Versandkosten genügt die vollständig stimmgeprüfte Nachfrage. JARVIS prüft den öffentlichen Begriff einmal mit dem Zusatz „Versandkosten“. |
 | 22.4 | Kurze Rückfragen erhalten eine zusätzliche Filterung tiefer Störgeräusche. Nach leerer Erkennung ist ein zweiter lokaler Erkennungsversuch mit demselben geprüften Signal möglich. Identität, Echo, Wiedergabe- und Ähnlichkeitsschwellen bleiben maßgeblich. |
 | 22.5 | Mikrofonwechsel trennen den bisherigen Dialog am Browserplatz. Die Besitzeransicht zeigt die Rechte je Person. Ein Profil ohne Websuche darf weiterhin lokale Fragen stellen. |
 | 22.6 | Eine laufende Browserantwort oder Recherche lässt sich abbrechen. Bei freigegebenem Gegensprechen kann „Bitte die Suche abbrechen“ vom selben Mikrofon und erneut erkannten Sprecher genügen. Bereits übermittelte Suchbegriffe lassen sich nicht zurückholen. |

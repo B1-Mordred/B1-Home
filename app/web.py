@@ -6,7 +6,7 @@ import json
 import os
 from pathlib import Path
 import secrets
-from . import browser_access, character, storage
+from . import browser_access, character, storage, public_lookup
 from .initiative import WHY
 from .inventory import commands as stock, Problem as StockProblem
 from .world import model as world_model
@@ -21,7 +21,7 @@ import time
 import aiohttp
 from aiohttp import web
 from .common import CHAT, AGENT, app_for, auth, authorized, events, fail, key, send, sse_response
-from .research import query, target
+from .research import target
 from . import knowledge, memory, desk, webreports, resources, model_context
 from .dialogue import DIRECT_REPLY, FastReply, NoFinalAnswer, Visible, conversation, direct_answer, route, spoken
 
@@ -199,7 +199,7 @@ class Front:
             self.mic = ("", 0)
         if req.path == "/api/reset":
             self.sessions[sid] = self.new_session()
-            self.sessions[sid].update({k:obj[k] for k in ("project","private","voiceMemory","browser") if k in obj})
+            self.sessions[sid].update({k:obj[k] for k in ("project","private","voiceMemory","browser","publicSearchOff") if k in obj})
         response = web.json_response({"ok": True})
         if req.path == "/api/logout":
             response.del_cookie("b1home")
@@ -313,7 +313,7 @@ class Front:
         session["busy"] = True
         # A browser with pending or unconfirmed changes can only restrict this turn.
         automatic = data.get("skipAutoSearch", False) is False
-        grant = (session.get("autoResearch") if automatic and self.desk and data.get("source","typed") == "typed"
+        grant = (public_lookup.session_grant(self.desk,session["project"],session) if automatic and self.desk and data.get("source","typed") == "typed"
                  and mode == "fast" and data.get("mode", "auto") == "auto" and prompt == text
                  and req[SID] != "device" and not diagnostic and not self.remote and not session["private"] else None)
         try:
@@ -371,8 +371,8 @@ class Front:
                                         or self.desk.policy.view(p)["epoch"]!=epoch):
                                     raise StockProblem("Preisfreigabe abgelaufen.")
                                 inv.ensure(p,2,session)
-                                if not self.research_enabled or self.desk.policy.limit(p,"research")<3:
-                                    raise StockProblem("Die Preissuche benötigt die Websuche und Recherche ab Stufe 3.")
+                                if not self.research_enabled or self.desk.policy.limit(p,"research")<2:
+                                    raise StockProblem("Die Preissuche benötigt die Websuche und Recherche ab Stufe 2.")
                             result,new,sources = await stock.prices.estimate(inv,p,op,term,ref,check)
                         elif op=="cancelPrice":
                             result = "Keine Preissuche ausgeführt."
@@ -433,7 +433,11 @@ class Front:
                 if req[SID]=="device" or data.get("source","typed")!="typed" or not self.research_enabled:
                     return fail(403,"Öffentliche Recherche nur bei aktivierter Websuche per Texteingabe.")
                 try:
-                    details=await webreports.report(self,prompt.split(" ",1)[1])
+                    if self.desk:
+                        self.desk.policy.require(p,"research",2)
+                    details=await webreports.report(self,public_lookup.term(prompt.split(" ",1)[1],p))
+                    if self.desk:
+                        self.desk.policy.require(p,"research",2)
                 except desk.ERRORS:
                     return fail(422,"Keine lesbaren Quellen. Suchbegriff oder Webdienst prüfen.")
                 out=sse_response()
@@ -496,14 +500,16 @@ class Front:
                     if term == "":
                         return fail(422, websearch.CLARIFY)
                     if term is None and mode == "web":
-                        term = websearch.public(text)
+                        term = text
+                    if term:
+                        term = public_lookup.term(term,p)
                 except ValueError:
                     return fail(422,"Nur einen öffentlichen Suchbegriff nennen.")
                 if term:
                     def check_voice():
                         if (self.speakers.vault.protected or self.speakers.enrollment or self.speakers.sound.muted()
                                 or self.remote or req[SID] not in self.sessions
-                                or self.desk and self.desk.policy.stopped):
+                                or self.desk and self.desk.policy.limit(p,"research")<2):
                             raise ValueError()
                     try:
                         reply, report = await websearch.answer(self, term, check_voice)
@@ -531,6 +537,12 @@ class Front:
                     and (source=="typed" or source=="voice" and session["voiceMemory"])
                     and memory.safe(text,900) and self.desk.shelf.relevant(session["project"],text)):
                 return await self.desk.answer(req,session["project"],text,automatic=session)
+            # A request for a current public fact already asks for fresh evidence.
+            # Do not let a confident but stale model answer suppress that lookup.
+            if grant and recovery.fresh(text,p):
+                out=sse_response()
+                await out.prepare(req)
+                return await self.recover_typed(req,session,grant,text,out)
             enabled=self.mind.begin(session,req[SID]=="device",source,text)
             recalled,skill=await self.mind.prepare(session,text) if enabled else ([],None)
             start=time.monotonic()
@@ -550,8 +562,11 @@ class Front:
         # No conversation, model, tools, notes, audio, generated follow-up or write-back.
         if not self.research_enabled:
             return fail(403, "Websuche ist lokal abgeschaltet.")
+        p=self.sessions[req[SID]]["project"]
+        if self.desk and self.desk.policy.limit(p,"research")<2:
+            return fail(403,"Websuche ist im Projekt gesperrt.")
         try:
-            term = query(text)
+            term = public_lookup.term(text,p)
         except ValueError:
             return fail(422, "Nur kurze öffentliche Suchbegriffe ohne Adressen oder Zugangsdaten senden.")
         async with self.http.post(SEARCH+"/search", json={"query":term},
@@ -561,6 +576,8 @@ class Front:
             if result.status != 200:
                 return fail(503,"Suche nicht verfügbar. Es wurde keine Antwort generiert.")
             data = await result.json()
+        if self.desk and self.desk.policy.limit(p,"research")<2:
+            return fail(403,"Websuche ist im Projekt gesperrt.")
         provider = data["provider"]
         if provider not in {"Brave","DuckDuckGo","Wikipedia DE"}:
             return fail(502,"Anbieter unbekannt.")
@@ -591,12 +608,12 @@ class Front:
                     or session["private"] or self.remote or not self.session_valid(session)
                     or not self.research_enabled):
                 raise ValueError()
-            self.desk.policy.require(project, "research", 4)
-            self.desk.policy.require(project, "rules", 4)
+            self.desk.policy.require(project, "research", 2)
 
         try:
             check()
-            term = recovery.fresh(text, project) or recovery.public_question(text, project)
+            fresh = recovery.fresh(text, project)
+            term = fresh or recovery.public_question(text, project)
             if not term:
                 await send(out, {"text":"Lokal fehlt mir die Antwort. Für eine öffentliche Suche brauche ich ein eigenständiges Thema ohne persönliche Details."})
             else:
@@ -604,7 +621,7 @@ class Front:
                     session, "autoResearch", websearch.answer(self, term, check, automatic=True)
                 )
                 check()
-                if not report:
+                if not report and not fresh:
                     answer = "Lokal fehlt mir die Antwort. " + answer
                 await send(out, {"route":"web", "text":answer, "sources":report["sources"] if report else []})
         except ValueError:
@@ -737,7 +754,7 @@ class Front:
                     fresh = recovery.fresh(text, session["project"])
                     if fresh or (not fast and recovery.unanswered(answer)):
                         hint = "Aktualität ungeprüft." if fresh else "Die Analyse hat keine gesicherte Antwort."
-                        offer = self.research_enabled and not (self.desk and self.desk.policy.stopped)
+                        offer = public_lookup.enabled(self.desk, session["project"]) if self.desk else self.research_enabled
                         hint += (" Mit /web kannst du ein öffentliches Thema separat suchen."
                                  if offer else " Die öffentliche Suche ist ausgeschaltet.")
                         await send(out, {"text":"\n\n" + hint, "searchOffer":offer})

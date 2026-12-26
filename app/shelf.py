@@ -6,6 +6,7 @@ import aiohttp
 import numpy as np
 from . import knowledge, memory, skills
 from .workspace import check, digest
+from .protected_text import DOCUMENT_SECRET as SENSITIVE
 
 SCHEMA="""
 CREATE TABLE IF NOT EXISTS shelves(project TEXT PRIMARY KEY,epoch TEXT NOT NULL);
@@ -31,8 +32,6 @@ CREATE INDEX IF NOT EXISTS edges_to ON edges(object);
 TRIPLE=re.compile(r"(?im)(?:^|[.!?]\s+)(?:Projekt\s+)?([\wÄÖÜäöüß+/-][\w .+/-]{0,55}?)\s+"
                   r"(verwendet|nutzt|ist teil von|gehört zu|benötigt|enthält|ist|hat|läuft auf|verantwortet|"
                   r"depends on|uses|requires|contains|->)\s+([^.;!?\n]{1,75})(?=[.;!?\n]|$)")
-SENSITIVE=re.compile(r"(?i)(?:-----BEGIN .*KEY|(?:passwort|password|api[_-]?key|token|secret|pin)"
-                     r"\s*[:=]|(?:github_pat_|ghp_|sk-)[a-z0-9_-]{8,})")
 
 
 async def application(op,raw,term=""):

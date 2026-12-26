@@ -178,14 +178,14 @@ class Sites(unittest.IsolatedAsyncioTestCase):
                               (project,4,json.dumps(dict(research=4,rules=4,**extra)),1))
         self.d.policy=authority.Policy(self.d.db)
         self.assertEqual(self.loc.defaults("before")["mode"],"auto")
-        self.assertEqual(self.loc.defaults("limited")["mode"],"local")
+        self.assertEqual(self.loc.defaults("limited")["mode"],"manual")
         self.assertRaises(Problem,self.loc.defaults,"blocked")
-        self.assertEqual(self.loc.defaults("new")["mode"],"local")
+        self.assertEqual(self.loc.defaults("new")["mode"],"manual")
         await self.loc.tick()
         self.loc.pull.assert_not_called()
 
     async def test_defaults_do_not_raise_caps_or_enable_offline_lookups(self):
-        for cap,mode in [(4,"auto"),(3,"manual"),(2,"local")]:
+        for cap,mode in [(4,"auto"),(3,"manual"),(2,"manual"),(1,"local")]:
             self.d.policy.change("P",4,dict(dict.fromkeys(authority.TOOLS,4),research=cap))
             before=self.d.policy.view("P")
             self.assertEqual(self.loc.read("P","home")["defaults"]["mode"],mode)
@@ -201,6 +201,17 @@ class Sites(unittest.IsolatedAsyncioTestCase):
         self.d.automation=True
         await self.loc.tick()
         self.loc.pull.assert_not_called()
+
+    async def test_public_location_read_at_two_does_not_grant_precise_or_scheduled_access(self):
+        self.d.policy.change("P",2,dict.fromkeys(authority.TOOLS,2))
+        self.assertFalse(self.loc.read("P","home")["canUsePoint"])
+        cfg=self.loc.profile("P",dict(city="Dorf",lat=1,lon=2),None)
+        self.assertEqual(cfg["mode"],"manual")
+        self.assertFalse(cfg["precise"])
+        self.loc.allowed("P",cfg)
+        for override in (dict(precise=True),dict(mode="auto")):
+            with self.assertRaises(Problem):
+                self.loc.allowed("P",dict(cfg,**override))
 
     async def test_cold_start_manual_refresh_and_offline(self):
         await self.loc.tick()

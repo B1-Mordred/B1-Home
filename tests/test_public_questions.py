@@ -77,13 +77,16 @@ class VoiceQuestions(base.Rig, unittest.IsolatedAsyncioTestCase):
             reader.assert_awaited_once_with(self.front, "aktueller Preis Teleskop")
         self.assertFalse(self.up.requests)
 
-    async def test_no_automatic_permission_means_no_request(self):
-        await self.enable(["research"])
+    async def test_explicit_veto_blocks_automatic_but_not_requested_search(self):
+        await self.enable(["research","manualWeb"])
         self.up.message = {"content": "Ich kenne die Antwort nicht."}
         with patch("app.webreports.report", AsyncMock()) as reader:
             self.assertIn("Suche im Web", await self.talk("Was ist die aktuellste Version von Firefox?"))
             self.assertIn("Lokal", await self.talk("Wie genau funktioniert ein Teleskop?"))
             reader.assert_not_called()
+            reader.return_value={"sources":[]}
+            await self.talk("Suche im Web nach Firefox")
+            reader.assert_awaited_once_with(self.front, "Firefox")
 
     async def test_deep_voice_uses_the_same_gap_check(self):
         await self.enable(["research", "autoWeb", "deep"])

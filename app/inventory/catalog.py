@@ -2,7 +2,7 @@
 import json
 from datetime import date
 
-from .. import shelf, vision
+from .. import public_lookup, shelf, vision
 from ..delegation.spec import dump, fields
 from ..personal import integer
 from . import Problem, code, label
@@ -62,8 +62,7 @@ def prepare(inv, p, row, a):
     due = date.fromisoformat(a["due"]).isoformat() if a["due"] else ""
     term = ""
     if a["publicTerm"]:
-        from ..speakers.websearch import public
-        term = public(label(a["publicTerm"],60))
+        term = public_lookup.term(label(a["publicTerm"],60),p)
     alternatives=a.get("alternatives",[])
     if not isinstance(alternatives,list) or len(alternatives)>6:
         raise Problem("Höchstens sechs gleichartige Ersatzartikel auswählen.")

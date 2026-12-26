@@ -7,7 +7,7 @@ import os
 from pathlib import Path, PurePosixPath
 import re
 import secrets
-from . import storage, model_status
+from . import storage, model_status, public_lookup
 from .flows import SuggestionError
 from .initiative import Initiative
 from .delegation import Board
@@ -890,9 +890,9 @@ class Desk:
         for option in SEARCH_OPTIONS:
             if option not in versions:
                 versions[option] = secrets.token_hex(12)
-        return dict(project=p, autoDocs=bool(s.get("autoDocs")), autoResearch=bool(s.get("autoResearch")),
-                    searchVersions=versions, canResearch=self.front.research_enabled and
-                    min(self.policy.limit(p,"research"),self.policy.limit(p,"rules")) == 4)
+        return dict(project=p, autoDocs=bool(s.get("autoDocs")),
+                    autoResearch=bool(public_lookup.session_grant(self,p,s)),
+                    searchVersions=versions, canResearch=public_lookup.enabled(self,p))
 
     def change_search(self, p, s, data):
         option, enabled = data["action"], data.get("enabled")
@@ -910,13 +910,16 @@ class Desk:
                 return fail(409, "Suchoption wurde geändert. Bitte erneut prüfen.")
             if option == "autoResearch":
                 if not self.search_options(p, s)["canResearch"]:
-                    return fail(422, "Websuche und Stufe 4 für Recherche und Regeln prüfen.")
+                    return fail(422, "Websuche und Recherche ab Stufe 2 prüfen.")
+                s.pop("publicSearchOff",None)
                 s[option] = (p, self.policy.view(p)["epoch"])
             else:
                 self.policy.check(p, option)
                 s[option] = True
             s.get("searchVersions", {}).pop(option, None)
         else:
+            if option=="autoResearch":
+                s["publicSearchOff"]=True
             self.revoke_search(s, option)
         value = "ein" if enabled else "aus"
         title = "Öffentliche Nachsuche" if option == "autoResearch" else "Automatische Projektsuche"
@@ -996,7 +999,10 @@ class Desk:
                 self.initiative.remember(p,"comparison")
             return result
         if op=="report":
-            return await webreports.report(self.front,a["term"])
+            self.policy.require(p,"research",2)
+            result=await webreports.report(self.front,public_lookup.term(a["term"],p))
+            self.policy.require(p,"research",2)
+            return result
         if op=="download":
             return {"blob":base64.b64encode(self.output(p,ident,a["format"])).decode()}
         if op=="inspect":

@@ -61,7 +61,9 @@ class Locations(Updater):
 
     def allowed(self,p,cfg):
         automatic=cfg["mode"]=="auto"
-        level=4 if automatic else 3 if cfg["mode"]=="manual" else 2
+        # A one-off lookup at a public town center uses the normal research ceiling.
+        # Precision and autonomous jobs retain their existing higher limits.
+        level=4 if automatic else 3 if cfg.get("precise") else 2
         if self.d.front.remote or self.d.policy.limit(p,"location")<level:
             raise Problem(f"Standort und Projekt benötigen mindestens Stufe {level}.")
         if automatic and (not self.d.automation or self.d.policy.limit(p,"rules")<4):
@@ -99,7 +101,7 @@ class Locations(Updater):
         geo.require(isinstance(cfg["feeds"],list))
         if "feeds" not in data and cfg["country"]=="DE" and cfg["district"]:
             cfg["feeds"].append("warnings")
-        cfg.setdefault("precise",cfg["mode"]!="local" and cfg["lat"] is not None and
+        cfg.setdefault("precise",self.can_use_point(p) and cfg["mode"]!="local" and cfg["lat"] is not None and
                        any(k in cfg["feeds"] for k in ("weather","air")))
         cfg.setdefault("autoRoute",cfg["mode"]=="auto" and "route" in cfg["feeds"])
         return geo.profile(cfg)
@@ -137,10 +139,13 @@ class Locations(Updater):
                         VALUES(?,?,?,?,?)""",(p,slot,secrets.token_hex(12),
                                               self.d.policy.view(p)["epoch"],json.dumps(cfg)))
 
+    def can_use_point(self,p):
+        return min(self.d.policy.limit(p,"research"),self.d.policy.limit(p,"location"))>=3
+
     def read(self,p,slot):
         self.d.policy.require(p,"location",2)
         ver,epoch,cfg=self.get(p,slot)
-        response=dict(slot=slot,version=ver,slots=[x[0] for x in self.db.execute(
+        response=dict(slot=slot,version=ver,canUsePoint=self.can_use_point(p),slots=[x[0] for x in self.db.execute(
                       "SELECT slot FROM locations WHERE project=? ORDER BY slot",(p,))],rows=[])
         if not cfg:
             response["defaults"]=self.defaults(p)

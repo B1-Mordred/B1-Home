@@ -1,6 +1,6 @@
 # Standort und lokale Auskünfte
 
-Unter **Arbeit → Standort** legst du pro Projekt einen Hauptstandort und bis zu acht eigene Terminalstandorte an. Bei der Installation ist kein Ort eingetragen. Ohne gespeichertes Profil startet kein Standortabruf.
+Unter **Arbeit → Standort** legst du pro Projekt einen Hauptstandort und bis zu acht eigene Terminalstandorte an. Bei der Installation ist kein Ort eingetragen. Ohne gespeichertes Profil startet kein Standortabruf. Für [allgemeine öffentliche Recherchen](FREIGABEN.md) ist kein Standort nötig.
 
 ## Einrichten
 
@@ -17,7 +17,7 @@ Unter **Arbeit → Standort** legst du pro Projekt einen Hauptstandort und bis z
 | Funktion | Erforderlich |
 |---|---|
 | Profil lokal einrichten, Sonnenzeiten und Ort im lokalen Textchat | Projekt und Standort ab 2. Zum Speichern, Bearbeiten und Löschen zusätzlich der lokale Anmeldecode. |
-| Manuell öffentliche Quellen aktualisieren | Projekt, Standort und Webbeobachtung ab 3 sowie aktiver Recherchedienst |
+| Manuell öffentliche Quellen aktualisieren | Projekt, Standort und Webbeobachtung ab 2 sowie aktiver Recherchedienst. Die eigenen GPS-Koordinaten für Wetter und Luft erfordern weiterhin Stufe 3. Auf Stufe 2 wird die Ortsmitte verwendet. |
 | Automatisch öffentliche Quellen aktualisieren | Projekt, Standort, Webbeobachtung und Regeln auf 4 sowie aktive Automatisierung und aktiver Recherchedienst |
 | Sonnenuntergang als rein lokaler Hinweis | Eigene Koordinaten, Automatikmodus, alle öffentlichen Quellen abgewählt, Projekt, Standort und Regeln auf 4 sowie aktive Automatisierung |
 | Verifizierte Stimme | Persönliches Leserecht **Standort**, Projekt, Stimmprofil, Standort und Sprecher ab 3. Für externe Auskünfte zusätzlich das persönliche Recht **Websuche** und Webbeobachtung ab 3. |

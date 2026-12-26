@@ -12,7 +12,7 @@ Zum Start die bisherige [Gerätevariante](JARVIS-8.0.md) beibehalten. Der lokale
 
 1. Im Projekt „Montierung“ den Werkstattbedarf von zehn Schrauben mit dem [zentralen Artikel](INVENTAR.md) verbinden. Das Lager hat acht Stück. Ein anderes Projekt hat zwei Stück reserviert.
 2. „Habe ich alles für den Bau meiner Montierung?“ ergibt einen Fehlbedarf von vier Schrauben. Dieser steht bereits auf der dynamischen Einkaufsliste. Bei fehlender Verbindung weist JARVIS auf die unprüfbare Position hin.
-3. „Was würde das kosten?“ zeigt die vorgesehenen Suchbegriffe. Erst die angegebene Bestätigungsphrase startet die einmalige Recherche. Das System bestellt nichts.
+3. „Was würde das kosten?“ startet die einmalige Recherche nach hinterlegten öffentlichen Produktbegriffen. Die Mengenrechnung erfolgt lokal. Das System bestellt nichts.
 4. „Haben wir noch M3-Schrauben?“ und „Und wo liegen die?“ prüfen den aktuellen Bestand. „Ich habe vier davon verbraucht“ erstellt für berechtigte Nutzer die Buchungsvorschau. Dieselbe Person bestätigt am selben Eingang nach erneuter Aktivierung mit der angesagten Phrase. Ohne diese Bestätigung bleibt die Menge unverändert.
 
 ## Funktionen und Grenzen
@@ -46,7 +46,7 @@ Die niedrigste einschlägige Stufe gilt. Für Raumterminals ist eine aktive Arbe
 
 Beim Artikel einen allgemeinen Produktbegriff ohne interne Angaben eintragen. Im Zielprojekt ist zusätzlich die ausdrückliche Freigabe dieses Begriffs unter **Projektfreigaben** nötig. Eine Änderung des Suchbegriffs hebt die Freigabe auf.
 
-Der Dialog zeigt für bis zu drei Stückartikel den exakten öffentlichen Suchtext einschließlich „Preis Versand“. Die Bestätigung gilt einmalig für 60 Sekunden. B1 übermittelt nur diese Suchtexte an den vorhandenen Recherchedienst. Mengen, Lagerorte und Seriennummern werden nicht automatisch ergänzt. B1 rechnet Mengen und gegebenenfalls ganze Packungen lokal. Die Schätzung setzt getrennte Bestellungen mit jeweils eigenem Versand voraus. Bei unklarer Zuordnung, fehlendem Versand oder mehrdeutigen Preisen gibt es keinen Gesamtbetrag. Quellen und Angaben vor einem Kauf prüfen.
+Die [Preisrecherche](FREIGABEN.md) verwendet für bis zu drei Stückartikel die öffentlichen Produktbegriffe mit dem Zusatz „Preis Versand“. Eine getippte Anfrage braucht Inventar und Recherche ab 2. Bei Sprachfragen gelten die persönlichen Leserechte ab 3 und der aktive Gesprächskontext. B1 übermittelt nur diese Suchtexte an den vorhandenen Recherchedienst. Mengen, Lagerorte und Seriennummern werden nicht automatisch ergänzt. B1 rechnet Mengen und gegebenenfalls ganze Packungen lokal. Die Schätzung setzt getrennte Bestellungen mit jeweils eigenem Versand voraus. Bei unklarer Zuordnung, fehlendem Versand oder mehrdeutigen Preisen gibt es keinen Gesamtbetrag. Quellen und Angaben vor einem Kauf prüfen.
 
 ## Prüfen
 

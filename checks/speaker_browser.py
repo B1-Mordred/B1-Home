@@ -186,9 +186,7 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
                 await page.click("#work")
                 await page.wait_for_selector('#deskProject:has-text("Allgemein")')
                 await page.click('[data-panel="sources"]')
-                async with page.expect_response(lambda r:r.url.endswith("/api/desk") and r.request.method=="POST") as grant:
-                    await page.check("#autoResearch")
-                self.assertEqual((await grant.value).status, 200)
+                await self.search_confirmed(page,"autoResearch",True)
                 await page.click("#deskClose")
                 await page.click("#keys")
                 with patch("app.webreports.report", AsyncMock(return_value=hits())) as fetch:
@@ -220,6 +218,10 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
                 await page.click("#work")
                 await page.wait_for_selector('#deskProject:has-text("Allgemein")')
                 await page.click('[data-panel="sources"]')
+                await self.search_confirmed(page,"autoResearch",True)
+                # These switch-race tests exercise the explicit off -> on transition.
+                await page.uncheck("#autoResearch")
+                await self.search_confirmed(page,"autoResearch",False)
                 yield page
                 self.assertFalse(errors, errors)
             finally:
@@ -472,7 +474,10 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
                 await option("context").check()
                 await option("research").check()
                 await page.locator("#voiceLevel").select_option("3")
-                self.assertTrue(await option("autoWeb").is_disabled())
+                self.assertTrue(await option("autoWeb").is_checked())
+                self.assertTrue(await option("autoWeb").is_enabled())
+                await option("autoWeb").uncheck()
+                self.assertTrue(await option("research").is_checked())
                 await page.locator("#voiceLevel").select_option("4")
                 for key in ["autoWeb","extended","handoff","deep","summary","expression"]:
                     await option(key).check()

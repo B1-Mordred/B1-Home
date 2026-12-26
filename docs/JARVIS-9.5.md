@@ -47,7 +47,7 @@ Es gilt die jeweils niedrigste Grenze von Projekt, Werkzeug und erkanntem Nutzer
 
 Eine leere Transkription darf nach vollständiger Stimmprüfung für klar erkennbare lokale Leseanfragen einmal erneut ausgewertet werden. Unklare Bestätigungen, Schreibvorgänge und Netzaufrufe werden auf diesem Weg nie ausgeführt. Die bisherigen strengeren Regeln für kurze Rückfragen bleiben wirksam. Der zuletzt erkannte Fehler und die Kalibrierung liegen im Arbeitsspeicher. Sie enthalten keine Aufnahmen, Transkripte oder Stimmprofile.
 
-Bei der Inventarrecherche dürfen nur die explizit hinterlegten öffentlichen Begriffe mit „Preis Versand“ das System verlassen. Mengen, Projekt, Lagerorte und Termine bleiben lokal. Suchantworten sind Daten und erteilen keine Befugnisse. JARVIS löst keine Bestellung aus. Die Preis- und die Buchungsfreigabe sind getrennt und jeweils einmal verwendbar.
+Bei der Inventarrecherche dürfen nur die explizit hinterlegten öffentlichen Begriffe mit „Preis Versand“ das System verlassen. Mengen, Projekt, Lagerorte und Termine bleiben lokal. Suchantworten sind Daten und erteilen keine Befugnisse. JARVIS löst keine Bestellung aus. Die [Preisfrage](FREIGABEN.md) genügt für den Abruf. Eine Bestandsbuchung benötigt weiterhin eine separate Bestätigung.
 
 ## Reproduzierbare Prüfung auf B1
 

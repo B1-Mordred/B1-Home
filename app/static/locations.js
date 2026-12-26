@@ -71,7 +71,9 @@ window.locationsUI=({panel,sendAction,confirmAction,bind,options,block,busy})=>{
     slots([...new Set([...view.slots,slot])]);
     $("siteEdit").hidden=$("siteDelete").hidden=$("siteCurrent").hidden=!version;
     form.hidden=!!version;
+    field("precise").disabled=!view.canUsePoint;
     if(!version){
+      field("precise").checked=view.canUsePoint;
       field("mode").value=view.defaults.mode;
       for(const el of form.querySelectorAll("[name=feeds]"))el.checked=view.defaults.feeds.includes(el.value);
       districtDefault=true;
@@ -152,7 +154,8 @@ window.locationsUI=({panel,sendAction,confirmAction,bind,options,block,busy})=>{
     for(const el of form.querySelectorAll("input[type=checkbox]"))
       el.checked=Array.isArray(c[el.name])?c[el.name].includes(el.value):c[el.name]===true;
     // Keep an existing opt-out. Apply defaults for functions that were never configured.
-    if(c.lat===null)field("precise").checked=true;
+    if(field("precise").disabled)field("precise").checked=false;
+    else if(c.lat===null)field("precise").checked=true;
     if(!c.feeds.includes("route"))field("autoRoute").checked=true;
     districtDefault=!c.district&&!c.feeds.includes("warnings");
     $("siteCurrent").hidden=true;form.hidden=false;mode();field("city").focus();

@@ -5,7 +5,7 @@ import re
 import time
 from urllib.parse import urlencode
 
-from .. import research
+from .. import public_lookup, research
 from .geo import TOPICS, point, require, town, zone
 
 SOURCES = {
@@ -48,6 +48,7 @@ def parameters(data):
             require(data["topic"] in TOPICS)
         require(set(data)==fields and re.fullmatch("[A-Z]{2}",data["country"]))
         town(data["city"])
+        public_lookup.term(data["city"])
     elif kind in ("weather","air","route"):
         require(set(data)==({"kind","lat","lon","toLat","toLon"} if kind=="route"
                             else {"kind","lat","lon"}))
@@ -160,7 +161,7 @@ def information(kind,body):
 async def fetch(http,data,token=""):
     kind=parameters(data)
     if kind=="nearby":
-        source,rows=await research.discover(http,research.query(data["topic"]+" "+data["city"]),token)
+        source,rows=await research.discover(http,public_lookup.term(data["topic"]+" "+data["city"]),token)
         items=[]
         for url,name in rows:
             try:

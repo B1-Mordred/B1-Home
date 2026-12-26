@@ -5,7 +5,7 @@ import json
 import re
 import time
 from urllib.parse import urlsplit
-from . import research, shelf
+from . import research, shelf, public_lookup
 
 SCHEMA="""
 CREATE TABLE IF NOT EXISTS monitors(
@@ -64,7 +64,7 @@ async def report(front,term):
     from .web import SEARCH
     if not front.research_enabled:
         raise ValueError()
-    term=research.query(term)
+    term=public_lookup.term(term)
     async with front.http.post(SEARCH+"/report",json={"query":term},headers=front.research_headers,
                                allow_redirects=False,timeout=48) as r:
         if r.status!=200:
@@ -95,7 +95,7 @@ async def report(front,term):
 
 
 def monitor(db,p,data):
-    phrase=research.query(data["term"])
+    phrase=public_lookup.term(data["term"],p)
     mode=data["mode"]
     period=data["period"]
     if (mode not in PATTERNS or type(period)!=int or not 3600<=period<=2592000 or
@@ -119,10 +119,12 @@ async def tick(desk):
             return
         db.execute("UPDATE monitors SET due=? WHERE id=?",(now+row["period"],i))
     try:
-        data=await report(desk.front,row["term"])
+        data=await report(desk.front,public_lookup.term(row["term"],p))
     except research.WEB_ERRORS:
         data={"sources":[]}
-    if not db.execute("SELECT id FROM monitors WHERE id=? AND enabled=1",(i,)).fetchone():
+    if (not desk.front.research_enabled or not desk.automation or
+            min(desk.policy.limit(p,"research"),desk.policy.limit(p,"rules"))<2 or
+            not db.execute("SELECT id FROM monitors WHERE id=? AND enabled=1",(i,)).fetchone()):
         return
     values=sorted({(s["host"],v) for s in data["sources"] for v in s["values"][mode]})
     if not values:

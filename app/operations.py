@@ -119,7 +119,8 @@ class Operations:
         if q["kind"] in vision.ALL:
             self.vision.check(p,q)
         for tool in q["tools"]:
-            self.d.policy.require(p,tool,q["level"],q["cap"])
+            level=max(2,q["level"]) if tool=="research" else q["level"]
+            self.d.policy.require(p,tool,level,q["cap"])
         if q["epoch"]!=self.d.policy.view(p)["epoch"]:
             raise ValueError()
         if q["kind"]=="flow" and q["level"]>2 and not self.d.automation:
@@ -350,7 +351,7 @@ class Operations:
                 raise ValueError()
             from .web import SEARCH
             data=a["navigation"]
-            research.destination(data)
+            research.destination(data,p)
             async with self.d.front.http.post(SEARCH+"/navigate",json=data,
                     headers=self.d.front.research_headers,allow_redirects=False,timeout=25) as res:
                 if res.status!=200:

@@ -4,9 +4,9 @@
 
 Für eine ausdrückliche öffentliche Suche tippe `/web Firefox aktuelle Version` oder sage „Suche im Web nach der aktuellen Version von Firefox“. Die geprüfte Stimme benötigt das persönliche Webrecht und mindestens Stufe 3. Im Offlinebetrieb bleibt der Suchdienst aus.
 
-Mit **Automatische Websuche** kann JARVIS bei einer vollständigen Sprachfrage direkt öffentliche Quellen prüfen. „Was ist die aktuelle Version von Firefox?“, „Was ist die aktuellste Version von Firefox?“ und „Was ist die neueste Version von Firefox?“ führen dann zum selben Suchbegriff `aktuelle Version Firefox`. Dafür müssen die [persönlichen Rechte und Projektgrenzen](JARVIS-8.5.md#persönliche-sprachrechte) für Sprache, Recherche und Regeln Stufe 4 zulassen. Kurze Rückfragen und überlappende Sprache reichen nicht aus.
+Mit **Automatische Websuche** kann JARVIS bei einer vollständigen Sprachfrage direkt öffentliche Quellen prüfen. „Was ist die aktuelle Version von Firefox?“, „Was ist die aktuellste Version von Firefox?“ und „Was ist die neueste Version von Firefox?“ führen dann zum selben Suchbegriff `aktuelle Version Firefox`. Mit dem persönlichen Webrecht und Sprache und Recherche ab Stufe 3 ist diese Funktion voreingestellt. Kurze Rückfragen und überlappende Sprache reichen nicht aus.
 
-Im **Automatik-Kurzchat** gilt die unter **Projektwissen** gewählte Recherche bei Wissenslücken nur für selbst getippte Fragen im aktuellen Gespräch. Die Option erlaubt keine Vorabrecherche. Bei einer bestimmt klingenden lokalen Versions- oder Preisangabe ohne Quellen bleibt die Aktualität ungeprüft. Fordere bei Bedarf ausdrücklich eine Websuche an. Eingefügte Texte, Privatmodus und der fest gewählte Kurz- oder Analysemodus sind von der automatischen Recherche ausgenommen.
+Im **Automatik-Kurzchat** prüft JARVIS bei selbst getippten, eindeutig aktuellen öffentlichen Fragen direkt die Quellen. Bei gewöhnlichen Sachfragen sucht es erst nach einer lokalen Wissenslücke im Web. Unter **Projektwissen** kannst du die [automatische Recherche](FREIGABEN.md) abschalten. Eingefügte Texte, Privatmodus und der fest gewählte Kurz- oder Analysemodus sind davon ausgenommen.
 
 ## Wenn die lokale Antwort fehlt
 

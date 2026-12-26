@@ -19,9 +19,9 @@ Es gilt jeweils die niedrigste zutreffende Grenze aus Projekt, Werkzeug, Stimmpr
 | --- | --- |
 | 0 | Gesperrt. |
 | 1 | Berechtigte Projektansichten und Werkzeugstatus lesen. |
-| 2 | Vorschläge und Datenblattvergleich. Nur der angemeldete Eigentümer kann lokale Projekteinträge nach Vorschau und Code übernehmen. |
-| 3 | Explizit erlaubte Leseabfragen, manuelle Recherche, geprüfte Leseregeln und Übergaben. Jede beteiligte Funktion braucht ihre eigene Freigabe. |
-| 4 | Ausdrückliche Delegation. Automatische öffentliche Recherche benötigt zusätzlich die persönliche Automatikfreigabe sowie die Projektgrenzen für Regeln und Recherche. Quellenbeobachtung und Raumhinweise benötigen die entsprechenden Stufe-4-Freigaben. |
+| 2 | [Öffentliche Textrecherche](FREIGABEN.md), Vorschläge und Datenblattvergleich. Nur der angemeldete Eigentümer kann lokale Projekteinträge nach Vorschau und Code übernehmen. |
+| 3 | Explizit erlaubte Leseabfragen, verifizierte Sprachrecherche mit persönlichem Webrecht, geprüfte Leseregeln und Übergaben. Jede beteiligte Funktion braucht ihre eigene Freigabe. |
+| 4 | Ausdrückliche Delegation. Quellenbeobachtung und Raumhinweise benötigen die entsprechenden Stufe-4-Freigaben. |
 
 Stufe 4 ist keine pauschale Bestätigung. Neue Leseregeln können keine Geräte steuern, nichts bestellen und keine Rechte oder Modellgewichte ändern. Die vorhandenen Sperren, Bestätigungen, Wiederholungserkennung und der globale Stopp bleiben wirksam. Änderungen im neuen Bereich erfordern eine Vorschau, die beim Bestätigen erneut geprüft wird. Freigabecodes gehören nur in das lokale Bestätigungsfeld.
 
@@ -39,7 +39,7 @@ Unter **Arbeitsmodus → Projektassistenz → Werkzeuge im Projekt** stehen die 
 
 Für „Kann ich am kommenden Wochenende meine Montierung fertigstellen?“ das Projekt auswählen, den Materialbedarf im Projektzwilling mit Inventarartikeln verbinden und unter **Arbeitsplan** Schritte mit Minuten und optional je einem Werkzeug anlegen. Erledigte Schritte abhaken. JARVIS prüft die Materiallage und hinterlegten Alternativen, beachtet Reservierungen und plant ganze Schritte in Reihenfolge in freie lokale Kalenderzeiten zwischen 9 und 18 Uhr. Unbekannte Materiallage, fehlende Werkzeuge und nicht passende Zeitfenster werden benannt. Es werden keine Termine angelegt.
 
-„Was würde das kosten?“ verwendet die [bestehende Preisprüfung](JARVIS-9.5.md). Für Preis- und Lieferzeitrecherche nur geprüfte öffentliche Artikelbegriffe bestätigen. Projektname, freie Notizen und Kalenderdaten sind keine Suchbegriffe. Eine ungeprüfte Lieferzeit oder ein Ersatzartikel ist keine Zusage.
+„Was würde das kosten?“ verwendet die [bestehende Preisprüfung](JARVIS-9.5.md). JARVIS verwendet bei der Frage direkt die hinterlegten öffentlichen Artikelbegriffe. Projektname, freie Notizen und Kalenderdaten sind keine Suchbegriffe. Eine ungeprüfte Lieferzeit oder ein Ersatzartikel ist keine Zusage.
 
 ## 25.5 und 25.6 · Wissen und Quellen
 

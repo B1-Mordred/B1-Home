@@ -5,9 +5,10 @@ import json
 import re
 from urllib.parse import urlsplit
 
-from .. import dialogue, pixels, research, shelf, webreports
+from .. import dialogue, pixels, research, shelf, webreports, public_lookup
 from . import comparisons, findings, capabilities
 from .profiles import normal
+from ..public_lookup import CONTROL, PUBLIC_SECRET
 
 PLACE = dialogue.SEARCH_PLACE
 CLARIFY = "Wonach soll ich suchen? Bitte wiederhole den vollständigen Suchauftrag mit dem Thema."
@@ -18,18 +19,6 @@ START = re.compile(
     r"(?:nachsehen|nachschauen|suchen|prüfen|recherchieren))[\s,:]+(.+)$", re.I)
 END = re.compile(
     rf"^(?:bitte )?(?:such(?:e)?(?: nach)?|vergleich(?:e)?|prüf(?:e)?) (.+?) {PLACE}$", re.I)
-PRIVATE = re.compile(
-    r"(?i)\b(?:mein(?:e[nrms]?)?|unser(?:e[nrms]?)?|passwort|kennwort|zugangsdaten|"
-    r"anmeldecode|privat\w*|kalender\w*|termine?|aufgaben?|projekt\w*|notizen?|"
-    r"inventar\w*|lagerbestand|lagerort\w*|mindestbestand|bestandsbuchung|einkaufsliste\w*|reservierung\w*|materialbedarf|seriennummer\w*|datei\w*|adresse|telefonnummer|konto\w*|intern(?:e[nrms]?)?|intranet|b1[- ]home|"
-    r"schlüssel|token|pin|iban|e[- ]?mail)\b")
-CONTROL = re.compile(
-    r"(?i)\b(?:schalte|starte|öffne|lösche|bestätige|überweise|sende|entsperre|"
-    r"drücke|klicke|führe|installiere|befiehl|aktiviere|deaktiviere)\b")
-PUBLIC_SECRET = re.compile(
-    r"(?i)\b(?:passwo?r[dt]|kennwort|api[ _-]?key|token|secret|pin|otp|tan|"
-    r"anmeldecode|einmalcode|bearer|iban|kreditkarte|cvv|private[ _-]?key)\b|"
-    r"\b[a-z]{2}\s?\d{2}(?:\s?[a-z\d]{4}){3,7}\b")
 SOURCES = {"quellen", "welche quellen", "welche quellen hast du", "woher weißt du das", "und die quellen"}
 MORE = {"weiter", "mehr", "mehr dazu", "und die unterschiede", "unterschiede", "was sind die unterschiede",
         "vergleiche die ergebnisse", "werte die ergebnisse aus"}
@@ -62,12 +51,7 @@ def term(text):
 
 
 def public(value):
-    value = research.query(value)
-    if (len(value) < 2 or not value.isprintable()
-            or any(rx.search(value) for rx in (research.SUSPICIOUS, pixels.SECRET, shelf.SENSITIVE,
-                                              PRIVATE, CONTROL, PUBLIC_SECRET))):
-        raise ValueError()
-    return value
+    return public_lookup.term(value)
 
 
 def automatic(text):
@@ -115,12 +99,6 @@ def automatic(text):
 
 def follow_up(text, report=None):
     simple = normal(text)
-    if report and report.get("pending"):
-        if simple in {"ja", "ja bitte", "bitte nachsehen", "ja bitte prüfe die versandkosten",
-                      "ja bitte prüfe die versandkosten nochmal"}:
-            return "confirmShipping"
-        if simple in {"nein", "nein danke", "lass es"}:
-            return "declineShipping"
     if simple in SOURCES:
         return "sources"
     if simple in MORE:
@@ -196,8 +174,6 @@ def evaluate(query, report):
 
 
 def spoken(report, follow=""):
-    if follow == "declineShipping":
-        return "Gut, ich bleibe bei den vorhandenen Angaben."
     if follow and follow not in ("sources", "more", "summary"):
         return findings.answer(report, follow)
     by_host = {}
@@ -342,19 +318,16 @@ async def answer(front, query, check, report=None, follow="", *, synthesis=False
     if follow:
         if not report:
             raise ValueError()
-        pending = report.pop("pending", False)
-        if follow == "confirmShipping":
-            if not (pending and refine and front.research_enabled and not front.remote):
-                raise ValueError()
-            if not full:
-                report["pending"] = True
-                return "Bitte bestätige mit einem ganzen Satz. Ja, bitte prüfe die Versandkosten.", report
-            return await refine_shipping(front, report, check), report
         response = spoken(report, follow)
         if (follow == "shipping" and refine and report.get("missingShipping") and report.get("term")
                 and len(report["term"]) <= 220 and not report.get("asked") and front.research_enabled):
-            report["pending"] = report["asked"] = True
-            response += " Soll ich die Versandkosten im Web nachsehen?"
+            if full and not front.remote:
+                # The verified follow-up asks for shipping. Reuse only the validated
+                # search term, never seller text or an address from the conversation.
+                check()
+                report["asked"]=True
+                return await refine_shipping(front,report,check),report
+            response+=" Bitte stelle die Versandfrage als vollständige Spracheingabe."
         return response[:380].rstrip(), report
     query = public(query)
     if front.remote or not front.research_enabled:

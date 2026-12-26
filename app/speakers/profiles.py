@@ -18,7 +18,7 @@ ROLES = {"guest": 2, "family": 3, "admin": 4}
 ACTIONS = {"timer": 2, "card": 3, "ptz": 4, "light": 4}
 RIGHTS = {
     **ACTIONS,
-    "context": 2, "expression": 2, "location": 3, "research": 3, "autoWeb": 4,
+    "context": 2, "expression": 2, "location": 3, "research": 3, "autoWeb": 3, "manualWeb": 3,
     "calendar": 3, "tasks": 3, "files": 3, "scene": 3, "reports": 3,
     "initiative": 3, "delegation": 3, "partner": 3, "duplex": 3, "nodes": 3,
     "inventory": 3, "booking": 4, "world": 3, "vacuum": 3, "semantic": 3, "preferences": 3, "refine": 3,
@@ -27,7 +27,7 @@ RIGHTS = {
 REQUIRES = {
     "booking": "inventory",
     "preferences": "context", "extended": "context", "handoff": "context",
-    "autoWeb": "research", "summary": "research", "refine": "research",
+    "autoWeb": "research", "manualWeb": "research", "summary": "research", "refine": "research",
 }
 ALPHABET = "Sonne Winter Garten Morgen Apfel Wasser Blume Himmel Tasche Feder Fenster Wolke Kaffee Regen Brille Sommer".split()
 MATCH = 0.56
@@ -71,6 +71,7 @@ def details(data):
             or not isinstance(rights, list) or len(rights) > len(RIGHTS)
             or any(not isinstance(k, str) or k not in RIGHTS or level < RIGHTS[k] for k in rights)
             or len(set(rights)) != len(rights)
+            or "manualWeb" in rights and "autoWeb" in rights
             or any(key in rights and dep not in rights for key, dep in REQUIRES.items())
             or any(not k.startswith("cam/") for k in faces)):
         raise ValueError()

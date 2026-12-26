@@ -4,6 +4,7 @@ import time
 
 from .. import pixels
 from ..inventory import commands as stock
+from .. import public_lookup
 from . import privacy, capabilities, commands, dialog, recovery, routing, semantic, websearch
 from .profiles import normal
 from .quality import WHY
@@ -105,23 +106,23 @@ async def answer(world, hub, r, person, text, check, before, *, workspace, booki
     query = websearch.term(text)
     if query == "":
         return websearch.CLARIFY, None, ctx
+    # Explicit and current requests take precedence over word overlap with an old result.
+    fresh = recovery.fresh(text,p) if not query else ""
+    auto = bool(fresh and public_lookup.voice_auto(ctx))
+    if auto:
+        query = fresh
     follow = ""
-    if (previous and previous[1] == ctx.ident and "context" in rights
+    if (not query and not fresh and previous and previous[1] == ctx.ident and "context" in rights
             and store.allowed(ctx) and previous[2] == ctx.serial):
         follow = websearch.follow_up(text, previous[3])
-        if (not follow and "research" in rights and not query
-                and not recovery.fresh(text, p) and not recovery.public_question(text, p)):
+        if not follow and "research" in rights and not recovery.public_question(text, p):
             name = await semantic.select(ctx, text, semantic.REPORT)
             if name in semantic.REPORT:
                 follow = name
-    auto = False
-    if not query and not follow and "autoWeb" in rights:
-        query = recovery.fresh(text, p)
-        auto = bool(query)
     if query or follow:
         if before != hub.sound.epoch:
             raise ValueError()
-        ctx.intent = commands.Intent("web", 4 if auto else 3, "research", query or "", follow)
+        ctx.intent = commands.Intent("web", 3, "research", query or "", follow)
         ctx.report = previous[3] if follow else None
         reply = await commands.research_answer(hub, ctx, ctx.intent, auto)
         report = ctx.report
@@ -166,7 +167,7 @@ async def answer(world, hub, r, person, text, check, before, *, workspace, booki
     if hub.sound.epoch != before or not store.advanced(ctx, "handoff"):
         raise ValueError()
     if ctx.intent.name == "web":
-        world.require(p, 4, "speakers", "terminals", "research", "rules")
+        world.require(p, 3, "speakers", "terminals", "research")
         if ctx.report:
             store.room_reports[key] = (time.monotonic() + dialog.WINDOW, ctx.ident, ctx.serial, ctx.report)
         return reply, ctx.report, ctx

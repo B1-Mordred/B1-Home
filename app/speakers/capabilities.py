@@ -1,5 +1,6 @@
 """Check and explain the permissions of a verified speaker without asking an LLM."""
 import re
+from .. import public_lookup
 from .dialog import READ
 from .profiles import RIGHTS, REQUIRES, normal
 
@@ -91,8 +92,6 @@ def authorize(ctx):
     if intent.name == "location" and intent.value == "online":
         if not permitted(ctx,"research") or level(ctx,"research")<3:
             raise ValueError()
-    if intent.name == "web" and intent.level == 4 and "autoWeb" not in ctx.rights:
-        raise ValueError()
     return right
 
 
@@ -105,8 +104,8 @@ def reason(ctx, auto=False):
         return "Die Websuche ist auf B1 aktiv. Für dein Stimmprofil fehlt das Recht Websuche."
     if level(ctx, "research") < 3:
         return "Die Sprachsuche braucht für Sprache und Recherche mindestens Stufe 3."
-    if auto and ("autoWeb" not in ctx.rights or level(ctx, "research", "rules") < 4):
-        return "Die automatische Suche erfordert eine eigene Freigabe und Stufe 4 für Sprache, Recherche und Regeln."
+    if auto and not public_lookup.voice_auto(ctx):
+        return "Die automatische Suche ist im Stimmprofil ausgeschaltet. Sag zum Beispiel „Suche im Web nach Polarlichtern“."
     return ""
 
 
@@ -181,9 +180,7 @@ def audit(hub, project, person):
         elif level(ctx, "research") < 3:
             entries.append("Web durch Stufenbegrenzung gesperrt")
         else:
-            entries.append("Web auf Anfrage")
-            if "autoWeb" in person.rights:
-                entries.append("automatisch" if not reason(ctx, True) else "Automatik unter Stufe 4")
+            entries.append("Web auf Anfrage" if reason(ctx, True) else "Web auf Anfrage und automatisch")
     if "semantic" in person.rights:
         entries.append("KI-Auswahl" if level(ctx, "plan") >= 3 else "KI-Auswahl durch Planung gesperrt")
     locked = [meta[0] for right, meta in LOCAL.items() if right in person.rights and not permitted(ctx,right)]

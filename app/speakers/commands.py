@@ -16,6 +16,7 @@ from ..delegation import voice as work_voice
 from .quality import WHY as DIAGNOSIS
 from . import capabilities, dialog, preferences, recovery, rooms, routing, semantic, websearch
 from .model import ShortSpeech
+from .. import public_lookup
 from .profiles import normal
 
 MINUTES = dict(
@@ -318,16 +319,13 @@ async def research_answer(hub, ctx, intent, auto):
     policy = hub.front.desk.policy
     short = ctx.short
     epoch = hub.sound.epoch
-    if intent.value == "confirmShipping" and ctx.report.get("auto"):
-        auto = True
     synthesis = "summary" in ctx.rights and capabilities.level(ctx, "plan") >= 3
     def check():
         ctx.check()
         if ctx.source.startswith("term/"):
             capabilities.enforce(ctx)
-            hub.front.desk.world.require(ctx.project, 4 if auto else 3, "speakers", "terminals", "research")
-        if auto:
-            policy.require(ctx.project, "rules", 4, ctx.cap)
+            hub.front.desk.world.require(ctx.project, 3, "speakers", "terminals", "research")
+        policy.require(ctx.project, "research", 3, ctx.cap)
         if synthesis:
             policy.require(ctx.project, "plan", 3, ctx.cap)
         if hub.front.research_enabled and (why := capabilities.reason(ctx, auto)):
@@ -335,10 +333,12 @@ async def research_answer(hub, ctx, intent, auto):
         if ("research" not in ctx.rights or hub.sound.epoch != epoch or hub.sound.muted()
                 or ctx.cap < 3 or not ctx.ident):
             raise ValueError()
+    if intent.arg:
+        public_lookup.term(intent.arg,ctx.project)
     started = time.monotonic()
     reply, ctx.report = await websearch.answer(
         hub.front, intent.arg, check, ctx.report, intent.value, synthesis=synthesis,
-        refine="refine" in ctx.rights and hub.dialog.allowed(ctx),
+        refine=public_lookup.voice_auto(ctx) and hub.dialog.allowed(ctx),
         full=not short and not ctx.overlap, automatic=auto)
     check()
     if intent.arg and hub.front.research_enabled:
@@ -374,7 +374,7 @@ async def free_answer(hub, ctx, text, question, history, style):
     if not term:
         ctx.intent = Intent("capabilities",1,"speakers")
         return recovery.explain(ctx, question, failure)
-    ctx.intent = Intent("web",4,"research",term)
+    ctx.intent = Intent("web",3,"research",term)
     ctx.report = None
     ctx.check()
     response = await research_answer(hub, ctx, ctx.intent, True)
@@ -431,10 +431,6 @@ async def dispatch(hub, ctx, text):
     if (intent.name == "scene" and intent.arg == "locate" and "scene" not in ctx.rights
             and "inventory" in ctx.rights and (local := stock.parse(text))):
         intent = Intent("inventory", 3, "inventory", local[1], local[2])
-    if (intent.name == "dialog" and ctx.previous == "web" and ctx.report
-            and ctx.report.get("pending") and (ref := websearch.follow_up(text, ctx.report))
-            and ref in {"confirmShipping", "declineShipping"}):
-        intent = Intent("web", 3, "research", "", ref)
     if short:
         phrase = normal(text)
         if not (
@@ -459,8 +455,8 @@ async def dispatch(hub, ctx, text):
         return "Guten Morgen."
     auto = False
     if (intent.name == "dialog" and not short and not ctx.overlap
-            and "autoWeb" in ctx.rights and (term := recovery.fresh(text, ctx.project))):
-        intent = Intent("web", 4, "research", term)
+            and public_lookup.voice_auto(ctx) and (term := recovery.fresh(text, ctx.project))):
+        intent = Intent("web", 3, "research", term)
         auto = True
     elif (intent.name == "dialog" and not short and ctx.previous == "web" and ctx.report
           and not dialog.SHIFT.match(text) and (ref := websearch.follow_up(text, ctx.report))):
@@ -478,7 +474,7 @@ async def dispatch(hub, ctx, text):
             ctx.intent = Intent("files",3,"files")
             ctx.check()
             return excerpt
-        if recovery.fresh(text, ctx.project) and "autoWeb" not in ctx.rights:
+        if recovery.fresh(text, ctx.project) and not public_lookup.voice_auto(ctx):
             intent = Intent("capabilities", 1, "speakers", "fresh")
         else:
             epoch = hub.sound.epoch
@@ -510,9 +506,8 @@ async def dispatch(hub, ctx, text):
     if intent.name == "web" and not ctx.overlap and not short:
         # Distinguish an unavailable source from failed speaker authentication.
         if why := capabilities.reason(ctx, auto):
-            tools = ("research", "rules") if auto else ("research",)
             if (hub.front.research_enabled or "research" not in ctx.rights
-                    or capabilities.level(ctx, *tools) < intent.level):
+                    or capabilities.level(ctx, "research") < intent.level):
                 ctx.intent = Intent("capabilities", 1, "speakers")
                 ctx.check()
                 raise SourceUnavailable(why)

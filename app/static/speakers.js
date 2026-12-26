@@ -9,10 +9,10 @@ window.voiceUI=(()=>{
     light:"Lichtänderungen vorschlagen",ptz:"Kamera manuell bewegen",
     initiative:"Eigeninitiative und Erklärungen",delegation:"Projektaufträge und globaler Notstopp",partner:"Persönliche Werkstatt und Navigation",duplex:"Gegensprechen im Dialog",nodes:"Raumstatus, Anwesenheit und Gerätestopp",vacuum:"Saugerstatus, Stopp und Vorschläge",world:"Arbeitsplatz und bestätigte Ablageorte"};
   const advanced={semantic:"Lokale KI für Rückfragen und erlaubte Lesezugriffe",
-    refine:"Versandsuche nach Bestätigung",preferences:"Persönliche Antwortvorlieben speichern",
+    preferences:"Persönliche Antwortvorlieben speichern",
     expression:"Situativer Ausdruck · Stufe 2",extended:"Längerer Verlauf · 10 Minuten",
     handoff:"Gespräch in einen anderen Raum mitnehmen",deep:"Komplexe Fragen lokal analysieren",
-    summary:"Quellen mit lokaler KI auswählen",autoWeb:"Automatische Websuche bei aktuellen Fragen und Wissenslücken · Stufe 4",
+    summary:"Quellen mit lokaler KI auswählen",autoWeb:"Automatische Websuche bei öffentlichen Fragen und Wissenslücken · Stufe 3",
   };
   Object.assign(permissions,advanced);
   let requiredLevel={},needs={};
@@ -109,10 +109,13 @@ window.voiceUI=(()=>{
       checks[name]=choice(box,"permission",name,title,rights.includes(name));
     }
     reads.append(options);target.replaceChildren(reads,actions);
-    const update=()=>{
+    let automatic=!rights.includes("manualWeb");
+    const update=event=>{
+      if(event?.target===checks.autoWeb)automatic=checks.autoWeb.checked;
       for(const [name,el] of Object.entries(checks)){
         el.disabled=!(Number(select.value)>=requiredLevel[name])||!!(needs[name]&&!checks[needs[name]]?.checked);
         if(el.disabled)el.checked=false;
+        else if(name==="autoWeb")el.checked=automatic;
       }
     };
     select.onchange=update;
@@ -125,10 +128,15 @@ window.voiceUI=(()=>{
     }
   }
   $("voiceRole").onchange=()=>fields(Number($("voiceLevel").value),
-    selected("voiceRights","permission"),selected("voiceFaces","face"));
+    personalRights(),selected("voiceFaces","face"));
+  function personalRights(){
+    const rights=selected("voiceRights","permission");
+    if(rights.includes("research")&&!rights.includes("autoWeb"))rights.push("manualWeb");
+    return rights;
+  }
   function details(){
     return {name:$("voiceName").value.trim(),role:$("voiceRole").value,level:Number($("voiceLevel").value),
-      rights:selected("voiceRights","permission"),faceDevices:selected("voiceFaces","face")};
+      rights:personalRights(),faceDevices:selected("voiceFaces","face")};
   }
   function editing(row){
     edit=row.id;
@@ -256,7 +264,7 @@ window.voiceUI=(()=>{
     for(const person of state.profiles){
       const box=element("section",undefined,"card"), row=element("div",undefined,"row");
       box.append(element("strong",person.name+" · "+roles[person.role]+" · Stufe "+person.level),
-        element("small",person.rights.map(k=>permissions[k]).join(" · ")||"Keine zusätzlichen Freigaben"));
+        element("small",person.rights.filter(k=>k!=="refine").map(k=>k==="manualWeb"?"Web nur auf ausdrückliche Anfrage":permissions[k]).join(" · ")||"Keine zusätzlichen Freigaben"));
       if(person.review)box.append(element("p","Bitte Profil und Eingänge prüfen. Aus den bisherigen Einstellungen wurden nur gemeinsame Rechte übernommen. Mikrofonbezogene Websperren entfallen."));
       for(const k of person.faceDevices)box.append(element("small","Gesicht zusätzlich prüfen · "+(available[k]||k)));
       for(const line of person.access||[])box.append(element("small",line));

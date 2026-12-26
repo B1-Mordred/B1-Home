@@ -1015,7 +1015,7 @@ class Speakers:
             if ui is not None and ctx.route in {"deep", "fallback", "auto", "web", "follow"}:
                 ui["voiceRoute"] = ctx.route
             if ui is not None and ctx.report and (ctx.intent.name=="web" or
-                    ctx.intent.name=="inventory" and ctx.intent.arg=="sendPrice"):
+                    ctx.intent.name=="inventory" and ctx.intent.arg in {"price","sendPrice"}):
                 ui["sources"] = ctx.report["sources"]
             if (not ctx.short and not ctx.edit and not ctx.display and ctx.intent.name in ("info", "dialog")
                     and not (preferences.allowed(ctx) and "ruhe beim arbeiten" in preferences.values(ctx))
