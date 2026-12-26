@@ -32,8 +32,11 @@ def authorized(request, secret):
                                ("Bearer " + secret).encode())
 
 
-def fail(code, message):
-    return web.json_response({"error": {"message": message, "code": str(code)}}, status=code)
+def fail(code, message, *, reason=None):
+    error = {"message": message, "code": str(code)}
+    if reason:
+        error["reason"] = reason
+    return web.json_response({"error": error}, status=code)
 
 
 @web.middleware

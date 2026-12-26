@@ -11,6 +11,7 @@ from . import storage
 from .flows import SuggestionError
 from .initiative import Initiative
 from .delegation import Board
+from .delegation.lessons import ComparisonFailed, LessonEnded
 from .delegation.evidence import FactError
 from . import inventory
 from .partner import Lab
@@ -1071,9 +1072,18 @@ class Desk:
             self.issuing.add(p)
         try:
             return web.json_response(await self.dispatch(p,s,data))
-        except (SurveyError, SuggestionError, inventory.Problem, ActionBlocked) as error:
+        except inventory.CodeProblem as error:
+            return fail(422,str(error),reason="articleCode")
+        except LessonEnded as error:
+            return fail(422,str(error),reason="lessonEnded")
+        except (SurveyError, SuggestionError, inventory.Problem, ActionBlocked, ComparisonFailed) as error:
             return fail(422,str(error))
         except ERRORS as error:
+            if data.get("action")=="confirm" and (not pending or pending[2]<time.monotonic()):
+                # The short confirmation window can expire while a lesson is still valid.
+                demo=s.get("demo55")
+                expired=not demo or demo["end"]<=time.monotonic()
+                return fail(422,"Vorschau abgelaufen. Bitte erneut prüfen.",reason="contextExpired" if expired else None)
             if data.get("action")=="inventory" or pending and pending[3]=="inventory":
                 return fail(422,"Inventar · Eingaben, Anmeldecode, Freigaben und Datenstand prüfen.")
             if data.get("action")=="survey" or pending and pending[3]=="survey":
@@ -1089,6 +1099,10 @@ class Desk:
             if data.get("action")=="partner" or pending and pending[3]=="partner":
                 return fail(422,"Werkstatt · Eingaben, Abhängigkeiten, Testwerte, Rechte und Anmeldecode prüfen.")
             if data.get("action")=="mission" or pending and pending[3]=="mission":
+                if not s.get("demo55") and (data.get("verb") in ("show","learn") or
+                                           pending and pending[4].get("op")=="learn"):
+                    return fail(422,"Lernfreigabe abgelaufen oder widerrufen. Bitte Rechte prüfen und Lernen neu starten.",
+                                reason="lessonEnded")
                 if isinstance(error,FactError):
                     return fail(422,str(error))
                 return fail(422,"Projektauftrag abgelehnt. Eingaben, Quellenstand, Frist, Ressourcen und Freigabe prüfen.")

@@ -82,14 +82,19 @@
     panel.scrollTop=0;
     if(id==="dimensions"&&state){measures.enter(state);$("leaveMeasure").focus({preventScroll:true});}
   };
-  sections.forEach(b=>b.onclick=()=>show(b.dataset.panel));
+  for(const button of sections){
+    button.onclick=()=>show(button.dataset.panel);
+    button.onfocus=()=>{
+      if(button.matches(":focus-visible"))button.scrollIntoView({block:"nearest",inline:"nearest",behavior:"instant"});
+    };
+  }
   function reset(){
     info("");
     inventory.reset();life.reset();world.reset();measures.clear();vacuum.reset();nodes.reset();partner.reset();board.reset();initiative.reset();
     rooms.reset();
     eyes.reset();
     extra.reset();
-    epoch++;ctrl?.abort();ctrl=null;state=null;original=null;job=null;
+    epoch++;interrupt();state=null;original=null;job=null;
     for(const i of panel.querySelectorAll("input,textarea"))if(i.type==="checkbox")i.checked=false;else i.value="";
     for(const option of searches){
       $(option.id).disabled=true;
@@ -154,9 +159,22 @@
       return out;
     }finally{pending.delete(entry);}
   }
+  // Keep the module's disabled state intact while a different action uses the session.
+  function markBusy(button){
+    if(ctrl&&!(ctrl.refresh&&button.dataset.deskAction==="priority"))button.setAttribute("aria-disabled","true");
+    else button.removeAttribute("aria-disabled");
+  }
+  function updateButtons(){
+    panel.querySelectorAll("[data-desk-action]").forEach(markBusy);
+  }
+  function interrupt(){
+    ctrl?.abort();ctrl=null;updateButtons();
+  }
   async function run(fn,trigger=null){
     if(ctrl)return;
     const token=new AbortController(),section=sectionVersion;ctrl=token;
+    token.refresh=fn===reload;
+    updateButtons();
     info("Wird verarbeitet …");
     try{
       const answer=await fn();
@@ -167,10 +185,19 @@
           (e.field instanceof HTMLElement&&panel.contains(e.field)&&e.field.getClientRects().length)))
         info(e.name==="AbortError"?"Abgebrochen":e.message,true,e.field||trigger);
     }
-    finally{if(ctrl===token)ctrl=null;}
+    finally{if(ctrl===token){ctrl=null;updateButtons();}}
   }
-  const bind=(id,fn)=>$(id).onclick=event=>run(fn,event?.currentTarget||$(id));
-  const action=(label,fn)=>actionButton(label,event=>run(fn,event?.currentTarget));
+  function connect(button,fn,priority){
+    button.dataset.deskAction=priority?"priority":"normal";
+    markBusy(button);
+    button.onclick=()=>{
+      if(priority&&ctrl?.refresh)interrupt();
+      return run(fn,button);
+    };
+    return button;
+  }
+  const bind=(id,fn,priority=false)=>connect($(id),fn,priority);
+  const action=(label,fn,priority=false)=>connect(actionButton(label),fn,priority);
   async function reload(){
     const mark=epoch;
     const revisions=searches.map(o=>o.revision);
@@ -270,7 +297,7 @@
   const rooms=window.roomsUI({panel,levels,options,val,confirmAction,project:()=>state?.project});
   const extra=window.jarvisUI({panel,levels,sendAction,confirmAction,action,bind,options,block,download,reload,val,empty,show,run});
   const eyes=window.visionUI({panel,levels,sendAction,apply:extra.apply,action,bind,options,block,val,empty,show,run,
-    project:()=>state?.project,interrupt:()=>{ctrl?.abort();ctrl=null;}});
+    project:()=>state?.project,interrupt});
   window.openFlow=async data=>{
     if(!active)return;
     openDesk();
@@ -286,7 +313,7 @@
     options("factId",s.facts.map(f=>[f.id,f.body.slice(0,100)]));
     $("shareFact").disabled=!s.facts.length;
     for(const f of s.shared){
-      block($("sharedFacts"),f.target,f.body).append(action("Widerrufen",()=>change("unshare",{id:f.id,target:f.target})));
+      block($("sharedFacts"),f.target,f.body).append(action("Widerrufen",()=>change("unshare",{id:f.id,target:f.target}),true));
     }
     for(const f of s.past)block($("past"),f.body,"Ersetzt am "+time(f.ended)+" · "+f.source);
     for(const l of s.lessons)block($("gaps"),l.category+" · "+l.kind,l.n+" Prüffälle · zuletzt "+time(l.last));
@@ -324,12 +351,12 @@
     tools:Object.fromEntries([...$("caps").querySelectorAll("select")].map(el=>[el.dataset.tool,Number(el.value)]))}));
   $("panic").onclick=()=>{
     rooms.reset();
-    ctrl?.abort();ctrl=null;
+    interrupt();
     run(async()=>{const out=await sendAction("halt");await reload();return out.text;});
   };
   $("allStop").onclick=async()=>{
     if(!active)return;
-    ctrl?.abort();ctrl=null;
+    interrupt();
     stop();closeMic();$("wake").checked=false;
     rooms.reset(true);eyes.reset();measures.clear();
     try{
@@ -390,7 +417,7 @@
       const buttons=row();
       buttons.append(action("Details",()=>inspect(plan.id)));
       if(["Läuft","Wartet"].includes(plan.status)){
-        buttons.append(action("Abbrechen",async()=>{await sendAction("cancel",{id:plan.id});await reload();}));
+        buttons.append(action("Abbrechen",async()=>{await sendAction("cancel",{id:plan.id});await reload();},true));
       }else{
         buttons.append(action("Erneut ausführen",async()=>{await sendAction("retry",{id:plan.id});await reload();}),
           action("Löschen",()=>change("deletePlan",{id:plan.id})));

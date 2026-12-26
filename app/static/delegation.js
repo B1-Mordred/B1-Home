@@ -143,12 +143,23 @@ window.boardUI=({panel,sendAction,confirmAction,action,bind,options,block,reload
     return r.text;
   });
   bind("demoEnd",async()=>{endDemo();return (await read("end")).text;});
-  bind("demoShow",async()=>{
+  const lesson=fn=>async()=>{
+    try{return await fn();}
+    catch(e){
+      if(e.reason==="lessonEnded"||e.reason==="contextExpired"){
+        endDemo();
+        if(e.reason==="contextExpired")e.message="Lernfreigabe abgelaufen oder widerrufen. Bitte Rechte prüfen und Lernen neu starten.";
+        e.field=$("demoStart");
+      }
+      throw e;
+    }
+  };
+  bind("demoShow",lesson(async()=>{
     const r=await read("show",{instruction:val("demoText"),expected:val("demoResult")});
     $("demoSteps").textContent=r.steps.join("\n");first="";$("demoText").value=$("demoResult").value="";
     return r.text;
-  });
-  bind("demoSave",()=>save("learn",{name:val("demoName")}));
+  }));
+  bind("demoSave",lesson(()=>save("learn",{name:val("demoName")})));
   async function explain(r){
     const id=r.id,v=await read("detail",{id});
     readout("#"+id+" · "+r.spec.title,[v.question,...v.steps.map(x=>(x.done?"✓ ":"○ ")+x.title),
@@ -169,7 +180,7 @@ window.boardUI=({panel,sendAction,confirmAction,action,bind,options,block,reload
     const cmd=(text,op)=>row.append(action(text,()=>save(op,{id})));
     row.append(action("Warum und wie weiter?",()=>explain(r)));
     if(active)for(const [text,tomorrow] of [["Pausieren",false],["Bis morgen",true]]){
-      row.append(action(text,async()=>{const r=await sendAction("missionPause",{id,tomorrow});await reload();return r.text;}));
+      row.append(action(text,async()=>{const r=await sendAction("missionPause",{id,tomorrow});await reload();return r.text;},true));
     }
     if(!closed){
       if(!active&&(r.state!=="Prüfen"||q.cap>=3)&&r.used+(q.units||actionCount[q.kind])<=q.limit)cmd("Fortsetzen prüfen","resume");

@@ -100,8 +100,23 @@ class Browser(unittest.IsolatedAsyncioTestCase):
                         "()=>{const p=document.querySelector('#desk');return p.scrollWidth<=p.clientWidth+1;}"
                     )
                 )
-                await page.click("#initQuiet")
-                await page.wait_for_selector('#initStatus:has-text("Ruhe bis")')
+                # A pending read must not defer an explicit pause.
+                import asyncio
+                release = asyncio.Event()
+
+                async def hold(route):
+                    await release.wait()
+                    await route.abort()
+
+                await page.route("**/api/desk", hold, times=1)
+                try:
+                    async with page.expect_request("**/api/desk"):
+                        await page.click("#deskReload")
+                    self.assertTrue(await page.is_disabled("#deskReload"))
+                    await page.click("#initQuiet")
+                    await page.wait_for_selector('#initStatus:has-text("Ruhe bis")')
+                finally:
+                    release.set()
                 await page.click("#allStop")
                 await page.wait_for_selector('#initMode:has-text("Notstopp")')
                 self.assertFalse(engine.config(p)[1])

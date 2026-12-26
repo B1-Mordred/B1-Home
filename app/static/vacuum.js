@@ -235,7 +235,7 @@ window.vacuumUI=({panel,sendAction,confirmAction,bind,options,reload,val,empty,r
   bind("vacSetWater",()=>save("command",{command:{action:"water",arg:val("vacWater")}}));
   bind("vacRule",()=>save("rule",{command:target(),physical:$("vacPhysical").checked,schedule:{start:num("vacFrom")/60000,end:num("vacTo")/60000,minutes:num("vacMinutes"),
     days:[...$("vacDays").querySelectorAll("input:checked")].map(e=>Number(e.value))}}));
-  bind("vacDisarm",()=>save("disarm"));
+  bind("vacDisarm",()=>save("disarm"),true);
   document.addEventListener("visibilitychange",()=>document.hidden?leave():enter());
   setInterval(poll,3000);
   return {reset,render,leave,enter,marker};

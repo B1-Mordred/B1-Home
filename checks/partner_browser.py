@@ -160,6 +160,125 @@ class Browser(baseline.Browser):
             finally:
                 await browser.close()
 
+    async def test_inventory_creation_requires_unique_code(self):
+        inv, project = self.front.desk.inventory, "Allgemein"
+        item = dict(kind="supply", code="ALT01", name="Mutter", unit="Stück", amount=1, minimum=0, place="Box")
+        inv.post(project, "create", item, inv.prepare(project, "create", item))
+        async with async_playwright() as pw:
+            browser = await pw.chromium.launch(
+                headless=True, executable_path=os.getenv("CHROMIUM"),
+                args=["--disable-dev-shm-usage", "--disable-gpu", "--disable-background-networking"],
+            )
+            try:
+                page = await browser.new_page(has_touch=True)
+                page.set_default_timeout(7000)
+                await page.goto(str(self.site.make_url("/")))
+                await page.fill("#code", integration.secret("login"))
+                await page.click("#login button")
+                await page.click("#work")
+                await page.click("#invNav")
+                await page.click("#invNew")
+                fields = dict(Name="Prüfschraube", Start="7", Minimum="2", Place="Fach B")
+                for field, value in fields.items():
+                    await page.fill("#inv" + field, value)
+                code = page.locator("#invCode")
+                save = page.locator("#invSave")
+                hint = page.locator('#deskMessage[role="alert"]')
+                await expect(code).to_have_attribute("required", "")
+
+                async def submit(value, touch):
+                    await code.fill(value)
+                    if touch:
+                        await save.tap()
+                    else:
+                        await save.press("Enter")
+
+                for touch in (False, True):
+                    if touch:
+                        await page.set_viewport_size(dict(width=390, height=844))
+                    for value, expected in (("", "Artikelcode eingeben"), ("   ", "Artikelcode eingeben"),
+                                            ("ABC!", "Artikelcode prüfen"), ("alt01", "bereits vergeben")):
+                        await submit(value, touch)
+                        await expect(hint).to_contain_text(expected)
+                        await expect(hint).to_be_in_viewport()
+                        await expect(code).to_be_focused()
+                        self.assertIn("deskMessage", (await code.get_attribute("aria-describedby") or "").split())
+                        self.assertFalse(await page.is_visible("#confirm"))
+                        self.assertEqual(await code.input_value(), value)
+                        for field, original in fields.items():
+                            self.assertEqual(await page.input_value("#inv" + field), original)
+                    await submit("m3_7.5-x/9", touch)
+                    await page.wait_for_selector('#preview:has-text("M3_7.5-X/9")')
+                    await expect(page.locator("#preview")).to_contain_text("Anfangsbestand 7 Stück Fach B")
+                    await page.click('#confirm button[value="no"]')
+                    await page.wait_for_selector('#deskMessage:has-text("Verworfen")')
+                self.assertEqual([row["code"] for row in inv.items(project)], ["ALT01"])
+            finally:
+                await browser.close()
+
+    async def test_busy_workspace(self):
+        import asyncio
+
+        async with async_playwright() as pw:
+            browser = await pw.chromium.launch(headless=True, executable_path=os.getenv("CHROMIUM"),
+                args=["--disable-dev-shm-usage", "--disable-gpu", "--disable-background-networking"])
+            gate = asyncio.Event()
+            try:
+                page = await browser.new_page(has_touch=True)
+                page.set_default_timeout(7000)
+                await page.goto(str(self.site.make_url("/")))
+                await page.fill("#code", integration.secret("login"))
+                await page.click("#login button")
+                await page.click("#work")
+                await page.click("#partnerNav")
+                await page.click('[data-tab="labLearn"]')
+                sample = page.locator("#labSample")
+                await sample.click()
+                name = page.locator("#labSkillName")
+                await expect(name).to_have_value("Montagebericht")
+                await name.fill("Probe")
+                sent = []
+
+                async def hold(route):
+                    if route.request.method == "POST":
+                        sent.append(route.request.post_data_json.get("verb"))
+                        await route.continue_()
+                        return
+                    response = await route.fetch()
+                    await gate.wait()
+                    await route.fulfill(response=response)
+
+                await page.route("**/api/desk", hold)
+                await page.click("#deskReload")
+                await expect(sample).to_be_disabled()
+                self.assertEqual(await sample.evaluate("b=>getComputedStyle(b).cursor"), "wait")
+                for selector in ("#panic", "#allStop", "#deskClose"):
+                    await expect(page.locator(selector)).to_be_enabled()
+                await sample.click(force=True)
+                await sample.tap(force=True)
+                await sample.press("Enter")
+                gate.set()
+                await expect(sample).to_be_enabled()
+                await expect(name).to_have_value("Probe")
+                self.assertEqual(sent, [])
+                await sample.tap()
+                await expect(name).to_have_value("Montagebericht")
+                self.assertEqual(sent, ["discover"])
+                await page.unroute("**/api/desk", hold)
+                await page.route("**/api/desk", lambda r: r.abort(), times=1)
+                await page.click("#deskReload")
+                await page.wait_for_selector('#deskMessage[role="alert"]')
+                await expect(sample).to_be_enabled()
+                async with page.expect_request("**/api/desk"):
+                    await page.click("#deskReload")
+                await page.click("#deskClose")
+                await page.click("#work")
+                await page.wait_for_selector('#deskProject:has-text("Allgemein")')
+                await expect(sample).to_be_enabled()
+            finally:
+                gate.set()
+                await browser.close()
+
     async def test_archive_and_demonstration_counts(self):
         async with async_playwright() as pw:
             browser = await pw.chromium.launch(
@@ -273,6 +392,47 @@ class Browser(baseline.Browser):
             finally:
                 await browser.close()
 
+    async def test_open_project_with_enter(self):
+        from app import authority
+
+        desk = self.front.desk
+        desk.set_policy("Allgemein", 4, dict.fromkeys(authority.TOOLS, 4))
+        async with async_playwright() as pw:
+            browser = await pw.chromium.launch(headless=True, executable_path=os.getenv("CHROMIUM"),
+                args=["--disable-dev-shm-usage", "--disable-gpu", "--disable-background-networking"])
+            try:
+                page = await browser.new_page()
+                page.set_default_timeout(7000)
+                await page.goto(str(self.site.make_url("/")))
+                await page.fill("#code", integration.secret("login"))
+                await page.click("#login button")
+                await page.wait_for_selector("#work:enabled")
+                for mode in ("single", "double", "held"):
+                    await page.focus("#work")
+                    await page.keyboard.down("Enter")
+                    if mode != "held":
+                        await page.keyboard.up("Enter")
+                    await expect(page.locator("#deskTitle")).to_be_focused()
+                    await expect(page.locator("#projectLevel")).to_have_value("4")
+                    if mode == "held":
+                        await page.keyboard.down("Enter")
+                        await page.keyboard.up("Enter")
+                    elif mode == "double":
+                        await page.keyboard.press("Enter")
+                    await page.click("#deskReload")
+                    await expect(page.locator("#deskMessage")).not_to_contain_text("Wird verarbeitet")
+                    self.assertEqual(desk.policy.view("Allgemein")["level"], 4)
+                    if mode != "held":
+                        await page.keyboard.press("Escape")
+                await page.focus("#deskTitle")
+                await page.keyboard.press("Tab")
+                await expect(page.locator("#panic")).to_be_focused()
+                await page.keyboard.press("Enter")
+                await expect(page.locator("#projectLevel")).to_have_value("0")
+                self.assertEqual(desk.policy.view("Allgemein")["level"], 0)
+            finally:
+                await browser.close()
+
     async def test_console(self):
         desk = self.front.desk
         desk.files.root = Path(self.temp.name) / "project"
@@ -306,6 +466,29 @@ class Browser(baseline.Browser):
                 await page.wait_for_function("() => firstRing.toDataURL() !== frameOne")
                 wide = await page.locator("#core").bounding_box()
                 mic = await page.locator("#mic").bounding_box()
+                await page.click("#work")
+                await page.wait_for_selector('#deskProject:has-text("Allgemein")')
+                for width in (1366, 390):
+                    await page.set_viewport_size({"width": width, "height": 850})
+                    tabs = page.locator("#deskNav button:visible")
+                    await tabs.first.focus()
+                    count = await tabs.count()
+                    for direction in ("Tab", "Shift+Tab"):
+                        for _ in range(count - 1):
+                            await page.keyboard.press(direction)
+                            self.assertTrue(await page.evaluate("""() => {
+                                const b=document.activeElement, bar=document.getElementById("deskNav");
+                                const r=b.getBoundingClientRect(), area=bar.getBoundingClientRect();
+                                return bar.contains(b) && r.left>=area.left-1 && r.right<=area.right+1;
+                            }"""), (width, direction))
+                    await page.keyboard.press("Enter")
+                    await expect(tabs.first).to_have_attribute("aria-current", "true")
+                    await page.keyboard.press("Tab")
+                    await page.keyboard.press("Space")
+                    await expect(tabs.nth(1)).to_have_attribute("aria-current", "true")
+                    await page.click('[data-panel="sources"]')
+                await page.click("#deskClose")
+                await page.set_viewport_size({"width": 1366, "height": 850})
                 await page.click("#dockToggle")
                 await page.click("#dockMeasure")
                 await page.wait_for_selector('#deltaSize:has-text("2,0")')
@@ -465,6 +648,30 @@ class Browser(baseline.Browser):
                         return_value=SimpleNamespace(free=8 * 1024**3),
                     ),
                 ):
+                    await page.click("#labTrial")
+                    await page.wait_for_selector("#labLearnNow:enabled")
+                    report = page.locator("#labResult")
+                    await expect(report).to_contain_text("Bestanden")
+                    await page.fill("#labExpected2", "Variante C")
+                    await expect(report).to_be_empty()
+                    await expect(page.locator("#labLearnNow")).to_be_disabled()
+                    await page.click("#labTrial")
+                    await page.wait_for_selector('#deskMessage[role="alert"]')
+                    await expect(report).to_be_hidden()
+                    await expect(page.locator("#labLearnNow")).to_be_disabled()
+                    await page.fill("#labExpected2", "Variante B")
+
+                    async def edit_during_trial(route):
+                        result = await route.fetch()
+                        await page.fill("#labExpected2", "Variante C")
+                        await route.fulfill(response=result)
+
+                    await page.route("**/api/desk", edit_during_trial, times=1)
+                    await page.click("#labTrial")
+                    await expect(page.locator("#deskMessage")).to_contain_text("erneut testen")
+                    await expect(report).to_be_empty()
+                    await expect(page.locator("#labLearnNow")).to_be_disabled()
+                    await page.fill("#labExpected2", "Variante B")
                     await page.click("#labTrial")
                     await page.wait_for_selector("#labLearnNow:enabled")
                     await page.click("#labLearnNow")

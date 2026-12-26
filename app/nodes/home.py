@@ -313,6 +313,7 @@ class Home:
             enabled=visible,
             floor=floor,
             level=self.level(p),
+            commissionLevel=min(self.level(p), self.d.life.level(p, "firmware", "home", "nodes")),
             online=visible and self.online,
             usb=visible and Path(rpc.SOCKETS["usb"]).is_socket(),
             boards=c.BOARDS,

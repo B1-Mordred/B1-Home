@@ -34,6 +34,10 @@ class Problem(ValueError):
     """Fixed, safe operator messages."""
 
 
+class CodeProblem(Problem):
+    """Point to the article code, never to the login form."""
+
+
 def key(text):
     return " ".join(re.findall(r"\w+", text.casefold()))
 
@@ -52,9 +56,14 @@ def place(value, bins):
 
 
 def code(value):
-    value = label(value, 48).upper()
-    if not re.fullmatch(r"[A-Z0-9][A-Z0-9._/-]{0,47}", value):
-        raise Problem("Artikelcode prüfen. Erlaubt sind Buchstaben A–Z, Ziffern, Punkt, Unterstrich, Bindestrich und Schrägstrich.")
+    if isinstance(value, str) and not value.strip():
+        raise CodeProblem("Bitte einen eindeutigen Artikelcode eingeben.")
+    try:
+        value = label(value, 48).upper()
+        if not re.fullmatch(r"[A-Z0-9][A-Z0-9._/-]{0,47}", value):
+            raise ValueError()
+    except ValueError:
+        raise CodeProblem("Artikelcode prüfen. Mit A–Z oder einer Ziffer beginnen. Danach sind auch Punkt, Unterstrich, Bindestrich und Schrägstrich erlaubt.") from None
     return value
 
 
@@ -221,7 +230,7 @@ class Inventory:
 
     def check_code(self, p, value, skip=None):
         if any(r["code"] == value and r["id"] != skip for r in self.items(p, archived=True)):
-            raise Problem("Dieser Code ist bereits vergeben. Bestehenden Artikel öffnen oder verknüpfen.")
+            raise CodeProblem("Dieser Code ist bereits vergeben. Bestehenden Artikel öffnen oder verknüpfen.")
 
     def prepare(self, p, op, a, *, voice=False, photo=None):
         """Return a canonical proposal. Rebuild under the same gates immediately before applying it."""

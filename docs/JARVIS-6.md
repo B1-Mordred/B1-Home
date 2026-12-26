@@ -51,7 +51,7 @@ Bei Bedarf `b1-home-voice:1` und `b1-home-cameras:4` in denselben Export aufnehm
 ### Einen Montagebericht lernen
 
 1. Im **Lernstudio** das **Beispiel laden**. Unter „Ausgewählte Schritte“ steht ein DOCX-Bericht mit dem Text „Variante A“. Das zweite Beispiel enthält „Variante B“. Beide Sollwerte lassen sich vor der Prüfung ansehen.
-2. **Beide Beispiele testen** führt den Ablauf zweimal im isolierten Studio aus. Prüfen, ob die Sollwerte in der erzeugten Ausgabe stehen. Im Projektordner wird dabei nichts abgelegt.
+2. **Beide Beispiele testen** führt den Ablauf zweimal im isolierten Studio aus. Prüfen, ob die Sollwerte in der erzeugten Ausgabe stehen. Im Projektordner wird dabei nichts abgelegt. Eine Änderung der Eingaben oder ein neuer Test entfernt den alten Prüfbericht. Nach einem Fehler beide Beispiele korrigieren und erneut testen.
 3. **Getestete Version freigeben** speichert das geprüfte Verfahren, die Beispiele und die Rechteobergrenze. Die Prüffassung ist fünf Minuten gültig. Eine weitere Freigabe mit demselben Namen erzeugt eine neue Version.
 4. Als Parameter „Variante C“ wählen und über **Auftrag prüfen** einen einmaligen Auftrag der Stufe 2 anlegen. Der Sollwert wird aus den beiden Beispielen abgeleitet. Das Verfahren kann eigene Sollwerte nur übernehmen, wenn sie gleich bleiben oder aus der eindeutigen Ersetzung des Parameters folgen.
 5. Im **Kontrollzentrum** die getrennte **Ablage prüfen**. Nach der Bestätigung erscheinen Bericht und Dokument unter `Ergebnisse/`. Über den Verlauf können die unveränderten Ausgaben innerhalb von sieben Tagen als Gruppe zurückgenommen werden.

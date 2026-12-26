@@ -124,7 +124,7 @@
   </form>
 </section>
 <dialog class="scene" id="desk" aria-labelledby="deskTitle">
-  <header class="bar"><div><small id="deskProject"></small><h1 id="deskTitle">Arbeitsbereich</h1></div>
+  <header class="bar"><div><small id="deskProject"></small><h1 id="deskTitle" tabindex="-1" autofocus>Arbeitsbereich</h1></div>
 
     <button id="panic" title="Aktuelle Aufträge abbrechen und dieses Projekt auf Stufe 0 setzen">Projekt stoppen</button><button id="deskReload">Aktualisieren</button><button id="deskClose">Schließen</button></header>
   <nav aria-label="Arbeitsbereiche" id="deskNav">
@@ -209,7 +209,7 @@
             <h3>Neuer Artikel</h3>
             <div class="invFields">
               <label>Art<select id="invKind"><option value="supply">Verbrauchsmaterial</option><option value="asset">Einzelgegenstand</option></select></label>
-              <label>Artikelcode oder Barcode<input id="invCode" maxlength="48" autocomplete="off" placeholder="z. B. M3X12"></label>
+              <label>Artikelcode oder Barcode (Pflichtfeld)<input id="invCode" required maxlength="48" autocomplete="off" placeholder="z. B. M3X12"></label>
               <label>Bezeichnung<input id="invName" maxlength="72" placeholder="M3-Schrauben"></label>
               <label>Einheit<select id="invUnit"></select></label>
               <label>Anfangsbestand<input id="invStart" type="number" min="0" max="1000000" value="0"></label>
@@ -637,7 +637,8 @@
         <pre id="nodeWiring"></pre>
         <label class="toggle"><input type="checkbox" id="nodeChecked">Boardvariante, Verdrahtung und unabhängigen Lastschutz geprüft</label>
         <button id="nodeRegister">Gerät zuordnen</button>
-        <button id="nodeCommission">Zuordnen und automatisch bauen</button>
+        <button id="nodeCommission" disabled aria-describedby="nodeBuildHint">Zuordnen und automatisch bauen</button>
+        <p id="nodeBuildHint" role="status"></p>
       </details>
       <div id="nodeTools" hidden>
         <details id="nodeControl">

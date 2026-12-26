@@ -16,12 +16,14 @@ window.visionUI=({panel,levels,sendAction,apply,action,bind,options,block,val,em
   };
   let epoch=0,original=null,start=null,current=null,prior=null,review=null,profile=null,source="file",media=null;
   let info={},ticket=null,timer=null,expiry=null,pad=null,back=null,queue=[],active=false;
+  let inspection=null,previewImage=null;
   options("eyeCap",[2,0,1,3,4].map(i=>[i,levels[i]]));
   function render(s){
     info=s.visual||{};
     const jobs=window.workSight.orders(s);
     hide("eyeMatchLabel",!jobs.length||!s.partner?.available);
     hide("eyeProject",!jobs.length);options("eyeOrder",jobs);options("eyeReview",window.workSight.types);
+    if(inspection&&(!info.enabled||!matches(inspection)))clearInspection();
     hide("eyeNav",!info.enabled);
     hide("eyeWeb",!info.enabled);hide("eyeDesktop",!info.enabled);
     hide("eyeCamera",!info.camera);
@@ -40,6 +42,7 @@ window.visionUI=({panel,levels,sendAction,apply,action,bind,options,block,val,em
     ticket=null;hide("eyeStart");hide("eyeLive");
   }
   function forgetOutput(){
+    inspection=previewImage=null;
     hide("eyeDocument");current=null;review=profile=null;clean.width=clean.height=1;
     hide("eyeReady");hide("eyeLearn");hide("eyeStorage");
     empty("eyeOCR","eyeAnswer","eyeSkill","eyeInfo");$("eyeTitle").value="";
@@ -176,13 +179,9 @@ window.visionUI=({panel,levels,sendAction,apply,action,bind,options,block,val,em
     if(!data||data.length>7000000)throw new Error("Bitte kleineren Ausschnitt wählen.");
     return data;
   }
-  async function drawClean(box){
-    const img=new Image(),mark=epoch,f=current;
-    img.src="data:image/jpeg;base64,"+f.image;
-    await img.decode();check(mark);
-    if(current!==f)return;
-    clean.width=f.width;clean.height=f.height;
-    const ctx=clean.getContext("2d");ctx.drawImage(img,0,0);
+  function drawClean(box){
+    clean.width=current.width;clean.height=current.height;
+    const ctx=clean.getContext("2d");ctx.drawImage(previewImage,0,0);
     if(box){
       ctx.strokeStyle="#e95c18";ctx.lineWidth=5;
       ctx.strokeRect(box[0],box[1],box[2]-box[0],box[3]-box[1]);
@@ -191,8 +190,14 @@ window.visionUI=({panel,levels,sendAction,apply,action,bind,options,block,val,em
   bind("eyePreview",async()=>{
     if(start||!original)throw new Error("Erst die Auswahl abschließen.");
     forgetOutput();active=true;
-    current=await ask("eyeFrame",{image:jpeg(canvas),category:val("eyeKind"),source,dense:$("eyeDense").checked});
-    await drawClean();
+    const mark=epoch,img=new Image();
+    previewImage=img;
+    const frame=await ask("eyeFrame",{image:jpeg(canvas),category:val("eyeKind"),source,dense:$("eyeDense").checked});
+    img.src="data:image/jpeg;base64,"+frame.image;
+    await img.decode();check(mark);
+    if(img!==previewImage)return;
+    current=frame;
+    drawClean();
     text("eyeInfo",info.profiles[current.category]+" · "+current.masked+" automatisch geschwärzte Bereiche");
     text("eyeOCR",current.ocr||"Kein Text erkannt.");
     hide("eyeReady",false);
@@ -202,10 +207,12 @@ window.visionUI=({panel,levels,sendAction,apply,action,bind,options,block,val,em
   });
   $("eyeKind").onchange=$("eyeDense").onchange=forgetOutput;
   bind("eyePair",()=>{
+    clearInspection();
     prior=current.ref;text("eyePairStatus","Vorher-Bild vorgemerkt. Zweites Bild auswählen und prüfen.");
   });
-  bind("eyeUnpair",()=>{prior=null;empty("eyePairStatus");});
+  bind("eyeUnpair",()=>{clearInspection();prior=null;empty("eyePairStatus");});
   async function analyze(kind){
+    clearInspection();
     if(prior===current.ref)throw new Error("Zweites Bild prüfen oder Vergleich lösen.");
     const f=current;empty("eyeAnswer");hide("eyeLearn");hide("eyeStorage");hide("eyeDocument");
     const source=val("eyeDoc");
@@ -213,7 +220,7 @@ window.visionUI=({panel,levels,sendAction,apply,action,bind,options,block,val,em
       ...(source.startsWith("cad:")?{cad:source.slice(4)}:{doc:Number(source)}),
       expected:val("eyeExpected"),target:val("eyeTarget")});
     if(current!==f)return;
-    await drawClean(result.box);
+    drawClean(result.box);
     const lines=[result.engine+" · Ergebnis prüfen",result.proof?.text,result.text,
       result.source?"Projektquelle\n"+result.source:"",
       kind==="eyeGuide"&&!result.box?"Kein eindeutiges Bedienelement markiert.":""];
@@ -224,15 +231,33 @@ window.visionUI=({panel,levels,sendAction,apply,action,bind,options,block,val,em
     skill(result.profile);
     $("eyeAnswer").scrollIntoView({block:"nearest"});
   }
+  function matches(job){
+    return job===inspection&&job.frame===current&&job.before===prior&&job.cap===cap()
+      &&job.id===val("eyeOrder")&&job.op===val("eyeReview");
+  }
+  function clearInspection(){
+    if(!inspection)return;
+    inspection=null;
+    empty("eyeAnswer");hide("eyeDocument");
+    drawClean();
+  }
+  for(const id of ["eyeOrder","eyeReview","eyeCap"])$(id).onchange=clearInspection;
   bind("eyeCompareOrder",async()=>{
+    clearInspection();
     if(!current||current.risk||current.ref===prior||cap()<2)throw new Error("Freigegebenes Bild und Stufe 2 erforderlich.");
-    const f=current;
+    const job={frame:current,before:prior,cap:cap(),id:val("eyeOrder"),op:val("eyeReview")};
+    inspection=job;
+    empty("eyeAnswer");drawClean();
     hide("eyeLearn");hide("eyeStorage");hide("eyeDocument");
-    const r=await sendAction("mission",{verb:"visual",value:{id:Number(val("eyeOrder")),op:val("eyeReview"),ref:f.ref,before:prior}});
-    if(current!==f)return;
-    await drawClean(r.box);text("eyeAnswer",r.text);hide("eyeDocument",false);
+    const r=await sendAction("mission",{verb:"visual",value:{id:Number(job.id),op:job.op,ref:job.frame.ref,before:job.before}});
+    if(!matches(job))return;
+    job.answer=r.text;
+    drawClean(r.box);text("eyeAnswer",job.answer);hide("eyeDocument",false);
   });
-  $("eyeDocument").onclick=()=>window.workSight.report(clean,$("eyeAnswer").textContent);
+  $("eyeDocument").onclick=()=>{
+    if(inspection?.answer&&matches(inspection))window.workSight.report(clean,inspection.answer);
+    else clearInspection();
+  };
   bind("eyeAnalyze",()=>analyze("eyeSee"));bind("eyeSuggest",()=>analyze("eyeGuide"));
   function skill(r){
     text("eyeSkill","Strategie · "+r.label+" · Version "+r.version+" · Anpassung nur in diesem Projekt");

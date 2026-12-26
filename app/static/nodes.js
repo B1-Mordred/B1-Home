@@ -149,8 +149,26 @@ window.nodeUI=({panel,vacuum,sendAction,confirmAction,bind,options,reload,val,em
     if(Object.keys(d.suggestions).length)box.append(element("p","Vorschlag aus bestätigten Tests · "+outputs(d.suggestions)));
     for(const note of [...d.alerts,...d.stats.warn])box.append(element("p",note,"nodeWarn"));
   }
+  let probeTimer,policyEpoch;
+  function buildHint(){
+    const cap=Number(val("nodeCap"));
+    const hint=cap<3?"Automatischer Firmwarebau erfordert mindestens Gerätestufe 3. Auf Stufe 2 ist die einfache Zuordnung möglich.":
+      !(model?.commissionLevel>=3)||cap>model.level?"Freigaben prüfen. Projekt, Geräte, Smart Home, Arbeitsplatz, Gedächtnis, persönliche Autonomie und Firmware müssen den Bau auf Stufe 3 erlauben.":
+      !probe||probe.board!==val("nodeBoard")?"Zuerst den USB-Chip prüfen und das passende Boardprofil wählen.":
+      !checked("nodeChecked")?"Anschlussplan und Verdrahtung prüfen und die Prüfung bestätigen.":"";
+    $("nodeCommission").disabled=!!hint;
+    $("nodeBuildHint").textContent=hint;
+  }
   function render(s){
     const first=!model||scope!==s.project;
+    if(s.policy){
+      if(probe&&policyEpoch!==s.policy.epoch){
+        clearTimeout(probeTimer);
+        probe=null;$("nodeChecked").checked=false;empty("nodeWiring");
+        $("nodeIdentity").textContent="Rechte geändert. USB-Chip erneut prüfen.";
+      }
+      policyEpoch=s.policy.epoch;
+    }
     model=s.nodes;scope=s.project;
     $("nodeOffline").hidden=model.floor;$("nodeWorkspace").hidden=!model.floor;
     $("nodeSetup").hidden=!model.enabled;
@@ -159,9 +177,11 @@ window.nodeUI=({panel,vacuum,sendAction,confirmAction,bind,options,reload,val,em
     const list=model.rooms.map(r=>[r.name,r.name]);
     for(const id of ["nodeLocation","nodeMoveRoom"])options(id,list);
     options("nodeSelect",model.devices.map(d=>[d.device,d.name]));
+    buildHint();
     selectDevice();
   }
   function reset(){
+    clearTimeout(probeTimer);
     epoch++;model=null;scope=selected="";probe=null;
     empty("nodeObjects","nodeSelect","nodeVersion","nodeMap","nodeLive","nodeLog","nodeRooms","nodeParts","nodePlan","nodeDigest","nodeLocation","nodeMoveRoom","nodeWiring");
     $("nodeIdentity").textContent="Kein Chip gewählt";
@@ -176,9 +196,22 @@ window.nodeUI=({panel,vacuum,sendAction,confirmAction,bind,options,reload,val,em
       if(panel.open)await sendAction("discard");
       return "Verworfen.";
     }
+    if(verb==="probe"){
+      clearTimeout(probeTimer);
+      probe=null;$("nodeChecked").checked=false;
+      empty("nodeWiring");$("nodeIdentity").textContent="Kein Chip gewählt";buildHint();
+    }
     const result=await sendAction("confirm",{token:pre.token,code});
     if(result.probe){
+      clearTimeout(probeTimer);
+      probeTimer=setTimeout(()=>{
+        if(!probe)return;
+        probe=null;$("nodeChecked").checked=false;empty("nodeWiring");
+        $("nodeIdentity").textContent="Chipprüfung abgelaufen";
+        buildHint();
+      },300000);
       probe=result.probe;set("nodeBoard",probe.board);
+      $("nodeChecked").checked=false;empty("nodeWiring");
       $("nodeIdentity").textContent=probe.device+" · "+model.boards[probe.board].name;
     }
     if(["register","commission"].includes(verb)){probe=null;$("nodeIdentity").textContent="Zugeordnet";$("nodeSetup").open=false;$("nodeChecked").checked=false;}
@@ -197,11 +230,14 @@ window.nodeUI=({panel,vacuum,sendAction,confirmAction,bind,options,reload,val,em
   bind("nodeRoomSave",()=>save("room",room()));
   bind("nodeRoomRemove",()=>save("dropRoom",{name:val("nodeRoom").trim()}));
   bind("nodeProbe",()=>save("probe"));
-  $("nodeSetup").onchange=e=>{if(e.target.id!=="nodeChecked"){$("nodeChecked").checked=false;empty("nodeWiring");}};
+  $("nodeSetup").onchange=e=>{
+    if(e.target.id!=="nodeChecked"){$("nodeChecked").checked=false;empty("nodeWiring");}
+    buildHint();
+  };
   $("nodeExample").onclick=()=>{
     set("nodeName","Eckleuchte");set("nodeBoard",probe?.board||"esp32dev");set("nodeMax",60);
     for(const k of Object.keys(model.parts))$("nodePart-"+k).checked=["led","lux","motion","power","bme"].includes(k);
-    $("nodeChecked").checked=false;empty("nodeWiring");
+    $("nodeChecked").checked=false;empty("nodeWiring");buildHint();
   };
   bind("nodeDraft",async()=>{
     $("nodeWiring").textContent=(await sendAction("nodes",{verb:"draft",value:specification()})).text;
@@ -225,7 +261,7 @@ window.nodeUI=({panel,vacuum,sendAction,confirmAction,bind,options,reload,val,em
   });
   bind("nodeSim",async()=>(await sendAction("nodes",{verb:"simulate",value:{device:val("nodeSelect"),rule:rule()}})).text);
   bind("nodeRule",()=>device("rule",{rule:rule()}));
-  bind("nodeDisarm",()=>device("disarm"));
+  bind("nodeDisarm",()=>device("disarm"),true);
   bind("nodeMove",()=>device("move",{room:val("nodeMoveRoom"),x:number("nodeMoveX"),y:number("nodeMoveY")}));
   bind("nodeSaveLimit",()=>device("limit",{cap:Number(val("nodeLimit"))}));
   bind("nodeRemove",()=>device("forget"));

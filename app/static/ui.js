@@ -21,11 +21,13 @@ async function api(path, body, signal, headers={}) {
       if(path!=="logout")resumeBrowser().catch(()=>signed(false));
     }
     const msg=await r.json().catch(()=>({}));
-    throw new Error(msg.error?.message || "Lokaler Dienst nicht erreichbar.");
+    const problem=new Error(msg.error?.message || "Lokaler Dienst nicht erreichbar.");
+    problem.reason=msg.error?.reason;
+    throw problem;
   }
   return r;
 }
-let pendingBrowser, audioReady=false, wakePhrase="Hey Jarvis";
+let pendingBrowser, audioReady=false, wakePhrase="Hey Jarvis",noteSession=0;
 function wakeBufferLimit(){return wakePhrase.toLowerCase()==="hey jarvis"?10:150;}
 const connectHint="Eigenen Browser einmal am B1 für 30 Tage freigeben.";
 async function resumeBrowser(){
@@ -45,6 +47,7 @@ $("connectBrowser").onclick=async()=>{
   }catch(e){$("connectInfo").textContent=e.message;$("connectBrowser").disabled=false;}
 };
 function signed(ok) {
+  noteSession++;
   if(!ok&&active)window.clearSearchOptions?.();
   clearTimeout(pendingBrowser);
   $("connectBrowser").disabled=false;
@@ -57,7 +60,7 @@ function signed(ok) {
   window.consoleUI.session(ok);
   if(ok){ refresh(); notes(); }
   else { $("characterPanel").open=false;window.pinScope?.(null);window.voiceUI?.reset();window.deskReset?.();clearLibrary();stop(); closeMic(); $("wake").checked=false; $("feed").querySelectorAll("article").forEach(e=>e.remove());
-    $("welcome").hidden=false; $("entries").replaceChildren(); entries=[]; $("question").value=$("body").value=""; $("alerts").textContent=""; }
+    $("welcome").hidden=false; $("entries").replaceChildren(); entries=[]; $("question").value=""; $("notes").reset(); $("alerts").textContent=""; }
 }
 $("login").onsubmit=async e=>{
   e.preventDefault();
@@ -281,8 +284,9 @@ $("question").onkeydown=e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing){e.p
 document.querySelectorAll("[data-text]").forEach(b=>b.onclick=()=>submit(b.dataset.text));
 
 async function notes(){
+  const session=noteSession;
   try{
-    const list=await (await api("notes")).json();if(!active)return;entries=list;
+    const list=await (await api("notes")).json();if(!active||session!==noteSession)return;entries=list;
     $("entries").replaceChildren();
     for(const n of entries){
       const p=document.createElement("p"),del=document.createElement("button");
@@ -290,21 +294,29 @@ async function notes(){
       if(n.due){const d=document.createElement("small");d.textContent=new Date(n.due).toLocaleString("de-DE");p.append(d);}
       p.append(document.createElement("br"),del);$("entries").append(p);
     }
-  }catch(e){error(e);}
+  }catch(e){if(session===noteSession)error(e);}
 }
 async function preview(data){
+  const session=noteSession,valid=()=>active&&session===noteSession;
   try{
     const action=await (await api("notes",data)).json();
+    if(!valid())return;
     $("preview").textContent=action.body+(action.due?"\n"+new Date(action.due).toLocaleString("de-DE"):"");
     $("confirmTitle").textContent=action.remove?"Eintrag löschen?":"Eintrag lokal speichern?";
     const dialog=$("confirm");dialog.returnValue="no";dialog.showModal();
     dialog.onclose=async()=>{
-      if(dialog.returnValue!=="yes")return;
-      try{await api("notes",{confirm:action.token});$("notes").reset();await notes();}catch(e){error(e);}
+      if(!valid()||dialog.returnValue!=="yes")return;
+      try{
+        await api("notes",{confirm:action.token});
+        if(!valid())return;
+        if(!action.remove&&data.body===$("body").value&&data.due===noteDue())$("notes").reset();
+        await notes();
+      }catch(e){if(valid())error(e);}
     };
-  }catch(e){error(e);}
+  }catch(e){if(valid())error(e);}
 }
-$("notes").onsubmit=e=>{e.preventDefault();preview({body:$("body").value,due:$("due").value?new Date($("due").value).getTime():0});};
+const noteDue=()=>$("due").value?new Date($("due").value).getTime():0;
+$("notes").onsubmit=e=>{e.preventDefault();preview({body:$("body").value,due:noteDue()});};
 function tick(){
   $("clock").textContent=new Date().toLocaleTimeString("de-DE",{hour:"2-digit",minute:"2-digit"});
   for(const n of entries) if(active && n.due && n.due<=Date.now()&&!announced.has(n.id)){

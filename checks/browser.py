@@ -10,6 +10,94 @@ from test_integration import Upstream,secret
 from app import router,web as ui,entry,voice,vision,visioncheck,pixels
 import base64
 
+async def check_note_logout(browser, url):
+    from datetime import datetime, timezone
+
+    page = await browser.new_page(timezone_id="Europe/Berlin")
+    page.set_default_timeout(7000)
+
+    async def open_notes():
+        await page.fill("#code", secret("login"))
+        await page.click("#login button")
+        await page.click("#prefs")
+        if not await page.is_visible("#body"):
+            await page.click("#memory summary")
+
+    try:
+        await page.goto(url)
+        await open_notes()
+        await page.fill("#body", "Ungespeicherter Kalenderentwurf")
+        await page.fill("#due", "2034-01-08T09:10")
+        await page.click("#logout")
+        await page.wait_for_selector("#login")
+        await open_notes()
+        assert await page.input_value("#body") == ""
+        assert await page.input_value("#due") == ""
+
+        # Berlin is two hours ahead of UTC in July.
+        due = int(datetime(2034, 7, 12, 15, 25, tzinfo=timezone.utc).timestamp() * 1000)
+        for text, value, stamp in (("Ohne Erinnerung", "", 0), ("Eigener Termin", "2034-07-12T17:25", due)):
+            await page.fill("#body", text)
+            if value:
+                await page.fill("#due", value)
+            await page.click("#notes button")
+            await page.wait_for_selector("#confirm[open]")
+            preview = await page.text_content("#preview")
+            if stamp:
+                assert preview.startswith(text) and "17:25" in preview
+            else:
+                assert preview == text
+            async with page.expect_response(lambda r: r.url.endswith("/api/notes") and r.request.method == "GET") as result:
+                await page.click('#confirm button[value="yes"]')
+            rows = await (await result.value).json()
+            assert all(r["body"] != "Ungespeicherter Kalenderentwurf" for r in rows)
+            assert [r["due"] for r in rows if r["body"] == text] == [stamp]
+            row = page.locator("#entries p").filter(has_text=text)
+            await row.wait_for()
+            assert await row.locator("small").count() == int(bool(stamp))
+            if stamp:
+                assert "17:25" in await row.locator("small").text_content()
+        await page.click("#logout")
+        await page.wait_for_selector("#login")
+    finally:
+        await page.close()
+
+async def check_late_note_preview(page):
+    async def login():
+        await page.fill("#code", secret("login"))
+        await page.click("#login button")
+        await page.click("#prefs")
+        if not await page.is_visible("#body"):
+            await page.click("#memory summary")
+
+    await login()
+    for sign_in_again in (False, True):
+        ready, release = asyncio.Event(), asyncio.Event()
+
+        async def hold(route):
+            response = await route.fetch()
+            assert response.ok
+            ready.set()
+            await release.wait()
+            await route.fulfill(response=response)
+
+        await page.wait_for_selector("#entries button")
+        await page.route("**/api/notes", hold, times=1)
+        await page.evaluate("() => {window.pendingPreview=document.querySelector('#entries button').onclick()}")
+        try:
+            await asyncio.wait_for(ready.wait(), 5)
+            await page.click("#logout")
+            await page.wait_for_selector("#login")
+            if sign_in_again:
+                await login()
+        finally:
+            release.set()
+        await page.evaluate("() => window.pendingPreview")
+        assert not await page.is_visible("#confirm"), "Überholte Notizvorschau nach Abmeldung"
+        assert not await page.text_content("#preview")
+        if not sign_in_again:
+            await login()
+
 async def main():
     with patch.dict(os.environ, {'B1_PORT':'8787', 'B1_ENDPOINT_MODE':'local', 'B1_ALLOW_REMOTE':'false'}), tempfile.TemporaryDirectory() as d,patch.object(ui,'key',secret),patch.object(router,'key',secret),patch.object(voice,'key',secret):
         class Fake:
@@ -186,6 +274,7 @@ async def main():
                             await page.click('#notes button')
                             await page.click('#confirm button.primary')
                             await page.wait_for_selector('#entries button')
+                            await check_note_draft(page)
                             await page.click('#history')
                             await page.click('#reset')
                             assert await page.title() == "JARVIS · B1 Home"
@@ -203,8 +292,49 @@ async def main():
                             await page.click('#prefs')
                             await page.click('#logout')
                             await page.wait_for_selector('#login')
+                            await check_note_logout(browser, page.url)
+                            await check_late_note_preview(page)
                             print("browser checks",errors)
                             assert not errors
                             await browser.close()
                 await runner.cleanup()
+
+async def check_note_draft(page):
+    async def reject(route):
+        await route.fulfill(status=status, json={"error": {"message": message}})
+
+    for existing, draft, due, status, message in (
+        ("Lokale Notiz", "Entwurf mit Termin", "2034-05-04T11:35", 409, "Bestätigung abgelaufen."),
+        ("Entwurf mit Termin", "Entwurf ohne Termin", "", 403, "Notizen sind schreibgeschützt."),
+    ):
+        target = page.locator("#entries p").filter(has_text=existing)
+        await page.fill("#body", draft)
+        await page.fill("#due", due)
+        for choice in ("escape", "no", "reject", "yes"):
+            await target.locator("button").click()
+            await page.wait_for_selector("#confirm[open]")
+            assert await page.text_content("#confirmTitle") == "Eintrag löschen?"
+            assert existing in await page.text_content("#preview")
+            if choice == "escape":
+                await page.keyboard.press("Escape")
+            elif choice == "no":
+                await page.click('#confirm button[value="no"]')
+            else:
+                if choice == "reject":
+                    await page.route("**/api/notes", reject, times=1)
+                await page.click('#confirm button[value="yes"]')
+            await page.wait_for_selector("#confirm", state="hidden")
+            if choice == "reject":
+                await page.wait_for_selector(f'#alerts:has-text("{message}")', state="attached")
+            await target.wait_for(state="detached" if choice == "yes" else "visible")
+            assert await page.input_value("#body") == draft
+            assert await page.input_value("#due") == due
+        await page.click("#notes button")
+        await page.click('#confirm button[value="yes"]')
+        saved = page.locator("#entries p").filter(has_text=draft)
+        await saved.wait_for()
+        assert await saved.locator("small").count() == int(bool(due))
+        assert await page.input_value("#body") == ""
+        assert await page.input_value("#due") == ""
+
 asyncio.run(main())

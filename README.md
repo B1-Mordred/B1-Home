@@ -1,7 +1,8 @@
-# B1-Home · JARVIS 9.0
+# B1-Home · JARVIS
 
-Der Browsertab heißt **JARVIS · B1 Home**. Die aktuelle Produktversion und die
-Anleitung zum Wechsel findest du in [JARVIS 9.0](docs/JARVIS-9.0.md).
+Der Browsertab heißt **JARVIS · B1 Home**. [JARVIS 9.5](docs/JARVIS-9.5.md)
+erklärt die Bedienung und den Wechsel auf den aktuellen Stand. Bei einer Version
+vor 9.0 beachte zusätzlich die [Aktualisierung für das Inventar](docs/JARVIS-9.0.md).
 
 **Suche und Antworten prüfen.** Die [Suchbefehle](docs/SUCHBEFEHLE.md) erklären,
 wie du im Projekt bleibst oder ausdrücklich im Web suchst. Für den
@@ -99,7 +100,7 @@ Für Qwen4 fallen rund 37,3 GB Downloads plus Aufbereitung an. Für eine Erstins
 | Aktivierungstext | Bei geprüfter Stimme ist „Hey Jarvis“ voreingestellt. Der Text ist unter **Stimme & Persönlichkeit** änderbar. Bei einem eigenen Satz erst das Aufnahmesignal abwarten. |
 | [„Arbeit“](docs/ARBEITSBEREICH.md) | Projektquellen, Aufträge, Werkzeuge, ausführbare Python-Skills und Automatik |
 | [„Gedächtnis & Skills“](docs/GEDAECHTNIS.md) | Projekt wählen, privat sprechen, frühere Gespräche und Fakten suchen, gelernte Abläufe anzeigen, pausieren oder zurücksetzen |
-| „Notizen und Erinnerungen“ | Schreiben und Löschen erfordern eine Bestätigung in der Oberfläche. Erinnerungen erscheinen im geöffneten Tab |
+| „Notizen und Erinnerungen“ | Schreiben und Löschen erfordern eine Bestätigung. Erinnerungen erscheinen im geöffneten Tab. Beim Abmelden werden der ungespeicherte Notiztext und sein Termin verworfen. |
 
 Im Modus **Automatisch** lösen ausdrückliche Suchaufträge die Webrecherche aus. Eine normale Unterhaltungsfrage bleibt lokal. Im Modus **Web** wird jede Eingabe als Suchanfrage behandelt. Der Kurzchat läuft auch bei ausgefallener Analyse. Die Oberfläche zeigt nicht verfügbare Routen an. Ein automatischer Wechsel zu einem fremden Modell findet nicht statt.
 

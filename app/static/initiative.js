@@ -103,8 +103,8 @@ window.initiativeUI=({panel,sendAction,confirmAction,action,bind,options,block,r
     const r=await sendAction("initiativePause",data);
     await reload();return r.text;
   }
-  bind("initPause",()=>pause({}));
-  bind("initQuiet",()=>pause({minutes:60}));
+  bind("initPause",()=>pause({}),true);
+  bind("initQuiet",()=>pause({minutes:60}),true);
   function render(s){
     state=s.initiative;
     const q=state.config, cap=Math.min(s.policy.level,s.policy.tools.initiative,s.policy.tools.rules);

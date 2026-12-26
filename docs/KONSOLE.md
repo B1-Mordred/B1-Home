@@ -11,11 +11,15 @@ Nach der [lokalen Anmeldung ohne Code](SPRACHDIALOG.md) startet JARVIS im Sprach
 | Sprachstil und Stimme | **Einstellungen → Stimme & Persönlichkeit** öffnen. Profil wählen oder kopieren, Soul und Sprechweise anpassen, mit **Hörprobe** prüfen und **Übernehmen** wählen. [Aktivierungstext und weitere Stimmen](SPRACHDIALOG.md#stimme-und-persönlichkeit) |
 | Tippen | **Tastatur** wählen oder im Sprachmodus direkt losschreiben. Auf schmalen Bildschirmen im Verlauf scrollen, unten die Nachricht eingeben und **Senden** antippen. Eingabe sendet, Umschalt + Eingabe erzeugt eine neue Zeile. |
 | Antwort lesen | Den Antwortauszug oder **Gespräche** wählen. Dort steht die vollständige Antwort. |
-| Arbeiten | **Projekte**, **Mein Tag** oder **Räume** wählen. Die Werkzeugleiste im Projekt lässt sich seitlich verschieben. Räume erfordern den eingerichteten Kameradienst. |
+| Arbeiten | **Projekte**, **Mein Tag** oder **Räume** wählen. In der Projektleiste mit Tab oder Umschalt+Tab vor- und zurückgehen. Der fokussierte Reiter rollt ins Bild. Mit Eingabe oder Leertaste öffnen. Räume erfordern den eingerichteten Kameradienst. |
 | Zurück | Der kleine Lichtring und **JARVIS → Sprachmodus** führen direkt zurück. Escape schließt zuerst das offene Menü, den Dialog oder den Arbeitsbereich. Im reinen Sprachmodus verwirft Escape eine laufende manuelle Aufnahme. |
 | Freigaben prüfen | Die gelbe Anzeige öffnet die anstehende Prüfung im Kontrollzentrum. Jede Ablage erfordert weiterhin ihre eigene Bestätigung. Die angezeigte Stufe führt zu den Autonomiegrenzen. |
-| Stoppen | **Notstopp** oben rechts stoppt projektübergreifend. **Projekt stoppen** gilt nur für das aktuelle Projekt. |
+| Stoppen | **Notstopp** oben rechts stoppt projektübergreifend. Beim Öffnen von **Projekte** liegt der Fokus auf der Überschrift. Mit Tab erreichst du **Projekt stoppen**. Diese Taste setzt das aktuelle Projekt auf Stufe 0. |
 | Abmelden | **Einstellungen → Abmelden** wählen. |
+
+Während **Aktualisieren** sind die belegten Projektaktionen abgedunkelt. Warte, bis die Schaltfläche wieder verfügbar ist, und löse die gewünschte Aktion dann einmal aus. JARVIS merkt keine Klicks vor. Projektstopp und Notstopp bleiben erreichbar.
+
+Unter **Einstellungen → Notizen und Erinnerungen** gilt **Löschen** nur für den gewählten Eintrag. Der Entwurf im Eingabefeld und sein Termin bleiben dabei erhalten. Erst wenn du diesen Entwurf speicherst oder dich abmeldest, werden die Felder geleert.
 
 Beim Wechsel bleibt das Mikrofon an derselben Stelle. Der Lichtring verkleinert sich und begleitet die Arbeit. Das Umschalten öffnet kein Mikrofon. Im gewöhnlichen Sprachchat erscheint die erkannte Frage nach Abschluss der Aufnahme. Während der Aufnahme zeigt JARVIS den Pegel. Bei geprüften Stimmprofilen zeigt die Konsole die vom Sprachdienst freigegebene Antwort. Die Animation pausiert bei verborgenem Tab. Die Systemeinstellung für reduzierte Bewegung schaltet die Animation und die Übergänge ab.
 

@@ -84,7 +84,14 @@ class Inventory(Rig, unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.draft("history", id=ident)["rows"]), 6)
 
     async def test_invalid_numbers_names_and_duplicate_codes(self):
+        from app.inventory import CodeProblem
+
         ident = await self.create()
+        for value in ("", "  ", "LAB 33", "X:1", "-LAB", "x"*49, "passwort"):
+            with self.subTest(value=value), self.assertRaisesRegex(CodeProblem, "Artikelcode"):
+                await self.create(code=value)
+        with self.assertRaisesRegex(CodeProblem, "bereits vergeben"):
+            await self.create(code="m3x")
         for value in (True, 1.5, 0, "4", -1, 1000001):
             with self.assertRaises(ValueError):
                 self.draft("out", id=ident, rev=1, amount=value, place="Regal A")

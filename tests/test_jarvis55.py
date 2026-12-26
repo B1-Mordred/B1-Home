@@ -593,6 +593,74 @@ class Orders(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("demo55", self.s)
         self.assertFalse(self.b.state(P)["lessons"])
 
+    async def test_learning_rechecks_the_file_at_each_step(self):
+        source = dict(path="A.xlsx", sheet="Daten")
+        total = dict(instruction="Summe B1:B2", expected="25")
+        name = dict(name="Auswertung")
+        for stage in ("show", "learn", "confirm"):
+            with self.subTest(stage=stage):
+                self.document("A.xlsx", "Stand 15", [
+                    ("Blatt Daten · Zeile 1", "B1=10"), ("Blatt Daten · Zeile 2", "B2=15"),
+                ])
+                await self.req("begin", source)
+                if stage != "show":
+                    await self.req("show", total)
+                if stage == "confirm":
+                    preview = await self.req("learn", name)
+                # External replacement leaves the index at the previous version.
+                self.d.files._commit(P, "A.xlsx", b"Stand 18", workspace.digest(b"Stand 15"))
+                with self.assertRaises(ValueError):
+                    if stage == "confirm":
+                        await self.confirm(preview)
+                    elif stage == "learn":
+                        await self.req("learn", name)
+                    else:
+                        await self.req("show", total)
+                self.assertNotIn("demo55", self.s)
+                self.assertNotIn("deskPending", self.s)
+                with self.assertRaises(ValueError):
+                    await self.req("show", dict(total, expected="28"))
+                with self.assertRaises(ValueError):
+                    await self.req("begin", source)
+                self.assertFalse(self.b.state(P)["lessons"])
+
+    async def test_learning_discards_unavailable_file_or_index(self):
+        for lost in ("file", "rows", "index"):
+            with self.subTest(lost=lost):
+                self.document("A.xlsx", "Demo", [("Blatt Daten · Zeile 1", "B1=10")])
+                await self.req("begin", dict(path="A.xlsx", sheet="Daten"))
+                if lost == "file":
+                    self.d.files.remove_created(P, "A.xlsx", workspace.digest(b"Demo"))
+                elif lost == "rows":
+                    self.d.shelf.add(P, "A.xlsx", "sample", workspace.digest(b"Demo"), [])
+                else:
+                    self.d.shelf.enable(P)
+                with self.assertRaises(ValueError):
+                    await self.req("show", dict(instruction="Summe B1:B1", expected="10"))
+                self.assertNotIn("demo55", self.s)
+                self.assertFalse(self.b.state(P)["lessons"])
+
+    async def test_learning_failed_comparison_is_correctable_but_revocation_is_final(self):
+        self.document("A.xlsx", "Demo", [("Blatt Daten · Zeile 1", "B1=10")])
+        await self.req("begin", dict(path="A.xlsx", sheet="Daten"))
+        with self.assertRaises(ValueError):
+            await self.req("show", dict(instruction="Summe B1:B1", expected="11"))
+        self.assertEqual(self.s["demo55"]["steps"], [])
+        self.assertEqual(self.s["demo55"]["proof"], [])
+        await self.req("show", dict(instruction="Summe B1:B1", expected="10"))
+        preview = await self.req("learn", dict(name="Kontrollsumme"))
+        with self.assertRaises(ValueError):
+            await self.confirm(preview, code="wrong")
+        self.assertEqual(self.s["demo55"]["proof"], ["10"])
+        preview = await self.req("learn", dict(name="Kontrollsumme"))
+        self.grant(4, office=1)
+        self.assertNotIn("demo55", self.s)
+        self.assertNotIn("deskPending", self.s)
+        self.grant(4)
+        with self.assertRaises(ValueError):
+            await self.confirm(preview)
+        self.assertFalse(self.b.state(P)["lessons"])
+
     async def test_pinned_tests_no_source_substitution(self):
         self.document("test_x.py", "import unittest\n")
         i = await self.create(paths=["test_x.py"], kind="tests", criteria=["Tests"])

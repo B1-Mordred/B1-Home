@@ -49,7 +49,15 @@ window.inventoryUI=({panel,sendAction,confirmAction,action,bind,options,block,re
     }catch{if(generation===mark){reset();text("Status","Inventar konnte nicht geladen werden. Bitte aktualisieren.");}}
   }
   async function save(op,args){
-    const mark=generation,preview=await call(op,args);
+    const mark=generation;
+    let preview;
+    try{preview=await call(op,args);}
+    catch(e){
+      if(mark!==generation)return;
+      if(e.reason==="articleCode"&&["create","import","edit"].includes(op))
+        e.field=el(op==="edit"?"EditCode":"Code");
+      throw e;
+    }
     if(mark!==generation)return;
     let ok,code;
     $("stepUp").hidden=false;$("extraCode").value="";
@@ -146,7 +154,7 @@ window.inventoryUI=({panel,sendAction,confirmAction,action,bind,options,block,re
     el("PriceGrant").checked=false;el("PriceGrant").disabled=!row.publicTerm;
     for(const [project,mode] of Object.entries(row.grants)){
       const card=block(el("Grants"),project,(mode==="read"?"Lesen":"Lesen und buchen")+(row.publicGrants.includes(project)?" · Suchbegriff geteilt":""));
-      card.append(action("Entziehen",()=>save("grant",{...ref(active),project,mode:"revoke"})));
+      card.append(action("Entziehen",()=>save("grant",{...ref(active),project,mode:"revoke"}),true));
     }
     set("Op",row.stock?"out":"in");moveForm();
   }

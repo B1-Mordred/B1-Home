@@ -125,7 +125,14 @@ window.partnerUI=({panel,sendAction,confirmAction,action,bind,options,block,relo
   $("labHide").onclick=()=>{$("labResults").hidden=true;};
   $("labPin").onclick=()=>window.openPane(project+" · "+$("labTabs").querySelector('[aria-current=true]').textContent,
      $("labResults").hidden?$(tab).innerText:$("labResult").textContent);
-  const invalidate=()=>{trial="";$("labLearnNow").disabled=true;};
+  let revision=0;
+  const invalidate=()=>{
+    revision++;trial="";$("labLearnNow").disabled=true;
+    if(tab==="labLearn"){
+      $("labResults").hidden=true;
+      empty("labResult","labChoices");
+    }
+  };
   function stop(){
     clearTimeout(timer);timer=null;recorded=null;$("labRecord").hidden=true;empty("labRecorded");
   }
@@ -137,6 +144,10 @@ window.partnerUI=({panel,sendAction,confirmAction,action,bind,options,block,relo
   }
   async function save(verb,value={},op="partner"){
     const pre=await sendAction(op,{verb,value});
+    if(verb==="learn"&&value.token!==trial){
+      await sendAction("discard");
+      return "Eingaben geändert. Bitte beide Beispiele erneut testen.";
+    }
     $("stepUp").hidden=false;$("extraCode").value="";
     let accept,code;
     try{accept=await confirmAction(pre.preview);code=val("extraCode");}
@@ -284,7 +295,9 @@ window.partnerUI=({panel,sendAction,confirmAction,action,bind,options,block,relo
     const key=get("Variable");
     const data={name:get("SkillName"),key,steps,example:key?get("Example"):"",expected:get("Expected"),expected2:key?get("Expected2"):"",
       cap:Number(get("Cap")),night:$("labNight").checked};
+    const version=revision;
     const r=await read("simulation",data);
+    if(version!==revision)return "Eingaben geändert. Bitte beide Beispiele erneut testen.";
     output(r.text);trial=r.trial;$("labLearnNow").disabled=false;
     return "Beide Prüfungen bestanden. Freigabe für diese Testfassung fünf Minuten möglich.";
   });

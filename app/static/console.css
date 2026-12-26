@@ -126,6 +126,7 @@ body:has(#main[hidden]){overflow:auto}
 #desk details{border-color:var(--edge)}
 #desk #deskMessage:empty{margin:0}
 #desk #deskMessage:not(:empty){font-size:14px}
+#desk button[data-desk-action][aria-disabled=true]{opacity:.5;cursor:wait}
 #desk #deskMessage[role=alert]:not(:empty){padding:9px 12px;border-left:3px solid currentColor;background:#301f1d;line-height:1.45;overflow-wrap:anywhere}
 #main #desk :is(.eyeBar,.roomBar){top:48px;z-index:3}
 #main #desk :is(button,input,select,textarea,summary){scroll-margin-block:50px 18px}

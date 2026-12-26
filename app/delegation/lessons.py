@@ -124,19 +124,30 @@ def parts(d, p, name, sha):
     return rows
 
 
+class LessonEnded(ValueError):
+    """Fixed operator messages, without any details from the workbook."""
+
+
+class ComparisonFailed(ValueError):
+    """Correctable without discarding the active lesson."""
+
+
 def current(d, p, s):
-    t = s.get("demo55")
-    if (
-        not t
-        or t["project"] != p
-        or t["end"] <= time.monotonic()
-        or t["epoch"] != d.policy.view(p)["epoch"]
-        or t["index"] != d.shelf.epoch(p)
-        or workspace.digest(d.files.read(p, t["path"])) != t["sha"]
-    ):
+    def end(reason):
         s.pop("demo55", None)
-        raise ValueError("Lernphase abgelaufen oder Quelle geändert")
-    return t, parts(d, p, t["path"], t["sha"])
+        raise LessonEnded(reason) from None
+
+    t = s.get("demo55")
+    if not t or t["project"] != p or t["epoch"] != d.policy.view(p)["epoch"]:
+        end("Lernfreigabe abgelaufen oder widerrufen. Bitte Rechte prüfen und Lernen neu starten.")
+    if t["end"] <= time.monotonic():
+        end("Lernzeit abgelaufen. Bitte Lernen neu starten.")
+    try:
+        if t["index"] != d.shelf.epoch(p) or workspace.digest(d.files.read(p, t["path"])) != t["sha"]:
+            raise ValueError()
+        return t, parts(d, p, t["path"], t["sha"])
+    except (OSError, ValueError):
+        end("Quelle geändert oder nicht verfügbar. Bitte neu einlesen und Lernen neu starten.")
 
 
 def show(d, p, s, a):
@@ -145,7 +156,7 @@ def show(d, p, s, a):
     r = parse(a["instruction"])
     v = evaluate(grid(rows, t["sheet"]), r)
     if len(t["steps"]) >= 8 or r in t["steps"] or v != number(a["expected"]):
-        raise ValueError("Beispielergebnis weicht ab oder Schritt bereits vorhanden")
+        raise ComparisonFailed("Beispielergebnis weicht ab oder Schritt bereits vorhanden.")
     t["steps"].append(r)
     t["proof"].append(format(v, "f"))
     return dict(
