@@ -1,0 +1,233 @@
+"""Owner-configured sites. Only the encrypted project database holds private fields."""
+import asyncio
+from datetime import datetime
+import json
+import re
+import secrets
+import time
+
+from .. import authority
+from . import feeds, geo, queries
+from .update import Updater
+
+SCHEMA="""
+CREATE TABLE IF NOT EXISTS locations(
+ project TEXT,slot TEXT,version TEXT NOT NULL,epoch INTEGER NOT NULL,config TEXT NOT NULL,
+ notified TEXT NOT NULL DEFAULT '{}', PRIMARY KEY(project,slot));
+CREATE TABLE IF NOT EXISTS location_cache(
+ project TEXT,slot TEXT,kind TEXT,at INTEGER NOT NULL,due INTEGER NOT NULL,
+ failures INTEGER NOT NULL,error TEXT NOT NULL,value TEXT NOT NULL, PRIMARY KEY(project,slot,kind));
+"""
+MODES={"local":"Nur lokal","manual":"Manueller Abruf","auto":"Automatisch"}
+
+
+class Problem(ValueError):
+    pass
+
+
+def slot_name(slot):
+    geo.require(isinstance(slot,str) and re.fullmatch(r"home|term/[a-z][a-z0-9_-]{0,22}",slot))
+    return slot
+
+
+def guard(front,code):
+    try:
+        authority.credentials(front,code)
+    except ValueError as exc:
+        raise Problem("Bitte lokalen Anmeldecode prüfen.") from exc
+
+
+class Locations(Updater):
+    def __init__(self,desk):
+        self.d=desk
+        self.db=desk.db
+        self.db.executescript(SCHEMA)
+        self.wake=asyncio.Event()
+        self.lock=asyncio.Lock()
+        self.pending={}
+        self.requests={}
+        self.running=None
+
+    def get(self,p,slot):
+        row=self.db.execute("SELECT version,epoch,config FROM locations WHERE project=? AND slot=?",
+                            (p,slot)).fetchone()
+        return (row[0],row[1],json.loads(row[2])) if row else ("",None,None)
+
+    def cache(self,p,slot):
+        return {k:dict(kind=k,at=at,due=due,error=err,failures=f,data=json.loads(value))
+                for k,at,due,f,err,value in self.db.execute(
+                    "SELECT kind,at,due,failures,error,value FROM location_cache WHERE project=? AND slot=?",
+                    (p,slot))}
+
+    def allowed(self,p,cfg):
+        automatic=cfg["mode"]=="auto"
+        level=4 if automatic else 3 if cfg["mode"]=="manual" else 2
+        if self.d.front.remote or self.d.policy.limit(p,"location")<level:
+            raise Problem(f"Standort und Projekt benötigen mindestens Stufe {level}.")
+        if automatic and (not self.d.automation or self.d.policy.limit(p,"rules")<4):
+            raise Problem("Automatik benötigt aktivierte Automatisierung und Regeln auf Stufe 4.")
+        if cfg["mode"]!="local" and cfg["feeds"]:
+            if not self.d.front.research_enabled or self.d.policy.limit(p,"research")<level:
+                raise Problem(f"Webzugriff und Recherche auf Stufe {level} erforderlich.")
+
+    def active(self,p,epoch,cfg):
+        try:
+            self.allowed(p,cfg)
+            return self.d.policy.view(p)["epoch"]==epoch
+        except Problem:
+            return False
+
+    def stop(self,p,slot):
+        self.requests.pop((p,slot),None)
+        task=self.pending.get((p,slot))
+        if task:
+            task.cancel()
+        self.db.execute("DELETE FROM location_cache WHERE project=? AND slot=?",(p,slot))
+
+    def erase(self,p):
+        for slot, in self.db.execute("SELECT slot FROM locations WHERE project=?",(p,)).fetchall():
+            self.stop(p,slot)
+        self.db.execute("DELETE FROM locations WHERE project=?",(p,))
+
+    def pause(self,p,slot,cfg):
+        self.stop(p,slot)
+        cfg=dict(cfg,mode="local",alerts=[],precise=False)
+        self.store(p,slot,cfg)
+
+    def revoke(self,p):
+        for slot,cfg in self.db.execute("SELECT slot,config FROM locations WHERE project=?",(p,)).fetchall():
+            self.pause(p,slot,json.loads(cfg))
+
+    def store(self,p,slot,cfg):
+        self.db.execute("""INSERT OR REPLACE INTO locations(project,slot,version,epoch,config)
+                        VALUES(?,?,?,?,?)""",(p,slot,secrets.token_hex(12),
+                                              self.d.policy.view(p)["epoch"],json.dumps(cfg)))
+
+    def read(self,p,slot):
+        self.d.policy.require(p,"location",2)
+        ver,epoch,cfg=self.get(p,slot)
+        response=dict(slot=slot,version=ver,slots=[x[0] for x in self.db.execute(
+                      "SELECT slot FROM locations WHERE project=? ORDER BY slot",(p,))],rows=[])
+        if not cfg:
+            return response
+        now=datetime.now(geo.zone(cfg["zone"]))
+        ok=self.active(p,epoch,cfg)
+        cache=self.cache(p,slot) if ok else {}
+        response.update(city=cfg["city"],mode=cfg["mode"],active=ok,zone=cfg["zone"],
+                        updating=(p,slot) in self.requests or self.running==(p,slot,ver),
+                        precise=cfg["precise"],route="route" in cfg["feeds"],
+                        localTime=now.strftime("%d.%m.%Y %H:%M"),
+                        sun=queries.render("sun",cfg,cache,now),
+                        position="Private Koordinaten" if cfg["lat"] is not None else "Ortsmitte")
+        if cfg["mode"]!="local" and ok:
+            for k in self.kinds(cfg,True):
+                row=cache.get(k,{})
+                def clock(when):
+                    return datetime.fromtimestamp(when,now.tzinfo).strftime("%d.%m. %H:%M") if when else ""
+                label=geo.LABELS[k]
+                scope={"nearby":"nearby","traffic":"road","transit":"station","warnings":"district","route":"target"}
+                if k in scope:
+                    label+=" · "+cfg[scope[k]]
+                response["rows"].append(dict(name=label,source=feeds.SOURCES[k],
+                    at=clock(row.get("at")),due=clock(row.get("due")) if k!="route" and cfg["mode"]=="auto" else "",
+                    stale=bool(row.get("at") and not queries.current(row,now.timestamp())),
+                    error=row.get("error",""),text=queries.render(k,cfg,cache,now,history=True)))
+        return response
+
+    def select(self,p,text,source="home"):
+        slot=source if source.startswith("term/") and self.get(p,source)[0] else "home"
+        _,_,cfg=self.get(p,slot)
+        return slot,queries.intent(text,cfg)
+
+    def answer(self,p,slot,kind,text):
+        if kind=="private":
+            return "Genaue Standortdaten kannst du nur unter Standort mit dem lokalen Anmeldecode einsehen."
+        if self.d.front.remote or self.d.policy.limit(p,"location")<2:
+            return "Für Standortauskünfte fehlt die Projektfreigabe."
+        _,epoch,cfg=self.get(p,slot)
+        if not cfg:
+            return "Für dieses Projekt ist noch kein Standort hinterlegt."
+        if kind not in queries.LOCAL and (not self.active(p,epoch,cfg) or cfg["mode"]=="local"):
+            return "Für diesen Standort ist der Datenabruf deaktiviert."
+        cache=self.cache(p,slot) if self.active(p,epoch,cfg) else {}
+        now=datetime.now(geo.zone(cfg["zone"]))
+        body=queries.render(kind,cfg,cache,now,"morgen" in queries.normalize(text).split())
+        if kind=="site":
+            return body
+        return cfg["city"]+" · "+body
+
+    async def request(self,p,s,a):
+        slot=slot_name(a["slot"])
+        verb=a["verb"]
+        ver,epoch,cfg=self.get(p,slot)
+        if verb=="read":
+            return self.read(p,slot)
+        if a.get("version")!=ver:
+            raise Problem("Standort wurde geändert. Bitte neu laden.")
+        if verb=="pause" and cfg:
+            with self.db:
+                self.pause(p,slot,cfg)
+            return {"text":"Abrufe gestoppt. Ortsdaten der Anbieter wurden gelöscht."}
+        if verb=="edit" and cfg:
+            self.d.policy.require(p,"location",2)
+            guard(self.d.front,a.get("code",""))
+            return dict(config=cfg)
+        if verb in ("refresh","route") and cfg:
+            self.allowed(p,cfg)
+            if cfg["mode"]=="local" or not self.active(p,epoch,cfg):
+                raise Problem("Abruf zuerst neu freigeben.")
+            if verb=="route":
+                geo.require("route" in cfg["feeds"])
+            if self.running==(p,slot,ver) or (p,slot) in self.requests:
+                raise Problem("Dieser Standort wird bereits aktualisiert.")
+            # Queue only the confirmed version. Recheck permissions before each request.
+            self.requests[p,slot]=(ver,verb=="route",time.monotonic()+120)
+            self.wake.set()
+            return self.read(p,slot)
+        if verb=="save":
+            new=geo.profile(a["config"])
+            self.allowed(p,new)
+            detail=slot+" · "+new["city"]+" ("+new["country"]+") · "+MODES[new["mode"]]
+            if new["mode"]!="local" and new["feeds"]:
+                detail+="\nExterne Abrufe · "+", ".join(feeds.SOURCES[k] for k in self.kinds(new,True))
+                detail+="\nOrt und Land bzw. Ortsmitte und ausgewählte öffentliche Kennungen."
+                for field in ("district","road","station","nearby","target"):
+                    if new[field] and {"district":"warnings","road":"traffic","station":"transit",
+                                       "nearby":"nearby","target":"route"}[field] in new["feeds"]:
+                        detail+=" · "+new[field]
+                if "route" in new["feeds"]:
+                    detail+="\nFahrzeit nur auf Abruf zwischen Ortsmitten."
+                if new["precise"]:
+                    detail+="\nACHTUNG · Eigene GPS-Koordinaten für Wetter/Luft an Open-Meteo übermitteln."
+            if new["alerts"]:
+                detail+="\nLokale Projekthinweise aktiviert."
+            detail+="\nBisherige Standortdaten und Abrufe ersetzen. Adresse und PLZ bleiben lokal."
+        elif verb=="delete" and cfg:
+            new=None
+            detail=slot+" · Standort und abgerufene Daten löschen?"
+        else:
+            raise ValueError()
+        token=secrets.token_hex(20)
+        payload=(slot,ver,json.dumps(new))
+        s["deskPending"]=(p,token,time.monotonic()+90,"location",payload,self.d.revision.get(p,0))
+        return dict(token=token,preview=p+"\n"+detail)
+
+    def commit(self,p,s,payload,data):
+        slot,ver,raw=payload
+        if self.get(p,slot)[0]!=ver:
+            raise Problem("Veraltete Vorschau. Bitte neu laden.")
+        guard(self.d.front,data.get("code",""))
+        cfg=json.loads(raw)
+        if cfg:
+            self.allowed(p,geo.profile(cfg))
+            if not ver and slot!="home" and self.db.execute(
+                    "SELECT COUNT(*) FROM locations WHERE project=? AND slot!='home'",(p,)).fetchone()[0]>=8:
+                raise Problem("Maximal acht Terminalstandorte pro Projekt.")
+        with self.db:
+            self.stop(p,slot)
+            if cfg:
+                self.store(p,slot,cfg)
+                self.wake.set()
+            else:
+                self.db.execute("DELETE FROM locations WHERE project=? AND slot=?",(p,slot))
+        return dict(text="Standort gespeichert." if cfg else "Standort gelöscht.")

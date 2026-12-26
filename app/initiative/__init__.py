@@ -77,6 +77,7 @@ class Initiative(Engine):
                 d.plan.executing[project][1].cancel()
             self.halt(project)
             with self.db:
+                d.locations.revoke(project)
                 d.board.stop(project)
                 d.partner.abort(project)
                 d.world.stop(project,"Globaler Notstopp")

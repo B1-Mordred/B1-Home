@@ -46,7 +46,7 @@ ASSETS["/initiative.js"]="initiative.js"
 ASSETS["/delegation.js"]="delegation.js"
 ASSETS["/partner.js"]="partner.js"
 ASSETS["/partner.css"]="partner.css"
-for asset in ("inventory.js", "inventory.css", "life.js", "life.css", "survey.js", "vacuum.js", "vacuum.css", "world.css","world.js","nodes.css", "nodes.js", "console.css", "console.js", "ring.js", "model.js", "dimensions.js"):
+for asset in ("locations.js","locations.css","inventory.js", "inventory.css", "life.js", "life.css", "survey.js", "vacuum.js", "vacuum.css", "world.css","world.js","nodes.css", "nodes.js", "console.css", "console.js", "ring.js", "model.js", "dimensions.js"):
     ASSETS["/" + asset] = asset
 HELP = ("Antworte auf Deutsch, möglichst kurz und konkret. Führe keine Systembefehle aus. "
         "Erfinde keine Messungen, Befehle oder durchgeführten Aktionen. "
@@ -332,6 +332,11 @@ class Front:
             steps = routing.plan(read_text)
             local = None if prompt.startswith("/") else dialog.query(normal(read_text).removeprefix("jarvis "),"")
             if typed and not prompt.startswith("/"):
+                if data.get("mode","auto")=="auto" and prompt==text:
+                    slot,kind=self.desk.locations.select(p,read_text)
+                    if kind:
+                        result=self.desk.locations.answer(p,slot,kind,read_text)
+                        return await self.desk.send_result(req,{"text":result})
                 if query:=commands.relations.QUERY.fullmatch(question):
                     try:
                         rows=self.desk.assistance.read(p,query[1],inventory=True,files=True,world=True)

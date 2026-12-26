@@ -3,10 +3,10 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <title>JARVIS · B1 Home</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/partner.css">
-  <link rel="stylesheet" href="/console.css"><link rel="stylesheet" href="/nodes.css"><link rel="stylesheet" href="/vacuum.css"><link rel="stylesheet" href="/world.css"><link rel="stylesheet" href="/life.css"><link rel="stylesheet" href="/inventory.css">
+  <link rel="stylesheet" href="/console.css"><link rel="stylesheet" href="/nodes.css"><link rel="stylesheet" href="/vacuum.css"><link rel="stylesheet" href="/world.css"><link rel="stylesheet" href="/life.css"><link rel="stylesheet" href="/inventory.css"><link rel="stylesheet" href="/locations.css">
   <script defer src="/initiative.js"></script><script defer src="/delegation.js"></script>
   <script defer src="/ui.js"></script><script defer src="/character.js"></script><script defer src="/ring.js"></script><script defer src="/console.js"></script><script defer src="/dimensions.js"></script>
-  <script defer src="/speakers.js"></script><script defer src="/flows.js"></script><script defer src="/companion.js"></script><script defer src="/vision.js"></script><script defer src="/jarvis.js"></script><script defer src="/rooms.js"></script><script defer src="/partner.js"></script><script defer src="/nodes.js"></script><script defer src="/survey.js"></script><script defer src="/vacuum.js"></script><script defer src="/world.js"></script><script defer src="/life.js"></script><script defer src="/inventory.js"></script><script defer src="/desk.js"></script>
+  <script defer src="/speakers.js"></script><script defer src="/flows.js"></script><script defer src="/companion.js"></script><script defer src="/vision.js"></script><script defer src="/jarvis.js"></script><script defer src="/rooms.js"></script><script defer src="/partner.js"></script><script defer src="/nodes.js"></script><script defer src="/survey.js"></script><script defer src="/vacuum.js"></script><script defer src="/world.js"></script><script defer src="/life.js"></script><script defer src="/inventory.js"></script><script defer src="/locations.js"></script><script defer src="/desk.js"></script>
 </head>
 <body>
 <header id="topline">
@@ -147,7 +147,7 @@
     <button data-panel="sources">Wissen</button><button data-panel="tasks">Aufträge</button>
     <button data-panel="tools">Werkzeuge</button><button data-panel="scripts">Python-Skills</button>
     <button data-panel="rules">Automatik</button><button data-panel="investigate">Recherche</button>
-    <button data-panel="control">Autonomie</button><button data-panel="power">System</button>
+    <button data-panel="control">Autonomie</button><button data-panel="locations">Standort</button><button data-panel="power">System</button>
   </nav>
   <div id="deskMessage" role="status"></div>
   <section id="dimensions" hidden>
@@ -1453,6 +1453,87 @@
     <p>Es gilt die niedrigste Grenze. Stufe 3 erlaubt neue rücknehmbare Berichte. Stufe 4 erlaubt zusätzlich die automatische Werkzeugwahl sowie die Wiederaufnahme nach Neustart. Veröffentlichungen, das Ersetzen von Dateien und ausführbare Skills brauchen weiterhin deine Bestätigung.</p>
     <label>Lokaler Anmeldecode<input id="ownerCode" type="password" autocomplete="off" maxlength="64"></label>
     <button id="applyCaps" class="primary">Grenzen prüfen</button>
+  </section>
+  <section id="locations" hidden>
+    <div class="row">
+      <label>Standort anzeigen<select id="siteSlot"><option value="home">Hauptstandort</option></select></label>
+      <label>Neues Terminal<input id="siteName" placeholder="Terminalname" maxlength="23" autocomplete="off"></label>
+      <button id="siteAdd">Terminal einrichten</button>
+    </div>
+    <p id="siteStatus" role="status"></p>
+    <div id="siteCurrent" hidden>
+      <div class="row">
+        <button id="siteUpdate">Jetzt aktualisieren</button><button id="siteRoute">Fahrzeit abrufen</button>
+        <button id="sitePause">Abrufe stoppen und Daten leeren</button>
+      </div>
+      <div id="siteCards"></div>
+      <small>Externe Angaben können fehlen oder verzögert sein. Prüfe für Warnungen und Fahrten die amtliche Quelle oder den Betreiber.</small>
+    </div>
+    <div class="row">
+      <label>Lokaler Anmeldecode<input id="siteCode" type="password" maxlength="200" autocomplete="off"></label>
+      <button id="siteEdit">Standort bearbeiten</button>
+      <button id="siteDelete">Standort löschen</button>
+    </div>
+    <form id="siteForm" hidden autocomplete="off">
+      <h2>Privates Standortprofil</h2>
+      <p>Adresse und PLZ bleiben auf B1. Für ein Terminal gilt der hier hinterlegte Ort, bis du ihn änderst. Ohne eigenes Profil gilt der Hauptstandort.</p>
+      <div class="siteFields">
+        <label>Ort<input name="city" required minlength="2" maxlength="64" placeholder="Ortsname"></label>
+        <label>Ländercode<input name="country" required maxlength="2" value="DE"></label>
+        <label>Zeitzone<input name="zone" required value="Europe/Berlin" maxlength="60"></label>
+        <label>PLZ zur Ortsauswahl<input name="postal" maxlength="12"></label>
+        <label>Straße und Hausnummer<input name="address" maxlength="100"></label>
+      </div>
+      <div class="row">
+        <label>Breitengrad<input name="lat" type="number" step="any" min="-90" max="90"></label>
+        <label>Längengrad<input name="lon" type="number" step="any" min="-180" max="180"></label>
+        <button type="button" id="siteGPS">Position dieses Browsers einmal übernehmen</button>
+      </div>
+      <small>Der Browser kann für die Position eigene Standortdienste verwenden. Manuelle Koordinaten funktionieren auch offline.</small>
+      <label>Datenabruf<select name="mode">
+        <option value="local">Nur lokal · ab Stufe 2</option>
+        <option value="manual">Auf Abruf · ab Stufe 3</option>
+        <option value="auto">Automatisch aktuell halten · Stufe 4</option>
+      </select></label>
+      <div id="siteOnline" hidden>
+        <p>Unter Autonomie müssen Projekt, Standort und Webbeobachtung die gewählte Stufe erlauben. Für die Automatik brauchen auch die Regeln Stufe 4.</p>
+        <p>Je nach Auswahl gehen Ortsname, Land, öffentliche Ortsmitte und die unten ausgewählten Kennungen an die jeweiligen Anbieter. Die PLZ hilft lokal bei mehreren Treffern.</p>
+        <div class="siteFields">
+          <label><input type="checkbox" name="feeds" value="weather" checked> Wetter und UV · 30 min</label>
+          <label><input type="checkbox" name="feeds" value="air" checked> Luft und Pollen · 1 h</label>
+          <label><input type="checkbox" name="feeds" value="news" checked> Lokale Nachrichten · 1 h</label>
+        </div>
+        <label><input type="checkbox" name="precise"> Eigene GPS-Koordinaten für Wetter und Luft an Open-Meteo senden</label>
+        <h2>Zusätzliche Quellen</h2>
+        <div class="siteFields">
+          <div><label><input type="checkbox" name="feeds" value="warnings"> BBK-Warnungen · 10 min</label>
+            <label>Kreisschlüssel (DE)<input name="district" placeholder="5 Ziffern" inputmode="numeric" maxlength="5"></label></div>
+          <div><label><input type="checkbox" name="feeds" value="traffic"> Autobahn im Umkreis von 50 km · 15 min</label>
+            <label>Autobahn (DE)<input name="road" placeholder="A96" maxlength="4"></label></div>
+          <div><label><input type="checkbox" name="feeds" value="transit"> Abfahrten · 5 min</label>
+            <label>Bahnhof / Haltestelle (DE)<input name="station" placeholder="EVA-Nummer, 6 bis 9 Ziffern" inputmode="numeric" maxlength="9"></label></div>
+          <div><label><input type="checkbox" name="feeds" value="nearby"> Umgebungssuche · 6 h</label>
+            <label>Kategorie<select name="nearby"><option value="">Bitte wählen</option>
+              <option>Lebensmittel</option><option>Apotheken</option><option>Ärzte</option><option>Tankstellen</option>
+              <option>Ladesäulen</option><option>Restaurants</option><option>Veranstaltungen</option><option>Freizeit</option></select></label></div>
+          <div><label><input type="checkbox" name="feeds" value="route"> Luftlinie und Fahrzeit</label>
+            <label>Zielort im selben Land<input name="target" maxlength="64" placeholder="Ortsname"></label></div>
+        </div>
+        <small>Fahrzeit nur auf Abruf über OSRM zwischen öffentlichen Ortsmitten, ohne Live-Verkehr. Die Luftlinie berechnet B1 selbst.</small>
+      </div>
+      <div id="siteAuto" hidden>
+        <h2>Automatische Hinweise im Projekt</h2>
+        <div class="siteFields">
+          <label><input type="checkbox" name="alerts" value="rain"> Regen ab 65 %</label>
+          <label><input type="checkbox" name="alerts" value="frost"> Frost ab 0 °C abwärts</label>
+          <label><input type="checkbox" name="alerts" value="dark"> Sonnenuntergang</label>
+          <label><input type="checkbox" name="alerts" value="warning"> Amtliche Warnmeldung</label>
+        </div>
+      </div>
+      <div class="row"><button id="siteSave" type="button" class="primary">Prüfen und speichern</button>
+        <button id="siteCancel" type="button">Verwerfen</button></div>
+      <small>Zum Speichern oben den lokalen Anmeldecode eingeben. Bei Änderungen der Projektrechte endet die Freigabe.</small>
+    </form>
   </section>
   <section id="power" hidden>
     <h2>Auslastung auf B1</h2>

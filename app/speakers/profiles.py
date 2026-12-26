@@ -18,7 +18,7 @@ ROLES = {"guest": 2, "family": 3, "admin": 4}
 ACTIONS = {"timer": 2, "card": 3, "ptz": 4, "light": 4}
 RIGHTS = {
     **ACTIONS,
-    "context": 2, "expression": 2, "research": 3, "autoWeb": 4,
+    "context": 2, "expression": 2, "location": 3, "research": 3, "autoWeb": 4,
     "calendar": 3, "tasks": 3, "files": 3, "scene": 3, "reports": 3,
     "initiative": 3, "delegation": 3, "partner": 3, "duplex": 3, "nodes": 3,
     "inventory": 3, "booking": 4, "world": 3, "vacuum": 3, "semantic": 3, "preferences": 3, "refine": 3,

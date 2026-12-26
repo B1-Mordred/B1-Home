@@ -57,6 +57,7 @@
     if(panel.dataset.section!==id){sectionVersion++;info("");}
     if(panel.dataset.section==="dimensions"&&id!=="dimensions")measures.clear();
     if(panel.dataset.section==="assistance"&&id!=="assistance")assistant.reset();
+    if(panel.dataset.section==="locations"&&id!=="locations")locations.reset();
     if(panel.dataset.section==="inventory"&&id!=="inventory")inventory.reset();
     if(panel.dataset.section==="life"&&id!=="life")life.reset();
     if(panel.dataset.section==="world"&&id!=="world")world.leave();
@@ -64,6 +65,7 @@
     panel.dataset.section=id;
     if(id==="nodes"&&state)vacuum.enter();
     if(id==="assistance"&&state)assistant.enter();
+    if(id==="locations"&&state)locations.enter();
     if(id==="inventory"&&state)inventory.enter();
     if(id==="life"&&state)life.enter(state.project);
     if(id==="world"&&state)world.enter(state.project);
@@ -92,7 +94,7 @@
   }
   function reset(){
     info("");
-    assistant.reset();inventory.reset();life.reset();world.reset();measures.clear();vacuum.reset();nodes.reset();partner.reset();board.reset();initiative.reset();
+    assistant.reset();locations.reset();inventory.reset();life.reset();world.reset();measures.clear();vacuum.reset();nodes.reset();partner.reset();board.reset();initiative.reset();
     rooms.reset();
     eyes.reset();
     extra.reset();
@@ -117,7 +119,7 @@
   window.deskScope=s=>{
     if(!s.desk||searches.some(o=>o.project&&o.project!==s.project))window.clearSearchOptions();
     if(!state)return;
-    const revoked=["nodes","world","life","inventory","assistance"].includes(panel.dataset.section)&&state.policy.epoch!==s.policyEpoch||panel.dataset.section==="dimensions"&&(!s.partner||state.policy.epoch!==s.policyEpoch);
+    const revoked=["nodes","world","life","inventory","assistance","locations"].includes(panel.dataset.section)&&state.policy.epoch!==s.policyEpoch||panel.dataset.section==="dimensions"&&(!s.partner||state.policy.epoch!==s.policyEpoch);
     if(!s.desk||state.project!==s.project||revoked)window.deskReset();
   };
   panel.onclose=()=>{if(!panel.open&&$("main").dataset.view==="work"){reset();window.consoleUI.returnFromWork();}};
@@ -141,7 +143,7 @@
   const pending=new Set();
   async function sendAction(action,data={},current=()=>true){
     const mark=epoch,signal=ctrl?.signal;
-    const status=action==="world"&&["pulse","view"].includes(data.verb);
+    const status=action==="location"&&data.verb==="read"||action==="world"&&["pulse","view"].includes(data.verb);
     // The server owns a single session lock. Let an in-flight read finish before
     // sending the original action once. Stops always bypass this wait.
     if(!["halt","endVision","initiativePause","missionPause"].includes(action)){
@@ -260,6 +262,8 @@
   toolNames.world="Arbeitsplatz";toolNames.regulation="Zielregelung";toolNames.terminals="Übergabe und Terminal-USB";
   Object.assign(toolNames,{journey:"Persönliche Autonomie",habits:"Profil und Gewohnheiten",repairs:"Sensor-Selbsttest",household:"Haushalt",roomnet:"Raumdaten am Terminal"});
   toolNames.inventory="Zentrales Inventar";
+  toolNames.location="Standort";
+  const locations=window.locationsUI({panel,sendAction,confirmAction,bind,options,block,busy:()=>!!ctrl});
   const assistant=window.assistanceUI({panel,sendAction,confirmAction,action,block});
   const inventory=window.inventoryUI({panel,sendAction,confirmAction,action,bind,options,block,reload,run});
   window.onInventoryChange=()=>{
@@ -410,6 +414,7 @@
   function render(s,revisions){
     board.render(s);initiative.render(s);
     if(panel.dataset.section==="assistance")assistant.enter();
+    if(panel.dataset.section==="locations")locations.enter();
     if(panel.dataset.section==="inventory")inventory.enter();
     if(panel.dataset.section==="life")life.enter(s.project);
     if(panel.dataset.section==="world")world.enter(s.project);

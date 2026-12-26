@@ -85,6 +85,7 @@ class PublicDNS(aiohttp.abc.AbstractResolver):
 async def download(http, url, kind="page", token="", host=None):
     allowed = {"page":{"text/html","application/xhtml+xml","text/plain"},
                "json":{"application/json"}, "html":{"text/html"}}
+    allowed["feed"]={"application/xml","text/xml","application/rss+xml"}
     allowed["script"]={"text/javascript","application/javascript","application/x-javascript"}
     allowed["stylesheet"]={"text/css"}
     allowed["report"]=allowed["page"]|{"application/pdf"}
@@ -515,24 +516,34 @@ class Search:
         self.token = (KEYS / "search-token").read_text().strip()
         self.attempts = collections.deque()
         self.running = False
+        self.locating = False
 
     async def find(self, req):
         if not authorized(req, self.secret):
             return fail(401,"Zugriff verweigert.")
         body = await req.json()
         nav=req.path in ("/navigate","/snapshot")
-        if not isinstance(body,dict) or not nav and set(body) != {"query"}:
+        location=req.path=="/location"
+        if location:
+            from .places import feeds
+            feeds.parameters(body)
+        if not isinstance(body,dict) or not (nav or location) and set(body) != {"query"}:
             return fail(400,"Nur Suchbegriffe zulässig.")
-        term = destination(body) if nav else query(body["query"])
+        term = None if location else destination(body) if nav else query(body["query"])
         now = time.monotonic()
         while self.attempts and self.attempts[0] < now-60:
             self.attempts.popleft()
         deep=req.path=="/report"
         cost=3 if deep else 1
-        if self.running or len(self.attempts)+cost>12:
+        # Reserve four units for interactive queries. A slow fixed-source lookup must
+        # not cause voice or foreground search to return "busy".
+        if self.running or location and self.locating or len(self.attempts)+cost>(8 if location else 12):
             return fail(429,"Bitte kurz warten.")
         self.attempts.extend([now]*cost)
-        self.running = True
+        if location:
+            self.locating=True
+        else:
+            self.running=True
         dns = PublicDNS()
         try:
             async with asyncio.timeout(45 if deep else 24), aiohttp.ClientSession(
@@ -541,6 +552,11 @@ class Search:
                     timeout=aiohttp.ClientTimeout(total=7,connect=4),
                     headers={"Accept-Encoding":"identity", "User-Agent":"B1-Home/1.0 (+https://github.com/B1-Mordred/B1-Home)"},
                     cookie_jar=aiohttp.DummyCookieJar(), trust_env=False, auto_decompress=False) as http:
+                if location:
+                    try:
+                        return web.json_response(await feeds.fetch(http,body,self.token))
+                    except (AttributeError,IndexError,OverflowError):
+                        return fail(503,"Ortsdaten unvollständig.")
                 if req.path=="/snapshot":
                     return web.json_response(await snapshot(http,address(term)))
                 if nav:
@@ -552,11 +568,15 @@ class Search:
         except WEB_ERRORS:
             return fail(503,"Keine Webquelle erreichbar.")
         finally:
-            self.running = False
+            if location:
+                self.locating=False
+            else:
+                self.running=False
             await dns.close()
 
     def app(self):
         app = web.Application(middlewares=[errors],client_max_size=4096)
+        app.router.add_post("/location",self.find)
         app.router.add_post("/search",self.find)
         app.router.add_post("/report",self.find)
         app.router.add_post("/navigate",self.find)

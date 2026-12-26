@@ -1,0 +1,13 @@
+#locations {max-width:1050px;margin:auto;line-height:1.55}
+#locations #siteStatus {white-space:pre-line;padding:14px 0;color:var(--a)}
+#siteCards,.siteFields {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,235px),1fr));gap:12px}
+#locations .card {margin:0;min-width:0;overflow-wrap:anywhere}
+#locations .card p {white-space:pre-line;font-size:14px}
+#locations .siteWarning {color:#ffd096}
+#locations small,#locations label {display:block}
+#locations small {margin-top:8px}
+#locations h2 {margin-top:20px}
+#locations p {margin:8px 0}
+#locations #siteForm {border-top:1px solid var(--edge);margin-top:20px}
+#locations input[type=checkbox] {vertical-align:middle}
+#locations .row {align-items:end}

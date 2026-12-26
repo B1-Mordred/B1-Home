@@ -1064,6 +1064,7 @@ class Speakers:
                         "world":"Arbeitsplatz abgerufen",
                         "partner":"Projektwissen geprüft",
                         "inventory":"Inventaranfrage",
+                        "location":"Standortauskunft",
                         "booking":"Buchungsdialog",
                     }[ctx.intent.name],
                 )

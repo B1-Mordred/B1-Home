@@ -88,6 +88,9 @@ def authorize(ctx):
         right = "context"
     if right not in RIGHTS or right not in ctx.rights or ctx.cap < RIGHTS[right]:
         raise ValueError()
+    if intent.name == "location" and intent.value == "online":
+        if not permitted(ctx,"research") or level(ctx,"research")<3:
+            raise ValueError()
     if intent.name == "web" and intent.level == 4 and "autoWeb" not in ctx.rights:
         raise ValueError()
     return right
@@ -108,6 +111,7 @@ def reason(ctx, auto=False):
 
 
 LOCAL = {
+    "location": ("Standort", "location"),
     "files": ("Projektwissen", "files"),
     "calendar": ("Kalender", "calendar"),
     "tasks": ("Aufgaben", "tasks"),
@@ -133,7 +137,7 @@ def local(ctx):
     for right, (name, *tools) in LOCAL.items():
         if not permitted(ctx,right):
             continue
-        if ctx.source.startswith("term/") and right != "world" and not (ctx.workspace and right in READ | {"inventory", "booking"}):
+        if ctx.source.startswith("term/") and right not in {"world","location"} and not (ctx.workspace and right in READ | {"inventory", "booking"}):
             continue
         if right == "timer" and not ctx.hub.front.desk.automation:
             continue
@@ -217,7 +221,7 @@ def catalogue(ctx):
     for right,(name,*tools) in LOCAL.items():
         if not permitted(ctx,right):
             continue
-        if ctx.source.startswith("term/") and right!="world" and not (
+        if ctx.source.startswith("term/") and right not in {"world","location"} and not (
                 ctx.workspace and right in READ | {"inventory","booking","partner"}):
             continue
         if right=="ptz" and (not ctx.stream or "ptz" not in ctx.stream.flags or ctx.stream.grant.cap<4):
@@ -225,7 +229,7 @@ def catalogue(ctx):
         status=states[tools[0]]
         result.append(dict(tool=right,label=name,minimum=RIGHTS[right],requires=tools,
                            status=status,level=level(ctx,*tools),
-                           read=right in READ | {"inventory","partner","world","vacuum","nodes","scene"}))
+                           read=right in READ | {"inventory","partner","world","vacuum","nodes","scene","location"}))
     if "research" in ctx.rights:
         result.append(dict(tool="research",label="Suchdienst",minimum=3,requires=["research"],
                            level=level(ctx,"research"),status=reason(ctx) or states["research"],

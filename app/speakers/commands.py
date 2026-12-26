@@ -381,6 +381,25 @@ async def free_answer(hub, ctx, text, question, history, style):
     return response if ctx.report else (failure + " " + response)[:380].rstrip()
 
 
+def location_reply(ctx,text,shared):
+    from ..places.queries import LOCAL
+    sites=getattr(getattr(ctx.hub.front,"desk",None),"locations",None)
+    if not sites:
+        return
+    slot,kind=sites.select(ctx.project,text,ctx.source)
+    if not kind:
+        return
+    if shared or getattr(ctx,"short",False) or ctx.overlap or getattr(ctx,"booking",None):
+        raise ValueError()
+    ctx.intent=Intent("location",3,"location",kind,"local" if kind in LOCAL else "online")
+    capabilities.enforce(ctx)
+    ctx.check()
+    reply=sites.answer(ctx.project,slot,kind,text)
+    if slot=="home" and ctx.source.startswith("term/") and kind!="private":
+        reply="Am Hauptstandort · "+reply
+    return reply[:380].rstrip()
+
+
 async def dispatch(hub, ctx, text):
     stream = ctx.stream
     short = getattr(ctx, "short", False)
@@ -396,6 +415,8 @@ async def dispatch(hub, ctx, text):
     if steps:=routing.plan(text):
         return routing.speak_plan(ctx,steps)
     intent = parse(text, ctx.previous)
+    if reply:=location_reply(ctx,text,shared):
+        return reply
     if not short and not ctx.overlap:
         intent = routing.follow(text,ctx.reference) or intent
         if intent.name=="dialog" and not ctx.previous and not getattr(ctx,"booking",None) and "semantic" in ctx.rights and capabilities.level(ctx,"plan","practice")>=3:

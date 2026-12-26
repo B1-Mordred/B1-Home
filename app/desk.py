@@ -21,6 +21,7 @@ from .valetudo.geometry import SurveyError
 from .valetudo.protocol import ActionBlocked
 from .world import World
 from .life import Life
+from .places.service import Locations, Problem as LocationProblem
 import time
 
 import aiohttp
@@ -77,6 +78,7 @@ class Desk:
         self.vacuum=Vacuums(self)
         self.world=World(self)
         self.life=Life(self)
+        self.locations=Locations(self)
         from .assistance import Assistance
         self.assistance=Assistance(self)
         self.error=""
@@ -90,6 +92,7 @@ class Desk:
         self.board.erase(p)
         self.partner.erase(p)
         self.life.erase(p)
+        self.locations.erase(p)
         self.world.erase(p)
         self.vacuum.erase(p)
         self.nodes.erase(p)
@@ -119,7 +122,7 @@ class Desk:
            UNION SELECT project FROM vacuums UNION SELECT project FROM vacuum_events
            UNION SELECT project FROM node_rooms UNION SELECT project FROM node_devices
            UNION SELECT project FROM world_items UNION SELECT project FROM world_events UNION SELECT project FROM world_lessons
-           UNION SELECT project FROM life_records UNION SELECT project FROM life_events""")]
+           UNION SELECT project FROM life_records UNION SELECT project FROM life_events UNION SELECT project FROM locations""")]
 
     def count(self,p):
         return self.db.execute("SELECT COUNT(*) FROM alerts WHERE project=? AND seen=0",(p,)).fetchone()[0]
@@ -128,7 +131,7 @@ class Desk:
         if self.automation and not self.policy.stopped:
             self.plan.resume()
         await self.world.displays.start()
-        tasks=[asyncio.create_task(self.life.loop()),asyncio.create_task(self.vacuum.loop()),asyncio.create_task(self.world.loop()),asyncio.create_task(self.benchmark()),asyncio.create_task(self.observe()),asyncio.create_task(self.poll()),asyncio.create_task(self.indexer()),asyncio.create_task(self.board.loop()),asyncio.create_task(self.partner.loop()),asyncio.create_task(self.nodes.loop())]
+        tasks=[asyncio.create_task(self.locations.loop()),asyncio.create_task(self.life.loop()),asyncio.create_task(self.vacuum.loop()),asyncio.create_task(self.world.loop()),asyncio.create_task(self.benchmark()),asyncio.create_task(self.observe()),asyncio.create_task(self.poll()),asyncio.create_task(self.indexer()),asyncio.create_task(self.board.loop()),asyncio.create_task(self.partner.loop()),asyncio.create_task(self.nodes.loop())]
         try:
             yield
         finally:
@@ -379,6 +382,7 @@ class Desk:
         if p in self.plan.executing:
             self.plan.executing[p][1].cancel()
         with self.db:
+            self.locations.revoke(p)
             self.board.stop(p)
             self.partner.abort(p)
             self.world.stop(p,"Rechte geändert")
@@ -592,7 +596,7 @@ class Desk:
             payload={"level":n,"tools":limits}
             effect=("Grenzen unverändert. Arbeitszeiten und Freigaben bleiben erhalten."
                     if self.policy.unchanged(p,n,limits) else
-                    "Hintergrundaufträge werden unterbrochen. Arbeitszeiten, Warnungen und Planaktualisierung "
+                    "Hintergrundaufträge werden unterbrochen. Standortabrufe, Arbeitszeiten, Warnungen und Planaktualisierung "
                     "werden zurückgesetzt. Stimmprüfung und Freigaben erneut einrichten.")
             detail=f"Autonomie {n} · Obergrenzen {limits}\n{effect} Anmeldecode erneut eingeben."
         elif action in ("share","unshare"):
@@ -735,6 +739,8 @@ class Desk:
                 or saved[5]!=self.revision.get(p,0)):
             raise ValueError()
         _,_,_,action,a,_=saved
+        if action=="location":
+            return self.locations.commit(p,s,a,data)
         if action=="operate":
             return await self.ops.commit(p,a,data)
         if action=="initiative":
@@ -919,6 +925,8 @@ class Desk:
     async def dispatch(self,p,s,a):
         op=a["action"]
         ident=a.get("id")
+        if op=="location":
+            return await self.locations.request(p,s,a)
         if op=="assistance":
             if a["verb"]=="trial":
                 return await self.assistance.trial(p,s,a)
@@ -1120,7 +1128,7 @@ class Desk:
             return fail(422,str(error),reason="articleCode")
         except LessonEnded as error:
             return fail(422,str(error),reason="lessonEnded")
-        except (SurveyError, SuggestionError, inventory.Problem, ActionBlocked, ComparisonFailed) as error:
+        except (LocationProblem, SurveyError, SuggestionError, inventory.Problem, ActionBlocked, ComparisonFailed) as error:
             return fail(422,str(error))
         except ERRORS as error:
             if data.get("action")=="confirm" and (not pending or pending[2]<time.monotonic()):
@@ -1128,6 +1136,8 @@ class Desk:
                 demo=s.get("demo55")
                 expired=not demo or demo["end"]<=time.monotonic()
                 return fail(422,"Vorschau abgelaufen. Bitte erneut prüfen.",reason="contextExpired" if expired else None)
+            if data.get("action")=="location" or pending and pending[3]=="location":
+                return fail(422,"Standortangaben, Quellen, Anmeldecode und Freigaben prüfen.")
             if data.get("action")=="assistance" or pending and pending[3]=="assistance":
                 return fail(422,"Projektassistenz · Bitte Zuordnungen, Freigaben, Anmeldecode und Stand prüfen.")
             if data.get("action")=="inventory" or pending and pending[3]=="inventory":

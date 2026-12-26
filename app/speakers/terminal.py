@@ -58,6 +58,11 @@ async def answer(world, hub, r, person, text, check, before, *, workspace, booki
         if not workspace or before!=hub.sound.epoch:
             raise ValueError()
         return routing.speak_plan(ctx,steps,world.require),None,ctx
+    if not booking and (reply:=commands.location_reply(ctx,text,False)):
+        if before!=hub.sound.epoch:
+            raise ValueError()
+        world.require(p,3,"speakers","terminals","location")
+        return reply,None,ctx
     follow_intent = routing.follow(text, ctx.reference)
     if stock.parse(text) or dialog.count_query(text) or follow_intent:
         if not workspace or before != hub.sound.epoch:

@@ -1,0 +1,150 @@
+"use strict";
+window.locationsUI=({panel,sendAction,confirmAction,bind,options,block,busy})=>{
+  const form=$("siteForm"),field=name=>form.elements.namedItem(name);
+  const fields=["city","country","postal","zone","address","lat","lon","mode","district","road","station","nearby","target"];
+  let generation=0,slot="home",version="",timer,open=false,polling=false,updating=false,nextRead=0;
+  const active=n=>open&&generation===n&&panel.open&&panel.dataset.section==="locations";
+  const request=async(verb,data={})=>{
+    const n=generation;
+    if(!active(n))throw new DOMException("Abbruch","AbortError");
+    const result=await sendAction("location",{slot,version,verb,...data},()=>active(n));
+    if(!active(n))throw new DOMException("Abbruch","AbortError");
+    return result;
+  };
+  function mode(){
+    $("siteOnline").hidden=field("mode").value==="local";
+    $("siteAuto").hidden=field("mode").value!=="auto";
+  }
+  field("mode").onchange=mode;
+  function clear(){
+    generation++;
+    form.reset();form.hidden=true;mode();
+    $("siteCode").value="";$("siteName").value="";
+    $("siteStatus").textContent="";
+    $("siteCards").replaceChildren();
+    for(const id of ["siteEdit","siteDelete","siteCurrent"])$(id).hidden=true;
+    version="";updating=false;nextRead=0;
+  }
+  const slots=list=>{
+    options("siteSlot",[["home","Hauptstandort"],...list.filter(k=>k!=="home").map(k=>[k,"Terminal · "+k.slice(5)])]);
+    $("siteSlot").value=slot;
+  };
+  function reset(){
+    clearInterval(timer);open=false;slot="home";clear();slots([]);
+  }
+  function show(view){
+    version=view.version;
+    updating=!!view.updating;
+    nextRead=Date.now()+(updating?1500:15000);
+    slots([...new Set([...view.slots,slot])]);
+    $("siteEdit").hidden=$("siteDelete").hidden=$("siteCurrent").hidden=!version;
+    form.hidden=!!version;
+    if(!version){
+      $("siteStatus").textContent="Noch kein Standort hinterlegt.";
+      return;
+    }
+    const label=!view.active?"Freigabe prüfen":{local:"Nur lokal",manual:"Manueller Abruf",auto:"Automatisch"}[view.mode];
+    $("siteStatus").textContent=view.city+" · "+view.localTime+" ("+view.zone+") · "+label+(updating?" · Abruf läuft …":"")+"\n"+
+      view.sun+"\n"+view.position+(view.precise?" · GPS für Wetter und Luft freigegeben":"");
+    $("siteUpdate").hidden=!view.active||view.mode==="local";
+    $("sitePause").hidden=view.mode==="local";
+    $("siteUpdate").disabled=$("siteRoute").disabled=updating;
+    $("siteRoute").hidden=$("siteUpdate").hidden||!view.route;
+    const cards=$("siteCards");cards.replaceChildren();
+    for(const row of view.rows){
+      const card=block(cards,row.name,row.source);
+      if(row.stale||row.error){
+        card.append(element("p",(row.stale?"Veraltet. ":"")+row.error,"siteWarning"));
+      }
+      if(row.text!==row.error)card.append(element("p",row.text));
+      card.append(element("small",(row.at?"Stand "+row.at:"Noch kein Abruf")+(row.due?" · nächster Versuch "+row.due:"")));
+    }
+  }
+  async function load(next=slot){
+    clear();slot=next;
+    const n=generation;
+    try{show(await request("read"));}
+    catch(e){if(active(n))$("siteStatus").textContent=e.message;}
+  }
+  function enter(){
+    if(open)return;
+    open=true;load("home");
+    timer=setInterval(async()=>{
+      if(Date.now()<nextRead||document.hidden||busy()||polling||!form.hidden||!version||!active(generation))return;
+      polling=true;nextRead=Date.now()+15000;
+      try{
+        const data=await request("read");
+        if(form.hidden&&version===data.version)show(data);
+        else if(version!==data.version)await load();
+      }catch(e){if(e.name!=="AbortError"&&open)$("siteStatus").textContent=e.message;}
+      finally{polling=false;}
+    },1000);
+  }
+  $("siteSlot").onchange=()=>load($("siteSlot").value);
+  bind("siteAdd",async()=>{
+    const name=$("siteName").value.trim();
+    if(!/^[a-z][a-z0-9_-]{0,22}$/.test(name))throw Error("Terminalname mit 1 bis 23 Kleinbuchstaben, Ziffern, _ oder - eingeben. Mit einem Buchstaben beginnen.");
+    await load("term/"+name);
+  });
+  const code=()=>{
+    const secret=$("siteCode").value;
+    $("siteCode").value="";
+    if(!secret){$("siteCode").focus();throw Error("Bitte lokalen Anmeldecode eingeben.");}
+    return secret;
+  };
+  function config(){
+    if(!form.reportValidity())throw Error("Bitte Eingaben prüfen.");
+    const data=new FormData(form),out={};
+    for(const name of fields)out[name]=field(name).value.trim();
+    for(const name of ["country","road","postal"])out[name]=out[name].toUpperCase();
+    for(const name of ["lat","lon"])out[name]=out[name]===""?null:Number(out[name]);
+    if((out.lat===null)!==(out.lon===null))throw Error("Beide Koordinaten eingeben.");
+    out.feeds=data.getAll("feeds");
+    out.alerts=out.mode==="auto"?data.getAll("alerts"):[];
+    out.precise=out.mode!=="local"&&field("precise").checked;
+    if(out.precise&&(out.lat===null||!out.feeds.some(k=>["weather","air"].includes(k))))throw Error("GPS erfordert beide Koordinaten und Wetter oder Luft.");
+    if(out.alerts.some(k=>["rain","frost"].includes(k))&&!out.feeds.includes("weather"))throw Error("Für Regen und Frost auch Wetter auswählen.");
+    if(out.alerts.includes("warning")&&!out.feeds.includes("warnings"))throw Error("Bitte auch BBK-Warnungen einrichten.");
+    for(const [feed,key] of Object.entries({transit:"station",traffic:"road",warnings:"district",nearby:"nearby",route:"target"})){
+      if(out.feeds.includes(feed)&&!out[key]){field(key).focus();throw Error("Für die gewählte Quelle fehlt noch eine Angabe.");}
+    }
+    return out;
+  }
+  bind("siteEdit",async()=>{
+    const {config:c}=await request("edit",{code:code()});
+    for(const name of fields)field(name).value=c[name]??"";
+    for(const el of form.querySelectorAll("input[type=checkbox]"))
+      el.checked=el.name==="precise"?c.precise:c[el.name].includes(el.value);
+    $("siteCurrent").hidden=true;form.hidden=false;mode();field("city").focus();
+    return "Zum Speichern den Anmeldecode erneut eingeben.";
+  });
+  async function change(verb,data={}){
+    const n=generation,secret=code(),preview=await request(verb,data);
+    if(!await confirmAction(preview.preview)||!active(n)){
+      if(active(n))await sendAction("discard");
+      return "Verworfen.";
+    }
+    const result=await sendAction("confirm",{token:preview.token,code:secret},()=>active(n));
+    if(active(n))await load(verb==="delete"?"home":slot);
+    return result.text;
+  }
+  form.onsubmit=e=>e.preventDefault();
+  bind("siteSave",()=>change("save",{config:config()}));
+  bind("siteDelete",()=>change("delete"));
+  bind("siteCancel",()=>load());
+  bind("siteUpdate",async()=>{show(await request("refresh"));return "Abruf gestartet. Den Stand zeigt jede Quelle einzeln.";});
+  bind("siteRoute",async()=>{show(await request("route"));return "Fahrzeit wird geprüft.";});
+  bind("sitePause",async()=>{const r=await request("pause");await load();return r.text;});
+  bind("siteGPS",async()=>{
+    const n=generation;
+    if(!navigator.geolocation||!window.isSecureContext)throw Error("Browserposition benötigt einen sicheren Kontext. Alternativ Koordinaten eingeben.");
+    const pos=await new Promise((ok,fail)=>navigator.geolocation.getCurrentPosition(ok,
+      ()=>fail(Error("Keine Position erhalten. Koordinaten können auch manuell eingetragen werden.")),
+      {timeout:10000,maximumAge:0,enableHighAccuracy:true}));
+    if(!active(n)||form.hidden)return;
+    field("lat").value=pos.coords.latitude.toFixed(6);
+    field("lon").value=pos.coords.longitude.toFixed(6);
+    return "Position übernommen. Genauigkeit etwa "+Math.round(pos.coords.accuracy)+" m. Vor dem Speichern prüfen.";
+  });
+  return {enter,reset};
+};

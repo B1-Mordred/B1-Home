@@ -4,7 +4,7 @@ window.voiceUI=(()=>{
   const limits={guest:2,family:3,admin:4}, modes={classic:"Klassischer Sprachchat",verified:"Stimmprüfung aktiv",locked:"Sprachzugriff gesperrt"};
   let scope="",mode="classic",remembered=false,revision=0,edit=null,challenge=null,capture=null,available={},busyUI=false;
   const inputsBySlot=new Map(), editor=$("voiceEdit");
-  const permissions={inventory:"Inventar und Lagerorte lesen · Stufe 3",booking:"Inventar nach erneuter Sprachbestätigung buchen · Stufe 4",research:"Websuche · Suchbegriff verlässt B1",context:"Gespräch und Rückfragen",calendar:"Kalender",tasks:"Aufgaben",files:"Projektwissen",
+  const permissions={location:"Standort und Sonnenzeiten · für externe Daten zusätzlich Websuche · Stufe 3",inventory:"Inventar und Lagerorte lesen · Stufe 3",booking:"Inventar nach erneuter Sprachbestätigung buchen · Stufe 4",research:"Websuche · Suchbegriff verlässt B1",context:"Gespräch und Rückfragen",calendar:"Kalender",tasks:"Aufgaben",files:"Projektwissen",
     scene:"Raumauskünfte",reports:"Auftragsergebnisse vorlesen",timer:"Timer",card:"Aufgaben entwerfen",
     light:"Lichtänderungen vorschlagen",ptz:"Kamera manuell bewegen",
     initiative:"Eigeninitiative und Erklärungen",delegation:"Projektaufträge und globaler Notstopp",partner:"Persönliche Werkstatt und Navigation",duplex:"Gegensprechen im Dialog",nodes:"Raumstatus, Anwesenheit und Gerätestopp",vacuum:"Saugerstatus, Stopp und Vorschläge",world:"Arbeitsplatz und bestätigte Ablageorte"};
@@ -105,7 +105,7 @@ window.voiceUI=(()=>{
       element("small","Längerer Verlauf und Übergabe brauchen Gesprächsrechte. Lokale KI-Auswahl und Analyse benötigen Planung ab Stufe 3."));
     const checks={};
     for(const [name,title] of Object.entries(permissions)){
-      const box=advanced[name]?options:["research","context","calendar","tasks","files","inventory","scene","reports"].includes(name)?reads:actions;
+      const box=advanced[name]?options:["research","location","context","calendar","tasks","files","inventory","scene","reports"].includes(name)?reads:actions;
       checks[name]=choice(box,"permission",name,title,rights.includes(name));
     }
     reads.append(options);target.replaceChildren(reads,actions);
@@ -170,7 +170,7 @@ window.voiceUI=(()=>{
       stages.append(element("p",labels[k]+" · "+v.count+" Messungen · Median "+v.median+" ms · P95 "+v.p95+" ms"+(v.slower?" · langsamer":"")));
     }
     const tools={calendar:"Kalender",tasks:"Aufgaben",files:"Projektwissen",web:"Websuche",
-      inventory:"Inventar",booking:"Buchungen",nodes:"Raumstatus",world:"Arbeitsplatz",vacuum:"Sauger",
+      location:"Standort",inventory:"Inventar",booking:"Buchungen",nodes:"Raumstatus",world:"Arbeitsplatz",vacuum:"Sauger",
       scene:"Kamera",nav:"Werkstatt",mission:"Aufträge",why:"Erklärungen",timer:"Timer",card:"Entwürfe",
       ptz:"Kamerasteuerung",light:"Licht"};
     for(const [k,v] of Object.entries(q.tools||{})){

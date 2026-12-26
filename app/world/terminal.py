@@ -22,7 +22,7 @@ SOCKET = "/stations70/view.sock"
 
 
 def voice_access(person, workspace):
-    allowed = {"world", "research", "handoff"}
+    allowed = {"world", "research", "handoff", "location"}
     if workspace:
         allowed.update(READ | {"inventory"})
     return person.level >= 3 and not allowed.isdisjoint(person.rights)

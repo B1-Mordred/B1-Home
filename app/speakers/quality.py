@@ -51,7 +51,7 @@ class Quality:
         return CAUSES[reason]
 
     def tool(self, project, intent, outcome):
-        if not intent or intent.name not in {"calendar","tasks","files","web","inventory","booking",
+        if not intent or intent.name not in {"calendar","tasks","files","web","location","inventory","booking",
                 "nodes","world","vacuum","scene","nav","mission","why","timer","card","ptz","light"}:
             return
         if project not in self.tools and len(self.tools)>=32:
