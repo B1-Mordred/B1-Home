@@ -1,7 +1,7 @@
 """Small deterministic read path. Never send these records to an LLM or a tool."""
 from datetime import datetime, timedelta
 import re
-from . import geo
+from . import geo, outlook
 from .feeds import INTERVAL
 
 PATTERNS = {
@@ -24,7 +24,7 @@ def normalize(text):
     return " ".join(re.sub(r"[^\wäöüß]+"," ",text.lower()).split())
 
 
-def intent(text,cfg):
+def intent(text,cfg,*,allow_unset=False):
     t=normalize(text).removeprefix("hey ").removeprefix("jarvis ").removeprefix("bitte ")
     t=t.removesuffix(" bitte")
     if len(t)>130:
@@ -42,9 +42,9 @@ def intent(text,cfg):
         if kind in ("sun","weather"):
             suffix+=r"| morgen| für morgen| für heute"
         if re.fullmatch(f"(?:{pattern})(?:{suffix}){{0,3}}",t):
-            if kind in ("private","site") or cfg:
+            if kind in ("private","site") or cfg or allow_unset:
                 return kind
-    return None
+    return outlook.intent(t)
 
 
 def current(row,now):
@@ -78,6 +78,8 @@ def display(kind,data,now,tomorrow=False):
     if kind in ("center","target"):
         return data["city"]+" · "+data["zone"]
     if kind=="weather":
+        if not outlook.valid(data):
+            return "Die Wetterwerte sind widersprüchlich. Bitte die Quelle aktualisieren."
         date=(now.date()+timedelta(days=int(tomorrow))).isoformat()
         desc="" if tomorrow else (f"Um {clock(data['at'])} Uhr {condition(data['code'])}, {data['temp']:g} °C, gefühlt {data['feels']:g} °C, "
                                   f"Wind {data['wind']:g} km/h, Luftfeuchte {data['humidity']:g} %, "

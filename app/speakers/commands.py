@@ -381,12 +381,29 @@ async def free_answer(hub, ctx, text, question, history, style):
     return response if ctx.report else (failure + " " + response)[:380].rstrip()
 
 
-def location_reply(ctx,text,shared):
+async def situational_reply(ctx,text,shared):
+    from . import privacy
+    sites=getattr(getattr(ctx.hub.front,"desk",None),"locations",None)
+    if not sites:
+        return
+    if shared or getattr(ctx,"booking",None) or ctx.short or ctx.overlap:
+        return location_reply(ctx,text,shared)
+    sound=getattr(ctx.hub,"sound",None)
+    if sound is None:
+        return
+    epoch=sound.epoch
+    selection=await sites.resolve(ctx.project,text,ctx.reference,ctx)
+    if selection[1] and (privacy.shared_room(ctx) or ctx.hub.sound.epoch!=epoch or ctx.hub.sound.muted()):
+        raise ValueError()
+    return location_reply(ctx,text,shared,selection)
+
+
+def location_reply(ctx,text,shared,selection=None):
     from ..places.queries import LOCAL
     sites=getattr(getattr(ctx.hub.front,"desk",None),"locations",None)
     if not sites:
         return
-    slot,kind=sites.select(ctx.project,text,ctx.source)
+    slot,kind=selection or sites.select(ctx.project,text,ctx.source)
     if not kind:
         return
     if shared or getattr(ctx,"short",False) or ctx.overlap or getattr(ctx,"booking",None):
@@ -394,7 +411,11 @@ def location_reply(ctx,text,shared):
     ctx.intent=Intent("location",3,"location",kind,"local" if kind in LOCAL else "online")
     capabilities.enforce(ctx)
     ctx.check()
-    reply=sites.answer(ctx.project,slot,kind,text)
+    ref=getattr(ctx,"reference",None)
+    reply=sites.answer(ctx.project,slot,kind,text,ctx=ctx,ref=ref)
+    ctx.check()
+    if "context" in ctx.rights:
+        routing.remember(ctx,sites.reference(ctx.project,slot,kind,text,ref))
     if slot=="home" and ctx.source.startswith("term/") and kind!="private":
         reply="Am Hauptstandort · "+reply
     return reply[:380].rstrip()
@@ -415,7 +436,7 @@ async def dispatch(hub, ctx, text):
     if steps:=routing.plan(text):
         return routing.speak_plan(ctx,steps)
     intent = parse(text, ctx.previous)
-    if reply:=location_reply(ctx,text,shared):
+    if reply:=await situational_reply(ctx,text,shared):
         return reply
     if not short and not ctx.overlap:
         intent = routing.follow(text,ctx.reference) or intent

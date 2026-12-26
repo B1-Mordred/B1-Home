@@ -67,7 +67,7 @@ window.voiceUI=(()=>{
     fields();
   }
   function reset(){
-    first.length=0;
+    first.length=audible.length=finished.length=0;
     markers.clear();
     revision++;
     discard();
@@ -172,6 +172,12 @@ window.voiceUI=(()=>{
     for(const s of q.samples||[])stages.append(element("p",(s.short?"Kurzantworten":"Ganze Sätze")+" · Ziel ≥ "+s.target+" % · "+
       (s.total?s.passed+" von "+s.total+" erkannt ("+(100*s.passed/s.total).toFixed(1)+" %)":"noch keine Testproben")));
     if(first.length)stages.append(element("p","Erste Rückmeldung im Browser · Ziel < 2000 ms · P95 "+first.slice().sort((a,b)=>a-b)[Math.ceil(.95*first.length)-1]+" ms"));
+    for(const [name,series] of [["Aufnahmeende bis Wiedergabestart",audible],["Aufnahmeende bis Wiedergabeende",finished]]){
+      if(!series.length)continue;
+      const sorted=series.slice().sort((a,b)=>a-b);
+      const percentile=p=>sorted[Math.ceil(p*sorted.length)-1];
+      stages.append(element("p",name+" · "+series.length+" Messungen · Median "+percentile(.5)+" ms · P95 "+percentile(.95)+" ms"));
+    }
     const labels={cue:"Aktivierung bis Bestätigung · Ziel < 500 ms",status:"Status bis Text · Ziel < 1000 ms",identity:"Stimmprüfung",stt:"Texterkennung",search:"Recherche",speech:"Sprachsynthese",
       fast:"Kurzchat",deep:"Analyse",playback:"Browserstart"};
     for(const [k,v] of Object.entries(q.stages||{})){
@@ -441,7 +447,7 @@ window.voiceUI=(()=>{
     if(!r.ok)throw new Error(result.error?.message||"Sprachkanal nicht verfügbar.");
     return result;
   }
-  const first=[];
+  const first=[],audible=[],finished=[];
   const cueStarted=ticket=>call("cueStarted",{ticket}).catch(()=>{});
   async function command(raw,serial,slot="0",follow="",stamp=stampFor(slot)){
     const mark=generation;
@@ -486,7 +492,16 @@ window.voiceUI=(()=>{
       const title=({deep:"Lokale Analyse",fallback:"Kurzchat",auto:"Automatische Suche",web:"Web",follow:"Quellenrückfrage",blocked:"Quellenfreigabe"})[result.voiceRoute];
       const [,p]=bubble(false,"JARVIS · "+(title||(result.sources?"Web":"lokal")),result.fullAnswer||result.answer);
       if(result.sources)renderSources(p.parentNode,result.sources);
-      say(result.answer,serial,slot,sink,result.playTicket);
+      const currentScope=scope,epoch=revision;
+      let started=false;
+      say(result.answer,serial,slot,sink,result.playTicket,0,event=>{
+        if(scope!==currentScope||epoch!==revision||mode!=="verified"||!active)return;
+        if(event==="end"&&!started)return;
+        const series=event==="start"?audible:finished;
+        started=event==="start";
+        series.push(Math.round(performance.now()-start));
+        if(series.length>32)series.shift();
+      });
       refresh();
     }else if(!pending.size&&!outputId)$("alerts").textContent="Keine bestätigte Sprachanfrage. Bitte erneut fragen.";
   }

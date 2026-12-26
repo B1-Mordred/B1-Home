@@ -1,5 +1,7 @@
 # JARVIS 10.0 auf B1
 
+Die [Alltagsfunktionen von JARVIS 10.5](JARVIS-10.5.md) verwenden denselben Updateablauf.
+
 ## Aktualisierung
 
 JARVIS 10.0 verwendet die vorhandenen lokalen Docker-Dienste, Stimmprofile und Modelle. Der Skill-Test läuft im abgeschotteten Dienst `skill-lab` aus demselben Web-Image. Weder ein zusätzlicher GPU-Server noch eine Cloud-Anmeldung ist erforderlich. Öffentliche Recherche bleibt eine getrennte, optionale Funktion. Im Offlinebetrieb gibt es keine Live-Webtreffer.

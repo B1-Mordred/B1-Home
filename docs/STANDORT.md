@@ -51,6 +51,8 @@ Für die Onlinefunktionen benötigt B1 ausgehende Verbindungen über den bestehe
 
 ## Auskünfte und Hinweise
 
+[JARVIS 10.5](JARVIS-10.5.md) kombiniert die gespeicherten Stundenwerte mit persönlichen Rückfragen, Fahrzeiten, Terminen oder Raumwerten. Bestehende Wetterprofile erhalten die Stundenwerte beim ersten erfolgreichen Abruf nach dem Update.
+
 Beispiele im automatischen Textchat oder mit freigeschalteter Stimme sind „Kennst du deinen genauen Standort?“, „Wie wird das Wetter morgen?“, „Wann geht die Sonne unter?“, „Wie ist die Luftqualität?“, „Welche Warnungen gibt es?“, „Lokale Nachrichten“, „Nächste Abfahrten“ und „Wie lange fahre ich zum Ziel?“. Bei der Frage nach seinem Standort nennt JARVIS nur den hinterlegten Ort. Adresse und Koordinaten bleiben in der geschützten Bearbeitungsansicht. Die Standortauskunft verwendet feste Antwortformate und übergibt die abgerufenen Texte weder an Sprachmodelle noch an ausführbare Werkzeuge. Für andere Orte und ausdrückliche Websuchen gelten die normalen Suchregeln.
 
 Optional meldet JARVIS eine Tagesprognose mit mindestens 65 % Niederschlagswahrscheinlichkeit, Tiefstwerte bis 0 °C, den Sonnenuntergang innerhalb der ersten Stunde oder vorliegende Warnmeldungen. Pro Bedingung, Profil und lokalem Kalendertag gibt es höchstens einen Projekthinweis. Die Hinweise schalten keine Geräte. Amtliche Warnkanäle und den aktuellen Aushang des Verkehrsbetreibers weiterhin direkt prüfen.

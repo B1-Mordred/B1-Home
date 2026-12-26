@@ -5,7 +5,7 @@ import json
 import time
 
 from .. import research, storage
-from . import feeds, geo, queries
+from . import feeds, geo, queries, outlook
 
 UNAVAILABLE=(*research.WEB_ERRORS,AttributeError,IndexError,OverflowError)
 HINTS=dict(rain="Heute sind mindestens 65 % Niederschlagswahrscheinlichkeit vorhergesagt.",
@@ -105,6 +105,9 @@ class Updater:
                 xy=queries.coordinate(cfg,cache)
                 nearby=sorted((geo.distance(xy,(x["lat"],x["lon"])),x["text"]) for x in result["items"])
                 result=dict(items=[dict(text=f"{dist:.0f} km · {name}") for dist,name in nearby if dist<=50][:8])
+            if k=="weather" and not outlook.valid(result):
+                problem="Widersprüchliche Wetterwerte. Letzter gültiger Stand beibehalten."
+                raise ValueError()
             geo.require(queries.current(dict(kind=k,data=result,at=now),now))
             queries.display(k,result,datetime.fromtimestamp(now,geo.zone(cfg["zone"])))
             at,value=now,result

@@ -1461,6 +1461,12 @@
       <button id="siteAdd">Terminal einrichten</button>
     </div>
     <p id="siteStatus" role="status"></p>
+    <details>
+      <summary>Standort im Alltag nutzen</summary>
+      <p>Frag „Brauche ich morgen früh einen Schirm?“ und danach „Und am Nachmittag?“. Für Stundenwerte muss Wetter einmal erfolgreich aktualisiert worden sein.</p>
+      <p>„Wann muss ich morgen losfahren?“ verbindet den nächsten Termin mit der Fahrzeit zum passenden Zielort. Die Schätzung enthält zehn Minuten Puffer und keine Live-Verkehrszeiten.</p>
+      <p>Mit aktivierten Stimmvorlieben kannst du sagen „Merke dir einen Puffer von 15 Minuten“. Optionale Hinweise aktivierst du mit „Merke dir Alltagshinweise“ und beendest sie mit „Vergiss Alltagshinweise“. Es gelten die Einstellungen für Eigeninitiative und Ruhezeiten.</p>
+    </details>
     <div id="siteCurrent" hidden>
       <div class="row">
         <button id="siteUpdate">Jetzt aktualisieren</button><button id="siteRoute">Fahrzeit abrufen</button>
@@ -1639,12 +1645,12 @@
   <p id="voiceState" role="status"></p><p id="voiceNotice" role="alert"></p>
   <section id="voiceRequests"></section>
   <details id="voiceDiagnostics">
-    <summary>Dialogqualität · JARVIS 10.0</summary>
+    <summary>Dialogqualität · JARVIS 10.5</summary>
     <small>Letzte 120 Versuche im Arbeitsspeicher dieses Projekts. Zeiten von der Stimmprüfung bis zum Antworttext. Ohne Aufnahmen, Inhalte oder Namen.</small>
     <div class="capgrid" id="voiceMetrics"></div>
     <p id="voiceBreakdown"></p>
     <div id="voiceTimings"></div>
-    <small>Browserstart misst die Zeit von der Übergabe des Sprachbefehls bis zum Wiedergabestart. Die Messung kann je nach Gerät abweichen.</small>
+    <small>Die letzten 32 Messungen ab Aufnahmeende bleiben im Browser. Start und Ende beziehen sich auf die tatsächlichen Wiedergabeereignisse des Browsers. Ein Abbruch zählt nicht als Wiedergabeende.</small>
     <small>Die Mikrofone kalibrieren sich beim Sprechen. Ab drei Messungen erscheint ein Hinweis zum Pegel. Bei einem Ausfall kannst du innerhalb von drei Minuten am selben Eingang fragen „Warum hast du gerade nicht auf mich reagiert?“</small>
     <p id="voiceTests"></p>
     <p id="voiceHints" role="status"></p>

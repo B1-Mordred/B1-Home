@@ -13,7 +13,7 @@ from .world import model as world_model
 from .life import QUESTIONS as LIFE_QUESTIONS
 from .speakers.profiles import normal
 from .speakers.transcript import REPEAT
-from .speakers import capabilities, commands, dialog, recovery, routing, websearch
+from .speakers import capabilities, commands, dialog, recovery, routing, semantic, websearch
 from .cameras import hub
 from .speakers.hub import Speakers
 import time
@@ -23,6 +23,7 @@ from aiohttp import web
 from .common import CHAT, AGENT, app_for, auth, authorized, events, fail, key, send, sse_response
 from .research import target
 from . import knowledge, memory, desk, webreports, resources, model_context
+from .service_health import Health
 from .dialogue import DIRECT_REPLY, FastReply, NoFinalAnswer, Visible, conversation, direct_answer, route, spoken
 
 SID = web.RequestKey("sid", str)
@@ -90,6 +91,7 @@ class Front:
         self.db.execute("CREATE TABLE IF NOT EXISTS notes(id TEXT PRIMARY KEY, body TEXT, due INTEGER)")
         self.character = character.Character(self)
         self.cache = (0, {})
+        self.health = Health()
         self.governor=resources.Governor(self)
         self.mind = knowledge.Knowledge(self,base)
         self.desk = (desk.Desk(self,auth(key("router-plan"))) if self.mind.store and
@@ -236,17 +238,20 @@ class Front:
         return [] if catalog else False
 
     async def state(self):
-        if self.cache[0] < time.monotonic():
-            ids, agent, voice, search = await asyncio.gather(
-                self.probe(ROUTER + "/models", self.router_headers, True),
-                self.probe(HERMES + "/health", self.hermes_headers),
-                self.probe(VOICE + "/health", self.voice_headers),
-                self.probe(SEARCH + "/health", self.research_headers) if self.research_enabled
-                    else asyncio.sleep(0, result=False))
-            self.cache = time.monotonic() + 4, {
-                "fast": self.fast in ids, "quality": self.agent in ids, "hermes": agent,
-                "textAnalysis": not self.remote and self.governor.context < model_context.HERMES_MIN,
-                "search": search, "webEnabled": self.research_enabled, "voice": voice, "remote": self.remote, "chatAlias": self.fast, "agentAlias": self.agent}
+        async with self.health.lock:
+            if self.cache[0] < time.monotonic():
+                check=self.health.check
+                ids, agent, voice, search = await asyncio.gather(
+                    check(self,"router",ROUTER + "/models",self.router_headers,True),
+                    check(self,"hermes",HERMES + "/health",self.hermes_headers),
+                    check(self,"voice",VOICE + "/health",self.voice_headers),
+                    check(self,"search",SEARCH + "/health",self.research_headers))
+                self.cache = time.monotonic() + 4, {
+                    "fast": self.fast in ids, "quality": self.agent in ids, "hermes": agent,
+                    "services": dict(self.health.state),
+                    "textAnalysis": not self.remote and self.governor.context < model_context.HERMES_MIN,
+                    "search": search, "webEnabled": self.research_enabled, "voice": voice, "remote": self.remote,
+                    "chatAlias": self.fast, "agentAlias": self.agent}
         data = {**self.cache[1], "progress": progress(self.step)}
         if not self.remote and resources.gpu().get("mode") == "waiting":
             # A previously cached engine list must not advertise a blocked wake-up.
@@ -333,10 +338,21 @@ class Front:
             local = None if prompt.startswith("/") else dialog.query(normal(read_text).removeprefix("jarvis "),"")
             if typed and not prompt.startswith("/"):
                 if data.get("mode","auto")=="auto" and prompt==text:
-                    slot,kind=self.desk.locations.select(p,read_text)
-                    if kind:
-                        result=self.desk.locations.answer(p,slot,kind,read_text)
-                        return await self.desk.send_result(req,{"text":result})
+                    sites=self.desk.locations
+                    try:
+                        slot,kind=await sites.resolve(p,read_text,ref)
+                        if kind:
+                            if (self.sessions.get(req[SID]) is not session or not self.session_valid(session)
+                                    or session["project"]!=p or session["private"] or self.remote):
+                                raise ValueError()
+                            result=sites.answer(p,slot,kind,read_text,ref=ref)
+                            new=sites.reference(p,slot,kind,read_text,ref)
+                            if new and self.desk.policy.limit(p,"memory")>=2:
+                                refs=routing.update(topics,new)
+                                session["toolRef"]=(refs[0][0],p,self.desk.policy.view(p)["epoch"],refs)
+                            return await self.desk.send_result(req,{"text":result})
+                    except ValueError:
+                        return fail(403,"Standort oder Leserechte haben sich geändert.")
                 if query:=commands.relations.QUERY.fullmatch(question):
                     try:
                         rows=self.desk.assistance.read(p,query[1],inventory=True,files=True,world=True)
@@ -346,6 +362,18 @@ class Front:
                     return await self.desk.send_result(req,{"text":answer})
                 if not any((inventory,steps,local,follow)):
                     follow=routing.learned(self.desk,p,prompt)
+                    if not follow and data.get("mode","auto")=="auto" and prompt==text:
+                        try:
+                            read=await semantic.typed(self.desk,p,read_text)
+                            if (self.sessions.get(req[SID]) is not session or not self.session_valid(session)
+                                    or session["project"]!=p or session["private"] or self.remote):
+                                raise ValueError()
+                        except ValueError:
+                            return fail(403,"Projektfreigaben haben sich geändert.")
+                        if read and read[0]=="inventory":
+                            inventory=read
+                        elif read:
+                            local=read[:2]
             if follow and follow.name=="inventory":
                 inventory = ("inventory",follow.arg,follow.value)
             if steps or inventory or follow or (local and local[0] in dialog.READ and typed):
@@ -390,7 +418,7 @@ class Front:
                     return fail(422,"Lokale Anfrage und Projektfreigaben prüfen.")
                 return await self.desk.send_result(req, {"text":result, **({"sources":sources} if sources else {})})
             if topics and not dialog.SHIFT.match(prompt) and not prompt.startswith("/"):
-                kept=[(end,r) for end,r in topics if routing.topic(r) not in {"quote","choice"}]
+                kept=[(end,r) for end,r in topics if routing.topic(r) not in {"quote","choice","site"}]
                 if kept:
                     session["toolRef"]=(max(end for end,_ in kept),p,self.desk.policy.view(p)["epoch"],kept)
             if (not diagnostic and data.get("source","typed") in {"voice", "typed"}

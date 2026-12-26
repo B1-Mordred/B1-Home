@@ -128,6 +128,10 @@ def supports(question, sentence):
 def evaluate(query, report):
     # Extract short, relevant claims locally. Distinguish hosts, not assumed independence.
     keys = research.keywords(query)
+    for prefix in ("aktuelle version ","aktueller preis ","nachrichten "):
+        if query.casefold().startswith(prefix):
+            keys=research.keywords(query[len(prefix):])
+            break
     ranked = []
     partial = False
     seen = set()
@@ -167,13 +171,24 @@ def evaluate(query, report):
             seen.add(url)
             ranked.append(dict(url=url, title=title, excerpt=excerpt, claim=claim))
     if not ranked:
-        raise webreports.NoEvidence(partial)
+        raise webreports.NoEvidence(partial,report.get("refined") is True)
+    refined=report.get("refined") is True
     report = webreports.compare(query, ranked)
     comparisons.assess(report)
+    # A model cannot turn mutually exclusive releases or stale news into a current fact.
+    if query.casefold().startswith(("aktuelle version ","nachrichten ","aktueller preis ")):
+        dated=[r["freshness"] for r in report["sources"]]
+        if all(v in ("älter als 30 Tage","unplausibel") for v in dated):
+            report["uncertain"]="Ich habe nur alte oder unplausibel datierte Belege. Der aktuelle Stand ist offen."
+        elif query.casefold().startswith("aktuelle version ") and "Version" in report["conflicts"]:
+            report["uncertain"]="Die Quellen nennen unterschiedliche Versionen. Eine aktuelle Version ist so nicht eindeutig belegt."
+    report["refined"]=refined
     return report
 
 
 def spoken(report, follow=""):
+    if report.get("uncertain") and follow in ("version","recommend","cheaper","stock","saving"):
+        return report["uncertain"]
     if follow and follow not in ("sources", "more", "summary"):
         return findings.answer(report, follow)
     by_host = {}
@@ -183,6 +198,8 @@ def spoken(report, follow=""):
     hosts = ", ".join(r["host"] for r in rows[:4])
     if follow == "sources":
         return "Genutzt habe ich " + hosts + "."
+    if follow in ("","summary") and report.get("uncertain"):
+        return report["uncertain"]
     if follow in ("","summary") and report.get("technicalConflict"):
         return report["crosscheck"]+" Eine eindeutige technische Angabe kann ich daraus nicht ableiten."
     if follow in ("", "summary") and report.get("conclusion"):
@@ -356,12 +373,14 @@ async def answer(front, query, check, report=None, follow="", *, synthesis=False
         return "Der Suchdienst antwortet gerade nicht. Die Websuche bleibt freigegeben.", None
     except webreports.NoEvidence as exc:
         check()
+        if exc.refined:
+            return "Auch die gezielte Nachsuche ergab keinen passenden Beleg. Die Frage bleibt offen.",None
         return gap(query, exc.partial), None
     except research.WEB_ERRORS:
         check()
         return "Ich konnte keine passenden Webquellen auswerten.", None
     check()
-    if synthesis and not result.get("technicalConflict"):
+    if synthesis and not (result.get("technicalConflict") or result.get("uncertain")):
         try:
             await summarize(front, query, result)
         except (*research.WEB_ERRORS, AttributeError, IndexError):

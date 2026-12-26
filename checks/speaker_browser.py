@@ -1031,6 +1031,10 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(await page.locator("#feed article p").last.text_content(),full)
                 self.assertEqual(requests,expected+[first])
                 self.assertEqual(calls,expected+[first])
+                await page.evaluate('()=>document.getElementById("voiceOpen").click()')
+                await page.wait_for_function("""n=>["start","ende"].every(part=>
+                    $("voiceTimings").textContent.includes("Aufnahmeende bis Wiedergabe"+part+" · "+n+" Messungen"))""",
+                    arg=len(expected))
             finally:
                 await browser.close()
 

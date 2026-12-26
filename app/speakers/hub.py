@@ -1024,6 +1024,9 @@ class Speakers:
                     extra = rooms.hint(ctx)
                     if not extra:
                         extra = self.front.desk.initiative.hint(ctx)
+                    if not extra and len(response)<285:
+                        from ..places.assistant import hint
+                        extra=hint(ctx)
                     if extra:
                         response = response[:320].rstrip() + extra
             # Use only the final filtered reply. An abandoned model answer must

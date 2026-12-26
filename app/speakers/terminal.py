@@ -59,7 +59,7 @@ async def answer(world, hub, r, person, text, check, before, *, workspace, booki
         if not workspace or before!=hub.sound.epoch:
             raise ValueError()
         return routing.speak_plan(ctx,steps,world.require),None,ctx
-    if not booking and (reply:=commands.location_reply(ctx,text,False)):
+    if not booking and (reply:=await commands.situational_reply(ctx,text,False)):
         if before!=hub.sound.epoch:
             raise ValueError()
         world.require(p,3,"speakers","terminals","location")
@@ -129,8 +129,17 @@ async def answer(world, hub, r, person, text, check, before, *, workspace, booki
         if report and store and store.allowed(ctx):
             store.room_reports[key] = (time.monotonic() + dialog.WINDOW, ctx.ident, ctx.serial, report)
         return reply, report, ctx
-    # Only the deterministic read grammar is available on a display. No action dispatcher.
+    # Optional local classification may choose only a pre-authorized workspace read.
     read = dialog.query(phrase.removeprefix("bitte "), "")
+    if not read and workspace and not booking and semantic.enabled(ctx):
+        reads=semantic.candidates(ctx,text)
+        options=[key for key in reads if key in dialog.READ and capabilities.permitted(ctx,key)]
+        if options:
+            name=await semantic.select(ctx,text,options)
+            if before!=hub.sound.epoch or hub.sound.muted():
+                raise ValueError()
+            if name in options:
+                read=name,reads[name][0]
     if read and read[0] in dialog.READ:
         if not workspace:
             raise ValueError()

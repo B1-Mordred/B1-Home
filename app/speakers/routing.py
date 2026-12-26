@@ -38,7 +38,7 @@ def update(previous,ref):
     tail=[]
     items=int(ref[0]=="item")
     for end,r in previous:
-        if end<=now or topic(r) in {"quote","choice"}:
+        if end<=now or topic(r) in {"quote","choice","site"}:
             continue
         if r[0]=="item":
             if items>=3 or ref[0]=="item" and ref[1]==r[1]:
@@ -102,7 +102,7 @@ def retain(ctx):
     """Allow a chat interlude without renewing a prior read or keeping consent alive."""
     if not dialog.Dialogue.allowed(ctx):
         return
-    keep=[(end,r) for end,r in active(getattr(ctx,"topics",())) if topic(r) not in {"quote","choice"}]
+    keep=[(end,r) for end,r in active(getattr(ctx,"topics",())) if topic(r) not in {"quote","choice","site"}]
     if keep:
         epoch=ctx.hub.front.desk.policy.view(ctx.project)["epoch"]
         ctx.hub.dialog.references[scope(ctx)]=(max(end for end,_ in keep),epoch,keep)
@@ -169,15 +169,20 @@ def follow(text, ref):
 def plan(text):
     """Compile explicit conjunctions to at most seven deterministic local reads."""
     from .. import pixels
-    from .commands import parse
+    from ..places import queries, outlook
+    from .commands import parse, Intent
     if len(text)>500 or not text.isprintable() or text.startswith("/") or pixels.SECRET.search(text):
         return ()
     parts=re.split(r"\s+(?:und|sowie|außerdem|ausserdem) (?:dann )?(?=(?:welche|was|wie|wo|habe|haben|zeige|inventar|termine|"
-                   r"aufgaben|einkaufsliste|stückliste|meine)\b)", profiles.normal(text))
+                   r"wann|kann|brauche|regnet|wetter|aufgaben|einkaufsliste|stückliste|meine)\b)", profiles.normal(text))
     if not 2<=len(parts)<=7:
         return ()
     steps=[]
     for part in parts:
+        kind=queries.intent(part,None,allow_unset=True)
+        if kind in outlook.FORECAST|{"weather","traffic","warnings","air","transit","route","sun"}:
+            steps.append(Intent("location",3,"location",part,"local" if kind in queries.LOCAL else "online"))
+            continue
         try:
             intent=parse(part)
         except ValueError:
@@ -195,7 +200,16 @@ def combine(desk,project,steps,*,ctx=None,session=None,room_check=None):
     from ..inventory import commands as stock, Problem
     from . import capabilities
     inv=desk.inventory
+    sites={}
     for step in steps:
+        if step.name=="location":
+            loc=desk.locations
+            slot,kind=loc.select(project,step.arg,ctx.source if ctx else "home")
+            _,epoch,cfg=loc.get(project,slot)
+            if (not cfg or not kind or desk.initiative.private(project) or not loc.active(project,epoch,cfg)
+                    or step.value=="online" and (cfg["mode"]=="local" or ctx and capabilities.reason(ctx))):
+                raise Problem("Für die kombinierte Frage fehlen Standort oder Freigaben.")
+            sites[step]=(slot,kind)
         if step.name=="inventory":
             inv.ensure(project,1,session)
         else:
@@ -204,6 +218,7 @@ def combine(desk,project,steps,*,ctx=None,session=None,room_check=None):
             if ctx.short or ctx.overlap or not capabilities.permitted(ctx,step.name):
                 raise Problem("Für die kombinierte Frage fehlen persönliche Leserechte.")
             ctx.intent=step
+            capabilities.enforce(ctx)
             ctx.check()
             if room_check:
                 room_check(project,3,"speakers","terminals",step.tool)
@@ -211,7 +226,11 @@ def combine(desk,project,steps,*,ctx=None,session=None,room_check=None):
                 raise Problem("Für die Materialplanung fehlt die persönliche Werkstattfreigabe.")
     answers, refs=[],[]
     for step in steps:
-        if step.name=="inventory":
+        if step.name=="location":
+            slot,kind=sites[step]
+            answer=desk.locations.answer(project,slot,kind,step.arg,ctx=ctx)
+            ref=desk.locations.reference(project,slot,kind,step.arg)
+        elif step.name=="inventory":
             answer,ref=stock.read(inv,project,step.arg,step.value)
         else:
             answer,ref=dialog.local_read(desk,project,step),("read",step)

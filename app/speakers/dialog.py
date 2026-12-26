@@ -234,7 +234,7 @@ class Dialogue:
             from . import routing
             # Open a follow-up only for a successful, repeatable read. Booking
             # and network consent still require a separately activated full turn.
-            if not routing.readonly(ctx.intent) or routing.scope(ctx) not in self.references:
+            if (kind!="location" and not routing.readonly(ctx.intent)) or routing.scope(ctx) not in self.references:
                 return
         now = time.monotonic()
         if kind=="dialog" and edit!="new":

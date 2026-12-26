@@ -85,6 +85,10 @@ def _ambiguous(subject):
 def fresh(text, project):
     if public_lookup.names_project(text, project):
         return ""
+    if m:=re.fullmatch(r"(?:gibt es (?:etwas|was) neues|was gibts neues|was ist neu) (?:zu|über|bei) (.+?)\s*[?!.]*",text.strip(),re.I):
+        if _ambiguous(m[1]):
+            return ""
+        return websearch.automatic("Nachrichten zu "+m[1])
     # Normalize only the version question's adjective, never the product name.
     clean = text.strip().rstrip(".?!")
     if match := re.fullmatch(r"(?:was ist|welche ist|wie lautet) die (?:aktuelle|aktuellste|neueste) "

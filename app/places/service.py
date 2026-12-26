@@ -7,7 +7,7 @@ import secrets
 import time
 
 from .. import authority
-from . import feeds, geo, queries
+from . import feeds, geo, queries, outlook
 from .update import Updater
 
 SCHEMA="""
@@ -179,7 +179,53 @@ class Locations(Updater):
         _,_,cfg=self.get(p,slot)
         return slot,queries.intent(text,cfg)
 
-    def answer(self,p,slot,kind,text):
+    def reference(self,p,slot,kind,text,ref=None):
+        if kind not in outlook.GOALS|{"weather"} or kind=="briefing":
+            return
+        version,epoch,cfg=self.get(p,slot)
+        if not cfg or not self.active(p,epoch,cfg) or cfg["mode"]=="local":
+            return
+        now=datetime.now(geo.zone(cfg["zone"]))
+        t=queries.normalize(text)
+        previous=ref[4] if outlook.follow(t,ref,slot,version) else None
+        return ("site",slot,version,kind,outlook.window(t,now,previous)[0])
+
+    async def resolve(self,p,text,ref=None,ctx=None):
+        from ..speakers import semantic, capabilities, dialog
+        slot,kind=self.select(p,text,ctx.source if ctx else "home")
+        if kind:
+            return slot,kind
+        version,epoch,cfg=self.get(p,slot)
+        t=queries.normalize(text)
+        if cfg and (kind:=outlook.follow(t,ref,slot,version)):
+            return slot,kind
+        choices=outlook.candidates(t)
+        d=self.d
+        if not choices or not cfg or not self.active(p,epoch,cfg) or cfg["mode"]=="local":
+            return slot,None
+        if (d.initiative.private(p) or d.policy.limit(p,"plan")<3 or d.front.remote
+                or dialog.safe(text,500)=="Inhalt gesperrt" or not text.isprintable()):
+            return slot,None
+        if ctx and (not semantic.enabled(ctx) or not capabilities.permitted(ctx,"location")
+                    or capabilities.reason(ctx)):
+            return slot,None
+        if "departure" in choices:
+            from .assistant import permitted
+            if not permitted(d,p,ctx,"calendar"):
+                choices=tuple(k for k in choices if k!="departure")
+        if not choices:
+            return slot,None
+        if ctx:
+            choices=d.assistance.ranked(ctx,choices)
+            name=await semantic.select(ctx,text,choices)
+        else:
+            name=await semantic.choose(d.front,text,choices)
+        if (not self.valid(p,slot,version,epoch,cfg) or d.policy.limit(p,"plan")<3
+                or d.initiative.private(p)):
+            raise ValueError()
+        return slot,name if name in choices else None
+
+    def answer(self,p,slot,kind,text,*,ctx=None,ref=None):
         if kind=="private":
             return "Genaue Standortdaten kannst du nur unter Standort mit dem lokalen Anmeldecode einsehen."
         if self.d.front.remote or self.d.policy.limit(p,"location")<2:
@@ -191,7 +237,12 @@ class Locations(Updater):
             return "Für diesen Standort ist der Datenabruf deaktiviert."
         cache=self.cache(p,slot) if self.active(p,epoch,cfg) else {}
         now=datetime.now(geo.zone(cfg["zone"]))
-        body=queries.render(kind,cfg,cache,now,"morgen" in queries.normalize(text).split())
+        if kind in outlook.GOALS:
+            from . import assistant
+            previous=ref[4] if outlook.follow(queries.normalize(text),ref,slot,self.get(p,slot)[0]) else None
+            body=assistant.decision(self,p,cfg,cache,now,kind,text,ctx,previous)
+        else:
+            body=queries.render(kind,cfg,cache,now,"morgen" in queries.normalize(text).split())
         if kind=="site":
             return body
         return cfg["city"]+" · "+body

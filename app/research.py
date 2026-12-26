@@ -324,6 +324,47 @@ class References(Extract):
             pass
 
 
+def refinement(term):
+    """Fixed transformation, no input from a page, a model or another turn."""
+    for prefix,focus in FOCUS.items():
+        if term.casefold().startswith(prefix):
+            topic=re.sub(r"(?i)^(?:ein(?:e[nrm]?)?|d(?:ie|as|er|en)) ","",
+                         term[len(prefix):].strip().rstrip(".?!"))
+            if (not re.fullmatch(r"[^\W\d_][\w+-]{1,28}(?: [^\W_][\w+-]{0,28}){0,5}",topic)
+                    or focus.casefold() in topic.casefold()):
+                return ""
+            try:
+                return public_lookup.term(topic+" "+focus)
+            except ValueError:
+                return ""
+    return ""
+
+
+def enough(term,rows):
+    """Two distinct sites with distinct useful excerpts. This does not imply consensus."""
+    hosts=set()
+    excerpts=set()
+    topics=keywords(term)-{"nachrichten","aktuelle","aktueller","version","preis","heute"}
+    for_news=term.casefold().startswith("nachrichten ")
+    for row in rows:
+        value=row.get("excerpt","")
+        if not value or SUSPICIOUS.search(value) or SENSITIVE.search(value):
+            continue
+        if topics and not (topics & keywords(value)):
+            continue
+        if for_news and not re.search(r"(?i)\b(?:stand|veröffentlicht|aktualisiert|published|updated)\b",value):
+            continue
+        if FUNCTION.search(term) and not MECHANISM.search(value):
+            continue
+        if re.search(r"(?i)\b(?:kostet|preis|teuer)\b",term) and not re.search(r"(?i)\d\s*(?:eur|€)",value):
+            continue
+        if "version" in term.casefold() and not re.search(r"\d+\.\d+",value):
+            continue
+        hosts.add(urlsplit(row["url"]).hostname.removeprefix("www."))
+        excerpts.add(" ".join(value.casefold().split()))
+    return min(len(hosts),len(excerpts))>=2
+
+
 async def explore(http,term,token):
     # Only owner text plus fixed suffixes. No query can come from documents or a model.
     suffixes = ("Datenblatt Hersteller", "Preis Version release")
@@ -342,29 +383,33 @@ async def explore(http,term,token):
         suffixes = ("Preisvergleich", "Angebote inklusive Versand")
     elif re.match(r"(?i)^(?:was|wie|wann|wo|wer|warum|wofür|woraus|wodurch|erklär\w*)\b", term):
         suffixes = ("Erklärung", "Grundlagen")
-    terms = [term] + [term+" "+s for s in suffixes if len(term)+len(s)<240]
+    variants=[term]+[term+" "+s for s in suffixes if len(term)+len(s)<240]
     candidates={}
-    reached = False
-    for phrase in terms:
+    terms=[]
+    reached=False
+
+    async def find(phrase):
+        nonlocal reached
+        terms.append(phrase)
         try:
-            provider,hits=await discover(http,query(phrase),token)
-            reached = True
+            provider,hits=await discover(http,public_lookup.term(phrase),token)
+            reached=True
         except WEB_ERRORS:
-            continue
-        selected=0
+            return []
+        selected=[]
         for url,title in hits:
             try:
                 url=target(url)
                 title=visible(title,125)
                 if title and url not in candidates:
                     candidates[url]=(title,provider)
-                    selected+=1
-                if selected>=2:
+                    selected.append(url)
+                if len(selected)>=2:
                     break
             except WEB_ERRORS:
                 continue
-    if not reached:
-        raise OSError("Kein Suchanbieter erreichbar")
+        return selected
+
     sources={}
     links={}
     async def read(url,name,provider,host=None):
@@ -388,10 +433,22 @@ async def explore(http,term,token):
                         links[link]=(name,provider,urlsplit(final).hostname)
         except WEB_ERRORS:
             return
+    # Reserve the third search for missing evidence. The total budget stays
+    # at three fixed queries, six pages and two canonical same-host links.
+    for phrase in variants[:2]:
+        await find(phrase)
     await asyncio.gather(*(read(u,*a) for u,a in candidates.items()))
-    await asyncio.gather(*(read(u,*a) for u,a in list(links.items())[:2]))
-    return {"sources":list(sources.values()),"queries":terms}
-
+    refined=False
+    if len(variants)==3 and not enough(term,sources.values()):
+        focus=refinement(term)
+        refined=bool(focus)
+        more=await find(focus or variants[2])
+        await asyncio.gather(*(read(u,*candidates[u]) for u in more))
+    if not reached:
+        raise OSError("Kein Suchanbieter erreichbar")
+    refs=[(u,a) for u,a in links.items() if u not in candidates][:2]
+    await asyncio.gather(*(read(u,*a) for u,a in refs))
+    return {"sources":list(sources.values()),"queries":terms,"refined":refined}
 
 
 def address(url):

@@ -4,6 +4,9 @@ from .dialog import Dialogue
 from .profiles import normal
 
 OPTIONS = {
+    **{f"einen puffer von {n} minuten":("travelBuffer","") for n in (5,10,15,20,30,45,60)},
+    "alltagshinweise":("everydayHints",""),
+    "regenhinweise":("rainHints",""),
     "kurze antworten": ("length", "Fasse dich in einem Satz kurz."),
     "ausführliche antworten": ("length", "Erkläre die wichtigsten Schritte in drei Sätzen."),
     "beispiele": ("examples", "Gib ein konkretes Beispiel, wenn es zur Frage passt."),
@@ -33,8 +36,13 @@ def parse(phrase):
         return "undo"
     m = re.fullmatch(r"(merke dir|vergiss) (?:bitte )?(?:dass ich |ich )?(?:mag |bevorzuge |meine vorliebe für )?"
                      r"(.+?)(?: mag| bevorzuge)?", normal(phrase))
-    if m and m[2] in OPTIONS:
-        return ("save:" if m[1]=="merke dir" else "drop:") + m[2]
+    if m:
+        value=m[2]
+        if ("puffer" in value and (buffer:=re.fullmatch(r"(?:einen puffer von )?(fünf|zehn|fünfzehn|zwanzig|dreissig|fünfundvierzig|sechzig) minuten(?: zeitpuffer)?",value))):
+            numbers={"fünf":5,"zehn":10,"fünfzehn":15,"zwanzig":20,"dreissig":30,"fünfundvierzig":45,"sechzig":60}
+            value=f"einen puffer von {numbers[buffer[1]]} minuten"
+        if value in OPTIONS:
+            return ("save:" if m[1]=="merke dir" else "drop:") + value
     return ""
 
 

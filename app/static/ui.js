@@ -93,6 +93,10 @@ async function refresh(){
     $("engine").textContent=s.remote?"Externer Hub":s.gpuWaiting?"Wartet auf GPU":s.textAnalysis?"Textanalyse ohne Agent":"Qwen4 · Strata";
     const p=s.progress, label={cpu:"Basis bereit",agent:"Hermes wird eingerichtet",embeddings:"Vektormodell wird eingerichtet",voice:"Sprachmodelle",gpu:"Qwen4 wird vorbereitet",ready:"Installation abgeschlossen",error:"Einrichtung prüfen",degraded:"Teilbetrieb · ./b1 doctor"};
     $("step").textContent=label[p.stage] || "Kurzchat";
+    const services={router:"Modellrouter",voice:"Sprachdienst",hermes:"Hermes",search:"Suchdienst"};
+    const states={offline:"nicht erreichbar",retry:"Verbindung erneut geprüft, weiter offline",restored:"wieder bereit"};
+    const notices=Object.entries(s.services||{}).filter(([k,v])=>services[k]&&states[v]).map(([k,v])=>services[k]+" "+states[v]);
+    if(notices.length)$("step").textContent+=" · "+notices.join(" · ");
     $("progress").hidden=!p.total || p.done>=p.total;
     $("progress").value=p.total?p.done/p.total:0;
     $("storage").textContent=[p.free?Math.round(p.free/1e9)+" GB frei":"",p.vram?p.vram+" MiB VRAM":"",p.files?p.files+" Dateien geprüft":"",p.gpu?"GPU geprüft":"",s.fast?"Kurzchat bereit":"Kurzchat aus"].filter(Boolean).join(" · ");
@@ -160,7 +164,7 @@ function stop(){
 function interruptOutput(id){
   if(id&&id===outputId){output.pause();finishSound?.();}
 }
-function say(sentence,serial=null,slot="0",sink=$("output").value,ticket="",start=0){
+function say(sentence,serial=null,slot="0",sink=$("output").value,ticket="",start=0,measure=null){
   if(!$("speak").checked||!sentence.trim())return;
   const mark=generation;
   playback=playback.then(async()=>{
@@ -179,9 +183,13 @@ function say(sentence,serial=null,slot="0",sink=$("output").value,ticket="",star
       if(mark!==generation||request.signal.aborted)return;
       synthesis=null;
       await new Promise((resolve,reject)=>{
-        finishSound=resolve;output.onended=resolve;output.onerror=()=>reject(new Error("Audioausgabe fehlgeschlagen."));
+        finishSound=resolve;
+        output.onended=()=>{if(mark===generation)measure?.("end");resolve();};output.onerror=()=>reject(new Error("Audioausgabe fehlgeschlagen."));
         output.ontimeupdate=()=>window.consoleUI.followSpeech(sentence,start);
-        output.onplaying=()=>{if(ticket&&mark===generation)window.voiceUI?.playing(ticket);output.onplaying=null;};
+        output.onplaying=()=>{
+          if(mark===generation){measure?.("start");if(ticket)window.voiceUI?.playing(ticket);}
+          output.onplaying=null;
+        };
         output.play().catch(reject);
       });
     } finally {

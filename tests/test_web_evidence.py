@@ -127,23 +127,22 @@ class Channels(voice.base.Rig, unittest.IsolatedAsyncioTestCase):
                 chat_reply = await (await self.post("chat", prompt=question + "?")).text()
                 for reply in (voice_reply, chat_reply):
                     self.assertEqual("sammelt Licht" in reply, body == OPTICS)
-                    self.assertEqual(REQUEST in reply, body == COLOUR)
+                    self.assertNotIn(REQUEST,reply)
+                    if body==COLOUR:
+                        self.assertIn("gezielte Nachsuche",reply)
                     self.assertNotIn("Farben", reply)
                 self.assertEqual(find.await_count, 6)
                 self.assertEqual(read.await_count, 2)
         self.assertEqual(self.queries, [questions[0]] * 2 + [questions[1]] * 2)
 
-    async def test_empty_report_then_new_complete_search_only(self):
+    async def test_empty_initial_results_get_one_fixed_refinement_within_the_original_request(self):
         async def find(_, query, token):
             return "Test", [(URL, "Optik")] if query == NEXT else []
 
         with patch.object(research, "discover", AsyncMock(side_effect=find)) as lookup, \
              patch.object(research, "download", AsyncMock(return_value=(URL, OPTICS, "text/plain"))) as read:
-            self.assertIn(REQUEST, await self.talk(QUESTION + "?"))
-            self.assertEqual(self.queries, [QUESTION])
-            read.assert_not_called()
-            self.assertIn("sammelt Licht", await self.talk(REQUEST))
-            self.assertEqual(self.queries, [QUESTION, NEXT])
+            self.assertIn("sammelt Licht", await self.talk(QUESTION+"?"))
+            self.assertEqual(self.queries,[QUESTION])
             self.assertEqual([x.args[1] for x in lookup.await_args_list],
-                             [QUESTION, QUESTION + " Erklärung", QUESTION + " Grundlagen", NEXT])
+                             [QUESTION, QUESTION+" Erklärung", NEXT])
             read.assert_awaited_once()

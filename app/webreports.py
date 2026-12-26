@@ -31,7 +31,11 @@ def compare(term,sources):
         branded=any(w==label for w in keywords for label in host.split("."))
         r.update(host=host,year=year,score=match+int(branded)+int(year>=now-1),
                  origin="Namensübereinstimmung" if branded else "Zuordnung offen")
-        r["values"]={k:sorted(set(regex.findall(excerpt)))[:8] for k,regex in PATTERNS.items()}
+        # Publication dates written as DD.MM.YYYY are not release identifiers.
+        versions=re.sub(r"(?i)\b(?:stand|aktualisiert|veröffentlicht|updated|published)(?: am)?\s*[:.]?\s*"
+                        r"\d{1,2}\.\d{1,2}\.\d{4}\b","",excerpt)
+        r["values"]={k:sorted(set(regex.findall(versions if k=="Version" else excerpt)))[:8]
+                     for k,regex in PATTERNS.items()}
     sources.sort(key=lambda r:(-r["score"],r["url"]))
     lines=[f"{len(sources)} Fundstellen · {len(set(r['host'] for r in sources))} Hosts · ungeprüfte öffentliche Angaben"]
     for k in PATTERNS:
@@ -55,7 +59,8 @@ class SearchUnavailable(ValueError):
 
 class NoEvidence(ValueError):
     """A completed search without a usable answer. No remote text in diagnostics."""
-    def __init__(self, partial=False):
+    def __init__(self, partial=False, refined=False):
+        self.refined = refined
         self.partial = partial
         super().__init__("Kein passender Beleg")
 
@@ -89,9 +94,14 @@ async def report(front,term):
                 sources.append(dict(url=url,title=title,excerpt=excerpt))
         except research.WEB_ERRORS:
             continue
+    refined=data.get("refined") is True
     if not sources:
-        raise NoEvidence()
-    return compare(term,sources)
+        raise NoEvidence(refined=refined)
+    result=compare(term,sources)
+    result["refined"]=refined
+    if refined:
+        result["text"]="Gezielte Nachsuche durchgeführt. "+result["text"]
+    return result
 
 
 def monitor(db,p,data):

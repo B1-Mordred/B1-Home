@@ -76,20 +76,45 @@ def places(body,country):
 
 
 def weather(body):
-    cur=body["current"]
-    daily=body["daily"]
+    cur,daily=body["current"],body["daily"]
+    tz=zone(body["timezone"]) if body.get("timezone") else None
+
+    def instant(t):
+        if type(t) is int:
+            require(0<t<10**11)
+            return t
+        return stamp(t+body["offset"])
+
     days=[]
-    for i,day in enumerate(daily["time"][:3]):
-        days.append(dict(day=datetime.strptime(day,"%Y-%m-%d").date().isoformat(),
-                         low=num(daily["temperature_2m_min"][i],-100,75),
-                         high=num(daily["temperature_2m_max"][i],-100,75),
+    for i,day in enumerate(daily["time"][:8]):
+        date=(datetime.fromtimestamp(instant(day),tz).date() if type(day) is int and tz
+              else datetime.strptime(day,"%Y-%m-%d").date())
+        low=num(daily["temperature_2m_min"][i],-100,75)
+        high=num(daily["temperature_2m_max"][i],-100,75)
+        require(low<=high and (not days or date.isoformat()>days[-1]["day"]))
+        days.append(dict(day=date.isoformat(),low=low,high=high,
                          rain=num(daily["precipitation_probability_max"][i],0,100),
                          uv=num(daily["uv_index_max"][i],0,40)))
-    require(days and type(cur["time"]) is str)
+    require(days)
+    # Probability is for the preceding hour. Keep absolute time across DST changes.
+    hourly=body.get("hourly",{})
+    hours=[]
+    times=[instant(t) for t in hourly.get("time",[])[:200]]
+    for i,(at,end) in enumerate(zip(times,times[1:])):
+        require(end>at)
+        if end-at!=3600:
+            continue
+        values=[hourly[name][i] for name in ("temperature_2m","relative_humidity_2m","wind_speed_10m")]
+        values.append(hourly["precipitation_probability"][i+1])
+        if None in values:
+            continue
+        require(not hours or at>hours[-1]["at"])
+        hours.append(dict(at=at,temp=num(values[0],-100,75),humidity=num(values[1],0,100),
+                          wind=num(values[2],0,500),rain=num(values[3],0,100)))
     return dict(temp=num(cur["temperature_2m"],-100,75),feels=num(cur["apparent_temperature"],-140,100),
                 wind=num(cur["wind_speed_10m"],0,500),humidity=num(cur["relative_humidity_2m"],0,100),
                 rain=num(cur["precipitation"],0,1000),code=num(cur["weather_code"],0,99),
-                at=stamp(cur["time"]+body["offset"]),days=days)
+                at=instant(cur["time"]),days=days,hours=hours)
 
 
 def air(body):
@@ -181,7 +206,8 @@ async def fetch(http,data,token=""):
     elif kind in ("weather","air"):
         params=dict(latitude=data["lat"],longitude=data["lon"])
         if kind=="weather":
-            params.update(timezone="auto",forecast_days=3,
+            params.update(timezone="auto",timeformat="unixtime",forecast_days=8,
+                hourly="temperature_2m,relative_humidity_2m,wind_speed_10m,precipitation_probability",
                 current="temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,precipitation,weather_code",
                 daily="temperature_2m_min,temperature_2m_max,precipitation_probability_max,uv_index_max")
             url="https://api.open-meteo.com/v1/forecast?"+urlencode(params)
