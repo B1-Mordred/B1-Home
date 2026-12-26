@@ -1,5 +1,6 @@
 """Chromium · persistent twin, disposable evidence, simulation and approved routine."""
 
+import asyncio
 import json
 import os
 import time
@@ -572,6 +573,37 @@ class Browser(baseline.Browser):
                 self.assertFalse(errors, errors)
                 self.assertFalse(external, external)
             finally:
+                await browser.close()
+
+    async def test_first_project_response_keeps_open_dock(self):
+        """A slow initial status must neither expose early controls nor swallow the first click."""
+        async with async_playwright() as pw:
+            browser=await pw.chromium.launch(headless=True,executable_path=os.getenv("CHROMIUM"),
+                args=["--disable-dev-shm-usage","--disable-gpu","--disable-background-networking"])
+            release=asyncio.Event()
+            try:
+                page=await browser.new_page()
+                page.set_default_timeout(7000)
+                arrived=asyncio.Event()
+                async def hold(route):
+                    response=await route.fetch()
+                    arrived.set()
+                    await release.wait()
+                    await route.fulfill(response=response)
+                await page.goto(str(self.site.make_url("/")))
+                await page.route("**/api/status",hold)
+                await page.fill("#code",integration.secret("login"))
+                await page.click("#login button")
+                await asyncio.wait_for(arrived.wait(),7)
+                await page.click("#dockToggle")
+                self.assertTrue(await page.is_hidden("#dockLab"))
+                release.set()
+                await page.wait_for_selector("#work:enabled")
+                self.assertEqual(await page.get_attribute("#dockToggle","aria-expanded"),"true")
+                await page.click("#dockLab")
+                await page.wait_for_selector("#labCount strong")
+            finally:
+                release.set()
                 await browser.close()
 
     async def test_partner(self):

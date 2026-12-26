@@ -13,7 +13,12 @@
   window.pinScope=info=>{
     const next=info?.desk&&info.partner&&!info.private?info.project:"";
     $("pinText").hidden=!next;
-    if(!info||scope!==next){clear();toggle(false);}
+    if(!info||scope!==next){
+      clear();
+      // The first status can arrive after the user opened the generic menu.
+      // Keep that click, but always close on logout or leaving a loaded project.
+      if(!info||scope)toggle(false);
+    }
     scope=next;
     $("dockLab").hidden=$("dockMeasure").hidden=$("dockClear").hidden=!next;
   };
