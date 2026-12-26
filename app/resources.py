@@ -7,6 +7,8 @@ from pathlib import Path
 import re
 import time
 
+from . import model_context
+
 METER=Path("/meter/gpu.json")
 DEMAND=Path("/demand/analysis")
 BENCH="""CREATE TABLE IF NOT EXISTS benchmarks(
@@ -57,6 +59,8 @@ def sensors(prev=None):
 class Governor:
     def __init__(self,front):
         self.front=front
+        self.ceiling=model_context.configured(getattr(front, "remote", False))
+        self.context=self.ceiling
         self.data,self.prev=sensors()
         self.voice_until=0
         self.last=0
@@ -76,7 +80,8 @@ class Governor:
         voice=now<self.voice_until
         eco=bool(self.data["battery"]) and os.getenv("B1_BATTERY_SAVER","true")=="true"
         return dict(self.data,priority="Sprache" if voice else "Akku" if eco else "Last" if pressure else "Normal",
-                    fast=3700 if eco or pressure else 7000,analysis=16000 if eco or pressure else 48000)
+                    fast=3700 if eco or pressure else 7000,analysis=16000 if eco or pressure else min(48000, self.context-4096),
+                    context=self.context,constrained=bool(eco or pressure))
 
     def idle(self):
         return self.view()["priority"]=="Normal" and not any(s.get("busy") for s in self.front.sessions.values())
@@ -86,7 +91,7 @@ class Governor:
             await asyncio.sleep(.2)
 
     def config(self):
-        params=[self.front.fast,self.front.agent,self.view()["gpu"].get("total"),
+        params=[self.context,self.front.fast,self.front.agent,self.view()["gpu"].get("total"),
                 *(os.getenv(k,"") for k in ("B1_FAST_THREADS","B1_STRATA_IMAGE","B1_VRAM_RESERVE",
                   "B1_KV","B1_STRATA_ID","B1_GPU_IDLE_SECONDS","B1_BENCH_PROFILE"))]
         path=Path("/srv/config/models.json")

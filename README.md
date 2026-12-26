@@ -15,7 +15,9 @@ zeigt, wie du bei einer offenen Frage eine gezielte Nachsuche anforderst.
 
 **[JARVIS 8.0 · Gespräch und Recherche](docs/JARVIS-8.0.md)** ergänzt Rückfragen zu Suchergebnissen, lokale Quellenauswahl, längere Gespräche und die erneute Stimmprüfung beim Raumwechsel. Unter **Stimmen → Bearbeiten → Erweiterter Dialog und Recherche** werden die zusätzlichen Rechte pro Person vergeben. Die automatische Websuche ist separat gesperrt, bis sie ausdrücklich auf Stufe 4 freigegeben wird. Mit `./b1 offline` bleibt die Recherche abgeschaltet.
 
-Ein deutschsprachiger Assistent für ein einzelnes Linux-Notebook mit RTX 3060 Laptop und 64 GiB RAM. Alle KI- und Sprachdienste laufen per Docker auf dem Notebook. Ein separater Recherchedienst darf bei einem Suchauftrag öffentliche Webseiten lesen. Der Betrieb benötigt weder den P40-Server noch einen anderen KI-Dienst.
+**[Lokale Modellwahl](docs/MODELLMANAGEMENT.md)** vergleicht Textmodelle in Ruhephasen anhand von 18 synthetischen Fällen. Unter **Arbeit → System** stehen Laufzeiten, Treffer und die bevorzugten Modelle je Aufgabe. Die Analyse unterstützt 32K und 64K. Weitere Gewichte und direkte Dienste von B1 brauchen eine lokale Freigabe.
+
+Ein deutschsprachiger Assistent für ein einzelnes Linux-Notebook mit RTX 3060 Laptop und 32 GB RAM. Alle KI- und Sprachdienste laufen per Docker auf dem Notebook. Ein separater Recherchedienst darf bei einem Suchauftrag öffentliche Webseiten lesen. Der Betrieb benötigt weder den P40-Server noch einen anderen KI-Dienst.
 
 **[Stimme und Persönlichkeit](docs/SPRACHDIALOG.md#stimme-und-persönlichkeit)** liegen unter **Einstellungen**. Profile verbinden eine eigene Soul-Beschreibung mit Ton, Antwortlänge, gelegentlichem Sarkasmus und lokaler Piper-Ausgabe. Ein eigener Aktivierungstext kann „Hey Jarvis“ ersetzen. Nach einer kurzen Pause wählt JARVIS zufällig eine der [Bestätigungen des Profils](docs/SPRACHDIALOG.md#gesprochene-bestätigungen) aus.
 
@@ -91,8 +93,8 @@ Für Qwen4 fallen rund 37,3 GB Downloads plus Aufbereitung an. Für eine Erstins
 
 | Beispiel in der Weboberfläche | Verarbeitung |
 | --- | --- |
-| „Was fehlt beim Setup?“ oder `/schnell …` | LFM3-1.7B Q4_K_M unter llama.cpp auf der CPU. 8.192 Token, ein Slot, vier Threads als Ausgangspunkt |
-| „Analysiere gründlich …“ oder `/analyse …` | Hermes Agent ruft Qwen4-35B-A3B über Strata auf. Ein Slot, 65.536 Token angefordert, 1.024 MiB VRAM-Reserve, `int8`-KV, Textanalyse ohne Drafting |
+| „Was fehlt beim Setup?“ oder `/schnell …` | Lokale Kurzroute mit LFM3-1.7B Q4_K_M als Referenz. 8.192 Token, ein Slot, vier CPU-Threads als Ausgangspunkt |
+| „Analysiere gründlich …“ oder `/analyse …` | Hermes Agent ruft Qwen4-35B-A3B über Strata auf. Ein Slot, 32.768 Token als Standard, optional 65.536, 1.024 MiB VRAM-Reserve, `int8`-KV, Textanalyse ohne Drafting |
 | „Arbeit → Sehen“ | Separates Qwen3-VL-2B mit Q4_K_M und F16-Bildprojektor auf Abruf. CPU-Fallback und lokale OCR. `/bildsuche Grundplatte` durchsucht das Projekt. |
 | „Suche im Web nach Polarlichtern“, „Recherchiere …“ oder `/web …` | Getrennter Dienst sucht und liest bis zu drei öffentliche Treffer ohne Rückfrage. Er zeigt Textauszüge und verlinkte Quellen |
 | `/recherche Polarlicht` | Erweiterter Quellenvergleich mit getrenntem PDF-Leser. Über „Arbeit → Recherche“ sind auch Beobachtungen möglich. |

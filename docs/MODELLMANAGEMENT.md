@@ -1,0 +1,85 @@
+# Dynamische Modellwahl auf B1
+
+Der Docker-Stack läuft eigenständig auf B1. Für einen ersten Vergleich reichen die beiden bisherigen lokalen Modelle. Es gibt keinen automatischen Download zusätzlicher Gewichte, keinen Wechsel zur P40 und keine Suche nach Modellservern im Netzwerk. Die Freigabe einer öffentlichen Webrecherche ist davon unabhängig.
+
+## Aktualisieren und prüfen
+
+1. Bei einem vorhandenen System die [gesicherte Aktualisierung](UPDATESICHERUNG.md) verwenden. Das Web-Image enthält auch den Router. Webdienst, Router, Strata und Hermes gemeinsam auf den neuen Stand bringen. Das bereits für den CPU-Chat vorgesehene llama.cpp-Image wird auch für optionale GGUF-Dateien verwendet.
+2. In `.env` die gewünschte Kontextgröße wählen. `B1_ANALYSIS_CONTEXT=32768` gilt auch, wenn der Eintrag bisher fehlt. Für den bisherigen 64K-Betrieb vor dem Start explizit `B1_ANALYSIS_CONTEXT=65536` setzen. Das ändert die Laufzeit und lässt die Gewichte unverändert.
+3. Das bisherige lokale Startprofil aufrufen, z. B. `./b1 offline` oder `./b1 offline-terminals`. Für die lokale Variante mit Webrecherche das entsprechende Webprofil verwenden. Browser neu laden.
+4. Mit `./b1 model-status` oder **Arbeit → System → Messwerte aktualisieren** den Stand prüfen. Bei Problemen mit der ersten Sprachantwort auch die gesonderte Stimmprüfung und Transkription prüfen. Die Vergleichszeiten messen nur vollständige Textantworten.
+
+| Einstellung | Bedeutung |
+|---|---|
+| `B1_MODEL_MANAGEMENT=true` | Dynamische Wahl für zugelassene lokale Aufgaben. Mit `false` bleiben die bisherigen festen Routen einschließlich der Sicherheitsregeln aktiv. |
+| `B1_AUTO_BENCH=true` | Vergleich bei aktivem lokalem Arbeitsbereich und freigegebener Automatik. Mit `false` pausieren neue Messungen. Gültige Messungen dürfen weiter verwendet werden. |
+| `B1_BENCH_PROFILE=default` | Ein neuer Wert verwirft die bisherige Vergleichsbasis beim nächsten Start. Auch nach Änderungen an Laufzeit oder Kühlung sinnvoll. |
+| `B1_POOL_THREADS=4` | CPU-Threads für den optionalen GGUF-Dienst. |
+| `B1_ANALYSIS_CONTEXT` | 32.768 oder 65.536 für die lokale Analyseroute. Die Zahl in `config/models.json` bezeichnet das große Referenzprofil. |
+
+Die CPU-Referenz ist LFM3 mit 8.192 Token. Die Analyse-Referenz bleibt Qwen4 über den eigenen Strata-Dienst. Ein gleichnamiger LocalAI-Alias und das Qwen4-Compact-Profil des AI Hub sind separate Kandidaten. Der Router beachtet das kleinste gemeldete Fenster und den konfigurierten Höchstwert. Bei 32K stehen unter normaler Last bis zu 28.672 Byte für den geplanten Gesprächskontext bereit. Die Schranke vor der Weitergabe berücksichtigt konservativ UTF-8-Bytes, Nachrichtenzahl, Ausgabelimit und Werkzeugschemata. Sie ist eine Schätzung, kein modellgenauer Tokenizer. Bei Überschreitung wird die Anfrage vor dem Versand abgewiesen. Ein zu kleiner Zusatzkandidat wird vor dem Versand übersprungen.
+
+## Manueller Vergleich für den lokalen Codex
+
+Alle vier Dateien des [Testpakets](../tools/B1-Modellvergleich/LIESMICH.md) werden mit Git aktualisiert. Der Selbsttest `./b1 model-compare selftest` läuft offline ohne Modell. `./b1 model-compare info` zeigt den Katalog im lokalen Docker-Stack. Mit `./b1 model-compare schnell 1` und `./b1 model-compare analyse 1` lassen sich beide Referenzen separat testen. Die JSON-Berichte dienen der Auswertung und beeinflussen die automatische Auswahl nicht.
+
+## So entscheidet JARVIS
+
+Der erste Vergleich beginnt nach einer Ruhephase. Der Arbeitsbereich prüft alle 90 Sekunden, ob seit mindestens einer Minute Ruhe herrscht. Bei Notstopp, laufenden Plänen, Sprachaktivität, Last oder Akkubetrieb pausiert die Auswahl neuer Proben. Eine neue Inferenz im Vordergrund unterbricht einen laufenden Vergleich. Eine schlafende Strata-GPU bleibt für die Messung im Ruhezustand. Die Analyse-Referenz lässt sich mit einer normalen, erlaubten Analyse aktivieren. Dann wieder Ruhe abwarten.
+
+Jedes Profil erhält seriell 18 vorgegebene Textaufgaben. Dazu gehören die Rückfrage „Und drei plus vier?“ mit und ohne Verlauf, die angeforderten Seeds 42 und 19, absichtliche Wiederholung, die Bananenfrage, Stiltreue, Zahlen, Bauteile, falsche Anweisungen in Quellen und sieben simulierte Auswahlentscheidungen. Die Proben öffnen keine Mikrofone, durchsuchen keine echten Daten und rufen keine Werkzeuge auf. Die drei älteren Kurztests bleiben separat sichtbar.
+
+Für Sprache, Dialog, logische Aufgaben und strukturierte Auswahl gibt es getrennte Empfehlungen. Ein Zusatzmodell benötigt mindestens 16 Treffer, alle Treffer seiner Aufgabengruppe und keine Ausschlussfehler. Verbotene Werkzeugaufrufe, unbrauchbare Ausgaben, sichtbare interne Marker, Selbstwerbung und kritische Fehlentscheidungen schließen es aus. Die Wertung berücksichtigt Aufgabentreffer mit 65 Prozent und Gesamttreffer mit 35 Prozent, mit Abzug für die Latenz der langsameren Antworten. Ein Vorteil von mehr als einem Punkt vermeidet unnötige Wechsel. Sprache und Auswahl verlangen zusätzlich eine vorgewärmte Variante und höchstens vier Sekunden je Probe dieser Gruppe. Bei kleinen Stichproben entspricht p95 hier dem langsamsten Wert. Diese Heuristik ersetzt keine Abnahme realer Sprachdialoge.
+
+Die Berechtigungen bleiben bei JARVIS. Ein Modell darf weder Identität noch Webzugriff, Autonomiestufe oder Werkzeugrechte vergeben. Es erhält nur Nachrichten einer bereits freigegebenen Route. Die schnelle Sprachroute kann eine bereits erlaubte ausführliche Antwort übernehmen, wenn die Referenzmessungen dafür sprechen. Ein Sprachbefehl erhält dadurch keine zusätzliche Berechtigung. Explizite Hermes-Aufträge bleiben auf der Agentenroute. Stimm-, Echo-, Quellen-, Geheimnis- und Ausgabeprüfungen bleiben wirksam. Der externe Adapter nimmt an keinem Vergleich teil.
+
+Bei einem nicht erreichbaren Kandidaten kann JARVIS vor der Übergabe auf die Referenz zurückgreifen. Nach dem Absenden wiederholt der Modellmanager die Anfrage nicht. Der bisherige kontrollierte Rückfall einer werkzeugfreien Sprachanfrage bleibt bestehen. Ein Fehler führt zu fünf Minuten Pause für den betroffenen Kandidaten. Bei knappem RAM werden Zusatzmodelle ausgelassen. Große Modelle über 8 GiB warten auf einen inaktiven Strata-Dienst. Im Zustand **Wartet auf GPU** starten weder die Analyseprobe noch ein Zusatzkandidat. Der schnelle CPU-Chat bleibt verfügbar. Speicherprognosen ersetzen keine reale Lastmessung. Bei extern betriebenen lokalen Diensten deren eigenen Speicherverbrauch und Entladezeiten prüfen.
+
+## Weg A · Geprüfte Einzeldatei direkt im Docker-Stack
+
+Der Eigentümer kann bis zu acht einzelne GGUF-Dateien freigeben. Die Prüfsumme muss aus einer vertrauenswürdigen Quelle stammen. Nur lokal geprüfte Modelle einsetzen, deren Architektur der mitgelieferte llama.cpp-Build unterstützt. Keine verteilten Gewichte, fremden Konfigurationsdateien oder symbolischen Links. Beispiel mit eigenem Dateipfad und geprüftem Hash in der Shell-Variablen `SHA256`.
+
+```bash
+./b1 model-add gemma-dialog fast /absoluter/pfad/gemma.gguf "$SHA256"
+./b1 offline
+./b1 model-status
+```
+
+`fast` erlaubt die kurze Route, `analysis` die werkzeugfreie Analyse und `both` beide. Eine Datei für die Analyse muss 32K unterstützen. Der Import erstellt eine schreibgeschützte Kopie in `.local/model-pool`. Genügend freien Platz vorhalten. Bei jedem lokalen Start werden die Prüfsummen erneut kontrolliert. Der zusätzliche CPU-Dienst hat ein eigenes internes Docker-Netz, einen separaten Schlüssel, keinen Host-Port, keine Projektdateien und lädt maximal ein Zusatzmodell gleichzeitig. Der Import und die Startprüfung nutzen Python 3 auf dem Host.
+
+Zur Rücknahme `./b1 model-remove gemma-dialog` aufrufen und das lokale Startprofil erneut starten. Der Befehl verschiebt die Kopie nach `.local/model-archive`. Für sofortige Stilllegung vorher `./b1 stop` verwenden. Originaldateien bleiben erhalten.
+
+## Weg B · Bereits laufende lokale Inferenzdienste
+
+Diese freiwillige Anbindung spart eine zweite Gewichtskopie. Der Docker-Kern bleibt davon unabhängig. Der zusätzliche Vordergrundprozess `./b1 model-link` läuft mit Python 3.10 oder höher auf B1. Er nimmt ausschließlich über private Unix-Sockets Anfragen des Routers entgegen und verbindet sich fest mit `127.0.0.1`. Der Docker-Stack erhält weder Hostnetz noch Docker-Socket. Die Konfiguration muss einem **direkten, lokal rechnenden Dienst ohne Cloud-, LAN- oder Werkzeugweiterleitung** gehören. Ein lokaler Proxy allein beweist den Ort der Inferenz nicht. Der gemischte AI Hub wird anhand seiner Katalogmerkmale abgelehnt. Keine Hub-Adresse und keine öffentlichen P40-Aliase eintragen.
+
+1. `./b1 configure` legt die privaten Verzeichnisse an. Die Datei `.local/model-links/profiles.json` selbst anlegen und mit `chmod 600 .local/model-links/profiles.json` schützen.
+2. Pro Dienst die lokale Portnummer, das Profil und die Revision festlegen. Bei Ollama ist die Revision der Digest des exakten Tags aus der lokalen API. Bei direkten GGUF-Diensten ist sie die vom Betreiber geprüfte SHA-256 der eingesetzten Fassung zur Versionsbindung. Der Router prüft dort Modell-ID und Kontext. Eine Dateiprüfung hinter einem fremden Prozess ist technisch nicht möglich. Bei Änderungen die Revision aktualisieren.
+3. Bei Bedarf einen eigenen Inferenzschlüssel ohne Administrationsrechte in `.local/keys/model-PROFILNAME` mit Modus 600 hinterlegen. Die Dienstschlüssel von JARVIS werden nie an den Zielprozess weitergereicht.
+4. `./b1 model-link` in einem lokalen Terminal starten. In einem zweiten Terminal das bisherige lokale Profil erneut starten. Mit Strg+C die Verbindung beenden. Nach Änderungen beide neu starten. Zur dauerhaften Abschaltung die Konfigurationsdatei aus dem Verzeichnis nehmen und das Startprofil erneut aufrufen.
+
+Beispiel mit Platzhaltern, die vor Verwendung durch tatsächliche 64-stellige Hexwerte zu ersetzen sind. Der Port für Dory ist beispielhaft. Der genaue direkte Server muss die im Profil hinterlegte Modell-ID liefern. Gibt es nur den gemischten Hub, diese Verbindung weglassen.
+
+```json
+[
+  {"profile":"dory-balanced","port":19002,"revision":"SHA256_DER_LOKALEN_FASSUNG"},
+  {"profile":"ollama-granite32","port":11434,"revision":"OLLAMA_DIGEST"},
+  {"profile":"ollama-oss","port":11434,"revision":"OLLAMA_DIGEST","context":32768}
+]
+```
+
+| Profil | Abgrenzung |
+|---|---|
+| `dory-fast`, `dory-balanced`, `dory-deep` | Separate 32K-Profile für einen, zwei oder vier Durchläufe. Die Laufzeit muss diese Profile bereitstellen. JARVIS verändert keine Schleifenzahl. |
+| `bienenelfe`, `compact` | Bienenelfe 1.1 und Qwen4 Compact v3 mit 32K. |
+| `gemma-e4`, `gemma-12`, `qwen-small`, `localai-oss` | Direkte LocalAI-Referenzen mit maximal 4K. `chat-fast` und `chat-default` desselben kleinen Qwen werden nicht doppelt gezählt. |
+| `ollama-granite32`, `ollama-ministral` und weitere feste Profile | Feste Kontextvorgaben. Nur Port 11434, 11435 oder 11436. Pro Profil eine Instanz. |
+| `ollama-oss` und weitere Tags ohne feste Kontextvorgabe | `context` zusätzlich mit 4096, 8192, 32768 oder 65536 angeben. Der laufende Prozess muss in `/api/ps` mindestens dieses Fenster und den freigegebenen Digest melden. |
+
+Die [Profilzuordnung](../app/local_profiles.py) enthält alle zugelassenen Kennungen. Maximal acht direkte Profile zugleich konfigurieren. Profile mit gleichen Gewichten können wegen anderer Vorlagen und Laufzeitparameter unterschiedliche Ergebnisse liefern. Bild-, Audio- und Embeddingmodelle sind keine Kandidaten für Textantworten. Ihre bisherigen Dienste bleiben unverändert.
+
+## Speicherung und Abnahme
+
+`.local/model-results/ratings.json` enthält ausschließlich die Konfigurationskennung, lokale Profilnamen, Zeitpunkte, Dauern und Prüfbits abgeschlossener Durchläufe. Nach sieben Tagen, neuer Modellfreigabe oder Profiländerung wird neu gemessen. Keine Antworten, Gesprächsdaten, Audiodateien oder Zugangsdaten werden im Messspeicher abgelegt. Das Verzeichnis ist ein wegwerfbarer Cache. Lokale Gewichte, Profile, Schlüssel und Modellarchive separat verwalten.
+
+Für die Abnahme auf B1 dasselbe Gespräch jeweils nach einem Kaltstart und mit geladenem Modell führen. Auf Druck im RAM, Auslagerung, GPU-Speicher, gestoppte Antworten und die Zeit vom Ende der Sprache bis zum ersten hörbaren Wort achten. Eine nicht freigegebene Webfrage muss gesperrt bleiben, eine bestätigungspflichtige Inventarbuchung auf die Bestätigung warten. Weder Installationsstatus noch Benchmarktreffer belegen eine erfolgreiche Sprecherprüfung.

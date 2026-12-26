@@ -116,7 +116,7 @@ class Planner:
             req["response_format"]={"type":"json_object","schema":schema}
         from .web import ROUTER
         async with self.front.http.post(ROUTER+"/chat/completions",json=req,allow_redirects=False,
-               headers=self.front.router_headers if light else self.headers,
+               headers={**(self.front.router_headers if light else self.headers), "X-B1-Task":"logic"},
                timeout=45 if light else 240) as r:
             if r.status!=200:
                 raise ValueError()

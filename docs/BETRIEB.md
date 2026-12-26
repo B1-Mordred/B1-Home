@@ -31,7 +31,8 @@ prüft auch ohne Auftrag weiter.
 
 Vor jedem Laden und Wiederaufwecken prüft Strata unter der Sperre des
 Bilddiensts den aktuell nutzbaren Grafikspeicher der ersten GPU.
-Für das 64K-Profil auf B1 veranschlagt die Startsteuerung 4.608 MiB
+Die Startsteuerung verwendet auch für 32K vorsichtshalber den bisherigen
+Richtwert des 64K-Profils auf B1 von 4.608 MiB
 zuzüglich der vorhandenen Reserve aus `B1_VRAM_RESERVE`. Mit der
 Standardreserve von 1.024 MiB müssen mindestens 5.632 MiB frei sein.
 Das ist ein Richtwert für dieses Profil. Treiber und Laufzeit können den
@@ -100,6 +101,8 @@ Die [Bildverarbeitung](PHASE-13.md) nutzt den Dokumentendienst für die sichere 
 Für den optionalen [Brave-Suchanbieter](https://api-dashboard.search.brave.com/app/documentation/web-search/get-started) den Schlüssel mit einem lokalen Editor in `.local/keys/search-token` speichern. Nur eine Zeile, keine Anführungszeichen. Danach `chmod 600 .local/keys/search-token` und `./b1 web-reload` ausführen. Die leere Datei aktiviert wieder die schlüssellose Suche. Das API-Token wird nur an den festen Brave-Endpunkt gesendet. Eine Änderung von `B1_WEB_ENABLED` wird mit `./b1 start` übernommen.
 
 ## Modellzugang
+
+Die [lokale Modellverwaltung](MODELLMANAGEMENT.md) beschreibt Kontextfenster, automatische Vergleiche, Zusatzgewichte und die getrennten Dienste auf B1. Sie erfordert keinen externen Adapter.
 
 Standard ist das [B1 AI Hub Chat-Protokoll](https://github.com/B1-Mordred/localAIcentre/blob/05ae0e9161849b91e2f6357bbf144781ad6376a0/docs/api.md). Der interne Router unterstützt `GET /v1/models` und `POST /v1/chat/completions` unter `http://router:8080` mit Bearer-Authentifizierung, JSON und SSE. Er ist kein Modell-Downloadserver. Die lokale Oberfläche nutzt `chat-default` und Hermes `chat-quality`. Der Router liest die Modell-ID von Strata aus. Wenn mehrere IDs angeboten werden, muss `B1_STRATA_ID` die richtige ID auswählen. Die allgemeine Werkzeugsuche von Hermes ist deaktiviert. Der Router prüft auch die vom Modell vorgeschlagenen Aufrufe einschließlich zusammengesetzter Streaming-Fragmente. Die zwei zugelassenen Hermes-Werkzeuge heißen `mcp__b1__b1_status` und `mcp__b1__b1_help`.
 

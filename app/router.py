@@ -1,6 +1,6 @@
 """B1's chat subset. The router never calls the agent, only inference engines."""
 import asyncio
-from . import flow_schema, resources
+from . import flow_schema, resources, model_context, model_manager
 import json
 import os
 import re
@@ -14,6 +14,7 @@ from aiohttp import web
 from .common import (CHAT, AGENT, app_for, auth, authorized, events, fail, key, send,
                      serve, sse_response)
 
+FINISHED = web.ResponseKey("finished", bool)
 INTERFACE = {"b1_tools", "b1_tool_max_iterations", "runtime_policy", "reasoning"}
 SAFE_TOOL = re.compile(r"mcp__b1__b1_(?:status|help)\Z")
 
@@ -97,6 +98,7 @@ class Router:
     def __init__(self, adapter=False):
         self.adapter = adapter
         self.remote = remote_enabled(os.environ)
+        self.context = model_context.configured(self.remote)
         self.profile = os.getenv("B1_API_PROFILE", "b1-hub")
         if self.profile not in ("openai", "b1-hub"):
             raise ValueError("Unbekanntes API-Profil")
@@ -130,6 +132,8 @@ class Router:
         self.offered = set()
         self.timeout = int(os.getenv("B1_TIMEOUT", "300"))
         self.slot = asyncio.Lock()
+        token = key("model-pool") if not self.remote and os.getenv("B1_MODEL_CATALOG") else None
+        self.manager = model_manager.Manager(self, token)
 
     async def discover(self, light):
         url, token = (self.fast_url, self.fast_key) if light else (self.url, self.token)
@@ -138,7 +142,11 @@ class Router:
             if response.status != 200:
                 raise OSError("Model catalog unavailable")
             rows = (await response.json(content_type=None))["data"]
-            choices = {item["id"]: item for item in rows}
+            if not isinstance(rows, list) or not 1 <= len(rows) <= 128:
+                raise ValueError()
+            choices = {item["id"]: item for item in rows if isinstance(item, dict) and isinstance(item.get("id"),str)}
+            if len(choices) != len(rows):
+                raise ValueError()
             expected = (CHAT if light else self.remote_model if self.adapter
                         else AGENT if self.remote else os.getenv("B1_STRATA_ID", ""))
             if not expected and len(choices) == 1:
@@ -146,9 +154,8 @@ class Router:
             if expected not in choices:
                 raise OSError("Missing or ambiguous model")
             row = choices[expected]
-            cap = row.get("context_length") or row.get("max_model_len") or row.get("n_ctx")
-            if not light and cap and int(cap) < 64000:
-                raise OSError("Agent context too small")
+            cap = model_context.capacity(row, model_context.SMALL if light else self.context,
+                                         1 if light else 64000 if self.remote else model_context.LOCAL)
             return url, token, expected, cap
 
     async def available(self, light):
@@ -165,15 +172,58 @@ class Router:
         rows = []
         if not self.adapter and not self.remote and not results[1] and resources.gpu().get("mode") in ("idle","draining"):
             # Expose only the local alias. Always rediscover the actual engine on wake.
-            results[1]=(None,None,None,65536)
+            results[1]=(None,None,None,self.context)
         for light, result in zip(flags, results):
             if result:
                 row = {"id": self.alias if light else self.quality, "object": "model",
                        "owned_by": "b1-home", "created": 0}
                 if result[3]:
                     row["context_length"] = result[3]
+                if light and self.manager.enabled and authorized(request,self.clients["web"]):
+                    row["b1_prefer_fast_voice"]=self.manager.prefer_fast()
                 rows.append(row)
         return web.json_response({"object": "list", "data": rows})
+
+    async def comparison(self,request):
+        # The local UI service can advance the fixed suite by exactly one case.
+        # Neither the target nor the message can be supplied by the caller.
+        if self.remote or self.adapter or not authorized(request,self.clients["web"]):
+            return fail(403,"Lokale Modellprüfung gesperrt.")
+        if request.query_string or request.can_read_body:
+            return fail(422,"Keine Eingaben für Modellprüfungen.")
+        if request.method=="POST":
+            return web.json_response({"more":await self.manager.tick()})
+        return web.json_response(self.manager.report())
+
+    async def alternative(self,request,payload,role,light):
+        mgr=self.manager
+        if (not mgr.enabled or not mgr.candidates or role not in ("web","planner")
+                or payload.get("tools") or payload.get("tool_choice")
+                or set(payload)-{"model","messages","temperature","top_k","repeat_penalty","max_tokens",
+                                 "stream","chat_template_kwargs","response_format"}):
+            return None
+        if any(not isinstance(m,dict) or m.get("role") not in ("user","system","assistant")
+               or set(m)-{"role","content"} or not isinstance(m.get("content"),str) for m in payload["messages"]):
+            return None
+        task=request.headers.get("X-B1-Task","dialog" if light else "logic")
+        if "response_format" in payload:
+            task="selection"
+        engine="fast" if light else "analysis"
+        chosen=mgr.winner(engine,task,mgr.sample())
+        if chosen==engine or mgr.pool_busy:
+            return None
+        mgr.pool_busy=True
+        try:
+            result=await mgr.resolve(chosen)
+            if model_context.fits(payload,min(result[3],model_context.SMALL if light else self.context)):
+                return chosen,result
+        except model_manager.ERRORS:
+            mgr.pause(chosen)
+        except asyncio.CancelledError:
+            mgr.pool_busy=False
+            raise
+        mgr.pool_busy=False
+        return None
 
     async def chat(self, request):
         role = next((name for name, value in self.clients.items() if authorized(request, value)), None)
@@ -221,11 +271,18 @@ class Router:
         if not light:
             await self.slot.acquire()
         lease=None
+        selected=None
+        self.manager.enter()
         try:
-            if not light and not self.remote and not self.adapter and resources.DEMAND.parent.is_dir():
-                resources.DEMAND.touch()
-                lease=asyncio.create_task(resources.lease())
-            result = await self.available(light)
+            pick=await self.alternative(request,payload,role,light)
+            if pick:
+                selected,result=pick
+                self.manager.ready=None
+            else:
+                if not light and not self.remote and not self.adapter and resources.DEMAND.parent.is_dir():
+                    resources.DEMAND.touch()
+                    lease=asyncio.create_task(resources.lease())
+                result = await self.available(light)
             if lease and not result and resources.gpu().get("mode") in ("idle","draining","loading","waiting"):
                 deadline=time.monotonic()+min(175,self.timeout*.6)
                 while not result and time.monotonic()<deadline:
@@ -235,60 +292,87 @@ class Router:
                 if lease and resources.gpu().get("mode")=="waiting":
                     return fail(503, "Analyse wartet auf die GPU. Bitte später erneut versuchen.")
                 return fail(503, "Angefordertes Modell nicht bereit.")
-            url, token, model, _ = result
+            url, token, model, cap = result
+            if not self.remote and not model_context.fits(payload, cap):
+                return fail(413, "Kontextbudget überschritten. Bitte Anfrage kürzen.")
             last = payload["messages"][-1]
             if (role == "hermes" and last.get("role") == "tool" and last.get("tool_call_id")
                     and "stage" in str(last.get("content"))):
                 self.tool_returns += 1
-            data = translate(payload, model, self.adapter and self.profile == "b1-hub")
-            gate = ToolGate(payload)
-            async with self.http.post(url + "/chat/completions", headers=auth(token), json=data,
-                                      ssl=self.ssl, allow_redirects=False, timeout=self.timeout) as src:
-                if src.status != 200:
-                    return fail(src.status if 400 <= src.status < 600 else 502, "Inferenz abgewiesen.")
-                if not data.get("stream"):
-                    body = await src.json(content_type=None)
-                    try:
-                        gate.inspect(body)
-                        gate.validated()
-                    except (ValueError,TypeError,AttributeError):
-                        return fail(502, "Werkzeugaufruf nicht zulässig.")
-                    body["model"] = alias
-                    return web.json_response(body)
-                if src.content_type != "text/event-stream":
-                    return fail(502, "SSE fehlt.")
-                out = sse_response()
-                await out.prepare(request)
-                try:
-                    async for raw in events(src.content):
-                        if raw == b"[DONE]":
-                            for checked in gate.validated():
-                                await send(out, checked)
-                            await send(out, raw)
-                            return out
-                        packet = json.loads(raw)
-                        if "error" in packet:
-                            break
-                        packet["model"] = alias
-                        if not gate.hold(packet,len(raw)):
-                            await send(out, packet)
-                except (ValueError, TypeError, AttributeError, aiohttp.ClientError, TimeoutError):
-                    pass
-                await send(out, {"error": {"message": "Stream abgebrochen."}})
-                await send(out, b"[DONE]")
-                return out
+            # Never replay a submitted prompt. Failures quarantine just that candidate.
+            try:
+                reply=await self.forward(request,payload,alias,url,token,model,selected)
+                if selected:
+                    if reply.status==200 and reply.get(FINISHED,False):
+                        self.manager.ready=selected
+                    else:
+                        self.manager.pause(selected)
+                return reply
+            except model_manager.ERRORS:
+                if selected:
+                    self.manager.pause(selected)
+                raise
         finally:
+            self.manager.leave()
+            if selected:
+                self.manager.pool_busy=False
             if lease:
                 lease.cancel()
                 await asyncio.gather(lease,return_exceptions=True)
             if not light:
                 self.slot.release()
 
+    async def forward(self,request,payload,alias,url,token,model,selected):
+        data = translate(payload, model, self.adapter and self.profile == "b1-hub")
+        gate = ToolGate(payload)
+        async with self.manager.client(selected).post(url + "/chat/completions", headers=auth(token) if token else {}, json=data,
+                                  ssl=self.ssl, allow_redirects=False, timeout=self.timeout) as src:
+            if src.status != 200:
+                return fail(src.status if 400 <= src.status < 600 else 502, "Inferenz abgewiesen.")
+            if not data.get("stream"):
+                body = await src.json(content_type=None)
+                try:
+                    gate.inspect(body)
+                    gate.validated()
+                except (ValueError,TypeError,AttributeError):
+                    return fail(502, "Werkzeugaufruf nicht zulässig.")
+                body["model"] = alias
+                out=web.json_response(body)
+                out[FINISHED]=True
+                return out
+            if src.content_type != "text/event-stream":
+                return fail(502, "SSE fehlt.")
+            out = sse_response()
+            await out.prepare(request)
+            try:
+                async for raw in events(src.content):
+                    if raw == b"[DONE]":
+                        for checked in gate.validated():
+                            await send(out, checked)
+                        await send(out, raw)
+                        out[FINISHED]=True
+                        return out
+                    packet = json.loads(raw)
+                    if "error" in packet:
+                        break
+                    packet["model"] = alias
+                    if not gate.hold(packet,len(raw)):
+                        await send(out, packet)
+            except (ValueError, TypeError, AttributeError, aiohttp.ClientError, TimeoutError):
+                pass
+            await send(out, {"error": {"message": "Stream abgebrochen."}})
+            await send(out, b"[DONE]")
+            return out
+
     def app(self):
         app = app_for(self)
+        app.on_cleanup.append(self.manager.close)
         app.router.add_get("/v1/models", self.models)
         app.router.add_post("/v1/chat/completions", self.chat)
         app.router.add_get("/health", self.health)
+        if not self.remote and not self.adapter:
+            app.router.add_get("/internal/models", self.comparison)
+            app.router.add_post("/internal/models", self.comparison)
         return app
 
     async def health(self, request):

@@ -42,6 +42,49 @@ case "$*" in *driver_version*) echo 580.22.1;; *) echo 6144;; esac
         self.assertEqual(r.returncode==0,success,r.stderr.decode())
         return self.trace.read_text()
 
+    def test_model_comparison_kit_runs_before_install_without_docker(self):
+        kit = "tools/B1-Modellvergleich"
+        shutil.copytree(kit, self.root/kit)
+        self.assertTrue((self.root/kit/"LIESMICH.md").is_file())
+        for args, code in [(("selftest",),0), (("schnell","0"),2), (("analyse","11"),2),
+                           (("info","extra"),2), (("unbekannt",),2)]:
+            proc = subprocess.run(["./b1","model-compare",*args],cwd=self.root,env=self.env,
+                                  capture_output=True,text=True)
+            self.assertEqual(proc.returncode,code,proc.stderr)
+            if code==0:
+                self.assertIn("test_control_history",proc.stderr)
+        self.assertFalse(self.trace.exists())
+        self.assertFalse((self.root/".env").exists())
+        self.assertFalse((self.root/".local").exists())
+
+    def test_local_model_pool_is_approved_pinned_and_optional(self):
+        import hashlib
+        shutil.copyfile("deploy/model_pool.py",self.root/"deploy/model_pool.py")
+        self.invoke("install")
+        self.assertNotIn("--wait-timeout 90 candidates",self.invoke("offline"))
+        src=self.root/"synthetic.gguf"
+        src.write_bytes(b"GGUFtest")
+        sha=hashlib.sha256(src.read_bytes()).hexdigest()
+        subprocess.run(["./b1","model-add","demo","fast",str(src),sha],cwd=self.root,env=self.env,
+                       check=True,capture_output=True)
+        calls=self.invoke("offline")
+        self.assertIn("--no-build -d --wait --wait-timeout 90 candidates",calls)
+        self.assertNotIn(" pull ",calls)
+        self.assertIn("exec -T web python -m app.model_status",self.invoke("model-status"))
+        self.env["B1_MODEL_MANAGEMENT"]="false"
+        self.assertNotIn("--wait-timeout 90 candidates",self.invoke("offline"))
+        self.env["B1_MODEL_MANAGEMENT"]="true"
+        bad=next((self.root/".local/model-pool").glob("*.gguf"))
+        bad.chmod(0o600)
+        bad.write_bytes(b"GGUFchanged")
+        bad.chmod(0o400)
+        calls=self.invoke("offline",False)
+        self.assertNotIn("--wait-timeout 90 candidates",calls)
+        self.assertIn("--wait-timeout 180 fast",calls)
+        self.assertIn("stop candidates",calls)
+        self.env["B1_ANALYSIS_CONTEXT"]="4096"
+        self.assertNotIn(" up ",self.invoke("offline",False))
+
     def test_scoped_host_actions(self):
         import base64
         shutil.copyfile("deploy/host.sh",self.root/"deploy/host.sh")

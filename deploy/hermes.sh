@@ -12,9 +12,12 @@ if os.environ.get('B1_ENDPOINT_MODE') == 'remote':
     alias = 'chat-quality'
 if not re.fullmatch(r'[A-Za-z][A-Za-z0-9._+-]{0,127}', alias):
     raise SystemExit("Invalid B1 alias")
+context = "65536" if os.environ.get("B1_ENDPOINT_MODE") == "remote" else os.getenv("B1_ANALYSIS_CONTEXT","32768")
+if context not in ("32768", "65536"):
+    raise SystemExit("Invalid B1 context")
 spec = {
     "model": {"default":alias, "provider":"custom", "base_url":"http://router:8080/v1",
-              "api_key":os.environ["B1_AGENT_TOKEN"],"context_length":65536,
+              "api_key":os.environ["B1_AGENT_TOKEN"],"context_length":int(context),
               "api_mode":"chat_completions"},
     "agent":{"max_turns":6},
     "auxiliary":{"transient_retries":0},

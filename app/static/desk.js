@@ -341,6 +341,25 @@
         (g.total?" · "+g.used+" / "+g.total+" MiB · "+g.busy+" %":""),
       "Akku · "+(l.battery==null?"keine Daten":l.battery?"Entladung":"Netzbetrieb"),
       "Verlaufsbudget · "+l.fast+" / "+l.analysis+" Byte","Konfiguration · "+s.config].join("\n");
+    const manager=s.modelManagement;
+    if(manager?.enabled){
+      const tasks={voice:"Sprache",dialog:"Dialog",logic:"Planung",selection:"Auswahl"};
+      const engines={fast:"Kurzchat",analysis:"Analyse",both:"Beide"};
+      block($("benches"),"Lokale Modellwahl · "+manager.context+" Token",
+        [manager.automatic && s.automation ? "Automatischer Vergleich im Leerlauf" : "Automatik pausiert",
+          manager.preferFast?"Kurze Sprachroute nach Vergleich bevorzugt":"",
+          manager.invalid?"Zusatzmodelle gesperrt. Prüfsumme prüfen.":"",
+          manager.stored?"":"Messungen nur im Arbeitsspeicher"].filter(Boolean).join(" · "));
+      for(const [engine,list] of Object.entries(manager.choices)){
+        block($("benches"),engines[engine],Object.entries(list).map(([k,v])=>tasks[k]+" · "+v).join(" / "));
+      }
+      for(const m of manager.models){
+        block($("benches"),m.name+" · "+m.origin+" · "+m.context+" Token · "+engines[m.scope]+" · "+m.done+"/"+m.total+" geprüft",
+          [m.passed+" Treffer",m.hard?m.hard+" Ausschlussfehler":"",
+           m.median==null?"":"Median "+m.median+" ms · p95 "+m.p95+" ms",
+           m.paused?"Fehlerpause":m.fits?"":"Ressourcen fehlen",m.at?time(m.at):""].filter(Boolean).join(" · "));
+      }
+    }
     for(const b of s.benchmarks){
       const samples=JSON.parse(b.observed);
       block($("benches"),b.engine+" · "+b.correct+"/"+b.total+" · "+b.ms+" ms",

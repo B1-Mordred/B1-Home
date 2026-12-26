@@ -293,6 +293,18 @@ class Integration(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(self.model.slot.locked())
             self.assertFalse(self.up.requests)
 
+    async def test_analysis_32k_is_real_and_bounded(self):
+        self.up.ctx=32768
+        catalog=await (await self.agent.get("/v1/models")).json()
+        self.assertEqual({i["id"]:i["context_length"] for i in catalog["data"]}["chat-quality"],32768)
+        payload={"model":"chat-quality","messages":[{"role":"user","content":"Vergleiche A und B"}]}
+        self.assertEqual((await self.agent.post("/v1/chat/completions",json=payload)).status,200)
+        payload["messages"][0]["content"]="ä"*17000
+        self.assertEqual((await self.agent.post("/v1/chat/completions",json=payload)).status,413)
+        self.assertEqual(len(self.up.requests),1)
+        self.up.ctx=32767
+        self.assertEqual((await self.agent.post("/v1/chat/completions",json=payload)).status,503)
+
     async def test_router_tool_contract_and_limits(self):
         payload={"model":"chat-quality","messages":[{"role":"user","content":"status"}],
                  "tools":[{"type":"function","function":{"name":n}} for n in ("mcp__b1__b1_status","terminal")]}

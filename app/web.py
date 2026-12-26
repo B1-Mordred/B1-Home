@@ -218,7 +218,18 @@ class Front:
         try:
             async with self.http.get(url, headers=headers, allow_redirects=False, timeout=6) as r:
                 if r.status == 200:
-                    return [i["id"] for i in (await r.json())["data"]] if catalog else True
+                    if not catalog:
+                        return True
+                    rows = (await r.json())["data"]
+                    if not isinstance(rows,list) or not all(isinstance(item,dict) for item in rows):
+                        return []
+                    for item in rows:
+                        if item.get("id")==self.fast:
+                            self.governor.prefer_fast_voice=item.get("b1_prefer_fast_voice") is True
+                        cap = item.get("context_length")
+                        if item.get("id") == self.agent and type(cap) is int and cap >= 32768:
+                            self.governor.context = min(cap, self.governor.ceiling)
+                    return [i["id"] for i in rows]
         except (aiohttp.ClientError, TimeoutError, ValueError, KeyError, TypeError):
             pass
         return [] if catalog else False
@@ -602,7 +613,7 @@ class Front:
             intro = self.character.introduction() if use_character else "Du bist JARVIS, der lokale Assistent in B1-Home."
             system = (intro + " " + HELP + " B1 prüft Quellen und Rechte separat. Unsicherheiten kenntlich machen. "
                       "Status (unbekannte Werte offen lassen) " + json.dumps(state))
-            url, headers = ROUTER, self.router_headers
+            url, headers = ROUTER, {**self.router_headers, "X-B1-Task":"voice" if source=="voice" else "dialog"}
             data = {"model": self.fast, "temperature": 0.1, "top_k": 50, "repeat_penalty": 1.1,
                     "max_tokens": 360, "chat_template_kwargs": {"enable_thinking": False}}
         else:

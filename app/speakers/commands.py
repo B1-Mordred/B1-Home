@@ -171,11 +171,11 @@ async def detailed(front, ctx, text):
                     re.search(r"(?i)\b(?:vor-? und nachteile|schritt für schritt|begründe|ausführlich)\b", text))):
         return False
     load = front.governor.view()
-    if (load["analysis"] < 48000 or load["gpu"].get("mode") in {"loading","draining","idle","stopped"}
+    if (load.get("constrained", load["analysis"] <= 16000) or load["gpu"].get("mode") in {"loading","draining","idle","stopped"}
             or ctx.hub.quality.slow(ctx.project, "deep")):
         return False
     try:
-        return bool((await front.state()).get("quality"))
+        return bool((await front.state()).get("quality")) and not getattr(front.governor,"prefer_fast_voice",False)
     except (OSError, aiohttp.ClientError, TimeoutError):
         return False
 
@@ -227,7 +227,7 @@ async def conversation(front, text, history=(), style="", *, ctx=None, question=
             messages=[payload["messages"][0], {"role":"user","content":question}])
         started = time.monotonic()
         try:
-            async with front.http.post(ROUTER+"/chat/completions", headers=front.desk.plan.headers,
+            async with front.http.post(ROUTER+"/chat/completions", headers={**front.desk.plan.headers,"X-B1-Task":"voice"},
                                        json=large, timeout=18, allow_redirects=False) as res:
                 if res.status == 200:
                     data = json.loads(await res.read())
@@ -244,7 +244,7 @@ async def conversation(front, text, history=(), style="", *, ctx=None, question=
             ctx.route = "fallback"
     if data is None:
         started = time.monotonic()
-        async with front.http.post(ROUTER + "/chat/completions", headers=front.router_headers,
+        async with front.http.post(ROUTER + "/chat/completions", headers={**front.router_headers,"X-B1-Task":"voice"},
                                    json=payload, timeout=45, allow_redirects=False) as res:
             if res.status in {429, 503, 504}:
                 raise TimeoutError()

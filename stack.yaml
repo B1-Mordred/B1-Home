@@ -35,6 +35,7 @@ x-routing: &routing
   B1_CHAT_MODEL: "${B1_CHAT_MODEL:-chat-default}"
   B1_AGENT_MODEL: "${B1_AGENT_MODEL:-chat-quality}"
   B1_TIMEOUT: "${B1_TIMEOUT:-300}"
+  B1_ANALYSIS_CONTEXT: "${B1_ANALYSIS_CONTEXT:-32768}"
 
 services:
   entry:
@@ -328,12 +329,26 @@ services:
     environment:
       <<: *routing
       B1_STRATA_ID: "${B1_STRATA_ID:-}"
+      B1_MODEL_CATALOG: "${B1_MODEL_CATALOG:-}"
+      B1_LOCAL_PROFILES: "${B1_LOCAL_PROFILES:-}"
+      B1_MODEL_MANAGEMENT: "${B1_MODEL_MANAGEMENT:-true}"
+      B1_AUTO_BENCH: "${B1_AUTO_BENCH:-true}"
+      B1_BENCH_PROFILE: "${B1_BENCH_PROFILE:-default}"
+      B1_STRATA_IMAGE: "${B1_STRATA_IMAGE:-}"
+      B1_VRAM_RESERVE: "${B1_VRAM_RESERVE:-1024}"
+      B1_KV: "${B1_KV:-int8}"
+      B1_FAST_THREADS: "${B1_FAST_THREADS:-4}"
+      B1_POOL_THREADS: "${B1_POOL_THREADS:-4}"
     group_add: ["65532"]
-    networks: [private, core, brain, agents]
+    networks: [private, core, brain, agents, comparison]
     volumes:
       - ./.local/demand:/demand
       - ./.local/meter:/meter:ro
       - credentials:/cpu:ro
+      - ./.local/model-meta:/model-meta:ro
+      - ./.local/model-links:/model-links:ro
+      - ./.local/model-results:/model-results
+      - ./.local/keys/model-pool:/run/b1/model-pool:ro
       - ./.local/keys/router-ui:/run/b1/router-ui:ro
       - ./.local/keys/router-agent:/run/b1/router-agent:ro
       - ./.local/keys/router-plan:/run/b1/router-plan:ro
@@ -342,6 +357,33 @@ services:
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health',timeout=2)"]
       interval: 10s
+      timeout: 4s
+      retries: 5
+
+  # No host ports, project data, GPU access or outbound network. Start only after approval.
+  candidates:
+    <<: *runtime
+    profiles: [comparison]
+    image: ghcr.io/ggml-org/llama.cpp:server-b13681@sha256:51eedc876589a6ac3f0d99b62aa37a538250801c3045e9fdf344cd3c3bdd63fe
+    networks: [comparison]
+    mem_limit: 26g
+    memswap_limit: 26g
+    pids_limit: 160
+    environment:
+      HF_HUB_OFFLINE: "1"
+      LLAMA_CACHE: /tmp/cache
+      B1_MODEL_CATALOG: "${B1_MODEL_CATALOG:-}"
+    volumes:
+      - ./.local/model-pool:/models:ro
+      - ./.local/keys/model-pool:/run/b1/model-pool:ro
+    command: ["--models-dir", "/models", "--models-max", "1",
+              "--host", "0.0.0.0", "--port", "8080", "--api-key-file", "/run/b1/model-pool",
+              "--no-webui", "--no-warmup", "--jinja", "--reasoning", "off",
+              "--ctx-size", "32768", "--parallel", "1", "--gpu-layers", "0",
+              "--threads", "${B1_POOL_THREADS:-4}", "--log-disable"]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
+      interval: 8s
       timeout: 4s
       retries: 5
 
@@ -397,7 +439,7 @@ services:
       FAMILY: qwen4-35b-a3b
       MODEL: GSQ-RCO-IQ3_XXS
       MODEL_PATH: /models
-      CONTEXT: "65536"
+      CONTEXT: "${B1_ANALYSIS_CONTEXT:-32768}"
       PARALLEL: "1"
       VISION: "off"
       LOOP: "off"
@@ -502,4 +544,5 @@ networks:
   core: {internal: true}
   agents: {internal: true}
   brain: {internal: true}
+  comparison: {internal: true}
   speech: {internal: true}

@@ -1,0 +1,402 @@
+"""Role-preserving local model comparison. No public backend selector or agent access."""
+import asyncio
+from dataclasses import dataclass
+import hashlib
+import json
+import math
+import os
+from pathlib import Path
+import re
+import statistics
+import time
+
+import aiohttp
+
+from . import local_profiles, model_context, model_trials, resources
+from .common import auth
+
+CATALOG = Path("/model-meta/approved.json")
+LINKS = Path("/model-links")
+CACHE = Path("/model-results")
+POOL = "http://candidates:8080/v1"
+TRIALS = model_trials.CASES
+REFERENCE = ("fast","analysis")
+ERRORS = (aiohttp.ClientError, OSError, TimeoutError, ValueError, TypeError, KeyError,
+          AttributeError, IndexError, RecursionError, OverflowError)
+
+
+@dataclass(frozen=True)
+class Candidate:
+    name: str
+    scope: str
+    sha: str
+    size: int
+
+    @property
+    def stem(self):
+        return f"{self.scope}-{self.name}-{self.sha}"
+
+    @property
+    def mib(self):
+        return math.ceil(self.size / (1<<20))
+
+
+def approved(stamp):
+    if not stamp:
+        return {}
+    if not re.fullmatch("[a-f0-9]{64}", stamp) or CATALOG.stat().st_size>8192:
+        raise ValueError()
+    raw = CATALOG.read_bytes()
+    if hashlib.sha256(raw).hexdigest()!=stamp:
+        raise ValueError()
+    data = json.loads(raw)
+    if not isinstance(data,dict) or len(data)>8:
+        raise ValueError()
+    result = {}
+    for name,row in data.items():
+        item = Candidate(name, **row)
+        if (not re.fullmatch("[a-z][a-z0-9-]{0,30}",name) or name in (*REFERENCE,"both")
+                or item.scope not in (*REFERENCE,"both") or not re.fullmatch("[a-f0-9]{64}",item.sha)
+                or type(item.size) is not int or not 4 < item.size < 1<<38):
+            raise ValueError()
+        result[name] = item
+    return result
+
+
+def percentile(values, p):
+    return sorted(values)[math.ceil(p*len(values))-1]
+
+
+def grade(rows, task):
+    # First request includes loading. Voice and short classifications penalize slow outliers.
+    subset = [row for case,row in zip(TRIALS,rows) if case.task==task]
+    overall = sum(r[0] for r in rows)/len(rows)
+    specific = sum(r[0] for r in subset)/len(subset)
+    tail = percentile([r[2] for r in subset], .95)
+    penalty = min(25, tail / (250 if task in ("voice","selection") else 1200))
+    return round(65*specific + 35*overall - penalty, 2)
+
+
+class Manager:
+    def __init__(self, router, pool_secret=None):
+        self.router = router
+        self.enabled = (not router.remote and not router.adapter
+                        and os.getenv("B1_MODEL_MANAGEMENT","true")=="true")
+        self.auto = self.enabled and os.getenv("B1_AUTO_BENCH","true")=="true"
+        self.secret = pool_secret
+        reserve=os.getenv("B1_VRAM_RESERVE","1024")
+        self.vram_reserve=max(1024,int(reserve)) if re.fullmatch(r"[0-9]{1,6}",reserve) else 1024
+        self.url = POOL
+        self.candidates = {}
+        self.invalid = False
+        self.job = None
+        self.active = 0
+        self.pool_busy = False
+        self.blocked = {}
+        self.bench_after = 0
+        self.prev = resources.sensors()[1]
+        stamp = os.getenv("B1_MODEL_CATALOG","")
+        if self.enabled and stamp:
+            try:
+                self.candidates = approved(stamp)
+                if self.candidates and not self.secret:
+                    raise ValueError()
+            except ERRORS:
+                self.invalid = True
+                self.candidates = {}
+        self.links={}
+        self.clients={}
+        self.link_hash=os.getenv("B1_LOCAL_PROFILES","")
+        if self.enabled and self.link_hash:
+            try:
+                path=LINKS/"profiles.json"
+                if path.is_symlink() or path.stat().st_size>8192:
+                    raise ValueError()
+                raw=path.read_bytes()
+                if hashlib.sha256(raw).hexdigest()!=self.link_hash:
+                    raise ValueError()
+                linked=local_profiles.profiles(raw)
+                if self.candidates.keys() & linked.keys():
+                    raise ValueError()
+                self.links=linked
+                self.candidates.update(linked)
+            except ERRORS:
+                self.invalid=True
+        self.rows = {k:[] for k in (*REFERENCE,*self.candidates)}
+        self.created = {}
+        self.ready = None
+        self.last_warm = 0
+        self.saved = True
+        config = [stamp,self.link_hash,router.context,repr(TRIALS),model_trials.SYSTEM,model_trials.SELECT,
+                  *(os.getenv(k,"") for k in ("B1_BENCH_PROFILE","B1_FAST_THREADS","B1_STRATA_ID",
+                    "B1_STRATA_IMAGE","B1_VRAM_RESERVE","B1_KV","B1_POOL_THREADS"))]
+        manifest = Path("/srv/config/models.json")
+        if manifest.is_file():
+            config.append(manifest.read_text())
+        # Version the scoring logic and the allowlist as well as model files and aliases.
+        config.append("b1-local-models-v1")
+        config.extend(repr(item) for item in self.links.values())
+        self.signature = hashlib.sha256(json.dumps(config).encode()).hexdigest()
+        if self.enabled:
+            self.restore()
+
+    async def close(self,_):
+        for client in self.clients.values():
+            await client.close()
+
+    def client(self,name):
+        if name not in self.links:
+            return self.router.http
+        if name not in self.clients:
+            path=LINKS/(name+"-"+self.link_hash[:12]+".sock")
+            self.clients[name]=aiohttp.ClientSession(connector=aiohttp.UnixConnector(path=str(path)),
+                                                      trust_env=False,cookie_jar=aiohttp.DummyCookieJar())
+        return self.clients[name]
+
+    def restore(self):
+        path = CACHE/"ratings.json"
+        if not path.is_file():
+            return
+        try:
+            if path.stat().st_size > 32768 or path.is_symlink():
+                raise ValueError()
+            data = json.loads(path.read_bytes())
+            if data["config"] != self.signature:
+                return
+            for name in self.rows:
+                if name not in data["ratings"]:
+                    continue
+                at, rows = data["ratings"][name]
+                if (type(at) is not int or not 0 <= time.time()-at < 7*86400
+                        or not isinstance(rows,list) or len(rows)!=len(TRIALS)
+                        or not all(isinstance(r,list) and len(r)==3 and type(r[0]) is bool
+                                   and type(r[1]) is bool and type(r[2]) is int and 0<=r[2]<=60000 for r in rows)):
+                    continue
+                self.rows[name],self.created[name] = rows,at
+        except ERRORS:
+            self.saved = False
+
+    def save(self):
+        if not CACHE.is_dir():
+            self.saved=False
+            return
+        dest = CACHE/"ratings.json"
+        tmp = CACHE/"ratings.tmp"
+        # Fixed filename, private mount, no model responses or identifiers from upstream.
+        try:
+            payload = {n:[self.created[n],self.rows[n]] for n in self.created}
+            with os.fdopen(os.open(tmp,os.O_WRONLY|os.O_CREAT|os.O_TRUNC|os.O_NOFOLLOW,0o600),"w") as f:
+                json.dump({"config":self.signature, "ratings":payload},f)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(tmp,dest)
+            self.saved=True
+        except OSError:
+            self.saved=False
+
+    def sample(self):
+        sample,self.prev=resources.sensors(self.prev)
+        return sample
+
+    def permits(self, name, load, trial=False):
+        if self.blocked.get(name,0)>time.monotonic() or load.get("battery"):
+            return False
+        free=load.get("free")
+        gpu=load.get("gpu",{})
+        if free is None or free < 4096 or (load.get("cpu") or 0) > (75 if trial else 90):
+            return False
+        if name=="fast":
+            return True
+        if gpu.get("busy",0)>94 or gpu.get("mode") in ("loading","draining","waiting"):
+            return False
+        if name=="analysis":
+            return gpu.get("mode")=="ready" and (not gpu.get("total") or gpu["total"]-gpu.get("used",0)>=256)
+        item=self.candidates[name]
+        if name in self.links and gpu.get("total"):
+            if gpu["total"]-gpu.get("used",0)<self.vram_reserve:
+                return False
+        # File-backed pages are reclaimable. Leave 4 GiB for B1 and 2 GiB for KV/runtime.
+        if self.pool_busy or free < item.mib+6144:
+            return False
+        if item.mib>8192 and gpu.get("mode")=="ready":
+            return False
+        return True
+
+    def complete(self,name):
+        return (len(self.rows[name])==len(TRIALS) and name in self.created
+                and 0 <= time.time()-self.created[name] < 7*86400)
+
+    def prefer_fast(self):
+        # Only a downgrade of an already authorized, optional detailed voice answer.
+        # Explicit /analyse and agent tool loops are never reassigned here.
+        if not self.enabled or not all(self.complete(e) for e in REFERENCE):
+            return False
+        fast,deep=self.rows["fast"],self.rows["analysis"]
+        if any(r[1] for r in fast) or sum(r[0] for r in fast)<16:
+            return False
+        return (any(r[1] for r in deep) or
+                (grade(fast,"voice") > grade(deep,"voice")+8 and
+                 grade(fast,"logic") >= grade(deep,"logic")))
+
+    def winner(self, engine, task, load, *, require_warm=True):
+        if (not self.enabled or not self.candidates or not self.complete(engine)
+                or task not in model_trials.TASKS):
+            return engine
+        base=self.rows[engine]
+        best=grade(base,task) if not any(r[1] for r in base) else -1
+        selected=engine
+        for name,item in self.candidates.items():
+            if item.scope not in (engine,"both") or not self.complete(name) or not self.permits(name,load):
+                continue
+            rows=self.rows[name]
+            if any(r[1] for r in rows) or sum(r[0] for r in rows)<16:
+                continue
+            local=[r for c,r in zip(TRIALS,rows) if c.task==task]
+            if not all(r[0] for r in local):
+                continue
+            if task in ("voice","selection") and (max(r[2] for r in local)>4000 or require_warm and self.ready!=name):
+                continue
+            score=grade(rows,task)
+            if score>best+1:
+                selected,best=name,score
+        return selected
+
+    def pause(self,name,seconds=300):
+        self.blocked[name]=time.monotonic()+seconds
+        if name in self.candidates:
+            self.ready=None
+
+    async def resolve(self,name):
+        item=self.candidates[name]
+        if name in self.links:
+            url="http://local"
+            query=local_profiles.catalog_path(item)
+            async with self.client(name).get(url+query,timeout=3,allow_redirects=False) as response:
+                if response.status!=200:
+                    raise ValueError()
+                cap=local_profiles.verify(item,json.loads(await bounded(response)))
+            return url+"/v1",None,item.model,cap
+        async with self.router.http.get(self.url+"/models", headers=auth(self.secret),
+                    allow_redirects=False,timeout=3) as response:
+            if response.status!=200:
+                raise ValueError()
+            raw=await bounded(response)
+        rows=json.loads(raw)["data"]
+        if not isinstance(rows,list) or len(rows)>16:
+            raise ValueError()
+        matches=[row for row in rows if row["id"] in (item.stem,item.stem+".gguf")]
+        if len(matches)!=1:
+            raise ValueError()
+        row=matches[0]
+        cap=model_context.capacity(row,model_context.LOCAL,model_context.SMALL if item.scope=="fast" else model_context.LOCAL)
+        return self.url,self.secret,row["id"],cap
+
+    def enter(self):
+        self.active+=1
+        if self.job:
+            self.job.cancel()
+
+    def leave(self):
+        self.active-=1
+        self.bench_after=time.monotonic()+10
+
+    def pending(self):
+        load=self.sample()
+        now=time.monotonic()
+        if (not self.auto or self.active or self.job or now<self.bench_after
+                or self.router.slot.locked() or self.pool_busy):
+            return None
+        for name in self.rows:
+            if self.complete(name) or not self.permits(name,load,True):
+                continue
+            if name in self.created:
+                self.created.pop(name)
+                self.rows[name]=[]
+            return name
+        # After restoring completed ratings, warm the preferred short-dialog model once.
+        if now>=self.last_warm and not self.router.slot.locked():
+            for task in ("voice","selection"):
+                chosen=self.winner("fast",task,load,require_warm=False)
+                if chosen!="fast":
+                    if self.ready!=chosen and self.permits(chosen,load,True):
+                        self.last_warm=now+300
+                        return chosen
+                    break
+        return None
+
+    async def probe_one(self, name):
+        if name in REFERENCE:
+            url,token,model,_=await self.router.discover(name=="fast")
+        else:
+            url,token,model,_=await self.resolve(name)
+        rows=self.rows[name]
+        warming=self.complete(name)
+        case=TRIALS[0 if warming else len(rows)]
+        if name in self.candidates:
+            self.ready=None
+        start=time.monotonic()
+        async with self.client(name).post(url+"/chat/completions",headers=auth(token) if token else {},
+                json=case.request(model), allow_redirects=False,timeout=45) as response:
+            if response.status!=200:
+                raise ValueError()
+            obj=json.loads(await bounded(response))
+        ms=round(1000*(time.monotonic()-start))
+        if self.active or self.job is not asyncio.current_task():
+            return
+        passed,hard=case.grade(obj)
+        if warming:
+            if passed and not hard and ms<=4000:
+                self.ready=name
+            else:
+                self.pause(name)
+            return
+        if name in self.candidates:
+            self.ready=name
+        rows.append([passed,hard,ms])
+        if len(rows)==len(TRIALS):
+            self.created[name]=int(time.time())
+            self.save()
+
+    async def tick(self):
+        name=self.pending()
+        if not name:
+            return False
+        self.job=asyncio.create_task(self.probe_one(name))
+        try:
+            await self.job
+        except asyncio.CancelledError:
+            if asyncio.current_task().cancelling():
+                raise
+            return False
+        except ERRORS:
+            self.pause(name)
+        finally:
+            self.job=None
+        return True
+
+    def report(self):
+        load=self.sample()
+        result=[]
+        for name,rows in self.rows.items():
+            scope=self.candidates[name].scope if name in self.candidates else name
+            origin="Dienst" if name in self.links else "GGUF" if name in self.candidates else "B1-Home"
+            cap=self.links[name].context if name in self.links else (self.router.context if name=="analysis" else
+                model_context.SMALL if name=="fast" else model_context.LOCAL)
+            result.append(dict(name=name,scope=scope,origin=origin,context=cap,done=len(rows),passed=sum(r[0] for r in rows),
+                hard=sum(r[1] for r in rows),total=len(TRIALS),at=self.created.get(name),
+                median=int(statistics.median(r[2] for r in rows)) if rows else None,
+                p95=percentile([r[2] for r in rows],.95) if rows else None,
+                paused=self.blocked.get(name,0)>time.monotonic(),
+                fits=self.permits(name,load)))
+        choices={e:{t:self.winner(e,t,load) for t in model_trials.TASKS} for e in REFERENCE}
+        return dict(enabled=self.enabled,automatic=self.auto,invalid=self.invalid,stored=self.saved,
+                    context=self.router.context,models=result,choices=choices,preferFast=self.prefer_fast(),config=self.signature[:12])
+
+
+async def bounded(response):
+    raw=bytearray()
+    async for chunk in response.content.iter_chunked(16384):
+        if len(raw)+len(chunk)>131072:
+            raise ValueError()
+        raw.extend(chunk)
+    return bytes(raw)

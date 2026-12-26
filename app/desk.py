@@ -7,7 +7,7 @@ import os
 from pathlib import Path, PurePosixPath
 import re
 import secrets
-from . import storage
+from . import storage, model_status
 from .flows import SuggestionError
 from .initiative import Initiative
 from .delegation import Board
@@ -216,12 +216,41 @@ class Desk:
         elif not steps and count==2 and self.automation:
             self.schedule.notify(p,"Wiederholte Aufgabe ohne Werkzeug","Unter Python-Skills prüfen. Keine Rechte vergeben.")
 
+    def trial_idle(self):
+        return (self.automation and not self.front.remote and not self.policy.stopped
+                and self.front.governor.idle() and not self.plan.executing
+                and time.monotonic()-self.front.mind.last>=60)
+
+    async def compare_models(self):
+        # A foreground voice lease or emergency stop interrupts even an unfinished case.
+        for _ in range(18):
+            if not self.trial_idle():
+                break
+            call=asyncio.create_task(model_status.query(self.front,step=True))
+            try:
+                while not call.done():
+                    await asyncio.wait({call},timeout=.25)
+                    if not self.trial_idle():
+                        return
+                if not call.result().get("more"):
+                    return
+            finally:
+                call.cancel()
+                await asyncio.gather(call,return_exceptions=True)
+            await asyncio.sleep(.25)
+
     async def benchmark(self):
         if not self.automation or not enabled("B1_AUTO_BENCH") or self.front.remote:
             return
         while True:
             await asyncio.sleep(90)
-            if self.policy.stopped or not self.front.governor.idle() or self.plan.executing or time.monotonic()-self.front.mind.last<60:
+            if not self.trial_idle():
+                continue
+            try:
+                await self.compare_models()
+            except ERRORS:
+                pass
+            if not self.trial_idle():
                 continue
             for engine in ("fast","analysis"):
                 try:
@@ -1030,7 +1059,11 @@ class Desk:
             options = self.search_options(p, s)
             if req.query.get("search") == "1":
                 return web.json_response(options)
-            return web.json_response({**self.state(p), **options})
+            try:
+                report=await model_status.query(self.front)
+            except ERRORS:
+                report={}
+            return web.json_response({**self.state(p), **options, "modelManagement":report})
         data=await req.clone(client_max_size=12*1024*1024).json()
         if not isinstance(data,dict):
             raise ValueError()
