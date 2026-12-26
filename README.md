@@ -1,8 +1,9 @@
 # B1-Home · JARVIS
 
-Der Browsertab heißt **JARVIS · B1 Home**. [JARVIS 9.5](docs/JARVIS-9.5.md)
-erklärt die Bedienung und den Wechsel auf den aktuellen Stand. Bei einer Version
-vor 9.0 beachte zusätzlich die [Aktualisierung für das Inventar](docs/JARVIS-9.0.md).
+Der Browsertab heißt **JARVIS · B1 Home**. Im [Handbuch zu JARVIS 10.0](docs/JARVIS-10.0.md)
+findest du die Anleitung für das Update, die Projektassistenz und private Antworten.
+Für ältere Installationen gibt es die [Anleitung zu JARVIS 9.5](docs/JARVIS-9.5.md)
+und die [Aktualisierung für das Inventar vor 9.0](docs/JARVIS-9.0.md).
 
 **Suche und Antworten prüfen.** Die [Suchbefehle](docs/SUCHBEFEHLE.md) erklären,
 wie du im Projekt bleibst oder ausdrücklich im Web suchst. Für den

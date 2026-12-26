@@ -60,6 +60,13 @@ class Inbox:
         self.rows={k:(end,v if v and v[0]>now else None) for k,(end,v) in self.rows.items() if end>now}
 
 
+def shared_room(ctx):
+    stream = ctx.stream
+    return bool(stream and "scene" in ctx.rights and "presence" in getattr(stream, "flags", ())
+                and capabilities.level(ctx, "cameras", "vision") >= 3
+                and getattr(stream.scene, "count", 0) > 1)
+
+
 def route(ctx,text,shared=False):
     from .commands import parse
     phrase=profiles.normal(text)
@@ -72,6 +79,10 @@ def route(ctx,text,shared=False):
     intent=parse(command)
     if not explicit and intent.name not in dialog.READ:
         return None
+    return deliver(ctx, intent)
+
+
+def deliver(ctx, intent):
     answer=ctx.hub.inbox.send(ctx,intent)
     # A subsequent "nochmal" must never turn a private read into a public reply.
     from .commands import Intent

@@ -303,12 +303,14 @@ class Displays:
         view, feed = self.access(r)
         grant = r.get("feed")
         shared=r.get("shared",False)
+        sharing_revision = r.get("sharing_revision", 0)
 
         def check():
             self.w.require(p, 3, "speakers", "terminals")
             if (
                 self.access(r)[0] is not view
                 or r.get("shared",False)!=shared
+                or r.get("sharing_revision", 0) != sharing_revision
                 or r.get("feed") is not grant
                 or time.monotonic() - r["last"] > 12
                 or hub.serial != serial
@@ -534,7 +536,7 @@ class Displays:
                 view=dict(view,objects=[],dialog=[],title="Gemeinsame Nutzung",activity="Raum",steps=[],panels=[],note="")
             return dict(view=view, feed=feed, talk=r["talk"], handsfree=enabled, **notice(self.w,r),
                         wakePhrase=self.w.d.front.character.data["wake"] if enabled and hasattr(self.w.d.front, "character") else "",
-                        camera=r["camera"] and view is not None)
+                        camera=r["camera"] and view is not None and not r.get("shared"))
         if op == "wake":
             c.fields(data, ("clip", "speak"))
             return await self.wake(r, data["clip"], output=c.flag(data.get("speak", False)))
@@ -569,6 +571,7 @@ class Displays:
             return await self.speak(r, data["clip"], output=c.flag(data.get("speak", True)))
         if op == "picture" and r["camera"] and not r.get("shared"):
             view = self.authorize(r)
+            sharing_revision = r.get("sharing_revision", 0)
             c.fields(data, ("image",))
             self.w.require(p, 3, "vision", "cameras", "terminals")
             # Only compare to object names explicitly selected for this handoff.
@@ -579,7 +582,9 @@ class Displays:
                 raise ValueError()
             async with self.w.requests:
                 _, result = await objects.inspect(data["image"], refs)
-            if self.authorize(r) is not view:
+            self.w.require(p, 3, "vision", "cameras", "terminals")
+            if (self.authorize(r) is not view or not r["camera"] or r.get("shared")
+                    or r.get("sharing_revision", 0) != sharing_revision):
                 raise ValueError()
             return dict(
                 text=("Ähnlich · " + result["candidate"]) if result["candidate"] else "Zuordnung unklar."

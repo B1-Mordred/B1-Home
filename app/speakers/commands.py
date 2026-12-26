@@ -387,8 +387,7 @@ async def dispatch(hub, ctx, text):
     if not short and not ctx.overlap:
         text=routing.corrected(text)
     from . import privacy
-    shared=bool(stream and "scene" in ctx.rights and "presence" in getattr(stream,"flags",()) and
-                capabilities.level(ctx,"cameras","vision")>=3 and getattr(stream.scene,"count",0)>1)
+    shared = privacy.shared_room(ctx)
     if answer:=privacy.route(ctx,text,shared):
         return answer
     if shared and routing.plan(text):
@@ -447,10 +446,14 @@ async def dispatch(hub, ctx, text):
         intent = Intent("web", 3, "research", "", ref)
     if intent.name == "dialog" and not short and not ctx.overlap:
         if fact := recovery.project_fact(ctx,text):
+            if shared:
+                raise ValueError()
             ctx.intent=Intent("partner",3,"partner","knowledge")
             ctx.check()
             return fact[:380]
         if excerpt := recovery.local_document(ctx,text):
+            if shared:
+                raise ValueError()
             ctx.intent = Intent("files",3,"files")
             ctx.check()
             return excerpt
@@ -465,6 +468,16 @@ async def dispatch(hub, ctx, text):
                 intent = Intent("capabilities", 1, "speakers", "fresh")
             elif args:
                 intent = Intent(name, 3, "research" if name == "web" else name, *args)
+    # Rules, context and semantic classification can turn ordinary speech into
+    # a personal read. Presence can change while the classifier is running.
+    shared = shared or privacy.shared_room(ctx)
+    if shared:
+        if intent.name in dialog.READ:
+            return privacy.deliver(ctx, intent)
+        if intent.name == "scene" and intent.arg == "morning":
+            return privacy.deliver(ctx, Intent("calendar", 3, "calendar", "next"))
+        if intent.name in {"partner", "handoff"}:
+            raise ValueError()
     ctx.intent = intent
     if intent.name in {"inventory", "booking"} and not short and not ctx.overlap:
         if intent.name not in ctx.rights or capabilities.level(ctx, "inventory", "memory") < intent.level:
@@ -590,7 +603,7 @@ async def dispatch(hub, ctx, text):
             style = "Berücksichtige die Korrektur der letzten Frage. Bei Unklarheit frage gezielt nach."
         if not short and not shared and hub.dialog.continue_elsewhere(ctx,text):
             ctx.edit=""
-        history=hub.dialog.history_for(ctx, text)
+        history=[] if shared else hub.dialog.history_for(ctx, text)
         meaning = getattr(ctx, "meaning", "")
         if meaning == "clarify":
             return "Auf welchen Punkt beziehst du dich?"

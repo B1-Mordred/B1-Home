@@ -126,7 +126,15 @@ class Dialogue:
         self.history = {k:v for k,v in self.history.items() if k[2:] != (channel,)}
         self.expire()
 
-    def handoff(self, ctx, take):
+    def revoke_automatic(self, ctx):
+        who = (ctx.project, ctx.ident)
+        item = self.transfers.get(who)
+        if item:
+            _, _, source, _, automatic = item
+            if source == ctx.source and automatic:
+                del self.transfers[who]
+
+    def handoff(self, ctx, take, *, automatic=False):
         """One short-lived pointer to ordinary chat, never tokens, tools, reports or audio."""
         self.expire()
         ctx.check()
@@ -139,16 +147,21 @@ class Dialogue:
         if take:
             if key not in self.history:
                 return "Hier gibt es kein Gespräch zum Mitnehmen."
-            self.transfers[who] = (now + TRANSFER, key, ctx.source, ctx.serial)
+            self.transfers[who] = (now + TRANSFER, key, ctx.source, ctx.serial, automatic)
             return "Sag am anderen Eingang innerhalb einer Minute „Gespräch hier fortsetzen“."
         item = self.transfers.get(who)
         if not item or item[1] == key:
             return "Keine offene Übergabe von einem anderen Eingang."
-        _, old, source, serial = item
+        _, old, source, serial, automatic = item
         if (serial != ctx.serial or source not in ctx.hub.sources or ctx.person.level < 3
                 or not {"handoff", "context"}.issubset(ctx.person.rights)):
             raise ValueError()
         self.transfers.pop(who)
+        if automatic:
+            from . import preferences
+            if ("preferences" not in ctx.person.rights
+                    or "automatische gesprächsübergabe" not in preferences.values(ctx, source=source)):
+                return "Keine offene Übergabe von einem anderen Eingang."
         until, turns = self.history.pop(old)
         self.windows.pop(old[2], None)
         extended = self.advanced(ctx, "extended")
@@ -243,7 +256,7 @@ class Dialogue:
             if (self.advanced(ctx,"handoff") and preferences.allowed(ctx) and
                     (not ctx.stream or "link" in ctx.stream.flags) and
                     "automatische gesprächsübergabe" in preferences.values(ctx)):
-                self.handoff(ctx,True)
+                self.handoff(ctx, True, automatic=True)
         if ctx.source.startswith("term/"):
             return  # Room terminals require a full voice proof on every turn.
         self.windows[ctx.channel] = Turn(ctx.ident, secrets.token_urlsafe(24), now + WINDOW, kind,

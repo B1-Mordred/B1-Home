@@ -138,6 +138,63 @@ class Ten(Rig,unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(ValueError):
                 await test(phrase=phrase,target="tasks")
 
+    async def test_camera_keeps_resolved_calendar_reads_private_when_someone_joins(self):
+        import json
+        from types import SimpleNamespace
+        from app import reading_rules
+
+        self.front.mind.learn=True
+        await self.setup_voice(["scene","calendar","semantic","context","handoff"])
+        ident=next(self.h.vault.profiles(self.p)).ident
+        self.assertEqual((await self.control("inbox",id=ident)).status,200)
+        rule=dict(phrase="wie läuft mein vormittag",target="calendar")
+        with patch("app.knowledge.local_call",return_value=json.dumps(reading_rules.trial(rule))):
+            await self.d.assistance.trial(self.p,self.s,dict(value=rule))
+            await self.accept("skill")
+
+        scope=SimpleNamespace(sid=self.sid,project=self.p)
+        flags={"identify","presence","answer","talk"}
+        camera=SimpleNamespace(grant=SimpleNamespace(device="diele",scope=scope,cap=4),
+                               flags=flags,scene=SimpleNamespace(count=1),
+                               check=lambda flag:self.assertIn(flag,flags))
+        async def hear(i,text,follow=""):
+            self.text=text
+            return await self.h.hear(self.sid,block(i),self.h.serial,camera,follow=follow)
+
+        def calendar(desk,project,intent,now=None):
+            self.assertEqual((project,intent.name),(self.p,"calendar"))
+            return "Probetermin "+intent.arg
+
+        with patch("app.speakers.dialog.local_read",side_effect=calendar):
+            self.assertEqual(await hear(1,"Bitte "+rule["phrase"]),"Probetermin heute")
+            token=self.h.dialog.token("cam/diele")
+            self.assertTrue(token)
+            camera.scene.count=2
+            for i,text,follow,day in ((2,"Morgen?",token,"morgen"),(3,rule["phrase"],"","heute")):
+                with self.subTest(text=text):
+                    spoken=await hear(i,text,follow)
+                    self.assertNotIn("Probetermin",spoken)
+                    self.assertIn("90 Sekunden",spoken)
+                    answer=await self.control("collect",id=ident)
+                    self.assertEqual((await answer.json())["text"],"Probetermin "+day)
+                    self.assertFalse(self.h.dialog.token("cam/diele"))
+                    self.assertFalse(self.h.dialog.references or self.h.dialog.history)
+            camera.scene.count=1
+            async def classify(ctx,text):
+                camera.scene.count=2
+                return "calendar",("heute","")
+            with patch("app.speakers.semantic.classify",classify):
+                spoken=await hear(4,"Was steht für mich an")
+            self.assertIn("90 Sekunden",spoken)
+            answer=await self.control("collect",id=ident)
+            self.assertEqual((await answer.json())["text"],"Probetermin heute")
+            for i,source in enumerate(("project_fact","local_document"),5):
+                with patch("app.speakers.recovery."+source,return_value="Privater Auszug") as lookup:
+                    with self.assertRaises(ValueError):
+                        await hear(i,"Was ist ein Testmodul "+str(i))
+                    lookup.assert_called_once()
+        self.assertFalse(self.up.requests)
+
     async def test_private_read_once_no_public_context_or_write(self):
         await self.setup_voice(["handoff","context","tasks","inventory","booking"])
         ident=next(self.h.vault.profiles(self.p)).ident
@@ -209,10 +266,49 @@ class Ten(Rig,unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.h.dialog.transfers),1)
         await self.say(3,"Status",device=True)
         self.assertEqual(len(self.h.dialog.transfers),1)
+        before=len(self.up.requests)
         await self.say(4,"Wo waren wir?",device=True)
+        self.assertIn("Rigel",str(self.up.requests[before:]))
         self.assertFalse(self.h.dialog.transfers)
         self.assertTrue(any("device" in k for k in self.h.dialog.history))
         self.assertFalse(any("browser/0" in k for k in self.h.dialog.history))
+
+    async def check_revoked_automatic_handoff(self,revocation):
+        await self.setup_voice(["handoff","context","preferences"])
+        await self.say(1,"Merke dir automatische Gesprächsübergabe")
+        self.up.message={"content":"Das Prüfwort lautet Sternspitze."}
+        await self.say(2,"Erkläre die Komponenten von Rigel")
+        self.assertEqual(len(self.h.dialog.transfers),1)
+        origin=next(key for key in self.h.dialog.history if key[2]=="browser/0")
+        self.assertIn("Sternspitze",str(self.h.dialog.history[origin]))
+        self.assertIn("gelöscht",await self.say(3,revocation))
+        pending=bool(self.h.dialog.transfers)
+        before=len(self.up.requests)
+        self.up.message={"content":"Welches Thema meinst du?"}
+        reply=await self.say(4,"Wo waren wir?",device=True)
+        self.assertTrue(reply)
+        target=[row for key,row in self.h.dialog.history.items() if key[2]=="device"]
+        for marker in ("Rigel","Sternspitze"):
+            self.assertNotIn(marker,str(self.up.requests[before:]))
+            self.assertNotIn(marker,str(target))
+            self.assertNotIn(marker,reply)
+        self.assertFalse(pending)
+        self.assertIn(origin,self.h.dialog.history)
+
+    async def test_revoking_automatic_handoff_withdraws_pending_chat(self):
+        await self.check_revoked_automatic_handoff("Vergiss automatische Gesprächsübergabe")
+
+    async def test_clearing_preferences_withdraws_pending_automatic_chat(self):
+        await self.check_revoked_automatic_handoff("Vergiss alle meine Vorlieben")
+
+    async def test_manual_handoff_is_independent_of_automatic_preference(self):
+        await self.setup_voice(["handoff","context","preferences"])
+        await self.say(1,"Merke dir automatische Gesprächsübergabe")
+        await self.say(2,"Erkläre die Komponenten von Rigel")
+        await self.say(3,"Gespräch mitnehmen")
+        await self.say(4,"Vergiss automatische Gesprächsübergabe")
+        self.assertIn("übernommen",await self.say(5,"Gespräch hier fortsetzen",device=True))
+        self.assertFalse(self.h.dialog.transfers)
 
     async def test_project_fact_beats_model_and_network_and_revocation(self):
         await self.setup_voice(["partner","semantic","context","research","autoWeb"])
@@ -306,6 +402,40 @@ class Rooms(unittest.IsolatedAsyncioTestCase):
         self.grant(1)
         with self.assertRaises((ValueError,KeyError)):
             await self.confirm(pre)
+
+    async def test_picture_requires_uninterrupted_private_use(self):
+        displays=self.w.displays
+        displays.enabled=True
+        await self.save("session",**room.GOAL)
+        name="Prüfhalter"
+        with patch.object(self.w,"references",return_value=[dict(subject=name)]):
+            for changes in ((),(True,),(True,False)):
+                with self.subTest(shared=changes):
+                    code=(await self.save("pair",**dict(room.PAIR,camera=True)))["pair"]
+                    key=(await displays.exchange("pair","",dict(code=code)))["token"]
+                    await self.save("transfer",name="werkbank",objects=[name])
+                    examined=[]
+
+                    async def inspect(image,refs):
+                        for shared in changes:
+                            await self.confirm(self.preview("shared",shared))
+                            self.assertEqual(displays.state(room.P)[0]["shared"],shared)
+                            poll=await displays.exchange("poll",key,{})
+                            self.assertEqual(poll["camera"],not shared)
+                        examined.extend(ref["subject"] for ref in refs)
+                        return None,dict(candidate=name)
+
+                    try:
+                        with patch("app.world.terminal.objects.inspect",inspect):
+                            picture=displays.exchange("picture",key,dict(image="synthetisch"))
+                            if changes:
+                                with self.assertRaises(ValueError):
+                                    await picture
+                            else:
+                                self.assertEqual(await picture,dict(text="Ähnlich · "+name))
+                        self.assertEqual(examined,[name])
+                    finally:
+                        await displays.exchange("close",key,{})
 
     async def test_drawing_needs_pinned_revision_live_room_and_profile(self):
         from app.partner import twin

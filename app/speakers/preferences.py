@@ -43,11 +43,11 @@ def allowed(ctx):
             and (not ctx.stream or "presence" in ctx.stream.flags and ctx.stream.scene.single_person()))
 
 
-def values(ctx):
+def values(ctx, *, source=None):
     db = ctx.hub.vault.db
     return [v for v, in db.execute("""SELECT value FROM voice_preferences
             WHERE id=? AND (source=? OR source='*' AND kind='address') ORDER BY kind""",
-            (ctx.ident,ctx.source)) if v in OPTIONS]
+            (ctx.ident,ctx.source if source is None else source)) if v in OPTIONS]
 
 
 def apply(ctx, action):
@@ -73,6 +73,7 @@ def apply(ctx, action):
     with db:
         if action == "clear":
             db.execute("DELETE FROM voice_preferences WHERE id=? AND (source=? OR source='*' AND kind='address')",key)
+            store.revoke_automatic(ctx)
             return "Die Antwortvorlieben für diesen Eingang sind gelöscht."
         op, value = action.split(":")
         kind = OPTIONS[value][0]
@@ -80,6 +81,8 @@ def apply(ctx, action):
             key=ctx.ident,"*"
         if op == "drop":
             changed = db.execute("DELETE FROM voice_preferences WHERE id=? AND source=? AND value=?",(*key,value))
+            if kind == "transfer":
+                store.revoke_automatic(ctx)
             return "Diese Vorliebe ist gelöscht." if changed.rowcount else "Diese Vorliebe war nicht gespeichert."
         if op != "save":
             raise ValueError()

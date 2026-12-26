@@ -54,6 +54,8 @@ def proof(d,p,s,op,args):
 def apply(d,p,op,row):
     r,=[r for r in d.world.displays.clients.values() if r["identity"]==row["identity"] and r["p"]==p]
     if op=="shared":
+        if r.get("shared", False) != row["value"]:
+            r["sharing_revision"] = r.get("sharing_revision", 0) + 1
         r["shared"]=row["value"]
         r.pop("projection",None)
     elif op=="notify":

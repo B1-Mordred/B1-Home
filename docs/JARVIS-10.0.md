@@ -4,11 +4,12 @@
 
 JARVIS 10.0 verwendet die vorhandenen lokalen Docker-Dienste, Stimmprofile und Modelle. Der Skill-Test läuft im abgeschotteten Dienst `skill-lab` aus demselben Web-Image. Weder ein zusätzlicher GPU-Server noch eine Cloud-Anmeldung ist erforderlich. Öffentliche Recherche bleibt eine getrennte, optionale Funktion. Im Offlinebetrieb gibt es keine Live-Webtreffer.
 
-1. Vor dem Wechsel eine [Updatesicherung](UPDATESICHERUNG.md) erstellen. Startvariante und bisherigen Commit festhalten. Die Sicherung für eine Rückkehr zu 9.5 aufbewahren. Alte Versionen kennen die erweiterten Persönlichkeitsprofile nicht.
-2. Im Checkout unter `/srv/b1-home` mit `git status --short --branch` die eigenen Änderungen prüfen. Auf einem sauberen `main` mit `git pull --ff-only origin main` aktualisieren.
-3. Mit `./b1 speakers-install` die Web- und Sprachimages erneuern. Für den vollständig getrennten Betrieb die Images und Modelle vorher bereitstellen. Bei einer Erstinstallation der Terminals gelten die [Gerätevarianten](JARVIS-8.0.md).
-4. Dieselbe Startvariante wie bisher verwenden, etwa `./b1 offline` oder `./b1 offline-terminals`. Für ausdrücklich aktivierte Recherche die dazugehörige bisherige Webvariante beibehalten. Mit `./b1 status` die Dienste prüfen und geöffnete Browser sowie Terminals neu laden.
-5. Die lokalen Tests und die Abnahme unten durchführen. Bei Rückkehr die zusammengehörenden alten Images und die vor dem Wechsel angelegte Sicherung verwenden.
+1. Im Live-Checkout mit `git status --short --branch` den sauberen Hauptzweig prüfen. Bisherigen Commit, aktive Dienste und Startvariante festhalten. Den genauen Zielcommit in einer getrennten Umgebung testen und die passenden Images vor dem Wechsel lokal bereitstellen. Bei einer Erstinstallation der Terminals gelten die [Gerätevarianten](JARVIS-8.0.md).
+2. Der [Updatesicherung](UPDATESICHERUNG.md) folgen. Mit `prepare` den Rückweg sichern und die reguläre verschlüsselte Sicherung erstellen. Nach dem geordneten Stopp aller Schreiber und dem erneuten Abgleich des Ziels führt ausschließlich `transfer` die Sicherung der ruhenden Daten, den Versionswechsel und die Übernahme der Einstellungen aus. Ein zusätzlicher Pull würde diesen Ablauf umgehen.
+3. Erst nach erfolgreichem Abgleich der Sicherungsbelege die geprüften Images aktivieren. Dieselbe Startvariante wie bisher verwenden, etwa `./b1 offline` oder `./b1 offline-terminals`. Für ausdrücklich aktivierte Recherche die bisherige Webvariante beibehalten.
+4. Mit `finish` die Dienste und die Einstellungen prüfen. Geöffnete Browser und Terminals neu laden und die Abnahme unten durchführen.
+
+Für den Rückweg die bisherigen Images und die zugehörige Sicherung aufbewahren. Nach dem Speichern erweiterter Persönlichkeitsprofile kann 9.5 diese nicht mehr lesen. Vor einer Rückkehr neuere Eingaben und Widerrufe abgleichen. Keine älteren Freigaben wieder aktivieren.
 
 ## Freigaben
 
