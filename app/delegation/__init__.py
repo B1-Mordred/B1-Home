@@ -160,6 +160,7 @@ class Board(Runner):
         )
         if not self.enabled:
             return result
+        result["standing"]=self.standing.state(p)
         result["briefing"] = self.briefing(p)
         ids = [
             r[0]
@@ -351,6 +352,9 @@ class Board(Runner):
         a = data.get("value", {})
         if not isinstance(a, dict):
             raise ValueError()
+        from ..standing import VERBS
+        if op in VERBS:
+            return self.standing.request(p,s,op,a)
         if op == "dry":
             _, text, result = self.build(p, a, int(time.time()), True)
             return dict(text=text, options=result["variants"])
@@ -425,6 +429,8 @@ class Board(Runner):
         if self.d.policy.view(p)["epoch"] != payload["epoch"]:
             raise ValueError()
         authority.credentials(self.d.front, data.get("code", ""))
+        if payload["op"] in {"watchCreate","watchResume","watchDelete"}:
+            return self.standing.confirm(p,payload)
         op, a = payload["op"], payload["value"]
         detail, value = self.validate(p, s, op, a)
         if ev.fingerprint(detail) != payload["proof"]:

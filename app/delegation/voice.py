@@ -48,6 +48,15 @@ async def respond(ctx, action, arg):
         return ""
     if d.initiative.private(p) or ctx.previous and action not in ("status", "picture", "offer"):
         raise ValueError()
+    if action in ("standing","watchStatus","watchStop","watchInbox","watchQuiet"):
+        from ..standing.grammar import Problem
+        from ..speakers import privacy
+        if ctx.short or ctx.overlap or privacy.shared_room(ctx) or getattr(ctx,"booking",None):
+            raise ValueError()
+        try:
+            return board.standing.voice(ctx,action,arg)
+        except Problem:
+            return "Dauerauftrag nicht übernommen. Bitte Bedingung, Quellen und Freigaben im Kontrollzentrum prüfen."
     if action == "picture":
         if "files" not in ctx.rights:
             raise ValueError()
@@ -110,6 +119,7 @@ async def respond(ctx, action, arg):
         board.draft(p, row["spec"]["title"], handoff=row["id"])
         return "Der Auftrag liegt mit dem nächsten Schritt im Kontrollzentrum. Bitte dort prüfen."
     if action == "stop":
+        board.standing.stop(p,ctx.ident)
         with board.db:
             for r in rows:
                 board.stop(p, r["id"])

@@ -1,5 +1,7 @@
 # JARVIS 10.5 auf B1
 
+Die [Daueraufträge von JARVIS 11.0](JARVIS-11.0.md) ergänzen das Kontrollzentrum.
+
 ## In Betrieb nehmen
 
 Nutze den [gesicherten Versionswechsel](JARVIS-10.0.md#aktualisierung) mit derselben Docker-Startvariante. Web und der optionale Recherchedienst gehören zum selben Stand. Lade danach den Browser neu. JARVIS nutzt die bisherigen Modelle und Rechte. Der Betrieb ohne P40 und ohne Internet bleibt möglich. Für neue öffentliche Daten muss der entsprechende Onlinedienst erreichbar sein.

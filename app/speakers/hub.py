@@ -521,10 +521,12 @@ class Speakers:
             self.lock()
         elif action == "remove":
             self.vault.change(p, data["id"])
+            self.front.desk.board.standing.erase(p,data["id"])
             self.front.desk.initiative.drop_voice(p,data["id"])
             self.lock(keep_browser=True)
         elif action == "update":
             if self.vault.change(p, data["id"], profiles.details(data)):
+                self.front.desk.board.standing.stop(p,data["id"])
                 self.front.desk.initiative.drop_voice(p,data["id"])
             self.lock(keep_browser=True)
         elif action in ("arm", "remember"):
@@ -987,8 +989,10 @@ class Speakers:
             if effective < 1:
                 return ""
             voice_ok=True
-            if result.get("uncertain") and (ctx.short or routing.plan(text) or commands.parse(text, ctx.previous).name in (
-                    "web", "dialog", "askWeb", "inventory", "booking", "partner")):
+            uncertain=commands.parse(text,ctx.previous) if result.get("uncertain") and not ctx.short and not routing.plan(text) else None
+            if result.get("uncertain") and (not uncertain or uncertain.name in (
+                    "web", "dialog", "askWeb", "inventory", "booking", "partner") or
+                    uncertain.name=="mission" and uncertain.arg in {"standing","watchInbox","watchStatus","watchQuiet"}):
                 # The pending booking was consumed at turn start. Never reuse
                 # an uncertain confirmation. Stop commands stay available.
                 ctx.check()
@@ -1024,6 +1028,8 @@ class Speakers:
                     extra = rooms.hint(ctx)
                     if not extra:
                         extra = self.front.desk.initiative.hint(ctx)
+                    if not extra and len(response)<285:
+                        extra=self.front.desk.board.standing.hint(ctx)
                     if not extra and len(response)<285:
                         from ..places.assistant import hint
                         extra=hint(ctx)

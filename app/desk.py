@@ -22,6 +22,7 @@ from .valetudo.protocol import ActionBlocked
 from .world import World
 from .life import Life
 from .places.service import Locations, Problem as LocationProblem
+from .standing.grammar import Problem as StandingProblem
 import time
 
 import aiohttp
@@ -79,6 +80,7 @@ class Desk:
         self.world=World(self)
         self.life=Life(self)
         self.locations=Locations(self)
+        self.board.standing.connect_events()
         from .assistance import Assistance
         self.assistance=Assistance(self)
         self.error=""
@@ -132,6 +134,7 @@ class Desk:
             self.plan.resume()
         await self.world.displays.start()
         tasks=[asyncio.create_task(self.locations.loop()),asyncio.create_task(self.life.loop()),asyncio.create_task(self.vacuum.loop()),asyncio.create_task(self.world.loop()),asyncio.create_task(self.benchmark()),asyncio.create_task(self.observe()),asyncio.create_task(self.poll()),asyncio.create_task(self.indexer()),asyncio.create_task(self.board.loop()),asyncio.create_task(self.partner.loop()),asyncio.create_task(self.nodes.loop())]
+        tasks.extend(asyncio.create_task(self.board.standing.loop(web)) for web in (True,False))
         try:
             yield
         finally:
@@ -1134,7 +1137,7 @@ class Desk:
             return fail(422,str(error),reason="articleCode")
         except LessonEnded as error:
             return fail(422,str(error),reason="lessonEnded")
-        except (LocationProblem, SurveyError, SuggestionError, inventory.Problem, ActionBlocked, ComparisonFailed) as error:
+        except (LocationProblem, StandingProblem, SurveyError, SuggestionError, inventory.Problem, ActionBlocked, ComparisonFailed) as error:
             return fail(422,str(error))
         except ERRORS as error:
             if data.get("action")=="confirm" and (not pending or pending[2]<time.monotonic()):

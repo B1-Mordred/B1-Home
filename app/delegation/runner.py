@@ -124,6 +124,8 @@ class Runner:
         self.voices = {}
         self.index = 0
         self.db.executescript(SCHEMA)
+        from ..standing import Standing
+        self.standing=Standing(self)
         with self.db:
             # Even a power loss between fsync and the SQL commit may not cause an automatic rerun.
             for row in self.db.execute(
@@ -166,6 +168,8 @@ class Runner:
         )
 
     def stop(self, p, i=None, state="Pausiert", until=0):
+        if i is None:
+            self.standing.stop(p)
         ids = (
             [i]
             if i
@@ -195,6 +199,7 @@ class Runner:
 
     def erase(self, p):
         self.stop(p)
+        self.standing.erase(p)
         for t in TABLES:
             self.db.execute(f"DELETE FROM {t} WHERE project=?", (p,))
         self.db.execute("DELETE FROM alerts WHERE project=? AND title='Kontrollzentrum'", (p,))

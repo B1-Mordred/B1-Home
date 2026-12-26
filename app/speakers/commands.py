@@ -71,6 +71,9 @@ def parse(text, previous=""):
     clean = text.strip().rstrip(".?!")
     simple = re.sub(r"^bitte +", "", clean.casefold().replace(",", "").strip())
     phrase = normal(simple)
+    from ..standing.grammar import natural
+    if op:=natural(clean):
+        return Intent("mission",3,"delegation",op,clean if op=="standing" else "")
     if phrase in {"prüfe meine werkzeuge","welche werkzeuge sind erreichbar","werkzeugstatus","werkzeugkatalog"}:
         return Intent("capabilities",1,"speakers","catalogue")
     if query:=relations.QUERY.fullmatch(phrase):

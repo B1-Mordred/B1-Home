@@ -140,10 +140,20 @@ async def tick(desk):
     if not values:
         desk.schedule.log(p,"Webbeobachtung "+str(i),"Keine vergleichbaren Angaben")
         return
-    stamp=hashlib.sha256(json.dumps(values).encode()).hexdigest()
+    # An additional mirror is not a changed product. Old hashes included
+    # hostnames, so seed the first value-only fingerprint without a false alert.
+    def normalized(v):
+        if mode=="Version":
+            from .standing.releases import numeric
+            return numeric(v)
+        if mode=="Preis":
+            return v.casefold().replace("eur","€").replace(" ","").replace(",",".")
+        return v.casefold()
+    unique=sorted({normalized(v) for _,v in values})
+    stamp="v2:"+hashlib.sha256(json.dumps(unique).encode()).hexdigest()
     with db:
         db.execute("UPDATE monitors SET last=?,fingerprint=? WHERE id=?",(now,stamp,i))
-    if stamp!=row["fingerprint"]:
+    if stamp!=row["fingerprint"] and (not row["fingerprint"] or row["fingerprint"].startswith("v2:")):
         change="Änderung" if row["fingerprint"] else "Erststand"
         desk.schedule.notify(p,f"{change} · {mode} #{i}","Ungeprüfte Webangaben · "+
                             ", ".join(f"{host} {v}" for host,v in values[:12]))

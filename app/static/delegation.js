@@ -23,7 +23,11 @@ window.boardUI=({panel,sendAction,confirmAction,action,bind,options,block,reload
     for(const id of ["demoText","demoResult","demoName"])$(id).value="";
   };
   function reset(){
-    initial=true;state=null;endDemo();hideReading();
+    initial=true;state=null;endDemo();hideReading();hideEvents();
+    empty("standingCount","standingPlan","standingOrders","standingDraft");
+    $("standingText").value=$("standingExample").value="";
+    $("standingQuiet").checked=$("standingRestart").checked=false;
+    $("wStanding").open=false;
     empty("wPreview","workCounts","workStatus","wBrief","draftTitle","wReports","wJournal","wOrders","demoSaved","fList",
           "wGoal","wLesson","fSource","wFile","demoFile","eyeOrder");
   }
@@ -192,8 +196,116 @@ window.boardUI=({panel,sendAction,confirmAction,action,bind,options,block,reload
     if(!active)cmd("Verlauf entfernen","remove");
     card.append(row);
   }
+  const samples={
+    release:"Beobachte FreeCAD und informiere mich, sobald eine neue stabile Linux-Version erscheint.",
+    stock:"Behalte meinen Filamentvorrat im Auge.",
+    offers:"Behalte meine Filamentvorräte im Auge und suche bei Bedarf günstige Angebote.",
+    rain:"Erinnere mich rechtzeitig vor meiner Abfahrt, falls ich einen Regenschirm brauche.",
+    devices:"Prüfe regelmäßig, ob meine Geräte noch ordnungsgemäß funktionieren."
+  };
+  let hideTimer;
+  function hideEvents(){
+    clearTimeout(hideTimer);
+    $("standingReading").hidden=true;
+    empty("standingTitle","standingEvents");
+  }
+  $("standingClose").onclick=hideEvents;
+  document.addEventListener("visibilitychange",()=>{if(document.hidden)hideEvents();});
+  $("wStanding").ontoggle=()=>{if(!$("wStanding").open)hideEvents();};
+  function onWatchInput(){
+    $("standingTextLabel").hidden=!!val("standingDraft");
+    const inboxOnly=!!state?.standing?.drafts?.some(d=>d.token===val("standingDraft")&&d.quiet);
+    $("standingQuiet").disabled=inboxOnly;
+    if(inboxOnly)$("standingQuiet").checked=true;
+    const once=val("standingCap")==="3";
+    $("standingDays").disabled=$("standingRestart").disabled=once;
+    if(once)$("standingRestart").checked=false;
+    empty("standingPlan");
+  }
+  for(const id of ["standingCap","standingDraft","standingDays","standingPriority","standingText","standingBuffer","standingRestart","standingQuiet"])
+    $(id).oninput=onWatchInput;
+  $("standingExample").onchange=()=>{
+    $("standingText").value=samples[val("standingExample")]||"";
+    $("standingDraft").value="";onWatchInput();$("standingText").focus();
+  };
+  function watchArgs(){
+    const draft=val("standingDraft");
+    return {...(draft?{draft}:{text:val("standingText")}),cap:num("standingCap"),
+      days:num("standingDays"),priority:num("standingPriority"),buffer:num("standingBuffer"),
+      restart:checked("standingRestart"),quiet:checked("standingQuiet")};
+  }
+  bind("standingPreview",async()=>{
+    const r=await read("watchPreview",watchArgs());
+    $("standingPlan").textContent=r.text;return "Plan geprüft. Es wurde kein Auftrag gestartet.";
+  });
+  bind("standingCreate",async()=>{
+    const message=await save("watchCreate",watchArgs());
+    if(message!=="Verworfen."){
+      $("standingText").value=$("standingExample").value=$("standingDraft").value="";
+      $("standingRestart").checked=false;onWatchInput();
+    }
+    return message;
+  });
+  async function history(id,ack=false){
+    hideEvents();
+    $("stepUp").hidden=false;$("extraCode").value="";
+    let accept,code;
+    try{
+      accept=await confirmAction("Dauerauftrag #"+id+" · Verlauf öffnen"+(ack?" und als gelesen markieren":""));
+      code=val("extraCode");
+    }finally{$("stepUp").hidden=true;$("extraCode").value="";}
+    if(!accept||!panel.open)return "";
+    const data=await read(ack?"watchRead":"watchDetail",{id,code});
+    if(ack)await reload();
+    if(!panel.open||document.hidden||!$("wStanding").open)return "";
+    $("standingTitle").textContent="Dauerauftrag #"+id;
+    const container=$("standingEvents");
+    container.append(element("p",data.text,"proof55"));
+    for(const entry of data.history){
+      const expired=entry.until&&entry.until*1000<=Date.now();
+      block(container,stamp(entry.stamp)+(expired?" · abgelaufen":entry.unread&&!ack?" · neu":""),
+        [entry.text,...entry.steps].join(" · "));
+    }
+    $("standingReading").hidden=false;hideTimer=setTimeout(hideEvents,120000);
+    $("standingReading").scrollIntoView({block:"start"});return "Verlauf für zwei Minuten geöffnet.";
+  }
+  function standing(data,available){
+    const {orders=[],drafts=[]}=data||{};
+    hideEvents();empty("standingOrders");
+    $("standingCount").textContent="· "+orders.filter(r=>r.active).length+" aktiv · "+
+      orders.reduce((n,r)=>n+(r.unread||0),0)+" neu · "+drafts.length+" Entwürfe";
+    options("standingDraft",[["","Neuer Auftrag"],...drafts.map((d,i)=>
+      [d.token,(i+1)+" · "+d.label+(d.personal?" · persönlich":" · Eigentümer")+(d.quiet?" · nur Postfach":"")])]);
+    onWatchInput();
+    $("standingCreate").disabled=!available;
+    for(const r of orders){
+      const id=r.id;
+      const title="#"+id+" · "+r.label+" · "+r.state+(r.personal?" · persönlich":"")+(r.unread?" · "+r.unread+" neu":"");
+      const card=block($("standingOrders"),title,r.cap?"Stufe "+r.cap+" · Priorität "+r.priority+
+        " · "+r.runs+" Prüfungen · "+r.failures+" Fehler in Folge":"");
+      const row=element("div",undefined,"row");
+      if(r.cap){
+        card.append(element("small",[
+          r.last?"Zuletzt "+stamp(r.last):"Erste Prüfung ausstehend",
+          r.active?"Nächste Prüfung "+stamp(r.due):"", "Ende "+stamp(r.expires),
+          r.restart?"Neustart freigegeben":"Pause nach Neustart"].filter(Boolean).join(" · ")));
+        row.append(action("Verlauf",()=>history(id)));
+        if(r.unread)row.append(action("Lesen und quittieren",()=>history(id,true)));
+        if(r.active)row.append(action("Pausieren",async()=>{
+          const answer=await read("watchPause",{id});await reload();return answer.text;
+        },true));
+        if(r.resume)row.append(action("Fortsetzen prüfen",()=>save("watchResume",{id})));
+      }
+      row.append(action("Löschen",()=>save("watchDelete",{id})));
+      card.append(row);
+    }
+  }
+
   function render(s){
     state=s.control;const b=state;
+    if(initial)$("standingCap").value=Math.min(s.policy.level,s.policy.tools.delegation,
+      s.policy.tools.memory,s.policy.tools.plan,s.policy.tools.rules)>=4?"4":"3";
+    standing(b.standing,b.available&&s.automation);
     $("boardNav").hidden=!b.available;
     empty("wOrders","wReports","workCounts","wJournal","demoSaved","fList");
     const open=b.orders.filter(r=>!done.includes(r.state));

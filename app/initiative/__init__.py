@@ -42,7 +42,7 @@ class Initiative(Engine):
             row[0]
             for row in self.db.execute(
                 """SELECT project FROM items UNION SELECT project FROM skills UNION SELECT project FROM jobs
-            UNION SELECT project FROM monitors UNION SELECT project FROM tickets"""
+            UNION SELECT project FROM monitors UNION SELECT project FROM standing_jobs UNION SELECT project FROM tickets"""
             )
         )
         for s in front.sessions.values():

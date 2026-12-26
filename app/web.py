@@ -24,6 +24,7 @@ from .common import CHAT, AGENT, app_for, auth, authorized, events, fail, key, s
 from .research import target
 from . import knowledge, memory, desk, webreports, resources, model_context
 from .service_health import Health
+from .standing import grammar as standing
 from .dialogue import DIRECT_REPLY, FastReply, NoFinalAnswer, Visible, conversation, direct_answer, route, spoken
 
 SID = web.RequestKey("sid", str)
@@ -326,6 +327,21 @@ class Front:
             typed = (not diagnostic and self.desk and req[SID]!="device" and data.get("source","typed")=="typed"
                      and not session["private"] and not self.remote)
             p = session.get("project")
+            if (typed and data.get("mode","auto")=="auto" and prompt==text
+                    and (watch:=standing.natural(prompt))):
+                session.pop("toolRef",None)
+                try:
+                    if watch=="standing":
+                        result=self.desk.board.standing.draft(p,prompt)
+                    elif watch=="watchQuiet":
+                        result=self.desk.board.standing.quiet_draft(p)
+                    else:
+                        result="Bitte im Kontrollzentrum die Daueraufträge öffnen. Persönliche Hinweise brauchen deine bestätigte Stimme."
+                except standing.Problem as exc:
+                    result=str(exc)
+                except ValueError:
+                    result="Bitte den Auftrag und die Freigabe für öffentliche Begriffe prüfen."
+                return await self.desk.send_result(req,{"text":result})
             topics = routing.typed(session,self.desk.policy,p) if typed else []
             try:
                 read_text=routing.corrected(prompt) if typed else prompt

@@ -260,6 +260,7 @@ class Browser(baseline.Browser):
         self.assertEqual(await page.evaluate("reportIds"), [first, second])
 
     async def test_control_center(self):
+        self.front.research_enabled=True
         desk = self.front.desk
         p = "Allgemein"
         desk.files.root = Path(self.temp.name) / "project"
@@ -307,13 +308,39 @@ class Browser(baseline.Browser):
                 await page.click("#work")
                 await page.click("button[data-panel=control]")
                 await page.select_option("#projectLevel", "3")
-                for t in ("delegation", "files", "office", "memory", "plan", "rules"):
+                for t in ("delegation", "files", "office", "memory", "plan", "rules", "research"):
                     await page.select_option("#caps select[data-tool=" + t + "]", "3")
                 await page.fill("#ownerCode", key)
                 await page.click("#applyCaps")
                 await page.click('#confirm button[value="yes"]')
                 await page.wait_for_selector('#deskMessage:has-text("Autonomie aktualisiert")')
                 await page.click("#boardNav")
+                await page.click("#wStanding summary")
+                await page.select_option("#standingExample", "release")
+                await page.select_option("#standingCap", "3")
+                self.assertTrue(await page.is_disabled("#standingRestart"))
+                await page.click("#standingPreview")
+                await page.wait_for_selector('#standingPlan:has-text("FreeCAD stable release Linux")')
+                self.assertFalse(desk.board.state(p)["standing"]["orders"])
+                with patch.object(desk.board.standing,"busy",return_value=True):
+                    await page.click("#standingCreate")
+                    await page.wait_for_selector('#preview:has-text("einmal prüfen")')
+                    await page.fill("#extraCode", key)
+                    await page.click('#confirm button[value="yes"]')
+                    await page.wait_for_selector('#standingOrders:has-text("Stabile Version")')
+                    await page.click('#standingOrders button:has-text("Pausieren")')
+                    await page.wait_for_selector('#standingOrders:has-text("Pausiert")')
+                    await page.click('#standingOrders button:has-text("Verlauf")')
+                    await page.fill("#extraCode",key)
+                    await page.click('#confirm button[value="yes"]')
+                    await page.wait_for_selector('#standingEvents:has-text("Manuell pausiert")')
+                    await fits()
+                    await page.click("#standingClose")
+                    await page.click('#standingOrders button:has-text("Löschen")')
+                    await page.fill("#extraCode",key)
+                    await page.click('#confirm button[value="yes"]')
+                    await page.wait_for_selector('#standingOrders section',state="detached")
+                await page.click("#wStanding summary")
                 await page.click("#workLearn summary")
                 await page.fill("#demoSheet", "Daten")
                 await page.click("#demoStart")

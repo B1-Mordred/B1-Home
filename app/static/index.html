@@ -758,11 +758,40 @@
   </section>
   <section id="controlCenter" hidden>
     <div class="boardTop">
-      <div><small>B1 · JARVIS 6.0</small><h3>Kontrollzentrum</h3></div>
+      <div><small>B1 · JARVIS 11.0</small><h3>Kontrollzentrum</h3></div>
       <button id="newOrder" class="primary">Projektauftrag anlegen</button>
     </div>
     <div id="workCounts" class="numberGrid"></div>
     <p id="workStatus" role="status"></p>
+    <details id="wStanding">
+      <summary>Daueraufträge <span id="standingCount"></span></summary>
+      <p>Wähle einen Entwurf oder beschreibe eine Bedingung. Die Vorschau zeigt Quellen, Empfänger und jeden geplanten Schritt. Erst deine Freigabe startet die Prüfung.</p>
+      <div class="capgrid">
+        <label>Entwurf aus dem Dialog<select id="standingDraft"></select></label>
+        <label>Beispiel einsetzen<select id="standingExample">
+          <option value="">Eigener Wortlaut</option><option value="release">Stabile Linux-Version</option>
+          <option value="rain">Regen vor der Abfahrt</option><option value="stock">Verbrauchsmaterial</option>
+          <option value="offers">Vorrat und Angebote</option><option value="devices">Gerätezustand</option>
+        </select></label>
+      </div>
+      <label id="standingTextLabel">Auftrag<textarea id="standingText" rows="2" maxlength="240" placeholder="Beobachte FreeCAD auf neue stabile Versionen für Linux."></textarea></label>
+      <div class="capgrid">
+        <label>Umfang<select id="standingCap"><option value="4">4 · Wiederkehrend</option><option value="3">3 · Einmal jetzt prüfen</option></select></label>
+        <label>Priorität<select id="standingPriority"><option value="1">Niedrig</option><option value="2" selected>Normal</option><option value="3">Hoch</option></select></label>
+        <label>Laufzeit in Tagen<input id="standingDays" type="number" min="1" max="90" value="30"></label>
+        <label>Puffer für Abfahrt in Minuten<input id="standingBuffer" type="number" min="0" max="60" value="10"></label>
+      </div>
+      <label class="toggle"><input id="standingRestart" type="checkbox"> Nach Neustart weiterarbeiten</label>
+      <label class="toggle"><input id="standingQuiet" type="checkbox"> Nur im Postfach anzeigen</label>
+      <div class="row"><button id="standingPreview">Plan prüfen</button><button id="standingCreate" class="primary">Freigabe prüfen</button></div>
+      <p class="proof55" id="standingPlan" role="status"></p>
+      <div id="standingOrders"></div>
+      <section id="standingReading" hidden>
+        <div class="row"><strong id="standingTitle"></strong><button id="standingClose">Verlauf schließen</button></div>
+        <div id="standingEvents"></div>
+      </section>
+      <small>Aktualisiere den Stand über „Aktualisieren“. Persönliche Meldungen kannst du im verifizierten Browser mit „Lies meine Auftragshinweise vor“ abrufen.</small>
+    </details>
     <details id="workMorning"><summary>Morgenbericht und offene Fragen</summary><p class="proof55" id="wBrief"></p></details>
     <div id="workDraft" hidden><p id="draftTitle"></p><button id="useDraft">Entwurf öffnen</button></div>
     <details id="workSetup">
