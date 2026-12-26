@@ -12,3 +12,4 @@
 #locations input[type=checkbox] {vertical-align:middle}
 #locations .row {align-items:end}
 #locations #siteMap a {color:var(--a)}
+#locations #siteScope {color:var(--a);border-top:1px solid var(--edge);margin-top:20px;padding-top:12px}

@@ -70,6 +70,40 @@ class Locations(Updater):
             if not self.d.front.research_enabled or self.d.policy.limit(p,"research")<level:
                 raise Problem(f"Webzugriff und Recherche auf Stufe {level} erforderlich.")
 
+    def defaults(self,p):
+        """Use only the capabilities already enabled for this project."""
+        defaults=dict(feeds=["weather","air","news"])
+        reasons=[]
+        for mode in ("auto","manual","local"):
+            try:
+                self.allowed(p,dict(defaults,mode=mode))
+            except Problem as exc:
+                reasons.append(str(exc))
+                continue
+            notice=""
+            if reasons:
+                notice=MODES[mode]+" voreingestellt. "+reasons[-1]
+            return dict(defaults,mode=mode,notice=notice)
+        raise Problem("Standort nicht freigegeben.")
+
+    def profile(self,p,data,old):
+        """Saving grants data use to selected services. Missing switches never expand an edit."""
+        geo.require(isinstance(data,dict))
+        if old:
+            return geo.profile(data)
+        cfg=dict(self.defaults(p))
+        cfg.pop("notice")
+        cfg.update(dict(country="DE",zone="Europe/Berlin",postal="",address="",lat=None,lon=None,
+                        road="",district="",station="",nearby="",target="",alerts=[]))
+        cfg.update(data)
+        geo.require(isinstance(cfg["feeds"],list))
+        if "feeds" not in data and cfg["country"]=="DE" and cfg["district"]:
+            cfg["feeds"].append("warnings")
+        cfg.setdefault("precise",cfg["mode"]!="local" and cfg["lat"] is not None and
+                       any(k in cfg["feeds"] for k in ("weather","air")))
+        cfg.setdefault("autoRoute",cfg["mode"]=="auto" and "route" in cfg["feeds"])
+        return geo.profile(cfg)
+
     def active(self,p,epoch,cfg):
         try:
             self.allowed(p,cfg)
@@ -109,6 +143,7 @@ class Locations(Updater):
         response=dict(slot=slot,version=ver,slots=[x[0] for x in self.db.execute(
                       "SELECT slot FROM locations WHERE project=? ORDER BY slot",(p,))],rows=[])
         if not cfg:
+            response["defaults"]=self.defaults(p)
             return response
         now=datetime.now(geo.zone(cfg["zone"]))
         ok=self.active(p,epoch,cfg)
@@ -185,8 +220,12 @@ class Locations(Updater):
             self.wake.set()
             return self.read(p,slot)
         if verb=="save":
-            new=geo.profile(a["config"])
+            new=self.profile(p,a["config"],cfg) if "code" in a else geo.profile(a["config"])
             self.allowed(p,new)
+            if "code" in a:
+                # The form shows purpose, precision, destinations and cadence before saving.
+                # Older clients may still use the standard two-step confirmation below.
+                return self.commit(p,s,(slot,ver,json.dumps(new)),a)
             detail=slot+" · "+new["city"]+" ("+new["country"]+") · "+MODES[new["mode"]]
             if new["mode"]!="local" and new["feeds"]:
                 detail+="\nExterne Abrufe · "+", ".join(feeds.SOURCES[k] for k in self.kinds(new,True))

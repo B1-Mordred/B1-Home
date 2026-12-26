@@ -11,16 +11,46 @@ window.locationsUI=({panel,sendAction,confirmAction,bind,options,block,busy})=>{
     if(!active(n))throw new DOMException("Abbruch","AbortError");
     return result;
   };
+  const selected=k=>form.querySelector('[name=feeds][value="'+k+'"]').checked;
+  let districtDefault=false;
   function mode(){
-    $("siteOnline").hidden=field("mode").value==="local";
-    $("siteAuto").hidden=field("mode").value!=="auto";
-    $("siteDaily").hidden=$("siteAuto").hidden||!form.querySelector('[name=feeds][value=route]').checked;
+    const online=field("mode").value!=="local",auto=field("mode").value==="auto";
+    const gps=field("lat").value!==""&&field("lon").value!=="";
+    const meteo=selected("weather")||selected("air");
+    if(districtDefault){
+      form.querySelector('[name=feeds][value=warnings]').checked=
+        field("country").value.toUpperCase()==="DE"&&/^[0-9]{5}$/.test(field("district").value);
+    }
+    $("siteOnline").hidden=!online;
+    $("siteAuto").hidden=!auto;
+    $("siteDaily").hidden=!auto||!selected("route");
+    $("siteAccuracy").hidden=!gps||!meteo;
+    const uses=[];
+    if(online){
+      const precise=gps&&meteo&&field("precise").checked;
+      const center=selected("route")||meteo&&!precise||!gps&&(
+        form.querySelector("[name=feeds]:checked")||form.querySelector("[value=dark]").checked);
+      if(center)uses.push("Ort und Land an Open-Meteo zur Ortssuche");
+      if(meteo)uses.push((precise?"eigene GPS-Koordinaten":"öffentliche Ortsmitte")+" an Open-Meteo für Wetter oder Luft");
+      if(selected("news"))uses.push("Ort und Land an Google News");
+      if(selected("warnings"))uses.push("Kreisschlüssel an das BBK");
+      if(selected("traffic"))uses.push("Autobahnkennung an die Autobahn GmbH");
+      if(selected("transit"))uses.push("Haltestellennummer an bahn.de");
+      if(selected("nearby"))uses.push("Ort und Kategorie an den öffentlichen Suchdienst");
+      if(selected("route"))uses.push("Zielort an Open-Meteo und beide Ortsmitten an OSRM "+
+        (auto&&field("autoRoute").checked?"alle 24 Stunden":"nur auf Abruf"));
+    }
+    $("siteScope").textContent=uses.length?
+      (auto?"Automatisch nach dem Speichern":"Auf Abruf")+" · "+uses.join(" · "):"Nur lokale Nutzung auf B1.";
   }
-  field("mode").onchange=mode;
-  form.querySelector('[name=feeds][value=route]').onchange=mode;
+  form.addEventListener("input",event=>{
+    if(event.target.name==="feeds"&&event.target.value==="warnings")districtDefault=false;
+    mode();
+  });
+  form.addEventListener("change",mode);
   function clear(){
     generation++;
-    form.reset();form.hidden=true;mode();
+    districtDefault=false;form.reset();form.hidden=true;mode();
     $("siteCode").value="";$("siteName").value="";
     $("siteStatus").textContent="";
     $("siteCards").replaceChildren();
@@ -42,7 +72,11 @@ window.locationsUI=({panel,sendAction,confirmAction,bind,options,block,busy})=>{
     $("siteEdit").hidden=$("siteDelete").hidden=$("siteCurrent").hidden=!version;
     form.hidden=!!version;
     if(!version){
-      $("siteStatus").textContent="Noch kein Standort hinterlegt.";
+      field("mode").value=view.defaults.mode;
+      for(const el of form.querySelectorAll("[name=feeds]"))el.checked=view.defaults.feeds.includes(el.value);
+      districtDefault=true;
+      mode();
+      $("siteStatus").textContent="Noch kein Standort hinterlegt. "+view.defaults.notice;
       return;
     }
     const label=!view.active?"Freigabe prüfen":{local:"Nur lokal",manual:"Manueller Abruf",auto:"Automatisch"}[view.mode];
@@ -104,8 +138,7 @@ window.locationsUI=({panel,sendAction,confirmAction,bind,options,block,busy})=>{
     out.feeds=data.getAll("feeds");
     out.alerts=out.mode==="auto"?data.getAll("alerts"):[];
     out.autoRoute=out.mode==="auto"&&out.feeds.includes("route")&&field("autoRoute").checked;
-    out.precise=out.mode!=="local"&&field("precise").checked;
-    if(out.precise&&(out.lat===null||!out.feeds.some(k=>["weather","air"].includes(k))))throw Error("GPS erfordert beide Koordinaten und Wetter oder Luft.");
+    out.precise=out.mode!=="local"&&out.lat!==null&&out.feeds.some(k=>["weather","air"].includes(k))&&field("precise").checked;
     if(out.alerts.some(k=>["rain","frost"].includes(k))&&!out.feeds.includes("weather"))throw Error("Für Regen und Frost auch Wetter auswählen.");
     if(out.alerts.includes("warning")&&!out.feeds.includes("warnings"))throw Error("Bitte auch BBK-Warnungen einrichten.");
     for(const [feed,key] of Object.entries({transit:"station",traffic:"road",warnings:"district",nearby:"nearby",route:"target"})){
@@ -118,6 +151,10 @@ window.locationsUI=({panel,sendAction,confirmAction,bind,options,block,busy})=>{
     for(const name of fields)field(name).value=c[name]??"";
     for(const el of form.querySelectorAll("input[type=checkbox]"))
       el.checked=Array.isArray(c[el.name])?c[el.name].includes(el.value):c[el.name]===true;
+    // Keep an existing opt-out. Apply defaults for functions that were never configured.
+    if(c.lat===null)field("precise").checked=true;
+    if(!c.feeds.includes("route"))field("autoRoute").checked=true;
+    districtDefault=!c.district&&!c.feeds.includes("warnings");
     $("siteCurrent").hidden=true;form.hidden=false;mode();field("city").focus();
     return "Zum Speichern den Anmeldecode erneut eingeben.";
   });
@@ -132,7 +169,11 @@ window.locationsUI=({panel,sendAction,confirmAction,bind,options,block,busy})=>{
     return result.text;
   }
   form.onsubmit=e=>e.preventDefault();
-  bind("siteSave",()=>change("save",{config:config()}));
+  bind("siteSave",async()=>{
+    const result=await request("save",{config:config(),code:code()});
+    await load();
+    return result.text;
+  });
   bind("siteDelete",()=>change("delete"));
   bind("siteCancel",()=>load());
   bind("siteUpdate",async()=>{show(await request("refresh"));return "Abruf gestartet. Den Stand zeigt jede Quelle einzeln.";});
@@ -147,6 +188,7 @@ window.locationsUI=({panel,sendAction,confirmAction,bind,options,block,busy})=>{
     if(!active(n)||form.hidden)return;
     field("lat").value=pos.coords.latitude.toFixed(6);
     field("lon").value=pos.coords.longitude.toFixed(6);
+    mode();
     return "Position übernommen. Genauigkeit etwa "+Math.round(pos.coords.accuracy)+" m. Vor dem Speichern prüfen.";
   });
   return {enter,reset};

@@ -1,6 +1,6 @@
 # Standort und lokale Auskünfte
 
-Unter **Arbeit → Standort** legst du pro Projekt einen Hauptstandort und bis zu acht eigene Terminalstandorte an. Bei der Installation ist kein Ort eingetragen. Das Update setzt keine Rechte herauf.
+Unter **Arbeit → Standort** legst du pro Projekt einen Hauptstandort und bis zu acht eigene Terminalstandorte an. Bei der Installation ist kein Ort eingetragen. Ohne gespeichertes Profil startet kein Standortabruf.
 
 ## Einrichten
 
@@ -8,8 +8,9 @@ Unter **Arbeit → Standort** legst du pro Projekt einen Hauptstandort und bis z
 2. Wähle dein Projekt. Prüfe unter **Arbeit → Autonomie** die gewünschten Stufen. Nach einer Änderung der Projektrechte musst du die Standortabrufe neu bestätigen.
 3. Trage unter **Standort** Ort, zweistelliges Länderkürzel und Zeitzone ein. Für Deutschland ist `Europe/Berlin` voreingestellt. Straße und PLZ sind optional. Die PLZ hilft lokal bei gleichnamigen Orten. Für ein anderes Land gib die dort gültige Zeitzone an.
 4. Für den genauen Standort trägst du Breite und Länge in Dezimalgrad ein. Alternativ übernimmt der Browser auf Knopfdruck seine aktuelle Position einmalig. Prüfe Genauigkeit und Ort, besonders bei der Einrichtung eines anderen Geräts. Der Browser kann hierfür eigene Standortdienste verwenden. Es gibt keine laufende Ortung. Die Straßenadresse wird nicht extern in Koordinaten umgewandelt.
-5. Wähle **Nur lokal**, **Auf Abruf** oder **Automatisch aktuell halten**. Wetter, Luft und Lokalnachrichten sind für den Onlinebetrieb vorausgewählt. Ergänze bei Bedarf weitere Quellen und Hinweise. Trage den lokalen Anmeldecode ein und prüfe die Vorschau. Die Bestätigung gilt 90 Sekunden und nur für den gezeigten Stand.
-6. Im Automatikmodus beginnt der Abruf nach dem Speichern. Der Dienst aktualisiert fällige Quellen auch bei geschlossenem Browser. Die geöffnete Ansicht zeigt je Quelle den Stand in Ortszeit, Fehler und den nächsten geplanten Versuch. Unter **Standort bearbeiten** kannst du mit dem Code die privaten Felder einsehen und ändern.
+5. Prüfe die Vorauswahl. JARVIS wählt für neue Profile den höchsten erlaubten Abrufmodus. Du kannst jederzeit auf **Auf Abruf** oder **Nur lokal** wechseln. Wetter, Luftqualität mit Pollen und Lokalnachrichten sind für den Onlinebetrieb vorausgewählt. Ein deutscher Kreisschlüssel aktiviert zusätzlich die BBK-Warnungen. Du kannst jeden Dienst einzeln abwählen. Die Sonnenzeiten berechnet B1 selbst, sobald Koordinaten oder eine eindeutige Ortsmitte vorliegen.
+6. Über **Standort speichern** siehst du die Empfänger und den Umfang der Übertragung. Trage deinen lokalen Anmeldecode ein und speichere. Damit dürfen die eingeschalteten Funktionen die nötigen Angaben verwenden. Weitere Freigabedialoge entfallen. Beim bloßen Ausfüllen des Formulars startet kein Anbieterabruf.
+7. Im Automatikmodus beginnt der Abruf nach dem Speichern. Der Dienst aktualisiert fällige Quellen auch bei geschlossenem Browser. Die geöffnete Ansicht zeigt je Quelle den Stand in Ortszeit, Fehler und den nächsten geplanten Versuch. Unter **Standort bearbeiten** kannst du mit dem Code die privaten Felder einsehen und ändern.
 
 ### Freigaben
 
@@ -21,6 +22,8 @@ Unter **Arbeit → Standort** legst du pro Projekt einen Hauptstandort und bis z
 | Sonnenuntergang als rein lokaler Hinweis | Eigene Koordinaten, Automatikmodus, alle öffentlichen Quellen abgewählt, Projekt, Standort und Regeln auf 4 sowie aktive Automatisierung |
 | Verifizierte Stimme | Persönliches Leserecht **Standort**, Projekt, Stimmprofil, Standort und Sprecher ab 3. Für externe Auskünfte zusätzlich das persönliche Recht **Websuche** und Webbeobachtung ab 3. |
 | Sprachterminal | Zusätzlich Terminalfreigabe ab 3 und gültige Kopplung. In gemeinsam genutzten Räumen bleibt die persönliche Standortauskunft gesperrt. |
+
+Bei älteren Projekten ohne eigene Standortgrenze übernimmt JARVIS für die Onlinefunktionen die vorhandene Projekt- und Recherchegrenze. Eine ausdrücklich gesetzte Standortgrenze bleibt erhalten. Sind Onlinezugriff oder Automatik gesperrt, zeigt die Einrichtung den Grund. Ein lokal gespeichertes Profil bleibt auch bei später verfügbarem Internet lokal. Frühere Einstellungen und abgewählte Dienste bleiben bei einem Update erhalten.
 
 Das Recht **Standort** wird bestehenden Stimmprofilen nicht automatisch hinzugefügt. Die Freigabe gehört zur Person und gilt unabhängig vom verwendeten Mikrofon. Die Stimmabfrage liest den gespeicherten Stand. Sie löst keine zusätzliche Standortübermittlung aus. Für ein bestimmtes Raumterminal trägst du den bei der Kopplung verwendeten Namen unter **Neues Terminal** ein. Ohne eigenes Profil verweist das Terminal auf den Hauptstandort. Ein normales Browserfenster verwendet den Hauptstandort.
 
@@ -40,9 +43,9 @@ Das Recht **Standort** wird bestehenden Stimmprofilen nicht automatisch hinzugef
 | Fahrstrecke und geschätzte Fahrzeit mit dem Auto | Beide **öffentlichen Ortsmitten** an [OSRM](https://project-osrm.org/), © [OpenStreetMap-Mitwirkende](https://www.openstreetmap.org/copyright) | Über **Fahrzeit abrufen** oder nach gesonderter Freigabe alle 24 Stunden, ohne Live-Verkehr |
 | Sonnenaufgang, Sonnenuntergang und Tageslicht | Lokale Näherung aus Koordinaten, Datum und Zeitzone. Gelände und Gebäude bleiben unberücksichtigt. | Bei jeder Anzeige |
 
-**GPS-Freigabe.** Nur mit dem eigenen Häkchen und der anschließenden Bestätigung erhält Open-Meteo für die ausgewählten Wetter- und Luftdaten die eingetragenen GPS-Koordinaten. Ohne diese Freigabe wird die öffentliche Ortsmitte verwendet. Bei mehreren Treffern prüft B1 die PLZ und gegebenenfalls die Nähe zu den hinterlegten Koordinaten lokal. Bleibt die Zuordnung unklar, werden abhängige Auskünfte ausgesetzt. Die übrigen Quellen laufen weiter.
+**GPS bei Wetter und Luft.** Wenn du Koordinaten einträgst, verwendet JARVIS sie beim Speichern eines neuen Onlineprofils für die ausgewählten Wetter- und Luftdaten bei Open-Meteo. Wähle die GPS-Option ab, um dafür die öffentliche Ortsmitte zu verwenden. Die anderen Anbieter erhalten keine privaten GPS-Koordinaten. Die lokale Sonnenberechnung nutzt den eingetragenen Punkt auch bei abgewählter GPS-Option. Bei mehreren Treffern prüft B1 die PLZ und gegebenenfalls die Nähe zu den hinterlegten Koordinaten lokal. Bleibt die Zuordnung unklar, werden abhängige Auskünfte ausgesetzt. Die übrigen Quellen laufen weiter.
 
-**Fahrzeit.** Wähle im Automatikmodus „Luftlinie und Fahrzeit“, trage den Zielort ein und bestätige die tägliche OSRM-Abfrage mit dem zusätzlichen Häkchen. Ohne dieses Häkchen bleibt die Fahrzeit ein manueller Abruf. In beiden Fällen nutzt B1 eine vorhandene Auskunft 24 Stunden lang. Eine Änderung der Projektrechte oder das Stoppen der Abrufe widerruft auch die tägliche Abfrage. [Kartenfehler bei OpenStreetMap melden](https://www.openstreetmap.org/fixthemap).
+**Fahrzeit.** Die Route ist anfangs ausgeschaltet. Wählst du bei der Einrichtung im Automatikmodus „Luftlinie und Fahrzeit“ und trägst den Zielort ein, ist die tägliche OSRM-Abfrage voreingestellt. Du kannst die tägliche Abfrage abwählen und die Fahrzeit nur auf Abruf berechnen lassen. In beiden Fällen nutzt B1 eine vorhandene Auskunft 24 Stunden lang. Eine Änderung der Projektrechte oder das Stoppen der Abrufe widerruft auch die tägliche Abfrage. [Kartenfehler bei OpenStreetMap melden](https://www.openstreetmap.org/fixthemap).
 
 Für die Onlinefunktionen benötigt B1 ausgehende Verbindungen über den bestehenden isolierten Recherchedienst. Die Anbieter sehen die an sie gesendeten Angaben und die öffentliche IP-Adresse. Auch Ortsname, Haltestelle und Zielort können Rückschlüsse auf den Standort erlauben. Beachte die Nutzungsbedingungen von [GeoNames](https://www.geonames.org/), [Open-Meteo](https://open-meteo.com/) und der übrigen Anbieter. Öffentliche Schnittstellen können sich ändern, fehlen oder zeitweise ausfallen.
 
@@ -56,7 +59,7 @@ Optional meldet JARVIS eine Tagesprognose mit mindestens 65 % Niederschlagswahrs
 
 - B1 speichert das Profil und den letzten nutzbaren Stand pro Quelle in der verschlüsselten Projektdatenbank der regulären Installation. Beim Neustart übernimmt der Dienst die Fälligkeiten. Bei Fehlern wächst die Wartezeit von einer Minute bis höchstens zum normalen Intervall oder sechs Stunden. Bei einem Ausfall des Routendiensts wartet B1 mindestens eine Stunde. Bei voller Auslastung des lokalen Recherchedienstes werden automatische Anfragen nach einer Minute erneut versucht. Veraltete Daten bleiben in der Ansicht markiert. JARVIS gibt sie nicht als aktuelle Sprachauskunft aus.
 - **Abrufe stoppen und Daten leeren** verwirft wartende Abrufe, stoppt weitere Übermittlungen, entfernt den Anbieterstand und setzt GPS-Freigabe und Hinweise zurück. Das private Profil bleibt erhalten. Bereits übermittelte Anfragen lassen sich nicht zurückholen.
-- Eine tatsächliche Änderung der Projektrechte oder der globale Notstopp widerruft auch die Standortabrufe. Eine erneute Freigabe erfordert die Bearbeitung und Bestätigung des Profils. **Standort löschen** entfernt das Profil mitsamt den abgerufenen Daten. Bereits erstellte allgemeine Projekthinweise und frühere Sicherungen haben ihren eigenen Lebenszyklus.
+- Eine tatsächliche Änderung der Projektrechte oder der globale Notstopp widerruft auch die Standortabrufe. Wähle zum Fortsetzen den gewünschten Abrufmodus und speichere das Profil erneut. **Standort löschen** entfernt das Profil mitsamt den abgerufenen Daten. Bereits erstellte allgemeine Projekthinweise und frühere Sicherungen haben ihren eigenen Lebenszyklus.
 
 ## Abnahme auf B1
 

@@ -143,6 +143,65 @@ class Sites(unittest.IsolatedAsyncioTestCase):
         self.loc.commit("P",self.s,self.s.pop("deskPending")[4],dict(code="owner"))
         return self.loc.get("P",slot)[0]
 
+    async def test_save_grants_enabled_services_only(self):
+        defaults=self.loc.read("P","home")["defaults"]
+        self.assertEqual(defaults,dict(mode="auto",feeds=["weather","air","news"],notice=""))
+        data=dict(city=HOME["city"],lat=HOME["lat"],lon=HOME["lon"],district="54321")
+        async def submit(config,code="owner"):
+            return await self.loc.request("P",self.s,dict(verb="save",version=self.loc.get("P","home")[0],
+                                                          slot="home",config=config,code=code))
+        with self.assertRaises(Problem):
+            await submit(data,code="wrong")
+        self.loc.pull.assert_not_called()
+        result=await submit(data)
+        self.assertNotIn("token",result)
+        self.assertNotIn("deskPending",self.s)
+        cfg=self.loc.get("P","home")[2]
+        self.assertTrue(cfg["precise"])
+        self.assertEqual(cfg["mode"],"auto")
+        self.assertEqual(cfg["feeds"],["weather","air","news","warnings"])
+        with patch("app.places.update.asyncio.sleep",new_callable=AsyncMock):
+            await self.loc.tick()
+            self.assertEqual({x.args[0]["kind"] for x in self.loc.pull.await_args_list},set(cfg["feeds"]))
+            self.assertEqual({x.args[0]["kind"] for x in self.loc.pull.await_args_list if "lat" in x.args[0]},
+                             {"weather","air"})
+            with self.assertRaises(ValueError):
+                await submit(data)
+            await submit(dict(cfg,precise=False,feeds=["news"]))
+            self.loc.pull.reset_mock()
+            await self.loc.tick()
+            self.loc.pull.assert_awaited_once_with(dict(kind="news",city=cfg["city"],country="DE"))
+
+    async def test_legacy_project_uses_its_existing_research_ceiling_only_if_unset(self):
+        for project,extra in [("before",{}),("limited",{"location":2}),("blocked",{"location":0})]:
+            self.d.db.execute("INSERT INTO authority VALUES(?,?,?,?)",
+                              (project,4,json.dumps(dict(research=4,rules=4,**extra)),1))
+        self.d.policy=authority.Policy(self.d.db)
+        self.assertEqual(self.loc.defaults("before")["mode"],"auto")
+        self.assertEqual(self.loc.defaults("limited")["mode"],"local")
+        self.assertRaises(Problem,self.loc.defaults,"blocked")
+        self.assertEqual(self.loc.defaults("new")["mode"],"local")
+        await self.loc.tick()
+        self.loc.pull.assert_not_called()
+
+    async def test_defaults_do_not_raise_caps_or_enable_offline_lookups(self):
+        for cap,mode in [(4,"auto"),(3,"manual"),(2,"local")]:
+            self.d.policy.change("P",4,dict(dict.fromkeys(authority.TOOLS,4),research=cap))
+            before=self.d.policy.view("P")
+            self.assertEqual(self.loc.read("P","home")["defaults"]["mode"],mode)
+            self.assertEqual(self.d.policy.view("P"),before)
+        self.d.policy.change("P",4,dict.fromkeys(authority.TOOLS,4))
+        self.d.automation=False
+        self.assertEqual(self.loc.defaults("P")["mode"],"manual")
+        self.d.front.research_enabled=False
+        self.assertEqual(self.loc.defaults("P")["mode"],"local")
+        await self.loc.request("P",self.s,dict(verb="save",version="",slot="home",code="owner",
+                                               config=dict(city="Dorf",lat=1,lon=2)))
+        self.d.front.research_enabled=True
+        self.d.automation=True
+        await self.loc.tick()
+        self.loc.pull.assert_not_called()
+
     async def test_cold_start_manual_refresh_and_offline(self):
         await self.loc.tick()
         self.assertIsNone(self.loc.select("P","Wie ist das Wetter?")[1])

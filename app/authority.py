@@ -45,6 +45,10 @@ class Policy:
         db.executescript(TABLES)
         self.stopped=bool(db.execute("SELECT 1 FROM emergency").fetchone())
         self.rules={p:(n,json.loads(tools),epoch) for p,n,tools,epoch in db.execute("SELECT * FROM authority")}
+        # Before sites existed, projects could not set a separate location ceiling.
+        # Inherit only their existing public research scope. Never replace an explicit cap.
+        for n,tools,_ in self.rules.values():
+            tools.setdefault("location",max(2,min(n,tools.get("research",2))))
         db.create_function("can_learn",1,lambda p:int(self.limit(p,"memory")>=2))
         db.create_function("can_index",1,lambda p:int(self.limit(p,"files")>=2))
 

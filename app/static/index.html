@@ -1477,7 +1477,7 @@
     </div>
     <form id="siteForm" hidden autocomplete="off">
       <h2>Privates Standortprofil</h2>
-      <p>Adresse und PLZ bleiben auf B1. Für ein Terminal gilt der hier hinterlegte Ort, bis du ihn änderst. Ohne eigenes Profil gilt der Hauptstandort.</p>
+      <p>Mit dem Speichern gibst du die eingetragenen Daten für die eingeschalteten Funktionen frei. Adresse und PLZ bleiben auf B1. Für ein Terminal gilt der hier hinterlegte Ort, bis du ihn änderst. Ohne eigenes Profil gilt der Hauptstandort.</p>
       <div class="siteFields">
         <label>Ort<input name="city" required minlength="2" maxlength="64" placeholder="Ortsname"></label>
         <label>Ländercode<input name="country" required maxlength="2" value="DE"></label>
@@ -1497,14 +1497,14 @@
         <option value="auto">Automatisch aktuell halten · Stufe 4</option>
       </select></label>
       <div id="siteOnline" hidden>
-        <p>Unter Autonomie müssen Projekt, Standort und Webbeobachtung die gewählte Stufe erlauben. Für die Automatik brauchen auch die Regeln Stufe 4.</p>
+        <p>Die Vorauswahl richtet sich nach deinen Projektfreigaben unter Autonomie. Du kannst Dienste jederzeit abwählen.</p>
         <p>Je nach Auswahl gehen Ortsname, Land, öffentliche Ortsmitte und die unten ausgewählten Kennungen an die jeweiligen Anbieter. Die PLZ hilft lokal bei mehreren Treffern.</p>
         <div class="siteFields">
           <label><input type="checkbox" name="feeds" value="weather" checked> Wetter und UV · 30 min</label>
           <label><input type="checkbox" name="feeds" value="air" checked> Luft und Pollen · 1 h</label>
           <label><input type="checkbox" name="feeds" value="news" checked> Lokale Nachrichten · 1 h</label>
         </div>
-        <label><input type="checkbox" name="precise"> Eigene GPS-Koordinaten für Wetter und Luft an Open-Meteo senden</label>
+        <label id="siteAccuracy" hidden><input type="checkbox" name="precise" checked> Wetter und Luft am eingetragenen GPS-Punkt über Open-Meteo abrufen. Abwählen für die öffentliche Ortsmitte.</label>
         <h2>Zusätzliche Quellen</h2>
         <div class="siteFields">
           <div><label><input type="checkbox" name="feeds" value="warnings"> BBK-Warnungen · 10 min</label>
@@ -1520,8 +1520,8 @@
           <div><label><input type="checkbox" name="feeds" value="route"> Luftlinie und Fahrzeit</label>
             <label>Zielort im selben Land<input name="target" maxlength="64" placeholder="Ortsname"></label></div>
         </div>
-        <label id="siteDaily" hidden><input type="checkbox" name="autoRoute"> Fahrzeit alle 24 Stunden automatisch über OSRM abrufen</label>
-        <small>OSRM erhält ausschließlich die öffentlichen Ortsmitten. Fahrzeit ohne Live-Verkehr. Ohne tägliche Freigabe erfolgt der Abruf nur auf Knopfdruck. Die Luftlinie berechnet B1 selbst.</small>
+        <label id="siteDaily" hidden><input type="checkbox" name="autoRoute" checked> Fahrzeit alle 24 Stunden automatisch über OSRM abrufen</label>
+        <small>OSRM erhält ausschließlich die öffentlichen Ortsmitten. Fahrzeit ohne Live-Verkehr. Wählst du die Automatik ab, erfolgt der Abruf nur auf Knopfdruck. Die Luftlinie berechnet B1 selbst.</small>
       </div>
       <div id="siteAuto" hidden>
         <h2>Automatische Hinweise im Projekt</h2>
@@ -1532,7 +1532,8 @@
           <label><input type="checkbox" name="alerts" value="warning"> Amtliche Warnmeldung</label>
         </div>
       </div>
-      <div class="row"><button id="siteSave" type="button" class="primary">Prüfen und speichern</button>
+      <p id="siteScope" role="status"></p>
+      <div class="row"><button id="siteSave" type="button" class="primary">Standort speichern</button>
         <button id="siteCancel" type="button">Verwerfen</button></div>
       <small>Zum Speichern oben den lokalen Anmeldecode eingeben. Bei Änderungen der Projektrechte endet die Freigabe.</small>
     </form>
