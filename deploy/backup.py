@@ -72,7 +72,8 @@ def restore(name):
                     '$.cap',min(json_extract(body,'$.cap'),2),'$.target','','$.note','Wiederherstellung · Freigabe prüfen')""")
             if "partner_skills" in tables:
                 db.execute("UPDATE partner_skills SET status='Geprüft',epoch=-1 WHERE status='Aktiv'")
-            for table in ("partner_signals","partner_links"):
+            # Retain item references and history, but never revive a revoked project grant.
+            for table in ("partner_signals","partner_links","inventory_grants"):
                 if table in tables:
                     db.execute(f"DELETE FROM {table}")
             if "mandates" in tables:

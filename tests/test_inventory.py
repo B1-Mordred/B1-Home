@@ -8,7 +8,7 @@ from unittest.mock import patch, AsyncMock
 from app.inventory import Inventory as Ledger
 from app.inventory import commands as stock
 from app.world import model
-from app import authority
+from app import authority, storage
 from app.partner import twin
 from app.speakers import profiles
 from test_speakers import Rig, block, measure, references
@@ -365,3 +365,43 @@ class Inventory(Rig, unittest.IsolatedAsyncioTestCase):
             await self.apply("out", id=ident, rev=1, amount=3, place="Regal A")
         self.assertEqual(self.row()["stock"], 8)
         self.assertEqual(self.row()["rev"], 1)
+
+
+@unittest.skipUnless(storage.cipher, "SQLCipher im Docker-Image")
+class Recovery(unittest.TestCase):
+    def test_restore_keeps_stock_and_ledger_without_reactivating_old_shares(self):
+        import secrets
+        import tempfile
+        from contextlib import closing
+        from pathlib import Path
+        from app import inventory
+        from deploy import backup
+
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            for name in ("keys", "state", "backups"):
+                (root/name).mkdir()
+            (root/"keys/login").write_text("test-login")
+            env, key, path = root/"settings", root/"master", root/"state/memory.sqlite"
+            key.write_text(secrets.token_hex(32))
+            env.write_text("TEST=local")
+            with closing(storage.connect(path, master=key, rows=True)) as db, db:
+                db.executescript(inventory.SCHEMA)
+                db.execute("""INSERT INTO inventory_items(id,project,rev,code,name,kind,unit,minimum,bins)
+                              VALUES(1,'Lager',1,'M3','Testschrauben','supply','Stück',3,'{"Regal":8}')""")
+                db.execute("INSERT INTO inventory_events VALUES(1,1,1,'Oberfläche','Eingang',8)")
+                db.execute("INSERT INTO inventory_grants VALUES(1,'Bau','book')")
+                db.execute("INSERT INTO inventory_links VALUES('Bau','Schraube',1)")
+            with patch.multiple(backup, root=root, dest=root/"backups", settings=env), patch.object(storage, "MASTER", key):
+                backup.snapshot()
+                snap = next((root/"backups").iterdir())
+                self.assertFalse(storage.plain(snap/"memory.sqlite"))
+                self.assertNotIn(b"Testschrauben", (snap/"memory.sqlite").read_bytes())
+                with closing(storage.connect(path, master=key)) as db, db:
+                    db.execute("DELETE FROM inventory_grants")
+                backup.restore(snap.name)
+            with closing(storage.connect(path, master=key, rows=True)) as db:
+                self.assertEqual(db.execute("SELECT stock FROM inventory_events").fetchone()[0], 8)
+                self.assertEqual(db.execute("SELECT name FROM inventory_items").fetchone()[0], "Testschrauben")
+                self.assertFalse(db.execute("SELECT * FROM inventory_grants").fetchall())
+                self.assertEqual(db.execute("SELECT item FROM inventory_links").fetchone()[0], 1)

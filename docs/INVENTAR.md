@@ -1,6 +1,6 @@
 # Zentrales Inventar auf B1
 
-Das Inventar läuft im bestehenden lokalen Docker-Dienst. Artikel, Mengen, Lagerorte, Projektfreigaben und Buchungsjournal liegen in der verschlüsselten Datenbank des Arbeitsbereichs. Der Betrieb benötigt weder Websuche noch einen externen Dienst. Das Inventar ist Teil der regulären Datensicherung. Stimmprofile bleiben im separaten Tresor.
+Das Inventar läuft im bestehenden lokalen Docker-Dienst. Artikel, Mengen, Lagerorte, Projektfreigaben und Buchungsjournal liegen in der verschlüsselten Datenbank des Arbeitsbereichs. Der Betrieb benötigt weder Websuche noch einen externen Dienst. Das Inventar ist Teil der regulären Datensicherung. Nach einer Wiederherstellung bleiben Artikel, Buchungsjournal und Verknüpfungen erhalten. Projektübergreifende Freigaben müssen im Eigentümerprojekt neu erteilt werden. Bis dahin melden betroffene Verknüpfungen, dass der Bestand nicht verfügbar ist. Stimmprofile bleiben im separaten Tresor.
 
 ## In Betrieb nehmen
 
