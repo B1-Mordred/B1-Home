@@ -132,7 +132,13 @@ class Router:
         self.offered = set()
         self.timeout = int(os.getenv("B1_TIMEOUT", "300"))
         self.slot = asyncio.Lock()
-        token = key("model-pool") if not self.remote and os.getenv("B1_MODEL_CATALOG") else None
+        token = None
+        if not self.remote and os.getenv("B1_MODEL_CATALOG"):
+            try:
+                token = key("/model-meta/pool.key")
+            except (OSError, RuntimeError, ValueError):
+                # The manager disables the optional pool if its credential is missing.
+                pass
         self.manager = model_manager.Manager(self, token)
 
     async def discover(self, light):

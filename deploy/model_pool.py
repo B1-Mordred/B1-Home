@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import re
+import secrets
 import stat
 import sys
 import tempfile
@@ -43,6 +44,24 @@ def inventory(folder, verify=False):
     return catalog
 
 
+def pool_key(meta):
+    # A private credential for these two containers only. Never change the set
+    # of backed-up user settings or service keys during a verified upgrade.
+    path = meta / "pool.key"
+    if not os.path.lexists(path):
+        with tempfile.NamedTemporaryFile(dir=meta) as f:
+            f.write(secrets.token_hex(24).encode("ascii"))
+            f.flush()
+            os.fsync(f.fileno())
+            os.fchmod(f.fileno(), 0o400)
+            os.link(f.name, path)
+    info = path.lstat()
+    if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
+            or info.st_nlink != 1 or stat.S_IMODE(info.st_mode) != 0o400
+            or info.st_size != 48 or not re.fullmatch(b"[0-9a-f]{48}", path.read_bytes())):
+        raise ValueError()
+
+
 def run(root, command, *args):
     os.umask(0o077)
     pool = root/"model-pool"
@@ -76,6 +95,8 @@ def run(root, command, *args):
         os.link(path,archive/path.name)
         path.unlink()
     elif command == "check" and not args:
+        if entries:
+            pool_key(meta)
         payload = json.dumps(entries,sort_keys=True).encode()
         with tempfile.NamedTemporaryFile(dir=meta,delete=False) as f:
             f.write(payload)

@@ -348,7 +348,6 @@ services:
       - ./.local/model-meta:/model-meta:ro
       - ./.local/model-links:/model-links:ro
       - ./.local/model-results:/model-results
-      - ./.local/keys/model-pool:/run/b1/model-pool:ro
       - ./.local/keys/router-ui:/run/b1/router-ui:ro
       - ./.local/keys/router-agent:/run/b1/router-agent:ro
       - ./.local/keys/router-plan:/run/b1/router-plan:ro
@@ -375,7 +374,12 @@ services:
       B1_MODEL_CATALOG: "${B1_MODEL_CATALOG:-}"
     volumes:
       - ./.local/model-pool:/models:ro
-      - ./.local/keys/model-pool:/run/b1/model-pool:ro
+      - type: bind
+        source: ./.local/model-meta/pool.key
+        target: /run/b1/model-pool
+        read_only: true
+        bind:
+          create_host_path: false
     command: ["--models-dir", "/models", "--models-max", "1",
               "--host", "0.0.0.0", "--port", "8080", "--api-key-file", "/run/b1/model-pool",
               "--no-webui", "--no-warmup", "--jinja", "--reasoning", "off",

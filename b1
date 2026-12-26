@@ -104,7 +104,7 @@ for folder in model-pool model-meta model-results model-links; do
   mkdir -p ".local/$folder"
   chmod 700 ".local/$folder"
 done
-for k in model-pool router-plan router-ui router-agent hermes voice device probe login strata link research; do
+for k in router-plan router-ui router-agent hermes voice device probe login strata link research; do
   if ! test -s ".local/keys/$k"; then
     od -An -N24 -tx1 /dev/urandom | tr -d ' \n' > ".local/keys/$k.new"
     test "$(wc -c < ".local/keys/$k.new")" -eq 48

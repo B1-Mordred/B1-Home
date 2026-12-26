@@ -45,7 +45,7 @@ Der Eigentümer kann bis zu acht einzelne GGUF-Dateien freigeben. Die Prüfsumme
 ./b1 model-status
 ```
 
-`fast` erlaubt die kurze Route, `analysis` die werkzeugfreie Analyse und `both` beide. Eine Datei für die Analyse muss 32K unterstützen. Der Import erstellt eine schreibgeschützte Kopie in `.local/model-pool`. Genügend freien Platz vorhalten. Bei jedem lokalen Start werden die Prüfsummen erneut kontrolliert. Der zusätzliche CPU-Dienst hat ein eigenes internes Docker-Netz, einen separaten Schlüssel, keinen Host-Port, keine Projektdateien und lädt maximal ein Zusatzmodell gleichzeitig. Der Import und die Startprüfung nutzen Python 3 auf dem Host.
+`fast` erlaubt die kurze Route, `analysis` die werkzeugfreie Analyse und `both` beide. Eine Datei für die Analyse muss 32K unterstützen. Der Import erstellt eine schreibgeschützte Kopie in `.local/model-pool`. Genügend freien Platz vorhalten. Bei jedem lokalen Start werden die Prüfsummen erneut kontrolliert. Der zusätzliche CPU-Dienst hat ein eigenes internes Docker-Netz, einen separaten Schlüssel, keinen Host-Port, keine Projektdateien und lädt maximal ein Zusatzmodell gleichzeitig. Der Import und die Startprüfung nutzen Python 3 auf dem Host. Erst bei erfolgreicher Prüfung des ersten Zusatzmodells entsteht in `.local/model-meta/pool.key` ein interner Schlüssel für Router und CPU-Dienst. Er bleibt außerhalb des gesicherten Bestands in `.local/keys/`. Bestehende Dienstschlüssel und die Updateprüfung bleiben unverändert.
 
 Zur Rücknahme `./b1 model-remove gemma-dialog` aufrufen und das lokale Startprofil erneut starten. Der Befehl verschiebt die Kopie nach `.local/model-archive`. Für sofortige Stilllegung vorher `./b1 stop` verwenden. Originaldateien bleiben erhalten.
 

@@ -116,6 +116,16 @@ class Profiles(unittest.TestCase):
                 model_pool.run(root,"add",*values)
         model_pool.run(root,"add","test","both",source,digest)
         model_pool.run(root,"check")
+        token=root/"model-meta"/"pool.key"
+        self.assertEqual(token.stat().st_mode & 0o777,0o400)
+        original=token.stat().st_ino
+        model_pool.run(root,"check")
+        self.assertEqual(token.stat().st_ino,original)
+        self.assertNotIn(token.read_text(),(root/"model-meta"/"approved.json").read_text())
+        token.chmod(0o644)
+        with self.assertRaises(ValueError):
+            model_pool.run(root,"check")
+        token.chmod(0o400)
         path=root/"model-meta"/"approved.json"
         self.enterContext(patch.object(mm,"CATALOG",path))
         stamp=hashlib.sha256(path.read_bytes()).hexdigest()

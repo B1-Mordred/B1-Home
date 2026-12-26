@@ -57,6 +57,17 @@ case "$*" in *driver_version*) echo 580.22.1;; *) echo 6144;; esac
         self.assertFalse((self.root/".env").exists())
         self.assertFalse((self.root/".local").exists())
 
+    def test_model_update_preserves_checkpoint_configuration(self):
+        import runpy
+        metadata = runpy.run_path("deploy/update_guard.py")["metadata"]
+        self.invoke("configure")
+        # Simulate the pre-pool key inventory in this temporary installation.
+        (self.root/".local/keys/model-pool").unlink(missing_ok=True)
+        before = metadata(self.root)
+        self.invoke("configure")
+        self.assertEqual(metadata(self.root),before)
+        self.assertFalse((self.root/".local/model-meta/pool.key").exists())
+
     def test_local_model_pool_is_approved_pinned_and_optional(self):
         import hashlib
         shutil.copyfile("deploy/model_pool.py",self.root/"deploy/model_pool.py")
