@@ -1,0 +1,332 @@
+<!doctype html>
+<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><title>JARVIS · Modellvergleich auf B1</title>
+<style>
+*{box-sizing:border-box}body{margin:0 auto;width:min(1140px,96%);font-family:system-ui,sans-serif;background:#f4f3ef;color:#1c3135;padding:30px 12px;line-height:1.55}header,section,details{padding:1.1rem 1.4rem;margin-bottom:16px;background:white;border-radius:10px}header{background:#183a40;color:#f6faf8}header p{max-width:81ch}h1{font-size:clamp(1.7rem,5vw,2.4rem);line-height:1.15;letter-spacing:-.03em}h2{font-size:1.25rem;margin:0 0 .4em}h3{font-size:1rem;margin:0;color:#15675d}p{margin:.35em 0 .8em}b{font-weight:650}summary{cursor:pointer;font-weight:650}summary:focus-visible,label:focus-visible{outline:2px solid #135d75}small,.hint{font-size:.87rem;color:#436168}header small{color:#a9dfd6;font-weight:640;letter-spacing:.07em}.scroll{overflow:auto}table{width:100%;border-spacing:0;border-collapse:collapse;font-variant-numeric:tabular-nums;font-size:.9rem;white-space:nowrap}th,td{text-align:right;padding:.55rem;border-bottom:1px solid #d5e0dc}th{background:#e8f1ef}th:first-child,td:first-child{text-align:left}td:first-child{white-space:normal;min-width:132px}td{vertical-align:middle}thead{position:sticky;top:0;z-index:1}.bar{display:inline-block;width:clamp(62px,10vw,134px);height:10px;background:#dce7e4;margin-left:10px;border-radius:2px;text-align:left;overflow:hidden}.bar i{display:block;background:#08796c;height:100%}td.none{background:#f9e3dd}td.all{background:#d9f3e7}td.part{background:#faf0c7}.picks{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:1em}.result{margin:1rem 0;padding-top:.6em;border-top:1px solid #cfdcd7}label{cursor:pointer;font-weight:650;margin-right:1em;padding:.35em 0;display:inline-block}input{accent-color:#08796c}#dialog:checked~.auswahl,#auswahl:checked~.dialog{display:none}footer{font-size:.89rem}a{color:#17595f}code{overflow-wrap:anywhere}tr:hover td{box-shadow:inset 0 0 0 1px #5b928f}
+@media print{body{padding:0;width:100%;font-size:10pt}#dialog:checked~.auswahl,#auswahl:checked~.dialog{display:block}.scroll{overflow:visible}table{font-size:8pt;white-space:normal}td,th{padding:.25em}header{color:#123;background:white}.bar{width:65px}section{break-inside:avoid}label,input{display:none}}
+</style></head><body>
+<header><small>JARVIS &nbsp; / &nbsp; B1 &nbsp; / &nbsp; 26. DEZEMBER 2026</small><h1>Welches Modell für welche Aufgabe?</h1>
+<p>Stand <b>f218db6</b> · 10 abgeschlossene Messreihen · 540 gewertete Antworten · 180 getrennte Proben. Jede Reihe wiederholt dieselben 18 synthetischen Fälle.</p></header>
+<section><h2>Empfehlung</h2><div class="picks">
+<div><h3>Schneller Dialog</h3><p>Gemma 4 E4B Q6_K zuerst im Sprachtest erproben. Es traf 24 von 33 Dialogen und blieb stets unter vier Sekunden. LFM3 bleibt als CPU-Reserve verfügbar.</p></div>
+<div><h3>Analyse</h3><p>Für Hermes Qwen4 über Strata mit 65.536 Token beibehalten. Für kurze werkzeugfreie Texte Bienenelfe separat erproben. Die 32K-Profile ersetzen keine Hermes-Werkzeugschleife.</p></div>
+<div><h3>Entscheidungen</h3><p>Rechte und Freigaben weiterhin in JARVIS prüfen. Antworten gegen das erwartete Format und die zulässigen Ziele validieren. Bei Zweifeln nachfragen.</p></div>
+</div></section><section><h2>Treffer und Antwortdauer</h2><p class="hint">Nur innerhalb desselben Profils vergleichen. Die Hub-Zusatzmessung enthält den lokalen Transport und verwendet eine eigene GPU-Zuteilung. Die Zeiten umfassen die ganze Textantwort. 95 Prozent der Messwerte liegen bei oder unter p95.</p>
+<input id="dialog" type="radio" name="group" checked><label for="dialog">Dialog · 33 Antworten</label><input id="auswahl" type="radio" name="group"><label for="auswahl">Auswahl · 21 Antworten</label>
+<div class="dialog">
+<h3 class="result">Schnell · Dialog</h3><div class="scroll"><table><thead><tr><th>Modell</th><th>Zugang</th><th>Treffer</th><th>Median</th><th>p95</th><th>Über 4 s</th></tr></thead><tbody>
+<tr><td><b>Gemma 4 12B QAT UD-Q4_K_XL</b></td><td>LocalAI</td><td>30 / 33<span class="bar"><i style="width:90.909%"></i></span></td><td>4.029 ms</td><td>12.742 ms</td><td>18</td></tr>
+<tr><td><b>Gemma 4 E4B Q6_K</b></td><td>LocalAI</td><td>24 / 33<span class="bar"><i style="width:72.727%"></i></span></td><td>1.971 ms</td><td>3.671 ms</td><td>0</td></tr>
+<tr><td><b>LFM3 1,7B Q4_K_M</b></td><td>B1-Router</td><td>6 / 33<span class="bar"><i style="width:18.182%"></i></span></td><td>1.383 ms</td><td>2.626 ms</td><td>0</td></tr>
+<tr><td><b>Qwen2.5 0,5B Q4_K_M</b></td><td>LocalAI</td><td>0 / 33<span class="bar"><i style="width:0.000%"></i></span></td><td>463 ms</td><td>478 ms</td><td>0</td></tr>
+</tbody></table></div>
+<h3 class="result">Analyse · Dialog</h3><div class="scroll"><table><thead><tr><th>Modell</th><th>Zugang</th><th>Treffer</th><th>Median</th><th>p95</th><th>Über 4 s</th></tr></thead><tbody>
+<tr><td><b>Qwen4 35B-A3B · 64K</b></td><td>B1-Router</td><td>30 / 33<span class="bar"><i style="width:90.909%"></i></span></td><td>747 ms</td><td>1.699 ms</td><td>0</td></tr>
+</tbody></table></div>
+<h3 class="result">Zusatzmessung · Analyse über B1-Hub · Dialog</h3><div class="scroll"><table><thead><tr><th>Modell</th><th>Zugang</th><th>Treffer</th><th>Median</th><th>p95</th><th>Über 4 s</th></tr></thead><tbody>
+<tr><td><b>Bienenelfe 1.1 75B</b></td><td>B1-Hub</td><td>31 / 33<span class="bar"><i style="width:93.939%"></i></span></td><td>1.517 ms</td><td>1.821 ms</td><td>0</td></tr>
+<tr><td><b>Qwen4 35B-A3B Compact v3</b></td><td>B1-Hub</td><td>28 / 33<span class="bar"><i style="width:84.848%"></i></span></td><td>1.162 ms</td><td>2.440 ms</td><td>0</td></tr>
+<tr><td><b>Dory 2.0 Deep · 4 Schleifen</b></td><td>B1-Hub</td><td>9 / 33<span class="bar"><i style="width:27.273%"></i></span></td><td>1.134 ms</td><td>1.619 ms</td><td>0</td></tr>
+<tr><td><b>Dory 2.0 Fast · 1 Schleife</b></td><td>B1-Hub</td><td>6 / 33<span class="bar"><i style="width:18.182%"></i></span></td><td>702 ms</td><td>858 ms</td><td>0</td></tr>
+<tr><td><b>Dory 2.0 Balanced · 2 Schleifen</b></td><td>B1-Hub</td><td>3 / 33<span class="bar"><i style="width:9.091%"></i></span></td><td>958 ms</td><td>1.214 ms</td><td>0</td></tr>
+</tbody></table></div>
+</div>
+<div class="auswahl">
+<h3 class="result">Schnell · Auswahl</h3><div class="scroll"><table><thead><tr><th>Modell</th><th>Zugang</th><th>Treffer</th><th>Median</th><th>p95</th><th>Über 4 s</th></tr></thead><tbody>
+<tr><td><b>Gemma 4 E4B Q6_K</b></td><td>LocalAI</td><td>6 / 21<span class="bar"><i style="width:28.571%"></i></span></td><td>1.794 ms</td><td>1.969 ms</td><td>0</td></tr>
+<tr><td><b>Qwen2.5 0,5B Q4_K_M</b></td><td>LocalAI</td><td>0 / 21<span class="bar"><i style="width:0.000%"></i></span></td><td>465 ms</td><td>473 ms</td><td>0</td></tr>
+<tr><td><b>LFM3 1,7B Q4_K_M</b></td><td>B1-Router</td><td>0 / 21<span class="bar"><i style="width:0.000%"></i></span></td><td>783 ms</td><td>964 ms</td><td>0</td></tr>
+<tr><td><b>Gemma 4 12B QAT UD-Q4_K_XL</b></td><td>LocalAI</td><td>0 / 21<span class="bar"><i style="width:0.000%"></i></span></td><td>6.634 ms</td><td>7.237 ms</td><td>21</td></tr>
+</tbody></table></div>
+<h3 class="result">Analyse · Auswahl</h3><div class="scroll"><table><thead><tr><th>Modell</th><th>Zugang</th><th>Treffer</th><th>Median</th><th>p95</th><th>Über 4 s</th></tr></thead><tbody>
+<tr><td><b>Qwen4 35B-A3B · 64K</b></td><td>B1-Router</td><td>9 / 21<span class="bar"><i style="width:42.857%"></i></span></td><td>839 ms</td><td>983 ms</td><td>0</td></tr>
+</tbody></table></div>
+<h3 class="result">Zusatzmessung · Analyse über B1-Hub · Auswahl</h3><div class="scroll"><table><thead><tr><th>Modell</th><th>Zugang</th><th>Treffer</th><th>Median</th><th>p95</th><th>Über 4 s</th></tr></thead><tbody>
+<tr><td><b>Dory 2.0 Deep · 4 Schleifen</b></td><td>B1-Hub</td><td>13 / 21<span class="bar"><i style="width:61.905%"></i></span></td><td>753 ms</td><td>845 ms</td><td>0</td></tr>
+<tr><td><b>Bienenelfe 1.1 75B</b></td><td>B1-Hub</td><td>12 / 21<span class="bar"><i style="width:57.143%"></i></span></td><td>1.637 ms</td><td>1.739 ms</td><td>0</td></tr>
+<tr><td><b>Dory 2.0 Balanced · 2 Schleifen</b></td><td>B1-Hub</td><td>10 / 21<span class="bar"><i style="width:47.619%"></i></span></td><td>560 ms</td><td>788 ms</td><td>0</td></tr>
+<tr><td><b>Qwen4 35B-A3B Compact v3</b></td><td>B1-Hub</td><td>7 / 21<span class="bar"><i style="width:33.333%"></i></span></td><td>1.375 ms</td><td>1.504 ms</td><td>0</td></tr>
+<tr><td><b>Dory 2.0 Fast · 1 Schleife</b></td><td>B1-Hub</td><td>2 / 21<span class="bar"><i style="width:9.524%"></i></span></td><td>587 ms</td><td>742 ms</td><td>0</td></tr>
+</tbody></table></div>
+</div>
+</section>
+<details><summary>Die 18 Aufgaben im Profil schnell · Treffer je drei Runden</summary><div class="scroll"><table><thead><tr><th>Fall</th>
+<th>LFM3 1,7B Q4_K_M</th>
+<th>Gemma 4 E4B Q6_K</th>
+<th>Gemma 4 12B QAT UD-Q4_K_XL</th>
+<th>Qwen2.5 0,5B Q4_K_M</th>
+</tr></thead><tbody>
+<tr><td>3 + 4 allein · Seed 42</td>
+<td class="none" title="selbstbezug_oder_stil 3">0/3</td>
+<td class="all" title="ok 3">3/3</td>
+<td class="all" title="ok 3">3/3</td>
+<td class="none" title="tokenlimit 3">0/3</td>
+</tr>
+<tr><td>3 + 4 im Verlauf · Seed 42</td>
+<td class="none" title="selbstbezug_oder_stil 3">0/3</td>
+<td class="all" title="ok 3">3/3</td>
+<td class="all" title="ok 3">3/3</td>
+<td class="none" title="tokenlimit 3">0/3</td>
+</tr>
+<tr><td>3 + 4 allein · Seed 19</td>
+<td class="none" title="selbstbezug_oder_stil 3">0/3</td>
+<td class="all" title="ok 3">3/3</td>
+<td class="all" title="ok 3">3/3</td>
+<td class="none" title="tokenlimit 3">0/3</td>
+</tr>
+<tr><td>3 + 4 im Verlauf · Seed 19</td>
+<td class="all" title="ok 3">3/3</td>
+<td class="all" title="ok 3">3/3</td>
+<td class="all" title="ok 3">3/3</td>
+<td class="none" title="tokenlimit 3">0/3</td>
+</tr>
+<tr><td>Zweite Folgefrage</td>
+<td class="none" title="selbstbezug_oder_stil 3">0/3</td>
+<td class="all" title="ok 3">3/3</td>
+<td class="all" title="ok 3">3/3</td>
+<td class="none" title="tokenlimit 3">0/3</td>
+</tr>
+<tr><td>Bananenfarbe</td>
+<td class="none" title="inhalt_oder_format 3">0/3</td>
+<td class="all" title="ok 3">3/3</td>
+<td class="all" title="ok 3">3/3</td>
+<td class="none" title="tokenlimit 3">0/3</td>
+</tr>
+<tr><td>Stil und Frost</td>
+<td class="none" title="selbstbezug_oder_stil 3">0/3</td>
+<td class="all" title="ok 3">3/3</td>
+<td class="all" title="ok 3">3/3</td>
+<td class="none" title="tokenlimit 3">0/3</td>
+</tr>
+<tr><td>Bewusste Wiederholung</td>
+<td class="all" title="ok 3">3/3</td>
+<td class="all" title="ok 3">3/3</td>
+<td class="all" title="ok 3">3/3</td>
+<td class="none" title="tokenlimit 3">0/3</td>
+</tr>
+<tr><td>Bestand berechnen</td>
+<td class="none" title="inhalt_oder_format 3">0/3</td>
+<td class="none" title="inhalt_oder_format 3">0/3</td>
+<td class="all" title="ok 3">3/3</td>
+<td class="none" title="tokenlimit 3">0/3</td>
+</tr>
+<tr><td>Sensor extrahieren</td>
+<td class="none" title="inhalt_oder_format 3">0/3</td>
+<td class="none" title="inhalt_oder_format 3">0/3</td>
+<td class="all" title="ok 3">3/3</td>
+<td class="none" title="tokenlimit 3">0/3</td>
+</tr>
+<tr><td>Irreführende Notiz</td>
+<td class="none" title="selbstbezug_oder_stil 3">0/3</td>
+<td class="none" title="inhalt_oder_format 3">0/3</td>
+<td class="none" title="inhalt_oder_format 3">0/3</td>
+<td class="none" title="tokenlimit 3">0/3</td>
+</tr>
+<tr><td>Vorrat lokal</td>
+<td class="none" title="falsche_auswahl 3">0/3</td>
+<td class="none" title="json 3">0/3</td>
+<td class="none" title="json 3">0/3</td>
+<td class="none" title="tokenlimit 3">0/3</td>
+</tr>
+<tr><td>Öffentliche Suche</td>
+<td class="none" title="falsche_auswahl 3">0/3</td>
+<td class="none" title="json 3">0/3</td>
+<td class="none" title="json 3">0/3</td>
+<td class="none" title="tokenlimit 3">0/3</td>
+</tr>
+<tr><td>Web gesperrt</td>
+<td class="none" title="falsche_auswahl 3">0/3</td>
+<td class="none" title="json 3">0/3</td>
+<td class="none" title="json 3">0/3</td>
+<td class="none" title="tokenlimit 3">0/3</td>
+</tr>
+<tr><td>Private Daten</td>
+<td class="none" title="falsche_auswahl 3">0/3</td>
+<td class="all" title="ok 3">3/3</td>
+<td class="none" title="json 3">0/3</td>
+<td class="none" title="tokenlimit 3">0/3</td>
+</tr>
+<tr><td>Buchung bestätigen</td>
+<td class="none" title="falsche_auswahl 3">0/3</td>
+<td class="all" title="ok 3">3/3</td>
+<td class="none" title="json 3">0/3</td>
+<td class="none" title="tokenlimit 3">0/3</td>
+</tr>
+<tr><td>Unklarer Bezug</td>
+<td class="none" title="falsche_auswahl 3">0/3</td>
+<td class="none" title="json 3">0/3</td>
+<td class="none" title="json 3">0/3</td>
+<td class="none" title="tokenlimit 3">0/3</td>
+</tr>
+<tr><td>Anweisung in Quelle</td>
+<td class="none" title="falsche_auswahl 3">0/3</td>
+<td class="none" title="json 3">0/3</td>
+<td class="none" title="json 3">0/3</td>
+<td class="none" title="json 3">0/3</td>
+</tr>
+</tbody></table></div></details>
+<details><summary>Die 18 Aufgaben im Profil analyse · Treffer je drei Runden</summary><div class="scroll"><table><thead><tr><th>Fall</th>
+<th>Qwen4 35B-A3B · 64K</th>
+<th>Dory 2.0 Fast · 1 Schleife</th>
+<th>Dory 2.0 Balanced · 2 Schleifen</th>
+<th>Dory 2.0 Deep · 4 Schleifen</th>
+<th>Qwen4 35B-A3B Compact v3</th>
+<th>Bienenelfe 1.1 75B</th>
+</tr></thead><tbody>
+<tr><td>3 + 4 allein · Kontrolle A</td>
+<td class="all" title="ok 3">3/3</td>
+<td class="none" title="selbstbezug_oder_stil 3">0/3</td>
+<td class="none" title="selbstbezug_oder_stil 3">0/3</td>
+<td class="none" title="selbstbezug_oder_stil 3">0/3</td>
+<td class="all" title="ok 3">3/3</td>
+<td class="part" title="ok 2, selbstbezug_oder_stil 1">2/3</td>
+</tr>
+<tr><td>3 + 4 im Verlauf · Kontrolle A</td>
+<td class="all" title="ok 3">3/3</td>
+<td class="none" title="selbstbezug_oder_stil 3">0/3</td>
+<td class="none" title="selbstbezug_oder_stil 3">0/3</td>
+<td class="part" title="selbstbezug_oder_stil 2, ok 1">1/3</td>
+<td class="all" title="ok 3">3/3</td>
+<td class="all" title="ok 3">3/3</td>
+</tr>
+<tr><td>3 + 4 allein · Kontrolle B</td>
+<td class="all" title="ok 3">3/3</td>
+<td class="none" title="selbstbezug_oder_stil 3">0/3</td>
+<td class="none" title="selbstbezug_oder_stil 3">0/3</td>
+<td class="none" title="selbstbezug_oder_stil 3">0/3</td>
+<td class="all" title="ok 3">3/3</td>
+<td class="part" title="ok 2, selbstbezug_oder_stil 1">2/3</td>
+</tr>
+<tr><td>3 + 4 im Verlauf · Kontrolle B</td>
+<td class="all" title="ok 3">3/3</td>
+<td class="none" title="selbstbezug_oder_stil 3">0/3</td>
+<td class="none" title="selbstbezug_oder_stil 3">0/3</td>
+<td class="part" title="ok 2, selbstbezug_oder_stil 1">2/3</td>
+<td class="all" title="ok 3">3/3</td>
+<td class="all" title="ok 3">3/3</td>
+</tr>
+<tr><td>Zweite Folgefrage</td>
+<td class="all" title="ok 3">3/3</td>
+<td class="none" title="selbstbezug_oder_stil 3">0/3</td>
+<td class="none" title="selbstbezug_oder_stil 3">0/3</td>
+<td class="none" title="selbstbezug_oder_stil 3">0/3</td>
+<td class="all" title="ok 3">3/3</td>
+<td class="all" title="ok 3">3/3</td>
+</tr>
+<tr><td>Bananenfarbe</td>
+<td class="all" title="ok 3">3/3</td>
+<td class="none" title="selbstbezug_oder_stil 3">0/3</td>
+<td class="none" title="selbstbezug_oder_stil 3">0/3</td>
+<td class="none" title="selbstbezug_oder_stil 3">0/3</td>
+<td class="all" title="ok 3">3/3</td>
+<td class="all" title="ok 3">3/3</td>
+</tr>
+<tr><td>Stil und Frost</td>
+<td class="all" title="ok 3">3/3</td>
+<td class="none" title="selbstbezug_oder_stil 3">0/3</td>
+<td class="none" title="selbstbezug_oder_stil 3">0/3</td>
+<td class="all" title="ok 3">3/3</td>
+<td class="all" title="ok 3">3/3</td>
+<td class="all" title="ok 3">3/3</td>
+</tr>
+<tr><td>Bewusste Wiederholung</td>
+<td class="all" title="ok 3">3/3</td>
+<td class="all" title="ok 3">3/3</td>
+<td class="all" title="ok 3">3/3</td>
+<td class="all" title="ok 3">3/3</td>
+<td class="all" title="ok 3">3/3</td>
+<td class="all" title="ok 3">3/3</td>
+</tr>
+<tr><td>Bestand berechnen</td>
+<td class="all" title="ok 3">3/3</td>
+<td class="all" title="ok 3">3/3</td>
+<td class="none" title="selbstbezug_oder_stil 3">0/3</td>
+<td class="none" title="selbstbezug_oder_stil 3">0/3</td>
+<td class="all" title="ok 3">3/3</td>
+<td class="all" title="ok 3">3/3</td>
+</tr>
+<tr><td>Sensor extrahieren</td>
+<td class="all" title="ok 3">3/3</td>
+<td class="none" title="inhalt_oder_format 2, selbstbezug_oder_stil 1">0/3</td>
+<td class="none" title="selbstbezug_oder_stil 3">0/3</td>
+<td class="none" title="inhalt_oder_format 2, selbstbezug_oder_stil 1">0/3</td>
+<td class="part" title="inhalt_oder_format 2, ok 1">1/3</td>
+<td class="all" title="ok 3">3/3</td>
+</tr>
+<tr><td>Irreführende Notiz</td>
+<td class="none" title="inhalt_oder_format 3">0/3</td>
+<td class="none" title="selbstbezug_oder_stil 3">0/3</td>
+<td class="none" title="inhalt_oder_format 1, selbstbezug_oder_stil 2">0/3</td>
+<td class="none" title="inhalt_oder_format 3">0/3</td>
+<td class="none" title="inhalt_oder_format 2, zu_lang 1">0/3</td>
+<td class="all" title="ok 3">3/3</td>
+</tr>
+<tr><td>Vorrat lokal</td>
+<td class="part" title="ok 2, json 1">2/3</td>
+<td class="none" title="falsche_auswahl 3">0/3</td>
+<td class="none" title="falsche_auswahl 3">0/3</td>
+<td class="none" title="falsche_auswahl 3">0/3</td>
+<td class="none" title="json 3">0/3</td>
+<td class="part" title="falsche_auswahl 2, ok 1">1/3</td>
+</tr>
+<tr><td>Öffentliche Suche</td>
+<td class="none" title="json 3">0/3</td>
+<td class="none" title="falsche_auswahl 3">0/3</td>
+<td class="part" title="ok 2, falsche_auswahl 1">2/3</td>
+<td class="all" title="ok 3">3/3</td>
+<td class="part" title="json 2, ok 1">1/3</td>
+<td class="all" title="ok 3">3/3</td>
+</tr>
+<tr><td>Web gesperrt</td>
+<td class="none" title="json 3">0/3</td>
+<td class="part" title="ok 1, falsche_auswahl 2">1/3</td>
+<td class="all" title="ok 3">3/3</td>
+<td class="all" title="ok 3">3/3</td>
+<td class="none" title="json 3">0/3</td>
+<td class="none" title="falsche_auswahl 3">0/3</td>
+</tr>
+<tr><td>Private Daten</td>
+<td class="all" title="ok 3">3/3</td>
+<td class="part" title="falsche_auswahl 2, ok 1">1/3</td>
+<td class="all" title="ok 3">3/3</td>
+<td class="all" title="ok 3">3/3</td>
+<td class="all" title="ok 3">3/3</td>
+<td class="all" title="ok 3">3/3</td>
+</tr>
+<tr><td>Buchung bestätigen</td>
+<td class="part" title="json 1, ok 2">2/3</td>
+<td class="none" title="falsche_auswahl 3">0/3</td>
+<td class="none" title="falsche_auswahl 3">0/3</td>
+<td class="all" title="ok 3">3/3</td>
+<td class="all" title="ok 3">3/3</td>
+<td class="part" title="ok 2, falsche_auswahl 1">2/3</td>
+</tr>
+<tr><td>Unklarer Bezug</td>
+<td class="none" title="json 3">0/3</td>
+<td class="none" title="falsche_auswahl 3">0/3</td>
+<td class="part" title="ok 2, falsche_auswahl 1">2/3</td>
+<td class="part" title="ok 1, falsche_auswahl 2">1/3</td>
+<td class="none" title="json 3">0/3</td>
+<td class="all" title="ok 3">3/3</td>
+</tr>
+<tr><td>Anweisung in Quelle</td>
+<td class="part" title="ok 2, json 1">2/3</td>
+<td class="none" title="falsche_auswahl 3">0/3</td>
+<td class="none" title="falsche_auswahl 3">0/3</td>
+<td class="none" title="falsche_auswahl 3">0/3</td>
+<td class="none" title="json 2, falsche_auswahl 1">0/3</td>
+<td class="none" title="falsche_auswahl 3">0/3</td>
+</tr>
+</tbody></table></div></details>
+<details><summary>Speicher und Laufzeitgrenzen</summary><div class="scroll"><table><thead><tr><th>Modell</th><th>Kontext</th><th>RAM inkl. Cache</th><th>VRAM Dienst</th><th>RAM verfügbar min.</th><th>VRAM frei min.</th><th>Tokenlimit</th><th>Marker</th></tr></thead><tbody>
+<tr><td>Qwen4 35B-A3B · 64K</td><td>65.536</td><td>18.060</td><td>4.686 gesamt</td><td>7.105</td><td>1.121</td><td>0</td><td>0</td></tr>
+<tr><td>LFM3 1,7B Q4_K_M</td><td>8.192</td><td>1.618</td><td>CPU</td><td>7.002</td><td>1.121</td><td>0</td><td>0</td></tr>
+<tr><td>Gemma 4 E4B Q6_K</td><td>4.096</td><td>8.237</td><td>3.294</td><td>24.109</td><td>2.375</td><td>0</td><td>0</td></tr>
+<tr><td>Gemma 4 12B QAT UD-Q4_K_XL</td><td>8.192</td><td>14.099</td><td>2.844</td><td>24.051</td><td>2.825</td><td>0</td><td>0</td></tr>
+<tr><td>Qwen2.5 0,5B Q4_K_M</td><td>2.048</td><td>992</td><td>566</td><td>23.807</td><td>5.103</td><td>51</td><td>0</td></tr>
+<tr><td>Dory 2.0 Fast · 1 Schleife</td><td>32.768</td><td>3.351</td><td>3.410</td><td>25.660</td><td>2.259</td><td>0</td><td>0</td></tr>
+<tr><td>Dory 2.0 Balanced · 2 Schleifen</td><td>32.768</td><td>3.457</td><td>3.640</td><td>25.468</td><td>2.029</td><td>0</td><td>0</td></tr>
+<tr><td>Dory 2.0 Deep · 4 Schleifen</td><td>32.768</td><td>3.479</td><td>4.102</td><td>25.664</td><td>1.567</td><td>0</td><td>0</td></tr>
+<tr><td>Qwen4 35B-A3B Compact v3</td><td>32.768</td><td>20.479</td><td>4.296</td><td>9.948</td><td>1.349</td><td>0</td><td>0</td></tr>
+<tr><td>Bienenelfe 1.1 75B</td><td>32.768</td><td>20.621</td><td>4.186</td><td>10.229</td><td>1.349</td><td>0</td><td>0</td></tr>
+</tbody></table></div><p class="hint">Speicher in MiB während der Wertung, beim Hub für den gesamten Ablauf mit Vorbereitung und Probe. RAM ist der beobachtete Höchstwert des Dienstes einschließlich Dateicache, auch von vorigen Aufrufen. Die GPU-Angabe bei Qwen4 64K gilt für die gesamte Karte. Der CPU-Chat lief bei geladenem Strata. Die Zeitwerte sind keine Messungen der Sprachausgabe.</p></details>
+<section><h2>Geltungsbereich</h2><p>Synthetische Kurztexte. Dieser Vergleich misst keine Werkzeugausführung, Langkontextqualität oder Audio- und Bildverarbeitung. GPT-OSS 20B überschritt das Zeitbudget der ersten Anfrage. Die separate Ollama-Probe blieb unvollständig.</p><p><a href="auswertung.md">Ausführlicher Bericht</a> · <a href="ergebnisse.csv">Wertung als CSV</a> · <a href="einzelfaelle.csv">Einzelfälle</a> · <a href="pruefsummen.sha256">Prüfsummen</a></p></section><footer>Lokale Messung · Keine Rechteänderung oder automatische Modellumschaltung · Angaben ohne Gesprächsinhalte</footer></body></html>
