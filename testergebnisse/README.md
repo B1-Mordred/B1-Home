@@ -1,5 +1,11 @@
 # Testergebnisse für B1-Home
 
+## Lokaler Medientest vom 26. Dezember 2026
+
+**[Ergebnisse für Sprache, Etiketten und Bewegung](2026-12-26-medientest/README.md)** · [Testpaket, Methodik und Bedienung](../tools/B1-Medientest/LIESMICH.md)
+
+Whisper Small und Vosk Small DE erhielten je 144 identische synthetische Sprachbeispiele sowie sechs Negativkontrollen. Piper erzeugte die Audiodaten mit zwei deutschen Stimmen. Acht Videoclips und zwölf Etiketten dienten zum Vergleich von Texterkennung, Bildaufbereitung und Qwen3-VL. Die Einzelwerte enthalten keine Sprachaufnahmen, Transkripte oder Bilder.
+
 ## Lokaler Modellvergleich vom 26. Dezember 2026
 
 **[Auswertung und Empfehlung für JARVIS](2026-12-26-modellvergleich-f218db6/auswertung.md)** · Messstand [`f218db6`](https://github.com/B1-Mordred/B1-Home/commit/f218db6380eeaa73ae191a792a6991631dca4818)
