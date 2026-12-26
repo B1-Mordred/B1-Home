@@ -162,7 +162,7 @@ async def detailed(front, ctx, text):
         return False
 
 
-async def conversation(front, text, history=(), style="", *, ctx=None):
+async def conversation(front, text, history=(), style="", *, ctx=None, question=None):
     """Local, tool-free inference. An unavailable quality model can fall back once."""
     from ..web import ROUTER
 
@@ -174,6 +174,7 @@ async def conversation(front, text, history=(), style="", *, ctx=None):
     prompt = "Du bist JARVIS. Antworte auf Deutsch in ein bis drei kurzen Sätzen."
     if hasattr(front, "character"):
         prompt = front.character.introduction()
+    prompt += " " + dialogue.DIRECT_REPLY
     prompt += " Unsicherheiten kenntlich machen. Keine erfundenen Quellen oder Aktionen."
     if style:
         prompt += " " + style
@@ -248,6 +249,7 @@ async def conversation(front, text, history=(), style="", *, ctx=None):
         raise ValueError()
     if choice.get("finish_reason") == "length":
         raise Incomplete()
+    clean = dialogue.direct_answer(question if question is not None else text, clean)
     out = clean[:380].rstrip()
     if ctx and len(clean) > 380:
         ends = list(re.finditer(r"[.!?](?=\s)", clean[:381]))
@@ -326,7 +328,7 @@ async def free_answer(hub, ctx, text, question, history, style):
     epoch = hub.sound.epoch
     failure = "Lokal habe ich keine belastbare Antwort gefunden."
     try:
-        reply = await conversation(hub.front, text, history, style, ctx=ctx)
+        reply = await conversation(hub.front, text, history, style, ctx=ctx, question=question)
     except Incomplete:
         if not recovery.eligible(ctx, question):
             raise

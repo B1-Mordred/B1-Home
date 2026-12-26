@@ -38,6 +38,60 @@ class NoFinalAnswer(ValueError):
     """The model did not provide a usable public answer."""
 
 
+DIRECT_REPLY = ("Bleibe bis zum letzten Satz bei der Frage. Erwähne deine Identität, dein Modell "
+                "und dessen Herkunft nur auf ausdrückliche Nachfrage.")
+
+# Match first-person attributions only in free-form chat. Never rewrite a
+# prompt, source extract, tool result or arbitrary text submitted to TTS.
+_ASKED = re.compile(
+    r"\b(?:liquid(?:[ -]?(?:ai|ki))?|l[fl]m\d*|übersetz\w*|zitier\w*|wörtlich|wortgetreu|"
+    r"sprich mir nach|wiederhole (?:genau|den satz)|(?:wer|was) bist du|"
+    r"wer hat dich|wer ist dein (?:entwickler|hersteller)|von wem (?:bist|wurdest) du|basierst du auf|"
+    r"(?:worauf|auf was) basierst du|(?:dein\w*|welche\w*|was für ein\w*) "
+    r"(?:(?:technische\w*|lokale\w*) )?(?:herkunft|basis|hersteller|entwickler|ki|ai|(?:sprach|ki[- ]?)?modell))\b", re.I)
+_VENDOR = r"liquid(?:[ -]?(?:ai|ki))?"
+_KIND = (r"(?:(?:ki|ai)[ -]?)?(?:assistent(?:in)?|(?:sprach)?modell|chatbot)"
+         r"|ki|ai|künstliche[nr]? intelligenz|l[fl]m(?:[ -]?\d+(?:-\d+\.\d+b)?)?|liquid foundation model")
+_ORIGIN = r"(?:entwickelt|trainiert|erstellt|gebaut|programmiert)"
+_DESCRIPTION = (
+    rf"(?:(?:ein(?:e[rmn]?)?|d(?:er|ie|as|em)) )?(?:große[rsnm]? |virtuelle[rsnm]? )?"
+    rf"(?:von {_VENDOR} {_ORIGIN}e[rsnm]? (?:{_KIND})|"
+    rf"(?:{_KIND})(?:,? (?:{_ORIGIN} )?von {_VENDOR}|,? (?:der|die|das) von {_VENDOR} {_ORIGIN} wurde))")
+_SELF = re.compile(
+    rf"(?:ich (?:bin (?:jarvis,? )?|basiere auf ){_DESCRIPTION}|"
+    rf"ich wurde von {_VENDOR} {_ORIGIN}|ich wurde {_ORIGIN} von {_VENDOR})"
+    r"(?:[.!]?|, (?:aber|doch) (.+))", re.I)
+_TANGENT = re.compile(r"(?:das|dies) hat (?:aber |jedoch )?(?:gar )?nichts "
+                      r"(?:mit [^.!?]{1,100}|damit) zu tun[.!]?", re.I)
+_ASIDE = re.compile(rf"als {_DESCRIPTION},? (kann|habe|bin|möchte|darf|würde|empfehle|weiß) ich\b", re.I)
+
+
+def direct_answer(question, answer):
+    """Drop unsolicited model credits, keeping the answer and intentional repetitions."""
+    if "liquid" not in answer.casefold() or _ASKED.search(question) or "```" in answer:
+        return answer
+    parts = re.split(r"(?<=[.!?])(\s+)", answer)
+    for i in range(0, len(parts), 2):
+        sentence = parts[i]
+        if len(sentence) <= 320 and (credit := _SELF.fullmatch(" ".join(sentence.replace("**", "").split()))):
+            # Only discard a disclaimer when it belongs to the credit. An
+            # independent "Das hat nichts mit ... zu tun" can be the real answer.
+            tail = credit[1]
+            if tail and not _TANGENT.fullmatch(tail):
+                parts[i] = tail[:1].upper() + tail[1:]
+                continue
+            disclaimer = not tail and i+2 < len(parts) and _TANGENT.fullmatch(parts[i+2])
+            end = i + (4 if disclaimer else 2)
+            for index in range(i, min(end, len(parts))):
+                parts[index] = ""
+        elif match := _ASIDE.match(sentence):
+            parts[i] = "Ich " + match[1].lower() + sentence[match.end():]
+    result = "".join(parts)
+    if result == answer:
+        return answer
+    return result.strip() or "Dazu habe ich keine passende Antwort."
+
+
 class Visible:
     """Filter nested model markup. A stray reasoning close invalidates the draft before it.
 

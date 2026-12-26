@@ -21,7 +21,7 @@ from aiohttp import web
 from .common import CHAT, AGENT, app_for, auth, authorized, events, fail, key, send, sse_response
 from .research import query, target
 from . import knowledge, memory, desk, webreports, resources
-from .dialogue import NoFinalAnswer, Visible, conversation, route, spoken
+from .dialogue import DIRECT_REPLY, NoFinalAnswer, Visible, conversation, direct_answer, route, spoken
 
 SID = web.RequestKey("sid", str)
 STATIC = Path(__file__).parent / "static"
@@ -523,6 +523,7 @@ class Front:
             headers = dict(self.hermes_headers, **{"Idempotency-Key": secrets.token_hex(16),
                                                    "X-Hermes-Session-Id": session["agent_id"]})
             data = {"model": "hermes-agent"}
+        system += " " + DIRECT_REPLY
         data["stream"] = True
         if self.desk and not session["private"] and source=="typed" and req[SID]!="device":
             style=self.desk.life.style(session["project"],session) or self.desk.initiative.style(session["project"])
@@ -592,7 +593,10 @@ class Front:
                     if not fast:
                         await send(out, {"text": tail})
                 if fast and done and any(p.strip() for p in parts):
-                    local = "".join(parts)
+                    original = "".join(parts)
+                    local = direct_answer(text, original)
+                    if local != original:
+                        parts = [local]
                     if grant and (capabilities.DENIAL.search(local) or recovery.MISS.search(local)):
                         return await self.recover_typed(req, session, grant, text, out)
                     if use_character and capabilities.DENIAL.search(local):

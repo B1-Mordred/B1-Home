@@ -22,6 +22,8 @@ HISTORY = [
 ]
 QUESTION = "Und drei plus vier?"
 SEVEN = "Drei plus vier ergibt sieben."
+BANANAS = "Bananen wachsen an Stauden. Beim Reifen wird Stärke in Zucker umgewandelt."
+CREDIT = "Ich bin ein LFM von Liquid AI, aber das hat nichts mit Bananen zu tun."
 
 
 class Markup(unittest.TestCase):
@@ -68,6 +70,74 @@ class Markup(unittest.TestCase):
 
 
 class FinalAnswer(base.Rig, unittest.IsolatedAsyncioTestCase):
+    async def test_unrelated_banana_postscript_in_voice_and_split_fast_stream(self):
+        question = "Was weißt du über Bananen?"
+        raw = BANANAS + " " + CREDIT
+        self.up.message = {"content": raw.rstrip(".")}
+        self.assertEqual(await commands.conversation(self.front, question), BANANAS)
+        self.up.answer = list(raw)
+        response = await self.post("chat", prompt=question, mode="fast")
+        rows = [json.loads(d) async for d in events(response.content) if d != b"[DONE]"]
+        self.assertEqual("".join(r.get("text", "") for r in rows), BANANAS)
+        self.assertEqual(self.front.sessions[self.sid]["history"][-1][1]["content"], BANANAS)
+
+    async def test_unasked_model_introductions_do_not_displace_the_answer(self):
+        long = "Drei plus vier. " * 32
+        for raw, expected in (
+            ("Ich bin eine KI von Liquid AI. " + SEVEN, SEVEN),
+            ("Ich bin JARVIS, ein von LiquidAI entwickelter KI-Assistent. " + SEVEN, SEVEN),
+            ("Ich basiere auf einer KI von Liquid. " + long, long[:380].rstrip()),
+            ("Hintergrund.</think>Ich bin ein Sprachmodell, das von Liquid AI entwickelt wurde. " + SEVEN, SEVEN),
+            ("Sehr, sehr gut. Ich wurde von Liquid AI trainiert. Weiter. Weiter.", "Sehr, sehr gut. Weiter. Weiter."),
+            ("Als KI von Liquid AI kann ich dir sagen, dass es sieben sind.",
+             "Ich kann dir sagen, dass es sieben sind."),
+            (SEVEN + " Ich bin ein LFM von Liquid AI. Das hat aber nichts mit der Rechnung zu tun.", SEVEN),
+            ("Ich bin ein LFM von Liquid AI, aber Bananen wachsen an Stauden.", "Bananen wachsen an Stauden."),
+            ("Ich bin ein LFM von Liquid AI. Das hat nichts mit Bananen zu tun. " + BANANAS, BANANAS),
+            ("Das hat nichts mit Bananen zu tun. " + SEVEN, "Das hat nichts mit Bananen zu tun. " + SEVEN),
+            (SEVEN + " Ich bin ein KI-Modell von Liquid AI.", SEVEN),
+            ("Ich bin eine KI von Liquid AI.", "Dazu habe ich keine passende Antwort."),
+        ):
+            with self.subTest(raw=raw):
+                self.up.message = {"content": raw}
+                self.assertEqual(await commands.conversation(self.front, QUESTION, HISTORY), expected)
+        prompt = self.up.requests[-1][1]["messages"][0]["content"]
+        self.assertIn("nur auf ausdrückliche Nachfrage", prompt)
+        self.assertNotIn("Liquid", prompt)
+
+    async def test_explicit_questions_quotes_and_real_subjects_stay_intact(self):
+        intro = "Ich bin eine KI von Liquid AI."
+        for question, raw in (
+            ("Auf welchem Modell basierst du?", intro),
+            ("Bist du ein LFM von Liquid AI?", "Ich bin ein LFM von Liquid AI."),
+            ("Zitiere die Antwort zu den Bananen.", BANANAS + " " + CREDIT),
+            ("Wer hat dich entwickelt?", "Ich wurde von Liquid AI entwickelt."),
+            ("Was ist Liquid AI?", "Liquid AI entwickelt Sprachmodelle."),
+            ("Übersetze ins Deutsche", intro),
+            (QUESTION, "Das Zitat lautet „Ich bin eine KI von Liquid AI.“"),
+            (QUESTION, "Ich bin mit dem Liquid zufrieden. Ich habe eine Frage zu Liquid AI."),
+            (QUESTION, "Ich bin ein Assistent in dieser Geschichte. " + SEVEN),
+        ):
+            with self.subTest(question=question, raw=raw):
+                self.up.message = {"content": raw}
+                self.assertEqual(await commands.conversation(self.front, question), raw)
+        for message in ({"content": intro+" Passwort geheim"}, {"content":intro, "tool_calls":[{}]}):
+            self.up.message = message
+            with self.assertRaises(ValueError):
+                await commands.conversation(self.front, QUESTION)
+
+    async def test_provider_intro_split_across_chat_chunks_is_never_sent_or_remembered(self):
+        self.up.answer = ["Entwurf.</th", "ink>Ich bin ein KI-", "Assistent von Li", "quid AI. ", SEVEN]
+        response = await self.post("chat", prompt=QUESTION, mode="fast")
+        rows = [json.loads(d) async for d in events(response.content) if d != b"[DONE]"]
+        self.assertEqual("".join(r.get("text", "") for r in rows), SEVEN)
+        self.assertEqual(self.front.sessions[self.sid]["history"][-1][1]["content"], SEVEN)
+        self.up.answer = ["Acht."]
+        await (await self.post("chat", prompt="Und vier plus vier?", mode="fast")).read()
+        messages = self.up.requests[-1][1]["messages"]
+        self.assertIn("nur auf ausdrückliche Nachfrage", messages[0]["content"])
+        self.assertNotIn("Liquid", str(messages))
+
     async def test_model_followup_returns_only_final_answer(self):
         for raw, expected in (
             (SEVEN + "</think>" + SEVEN, SEVEN),
@@ -129,7 +199,7 @@ class FinalAnswer(base.Rig, unittest.IsolatedAsyncioTestCase):
         for i, (question, raw, expected) in enumerate((
             (HISTORY[0]["content"], HISTORY[1]["content"], HISTORY[1]["content"]),
             (QUESTION, SEVEN + "</think>" + SEVEN, SEVEN),
-            ("Und vier plus vier?", "Entwurf.</think>**Acht.** Acht.", "Acht. Acht."),
+            ("Und vier plus vier?", "Entwurf.</think>Ich bin eine KI von Liquid AI. **Acht.** Acht.", "Acht. Acht."),
             ("Und fünf plus fünf?", "<think>intern</think>Zehn.", "Zehn."),
         ), 1):
             self.text = question

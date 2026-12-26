@@ -639,7 +639,7 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
         from app import web as ui
         from app.speakers import profiles
         from test_cues import cue_wav
-        from test_final_answer import HISTORY, QUESTION, SEVEN
+        from test_final_answer import BANANAS, CREDIT, HISTORY, QUESTION, SEVEN
 
         calls = []
 
@@ -675,6 +675,7 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
                 for i, (question, raw, answer) in enumerate((
                     (HISTORY[0]["content"], HISTORY[1]["content"], HISTORY[1]["content"]),
                     (QUESTION, SEVEN + "</think>" + SEVEN, SEVEN),
+                    ("Was weißt du über Bananen?", BANANAS + " " + CREDIT, BANANAS),
                     ("Und acht plus eins?", "Vorläufig.</think>**Neun.** Ja, neun.", "Neun. Ja, neun."),
                     ("Was gehört noch dazu?", long_answer, long_answer),
                     ("Und zehn plus eins?", "Vorläufig.</think> ", ""),
