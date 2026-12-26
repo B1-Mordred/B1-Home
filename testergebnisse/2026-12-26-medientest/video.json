@@ -1,0 +1,802 @@
+{
+  "version": 1,
+  "profil": "video",
+  "ocr": [
+    {
+      "fall": "etikett-1-gross",
+      "runde": 1,
+      "ms": 191.82,
+      "zeichen": 6,
+      "fehler": 0,
+      "exakt": true
+    },
+    {
+      "fall": "etikett-1-gross",
+      "runde": 2,
+      "ms": 167.97,
+      "zeichen": 6,
+      "fehler": 0,
+      "exakt": true
+    },
+    {
+      "fall": "etikett-1-gross",
+      "runde": 3,
+      "ms": 155.69,
+      "zeichen": 6,
+      "fehler": 0,
+      "exakt": true
+    },
+    {
+      "fall": "etikett-1-klein",
+      "runde": 1,
+      "ms": 154.38,
+      "zeichen": 6,
+      "fehler": 0,
+      "exakt": true
+    },
+    {
+      "fall": "etikett-1-klein",
+      "runde": 2,
+      "ms": 147.91,
+      "zeichen": 6,
+      "fehler": 0,
+      "exakt": true
+    },
+    {
+      "fall": "etikett-1-klein",
+      "runde": 3,
+      "ms": 141.54,
+      "zeichen": 6,
+      "fehler": 0,
+      "exakt": true
+    },
+    {
+      "fall": "etikett-2-gross",
+      "runde": 1,
+      "ms": 149.75,
+      "zeichen": 5,
+      "fehler": 0,
+      "exakt": true
+    },
+    {
+      "fall": "etikett-2-gross",
+      "runde": 2,
+      "ms": 153.4,
+      "zeichen": 5,
+      "fehler": 0,
+      "exakt": true
+    },
+    {
+      "fall": "etikett-2-gross",
+      "runde": 3,
+      "ms": 171.21,
+      "zeichen": 5,
+      "fehler": 0,
+      "exakt": true
+    },
+    {
+      "fall": "etikett-2-klein",
+      "runde": 1,
+      "ms": 156.5,
+      "zeichen": 5,
+      "fehler": 0,
+      "exakt": true
+    },
+    {
+      "fall": "etikett-2-klein",
+      "runde": 2,
+      "ms": 159.51,
+      "zeichen": 5,
+      "fehler": 0,
+      "exakt": true
+    },
+    {
+      "fall": "etikett-2-klein",
+      "runde": 3,
+      "ms": 158.08,
+      "zeichen": 5,
+      "fehler": 0,
+      "exakt": true
+    },
+    {
+      "fall": "etikett-3-gross",
+      "runde": 1,
+      "ms": 173.45,
+      "zeichen": 8,
+      "fehler": 0,
+      "exakt": true
+    },
+    {
+      "fall": "etikett-3-gross",
+      "runde": 2,
+      "ms": 153.07,
+      "zeichen": 8,
+      "fehler": 0,
+      "exakt": true
+    },
+    {
+      "fall": "etikett-3-gross",
+      "runde": 3,
+      "ms": 157.68,
+      "zeichen": 8,
+      "fehler": 0,
+      "exakt": true
+    },
+    {
+      "fall": "etikett-3-klein",
+      "runde": 1,
+      "ms": 156.98,
+      "zeichen": 8,
+      "fehler": 0,
+      "exakt": true
+    },
+    {
+      "fall": "etikett-3-klein",
+      "runde": 2,
+      "ms": 167.49,
+      "zeichen": 8,
+      "fehler": 0,
+      "exakt": true
+    },
+    {
+      "fall": "etikett-3-klein",
+      "runde": 3,
+      "ms": 154.36,
+      "zeichen": 8,
+      "fehler": 0,
+      "exakt": true
+    },
+    {
+      "fall": "etikett-4-gross",
+      "runde": 1,
+      "ms": 164.2,
+      "zeichen": 6,
+      "fehler": 0,
+      "exakt": true
+    },
+    {
+      "fall": "etikett-4-gross",
+      "runde": 2,
+      "ms": 162.9,
+      "zeichen": 6,
+      "fehler": 0,
+      "exakt": true
+    },
+    {
+      "fall": "etikett-4-gross",
+      "runde": 3,
+      "ms": 161.25,
+      "zeichen": 6,
+      "fehler": 0,
+      "exakt": true
+    },
+    {
+      "fall": "etikett-4-klein",
+      "runde": 1,
+      "ms": 159.24,
+      "zeichen": 6,
+      "fehler": 0,
+      "exakt": true
+    },
+    {
+      "fall": "etikett-4-klein",
+      "runde": 2,
+      "ms": 187.37,
+      "zeichen": 6,
+      "fehler": 0,
+      "exakt": true
+    },
+    {
+      "fall": "etikett-4-klein",
+      "runde": 3,
+      "ms": 184.62,
+      "zeichen": 6,
+      "fehler": 0,
+      "exakt": true
+    },
+    {
+      "fall": "etikett-5-gross",
+      "runde": 1,
+      "ms": 181.2,
+      "zeichen": 6,
+      "fehler": 0,
+      "exakt": true
+    },
+    {
+      "fall": "etikett-5-gross",
+      "runde": 2,
+      "ms": 158.36,
+      "zeichen": 6,
+      "fehler": 0,
+      "exakt": true
+    },
+    {
+      "fall": "etikett-5-gross",
+      "runde": 3,
+      "ms": 163.17,
+      "zeichen": 6,
+      "fehler": 0,
+      "exakt": true
+    },
+    {
+      "fall": "etikett-5-klein",
+      "runde": 1,
+      "ms": 160.67,
+      "zeichen": 6,
+      "fehler": 0,
+      "exakt": true
+    },
+    {
+      "fall": "etikett-5-klein",
+      "runde": 2,
+      "ms": 162.0,
+      "zeichen": 6,
+      "fehler": 0,
+      "exakt": true
+    },
+    {
+      "fall": "etikett-5-klein",
+      "runde": 3,
+      "ms": 149.09,
+      "zeichen": 6,
+      "fehler": 0,
+      "exakt": true
+    },
+    {
+      "fall": "etikett-6-gross",
+      "runde": 1,
+      "ms": 164.02,
+      "zeichen": 4,
+      "fehler": 0,
+      "exakt": true
+    },
+    {
+      "fall": "etikett-6-gross",
+      "runde": 2,
+      "ms": 154.36,
+      "zeichen": 4,
+      "fehler": 0,
+      "exakt": true
+    },
+    {
+      "fall": "etikett-6-gross",
+      "runde": 3,
+      "ms": 150.74,
+      "zeichen": 4,
+      "fehler": 0,
+      "exakt": true
+    },
+    {
+      "fall": "etikett-6-klein",
+      "runde": 1,
+      "ms": 148.96,
+      "zeichen": 4,
+      "fehler": 0,
+      "exakt": true
+    },
+    {
+      "fall": "etikett-6-klein",
+      "runde": 2,
+      "ms": 149.3,
+      "zeichen": 4,
+      "fehler": 0,
+      "exakt": true
+    },
+    {
+      "fall": "etikett-6-klein",
+      "runde": 3,
+      "ms": 149.7,
+      "zeichen": 4,
+      "fehler": 0,
+      "exakt": true
+    }
+  ],
+  "clips": [
+    {
+      "fall": "rechts",
+      "q": 3,
+      "groesse": 11034,
+      "decode_ms": 83.41,
+      "bilder": 12,
+      "treffer": 12,
+      "max_abweichung_px": 0.493
+    },
+    {
+      "fall": "rechts",
+      "q": 26,
+      "groesse": 10528,
+      "decode_ms": 78.88,
+      "bilder": 12,
+      "treffer": 12,
+      "max_abweichung_px": 0.533
+    },
+    {
+      "fall": "links",
+      "q": 3,
+      "groesse": 19940,
+      "decode_ms": 77.87,
+      "bilder": 12,
+      "treffer": 12,
+      "max_abweichung_px": 0.493
+    },
+    {
+      "fall": "links",
+      "q": 26,
+      "groesse": 12860,
+      "decode_ms": 70.64,
+      "bilder": 12,
+      "treffer": 12,
+      "max_abweichung_px": 0.464
+    },
+    {
+      "fall": "steht",
+      "q": 3,
+      "groesse": 9998,
+      "decode_ms": 67.36,
+      "bilder": 12,
+      "treffer": 12,
+      "max_abweichung_px": 0.493
+    },
+    {
+      "fall": "steht",
+      "q": 26,
+      "groesse": 9824,
+      "decode_ms": 61.19,
+      "bilder": 12,
+      "treffer": 12,
+      "max_abweichung_px": 0.408
+    },
+    {
+      "fall": "leer",
+      "q": 3,
+      "groesse": 8968,
+      "decode_ms": 60.37,
+      "bilder": 12,
+      "treffer": 12,
+      "max_abweichung_px": null
+    },
+    {
+      "fall": "leer",
+      "q": 26,
+      "groesse": 8968,
+      "decode_ms": 61.77,
+      "bilder": 12,
+      "treffer": 12,
+      "max_abweichung_px": null
+    }
+  ],
+  "schutz": [
+    {
+      "fall": "schwaerzen",
+      "ok": true
+    },
+    {
+      "fall": "warnen",
+      "ok": true
+    }
+  ],
+  "laden_ms": 1755.62,
+  "aufwaermen_ms": 7985.36,
+  "bildmodell": [
+    {
+      "fall": "etikett-1-gross",
+      "runde": 1,
+      "ms": 8255.62,
+      "exakt": true,
+      "tokenlimit": false
+    },
+    {
+      "fall": "etikett-1-klein",
+      "runde": 1,
+      "ms": 7952.62,
+      "exakt": true,
+      "tokenlimit": false
+    },
+    {
+      "fall": "etikett-2-gross",
+      "runde": 1,
+      "ms": 8076.64,
+      "exakt": true,
+      "tokenlimit": false
+    },
+    {
+      "fall": "etikett-2-klein",
+      "runde": 1,
+      "ms": 8316.58,
+      "exakt": true,
+      "tokenlimit": false
+    },
+    {
+      "fall": "etikett-3-gross",
+      "runde": 1,
+      "ms": 8157.46,
+      "exakt": true,
+      "tokenlimit": false
+    },
+    {
+      "fall": "etikett-3-klein",
+      "runde": 1,
+      "ms": 8146.04,
+      "exakt": true,
+      "tokenlimit": false
+    },
+    {
+      "fall": "etikett-4-gross",
+      "runde": 1,
+      "ms": 7718.67,
+      "exakt": true,
+      "tokenlimit": false
+    },
+    {
+      "fall": "etikett-4-klein",
+      "runde": 1,
+      "ms": 7750.54,
+      "exakt": true,
+      "tokenlimit": false
+    },
+    {
+      "fall": "etikett-5-gross",
+      "runde": 1,
+      "ms": 7736.89,
+      "exakt": true,
+      "tokenlimit": false
+    },
+    {
+      "fall": "etikett-5-klein",
+      "runde": 1,
+      "ms": 7803.8,
+      "exakt": true,
+      "tokenlimit": false
+    },
+    {
+      "fall": "etikett-6-gross",
+      "runde": 1,
+      "ms": 8294.04,
+      "exakt": true,
+      "tokenlimit": false
+    },
+    {
+      "fall": "etikett-6-klein",
+      "runde": 1,
+      "ms": 8477.52,
+      "exakt": true,
+      "tokenlimit": false
+    },
+    {
+      "fall": "video-rechts-q3",
+      "runde": 1,
+      "ms": 14562.37,
+      "exakt": false,
+      "tokenlimit": false
+    },
+    {
+      "fall": "video-rechts-q26",
+      "runde": 1,
+      "ms": 13496.95,
+      "exakt": true,
+      "tokenlimit": false
+    },
+    {
+      "fall": "video-links-q3",
+      "runde": 1,
+      "ms": 15083.39,
+      "exakt": false,
+      "tokenlimit": false
+    },
+    {
+      "fall": "video-links-q26",
+      "runde": 1,
+      "ms": 14690.28,
+      "exakt": false,
+      "tokenlimit": false
+    },
+    {
+      "fall": "video-steht-q3",
+      "runde": 1,
+      "ms": 13707.51,
+      "exakt": false,
+      "tokenlimit": false
+    },
+    {
+      "fall": "video-steht-q26",
+      "runde": 1,
+      "ms": 13864.77,
+      "exakt": false,
+      "tokenlimit": false
+    },
+    {
+      "fall": "video-leer-q3",
+      "runde": 1,
+      "ms": 14507.13,
+      "exakt": true,
+      "tokenlimit": false
+    },
+    {
+      "fall": "video-leer-q26",
+      "runde": 1,
+      "ms": 14178.56,
+      "exakt": true,
+      "tokenlimit": false
+    },
+    {
+      "fall": "etikett-1-gross",
+      "runde": 2,
+      "ms": 7955.46,
+      "exakt": true,
+      "tokenlimit": false
+    },
+    {
+      "fall": "etikett-1-klein",
+      "runde": 2,
+      "ms": 7798.99,
+      "exakt": true,
+      "tokenlimit": false
+    },
+    {
+      "fall": "etikett-2-gross",
+      "runde": 2,
+      "ms": 7893.33,
+      "exakt": true,
+      "tokenlimit": false
+    },
+    {
+      "fall": "etikett-2-klein",
+      "runde": 2,
+      "ms": 8379.6,
+      "exakt": true,
+      "tokenlimit": false
+    },
+    {
+      "fall": "etikett-3-gross",
+      "runde": 2,
+      "ms": 7994.79,
+      "exakt": true,
+      "tokenlimit": false
+    },
+    {
+      "fall": "etikett-3-klein",
+      "runde": 2,
+      "ms": 7688.34,
+      "exakt": true,
+      "tokenlimit": false
+    },
+    {
+      "fall": "etikett-4-gross",
+      "runde": 2,
+      "ms": 7724.46,
+      "exakt": true,
+      "tokenlimit": false
+    },
+    {
+      "fall": "etikett-4-klein",
+      "runde": 2,
+      "ms": 8425.37,
+      "exakt": true,
+      "tokenlimit": false
+    },
+    {
+      "fall": "etikett-5-gross",
+      "runde": 2,
+      "ms": 8260.98,
+      "exakt": true,
+      "tokenlimit": false
+    },
+    {
+      "fall": "etikett-5-klein",
+      "runde": 2,
+      "ms": 7905.28,
+      "exakt": true,
+      "tokenlimit": false
+    },
+    {
+      "fall": "etikett-6-gross",
+      "runde": 2,
+      "ms": 7715.4,
+      "exakt": true,
+      "tokenlimit": false
+    },
+    {
+      "fall": "etikett-6-klein",
+      "runde": 2,
+      "ms": 7658.65,
+      "exakt": true,
+      "tokenlimit": false
+    },
+    {
+      "fall": "video-rechts-q3",
+      "runde": 2,
+      "ms": 14632.26,
+      "exakt": false,
+      "tokenlimit": false
+    },
+    {
+      "fall": "video-rechts-q26",
+      "runde": 2,
+      "ms": 13783.73,
+      "exakt": true,
+      "tokenlimit": false
+    },
+    {
+      "fall": "video-links-q3",
+      "runde": 2,
+      "ms": 13459.08,
+      "exakt": false,
+      "tokenlimit": false
+    },
+    {
+      "fall": "video-links-q26",
+      "runde": 2,
+      "ms": 13679.66,
+      "exakt": true,
+      "tokenlimit": false
+    },
+    {
+      "fall": "video-steht-q3",
+      "runde": 2,
+      "ms": 13524.45,
+      "exakt": false,
+      "tokenlimit": false
+    },
+    {
+      "fall": "video-steht-q26",
+      "runde": 2,
+      "ms": 14498.46,
+      "exakt": false,
+      "tokenlimit": false
+    },
+    {
+      "fall": "video-leer-q3",
+      "runde": 2,
+      "ms": 14400.88,
+      "exakt": true,
+      "tokenlimit": false
+    },
+    {
+      "fall": "video-leer-q26",
+      "runde": 2,
+      "ms": 14143.84,
+      "exakt": true,
+      "tokenlimit": false
+    },
+    {
+      "fall": "etikett-1-gross",
+      "runde": 3,
+      "ms": 7872.05,
+      "exakt": true,
+      "tokenlimit": false
+    },
+    {
+      "fall": "etikett-1-klein",
+      "runde": 3,
+      "ms": 7619.9,
+      "exakt": true,
+      "tokenlimit": false
+    },
+    {
+      "fall": "etikett-2-gross",
+      "runde": 3,
+      "ms": 8277.54,
+      "exakt": true,
+      "tokenlimit": false
+    },
+    {
+      "fall": "etikett-2-klein",
+      "runde": 3,
+      "ms": 7855.09,
+      "exakt": true,
+      "tokenlimit": false
+    },
+    {
+      "fall": "etikett-3-gross",
+      "runde": 3,
+      "ms": 7818.42,
+      "exakt": true,
+      "tokenlimit": false
+    },
+    {
+      "fall": "etikett-3-klein",
+      "runde": 3,
+      "ms": 8238.85,
+      "exakt": true,
+      "tokenlimit": false
+    },
+    {
+      "fall": "etikett-4-gross",
+      "runde": 3,
+      "ms": 8220.07,
+      "exakt": true,
+      "tokenlimit": false
+    },
+    {
+      "fall": "etikett-4-klein",
+      "runde": 3,
+      "ms": 7861.54,
+      "exakt": true,
+      "tokenlimit": false
+    },
+    {
+      "fall": "etikett-5-gross",
+      "runde": 3,
+      "ms": 8070.67,
+      "exakt": true,
+      "tokenlimit": false
+    },
+    {
+      "fall": "etikett-5-klein",
+      "runde": 3,
+      "ms": 8835.01,
+      "exakt": true,
+      "tokenlimit": false
+    },
+    {
+      "fall": "etikett-6-gross",
+      "runde": 3,
+      "ms": 9918.52,
+      "exakt": true,
+      "tokenlimit": false
+    },
+    {
+      "fall": "etikett-6-klein",
+      "runde": 3,
+      "ms": 10319.54,
+      "exakt": true,
+      "tokenlimit": false
+    },
+    {
+      "fall": "video-rechts-q3",
+      "runde": 3,
+      "ms": 14208.4,
+      "exakt": false,
+      "tokenlimit": false
+    },
+    {
+      "fall": "video-rechts-q26",
+      "runde": 3,
+      "ms": 14938.27,
+      "exakt": true,
+      "tokenlimit": false
+    },
+    {
+      "fall": "video-links-q3",
+      "runde": 3,
+      "ms": 14457.85,
+      "exakt": false,
+      "tokenlimit": false
+    },
+    {
+      "fall": "video-links-q26",
+      "runde": 3,
+      "ms": 13480.99,
+      "exakt": true,
+      "tokenlimit": false
+    },
+    {
+      "fall": "video-steht-q3",
+      "runde": 3,
+      "ms": 14124.44,
+      "exakt": false,
+      "tokenlimit": false
+    },
+    {
+      "fall": "video-steht-q26",
+      "runde": 3,
+      "ms": 13822.71,
+      "exakt": false,
+      "tokenlimit": false
+    },
+    {
+      "fall": "video-leer-q3",
+      "runde": 3,
+      "ms": 14010.13,
+      "exakt": true,
+      "tokenlimit": false
+    },
+    {
+      "fall": "video-leer-q26",
+      "runde": 3,
+      "ms": 13527.53,
+      "exakt": true,
+      "tokenlimit": false
+    }
+  ]
+}
