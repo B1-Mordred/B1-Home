@@ -10,6 +10,14 @@ Für die neuen Funktionen und Freigabegrenzen gilt die [Anleitung zu JARVIS 2.0]
 4. Öffne **Aufträge**. Verwende „Bestimme das Material von Orion und nenne dann eine offene Frage“. Wähle „Projektquellen als Belege verlangen“. Setze „Kupfer“ als Prüfbegriff. Starte den Auftrag und öffne „Details“. Prüfe Belege und Antwort. Über „Zur Dateiablage“ übernimmst du das Ergebnis in den Editor. Erst die bestätigte Vorschau schreibt es in den Projektordner.
 5. Lege unter **Automatik** eine Regel für „Dateiänderung“ an. Wähle „Projektfrage“ und gib „Was hat sich für Orion ergeben?“ ein. Beim nächsten erkannten Wechsel startet eine neue Auswertung des aktuellen Index. Ein vollständiger Versionsvergleich wird dadurch nicht erzeugt.
 
+### Fehler im Projektformular korrigieren
+
+Bei einer abgelehnten Aktion erscheint der Hinweis im Formular. Der Fokus springt zum betroffenen Feld oder zur auslösenden Schaltfläche. Die Eingaben für den Entwurf bleiben erhalten. Korrigiere den Wert und starte die Prüfung erneut. Beim Wechsel in einen anderen Bereich verschwindet die alte Meldung.
+
+* Unter **Projekte → Anwendungen** zuerst einen **neuen Namen ohne Endung** für die Office-Ausgabe eintragen. Prüfe Titel und Inhalt vor dem Erstellen.
+* Für **Projekttext für Office übernehmen** zuerst im isolierten Desktop Text erzeugen.
+* Unter **Mein Tag** muss das Ende eines Termins nach dem Beginn liegen. Alle Zeiten beziehen sich auf Berlin. Prüfe nach der Korrektur die Vorschau.
+
 ### Chatbefehle
 
 | Eingabe | Wirkung |

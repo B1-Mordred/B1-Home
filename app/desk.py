@@ -11,11 +11,13 @@ from . import storage
 from .flows import SuggestionError
 from .initiative import Initiative
 from .delegation import Board
+from .delegation.evidence import FactError
 from . import inventory
 from .partner import Lab
 from .nodes.home import Home
 from .valetudo.control import Vacuums
 from .valetudo.geometry import SurveyError
+from .valetudo.protocol import ActionBlocked
 from .world import World
 from .life import Life
 import time
@@ -31,6 +33,7 @@ COMMANDS=re.compile(r"^(?:/(wissen|auftrag|skill|werkzeug|vergiss)|"
 APPS={"text":"Datei","browser":"Chromium","markdown":"Pandoc","statistics":"Zeilen, Wörter, Byte",
       "pdf":"PDF-Text"}
 PROGRAM_ACTIONS={"activate","pauseProgram","revert","deleteProgram"}
+SEARCH_OPTIONS = ("autoDocs", "autoResearch")
 
 
 def enabled(name):
@@ -470,9 +473,34 @@ class Desk:
         self.last_state.add((p,ident))
         return {"id":ident,"text":f"Auftrag {ident} angenommen. Details unter Projekte → Aufträge."}
 
-    async def answer(self,req,p,text):
-        result=await self.plan.ask(p,text)
+    async def answer(self,req,p,text,*,automatic=None):
+        if automatic is None:
+            result=await self.plan.ask(p,text)
+        else:
+            try:
+                result = await self.automatic_lookup(automatic, "autoDocs", self.plan.ask(p,text))
+                if automatic["project"] != p or not self.front.session_valid(automatic):
+                    raise ValueError()
+            except ValueError:
+                return fail(403, "Automatische Projektsuche nicht mehr freigegeben.")
         return await self.send_result(req,{"text":result["answer"],"refs":result["refs"]})
+
+    @staticmethod
+    async def automatic_lookup(session, option, request):
+        """Only the child lookup is cancellable by the corresponding switch."""
+        task = asyncio.create_task(request)
+        session["autoLookup"] = (option, task)
+        try:
+            result = await task
+            if not session.get(option):
+                raise ValueError()
+            return result
+        except asyncio.CancelledError:
+            if asyncio.current_task().cancelling():
+                raise
+            raise ValueError() from None
+        finally:
+            session.pop("autoLookup", None)
 
     async def command(self,req,session,match,source):
         if session["private"] or (source!="typed" and not (source=="voice" and session["voiceMemory"])):
@@ -748,7 +776,7 @@ class Desk:
         elif action=="disable":
             for other in self.front.sessions.values():
                 if other["project"]==p:
-                    other.pop("autoDocs",None)
+                    self.revoke_search(other, "autoDocs")
             with self.db:
                 self.board.stop(p)
                 self.db.execute("DELETE FROM shelves WHERE project=?",(p,))
@@ -806,21 +834,54 @@ class Desk:
         self.schedule.log(p,action)
         return result
 
+    @staticmethod
+    def revoke_search(s, option):
+        s.pop(option, None)
+        s.get("searchVersions", {}).pop(option, None)
+        current = s.get("autoLookup")
+        if current and current[0] == option:
+            current[1].cancel()
+
+    def search_options(self, p, s):
+        versions = s.setdefault("searchVersions", {})
+        for option in SEARCH_OPTIONS:
+            if option not in versions:
+                versions[option] = secrets.token_hex(12)
+        return dict(project=p, autoDocs=bool(s.get("autoDocs")), autoResearch=bool(s.get("autoResearch")),
+                    searchVersions=versions, canResearch=self.front.research_enabled and
+                    min(self.policy.limit(p,"research"),self.policy.limit(p,"rules")) == 4)
+
+    def change_search(self, p, s, data):
+        option, enabled = data["action"], data.get("enabled")
+        if (data.get("project") != p or s["project"] != p or s["private"] or self.front.remote
+                or not self.front.session_valid(s)):
+            return fail(409, "Projekt oder Anmeldung geändert. Suchoptionen neu laden.")
+        if type(enabled) is not bool:
+            return fail(422, "Suchoption prüfen.")
+        if enabled:
+            # Concurrent grants are limited to a local find. A revoke always takes precedence,
+            # including over a delayed enable sent with an older browser view.
+            if s["busy"] and not s.get("finding"):
+                return fail(409, "Erst die laufende Anfrage beenden.")
+            if "version" in data and data["version"] != self.search_options(p, s)["searchVersions"][option]:
+                return fail(409, "Suchoption wurde geändert. Bitte erneut prüfen.")
+            if option == "autoResearch":
+                if not self.search_options(p, s)["canResearch"]:
+                    return fail(422, "Websuche und Stufe 4 für Recherche und Regeln prüfen.")
+                s[option] = (p, self.policy.view(p)["epoch"])
+            else:
+                self.policy.check(p, option)
+                s[option] = True
+            s.get("searchVersions", {}).pop(option, None)
+        else:
+            self.revoke_search(s, option)
+        value = "ein" if enabled else "aus"
+        title = "Öffentliche Nachsuche" if option == "autoResearch" else "Automatische Projektsuche"
+        return web.json_response(dict(self.search_options(p, s), text=f"{title} für dieses Gespräch {value}."))
+
     async def dispatch(self,p,s,a):
         op=a["action"]
         ident=a.get("id")
-        if op == "autoResearch":
-            if type(a["enabled"]) is not bool or s.get("private") or self.front.remote:
-                raise ValueError()
-            if a["enabled"]:
-                if not self.front.research_enabled:
-                    raise ValueError()
-                self.policy.require(p, "research", 4)
-                self.policy.require(p, "rules", 4)
-                s["autoResearch"] = (p, self.policy.view(p)["epoch"])
-                return {"text":"Öffentliche Nachsuche für selbst getippte Fragen in diesem Gespräch aktiviert."}
-            s.pop("autoResearch", None)
-            return {"text":"Automatische Nachsuche für getippte Fragen aus."}
         if op=="inventory":
             if a["verb"] in ("scan", "photo"):
                 return await inventory.catalog.capture(self.inventory,p,s,a)
@@ -873,11 +934,6 @@ class Desk:
         if op=="discard":
             self.ops.discard(s,"Verworfen")
             return {"text":"Verworfen."}
-        if op=="autoDocs":
-            if type(a["enabled"]) is not bool:
-                raise ValueError()
-            s["autoDocs"]=a["enabled"]
-            return {"text":"Suchoption für das aktuelle Gespräch aktualisiert."}
         if op=="scan":
             return {"changes":await self.scan(p,25)}
         if op=="find":
@@ -959,13 +1015,16 @@ class Desk:
             return fail(403,"Im privaten oder externen Modus gesperrt.")
         p=s["project"]
         if req.method=="GET":
-            return web.json_response(dict(self.state(p), autoDocs=bool(s.get("autoDocs")),
-                autoResearch=bool(s.get("autoResearch")),
-                canResearch=self.front.research_enabled and
-                min(self.policy.limit(p,"research"),self.policy.limit(p,"rules")) == 4))
+            options = self.search_options(p, s)
+            if req.query.get("search") == "1":
+                return web.json_response(options)
+            return web.json_response({**self.state(p), **options})
         data=await req.clone(client_max_size=12*1024*1024).json()
         if not isinstance(data,dict):
             raise ValueError()
+        if data.get("action") in SEARCH_OPTIONS:
+            # Do not acquire or release the busy flag of the original request.
+            return self.change_search(p, s, data)
         if data.get("action")=="emergency":
             return web.json_response(self.initiative.emergency(p))
         if data.get("action")=="lifeStop" and data.get("project")==p:
@@ -1006,13 +1065,15 @@ class Desk:
         kind=(pending[4].get("kind") if pending and pending[3]=="operate"
               else data.get("kind") if data.get("action")=="operate" else None)
         s["busy"]=True
+        if data.get("action") == "find":
+            s["finding"] = True
         if confirming:
             self.issuing.add(p)
         try:
             return web.json_response(await self.dispatch(p,s,data))
-        except (SurveyError, SuggestionError, inventory.Problem) as error:
+        except (SurveyError, SuggestionError, inventory.Problem, ActionBlocked) as error:
             return fail(422,str(error))
-        except ERRORS:
+        except ERRORS as error:
             if data.get("action")=="inventory" or pending and pending[3]=="inventory":
                 return fail(422,"Inventar · Eingaben, Anmeldecode, Freigaben und Datenstand prüfen.")
             if data.get("action")=="survey" or pending and pending[3]=="survey":
@@ -1028,6 +1089,8 @@ class Desk:
             if data.get("action")=="partner" or pending and pending[3]=="partner":
                 return fail(422,"Werkstatt · Eingaben, Abhängigkeiten, Testwerte, Rechte und Anmeldecode prüfen.")
             if data.get("action")=="mission" or pending and pending[3]=="mission":
+                if isinstance(error,FactError):
+                    return fail(422,str(error))
                 return fail(422,"Projektauftrag abgelehnt. Eingaben, Quellenstand, Frist, Ressourcen und Freigabe prüfen.")
             if isinstance(kind,str) and kind in operations.vision.ALL:
                 return fail(422,"Bildauftrag abgelehnt oder abgelaufen. Vorschau, Berechtigungen, Anmeldecode, "
@@ -1043,6 +1106,7 @@ class Desk:
                                 "Vor einer Wiederholung den Zustand des Geräts oder des Postfachs prüfen.")
             return fail(422,"Aktion abgelehnt. Projekt, Eingaben, Quelle, Freigabe und Dienststatus prüfen.")
         finally:
+            s.pop("finding", None)
             s["busy"]=False
             if confirming:
                 self.issuing.discard(p)

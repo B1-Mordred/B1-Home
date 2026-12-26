@@ -48,11 +48,15 @@ async def main():
                             page.on('pageerror',lambda e: errors.append(str(e)))
                             page.on('console',lambda msg:print(msg.type,msg.text[:150]) if msg.type=='error' else None)
                             await page.goto(f'http://127.0.0.1:{front.port}/')
+                            assert await page.title() == "JARVIS · B1 Home"
                             await page.wait_for_timeout(300)
                             await page.fill('#code',secret("login"))
                             await page.click('#login button')
                             await page.wait_for_selector('#fast.live',state='attached')
                             await page.wait_for_selector('#main[data-view=voice] #wave')
+                            assert await page.title() == "JARVIS · B1 Home"
+                            from checks.project_messages import check_project_messages
+                            await check_project_messages(browser, page.url, secret("login"))
                             await page.screenshot(path=d+'/desktop.png')
                             await page.click('#work')
                             await page.wait_for_selector('#deskProject:has-text("Allgemein")')
@@ -62,6 +66,8 @@ async def main():
                             for tab in ("personal","flows","apps","activity","tasks","tools","scripts","rules","investigate","control","power","sources"):
                                 await page.click('[data-panel="'+tab+'"]')
                                 await page.wait_for_selector('#'+tab)
+                            from checks.form_target_browser import check_form_target
+                            await check_form_target(page)
                             await page.click('[data-panel="control"]')
                             assert await page.input_value("#projectLevel")=="2"
                             assert await page.locator("#caps select").count()==len(ui.desk.authority.TOOLS)
@@ -124,6 +130,8 @@ async def main():
                                 await page.click("#eyeStop")
                                 assert not await page.is_visible("#eyeReady")
                             print("Phase 13 · browser mask preview, local result and stop OK",flush=True)
+                            from checks.desktop_transfer import check_desktop_transfer
+                            await check_desktop_transfer(page)
                             await page.click('[data-panel="tasks"]')
                             await page.fill("#goal","Berechne 17 * 6")
                             await page.click("#runGoal")
@@ -135,6 +143,8 @@ async def main():
                             await page.get_by_text('Ablauf prüfen',exact=True).click()
                             await page.wait_for_selector('#flowRows:has-text("Sortieren")')
                             assert not await page.is_checked("#flowAuto")
+                            from checks.flow_draft_browser import check_flow_draft
+                            await check_flow_draft(page, front)
                             await page.click("#clearFlow")
                             await page.locator('#partsPanel summary').click()
                             await page.click('#addAssembly')
@@ -178,6 +188,7 @@ async def main():
                             await page.wait_for_selector('#entries button')
                             await page.click('#history')
                             await page.click('#reset')
+                            assert await page.title() == "JARVIS · B1 Home"
                             await page.click('#core')
                             await page.click('#mic')
                             await page.wait_for_selector('#mic[aria-pressed=true]')

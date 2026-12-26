@@ -130,6 +130,29 @@ class Protocol(unittest.TestCase):
         with self.assertRaises(ValueError):
             v.wire("start", None, sim.feed.view())
 
+    def test_device_blockers_cover_station_power_and_call(self):
+        sim = Sim()
+        sim.feed.ingest(v.DOCK, b"drying")
+        v.wire("start", None, sim.feed.view())
+        with self.assertRaisesRegex(v.ActionBlocked, "Station ist beschäftigt"):
+            v.wire("empty", None, sim.feed.view())
+        sim.feed.ingest(v.DOCK, b"error")
+        with self.assertRaisesRegex(v.ActionBlocked, "Störung"):
+            v.wire("home", None, sim.feed.view())
+        sim.feed.ingest(v.STATUS, b"returning")
+        v.wire("pause", None, sim.feed.view())
+        v.wire("stop", None, sim.feed.view())
+        sim.feed.ingest(v.DOCK, b"idle")
+        sim.feed.ingest(v.STATUS, b"docked")
+        sim.feed.ingest(v.BATTERY, b"19")
+        with self.assertRaisesRegex(v.ActionBlocked, "20 %"):
+            v.wire("start", None, sim.feed.view())
+        sim.feed.ingest(v.BATTERY, b"20")
+        v.wire("start", None, sim.feed.view())
+        sim.signal(call=True)
+        with self.assertRaisesRegex(v.ActionBlocked, "Telefonat"):
+            v.wire("start", None, sim.feed.view())
+
 
 class Desk(unittest.IsolatedAsyncioTestCase):
     grant = base.Orders.grant
@@ -211,6 +234,49 @@ class Desk(unittest.IsolatedAsyncioTestCase):
         self.sim.feed.ingest(v.SEGMENTS, b'{"19":"Bad"}')
         with self.assertRaises(ValueError):
             await self.req("command", command=ROOM)
+        self.assertFalse(self.sim.sent)
+
+    async def test_display_matches_preview_for_each_basic_action(self):
+        await self.save("pair", cap=3)
+        for state, allowed in (
+            ("docked", {"start", "empty", "home", "locate"}),
+            ("cleaning", {"pause", "home", "locate"}),
+            ("paused", {"start", "home", "locate"}),
+            ("idle", {"start", "home", "locate"}),
+            ("error", set()),
+            ("stale", set()),
+        ):
+            if state == "stale":
+                self.sim.feed.values["state"] = (time.monotonic() - v.FRESH - 1, "docked", 1)
+            else:
+                self.sim.feed.ingest(v.STATUS, state.encode())
+            view = await self.vac.inspect(P, self.s, DEV)
+            blockers = view["blockers"]
+            self.assertNotIn("stop", blockers)
+            for action in ("start", "empty", "pause", "home", "locate"):
+                with self.subTest(state=state, action=action):
+                    if action in allowed:
+                        self.assertEqual(blockers[action], "")
+                        pre = await self.req("command", command={"action": action})
+                        self.assertIn("preview", pre)
+                    else:
+                        self.assertTrue(blockers[action])
+                        with self.assertRaises(v.ActionBlocked) as exc:
+                            await self.req("command", command={"action": action})
+                        self.assertEqual(str(exc.exception), blockers[action])
+        self.assertFalse(self.sim.sent)
+
+    async def test_changed_state_invalidates_preview_even_if_start_stays_available(self):
+        await self.save("pair", cap=3)
+        for state, message in ((b"cleaning", "kein neuer Start"), (b"paused", "Vorschau geändert")):
+            self.sim.feed.ingest(v.STATUS, b"docked")
+            pre = await self.req("command", command={"action": "start"})
+            self.sim.feed.ingest(v.STATUS, state)
+            with self.assertRaisesRegex(v.ActionBlocked, message):
+                await self.confirm(pre)
+            self.sim.feed.ingest(v.STATUS, b"docked")
+            with self.assertRaises(ValueError):
+                await self.confirm(pre)
         self.assertFalse(self.sim.sent)
 
     async def test_zone_and_dock_actions(self):

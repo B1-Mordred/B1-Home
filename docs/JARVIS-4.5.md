@@ -31,6 +31,10 @@ Auf B1 mit `docker image load -i b1-45.tar` einlesen. Schlüssel, Kamera-Zugangs
 3. [B1](http://127.0.0.1:8787) neu laden und anmelden. **Arbeit → Räume** öffnen, den lokalen Anmeldecode eingeben, Kamera und maximale Stufe auswählen. **Livebild**, **Objekte erkennen** und die tatsächlich benötigten Zusatzfunktionen wählen. **Verbindung prüfen und starten** zeigt vor dem Öffnen die Auswahl.
 4. Zum Verbinden von Räumen mehrere Kameras in derselben Ansicht öffnen. Bei einem Wechsel des Bereichs, Schließen des Tabs oder nach spätestens 15 Minuten enden die interaktiven Verbindungen. Bis zu vier Kameras sind gleichzeitig möglich.
 
+Für **Ungewöhnliche Ereignisse melden** zuerst **Livebild**, **Objekte erkennen** und **Anwesenheit** wählen. Trage ganze Zahlen ein. Für Beginn und Ende der Ruhezeit sind jeweils 0 bis 23 Uhr möglich, für **Maximale Personenzahl** 1 bis 10 und für **Aufenthalt ab Minuten** 1 bis 60. Bei einem fehlenden oder ungültigen Wert führt **Verbindung prüfen und starten** zum ersten betroffenen Feld. Kontrolliere anschließend die Vorschau. Erst die Bestätigung fordert eine Verbindung an.
+
+Beim erneuten Öffnen von **Räume** und beim Wechsel der Kamera oder des Projekts gelten wieder die Vorgaben von 22 bis 7 Uhr, höchstens zwei Personen und zehn Minuten. Gleiche Anfangs- und Endstunden schalten die Ruhezeit aus.
+
 Eine minimale Liste für Anwesenheit und die Gegenstandssuche ohne Mikrofon ist
 
 ```json

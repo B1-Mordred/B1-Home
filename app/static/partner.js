@@ -3,7 +3,10 @@
 (()=>{
   const layer=$("pinLayer");
   let scope="",top=1;
-  const clear=()=>{layer.replaceChildren();top=1;};
+  const clear=()=>{
+    for(const card of layer.children)bounds.unobserve(card);
+    layer.replaceChildren();top=1;
+  };
   const toggle=open=>{
     $("dockTools").hidden=!open;$("dockToggle").setAttribute("aria-expanded",String(open));
   };
@@ -30,8 +33,32 @@
   };
   document.addEventListener("fullscreenchange",()=>{$("dockFull").textContent=document.fullscreenElement?"Vollbild beenden":"Vollbild";});
   const place=(el,x,y)=>{
-    el.style.left=Math.max(2,Math.min(innerWidth-el.offsetWidth-2,x))+"px";
-    el.style.top=Math.max(60,Math.min(innerHeight-el.offsetHeight-2,y))+"px";
+    // Floating room videos use the viewport. Only working copies belong to pinLayer.
+    const pinned=el.parentElement===layer;
+    const width=pinned?layer.clientWidth:innerWidth,height=pinned?layer.clientHeight:innerHeight;
+    if(!width||!height)return;
+    el.style.left=Math.max(2,Math.min(width-el.offsetWidth-2,x))+"px";
+    el.style.top=Math.max(pinned?2:60,Math.min(height-el.offsetHeight-2,y))+"px";
+  };
+  const arrange=()=>{
+    if(!layer.clientHeight||!layer.children.length)return;
+    const cards=[...layer.children].sort((a,b)=>a.style.zIndex-b.style.zIndex);
+    const stride=Math.max(...cards.map(el=>el.firstElementChild.offsetHeight))+4;
+    const height=layer.clientHeight-4-stride*(cards.length-1);
+    layer.style.setProperty("--pane-limit",Math.max(stride,height)+"px");
+    // Leave every title bar and its close button uncovered, including in landscape.
+    const y=Math.min(32,Math.max(2,height-Math.max(...cards.map(el=>el.offsetHeight))));
+    cards.forEach((card,i)=>place(card,Math.max(32,layer.clientWidth-card.offsetWidth-60-i*24),y+i*stride));
+  };
+  const bounds=new ResizeObserver(entries=>{
+    if(!layer.clientHeight)return;
+    if(entries.some(entry=>entry.target===layer)&&layer.children.length>1){arrange();return;}
+    if(entries.some(entry=>entry.target===layer))layer.style.setProperty("--pane-limit",layer.clientHeight-4+"px");
+    for(const el of layer.children)place(el,el.offsetLeft,el.offsetTop);
+  });
+  bounds.observe(layer);
+  const remove=card=>{
+    bounds.unobserve(card);card.remove();arrange();
   };
   window.movePane=(card,grip,focus)=>{
     grip.tabIndex=0;
@@ -52,11 +79,11 @@
   };
   window.openPane=(title,text,canvas)=>{
     if(!active||!scope||(!text&&!canvas))return;
-    if(layer.children.length>=5)layer.firstElementChild.remove();
+    if(layer.children.length>=5)remove(layer.firstElementChild);
     const card=element("section",undefined,"labPane"),bar=element("div",undefined,"bar"),grip=element("strong",title);
     const focus=()=>{card.style.zIndex=String(++top);};
     grip.tabIndex=0;grip.title="Verschieben mit Maus, Touch oder Pfeiltasten";
-    card.setAttribute("aria-label",title);bar.append(grip,actionButton("×",()=>card.remove()));
+    card.setAttribute("aria-label",title);bar.append(grip,actionButton("×",()=>remove(card)));
     bar.lastChild.setAttribute("aria-label","Fenster schließen");
     const content=element("div");
     if(canvas?.width>1){
@@ -64,12 +91,11 @@
       copy.getContext("2d").drawImage(canvas,0,0);content.append(copy);
     }
     content.append(element("p",text));card.append(bar,content);layer.append(card);
-    place(card,innerWidth-card.offsetWidth-60-layer.children.length*24,75+layer.children.length*25);
-    card.onpointerdown=focus;focus();window.movePane(card,grip,focus);
+    card.onpointerdown=focus;card.addEventListener("focusin",focus);focus();window.movePane(card,grip,focus);
     if($("desk").open)window.consoleUI.view("voice");
-    grip.focus();
+    arrange();bounds.observe(card);
+    grip.focus({preventScroll:true});
   };
-  addEventListener("resize",()=>{for(const el of layer.children)place(el,el.offsetLeft,el.offsetTop);});
   $("pinText").onclick=()=>window.openPane("Arbeitskopie", $("editor").value);
   $("feed").addEventListener("dblclick",e=>{
     const row=e.target.closest("article");if(row)window.openPane("Gespräch",row.innerText);
@@ -81,6 +107,7 @@ window.partnerUI=({panel,sendAction,confirmAction,action,bind,options,block,relo
   const read=(verb,value={})=>sendAction("partner",{verb,value});
   const get=id=>val("lab"+id).trim(),set=(id,v)=>{$("lab"+id).value=v;};
   const list=(id,labels)=>options("lab"+id,labels.map(x=>[x,x]));
+  const stepCount=rows=>rows.length+(rows.length===1?" Schritt":" Schritte");
   let lab,project,trial,steps,timer,recorded,tab;
   const switchTab=id=>{
     for(const button of $("labTabs").children){
@@ -191,15 +218,36 @@ window.partnerUI=({panel,sendAction,confirmAction,action,bind,options,block,relo
     run(async()=>{const r=await read("notes",{person});if(person===get("Person"))notes(r.notes);});
   };
   bind("labRemember",()=>save("remember",{person:get("Person"),kind:get("Kind"),topic:get("Topic"),value:get("Fact"),reason:get("Source"),context:$("labContext").checked,days:Number(get("Days")||90)}));
+  // Only a committed editor change updates the visible plan and its demonstration.
+  let draftEdited=false;
+  $("flowJson").addEventListener("input",()=>{draftEdited=true;});
   window.recordSteps=rows=>{
+    draftEdited=false;
     if(!timer)return;
     recorded=JSON.stringify(rows);
-    $("labRecorded").textContent=rows.length+" Schritte · nur dieser Ablauf · maximal 5 min";
+    $("labRecorded").textContent=stepCount(rows)+" · nur dieser Ablauf · maximal 5 min";
   };
-  $("labBegin").onclick=()=>{
-    stop();invalidate();timer=setTimeout(stop,300000);$("labRecord").hidden=false;
-    window.recordSteps(JSON.parse(val("flowJson")||"[]"));show("flows");
-  };
+  function selectedSteps(allowEmpty=false){
+    const editor=$("flowJson");
+    const correct=message=>{
+      show("flows");editor.closest("details").open=true;editor.focus();
+      throw Object.assign(new Error(message),{field:editor});
+    };
+    let rows;
+    try{rows=JSON.parse(editor.value);}
+    catch{correct("Ungültiges JSON. Bitte die Schritte korrigieren und „Schritte aktualisieren“ wählen.");}
+    if(!Array.isArray(rows)||rows.some(row=>typeof row?.mode!=="string"))
+      correct("Die Vorführung braucht eine Liste von Ablaufschritten. Bitte die Schritte prüfen.");
+    if(draftEdited)correct("Bitte die JSON-Änderungen zuerst mit „Schritte aktualisieren“ übernehmen.");
+    if(!allowEmpty&&!rows.length)throw new Error("Bitte zuerst einen Schritt hinzufügen.");
+    return rows;
+  }
+  bind("labBegin",()=>{
+    stop();
+    const rows=selectedSteps(true);
+    invalidate();timer=setTimeout(stop,300000);$("labRecord").hidden=false;
+    window.recordSteps(rows);show("flows");
+  });
   $("labCancel").onclick=stop;
   async function take(rows,sample=false){
     invalidate();steps=null;empty("labVariable","labDemonstration");
@@ -213,11 +261,15 @@ window.partnerUI=({panel,sendAction,confirmAction,action,bind,options,block,relo
       set("Expected","Variante A");set("Expected2","Variante B");
     }
     $("labVariable").onchange();
-    return rows.length+" Schritte zur Prüfung übernommen.";
+    return stepCount(rows)+" zur Prüfung übernommen.";
   }
   bind("labSample",()=>take([{mode:"document",name:"Auswertung",format:"docx",title:"Montage",body:"Variante A",pdf:false}],true));
-  bind("labFinish",()=>take(JSON.parse(recorded)));
-  bind("labTake",()=>take(JSON.parse(val("flowJson")||"[]")));
+  bind("labFinish",()=>{
+    const rows=selectedSteps();
+    if(!timer||JSON.stringify(rows)!==recorded)throw new Error("Bitte die Vorführung erneut starten.");
+    return take(rows);
+  });
+  bind("labTake",()=>take(selectedSteps()));
   $("labLearn").addEventListener("input",invalidate);
   $("labVariable").onchange=()=>{
     for(const id of ["labExample","labExpected2"])$(id).disabled=!get("Variable");

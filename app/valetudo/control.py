@@ -222,11 +222,16 @@ class Vacuums:
         for t in ("vacuums", "vacuum_events", "vacuum_surveys"):
             self.db.execute(f"DELETE FROM {t} WHERE project=?", (p,))
 
+    def busy_reason(self, dev, action=None):
+        if dev in self.stopping or dev in self.pending:
+            return "Ein Befehl wird noch übertragen."
+        if action and dev in self.jobs and action not in ("pause", "home"):
+            return "Ein Auftrag ist noch aktiv."
+        return ""
+
     async def inspect(self, p, s, dev, include_map=True):
         self.check(p, s)
         r = self.get(p, dev)
-        job = self.jobs.get(dev)
-        rule = self.arms.get(dev)
         data = {
             "project": p,
             "device": dev,
@@ -244,6 +249,8 @@ class Vacuums:
         self.check(p, s)
         if not self.current(r) or not self.level(p, r):
             raise ValueError()
+        job = self.jobs.get(dev)
+        rule = self.arms.get(dev)
         data["survey"] = self.survey.state(r, view)
         for key in ("basis", "seq", "connection", "continuity", "surveyRun", "surveyRooms"):
             view.pop(key, None)
@@ -255,6 +262,14 @@ class Vacuums:
         ]
         data.update(view)
         data.update(
+            level=self.level(p, r),
+            canArm=self.level(p, r, True) == 4,
+            # Empty string means the state allows a preview. Rights and arguments
+            # remain separate. STOP has its own independent path.
+            blockers={
+                key: v.block_reason(key, view) or self.busy_reason(dev, key)
+                for key in v.COMMANDS if key != "stop"
+            },
             rooms=r["rooms"],
             zones=r["zones"],
             events=events,
@@ -286,8 +301,10 @@ class Vacuums:
             else:
                 arg = target["box"]
         if mode is not None:
-            if mode not in v.PRESETS["mode"] or key not in v.STARTS or view["state"] == "paused":
+            if mode not in v.PRESETS["mode"] or key not in v.STARTS:
                 raise ValueError()
+            if view["state"] == "paused":
+                raise v.ActionBlocked("Zum Fortsetzen „Wie eingestellt“ wählen.")
             if mode != view["settings"].get("mode"):
                 v.wire("mode", mode, view)
         v.wire(key, arg, view)
@@ -309,8 +326,10 @@ class Vacuums:
             if value["kind"] not in ("rooms", "zones") or value["name"] not in r[value["kind"]]:
                 raise ValueError()
             return {"kind": value["kind"], "name": value["name"]}
-        if not view["ready"] or dev in self.stopping or dev in self.pending:
-            raise ValueError()
+        if not view["ready"]:
+            raise v.ActionBlocked(v.NO_STATUS)
+        if reason := self.busy_reason(dev):
+            raise v.ActionBlocked(reason)
         if op in ("link", "area"):
             if not view["frame"]:
                 raise ValueError()
@@ -339,8 +358,8 @@ class Vacuums:
         )
         cmd = value["command"]
         action, arg, mode = self.resolve(r, view, cmd)
-        if dev in self.jobs and action not in ("pause", "home"):
-            raise ValueError()
+        if reason := self.busy_reason(dev, action):
+            raise v.ActionBlocked(reason)
         result = {"command": cmd, "resolved": arg}
         if op == "rule":
             if action not in ("room", "zone"):
@@ -455,7 +474,11 @@ class Vacuums:
         authority.credentials(self.d.front, data.get("code", ""))
         op = saved["op"]
         r, view, plan, _, proof = await self.validate(p, s, op, saved["value"])
-        if proof != saved["proof"] or time.monotonic() >= saved["deadline"]:
+        if time.monotonic() >= saved["deadline"]:
+            raise ValueError()
+        if proof != saved["proof"]:
+            if op == "command":
+                raise v.ActionBlocked("Gerätestatus oder Freigabe seit der Vorschau geändert. Erneut prüfen.")
             raise ValueError()
         if saved.get("voice"):
             saved["voice"].check()

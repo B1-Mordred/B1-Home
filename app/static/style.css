@@ -40,7 +40,7 @@ article small{color:var(--a);margin:0 0 7px;font-weight:650}.user{align-self:fle
 #gate{display:grid;place-content:center;min-height:calc(100dvh - 68px);padding:20px}
 #login,dialog{width:min(390px,90vw);border:1px solid var(--edge);background:var(--panel);border-radius:22px;padding:30px}
 #login label{text-align:left}#login p,#login button,#preview{margin:14px 0}#login button{width:100%}dialog::backdrop{background:#040911b5}
-@media(max-width:780px){main{display:flex;flex-direction:column-reverse;height:auto}header{height:56px}time,#mic span{display:none}header button,#composer button,#mode{padding:9px;font-size:13px}.bar{gap:6px}#chat{height:calc(100dvh - 56px);padding:12px}aside{border-top:1px solid var(--edge)}.suggestions{gap:6px}.suggestions button{font-size:12px;padding:8px}.orb{width:min(17vh,140px)}}
+@media(max-width:780px){main{display:flex;flex-direction:column-reverse;height:auto}header{height:56px}time,#mic span{display:none}header button,#composer button,#mode{padding:9px;font-size:13px}.bar{gap:6px}#chat{padding:12px}aside{border-top:1px solid var(--edge)}.suggestions{gap:6px}.suggestions button{font-size:12px;padding:8px}.orb{width:min(17vh,140px)}}
 
 .sources{padding-left:1.5rem;overflow-wrap:anywhere}.sources li{display:list-item;margin:1rem 0}.sources a{color:#86e6d5;text-decoration:underline}.sources strong{display:block;unicode-bidi:isolate;margin:.35rem 0}.sources p{line-height:1.5}
 

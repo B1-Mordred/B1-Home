@@ -2,7 +2,7 @@
 <html lang="de">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>JARVIS 9.0 · B1 Home</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/partner.css">
+  <title>JARVIS · B1 Home</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/partner.css">
   <link rel="stylesheet" href="/console.css"><link rel="stylesheet" href="/nodes.css"><link rel="stylesheet" href="/vacuum.css"><link rel="stylesheet" href="/world.css"><link rel="stylesheet" href="/life.css"><link rel="stylesheet" href="/inventory.css">
   <script defer src="/initiative.js"></script><script defer src="/delegation.js"></script>
   <script defer src="/ui.js"></script><script defer src="/character.js"></script><script defer src="/ring.js"></script><script defer src="/console.js"></script><script defer src="/dimensions.js"></script>
@@ -58,13 +58,29 @@
       <small id="characterRules" role="status"></small>
       <label>Ton<select id="characterTone"><option value="natural">Natürlich</option><option value="direct">Direkt</option><option value="dry">Trocken</option></select></label>
       <label>Antwortlänge<select id="characterLength"><option value="brief">Kurz</option><option value="normal">Normal</option><option value="explain">Erläuternd</option></select></label>
-      <label>Sarkastischer Unterton <output id="witValue"></output><input type="range" min="0" max="25" step="1" id="characterWit"></label>
+      <div class="characterSlider">
+        <label for="characterWit">Sarkastischer Unterton</label>
+        <output id="witValue" for="characterWit"></output>
+        <input type="range" min="0" max="25" step="1" id="characterWit">
+      </div>
       <small>Höchstens bei jeder vierten passenden Antwort. Freigaben, Warnungen und Webbefunde bleiben sachlich.</small>
       <label>Lokale Piper-Stimme<select id="characterVoice"></select></label>
       <label id="speakerNumber">Ausdruck oder Sprecher<select id="characterSpeaker"></select></label>
-      <label>Sprechtempo <output id="speedValue"></output><input type="range" id="characterSpeed" min="80" max="120"></label>
-      <label>Variation der Aussprache <output id="variationValue"></output><input type="range" id="characterVariation" min="0" max="100"></label>
-      <label>Lautstärke <output id="volumeValue"></output><input type="range" id="characterVolume" min="35" max="100"></label>
+      <div class="characterSlider">
+        <label for="characterSpeed">Sprechtempo</label>
+        <output id="speedValue" for="characterSpeed"></output>
+        <input type="range" id="characterSpeed" min="80" max="120">
+      </div>
+      <div class="characterSlider">
+        <label for="characterVariation">Variation der Aussprache</label>
+        <output id="variationValue" for="characterVariation"></output>
+        <input type="range" id="characterVariation" min="0" max="100">
+      </div>
+      <div class="characterSlider">
+        <label for="characterVolume">Lautstärke</label>
+        <output id="volumeValue" for="characterVolume"></output>
+        <input type="range" id="characterVolume" min="35" max="100">
+      </div>
       <button id="characterPreview">Hörprobe</button>
       <label>Bestätigungen nach dem Aktivierungswort<textarea id="characterCues" rows="4" maxlength="784" placeholder="Ja?&#10;Ich höre."></textarea></label>
       <small>Eine kurze Antwort pro Zeile, maximal 16 verschiedene. Jeweils bis zu fünf Wörter und 48 Zeichen. JARVIS wählt zufällig. Leer lassen für eine stille Aktivierung.</small>
@@ -963,7 +979,8 @@
     <h2>Ausführungsplan</h2><div id="flowRows"></div>
     <details><summary>Schritte direkt als JSON bearbeiten</summary>
       <textarea id="flowJson" class="structured" rows="12" aria-label="Schritte" spellcheck="false"></textarea>
-      <button id="replaceFlow">Schritte aktualisieren</button>
+      <div class="row"><button id="replaceFlow">Schritte aktualisieren</button>
+        <button id="discardFlowEdit" disabled>JSON-Änderungen verwerfen</button></div>
     </details>
     <label class="toggle"><input type="checkbox" id="flowAuto">Diesen Ablauf ohne Rückfrage ausführen · nur für rücknehmbare Standardaktionen ab Stufe 3, für Kombinationen ab 4</label>
     <div class="row" id="labRecord" hidden><strong id="labRecorded"></strong><button id="labFinish">Vorführung abschließen</button><button id="labCancel">Verwerfen</button></div>
@@ -1270,8 +1287,9 @@
       <div class="row"><button id="tryFill" hidden>Nur offline ausfüllen</button><button id="sendSearch" hidden>Öffentlich suchen</button></div>
     </details>
     <details id="interactivePanel"><summary>Interaktive Webseiten und mehrstufige Formulare</summary>
-      <small>Wähle oben eine lokale HTML-Datei oder gib eine öffentliche Adresse ein. Der Lesedienst holt die Seite und bis zu acht Skript- und CSS-Dateien vom selben Host. Alle Eingaben bleiben im isolierten Browser. Verwende nur öffentliche Daten.</small>
-      <label>Öffentliche HTTPS-Adresse<input id="dynamicUrl" type="url" placeholder="Leer für eine lokale HTML-Datei"></label>
+      <small>Wähle oben eine lokale HTML-Datei oder gib eine öffentliche Adresse ein. Eine Adresse schaltet auf öffentlich. Die Wahl einer Projektdatei oder „Leeren“ entfernt die Adresse. Der Lesedienst holt öffentliche Seiten und bis zu acht Skript- und CSS-Dateien vom selben Host. Alle Eingaben bleiben im isolierten Browser. Verwende nur öffentliche Daten.</small>
+      <label>Quelle für den Test<select id="dynamicSource"><option value="local">Lokale Projektdatei</option><option value="public">Öffentliche HTTPS-Adresse</option></select></label>
+      <label>Öffentliche HTTPS-Adresse<input id="dynamicUrl" type="url" placeholder="https://…"></label>
       <div class="capgrid">
         <label>Aktion<select id="dynamicAction"><option value="fill">Eingeben</option><option value="click">Klicken</option><option value="select">Auswählen</option><option value="check">Anhaken</option><option value="uncheck">Abwählen</option><option value="press">Taste</option><option value="hover">Mauszeiger</option><option value="expect">Text prüfen</option></select></label>
         <label>Ziel<input id="dynamicTarget" placeholder="#stadt, @stadt oder Feldname"></label>
@@ -1337,8 +1355,12 @@
     <details><summary id="docCount">Quellen</summary><div id="docList"></div>
       <div class="row"><select id="sharedNote" aria-label="Notiz auswählen"></select><button id="includeNote">Notiz einbeziehen</button></div>
     </details>
-    <label class="toggle"><input id="autoDocs" type="checkbox">Im Automatik-Kurzchat bei passenden Begriffen Projektquellen nutzen</label>
-    <label class="toggle"><input id="autoResearch" type="checkbox">Im Automatik-Kurzchat bei Wissenslücken öffentlich recherchieren</label>
+    <label class="toggle"><input id="autoDocs" type="checkbox" aria-describedby="autoDocsStatus" disabled>Im Automatik-Kurzchat bei passenden Begriffen Projektquellen nutzen</label>
+    <small id="autoDocsStatus" role="status" aria-live="polite"></small>
+    <button id="autoDocsRetry" hidden>Projektsuche erneut speichern</button>
+    <label class="toggle"><input id="autoResearch" type="checkbox" aria-describedby="autoResearchStatus" disabled>Im Automatik-Kurzchat bei Wissenslücken öffentlich recherchieren</label>
+    <small id="autoResearchStatus" role="status" aria-live="polite"></small>
+    <button id="autoResearchRetry" hidden>Öffentliche Nachsuche erneut speichern</button>
     <small>Nur für selbst getippte Fragen im aktuellen Gespräch. Der öffentliche Suchbegriff verlässt B1. Erfordert Websuche und Stufe 4 für Recherche und Regeln. Sprache hat eigene Freigaben unter Stimmen.</small>
     <label>Frage oder Begriff<input id="localTerm" maxlength="850" placeholder="Welche Komponenten verwendet Projekt Atlas?"></label>
     <div class="row"><button class="primary" id="askLocal">Mit Belegen antworten</button><button id="findLocal">Fundstellen und Wissensgraph</button></div>

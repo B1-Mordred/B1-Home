@@ -115,6 +115,14 @@ class Recovery(base.Rig, unittest.IsolatedAsyncioTestCase):
             await self.chat(prompt)
             self.fetch.assert_awaited_once()
 
+    async def test_safety_refusal_is_not_a_knowledge_gap(self):
+        for reply in ("Ich kann das aus Sicherheitsgründen nicht beantworten.",
+                      "Ich darf das nicht sagen. Ich weiß es nicht.",
+                      "Ich kann das aus Datenschutzgründen nicht beantworten."):
+            self.packets = [packet(reply)]
+            await self.chat("Wie genau funktioniert ein Teleskop?")
+            self.fetch.assert_not_awaited()
+
     async def test_analysis_suggests_only_an_empty_manual_search(self):
         self.up.answer = ["Ich weiß es nicht."]
         rows = await self.chat("Vergleiche aktuelle Preise für Teleskope und Ferngläser.")
@@ -158,10 +166,121 @@ class Recovery(base.Rig, unittest.IsolatedAsyncioTestCase):
         pending = asyncio.create_task(self.chat())
         try:
             await asyncio.wait_for(self.start.wait(), 3)
-            self.front.sessions[self.sid].pop("autoResearch")
+            self.assertEqual((await self.option("autoResearch", False)).status, 200)
+            self.assertTrue(self.front.sessions[self.sid]["busy"])
+            self.assertEqual((await self.option("autoResearch", True)).status, 409)
         finally:
             self.resume.set()
         self.assertTrue(any("error" in row for row in await pending))
         await self.post("reset")
         await self.chat()
         self.fetch.assert_not_called()
+
+    async def option(self, name, value, **extra):
+        return await self.post("desk", action=name, project=self.p, enabled=value, **extra)
+
+    async def options(self):
+        return await (await self.client.get("/api/desk?search=1")).json()
+
+    async def test_both_search_settings_can_change_during_find_without_releasing_its_lock(self):
+        started, finish = asyncio.Event(), asyncio.Event()
+
+        async def hold(*args):
+            started.set()
+            await finish.wait()
+            return []
+
+        session = self.front.sessions[self.sid]
+        with patch.object(self.front.desk.plan, "evidence", side_effect=hold) as lookup:
+            pending = asyncio.create_task(self.post("desk", action="find", project=self.p, term="Optik"))
+            try:
+                await asyncio.wait_for(started.wait(), 3)
+                for name in ("autoDocs", "autoResearch"):
+                    for target in (True, False):
+                        before = (await self.options())["searchVersions"][name]
+                        result = await self.option(name, target, version=before)
+                        self.assertEqual(result.status, 200)
+                        self.assertIs((await result.json())[name], target)
+                        state = await self.options()
+                        self.assertIs(state[name], target)
+                        self.assertNotEqual(before, state["searchVersions"][name])
+                        self.assertTrue(session["busy"])
+                    self.assertEqual((await self.option(name, True, version=before)).status, 409)
+                self.assertEqual((await self.post("desk", action="ask", project=self.p, term="Optik")).status, 409)
+                self.assertEqual((await self.post("chat", prompt=QUESTION)).status, 409)
+            finally:
+                finish.set()
+            self.assertEqual((await pending).status, 200)
+            lookup.assert_awaited_once()
+        self.assertFalse(session["busy"])
+        self.assertNotIn("finding", session)
+        self.packets = [packet("Ich weiß es nicht.")]
+        self.assertNotIn("sources", str(await self.chat()))
+        self.fetch.assert_not_called()
+
+    async def test_lost_confirmation_suppresses_both_automatic_lookups_for_one_turn(self):
+        self.assertEqual((await self.option("autoDocs", True)).status, 200)
+        self.packets = [packet("Ich weiß es nicht.")]
+        with patch.object(self.front.desk.shelf, "relevant", return_value=False) as local:
+            await self.chat(skipAutoSearch=True)
+            local.assert_not_called()
+            self.fetch.assert_not_called()
+            await self.chat()
+            local.assert_called_once()
+            self.fetch.assert_awaited_once()
+
+    async def test_withdraw_running_search_cancels_only_its_own_task(self):
+        started, cancelled = asyncio.Event(), asyncio.Event()
+
+        async def hold(*args):
+            try:
+                started.set()
+                await asyncio.Event().wait()
+            finally:
+                cancelled.set()
+
+        self.fetch.side_effect = hold
+        self.packets = [packet("Ich weiß es nicht.")]
+        pending = asyncio.create_task(self.chat())
+        await asyncio.wait_for(started.wait(), 3)
+        self.assertEqual((await self.option("autoDocs", False)).status, 200)
+        self.assertFalse(cancelled.is_set())
+        self.assertEqual((await self.option("autoResearch", False)).status, 200)
+        await asyncio.wait_for(cancelled.wait(), 3)
+        rows = await asyncio.wait_for(pending, 3)
+        self.assertTrue(any("error" in row for row in rows))
+        self.assertFalse(any("sources" in row for row in rows))
+        await self.chat()
+        self.fetch.assert_awaited_once()
+        self.assertNotIn("autoLookup", self.front.sessions[self.sid])
+
+    async def test_revoked_automatic_document_search_never_returns_its_passages(self):
+        self.assertEqual((await self.option("autoDocs", True)).status, 200)
+        started = asyncio.Event()
+
+        async def delayed(*args):
+            started.set()
+            await asyncio.Event().wait()
+
+        with patch.object(self.front.desk.shelf, "relevant", return_value=True), \
+             patch.object(self.front.desk.plan, "ask", side_effect=delayed):
+            pending = asyncio.create_task(self.post("chat", prompt=QUESTION))
+            await asyncio.wait_for(started.wait(), 3)
+            self.assertEqual((await self.option("autoDocs", False)).status, 200)
+            response = await asyncio.wait_for(pending, 3)
+        self.assertEqual(response.status, 403)
+        self.assertNotIn("refs", await response.text())
+        self.fetch.assert_not_called()
+
+    async def test_stale_project_conversation_and_permission_cannot_grant_access(self):
+        previous = await self.options()
+        self.assertNotIn("docs", previous)
+        self.assertEqual((await self.post("reset")).status, 200)
+        for name in ("autoDocs", "autoResearch"):
+            self.assertEqual((await self.option(name, True, version=previous["searchVersions"][name])).status, 409)
+            self.assertEqual((await self.post("desk", action=name, project="Fremd", enabled=True)).status, 409)
+            self.assertEqual((await self.option(name, 1)).status, 422)
+            self.assertFalse((await self.options())[name])
+        self.cap(3)
+        self.assertEqual((await self.option("autoResearch", True)).status, 422)
+        self.assertEqual((await self.option("autoResearch", False)).status, 200)

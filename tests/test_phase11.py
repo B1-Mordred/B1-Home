@@ -358,6 +358,21 @@ class Workflow(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("deskPending", self.s)
         self.assertEqual(self.ls(), ["Probe.json"])
 
+    async def test_sort_moves_supply_no_report_but_a_form_does(self):
+        self.save("Ordner/Text.md")
+        self.save("Formular.html","<h1>Test</h1>")
+        order=dict(ORDER,folder="Ordner",target="MeinManuellesZiel")
+        report=dict(mode="document",format="docx",body="{{bericht}}",name="Bericht")
+        with self.assertRaises(ValueError):
+            await self.ask("flow",steps=[order,report])
+        custom=await self.ask("flow",steps=[order,dict(report,body="Text zur Sortierung")])
+        self.assertIn("MeinManuellesZiel/Texte/Text.md",custom["preview"])
+        self.assertIn("Text zur Sortierung",custom["preview"])
+        page=dict(mode="interactive",path="Formular.html",events=[],name="Seite")
+        with_form=await self.ask("flow",steps=[page,order,report])
+        self.assertIn("{{bericht}}",with_form["preview"])
+        self.assertEqual(self.ls(),["Formular.html","Ordner/Text.md"])
+
     async def test_form_desktop_document_pipeline(self):
         self.save("Formular.html","<h1>Test</h1>")
         self.save("Werte.md","Eintrag")

@@ -50,7 +50,9 @@ Für das Gerätenetz vorab die [private Adresse und WLAN-Konfiguration](JARVIS-6
 | 20.7 | Licht oder Kleinlüfter per zeitlich begrenztem Regelkreis, Energieabschätzung, Belegungsprüfung und Koordination mit Valetudo. Reinigungsziele und -zeiten werden weiterhin separat am lokalen Sauger freigegeben. |
 | 20.8 | Diagnose für fehlendes MQTT, veraltete Daten, Firmwareabweichungen, Messfehler und Sensortrends. Eine ausdrücklich freigegebene Reparatur kann einen reinen Sensor nach Verbindungsverlust einmal wieder testen. |
 | 20.9 | Projektbezogener Stil für den lokalen Besitzer und optional ein bestätigtes Sprachprofil. Vier Rückmeldungen stehen zur Wahl. Lernwerte ändern keine Werkzeug- oder Personenrechte. |
-| 20.10 | Entscheidungen, Profilwerte, Versionen, Hinweise, aktive Prüfungen und Gerätefreigaben unter **Persönliche Autonomie**. Für den projektübergreifenden Stopp **Autonomie → Notstopp** verwenden. |
+| 20.10 | Entscheidungen, Profilwerte, Versionen, Hinweise, aktive Prüfungen und Gerätefreigaben unter **Persönliche Autonomie**. **Rechte und Notstopp** öffnet den Reiter **Autonomie** und setzt den Fokus auf die Projektstufe. Der Wechsel ändert keine Rechte und löst keinen Stopp aus. |
+
+Unter **Autonomie** kannst du Projektstufe und Werkzeuggrenzen prüfen. **Projekt stoppen** gilt für das aktuelle Projekt. **Notstopp** oben rechts stoppt projektübergreifend. Zum Aufheben der globalen Sperre **Eigeninitiative → Notstopp aufheben** wählen. Bisherige Projekte bleiben danach auf Stufe 0.
 
 ## Verteilte intelligente Raumterminals
 

@@ -15,6 +15,9 @@ GAPS = (
     "Ich habe keinen Zugriff auf das Internet.",
 )
 LOCAL = (
+    "Ich kann das aus Sicherheitsgründen nicht beantworten.",
+    "Ich darf das nicht erklären. Ich weiß es nicht.",
+    "Aus Datenschutzgründen kann ich dazu keine Informationen geben.",
     "Ein Teleskop sammelt Licht mit einem Spiegel oder einer Linse.",
     "Die Aussage „Ich weiß es nicht“ ist kein Fachbegriff. Ein Teleskop sammelt Licht mit einer Linse.",
     "Ich weiß nicht nur, wie ein Teleskop funktioniert, sondern auch, warum. Es sammelt Licht.",

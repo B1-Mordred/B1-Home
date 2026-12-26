@@ -106,7 +106,7 @@ body:has(#main[hidden]){overflow:auto}
 #login h1{display:none}
 #login p{font-size:20px}
 #characterEditor{display:grid;gap:12px;padding:12px 0}
-#characterEditor label{display:grid;gap:6px;min-width:0}
+#characterEditor label,#characterEditor .characterSlider{display:grid;gap:6px;min-width:0}
 #characterEditor :is(select,input,textarea){width:100%;min-width:0;accent-color:var(--a)}
 #characterEditor output,#characterMessage{color:var(--a)}
 #characterEditor .row{flex-wrap:wrap}
@@ -126,6 +126,7 @@ body:has(#main[hidden]){overflow:auto}
 #desk details{border-color:var(--edge)}
 #desk #deskMessage:empty{margin:0}
 #desk #deskMessage:not(:empty){font-size:14px}
+#desk #deskMessage[role=alert]:not(:empty){padding:9px 12px;border-left:3px solid currentColor;background:#301f1d;line-height:1.45;overflow-wrap:anywhere}
 #main #desk :is(.eyeBar,.roomBar){top:48px;z-index:3}
 #main #desk :is(button,input,select,textarea,summary){scroll-margin-block:50px 18px}
 #desk #deskNav button{scroll-margin:0}

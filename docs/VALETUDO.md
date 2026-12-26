@@ -62,6 +62,10 @@ Es gilt die niedrigste Grenze aus Installation, Projekt, **Smart Home**, **Gerä
 | 3 | Einmalig bestätigte Gerätebefehle. Die Vorschau verfällt nach 60 Sekunden. |
 | 4 | Zusätzlich eine ausdrücklich bestätigte, zeitlich begrenzte Raum- oder Zonenregel pro Roboter |
 
+Unter **Geräte** stehen die Gründe für gesperrte Aktionen direkt beim Saugerstatus. **Pause** ist während einer Fahrt oder Reinigung möglich, **Absaugen** nur an einer bereiten Station mit angedocktem Sauger. Während der Reinigung ist kein neuer Start möglich. Bei **Pausiert** setzt **Alles starten / Weiter** den Auftrag fort. Für **Reinigung prüfen** dazu **Gesamte Wohnung** und **Wie eingestellt** wählen.
+
+Fehlt ein aktueller Status, auf eine neue Meldung warten. **Stopp** bleibt separat erreichbar. Ändert sich der Zustand während der Vorschau, prüft JARVIS bei der Bestätigung erneut und verwirft die veraltete Vorschau. Vor einer neuen Freigabe den aktuellen Zustand prüfen.
+
 JARVIS wertet die vom Gerät veröffentlichten Funktionen und zulässigen Stufen aus. Unterstützt werden Start, Fortsetzen, Pause, Stopp, Rückkehr zur Station, Ortungston, manuelles Absaugen, Raum, Zone, Saugstufe, Wassermenge und Betriebsart. Für eine kombinierte Aktion wartet JARVIS auf die Rückmeldung zum Moduswechsel, bevor die Reinigung beginnt. Die Station muss für das manuelle Absaugen bereit sein. Eine MQTT-Übertragung gilt noch nicht als bestätigte Ausführung. Beim Ortungston ist die akustische Kontrolle erforderlich.
 
 Unter **Stimmen** für das gewünschte Profil das Saugerrecht sowie mindestens Stufe 3 für Sprachbefehle freigeben. Die Sprachsteuerung wählt nur bei genau einem berechtigten Roboter. Bei mehreren Geräten die Auswahl in **Geräte** nutzen. Beispiele sind „Sauger Status“, „Wo ist der Saugroboter?“, „Zeige die Saugerkarte“, „Sauge bitte den Flur“, „Wische die Zone Esstisch“, „Saugstufe auf hoch“, „Wassermenge auf niedrig“, „Pausiere die Reinigung“ und „Schicke den Saugroboter zur Station“. Ein ausdrücklicher Saug- oder Wischmodus muss elektronisch unterstützt werden. „Reinige den Flur“ belässt die aktuelle Betriebsart.

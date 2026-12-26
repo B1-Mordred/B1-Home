@@ -1,5 +1,5 @@
 "use strict";
-window.worldUI=({panel,sendAction,confirmAction,action,bind,options,block,val,empty,show,levels})=>{
+window.worldUI=({panel,sendAction:send,confirmAction,action,bind,options,block,val,empty,show,levels,busy})=>{
   const $w=name=>$("world"+name), get=name=>val("world"+name), put=(name,v)=>$w(name).value=v;
   const set=(name,v)=>$w(name).textContent=v, num=name=>$w(name).valueAsNumber, yes=name=>$w(name).checked;
   const on=(key,fn)=>bind("world"+key,fn), call=(verb,value={})=>sendAction("world",{verb,value});
@@ -9,6 +9,20 @@ window.worldUI=({panel,sendAction,confirmAction,action,bind,options,block,val,em
   let model,project="",rev=0,loop,running=false,loading=false,scan="",demo=[],trial="",photo=null,rect=null,origin=null;
   let codeTimer,kitTimer,clientState="",editId=0;
   const visible=()=>panel.open&&panel.dataset.section==="world"&&!!project;
+  const received=element("small");
+  received.id="worldReceived";$w("Live").after(received);
+  let lastLive="";
+  function sendAction(action,data){
+    const mark=rev;
+    return send(action,data,()=>mark===rev&&visible()&&(data?.verb!=="pulse"||!busy()));
+  }
+  function updateLive(regulation){
+    live(regulation);lastLive=$w("Live").textContent;
+    received.textContent="Stand "+new Date().toLocaleTimeString("de-DE");
+  }
+  function missed(){
+    set("Live",[lastLive,"Rückmeldung fehlt · Status prüfen."].filter(Boolean).join(" · "));
+  }
   const selected=name=>Array.from($w(name).querySelectorAll("input:checked"),e=>e.value);
   const reveal=name=>{
     const el=$w(name);
@@ -31,6 +45,7 @@ window.worldUI=({panel,sendAction,confirmAction,action,bind,options,block,val,em
   }
   function leave(){
     rev++;clearInterval(loop);clearTimeout(codeTimer);clearTimeout(kitTimer);
+    received.textContent=lastLive="";
     forgetImage();cancelEdit();set("Code","");set("Kit","");put("Receipt","");$w("Checked").checked=false;
     set("Doc","");$w("Doc").hidden=true;loading=false;running=false;clientState="";
     $w("Body").hidden=true;
@@ -38,7 +53,10 @@ window.worldUI=({panel,sendAction,confirmAction,action,bind,options,block,val,em
   function reset(){
     leave();project="";model=null;demo=[];trial="";
     for(const id of ["Title","Cards","Reasons","Edges","Records","Results","Versions","Clients","Targets","Events","Diagnostic","Status","Live","Simulation","Order","Found","Outputs","Gateway"])set(id,"");
-    for(const el of $w("").querySelectorAll("select"))el.replaceChildren();
+    for(const id of ["Mode","Kind","Room","Lesson","Sensor","Motion","Standby","Binary"])$w(id).replaceChildren();
+    put("Channel","led");
+    delete $w("Request").dataset.labels;
+    pairingRequests();
     for(const el of $w("").querySelectorAll("input")){if(el.type==="checkbox")el.checked=false;else el.value="";}
   }
   async function enter(p){
@@ -79,7 +97,7 @@ window.worldUI=({panel,sendAction,confirmAction,action,bind,options,block,val,em
       options("worldBinary",g.devices.flatMap(d=>d.versions.map(v=>[d.device+"/"+v.version,d.name+" · "+v.version.slice(0,12)+(v.tested?" · geprüft":" · neu")])));
       $w("Export").disabled=$w("Installed").disabled=!get("Binary")||data.level<3;
       checks("Targets",[...new Set(g.records.filter(r=>r.kind==="reference").map(r=>r.subject))].map(k=>[k,"Bildvergleich · "+k]));
-      pairingRequests(data.pairingRequests);clients(data.terminals,true);live(data.regulation);deviceOptions();edges();memory();lessons();
+      pairingRequests(data.pairingRequests);clients(data.terminals,true);updateLive(data.regulation);deviceOptions();edges();memory();lessons();
       set("Diagnostic",data.diagnostic.concat([data.issues.expired+" abgelaufen · "+data.issues.unlinked.length+" Raumverweise offen"]).join("\n"));
       set("Events","");
       for(const row of data.events)$w("Events").append(element("p",stamp(row.stamp)+" · "+row.text));
@@ -91,14 +109,14 @@ window.worldUI=({panel,sendAction,confirmAction,action,bind,options,block,val,em
     }finally{if(mark===rev)loading=false;}
   }
   async function pulse(){
-    if(!visible()||running||loading||document.hidden||$("confirm").open)return;
+    if(!visible()||busy()||running||loading||document.hidden||$("confirm").open)return;
     const mark=rev;running=true;
     try{
       const status=await call("pulse");
-      if(mark!==rev||!visible())return;
+      if(mark!==rev||!visible()||busy())return;
       if(!!model.plan!==status.active)await refresh(mark);
-      else{live(status.regulation);pairingRequests(status.pairingRequests);clients(status.terminals);}
-    }catch{if(mark===rev)set("Live","Rückmeldung fehlt · Status prüfen.");}
+      else{updateLive(status.regulation);pairingRequests(status.pairingRequests);clients(status.terminals);}
+    }catch(e){if(mark===rev&&e.name!=="AbortError")missed();}
     finally{if(mark===rev)running=false;}
   }
   async function change(verb,args){
@@ -127,15 +145,18 @@ window.worldUI=({panel,sendAction,confirmAction,action,bind,options,block,val,em
     return r.text;
   }
   async function stop(verb,name=""){
-    const mark=rev;
+    const mark=++rev;
+    clearInterval(loop);running=false;loading=false;
     try{
       const r=await api("desk",{action:"worldStop",project,verb,name});
       const data=await r.json();
       if(mark!==rev)return;
       set("Status",data.text);set("Code","");
       if(verb==="stop"){forgetImage();cancelEdit();set("Kit","");set("Doc","");set("Found","");}
-      await refresh(mark);
+      try{await refresh(mark);}
+      catch{if(mark===rev)missed();}
     }catch{if(mark===rev)set("Status","Stopp nicht bestätigt · Gerät vor Ort prüfen.");}
+    finally{if(mark===rev&&visible()&&model?.level)loop=setInterval(pulse,3200);}
   }
   $w("Halt").onclick=()=>stop("stop");
   $w("Off").onclick=()=>stop("off");
@@ -164,6 +185,7 @@ window.worldUI=({panel,sendAction,confirmAction,action,bind,options,block,val,em
         ...p.context.reasons,...p.issues].join("  ·  "):"Formuliere ein Ziel oder wähle eine Tätigkeit. Fehlende Angaben bleiben offen.");
     if(!p)return;
     if(p.light&&!active){
+      if(get("Channel")!=="led")set("Outputs","");
       put("Channel","led");put("Low",p.light[0]);put("High",p.light[1]);deviceOptions();
     }
     for(const [index,phase] of p.phases.entries()){
@@ -195,28 +217,50 @@ window.worldUI=({panel,sendAction,confirmAction,action,bind,options,block,val,em
     }
   }
   function deviceOptions(){
-    const rows=model.graph.devices.filter(d=>d.room===get("Room")&&d.valid);
+    const chan=get("Channel"),room=get("Room");
+    const rows=model.graph.devices.filter(d=>room&&d.room===room&&d.valid);
     const select=key=>rows.filter(d=>d.parts.includes(key)).map(d=>[d.device,d.name]);
-    const chan=get("Channel"),sensors=select(chan==="led"?"lux":"bme");
+    const sensors=chan==="led"?select("lux"):chan==="fan"?select("bme"):[];
     options("worldSensor",sensors);options("worldMotion",select("motion"));
     options("worldStandby",[["","Keiner"],...sensors.filter(([id])=>id!==get("Sensor"))]);
     const possible=rows.filter(d=>d.parts.includes(chan));
     checks("Outputs",possible.map(d=>[d.device,d.name+" · max. "+d.maximum+" %"]));
-    if(!possible.length)set("Outputs","Im gewählten Raum ist kein passender Ausgang bereit.");
     $w("Adaptive").disabled=$w("Standby").disabled=model.level<4;
-    $w("House").disabled=$w("Regulate").disabled=model.level<3||!possible.length;
-    set("Simulation","");
+    regulationState();
   }
+  function regulationState(){
+    const count=selected("Outputs").length;
+    const missing=!["led","fan"].includes(get("Channel"))?"Bitte als Ziel Licht oder Lüfter auswählen.":
+      !get("Room")?"Bitte oben einen Raum auswählen.":
+      !$w("Outputs").querySelector("input")?"Im gewählten Raum ist kein passender Ausgang bereit.":
+      !get("Sensor")?"Im gewählten Raum ist kein passender Messfühler bereit.":
+      !get("Motion")?"Im gewählten Raum ist kein Bewegungsmelder bereit.":
+      count<1||count>4?"Bitte ein bis vier Ausgänge auswählen.":"";
+    $w("Simulate").disabled=!!missing;
+    const tier=yes("Adaptive")||get("Standby")?4:3;
+    $w("House").disabled=$w("Regulate").disabled=!!missing||model.level<tier;
+    set("Simulation",missing);
+  }
+  $w("Control").oninput=regulationState;
   $w("Channel").onchange=()=>{
-    const light=get("Channel")==="led";put("Low",light?450:23);put("High",light?550:25);deviceOptions();
+    const channel=get("Channel");
+    if(channel==="led"||channel==="fan"){
+      put("Low",channel==="led"?450:23);put("High",channel==="led"?550:25);
+    }
+    set("Outputs","");deviceOptions();
   };
-  $w("Room").onchange=$w("Sensor").onchange=deviceOptions;
+  $w("Room").onchange=()=>{set("Outputs","");deviceOptions();};
+  $w("Sensor").onchange=deviceOptions;
   function regulation(){
     const values={room:get("Room"),output:get("Channel"),sensor:get("Sensor"),motion:get("Motion"),standby:get("Standby"),outputs:selected("Outputs"),adaptive:yes("Adaptive")};
     for(const id of controls)values[id.toLowerCase()]=num(id);
     return values;
   }
-  on("Simulate",async()=>{set("Simulation",(await call("simulate",regulation())).text);return "Simulation beendet.";});
+  on("Simulate",async()=>{
+    const mark=rev,values=regulation(),result=await call("simulate",values);
+    if(mark!==rev||JSON.stringify(values)!==JSON.stringify(regulation()))return;
+    set("Simulation",result.text);return "Simulation beendet.";
+  });
   on("Regulate",()=>change("control",regulation()));
   on("House",()=>change("house",{control:regulation(),minutes:30}));
   function live(r){

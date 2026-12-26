@@ -1,6 +1,7 @@
 """Authenticated profile, enrollment, voice command review and hard stop in Chromium. Silent test inputs."""
 
 import asyncio
+from contextlib import asynccontextmanager
 import os
 import sys
 import unittest
@@ -15,6 +16,56 @@ import test_cameras
 
 
 class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
+    async def test_keyboard_reaches_composer_on_small_screens(self):
+        async with async_playwright() as pw:
+            browser = await pw.chromium.launch(
+                headless=True, executable_path=os.getenv("CHROMIUM"),
+                args=["--disable-dev-shm-usage", "--disable-gpu", "--mute-audio"])
+            try:
+                page = await browser.new_page(viewport={"width": 390, "height": 844},
+                                              has_touch=True, reduced_motion="reduce")
+                page.set_default_timeout(5000)
+                await page.goto(str(self.site.make_url("/")))
+                await page.fill("#code", self.code)
+                await page.click("#login button")
+                await page.tap("#keys")
+                await page.wait_for_selector("#composer")
+                sent = []
+                page.on("request", lambda r: sent.append(r.url) if
+                        r.method == "POST" and r.url.endswith("/api/chat") else None)
+                for i, (width, height) in enumerate(((390, 844), (844, 390), (780, 844),
+                                                       (781, 844), (1360, 865), (390, 844))):
+                    with self.subTest(width=width, height=height, turn=i):
+                        await page.set_viewport_size(dict(width=width, height=height))
+                        if i == 1:
+                            await page.locator("#feed").evaluate("""feed => {
+                                for (let n=0; n<30; n++) {
+                                    const row = document.createElement('article');
+                                    row.textContent = 'Synthetischer Verlauf ' + n;
+                                    feed.appendChild(row);
+                                }
+                            }""")
+                        await page.wait_for_function("""() => ['question','mode','send'].every(id => {
+                            const el = document.getElementById(id);
+                            const r = el.getBoundingClientRect();
+                            const hit = document.elementFromPoint(r.x+r.width/2, r.y+r.height/2);
+                            return r.top >= 0 && r.bottom <= innerHeight && el.contains(hit);
+                        })""", timeout=2500)
+                        if i:
+                            self.assertTrue(await page.locator("#feed").evaluate(
+                                "el => el.scrollHeight > el.clientHeight"))
+                        activate = page.tap if i % 2 == 0 else page.click
+                        await activate("#question")
+                        await page.fill("#question", f"Hallo Welt {i}")
+                        async with page.expect_response(
+                                lambda r: r.url.endswith("/api/chat") and r.request.method == "POST") as response:
+                            await activate("#send")
+                        self.assertEqual((await response.value).status, 200)
+                        await page.wait_for_selector("#send:enabled")
+                        self.assertEqual(len(sent), i+1)
+            finally:
+                await browser.close()
+
     async def worker(self, op, body):
         # A silent MediaStream must not trigger all four microphones every 160 ms.
         if op == "voices":
@@ -150,6 +201,154 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
                     fetch.assert_awaited_once_with(self.front,"Was kostet ein Teleskop")
             finally:
                 await browser.close()
+
+    @asynccontextmanager
+    async def search_panel(self):
+        self.front.cache = (float("inf"), dict(voice=False, fast=True, quality=False, hermes=False, search=True))
+        self.up.answer = ["Ich weiß es nicht."]
+        async with async_playwright() as pw:
+            browser = await pw.chromium.launch(headless=True, executable_path=os.getenv("CHROMIUM"),
+                args=["--disable-dev-shm-usage","--disable-gpu","--disable-background-networking"])
+            try:
+                page = await browser.new_page()
+                page.set_default_timeout(10000)
+                errors = []
+                page.on("pageerror", lambda e: errors.append(str(e)))
+                await page.goto(str(self.site.make_url("/")))
+                await page.fill("#code", self.code)
+                await page.click("#login button")
+                await page.click("#work")
+                await page.wait_for_selector('#deskProject:has-text("Allgemein")')
+                await page.click('[data-panel="sources"]')
+                yield page
+                self.assertFalse(errors, errors)
+            finally:
+                await browser.close()
+
+    async def search_confirmed(self, page, option, enabled):
+        label = "Bestätigt · " + ("Ein" if enabled else "Aus")
+        await page.wait_for_selector(f'#{option}Status:has-text("{label}")')
+        self.assertEqual(await page.is_checked("#"+option), enabled)
+        self.assertFalse(await page.is_visible("#"+option+"Retry"))
+
+    async def test_search_switches_while_find_busy_and_rapid_final_choice(self):
+        started, release = asyncio.Event(), asyncio.Event()
+
+        async def hold(*args):
+            started.set()
+            await release.wait()
+            return []
+
+        async with self.search_panel() as page:
+            with patch.object(self.front.desk.plan, "evidence", side_effect=hold) as find, \
+                 patch("app.webreports.report", AsyncMock()) as fetch:
+                try:
+                    await page.fill("#localTerm", "Optik")
+                    await page.click("#findLocal")
+                    await asyncio.wait_for(started.wait(), 4)
+                    for option in ("autoDocs", "autoResearch"):
+                        await page.click("#"+option)
+                        await self.search_confirmed(page, option, True)
+                        await page.evaluate("id=>{const el=document.getElementById(id);el.click();el.click();el.click();}", option)
+                        await self.search_confirmed(page, option, False)
+                    find.assert_awaited_once()
+                finally:
+                    release.set()
+                await page.wait_for_selector('#evidence:has-text("Keine Fundstelle")')
+                await page.click("#deskClose")
+                await page.click("#work")
+                for option in ("autoDocs", "autoResearch"):
+                    await self.search_confirmed(page, option, False)
+                await page.click("#deskClose")
+                await page.evaluate('()=>submit("Was kostet ein Teleskop?")')
+                fetch.assert_not_called()
+                self.assertEqual(await page.locator("#feed .sources li").count(), 0)
+
+    async def test_search_switches_reconcile_503_disconnect_and_lost_confirmation(self):
+        failures = []
+
+        async def intercept(route):
+            req = route.request
+            if failures and req.method == "POST" and req.post_data_json.get("action") in ("autoDocs","autoResearch"):
+                failure = failures.pop(0)
+                if failure == "503":
+                    await route.fulfill(status=503, body="offline")
+                else:
+                    if failure == "lost":
+                        await route.fetch()
+                    await route.abort()
+            elif failures == ["read"] and req.method == "GET" and "?search=1" in req.url:
+                failures.clear()
+                await route.abort()
+            else:
+                await route.continue_()
+
+        async with self.search_panel() as page:
+            await page.route("**/api/desk*", intercept)
+            for name in ("autoDocs", "autoResearch"):
+                for failure, enabled in (("503", True), ("disconnect", False), ("disconnect", True), ("503", False)):
+                    failures.append(failure)
+                    await page.click("#"+name)
+                    await page.wait_for_selector("#"+name+"Retry")
+                    self.assertIn("fehlgeschlagen", await page.inner_text("#"+name+"Status"))
+                    self.assertEqual(await page.is_checked("#"+name), not enabled)
+                    self.assertTrue(await page.evaluate("()=>window.searchPaused()"))
+                    if name=="autoResearch" and not enabled:
+                        await page.click("#deskClose")
+                        with patch("app.webreports.report", AsyncMock()) as fetch:
+                            await page.evaluate('()=>submit("Was kostet ein Teleskop?")')
+                            fetch.assert_not_called()
+                        await page.click("#work")
+                        await page.wait_for_selector("#"+name+"Retry")
+                        self.assertTrue(await page.is_checked("#"+name))
+                    await page.click("#"+name+"Retry")
+                    await self.search_confirmed(page, name, enabled)
+                    self.assertFalse(await page.evaluate("()=>window.searchPaused()"))
+                for enabled in (True, False):
+                    failures.append("lost")
+                    await page.click("#"+name)
+                    await self.search_confirmed(page, name, enabled)
+                failures.extend(["503", "read"])
+                await page.click("#"+name)
+                await page.wait_for_selector(f'#{name}Status:has-text("ungeklärt")')
+                self.assertTrue(await page.locator("#"+name).evaluate("el=>el.indeterminate"))
+                await page.click("#"+name+"Retry")
+                await self.search_confirmed(page, name, True)
+                await page.click("#"+name)
+                await self.search_confirmed(page, name, False)
+            self.assertFalse(failures)
+
+    async def test_unconfirmed_revocation_blocks_chat_lookup_even_after_closing_panel(self):
+        started, release = asyncio.Event(), asyncio.Event()
+
+        async def intercept(route):
+            req = route.request
+            if req.method=="POST" and req.post_data_json.get("action")=="autoResearch":
+                started.set()
+                await release.wait()
+            await route.continue_()
+
+        async with self.search_panel() as page:
+            await page.click("#autoResearch")
+            await self.search_confirmed(page, "autoResearch", True)
+            await page.route("**/api/desk*", intercept)
+            with patch("app.webreports.report", AsyncMock(return_value={"sources":[]})) as fetch:
+                await page.evaluate('()=>submit("Was kostet ein Teleskop?")')
+                fetch.assert_awaited_once()
+                try:
+                    await page.click("#autoResearch")
+                    await asyncio.wait_for(started.wait(), 4)
+                    await page.click("#deskClose")
+                    await page.evaluate('()=>submit("Was kostet ein Teleskop?")')
+                    fetch.assert_awaited_once()
+                finally:
+                    release.set()
+                await page.wait_for_function("()=>!window.searchPaused()")
+                await page.click("#work")
+                await self.search_confirmed(page, "autoResearch", False)
+                await page.click("#deskClose")
+                await page.evaluate('()=>submit("Was kostet ein Teleskop?")')
+                fetch.assert_awaited_once()
 
     async def test_analysis_search_offer_never_copies_or_submits_private_material(self):
         self.front.cache = (float("inf"), dict(voice=False, fast=True, quality=True, hermes=True, search=True))
@@ -324,6 +523,21 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
                 await page.click("#characterPanel > summary")
                 await page.click("#characterNew")
                 await page.fill("#characterName", "Sternwarte")
+                levels = {}
+                for key, name in (("wit", "Sarkastischer Unterton"), ("speed", "Sprechtempo"),
+                                  ("variation", "Variation der Aussprache"), ("volume", "Lautstärke")):
+                    slider = page.get_by_role("slider", name=name, exact=True)
+                    self.assertEqual(await slider.count(), 1)
+                    await page.locator(f'label[for="character{key.capitalize()}"]').click()
+                    self.assertTrue(await slider.evaluate("el => el === document.activeElement"))
+                    before = int(await slider.input_value())
+                    step = -1 if before == int(await slider.get_attribute("max")) else 1
+                    await page.keyboard.press("ArrowRight" if step == 1 else "ArrowLeft")
+                    levels[name] = str(before + step)
+                    self.assertEqual(await slider.input_value(), levels[name])
+                    display = "aus" if levels[name] == "0" else levels[name] + " %"
+                    self.assertEqual(await page.text_content(f"#{key}Value"), display)
+                    self.assertEqual(await slider.get_attribute("aria-valuetext"), display)
                 await page.fill("#characterSoul", "Trocken und gelassen.")
                 await page.fill("#characterWake", "Hallo Computer")
                 await page.fill("#characterCues", "Bitte?\nbitte.")
@@ -346,6 +560,8 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
                 await page.click("#characterPanel > summary")
                 await page.wait_for_selector("#characterName")
                 self.assertEqual(await page.input_value("#characterName"), "Sternwarte")
+                for name, value in levels.items():
+                    self.assertEqual(await page.get_by_role("slider", name=name, exact=True).input_value(), value)
                 self.assertEqual(await page.input_value("#characterSpeaker"), "0")
                 self.assertEqual(await page.input_value("#characterCues"), "Alles klar?\nIch lausche.")
                 await page.fill("#characterCues", "")

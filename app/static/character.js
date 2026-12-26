@@ -14,7 +14,9 @@
   function display(){
     const row=settings.profiles[settings.active];
     for(const key of ["wit","speed","volume","variation"]){
-      $(key+"Value").textContent=row[key]===0?"aus":row[key]+" %";
+      const value=row[key]===0?"aus":row[key]+" %";
+      $(key+"Value").textContent=value;
+      field(key).setAttribute("aria-valuetext",value);
     }
     const count=voices.find(v=>v.id===row.voice)?.count||1;
     $("speakerNumber").hidden=count===1;

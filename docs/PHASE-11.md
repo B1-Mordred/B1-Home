@@ -57,7 +57,8 @@ Die Option **Diesen Ablauf ohne Rückfrage ausführen** gilt für genau einen St
 
 ### Ausführung und Rücknahme
 
-- Ein Ablauf enthält bis zu acht Schritte. Die erweiterte JSON-Ansicht dient zur Kontrolle und Nachbearbeitung. Geänderte Schritte vor dem Start über **Schritte aktualisieren** übernehmen.
+- Ein Ablauf enthält bis zu acht Schritte. Unter **Schritte direkt als JSON bearbeiten** kannst du den Entwurf anpassen. Beim Hinzufügen eines neuen Schritts übernimmt B1 gültige Änderungen. Für die Vorschau, zum Umordnen, Entfernen, Leeren oder zum Laden eines anderen Vorschlags zuerst **Schritte aktualisieren** wählen. Prüfe danach die angezeigten Ziele. **JSON-Änderungen verwerfen** stellt die zuletzt übernommene Schrittliste wieder her. Bei fehlerhafter Eingabe bleibt der Text im Editor. Korrigiere ihn dort oder verwirf ihn ausdrücklich. Der Entwurf gilt nur im geöffneten Arbeitsbereich.
+- Beim ersten Bericht oder nach einer reinen Sortierung eigenen Text unter **Inhalt** eingeben. Sortieren erzeugt keinen Ergebnistext. Nach einem auswertbaren Schritt wie einem lokalen HTML-Formular übernimmt ein leeres Inhaltsfeld mit `{{bericht}}` das letzte Ergebnis. Du kannst diesen Platzhalter auch in eigenen Text einbetten.
 - CAD, Office, HTML-Tests und Desktop liefern einen Textbericht. Ein nachfolgender Dokumentenschritt setzt `{{bericht}}` durch das letzte solche Ergebnis ein. Berichte werden als Daten verarbeitet. Sortieren ist eine Dateioperation und liefert keinen Bericht für diesen Platzhalter.
 - Neue Produkte werden zunächst im isolierten Dienst erzeugt. Vor dem Schreiben prüft JARVIS die beteiligten Dateien erneut anhand ihrer SHA-256-Werte. Belegte Ziele, geänderte Quellen und fehlgeschlagene Tests verhindern die Ablage. Die regulären Ausgaben überschreiben keine Originale.
 - Ein Ablauf kann bis zu 24 MiB Ausgaben erzeugen. Pro Produkt gelten 5 MiB. Bei einem Fehler während der Ablage versucht der Dienst die bereits ausgeführten Änderungen zurückzunehmen. Dateisystem und Datenbank bilden keine gemeinsame absturzsichere Transaktion. Bei Stromausfall oder konkurrierenden externen Änderungen den Ordner und das Protokoll prüfen.
@@ -147,6 +148,8 @@ Folgendes Beispiel kann direkt in **Bauteile und Formelemente** eingefügt werde
 
 Unter **Anwendungen → Interaktive Webseiten und mehrstufige Formulare** eine lokale HTML-Datei wählen oder eine öffentliche HTTPS-Adresse angeben. Ohne Schritte öffnet sich die Ansicht mit sichtbarem Text, Feldnamen und Bild. Anschließend die Aktionen ergänzen. Ein mögliches Testformular enthält ein Feld `stadt`, eine lokale Schaltfläche `Weiter` und eine zweite Ansicht mit dem Wort `Zusammenfassung`.
 
+Prüfe vor jedem Start **Quelle für den Test**. Eine eingegebene Adresse schaltet auf **Öffentliche HTTPS-Adresse**. Erst **Öffentliche Seite öffnen und Schritte testen** fordert die angezeigte Seite an. Wählst du oben eine Projektdatei oder stellst du die Quelle auf **Lokale Projektdatei**, entfernt B1 die öffentliche Adresse. **Leeren** setzt auch die Schritte, Ziel, Wert und die Ansicht zurück. Die gewählte Projektdatei bleibt erhalten. Du kannst sie direkt als lokalen Ablauf übernehmen. Ein bereits ausgelöster öffentlicher Abruf lässt sich durch Leeren nicht zurückholen.
+
 ```json
 [
   {"op":"fill","target":"#stadt","value":"Berlin"},
@@ -160,6 +163,8 @@ Bis zu 32 Aktionen sind möglich. Ziele sind eine eindeutige ID mit `#`, ein Fel
 Der Lesedienst holt die öffentliche Seite und bis zu acht Skripte und Stylesheets vom selben Host. Für die Interaktion wird eine neue offline laufende Chromium-Sitzung verwendet. Die Seite erhält keinen Zugriff auf die normale Browseranmeldung. Die Anwendung blockiert Netzwerkaufrufe der Seite, Datei-Uploads, Downloads und Formularversand. Mehrstufige Formulare funktionieren bei clientseitigen Übergängen. Serverseitige Folgeschritte, Logins, Käufe und Zahlungen bleiben ausgeschlossen. Nur öffentliche Testwerte eingeben. Ein Seitenbetreiber sieht bereits das Abrufen der öffentlichen Seite. DOM-Texte und Abbildungen können täuschen und erteilen keine Rechte.
 
 Der **isolierte Desktop** öffnet zwei Textfenster auf einem eigenen X11-Bildschirm mit 1024 × 688 Pixeln. Ein Klick in die Abbildung setzt eine Mausaktion. Fenster lassen sich aktivieren, verschieben und skalieren. Tastatur, Ziehen und Scrollen sind ebenfalls verfügbar. Für `Position und Größe` beispielsweise `20 80 500 360` eingeben. Bis zu 48 Schritte werden bei jeder Aktualisierung in einem neuen Desktop wiederholt. Die Funktionen verwenden weder den Hostbildschirm noch die Hostzwischenablage.
+
+Mit **Projekttext für Office übernehmen** oder **Notizen für Office übernehmen** ersetzt du den Office-Entwurf durch den aktuellen Text des jeweiligen Fensters. Öffne den Desktop zuerst und prüfe den Inhalt des gewählten Fensters. Bei leerem Inhalt, reinen Leerzeichen oder mehr als 40.000 Zeichen bleibt der Entwurf erhalten. Bei einer gültigen Übernahme bleiben Zeilenumbrüche sowie führende und abschließende Leerzeichen erhalten.
 
 Über **Lokale Seite in Ablauf übernehmen** oder **Fenstertext in Ablauf übernehmen** wird die Eingabefolge zu einem Arbeitsschritt. Nach der Freigabe läuft sie erneut. JARVIS speichert den sichtbaren Text bzw. Fensterinhalt als TXT. Ein nachfolgender Office-Schritt kann ihn mit `{{bericht}}` weiterverwenden. Öffentliche Adressen werden in solchen Abläufen nicht automatisch aufgerufen.
 

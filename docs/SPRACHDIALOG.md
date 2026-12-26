@@ -46,6 +46,11 @@ separat gebunden. Die Kopplung eines Raumterminals bleibt ein eigener Vorgang.
 
 ## Stimme und Persönlichkeit
 
+Klicke in den Einstellungen auf **Sarkastischer Unterton**, **Sprechtempo**,
+**Variation der Aussprache** oder **Lautstärke**, um den jeweiligen Regler
+auszuwählen. Mit den Pfeiltasten änderst du den Wert. Speichere das Profil,
+damit die Auswahl beim nächsten Öffnen erhalten bleibt.
+
 Bei geringer Erkennungssicherheit bittet JARVIS lokal um Wiederholung, bevor eine
 Sprachsuche, automatische Recherche, Inventarabfrage, Buchung oder Dialogantwort startet.
 Bei einer unsicheren Buchungsbestätigung verfällt die Vorschau. Die Buchung muss

@@ -92,20 +92,45 @@ window.vacuumUI=({panel,sendAction,confirmAction,bind,options,reload,val,empty,r
     empty("vacSelect","vacRoom","vacDays","vacState");
   }
   function controls(){
-    const r=live,k=target().action,eligible=r?.ready&&r.actions.includes(k);
-    $("vacSetMode").disabled=!r?.ready||r.level<3||!val("vacMode");
-    $("vacClean").disabled=!eligible||r.level<3;
-    $("vacSim").disabled=!eligible;
+    const r=live,{action:k,arg,mode}=target();
+    if(!r)return;
+    const reasons=new Set();
+    function reason(action,level=3){
+      if(!r.ready)return "Kein aktueller Gerätestatus.";
+      if(r.level<level)return "Gerätebefehle benötigen Stufe 3.";
+      if(!r.actions.includes(action))return "Diese Funktion wird vom Gerät nicht angeboten.";
+      return r.blockers?.[action]??"Aktionsstatus fehlt.";
+    }
+    function button(el,why,show=true){
+      el.disabled=!!why;el.title=why;
+      if(why&&show)reasons.add(why);
+    }
+    for(const el of $("vacBasic").querySelectorAll("button"))
+      button(el,reason(el.dataset.vac),!r.ready||r.actions.includes(el.dataset.vac));
+    for(const [id,action] of [["vacSetFan","fan"],["vacSetWater","water"],["vacSetMode","mode"]]){
+      const missing=action==="mode"&&!mode;
+      button($(id),reason(action)||(missing?"Betriebsart auswählen.":""),!missing&&r.actions?.includes(action));
+    }
+    let targetReason=reason(k,1);
+    if(!targetReason&&k!=="start"){
+      const t=(k==="room"?r.rooms:r.zones)?.[arg];
+      if(!r.frame||t?.frame!==r.frame||(k==="room"&&
+        (!floor.some(room=>room.name===arg)||t.name!==r.segments[t.id]||!r.mapped.includes(t.id))))
+        targetReason="Karte und Zuordnung des Ziels prüfen.";
+    }
+    if(!targetReason&&mode&&r.state==="paused")targetReason="Zum Fortsetzen „Wie eingestellt“ wählen.";
+    button($("vacClean"),reason(k)||targetReason);
+    button($("vacSim"),targetReason);
     $("vacUnlink").disabled=!(r?.level>=2)||k==="start";
-    $("vacRule").disabled=!eligible||!r.canArm||k==="start"||!(val("vacMode")||$("vacPhysical").checked);
+    $("vacRule").disabled=!!targetReason||!r.canArm||k==="start"||!(mode||$("vacPhysical").checked);
+    text("vacNotice",[r.error,r.job,r.call?"Telefonat aktiv":"",r.dock==="error"?"Station prüfen":"",...reasons].filter(Boolean).join(" · "));
   }
   for(const id of ["vacTarget","vacMode","vacPhysical"])$(id).onchange=controls;
   function update(){
     survey.update(live,floor);
-    const r=live,enabled=k=>r.ready&&r.level>=3&&r.actions.includes(k);
+    const r=live;
     text("vacState",r.ready?states[r.state]:"Keine aktuelle Verbindung");
     text("vacVitals",["Stufe "+r.level,r.battery!=null?"Akku "+r.battery+" %":"Akku –",r.ready?"vor "+r.age+" s":"",locationName()].filter(Boolean).join(" · "));
-    text("vacNotice",[r.error,r.job,r.call?"Telefonat aktiv":"",r.dock==="error"?"Station prüfen":""].filter(Boolean).join(" · "));
     const valid=t=>r.ready&&r.frame&&t.frame===r.frame;
     const targets=[["start","Gesamte Wohnung"]];
     for(const [name,v] of Object.entries(r.rooms||{}))targets.push(["room/"+name,name+(valid(v)&&v.name===r.segments[v.id]?"":" · prüfen")]);
@@ -118,8 +143,6 @@ window.vacuumUI=({panel,sendAction,confirmAction,bind,options,reload,val,empty,r
       options(id,list);
     }
     text("vacSettings",Object.values(r.settings||{}).filter(Boolean).map(k=>setting[k]).join(" · "));
-    for(const button of $("vacBasic").querySelectorAll("button"))button.disabled=!enabled(button.dataset.vac);
-    $("vacSetFan").disabled=!enabled("fan");$("vacSetWater").disabled=!enabled("water");
     $("vacPhysicalBox").hidden=!r.ready||r.actions.includes("mode");
     if($("vacPhysicalBox").hidden)$("vacPhysical").checked=false;
     controls();

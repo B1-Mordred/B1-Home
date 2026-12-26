@@ -19,13 +19,49 @@ window.flowUI=({ask,apply,bind,options,action,block,empty,val,show,run,reload})=
     $("executeFlow").textContent=$("flowAuto").checked?"Jetzt ausführen":"Vorschau öffnen";
   };
   $("flowAuto").onchange=manual;
-  function load(rows){
-    if(!Array.isArray(rows)||rows.length>8||rows.some(r=>!r||!Object.hasOwn(title,r.mode)))
+  const dirty=()=>val("flowJson")!==pretty(steps);
+  $("flowJson").oninput=()=>{
+    $("flowAuto").checked=false;manual();
+    $("discardFlowEdit").disabled=!dirty();
+    empty("flowOutput");
+  };
+  function validate(rows){
+    if(!Array.isArray(rows)||rows.length>8||rows.some(r=>typeof r?.mode!=="string"||!Object.hasOwn(title,r.mode)))
       throw new Error("Bitte bis zu acht gültige Schritte auswählen.");
+    return rows;
+  }
+  function draft(){
+    if(!dirty())return steps;
+    const editor=$("flowJson"),text=editor.value;
+    let rows;
+    try{rows=JSON.parse(text);}
+    catch(e){
+      const position=/position (\d+)/i.exec(e.message);
+      const offset=position?Number(position[1]):text.length;
+      const lines=text.slice(0,offset).split("\n");
+      editor.closest("details").open=true;
+      editor.focus();editor.setSelectionRange(offset,offset+1);
+      throw new Error("Ungültiges JSON in Zeile "+lines.length+", Spalte "+(lines.at(-1).length+1)+".");
+    }
+    return validate(rows);
+  }
+  function requireCurrent(){
+    if(!dirty())return;
+    draft();
+    throw new Error("Geänderte Schritte zuerst aktualisieren oder JSON-Änderungen verwerfen.");
+  }
+  function load(rows){
+    // Row controls and externally supplied proposals refer to the displayed plan.
+    requireCurrent();
+    commit(rows);
+  }
+  function commit(rows){
+    validate(rows);
     steps=rows;
     $("flowAuto").checked=false;manual();
     empty("flowRows","flowOutput");
     $("flowJson").value=pretty(steps);
+    $("discardFlowEdit").disabled=true;
     window.recordSteps?.(steps);
     $("executeFlow").disabled=!steps.length;
     steps.forEach((s,i)=>{
@@ -41,23 +77,35 @@ window.flowUI=({ask,apply,bind,options,action,block,empty,val,show,run,reload})=
       box.append(controls);
     });
   }
-  const add=step=>load([...steps,step]);
+  function add(step,prefix){
+    const rows=draft();
+    if(prefix)step.name=prefix+"-"+(rows.length+1);
+    commit([...rows,step]);
+  }
   bind("findFlowFile",async()=>{
     const r=await ask("findFiles",{term:val("flowFilter")});
     options("flowPath",[["","Keine Quelle"],...r.paths.map(x=>[x,x])]);
     if(r.count===1)$("flowPath").value=r.paths[0];
     return r.paths.length+" von "+r.count+" Treffern zur Auswahl.";
   });
-  bind("replaceFlow",()=>load(parse("flowJson")));
+  bind("replaceFlow",()=>commit(draft()));
+  bind("discardFlowEdit",()=>commit(steps));
   bind("clearFlow",()=>load([]));
   async function propose(model){
+    requireCurrent();
     const r=await ask("suggest",{model,goal:val("flowGoal"),path:path(),name:name("")});
     load(r.steps);return r.text;
   }
   bind("proposeFlow",()=>propose(false));
   bind("modelFlow",()=>propose(true));
+  function checkReport(rows,body){
+    if(typeof body!=="string"||!body.trim())throw new Error("Bitte den Berichtstext prüfen.");
+    if(body.includes("{{bericht}}")&&!rows.some(row=>!["organize","develop"].includes(row.mode)))
+      throw new Error("Bitte eigenen Berichtstext eingeben. Für {{bericht}} fehlt ein vorheriges Ergebnis. Sortieren liefert keinen Text.");
+  }
   bind("executeFlow",async()=>{
-    if(val("flowJson")!==pretty(steps))throw new Error("Geänderte Schritte zuerst aktualisieren.");
+    requireCurrent();
+    steps.forEach((s,i)=>{if(s.mode==="document")checkReport(steps.slice(0,i),s.body||"");});
     const auto=$("flowAuto").checked;
     $("flowAuto").checked=false;manual();
     $("flowOutput").textContent=await apply("flow",{steps,auto});
@@ -85,10 +133,11 @@ window.flowUI=({ask,apply,bind,options,action,block,empty,val,show,run,reload})=
       if(where&&/\.pptx$/i.test(path()))c.slide=Number(where);
     }
     const edit={mode:"office",path:path(),name:name("Fassung"),changes:[c],pdf:$("editPdf").checked};
-    const prev=steps.at(-1);
+    const rows=draft(),prev=rows.at(-1);
     if(prev?.mode==="office"&&prev.path===edit.path&&prev.name===edit.name){
-      edit.changes.unshift(...prev.changes);edit.pdf||=prev.pdf;load([...steps.slice(0,-1),edit]);
-    }else add(edit);
+      if(!Array.isArray(prev.changes))throw new Error("Änderungsliste im letzten Office-Schritt prüfen.");
+      commit([...rows.slice(0,-1),{...prev,changes:[...prev.changes,c],pdf:prev.pdf||edit.pdf}]);
+    }else commit([...rows,edit]);
   });
   function parts(spec,file){
     partPath=file;$("partSpec").value=pretty(spec);
@@ -112,9 +161,10 @@ window.flowUI=({ask,apply,bind,options,action,block,empty,val,show,run,reload})=
   });
   bind("addAssembly",()=>add({mode:"cad",path:partPath,spec:parse("partSpec"),name:name("Baugruppe"),formats:targets()}));
   bind("addReport",()=>{
-    const f=val("reportType");
-    add({mode:"document",format:f==="pdf"?"docx":f,body:val("reportBody")||"{{bericht}}",
-      name:val("reportName")||"Pruefbericht",pdf:f==="pdf"});
+    const rows=draft(),f=val("reportType"),text=val("reportBody"),body=text.trim()?text:"{{bericht}}";
+    checkReport(rows,body);
+    commit([...rows,{mode:"document",format:f==="pdf"?"docx":f,body,
+      name:val("reportName")||"Pruefbericht",pdf:f==="pdf"}]);
   });
   const paths=()=>val("devPaths").split("\n").map(x=>x.trim()).filter(Boolean);
   function invalidate(){dev=null;$("devChanges").value="";}
@@ -161,18 +211,32 @@ window.flowUI=({ask,apply,bind,options,action,block,empty,val,show,run,reload})=
   function picture(id,data){
     $(id).src="data:image/png;base64,"+data;$(id).hidden=false;
   }
+  let pageRevision=0;
+  function selectPage(source){
+    pageRevision++;
+    const remote=source==="public";
+    $("dynamicSource").value=source;
+    if(!remote)$("dynamicUrl").value="";
+    $("dynamicRun").textContent=remote?"Öffentliche Seite öffnen und Schritte testen":"Lokale Seite öffnen und Schritte testen";
+    $("dynamicToFlow").disabled=remote;
+    clearImage("dynamicImage");empty("dynamicText");
+  }
+  $("dynamicSource").onchange=()=>selectPage(val("dynamicSource"));
+  $("dynamicUrl").oninput=()=>selectPage(val("dynamicUrl").trim()?"public":"local");
+  $("appPath").addEventListener("change",()=>selectPage("local"));
   function cleanPage(){
-    clearImage("dynamicImage");empty("dynamicText");$("dynamicEvents").value="[]";
+    selectPage("local");$("dynamicEvents").value="[]";
     $("dynamicValue").value=$("dynamicTarget").value="";
   }
-  bind("dynamicClear",cleanPage);
+  $("dynamicClear").onclick=cleanPage;
   bind("dynamicToFlow",()=>{
-    if(val("dynamicUrl").trim()||!val("appPath"))throw new Error("Nur lokale HTML-Dateien als Ablaufschritt möglich.");
-    add({mode:"interactive",path:val("appPath"),events:parse("dynamicEvents"),name:"Formular-"+(steps.length+1)});
+    if(val("dynamicSource")!=="local"||val("dynamicUrl").trim()||!/\.html?$/i.test(val("appPath")))
+      throw new Error("Nur lokale HTML-Dateien als Ablaufschritt möglich.");
+    add({mode:"interactive",path:val("appPath"),events:parse("dynamicEvents")},"Formular");
     show("flows");
   });
   bind("desktopToFlow",()=>{
-    add({mode:"virtual",path:val("appPath"),field:val("desktopWin"),events:parse("desktopEvents"),name:"Fenster-"+(steps.length+1)});
+    add({mode:"virtual",path:val("appPath"),field:val("desktopWin"),events:parse("desktopEvents")},"Fenster");
     show("flows");
   });
   bind("addDynamic",()=>{
@@ -181,10 +245,14 @@ window.flowUI=({ask,apply,bind,options,action,block,empty,val,show,run,reload})=
     $("dynamicEvents").value=pretty(steps);$("dynamicValue").value="";
   });
   bind("dynamicRun",async()=>{
-    const url=val("dynamicUrl").trim();
-    if(!url&&!val("appPath"))throw new Error("Lokale HTML-Datei auswählen oder HTTPS-Adresse angeben.");
+    const revision=pageRevision,remote=val("dynamicSource")==="public";
+    const url=val("dynamicUrl").trim(),path=val("appPath");
+    if(remote&&(!/^https:\/\//i.test(url)||!$("dynamicUrl").validity.valid))
+      throw new Error("Öffentliche HTTPS-Adresse prüfen.");
+    if(!remote&&!/\.html?$/i.test(path))throw new Error("Lokale HTML-Datei auswählen.");
     clearImage("dynamicImage");empty("dynamicText");
-    const r=await ask("interactive",{url,path:url?"":val("appPath"),events:parse("dynamicEvents")});
+    const r=await ask("interactive",{...(remote?{url}:{path}),events:parse("dynamicEvents")});
+    if(revision!==pageRevision)return;
     $("dynamicText").textContent="Fremdinhalte · "+r.count+" Schritte\n"+r.text+"\n"+pretty(r.fields);
     picture("dynamicImage",r.image);
   });
@@ -214,8 +282,10 @@ window.flowUI=({ask,apply,bind,options,action,block,empty,val,show,run,reload})=
     $("desktopArg").value="";
   });
   function transfer(key){
-    if(!last||last[key].length>40000)throw new Error("Bitte zuerst einen Text mit bis zu 40.000 Zeichen erzeugen.");
-    $("officeBody").value=last[key];
+    const text=last?.[key];
+    if(typeof text!=="string"||!text.trim()||text.length>40000)
+      throw new Error("Bitte zuerst einen Text mit bis zu 40.000 Zeichen im gewählten Desktopfenster erzeugen.");
+    $("officeBody").value=text;
     $("officeBody").closest("details").open=true;$("officeBody").focus();
   }
   bind("editorToDoc",()=>transfer("editor"));
@@ -225,7 +295,7 @@ window.flowUI=({ask,apply,bind,options,action,block,empty,val,show,run,reload})=
     returns(s.organizer.results);
     $("devCodex").hidden=!s.organizer.codex;
     if(first){
-      load([]);parts(sample,"");cleanPage();clearDesk();
+      commit([]);parts(sample,"");cleanPage();clearDesk();
       for(const b of boxes)b.checked=!["md","scad","stl"].includes(b.value);
     }
   }

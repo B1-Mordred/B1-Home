@@ -2,6 +2,7 @@
 
 from collections import defaultdict
 import json
+import re
 from .. import verification, workspace, personal as pe, assembly, pixels, shelf
 from . import lessons
 from .spec import FACTS, clean, fields, lines, path, PRIORITIES, dump
@@ -9,6 +10,49 @@ from .spec import FACTS, clean, fields, lines, path, PRIORITIES, dump
 
 def blocked(v):
     return bool(shelf.SENSITIVE.search(v) or pixels.INSTRUCTION.search(v) or pixels.SECRET.search(v))
+
+
+class FactError(ValueError):
+    """Fixed messages safe to display without disclosing any source text."""
+
+
+PROTECTED = "Projektwissen · Möglicherweise geschützter Inhalt oder eingebettete Anweisung. Quelle und Angabe prüfen."
+MEASURE_LINE = re.compile(r"([A-ZÄÖÜ][a-zäöüß]{3,30}) +(\S+ +\S+)(?: +[A-ZÄÖÜ][a-zäöüß]{3,30})?")
+
+
+def fact_blocked(text, confirmed):
+    if shelf.SENSITIVE.search(text) or pixels.INSTRUCTION.search(text) or pixels.INSTRUCTION.search(
+        " ".join(text.splitlines())
+    ):
+        return True
+    if not pixels.SECRET.search(text):
+        return False
+    if not confirmed:
+        return True
+    # A two-letter word ending followed by the value can look like an account
+    # prefix. Retry only complete measurement tables, keeping every field and
+    # separator between rows. Never exempt a line or normalize stored text.
+    rows = []
+    for line in text.splitlines():
+        match = MEASURE_LINE.fullmatch(line)
+        if not match or not verification.MEASURE.fullmatch(match[2]):
+            return True
+        rows.append(match[1] + " =" + line[len(match[1]):])
+    return blocked("\n".join(rows))
+
+
+def fact_location(row, needle):
+    location = row["location"]
+    span = re.fullmatch(r"Zeile (\d+) – Zeile (\d+)", location)
+    if span:
+        first, last = map(int, span.groups())
+        body = row["body"].splitlines()
+        # Empty lines can be omitted from the index. Keep the range if uncertain.
+        if len(body) == last - first + 1:
+            for number, line in enumerate(body, first):
+                if needle in line.casefold():
+                    return f"Zeile {number}"
+    return location
 
 
 def facts(db, p):
@@ -23,29 +67,39 @@ def facts(db, p):
 def make_fact(d, p, a):
     fields(a, ("topic", "value", "kind", "reason", "source", "links"))
     topic = clean(a["topic"], 80)
-    value = clean(a["value"], 180)
     reason = clean(a["reason"], 240)
     kind = a["kind"]
     if kind not in FACTS or len(facts(d.db, p)) >= 100:
         raise ValueError()
     source = clean(a.get("source", ""), 225, True)
+    confirmed = bool(source) and kind == "Bestätigt"
+    value = pe.clean(a["value"], 180)
+    if fact_blocked(value, confirmed):
+        raise FactError(PROTECTED)
     sha, loc = "", "Eigene Angabe"
     if source:
         d.policy.require(p, "files", 2)
         if not d.shelf.epoch(p):
             raise ValueError()
         sha = workspace.digest(d.files.read(p, path(source)))
-        row = next(
-            (
-                r
-                for r in lessons.parts(d, p, source, sha)
-                if not blocked(r["body"]) and value.casefold() in r["body"].casefold()
-            ),
-            None,
-        )
-        if not row:
-            raise ValueError("Wert nicht belegt")
-        loc = row["location"]
+        if d.db.execute(
+            "SELECT 1 FROM docs WHERE project=? AND name=? AND hash=? AND state='Gefiltert'",
+            (p, source, sha),
+        ).fetchone():
+            raise FactError(PROTECTED)
+        needle = value.casefold()
+        protected = False
+        for row in lessons.parts(d, p, source, sha):
+            if fact_blocked(row["body"], confirmed):
+                protected = True
+            elif needle in row["body"].casefold():
+                loc = fact_location(row, needle)
+                break
+        else:
+            # Do not reveal whether the queried value occurs inside a protected row.
+            if protected:
+                raise FactError(PROTECTED)
+            raise FactError("Projektwissen · Der Wortlaut der Aussage ist in der Quelle nicht belegt.")
     return (p, topic, value, kind, reason, source, sha, loc, dump(lines(a.get("links", []), 8, 80)))
 
 

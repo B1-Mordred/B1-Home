@@ -1,4 +1,7 @@
-# B1-Home · JARVIS 8.5
+# B1-Home · JARVIS 9.0
+
+Der Browsertab heißt **JARVIS · B1 Home**. Die aktuelle Produktversion und die
+Anleitung zum Wechsel findest du in [JARVIS 9.0](docs/JARVIS-9.0.md).
 
 **Suche und Antworten prüfen.** Die [Suchbefehle](docs/SUCHBEFEHLE.md) erklären,
 wie du im Projekt bleibst oder ausdrücklich im Web suchst. Für den

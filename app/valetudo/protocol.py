@@ -9,6 +9,7 @@ import zlib
 from ..nodes.catalog import digest, dump, fields, integer
 
 FRESH = 75  # Valetudo refreshes attributes every 30 s
+NO_STATUS = "Kein aktueller Gerätestatus."
 PRESENCE = 45
 MAX_MAP = 512 * 1024
 BASIC = "BasicControlCapability/operation"
@@ -172,21 +173,50 @@ def rectangle(box, size):
     )
 
 
-def wire(action, arg, view):
-    """Checks shared by the preview, final dispatch and separate network process."""
-    if action not in COMMANDS or not view["ready"] or action not in view["actions"]:
-        raise ValueError("Keine aktuelle Freigabe für diese Funktion")
+class ActionBlocked(ValueError):
+    """Only locally defined messages, never broker data or command arguments."""
+
+
+def block_reason(action, view):
+    """Device state checks shared by the display, preview, dispatch and gateway."""
+    if not view["ready"]:
+        return NO_STATUS
+    if action not in COMMANDS or action not in view["actions"]:
+        return "Diese Funktion wird vom Gerät nicht angeboten."
     state = view["state"]
-    if action not in ("pause", "stop") and (
-        state in ("error", "manual_control") or view["dock"] == "error"
-    ):
-        raise ValueError("Störung prüfen")
+    if action not in ("pause", "stop"):
+        if state == "error" or view["dock"] == "error":
+            return "Störung am Roboter oder an der Station prüfen."
+        if state == "manual_control":
+            return "Manuelle Fahrt aktiv."
     if action in STARTS:
         if view.get("dock") not in (None, "idle", "drying"):
-            raise ValueError("Station beschäftigt")
+            return "Start gesperrt. Die Station ist beschäftigt."
         allowed = ("idle", "docked", "paused") if action == "start" else ("idle", "docked")
-        if state not in allowed or (view["battery"] or 0) < 20 or view["call"] is True:
-            raise ValueError("Akku, Gespräch oder Zustand prüfen")
+        if state not in allowed:
+            if state == "paused":
+                return "Bei Pause nur den laufenden Auftrag fortsetzen."
+            return "Während der Fahrt oder Reinigung ist kein neuer Start möglich."
+        if view["battery"] is None:
+            return "Zum Start fehlt der aktuelle Akkustand."
+        if view["battery"] < 20:
+            return "Für den Start sind mindestens 20 % Akku nötig."
+        if view["call"] is True:
+            return "Während eines Telefonats ist kein Start möglich."
+    if action == "empty":
+        if state != "docked":
+            return "Absaugen ist nur an der Station möglich."
+        if view["dock"] not in (None, "idle"):
+            return "Absaugen gesperrt. Die Station ist beschäftigt."
+    if action == "pause" and state not in ("moving", "cleaning", "returning"):
+        return "Pause ist nur während der Fahrt oder Reinigung möglich."
+    return ""
+
+
+def wire(action, arg, view):
+    """Validate device state and arguments anew before building any payload."""
+    if reason := block_reason(action, view):
+        raise ActionBlocked(reason)
     if action == "room":
         if segment(arg) not in view["segments"] or arg not in view["mapped"] or not view["frame"]:
             raise ValueError()
@@ -200,11 +230,7 @@ def wire(action, arg, view):
             raise ValueError()
         value = arg
     else:
-        if (
-            arg is not None
-            or (action == "empty" and (state != "docked" or view["dock"] not in (None, "idle")))
-            or (action == "pause" and state not in ("moving", "cleaning", "returning"))
-        ):
+        if arg is not None:
             raise ValueError()
         value = "PERFORM" if action in ("locate", "empty") else action.upper()
     return COMMANDS[action] + "/set", value

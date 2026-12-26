@@ -75,6 +75,8 @@ window.jarvisUI=({panel,levels,sendAction,confirmAction,action,bind,options,bloc
       end:val("entryType")==="event"?val("entryEnd"):"",lead:Number(val("entryLead")||15),
       parent:Number(val("entryParent")),priority:Number(val("entryPriority")),place:val("entryPlace"),
       contact:val("entryContact"),done:editing?.done||false};
+    if(item.end&&item.due&&item.end<=item.due)
+      throw Object.assign(new Error("Das Terminende muss nach dem Beginn liegen."),{field:$("entryEnd")});
     pro.enrich(item);
     const msg=await apply("card",{id:editing?.id||0,rev:editing?.rev,item});
     if(msg!=="Verworfen."){edit();$("agendaEdit").open=false;}
@@ -138,7 +140,8 @@ window.jarvisUI=({panel,levels,sendAction,confirmAction,action,bind,options,bloc
   const path=()=>val("appPath");
   const showApp=result=>{$("appOutput").textContent=result.text;$("appOutput").scrollIntoView({block:"nearest"});};
   const produce=(kind,params)=>{
-    if(!val("productName"))throw new Error("Bitte einen neuen Dateinamen ohne Endung angeben.");
+    if(!val("productName").trim())
+      throw Object.assign(new Error("Bitte einen neuen Dateinamen ohne Endung angeben."),{field:$("productName")});
     const auto=$("instant").checked;
     $("instant").checked=false;
     return apply(kind,{...params,auto,name:val("productName")});
@@ -147,7 +150,10 @@ window.jarvisUI=({panel,levels,sendAction,confirmAction,action,bind,options,bloc
   bind("pathSearch",async()=>{
     const r=await ask("findFiles",{term:val("pathFilter")});
     options("appPath",[["","Datei auswählen"],...r.paths.map(x=>[x,x])]);
-    if(r.count===1)$("appPath").value=r.paths[0];
+    if(r.count===1){
+      $("appPath").value=r.paths[0];
+      $("appPath").dispatchEvent(new Event("change"));
+    }
     showApp(r);
   });
   bind("moveFile",()=>apply("move",{path:path(),dest:val("newPath")}));

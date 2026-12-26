@@ -200,7 +200,9 @@ window.companionUI=({ask,apply,bind,options,action,block,empty,val,time,fieldTim
     empty("leadRows","letterResults","letterText","calendarRows","meetingOutput","davChanges","davInfo");
     $("davSection").hidden=$("imapSection").hidden=!data.connect;
     $("dayRefresh").disabled=$("dayWarn").disabled=!s.automation;
-    fill("archiveStatus",stats.count+" Nachrichten · "+stats.embedded+" von "+stats.parts+" Textabschnitten mit Vektor");
+    const messages=stats.count===1?"Nachricht":"Nachrichten";
+    const parts=stats.parts===1?"Textabschnitt":"Textabschnitten";
+    fill("archiveStatus",stats.count+" "+messages+" · "+stats.embedded+" von "+stats.parts+" "+parts+" mit Vektor");
     fill("captureTitle","Aufgaben und Zusagen erkennen · "+info.leads);
     options("captureDoc",[["","Eigenen Text nutzen"],...s.docs.map(d=>[d.id,d.name])]);
   }

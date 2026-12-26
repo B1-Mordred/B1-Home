@@ -45,6 +45,7 @@ $("connectBrowser").onclick=async()=>{
   }catch(e){$("connectInfo").textContent=e.message;$("connectBrowser").disabled=false;}
 };
 function signed(ok) {
+  if(!ok&&active)window.clearSearchOptions?.();
   clearTimeout(pendingBrowser);
   $("connectBrowser").disabled=false;
   $("connectInfo").textContent=connectHint;
@@ -64,7 +65,7 @@ $("login").onsubmit=async e=>{
   catch(err){$("autherror").textContent=err.message;} finally {$("code").value="";}
 };
 $("logout").onclick=async()=>{stop();try{await api("logout",{});signed(false);}catch(e){error(e);}};
-$("reset").onclick=async()=>{stop();try{await api("reset",{});$("feed").querySelectorAll("article").forEach(i=>i.remove());
+$("reset").onclick=async()=>{stop();try{await api("reset",{});window.clearSearchOptions?.();$("feed").querySelectorAll("article").forEach(i=>i.remove());
   cleanFeed();$("alerts").textContent="";}catch(e){error(e);}};
 
 async function refresh(){
@@ -217,7 +218,10 @@ async function submit(text,source="typed"){
   req=new AbortController();const mark=generation;window.consoleUI.phase();
   bubble(true,"",text);const [tag,p]=bubble(false,"Wird verarbeitet …","");
   try {
-    const res=await api("chat",{prompt:text.trim(),mode:$("mode").value,source},req.signal);
+    const skipAutoSearch=window.searchPaused?.()===true;
+    if(skipAutoSearch&&$("mode").value==="auto")
+      $("alerts").textContent="Automatische Suchen pausieren. Unter Projekte → Wissen die Suchoptionen prüfen.";
+    const res=await api("chat",{prompt:text.trim(),mode:$("mode").value,source,skipAutoSearch},req.signal);
     const reader=res.body.pipeThrough(new TextDecoderStream()).getReader();
     let buffer="",speech="",end=false,readOut=true;
     const sayPart=part=>say(part,null,"0",$("output").value,"",p.textContent.length-speech.length);
@@ -629,8 +633,9 @@ async function loadMemory(offset=0){
     for(const id of ["results","skillList","lessons","stats"])$(id).replaceChildren();
     if($("mindcontents").hidden)return;
     const count=Object.values(state.counts).reduce((a,b)=>a+b,0);
-    $("stats").textContent=count+" Einträge · "+(state.encoder?state.indexed+" mit Vektor":"Nur Volltext")+
-       " · "+(state.learning?(state.lab?state.pending+" Lernaufgaben offen":"Labor nicht bereit"):"Lernen aus");
+    const tasks=state.pending+(state.pending===1?" Lernaufgabe offen":" Lernaufgaben offen");
+    $("stats").textContent=count+(count===1?" Eintrag · ":" Einträge · ")+(state.encoder?state.indexed+" mit Vektor":"Nur Volltext")+
+       " · "+(state.learning?(state.lab?tasks:"Labor nicht bereit"):"Lernen aus");
     showSkills(state.skills);
     $("workflows").hidden=!state.learning;
     if(!state.errors.length)$("lessons").append(element("small","Keine offenen Fehler vermerkt."));

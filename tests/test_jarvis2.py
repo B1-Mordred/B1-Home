@@ -145,13 +145,25 @@ class Flow(unittest.IsolatedAsyncioTestCase):
             data=await self.d.start("A",dict(goal="Vergleiche die Quellen",compare=True,format="xlsx",cap=3))
             await self.drain()
         row=self.plan.get("A",data["id"])
-        self.assertIn("1 mögliche",row["result"])
+        self.assertEqual(row["result"],"1 Merkmal verglichen. 1 möglicher Widerspruch. breite")
         self.assertEqual(len(row["refs"]),2)
         self.assertTrue(row["artifact"].endswith(".xlsx"))
         self.assertFalse(await self.plan.compare_documents("B"))
         (self.root/"A"/"doc0.txt").write_text("Geändert")
         with self.assertRaises(ValueError):
             await self.plan.compare_documents("A")
+
+    async def test_compare_counts_features_and_conflicts_independently(self):
+        self.d.shelf.notes("A","Quelle A","Breite: 10 mm\nFarbe: Blau")
+        for body,expected in (
+            ("Breite: 10 mm\nFarbe: Blau","0 mögliche Widersprüche."),
+            ("Breite: 10 mm\nFarbe: Rot","1 möglicher Widerspruch. farbe"),
+            ("Breite: 20 mm\nFarbe: Rot","2 mögliche Widersprüche. breite · farbe"),
+        ):
+            self.d.shelf.notes("A","Quelle B",body)
+            ident=self.plan.create("A","Vergleiche die Quellen",recipe=dict(compare=True))
+            await self.plan.run("A",ident)
+            self.assertEqual(self.plan.get("A",ident)["result"],"2 Merkmale verglichen. "+expected)
 
     async def test_compiled_parameterized_skill_and_gap_detection(self):
         goal='Zeile beginnt mit "ID-" und Duplikate entfernen'

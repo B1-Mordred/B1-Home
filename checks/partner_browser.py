@@ -8,13 +8,72 @@ from pathlib import Path
 import sys
 import unittest
 from unittest.mock import patch
-from playwright.async_api import async_playwright
+from playwright.async_api import async_playwright, expect
 
 sys.path[:0] = [str(Path(__file__).resolve().parents[1] / f) for f in (".", "tests", "checks")]
 import initiative_browser as baseline
 import test_integration as integration
 from test_jarvis60 import studio
-from app.partner import twin
+from app.partner import practice, twin
+
+
+async def check_pins(page):
+    """Exercise the actual work-to-voice transition and native hit testing."""
+    selector = "#pinLayer > .labPane"
+
+    async def visible(count):
+        await page.wait_for_function(
+            """count=>{
+                const layer=document.getElementById("pinLayer"), area=layer.getBoundingClientRect();
+                if(layer.hidden||!area.width||layer.children.length!==count)return false;
+                if(area.top<document.getElementById("topline").getBoundingClientRect().bottom-1)return false;
+                return Array.from(layer.children).every(card=>{
+                    const r=card.getBoundingClientRect(), bar=card.querySelector(".bar").getBoundingClientRect();
+                    const close=card.querySelector('button[aria-label="Fenster schließen"]'), b=close.getBoundingClientRect();
+                    return r.x>=area.x && r.y>=area.y && r.right<=area.right && r.bottom<=area.bottom
+                        && bar.bottom<=r.bottom && document.elementFromPoint(b.x+b.width/2,b.y+b.height/2)===close;
+                });
+            }""", arg=count)
+
+    async def pin_text(label):
+        await page.click("#work")
+        await page.wait_for_selector('#deskProject:has-text("Allgemein")')
+        await page.click('[data-panel="tools"]')
+        await page.fill("#editor", label + "\n" + "Arbeitszeile\n" * 50)
+        await page.click("#pinText")
+        await page.wait_for_selector("#main[data-view=voice]")
+
+    async def move():
+        card = page.locator(selector).last
+        x = await card.evaluate("el=>el.offsetLeft")
+        for i in (1, 2):
+            await card.locator("strong").press("ArrowLeft")
+            assert await card.evaluate("el=>el.offsetLeft") == x - i * 15
+        await card.locator("strong").press("Shift+ArrowDown")
+        await visible(1)
+
+    await page.click("#labPin")
+    await visible(1)
+    await move()
+    await page.click(selector + " button")
+    for w, h in ((1360, 865), (390, 844), (844, 390)):
+        await page.set_viewport_size(dict(width=w, height=h))
+        await pin_text("Text")
+        await visible(1)
+        await page.click(selector + " button")
+        await pin_text("Bewegen")
+        await visible(1)
+        await move()
+        await page.click(selector + " button")
+    for i in range(1, 4):
+        await pin_text("Fenster " + str(i))
+        await visible(i)
+    for w, h in ((390, 844), (844, 390), (1366, 920)):
+        await page.set_viewport_size(dict(width=w, height=h))
+        await visible(3)
+    await page.locator(selector + " button").first.click()
+    await visible(2)
+    print("Arbeitskopien · Titel, Schließen und Pfeiltasten in drei Fenstergrößen", flush=True)
 
 
 class Browser(baseline.Browser):
@@ -98,6 +157,75 @@ class Browser(baseline.Browser):
                 self.assertFalse(await page.input_value("#invProps"))
                 self.assertFalse(await page.text_content("#invShopping"))
                 self.assertFalse(errors, errors)
+            finally:
+                await browser.close()
+
+    async def test_archive_and_demonstration_counts(self):
+        async with async_playwright() as pw:
+            browser = await pw.chromium.launch(
+                headless=True, executable_path=os.getenv("CHROMIUM"),
+                args=["--disable-dev-shm-usage", "--disable-gpu", "--disable-background-networking"],
+            )
+            try:
+                page = await browser.new_page(viewport={"width": 1366, "height": 920})
+                page.set_default_timeout(7000)
+                await page.goto(str(self.site.make_url("/")))
+                await page.fill("#code", integration.secret("login"))
+                await page.click("#login button")
+                await page.click("#work")
+                await page.wait_for_selector('#deskProject:has-text("Allgemein")')
+                await page.click('[data-panel="personal"]')
+                await page.click("#archivePanel > summary")
+                status = page.locator("#archiveStatus")
+                await expect(status).to_have_text("0 Nachrichten · 0 von 0 Textabschnitten mit Vektor")
+                with patch("app.mailbox12.embed_batch", return_value=None):
+                    for n, label in enumerate((
+                        "1 Nachricht · 0 von 1 Textabschnitt mit Vektor",
+                        "2 Nachrichten · 0 von 2 Textabschnitten mit Vektor",
+                    ), 1):
+                        await page.set_input_files("#emlBatch", dict(
+                            name=f"Probe{n}.eml", mimeType="message/rfc822",
+                            buffer=f"Subject: Probe {n}\nFrom: a@example.org\n\nKurzer Text".encode(),
+                        ))
+                        await page.click("#importBatch")
+                        await page.click('#confirm button[value="yes"]')
+                        await expect(status).to_have_text(label)
+
+                await page.click("#partnerNav")
+                await page.click('#labTabs button[data-tab="labLearn"]')
+                await page.click("#labBegin")
+                recorded = page.locator("#labRecorded")
+                suffix = " · nur dieser Ablauf · maximal 5 min"
+                await expect(recorded).to_have_text("0 Schritte" + suffix)
+                await page.click("#flows details:has(#reportBody) > summary")
+                for n, label in enumerate(("1 Schritt", "2 Schritte"), 1):
+                    await page.fill("#reportName", f"Probe{n}")
+                    await page.fill("#reportBody", f"Text {n}")
+                    await page.click("#addReport")
+                    await expect(recorded).to_have_text(label + suffix)
+                    await page.click("#labFinish")
+                    await expect(page.locator("#deskMessage")).to_have_text(label + " zur Prüfung übernommen.")
+                    if n == 1:
+                        await page.click("#labBegin")
+
+                await page.click("#deskClose")
+
+                async def memory_counts(route):
+                    response = await route.fetch()
+                    state = await response.json()
+                    state.update(enabled=True, private=False, learning=True, lab=True, encoder=False,
+                                 counts={"fact": n}, pending=n, skills=[], errors=[], items=[])
+                    await route.fulfill(json=state)
+
+                await page.route("**/api/knowledge?*", memory_counts)
+                await page.click("#prefs")
+                for n, label in enumerate((
+                    "0 Einträge · Nur Volltext · 0 Lernaufgaben offen",
+                    "1 Eintrag · Nur Volltext · 1 Lernaufgabe offen",
+                    "2 Einträge · Nur Volltext · 2 Lernaufgaben offen",
+                )):
+                    await page.click("#updateMind" if n else "#knowledge")
+                    await expect(page.locator("#stats")).to_have_text(label)
             finally:
                 await browser.close()
 
@@ -241,16 +369,47 @@ class Browser(baseline.Browser):
                 await fits()
                 if os.getenv("B1_QA_SCREEN"):
                     await page.screenshot(path=os.environ["B1_QA_SCREEN"] + ".png")
-                await page.click("#labPin")
-                await page.wait_for_selector(".labPane")
-                await page.locator(".labPane strong").press("ArrowLeft")
+                await check_pins(page)
                 await page.click("#work")
                 await page.click("#partnerNav")
                 await tab("labLearn")
                 await page.click("#labBegin")
                 await page.wait_for_selector("#labRecord")
                 await page.click("#labCancel")
-                await page.click("#partnerNav")
+                await page.locator("#flows details:has(#flowJson) > summary").click()
+                editor = page.locator("#flowJson")
+                demo = [dict(mode="document", name="Probe", format="docx", body="Fassung A", pdf=False)]
+                with patch.object(practice, "samples", wraps=practice.samples) as selected:
+                    for command, draft, hint in (
+                        ("labBegin", "[", "Ungültiges JSON"),
+                        ("labBegin", "null", "Liste von Ablaufschritten"),
+                        ("labTake", "[}", "Ungültiges JSON"),
+                        ("labBegin", json.dumps(demo), "Schritte aktualisieren"),
+                    ):
+                        await editor.fill(draft)
+                        await page.click("#partnerNav")
+                        await page.click("#" + command)
+                        await page.wait_for_selector(f'#deskMessage:has-text("{hint}")')
+                        self.assertEqual(await editor.input_value(), draft)
+                        self.assertTrue(await editor.is_visible())
+                        self.assertTrue(await editor.evaluate("el=>el===document.activeElement && el.getAttribute('aria-describedby')==='deskMessage'"))
+                        self.assertTrue(await page.is_hidden("#labRecord"))
+                        self.assertEqual(await page.text_content("#labRecorded"), "")
+                    await page.click("#replaceFlow")
+                    await page.click("#partnerNav")
+                    await page.click("#labBegin")
+                    await page.wait_for_selector('#labRecorded:has-text("1 Schritt ·")')
+                    demo[0]["body"] = "Fassung B"
+                    await editor.fill(json.dumps(demo))
+                    await page.click("#labFinish")
+                    await page.wait_for_selector('#deskMessage:has-text("Schritte aktualisieren")')
+                    self.assertTrue(await page.is_visible("#labRecord"))
+                    selected.assert_not_called()
+                    await page.click("#replaceFlow")
+                    await page.click("#labFinish")
+                    await page.wait_for_selector('#labDemonstration:has-text("Fassung B")', state="attached")
+                    selected.assert_called_once_with(demo)
+                    self.assertTrue(await page.is_hidden("#labRecord"))
                 await page.click("#labSample")
                 await page.wait_for_selector(
                     '#labDemonstration:has-text("Variante A")', state="attached"

@@ -377,8 +377,11 @@ class Planner:
                         return
                     table=verification.compare(refs)
                     conflicts=[k for k,_,state in table if state=="Abweichung"]
-                    response=(f"{len(table)} Merkmale verglichen. {len(conflicts)} mögliche Widersprüche. "+
-                              " · ".join(conflicts[:20]))
+                    features="Merkmal" if len(table)==1 else "Merkmale"
+                    warnings="möglicher Widerspruch" if len(conflicts)==1 else "mögliche Widersprüche"
+                    response=f"{len(table)} {features} verglichen. {len(conflicts)} {warnings}."
+                    if conflicts:
+                        response+=" "+" · ".join(conflicts[:20])
                     steps=[dict(question=goal,needs=[],model="Vergleich",used="Merkmalsvergleich",
                                 state="Geprüft",answer=response)]
                     review="ok · Wortlaut und Fundstellen geprüft. Bedeutung und Einheiten manuell beurteilen."

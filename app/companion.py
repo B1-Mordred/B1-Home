@@ -4,7 +4,7 @@ import base64
 import json
 import secrets
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 from . import caldav, calendar12 as cal, connections, dayplan, mailbox12 as mail, personal as pe
 
 READ={"events","risks","letters","letter","commitments"}
@@ -115,10 +115,18 @@ class Companion:
         k=q["kind"]
         now=int(time.time())
         if k=="events":
-            start=pe.wall(datetime.strptime(a["start"],"%Y-%m-%d")) if a.get("start") else now
             days=pe.integer(a.get("days",30),1,92)
-            items=cal.events(pe.items(self.db,p),start,start+days*cal.DAY)
-            return dict(text=f"{len(items)} Termine · bis zu 250 angezeigt",
+            if a.get("start"):
+                day=datetime.strptime(a["start"],"%Y-%m-%d")
+                start=pe.wall(day)
+                # The exclusive boundary can lie beyond the last storable event in 2099.
+                end=int((day+timedelta(days=days)).replace(tzinfo=pe.ZONE).timestamp())
+            else:
+                # Without a date this remains a rolling interval from the current instant.
+                start,end=now,now+days*cal.DAY
+            items=cal.events(pe.items(self.db,p),start,end)
+            label="Termin" if len(items)==1 else "Termine"
+            return dict(text=f"{len(items)} {label} · bis zu 250 angezeigt",
                         events=[{key:c[key] for key in ("id","title","due","end","rev")} for c in items[:250]])
         if k=="slots":
             result=dayplan.slots(pe.items(self.db,p),now,dayplan.settings(self.db,p),a["minutes"])

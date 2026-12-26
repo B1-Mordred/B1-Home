@@ -3,6 +3,7 @@
 import asyncio
 import os
 import sys
+import time
 import unittest
 from pathlib import Path
 from zipfile import ZipFile
@@ -21,6 +22,36 @@ from app.valetudo import protocol as v
 
 class Browser(baseline.Browser):
     test_initiative = None
+
+    async def check_vacuum_actions(self, page, sim, confirm):
+        async def actions(status, allowed, reason):
+            await page.locator("#vacState").filter(has_text=status).wait_for()
+            await page.locator("#vacNotice").filter(has_text=reason).wait_for()
+            for action in ("start", "pause", "empty", "home", "locate"):
+                self.assertEqual(await page.is_enabled(f'[data-vac="{action}"]'), action in allowed)
+            for button in ("#vacSim", "#vacClean"):
+                self.assertEqual(await page.is_enabled(button), "start" in allowed)
+            self.assertTrue(await page.is_enabled("#vacStop"))
+
+        docked = {"start", "empty", "home", "locate"}
+        await actions("An der Station", docked, "Pause ist nur")
+        await page.click('[data-vac="start"]')
+        await page.wait_for_selector("#confirm[open]")
+        sim.feed.ingest(v.STATUS, b"cleaning")
+        await confirm("Reinigung starten")
+        await page.locator("#deskMessage").filter(has_text="kein neuer Start").wait_for()
+        await actions("Reinigung läuft", {"pause", "home", "locate"}, "Absaugen ist nur")
+        sim.feed.ingest(v.STATUS, b"paused")
+        await actions("Pausiert", {"start", "home", "locate"}, "Pause ist nur")
+        await page.select_option("#vacMode", "vacuum")
+        self.assertTrue(await page.is_disabled("#vacClean"))
+        self.assertTrue(await page.is_enabled('[data-vac="start"]'))
+        await page.select_option("#vacMode", "")
+        sim.feed.values["state"] = (time.monotonic() - v.FRESH - 1, "docked", 1)
+        await actions("Keine aktuelle Verbindung", set(), "Kein aktueller Gerätestatus")
+        sim.feed.ingest(v.STATUS, b"docked")
+        await actions("An der Station", docked, "Pause ist nur")
+        self.assertFalse(sim.sent)
 
     async def test_vacuum(self):
         desk = self.front.desk
@@ -74,6 +105,7 @@ class Browser(baseline.Browser):
                     await page.click("#vacPair")
                     await confirm("Roboter binden")
                     await page.wait_for_selector('#vacVitals:has-text("90 %")')
+                    await self.check_vacuum_actions(page, sim, confirm)
                     await page.click("#vacMapping summary")
                     await page.click("#vacLink")
                     await confirm("Raum zuordnen")

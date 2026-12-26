@@ -58,6 +58,14 @@ Bei Bedarf `b1-home-voice:1` und `b1-home-cameras:4` in denselben Export aufnehm
 
 Für eigene Vorführungen **Vorführung starten** wählen. Im Bereich **Abläufe** die Schritte zusammenstellen, umordnen und gezielt abschließen. Alternativ einen vorhandenen Ablauf übernehmen. Das Lernstudio wertet nur die ausgewählten Schritte aus. Tastatureingaben außerhalb der Vorführung, Passwörter, Kamerabilder und der allgemeine Desktop werden nicht aufgezeichnet.
 
+Bei einer manuellen JSON-Änderung zuerst **Schritte aktualisieren** wählen. Bei fehlerhafter Eingabe öffnet B1 den Editor mit deinem Entwurf. Die fünf Minuten für die Vorführung beginnen erst nach erfolgreichem Start. Korrigiere den Text, aktualisiere die Schritte und wähle erneut **Vorführung starten** oder **Ablauf übernehmen**. Auch vor **Vorführung abschließen** müssen alle Änderungen übernommen sein. Mit **Verwerfen** beendest du die Vorführung.
+
+## Arbeitskopien im Blick behalten
+
+Unter **Projekte → Werkzeuge** einen Text eintragen und **Text anheften** wählen. In der **Werkstatt** übernimmt **Ansicht anheften** die aktuelle Ansicht. JARVIS wechselt in den Sprachmodus und zeigt die Kopie zwischen Kopfzeile und unterer Navigation. Lange Inhalte kannst du im Fenster scrollen.
+
+Ziehe die Titelleiste oder wähle sie mit der Tabulatortaste. Die Pfeiltasten bewegen das Fenster in Schritten von 15 Pixeln bis zum Rand. Mit Umschalt- und Pfeiltaste änderst du die Größe. Beim Öffnen weiterer Kopien und nach einer Drehung ordnet JARVIS die Titel gestaffelt an. Mit **×** schließt du ein Fenster, über **JARVIS → Fenster schließen** alle Kopien. Beim sechsten Fenster entfällt die älteste Kopie. Sichere wichtige Texte vorher im Projekt.
+
 ## Phasen 17.1 bis 17.10
 
 | Phase | Bedienung und Grenzen |

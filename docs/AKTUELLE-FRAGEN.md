@@ -10,6 +10,9 @@ Im **Automatik-Kurzchat** gilt die unter **Projektwissen** gewählte Recherche b
 
 ## Wenn die lokale Antwort fehlt
 
+Eine ausdrückliche Ablehnung wegen Sicherheitsregeln oder Datenschutz bleibt
+lokal. Auch bei einer aktivierten Nachsuche wird sie als Ablehnung behandelt.
+
 Bei „Wie genau funktioniert ein Teleskop?“ oder „Wie lässt sich Tau auf Teleskoplinsen vermeiden?“ versucht JARVIS zunächst eine lokale Antwort. Bei einer ausdrücklichen Wissenslücke wie „Ich kenne die Antwort nicht“ kann die jeweils freigegebene Automatik die aktuelle, eigenständige Sachfrage nachschlagen. Ein Zitat dieses Satzes löst allein keine Suche aus. Die Prüfung erkennt Sprachmuster und kann die Richtigkeit einer Antwort nicht garantieren.
 
 „Was ist das?“ enthält kein eigenständiges Thema. Nenne in einem neuen vollständigen Satz nur den öffentlichen Gegenstand. Vermeide persönliche Angaben. Der Suchanbieter erhält den Suchbegriff und die öffentliche IP-Adresse. Das System übernimmt weder frühere Gesprächsbeiträge noch Modellantworten als Suchtext. Für vertrauliche Aufgaben die automatische Recherche ausgeschaltet lassen.

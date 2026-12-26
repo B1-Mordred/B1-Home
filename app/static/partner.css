@@ -14,6 +14,14 @@
 #dockTools{display:grid;gap:6px;padding:12px;max-height:49dvh;overflow:auto}
 #dockState{font-size:13px;color:var(--pulse);text-align:center}
 #pinLayer{position:fixed;inset:0;pointer-events:none;z-index:8}
+#main #pinLayer{top:var(--top)}
+#pinLayer .labPane{
+  width:min(380px,100% - 36px);max-width:calc(100% - 4px);min-width:min(230px,100% - 4px);
+  max-height:var(--pane-limit,calc(100% - 4px));min-height:min(110px,var(--pane-limit,100% - 4px));
+}
+#pinLayer .labPane .bar{flex:none}
+#pinLayer .labPane .bar button{flex:none}
+#pinLayer .labPane>div+div{min-height:0}
 .labPane{pointer-events:auto;position:absolute;display:flex;flex-direction:column;resize:both;overflow:hidden;min-width:min(230px,94vw);width:min(380px,92vw);max-width:96vw;height:290px;max-height:calc(100dvh - 70px);min-height:110px}
 .labPane .bar{background:#163045;border-radius:15px 15px 0 0;padding:6px 10px}
 .labPane strong{cursor:move;touch-action:none;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;user-select:none;color:var(--a);font-size:13px;padding:7px}

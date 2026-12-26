@@ -9,7 +9,7 @@ Nach der [lokalen Anmeldung ohne Code](SPRACHDIALOG.md) startet JARVIS im Sprach
 | Sprechen | Auf das Mikrofon tippen, sprechen und erneut tippen. „Ich höre zu“ und die Welle zeigen die Aufnahme. Der Pegel stammt aus der laufenden Aufnahme. |
 | Zuhören per Aktivierungswort | In **Einstellungen → Audio** das gewünschte Mikrofon auswählen. Bei aktiver Stimmprüfung sind Aktivierungswort und Vorlesen voreingestellt und getrennt abschaltbar. |
 | Sprachstil und Stimme | **Einstellungen → Stimme & Persönlichkeit** öffnen. Profil wählen oder kopieren, Soul und Sprechweise anpassen, mit **Hörprobe** prüfen und **Übernehmen** wählen. [Aktivierungstext und weitere Stimmen](SPRACHDIALOG.md#stimme-und-persönlichkeit) |
-| Tippen | **Tastatur** wählen oder im Sprachmodus direkt losschreiben. Eingabe sendet, Umschalt + Eingabe erzeugt eine neue Zeile. |
+| Tippen | **Tastatur** wählen oder im Sprachmodus direkt losschreiben. Auf schmalen Bildschirmen im Verlauf scrollen, unten die Nachricht eingeben und **Senden** antippen. Eingabe sendet, Umschalt + Eingabe erzeugt eine neue Zeile. |
 | Antwort lesen | Den Antwortauszug oder **Gespräche** wählen. Dort steht die vollständige Antwort. |
 | Arbeiten | **Projekte**, **Mein Tag** oder **Räume** wählen. Die Werkzeugleiste im Projekt lässt sich seitlich verschieben. Räume erfordern den eingerichteten Kameradienst. |
 | Zurück | Der kleine Lichtring und **JARVIS → Sprachmodus** führen direkt zurück. Escape schließt zuerst das offene Menü, den Dialog oder den Arbeitsbereich. Im reinen Sprachmodus verwirft Escape eine laufende manuelle Aufnahme. |

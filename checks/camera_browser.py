@@ -20,6 +20,132 @@ class Browser(fixture.RoomRig, unittest.IsolatedAsyncioTestCase):
         await super().asyncSetUp()
         os.environ.update(env)
 
+    async def test_event_limits_before_camera_access(self):
+        from app import authority
+        from app.cameras import policy
+
+        self.front.desk.set_policy("Allgemein", 4, dict.fromkeys(authority.TOOLS, 4))
+        accepted = []
+        grant = policy.grant
+
+        def verify_only(desk, scope, device, args):
+            checked = grant(desk, scope, device, args)
+            accepted.append((*checked.quiet, checked.maximum, checked.linger))
+            raise ValueError("Teststopp nach der Prüfung und vor der Ticketausgabe")
+
+        self.startpatch(patch.object(policy, "grant", verify_only))
+        fields = ["#quietStart", "#quietEnd", "#sceneMaximum", "#sceneLinger"]
+        defaults = (22, 7, 2, 10)
+        custom = (21, 6, 4, 12)
+        async with async_playwright() as pw:
+            browser = await pw.chromium.launch(
+                headless=True,
+                executable_path=os.getenv("CHROMIUM"),
+                args=["--disable-dev-shm-usage", "--disable-gpu", "--disable-background-networking"],
+            )
+            try:
+                page = await browser.new_page(viewport={"width": 1280, "height": 920})
+                page.set_default_timeout(7000)
+                errors, tickets = [], []
+                page.on("pageerror", lambda e: errors.append(str(e)))
+
+                def action(req, name):
+                    return req.url.endswith("/api/rooms") and req.method == "POST" and req.post_data_json["action"] == name
+
+                page.on("request", lambda r: tickets.append(r.post_data_json) if action(r, "ticket") else None)
+
+                async def check_defaults():
+                    self.assertEqual([await page.input_value(f) for f in fields], list(map(str, defaults)))
+                    self.assertEqual(await page.locator("#sceneSettings [aria-invalid]").count(), 0)
+
+                async def open_events():
+                    await page.click("#roomNav")
+                    await page.fill("#roomCode", secret("login"))
+                    await page.click("#roomUnlock")
+                    await page.select_option("#roomCap", "4")
+                    for flag in ("detect", "presence", "events"):
+                        await page.check("#room_" + flag)
+                    await check_defaults()
+
+                async def leave(button):
+                    async with page.expect_response(lambda r: action(r.request, "end")):
+                        await page.click(button)
+
+                async def fill(values):
+                    for field, value in zip(fields, values):
+                        await page.fill(field, str(value))
+
+                async def verify(values):
+                    start, end, maximum, linger = values
+                    await page.click("#roomOpen")
+                    await page.wait_for_selector("#confirm[open]")
+                    self.assertIn(
+                        f"Ruhezeit {start}–{end} Uhr · über {maximum} Personen · ab {linger} Minuten",
+                        await page.text_content("#preview"),
+                    )
+                    async with page.expect_response(lambda r: action(r.request, "ticket")) as response:
+                        await page.click('#confirm button[value="yes"]')
+                    self.assertEqual((await response.value).status, 403)  # deliberate stop in verify_only
+                    self.assertEqual(accepted[-1], values)
+                    self.assertEqual(tickets[-1]["quiet"], [start, end])
+                    self.assertEqual((tickets[-1]["maximum"], tickets[-1]["linger"]), (maximum, linger))
+                    self.assertFalse(self.rooms.live or self.rooms.tickets)
+
+                await page.goto(str(self.site.make_url("/")))
+                await page.fill("#code", secret("login"))
+                await page.click("#login button")
+                await page.click("#work")
+                await open_events()
+                await fill(custom)
+                await leave("#deskClose")
+                await page.click("#work")
+                await open_events()
+                await fill(("", "", "", ""))
+                for field, default, low, high in zip(fields, defaults, (0, 0, 1, 1), (23, 23, 10, 60)):
+                    for invalid in ("", str(low - 1), str(high + 1), "1.5"):
+                        await page.fill(field, invalid)
+                        await page.click("#roomOpen")
+                        self.assertFalse(await page.is_visible("#confirm"))
+                        self.assertTrue(await page.locator(field).evaluate("e => e === document.activeElement"))
+                        self.assertEqual(await page.get_attribute(field, "aria-invalid"), "true")
+                        self.assertIn(f"von {low} bis {high}", await page.text_content("#sceneLimitError"))
+                    await page.fill(field, str(default))
+                await page.fill("#sceneLinger", "")
+                await page.uncheck("#room_events")
+                await page.click("#roomOpen")
+                await page.wait_for_selector("#confirm[open]")
+                self.assertNotIn("Ruhezeit", await page.text_content("#preview"))
+                await page.click('#confirm button[value="no"]')
+                self.assertFalse(tickets)
+                await page.check("#room_events")
+                await page.fill("#sceneLinger", "10")
+                await verify(defaults)
+                for values in ((0, 23, 1, 60), (23, 0, 10, 1), (0, 0, 2, 10), custom):
+                    await fill(values)
+                    await verify(values)
+                self.assertEqual(len(accepted), 5)
+                await leave('#deskNav [data-panel="sources"]')
+                await open_events()
+                await fill(custom)
+                await leave("#deskClose")
+                await page.click("#prefs")
+                await page.click("#knowledge")
+                await page.wait_for_function("()=>document.querySelector('#scope').value==='Allgemein'")
+                await page.fill("#scope", "Zweitprojekt")
+                async with page.expect_response(lambda r: "/api/knowledge?" in r.url):
+                    await page.click("#settings button")
+                await page.click("#library form[method=dialog] button")
+                await page.click("#work")
+                await page.wait_for_selector('#deskProject:has-text("Zweitprojekt")')
+                await page.click("#roomNav")
+                await page.wait_for_selector('#roomStatus:has-text("keine Kamera")')
+                await check_defaults()
+                self.assertFalse(await page.is_visible("#roomSelect"))
+                self.assertFalse(self.rooms.live or self.rooms.tickets or self.rooms.arms)
+                self.assertFalse(errors, errors)
+            finally:
+                await browser.close()
+
     async def test_situations(self):
         async with async_playwright() as pw:
             browser = await pw.chromium.launch(

@@ -1,0 +1,63 @@
+"""Verify the manual draft against a disposable project and the real preview."""
+import json
+import tempfile
+from unittest.mock import patch
+
+
+async def check_flow_draft(page, front):
+    editor = page.locator("#flowJson")
+    await page.locator("#flows details:has(#flowJson) > summary").click()
+    await page.locator("#flows details:has(#addReport) > summary").click()
+    rows = json.loads(await editor.input_value())
+    rows[0].update(folder="Ordner", target="MeinManuellesZiel")
+    draft = json.dumps(rows)
+    await page.check("#flowAuto")
+    await editor.fill(draft)
+    assert not await page.is_checked("#flowAuto")
+    await page.click("#executeFlow")
+    await page.wait_for_selector('#deskMessage:has-text("zuerst aktualisieren")')
+    await page.click("#addReport")
+    await page.wait_for_selector('#deskMessage:has-text("eigenen Berichtstext")')
+    assert await editor.input_value() == draft
+    await page.fill("#reportBody", "Text zur Sortierung")
+    await page.click("#addReport")
+    rows = json.loads(await editor.input_value())
+    assert len(rows) == 2 and rows[0]["target"] == "MeinManuellesZiel"
+    assert rows[1]["body"] == "Text zur Sortierung"
+    with tempfile.TemporaryDirectory() as folder, patch.object(front.desk.files, "root", folder):
+        front.desk.files.write("Allgemein", "Ordner/Probe.md", "Synthetische Probe", None)
+        await page.click("#executeFlow")
+        await page.wait_for_selector('#preview:has-text("MeinManuellesZiel/Texte/Probe.md")')
+        await page.click('#confirm button[value="no"]')
+        await page.wait_for_selector('#flowOutput:has-text("Verworfen")')
+        assert list(front.desk.files.files("Allgemein")) == ["Ordner/Probe.md"]
+
+    await page.fill("#reportBody", "")
+    await page.fill("#reportName", "Folgebericht")
+    await page.click("#addReport")
+    assert json.loads(await editor.input_value())[-1]["body"] == "{{bericht}}"
+    await page.locator("#flowRows").get_by_text("Entfernen", exact=True).last.click()
+    await page.fill("#flowGoal", "Sortiere nach Monaten")
+    rows[0]["target"] = "AnderesZiel"
+    shift = page.locator("#flowRows").get_by_text("Nach unten", exact=True)
+    remove = page.locator("#flowRows").get_by_text("Entfernen", exact=True).first
+    for text, hint in ((json.dumps(rows), "zuerst aktualisieren"), ('[\n  {"mode": ]', "Zeile 2")):
+        await editor.fill(text)
+        for control in (shift, remove, page.locator("#clearFlow"), page.locator("#proposeFlow")):
+            await control.click()
+            await page.wait_for_selector(f'#deskMessage:has-text("{hint}")')
+            assert await editor.input_value() == text
+    await page.click("#addReport")
+    assert await editor.input_value() == text
+    await page.click("#discardFlowEdit")
+    assert json.loads(await editor.input_value())[0]["target"] == "MeinManuellesZiel"
+    await editor.fill(json.dumps(rows))
+    await page.click("#replaceFlow")
+    await shift.click()
+    assert json.loads(await editor.input_value())[1]["target"] == "AnderesZiel"
+    await remove.click()
+    assert json.loads(await editor.input_value()) == [rows[0]]
+    await page.click("#proposeFlow")
+    await page.wait_for_selector('#flowRows:has-text("Ablage")')
+    assert json.loads(await editor.input_value())[0]["by"] == "month"
+    print("Ablaufentwurf · JSON, Sortierung, Bericht und Vorschau OK", flush=True)

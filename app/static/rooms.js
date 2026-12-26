@@ -16,11 +16,39 @@ window.roomsUI=({panel,levels,options,val,confirmAction,project})=>{
   const post=async(action,args={})=>(await api("rooms",{action,project:project(),...args})).json();
   const valid=mark=>mark===stamp&&panel.open&&visible&&!document.hidden;
   const scene=window.sceneUI(post,valid,options,val,confirmAction);
+  const eventFields=["quietStart","quietEnd","sceneMaximum","sceneLinger"].map(id=>$(id));
+  const eventError=element("small");
+  eventError.id="sceneLimitError";eventError.setAttribute("role","alert");
+  function clearEventError(){
+    const field=eventError.previousElementSibling;
+    if(field){field.removeAttribute("aria-invalid");field.removeAttribute("aria-describedby");}
+    eventError.remove();
+  }
+  for(const field of eventFields)field.oninput=()=>{
+    if(field.hasAttribute("aria-invalid"))clearEventError();
+  };
+  function resetEvents(){
+    clearEventError();
+    for(const field of eventFields)field.value=field.defaultValue;
+  }
+  function eventSettings(){
+    clearEventError();
+    for(const field of eventFields){
+      if(Number.isInteger(field.valueAsNumber)&&field.validity.valid)continue;
+      eventError.textContent="Bitte eine ganze Zahl von "+field.min+" bis "+field.max+" eingeben.";
+      field.after(eventError);
+      field.setAttribute("aria-invalid","true");field.setAttribute("aria-describedby",eventError.id);
+      field.focus({preventScroll:true});field.scrollIntoView({block:"center"});
+      return null;
+    }
+    const [start,end,maximum,linger]=eventFields.map(field=>field.valueAsNumber);
+    return {quiet:[start,end],maximum,linger};
+  }
   function reset(global=false){
     stamp++;
     const open=visible;
     visible=false;clearTimeout(timer);
-    scene.reset();
+    scene.reset();resetEvents();
     for(const card of cards.values())card.stop();
     cards.clear();checks.clear();
     $("roomCards").replaceChildren();$("roomFlags").replaceChildren();
@@ -53,9 +81,11 @@ window.roomsUI=({panel,levels,options,val,confirmAction,project})=>{
     }
     $("roomTarget").disabled=!checks.get("detect").checked;
     set("sceneSettings",checks.get("events").checked);
+    if(!checks.get("events").checked)clearEventError();
     $("roomOpen").disabled=!(checks.get("video").checked||checks.get("listen").checked||checks.get("talk").checked);
   }
   function select(){
+    resetEvents();
     for(const [key,input] of checks)input.checked=key==="video";
     rights();
   }
@@ -120,8 +150,9 @@ window.roomsUI=({panel,levels,options,val,confirmAction,project})=>{
     const id=val("roomDevice"),flags=[...checks].filter(([k,c])=>c.checked&&(!c.disabled||k==="identify")).map(([k])=>k);
     const target=val("roomTarget"),cap=Number(val("roomCap"));
     const room=inventory.devices.find(d=>d.id===id).room;
-    const settings={quiet:[$("quietStart").valueAsNumber,$("quietEnd").valueAsNumber],maximum:$("sceneMaximum").valueAsNumber,linger:$("sceneLinger").valueAsNumber};
     if(cards.has(id))throw new Error("Diese Kamera ist bereits geöffnet.");
+    const settings=flags.includes("events")?eventSettings():{};
+    if(!settings)return;
     const details=room+" · "+id+"\n"+flags.map(k=>labels[k]).join(", ")+
         (flags.includes("detect")?"\nZiel für Ereignisse und Nachführung · "+target:"")+
         (flags.includes("events")?"\nRuhezeit "+settings.quiet.join("–")+" Uhr · über "+settings.maximum+" Personen · ab "+settings.linger+" Minuten":"")+
@@ -132,7 +163,7 @@ window.roomsUI=({panel,levels,options,val,confirmAction,project})=>{
     const audio=flags.some(k=>k==="listen"||k==="talk")?new AudioContext():null;
     try{
       if(audio)await audio.resume();
-      const {ticket}=await post("ticket",{id,flags,target,cap,...(flags.includes("events")?settings:{})});
+      const {ticket}=await post("ticket",{id,flags,target,cap,...settings});
       if(!valid(mark)){audio?.close();return;}
       card(id,room,flags,ticket,audio,mark,cap,target);
     }catch(e){audio?.close();throw e;}

@@ -202,7 +202,11 @@ window.lifeUI=({panel,sendAction,confirmAction,action,bind,options,block,val,sho
     for(const line of res.reasons)card.append(element("p",line));
     return "Abgleich abgeschlossen.";
   });
-  for(const [id,dest] of Object.entries({World:"world",Nodes:"nodes",Power:"power",Setup:"nodes"}))el(id).onclick=()=>show(dest);
+  for(const [id,dest] of Object.entries({World:"world",Nodes:"nodes",Setup:"nodes"}))el(id).onclick=()=>show(dest);
+  el("Power").onclick=()=>{
+    show("control");
+    $("projectLevel").focus({preventScroll:true});
+  };
   for(const [id,dest] of [["Pair","worldTerminals"],["Control","worldControl"]])el(id).onclick=()=>{
     show("world");$(dest).open=true;$(dest).querySelector("summary").focus();
   };

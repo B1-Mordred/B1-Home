@@ -38,6 +38,8 @@ Die lokale Oberfläche bleibt auf [B1](http://127.0.0.1:8787). Den Anmeldecode z
 4. Über **Arbeitsplatz aktivieren** eine befristete Ansicht für 2 bis 180 Minuten bestätigen. Ein Auftragsschritt wird erst über die gesonderte Bestätigung des Kontrollzentrums erledigt. Eine Übergabe mit überholtem Schritt verfällt.
 5. Unter **Objekte, Entscheidungen und Fortschritt** eine Entscheidung oder den nächsten Arbeitsschritt festhalten. **Fortschritt sichern und beenden** schreibt den bestätigten Eintrag und beendet die Anzeige, Übergaben und Zielregelung im Projekt. Beim nächsten Einstieg steht der Eintrag wieder zur Verfügung.
 
+Der Arbeitsplatz zeigt neben dem Regelungsstatus die Uhrzeit der letzten Rückmeldung. Läuft gerade eine Abfrage, genügt ein Klick auf **Vorschau**. Die Vorschau folgt anschließend, weitere Statusabfragen pausieren während der Bedienung. Bei einem Ausfall bleibt der letzte Stand mit einem Warnhinweis sichtbar, bis wieder eine Rückmeldung vorliegt. Eine unbestätigte Änderung erst nach Prüfung des aktuellen Zustands erneut anfordern. **Arbeitsplatz stoppen** und **Regelung beenden** warten nicht auf den Statusabruf.
+
 ## Phasen 19.1 bis 19.10
 
 | Phase | Funktion und Prüfmöglichkeit |
@@ -68,6 +70,10 @@ Unter **Projekte → Autonomie** gilt die niedrigste Grenze aus `B1_AUTONOMY_MAX
 Vorschauen sind einmalig und 90 Sekunden gültig. Vor einer Änderung prüft B1 Sitzung, Zustand, Berechtigung und lokalen Anmeldecode nochmals. Projektwechsel, Privatmodus, Rechteänderung, Abmeldung und Notstopp widerrufen laufende Freigaben. Der globale **Notstopp** bleibt über Neustarts aktiv. **Arbeitsplatz stoppen** beendet den Projektkontext einschließlich Regelung und Terminals. **Regelung beenden** beschränkt sich auf die Schaltfreigabe. Bei einem Gerätestopp endet die ganze betroffene Gruppe. Bereits ausgelieferte Daten oder physische Änderungen lassen sich nicht durch Trennen zurückholen.
 
 ### Licht und Lüfter
+
+Unter **Projekte → Arbeitsplatz** zuerst bei **Ort** einen Raum wählen und **Licht und Lüfter regeln** öffnen. **Ziel** bietet **Licht · Lux** (Vorgabe 450–550 lx) und **Lüfter · °C** (23–25 °C) an. Bei **Messung** den Lux- beziehungsweise Temperaturfühler und bei **Bewegung** den Bewegungsmelder wählen. Ein bis vier passende Ausgänge markieren. Nach einem Wechsel des Ziels oder Raums die Ausgänge erneut wählen. Beim Schließen von **Projekte** oder beim Projektwechsel wird die Auswahl verworfen.
+
+Fehlt eine Auswahl, zeigt B1 unter den Schaltflächen, was noch benötigt wird. Über **Geräte prüfen** die Bereitschaft im gewählten Raum kontrollieren, anschließend den Arbeitsplatz erneut öffnen. **Simulieren** zeigt Messwert und ersten Sollwert ohne Gerätebefehl. **Regelung freigeben** und **Bei Bedarf einmal starten · 30 min** öffnen zunächst eine Vorschau. Wer sie verwirft, startet keine Regelung.
 
 Für den Regelbetrieb benötigen Arbeitsplatz, Gedächtnis, Zielregelung, Regeln, Smart Home, Geräte und jedes beteiligte Gerät mindestens Stufe 3. Für die Zusatzoptionen gilt jeweils Stufe 4. Automatik muss aktiviert sein. Die Geräte müssen fehlerfrei, ausgeschaltet und ohne konkurrierende Regel bereitstehen. Alle Geber und Ausgänge gehören in denselben Raum. Wenn im Grundriss ein Kamerasignal verlangt wird, muss es frisch und widerspruchsfrei sein.
 

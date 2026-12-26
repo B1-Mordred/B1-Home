@@ -294,7 +294,9 @@ class Front:
         if session["busy"]:
             return fail(409, "Eine Antwort ist bereits unterwegs.")
         session["busy"] = True
-        grant = (session.get("autoResearch") if self.desk and data.get("source","typed") == "typed"
+        # A browser with pending or unconfirmed changes can only restrict this turn.
+        automatic = data.get("skipAutoSearch", False) is False
+        grant = (session.get("autoResearch") if automatic and self.desk and data.get("source","typed") == "typed"
                  and mode == "fast" and data.get("mode", "auto") == "auto" and prompt == text
                  and req[SID] != "device" and not diagnostic and not self.remote and not session["private"] else None)
         try:
@@ -476,11 +478,11 @@ class Front:
                 if not self.desk or req[SID]=="device":
                     return fail(403,"Projektfunktion gesperrt.")
                 return await self.desk.command(req,session,match,source)
-            if (self.desk and mode=="fast" and data.get("mode","auto")=="auto" and prompt==text
+            if (automatic and self.desk and mode=="fast" and data.get("mode","auto")=="auto" and prompt==text
                     and req[SID]!="device" and not session["private"] and session.get("autoDocs")
                     and (source=="typed" or source=="voice" and session["voiceMemory"])
                     and memory.safe(text,900) and self.desk.shelf.relevant(session["project"],text)):
-                return await self.desk.answer(req,session["project"],text)
+                return await self.desk.answer(req,session["project"],text,automatic=session)
             enabled=self.mind.begin(session,req[SID]=="device",source,text)
             recalled,skill=await self.mind.prepare(session,text) if enabled else ([],None)
             start=time.monotonic()
@@ -550,7 +552,9 @@ class Front:
             if not term:
                 await send(out, {"text":"Lokal fehlt mir die Antwort. Für eine öffentliche Suche brauche ich ein eigenständiges Thema ohne persönliche Details."})
             else:
-                answer, report = await websearch.answer(self, term, check, automatic=True)
+                answer, report = await self.desk.automatic_lookup(
+                    session, "autoResearch", websearch.answer(self, term, check, automatic=True)
+                )
                 check()
                 if not report:
                     answer = "Lokal fehlt mir die Antwort. " + answer

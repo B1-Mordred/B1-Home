@@ -122,6 +122,23 @@ class Browser(baseline.Browser):
                 await owner.click("#login button")
                 await owner.click("#work")
                 await owner.click("#lifeNav")
+                before = desk.policy.view(p), desk.policy.stopped
+                for keyboard in (False, True):
+                    link = owner.locator("#lifePower")
+                    await link.wait_for()
+                    if keyboard:
+                        await link.press("Enter")
+                    else:
+                        await link.click()
+                    await owner.wait_for_selector('#desk[data-section="control"] #projectLevel:focus')
+                    assert await owner.inner_text("#deskTitle") == "Autonomie"
+                    assert await owner.is_visible('#deskNav [data-panel="control"][aria-current="true"]')
+                    assert await owner.input_value("#projectLevel") == str(before[0]["level"])
+                    assert await owner.locator("#caps select:visible").count() == len(authority.TOOLS)
+                    assert await owner.is_visible("#panic") and await owner.is_visible("#allStop")
+                    assert not await owner.is_visible("#power") and not await owner.is_visible("#confirm")
+                    assert (desk.policy.view(p), desk.policy.stopped) == before
+                    await owner.click("#lifeNav")
                 await owner.click("#lifeNew > summary")
                 await owner.fill("#lifeGoal", "Montierung")
                 await owner.fill("#lifeSteps", "Ring prüfen\nHalter montieren")

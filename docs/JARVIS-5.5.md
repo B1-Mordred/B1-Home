@@ -44,6 +44,12 @@ Für neu gebaute Sprach- oder Kameraerweiterungen zusätzlich die lokal gebauten
 5. Mit **Freigabe prüfen** den Auftrag am Gerät bestätigen. Auf Stufe 2 folgt die getrennte Vorschau über **Ablage prüfen**. Nach Bestätigung findest du einen Textbericht und eine Excel-Datei unter `Ergebnisse/` im Projektordner.
 6. Unter **Berichte, Rücknahme und Protokoll** die beiden Ausgaben gemeinsam zurücknehmen. Beide Eingabedateien bleiben erhalten.
 
+### Technische Maße als Projektwissen belegen
+
+Unter **Kontrollzentrum → Projektwissen und Entscheidungen** die Einordnung **Bestätigt** und eine aktuelle Quelle auswählen. Den Wortlaut der Aussage aus der Datei übernehmen, etwa `Durchmesser 52 mm`. Auch eine zweite Maßzeile wie `Brennweite 150 mm` darf im selben Abschnitt stehen. Mit **Angabe prüfen** die Vorschau öffnen, Dateiname und Fundstelle abgleichen und anschließend bestätigen. Bei ausgelassenen Leerzeilen kann die Fundstelle einen Zeilenbereich nennen.
+
+Die Prüfung erkennt einfache Maßzeilen mit Bezeichnung, Zahl und Einheit. Bei einer Datenschutzwarnung den gesamten Abschnitt einschließlich benachbarter Zeilen auf geschützte Inhalte oder eingebettete Anweisungen prüfen. Die Warnung zeigt den gesperrten Text nicht an. Nach einer Dateikorrektur die Aktualisierung des Index abwarten und die Vorschau neu öffnen.
+
 ## Autonomiestufen
 
 Es gilt jeweils die niedrigste Grenze aus `B1_AUTONOMY_MAX`, Projekt, benötigten Werkzeugen und Auftrag. Für Sprache und Räume gelten zusätzlich die Grenzen der Rolle, des Stimmprofils und der laufenden Gerätefreigabe. Ein höherer Auftrag wird bei unzureichenden Rechten abgelehnt. Texte, Modelle und gelernte Vorlagen können keine Berechtigungen erteilen.

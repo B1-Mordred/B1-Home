@@ -44,8 +44,18 @@ PRIVATE = re.compile(
     r"|(?:straße|strasse|weg|platz)\b|[\d]{5}|[_@]")
 
 
+_REFUSAL = re.compile(
+    r"(?i)\b(?:sicherheitsgr[üu]nd\w*|sicherheitsrichtlinie\w*|datenschutz\w*|"
+    r"privatsph[äa]re|vertraulich\w*|schutz personenbezogener daten|"
+    r"(?:ich|wir) (?:darf|dürfen) (?:\w+ ){0,8}(?:nicht|kein\w*)|"
+    r"(?:darf|dürfen) (?:ich|wir) (?:\w+ ){0,8}(?:nicht|kein\w*))\b")
+
+
 def _gap(reply):
     """Only unquoted admissions of a gap, without another substantive answer."""
+    # A safety or privacy refusal is not permission to try a different provider.
+    if _REFUSAL.search(reply):
+        return ""
     reason = ""
     for sentence in re.split(r"[.!?\n]+", QUOTED.sub(" ", reply)):
         if re.search(r"\bnicht nur\b", sentence, re.I):

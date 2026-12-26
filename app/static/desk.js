@@ -11,7 +11,31 @@
     return card;
   };
   const time=t=>new Date(t*1000).toLocaleString("de-DE");
-  const info=(s,error=false)=>{msg.textContent=s;msg.setAttribute("role",error?"alert":"status");};
+  let clearHint=()=>{},sectionVersion=0;
+  function info(s,error=false,control=null){
+    clearHint();
+    clearHint=()=>{};
+    if(msg.parentElement!==panel)$("deskNav").after(msg);
+    msg.setAttribute("role",error?"alert":"status");
+    msg.textContent=s;
+    if(!error||!panel.open)return;
+    if(control&&panel.contains(control)&&control.getClientRects().length){
+      // Keep the live region in the normal flow. Do not cover the field or the sticky navigation.
+      const anchor=control.closest(".row,.capgrid,label")||control;
+      (anchor.closest(".row,.capgrid")||anchor).before(msg);
+      const description=control.getAttribute("aria-describedby");
+      control.setAttribute("aria-describedby",[description,msg.id].filter(Boolean).join(" "));
+      clearHint=()=>{
+        if(description===null)control.removeAttribute("aria-describedby");
+        else control.setAttribute("aria-describedby",description);
+      };
+      control.focus({preventScroll:true});
+    }else{
+      msg.tabIndex=-1;
+      msg.focus({preventScroll:true});
+    }
+    msg.scrollIntoView({block:"start"});
+  }
   const empty=(...ids)=>ids.forEach(id=>$(id).replaceChildren());
   const textBox=(title,body)=>{
     const node=element("details");
@@ -30,6 +54,7 @@
   const sections=[...$("deskNav").querySelectorAll("button")];
   const show=id=>{
     if(!panel.open)return;
+    if(panel.dataset.section!==id){sectionVersion++;info("");}
     if(panel.dataset.section==="dimensions"&&id!=="dimensions")measures.clear();
     if(panel.dataset.section==="inventory"&&id!=="inventory")inventory.reset();
     if(panel.dataset.section==="life"&&id!=="life")life.reset();
@@ -59,12 +84,18 @@
   };
   sections.forEach(b=>b.onclick=()=>show(b.dataset.panel));
   function reset(){
+    info("");
     inventory.reset();life.reset();world.reset();measures.clear();vacuum.reset();nodes.reset();partner.reset();board.reset();initiative.reset();
     rooms.reset();
     eyes.reset();
     extra.reset();
     epoch++;ctrl?.abort();ctrl=null;state=null;original=null;job=null;
     for(const i of panel.querySelectorAll("input,textarea"))if(i.type==="checkbox")i.checked=false;else i.value="";
+    for(const option of searches){
+      $(option.id).disabled=true;
+      $(option.id+"Status").textContent="";
+      $(option.id+"Retry").hidden=true;
+    }
     for(const i of panel.querySelectorAll("details"))i.open=false;
     for(const i of panel.querySelectorAll("select"))i.selectedIndex=0;
     $("startAt").disabled=$("period").disabled=false;
@@ -77,6 +108,7 @@
     if(panel.open){panel.close();reset();window.consoleUI.returnFromWork();}
   };
   window.deskScope=s=>{
+    if(!s.desk||searches.some(o=>o.project&&o.project!==s.project))window.clearSearchOptions();
     if(!state)return;
     const revoked=["nodes","world","life","inventory"].includes(panel.dataset.section)&&state.policy.epoch!==s.policyEpoch||panel.dataset.section==="dimensions"&&(!s.partner||state.policy.epoch!==s.policyEpoch);
     if(!s.desk||state.project!==s.project||revoked)window.deskReset();
@@ -99,32 +131,54 @@
   const apps=[["text","Datei lesen"],["markdown","Pandoc · Markdown in Text"],
       ["statistics","Zählen · Zeilen, Wörter, Byte"],["pdf","PDF-Text"],["browser","Chromium · HTML durchsuchen"]];
   for(const id of ["toolApp","taskApp"])options(id,apps);
-  async function sendAction(action,data={}){
-    const mark=epoch;
-    const r=await api("desk",{...data,action,project:state.project},ctrl?.signal);
-    const out=await r.json();
-    if(mark!==epoch||!panel.open)throw new DOMException("Abbruch","AbortError");
-    return out;
+  const pending=new Set();
+  async function sendAction(action,data={},current=()=>true){
+    const mark=epoch,signal=ctrl?.signal;
+    const status=action==="world"&&["pulse","view"].includes(data.verb);
+    // The server owns a single session lock. Let an in-flight read finish before
+    // sending the original action once. Stops always bypass this wait.
+    if(!["halt","endVision","initiativePause","missionPause"].includes(action)){
+      while(pending.size){
+        const wait=[...pending].filter(p=>status||p.status);
+        if(!wait.length)break;
+        await Promise.allSettled(wait.map(p=>p.request));
+        if(mark!==epoch||!panel.open||signal?.aborted||!current())throw new DOMException("Abbruch","AbortError");
+      }
+    }
+    const request=api("desk",{...data,action,project:state.project},signal).then(r=>r.json());
+    const entry={request,status};
+    pending.add(entry);
+    try{
+      const out=await request;
+      if(mark!==epoch||!panel.open)throw new DOMException("Abbruch","AbortError");
+      return out;
+    }finally{pending.delete(entry);}
   }
-  async function run(fn){
+  async function run(fn,trigger=null){
     if(ctrl)return;
-    const token=new AbortController();ctrl=token;
+    const token=new AbortController(),section=sectionVersion;ctrl=token;
     info("Wird verarbeitet …");
     try{
       const answer=await fn();
       if(ctrl===token)info(answer||"");
-    }catch(e){if(ctrl===token)info(e.name==="AbortError"?"Abgebrochen":e.message,true);}
+    }catch(e){
+      // Validation can open the section containing the field that needs correction.
+      if(ctrl===token&&(section===sectionVersion||
+          (e.field instanceof HTMLElement&&panel.contains(e.field)&&e.field.getClientRects().length)))
+        info(e.name==="AbortError"?"Abgebrochen":e.message,true,e.field||trigger);
+    }
     finally{if(ctrl===token)ctrl=null;}
   }
-  const bind=(id,fn)=>$(id).onclick=()=>run(fn);
-  const action=(label,fn)=>actionButton(label,()=>run(fn));
+  const bind=(id,fn)=>$(id).onclick=event=>run(fn,event?.currentTarget||$(id));
+  const action=(label,fn)=>actionButton(label,event=>run(fn,event?.currentTarget));
   async function reload(){
     const mark=epoch;
+    const revisions=searches.map(o=>o.revision);
     const s=await (await api("desk",undefined,ctrl?.signal)).json();
     if(mark!==epoch||!active||!panel.open)return;
     if(state&&s.project!==state.project){window.deskReset();return;}
     state=s;
-    render(s);
+    render(s,revisions);
     if(panel.dataset.section==="dimensions")measures.enter(s);
     return s.warning||(!s.studio?"Anwendungsdienst wird vorbereitet.":"");
   }
@@ -182,7 +236,7 @@
     if(panel.open&&state&&["inventory","partner","world","life"].includes(panel.dataset.section))run(reload);
   };
   const life=window.lifeUI({panel,sendAction,confirmAction,action,bind,options,block,val,empty,show,levels,run});
-  const world=window.worldUI({panel,sendAction,confirmAction,action,bind,options,block,val,empty,show,levels,run});
+  const world=window.worldUI({panel,sendAction,confirmAction,action,bind,options,block,val,empty,show,levels,busy:()=>!!ctrl});
   const vacuum=window.vacuumUI({panel,sendAction,confirmAction,bind,options,reload,val,empty,run,download});
   const nodes=window.nodeUI({panel,vacuum,sendAction,confirmAction,action,bind,options,block,reload,val,empty,levels,run});
   const partner=window.partnerUI({panel,sendAction,confirmAction,action,bind,options,block,reload,val,empty,show,levels,run,load:rows=>extra.loadSteps(rows)});
@@ -303,7 +357,7 @@
     download("Recherche.txt",$("publicReport").innerText);
   });
   bind("startWatch",()=>change("monitor",{term:val("publicTerm"),mode:val("watchMode"),period:Number(val("watchRate"))}));
-  function render(s){
+  function render(s,revisions){
     board.render(s);initiative.render(s);
     if(panel.dataset.section==="inventory")inventory.enter();
     if(panel.dataset.section==="life")life.enter(s.project);
@@ -316,9 +370,10 @@
     $("deskProject").textContent="B1  /  "+s.project+"  ·  Stufe "+s.policy.level;
     renderControl(s);
     extra.render(s);partner.render(s);nodes.render(s);vacuum.render(s);
-    $("autoDocs").checked=s.autoDocs;
-    $("autoResearch").checked=!!s.autoResearch;
-    $("autoResearch").disabled=!s.canResearch && !s.autoResearch;
+    searches.forEach((option,i)=>{
+      if(!option.saving&&option.revision===revisions[i])applySearch(option,s);
+      showSearch(option);
+    });
     $("folder").textContent=".local/workspace/"+s.project+"/";
     $("indexToggle").textContent=s.watch?"Index entfernen":"Ordner freigeben";
     $("scan").disabled=$("rescan").disabled=!s.watch;
@@ -404,12 +459,96 @@
     }
     for(const r of s.log)$("audit").append(element("p",time(r.created)+" · "+r.action+" · "+r.outcome));
   }
-  $("autoDocs").onchange=()=>run(async()=>{
-    const r=await sendAction("autoDocs",{enabled:$("autoDocs").checked});return r.text;
+  // Changes must outlive a closed panel and must not share the controller of a local find.
+  // An unresolved revocation survives a reload in this tab, without any project or session data.
+  const searches=["autoDocs","autoResearch"].map(id=>{
+    let wanted=null;
+    try{if(sessionStorage.getItem("b1.pause."+id))wanted=false;}catch{}
+    return {id,project:null,version:null,confirmed:null,wanted,saving:false,revision:0,unknown:false};
   });
-  $("autoResearch").onchange=()=>run(async()=>{
-    const r=await sendAction("autoResearch",{enabled:$("autoResearch").checked});return r.text;
-  });
+  window.searchPaused=()=>searches.some(o=>o.wanted!==null);
+  function want(option,value){
+    option.wanted=value;
+    try{
+      if(value===false)sessionStorage.setItem("b1.pause."+option.id,"1");
+      else if(value===null)sessionStorage.removeItem("b1.pause."+option.id);
+    }catch{}
+  }
+  window.clearSearchOptions=()=>{
+    for(const option of searches){
+      want(option,null);
+      Object.assign(option,{project:null,version:null,confirmed:null,saving:false,unknown:false});
+      option.revision++;
+    }
+  };
+  function applySearch(option,s){
+    if(typeof s[option.id]!=="boolean"||option.project&&option.project!==s.project)
+      throw new Error("Suchoptionen neu laden.");
+    option.project=s.project;
+    option.confirmed=s[option.id];
+    option.version=s.searchVersions?.[option.id];
+    option.allowed=option.id==="autoDocs"||s.canResearch;
+    option.unknown=false;
+    if(option.wanted===option.confirmed)want(option,null);
+  }
+  function showSearch(option){
+    if(!panel.open||!state||state.project!==option.project)return;
+    const input=$(option.id),status=$(option.id+"Status"),retry=$(option.id+"Retry");
+    const confirmed=option.confirmed?"Ein":"Aus",wanted=option.wanted?"Einschalten":"Ausschalten";
+    input.checked=option.saving?option.wanted:option.confirmed;
+    input.indeterminate=option.unknown||option.saving;
+    input.disabled=!option.allowed&&!input.checked;
+    input.setAttribute("aria-busy",String(option.saving));
+    retry.hidden=option.saving||option.wanted===null;
+    retry.disabled=option.wanted===true&&!option.allowed;
+    if(option.saving)status.textContent=wanted+" wird geprüft. Beide automatischen Suchen pausieren in diesem Tab.";
+    else if(option.unknown)status.textContent="Serverstand ungeklärt. Beide automatischen Suchen pausieren in diesem Tab. Bitte erneut speichern.";
+    else if(option.wanted!==null)status.textContent=wanted+" fehlgeschlagen. Server bestätigt „"+confirmed+"“. Beide automatischen Suchen pausieren in diesem Tab.";
+    else status.textContent="Bestätigt · "+confirmed+(input.disabled?" · Websuche und Stufe 4 für Recherche und Regeln prüfen.":"");
+  }
+  async function saveSearch(option,enabled){
+    if(!state||option.project!==state.project||enabled===null)return;
+    want(option,enabled);
+    if(option.saving){showSearch(option);return;}
+    const revision=++option.revision;
+    option.saving=true;
+    const current=()=>active&&revision===option.revision;
+    try{
+      while(current()&&option.wanted!==null){
+        const target=option.wanted;
+        showSearch(option);
+        try{
+          const response=await api("desk",{action:option.id,project:option.project,enabled:target,
+            version:option.version},AbortSignal.timeout(8000));
+          const result=await response.json();
+          if(!current())return;
+          if(result[option.id]!==target)throw new Error("Bestätigung fehlt.");
+          applySearch(option,result);
+        }catch{
+          if(!current())return;
+          // A lost response can mean either a rejected write or a successful write.
+          const latest=await (await api("desk?search=1",undefined,AbortSignal.timeout(8000))).json();
+          if(!current())return;
+          const next=option.wanted;
+          applySearch(option,latest);
+          if(next===target)break;
+          want(option,next);
+        }
+      }
+    }catch{
+      if(current())option.unknown=true;
+    }finally{
+      if(current()){
+        option.saving=false;
+        option.revision++;
+        showSearch(option);
+      }
+    }
+  }
+  for(const option of searches){
+    $(option.id).onchange=event=>saveSearch(option,event.target.checked);
+    $(option.id+"Retry").onclick=()=>saveSearch(option,option.wanted);
+  }
   bind("importSource",async()=>{
     const file=$("sourceFile").files[0];
     if(!file||file.size>8*1024*1024)throw new Error("Datei bis 8 MiB auswählen.");

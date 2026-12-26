@@ -2,6 +2,7 @@
 
 import os
 import sys
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -15,6 +16,144 @@ import test_integration as integration
 
 class Browser(baseline.Browser):
     test_initiative = None
+
+    async def test_regulation_channels(self):
+        from unittest.mock import AsyncMock
+
+        from app import authority
+        from app.nodes import catalog as c
+        from app.nodes import twin
+
+        desk = self.front.desk
+        home = desk.nodes
+        home.call = AsyncMock()
+        home.enabled = home.online = True
+        room = twin.room(dict(name="Werkstatt", width=420, depth=350))
+        for project in ("Allgemein", "Zweitprojekt"):
+            desk.set_policy(project, 4, dict.fromkeys(authority.TOOLS, 4))
+            desk.db.execute("INSERT INTO node_rooms VALUES(?,?,?)", (project, room["name"], c.dump(room)))
+        parts = [
+            ("led", {}), ("led", {}), ("lux", dict(lux=170)), ("lux", dict(lux=175)),
+            ("motion", dict(motion=1)), ("fan", {}), ("bme", dict(temperature=28, humidity=50, pressure=1013)),
+        ]
+        for i, (part, values) in enumerate(parts, 1):
+            device = f"esp-{i:012x}"
+            spec = c.profile(dict(board="esp32dev", parts=[part], maximum=60))
+            home.save(dict(
+                project="Allgemein", device=device, name=f"{part} {i}", room=room["name"], x=11, y=10,
+                binding="b"*32, generation="d"*32, spec=spec, cap=4, state="Bereit", note="",
+                active="a"*32, target="", manual={}, rule=None, stats=twin.new_stats(twin.clock()),
+            ))
+            home.live[device] = dict(
+                stamp=time.monotonic(), faults=[],
+                sample=dict(version="a"*32, n=1, guard=True, levels=c.zero(spec), values=values, ack=0),
+            )
+
+        def measurements():
+            for frame in home.live.values():
+                frame["stamp"] = time.monotonic()
+
+        async with async_playwright() as pw:
+            browser = await pw.chromium.launch(
+                headless=True,
+                executable_path=os.getenv("CHROMIUM"),
+                args=["--disable-dev-shm-usage", "--disable-gpu", "--disable-background-networking"],
+            )
+            try:
+                page = await browser.new_page(viewport={"width": 1280, "height": 920})
+                page.set_default_timeout(7000)
+                errors = []
+                page.on("pageerror", lambda e: errors.append(str(e)))
+
+                async def channels():
+                    options = await page.locator("#worldChannel option").evaluate_all("opts=>opts.map(o=>o.value)")
+                    self.assertEqual(options, ["led", "fan"])
+                    self.assertEqual(await page.locator("#worldRequest option").all_text_contents(), ["Einmalcode erzeugen"])
+
+                async def open_room(project):
+                    measurements()
+                    await page.click("#work")
+                    await page.locator("#deskProject").filter(has_text=project).wait_for()
+                    await page.click("#worldNav")
+                    await page.select_option("#worldRoom", room["name"])
+                    await page.click("#worldControl > summary")
+                    await channels()
+                    self.assertEqual(await page.input_value("#worldChannel"), "led")
+                    self.assertEqual(await page.locator("#worldOutputs input:checked").count(), 0)
+
+                async def blocked():
+                    for button in ("Simulate", "Regulate", "House"):
+                        self.assertTrue(await page.is_disabled("#world" + button))
+
+                await page.goto(str(self.site.make_url("/")))
+                await page.fill("#code", integration.secret("login"))
+                await page.click("#login button")
+                await open_room("Allgemein")
+                self.assertEqual(await page.locator("#worldSensor option").count(), 2)
+                self.assertEqual(await page.locator("#worldOutputs input").count(), 2)
+                await blocked()
+                await page.select_option("#worldSensor", label="lux 3")
+                await page.select_option("#worldStandby", label="lux 4")
+                for output in await page.locator("#worldOutputs input").all():
+                    await output.check()
+                measurements()
+                await page.click("#worldSimulate")
+                await page.wait_for_selector('#worldSimulation:has-text("170 lx · erster Sollwert 10 %")')
+                self.assertIn("450–550 lx", await page.text_content("#worldSimulation"))
+                for button in ("Regulate", "House"):
+                    measurements()
+                    await page.click("#world" + button)
+                    await page.wait_for_selector('#preview:has-text("450–550 lx")')
+                    await page.click('#confirm button[value="no"]')
+                    await page.wait_for_selector('#deskMessage:has-text("Verworfen")')
+
+                del home.live["esp-000000000004"]
+                measurements()
+                await page.click("#deskReload")
+                await page.wait_for_function("()=>document.querySelector('#worldSensor').options.length===1")
+                await channels()
+                self.assertEqual(await page.input_value("#worldStandby"), "")
+                await page.select_option("#worldChannel", "fan")
+                self.assertEqual(await page.input_value("#worldLow"), "23")
+                self.assertEqual(await page.input_value("#worldHigh"), "25")
+                self.assertEqual(await page.locator("#worldSensor option").all_text_contents(), ["bme 7"])
+                self.assertEqual(await page.locator("#worldOutputs input").count(), 1)
+                await blocked()
+                await page.check("#worldOutputs input")
+                measurements()
+                await page.click("#worldSimulate")
+                await page.wait_for_selector('#worldSimulation:has-text("28 °C · erster Sollwert 10 %")')
+                self.assertIn("23–25 °C", await page.text_content("#worldSimulation"))
+                await page.eval_on_selector("#worldChannel", "e=>{e.selectedIndex=-1;e.dispatchEvent(new Event('change'))}")
+                self.assertIn("Ziel", await page.text_content("#worldSimulation"))
+                await blocked()
+                await page.select_option("#worldChannel", "fan")
+                await page.check("#worldOutputs input")
+                await page.click("#worldDevices")
+                await page.wait_for_selector("#nodes")
+                await page.click("#deskClose")
+                await open_room("Allgemein")
+                self.assertEqual(await page.input_value("#worldLow"), "450")
+                self.assertEqual(await page.input_value("#worldHigh"), "550")
+                self.assertFalse(home.lease or desk.world.control.runs or desk.life.house)
+                home.call.assert_not_called()
+
+                await page.locator("#worldOutputs input").first.check()
+                await page.click("#deskClose")
+                await page.click("#prefs")
+                await page.click("#knowledge")
+                await page.wait_for_function("()=>document.querySelector('#scope').value==='Allgemein'")
+                await page.fill("#scope", "Zweitprojekt")
+                async with page.expect_response(lambda r: "/api/knowledge?" in r.url):
+                    await page.click("#settings button")
+                await page.click("#library form[method=dialog] button")
+                await open_room("Zweitprojekt")
+                self.assertEqual(await page.locator("#worldSensor option, #worldMotion option, #worldOutputs input").count(), 0)
+                self.assertIn("kein passender Ausgang", await page.text_content("#worldSimulation"))
+                await blocked()
+                self.assertFalse(errors, errors)
+            finally:
+                await browser.close()
 
     async def test_terminal_handoff_and_revoke(self):
         from aiohttp import web
@@ -104,6 +243,28 @@ class Browser(baseline.Browser):
                 self.assertIn(label, await panel.text_content("#status"))
                 await owner.wait_for_function("()=>document.querySelector('#worldRequest').options.length===2")
                 await owner.select_option("#worldRequest", label)
+                async def reopen_requests(expected):
+                    await owner.click("#deskClose")
+                    await owner.click("#work")
+                    await owner.click("#worldNav")
+                    await owner.wait_for_selector('#worldTitle:has-text("Aktiv · Montage")')
+                    if not await owner.locator("#worldTerminals").evaluate("el=>el.open"):
+                        await owner.click("#worldTerminals > summary")
+                    await owner.wait_for_selector("#worldRequest")
+                    choices = owner.locator("#worldRequest option")
+                    self.assertEqual(await choices.evaluate_all("opts=>opts.map(o=>o.value)"), ["", *expected])
+                    self.assertEqual(await owner.input_value("#worldRequest"), "")
+
+                await reopen_requests([label])
+                displays.requests["Zweites Testgerät"] = ("0"*64, time.monotonic()+120)
+                await owner.wait_for_function("()=>document.querySelector('#worldRequest').options.length===3")
+                await reopen_requests([label, "Zweites Testgerät"])
+                displays.requests["Zweites Testgerät"] = ("0"*64, time.monotonic()-1)
+                await owner.wait_for_function("()=>document.querySelector('#worldRequest').options.length===2")
+                self.assertIn(label, displays.requests)
+                await owner.fill("#worldStation", "werkbank")
+                await owner.fill("#worldPlace", "Werkstatt")
+                await owner.select_option("#worldRequest", label)
                 await owner.check("#worldTalk")
                 await owner.click("#worldPair")
                 await confirm()
@@ -150,6 +311,139 @@ class Browser(baseline.Browser):
                     self.assertTrue(await panel.evaluate("()=>tracks.every(t=>t.readyState==='ended')"))
                 self.assertFalse(errors, errors)
             finally:
+                await browser.close()
+
+    async def test_pulse_and_preview_share_the_session(self):
+        import asyncio
+
+        from app.world import model
+
+        world = self.front.desk.world
+        graph, request = model.graph, world.request
+        calls, errors, responses = [], [], []
+        gates = {}
+        fail_pulse = False
+
+        def workshop(desk, project):
+            data = graph(desk, project)
+            data["rooms"] = ["Werkstatt"]
+            data["devices"] = [dict(
+                name="Messung", room="Werkstatt", device="esp-000000000001", state="Bereit",
+                valid=True, parts=["lux"], versions=[], warnings=[], values={"lux": 170},
+            )]
+            return data
+
+        def hold(verb):
+            gates[verb] = (asyncio.Event(), asyncio.Event())
+            return gates[verb]
+
+        async def controlled(project, session, data):
+            verb = data["verb"]
+            calls.append(verb)
+            result = await request(project, session, data)
+            if verb in gates:
+                # The actual desk handler still holds its normal session lock here.
+                started, release = gates[verb]
+                started.set()
+                await asyncio.wait_for(release.wait(), 12)
+                del gates[verb]
+            if verb == "pulse" and fail_pulse:
+                raise ValueError("Synthetischer Ausfall")
+            return result
+
+        self.startpatch(patch.object(model, "graph", workshop))
+        self.startpatch(patch.object(world, "request", controlled))
+        async with async_playwright() as pw:
+            browser = await pw.chromium.launch(
+                headless=True,
+                executable_path=os.getenv("CHROMIUM"),
+                args=["--disable-dev-shm-usage", "--disable-gpu", "--disable-background-networking"],
+            )
+            try:
+                page = await browser.new_page(viewport={"width": 1280, "height": 920})
+                page.set_default_timeout(7000)
+                page.on("pageerror", lambda e: errors.append(str(e)))
+                page.on("response", lambda r: responses.append(r.status) if r.url.endswith("/api/desk") else None)
+                # Drive the normal timer callback without depending on wall-clock delays.
+                await page.add_init_script("""{
+                  const interval=window.setInterval.bind(window);
+                  window.setInterval=(fn,ms,...args)=>{
+                    if(ms!==3200||fn.name!=="pulse")return interval(fn,ms,...args);
+                    window.testPulse=fn;
+                    return interval(()=>{},600000);
+                  };
+                }""")
+
+                async def start_pulse():
+                    started, release = hold("pulse")
+                    await page.evaluate("()=>{window.inFlight=window.testPulse()}")
+                    await asyncio.wait_for(started.wait(), 5)
+                    return release
+
+                await page.goto(str(self.site.make_url("/")))
+                await page.fill("#code", integration.secret("login"))
+                await page.click("#login button")
+                await page.click("#work")
+                await page.click("#worldNav")
+                await page.fill("#worldGoal", "Bauteil messen")
+                await page.select_option("#worldRoom", "Werkstatt")
+                await page.select_option("#worldMode", "assembly")
+                await page.fill("#worldMinutes", "20")
+                await page.wait_for_function("()=>typeof window.testPulse==='function'")
+
+                release = await start_pulse()
+                await page.dblclick("#worldDesign")
+                self.assertNotIn("design", calls)
+                release.set()
+                await page.wait_for_selector('#worldTitle:has-text("Vorschau · Montage")')
+                self.assertEqual(await page.locator("#worldCards [data-phase]").count(), 7)
+                self.assertEqual(calls.count("design"), 1)
+
+                started, release = hold("design")
+                await page.fill("#worldGoal", "Zweites Bauteil messen")
+                await page.click("#worldDesign")
+                await asyncio.wait_for(started.wait(), 5)
+                await asyncio.wait_for(page.evaluate("()=>window.testPulse()"), 4)
+                self.assertEqual(calls.count("pulse"), 1)
+                self.assertNotIn("Rückmeldung fehlt", await page.text_content("#worldLive"))
+                release.set()
+                await page.wait_for_selector('#worldReasons:has-text("Zweites Bauteil messen")')
+                self.assertEqual(calls.count("design"), 2)
+
+                last = await page.text_content("#worldLive")
+                stamp = await page.text_content("#worldReceived")
+                self.assertIn("Stand", stamp)
+                fail_pulse = True
+                await page.evaluate("()=>window.testPulse()")
+                self.assertIn(last, await page.text_content("#worldLive"))
+                self.assertIn("Rückmeldung fehlt", await page.text_content("#worldLive"))
+                self.assertEqual(await page.text_content("#worldReceived"), stamp)
+                fail_pulse = False
+                await page.evaluate("()=>window.testPulse()")
+                self.assertEqual(await page.text_content("#worldLive"), last)
+
+                release = await start_pulse()
+                await page.click("#worldStart")
+                await page.click("#worldHalt")
+                await page.wait_for_selector('#worldStatus:has-text("Arbeitsplatz gestoppt")')
+                release.set()
+                await page.wait_for_selector('#worldTitle:text-is("Arbeitsplatz")')
+                self.assertFalse(await page.is_visible("#confirm"))
+                release = await start_pulse()
+                await page.click("#worldStart")
+                await page.click("#deskClose")
+                release.set()
+                await page.evaluate("()=>window.inFlight")
+                self.assertNotIn("session", calls)
+                self.assertFalse(world.control.runs or world.active)
+                self.assertEqual(await page.text_content("#worldLive"), "")
+                self.assertEqual(await page.text_content("#worldReceived"), "")
+                self.assertNotIn(409, responses)
+                self.assertEqual(responses.count(422), 1)
+                self.assertFalse(errors, errors)
+            finally:
+                for _, release in gates.values():
+                    release.set()
                 await browser.close()
 
     async def test_world(self):

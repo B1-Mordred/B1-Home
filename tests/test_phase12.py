@@ -1,6 +1,6 @@
 """Synthetic personal data only. Transport tests never contact a user's services."""
 import base64
-from datetime import datetime
+from datetime import datetime, timedelta
 import json
 import unittest
 from unittest.mock import patch
@@ -59,6 +59,47 @@ class Organizer(unittest.IsolatedAsyncioTestCase):
             self.d.ops.tick(now)
         self.assertEqual(self.d.count(self.p),2)
         self.assertIn("30.03.2026",pe.summary(self.db,self.p,now=t(24),mode="termine"))
+
+    async def test_calendar_filter_uses_local_midnights_across_both_clock_changes(self):
+        async def times(day,days=1):
+            result=await self.ask("events",start=day.date().isoformat(),days=days)
+            return [(row["title"],row["due"]) for row in result["events"]]
+
+        for day in (datetime(2027,3,28),datetime(2027,10,31)):
+            with self.subTest(day=day):
+                tomorrow=day+timedelta(days=1)
+                midnight=pe.wall(tomorrow)
+                previous=pe.wall(day-timedelta(minutes=40))
+                await self.act("card",item=appointment("Serie",due=previous,end=previous+1200,
+                                                        repeat="FREQ=DAILY;COUNT=3"))
+                await self.act("card",item=appointment("Ganztägig",due=pe.wall(day),end=midnight,allDay=True))
+                await self.act("card",item=appointment("Früh",due=midnight+1200,end=midnight+2400))
+                first=[("Ganztägig",pe.wall(day)),("Serie",midnight-2400)]
+                second=[("Früh",midnight+1200),("Serie",pe.wall(tomorrow+timedelta(hours=23,minutes=20)))]
+                self.assertEqual(await times(day),first)
+                self.assertEqual(await times(tomorrow),second)
+                self.assertEqual(await times(day,2),first+second)
+
+    async def test_calendar_without_date_still_counts_elapsed_hours(self):
+        now=pe.wall(datetime(2027,3,28))
+        due=pe.wall(datetime(2027,3,29,0,20))
+        await self.act("card",item=appointment("Früh",due=due,end=due+1200))
+        with patch("time.time",return_value=now):
+            result=await self.ask("events",days=1)
+            self.assertEqual([row["due"] for row in result["events"]],[due])
+
+    async def test_calendar_window_can_extend_past_the_last_supported_year(self):
+        due=pe.wall(datetime(2099,12,31,23,20))
+        await self.act("card",item=appointment("Jahresende",due=due,end=due+1200))
+        result=await self.ask("events",start="2099-12-31",days=30)
+        self.assertEqual([row["due"] for row in result["events"]],[due])
+
+    async def test_calendar_count_matches_visible_occurrences(self):
+        await self.act("card",item=appointment(repeat="FREQ=DAILY;COUNT=2"))
+        for count,label in enumerate(("0 Termine","1 Termin","2 Termine")):
+            result=await self.ask("events",start="2026-03-22",days=count+1)
+            self.assertEqual(len(result["events"]),count)
+            self.assertEqual(result["text"],label+" · bis zu 250 angezeigt")
 
     async def test_ai_boundaries_and_reservations(self):
         self.grant(4)
