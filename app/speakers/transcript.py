@@ -3,6 +3,30 @@
 REPEAT = "Die Wörter waren nicht eindeutig. Bitte die ganze Frage langsam wiederholen."
 
 
+async def recover(worker, raw):
+    """Retry an empty, already authenticated clip once for explicit local reads only."""
+    import numpy as np
+    from . import commands
+    from .model import follow_signal, ShortSpeech
+    samples = np.frombuffer(raw, "<i2").astype(np.float32)/32768
+    try:
+        cleaned = follow_signal(samples)
+    except ShortSpeech:
+        return {"text":""}
+    result = await worker("stt", (cleaned*32767).astype("<i2").tobytes())
+    text = result["text"].strip()
+    if not text or result.get("uncertain"):
+        return {"text":""}
+    try:
+        intent = commands.parse(text)
+    except ValueError:
+        return {"text":""}
+    if (intent.name in {"info","calendar","tasks","capabilities"} or
+            intent.name=="inventory" and intent.arg in {"lookup","plan","forecast","shopping"}):
+        return result
+    return {"text":""}
+
+
 def decode(model, samples):
     segments, _ = model.transcribe(samples, language="de", beam_size=2, vad_filter=True,
                                    condition_on_previous_text=False, word_timestamps=True)

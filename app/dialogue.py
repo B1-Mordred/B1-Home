@@ -272,8 +272,9 @@ def conversation(prior, system, question, budget):
     return [{"role": "system", "content": system}, *keep, {"role": "user", "content": question}]
 
 
-def spoken(text):
+def spoken(text, *, complete=False):
     # Select the final section before dropping generic markup, URLs or code.
     text = Visible.complete(text)
     text = re.sub(r"(?s)\x60{3}.*?(?:\x60{3}|$)|<[^>]*>|https?://\S+", " ", text)
-    return " ".join(re.sub(r"[\x60#*_~\[\]{}|]", "", text).split())[:600].rstrip()
+    clean = " ".join(re.sub(r"[\x60#*_~\[\]{}|]", "", text).split())
+    return clean if complete else clean[:600].rstrip()

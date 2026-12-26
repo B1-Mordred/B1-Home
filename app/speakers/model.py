@@ -47,6 +47,28 @@ def speech(raw, *, public_only=False, follow=False):
     return frames[start:end].reshape(-1), len(active)
 
 
+def attenuate(waveform):
+    """Estimate stationary noise from quieter frames. Never pad the biometric sample."""
+    if len(waveform) < 1600:
+        return waveform
+    frames = np.lib.stride_tricks.sliding_window_view(waveform, 320)[::160]
+    power = np.mean(frames**2, axis=1)
+    quiet = power <= np.percentile(power, 20)
+    # Continuous voice provides no defensible background reference.
+    if np.median(power[quiet]) > .35 * np.percentile(power, 90):
+        return waveform
+    window = np.sqrt(np.hanning(321)[:-1])
+    spec = np.fft.rfft(frames * window, axis=1)
+    magnitude = np.abs(spec)
+    floor = np.median(magnitude[quiet], axis=0)
+    weights = np.clip(1 - .65 * floor / np.maximum(magnitude, 1.e-7), .48, 1.)
+    reduced = np.fft.irfft(spec * weights, axis=1) * window
+    # Half-overlap sum. Leave the unmatched edges unchanged.
+    out = waveform.copy()
+    out[160:160*len(frames)] = (reduced[:-1,160:] + reduced[1:,:160]).ravel()
+    return out
+
+
 def follow_signal(waveform):
     """Condition the short embedding only after raw VAD and anti-spoof checks.
 
@@ -54,7 +76,7 @@ def follow_signal(waveform):
     Keep higher frequencies and limit the gain for low-output USB microphones.
     """
     centered = waveform - float(np.mean(waveform))
-    spectrum = np.fft.rfft(centered)
+    spectrum = np.fft.rfft(attenuate(centered))
     hz = np.fft.rfftfreq(len(centered), 1 / 16000)
     spectrum *= np.clip((hz-35)/50, 0.1, 1)
     audio = np.fft.irfft(spectrum, n=len(centered))

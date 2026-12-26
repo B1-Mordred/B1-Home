@@ -8,6 +8,12 @@ OPTIONS = {
     "ausführliche antworten": ("length", "Erkläre die wichtigsten Schritte in drei Sätzen."),
     "beispiele": ("examples", "Gib ein konkretes Beispiel, wenn es zur Frage passt."),
     "sachliche antworten": ("tone", "Bleibe sachlich und verzichte auf Humor und Sarkasmus."),
+    "trockenen humor": ("tone", ""),
+    "keine floskeln": ("opening", "Beginne unmittelbar mit der Information. Lasse Begrüßung und Schlussformel weg."),
+    "erst das ergebnis": ("order", "Nenne das Ergebnis im ersten Satz, danach bei Bedarf die Begründung."),
+    "langsamere sprache": ("pace", ""),
+    "schnellere sprache": ("pace", ""),
+    "deutliche pausen": ("pause", ""),
     "lockere antworten": ("tone", "Formuliere gelassen und persönlich."),
 }
 READ = {"welche vorlieben hast du gespeichert", "was hast du dir über mich gemerkt",

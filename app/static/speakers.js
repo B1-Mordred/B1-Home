@@ -156,6 +156,9 @@ window.voiceUI=(()=>{
       .map(([k,v])=>names[k]+" "+v).join(" · ");
     $("voiceHints").textContent=q.hints.join(" ");
     const stages=$("voiceTimings");stages.replaceChildren();
+    for(const [index,c] of (q.calibration||[]).entries()){
+      stages.append(element("p",c.kind+" "+(index+1)+" · "+c.samples+" Messungen · geschätzter Signalabstand "+c.snr+" dB · "+c.advice));
+    }
     const labels={identity:"Stimmprüfung",stt:"Texterkennung",search:"Recherche",speech:"Sprachsynthese",
       fast:"Kurzchat",deep:"Analyse",playback:"Browserstart"};
     for(const [k,v] of Object.entries(q.stages||{})){
@@ -168,7 +171,10 @@ window.voiceUI=(()=>{
     for(const [k,v] of Object.entries(q.tools||{})){
       stages.append(element("p",tools[k]+" · "+(v.answered||0)+" beantwortet · "+(v.denied||0)+" abgelehnt · "+(v.other||0)+" sonstige"));
     }
-    $("voiceTests").textContent=[q.web,q.selfTest].filter(Boolean).join(" ");
+    const pack=q.practice;
+    const checks=pack?"JARVIS 9.5 · "+pack.passed+" von "+pack.total+" Systemprüfungen bestanden."+
+      (pack.failed.length?" Bitte prüfen · "+pack.failed.join(", "):""):"";
+    $("voiceTests").textContent=[q.web,q.selfTest,checks].filter(Boolean).join(" ");
   }
   bind("voiceMeasure",async mark=>{const state=await call("list");if(valid(mark))quality(state.quality);});
   async function load(mark){
@@ -404,6 +410,7 @@ window.voiceUI=(()=>{
     if(pending.has(slot))return;
     const turn=Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,"0")).join("");
     const headers={"X-B1-Voice":serial,"X-B1-Slot":slot,"X-B1-Follow":follow,"X-B1-Input":stamp,"X-B1-Turn":turn};
+    if($("voiceBrief").checked)headers["X-B1-Brief"]="1";
     const item={turn,mark,headers,clip:[],checking:false,quiet:0};
     pending.set(slot,item);$("cancel").hidden=false;
     window.consoleUI.phase();
@@ -424,7 +431,7 @@ window.voiceUI=(()=>{
       if(result.stockChanged)window.onInventoryChange?.();
       if(result.view)window.goWorkspace?.(result.view);
       const title=({deep:"Lokale Analyse",fallback:"Kurzchat",auto:"Automatische Suche",web:"Web",follow:"Quellenrückfrage",blocked:"Quellenfreigabe"})[result.voiceRoute];
-      const [,p]=bubble(false,"JARVIS · "+(title||(result.sources?"Web":"lokal")),result.answer);
+      const [,p]=bubble(false,"JARVIS · "+(title||(result.sources?"Web":"lokal")),result.fullAnswer||result.answer);
       if(result.sources)renderSources(p.parentNode,result.sources);
       say(result.answer,serial,slot,sink,result.playTicket);
       refresh();

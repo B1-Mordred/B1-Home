@@ -4,12 +4,14 @@ import re
 import secrets
 import time
 from decimal import Decimal
+from datetime import date
+from urllib.parse import urlsplit
 
 import aiohttp
 
 from . import Problem, key, catalog, planning
-from .. import research, webreports
-from ..speakers import profiles, websearch
+from .. import research, webreports, shelf
+from ..speakers import profiles, websearch, evidence, comparisons
 
 CONFIRM = "ich bestätige die preissuche"
 MONEY = r"(?<![\d.,])(\d{1,5}(?:[.,]\d{1,2})?)\s*(?:€|eur\b)"
@@ -36,6 +38,52 @@ def quote(term, count, source):
     if not qty or not cost:
         return
     return ((count+qty-1)//qty)*cost+transport, transport, source
+
+
+def delivery(text):
+    hits=re.findall(r"(?i)\bliefer(?:zeit|ung in|bar in)\s*[:=]?\s*(\d{1,2})(?:\s*(?:bis|–|-)\s*(\d{1,2}))?\s*(werktage|tage)n?\b",text)
+    if len(hits)!=1 or re.search(r"(?i)\b(?:ab|mindestens|vorbehaltlich|lieferverzögerung|nicht lieferbar)\b",text):
+        return "Lieferzeit offen"
+    low,high,unit=hits[0]
+    if not 0<int(low)<=int(high or low)<=90:
+        return "Lieferzeit offen"
+    return "Lieferzeit "+low+("–"+high if high else "")+" "+unit.capitalize()
+
+
+def compare_offers(entry,rows,properties):
+    valid=[]
+    seen=set()
+    for raw in rows[:8]:
+        try:
+            url=research.target(raw["url"])
+            title=research.visible(raw["title"],125)
+            excerpt=research.visible(raw["excerpt"],360)
+        except research.WEB_ERRORS:
+            continue
+        if not title or not excerpt or url in seen or any(rx.search(title+" "+excerpt)
+                for rx in (research.SUSPICIOUS,research.SENSITIVE,shelf.SENSITIVE,websearch.CONTROL,websearch.PUBLIC_SECRET)):
+            continue
+        seen.add(url)
+        host=urlsplit(url).hostname
+        if not host or len(host)>64 or research.SUSPICIOUS.search(host):
+            continue
+        row=dict(url=url,title=title,excerpt=excerpt,host=host)
+        row["freshness"]=comparisons.dated(row,date.today())
+        if row["freshness"] not in ("innerhalb von 30 Tagen","unbekannt"):
+            continue
+        offer=quote(entry[3],entry[2],row)
+        if offer:
+            valid.append(offer)
+    if not valid:
+        return [],""
+    note,conflict=evidence.compare([v[2] for v in valid],properties)
+    if conflict:
+        return [],note
+    for total,_,row in valid:
+        row["delivery"]=delivery(row["excerpt"])
+        row["crosscheck"]=(f"{entry[2]} Stück mit Versand {total:.2f} € · ".replace(".",",")+
+                           row["delivery"]+". "+note).strip()
+    return sorted(valid,key=lambda v:v[0]),note
 
 
 def targets(inv,p,ref):
@@ -94,22 +142,30 @@ async def estimate(inv,p,op,phrase,ref,check):
             async with asyncio.timeout(35):
                 data = await webreports.report(inv.d.front,entry[4])
         except (ValueError, KeyError, OSError, aiohttp.ClientError):
-            return
+            return [],""
         current()
-        valid = [offer for s in data["sources"] if (offer:=quote(entry[3],entry[2],s))]
-        return min(valid,key=lambda x:x[0],default=None)
+        properties=inv.get(p,entry[0]).get("properties",{})
+        return compare_offers(entry,data["sources"],properties)
 
-    offers = await asyncio.gather(*(lookup(entry) for entry in items))
+    results = await asyncio.gather(*(lookup(entry) for entry in items))
     current()
-    sources = []
-    if not all(offers):
+    sources = [o[2] for choices,_ in results for o in choices[:3]]
+    for choices,note in results:
+        if not choices and note:
+            return note+" Keine verlässliche Gesamtschätzung.",ref[3],sources
+    if not all(choices for choices,_ in results):
         return "Kein belastbarer Gesamtpreis. Eindeutige Stückpreise und Versandkosten fehlen oder der Suchdienst ist nicht erreichbar.", ref[3], []
+    offers=[choices[0] for choices,_ in results]
     total = sum(v[0] for v in offers)
     transport = sum(v[1] for v in offers)
     lines = []
-    for item, (cost, _, source) in zip(items,offers,strict=True):
-        sources.append(source)
-        lines.append(f"{item[2]} × {item[3]} ca. {cost:.2f} €")
-    text = (f"Ungeprüfte Schätzung bei Einzelbestellungen {total:.2f} €, davon {transport:.2f} € Versand. "
+    for item, (cost, _, source),(choices,_) in zip(items,offers,results,strict=True):
+        spread=f" bis {choices[-1][0]:.2f} €" if choices[-1][0]>cost else ""
+        lines.append(f"{item[2]} × {item[3]} ca. {cost:.2f} €{spread}, "+source["delivery"])
+    upper=sum(choices[-1][0] for choices,_ in results)
+    spread=f" Weitere Kombinationen bis {upper:.2f} €." if upper>total else ""
+    text = (f"Ungeprüfte Schätzung bei Einzelbestellungen {total:.2f} €, davon {transport:.2f} € Versand.{spread} "
             + ". ".join(lines) + ".")
+    if any(v[2]["freshness"]=="unbekannt" for v in offers):
+        text+=" Stand teilweise unbekannt."
     return re.sub(r"(?<=\d)\.(?=\d\d €)",",",text), ref[3], sources

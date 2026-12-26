@@ -304,19 +304,27 @@ class Front:
             typed = (not diagnostic and self.desk and req[SID]!="device" and data.get("source","typed")=="typed"
                      and not session["private"] and not self.remote)
             p = session.get("project")
-            ref = routing.typed(session,self.desk.policy,p) if typed else None
+            topics = routing.typed(session,self.desk.policy,p) if typed else []
+            ref = routing.select(topics,prompt)
             follow = routing.follow(prompt,ref) if ref else None
             inventory = stock.parse(prompt)
+            steps = routing.plan(prompt)
             local = None if prompt.startswith("/") else dialog.query(question,"")
             if follow and follow.name=="inventory":
                 inventory = ("inventory",follow.arg,follow.value)
-            if inventory or follow or (local and local[0] in dialog.READ and typed):
+            if steps or inventory or follow or (local and local[0] in dialog.READ and typed):
                 if not typed:
                     return fail(403,"Inventar nur im lokalen Arbeitsbereich oder mit Stimmprüfung.")
                 epoch = self.desk.policy.view(p)["epoch"]
                 new,sources = None,[]
                 try:
-                    if inventory:
+                    if steps:
+                        result,refs = routing.combine(self.desk,p,steps,session=session)
+                        if refs:
+                            for topic in refs[:-1]:
+                                topics=routing.update(topics,topic)
+                            new=refs[-1]
+                    elif inventory:
                         _,op,term = inventory
                         inv = self.desk.inventory
                         inv.ensure(p,1,session)
@@ -339,12 +347,16 @@ class Front:
                         result = dialog.local_read(self.desk,p,intent)
                         new = ("read",intent)
                     if new and self.desk.policy.limit(p,"memory")>=2:
-                        session["toolRef"] = (time.monotonic()+routing.TTL,p,epoch,new)
+                        session["toolRef"] = (time.monotonic()+routing.TTL,p,epoch,routing.update(topics,new))
                 except StockProblem as error:
                     result = str(error)
                 except desk.ERRORS:
                     return fail(422,"Lokale Anfrage und Projektfreigaben prüfen.")
                 return await self.desk.send_result(req, {"text":result, **({"sources":sources} if sources else {})})
+            if topics and not dialog.SHIFT.match(prompt) and not prompt.startswith("/"):
+                kept=[(end,r) for end,r in topics if routing.topic(r) not in {"quote","choice"}]
+                if kept:
+                    session["toolRef"]=(max(end for end,_ in kept),p,self.desk.policy.view(p)["epoch"],kept)
             if (not diagnostic and data.get("source","typed") in {"voice", "typed"}
                     and data.get("mode", "auto") != "web" and capabilities.question(prompt)):
                 out = sse_response()

@@ -16,7 +16,7 @@ from .. import authority, character, storage
 from ..common import fail
 from ..dialogue import NoFinalAnswer
 from ..cameras import speech
-from . import acoustics, capabilities, commands, diagnostics, dialog, inputs, profiles, rooms, routing
+from . import acoustics, capabilities, commands, diagnostics, dialog, inputs, preferences, profiles, rooms, routing
 from .cues import Cues
 from .model import FOLLOW_FRAMES, PUBLIC_FRAMES, ShortSpeech, unit
 from .sound import Sound
@@ -58,6 +58,8 @@ class Access:
     booking: object = None
     stock_changed: bool = False
     reference: object = None
+    display: object = None
+    combined: bool = False
 
     def session_only(self):
         """Check later revocation without retaining voice evidence, intent or personal rights."""
@@ -100,6 +102,8 @@ class Speakers:
         self.prefix = None
         self.dialog = dialog.Dialogue()
         self.quality = Quality()
+        self.practice = diagnostics.practice()
+        self.practice_due = time.monotonic()+3600
         self.delivery = {}
         self.selection = acoustics.Selection()
         self.pending = {}
@@ -152,6 +156,11 @@ class Speakers:
         if self.prefix and self.prefix[0]<=now:self.prefix=None
         self.play_times = {k:v for k,v in self.play_times.items() if now - v[0] < 90}
         self.delivery = {k:v for k,v in self.delivery.items() if v[0] > now}
+        if now>=self.practice_due and not self.busy:
+            self.practice = diagnostics.practice()
+            self.practice_due = now+3600
+        self.selection.calibration.expire(now)
+        self.quality.last = {k:v for k,v in self.quality.last.items() if v[0]>now}
         self.sound.expire()
         self.dialog.expire()
         self.stations.expire(now)
@@ -205,6 +214,7 @@ class Speakers:
         self.front.rooms.pairing.forget()
         self.dialog.reset()
         self.selection.reset()
+        self.quality.last.clear()
         self.sound.stop()
         self.cues.reset()
         self.prefix=None
@@ -341,7 +351,8 @@ class Speakers:
                 self.front.desk.policy.limit(ctx.project, "speakers", ctx.cap) < 2):
             return
         settings = self.front.character.data
-        data = character.delivery(settings, text, answer)
+        habits = preferences.values(ctx) if preferences.allowed(ctx) else ()
+        data = character.delivery(settings, text, answer, habits=habits)
         self.delivery[ctx.channel] = (time.monotonic()+20, hash(answer), settings, json.dumps(data))
 
     def speech_headers(self, channel, answer):
@@ -423,7 +434,8 @@ class Speakers:
                 channels=inputs.load(self.vault.db, p),
                 permissions=profiles.RIGHTS,
                 requires=profiles.REQUIRES,
-                quality=dict(self.quality.report(p),selfTest=diagnostics.check()),
+                quality=dict(self.quality.report(p), selfTest=diagnostics.check(), practice=self.practice,
+                             calibration=self.selection.calibration.report() if p==self.project else []),
                 mode=mode,
                 remembered=remembered,
                 reason=reason,
@@ -647,6 +659,8 @@ class Speakers:
             raise ValueError()
         if self.inputs.get(ctx.channel, "") != mic:
             self.dialog.disconnect(ctx.channel)
+            self.selection.calibration.rows.pop(ctx.channel, None)
+            self.quality.last.pop((ctx.project, ctx.channel), None)
             self.inputs[ctx.channel] = mic
         ctx.mic = mic
 
@@ -745,8 +759,11 @@ class Speakers:
         """One clip, one trusted source, one decision. Ignore caller-supplied text, roles and scores."""
         self.expire()
         ctx = self.channel(sid, stream, slot)
+        brief = ui is not None and ui.pop("_brief", False)
 
-        def declined(message):
+        def declined(message, cause=""):
+            if self.serial == serial:
+                self.quality.record(ctx.project, ctx.channel, cause)
             # Only the signed-in browser may show these fixed notices. Never
             # put rejected speech, a profile name or a score in a response.
             if ctx.source == "browser" and ui is not None:
@@ -761,41 +778,52 @@ class Speakers:
         if len(raw) < 32000 and ctx.source != "browser" and not follow:
             raise ValueError()
         if self.sound.muted():
-            return declined("Die Wiedergabe läuft noch oder klingt nach. Bitte kurz warten.")
-        if self.busy or self.enrollment:
-            return declined("Die Sprachverarbeitung ist noch belegt. Bitte kurz warten.")
+            return declined("Die Wiedergabe läuft noch oder klingt nach. Bitte kurz warten.", "echo")
+        if not self.selection.available(ctx.channel, self.busy) or self.enrollment:
+            return declined("Die Sprachverarbeitung ist noch belegt. Bitte kurz warten.", "busy")
         if ctx.source == "browser":
             self.bind_input(ctx, mic)
         if follow and self.dialog.token(ctx.channel) != follow:
             self.quality.add(ctx.project, now, "lost", follow=True)
-            return declined("Das Rückfragefenster ist abgelaufen. Bitte die ganze Frage neu stellen.")
+            return declined("Das Rückfragefenster ist abgelaufen. Bitte die ganze Frage neu stellen.", "lost")
         if len(raw) < (FOLLOW_FRAMES if follow else PUBLIC_FRAMES) * 640:
+            self.quality.record(ctx.project, ctx.channel, "short")
             self.quality.add(ctx.project, now, "short", follow=follow)
             raise ShortSpeech()
         before = self.sound.epoch
-        if not await self.selection.enter(ctx.channel, raw):
-            return declined("Ein anderer Mikrofoneingang hat Vorrang.")
+        if not await self.selection.enter(ctx.channel, raw, priority=bool(follow)):
+            return declined("Ein anderer Mikrofoneingang hat Vorrang.", "other")
         ctx.check()
-        if self.busy or self.enrollment or self.sound.epoch != before:
+        if not self.selection.available(ctx.channel, self.busy) or self.enrollment or self.sound.epoch != before:
             return ""
         now = time.monotonic()
         while self.limits and now - self.limits[0] > 60:
             self.limits.popleft()
         if len(self.limits) >= 24:
             return declined("Zu viele Sprachanfragen. Bitte einen Moment warten.")
-        if not self.sound.claim(raw, follow=bool(follow)):
+        try:
+            claimed = self.sound.claim(raw, follow=bool(follow))
+        except ShortSpeech:
+            self.quality.record(ctx.project,ctx.channel,"short")
+            raise
+        if not claimed:
             if self.sound.overlaps(raw):
-                return declined("Die Aufnahme überschneidet sich mit der Wiedergabe. Bitte erneut fragen.")
+                return declined("Die Aufnahme überschneidet sich mit der Wiedergabe. Bitte erneut fragen.", "echo")
+            self.quality.record(ctx.project,ctx.channel,"replay")
             return ""
         self.limits.append(now)
         sound_epoch = self.sound.epoch
         task = asyncio.current_task()
         self.jobs.add(task)
+        self.selection.active[ctx.channel] = now
         self.busy = True
+        acquired = False
         started=time.monotonic()
         outcome = "identity"
         voice_ok=False
-        prefix,self.prefix=self.prefix,None
+        prefix = None
+        if self.prefix and self.prefix[1] == ctx.channel:
+            prefix,self.prefix=self.prefix,None
         try:
             self.front.governor.voice()
             try:
@@ -819,7 +847,18 @@ class Speakers:
                     voice_ok = bool(answer)
                     outcome = "answered" if answer else "short"
                     return answer
+            # Different channels can extract raw proofs concurrently. Only one
+            # authenticated turn may consume state, call tools or prepare playback.
+            async with asyncio.timeout(6):
+                await self.selection.turn.acquire()
+                acquired = True
             ctx.check()
+            if self.enrollment or sound_epoch != self.sound.epoch or self.sound.muted():
+                outcome = "cancelled"
+                return ""
+            if follow and self.dialog.token(ctx.channel) != follow:
+                outcome = "lost"
+                return ""
             if ctx.short:
                 person = self.vault.follow_match(ctx.project, proof, entry.speaker)
             else:
@@ -853,6 +892,15 @@ class Speakers:
             decoding = time.monotonic()
             outcome = "transcript" if person else "identity"
             result = await self.worker("stt", clip)
+            recovered = False
+            if (person and not ctx.short and not ctx.overlap and not ctx.booking and not follow
+                    and not result["text"].strip() and not result.get("uncertain")):
+                from .transcript import recover
+                ctx.check()
+                if sound_epoch != self.sound.epoch or self.sound.muted():
+                    return ""
+                result = await recover(self.worker, clip)
+                recovered = True
             if ctx.short and not result["text"].strip():
                 ctx.check()
                 if sound_epoch != self.sound.epoch or self.sound.muted():
@@ -891,15 +939,15 @@ class Speakers:
             if effective < 1:
                 return ""
             voice_ok=True
-            if result.get("uncertain") and commands.parse(text, ctx.previous).name in (
-                    "web", "dialog", "askWeb", "inventory", "booking"):
+            if result.get("uncertain") and (routing.plan(text) or commands.parse(text, ctx.previous).name in (
+                    "web", "dialog", "askWeb", "inventory", "booking")):
                 # The pending booking was consumed at turn start. Never reuse
                 # an uncertain confirmation. Stop commands stay available.
                 ctx.check()
                 self.last_words.pop(key, None)
                 outcome = "transcript"
                 return REPEAT
-            if not ctx.overlap and not ctx.short and await self.front.rooms.pairing.verify(ctx, text):
+            if not recovered and not ctx.overlap and not ctx.short and await self.front.rooms.pairing.verify(ctx, text):
                 outcome = "answered"
                 return "Probe bestätigt. Bitte am B1 weiter."
             if sound_epoch != self.sound.epoch or self.sound.muted():
@@ -921,17 +969,29 @@ class Speakers:
             if ui is not None and ctx.report and (ctx.intent.name=="web" or
                     ctx.intent.name=="inventory" and ctx.intent.arg=="sendPrice"):
                 ui["sources"] = ctx.report["sources"]
-            if not ctx.short and not ctx.edit and ctx.intent.name in ("info", "dialog"):
+            if not ctx.short and not ctx.edit and not ctx.display and ctx.intent.name in ("info", "dialog"):
                 with suppress(ValueError):
                     extra = rooms.hint(ctx)
                     if not extra:
                         extra = self.front.desk.initiative.hint(ctx)
                     if extra:
                         response = response[:320].rstrip() + extra
-            # The same public response goes to the client and the permitted short history.
-            if ctx.intent.name != "inventory" and routing.readonly(ctx.intent) and response:
+            # Use only the final filtered reply. An abandoned model answer must
+            # never be displayed after a change of route or a failed tool.
+            display = response
+            if (ctx.display and ctx.display[0]==response and (ctx.combined or ctx.intent.name in ("dialog","inventory"))):
+                display = ctx.display[1]
+            if (brief and ctx.intent.name=="dialog" and not ctx.edit and not ctx.short and
+                    not character.SERIOUS.search(text+" "+display) and
+                    not re.search(r"(?i)\b(?:aber|jedoch|außer|ausser|vorsicht|unsicher|risiko|achtung|warnung|wichtig|nicht|kein\w*)\b",display)):
+                sentence = re.search(r"(?<=[.!?])\s+(?=[A-ZÄÖÜ])",response)
+                if sentence and sentence.start()>=25:
+                    response=response[:sentence.start()]
+            if ui is not None and ctx.source=="browser" and display!=response:
+                ui["fullAnswer"] = display
+            if not ctx.combined and ctx.intent.name != "inventory" and routing.readonly(ctx.intent) and response:
                 routing.remember(ctx, ("read",ctx.intent))
-            self.dialog.finish(ctx, text, response)
+            self.dialog.finish(ctx, text, display)
             self.prepare_delivery(ctx, text, response)
             if ctx.intent.name not in ("dialog", "info", "clear", "web", "handoff", "pause", "capabilities", "preference"):
                 self.front.desk.schedule.log(
@@ -978,11 +1038,16 @@ class Speakers:
             raise
         finally:
             final = "cancelled" if ctx.cancelled else outcome
+            if self.serial == serial and (ctx.mic is None or self.inputs.get(ctx.channel,"")==ctx.mic):
+                self.quality.record(ctx.project,ctx.channel,final)
             self.quality.add(ctx.project, started, final, ctx.route, follow)
             self.quality.tool(ctx.project,ctx.intent,final)
             if follow and self.dialog.token(ctx.channel) == follow:
                 self.dialog.windows.pop(ctx.channel, None)
-            self.busy = False
+            if acquired:
+                self.selection.turn.release()
+            self.selection.active.pop(ctx.channel, None)
+            self.busy = bool(self.selection.active)
             self.jobs.discard(task)
             desk=self.front.desk
             if desk:desk.partner.measure(ctx.project,"Sprache und Stimmprüfung",started,voice_ok)
@@ -998,7 +1063,7 @@ class Speakers:
             if req.headers.get("X-B1-Interrupt") == "1":
                 return web.json_response({"cancelled": await self.barge(sid, req)})
             begin = time.monotonic()
-            ui={}
+            ui={"_brief":sid!="device" and req.headers.get("X-B1-Brief")=="1"}
             answer = await self.hear(
                 sid,
                 await req.read(),

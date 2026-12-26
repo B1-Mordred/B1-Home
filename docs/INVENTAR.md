@@ -4,7 +4,7 @@ Das Inventar läuft im bestehenden lokalen Docker-Dienst. Artikel, Mengen, Lager
 
 ## In Betrieb nehmen
 
-Eine bestehende Installation nach der [Anleitung für JARVIS 9.0](JARVIS-9.0.md) sichern, aktualisieren, neu bauen und mit der bisherigen Startvariante starten. Gedächtnis und lokaler Arbeitsbereich müssen aktiv sein. Die Tabellen entstehen beim Start. Es gibt keine automatische Übernahme alter Projektmengen und keine automatische Erweiterung der Sprachrechte.
+Eine bestehende Installation nach der [Anleitung für JARVIS 9.5](JARVIS-9.5.md) sichern, aktualisieren, neu bauen und mit der bisherigen Startvariante starten. Gedächtnis und lokaler Arbeitsbereich müssen aktiv sein. Die Tabellen entstehen beim Start. Es gibt keine automatische Übernahme alter Projektmengen und keine automatische Erweiterung der Sprachrechte.
 
 1. Unter **Projekte → Inventar → Artikel anlegen** die Art, einen eigenen eindeutigen Artikelcode, Bezeichnung und Bestand eintragen. Bei Anfangsbestand größer null auch den Lagerort angeben. Die Vorschau mit dem lokalen Anmeldecode bestätigen.
 2. Für Schrauben eignet sich beispielsweise der Code `M3X12`, die Einheit Stück und der Ort „Regal A“. Für eine Bohrmaschine **Einzelgegenstand** mit individueller Nummer wählen. Zwei baugleiche Geräte brauchen verschiedene Codes. Ein Einzelgegenstand hat höchstens ein Stück an genau einem Ort oder ist ausgebucht.
@@ -13,6 +13,12 @@ Eine bestehende Installation nach der [Anleitung für JARVIS 9.0](JARVIS-9.0.md)
 5. Unter **Fehlmengen** stehen Artikel mit offenem Einkaufsbedarf. Der Bereich **Einkaufsliste** fasst Mindestbestand, Projektbedarf und manuelle Wünsche zusammen. Die persönliche Übersicht bezieht Fehlmengen in ihre Hinweise ein. Es wird nichts bestellt.
 
 Mengen sind ganze Einheiten. Für Teilmengen am besten Gramm, Milliliter oder Millimeter wählen. Einheit und Artikelart bleiben nach dem Anlegen fest. Pro Artikel sind bis zu einer Million Einheiten an 64 Lagerorten möglich. Das Journal zeigt Vorgang, Zeitpunkt, Erfassungsweg und Ergebnis. Ältere Buchungen sind seitenweise abrufbar. Nur leere Artikel lassen sich archivieren. Das Archiv bewahrt die Historie, die Archivierung entzieht Projektfreigaben.
+
+## Stücklisten und Korrekturen
+
+Unter **Eigenschaften und Dokumente** bis zu sechs eigene, gleichartige Ersatzartikel eingeben. Die Ansicht **Stückliste** zeigt ungedeckten Bedarf, andere Reservierungen und mögliche Ersatzmengen. Über **Reservierungen prüfen** alle angezeigten Zielmengen prüfen und gemeinsam bestätigen. Ersatzartikel bleiben Vorschläge. Der Preisvergleich berücksichtigt den jeweils gewählten Artikel.
+
+Bei mehreren Treffern „die ersten“ oder „Nummer zwei“ sagen. „Nein, die anderen“ wechselt bei zwei eindeutigen Kandidaten zum anderen Artikel. „Nimm doch nur zwei“ ersetzt einen offenen Einzelvorschlag. Die bisherige Bestätigung verfällt. Eine veränderte Stückliste oder eine zwischenzeitliche Buchung erfordert eine neue Vorschau.
 
 ## Ein Bestand für mehrere Projekte
 

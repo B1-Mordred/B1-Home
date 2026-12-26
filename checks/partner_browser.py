@@ -229,6 +229,50 @@ class Browser(baseline.Browser):
             finally:
                 await browser.close()
 
+    async def test_review_and_commit_bill(self):
+        desk=self.front.desk
+        inv,p=desk.inventory,"Allgemein"
+        row=twin.node(desk,p,dict(name="Halter",value="3",unit="mm",area="Mechanik",reason="Test",stock=0,need=3))
+        with desk.db:
+            model=twin.save(desk.db,p,{"Halter":row},"Test",int(time.time()))
+        def apply(verb,**args):
+            return inv.post(p,verb,args,inv.prepare(p,verb,args))
+        for code in ("ABC","XYZ"):
+            apply("create",code=code,kind="supply",unit="Stück",place="Box",name="Halter "+code,amount=2,minimum=0)
+        apply("link",model=model,node="Halter",id=1,rev=1)
+        async with async_playwright() as pw:
+            browser = await pw.chromium.launch(headless=True, executable_path=os.getenv("CHROMIUM"),
+                args=["--disable-dev-shm-usage","--disable-gpu","--disable-background-networking"])
+            try:
+                page = await browser.new_page()
+                page.set_default_timeout(7000)
+                key=integration.secret("login")
+                await page.goto(str(self.site.make_url("/")))
+                await page.fill("#code",key)
+                await page.click("#login button")
+                await page.click("#work")
+                await page.click("#invNav")
+                await page.click("#invMaterials summary")
+                await page.click("#invBill button")
+                await page.click("#invCatalog summary")
+                await page.select_option("#invAlternatives",value="2")
+                await page.click("#invUpdateCatalog")
+                await page.wait_for_selector('#preview:has-text("XYZ")')
+                await page.fill("#extraCode",key)
+                await page.click('#confirm button[value="yes"]')
+                await page.wait_for_selector('#invMaterials:not([open]) #invBill:has-text("XYZ")',state="attached")
+                await page.click("#invMaterials summary")
+                await page.click("#invBatch")
+                await page.wait_for_selector('#preview:has-text("Stückliste")')
+                self.assertEqual(inv.get(p,1)["mine"],0)
+                await page.fill("#extraCode",key)
+                await page.click('#confirm button[value="yes"]')
+                await page.wait_for_selector('#invBill:has-text("hier reserviert 2")',state="attached")
+                self.assertEqual(inv.get(p,1)["mine"],2)
+                self.assertEqual(inv.get(p,2)["mine"],0)
+            finally:
+                await browser.close()
+
     async def test_console(self):
         desk = self.front.desk
         desk.files.root = Path(self.temp.name) / "project"

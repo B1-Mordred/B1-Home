@@ -87,6 +87,8 @@ def assess(report):
     report["conflicts"] = [name for name in ("Preis", "Version", "Produkt")
         if len({tuple(r["values"][name]) for r in rows if r["values"][name]}) > 1]
     report["checked"] = today.isoformat()
+    from . import evidence
+    evidence.assess(report)
 
 
 def evidence(report):
@@ -94,7 +96,9 @@ def evidence(report):
     unique = sum(not r.get("duplicate") for r in rows)
     recent = sum(r.get("freshness") == "innerhalb von 30 Tagen" for r in rows)
     fields = ", ".join(report.get("conflicts", []))
-    differences = f"Abweichende Angaben bei {fields}." if fields else "Kein eindeutiger Widerspruch erkannt."
+    differences = f"Abweichende Angaben bei {fields}." if fields else (
+        "" if report.get("technicalConflict") else "Kein eindeutiger Widerspruch erkannt.")
+    differences += " "+report.get("crosscheck","")
     return (f"{unique} verschiedene Quellen nach Website und Text, Unabhängigkeit ungeprüft. "
             f"{recent} von {len(rows)} Treffern nennen einen Stand aus den letzten 30 Tagen. {differences}")
 

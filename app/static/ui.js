@@ -121,6 +121,7 @@ function renderSources(parent,rows){
     item.append(link,title,quote);
     if(row.freshness)item.append(element("small","Stand "+(row.asOf?row.asOf+" · ":"")+row.freshness+
       (row.duplicate?" · gleiche Website oder gleicher Text":"")+(row.origin?" · "+row.origin:"")));
+    if(row.crosscheck)item.append(element("small",row.crosscheck));
     list.append(item);
   }
   parent.append(list);if(follow)$("feed").scrollTop=$("feed").scrollHeight;
@@ -211,6 +212,8 @@ function defaultsForVoice(s){
   $("wake").checked=!s.voiceRemembered&&voiceSetting("wake");
   if($("wake").checked)openMic(false);
 }
+try{$("voiceBrief").checked=localStorage.getItem("b1.voice.voiceBrief")==="on";}catch{}
+$("voiceBrief").onchange=()=>rememberVoiceSetting("voiceBrief");
 $("speak").onchange=()=>{rememberVoiceSetting("speak");if(!$("speak").checked){stopCue();synthesis?.abort();output.pause();finishSound?.();}};
 async function submit(text,source="typed"){
   if(!text.trim()||busy||recording||window.voiceUI?.capturing()||window.voiceUI?.processing()||sending&&source!=="voice")return;

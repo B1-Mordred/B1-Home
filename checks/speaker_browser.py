@@ -1011,6 +1011,21 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(self.front.sessions[self.sid]["history"][-1][1]["content"], SEVEN)
                 self.assertEqual(requests, expected)
                 self.assertEqual(calls, expected)
+                while self.h.sound.muted():
+                    await asyncio.sleep(.05)
+                self.text = "Was ist eine reife Banane?"
+                first = "Die Schale einer reifen Banane ist oft gelb."
+                full = first+" Das Fruchtfleisch ist weich."*17
+                self.up.message = {"content":"Verworfen.</think>"+full}
+                await page.evaluate("""async serial=>{
+                    $("voiceBrief").checked=true;
+                    await voiceUI.command(new Uint8Array(96000).fill(24),serial);
+                    await playback;
+                }""", self.h.serial)
+                self.assertEqual(await page.text_content("#transcript"),full)
+                self.assertEqual(await page.locator("#feed article p").last.text_content(),full)
+                self.assertEqual(requests,expected+[first])
+                self.assertEqual(calls,expected+[first])
             finally:
                 await browser.close()
 

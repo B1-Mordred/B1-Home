@@ -5,12 +5,48 @@ from statistics import median
 import time
 
 
+WHY = {"warum hast du gerade nicht auf mich reagiert", "warum hast du nicht auf mich reagiert",
+       "warum hast du gerade nicht geantwortet", "warum hast du nicht geantwortet",
+       "warum hast du mich nicht verstanden", "warum hast du nicht reagiert"}
+CAUSES = {
+    "identity":"Die Stimmprüfung war nicht eindeutig. Bitte sprich einen ganzen Satz.",
+    "transcript":"Ich konnte die Worte nicht sicher verstehen. Bitte frage noch einmal.",
+    "denied":"Die Prüfung der Freigaben oder des Befehls ist fehlgeschlagen.",
+    "short":"Die Sprachprobe war zu kurz. Bitte wiederhole die ganze Frage.",
+    "lost":"Das Zeitfenster für eine Rückfrage war abgelaufen.",
+    "timeout":"Ein lokaler Dienst hat nicht rechtzeitig geantwortet.",
+    "empty":"Ich habe keine sicher verwendbare Antwort erhalten.",
+    "failed":"Ein beteiligter Dienst konnte den Auftrag nicht abschließen.",
+    "cancelled":"Die Verarbeitung wurde abgebrochen.",
+    "echo":"Eine laufende oder gerade beendete Wiedergabe hat die Aufnahme blockiert.",
+    "replay":"Die Aufnahme wurde als mögliche Wiederholung oder Echo verworfen.",
+    "busy":"Die Sprachverarbeitung war noch belegt.",
+    "other":"Ein anderer Eingang hatte bei der Aufnahme Vorrang.",
+}
+
+
 class Quality:
     def __init__(self):
         self.rows = {}
         self.searches = {}
         self.stages = {}
         self.tools = {}
+        self.last = {}
+
+    def record(self, project, channel, reason):
+        if reason not in CAUSES:
+            return
+        now = time.monotonic()
+        self.last = {k:v for k,v in self.last.items() if v[0] > now}
+        if len(self.last) >= 64:
+            self.last.pop(next(iter(self.last)))
+        self.last[project, channel] = now + 180, reason
+
+    def explain(self, project, channel):
+        until, reason = self.last.get((project, channel), (0, ""))
+        if until <= time.monotonic():
+            return "Für diesen Eingang liegt in den letzten drei Minuten kein erkannter Fehler vor."
+        return CAUSES[reason]
 
     def tool(self, project, intent, outcome):
         if not intent or intent.name not in {"calendar","tasks","files","web","inventory","booking",

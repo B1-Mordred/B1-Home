@@ -25,7 +25,67 @@ def scope(ctx):
     return (*dialog.Dialogue.key(ctx), getattr(ctx,"sid",""), getattr(ctx,"mic",""), ctx.serial)
 
 
-def begin(ctx):
+def topic(ref):
+    if ref[0]=="read":
+        return ref[1].name
+    return ref[0]
+
+
+def update(previous,ref):
+    # Only IDs or validated read intents can survive a topic switch. A quote
+    # challenge or a clarification is exclusively for the next turn.
+    now=time.monotonic()
+    tail=[]
+    items=int(ref[0]=="item")
+    for end,r in previous:
+        if end<=now or topic(r) in {"quote","choice"}:
+            continue
+        if r[0]=="item":
+            if items>=3 or ref[0]=="item" and ref[1]==r[1]:
+                continue
+            items+=1
+        elif topic(r)==topic(ref):
+            continue
+        tail.append((end,r))
+    return [(now+TTL,ref),*tail[:7]]
+
+
+def select(saved,text):
+    if not saved:
+        return None
+    t=profiles.normal(text)
+    latest=saved[0][1]
+    topics={topic(r):r for _,r in reversed(saved)}
+    if re.fullmatch(r"(?:und )?wo (?:liegen|lagern|sind) die (.+) von vorhin",t):
+        items=tuple(r[1] for _,r in saved if r[0]=="item")
+        if items:
+            return ("items",items)
+    if t in {"zurück zum vorletzten artikel","nochmal der vorletzte artikel"}:
+        items=[r for _,r in saved if r[0]=="item"]
+        return items[1] if len(items)>=2 else None
+    if t in {"nein die anderen","nein die andere","nein den anderen","nein das andere","doch die anderen"}:
+        return topics.get("choice") or topics.get("item")
+    if latest[0]=="quote" and t.startswith(("ich bestätige","preissuche","preisabfrage")):
+        return latest
+    if t.startswith(("zurück zum projekt","zurück zur stückliste","was fehlt für das projekt")):
+        return topics.get("plan")
+    if t.startswith(("und die termine","und meine termine","zurück zum kalender")):
+        return topics.get("calendar")
+    if t.startswith(("zurück zu den aufgaben","und die aufgaben")):
+        return topics.get("tasks")
+    if t.startswith(("zurück zum artikel","zurück zum inventar","was steht im datenblatt","lies das datenblatt",
+                     "welche eigenschaften","wo liegen die","und wo liegen","wo lagern die","und wie viele sind",
+                     "wie viele sind reserviert","wie viele davon sind reserviert")):
+        return topics.get("item")
+    return latest
+
+
+def active(saved):
+    now=time.monotonic()
+    return [(end,ref) for end,ref in saved if end>now]
+
+
+def begin(ctx,text=""):
     store = getattr(ctx.hub, "dialog", None)
     if not store or not ctx.ident:
         return None
@@ -34,7 +94,18 @@ def begin(ctx):
     if not dialog.Dialogue.allowed(ctx):
         return None
     epoch = ctx.hub.front.desk.policy.view(ctx.project)["epoch"]
-    return saved[2] if saved and saved[1]==epoch else None
+    ctx.topics=active(saved[2]) if saved and saved[1]==epoch and not dialog.SHIFT.match(text) else []
+    return select(ctx.topics,text)
+
+
+def retain(ctx):
+    """Allow a chat interlude without renewing a prior read or keeping consent alive."""
+    if not dialog.Dialogue.allowed(ctx):
+        return
+    keep=[(end,r) for end,r in active(getattr(ctx,"topics",())) if topic(r) not in {"quote","choice"}]
+    if keep:
+        epoch=ctx.hub.front.desk.policy.view(ctx.project)["epoch"]
+        ctx.hub.dialog.references[scope(ctx)]=(max(end for end,_ in keep),epoch,keep)
 
 
 def remember(ctx, ref):
@@ -44,14 +115,15 @@ def remember(ctx, ref):
     refs = ctx.hub.dialog.references
     if len(refs)>=128:
         refs.pop(next(iter(refs)))
-    refs[scope(ctx)] = (time.monotonic()+TTL, epoch, ref)
+    refs[scope(ctx)] = (time.monotonic()+TTL, epoch, update(getattr(ctx,"topics",()),ref))
 
 
 def typed(session, policy, project):
     saved = session.pop("toolRef", None)
     if (saved and saved[0]>time.monotonic() and saved[1:3]==(project,policy.view(project)["epoch"])
             and policy.limit(project,"memory")>=2):
-        return saved[3]
+        return active(saved[3])
+    return []
 
 
 def follow(text, ref):
@@ -60,13 +132,24 @@ def follow(text, ref):
         return
     from .commands import Intent
     t = profiles.normal(text)
+    if ref[0]=="choice" and (t in {"1","2","3"} or re.fullmatch(
+            r"(?:nein |ich meine )?(?:den |die |das |der |nummer |mit code )?(?:erste[nr]?|zweite[nr]?|dritte[nr]?|eins|zwei|drei|[123])",t)
+            or t.startswith(("mit code ","ich meine "))):
+        return Intent("inventory",3,"inventory","choose",text)
+    if ref[0] in ("item","items"):
+        if m:=re.fullmatch(r"(?:und )?wo (?:liegen|lagern|sind) die (.+) von vorhin",t):
+            return Intent("inventory",3,"inventory","back",m[1])
+    if t in {"zurück zum kalender","zurück zu den aufgaben","zurück zum artikel","zurück zum inventar",
+             "zurück zum vorletzten artikel","nochmal der vorletzte artikel",
+             "zurück zum projekt","zurück zur stückliste","und die aufgaben"}:
+        t="nochmal"
     if ref[0] == "read":
         previous = ref[1]
         if t in REPLAY and readonly(previous):
             return previous
         if previous.name in ("calendar","tasks") and t.removeprefix("und ") in ("welche","welche denn","zeige sie","welche sind das"):
             return Intent(previous.name,3,previous.name,previous.arg.removeprefix("count-") if previous.name=="calendar" else "")
-        if previous.name=="calendar" and t in ("und morgen","und heute","und übermorgen"):
+        if previous.name=="calendar" and re.fullmatch(r"und (?:(?:die |meine )?termine )?(?:morgen|heute|übermorgen)",t):
             day = t.split()[-1]
             return Intent("calendar",3,"calendar",("count-" if previous.arg.startswith("count-") else "")+day)
         if previous.name=="files" and (m:=re.fullmatch(r"und (?:was steht dort )?(?:zu|über) (.{2,100})",t)):
@@ -81,3 +164,84 @@ def follow(text, ref):
             return Intent("inventory",3,"inventory","price")
         if t in REPLAY or t in {"und welche fehlen","welche fehlen","was fehlt davon"}:
             return Intent("inventory",3,"inventory","again")
+
+
+def plan(text):
+    """Compile explicit conjunctions to at most three deterministic local reads."""
+    from .. import pixels
+    from .commands import parse
+    if len(text)>500 or not text.isprintable() or text.startswith("/") or pixels.SECRET.search(text):
+        return ()
+    parts=re.split(r"\s+und (?:dann )?(?=(?:welche|was|wie|wo|habe|haben|zeige|inventar|termine|"
+                   r"aufgaben|einkaufsliste|stückliste|meine)\b)", profiles.normal(text))
+    if not 2<=len(parts)<=3:
+        return ()
+    steps=[]
+    for part in parts:
+        try:
+            intent=parse(part)
+        except ValueError:
+            return ()
+        if intent.name in dialog.READ or (intent.name=="inventory" and intent.arg in {
+                "lookup","shopping","forecast","low","plan","list","place","enough","alternatives"}):
+            steps.append(intent)
+        else:
+            return ()
+    return tuple(steps)
+
+
+def combine(desk,project,steps,*,ctx=None,session=None,room_check=None):
+    """Validate the entire plan before the first read. No external calls, writes or model prompts."""
+    from ..inventory import commands as stock, Problem
+    from . import capabilities
+    inv=desk.inventory
+    for step in steps:
+        if step.name=="inventory":
+            inv.ensure(project,1,session)
+        else:
+            desk.policy.require(project,step.tool,1)
+        if ctx:
+            if ctx.short or ctx.overlap or not capabilities.permitted(ctx,step.name):
+                raise Problem("Für die kombinierte Frage fehlen persönliche Leserechte.")
+            ctx.intent=step
+            ctx.check()
+            if room_check:
+                room_check(project,3,"speakers","terminals",step.tool)
+            if step.name=="inventory" and step.arg in {"plan","enough","alternatives"} and not capabilities.permitted(ctx,"partner"):
+                raise Problem("Für die Materialplanung fehlt die persönliche Werkstattfreigabe.")
+    answers, refs=[],[]
+    for step in steps:
+        if step.name=="inventory":
+            answer,ref=stock.read(inv,project,step.arg,step.value)
+        else:
+            answer,ref=dialog.local_read(desk,project,step),("read",step)
+        if ref and ref[0]=="choice":
+            return answer,[ref]
+        answers.append(answer)
+        if ref:
+            refs.append(ref)
+    return " ".join(answers),refs
+
+
+def speak_plan(ctx,steps,room_check=None):
+    from ..inventory import Problem
+    if ctx.short or ctx.overlap:
+        raise ValueError()
+    try:
+        full,refs=combine(ctx.hub.front.desk,ctx.project,steps,ctx=ctx,room_check=room_check)
+    except Problem as exc:
+        from .commands import Intent
+        ctx.intent=Intent("capabilities",1,"speakers","unavailable")
+        ctx.combined=True
+        ctx.check()
+        return str(exc)
+    if refs and dialog.Dialogue.allowed(ctx):
+        for ref in refs[:-1]:
+            ctx.topics=update(ctx.topics,ref)
+        remember(ctx,refs[-1])
+    ctx.combined=True
+    if len(full)>380:
+        spoken=full[:379].rsplit(" ",1)[0].rstrip()+"…"
+        ctx.display=(spoken,full)
+        return spoken
+    return full

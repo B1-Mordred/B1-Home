@@ -6,6 +6,7 @@ from .. import pixels
 from ..inventory import commands as stock
 from . import capabilities, commands, dialog, recovery, routing, semantic, websearch
 from .profiles import normal
+from .quality import WHY
 
 
 @dataclass
@@ -46,7 +47,11 @@ async def answer(world, hub, r, person, text, check, before, *, workspace, booki
         store.expire()
     key = dialog.Dialogue.key(ctx)
     previous = store.room_reports.pop(key,None) if store else None
-    ctx.reference = routing.begin(ctx)
+    ctx.reference = routing.begin(ctx,text)
+    if steps:=routing.plan(text):
+        if not workspace or before!=hub.sound.epoch:
+            raise ValueError()
+        return routing.speak_plan(ctx,steps,world.require),None,ctx
     follow_intent = routing.follow(text, ctx.reference)
     if stock.parse(text) or dialog.count_query(text) or follow_intent:
         if not workspace or before != hub.sound.epoch:
@@ -63,6 +68,10 @@ async def answer(world, hub, r, person, text, check, before, *, workspace, booki
         ctx.booking = booking
         reply = await stock.handle(ctx)
         return reply[:380], ctx.report, ctx
+    if phrase in WHY:
+        ctx.intent = commands.Intent("capabilities", 1, "speakers", "diagnosis")
+        capabilities.enforce(ctx)
+        return hub.quality.explain(p, channel), None, ctx
     if capabilities.question(text):
         return capabilities.status(ctx), None, ctx
     if phrase in dialog.TAKE | dialog.RESUME:

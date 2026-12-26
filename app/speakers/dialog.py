@@ -206,6 +206,9 @@ class Dialogue:
             if not routing.readonly(ctx.intent) or routing.scope(ctx) not in self.references:
                 return
         now = time.monotonic()
+        if kind=="dialog" and edit!="new":
+            from . import routing
+            routing.retain(ctx)
         if kind == "dialog" and edit not in ("repeat", "resume"):
             # Never include file excerpts, calendar entries or command results in model messages.
             key = self.key(ctx)
@@ -250,6 +253,12 @@ def count_query(text):
 def query(text, previous):
     """Only supported local reads, without external fetches, prompts or tool generation."""
     simple = normal(text)
+    if m:=re.fullmatch(r"und (?:die |meine )?termine (heute|morgen|übermorgen)",simple):
+        return "calendar",m[1]
+    if simple in {"und die aufgaben","zurück zu den aufgaben"}:
+        return "tasks",""
+    if simple=="zurück zum kalender":
+        return "calendar","heute"
     if count := count_query(text):
         return count
     if m := re.fullmatch(r"(?:was steht (heute|morgen|übermorgen) an terminen an|"

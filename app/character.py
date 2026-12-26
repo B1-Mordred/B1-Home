@@ -108,7 +108,7 @@ def sound(settings, index=None):
         **{k: row[k] for k in ("voice", "speaker", "speed", "volume", "variation")}))
 
 
-def delivery(settings, question, answer):
+def delivery(settings, question, answer, *, habits=()):
     """Derive a single Piper setting for this turn. Never alter saved preferences."""
     data = sound(settings)
     if normalized(question) in ("langsamer", "schneller"):
@@ -126,6 +126,16 @@ def delivery(settings, question, answer):
         pace, variation = 0, 0
     data["pause_ms"] = (190 if SERIOUS.search(question+" "+answer) or len(answer) >= 190 else
                         130 if answer.endswith("?") else 90)
+    if normalized(question) not in ("langsamer", "schneller") and not SERIOUS.search(question+" "+answer):
+        if "langsamere sprache" in habits:
+            pace -= 9
+        elif "schnellere sprache" in habits:
+            pace += 7
+        if re.search(r"\b\d+(?:[,.]\d+)?\s*(?:mm|cm|kg|mAh|Volt|Euro|EUR|Uhr)\b",answer,re.I):
+            pace = min(pace, -4)
+            data["pause_ms"] = max(155, data["pause_ms"])
+        if "deutliche pausen" in habits:
+            data["pause_ms"] = min(240,data["pause_ms"]+60)
     data["speed"] = min(120, max(80, data["speed"] + pace))
     data["variation"] = min(100, max(0, data["variation"] + variation))
     return validate_sound(data)
@@ -197,7 +207,7 @@ class Character:
             return "Sie sind JARVIS. Antworten Sie in ein bis drei kurzen Sätzen auf Deutsch in der höflichen Sie-Form."
         return "Du bist JARVIS. Antworte auf Deutsch in ein bis drei kurzen Sätzen."
 
-    def style(self, text, history=(), *, expressive=False, sober=False):
+    def style(self, text, history=(), *, expressive=False, sober=False, dry=False):
         """Only for free-form local chat, never for a tool, review, web result or fixed response."""
         profile = self.data["profiles"][self.data["active"]]
         history = tuple(history)
@@ -207,6 +217,8 @@ class Character:
             return " ".join(["Antworte einfühlsam und sachlich, ohne Humor, Ironie oder Sarkasmus.",*address])
         situation = ""
         if expressive:
+            if re.search(r"(?i)\b(?:frustriert|ärgerlich|kaputt|ausgefallen|streit|traurig|sorgen|gescheitert|das nervt)\b",text):
+                return " ".join(["Nimm die Schwierigkeit ernst. Biete einen konkreten nächsten Schritt an. Kein Sarkasmus.",*address])
             if re.search(r"(?i)\b(?:unsicher|stimmt das|bist du sicher|enttäuscht|genervt|verwirrt|"
                          r"noch einmal|verstehe ich nicht|klappt nicht|funktioniert nicht)\b", text):
                 return " ".join(["Antworte geduldig und präzise. Nenne Unsicherheiten und den nächsten Schritt. Kein Sarkasmus.", *address])
@@ -229,6 +241,8 @@ class Character:
                 "Richte ihn ausschließlich auf die Situation, nie auf eine Person. "
                 "Bei ernsten Themen, Unsicherheit, Risiken oder Fehlern immer sachlich bleiben."
                 if joke else "Verzichte diesmal auf Ironie und Sarkasmus.")
+        if expressive and dry and joke:
+            hint += " Bevorzuge eine knappe Untertreibung zur Situation."
         return " ".join(filter(None, (TONES[profile["tone"]], LENGTHS[profile["length"]], situation,
                          *(rule for label,rule in rules if not label.endswith("-Ansprache")), hint,
                          "Keine Kommentare zum eigenen Stil.", *address)))

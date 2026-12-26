@@ -16,7 +16,7 @@ window.inventoryUI=({panel,sendAction,confirmAction,action,bind,options,block,re
   const image=(k,encoded)=>{el(k).src="data:image/jpeg;base64,"+encoded;hide(k,false);};
   function reset(){
     stop();clearImage("Image");clearImage("Preview");
-    for(const id of ["Commitments","Audit","Shopping","Advice","DocLinks","Excerpt","Docs","ScanInfo","OverviewTitle"])text(id,"");
+    for(const id of ["Commitments","Audit","Shopping","Advice","DocLinks","Excerpt","Docs","Alternatives","Bill","BillTitle","ScanInfo","OverviewTitle"])text(id,"");
     set("Props","");set("Aliases","");
     generation++;data=row=importing=focus=null;filter="all";
     hide("Body",true);hide("New",true);
@@ -95,7 +95,7 @@ window.inventoryUI=({panel,sendAction,confirmAction,action,bind,options,block,re
     stop();clearImage("Image");
     row=active;importing=null;list();relation();
     for(const id of ["Plan","Catalog","Pictures"])el(id).open=false;
-    for(const id of ["Commitments","DocLinks","Excerpt","Docs"])text(id,"");
+    for(const id of ["Commitments","DocLinks","Excerpt","Docs","Alternatives"])text(id,"");
     for(const id of ["Due","Serial","Props","Aliases","Term","Buy","Hold"])set(id,"");
     hide("Empty",!!row);hide("Create",true);hide("Selected",!row);
     for(const id of ["Log","Change","Share"])el(id).open=false;
@@ -121,6 +121,11 @@ window.inventoryUI=({panel,sendAction,confirmAction,action,bind,options,block,re
     set("Props",Object.entries(row.properties||{}).map(([k,v])=>k+" = "+v).join("\n"));
     set("Aliases",(row.aliases||[]).join("\n"));
     if(row.own){
+      for(const alt of data.items){
+        if(!alt.own||alt.archived||alt.id===row.id||alt.unit!==row.unit||alt.kind!==row.kind)continue;
+        const chosen=row.alternatives?.includes(alt.id)||false;
+        el("Alternatives").add(new Option(alt.name+" · "+alt.code,alt.id,chosen,chosen));
+      }
       for(const doc of data.documents){
         const selected=row.documents.some(d=>d.id===doc.id);
         el("Docs").add(new Option(doc.name,doc.id,selected,selected));
@@ -152,11 +157,28 @@ window.inventoryUI=({panel,sendAction,confirmAction,action,bind,options,block,re
       throw new Error("Eigenschaften jeweils als Name = Wert angeben.");
     return save("catalog",{...ref(row),serial:get("Serial"),due:get("Due"),aliases:lines("Aliases"),
       properties:Object.fromEntries(props),publicTerm:get("Term"),
+      alternatives:Array.from(el("Alternatives").selectedOptions,v=>Number(v.value)),
       documents:Array.from(el("Docs").selectedOptions,v=>Number(v.value))});
   });
   on("Reserve",()=>save("reserve",{...ref(row),amount:number("Hold")}));
   on("Shop",()=>save("shop",{...ref(row),amount:number("Buy")}));
+  on("Batch",()=>save("batch",{}));
   function summary(active){
+    const bill=data.bill||[];
+    hide("Materials",!bill.length);
+    text("BillTitle","Stückliste · "+bill.length+" Positionen · "+bill.filter(v=>!v.id||v.gap).length+" offen");
+    el("Batch").disabled=data.level<2||bill.some(v=>!v.id)||!bill.some(v=>v.held<Math.min(v.need,v.planned));
+    for(const v of bill){
+      const label=v.name+" · "+v.need+" Stück benötigt";
+      if(!v.id){block(el("Bill"),label,"Bestand nicht verknüpft oder gesperrt.");continue;}
+      const card=block(el("Bill"),label+" · "+v.code,
+        "Nach Planung verfügbar "+v.planned+" · hier reserviert "+v.held+" · anderweitig reserviert "+v.other+
+        (v.gap?" · Fehlmenge "+v.gap:" · gedeckt"));
+      for(const a of v.alternatives)card.append(element("p","Möglicher Ersatz · "+a.amount+" × "+a.name+" ("+a.code+")"));
+      card.append(actionButton("Artikel öffnen",()=>{
+        filter="all";set("Search","");choose(active.find(r=>r.id===v.id));el("Detail").scrollIntoView();
+      }));
+    }
     const warnings=active.flatMap(r=>r.advice.map(note=>[r,note]));
     text("OverviewTitle","Einkaufsliste · "+data.shopping.length+" Positionen     /     Wartung und Verbrauch · "+warnings.length+" Hinweise");
     function add(id,r,info){

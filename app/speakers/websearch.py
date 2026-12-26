@@ -207,6 +207,8 @@ def spoken(report, follow=""):
     hosts = ", ".join(r["host"] for r in rows[:4])
     if follow == "sources":
         return "Genutzt habe ich " + hosts + "."
+    if follow in ("","summary") and report.get("technicalConflict"):
+        return report["crosscheck"]+" Eine eindeutige technische Angabe kann ich daraus nicht ableiten."
     if follow in ("", "summary") and report.get("conclusion"):
         return report["conclusion"]
     if follow == "summary":
@@ -375,7 +377,7 @@ async def answer(front, query, check, report=None, follow="", *, synthesis=False
         check()
         return "Ich konnte keine passenden Webquellen auswerten.", None
     check()
-    if synthesis:
+    if synthesis and not result.get("technicalConflict"):
         try:
             await summarize(front, query, result)
         except (*research.WEB_ERRORS, AttributeError, IndexError):

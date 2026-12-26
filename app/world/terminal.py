@@ -1,5 +1,6 @@
 """Short-lived, owner-selected displays. No admin session, prompts, arbitrary TTS or commands on the wire."""
 
+import asyncio
 import base64
 import collections
 import os
@@ -253,12 +254,18 @@ class Displays:
         view, _ = self.access(r)
         grant = r.get("feed")
 
+        selection = getattr(hub, "selection", None)
+        channel = "term/" + r["name"] + "/" + r.get("identity", "")
+
+        def available():
+            return selection.available(channel, hub.busy) if selection else not hub.busy
+
         def current():
             return (hub.serial == serial and hub.sound.epoch == epoch and not hub.sound.muted()
-                    and not hub.busy and self.handsfree(r) and time.monotonic() - r["last"] <= 12
+                    and available() and self.handsfree(r) and time.monotonic() - r["last"] <= 12
                     and self.access(r)[0] is view and r.get("feed") is grant)
 
-        if hub.busy or hub.sound.muted():
+        if not available() or hub.sound.muted():
             return {"awake": False}
         r["waking"] = True
         try:
@@ -311,25 +318,51 @@ class Displays:
                 raise ValueError()
 
         check()
-        if not r["talk"] or hub.busy or not isinstance(clip, str) or len(clip) > 430000:
+        selection = getattr(hub,"selection",None)
+        channel = source + "/" + r.get("identity","")
+        if not r["talk"] or not isinstance(clip, str) or len(clip) > 430000:
+            raise ValueError()
+        raw = base64.b64decode(clip, validate=True)
+        if not 32000 <= len(raw) <= 320000 or len(raw) % 2:
+            raise ValueError()
+        before = hub.sound.epoch
+        if selection:
+            if not selection.available(channel,hub.busy) or not await selection.enter(channel,raw):
+                if serial == hub.serial:
+                    hub.quality.record(p,channel,"other")
+                raise ValueError()
+            check()
+            if (not selection.available(channel,hub.busy) or before != hub.sound.epoch or
+                    not r["talk"] or channel != source + "/" + r.get("identity","")):
+                raise ValueError()
+        elif hub.busy:
             raise ValueError()
         now = time.monotonic()
         while hub.limits and now - hub.limits[0] > 60:
             hub.limits.popleft()
         if len(hub.limits) >= 24:
             raise ValueError()
-        hub.limits.append(now)
-        raw = base64.b64decode(clip, validate=True)
-        if not 32000 <= len(raw) <= 320000 or len(raw) % 2 or not hub.sound.claim(raw):
+        if not hub.sound.claim(raw):
+            if selection:
+                hub.quality.record(p, channel, "replay")
             raise ValueError()
-        before = hub.sound.epoch
+        hub.limits.append(now)
+        if selection:
+            selection.active[channel] = now
+        acquired = False
         ctx = None
         outcome, route = "identity", "room"
         hub.busy = True
         try:
             self.w.d.front.governor.voice()
             proof = await hub.worker("speaker", raw)
+            if selection:
+                async with asyncio.timeout(6):
+                    await selection.turn.acquire()
+                    acquired = True
             check()
+            if before != hub.sound.epoch or not r["talk"]:
+                raise ValueError()
             person = hub.vault.identify(p, proof)
             if (
                 not person
@@ -341,7 +374,15 @@ class Displays:
             booking = dialogue.bookings.pop((p, person.ident, source + "/" + r["identity"]), None) if dialogue else None
             outcome = "transcript"
             transcript = await hub.worker("stt", raw)
+            if not transcript["text"].strip() and not transcript.get("uncertain") and not booking:
+                from ..speakers.transcript import recover
+                check()
+                if before != hub.sound.epoch:
+                    raise ValueError()
+                transcript = await recover(hub.worker, raw)
             text = transcript["text"].strip()
+            if not text:
+                raise ValueError()
             phrase = normal(text)
             outcome = "denied"
             check()
@@ -406,7 +447,13 @@ class Displays:
                 hub.quality.add(p, now, outcome, route, route == "follow")
                 if ctx:
                     hub.quality.tool(p,ctx.intent,outcome)
-            hub.busy = False
+            if acquired:
+                selection.turn.release()
+            if selection:
+                selection.active.pop(channel,None)
+                if serial == hub.serial:
+                    hub.quality.record(p,channel,outcome)
+            hub.busy = bool(selection and selection.active)
 
     async def exchange(self, op, bearer, data):
         if not self.enabled:

@@ -96,7 +96,7 @@ def movement(row, op, args):
     return bins, detail + f" · Gesamtbestand von {old} auf {total} {row['unit']}"
 
 
-from . import catalog, planning
+from . import catalog, planning, workshop
 
 
 def erase_project(db, p):
@@ -210,11 +210,12 @@ class Inventory:
             active = {r["id"] for r in items if not r["archived"]}
             nodes = [dict(name=k, stock=v["stock"], need=v["need"], linked=k in links,
                           item=links[k] if links.get(k) in active else 0) for k, v in rows.items()]
+        bill=workshop.parts(self,p,items)[1] if rev else []
         vision = catalog.vision_access(self,p)
         issues = [r["code"] for r in items if r["own"] and (
             r["reserved"]>r["stock"] or not self.db.execute("""SELECT 1 FROM inventory_events
             WHERE item=? AND rev=? AND stock=?""",(r["id"],r["rev"],r["stock"])).fetchone())]
-        return dict(level=level, items=items, nodes=nodes, model=rev, units=UNITS,
+        return dict(level=level, items=items, nodes=nodes, model=rev, units=UNITS, bill=bill,
                     shopping=planning.shopping(items), documents=list(docs.values()),
                     vision=vision, camera=vision and self.d.ops.vision.state(p)["camera"], issues=issues)
 
@@ -225,8 +226,11 @@ class Inventory:
     def prepare(self, p, op, a, *, voice=False, photo=None):
         """Return a canonical proposal. Rebuild under the same gates immediately before applying it."""
         self.ensure(p, 4 if voice else 2)
-        if not isinstance(a, dict) or voice and op not in ("in", "out", "move", "reserve", "shop"):
+        if not isinstance(a, dict) or voice and op not in ("in", "out", "move", "reserve", "shop","batch"):
             raise ValueError()
+        if op=="batch":
+            fields(a,())
+            return workshop.proposal(self,p,voice)
         model = None
         if op in ("import", "link", "unlink"):
             self.d.partner.ensure(p, 2)
@@ -387,7 +391,10 @@ class Inventory:
             value, detail = self.prepare(p, op, a, voice=voice, photo=proof[0] if op=="picture" else None)
             if proof != (value, detail):
                 raise Problem("Datenstand geändert. Bitte neu beginnen.")
-            if op in ("create", "import"):
+            if op=="batch":
+                model,ident=None,None
+                workshop.post(self.db,p,value,voice)
+            elif op in ("create", "import"):
                 model, name, item_code, kind, unit, minimum, bins = value
                 ident = self.db.execute("""INSERT INTO inventory_items(project,rev,code,name,kind,unit,minimum,bins)
                     VALUES(?,1,?,?,?,?,?,?)""", (p, item_code, name, kind, unit, minimum, dump(bins))).lastrowid
@@ -431,13 +438,15 @@ class Inventory:
                 self.db.execute("DELETE FROM inventory_links WHERE project=? AND node=?", (p, node))
                 if ident:
                     self.db.execute("INSERT INTO inventory_links VALUES(?,?,?)", (p, node, ident))
-            if op not in ("link", "unlink"):
+            if op not in ("link", "unlink","batch"):
                 current = self.get(p, ident, True)
                 self.db.execute("INSERT INTO inventory_events VALUES(?,?,?,?,?,?)",
                                 (ident, current["rev"], int(time.time()), "Sprache" if voice else "Oberfläche",
                                  detail, current["stock"]))
         self.d.revision[p] = self.d.revision.get(p, 0) + 1
         result = dict(id=ident, text="Inventar aktualisiert.")
-        if op not in ("link", "unlink"):
+        if op=="batch":
+            result.update(positions=len(value[2]))
+        elif op not in ("link", "unlink"):
             result.update(stock=current["stock"], unit=current["unit"], name=current["name"])
         return result

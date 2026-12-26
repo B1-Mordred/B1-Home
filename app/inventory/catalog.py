@@ -35,7 +35,7 @@ def documents(inv, p):
 
 
 def prepare(inv, p, row, a):
-    fields(a, ("id","rev","serial","aliases","properties","documents","due","publicTerm"))
+    fields(a, ("id","rev","serial","aliases","properties","documents","due","publicTerm","alternatives"))
     serial = label(a["serial"], 48) if a["serial"] else ""
     if serial:
         if row["kind"] != "asset":
@@ -64,11 +64,21 @@ def prepare(inv, p, row, a):
     if a["publicTerm"]:
         from ..speakers.websearch import public
         term = public(label(a["publicTerm"],60))
-    meta = dict(serial=serial, aliases=aliases, properties=props, documents=refs, due=due, publicTerm=term)
+    alternatives=a.get("alternatives",[])
+    if not isinstance(alternatives,list) or len(alternatives)>6:
+        raise Problem("Höchstens sechs gleichartige Ersatzartikel auswählen.")
+    names=[]
+    for ident in alternatives:
+        alt=inv.get(p,integer(ident,1))
+        if (alt["id"]==row["id"] or not alt["own"] or alt["unit"]!=row["unit"]
+                or alt["kind"]!=row["kind"] or alternatives.count(ident)!=1):
+            raise Problem("Ersatz muss ein anderer eigener Artikel derselben Art und Einheit sein.")
+        names.append(alt["name"]+" ("+alt["code"]+")")
+    meta = dict(alternatives=alternatives, serial=serial, aliases=aliases, properties=props, documents=refs, due=due, publicTerm=term)
     detail = "Artikeldaten ersetzen · " + " · ".join([
         "Seriennummer " + (serial or "–"), "Weitere Namen " + (", ".join(aliases) or "–"),
         "Eigenschaften " + (", ".join(k+" = "+v for k,v in props.items()) or "–"),
-        f"{len(refs)} Dokumente", "Wartung " + (due or "–"), "Öffentlicher Suchbegriff " + (term or "–")])
+        "Vorgeschlagener Ersatz " + (", ".join(names) or "–"), f"{len(refs)} Dokumente", "Wartung " + (due or "–"), "Öffentlicher Suchbegriff " + (term or "–")])
     return dump(meta), detail
 
 

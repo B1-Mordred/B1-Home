@@ -1,12 +1,14 @@
 """Short-window microphone selection and cancellation of the local playback reference."""
 
 import asyncio
+from collections import deque
+from statistics import median
 import secrets
 import time
 import numpy as np
 
 
-def quality(raw):
+def levels(raw):
     x = np.frombuffer(raw, "<i2").astype(np.float32)
     frames = x[: len(x) // 320 * 320].reshape(-1, 320)
     level = np.std(frames, axis=1)
@@ -16,7 +18,49 @@ def quality(raw):
     gain = min(1.0, signal / 2000)
     active = min(1.0, np.count_nonzero(level > max(170, 2 * floor)) / 60)
     clipped = min(1.0, float(np.mean(np.abs(x) > 32300)) * 30)
-    return float(snr + 8 * gain + 6 * active - 40 * clipped)
+    return (float(snr + 8 * gain + 6 * active - 40 * clipped), float(floor),
+            float(snr), float(clipped))
+
+
+def quality(raw):
+    return levels(raw)[0]
+
+
+class Calibration:
+    """Volatile noise observations. No signal samples, speaker identity or device IDs on output."""
+    def __init__(self):
+        self.rows = {}
+
+    def observe(self, channel, raw):
+        now = time.monotonic()
+        self.expire(now)
+        if channel not in self.rows and len(self.rows) >= 32:
+            self.rows.pop(next(iter(self.rows)))
+        score, floor, snr, clip = levels(raw)
+        rows = self.rows.setdefault(channel, deque(maxlen=12))
+        rows.append((now, floor, snr, clip))
+        if len(rows) >= 3:
+            score -= min(4, median(x[1] for x in rows) / 300)
+            score -= 5 * median(x[3] for x in rows)
+        return score
+
+    def expire(self, now):
+        for channel, rows in list(self.rows.items()):
+            while rows and now - rows[0][0] > 900:
+                rows.popleft()
+            if not rows:
+                del self.rows[channel]
+
+    def report(self):
+        self.expire(time.monotonic())
+        summaries = []
+        for channel, rows in self.rows.items():
+            kind = {"browser":"Browser", "device":"USB", "term":"Raumterminal"}.get(channel.split("/")[0],"Kamera")
+            floor, snr, clip = (median(x[i] for x in rows) for i in range(1,4))
+            advice = ("Kalibrierung läuft" if len(rows) < 3 else "Pegel reduzieren" if clip > .15
+                      else "Abstand verringern oder Störgeräusche reduzieren" if snr < 10 else "Pegel geeignet")
+            summaries.append(dict(kind=kind, samples=len(rows), floor=round(floor), snr=round(snr), advice=advice))
+        return summaries
 
 
 class Selection:
@@ -24,9 +68,19 @@ class Selection:
 
     def __init__(self, delay=0.32):
         self.delay = delay
+        self.calibration = Calibration()
+        self.active = {}
+        self.turn = asyncio.Lock()
         self.batch = {}
 
+    def available(self, channel, busy):
+        # Retain the global echo separation while an earlier turn is in flight,
+        # even if a transport supplies a different PCM representation.
+        return (not busy or (bool(self.active) and time.monotonic() - max(self.active.values()) >= 1.5)) and (
+            len(self.active) < 3 and channel not in self.active)
+
     def reset(self):
+        self.calibration.rows.clear()
         for _, future in self.batch.values():
             if not future.done():
                 future.set_result(False)
@@ -42,14 +96,16 @@ class Selection:
                 future.set_result(key == best)
         self.batch = {}
 
-    async def enter(self, channel, raw):
+    async def enter(self, channel, raw, *, priority=False):
         if channel in self.batch or len(self.batch) >= 9:
             return False
         loop = asyncio.get_running_loop()
         if not self.batch:
             loop.call_later(self.delay, self.choose, self.batch)
         future = loop.create_future()
-        self.batch[channel] = quality(raw), future
+        score = self.calibration.observe(channel, raw)
+        # Prefer an ongoing conversation only when signal quality is comparable.
+        self.batch[channel] = score + (4 if priority and score >= 10 else 0), future
         return await future
 
 

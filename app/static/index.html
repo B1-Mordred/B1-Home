@@ -97,6 +97,7 @@
   <label>Ausgabe<select id="output"><option value="">Standardlautsprecher</option></select></label>
   <label class="toggle"><input type="checkbox" id="wake"><span id="wakeLabel">„Hey Jarvis“ aktivieren</span></label>
   <label class="toggle"><input type="checkbox" id="speak">Antworten vorlesen</label>
+  <label class="toggle"><input type="checkbox" id="voiceBrief">Im geprüften Sprachchat nur den ersten Satz vorlesen, wenn passend</label>
   <small>Nur im geöffneten Tab. Der Browser muss das Mikrofon freigeben.</small>
   </details>
   <details id="memory"><summary>Notizen und Erinnerungen</summary>
@@ -181,6 +182,12 @@
           <div><h4>Verbrauch und Wartung</h4><small>Prognose aus 30 Tagen ab zwei Verbrauchstagen. Hinweise ab 14 Tagen Restzeit.</small><div id="invAdvice"></div></div>
         </div>
       </details>
+      <details id="invMaterials" hidden>
+        <summary id="invBillTitle">Stückliste</summary>
+        <p>Der Plan berücksichtigt andere Projekte. Die gemeinsame Reservierung berücksichtigt nur die für dieses Projekt noch verfügbaren Mengen. Ersatzartikel sind nur Vorschläge.</p>
+        <div id="invBill"></div>
+        <button id="invBatch" class="primary">Reservierungen prüfen</button>
+      </details>
       <div class="invGrid">
         <div>
           <label>Artikel, Code oder Lagerort<input id="invSearch" type="search" maxlength="100" placeholder="Suchen oder Barcode scannen" autocomplete="off"></label>
@@ -244,6 +251,8 @@
                 <label>Eigenschaften, eine pro Zeile<textarea id="invProps" rows="3" placeholder="Material = Edelstahl"></textarea></label>
                 <label>Öffentlicher Suchbegriff für Preise<input id="invTerm" maxlength="60" placeholder="Optional, z. B. Zylinderschraube M3x12"></label>
                 <small>Nur allgemeine Produktangaben eintragen. Der Suchbegriff wird erst nach Bestätigung im Dialog gesendet.</small>
+                <label>Möglicher Ersatz · bis zu sechs eigene Artikel<select id="invAlternatives" multiple size="3"></select></label>
+                <small>Kompatibilität selbst prüfen. JARVIS schlägt freien Ersatz vor und bucht ihn nur auf ausdrücklichen Auftrag.</small>
                 <label>Projektwissen · Mehrfachauswahl<select id="invDocs" multiple size="4"></select></label>
               </fieldset>
               <button id="invUpdateCatalog">Artikeldetails prüfen</button>
@@ -1537,12 +1546,13 @@
   <p id="voiceState" role="status"></p><p id="voiceNotice" role="alert"></p>
   <section id="voiceRequests"></section>
   <details id="voiceDiagnostics">
-    <summary>Dialogqualität · JARVIS 9.0</summary>
+    <summary>Dialogqualität · JARVIS 9.5</summary>
     <small>Letzte 120 Versuche im Arbeitsspeicher dieses Projekts. Zeiten von der Stimmprüfung bis zum Antworttext. Ohne Aufnahmen, Inhalte oder Namen.</small>
     <div class="capgrid" id="voiceMetrics"></div>
     <p id="voiceBreakdown"></p>
     <div id="voiceTimings"></div>
     <small>Browserstart misst die Zeit von der Übergabe des Sprachbefehls bis zum Wiedergabestart. Die Messung kann je nach Gerät abweichen.</small>
+    <small>Die Mikrofone kalibrieren sich beim Sprechen. Ab drei Messungen erscheint ein Hinweis zum Pegel. Bei einem Ausfall kannst du innerhalb von drei Minuten am selben Eingang fragen „Warum hast du gerade nicht auf mich reagiert?“</small>
     <p id="voiceTests"></p>
     <p id="voiceHints" role="status"></p>
     <button id="voiceMeasure">Messwerte aktualisieren</button>

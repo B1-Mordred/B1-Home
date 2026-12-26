@@ -12,6 +12,7 @@ from ..cameras import speech
 from ..initiative import WHY
 from ..inventory import commands as stock
 from ..delegation import voice as work_voice
+from .quality import WHY as DIAGNOSIS
 from . import capabilities, dialog, preferences, recovery, rooms, routing, semantic, websearch
 from .model import ShortSpeech
 from .profiles import normal
@@ -68,6 +69,8 @@ def parse(text, previous=""):
     clean = text.strip().rstrip(".?!")
     simple = re.sub(r"^bitte +", "", clean.casefold().replace(",", "").strip())
     phrase = normal(simple)
+    if phrase in DIAGNOSIS:
+        return Intent("capabilities",1,"speakers","diagnosis")
     if count := dialog.count_query(text):
         return Intent(count[0],3,count[0],count[1])
     if (local := stock.parse(text)) and not (
@@ -193,7 +196,8 @@ async def conversation(front, text, history=(), style="", *, ctx=None, question=
                           front.desk.policy.limit(ctx.project, "speakers",ctx.cap) >= 2)
         prefs = preferences.values(ctx) if ctx and preferences.allowed(ctx) else []
         prompt += " " + front.character.style(text, (row["content"] for row in history[-4:]),
-                                              expressive=expressive, sober="sachliche antworten" in prefs)
+                                              expressive=expressive, sober="sachliche antworten" in prefs,
+                                              dry="trockenen humor" in prefs)
         if prefs:
             prompt += " Persönliche Antwortvorlieben, nur bei unkritischen Themen. " + " ".join(
                     preferences.OPTIONS[v][1] for v in prefs)
@@ -254,7 +258,7 @@ async def conversation(front, text, history=(), style="", *, ctx=None, question=
         raise Incomplete()
     if not isinstance(content, str) or re.search(r"(?i)<\s*/?\s*(?:tool_call|tool_response|function)\b", content):
         raise dialogue.NoFinalAnswer()
-    clean = dialogue.spoken(content)
+    clean = dialogue.spoken(content, complete=True)
     if pixels.SECRET.search(clean):
         raise ValueError()
     if choice.get("finish_reason") == "length":
@@ -266,6 +270,10 @@ async def conversation(front, text, history=(), style="", *, ctx=None, question=
         out = out[:ends[-1].end()] if ends else out[:379].rsplit(" ", 1)[0].rstrip() + "…"
     if not out:
         raise Incomplete()
+    if ctx and len(clean)>8192:
+        raise Incomplete()
+    if ctx and len(clean)>len(out):
+        ctx.display=(out,clean)
     return out
 
 
@@ -369,7 +377,9 @@ async def free_answer(hub, ctx, text, question, history, style):
 async def dispatch(hub, ctx, text):
     stream = ctx.stream
     short = getattr(ctx, "short", False)
-    ctx.reference = routing.begin(ctx)
+    ctx.reference = routing.begin(ctx,text)
+    if steps:=routing.plan(text):
+        return routing.speak_plan(ctx,steps)
     intent = parse(text, ctx.previous)
     if not short and not ctx.overlap:
         intent = routing.follow(text,ctx.reference) or intent
@@ -449,10 +459,17 @@ async def dispatch(hub, ctx, text):
     if getattr(ctx,"overlap",False) and intent.name not in ("dialog","info","pause"):
         raise ValueError("Überlappende Sprache ausschließlich im Gespräch")
     if intent.name in {"inventory", "booking"}:
-        return (await stock.handle(ctx))[:380].rstrip()
+        result = await stock.handle(ctx)
+        if len(result)>380 and intent.name=="inventory":
+            spoken = result[:379].rsplit(" ",1)[0].rstrip()+"…"
+            ctx.display=(spoken,result)
+            return spoken
+        return result
     if intent.name == "preference":
         return preferences.apply(ctx, intent.arg)
     if intent.name == "capabilities":
+        if intent.arg == "diagnosis":
+            return hub.quality.explain(ctx.project,ctx.channel)
         if intent.arg == "missingSearch":
             return websearch.CLARIFY
         hint = capabilities.status(ctx)
