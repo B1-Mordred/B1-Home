@@ -347,6 +347,75 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
             finally:
                 await browser.close()
 
+    async def test_voice_caption_expires_after_reading_without_clearing_history(self):
+        async with async_playwright() as pw:
+            browser = await pw.chromium.launch(headless=True, executable_path=os.getenv("CHROMIUM"),
+                                               args=["--disable-dev-shm-usage", "--disable-gpu"])
+            try:
+                page = await browser.new_page(viewport={"width":390, "height":780})
+                page.set_default_timeout(6000)
+                site = str(self.site.make_url("/"))
+                await page.context.add_cookies([{"name":"b1home", "value":self.sid, "url":site}])
+                await page.clock.install(time="2026-01-01T10:00:00Z")
+                await page.goto(site)
+                await page.wait_for_selector("#main")
+                await page.clock.pause_at("2026-01-01T10:01:00Z")
+                advance = page.clock.fast_forward
+                async def show(s):
+                    await page.evaluate('s=>{bubble(false,"JARVIS",s);}', s)
+
+                self.assertTrue(await page.is_hidden("#transcript"))
+                await show("Kurz.")
+                await advance(6000)
+                await page.evaluate("()=>consoleUI.phase()")
+                await advance(3999)
+                self.assertEqual(await page.text_content("#transcript"), "Kurz.")
+                await advance(1)
+                self.assertTrue(await page.is_hidden("#transcript"))
+
+                long = "Ein ganzer Satz.\n" * 30
+                await show(long)
+                await advance(29999)
+                self.assertEqual(await page.text_content("#transcript"), long)
+                await page.evaluate('()=>$("transcript").dispatchEvent(new WheelEvent("wheel"))')
+                await advance(29000)
+                self.assertEqual(await page.text_content("#transcript"), long)
+                await advance(1000)
+                self.assertTrue(await page.is_hidden("#readAnswer"))
+                self.assertEqual(await page.text_content("#transcript"), "")
+
+                await page.evaluate("()=>{busy=true;consoleUI.caption('Noch im Stream');}")
+                await advance(20000)
+                self.assertEqual(await page.text_content("#transcript"), "Noch im Stream")
+                await page.evaluate("""()=>{
+                  busy=false;
+                  Object.defineProperty(output,"paused",{value:false,configurable:true});
+                  output.dispatchEvent(new Event("playing"));
+                }""")
+                await show("Vorgelesen.")
+                await advance(20000)
+                self.assertEqual(await page.text_content("#transcript"), "Vorgelesen.")
+                await page.evaluate('()=>{delete output.paused;output.dispatchEvent(new Event("ended"));}')
+                await advance(9000)
+                self.assertEqual(await page.text_content("#transcript"), "Vorgelesen.")
+                await show("Neue Antwort.")
+                await advance(9000)
+                self.assertEqual(await page.text_content("#transcript"), "Neue Antwort.")
+                await page.evaluate('()=>getSelection().selectAllChildren($("transcript"))')
+                await advance(15000)
+                self.assertEqual(await page.text_content("#transcript"), "Neue Antwort.")
+                await page.evaluate("()=>getSelection().removeAllRanges()")
+                await page.wait_for_function("()=>getSelection().isCollapsed")
+                await advance(10000)
+                self.assertTrue(await page.is_hidden("#transcript"))
+                await page.evaluate('()=>consoleUI.view("chat")')
+                self.assertEqual(await page.locator("#feed article p").all_text_contents(),
+                                 ["Kurz.", long, "Vorgelesen.", "Neue Antwort."])
+                await page.evaluate('()=>consoleUI.view("voice")')
+                self.assertTrue(await page.is_hidden("#transcript"))
+            finally:
+                await browser.close()
+
     async def test_quiet_commands_rejections_and_recovery_on_primary_and_usb(self):
         from app.speakers.model import speech
 

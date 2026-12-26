@@ -29,6 +29,8 @@ Für weitere bereits eingerichtete Geräte gelten die [Startvarianten](JARVIS-8.
 
 Im Sprachmodus zeigt B1 die vollständige übermittelte Antwort unter dem Ring. Bei langen Texten folgt die Anzeige dem Vorlesen ungefähr anhand der Abspieldauer. Mit Mausrad, Wischen oder den Pfeiltasten im Text übernimmst du das Scrollen. Bei reduzierter Bewegung bleibt die Anzeige von Anfang an stehen. **Im Verlauf lesen** öffnet die letzte Antwort am Anfang. Die Längenbegrenzung des verifizierten Kurzdialogs bleibt bestehen.
 
+Nach der letzten Textausgabe oder dem Ende des Vorlesens bleibt die Antwort noch mindestens zehn Sekunden unter dem Ring stehen. Die Lesezeit richtet sich nach der Wortzahl mit etwa drei Wörtern pro Sekunde. Für 90 Wörter sind es 30 Sekunden. Scrollen startet die Lesezeit neu. Solange du Text markiert hältst, bleibt die Antwort sichtbar. Danach blendet B1 den Text unter dem Ring aus. Unter **Gespräche** kannst du ihn weiter nachlesen.
+
 Mit **Sprechen** startet die Aufnahme. **Fertig** sendet sie sofort zur lokalen Prüfung. Bei aktiver Stimmprüfung endet die Aufnahme nach zwei Sekunden Sprechpause auch automatisch. Im klassischen Modus bleibt die Bedienung mit zwei Klicks erhalten. Bei einem Mikrofonwechsel stellst du die erste Frage am neuen Eingang vollständig.
 
 Wenn nach „Ich höre zu“ keine Antwort kommt, beachte den Hinweis unter dem Ring. Bei zu wenig Sprache für die Stimmprüfung hilft eine vollständige Frage mit „Meine Anfrage lautet …“. Bei einer Überschneidung mit der Wiedergabe warte, bis der Ton verklungen ist. B1 zeigt die Hinweise nur an und sendet abgelehnte Anfragen nicht automatisch erneut. Unter **Stimmen → Dialogqualität** findest du die Auswertung der beim Dienst eingegangenen Anfragen.

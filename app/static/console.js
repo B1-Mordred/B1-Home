@@ -7,14 +7,45 @@ window.consoleUI=(()=>{
   let lastView="voice",scopeKey=null,latest="",summary="",pending=0,unread=0;
   let stopped=false,available=false,locked=false,extraInput=false,flight;
   const reader=$("readAnswer");
-  let reading=false;
+  let reading=false,holding=false,readTimer=null;
+  function stopReadingClock(){
+    clearTimeout(readTimer);readTimer=null;
+  }
+  function waitForReader(){
+    if(!latest||busy||sending||synthesis||!output.paused||window.voiceUI?.processing()||holding)return true;
+    const selection=getSelection();
+    return !summary&&!text.hidden&&selection&&!selection.isCollapsed&&selection.containsNode(text,true);
+  }
+  function scheduleExpiry(){
+    if(waitForReader()){stopReadingClock();return;}
+    // Phase is refreshed periodically. Only a new answer or actual reader
+    // interaction should start the reading period over.
+    if(readTimer!==null)return;
+    const words=latest.match(/\S+/gu)?.length||0;
+    readTimer=setTimeout(()=>{
+      readTimer=null;
+      if(waitForReader())return;
+      const before=!text.hidden&&!summary?$("wave").getBoundingClientRect():null;
+      latest="";
+      phase();
+      if(before)glide(before,300);
+    },Math.max(10000,Math.ceil(words*1000/3)));
+  }
   function sizeCaption(){
     reader.hidden=text.hidden||!!summary||main.dataset.view!=="voice"||text.scrollHeight<=text.clientHeight+1;
   }
   new ResizeObserver(sizeCaption).observe(text);
   // Keep the user's position once they take over from playback or the live stream.
-  for(const event of ["wheel","pointerdown","touchstart","keydown"])
-    text.addEventListener(event,()=>{reading=true;},{passive:true});
+  for(const event of ["wheel","pointerdown","touchstart","keydown","scroll"])
+    text.addEventListener(event,()=>{
+      if(summary||text.hidden||(event==="scroll"&&!reading))return;
+      reading=true;
+      if(event==="pointerdown"||event==="touchstart")holding=true;
+      stopReadingClock();scheduleExpiry();
+    },{passive:true});
+  for(const event of ["pointerup","pointercancel","touchend","touchcancel","blur"])
+    window.addEventListener(event,()=>{if(holding){holding=false;scheduleExpiry();}});
+  document.addEventListener("selectionchange",scheduleExpiry);
   function followSpeech(sentence,start){
     if(reading||reduce.matches||reader.hidden||output.paused||!Number.isFinite(output.duration)||
        !output.duration||!latest.startsWith(sentence,start))return;
@@ -60,10 +91,12 @@ window.consoleUI=(()=>{
     $("listening").hidden=extraInput||!!(value&&!stream)||(!stream&&!available)||processing||busy||name==="talk"||name==="waiting";
     $("send").disabled=busy||processing||capturing;
     $("mic").disabled=!!activeCue||!recording&&(locked||(!available&&!stream)||!!(ctx&&!stream)||processing||busy);
+    scheduleExpiry();
     if(before)glide(before,300);
   }
   function caption(value,append=false,spoken=false){
-    if(!append)reading=false;
+    stopReadingClock();
+    if(!append)reading=holding=false;
     latest=value;
     phase();
     if(text.hidden||summary)return;
@@ -138,6 +171,7 @@ window.consoleUI=(()=>{
     phase();
   }
   function session(ok){
+    stopReadingClock();reading=holding=false;
     scopeKey=null;latest=summary="";extraInput=false;available=false;locked=stopped=false;
     $("dockToggle").disabled=!ok;
     $("dockTools").hidden=true;$("dockToggle").setAttribute("aria-expanded","false");
