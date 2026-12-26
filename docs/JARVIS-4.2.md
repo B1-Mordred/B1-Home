@@ -37,8 +37,8 @@ Der einmalige Imagebau kann Internet benötigen. Für einen isolierten B1 lassen
 ## Personen und Lautsprecher einrichten
 
 1. Im neu geladenen [B1-Chat](http://127.0.0.1:8787) anmelden. Der lokale Code ist über `./b1 login` verfügbar. Im gewünschten Projekt unter **Arbeit → Autonomie** nur die benötigten Grenzen setzen.
-2. Unter **Stimmen** ein [Stimmprofil einrichten](JARVIS-4.1.md#erste-stimme-einrichten) oder **Bearbeiten** wählen. Je Eingang die Stufe und einzeln **Gespräch und Rückfragen**, **Kalender**, **Aufgaben** und **Projektwissen** wählen. Mit Code übernehmen. Änderungen beenden laufende Freigaben.
-3. Für eine Sitzung **Für diese Anmeldung aktivieren** wählen. Das freigegebene Hauptmikrofon im Browser startet nach Schließen des Fensters gemäß den Audioeinstellungen. Für einen unbeaufsichtigten Raum die Stationsfreigabe unten verwenden.
+2. Unter **Stimmen** ein [Stimmprofil einrichten](JARVIS-4.1.md#erste-stimme-einrichten) oder **Bearbeiten** wählen. Im Profil die Stufe und einzeln **Gespräch und Rückfragen**, **Kalender**, **Aufgaben** und **Projektwissen** wählen. Mit Code übernehmen. Änderungen beenden laufende Freigaben.
+3. Für eine Sitzung die Spracheingänge des Projekts auswählen und **Für diese Anmeldung aktivieren** wählen. Das freigegebene Hauptmikrofon im Browser startet nach Schließen des Fensters gemäß den Audioeinstellungen. Für einen unbeaufsichtigten Raum die Stationsfreigabe unten verwenden.
 4. Eine Frage mit „Hey Jarvis“ beginnen, kurz pausieren und einen vollständigen Satz sprechen. Die Sprecherprüfung benötigt knapp eine Sekunde aktive Sprache. Für [kurze Rückfragen am selben Eingang](SPRACHDIALOG.md) ist eine verkürzte Prüfung möglich. Bei Ablehnung hilft die Einleitung „Meine Anfrage lautet …“. Für [Status und Uhrzeit im Browser](JARVIS-4.1.md#kurze-eingaben-im-browser) gibt es eine gesonderte Prüfung.
 
 | Eingang | Auswahl und Ausgabe |
@@ -65,11 +65,11 @@ Mit `./b1 listener-off` den ALSA-Container anhalten, mit `./b1 cameras-off` die 
 
 ## Autonomiestufen
 
-Es zählt die niedrigste zutreffende Grenze aus globaler Höchststufe, Projekt, Werkzeug, Sprachbefehlen, Rolle, Eingang und Verbindung. Gast reicht bis 2, Familie bis 3 und Administrator bis 4. Die Stationsfreigabe regelt den Betrieb des Mikrofons. Sie erhöht keine Benutzerrechte.
+Es zählt die niedrigste zutreffende Grenze aus globaler Höchststufe, Projekt, Werkzeug, Sprachbefehlen, Rolle, persönlicher Stufe und nötiger Gerätefreigabe. Gast reicht bis 2, Familie bis 3 und Administrator bis 4. Die Stationsfreigabe regelt den Betrieb des Mikrofons. Sie erhöht keine Benutzerrechte.
 
 | Stufe | Sprachfunktionen und Grenzen |
 | --- | --- |
-| 0 | Eingang oder Werkzeug gesperrt. |
+| 0 | Profil oder Werkzeug gesperrt. |
 | 1 | Einzelne lokale Fragen und begrenzte Statusauskünfte. Unbekannte Stimmen erhalten höchstens Uhrzeit oder Status. |
 | 2 | Bei zusätzlicher Freigabe **Gespräch und Rückfragen** und Gedächtnis ab 2 ist persönlicher Kontext möglich. Für Timer gelten weiterhin die Regeln ab 2. |
 | 3 | Leserechte für Kalender, Aufgaben, Projektwissen und [öffentliche Websuche](SPRACHDIALOG.md) jeweils mit eigenem Häkchen und Werkzeug ab 3. Dauerbetrieb bis zum Neustart mit separater Zustimmung. Neue Aufgaben bleiben Vorschläge mit Bestätigung am B1. |
@@ -105,5 +105,5 @@ Kalender und Aufgaben stammen aus dem ausgewählten Projekt. Das Leserecht umfas
 1. `./b1 test`, `./b1 browser-test`, bei Kameras `./b1 cameras-test` und nach dem Offline-Start `./b1 smoke` durchführen. Die automatisierten Stationstests verwenden simulierte Stimmen, numerische Testdaten und stumme Wiedergabe.
 2. In einem Testprojekt je Eingang eine harmlose Frage stellen. Bei zwei gleichzeitig hörenden Eingängen einen Timer starten. Nur eine Antwort und eine Meldung dürfen entstehen. Den Rückkanal in jedem Raum einzeln prüfen.
 3. Eine längere Antwort zunächst ungestört abspielen und dann bei einem zweiten Versuch durch Sprechen unterbrechen. Die Antwort darf sich nicht selbst zu einer Aktion veranlassen. Bei ausbleibendem Abbruch die gleichzeitige Aufnahme und Wiedergabe, die Lautstärke und die Position der Geräte prüfen.
-4. Eine Rückfrage mit derselben und dann mit einer zweiten Stimme versuchen. Einen Testtermin nur an einem Eingang erlauben. Am gesperrten Eingang müssen Titel und Projektdaten verborgen bleiben.
+4. Eine Rückfrage mit derselben und dann mit einer zweiten Stimme versuchen. Das Kalenderrecht nur einem Stimmprofil erteilen. Dieselbe Person soll über einen anderen aktiven Eingang denselben Testtermin abrufen können. Für die zweite Person müssen Titel und Projektdaten verborgen bleiben.
 5. Tab schließen, Stationsstatus erneut prüfen, eine Kamera kurz trennen und die Wiederverbindung abwarten. Bei Stufe 3 muss ein Neustart die Freigabe beenden. Den Wiederanlauf nur mit ausdrücklicher Auswahl auf Stufe 4 testen. Abschließend **Sofort sperren** wählen und nach erneutem Start die Sperre prüfen.

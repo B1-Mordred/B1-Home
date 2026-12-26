@@ -5,18 +5,17 @@ window.voiceUI=(()=>{
   let scope="",mode="classic",revision=0,edit=null,challenge=null,capture=null,available={},busyUI=false;
   const inputsBySlot=new Map(), editor=$("voiceEdit");
   const permissions={research:"Websuche · Suchbegriff verlässt B1",context:"Gespräch und Rückfragen",calendar:"Kalender",tasks:"Aufgaben",files:"Projektwissen",
-    scene:"Raumauskünfte",reports:"Auftragsergebnisse vorlesen",pair:"Gesicht zusätzlich prüfen",
+    scene:"Raumauskünfte",reports:"Auftragsergebnisse vorlesen",timer:"Timer",card:"Aufgaben entwerfen",
+    light:"Lichtänderungen vorschlagen",ptz:"Kamera manuell bewegen",
     initiative:"Eigeninitiative und Erklärungen",delegation:"Projektaufträge und globaler Notstopp",partner:"Persönliche Werkstatt und Navigation",duplex:"Gegensprechen im Dialog",nodes:"Raumstatus, Anwesenheit und Gerätestopp",vacuum:"Saugerstatus, Stopp und Vorschläge",world:"Arbeitsplatz und bestätigte Ablageorte"};
   const advanced={semantic:"Lokale KI für Rückfragen und erlaubte Lesezugriffe",
     refine:"Versandsuche nach Bestätigung",preferences:"Persönliche Antwortvorlieben speichern",
     expression:"Situativer Ausdruck · Stufe 2",extended:"Längerer Verlauf · 10 Minuten",
     handoff:"Gespräch in einen anderen Raum mitnehmen",deep:"Komplexe Fragen lokal analysieren",
     summary:"Quellen mit lokaler KI auswählen",autoWeb:"Automatische Websuche bei aktuellen Fragen und Wissenslücken · Stufe 4",
-    offline0:"Web am Hauptmikrofon sperren",offline1:"Web an USB 1 sperren",
-    offline2:"Web an USB 2 sperren",offline3:"Web an USB 3 sperren"};
+  };
   Object.assign(permissions,advanced);
-  const needs={preferences:"context",refine:"research",extended:"context",handoff:"context",summary:"research",autoWeb:"research",
-    offline0:"research",offline1:"research",offline2:"research",offline3:"research"};
+  let requiredLevel={},needs={};
   let listeningSlot="";
   function listening(slot,data){
     if(data.listeningForReply||data.follow){
@@ -68,69 +67,67 @@ window.voiceUI=(()=>{
     fields();
   }
   function reset(){
+    markers.clear();
     revision++;
     discard();
     if(panel.open)panel.close();
     $("voiceCode").value="";
     $("voicePeople").replaceChildren();$("voiceRequests").replaceChildren();
-    $("micGrants").open=false;$("micList").replaceChildren();$("micStatus").textContent="";
+    $("voiceInputs").replaceChildren();$("voiceFaces").replaceChildren();
     $("voiceTimings").replaceChildren();$("voiceTests").textContent="";
     $("voiceDiagnostics").open=false;$("voiceMetrics").replaceChildren();
     $("voiceHints").textContent=$("voiceBreakdown").textContent="";
-    $("voiceChannels").replaceChildren();available={};notice("");
+    $("voiceRights").replaceChildren();available={};requiredLevel={};needs={};notice("");
     $("stationChannels").replaceChildren();$("voiceStations").open=false;
     $("stationConsent").checked=$("stationResume").checked=false;
     $("stationState").textContent="";
   }
-  function fields(sources={browser:1},rights={}){
-    const target=$("voiceChannels");
-    target.replaceChildren();
-    for(const key of new Set([...Object.keys(available),...Object.keys(sources)])){
-      const row=element("label",available[key]||key+" · nicht verbunden");
-      const select=element("select");
-      select.dataset.source=key;
-      for(let i=0;i<=limits[$("voiceRole").value];i++)
-        select.add(new Option(i?"Stufe "+i:"Gesperrt",i));
-      select.value=String(Math.min(sources[key]||0,limits[$("voiceRole").value]));
-      const box=element("section");box.dataset.channel=key;
-      row.append(select);box.append(row);
-      const options=element("details");
-      options.append(element("summary","Dialog & Recherche · 8.5"),
-        element("small","Längerer Verlauf und Übergabe brauchen Gesprächsrechte. Lokale KI-Auswahl und Analyse benötigen Planung ab Stufe 3. Websuche braucht bei Browsern eine Mikrofonfreigabe."));
-      const checks={};
-      for(const [name,title] of Object.entries(permissions)){
-        if(key.startsWith("term/")&&!["world","research","context","handoff","summary","expression","autoWeb","semantic","refine"].includes(name))continue;
-        if(name.startsWith("offline")&&key!=="browser")continue;
-        if(["pair","reports"].includes(name)&&!key.startsWith("cam/"))continue;
-        const label=element("label",undefined,"toggle"), input=element("input");
-        input.type="checkbox";input.dataset.permission=name;
-        input.checked=!!rights[key]?.includes(name);
-        checks[name]=input;
-        label.append(input,document.createTextNode(title));(advanced[name]?options:box).append(label);
+  function choice(box,kind,key,title,checked){
+    const label=element("label",undefined,"toggle"), input=element("input");
+    input.type="checkbox";input.dataset[kind]=key;input.checked=checked;
+    label.append(input,document.createTextNode(title));box.append(label);
+    return input;
+  }
+  function selected(id,kind){
+    return [...$(id).querySelectorAll("input:checked:not(:disabled)")].map(el=>el.dataset[kind]);
+  }
+  function fields(level=1,rights=[],faces=[]){
+    const target=$("voiceRights"),select=$("voiceLevel");
+    select.replaceChildren();
+    for(let i=0;i<=limits[$("voiceRole").value];i++)
+      select.add(new Option(i?"Stufe "+i:"Gesperrt",i));
+    select.value=String(Math.min(level,limits[$("voiceRole").value]));
+    const reads=element("section"),actions=element("section"),options=element("details");
+    reads.append(element("strong","Quellen und Dialog"));
+    actions.append(element("strong","Werkzeuge und Aktionen"));
+    options.append(element("summary","Erweiterter Dialog und Recherche"),
+      element("small","Längerer Verlauf und Übergabe brauchen Gesprächsrechte. Lokale KI-Auswahl und Analyse benötigen Planung ab Stufe 3."));
+    const checks={};
+    for(const [name,title] of Object.entries(permissions)){
+      const box=advanced[name]?options:["research","context","calendar","tasks","files","scene","reports"].includes(name)?reads:actions;
+      checks[name]=choice(box,"permission",name,title,rights.includes(name));
+    }
+    reads.append(options);target.replaceChildren(reads,actions);
+    const update=()=>{
+      for(const [name,el] of Object.entries(checks)){
+        el.disabled=!(Number(select.value)>=requiredLevel[name])||!!(needs[name]&&!checks[needs[name]]?.checked);
+        if(el.disabled)el.checked=false;
       }
-      box.insertBefore(options,box.children[3]);
-      const update=()=>{
-        for(const [name,el] of Object.entries(checks)){
-          const level=name==="autoWeb"?4:["context","expression"].includes(name)?2:3;
-          el.disabled=Number(select.value)<level||!!(needs[name]&&!checks[needs[name]]?.checked);
-          if(el.disabled)el.checked=false;
-        }
-      };
-      select.onchange=update;
-      for(const check of Object.values(checks))check.onchange=update;
-      select.onchange();target.append(box);
+    };
+    select.onchange=update;
+    for(const check of Object.values(checks))check.onchange=update;
+    update();
+    const pairs=$("voiceFaces");
+    pairs.replaceChildren();
+    for(const key of new Set([...Object.keys(available),...faces])){
+      if(key.startsWith("cam/"))choice(pairs,"face",key,"Gesicht zusätzlich prüfen · "+(available[key]||key),faces.includes(key));
     }
   }
-  const levels=()=>Object.fromEntries([...$("voiceChannels").querySelectorAll("select")].map(el=>[el.dataset.source,Number(el.value)]));
-  const grants=()=>Object.fromEntries([...$("voiceChannels").querySelectorAll("section")].map(
-    box=>[box.dataset.channel,[...box.querySelectorAll("input:checked:not(:disabled)")].map(el=>el.dataset.permission)]
-  ).filter(([,v])=>v.length));
-  $("voiceRole").onchange=()=>fields(levels(),grants());
+  $("voiceRole").onchange=()=>fields(Number($("voiceLevel").value),
+    selected("voiceRights","permission"),selected("voiceFaces","face"));
   function details(){
-    const sources=Object.fromEntries(Object.entries(levels()).filter(([,n])=>n>0));
-    if(!Object.keys(sources).length&&!edit)throw new Error("Mindestens einen Eingang freigeben.");
-    if(!Object.keys(sources).length)sources.browser=0;
-    return {name:$("voiceName").value.trim(),role:$("voiceRole").value,sources,rights:grants()};
+    return {name:$("voiceName").value.trim(),role:$("voiceRole").value,level:Number($("voiceLevel").value),
+      rights:selected("voiceRights","permission"),faceDevices:selected("voiceFaces","face")};
   }
   function editing(row){
     edit=row.id;
@@ -139,7 +136,7 @@ window.voiceUI=(()=>{
     $("voiceRole").value=row.role;$("voiceName").value=row.name;
     $("voiceConsentRow").hidden=$("voiceBegin").hidden=true;
     $("voiceUpdate").hidden=false;
-    fields(row.sources,row.rights);
+    fields(row.level,row.rights,row.faceDevices);
     editor.scrollIntoView({block:"nearest"});
   }
   function quality(q){
@@ -173,11 +170,14 @@ window.voiceUI=(()=>{
     $("voiceScope").textContent=scope+" · höchstens Stufe "+state.cap;
     $("voiceState").textContent=modes[state.mode];
     quality(state.quality);
-    renderGrants(state);
+    requiredLevel=state.permissions;needs=state.requires;
     $("voiceArm").disabled=!state.profiles.length||!state.cap;
     $("voiceArm").dataset.background=state.background?"yes":"no";
     $("voiceLegacy").hidden=state.mode!=="locked"||state.profiles.length>0;
     available=state.sources;
+    $("voiceInputs").replaceChildren();
+    for(const [key,title] of Object.entries(available))
+      choice($("voiceInputs"),"input",key,title,state.channels.includes(key));
     const activeStations=Object.entries(state.active||{});
     $("stationState").textContent=activeStations.length?
       activeStations.map(([k,v])=>(available[k]||k)+" · "+v).join("\n")+(state.resume?"\nWiederanlauf aktiv":""):
@@ -236,9 +236,10 @@ window.voiceUI=(()=>{
     }
     for(const person of state.profiles){
       const box=element("section",undefined,"card"), row=element("div",undefined,"row");
-      box.append(element("strong",person.name+" · "+roles[person.role]),
-        element("small",Object.entries(person.sources).map(([k,v])=>[available[k]||k,v,
-          ...(person.rights?.[k]||[]).map(name=>permissions[name])].join(" · ")).join(" / ")));
+      box.append(element("strong",person.name+" · "+roles[person.role]+" · Stufe "+person.level),
+        element("small",person.rights.map(k=>permissions[k]).join(" · ")||"Keine zusätzlichen Freigaben"));
+      if(person.review)box.append(element("p","Bitte Profil und Eingänge prüfen. Aus den bisherigen Einstellungen wurden nur gemeinsame Rechte übernommen. Mikrofonbezogene Websperren entfallen."));
+      for(const k of person.faceDevices)box.append(element("small","Gesicht zusätzlich prüfen · "+(available[k]||k)));
       for(const line of person.access||[])box.append(element("small",line));
       row.append(actionButton("Bearbeiten",()=>editing(person)),actionButton("Profil löschen",()=>run(async id=>{
         if(!window.confirm("Stimmprofil von "+person.name+" dauerhaft löschen?"))return;
@@ -281,7 +282,9 @@ window.voiceUI=(()=>{
   });
   bind("voiceArm",async mark=>{
     if($("voiceArm").dataset.background==="yes"&&!window.confirm("Dauerbetrieb einschließlich Wiederanlauf beenden und nur diese Sitzung aktivieren?"))return;
-    stopInputs();audioReady=false;await authenticated("arm");await load(mark);await refresh();
+    const channels=selected("voiceInputs","input");
+    if(!channels.length)throw new Error("Mindestens einen Spracheingang auswählen.");
+    stopInputs();audioReady=false;await authenticated("arm",{channels});await load(mark);await refresh();
     notice("Im Browser starten Aktivierungswort und Vorlesen nach dem Schließen gemäß deinen Audioeinstellungen.");
   });
   bind("voiceLegacy",async mark=>{
@@ -331,15 +334,16 @@ window.voiceUI=(()=>{
       c.timer=setTimeout(()=>{if(capture===c)run(finish);},12000);
     }catch(e){release();throw e;}
   });
-  const microphones=new Map(),pending=new Map();
+  const microphones=new Map(),markers=new Map(),pending=new Map();
   async function identify(slot,source,interruptible){
     const track=source.getAudioTracks()[0],id=track?.getSettings?.().deviceId;
-    let stamp="";
-    if(id&&id!=="default"&&id!=="communications"&&crypto.subtle){
-      const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode("B1-mic-v1/"+id));
-      stamp=Array.from(new Uint8Array(digest),n=>n.toString(16).padStart(2,"0")).join("");
-    }
     if(!track||track.readyState==="ended")return "";
+    // Push-to-talk reopens the same microphone for each question. Only keep a
+    // random marker per slot in this tab, never send a hardware ID or its hash.
+    const key=JSON.stringify([id,track.label]),last=markers.get(slot);
+    const stamp=last?.key===key?last.stamp:
+      Array.from(crypto.getRandomValues(new Uint8Array(32)),n=>n.toString(16).padStart(2,"0")).join("");
+    markers.set(slot,{key,stamp});
     microphones.set(slot,{track,stamp,id,interruptible});
     return stamp;
   }
@@ -347,39 +351,6 @@ window.voiceUI=(()=>{
     const row=microphones.get(slot);
     return row?.track.readyState==="live"&&row.id===row.track.getSettings?.().deviceId?row.stamp:"";
   }
-  function renderGrants(state){
-    const box=$("micList");box.replaceChildren();
-    const grants=state.micGrants||{};
-    $("micStatus").textContent=(state.research?"Öffentliche Suche aktiviert. ":"Websuche ausgeschaltet. ")+
-      (state.persistentMics?"Gilt für den gekoppelten Browser. ":"Gilt für diese Anmeldung. ")+
-      Object.keys(grants).length+" Plätze freigegeben.";
-    if(!microphones.size)box.append(element("p","Zuerst das gewünschte Mikrofon auswählen und das Aktivierungswort einschalten."));
-    for(const [slot,mic] of microphones){
-      const stamp=stampFor(slot);
-      const label=element("label",undefined,"toggle"),input=element("input");
-      input.type="checkbox";input.value=stamp;input.dataset.slot=slot;
-      input.checked=!!stamp&&stamp===grants[slot];input.disabled=!stamp||!state.research;
-      const name=(slot==="0"?"Hauptmikrofon":"USB "+slot)+" · "+(mic.track.label||"Unbekannter Eingang");
-      label.append(input,document.createTextNode(name+(stamp?
-        (input.checked?" · freigegeben":" · lokal"):" · in den Einstellungen ein konkretes Gerät auswählen")));
-      box.append(label);
-    }
-    $("micSave").disabled=!state.research||!box.querySelector("input:enabled");
-    $("micRevoke").disabled=!Object.keys(grants).length;
-  }
-  async function grantsFor(mark,mapping){
-    await authenticated("microphones",{mapping});
-    await load(mark);if(valid(mark))notice("Webfreigaben für diesen Browser aktualisiert.");
-  }
-  bind("micSave",mark=>{
-    const mapping={};
-    for(const el of $("micList").querySelectorAll("input:checked")){
-      if(!el.value||stampFor(el.dataset.slot)!==el.value)throw new Error("Gerät geändert. Bitte aktualisieren.");
-      mapping[el.dataset.slot]=el.value;
-    }
-    return grantsFor(mark,mapping);
-  });
-  bind("micRevoke",mark=>grantsFor(mark,{}));
   function cancelPending(){
     for(const {turn} of pending.values())call("cancelTurn",{turn}).catch(()=>{});
     pending.clear();

@@ -121,7 +121,7 @@ class FinalAnswer(base.Rig, unittest.IsolatedAsyncioTestCase):
         self.h.selection.delay = .001
         self.bypass_signal()
         person = self.h.vault.enroll(self.p, profiles.details(dict(
-            base.fields(), rights={"browser": ["context"]})), base.references())
+            base.fields(), rights=["context"])), base.references())
         await self.arm()
         said = await self.record_speech()
         headers = {**self.origin, "X-B1-Voice": self.h.serial}
@@ -170,7 +170,7 @@ class FinalAnswer(base.Rig, unittest.IsolatedAsyncioTestCase):
 
     async def test_verified_listener_plays_one_answer_and_blocks_echo(self):
         person = self.h.vault.enroll(self.p, profiles.details(dict(
-            base.fields(), rights={"device": ["context"]})), base.references())
+            base.fields(), rights=["context"])), base.references())
         await self.arm()
         self.text = QUESTION
         self.up.message = {"content": "Entwurf.</think>" + SEVEN}

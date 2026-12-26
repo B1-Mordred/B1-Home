@@ -46,7 +46,7 @@ Für neu gebaute Sprach- oder Kameraerweiterungen zusätzlich die lokal gebauten
 
 ## Autonomiestufen
 
-Es gilt jeweils die niedrigste Grenze aus `B1_AUTONOMY_MAX`, Projekt, benötigten Werkzeugen und Auftrag. Für Sprache und Räume gelten zusätzlich die Grenzen der Rolle, des Stimmprofils, des Eingangs und der laufenden Gerätefreigabe. Ein höherer Auftrag wird bei unzureichenden Rechten abgelehnt. Texte, Modelle und gelernte Vorlagen können keine Berechtigungen erteilen.
+Es gilt jeweils die niedrigste Grenze aus `B1_AUTONOMY_MAX`, Projekt, benötigten Werkzeugen und Auftrag. Für Sprache und Räume gelten zusätzlich die Grenzen der Rolle, des Stimmprofils und der laufenden Gerätefreigabe. Ein höherer Auftrag wird bei unzureichenden Rechten abgelehnt. Texte, Modelle und gelernte Vorlagen können keine Berechtigungen erteilen.
 
 | Stufe | Zulässige Projektarbeit |
 |---|---|

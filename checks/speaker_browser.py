@@ -94,11 +94,11 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
             finally:
                 await browser.close()
 
-    async def test_microphone_approval_verified_web_and_revoke(self):
+    async def test_verified_web_without_microphone_grant_and_speaker_revocation(self):
         from app.speakers import profiles
         from test_voice_dialog import hits
         self.h.vault.enroll(self.p,profiles.details(dict(fixture.fields(),
-            rights={"browser":["context","research","autoWeb"]})),fixture.references())
+            rights=["context","research","autoWeb"])),fixture.references())
         await self.arm()
         self.front.cache = (float("inf"), dict(voice=True, fast=True, quality=False, hermes=False, search=True))
         self.h.selection.delay = .001
@@ -115,10 +115,18 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
                 await page.add_init_script('localStorage.setItem("b1.voice.wake","off");localStorage.setItem("b1.voice.speak","off");')
                 await page.goto(site)
                 await page.wait_for_function('()=>voiceUI.mode()==="verified"')
-                await page.evaluate("""async ()=>{
-                    const track={readyState:"live",getSettings:()=>({deviceId:"synthetic-A"}),label:"Test USB"};
-                    await voiceUI.identify("0",{getAudioTracks:()=>[track]},false);
+                markers = await page.evaluate("""async ()=>{
+                    async function reopen(deviceId){
+                        const track={readyState:"live",getSettings:()=>({deviceId}),label:"Test USB"};
+                        return voiceUI.identify("0",{getAudioTracks:()=>[track]},false);
+                    }
+                    const first=await reopen("synthetic-A");
+                    voiceUI.closeInputs();
+                    return [first,await reopen("synthetic-A"),await reopen("synthetic-B")];
                 }""")
+                self.assertEqual(markers[0],markers[1])
+                self.assertNotEqual(markers[1],markers[2])
+                self.assertNotIn("synthetic",str(markers))
 
                 async def say(n, text):
                     self.text=text
@@ -128,14 +136,9 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
                     return await page.locator("#feed article > p").last.text_content()
 
                 with patch("app.webreports.report",AsyncMock(return_value=hits())) as fetch:
-                    self.assertIn("Webfreigabe",await say(3,"Hast du Internetzugriff?"))
+                    self.assertIn("öffentliche Quellen",await say(3,"Hast du Internetzugriff?"))
                     await page.click("#voiceOpen")
-                    await page.click("#micGrants summary")
-                    await page.wait_for_selector("#micList:has-text('Test USB')")
-                    await page.check("#micList input")
-                    await page.fill("#voiceCode",self.code)
-                    await page.click("#micSave")
-                    await page.wait_for_selector("#micList:has-text('freigegeben')")
+                    self.assertEqual(await page.locator("#micGrants, [data-permission^=offline]").count(), 0)
                     await page.click("#voiceDiagnostics summary")
                     await page.wait_for_selector("#voiceTests:has-text('6 von 6')")
                     await page.click("#voiceClose")
@@ -143,12 +146,17 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
                     self.assertIn("240 EUR",await say(5,"Suche im Web nach Teleskop"))
                     self.assertEqual(await page.locator("#feed .sources li").count(),2)
                     await page.click("#voiceOpen")
-                    await page.click("#micGrants summary")
+                    await page.click("#voicePeople button:has-text('Bearbeiten')")
+                    await page.uncheck('[data-permission="research"]')
+                    self.assertFalse(await page.is_checked('[data-permission="autoWeb"]'))
                     await page.fill("#voiceCode",self.code)
-                    await page.click("#micRevoke")
-                    await page.wait_for_selector("#micList:has-text('lokal')")
+                    await page.click("#voiceUpdate")
+                    await page.wait_for_selector("#voiceState:has-text('gesperrt')")
+                    await page.fill("#voiceCode",self.code)
+                    await page.click("#voiceArm")
+                    await page.wait_for_selector("#voiceState:has-text('Stimmprüfung aktiv')")
                     await page.click("#voiceClose")
-                    self.assertIn("Webfreigabe",await say(6,"Recherchiere Polarlichter"))
+                    self.assertIn("Stimmprofil",await say(6,"Recherchiere Polarlichter"))
                     fetch.assert_awaited_once_with(self.front,"Teleskop")
                 self.assertFalse(errors)
             finally:
@@ -169,7 +177,7 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
                 await page.click("#login button")
                 await page.click("#voiceOpen")
                 await page.click("#voicePeople button:has-text('Bearbeiten')")
-                box = page.locator('#voiceChannels [data-channel="browser"]')
+                box = page.locator('#voiceRights')
                 def option(key):
                     return box.locator(f'[data-permission="{key}"]')
                 await box.locator("summary").click()
@@ -177,17 +185,18 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(await option("handoff").is_disabled())
                 await option("context").check()
                 await option("research").check()
-                await box.locator("select").select_option("3")
+                await page.locator("#voiceLevel").select_option("3")
                 self.assertTrue(await option("autoWeb").is_disabled())
-                await box.locator("select").select_option("4")
-                for key in ["autoWeb","extended","handoff","deep","summary","expression","offline1"]:
+                await page.locator("#voiceLevel").select_option("4")
+                for key in ["autoWeb","extended","handoff","deep","summary","expression"]:
                     await option(key).check()
                 await page.fill("#voiceCode", self.code)
                 await page.click("#voiceUpdate")
                 await page.wait_for_selector("#voicePeople:has-text('Automatische Websuche')")
                 person = next(self.h.vault.profiles(self.p))
-                self.assertIn("offline1", person.rights["browser"])
-                self.assertNotIn("autoWeb", person.rights.get("device",[]))
+                self.assertIn("autoWeb", person.rights)
+                self.assertEqual(person.level, 4)
+                self.assertEqual(await page.locator('[data-permission="research"]').count(), 1)
                 self.h.quality.add(self.p, 0, "empty")
                 await page.click("#voiceDiagnostics summary")
                 await page.click("#voiceMeasure")
@@ -397,7 +406,7 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
         endpoint = await self.listen(service)
         self.startpatch(patch.object(ui, "VOICE", str(endpoint.make_url("/")).rstrip("/")))
         person = self.h.vault.enroll(self.p, profiles.details(dict(
-            fixture.fields(), rights={"browser": ["context"]})), fixture.references())
+            fixture.fields(), rights=["context"])), fixture.references())
         await self.arm()
         self.front.cache = (float("inf"), dict(voice=True, fast=True, quality=False, hermes=False))
         async with async_playwright() as pw:
@@ -475,12 +484,12 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
                 await page.click("#voicePeople button:has-text('Bearbeiten')")
                 self.assertEqual(
                     await page.locator(
-                        '#voiceChannels [data-channel="browser"] [data-permission="pair"]'
+                        '#voiceRights [data-permission="pair"]'
                     ).count(),
                     0,
                 )
-                await page.check('#voiceChannels [data-channel="cam/diele"] [data-permission="pair"]')
-                await page.check('#voiceChannels [data-channel="cam/diele"] [data-permission="scene"]')
+                await page.check('#voiceFaces [data-face="cam/diele"]')
+                await page.check('#voiceRights [data-permission="scene"]')
                 await page.fill("#voiceCode", self.code)
                 await page.click("#voiceUpdate")
                 await page.wait_for_selector("#voicePeople:has-text('Gesicht zusätzlich prüfen')")
@@ -545,9 +554,9 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
                 await page.click("#voiceEditTitle")
                 await page.fill("#voiceName", "Testperson")
                 await page.select_option("#voiceRole", "family")
-                await page.select_option('#voiceChannels [data-source="browser"]', "3")
-                await page.check('#voiceChannels [data-channel="browser"] [data-permission="context"]')
-                await page.select_option('#voiceChannels [data-source="device"]', "3")
+                await page.select_option('#voiceLevel', "3")
+                await page.check('#voiceRights [data-permission="context"]')
+                await page.check('#voiceRights [data-permission="card"]')
                 await page.check("#voiceConsent")
                 await page.fill("#voiceCode", self.code)
                 await page.click("#voiceBegin")
@@ -562,7 +571,8 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
                 await page.fill("#voiceCode", self.code)
                 await page.click("#voiceSave")
                 await page.wait_for_selector("#voicePeople:has-text('Testperson')")
-                self.assertEqual(next(iter(self.h.vault.profiles(self.p))).rights, {"browser": ["context"]})
+                self.assertEqual(next(iter(self.h.vault.profiles(self.p))).rights, ("card", "context"))
+                await page.check('#voiceInputs [data-input="device"]')
                 await page.fill("#voiceCode", self.code)
                 await page.click("#voiceArm")
                 await page.wait_for_selector("#voiceState:has-text('Stimmprüfung aktiv')")

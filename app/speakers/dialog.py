@@ -130,8 +130,8 @@ class Dialogue:
         if not item or item[1] == key:
             return "Keine offene Übergabe von einem anderen Eingang."
         _, old, source, serial = item
-        if (serial != ctx.serial or source not in ctx.hub.sources or ctx.person.cap(source) < 3
-                or not {"handoff", "context"}.issubset(ctx.person.rights.get(source, ()))):
+        if (serial != ctx.serial or source not in ctx.hub.sources or ctx.person.level < 3
+                or not {"handoff", "context"}.issubset(ctx.person.rights)):
             raise ValueError()
         self.transfers.pop(who)
         until, turns = self.history.pop(old)
@@ -220,6 +220,11 @@ class Dialogue:
 def query(text, previous):
     """Only supported local reads, without external fetches, prompts or tool generation."""
     simple = normal(text)
+    if m := re.fullmatch(r"(?:was steht (heute|morgen|übermorgen) an terminen an|"
+                         r"(?:habe ich|gibt es) (heute|morgen|übermorgen) (?:noch )?termine)", simple):
+        return "calendar", m[1] or m[2]
+    if simple in {"welche aufgaben habe ich noch", "was sind meine offenen aufgaben", "was steht auf meiner aufgabenliste"}:
+        return "tasks", ""
     if simple in {"neues gespräch", "vergiss dieses gespräch", "gespräch beenden", "dialog beenden"}:
         return "clear", ""
     if (

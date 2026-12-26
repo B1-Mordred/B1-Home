@@ -1,8 +1,8 @@
 # B1-Home · JARVIS 8.5
 
-**[JARVIS 8.5 · Quellen, Rückfragen und Persönlichkeit](docs/JARVIS-8.5.md)** erklärt die verfügbaren Quellen je Eingang und recherchiert bei erkennbaren Wissenslücken auf Wunsch öffentlich. **Nach dem Update Browser- und USB-Mikrofone unter Stimmen für die Websuche freigeben.** Für automatische Recherche sind die gesonderte Freigabe und Stufe 4 nötig. Unter **Stimme & Persönlichkeit** zeigt B1 die erkannten Stilregeln. Für reinen Lokalbetrieb bleibt `./b1 offline` verfügbar.
+**[JARVIS 8.5 · Persönliche Sprachrechte](docs/JARVIS-8.5.md#persönliche-sprachrechte)** gelten an allen aktiven Eingängen des Projekts. Unter **Stimmen → Bearbeiten** legst du einmal pro Person fest, welche Werkzeuge und Quellen JARVIS nutzen darf. Die Websuche braucht Stufe 3, die automatische Recherche eine zusätzliche Freigabe und Stufe 4. **Nach dem Update** markierte Profile prüfen und den gewünschten Stationsbetrieb erneut bestätigen. Mit `./b1 offline` bleibt B1 vollständig lokal.
 
-**[JARVIS 8.0 · Gespräch und Recherche](docs/JARVIS-8.0.md)** ergänzt Rückfragen zu Suchergebnissen, lokale Quellenauswahl, längere Gespräche und die erneute Stimmprüfung beim Raumwechsel. Unter **Stimmen → Bearbeiten → Dialog & Recherche** werden die zusätzlichen Rechte pro Person und Eingang vergeben. Die automatische Websuche ist separat gesperrt, bis sie ausdrücklich auf Stufe 4 freigegeben wird. Mit `./b1 offline` bleibt die Recherche abgeschaltet.
+**[JARVIS 8.0 · Gespräch und Recherche](docs/JARVIS-8.0.md)** ergänzt Rückfragen zu Suchergebnissen, lokale Quellenauswahl, längere Gespräche und die erneute Stimmprüfung beim Raumwechsel. Unter **Stimmen → Bearbeiten → Erweiterter Dialog und Recherche** werden die zusätzlichen Rechte pro Person vergeben. Die automatische Websuche ist separat gesperrt, bis sie ausdrücklich auf Stufe 4 freigegeben wird. Mit `./b1 offline` bleibt die Recherche abgeschaltet.
 
 Ein deutschsprachiger Assistent für ein einzelnes Linux-Notebook mit RTX 3060 Laptop und 64 GiB RAM. Alle KI- und Sprachdienste laufen per Docker auf dem Notebook. Ein separater Recherchedienst darf bei einem Suchauftrag öffentliche Webseiten lesen. Der Betrieb benötigt weder den P40-Server noch einen anderen KI-Dienst.
 
@@ -30,7 +30,7 @@ Ein deutschsprachiger Assistent für ein einzelnes Linux-Notebook mit RTX 3060 L
 
 **[JARVIS 4.5 · Situationsbewusstsein](docs/JARVIS-4.5.md)** zeigt unter **Arbeit → Räume** Anwesenheit, mögliche Raumwechsel, Gegenstände und ungewöhnliche Ereignisse. Du kannst einen Hinweis in einen anderen Raum verschieben. Optional prüft B1 nach der Stimme zusätzlich das Gesicht. Bestehende Kameras und Sprachstationen erhalten keine neuen Rechte. Bei eingerichteten Kameras nach dem Update `./b1 cameras-install` verwenden. Die Anleitung erklärt die Gerätefreigabe und den Offline-Start.
 
-**[JARVIS 4.2 · Sprachstationen und Gespräche](docs/JARVIS-4.2.md)** wählt bei mehreren Mikrofonen einen Eingang für die Antwort, filtert Wiedergabeechos und lässt sich unterbrechen. Unter **Stimmen** kannst du Rückfragen, Kalender, Aufgaben und Projektwissen pro Stimmprofil und Eingang erlauben. Dauerbetrieb und Wiederanlauf benötigen getrennte Freigaben. Ohne Kameras nach `./b1 speakers-install` mit `./b1 offline` starten.
+**[JARVIS 4.2 · Sprachstationen und Gespräche](docs/JARVIS-4.2.md)** wählt bei mehreren Mikrofonen einen Eingang für die Antwort, filtert Wiedergabeechos und lässt sich unterbrechen. Unter **Stimmen** kannst du Rückfragen, Kalender, Aufgaben und Projektwissen pro Stimmprofil erlauben. Dauerbetrieb und Wiederanlauf benötigen getrennte Freigaben. Ohne Kameras nach `./b1 speakers-install` mit `./b1 offline` starten.
 
 **[JARVIS 4.1 · Sprechererkennung](docs/JARVIS-4.1.md)** erklärt die Einrichtung verschlüsselter Stimmprofile, freie lokale Fragen und begrenzte Befehle über Browser, USB, ALSA und ONVIF-Kameras.
 

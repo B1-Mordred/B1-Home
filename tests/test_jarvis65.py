@@ -363,10 +363,9 @@ class Devices(unittest.IsolatedAsyncioTestCase):
         self.f.desk = self.d
         self.assertEqual(self.h.occupancy(P, room)["reason"], "Widerspruch")
         stream.scene.count = 1
-        ctx = SimpleNamespace(
-            project=P, stream=None, cap=3, rights=(), previous="", overlap=False, check=Mock()
-        )
-        hub = SimpleNamespace(front=self.f)
+        from app.speakers.hub import Access
+        hub = SimpleNamespace(front=self.f, project=P, serial="current", state=lambda _: "verified")
+        ctx = Access(hub, "owner", P, "browser", hub.serial, cap=3, ident="speaker", sample=b"private")
         with self.assertRaises(ValueError):
             await commands.dispatch(hub, ctx, "Raumstatus Wohnzimmer")
         ctx.rights = ("nodes",)
@@ -374,6 +373,11 @@ class Devices(unittest.IsolatedAsyncioTestCase):
         await commands.dispatch(hub, ctx, "Ich bin im Wohnzimmer")
         self.assertTrue(self.h.occupancy(P, room)["value"])
         self.assertIn("Sprachhinweis", self.h.occupancy(P, room)["sources"])
+        lease = self.h.presence[P, "Wohnzimmer"][1]
+        self.assertFalse(lease.ident or lease.person or lease.sample or lease.rights or lease.intent)
+        hub.serial = "revoked"
+        self.assertNotIn("Sprachhinweis", self.h.occupancy(P, room)["sources"])
+        ctx.serial = hub.serial
         ctx.overlap = True
         with self.assertRaises(ValueError):
             await commands.dispatch(hub, ctx, "Gerätestopp Lampe")

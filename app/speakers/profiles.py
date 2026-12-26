@@ -1,6 +1,6 @@
 """Owner-managed, project-local voiceprints. No audio, words or names outside the vault."""
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 import hashlib
 import hmac
 import json
@@ -11,15 +11,23 @@ import time
 import numpy as np
 
 from .. import authority, storage
+from . import inputs
 from .model import COMMAND_FRAMES, DIM, FOLLOW_FRAMES, FOLLOW_MODEL, MODEL, PUBLIC_FRAMES, PUBLIC_MODEL, unit
 
 ROLES = {"guest": 2, "family": 3, "admin": 4}
-RIGHTS = {"context": 2, "research": 3, "calendar": 3, "tasks": 3, "files": 3, "scene": 3, "pair": 3, "reports": 3, "initiative": 3, "delegation": 3,"partner":3,"duplex":3,"nodes":3,"world":3,"vacuum":3}
-RIGHTS.update(semantic=3, preferences=3, refine=3, extended=3, handoff=3, deep=3, summary=3, autoWeb=4, expression=2)
-RIGHTS.update({f"offline{i}": 3 for i in range(4)})
-REQUIRES = {"refine": "research", "preferences": "context", "extended": "context", "handoff": "context", "autoWeb": "research",
-            "summary": "research", **{f"offline{i}": "research" for i in range(4)}}
-TERMINAL_RIGHTS = {"refine", "semantic", "world", "research", "context", "handoff", "summary", "autoWeb", "expression"}
+ACTIONS = {"timer": 2, "card": 3, "ptz": 4, "light": 4}
+RIGHTS = {
+    **ACTIONS,
+    "context": 2, "expression": 2, "research": 3, "autoWeb": 4,
+    "calendar": 3, "tasks": 3, "files": 3, "scene": 3, "reports": 3,
+    "initiative": 3, "delegation": 3, "partner": 3, "duplex": 3, "nodes": 3,
+    "world": 3, "vacuum": 3, "semantic": 3, "preferences": 3, "refine": 3,
+    "extended": 3, "handoff": 3, "deep": 3, "summary": 3,
+}
+REQUIRES = {
+    "preferences": "context", "extended": "context", "handoff": "context",
+    "autoWeb": "research", "summary": "research", "refine": "research",
+}
 ALPHABET = "Sonne Winter Garten Morgen Apfel Wasser Blume Himmel Tasche Feder Fenster Wolke Kaffee Regen Brille Sommer".split()
 MATCH = 0.56
 MARGIN = 0.10
@@ -27,11 +35,12 @@ SCHEMA = """
 PRAGMA secure_delete=ON;
 CREATE TABLE IF NOT EXISTS profiles(
  id TEXT PRIMARY KEY,project TEXT NOT NULL,name TEXT NOT NULL,role TEXT NOT NULL,
- sources TEXT NOT NULL,model TEXT NOT NULL,reference BLOB NOT NULL,
+ model TEXT NOT NULL,reference BLOB NOT NULL,
  UNIQUE(project,name));
 CREATE TABLE IF NOT EXISTS replay(id TEXT,digest TEXT PRIMARY KEY,expires INTEGER);
 CREATE TABLE IF NOT EXISTS protection(slot INTEGER PRIMARY KEY,secret BLOB NOT NULL);
 CREATE TABLE IF NOT EXISTS voice_rights(id TEXT PRIMARY KEY,rights TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS voice_inputs(project TEXT PRIMARY KEY,names TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS voice_preferences(
  id TEXT,source TEXT,kind TEXT,value TEXT,PRIMARY KEY(id,source,kind));
 CREATE TABLE IF NOT EXISTS station(slot INTEGER PRIMARY KEY,grant_json TEXT NOT NULL);
@@ -48,47 +57,21 @@ def normal(text):
 
 
 def details(data):
-    name, role, sources = data["name"], data["role"], data["sources"]
-    if (
-        not isinstance(name, str)
-        or not re.fullmatch(r"[\w -]{1,36}", name)
-        or name != name.strip()
-        or role not in ROLES
-        or not isinstance(sources, dict)
-        or not 1 <= len(sources) <= 18
-    ):
+    """Validate a complete personal policy. The client never supplies transport privileges."""
+    name, role = data.get("name"), data.get("role")
+    level = authority.level(data.get("level"))
+    rights = data.get("rights", [])
+    faces = inputs.validate(data.get("faceDevices", []))
+    if (not isinstance(name, str) or not re.fullmatch(r"[\w -]{1,36}", name)
+            or name != name.strip() or not isinstance(role, str) or role not in ROLES or level > ROLES[role]
+            or "sources" in data or "channels" in data
+            or not isinstance(rights, list) or len(rights) > len(RIGHTS)
+            or any(not isinstance(k, str) or k not in RIGHTS or level < RIGHTS[k] for k in rights)
+            or len(set(rights)) != len(rights)
+            or any(key in rights and dep not in rights for key, dep in REQUIRES.items())
+            or any(not k.startswith("cam/") for k in faces)):
         raise ValueError()
-    for k, n in sources.items():
-        if (
-            not re.fullmatch(r"browser|device|cam/[a-z][a-z0-9_-]{0,30}|term/[a-z][a-z0-9_-]{0,22}", k)
-            or authority.level(n) > ROLES[role]
-        ):
-            raise ValueError()
-    rights = data.get("rights", {})
-    if not isinstance(rights, dict) or not rights.keys() <= sources.keys():
-        raise ValueError()
-    for source, choices in rights.items():
-        if (
-            not isinstance(choices, list)
-            or len(choices) > len(RIGHTS)
-            or any(
-                not isinstance(key, str) or key not in RIGHTS or sources[source] < RIGHTS[key]
-                for key in choices
-            )
-        ):
-            raise ValueError()
-        if any(key in choices and dep not in choices for key, dep in REQUIRES.items()):
-            raise ValueError()
-        if source != "browser" and any(k.startswith("offline") for k in choices):
-            raise ValueError()
-        if source.startswith("term/"):
-            if set(choices) - TERMINAL_RIGHTS or (
-                "context" in choices and not {"handoff", "research"}.intersection(choices)
-            ):
-                raise ValueError()
-        if ("pair" in choices or "reports" in choices) and not source.startswith("cam/"):
-            raise ValueError()
-    return name, role, sources, rights
+    return name, role, dict(level=level, rights=sorted(rights), faceDevices=faces)
 
 
 @dataclass(frozen=True)
@@ -96,12 +79,74 @@ class Person:
     ident: str
     name: str
     role: str
-    sources: dict
+    level: int
     reference: np.ndarray
-    rights: dict = field(default_factory=dict)
+    rights: tuple
+    face_devices: tuple
+    review: bool
 
-    def cap(self, source):
-        return min(ROLES[self.role], authority.level(self.sources.get(source, 0)))
+
+def _legacy(role, levels, grants):
+    """Use the common permissions of active inputs. Never union conflicting grants."""
+    if (not isinstance(levels, dict) or not isinstance(grants, dict)
+            or not grants.keys() <= levels.keys()):
+        raise ValueError()
+    active = {k for k in inputs.validate(list(levels)) if authority.level(levels[k])}
+    level = min([ROLES[role], *(levels[k] for k in active)]) if active else 0
+    selections = []
+    faces = []
+    review = len({levels[k] for k in active}) > 1
+    for k in sorted(active):
+        old = grants.get(k, [])
+        if not isinstance(old, list) or not all(isinstance(v, str) for v in old):
+            raise ValueError()
+        if "pair" in old:
+            if not k.startswith("cam/"):
+                raise ValueError()
+            faces.append(k)
+        choices = set(old) & RIGHTS.keys()
+        if set(old) - choices - {"pair"}:
+            review = True  # Retired offline0…3 flags or unknown rights.
+        selections.append(choices)
+    common = set.intersection(*selections) if selections else set()
+    review |= any(v != common for v in selections)
+    # These four operations used to be implicit at the corresponding level.
+    if any(not k.startswith("term/") for k in active):
+        common.update(ACTIONS)
+        if not any(k.startswith("cam/") for k in active):
+            common.discard("ptz")
+    common = {k for k in common if RIGHTS[k] <= level}
+    common = {k for k in common if k not in REQUIRES or REQUIRES[k] in common}
+    return active, dict(level=level, rights=sorted(common), faceDevices=faces, review=review)
+
+
+def migrate(db):
+    """Replace legacy ACLs once, inside the encrypted vault, without touching voiceprints."""
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        db.execute("DROP TABLE IF EXISTS browser_mics")
+        if "sources" not in {row[1] for row in db.execute("PRAGMA table_info(profiles)")}:
+            return
+        rows = db.execute("""SELECT p.id,project,role,sources,r.rights FROM profiles p
+            LEFT JOIN voice_rights r ON r.id=p.id""").fetchall()
+        admissions = {}
+        for ident, project, role, sources, grants in rows:
+            active, policy = _legacy(role, json.loads(sources), json.loads(grants or "{}"))
+            admissions.setdefault(project, []).append((ident, active, policy))
+        for project, group in admissions.items():
+            enabled = [names for _, names, _ in group if names]
+            shared = set.intersection(*enabled) if enabled else set()
+            inputs.save(db, project, sorted(shared))
+            for ident, names, policy in group:
+                policy["review"] |= bool(names and names != shared)
+                db.execute("INSERT OR REPLACE INTO voice_rights VALUES(?,?)", (ident, json.dumps(policy)))
+                if "preferences" not in policy["rights"]:
+                    db.execute("DELETE FROM voice_preferences WHERE id=?", (ident,))
+                if not policy["faceDevices"]:
+                    db.execute("DELETE FROM face_reference WHERE id=?", (ident,))
+        db.execute("ALTER TABLE profiles DROP COLUMN sources")
+        # Old unattended sessions were approved under a different access model.
+        db.execute("DELETE FROM station")
 
 
 def measurement(data, enroll=False):
@@ -115,28 +160,29 @@ class Vault:
     def __init__(self, base, master=None):
         self.db = storage.connect(base / "speakers.sqlite", master=master)
         self.db.executescript(SCHEMA)
+        try:
+            migrate(self.db)
+        except Exception:
+            self.db.close()
+            raise
         self.protected = bool(self.db.execute("SELECT 1 FROM protection").fetchone())
 
     def profiles(self, p):
-        for i, name, role, sources, model, raw, rights in self.db.execute(
-            """SELECT p.id,name,role,sources,model,reference,r.rights FROM profiles p
+        for i, name, role, model, raw, rights in self.db.execute(
+            """SELECT p.id,name,role,model,reference,r.rights FROM profiles p
                LEFT JOIN voice_rights r ON r.id=p.id WHERE p.project=? ORDER BY name""",
             (p,),
         ):
             if model != MODEL or len(raw) != 3 * DIM * 4:
                 raise ValueError()
-            yield Person(
-                i,
-                name,
-                role,
-                json.loads(sources),
-                np.frombuffer(raw, "<f4").reshape((3, DIM)),
-                json.loads(rights or "{}"),
-            )
+            policy = json.loads(rights)
+            _, _, valid = details(dict(policy, name=name, role=role))
+            yield Person(i, name, role, valid["level"], np.frombuffer(raw, "<f4").reshape((3, DIM)),
+                         tuple(valid["rights"]), tuple(valid["faceDevices"]), bool(policy.get("review")))
 
     def enroll(self, p, details, rows):
         # Enrollment requires three independently prompted consistent samples.
-        name, role, sources, *rights = details
+        name, role, policy = details
         refs = np.stack([unit(x) for x in rows])
         if refs.shape != (3, DIM) or np.min(refs @ refs.T) < 0.42:
             raise ValueError()
@@ -151,11 +197,11 @@ class Vault:
         with self.db:
             self.db.execute("INSERT OR IGNORE INTO protection VALUES(1,?)", (secrets.token_bytes(32),))
             self.db.execute(
-                "INSERT INTO profiles VALUES(?,?,?,?,?,?,?)",
-                (ident, p, name, role, json.dumps(sources), MODEL, refs.astype("<f4").tobytes()),
+                "INSERT INTO profiles(id,project,name,role,model,reference) VALUES(?,?,?,?,?,?)",
+                (ident, p, name, role, MODEL, refs.astype("<f4").tobytes()),
             )
             self.db.execute(
-                "INSERT INTO voice_rights VALUES(?,?)", (ident, json.dumps(rights[0] if rights else {}))
+                "INSERT INTO voice_rights VALUES(?,?)", (ident, json.dumps(policy))
             )
             self.db.execute("DELETE FROM station")
         self.protected = True
@@ -167,29 +213,31 @@ class Vault:
                 cur = self.db.execute("DELETE FROM profiles WHERE project=? AND id=?", (p, ident))
                 self.db.execute("DELETE FROM replay WHERE id=?", (ident,))
                 self.db.execute("DELETE FROM voice_rights WHERE id=?", (ident,))
+                if not self.db.execute("SELECT 1 FROM profiles WHERE project=?", (p,)).fetchone():
+                    self.db.execute("DELETE FROM voice_inputs WHERE project=?", (p,))
             else:
-                name, role, sources, *rights = fields
+                name, role, policy = fields
                 cur = self.db.execute(
-                    "UPDATE profiles SET name=?,role=?,sources=? WHERE project=? AND id=?",
-                    (name, role, json.dumps(sources), p, ident),
+                    "UPDATE profiles SET name=?,role=? WHERE project=? AND id=?",
+                    (name, role, p, ident),
                 )
                 self.db.execute(
                     "INSERT OR REPLACE INTO voice_rights VALUES(?,?)",
-                    (ident, json.dumps(rights[0] if rights else {})),
+                    (ident, json.dumps(policy)),
                 )
             if cur.rowcount != 1:
                 raise ValueError()
-            retained = set() if fields is None else {k for k, v in (rights[0] if rights else {}).items() if "preferences" in v}
-            for src, in self.db.execute("SELECT DISTINCT source FROM voice_preferences WHERE id=?", (ident,)).fetchall():
-                if src not in retained:
-                    self.db.execute("DELETE FROM voice_preferences WHERE id=? AND source=?", (ident,src))
-            if fields is None or not any("pair" in row for row in (rights[0] if rights else {}).values()):
+            if fields is None or "preferences" not in policy["rights"]:
+                self.db.execute("DELETE FROM voice_preferences WHERE id=?", (ident,))
+            if fields is None or not policy["faceDevices"]:
                 self.db.execute("DELETE FROM face_reference WHERE id=?", (ident,))
             self.db.execute("DELETE FROM station")
 
     def erase(self, p):
         for person in list(self.profiles(p)):
             self.change(p, person.ident)
+        with self.db:
+            self.db.execute("DELETE FROM voice_inputs WHERE project=?", (p,))
 
     def protect(self):
         with self.db:
@@ -222,10 +270,10 @@ class Vault:
                 or not PUBLIC_FRAMES <= data["frames"] < COMMAND_FRAMES):
             raise ValueError()
         person = self._match(p, unit(data["vector"]), ())
-        return bool(person and person.cap("browser") >= 1 and self.fresh(person.ident, raw))
+        return bool(person and person.level >= 1 and self.fresh(person.ident, raw))
 
     def _match(self, p, vector, segments):
-        # Compare *all* enrolled people before considering a channel's access rights.
+        # Compare *all* enrolled people before considering any permissions.
         ranking = []
         for person in self.profiles(p):
             center = unit(person.reference.mean(0))

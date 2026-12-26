@@ -1,6 +1,6 @@
 # JARVIS 8.0 · Gespräch und Recherche auf B1
 
-**Ab [JARVIS 8.5](JARVIS-8.5.md)** brauchen auch bisherige Browser- und USB-Mikrofone eine eigene Webfreigabe. Die Anleitung beschreibt die automatische Recherche bei Wissenslücken und die Anzeige der erkannten Stilregeln.
+**[Persönliche Sprachrechte in JARVIS 8.5](JARVIS-8.5.md#persönliche-sprachrechte)** gelten für alle aktiven Spracheingänge im Projekt. Die Anleitung beschreibt auch den Umstieg von bisherigen Profilen und die automatische Recherche bei Wissenslücken.
 
 Alle Modelle, die Sprecherprüfung, die Auswertung und die Sprachsynthese laufen auf B1. Für aktuelle öffentliche Informationen braucht der getrennte Recherchedienst Internetzugang. Die neuen Rechte sind bei bestehenden Profilen aus. Der Betrieb mit `./b1 offline` bleibt vollständig lokal. Für JARVIS 8.0 ist kein weiteres Modell nötig.
 
@@ -32,11 +32,11 @@ Nur tatsächlich eingerichtete Zusatzdienste einschalten. Ein vorhandener option
 
 ## Freigaben erteilen
 
-In **Stimmen** das gewünschte Profil bearbeiten. Den Eingang auswählen und **Dialog & Recherche · 8.0** aufklappen. Für Änderungen ist die bestehende Besitzerfreigabe erforderlich. Anschließend die Stimmprüfung wieder aktivieren. Die folgenden Stufen sind Mindestwerte. Die niedrigste Grenze aus Rolle, Eingang, Station, Projekt, Werkzeug und globaler Obergrenze gilt. Ein Notstopp und der Privatmodus sperren die betroffenen Funktionen.
+In **Stimmen** das gewünschte Profil bearbeiten. **Erweiterter Dialog und Recherche** aufklappen. Für Änderungen ist die bestehende Besitzerfreigabe erforderlich. Anschließend die Stimmprüfung wieder aktivieren. Die folgenden Stufen sind Mindestwerte. Die niedrigste Grenze aus Rolle, Profil, Projekt, Werkzeug und globaler Obergrenze gilt. Ein Notstopp und der Privatmodus sperren die betroffenen Funktionen.
 
 | Stufe | Umfang | Zusätzliche Voraussetzungen |
 |---|---|---|
-| 0 | Eingang gesperrt | Keine |
+| 0 | Profil gesperrt | Keine |
 | 1 | Lokale Einzelfragen | Freigegebener Spracheingang |
 | 2 | Kurze Rückfragen, auf Wunsch situativer Ausdruck | Für Verlauf **Gespräch und Rückfragen** und Gedächtnis ab 2 |
 | 3 | Längerer Verlauf und Übergabe | Jeweils separat auswählen, Gesprächsrecht und Gedächtnis ab 3 |
@@ -45,7 +45,7 @@ In **Stimmen** das gewünschte Profil bearbeiten. Den Eingang auswählen und **D
 | 3 | Lokales Analysemodell bei komplexen Fragen | **Komplexe Fragen lokal analysieren**, Planung ab 3 und betriebsbereites lokales Qualitätsmodell |
 | 4 | Automatische öffentliche Websuche | Adminprofil, **Websuche** und **Automatische Websuche**. Sprache, Recherche und Regeln ab 4. Am LAN-Terminal zusätzlich dessen Stufe und die dortigen Projektgrenzen beachten. |
 
-Am Browser lässt sich Websuche für den Haupteingang und die drei zusätzlichen USB-Plätze einzeln sperren. Die Nummern entsprechen der aktuellen Reihenfolge der ausgewählten Eingänge. Nach einem Gerätewechsel die Zuordnung prüfen. Ein Platz ist keine Hardware-Identität. Wer einem Browser grundsätzlich keinen Netzzugriff erlauben will, entzieht dem gesamten Eingang das Webrecht oder startet offline.
+Browser, zusätzliche USB-Mikrofone, ALSA, Kameras und Raumterminals nutzen dieselben persönlichen Webrechte. Ein Mikrofonwechsel trennt die laufende Rückfrage. Um öffentliche Recherche zu sperren, das Webrecht im Stimmprofil entziehen oder B1 offline starten.
 
 ## 21.1 bis 21.3 · Webdialog
 
@@ -71,7 +71,7 @@ Nur der Suchdienst ruft öffentliche Seiten ab. Der Anbieter erhält den Suchbeg
 
 ## 21.9 · Gespräch in einen anderen Raum mitnehmen
 
-1. An beiden Eingängen für dieselbe Person **Gespräch und Rückfragen** sowie die Übergabe freigeben. Ein LAN-Terminal braucht zusätzlich eine aktive, vom Besitzer freigegebene Ansicht und Stimmabfrage. Bei Kameras sind die Raumverknüpfung und eine einzelne anwesende Person erforderlich.
+1. Im Stimmprofil der Person **Gespräch und Rückfragen** sowie die Übergabe freigeben. Ein LAN-Terminal braucht zusätzlich eine aktive, vom Besitzer freigegebene Ansicht und Stimmabfrage. Bei Kameras sind die Raumverknüpfung und eine einzelne anwesende Person erforderlich.
 2. Am Ausgangspunkt „Gespräch mitnehmen“ sagen. Am Ziel innerhalb einer Minute „Gespräch hier fortsetzen“ sagen. Beide Äußerungen benötigen vollständige Stimmproben. Das Ziel muss ein anderer Eingang sein.
 3. Nach erfolgreicher Übergabe kann die Person dort weiterfragen. Der alte Eingang verliert diesen Verlauf. Es werden nur normale Dialogbeiträge übertragen. Suchberichte, Projektinhalte aus Werkzeugen, Aktionen und Berechtigungen bleiben ausgeschlossen. Eine Übergabe gilt einmalig.
 4. Ein LAN-Terminal prüft jede weitere Frage vollständig und darf aus dem übernommenen Gespräch keine Geräte- oder Projektbefehle starten. Ohne aktive Übergabe bleibt es bei seinen freigegebenen Raum- und Suchfunktionen. Bei Trennung, Ablauf oder Widerruf entfällt der Zugriff.

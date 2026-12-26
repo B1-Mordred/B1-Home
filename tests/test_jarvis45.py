@@ -148,7 +148,7 @@ class Observations(unittest.TestCase):
                 config.flags(["video", flag], config.FLAGS)
         for k in ("browser", "device"):
             with self.assertRaises(ValueError):
-                profiles.details(dict(base.fields(), rights={k: ["pair"]}))
+                profiles.details(dict(base.fields(), faceDevices=[k]))
         for invalid in [np.zeros(128), np.ones(127), np.ones(128) * np.inf]:
             with self.assertRaises(ValueError):
                 face.unit(invalid)
@@ -160,7 +160,7 @@ class Observations(unittest.TestCase):
             master = path / "master"
             master.write_text("b" * 64)
             vault = profiles.Vault(path, master)
-            p = profiles.details(dict(base.fields(), rights={"cam/diele": ["pair"]}))
+            p = profiles.details(dict(base.fields(), faceDevices=["cam/diele"]))
             ident = vault.enroll(P, p, base.references())
             with vault.db:
                 vault.db.execute(
@@ -192,11 +192,10 @@ class LocalRooms(base.Rig, unittest.IsolatedAsyncioTestCase):
         self.addCleanup(self.rooms.live.clear)
 
     def enroll(self, pair=False, reports=False):
-        a = ["scene", "context", "calendar"] + (["files", "reports"] if reports else [])
+        a = ["scene", "context", "calendar", "timer"] + (["files", "reports"] if reports else [])
         data = dict(
             base.fields(),
-            sources={"cam/diele": 4, "cam/buero": 4, "browser": 3, "device": 3},
-            rights={"cam/diele": a + (["pair"] if pair else []), "cam/buero": a, "browser": ["scene"]},
+            faceDevices=["cam/diele"] if pair else [], rights=a,
         )
         self.ident = self.h.vault.enroll(P, profiles.details(data), base.references())
 
@@ -227,7 +226,7 @@ class LocalRooms(base.Rig, unittest.IsolatedAsyncioTestCase):
 
     async def test_dashboard_scoped_revoked_and_no_raw_media(self):
         self.enroll()
-        await self.arm()
+        await self.arm("browser","device","cam/diele","cam/buero")
         s = self.stream()
         self.occupied(s, [item("Laptop")])
         r = await (await self.call("situations")).json()
@@ -242,9 +241,9 @@ class LocalRooms(base.Rig, unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):
             await s.objects([item()])
 
-    async def test_access_per_profile_and_input_read_results_outside_model(self):
+    async def test_access_across_inputs_read_results_outside_model(self):
         self.enroll()
-        await self.arm()
+        await self.arm("browser","device","cam/diele","cam/buero")
         first = self.stream()
         second = self.stream("buero", "Arbeitszimmer")
         self.occupied(first)
@@ -253,12 +252,12 @@ class LocalRooms(base.Rig, unittest.IsolatedAsyncioTestCase):
         self.assertIn("Diele", await self.say(None, "Welche Räume sind belegt?"))
         self.assertIn("Guten Morgen", await self.say(first, "Guten Morgen"))
         self.text = "Wo ist der Laptop?"
-        self.assertEqual((await self.speak(90, True)).status, 403)
+        self.assertEqual((await self.speak(90, True)).status, 200)
         self.assertFalse(self.h.dialog.history)
         self.assertFalse(self.up.requests)
         self.assertFalse(self.h.pending or self.h.timers)
 
-    async def test_room_change_requires_both_live_grants_and_both_profile_permissions(self):
+    async def test_room_change_requires_both_live_grants_and_personal_scene_right(self):
         self.enroll()
         self.h.vault.enroll(
             P,
@@ -266,13 +265,13 @@ class LocalRooms(base.Rig, unittest.IsolatedAsyncioTestCase):
                 dict(
                     base.fields(),
                     name="Andere",
-                    sources={"cam/buero": 3},
-                    rights={"cam/buero": ["scene"]},
+                    level=3,
+                    rights=[],
                 )
             ),
             base.references(2),
         )
-        await self.arm()
+        await self.arm("browser","device","cam/diele","cam/buero")
         a = self.stream()
         b = self.stream("buero", "Arbeitszimmer")
         now = time.monotonic()
@@ -281,7 +280,8 @@ class LocalRooms(base.Rig, unittest.IsolatedAsyncioTestCase):
             b.scene.update([item()] if offset >= 6 else [], now - 7 + offset, 12, [a.scene])
         self.assertIn("Wechsel aus Diele", await self.say(b, "Gibt es Raumhinweise?"))
         self.proof = base.measure(2)
-        self.assertEqual(await self.say(b, "Was ist passiert?"), "Keine aktuellen Raumhinweise.")
+        with self.assertRaises(ValueError):
+            await self.say(b, "Was ist passiert?")
         self.assertIn("Wechsel aus Diele", str(await (await self.call("situations")).json()))
         a.revoked = True
         self.proof = base.measure()
@@ -290,7 +290,7 @@ class LocalRooms(base.Rig, unittest.IsolatedAsyncioTestCase):
 
     async def test_personal_location_notes_are_distinct_from_detections_and_expire(self):
         self.enroll()
-        await self.arm()
+        await self.arm("browser","device","cam/diele","cam/buero")
         s = self.stream()
         self.occupied(s)
         self.assertIn("Ortsnotiz", await self.say(s, "Merke dir den Schlüssel auf dem Regal"))
@@ -315,13 +315,13 @@ class LocalRooms(base.Rig, unittest.IsolatedAsyncioTestCase):
                 dict(
                     base.fields(),
                     name="Andere",
-                    sources={"cam/buero": 3},
-                    rights={"cam/buero": ["scene", "context"]},
+                    level=3,
+                    rights=["scene", "context"],
                 )
             ),
             base.references(2),
         )
-        await self.arm()
+        await self.arm("browser","device","cam/diele","cam/buero")
         a = self.stream()
         b = self.stream("buero", "Arbeitszimmer")
         self.occupied(a)
@@ -341,7 +341,7 @@ class LocalRooms(base.Rig, unittest.IsolatedAsyncioTestCase):
 
     async def test_deferred_note_requires_access_and_clears_on_stop(self):
         self.enroll()
-        await self.arm()
+        await self.arm("browser","device","cam/diele","cam/buero")
         a = self.stream()
         self.occupied(a)
         with self.assertRaises(ValueError):
@@ -354,7 +354,7 @@ class LocalRooms(base.Rig, unittest.IsolatedAsyncioTestCase):
 
     async def test_morning_overview_and_verified_report_handoff_no_copy_or_replay(self):
         self.enroll(reports=True)
-        await self.arm()
+        await self.arm("browser","device","cam/diele","cam/buero")
         a = self.stream()
         b = self.stream("buero", "Arbeitszimmer")
         self.occupied(a)
@@ -379,7 +379,7 @@ class LocalRooms(base.Rig, unittest.IsolatedAsyncioTestCase):
 
     async def test_challenges_require_code_consent_correct_voice_and_single_face(self):
         self.enroll(True)
-        await self.arm()
+        await self.arm("browser","device","cam/diele","cam/buero")
         s = self.stream(pair=True)
         self.occupied(s)
         s.face_sample = AsyncMock(
@@ -413,7 +413,7 @@ class LocalRooms(base.Rig, unittest.IsolatedAsyncioTestCase):
 
     async def test_paired_profile_cannot_downgrade_to_voice_only_or_multi_person(self):
         self.enroll(True)
-        await self.arm()
+        await self.arm("browser","device","cam/diele","cam/buero")
         plain = self.stream()
         with self.assertRaises(ValueError):
             await self.say(plain, "Timer drei Minuten")
@@ -427,7 +427,7 @@ class LocalRooms(base.Rig, unittest.IsolatedAsyncioTestCase):
 
     async def test_face_reference_never_relayed_and_stale_challenge_cannot_authorize(self):
         self.enroll(True)
-        await self.arm()
+        await self.arm("browser","device","cam/diele","cam/buero")
         s = self.stream(pair=True)
         self.occupied(s)
         self.assertEqual(
@@ -447,7 +447,7 @@ class LocalRooms(base.Rig, unittest.IsolatedAsyncioTestCase):
 
     async def test_notification_respects_quiet_hours_and_only_uses_generic_text(self):
         self.enroll()
-        await self.arm()
+        await self.arm("browser","device","cam/diele","cam/buero")
         for idx, quiet in enumerate((True, False)):
             s = self.stream(flags=AUDIO + VISION + ["chime"])
             s.say = AsyncMock()
@@ -484,11 +484,11 @@ class Background(camera.RoomRig, unittest.IsolatedAsyncioTestCase):
         h = self.front.speakers
         self.front.desk.set_policy(P, 4, dict.fromkeys(authority.TOOLS, 4))
         h.vault.enroll(
-            P, profiles.details(dict(base.fields(), rights={"cam/diele": ["pair"]})), base.references()
+            P, profiles.details(dict(base.fields(), faceDevices=["cam/diele"])), base.references()
         )
         h.worker = AsyncMock(return_value={"model": profiles.MODEL})
         code = integration.secret("login")
-        self.assertEqual((await self.post("speakers", action="arm", project=P, code=code)).status, 200)
+        self.assertEqual((await self.post("speakers", action="arm", project=P, code=code, channels=["cam/diele"])).status, 200)
         await self.call("arm", code=code)
         ticket = await (
             await self.call("ticket", id="diele", cap=3, flags=AUDIO + VISION + ["face"])

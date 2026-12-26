@@ -12,10 +12,18 @@ from aiohttp import web
 
 from ..delegation.spec import clean
 from ..nodes import catalog as c
+from ..speakers.dialog import READ
 from ..speakers.profiles import normal
 from . import objects
 
 SOCKET = "/stations70/view.sock"
+
+
+def voice_access(person, workspace):
+    allowed = {"world", "research", "handoff"}
+    if workspace:
+        allowed.update(READ)
+    return person.level >= 3 and not allowed.isdisjoint(person.rights)
 
 
 class Displays:
@@ -105,7 +113,7 @@ class Displays:
             ):
                 raise ValueError()
             return dict(
-                detail=(f"Anfrage {label} · Anzeige am Zielgerät abgleichen.\n" if label else "") + f"Terminal {name} · {room} · {minutes} min · Stimmabfrage {a['talk']} · Objektvergleich {a['camera']}\nKein Projektinhalt vor getrennter Übergabe."
+                detail=(f"Anfrage {label} · Anzeige am Zielgerät abgleichen.\n" if label else "") + f"Terminal {name} · {room} · {minutes} min · Stimmabfrage {a['talk']} · Objektvergleich {a['camera']}\nProjektinhalte erst nach getrennter Übergabe. Bei Stimmabfrage gelten dann auch die persönlichen Leserechte."
             )
         c.fields(a, ("name", "note", "objects", "dialog"))
         (r,) = [v for v in self.clients.values() if v["name"] == name and v["p"] == p]
@@ -222,11 +230,10 @@ class Displays:
         hub = getattr(self.w.d.front, "speakers", None)
         p = r["p"]
         source = "term/" + r["name"]
+        workspace = self.focus.get(p, {}).get("identity") == r["identity"]
         return bool(r["talk"] and hub and hub.project == p and hub.valid() and not hub.enrollment
                     and source in hub.sources and self.w.level(p, "speakers", "terminals") >= 3
-                    and any(person.cap(source) >= 3 and
-                            ({"world", "research", "handoff"} & set(person.rights.get(source, ())))
-                            for person in hub.vault.profiles(p)))
+                    and any(voice_access(person, workspace) for person in hub.vault.profiles(p)))
 
     async def wake(self, r, clip, *, output=False):
         now = time.monotonic()
@@ -324,8 +331,7 @@ class Displays:
             person = hub.vault.identify(p, proof)
             if (
                 not person
-                or person.cap(source) < 3
-                or not {"world", "research", "handoff"}.intersection(person.rights.get(source, ()))
+                or not voice_access(person, view is not None)
                 or not hub.vault.fresh(person.ident, raw)
             ):
                 raise ValueError()
@@ -343,7 +349,7 @@ class Displays:
             }
             if feed and phrase in ("raumstatus", "messwerte", "wie ist das raumklima"):
                 allowed[phrase] = rooms.spoken(self.feed(r))
-            rights = person.rights[source]
+            rights = person.rights
             report = None
             headers = hub.front.voice_headers if output else None
             if phrase in allowed:
@@ -351,7 +357,9 @@ class Displays:
                     raise ValueError()
                 reply = allowed[phrase][:340]
             else:
-                reply, report, ctx = await terminal.answer(self.w, hub, r, person, text, check, before)
+                reply, report, ctx = await terminal.answer(
+                    self.w, hub, r, person, text, check, before, workspace=view is not None
+                )
                 route = ctx.route
                 if output and ctx.intent and ctx.intent.name == "dialog":
                     headers = hub.speech_headers(ctx.channel, reply)

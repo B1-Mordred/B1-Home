@@ -722,7 +722,7 @@ class Owner(speakers.Rig, unittest.IsolatedAsyncioTestCase):
         self.bypass_signal()
 
     async def enable_voice(self):
-        data = dict(speakers.fields(), rights={"browser": ["delegation"]})
+        data = dict(speakers.fields(), rights=["delegation"])
         self.h.vault.enroll(self.p, profiles.details(data), speakers.references())
         await self.arm()
 
@@ -757,16 +757,20 @@ class Owner(speakers.Rig, unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.b.state(self.p)["orders"][0]["state"], "Prüfen")
         self.assertEqual((await self.post("desk", **dict(args, project="Anderes"))).status, 409)
 
-    async def test_verified_voice_stop_and_wrong_input(self):
+    async def test_verified_voice_stop_and_wrong_speaker(self):
         await self.enable_voice()
         self.text = "Projektstand"
         answer = await (await self.speak()).json()
         self.assertIn("offene Projektaufträge", answer["answer"])
+        guest = profiles.details(dict(speakers.fields(), name="Ohne Auftragsrecht", rights=[]))
+        self.h.vault.enroll(self.p, guest, speakers.references(1))
+        self.proof = speakers.measure(1)
         self.text = "Notstopp"
         self.assertEqual((await self.speak(2, True)).status, 403)
+        self.proof = speakers.measure()
         self.assertFalse(self.front.desk.policy.stopped)
         self.h.last_words.clear()
-        await self.speak(3)
+        await self.speak(3, True)
         self.assertTrue(self.front.desk.policy.stopped)
         self.assertFalse(self.h.valid())
         self.assertFalse(self.up.requests)

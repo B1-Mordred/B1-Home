@@ -10,6 +10,7 @@ import aiohttp
 
 from .. import authority
 from ..cameras import hub as cameras, policy, situations
+from . import inputs
 from .profiles import MODEL
 
 STATION = "voice-station"
@@ -141,7 +142,7 @@ class Stations:
                     h.front.desk.policy.require(p, tool, 4)
             grant["observe"] = observe
         people = list(h.vault.profiles(p))
-        if not all(any(v.cap(k) > 0 for v in people) for k in grant["sources"]):
+        if not any(v.level for v in people):
             raise ValueError()
         if any(s.startswith("cam/") for s in grant["sources"]):
             inventory = await cameras.request("inventory", p)
@@ -167,7 +168,7 @@ class Stations:
         self.observation_end = time.monotonic() + 3600 if cfg.get("observe") else 0
         h.owner, h.project, h.epoch = sid, cfg["project"], cfg["epoch"]
         h.sources = set(cfg["sources"])
-        if any(person.cap("browser") for person in h.vault.profiles(h.project)):
+        if "browser" in inputs.load(h.vault.db, h.project):
             h.sources.add("browser")
         for source, cap in cfg["sources"].items():
             if source == "device":

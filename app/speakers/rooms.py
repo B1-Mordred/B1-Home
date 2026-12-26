@@ -103,8 +103,6 @@ def access(ctx):
         v
         for v in situations.observations(rooms, scope, time.monotonic())
         if v.grant.cap >= 3
-        and "scene" in ctx.person.rights.get("cam/" + v.grant.device, ())
-        and ctx.person.cap("cam/" + v.grant.device) >= 3
     ]
 
 
@@ -238,7 +236,6 @@ def respond(ctx, action, arg):
             for v in rows
             if v is not ctx.stream.scene
             and "link" in v.flags
-            and "context" in ctx.person.rights.get("cam/" + v.grant.device, ())
             and profiles.normal(v.grant.room) == room
             and v.grant.room != ctx.stream.grant.room
         ]
@@ -247,7 +244,7 @@ def respond(ctx, action, arg):
         if not note:
             offer = matching(ctx, rows)
             if offer and offer.get("report") and offer["from"] == offer["to"]:
-                if not REPORT_RIGHTS.issubset(ctx.person.rights.get("cam/" + matches[0].grant.device, ())):
+                if not REPORT_RIGHTS.issubset(ctx.rights):
                     raise ValueError()
                 offer.update(to=matches[0].key, notified=False)
                 return "Ich erinnere dich dort bei deiner nächsten Ansprache an das Ergebnis."

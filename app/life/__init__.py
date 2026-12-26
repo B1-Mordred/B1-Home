@@ -74,13 +74,13 @@ class Life:
         if self.level(p, "speakers", "initiative", "habits") < 3 or not getattr(hub, "vault", None):
             return []
         return [
-            dict(person=r["person"], name=r["name"], sources=r["sources"])
+            dict(person=r["person"], name=r["name"], level=r["level"])
             for r in self.d.initiative.people(p)
             if r["style"] and r["style"]["cap"] >= 3
         ]
 
     def speaking(self, ctx):
-        # Called only after Initiative.voice_settings has rechecked the recognized speaker and source.
+        # Called only after Initiative.voice_settings has rechecked the recognized speaker and policy.
         p = ctx.project
         t = self.follow.get(p)
         if (
@@ -89,7 +89,7 @@ class Life:
             or not self.valid(p, t)
             or self.level(p, "speakers", "initiative", "habits") < 3
             or t["voice"]["person"] != ctx.ident
-            or ctx.source not in t["voice"]["sources"]
+            or "initiative" not in ctx.rights
             or ctx.cap < 3
         ):
             return ""
@@ -268,8 +268,8 @@ class Life:
                 (
                     "Stil auch für "
                     + out["voice"]["name"]
-                    + " · "
-                    + ", ".join(out["voice"]["sources"])
+                    + " · Stufe "
+                    + str(out["voice"]["level"])
                     + "\n"
                 )
                 if out.get("voice")

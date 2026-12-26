@@ -55,6 +55,10 @@ class Access:
     mic: str = ""
     cancelled: bool = False
 
+    def session_only(self):
+        """Check later revocation without retaining voice evidence, intent or personal rights."""
+        return Access(self.hub, self.sid, self.project, self.source, self.serial, self.stream)
+
     def check(self):
         h = self.hub
         if self.cancelled or self.serial != h.serial or self.project != h.project or h.state(self.sid) != "verified":
@@ -67,6 +71,7 @@ class Access:
         desk = h.front.desk
         desk.policy.require(self.project, "speakers", level, self.cap)
         if self.intent:
+            capabilities.authorize(self)
             desk.policy.require(self.project, self.intent.tool, level, self.cap)
             if self.intent.name == "timer" and not desk.automation:
                 raise ValueError()
@@ -76,7 +81,6 @@ class Speakers:
     def __init__(self, front, base):
         self.front = front
         self.vault = profiles.Vault(base)
-        self.vault.db.execute(inputs.TABLE)
         self.inputs = {}
         self.inflight = {}
         self.play_times = {}
@@ -294,10 +298,9 @@ class Speakers:
     async def manage(self, sid, p, action, data):
         if action == "list":
             generation = self.serial
-            grants = inputs.load(self, sid, p)
             rows = [
-                dict(id=v.ident, name=v.name, role=v.role, sources=v.sources, rights=v.rights,
-                     access=capabilities.audit(self, p, v, grants))
+                dict(id=v.ident, name=v.name, role=v.role, level=v.level, rights=v.rights,
+                     faceDevices=v.face_devices, review=v.review, access=capabilities.audit(self, p, v))
                 for v in self.vault.profiles(p)
             ]
             previews = []
@@ -331,9 +334,9 @@ class Speakers:
                 raise ValueError()
             return dict(
                 profiles=rows,
-                micGrants=grants,
-                persistentMics="browser" in self.front.sessions[sid],
-                research=self.front.research_enabled and not self.front.remote,
+                channels=inputs.load(self.vault.db, p),
+                permissions=profiles.RIGHTS,
+                requires=profiles.REQUIRES,
                 quality=dict(self.quality.report(p),selfTest=diagnostics.check()),
                 mode=self.state(sid),
                 pending=previews,
@@ -384,12 +387,7 @@ class Speakers:
                     self.jobs.discard(asyncio.current_task())
             return {}
         authority.credentials(self.front, data["code"])
-        if action == "microphones":
-            if data["mapping"]:
-                self.front.desk.policy.require(p, "speakers", 3)
-                self.front.desk.policy.require(p, "research", 3)
-            inputs.save(self, sid, p, data["mapping"])
-        elif action == "stations":
+        if action == "stations":
             await self.stations.activate(sid, p, data)
         elif action == "join":
             if not self.stations.config or p != self.project or not self.valid():
@@ -412,10 +410,9 @@ class Speakers:
             self.front.desk.policy.require(p, "speakers", 1)
             generation = self.serial
             epoch = self.front.desk.policy.view(p)["epoch"]
-            sources = {
-                key for person in self.vault.profiles(p) for key, value in person.sources.items() if value
-            }
-            if not sources or (await self.worker("speaker-ready", b""))["model"] != profiles.MODEL:
+            sources = inputs.validate(data["channels"]) if "channels" in data else inputs.load(self.vault.db, p)
+            if (not sources or not any(v.level for v in self.vault.profiles(p))
+                    or (await self.worker("speaker-ready", b""))["model"] != profiles.MODEL):
                 raise ValueError()
             if (
                 p != self.local(sid)
@@ -425,8 +422,10 @@ class Speakers:
                 raise ValueError()
             self.front.desk.policy.require(p, "speakers", 1)
             self.lock()
+            with self.vault.db:
+                inputs.save(self.vault.db, p, sources)
             self.owner, self.project = sid, p
-            self.sources = sources
+            self.sources = set(sources)
             self.epoch = epoch
         elif action == "begin":
             if data["consent"] is not True:
@@ -456,7 +455,6 @@ class Speakers:
             p,
             "Stimmprofile",
             {
-                "microphones": "Webfreigaben für Mikrofone geändert",
                 "legacy": "Klassisch",
                 "remove": "Entfernt",
                 "update": "Rechte geändert",
@@ -568,13 +566,6 @@ class Speakers:
             return ""
         self.last_words[key] = time.monotonic()
         return speech.reply(question, [])
-
-    def web_input(self, ctx):
-        if ctx.source != "browser":
-            return True
-        slot = ctx.channel.split("/")[-1]
-        return bool(ctx.mic and self.inputs.get(ctx.channel) == ctx.mic and
-                    inputs.load(self, ctx.sid, ctx.project).get(slot) == ctx.mic)
 
     def cancel(self, sid, turn):
         job = self.inflight.get((sid, turn))
@@ -718,15 +709,13 @@ class Speakers:
                 person = self.vault.identify(ctx.project, proof)
             if person:
                 ctx.sample = unit(proof["vector"])
-            if person and not person.cap(ctx.source):
+            if person and not person.level:
                 return ""
             if person:
                 ctx.person = person
                 ctx.ident = person.ident
-                ctx.cap = min(person.cap(ctx.source), stream.grant.cap if stream else 4)
-                if self.stations.config:
-                    ctx.cap = min(ctx.cap, self.stations.config["sources"].get(ctx.source, 4))
-                ctx.rights = tuple(person.rights.get(ctx.source, ()))
+                ctx.cap = person.level
+                ctx.rights = person.rights
             if follow:
                 self.dialog.resume(ctx, follow)
             elif not person or any(t.speaker != ctx.ident for t in self.dialog.windows.values()):
@@ -909,7 +898,7 @@ class Speakers:
         ctx = self.channel(sid, slot=slot)
         if (
             sid == "device"
-            and self.stations.config
+            and (self.stations.config or self.stations.device)
             and req.headers.get("X-B1-Audio") != self.stations.device
         ):
             raise ValueError()
@@ -929,7 +918,7 @@ class Speakers:
             if sid == "device":
                 self.stations.device_alive()
             interruptible = (sid != "device" and self.front.desk.partner.enabled and any(
-                "duplex" in person.rights.get("browser", ()) for person in self.vault.profiles(ctx.project)))
+                "duplex" in person.rights for person in self.vault.profiles(ctx.project)))
             return web.json_response({"ok": True, "verified": True, "serial": serial, "interruptible":interruptible,
                                       "replyToken": self.dialog.token(ctx.channel)})
         if op == "release":

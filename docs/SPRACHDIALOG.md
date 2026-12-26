@@ -1,8 +1,8 @@
 # JARVIS · Kurze Rückfragen, Websuche und Gerätefreigabe
 
-**Ab [JARVIS 8.5](JARVIS-8.5.md)** brauchen auch bisherige Browser- und USB-Mikrofone eine eigene Webfreigabe. Die Anleitung beschreibt die automatische Recherche bei Wissenslücken und die Anzeige der erkannten Stilregeln.
+**[Persönliche Sprachrechte in JARVIS 8.5](JARVIS-8.5.md#persönliche-sprachrechte)** gelten für alle aktiven Spracheingänge im Projekt. Die Anleitung beschreibt auch den Umstieg von bisherigen Profilen und die automatische Recherche bei Wissenslücken.
 
-Die [Erweiterungen ab JARVIS 8.0](JARVIS-8.0.md) erklären die zusätzlichen Rechte pro Eingang, die lokale KI-Auswertung, das Mitnehmen eines Gesprächs und die optionale automatische Recherche. Die folgenden Beispiele gelten für die bisherigen Grundeinstellungen.
+Die [Erweiterungen ab JARVIS 8.0](JARVIS-8.0.md) erklären die zusätzlichen Rechte pro Person, die lokale KI-Auswertung, das Mitnehmen eines Gesprächs und die optionale automatische Recherche. Die folgenden Beispiele gelten für die bisherigen Grundeinstellungen.
 
 ## Auf einer bestehenden B1-Installation aktualisieren
 
@@ -85,7 +85,7 @@ Im Browser und am Raumterminal schaltet **Antworten vorlesen** auch die Bestäti
 
 ## Kurze Rückfragen am Browser und über USB
 
-Unter **Stimmen** das Profil bearbeiten und für **Browser und USB** das Recht **Gespräch und Rückfragen** wählen. Für Gesprächskontext müssen Sprache, Gedächtnis, Projekt und Eingang mindestens Stufe 2 erlauben. Für Kalenderantworten außerdem **Kalender** ab Stufe 3 aktivieren. Nach dem Speichern die Stimmprüfung für die Sitzung aktivieren und das Fenster schließen.
+Unter **Stimmen** das Profil bearbeiten und das Recht **Gespräch und Rückfragen** wählen. Für Gesprächskontext müssen Sprache, Gedächtnis, Projekt und Profil mindestens Stufe 2 erlauben. Für Kalenderantworten außerdem **Kalender** ab Stufe 3 aktivieren. Nach dem Speichern die Stimmprüfung für die Sitzung aktivieren und das Fenster schließen.
 
 Bei aktivierter Stimmprüfung und freigegebenem Browsereingang sind **„Hey Jarvis“** und **Antworten vorlesen** voreingestellt. Unter **Einstellungen → Audio** lassen sie sich getrennt ausschalten. Diese Entscheidung bleibt im Browser gespeichert. Beim ersten Start ggf. das Mikrofon erlauben und für die Tonwiedergabe einmal klicken. Im verdeckten Tab wird die Aufnahme beendet. Zusätzliche USB-Mikrofone werden weiterhin einzeln ausgewählt. Ohne Stimmprüfung öffnet die Konsole das Mikrofon beim Laden nicht automatisch.
 
@@ -108,8 +108,8 @@ Im LFM3-Kurzchat erscheint die Route sofort und der Antworttext nach Abschluss d
 ## Websuche im geprüften Sprachdialog
 
 1. Eine Webvariante starten. Im Projekt die Grenzen für Projekt, Sprache und Recherche auf mindestens Stufe 3 stellen.
-2. Unter **Stimmen** nur bei den gewünschten Eingängen der jeweiligen Person **Websuche · Suchbegriff verlässt B1** aktivieren. Die Rolle muss mindestens Familie sein. Für Nachfragen zusätzlich **Gespräch und Rückfragen** aktivieren. Bestehende Profile erhalten kein neues Recht durch das Update.
-3. Bei Browser und USB unter **Stimmen → Webfreigabe für Browser-Mikrofone** das konkrete, aktive Mikrofon auswählen und die Auswahl bestätigen.
+2. Unter **Stimmen** im Profil der jeweiligen Person **Websuche · Suchbegriff verlässt B1** aktivieren. Die Rolle muss mindestens Familie sein. Für Nachfragen zusätzlich **Gespräch und Rückfragen** aktivieren. Bestehende Profile erhalten kein neues Recht durch das Update.
+3. Die gewünschten Spracheingänge unter **Stimmen** für das Projekt auswählen und die Stimmprüfung aktivieren. Für die Websuche genügt die einmalige Einstellung im jeweiligen Stimmprofil.
 4. Explizit suchen, etwa „Suche im Internet nach Polarlichtern in Bayern“ oder „Recherchiere die aktuelle Version von FreeCAD“. Ein solcher Satz funktioniert auch nach einer lokalen Frage. „Suche im Projekt nach Orion“ bleibt eine lokale Projektabfrage.
 
 An den getrennten Recherchedienst geht nur der erkannte Suchbegriff. Der Anbieter erhält Suchtext und öffentliche IP-Adresse. Abgerufene Websites sehen die aufgerufenen Seiten und die IP-Adresse. Persönliche Informationen können trotz Filtern in einem diktierten Suchbegriff stehen. Bei vertraulichen Inhalten offline bleiben. Audio, Stimmprofil, Projektdateien und vorangegangene Dialoge werden dem Suchbegriff nicht automatisch hinzugefügt.
@@ -124,7 +124,7 @@ Die [LAN-Voraussetzungen und Zertifikate](JARVIS-7.5.md) bleiben erforderlich. D
 
 1. Am Terminal `https://<B1-IP>:8843` öffnen und **Ohne Code verbinden** wählen.
 2. Auf B1 **Projekte → Arbeitsplatz → Terminals** öffnen. Unter **Anfrage des Zielgeräts** die identische Kennung auswählen. Name, Raum, Dauer und ggf. **Stimmabfrage** wählen. Die Vorschau prüfen und am B1 bestätigen. Eine Anfrage läuft nach zwei Minuten ab.
-3. Die Raumansicht oder den Arbeitsstand separat freigeben. Dem Profil auf B1 für den Eingang `term/<name>` mindestens Stufe 3 und **Arbeitsplatz** für Raumfragen oder **Websuche** für öffentliche Suchaufträge geben. Die Stimmprüfung aktivieren.
+3. Die Raumansicht oder den Arbeitsstand separat freigeben. Auf B1 unter **Stimmen** den Eingang `term/<name>` für das Projekt auswählen. Im Profil der Person mindestens Stufe 3 und **Arbeitsplatz** für Raumfragen oder **Websuche** für öffentliche Suchaufträge erlauben. Die Stimmprüfung aktivieren. Persönliche Leserechte für Kalender, Aufgaben und Projektwissen gelten am Terminal nur während einer Arbeitsplatzübergabe.
 4. Bei sichtbarer, freigegebener Ansicht startet die Aktivierungsworterkennung. Die lokalen Schalter für Aktivierungswort und Vorlesen bleiben getrennt bedienbar. **Sprechen** funktioniert weiterhin manuell. Der Browser überträgt für das Aktivierungswort kurze Audioblöcke per HTTPS ausschließlich an B1. Dort hat jedes Terminal einen getrennten Erkennungszustand.
 
 Das Terminal kann innerhalb der verbleibenden Freigabe erneut verbinden. Die ursprüngliche Laufzeit von 2 bis 60 Minuten wird dadurch nicht verlängert. Eine längere Unterbrechung kann die Übergabe oder Raumansicht löschen. Bei Trennung, Widerruf oder Ablauf endet der Zugriff. Das Terminal erhält keinen Besitzerzugang. Es prüft jede Raum- und Webanfrage vollständig. Die verkürzten Gesprächsrückfragen gelten für die Dialogeingänge, nicht für das eingeschränkte Raumterminal.

@@ -34,11 +34,10 @@ class ShortWindow(base.Rig, unittest.IsolatedAsyncioTestCase):
         self.index = 0
         self.number = 0
         for i in range(2):
-            rights = {"browser": ["context", "research", "calendar"], "device": ["context"]}
+            rights = ["context", "research", "calendar"] if i == 0 else ["context"]
             self.h.vault.enroll(self.p, profiles.details(dict(base.fields(), name=f"Profil{i}", rights=rights)),
                                 base.references(i))
         await self.arm()
-        await self.control("microphones", mapping={"0":"a"*64})
 
     async def worker(self, op, body):
         if op == "speaker" and len(body) != 96000:
@@ -145,8 +144,10 @@ class ShortWindow(base.Rig, unittest.IsolatedAsyncioTestCase):
             for q in ["mein Kalender", "Projektwissen", "127.0.0.1", "Passwort xyz", "a@b.de", "Token geheim"]:
                 with self.assertRaises(ValueError):
                     await self.talk("Suche im Internet nach " + q)
+            self.proof = base.measure(1)
             with self.assertRaises(ValueError):
                 await self.talk("Recherchiere Polarlichter", device=True)
+            self.proof = base.measure(0)
             self.front.research_enabled = False
             self.assertIn("ausgeschaltet", await self.talk("Suche im Web nach Saturn"))
             report.assert_not_called()
@@ -237,11 +238,14 @@ class Station(unittest.IsolatedAsyncioTestCase):
         key = (await t.exchange("claim", token, {}))["token"]
         with self.assertRaises(KeyError):
             await t.exchange("claim", token, {})
-        who = SimpleNamespace(ident="A", cap=lambda src: 3, rights={"term/werkbank": ["research"]})
+        who = SimpleNamespace(ident="A", level=3, rights=["research"])
+        self.f.desk = self.d
+        from app.speakers.quality import Quality
+        from app.speakers.dialog import Dialogue
         self.f.governor.voice = Mock()
         self.f.research_enabled = True
         self.f.speakers = hub = SimpleNamespace(
-            serial=1, project=world.P, valid=lambda: True, enrollment=None, sources={"term/werkbank"},
+            quality=Quality(), dialog=Dialogue(), serial=1, project=world.P, valid=lambda: True, enrollment=None, sources={"term/werkbank"},
             busy=False, limits=deque(), last_words={}, front=self.f, forget=Mock(),
             sound=SimpleNamespace(epoch=0, claim=lambda raw: True, muted=lambda: False),
             worker=AsyncMock(return_value=dict(awake=True, tail=1, text="Recherchiere Teleskop")),

@@ -142,24 +142,17 @@ class Verified(v8.base.Rig, unittest.IsolatedAsyncioTestCase):
             self.assertFalse((await research.explore(None, "Wie funktioniert ein Teleskop", ""))["sources"])
             self.assertNotIn("Preis", str(discover.await_args_list))
 
-    async def test_microphone_must_match_project_and_slot(self):
+    async def test_web_access_follows_speaker_but_follow_token_is_stream_bound(self):
         await self.enable(["research","context","autoWeb"])
         with patch("app.webreports.report", AsyncMock(return_value=offers())) as fetch:
             for i, (mic, slot) in enumerate((("a"*64, "1"), ("b"*64, "0"), ("", "0"))):
-                with self.assertRaisesRegex(ValueError, "Mikrofon"):
-                    await self.talk(f"Suche im Web nach Teleskop {i}", mic=mic, slot=slot)
-            self.assertIn("Webfreigabe",await self.talk("Hast du Internetzugang?",mic="b"*64))
-            self.assertEqual((await self.control("microphones", mapping={"0":"b"*64},code="falsch")).status,403)
-            self.assertEqual((await self.control("microphones", mapping={"0":"c"*64,"1":"c"*64})).status,403)
-            fetch.assert_not_called()
-            self.assertEqual((await self.control("microphones", mapping={"1":"b"*64})).status,200)
+                await self.talk(f"Suche im Web nach Teleskop {i}", mic=mic, slot=slot)
+            self.assertIn("öffentliche Quellen",await self.talk("Hast du Internetzugang?",mic="b"*64))
+            self.assertEqual((await self.control("microphones", mapping={"1":"b"*64})).status,403)
             await self.talk("Suche im Web nach Teleskop",mic="b"*64,slot="1")
-            fetch.assert_awaited_once()
             self.assertFalse(await self.talk("Welche Quellen?",mic="c"*64,slot="1",
                                              follow=self.h.dialog.token("browser/1")))
-            self.assertEqual((await self.control("microphones",mapping={})).status,200)
-            with self.assertRaisesRegex(ValueError,"Mikrofon"):
-                await self.talk("Recherchiere eine andere Frage",mic="b"*64,slot="1")
+            self.assertEqual(fetch.await_count,4)
 
     async def test_confirm_shipping_only_with_fresh_full_proof(self):
         await self.enable(["research","context","refine"])
@@ -288,7 +281,6 @@ class Verified(v8.base.Rig, unittest.IsolatedAsyncioTestCase):
         await self.enable(["research","context","calendar","autoWeb"])
         ctx = self.h.channel(self.sid)
         ctx.rights = ("research","calendar","autoWeb")
-        self.h.inputs[ctx.channel] = ctx.mic = "a"*64
         for n in range(5):
             ctx.cap = n
             self.assertEqual(not capabilities.reason(ctx), n >= 3)
@@ -315,7 +307,7 @@ class Verified(v8.base.Rig, unittest.IsolatedAsyncioTestCase):
 
     async def test_preference_scope_inspect_undo_and_revoke(self):
         rights = ["preferences", "context"]
-        await self.enable(rights, device=rights)
+        await self.enable(rights)
         self.assertIn("merke",await self.talk("Merke dir, ich mag sachliche Antworten"))
         self.assertIn("sachliche",await self.talk("Welche Vorlieben hast du gespeichert?"))
         self.assertIn("keine",await self.talk("Was sind meine Antwortvorlieben?",device=True))
@@ -413,7 +405,8 @@ class Verified(v8.base.Rig, unittest.IsolatedAsyncioTestCase):
                              "Wo liegt die Bahnhofstraße?", "Was ist der Kontostand?", "Was ist unser Geheimnis?"):
                 with self.subTest(question=question):
                     self.assertIn("lokal", (await self.talk(question)).lower())
-            self.assertIn("Webfreigabe",await self.talk("Was ist ein Teleskop?",mic="b"*64))
+            self.front.research_enabled = False
+            self.assertIn("ausgeschaltet",await self.talk("Was ist ein Teleskop?",mic="b"*64))
             fetch.assert_not_called()
 
     async def test_good_answer_no_search_and_double_failure_explains_reason(self):
@@ -465,12 +458,11 @@ class Verified(v8.base.Rig, unittest.IsolatedAsyncioTestCase):
             fetch.assert_not_called()
         self.assertFalse(self.h.dialog.history)
 
-    async def test_room_handoff_fallback_uses_terminal_grant_only(self):
+    async def test_room_handoff_fallback_uses_verified_profile(self):
         rights = ["context","handoff","research","autoWeb"]
-        data = dict(v8.base.fields(), sources={"browser":4,"term/labor":4},
-                    rights={"browser":["context","handoff"],"term/labor":rights})
+        data = dict(v8.base.fields(), rights=rights)
         self.h.vault.enroll(self.p, profiles.details(data), v8.base.references())
-        await self.arm()
+        await self.arm("browser","term/labor")
         await self.talk("Erkläre die private Idee Alba")
         await self.talk("Gespräch mitnehmen")
         display = self.front.desk.world.displays

@@ -113,7 +113,7 @@ class Browser(baseline.Browser):
                 from unittest.mock import AsyncMock, Mock
                 from test_cues import cue_wav
                 hub = self.front.speakers
-                who = SimpleNamespace(cap=lambda src: 3, rights={"term/werkbank": ["world"]})
+                who = SimpleNamespace(level=3, rights=["world"])
                 await panel.evaluate("""()=>{
                   window.tracks=[];
                   navigator.mediaDevices.getUserMedia=async()=>{

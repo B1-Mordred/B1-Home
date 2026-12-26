@@ -74,10 +74,10 @@ class AcousticTests(unittest.IsolatedAsyncioTestCase):
 
     def test_scoped_consent_and_no_silent_fallback_to_model(self):
         for role, rights in [
-            ("guest", {"browser": ["files"]}),
+            ("guest", ["files"]),
             ("admin", {"cam/notthere": ["context"]}),
-            ("family", {"browser": ["shell"]}),
-            ("admin", {"device": "calendar"}),
+            ("family", ["shell"]),
+            ("admin", "calendar"),
         ]:
             with self.assertRaises(ValueError):
                 profiles.details(dict(base.fields(role), rights=rights))
@@ -97,7 +97,7 @@ class Experience(base.Rig, unittest.IsolatedAsyncioTestCase):
         self.bypass_signal()
         self.number = 0
 
-    def add_person(self, i=0, **rights):
+    def add_person(self, i=0, *, rights):
         data = dict(base.fields(), name=f"Person{i}", rights=rights)
         return self.h.vault.enroll(self.p, profiles.details(data), base.references(i))
 
@@ -134,8 +134,8 @@ class Experience(base.Rig, unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.started.count("speaker"), 1)
         self.assertEqual(self.started.count("stt"), 1)
 
-    async def test_local_reads_scoped_by_source_no_private_data_in_model(self):
-        self.add_person(browser=["context", "calendar", "tasks", "files"], device=["context"])
+    async def test_local_reads_scoped_by_speaker_no_private_data_in_model(self):
+        self.add_person(rights=["context", "calendar", "tasks", "files"])
         await self.arm()
         d = self.front.desk
         tomorrow = (datetime.now(personal.ZONE) + timedelta(days=1)).replace(hour=10, minute=0, second=0)
@@ -158,8 +158,7 @@ class Experience(base.Rig, unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.talk("Was sind meine Aufgaben?"), "Offene Aufgaben. Zeichnung abgeben.")
         self.assertIn("drei Schrauben", await self.talk("Suche im Projekt nach Orion"))
         self.assertNotIn("privat", await self.talk("Projektwissen Pulsar"))
-        with self.assertRaises(ValueError):
-            await self.talk("Meine Aufgaben", device=True)
+        self.assertEqual(await self.talk("Meine Aufgaben", device=True), "Offene Aufgaben. Zeichnung abgeben.")
         self.assertFalse(self.up.requests)
         self.assertFalse(self.h.dialog.history)
         await self.talk("Erkläre mir das")
@@ -173,7 +172,7 @@ class Experience(base.Rig, unittest.IsolatedAsyncioTestCase):
         await self.talk("Wie weit ist es zum Mond?")
         self.assertFalse(self.h.dialog.windows or self.h.dialog.history)
         record = next(iter(self.h.vault.profiles(self.p)))
-        values = dict(base.fields(), rights={"browser": ["context", "calendar"]})
+        values = dict(base.fields(), rights=["context", "calendar"])
         self.assertEqual((await self.control("update", id=record.ident, **values)).status, 200)
         self.front.desk.set_policy(
             self.p, 4, {**dict.fromkeys(authority.TOOLS, 4), "calendar": 2, "memory": 1}
@@ -186,8 +185,8 @@ class Experience(base.Rig, unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.up.requests), 2)
 
     async def test_conversation_is_personal_bounded_and_can_be_forgotten(self):
-        first = self.add_person(browser=["context"], device=["context"])
-        self.add_person(2, browser=["context"])
+        first = self.add_person(rights=["context"])
+        self.add_person(2, rights=["context"])
         await self.arm()
         for i in range(5):
             await self.talk(f"Wie geht Schritt {i}?")
@@ -214,7 +213,7 @@ class Experience(base.Rig, unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.h.dialog.history)
 
     async def test_follow_up_is_fresh_verified_one_use_read_only_and_expires(self):
-        self.add_person(browser=["context"])
+        self.add_person(rights=["context"])
         await self.arm()
         await self.talk("Erkläre ein Teleskop")
         headers = {**self.origin, "X-B1-Voice": self.h.serial}
@@ -311,7 +310,7 @@ class Experience(base.Rig, unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.h.valid())
 
     async def test_detach_keeps_station_only_device_bound_and_join_requires_code(self):
-        self.add_person(browser=["context"], device=["context"])
+        self.add_person(rights=["context"])
         self.assertEqual((await self.launch()).status, 200)
         await self.talk("Wie ist das Wetter?")
         self.h.detach(self.sid)

@@ -132,7 +132,7 @@ class Lab:
         return [
             dict(person=r.ident, name=r.name)
             for r in hub.vault.profiles(p)
-            if any("partner" in v and "context" in v for v in r.rights.values())
+            if {"partner", "context"}.issubset(r.rights)
         ]
 
     def state(self, p):

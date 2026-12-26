@@ -206,6 +206,7 @@ class Home:
             if hint and hint[0] > now:
                 try:
                     hint[1].check()
+                    self.require(p, 3, None, "speakers")
                     result["Sprachhinweis"] = True
                 except FAIL:
                     self.presence.pop((p, room["name"]), None)
@@ -237,12 +238,7 @@ class Home:
             raise ValueError()
         ctx.check()
         if intent.arg == "ich bin im":
-            from copy import copy
-
-            grant = copy(ctx)
-            grant.ident = ""
-            grant.person = None
-            self.presence[p, room["name"]] = (time.monotonic() + 45, grant)
+            self.presence[p, room["name"]] = (time.monotonic() + 45, ctx.session_only())
             return "Raumhinweis für 45 Sekunden berücksichtigt."
         rows = [r for r in self.devices(p) if r["room"] == room["name"] and self.level(p, r) >= 3]
         ready = sum(r["state"] == "Bereit" and bool(fresh(self.live.get(r["device"]))) for r in rows)

@@ -68,7 +68,7 @@ Im Arbeitsspeicher bleiben höchstens 32 Ereignisse je Kamera und eine Sichtung 
 
 ## Raumbezogene Gespräche
 
-Unter **Stimmen → Bearbeiten** für das gewünschte Profil **Raumauskünfte** am fragenden Eingang und an jeder abfragbaren Kamera aktivieren. Quelle und Eingang brauchen jeweils mindestens Stufe 3. Unter **Arbeit → Räume** auch die zugehörigen Bildrechte setzen. Für gesprochene Antworten aus einer Kamera die [Sprechererkennung und den Rückkanal](JARVIS-4.2.md) einrichten. Die Fragen gehen an die lokale Befehlsauswertung. Die Antworten gelangen weder in den Modellverlauf noch in eine automatische Werkzeugausführung.
+Unter **Stimmen → Bearbeiten** für das gewünschte Profil **Raumauskünfte** ab Stufe 3 aktivieren. Für jede Kamera ist eine aktive Freigabe der benötigten Bilddaten erforderlich. Unter **Arbeit → Räume** auch die zugehörigen Bildrechte setzen. Für gesprochene Antworten aus einer Kamera die [Sprechererkennung und den Rückkanal](JARVIS-4.2.md) einrichten. Die Fragen gehen an die lokale Befehlsauswertung. Die Antworten gelangen weder in den Modellverlauf noch in eine automatische Werkzeugausführung.
 
 | Beispiel nach „Hey Jarvis“ | Voraussetzung und Ergebnis |
 | --- | --- |

@@ -1,6 +1,7 @@
-"""Explain the effective permissions of the current, verified channel without asking an LLM."""
+"""Check and explain the permissions of a verified speaker without asking an LLM."""
 import re
-from .profiles import normal
+from .dialog import READ
+from .profiles import RIGHTS, normal
 
 ACCESS = re.compile(
     r"(?:(?:warum|wieso|weshalb) )?(?:(?:hast|kannst|darfst|bist|kommst|verfügst|greifst) du|"
@@ -57,35 +58,71 @@ def level(ctx, *tools):
     return min(desk.policy.limit(ctx.project, t, ctx.cap) for t in ("speakers", *tools))
 
 
+def authorize(ctx):
+    """Apply the same personal gate at dispatch and on subsequent access checks."""
+    intent = ctx.intent
+    if not ctx.ident:
+        raise ValueError()
+    if intent.name in {"info", "dialog", "clear", "pause", "capabilities"}:
+        return
+    right = {"web": "research", "nav": "partner", "why": "initiative",
+             "mission": "delegation", "preference": "preferences"}.get(intent.name, intent.name)
+    if intent.name == "preference" and intent.arg == "undo":
+        right = "context"
+    if right not in RIGHTS or right not in ctx.rights or ctx.cap < RIGHTS[right]:
+        raise ValueError()
+    if intent.name == "web" and intent.level == 4 and "autoWeb" not in ctx.rights:
+        raise ValueError()
+
+
 def reason(ctx, auto=False):
     """Same gate for a status answer, proposed actions and actual web calls."""
     f = ctx.hub.front
     if f.remote or not f.research_enabled:
         return "Die öffentliche Websuche ist auf B1 ausgeschaltet. Deine Anfrage bleibt lokal."
     if "research" not in ctx.rights:
-        return "Die Websuche ist auf B1 aktiv. Für dein Stimmprofil fehlt hier das Recht Websuche."
+        return "Die Websuche ist auf B1 aktiv. Für dein Stimmprofil fehlt das Recht Websuche."
     if level(ctx, "research") < 3:
         return "Die Sprachsuche braucht für Sprache und Recherche mindestens Stufe 3."
-    if ctx.source == "device" and not ctx.hub.stations.device:
-        return "Für das ALSA-Mikrofon fehlt die Gerätezuordnung. Die Anfrage bleibt lokal."
-    if ctx.source == "browser":
-        if "offline" + ctx.channel.split("/")[-1] in ctx.rights:
-            return "Die Websuche ist für diesen Mikrofonplatz gesperrt."
-        if not ctx.hub.web_input(ctx):
-            return "Dieses Mikrofon hat keine Webfreigabe. Unter Stimmen kannst du die Mikrofonzuordnung prüfen."
     if auto and ("autoWeb" not in ctx.rights or level(ctx, "research", "rules") < 4):
         return "Die automatische Suche erfordert eine eigene Freigabe und Stufe 4 für Sprache, Recherche und Regeln."
     return ""
 
 
+LOCAL = {
+    "files": ("Projektwissen", "files"),
+    "calendar": ("Kalender", "calendar"),
+    "tasks": ("Aufgaben", "tasks"),
+    "nodes": ("Raumstatus", "nodes", "home"),
+    "world": ("Arbeitsstand", "world", "memory"),
+    "vacuum": ("Saugerstatus", "vacuum"),
+    "scene": ("Raumauskünfte", "cameras", "vision"),
+    "timer": ("Timer", "rules"),
+    "card": ("Aufgabenentwürfe", "tasks"),
+    "light": ("Lichtvorschläge", "home"),
+    "ptz": ("Kamerasteuerung", "cameras"),
+    "initiative": ("Eigeninitiative", "initiative", "rules"),
+    "delegation": ("Projektaufträge", "delegation"),
+    "partner": ("Werkstatt", "partner"),
+}
+
+
 def local(ctx):
+    """Report granted functions without accessing any personal records."""
     labels = []
-    for right, tool, name in (("files","files","Projektwissen"), ("calendar","calendar","Kalender"),
-                              ("tasks","tasks","Aufgaben"), ("nodes","nodes","Raumstatus"),
-                              ("world","world","Arbeitsstand"), ("vacuum","vacuum","Saugerstatus"),
-                              ("scene","cameras","Raumauskünfte")):
-        if right in ctx.rights and level(ctx, tool) >= 3:
-            labels.append(name)
+    for right, (name, *tools) in LOCAL.items():
+        if right not in ctx.rights or level(ctx, *tools) < RIGHTS[right]:
+            continue
+        if ctx.source.startswith("term/") and right != "world" and not (ctx.workspace and right in READ):
+            continue
+        if right == "timer" and not ctx.hub.front.desk.automation:
+            continue
+        if right == "ptz" and ctx.source and (
+                not ctx.stream or ctx.stream.grant.cap < 4 or "ptz" not in ctx.stream.flags):
+            continue
+        if right == "partner" and ctx.source not in ("", "browser"):
+            continue
+        labels.append(name)
     return labels
 
 
@@ -101,36 +138,28 @@ def status(ctx):
     last = ctx.hub.quality.last_web(ctx.project) if hasattr(ctx.hub, "quality") else ""
     if ctx.hub.front.cache[1].get("search") is False and not last:
         return intro + "Websuche ist freigegeben. Der lokale Suchdienst hat bei der letzten Prüfung nicht geantwortet."
-    return (intro + "Ich kann öffentliche Quellen über B1 abrufen. " + detail +
-            " Sag zum Beispiel „Suche im Web nach Polarlichtern“. " +
-            (last or "Die Verbindung ist noch nicht geprüft."))[:380]
+    response = intro + "Ich kann öffentliche Quellen über B1 abrufen. " + detail
+    note = last or "Die Verbindung ist noch nicht geprüft."
+    example = " Sag zum Beispiel „Suche im Web nach Polarlichtern“."
+    if len(response + example + " " + note) <= 380:
+        response += example
+    return (response + " " + note)[:380].rstrip()
 
 
-def audit(hub, project, person, registered):
-    """Owner view of configured ceilings. No probe, device name or data access."""
+def audit(hub, project, person):
+    """Owner view of the profile and project ceilings, independent of input selection."""
     from .hub import Access
-    result = []
-    for source, rights in person.rights.items():
-        cap = person.cap(source)
-        if hub.project == project and hub.stations.config:
-            cap = min(cap, hub.stations.config["sources"].get(source, 4))
-        ctx = Access(hub, hub.owner, project, source, hub.serial, cap=cap, rights=rights)
-        entries = local(ctx)
-        if "research" in rights:
-            if not hub.front.research_enabled:
-                entries.append("Webdienst aus")
-            elif level(ctx, "research") < 3:
-                entries.append("Web durch Stufenbegrenzung gesperrt")
-            elif source == "browser" and not any("offline"+k not in rights for k in registered):
-                entries.append("kein Mikrofon mit Webfreigabe")
-            elif source == "device" and not hub.stations.device:
-                entries.append("keine ALSA-Zuordnung")
-            else:
-                entries.append("Web auf Anfrage")
-                if "autoWeb" in rights:
-                    entries.append("automatisch" if level(ctx,"research","rules") >= 4 else "Automatik unter Stufe 4")
-        if "semantic" in rights:
-            entries.append("KI-Auswahl" if level(ctx,"plan") >= 3 else "KI-Auswahl durch Planung gesperrt")
-        if entries:
-            result.append(f"{source} · Freigaben nach Stufenprüfung · " + ", ".join(entries))
-    return result
+    ctx = Access(hub, hub.owner, project, "", hub.serial, cap=person.level, rights=person.rights)
+    entries = local(ctx)
+    if "research" in person.rights:
+        if hub.front.remote or not hub.front.research_enabled:
+            entries.append("Webdienst aus")
+        elif level(ctx, "research") < 3:
+            entries.append("Web durch Stufenbegrenzung gesperrt")
+        else:
+            entries.append("Web auf Anfrage")
+            if "autoWeb" in person.rights:
+                entries.append("automatisch" if not reason(ctx, True) else "Automatik unter Stufe 4")
+    if "semantic" in person.rights:
+        entries.append("KI-Auswahl" if level(ctx, "plan") >= 3 else "KI-Auswahl durch Planung gesperrt")
+    return ["Freigaben nach Stufenprüfung · " + ", ".join(entries)] if entries else []

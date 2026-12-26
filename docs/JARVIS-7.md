@@ -55,7 +55,7 @@ Die lokale Oberfläche bleibt auf [B1](http://127.0.0.1:8787). Den Anmeldecode z
 
 ## Freigaben und Autonomie
 
-Unter **Projekte → Autonomie** gilt die niedrigste Grenze aus `B1_AUTONOMY_MAX`, Projekt, betroffenen Werkzeugen und gegebenenfalls Geräteprofil, Rolle, Mikrofon und Kamerafreigabe. Die neuen Werkzeuge **Arbeitsplatz**, **Zielregelung** und **Übergabe und Terminal-USB** starten höchstens auf Stufe 2. Wer eine Stufe anhebt, erteilt damit noch keine Einzelgenehmigung.
+Unter **Projekte → Autonomie** gilt die niedrigste Grenze aus `B1_AUTONOMY_MAX`, Projekt, betroffenen Werkzeugen und gegebenenfalls Geräteprofil, Rolle, Stimmprofil und Kamerafreigabe. Die neuen Werkzeuge **Arbeitsplatz**, **Zielregelung** und **Übergabe und Terminal-USB** starten höchstens auf Stufe 2. Wer eine Stufe anhebt, erteilt damit noch keine Einzelgenehmigung.
 
 | Stufe | Wirkung im Arbeitsplatz |
 | --- | --- |
@@ -96,7 +96,7 @@ Die Lernfunktion kombiniert maximal sieben bekannte Schritte. Sie erzeugt eine �
 4. In derselben B1-Sitzung den Arbeitsplatz aktivieren. Vor der Übertragung Ziel, Tätigkeit, bis zu drei Schritte, Kartentitel und optionalen Hinweis prüfen. Die Werkzeuge der weitergegebenen Schritte und die Planung benötigen ebenfalls Stufe 3. Nur auf ausdrückliche Auswahl werden das letzte kurze Gespräch oder einzelne Referenznamen mitgegeben. Beim Gerätewechsel die Übergabe erneut bestätigen.
 5. **Trennen** bzw. `./b1 terminals-off` beendet den Zugang. Der Terminalbrowser speichert den Sitzungsschlüssel nur im Arbeitsspeicher. Wenn frische Rückmeldungen ausbleiben, blendet er den Inhalt aus. Ein Neuladen verlangt eine neue Kopplung.
 
-**Sprache am Terminal** benötigt Stufe 3 für Sprache, Arbeitsplatz, Gedächtnis und Übergabe. Nach der Kopplung unter **Stimmen** den Eingang `term/werkbank` im passenden Profil mit dem Recht **Arbeitsplatz** zulassen und die Sprecherprüfung aktivieren. Das Terminal akzeptiert nach Tastendruck „Arbeitsstand“, „Nächster Arbeitsschritt“ und „Was wolltest du mir sagen?“. Eine erfolgreiche Stimmprüfung erlaubt ausschließlich den Abruf der übergebenen Angaben. Bei unsicherer Identität, Wiedergabe oder Wiederholung verwirft B1 die Anfrage. Es gibt keine Sprachfreigabe für Geräte, USB oder Rechteänderungen. Für die bestehenden B1-Mikrofone gelten zusätzlich die jeweiligen Fachrechte, bei Kameras auch der Raumbezug.
+**Sprache am Terminal** benötigt Stufe 3 für Sprache, Arbeitsplatz, Gedächtnis und Übergabe. Nach der Kopplung unter **Stimmen** den Eingang `term/werkbank` für das Projekt auswählen, im passenden Profil **Arbeitsplatz** zulassen und die Sprecherprüfung aktivieren. Das Terminal akzeptiert nach Tastendruck „Arbeitsstand“, „Nächster Arbeitsschritt“ und „Was wolltest du mir sagen?“. Die Abfragen beziehen sich auf die übergebenen Angaben. Für weitere Lesezugriffe gelten die [persönlichen Rechte](JARVIS-8.5.md#persönliche-sprachrechte). Bei unsicherer Identität, Wiedergabe oder Wiederholung verwirft B1 die Anfrage. Es gibt keine Sprachfreigabe für Geräte, USB oder Rechteänderungen. Für die bestehenden B1-Mikrofone gelten zusätzlich die jeweiligen Fachrechte, bei Kameras auch der Raumbezug.
 
 ### USB an einem vertrauenswürdigen Linux-Terminal
 

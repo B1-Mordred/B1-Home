@@ -50,14 +50,14 @@ window.initiativeUI=({panel,sendAction,confirmAction,action,bind,options,block,r
   }
   function voice(){
     const v=state.people.find(x=>x.person===val("initPerson"));
-    const cap=Math.min(state.config.cap,Math.max(0,...Object.values(v?.sources||{})));
+    const cap=Math.min(state.config.cap,v?.level||0);
     options("initVoiceCap",[[0,"Aus"],[3,"3 · Erläutern"],[4,"4 · Erweitert"]].filter(x=>x[0]<=cap));
     $("initVoiceCap").value=String(Math.min(v?.style?.cap||0,cap));
     if(cap<3)$("initVoiceCap").value="0";
     putStyle("initVoice",v?.style);
     $("initVoiceHint").checked=!!v?.style?.hints;
     $("initVoiceSave").disabled=!v||!state.active||cap<3;
-    $("initVoiceSources").textContent=v?Object.entries(v.sources).map(([k,n])=>k+" · "+n).join(" / "):
+    $("initVoiceSources").textContent=v?"Stimmprofil · Stufe "+v.level:
       "Noch kein Stimmprofil für Eigeninitiative freigegeben.";
   }
   function choices(){

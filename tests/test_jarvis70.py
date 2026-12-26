@@ -502,7 +502,7 @@ class Companion(unittest.IsolatedAsyncioTestCase):
                     role="admin",
                     name="Anna",
                     sources={"term/werkbank": 4},
-                    rights={"term/werkbank": ["tasks"]},
+                    rights=["tasks"],
                 )
             )
         await self.save("session", **GOAL)
@@ -519,7 +519,7 @@ class Companion(unittest.IsolatedAsyncioTestCase):
         self.f.http = http
         self.f.voice_headers = {}
         self.f.governor.voice = Mock()
-        who = SimpleNamespace(cap=lambda src: 3, ident="A", rights={"term/werkbank": []})
+        who = SimpleNamespace(level=3, ident="A", rights=[])
         hub = SimpleNamespace(
             serial=1,
             project=P,
@@ -540,7 +540,7 @@ class Companion(unittest.IsolatedAsyncioTestCase):
         raw = base64.b64encode(b"a" * 36000).decode()
         with self.assertRaises(ValueError):
             await t.speak(r, raw)
-        who.rights["term/werkbank"] = ["world"]
+        who.rights = ["world"]
         hub.worker.return_value = {"text": "Licht einschalten"}
         with self.assertRaises(KeyError):
             await t.speak(r, raw)

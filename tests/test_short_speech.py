@@ -145,12 +145,12 @@ class BrowserInput(base.Rig, unittest.IsolatedAsyncioTestCase):
         self.h.worker.side_effect = ValueError()
         self.assertEqual((await self.send_clip(clip(46))).status, 403)
 
-    async def test_unknown_or_source_disabled_does_not_get_a_short_answer(self):
+    async def test_unknown_or_profile_disabled_does_not_get_a_short_answer(self):
         self.text = "Status"
         self.extractor.vector.return_value = base.vector(1)
         self.assertIn("retry", await (await self.send_clip(clip(29))).json())
         self.h.sound = sound.Sound()
-        self.h.vault.enroll(self.p, ("Other", "admin", {"device": 3}), base.references(1))
+        self.h.vault.enroll(self.p, profiles.details(dict(base.fields(), name="Other", level=0, rights=[])), base.references(1))
         self.assertIn("retry", await (await self.send_clip(clip(39))).json())
         self.assertNotIn("stt", self.started)
 

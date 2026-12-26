@@ -88,7 +88,7 @@ class Pairing:
 
     def profiles(self, p):
         for who in self.voices.vault.profiles(p):
-            cams = [k[4:] for k, rights in who.rights.items() if "pair" in rights and k.startswith("cam/")]
+            cams = [k[4:] for k in who.face_devices]
             if cams:
                 row = self.voices.vault.db.execute(
                     "SELECT model FROM face_reference WHERE id=?", (who.ident,)
@@ -151,9 +151,10 @@ class Pairing:
         self.expire()
         e = self.training
         training = e and e["stream"] is ctx.stream
-        if not training and "pair" not in ctx.rights:
+        paired = ctx.source in ctx.person.face_devices
+        if not training and not paired:
             return False
-        if not ctx.stream or "pair" not in ctx.rights or ctx.cap < 3:
+        if not ctx.stream or not paired or ctx.cap < 3:
             raise ValueError()
         ctx.stream.check("face")
         if training and (

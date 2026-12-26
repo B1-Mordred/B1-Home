@@ -530,7 +530,7 @@ class Speech(speakers.Rig, unittest.IsolatedAsyncioTestCase):
         await super().asyncSetUp()
         self.h.selection.delay = 0.001
         self.bypass_signal()
-        data = dict(speakers.fields(), rights={"browser": ["partner", "context", "duplex"]})
+        data = dict(speakers.fields(), rights=["partner", "context", "duplex"])
         self.profile_id = self.h.vault.enroll(self.p, profiles.details(data), speakers.references())
         await self.arm()
 
@@ -548,7 +548,7 @@ class Speech(speakers.Rig, unittest.IsolatedAsyncioTestCase):
         self.assertEqual((parsed.arg, parsed.value), ("dimensions", "teseek mini"))
         self.text = "Zeig mir den Maßvergleich"
         self.assertEqual((await self.speak(6)).status, 403)
-        data = dict(speakers.fields(), rights={"browser": ["partner", "context", "duplex", "files"]})
+        data = dict(speakers.fields(), rights=["partner", "context", "duplex", "files"])
         self.h.vault.change(self.p, self.profile_id, profiles.details(data))
         await self.arm()
         for i, (words, view) in enumerate([

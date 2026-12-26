@@ -29,12 +29,10 @@ class Dialogue(base.Rig, unittest.IsolatedAsyncioTestCase):
         self.bypass_signal()
         self.index = self.number = 0
 
-    async def enable(self, rights, **others):
-        data = dict(base.fields(), rights={"browser": rights, **others})
+    async def enable(self, rights):
+        data = dict(base.fields(), rights=rights)
         self.person = self.h.vault.enroll(self.p, profiles.details(data), base.references())
         await self.arm()
-        if "research" in rights:
-            self.assertEqual((await self.control("microphones", mapping={"0":"a"*64})).status,200)
 
     async def test_offer_questions_stay_in_the_report(self):
         await self.enable(["research", "context"])
@@ -52,8 +50,8 @@ class Dialogue(base.Rig, unittest.IsolatedAsyncioTestCase):
             self.assertFalse(self.up.requests)
             self.assertFalse(self.h.dialog.history)
 
-    async def test_auto_web_requires_public_standalone_question_full_voice_and_enabled_input(self):
-        await self.enable(["research","autoWeb","offline1","context"], device=["context","research"])
+    async def test_auto_web_requires_public_standalone_question_and_full_voice_on_each_input(self):
+        await self.enable(["research","autoWeb","context"])
         with patch("app.webreports.report", AsyncMock(return_value=hits())) as fetch:
             await self.talk("Erkläre das vertrauliche Vorhaben Alpha")
             data = {}
@@ -65,14 +63,13 @@ class Dialogue(base.Rig, unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(model.ShortSpeech):
                 await self.talk("Was kostet ein Teleskop heute?", short=True, follow=self.token())
             await self.talk("Was kostet das Teleskop aktuell?", device=True)
-            with self.assertRaises(ValueError):
-                await self.talk("Wie teuer ist Teleskop heute?", slot="1")
-            with self.assertRaises(ValueError):
-                await self.talk("Recherchiere Polarlichter", slot="1")
+            await self.talk("Wie teuer ist Teleskop heute?", slot="1")
+            await self.talk("Recherchiere Polarlichter", slot="1")
+            self.assertEqual(fetch.await_count, 4)
             await self.talk("Was kostet mein Computer derzeit?")
             self.front.research_enabled = False
             self.assertIn("ausgeschaltet", await self.talk("Was kostet ein Fernrohr momentan?"))
-            self.assertEqual(fetch.await_count, 1)
+            self.assertEqual(fetch.await_count, 4)
 
     async def test_research_ceiling_cannot_be_raised_by_a_profile(self):
         self.front.desk.set_policy(self.p,4,{**dict.fromkeys(authority.TOOLS,4),"rules":3})
@@ -112,7 +109,7 @@ class Dialogue(base.Rig, unittest.IsolatedAsyncioTestCase):
             self.assertFalse(self.h.pending)
 
     async def test_history_retrieves_old_mentions_is_scoped_and_expires(self):
-        await self.enable(["context","extended"], device=["context","extended"])
+        await self.enable(["context","extended"])
         await self.talk("Merke im Gespräch den Namen Elena und das Gerät Orion")
         for i in range(12):
             await self.talk(f"Erkläre den Abschnitt Nummer {i}")
@@ -150,7 +147,7 @@ class Dialogue(base.Rig, unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.h.dialog.history)
 
     async def test_wrong_profile_cannot_take_or_spend_another_transfer(self):
-        data = dict(base.fields(), rights={k:["context","handoff"] for k in ("browser","device")})
+        data = dict(base.fields(), rights=["context","handoff"])
         for i in range(2):
             self.h.vault.enroll(self.p, profiles.details(dict(data,name=f"Test{i}")),base.references(i))
         await self.arm()
@@ -197,7 +194,7 @@ class Dialogue(base.Rig, unittest.IsolatedAsyncioTestCase):
 
     async def test_two_ended_single_use_handoff_requires_new_identity(self):
         grants = ["context","handoff"]
-        await self.enable(grants, device=grants)
+        await self.enable(grants)
         await self.talk("Erkläre die Konstruktion Orion")
         await self.talk("Gespräch mitnehmen",follow=self.token())
         self.assertTrue(self.h.dialog.transfers)
@@ -211,9 +208,10 @@ class Dialogue(base.Rig, unittest.IsolatedAsyncioTestCase):
         self.assertIn("Keine offene", await self.talk("Setze das Gespräch hier fort"))
 
     async def test_denied_and_expired_handoff_never_reveal_the_origin(self):
-        await self.enable(["context","handoff"], device=["context"])
+        await self.enable(["context","handoff"])
         await self.talk("Erkläre Vega")
         await self.talk("Gespräch mitnehmen")
+        self.h.sources.remove("browser")
         with self.assertRaises(ValueError):
             await self.talk("Gespräch fortsetzen",device=True)
         who = self.p,self.person
@@ -278,10 +276,9 @@ class Dialogue(base.Rig, unittest.IsolatedAsyncioTestCase):
 
     async def test_room_continues_after_full_proof_and_cannot_dispatch_tools(self):
         rights = ["context","handoff","research"]
-        data = dict(base.fields(), sources={"browser":4,"term/labor":3},
-                    rights={"browser":rights,"term/labor":rights})
+        data = dict(base.fields(), rights=rights)
         self.h.vault.enroll(self.p, profiles.details(data), base.references())
-        await self.arm()
+        await self.arm("browser","term/labor")
         await self.talk("Erkläre das Teleskop Orion")
         await self.talk("Gespräch mitnehmen")
         t = self.front.desk.world.displays
@@ -337,11 +334,10 @@ class Facts(unittest.TestCase):
         self.assertNotIn("Lieferbar", findings.conclusion(r["sources"],"Produkt"))
 
     def test_new_rights_require_explicit_dependencies_and_levels(self):
-        for source, cap, rights in (("browser",3,["research","autoWeb"]),("device",4,["offline1","research"]),
-                                   ("browser",4,["extended"]),("term/bad",4,["context","deep"]),
-                                   ("term/bad",4,["handoff"]),("browser",4,["summary"])):
+        for cap, rights in ((3,["research","autoWeb"]),(4,["offline1","research"]),
+                            (4,["extended"]),(2,["context","deep"]),(4,["handoff"]),(4,["summary"])):
             with self.subTest(rights=rights), self.assertRaises(ValueError):
-                profiles.details(dict(base.fields(),sources={source:cap},rights={source:rights}))
+                profiles.details(dict(base.fields(),level=cap,rights=rights))
         pairs=[("Die Person ist Elena.","Das Gerät heißt Orion.")] + [(str(i),"a"*480) for i in range(12)]
         self.assertIn(pairs[0],dialog.select(pairs,"Wofür benutzt Elena den Orion?"))
         self.assertIn(pairs[-1],dialog.select(pairs,"Wofür benutzt Elena den Orion?"))

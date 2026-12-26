@@ -92,15 +92,8 @@ class Initiative(Engine):
             return []
         rows = []
         for v in hub.vault.profiles(p):
-            sources = {
-                k: v.cap(k) for k, rights in v.rights.items() if "initiative" in rights and v.cap(k) >= 3
-            }
-            if sources:
-                rows.append(
-                    dict(
-                        person=v.ident, name=v.name, sources=sources, style=self.personality(p, v.ident)
-                    )
-                )
+            if "initiative" in v.rights and v.level >= 3:
+                rows.append(dict(person=v.ident, name=v.name, level=v.level, style=self.personality(p, v.ident)))
         return rows
 
     def personality(self, p, ident):
@@ -353,8 +346,7 @@ class Initiative(Engine):
             for v in self.people(p):
                 if v["style"] and v["style"]["cap"]:
                     lines.append(
-                        f"Stimmprofil {v['name']} · Stufe {v['style']['cap']} · "
-                        + ", ".join(sorted(v["sources"]))
+                        f"Stimmprofil {v['name']} · Stufe {v['style']['cap']}"
                     )
             for _, kind, r, step in rules:
                 if kind == "goal" and step >= len(r["steps"]):
@@ -416,7 +408,7 @@ class Initiative(Engine):
         if op == "voice":
             person = next((v for v in self.people(p) if v["person"] == obj["person"]), None)
             style = cfg.voice(obj["style"])
-            if not person or style["cap"] > max(person["sources"].values()) or style["cap"] > q["cap"]:
+            if not person or style["cap"] > person["level"] or style["cap"] > q["cap"]:
                 raise ValueError()
             return (
                 f"{person['name']} · Stufe {style['cap']}\n"

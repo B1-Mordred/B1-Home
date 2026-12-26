@@ -380,16 +380,19 @@ class Personal(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):
             await self.pre("watch", ref=goal, rev=1)
 
-    async def test_voice_style_bound_to_person_channel_and_window(self):
+    async def test_voice_style_follows_speaker_across_channels_within_window(self):
         await self.approve("profile", **dict(PROFILE, style="kurz"))
-        a = dict(person="1" * 32, name="Test", sources={"browser": 3}, style={"cap": 3})
+        a = dict(person="1" * 32, name="Test", level=3, style={"cap": 3})
         self.f.speakers = SimpleNamespace(vault=SimpleNamespace(profiles=lambda p: []))
         with patch.object(self.d.initiative, "people", return_value=[a]):
             await self.approve("follow", **FOLLOW, person=a["person"])
-        ctx = SimpleNamespace(project=P, source="browser", ident=a["person"], cap=3)
+        ctx = SimpleNamespace(project=P, source="browser", ident=a["person"], cap=3, rights=("initiative",))
         self.assertIn("knapp", self.l.speaking(ctx))
         ctx.source = "cam/test"
+        self.assertIn("knapp", self.l.speaking(ctx))
+        ctx.rights = ()
         self.assertFalse(self.l.speaking(ctx))
+        ctx.rights = ("initiative",)
         ctx.source = "browser"
         ctx.ident = "2" * 32
         self.assertFalse(self.l.speaking(ctx))
@@ -407,7 +410,7 @@ class Personal(unittest.IsolatedAsyncioTestCase):
         key = (await self.t.exchange("pair", "", dict(code=code)))["token"]
         await self.approve("feed", devices=[SENSOR], name=PAIR["name"], hints=False)
         r = self.t.clients[c.digest(key.encode())]
-        who = SimpleNamespace(cap=lambda src: 3, ident="A", rights={"term/werkbank": ["world"]})
+        who = SimpleNamespace(level=3, ident="A", rights=["world"])
         res = AsyncMock()
         res.status = 200
         res.read.return_value = b"a" * 100

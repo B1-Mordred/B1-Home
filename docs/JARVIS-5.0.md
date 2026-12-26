@@ -43,7 +43,7 @@ Auf B1 die Dienste wie oben anhalten, den Quellstand übernehmen, `docker image 
 
 ## Autonomiestufen
 
-Die kleinste zutreffende Grenze gilt. Dazu gehören `B1_AUTONOMY_MAX`, Projekt, Werkzeug, Eigeninitiative, Regel und gegebenenfalls Stimmprofil, Rolle, Eingang und laufende Gerätefreigabe. Ein Ziel auf Stufe 4 bleibt bei einer niedrigeren Freigabe gesperrt. Weder Bewertungen noch Modellantworten können Rechte erhöhen.
+Die kleinste zutreffende Grenze gilt. Dazu gehören `B1_AUTONOMY_MAX`, Projekt, Werkzeug, Eigeninitiative, Regel und gegebenenfalls Stimmprofil, Rolle und laufende Gerätefreigabe. Ein Ziel auf Stufe 4 bleibt bei einer niedrigeren Freigabe gesperrt. Weder Bewertungen noch Modellantworten können Rechte erhöhen.
 
 | Stufe | Was JARVIS im Projekt tun darf |
 | --- | --- |
@@ -82,7 +82,7 @@ Für den Hintergrundbetrieb müssen `B1_WORKBENCH_ENABLED`, `B1_MEMORY_ENABLED`,
 
 Unter **Entscheidungen und Rückmeldungen** zeigt **Grundlage und Freigabe** die geprüften Rechte. Die Frage „Warum hast du das gemacht?“ oder `/warum` im lokalen Textchat bezieht sich auf die letzte Initiative im aktuellen Projekt und in der gewählten Betriebsart. JARVIS liest den gespeicherten Anlass direkt aus der Datenbank. Das Sprachmodell erhält diesen Eintrag für die Erklärung nicht.
 
-1. Für gesprochene Erklärungen **Sprachbefehle**, **Eigeninitiative** und **Regeln** mindestens auf Stufe 3 freigeben. Unter [Stimmen](JARVIS-4.2.md) im gewünschten Profil **Eigeninitiative und Erklärungen** für jeden gewünschten Eingang einzeln erlauben. Die bestehenden Prüfungen für Browser, ALSA und Kameras gelten weiter.
+1. Für gesprochene Erklärungen **Sprachbefehle**, **Eigeninitiative** und **Regeln** mindestens auf Stufe 3 freigeben. Unter [Stimmen](JARVIS-4.2.md) im gewünschten Profil **Eigeninitiative und Erklärungen** erlauben. Die bestehenden Prüfungen für Browser, ALSA und Kameras gelten weiter.
 2. Unter **Eigeninitiative → Stimmprofile und persönliche Ansprache** die Person wählen, Stufe sowie Stil prüfen und am Gerät bestätigen. Änderungen an Stimmrechten löschen diese Zuordnung. Für eine Erklärung braucht die Stimme außerdem die passenden Quellenrechte, beispielsweise Kalender und Aufgaben. Die Ausgabe nennt Art, Grund und Stufe. Projekttitel, Dateinamen und Aufgabeninhalte bleiben auf dem Bildschirm. Eine Stimme kann keine Freigabe erteilen.
 3. Eine Routine mit Kamera-ID darf auf Stufe 4 lediglich neutral auf einen Hinweis auf B1 aufmerksam machen. Nötig sind eine laufende, passende [Raumfreigabe](JARVIS-4.5.md), freigegebene Anwesenheitsprüfung und Signalausgabe, genau eine erkannte Person sowie ein freier Audiokanal. Die Einstellung öffnet keine Kamera und aktiviert kein Mikrofon. Die Anwesenheitsprüfung identifiziert keinen Benutzer.
 4. Ein optionaler Zusatzhinweis bei direkter Ansprache gilt für aktuelle ungelesene Hinweise. Die geschützte Raumübergabe aus 4.5 versteht für einen angebotenen Bericht oder einen laufenden Dialog auch „Erinnere mich im Arbeitszimmer daran“. Die Rechte beider Räume und die erneute Ansprache im Zielraum bleiben erforderlich.

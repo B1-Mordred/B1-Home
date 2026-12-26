@@ -31,7 +31,7 @@ def references(i=0):
 
 def fields(role="admin"):
     n = profiles.ROLES[role]
-    return dict(name="Test", role=role, sources={"browser": n, "device": n, "cam/diele": n})
+    return dict(name="Test", role=role, level=n, rights=[k for k, v in profiles.ACTIONS.items() if v <= n])
 
 
 def block(i=1):
@@ -47,14 +47,14 @@ class Identity(unittest.TestCase):
         self.addCleanup(self.v.db.close)
 
     def enroll(self, i=0):
-        return self.v.enroll("P", ("Name" + str(i), "admin", {"device": 4}), references(i))
+        return self.v.enroll("P", profiles.details(dict(fields(), name="Name" + str(i))), references(i))
 
     def test_project_isolation_cross_channel_and_unmatched(self):
         i = self.enroll()
         who = self.v.identify("P", measure())
         self.assertEqual(who.ident, i)
-        self.assertEqual(who.cap("device"), 4)
-        self.assertEqual(who.cap("browser"), 0)
+        self.assertEqual(who.level, 4)
+        self.assertEqual(set(who.rights), set(profiles.ACTIONS))
         self.assertIsNone(self.v.identify("Q", measure()))
         self.assertIsNone(self.v.identify("P", measure(2)))
         self.assertIsNone(self.v.identify("P", dict(measure(), segments=[vector(1).tolist()])))
@@ -69,9 +69,9 @@ class Identity(unittest.TestCase):
     def test_invalid_profiles_silence_and_spoof(self):
         for config in [
             dict(fields(), role="root"),
-            dict(fields("guest"), sources={"device": 3}),
-            dict(fields(), sources={"cam/../": 2}),
-            dict(fields(), sources={"browser": True}),
+            dict(fields("guest"), level=3),
+            dict(fields(), faceDevices=["cam/../"]),
+            dict(fields(), level=True),
             dict(fields(), name="<img>"),
         ]:
             with self.assertRaises((ValueError, TypeError)):
@@ -100,9 +100,9 @@ class Identity(unittest.TestCase):
     def test_reject_duplicate_and_inconsistent_registration(self):
         self.enroll()
         with self.assertRaises(ValueError):
-            self.v.enroll("P", ("Other", "guest", {"browser": 1}), references())
+            self.v.enroll("P", profiles.details(dict(fields("guest"), name="Other")), references())
         with self.assertRaises(ValueError):
-            self.v.enroll("P", ("Other", "guest", {"browser": 1}), [vector(), vector(1), vector(2)])
+            self.v.enroll("P", profiles.details(dict(fields("guest"), name="Other")), [vector(), vector(1), vector(2)])
         with self.assertRaises(ValueError):
             self.v.disable()
 
@@ -116,7 +116,7 @@ class Identity(unittest.TestCase):
         master = self.base / "key"
         master.write_text(secrets.token_hex(32))
         v = profiles.Vault(root, master)
-        i = v.enroll("P", ("Testperson", "admin", {"device": 4}), references())
+        i = v.enroll("P", profiles.details(dict(fields(), name="Testperson")), references())
         self.assertTrue(v.fresh(i, block()))
         v.db.close()
         db = root / "speakers.sqlite"
@@ -224,13 +224,12 @@ class Rig:
             "speakers", **dict({"project": self.p, "action": action, "code": self.code}, **kw)
         )
 
-    async def arm(self):
-        self.assertEqual((await self.control("arm")).status, 200)
+    async def arm(self, *channels):
+        selected = list(channels or ("browser", "device", "cam/diele"))
+        self.assertEqual((await self.control("arm", channels=selected)).status, 200)
 
-    def register(self, role="admin", sources=None):
-        d = fields(role)
-        if sources is not None:
-            d["sources"] = sources
+    def register(self, role="admin", **settings):
+        d = dict(fields(role), **settings)
         return self.h.vault.enroll(self.p, profiles.details(d), references())
 
     async def speak(self, i=1, device=False, serial=None):
@@ -342,7 +341,7 @@ class Flow(Rig, unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.h.state("device"), "locked")
 
     async def test_roles_sources_unknown_and_model_failure(self):
-        self.register("guest", {"device": 1, "browser": 2})
+        self.register("guest", level=1, rights=[])
         self.bypass_signal()
         await self.arm()
         self.text = "Timer 2 Minuten"
@@ -465,6 +464,7 @@ class Flow(Rig, unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(stream.follow)
         self.text = "Kamera nach rechts"
         stream.grant.cap = 3
+        stream.next_move = 0  # Permission must hold after the movement cooldown expires.
         with self.assertRaises(ValueError):
             await self.h.hear(self.sid, block(2), old, stream)
         self.cap(3)
@@ -521,9 +521,9 @@ class Flow(Rig, unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.h.valid())
 
     async def test_not_permitted_source_cannot_claim_command(self):
-        self.register(sources={"browser": 2})
+        self.register(level=2, rights=[])
         self.bypass_signal()
-        await self.arm()
+        await self.arm("browser")
         self.assertEqual((await self.speak(device=True)).status, 403)
         self.assertNotIn("speaker", self.started)
         self.assertEqual((await self.speak()).status, 200)

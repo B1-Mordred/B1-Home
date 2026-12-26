@@ -1,4 +1,4 @@
-"""A display grant may continue a conversation, never dispatch a spoken tool."""
+"""Verified room speech with scoped read access and no action dispatcher."""
 from dataclasses import dataclass
 import time
 
@@ -19,6 +19,7 @@ class RoomTurn:
     ident: str
     cap: int
     rights: tuple
+    workspace: bool
     stream = None
     short = False
     overlap = False
@@ -29,13 +30,13 @@ class RoomTurn:
     previous = ""
 
 
-async def answer(world, hub, r, person, text, check, before):
+async def answer(world, hub, r, person, text, check, before, *, workspace):
     """Called after complete authentication and replay check on every utterance."""
     p = r["p"]
     source = "term/" + r["name"]
     channel = source + "/" + r["identity"]
-    rights = tuple(person.rights[source])
-    ctx = RoomTurn(hub, p, person, source, channel, check, hub.serial, person.ident, person.cap(source), rights)
+    rights = person.rights
+    ctx = RoomTurn(hub, p, person, source, channel, check, hub.serial, person.ident, person.level, rights, workspace)
     phrase = normal(text)
     if not phrase or len(text) > 500 or not text.isprintable() or text.startswith("/") or pixels.SECRET.search(text):
         raise ValueError()
@@ -65,32 +66,25 @@ async def answer(world, hub, r, person, text, check, before):
         query = recovery.fresh(text, p)
         auto = bool(query)
     if query or follow:
-        if follow == "confirmShipping" and previous[3].get("auto"):
-            auto = True
-        synthesis = "summary" in rights and world.level(p, "plan") >= 3
-
-        def web_check():
-            check()
-            world.require(p, 3, "research")
-            if "research" not in rights or before != hub.sound.epoch:
-                raise ValueError()
-            if auto:
-                world.require(p, 4, "research", "speakers", "rules", "terminals")
-                if ctx.cap < 4:
-                    raise ValueError()
-            if synthesis:
-                world.require(p, 3, "plan")
-
-        reply, report = await websearch.answer(hub.front, query, web_check,
-            previous[3] if follow else None, follow, synthesis=synthesis,
-            refine="refine" in rights and store and store.allowed(ctx), automatic=auto)
-        web_check()
-        if query and hub.front.research_enabled and hasattr(hub, "quality"):
-            hub.quality.web(p, bool(report))
-        ctx.route = "follow" if follow else "auto" if auto else "web"
+        if before != hub.sound.epoch:
+            raise ValueError()
+        ctx.intent = commands.Intent("web", 4 if auto else 3, "research", query, follow)
+        ctx.report = previous[3] if follow else None
+        reply = await commands.research_answer(hub, ctx, ctx.intent, auto)
+        report = ctx.report
         if report and store and store.allowed(ctx):
             store.room_reports[channel] = (time.monotonic() + dialog.WINDOW, ctx.ident, ctx.serial, report)
         return reply, report, ctx
+    # Only the deterministic read grammar is available on a display. No action dispatcher.
+    read = dialog.query(phrase.removeprefix("bitte "), "")
+    if read and read[0] in dialog.READ:
+        if not workspace:
+            raise ValueError()
+        tool, arg = read
+        ctx.intent = commands.Intent(tool, 3, tool, arg)
+        capabilities.authorize(ctx)
+        world.require(p, 3, "speakers", "terminals", tool)
+        return dialog.read(ctx, ctx.intent), None, ctx
     if "handoff" not in rights:
         # Preserve the closed, fixed room vocabulary for existing display grants.
         raise KeyError("Unbekannte Raumabfrage")

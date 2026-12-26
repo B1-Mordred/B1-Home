@@ -753,7 +753,7 @@
       <button id="initAddRoutine">Routine prüfen</button>
     </details>
     <details><summary>Stimmprofile und persönliche Ansprache</summary>
-      <small>Erlaube unter Stimmen die Eigeninitiative je Mikrofon. Erklärungen enthalten keine Termine oder Dateinamen. Geänderte Stimmrechte setzen die Auswahl zurück.</small>
+      <small>Erlaube unter Stimmen die Eigeninitiative für das gewünschte Profil. Erklärungen enthalten keine Termine oder Dateinamen. Geänderte Stimmrechte setzen die Auswahl zurück.</small>
       <div class="capgrid">
         <label>Person<select id="initPerson"></select></label>
         <label>Höchste Stufe<select id="initVoiceCap"></select></label>
@@ -1400,17 +1400,12 @@
   <section class="card" id="voiceOwner">
     <label>Lokaler Anmeldecode<input id="voiceCode" type="password" maxlength="128" autocomplete="off"></label>
     <small>Den Code am B1 eintippen. Jede Freigabe und jede Änderung benötigt ihn erneut.</small>
+    <strong>Spracheingänge für dieses Projekt</strong>
+    <small>Wähle die Eingänge für die nächste Aktivierung. Die Rechte jeder erkannten Person gelten an allen aktiven Eingängen. Kameras und Raumterminals benötigen weiterhin eine aktive Verbindung.</small>
+    <div id="voiceInputs" class="capgrid"></div>
     <div class="row"><button id="voiceArm" class="primary">Für diese Anmeldung aktivieren</button>
     <button id="voiceReload">Aktualisieren</button><button id="voiceLegacy" hidden>Zurück zum klassischen Sprachchat</button></div>
   </section>
-  <details id="micGrants">
-    <summary>Webfreigabe für Browser-Mikrofone</summary>
-    <p id="micStatus"></p>
-    <small>Hier nur die aktiven Mikrofone auswählen, die öffentliche Suchbegriffe senden dürfen. Die Freigabe gilt zusätzlich zu den Profilrechten. Bei einem Geräte- oder Platzwechsel die Zuordnung erneut prüfen.</small>
-    <div id="micList"></div>
-    <div class="row"><button id="micSave">Auswahl mit Code freigeben</button>
-    <button id="micRevoke">Alle hier sperren</button></div>
-  </details>
   <div id="voicePeople"></div>
   <details id="voiceStations"><summary>Sprachstationen im Dauerbetrieb</summary>
     <p id="stationState" role="status"></p>
@@ -1425,13 +1420,15 @@
   <details id="voiceEdit"><summary id="voiceEditTitle">Stimme einrichten</summary>
     <div class="capgrid">
       <label>Name oder Kürzel<input id="voiceName" maxlength="36" autocomplete="off"></label>
+      <label>Persönliche Stufe<select id="voiceLevel"></select></label>
       <label>Rolle<select id="voiceRole"><option value="guest">Gast · bis 2</option><option value="family">Familie · bis 3</option><option value="admin">Administrator · bis 4</option></select></label>
     </div>
     <p>„Gespräch und Rückfragen“ behält drei Antworten für drei Minuten im Arbeitsspeicher. Der längere Verlauf erlaubt zwölf Antworten für zehn Minuten. „Gespräch mitnehmen“ und „Gespräch hier fortsetzen“ benötigen beide Freigaben und dieselbe Stimme. Bei einem Raumterminal ist jede Frage erneut vollständig zu sprechen.</p>
-    <p>Nur in passenden Räumen freigeben. Automatische Websuche übermittelt auch ohne Suchbefehl öffentliche Suchbegriffe. Dafür müssen Sprache, Recherche und Regeln auf Stufe 4 stehen. Kalender, Aufgaben und Projektwissen können im Raum mitgehört werden.</p>
-    <div class="capgrid" id="voiceChannels"></div>
-    <small>Raumauskünfte brauchen eine Freigabe am fragenden Eingang und an der betreffenden Kamera. „Gesicht zusätzlich prüfen“ sperrt Befehle dieses Profils am Eingang, bis du unter Projekte → Räume die Referenz eingerichtet hast. Beim Entfernen des letzten Gesichtshäkchens wird die Referenz gelöscht.</small>
-    <small>0 sperrt den Eingang. 1 erlaubt Fragen, 2 Timer, 3 Aufgabenentwürfe, 4 zusätzlich Lichtentwürfe und manuelle PTZ-Impulse im selben Raum. Projekt- und Werkzeuggrenzen gelten weiter.</small>
+    <p>Die Freigaben gelten für dieses Stimmprofil im gesamten Projekt. Automatische Websuche übermittelt auch ohne Suchbefehl öffentliche Suchbegriffe. Dafür müssen Sprache, Recherche und Regeln auf Stufe 4 stehen. Kalender, Aufgaben und Projektwissen können im Raum mitgehört werden.</p>
+    <div class="capgrid" id="voiceRights"></div>
+    <div id="voiceFaces"></div>
+    <small>Raumauskünfte setzen eine freigegebene Kamera voraus. „Gesicht zusätzlich prüfen“ sperrt Befehle dieses Profils an der jeweiligen Kamera, bis du unter Projekte → Räume die Referenz eingerichtet hast. Beim Entfernen des letzten Gesichtshäkchens wird die Referenz gelöscht.</small>
+    <small>0 sperrt das Profil. Stufe 1 erlaubt Fragen. Ab Stufe 2 kannst du Timer, ab 3 Lesezugriffe und Aufgabenentwürfe, ab 4 Lichtentwürfe und manuelle PTZ-Impulse im selben Raum freigeben. Projekt- und Werkzeuggrenzen gelten weiter.</small>
     <label class="toggle" id="voiceConsentRow"><input type="checkbox" id="voiceConsent">Die Person willigt in drei Sprachproben und die lokale Speicherung ihres verschlüsselten Stimmprofils ein.</label>
     <div class="row"><button id="voiceBegin">Drei Proben vorbereiten</button><button id="voiceUpdate" hidden>Rechte übernehmen</button><button id="voiceCancel">Abbrechen</button></div>
   </details>

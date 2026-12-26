@@ -530,7 +530,7 @@ class VoiceAndApi(speakers.Rig, unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.engine.state(self.p)["history"]), 1)
 
     async def speaker(self):
-        data = dict(speakers.fields(), rights={"browser": ["initiative", "tasks", "calendar"]})
+        data = dict(speakers.fields(), rights=["initiative", "tasks", "calendar"])
         ident = self.h.vault.enroll(self.p, profiles.details(data), speakers.references())
         await self.approve(
             "voice",
@@ -569,7 +569,7 @@ class VoiceAndApi(speakers.Rig, unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.post("desk", action="emergency")).status, 200)
         self.assertTrue(self.front.desk.policy.stopped)
 
-    async def test_verified_why_spoken_is_redacted_per_source_no_model(self):
+    async def test_verified_why_spoken_is_redacted_across_inputs_no_model(self):
         await self.configure()
         ident = await self.speaker()
         self.text = "Warum hast du das gemacht?"
@@ -579,7 +579,9 @@ class VoiceAndApi(speakers.Rig, unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("Montierung", str(answer))
         self.assertNotIn("Bohrungen", str(answer))
         self.text = "Weshalb hast du das gemacht?"
-        self.assertEqual((await self.speak(2, True)).status, 403)
+        second = await (await self.speak(2, True)).json()
+        self.assertIn("Zielschritt", second["answer"])
+        self.assertNotIn("Montierung", str(second))
         self.assertFalse(self.up.requests)
         self.assertTrue(self.engine.personality(self.p, ident))
         self.assertEqual((await self.control("update", id=ident, **speakers.fields())).status, 200)

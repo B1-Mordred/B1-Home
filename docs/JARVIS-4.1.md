@@ -2,7 +2,7 @@
 
 Diese Anleitung beschreibt die sitzungsgebundene Aktivierung. [JARVIS 4.2](JARVIS-4.2.md) erweitert den Betrieb um separat erlaubte Sprachstationen, Echounterdrückung, Rückfragen und lokale Leserechte. Die folgenden Grenzen zu Anmeldung und Verlauf gelten für den Betrieb ohne diese zusätzlichen Freigaben.
 
-JARVIS kann denselben Benutzer am Notebook, über USB und an verschiedenen Kameras erkennen. Das Aktivierungswort startet eine Frage. Der lokale Sprachdienst prüft die Stimme des **anschließenden Satzes**. Der Besitzer entscheidet am B1, wer von welchem Eingang aus was tun darf. Alle Mikrofone bleiben bei der Installation aus.
+JARVIS kann denselben Benutzer am Notebook, über USB und an verschiedenen Kameras erkennen. Das Aktivierungswort startet eine Frage. Der lokale Sprachdienst prüft die Stimme des **anschließenden Satzes**. Der Besitzer entscheidet am B1, wer welche Werkzeuge und Quellen nutzen darf. Alle Mikrofone bleiben bei der Installation aus.
 
 ## Auf B1 aktualisieren
 
@@ -34,12 +34,12 @@ Bei Kamerabetrieb auf dem Vorbereitungsrechner zusätzlich `./b1 cameras-install
 ## Erste Stimme einrichten
 
 1. Im gewünschten Projekt unter **Arbeit → Autonomie** die Grenzen prüfen. Das Werkzeug **Sprachbefehle** startet wie das Projekt üblicherweise auf Stufe 2. Die Änderung einer Stufe beendet bestehende Freigaben.
-2. Unter **Audio** das Mikrofon für die drei Proben wählen. Im Chat **Stimmen → Stimme einrichten** öffnen. Ein Kürzel genügt. Rolle und Stufe je Eingang wählen. Alle Browsermikrofone teilen die Berechtigung „Browser und USB“. Der ALSA-Eingang und jede Kamera besitzen eigene Grenzen.
+2. Unter **Audio** das Mikrofon für die drei Proben wählen. Im Chat **Stimmen → Stimme einrichten** öffnen. Ein Kürzel genügt. Rolle, persönliche Stufe und [Rechte](JARVIS-8.5.md#persönliche-sprachrechte) auswählen.
 3. Nur mit Einwilligung der sprechenden Person fortfahren. Anmeldecode eingeben, **Drei Proben vorbereiten** wählen und die drei zufälligen Wortfolgen einzeln über **Probe starten** vorlesen. Nach dem letzten Wort **Probe beenden** drücken. Deutlich sprechen, zwischen den Wörtern kurz pausieren und die Entfernung leicht variieren. Jede Probe dauert zwei bis zwölf Sekunden. Die Einrichtung verfällt nach vier Minuten.
-4. Zum Speichern erneut den Code eingeben und **Profil verschlüsselt speichern** wählen. Dann den Code nochmals eingeben und **Für diese Anmeldung aktivieren** wählen. Eine einzelne lokale Anmeldung steuert die Freigabe. Die Aktivierung schaltet selbst kein Mikrofon ein.
+4. Zum Speichern erneut den Code eingeben und **Profil verschlüsselt speichern** wählen. Dann die gewünschten Spracheingänge für das Projekt auswählen, den Code nochmals eingeben und **Für diese Anmeldung aktivieren** wählen. Eine einzelne lokale Anmeldung steuert die Freigabe. Die Aktivierung schaltet selbst kein Mikrofon ein.
 5. Mit **Sprechen** eine Frage testen, etwa „Wie lange kocht Reis?“. Das Aktivierungswort und Vorlesen sind bei aktivierter Stimmprüfung für den Browser voreingestellt. Die Aktion **Sofort sperren** beendet alle Sprachfreigaben, laufende Sprachtimer und Kameraverbindungen. Für den ALSA-Dienst zusätzlich `./b1 listener-off` verwenden.
 
-Bei einem neuen Profil, einer Änderung der Rechte, Abmeldung, einem Projektwechsel, einem Projektstopp, dem Ende der Anmeldung oder Neustart ist erneut eine lokale Aktivierung nötig. Über **Bearbeiten** lassen sich alle Eingänge auf 0 setzen. **Profil löschen** entfernt das Profil. Nach dem Löschen des letzten Profils bleibt der Sprachzugriff gesperrt, bis der Besitzer den klassischen Sprachchat ausdrücklich mit seinem Code reaktiviert. Das Löschen eines Projektgedächtnisses löscht auch dessen Stimmprofile.
+Bei einem neuen Profil, einer Änderung der Rechte, Abmeldung, einem Projektwechsel, einem Projektstopp, dem Ende der Anmeldung oder Neustart ist erneut eine lokale Aktivierung nötig. Über **Bearbeiten** lässt sich ein Profil auf 0 setzen. **Profil löschen** entfernt das Profil. Nach dem Löschen des letzten Profils bleibt der Sprachzugriff gesperrt, bis der Besitzer den klassischen Sprachchat ausdrücklich mit seinem Code reaktiviert. Das Löschen eines Projektgedächtnisses löscht auch dessen Stimmprofile.
 
 ## Mikrofone und Räume
 
@@ -57,7 +57,7 @@ Für eine Kamera vor Änderungen `./b1 cameras-off` ausführen. In `.local/camer
 ["listen", "wake", "identify", "talk", "answer"]
 ```
 
-Mit `./b1 cameras-on` die Ziele prüfen und erneut freigeben. Die Kamera erscheint nun unter **Stimmen**. Dem Profil dort die Kamerastufe zuweisen. Für die Sprachstation müssen Projekt, **Kameras und Räume**, **Regeln** und die Raumverbindung mindestens Stufe 3 erlauben und Automatik aktiv sein. Die gewünschte Befehlsstufe wird unter **Sprachbefehle** und im Stimmprofil festgelegt. Unter **Arbeit → Räume** Kameramikrofon und Aktivierungswort wählen. Bei aktiver Stimmprüfung ist `identify` zwingend. Für reine Eingabe `talk` und `answer` weglassen. Dann erscheint die Antwort in der Raumkarte. Für PTZ zusätzlich `video` und `ptz` genehmigen. Für die Objektfrage `video` und `detect` ergänzen.
+Mit `./b1 cameras-on` die Ziele prüfen und erneut freigeben. Die Kamera erscheint nun unter **Stimmen**. Die Kamera als Spracheingang des Projekts auswählen. Für die Sprachstation müssen Projekt, **Kameras und Räume**, **Regeln** und die Raumverbindung mindestens Stufe 3 erlauben und Automatik aktiv sein. Die gewünschte Befehlsstufe wird unter **Sprachbefehle** und im Stimmprofil festgelegt. Unter **Arbeit → Räume** Kameramikrofon und Aktivierungswort wählen. Bei aktiver Stimmprüfung ist `identify` zwingend. Für reine Eingabe `talk` und `answer` weglassen. Dann erscheint die Antwort in der Raumkarte. Für PTZ zusätzlich `video` und `ptz` genehmigen. Für die Objektfrage `video` und `detect` ergänzen sowie **Raumauskünfte** im Stimmprofil erlauben.
 
 ### Kameraton am B1 mithören
 
@@ -78,14 +78,14 @@ Für das Update Weboberfläche und Sprachdienst gemeinsam mit `./b1 speakers-ins
 
 ## Rollen und Befehle
 
-Die niedrigste Grenze entscheidet. Es gelten die globale Höchststufe, das Projekt, das betroffene Werkzeug, **Sprachbefehle**, Rolle, Eingang und gegebenenfalls die Raumverbindung. Ein Profil kann niemals die Projektgrenzen anheben. Alle Änderungen am Profil sowie die Aktivierung brauchen eine Eingabe des lokalen Anmeldecodes. Der Code wird nie gesprochen.
+Die niedrigste Grenze entscheidet. Es gelten die globale Höchststufe, das Projekt, das betroffene Werkzeug, **Sprachbefehle**, Rolle, Profil und die erforderlichen Freigaben des Zielgeräts. Ein Profil kann niemals die Projektgrenzen anheben. Alle Änderungen am Profil sowie die Aktivierung brauchen eine Eingabe des lokalen Anmeldecodes. Der Code wird nie gesprochen. Die genannten Werkzeuge sind im Stimmprofil einzeln freizugeben.
 
 | Ab Stufe | Wer kommt infrage? | Beispiel und Wirkung |
 | --- | --- | --- |
-| 0 | Kein Sprachzugriff am gesperrten Eingang | Keine Befehle |
-| 1 | Gast, Familie, Administrator | Freie Fragen an das lokale CPU-Modell ohne Werkzeuge, Dateizugriff, Websuche, Verlauf oder Projektgedächtnis. „Was siehst du?“ nennt im Raum nur aktuelle freigegebene Objektklassen. |
+| 0 | Kein Sprachzugriff für das gesperrte Profil | Keine Befehle |
+| 1 | Gast, Familie, Administrator | Freie Fragen an das lokale CPU-Modell ohne Werkzeuge, Dateizugriff, Websuche, Verlauf oder Projektgedächtnis. |
 | 2 | Gast, Familie, Administrator | „Stelle einen Timer auf fünf Minuten.“ Bei freigegebenen Regeln meldet B1 den Ablauf unter **Automatik**. 1 bis 120 Minuten, höchstens acht laufende Timer. |
-| 3 | Familie, Administrator | „Neue Aufgabe Pflanzen gießen.“ Ein Entwurf für **Mein Tag** wartet unter **Stimmen** auf Prüfung. Das Werkzeug **Aufgaben** muss Stufe 3 erlauben. |
+| 3 | Familie, Administrator | „Was siehst du?“ nennt mit Raumauskünften und Bildfreigabe aktuelle Objektklassen. „Neue Aufgabe Pflanzen gießen.“ Ein Entwurf für **Mein Tag** wartet unter **Stimmen** auf Prüfung. Das Werkzeug **Aufgaben** muss Stufe 3 erlauben. |
 | 4 | Administrator | „Kamera nach rechts“ löst einen begrenzten Impuls nur an der aktuell hörenden und für PTZ freigegebenen Kamera aus. „Kamera stopp“ unterbricht die Bewegung. Die manuelle Stopptaste bleibt verfügbar. |
 | 4 | Administrator | „Schalte das Licht im Arbeitszimmer aus.“ Erstellt eine Vorschau für die eindeutige Entität `light.arbeitszimmer`. Voraussetzung sind Stufe 4 für Smart Home und der bereits freigegebene Home-Assistant-Adapter. |
 

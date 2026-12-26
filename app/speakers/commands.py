@@ -139,11 +139,6 @@ def parse(text, previous=""):
     )
     if m:
         return Intent("ptz", 4, "cameras", MOVES.get(m[1], "stop"))
-    if m := re.fullmatch(r"(?:was steht (heute|morgen|übermorgen) an terminen an|"
-                         r"(?:habe ich|gibt es) (heute|morgen|übermorgen) (?:noch )?termine)", phrase):
-        return Intent("calendar", 3, "calendar", m[1] or m[2])
-    if phrase in {"welche aufgaben habe ich noch", "was sind meine offenen aufgaben", "was steht auf meiner aufgabenliste"}:
-        return Intent("tasks", 3, "tasks")
     if UNSAFE.search(simple):
         raise ValueError()
     return Intent("dialog", 1, "speakers", text)
@@ -267,7 +262,7 @@ async def prepare(hub, ctx, intent):
     p = ctx.project
     if intent.name == "card":
         data = dict(kind="card", item=dict(kind="task", title=intent.arg))
-    else:
+    elif intent.name == "light":
         opts = await connections.call(p, "options")
         ctx.check()
         matches = [
@@ -278,6 +273,8 @@ async def prepare(hub, ctx, intent):
         if len(matches) != 1:
             raise ValueError()
         data = dict(kind="light", entity=matches[0], state=intent.value)
+    else:
+        raise ValueError()
     draft = dict(project=p)
     result = await hub.front.desk.ops.request(p, draft, {**data, "cap": ctx.cap})
     ctx.check()
@@ -300,6 +297,7 @@ async def research_answer(hub, ctx, intent, auto):
     def check():
         ctx.check()
         if ctx.source.startswith("term/"):
+            capabilities.authorize(ctx)
             hub.front.desk.world.require(ctx.project, 4 if auto else 3, "speakers", "terminals", "research")
         if auto:
             policy.require(ctx.project, "rules", 4, ctx.cap)
@@ -413,7 +411,7 @@ async def dispatch(hub, ctx, text):
     if intent.name in dialog.READ and not short and not ctx.overlap:
         if intent.tool not in ctx.rights or capabilities.level(ctx,intent.tool) < 3:
             label = {"tasks":"Aufgaben", "calendar":"Kalender", "files":"Projektwissen"}[intent.name]
-            raise SourceUnavailable(f"Für {label} fehlen an diesem Eingang die Lesefreigabe oder Stufe 3.")
+            raise SourceUnavailable(f"Für {label} fehlen deinem Stimmprofil die Lesefreigabe oder Stufe 3.")
     if intent.name == "web" and not ctx.overlap and not short:
         # Distinguish an unavailable source from failed speaker authentication.
         if (why := capabilities.reason(ctx, auto)) and hub.front.research_enabled:
@@ -476,7 +474,11 @@ async def dispatch(hub, ctx, text):
     if intent.name in dialog.READ:
         return dialog.read(ctx, intent)
     if intent.name == "info":
-        return speech.reply(intent.arg, stream.labels() if stream and not short else [])
+        labels = []
+        if (stream and not short and "scene" in ctx.rights and
+                capabilities.level(ctx, "cameras", "vision") >= 3):
+            labels = stream.labels()
+        return speech.reply(intent.arg, labels)
     if intent.name == "dialog":
         original = text
         style = hub.front.desk.initiative.style(ctx.project,ctx) if not short and "initiative" in ctx.rights else ""
@@ -519,7 +521,8 @@ async def dispatch(hub, ctx, text):
                 style+=" Beschreibe die wichtigsten Schritte in drei Sätzen."
         return await free_answer(hub, ctx, text, original, history, style)
     if intent.name == "ptz":
-        if not stream:
+        # A profile cannot raise the independent motion limit of the target camera.
+        if not stream or stream.grant.cap < intent.level:
             raise ValueError()
         stream.check("ptz")
         stream.follow = None
