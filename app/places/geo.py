@@ -42,8 +42,8 @@ def town(value):
 
 
 def profile(data):
-    require(isinstance(data,dict) and set(data)==FIELDS)
-    d=dict(data)
+    require(isinstance(data,dict) and set(data)-{"autoRoute"}==FIELDS)
+    d=dict({"autoRoute":False},**data)
     town(d["city"])
     require(d["mode"] in ("local","manual","auto") and type(d["precise"]) is bool)
     for k,pattern in (("country",r"[A-Z]{2}"), ("postal",r"[A-Z0-9 -]{0,12}"),
@@ -64,6 +64,8 @@ def profile(data):
         require(isinstance(items,list) and len(items)<=len(valid)
                 and all(isinstance(s,str) and s in valid for s in items) and len(set(items))==len(items))
     selected=set(d["feeds"])
+    require(type(d["autoRoute"]) is bool and
+            (not d["autoRoute"] or d["mode"]=="auto" and "route" in selected))
     require(not d["precise"] or (d["lat"] is not None and d["mode"]!="local" and selected&{"weather","air"}))
     for k,v in (("traffic","road"),("warnings","district"),("transit","station"),
                 ("nearby","nearby"),("route","target")):

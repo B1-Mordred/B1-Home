@@ -1467,6 +1467,7 @@
         <button id="sitePause">Abrufe stoppen und Daten leeren</button>
       </div>
       <div id="siteCards"></div>
+      <small id="siteMap" hidden>Routing über OSRM · © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap-Mitwirkende</a> · <a href="https://www.openstreetmap.org/fixthemap" target="_blank" rel="noopener noreferrer">Kartenfehler melden</a></small>
       <small>Externe Angaben können fehlen oder verzögert sein. Prüfe für Warnungen und Fahrten die amtliche Quelle oder den Betreiber.</small>
     </div>
     <div class="row">
@@ -1519,7 +1520,8 @@
           <div><label><input type="checkbox" name="feeds" value="route"> Luftlinie und Fahrzeit</label>
             <label>Zielort im selben Land<input name="target" maxlength="64" placeholder="Ortsname"></label></div>
         </div>
-        <small>Fahrzeit nur auf Abruf über OSRM zwischen öffentlichen Ortsmitten, ohne Live-Verkehr. Die Luftlinie berechnet B1 selbst.</small>
+        <label id="siteDaily" hidden><input type="checkbox" name="autoRoute"> Fahrzeit alle 24 Stunden automatisch über OSRM abrufen</label>
+        <small>OSRM erhält ausschließlich die öffentlichen Ortsmitten. Fahrzeit ohne Live-Verkehr. Ohne tägliche Freigabe erfolgt der Abruf nur auf Knopfdruck. Die Luftlinie berechnet B1 selbst.</small>
       </div>
       <div id="siteAuto" hidden>
         <h2>Automatische Hinweise im Projekt</h2>

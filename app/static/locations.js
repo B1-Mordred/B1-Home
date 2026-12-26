@@ -14,8 +14,10 @@ window.locationsUI=({panel,sendAction,confirmAction,bind,options,block,busy})=>{
   function mode(){
     $("siteOnline").hidden=field("mode").value==="local";
     $("siteAuto").hidden=field("mode").value!=="auto";
+    $("siteDaily").hidden=$("siteAuto").hidden||!form.querySelector('[name=feeds][value=route]').checked;
   }
   field("mode").onchange=mode;
+  form.querySelector('[name=feeds][value=route]').onchange=mode;
   function clear(){
     generation++;
     form.reset();form.hidden=true;mode();
@@ -49,7 +51,7 @@ window.locationsUI=({panel,sendAction,confirmAction,bind,options,block,busy})=>{
     $("siteUpdate").hidden=!view.active||view.mode==="local";
     $("sitePause").hidden=view.mode==="local";
     $("siteUpdate").disabled=$("siteRoute").disabled=updating;
-    $("siteRoute").hidden=$("siteUpdate").hidden||!view.route;
+    $("siteMap").hidden=$("siteRoute").hidden=$("siteUpdate").hidden||!view.route;
     const cards=$("siteCards");cards.replaceChildren();
     for(const row of view.rows){
       const card=block(cards,row.name,row.source);
@@ -101,6 +103,7 @@ window.locationsUI=({panel,sendAction,confirmAction,bind,options,block,busy})=>{
     if((out.lat===null)!==(out.lon===null))throw Error("Beide Koordinaten eingeben.");
     out.feeds=data.getAll("feeds");
     out.alerts=out.mode==="auto"?data.getAll("alerts"):[];
+    out.autoRoute=out.mode==="auto"&&out.feeds.includes("route")&&field("autoRoute").checked;
     out.precise=out.mode!=="local"&&field("precise").checked;
     if(out.precise&&(out.lat===null||!out.feeds.some(k=>["weather","air"].includes(k))))throw Error("GPS erfordert beide Koordinaten und Wetter oder Luft.");
     if(out.alerts.some(k=>["rain","frost"].includes(k))&&!out.feeds.includes("weather"))throw Error("Für Regen und Frost auch Wetter auswählen.");
@@ -114,7 +117,7 @@ window.locationsUI=({panel,sendAction,confirmAction,bind,options,block,busy})=>{
     const {config:c}=await request("edit",{code:code()});
     for(const name of fields)field(name).value=c[name]??"";
     for(const el of form.querySelectorAll("input[type=checkbox]"))
-      el.checked=el.name==="precise"?c.precise:c[el.name].includes(el.value);
+      el.checked=Array.isArray(c[el.name])?c[el.name].includes(el.value):c[el.name]===true;
     $("siteCurrent").hidden=true;form.hidden=false;mode();field("city").focus();
     return "Zum Speichern den Anmeldecode erneut eingeben.";
   });

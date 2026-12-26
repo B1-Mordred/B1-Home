@@ -517,6 +517,7 @@ class Search:
         self.attempts = collections.deque()
         self.running = False
         self.locating = False
+        self.last_route = -1.0
 
     async def find(self, req):
         if not authorized(req, self.secret):
@@ -539,6 +540,10 @@ class Search:
         # not cause voice or foreground search to return "busy".
         if self.running or location and self.locating or len(self.attempts)+cost>(8 if location else 12):
             return fail(429,"Bitte kurz warten.")
+        if location and body["kind"]=="route":
+            if now-self.last_route<1:
+                return fail(429,"Bitte kurz warten.")
+            self.last_route=now
         self.attempts.extend([now]*cost)
         if location:
             self.locating=True

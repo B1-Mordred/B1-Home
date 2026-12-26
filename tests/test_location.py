@@ -33,7 +33,7 @@ class Geo(unittest.TestCase):
     def test_profile_strict(self):
         for invalid in [dict(city="http://localhost"),dict(city="Teststraße 4"),dict(lat=True),
                         dict(lon=None),dict(lon=181),dict(lat=float("nan")),dict(zone="../../dev/null"),
-                        dict(precise=1),dict(station="ftp://test"),dict(feeds=["weather","exec"]),
+                        dict(precise=1),dict(autoRoute=True),dict(autoRoute=1),dict(station="ftp://test"),dict(feeds=["weather","exec"]),
                         dict(road="A99?secret"),dict(url="https://evil.invalid")]:
             with self.subTest(invalid=invalid),self.assertRaises(ValueError):
                 geo.profile(dict(HOME,**invalid))
@@ -234,6 +234,27 @@ class Sites(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("Zu weit",rows)
         self.assertNotIn("Zu alt",rows)
 
+    async def test_opt_in_daily_route_only_public_centers(self):
+        config=dict(HOME,feeds=["route","weather"],precise=True,target="Ziel",autoRoute=True)
+        with self.assertRaises(ValueError):
+            geo.profile(dict(config,mode="manual",alerts=[]))
+        ver=await self.save(config)
+        with patch("app.places.update.asyncio.sleep",new_callable=AsyncMock):
+            for _ in range(2):
+                await self.loc.tick()
+            def routes():
+                return [x.args[0] for x in self.loc.pull.await_args_list if x.args[0]["kind"]=="route"]
+            self.assertEqual(routes(),[dict(kind="route",lat=48.1,lon=11.1,toLat=49,toLon=11.1)])
+            result=self.loc.cache("P","home")["route"]
+            self.assertEqual(result["due"]-result["at"],86400)
+            self.d.db.execute("UPDATE location_cache SET due=0 WHERE kind='route'")
+            await self.loc.tick()
+            self.assertEqual(len(routes()),2)
+            await self.loc.request("P",self.s,dict(verb="pause",slot="home",version=ver))
+            await self.loc.tick()
+            self.assertFalse(self.loc.get("P","home")[2]["autoRoute"])
+            self.assertEqual(len(routes()),2)
+
     async def test_stopped_queue_and_ambiguous_center(self):
         ver=await self.save(dict(HOME,mode="manual",alerts=[]))
         for verb in ("refresh","pause"):
@@ -379,3 +400,7 @@ class LocationAPI(unittest.IsolatedAsyncioTestCase):
                 finally:
                     finish.set()
                     await job
+            route=dict(kind="route",lat=10,lon=20,toLat=21,toLon=30)
+            with patch.object(feeds,"fetch",AsyncMock(return_value={})):
+                self.assertEqual((await client.post("/location",json=route,headers=headers)).status,200)
+                self.assertEqual((await client.post("/location",json=route,headers=headers)).status,429)

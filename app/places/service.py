@@ -91,7 +91,7 @@ class Locations(Updater):
 
     def pause(self,p,slot,cfg):
         self.stop(p,slot)
-        cfg=dict(cfg,mode="local",alerts=[],precise=False)
+        cfg=dict(cfg,mode="local",alerts=[],precise=False,autoRoute=False)
         self.store(p,slot,cfg)
 
     def revoke(self,p):
@@ -129,7 +129,7 @@ class Locations(Updater):
                 if k in scope:
                     label+=" · "+cfg[scope[k]]
                 response["rows"].append(dict(name=label,source=feeds.SOURCES[k],
-                    at=clock(row.get("at")),due=clock(row.get("due")) if k!="route" and cfg["mode"]=="auto" else "",
+                    at=clock(row.get("at")),due=clock(row.get("due")) if cfg["mode"]=="auto" and (k!="route" or cfg.get("autoRoute")) else "",
                     stale=bool(row.get("at") and not queries.current(row,now.timestamp())),
                     error=row.get("error",""),text=queries.render(k,cfg,cache,now,history=True)))
         return response
@@ -196,7 +196,8 @@ class Locations(Updater):
                                        "nearby":"nearby","target":"route"}[field] in new["feeds"]:
                         detail+=" · "+new[field]
                 if "route" in new["feeds"]:
-                    detail+="\nFahrzeit nur auf Abruf zwischen Ortsmitten."
+                    frequency="alle 24 Stunden" if new["autoRoute"] else "nur auf Abruf"
+                    detail+=f"\nFahrzeit {frequency} über OSRM zwischen öffentlichen Ortsmitten."
                 if new["precise"]:
                     detail+="\nACHTUNG · Eigene GPS-Koordinaten für Wetter/Luft an Open-Meteo übermitteln."
             if new["alerts"]:

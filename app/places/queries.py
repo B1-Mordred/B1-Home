@@ -149,5 +149,6 @@ def render(kind,cfg,cache,now,tomorrow=False,history=False):
     if row and row["error"]:
         return prefix+row["error"]
     if kind=="route":
-        return prefix+"Fahrzeit unter Standort einmalig abrufen."
+        return prefix+("Fahrzeit noch ausstehend." if cfg.get("autoRoute") else
+                       "Fahrzeit unter Standort einmalig abrufen.")
     return "Noch keine Daten. Bitte den Standort aktualisieren."

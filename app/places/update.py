@@ -14,6 +14,10 @@ HINTS=dict(rain="Heute sind mindestens 65 % Niederschlagswahrscheinlichkeit vorh
            warning="Warnmeldung vorhanden. Bitte die amtliche Quelle prüfen.")
 
 
+class Busy(ValueError):
+    """The local service has not sent a provider request."""
+
+
 class Updater:
     @staticmethod
     def kinds(cfg,route=False):
@@ -24,7 +28,7 @@ class Updater:
             kinds.append("center")
         if "route" in selected:
             kinds.append("target")
-        return kinds+[k for k in feeds.INTERVAL if k in selected and (k!="route" or route)]
+        return kinds+[k for k in feeds.INTERVAL if k in selected and (k!="route" or route or cfg.get("autoRoute"))]
 
     @staticmethod
     def params(k,cfg,cache,now):
@@ -60,6 +64,8 @@ class Updater:
         feeds.parameters(data)
         async with front.http.post(SEARCH+"/location",headers=front.research_headers,
                                    json=data,allow_redirects=False,timeout=25) as result:
+            if result.status==429:
+                raise Busy()
             if result.status!=200:
                 raise ValueError()
             value=await result.json()
@@ -103,10 +109,18 @@ class Updater:
             queries.display(k,result,datetime.fromtimestamp(now,geo.zone(cfg["zone"])))
             at,value=now,result
             error,failures,due="",0,now+feeds.INTERVAL[k]
-        except UNAVAILABLE:
+        except UNAVAILABLE as exc:
             failures=min(10,previous.get("failures",0)+1)
             error=problem
             due=now+min(60*2**(failures-1),feeds.INTERVAL[k],21600)
+            if isinstance(exc,Busy):
+                error="Lokaler Recherchedienst ausgelastet. " + (
+                    "Bitte in einer Minute erneut abrufen." if cfg["mode"]!="auto" or
+                    k=="route" and not cfg.get("autoRoute") else "Neuer Versuch in einer Minute.")
+                due=now+60
+            elif k=="route" and data is not None:
+                # Avoid repeated requests to the public routing service during outages.
+                due=max(due,now+3600)
         if not self.valid(p,slot,version,epoch,cfg):
             return
         with self.db:

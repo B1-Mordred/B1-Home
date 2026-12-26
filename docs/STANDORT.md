@@ -37,10 +37,12 @@ Das Recht **Standort** wird bestehenden Stimmprofilen nicht automatisch hinzugef
 | Abfahrten in Deutschland | Öffentliche EVA-Nummer der Haltestelle und Abfragezeit an [bahn.de](https://int.bahn.de/) | 5 Minuten |
 | Umgebungssuche | Ausgewählte Kategorie und Ort an den vorhandenen Suchdienst, je nach Einrichtung Brave Search oder DuckDuckGo mit Wikipedia als Ersatz | 6 Stunden |
 | Luftlinie zum Ziel im selben Land | Berechnung auf B1 zwischen den beiden ermittelten Ortsmitten | Bei jeder Anzeige |
-| Fahrstrecke und geschätzte Fahrzeit mit dem Auto | Beide **öffentlichen Ortsmitten** an [OSRM](https://project-osrm.org/), © [OpenStreetMap-Mitwirkende](https://www.openstreetmap.org/copyright) | Nur über **Fahrzeit abrufen**, Ergebnis 24 Stunden gültig, ohne Live-Verkehr |
+| Fahrstrecke und geschätzte Fahrzeit mit dem Auto | Beide **öffentlichen Ortsmitten** an [OSRM](https://project-osrm.org/), © [OpenStreetMap-Mitwirkende](https://www.openstreetmap.org/copyright) | Über **Fahrzeit abrufen** oder nach gesonderter Freigabe alle 24 Stunden, ohne Live-Verkehr |
 | Sonnenaufgang, Sonnenuntergang und Tageslicht | Lokale Näherung aus Koordinaten, Datum und Zeitzone. Gelände und Gebäude bleiben unberücksichtigt. | Bei jeder Anzeige |
 
 **GPS-Freigabe.** Nur mit dem eigenen Häkchen und der anschließenden Bestätigung erhält Open-Meteo für die ausgewählten Wetter- und Luftdaten die eingetragenen GPS-Koordinaten. Ohne diese Freigabe wird die öffentliche Ortsmitte verwendet. Bei mehreren Treffern prüft B1 die PLZ und gegebenenfalls die Nähe zu den hinterlegten Koordinaten lokal. Bleibt die Zuordnung unklar, werden abhängige Auskünfte ausgesetzt. Die übrigen Quellen laufen weiter.
+
+**Fahrzeit.** Wähle im Automatikmodus „Luftlinie und Fahrzeit“, trage den Zielort ein und bestätige die tägliche OSRM-Abfrage mit dem zusätzlichen Häkchen. Ohne dieses Häkchen bleibt die Fahrzeit ein manueller Abruf. In beiden Fällen nutzt B1 eine vorhandene Auskunft 24 Stunden lang. Eine Änderung der Projektrechte oder das Stoppen der Abrufe widerruft auch die tägliche Abfrage. [Kartenfehler bei OpenStreetMap melden](https://www.openstreetmap.org/fixthemap).
 
 Für die Onlinefunktionen benötigt B1 ausgehende Verbindungen über den bestehenden isolierten Recherchedienst. Die Anbieter sehen die an sie gesendeten Angaben und die öffentliche IP-Adresse. Auch Ortsname, Haltestelle und Zielort können Rückschlüsse auf den Standort erlauben. Beachte die Nutzungsbedingungen von [GeoNames](https://www.geonames.org/), [Open-Meteo](https://open-meteo.com/) und der übrigen Anbieter. Öffentliche Schnittstellen können sich ändern, fehlen oder zeitweise ausfallen.
 
@@ -52,7 +54,7 @@ Optional meldet JARVIS eine Tagesprognose mit mindestens 65 % Niederschlagswahrs
 
 ## Ausfälle, Widerruf und Löschen
 
-- B1 speichert das Profil und den letzten nutzbaren Stand pro Quelle in der verschlüsselten Projektdatenbank der regulären Installation. Beim Neustart übernimmt der Dienst die Fälligkeiten. Bei Fehlern wächst die Wartezeit von einer Minute bis höchstens zum normalen Intervall oder sechs Stunden. Veraltete Daten bleiben in der Ansicht markiert. JARVIS gibt sie nicht als aktuelle Sprachauskunft aus.
+- B1 speichert das Profil und den letzten nutzbaren Stand pro Quelle in der verschlüsselten Projektdatenbank der regulären Installation. Beim Neustart übernimmt der Dienst die Fälligkeiten. Bei Fehlern wächst die Wartezeit von einer Minute bis höchstens zum normalen Intervall oder sechs Stunden. Bei einem Ausfall des Routendiensts wartet B1 mindestens eine Stunde. Bei voller Auslastung des lokalen Recherchedienstes werden automatische Anfragen nach einer Minute erneut versucht. Veraltete Daten bleiben in der Ansicht markiert. JARVIS gibt sie nicht als aktuelle Sprachauskunft aus.
 - **Abrufe stoppen und Daten leeren** verwirft wartende Abrufe, stoppt weitere Übermittlungen, entfernt den Anbieterstand und setzt GPS-Freigabe und Hinweise zurück. Das private Profil bleibt erhalten. Bereits übermittelte Anfragen lassen sich nicht zurückholen.
 - Eine tatsächliche Änderung der Projektrechte oder der globale Notstopp widerruft auch die Standortabrufe. Eine erneute Freigabe erfordert die Bearbeitung und Bestätigung des Profils. **Standort löschen** entfernt das Profil mitsamt den abgerufenen Daten. Bereits erstellte allgemeine Projekthinweise und frühere Sicherungen haben ihren eigenen Lebenszyklus.
 
