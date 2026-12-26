@@ -96,9 +96,14 @@ def movement(row, op, args):
     return bins, detail + f" · Gesamtbestand von {old} auf {total} {row['unit']}"
 
 
+from . import catalog, planning
+
+
 def erase_project(db, p):
-    for table in ("inventory_grants", "inventory_events"):
+    for table in ("inventory_grants", "inventory_events", "inventory_plans", "inventory_usage", "inventory_catalog", "inventory_public"):
         db.execute(f"DELETE FROM {table} WHERE item IN (SELECT id FROM inventory_items WHERE project=?)", (p,))
+    db.execute("DELETE FROM inventory_public WHERE project=?", (p,))
+    db.execute("DELETE FROM inventory_plans WHERE project=?", (p,))
     db.execute("DELETE FROM inventory_grants WHERE project=?", (p,))
     db.execute("DELETE FROM inventory_links WHERE project=?", (p,))
     # Foreign links to a removed AUTOINCREMENT id stay unavailable until deliberately reassigned.
@@ -114,7 +119,7 @@ def wipe_scope(db, p):
 class Inventory:
     def __init__(self, desk):
         self.d, self.db = desk, desk.db
-        self.db.executescript(SCHEMA)
+        self.db.executescript(SCHEMA + catalog.SCHEMA + planning.SCHEMA)
 
     def level(self, p):
         if self.d.front.remote or self.d.initiative.private(p):
@@ -130,9 +135,10 @@ class Inventory:
     def links(self, p):
         return dict(self.db.execute("SELECT node,item FROM inventory_links WHERE project=?", (p,)))
 
-    def items(self, p, ident=None, *, archived=False):
+    def items(self, p, ident=None, *, archived=False, docs=None):
         self.ensure(p, 1)
-        query = """SELECT i.*,g.mode FROM inventory_items i LEFT JOIN inventory_grants g
+        query = """SELECT i.*,g.mode,c.data,length(c.photo)>0 AS has_photo FROM inventory_items i
+                   LEFT JOIN inventory_catalog c ON c.item=i.id LEFT JOIN inventory_grants g
                    ON i.id=g.item AND g.project=? WHERE (i.project=? OR g.mode IS NOT NULL)"""
         args = [p, p]
         if ident is not None:
@@ -142,6 +148,7 @@ class Inventory:
             query += " AND i.archived=0"
         level = self.level(p)
         levels = {p: level}
+        projects = {}
         for record in self.db.execute(query + " ORDER BY i.name COLLATE NOCASE,i.id", args):
             row = dict(record)
             owner = row.pop("project")
@@ -156,10 +163,12 @@ class Inventory:
             row["bins"] = json.loads(row["bins"])
             row["stock"] = stock(row)
             row["missing"] = max(0, row["minimum"] - row["stock"])
+            catalog.decorate(row,row.pop("data"),docs or {},row.pop("has_photo"))
+            planning.project(self,p,owner,row,projects)
             yield row
 
-    def get(self, p, ident, archived=False):
-        row = next(self.items(p, integer(ident, 1), archived=archived), None)
+    def get(self, p, ident, archived=False, *, docs=None):
+        row = next(self.items(p, integer(ident, 1), archived=archived, docs=docs), None)
         if not row:
             raise Problem("Artikel nicht verfügbar. Freigabe und Datenstand prüfen.")
         return row
@@ -174,20 +183,26 @@ class Inventory:
         for node, ident in links.items():
             if node in rows:
                 item = available.get(ident)
-                result[node] = dict(rows[node], central=True, stock=item["stock"] if item else None)
+                result[node] = dict(rows[node], central=True, stock=item["planned"] if item else None)
         return result
 
     def view(self, p):
         level = self.level(p)
         if not level:
             return dict(level=0)
-        items = list(self.items(p, archived=True))
+        docs = {v["id"]:v for v in catalog.documents(self,p)}
+        items = list(self.items(p, archived=True,docs=docs))
         grants = {}
         for ident, dest, mode in self.db.execute("""SELECT g.item,g.project,g.mode FROM inventory_grants g
               JOIN inventory_items i ON i.id=g.item WHERE i.project=?""", (p,)):
             grants.setdefault(ident, {})[dest] = mode
+        public = {}
+        for ident,dest in self.db.execute("""SELECT a.item,a.project FROM inventory_public a
+                JOIN inventory_items i ON a.item=i.id WHERE i.project=?""",(p,)):
+            public.setdefault(ident,[]).append(dest)
         for row in items:
             row["grants"] = grants.get(row["id"], {})
+            row["publicGrants"] = public.get(row["id"],[])
         nodes, rev = [], 0
         if self.d.partner.enabled and self.d.policy.limit(p, "partner") >= 2 and level >= 2:
             rev, rows = twin.read(self.db, p)
@@ -195,16 +210,22 @@ class Inventory:
             active = {r["id"] for r in items if not r["archived"]}
             nodes = [dict(name=k, stock=v["stock"], need=v["need"], linked=k in links,
                           item=links[k] if links.get(k) in active else 0) for k, v in rows.items()]
-        return dict(level=level, items=items, nodes=nodes, model=rev, units=UNITS)
+        vision = catalog.vision_access(self,p)
+        issues = [r["code"] for r in items if r["own"] and (
+            r["reserved"]>r["stock"] or not self.db.execute("""SELECT 1 FROM inventory_events
+            WHERE item=? AND rev=? AND stock=?""",(r["id"],r["rev"],r["stock"])).fetchone())]
+        return dict(level=level, items=items, nodes=nodes, model=rev, units=UNITS,
+                    shopping=planning.shopping(items), documents=list(docs.values()),
+                    vision=vision, camera=vision and self.d.ops.vision.state(p)["camera"], issues=issues)
 
     def check_code(self, p, value, skip=None):
         if any(r["code"] == value and r["id"] != skip for r in self.items(p, archived=True)):
             raise Problem("Dieser Code ist bereits vergeben. Bestehenden Artikel öffnen oder verknüpfen.")
 
-    def prepare(self, p, op, a, *, voice=False):
+    def prepare(self, p, op, a, *, voice=False, photo=None):
         """Return a canonical proposal. Rebuild under the same gates immediately before applying it."""
         self.ensure(p, 4 if voice else 2)
-        if not isinstance(a, dict) or voice and op not in ("in", "out", "move"):
+        if not isinstance(a, dict) or voice and op not in ("in", "out", "move", "reserve", "shop"):
             raise ValueError()
         model = None
         if op in ("import", "link", "unlink"):
@@ -247,19 +268,39 @@ class Inventory:
         row = self.get(p, a["id"], op == "restore")
         if row["rev"] != integer(a["rev"], 1):
             raise Problem("Der Bestand hat sich geändert. Bitte erneut prüfen.")
-        if not row["own"] and op not in (*MOVES, "link"):
+        if not row["own"] and op not in (*MOVES, "link", "reserve", "shop"):
             raise ValueError()
         title = row["name"] + " · " + row["code"] + " · "
         if op == "link":
             fields(a, ("id", "rev", "model", "node"))
             if row["unit"] != "Stück" or row["id"] in links.values():
                 raise Problem("Bitte einen noch freien Artikel in Stück wählen.")
-            return model, title + f"mit {node} verknüpfen · {stock(row)} Stück · Projektmenge wird nicht addiert."
+            return model, title + f"mit {node} verknüpfen · {stock(row)} Stück · Bedarf fließt in die gemeinsame Planung ein. Projektmenge wird nicht addiert."
         if row["level"] < (4 if voice else 2):
             raise Problem("Für diesen Artikel fehlt die Buchungsfreigabe.")
+        if op in ("reserve","shop"):
+            fields(a, ("id","rev","amount"))
+            amount = integer(a["amount"], 1 if voice else 0, 1 if row["kind"]=="asset" else LIMIT)
+            if op=="reserve" and amount > row["available"]:
+                raise Problem("Zu wenig frei verfügbar. Reservierungen anderer Projekte bleiben geschützt.")
+            what = "Reservierung" if op=="reserve" else "Manueller Einkaufsbedarf"
+            old = row["mine"] if op=="reserve" else row["manual"]
+            owner, = self.db.execute("SELECT project FROM inventory_items WHERE id=?", (row["id"],)).fetchone()
+            return (amount, self.d.policy.view(owner)["epoch"]), title+f"{what} von {old} auf {amount} {row['unit']}"
+        if op=="catalog":
+            value, detail = catalog.prepare(self,p,row,a)
+            if (json.loads(value)["publicTerm"]!=row.get("publicTerm","") and
+                    self.db.execute("SELECT 1 FROM inventory_public WHERE item=?", (row["id"],)).fetchone()):
+                detail += " · Suchbegriff geändert. Bisherige Freigaben zur Preissuche entfallen."
+            return value, title+detail
+        if op=="picture":
+            value, detail = catalog.picture(self,p,a,photo)
+            return value, title+detail
         if op in MOVES:
             bins, detail = movement(row, op, a)
             owner, = self.db.execute("SELECT project FROM inventory_items WHERE id=?", (row["id"],)).fetchone()
+            if (op=="out" and a["amount"]>row["available"]) or (op=="count" and sum(bins.values())<row["reserved"]):
+                raise Problem("Bitte zuerst die betroffenen Reservierungen freigeben.")
             return (bins, self.d.policy.view(owner)["epoch"]), title + detail
         if op == "edit":
             fields(a, ("id", "rev", "name", "minimum", "code"))
@@ -271,7 +312,7 @@ class Inventory:
                     self.check_code(dest, value, row["id"])
             return (name, value, minimum), title + f"ändern auf {name} · {value} · Minimum {minimum}"
         if op == "grant":
-            fields(a, ("id", "rev", "project", "mode"))
+            fields(a, ("id", "rev", "project", "mode", "price"))
             dest, mode = memory.project(a["project"]), a["mode"]
             if dest == p or mode not in ("read", "book", "revoke"):
                 raise ValueError()
@@ -279,7 +320,17 @@ class Inventory:
                 self.ensure(dest, 1)
                 self.check_code(dest, row["code"], row["id"])
             scope = {"read": "nur lesen", "book": "lesen und buchen", "revoke": "Zugriff entziehen"}[mode]
-            return (dest, mode), title + f"Projekt {dest} · {scope} · inklusive Lagerorte, ohne Journal"
+            effect = ("Offene Reservierungen und manuelle Einkaufswünsche des Ziels werden freigegeben."
+                      if mode!="book" else "Zugriff auf Reservierung und Buchung.")
+            term = ""
+            if type(a.get("price",False)) is not bool:
+                raise ValueError()
+            if a.get("price"):
+                term=row.get("publicTerm","")
+                if not term or mode=="revoke" or self.level(p)<3 or self.d.policy.limit(p,"research")<3:
+                    raise Problem("Öffentlichen Suchbegriff eintragen und Inventar, Gedächtnis und Recherche auf Stufe 3 prüfen.")
+                effect += " Öffentlichen Suchbegriff für bestätigte Abfragen teilen · "+term
+            return (dest, mode, term), title + f"Projekt {dest} · {scope} · inklusive Lagerorte und Gesamtbedarf, ohne Journal und private Artikeldaten. "+effect
         if op in ("archive", "restore"):
             fields(a, ("id", "rev"))
             if stock(row) or bool(row["archived"]) != (op == "restore"):
@@ -287,7 +338,7 @@ class Inventory:
             return int(op == "archive"), title + ("archivieren und Freigaben entfernen" if op == "archive" else "wiederherstellen")
         raise ValueError()
 
-    def request(self, p, s, data):
+    def request(self, p, s, data, *, photo=None):
         op, a = data["verb"], data.get("value", {})
         if op == "view" and not self.level(p):
             return dict(level=0)
@@ -301,11 +352,26 @@ class Inventory:
             before = integer(a.get("before", row["rev"] + 1), 1)
             return dict(rows=[dict(r) for r in self.db.execute("""SELECT rev,stamp,detail,source,stock
                 FROM inventory_events WHERE item=? AND rev<? ORDER BY rev DESC LIMIT 50""", (row["id"], before))])
-        value = self.prepare(p, op, a)
+        if op in ("readPicture","document"):
+            docs = {v["id"]:v for v in catalog.documents(self,p)} if op=="document" else {}
+            row = self.get(p,a["id"],docs=docs)
+            if not row["own"]:
+                raise ValueError()
+            if op=="readPicture" and row["photo"] and catalog.vision_access(self,p):
+                return dict(image=self.db.execute("SELECT photo FROM inventory_catalog WHERE item=?", (row["id"],)).fetchone()[0])
+            if op=="document" and any(v["id"]==integer(a["document"],1) for v in row["documents"]):
+                from ..speakers.dialog import safe
+                lines = [safe(r[0],320) for r in self.db.execute(
+                    "SELECT body FROM parts WHERE doc=? ORDER BY id LIMIT 4", (a["document"],))]
+                return dict(excerpt=" ".join(lines) or "Kein freigegebener Auszug.")
+            raise ValueError()
+        if op=="removePicture":
+            op,photo = "picture",""
+        value = self.prepare(p, op, a, photo=photo)
         token = secrets.token_hex(20)
         payload = (op, json.loads(dump(a)), self.d.policy.view(p)["epoch"], value)
         s["deskPending"] = (p, token, time.monotonic() + 90, "inventory", payload, self.d.revision.get(p, 0))
-        return dict(token=token, preview=p + " · Inventar\n" + value[1], sensitive=True)
+        return dict(token=token, preview=p + " · Inventar\n" + value[1], sensitive=True, image=photo or "")
 
     def commit(self, p, s, payload, data):
         self.ensure(p, 2, s)
@@ -318,7 +384,7 @@ class Inventory:
     def post(self, p, op, a, proof, *, voice=False):
         with self.db:
             self.db.execute("BEGIN IMMEDIATE")
-            value, detail = self.prepare(p, op, a, voice=voice)
+            value, detail = self.prepare(p, op, a, voice=voice, photo=proof[0] if op=="picture" else None)
             if proof != (value, detail):
                 raise Problem("Datenstand geändert. Bitte neu beginnen.")
             if op in ("create", "import"):
@@ -329,19 +395,36 @@ class Inventory:
                 model, ident = value, a.get("id")
             else:
                 model, ident = None, a["id"]
-                if op in MOVES:
-                    bins, _ = value
-                    self.db.execute("UPDATE inventory_items SET bins=? WHERE id=?", (dump(bins), ident))
+                if op in MOVES or op in ("reserve","shop"):
+                    planning.write(self.db,p,ident,op,a["amount"],a["rev"]+1)
+                    if op in MOVES:
+                        bins, _ = value
+                        self.db.execute("UPDATE inventory_items SET bins=? WHERE id=?", (dump(bins), ident))
+                elif op in ("catalog","picture"):
+                    field = "data" if op=="catalog" else "photo"
+                    self.db.execute(f"""INSERT INTO inventory_catalog(item,{field}) VALUES(?,?)
+                        ON CONFLICT(item) DO UPDATE SET {field}=excluded.{field}""",(ident,value))
+                    if op=="catalog":
+                        self.db.execute("DELETE FROM inventory_public WHERE item=? AND term<>?",
+                                        (ident,json.loads(value)["publicTerm"]))
+                        detail = "Artikeldaten aktualisiert"
                 elif op == "edit":
                     self.db.execute("UPDATE inventory_items SET name=?,code=?,minimum=? WHERE id=?", (*value, ident))
                 elif op == "grant":
-                    dest, mode = value
+                    dest, mode, term = value
+                    self.db.execute("DELETE FROM inventory_public WHERE item=? AND project=?", (ident,dest))
+                    if term:
+                        self.db.execute("INSERT INTO inventory_public VALUES(?,?,?)",(ident,dest,term))
                     self.db.execute("DELETE FROM inventory_grants WHERE item=? AND project=?", (ident, dest))
+                    if mode != "book":
+                        self.db.execute("DELETE FROM inventory_plans WHERE item=? AND project=?", (ident,dest))
                     if mode != "revoke":
                         self.db.execute("INSERT INTO inventory_grants VALUES(?,?,?)", (ident, dest, mode))
                 else:
                     self.db.execute("UPDATE inventory_items SET archived=? WHERE id=?", (value, ident))
                     self.db.execute("DELETE FROM inventory_grants WHERE item=?", (ident,))
+                    self.db.execute("DELETE FROM inventory_plans WHERE item=?", (ident,))
+                    self.db.execute("DELETE FROM inventory_public WHERE item=?", (ident,))
                 self.db.execute("UPDATE inventory_items SET rev=rev+1 WHERE id=?", (ident,))
             if model:
                 node = model[1]

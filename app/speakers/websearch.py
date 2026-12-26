@@ -21,7 +21,7 @@ END = re.compile(
 PRIVATE = re.compile(
     r"(?i)\b(?:mein(?:e[nrms]?)?|unser(?:e[nrms]?)?|passwort|kennwort|zugangsdaten|"
     r"anmeldecode|privat\w*|kalender\w*|termine?|aufgaben?|projekt\w*|notizen?|"
-    r"inventar\w*|lagerbestand|lagerort\w*|mindestbestand|bestandsbuchung|datei\w*|adresse|telefonnummer|konto\w*|intern(?:e[nrms]?)?|intranet|b1[- ]home|"
+    r"inventar\w*|lagerbestand|lagerort\w*|mindestbestand|bestandsbuchung|einkaufsliste\w*|reservierung\w*|materialbedarf|seriennummer\w*|datei\w*|adresse|telefonnummer|konto\w*|intern(?:e[nrms]?)?|intranet|b1[- ]home|"
     r"schlüssel|token|pin|iban|e[- ]?mail)\b")
 CONTROL = re.compile(
     r"(?i)\b(?:schalte|starte|öffne|lösche|bestätige|überweise|sende|entsperre|"

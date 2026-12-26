@@ -1,7 +1,7 @@
 """Check and explain the permissions of a verified speaker without asking an LLM."""
 import re
 from .dialog import READ
-from .profiles import RIGHTS, normal
+from .profiles import RIGHTS, REQUIRES, normal
 
 ACCESS = re.compile(
     r"(?:(?:warum|wieso|weshalb) )?(?:(?:hast|kannst|darfst|bist|kommst|verfügst|greifst) du|"
@@ -58,6 +58,23 @@ def level(ctx, *tools):
     return min(desk.policy.limit(ctx.project, t, ctx.cap) for t in ("speakers", *tools))
 
 
+def permitted(ctx, right):
+    """Single decision for personal rights and their declared project dependencies."""
+    if (right not in RIGHTS or right not in ctx.rights or ctx.cap < RIGHTS[right]
+            or right in REQUIRES and REQUIRES[right] not in ctx.rights):
+        return False
+    if right in LOCAL and level(ctx,*LOCAL[right][1:]) < RIGHTS[right]:
+        return False
+    return True
+
+
+def enforce(ctx):
+    """Check current project ceilings as well as the verified identity at each access."""
+    right = authorize(ctx)
+    if right and not permitted(ctx,right):
+        raise ValueError()
+
+
 def authorize(ctx):
     """Apply the same personal gate at dispatch and on subsequent access checks."""
     intent = ctx.intent
@@ -73,6 +90,7 @@ def authorize(ctx):
         raise ValueError()
     if intent.name == "web" and intent.level == 4 and "autoWeb" not in ctx.rights:
         raise ValueError()
+    return right
 
 
 def reason(ctx, auto=False):
@@ -113,7 +131,7 @@ def local(ctx):
     """Report granted functions without accessing any personal records."""
     labels = []
     for right, (name, *tools) in LOCAL.items():
-        if right not in ctx.rights or level(ctx, *tools) < RIGHTS[right]:
+        if not permitted(ctx,right):
             continue
         if ctx.source.startswith("term/") and right != "world" and not (ctx.workspace and right in READ | {"inventory", "booking"}):
             continue
@@ -164,4 +182,8 @@ def audit(hub, project, person):
                 entries.append("automatisch" if not reason(ctx, True) else "Automatik unter Stufe 4")
     if "semantic" in person.rights:
         entries.append("KI-Auswahl" if level(ctx, "plan") >= 3 else "KI-Auswahl durch Planung gesperrt")
-    return ["Freigaben nach Stufenprüfung · " + ", ".join(entries)] if entries else []
+    locked = [meta[0] for right, meta in LOCAL.items() if right in person.rights and not permitted(ctx,right)]
+    hints = ["Freigaben nach Stufenprüfung · " + ", ".join(entries)] if entries else []
+    if locked:
+        hints.append("Durch Projekt oder Stufe gesperrt · " + ", ".join(locked))
+    return hints

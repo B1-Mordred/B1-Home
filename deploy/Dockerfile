@@ -2,7 +2,7 @@
 FROM python:3.12-slim-bookworm@sha256:632b142d1919e68b62ff253ce73cec78dc0ea7ae7809f096f50e36311ac3d0b2 AS web
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 WORKDIR /srv
-RUN python -m pip install --no-cache-dir --only-binary=:all: aiohttp==3.14.5 pillow==13.0.0 numpy==1.26.4 sqlcipher3==0.7.0 XlsxWriter==3.2.9 python-dateutil==2.9.0.post0 tzdata==2025.2 defusedxml==0.7.1
+RUN python -m pip install --no-cache-dir --only-binary=:all: aiohttp==3.14.5 pillow==13.0.0 zxing-cpp==2.3.0 numpy==1.26.4 sqlcipher3==0.7.0 XlsxWriter==3.2.9 python-dateutil==2.9.0.post0 tzdata==2025.2 defusedxml==0.7.1
 COPY app ./app
 COPY tests ./tests
 COPY bootstrap ./bootstrap

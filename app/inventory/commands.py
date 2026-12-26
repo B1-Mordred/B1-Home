@@ -3,9 +3,9 @@ import re
 import secrets
 import time
 
-from . import Problem, key, place
+from . import Problem, key, place, prices, planning, catalog
 from ..delegation.spec import clean
-from ..speakers import capabilities, profiles
+from ..speakers import capabilities, profiles, routing
 
 NUMBERS = {name: n for n, name in enumerate(
     "null eins zwei drei vier fünf sechs sieben acht neun zehn elf zwölf dreizehn vierzehn fünfzehn sechzehn "
@@ -18,6 +18,33 @@ CONFIRM = "ich bestätige die buchung"
 def parse(text):
     """Recognize private inventory questions before public search, including invalid requests."""
     simple = PREFIX.sub("", key(text))
+    if simple.startswith(prices.CONFIRM):
+        return "inventory","sendPrice",simple
+    if simple in {"preissuche abbrechen","preisabfrage abbrechen"}:
+        return "inventory","cancelPrice",""
+    if simple in {"einkaufsliste","was steht auf der einkaufsliste","was müssen wir nachkaufen",
+                  "zeige die einkaufsliste","was müssen wir einkaufen","was muss ich einkaufen"}:
+        return "inventory","shopping",""
+    if simple in {"was muss gewartet werden","wie lange reicht der vorrat","inventarprognose","was wird knapp"}:
+        return "inventory","forecast",""
+    if simple in {"setze die fehlenden teile auf die einkaufsliste","was fehlt für den bau","was brauche ich noch für mein projekt"}:
+        return "inventory","shopping",""
+    if simple in {"materialbedarf","was fehlt für das projekt","was fehlt für mein projekt","habe ich alles"}:
+        return "inventory","plan",""
+    if m:=re.fullmatch(r"(?:habe ich|haben wir) alles für (?:den bau )?(?:meiner |meines |meine |mein |die |das |den )?(.+)", simple):
+        return "inventory","plan",m[1]
+    if m:=re.fullmatch(r"reich(?:en|t) (?:unsere? |meine? |die |das |der )?(.+?) für (?:die |das |den |mein |meine )?(.+)", simple):
+        return "inventory","enough",(m[1],m[2])
+    if simple in {"und wo liegen die","wo liegen die","und wo ist das","wo liegt das","wie viele davon",
+                  "wie viele davon habe ich noch","wie viel davon","wo finde ich die","und wie viele sind frei",
+                  "wie viele sind reserviert","wie lange reicht das"}:
+        return "inventory","again",""
+    if (re.match(r"^(?:(?:ich habe|wir haben) .+ (?:verbraucht|entnommen)|reserviere? .+|"
+                 r"setze? .+ auf die einkaufsliste)$",simple)):
+        return "booking","prepare",text
+    if re.match(r"^(?:wie viele? |haben wir noch |habe ich noch )(?:offene )?"
+                r"(?:zeit|uhr|termine?|aufgaben?|stunden?|minuten?|tage?|mails?|nachrichten|geld|kalorien)\b",simple):
+        return None
     if simple.startswith(CONFIRM) or simple in {"buchung abbrechen", "inventarbuchung abbrechen"}:
         return "booking", "confirm" if simple.startswith(CONFIRM) else "cancel", simple
     if re.match(r"^(?:inventar )?(?:buche? |lagere? |entnimm |verbrauche |verschiebe? .+ von .+ nach )", simple):
@@ -31,6 +58,7 @@ def parse(text):
     if match := re.fullmatch(r"(?:inventar (?:in|im)|was lagert (?:in|im)|was ist im inventar (?:in|im)) (.+)", simple):
         return "inventory", "place", match[1]
     for pattern in (
+        r"(?:haben wir|habe ich) noch (.+?)(?: auf lager| im lager| im inventar| vorrätig| übrig)?",
         r"(?:suche? |finde )?(?:im )?(?:inventar|lagerbestand|bestand)(?: von| für| nach)? (.+)",
         r"wie (?:viele?|viel) (.+?) (?:habe ich|haben wir|sind|ist)(?: noch)?(?: auf lager| im lager| im inventar| vorrätig| übrig| vorhanden)?",
         r"(?:habe ich|haben wir) (?:noch )?(.+?) (?:auf lager|im lager|im inventar|vorrätig|übrig)",
@@ -41,7 +69,7 @@ def parse(text):
     ):
         if match := re.fullmatch(pattern, simple):
             return "inventory", "lookup", match[1]
-    if re.search(r"\b(?:inventar\w*|lagerbestand|mindestbestand|bestandsbuchung)\b", simple):
+    if re.search(r"\b(?:inventar\w*|lagerbestand|mindestbestand|bestandsbuchung|einkaufsliste\w*|materialbedarf|preissuche)\b",simple):
         return "inventory", "help", ""
     return None
 
@@ -50,7 +78,7 @@ def find(items, query):
     def norm(text):
         return re.sub(r"(?<=[a-z]) +(?=\d)", "", key(text))
     needle = norm(query)
-    matches = [r for r in items if needle in (norm(r["code"]), norm(r["name"]))]
+    matches = [r for r in items if needle and needle in map(norm,(r["code"],r["name"],*r.get("aliases",())))]
     if not matches:
         raise Problem("Kein passender Eintrag. Bitte genauen Artikelnamen oder Code nennen.")
     if len(matches) != 1:
@@ -58,7 +86,90 @@ def find(items, query):
     return matches[0]
 
 
-def answer(inv, p, op, query):
+def reference(inv,p,ref):
+    if not ref or ref[0]!="item":
+        raise Problem("Bitte zuerst einen eindeutigen Artikel nennen.")
+    return inv.get(p,ref[1])
+
+
+def project_check(inv,p,name):
+    if not inv.d.partner.enabled or inv.d.policy.limit(p,"partner")<1:
+        raise Problem("Für die Materialplanung bitte die Projektwerkstatt freigeben.")
+    if name and key(name) not in (key(p),"projekt","aktuelle projekt","aktuelles projekt"):
+        raise Problem("Bitte zuerst das gewünschte Projekt im Arbeitsbereich auswählen.")
+
+
+def read(inv,p,op,query,ref=None):
+    inv.ensure(p,1)
+    if op in ("document","properties"):
+        row = reference(inv,p,ref)
+        if op=="properties":
+            data = row.get("properties",{})
+            return (". ".join(f"{k} · {v}" for k,v in data.items()) or "Keine freigegebenen Eigenschaften."),ref
+        inv.d.policy.require(p,"files",1)
+        docs = {v["id"]:v for v in catalog.documents(inv,p)}
+        attached = inv.get(p,row["id"],docs=docs).get("documents",[])
+        if len(attached)!=1:
+            raise Problem("Bitte ein eindeutiges, freigegebenes Datenblatt beim Artikel auswählen.")
+        from ..speakers.dialog import safe
+        part=inv.db.execute("SELECT body FROM parts WHERE doc=? ORDER BY id LIMIT 1",(attached[0]["id"],)).fetchone()
+        return ("Datenblatt · "+safe(part[0],260) if part else "Kein freigegebener Auszug."),ref
+    if op=="again":
+        if ref and ref[0] in ("shopping","plan","forecast"):
+            op,query=ref[0],""
+        else:
+            row=reference(inv,p,ref)
+            return describe(row),ref
+    if op in ("lookup","enough"):
+        if op=="enough":
+            query,project=query
+            project_check(inv,p,project)
+        clean(query,120)
+        row=find(inv.items(p),query)
+        msg=describe(row)
+        if op=="enough":
+            if not row["need"]:
+                msg="Kein verknüpfter Bedarf für diesen Artikel im aktiven Projekt. "+msg
+            elif row["planned"]<row["need"]:
+                msg=f"Es fehlen {row['need']-row['planned']} {row['unit']} für dieses Projekt. "+msg
+            else:
+                msg=f"Ja, für den Bedarf von {row['need']} {row['unit']} reicht der Vorrat. "+msg
+        return msg, ("item",row["id"])
+    if op=="plan":
+        project_check(inv,p,query)
+        model=planning.models(inv,{},p)
+        links=inv.links(p)
+        rows={r["id"]:r for r in inv.items(p)}
+        parts=[(name,node["need"],rows.get(links.get(name))) for name,node in model.items() if node["need"]]
+        if not parts:
+            raise Problem("Für das aktive Projekt ist noch kein Materialbedarf erfasst.")
+        absent=sum(r is None for _,_,r in parts)
+        gaps=[f"{n-r['planned']} Stück {r['name']}" for _,n,r in parts if r and n>r["planned"]]
+        held=[f"{r['reserved']-r['mine']} Stück {r['name']}" for _,_,r in parts if r and r["reserved"]>r["mine"]]
+        result = ("Es fehlen "+", ".join(gaps[:3]) + (f" und {len(gaps)-3} weitere Positionen." if len(gaps)>3 else ".")
+                  if gaps else "Der zugeordnete Bedarf ist gedeckt." if not absent else "")
+        if absent:
+            result+=f" {absent} Positionen ohne prüfbaren Inventarbestand."
+        if held:
+            result+=" Für andere Projekte reserviert sind "+", ".join(held[:2])+"."
+        if gaps:
+            result+=" Die Fehlmengen stehen auf der Einkaufsliste."
+        return result.strip(),("plan",)
+    if op=="shopping":
+        items=planning.shopping(inv.items(p))
+        summary=", ".join(f"{r['amount']} {r['unit']} {r['name']}" for r in items[:4])
+        return (f"Einkaufsliste mit {len(items)} Positionen. "+summary+"." if items else "Die Einkaufsliste ist leer."),("shopping",)
+    if op=="forecast":
+        notes=[r["name"]+" · "+note for r in inv.items(p) for note in r["advice"]]
+        return " ".join(notes[:3]) or "Keine fällige Wartung oder absehbare Knappheit mit ausreichenden Verbrauchsdaten.",("forecast",)
+    return overview(inv,p,op,query),None
+
+
+def answer(inv,p,op,query):
+    return read(inv,p,op,query)[0]
+
+
+def overview(inv, p, op, query):
     inv.ensure(p, 1)
     if op in ("prepare", "confirm", "cancel"):
         return "Buchungen bitte im Inventar oder mit freigegebener Stimmprüfung bestätigen."
@@ -79,24 +190,31 @@ def answer(inv, p, op, query):
         if not found:
             return "Für diesen Lagerort ist kein Bestand erfasst."
         return "Hier lagern " + ", ".join(found[:3]) + (f" und {len(found)-3} weitere Positionen." if len(found)>3 else ".")
-    if op != "lookup":
-        raise ValueError()
-    clean(query, 120)
-    item = find(rows, query)
+    raise ValueError()
+
+
+def describe(item):
     locations = [f"{k} · {v}" for k, v in item["bins"].items()]
     result = f"{item['name']} · {item['stock']} {item['unit']}."
     if locations:
         result += " Lagerorte " + ", ".join(locations[:3]) + (" und weitere." if len(locations)>3 else ".")
     if item["missing"]:
         result += f" Fehlmenge bis zum Mindestbestand · {item['missing']} {item['unit']}."
+    if item["reserved"] or item["demand"]:
+        result += (f" Reserviert {item['reserved']}, davon hier {item['mine']}. "
+                   f"Für dieses Projekt verfügbar {item['available']} {item['unit']}. Gesamtbedarf {item['demand']}.")
+    if item["advice"]:
+        result += " " + item["advice"][0]
     return result
 
 
-def booking(inv, p, text):
+def booking(inv, p, text, ref=None):
     # Parse the original number without normalizing punctuation, signs or decimal points away.
     s = re.sub(r"^(?:(?:hey )?jarvis,? )?(?:bitte )?(?:inventar[:,]? )?", "",
                " ".join(text.casefold().strip().rstrip(".!?").split()))
-    match = re.fullmatch(r"(buche?|lagere?|verschiebe?|entnimm|verbrauche) (\w+) (.+)", s)
+    s = re.sub(r"^(?:ich habe|wir haben) (.+) (?:verbraucht|entnommen)$", r"verbrauche \1",s)
+    s = re.sub(r"^setze? (.+) auf die einkaufsliste$",r"einkauf \1",s)
+    match = re.fullmatch(r"(buche?|lagere?|verschiebe?|entnimm|verbrauche|reserviere?|einkauf) (\w+) (.+)", s)
     if not match:
         raise Problem("Bitte eine ganze Menge, Artikel und Buchungsrichtung nennen.")
     verb, number, phrase = match.groups()
@@ -104,7 +222,10 @@ def booking(inv, p, text):
     if not qty or qty > 1000000:
         raise Problem("Bitte eine positive ganze Menge nennen.")
     target = ""
-    if verb.startswith(("lager", "verschieb")):
+    if verb.startswith(("reservier","einkauf")):
+        op = "reserve" if verb.startswith("reservier") else "shop"
+        name,src = phrase,""
+    elif verb.startswith(("lager", "verschieb")):
         m = re.fullmatch(r"(.+?) von (.+?) nach (.+?)(?: um)?", phrase)
         if not m:
             raise Problem("Bitte Ausgangsort und Zielort nennen.")
@@ -120,10 +241,13 @@ def booking(inv, p, text):
             raise Problem("Sag zum Beispiel „Buche vier M3-Schrauben aus“.")
         name, _, src = phrase.partition(" in " if op == "in" else " aus ")
     unit = re.match(r"^(stück|gramm|milliliter|millimeter|meter|rollen|packungen) (.+)", name)
-    item = find(inv.items(p), unit[2] if unit else name)
+    term = unit[2] if unit else name
+    item = reference(inv,p,ref) if term in {"davon","davon bitte"} else find(inv.items(p),term)
     if unit and {"stück":"Stück", "gramm":"g", "milliliter":"ml", "millimeter":"mm", "meter":"m",
                  "rollen":"Rollen", "packungen":"Packungen"}[unit[1]] != item["unit"]:
         raise Problem("Einheit stimmt nicht mit dem Artikel überein.")
+    if op in ("reserve","shop"):
+        return op, dict(id=item["id"], rev=item["rev"], amount=qty)
     if not src:
         if len(item["bins"]) != 1:
             raise Problem("Bitte den Lagerort ausdrücklich nennen.")
@@ -134,7 +258,7 @@ def booking(inv, p, text):
     return op, a
 
 
-def handle(ctx):
+async def handle(ctx):
     """The next fresh recording consumes the sole outstanding proposal, even on a mismatch."""
     hub, p = ctx.hub, ctx.project
     inv = hub.front.desk.inventory
@@ -142,26 +266,54 @@ def handle(ctx):
     if ctx.short or ctx.overlap:
         raise ValueError()
     ctx.check()
-    capabilities.authorize(ctx)
+    capabilities.enforce(ctx)
     if capabilities.level(ctx, "inventory", "memory") < intent.level:
         raise ValueError()
     try:
         if intent.name == "inventory":
-            return answer(inv, p, intent.arg, intent.value)
-        if intent.name != "booking" or ctx.previous or "inventory" not in ctx.rights:
+            ctx.report = None
+            ref = ctx.reference
+            if intent.arg=="document" and not capabilities.permitted(ctx,"files"):
+                raise Problem("Für das Datenblatt fehlt die persönliche Freigabe für Projektwissen.")
+            if intent.arg=="cancelPrice":
+                return "Keine Preissuche ausgeführt."
+            op = intent.arg
+            target = ref[3] if ref and ref[0]=="quote" else ref
+            if op in ("plan","enough") or (target and target[0]=="plan" and op in ("again","price","sendPrice")):
+                if "partner" not in ctx.rights or capabilities.level(ctx,"partner")<3:
+                    raise Problem("Für die Materialplanung fehlt die persönliche Werkstattfreigabe.")
+            if op in ("price","sendPrice"):
+                epoch = hub.sound.epoch
+                policy = inv.d.policy.view(p)["epoch"]
+                def check():
+                    ctx.check()
+                    if (not hub.dialog.allowed(ctx) or epoch!=hub.sound.epoch or hub.sound.muted()
+                            or policy!=inv.d.policy.view(p)["epoch"] or capabilities.level(ctx,"inventory","memory")<3):
+                        raise Problem("Für die Preisfreigabe ist ein gültiger persönlicher Gesprächskontext nötig.")
+                    if why:=capabilities.reason(ctx):
+                        raise Problem(why)
+                result, new, sources = await prices.estimate(inv,p,op,intent.value,ref,check)
+                if sources:
+                    ctx.report = dict(sources=sources)
+            else:
+                result, new = read(inv,p,op,intent.value,ref)
+            routing.remember(ctx,new)
+            return result
+        from_inventory = intent.arg=="prepare" and ctx.previous=="inventory" and ctx.reference
+        if intent.name != "booking" or (ctx.previous and not from_inventory) or "inventory" not in ctx.rights:
             raise ValueError()
         if intent.arg == "cancel":
             return "Keine Buchung vorgenommen."
         binding = (p, ctx.ident, ctx.channel, getattr(ctx, "sid", ""), getattr(ctx, "mic", ""),
                    ctx.serial, inv.d.policy.view(p)["epoch"])
         if intent.arg == "prepare":
-            op, args = booking(inv, p, intent.value)
+            op, args = booking(inv, p, intent.value,ctx.reference)
             proof = inv.prepare(p, op, args, voice=True)
             words = " ".join(secrets.SystemRandom().sample(profiles.ALPHABET, 3))
             message = proof[1] + ". Zur Freigabe sag „Ich bestätige die Buchung“ und danach " + words + "."
             if len(message) > 380:
                 return "Die Buchung ist für eine Sprachbestätigung zu lang. Bitte im Inventar prüfen."
-            hub.booking = (binding, time.monotonic() + 60, key(words), op, args, proof)
+            hub.dialog.bookings[hub.dialog.key(ctx)] = (binding, time.monotonic() + 60, key(words), op, args, proof)
             return message
         pending = ctx.booking
         ctx.booking = None
@@ -172,6 +324,9 @@ def handle(ctx):
         ctx.check()
         result = inv.post(p, op, args, proof, voice=True)
         ctx.stock_changed = True
+        if op in ("reserve","shop"):
+            return f"Gebucht. {result['name']} · {args['amount']} {result['unit']} " + (
+                "reserviert." if op=="reserve" else "als Einkaufsbedarf eingetragen.")
         return f"Gebucht. Neuer Bestand für {result['name']} · {result['stock']} {result['unit']}."
     except Problem as exc:
         return str(exc)

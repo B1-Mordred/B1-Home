@@ -166,7 +166,7 @@ def restore(name):
                     db.execute(f"UPDATE {name} SET enabled=0")
             if "partner_skills" in tables:
                 db.execute("UPDATE partner_skills SET status='Geprüft',epoch=-1 WHERE status='Aktiv'")
-            for table in ("partner_signals", "partner_links", "inventory_grants", "shared", "shelves", "docs"):
+            for table in ("partner_signals", "partner_links", "inventory_grants", "inventory_plans", "inventory_public", "shared", "shelves", "docs"):
                 if table in tables:
                     db.execute(f"DELETE FROM {table}")
             if "mandates" in tables:

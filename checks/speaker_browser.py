@@ -227,7 +227,7 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
                     await page.click("#voiceOpen")
                     self.assertEqual(await page.locator("#micGrants, [data-permission^=offline]").count(), 0)
                     await page.click("#voiceDiagnostics summary")
-                    await page.wait_for_selector("#voiceTests:has-text('6 von 6')")
+                    await page.wait_for_selector("#voiceTests:has-text('10 von 10')")
                     await page.click("#voiceClose")
                     self.assertIn("öffentliche Quellen",await say(4,"Welche Quellen kannst du nutzen?"))
                     self.assertIn("240 EUR",await say(5,"Suche im Web nach Teleskop"))

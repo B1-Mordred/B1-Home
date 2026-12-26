@@ -54,6 +54,38 @@ class Browser(baseline.Browser):
                 await page.click("#invMove")
                 await confirm("Gesamtbestand von 8 auf 4")
                 await page.wait_for_selector('#invBalance:has-text("4 Stück")')
+                await page.click("#invPlan summary")
+                await page.fill("#invHold","2")
+                await page.click("#invReserve")
+                await confirm("Reservierung von 0 auf 2")
+                await page.wait_for_selector('#invCommitments:has-text("reserviert 2")')
+                await page.click("#invCatalog summary")
+                await page.fill("#invAliases","Zylinderschrauben")
+                await page.fill("#invProps","Material = Edelstahl")
+                await page.fill("#invTerm","Schraube M3")
+                await page.click("#invUpdateCatalog")
+                await confirm("Edelstahl")
+                await page.wait_for_selector('#invBalance:has-text("4 Stück")')
+                await page.fill("#invSearch","Zylinderschrauben")
+                await page.wait_for_selector('#invList button:has-text("M3-Schrauben")')
+                await page.click("#invOverview summary")
+                await page.click('#invShopping button:has-text("1 Stück")')
+                await page.click("#invOverview summary")
+                from app import pixels
+                from test_jarvis90 import picture
+                import base64
+
+                async def decode(op,raw):
+                    self.assertEqual(op,"barcode")
+                    return pixels.barcode(json.loads(raw))
+
+                await page.click("#invScanner summary")
+                with patch("app.shelf.application",side_effect=decode):
+                    async with page.expect_file_chooser() as picker:
+                        await page.click("#invScanFile")
+                    await (await picker.value).set_files(dict(name="code.png",mimeType="image/png",
+                        buffer=base64.b64decode(picture("QRCode","B1:0123456789"))))
+                    await page.wait_for_selector('#invScanInfo:has-text("ausgewählt")')
                 await page.click("#invLog summary")
                 await page.wait_for_selector('#invEvents:has-text("Entnahme")')
                 await page.set_viewport_size({"width":390, "height":844})
@@ -63,6 +95,8 @@ class Browser(baseline.Browser):
                 self.assertTrue(await page.evaluate("()=>desk.scrollWidth<=desk.clientWidth+1"))
                 await page.click("#deskClose")
                 self.assertFalse(await page.text_content("#invTitle"))
+                self.assertFalse(await page.input_value("#invProps"))
+                self.assertFalse(await page.text_content("#invShopping"))
                 self.assertFalse(errors, errors)
             finally:
                 await browser.close()

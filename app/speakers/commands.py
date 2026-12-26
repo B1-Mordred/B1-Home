@@ -12,7 +12,7 @@ from ..cameras import speech
 from ..initiative import WHY
 from ..inventory import commands as stock
 from ..delegation import voice as work_voice
-from . import capabilities, dialog, preferences, recovery, rooms, semantic, websearch
+from . import capabilities, dialog, preferences, recovery, rooms, routing, semantic, websearch
 from .model import ShortSpeech
 from .profiles import normal
 
@@ -68,6 +68,8 @@ def parse(text, previous=""):
     clean = text.strip().rstrip(".?!")
     simple = re.sub(r"^bitte +", "", clean.casefold().replace(",", "").strip())
     phrase = normal(simple)
+    if count := dialog.count_query(text):
+        return Intent(count[0],3,count[0],count[1])
     if (local := stock.parse(text)) and not (
         local[1] == "lookup" and phrase.startswith(("wo ist mein", "wo liegt mein")) and rooms.parse(simple)
     ):
@@ -307,7 +309,7 @@ async def research_answer(hub, ctx, intent, auto):
     def check():
         ctx.check()
         if ctx.source.startswith("term/"):
-            capabilities.authorize(ctx)
+            capabilities.enforce(ctx)
             hub.front.desk.world.require(ctx.project, 4 if auto else 3, "speakers", "terminals", "research")
         if auto:
             policy.require(ctx.project, "rules", 4, ctx.cap)
@@ -367,7 +369,10 @@ async def free_answer(hub, ctx, text, question, history, style):
 async def dispatch(hub, ctx, text):
     stream = ctx.stream
     short = getattr(ctx, "short", False)
+    ctx.reference = routing.begin(ctx)
     intent = parse(text, ctx.previous)
+    if not short and not ctx.overlap:
+        intent = routing.follow(text,ctx.reference) or intent
     if getattr(ctx, "booking", None) and intent.name == "dialog" and normal(text) in {
             "ja", "nein", "abbrechen", "abbruch", "ok", "stopp", "mach das", "mach es"}:
         intent = Intent("booking", 4, "inventory", "cancel")
@@ -444,7 +449,7 @@ async def dispatch(hub, ctx, text):
     if getattr(ctx,"overlap",False) and intent.name not in ("dialog","info","pause"):
         raise ValueError("Überlappende Sprache ausschließlich im Gespräch")
     if intent.name in {"inventory", "booking"}:
-        return stock.handle(ctx)
+        return (await stock.handle(ctx))[:380].rstrip()
     if intent.name == "preference":
         return preferences.apply(ctx, intent.arg)
     if intent.name == "capabilities":

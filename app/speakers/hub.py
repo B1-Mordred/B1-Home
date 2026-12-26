@@ -16,7 +16,7 @@ from .. import authority, character, storage
 from ..common import fail
 from ..dialogue import NoFinalAnswer
 from ..cameras import speech
-from . import acoustics, capabilities, commands, diagnostics, dialog, inputs, profiles, rooms
+from . import acoustics, capabilities, commands, diagnostics, dialog, inputs, profiles, rooms, routing
 from .cues import Cues
 from .model import FOLLOW_FRAMES, PUBLIC_FRAMES, ShortSpeech, unit
 from .sound import Sound
@@ -57,6 +57,7 @@ class Access:
     cancelled: bool = False
     booking: object = None
     stock_changed: bool = False
+    reference: object = None
 
     def session_only(self):
         """Check later revocation without retaining voice evidence, intent or personal rights."""
@@ -76,7 +77,7 @@ class Access:
         desk = h.front.desk
         desk.policy.require(self.project, "speakers", level, self.cap)
         if self.intent:
-            capabilities.authorize(self)
+            capabilities.enforce(self)
             desk.policy.require(self.project, self.intent.tool, level, self.cap)
             if self.intent.name == "timer" and not desk.automation:
                 raise ValueError()
@@ -102,7 +103,6 @@ class Speakers:
         self.delivery = {}
         self.selection = acoustics.Selection()
         self.pending = {}
-        self.booking = None
         self.jobs = set()
         self.timers = set()
         self.wakes = {}
@@ -146,8 +146,6 @@ class Speakers:
             self.lock(sid=self.owner)
         if self.enrollment and self.enrollment["expires"] <= now:
             self.enrollment = None
-        if self.booking and self.booking[1] <= now:
-            self.booking = None
         self.pending = {k: v for k, v in self.pending.items() if v[3] > now}
         self.wakes = {k: v for k, v in self.wakes.items() if v[1] > now}
         self.last_words = {k: v for k, v in self.last_words.items() if now - v < 6}
@@ -163,7 +161,6 @@ class Speakers:
         if self.stations.config and self.owner == sid:
             self.owner = STATION
             self.pending.clear()
-            self.booking = None
             self.dialog.reset()
             for pair in list(self.wakes):
                 if pair[0] == sid:
@@ -203,7 +200,6 @@ class Speakers:
             return
         self.stations.stop(keep=shutdown)
         self.delivery.clear()
-        self.booking = None
         self.inputs.clear()
         self.play_times.clear()
         self.front.rooms.pairing.forget()
@@ -799,7 +795,6 @@ class Speakers:
         started=time.monotonic()
         outcome = "identity"
         voice_ok=False
-        ctx.booking, self.booking = self.booking, None
         prefix,self.prefix=self.prefix,None
         try:
             self.front.governor.voice()
@@ -838,10 +833,12 @@ class Speakers:
                 ctx.ident = person.ident
                 ctx.cap = person.level
                 ctx.rights = person.rights
+                # A fresh identity consumes only that speaker's pending turn on that input.
+                ctx.booking = self.dialog.bookings.pop(self.dialog.key(ctx), None)
             if follow:
                 self.dialog.resume(ctx, follow)
-            elif not person or any(t.speaker != ctx.ident for t in self.dialog.windows.values()):
-                self.dialog.windows.clear()
+            else:
+                self.dialog.windows.pop(ctx.channel, None)
             clip=raw
             if (person and follow and prefix and prefix[0]>time.monotonic() and
                     prefix[1:5]==(ctx.channel,ctx.ident,follow,sound_epoch) and
@@ -921,7 +918,8 @@ class Speakers:
                 ui["paused"] = True
             if ui is not None and ctx.route in {"deep", "fallback", "auto", "web", "follow"}:
                 ui["voiceRoute"] = ctx.route
-            if ui is not None and ctx.intent.name == "web" and ctx.report:
+            if ui is not None and ctx.report and (ctx.intent.name=="web" or
+                    ctx.intent.name=="inventory" and ctx.intent.arg=="sendPrice"):
                 ui["sources"] = ctx.report["sources"]
             if not ctx.short and not ctx.edit and ctx.intent.name in ("info", "dialog"):
                 with suppress(ValueError):
@@ -931,6 +929,8 @@ class Speakers:
                     if extra:
                         response = response[:320].rstrip() + extra
             # The same public response goes to the client and the permitted short history.
+            if ctx.intent.name != "inventory" and routing.readonly(ctx.intent) and response:
+                routing.remember(ctx, ("read",ctx.intent))
             self.dialog.finish(ctx, text, response)
             self.prepare_delivery(ctx, text, response)
             if ctx.intent.name not in ("dialog", "info", "clear", "web", "handoff", "pause", "capabilities", "preference"):
@@ -977,7 +977,9 @@ class Speakers:
             outcome = "failed"
             raise
         finally:
-            self.quality.add(ctx.project, started, "cancelled" if ctx.cancelled else outcome, ctx.route, follow)
+            final = "cancelled" if ctx.cancelled else outcome
+            self.quality.add(ctx.project, started, final, ctx.route, follow)
+            self.quality.tool(ctx.project,ctx.intent,final)
             if follow and self.dialog.token(ctx.channel) == follow:
                 self.dialog.windows.pop(ctx.channel, None)
             self.busy = False

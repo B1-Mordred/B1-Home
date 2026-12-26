@@ -13,7 +13,7 @@ from .world import model as world_model
 from .life import QUESTIONS as LIFE_QUESTIONS
 from .speakers.profiles import normal
 from .speakers.transcript import REPEAT
-from .speakers import capabilities, recovery, websearch
+from .speakers import capabilities, commands, dialog, recovery, routing, websearch
 from .cameras import hub
 from .speakers.hub import Speakers
 import time
@@ -299,18 +299,50 @@ class Front:
                  and req[SID] != "device" and not diagnostic and not self.remote and not session["private"] else None)
         try:
             question=normal(prompt).removeprefix("jarvis ")
-            if inventory := stock.parse(prompt):
-                if (diagnostic or not self.desk or req[SID]=="device" or data.get("source","typed")!="typed"
-                        or session["private"] or self.remote):
+            typed = (not diagnostic and self.desk and req[SID]!="device" and data.get("source","typed")=="typed"
+                     and not session["private"] and not self.remote)
+            p = session.get("project")
+            ref = routing.typed(session,self.desk.policy,p) if typed else None
+            follow = routing.follow(prompt,ref) if ref else None
+            inventory = stock.parse(prompt)
+            local = None if prompt.startswith("/") else dialog.query(question,"")
+            if follow and follow.name=="inventory":
+                inventory = ("inventory",follow.arg,follow.value)
+            if inventory or follow or (local and local[0] in dialog.READ and typed):
+                if not typed:
                     return fail(403,"Inventar nur im lokalen Arbeitsbereich oder mit Stimmprüfung.")
-                _, op, term = inventory
+                epoch = self.desk.policy.view(p)["epoch"]
+                new,sources = None,[]
                 try:
-                    result = stock.answer(self.desk.inventory, session["project"], op, term)
+                    if inventory:
+                        _,op,term = inventory
+                        inv = self.desk.inventory
+                        inv.ensure(p,1,session)
+                        if op in ("price","sendPrice"):
+                            def check():
+                                if (self.sessions.get(req[SID]) is not session or not self.session_valid(session)
+                                        or req.transport is None or req.transport.is_closing() or self.remote
+                                        or self.desk.policy.view(p)["epoch"]!=epoch):
+                                    raise StockProblem("Preisfreigabe abgelaufen.")
+                                inv.ensure(p,2,session)
+                                if not self.research_enabled or self.desk.policy.limit(p,"research")<3:
+                                    raise StockProblem("Die Preissuche benötigt die Websuche und Recherche ab Stufe 3.")
+                            result,new,sources = await stock.prices.estimate(inv,p,op,term,ref,check)
+                        elif op=="cancelPrice":
+                            result = "Keine Preissuche ausgeführt."
+                        else:
+                            result,new = stock.read(inv,p,op,term,ref)
+                    else:
+                        intent = follow or commands.Intent(local[0],3,local[0],local[1])
+                        result = dialog.local_read(self.desk,p,intent)
+                        new = ("read",intent)
+                    if new and self.desk.policy.limit(p,"memory")>=2:
+                        session["toolRef"] = (time.monotonic()+routing.TTL,p,epoch,new)
                 except StockProblem as error:
                     result = str(error)
                 except desk.ERRORS:
-                    return fail(422,"Inventaranfrage und Projektfreigabe prüfen.")
-                return await self.desk.send_result(req, {"text": result})
+                    return fail(422,"Lokale Anfrage und Projektfreigaben prüfen.")
+                return await self.desk.send_result(req, {"text":result, **({"sources":sources} if sources else {})})
             if (not diagnostic and data.get("source","typed") in {"voice", "typed"}
                     and data.get("mode", "auto") != "web" and capabilities.question(prompt)):
                 out = sse_response()

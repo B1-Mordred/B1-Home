@@ -4,7 +4,7 @@ import time
 
 from .. import pixels
 from ..inventory import commands as stock
-from . import capabilities, commands, dialog, recovery, semantic, websearch
+from . import capabilities, commands, dialog, recovery, routing, semantic, websearch
 from .profiles import normal
 
 
@@ -44,20 +44,32 @@ async def answer(world, hub, r, person, text, check, before, *, workspace, booki
     store = getattr(hub, "dialog", None)
     if store:
         store.expire()
-    if stock.parse(text):
+    key = dialog.Dialogue.key(ctx)
+    previous = store.room_reports.pop(key,None) if store else None
+    ctx.reference = routing.begin(ctx)
+    follow_intent = routing.follow(text, ctx.reference)
+    if stock.parse(text) or dialog.count_query(text) or follow_intent:
         if not workspace or before != hub.sound.epoch:
             raise ValueError()
-        ctx.intent = commands.parse(text)
+        ctx.intent = follow_intent or commands.parse(text)
+        if ctx.intent.name in dialog.READ:
+            capabilities.enforce(ctx)
+            world.require(p, 3, "speakers", "terminals", ctx.intent.tool)
+            result = dialog.read(ctx, ctx.intent)
+            routing.remember(ctx, ("read", ctx.intent))
+            return result, None, ctx
+        if ctx.intent.name not in {"inventory", "booking"}:
+            raise ValueError()
         ctx.booking = booking
-        return stock.handle(ctx), None, ctx
+        reply = await stock.handle(ctx)
+        return reply[:380], ctx.report, ctx
     if capabilities.question(text):
         return capabilities.status(ctx), None, ctx
     if phrase in dialog.TAKE | dialog.RESUME:
         return store.handoff(ctx, phrase in dialog.TAKE), None, ctx
     if phrase in {"gespräch beenden", "dialog beenden", "vergiss dieses gespräch"} and "context" in rights:
-        store.disconnect(channel)
+        store.forget(ctx.project,ctx.ident)
         return "Gespräch hier beendet.", None, ctx
-    previous = store.room_reports.pop(channel, None) if store else None
     query = websearch.term(text)
     if query == "":
         return websearch.CLARIFY, None, ctx
@@ -82,7 +94,7 @@ async def answer(world, hub, r, person, text, check, before, *, workspace, booki
         reply = await commands.research_answer(hub, ctx, ctx.intent, auto)
         report = ctx.report
         if report and store and store.allowed(ctx):
-            store.room_reports[channel] = (time.monotonic() + dialog.WINDOW, ctx.ident, ctx.serial, report)
+            store.room_reports[key] = (time.monotonic() + dialog.WINDOW, ctx.ident, ctx.serial, report)
         return reply, report, ctx
     # Only the deterministic read grammar is available on a display. No action dispatcher.
     read = dialog.query(phrase.removeprefix("bitte "), "")
@@ -91,9 +103,11 @@ async def answer(world, hub, r, person, text, check, before, *, workspace, booki
             raise ValueError()
         tool, arg = read
         ctx.intent = commands.Intent(tool, 3, tool, arg)
-        capabilities.authorize(ctx)
+        capabilities.enforce(ctx)
         world.require(p, 3, "speakers", "terminals", tool)
-        return dialog.read(ctx, ctx.intent), None, ctx
+        result = dialog.read(ctx, ctx.intent)
+        routing.remember(ctx, ("read", ctx.intent))
+        return result, None, ctx
     if "handoff" not in rights:
         # Preserve the closed, fixed room vocabulary for existing display grants.
         raise KeyError("Unbekannte Raumabfrage")
@@ -120,7 +134,7 @@ async def answer(world, hub, r, person, text, check, before, *, workspace, booki
     if ctx.intent.name == "web":
         world.require(p, 4, "speakers", "terminals", "research", "rules")
         if ctx.report:
-            store.room_reports[channel] = (time.monotonic() + dialog.WINDOW, ctx.ident, ctx.serial, ctx.report)
+            store.room_reports[key] = (time.monotonic() + dialog.WINDOW, ctx.ident, ctx.serial, ctx.report)
         return reply, ctx.report, ctx
     store.finish(ctx, text, reply)
     hub.prepare_delivery(ctx, text, reply)

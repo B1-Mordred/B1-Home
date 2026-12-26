@@ -822,6 +822,8 @@ class Desk:
             s.pop("autoResearch", None)
             return {"text":"Automatische Nachsuche für getippte Fragen aus."}
         if op=="inventory":
+            if a["verb"] in ("scan", "photo"):
+                return await inventory.catalog.capture(self.inventory,p,s,a)
             return self.inventory.request(p,s,a)
         if op=="life":
             return await self.life.request(p,s,a)

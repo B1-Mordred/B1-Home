@@ -161,6 +161,13 @@ window.voiceUI=(()=>{
     for(const [k,v] of Object.entries(q.stages||{})){
       stages.append(element("p",labels[k]+" · "+v.count+" Messungen · Median "+v.median+" ms · P95 "+v.p95+" ms"+(v.slower?" · langsamer":"")));
     }
+    const tools={calendar:"Kalender",tasks:"Aufgaben",files:"Projektwissen",web:"Websuche",
+      inventory:"Inventar",booking:"Buchungen",nodes:"Raumstatus",world:"Arbeitsplatz",vacuum:"Sauger",
+      scene:"Kamera",nav:"Werkstatt",mission:"Aufträge",why:"Erklärungen",timer:"Timer",card:"Entwürfe",
+      ptz:"Kamerasteuerung",light:"Licht"};
+    for(const [k,v] of Object.entries(q.tools||{})){
+      stages.append(element("p",tools[k]+" · "+(v.answered||0)+" beantwortet · "+(v.denied||0)+" abgelehnt · "+(v.other||0)+" sonstige"));
+    }
     $("voiceTests").textContent=[q.web,q.selfTest].filter(Boolean).join(" ");
   }
   bind("voiceMeasure",async mark=>{const state=await call("list");if(valid(mark))quality(state.quality);});

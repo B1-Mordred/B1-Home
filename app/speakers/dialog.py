@@ -54,7 +54,7 @@ class Turn:
 
 
 class Dialogue:
-    """One current reply channel. History is private to the verified profile and project."""
+    """Separate reply windows per input and scoped references per verified speaker."""
 
     def __init__(self):
         self.windows = {}
@@ -63,6 +63,8 @@ class Dialogue:
         self.room_reports = {}
         self.deferred = {}
         self.places = {}
+        self.bookings = {}
+        self.references = {}
 
     def reset(self):
         self.windows.clear()
@@ -71,10 +73,14 @@ class Dialogue:
         self.room_reports.clear()
         self.deferred.clear()
         self.places.clear()
+        self.bookings.clear()
+        self.references.clear()
 
     def expire(self):
         now = time.monotonic()
         self.windows = {k: v for k, v in self.windows.items() if v.until > now}
+        self.bookings = {k:v for k,v in self.bookings.items() if v[1] > now}
+        self.references = {k:v for k,v in self.references.items() if v[0] > now}
         self.history = {k: v for k, v in self.history.items() if v[0] > now}
         self.transfers = {k:v for k,v in self.transfers.items() if v[0] > now and v[1] in self.history}
         self.room_reports = {k:v for k,v in self.room_reports.items() if v[0] > now}
@@ -101,13 +107,21 @@ class Dialogue:
     def forget(self, project, ident):
         key = (project, ident)
         self.transfers.pop(key, None)
+        for store in (self.bookings, self.references):
+            for who in list(store):
+                if who[:2] == key:
+                    del store[who]
         self.room_reports = {k:v for k,v in self.room_reports.items() if v[1] != ident}
         self.history = {k:v for k,v in self.history.items() if k[:2] != key}
         self.windows = {k:v for k,v in self.windows.items() if v.speaker != ident}
 
     def disconnect(self, channel):
         self.windows.pop(channel, None)
-        self.room_reports.pop(channel, None)
+        for store in (self.bookings, self.references):
+            for who in list(store):
+                if who[2] == channel:
+                    del store[who]
+        self.room_reports = {k:v for k,v in self.room_reports.items() if k[2]!=channel}
         self.history = {k:v for k,v in self.history.items() if k[2:] != (channel,)}
         self.expire()
 
@@ -178,13 +192,19 @@ class Dialogue:
         ctx.previous = entry.intent
 
     def finish(self, ctx, text, answer):
-        self.windows.clear()
+        self.windows.pop(ctx.channel, None)
         kind = ctx.intent.name
         edit = getattr(ctx, "edit", "")
         if edit == "resume":
             kind = "dialog"
-        if not self.allowed(ctx) or kind not in READ | {"dialog", "info", "scene", "web"}:
+        if not self.allowed(ctx):
             return
+        if kind not in READ | {"dialog", "info", "scene", "web"}:
+            from . import routing
+            # Open a follow-up only for a successful, repeatable read. Booking
+            # and network consent still require a separately activated full turn.
+            if not routing.readonly(ctx.intent) or routing.scope(ctx) not in self.references:
+                return
         now = time.monotonic()
         if kind == "dialog" and edit not in ("repeat", "resume"):
             # Never include file excerpts, calendar entries or command results in model messages.
@@ -217,9 +237,21 @@ class Dialogue:
             entry.until = time.monotonic() + min(45, max(0, seconds)) + WINDOW
 
 
+def count_query(text):
+    t = normal(text).removeprefix("jarvis ").removeprefix("bitte ")
+    m = re.fullmatch(r"wie viele (?:offene )?(termine|aufgaben) (?:habe ich|haben wir|sind)(?: (heute|morgen|übermorgen))?(?: noch)?(?: (heute|morgen|übermorgen|offen|übrig))?", t)
+    if m:
+        day = m[2] or m[3]
+        if m[1]=="aufgaben":
+            return "tasks", "count"
+        return "calendar", "count-" + (day if day in ("morgen","übermorgen") else "heute")
+
+
 def query(text, previous):
     """Only supported local reads, without external fetches, prompts or tool generation."""
     simple = normal(text)
+    if count := count_query(text):
+        return count
     if m := re.fullmatch(r"(?:was steht (heute|morgen|übermorgen) an terminen an|"
                          r"(?:habe ich|gibt es) (heute|morgen|übermorgen) (?:noch )?termine)", simple):
         return "calendar", m[1] or m[2]
@@ -282,11 +314,17 @@ def read(ctx, intent, now=None):
     if intent.tool not in ctx.rights or intent.name not in READ:
         raise ValueError()
     ctx.check()
-    desk = ctx.hub.front.desk
+    return local_read(ctx.hub.front.desk, ctx.project, intent, now)
+
+
+def local_read(desk, project, intent, now=None):
+    if intent.name not in READ or desk.initiative.private(project):
+        raise ValueError()
+    desk.policy.require(project, intent.name, 1)
     if intent.name == "files":
-        if not desk.shelf.epoch(ctx.project):
+        if not desk.shelf.epoch(project):
             return "Für dieses Projekt ist noch kein durchsuchbares Projektwissen eingerichtet."
-        for row in desk.shelf.find(ctx.project, intent.arg, count=5):
+        for row in desk.shelf.find(project, intent.arg, count=5):
             if row["name"].startswith(("@", "Notiz/")) or not row["body"]:
                 continue
             return (
@@ -297,18 +335,24 @@ def read(ctx, intent, now=None):
             )
         return "Keine passende freigegebene Projektquelle gefunden."
     now = int(time.time()) if now is None else now
-    rows = personal.items(desk.db, ctx.project)
+    rows = personal.items(desk.db, project)
     if intent.name == "tasks":
         tasks = [r for r in personal.ordered(rows, now) if r["kind"] == "task" and not r["done"]]
+        if intent.arg == "count":
+            return "Eine offene Aufgabe." if len(tasks) == 1 else f"{len(tasks)} offene Aufgaben."
         titles = [safe(r["title"], 70) for r in tasks[:3]]
         return ("Offene Aufgaben. " + ". ".join(titles) + ".") if titles else "Keine offenen Aufgaben."
     today = datetime.fromtimestamp(now, personal.ZONE).replace(hour=0, minute=0, second=0, microsecond=0)
+    day = intent.arg.removeprefix("count-")
     if intent.arg == "next":
         lo, hi = now, int((today + timedelta(days=366)).timestamp())
     else:
-        start = today + timedelta(days={"heute": 0, "morgen": 1, "übermorgen": 2}[intent.arg])
+        start = today + timedelta(days={"heute": 0, "morgen": 1, "übermorgen": 2}[day])
         lo, hi = int(start.timestamp()), int((start + timedelta(days=1)).timestamp())
     events = calendar12.events(rows, lo, hi)
+    if intent.arg.startswith("count-"):
+        count = sum(r["due"] >= now or r.get("allDay", False) for r in events)
+        return f"Für {day} steht noch ein Termin an." if count == 1 else f"Für {day} stehen noch {count} Termine an."
     if intent.arg == "next":
         events = [r for r in events if r["due"] >= now][:1]
     if not events:

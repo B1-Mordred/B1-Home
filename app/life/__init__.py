@@ -107,11 +107,13 @@ class Life:
         patterns = j.habits(episodes) if profile["learn"] and self.d.front.mind.learn else []
         graph = model.graph(self.d, p)
         if self.d.inventory.level(p):
-            graph["shortages"] = [f"{r['name']} · {r['missing']} {r['unit']}"
-                                  for r in self.d.inventory.items(p) if r["missing"]]
+            supply = list(self.d.inventory.items(p))
+            graph["shortages"] = [f"{r['name']} · {r['buy']} {r['unit']}" for r in supply if r["buy"]]
         suggestions = j.forecast(
             goals, episodes, graph, int(time.time()), self.level(p, "habits") >= 4, patterns
         )
+        if self.d.inventory.level(p):
+            suggestions.extend([r["name"] + " · " + note for r in supply for note in r["advice"]][:4])
         return dict(
             goals=goals,
             watches=daily.watches(self, p) if self.level(p, "plan") else {},

@@ -19,6 +19,7 @@ CURRENT = re.compile(r"\b(?:aktuell\w*|derzeit\w*|heutig\w*|jetzt|neueste\w*|nac
 GUIDE = {
     "calendar":"Termine, Tagesplan oder was bei mir ansteht",
     "tasks":"offene Aufgaben oder was ich noch erledigen muss",
+    "inventory":"Bestand und Lagerort eines ausdrücklich genannten Artikels",
     "files":"freigegebene Projektquellen", "world":"Arbeitsstand", "vacuum":"Saugerstatus",
     "shipping":"Versand", "cheaper":"günstigstes Angebot", "saving":"Ersparnis",
     "recommend":"Kaufempfehlung", "stock":"Lieferbarkeit", "version":"Softwareversion",
@@ -89,11 +90,14 @@ def candidates(ctx, text):
     if m := re.fullmatch(r"(?:was (?:steht|findest du) in|durchsuche) (?:meine[nr]? |den )?"
                          r"(?:unterlagen|projektdokumenten|projektdateien) (?:über|zu|nach) (.{2,120})", t):
         options["files"] = (m[1], "")
+    if m:=re.fullmatch(r"(?:kannst du (?:mal )?(?:nachsehen|prüfen) ob (?:wir|ich) noch |"
+                       r"gibt es bei uns noch )(.{2,72}?)(?: haben| habe| da sind| da ist| gibt)?",t):
+        options["inventory"]=("lookup",m[1])
     if not ctx.previous and re.fullmatch(r"(?:wie geht es dem|was macht (?:gerade )?der) (?:sauger|saugroboter)", t):
         options["vacuum"] = ("status", "")
     if not ctx.previous and t in {"wo war ich stehen geblieben", "woran habe ich zuletzt gearbeitet"}:
         options["world"] = ("next", "")
-    return {k:v for k,v in options.items() if k in ctx.rights and capabilities.level(ctx,k) >= 3}
+    return {k:v for k,v in options.items() if capabilities.permitted(ctx,k)}
 
 
 async def classify(ctx, text):

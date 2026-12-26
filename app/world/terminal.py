@@ -323,9 +323,9 @@ class Displays:
         if not 32000 <= len(raw) <= 320000 or len(raw) % 2 or not hub.sound.claim(raw):
             raise ValueError()
         before = hub.sound.epoch
+        ctx = None
         outcome, route = "identity", "room"
         hub.busy = True
-        booking, hub.booking = getattr(hub, "booking", None), None
         try:
             self.w.d.front.governor.voice()
             proof = await hub.worker("speaker", raw)
@@ -337,6 +337,8 @@ class Displays:
                 or not hub.vault.fresh(person.ident, raw)
             ):
                 raise ValueError()
+            dialogue = getattr(hub, "dialog", None)
+            booking = dialogue.bookings.pop((p, person.ident, source + "/" + r["identity"]), None) if dialogue else None
             outcome = "transcript"
             transcript = await hub.worker("stt", raw)
             text = transcript["text"].strip()
@@ -392,15 +394,18 @@ class Displays:
                 raise ValueError()
             hub.sound.output(len(data) / 44100 + 1)
             if report and hasattr(hub, "dialog"):
-                item = hub.dialog.room_reports.get(ctx.channel)
+                key = hub.dialog.key(ctx)
+                item = hub.dialog.room_reports.get(key)
                 if item and item[3] is report:
-                    hub.dialog.room_reports[ctx.channel] = (hub.sound.until + 12, *item[1:])
+                    hub.dialog.room_reports[key] = (hub.sound.until + 12, *item[1:])
             outcome = "answered"
             return dict(text=reply, audio=base64.b64encode(data).decode(),
                         sources=report["sources"] if report else [])
         finally:
             if hasattr(hub, "quality"):
                 hub.quality.add(p, now, outcome, route, route == "follow")
+                if ctx:
+                    hub.quality.tool(p,ctx.intent,outcome)
             hub.busy = False
 
     async def exchange(self, op, bearer, data):

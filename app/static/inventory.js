@@ -5,7 +5,19 @@ window.inventoryUI=({panel,sendAction,confirmAction,action,bind,options,block,re
   const on=(k,f)=>bind("inv"+k,f), call=(verb,value={})=>sendAction("inventory",{verb,value});
   const ref=r=>({id:r.id,rev:r.rev});
   let generation=0,data=null,row=null,importing=null,filter="all",before=0,focus=null;
+  let capture=0, stream=null, picker=null;
+  function stop(){
+    capture++;picker=null;
+    stream?.getTracks().forEach(t=>t.stop());stream=null;
+  }
+  window.addEventListener("pagehide",stop);
+  document.addEventListener("visibilitychange",()=>{if(document.hidden)stop();});
+  const clearImage=k=>{hide(k,true);el(k).removeAttribute("src");};
+  const image=(k,encoded)=>{el(k).src="data:image/jpeg;base64,"+encoded;hide(k,false);};
   function reset(){
+    stop();clearImage("Image");clearImage("Preview");
+    for(const id of ["Commitments","Audit","Shopping","Advice","DocLinks","Excerpt","Docs","ScanInfo","OverviewTitle"])text(id,"");
+    set("Props","");set("Aliases","");
     generation++;data=row=importing=focus=null;filter="all";
     hide("Body",true);hide("New",true);
     for(const id of ["Status","List","Title","Balance","Meta","Events","Bins","Grants","Places","Node","Relation"])text(id,"");
@@ -32,6 +44,7 @@ window.inventoryUI=({panel,sendAction,confirmAction,action,bind,options,block,re
       options("invNode",data.nodes.map(n=>[n.name,n.name+" · Bedarf "+n.need]));
       hide("Workbench",!data.nodes.length);
       filter=mode;set("Search",search);
+      summary(active);
       choose(data.items.find(r=>r.id===next&&!r.archived)||null);
     }catch{if(generation===mark){reset();text("Status","Inventar konnte nicht geladen werden. Bitte aktualisieren.");}}
   }
@@ -40,8 +53,9 @@ window.inventoryUI=({panel,sendAction,confirmAction,action,bind,options,block,re
     if(mark!==generation)return;
     let ok,code;
     $("stepUp").hidden=false;$("extraCode").value="";
+    if(preview.image)image("Preview",preview.image);
     try{ok=await confirmAction(preview.preview);code=$("extraCode").value;}
-    finally{$("stepUp").hidden=true;$("extraCode").value="";}
+    finally{clearImage("Preview");$("stepUp").hidden=true;$("extraCode").value="";}
     if(generation!==mark)return;
     if(!ok){await sendAction("discard");return "Verworfen.";}
     const r=await sendAction("confirm",{token:preview.token,code});
@@ -56,8 +70,8 @@ window.inventoryUI=({panel,sendAction,confirmAction,action,bind,options,block,re
     for(const b of filters)b.setAttribute("aria-pressed",String(filter===b.dataset.filter));
     const query=get("Search").toLowerCase();
     const items=data.items.filter(r=>(filter==="archived"?r.archived:!r.archived)&&
-      (filter!=="low"||r.missing)&&(filter!=="asset"||r.kind==="asset")&&
-      [r.name,r.code,...Object.keys(r.bins)].some(v=>v.toLowerCase().includes(query)));
+      (filter!=="low"||r.buy)&&(filter!=="asset"||r.kind==="asset")&&
+      [r.name,r.code,r.serial||"",...r.aliases||[],...Object.values(r.properties||{}),...Object.keys(r.bins)].some(v=>v.toLowerCase().includes(query)));
     text("List",items.length?"":"Keine passenden Artikel.");
     for(const r of items){
       const b=actionButton("",()=>{choose(r);if(matchMedia("(max-width:760px)").matches)el("Detail").scrollIntoView();});
@@ -78,7 +92,11 @@ window.inventoryUI=({panel,sendAction,confirmAction,action,bind,options,block,re
     if(exact.length===1)choose(exact[0]);
   };
   function choose(active){
+    stop();clearImage("Image");
     row=active;importing=null;list();relation();
+    for(const id of ["Plan","Catalog","Pictures"])el(id).open=false;
+    for(const id of ["Commitments","DocLinks","Excerpt","Docs"])text(id,"");
+    for(const id of ["Due","Serial","Props","Aliases","Term","Buy","Hold"])set(id,"");
     hide("Empty",!!row);hide("Create",true);hide("Selected",!row);
     for(const id of ["Log","Change","Share"])el(id).open=false;
     for(const id of ["Events","Grants","Bins"])text(id,"");
@@ -88,6 +106,30 @@ window.inventoryUI=({panel,sendAction,confirmAction,action,bind,options,block,re
     hide("Movement",row.level<2||!!row.archived);hide("Restore",!row.archived||!row.own||data.level<2);
     text("Meta",[row.kind==="asset"?"Einzelgegenstand":"Verbrauchsmaterial",row.code,
       row.archived?"Archiv":row.mode==="read"?"Freigabe zum Lesen":row.own?"Eigener Artikel":"Zur Buchung freigegeben"].join("  ·  "));
+    hide("Plan",row.level<2||!!row.archived);
+    hide("Catalog",!row.own||!!row.archived);
+    hide("Pictures",!data.vision||!row.own||!!row.archived||(!canEdit&&!row.photo));
+    hide("PictureEdit",!canEdit);hide("RemovePhoto",!row.photo);
+    el("Attributes").disabled=!canEdit;hide("UpdateCatalog",!canEdit);
+    text("Commitments","Bedarf gesamt "+row.demand+" · reserviert "+row.reserved+" · davon hier "+row.mine+
+      " · verfügbar für dieses Projekt "+row.available+" "+row.unit+
+      (row.need?" · Projektbedarf "+row.need+" · nach übriger Planung verfügbar "+row.planned:"")+
+      (row.usage?" · Verbrauch in 30 Tagen "+row.usage+" · Reichweite ca. "+row.days+" Tage":""));
+    set("Hold",row.mine);set("Buy",row.manual);
+    hide("SerialBox",row.kind!=="asset");
+    set("Serial",row.serial||"");set("Due",row.due||"");set("Term",row.publicTerm||"");
+    set("Props",Object.entries(row.properties||{}).map(([k,v])=>k+" = "+v).join("\n"));
+    set("Aliases",(row.aliases||[]).join("\n"));
+    if(row.own){
+      for(const doc of data.documents){
+        const selected=row.documents.some(d=>d.id===doc.id);
+        el("Docs").add(new Option(doc.name,doc.id,selected,selected));
+        if(selected)el("DocLinks").append(action("Auszug · "+doc.name,async()=>{
+          const res=await call("document",{id:active.id,document:doc.id});
+          if(row===active)text("Excerpt",res.excerpt);
+        }));
+      }
+    }
     text("Title",row.name);text("Balance",row.stock+" "+row.unit+"   ·   Minimum "+row.minimum);
     if(row.missing&&!row.archived)el("Balance").append(element("small",row.missing+" "+row.unit+" bis zum Mindestbestand","due"));
     for(const [k,v] of Object.entries(row.bins)){
@@ -96,12 +138,100 @@ window.inventoryUI=({panel,sendAction,confirmAction,action,bind,options,block,re
     set("EditName",row.name);set("EditCode",row.code);set("EditMin",row.minimum);
     el("Archive").disabled=!!row.stock;
     set("Project","");set("Mode","read");
+    el("PriceGrant").checked=false;el("PriceGrant").disabled=!row.publicTerm;
     for(const [project,mode] of Object.entries(row.grants)){
-      const card=block(el("Grants"),project,mode==="read"?"Lesen":"Lesen und buchen");
+      const card=block(el("Grants"),project,(mode==="read"?"Lesen":"Lesen und buchen")+(row.publicGrants.includes(project)?" · Suchbegriff geteilt":""));
       card.append(action("Entziehen",()=>save("grant",{...ref(active),project,mode:"revoke"})));
     }
     set("Op",row.stock?"out":"in");moveForm();
   }
+  const lines=id=>get(id).split("\n").map(v=>v.trim()).filter(Boolean);
+  on("UpdateCatalog",()=>{
+    const props=lines("Props").map(line=>line.split("=").map(v=>v.trim()));
+    if(props.some(pair=>pair.length!==2||!pair[0]||!pair[1])||new Set(props.map(pair=>pair[0])).size!==props.length)
+      throw new Error("Eigenschaften jeweils als Name = Wert angeben.");
+    return save("catalog",{...ref(row),serial:get("Serial"),due:get("Due"),aliases:lines("Aliases"),
+      properties:Object.fromEntries(props),publicTerm:get("Term"),
+      documents:Array.from(el("Docs").selectedOptions,v=>Number(v.value))});
+  });
+  on("Reserve",()=>save("reserve",{...ref(row),amount:number("Hold")}));
+  on("Shop",()=>save("shop",{...ref(row),amount:number("Buy")}));
+  function summary(active){
+    const warnings=active.flatMap(r=>r.advice.map(note=>[r,note]));
+    text("OverviewTitle","Einkaufsliste · "+data.shopping.length+" Positionen     /     Wartung und Verbrauch · "+warnings.length+" Hinweise");
+    function add(id,r,info){
+      el(id).append(actionButton(r.name+" · "+info,()=>{
+        filter="all";set("Search","");choose(r);el("Detail").scrollIntoView();
+      }));
+    }
+    for(const entry of data.shopping)add("Shopping",active.find(r=>r.id===entry.id),entry.amount+" "+entry.unit);
+    for(const [r,note] of warnings)add("Advice",r,note);
+    if(!warnings.length)text("Advice","Keine anstehenden Hinweise.");
+    if(!data.shopping.length)text("Shopping","Kein offener Bedarf.");
+    hide("Audit",!data.issues.length);
+    if(data.issues.length)text("Audit","Journal oder Reservierungen prüfen · "+data.issues.join(", "));
+    hide("Scanner",!data.vision);
+    for(const k of ["ScanCamera","PhotoCamera"])hide(k,!data.camera||!navigator.mediaDevices?.getUserMedia);
+  }
+  el("Pictures").ontoggle=()=>{
+    if(!el("Pictures").open){clearImage("Image");return;}
+    const active=row;
+    if(active?.photo)run(async()=>{
+      const res=await call("readPicture",{id:active.id});
+      if(row===active&&el("Pictures").open)image("Image",res.image);
+    });
+  };
+  on("RemovePhoto",()=>save("removePicture",ref(row)));
+  async function processImage(kind,source,encoded,mark){
+    if(mark!==capture||!data?.vision)return;
+    const value={source,image:encoded};
+    if(kind==="photo")return save(kind,{...ref(row),...value});
+    const result=await call("scan",value);
+    if(mark!==capture)return;
+    const found=data.items.find(r=>r.id===result.id);
+    filter=found?.archived?"archived":"all";set("Search",result.code);
+    if(found)choose(found);
+    else if(!result.id&&data.level>=2){create();set("Code",result.code);el("Name").focus();}
+    else choose(null);
+    text("ScanInfo",result.code+(found?" · Artikel ausgewählt":" · Kein Treffer im aktuellen Bestand"));
+  }
+  function file(kind){
+    stop();picker={kind,mark:capture};el("File").value="";el("File").click();
+  }
+  el("File").onchange=()=>{
+    const selection=picker,f=el("File").files[0];picker=null;el("File").value="";
+    if(selection&&f)run(async()=>{
+      if(f.size>5*1024*1024||!["image/png","image/jpeg","image/webp"].includes(f.type))throw new Error("Bitte ein Bild bis 5 MB wählen.");
+      const encoded=await new Promise((ok,fail)=>{
+        const reader=new FileReader();reader.onerror=()=>fail(new Error("Bild nicht lesbar."));
+        reader.onload=()=>ok(reader.result.split(",")[1]);reader.readAsDataURL(f);
+      });
+      return processImage(selection.kind,"file",encoded,selection.mark);
+    });
+  };
+  async function snapshot(kind){
+    stop();
+    const mark=capture,video=document.createElement("video");
+    video.muted=true;video.playsInline=true;
+    const input=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:"environment"}},audio:false});
+    let encoded;
+    try{
+      if(mark!==capture||document.hidden)return;
+      stream=input;video.srcObject=input;
+      await Promise.race([video.play(),new Promise((_,fail)=>setTimeout(()=>fail(new Error("Kamera nicht bereit.")),6000))]);
+      if(mark!==capture||!video.videoWidth)return;
+      const canvas=document.createElement("canvas"),ratio=Math.min(1,1536/Math.max(video.videoWidth,video.videoHeight));
+      canvas.width=video.videoWidth*ratio;canvas.height=video.videoHeight*ratio;
+      canvas.getContext("2d").drawImage(video,0,0,canvas.width,canvas.height);
+      encoded=canvas.toDataURL("image/jpeg",.92).split(",")[1];
+    }finally{
+      input.getTracks().forEach(t=>t.stop());video.srcObject=null;
+      if(stream===input)stream=null;
+    }
+    return processImage(kind,"camera",encoded,mark);
+  }
+  el("ScanFile").onclick=()=>file("scan");el("PhotoFile").onclick=()=>file("photo");
+  on("ScanCamera",()=>snapshot("scan"));on("PhotoCamera",()=>snapshot("photo"));
   function moveForm(){
     const op=get("Op"),places=Object.keys(row.bins);
     hide("Destination",op!=="move");
@@ -112,7 +242,7 @@ window.inventoryUI=({panel,sendAction,confirmAction,action,bind,options,block,re
   el("Op").onchange=moveForm;
   on("Move",()=>save(get("Op"),{...ref(row),amount:number("Amount"),place:get("Origin"),
     ...(get("Op")==="move"?{target:get("Target")}:{})}));
-  on("Grant",()=>save("grant",{...ref(row),project:get("Project"),mode:get("Mode")}));
+  on("Grant",()=>save("grant",{...ref(row),project:get("Project"),mode:get("Mode"),price:el("PriceGrant").checked}));
   on("Archive",()=>save("archive",ref(row)));
   on("Restore",()=>save("restore",ref(row)));
   on("Edit",()=>save("edit",{...ref(row),name:get("EditName"),code:get("EditCode"),minimum:number("EditMin")}));

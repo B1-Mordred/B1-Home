@@ -294,7 +294,7 @@ class Verified(v8.base.Rig, unittest.IsolatedAsyncioTestCase):
             self.assertIn("ausgeschaltet",await self.talk("Regnet es morgen in München?"))
             data = await (await self.control("list")).json()
             self.assertIn("Webdienst aus",str(data["profiles"][0]["access"]))
-            self.assertIn("6 von 6",data["quality"]["selfTest"])
+            self.assertIn("10 von 10",data["quality"]["selfTest"])
             self.assertFalse(fetch.called or self.up.requests)
 
     async def test_transient_failure_distinct_from_disabled_or_empty(self):

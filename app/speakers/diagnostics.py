@@ -23,6 +23,10 @@ def check():
         "Aktualität":lambda:websearch.automatic("Regnet es morgen in München?") == "Regen morgen München",
         "Datenschutz":lambda:not websearch.automatic("Was kostet mein Router heute?"),
         "Rückfragen":dialogue,
+        "Kalender":lambda:commands.parse("Wie viele Termine habe ich noch?").name=="calendar",
+        "Inventar":lambda:commands.parse("Haben wir noch Schrauben?").name=="inventory",
+        "Reservierung":lambda:commands.parse("Reserviere vier Schrauben.").name=="booking",
+        "Projektbedarf":lambda:commands.parse("Habe ich alles für den Bau meiner Montierung?").arg=="plan",
         "Antwortfilter":lambda:spoken("Vorläufig.</think>Sieben.") == "Sieben.",
     }
     failed = []

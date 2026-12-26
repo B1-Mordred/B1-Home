@@ -126,6 +126,36 @@ def raster(data):
     return dict(image=base64.b64encode(result.stdout).decode())
 
 
+def barcode(data):
+    import zxingcpp as z
+    codes = z.read_barcodes(load(data["image"]), formats=(z.BarcodeFormat.QRCode | z.BarcodeFormat.Code128 |
+                             z.BarcodeFormat.Code39 | z.BarcodeFormat.EAN13 | z.BarcodeFormat.EAN8 |
+                             z.BarcodeFormat.UPCA))
+    if len(codes)!=1 or not codes[0].valid:
+        raise ValueError()
+    token = codes[0].bytes.decode("ascii")
+    if codes[0].format in (z.BarcodeFormat.EAN13, z.BarcodeFormat.EAN8, z.BarcodeFormat.UPCA):
+        # Only GS1 symbologies with valid check digit. Store as a namespaced article key.
+        if (len(token) not in (8,12,13) or not token.isdigit()
+                or sum(int(v)*(3 if n%2 else 1) for n,v in enumerate(token[::-1]))%10):
+            raise ValueError()
+        token = "EAN."+".".join(token[i:i+4] for i in range(0,len(token),4))
+    token = token.removeprefix("B1:")
+    if (not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._/-]{0,47}", token) or "//" in token
+            or SECRET.search(token) or INSTRUCTION.search(token)):
+        raise ValueError()
+    return dict(code=token)
+
+
+def article(data):
+    frame=process(data)
+    if frame["risk"]:
+        raise ValueError()
+    photo=load(frame["image"])
+    photo.thumbnail((800,800))
+    return dict(image=encode(photo))
+
+
 if __name__=="__main__":
-    op=raster if sys.argv[1:]==["raster"] else process
+    op={"raster":raster,"barcode":barcode,"article":article}.get(sys.argv[1],process)
     print(json.dumps(op(json.load(sys.stdin)),ensure_ascii=False))

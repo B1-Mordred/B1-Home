@@ -241,7 +241,7 @@ class Inventory(Rig, unittest.IsolatedAsyncioTestCase):
         with patch("app.webreports.report", AsyncMock(side_effect=AssertionError("no web"))):
             self.assertIn("Regal A", await self.say(1, "Inventar M3X", device=True))
             self.assertIn("Freigabe", await self.say(2, "Buche vier M3-Schrauben aus"))
-            self.assertIsNone(self.h.booking)
+            self.assertFalse(self.h.dialog.bookings)
             self.assertFalse(self.h.dialog.history)
             self.assertEqual(self.row()["stock"], 8)
 
@@ -263,7 +263,8 @@ class Inventory(Rig, unittest.IsolatedAsyncioTestCase):
             if reason == "stale":
                 await self.apply("in", id=self.row()["id"], rev=1, amount=1, place="Regal A")
             if reason == "expired":
-                self.h.booking = (self.h.booking[0], 0, *self.h.booking[2:])
+                key, value = next(iter(self.h.dialog.bookings.items()))
+                self.h.dialog.bookings[key] = (value[0], 0, *value[2:])
             if reason == "wrong words":
                 confirm = "Ich bestätige die Buchung falsches Wort"
             if reason == "cancel":
@@ -304,7 +305,7 @@ class Inventory(Rig, unittest.IsolatedAsyncioTestCase):
         await self.setup_voice([])
         with patch("app.webreports.report", AsyncMock(side_effect=AssertionError("no web"))):
             self.assertNotIn("Regal A", await self.say(1, "Inventar M3X"))
-            self.assertIsNone(self.h.booking)
+            self.assertFalse(self.h.dialog.bookings)
             self.assertEqual(self.row()["stock"], 8)
 
     async def test_no_bare_yes_even_after_authorized_draft(self):
@@ -312,7 +313,7 @@ class Inventory(Rig, unittest.IsolatedAsyncioTestCase):
         proposal = await self.say(1, "Buche fünf M3-Schrauben aus")
         self.assertIn("danach", proposal)
         self.assertIn("Keine Buchung", await self.say(2, "Ja"))
-        self.assertIsNone(self.h.booking)
+        self.assertFalse(self.h.dialog.bookings)
         await self.say(3, "Ich bestätige die Buchung " + proposal.split("danach ")[1])
         self.assertEqual(self.row()["stock"], 8)
 

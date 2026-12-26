@@ -2,7 +2,7 @@
 <html lang="de">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>JARVIS 8.0 · B1 Home</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/partner.css">
+  <title>JARVIS 9.0 · B1 Home</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/partner.css">
   <link rel="stylesheet" href="/console.css"><link rel="stylesheet" href="/nodes.css"><link rel="stylesheet" href="/vacuum.css"><link rel="stylesheet" href="/world.css"><link rel="stylesheet" href="/life.css"><link rel="stylesheet" href="/inventory.css">
   <script defer src="/initiative.js"></script><script defer src="/delegation.js"></script>
   <script defer src="/ui.js"></script><script defer src="/character.js"></script><script defer src="/ring.js"></script><script defer src="/console.js"></script><script defer src="/dimensions.js"></script>
@@ -154,12 +154,30 @@
   <section id="inventory" hidden>
     <div class="invBar"><output id="invStatus" role="status"></output><button id="invNew" class="primary" hidden>Artikel anlegen</button></div>
     <div id="invBody" hidden>
+      <output id="invAudit" class="due" hidden></output>
+      <details id="invOverview">
+        <summary id="invOverviewTitle">Einkauf und Wartung</summary>
+        <div class="invGrid">
+          <div><h4>Einkaufsliste</h4><small>Pro Artikel gilt die höchste Fehlmenge aus Mindestbestand, Gesamtbedarf und eigenem Einkaufswunsch.</small>
+            <div id="invShopping"></div>
+            <p>Für eine optionale Schätzung im Chat „Einkaufsliste“ und danach „Was würde das kosten?“ fragen. Die Suche erfordert eine eigene Freigabe.</p>
+          </div>
+          <div><h4>Verbrauch und Wartung</h4><small>Prognose aus 30 Tagen ab zwei Verbrauchstagen. Hinweise ab 14 Tagen Restzeit.</small><div id="invAdvice"></div></div>
+        </div>
+      </details>
       <div class="invGrid">
         <div>
           <label>Artikel, Code oder Lagerort<input id="invSearch" type="search" maxlength="100" placeholder="Suchen oder Barcode scannen" autocomplete="off"></label>
           <div class="invFilters" id="invFilters">
             <button data-filter="all">Alle</button><button data-filter="low">Fehlmengen</button><button data-filter="asset">Einzelstücke</button><button data-filter="archived">Archiv</button>
           </div>
+          <details id="invScanner" hidden>
+            <summary>Artikelcode einlesen</summary>
+            <small>QR, Code 128, Code 39, EAN oder UPC. Ein einzelnes Bild wird lokal ausgewertet. Die Auswahl ändert keinen Bestand.</small>
+            <div class="invBar"><button id="invScanFile">Bild wählen</button><button id="invScanCamera" hidden>Einzelbild aufnehmen</button></div>
+            <output id="invScanInfo" role="status"></output>
+          </details>
+          <input type="file" id="invFile" accept="image/png,image/jpeg,image/webp" hidden>
           <div id="invList"></div>
         </div>
         <div id="invDetail">
@@ -181,6 +199,7 @@
           <section id="invSelected" hidden>
             <small id="invMeta"></small><h3 id="invTitle"></h3>
             <div id="invBalance"></div><div id="invBins"></div>
+            <p id="invCommitments"></p>
             <div id="invMovement">
               <div class="invFields">
                 <label>Vorgang<select id="invOp"><option value="out">Entnahme</option><option value="in">Zugang</option><option value="move">Umlagerung</option><option value="count">Inventur am Lagerort</option></select></label>
@@ -190,6 +209,38 @@
               </div>
               <button id="invMove" class="primary">Buchung prüfen</button>
             </div>
+            <details id="invPlan"><summary>Reservierung und Einkauf</summary>
+              <small>Zielmenge für dieses Projekt. Null hebt den Eintrag auf. Entnahmen verbrauchen zuerst die eigene Reservierung. Zugänge reduzieren den eigenen Einkaufswunsch.</small>
+              <div class="invFields">
+                <label>Reserviert<input id="invHold" type="number" min="0" max="1000000"></label>
+                <label>Auf der Einkaufsliste<input id="invBuy" type="number" min="0" max="1000000"></label>
+              </div>
+              <div class="invBar"><button id="invReserve">Reservierung prüfen</button><button id="invShop">Einkaufswunsch prüfen</button></div>
+            </details>
+            <details id="invCatalog"><summary>Eigenschaften und Dokumente</summary>
+              <small>Private Daten des Eigentümerprojekts. Dokumente bleiben an ihren geprüften Stand gebunden.</small>
+              <fieldset id="invAttributes">
+                <div class="invFields">
+                  <label id="invSerialBox">Seriennummer<input id="invSerial" maxlength="48" autocomplete="off"></label>
+                  <label>Wartung am<input id="invDue" type="date"></label>
+                </div>
+                <label>Weitere Namen, einer pro Zeile<textarea id="invAliases" rows="2" placeholder="Zylinderschrauben"></textarea></label>
+                <label>Eigenschaften, eine pro Zeile<textarea id="invProps" rows="3" placeholder="Material = Edelstahl"></textarea></label>
+                <label>Öffentlicher Suchbegriff für Preise<input id="invTerm" maxlength="60" placeholder="Optional, z. B. Zylinderschraube M3x12"></label>
+                <small>Nur allgemeine Produktangaben eintragen. Der Suchbegriff wird erst nach Bestätigung im Dialog gesendet.</small>
+                <label>Projektwissen · Mehrfachauswahl<select id="invDocs" multiple size="4"></select></label>
+              </fieldset>
+              <button id="invUpdateCatalog">Artikeldetails prüfen</button>
+              <div id="invDocLinks"></div><p id="invExcerpt"></p>
+            </details>
+            <details id="invPictures" hidden><summary>Artikelbild</summary>
+              <small>Nur das Produkt aufnehmen. Das bereinigte Bild vor dem Speichern auf vertrauliche Inhalte prüfen.</small>
+              <img id="invImage" alt="Hinterlegtes Artikelbild" hidden>
+              <div class="invBar" id="invPictureEdit">
+                <button id="invPhotoFile">Foto auswählen</button><button id="invPhotoCamera" hidden>Einzelbild aufnehmen</button>
+                <button id="invRemovePhoto">Bild entfernen</button>
+              </div>
+            </details>
             <details id="invChange"><summary>Artikeldaten</summary>
               <div class="invFields">
                 <label>Bezeichnung<input id="invEditName" maxlength="72"></label>
@@ -206,6 +257,7 @@
                 <label>Zielprojekt<input id="invProject" maxlength="48"></label>
                 <label>Recht<select id="invMode"><option value="read">Lesen</option><option value="book">Lesen und buchen</option></select></label>
               </div>
+              <label><input id="invPriceGrant" type="checkbox"> Öffentlichen Suchbegriff für bestätigte Preisabfragen mit diesem Projekt teilen</label>
               <button id="invGrant">Freigabe prüfen</button>
             </details>
             <details id="invLog"><summary>Buchungsjournal</summary><div id="invEvents"></div><button id="invMore" hidden>Ältere Buchungen</button></details>
@@ -1463,7 +1515,7 @@
   <p id="voiceState" role="status"></p><p id="voiceNotice" role="alert"></p>
   <section id="voiceRequests"></section>
   <details id="voiceDiagnostics">
-    <summary>Dialogqualität · JARVIS 8.5</summary>
+    <summary>Dialogqualität · JARVIS 9.0</summary>
     <small>Letzte 120 Versuche im Arbeitsspeicher dieses Projekts. Zeiten von der Stimmprüfung bis zum Antworttext. Ohne Aufnahmen, Inhalte oder Namen.</small>
     <div class="capgrid" id="voiceMetrics"></div>
     <p id="voiceBreakdown"></p>
@@ -1547,5 +1599,5 @@
     <div class="bar"><button id="prev">Zurück</button><button id="next">Weiter</button></div>
   </section>
 </dialog>
-<dialog id="confirm"><h2 id="confirmTitle"></h2><p id="preview"></p><label id="stepUp" hidden>Lokaler Anmeldecode<input type="password" id="extraCode" autocomplete="off"></label><form method="dialog" class="bar"><button value="no">Zurück</button><button value="yes" class="primary">Bestätigen</button></form></dialog>
+<dialog id="confirm"><h2 id="confirmTitle"></h2><p id="preview"></p><img id="invPreview" alt="Bereinigtes Artikelbild" hidden><label id="stepUp" hidden>Lokaler Anmeldecode<input type="password" id="extraCode" autocomplete="off"></label><form method="dialog" class="bar"><button value="no">Zurück</button><button value="yes" class="primary">Bestätigen</button></form></dialog>
 </body></html>

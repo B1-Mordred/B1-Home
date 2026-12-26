@@ -10,6 +10,16 @@ class Quality:
         self.rows = {}
         self.searches = {}
         self.stages = {}
+        self.tools = {}
+
+    def tool(self, project, intent, outcome):
+        if not intent or intent.name not in {"calendar","tasks","files","web","inventory","booking",
+                "nodes","world","vacuum","scene","nav","mission","why","timer","card","ptz","light"}:
+            return
+        if project not in self.tools and len(self.tools)>=32:
+            self.tools.pop(next(iter(self.tools)))
+        result = "answered" if outcome=="answered" else "denied" if outcome=="denied" else "other"
+        self.tools.setdefault(project,deque(maxlen=120)).append((intent.name,result))
 
     def timing(self, project, stage, started, *, failed=False):
         if stage not in {"fast","deep","identity","stt","search","speech","playback"}:
@@ -82,7 +92,10 @@ class Quality:
             hints.append("Lokale Analyse pausiert vorübergehend. Der schnelle Dialog bleibt aktiv.")
         if any(s.get("slower") for s in stages.values()):
             hints.append("Die letzten fünf Messungen sind deutlich langsamer als die vorherigen.")
-        return dict(stages=stages, web=self.last_web(project), total=len(rows), answered=len(times), counts=dict(counts), routes=dict(routes),
+        tools = {}
+        for name,result in self.tools.get(project,()):
+            tools.setdefault(name,Counter())[result] += 1
+        return dict(tools=tools, stages=stages, web=self.last_web(project), total=len(rows), answered=len(times), counts=dict(counts), routes=dict(routes),
                     follow=len(follow), lost=sum(r[0] not in ("answered","pause") for r in follow),
                     median=round(median(times)) if times else None,
                     p95=times[ceil(.95 * len(times))-1] if times else None, hints=hints)
