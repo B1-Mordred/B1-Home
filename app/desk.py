@@ -10,6 +10,7 @@ import secrets
 from . import storage
 from .initiative import Initiative
 from .delegation import Board
+from . import inventory
 from .partner import Lab
 from .nodes.home import Home
 from .valetudo.control import Vacuums
@@ -65,6 +66,7 @@ class Desk:
         self.ops=operations.Operations(self)
         self.initiative=Initiative(self)
         self.board=Board(self)
+        self.inventory=inventory.Inventory(self)
         self.partner=Lab(self)
         self.nodes=Home(self)
         self.vacuum=Vacuums(self)
@@ -76,6 +78,7 @@ class Desk:
                 self.db.execute("UPDATE timers SET enabled=0 WHERE kind='Python'")
 
     def wipe(self,p):
+        inventory.erase_project(self.db, p)
         self.board.erase(p)
         self.partner.erase(p)
         self.life.erase(p)
@@ -103,6 +106,7 @@ class Desk:
            UNION SELECT project FROM docs UNION SELECT project FROM journal UNION SELECT project FROM authority UNION SELECT project FROM cards
            UNION SELECT project FROM morning UNION SELECT project FROM activity UNION SELECT project FROM initiative UNION SELECT project FROM mandates
            UNION SELECT project FROM mandate_facts UNION SELECT project FROM mandate_lessons
+           UNION SELECT project FROM inventory_items UNION SELECT project FROM inventory_grants
            UNION SELECT project FROM partner_models UNION SELECT project FROM partner_skills UNION SELECT project FROM partner_notes
            UNION SELECT project FROM vacuums UNION SELECT project FROM vacuum_events
            UNION SELECT project FROM node_rooms UNION SELECT project FROM node_devices
@@ -667,6 +671,8 @@ class Desk:
         if action=="mission":
             result=self.board.commit(p,s,a,data)
             return await result if asyncio.iscoroutine(result) else result
+        if action=="inventory":
+            return self.inventory.commit(p,s,a,data)
         if action=="life":
             return self.life.commit(p,s,a,data)
         if action=="world":
@@ -806,6 +812,8 @@ class Desk:
                 return {"text":"Öffentliche Nachsuche für selbst getippte Fragen in diesem Gespräch aktiviert."}
             s.pop("autoResearch", None)
             return {"text":"Automatische Nachsuche für getippte Fragen aus."}
+        if op=="inventory":
+            return self.inventory.request(p,s,a)
         if op=="life":
             return await self.life.request(p,s,a)
         if op=="world":
@@ -991,9 +999,11 @@ class Desk:
             self.issuing.add(p)
         try:
             return web.json_response(await self.dispatch(p,s,data))
-        except SurveyError as error:
+        except (SurveyError, inventory.Problem) as error:
             return fail(422,str(error))
         except ERRORS:
+            if data.get("action")=="inventory" or pending and pending[3]=="inventory":
+                return fail(422,"Inventar · Eingaben, Anmeldecode, Freigaben und Datenstand prüfen.")
             if data.get("action")=="survey" or pending and pending[3]=="survey":
                 return fail(422,"Vermessung · Eingaben, Anmeldecode, Freigaben und Datenstand prüfen. Vergleich neu laden.")
             if data.get("action")=="life" or pending and pending[3]=="life":

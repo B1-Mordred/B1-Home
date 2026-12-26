@@ -60,6 +60,7 @@ class Lab:
 
     def erase(self, p):
         self.abort(p)
+        self.db.execute("DELETE FROM inventory_links WHERE project=?", (p,))
         for t in coach.TABLES:
             self.db.execute(f"DELETE FROM {t} WHERE project=?", (p,))
         self.db.execute("DELETE FROM alerts WHERE project=? AND title='Projektbegleitung'", (p,))
@@ -185,7 +186,7 @@ class Lab:
         return dict(
             empty,
             rev=rev,
-            rows=list(rows.values()),
+            rows=list(self.d.inventory.project_rows(p, rows).values()),
             people=people,
             skills=skills,
             versions=[
@@ -215,7 +216,12 @@ class Lab:
         after = dict(rows)
         notes = []
         if op == "node":
-            r = twin.node(self.d, p, a["row"])
+            data = a["row"]
+            name = twin.label(data["name"])
+            if name in rows and name in self.d.inventory.links(p):
+                # Live quantities must never become part of a new historical version.
+                data = dict(data, stock=rows[name]["stock"])
+            r = twin.node(self.d, p, data)
             after[r["name"]] = r
             if (
                 r["name"] in rows
@@ -484,6 +490,8 @@ class Lab:
         with self.db:
             if op in MODELS:
                 key = twin.save(self.db, p, v, NAMES[op], now)
+                for node in self.d.inventory.links(p).keys() - v.keys():
+                    self.db.execute("DELETE FROM inventory_links WHERE project=? AND node=?", (p, node))
             elif op == "erase":
                 practice.pause_old(d, p, None, 0)
                 self.erase(p)

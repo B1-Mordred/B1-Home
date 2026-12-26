@@ -55,7 +55,7 @@ Ein Stimmprofil hat je Projekt genau eine Rolle, eine persönliche Stufe und ein
 
 **Grenzen der Eingänge** gelten weiterhin. Die ALSA-Gerätebindung, Kameraverbindung, Bildrechte, eine gewählte zusätzliche Gesichtsprüfung und die Kopplung eines Terminals bleiben erforderlich, wo sie eingerichtet sind. Das Mikrofon gibt keinen Zugriff auf Bilddaten. Eine Kamera darf sich nur mit eigener Bewegungsfreigabe auf Stufe 4 bewegen. Ein Raumterminal braucht eine gültige Ansicht und prüft jeden Satz vollständig. Kalender, Aufgaben und Projektwissen sind dort nur während einer gesonderten Arbeitsplatzübergabe und mit dem jeweiligen Leserecht abrufbar. Am Terminal bleiben Gerätebefehle und Rechteänderungen ausgeschlossen.
 
-Der Browser hält je Platz eine zufällige Kennung flüchtig im Tab. Damit bleiben Rückfragen per Sprechtaste möglich. Ein erkannter Mikrofonwechsel trennt Rückfragen und Unterbrechungen. JARVIS speichert dafür keine dauerhafte Mikrofonkennung. Das Aktivierungswort ersetzt keine Stimmprüfung. Ein Wechsel der Stimme öffnet keinen fremden Verlauf. Für Änderungen, das Aktivieren und das Bestätigen sensibler Vorschläge gilt weiter der lokale Code. Ein Widerruf beendet die Freigabe, Rückfragen und ausstehende Bestätigungen.
+Der Browser hält je Platz eine zufällige Kennung flüchtig im Tab. Damit bleiben Rückfragen per Sprechtaste möglich. Ein erkannter Mikrofonwechsel trennt Rückfragen und Unterbrechungen. JARVIS speichert dafür keine dauerhafte Mikrofonkennung. Das Aktivierungswort ersetzt keine Stimmprüfung. Ein Wechsel der Stimme öffnet keinen fremden Verlauf. Für Änderungen, das Aktivieren und das Bestätigen sensibler Vorschläge gilt weiter der lokale Code. Eine eng begrenzte Ausnahme sind ausdrücklich freigegebene [Inventarbuchungen](INVENTAR.md) mit zweiter Stimmprüfung. Ein Widerruf beendet die Freigabe, Rückfragen und ausstehende Bestätigungen.
 
 ### Mindeststufen je Funktion
 
@@ -66,6 +66,8 @@ Der Browser hält je Platz eine zufällige Kennung flüchtig im Tab. Damit bleib
 | 2 | Rückfragen und „Vergiss die letzte Antwort“ | Gesprächsrecht und Gedächtnis ab 2. Situativer Ausdruck separat ab 2 |
 | 3 | Kalender, Aufgaben, Projektwissen, Raum- und Gerätestatus | Leserecht für die jeweilige Quelle, eingerichteter Dienst und passende Werkzeugstufe |
 | 3 | Lokale Auswahl von Lesefunktionen, vertiefte Analyse, Belegauswahl | Jeweils separat freigeben. Planung ab 3 und die Rechte für die jeweilige Quelle |
+| 3 | Inventar, Lagerorte und Mindestbestände | Leserecht für Inventar, Sprache, Gedächtnis und Inventar jeweils ab Stufe 3 |
+| 4 | Inventarzugang, Entnahme oder Umlagerung | Beide Inventarrechte, zweite Stimmprüfung, Einmalwörter und unveränderter Bestand. Auf Raumterminals nur mit übergebenem Arbeitsplatz und Freigabe auf Stufe 4 |
 | 3 | Explizite Recherche | Websuche im Profil, Recherche ab 3, Webbetrieb und vollständige Stimmprüfung |
 | 3 | Vorlieben, erweiterter Verlauf, Übergabe | Jeweils separat freigeben. Gespräch und Gedächtnis ab 3 |
 | 4 | Automatische Recherche | Websuche und Automatik im Profil. Sprache, Recherche und Regeln ab 4. Am Raumterminal auch Terminals ab 4 |

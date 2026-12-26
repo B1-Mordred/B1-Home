@@ -220,11 +220,12 @@ def graph(d, p):
     parts = []
     if d.partner.enabled and access(d, p, "partner"):
         rev, rows = twin.read(db, p)
+        rows = d.inventory.project_rows(p, rows)
         stamp = db.execute(
             "SELECT stamp FROM partner_models WHERE id=? AND project=?", (rev, p)
         ).fetchone()
         for name, v in rows.items():
-            parts.append({k: v.get(k, "") for k in ("name", "value", "unit", "stock", "need", "area")})
+            parts.append({k: v.get(k, "") for k in ("name", "value", "unit", "stock", "need", "area", "central")})
             add(name, v["area"], v["value"] + " " + v["unit"], "Werkstatt", stamp[0], "bestätigt")
             for linked in twin.links(v):
                 add(name, "verbunden mit", linked, "Werkstatt", stamp[0], "bestätigt")
@@ -407,10 +408,11 @@ def plan(g, p, goal, room="", mode="auto", cards=None):
         if r["origin"] in ("Profil", "Projektwissen")
     ][:4]
     parts = [
+        f"{v['name']} · Inventar nicht verfügbar" if v["stock"] is None else
         f"{v['name']} · Bestand {v['stock']} / Bedarf {v['need']}"
         + (" · fehlt" if v["stock"] < v["need"] else "")
         for v in g["parts"]
-        if v["stock"] or v["need"]
+        if v["stock"] or v["need"] or v.get("central")
     ]
     parts.extend(r["subject"] + " · " + r["value"] for r in entries if r["kind"] in ("link", "location"))
     drawing = [v["name"] + " · " + v["value"] + " " + v["unit"] for v in g["parts"][:6]]
@@ -441,8 +443,10 @@ def plan(g, p, goal, room="", mode="auto", cards=None):
     ):
         leader = None
     if not upcoming:
-        upcoming += ["Material prüfen · " + v["name"] for v in g["parts"] if v["need"] > v["stock"]]
-        step_tools = [["partner"]] * len(upcoming)
+        for v in g["parts"]:
+            if v["stock"] is not None and v["need"] > v["stock"]:
+                upcoming.append("Material prüfen · " + v["name"])
+                step_tools.append(["partner", "inventory"] if v.get("central") else ["partner"])
     if not upcoming:
         upcoming += [
             "Offener Punkt · " + r["value"]

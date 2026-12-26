@@ -8,6 +8,7 @@ from pathlib import Path
 import secrets
 from . import browser_access, character, storage
 from .initiative import WHY
+from .inventory import commands as stock, Problem as StockProblem
 from .world import model as world_model
 from .life import QUESTIONS as LIFE_QUESTIONS
 from .speakers.profiles import normal
@@ -43,7 +44,7 @@ ASSETS["/initiative.js"]="initiative.js"
 ASSETS["/delegation.js"]="delegation.js"
 ASSETS["/partner.js"]="partner.js"
 ASSETS["/partner.css"]="partner.css"
-for asset in ("life.js", "life.css", "survey.js", "vacuum.js", "vacuum.css", "world.css","world.js","nodes.css", "nodes.js", "console.css", "console.js", "ring.js", "model.js", "dimensions.js"):
+for asset in ("inventory.js", "inventory.css", "life.js", "life.css", "survey.js", "vacuum.js", "vacuum.css", "world.css","world.js","nodes.css", "nodes.js", "console.css", "console.js", "ring.js", "model.js", "dimensions.js"):
     ASSETS["/" + asset] = asset
 HELP = ("Antworte auf Deutsch, möglichst kurz und konkret. Führe keine Systembefehle aus. "
         "Erfinde keine Messungen, Befehle oder durchgeführten Aktionen. "
@@ -290,6 +291,18 @@ class Front:
         session["busy"] = True
         try:
             question=normal(prompt).removeprefix("jarvis ")
+            if inventory := stock.parse(prompt):
+                if (diagnostic or not self.desk or req[SID]=="device" or data.get("source","typed")!="typed"
+                        or session["private"] or self.remote):
+                    return fail(403,"Inventar nur im lokalen Arbeitsbereich oder mit Stimmprüfung.")
+                _, op, term = inventory
+                try:
+                    result = stock.answer(self.desk.inventory, session["project"], op, term)
+                except StockProblem as error:
+                    result = str(error)
+                except desk.ERRORS:
+                    return fail(422,"Inventaranfrage und Projektfreigabe prüfen.")
+                return await self.desk.send_result(req, {"text": result})
             if (not diagnostic and data.get("source","typed") in {"voice", "typed"}
                     and data.get("mode", "auto") != "web" and capabilities.question(prompt)):
                 out = sse_response()

@@ -54,6 +54,8 @@ class Access:
     route: str = "local"
     mic: str | None = None
     cancelled: bool = False
+    booking: object = None
+    stock_changed: bool = False
 
     def session_only(self):
         """Check later revocation without retaining voice evidence, intent or personal rights."""
@@ -97,6 +99,7 @@ class Speakers:
         self.delivery = {}
         self.selection = acoustics.Selection()
         self.pending = {}
+        self.booking = None
         self.jobs = set()
         self.timers = set()
         self.wakes = {}
@@ -140,6 +143,8 @@ class Speakers:
             self.lock()
         if self.enrollment and self.enrollment["expires"] <= now:
             self.enrollment = None
+        if self.booking and self.booking[1] <= now:
+            self.booking = None
         self.pending = {k: v for k, v in self.pending.items() if v[3] > now}
         self.wakes = {k: v for k, v in self.wakes.items() if v[1] > now}
         self.last_words = {k: v for k, v in self.last_words.items() if now - v < 6}
@@ -155,6 +160,7 @@ class Speakers:
         if self.stations.config and self.owner == sid:
             self.owner = STATION
             self.pending.clear()
+            self.booking = None
             self.dialog.reset()
             for pair in list(self.wakes):
                 if pair[0] == sid:
@@ -188,6 +194,7 @@ class Speakers:
             return
         self.stations.stop(keep=shutdown)
         self.delivery.clear()
+        self.booking = None
         self.inputs.clear()
         self.play_times.clear()
         self.front.rooms.pairing.forget()
@@ -701,6 +708,7 @@ class Speakers:
         started=time.monotonic()
         outcome = "identity"
         voice_ok=False
+        ctx.booking, self.booking = self.booking, None
         prefix,self.prefix=self.prefix,None
         try:
             self.front.governor.voice()
@@ -808,6 +816,7 @@ class Speakers:
             if sound_epoch != self.sound.epoch or self.sound.muted():
                 outcome = "cancelled"
                 return ""
+            if ui is not None and ctx.stock_changed:ui["stockChanged"]=True
             if ui is not None and ctx.nav:ui["view"]=ctx.nav
             if ui is not None and ctx.intent.name == "pause":
                 ui["paused"] = True
@@ -844,6 +853,8 @@ class Speakers:
                         "nodes":"Raum und Geräte",
                         "vacuum":"Saugroboter",
                         "world":"Arbeitsplatz abgerufen",
+                        "inventory":"Inventaranfrage",
+                        "booking":"Buchungsdialog",
                     }[ctx.intent.name],
                 )
             outcome = "answered" if response else "pause"

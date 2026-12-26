@@ -94,6 +94,8 @@ LOCAL = {
     "calendar": ("Kalender", "calendar"),
     "tasks": ("Aufgaben", "tasks"),
     "nodes": ("Raumstatus", "nodes", "home"),
+    "inventory": ("Inventar", "inventory", "memory"),
+    "booking": ("Bestandsbuchungen", "inventory", "memory"),
     "world": ("Arbeitsstand", "world", "memory"),
     "vacuum": ("Saugerstatus", "vacuum"),
     "scene": ("Raumauskünfte", "cameras", "vision"),
@@ -113,7 +115,7 @@ def local(ctx):
     for right, (name, *tools) in LOCAL.items():
         if right not in ctx.rights or level(ctx, *tools) < RIGHTS[right]:
             continue
-        if ctx.source.startswith("term/") and right != "world" and not (ctx.workspace and right in READ):
+        if ctx.source.startswith("term/") and right != "world" and not (ctx.workspace and right in READ | {"inventory", "booking"}):
             continue
         if right == "timer" and not ctx.hub.front.desk.automation:
             continue

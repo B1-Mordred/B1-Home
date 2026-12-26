@@ -351,6 +351,18 @@ class Knowledge:
                         db.execute("""DELETE FROM items WHERE project=? AND kind='episode'
                            AND (instr(body,?) OR instr(answer,?))""",(scope,row["body"],row["body"]))
             elif op=="wipe":
+                from . import inventory, authority
+                rows = inventory.wipe_scope(db, scope)
+                if [(r[0],r[1]) for r in rows] != pending.get("inventory", []):
+                    return fail(409,"Inventar geändert. Löschumfang erneut prüfen.")
+                if rows:
+                    try:
+                        if not getattr(self.front,"desk",None):
+                            raise ValueError()
+                        self.front.desk.inventory.ensure(scope, 2, session)
+                        authority.credentials(self.front, data.get("code", ""))
+                    except ValueError:
+                        return fail(403,"Inventarfreigabe und lokalen Anmeldecode prüfen.")
                 with db:
                     if getattr(self.front,"desk",None):
                         self.front.desk.wipe(scope)
@@ -362,6 +374,8 @@ class Knowledge:
                         from .life.journal import TABLES as life_tables
                         from .world.model import TABLES as world_tables
                         existing={r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+                        if "inventory_items" in existing:
+                            inventory.erase_project(db, scope)
                         if "partner_links" in existing:
                             db.execute("DELETE FROM partner_links WHERE target=?",(scope,))
                         if "node_devices" in existing:
@@ -386,6 +400,7 @@ class Knowledge:
             return web.json_response({"ok":True})
         if op not in ("add","forget","wipe","pause","resume","rollback","forgetSkill"):
             raise ValueError()
+        inventory_rows=[]
         ident=data.get("id")
         kind,body=data.get("kind"),data.get("body")
         if op=="add":
@@ -393,7 +408,16 @@ class Knowledge:
                 return fail(422,"Nur kurze Angaben ohne Links, Geheimnisse oder Befehle speichern.")
             label=body
         elif op=="wipe":
+            from . import inventory
+            inventory_rows=inventory.wipe_scope(self.store.db, scope)
             label="Projektgedächtnis, Index, Aufträge, Regeln, Hinweise und Skills löschen. Dateien und separate Notizen bleiben erhalten."
+            if inventory_rows:
+                if not getattr(self.front,"desk",None) or self.front.desk.inventory.level(scope)<2:
+                    return fail(403,"Das Projekt besitzt Inventar. Lokale Inventarfreigabe zum Löschen erforderlich.")
+                codes=", ".join(r[2] for r in inventory_rows[:10])
+                label+=f"\nAuch {len(inventory_rows)} eigene Inventareinträge samt Journal und Freigaben löschen · {codes}"
+                if len(inventory_rows)>10:
+                    label+=" …"
         else:
             if type(ident) is not int:
                 raise ValueError()
@@ -410,5 +434,5 @@ class Knowledge:
                        "forgetSkill":"Skill samt Lernbeispielen löschen"}[op]+" · "+row["kind"]+" "+row["anchors"]
         token=secrets.token_hex(16)
         session["rememberPending"]={"token":token,"until":time.monotonic()+60,"scope":scope,
-                                    "args":(op,ident,kind,body)}
-        return web.json_response({"token":token,"label":scope+" · "+label})
+                                    "args":(op,ident,kind,body),"inventory":[(r[0],r[1]) for r in inventory_rows]}
+        return web.json_response({"token":token,"label":scope+" · "+label,"sensitive":bool(inventory_rows)})

@@ -3,10 +3,10 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <title>JARVIS 8.0 · B1 Home</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/partner.css">
-  <link rel="stylesheet" href="/console.css"><link rel="stylesheet" href="/nodes.css"><link rel="stylesheet" href="/vacuum.css"><link rel="stylesheet" href="/world.css"><link rel="stylesheet" href="/life.css">
+  <link rel="stylesheet" href="/console.css"><link rel="stylesheet" href="/nodes.css"><link rel="stylesheet" href="/vacuum.css"><link rel="stylesheet" href="/world.css"><link rel="stylesheet" href="/life.css"><link rel="stylesheet" href="/inventory.css">
   <script defer src="/initiative.js"></script><script defer src="/delegation.js"></script>
   <script defer src="/ui.js"></script><script defer src="/character.js"></script><script defer src="/ring.js"></script><script defer src="/console.js"></script><script defer src="/dimensions.js"></script>
-  <script defer src="/speakers.js"></script><script defer src="/flows.js"></script><script defer src="/companion.js"></script><script defer src="/vision.js"></script><script defer src="/jarvis.js"></script><script defer src="/rooms.js"></script><script defer src="/partner.js"></script><script defer src="/nodes.js"></script><script defer src="/survey.js"></script><script defer src="/vacuum.js"></script><script defer src="/world.js"></script><script defer src="/life.js"></script><script defer src="/desk.js"></script>
+  <script defer src="/speakers.js"></script><script defer src="/flows.js"></script><script defer src="/companion.js"></script><script defer src="/vision.js"></script><script defer src="/jarvis.js"></script><script defer src="/rooms.js"></script><script defer src="/partner.js"></script><script defer src="/nodes.js"></script><script defer src="/survey.js"></script><script defer src="/vacuum.js"></script><script defer src="/world.js"></script><script defer src="/life.js"></script><script defer src="/inventory.js"></script><script defer src="/desk.js"></script>
 </head>
 <body>
 <header id="topline">
@@ -114,6 +114,7 @@
     <button data-panel="life" id="lifeNav">Persönliche Autonomie</button>
     <button data-panel="world" id="worldNav">Arbeitsplatz</button>
     <button data-panel="nodes" id="nodesNav">Geräte</button>
+    <button data-panel="inventory" id="invNav">Inventar</button>
     <button data-panel="partner" id="partnerNav" hidden>Werkstatt</button>
     <button data-panel="dimensions" id="dimensionNav" hidden>Maßvergleich</button>
     <button data-panel="controlCenter" id="boardNav">Kontrollzentrum</button>
@@ -148,6 +149,79 @@
           <button id="measureReport"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 2H15L20 7V22H5ZM14 2V8H20M8 12H16M8 16H13"/></svg>Bericht</button></div>
       </div>
       <button id="measureModel">Zum Projektzwilling</button>
+    </div>
+  </section>
+  <section id="inventory" hidden>
+    <div class="invBar"><output id="invStatus" role="status"></output><button id="invNew" class="primary" hidden>Artikel anlegen</button></div>
+    <div id="invBody" hidden>
+      <div class="invGrid">
+        <div>
+          <label>Artikel, Code oder Lagerort<input id="invSearch" type="search" maxlength="100" placeholder="Suchen oder Barcode scannen" autocomplete="off"></label>
+          <div class="invFilters" id="invFilters">
+            <button data-filter="all">Alle</button><button data-filter="low">Fehlmengen</button><button data-filter="asset">Einzelstücke</button><button data-filter="archived">Archiv</button>
+          </div>
+          <div id="invList"></div>
+        </div>
+        <div id="invDetail">
+          <div id="invEmpty">Wähle einen Artikel oder lege den ersten Bestand an.</div>
+          <section id="invCreate" hidden>
+            <h3>Neuer Artikel</h3>
+            <div class="invFields">
+              <label>Art<select id="invKind"><option value="supply">Verbrauchsmaterial</option><option value="asset">Einzelgegenstand</option></select></label>
+              <label>Artikelcode oder Barcode<input id="invCode" maxlength="48" autocomplete="off" placeholder="z. B. M3X12"></label>
+              <label>Bezeichnung<input id="invName" maxlength="72" placeholder="M3-Schrauben"></label>
+              <label>Einheit<select id="invUnit"></select></label>
+              <label>Anfangsbestand<input id="invStart" type="number" min="0" max="1000000" value="0"></label>
+              <label>Mindestbestand<input id="invMinimum" type="number" min="0" max="1000000" value="0"></label>
+              <label>Lagerort<input id="invPlace" list="invPlaces" maxlength="48" placeholder="Werkstatt / Fach A"></label>
+            </div>
+            <small id="invImportNote" hidden>Die Werkstattmenge wird einmalig übernommen. Ist der Artikel bereits vorhanden, verknüpfe ihn unten.</small>
+            <div class="invBar"><button id="invSave" class="primary">Anlage prüfen</button><button id="invBack">Abbrechen</button></div>
+          </section>
+          <section id="invSelected" hidden>
+            <small id="invMeta"></small><h3 id="invTitle"></h3>
+            <div id="invBalance"></div><div id="invBins"></div>
+            <div id="invMovement">
+              <div class="invFields">
+                <label>Vorgang<select id="invOp"><option value="out">Entnahme</option><option value="in">Zugang</option><option value="move">Umlagerung</option><option value="count">Inventur am Lagerort</option></select></label>
+                <label><span id="invQtyLabel">Menge</span><input type="number" id="invAmount" min="1" value="1"></label>
+                <label>Lagerort<input list="invPlaces" id="invOrigin" maxlength="48" autocomplete="off"></label>
+                <label id="invDestination" hidden>Neuer Lagerort<input list="invPlaces" id="invTarget" maxlength="48" autocomplete="off"></label>
+              </div>
+              <button id="invMove" class="primary">Buchung prüfen</button>
+            </div>
+            <details id="invChange"><summary>Artikeldaten</summary>
+              <div class="invFields">
+                <label>Bezeichnung<input id="invEditName" maxlength="72"></label>
+                <label>Artikelcode<input id="invEditCode" maxlength="48"></label>
+                <label>Mindestbestand<input id="invEditMin" type="number" min="0"></label>
+              </div>
+              <button id="invEdit">Änderung prüfen</button> <button id="invArchive">Archivieren</button>
+            </details>
+            <button id="invRestore" hidden>Wiederherstellen</button>
+            <details id="invShare"><summary>Projektfreigaben</summary>
+              <small>Freigegebene Projekte greifen auf denselben Bestand und dieselben Lagerorte zu. Das Journal bleibt hier.</small>
+              <div id="invGrants"></div>
+              <div class="invFields">
+                <label>Zielprojekt<input id="invProject" maxlength="48"></label>
+                <label>Recht<select id="invMode"><option value="read">Lesen</option><option value="book">Lesen und buchen</option></select></label>
+              </div>
+              <button id="invGrant">Freigabe prüfen</button>
+            </details>
+            <details id="invLog"><summary>Buchungsjournal</summary><div id="invEvents"></div><button id="invMore" hidden>Ältere Buchungen</button></details>
+          </section>
+          <details id="invWorkbench" hidden><summary>Projektzwilling verbinden</summary>
+            <label>Werkstatteintrag<select id="invNode"></select></label>
+            <small id="invRelation"></small>
+            <div class="invBar"><button id="invImport">Als Artikel übernehmen</button><button id="invLink">Mit Auswahl verbinden</button><button id="invUnlink">Verknüpfung lösen</button></div>
+          </details>
+          <datalist id="invPlaces"></datalist>
+        </div>
+      </div>
+      <details><summary>Inventar per Sprache nutzen</summary>
+        <p>„Wie viele M3-Schrauben habe ich noch?“ · „Was fehlt im Inventar?“ · „Wo lagert der Akkuschrauber?“</p>
+        <p>„Buche vier M3-Schrauben aus Regal A aus.“ Prüfe die Ansage und bestätige in einer neuen Aufnahme mit den drei genannten Wörtern. Unter Stimmprofile lassen sich Lesen und Buchen getrennt freigeben.</p>
+      </details>
     </div>
   </section>
   <section id="life" hidden>

@@ -22,7 +22,7 @@ SOCKET = "/stations70/view.sock"
 def voice_access(person, workspace):
     allowed = {"world", "research", "handoff"}
     if workspace:
-        allowed.update(READ)
+        allowed.update(READ | {"inventory"})
     return person.level >= 3 and not allowed.isdisjoint(person.rights)
 
 
@@ -324,6 +324,7 @@ class Displays:
         before = hub.sound.epoch
         outcome, route = "identity", "room"
         hub.busy = True
+        booking, hub.booking = getattr(hub, "booking", None), None
         try:
             self.w.d.front.governor.voice()
             proof = await hub.worker("speaker", raw)
@@ -358,7 +359,7 @@ class Displays:
                 reply = allowed[phrase][:340]
             else:
                 reply, report, ctx = await terminal.answer(
-                    self.w, hub, r, person, text, check, before, workspace=view is not None
+                    self.w, hub, r, person, text, check, before, workspace=view is not None, booking=booking
                 )
                 route = ctx.route
                 if output and ctx.intent and ctx.intent.name == "dialog":

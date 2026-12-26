@@ -10,6 +10,7 @@ import aiohttp
 from .. import connections, dialogue, pixels
 from ..cameras import speech
 from ..initiative import WHY
+from ..inventory import commands as stock
 from ..delegation import voice as work_voice
 from . import capabilities, dialog, preferences, recovery, rooms, semantic, websearch
 from .model import ShortSpeech
@@ -67,6 +68,11 @@ def parse(text, previous=""):
     clean = text.strip().rstrip(".?!")
     simple = re.sub(r"^bitte +", "", clean.casefold().replace(",", "").strip())
     phrase = normal(simple)
+    if (local := stock.parse(text)) and not (
+        local[1] == "lookup" and phrase.startswith(("wo ist mein", "wo liegt mein")) and rooms.parse(simple)
+    ):
+        name, op, arg = local
+        return Intent(name, 4 if name == "booking" else 3, "inventory", op, arg)
     if preference := preferences.parse(phrase):
         return Intent("preference", 2 if preference == "undo" else 3, "memory", preference)
     if previous == "web" and phrase in websearch.SOURCES:
@@ -360,6 +366,12 @@ async def dispatch(hub, ctx, text):
     stream = ctx.stream
     short = getattr(ctx, "short", False)
     intent = parse(text, ctx.previous)
+    if getattr(ctx, "booking", None) and intent.name == "dialog" and normal(text) in {
+            "ja", "nein", "abbrechen", "abbruch", "ok", "stopp", "mach das", "mach es"}:
+        intent = Intent("booking", 4, "inventory", "cancel")
+    if (intent.name == "scene" and intent.arg == "locate" and "scene" not in ctx.rights
+            and "inventory" in ctx.rights and (local := stock.parse(text))):
+        intent = Intent("inventory", 3, "inventory", local[1], local[2])
     if (intent.name == "dialog" and ctx.previous == "web" and ctx.report
             and ctx.report.get("pending") and (ref := websearch.follow_up(text, ctx.report))
             and ref in {"confirmShipping", "declineShipping"}):
@@ -410,6 +422,9 @@ async def dispatch(hub, ctx, text):
             elif args:
                 intent = Intent(name, 3, "research" if name == "web" else name, *args)
     ctx.intent = intent
+    if intent.name in {"inventory", "booking"} and not short and not ctx.overlap:
+        if intent.name not in ctx.rights or capabilities.level(ctx, "inventory", "memory") < intent.level:
+            raise SourceUnavailable("Für diese Inventarfunktion fehlen die persönliche Freigabe oder die erforderliche Stufe.")
     if intent.name in dialog.READ and not short and not ctx.overlap:
         if intent.tool not in ctx.rights or capabilities.level(ctx,intent.tool) < 3:
             label = {"tasks":"Aufgaben", "calendar":"Kalender", "files":"Projektwissen"}[intent.name]
@@ -421,6 +436,8 @@ async def dispatch(hub, ctx, text):
     ctx.check()
     if getattr(ctx,"overlap",False) and intent.name not in ("dialog","info","pause"):
         raise ValueError("Überlappende Sprache ausschließlich im Gespräch")
+    if intent.name in {"inventory", "booking"}:
+        return stock.handle(ctx)
     if intent.name == "preference":
         return preferences.apply(ctx, intent.arg)
     if intent.name == "capabilities":

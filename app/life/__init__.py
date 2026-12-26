@@ -106,6 +106,9 @@ class Life:
         profile = j.profile(self.db, p) if self.level(p, "habits") else j.DEFAULT
         patterns = j.habits(episodes) if profile["learn"] and self.d.front.mind.learn else []
         graph = model.graph(self.d, p)
+        if self.d.inventory.level(p):
+            graph["shortages"] = [f"{r['name']} · {r['missing']} {r['unit']}"
+                                  for r in self.d.inventory.items(p) if r["missing"]]
         suggestions = j.forecast(
             goals, episodes, graph, int(time.time()), self.level(p, "habits") >= 4, patterns
         )

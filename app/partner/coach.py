@@ -90,7 +90,7 @@ def suggestions(d, p, rows):
     stale = twin.changed(d, p, rows)
     if stale:
         tips.append("Dateistand geändert · " + ", ".join(stale[:5]) + ". Maße oder Belege neu prüfen.")
-    tips.extend(twin.questions(rows)[:5])
+    tips.extend(twin.questions(d.inventory.project_rows(p, rows))[:5])
     for n in notes(d.db, p):
         if n["expires"] <= time.time():
             tips.append("Erinnerung neu bestätigen · " + n["topic"])
@@ -222,7 +222,8 @@ def health(d, p, public=False):
 
 async def solve(d, p, a, guard):
     question = clean(a["question"], 360)
-    rev, rows = twin.read(d.db, p)
+    rev, raw = twin.read(d.db, p)
+    rows = d.inventory.project_rows(p, raw)
     name = a.get("name", "")
     issues = suggestions(d, p, rows)
     proposals = twin.candidates(rows, name, a["value"]) if name else []
@@ -242,7 +243,8 @@ async def solve(d, p, a, guard):
 
     def check():
         guard()
-        if twin.read(d.db, p)[0] != rev or d.policy.view(p)["epoch"] != policy:
+        if (twin.read(d.db, p)[0] != rev or d.policy.view(p)["epoch"] != policy
+                or d.inventory.project_rows(p, raw) != rows):
             raise ValueError()
 
     async def consult(role, instruction, data, schema=None):

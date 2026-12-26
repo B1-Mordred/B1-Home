@@ -1,8 +1,9 @@
-"""Verified room speech with scoped read access and no action dispatcher."""
+"""Verified room speech with scoped reads and separately confirmed stock movements."""
 from dataclasses import dataclass
 import time
 
 from .. import pixels
+from ..inventory import commands as stock
 from . import capabilities, commands, dialog, recovery, semantic, websearch
 from .profiles import normal
 
@@ -30,7 +31,7 @@ class RoomTurn:
     previous = ""
 
 
-async def answer(world, hub, r, person, text, check, before, *, workspace):
+async def answer(world, hub, r, person, text, check, before, *, workspace, booking=None):
     """Called after complete authentication and replay check on every utterance."""
     p = r["p"]
     source = "term/" + r["name"]
@@ -43,6 +44,12 @@ async def answer(world, hub, r, person, text, check, before, *, workspace):
     store = getattr(hub, "dialog", None)
     if store:
         store.expire()
+    if stock.parse(text):
+        if not workspace or before != hub.sound.epoch:
+            raise ValueError()
+        ctx.intent = commands.parse(text)
+        ctx.booking = booking
+        return stock.handle(ctx), None, ctx
     if capabilities.question(text):
         return capabilities.status(ctx), None, ctx
     if phrase in dialog.TAKE | dialog.RESUME:

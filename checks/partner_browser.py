@@ -20,6 +20,53 @@ from app.partner import twin
 class Browser(baseline.Browser):
     test_initiative = None
 
+    async def test_inventory(self):
+        async with async_playwright() as pw:
+            browser = await pw.chromium.launch(headless=True, executable_path=os.getenv("CHROMIUM"),
+                args=["--disable-dev-shm-usage", "--disable-gpu", "--disable-background-networking"])
+            try:
+                page = await browser.new_page(viewport={"width": 1280, "height": 900})
+                errors = []
+                page.on("pageerror", lambda e: errors.append(str(e)))
+                page.set_default_timeout(7000)
+                await page.goto(str(self.site.make_url("/")))
+                key = integration.secret("login")
+
+                async def confirm(text):
+                    await page.locator("#preview").filter(has_text=text).wait_for()
+                    await page.fill("#extraCode", key)
+                    await page.click('#confirm button[value="yes"]')
+                    await page.wait_for_selector('#deskMessage:has-text("Inventar aktualisiert")')
+
+                await page.fill("#code", key)
+                await page.click("#login button")
+                await page.click("#work")
+                await page.click("#invNav")
+                await page.click("#invNew")
+                for k, v in {"Name":"M3-Schrauben","Code":"0123456789","Start":"8","Minimum":"5","Place":"Regal A"}.items():
+                    await page.fill("#inv"+k, v)
+                await page.click("#invSave")
+                await confirm("Anfangsbestand 8")
+                await page.wait_for_selector('#invBalance:has-text("8 Stück")')
+                await page.fill("#invSearch", "0123456789")
+                await page.press("#invSearch", "Enter")
+                await page.fill("#invAmount", "4")
+                await page.click("#invMove")
+                await confirm("Gesamtbestand von 8 auf 4")
+                await page.wait_for_selector('#invBalance:has-text("4 Stück")')
+                await page.click("#invLog summary")
+                await page.wait_for_selector('#invEvents:has-text("Entnahme")')
+                await page.set_viewport_size({"width":390, "height":844})
+                await page.click('#invFilters [data-filter="low"]')
+                await page.click("#invList button")
+                await page.wait_for_selector('#invList:has-text("1 Stück fehlt")')
+                self.assertTrue(await page.evaluate("()=>desk.scrollWidth<=desk.clientWidth+1"))
+                await page.click("#deskClose")
+                self.assertFalse(await page.text_content("#invTitle"))
+                self.assertFalse(errors, errors)
+            finally:
+                await browser.close()
+
     async def test_console(self):
         desk = self.front.desk
         desk.files.root = Path(self.temp.name) / "project"

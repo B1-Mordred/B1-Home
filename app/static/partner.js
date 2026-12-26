@@ -103,6 +103,7 @@ window.partnerUI=({panel,sendAction,confirmAction,action,bind,options,block,relo
     clearTimeout(timer);timer=null;recorded=null;$("labRecord").hidden=true;empty("labRecorded");
   }
   function reset(){
+    $("labStock").disabled=$("labName").disabled=false;
     stop();invalidate();lab=null;project=null;steps=null;switchTab("labOverview");
     empty("labEvents","labNotes","labOffers","labVersions","labRows","labCount","labPerson","labShare","labRoot","labSkills",
       "labDriver","labStatus","labHealth","labVariable","labResult","labChoices","labDemonstration");
@@ -153,6 +154,7 @@ window.partnerUI=({panel,sendAction,confirmAction,action,bind,options,block,relo
   bind("labErase",()=>save("erase"));
   const keys={name:"Name",area:"Area",value:"Value",unit:"Unit",reason:"Why",path:"Path",driver:"Driver",factor:"Factor",low:"Low",high:"High",need:"Need",stock:"Stock",links:"Links"};
   const edit=r=>{
+    $("labStock").disabled=$("labName").disabled=!!r.central;
     for(const [k,id] of Object.entries(keys))set(id,k==="links"?(r[k]||[]).join("\n"):r[k]??(k==="area"?"Mechanik":""));
     $("labForm").open=true;$("labName").focus();
   };
@@ -298,7 +300,7 @@ window.partnerUI=({panel,sendAction,confirmAction,action,bind,options,block,relo
     for(const r of q.rows){
       const c=block($("labRows"),r.name+" · "+r.value+" "+r.unit,r.area+" · "+r.reason);
       c.append(element("small",[r.driver?"Änderung von "+r.driver+" × "+r.factor:"",r.low||r.high?(r.low||"–")+" bis "+(r.high||"–"):"",
-        ...r.links,r.need?"Bestand "+r.stock+" / "+r.need:"",r.path?r.path+" · "+r.sha.slice(0,10):""].filter(Boolean).join(" · ")),
+        ...r.links,r.central?"Inventar "+(r.stock??"gesperrt")+" / Bedarf "+r.need:r.need?"Bestand "+r.stock+" / "+r.need:"",r.path?r.path+" · "+r.sha.slice(0,10):""].filter(Boolean).join(" · ")),
         actionButton("Bearbeiten",()=>edit(r)),action("Entfernen",()=>save("remove",{name:r.name,rev:q.rev})));
     }
     for(const {id,title,stamp} of q.versions){

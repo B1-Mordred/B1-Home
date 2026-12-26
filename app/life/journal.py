@@ -298,7 +298,11 @@ def forecast(goals, episodes, graph, now, adaptive=False, patterns=()):
             )
         )
         r["trail"] = [e["ref"] for e in episodes if e["body"]["goal"] == r["ref"]]
+    for item in graph.get("shortages", ()):
+        advice.append((2, now, "Unter Mindestbestand · " + item))
     for part in graph["parts"]:
+        if part["stock"] is None:
+            continue
         missing = part["need"] - part["stock"]
         if missing > 0:
             advice.append((1, now, f"Material · {part['name']} · es fehlen {missing}"))

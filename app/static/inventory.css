@@ -1,0 +1,32 @@
+#inventory{overflow-wrap:anywhere;--mint:#72e8d2}
+#inventory .invBar,#inventory .invFilters,#invBins>div{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+#inventory .invBar,#invBins>div{justify-content:space-between;margin:14px 0}
+#invStatus,#invBalance,#invList span{color:var(--mint);font-variant-numeric:tabular-nums}
+#inventory .invGrid,#inventory .invFields{display:grid;gap:12px;grid-template-columns:repeat(2,minmax(0,1fr))}
+#inventory .invGrid{grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:24px;align-items:start}
+#inventory .invGrid>*,#inventory label{min-width:0}
+#invDetail{border:1px solid var(--edge);background:#101d2b88;border-radius:16px;padding:clamp(12px,2vw,24px);scroll-margin-top:60px}
+#inventory h3{font-size:clamp(21px,2.4vw,30px);letter-spacing:0;margin:6px 0}
+#inventory .invFields{gap:0 12px}
+#invList{margin-top:14px;max-height:54vh;overflow:auto;scrollbar-color:#315468 transparent}
+#desk #invList button{width:100%;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px;text-align:left;background:transparent;border:0;border-bottom:1px solid var(--edge);border-radius:0;padding:13px 10px}
+#invList small{grid-column:1/-1}
+#desk #invList button:is([aria-current=true],:hover){background:#173439;border-radius:9px}
+#desk #invList button[aria-current=true]{box-shadow:inset 3px 0 var(--mint)}
+#desk .invFilters button[aria-pressed=true]{color:var(--mint);border-color:#508d88}
+#invBalance{font-size:17px}
+#invBins>div{padding-bottom:8px;border-bottom:1px solid var(--edge)}
+#invMovement,#invRestore{margin-bottom:20px}
+@media(min-width:950px){
+  #invMovement .invFields{grid-template-columns:1.35fr 1fr 1.2fr}
+  #invDestination{grid-column:1/-1}
+  #desk #invMovement label{margin:4px 0 12px}
+}
+#invMovement button,#invCreate .primary{min-width:48%}
+#inventory details{padding:14px 0}
+#inventory details p,#invGrants button,#invRelation{margin-top:10px}
+@media(max-width:760px){
+  #inventory .invGrid{grid-template-columns:minmax(0,1fr);gap:14px}
+  #invList{max-height:30vh}
+}
+@media(max-width:470px){#inventory .invFields{grid-template-columns:minmax(0,1fr)}}

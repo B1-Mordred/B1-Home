@@ -570,11 +570,14 @@ async function changeMemory(data){
     const preview=await (await api("knowledge",data)).json();
     $("preview").textContent=preview.label;
     $("confirmTitle").textContent="Änderung bestätigen?";
+    $("stepUp").hidden=!preview.sensitive;$("extraCode").value="";
     const dlg=$("confirm");dlg.returnValue="no";dlg.showModal();
     dlg.onclose=async()=>{
+      const code=preview.sensitive?$("extraCode").value:undefined;
+      $("stepUp").hidden=true;$("extraCode").value="";
       if(dlg.returnValue!=="yes")return;
       try{
-        await api("knowledge",{action:"confirm",token:preview.token});
+        await api("knowledge",{action:"confirm",token:preview.token,code});
         if(["wipe","forget","forgetSkill","rollback","pause"].includes(data.action))cleanFeed();
         $("fact").value="";await loadMemory();
       }catch(e){$("minderror").textContent=e.message;}

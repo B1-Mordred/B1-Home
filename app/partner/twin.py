@@ -163,7 +163,9 @@ def describe(r):
         text += f" · Faktor {r['factor']} zu {r['driver']}"
     if r["low"] or r["high"]:
         text += f" · Grenzen {r['low'] or '–'} bis {r['high'] or '–'}"
-    if r["need"] or r["stock"]:
+    if r["stock"] is None:
+        text += " · Inventar nicht verfügbar"
+    elif r["need"] or r["stock"] or r.get("central"):
         text += f" · Bedarf {r['need']} · Bestand {r['stock']}"
     return text
 
@@ -288,11 +290,13 @@ def changed(d, p, rows):
 
 def questions(rows):
     return [
-        f"{k} · {r['need'] - r['stock']} Stück fehlen" for k, r in rows.items() if r["stock"] < r["need"]
+        (f"{k} · Inventar nicht verfügbar" if r["stock"] is None else f"{k} · {r['need'] - r['stock']} Stück fehlen")
+        for k, r in rows.items() if r["stock"] is None or r["stock"] < r["need"]
     ]
 
 
 def snapshot(d, p, rows):
+    rows = d.inventory.project_rows(p, rows)
     return "\n".join(
         [
             f"{p} · {len(rows)} Merkmale",
@@ -374,7 +378,7 @@ def design(d, p, a):
             body="\n".join(
                 [
                     "## Fehlmengen",
-                    *(questions(rows) or ["Kein erfasster Fehlbestand"]),
+                    *(questions(d.inventory.project_rows(p, rows)) or ["Kein erfasster Fehlbestand"]),
                     "## Geometrieprüfung",
                     "{{bericht}}",
                 ]
