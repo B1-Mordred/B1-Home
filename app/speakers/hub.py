@@ -52,7 +52,7 @@ class Access:
     report: object = None
     edit: str = ""
     route: str = "local"
-    mic: str = ""
+    mic: str | None = None
     cancelled: bool = False
 
     def session_only(self):
@@ -62,6 +62,8 @@ class Access:
     def check(self):
         h = self.hub
         if self.cancelled or self.serial != h.serial or self.project != h.project or h.state(self.sid) != "verified":
+            raise ValueError()
+        if self.mic is not None and h.inputs.get(self.channel, "") != self.mic:
             raise ValueError()
         if self.stream:
             self.stream.check("identify")
@@ -542,6 +544,18 @@ class Speakers:
         ctx.check()
         return ctx
 
+    def bind_input(self, ctx, mic):
+        """A changed input ends continuity before we offer a follow-up token.
+
+        This ephemeral marker never identifies a person or confers permissions.
+        """
+        if mic and not inputs.STAMP.fullmatch(mic):
+            raise ValueError()
+        if self.inputs.get(ctx.channel, "") != mic:
+            self.dialog.disconnect(ctx.channel)
+            self.inputs[ctx.channel] = mic
+        ctx.mic = mic
+
     async def public_reply(self, ctx, raw, epoch):
         """Short clips can only get a fixed, public reply. No context or dispatch."""
         def check():
@@ -637,6 +651,14 @@ class Speakers:
         """One clip, one trusted source, one decision. Ignore caller-supplied text, roles and scores."""
         self.expire()
         ctx = self.channel(sid, stream, slot)
+
+        def declined(message):
+            # Only the signed-in browser may show these fixed notices. Never
+            # put rejected speech, a profile name or a score in a response.
+            if ctx.source == "browser" and ui is not None:
+                ui["retry"] = message
+            return ""
+
         if turn:
             self.inflight[sid,turn] = (ctx,asyncio.current_task())
         now = time.monotonic()
@@ -644,31 +666,32 @@ class Speakers:
             raise ValueError()
         if len(raw) < 32000 and ctx.source != "browser" and not follow:
             raise ValueError()
-        if self.busy or self.enrollment or self.sound.muted():
-            return ""
+        if self.sound.muted():
+            return declined("Die Wiedergabe läuft noch oder klingt nach. Bitte kurz warten.")
+        if self.busy or self.enrollment:
+            return declined("Die Sprachverarbeitung ist noch belegt. Bitte kurz warten.")
         if ctx.source == "browser":
-            if mic and not inputs.STAMP.fullmatch(mic):
-                raise ValueError()
-            ctx.mic = mic
-            if self.inputs.get(ctx.channel, "") != mic:
-                self.dialog.disconnect(ctx.channel)
-                self.inputs[ctx.channel] = mic
+            self.bind_input(ctx, mic)
         if follow and self.dialog.token(ctx.channel) != follow:
             self.quality.add(ctx.project, now, "lost", follow=True)
-            return ""
+            return declined("Das Rückfragefenster ist abgelaufen. Bitte die ganze Frage neu stellen.")
         if len(raw) < (FOLLOW_FRAMES if follow else PUBLIC_FRAMES) * 640:
             self.quality.add(ctx.project, now, "short", follow=follow)
             raise ShortSpeech()
         before = self.sound.epoch
         if not await self.selection.enter(ctx.channel, raw):
-            return ""
+            return declined("Ein anderer Mikrofoneingang hat Vorrang.")
         ctx.check()
         if self.busy or self.enrollment or self.sound.epoch != before:
             return ""
         now = time.monotonic()
         while self.limits and now - self.limits[0] > 60:
             self.limits.popleft()
-        if len(self.limits) >= 24 or not self.sound.claim(raw, follow=bool(follow)):
+        if len(self.limits) >= 24:
+            return declined("Zu viele Sprachanfragen. Bitte einen Moment warten.")
+        if not self.sound.claim(raw, follow=bool(follow)):
+            if self.sound.overlaps(raw):
+                return declined("Die Aufnahme überschneidet sich mit der Wiedergabe. Bitte erneut fragen.")
             return ""
         self.limits.append(now)
         sound_epoch = self.sound.epoch
@@ -751,7 +774,7 @@ class Speakers:
             if not text:
                 if ctx.short and person:
                     raise commands.UnclearFollowUp()
-                return ""
+                return declined("Keine verständliche Sprache erkannt. Bitte die Frage wiederholen.")
             # Independent of the microphone, timestamp, gain, punctuation or selected profile.
             key = hash(profiles.normal(text))
             if key in self.last_words:
@@ -876,6 +899,8 @@ class Speakers:
                 ticket = secrets.token_urlsafe(20)
                 self.play_times[ticket] = (begin, sid, self.project, self.serial)
                 ui["playTicket"] = ticket
+            if not answer and sid != "device" and not ui:
+                ui["retry"] = "Die Anfrage wurde nicht bestätigt oder schon gehört. Bitte die Freigabe prüfen oder neu formulieren."
             return web.json_response({"answer": answer,**ui})
         except NoFinalAnswer:
             return web.json_response({"answer": "", "retry": "Keine vollständige Antwort erhalten. Bitte erneut fragen."})
@@ -906,6 +931,8 @@ class Speakers:
         now = time.monotonic()
         current = self.wakes.get(pair)
         if op == "acquire":
+            if ctx.source == "browser" and "X-B1-Input" in req.headers:
+                self.bind_input(ctx, req.headers["X-B1-Input"])
             key = secrets.token_hex(16).encode()
             if current:
                 await self.worker("room-drop", current[0])

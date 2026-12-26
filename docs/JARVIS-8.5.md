@@ -25,6 +25,14 @@ Für gekoppelte LAN-Terminals zusätzlich `./b1 terminals-install` ausführen. D
 
 Für weitere bereits eingerichtete Geräte gelten die [Startvarianten](JARVIS-8.0.md#bestehende-installation-aktualisieren). Bei einer Webvariante kann `./b1 web-check` mit einem öffentlichen Testbegriff den Suchweg prüfen. Modelle, Stimmprüfung und Sprachsynthese bleiben lokal. Nur die optionale öffentliche Recherche benötigt eine Internetverbindung.
 
+## Antworten lesen und Spracheingaben prüfen
+
+Im Sprachmodus zeigt B1 die vollständige übermittelte Antwort unter dem Ring. Bei langen Texten folgt die Anzeige dem Vorlesen ungefähr anhand der Abspieldauer. Mit Mausrad, Wischen oder den Pfeiltasten im Text übernimmst du das Scrollen. Bei reduzierter Bewegung bleibt die Anzeige von Anfang an stehen. **Im Verlauf lesen** öffnet die letzte Antwort am Anfang. Die Längenbegrenzung des verifizierten Kurzdialogs bleibt bestehen.
+
+Mit **Sprechen** startet die Aufnahme. **Fertig** sendet sie sofort zur lokalen Prüfung. Bei aktiver Stimmprüfung endet die Aufnahme nach zwei Sekunden Sprechpause auch automatisch. Im klassischen Modus bleibt die Bedienung mit zwei Klicks erhalten. Bei einem Mikrofonwechsel stellst du die erste Frage am neuen Eingang vollständig.
+
+Wenn nach „Ich höre zu“ keine Antwort kommt, beachte den Hinweis unter dem Ring. Bei zu wenig Sprache für die Stimmprüfung hilft eine vollständige Frage mit „Meine Anfrage lautet …“. Bei einer Überschneidung mit der Wiedergabe warte, bis der Ton verklungen ist. B1 zeigt die Hinweise nur an und sendet abgelehnte Anfragen nicht automatisch erneut. Unter **Stimmen → Dialogqualität** findest du die Auswertung der beim Dienst eingegangenen Anfragen.
+
 ## Websuche für die Stimme einrichten
 
 1. In der Projektsteuerung die Grenzen für Sprache und Recherche prüfen. Für automatische Abfragen zusätzlich Regeln prüfen.

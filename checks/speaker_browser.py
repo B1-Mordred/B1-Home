@@ -271,6 +271,180 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
             finally:
                 await browser.close()
 
+    async def test_full_voice_caption_scrolls_and_opens_at_start_of_answer(self):
+        async with async_playwright() as pw:
+            browser = await pw.chromium.launch(headless=True, executable_path=os.getenv("CHROMIUM"),
+                                               args=["--disable-dev-shm-usage", "--disable-gpu"])
+            try:
+                page = await browser.new_page()
+                page.set_default_timeout(5000)
+                site = str(self.site.make_url("/"))
+                await page.context.add_cookies([{"name":"b1home", "value":self.sid, "url":site}])
+                await page.goto(site)
+                await page.wait_for_selector("#main")
+                answer = "Anfang.\n" + "Ein ganzer Satz zum Mitlesen. " * 65 + "\n<kein-markup> Ende."
+                await page.evaluate('s=>bubble(false,"JARVIS",s) && true', answer)
+                self.assertEqual(await page.text_content("#transcript"), answer)
+                self.assertEqual(await page.locator("#transcript *").count(), 0)
+                await page.evaluate('()=>Promise.all($("caption").getAnimations().map(a=>a.finished))')
+                for width, height in [(1440,900), (390,844), (740,360), (320,568)]:
+                    await page.set_viewport_size(dict(width=width, height=height))
+                    await page.wait_for_selector("#readAnswer")
+                    await page.evaluate("()=>document.fonts.ready")
+                    metrics = await page.evaluate("""()=>{
+                      const t=$("transcript"),box=t.getBoundingClientRect();
+                      t.scrollTop=t.scrollHeight;
+                      return [box.top>=$("stage").getBoundingClientRect().top-1,
+                        $("readAnswer").getBoundingClientRect().bottom<=$("stage").getBoundingClientRect().bottom+1,
+                        t.clientHeight>=36,t.scrollTop>0,t.scrollHeight-t.clientHeight-t.scrollTop<=1,
+                        t.scrollWidth<=t.clientWidth,document.documentElement.scrollWidth<=innerWidth];
+                    }""")
+                    self.assertTrue(all(metrics), (width, height, metrics))
+                await page.click("#readAnswer")
+                await page.wait_for_selector("#main[data-view=chat]")
+                self.assertEqual(await page.locator("#feed article p").last.text_content(), answer)
+                self.assertTrue(await page.evaluate("""()=>{
+                    const feed=$("feed"),top=feed.getBoundingClientRect().top;
+                    const start=feed.querySelector("article").getBoundingClientRect().top;
+                    return start>=top-1&&start<top+40&&feed.scrollHeight>feed.clientHeight;
+                }"""))
+                await page.click("#core")
+                # Simulate the media clock. A deliberate scroll stops both kinds of
+                # following, even when another text chunk or a status poll arrives.
+                positions = await page.evaluate("""s=>{
+                  const t=$("transcript");
+                  Object.defineProperties(output,{duration:{value:10},currentTime:{value:6},paused:{value:false}});
+                  consoleUI.caption(s);
+                  consoleUI.followSpeech(s,0);
+                  const playing=t.scrollTop;
+                  t.dispatchEvent(new WheelEvent("wheel"));
+                  t.scrollTop=15;
+                  consoleUI.followSpeech(s,0);
+                  consoleUI.phase();
+                  const manual=t.scrollTop;
+                  consoleUI.caption(s);
+                  consoleUI.caption(s+" Mehr.",true);
+                  const live=t.scrollTop;
+                  t.dispatchEvent(new KeyboardEvent("keydown",{key:"Home"}));
+                  t.scrollTop=0;
+                  consoleUI.caption(s+" Mehr. Ende.",true);
+                  return [playing,manual,live,t.scrollTop];
+                }""", answer)
+                self.assertGreater(positions[0], 0)
+                self.assertEqual(positions[1], 15)
+                self.assertGreater(positions[2], positions[0])
+                self.assertEqual(positions[3], 0)
+                await page.emulate_media(reduced_motion="reduce")
+                self.assertEqual(await page.evaluate("""s=>{
+                  consoleUI.caption(s);
+                  consoleUI.followSpeech(s,0);
+                  consoleUI.caption(s+" Mehr.",true);
+                  return $("transcript").scrollTop;
+                }""", answer), 0)
+                await page.evaluate('()=>cleanFeed()')
+                self.assertTrue(await page.is_hidden("#readAnswer"))
+                self.assertEqual(await page.text_content("#transcript"), "")
+            finally:
+                await browser.close()
+
+    async def test_quiet_commands_rejections_and_recovery_on_primary_and_usb(self):
+        from app.speakers.model import speech
+
+        self.register()
+        await self.arm()
+        self.h.selection.delay = .001
+        self.front.cache = (float("inf"), dict(voice=True, fast=True, quality=False, hermes=False))
+        async with async_playwright() as pw:
+            browser = await pw.chromium.launch(headless=True, executable_path=os.getenv("CHROMIUM"),
+                                               args=["--disable-dev-shm-usage", "--disable-gpu", "--mute-audio"])
+            try:
+                page = await browser.new_page()
+                page.set_default_timeout(6000)
+                site = str(self.site.make_url("/"))
+                await page.context.add_cookies([{"name":"b1home", "value":self.sid, "url":site}])
+                await page.add_init_script('localStorage.setItem("b1.voice.wake","off");localStorage.setItem("b1.voice.speak","off");')
+                await page.goto(site)
+                await page.wait_for_function('()=>voiceUI.mode()==="verified"')
+                await page.evaluate("""async serial=>{
+                  const source=id=>({getTracks:()=>[],getAudioTracks:()=>[
+                    {readyState:"live",getSettings:()=>({deviceId:id})}]});
+                  stream=source("main");voiceSerial=serial;$("wake").checked=true;
+                  await voiceUI.identify("0",stream,false);
+                  voiceUI.inputs([{kind:"audioinput",deviceId:"usb"}]);
+                  $("additionalMics").querySelector("input").checked=true;
+                  navigator.mediaDevices.getUserMedia=async()=>source("usb");
+                  let usb;
+                  window.AudioWorkletNode=class {
+                    constructor(){this.port={set onmessage(callback){usb=callback;}};}
+                  };
+                  await voiceUI.extra({createMediaStreamSource:()=>({connect:()=>({connect(){}})})},stream);
+                  const old=window.fetch;
+                  window.sent=[];
+                  window.fetch=(url,args)=>{
+                    if(url==="/api/audio/wake")return Promise.resolve(new Response(JSON.stringify({awake:true})));
+                    if(url==="/api/voice-command")sent.push([args.headers["X-B1-Slot"],args.body.length]);
+                    return old(url,args);
+                  };
+                  window.speakClip=async (extra,n,manual=false)=>{
+                    const input=extra?data=>usb({data}):frame;
+                    const quiet=new Int16Array(1280);
+                    // 40 ms of voice and 40 ms of quiet per block. The 80 ms RMS
+                    // stays below 460 while the 20 ms frames pass the worker gate.
+                    const speech=quiet.map((_,i)=>i<640?Math.round(820*Math.sin(i*n*.1)):0);
+                    if(manual)record(true);
+                    else {await input(quiet);await input(quiet);}
+                    for(let i=0;i<32;i++)await input(speech);
+                    for(let i=0;i<(manual?25:extra?12:13);i++)await input(quiet);
+                    return {sent,alert:$("alerts").textContent,armed:!!stream&&$("wake").checked,
+                        result:$("transcript").textContent,recording};
+                  };
+                }""", self.h.serial)
+                first = await page.evaluate("()=>speakClip(false,1)")
+                self.assertEqual(first["sent"], [["0",45*1280]])
+                raw = next(c.args[1] for c in self.h.worker.await_args_list if c.args[0]=="speaker")
+                self.assertEqual(speech(raw)[1], 64)
+                self.assertEqual(first["result"], "OK")
+                self.text = ""
+                empty = await page.evaluate("()=>speakClip(false,2)")
+                self.assertIn("Sprache", empty["alert"])
+                with patch.object(self.h, "hear", side_effect=ValueError):
+                    denied = await page.evaluate("()=>speakClip(true,3)")
+                self.assertTrue(denied["armed"])
+                self.assertIn("nicht", denied["alert"])
+                self.text = "Erkläre die Entstehung des Mondes"
+                success = await page.evaluate("()=>speakClip(true,4)")
+                self.assertEqual(success["sent"][-2:], [["1",44*1280]]*2)
+                self.assertEqual(success["result"], "OK")
+                self.assertFalse(success["alert"])
+                self.text = "Wie entstehen Wolken?"
+                manual = await page.evaluate("()=>speakClip(false,5,true)")
+                self.assertFalse(manual["recording"])
+                self.assertEqual(len(manual["sent"]), 5)
+                self.assertEqual(await page.locator("#feed article p").all_text_contents(), ["OK"]*3)
+                # Waiting for synthesis must be visible and cancellable. Late
+                # audio must never be played after cancelling the turn.
+                stopped = await page.evaluate("""async ()=>{
+                  const old=window.fetch;
+                  let signal,played=false,release;
+                  window.fetch=(url,args)=>{
+                    if(url!=="/api/audio/tts")return old(url,args);
+                    signal=args.signal;
+                    return new Promise(resolve=>{release=()=>resolve(new Response("late"));});
+                  };
+                  output.play=async()=>{played=true;output.onended();};
+                  $("speak").checked=true;
+                  say("Test",voiceSerial);
+                  const pending=playback;
+                  await Promise.resolve();
+                  const state=[$("main").dataset.phase,!$("cancel").hidden];
+                  $("cancel").click();
+                  release();await pending;
+                  return [...state,signal.aborted,played,$("main").dataset.phase];
+                }""")
+                self.assertEqual(stopped, ["think",True,True,False,"ready"])
+            finally:
+                await browser.close()
+
     async def test_wake_latency_keeps_command_on_primary_and_usb(self):
         async with async_playwright() as pw:
             browser = await pw.chromium.launch(
@@ -383,8 +557,11 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
                   trace.push((await acknowledge("mute",[],[],{},"",()=>true)).length);
                   stream=null;return trace;
                 }""", base64.b64encode(cue_wav()).decode())
-                self.assertEqual(trace, [{"cue":"once"}, "unit-test", ["play",False,"talk"],
-                                         ["end",False], [True,1,1234], [False,0,""], 0])
+                self.assertEqual(trace[:5], [{"cue":"once"}, "unit-test", ["play",False,"talk"],
+                                             ["end",False], [True,1,1234]])
+                self.assertEqual(trace[5][:2], [False,0])
+                self.assertIn("Keine Sprache", trace[5][2])
+                self.assertEqual(trace[6], 0)
             finally:
                 await browser.close()
 
@@ -425,10 +602,12 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
                 await page.goto(site)
                 await page.wait_for_function('()=>voiceUI.mode()==="verified"&&$("speak").checked')
                 expected = []
+                long_answer = " ".join(["Dazu gehört ein vollständiger Satz."]*10)
                 for i, (question, raw, answer) in enumerate((
                     (HISTORY[0]["content"], HISTORY[1]["content"], HISTORY[1]["content"]),
                     (QUESTION, SEVEN + "</think>" + SEVEN, SEVEN),
                     ("Und acht plus eins?", "Vorläufig.</think>**Neun.** Ja, neun.", "Neun. Ja, neun."),
+                    ("Was gehört noch dazu?", long_answer, long_answer),
                     ("Und zehn plus eins?", "Vorläufig.</think> ", ""),
                 ), 1):
                     while self.h.sound.muted():
@@ -443,11 +622,12 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
                     }""", [i, self.h.serial, token])
                     if answer:
                         expected.append(answer)
+                        self.assertEqual(await page.text_content("#transcript"), answer)
                     else:
                         self.assertIn("erneut fragen", await page.text_content("#alerts"))
                     self.assertEqual(await page.locator("#feed article p").all_text_contents(), expected)
                     saved = self.h.dialog.history[(self.p, person, "browser/0")][1]
-                    self.assertEqual([a for _, a in saved], expected)
+                    self.assertEqual([a for _, a in saved], expected[-3:])
                     self.assertEqual(requests, expected)
                     self.assertEqual(calls, expected)
                 # The ordinary chat uses submit() and can start TTS at a sentence boundary.

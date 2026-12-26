@@ -92,7 +92,7 @@
 </aside>
 <section id="chat" class="scene" hidden aria-labelledby="chatTitle">
   <div class="bar"><h1 id="chatTitle">Gespräche</h1><button id="reset">＋ Neues Gespräch</button></div>
-  <div id="feed" role="log" aria-live="polite">
+  <div id="feed" role="log" aria-live="polite" tabindex="0">
     <section id="welcome">
       <h3>Wobei kann ich helfen?</h3>
       <div class="suggestions"><button data-text="/schnell Was fehlt noch beim Setup?">Setup prüfen</button><button data-text="/analyse Nutze b1_status und erkläre mir den letzten Prüfstand.">System analysieren</button></div>
@@ -1330,7 +1330,8 @@
     </button>
     <div id="caption">
       <div id="labPhase" role="status">Bereit</div>
-      <button id="transcript" hidden title="Gespräch öffnen"></button>
+      <div id="transcript" role="region" aria-label="Antwort" tabindex="0" hidden></div>
+      <button id="readAnswer" type="button" aria-controls="feed" hidden>Im Verlauf lesen</button>
       <span id="listening">Mikrofon aus</span>
       <div id="alerts" role="alert"></div>
     </div>

@@ -6,6 +6,24 @@ window.consoleUI=(()=>{
   const modes={keys:"keyboard",history:"chat",prefs:"settings"};
   let lastView="voice",scopeKey=null,latest="",summary="",pending=0,unread=0;
   let stopped=false,available=false,locked=false,extraInput=false,flight;
+  const reader=$("readAnswer");
+  let reading=false;
+  function sizeCaption(){
+    reader.hidden=text.hidden||!!summary||main.dataset.view!=="voice"||text.scrollHeight<=text.clientHeight+1;
+  }
+  new ResizeObserver(sizeCaption).observe(text);
+  // Keep the user's position once they take over from playback or the live stream.
+  for(const event of ["wheel","pointerdown","touchstart","keydown"])
+    text.addEventListener(event,()=>{reading=true;},{passive:true});
+  function followSpeech(sentence,start){
+    if(reading||reduce.matches||reader.hidden||output.paused||!Number.isFinite(output.duration)||
+       !output.duration||!latest.startsWith(sentence,start))return;
+    // Piper gives us duration but no word timings. Keep the estimated position
+    // inside the middle of the visible lines, including a partial streamed turn.
+    const fraction=(start+sentence.length*output.currentTime/output.duration)/latest.length;
+    const line=parseFloat(getComputedStyle(text).lineHeight);
+    text.scrollTop=Math.round((fraction*text.scrollHeight-text.clientHeight/2)/line)*line;
+  }
   // Use the rendered canvas bounds, including any interrupted flight. A late
   // measurement or a change of voice state can also move the compact ring.
   function glide(before,duration){
@@ -23,10 +41,10 @@ window.consoleUI=(()=>{
     ],{duration,easing:"cubic-bezier(.22,.72,.24,1)"});
   }
   function phase(follow=true){
-    const capturing=recording||extraInput;
-    const name=activeCue?"talk":capturing?"hear":!output.paused?"talk":busy||sending?"think":
+    const capturing=recording||extraInput,processing=sending||!!synthesis||window.voiceUI?.processing();
+    const name=activeCue?"talk":capturing?"hear":!output.paused?"talk":busy||processing?"think":
       stream?"ready":ctx?"waiting":stopped||locked?"off":"idle";
-    const labels={hear:"Ich höre zu",talk:"Ich spreche",think:sending&&!busy?"Ich erkenne Sprache …":"Ich denke nach …",
+    const labels={hear:"Ich höre zu",talk:"Ich spreche",think:synthesis?"Ich bereite den Ton vor …":processing&&!busy?"Ich prüfe die Anfrage …":"Ich denke nach …",
       ready:"Bereit",waiting:"Mikrofon wird geöffnet …",idle:available?"Bereit":"Sprachdienst nicht bereit",
       off:stopped?"Notstopp aktiv":"Sprachzugriff gesperrt"};
     const label=labels[name];
@@ -38,16 +56,20 @@ window.consoleUI=(()=>{
     window.lightRing.phase(name);
     if(text.textContent!==value)text.textContent=value;
     text.hidden=!value;
-    text.disabled=!!summary;
-    $("listening").hidden=extraInput||!!(value&&!stream)||(!stream&&!available)||sending||busy||name==="talk"||name==="waiting";
-    $("send").disabled=busy||sending||recording;
-    $("mic").disabled=!!activeCue||!recording&&(locked||(!available&&!stream)||!!(ctx&&!stream)||sending||busy);
+    if(!value||summary)reader.hidden=true;
+    $("listening").hidden=extraInput||!!(value&&!stream)||(!stream&&!available)||processing||busy||name==="talk"||name==="waiting";
+    $("send").disabled=busy||processing||capturing;
+    $("mic").disabled=!!activeCue||!recording&&(locked||(!available&&!stream)||!!(ctx&&!stream)||processing||busy);
     if(before)glide(before,300);
   }
-  function caption(value){
-    const clean=value.trim().replace(/\s+/g," ");
-    latest=clean.length>148?clean.slice(0,147)+"…":clean;
+  function caption(value,append=false,spoken=false){
+    if(!append)reading=false;
+    latest=value;
     phase();
+    if(text.hidden||summary)return;
+    sizeCaption();
+    if(!append)text.scrollTop=0;
+    else if(!reading&&!reduce.matches&&!spoken)text.scrollTop=text.scrollHeight;
   }
   function highlight(id){
     const current=id==="rooms"?"roomView":id==="personal"?"todayView":"work";
@@ -75,7 +97,12 @@ window.consoleUI=(()=>{
     window.lightRing.small(!full,flightTime);
     if(old!==next)glide(before,flightTime);
     if(next==="keyboard")$("question").focus({preventScroll:true});
-    if(!$("chat").hidden)$("feed").scrollTop=$("feed").scrollHeight;
+    if(!$("chat").hidden){
+      const feed=$("feed"),last=feed.querySelector("article:last-of-type");
+      feed.scrollTop=feed.scrollHeight;
+      if(last&&last.getBoundingClientRect().height>feed.clientHeight)
+        feed.scrollTop+=last.getBoundingClientRect().top-feed.getBoundingClientRect().top-8;
+    }
     if(full&&active&&old!==next&&!$("mic").disabled)$("mic").focus({preventScroll:true});
   }
   reduce.addEventListener("change",()=>{if(reduce.matches)flight?.cancel();});
@@ -131,7 +158,7 @@ window.consoleUI=(()=>{
   document.addEventListener("fullscreenchange",()=>{$("prefsFull").textContent=document.fullscreenElement?"Vollbild beenden":"Vollbild";});
   $("notices").onclick=()=>window.goWorkspace(pending?"controlCenter":"rules",!!pending);
   core.onclick=()=>view("voice");
-  text.onclick=()=>view("chat");
+  reader.onclick=()=>{view("chat");$("feed").focus({preventScroll:true});};
   document.addEventListener("keydown",e=>{
     if(!active||e.defaultPrevented||e.isComposing||document.querySelector("dialog:modal"))return;
     if(e.key==="Escape"){
@@ -150,7 +177,7 @@ window.consoleUI=(()=>{
     }
   });
   for(const event of ["playing","pause","ended","error"])output.addEventListener(event,phase);
-  return {view,session,scope,project,status,highlight,phase,caption,
+  return {view,session,scope,project,status,highlight,phase,caption,followSpeech,
     extra:on=>{extraInput=on;phase();},
     summary:value=>{summary=value;phase();},
     returnFromWork:()=>view(lastView)};

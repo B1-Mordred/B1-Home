@@ -242,6 +242,54 @@ class Rig:
 
 
 class Flow(Rig, unittest.IsolatedAsyncioTestCase):
+    async def test_browser_reports_rejected_clips_without_spoken_feedback_or_retries(self):
+        self.register(rights=["context"])
+        await self.arm()
+        self.h.selection.delay = .001
+        self.h.sound.output(2)
+        echo = await (await self.speak()).json()
+        self.assertIn("Wiedergabe", echo["retry"])
+        self.assertFalse(echo["answer"])
+        self.assertNotIn("retry", await (await self.speak(device=True)).json())
+        self.h.sound.until = 0
+        self.assertNotIn("speaker", self.started)
+        self.bypass_signal()
+        self.text = ""
+        empty = await (await self.speak(2)).json()
+        self.assertIn("Sprache", empty["retry"])
+        self.assertFalse(empty["answer"])
+        self.assertFalse(self.h.dialog.history or self.up.requests)
+        self.text = "Wie lange kocht Reis?"
+        self.assertEqual((await (await self.speak(3)).json())["answer"], "OK")
+        for headers in ({}, {"X-B1-Follow":"expired"}):
+            res = await self.client.post("/api/voice-command", data=block(4),
+                headers={**self.origin, "X-B1-Voice":self.h.serial, **headers})
+            refused = await res.json()
+            self.assertFalse(refused["answer"])
+            self.assertTrue(refused["retry"])
+            self.assertNotIn(self.text, str(refused))
+        self.assertEqual(len(self.up.requests), 1)
+
+    async def test_acquire_new_input_without_inheriting_stale_follow_token(self):
+        self.register(rights=["context"])
+        await self.arm()
+        self.bypass_signal()
+        first = {**self.origin, "X-B1-Voice":self.h.serial, "X-B1-Input":"a"*64}
+        second = {**first, "X-B1-Input":"b"*64}
+        self.assertEqual((await self.client.post("/api/voice-command", data=block(1), headers=first)).status, 200)
+        token = self.h.dialog.token("browser/0")
+        self.assertTrue(token)
+        for headers, expected in ((first,token), (second,"")):
+            res = await self.client.post("/api/audio/acquire", headers=headers)
+            self.assertEqual((await res.json())["replyToken"], expected)
+        self.assertFalse(self.h.dialog.history)
+        stale = await self.client.post("/api/voice-command", data=block(2), headers={**second,"X-B1-Follow":token})
+        self.assertFalse((await stale.json())["answer"])
+        self.text = "Wie entsteht Schnee?"
+        fresh = await self.client.post("/api/voice-command", data=block(3), headers=second)
+        self.assertEqual((await fresh.json())["answer"], "OK")
+        self.assertEqual(self.started.count("speaker"), 2)
+
     async def test_enrollment_challenges_require_code_consent_and_no_raw(self):
         self.assertEqual((await self.control("begin", code="bad", consent=True, **fields())).status, 403)
         self.assertEqual((await self.control("begin", consent=False, **fields())).status, 403)

@@ -335,7 +335,7 @@ window.voiceUI=(()=>{
     }catch(e){release();throw e;}
   });
   const microphones=new Map(),markers=new Map(),pending=new Map();
-  async function identify(slot,source,interruptible){
+  function identify(slot,source,interruptible=false){
     const track=source.getAudioTracks()[0],id=track?.getSettings?.().deviceId;
     if(!track||track.readyState==="ended")return "";
     // Push-to-talk reopens the same microphone for each question. Only keep a
@@ -346,6 +346,10 @@ window.voiceUI=(()=>{
     markers.set(slot,{key,stamp});
     microphones.set(slot,{track,stamp,id,interruptible});
     return stamp;
+  }
+  function inputReady(slot,interruptible){
+    const input=microphones.get(slot);
+    if(input)input.interruptible=interruptible;
   }
   function stampFor(slot){
     const row=microphones.get(slot);
@@ -385,12 +389,14 @@ window.voiceUI=(()=>{
     const headers={"X-B1-Voice":serial,"X-B1-Slot":slot,"X-B1-Follow":follow,"X-B1-Input":stamp,"X-B1-Turn":turn};
     const item={turn,mark,headers,clip:[],checking:false,quiet:0};
     pending.set(slot,item);$("cancel").hidden=false;
+    window.consoleUI.phase();
     let result;
     try{result=await binary("voice-command",raw,headers);}
     catch(e){if(mark===generation)throw e;return;}
     finally{
       if(pending.get(slot)===item)pending.delete(slot);
       if(!pending.size&&!busy&&!outputId)$("cancel").hidden=true;
+      window.consoleUI.phase();
     }
     if(!active||mark!==generation||mode!=="verified")return;
     if(slot!=="0"&&(!channel||inputsBySlot.get(slot)!==channel))return;
@@ -404,7 +410,7 @@ window.voiceUI=(()=>{
       if(result.sources)renderSources(p.parentNode,result.sources);
       say(result.answer,serial,slot,sink,result.playTicket);
       refresh();
-    }else if(!$("wake").checked)$("alerts").textContent="Keine Freigabe oder mehrfach gehört.";
+    }else if(!pending.size&&!outputId)$("alerts").textContent="Keine bestätigte Sprachanfrage. Bitte erneut fragen.";
   }
   function inputs(list){
     const box=$("additionalMics");
@@ -456,9 +462,10 @@ window.voiceUI=(()=>{
         channel.capturing=on;
         window.consoleUI.extra([...inputsBySlot.values()].some(c=>c.capturing));
       }
-      const {serial,interruptible}=await binary("audio/acquire",new Uint8Array(),headers);
-      await identify(slot,source,interruptible);
+      const stamp=identify(slot,source);
+      const {serial,interruptible}=await binary("audio/acquire",new Uint8Array(),{...headers,"X-B1-Input":stamp});
       if(!serial||primary!==stream)throw new Error("Freigabe erneuern.");
+      inputReady(slot,interruptible);
       let waiting=false,checkingWake=false,clip=null,quiet=0,heard=false,chunks=[],follow="";
       headers["X-B1-Voice"]=serial;
       node.port.onmessage=async e=>{
@@ -470,10 +477,17 @@ window.voiceUI=(()=>{
             clip.push(e.data);
             const level=micLevel(e.data);
             window.lightRing.input(Math.min(1,level/2600));
-            if(level>460){heard=true;quiet=0;}else quiet++;
+            if(micActive(e.data)){heard=true;quiet=0;}else quiet++;
             if(clip.length>=150||quiet>=(heard?12:45)){
               const speech=combine(clip);clip=null;waiting=true;captureState(false);
-              try{if(heard)await command(speech,serial,slot,follow);}finally{waiting=false;}
+              try{
+                if(heard)await command(speech,serial,slot,follow);
+                else if(!pending.size&&!outputId)$("alerts").textContent=noSpeech;
+              }catch(e){
+                // A refused utterance is not a failed microphone lease. Each
+                // subsequent wake and command still needs fresh server checks.
+                if(stream===primary&&inputsBySlot.get(slot)===channel)error(e);
+              }finally{waiting=false;}
             }
           }else if(!waiting){
             if(chunks.length<=wakeBufferLimit())chunks.push(e.data);
@@ -488,7 +502,7 @@ window.voiceUI=(()=>{
             checkingWake=false;
             if(start){
               follow=data.follow||"";clip=start;quiet=0;
-              heard=!!follow||start.some(s=>micLevel(s)>460);captureState(true);
+              heard=!!follow||start.some(micActive);$("alerts").textContent="";captureState(true);
             }
           }
         }catch(e){if(stream===primary){stopInputs();error(e);}}
@@ -513,6 +527,7 @@ window.voiceUI=(()=>{
   document.addEventListener("visibilitychange",()=>{
     if(document.hidden){if(panel.open)reset();if(mode==="verified")stopInputs();}
   });
-  return {status,reset,command,extra,inputs,closeInputs,listening,identify,stampFor,cancelPending,interrupt,playing,replyOpen:()=>!!listeningSlot,
+  return {status,reset,command,extra,inputs,closeInputs,listening,identify,inputReady,stampFor,cancelPending,interrupt,playing,
+    processing:()=>pending.size>0,replyOpen:()=>!!listeningSlot,
     capturing:()=>[...inputsBySlot.values()].some(c=>c.capturing),mode:()=>mode};
 })();

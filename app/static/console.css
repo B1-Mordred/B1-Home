@@ -32,17 +32,20 @@ body:has(#main[hidden]){overflow:auto}
 #main[data-phase=think] #labPhase{color:#b4bdff}
 #main[data-phase=off] #labPhase{color:#ffc7a6}
 #main[data-phase=off] #wave{filter:grayscale(.7);opacity:.63}
-#transcript{padding:0;border:0;background:none;font-size:clamp(15px,1.45vw,26px);font-weight:430;line-height:1.4;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
-#transcript:hover{color:var(--a)}
+#transcript{font-size:clamp(15px,1.45vw,26px);font-weight:430;line-height:1.4;white-space:pre-wrap;overflow-wrap:anywhere;max-width:100%;max-height:2lh;overflow:auto;overscroll-behavior:contain;scrollbar-color:#4bcad9 transparent;scrollbar-width:thin}
+#transcript:focus-visible{outline:2px solid var(--a);outline-offset:3px;border-radius:4px}
+#readAnswer{padding:3px 8px;background:transparent;border:none;color:var(--a);font-size:var(--legend);text-decoration:underline;text-underline-offset:.2em}
+#alerts:empty{display:none}
 #main:not([data-view=voice])[data-phase=idle] #caption:has(#transcript:not([hidden])) #labPhase{display:none}
 #listening{font:400 var(--legend)/1.5 system-ui;color:var(--muted)}
 #alerts:not(:empty){width:100%;font-size:14px;max-height:8dvh;overflow:auto;overflow-wrap:anywhere}
-#main[data-view=voice] #presence{flex:1;flex-direction:column;gap:0;justify-content:center;min-height:0}
-#main[data-view=voice] #core{width:min(90vw,59dvh);max-height:80%;height:auto;flex:0 1 auto;min-height:0}
+#main[data-view=voice] #presence{flex:1;flex-direction:column;gap:0;justify-content:center;min-height:0;padding-bottom:1.2dvh}
+#main[data-view=voice] #core{height:min(90vw,59dvh);max-height:80%;width:auto;flex:0 1 auto;min-height:0}
 #main[data-view=voice] #core:after{content:"";position:absolute;inset:50% auto auto 50%;height:1px;width:min(95vw,155dvh);transform:translateX(-50%);background:linear-gradient(90deg,transparent 0,#159cd673 25%,transparent 42% 58%,#159cd673 75%,transparent);z-index:-1}
-#main[data-view=voice] #caption{flex-direction:column;align-items:center;gap:clamp(5px,1.2dvh,15px);max-width:min(85vw,1040px);min-height:clamp(80px,13dvh,172px)}
+#main[data-view=voice] #caption{flex:none;flex-flow:column nowrap;align-items:center;gap:clamp(5px,1.2dvh,15px);width:min(85vw,1040px);max-width:100%;min-height:clamp(80px,13dvh,172px)}
 #main[data-view=voice] #labPhase{font-size:clamp(21px,1.86vw,37px)}
-#main[data-view=voice] #transcript{font-size:clamp(20px,2.05vw,39px);-webkit-line-clamp:3}
+#main[data-view=voice] #transcript{font-size:clamp(20px,2.05vw,39px);max-height:min(7lh,26dvh);max-height:clamp(2lh,round(down,26dvh,1lh),7lh);scrollbar-gutter:stable both-edges}
+#main[data-view=voice] #transcript:has(+ #readAnswer:not([hidden])){text-align:start}
 #main[data-view=voice] #listening{font-size:clamp(15px,1.22vw,22px)}
 #main[data-view=voice] #cancel{position:absolute;top:1%;right:var(--inset)}
 #main[data-phase=hear] #listening{color:#d5faff}
@@ -88,7 +91,8 @@ body:has(#main[hidden]){overflow:auto}
 #surface #chat{width:min(100%,980px);padding:12px 12px 0;overflow:hidden}
 #chat .bar,#preferences .bar{flex-wrap:wrap}
 #chat h1,#preferences h1{font-size:20px;letter-spacing:.04em}
-#feed{padding:8px 12px 12px 4px}
+#feed{min-height:0;padding:8px 12px 12px 4px}
+#feed article{flex:none}
 #feed article:not(.user){border-left:2px solid #2e849d;padding-left:16px}
 #feed .user{background:#112d3f}
 #preferences{width:min(100%,820px);border:0;background:transparent;padding:16px}
@@ -184,11 +188,10 @@ body:has(#main[hidden]){overflow:auto}
  #main:not([data-view=voice]) #presence{min-height:50px;max-height:22dvh;margin:4px 0}
  #main:not([data-view=voice]) #core{width:46px}
  #main #presence #transcript{font-size:16px}
- #main:not([data-view=voice]) #presence #transcript{-webkit-line-clamp:2}
  #main #labPhase{font-size:14px}
  #main[data-view=voice] #presence #labPhase{font-size:22px}
  #main[data-view=voice] #presence #caption{min-height:0}
- #main[data-view=voice] #core{width:min(94vw,52dvh)}
+ #main[data-view=voice] #core{height:min(94vw,52dvh)}
  #desk .roomBar{flex-wrap:wrap}
 }
 @media(max-width:610px){
@@ -210,8 +213,9 @@ body:has(#main[hidden]){overflow:auto}
 }
 @media(max-height:550px){
  :root{--top:42px;--bottom:90px;--key:48px}
- #main[data-view=voice] #core{width:min(75vw,39dvh)}
- #main[data-view=voice] #caption{min-height:0}
+ #main[data-view=voice] #core{height:min(75vw,39dvh)}
+ #main[data-view=voice] #caption{min-height:0;gap:3px}
+ #main[data-view=voice] #transcript{max-height:min(4lh,20dvh);max-height:clamp(2lh,round(down,20dvh,1lh),4lh)}
  #main:not([data-view=voice]) #presence{min-height:34px;margin:0}
  #main:not([data-view=voice]) #presence #core{width:34px}
  #main #presence #labPhase,#main #presence #transcript{font-size:14px}
@@ -234,7 +238,6 @@ body:has(#main[hidden]){overflow:auto}
 #tails{display:none}
 #main[data-view=voice] #tails{display:block;position:absolute;top:50%;left:50%;width:min(95vw,155dvh);height:44%;transform:translate(-50%,-50%);z-index:-1}
 #main[data-view=voice] #wave{transform:scale(1.21)}
-#main #transcript:disabled{opacity:1;color:inherit}
 #desk[data-section=dimensions]>:is(header,#deskNav,#deskMessage){display:none}
 #desk[data-section=dimensions] #dimensions{position:relative;min-height:100%;padding-block:26px 0}
 #desk #leaveMeasure{position:absolute;left:2px;top:0;padding:4px 8px;color:var(--muted);background:none;border:none}

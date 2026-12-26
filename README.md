@@ -85,7 +85,8 @@ Für Qwen4 fallen rund 37,3 GB Downloads plus Aufbereitung an. Für eine Erstins
 | „Arbeit → Sehen“ | Separates Qwen3-VL-2B mit Q4_K_M und F16-Bildprojektor auf Abruf. CPU-Fallback und lokale OCR. `/bildsuche Grundplatte` durchsucht das Projekt. |
 | „Suche im Web nach Polarlichtern“, „Recherchiere …“ oder `/web …` | Getrennter Dienst sucht und liest bis zu drei öffentliche Treffer ohne Rückfrage. Er zeigt Textauszüge und verlinkte Quellen |
 | `/recherche Polarlicht` | Erweiterter Quellenvergleich mit getrenntem PDF-Leser. Über „Arbeit → Recherche“ sind auch Beobachtungen möglich. |
-| „Sprechen“ | Erster Klick startet die Aufnahme, zweiter Klick übergibt sie zur lokalen Erkennung |
+| „Sprechen“ | Ein Klick startet die Aufnahme. „Fertig“ beendet sie sofort. Bei aktiver Stimmprüfung genügen nach dem Sprechen auch zwei Sekunden Pause. |
+| „Im Verlauf lesen“ | Öffnet lange Antworten am Textanfang. Im Sprachmodus kannst du direkt im Antworttext scrollen. |
 | Aktivierungstext | Bei geprüfter Stimme ist „Hey Jarvis“ voreingestellt. Der Text ist unter **Stimme & Persönlichkeit** änderbar. Bei einem eigenen Satz erst das Aufnahmesignal abwarten. |
 | [„Arbeit“](docs/ARBEITSBEREICH.md) | Projektquellen, Aufträge, Werkzeuge, ausführbare Python-Skills und Automatik |
 | [„Gedächtnis & Skills“](docs/GEDAECHTNIS.md) | Projekt wählen, privat sprechen, frühere Gespräche und Fakten suchen, gelernte Abläufe anzeigen, pausieren oder zurücksetzen |
