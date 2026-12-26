@@ -12,6 +12,7 @@ from .inventory import commands as stock, Problem as StockProblem
 from .world import model as world_model
 from .life import QUESTIONS as LIFE_QUESTIONS
 from .speakers.profiles import normal
+from .speakers.transcript import REPEAT
 from .speakers import capabilities, recovery, websearch
 from .cameras import hub
 from .speakers.hub import Speakers
@@ -22,7 +23,7 @@ from aiohttp import web
 from .common import CHAT, AGENT, app_for, auth, authorized, events, fail, key, send, sse_response
 from .research import query, target
 from . import knowledge, memory, desk, webreports, resources
-from .dialogue import DIRECT_REPLY, NoFinalAnswer, Visible, conversation, direct_answer, route, spoken
+from .dialogue import DIRECT_REPLY, FastReply, NoFinalAnswer, Visible, conversation, direct_answer, route, spoken
 
 SID = web.RequestKey("sid", str)
 STATIC = Path(__file__).parent / "static"
@@ -245,7 +246,9 @@ class Front:
             data["voiceStations"]=bool(self.speakers.stations.config)
             data["observing"]=self.speakers.stations.observation_end>time.monotonic()
             data["wakePhrase"] = self.character.data["wake"]
-            data["voiceBrowser"]=data["voiceMode"]=="verified" and "browser" in self.speakers.sources
+            mode, remembered, reason = self.speakers.browser_mode(req[SID])
+            data["voiceMode"], data["voiceRemembered"], data["voiceReason"] = mode, remembered, reason
+            data["voiceBrowser"]=mode=="verified" and (remembered or "browser" in self.speakers.sources)
             data["speakerPanel"]=self.speakers.available and not self.sessions[req[SID]]["private"]
             data["speakerProject"]=self.sessions[req[SID]]["project"]
             data["speakerPending"]=len(self.speakers.pending) if self.speakers.owner==req[SID] else 0
@@ -279,6 +282,8 @@ class Front:
         mode, text = route(prompt, data.get("mode", "auto"))
         if mode == "blocked":
             return fail(403, "Systemänderungen sind im Sprach- und Textchat gesperrt.")
+        if mode == "project":
+            return fail(422, "Für die lokale Projektsuche bitte /wissen und das Thema eingeben.")
         if mode == "web" and not text:
             return fail(422, "Was soll ich im Web suchen?")
         if mode == "clarify" or not text:
@@ -289,6 +294,9 @@ class Front:
         if session["busy"]:
             return fail(409, "Eine Antwort ist bereits unterwegs.")
         session["busy"] = True
+        grant = (session.get("autoResearch") if self.desk and data.get("source","typed") == "typed"
+                 and mode == "fast" and data.get("mode", "auto") == "auto" and prompt == text
+                 and req[SID] != "device" and not diagnostic and not self.remote and not session["private"] else None)
         try:
             question=normal(prompt).removeprefix("jarvis ")
             if inventory := stock.parse(prompt):
@@ -402,7 +410,11 @@ class Front:
             if (data.get("source") == "voice" and not match and not diagnostic
                     and data.get("mode","auto") in {"auto","web"} and not self.remote):
                 try:
-                    term = websearch.term(prompt) or (websearch.public(text) if mode == "web" else "")
+                    term = websearch.term(prompt)
+                    if term == "":
+                        return fail(422, websearch.CLARIFY)
+                    if term is None and mode == "web":
+                        term = websearch.public(text)
                 except ValueError:
                     return fail(422,"Nur einen öffentlichen Suchbegriff nennen.")
                 if term:
@@ -441,9 +453,6 @@ class Front:
             recalled,skill=await self.mind.prepare(session,text) if enabled else ([],None)
             start=time.monotonic()
             try:
-                grant = (session.get("autoResearch") if self.desk and source == "typed" and mode == "fast"
-                         and data.get("mode", "auto") == "auto" and prompt == text and req[SID] != "device"
-                         and not diagnostic and not self.remote and not session["private"] else None)
                 result=await self.respond(req, session, mode, text, recalled,skill,enabled,source,start, grant=grant)
             except (TimeoutError,aiohttp.ClientError,OSError):
                 if enabled:
@@ -494,7 +503,8 @@ class Front:
         project, epoch = grant
 
         def check():
-            if (self.sessions.get(req[SID]) is not session or session.get("autoResearch") is not grant
+            if (req.transport is None or req.transport.is_closing()
+                    or self.sessions.get(req[SID]) is not session or session.get("autoResearch") is not grant
                     or session["project"] != project or self.desk.policy.view(project)["epoch"] != epoch
                     or session["private"] or self.remote or not self.session_valid(session)
                     or not self.research_enabled):
@@ -502,16 +512,19 @@ class Front:
             self.desk.policy.require(project, "research", 4)
             self.desk.policy.require(project, "rules", 4)
 
-        check()
-        term = recovery.public_question(text, project) or recovery.fresh(text, project)
-        if not term:
-            await send(out, {"text":"Lokal fehlt mir die Antwort. Für eine öffentliche Suche brauche ich ein eigenständiges Thema ohne persönliche Details."})
-        else:
-            answer, report = await websearch.answer(self, term, check, automatic=True)
+        try:
             check()
-            if not report:
-                answer = "Lokal fehlt mir die Antwort. " + answer
-            await send(out, {"route":"web", "text":answer, "sources":report["sources"] if report else []})
+            term = recovery.fresh(text, project) or recovery.public_question(text, project)
+            if not term:
+                await send(out, {"text":"Lokal fehlt mir die Antwort. Für eine öffentliche Suche brauche ich ein eigenständiges Thema ohne persönliche Details."})
+            else:
+                answer, report = await websearch.answer(self, term, check, automatic=True)
+                check()
+                if not report:
+                    answer = "Lokal fehlt mir die Antwort. " + answer
+                await send(out, {"route":"web", "text":answer, "sources":report["sources"] if report else []})
+        except ValueError:
+            await send(out, {"error":"Antwort unvollständig. Die öffentliche Nachsuche ist gesperrt."})
         await send(out, b"[DONE]")
         return out
 
@@ -562,6 +575,11 @@ class Front:
             data["messages"] = [data["messages"][0], data["messages"][-1]]
         async with self.http.post(url+"/chat/completions", json=data, headers=headers,
                                   allow_redirects=False, timeout=360) as src:
+            if grant and src.status in (429, 503, 504):
+                out = sse_response()
+                await out.prepare(req)
+                await send(out, {"route": mode})
+                return await self.recover_typed(req, session, grant, text, out)
             if src.status != 200 or src.content_type != "text/event-stream":
                 return fail(503, "Gewählte Route derzeit nicht verfügbar. Keine Wiederholung.")
             out = sse_response()
@@ -570,58 +588,60 @@ class Front:
             parts, filt, done = [], Visible(), False
             # LFM3 may only identify a draft at its closing tag. Keep the bounded
             # fast reply until DONE. Hermes still sends visible deltas immediately.
-            received = 0
+            reply = FastReply() if fast else None
             try:
                 async for raw in events(src.content):
                     if raw == b"[DONE]":
                         done = True
                         break
                     packet = json.loads(raw)
-                    if "error" in packet:
+                    if fast:
+                        reply.receive(packet)
+                        continue
+                    if not isinstance(packet, dict) or "error" in packet:
                         break
                     for choice in packet.get("choices", []):
-                        if grant and (choice.get("finish_reason") in {"tool_calls", "function_call", "content_filter"}
-                                or choice.get("delta", {}).get("tool_calls") or choice.get("delta", {}).get("function_call")):
-                            raise ValueError()
+                        if choice.get("finish_reason") not in (None, "stop"):
+                            raise NoFinalAnswer()
                         delta = choice.get("delta", {}).get("content")
                         if not isinstance(delta, str):
                             continue
-                        if fast:
-                            received += len(delta)
-                            if received > 65536:
-                                raise ValueError()
                         piece = filt.push(delta)
                         if filt.restart:
-                            if not fast and parts:
+                            if parts:
                                 # Already published text cannot be recalled. Do not join
                                 # the two answers or commit an ambiguous turn to memory.
                                 raise NoFinalAnswer()
                             parts.clear()
                         if piece:
                             parts.append(piece)
-                            if not fast:
-                                await send(out, {"text": piece})
-                if done and (tail := filt.finish()):
+                            await send(out, {"text": piece})
+                if done and not fast and (tail := filt.finish()):
                     parts.append(tail)
-                    if not fast:
-                        await send(out, {"text": tail})
-                if fast and done and any(p.strip() for p in parts):
-                    original = "".join(parts)
-                    local = direct_answer(text, original)
-                    if local != original:
-                        parts = [local]
-                    if grant and (capabilities.DENIAL.search(local) or recovery.MISS.search(local)):
+                    await send(out, {"text": tail})
+                if fast and done:
+                    local = direct_answer(text, reply.complete())
+                    if grant and (not local or recovery.unanswered(local)):
                         return await self.recover_typed(req, session, grant, text, out)
-                    if use_character and capabilities.DENIAL.search(local):
-                        parts = [capabilities.classic(self)]
-                    for piece in parts:
-                        await send(out, {"text": piece})
-            except (aiohttp.ClientError, TimeoutError, ValueError, TypeError):
+                    if local:
+                        if use_character and recovery.denial(local):
+                            local = capabilities.classic(self)
+                        parts = [local]
+                        await send(out, {"text": local})
+            except (aiohttp.ClientError, TimeoutError, ValueError, TypeError, AttributeError):
                 done = False
             answer = "".join(parts).strip()
             if self.desk and not session["private"] and source=="typed" and req[SID]!="device":
                 self.desk.partner.measure(session["project"],"Kurzchat" if fast else "Analyse",start,done and bool(answer))
             if done and answer:
+                if source == "typed" and req[SID] != "device" and not session["private"] and not self.remote:
+                    fresh = recovery.fresh(text, session["project"])
+                    if fresh or (not fast and recovery.unanswered(answer)):
+                        hint = "Aktualität ungeprüft." if fresh else "Die Analyse hat keine gesicherte Antwort."
+                        offer = self.research_enabled and not (self.desk and self.desk.policy.stopped)
+                        hint += (" Mit /web kannst du ein öffentliches Thema separat suchen."
+                                 if offer else " Die öffentliche Suche ist ausgeschaltet.")
+                        await send(out, {"text":"\n\n" + hint, "searchOffer":offer})
                 session["last"] = mode
                 memory.compact(session,({"role": "user", "content": text},
                                            {"role": "assistant", "content": answer}))
@@ -688,6 +708,8 @@ class Front:
         if path=="tts" and sid=="device" and self.speakers.state(sid)=="locked":
             return fail(403,"Sprachausgabe gesperrt.")
         if path!="tts" and self.speakers.vault.protected:
+            if path=="acquire" and sid!="device":
+                return await self.speakers.acquire_browser(req,sid)
             if path=="stt" or self.speakers.state(sid)!="verified":
                 return fail(403,"Sprecherkennung gesperrt. Unter Stimmen lokal aktivieren.")
             return await self.speakers.wake(req,sid,path)
@@ -735,6 +757,8 @@ class Front:
             if res.status != 200:
                 return fail(503, "Sprachdienst nicht verfügbar.")
             body=await res.read()
+            if path=="stt" and json.loads(body).get("uncertain"):
+                return web.json_response({"text":"","retry":REPEAT})
             if path=="wake" and (wake_before!=self.character.data["wake"] or self.speakers.sound.muted()):
                 return web.json_response({"awake":False})
             if path == "wake" and self.mic == lease_before and not self.sessions[sid]["private"]:

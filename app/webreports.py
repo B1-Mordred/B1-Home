@@ -53,6 +53,13 @@ class SearchUnavailable(ValueError):
         super().__init__("Webdienst nicht verfügbar")
 
 
+class NoEvidence(ValueError):
+    """A completed search without a usable answer. No remote text in diagnostics."""
+    def __init__(self, partial=False):
+        self.partial = partial
+        super().__init__("Kein passender Beleg")
+
+
 async def report(front,term):
     from .web import SEARCH
     if not front.research_enabled:
@@ -83,7 +90,7 @@ async def report(front,term):
         except research.WEB_ERRORS:
             continue
     if not sources:
-        raise ValueError()
+        raise NoEvidence()
     return compare(term,sources)
 
 

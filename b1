@@ -29,8 +29,10 @@ case "$action" in
   offline-devices-cameras) with_nodes=true; action=offline-cameras ;;
 esac
 case "$action" in
+  backup-recover|update-backup|update-check|update-compare|update-config|update-list|update-recover)
+    exec /bin/sh deploy/checkpoint.sh "$@" ;;
   valetudo-install|valetudo-test|valetudo-add|valetudo-signal|valetudo-remove|valetudo-off|terminal-flash|world-install|terminals-install|terminals-off|nodes-scan|nodes-install|nodes-wifi|nodes-usb|nodes-detach|nodes-off|speakers-install|voices-install|cameras-install|cameras-test|cameras-on|cameras-off|offline-cameras|install|setup|browser-test|configure|start|offline|stop|status|login|trust|forget-browsers|chat|ask|doctor|smoke|backup|restore|test|remote-on|remote-off|listener-on|listener-station|listener-off|offline-import|cpu-check|web-check|memory-check|work-check|vision-check|github-on|github-off|links-on|links-off|host|web-reload) ;;
-  *) echo "B1-Home: ./b1 install | setup | valetudo-install | valetudo-add KENNUNG | valetudo-remove KENNUNG | valetudo-signal KENNUNG | valetudo-test | offline-valetudo | offline-devices --valetudo | valetudo-off | configure | start | offline | stop | status | terminal-flash PORT PAKET | world-install | terminals-install | terminals-off | offline-terminals | offline-cameras-terminals | offline-devices-terminals | offline-devices-cameras-terminals | nodes-scan | nodes-install | nodes-wifi | offline-devices | offline-devices-cameras | nodes-usb /dev/ttyUSB0 | nodes-detach | nodes-off | web | web-terminals | trust | forget-browsers | login | chat | ask 'Frage' | doctor | smoke | cpu-check | web-check | memory-check | work-check | vision-check | github-on | github-off | links-on | links-off | host ID | web-reload | speakers-install | voices-install | cameras-install | cameras-test | cameras-on | cameras-off | offline-cameras | backup | restore ID | test | browser-test | offline-import | remote-on | remote-off | listener-on | listener-station | listener-off"; exit 0 ;;
+  *) echo "B1-Home: ./b1 install | setup | valetudo-install | valetudo-add KENNUNG | valetudo-remove KENNUNG | valetudo-signal KENNUNG | valetudo-test | offline-valetudo | offline-devices --valetudo | valetudo-off | configure | start | offline | stop | status | terminal-flash PORT PAKET | world-install | terminals-install | terminals-off | offline-terminals | offline-cameras-terminals | offline-devices-terminals | offline-devices-cameras-terminals | nodes-scan | nodes-install | nodes-wifi | offline-devices | offline-devices-cameras | nodes-usb /dev/ttyUSB0 | nodes-detach | nodes-off | web | web-terminals | trust | forget-browsers | login | chat | ask 'Frage' | doctor | smoke | cpu-check | web-check | memory-check | work-check | vision-check | github-on | github-off | links-on | links-off | host ID | web-reload | speakers-install | voices-install | cameras-install | cameras-test | cameras-on | cameras-off | offline-cameras | backup | restore ID | backup-recover ID | update-backup ZIEL | update-check ID | update-compare ID | update-config ID | update-list | update-recover ID | test | browser-test | offline-import | remote-on | remote-off | listener-on | listener-station | listener-off"; exit 0 ;;
 esac
 export B1_UID="$(id -u)" B1_GID="$(id -g)"
 export B1_ENDPOINT_MODE=local B1_ALLOW_REMOTE=false
@@ -73,13 +75,13 @@ mkdir -p .local/vault
 chmod 700 .local/vault
 if ! test -s .local/vault/master; then
   sealed=0
-  for db in .local/state/notes.sqlite .local/state/memory.sqlite .local/state/speakers.sqlite; do
+  for db in .local/state/notes.sqlite .local/state/memory.sqlite .local/state/speakers.sqlite .local/state/browsers.sqlite; do
     if test -s "$db"; then
       header=$(dd if="$db" bs=15 count=1 2>/dev/null | od -An -tx1 | tr -d ' \n')
       if test "$header" != 53514c69746520666f726d61742033; then sealed=1; fi
     fi
   done
-  if test "$sealed" = 1 || test -f .local/vault/initialized || test -n "$(find .local/backups -name secrets.sqlite -print -quit)"; then
+  if test "$sealed" = 1 || test -f .local/vault/initialized || test -n "$(find .local/backups \( -name secrets.sqlite -o -path '*/updates/u*.sqlite' \) -print -quit)"; then
     case "$action" in stop|valetudo-off|terminals-off|nodes-off|nodes-detach|cameras-off|remote-off|github-off|links-off|status) ;; *) echo "Tresorschlüssel .local/vault/master aus separater Sicherung wiederherstellen." >&2; exit 1 ;; esac
   else
     od -An -N32 -tx1 /dev/urandom | tr -d ' \n' > ".local/vault/master.$$"
@@ -516,16 +518,17 @@ case "$action" in
   stop) overlay="$overlay -f audio.yaml"; compose --profile '*' stop ;;
   backup)
     docker image inspect b1-home-web:3 >/dev/null 2>&1 || { echo "Zuerst das aktuelle Web-Image mit ./b1 test bauen oder offline laden."; exit 1; }
-    runjob vault ;;
+    runjob --entrypoint python vault -B - < deploy/backup.py ;;
   restore)
     overlay="$overlay -f audio.yaml"
     test -n "${2:-}" || { echo "Sicherungs-ID angeben"; exit 1; }
     case "$2" in *[!0-9]*) exit 2;; esac
     test -d ".local/backups/$2/keys" || test -f ".local/backups/$2/secrets.sqlite"
     docker image inspect b1-home-web:3 >/dev/null 2>&1 || { echo "Aktuelles Web-Image fehlt."; exit 1; }
+    test -f deploy/backup.py && test ! -L deploy/backup.py || exit 1
     compose --profile '*' down
     rm -f .local/github.enabled .local/connect.enabled .local/cameras.enabled
-    runjob vault "$2"
+    runjob --entrypoint python vault -B - "$2" < deploy/backup.py
     echo "Mit ./b1 start aktivieren." ;;
   remote-on)
     test -f .local/web.ready && test -f .local/agent.ready || exit 1

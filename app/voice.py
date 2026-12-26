@@ -202,9 +202,8 @@ class Speech:
             text, silence, confidence = transcribe_phrase(self.stt, follow_signal(waveform))
             return {"text":text.strip() if silence < .15 and confidence >= -.55 else ""}
         if op == "stt":
-            pieces, _ = self.stt.transcribe(samples.astype("float32") / 32768, language="de",
-                             beam_size=2, vad_filter=True, condition_on_previous_text=False)
-            return {"text": " ".join(p.text.strip() for p in pieces).strip()}
+            from .speakers.transcript import decode
+            return decode(self.stt, samples.astype("float32") / 32768)
         raise ValueError()
 
 

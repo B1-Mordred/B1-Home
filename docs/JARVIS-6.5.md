@@ -1,5 +1,18 @@
 # JARVIS 6.5 · Wohnung, ESP und lokale Automatik
 
+### Offline-Bau auf einem vorbereiteten B1
+
+Der ESP8266-Bau prüft die drei vorbereiteten Bibliotheksverzeichnisse vor jedem Lauf
+und verwendet einen eigenen temporären Paketindex. Das Alter des allgemeinen
+PlatformIO-Caches spielt dafür keine Rolle. Fehlt eine Datei oder weicht ihr Inhalt ab,
+bricht der Bau ab. Die Firmware auf dem Gerät bleibt unverändert.
+
+Für einen Werkzeugwechsel zuerst Versionen, Pfade und Prüfsummen in
+`app/nodes/offline.py` mit einem geprüften Image abgleichen und beide Boards mit
+abgelaufenem HTTP-Cache ohne Netz kompilieren. Eine neue Werkzeugkette erfordert
+ein neu vorbereitetes ESP-Image. Weder den globalen Cache verlängern noch einen
+Netzzugang für den laufenden Baudienst einrichten.
+
 Unter **Projekte → Geräte** richtest du einen Raum und ein Gerät ein, prüfst die Verdrahtung und verfolgst dessen Rückmeldungen. Alle Berechnungen laufen auf B1 oder dem zugeordneten ESP. Die Geräteerweiterung ist zunächst aus. Sie benötigt weder einen Cloud-Zugang noch Home Assistant. Für eine vorhandene Home-Assistant-Installation gilt weiter die getrennte Freigabe des bisherigen Adapters. Dieser Adapter bleibt im Offline-Modus abgeschaltet.
 
 ## Auf B1 einrichten

@@ -8,6 +8,7 @@ from pathlib import Path, PurePosixPath
 import re
 import secrets
 from . import storage
+from .flows import SuggestionError
 from .initiative import Initiative
 from .delegation import Board
 from . import inventory
@@ -325,7 +326,9 @@ class Desk:
             lines.append(f"Möglicher Widerspruch · {subject} {relation} {objects[:180]}")
         return "\n".join(lines)
 
-    def set_policy(self,p,n,tools):
+    def set_policy(self,p,n,tools,*,halt=False):
+        if not halt and self.policy.unchanged(p,n,tools):
+            return False
         targets={r[0] for r in self.db.execute("""SELECT DISTINCT target FROM shared
                 JOIN items ON item=id WHERE project=?""",(p,))}
         self.policy.change(p,n,tools)
@@ -352,6 +355,7 @@ class Desk:
             if self.policy.limit(p,"rules")<2:
                 self.db.execute("UPDATE timers SET enabled=0 WHERE project=?",(p,))
         self.schedule.log(p,"Autonomie",str(n))
+        return True
 
     def recipe(self,p,data):
         self.policy.require(p,"files")
@@ -523,7 +527,11 @@ class Desk:
             n=data["level"]
             limits=self.policy.validate(n,data["tools"])
             payload={"level":n,"tools":limits}
-            detail=f"Autonomie {n} · Obergrenzen {limits}\nHintergrundaufträge werden unterbrochen. Anmeldecode erneut eingeben."
+            effect=("Grenzen unverändert. Arbeitszeiten und Freigaben bleiben erhalten."
+                    if self.policy.unchanged(p,n,limits) else
+                    "Hintergrundaufträge werden unterbrochen. Arbeitszeiten, Warnungen und Planaktualisierung "
+                    "werden zurückgesetzt. Stimmprüfung und Freigaben erneut einrichten.")
+            detail=f"Autonomie {n} · Obergrenzen {limits}\n{effect} Anmeldecode erneut eingeben."
         elif action in ("share","unshare"):
             target=memory.project(data["target"])
             row=self.db.execute("SELECT body FROM items WHERE project=? AND id=? AND kind<>'episode'",(p,ident)).fetchone()
@@ -693,7 +701,8 @@ class Desk:
                    for other in self.front.sessions.values()):
                 raise ValueError()
             authority.credentials(self.front,data.get("code",""))
-            self.set_policy(p,a["level"],a["tools"])
+            if not self.set_policy(p,a["level"],a["tools"]):
+                return {"text":"Autonomie unverändert."}
             return {"text":"Autonomie aktualisiert."}
         if action in ("share","unshare"):
             if not self.db.execute("SELECT 1 FROM items WHERE project=? AND id=? AND body=? AND kind<>'episode'",
@@ -855,7 +864,7 @@ class Desk:
         if op=="halt" and self.policy.stopped:
             return {"text":"Globaler Notstopp bereits aktiv."}
         if op=="halt":
-            self.set_policy(p,0,{})
+            self.set_policy(p,0,{},halt=True)
             return {"text":"Projekt angehalten. Nur Beobachtung aktiv."}
         if op=="confirm":
             return await self.confirm(p,s,a)
@@ -999,7 +1008,7 @@ class Desk:
             self.issuing.add(p)
         try:
             return web.json_response(await self.dispatch(p,s,data))
-        except (SurveyError, inventory.Problem) as error:
+        except (SurveyError, SuggestionError, inventory.Problem) as error:
             return fail(422,str(error))
         except ERRORS:
             if data.get("action")=="inventory" or pending and pending[3]=="inventory":

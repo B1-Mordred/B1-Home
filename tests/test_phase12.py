@@ -67,7 +67,7 @@ class Organizer(unittest.IsolatedAsyncioTestCase):
             await self.act("card",item=dict(kind="task",minutes=40,title=title))
         ids=[c["id"] for c in pe.items(self.db,self.p) if c["kind"]=="task"]
         with patch("time.time",return_value=t(23,8,2)),patch.object(self.d.plan,"model",
-              return_value=json.dumps(dict(order=ids))) as model:
+              return_value=dict(order=ids)) as model:
             r=await self.ask("dayPlan",ai=True,cap=4)
             self.assertIn("Lokale KI",r["text"])
             self.assertEqual([b["id"] for b in r["blocks"]],ids)
@@ -80,12 +80,32 @@ class Organizer(unittest.IsolatedAsyncioTestCase):
                 await self.ask("reserve",indices=[1],snapshot=r["snapshot"],cap=4,auto=True)
             await self.act("revert",id=self.undo_id("reserve"))
             self.assertEqual(len(pe.items(self.db,self.p)),3)
-            model.return_value='{"order":[9001],"tool":"deliver"}'
+            model.return_value=dict(order=[9001],tool="deliver")
             r=await self.ask("dayPlan",ai=True,cap=4)
             self.assertIn("Regelbasiert",r["text"])
             self.assertNotIn(9001,[b["id"] for b in r["blocks"]])
             await self.ask("reserve",indices=[0],snapshot=r["snapshot"],cap=3,auto=True)
             self.assertEqual(len(pe.items(self.db,self.p)),4)
+
+    async def test_dayplan_binds_schema_to_exact_task_ids(self):
+        with patch("time.time",return_value=t(23,8,2)),patch.object(self.d.plan,"model") as model:
+            await self.ask("dayPlan",ai=True)
+            model.assert_not_awaited()
+            for count in range(1,5):
+                await self.act("card",item=dict(kind="task",minutes=20,title=f"Aufgabe {count}"))
+                ids=[c["id"] for c in pe.items(self.db,self.p)]
+                model.return_value=dict(order=ids[::-1])
+                plan=await self.ask("dayPlan",ai=True)
+                self.assertIn("Lokale KI",plan["text"])
+                self.assertEqual([b["id"] for b in plan["blocks"]],ids[::-1])
+                schema=model.await_args.kwargs["schema"]["properties"]["order"]
+                self.assertEqual((schema["minItems"],schema["maxItems"]),(count,count))
+                self.assertCountEqual(schema["items"]["enum"],ids)
+            for bad in [ids[:-1],ids+[99],ids[1:]+ids[1:2],[True]+ids[1:],["1"]+ids[1:]]:
+                model.return_value=dict(order=bad)
+                self.assertIn("Regelbasiert",(await self.ask("dayPlan",ai=True))["text"])
+            model.side_effect=ValueError()
+            self.assertIn("Regelbasiert",(await self.ask("dayPlan",ai=True))["text"])
 
     async def test_capacity_warnings_deduplicated_and_revoked(self):
         await self.act("card",item=dict(kind="task",title="Lange Aufgabe",minutes=180,due=t(23,10),lead=0))
@@ -300,7 +320,7 @@ class Organizer(unittest.IsolatedAsyncioTestCase):
         self.grant(4)
         await self.act("workHours",settings=cfg,cap=4)
         await self.act("card",item=dict(kind="task",title="Plan prüfen"))
-        with patch.object(self.d.plan,"model",return_value='{"order":[1]}') as model:
+        with patch.object(self.d.plan,"model",return_value=dict(order=[1])) as model:
             await dayplan.refresh(self.d.ops,t(23))
             await dayplan.refresh(self.d.ops,t(23,11))
             self.assertEqual(model.await_count,1)
@@ -421,7 +441,7 @@ class Organizer(unittest.IsolatedAsyncioTestCase):
         await self.act("card",item=dict(kind="task",title="Nachbereitung",parent=parent))
         ident=next(r["id"] for r in pe.items(self.db,self.p) if r["kind"]=="task")
         with patch("time.time",return_value=t(23,8,2)),patch.object(self.d.plan,"model",
-              return_value=json.dumps(dict(order=[ident],tool="deliver"))) as model:
+              return_value=dict(order=[ident],tool="deliver")) as model:
             r=await self.ask("dayPlan",ai=True)
             self.assertIn("Regelbasiert",r["text"])
             self.assertFalse(r["blocks"][0]["bookable"])

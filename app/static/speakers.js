@@ -2,7 +2,7 @@
 window.voiceUI=(()=>{
   const panel=$("voicePanel"), roles={guest:"Gast",family:"Familie",admin:"Administrator"};
   const limits={guest:2,family:3,admin:4}, modes={classic:"Klassischer Sprachchat",verified:"Stimmprüfung aktiv",locked:"Sprachzugriff gesperrt"};
-  let scope="",mode="classic",revision=0,edit=null,challenge=null,capture=null,available={},busyUI=false;
+  let scope="",mode="classic",remembered=false,revision=0,edit=null,challenge=null,capture=null,available={},busyUI=false;
   const inputsBySlot=new Map(), editor=$("voiceEdit");
   const permissions={inventory:"Inventar und Lagerorte lesen · Stufe 3",booking:"Inventar nach erneuter Sprachbestätigung buchen · Stufe 4",research:"Websuche · Suchbegriff verlässt B1",context:"Gespräch und Rückfragen",calendar:"Kalender",tasks:"Aufgaben",files:"Projektwissen",
     scene:"Raumauskünfte",reports:"Auftragsergebnisse vorlesen",timer:"Timer",card:"Aufgaben entwerfen",
@@ -62,7 +62,7 @@ window.voiceUI=(()=>{
     $("voiceConsent").checked=false;
     $("voiceRole").value="guest";
     $("voiceConsentRow").hidden=$("voiceBegin").hidden=false;
-    $("voiceUpdate").hidden=true;
+    $("voiceUpdate").hidden=$("voiceUpdateWarning").hidden=true;
     $("voiceEditTitle").textContent="Stimme einrichten";
     fields();
   }
@@ -135,7 +135,7 @@ window.voiceUI=(()=>{
     $("voiceEditTitle").textContent="Freigaben ändern";
     $("voiceRole").value=row.role;$("voiceName").value=row.name;
     $("voiceConsentRow").hidden=$("voiceBegin").hidden=true;
-    $("voiceUpdate").hidden=false;
+    $("voiceUpdate").hidden=$("voiceUpdateWarning").hidden=false;
     fields(row.level,row.rights,row.faceDevices);
     editor.scrollIntoView({block:"nearest"});
   }
@@ -168,10 +168,11 @@ window.voiceUI=(()=>{
     const state=await call("list");
     if(!valid(mark))return;
     $("voiceScope").textContent=scope+" · höchstens Stufe "+state.cap;
-    $("voiceState").textContent=modes[state.mode];
+    $("voiceState").textContent=[modes[state.mode],state.remembered?"Browserwahl auf B1 gespeichert":"",state.reason].filter(Boolean).join(" · ");
     quality(state.quality);
     requiredLevel=state.permissions;needs=state.requires;
-    $("voiceArm").disabled=!state.profiles.length||!state.cap;
+    $("voiceArm").disabled=!state.profiles.some(person=>person.level)||!state.cap;
+    $("voiceRemember").disabled=$("voiceArm").disabled||state.background;
     $("voiceArm").dataset.background=state.background?"yes":"no";
     $("voiceLegacy").hidden=state.mode!=="locked"||state.profiles.length>0;
     available=state.sources;
@@ -282,10 +283,19 @@ window.voiceUI=(()=>{
   });
   bind("voiceArm",async mark=>{
     if($("voiceArm").dataset.background==="yes"&&!window.confirm("Dauerbetrieb einschließlich Wiederanlauf beenden und nur diese Sitzung aktivieren?"))return;
+    if(remembered&&!window.confirm("Die gespeicherte Browserwahl löschen und nur diese Anmeldung aktivieren?"))return;
     const channels=selected("voiceInputs","input");
     if(!channels.length)throw new Error("Mindestens einen Spracheingang auswählen.");
     stopInputs();audioReady=false;await authenticated("arm",{channels});await load(mark);await refresh();
     notice("Im Browser starten Aktivierungswort und Vorlesen nach dem Schließen gemäß deinen Audioeinstellungen.");
+  });
+  bind("voiceRemember",async mark=>{
+    const channels=selected("voiceInputs","input");
+    if(channels.length!==1||channels[0]!=="browser")throw new Error("Bitte ausschließlich „Browser und USB“ auswählen.");
+    if(!window.confirm("Stimmprüfung im Projekt „"+scope+"“ für alle gültigen lokalen Browseranmeldungen auf B1 speichern? Das ersetzt die bisherige Sprachfreigabe. Mikrofone bleiben aus."))return;
+    stopInputs();audioReady=false;
+    await authenticated("remember",{channels,consent:true});await load(mark);await refresh();
+    notice("Gespeichert. Mit „Sprechen“ oder dem Aktivierungswort-Schalter startest du das Mikrofon selbst.");
   });
   bind("voiceLegacy",async mark=>{
     if(!window.confirm("Ohne Stimmprüfung zum klassischen Sprachchat zurückkehren?"))return;
@@ -442,8 +452,9 @@ window.voiceUI=(()=>{
   function closeInputs(){
     listeningSlot="";
     for(const [slot,c] of inputsBySlot){
+      const stamp=stampFor(slot);
       c.stream.getTracks().forEach(t=>t.stop());c.node.port.onmessage=null;
-      binary("audio/release",new Uint8Array(),{"X-B1-Slot":slot}).catch(()=>{});
+      binary("audio/release",new Uint8Array(),{"X-B1-Slot":slot,"X-B1-Input":stamp}).catch(()=>{});
     }
     microphones.clear();inputsBySlot.clear();window.consoleUI.extra(false);
   }
@@ -513,14 +524,15 @@ window.voiceUI=(()=>{
   }
   function status(s){
     if(scope&&scope!==s.speakerProject||!s.speakerPanel&&panel.open)reset();
-    const changed=mode!==s.voiceMode;
+    const changed=mode!==s.voiceMode||remembered!==!!s.voiceRemembered;
     if(changed&&outputId)interruptOutput(outputId);
     if(changed&&(stream||ctx))stopInputs();
-    scope=s.speakerProject;mode=s.voiceMode;
+    scope=s.speakerProject;mode=s.voiceMode;remembered=!!s.voiceRemembered;
     if(changed)window.dispatchEvent(new Event("b1-voice-mode"));
     $("voiceOpen").hidden=$("roomProfiles").hidden=!s.speakerPanel;
     $("moreInputs").hidden=mode!=="verified";
     for(const id of ["voiceOpen","roomProfiles"]){
+      $(id).title=s.voiceReason||"";
       $(id).textContent=s.observing?"Stimmen · Bildauswertung":s.speakerPending?"Stimmen · "+s.speakerPending+" prüfen":s.voiceStations?"Stimmen · Dauerbetrieb":mode==="verified"?"Stimmen · aktiv":"Stimmen";
       $(id).dataset.pending=s.speakerPending?"yes":"no";
     }

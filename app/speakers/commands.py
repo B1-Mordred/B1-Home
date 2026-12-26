@@ -88,6 +88,8 @@ def parse(text, previous=""):
     if previous == "web" and (follow := websearch.follow_up(simple)):
         return Intent("web", 3, "research", "", follow)
     query = websearch.term(clean)
+    if query == "":
+        return Intent("capabilities", 1, "speakers", "missingSearch")
     if query:
         return Intent("web", 3, "research", query)
     from ..valetudo.voice import parse as vacuum_intent
@@ -342,11 +344,11 @@ async def free_answer(hub, ctx, text, question, history, style):
     except (TimeoutError, aiohttp.ClientConnectionError):
         failure = "Das lokale Modell antwortet gerade nicht."
     else:
-        if capabilities.DENIAL.search(reply):
+        if recovery.denial(reply):
             if not recovery.public_question(question, ctx.project):
                 ctx.intent = Intent("capabilities", 1, "speakers")
                 return (failure + " " + capabilities.status(ctx))[:380].rstrip()
-        elif not recovery.MISS.search(reply):
+        elif not recovery.unanswered(reply):
             return reply
     ctx.check()
     if epoch != hub.sound.epoch or hub.sound.muted():
@@ -431,8 +433,13 @@ async def dispatch(hub, ctx, text):
             raise SourceUnavailable(f"Für {label} fehlen deinem Stimmprofil die Lesefreigabe oder Stufe 3.")
     if intent.name == "web" and not ctx.overlap and not short:
         # Distinguish an unavailable source from failed speaker authentication.
-        if (why := capabilities.reason(ctx, auto)) and hub.front.research_enabled:
-            raise SourceUnavailable(why)
+        if why := capabilities.reason(ctx, auto):
+            tools = ("research", "rules") if auto else ("research",)
+            if (hub.front.research_enabled or "research" not in ctx.rights
+                    or capabilities.level(ctx, *tools) < intent.level):
+                ctx.intent = Intent("capabilities", 1, "speakers")
+                ctx.check()
+                raise SourceUnavailable(why)
     ctx.check()
     if getattr(ctx,"overlap",False) and intent.name not in ("dialog","info","pause"):
         raise ValueError("Überlappende Sprache ausschließlich im Gespräch")
@@ -441,6 +448,8 @@ async def dispatch(hub, ctx, text):
     if intent.name == "preference":
         return preferences.apply(ctx, intent.arg)
     if intent.name == "capabilities":
+        if intent.arg == "missingSearch":
+            return websearch.CLARIFY
         hint = capabilities.status(ctx)
         if intent.arg == "fresh":
             return capabilities.reason(ctx) or "Für aktuelle Daten sag bitte „Suche im Web nach“ und nenne das Thema."

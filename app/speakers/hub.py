@@ -21,6 +21,7 @@ from .cues import Cues
 from .model import FOLLOW_FRAMES, PUBLIC_FRAMES, ShortSpeech, unit
 from .sound import Sound
 from .quality import Quality
+from .transcript import REPEAT
 from .stations import STATION, Stations
 
 UNAVAILABLE = (ValueError, TypeError, KeyError, IndexError, OSError, aiohttp.ClientError, *storage.ERRORS)
@@ -89,6 +90,8 @@ class Speakers:
         self.inflight = {}
         self.play_times = {}
         self.owner = self.project = self.epoch = None
+        self.persistent = False
+        self.acquiring = asyncio.Lock()
         self.serial = secrets.token_urlsafe(24)
         self.enrollment = None
         self.sound = Sound()
@@ -140,7 +143,7 @@ class Speakers:
             if not s or s["expiry"] <= now:
                 self.detach(self.owner)
         if self.owner and not self.valid():
-            self.lock()
+            self.lock(sid=self.owner)
         if self.enrollment and self.enrollment["expires"] <= now:
             self.enrollment = None
         if self.booking and self.booking[1] <= now:
@@ -182,12 +185,18 @@ class Speakers:
             and self.front.session_valid(s)
             and self.front.desk.policy.view(self.project)["epoch"] == self.epoch
             and self.front.desk.policy.limit(self.project, "speakers") >= 1
+            and (not self.persistent or inputs.browser_choice(self.vault.db, self.project)
+                 == (self.epoch, profiles.MODEL, True))
         )
 
-    def lock(self, sid=None, project=None, shutdown=False):
+    def lock(self, sid=None, project=None, shutdown=False, keep_browser=False):
         def match(user, p):
             return (sid is None or sid == user) and (project is None or project == p)
 
+        # A policy change or a hard stop revokes the choice even between logins.
+        if sid is None and not shutdown and not keep_browser:
+            with self.vault.db:
+                inputs.forget_browser(self.vault.db, project)
         if self.enrollment and match(self.enrollment["sid"], self.enrollment["p"]):
             self.enrollment = None
         if not match(self.owner, self.project):
@@ -204,6 +213,7 @@ class Speakers:
         self.cues.reset()
         self.prefix=None
         self.owner = self.project = self.epoch = None
+        self.persistent = False
         self.serial = secrets.token_urlsafe(24)
         self.pending.clear()
         self.sources.clear()
@@ -247,6 +257,76 @@ class Speakers:
             else "locked"
         )
 
+    def browser_mode(self, sid):
+        """Report eligibility without issuing a lease or taking over another session."""
+        mode = self.state(sid)
+        if mode == "classic":
+            return mode, False, ""
+        try:
+            p = self.local(sid)
+            choice = inputs.browser_choice(self.vault.db, p)
+            policy = self.front.desk.policy
+            if policy.limit(p, "speakers") < 1:
+                return "locked", bool(choice), "Notstopp, Projekt- und Sprachstufe prüfen."
+            if not choice:
+                reason = "Für dieses Projekt fehlt eine aktive Freigabe." if mode == "locked" else ""
+                return mode, False, reason
+            if choice != (policy.view(p)["epoch"], profiles.MODEL, True):
+                return "locked", True, "Eingang, Rechte oder Modell haben sich geändert. Erneut bestätigen."
+            if self.stations.config or self.enrollment or (self.owner and not self.persistent):
+                return "locked", True, "Eine andere Sprachfreigabe oder Aufnahme ist aktiv."
+            if self.owner and sid != self.owner and (
+                self.wakes or self.inflight or self.selection.batch or self.busy or self.jobs
+                or self.timers or self.pending or self.sound.muted()
+            ):
+                return "locked", True, "Mikrofon oder Sprachauftrag in einer anderen Anmeldung aktiv."
+            if not any(v.level for v in self.vault.profiles(p)):
+                return "locked", True, "Kein freigegebenes Stimmprofil."
+            return "verified", True, ""
+        except UNAVAILABLE:
+            return "locked", False, "Lokale Anmeldung und Stimmprofile prüfen."
+
+    async def acquire_browser(self, req, sid):
+        """Only an explicit microphone request can bind the remembered browser choice."""
+        try:
+            self.expire()
+            mode, remembered, reason = self.browser_mode(sid)
+            if mode != "verified":
+                return fail(403, reason)
+            if not remembered:
+                return await self.wake(req, sid, "acquire")
+            slot = req.headers.get("X-B1-Slot", "0")
+            stamp = req.headers.get("X-B1-Input", "")
+            if slot not in ("0", "1", "2", "3") or (stamp and not inputs.STAMP.fullmatch(stamp)):
+                raise ValueError()
+            if self.acquiring.locked():
+                return fail(409, "Ein Mikrofon wird gerade eingerichtet.")
+            if (sid, slot) in self.wakes and self.inputs.get("browser/" + slot, "") != stamp:
+                return fail(409, "Dieser Eingang ist in einem anderen Tab aktiv.")
+            async with self.acquiring:
+                if self.owner != sid:
+                    generation, p = self.serial, self.local(sid)
+                    ready = await self.worker("speaker-ready", b"")
+                    if (ready["model"] != profiles.MODEL or self.serial != generation or self.local(sid) != p
+                            or self.browser_mode(sid)[:2] != ("verified", True)):
+                        raise ValueError()
+                    # Invalidate the previous serial, dialogue, tickets and ephemeral input markers.
+                    self.lock(keep_browser=True)
+                    self.owner, self.project = sid, p
+                    self.epoch = self.front.desk.policy.view(p)["epoch"]
+                    self.sources = {"browser"}
+                    self.persistent = True
+                    serial = self.serial
+                    try:
+                        return await self.wake(req, sid, "acquire")
+                    except (Exception, asyncio.CancelledError):
+                        if self.serial == serial:
+                            self.lock(sid=sid)
+                        raise
+                return await self.wake(req, sid, "acquire")
+        except UNAVAILABLE:
+            return fail(403, "Stimmprüfung gesperrt. Anmeldung, Modell und Browserfreigabe prüfen.")
+
     async def worker(self, op, body):
         from ..web import VOICE
 
@@ -282,7 +362,7 @@ class Speakers:
             or self.front.remote
             or sid == "device"
             or s["private"]
-            or time.monotonic() >= s["expiry"]
+            or not self.front.session_valid(s)
         ):
             raise ValueError()
         return s["project"]
@@ -341,13 +421,16 @@ class Speakers:
                                     allowed["cam/" + d["id"]] = d["allow"]
             if self.local(sid) != p or self.serial != generation:
                 raise ValueError()
+            mode, remembered, reason = self.browser_mode(sid)
             return dict(
                 profiles=rows,
                 channels=inputs.load(self.vault.db, p),
                 permissions=profiles.RIGHTS,
                 requires=profiles.REQUIRES,
                 quality=dict(self.quality.report(p),selfTest=diagnostics.check()),
-                mode=self.state(sid),
+                mode=mode,
+                remembered=remembered,
+                reason=reason,
                 pending=previews,
                 sources=sources,
                 stations=stations,
@@ -410,16 +493,20 @@ class Speakers:
         elif action == "remove":
             self.vault.change(p, data["id"])
             self.front.desk.initiative.drop_voice(p,data["id"])
-            self.lock()
+            self.lock(keep_browser=True)
         elif action == "update":
-            self.vault.change(p, data["id"], profiles.details(data))
-            self.front.desk.initiative.drop_voice(p,data["id"])
-            self.lock()
-        elif action == "arm":
+            if self.vault.change(p, data["id"], profiles.details(data)):
+                self.front.desk.initiative.drop_voice(p,data["id"])
+            self.lock(keep_browser=True)
+        elif action in ("arm", "remember"):
             self.front.desk.policy.require(p, "speakers", 1)
             generation = self.serial
             epoch = self.front.desk.policy.view(p)["epoch"]
             sources = inputs.validate(data["channels"]) if "channels" in data else inputs.load(self.vault.db, p)
+            if action == "remember" and (
+                data.get("consent") is not True or data.get("channels") != ["browser"] or self.stations.config
+            ):
+                raise ValueError()
             if (not sources or not any(v.level for v in self.vault.profiles(p))
                     or (await self.worker("speaker-ready", b""))["model"] != profiles.MODEL):
                 raise ValueError()
@@ -433,9 +520,12 @@ class Speakers:
             self.lock()
             with self.vault.db:
                 inputs.save(self.vault.db, p, sources)
-            self.owner, self.project = sid, p
-            self.sources = set(sources)
-            self.epoch = epoch
+                if action == "remember":
+                    self.vault.db.execute("INSERT INTO voice_browser VALUES(1,?,?,?)", (p, epoch, profiles.MODEL))
+            if action == "arm":
+                self.owner, self.project = sid, p
+                self.sources = set(sources)
+                self.epoch = epoch
         elif action == "begin":
             if data["consent"] is not True:
                 raise ValueError()
@@ -466,8 +556,9 @@ class Speakers:
             {
                 "legacy": "Klassisch",
                 "remove": "Entfernt",
-                "update": "Rechte geändert",
+                "update": "Profil gespeichert",
                 "arm": "Aktiviert",
+                "remember": "Stimmprüfung für Browser gespeichert",
                 "save": "Gespeichert",
                 "stations": "Dauerbetrieb aktiviert",
                 "join": "Dauerbetrieb verbunden",
@@ -803,6 +894,14 @@ class Speakers:
             if effective < 1:
                 return ""
             voice_ok=True
+            if result.get("uncertain") and commands.parse(text, ctx.previous).name in (
+                    "web", "dialog", "askWeb", "inventory", "booking"):
+                # The pending booking was consumed at turn start. Never reuse
+                # an uncertain confirmation. Stop commands stay available.
+                ctx.check()
+                self.last_words.pop(key, None)
+                outcome = "transcript"
+                return REPEAT
             if not ctx.overlap and not ctx.short and await self.front.rooms.pairing.verify(ctx, text):
                 outcome = "answered"
                 return "Probe bestätigt. Bitte am B1 weiter."
@@ -947,11 +1046,14 @@ class Speakers:
             key = secrets.token_hex(16).encode()
             if current:
                 await self.worker("room-drop", current[0])
-            serial = self.serial
+            ctx.check()
+            serial = ctx.serial
             await self.worker("room-reset", key)
-            if serial != self.serial:
+            try:
+                ctx.check()
+            except UNAVAILABLE:
                 self.forget(key)
-                raise ValueError()
+                raise
             self.wakes[pair] = (key, now + 90, self.sound.epoch)
             if sid == "device":
                 self.stations.device_alive()
@@ -960,6 +1062,8 @@ class Speakers:
             return web.json_response({"ok": True, "verified": True, "serial": serial, "interruptible":interruptible,
                                       "replyToken": self.dialog.token(ctx.channel)})
         if op == "release":
+            if self.persistent and self.inputs.get(ctx.channel, "") != req.headers.get("X-B1-Input", ""):
+                raise ValueError()
             if current:
                 self.wakes.pop(pair, None)
                 await self.worker("room-drop", current[0])

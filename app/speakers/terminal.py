@@ -58,16 +58,18 @@ async def answer(world, hub, r, person, text, check, before, *, workspace, booki
         store.disconnect(channel)
         return "Gespräch hier beendet.", None, ctx
     previous = store.room_reports.pop(channel, None) if store else None
+    query = websearch.term(text)
+    if query == "":
+        return websearch.CLARIFY, None, ctx
     follow = ""
     if (previous and previous[1] == ctx.ident and "context" in rights
             and store.allowed(ctx) and previous[2] == ctx.serial):
         follow = websearch.follow_up(text, previous[3])
-        if (not follow and "research" in rights and not websearch.term(text)
+        if (not follow and "research" in rights and not query
                 and not recovery.fresh(text, p) and not recovery.public_question(text, p)):
             name = await semantic.select(ctx, text, semantic.REPORT)
             if name in semantic.REPORT:
                 follow = name
-    query = websearch.term(text)
     auto = False
     if not query and not follow and "autoWeb" in rights:
         query = recovery.fresh(text, p)
@@ -75,7 +77,7 @@ async def answer(world, hub, r, person, text, check, before, *, workspace, booki
     if query or follow:
         if before != hub.sound.epoch:
             raise ValueError()
-        ctx.intent = commands.Intent("web", 4 if auto else 3, "research", query, follow)
+        ctx.intent = commands.Intent("web", 4 if auto else 3, "research", query or "", follow)
         ctx.report = previous[3] if follow else None
         reply = await commands.research_answer(hub, ctx, ctx.intent, auto)
         report = ctx.report

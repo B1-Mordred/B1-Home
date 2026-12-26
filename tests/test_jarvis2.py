@@ -30,6 +30,37 @@ class Flow(unittest.IsolatedAsyncioTestCase):
         self.plan=self.d.plan
         self.d.policy.change("A",4,dict(files=4,plan=4,python=4,rules=4))
 
+    async def test_literal_citation_and_required_terms(self):
+        goal="Nenne den Werkstoff des Bauteils Orion mit Beleg [1]."
+        answer="Der Werkstoff des Bauteils Orion ist Kupfer [1]."
+        fact="Der Werkstoff des Bauteils Orion ist Kupfer."
+        rows=[{"body":fact+" Für das Bauteil Orion ist ausschließlich Kupfer angegeben."}]
+        with patch.object(self.plan,"model") as model:
+            self.assertEqual((await self.plan.critique(goal,answer,rows,"Kupfer"))[0],"ok")
+            for subject in ("Bohrers Delta","Bolzens Mira"):
+                check=f"Nenne die Farbe des {subject} mit Beleg [1]."
+                color=f"Die Farbe des {subject} ist Gelb"
+                result=await self.plan.critique(check,color+" [1].",[dict(body=color+".")],"Gelb")
+                self.assertEqual(result[0],"ok")
+            for value,refs,word in [
+                (answer,[],"Kupfer"),(answer,rows,"Stahl"),(answer.replace("1","2"),rows,"Kupfer"),
+                (answer.replace("Kupfer","Zinn"),rows,"Zinn"),(answer,rows*2,"Kupfer"),
+                (answer,[dict(body=fact+" Dies war falsch.")],"Kupfer")]:
+                self.assertEqual((await self.plan.critique(goal,value,refs,word))[0],"unklar")
+            model.assert_not_awaited()
+
+    async def test_complex_review_requires_traceable_contradiction(self):
+        text="Die Dichtung ist aus Glas [1]."
+        refs=[dict(body="Die Dichtung ist aus Kork.")]
+        goal="Nenne den Werkstoff der Dichtung mit Beleg [1] und dann begründe die Wahl."
+        verdict=dict(finding="Widerspruch",reason="Werkstoff weicht ab",source=1,
+                     quote=refs[0]["body"],claim=text)
+        with patch.object(self.plan,"model",return_value=verdict) as model:
+            self.assertEqual((await self.plan.critique(goal,text,refs,""))[0],"Widerspruch")
+            for bad in (dict(quote="Andere Quelle"),dict(source=2),dict(source=True),dict(claim="Stahl")):
+                model.return_value=dict(verdict,**bad)
+                self.assertEqual((await self.plan.critique(goal,text,refs,""))[0],"unklar")
+
     async def drain(self):
         for _ in range(60):
             if not self.plan.executing:

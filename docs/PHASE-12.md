@@ -40,6 +40,10 @@ Die Befehle gelten für die angemeldete Texteingabe im lokalen Projekt. Sie lese
 
 ## Kalender und Arbeitszeit
 
+Bei der KI-Sortierung erhält das lokale Modell ein festes Antwortformat mit den zulässigen
+Aufgabenkennungen. Jede muss genau einmal vorkommen. Ohne passende Antwort erscheint
+„Regelbasiert“. Freie Zeitfenster und Fristen prüft in beiden Fällen die lokale Planung.
+
 Die Anzeige verwendet Europe/Berlin. Bei ganztägigen Terminen ist das Ende der erste freie Tag. Ein einzelner Montag endet am Dienstag um 00:00 Uhr. Die Eingabe mehrdeutiger oder ausfallender Ortszeiten während einer Zeitumstellung wird abgewiesen. Solche Vorkommen werden bei einer Serie ausgelassen.
 
 Wiederholungen sind täglich, wöchentlich, monatlich oder jährlich möglich. Das Intervall legt den Abstand fest. Die Anzahl schließt das erste Vorkommen ein. Für besondere Regeln stehen beispielsweise `FREQ=WEEKLY;BYDAY=MO,WE;COUNT=12` oder `FREQ=MONTHLY;BYDAY=1MO;COUNT=6` zur Verfügung. Ausnahmen werden zeilenweise als `JJJJ-MM-TT` eingegeben. Die Serie ist ein Eintrag. **Bearbeiten**, **Erledigt** und **Löschen** gelten für die ganze Serie. Um einen Einzeltermin zu verlegen, das bisherige Datum ausnehmen und den Ersatztermin gesondert anlegen. Die Kalenderansicht zeigt bis zu 250 Vorkommen für maximal 92 Tage.
@@ -92,6 +96,11 @@ Unter **Anwendungen** können bis zu 30 einzeln freigegebene Home-Assistant-Enti
 Nur unkritische Verbraucher freigeben. Auch ein virtueller Schalter kann eine andere Automation auslösen. Keine sicherheitsrelevanten Geräte oder indirekten Auslöser dafür in die Liste aufnehmen. Weder beliebige Dienste noch Skripte oder frei gewählte URLs sind für das Modell freigegeben.
 
 ## Autonomie und Datenschutz
+
+Die Vorschau der Projektgrenzen nennt die Folgen vor der Bestätigung. Beim erneuten
+Speichern gleicher Stufen bleiben Arbeitszeiten, Warnungen, Planaktualisierung und
+Freigaben erhalten. Bei einer Änderung diese Einstellungen neu einrichten. „Projekt
+anhalten“ widerruft auch auf Stufe 0 weiterhin die laufenden Freigaben.
 
 Für den persönlichen Bereich `B1_MEMORY_ENABLED=true` und `B1_WORKBENCH_ENABLED=true` verwenden. Hintergrundaufgaben benötigen `B1_AUTOMATION_ENABLED=true`. Im privaten Modus und bei externer KI ist der persönliche Arbeitsbereich gesperrt. Es gilt der kleinste Wert aus globalem Maximum, Projekt, allen beteiligten Werkzeugen und dem einzelnen Auftrag. Standard für neue Aufträge ist Stufe 2.
 

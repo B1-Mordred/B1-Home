@@ -5,8 +5,42 @@ BLOCK = re.compile(r"\b(sudo|powershell|rm -[rf]|shutdown|reboot|formatiere|inst
                    r"lösch(?:e)? (?:die |das |meine |alle )?(?:festplatte|datei|daten|notiz)|"
                    r"starte .*(?:server|rechner|dienst) neu|führe .*befehl)\b", re.I)
 COMPLEX = re.compile(r"\b(analysier\w*|debug\w*|programmier\w*|prüfe den code|erklär\w* ausführlich|"
-                     r"code.review|python|architektur|quellcode|php|sql|werkzeug|berechne|"
+                     r"code.review|berechne|"
                      r"plan(?:e|en|ung)|entwirf|konzipiere|vergleiche|implementier\w*|hermes)\b|\x60{3}", re.I)
+TECHNICAL = re.compile(r"\b(?:python|architektur|quellcode|php|sql|werkzeug)\b", re.I)
+FACT = re.compile(r"(?:was (?:ist|sind|bedeutet|kostet|versteht man unter)|wie (?:lautet|funktioniert|teuer ist)|"
+                  r"welche(?: ist)?) (?:[\w+-]+ ){0,7}[\w+-]+[.?!]?", re.I)
+SEARCH_PLACE = r"(?:im (?:internet|web|netz)|online)"
+SEARCH_PREFIX = re.compile(
+    r"(?:such(?:e)?|recherchiere|google|websuche|kannst du (?:bitte )?(?:recherchieren|suchen))\b"
+    rf"[\s,:!]*(?:(?:mal|für mich|{SEARCH_PLACE})(?=$|[\s,:])[\s,:]*)*"
+    r"(?:nach(?=$|[\s,:])[\s,:]*)?", re.I)
+
+
+def search_phrase(text):
+    """Strip politeness only at the command head, never inside the topic."""
+    clean = re.sub(r"^bitte[, ]+", "", text.strip().rstrip(".?!"), flags=re.I)
+    return re.sub(r"^(such(?:e)?|schau(?:e)?|sieh|recherchier(?:e)?|google|websuche)"
+                  r"[, ]+bitte(?=$|[, ])[, ]*", r"\1 ", clean, flags=re.I).strip()
+
+
+def search_fragment(phrase):
+    """Do not supply an absent verb or a missing topic, even after a previous search."""
+    return re.fullmatch(
+        rf"(?:[.…]+ *)?(?:(?:uche|che|he|e) )?{SEARCH_PLACE} nach(?: .*)?|"
+        rf"(?:such(?:e)?|recherchier(?:e)?|google|websuche)(?: mal)?(?: für mich)?"
+        rf"(?: {SEARCH_PLACE})?(?: (?:mal )?(?:nach|zu))?|"
+        rf"(?:schau(?:e)?|sieh)(?: doch)?(?: mal)? {SEARCH_PLACE}(?: (?:mal )?nach)?|"
+        rf"(?:(?:könntest|würdest) du (?:bitte )?|kannst du bitte )(?:mal )?{SEARCH_PLACE} "
+        r"(?:nachsehen|nachschauen|recherchieren|suchen|prüfen)",
+        phrase.rstrip(" ,:…"), re.I)
+
+
+def search_topic(value):
+    topic = value.strip()
+    if re.fullmatch(rf"(?:bitte|mal|nach|für mich|{SEARCH_PLACE})?[, :.…?!]*", topic, re.I):
+        return ""
+    return topic
 
 
 def route(text, mode="auto"):
@@ -21,21 +55,72 @@ def route(text, mode="auto"):
         if match:
             return target, text[match.end():].strip()
     if mode in {"auto", "web"}:
-        match = re.match(r"^(?:(?:bitte )?(?:such(?:e)?|recherchiere|google|such mal|suche mal|"
-                         r"suche im internet|suche im web|suche online|websuche)\b|"
-                         r"kannst du (?:bitte )?(?:recherchieren|suchen))"
-                         r"[\s,:.!]*(?:(?:mal|im internet|online|im web|nach|für mich)\s+)*", text, re.I)
-        if match:
-            return "web", text[match.end():].strip()
+        phrase = search_phrase(text)
+        if search_fragment(phrase):
+            return "web", ""
+        if match := SEARCH_PREFIX.match(phrase):
+            topic = search_topic(phrase[match.end():])
+            if re.match(r"(?:im|in (?:meinem|unserem|dem))\s+projekt(?:wissen)?\b", topic, re.I):
+                return "project", text
+            return "web", topic
     if mode != "auto":
         return mode, text
     if re.fullmatch(r"(mach das|erledige das|los|prüfe das|und jetzt)[.?! ]*", text, re.I):
         return "clarify", text
-    return ("analysis" if COMPLEX.search(text) or len(text) > 1100 else "fast"), text
+    if len(text) > 1100 or COMPLEX.search(text) or (TECHNICAL.search(text) and not FACT.fullmatch(text)):
+        return "analysis", text
+    return "fast", text
 
 
 class NoFinalAnswer(ValueError):
     """The model did not provide a usable public answer."""
+
+
+class FastReply:
+    """Validate a single bounded SSE choice before using its text or allowing recovery."""
+    tool_markup = re.compile(r"<\s*/?\s*(?:tool_call|tool_response|function)\b", re.I)
+
+    def __init__(self):
+        self.chunks = []
+        self.size = 0
+        self.reason = None
+
+    def receive(self, packet):
+        if not isinstance(packet, dict) or "error" in packet:
+            raise NoFinalAnswer()
+        choices = packet.get("choices")
+        if choices == [] and isinstance(packet.get("usage"), dict):
+            return
+        if self.reason or not isinstance(choices, list) or len(choices) != 1:
+            raise NoFinalAnswer()
+        choice = choices[0]
+        if not isinstance(choice, dict) or choice.get("index", 0) != 0 or "message" in choice:
+            raise NoFinalAnswer()
+        self.reason = choice.get("finish_reason")
+        delta = choice.get("delta")
+        if (self.reason not in (None, "stop", "length") or not isinstance(delta, dict)
+                or delta.get("role") not in (None, "assistant")
+                or set(delta) - {"role", "content", "reasoning", "reasoning_content", "refusal", "function_call", "tool_calls"}
+                or any(row.get(k) for row in (packet, choice, delta) for k in ("refusal", "function_call", "tool_calls"))):
+            raise NoFinalAnswer()
+        content = delta.get("content")
+        if content is not None:
+            if not isinstance(content, str):
+                raise NoFinalAnswer()
+            self.size += len(content)
+            if self.size > 65536 or len(self.chunks) >= 65536:
+                raise NoFinalAnswer()
+            self.chunks.append(content)
+
+    def complete(self):
+        # Older local servers omit finish_reason. DONE alone is not a valid response.
+        if not self.chunks and not self.reason:
+            raise NoFinalAnswer()
+        raw = "".join(self.chunks)
+        if self.tool_markup.search(raw):
+            raise NoFinalAnswer()
+        answer = Visible.complete(raw)
+        return "" if self.reason == "length" else answer
 
 
 DIRECT_REPLY = ("Bleibe bis zum letzten Satz bei der Frage. Erwähne deine Identität, dein Modell "

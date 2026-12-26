@@ -1,6 +1,6 @@
 """B1's chat subset. The router never calls the agent, only inference engines."""
 import asyncio
-from . import resources
+from . import flow_schema, resources
 import json
 import os
 import re
@@ -186,9 +186,18 @@ class Router:
         if alias not in (self.alias, self.quality):
             return fail(404, "Modellalias fehlt.")
         light = alias == self.alias
-        if role=="planner" and (set(payload)-{"messages","model","temperature","max_tokens","stream","chat_template_kwargs"}
-                or any(m.get("role") not in ("system","user") for m in payload["messages"])):
-            return fail(403, "Planung ohne Werkzeuge.")
+        if role=="planner":
+            allowed = {"messages", "model", "temperature", "max_tokens", "stream", "chat_template_kwargs",
+                       "response_format"}
+            if (set(payload) - allowed or any(not isinstance(m,dict) or m.get("role") not in ("system","user")
+                                               for m in payload["messages"])):
+                return fail(403, "Planung ohne Werkzeuge.")
+            if "response_format" in payload:
+                # Only a local, non-streaming workflow draft may request this exact grammar.
+                fixed = {"type": "json_object", "schema": flow_schema.SCHEMA}
+                if payload["response_format"] != fixed or payload.get("stream") is not False:
+                    return fail(403, "Unzulässiges Ausgabeformat für die Planung.")
+                payload["response_format"] = fixed
         if light != (role == "web"):
             return fail(403, "Modell für diesen Client gesperrt.")
         if payload.get("b1_tools") or payload.get("runtime_policy", "any") != "any":

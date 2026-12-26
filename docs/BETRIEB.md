@@ -2,6 +2,25 @@
 
 ## Aufbau
 
+### Abnahme nach Aktualisierungen
+
+Vor und nach einem Wechsel die bisherige Dienstwahl, die vollständigen Container-
+und Image-IDs, den Gesundheitszustand und die Neustartregeln vergleichen. Den
+Bestand auf das konkrete Compose-Projekt und dessen Installationsordner begrenzen.
+Wechselt eine Kennung während der Abfrage, die gesamte Stichprobe wiederholen.
+Bei anhaltender Abweichung die Umstellung aussetzen. Die Startseite und die
+Übereinstimmung der Anwendungsdateien separat prüfen.
+
+Bei Hermes und Strata besonders auf die Neustartregel achten. Der ausgelieferte
+Stack begrenzt die Versuche nach einem Fehler. Eine vor Ort genehmigte Regel
+`unless-stopped` kann bei einer Neuerstellung verloren gehen, auch wenn die
+Compose-Prüfsumme gleich bleibt. Die tatsächlich aktive Regel am Container
+vergleichen und bei Abweichung die Abnahme offenlassen. Nach einem regulären
+Systemstart die lokale Analyse und die Dienstgesundheit erneut prüfen. Manuell
+angehaltene Dienste bleiben angehalten.
+
+### Dienste
+
 Die Weboberfläche und der optionale ALSA-Dienst nutzen dieselbe Sitzungs- und Sprachlogik. Der Terminaldialog über `./b1 chat` spricht direkt mit dem CPU-Dienst und bleibt selbst während der Einrichtung verfügbar.
 
 ```mermaid
@@ -61,6 +80,8 @@ Standard ist das [B1 AI Hub Chat-Protokoll](https://github.com/B1-Mordred/localA
 
 ## Speicherorte und Sicherung
 
+Vor einem Update die [Updatesicherung mit Rückweg](UPDATESICHERUNG.md) und das [Dateninventar](SICHERUNGSINVENTAR.md) beachten.
+
 | Ort | Inhalt |
 | --- | --- |
 | `.env` und `.local/keys` | Lokale Konfiguration und vertrauliche Zugänge |
@@ -75,9 +96,9 @@ Standard ist das [B1 AI Hub Chat-Protokoll](https://github.com/B1-Mordred/localA
 
 „Neues Gespräch“ beendet den aktiven Dialog und wechselt die flüchtige Hermes-Sitzung. Geeignete Texteingaben und Antwortauszüge bleiben standardmäßig 90 Tage im lokalen Archiv. Dauerhafte Angaben und Skills bleiben bis zur Änderung oder Löschung. Notizen und Termine haben eine eigene Datenbank. Die [Anleitung zu Gedächtnis und Skills](GEDAECHTNIS.md) beschreibt den privaten Modus und die Datenpflege. Schütze das gesamte Benutzerkonto, die lokalen Docker-Rechte und die Sicherungen.
 
-Die [Umstellung und Wiederherstellung](JARVIS-2.md) beachten. Vor Aktualisierungen `./b1 backup` ausführen, die ausgegebene ID und den aktuellen Commit notieren. Für eine unabhängige Sicherung die Daten geschützt auf einen eigenen Datenträger kopieren. Nach einer Wiederherstellung auch die wiederhergestellten Terminregeln und Projektfreigaben prüfen. Für einen ersten Start ohne automatisierte Aufgaben kann `B1_AUTOMATION_ENABLED=false ./b1 start` verwendet werden. Der lokale Snapshot umfasst die Einstellungen, Schlüssel unter `.local/keys` sowie beide SQLite-Datenbanken. Ältere Sicherungen ohne Gedächtnisdatei lassen das aktuelle Gedächtnis beim Wiederherstellen unverändert. Eine Löschung im laufenden System bereinigt keine Sicherungen. Er enthält weder Images noch Gewichte oder Docker-Volumes.
+Die [Umstellung und Wiederherstellung](JARVIS-2.md) beachten. Vor Aktualisierungen `./b1 backup` ausführen, die ausgegebene ID und den aktuellen Commit notieren. Für eine unabhängige Sicherung die Daten geschützt auf einen eigenen Datenträger kopieren. Nach einer Wiederherstellung auch die wiederhergestellten Terminregeln und Projektfreigaben prüfen. Für einen ersten Start ohne automatisierte Aufgaben kann `B1_AUTOMATION_ENABLED=false ./b1 start` verwendet werden. Der lokale Snapshot umfasst die Einstellungen, Schlüssel unter `.local/keys` sowie Notizen und Gedächtnis. Stimmprofile, Browserkopplungen und Arbeitsdateien sind von dieser regulären Sicherung ausgenommen. Ältere Sicherungen ohne Gedächtnisdatei lassen das aktuelle Gedächtnis beim Wiederherstellen unverändert. Eine Löschung im laufenden System bereinigt keine Sicherungen. Er enthält weder Images noch Gewichte oder Docker-Volumes.
 
-Für ein Update lokale Änderungen prüfen, `./b1 stop`, `git pull --ff-only`, `./b1 install`, `./b1 memory-check`, `./b1 work-check` und `./b1 smoke` ausführen. Für einen Rückweg den zuvor notierten Commit mit sauberem Arbeitsbaum wieder auschecken, die passenden Images und Modelle bereitstellen und bei Bedarf `./b1 restore ID` ausführen. Restore sichert zuerst den aktuellen Zustand, beendet die Projektcontainer und spielt die gesicherten Dateien ein. Danach `./b1 start` und die Tests ausführen. Docker-Volumes bleiben erhalten.
+Für eine eingerichtete Installation zuerst die aktuelle Version und die Änderungen prüfen. Den getesteten Nachfolger festhalten, alte Anwendungsimages sichern und alle betroffenen Schreiber anhalten. Der geprüfte [Updateablauf](UPDATESICHERUNG.md) sichert im Schritt `transfer` die Einstellungen unmittelbar vor dem Versionswechsel und übernimmt sie direkt danach einschließlich der vollständigen `.env`. Erst nach bestandenem Vergleich starten. Im selben Betriebsmodus wieder starten. `./b1 restore ID` ist für eine gesonderte manuelle Datenwiederherstellung vorgesehen. Es erhält gegenwärtige Einstellungen und Dienstschlüssel, berücksichtigt Sperren und erfordert die erneute Bestätigung von Freigaben. Frühere Einstellungen und Schlüssel lassen sich mit `./b1 backup-recover ID` ausschließlich in einem privaten, inaktiven Verzeichnis bergen.
 
 ## Offline-Import
 

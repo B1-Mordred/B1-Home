@@ -5,22 +5,32 @@ from . import capabilities, dialog, websearch
 from .profiles import normal
 
 MISS = re.compile(
-    r"(?i)\b(?:(?:ich (?:weiß|weiss)|(?:weiß|weiss) ich) (?:es |das |darüber |leider |genau )*(?:nicht|nichts)|"
+    r"(?i)\b(?:(?:ich (?:weiß|weiss)|(?:weiß|weiss) ich) (?:es |das |darüber |leider |genau )*(?:nicht(?! nur)|nichts)|"
+    r"(?:ich kenne|kenne ich) (?:die |diese |darauf die )?antwort (?:darauf |leider )?nicht|"
+    r"(?:dafür |dazu |hierfür )?(?:bräuchte ich|ich bräuchte|benötige ich|ich benötige) "
+    r"(?:aktuelle |weitere |verlässliche )?(?:quellen|recherche|informationen)|"
+    r"ohne (?:weitere |zusätzliche )?recherche ist (?:das|dies) nicht (?:lösbar|zu beantworten)|"
+    r"mein wissensstand reicht (?:hierfür |dafür |dazu )?nicht aus|"
+    r"ist kein bekanntes (?:gerät|konzept)(?: oder konzept)?, das ich kenne|"
     r"(?:mir fehlen|fehlen mir|ich verfüge über keine|ich habe keinen zugriff auf) "
     r"(?:die |aktuelle[n]? |passende[n]? |genaue[n]? |nötige[n]? |weiteren? )*(?:daten|angaben|informationen|quellen)|"
     r"(?:ich bin|bin ich) (?:leider |da |mir )*(?:unsicher|nicht sicher)|"
     r"ich (?:bin|werde) mir (?:da )?nicht sicher|(?:ist|sind) mir (?:leider )?(?:nicht bekannt|unbekannt)|"
     r"(?:ich kann|kann ich|ich habe|habe ich|mir liegen|ich finde|gibt es|mir fehlen)[^.!?]{0,60}"
     r"(?:keine?\w* (?:\w+ ){0,3}(?:antwort|aussage|information\w*|daten|wissen|ergebnis\w*|angaben|quelle\w*)|"
-    r"nicht (?:\w+ ){0,3}(?:sagen|beantworten|ermitteln|prüfen|helfen|bestimmen|bestätigen|nachsehen|finden))|"
+    r"nicht (?:\w+ ){0,3}(?:sagen|erklären|beantworten|ermitteln|prüfen|helfen|bestimmen|bestätigen|nachsehen|finden))|"
     r"(?:keine|fehlende) (?:verlässlichen? |passenden? |aktuellen? )?(?:informationen|daten|angaben|antwort) "
     r"(?:vorhanden|gefunden|verfügbar|bekannt)|dazu fehlen mir)\b")
+QUOTED = re.compile(r'''„[^“”]*[“”]|“[^”]*”|»[^«]*«|«[^»]*»|"[^"]*"|'[^']*'|‘[^’]*’|`[^`]*`''')
+TOPIC = r" (?:ein(?:e[nrm]?)? |d(?:ie|as|er|en) )?([^\W\d_][\w+-]{2,28}(?: [^\W_][\w+-]{0,28}){0,5})"
 STANDALONE = re.compile(
-    r"(?i)(?:was (?:ist|sind|kostet|kosten|bedeutet|versteht man unter)|wie (?:funktioniert|entsteht|entstand|"
+    r"(?i)(?:was (?:ist|sind|kostet|kosten|bedeutet|versteht man unter)|wie (?:(?:genau )?funktioniert|entsteht|entstand|"
     r"lange dauert|teuer ist|schnell ist|groß ist|hoch ist|alt ist|weit ist)|wer (?:erfand|entwickelte|entdeckte)|"
     r"wo liegt|wann (?:entstand|erschien|wurde)|woraus besteht|wofür (?:steht|braucht man)|"
-    r"wodurch entstehen|warum (?:ist|sind|entstehen)|erkläre|erklär|was (?:weißt|weisst) du über|was kannst du über)"
-    r" (?:ein(?:e[nrm]?)? |d(?:ie|as|er|en) )?([^\W\d_][\w+-]{2,28}(?: [^\W_][\w+-]{0,28}){0,5})")
+    r"wodurch entstehen|warum (?:ist|sind|entstehen|beschlägt)|erkläre|erklär|was (?:weißt|weisst) du über|was kannst du über)"
+    + TOPIC)
+FORMS = (STANDALONE, re.compile(r"wer hat" + TOPIC + r" (?:erfunden|entwickelt|entdeckt)", re.I),
+         re.compile(r"wie lässt sich" + TOPIC + r" (?:vermeiden|verhindern|beheben)", re.I))
 PRIVATE = re.compile(
     r"(?i)\b(?:ich|wir|mir|mich|uns|euch|dein\w*|hier|dort|hierzu|davon|diese\w*|jener?|jenes|"
     r"nicht|keine?\w*|ohne|nur|lokal\w*|offline|vertraulich\w*|code\w*|netzwerk\w*|zugang\w*|"
@@ -34,27 +44,67 @@ PRIVATE = re.compile(
     r"|(?:straße|strasse|weg|platz)\b|[\d]{5}|[_@]")
 
 
+def _gap(reply):
+    """Only unquoted admissions of a gap, without another substantive answer."""
+    reason = ""
+    for sentence in re.split(r"[.!?\n]+", QUOTED.sub(" ", reply)):
+        if re.search(r"\bnicht nur\b", sentence, re.I):
+            return ""
+        if capabilities.DENIAL.search(sentence):
+            reason = "denial"
+        elif MISS.search(sentence):
+            reason = reason or "missing"
+        elif len(sentence.split()) >= 4:
+            return ""
+    return reason
+
+
+def unanswered(reply):
+    return bool(_gap(reply))
+
+
+def denial(reply):
+    return _gap(reply) == "denial"
+
+
 def names_project(text, project):
     return bool(project and " " + normal(project) + " " in " " + normal(text) + " ")
 
 
+def _ambiguous(subject):
+    return PRIVATE.search(subject) or re.search(r"\b[A-ZÄÖÜ][a-zäöüß]+ [A-ZÄÖÜ][a-zäöüß]+\b", subject)
+
+
 def fresh(text, project):
-    return "" if names_project(text, project) else websearch.automatic(text)
+    if names_project(text, project):
+        return ""
+    # Normalize only the version question's adjective, never the product name.
+    clean = text.strip().rstrip(".?!")
+    if match := re.fullmatch(r"(?:was ist|welche ist|wie lautet) die (?:aktuelle|aktuellste|neueste) "
+                             r"version von (.+)", clean, re.I):
+        if _ambiguous(match[1]):
+            return ""
+        clean = "Was ist die aktuelle Version von " + match[1]
+    return websearch.automatic(clean)
+
+
+def _question(text):
+    clean = re.sub(r"^bitte[, ]+", "", text.strip().rstrip(".?!"), flags=re.I)
+    for form in FORMS:
+        if match := form.fullmatch(clean):
+            return clean, match[1]
+    return clean, ""
 
 
 def public_question(text, project=""):
     """Only original, independently meaningful questions. Context is never interpolated."""
-    clean = text.strip().rstrip(".?!")
-    match = STANDALONE.fullmatch(clean)
-    if not match or len(clean)>120 or PRIVATE.search(match[1]) or websearch.PUBLIC_SECRET.search(clean):
+    clean, subject = _question(text)
+    if not subject or len(clean)>120 or _ambiguous(subject) or websearch.PUBLIC_SECRET.search(clean):
         return ""
-    topic = normal(match[1])
-    if topic in {"eins", "zwei", "mehr", "hier", "denn", "noch", "genau", "jetzt"}:
+    topic = normal(subject)
+    if topic in {"eins", "zwei", "mehr", "hier", "denn", "noch", "genau", "jetzt", "dies", "dazu", "etwas"}:
         return ""
-    if names_project(match[1], project):
-        return ""
-    # Ambiguous proper names need an explicit public request.
-    if re.search(r"\b[A-ZÄÖÜ][a-zäöüß]+ [A-ZÄÖÜ][a-zäöüß]+\b", match[1]):
+    if names_project(subject, project):
         return ""
     try:
         return websearch.public(clean)
@@ -67,11 +117,10 @@ def local_document(ctx, text):
     if ("files" not in ctx.rights or "semantic" not in ctx.rights or ctx.short or ctx.overlap
             or ctx.source.startswith("term/") or capabilities.level(ctx, "files", "plan") < 3):
         return ""
-    match = STANDALONE.fullmatch(text.strip().rstrip(".?!"))
-    if not match:
+    _, term = _question(text)
+    if not term:
         return ""
     shelf = ctx.hub.front.desk.shelf
-    term = match[1]
     if not shelf.epoch(ctx.project) or not shelf.relevant(ctx.project, term):
         return ""
     needed = {w for w in normal(term).split() if len(w)>=4}

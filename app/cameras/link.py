@@ -2,9 +2,8 @@
 
 import asyncio
 import os
-from contextlib import AsyncExitStack
-
 from . import config
+from ..shutdown import close_streams, listeners, until_signal
 
 
 async def race(*jobs):
@@ -34,13 +33,11 @@ async def bridge(reader, writer, address, port):
     except OSError:
         pass
     finally:
-        writer.close()
-        if remote:
-            remote.close()
+        await close_streams(writer, remote)
 
 
 async def serve(devices, root):
-    async with AsyncExitStack() as stack:
+    async with listeners() as listen:
         for ident, d in devices.items():
             for kind in ("http", "rtsp"):
                 name = root / (ident + "." + kind)
@@ -49,19 +46,20 @@ async def serve(devices, root):
                 async def accept(r, w, host=d["host"], port=d[kind]):
                     await bridge(r, w, host, port)
 
-                await stack.enter_async_context(await asyncio.start_unix_server(accept, path=name))
+                await listen(asyncio.start_unix_server, accept, path=name)
                 name.chmod(0o600)
-        (root / "ready").touch()
-        await asyncio.Future()
+        ready = root / "ready"
+        ready.touch()
+        try:
+            await asyncio.Future()
+        finally:
+            ready.unlink(missing_ok=True)
 
 
 if __name__ == "__main__":
     os.umask(0o077)
-    ready = config.LINK / "ready"
-    ready.unlink(missing_ok=True)
+    (config.LINK / "ready").unlink(missing_ok=True)
     try:
-        asyncio.run(serve(config.load_targets(), config.LINK))
+        asyncio.run(until_signal(serve(config.load_targets(), config.LINK)))
     except (ValueError, KeyError, TypeError, OSError):
         raise SystemExit("Kameraliste ungültig oder nicht freigegeben.") from None
-    finally:
-        ready.unlink(missing_ok=True)

@@ -1,9 +1,11 @@
+import json
+import os
 import tempfile
 import unittest
 from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
-from app import storage, memory
+from app import authority, storage, memory, shelf
 from deploy import backup
 from app.initiative.settings import SCHEMA
 from app.delegation.spec import SCHEMA as BOARD
@@ -12,6 +14,152 @@ from app.partner.coach import SCHEMA as PARTNER
 
 @unittest.skipUnless(storage.cipher,"SQLCipher im Docker-Image")
 class Vault(unittest.TestCase):
+    def restore_policies(self, saved, current, *, stopped=False):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        root = Path(temp.name)
+        for folder in ("keys", "state", "backups"):
+            (root / folder).mkdir()
+        (root / "keys/login").write_bytes(b"fixture")
+        key = root / "master"
+        key.write_text("ac" * 32)
+        env = root / "env"
+        env.write_bytes(b"SETTINGS=LOCAL")
+        path = root / "state/memory.sqlite"
+
+        def write_state(rows, emergency=False):
+            with closing(storage.sealed(path, key)) as db, db:
+                db.executescript(memory.SCHEMA)
+                if rows is not None:  # Older databases may predate the policy tables.
+                    db.executescript(authority.TABLES)
+                    db.executemany("INSERT INTO authority VALUES(?,?,?,?)", [
+                        (project, level, json.dumps(tools), epoch)
+                        for project, (level, tools, epoch) in rows.items()
+                    ])
+                if emergency:
+                    db.execute("INSERT INTO emergency VALUES(1)")
+
+        with patch.multiple(backup, root=root, dest=root / "backups", settings=env), patch.object(storage, "MASTER", key):
+            write_state(saved)
+            backup.snapshot()
+            snap, = (root / "backups").iterdir()
+            path.unlink()
+            write_state(current, stopped)
+            backup.restore(snap.name)
+        self.assertFalse(storage.plain(path))
+        db = storage.sealed(path, key)
+        self.addCleanup(db.close)
+        with patch.dict(os.environ, B1_AUTONOMY_MAX="4"):
+            return authority.Policy(db)
+
+    def test_restore_keeps_a_new_global_emergency_stop(self):
+        policy = self.restore_policies(
+            {"Nord": (4, {"files": 4}, 12)}, {"Nord": (0, {"files": 4}, 13)}, stopped=True
+        )
+        self.assertTrue(policy.stopped)
+        self.assertEqual(policy.rules["Nord"][0], 0)
+        self.assertGreater(policy.view("Nord")["epoch"], 13)
+        self.assertEqual(policy.limit("Neu", "files"), 0)
+
+    def test_restore_intersects_project_and_tool_limits_and_invalidates_both_epochs(self):
+        saved = {
+            "Nord": (4, {"files": 4, "mail": 0, "rules": 4}, 9),
+            "Sued": (4, {"files": 0, "mail": 4}, 32),
+            "NurAlt": (1, {"files": 1, "home": 4}, 15),
+        }
+        current = {
+            "Nord": (3, {"files": 1, "mail": 4, "rules": 3}, 41),
+            "Sued": (1, {"files": 4, "mail": 1}, 7),
+            "NurAktuell": (0, {"files": 0, "home": 3}, 55),
+        }
+        policy = self.restore_policies(saved, current)
+        self.assertFalse(policy.stopped)
+        self.assertEqual(set(policy.rules), set(saved) | set(current))
+        for project, level, files, mail, epoch in (
+            ("Nord", 2, 1, 0, 41),
+            ("Sued", 1, 0, 1, 32),
+            ("NurAlt", 1, 1, 2, 15),
+            ("NurAktuell", 0, 0, 2, 55),
+        ):
+            with self.subTest(project=project):
+                view = policy.view(project)
+                self.assertEqual(view["level"], level)
+                self.assertEqual(view["tools"], dict.fromkeys(authority.TOOLS, 2) | {"files": files, "mail": mail})
+                self.assertGreater(view["epoch"], epoch)
+        self.assertEqual(policy.limit("OhneEintrag", "files"), 2)
+
+    def test_restore_missing_policy_tables_default_to_two_in_either_state(self):
+        limited = {"Nord": (4, {"files": 0, "rules": 4}, 12)}
+        for saved, current in ((limited, None), (None, limited)):
+            with self.subTest(missing="saved" if saved is None else "current"):
+                policy = self.restore_policies(saved, current)
+                view = policy.view("Nord")
+                self.assertEqual(view["level"], 2)
+                self.assertEqual(view["tools"]["files"], 0)
+                self.assertEqual(view["tools"]["rules"], 2)
+                self.assertGreater(view["epoch"], 12)
+
+    def test_restore_does_not_reopen_shares_scans_or_revoked_devices(self):
+        with tempfile.TemporaryDirectory() as d:
+            base = Path(d)
+            for name in ("keys", "state", "backups"):
+                (base / name).mkdir()
+            (base / "keys/login").write_bytes(b"synthetic-login")
+            env = base / "settings"
+            env.write_bytes(b"B1_AUTONOMY_MAX=4")
+            key = base / "master"
+            key.write_text("ac" * 32)
+            path = base / "state/memory.sqlite"
+            with closing(storage.sealed(path, key)) as db, db:
+                db.executescript(memory.SCHEMA + shelf.SCHEMA + """
+                    CREATE TABLE vacuums(project TEXT,device TEXT PRIMARY KEY,body TEXT);
+                    CREATE TABLE node_devices(project TEXT,device TEXT PRIMARY KEY,body TEXT);
+                    CREATE TABLE node_revoke(device TEXT PRIMARY KEY,binding TEXT);
+                    CREATE TABLE node_releases(project TEXT,device TEXT,version TEXT PRIMARY KEY,body TEXT,tested INTEGER);
+                    INSERT INTO node_releases VALUES('A','dev','removed','{}',1);
+                    INSERT INTO node_devices VALUES('A','kept','{"cap":4,"active":"v1"}');
+                    INSERT INTO node_releases VALUES('A','kept','v1','{}',1);
+                    INSERT INTO items(id,project,kind,body,source,created) VALUES(7,'A','fact','Test','demo',1);
+                    INSERT INTO shared VALUES(7,'B');
+                    INSERT INTO shelves VALUES('A','s1');
+                    INSERT INTO docs(id,project,name) VALUES(3,'A','stand');
+                    INSERT INTO parts(id,doc,body) VALUES(8,3,'Inhalt');
+                    INSERT INTO edges VALUES(8,'A','hat','B');
+                    INSERT INTO node_devices VALUES('A','dev','{"cap":4}');
+                    INSERT INTO vacuums VALUES('A','vac','{"cap":4}');
+                    INSERT INTO vacuums VALUES('B','lock','{"cap":4}');
+                """)
+            with patch.multiple(backup, root=base, dest=base/"backups", settings=env), \
+                    patch.object(storage, "MASTER", key):
+                backup.snapshot()
+                snap, = (base / "backups").iterdir()
+                env.write_bytes(b"B1_AUTONOMY_MAX=0")
+                with closing(storage.sealed(path, key)) as db, db:
+                    db.executescript("""DELETE FROM shared;
+                        DELETE FROM shelves;
+                        DELETE FROM docs;
+                        DELETE FROM vacuums WHERE device='vac';
+                        UPDATE vacuums SET body='{"cap":0}';
+                        DELETE FROM node_devices WHERE device='dev';
+                        UPDATE node_devices SET body='{"cap":4,"active":"v2"}';
+                        DELETE FROM node_releases;
+                        INSERT INTO node_releases VALUES('A','kept','v2','{}',1);
+                        INSERT INTO node_revoke VALUES('dev','binding');""")
+                backup.restore(snap.name)
+            self.assertEqual(env.read_bytes(), b"B1_AUTONOMY_MAX=0")
+            with closing(storage.sealed(path, key)) as db:
+                for table in ("shared", "shelves", "docs", "edges", "parts", "passages"):
+                    self.assertEqual(db.execute(f"SELECT count(*) FROM {table}").fetchone()[0], 0, table)
+                self.assertEqual(db.execute("SELECT device,version,tested FROM node_releases").fetchall(),
+                                 [("kept", "v2", 1)])
+                self.assertEqual(db.execute("""SELECT device,json_extract(body,'$.active'),json_extract(body,'$.state'),
+                                             json_extract(body,'$.cap') FROM node_devices""").fetchall(),
+                                 [("kept", "v2", "Pausiert", 2)])
+                self.assertEqual(db.execute("SELECT project FROM items").fetchall(), [("A",)])
+                self.assertEqual(db.execute("SELECT * FROM node_revoke").fetchall(), [("dev", "binding")])
+                self.assertEqual(db.execute("SELECT project, device, json_extract(body, '$.cap') FROM vacuums")
+                                 .fetchall(), [("B", "lock", 0)])
+
     def test_upgrade_export_and_restore(self):
         with tempfile.TemporaryDirectory() as d:
             base=Path(d)
@@ -51,9 +199,18 @@ class Vault(unittest.TestCase):
                 snap=next((base/"backups").iterdir())
                 self.assertNotIn(b"SETTINGS", (snap/"secrets.sqlite").read_bytes())
                 dbpath.unlink()
-                env.write_bytes(b"NEW")
+                env.write_bytes(b"SETTINGS=NEW")
+                (base/"keys/login").write_bytes(b"rotated")
                 backup.restore(snap.name)
-                self.assertEqual(env.read_bytes(),b"SETTINGS=LOCAL")
+                self.assertEqual(env.read_bytes(), b"SETTINGS=NEW")
+                self.assertEqual((base/"keys/login").read_bytes(), b"rotated")
+                backup.recover_settings(snap.name)
+                recovered = base/"backups"/("recovery-" + snap.name)
+                self.assertEqual((recovered/"settings").read_bytes(), b"SETTINGS=LOCAL")
+                self.assertEqual((recovered/"keys/login").read_bytes(), b"privat")
+                self.assertEqual((recovered/"keys/login").stat().st_mode & 0o777, 0o600)
+                self.assertRaises(ValueError, backup.recover_settings, snap.name)
+                self.assertEqual((base/"keys/login").read_bytes(), b"rotated")
                 with closing(storage.connect(dbpath,master=key)) as db:
                     self.assertEqual(db.execute("SELECT count(*) FROM items").fetchone()[0],1)
                     self.assertEqual(db.execute("SELECT active FROM initiative").fetchone()[0],0)

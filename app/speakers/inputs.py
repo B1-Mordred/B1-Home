@@ -21,3 +21,18 @@ def load(db, project):
 
 def save(db, project, names):
     db.execute("INSERT OR REPLACE INTO voice_inputs VALUES(?,?)", (project, json.dumps(validate(names))))
+
+
+def browser_choice(db, project):
+    """Only an explicit, browser-only selection qualifies. Never use load's default."""
+    row = db.execute(
+        """SELECT epoch,model,names FROM voice_browser LEFT JOIN voice_inputs USING(project)
+           WHERE slot=1 AND project=?""", (project,)
+    ).fetchone()
+    if row:
+        return row[0], row[1], bool(row[2] and validate(json.loads(row[2])) == ["browser"])
+    return None
+
+
+def forget_browser(db, project=None):
+    db.execute("DELETE FROM voice_browser WHERE ? IS NULL OR project=?", (project, project))

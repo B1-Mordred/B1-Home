@@ -29,7 +29,8 @@ def normalize(data):
         if not isinstance(r,dict) or set(r)-{"name","at","rotate","shape","size","diameter","height","holes","cuts","add"}:
             raise ValueError()
         name=r.get("name","Teil "+str(i+1))
-        if not re.fullmatch(r"[\w .()+-]{1,60}",name) or any(t["name"]==name for t in rows):
+        if (not isinstance(name,str) or not re.fullmatch(r"[\w .()+-]{1,60}",name)
+                or any(t["name"]==name for t in rows)):
             raise ValueError()
         row=dict(name=name,at=vector(r.get("at",[0]*3)),rotate=vector(r.get("rotate",[0]*3),-360,360))
         row.update(primitive(r))
@@ -39,14 +40,16 @@ def normalize(data):
                 raise ValueError()
             row[mode]=[]
             for piece in additions:
-                if set(piece)-{"shape","size","diameter","height","at","rotate"}:
+                if not isinstance(piece,dict) or set(piece)-{"shape","size","diameter","height","at","rotate"}:
                     raise ValueError()
                 row[mode].append(dict(primitive(piece),at=vector(piece["at"]),
                                      rotate=vector(piece.get("rotate",[0]*3),-360,360)))
         w,d,h=dimensions(row)
         holes=[]
+        if not isinstance(r.get("holes",[]),list):
+            raise ValueError()
         for hole in r.get("holes",[]):
-            if set(hole)-{"x","y","diameter","count","radius","angle"}:
+            if not isinstance(hole,dict) or set(hole)-{"x","y","diameter","count","radius","angle"}:
                 raise ValueError()
             size=number(hole["diameter"],.1,min(w,d))
             total=hole.get("count",1)
@@ -69,6 +72,15 @@ def normalize(data):
     if sum(1+len(p["holes"])+len(p["add"])+len(p["cuts"]) for p in rows)>120:
         raise ValueError()
     return {"parts":rows}
+
+
+def same_geometry(left, right):
+    """Compare normalized assemblies. Through holes may be listed in any order."""
+    def ordered(spec):
+        return [dict(part, holes=sorted(part["holes"], key=lambda h: (h["x"], h["y"])))
+                for part in spec["parts"]]
+
+    return ordered(left) == ordered(right)
 
 
 def primitive(p):

@@ -23,5 +23,5 @@ CMD ["build"]
 FROM validation AS prepared
 # The build context excludes .local, credentials and snapshots. Each pass gets a clean workspace.
 RUN python -m app.nodes.agent prepare
-ENV UV_OFFLINE=1 PIP_NO_INDEX=1
+ENV UV_OFFLINE=1 PIP_NO_INDEX=1 B1_ESP_OFFLINE=1
 RUN --network=none python -m app.nodes.agent prepare

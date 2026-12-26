@@ -42,8 +42,11 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
                 page = await browser.new_page()
                 page.set_default_timeout(8000)
                 await page.goto(str(self.site.make_url("/")))
+                self.assertIn("LAN-Proxy", await page.inner_text("#lanLogin"))
+                self.assertTrue(await page.is_visible("#code"))
                 await page.click("#connectBrowser")
                 await page.wait_for_selector('#connectInfo:has-text("./b1 trust")')
+                self.assertTrue(await page.is_visible("#lanLogin"))
                 label, _ = self.front.browsers.pending()[0]
                 self.assertIn(label, await page.text_content("#connectInfo"))
                 self.assertFalse(await page.is_visible("#main"))
@@ -59,6 +62,60 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
                 await page.reload()
                 await page.wait_for_selector("#gate")
                 self.assertFalse(any(c["name"] == "b1browser" for c in await page.context.cookies()))
+            finally:
+                await browser.close()
+
+    async def test_remembered_verification_waits_for_explicit_microphone_start(self):
+        self.register(rights=["context", "research"])
+        self.front.cache = (float("inf"), dict(voice=True, fast=True, quality=False, hermes=False, search=False))
+        async with async_playwright() as pw:
+            browser = await pw.chromium.launch(
+                headless=True, executable_path=os.getenv("CHROMIUM"),
+                args=["--disable-dev-shm-usage", "--disable-gpu", "--mute-audio", "--disable-background-networking"],
+            )
+            try:
+                page = await browser.new_page(viewport={"width":390, "height":844})
+                page.set_default_timeout(10000)
+                await page.add_init_script("""
+                    localStorage.setItem("b1.voice.wake","on");
+                    window.tracks=[];
+                    navigator.mediaDevices.getUserMedia=async()=>{
+                        const audio=new AudioContext(), dest=audio.createMediaStreamDestination();
+                        window.tracks.push(dest.stream.getAudioTracks()[0]);return dest.stream;
+                    };
+                """)
+                await page.goto(str(self.site.make_url("/")))
+                await page.fill("#code", self.code)
+                await page.click("#login button")
+                await page.click("#voiceOpen")
+                await page.click("#voicePeople button:has-text('Bearbeiten')")
+                self.assertTrue(await page.is_visible("#voiceUpdateWarning"))
+                await page.click("#voiceCancel")
+                await page.check('[data-input="device"]')
+                await page.click("#voiceRemember")
+                await page.wait_for_selector("#voiceNotice:has-text('ausschließlich')")
+                await page.uncheck('[data-input="device"]')
+                await page.fill("#voiceCode", self.code)
+                page.once("dialog", lambda dialog: asyncio.create_task(dialog.accept()))
+                await page.click("#voiceRemember")
+                await page.wait_for_selector("#voiceState:has-text('Browserwahl auf B1 gespeichert')")
+                await page.click("#voiceClose")
+                for _ in range(2):
+                    await page.wait_for_function('()=>audioReady&&voiceUI.mode()==="verified"')
+                    self.assertTrue(await page.evaluate('()=>!stream&&!$("wake").checked&&!window.tracks.length'))
+                    self.assertIsNone(self.h.owner)
+                    await page.reload()
+                await page.wait_for_function('()=>audioReady&&voiceUI.mode()==="verified"')
+                await page.click("#mic")
+                await page.wait_for_function("()=>stream&&voiceSerial&&recording")
+                self.assertEqual(await page.evaluate("()=>window.tracks.length"), 1)
+                await page.click("#voiceOpen")
+                await page.click("#voiceStop")
+                await page.wait_for_selector("#voiceState:has-text('gesperrt')")
+                self.assertTrue(await page.evaluate("()=>window.tracks.every(t=>t.readyState==='ended')"))
+                await page.reload()
+                await page.wait_for_function('()=>voiceUI.mode()==="locked"')
+                self.assertFalse(self.h.owner or self.h.wakes)
             finally:
                 await browser.close()
 
@@ -91,6 +148,36 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
                     self.assertNotIn("Entwurf", await page.inner_text("#feed"))
                     self.assertNotIn("weiß es nicht", await page.inner_text("#feed"))
                     fetch.assert_awaited_once_with(self.front,"Was kostet ein Teleskop")
+            finally:
+                await browser.close()
+
+    async def test_analysis_search_offer_never_copies_or_submits_private_material(self):
+        self.front.cache = (float("inf"), dict(voice=False, fast=True, quality=True, hermes=True, search=True))
+        self.up.answer = ["Ich weiß es nicht."]
+        async with async_playwright() as pw:
+            browser = await pw.chromium.launch(headless=True, executable_path=os.getenv("CHROMIUM"),
+                args=["--disable-dev-shm-usage","--disable-gpu","--disable-background-networking"])
+            try:
+                page = await browser.new_page()
+                page.set_default_timeout(10000)
+                await page.goto(str(self.site.make_url("/")))
+                await page.fill("#code", self.code)
+                await page.click("#login button")
+                await page.click("#keys")
+                requests = []
+                page.on("request", lambda r: requests.append(r.url) if r.url.endswith("/api/chat") else None)
+                await page.fill("#question", "/analyse Vergleiche die Unterlagen zum Projekt Testfall")
+                await page.press("#question", "Enter")
+                offer = page.get_by_role("button", name="Öffentliches Thema suchen")
+                await offer.wait_for()
+                await page.fill("#question", "eigener Entwurf")
+                await offer.click()
+                self.assertEqual(await page.input_value("#question"), "eigener Entwurf")
+                await page.fill("#question", "")
+                await offer.click()
+                self.assertEqual(await page.input_value("#question"), "/web ")
+                self.assertEqual(len(requests), 1)
+                self.assertEqual(len(self.up.requests), 1)
             finally:
                 await browser.close()
 

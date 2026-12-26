@@ -31,6 +31,11 @@ Im letzten Fall gibt es entsprechend die Varianten mit dem Präfix `offline-`. D
 
 ## Eigener Browser ohne Code
 
+Hinter dem LAN-Proxy mit dem Anmeldecode anmelden. Wenn der Proxy nur den
+Sitzungsnachweis weitergibt, kann JARVIS eine abgelaufene Sitzung dort auch mit
+einem zuvor gekoppelten Browser nicht erneuern. Der direkte Zugang am B1 ist
+separat gebunden. Die Kopplung eines Raumterminals bleibt ein eigener Vorgang.
+
 1. Auf B1 [127.0.0.1:8787](http://127.0.0.1:8787) öffnen und **Ohne Code verbinden** wählen.
 2. Innerhalb von zwei Minuten im Projektverzeichnis auf B1 `./b1 trust` aufrufen. Host und angezeigte Kennung vergleichen. Nur für den eigenen Browser bei Übereinstimmung mit **ja** bestätigen. Die Kennung dient dem Vergleich und muss nirgends eingegeben werden.
 3. Der Browser öffnet die Konsole. Beim nächsten Aufruf dieselbe Adresse und dasselbe Browserprofil verwenden. Die Freigabe gilt höchstens 30 Tage. Der Browser kann dann die normale zwölfstündige Sitzung auch nach einem Neustart neu eröffnen. Die gesonderte Aktivierung von Mikrofonen oder Kameras bleibt eine eigene Entscheidung.
@@ -40,6 +45,16 @@ Im letzten Fall gibt es entsprechend die Varianten mit dem Präfix `offline-`. D
 **Abmelden** widerruft die Freigabe des aktuellen Browsers. `./b1 forget-browsers` widerruft alle gespeicherten Browserfreigaben und offenen Anfragen. Bereits per Kennwort eröffnete Sitzungen und separat genehmigte Dauerstationen haben einen eigenen Lebenszyklus. Das Gerätegeheimnis steht in einem HttpOnly-Cookie. B1 speichert nur einen an Adresse und lokalen Anmeldeschlüssel gebundenen Prüfwert im verschlüsselten Gerätespeicher. Die Browserfreigaben sind kein Bestandteil der Projektsicherung.
 
 ## Stimme und Persönlichkeit
+
+Bei geringer Erkennungssicherheit bittet JARVIS lokal um Wiederholung, bevor eine
+Sprachsuche, automatische Recherche, Inventarabfrage, Buchung oder Dialogantwort startet.
+Bei einer unsicheren Buchungsbestätigung verfällt die Vorschau. Die Buchung muss
+neu vorbereitet und bestätigt werden. Bitte den ganzen
+Satz erneut sprechen oder den Suchbegriff eintippen. Der Sprachdienst nutzt dafür
+die Wortwerte der lokalen Erkennung. Werte unter 0,55 lösen die Rückfrage aus.
+Das ist eine vorsichtige Heuristik. Auch ein sicher erkanntes Wort kann falsch sein.
+Der Dienst ersetzt keine Wörter und übermittelt keine Einzelwerte. Die Stimmprüfung
+und die Freigabe für öffentliche Suche bleiben getrennt.
 
 Unter **Einstellungen → Stimme & Persönlichkeit** ein Profil wählen oder mit **Kopieren** ein neues anlegen. Bis zu acht Profile sind auf B1 verfügbar. Erst **Übernehmen** speichert alle Änderungen und aktiviert das ausgewählte Profil. **Vorgaben laden** setzt den Entwurf auf die drei Werksprofile zurück. **Hörprobe** spielt mit den gewählten Einstellungen einen festen deutschen Satz über den gewählten Browserausgang ab.
 

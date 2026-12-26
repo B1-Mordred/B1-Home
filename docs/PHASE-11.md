@@ -14,9 +14,21 @@ Außerdem funktionieren getippte Chatbefehle wie `/ablauf Sortiere die Dateien n
 
 **Mit lokaler KI planen** verwendet das lokale Analysemodell für freier formulierte CAD-, Office-, Berichts- und Sortieraufträge. Ein KI-Vorschlag darf weder Ausgabepfade, Rechte und Programmcode festlegen noch Host- oder Netzwerkaktionen hinzufügen. Der Server prüft Struktur, Berechtigungen und Projektgrenzen. Prüfe Maße und Inhalte auch bei einem gültigen Vorschlag. Bei unklaren Anforderungen die Schritte direkt zusammenstellen. Die direkte Bedienung und die festen Befehlsmuster funktionieren ohne Modellaufruf.
 
+### Bohrdurchmesser einer bestehenden Baugruppe ändern
+
+Wähle die B1-Quelle aus und nenne das Bauteil wie in der Parameterdatei. Pro Vorschlag ein Zielmaß in Millimetern angeben. Anzahl und bisheriger Durchmesser sind optional. Mit beiden Angaben lässt sich der Auftrag genauer prüfen.
+
+> Verändere ausschließlich die vier Bohrdurchmesser in der Grundplatte von 6 auf 6,5 mm. Übernimm alle Teile, ihre Koordinaten und sämtliche Ausschnitte unverändert. Liefere den CAD-Schritt mit den Formaten json, step, xlsx und docx.
+
+Bei beiden Schaltflächen berechnet B1 diese Maßänderung direkt aus der gewählten Quelle. In der Vorschau müssen die vier Lochmitten, der Ausschnitt und der Klemmring einschließlich seiner 30-mm-Bohrung erhalten bleiben. Prüfe auch die Ausgabeformate. Für eine angeforderte Stückliste ergänzt B1 XLSX, für Dokumentation DOCX und PDF. Dafür braucht das Projekt auch die Office-Freigabe.
+
+Die lokale KI schlägt bei dieser Änderung nur die Formate für einen CAD-Schritt vor. B1 akzeptiert eine mitgelieferte Geometrie nur, wenn sie nach der Normalisierung mit dem berechneten Ergebnis übereinstimmt. Die Reihenfolge der Bohrungen spielt dabei keine Rolle. Andere CAD-Aufträge können weiterhin eine neue Geometrie entwerfen und erfordern eine fachliche Prüfung.
+
+Bei unklarem Bauteil, abweichender Lochzahl oder falschem Ausgangsmaß die Quelle und den Wortlaut prüfen. Wurde die Quelldatei inzwischen geändert, neu auswählen und den Vorschlag erneut erstellen. Bei unlesbarer KI-Antwort oder abweichender Geometrie **Ablauf vorschlagen** für den gleichen Auftrag verwenden. Ein abgelehnter Vorschlag ändert keine Datei und erzeugt keine Freigabe. Die Vorschau vor dem Start erneut kontrollieren.
+
 ## Betrieb und Rechte
 
-Für einen bestehenden Checkout die [Aktualisierung auf B1](JARVIS-3.md) beachten. Web- und Studio-Image gemeinsam neu bauen. Alle Basisfunktionen laufen mit den lokalen Docker-Diensten. FreeCAD, OpenSCAD, LibreOffice, Chromium, Git und der virtuelle X11-Desktop sind im Studio enthalten. Die lokale KI benötigt weder die P40 noch einen anderen Rechner.
+Für einen bestehenden Checkout die [Aktualisierung auf B1](JARVIS-3.md) beachten. Web- und Studio-Image gemeinsam neu bauen. Webdienst und Router müssen für das feste JSON-Antwortschema der lokalen Planung denselben Versionsstand verwenden. Alle Basisfunktionen laufen mit den lokalen Docker-Diensten. FreeCAD, OpenSCAD, LibreOffice, Chromium, Git und der virtuelle X11-Desktop sind im Studio enthalten. Die lokale KI benötigt weder die P40 noch einen anderen Rechner.
 
 ```sh
 ./b1 test

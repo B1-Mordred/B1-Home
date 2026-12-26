@@ -190,26 +190,63 @@ class Extract(HTMLParser):
             self.parts.append(" ".join(data.split())+" ")
 
 
+FUNCTION = re.compile(r"(?i)^(?:wie (?:genau )?funktionier(?:t|en)|wie arbeitet)\s+|\s+funktionsweise[.?!]*$")
+FOCUS = {
+    "wie funktioniert ": "Funktionsweise", "wie genau funktioniert ": "Funktionsweise",
+    "was ist ": "Begriffserklärung", "was bedeutet ": "Begriffserklärung",
+    "was kostet ": "Preisübersicht", "wie teuer ist ": "Preisübersicht",
+    "woraus besteht ": "Zusammensetzung", "wie entsteht ": "Entstehung",
+}
+
+
+def focused(term):
+    return term.casefold().rstrip(".?!").endswith(tuple(" " + word.casefold() for word in FOCUS.values()))
+
+
+MECHANISM = re.compile(
+    r"(?i)\b(?:indem|mithilfe|mittels|dadurch|beruh\w*|basiert|nutzt|verwende[tn]|"
+    r"funktioniert durch|arbeitet mit|besteht aus|wandelt|umwandel\w*|sammelt|sammeln|bündelt|bündeln|"
+    r"vergrößert|bricht|reflektiert|fokussiert|erzeugt|überträgt|verbindet|"
+    r"speichert|misst|erfasst|verarbeitet|steuert|treibt|dreht|erwärmt|erhitzt|kühlt|"
+    r"verwandelt|beschleunigt|leitet|trennt|verdichtet|pumpt|filtert)\b")
+FILLER = set(("mit und von das der die den eine einen ein ist was wie wann wo sind für bei welche gibt es aus "
+              "genau funktioniert funktionieren arbeitet funktionsweise bedeutet kostet kosten teuer wer über erkläre "
+              "erklär wird wurde entstand besteht eines einem durch wofür woraus wieso warum wieviel viel "
+              "du weißt kannst").split())
+
+
+def keywords(term):
+    words = set(re.findall(r"\w+", term.casefold())) - FILLER
+    words.difference_update(word.casefold() for word in FOCUS.values())
+    words.update(w[:-2] for w in tuple(words) if len(w) >= 7 and w.endswith("en"))
+    if words & {"teleskop", "fernrohr"}:
+        words.update({"teleskop", "fernrohr"})
+    return words
+
+
 def passage(text, content_type, term):
     if content_type != "text/plain":
         parser = Extract()
         parser.feed(text)
         parser.close()
         text = "".join(parser.parts)
-    words = set(re.findall(r"\w{3,}", term.casefold()))
+    words = keywords(term)
+    function = FUNCTION.search(term)
+    minimum = 12 if function else 35
     ranked = []
     for line in text.splitlines()[:3000]:
-        if not 35 <= len(line) <= 6000:
+        if not minimum <= len(line) <= 6000:
             continue
         line = visible(line, 6000)
-        if len(line) < 35:
+        if len(line) < minimum:
             continue
         for start in range(0, len(line), 360):
             piece = line[start:start+360].strip()
-            if len(piece) < 35:
+            if len(piece) < minimum:
                 continue
-            score = len(words.intersection(re.findall(r"\w{3,}", piece.casefold())))
-            ranked.append((score, piece))
+            score = len(words & keywords(piece))
+            if score:
+                ranked.append((score + (len(words) if function and MECHANISM.search(piece) else 0), piece))
     return max(ranked, key=lambda x:x[0], default=(0,""))[1]
 
 
@@ -288,7 +325,10 @@ class References(Extract):
 async def explore(http,term,token):
     # Only owner text plus fixed suffixes. No query can come from documents or a model.
     suffixes = ("Datenblatt Hersteller", "Preis Version release")
-    if re.search(r"(?i)\b(?:regen|wetter|wettervorhersage|temperatur|schnee)\b", term):
+    single = focused(term)
+    if single:
+        suffixes = ()
+    elif re.search(r"(?i)\b(?:regen|wetter|wettervorhersage|temperatur|schnee)\b", term):
         suffixes = ("Wetterbericht", "Vorhersage Niederschlag")
     elif re.search(r"(?i)\b(?:nachrichten|neuigkeiten|aktuelle lage)\b", term):
         suffixes = ("Nachrichten heute", "Pressemitteilung")
@@ -338,7 +378,7 @@ async def explore(http,term,token):
             excerpt=passage(raw,typ,term)
             if excerpt:
                 sources[final]=dict(row,excerpt=excerpt)
-            if not host and typ!="text/plain":
+            if not single and not host and typ!="text/plain":
                 parser=References(final)
                 parser.feed(raw)
                 for link in parser.links:

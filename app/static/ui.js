@@ -207,7 +207,7 @@ function defaultsForVoice(s){
   if(audioReady||!s.voice||busy||sending||document.hidden||$("voicePanel").open)return;
   audioReady=true;
   $("speak").checked=voiceSetting("speak");
-  $("wake").checked=voiceSetting("wake");
+  $("wake").checked=!s.voiceRemembered&&voiceSetting("wake");
   if($("wake").checked)openMic(false);
 }
 $("speak").onchange=()=>{rememberVoiceSetting("speak");if(!$("speak").checked){stopCue();synthesis?.abort();output.pause();finishSound?.();}};
@@ -231,6 +231,13 @@ async function submit(text,source="typed"){
         if(obj.error)throw new Error(obj.error);
         if(obj.route==="desk"||obj.route==="web")readOut=false;
         if(obj.route)tag.textContent=({fast:"JARVIS · LFM3",analysis:"JARVIS · Hermes",voiceWeb:"JARVIS · Web",web:"Web · Quellen",desk:"JARVIS · Projekt"})[obj.route];
+        if(obj.searchOffer===true)p.parentNode.append(actionButton("Öffentliches Thema suchen",()=>{
+          const field=$("question");
+          window.consoleUI.view("keyboard");
+          if(field.value.trim()){$("alerts").textContent="Bitte zuerst den vorhandenen Entwurf abschließen.";return;}
+          field.value="/web ";pasted=false;field.focus();
+          $("alerts").textContent="Nur ein öffentliches Thema ergänzen. Erst mit Senden geht der Suchtext an den Suchdienst.";
+        }));
         if(obj.personalDesk&&obj.route===undefined&&tag.textContent==="JARVIS · Projekt")p.parentNode.append(actionButton("Persönliche Autonomie öffnen",()=>window.goWorkspace("life")));
         if(obj.workplace&&obj.route===undefined&&tag.textContent==="JARVIS · Projekt")p.parentNode.append(actionButton("Arbeitsplatz öffnen",()=>window.goWorkspace("world")));
         if(obj.flowDraft&&obj.route===undefined&&tag.textContent==="JARVIS · Projekt")
@@ -322,9 +329,10 @@ async function devices(){
 function closeMic(){
   stopCue();
   for(const slot of followEdges.keys())clearEdge(slot);
+  const stamp=window.voiceUI?.stampFor("0")||"";
   voiceSerial=null;manualReply="";window.voiceUI?.closeInputs();
   epoch++;recording=manual=waking=false;queue=[];frames=[];
-  if(stream){stream.getTracks().forEach(t=>t.stop());api("audio/release",{}).catch(()=>{});}
+  if(stream){stream.getTracks().forEach(t=>t.stop());api("audio/release",{},undefined,{"X-B1-Input":stamp}).catch(()=>{});}
   stream=null;ctx?.close().catch(()=>{});ctx=null;micState();window.lightRing.input(0);
 }
 function combine(all){
@@ -439,6 +447,7 @@ async function finish(){
     if(serial){await window.voiceUI.command(raw,serial,"0",followToken,stamp);return;}
     const r=await (await api("audio/stt",raw)).json();
     if(mark!==generation)return;
+    if(r.retry && active)throw new Error(r.retry);
     if(r.text && active)await submit(r.text,"voice");else if(active)throw new Error("Keine Sprache erkannt.");
   }catch(e){error(e);}finally{sending=false;window.consoleUI.phase();}
 }

@@ -24,7 +24,7 @@ Bei der Umstellung eines laufenden Altsystems vor der Migration den eigenen Stac
 
 Beim Öffnen der Datenbanken unter `/state` wird eine ältere SQLite-Datei in eine neue verschlüsselte Datei exportiert. Der Dienst vergleicht die Tabellenumfänge, öffnet die Kopie erneut und prüft die Integrität vor dem Austausch. Bei Fehlern gibt es keinen automatischen Klartextbetrieb. Das gilt auch für den Volltextindex. Die Datenbanken für isolierte Tests mit synthetischen Inhalten dürfen außerhalb von `/state` normales SQLite verwenden.
 
-`./b1 backup` erzeugt unter `.local/backups/<ID>` verschlüsselte Kopien von Notizen und Gedächtnis, soweit vorhanden. `secrets.sqlite` enthält Einstellungen und Dienstschlüssel. Der Hauptschlüssel ist separat aufzubewahren. Mit `./b1 restore ID` wird zunächst der aktuelle Stand gesichert. Beim Rückspielen eines Gedächtnisses werden Regeln und Webbeobachtungen pausiert, erweiterte Projektstufen auf höchstens 2 reduziert und zusätzliche Rechte ausführbarer Programme entfernt. Beobachtungen bei Bedarf löschen und neu einrichten. Vor dem Neustart lokale Einstellungen und Ziele prüfen. Das Wiederherstellen eines alten Standes kann gelöschte Angaben wieder sichtbar machen.
+`./b1 backup` erzeugt unter `.local/backups/<ID>` verschlüsselte Kopien von Notizen und Gedächtnis, soweit vorhanden. `secrets.sqlite` enthält Einstellungen und Dienstschlüssel. Der Hauptschlüssel ist separat aufzubewahren. Mit `./b1 restore ID` wird zunächst der aktuelle Stand gesichert. Beim Rückspielen eines Gedächtnisses gilt die jeweils niedrigere historische oder aktuelle Grenze für jedes Projekt und Werkzeug, höchstens Stufe 2. Der Notstopp bleibt erhalten. Regeln und Webbeobachtungen pausieren. Programmrechte, Freigaben zwischen Projekten und Suchindizes für Arbeitsordner müssen neu freigegeben werden. Aktuelle Gerätebindungen und ausstehende Löschungen haben Vorrang. Alte Einstellungen und Dienstschlüssel werden nur über `./b1 backup-recover ID` in einen separaten, inaktiven Ordner geschrieben. Die laufende Konfiguration bleibt erhalten. Siehe [Updatesicherung und Rückweg](UPDATESICHERUNG.md). Beobachtungen bei Bedarf löschen und neu einrichten. Vor dem Neustart lokale Einstellungen und Ziele prüfen. Das Wiederherstellen eines alten Standes kann gelöschte Angaben wieder sichtbar machen.
 
 Originaldateien und Berichte unter `.local/workspace`, aktive Dienstschlüssel, Modellablagen, ältere Sicherungen sowie Testprotokolle sind von der Datenbankverschlüsselung ausgenommen. Das Löschen einer Datei garantiert keine physische Entfernung auf dem Datenträger. Ein verschlüsseltes Benutzerlaufwerk bleibt sinnvoll.
 
@@ -46,6 +46,12 @@ Weder Modell noch Dokument oder Webseite können Rechte ändern. Freie Shell-Bef
 
 ## Phasen 6 und 7 · Vom Auftrag zum geprüften Ergebnis
 
+Bei „Information fehlt“ bleibt der angezeigte Schritt offen. JARVIS reicht die
+Nichtantwort an keinen Folgeschritt weiter. Ergänze einen geeigneten lokalen
+Beleg und starte den Auftrag erneut. Ohne lokale Belegpflicht kannst du zu
+einem öffentlichen Thema eine neue Suche im Chat formulieren. Der Planer
+übernimmt dafür weder die Chatfreigabe noch Angaben aus deinem Projekt.
+
 Der Planer verarbeitet bis zu zwölf strikt vorwärts ausgeführte Teilschritte. Jeder Schritt kann frühere Ergebnisse anfordern. Bei mehr als zwölf ausdrücklich genannten Schritten lehnt er den Auftrag ab. Insgesamt warten oder laufen höchstens 20 Aufträge. Auf B1 läuft jeweils einer, mit einem Zeitlimit von 20 Minuten. Unter **Aufträge → Details** stehen Fortschritt, gewählte Modelle, Wiederholungen und Fundstellen.
 
 Die Anwendung speichert geprüfte Zwischenergebnisse im Projekt. Bei einer Wiederaufnahme lädt sie die Belege neu und berechnet bei geändertem Kontext die Schritte nochmals. Sie prüft referenzierte Quelldateien vor Abschluss gegen ihre Prüfsummen. Eine unterbrochene Ausgabe mit reserviertem Dateinamen wird nicht automatisch wiederholt. Vergleiche bei einem Stromausfall die angezeigte Datei mit dem Projektordner.
@@ -53,6 +59,13 @@ Die Anwendung speichert geprüfte Zwischenergebnisse im Projekt. Bei einer Wiede
 Der Prüfpfad kontrolliert erforderliche Begriffe, Belegnummern, ausgewählte Messwerte mit Einheiten und einfache Rechnungen. Für `Berechne 17 * 6` verwendet er den lokalen Dezimalrechner. Komplexere Entwürfe erhalten einen getrennten LFM3-Prüfdurchgang ohne Werkzeuge. Bei Lücken folgen höchstens zwei Korrekturen oder Umplanungen, auch über die lokale Qwen4-Route. Die Fehlerkategorien beeinflussen weitere Aufträge derselben Art für 30 Tage. Der Status „Abgeschlossen“ beschreibt den Ablauf. Ein Hinweis „Fachprüfung offen“ kennzeichnet eine vorläufige Antwort. Die Modellprüfung kann sachliche Fehler übersehen. Eine offene Bewertung sperrt die automatische Dateiablage. Freier Programmcode in Antworten wird nicht ausgeführt.
 
 ### Einen Quellenvergleich ausprobieren
+
+Bei einer einfachen Frage wie „Nenne den Werkstoff des Bauteils Orion mit Beleg [1].“
+prüft JARVIS eine einzelne wörtliche Angabe samt Belegnummer direkt. Zusätzliche
+oder abweichende Angaben lassen die Prüfung offen. Bei mehrteiligen Zielen muss
+die Zweitprüfung einen Widerspruch mit einer Textstelle aus der Antwort und einem
+Zitat aus dem nummerierten Beleg belegen. Fehlt der Nachweis, bleibt das Ergebnis
+vorläufig. Die Projektgrenzen gelten auch für die Ablage geprüfter Ergebnisse.
 
 1. Im neuen Testprojekt in **Werkzeuge** die Dateien `A.txt` und `B.txt` mit je einer Zeile `Breite: 9 mm` bzw. `Breite: 12 mm` anlegen.
 2. Unter **Wissen** den Ordner freigeben, einlesen und die zwei Quellen prüfen.

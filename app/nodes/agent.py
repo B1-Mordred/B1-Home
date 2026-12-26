@@ -135,6 +135,10 @@ def compile_image(config, generate=False, *, synthetic=False):
         shutil.rmtree(WORK)
     WORK.mkdir(mode=0o700)
     try:
+        env = os.environ.copy()
+        if "esp8266" in config and env.get("B1_ESP_OFFLINE") == "1":
+            from . import offline
+            env["PLATFORMIO_CACHE_DIR"] = offline.prepare(WORK)
         path = WORK / "device.yaml"
         rpc.save(path, yaml.safe_dump(config, sort_keys=False, allow_unicode=True).encode())
         sink = WORK / "prepare.log"
@@ -142,6 +146,7 @@ def compile_image(config, generate=False, *, synthetic=False):
             proc = subprocess.Popen(
                 ["esphome", "compile", *(["--only-generate"] if generate else []), str(path)],
                 cwd=WORK,
+                env=env,
                 stdout=stream,
                 stderr=stream,
                 start_new_session=True,

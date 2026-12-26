@@ -51,7 +51,18 @@ def split(goal):
                   "needs":[i] if i else []} for i,q in enumerate(parts)]})
 
 
+class MissingInformation(ValueError):
+    """A local model explicitly left the question unanswered."""
+
+
+def unresolved(text):
+    from .speakers.recovery import unanswered
+    return isinstance(text,str) and unanswered(text)
+
+
 def adequate(text,n,criterion=""):
+    if unresolved(text):
+        return False
     if not isinstance(text,str) or len(text.strip())<12 or re.match(
             r"(?i)^(error|fehler|ich (?:weiß|kann) (?:es |das )?nicht|keine antwort)",text.strip()):
         return False
@@ -168,15 +179,22 @@ class Planner:
             for field in ("Hinweise","Zwischenergebnisse"):
                 while payload[field] and len(ENCODE(payload).encode())>budget:
                     payload[field]=payload[field][1:]
+        missing=False
         for mode in ([engine,"analysis"] if engine=="fast" else [engine,"fast"]):
             try:
                 result=await self.model(mode,system,ENCODE(payload))
+                if unresolved(result):
+                    missing=True
+                    payload["Korrektur"]="Beantworte die Frage nur bei ausreichender Grundlage."
+                    continue
                 if adequate(result,len(rows),criterion) and not verification.issues(result,rows):
                     return result,mode
                 payload["Korrektur"]="Pflichtbegriffe, Belegnummern, Messwerte und Rechnung prüfen. "+", ".join(
                     verification.issues(result,rows))
             except (*knowledge.UNAVAILABLE,IndexError,AttributeError):
                 continue
+        if missing:
+            raise MissingInformation()
         raise ValueError("Keine überprüfbare Antwort")
 
     async def ask(self,p,question):
@@ -285,14 +303,21 @@ class Planner:
 
     async def critique(self,goal,text,refs,criterion):
         # A separate, stateless, tool-less pass cannot authorize actions.
+        if (not adequate(text,len(refs),criterion) or verification.issues(text,refs)
+                or re.search(r"\[\d+\]",goal) and not refs):
+            return "unklar","Pflichtbegriffe, Angaben oder Belege prüfen"
+        literal=verification.single_fact(goal,text,refs)
+        if literal is not None:
+            return literal
         try:
             verdict=await self.model("fast",SAFETY+" Prüfe unabhängig die vorgeschlagene Antwort gegen Ziel, "
                  "Belege und Pflichtbegriffe. Nenne fehlende Fakten oder Widersprüche im JSON. "
+                 "Bei Widerspruch gib die Belegnummer in source, ein wörtliches Quellenzitat in quote "
+                 "und die abweichende Textstelle des Entwurfs in claim an. Sonst source 0 und leere Zitate. "
                  "Ohne ausreichende Grundlage antworte mit finding unklar.",
                  ENCODE({"Ziel":goal,"Entwurf":text[:2500],"Pflicht":criterion,"Belege":quotes(refs)}),
                  verification.REVIEW)
-            if verdict.get("finding") in ("ok","Lücke","Widerspruch","unklar") and isinstance(verdict["reason"],str):
-                return verdict["finding"],verdict["reason"][:240]
+            return verification.review_result(verdict,text,refs)
         except (*knowledge.UNAVAILABLE,IndexError,AttributeError):
             pass
         return "unklar","Zweitprüfung nicht verfügbar"
@@ -326,6 +351,8 @@ class Planner:
             nonlocal retries
             try:
                 return await self.answer(mode,question,refs,deps,required,hints)
+            except MissingInformation:
+                raise
             except ValueError:
                 if retries>=2:
                     raise
@@ -392,6 +419,14 @@ class Planner:
                 if not comparison and fingerprint!=row["fingerprint"]:
                     steps=[dict(question=s["question"],model=s["model"],needs=s["needs"],state="offen")
                            for s in steps]
+                # Previously accepted non-answers must not feed dependent steps on resume.
+                for index,s in enumerate(steps):
+                    if s["state"]=="Geprüft" and unresolved(s.get("answer")):
+                        for item in steps[index:]:
+                            item.pop("answer",None)
+                            item.pop("used",None)
+                            item["state"]="offen"
+                        break
                 for s in steps:
                     check()
                     if s["state"]=="Geprüft" and s.get("answer"):
@@ -400,6 +435,8 @@ class Planner:
                     update("Läuft")
                     deps=[steps[j-1]["answer"][:800] for j in s["needs"]]
                     response,used=await solve(s["question"],s["model"],deps,hints=context)
+                    if unresolved(response):
+                        raise MissingInformation()
                     s.update(answer=response,used=used,state="Geprüft")
                     update("Läuft")
                 outputs=[s["answer"][:900] for s in steps]
@@ -411,6 +448,8 @@ class Planner:
                           outputs,criterion,context)
                 else:
                     response,used=steps[0]["answer"],steps[0]["used"]
+                if unresolved(response):
+                    raise MissingInformation()
                 if comparison:
                     verdict,note="ok",review.split(" · ",1)[1]
                 elif used=="Dezimalrechner":
@@ -425,7 +464,11 @@ class Planner:
                         try:
                             response,used=await self.answer("analysis",goal,refs,
                                [response[:900],"Kritisch nachprüfen · "+note],criterion,context)
+                            if unresolved(response):
+                                raise MissingInformation()
                             verdict,note=await self.critique(goal,response,refs,criterion)
+                        except MissingInformation:
+                            raise
                         except ValueError:
                             verdict="unklar"
                 check()
@@ -459,6 +502,17 @@ class Planner:
                     except (ValueError,OSError):
                         review+=" · Ablage fehlgeschlagen"
                         update("Abgeschlossen",response)
+        except MissingInformation:
+            position="Zusammenfassung"
+            for index,item in enumerate(steps,1):
+                if item["state"]=="Läuft":
+                    item["state"]="Information fehlt"
+                    position=f"Schritt {index}"
+            review=position+" · Information fehlt"
+            hint="Bitte passende lokale Belege ergänzen und den Auftrag erneut prüfen."
+            if not row["grounded"] and not row["recipe"] and not refs:
+                hint+=" Bei öffentlichen Themen kannst du im Chat eine eigene /web-Suche ohne Projektdaten starten."
+            update("Prüfung offen",review+". "+hint)
         except asyncio.CancelledError:
             update("Unterbrochen" if self.closing else "Abgebrochen")
             raise

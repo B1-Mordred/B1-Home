@@ -74,6 +74,12 @@ class Policy:
             raise ValueError()
         return {k:level(tools.get(k,2)) for k in TOOLS}
 
+    def unchanged(self,p,n,tools):
+        # Compare stored intent. A global cap may hide a higher project level.
+        requested=self.validate(n,tools)
+        current,stored,_=self.rules.get(p,(2,{},0))
+        return current==n and requested=={k:stored.get(k,2) for k in TOOLS}
+
     def change(self,p,n,tools):
         limits=self.validate(n,tools)
         epoch=self.view(p)["epoch"]+1

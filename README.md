@@ -1,5 +1,11 @@
 # B1-Home · JARVIS 8.5
 
+**Suche und Antworten prüfen.** Die [Suchbefehle](docs/SUCHBEFEHLE.md) erklären,
+wie du im Projekt bleibst oder ausdrücklich im Web suchst. Für den
+[Kurzchat](docs/KURZCHAT.md) und die [geprüfte Stimme](docs/AKTUELLE-FRAGEN.md)
+gelten eigene Freigaben. Die Anleitung zu [Webbelegen](docs/WEBBELEGE.md)
+zeigt, wie du bei einer offenen Frage eine gezielte Nachsuche anforderst.
+
 **[JARVIS 8.5 · Persönliche Sprachrechte](docs/JARVIS-8.5.md#persönliche-sprachrechte)** gelten an allen aktiven Eingängen des Projekts. Unter **Stimmen → Bearbeiten** legst du einmal pro Person fest, welche Werkzeuge und Quellen JARVIS nutzen darf. Die Websuche braucht Stufe 3, die automatische Recherche eine zusätzliche Freigabe und Stufe 4. **Nach dem Update** markierte Profile prüfen und den gewünschten Stationsbetrieb erneut bestätigen. Mit `./b1 offline` bleibt B1 vollständig lokal.
 
 **[JARVIS 8.0 · Gespräch und Recherche](docs/JARVIS-8.0.md)** ergänzt Rückfragen zu Suchergebnissen, lokale Quellenauswahl, längere Gespräche und die erneute Stimmprüfung beim Raumwechsel. Unter **Stimmen → Bearbeiten → Erweiterter Dialog und Recherche** werden die zusätzlichen Rechte pro Person vergeben. Die automatische Websuche ist separat gesperrt, bis sie ausdrücklich auf Stufe 4 freigegeben wird. Mit `./b1 offline` bleibt die Recherche abgeschaltet.
@@ -50,7 +56,7 @@ Ein deutschsprachiger Assistent für ein einzelnes Linux-Notebook mit RTX 3060 L
 
 ## Mit Codex auf B1 starten
 
-Im bestehenden Checkout zuerst lokale Änderungen prüfen und mit `git pull --ff-only` aktualisieren. Bei einer Erstinstallation im gewünschten Elternverzeichnis ausführen.
+Bei einer bestehenden Installation vor dem Versionswechsel den [geprüften Updateablauf mit Rückweg](docs/UPDATESICHERUNG.md) und das [Sicherungsinventar](docs/SICHERUNGSINVENTAR.md) beachten. Bei einer Erstinstallation im gewünschten Elternverzeichnis ausführen.
 
 ```sh
 git clone https://github.com/B1-Mordred/B1-Home.git
@@ -152,7 +158,9 @@ Für einen Start ohne Recherchedienst `B1_WEB_ENABLED=false ./b1 start` verwende
 | `./b1 work-check` | Dokumente, Belege, Graph, Anwendungen, Browser, Python und Automatik mit synthetischen Daten prüfen |
 | `./b1 web-check` | Eine öffentliche Suche nach „Polarlicht“ ausführen und die Zahl lesbarer Ergebnisse prüfen |
 | `./b1 cpu-check` | Nur das projektinterne Strata vorübergehend stoppen, CPU-Chat prüfen und Strata wieder starten |
-| `./b1 backup`, `./b1 restore ID` | Lokale Einstellungen, Zugangsdaten, Notizen, Gedächtnis und Skills sichern oder wiederherstellen |
+| `./b1 backup`, `./b1 restore ID` | Regulär sichern und Daten mit den aktuellen Einstellungen und Zugangsdaten wiederherstellen |
+| `./b1 backup-recover ID` | Frühere Einstellungen und Dienstschlüssel separat bergen |
+| `./b1 update-backup ZIEL`, `./b1 update-list`, `./b1 update-check ID` | [Verschlüsselte Updatesicherung](docs/UPDATESICHERUNG.md) erstellen, Platz prüfen und Lesetest ausführen |
 
 Weitere Hinweise zu [Modellrouting, externen Endpunkten, Offline-Import, Updates und Fehlersuche](docs/BETRIEB.md) sowie die [automatisierten Docker-Tests](https://github.com/B1-Mordred/B1-Home/actions). Die GPU-Inferenz wird in der CI simuliert. Die echte GPU-Abnahme erfolgt auf B1.
 

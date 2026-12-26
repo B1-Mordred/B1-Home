@@ -1448,8 +1448,9 @@
 </main>
 <section id="gate">
   <div id="connectBox"><div class="orb mini"></div><h1>JARVIS</h1>
-    <button class="primary" id="connectBrowser">Ohne Code verbinden</button>
-    <p id="connectInfo" role="status">Eigenen Browser einmal am B1 für 30 Tage freigeben.</p></div>
+    <button class="primary" id="connectBrowser" aria-describedby="connectInfo lanLogin">Ohne Code verbinden</button>
+    <p id="connectInfo" role="status">Eigenen Browser einmal am B1 für 30 Tage freigeben.</p>
+    <p id="lanLogin">Über den LAN-Proxy bitte mit Code anmelden. Die Browserfreigabe funktioniert dort nur, wenn der Proxy auch den Browsernachweis weitergibt.</p></div>
   <form id="login">
     <label>Anmeldecode<input id="code" type="password" autocomplete="current-password" required></label>
     <button>Mit Code anmelden →</button><small>Alternativ den Code mit <code>./b1 login</code> im Terminal anzeigen.</small>
@@ -1478,7 +1479,9 @@
     <strong>Spracheingänge für dieses Projekt</strong>
     <small>Wähle die Eingänge für die nächste Aktivierung. Die Rechte jeder erkannten Person gelten an allen aktiven Eingängen. Kameras und Raumterminals benötigen weiterhin eine aktive Verbindung.</small>
     <div id="voiceInputs" class="capgrid"></div>
+    <small>Für die dauerhafte Stimmprüfung nur „Browser und USB“ auswählen. Die Wahl gilt auf diesem B1 für genau ein Projekt, auch nach neuer lokaler Anmeldung und Neustart. Das Mikrofon startest du selbst. „Sofort sperren“ löscht die Wahl.</small>
     <div class="row"><button id="voiceArm" class="primary">Für diese Anmeldung aktivieren</button>
+    <button id="voiceRemember">Für Browser auf B1 merken</button>
     <button id="voiceReload">Aktualisieren</button><button id="voiceLegacy" hidden>Zurück zum klassischen Sprachchat</button></div>
   </section>
   <div id="voicePeople"></div>
@@ -1505,6 +1508,7 @@
     <small>Raumauskünfte setzen eine freigegebene Kamera voraus. „Gesicht zusätzlich prüfen“ sperrt Befehle dieses Profils an der jeweiligen Kamera, bis du unter Projekte → Räume die Referenz eingerichtet hast. Beim Entfernen des letzten Gesichtshäkchens wird die Referenz gelöscht.</small>
     <small>0 sperrt das Profil. Stufe 1 erlaubt Fragen. Ab Stufe 2 kannst du Timer, ab 3 Lesezugriffe und Aufgabenentwürfe, ab 4 Lichtentwürfe und manuelle PTZ-Impulse im selben Raum freigeben. Projekt- und Werkzeuggrenzen gelten weiter.</small>
     <label class="toggle" id="voiceConsentRow"><input type="checkbox" id="voiceConsent">Die Person willigt in drei Sprachproben und die lokale Speicherung ihres verschlüsselten Stimmprofils ein.</label>
+    <small id="voiceUpdateWarning" hidden>Änderungen an Rolle, Stufe, Rechten oder Gesichtsvorgaben löschen die persönliche Ansprache und Merkposten dieser Person sowie die dauerhafte Browserwahl für das Projekt. Bei gleichem Zugriff bleiben diese Daten erhalten.</small>
     <div class="row"><button id="voiceBegin">Drei Proben vorbereiten</button><button id="voiceUpdate" hidden>Rechte übernehmen</button><button id="voiceCancel">Abbrechen</button></div>
   </details>
   <section id="voiceTraining" class="card" hidden>

@@ -14,6 +14,7 @@ from ..delegation.spec import clean
 from ..nodes import catalog as c
 from ..speakers.dialog import READ
 from ..speakers.profiles import normal
+from ..speakers.transcript import REPEAT
 from . import objects
 
 SOCKET = "/stations70/view.sock"
@@ -337,7 +338,8 @@ class Displays:
             ):
                 raise ValueError()
             outcome = "transcript"
-            text = (await hub.worker("stt", raw))["text"].strip()
+            transcript = await hub.worker("stt", raw)
+            text = transcript["text"].strip()
             phrase = normal(text)
             outcome = "denied"
             check()
@@ -353,7 +355,9 @@ class Displays:
             rights = person.rights
             report = None
             headers = hub.front.voice_headers if output else None
-            if phrase in allowed:
+            if transcript.get("uncertain"):
+                reply = REPEAT
+            elif phrase in allowed:
                 if "world" not in rights:
                     raise ValueError()
                 reply = allowed[phrase][:340]
@@ -367,7 +371,8 @@ class Displays:
             check()
             if before != hub.sound.epoch:
                 raise ValueError()
-            hub.last_words[hash(phrase)] = time.monotonic()
+            if not transcript.get("uncertain"):
+                hub.last_words[hash(phrase)] = time.monotonic()
             if not output:
                 outcome = "answered"
                 return dict(text=reply, sources=report["sources"] if report else [])

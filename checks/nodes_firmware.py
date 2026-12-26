@@ -1,6 +1,7 @@
 """Exercise the actual signing and local flash path with a simulated serial transport."""
 
 import inspect
+import json
 import secrets
 from contextlib import ExitStack
 from pathlib import Path
@@ -10,7 +11,32 @@ from unittest.mock import patch, MagicMock
 
 from cryptography.exceptions import InvalidSignature, InvalidTag
 import esptool
-from app.nodes import agent as a, vault, catalog as c, rpc
+from app.nodes import agent as a, vault, catalog as c, offline, rpc
+
+
+class Offline(unittest.TestCase):
+    def test_isolated_version_and_modified_or_missing_library(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            lib = root / "data/sample/Example"
+            lib.mkdir(parents=True)
+            src = lib / "example.h"
+            src.write_bytes(b"synthetic")
+            row = ("sample", "data/sample/Example", "1.2.3", 42, offline.tree_digest(lib))
+            with patch.object(offline, "LIBRARIES", [row]):
+                cache = Path(offline.prepare(root / "one", root))
+                entry = json.loads((cache / "http/sample").read_text())
+                self.assertEqual([v["name"] for v in entry["versions"]], ["1.2.3"])
+                self.assertFalse((cache / "http/db.data").exists())
+                src.write_bytes(b"modified")
+                with self.assertRaises(ValueError):
+                    offline.prepare(root / "two", root)
+                src.unlink()
+                with self.assertRaises(ValueError):
+                    offline.prepare(root / "three", root)
+                src.symlink_to(cache / "http/sample")
+                with self.assertRaises(ValueError):
+                    offline.prepare(root / "four", root)
 
 
 class Firmware(unittest.TestCase):

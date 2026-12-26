@@ -9,6 +9,7 @@ import aiohttp
 import numpy as np
 from .common import auth, events, key
 from .dialogue import spoken
+from .shutdown import until_signal
 
 URL = "http://web:8787/api/"
 PIPE = asyncio.subprocess.PIPE
@@ -16,7 +17,10 @@ PIPE = asyncio.subprocess.PIPE
 
 async def classic(http, pcm):
     async with http.post(URL + "audio/stt", data=pcm) as r:
-        text = (await r.json()).get("text", "")
+        result = await r.json()
+        if result.get("retry"):
+            return result["retry"]
+        text = result.get("text", "")
     if not text:
         return
     async with http.post(URL + "chat", json={"prompt": text}) as r:
@@ -50,18 +54,29 @@ async def recorder():
     )
 
 
-async def close_process(proc):
+async def close_process(proc, playing=None):
     if proc.returncode is None:
         try:
             proc.terminate()
         except ProcessLookupError:
             pass
     try:
-        await asyncio.wait_for(proc.communicate(), 2)
-    except TimeoutError:
+        async with asyncio.timeout(2):
+            if playing is None:
+                await proc.communicate()
+            else:
+                # Cancellation of communicate() does not terminate aplay.
+                await asyncio.gather(playing, return_exceptions=True)
+                await proc.wait()
+    except (TimeoutError, asyncio.CancelledError) as exc:
         if proc.returncode is None:
-            proc.kill()
+            try:
+                proc.kill()
+            except ProcessLookupError:
+                pass
         await proc.wait()
+        if isinstance(exc, asyncio.CancelledError):
+            raise
 
 
 async def output(http, wav, serial, track):
@@ -93,14 +108,11 @@ async def output(http, wav, serial, track):
                         return
         await playing
     finally:
-        if not playing.done() and player.returncode is None:
-            try:
-                player.terminate()
-            except ProcessLookupError:
-                pass
-        await asyncio.gather(playing, return_exceptions=True)
-        if proc:
-            await close_process(proc)
+        try:
+            await close_process(player, playing)
+        finally:
+            if proc:
+                await close_process(proc)
 
 
 async def answer(http, pcm, serial=None, follow=""):
@@ -207,4 +219,4 @@ async def main():
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    asyncio.run(until_signal(main()))

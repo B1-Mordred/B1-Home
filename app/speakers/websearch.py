@@ -9,7 +9,8 @@ from .. import dialogue, pixels, research, shelf, webreports
 from . import comparisons, findings, capabilities
 from .profiles import normal
 
-PLACE = r"(?:im (?:internet|web|netz)|online)"
+PLACE = dialogue.SEARCH_PLACE
+CLARIFY = "Wonach soll ich suchen? Bitte wiederhole den vollständigen Suchauftrag mit dem Thema."
 START = re.compile(
     rf"^(?:bitte )?(?:(?:such(?:e)?|schau(?:e)?|sieh)(?: mal)? {PLACE}(?: (?:mal )?nach)?|"
     rf"such(?:e)?(?: mal)? nach|recherchier(?:e)?(?: {PLACE})?(?: (?:zu|nach))?|websuche(?: nach)?|google(?: mal)?|"
@@ -32,16 +33,16 @@ PUBLIC_SECRET = re.compile(
 SOURCES = {"quellen", "welche quellen", "welche quellen hast du", "woher weißt du das", "und die quellen"}
 MORE = {"weiter", "mehr", "mehr dazu", "und die unterschiede", "unterschiede", "was sind die unterschiede",
         "vergleiche die ergebnisse", "werte die ergebnisse aus"}
-STOP = set(("mit und von das der die den eine einen ein ist was wie wann wo sind für bei welche gibt es aus "
-            "funktioniert bedeutet kostet kosten teuer wer über erkläre erklär wird wurde entstand besteht "
-            "eines einem durch wofür woraus wieso warum wieviel viel du weißt kannst").split())
 
 
 def term(text):
-    clean = text.strip().rstrip(".?!")
-    clean = re.sub(r"(?i)^(?:bitte|jarvis)[, ]+", "", clean)
+    """Return None outside the search grammar, or an empty string for a fragment."""
+    clean = re.sub(r"(?i)^jarvis[, ]+", "", text.strip())
     # A status question must never become an outbound query.
     if capabilities.question(clean):
+        return None
+    clean = dialogue.search_phrase(clean)
+    if dialogue.search_fragment(clean):
         return ""
     extra = re.fullmatch(
         rf"(?i)(?:(?:kannst|könntest|würdest) du (?:bitte )?(?:mal )?{PLACE} "
@@ -49,17 +50,15 @@ def term(text):
         rf"(?:schau|sieh|schau[e]? bitte|sieh bitte) (?:doch )?(?:mal )?{PLACE} nach|"
         rf"(?:suche?|recherchier[e]?) (?:bitte )?(?:mal )?(?:für mich )?{PLACE})"
         rf"[\s,:]+(?:nach )?(.+)", clean)
-    if extra:
-        return public(extra[1])
-    if topical := re.fullmatch(rf"(?i)(?:kannst|könntest|würdest) du (?:bitte )?(.+) {PLACE} "
-                               rf"(?:nachsehen|nachschauen|recherchieren|suchen|prüfen)", clean):
-        return public(topical[1])
-    match = re.fullmatch(
+    topical = re.fullmatch(rf"(?i)(?:kannst|könntest|würdest) du (?:bitte )?(.+) {PLACE} "
+                           rf"(?:nachsehen|nachschauen|recherchieren|suchen|prüfen)", clean)
+    match = extra or topical or re.fullmatch(
         rf"(?:kannst|könntest|würdest) du (?:bitte )?(?:mal )?{PLACE} (?:nach )?(.+?) (?:suchen|nachsehen|nachschauen|recherchieren)",
         clean, re.I) or START.fullmatch(clean) or END.fullmatch(clean)
     if not match:
-        return ""
-    return public(match[1])
+        return None
+    topic = dialogue.search_topic(match[1])
+    return public(topic) if topic else ""
 
 
 def public(value):
@@ -135,11 +134,14 @@ def supports(question, sentence):
     if sentence.strip().endswith("?"):
         return False
     price = webreports.PATTERNS["Preis"].search(sentence)
-    if t.startswith(("was kostet ", "was kosten ", "wie teuer ist ")):
+    if t.startswith(("was kostet ", "was kosten ", "wie teuer ist ")) or t.endswith(" preisübersicht"):
         return price or re.search(r"(?i)\b(?:kostenlos|gratis|kostenfrei|dollar|franken|euro)\b", sentence)
-    if t.startswith(("was ist ", "was sind ", "was bedeutet ", "wie funktioniert ", "erklär", "warum ")):
+    function = research.FUNCTION.search(t)
+    if function or t.endswith(" begriffserklärung") or t.startswith(("was ist ", "was sind ", "was bedeutet ", "erklär", "warum ")):
         if price or re.search(r"(?i)\b(?:bestellen|warenkorb|versandkosten|jetzt kaufen)\b", sentence):
             return False
+    if function:
+        return bool(research.MECHANISM.search(sentence))
     if t.startswith("wann "):
         return re.search(r"\b\d{3,4}\b|\b\d{1,2}\.\s*\w+", sentence)
     return True
@@ -147,24 +149,36 @@ def supports(question, sentence):
 
 def evaluate(query, report):
     # Extract short, relevant claims locally. Distinguish hosts, not assumed independence.
-    keys = set(normal(query).split()) - STOP
+    keys = research.keywords(query)
     ranked = []
+    partial = False
+    seen = set()
     for row in report["sources"][:8]:
         url = research.target(row["url"])
+        if url in seen:
+            continue
         title = research.visible(row["title"], 125)
         excerpt = research.visible(row["excerpt"], 360)
         if not title or not excerpt or any(rx.search(title + " " + excerpt)
                 for rx in (CONTROL, research.SUSPICIOUS, research.SENSITIVE, PUBLIC_SECRET, shelf.SENSITIVE)):
             continue
-        def relevance(sentence):
-            words = set(normal(sentence).split())
-            return sum(word in words or (len(word) >= 7 and word.endswith("en") and word[:-2] in words)
-                       for word in keys)
-        sentences = [s for s in re.split(r"(?<=[.!?])\s+", excerpt)
-                     if len(s) >= 12 and supports(query, s)]
-        if not sentences or not relevance(title + " " + excerpt):
+        sentences = []
+        prior = 0
+        for sentence in re.split(r"(?<=[.!?])\s+", excerpt):
+            relevance = len(keys & research.keywords(sentence))
+            if relevance:
+                partial = True
+            # Only an adjacent, explicit subject may anchor a pronoun. Never use the page title.
+            linked = prior and re.match(r"(?i)^(?:es|er|sie|dieses|dieser|diese)\b", sentence)
+            prior = relevance if not sentence.endswith("?") else 0
+            if (relevance or linked) and len(sentence) >= 12 and supports(query, sentence):
+                sentences.append((relevance, bool(re.search(r"\d", sentence)), sentence))
+        if not sentences:
             continue
-        best = max(sentences, key=lambda s: (relevance(s), bool(re.search(r"\d", s))))
+        best = max(sentences, key=lambda s: s[:2])[2]
+        if research.FUNCTION.search(query):
+            # Keep unrelated prices and opening times out of comparisons and displayed sources.
+            excerpt = best
         claim = dialogue.spoken(best)
         if not claim:
             continue
@@ -172,9 +186,10 @@ def evaluate(query, report):
             claim = claim[:154].rsplit(" ", 1)[0] + "…"
         host = urlsplit(url).hostname
         if host and len(host) <= 64 and not research.SUSPICIOUS.search(host):
+            seen.add(url)
             ranked.append(dict(url=url, title=title, excerpt=excerpt, claim=claim))
     if not ranked:
-        raise ValueError()
+        raise webreports.NoEvidence(partial)
     report = webreports.compare(query, ranked)
     comparisons.assess(report)
     return report
@@ -298,6 +313,27 @@ async def refine_shipping(front, report, check):
     return spoken(report, "shipping")
 
 
+def gap(query, partial):
+    """Offer one complete new request, never a confirmation token or an automatic retry."""
+    text = ("Die Webquellen nennen das Thema, beantworten die Frage aber nicht." if partial
+            else "Ich konnte keine passenden Webquellen auswerten.")
+    if research.focused(query):
+        return text + " Die Frage bleibt offen."
+    focus = next((value for prefix, value in research.FOCUS.items() if query.casefold().startswith(prefix)), None)
+    if not focus:
+        return text
+    text += " Die " + focus + " bleibt offen."
+    # Apply the same standalone public-question filter as for automatic recovery.
+    from . import recovery
+    if not recovery.public_question(query):
+        return text
+    topic = recovery.STANDALONE.fullmatch(query.rstrip(".?!"))[1]
+    if focus.casefold() in topic.casefold():
+        return text
+    phrase = public(topic + " " + focus)
+    return text + " Für eine gezielte Nachsuche sage oder tippe „Suche im Internet nach " + phrase + "“."
+
+
 async def answer(front, query, check, report=None, follow="", *, synthesis=False, refine=False,
                  full=True, automatic=False):
     check()
@@ -332,6 +368,9 @@ async def answer(front, query, check, report=None, follow="", *, synthesis=False
     except (TimeoutError, OSError, aiohttp.ClientError):
         check()
         return "Der Suchdienst antwortet gerade nicht. Die Websuche bleibt freigegeben.", None
+    except webreports.NoEvidence as exc:
+        check()
+        return gap(query, exc.partial), None
     except research.WEB_ERRORS:
         check()
         return "Ich konnte keine passenden Webquellen auswerten.", None

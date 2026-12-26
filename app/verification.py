@@ -6,12 +6,59 @@ from decimal import Decimal, DecimalException, localcontext
 
 REVIEW={"type":"object","properties":{
     "finding":{"type":"string","enum":["ok","Lücke","Widerspruch","unklar"]},
-    "reason":{"type":"string","maxLength":240}},
-    "additionalProperties":False,"required":["finding","reason"]}
+    "reason":{"type":"string","maxLength":240},
+    "source":{"type":"integer","minimum":0,"maximum":120},
+    "quote":{"type":"string","maxLength":220},
+    "claim":{"type":"string","maxLength":220}},
+    "additionalProperties":False,"required":["finding","reason","source","quote","claim"]}
 OPS={ast.Add:operator.add,ast.Sub:operator.sub,ast.Mult:operator.mul,ast.Div:operator.truediv}
 NUMBER=r"-?\d{1,15}(?:[.,]\d{1,12})?"
 MEASURE=re.compile(rf"(?<![\w.,])({NUMBER})\s*(kg|mm|cm|mA|mAh|W|V|GB|GiB|MHz|€|EUR|%)(?!\w)",re.I)
 CLAIM=re.compile(r"(?im)^\s*([\w][\w /()+.-]{1,55}?)\s*(?:[:=]|\bist\b|\bbeträgt\b)\s*([^\n;]{1,90})\s*$")
+
+
+def single_fact(goal, text, rows):
+    """Only a single, fully cited attribute with a literal matching source."""
+    request = re.fullmatch(r"Nenne (den|die|das) (\w+) (des|der) ([\w-]+ [\w-]+) mit Beleg \[1\]\.?",
+                           goal.strip(), re.I)
+    if not request:
+        return None
+    article, field, genitive, subject = request.groups()
+    article = {"den": "Der", "die": "Die", "das": "Das"}[article.lower()]
+    prefix = f"{article} {field} {genitive} {subject} ist "
+    answer = re.fullmatch(re.escape(prefix) + r"([\w-]+) \[1\]\.?", text.strip())
+    if not answer or len(rows) != 1:
+        return "unklar", "Einzelaussage und Beleg [1] nicht eindeutig"
+    value = answer[1]
+    fact = prefix + value
+    # Accept a second, explicit attribution only for this same item and value.
+    kind, name = subject.split()
+    if genitive == "des":
+        kind = kind.removesuffix("s")
+    attribution = (r"Für (?:den|die|das) " + re.escape(f"{kind} {name}") +
+                   r" ist (?:ausschließlich |nur )?" + re.escape(value) + r" (?:angegeben|vermerkt)\.")
+    source = " ".join(rows[0]["body"].split())
+    head, sep, tail = source.partition(". ")
+    if source in (fact, fact + ".") or (head == fact and sep and re.fullmatch(attribution, tail)):
+        return "ok", "Einzelaussage wortgleich durch [1] belegt"
+    return "unklar", "Einzelaussage nicht eindeutig durch [1] belegt"
+
+
+def review_result(verdict, text, rows):
+    if not isinstance(verdict, dict) or set(verdict) != set(REVIEW["required"]):
+        raise ValueError()
+    finding, reason = verdict["finding"], verdict["reason"]
+    source, quote, claim = verdict["source"], verdict["quote"], verdict["claim"]
+    if (finding not in REVIEW["properties"]["finding"]["enum"] or type(source) != int
+            or not 0 <= source <= len(rows) or not isinstance(reason, str) or not reason.strip()
+            or any(not isinstance(s, str) or len(s) > 220 for s in (quote, claim))):
+        raise ValueError()
+    if finding == "Widerspruch":
+        if (not source or not quote.strip() or not claim.strip()
+                or quote not in rows[source-1]["body"][:430] or claim not in text[:2500]
+                or quote.strip() == claim.strip()):
+            return "unklar", "Widerspruch ohne überprüfbares Zitat"
+    return finding, reason[:240]
 
 
 def calculate(expr):

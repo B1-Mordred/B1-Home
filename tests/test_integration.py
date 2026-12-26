@@ -11,7 +11,7 @@ from unittest.mock import patch
 from aiohttp import web, CookieJar
 from aiohttp.test_utils import TestClient, TestServer
 
-from app import router, web as ui, voice
+from app import flow_schema, router, web as ui, voice
 from app.dialogue import Visible, route, spoken
 from app.common import auth, events
 from deploy import status_mcp, fetch
@@ -259,6 +259,8 @@ class Integration(unittest.IsolatedAsyncioTestCase):
     async def test_audio_proxy_exclusive(self):
         class Fake:
             def execute(self,op,data):
+                if op=="stt" and data==b"unclear":
+                    return {"text":"Suche nach unbekannt", "uncertain":True}
                 return {"text":"Hallo"} if op=="stt" else {"ok":True}
         with patch.object(voice,"key",secret):
             service=voice.Worker(Fake())
@@ -269,6 +271,8 @@ class Integration(unittest.IsolatedAsyncioTestCase):
         await self.post("audio/acquire")
         r=await self.client.post("/api/audio/stt",data=b"pcm",headers=self.origin)
         self.assertEqual((await r.json())["text"],"Hallo")
+        r=await self.client.post("/api/audio/stt",data=b"unclear",headers=self.origin)
+        self.assertEqual(await r.json(),dict(text="",retry=ui.REPEAT))
         res=await self.client.post("/api/audio/acquire",headers=auth(secret("device")))
         self.assertEqual(res.status,409)
 
@@ -511,10 +515,65 @@ class Integration(unittest.IsolatedAsyncioTestCase):
     async def test_quality_planner_token_has_no_tools(self):
         async with TestClient(self.rt,headers=auth(secret("router-plan"))) as c:
             data={"model":"chat-quality","messages":[{"role":"user","content":"Test"}]}
+            fmt = {"type": "json_object", "schema": flow_schema.SCHEMA}
             for extra in ({"tools":[{"function":{"name":"b1_status"}}]},{"functions":[]},
+                          {"stream": False, "response_format": dict(fmt, schema={})},
+                          {"stream": False, "response_format": dict(fmt, extra="value")},
+                          {"stream": True, "response_format": fmt},
+                          {"stream": False, "response_format": fmt, "tools": []},
                           {"model":"chat-default"},{"messages":[{"role":"tool","content":"test"}]}):
                 self.assertEqual((await c.post("/v1/chat/completions",json={**data,**extra})).status,403)
+            self.assertEqual(self.up.requests, [])
             self.assertEqual((await c.post("/v1/chat/completions",json=data)).status,200)
+
+    async def test_local_cad_proposal_uses_fixed_schema_and_rejects_broken_replies(self):
+        await self.login()
+        files = self.front.desk.files
+        files.root = Path(self.temp.name) / "files"
+        files.root.mkdir()
+        project, path = "Allgemein", "Probe.json"
+        spec = {"parts": [dict(name="Grundplatte", shape="box", size=[90, 80, 6],
+                                holes=[dict(diameter=6, radius=29, count=4, angle=45)])]}
+        raw = json.dumps(spec).encode()
+        files._commit(project, path, raw, None)
+
+        async def suggest(reply):
+            self.up.message = {"content": reply}
+            return await self.post("desk", project=project, action="operate", kind="suggest", model=True,
+                                   name="Entwurf", path=path,
+                                   goal="Bohrungen der Grundplatte auf 6,5 mm ändern. Stückliste erstellen.")
+
+        cad = dict(mode="cad", formats=["json", "step"])
+        valid = json.dumps({"steps": [cad]})
+        response = await suggest(valid)
+        self.assertEqual(response.status, 200)
+        step, = (await response.json())["steps"]
+        self.assertEqual([h["diameter"] for h in step["spec"]["parts"][0]["holes"]], [6.5] * 4)
+        self.assertEqual(set(step["formats"]), {"json", "step", "xlsx"})
+        engine, request = self.up.requests[-1]
+        self.assertEqual((engine, request["model"]), ("strata", "native-qwen"))
+        self.assertEqual(request["response_format"], {"type": "json_object", "schema": flow_schema.SCHEMA})
+        self.assertIs(request["stream"], False)
+        self.assertNotIn("tools", request)
+        for reply, message in (
+            (valid[:-1], "JSON"),
+            ("VERTRAULICH " + valid, "JSON"),
+            ("{}", "Arbeitsschritten"),
+            ('{"steps":[]}', "Arbeitsschritten"),
+            (json.dumps({"steps": [cad], "token": "VERTRAULICH"}), "Arbeitsschritten"),
+            (json.dumps({"steps": [dict(cad, name="VERTRAULICH")]}), "Felder"),
+            (json.dumps({"steps": [dict(cad, spec=spec)]}), "weicht"),
+        ):
+            with self.subTest(message=message):
+                response = await suggest(reply)
+                self.assertEqual(response.status, 422)
+                data = await response.json()
+                self.assertEqual(set(data), {"error"})
+                self.assertIn(message, data["error"]["message"])
+                self.assertNotIn("VERTRAULICH", str(data))
+                self.assertFalse(any("deskPending" in s for s in self.front.sessions.values()))
+        self.assertEqual(list(files.files(project)), [path])
+        self.assertEqual(files.read(project, path), raw)
 
     async def test_import_confirmation_and_self_created_skill(self):
         import base64

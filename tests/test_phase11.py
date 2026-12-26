@@ -1,5 +1,6 @@
 """Owner boundary and all-or-nothing publication for Phase 11."""
 import asyncio
+from copy import deepcopy
 import json
 import os
 import unittest
@@ -11,6 +12,18 @@ from app import assembly, authority, bridge, flows, forge, interaction, workspac
 PLATE={"parts":[{"shape":"box","size":[80,60,8],"holes":[{"diameter":5,"count":4,"radius":18}]}]}
 ORDER={"mode":"organize","by":"type","target":"Ablage"}
 CAD={"mode":"cad","name":"Flansch","spec":PLATE,"formats":["json","docx","step"]}
+SAMPLE = {"parts": [
+    dict(name="Grundplatte", shape="box", size=[90, 80, 6],
+         holes=[dict(diameter=6, radius=29, count=4, angle=45)],
+         cuts=[dict(shape="box", size=[12, 10, 9], at=[0, 0, -1])]),
+    dict(name="Klemmring", shape="cylinder", diameter=40, height=20, at=[0, 0, 6],
+         holes=[dict(diameter=30)]),
+]}
+GENERAL = ("Analysiere die CAD-Konstruktion. Ändere die Bohrungen der Grundplatte auf 6,5 mm "
+           "und erstelle eine technische Dokumentation mit Stückliste.")
+PRECISE = ("Verändere ausschließlich die vier Bohrdurchmesser in der Grundplatte von 6 auf 6,5 mm. "
+           "Übernimm alle Teile, ihre Koordinaten und sämtliche Ausschnitte unverändert. "
+           "Liefere den CAD-Schritt mit den Formaten json, step, xlsx und docx.")
 
 
 class Workflow(unittest.IsolatedAsyncioTestCase):
@@ -221,7 +234,7 @@ class Workflow(unittest.IsolatedAsyncioTestCase):
         model=AsyncMock()
         self.grant(1)
         with patch.object(self.d.plan,"model",model):
-            model.return_value=json.dumps({"steps":[dict(mode="cad",spec=PLATE,formats=["step","docx"])]})
+            model.return_value={"steps":[dict(mode="cad",spec=PLATE,formats=["step","docx"])]}
             r=await self.ask("suggest",goal="Konstruktion entwerfen",name="Skizze",model=True)
             self.assertEqual(r["steps"][0]["name"],"Skizze")
             self.assertNotIn("deskPending",self.s)
@@ -229,9 +242,121 @@ class Workflow(unittest.IsolatedAsyncioTestCase):
             for bad in (dict(mode="host",verb="linux"),dict(mode="organize",by="year"),
                     dict(mode="document",body="test",format="docx",auto=True),
                     dict(mode="office",path="abc.docx",changes=[])):
-                model.return_value=json.dumps({"steps":[bad]})
+                model.return_value={"steps":[bad]}
                 with self.assertRaises(ValueError):
                     await self.ask("suggest",goal="Erstelle eine Datei",model=True)
+
+    async def test_bore_edit_changes_only_requested_diameters_in_both_planning_modes(self):
+        source = json.dumps(SAMPLE)
+        path = "Aufnahme.json"
+        self.save(path, source)
+        expected = assembly.normalize(SAMPLE)
+        holes = expected["parts"][0]["holes"]
+        self.assertEqual(len(holes), 4)
+        for hole in holes:
+            hole["diameter"] = 6.5
+        reordered = deepcopy(expected)
+        reordered["parts"][0]["holes"].reverse()
+        with patch.object(self.d.plan, "model", new_callable=AsyncMock) as model:
+            for goal in (GENERAL, PRECISE):
+                for answer in (None, {}, {"spec": reordered}):
+                    with self.subTest(goal=goal, response=answer is not None, complete=bool(answer)):
+                        if answer is not None:
+                            model.return_value = {"steps": [dict(mode="cad", formats=["step"], **answer)]}
+                        result = await self.ask("suggest", goal=goal, path=path, model=answer is not None)
+                        step, = result["steps"]
+                        self.assertEqual(step["spec"], expected)
+                        self.assertTrue({"step", "xlsx", "docx"} <= set(step["formats"]))
+                        self.assertIn("pdf" if goal == GENERAL else "json", step["formats"])
+                        self.assertEqual(step["sourceSha"], workspace.digest(source.encode()))
+            self.assertEqual(model.await_count, 4)
+            for call in model.await_args_list:
+                self.assertEqual(call.args[0], "analysis")
+                self.assertEqual(set(json.loads(call.args[2])), {"goal", "extension"})
+                self.assertEqual(call.kwargs["schema"]["properties"]["steps"]["maxItems"], 8)
+        self.assertEqual(self.files.read(self.p, path), source.encode())
+        self.assertEqual(self.ls(), [path])
+        self.assertNotIn("deskPending", self.s)
+
+    async def test_reject_model_drift_including_repositioned_holes_cuts_and_ring(self):
+        source = deepcopy(SAMPLE)
+        source["parts"][0]["add"] = [dict(shape="box", size=[4, 4, 2], at=[31, 0, 6])]
+        path = "Probe.scad"
+        raw = assembly.scad(assembly.normalize(source))
+        self.save(path, raw)
+        source["parts"][0]["holes"][0]["diameter"] = 6.5
+        with patch.object(self.d.plan, "model", new_callable=AsyncMock) as model:
+            for index, field, value in (
+                (0, "holes", [dict(diameter=6.5, radius=29, count=4, angle=0)]),
+                (0, "holes", [dict(diameter=6, radius=29, count=4, angle=45)]),
+                (0, "cuts", []), (0, "add", []), (0, "size", [90, 80, 7]),
+                (1, "at", [0, 0, 5]), (1, "rotate", [0, 0, 90]), (1, "diameter", 39),
+                (1, "holes", [dict(diameter=6.5)]), (1, "name", "Falscher Ring"), (1, None, None),
+            ):
+                with self.subTest(index=index, field=field, value=value):
+                    spec = deepcopy(source)
+                    if field:
+                        spec["parts"][index][field] = value
+                    else:
+                        spec["parts"].pop()
+                    model.return_value = {"steps": [dict(mode="cad", spec=spec, formats=["json", "xlsx"])]}
+                    with self.assertRaisesRegex(flows.SuggestionError, "weicht"):
+                        await self.ask("suggest", goal=GENERAL, path=path, model=True)
+                    self.assertNotIn("deskPending", self.s)
+        self.assertEqual(self.files.read(self.p, path), raw.encode())
+        self.assertEqual(self.ls(), [path])
+
+    async def test_exact_part_target_and_folder_do_not_affect_other_parts_or_move_files(self):
+        path = "Ordner/Teil.json"
+        source = {"parts": [dict(PLATE["parts"][0], name=name) for name in ("Grundplatte", "Platte")]}
+        self.save(path, json.dumps(source))
+        for target in ("Platte", "Grundplatte"):
+            result = await self.ask("suggest", goal=f"{path} Bohrungen der {target} auf 6 mm ändern")
+            step, = result["steps"]
+            self.assertEqual(step["mode"], "cad")
+            for part in step["spec"]["parts"]:
+                self.assertEqual({h["diameter"] for h in part["holes"]}, {6 if part["name"] == target else 5})
+        for goal in ("Bohrungen der Rückplatte auf 6 mm", "Bohrungen auf 6 mm",
+                     "Bohrung der Platte auf 6 mm", "Einen Bohrdurchmesser der Platte auf 6 mm",
+                     "Zwei Bohrungen der Platte auf 6 mm", "Bohrungen der Platte von 7 auf 6 mm",
+                     "Bohrungen der Platte auf 6 mm und der Grundplatte auf 8 mm"):
+            with self.subTest(goal=goal), self.assertRaises(flows.SuggestionError):
+                await self.ask("suggest", goal=goal, path=path)
+        self.assertEqual(self.ls(), [path])
+
+    async def test_cad_source_change_during_proposal_or_before_preview_requires_new_proposal(self):
+        path = "Quelle.json"
+        raw = json.dumps(SAMPLE).encode()
+        self.save(path, raw.decode())
+        draft = await self.ask("suggest", goal=GENERAL, path=path)
+
+        async def change(*args, **kwargs):
+            self.files._commit(self.p, path, json.dumps(PLATE).encode(), workspace.digest(raw))
+            return {"steps": [dict(mode="cad", formats=["step"])]}
+
+        with patch.object(self.d.plan, "model", side_effect=change), self.assertRaisesRegex(
+                flows.SuggestionError, "Quelle wurde geändert"):
+            await self.ask("suggest", goal=GENERAL, path=path, model=True)
+        with self.assertRaisesRegex(flows.SuggestionError, "Quelle wurde geändert"):
+            await self.ask("flow", steps=draft["steps"])
+        self.assertNotIn("deskPending", self.s)
+        self.assertEqual(json.loads(self.files.read(self.p, path)), PLATE)
+
+    async def test_diameter_suggestion_cannot_skip_office_permission_or_add_other_steps(self):
+        self.save("Probe.json", json.dumps(SAMPLE))
+        cad = dict(mode="cad", formats=["step"])
+        with patch.object(self.d.plan, "model", new_callable=AsyncMock) as model:
+            for rows in ([cad, cad], [dict(mode="document", format="docx", body="Text")],
+                         [dict(cad, sourceSha="a"*64)], [dict(cad, formats=[])], [dict(cad, spec=None)]):
+                model.return_value = {"steps": rows}
+                with self.assertRaises(flows.SuggestionError):
+                    await self.ask("suggest", goal=GENERAL, path="Probe.json", model=True)
+            self.d.set_policy(self.p, 2, {"office": 0})
+            model.return_value = {"steps": [cad]}
+            with self.assertRaises(ValueError):
+                await self.ask("suggest", goal=GENERAL, path="Probe.json", model=True)
+        self.assertNotIn("deskPending", self.s)
+        self.assertEqual(self.ls(), ["Probe.json"])
 
     async def test_form_desktop_document_pipeline(self):
         self.save("Formular.html","<h1>Test</h1>")
@@ -275,3 +400,6 @@ class Workflow(unittest.IsolatedAsyncioTestCase):
             assembly.normalize({"parts":[dict(PLATE["parts"][0],script="x")]})
         with self.assertRaises(ValueError):
             assembly.normalize({"parts":[dict(PLATE["parts"][0],holes=[dict(diameter=100)])]})
+        for invalid in (dict(holes={}), dict(holes=[None]), dict(add=[False]), dict(name=1)):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                assembly.normalize({"parts": [dict(PLATE["parts"][0], **invalid)]})

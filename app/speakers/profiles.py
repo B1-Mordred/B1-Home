@@ -42,6 +42,8 @@ CREATE TABLE IF NOT EXISTS replay(id TEXT,digest TEXT PRIMARY KEY,expires INTEGE
 CREATE TABLE IF NOT EXISTS protection(slot INTEGER PRIMARY KEY,secret BLOB NOT NULL);
 CREATE TABLE IF NOT EXISTS voice_rights(id TEXT PRIMARY KEY,rights TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS voice_inputs(project TEXT PRIMARY KEY,names TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS voice_browser(
+ slot INTEGER PRIMARY KEY CHECK(slot=1),project TEXT NOT NULL,epoch INTEGER NOT NULL,model TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS voice_preferences(
  id TEXT,source TEXT,kind TEXT,value TEXT,PRIMARY KEY(id,source,kind));
 CREATE TABLE IF NOT EXISTS station(slot INTEGER PRIMARY KEY,grant_json TEXT NOT NULL);
@@ -148,6 +150,7 @@ def migrate(db):
         db.execute("ALTER TABLE profiles DROP COLUMN sources")
         # Old unattended sessions were approved under a different access model.
         db.execute("DELETE FROM station")
+        inputs.forget_browser(db)
 
 
 def measurement(data, enroll=False):
@@ -205,10 +208,13 @@ class Vault:
                 "INSERT INTO voice_rights VALUES(?,?)", (ident, json.dumps(policy))
             )
             self.db.execute("DELETE FROM station")
+            inputs.forget_browser(self.db, p)
         self.protected = True
         return ident
 
     def change(self, p, ident, fields=None):
+        """Return whether the personal policy changed, independent of order and display name."""
+        changed = True
         with self.db:
             if fields is None:
                 cur = self.db.execute("DELETE FROM profiles WHERE project=? AND id=?", (p, ident))
@@ -218,6 +224,13 @@ class Vault:
                     self.db.execute("DELETE FROM voice_inputs WHERE project=?", (p,))
             else:
                 name, role, policy = fields
+                previous = self.db.execute(
+                    """SELECT name,role,rights FROM profiles JOIN voice_rights USING(id)
+                       WHERE project=? AND id=?""", (p, ident)
+                ).fetchone()
+                if previous:
+                    old = details(dict(json.loads(previous[2]), name=previous[0], role=previous[1]))
+                    changed = old[1:] != fields[1:]
                 cur = self.db.execute(
                     "UPDATE profiles SET name=?,role=? WHERE project=? AND id=?",
                     (name, role, p, ident),
@@ -233,12 +246,16 @@ class Vault:
             if fields is None or not policy["faceDevices"]:
                 self.db.execute("DELETE FROM face_reference WHERE id=?", (ident,))
             self.db.execute("DELETE FROM station")
+            if changed:
+                inputs.forget_browser(self.db, p)
+        return changed
 
     def erase(self, p):
         for person in list(self.profiles(p)):
             self.change(p, person.ident)
         with self.db:
             self.db.execute("DELETE FROM voice_inputs WHERE project=?", (p,))
+            inputs.forget_browser(self.db, p)
 
     def protect(self):
         with self.db:
@@ -251,6 +268,7 @@ class Vault:
         with self.db:
             self.db.execute("DELETE FROM protection")
             self.db.execute("DELETE FROM replay")
+            inputs.forget_browser(self.db)
         self.protected = False
 
     def identify(self, p, data):

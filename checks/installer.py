@@ -120,6 +120,99 @@ echo 'WM_CLASS(STRING) = "mousepad", "Mousepad"'
         self.assertFalse(key.exists())
         self.invoke("stop")
 
+    def assert_missing_master_blocks_setup(self, relative):
+        root = self.root / ".local"
+        data = root / relative
+        data.parent.mkdir(parents=True)
+        # The installer only identifies the plaintext SQLite header. No real data or keys.
+        ciphertext = bytes(range(256)) * 16
+        data.write_bytes(ciphertext)
+        for action in ("configure", "start"):
+            self.assertFalse((root / "vault/initialized").exists())
+            self.invoke(action, False)
+            self.assertFalse((root / "vault/master").exists())
+            self.assertEqual(data.read_bytes(), ciphertext)
+        self.invoke("stop")
+        self.assertFalse((root / "vault/master").exists())
+
+    def test_browser_vault_alone_blocks_rekey_without_marker(self):
+        self.assert_missing_master_blocks_setup("state/browsers.sqlite")
+
+    def test_update_archive_alone_blocks_rekey_without_marker(self):
+        self.assert_missing_master_blocks_setup("backups/updates/u1234567890123456789.sqlite")
+
+    def test_restore_depends_on_reviewed_helper_even_with_older_image(self):
+        self.invoke("configure")
+        snapshot = self.root / ".local/backups/123"
+        snapshot.mkdir()
+        (snapshot / "secrets.sqlite").write_bytes(b"fixture")
+        def restore():
+            self.trace.write_text("")
+            result = subprocess.run(["/bin/sh", "b1", "restore", "123"], cwd=self.root,
+                                    env=self.env, capture_output=True, timeout=10)
+            return result.returncode, self.trace.read_text()
+        rc, trace = restore()
+        self.assertNotEqual(rc, 0)
+        self.assertNotIn(" down", trace)
+        shutil.copyfile("deploy/backup.py", self.root / "deploy/backup.py")
+        rc, trace = restore()
+        self.assertEqual(rc, 0)
+        self.assertIn("--entrypoint python vault -B - 123", trace)
+
+    def test_update_checkpoint_uses_previous_image_without_setup(self):
+        for name in ("checkpoint.sh", "checkpoint.py"):
+            shutil.copyfile("deploy/" + name, self.root / "deploy" / name)
+        base = "a" * 40
+        target = "b" * 40
+        self.exe("git", "#!/bin/sh\necho " + base + "\n")
+        self.exe("docker", '''#!/bin/sh
+echo "$@" >> "$TRACE"
+case "$*" in
+  *" image inspect "*) echo sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa ;;
+  *" ps -a "*) if test -n "$RUNNING"; then echo running; fi ;;
+  *" run "*)
+     cat >/dev/null
+     if test -n "$CHANGE"; then echo changed > .local/connections.json; fi
+     echo Geprüfte Updatesicherung u1234567890123456789 ;;
+  *) exit 2 ;;
+esac
+''')
+        def invoke(*args, **options):
+            self.trace.write_text("")
+            proc = subprocess.run(["/bin/sh", "b1", *args], cwd=self.root, capture_output=True,
+                                  env=dict(self.env, **options), timeout=10)
+            return proc.returncode, proc.stdout, self.trace.read_text()
+
+        self.assertNotEqual(invoke("update-backup", target)[0], 0)
+        self.assertFalse((self.root / ".local").exists())
+        for item in ("backups", "keys", "state", "workspace", "vault"):
+            (self.root / ".local" / item).mkdir(mode=0o700, parents=True)
+        for name in (".env", ".local/vault/master", ".local/keys/login"):
+            (self.root / name).write_bytes(b"synthetic-only")
+        self.assertNotEqual(invoke("update-backup", "main")[0], 0)
+        self.assertNotEqual(invoke("update-check", "../bad")[0], 0)
+        rc, output, trace = invoke("update-backup", target, RUNNING="yes")
+        self.assertNotEqual(rc, 0)
+        self.assertNotIn(" run ", trace)
+        rc, output, trace = invoke("update-backup", target)
+        self.assertEqual(rc, 0)
+        self.assertIn(b"Gepr", output)
+        self.assertNotIn("synthetic-only", trace)
+        self.assertIn("--network none --read-only --cap-drop ALL", trace)
+        self.assertIn("--pull=never", trace)
+        self.assertIn("dst=/input/workspace,readonly", trace)
+        self.assertIn("dst=/run/b1/master,readonly", trace)
+        self.assertIn("update-backup " + base + " " + target, trace)
+        self.assertNotIn(" compose ", trace)
+        self.assertFalse((self.root / ".local/vault/initialized").exists())
+        rc, output, trace = invoke("update-backup", target, CHANGE="yes")
+        self.assertNotEqual(rc, 0)
+        self.assertNotIn(b"Gepr", output)
+        rc, _, trace = invoke("update-list")
+        self.assertEqual(rc, 0)
+        self.assertNotIn("master", trace)
+        self.assertNotIn("/input", trace)
+
     def test_order_and_offline(self):
         log = self.invoke("install")
         self.assertLess(log.index("assistant smoke"),log.index("build voice"))

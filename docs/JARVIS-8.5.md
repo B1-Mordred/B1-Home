@@ -4,17 +4,9 @@ B1 entscheidet für jede Anfrage, welche Daten es lesen darf. „Hast du Interne
 
 ## Bestehendes System auf B1 aktualisieren
 
-Vorher eigene Änderungen prüfen, einen laufenden ALSA-Listener anhalten und den Tresorschlüssel getrennt sichern. **Die reguläre Sicherung mit `./b1 backup` enthält keine [Stimmprofile](JARVIS-4.1.md).** Für eine Rückkehr zum alten Schema vor dem Update bei gestoppten Diensten den verschlüsselten Stimmtresor `.local/state/speakers.sqlite` separat sichern. Die Befehle setzen eine eingerichtete Installation voraus.
+Für eine bestehende Installation zuerst lokale Änderungen und den genauen Zielstand prüfen. Den laufenden ALSA-Listener anhalten und den Tresorschlüssel getrennt sichern. **Die reguläre Sicherung mit `./b1 backup` enthält keine [Stimmprofile](JARVIS-4.1.md).** Deshalb den [Updateablauf mit Rückweg](UPDATESICHERUNG.md) verwenden. Der Schritt `transfer` sichert bei gestoppten Diensten auch den verschlüsselten Stimmtresor, den Arbeitsordner und optionale Konfiguration. Er übernimmt den geprüften Nachfolger per Fast-Forward und stellt die bisherigen Einstellungen einschließlich `.env` vor dem ersten Start sicher.
 
-```sh
-cd /srv/b1-home
-git status --short
-./b1 backup
-git switch main
-git pull --ff-only origin main
-./b1 speakers-install
-./b1 test
-```
+Erst nach erfolgreichem Vergleich und passender `restored.json` die vorbereiteten Anwendungsimages für Web, Voice und Studio auf demselben Stand aktivieren. Für den Sprachpfad aktualisiert `./b1 speakers-install` die Web- und Voice-Images sowie gegebenenfalls das Kamera-Image. Für den Dokumentenpfad das passende Studio-Image zusätzlich berücksichtigen. Keine Neuinstallation bei einem reinen Programmupdate.
 
 Für gekoppelte LAN-Terminals zusätzlich `./b1 terminals-install` ausführen. Die Dienste greifen auf das neu gebaute Anwendungsimage zu. Der erste Build kann Paketquellen benötigen. Ein getrenntes System kann wie bisher [offline vorbereitet werden](JARVIS-4.1.md#auf-b1-aktualisieren). Es sind keine neuen Modellgewichte erforderlich.
 
@@ -42,9 +34,22 @@ Wenn nach „Ich höre zu“ keine Antwort kommt, beachte den Hinweis unter dem 
 3. Unter **Stimmen → Spracheingänge für dieses Projekt** die gewünschten Eingänge auswählen und **Für diese Anmeldung aktivieren** wählen. Die Auswahl betrifft nur die Sprachaufnahme. Die Websuche ist für diese Person über alle zugelassenen Eingänge verfügbar.
 4. „Hast du Internetzugriff?“ fragen. Danach „Suche im Web nach Polarlichtern“ und „Welche Quellen?“ probieren. Bei einer Sperre nennt JARVIS die fehlende Voraussetzung. Eine fehlende Stimmprüfung gibt keine Auskunft über das Profil.
 
+## Stimmprüfung auf diesem B1 merken
+
+1. Lokal anmelden und das gewünschte Projekt öffnen. Unter **Stimmen** die persönlichen Rechte und die Projektgrenzen prüfen. Mindestens ein Profil und die Sprachbefehle müssen mindestens Stufe 1 erlauben. Einen laufenden Stationsbetrieb zuerst mit **Sofort sperren** beenden.
+2. Unter **Spracheingänge für dieses Projekt** ausschließlich **Browser und USB** auswählen. Den lokalen Anmeldecode eingeben, **Für Browser auf B1 merken** wählen und die Rückfrage bestätigen. Auf B1 kann die Wahl für genau ein Projekt gelten. Eine neue Wahl ersetzt die bisherige Sprachfreigabe.
+3. Nach einer lokalen Anmeldung mit Code oder einer gültigen Browserkopplung zeigt **Stimmen** die gespeicherte Wahl und gegebenenfalls den Sperrgrund. Das gilt auch nach einem Neustart. Das Mikrofon bleibt zunächst aus, selbst wenn das Aktivierungswort früher eingeschaltet war. Mit **Sprechen** eine einzelne Frage aufnehmen oder das Aktivierungswort in den Audioeinstellungen selbst einschalten.
+4. Für den Wechsel zu einem anderen Browser das Mikrofon schließen und laufende Sprachaufträge beenden. Im zweiten Browser bei Bedarf **Stimmen → Aktualisieren** wählen. Die Statusanzeige übernimmt das Mikrofon nicht. Beim nächsten Aufnahmestart prüft B1 Anmeldung, Projekt, Rechte und lokales Stimmmodell. Die neue Anmeldung übernimmt weder Rückfragen noch offene Bestätigungen. Jede persönliche Anfrage braucht weiterhin eine passende Stimme.
+
+Die Einstellung im verschlüsselten Stimmtresor enthält nur Projekt, Rechteversion und Modellkennung. Sie setzt den ausdrücklich ausgewählten Browsereingang voraus. B1 speichert dafür weder Sitzungen noch Aufnahmen, neue Stimmvorlagen oder Mikrofonkennungen. ALSA, Kameras, Raumterminals und Dauerbetrieb benötigen ihre eigenen Freigaben. Bei privater Unterhaltung, fremdem Projekt oder ungültiger Anmeldung bleibt die Stimmprüfung für diese Sitzung gesperrt.
+
+**Abmelden** beendet die laufende Freigabe der Sitzung. **Sofort sperren** beendet alle Sprachfreigaben und löscht auch die dauerhafte Wahl. Der globale Notstopp, geänderte Projekt- oder Stimmrechte, das Einrichten oder Entfernen eines Profils und eine reguläre Wiederherstellung erfordern eine erneute Bestätigung. **Für diese Anmeldung aktivieren** ersetzt die dauerhafte Wahl durch die bisherige zeitweilige Aktivierung mit den gewählten Eingängen. Auch das Einrichten von Sprachstationen ersetzt die Browserwahl.
+
 ## Persönliche Sprachrechte
 
 Ein Stimmprofil hat je Projekt genau eine Rolle, eine persönliche Stufe und eine Liste zulässiger Funktionen. Gast reicht bis Stufe 2, Familie bis 3 und Administrator bis 4. Für den geprüften Sprachzugriff entscheidet die niedrigste Grenze aus Rolle, persönlicher Stufe, Projekt, globaler Höchststufe, Sprachbefehlen und beteiligten Werkzeugen. Jede zusätzliche Funktion braucht die entsprechende Erlaubnis. Ein Gerätewechsel verändert diese Rechte nicht.
+
+Änderst du bei **Bearbeiten** nur den Namen oder speicherst dieselben Rechte erneut, bleiben persönliche Ansprache und Merkposten erhalten. Die Reihenfolge der Häkchen spielt keine Rolle. Änderungen an Rolle, Stufe, Rechten oder Gesichtsvorgaben und das Löschen des Profils entfernen diese Zuordnungen für die betreffende Person im Projekt. Andere Personen und Projekte behalten ihre Zuordnungen.
 
 **Beim ersten Start nach der Umstellung** überträgt B1 die Profile im lokalen Stimmtresor. Die Person muss keine neuen Sprachproben einsprechen.
 
