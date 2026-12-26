@@ -3,7 +3,7 @@ import base64
 import json
 import time
 
-from messwerte import SAETZE, abstand, woerter
+from messwerte import SAETZE, abstand, schutzwoerter, woerter
 
 
 def erkennen(daten):
@@ -38,7 +38,7 @@ def erkennen(daten):
         soll, ist = woerter(SAETZE[fall]), woerter(text)
         zeilen.append(dict(stimme=eintrag["stimme"], runde=runde, fall=fall, modus=eintrag["modus"],
                            asr_ms=dauer, woerter=len(soll), fehler=abstand(soll, ist),
-                           exakt=soll == ist, leer=not ist))
+                           exakt=soll == ist, leer=not ist, **schutzwoerter(fall, ist)))
     if len(zeilen) != 144 or len(kontrollen) != 6:
         raise ValueError("Unvollständige PCM-Übergabe")
     return dict(laden_ms=geladen, messungen=zeilen, kontrollen=kontrollen)

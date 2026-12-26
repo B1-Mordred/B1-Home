@@ -5,7 +5,7 @@ import time
 import wave
 from pathlib import Path
 
-from messwerte import SAETZE, erkannte_woerter
+from messwerte import SAETZE, erkannte_woerter, schutzwoerter, woerter
 
 
 def ms(start):
@@ -88,7 +88,8 @@ def sprache(modelle, paar=False):
                     start = time.perf_counter()
                     antwort = decode(stt, pcm)
                     zeit = ms(start)
-                    befunde[name] = dict(asr_ms=zeit, **erkannte_woerter(text, antwort))
+                    befunde[name] = dict(asr_ms=zeit, **erkannte_woerter(text, antwort),
+                                         **schutzwoerter(fall, woerter(antwort["text"])))
                 zeilen.append(dict(stimme=stimme, runde=runde, fall=fall, **tts_daten, **befunde))
         del tts
 

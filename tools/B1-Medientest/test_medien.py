@@ -98,6 +98,99 @@ class Wertung(unittest.TestCase):
             start.assert_not_called()
 
 
+class Sprachvergleich(unittest.TestCase):
+    def test_schutzwoerter(self):
+        for text in ("Stopp.", "STOP", "Stop, bitte"):
+            self.assertEqual(m.schutzwoerter("stopp", m.woerter(text)),
+                             {"stoppwort": True, "nichts": False})
+        self.assertEqual(m.schutzwoerter("stopp", ["stoppuhr", "nicht"]),
+                         {"stoppwort": False, "nichts": False})
+        self.assertEqual(m.schutzwoerter("negation", ["nein", "nichts"]),
+                         {"nein": True, "nicht": False})
+        self.assertEqual(m.schutzwoerter("frage", ["nein"]), {})
+
+    def test_wortindikatoren(self):
+        r = dict(fall="stopp", leer=False, exakt=False)
+        self.assertEqual(auswerten.woerter_pruefen([r]), {})
+        probe = dict(**r, stoppwort=True, nichts=False)
+        self.assertEqual(auswerten.woerter_pruefen([probe] * 2),
+                         {"worttreffer": {"stoppwort": 2, "nichts": 0}})
+        for fehler in (r, dict(probe, exakt=True), dict(probe, leer=True), dict(probe, nichts=1)):
+            with self.assertRaises(ValueError):
+                auswerten.woerter_pruefen([probe, fehler])
+
+    def test_zwei_modelle_ein_eingang(self):
+        with tempfile.TemporaryDirectory() as d:
+            ziel = Path(d) / "bericht.json"
+            args = ["lauf.py", "--ausgabe", str(ziel), "audio", "--modelle", d,
+                    "--voice-tag", "b1-dev-voice:test", "--cohere-tag", "b1-dev-cohere:test",
+                    "--nano-modelle", d, "--2b-modelle", d]
+            eingang = [{"pcm": "synthetisch"}]
+            werte = [{"transfer": eingang}, {"laden_ms": 1}, {"laden_ms": 2}]
+            with patch("sys.argv", args), patch.object(lauf, "testimage", return_value="image"), \
+                    patch.object(lauf, "messen", side_effect=werte) as start:
+                lauf.main()
+            self.assertEqual([x.args[1] for x in start.call_args_list], ["audio", "nano", "2b"])
+            self.assertIs(start.call_args_list[1].args[-1], eingang)
+            self.assertIs(start.call_args_list[2].args[-1], eingang)
+            self.assertNotIn("synthetisch", ziel.read_text())
+            self.assertEqual(json.loads(ziel.read_text())["2b"]["laden_ms"], 2)
+
+    def test_cohere_optionen(self):
+        with tempfile.TemporaryDirectory() as d:
+            args = ["lauf.py", "--ausgabe", str(Path(d) / "abbruch.json"), "audio",
+                    "--modelle", d, "--voice-tag", "b1-dev-voice:test"]
+            for extra in (["--cohere-tag", "b1-dev-cohere:test"], ["--nano-modelle", d],
+                          ["--2b-modelle", d]):
+                with patch("sys.argv", args + extra), patch("sys.stderr", io.StringIO()), \
+                        patch.object(lauf, "testimage") as start, self.assertRaises(SystemExit) as exc:
+                    lauf.main()
+                self.assertEqual(exc.exception.code, 2)
+                start.assert_not_called()
+
+    def test_cohere_reserve(self):
+        with patch.object(Path, "read_text", return_value="MemAvailable: 10000000 kB"), \
+                patch.object(subprocess, "run") as docker, self.assertRaises(RuntimeError):
+            lauf.messen("test", "2b")
+        docker.assert_not_called()
+
+    def test_cohere_container(self):
+        with patch.object(Path, "read_text", return_value="MemAvailable: 24000000 kB"), \
+                patch.object(lauf, "paket"), patch.object(subprocess, "run") as docker:
+            docker.return_value = subprocess.CompletedProcess([], 0, "{}")
+            for modell, ram in (("nano", 7), ("2b", 16)):
+                lauf.messen("test", modell)
+                argv = docker.call_args.args[0]
+                self.assertIn(f"--memory={ram}g", argv)
+                self.assertIn(f"--memory-swap={ram}g", argv)
+                self.assertEqual(argv[argv.index("--network") + 1], "none")
+                self.assertIn("HF_HUB_OFFLINE=1", argv)
+                self.assertIn("TRANSFORMERS_OFFLINE=1", argv)
+                self.assertIn("--read-only", argv)
+                self.assertFalse(set(argv) & {"--gpus", "--device", "--mount", "--volume", "-v"})
+
+    def test_leere_datei_mit_pruefsumme(self):
+        with tempfile.TemporaryDirectory() as d:
+            pfad = Path(d) / "probe"
+            pfad.touch()
+            leer = hashlib.sha256(b"").hexdigest()
+            with patch.object(lauf, "gewichte", return_value=[(pfad, pfad.name, leer)]):
+                with io.BytesIO() as paket:
+                    lauf.paket(paket, "vosk", Path(d), None)
+                    with tarfile.open(fileobj=paket) as archiv:
+                        self.assertEqual(archiv.getmember("modelle/probe").size, 0)
+                pfad.write_bytes(b"geaendert")
+                with self.assertRaises(ValueError):
+                    lauf.paket(io.BytesIO(), "vosk", Path(d), None)
+
+    def test_kandidat_muss_vollstaendig_sein(self):
+        zeilen = [{"stimme": s, "runde": r, "fall": f} for s in ("thorsten", "thorsten_emotional")
+                  for r in range(1, 4) for f in m.SAETZE]
+        for name in ("nano", "2b", "vosk"):
+            with self.assertRaises(ValueError):
+                auswerten.audio({"messungen": zeilen, name: {"messungen": []}})
+
+
 class Isolation(unittest.TestCase):
     def test_keine_produktivtags(self):
         with patch.object(subprocess, "check_output") as inspect:

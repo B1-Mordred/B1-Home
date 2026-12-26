@@ -7,7 +7,7 @@ from pathlib import Path
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from messwerte import SAETZE, verteilung, woerter
+from messwerte import SAETZE, schutzwoerter, verteilung, woerter
 
 
 def pruefe(zeilen, schluessel, erwartet):
@@ -24,14 +24,28 @@ def treffer(zeilen, zeit):
                 ms=verteilung([z[zeit] for z in zeilen]))
 
 
+def woerter_pruefen(reihe):
+    # Die ursprünglichen Berichte haben keine getrennten Wortindikatoren.
+    if not any(k in r for r in reihe for k in ("stoppwort", "nichts", "nein", "nicht")):
+        return {}
+    indikatoren = Counter()
+    for r in reihe:
+        for k in schutzwoerter(r["fall"], []):
+            if type(r.get(k)) is not bool or (r["exakt"] and not r[k]) or (r["leer"] and r[k]):
+                raise ValueError("Unvollständige oder widersprüchliche Wortindikatoren")
+            indikatoren[k] += int(r[k])
+    return {"worttreffer": dict(indikatoren)}
+
+
 def audio(daten):
     stimmen = ("thorsten", "thorsten_emotional")
     arten = ("klar", "rauschen")
     saetze = [(s, r, f) for s in stimmen for r in (1, 2, 3) for f in SAETZE]
     zeilen = daten["messungen"]
     pruefe(zeilen, ("stimme", "runde", "fall"), saetze)
-    if "vosk" in daten:
-        pruefe(daten["vosk"]["messungen"], ("stimme", "runde", "fall", "modus"),
+    weitere = {name: daten[name] for name in ("vosk", "nano", "2b") if name in daten}
+    for result in weitere.values():
+        pruefe(result["messungen"], ("stimme", "runde", "fall", "modus"),
                [(*k, a) for k in saetze for a in arten])
     gruppen = {}
     for name in stimmen:
@@ -42,8 +56,8 @@ def audio(daten):
                              anschlag=sum(r["anschlag"] for r in s))
         for art in arten:
             reihen = {"whisper": [dict(fall=r["fall"], **r[art]) for r in s]}
-            if "vosk" in daten:
-                reihen["vosk"] = auswahl(daten["vosk"]["messungen"], stimme=name, modus=art)
+            for modell, result in weitere.items():
+                reihen[modell] = auswahl(result["messungen"], stimme=name, modus=art)
             for modell, reihe in reihen.items():
                 if any(r["woerter"] != len(woerter(SAETZE[r["fall"]])) or
                        r["exakt"] != (r["fehler"] == 0) or r["fehler"] < 0 for r in reihe):
@@ -51,16 +65,19 @@ def audio(daten):
                 werte = treffer(reihe, "asr_ms")
                 werte.update(wer_prozent=100 * sum(r["fehler"] for r in reihe) / sum(r["woerter"] for r in reihe),
                              leer=sum(r["leer"] for r in reihe))
+                werte.update(woerter_pruefen(reihe))
+                if modell in ("nano", "2b"):
+                    werte["ohne_ende"] = sum(r["ohne_ende"] for r in reihe)
                 if modell == "whisper":
                     werte.update(unsicher=sum(r["unsicher"] for r in reihe),
                                  falsch_sicher=sum(r["falsch_sicher"] for r in reihe))
                 gruppen[f"{name}-{art}-{modell}"] = werte
-    for name, result in (("whisper", daten), ("vosk", daten.get("vosk"))):
-        if result is None:
-            continue
+    for name, result in {"whisper": daten, **weitere}.items():
         tests = result["kontrollen"]
         pruefe(tests, ("runde", "fall"), [(r, f) for r in (1, 2, 3) for f in ("stille", "rauschen")])
         gruppen[name + "-ausgaben-ohne-sprache"] = sum(z["ausgabe"] for z in tests)
+        if name in ("nano", "2b"):
+            gruppen[name + "-kontrollen-ohne-ende"] = sum(z["ohne_ende"] for z in tests)
     return gruppen
 
 

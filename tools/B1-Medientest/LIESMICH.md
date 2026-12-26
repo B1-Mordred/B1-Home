@@ -27,7 +27,30 @@ python3 -IBS tools/B1-Medientest/auswerten.py reports/audio.json reports/video.j
 
 Für den Paarvergleich steht `VOSK_TAG` für eine eigene lokale Kopie des Audio-CPU-Images mit Vosk 0.3.45 und dem Präfix `b1-dev-vosk:`. `VOSK_MODELLE` bezeichnet den entpackten Ordner von Vosk Small DE 0.15 mit den Unterordnern `am`, `conf`, `graph` und `ivector`. Die [Prüfsummen](vosk_de_015.json) beziehen sich auf die lokal vorgefundenen 13 Laufzeitdateien. Sie halten die Messfassung fest. Die Herkunft des ursprünglichen ZIP-Archivs lässt sich damit nicht unabhängig bestätigen. Für den Einzeltest von Whisper beide Vosk-Optionen weglassen.
 
-Die Selbsttests arbeiten mit künstlichen Daten und einem Docker-Doppel. Die Messungen nacheinander in einer ruhigen Phase ausführen. Auf verfügbaren RAM und freie Ablage für das temporäre Übergabearchiv achten. Der Prüfstand verwendet vier CPU-Kerne als Obergrenze und 6 GiB RAM pro Container. Die Ausführung erfolgt ohne Netzwerk, Host-Mounts, Gerätedurchreichung, veröffentlichte Ports, zusätzliche Fähigkeiten oder beschreibbare Image-Schicht. Quellmodule und geprüfte Gewichte gelangen über die Standardeingabe in ein flüchtiges Dateisystem. Die Bildinferenz nutzt ausschließlich den Unix-Socket des neu gestarteten Testcontainers. Ein Aufruf erzeugt genau eine neue JSON-Datei nach erfolgreichem Abschluss. Bestehende Berichte werden abgelehnt. Abgebrochene Durchläufe nicht mit vollständigen Serien verrechnen.
+Die Selbsttests arbeiten mit künstlichen Daten und einem Docker-Doppel. Die Messungen nacheinander in einer ruhigen Phase ausführen. Auf verfügbaren RAM und freie Ablage für das temporäre Übergabearchiv achten. Die ursprünglichen Tests verwenden vier CPU-Kerne als Obergrenze und 6 GiB RAM pro Container. Für Cohere gelten eigene Speichergrenzen. Die Ausführung erfolgt ohne Netzwerk, Host-Mounts, Gerätedurchreichung, veröffentlichte Ports, zusätzliche Fähigkeiten oder beschreibbare Image-Schicht. Quellmodule und geprüfte Gewichte gelangen über die Standardeingabe in ein flüchtiges Dateisystem. Die Bildinferenz nutzt ausschließlich den Unix-Socket des neu gestarteten Testcontainers. Ein Aufruf erzeugt genau eine neue JSON-Datei nach erfolgreichem Abschluss. Bestehende Berichte werden abgelehnt. Abgebrochene Durchläufe nicht mit vollständigen Serien verrechnen.
+
+## Zusatzmessung mit Cohere Transcribe 2
+
+Die [gemeinsame Messung mit vier Erkennern](../../testergebnisse/2026-12-26-medientest/cohere-vergleich.md) erzeugt ihre eigenen Testsignale. Vergleiche innerhalb eines Laufs verwenden exakt dieselben 16-Bit-PCM-Blöcke für Whisper, Vosk, Nano und 2B. Wer die frühere Zweiermessung reproduzieren möchte, kann die Cohere-Optionen weglassen.
+
+Vorausgesetzt wird ein vorhandenes lokales CPU-Testimage mit dem Präfix `b1-dev-cohere:`, einer Shell, tar und dem Python-Interpreter `/opt/cohere/bin/python`. Verwendet wurden PyTorch 2.16.0+cpu und Transformers 5.27.1 mit der Klasse `CohereAsrV2ForConditionalGeneration`. Die Verzeichnisse `NANO_MODELLE` und `COHERE_2B_MODELLE` enthalten die jeweiligen zehn [durch SHA-256 festgelegten Dateien](cohere_2.json), einschließlich des Unterordners `alignment_tokenizer`. Die Verzeichnisse müssen getrennt vorliegen. Verwende nur geprüfte lokale Kopien und ein eigenes Testimage. Der Aufruf setzt weder einen Hub-Zugang noch einen laufenden Modellserver voraus.
+
+```bash
+umask 077
+mkdir -p reports
+python3 -IBS tools/B1-Medientest/lauf.py --ausgabe reports/audio-vier.json audio \
+  --voice-tag "$VOICE_TAG" --modelle "$AUDIO_MODELLE" \
+  --vosk-tag "$VOSK_TAG" --vosk-modelle "$VOSK_MODELLE" \
+  --cohere-tag "$COHERE_TAG" --nano-modelle "$NANO_MODELLE" \
+  --2b-modelle "$COHERE_2B_MODELLE"
+python3 -IBS tools/B1-Medientest/auswerten.py reports/audio-vier.json
+```
+
+Der Whisper-Durchlauf erzeugt die Clips. Vosk ist optional. Bei Cohere kann eines der beiden Modellverzeichnisse entfallen. Jedes angegebene Modell läuft einzeln in einem frischen Container. Für Nano gelten 7 GiB RAM-Limit, für 2B 16 GiB. Vor dem jeweiligen Start prüft der Helfer die verfügbare RAM-Menge auf dem Host und verlangt zusätzlich 6 GiB Reserve. Für das temporäre, automatisch geschlossene Übergabearchiv Platz außerhalb des RAM-Budgets einplanen, bei 2B etwa 4,1 GiB. Liegt das Temp-Verzeichnis im RAM, dessen zusätzlichen Bedarf berücksichtigen.
+
+Der [Cohere-Decoder](cohere_asr.py) lädt nur lokale Safetensors ohne fremden Modellcode. Er verarbeitet die 16-kHz-Eingänge auf der CPU in FP32, mit vier Rechenthreads, `language="de"`, `transcript_mode="verbatim"`, maximal 64 neuen Tokens, ohne Sampling oder Wortausrichtung. Der erste Clip dient einmal zusätzlich zum Aufwärmen. Danach wird jeder Clip einzeln komplett transkribiert. `ohne_ende` kennzeichnet Ausgaben ohne abschließendes Ende-Token. Die Wortwertung bezieht sich auf den tatsächlich dekodierten Text. Bei Stille wird keine leere Ausgabe erzwungen. Modellladen, Aufwärmen und die Zeiten im geladenen Zustand stehen getrennt im Ergebnis. Die Zeitwerte messen keinen Hub-Aufruf.
+
+Bei neuen Sprachmessungen prüft der Helfer auch die Präsenz von „Stopp“ oder „Stop“ und „nichts“ im Stoppsatz sowie „nein“ und „nicht“ in der Verneinung. Die Prüfung verwendet vollständige normierte Wörter. Ein korrektes Einzelwort beweist weder eine richtige Satzbedeutung noch eine sichere Ausführung. In den früheren JSON-Dateien fehlen diese Felder. Sie werden bei der Auswertung nicht als Fehler oder Treffer gewertet.
 
 ## Sprachtest
 

@@ -22,6 +22,8 @@ BILD = ("model.gguf", "projector.gguf")
 DATEIEN = {
     "audio": ("audio.py", "app/speakers/transcript.py"),
     "vosk": ("zweite_asr.py",),
+    "nano": ("cohere_asr.py",),
+    "2b": ("cohere_asr.py",),
     "video": ("video.py",),
     "bilder": ("bilder.py", "video.py", "app/pixels.py", "app/optics.py"),
     "sehen": ("sehen.py",),
@@ -42,7 +44,10 @@ def testimage(tag, art):
 
 
 def gewichte(ordner, teil):
-    if teil == "vosk":
+    if teil in ("nano", "2b"):
+        manifest = json.loads((TOOL / "cohere_2.json").read_text())[teil]
+        namen = tuple(manifest)
+    elif teil == "vosk":
         manifest = json.loads((TOOL / "vosk_de_015.json").read_text())
         namen = tuple(manifest)
     else:
@@ -56,7 +61,7 @@ def gewichte(ordner, teil):
         pfad = ordner.absolute() / name
         if not pfad.is_file() or pfad.resolve() != pfad:
             raise ValueError(f"Fehlendes oder verlinktes Modellartefakt {name}")
-        yield pfad, name, manifest[name] if teil == "vosk" else manifest[name]["sha256"]
+        yield pfad, name, manifest[name] if teil in ("vosk", "nano", "2b") else manifest[name]["sha256"]
 
 
 def eintrag(archiv, name, daten):
@@ -105,16 +110,27 @@ def paket(datei, teil, modelle, eingabe):
 def messen(image, teil, modelle=None, eingabe=None):
     if teil not in DATEIEN:
         raise ValueError("Unbekannter Test")
+    cohere = teil in ("nano", "2b")
+    ram = {"nano": 7, "2b": 16}.get(teil, 6)
+    if cohere:
+        frei = next(int(s.split()[1]) for s in Path("/proc/meminfo").read_text().splitlines()
+                    if s.startswith("MemAvailable:"))
+        if frei < (ram + 6) * 1024 ** 2:
+            raise RuntimeError("Zu wenig Speicherreserve für den CPU-Test")
+    tmp = 5 if teil == "2b" else 3
+    python = "/opt/cohere/bin/python" if cohere else "python3"
     print("Messung", teil, file=sys.stderr, flush=True)
     cmd = DOCKER + [
         "run", "--rm", "-i", "--network", "none", "--pull=never", "--read-only",
         "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--user", "65532:65532",
-        "--memory=6g", "--memory-swap=6g", "--cpus=4", "--pids-limit=192",
-        "--tmpfs", "/tmp:rw,noexec,nosuid,nodev,size=3g,mode=1777",
+        f"--memory={ram}g", f"--memory-swap={ram}g", "--cpus=4", "--pids-limit=192",
+        "--tmpfs", f"/tmp:rw,noexec,nosuid,nodev,size={tmp}g,mode=1777",
         "--env", "HOME=/tmp", "--env", "HF_HUB_OFFLINE=1", "--env", "OMP_NUM_THREADS=2",
-        "--env", "OPENBLAS_NUM_THREADS=1", "--env", "OMP_THREAD_LIMIT=2",
+        "--env", "OPENBLAS_NUM_THREADS=1", "--env", "OMP_THREAD_LIMIT=4" if cohere else "OMP_THREAD_LIMIT=2",
+        "--env", "HF_HUB_DISABLE_TELEMETRY=1", "--env", "TRANSFORMERS_OFFLINE=1",
+        "--env", "HF_HOME=/tmp/hf", "--env", "TOKENIZERS_PARALLELISM=false",
         "--entrypoint", "/bin/sh", image, "-ec",
-        'umask 077; cd /tmp; mkdir pruefung; cd pruefung; tar -xf -; exec python3 -IB lauf.py "$1"',
+        f'umask 077; cd /tmp; mkdir pruefung; cd pruefung; tar -xf -; exec {python} -IB lauf.py "$1"',
         "test", teil,
     ]
     with (io.BytesIO() if teil == "vosk" else tempfile.TemporaryFile()) as archiv:
@@ -138,6 +154,9 @@ def intern(teil):
         from video import folgen
         return folgen()
     daten = json.loads(Path("eingabe.json").read_bytes())
+    if teil in ("nano", "2b"):
+        from cohere_asr import erkennen
+        return erkennen(daten)
     if teil == "vosk":
         from zweite_asr import erkennen
         return erkennen(daten)
@@ -156,6 +175,9 @@ def main():
     audio.add_argument("--voice-tag", required=True)
     audio.add_argument("--vosk-tag")
     audio.add_argument("--vosk-modelle", type=Path)
+    audio.add_argument("--cohere-tag")
+    audio.add_argument("--nano-modelle", type=Path)
+    audio.add_argument("--2b-modelle", dest="gross_modelle", type=Path)
     bild = gruppen.add_parser("video")
     bild.add_argument("--studio-tag", required=True)
     bild.add_argument("--vision-tag", required=True)
@@ -167,12 +189,19 @@ def main():
     if args.profil == "audio":
         if bool(args.vosk_tag) != bool(args.vosk_modelle):
             parser.error("Vosk benötigt einen eigenen Testtag und Modellordner")
+        kandidaten = {"nano": args.nano_modelle, "2b": args.gross_modelle}
+        if bool(args.cohere_tag) != any(kandidaten.values()):
+            parser.error("Cohere benötigt einen Testtag und mindestens einen Modellordner")
+        cohere = testimage(args.cohere_tag, "cohere") if args.cohere_tag else None
         vosk = testimage(args.vosk_tag, "vosk") if args.vosk_tag else None
         daten = messen(testimage(args.voice_tag, "voice"), "audio", args.modelle,
-                       True if vosk else None)
+                       True if vosk or cohere else None)
         transfer = daten.pop("transfer")
         if vosk:
             daten["vosk"] = messen(vosk, "vosk", args.vosk_modelle, transfer)
+        for name, ordner in kandidaten.items():
+            if ordner:
+                daten[name] = messen(cohere, name, ordner, transfer)
     else:
         studio = testimage(args.studio_tag, "studio")
         vision = testimage(args.vision_tag, "vision")

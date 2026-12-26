@@ -28,6 +28,15 @@ def woerter(text):
     return [ZAHLEN.get(w, w) for w in re.findall(r"[^\W_]+", text)]
 
 
+def schutzwoerter(fall, erkannt):
+    """Prüft nur die Wortpräsenz. Daraus folgt keine Freigabe oder Absicht."""
+    if fall == "stopp":
+        return {"stoppwort": any(w in ("stop", "stopp") for w in erkannt), "nichts": "nichts" in erkannt}
+    if fall == "negation":
+        return {"nein": "nein" in erkannt, "nicht": "nicht" in erkannt}
+    return {}
+
+
 def abstand(soll, ist):
     """Levenshtein-Distanz für Wörter oder Zeichen."""
     vorher = list(range(len(ist) + 1))
