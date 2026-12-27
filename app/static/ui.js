@@ -98,12 +98,26 @@ function showModelSupply(info){
 }
 
 let statusRevision=0;
+const statusReads=new Set();
+let savingLearningGrant=false;
+async function saveLearningGrant(data,valid){
+  // A poll without the new browser cookie would detach the freshly saved grant.
+  savingLearningGrant=true;
+  statusRevision++;
+  try{
+    await Promise.allSettled(statusReads);
+    if(!valid())return null;
+    return await api("desk",data);
+  }finally{savingLearningGrant=false;}
+}
 async function refresh(){
-  if(!active)return;
+  if(!active||savingLearningGrant)return;
   const turn=++statusRevision;
+  const pending=api("status");
+  statusReads.add(pending);
   try {
     const revision=window.dialogLearning?.revision();
-    const s=await (await api("status")).json();
+    const s=await (await pending).json();
     if(!active||turn!==statusRevision)return;
     for(const id of ["fast","hermes","quality","voice","search"]){
       $(id).classList.toggle("live",!!s[id]);$(id).parentNode.title=s[id]?"Bereit":"Nicht bereit";
@@ -136,6 +150,7 @@ async function refresh(){
     window.consoleUI.status(s);
     defaultsForVoice(s);
   }catch(e){if(active&&turn===statusRevision)error(e);}
+  finally{statusReads.delete(pending);}
 }
 $("mode").onchange=()=>{
   $("question").placeholder=$("mode").value==="web"?"Öffentliche Suche · keine privaten Daten eingeben":"Nachricht oder /web Suchbegriff …";

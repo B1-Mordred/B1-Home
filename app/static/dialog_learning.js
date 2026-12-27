@@ -186,6 +186,7 @@
   }
   async function request(verb,fields={}){
     if(!scope||!active)return;
+    if(verb==="remember"&&savingLearningGrant)return;
     const turn=++version, {project,run}=scope;
     $("learnError").textContent="";
     if(["start","join","example","erase","remember"].includes(verb)){
@@ -194,7 +195,11 @@
     }
     try{
       const data={action:"dialogLearning",project,run,verb,...fields};
-      const s=await (await api("desk",data)).json();
+      const response=verb==="remember"
+        ?await saveLearningGrant(data,()=>active&&version===turn)
+        :await api("desk",data);
+      if(!response){refresh();return;}
+      const s=await response.json();
       if(!active||s.project!==project)return;
       if(turn!==version){
         // The panel may have closed while a change was being saved.

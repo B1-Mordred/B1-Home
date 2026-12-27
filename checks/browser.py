@@ -141,7 +141,17 @@ async def main():
                 front=ui.Front(Path(d),step=Path(d)/"status.json")
                 supply=Path(d)/"models.json"
                 supply.write_text('{"checked":123,"access":"local","models":{"nano":"missing","2b":"missing","whisper":"ready","cohere":"unavailable"}}')
-                runner=web.AppRunner(front.app(),handler_cancellation=True)
+                # The server has saved the grant but the browser cannot send its cookie yet.
+                saved, deliver = asyncio.Event(), asyncio.Event()
+                work = front.work
+                async def delay_grant(request):
+                    response = await work(request)
+                    if ui.browser_access.LEARNING_COOKIE in response.cookies:
+                        saved.set()
+                        await deliver.wait()
+                    return response
+                with patch.object(front, "work", delay_grant):
+                    runner=web.AppRunner(front.app(),handler_cancellation=True)
                 await runner.setup()
                 location=d+'/b1.sock'
                 await web.UnixSite(runner,location).start()
@@ -239,8 +249,15 @@ async def main():
                             assert not await page.is_visible("#learningBanner")
                             await page.fill("#learnCode", secret("login"))
                             page.once("dialog",lambda dialog: asyncio.create_task(dialog.accept()))
-                            await page.click("#learnRemember")
+                            try:
+                                await page.click("#learnRemember")
+                                await asyncio.wait_for(saved.wait(), 5)
+                                await page.evaluate("refresh()")
+                            finally:
+                                deliver.set()
                             await page.wait_for_selector('#learnState:has-text("Dauerhaft freigegeben")')
+                            await page.evaluate("refresh()")
+                            assert "Dauerhaft freigegeben" in await page.inner_text("#learnState")
                             assert await page.get_attribute("#main","data-operating-mode")=="learning"
                             assert "Sprachgedächtnis aus" not in await page.text_content("#learningInfo")
                             assert await page.input_value("#learnCode") == ""
