@@ -333,6 +333,23 @@ class Verified(v8.base.Rig, unittest.IsolatedAsyncioTestCase):
 
         await check_target_confirmation(self, speak, lambda: next(iter(self.h.dialog.targets.values()), None))
 
+    async def test_proposal_and_decline_are_neutral_for_existing_learning(self):
+        self.qualified_selection()
+        await self.enable(["semantic","calendar","context"])
+        desk=self.front.desk
+        with patch.object(semantic,"choose",return_value="calendar"), \
+                patch("app.speakers.dialog.local_read",return_value="Termin Prüfstand"):
+            self.assertTrue(desk.assistance.available(self.p))
+            for confirm in (False,True):
+                self.h.last_words.clear()
+                proposal=await self.talk("Wie voll ist mein Tag morgen?")
+                phrase=confirmation_phrase(self,proposal,"Kalender")
+                self.assertFalse(desk.assistance.scores.get(self.p))
+                await self.talk(phrase if confirm else "Nein")
+                results=list(desk.assistance.scores.get(self.p,()))
+                self.assertEqual(results,[(self.person,"calendar",True)] if confirm else [])
+            self.assertFalse(desk.assistance.suggestions(self.p))
+
     async def test_voice_target_cannot_be_confirmed_by_another_speaker(self):
         self.qualified_selection()
         rights = ["semantic", "tasks", "context"]

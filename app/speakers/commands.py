@@ -478,6 +478,8 @@ def location_reply(ctx,text,shared,selection=None):
 
 
 def offer_target(ctx, choice):
+    # A proposal is not evidence that the speaker meant a different target.
+    ctx.read_options=()
     ctx.intent=Intent("capabilities",1,"speakers")
     return targets.offer(ctx.hub.front.desk,ctx.project,choice,ctx=ctx)
 
@@ -489,7 +491,10 @@ async def voice_confirmation(ctx,text,previous):
     ctx.intent=Intent("capabilities",1,"speakers")
     if response==targets.CANCELLED:
         return targets.CANCELLED
-    return await targets.approved(ctx.hub.front.desk,ctx.project,response,ctx)
+    choice=await targets.approved(ctx.hub.front.desk,ctx.project,response,ctx)
+    if not choice.site:
+        ctx.read_options=(choice.name,)
+    return choice
 
 
 async def dispatch(hub, ctx, text):
