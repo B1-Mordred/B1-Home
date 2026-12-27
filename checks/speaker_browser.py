@@ -303,9 +303,12 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(await page.evaluate(choices), ["main","desk","usb","room"])
                 self.assertEqual(await page.locator("#audioPrefs [data-missing]").count(), 4)
                 self.assertEqual(await page.evaluate("requested"), [])
+                await page.evaluate('()=>$("wake").click()')
+                await page.wait_for_function('()=>!$("wake").checked&&$("alerts").textContent.includes("fehlt")')
+                self.assertEqual(await page.evaluate("requested"), ["main"])
                 await page.evaluate('()=>{sessionStorage.missing="until-grant";$("wake").click();}')
-                await page.wait_for_function("()=>requested.length===2")
-                self.assertEqual(await page.evaluate("requested"), ["main","usb"])
+                await page.wait_for_function("()=>requested.length===3")
+                self.assertEqual(await page.evaluate("requested"), ["main","main","usb"])
                 self.assertEqual(await page.evaluate(choices), ["main","desk","usb","room"])
             finally:
                 await browser.close()
@@ -1455,6 +1458,7 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
                     output.setSinkId=async () => {};
                     const devices=[1,2,3].map(i=>({kind:"audioinput", deviceId:"mic"+i}));
                     devices.push({kind:"audiooutput",deviceId:"room-a",label:"Diele"});
+                    navigator.mediaDevices.enumerateDevices=async()=>devices;
                     window.voiceUI.inputs(devices);
                     document.querySelectorAll('#additionalMics input').forEach(el=>el.checked=true);
                     document.querySelector('#additionalMics select').value="room-a";
