@@ -1,0 +1,61 @@
+"""Fixed speech tests, independent of user commands. Only booleans and timing leave ASR."""
+from math import ceil
+import re
+from statistics import median
+
+MODELS = ("whisper", "nano", "2b")
+# Six full anchors, each followed by a short reply. Stations use complete sentences.
+PAIRS = (
+    ("Wie entsteht ein Regenbogen am Himmel", "Ja", "Ja das ist eine kurze Antwort"),
+    ("Welche Farbe hat die Blüte im Garten", "Nein", "Nein die Blüte ist nicht blau"),
+    ("Der nächste Satz ist nur eine Probe", "Stopp", "Stopp bitte nichts buchen"),
+    ("Auf dem Tisch liegen sieben Bücher", "Nur drei", "Auf dem Tisch liegen nur drei Bücher"),
+    ("Heute scheint die Sonne über dem See", "Und morgen", "Und wie sieht es morgen aus"),
+    ("Der Zug fährt um fünfzehn Uhr", "Nicht fünfzig", "Ich meinte fünfzehn und nicht fünfzig"),
+)
+BROWSER = tuple(q for a,b,_ in PAIRS for q in (a,b))
+ROOM = tuple(q for a,_,c in PAIRS for q in (a,c))
+CASES = BROWSER + ROOM
+CRITICAL = {1, 3, 5, 6, 7, 10, 11}
+NUMBERS = {"3":"drei", "7":"sieben", "15":"fünfzehn", "50":"fünfzig"}
+
+
+def same(text, expected):
+    def tokens(value):
+        return [NUMBERS.get(w,w) for w in re.findall(r"\w+",value.casefold())]
+    return tokens(text)==tokens(expected)
+
+
+def validate(result):
+    if not isinstance(result,dict) or "whisper" not in result or not result.keys() <= set(MODELS):
+        raise ValueError()
+    clean={}
+    for name,item in result.items():
+        if (not isinstance(item,dict) or set(item)!={"ok","ms"} or type(item["ok"]) is not bool
+                or type(item["ms"]) is not int or not 0<=item["ms"]<=60000):
+            raise ValueError()
+        clean[name]=dict(item)
+    return clean
+
+
+def score(rows, room=False):
+    if len(rows)!=len(BROWSER):
+        raise ValueError()
+    stats={}
+    for name in MODELS:
+        samples=[row.get(name) for row in rows]
+        times=sorted(item["ms"] for item in samples if item)
+        if not times:
+            continue
+        hits=sum(bool(item and item["ok"]) for item in samples)
+        critical=sum(not samples[i] or not samples[i]["ok"] for i in CRITICAL)
+        brief=sum(bool(item and item["ok"]) for item in samples[1::2])
+        p95=times[ceil(.95*len(times))-1]
+        stats[name]=dict(count=len(times),passed=hits,short=None if room else brief,missed=critical,
+                         median=round(median(times)),p95=p95,
+                         qualified=len(times)==len(rows) and hits>=10 and not critical and p95<=4000)
+    # Only complete, paired evidence can authorize a different decoder.
+    ready=[name for name in stats if stats[name]["qualified"]]
+    winner=min(ready, key=lambda name:(-stats[name]["passed"],stats[name]["median"],
+                                      stats[name]["p95"],name!="whisper"), default="")
+    return stats,winner

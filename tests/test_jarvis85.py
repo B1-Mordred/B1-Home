@@ -412,7 +412,8 @@ class Verified(v8.base.Rig, unittest.IsolatedAsyncioTestCase):
         self.front.cache = (float("inf"), dict(quality=True))
         for _ in range(3):
             self.h.quality.timing(self.p,"deep",time.monotonic()-13)
-        with patch.object(self.front.governor,"view",return_value={"analysis":48000,"gpu":{}}):
+        with patch.object(self.front.governor,"view",return_value={"analysis":48000,"gpu":{}}), \
+             patch.object(self.model.manager,"sample",return_value={"free":16000,"cpu":5,"gpu":{}}):
             await self.talk("Analysiere den Schaltplan")
             self.assertEqual(self.up.requests[-1][0],"fast")
             self.h.quality.stages[self.p]["deep"].clear()

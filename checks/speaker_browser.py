@@ -450,6 +450,73 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
             finally:
                 await browser.close()
 
+    async def test_speech_comparison_preserves_only_the_same_mic_in_this_tab(self):
+        from app.speakers import experiment
+        self.register(rights=["context"])
+        self.front.cache=(float("inf"),dict(voice=True,fast=True,quality=False,hermes=False))
+        self.h.selection.delay=.001
+        indices=[]
+        async def worker(op,body):
+            if op=="stt-trial":
+                indices.append(body[0])
+                return dict(whisper=dict(ms=900,ok=True),nano=dict(ms=150,ok=True))
+            return await self.worker(op,body)
+        self.h.worker.side_effect=worker
+        async with async_playwright() as pw:
+            browser=await pw.chromium.launch(headless=True,executable_path=os.getenv("CHROMIUM"),
+                args=["--disable-dev-shm-usage","--disable-gpu","--mute-audio"])
+            try:
+                page=await browser.new_page(viewport={"width":390,"height":844})
+                errors=[]
+                page.on("pageerror",lambda e: errors.append(str(e)))
+                page.set_default_timeout(10000)
+                await page.add_init_script('localStorage.setItem("b1.voice.wake","off");')
+                await page.goto(str(self.site.make_url("/")))
+                await page.fill("#code",self.code)
+                await page.click("#login button")
+                await page.click("#voiceOpen")
+                await page.click("#voicePeople .speechLab summary")
+                await page.evaluate("""()=>{
+                  window.mockSource=id=>{
+                    const t={label:"USB",readyState:"live",getSettings:()=>({deviceId:id}),
+                             stop(){this.readyState="ended";}};
+                    return {getTracks:()=>[t],getAudioTracks:()=>[t]};
+                  };
+                  navigator.mediaDevices.getUserMedia=async()=>mockSource("USB-test");
+                  window.AudioContext=class {
+                    constructor(){this.audioWorklet={addModule:async()=>{}};}
+                    async resume(){} async close(){}
+                    createMediaStreamSource(){return {connect:()=>({connect(){}})};}
+                  };
+                  window.AudioWorkletNode=class {
+                    constructor(){this.port={set onmessage(callback){window.frameTest=callback;}};}
+                  };
+                }""")
+                page.once("dialog",lambda d:asyncio.create_task(d.accept()))
+                await page.fill("#voiceCode",self.code)
+                await page.get_by_role("button",name="Erkenner vergleichen").click()
+                for i,words in enumerate(experiment.BROWSER):
+                    await page.wait_for_selector(f"#voicePhrase:text-is('{words}')")
+                    await page.click("#voiceRecord")
+                    await page.wait_for_selector('#voiceRecord[aria-pressed="true"]')
+                    await page.evaluate("""i=>{
+                      for(let j=0;j<20;j++)frameTest({data:new Int16Array(1280).fill(i+1)});
+                    }""",i)
+                    await page.click("#voiceRecord")
+                await page.wait_for_selector("#voiceNotice:has-text('Vergleich abgeschlossen')")
+                await page.click("#voicePeople .speechLab summary")
+                await page.wait_for_selector("#voicePeople .speechLab:has-text('Empfehlung · Cohere Nano')")
+                self.assertEqual(indices,list(range(12)))
+                self.assertTrue(await page.evaluate("()=>voicePanel.scrollWidth<=voicePanel.clientWidth+1"))
+                mark=next(iter(self.h.optimizer.records))[3]
+                await page.click("#voiceClose")
+                await page.wait_for_function("()=>!voicePeople.childElementCount")
+                self.assertEqual(await page.evaluate('()=>voiceUI.identify("0",mockSource("USB-test"))'),mark)
+                self.assertNotEqual(await page.evaluate('()=>voiceUI.identify("0",mockSource("USB-new"))'),mark)
+                self.assertEqual(errors,[])
+            finally:
+                await browser.close()
+
     async def test_jarvis8_permissions_and_local_measurements(self):
         self.register()
         async with async_playwright() as pw:
@@ -488,6 +555,17 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
                 self.assertIn("autoWeb", person.rights)
                 self.assertEqual(person.level, 4)
                 self.assertEqual(await page.locator('[data-permission="research"]').count(), 1)
+                lab = page.locator("#voicePeople .speechLab")
+                await lab.locator("summary").click()
+                level = lab.locator('select[aria-label^="Sprachoptimierung"]')
+                self.assertEqual(await level.input_value(), "2")
+                await level.select_option("3")
+                self.assertTrue(await page.evaluate("()=>voicePanel.scrollWidth<=voicePanel.clientWidth+1"))
+                await page.fill("#voiceCode", self.code)
+                page.once("dialog", lambda dialog: asyncio.create_task(dialog.accept()))
+                await lab.get_by_role("button", name="Stufe speichern").click()
+                await page.wait_for_selector("#voiceNotice:has-text('Sprachoptimierung gespeichert')")
+                self.assertEqual(self.h.optimizer.levels(self.p,person)[0],3)
                 self.h.quality.add(self.p, 0, "empty")
                 await page.click("#voiceDiagnostics summary")
                 await page.click("#voiceMeasure")

@@ -1,7 +1,7 @@
 """Opt-in local voice measurements. No dispatcher, action, saved audio or profile updates."""
 import secrets
 import time
-from . import profiles
+from . import experiment, inputs, profiles
 from .model import ShortSpeech, unit
 
 # The first phrase in each pair supplies a new full, independent identity proof.
@@ -12,12 +12,20 @@ PROMPTS = ("Wie viele Termine habe ich heute", "Morgen", "Welche Schrauben liege
 
 def prompt(e,reason=""):
     pos=len(e["rows"])
-    e.update(phrase=PROMPTS[pos] if pos<len(PROMPTS) else "", token=secrets.token_urlsafe(24))
-    return dict(test=True,count=pos,total=len(PROMPTS),phrase=e["phrase"],token=e["token"],reason=reason,
+    prompts=experiment.BROWSER if e.get("compare") else PROMPTS
+    e.update(phrase=prompts[pos] if pos<len(prompts) else "", token=secrets.token_urlsafe(24))
+    return dict(test=True,compare=bool(e.get("compare")),count=pos,total=len(prompts),phrase=e["phrase"],token=e["token"],reason=reason,
                 passed=sum(e["rows"]))
 
 
-async def sample(hub,e,raw):
+async def sample(hub,e,raw,mic=""):
+    compare=e.get("compare",False)
+    if compare:
+        if not inputs.STAMP.fullmatch(mic) or e.setdefault("mic",mic)!=mic:
+            raise ValueError()
+        if e["version"]!=hub.optimizer.version:
+            raise ValueError()
+    measurement=None
     p,ident=e["p"],e["test"]
     brief=bool(len(e["rows"])%2)
     anchor=e.pop("anchor",None)
@@ -48,13 +56,17 @@ async def sample(hub,e,raw):
             elif brief and float(unit(proof["vector"]) @ anchor[1]) < (.48 if short else .37):
                 reason="Sprecherwechsel möglich"
             else:
-                result=await hub.worker("stt",raw)
-                if short and not result["text"].strip():
-                    result=await hub.worker("stt-follow",raw)
-                ok=(not result.get("uncertain") and profiles.normal(result["text"])==profiles.normal(e["phrase"]))
+                if compare:
+                    measurement=experiment.validate(await hub.worker("stt-trial",bytes([len(e["rows"])])+raw))
+                    ok=any(v["ok"] for v in measurement.values())
+                else:
+                    result=await hub.worker("stt",raw)
+                    if short and not result["text"].strip() and not result.get("uncertain") and not result.get("conflict"):
+                        result=await hub.worker("stt-follow",raw)
+                    ok=(not result.get("uncertain") and not result.get("conflict") and profiles.normal(result["text"])==profiles.normal(e["phrase"]))
                 if not ok:
                     reason="Wortlaut nicht eindeutig"
-                elif not brief:
+                if not brief and (compare or ok):
                     e["anchor"]=(time.monotonic()+30,unit(proof["vector"]))
     except ShortSpeech:
         reason="Probe zu kurz"
@@ -65,6 +77,21 @@ async def sample(hub,e,raw):
         raise ValueError()
     if epoch!=hub.sound.epoch or hub.sound.muted() or hub.enrollment is not e:
         raise ValueError()
+    if compare:
+        if e["version"]!=hub.optimizer.version:
+            raise ValueError()
+        if measurement is None:
+            # Do not score an unidentified voice or turn it into a missing ASR result.
+            if brief and anchor and anchor[0]>time.monotonic():
+                e["anchor"]=anchor
+            elif brief:
+                e["rows"].pop()
+                e["measurements"].pop()
+            return prompt(e,(reason or "Probe abgelehnt")+" · Bitte erneut sprechen.")
+        e["measurements"].append(measurement)
+        if len(e["measurements"])==len(experiment.BROWSER):
+            hub.optimizer.finish((p,ident,"browser/0",mic),e["measurements"])
+    else:
+        hub.quality.test(p,brief,ok)
     e["rows"].append(ok)
-    hub.quality.test(p,brief,ok)
     return prompt(e,reason or "Erkannt")

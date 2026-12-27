@@ -175,6 +175,10 @@ class Speech:
             with wave.open(file, "wb") as target:
                 self.synthesize(phrase, target, settings)
             return file.getvalue()
+        if op=="stt-trial":
+            if len(raw)<2 or len(raw)>384001:
+                raise ValueError()
+            index,raw=raw[0],raw[1:]
         if len(raw) % 2 or not 0 < len(raw) <= 32_000 * 35:
             raise ValueError()
         samples = self.np.frombuffer(raw, dtype="<i2")
@@ -193,6 +197,10 @@ class Speech:
                     self.wake.reset()
                     return {"awake": True, "tail": len(chunks) - index - 1}
             return {"awake": False}
+        if op=="stt-trial":
+            return self.asr.trial(self.stt,raw,samples.astype("float32")/32768,index)
+        if op in ("stt-whisper","stt-nano","stt-2b"):
+            return self.asr.tuned(self.stt,raw,samples.astype("float32")/32768,op[4:])
         if op == "stt-follow":
             # Only used after an authenticated short reply came back empty from standard VAD.
             from .speakers.activation import transcribe_phrase

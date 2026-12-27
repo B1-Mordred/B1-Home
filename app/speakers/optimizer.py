@@ -1,0 +1,259 @@
+"""Per-person speech policy. Only the chosen limit persists. Measurements live in RAM."""
+from collections import deque
+from dataclasses import dataclass, field
+import time
+from statistics import median
+
+import aiohttp
+
+from .. import authority
+from . import experiment
+
+TTL = 24 * 3600
+DEFAULT = 2
+
+
+@dataclass
+class Record:
+    created: float
+    epoch: int
+    stats: dict = field(default_factory=dict)
+    winner: str = ""
+    recent: deque = field(default_factory=lambda:deque(maxlen=12))
+    corrections: deque = field(default_factory=lambda:deque(maxlen=8))
+    paused: str = ""
+    used: str = ""
+    last_reply: float = 0
+    latency: deque = field(default_factory=lambda:deque(maxlen=5))
+
+    def slow(self):
+        return len(self.latency)>=3 and median(self.latency)>3500
+
+    def observe(self,result,ms,selected):
+        self.used=result.get("engine") if result.get("engine") in experiment.MODELS else "standard"
+        bad=bool(result.get("uncertain") or result.get("conflict") or not result.get("text","").strip())
+        self.recent.append((ms,bad))
+        if not selected or self.paused:
+            return
+        tail=list(self.recent)[-3:]
+        if result.get("fallback") or self.used!=selected:
+            self.paused="Erkenner nicht verfügbar"
+        elif result.get("conflict"):
+            self.paused="Widersprüchliche Transkripte"
+        elif len(tail)==3 and all(ms>4000 for ms,_ in tail):
+            self.paused="Drei langsame Erkennungen"
+        elif len(tail)==3 and sum(bad for _,bad in tail)>=2:
+            self.paused="Wiederholt unklare Sprache"
+
+    def feedback(self,kind):
+        self.corrections.append(kind)
+        if list(self.corrections)[-2:]==["correct","correct"]:
+            self.paused="Mehrere Korrekturen"
+
+    def preference(self):
+        for kind in ("shorter","example","simpler"):
+            if list(self.corrections)[-4:].count(kind)>=2:
+                return kind
+        return ""
+
+
+def source_kind(channel):
+    return {"browser":"Browser / USB","device":"B1 · ALSA","term":"Raumterminal","cam":"Kamera"}.get(
+        channel.split("/")[0],"Lokal")
+
+
+class Optimizer:
+    def __init__(self,hub):
+        self.hub=hub
+        self.records={}
+        self.room=None
+        self.version=0
+
+    def levels(self,p,person):
+        row=self.hub.vault.db.execute("SELECT level FROM voice_optimization WHERE id=?",(person.ident,)).fetchone()
+        requested=row[0] if row else DEFAULT
+        desk=self.hub.front.desk
+        cap=desk.policy.limit(p,"speakers",person.level)
+        if "context" not in person.rights or desk.policy.limit(p,"memory",person.level)<2:
+            cap=0
+        if not desk.automation:
+            cap=min(2,cap)
+        return requested,min(requested,cap)
+
+    def expire(self):
+        now=time.monotonic()
+        for key,row in list(self.records.items()):
+            if now-row.created>=TTL or row.epoch!=self.hub.front.desk.policy.view(key[0])["epoch"]:
+                self.records.pop(key,None)
+        if self.room and (self.room["expires"]<=now or self.room["serial"]!=self.hub.serial
+                          or self.room["sid"]!=self.hub.owner):
+            self.room=None
+
+    def clear(self,p,ident=None):
+        self.version+=1
+        for key in list(self.records):
+            if key[0]==p and (ident is None or key[1]==ident):
+                self.records.pop(key,None)
+        if self.room and self.room["p"]==p and ident in (None,self.room["id"]):
+            self.room=None
+        enrollment=self.hub.enrollment
+        if enrollment and enrollment.get("compare") and enrollment["p"]==p:
+            self.hub.enrollment=None
+
+    def manage(self,p,action,data):
+        person=next((v for v in self.hub.vault.profiles(p) if v.ident==data["id"]),None)
+        if not person:
+            raise ValueError()
+        if action=="speechReset":
+            self.clear(p,person.ident)
+            return {}
+        level=authority.level(data["level"])
+        if level:
+            desk=self.hub.front.desk
+            if (data.get("consent") is not True or "context" not in person.rights
+                    or desk.policy.limit(p,"speakers",person.level)<max(2,level)
+                    or desk.policy.limit(p,"memory",person.level)<2):
+                raise ValueError()
+        with self.hub.vault.db:
+            self.hub.vault.db.execute("INSERT OR REPLACE INTO voice_optimization VALUES(?,?)",
+                                      (person.ident,level))
+        # Moving from monitoring to automatic use keeps the completed, paired trial.
+        if not level:
+            self.clear(p,person.ident)
+        else:
+            self.version+=1
+            if level<4:
+                for key,row in self.records.items():
+                    if key[:2]==(p,person.ident):
+                        row.corrections.clear()
+                        row.last_reply=0
+        return {}
+
+    def record(self,key):
+        self.expire()
+        if key not in self.records:
+            if len(self.records)>=64:
+                self.records.pop(next(iter(self.records)))
+            self.records[key]=Record(time.monotonic(),self.hub.front.desk.policy.view(key[0])["epoch"])
+        return self.records[key]
+
+    def finish(self,key,rows,*,room=False):
+        stats,winner=experiment.score(rows,room)
+        record=Record(time.monotonic(),self.hub.front.desk.policy.view(key[0])["epoch"],stats,winner)
+        self.record(key)
+        self.records[key]=record
+
+    def report(self,p,person):
+        self.expire()
+        level,effective=self.levels(p,person)
+        series=[]
+        if effective:
+            for (project,ident,channel,_),row in self.records.items():
+                if (project,ident)!=(p,person.ident):
+                    continue
+                times=sorted(ms for ms,_ in row.recent)
+                series.append(dict(input=source_kind(channel),models=row.stats,
+                    recommended=row.winner if effective>=2 and not row.paused else "",
+                    selected=row.winner if effective>=3 and not row.paused else "",
+                    pause=row.paused,last=row.used,total=len(times),unclear=sum(bad for _,bad in row.recent),
+                    ms=round(median(times)) if times else None,corrections=len(row.corrections),
+                    faster=row.slow() and effective>=4 and not row.paused,
+                    style=row.preference() if effective>=4 and not row.paused else ""))
+        return dict(level=level,effective=effective,series=series)
+
+    async def hear(self,key,person,raw,check,*,eligible=True):
+        """Route only after the voice proof. A failed submitted clip is never replayed."""
+        p=key[0]
+        if not person or not eligible:
+            return await self.hub.worker("stt",raw)
+        effective=self.levels(p,person)[1]
+        if not effective:
+            return await self.hub.worker("stt",raw)
+        row=self.record(key)
+        selected=row.winner if effective>=3 and not row.paused else ""
+        version=self.version
+        start=time.monotonic()
+        try:
+            result=await self.hub.worker("stt-"+selected if selected else "stt",raw)
+        except (ValueError,OSError,TimeoutError,aiohttp.ClientError):
+            if selected:
+                row.paused="Sprachdienst ausgefallen"
+            raise
+        check()
+        self.expire()
+        if (version!=self.version or self.records.get(key) is not row or
+                effective!=self.levels(p,person)[1]):
+            raise ValueError()
+        row.observe(result,round((time.monotonic()-start)*1000),selected)
+        return result
+
+    def learned(self,ctx):
+        from . import preferences
+        if (not getattr(ctx,"person",None) or not preferences.allowed(ctx)
+                or self.levels(ctx.project,ctx.person)[1]<4
+                or self.hub.front.desk.policy.limit(ctx.project,"memory",ctx.cap)<4):
+            return
+        self.expire()
+        row=self.records.get((ctx.project,ctx.ident,ctx.channel,getattr(ctx,"mic","") or ""))
+        return row if row and not row.paused else None
+
+    def feedback(self,ctx,kind,elapsed=None):
+        row=self.learned(ctx)
+        if row is None:
+            return
+        now=time.monotonic()
+        if kind and row.last_reply and now-row.last_reply<=90:
+            row.feedback(kind)
+        if elapsed is not None:
+            row.latency.append(round(elapsed*1000))
+        row.last_reply=now
+
+    def start_room(self,sid,p,data):
+        """A temporary, visibly armed test mode on one already authorized station."""
+        h=self.hub
+        person=next((v for v in h.vault.profiles(p) if v.ident==data["id"]),None)
+        source=data["source"]
+        if (not person or data.get("consent") is not True or not self.levels(p,person)[1]
+                or h.front.desk.policy.limit(p,"speakers",person.level)<3 or sid!=h.owner
+                or p!=h.project or h.state(sid)!="verified" or source=="browser" or source not in h.sources
+                or source in person.face_devices or h.busy or h.inflight or h.selection.batch
+                or h.enrollment or self.room):
+            raise ValueError()
+        stores=(h.dialog.history,h.dialog.bookings,h.dialog.targets,h.dialog.references)
+        channels={key[2] for store in stores for key in store}
+        for channel in channels | set(h.dialog.windows) | {source}:
+            if channel==source or channel.startswith(source+"/"):
+                h.dialog.disconnect(channel)
+        self.room=dict(p=p,sid=sid,id=person.ident,source=source,serial=h.serial,rows=[],
+                       expires=time.monotonic()+600,channel=None)
+        return self.room_status(sid,p)
+
+    def room_status(self,sid,p):
+        self.expire()
+        r=self.room
+        if not r or r["sid"]!=sid or r["p"]!=p:
+            return {}
+        count=len(r["rows"])
+        return dict(source=r["source"],count=count,total=len(experiment.ROOM),
+                    phrase=experiment.ROOM[count] if count<len(experiment.ROOM) else "")
+
+    async def room_sample(self,r,channel,person,raw,check):
+        h=self.hub
+        epoch=h.sound.epoch
+        def valid():
+            check()
+            if (self.room is not r or r["expires"]<=time.monotonic() or h.serial!=r["serial"]
+                    or h.local(r["sid"])!=r["p"] or r["sid"]!=h.owner or epoch!=h.sound.epoch
+                    or not person or person.ident!=r["id"] or not self.levels(r["p"],person)[1]
+                    or r["channel"] not in (None,channel)):
+                raise ValueError()
+        valid()
+        r["channel"]=channel
+        index=len(r["rows"])
+        if index>=len(experiment.ROOM):
+            return
+        result=await h.worker("stt-trial",bytes([len(experiment.BROWSER)+index])+raw)
+        valid()
+        r["rows"].append(experiment.validate(result))
+        if len(r["rows"])==len(experiment.ROOM):
+            self.finish((r["p"],r["id"],channel,""),r["rows"],room=True)

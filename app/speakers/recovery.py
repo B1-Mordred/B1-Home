@@ -166,7 +166,8 @@ def local_document(ctx, text):
 
 
 def eligible(ctx, text):
-    if (ctx.short or ctx.overlap or dialog.CORRECT.match(text) or dialog.SHIFT.match(text)
+    if (ctx.short or ctx.overlap or normal(text) in dialog.REFINE
+            or dialog.CORRECT.match(text) or dialog.SHIFT.match(text)
             or not public_lookup.voice_auto(ctx) or capabilities.reason(ctx, True)):
         return ""
     return public_question(text, ctx.project)

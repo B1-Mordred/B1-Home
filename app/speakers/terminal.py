@@ -166,7 +166,7 @@ async def answer(world, hub, r, person, text, check, before, *, workspace, booki
         return reply, report, ctx
     # Optional local classification may choose only a pre-authorized workspace read.
     read = dialog.query(phrase.removeprefix("bitte "), "")
-    if not read and workspace and not booking and semantic.enabled(ctx,proposal=True):
+    if not read and workspace and not booking and phrase not in dialog.REFINE and semantic.enabled(ctx,proposal=True):
         reads=semantic.candidates(ctx,text)
         options=[key for key in reads if key in dialog.READ and capabilities.permitted(ctx,key)]
         if options:
@@ -215,6 +215,8 @@ async def answer(world, hub, r, person, text, check, before, *, workspace, booki
         if ctx.report:
             store.room_reports[key] = (time.monotonic() + dialog.WINDOW, ctx.ident, ctx.serial, ctx.report)
         return reply, ctx.report, ctx
+    if hasattr(hub,"optimizer"):
+        hub.optimizer.feedback(ctx,getattr(ctx,"feedback_kind",""))
     store.finish(ctx, text, reply)
     hub.prepare_delivery(ctx, text, reply)
     return reply, None, ctx

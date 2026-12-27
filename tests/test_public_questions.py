@@ -93,6 +93,7 @@ class VoiceQuestions(base.Rig, unittest.IsolatedAsyncioTestCase):
         self.front.cache = (float("inf"), dict(quality=True))
         self.up.message = {"content": "Ich kenne die Antwort nicht."}
         with patch.object(self.front.governor, "view", return_value={"analysis": 48000, "gpu": {}}), \
+                patch.object(self.model.manager, "sample", return_value={"free":16000, "cpu":5, "gpu":{}}), \
                 patch("app.webreports.report", AsyncMock(return_value={"sources": []})) as reader:
             await self.talk("Erkläre ausführlich Spiegelteleskope.")
             self.assertEqual(self.up.requests[-1][0], "strata")

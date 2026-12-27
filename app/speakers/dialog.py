@@ -21,6 +21,20 @@ RESUME = {"gespräch hier fortsetzen", "gespräch fortsetzen", "setze das gespr�
 REPEAT = {"wiederhole das", "noch einmal", "nochmal", "wiederholen", "bitte wiederholen"}
 BRIEF = {"warum", "wieso", "weshalb", "genauer", "kürzer", "kurz bitte", "ein beispiel",
          "wie genau", "etwas ausführlicher", "und dann", "auf deutsch", "langsamer", "schneller"}
+REFINE = {
+    "kürzer":"shorter","kurz bitte":"shorter","etwas kürzer":"shorter",
+    "in einem satz":"shorter","noch kürzer bitte":"shorter","fasse das kurz zusammen":"shorter",
+    "ein beispiel":"example","ein beispiel bitte":"example","ein konkretes beispiel":"example",
+    "hast du ein beispiel":"example","zum beispiel":"example",
+    "einfacher":"simpler","noch einfacher":"simpler","erklär das einfacher":"simpler",
+    "mit einfachen worten":"simpler","was heißt das genau":"simpler",
+}
+GUIDANCE = {
+    "shorter":"Gib die Kernaussage in einem Satz wieder. Erhalte notwendige Warnungen.",
+    "example":"Erkläre den letzten Punkt mit einem kurzen konkreten Beispiel.",
+    "simpler":"Erkläre den Kern in einfachen Worten ohne Fachsprache.",
+}
+BRIEF.update(REFINE)
 STOP = {"stopp", "stop", "pause", "genug", "danke das reicht", "lass gut sein"}
 SHIFT = re.compile(r"^(?:anderes thema|neues thema|themenwechsel)\b[\s,:.!-]*", re.I)
 CORRECT = re.compile(r"^(?:korrektur|(?:nein[,\s]+)?ich meinte|ich meine eigentlich)\b[\s,:.!-]*", re.I)

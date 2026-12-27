@@ -58,17 +58,33 @@ class Calibration:
             return 1.
         return .65 if median(r[2] for r in rows)<10 or median(r[3] for r in rows)>.15 else 1.
 
+    def thresholds(self,channel):
+        """Calibrate only onset and interruption, never the identity or spoof gates."""
+        self.expire(time.monotonic())
+        rows=self.rows.get(channel,())
+        if len(rows)<3:
+            return 420,520
+        floor=median(r[1] for r in rows)
+        separation=median(r[2] for r in rows)
+        # Quiet sources need less onset energy to start recording the next syllable.
+        onset=320 if floor<90 and separation>=12 else 420
+        return min(900,max(onset,round(floor*2.2))),min(1400,max(520,round(floor*2.8)))
+
     def report(self):
         self.expire(time.monotonic())
         summaries = []
-        for channel, rows in self.rows.items():
+        for key, rows in list(self.rows.items()):
+            channel=key
+            onset,cut=self.thresholds(key)
+            if not rows:
+                continue
             if isinstance(channel,tuple):
                 channel=channel[0]
             kind = {"browser":"Browser", "device":"USB", "term":"Raumterminal"}.get(channel.split("/")[0],"Kamera")
             floor, snr, clip = (median(x[i] for x in rows) for i in range(1,4))
             advice = ("Kalibrierung läuft" if len(rows) < 3 else "Pegel reduzieren" if clip > .15
                       else "Abstand verringern oder Störgeräusche reduzieren" if snr < 10 else "Pegel geeignet")
-            summaries.append(dict(kind=kind, samples=len(rows), floor=round(floor), snr=round(snr), advice=advice))
+            summaries.append(dict(kind=kind, samples=len(rows), floor=round(floor), snr=round(snr), onset=onset, cut=cut, advice=advice))
         return summaries
 
 
@@ -105,12 +121,12 @@ class Selection:
                 future.set_result(key == best)
         self.batch = {}
 
-    async def enter(self, channel, raw, *, priority=False):
+    async def enter(self, channel, raw, *, priority=False, exclusive=False):
         if channel in self.batch or len(self.batch) >= 9:
             return False
         loop = asyncio.get_running_loop()
         if not self.batch:
-            loop.call_later(self.delay, self.choose, self.batch)
+            loop.call_later(0 if exclusive else self.delay, self.choose, self.batch)
         future = loop.create_future()
         score = self.calibration.observe(channel, raw)
         # Prefer an ongoing conversation only when signal quality is comparable.
@@ -151,6 +167,7 @@ class Playback:
         self.hits = 0
         self.lead = None
         self.cancelled = False
+        self.threshold = 520
 
     def interrupt(self, raw):
         now = time.monotonic()
@@ -167,7 +184,13 @@ class Playback:
             clean = subtract(mic, ref)
             residual = float(np.std(clean))
             # Three residual blocks. Retention requires a short-lived, verified dialogue.
-            if residual > 520 and residual > 0.38 * np.std(mic):
+            # Reject a single steady tone (fans, feedback, playback beeps).
+            audible=residual>self.threshold and residual>.38*np.std(mic)
+            if audible:
+                spectrum=np.abs(np.fft.rfft((clean-clean.mean())*np.hanning(len(clean))))**2
+                peak=int(spectrum.argmax())
+                audible=spectrum[max(0,peak-1):peak+2].sum()<.92*spectrum.sum()
+            if audible:
                 if self.lead is not None:
                     self.lead.append(np.clip(clean,-32767,32767).astype("<i2").tobytes())
                 self.hits += 1
@@ -180,6 +203,6 @@ class Playback:
         return False
 
 
-def speaking(raw):
+def speaking(raw, threshold=420):
     frames = np.frombuffer(raw, "<i2").reshape(-1, 320).astype(np.float32)
-    return np.count_nonzero(np.std(frames, axis=1) > 420) >= 2
+    return np.count_nonzero(np.std(frames, axis=1) > threshold) >= 2

@@ -330,6 +330,8 @@ class Displays:
 
         check()
         selection = getattr(hub,"selection",None)
+        optimizer=getattr(hub,"optimizer",None)
+        practice=optimizer.room if optimizer else None
         channel = source + "/" + r.get("identity","")
         if not r["talk"] or not isinstance(clip, str) or len(clip) > 430000:
             raise ValueError()
@@ -381,13 +383,25 @@ class Displays:
                 or not hub.vault.fresh(person.ident, raw)
             ):
                 raise ValueError()
+            if practice and practice["source"]==source:
+                if shared:
+                    raise ValueError()
+                await optimizer.room_sample(practice,channel,person,raw,check)
+                outcome="pause"
+                return dict(text="Sprachprobe abgeschlossen.")
             if hasattr(hub,"personal_levels"):
                 hub.personal_levels.observe((channel,person.ident,""),raw)
             dialogue = getattr(hub, "dialog", None)
             booking = dialogue.bookings.pop((p, person.ident, source + "/" + r["identity"]), None) if dialogue else None
             target = dialogue.targets.pop((p, person.ident, channel), None) if dialogue else None
             outcome = "transcript"
-            transcript = await hub.worker("stt", raw)
+            transcript = (await optimizer.hear((p,person.ident,channel,""),person,raw,check,eligible=not shared)
+                          if optimizer else await hub.worker("stt",raw))
+            if transcript.get("conflict"):
+                check()
+                if before!=hub.sound.epoch or not voice_access(person,view is not None):
+                    raise ValueError()
+                return dict(text=REPEAT)
             if not transcript["text"].strip() and not transcript.get("uncertain") and not booking and not target:
                 from ..speakers.transcript import recover
                 check()

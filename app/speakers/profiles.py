@@ -46,6 +46,8 @@ CREATE TABLE IF NOT EXISTS voice_browser(
  slot INTEGER PRIMARY KEY CHECK(slot=1),project TEXT NOT NULL,epoch INTEGER NOT NULL,model TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS voice_preferences(
  id TEXT,source TEXT,kind TEXT,value TEXT,PRIMARY KEY(id,source,kind));
+CREATE TABLE IF NOT EXISTS voice_optimization(
+ id TEXT PRIMARY KEY,level INTEGER NOT NULL CHECK(level BETWEEN 0 AND 4));
 CREATE TABLE IF NOT EXISTS station(slot INTEGER PRIMARY KEY,grant_json TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS face_reference(id TEXT PRIMARY KEY,model TEXT NOT NULL,reference BLOB NOT NULL);
 """
@@ -260,6 +262,11 @@ class Vault:
                 self.db.execute("DELETE FROM face_reference WHERE id=?", (ident,))
             self.db.execute("DELETE FROM station")
             if changed:
+                if fields is None:
+                    self.db.execute("DELETE FROM voice_optimization WHERE id=?", (ident,))
+                else:
+                    # Preserve a deliberate opt-out across policy changes.
+                    self.db.execute("UPDATE voice_optimization SET level=2 WHERE id=? AND level>2", (ident,))
                 inputs.forget_browser(self.db, p)
         return changed
 
@@ -279,6 +286,7 @@ class Vault:
         if self.db.execute("SELECT 1 FROM profiles").fetchone():
             raise ValueError()
         with self.db:
+            self.db.execute("DELETE FROM voice_optimization")
             self.db.execute("DELETE FROM protection")
             self.db.execute("DELETE FROM replay")
             inputs.forget_browser(self.db)

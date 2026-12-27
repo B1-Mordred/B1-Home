@@ -170,7 +170,9 @@ class Dialogue(base.Rig, unittest.IsolatedAsyncioTestCase):
     async def test_empty_and_rejected_model_messages_do_not_reach_memory(self):
         await self.enable(["context","deep"])
         self.front.cache = (float("inf"), dict(quality=True))
-        with patch.object(self.front.governor,"view",return_value={"analysis":48000, "gpu":{}}):
+        # Fix both independent load samples, including the actual router's admission gate.
+        with patch.object(self.front.governor,"view",return_value={"analysis":48000, "gpu":{}}), \
+             patch.object(self.model.manager,"sample",return_value={"free":16000,"cpu":5,"gpu":{}}):
             for i, message in enumerate((
                 {"content":"Interner Entwurf.</think>"}, {"content":"Passwort geheim"},
                 {"content":"OK", "tool_calls":[{"type":"function"}]},
@@ -286,7 +288,8 @@ class Dialogue(base.Rig, unittest.IsolatedAsyncioTestCase):
         await self.enable(["context","deep"])
         self.front.cache = (float("inf"),dict(quality=True))
         self.up.message = {"content":"Entwurf.</think>Gut."}
-        with patch.object(self.front.governor,"view",return_value={"analysis":48000, "gpu":{}}):
+        with patch.object(self.front.governor,"view",return_value={"analysis":48000, "gpu":{}}), \
+             patch.object(self.model.manager,"sample",return_value={"free":16000,"cpu":5,"gpu":{}}):
             await self.talk("Erzähl mir etwas über Orion")
             self.assertEqual(self.up.requests[-1][0],"fast")
             ui = {}

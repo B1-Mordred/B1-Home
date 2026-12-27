@@ -79,6 +79,16 @@ def follow_signal(waveform):
     spectrum = np.fft.rfft(attenuate(centered))
     hz = np.fft.rfftfreq(len(centered), 1 / 16000)
     spectrum *= np.clip((hz-35)/50, 0.1, 1)
+    # A narrow, dominant mains line can swamp the few voiced frames in a short
+    # USB clip. Suppress only the excess above its neighbours, never add frames.
+    if len(centered)>=FOLLOW_FRAMES*320:
+        for frequency in (50,60,100,120):
+            line=np.abs(hz-frequency)<=max(2,8000/len(centered))
+            near=(np.abs(hz-frequency)>5)&(np.abs(hz-frequency)<18)
+            floor=float(np.median(np.abs(spectrum[near])))
+            peak=float(np.max(np.abs(spectrum[line]),initial=0))
+            if peak>max(8*floor,.001*len(centered)):
+                spectrum[line]*=max(.12,4*floor/peak)
     audio = np.fft.irfft(spectrum, n=len(centered))
     rms = float(np.sqrt(np.mean(audio**2)))
     if not np.isfinite(rms) or rms < .005:

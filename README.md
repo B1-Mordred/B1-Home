@@ -1,5 +1,7 @@
 # B1-Home · JARVIS
 
+**[JARVIS 13.5 · Sprachoptimierung](docs/JARVIS-13.5.md)** vergleicht unter **Stimmen → Stimmprofil → Sprachoptimierung** zwölf freiwillige Proben am selben Mikrofon. Standardmäßig erhältst du eine Empfehlung. Ab Stufe 3 kann JARVIS einen geprüften lokalen Erkenner automatisch wählen und bei Qualitätsproblemen zurückschalten.
+
 **[JARVIS 13.0 · Hausautomation](docs/JARVIS-13.0.md)** verbindet lokale Sensoren und WLED-Leuchten. Unter **Arbeit → Geräte → Hausautomation** findest du den Raumplan, Gruppenszenen, Regelvorschau und Diagnose. „Hey Jarvis, aktiviere die Gruppenszene Kino“ startet die hinterlegte Szene. Dauerbetrieb und automatische Dimmregeln haben eigene Freigaben.
 
 **[JARVIS 12.5 · Lokale Sensoradapter](docs/JARVIS-12.5.md)** entwickelt und simuliert standardmäßig Leseadapter für passende, per mDNS gemeldete HTTP-Sensoren. Unter **Arbeit → Geräte → Sensoradapter** kannst du eine lokale Beschreibung ergänzen, geprüfte Versionen vergleichen und echte Messungen einzeln freigeben. Mit persönlichem Sprachrecht beantwortet JARVIS „Welche Sensorwerte gibt es?“.

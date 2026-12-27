@@ -7,7 +7,7 @@ from dataclasses import dataclass
 
 import aiohttp
 
-from .. import connections, dialogue, pixels, model_control, model_trials
+from .. import character, connections, dialogue, pixels, model_control, model_trials
 from ..cameras import speech
 from ..initiative import WHY
 from ..inventory import commands as stock
@@ -221,6 +221,18 @@ async def conversation(front, text, history=(), style="", *, ctx=None, question=
         prompt = front.character.introduction()
     prompt += " " + dialogue.DIRECT_REPLY
     prompt += " " + model_trials.task_prompt(selected.task if selected else "voice")
+    if ctx and getattr(ctx,"person",None) and hasattr(ctx.hub,"optimizer"):
+        refinement=dialog.REFINE.get(normal(question or text),"") if history else ""
+        ctx.feedback_kind="correct" if ctx.edit=="correct" else refinement
+        observed=ctx.hub.optimizer.learned(ctx)
+        if refinement:
+            prompt+=" "+dialog.GUIDANCE[refinement]
+        elif observed and not long_answer and not character.SERIOUS.search(text):
+            habit=observed.preference()
+            if habit and not preferences.values(ctx):
+                prompt+=" "+dialog.GUIDANCE[habit]
+            if observed.slow() and not habit and not preferences.values(ctx):
+                prompt+=" Antworte zuerst mit dem Ergebnis in einem kurzen Satz. Bewahre wichtige Einschränkungen."
     if style:
         prompt += " " + style
     if hasattr(front, "character") and not front.remote:
@@ -516,9 +528,10 @@ async def dispatch(hub, ctx, text):
     if steps:=routing.plan(text):
         return routing.speak_plan(ctx,steps)
     intent = parse(text, ctx.previous)
-    if reply:=await situational_reply(ctx,text,shared):
+    refine=intent.name=="dialog" and normal(text) in dialog.REFINE and ctx.previous in ("","dialog")
+    if not refine and (reply:=await situational_reply(ctx,text,shared)):
         return reply
-    if not short and not ctx.overlap:
+    if not short and not ctx.overlap and not refine:
         intent = routing.follow(text,ctx.reference) or intent
         if intent.name=="dialog" and not ctx.previous and not getattr(ctx,"booking",None) and "semantic" in ctx.rights and capabilities.level(ctx,"plan","practice")>=3:
             intent=routing.learned(hub.front.desk,ctx.project,text) or intent
@@ -555,14 +568,14 @@ async def dispatch(hub, ctx, text):
         ctx.check()
         return "Guten Morgen."
     auto = False
-    if (intent.name == "dialog" and not short and not ctx.overlap
+    if (intent.name == "dialog" and not short and not ctx.overlap and not refine
             and public_lookup.voice_auto(ctx) and (term := recovery.fresh(text, ctx.project))):
         intent = Intent("web", 3, "research", term)
         auto = True
     elif (intent.name == "dialog" and not short and ctx.previous == "web" and ctx.report
           and not dialog.SHIFT.match(text) and (ref := websearch.follow_up(text, ctx.report))):
         intent = Intent("web", 3, "research", "", ref)
-    if intent.name == "dialog" and not short and not ctx.overlap:
+    if intent.name == "dialog" and not short and not ctx.overlap and not refine:
         if fact := recovery.project_fact(ctx,text):
             if shared:
                 raise ValueError()
@@ -747,6 +760,8 @@ async def execute(hub,ctx,intent,auto=False,text="",shared=False):
             style += " " + semantic.STYLE[meaning]
         if short and not history:
             raise UnclearFollowUp()
+        if not history and normal(original) in dialog.REFINE:
+            return "Welchen Punkt soll ich noch einmal erklären?"
         if history and ctx.previous == "dialog" and normal(text) in dialog.REPEAT | {"langsamer", "schneller"}:
             ctx.edit = "repeat"
             return history[-1]["content"]

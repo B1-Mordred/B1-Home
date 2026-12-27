@@ -66,9 +66,14 @@ window.voiceUI=(()=>{
     $("voiceEditTitle").textContent="Stimme einrichten";
     fields();
   }
-  function reset(){
-    first.length=audible.length=finished.length=0;
-    markers.clear();
+  function reset(keepInput=false){
+    if(keepInput!==true){
+      first.length=audible.length=finished.length=0;
+      markers.clear();
+    }
+    clearTimeout(stationPoll);
+    if(!$("speechStation").hidden)call("speechEnd").catch(()=>{});
+    $("speechStation").hidden=true;$("speechStationPhrase").textContent=$("speechStationTitle").textContent="";
     revision++;
     discard();
     if(panel.open)panel.close();
@@ -169,7 +174,7 @@ window.voiceUI=(()=>{
     $("voiceHints").textContent=q.hints.join(" ");
     const stages=$("voiceTimings");stages.replaceChildren();
     for(const [index,c] of (q.calibration||[]).entries()){
-      stages.append(element("p",c.kind+" "+(index+1)+" · "+c.samples+" Messungen · geschätzter Signalabstand "+c.snr+" dB · "+c.advice));
+      stages.append(element("p",c.kind+" "+(index+1)+" · "+c.samples+" Messungen · geschätzter Signalabstand "+c.snr+" dB · "+c.advice+(c.onset?" · Aufnahme ab "+c.onset+" / Unterbrechung ab "+c.cut+" PCM":"")));
     }
     for(const c of q.personal||[])stages.append(element("p","Profilmessung · "+c.kind+" · "+c.samples+" · "+c.advice));
     for(const s of q.samples||[])stages.append(element("p",(s.short?"Kurzantworten":"Ganze Sätze")+" · Ziel ≥ "+s.target+" % · "+
@@ -198,7 +203,94 @@ window.voiceUI=(()=>{
       (pack.failed.length?" Bitte prüfen · "+pack.failed.join(", "):""):"";
     $("voiceTests").textContent=[q.web,q.selfTest,checks].filter(Boolean).join(" ");
   }
-  bind("voiceMeasure",async mark=>{const state=await call("list");if(valid(mark))quality(state.quality);});
+  bind("voiceMeasure",load);
+  let stationPoll;
+  function roomTrial(trial,mark){
+    clearTimeout(stationPoll);
+    $("speechStation").hidden=!trial?.source;
+    if(!trial?.source)return;
+    $("speechStationTitle").textContent=(available[trial.source]||trial.source)+" · "+trial.count+" von "+trial.total+" Proben";
+    $("speechStationPhrase").textContent=trial.phrase||"Messung abgeschlossen. Testmodus beenden, um die Ergebnisse zu sehen.";
+    stationPoll=setTimeout(async()=>{
+      if(!valid(mark))return;
+      try{
+        const next=await call("speechProgress");
+        if(valid(mark))roomTrial(next,mark);
+      }catch(e){if(valid(mark))notice("Teststatus nicht verfügbar. Bitte aktualisieren.");}
+    },2500);
+  }
+  bind("speechStationEnd",async mark=>{await call("speechEnd");await load(mark);});
+  function lab(person,state){
+    const t=person.tuning,box=element("details",undefined,"speechLab");
+    const names={whisper:"Whisper",nano:"Cohere Nano","2b":"Cohere 2B",standard:"Basisbetrieb"};
+    const style={shorter:"kurz antworten",example:"Beispiel geben",simpler:"einfach erklären"};
+    box.append(element("summary","Sprachoptimierung · wirksam bis Stufe "+t.effective));
+    box.append(element("p","Vergleiche zwölf selbst gesprochene Proben. Jeder verfügbare Erkenner erhält dasselbe Signal. Es werden keine Befehle ausgeführt. Nur die gewählte Stufe bleibt dauerhaft gespeichert."));
+    const level=element("select");
+    level.setAttribute("aria-label","Sprachoptimierung für "+person.name);
+    ["0 · Aus","1 · Nur messen","2 · Empfehlen","3 · Erkenner automatisch wählen","4 · Aus Korrekturen lernen"].forEach((label,i)=>{
+      const option=new Option(label,String(i));option.disabled=i>Math.min(person.level,state.cap);
+      level.add(option);
+    });
+    level.value=String(t.level);
+    const label=element("label","Persönliche Obergrenze");label.append(level);box.append(label,
+      element("small","Lernen benötigt zusätzlich das Recht für Antwortvorlieben und Gedächtnis auf Stufe 4. Messwerte verfallen nach 24 Stunden oder beim Webdienst-Neustart."));
+    const editRow=element("div",undefined,"row");
+    editRow.append(actionButton("Stufe speichern",()=>run(async mark=>{
+      const n=Number(level.value);
+      if(!window.confirm(n?"Sprachoptimierung bis Stufe "+n+" für dieses Profil zulassen? Die bestehenden Rechte bleiben wirksam.":"Optimierung stoppen und die Messwerte dieses Profils löschen?"))return;
+      await authenticated("speechLevel",{id:person.id,level:n,consent:true});
+      await load(mark);if(valid(mark))notice("Sprachoptimierung gespeichert.");
+    })),actionButton("Messwerte löschen",()=>run(async mark=>{
+      if(!window.confirm("Vergleiche und Lernwerte dieses Profils löschen? Aktive Erkennerwahl fällt auf den Basisbetrieb zurück."))return;
+      await authenticated("speechReset",{id:person.id});await load(mark);
+    })));
+    box.append(editRow);
+    if(t.effective){
+      const input=element("select");
+      input.setAttribute("aria-label","Testeingang für "+person.name);
+      input.add(new Option("Browser · ausgewähltes Hauptmikrofon","browser"));
+      if(state.cap>=3&&person.level>=3)for(const source of state.speechInputs||[])
+        if(!person.faceDevices.includes(source))input.add(new Option(available[source]||source,source));
+      box.append(input,actionButton("Erkenner vergleichen",()=>run(async mark=>{
+        const source=input.value;
+        if(source!=="browser"){
+          if(!window.confirm("Am gewählten Eingang für bis zu zehn Minuten nur Testproben erfassen? Stelle sicher, dass alle Anwesenden einverstanden sind. Andere Eingänge bleiben aktiv."))return;
+          const trial=await authenticated("speechRoom",{id:person.id,source,consent:true});
+          if(!valid(mark)){call("speechEnd").catch(()=>{});return;}
+          roomTrial(trial,mark);$("speechStation").scrollIntoView({block:"nearest"});return;
+        }
+        if(!window.confirm("Zwölf freiwillige Sprachproben lokal vergleichen? Stationen vorher beenden. Nach dem Test die Stimmprüfung wieder aktivieren."))return;
+        stopInputs();
+        const test=await authenticated("speechCompare",{id:person.id,consent:true});
+        if(valid(mark)){show(test);await refresh();}else call("cancel").catch(()=>{});
+      })));
+      box.append(element("small","Stopp, Verneinung und Zahlen müssen stimmen. Für Nano und 2B sind die lokalen Modelle und der konfigurierte Sprachdienst erforderlich."));
+    }
+    if(!t.series.length)box.append(element("p","Keine Messwerte für dieses Profil."));
+    for(const [index,r] of t.series.entries()){
+      box.append(element("strong",r.input+" "+(index+1)));
+      const winner=r.pause?"Basisbetrieb · "+r.pause:
+        r.selected?"Automatisch · "+names[r.selected]:r.recommended?"Empfehlung · "+names[r.recommended]:
+        t.effective<2?"Nur Messung":"Keine automatische Auswahl verfügbar";
+      box.append(element("p",winner));
+      const grid=element("div",undefined,"score");
+      for(const [id,m] of Object.entries(r.models)){
+        const card=element("section",undefined,m.qualified?"pass":"");
+        card.append(element("strong",names[id]),element("span",m.passed+" / 12 richtig"),
+          element("small",m.count+" gemessen · "+m.missed+" kritische Fälle falsch oder offen"),
+          element("small","Median "+m.median+" ms · p95 "+m.p95+" ms"));
+        if(m.short!==null)card.append(element("small",m.short+" / 6 Kurzantworten"));
+        grid.append(card);
+      }
+      box.append(grid,element("small",[
+        r.total?r.total+" Anfragen · "+r.unclear+" unklar · Median "+r.ms+" ms":"",
+        r.last?"Zuletzt "+names[r.last]:"",r.corrections?r.corrections+" Korrekturhinweise":"",
+        r.style?"Anpassung · "+style[r.style]:"",r.faster?"Kurze Antwort bei hoher Wartezeit":""
+      ].filter(Boolean).join(" · ")));
+    }
+    return box;
+  }
   async function load(mark){
     const state=await call("list");
     if(!valid(mark))return;
@@ -211,6 +303,7 @@ window.voiceUI=(()=>{
     $("voiceArm").dataset.background=state.background?"yes":"no";
     $("voiceLegacy").hidden=state.mode!=="locked"||state.profiles.length>0;
     available=state.sources;
+    roomTrial(state.speechRoom,mark);
     $("voiceInputs").replaceChildren();
     for(const [key,title] of Object.entries(available))
       choice($("voiceInputs"),"input",key,title,state.channels.includes(key));
@@ -287,6 +380,7 @@ window.voiceUI=(()=>{
           setTimeout(()=>{if(valid(id)&&$("voiceNotice").textContent===r.text)notice("");},30000);
         })));
       }
+      if(person.tuning&&person.level>=2&&person.rights.includes("context"))box.append(lab(person,state));
       if(person.level>=2&&person.rights.includes("context"))row.append(actionButton("Sprachtest",()=>run(async id=>{
         if(!window.confirm("Acht Proben lokal prüfen? Das pausiert die aktive Stimmprüfung. Keine Befehle, keine Änderung des Profils. Zum Fortsetzen danach neu aktivieren."))return;
         stopInputs();
@@ -302,7 +396,7 @@ window.voiceUI=(()=>{
   }
   const open=()=>{panel.showModal();run(load);};
   $("voiceOpen").onclick=$("roomProfiles").onclick=open;
-  $("voiceClose").onclick=()=>panel.close();panel.onclose=reset;
+  $("voiceClose").onclick=()=>panel.close();panel.onclose=()=>reset(true);
   $("voiceStop").onclick=async()=>{
     revision++;stopInputs();stop();discard();$("voiceCode").value="";
     try{await call("stop");await load(revision);await refresh();notice("Sprachfreigaben entzogen und Kameras beendet.");}
@@ -360,8 +454,9 @@ window.voiceUI=(()=>{
     challenge=e;editor.hidden=true;$("voiceTraining").hidden=false;$("voicePeople").hidden=true;
     if(e.test){
       $("voiceSave").hidden=true;$("voiceRecord").hidden=!e.phrase;
-      $("voiceStep").textContent=e.phrase?"Sprachtest · "+(e.count+1)+" von "+e.total:"Sprachtest abgeschlossen";
-      $("voicePhrase").textContent=e.phrase||e.passed+" von "+e.total+" erkannt. Zum Fortsetzen Stimmprüfung aktivieren.";
+      $("voiceStep").textContent=e.phrase?(e.compare?"Erkennervergleich · ":"Sprachtest · ")+(e.count+1)+" von "+e.total:"Sprachtest abgeschlossen";
+      if(e.compare)$("voiceTraining").scrollIntoView({block:"nearest"});
+      $("voicePhrase").textContent=e.phrase||(e.compare?"Auswertung unter Sprachoptimierung. Stimmprüfung wieder aktivieren.":e.passed+" von "+e.total+" erkannt. Zum Fortsetzen Stimmprüfung aktivieren.");
       return;
     }
     $("voiceSave").hidden=e.count!==3;$("voiceRecord").hidden=e.count===3;
@@ -380,12 +475,18 @@ window.voiceUI=(()=>{
     notice("Verschlüsselt gespeichert. Mit dem Anmeldecode aktivieren.");
   });
   async function finish(mark){
-    const sample=combine(capture.frames),previous=challenge;
+    const sample=combine(capture.frames),previous=challenge,stamp=capture.stamp;
     release();notice("Prüfe Sprachprobe lokal …");
-    const result=await binary("speaker-sample",sample,{"X-B1-Challenge":previous.token});
+    const result=await binary("speaker-sample",sample,{"X-B1-Challenge":previous.token,
+      ...(previous.compare?{"X-B1-Input":stamp}:{})});
     if(valid(mark)&&challenge===previous){
       show(result);notice(result.reason||"");
-      if(result.test&&!result.phrase){const state=await call("list");if(valid(mark))quality(state.quality);}
+      if(result.test&&!result.phrase){
+        if(result.compare){
+          challenge=null;discard();await load(mark);
+          if(valid(mark))notice("Vergleich abgeschlossen. Ergebnisse im Stimmprofil unter Sprachoptimierung. Stimmprüfung erneut aktivieren.");
+        }else{const state=await call("list");if(valid(mark))quality(state.quality);}
+      }
     }
   }
   bind("voiceRecord",async mark=>{
@@ -397,6 +498,7 @@ window.voiceUI=(()=>{
       c.stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,channelCount:1,
         ...(source?{deviceId:{exact:source}}:{})}});
       if(capture!==c||!valid(mark)){c.stream.getTracks().forEach(t=>t.stop());return;}
+      if(challenge?.compare)c.stamp=identify("0",c.stream);
       const node=new AudioWorkletNode(c.ctx,"b1-pcm");
       node.port.onmessage=e=>{if(capture===c&&c.frames.length<150)c.frames.push(e.data);};
       c.ctx.createMediaStreamSource(c.stream).connect(node).connect(c.ctx.destination);

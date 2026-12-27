@@ -21,6 +21,7 @@ from .cues import Cues
 from .model import FOLLOW_FRAMES, PUBLIC_FRAMES, ShortSpeech, unit
 from .sound import Sound
 from .quality import Quality
+from .optimizer import Optimizer
 from .transcript import REPEAT
 from .stations import STATION, Stations
 
@@ -106,6 +107,7 @@ class Speakers:
         self.prefix = None
         self.dialog = dialog.Dialogue()
         self.quality = Quality()
+        self.optimizer = Optimizer(self)
         self.practice = diagnostics.practice()
         self.practice_due = time.monotonic()+3600
         self.delivery = {}
@@ -166,6 +168,7 @@ class Speakers:
         self.selection.calibration.expire(now)
         self.personal_levels.expire(now)
         self.inbox.expire(now)
+        self.optimizer.expire()
         self.cue_times={k:v for k,v in self.cue_times.items() if now-v[0]<10}
         self.quality.last = {k:v for k,v in self.quality.last.items() if v[0]>now}
         self.sound.expire()
@@ -215,6 +218,7 @@ class Speakers:
             self.enrollment = None
         if not match(self.owner, self.project):
             return
+        self.optimizer.room=None
         self.stations.stop(keep=shutdown)
         self.delivery.clear()
         self.inputs.clear()
@@ -396,6 +400,8 @@ class Speakers:
             action = data["action"]
             if action == "stop":
                 self.vault.protect()
+                self.optimizer.records.clear()
+                self.optimizer.version+=1
                 self.lock()
                 self.front.rooms.revoke()
                 return web.json_response({"locked": True})
@@ -411,7 +417,8 @@ class Speakers:
             generation = self.serial
             rows = [
                 dict(id=v.ident, name=v.name, role=v.role, level=v.level, rights=v.rights,
-                     faceDevices=v.face_devices, review=v.review, access=capabilities.audit(self, p, v))
+                     faceDevices=v.face_devices, review=v.review, access=capabilities.audit(self, p, v),
+                     tuning=self.optimizer.report(p,v))
                 for v in self.vault.profiles(p)
             ]
             previews = []
@@ -446,6 +453,8 @@ class Speakers:
             mode, remembered, reason = self.browser_mode(sid)
             return dict(
                 profiles=rows,
+                speechRoom=self.optimizer.room_status(sid,p),
+                speechInputs=sorted(self.sources-{"browser"}) if sid==self.owner and p==self.project else [],
                 channels=inputs.load(self.vault.db, p),
                 permissions=profiles.RIGHTS,
                 requires=profiles.REQUIRES,
@@ -475,6 +484,12 @@ class Speakers:
                 background=bool(self.stations.config),
                 cap=self.front.desk.policy.limit(p, "speakers"),
             )
+        if action in ("speechProgress","speechEnd"):
+            progress=self.optimizer.room_status(sid,p)
+            if action=="speechEnd" and progress:
+                self.optimizer.room=None
+                return {}
+            return progress
         if action == "cancelTurn":
             return {"cancelled":self.cancel(sid, data["turn"])}
         if action == "cueStarted":
@@ -509,6 +524,13 @@ class Speakers:
                     self.jobs.discard(asyncio.current_task())
             return {}
         authority.credentials(self.front, data["code"])
+        if action in ("speechLevel","speechReset"):
+            if (action=="speechLevel" and data["level"]!=0
+                    and (self.busy or self.enrollment or self.optimizer.room)):
+                raise ValueError()
+            return self.optimizer.manage(p,action,data)
+        if action=="speechRoom":
+            return self.optimizer.start_room(sid,p,data)
         if action in ("inbox","collect"):
             return self.inbox.manage(sid,p,data["id"],action)
         if action == "stations":
@@ -524,11 +546,13 @@ class Speakers:
             self.lock()
         elif action == "remove":
             self.vault.change(p, data["id"])
+            self.optimizer.clear(p,data["id"])
             self.front.desk.board.standing.erase(p,data["id"])
             self.front.desk.initiative.drop_voice(p,data["id"])
             self.lock(keep_browser=True)
         elif action == "update":
             if self.vault.change(p, data["id"], profiles.details(data)):
+                self.optimizer.clear(p,data["id"])
                 self.front.desk.board.standing.stop(p,data["id"])
                 self.front.desk.initiative.drop_voice(p,data["id"])
             self.lock(keep_browser=True)
@@ -560,13 +584,19 @@ class Speakers:
                 self.owner, self.project = sid, p
                 self.sources = set(sources)
                 self.epoch = epoch
-        elif action == "benchmark":
+        elif action in ("benchmark","speechCompare"):
             self.front.desk.policy.require(p,"speakers",2)
             if (data.get("consent") is not True or self.stations.config or self.busy or
                     not any(v.ident==data["id"] and v.level>=2 and "context" in v.rights for v in self.vault.profiles(p))):
                 raise ValueError()
+            compare=action=="speechCompare"
+            if compare:
+                person=next(v for v in self.vault.profiles(p) if v.ident==data["id"])
+                if not self.optimizer.levels(p,person)[1]:
+                    raise ValueError()
             self.lock(keep_browser=True)
-            self.enrollment=dict(sid=sid,p=p,test=data["id"],expires=time.monotonic()+360,
+            self.enrollment=dict(sid=sid,p=p,test=data["id"],expires=time.monotonic()+(600 if compare else 360),
+                                 compare=compare,version=self.optimizer.version,measurements=[],
                                  epoch=self.front.desk.policy.view(p)["epoch"],rows=[],busy=False)
             return benchmark.prompt(self.enrollment)
         elif action == "begin":
@@ -641,7 +671,7 @@ class Speakers:
             if "test" in e:
                 if not FOLLOW_FRAMES*640<=len(raw)<=384000 or len(raw)%2 or self.sound.overlaps(raw):
                     raise ValueError()
-                result=await benchmark.sample(self,e,raw)
+                result=await benchmark.sample(self,e,raw,req.headers.get("X-B1-Input",""))
                 if self.enrollment is not e or e["expires"]<=time.monotonic() or self.local(sid)!=p or e["epoch"]!=self.front.desk.policy.view(p)["epoch"]:
                     raise ValueError()
                 if not result["phrase"]:
@@ -840,8 +870,13 @@ class Speakers:
             self.quality.record(ctx.project, ctx.channel, "short")
             self.quality.add(ctx.project, now, "short", follow=follow)
             raise ShortSpeech()
+        practice=self.optimizer.room
+        if practice and practice["source"]==ctx.source and (follow or len(raw)<32000):
+            return ""
         before = self.sound.epoch
-        if not await self.selection.enter(ctx.channel, raw, priority=bool(follow)):
+        # No arbitration delay for an exclusive, single-channel transport.
+        exclusive=self.sources=={ctx.source} and ctx.source!="browser"
+        if not await self.selection.enter(ctx.channel,raw,priority=bool(follow),exclusive=exclusive):
             return declined("Ein anderer Mikrofoneingang hat Vorrang.", "other")
         ctx.check()
         if not self.selection.available(ctx.channel, self.busy) or self.enrollment or self.sound.epoch != before:
@@ -917,6 +952,22 @@ class Speakers:
                 ctx.sample = unit(proof["vector"])
             if person and not person.level:
                 return ""
+            def personal_input():
+                if not stream:
+                    return True
+                single=getattr(getattr(stream,"scene",None),"single_person",None)
+                return bool(person and "scene" in person.rights and ctx.source not in person.face_devices
+                    and "presence" in getattr(stream,"flags",()) and single and single())
+            if practice and practice["source"]==ctx.source:
+                if follow or not personal_input() or not person or ctx.short or not self.vault.fresh(person.ident,raw):
+                    return ""
+                def check_sample():
+                    ctx.check()
+                    if not personal_input():
+                        raise ValueError()
+                await self.optimizer.room_sample(practice,ctx.channel,person,raw,check_sample)
+                outcome="pause"
+                return ""
             if person:
                 ctx.person = person
                 ctx.ident = person.ident
@@ -948,17 +999,19 @@ class Speakers:
             calibration=(ctx.channel,ctx.ident,mic)
             if person and not ctx.short and not ctx.overlap:
                 self.personal_levels.observe(calibration,raw)
-            result = await self.worker("stt", clip)
+            tuning_key=(ctx.project,ctx.ident,ctx.channel,mic)
+            result=await self.optimizer.hear(tuning_key,person,clip,ctx.check,
+                eligible=not ctx.overlap and personal_input())
             recovered = False
             if (person and not ctx.short and not ctx.overlap and not ctx.booking and not ctx.target and not follow
-                    and not result["text"].strip() and not result.get("uncertain")):
+                    and not result["text"].strip() and not result.get("uncertain") and not result.get("conflict")):
                 from .transcript import recover
                 ctx.check()
                 if sound_epoch != self.sound.epoch or self.sound.muted():
                     return ""
                 result = await recover(self.worker, clip, self.personal_levels.gain(calibration))
                 recovered = True
-            if ctx.short and not result["text"].strip() and not result.get("uncertain"):
+            if ctx.short and not result["text"].strip() and not result.get("uncertain") and not result.get("conflict"):
                 ctx.check()
                 if sound_epoch != self.sound.epoch or self.sound.muted():
                     return ""
@@ -1075,6 +1128,8 @@ class Speakers:
                 if prompt:=question(ctx,self.front.desk.discovery,automatic=True):
                     display=display+" "+prompt
                     response=display
+            if ctx.intent.name=="dialog":
+                self.optimizer.feedback(ctx,getattr(ctx,"feedback_kind",""),time.monotonic()-started)
             self.dialog.finish(ctx, text, display)
             self.prepare_delivery(ctx, text, response)
             if ctx.intent.name not in ("dialog", "info", "clear", "web", "handoff", "pause", "capabilities", "preference"):
@@ -1248,7 +1303,7 @@ class Speakers:
         if self.sound.muted():
             return web.json_response({"awake": False, "cut": self.interrupt(ctx.channel, raw)})
         follow = self.dialog.token(ctx.channel)
-        if follow and acoustics.speaking(raw):
+        if follow and acoustics.speaking(raw,self.selection.calibration.thresholds(ctx.channel)[0]):
             return web.json_response({"awake": True, "follow": follow})
         if epoch != self.sound.epoch:
             await self.worker("room-reset", key)
@@ -1283,6 +1338,7 @@ class Speakers:
     def playback(self, channel, samples):
         self.prefix=None
         track = self.sound.begin(channel, samples)
+        track.threshold=self.selection.calibration.thresholds(channel)[1]
         entry=self.dialog.windows.get(channel)
         if entry and entry.duplex and self.dialog.token(channel):
             track.lead=deque(maxlen=3)

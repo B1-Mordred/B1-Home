@@ -1,4 +1,5 @@
 """Local speech selection. No model is allowed to resolve a disputed confirmation."""
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 import re
@@ -8,6 +9,7 @@ import time
 import numpy as np
 
 from .cohere import SOCKET, LIMIT
+from .speakers import experiment
 from .speakers.model import speech
 from .speakers.transcript import decode
 
@@ -61,6 +63,81 @@ class Local:
             return text.strip()
         except (OSError,KeyError,ValueError,TypeError):
             return None
+
+    def trial(self,stt,raw,samples,index):
+        """One clip, serial CPU measurements. Never return the recognized words."""
+        if not 0<=index<len(experiment.CASES):
+            raise ValueError()
+        expected=experiment.CASES[index]
+        self.status()
+        result={}
+        for name in experiment.MODELS:
+            start=time.monotonic()
+            if name=="whisper":
+                row=decode(stt,samples)
+                ok=not row.get("uncertain") and experiment.same(row["text"],expected)
+            else:
+                if self.mode not in ("nano","auto") or (name=="2b" and self.mode!="auto"):
+                    continue
+                text=self.read(name,raw)
+                if text is None:
+                    continue
+                ok=experiment.same(text,expected)
+            result[name]=dict(ok=ok,ms=round(1000*(time.monotonic()-start)))
+        return result
+
+    def tuned(self,stt,raw,samples,choice):
+        """Verified audio only. Whisper has a veto even when a faster model wins."""
+        if choice not in experiment.MODELS:
+            raise ValueError()
+        if self.mode not in ("nano","auto") or len(raw)>LIMIT:
+            return dict(self.transcribe(stt,raw,samples,verify=True),engine="whisper",
+                        fallback=choice!="whisper")
+        try:
+            speech(raw,public_only=True,follow=True)
+        except ValueError:
+            return dict(self.transcribe(stt,raw,samples,verify=True),engine="whisper",
+                        fallback=choice!="whisper")
+        self.status()
+        if choice=="2b" and (self.mode!="auto" or "2b" not in self.available):
+            return dict(self.transcribe(stt,raw,samples,verify=True),engine="whisper",fallback=True)
+        other="2b" if choice=="2b" else "nano"
+        # One bounded socket reader overlaps the existing CPU decoder. No speculative tools.
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            candidate=pool.submit(self.read,other,raw)
+            self.counts["whisper"]+=1
+            base=decode(stt,samples)
+            peer=candidate.result()
+        if peer is None:
+            # A missing elected decoder must not bypass a veto by a remaining one.
+            remaining="nano" if other=="2b" else "2b"
+            alternate=self.read(remaining,raw) if self.mode=="auto" else None
+            if alternate is None:
+                return dict(base,engine="whisper",fallback=True)
+            if (not normalized(alternate) or base.get("uncertain") or
+                    normalized(alternate)!=normalized(base["text"])):
+                stopped=any(STOP.search(normalized(t)) for t in (alternate,base["text"]))
+                safe=dict(text="Stopp",uncertain=True) if stopped else self.conflict()
+                return dict(safe,engine="whisper",fallback=True)
+            return dict(base,engine="whisper",fallback=True)
+        texts={"whisper":base["text"],other:peer}
+        words=[normalized(t) for t in texts.values()]
+        a=words[0]
+        # Preserve the additional check for short, noisy or operational phrases in auto mode.
+        if self.mode=="auto":
+            frames=samples[:len(samples)//320*320].reshape(-1,320)
+            low,peak=np.percentile(np.sqrt(np.mean(frames**2,axis=1)),(10,95))
+            clear=(QUESTION.match(a) and not SENSITIVE.search(a) and not VETO.search(a)
+                   and not STOP.search(a) and len(a.split())>=5 and len(raw)>=64000 and peak>=low*4)
+            if not clear:
+                third=self.read("nano" if other=="2b" else "2b",raw)
+                if third is not None:
+                    words.append(normalized(third))
+        if not a or base.get("uncertain") or len(set(words))!=1:
+            if any(STOP.search(x) for x in words):
+                return dict(text="Stopp",uncertain=True,engine=choice)
+            return dict(self.conflict(),engine=choice)
+        return dict(text=texts[choice],uncertain=False,engine=choice)
 
     def transcribe(self,stt,raw,samples,*,verify=False):
         def whisper():
