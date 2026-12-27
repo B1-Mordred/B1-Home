@@ -58,6 +58,7 @@ class Initiative(Engine):
             self.db.execute("UPDATE initiative SET active=0")
             if getattr(d,"dialog_learning",None):
                 self.db.execute("UPDATE dialog_runs SET active=0")
+                d.dialog_learning.forget_all()
                 d.dialog_learning.deadlines.clear()
             self.db.execute("DELETE FROM life_watch")
             self.db.execute("UPDATE plans SET status='Unterbrochen' WHERE status='Wartet'")

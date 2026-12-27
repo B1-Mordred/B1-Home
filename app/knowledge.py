@@ -308,11 +308,17 @@ class Knowledge:
                             self.front.speakers.lock(sid=sid)
             if session.get("eyeSession") and getattr(self.front,"desk",None):
                 self.front.desk.ops.vision.stop(scope,session["eyeSession"])
-            if getattr(self.front,"desk",None) and (p!=scope or data["private"]):
+            learning=getattr(getattr(self.front,"desk",None),"dialog_learning",None)
+            saved=bool(session.get("learningSaved"))
+            if learning and (p!=scope or data["private"]):
                 with self.store.db:
-                    self.front.desk.dialog_learning.revoke(scope)
+                    if not data["private"] and learning.browsers and learning.browsers.has_learning(project=scope):
+                        # The previous project keeps its own grants. Never carry them across.
+                        learning.detach(session)
+                    else:
+                        learning.revoke(scope)
                     if data["private"] and p!=scope:
-                        self.front.desk.dialog_learning.revoke(p)
+                        learning.revoke(p)
                     self.front.desk.world.stop(scope,"Projektwechsel oder Privatsphäre")
                     self.front.desk.wled.abort(scope)
                     self.front.desk.adapters.abort(scope)
@@ -324,10 +330,15 @@ class Knowledge:
                         self.front.desk.adapters.abort(p)
                         self.front.desk.house.abort(p)
                         self.front.desk.vacuum.abort(p,"Privatsphäre")
+            if learning and saved and p==scope and not data["private"] and not data["voiceMemory"]:
+                learning.disconnect(session["learningBrowser"],scope)
             reset(session)
             if p!=scope or data["private"] or data["voiceMemory"]!=session["voiceMemory"]:
                 session.pop("dialogConsent",None)
-            session.update(project=p,private=data["private"],voiceMemory=data["voiceMemory"])
+            voice=data["voiceMemory"] and not (saved and (p!=scope or data["private"]))
+            session.update(project=p,private=data["private"],voiceMemory=voice)
+            if learning and p!=scope and not session["private"]:
+                learning.restore(session)
             return web.json_response(self.status(session))
         if session["private"]:
             return fail(403,"Privates Gespräch.")

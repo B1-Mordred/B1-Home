@@ -57,7 +57,11 @@
     const wait=s.shadowBlock==="level"?" · Modellvergleich wartet auf Stufe 4":
       s.shadowBlock==="automation"?" · Automatik aus":s.shadowQueue!=null?" · Warteschlange "+s.shadowQueue:"";
     $("learnState").textContent=project+" · "+state+(s.active&&!joined?" · Hier mit Code freigeben.":"")+
-      (s.active&&joined&&!s.voice?" · Sprachgedächtnis aus":"")+wait;
+      (s.active&&joined&&!s.voice?" · Sprachgedächtnis aus":"")+(s.remembered?" · Dauerhaft freigegeben":"")+wait;
+    $("learnVoiceHint").hidden=!s.active||!joined||s.voice;
+    $("learnPermanent").hidden=!s.canRemember||s.remembered;
+    $("learnIncompatible").hidden=!s.allowed||!s.active||s.canRemember;
+    $("learnSaved").hidden=!s.remembered;
     if(s.active){
       $("learnDetail").checked=$("learnShadow").checked=false;
       options();
@@ -67,7 +71,8 @@
     $("learnErase").hidden=!run;
     $("learnStop").hidden=banner.hidden=!s.active;
     $("learningIndicator").textContent=(s.reminder?"Tägliche Erinnerung · ":"")+
-      (joined?"Lernmodus aktiv · "+what:"Lernmodus im Projekt · hier pausiert");
+      (joined?"Lernmodus aktiv"+(s.remembered?" · dauerhaft":"")+
+        (s.voice?" · "+what:" · Sprachgedächtnis aus"):"Lernmodus im Projekt · hier pausiert");
     $("learningAck").hidden=!(s.reminder&&joined);
     if(!joined)clearReport();
   }
@@ -177,7 +182,7 @@
     if(!scope||!active)return;
     const turn=++version, {project,run}=scope;
     $("learnError").textContent="";
-    if(["start","join","example","erase"].includes(verb)){
+    if(["start","join","example","erase","remember"].includes(verb)){
       fields.code=$("learnCode").value.trim();
       $("learnCode").value="";
     }
@@ -188,6 +193,7 @@
       clear();
       show(s);
       if(panel.open)report(s);
+      if(verb==="remember"||verb==="disconnect"||verb==="stop"||verb==="erase")refresh();
     }catch(e){
       if(turn!==version)return;
       if(panel.open)$("learnError").textContent=e.message;
@@ -199,6 +205,12 @@
   $("learnStart").onclick=()=>request("start",{duration:Number($("learnDuration").value),autoText:$("learnText").checked,review:$("learnReview").checked,coaching:$("learnReview").checked&&$("learnCoaching").checked,
     detail:$("learnDetail").checked,shadow:$("learnShadow").checked});
   $("learnJoin").onclick=()=>request("join");
+  $("learnRemember").onclick=()=>{
+    if(window.confirm("Alle fünf Optionen und Sprachgedächtnis für diesen Browser und dieses Projekt dauerhaft freigeben? Auch nach Neustarts können Dialoge und Kontext lokal ausgewertet werden. Das beginnt ein neues Gespräch."))
+      request("remember",{confirm:true});
+    else $("learnCode").value="";
+  };
+  $("learnDisconnect").onclick=()=>request("disconnect");
   $("learnStop").onclick=$("learningStop").onclick=()=>request("stop");
   $("learningAck").onclick=()=>request("ack");
   $("learnRefresh").onclick=()=>request("status");

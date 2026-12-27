@@ -1,0 +1,207 @@
+"""Synthetic browser logins and project grants. No real voice or browser state."""
+from pathlib import Path
+import unittest
+from aiohttp.test_utils import TestClient
+
+from app import browser_access, dialog_learning
+import test_dialog_learning as learning
+import test_speakers as speakers
+
+
+class BrowserLearning(speakers.Rig, unittest.IsolatedAsyncioTestCase):
+    api = learning.DialogLearning.api
+    settings = learning.DialogLearning.settings
+    chat = learning.DialogLearning.chat
+
+    async def remember(self, run=""):
+        state = await self.api("remember", run=run, confirm=True, code=self.code)
+        self.assertTrue(all(state[k] for k in ("active", "joined", "voice", "remembered",
+                                               "autoText", "review", "coaching", "detail", "shadow")))
+        self.assertEqual(state["duration"], 0)
+        return state["run"]
+
+    async def change_project(self, project):
+        await self.settings(project=project, voice=True)
+        self.p = project
+        return await self.api()
+
+    async def test_confirmation_does_not_upgrade_old_run(self):
+        for confirm, code in ((False, self.code), (1, self.code), (True, "falsch")):
+            await self.api("remember", run="", code=code, confirm=confirm, reject=True)
+        self.assertFalse((await self.api())["active"])
+        st = await self.api("start", run="", code=self.code, duration=0, remember=True)
+        self.assertFalse(st["remembered"] or st["canRemember"])
+        await self.api("remember", run=st["run"], confirm=True, code=self.code, reject=True)
+        await self.login()
+        self.assertFalse((await self.api())["joined"])
+        await self.api("stop", run=st["run"])
+        run = await self.remember(st["run"])
+        await self.api("disconnect", run=st["run"], reject=True)
+        self.assertEqual((await self.api())["run"], run)
+
+    async def test_restart_authentication_then_verified_speech(self):
+        before = self.front.desk.policy.view(self.p)
+        run = await self.remember()
+        cookie, = [c for c in self.client.session.cookie_jar if c.key == browser_access.LEARNING_COOKIE]
+        self.assertTrue(cookie["httponly"])
+        self.assertEqual((cookie["path"], cookie["samesite"]), ("/api", "Strict"))
+        raw = str(self.front.browsers.db.execute("SELECT * FROM learning").fetchall())
+        for marker in (self.p, cookie.value, run, self.code):
+            self.assertNotIn(repr(marker), raw)
+        self.front.sessions.pop(self.sid)
+        self.front.browsers.db.close()
+        self.front.browsers = browser_access.Browsers(Path(self.temp.name), self.code)
+        self.front.desk.dialog_learning = dialog_learning.DialogLearning(self.front.desk)
+        self.assertEqual((await self.client.get("/api/status")).status, 401)
+        await self.login()
+        self.assertTrue((await self.api())["remembered"])
+        self.assertEqual((await self.post("reset")).status, 200)
+        self.assertTrue((await self.api())["voice"])
+        self.assertEqual(before, self.front.desk.policy.view(self.p))
+        self.register(rights=["context"])
+        await self.arm("browser")
+        self.bypass_signal()
+        self.h.selection.delay = .001
+        self.text = learning.QUESTION
+        self.up.message = {"content": learning.ANSWER}
+        self.assertEqual((await (await self.speak()).json())["answer"], learning.ANSWER)
+        state = await self.api()
+        self.assertEqual((state["currentCount"], state["events"][0]["source"]), (1, "voice"))
+
+    async def test_independent_browsers_and_replay_after_logout(self):
+        run = await self.remember()
+        jar = self.client.session.cookie_jar
+        proof = {c.key: c.value for c in jar if c.key == browser_access.LEARNING_COOKIE}
+        self.assertEqual(len(proof), 1)
+        jar.clear()
+        await self.login()
+        st = await self.api()
+        self.assertTrue(st["active"])
+        self.assertFalse(st["joined"] or st["voice"] or st["remembered"])
+        await self.remember(run)
+        await self.api("disconnect", run=run)
+        await self.login()
+        self.assertFalse((await self.api())["joined"])
+        jar.clear()
+        jar.update_cookies(proof, self.site.make_url("/api/desk"))
+        await self.login()
+        self.assertTrue((await self.api())["remembered"])
+        self.assertEqual((await self.post("logout")).status, 200)
+        jar.update_cookies(proof, self.site.make_url("/api/desk"))
+        await self.login()
+        self.assertFalse((await self.api())["joined"])
+
+    async def test_update_reopens_both_databases_and_preserves_a_stop(self):
+        run = await self.remember()
+        # Same browser address and state directory, brand new web application.
+        host = self.site.make_url("/").host_port_subcomponent
+        self.origin["Host"] = host
+        for expected in (True, False):
+            jar = self.client.session.cookie_jar
+            await self.client.close()
+            port = self.front.port
+            self.front = type(self.front)(Path(self.temp.name), Path(self.temp.name, "progress.json"))
+            self.front.port = port
+            self.site = await self.listen(self.front.app())
+            self.client = TestClient(self.site, cookie_jar=jar)
+            self.addAsyncCleanup(self.client.close)
+            self.assertEqual((await self.post("desk", action="dialogLearning", verb="status",
+                                              project=self.p)).status, 401)
+            await self.login()
+            st = await self.api()
+            self.assertEqual((st["remembered"], st["voice"], st["active"]), (expected,) * 3)
+            self.assertEqual(st["run"], run)
+            if expected:
+                await self.api("stop", run=run)
+
+    async def test_each_project_needs_its_own_grant(self):
+        original = self.p
+        run = await self.remember()
+        st = await self.change_project("Werkstatt")
+        self.assertFalse(st["voice"] or st["joined"] or st["remembered"])
+        other = await self.remember()
+        self.assertNotEqual(run, other)
+        self.assertTrue((await self.change_project(original))["remembered"])
+        await self.api("stop", run=run)
+        self.assertTrue((await self.change_project("Werkstatt"))["remembered"])
+        self.assertFalse((await self.change_project(original))["joined"])
+
+    async def test_voice_off_and_private_mode_withdraw(self):
+        run = await self.remember()
+        await self.settings(voice=False)
+        await self.login()
+        st = await self.api()
+        self.assertFalse(st["voice"] or st["joined"])
+        await self.remember(run)
+        await self.settings(private=True)
+        await self.settings()
+        await self.login()
+        st = await self.api()
+        self.assertFalse(st["active"] or st["joined"] or st["voice"])
+
+    async def test_revocation_blocks_pending_write_and_future_login(self):
+        await self.remember()
+        turn = self.front.desk.dialog_learning.begin(self.sid)
+        self.assertIsNotNone(turn)
+        self.cap(1)
+        self.cap(4)
+        turn.finish("failed")
+        self.assertFalse(self.front.desk.db.execute("SELECT 1 FROM dialog_events").fetchone())
+        await self.login()
+        st = await self.api()
+        self.assertFalse(st["voice"] or st["joined"] or st["active"])
+
+    async def test_forget_browser_and_emergency(self):
+        run = await self.remember()
+        pending = self.front.desk.dialog_learning.begin(self.sid)
+        self.front.browsers.forget()
+        pending.finish("failed")
+        st = await self.api()
+        self.assertFalse(st["voice"] or st["joined"])
+        await self.remember(run)
+        self.assertEqual((await self.api())["currentCount"], 0)
+        self.assertEqual((await self.post("desk", action="emergency")).status, 200)
+        self.assertFalse(self.front.browsers.db.execute("SELECT 1 FROM learning").fetchone())
+        await self.login()
+        self.assertFalse((await self.api())["remembered"])
+
+    async def test_rejoin_does_not_authorize_an_earlier_request(self):
+        run = await self.remember()
+        old = self.front.desk.dialog_learning.begin(self.sid)
+        await self.api("disconnect", run=run)
+        await self.remember(run)
+        old.finish("failed")
+        self.assertEqual((await self.api())["currentCount"], 0)
+        await self.chat()
+        self.assertEqual((await self.api())["currentCount"], 1)
+
+    async def test_missing_cookie_never_rejoins(self):
+        await self.remember()
+        self.client.session.cookie_jar.clear(lambda c: c.key == browser_access.LEARNING_COOKIE)
+        st = await self.api()
+        self.assertFalse(st["voice"] or st["joined"])
+        await self.login()
+        self.assertFalse((await self.api())["remembered"])
+
+    async def test_restore_needs_browser_grant_for_same_run(self):
+        run = await self.remember()
+        digest = self.front.sessions[self.sid]["learningBrowser"]
+        await self.api("erase", run=run, code=self.code)
+        self.assertFalse(self.front.browsers.remembers(digest, self.p, run))
+        st = await self.api("start", run="", code=self.code, duration=0, autoText=True,
+                            review=True, coaching=True, detail=True, shadow=True)
+        self.assertNotEqual(st["run"], run)
+        self.front.browsers.remember(digest, self.p, run)
+        await self.login()
+        self.assertFalse((await self.api())["joined"])
+
+    async def test_trusted_login_still_requires_its_own_consent(self):
+        label = (await (await self.post("browser", action="request")).json())["label"]
+        self.front.browsers.approve(label)
+        await self.post("browser", action="resume")
+        self.assertFalse((await self.api())["remembered"])
+        await self.remember()
+        await self.post("browser", action="resume")
+        self.assertTrue((await self.api())["remembered"])
+        self.front.browsers.forget()
+        self.assertEqual((await self.client.get("/api/status")).status, 401)

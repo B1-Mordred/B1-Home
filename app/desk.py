@@ -1160,8 +1160,7 @@ class Desk:
             raise ValueError()
         if data.get("action")=="dialogLearning":
             try:
-                state=self.dialog_learning.request(p,s,data)
-                return web.json_response(state,headers={"Cache-Control":"no-store"})
+                return self.dialog_learning.response(req,p,s,data)
             except dialog_learning.ERRORS:
                 return fail(422,"Lernmodus gesperrt. Bitte Projekt, Freigabe, Anmeldecode und Eingabe prüfen.")
         if data.get("action") in SEARCH_OPTIONS:

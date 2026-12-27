@@ -11,6 +11,8 @@ from .common import key
 
 COOKIE = "b1browser"
 TTL = 30 * 24 * 3600
+LEARNING_COOKIE = "b1learning"
+LEARNING_TTL = 365 * 24 * 3600
 
 
 class Browsers:
@@ -19,6 +21,42 @@ class Browsers:
         self.db = storage.connect(base / "browsers.sqlite")
         self.db.execute("""CREATE TABLE IF NOT EXISTS browsers(
             digest TEXT PRIMARY KEY, label TEXT UNIQUE, host TEXT, expires INTEGER, approved INTEGER)""")
+        # Like browser pairing, these grants must stay out of memory backups.
+        # No project names, dialogue contents, raw cookies or login privileges.
+        self.db.execute("""CREATE TABLE IF NOT EXISTS learning(
+            browser TEXT, scope TEXT, grant TEXT, PRIMARY KEY(browser,scope))""")
+
+    def _learning_key(self, domain, value):
+        return hmac.digest(self.secret, ("learning/" + domain + "/" + value).encode(), "sha256").hex()
+
+    def learning_id(self, host, token):
+        if not re.fullmatch("[a-f0-9]{64}", token):
+            return ""
+        return self._learning_key("browser", host + "/" + token)
+
+    def remembers(self, browser, project, run):
+        return bool(browser and run and self.db.execute(
+            "SELECT 1 FROM learning WHERE browser=? AND scope=? AND grant=?",
+            (browser, self._learning_key("scope", project), self._learning_key("run", run))).fetchone())
+
+    def has_learning(self, *, browser=None, project=None):
+        if browser:
+            return bool(self.db.execute("SELECT 1 FROM learning WHERE browser=?", (browser,)).fetchone())
+        return bool(project and self.db.execute("SELECT 1 FROM learning WHERE scope=?",
+                                               (self._learning_key("scope", project),)).fetchone())
+
+    def remember(self, browser, project, run):
+        if not browser or not run:
+            raise ValueError()
+        with self.db:
+            self.db.execute("INSERT OR REPLACE INTO learning VALUES(?,?,?)",
+                            (browser, self._learning_key("scope", project), self._learning_key("run", run)))
+
+    def forget_learning(self, *, browser=None, project=None):
+        scope = self._learning_key("scope", project) if project is not None else None
+        with self.db:
+            self.db.execute("""DELETE FROM learning WHERE (? IS NULL OR browser=?)
+                            AND (? IS NULL OR scope=?)""", (browser, browser, scope, scope))
 
     def digest(self, host, token):
         if not re.fullmatch("[a-f0-9]{64}", token):
@@ -62,6 +100,7 @@ class Browsers:
     def forget(self):
         with self.db:
             self.db.execute("DELETE FROM browsers")
+            self.db.execute("DELETE FROM learning")
 
 
 def main():

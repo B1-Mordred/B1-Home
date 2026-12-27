@@ -132,12 +132,23 @@ class Front:
         if browser and not hmac.compare_digest(browser, self.browsers.digest(
                 request.host, request.cookies.get(browser_access.COOKIE, ""))):
             return fail(401, "Browserfreigabe fehlt.")
+        s = self.sessions[sid]
+        if self.desk and s.get("learningBrowser"):
+            digest = self.browsers.learning_id(request.host, request.cookies.get(browser_access.LEARNING_COOKIE, ""))
+            if not hmac.compare_digest(s["learningBrowser"], digest):
+                self.desk.dialog_learning.detach(s)
+                s.pop("learningBrowser", None)
         request[SID] = sid
         return await handler(request)
 
     def session_valid(self, session):
-        return session["expiry"] > time.monotonic() and (
-            "browser" not in session or self.browsers.valid(session["browser"]))
+        if session["expiry"] <= time.monotonic() or (
+                "browser" in session and not self.browsers.valid(session["browser"])):
+            return False
+        # Also recheck when an asynchronous reply completes after a browser revocation.
+        if session.get("learningSaved"):
+            self.desk.dialog_learning.validate(session)
+        return True
 
     async def browser(self, req):
         data = await req.json()
@@ -157,7 +168,7 @@ class Front:
         state = self.browsers.state(digest)
         if not state or not state[0]:
             return web.json_response({"ok": False, "waiting": bool(state)})
-        resp = self.open_session(digest)
+        resp = self.open_session(req, digest)
         resp.set_cookie(cookie, token, httponly=True, samesite="Strict", max_age=browser_access.TTL, path="/api")
         return resp
 
@@ -171,9 +182,9 @@ class Front:
         if not hmac.compare_digest(str(value).encode(), self.login_key.encode()):
             self.fails.append(now)
             return fail(401, "Anmeldecode ungültig.")
-        return self.open_session()
+        return self.open_session(req)
 
-    def open_session(self, browser=None):
+    def open_session(self, req, browser=None):
         now = time.monotonic()
         sid = secrets.token_hex(32)
         for k, s in list(self.sessions.items()):
@@ -186,6 +197,8 @@ class Front:
             self.sessions[sid]["browser"] = browser
         resp = web.json_response({"ok": True})
         resp.set_cookie("b1home", sid, httponly=True, samesite="Strict", max_age=43200)
+        if self.desk and not self.remote:
+            self.desk.dialog_learning.resume(self.sessions[sid], req, resp)
         return resp
 
     async def clear(self, req):
@@ -203,9 +216,15 @@ class Front:
             self.mic = ("", 0)
         if req.path == "/api/reset":
             self.sessions[sid] = self.new_session()
-            self.sessions[sid].update({k:obj[k] for k in ("project","private","voiceMemory","browser","publicSearchOff") if k in obj})
+            self.sessions[sid].update({k:obj[k] for k in ("project","private","voiceMemory","browser","publicSearchOff","learningBrowser") if k in obj})
+            if self.desk and obj.get("learningSaved"):
+                self.sessions[sid]["voiceMemory"] = False
+                self.desk.dialog_learning.restore(self.sessions[sid])
         response = web.json_response({"ok": True})
         if req.path == "/api/logout":
+            if self.desk and obj.get("learningBrowser"):
+                self.desk.dialog_learning.disconnect(obj["learningBrowser"])
+            response.del_cookie(browser_access.LEARNING_COOKIE, path="/api")
             response.del_cookie("b1home")
             self.browsers.revoke(obj.get("browser", ""))
             self.browsers.revoke(self.browsers.digest(req.host, req.cookies.get(browser_access.COOKIE, "")))

@@ -5,7 +5,7 @@ import secrets
 import time
 from time import monotonic
 
-from . import authority, memory, public_lookup, storage
+from . import authority, browser_access, memory, public_lookup, storage
 from . import dialog_coach as coach, dialog_runtime, dialog_detail
 from .dialog_insights import ROUTES, stats
 
@@ -75,7 +75,7 @@ class DialogLearning:
             if "prior_event" not in columns:
                 self.db.execute("ALTER TABLE dialog_runs ADD COLUMN prior_event INTEGER")
         self.deadlines={}
-        # A restore never restores a browser's consent. No logging before a new local join.
+        # A memory backup alone cannot restore the separate browser grant.
         self.prune()
 
     def prune(self):
@@ -93,16 +93,94 @@ class DialogLearning:
         return bool(self.d.front.mind.learn and not self.d.front.remote and not self.d.initiative.private(p)
                     and all(self.d.policy.limit(p,t)>=2 for t in ("memory","plan","practice")))
 
+    @property
+    def browsers(self):
+        # A standalone desk has no browser login. Its local stop and revocation still work.
+        return getattr(self.d.front,"browsers",None)
+
     def revoke(self,p):
         self.db.execute("UPDATE dialog_runs SET active=0 WHERE project=?",(p,))
         self.deadlines.pop(p,None)
+        if self.browsers:
+            self.browsers.forget_learning(project=p)
         for s in self.d.front.sessions.values():
             if s.get("project")==p:
-                s.pop("dialogConsent",None)
-                s.pop("dialogJobs",None)
-                s.pop("dialogPrevious",None)
-                s.pop("dialogAudio",None)
-                s.pop("dialogShadow",None)
+                self.detach(s)
+
+    @staticmethod
+    def detach(s):
+        if s.pop("learningSaved",False):
+            s["voiceMemory"]=False
+        s["dialogGeneration"]=s.get("dialogGeneration",0)+1
+        for key in ("dialogConsent","dialogJobs","dialogPrevious","dialogAudio","dialogShadow"):
+            s.pop(key,None)
+
+    def disconnect(self,browser,p=None):
+        if not browser:
+            raise ValueError()
+        self.browsers.forget_learning(browser=browser,project=p)
+        for other in self.d.front.sessions.values():
+            if other.get("learningBrowser")==browser and (p is None or other["project"]==p):
+                self.detach(other)
+                if p is None:
+                    other.pop("learningBrowser",None)
+
+    def forget_all(self):
+        for s in self.d.front.sessions.values():
+            self.detach(s)
+        if self.browsers:
+            self.browsers.forget_learning()
+
+    def eligible_run(self,row):
+        return bool(row.get("active") and row["duration"]==0 and row["auto_text"]
+                    and all(dialog_detail.options(self.db,row)))
+
+    def restore(self,s):
+        browser=s.get("learningBrowser")
+        if not browser or not self.browsers or s["private"] or self.d.front.remote:
+            return
+        p=s["project"]
+        row=self.current(p)
+        if (self.eligible_run(row)
+                and self.browsers.remembers(browser,p,row["run"])):
+            s.update(dialogConsent=row["run"],learningSaved=True,voiceMemory=True)
+
+    def validate(self,s):
+        p=s["project"]
+        row=self.current(p)
+        if (s["private"] or not self.browsers or not self.eligible_run(row) or row["run"]!=s.get("dialogConsent")
+                or not self.browsers.remembers(s.get("learningBrowser"),p,row["run"])):
+            self.detach(s)
+
+    @staticmethod
+    def cookie(response,token):
+        response.set_cookie(browser_access.LEARNING_COOKIE,token,httponly=True,samesite="Strict",
+                            max_age=browser_access.LEARNING_TTL,path="/api")
+
+    def resume(self,s,req,response):
+        # Called only after normal authentication. This cookie never logs anyone in.
+        token=req.cookies.get(browser_access.LEARNING_COOKIE,"")
+        browsers=self.browsers
+        browser=browsers.learning_id(req.host,token)
+        if browser and browsers.has_learning(browser=browser):
+            s["learningBrowser"]=browser
+            self.restore(s)
+            self.cookie(response,token)
+
+    def response(self,req,p,s,data):
+        from aiohttp import web
+        token=None
+        browser=None
+        if data.get("verb")=="remember":
+            browser=s.get("learningBrowser")
+            if not browser or not self.browsers.has_learning(browser=browser):
+                token=secrets.token_hex(32)
+                browser=self.browsers.learning_id(req.host,token)
+        state=self.request(p,s,data,browser)
+        response=web.json_response(state,headers={"Cache-Control":"no-store"})
+        if token:
+            self.cookie(response,token)
+        return response
 
     def current(self,p):
         row=self.db.execute("SELECT * FROM dialog_runs WHERE project=?",(p,)).fetchone()
@@ -134,6 +212,8 @@ class DialogLearning:
                     review=bool(row.get("review")),coaching=bool(row.get("coaching")),voice=bool(s.get("voiceMemory")),reminder=bool(active and not row["duration"]
                     and time.time()-row["reminded"]>=DAY))
         result["detail"],result["shadow"] = dialog_detail.options(self.db, row)
+        result["remembered"]=bool(active and joined and s.get("learningSaved"))
+        result["canRemember"]=bool(self.browsers and allowed and (not active or self.eligible_run(row)))
         if active and joined and result["shadow"]:
             from .dialog_shadow import blocked
             result["shadowBlock"]=blocked(self.d,p)
@@ -158,7 +238,7 @@ class DialogLearning:
                         result["comparison"] = coach.trends(previous, current)
         return result
 
-    def request(self,p,s,a):
+    def request(self,p,s,a,browser=None):
         if (not any(session is s and sid!="device" for sid,session in self.d.front.sessions.items())
                 or s["project"]!=p or a.get("project")!=p or self.d.front.remote or s["private"]
                 or not self.d.front.session_valid(s)):
@@ -170,18 +250,30 @@ class DialogLearning:
         st=self.state(p,s)
         if verb=="status":
             return self.state(p,s,True)
-        if a["run"]!=st["run"] or (not st["run"] and verb!="start"):
+        if a["run"]!=st["run"] or (not st["run"] and verb not in ("start","remember")):
             raise ValueError()
-        if verb in ("start","join","erase","example"):
+        if verb in ("start","join","erase","example","remember"):
             authority.credentials(self.d.front,a.get("code",""))
+        remember=verb=="remember"
+        if remember:
+            if not browser or a.get("confirm") is not True or not st["canRemember"]:
+                raise ValueError()
+            verb="join" if st["active"] else "start"
+            a=dict(duration=0,autoText=True,review=True,coaching=True,detail=True,shadow=True)
         with self.db:
             if verb=="stop":
                 self.db.execute("UPDATE dialog_runs SET active=0 WHERE project=?",(p,))
+                if self.browsers:
+                    self.browsers.forget_learning(project=p)
                 self.deadlines.pop(p,None)
                 for other in self.d.front.sessions.values():
                     if other.get("dialogConsent")==st["run"]:
+                        if other.get("learningSaved"):
+                            self.detach(other)
                         other.pop("dialogAudio",None)
                         other.pop("dialogShadow",None)
+            elif verb=="disconnect" and st["remembered"]:
+                self.disconnect(s["learningBrowser"],p)
             elif verb=="erase":
                 self.revoke(p)
                 wipe(self.db,p)
@@ -214,9 +306,8 @@ class DialogLearning:
                 self.db.execute("INSERT OR REPLACE INTO dialog_options VALUES(?,?,?,?)",
                                 (p,run,int(detail),int(shadow)))
                 self.db.execute("DELETE FROM dialog_rejections WHERE project=?", (p,))
-                s["dialogConsent"]=run
             elif verb=="join":
-                s["dialogConsent"]=st["run"]
+                run=st["run"]
             elif not st["joined"]:
                 raise ValueError()
             elif verb=="ack" and st["reminder"]:
@@ -261,6 +352,14 @@ class DialogLearning:
                 self.example(p,a["event"],clean(a["text"],p,self.d.front.login_key),"manual")
             else:
                 raise ValueError()
+            if remember:
+                self.browsers.remember(browser,p,run)
+        if verb in ("start","join"):
+            s["dialogConsent"]=run
+        if remember:
+            from . import knowledge
+            knowledge.reset(s)
+            s.update(learningBrowser=browser,learningSaved=True,voiceMemory=True)
         return self.state(p,s,True)
 
     def playback(self,p,s,a):
@@ -340,6 +439,7 @@ class DialogLearning:
 class Turn:
     def __init__(self,owner,sid,session,state,voice):
         self.owner,self.sid,self.session=owner,sid,session
+        self.generation=session.get("dialogGeneration",0)
         self.p,self.run=state["project"],state["run"]
         self.started=monotonic()
         self.auto=state["autoText"]
@@ -422,6 +522,7 @@ class Turn:
                 front=self.owner.d.front
                 s=self.session
                 if (front.sessions.get(self.sid) is not s or not front.session_valid(s)
+                        or self.generation!=s.get("dialogGeneration",0)
                         or s.get("private") or not s.get("voiceMemory") or s.get("project")!=self.p
                         or s.get("dialogConsent")!=self.run or not self.owner.state(self.p,s)["active"]):
                     return
@@ -493,6 +594,7 @@ class Turn:
         s=self.session
         try:
             if (d.front.sessions.get(self.sid) is not s or not d.front.session_valid(s)
+                    or self.generation!=s.get("dialogGeneration",0)
                     or s["project"]!=self.p or s.get("private") or s.get("dialogConsent")!=self.run
                     or self.data["source"]=="voice" and not s.get("voiceMemory")):
                 return

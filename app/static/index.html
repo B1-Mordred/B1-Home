@@ -1768,6 +1768,8 @@
     <details id="dialogLearning" class="card" hidden>
       <summary>Lernmodus für Dialoge</summary>
       <p id="learnState" role="status"></p>
+      <p id="learnVoiceHint" hidden>Für Sprache in dieser Anmeldung unter Einstellungen → Gedächtnis &amp; Skills
+        „Auch Spracheingaben im Browser zum Lernen verwenden“ einschalten. Danach hier erneut freigeben.</p>
       <p>Nur in diesem Projekt und nach Freigabe je Anmeldung. JARVIS erfasst Antworten und Ausfälle,
         Wartezeiten, Modellwege, Werkzeugarten und Korrekturen. Verifizierte Browsersprache braucht das
         Sprachgedächtnis und die persönliche Gesprächsfreigabe. Keine Aufnahmen oder Werkzeuginhalte.</p>
@@ -1798,6 +1800,20 @@
       <p>Bis zu 500 Vorgänge je Projekt für höchstens 30 Tage. Stoppen beendet Erfassung und Abruf.
         Löschen entfernt die Lerndaten des Projekts. Frühere Sicherungen bleiben erhalten.</p>
       <label id="learnAuth">Lokaler Anmeldecode<input id="learnCode" type="password" autocomplete="off"></label>
+      <div id="learnPermanent" hidden>
+        <p>Nur auf deinem eigenen Gerät. Alle fünf Optionen und das Sprachgedächtnis gelten für diesen Browser
+          und dieses Projekt bis zum Abschalten, mit täglicher Erinnerung. Auch nach einer neuen Anmeldung
+          oder einem Neustart. Gefilterte Dialoge und Kontext können persönliche Angaben enthalten.
+          Der Modellvergleich benötigt weitere Rechte. Die Freigabe beginnt ein neues Gespräch.</p>
+        <button id="learnRemember">Alle Optionen dauerhaft freigeben</button>
+      </div>
+      <p id="learnIncompatible" hidden>Für die Dauerfreigabe mit allen Optionen zuerst den bisherigen Lauf
+        über „Jetzt stoppen“ für das ganze Projekt beenden. Bisherige Daten bleiben gespeichert.</p>
+      <div id="learnSaved" hidden>
+        <p>Alle Lernoptionen und das Sprachgedächtnis sind hier dauerhaft freigegeben.
+          Trennen beendet die Erfassung in diesem Browser. Die Projektauswertung läuft weiter.</p>
+        <button id="learnDisconnect">Diesen Browser trennen</button>
+      </div>
       <div class="row">
         <button id="learnStart">Lernmodus starten</button>
         <button id="learnJoin" hidden>Hier freigeben</button>
@@ -2003,7 +2019,9 @@
     <datalist id="scopes"></datalist>
     <label class="toggle"><input id="private" type="checkbox">Privates Gespräch ohne Langzeitspeicher und Lernen</label>
     <label class="toggle"><input id="dictation" type="checkbox">Auch Spracheingaben im Browser zum Lernen verwenden</label>
-    <small>Änderungen beginnen ein neues Gespräch. Die Wahl gilt für diese Anmeldung. Das Aktivierungswort prüft keine Identität.</small>
+    <small>Änderungen beginnen ein neues Gespräch. Die Wahl gilt für diese Anmeldung.
+      Eine dauerhafte Lernfreigabe schaltet das Sprachgedächtnis im gewählten Projekt wieder ein.
+      Abwählen beendet diese Freigabe in diesem Browser. Das Aktivierungswort prüft keine Identität.</small>
     <button class="primary">Übernehmen</button>
   </form>
   <section id="mindcontents">
