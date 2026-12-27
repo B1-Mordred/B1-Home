@@ -4,6 +4,7 @@ import asyncio
 import hashlib
 import os
 import ssl
+import time
 from pathlib import Path
 
 import aiohttp
@@ -20,16 +21,18 @@ PUBLIC = {"/": "terminal.html", "/terminal.css": "terminal.css", "/terminal.js":
 OPS = {"request", "claim", "wake", "cue", "pair", "poll", "close", "voice", "picture", "roomStop"}
 
 
-def app(host, socket="/stations70/view.sock", *, ca="", downloads=terminal_downloads.PUBLISHED):
-    expected = host + ":8843"
+def app(host, socket="/stations70/view.sock", *, ca="", downloads=terminal_downloads.PUBLISHED, name=""):
+    allowed = {catalog.address(host) + ":8843"}
+    if name:
+        allowed.add(name + ":8843")
     slots = asyncio.Semaphore(6)
 
     @web.middleware
     async def guard(req, handler):
         if (
-            req.host != expected
+            req.host not in allowed
             or req.method == "POST"
-            and req.headers.get("Origin") != "https://" + expected
+            and req.headers.get("Origin") != "https://" + req.host
         ):
             return web.Response(status=403)
         return await handler(req)
@@ -111,22 +114,68 @@ def app(host, socket="/stations70/view.sock", *, ca="", downloads=terminal_downl
 
     service = web.Application(client_max_size=3000000, middlewares=[guard])
     terminal_downloads.install(service, host, ca, downloads)
-    for name in PUBLIC:
-        service.router.add_get(name, serve)
+    for path in PUBLIC:
+        service.router.add_get(path, serve)
     service.router.add_post("/view/{op}", send)
+    async def identify(req):
+        return web.json_response({"service": "b1-jarvis", "version": 1, "name": name})
+
+    if name:
+        service.router.add_get("/.well-known/b1-terminal", identify)
     service.on_response_prepare.append(secure)
     return service
 
 
-if __name__ == "__main__":
+def identity(root, host):
+    """Keep the original IP listener for already installed terminals.
+
+    Old installations intentionally discarded their CA key. Their DNS identity
+    is issued separately, selected by SNI, without replacing an existing key.
+    """
     from .nodes import gate
+    from cryptography import x509
+
+    def load(folder):
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+        ctx.load_cert_chain(folder / "server.crt", folder / "server.key")
+        return ctx
+
+    current = root
+    if (root / "server.crt").exists():
+        cert = x509.load_pem_x509_certificate((root / "server.crt").read_bytes())
+        names = cert.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
+        if not any(n.endswith(".local") for n in names.get_values_for_type(x509.DNSName)):
+            current = root / "discovery"
+            if current.is_symlink():
+                raise ValueError("Terminal-CA")
+            current.mkdir(mode=0o700, exist_ok=True)
+    gate.certificates(current, host, terminal=True)
+    fingerprint = hashlib.sha256((current / "ca.crt").read_bytes()).hexdigest()
+    name = "jarvis-" + fingerprint[:16] + ".local"
+    stable = load(current)
+    if current == root:
+        return stable, name, fingerprint
+    old = load(root)
+
+    def choose(sock, sni, context):
+        if sni == name:
+            sock.context = stable
+
+    old.sni_callback = choose
+    return old, name, fingerprint
+
+
+if __name__ == "__main__":
+    from .nodes import rpc
 
     os.umask(0o077)
-    host = catalog.address(os.environ["B1_IOT_ADDRESS"])
-    root = Path("/terminal-tls")
-    gate.certificates(root, host)
-    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-    context.minimum_version = ssl.TLSVersion.TLSv1_2
-    context.load_cert_chain(root / "server.crt", root / "server.key")
-    fingerprint = hashlib.sha256((root / "ca.crt").read_bytes()).hexdigest()
-    web.run_app(app(host, ca=fingerprint), host="0.0.0.0", port=8843, access_log=None, ssl_context=context)
+    link = Path("/terminal-link")
+    endpoint = link / "https.sock"
+    endpoint.unlink(missing_ok=True)
+    while not (link / "address").is_file():
+        time.sleep(0.5)
+    host = catalog.address((link / "address").read_text())
+    context, name, fingerprint = identity(Path("/terminal-tls"), host)
+    rpc.save(link / "name", name.encode())
+    web.run_app(app(host, ca=fingerprint, name=name), path=str(endpoint), access_log=None, ssl_context=context)

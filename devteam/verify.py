@@ -20,8 +20,8 @@ DOCKER = ["docker", "--host", "unix:///var/run/docker.sock"]
 COMPACT_MIB = {"team": 384, "web": 512, "browser": 1024}
 RECIPES = {
     "team": ("devteam/Testfile", "9aeeab3bedaab9ad7784ca4fd830a28026e57df45f230072ab3cfe83af53cd02"),
-    "web": ("deploy/Dockerfile", "735de29729fc34e49ae8736a43da268b23a94c9ca0eca955e4d870229c05f5bb"),
-    "browser": ("deploy/Browserfile", "800122a35ffd5507ff849e7108c97ad362bcf54dccf6a4dbfeca0e85a9a1a659"),
+    "web": ("deploy/Dockerfile", "c0a6975aad12c5a8d992f244701164361485f1b5e2ee1b3e6f219675f9d8157b"),
+    "browser": ("deploy/Browserfile", "a12c74e521d7bbcdfea9027edf15485d8cd5c913d5ae93ff61f151edea803440"),
 }
 # The wrapper runs as the non-root image user. Its stdin is a bounded tar of regular files.
 RUNNER = """

@@ -85,26 +85,53 @@ terminal_compose() {
 }
 terminal_down() {
   if test -f .local/terminals.active; then
-    terminal_compose down
+    terminal_compose down || return 1
     rm -f .local/terminals.active .local/stations70/view.sock
   fi
+  test ! -L .local/terminal-link || return 1
+  rm -f .local/terminal-link/address .local/terminal-link/name .local/terminal-link/https.sock
 }
 terminal_start() {
-  test "$B1_WORKBENCH_ENABLED" = true && test -f .local/web.ready &&
-    test "${B1_WORLD_ENABLED:-$(read_value B1_WORLD_ENABLED)}" != false || {
-      echo "Zuerst den lokalen Arbeitsplatz aktivieren." >&2; exit 1; }
-  node_address
-  test ! -L .local/terminal-tls
-  mkdir -p .local/terminal-tls
-  chmod 700 .local/terminal-tls
-  # Always close the old owner sessions before binding a fresh display socket.
-  compose stop web
-  touch .local/terminals.active
-  terminal_compose up --no-build --pull never --wait --wait-timeout 90 -d gateway || { terminal_down; exit 1; }
-  export B1_TERMINALS_ENABLED=true B1_TERMINAL_ADDRESS="$B1_IOT_ADDRESS"
-  if test -f .local/terminal-tls/ca.crt; then
-    B1_TERMINAL_CA=$(sha256sum .local/terminal-tls/ca.crt | cut -d ' ' -f1)
-    export B1_TERMINAL_CA
+  for path in .local/terminal-tls .local/terminal-link .local/terminal-downloads; do
+    test ! -L "$path" && mkdir -p "$path" && chmod 700 "$path" || return 1
+  done
+  B1_TERMINAL_INTERFACE=$(read_value B1_TERMINAL_INTERFACE)
+  B1_TERMINAL_IP=$(read_value B1_IOT_ADDRESS)
+  if test -n "$B1_TERMINAL_INTERFACE"; then B1_TERMINAL_IP=; fi
+  export B1_TERMINAL_INTERFACE B1_TERMINAL_IP
+  # The host relay selects exactly one private address. The gateway has no network.
+  if test -f .local/web.ready; then compose stop web || return 1; fi
+  touch .local/terminals.active || return 1
+  terminal_compose up --no-build --pull never --wait --wait-timeout 35 -d gateway lan || return 1
+  B1_TERMINAL_ADDRESS=$(cat .local/terminal-link/address) || return 1
+  ca=.local/terminal-tls/ca.crt
+  if test -f .local/terminal-tls/discovery/ca.crt; then ca=.local/terminal-tls/discovery/ca.crt; fi
+  test -s "$ca" || return 1
+  B1_TERMINAL_CA=$(sha256sum "$ca" | cut -d ' ' -f1)
+  test "$(cat .local/terminal-link/name)" = "jarvis-$(printf '%.16s' "$B1_TERMINAL_CA").local" || return 1
+  export B1_TERMINALS_ENABLED=true B1_TERMINAL_ADDRESS B1_TERMINAL_CA
+  echo "Terminal unter https://$(cat .local/terminal-link/name):8843 · $B1_TERMINAL_ADDRESS · CA in $ca"
+}
+terminal_default() {
+  setting=$(read_value B1_TERMINALS_ENABLED)
+  if test "$with_terminals" != true; then
+    test "${setting:-true}" = true && test ! -f .local/terminals.disabled || return 0
   fi
-  echo "Terminal unter https://$B1_IOT_ADDRESS:8843 · CA in .local/terminal-tls/ca.crt"
+  if test "$B1_WORKBENCH_ENABLED" != true || test "$(read_value B1_WORLD_ENABLED)" = false ||
+     { test "$action" != install && test "$action" != offline-import && ! test -f .local/web.ready; }; then
+    if test "$with_terminals" = true; then echo "Zuerst den lokalen Arbeitsplatz aktivieren." >&2; return 1; fi
+    return 0
+  fi
+  if test "$action" = install && test "${B1_IMPORT_ONLY:-0}" != 1; then
+    terminal_compose build gateway || { echo "Terminal-Image fehlt. ./b1 terminals-install ausführen." >&2; failed=1; return 0; }
+  fi
+  if terminal_start; then
+    if test "$with_terminals" = true; then rm -f .local/terminals.disabled; fi
+    return 0
+  fi
+  terminal_down || return 1
+  export B1_TERMINALS_ENABLED=false B1_TERMINAL_ADDRESS= B1_TERMINAL_CA=
+  echo "Terminaldienst nicht bereit. Image, freie LAN-Adresse auf Port 8843 und B1_TERMINAL_INTERFACE prüfen." >&2
+  if test "$with_terminals" = true; then failed=1; fi
+  return 0
 }

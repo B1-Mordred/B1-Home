@@ -4,6 +4,7 @@ import asyncio
 import collections
 import contextlib
 import ipaddress
+import hashlib
 import json
 import os
 import secrets
@@ -14,7 +15,7 @@ from pathlib import Path
 from . import catalog as c, rpc, vault
 
 
-def certificates(root, host):
+def certificates(root, host, *, terminal=False):
     from cryptography import x509
     from cryptography.hazmat.primitives import hashes, serialization
     from cryptography.hazmat.primitives.asymmetric import rsa
@@ -59,6 +60,7 @@ def certificates(root, host):
                     x509.SubjectAlternativeName(
                         [
                             x509.DNSName(host),
+                            *([x509.DNSName(terminal_name)] if terminal else []),
                             x509.IPAddress(ipaddress.ip_address(host)),
                             x509.IPAddress(ipaddress.ip_address("127.0.0.1")),
                         ]
@@ -67,7 +69,9 @@ def certificates(root, host):
                 )
             return b.sign(ca, hashes.SHA256()).public_bytes(pem)
 
-        rpc.save(ca_file, cert(issuer, ca, True))
+        ca_bytes = cert(issuer, ca, True)
+        terminal_name = "jarvis-" + hashlib.sha256(ca_bytes).hexdigest()[:16] + ".local"
+        rpc.save(ca_file, ca_bytes)
         rpc.save(
             key_file,
             server.private_bytes(
@@ -77,7 +81,12 @@ def certificates(root, host):
         rpc.save(crt_file, cert(name(host), server, False))
         # The CA private key is deliberately not retained.
     leaf = x509.load_pem_x509_certificate(crt_file.read_bytes())
-    if leaf.subject.get_attributes_for_oid(NameOID.COMMON_NAME)[0].value != host:
+    if terminal:
+        # A terminal has a stable DNS identity. Broker IP checks remain strict.
+        name = "jarvis-" + hashlib.sha256(ca_file.read_bytes()).hexdigest()[:16] + ".local"
+        if name not in leaf.extensions.get_extension_for_class(x509.SubjectAlternativeName).value.get_values_for_type(x509.DNSName):
+            raise ValueError("Terminalname stimmt nicht mit Zertifikat überein")
+    elif leaf.subject.get_attributes_for_oid(NameOID.COMMON_NAME)[0].value != host:
         raise ValueError("Broker-Adresse geändert")
     return ca_file.read_text(), leaf.fingerprint(
         hashes.SHA1()

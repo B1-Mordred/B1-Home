@@ -9,11 +9,22 @@ Auf B1 laufen die Modelle, Sprecherprüfung, Freigaben und Datenhaltung im beste
 | Android ab 9 | [Lokale APK](../terminals/android/) mit aktuellem System-WebView | Vollbild, optional als Startbildschirm |
 | ESP32-S3 mit Display | [LVGL-Firmware](../terminals/esp32/) für die unten beschriebene Hardware | Ring, Sprache, kurze Texte und Messwerte |
 
-**Für einen ersten Test** genügt auf Windows, Debian oder Android ein aktueller Chromium-Browser. Nach der Zertifikatseinrichtung `https://<B1-IP>:8843/` öffnen. Im Browsermenü die Web-App installieren, sofern angeboten, oder das Vollbildsymbol neben der Uhr verwenden. Pro Gerät einen Weg wählen. Die APK, ein Desktop-Kioskprofil und der normale Browser haben getrennte Kopplungen. Kiosk-Vollbild allein sperrt das Betriebssystem nicht.
+## JARVIS automatisch finden
+
+1. B1 nach dem [Update](#b1-vorbereiten) im bisherigen Profil starten. Der Start zeigt den Namen `jarvis-<16 Hexzeichen>.local`, die aktuelle Adresse und den Pfad zur öffentlichen CA. Der Name hängt von der lokalen CA ab und bleibt bei DHCP-Wechseln gleich.
+2. Auf dem Ziel die öffentliche CA über einen vertrauenswürdigen Weg prüfen und für den verwendeten Browser einrichten. Die lokal signierte APK und die Firmware enthalten die CA bereits. Nur die zum eigenen B1 gehörenden Pakete verwenden.
+3. Das Terminal starten. Unter Windows und Debian sucht der Starter automatisch. Bei mehreren Treffern den Namen mit B1 vergleichen und auswählen. Ein für B1 erstelltes Paket bevorzugt seinen eigenen Server. Android und ESP32-S3 suchen gezielt nach der eingebauten Identität. Der Browser verwendet unter **Terminal herunterladen → Im Browser öffnen** den stabilen Namen. Die Web-App bei Bedarf aus dieser Adresse installieren.
+4. Bei der ersten Verbindung [am B1 freigeben](#einmal-koppeln). Eine Dienstanzeige allein erteilt keine Berechtigung. Ein Festgerät behält seine Kopplung bei gleicher Browseradresse und unverändertem Profil. Beim Umstieg von der IP auf den Namen entsteht eine eigene Browseradresse, die einmal neu gekoppelt werden muss.
+
+Der Dienst kündigt `_b1-jarvis._tcp.local.` per mDNS auf UDP 5353 an. Er verwendet nur den gewählten privaten LAN-Anschluss und TCP 8843. Der Vermittler hat keinen Zugriff auf Zertifikatsschlüssel oder den Arbeitsplatz. Das HTTPS-Gateway besitzt nur einen Unix-Socket zum Vermittler und einen separaten, auf Terminalaktionen begrenzten Zugang. Es prüft Host und Origin gemeinsam. Die Verwaltung bleibt lokal auf B1.
+
+**Falls die Suche leer bleibt** auf B1 mit `./b1 status` die Container `gateway` und `lan` prüfen. Im selben lokalen Netz arbeiten und die Multicast-Einstellungen am WLAN-Zugangspunkt prüfen. Bei mehreren Netzwerkkarten `B1_TERMINAL_INTERFACE` in `.env` auf die gewünschte LAN-Karte setzen. Eine fest gesetzte `B1_IOT_ADDRESS` bindet den Dienst andernfalls genau an diese IP. Für DHCP die Adresse leer lassen oder die Karte ausdrücklich wählen. Das Gateway folgt einer Änderung der IPv4 auf dieser Karte. Bei einem Wechsel auf eine andere Netzwerkkarte das Profil erneut starten.
+
+**Manueller Zugang.** Auf dem Desktop stehen die Namens- und IP-Eingabe bereit. Android bietet während der Suche den vorgegebenen Namen und die ursprüngliche IP an. Die ESP32-Firmware kann die beim Bau hinterlegte Adresse mit dem festen TLS-Namen nutzen. Der direkte IP-Zugang im Browser ist nur gültig, solange die Adresse im Zertifikat stimmt. Nach einem IP-Wechsel den stabilen Namen verwenden. Für getrennte Netze ohne mDNS eine geeignete lokale Namensauflösung einrichten. Zertifikatswarnungen immer prüfen.
 
 ## Download vor der Anmeldung
 
-Auf der ersten Anmeldeseite und auf der Kopplungsseite unter `https://<B1-IP>:8843/` **Terminal herunterladen** aufklappen. Die Liste zeigt die zum Browser passende Plattform zuerst. Die Auswahl ist frei. Es werden nur lokale Dateien ausgeliefert. Zum Herunterladen ist kein Anmeldecode nötig. Für die spätere Nutzung muss das Gerät am B1 gekoppelt werden.
+Auf der ersten Anmeldeseite und auf der Kopplungsseite unter dem angezeigten HTTPS-Namen **Terminal herunterladen** aufklappen. Die Liste zeigt die zum Browser passende Plattform zuerst. Die Auswahl ist frei. Es werden nur lokale Dateien ausgeliefert. Zum Herunterladen ist kein Anmeldecode nötig. Für die spätere Nutzung muss das Gerät am B1 gekoppelt werden.
 
 | Download | Verwendung |
 | --- | --- |
@@ -23,7 +34,7 @@ Auf der ersten Anmeldeseite und auf der Kopplungsseite unter `https://<B1-IP>:88
 | `JARVIS-ESP32-S3.zip` | Auf diesem B1 gebaut. Enthält Bootloader, Partitionstabelle, signierte Anwendung, Prüfschlüssel, USB-Werkzeug und Anleitung für das Referenzboard. |
 | `JARVIS-Android-Quellcode.zip` und `JARVIS-ESP32-S3-Quellcode.zip` | Quellcode für einen eigenen Build. Enthält die jeweilige Bauanleitung. |
 
-Die Desktop-Pakete und Quelltexte stehen mit den aktualisierten Docker-Images zur Verfügung. Beim Start mit Terminalprofil ist die Adresse im Desktop-Starter voreingestellt. Sonst fragt der Starter nach der privaten IP. Auf Port 8843 lässt sich die Web-App bei unterstützten Browsern über **Web-App auf diesem Gerät installieren** einrichten. Das funktioniert auch ohne fertige APK.
+Die Desktop-Pakete und Quelltexte stehen mit den aktualisierten Docker-Images zur Verfügung. Bei aktivem Terminaldienst enthalten sie den zum B1 gehörenden Namen und die ursprüngliche IP. Ohne Vorgabe startet die automatische Suche. Auf Port 8843 lässt sich die Web-App bei unterstützten Browsern über **Web-App auf diesem Gerät installieren** einrichten. Das funktioniert auch ohne fertige APK.
 
 ### Fertige APK und Firmware bereitstellen
 
@@ -36,24 +47,27 @@ python3 terminals/release.py esp32 "$HOME/jarvis-keys/esp.key"
 
 Der jeweilige Befehl baut, signiert und prüft das Paket. Danach liegt es im geschützten Ordner `.local/terminal-downloads/`. Die Webdienste haben darauf nur Lesezugriff. Den Downloadbereich schließen und erneut öffnen. Die fertigen Pakete erscheinen automatisch. Es gibt keinen Build-Auftrag aus dem Browser. Zum Rückzug die entsprechende Datei aus dem Downloadordner entfernen.
 
-Beide Dienste berücksichtigen die Adresse, das Zertifikat und den Quellstand der Anwendung. Nach Änderungen die Docker-Images aktualisieren, mit dem passenden Terminalprofil neu starten und das betroffene Paket erneut bauen. Ein anderer Netzteilnehmer darf Pakete herunterladen, aber keine eigene Datei bereitstellen. Private Schlüssel, WLAN-Passwörter und Kopplungsdaten gehören nie in den Downloadordner.
+Beide Dienste berücksichtigen die CA und den Quellstand der Anwendung. Ein DHCP-Wechsel allein erfordert keinen neuen Build. Nach Änderungen die Docker-Images aktualisieren, mit dem passenden Terminalprofil neu starten und das betroffene Paket erneut bauen. Ein anderer Netzteilnehmer darf Pakete herunterladen, aber keine eigene Datei bereitstellen. Private Schlüssel, WLAN-Passwörter und Kopplungsdaten gehören nie in den Downloadordner.
 
 Unter **SHA-256 prüfen** steht der Wert für jede angebotene Datei. Zur Kontrolle direkt am B1 mit der Ausgabe des Baubefehls vergleichen. Auf Windows zeigt `Get-FileHash .\JARVIS-Windows.zip` die lokale Prüfsumme an, auf Debian `sha256sum JARVIS-Debian.zip`. Den öffentlichen ESP-Prüfschlüssel unabhängig vom ZIP mit dem auf B1 erzeugten Schlüssel vergleichen.
 
 ## B1 vorbereiten
 
-1. Im Betriebsklon aktive Geräteaufträge abschließen, lokale Änderungen sichern und die feste private IPv4-Adresse in `.env` als `B1_IOT_ADDRESS` setzen. Die folgenden Beispiele verwenden `192.168.65.2`. Den Zugriff auf TCP 8843 auf die vorgesehenen LAN-Geräte begrenzen. Die Verwaltung bleibt auf [B1](http://127.0.0.1:8787).
+1. Im Betriebsklon aktive Geräteaufträge abschließen, lokale Änderungen sichern und bei mehreren LAN-Anschlüssen die Zielkarte wählen. Die folgenden Beispiele verwenden `192.168.65.2`. Den Zugriff auf TCP 8843 auf die vorgesehenen LAN-Geräte begrenzen. Die Verwaltung bleibt auf [B1](http://127.0.0.1:8787).
 2. Basisinstallation mit Gedächtnis und Arbeitsplatz sowie bei Bedarf [lokale Sprache](JARVIS-4.1.md) vorbereiten. Im Betriebsklon auf `main` aktualisieren. Der Profilstart beendet bisherige Websitzungen.
-3. Für die Grundausstattung die folgenden Befehle verwenden. Für Sensoren und Kameras stattdessen das entsprechende [kombinierte Startprofil](JARVIS-7.5.md#update-auf-b1) wählen. `./b1 offline` allein öffnet keinen Terminalzugang.
+3. Für die Grundausstattung die folgenden Befehle verwenden. Für Sensoren und Kameras stattdessen das entsprechende [kombinierte Startprofil](JARVIS-7.5.md#update-auf-b1) wählen. Auch `./b1 offline`, `./b1 web` und der lokale `./b1 start` starten das Terminal standardmäßig. Nur das bisher genutzte Profil wählen, um Websuche, Geräte oder Kameras beizubehalten.
 
 ```sh
 ./b1 backup
 git pull --ff-only
 ./b1 terminals-install
-./b1 offline-terminals
+./b1 offline
+./b1 status
 ```
 
-Nach dem ersten Start das **öffentliche** Zertifikat `.local/terminal-tls/ca.crt` auf B1 prüfen. Für Browser und Desktop das Zertifikat über einen vertrauenswürdigen Weg in den verwendeten Zertifikatsspeicher übernehmen. Für APK und ESP32 beim lokalen Bau einbinden. Fingerabdruck am B1 und am Ziel vergleichen, beispielsweise mit `openssl x509 -in ca.crt -noout -fingerprint -sha256`. Bei einer Warnung Adresse, Uhrzeit und Zertifikat prüfen. Schlüssel bleiben auf B1. Für ein abgeschottetes Netz beschreibt [JARVIS 7](JARVIS-7.md#update-auf-b1) die Übertragung fertiger Images.
+Zum Abschalten `./b1 terminals-off` verwenden. Der Stopp bleibt beim nächsten normalen Start erhalten. Mit `./b1 offline-terminals` oder dem entsprechenden kombinierten Profil wieder aktivieren. `B1_TERMINALS_ENABLED=false` in `.env` deaktiviert den automatischen Start. Ist das Image nicht vorhanden oder das LAN mehrdeutig, bleibt das lokale System verfügbar.
+
+Nach dem ersten Start das **öffentliche** Zertifikat `.local/terminal-tls/ca.crt` auf B1 prüfen. Bei einer bestehenden IP-Installation bleiben die alten Schlüssel erhalten. Für den neuen DNS-Namen zeigt B1 dann `.local/terminal-tls/discovery/ca.crt` an. Bei manuellen Builds unten ebenfalls diesen Pfad verwenden. Die Freigabe von Terminal-Downloads erfolgt erst nach dem Start des aktualisierten Images. Für Browser und Desktop das Zertifikat über einen vertrauenswürdigen Weg in den verwendeten Zertifikatsspeicher übernehmen. Für APK und ESP32 beim lokalen Bau einbinden. Fingerabdruck am B1 und am Ziel vergleichen, beispielsweise mit `openssl x509 -in ca.crt -noout -fingerprint -sha256`. Bei einer Warnung Adresse, Uhrzeit und Zertifikat prüfen. Schlüssel bleiben auf B1. Für ein abgeschottetes Netz beschreibt [JARVIS 7](JARVIS-7.md#update-auf-b1) die Übertragung fertiger Images.
 
 ## Einmal koppeln
 
@@ -79,19 +93,19 @@ Unter **Terminaleinstellungen** lässt sich das automatische Dimmen abschalten. 
 
 ## Windows und Debian
 
-Die Starter richten einen eigenen Browserprofilordner im Benutzerkonto ein und warten beim Start auf Port 8843. Eine automatische Betriebssystemanmeldung richten sie nicht ein. Zum Entfernen des Autostarts den jeweils letzten, auskommentierten Befehl verwenden. Profil und Kopplung separat löschen.
+Die Starter richten einen eigenen Browserprofilordner im Benutzerkonto ein. Die lokale Suchseite bleibt zusammen mit dem jeweiligen Starter im selben Verzeichnis. Eine automatische Betriebssystemanmeldung richten sie nicht ein. Zum Entfernen des Autostarts den jeweils letzten, auskommentierten Befehl verwenden. Profil und Kopplung separat löschen.
 
 **Windows** mit lokal zugelassenen PowerShell-Skripten und installiertem Chrome oder Chromium. Zum sofortigen Start die ausgegebene Verknüpfung öffnen.
 
 ```powershell
-.\terminals\desktop\windows.ps1 -B1 192.168.65.2
+.\terminals\desktop\windows.ps1
 # .\terminals\desktop\windows.ps1 -Remove
 ```
 
-**Debian** mit Python 3, Chromium und einem Desktop mit XDG-Autostart.
+**Debian** mit Python 3, Chromium, Avahi (`avahi-daemon`, `avahi-utils`, `libnss-mdns`) und einem Desktop mit XDG-Autostart.
 
 ```sh
-sh terminals/desktop/debian.sh 192.168.65.2
+sh terminals/desktop/debian.sh
 "${XDG_DATA_HOME:-$HOME/.local/share}/jarvis-terminal/start.sh" --run
 # sh terminals/desktop/debian.sh --remove
 ```

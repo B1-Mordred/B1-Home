@@ -1,9 +1,9 @@
 FROM python:3.12-slim-bookworm@sha256:632b142d1919e68b62ff253ce73cec78dc0ea7ae7809f096f50e36311ac3d0b2
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 WORKDIR /srv
-RUN python -m pip install --no-cache-dir --only-binary=:all: aiohttp==3.14.5 cryptography==50.0.2
-COPY app/__init__.py app/terminal_gateway.py app/terminal_downloads.py ./app/
-COPY terminals/desktop/windows.ps1 terminals/desktop/debian.sh ./terminals/desktop/
+RUN python -m pip install --no-cache-dir --only-binary=:all: aiohttp==3.14.5 cryptography==50.0.2 zeroconf==0.154.1 ifaddr==0.2.0
+COPY app/__init__.py app/terminal_gateway.py app/terminal_downloads.py app/terminal_lan.py ./app/
+COPY terminals/desktop/windows.ps1 terminals/desktop/debian.sh terminals/desktop/search.html ./terminals/desktop/
 COPY terminals/provision.py ./terminals/
 COPY terminals/android/AndroidManifest.xml terminals/android/Terminal.java terminals/android/build.sh terminals/android/ring.xml terminals/android/trust.xml ./terminals/android/
 COPY terminals/esp32/platformio.ini terminals/esp32/update.sh ./terminals/esp32/

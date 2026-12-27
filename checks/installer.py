@@ -29,6 +29,13 @@ class Installer(unittest.TestCase):
         self.env={"TRACE":str(self.trace),"PATH":str(self.root)+":/usr/bin:/bin"}
         self.exe("docker", '''#!/bin/sh
 echo "$@" >> "$TRACE"
+case "$*" in
+  *"terminals.yaml up "*)
+    if test -n "$NO_LAN"; then exit 1; fi
+    printf 192.168.65.2 > .local/terminal-link/address
+    printf dummy > .local/terminal-tls/ca.crt
+    printf 'jarvis-b5a2c96250612366.local' > .local/terminal-link/name ;;
+esac
 if test "$1" = context; then echo unix:///var/run/docker.sock; fi
 case "$*" in *--entrypoint*nvidia-smi*) if test -n "$GPU_FAIL"; then exit 1; fi ;; esac
 exit 0
@@ -500,19 +507,29 @@ esac
 
     def test_terminal_offline_and_revoke(self):
         self.invoke("install")
-        self.invoke("offline-terminals",False)
+        self.assertIn("-d gateway lan", self.invoke("start"))
+        self.assertIn("-d gateway lan", self.invoke("offline"))
+        self.assertIn("-d gateway lan", self.invoke("web"))
+        self.assertNotIn("terminals.yaml down", self.invoke("web-reload"))
+        self.invoke("terminals-off")
+        self.assertNotIn("-d gateway", self.invoke("offline"))
+        self.env["NO_LAN"]="1"
+        self.assertIn("--wait-timeout 120 web", self.invoke("offline-terminals",False))
+        del self.env["NO_LAN"]
         with (self.root/".env").open("a") as f:f.write("\nB1_IOT_ADDRESS=192.168.65.2\n")
         self.assertIn("terminals.yaml build gateway",self.invoke("terminals-install"))
         log=self.invoke("offline-terminals")
         self.assertLess(log.index("stop adapter forge connect research"),log.index("-d gateway"))
-        self.assertIn("up --no-build --pull never --wait --wait-timeout 90 -d gateway",log)
+        self.assertIn("up --no-build --pull never --wait --wait-timeout 35 -d gateway lan",log)
         self.assertNotIn("devices.yaml",log)
         linked=self.invoke("web-terminals")
         self.assertIn("-d gateway",linked)
         self.assertIn("--wait-timeout 90 research",linked)
         self.assertNotIn("--wait-timeout 120 adapter",linked)
         self.assertIn("terminals.yaml down",self.invoke("offline"))
-        self.assertNotIn("terminals.yaml",self.invoke("start"))
+        self.assertIn("-d gateway lan",self.invoke("start"))
+        with (self.root/".env").open("a") as f:f.write("\nB1_TERMINALS_ENABLED=false\n")
+        self.assertNotIn("-d gateway", self.invoke("offline"))
 
     def test_local_lights_default_on_and_explicit_revoke(self):
         log=self.invoke("install")

@@ -47,8 +47,15 @@ void network(void*){
     for(;;){
         delay(1500);
         if(!WiFi.isConnected()){
-            lockScreen(g,"WLAN getrennt");restart=true;
+            routeIP=0;lockScreen(g,"WLAN getrennt");restart=true;
             continue;
+        }
+        if(!routeIP.load()){
+            lockScreen(g,"Suche JARVIS ...");restart=true;
+            IPAddress found=findB1();
+            if(!localIP(found))continue;
+            routeIP=uint32_t(found);
+            configTime(0,0,found.toString().c_str()); // local NTP only
         }
         if(!cookie.length()){
             if(pending.length()&&millis()-sent>120000)pending="";
@@ -235,7 +242,6 @@ void setup(){
     }
     WiFi.persistent(false);WiFi.mode(WIFI_STA);WiFi.setAutoReconnect(true);
     WiFi.begin(prefs.getString("ssid").c_str(),prefs.getString("pass").c_str());
-    configTime(0,0,B1_HOST); // local NTP only
     grants=xQueueCreate(1,sizeof(Grant));displays=xQueueCreate(1,sizeof(Display));replies=xQueueCreate(1,sizeof(Reply));
     if(!grants||!displays||!replies)ESP.restart();
     audioOK=sound::install(I2S_NUM_0,true)&&i2s_stop(I2S_NUM_0)==ESP_OK&&sound::install(I2S_NUM_1,false);

@@ -4,7 +4,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 WORKDIR /srv
 RUN python -m pip install --no-cache-dir --only-binary=:all: aiohttp==3.14.5 pillow==13.0.0 zxing-cpp==2.3.0 numpy==1.26.4 sqlcipher3==0.7.0 XlsxWriter==3.2.9 python-dateutil==2.9.0.post0 tzdata==2025.2 defusedxml==0.7.1 zeroconf==0.154.1 ifaddr==0.2.0
 COPY app ./app
-COPY terminals/desktop/windows.ps1 terminals/desktop/debian.sh ./terminals/desktop/
+COPY terminals/desktop/windows.ps1 terminals/desktop/debian.sh terminals/desktop/search.html ./terminals/desktop/
 COPY terminals/provision.py ./terminals/
 COPY terminals/android/AndroidManifest.xml terminals/android/Terminal.java terminals/android/build.sh terminals/android/ring.xml terminals/android/trust.xml ./terminals/android/
 COPY terminals/esp32/platformio.ini terminals/esp32/update.sh ./terminals/esp32/

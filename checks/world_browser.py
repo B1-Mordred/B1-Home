@@ -35,9 +35,10 @@ class Browser(baseline.Browser):
         for path in PUBLIC:
             station.router.add_get(path, asset)
         address = "192.168.65.2"
-        downloads.install(station, address, "test-ca", root)
+        digest_ca = "a" * 64
+        downloads.install(station, address, digest_ca, root)
         server = await self.listen(station)
-        apk = root / downloads.release_name("JARVIS.apk", address, "test-ca")
+        apk = root / downloads.release_name("JARVIS.apk", address, digest_ca)
         with zipfile.ZipFile(apk, "w") as archive:
             archive.writestr("AndroidManifest.xml",b"fixture")
             archive.writestr("classes.dex",b"sample")
@@ -57,7 +58,10 @@ class Browser(baseline.Browser):
                     first = page.locator("#terminalDownloads a").first
                     await first.wait_for()
                     self.assertEqual(await first.get_attribute("download"),filename)
-                    self.assertEqual(await page.locator("#terminalDownloads a").count(),4 + int(site is server))
+                    self.assertEqual(await page.locator("#terminalDownloads a[download]").count(),4 + int(site is server))
+                    if site is server:
+                        self.assertEqual(await page.locator("#terminalDownloads a:not([download])").get_attribute("href"),
+                                         "https://jarvis-aaaaaaaaaaaaaaaa.local:8843/")
                     await page.click("#terminalDownloads details summary")
                     self.assertTrue(await page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
                     async with page.expect_download() as job:
@@ -78,6 +82,38 @@ class Browser(baseline.Browser):
                     await page.close()
             finally:
                 await browser.close()
+
+    async def test_desktop_discovery_chooser_and_manual_address(self):
+        import tempfile
+        from shutil import copyfile
+        a, b = "jarvis-0123456789abcdef.local", "jarvis-fedcba9876543210.local"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            screen = root/"search.html"
+            copyfile(Path(__file__).resolve().parents[1]/"terminals/desktop/search.html",screen)
+            routes = root/"routes.js"
+            routes.write_text(f'stations("","",["{a}","{b}","8.8.8.8","fake.local"]);')
+            async with async_playwright() as pw:
+                browser = await pw.chromium.launch(headless=True, executable_path=os.getenv("CHROMIUM"),
+                    args=["--disable-dev-shm-usage","--disable-gpu","--disable-background-networking"])
+                try:
+                    page = await browser.new_page(viewport={"width":390,"height":700})
+                    page.set_default_timeout(12000)
+                    await page.route("https://**", lambda route: route.fulfill(body="QA", content_type="text/html"))
+                    await page.goto(screen.as_uri())
+                    await page.wait_for_selector("#list button")
+                    self.assertEqual(await page.locator("#list button").count(), 2)
+                    await page.click("summary")
+                    await page.fill("input","8.8.8.8")
+                    await page.click("form button")
+                    self.assertEqual(page.url, screen.as_uri())
+                    await page.click("#list button:first-child")
+                    await page.wait_for_url(f"https://{a}:8843/")
+                    routes.write_text(f'stations("{b}","",["{a}","{b}"]);')
+                    await page.goto(screen.as_uri())
+                    await page.wait_for_url(f"https://{b}:8843/")
+                finally:
+                    await browser.close()
 
     async def test_regulation_channels(self):
         from unittest.mock import AsyncMock

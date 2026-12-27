@@ -51,6 +51,14 @@
         checksum.textContent=file+"\n"+info.sha256;hashes.append(checksum);
       }
       if(!list.children.length)throw Error();
+      const station=response.headers.get("X-B1-Terminal");
+      if(/^jarvis-[a-f0-9]{16}\.local$/.test(station)&&location.hostname!==station){
+        const open=document.createElement("a");
+        open.href="https://"+station+":8843/";
+        open.rel="noopener noreferrer";open.target="_blank";
+        open.textContent="Im Browser öffnen · "+station;
+        list.append(open);
+      }
       list.append(hashes);
       const missing=[];
       if(!files["JARVIS.apk"])missing.push("Android-APK");

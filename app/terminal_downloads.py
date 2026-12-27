@@ -6,6 +6,7 @@ import io
 import os
 from pathlib import Path
 import stat
+import re
 import zipfile
 
 from .nodes import catalog
@@ -14,8 +15,8 @@ ROOT = Path(__file__).resolve().parents[1]
 PUBLISHED = Path("/terminal-downloads")
 PREFIX = "/terminal-apps/"
 KITS = {
-    "JARVIS-Windows.zip": ("desktop/windows.ps1",),
-    "JARVIS-Debian.zip": ("desktop/debian.sh",),
+    "JARVIS-Windows.zip": ("desktop/windows.ps1", "desktop/search.html"),
+    "JARVIS-Debian.zip": ("desktop/debian.sh", "desktop/search.html"),
     "JARVIS-Android-Quellcode.zip": (
         "provision.py", "android/AndroidManifest.xml", "android/Terminal.java",
         "android/build.sh", "android/ring.xml", "android/trust.xml",
@@ -34,15 +35,20 @@ LIMIT = 8 * 1024 * 1024
 
 
 def release_name(name, host, ca):
-    # A site build becomes unavailable on IP, CA or relevant source changes.
-    digest = hashlib.sha256((catalog.address(host) + "/" + ca).encode("ascii"))
+    # DNS identity and embedded trust anchor survive a DHCP change.
+    catalog.address(host)
+    digest = hashlib.sha256(("dns-v1/" + ca).encode("ascii"))
     for entry in KITS[NATIVE[name]]:
         digest.update(hashlib.sha256((ROOT / "terminals" / entry).read_bytes()).digest())
     return digest.hexdigest() + "-" + name
 
 
 @functools.lru_cache(maxsize=12)
-def kit(name, host):
+def kit(name, host, station=""):
+    if host:
+        catalog.address(host)
+    if station and not re.fullmatch(r"jarvis-[a-f0-9]{16}\.local", station):
+        raise ValueError("Terminalname")
     out = io.BytesIO()
     with zipfile.ZipFile(out, "w", compression=zipfile.ZIP_DEFLATED) as archive:
         def add(path, data):
@@ -55,12 +61,13 @@ def kit(name, host):
         add("Anleitung.md", (ROOT / "docs/TERMINALS.md").read_bytes())
         if name == "JARVIS-Windows.zip":
             param = " -B1 " + host if host else ""
+            if station:
+                param += " -Station " + station
             add("Installieren.cmd", '@echo off\r\npowershell.exe -NoProfile -File '
                 '"%~dp0terminals\\desktop\\windows.ps1"' + param + '\r\npause\r\n')
         if name == "JARVIS-Debian.zip":
-            address = 'ip=' + host if host else 'printf "Private B1-IP eingeben > "\nread -r ip'
-            add("installieren.sh", '#!/bin/sh\nset -eu\ncd "$(dirname "$0")"\n' + address +
-                '\nexec sh terminals/desktop/debian.sh "$ip"\n')
+            add("installieren.sh", '#!/bin/sh\nset -eu\ncd "$(dirname "$0")"\n'
+                f'exec sh terminals/desktop/debian.sh "{host}" "{station}"\n')
     return out.getvalue()
 
 
@@ -92,10 +99,12 @@ def install(app, host="", ca="", directory=PUBLISHED):
         ip = catalog.address(host)
     except ValueError:
         ip = ""
+    station = ("jarvis-" + ca[:16] + ".local"
+               if ip and re.fullmatch("[0-9a-f]{64}", ca) else "")
     slots = asyncio.Semaphore(2)
 
     def packages(requested):
-        data = {name: kit(name, ip) for name in KITS if requested in (name, "index.json")}
+        data = {name: kit(name, ip, station) for name in KITS if requested in (name, "index.json")}
         if ip and ca:
             for name in NATIVE:
                 if requested not in (name, "index.json"):
@@ -116,7 +125,7 @@ def install(app, host="", ca="", directory=PUBLISHED):
             files = await asyncio.to_thread(packages, name)
             if name == "index.json":
                 return web.json_response({k: dict(size=len(v), sha256=hashlib.sha256(v).hexdigest())
-                                          for k, v in files.items()})
+                                          for k, v in files.items()}, headers={"X-B1-Terminal": station, "Cache-Control":"no-store"})
             if name not in files:
                 raise web.HTTPNotFound()
             mime = "application/vnd.android.package-archive" if name.endswith(".apk") else "application/zip"

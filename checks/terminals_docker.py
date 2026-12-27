@@ -1,6 +1,8 @@
 """Validate the LAN listener and the narrow Unix link under Docker --network none."""
 
+import asyncio
 import hashlib
+from types import SimpleNamespace
 import io
 import ssl
 import zipfile
@@ -11,11 +13,85 @@ from pathlib import Path
 from aiohttp import ClientSession, web
 
 from app.nodes.gate import certificates
-from app.terminal_gateway import app
+from app.terminal_gateway import app, identity
+from app import terminal_lan as lan
 from app import terminal_downloads as downloads
 
 
 class Gateway(unittest.IsolatedAsyncioTestCase):
+    def test_select_one_lan_and_service(self):
+        def nic(name, address):
+            return SimpleNamespace(name=name, ips=[SimpleNamespace(ip=address, network_prefix=24)])
+        adapters = [nic("docker0", "172.17.0.1"), nic("eth0", "192.168.65.2"),
+                    nic("tun0", "10.0.0.1"), nic("eth2", "203.0.113.1")]
+        self.assertEqual(lan.select(adapters), ("eth0","192.168.65.2"))
+        adapters.append(nic("wlan0", "10.0.1.1"))
+        self.assertIsNone(lan.select(adapters))
+        self.assertEqual(lan.select(adapters, "wlan0"), ("wlan0","10.0.1.1"))
+        self.assertIsNone(lan.select(adapters, "eth0", "10.0.1.1"))
+        self.assertIsNone(lan.select(adapters, "eth2"))
+        name = "jarvis-0123456789abcdef.local"
+        info = lan.service_info(name, "192.168.65.2")
+        self.assertEqual(info.server, name + ".")
+        self.assertEqual(info.name, name[:-6]+"._b1-jarvis._tcp.local.")
+        self.assertEqual(info.port, 8843)
+        self.assertEqual(info.properties, {b"v": b"1"})
+        for invalid in ("example.org", "jarvis-1234.local", "a." + name):
+            with self.assertRaises(ValueError):
+                lan.service_info(invalid, "192.168.65.2")
+
+    async def test_discovery_tls_relay_dhcp_and_legacy(self):
+        for legacy in (False, True):
+            with self.subTest(legacy=legacy), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                ip = "192.168.65.2"
+                if legacy:
+                    old_ca, _ = certificates(root, ip)
+                context, name, digest = identity(root, ip)
+                base = root / "discovery" if legacy else root
+                ca = (base / "ca.crt").read_text()
+                self.assertEqual(name, "jarvis-" + hashlib.sha256(ca.encode()).hexdigest()[:16] + ".local")
+                new_ip = "192.168.65.99"
+                context, new_name, new_digest = identity(root, new_ip)
+                self.assertEqual((new_name, new_digest), (name, digest))
+                self.assertEqual(downloads.release_name("JARVIS.apk", ip, digest),
+                                 downloads.release_name("JARVIS.apk", new_ip, digest))
+                socket = root / "https.sock"
+                server = web.AppRunner(app(ip, ca=digest, name=name))
+                await server.setup()
+                await web.UnixSite(server, str(socket), ssl_context=context).start()
+                sessions = set()
+                async def forward(reader, writer):
+                    await lan.relay(reader, writer, sessions, str(socket))
+
+                proxy = await asyncio.start_server(forward, "127.0.0.1", 0)
+                port = proxy.sockets[0].getsockname()[1]
+                async with proxy, ClientSession() as http:
+                    url = f"https://127.0.0.1:{port}"
+                    authority = name + ":8843"
+                    tls = dict(ssl=ssl.create_default_context(cadata=ca), server_hostname=name)
+                    async with http.get(url+"/.well-known/b1-terminal",
+                                        headers={"Host":authority}, **tls) as r:
+                        self.assertEqual(r.status, 200)
+                        self.assertEqual(await r.json(), dict(service="b1-jarvis", version=1, name=name))
+                        self.assertFalse(r.cookies)
+                    async with http.post(url+"/view/pair",headers={"Host":authority,
+                                         "Origin":"https://"+ip+":8843"},json={},**tls) as r:
+                        self.assertEqual(r.status,403)
+                    async with http.get(url+"/",headers={"Host":"wrong.local:8843"},**tls) as r:
+                        self.assertEqual(r.status,403)
+                    async with http.get(url+"/terminal-apps/index.json",headers={"Host":authority},**tls) as r:
+                        self.assertEqual(r.headers["X-B1-Terminal"], name)
+                    async with http.get(url+"/", ssl=ssl.create_default_context(cadata=old_ca if legacy else ca),
+                                        server_hostname=ip, headers={"Host":ip+":8843"}) as r:
+                        self.assertEqual(r.status,200)
+                    with self.assertRaises(ssl.SSLError):
+                        await asyncio.open_connection("127.0.0.1", port, ssl=tls["ssl"],
+                                                      server_hostname="jarvis-0000000000000000.local")
+                await server.cleanup()
+                await asyncio.sleep(.05)
+                self.assertFalse(sessions)
+
     async def test_boundary(self):
         with tempfile.TemporaryDirectory() as tmp:
             host = "192.168.65.2"

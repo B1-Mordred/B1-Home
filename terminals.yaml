@@ -1,26 +1,44 @@
+# Only the encrypted relay uses the host network. It has neither certificates
+# nor access to room, microphone, owner or download files.
+x-limits: &limits
+  image: b1-home-terminals:2
+  user: "${B1_UID:-1000}:${B1_GID:-1000}"
+  read_only: true
+  restart: unless-stopped
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  tmpfs: ["/tmp:size=16m,mode=1777,noexec,nosuid,nodev"]
+  logging: {driver: "none"}
+  mem_limit: 192m
+  pids_limit: 32
 services:
   gateway:
-    image: b1-home-terminals:1
+    <<: *limits
     build: {context: ., dockerfile: deploy/Terminalfile}
-    user: "${B1_UID:-1000}:${B1_GID:-1000}"
-    read_only: true
-    restart: unless-stopped
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
-    tmpfs: ["/tmp:size=16m,mode=1777,noexec,nosuid,nodev"]
-    logging: {driver: "none"}
-    mem_limit: 192m
-    pids_limit: 32
-    ports: ["${B1_IOT_ADDRESS:-127.0.0.1}:8843:8843"]
-    environment:
-      B1_IOT_ADDRESS: "${B1_IOT_ADDRESS:-127.0.0.1}"
+    network_mode: none
     volumes:
       - ./.local/stations70:/stations70:ro
       - ./.local/terminal-downloads:/terminal-downloads:ro
       - ./.local/terminal-tls:/terminal-tls
+      - ./.local/terminal-link:/terminal-link
     healthcheck:
-      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1',8843),2).close()"]
-      interval: 10s
+      test: ["CMD", "python", "-c", "import socket; socket.socket(socket.AF_UNIX).connect('/terminal-link/https.sock')"]
+      interval: 3s
       timeout: 4s
-      retries: 5
+      retries: 6
+      start_period: 8s
+  lan:
+    <<: *limits
+    network_mode: host
+    command: [app.terminal_lan]
+    environment:
+      B1_TERMINAL_IP: "${B1_TERMINAL_IP:-}"
+      B1_TERMINAL_INTERFACE: "${B1_TERMINAL_INTERFACE:-}"
+    volumes:
+      - ./.local/terminal-link:/terminal-link
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os,time; assert time.time()-os.stat('/tmp/ready').st_mtime<10"]
+      interval: 3s
+      timeout: 4s
+      retries: 6
       start_period: 8s

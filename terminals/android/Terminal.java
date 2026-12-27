@@ -2,6 +2,16 @@ package de.b1home.terminal;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.net.nsd.NsdManager;
+import android.net.nsd.NsdServiceInfo;
+import android.graphics.Color;
+import android.view.Gravity;
+import android.widget.Button;
+import android.widget.LinearLayout;
+import android.widget.FrameLayout;
+import android.widget.ProgressBar;
+import android.widget.TextView;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.net.Uri;
@@ -15,7 +25,95 @@ public final class Terminal extends Activity {
     private WebView web;
     private PermissionRequest mic;
     private ValueCallback<Uri[]> picker;
-    private final Runnable reconnect = () -> web.loadUrl(Station.ORIGIN + "/");
+    private volatile String origin = Station.ORIGIN;
+    private LinearLayout search;
+    private TextView status;
+    private boolean closed, loading;
+    private NsdManager nsd;
+    private NsdManager.DiscoveryListener discovery;
+    private final Runnable reconnect = this::discover;
+    private final Runnable direct = this::connect;
+
+    private void stopDiscovery() {
+        web.removeCallbacks(direct);
+        if (discovery != null) {
+            try { nsd.stopServiceDiscovery(discovery); } catch (RuntimeException ignored) {}
+            discovery = null;
+        }
+    }
+
+    private void connect() {
+        if (closed || loading) return;
+        stopDiscovery();
+        loading = true;
+        web.loadUrl(origin + "/");
+    }
+
+    private void retry(String message) {
+        if (closed) return;
+        loading = false;
+        search.setVisibility(View.VISIBLE);
+        status.setText(message);
+        web.removeCallbacks(reconnect);
+        web.postDelayed(reconnect, 8000);
+    }
+
+    private void discover() {
+        if (closed) return;
+        stopDiscovery();
+        web.removeCallbacks(reconnect);
+        search.setVisibility(View.VISIBLE);
+        status.setText("J A R V I S   ·   Suche im lokalen Netz");
+        loading = false;
+        // The signed APK belongs to one site. Ignore other JARVIS installations.
+        if (!Station.ORIGIN.equals(origin) || nsd == null) { connect(); return; }
+        web.postDelayed(direct, 2800);
+        discovery = new NsdManager.DiscoveryListener() {
+            public void onDiscoveryStarted(String type) {}
+            public void onDiscoveryStopped(String type) {}
+            public void onStartDiscoveryFailed(String type, int error) {}
+            public void onStopDiscoveryFailed(String type, int error) {}
+            public void onServiceLost(NsdServiceInfo info) {}
+            public void onServiceFound(NsdServiceInfo info) {
+                if (!(info.getServiceName()+".local").equalsIgnoreCase(Station.HOST)) return;
+                runOnUiThread(() -> {
+                    if (discovery == this && !closed) connect();
+                });
+            }
+        };
+        try { nsd.discoverServices("_b1-jarvis._tcp.", NsdManager.PROTOCOL_DNS_SD, discovery); }
+        catch (RuntimeException unavailable) { stopDiscovery(); connect(); }
+    }
+
+    private void createSearch() {
+        nsd = (NsdManager)getSystemService(NSD_SERVICE);
+        FrameLayout root = new FrameLayout(this);
+        root.addView(web);
+        search = new LinearLayout(this);
+        search.setOrientation(LinearLayout.VERTICAL);
+        search.setGravity(Gravity.CENTER);
+        search.setBackgroundColor(Color.rgb(4,16,31));
+        search.setClickable(true);
+        search.addView(new ProgressBar(this));
+        status = new TextView(this);
+        status.setTextColor(Color.rgb(134,228,255));
+        status.setGravity(Gravity.CENTER);
+        status.setPadding(20,40,20,40);
+        search.addView(status);
+        Button manual = new Button(this);
+        manual.setText("Adresse wählen");
+        manual.setOnClickListener(v -> {
+            String[] options = {Station.HOST, Station.FALLBACK};
+            new AlertDialog.Builder(this).setTitle("Dieser B1").setItems(options,(dialog,i) -> {
+                web.stopLoading();
+                origin = "https://" + options[i] + ":8843";
+                discover();
+            }).show();
+        });
+        search.addView(manual);
+        root.addView(search);
+        setContentView(root);
+    }
 
     private void fullscreen() {
         getWindow().getDecorView().setSystemUiVisibility(
@@ -25,7 +123,7 @@ public final class Terminal extends Activity {
     }
 
     private boolean local(Uri u) {
-        return "https".equals(u.getScheme()) && Station.AUTHORITY.equals(u.getEncodedAuthority());
+        return "https".equals(u.getScheme()) && origin.equals("https://" + u.getEncodedAuthority());
     }
 
     @Override public void onCreate(Bundle saved) {
@@ -33,7 +131,7 @@ public final class Terminal extends Activity {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         fullscreen();
         web = new WebView(this);
-        setContentView(web);
+        createSearch();
         WebSettings settings = web.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
@@ -53,9 +151,21 @@ public final class Terminal extends Activity {
                         Collections.emptyMap(), null);
             }
             @Override public void onReceivedError(WebView w, WebResourceRequest r, WebResourceError e) {
-                if (r.isForMainFrame()) {
-                    w.removeCallbacks(reconnect);
-                    w.postDelayed(reconnect, 8000);
+                if (r.isForMainFrame() && r.getUrl().toString().equals(origin + "/"))
+                    retry("B1 nicht erreichbar · Erneuter Versuch in 8 Sekunden");
+            }
+            @Override public void onReceivedSslError(WebView w, SslErrorHandler h,
+                                                      android.net.http.SslError error) {
+                h.cancel();
+                retry("Zertifikat nicht bestätigt · B1 und Uhrzeit prüfen");
+            }
+            @Override public void onReceivedHttpError(WebView w, WebResourceRequest r, WebResourceResponse error) {
+                if (r.isForMainFrame()) retry("Terminaldienst nicht bereit");
+            }
+            @Override public void onPageCommitVisible(WebView w, String url) {
+                if (loading && url.equals(origin + "/")) {
+                    web.removeCallbacks(reconnect);
+                    search.setVisibility(View.GONE);
                 }
             }
             @Override public void onPageFinished(WebView w, String url) {
@@ -120,6 +230,8 @@ public final class Terminal extends Activity {
         super.onPause();
     }
     @Override protected void onDestroy() {
+        closed = true;
+        stopDiscovery();
         web.removeCallbacks(reconnect);
         if (picker != null) picker.onReceiveValue(null);
         if (mic != null) mic.deny();

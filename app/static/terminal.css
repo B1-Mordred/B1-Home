@@ -126,3 +126,8 @@ body[data-dim=dark]{opacity:.19}
 #operating,button[aria-pressed=true]{color:var(--a)}
 body[data-profile=compact] main{font-size:.86rem}
 @media(prefers-reduced-motion:reduce){body{transition:none}}
+
+@media (prefers-reduced-motion:no-preference){
+  body[data-searching] #wave {animation:terminalSearch 2.2s ease-in-out infinite alternate}
+  @keyframes terminalSearch {from{opacity:.42;transform:scale(.92)}to{opacity:1;transform:scale(1)}}
+}

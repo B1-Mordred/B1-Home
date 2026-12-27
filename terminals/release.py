@@ -45,10 +45,14 @@ Für spätere Updates nur die signierte Anwendung mit update.sh flash einspielen
 def build(platform, key):
     local = ROOT / ".local"
     ca = local / "terminal-tls/ca.crt"
-    host = [v.partition("=")[2].strip() for v in (ROOT / ".env").read_text().splitlines()
-            if v.startswith("B1_IOT_ADDRESS=")][-1]
+    if (ca.parent / "discovery/ca.crt").is_file():
+        ca = ca.parent / "discovery/ca.crt"
+    host = (local / "terminal-link/address").read_text().strip()
     name = "JARVIS.apk" if platform == "android" else "JARVIS-ESP32-S3.zip"
     digest = hashlib.sha256(ca.read_bytes()).hexdigest()
+    station = "jarvis-" + digest[:16] + ".local"
+    if (local / "terminal-link/name").read_text() != station:
+        raise ValueError("Aktiven Terminaldienst und öffentliche CA prüfen")
     filename = release_name(name, host, digest)
     target = local / "terminal-downloads"
     if local.is_symlink() or target.is_symlink() or key.resolve().is_relative_to(target.resolve()):
@@ -75,7 +79,7 @@ def build(platform, key):
             pending.write(data)
         os.replace(pending.name, target / filename)
         print(f"{name} · SHA-256 {hashlib.sha256(data).hexdigest()}")
-        print(f"Im LAN vor der Anmeldung verfügbar unter https://{host}:8843/terminal-apps/{name}")
+        print(f"Im LAN vor der Anmeldung verfügbar unter https://{station}:8843/terminal-apps/{name}")
 
 
 if __name__ == "__main__":

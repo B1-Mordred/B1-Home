@@ -309,7 +309,7 @@
      const audio=blocked?"blocked":mic||track?"busy":hot?.source?"ready":"off";
      const result=await call("poll",{client:ui.client,build:ui.build,audio,restart});
      if(token!==key||rev!==serial||document.hidden)return;
-     restart=false;retry=after=0;last=performance.now();
+     delete document.body.dataset.searching; restart=false;retry=after=0;last=performance.now();
      ui.health(result.locked?"Gesperrt":"B1 verbunden");
      const v=result.view,feed=result.feed;
      if(result.build>ui.build&&!mic&&!track&&!v&&!feed&&key==="@paired"){
@@ -352,10 +352,11 @@
    }catch(error){if(key===token&&serial===rev){
      if(error.status===403){
        try{localStorage.removeItem("b1.paired");}catch{}
-       blank(true);set("status","Verbindung beendet. Neu koppeln.","error");
+       delete document.body.dataset.searching;blank(true);set("status","Verbindung beendet. Neu koppeln.","error");
      }else{
        blank();restart=true;retry=Math.min(5,retry+1);after=performance.now()+1000*2**retry;
-       ui.health("Offline");set("status","B1 nicht erreichbar. Neuer Versuch in "+2**retry+" Sekunden.","error");
+       document.body.dataset.searching="true";
+       ui.health("Offline");set("status","Suche JARVIS · Neuer Versuch in "+2**retry+" Sekunden.","error");
      }
    }}
    finally{checking=false;}

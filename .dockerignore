@@ -26,6 +26,7 @@ reports
 .venv
 .pytest_cache
 terminals/**
+!terminals/desktop/search.html
 !terminals/desktop/windows.ps1
 !terminals/desktop/debian.sh
 !terminals/provision.py

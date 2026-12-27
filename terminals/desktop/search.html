@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="de">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>JARVIS · Terminalsuche</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(ellipse at 50% 32%,#0d2943,#030b15 62%);color:#e9fbff;font:17px/1.5 system-ui;min-height:100vh;display:grid;place-items:center}
+main{width:min(92vw,480px);padding:30px 0;text-align:center}
+.orb{height:clamp(94px,21vh,210px);aspect-ratio:1;border:1px solid #45d6f7;border-radius:50%;margin:12px auto 28px;position:relative;box-shadow:0 0 42px #0288ce50,inset 0 0 60px #0288ce50}
+.orb:after,.orb:before{content:"";position:absolute;inset:8%;border:3px solid transparent;border-top-color:#a1ffff;border-bottom-color:#1789ca;border-radius:50%;animation:turn 3s linear infinite}
+.orb:before{inset:-6%;border-width:1px;border-right-color:#2d749e;animation:turn 5s linear infinite reverse}
+@keyframes turn{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.orb:before,.orb:after{animation:none}}
+h1{font-size:23px;letter-spacing:.42em;margin:0}p{color:#abd4e9}details{margin-top:22px;color:#8ebaca}
+button,input{width:100%;margin:5px 0;background:#071929;border:1px solid #206582;border-radius:8px;color:#bbf6ff;padding:13px;font:inherit}
+button,summary{cursor:pointer}button:hover,button:focus{background:#0b354b;border-color:#82f4fc}
+</style>
+<main>
+<div class="orb"></div><h1>JARVIS</h1>
+<p id="status" role="status">Suche im lokalen Netz …</p>
+<div id="list"></div>
+<details><summary>Adresse manuell eingeben</summary>
+<form><input aria-label="Adresse" placeholder="Private IPv4 oder JARVIS-Name" maxlength="40" autocomplete="off" required>
+<button>Verbinden</button></form></details>
+</main>
+<script>
+"use strict";
+const statusLine=document.getElementById("status"),list=document.getElementById("list");
+const field=document.querySelector("input"),manual=document.querySelector("details");
+function valid(name){
+  if(/^jarvis-[a-f0-9]{16}\.local$/.test(name))return true;
+  const octets=name.split(".").map(Number);
+  return octets.length===4&&octets.join(".")===name&&octets.every(x=>Number.isInteger(x)&&x>=0&&x<=255)&&
+    (octets[0]===10||octets[0]===192&&octets[1]===168||octets[0]===172&&octets[1]>=16&&octets[1]<=31);
+}
+function visit(name){
+  if(!valid(name)){statusLine.textContent="Bitte eine private IP oder einen JARVIS-Namen eingeben.";return;}
+  try{localStorage.setItem("station",name);}catch{}
+  location.replace("https://"+name+":8843/");
+}
+document.querySelector("form").onsubmit=e=>{e.preventDefault();visit(field.value.trim().toLowerCase());};
+let chosen="",previous="";
+try{chosen=localStorage.getItem("station")||"";}catch{}
+function stations(target,ip,found){
+  if(!field.value&&!manual.open)field.value=ip;
+  const names=[...new Set(found.filter(valid))].sort();
+  const wanted=target||chosen;
+  if(!manual.open&&wanted&&names.includes(wanted)){visit(wanted);return;}
+  if(!manual.open&&!wanted&&names.length===1){visit(names[0]);return;}
+  statusLine.textContent=names.length?"JARVIS auswählen":"Suche im lokalen Netz …";
+  if(previous===names.join(","))return;
+  previous=names.join(",");list.replaceChildren();
+  for(const name of names){
+    const button=document.createElement("button");
+    button.textContent=name;button.onclick=()=>visit(name);list.append(button);
+  }
+}
+function refresh(){
+  const script=document.createElement("script");script.src="routes.js?t="+Date.now();
+  script.onload=script.onerror=()=>{script.remove();setTimeout(refresh,2400);};
+  document.head.append(script);
+}
+refresh();
+</script>
+</html>

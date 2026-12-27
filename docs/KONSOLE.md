@@ -147,7 +147,7 @@ Für bereits freigegebene Kameras im LAN ohne Raumterminals beim Start `./b1 off
 
 **Offline-Betrieb**. Der Webcontainer liefert die Bedienelemente, Symbole, Animation und 3D-Vorschau selbst aus. Der Ring nutzt Canvas, die 3D-Vorschau einen lokalen Web Worker. Es gibt keine zusätzlichen Pakete oder externen Schrift-, Grafik- und KI-Dienste für diese Oberfläche. Der Browser-Test läuft mit simulierten Diensten im Docker-Netzwerkmodus `none`.
 
-**Update ohne Netz auf B1**. Git-Abruf und erstmaliger Image-Bau können Netzwerkzugriff benötigen. Für ein bereits eingerichtetes, getrenntes B1 den Quellstand und die daraus gebauten und geprüften Images vorab übertragen. Auf dem Build-Rechner mit `docker image save -o b1-werkstatt.tar b1-home-web:3 b1-home-studio:3` exportieren, auf B1 mit `docker image load -i b1-werkstatt.tar` laden. Danach mit dem passenden Quellstand `./b1 offline` und `./b1 smoke` ausführen. Bei einem System mit Raumterminals auch `b1-home-terminals:1` in den Export aufnehmen und beim Start das passende Terminalprofil wählen. Die übrigen Images und Modelle müssen auf B1 bereits vorliegen.
+**Update ohne Netz auf B1**. Git-Abruf und erstmaliger Image-Bau können Netzwerkzugriff benötigen. Für ein bereits eingerichtetes, getrenntes B1 den Quellstand und die daraus gebauten und geprüften Images vorab übertragen. Auf dem Build-Rechner mit `docker image save -o b1-werkstatt.tar b1-home-web:3 b1-home-studio:3` exportieren, auf B1 mit `docker image load -i b1-werkstatt.tar` laden. Danach mit dem passenden Quellstand `./b1 offline` und `./b1 smoke` ausführen. Bei einem System mit Raumterminals auch `b1-home-terminals:2` in den Export aufnehmen und beim Start das passende Terminalprofil wählen. Die übrigen Images und Modelle müssen auf B1 bereits vorliegen.
 
 ## Funktionsprüfung nach dem Update
 
@@ -157,4 +157,4 @@ Für bereits freigegebene Kameras im LAN ohne Raumterminals beim Start `./b1 off
 - An einem einzeln genutzten Sprachterminal mit übergebenem Arbeitsstand den Lernmodus in der B1-Sitzung aktivieren und beenden. Ohne Alarm wechselt der Ring nach Orange und anschließend zur aktuell gültigen Farbe. Vorhandene Ruhezeiten dabei berücksichtigen.
 - Das Modell freigeben und per Stimme abrufen. Touch-Zoom und Schnitt prüfen. **Gemeinsam genutzt** am B1 bestätigen. Nach der nächsten Statusabfrage müssen Modell und privater Farbhinweis verschwunden sein. Ein weiterer Abruf bleibt gesperrt.
 
-Der lokale Browser-Test deckt die Ansichten mit synthetischen Daten ab. Für das gebaute Gateway-Image prüft `docker run --rm --network none b1-home-terminals:1 unittest checks.terminals_docker` zusätzlich die TLS-Grenze und die freigegebenen Dateien.
+Der lokale Browser-Test deckt die Ansichten mit synthetischen Daten ab. Für das gebaute Gateway-Image prüft `docker run --rm --network none b1-home-terminals:2 unittest checks.terminals_docker` zusätzlich die TLS-Grenze und die freigegebenen Dateien.
