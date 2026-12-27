@@ -201,7 +201,9 @@
         if(verb!=="status")refresh();
         return;
       }
-      clear();
+      // The opening read can return after the user has already entered the code.
+      // show() still clears the form on a project, run or consent change.
+      if(verb!=="status")clear();
       show(s);
       if(panel.open)report(s);
       // Discard status polls started while the settings change was in flight.
@@ -226,7 +228,7 @@
   $("learnDisconnect").onclick=()=>request("disconnect");
   $("learnStop").onclick=$("learningStop").onclick=()=>request("stop");
   $("learningAck").onclick=()=>request("ack");
-  $("learnRefresh").onclick=()=>request("status");
+  $("learnRefresh").onclick=()=>{clear();request("status");};
   $("learnSave").onclick=()=>request("example",{text:$("learnExample").value,event:selected,reviewed:$("learnReviewed").checked});
   $("learnErase").onclick=()=>{
     if(window.confirm("Alle lokalen Lerndaten dieses Projekts löschen und die Erfassung beenden?"))request("erase");

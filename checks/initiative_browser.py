@@ -134,8 +134,27 @@ class Browser(unittest.IsolatedAsyncioTestCase):
                     release.set()
                 await mode("Ruhemodus", "rgb(89, 255, 164)")
                 await page.click('[data-panel="power"]')
-                await page.click("#dialogLearning summary")
-                await page.fill("#learnCode", key)
+                # The opening read may finish between entering the code and starting the run.
+                resume_status = asyncio.Event()
+
+                async def delay_status(route):
+                    if route.request.method == "POST" and route.request.post_data_json.get("verb") == "status":
+                        await resume_status.wait()
+                    await route.continue_()
+
+                await page.route("**/api/desk", delay_status)
+                try:
+                    async with page.expect_request(lambda r: r.url.endswith("/api/desk") and
+                                                   r.method == "POST" and r.post_data_json.get("verb") == "status"):
+                        await page.click("#dialogLearning summary")
+                    revision = await page.evaluate("dialogLearning.revision()")
+                    await page.fill("#learnCode", key)
+                    resume_status.set()
+                    await page.wait_for_function("prev => dialogLearning.revision() !== prev", arg=revision)
+                    self.assertTrue(await page.evaluate("() => !!$('learnCode').value"))
+                finally:
+                    resume_status.set()
+                    await page.unroute("**/api/desk", delay_status)
                 await page.click("#learnStart")
                 await mode("Lernmodus aktiv", "rgb(255, 179, 64)")
                 await page.click("#core")
