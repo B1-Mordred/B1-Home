@@ -356,7 +356,7 @@
      }else{
        blank();restart=true;retry=Math.min(5,retry+1);after=performance.now()+1000*2**retry;
        document.body.dataset.searching="true";
-       ui.health("Offline");set("status","Suche JARVIS · Neuer Versuch in "+2**retry+" Sekunden.","error");
+       ui.health("Offline");set("status","B1 nicht erreichbar. Neuer Versuch in "+2**retry+" Sekunden.","error");
      }
    }}
    finally{checking=false;}
