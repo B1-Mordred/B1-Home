@@ -7,7 +7,8 @@ window.voiceUI=(()=>{
   const permissions={location:"Standort und Sonnenzeiten · für externe Daten zusätzlich Websuche · Stufe 3",inventory:"Inventar und Lagerorte lesen · Stufe 3",booking:"Inventar nach erneuter Sprachbestätigung buchen · Stufe 4",research:"Websuche · Suchbegriff verlässt B1",context:"Gespräch und Rückfragen",calendar:"Kalender",tasks:"Aufgaben",files:"Projektwissen",
     scene:"Raumauskünfte",reports:"Auftragsergebnisse vorlesen",timer:"Timer",card:"Aufgaben entwerfen",
     adapterRead:"Aktive Sensorwerte vorlesen · Stufe 3",wled:"WLED-Licht direkt steuern · unkritisch · Stufe 2",light:"Lichtänderungen vorschlagen",ptz:"Kamera manuell bewegen",
-    initiative:"Eigeninitiative und Erklärungen",delegation:"Projektaufträge und globaler Notstopp",partner:"Persönliche Werkstatt und Navigation",duplex:"Gegensprechen im Dialog",nodes:"Geräteverzeichnis, Raumstatus, Anwesenheit und Gerätestopp",vacuum:"Saugerstatus, Stopp und Vorschläge",world:"Arbeitsplatz und bestätigte Ablageorte"};
+    initiative:"Eigeninitiative und Erklärungen",delegation:"Projektaufträge und globaler Notstopp",partner:"Persönliche Werkstatt und Navigation",
+    settings:"B1-Einstellungen per Sprache ändern · Stufe 4 · für ganz B1, mit Bestätigung",duplex:"Gegensprechen im Dialog",nodes:"Geräteverzeichnis, Raumstatus, Anwesenheit und Gerätestopp",vacuum:"Saugerstatus, Stopp und Vorschläge",world:"Arbeitsplatz und bestätigte Ablageorte"};
   const advanced={semantic:"Lokale KI für Zielvorschläge und bestätigte persönliche Auskünfte",
     preferences:"Persönliche Antwortvorlieben speichern",
     expression:"Situativer Ausdruck · Stufe 2",extended:"Längerer Verlauf · 10 Minuten",
@@ -422,6 +423,41 @@ window.voiceUI=(()=>{
       })));box.append(row);$("voicePeople").append(box);
     }
     $("voicePeople").hidden=!!challenge;
+    return state.profiles;
+  }
+  function showSetting(target,focus){
+    if($("voiceOpen").hidden||busyUI||panel.open)return;
+    panel.showModal();
+    run(async mark=>{
+      const people=await load(mark);
+      if(!people||!valid(mark)||challenge||target.project!==scope)return;
+      if(target.topic==="diagnostics"){
+        $("voiceDiagnostics").open=true;
+        focus($("voiceDiagnostics").querySelector("summary"));return;
+      }
+      const i=target.profile?people.findIndex(row=>row.id===target.profile):people.length===1?0:-1;
+      if(i<0){
+        notice(people.length?"Bitte das passende Stimmprofil auswählen.":"Zuerst ein Stimmprofil einrichten.");
+        focus(people.length?$("voicePeople").firstElementChild:$("voiceEditTitle"));return;
+      }
+      const card=$("voicePeople").children[i];
+      if(target.topic==="rights"){
+        editing(people[i]);focus($("voiceRights"));return;
+      }
+      if(target.topic==="speech"){
+        const lab=card.querySelector(".speechLab");
+        if(!lab){notice("Für Sprachoptimierung ist das Gesprächsrecht ab Stufe 2 nötig.");focus(card);return;}
+        lab.open=true;
+        const level=lab.querySelector("select");
+        if(target.proposal!==undefined){
+          const option=[...level.options].find(o=>o.value===target.proposal&&!o.disabled);
+          if(option){level.value=option.value;notice("Vorschlag. Bitte mit Code prüfen und speichern.");}
+          else notice("Diese Stufe ist nicht verfügbar.");
+        }
+        focus(level);return;
+      }
+      focus(card);
+    });
   }
   const open=()=>{panel.showModal();run(load);};
   $("voiceOpen").onclick=$("roomProfiles").onclick=open;
@@ -648,6 +684,8 @@ window.voiceUI=(()=>{
       $("alerts").textContent="";
       if(result.stockChanged)window.onInventoryChange?.();
       if(result.view)window.goWorkspace?.(result.view);
+      if(result.setting)openSetting(result.setting);
+      if(result.characterChanged)window.characterUI.changed(result.characterChanged);
       const title=({deep:"Lokale Analyse",fallback:"Kurzchat",auto:"Automatische Suche",web:"Web",follow:"Quellenrückfrage",blocked:"Quellenfreigabe"})[result.voiceRoute];
       const [,p]=bubble(false,"JARVIS · "+(title||(result.sources?"Web":"lokal")),result.fullAnswer||result.answer);
       if(result.sources)renderSources(p.parentNode,result.sources);
@@ -781,7 +819,7 @@ window.voiceUI=(()=>{
   document.addEventListener("visibilitychange",()=>{
     if(document.hidden){if(panel.open)reset();if(mode==="verified")stopInputs();}
   });
-  return {status,reset,cueStarted,command,extra,inputs,closeInputs,listening,identify,inputReady,stampFor,cancelPending,interrupt,playing,
+  return {status,reset,showSetting,cueStarted,command,extra,inputs,closeInputs,listening,identify,inputReady,stampFor,cancelPending,interrupt,playing,
     processing:()=>pending.size>0,replyOpen:()=>!!listeningSlot,
     capturing:()=>[...inputsBySlot.values()].some(c=>c.capturing),mode:()=>mode};
 })();

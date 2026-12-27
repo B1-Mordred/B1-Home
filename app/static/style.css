@@ -225,3 +225,5 @@ article .hint{color:var(--muted);font-size:12px;margin:8px 0}
 #desk .roomCard details canvas{width:100%;height:auto}
 #desk .roomCard details button,#desk .roomCard details select{margin-top:10px}
 @media(max-width:540px){.numberGrid{grid-template-columns:1fr 1fr}.numberGrid>div{padding:10px 12px}#desk #wOrders .card{padding:12px}}
+
+.setting-focus{outline:3px solid currentColor!important;outline-offset:3px;scroll-margin-block:4rem}

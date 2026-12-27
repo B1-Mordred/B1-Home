@@ -79,6 +79,7 @@ class Dialogue:
         self.deferred = {}
         self.places = {}
         self.bookings = {}
+        self.settings = {}
         self.targets = {}
         self.references = {}
 
@@ -90,6 +91,7 @@ class Dialogue:
         self.deferred.clear()
         self.places.clear()
         self.bookings.clear()
+        self.settings.clear()
         self.targets.clear()
         self.references.clear()
 
@@ -97,6 +99,7 @@ class Dialogue:
         now = time.monotonic()
         self.windows = {k: v for k, v in self.windows.items() if v.until > now}
         self.targets = {k:v for k,v in self.targets.items() if v.until > now}
+        self.settings = {k:v for k,v in self.settings.items() if v.until > now}
         self.bookings = {k:v for k,v in self.bookings.items() if v[1] > now}
         self.references = {k:v for k,v in self.references.items() if v[0] > now}
         self.history = {k: v for k, v in self.history.items() if v[0] > now}
@@ -125,7 +128,7 @@ class Dialogue:
     def forget(self, project, ident):
         key = (project, ident)
         self.transfers.pop(key, None)
-        for store in (self.targets, self.bookings, self.references):
+        for store in (self.targets, self.settings, self.bookings, self.references):
             for who in list(store):
                 if who[:2] == key:
                     del store[who]
@@ -135,7 +138,7 @@ class Dialogue:
 
     def disconnect(self, channel):
         self.windows.pop(channel, None)
-        for store in (self.targets, self.bookings, self.references):
+        for store in (self.targets, self.settings, self.bookings, self.references):
             for who in list(store):
                 if who[2] == channel:
                     del store[who]

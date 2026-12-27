@@ -284,12 +284,14 @@
   const nodes=window.nodeUI({panel,vacuum,sendAction,confirmAction,action,bind,options,block,reload,val,empty,levels,run});
   const partner=window.partnerUI({panel,sendAction,confirmAction,action,bind,options,block,reload,val,empty,show,levels,run,load:rows=>extra.loadSteps(rows)});
   const measures=window.dimensionUI({sendAction,show,download});
-  window.goWorkspace=(id,focusQueue=false)=>{
+  window.goWorkspace=(id,focusQueue=false,onShown=null)=>{
     if(!active||$("work").disabled||ctrl||document.querySelector("dialog:modal"))return;
     if(id==="voice"){window.consoleUI.view("voice");return;}
     if(!sections.some(b=>b.dataset.panel===id))return;
     if(panel.open&&state&&!focusQueue){
-      if(sections.some(b=>b.dataset.panel===id&&!b.hidden))show(id);
+      if(sections.some(b=>b.dataset.panel===id&&!b.hidden)){
+        show(id);onShown?.(state.project);
+      }
       return;
     }
     openDesk();
@@ -301,6 +303,7 @@
         show("sources");return "Dieser Bereich ist für das Projekt nicht verfügbar.";
       }
       show(id);
+      onShown?.(state.project);
       if(focusQueue){
         const card=$("wOrders").querySelector('[data-approval]')||$("wOrders");
         card.scrollIntoView({block:"center"});

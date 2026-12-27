@@ -13,7 +13,7 @@ from .world import model as world_model
 from .life import QUESTIONS as LIFE_QUESTIONS
 from .speakers.profiles import normal
 from .speakers.transcript import REPEAT
-from .speakers import capabilities, commands, dialog, recovery, routing, semantic, targets, websearch
+from .speakers import capabilities, commands, dialog, recovery, routing, self_help, semantic, targets, voice_settings, websearch
 from .cameras import hub
 from .speakers.hub import Speakers
 import time
@@ -436,6 +436,31 @@ class Front:
                 except desk.ERRORS:
                     result=targets.CANCELLED
                 return await self.desk.send_result(req,{"text":result})
+            if (not diagnostic and mode != "web" and data.get("source","typed") in {"typed", "voice"}
+                    and (help_request := voice_settings.parse(prompt) or self_help.parse(prompt))):
+                if help_request.kind == "follow":
+                    refs = routing.typed(session, self.desk.policy, p) if typed else []
+                    help_request = self_help.follow(refs[0][1] if refs else None)
+                session.pop("toolRef", None)
+                target = None
+                if help_request.kind in {"ask", "show"}:
+                    epoch = self.desk.policy.view(p)["epoch"] if typed else None
+                    reply, target = await self_help.answer(self, session, help_request, local=typed)
+                    if typed and (self.sessions.get(req[SID]) is not session or not self.session_valid(session)
+                                  or session["project"] != p or session["private"] or self.remote
+                                  or self.desk.policy.view(p)["epoch"] != epoch):
+                        return fail(403, "Projekt oder Freigabe wurde geändert.")
+                    if (typed and help_request.kind == "ask" and help_request.topic in self_help.PATHS
+                            and self.desk.policy.limit(p,"memory") >= 2):
+                        refs = routing.update([], ("help", help_request.topic))
+                        session["toolRef"] = (refs[0][0], p, epoch, refs)
+                else:
+                    reply = "Nichts geändert. Bitte nutze die geprüfte Spracheingabe oder die lokale Einstellungsseite."
+                out = sse_response(req)
+                await out.prepare(req)
+                await send(out, {"route":"local", "text":reply, **({"setting":target} if target else {})})
+                await send(out, b"[DONE]")
+                return out
             if (typed and data.get("mode","auto")=="auto" and prompt==text
                     and (watch:=standing.natural(prompt))):
                 session.pop("toolRef",None)
@@ -559,7 +584,7 @@ class Front:
                     return fail(422,"Lokale Anfrage und Projektfreigaben prüfen.")
                 return await self.desk.send_result(req, {"text":result, **({"sources":sources} if sources else {})})
             if topics and not dialog.SHIFT.match(prompt) and not prompt.startswith("/"):
-                kept=[(end,r) for end,r in topics if routing.topic(r) not in {"quote","choice","site"}]
+                kept=[(end,r) for end,r in topics if routing.topic(r) not in {"quote","choice","site","help"}]
                 if kept:
                     session["toolRef"]=(max(end for end,_ in kept),p,self.desk.policy.view(p)["epoch"],kept)
             if (not diagnostic and data.get("source","typed") in {"voice", "typed"}

@@ -69,6 +69,23 @@ def permitted(ctx, right):
     return True
 
 
+def can_navigate(ctx, required=3):
+    """Same local gate for describing, showing and changing B1 settings."""
+    if (ctx.source != "browser" or not permitted(ctx, "partner")
+            or required == 4 and not permitted(ctx, "settings")
+            or level(ctx, "partner", "memory") < required):
+        return False
+    front = ctx.hub.front
+    session = front.sessions.get(ctx.sid)
+    if not session or session["private"] or not front.session_valid(session):
+        return False
+    try:
+        front.desk.partner.ensure(ctx.project, required, session)
+    except ValueError:
+        return False
+    return True
+
+
 def enforce(ctx):
     """Check current project ceilings as well as the verified identity at each access."""
     right = authorize(ctx)

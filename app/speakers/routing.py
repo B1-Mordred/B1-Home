@@ -38,7 +38,7 @@ def update(previous,ref):
     tail=[]
     items=int(ref[0]=="item")
     for end,r in previous:
-        if end<=now or topic(r) in {"quote","choice","site"}:
+        if end<=now or topic(r) in {"quote","choice","site","help"}:
             continue
         if r[0]=="item":
             if items>=3 or ref[0]=="item" and ref[1]==r[1]:
@@ -102,7 +102,7 @@ def retain(ctx):
     """Allow a chat interlude without renewing a prior read or keeping consent alive."""
     if not dialog.Dialogue.allowed(ctx):
         return
-    keep=[(end,r) for end,r in active(getattr(ctx,"topics",())) if topic(r) not in {"quote","choice","site"}]
+    keep=[(end,r) for end,r in active(getattr(ctx,"topics",())) if topic(r) not in {"quote","choice","site","help"}]
     if keep:
         epoch=ctx.hub.front.desk.policy.view(ctx.project)["epoch"]
         ctx.hub.dialog.references[scope(ctx)]=(max(end for end,_ in keep),epoch,keep)

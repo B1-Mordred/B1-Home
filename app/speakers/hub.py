@@ -51,6 +51,11 @@ class Access:
     person: object = None
     overlap: bool = False
     nav: str = ""
+    setting: dict | None = None
+    pending_setting: object = None
+    character_changed: tuple | None = None
+    recognizer: str = ""
+    unsafe_transcript: bool = False
     sample: object = None
     short: bool = False
     evidence: tuple = ()
@@ -996,6 +1001,7 @@ class Speakers:
                 ctx.cap = person.level
                 ctx.rights = person.rights
                 # A fresh identity consumes only that speaker's pending turn on that input.
+                ctx.pending_setting = self.dialog.settings.pop(self.dialog.key(ctx), None)
                 ctx.booking = self.dialog.bookings.pop(self.dialog.key(ctx), None)
                 ctx.target = self.dialog.targets.pop(self.dialog.key(ctx), None)
             if follow:
@@ -1100,6 +1106,8 @@ class Speakers:
                     ctx.dialog_trace = trace
                     trace.observe("hearing",ctx,result,raw,match)
                     trace.data["recognition"] = dict(uncertain=bool(result.get("uncertain")), recovered=recovered)
+            ctx.unsafe_transcript = recovered or bool(result.get("uncertain"))
+            ctx.recognizer = result.get("engine", "")
             uncertain=commands.parse(text,ctx.previous) if result.get("uncertain") and not ctx.short and not routing.plan(text) else None
             if result.get("uncertain") and (profiles.normal(text).startswith("bestätige ziel") or
                     ctx.previous in {"wled","directory"} or
@@ -1130,6 +1138,11 @@ class Speakers:
                 return ""
             if ui is not None and ctx.stock_changed:ui["stockChanged"]=True
             if ui is not None and ctx.nav:ui["view"]=ctx.nav
+            if ui is not None and ctx.source == "browser":
+                if ctx.setting:
+                    ui["setting"] = ctx.setting
+                if ctx.character_changed:
+                    ui["characterChanged"] = ctx.character_changed
             if ui is not None and ctx.intent.name == "pause":
                 ui["paused"] = True
             if ui is not None and ctx.route in {"deep", "fallback", "auto", "web", "follow"}:
@@ -1164,7 +1177,8 @@ class Speakers:
                     response=response[:sentence.start()]
             if ui is not None and ctx.source=="browser" and display!=response:
                 ui["fullAnswer"] = display
-            if not ctx.combined and ctx.intent.name != "inventory" and routing.readonly(ctx.intent) and response:
+            if (not ctx.combined and ctx.intent.name != "inventory" and routing.readonly(ctx.intent)
+                    and (ctx.intent.name, ctx.intent.arg) != ("capabilities", "self") and response):
                 routing.remember(ctx, ("read",ctx.intent))
             if ctx.intent.name=="info" and len(display)<150 and self.front.desk.wled.enabled:
                 from ..wled.voice import question
@@ -1197,6 +1211,7 @@ class Speakers:
                         "why": "Entscheidung erklärt",
                         "mission": "Kontrollzentrum",
                         "nav":"Ansicht gewechselt",
+                        "settings":"B1-Einstellungen geprüft",
                         "nodes":"Raum und Geräte",
                         "vacuum":"Saugroboter",
                         "wled":"WLED-Licht",

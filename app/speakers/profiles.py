@@ -20,12 +20,12 @@ RIGHTS = {
     **ACTIONS, "wled": 2,
     "context": 2, "expression": 2, "location": 3, "research": 3, "autoWeb": 3, "manualWeb": 3,
     "calendar": 3, "tasks": 3, "files": 3, "scene": 3, "reports": 3,
-    "initiative": 3, "delegation": 3, "partner": 3, "duplex": 3, "nodes": 3, "adapterRead": 3,
+    "initiative": 3, "delegation": 3, "partner": 3, "settings": 4, "duplex": 3, "nodes": 3, "adapterRead": 3,
     "inventory": 3, "booking": 4, "world": 3, "vacuum": 3, "semantic": 3, "preferences": 3, "refine": 3,
     "extended": 3, "handoff": 3, "deep": 2, "summary": 3,
 }
 REQUIRES = {
-    "booking": "inventory", "adapterRead": "nodes",
+    "settings": "partner", "booking": "inventory", "adapterRead": "nodes",
     "preferences": "context", "extended": "context", "handoff": "context",
     "autoWeb": "research", "manualWeb": "research", "summary": "research", "refine": "research",
 }

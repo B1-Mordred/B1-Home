@@ -14,7 +14,7 @@ from ..inventory import commands as stock
 from ..assistance import knowledge as relations
 from ..delegation import voice as work_voice
 from .quality import WHY as DIAGNOSIS
-from . import capabilities, dialog, preferences, recovery, rooms, routing, semantic, targets, websearch
+from . import capabilities, dialog, self_help, voice_settings, preferences, recovery, rooms, routing, semantic, targets, websearch
 from .model import ShortSpeech
 from .. import public_lookup
 from .profiles import normal
@@ -180,6 +180,12 @@ def analysis_allowed(front, ctx):
             and front.desk.policy.limit(ctx.project, "speakers", ctx.cap) >= 2)
 
 
+def quality_allowed(front, ctx):
+    return (analysis_allowed(front, ctx)
+            and not ctx.hub.quality.slow(ctx.project, "deep")
+            and front.governor.view()["gpu"].get("mode") not in {"idle","loading","waiting","draining","stopped"})
+
+
 async def detailed(front, ctx, text):
     """Only ready local inference, subject to both voice and planner policy."""
     if (not analysis_allowed(front,ctx)
@@ -208,9 +214,7 @@ async def conversation(front, text, history=(), style="", *, ctx=None, question=
     selected=None
     if (ctx and not ctx.short and not ctx.overlap and hasattr(front.desk,"db")
             and front.desk.policy.limit(ctx.project,"speakers",ctx.cap)>=2):
-        permit=(analysis_allowed(front,ctx)
-                and not ctx.hub.quality.slow(ctx.project,"deep")
-                and front.governor.view()["gpu"].get("mode") not in {"idle","loading","waiting","draining","stopped"})
+        permit=quality_allowed(front,ctx)
         task="logic" if deep or model_control.NUMERIC.search(text) else "voice"
         selected=await model_control.select(front.desk,ctx.project,task,cap=ctx.cap,allow_quality=permit,
                 confirmed=deep and not front.governor.view()["gpu"].get("mode"),
@@ -525,6 +529,46 @@ async def voice_confirmation(ctx,text,previous):
     return choice
 
 
+async def help_reply(hub, ctx, text, request, shared):
+    ctx.intent = Intent("capabilities", 1, "speakers", "self")
+    ctx.check()
+    if ctx.short:
+        raise UnclearFollowUp()
+    if ctx.overlap or shared or getattr(ctx, "unsafe_transcript", False):
+        return "Bitte stelle die Frage noch einmal einzeln. Nichts geändert."
+    session = hub.front.sessions.get(ctx.sid)
+    local = (ctx.source == "browser" and session and not session["private"]
+             and session["project"] == ctx.project and not hub.front.remote
+             and hub.front.session_valid(session))
+    reference = routing.begin(ctx, text)
+    follow = request.kind == "follow"
+    if follow:
+        request = self_help.follow(reference)
+    fresh = not ctx.previous or (follow and ctx.previous == "capabilities")
+    if request.kind != "ask" and (not local or not fresh or ctx.booking):
+        return "Bitte als neue Anfrage mit geprüfter Stimme im lokalen B1-Browser stellen. Nichts geändert."
+    if request.kind not in {"ask", "show"}:
+        return voice_settings.handle(ctx, session, request)
+    privileged = capabilities.can_navigate(ctx)
+    if request.kind == "show":
+        if not privileged:
+            return "Zum Öffnen brauchst du Navigation und Stufe 3. " + self_help.PATHS[request.topic] + "."
+        ctx.intent = Intent("nav", 3, "partner", "settings")
+        ctx.check()
+    allowed = privileged or request.topic in {"rights", "speech", "autonomy", "web", "settings"}
+    answer, ctx.setting = await self_help.answer(hub.front, session or {"project":ctx.project}, request,
+                                               ctx=ctx, local=allowed)
+    ctx.check()
+    if request.kind == "ask" and request.topic in self_help.PATHS and allowed:
+        routing.remember(ctx, ("help", request.topic))
+    if len(answer) > 380:
+        brief = answer[:379].rsplit(" ", 1)[0].rstrip() + "…"
+        ctx.combined = True
+        ctx.display = (brief, answer)
+        return brief
+    return answer
+
+
 async def dispatch(hub, ctx, text):
     confirmed=await voice_confirmation(ctx,text,getattr(ctx,"target",None))
     if confirmed:
@@ -549,10 +593,17 @@ async def dispatch(hub, ctx, text):
             raise ValueError()
     stream = ctx.stream
     short = getattr(ctx, "short", False)
-    if not short and not ctx.overlap:
-        text=routing.corrected(text)
     from . import privacy
     shared = privacy.shared_room(ctx)
+    if getattr(ctx, "pending_setting", None) and normal(text) in {"ja", "nein", "abbrechen", "ok", "mach das"}:
+        ctx.intent = Intent("capabilities", 1, "speakers", "self")
+        ctx.check()
+        return voice_settings.CANCELLED
+    # Inspect the original utterance once, before correction, learned rules or inference.
+    if request := voice_settings.parse(text) or self_help.parse(text):
+        return await help_reply(hub, ctx, text, request, shared)
+    if not short and not ctx.overlap:
+        text=routing.corrected(text)
     if answer:=privacy.route(ctx,text,shared):
         return answer
     if shared and routing.plan(text):

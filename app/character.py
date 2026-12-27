@@ -215,11 +215,13 @@ def validate(data):
 class Character:
     def __init__(self, front):
         self.front = front
+        self.revision = 0
         front.db.execute("CREATE TABLE IF NOT EXISTS character(slot INTEGER PRIMARY KEY, prefs TEXT NOT NULL)")
         saved = front.db.execute("SELECT prefs FROM character WHERE slot=1").fetchone()
         self.use(validate(json.loads(saved[0])) if saved else defaults())
 
     def use(self, data):
+        self.revision += 1
         self.data = data
         self.credit = 0
         self.previous_preview = ""

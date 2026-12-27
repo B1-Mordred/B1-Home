@@ -16,6 +16,68 @@ import test_cameras
 
 
 class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
+    async def test_self_help_targets_the_actual_controls(self):
+        self.register(rights=["partner", "settings", "context"])
+        await self.arm("browser")
+        self.bypass_signal()
+        self.h.selection.delay=.001
+        self.front.cache=(float("inf"), dict(voice=True, fast=True, quality=False, hermes=False))
+        async with async_playwright() as pw:
+            browser = await pw.chromium.launch(headless=True, executable_path=os.getenv("CHROMIUM"),
+                args=["--disable-dev-shm-usage","--disable-gpu","--mute-audio"])
+            try:
+                page=await browser.new_page(viewport={"width":390,"height":844}, reduced_motion="reduce")
+                errors=[]
+                page.on("pageerror",lambda e: errors.append(str(e)))
+                page.set_default_timeout(7000)
+                site=str(self.site.make_url("/"))
+                await page.context.add_cookies([{"name":"b1home","value":self.sid,"url":site}])
+                await page.add_init_script('localStorage.setItem("b1.voice.wake","off");localStorage.setItem("b1.voice.speak","off");')
+                await page.goto(site)
+                await page.wait_for_function('()=>voiceUI.mode()==="verified"')
+
+                async def say(n, text):
+                    self.text=text
+                    await page.evaluate("""async ([n,serial])=>{
+                        await voiceUI.command(new Uint8Array(96000).fill(n),serial,"0","");
+                    }""", [n,self.h.serial])
+
+                async def visible(selector):
+                    await page.wait_for_function("""selector=>{
+                        const el=document.querySelector(selector);
+                        if(!el||!el.classList.contains("setting-focus"))return false;
+                        const rect=el.getBoundingClientRect();
+                        return rect.height>0 && rect.top<innerHeight && rect.bottom>0;
+                    }""",arg=selector)
+
+                await page.click("#keys")
+                await page.fill("#question","Zeig mir die Einstellungen für den Lernmodus auf dem Bildschirm")
+                await page.click("#send")
+                await visible("#dialogLearning[open] > summary")
+                self.assertTrue(await page.is_visible("#learnStart"))
+                await page.click("#deskClose")
+                await say(10,"Zeig mir die Modellwahl")
+                await visible("#aiDialog")
+                await page.click("#deskClose")
+                await say(11,"Zeig mir meine Berechtigungen")
+                await visible("#voiceRights")
+                self.assertTrue(await page.is_checked('[data-permission="settings"]'))
+                await page.click("#voiceClose")
+                await say(12,"Stelle die Sprachoptimierung auf Stufe 2")
+                await visible(".speechLab[open] select")
+                self.assertEqual(await page.input_value(".speechLab select"),"2")
+                self.assertFalse(self.h.vault.db.execute("SELECT * FROM voice_optimization").fetchall())
+                await page.click("#voiceClose")
+                await say(13,"Zeig mir die Lautstärke")
+                await visible("#characterVolume")
+                await say(14,"Stelle die Lautstärke auf 75 Prozent")
+                self.assertEqual(await page.input_value("#characterVolume"),"95")
+                await say(15,next(iter(self.h.dialog.settings.values())).phrase)
+                self.assertEqual(await page.input_value("#characterVolume"),"75")
+                self.assertFalse(errors, errors)
+            finally:
+                await browser.close()
+
     async def test_keyboard_reaches_composer_on_small_screens(self):
         async with async_playwright() as pw:
             browser = await pw.chromium.launch(

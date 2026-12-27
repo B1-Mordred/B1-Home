@@ -98,7 +98,8 @@
         if(mark!==revision)return;
         ({settings,voices,defaults}=data);
         $("characterRules").textContent="Im aktiven Profil · "+data.traits;
-        render();editor.hidden=false;
+        saved();render();editor.hidden=false;
+        requested?.();requested=null;
         message(voices.length?"":"Sprachdienst noch nicht bereit. Einstellungen sind lokal verfügbar.");
       }else if(action==="preview"||action==="previewCue"){
         const blob=await response.blob();
@@ -112,7 +113,7 @@
         const result=await response.json();
         if(mark!==revision)return;
         $("characterRules").textContent="Im aktiven Profil · "+result.traits;
-        await refresh();micState();
+        saved();await refresh();micState();
         message("Gespeichert. Aktives Profil · "+settings.profiles[settings.active].name);
       }
     }catch(e){if(mark===revision){stopPreview();message(e.message);}}
@@ -121,10 +122,33 @@
   field("preview").onclick=()=>player?stopPreview():send("preview");
   field("previewCue").onclick=()=>player?stopPreview():send("previewCue");
   field("save").onclick=()=>{stopPreview();send("save");};
+  let requested=null;
+  window.characterUI={
+    show:(id,focus)=>{
+      if(panel.hidden)return;
+      if(panel.open&&!editor.hidden){focus($(id));return;}
+      requested=()=>focus($(id));
+      panel.open=true;
+    },
+    changed:([key,value])=>{
+      if(!panel.open||!settings||editor.hidden)return;
+      // Do not discard a draft or write to another selected profile.
+      if(settings.active!==savedIndex||pending||field(key).value!==String(savedValues[key])){
+        message("B1-Profil per Sprache geändert. Prüfe deinen Entwurf vor dem Speichern.");return;
+      }
+      settings.profiles[settings.active][key]=savedValues[key]=value;
+      field(key).value=value;display();message("B1-Profil per Sprache geändert.");
+    }
+  };
+  let savedIndex,savedValues;
+  function saved(){
+    savedIndex=settings.active;
+    savedValues={...settings.profiles[savedIndex]};
+  }
   panel.ontoggle=()=>{
     revision++;pending=false;editor.hidden=true;stopPreview();settings=undefined;message("");
     if(panel.open)send("get");
-    else{$("characterRules").textContent="";field("soul").value="";field("cues").value="";field("wake").value="";selector.replaceChildren();}
+    else{requested=null;savedValues=null;$("characterRules").textContent="";field("soul").value="";field("cues").value="";field("wake").value="";selector.replaceChildren();}
   };
   document.addEventListener("visibilitychange",()=>{if(document.hidden)stopPreview();});
   window.addEventListener("pagehide",stopPreview);

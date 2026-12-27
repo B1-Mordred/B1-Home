@@ -54,7 +54,7 @@ function signed(ok) {
   $("connectInfo").textContent=connectHint;
   audioReady=false;
   active=ok;
-  if(!ok)window.dialogLearning?.reset();
+  if(!ok){settingsProject=null;settingRequest++;window.dialogLearning?.reset();}
   $("main").hidden=$("logout").hidden=!ok;
   if(!ok)$("allStop").hidden=true;
   $("gate").hidden=ok;
@@ -269,6 +269,63 @@ function defaultsForVoice(s){
 try{$("voiceBrief").checked=localStorage.getItem("b1.voice.voiceBrief")==="on";}catch{}
 $("voiceBrief").onchange=()=>rememberVoiceSetting("voiceBrief");
 $("speak").onchange=()=>{rememberVoiceSetting("speak");if(!$("speak").checked){stopCue();synthesis?.abort();output.pause();finishSound?.();}};
+// Only server metadata can open a setting. Never interpret captions, model text or HTML.
+let settingsProject=null,settingRequest=0;
+function openSetting(target){
+  if(!active||document.hidden||target.project!==settingsProject||document.querySelector("dialog:modal"))return;
+  const stamp=++settingRequest,mark=generation;
+  const focus=node=>{
+    if(!node||!active||document.hidden||stamp!==settingRequest||mark!==generation||
+       settingsProject!==target.project||!node.getClientRects().length)return;
+    document.querySelectorAll(".setting-focus").forEach(item=>item.classList.remove("setting-focus"));
+    if(node.tabIndex<0)node.tabIndex=-1;
+    node.focus({preventScroll:true});
+    node.classList.add("setting-focus");
+    node.scrollIntoView({block:"center",inline:"nearest",behavior:"instant"});
+    setTimeout(()=>node.classList.remove("setting-focus"),6000);
+  };
+  if(["speech","diagnostics","profiles","rights"].includes(target.topic)){
+    window.voiceUI.showSetting(target,focus);return;
+  }
+  const work=new Map([["models","power"],["learning","power"],["system","power"],
+                      ["tests","power"],["web","sources"],["autonomy","control"]]);
+  if(work.has(target.topic)){
+    window.goWorkspace(work.get(target.topic),false,project=>{
+      if(project!==target.project||stamp!==settingRequest||mark!==generation)return;
+      if(target.topic==="models"){
+        if($("aiPanel").hidden){focus($("aiRoutes"));return;}
+        $("aiPanel").querySelector("details").open=true;
+        const id=target.proposal?.startsWith("voice/")?"aiVoice":"aiDialog";
+        if(/^(voice|dialog)\/(auto|analysis|fast)$/.test(target.proposal||"")){
+          $(id).value=target.proposal.split("/")[1];
+          $("aiLimit").textContent="Vorschlag. Bitte prüfen und mit Anmeldecode speichern.";
+        }
+        focus($(id));
+      }else if(target.topic==="learning"){
+        $("dialogLearning").open=true;
+        focus($("dialogLearning").querySelector("summary"));
+      }else if(target.topic==="tests")focus($("benches").previousElementSibling);
+      else if(target.topic==="web")focus($("autoResearch").parentNode);
+      else if(target.topic==="autonomy")focus($("projectLevel"));
+      else focus($("power").querySelector("h2"));
+    });
+    return;
+  }
+  const character=new Map([["character","characterProfiles"],["voice","characterVoice"],["wake","characterWake"],
+    ["tone","characterTone"],["length","characterLength"],["speed","characterSpeed"],["volume","characterVolume"],
+    ["wit","characterWit"],["humor","characterHumor"]]);
+  const audio=new Map([["audio","input"],["output","output"],["read","speak"]]);
+  if(!character.has(target.topic)&&!audio.has(target.topic)&&!["settings","memory","supply"].includes(target.topic))return;
+  window.consoleUI.view("settings");
+  if(character.has(target.topic))window.characterUI.show(character.get(target.topic),focus);
+  else if(audio.has(target.topic)){
+    const input=$(audio.get(target.topic));
+    input.closest("details").open=true;focus(input);
+  }else if(target.topic==="memory")focus($("knowledge"));
+  else if(target.topic==="supply")focus($("modelWarning").hidden?$("status"):$("modelWarning"));
+  else focus($("prefsTitle"));
+}
+
 async function submit(text,source="typed"){
   if(!text.trim()||busy||recording||window.voiceUI?.capturing()||window.voiceUI?.processing()||sending&&source!=="voice")return;
   busy=true;$("send").disabled=true;$("cancel").hidden=false;$("alerts").textContent="";
@@ -280,7 +337,7 @@ async function submit(text,source="typed"){
       $("alerts").textContent="Automatische Suchen pausieren. Unter Projekte → Wissen die Suchoptionen prüfen.";
     const res=await api("chat",{prompt:text.trim(),mode:$("mode").value,source,skipAutoSearch},req.signal);
     const reader=res.body.pipeThrough(new TextDecoderStream()).getReader();
-    let buffer="",speech="",end=false,readOut=true;
+    let buffer="",speech="",end=false,readOut=true,setting=null;
     const trace=res.headers.get("X-B1-Turn");
     let index=0;
     const sayPart=part=>say(part,null,"0",$("output").value,"",p.textContent.length-speech.length,null,trace,index++);
@@ -293,7 +350,8 @@ async function submit(text,source="typed"){
         const obj=JSON.parse(row.slice(6));
         if(obj.error)throw new Error(obj.error);
         if(obj.route==="desk"||obj.route==="web")readOut=false;
-        if(obj.route)tag.textContent=({fast:"JARVIS · Kurzantwort",analysis:"JARVIS · Analyse",voiceWeb:"JARVIS · Web",web:"Web · Quellen",desk:"JARVIS · Projekt"})[obj.route];
+        if(source==="typed"&&obj.route==="local"&&obj.setting)setting=obj.setting;
+        if(obj.route)tag.textContent=({local:"JARVIS · B1",fast:"JARVIS · Kurzantwort",analysis:"JARVIS · Analyse",voiceWeb:"JARVIS · Web",web:"Web · Quellen",desk:"JARVIS · Projekt"})[obj.route];
         if(obj.searchOffer===true)p.parentNode.append(actionButton("Öffentliches Thema suchen",()=>{
           const field=$("question");
           window.consoleUI.view("keyboard");
@@ -324,7 +382,10 @@ async function submit(text,source="typed"){
       }
     }
     if(!end)throw new Error("Antwort abgebrochen.");
-    if(generation===mark){sayPart(speech);await playback;}
+    if(generation===mark){
+      if(setting)openSetting(setting);
+      sayPart(speech);await playback;
+    }
   }catch(e){
     tag.textContent=e.name==="AbortError"?"Abgebrochen":"Nicht ausgeführt";error(e);
   }finally{busy=false;req=null;$("cancel").hidden=true;$("send").disabled=false;waking=false;queue=[];window.consoleUI.phase();}
@@ -621,6 +682,7 @@ function clearLibrary(){
   $("dictation").checked=$("private").checked=false;
 }
 function showMode(info){
+  settingsProject=info.private?null:info.project;
   $("work").disabled=!info.desk;
   window.consoleUI.scope(info);
   window.pinScope?.(info);
