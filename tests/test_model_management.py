@@ -292,6 +292,46 @@ class Routing(unittest.IsolatedAsyncioTestCase):
         self.mgr.rows["test"][-1]=[False,"marker",10]
         self.assertFalse(self.mgr.eligible("test","fast","dialog",GOOD))
 
+    async def test_preflight_rejection_preserves_model_health(self):
+        for role, alias, engine, task in (("router-ui", "chat-default", "fast", "dialog"),
+                                          ("router-plan", "chat-quality", "analysis", "logic")):
+            with self.subTest(engine=engine):
+                self.calls.clear()
+                headers = {**auth(secret(role)), "X-B1-Task": task, "X-B1-Choice": engine,
+                           "X-B1-Diagnostics": "turn"}
+                body = dict(self.payload, model=alias)
+                def status():
+                    return next(m for m in self.mgr.report()["models"] if m["name"] == engine)
+
+                original = status()["runtime"]
+                response = await self.post(dict(body, max_tokens=99999), headers)
+                self.assertEqual(response.status, 413)
+                self.assertNotIn("X-B1-Served", response.headers)
+                await response.read()
+                self.assertFalse(self.calls)
+                row = status()
+                self.assertEqual(row["runtime"], original)
+                self.assertFalse(row["paused"])
+                self.assertIsNone(row["pauseReason"])
+                self.assertFalse(self.core.slot.locked())
+                answer = await self.post(body, headers)
+                self.assertEqual(answer.status, 200)
+                self.assertEqual(answer.headers.get("X-B1-Served"), engine)
+                await answer.read()
+                self.assertEqual([x[0] for x in self.calls], [engine])
+                self.assertEqual(status()["runtime"]["count"], original["count"] + 1)
+
+    async def test_backend_rejection_still_counts_as_failed_attempt(self):
+        self.results()
+        self.bad = True
+        response = await self.post(headers={**self.headers, "X-B1-Task": "dialog", "X-B1-Choice": "test"})
+        self.assertEqual(response.status, 503)
+        await response.read()
+        self.assertEqual([x[0] for x in self.calls], ["extra"])
+        row = next(m for m in self.mgr.report()["models"] if m["name"] == "test")
+        self.assertEqual((row["runtime"]["count"], row["runtime"]["failed"]), (1, 1))
+        self.assertEqual(row["pauseReason"], "inference_failure")
+
     async def test_diagnostics_record_real_candidate_and_reason_for_reserve(self):
         self.results()
         headers = dict(self.headers, **{"X-B1-Diagnostics":"turn","X-B1-Choice":"test"})

@@ -16,6 +16,7 @@ from .common import (CHAT, AGENT, app_for, auth, authorized, events, fail, key, 
 
 CONTEXT_LIMIT = web.RequestKey("observed_context", int)
 FALLBACK = web.RequestKey("model_fallback", str)
+ATTEMPTED = web.RequestKey("inference_attempted", bool)
 FINISHED = web.ResponseKey("finished", bool)
 INTERFACE = {"b1_tools", "b1_tool_max_iterations", "runtime_policy", "reasoning"}
 SAFE_TOOL = re.compile(r"mcp__b1__b1_(?:status|help)\Z")
@@ -405,7 +406,8 @@ class Router:
                     self.manager.pause(selected, reason="inference_failure")
                 raise
         finally:
-            if (self.manager.enabled and role!="hermes" and not asyncio.current_task().cancelling()
+            if (request.get(ATTEMPTED, False) and self.manager.enabled and role!="hermes"
+                    and not asyncio.current_task().cancelling()
                     and request.headers.get("X-B1-Task") in ("voice","dialog","logic","selection","review")):
                 self.manager.record(selected or ("fast" if light else "analysis"),time.monotonic()-started,
                                     observed,request.headers["X-B1-Task"] in ("voice","dialog"))
@@ -433,6 +435,8 @@ class Router:
                 diagnostic["X-B1-Model"] = model
             if reason:=request.get(FALLBACK):
                 diagnostic["X-B1-Fallback"] = reason
+        # Local rejections (e.g. context limits) say nothing about backend health.
+        request[ATTEMPTED] = True
         async with self.manager.client(selected).post(url + "/chat/completions", headers=auth(token) if token else {}, json=data,
                                   ssl=self.ssl, allow_redirects=False, timeout=self.timeout) as src:
             if src.status != 200:
