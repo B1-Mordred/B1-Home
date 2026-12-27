@@ -25,7 +25,7 @@ class Speech:
         self.np = np
         self.stt = WhisperModel(str(models / "whisper"), device="cpu", compute_type="int8",
                                 cpu_threads=3, local_files_only=True)
-        self.asr = asr.Local()
+        self.asr = asr.Local(models / "whisper")
         self.models = models
         self.active_voice = character.DEFAULT_VOICE
         self.tts = PiperVoice.load(str(models / (self.active_voice + ".onnx")), use_cuda=False)
@@ -146,7 +146,7 @@ class Speech:
         # Only the blocks *after* the trigger may start a command.
         return {"awake": hits >= 2, "tail": len(chunks) - index - 1 if hits >= 2 else 0}
 
-    def execute(self, op, raw, settings=None):
+    def execute(self, op, raw, settings=None, compare=None):
         if op == "voices":
             return {"voices": self.voices()}
         if op in SPEAKER_OPS:
@@ -198,7 +198,12 @@ class Speech:
                     return {"awake": True, "tail": len(chunks) - index - 1}
             return {"awake": False}
         if op=="stt-trial":
-            return self.asr.trial(self.stt,raw,samples.astype("float32")/32768,index)
+            result=self.asr.trial(self.stt,raw,samples.astype("float32")/32768,index)
+            if compare:
+                return dict(models=result,revision=self.asr.revision())
+            return result
+        if compare and op in ("stt","stt-whisper","stt-nano","stt-2b"):
+            return self.asr.compare(self.stt,raw,samples.astype("float32")/32768,op[4:],compare)
         if op in ("stt-whisper","stt-nano","stt-2b"):
             return self.asr.tuned(self.stt,raw,samples.astype("float32")/32768,op[4:])
         if op == "stt-follow":
@@ -234,8 +239,11 @@ class Worker:
         pool = self.verifier if op in SPEAKER_OPS else self.pool
         try:
             options = ()
-            if op=="stt" and req.headers.get("X-B1-Verified-Channel")=="1":
-                options=(True,)
+            if req.headers.get("X-B1-Verified-Channel")=="1":
+                if op in ("stt","stt-whisper","stt-nano","stt-2b","stt-trial") and "X-B1-ASR-Compare" in req.headers:
+                    options=(True,req.headers["X-B1-ASR-Compare"])
+                elif op=="stt":
+                    options=(True,)
             if op in ("tts", "wake", "room-wake") and character.HEADER in req.headers:
                 settings = character.validate_sound(json.loads(req.headers[character.HEADER]))
                 options = (settings,)

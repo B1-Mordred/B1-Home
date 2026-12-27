@@ -1,5 +1,6 @@
 """Local speech selection. No model is allowed to resolve a disputed confirmation."""
 from concurrent.futures import ThreadPoolExecutor
+import hashlib
 import json
 import os
 import re
@@ -21,6 +22,10 @@ SENSITIVE=re.compile(r"\b(?:ja|bestätig\w*|freig\w*|buch\w*|schalt\w*|öffne\w*
                      r"erinner\w*|starte|sende|lösch\w*|passwort|code|pin|\d+)\b")
 
 
+NUMBER_WORD=re.compile(r"\b(?:null|eins|zwei|drei|vier|fünf|sechs|sieben|acht|neun|elf|zwölf|"
+                       r"\w*(?:zehn|zig|ßig|hundert|tausend))\b")
+
+
 def normalized(text):
     return " ".join(re.findall(r"\w+",text.casefold()))
 
@@ -35,20 +40,68 @@ def exchange(name,raw=b"",timeout=9):
             return json.loads(f.read(4097))
 
 
-class Local:
+class Trace:
+    """Only timings, a critical-case bit and agreement leave the voice process."""
     def __init__(self):
+        self.rows={}
+
+    def run(self,name,fn,*args):
+        start=time.monotonic()
+        result=fn(*args)
+        if result is not None:
+            self.rows[name]=(result,min(60000,round(1000*(time.monotonic()-start))))
+        return result
+
+    def summary(self,revision):
+        if "whisper" not in self.rows:
+            return None
+        base,_=self.rows["whisper"]
+        ref=normalized(base["text"])
+        critical=False
+        models={}
+        for name,(result,ms) in self.rows.items():
+            text=ref if name=="whisper" else normalized(result)
+            if STOP.search(text) or VETO.search(text) or SENSITIVE.search(text) or NUMBER_WORD.search(text):
+                critical=True
+            ok=bool(ref and not base.get("uncertain") and text==ref)
+            models[name]=dict(ok=ok,ms=ms)
+        return dict(revision=revision,critical=critical,models=models)
+
+
+def fingerprint(folder):
+    digest=hashlib.sha256()
+    for path in sorted(folder.rglob("*")):
+        if path.is_file():
+            digest.update(path.relative_to(folder).as_posix().encode()+b"\0")
+            with path.open("rb") as f:
+                digest.update(hashlib.file_digest(f,"sha256").digest())
+    return digest.hexdigest()
+
+
+class Local:
+    def __init__(self,folder=None):
         self.mode=os.getenv("B1_ASR","whisper")
         self.counts=dict(nano=0,second=0,whisper=0,conflict=0)
         self.available=[]
         self.last=0
+        self.whisper=fingerprint(folder) if folder is not None else ""
+        self.versions={}
+
+    def revision(self):
+        # Keep the scoring protocol and all participating model files in one identity.
+        data=["asr-14.0.1",self.mode,self.whisper,self.versions]
+        return hashlib.sha256(json.dumps(data,sort_keys=True).encode()).hexdigest()
 
     def status(self):
         if self.mode in ("auto","nano") and time.monotonic()-self.last>5:
             self.last=time.monotonic()
             try:
                 models=exchange("status",timeout=.1)
-                self.available=[k for k in ("nano","2b") if k in models]
+                self.available=[k for k in ("nano","2b") if k in models and (k=="nano" or self.mode=="auto")]
+                self.versions={k:models[k] for k in self.available if isinstance(models,dict)
+                               and isinstance(models[k],str) and re.fullmatch("[0-9a-f]{64}",models[k])}
             except (OSError,ValueError,TypeError):
+                self.versions={}
                 self.available=[]
         return dict(mode=self.mode,available=self.available,counts=dict(self.counts))
 
@@ -56,7 +109,13 @@ class Local:
         if name not in self.available:
             return None
         try:
-            text=exchange(name,raw)["text"]
+            response=exchange(name,raw)
+            if not isinstance(response,dict):
+                return None
+            if name in self.versions and response.get("revision")!=self.versions[name]:
+                self.last=0
+                return None
+            text=response["text"]
             if not isinstance(text,str) or len(text)>500 or not text.isprintable():
                 return ""
             self.counts["nano" if name=="nano" else "second"]+=1
@@ -86,32 +145,49 @@ class Local:
             result[name]=dict(ok=ok,ms=round(1000*(time.monotonic()-start)))
         return result
 
-    def tuned(self,stt,raw,samples,choice):
+    def compare(self,stt,raw,samples,choice,expected):
+        """Measure the existing verified path once, with no background audio queue."""
+        self.status()
+        version=self.revision()
+        trusted=bool(self.whisper and set(self.available)==set(self.versions))
+        trace=Trace()
+        if choice and trusted and expected==version:
+            result=self.tuned(stt,raw,samples,choice,trace=trace)
+        else:
+            result=self.transcribe(stt,raw,samples,verify=True,trace=trace)
+            if choice:
+                result=dict(result,fallback=True)
+        if trusted and version==self.revision():
+            result["comparison"]=trace.summary(version)
+        return result
+
+    def tuned(self,stt,raw,samples,choice,*,trace=None):
         """Verified audio only. Whisper has a veto even when a faster model wins."""
+        trace=trace or Trace()
         if choice not in experiment.MODELS:
             raise ValueError()
         if self.mode not in ("nano","auto") or len(raw)>LIMIT:
-            return dict(self.transcribe(stt,raw,samples,verify=True),engine="whisper",
+            return dict(self.transcribe(stt,raw,samples,verify=True,trace=trace),engine="whisper",
                         fallback=choice!="whisper")
         try:
             speech(raw,public_only=True,follow=True)
         except ValueError:
-            return dict(self.transcribe(stt,raw,samples,verify=True),engine="whisper",
+            return dict(self.transcribe(stt,raw,samples,verify=True,trace=trace),engine="whisper",
                         fallback=choice!="whisper")
         self.status()
         if choice=="2b" and (self.mode!="auto" or "2b" not in self.available):
-            return dict(self.transcribe(stt,raw,samples,verify=True),engine="whisper",fallback=True)
+            return dict(self.transcribe(stt,raw,samples,verify=True,trace=trace),engine="whisper",fallback=True)
         other="2b" if choice=="2b" else "nano"
         # One bounded socket reader overlaps the existing CPU decoder. No speculative tools.
         with ThreadPoolExecutor(max_workers=1) as pool:
-            candidate=pool.submit(self.read,other,raw)
+            candidate=pool.submit(trace.run,other,self.read,other,raw)
             self.counts["whisper"]+=1
-            base=decode(stt,samples)
+            base=trace.run("whisper",decode,stt,samples)
             peer=candidate.result()
         if peer is None:
             # A missing elected decoder must not bypass a veto by a remaining one.
             remaining="nano" if other=="2b" else "2b"
-            alternate=self.read(remaining,raw) if self.mode=="auto" else None
+            alternate=trace.run(remaining,self.read,remaining,raw) if self.mode=="auto" else None
             if alternate is None:
                 return dict(base,engine="whisper",fallback=True)
             if (not normalized(alternate) or base.get("uncertain") or
@@ -130,7 +206,8 @@ class Local:
             clear=(QUESTION.match(a) and not SENSITIVE.search(a) and not VETO.search(a)
                    and not STOP.search(a) and len(a.split())>=5 and len(raw)>=64000 and peak>=low*4)
             if not clear:
-                third=self.read("nano" if other=="2b" else "2b",raw)
+                name="nano" if other=="2b" else "2b"
+                third=trace.run(name,self.read,name,raw)
                 if third is not None:
                     words.append(normalized(third))
         if not a or base.get("uncertain") or len(set(words))!=1:
@@ -139,10 +216,11 @@ class Local:
             return dict(self.conflict(),engine=choice)
         return dict(text=texts[choice],uncertain=False,engine=choice)
 
-    def transcribe(self,stt,raw,samples,*,verify=False):
+    def transcribe(self,stt,raw,samples,*,verify=False,trace=None):
+        trace=trace or Trace()
         def whisper():
             self.counts["whisper"]+=1
-            return decode(stt,samples)
+            return trace.run("whisper",decode,stt,samples)
 
         if self.mode not in ("nano","auto") or len(raw)>LIMIT:
             return whisper()
@@ -151,7 +229,7 @@ class Local:
             speech(raw,public_only=True,follow=True)
         except ValueError:
             return whisper()
-        first=self.read("nano",raw)
+        first=trace.run("nano",self.read,"nano",raw)
         if first is None:
             return whisper()
         a=normalized(first)
@@ -164,7 +242,7 @@ class Local:
         clear=simple and len(a.split())>=5 and len(raw)>=64000 and peak>=low*4
         if clear and not verify:
             return dict(text=first,uncertain=False)
-        second=self.read("2b",raw) if not clear and self.mode=="auto" else None
+        second=trace.run("2b",self.read,"2b",raw) if not clear and self.mode=="auto" else None
         if not first and not second:
             return self.conflict()
         backup=whisper()

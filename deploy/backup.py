@@ -216,7 +216,11 @@ def restore(name):
             if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='voice_browser'").fetchone():
                 db.execute("DELETE FROM voice_browser")
             if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='voice_optimization'").fetchone():
+                # Even profiles that used the automatic default need a new decision after restore.
+                db.execute("INSERT OR IGNORE INTO voice_optimization SELECT id,2 FROM profiles")
                 db.execute("UPDATE voice_optimization SET level=2 WHERE level>2")
+            if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='voice_evidence'").fetchone():
+                db.execute("DELETE FROM voice_evidence")
     for file in files:
         if (source / file).is_file():
             for ext in ("-wal","-shm","-journal"):

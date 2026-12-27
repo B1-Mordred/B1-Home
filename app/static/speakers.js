@@ -225,7 +225,10 @@ window.voiceUI=(()=>{
     const names={whisper:"Whisper",nano:"Cohere Nano","2b":"Cohere 2B",standard:"Basisbetrieb"};
     const style={shorter:"kurz antworten",example:"Beispiel geben",simpler:"einfach erklären"};
     box.append(element("summary","Sprachoptimierung · wirksam bis Stufe "+t.effective));
-    box.append(element("p","Vergleiche zwölf selbst gesprochene Proben. Jeder verfügbare Erkenner erhält dasselbe Signal. Es werden keine Befehle ausgeführt. Nur die gewählte Stufe bleibt dauerhaft gespeichert."));
+    box.append(element("p",t.collecting?
+      "JARVIS vergleicht die Erkenner im Gespräch am selben Eingang. Ab Stufe 3 wählt JARVIS nach zwölf geeigneten Vergleichen automatisch. Die Gegenprüfung bleibt aktiv.":
+      t.effective?"Der automatische Vergleich ist in den Systemeinstellungen deaktiviert.":
+      "Die persönliche Optimierung ist aus. Prüfe bei Bedarf die Rechte für Gespräch, Sprache und Gedächtnis."));
     const level=element("select");
     level.setAttribute("aria-label","Sprachoptimierung für "+person.name);
     ["0 · Aus","1 · Nur messen","2 · Empfehlen","3 · Erkenner automatisch wählen","4 · Aus Korrekturen lernen"].forEach((label,i)=>{
@@ -234,7 +237,7 @@ window.voiceUI=(()=>{
     });
     level.value=String(t.level);
     const label=element("label","Persönliche Obergrenze");label.append(level);box.append(label,
-      element("small","Lernen benötigt zusätzlich das Recht für Antwortvorlieben und Gedächtnis auf Stufe 4. Messwerte verfallen nach 24 Stunden oder beim Webdienst-Neustart."));
+      element("small","Vergleichswerte bleiben bis zu 30 Tage seit der letzten Messung verschlüsselt auf B1. Keine Aufnahmen oder Gesprächsinhalte. Stufe 4 benötigt Antwortvorlieben und Gedächtnisstufe 4."));
     const editRow=element("div",undefined,"row");
     editRow.append(actionButton("Stufe speichern",()=>run(async mark=>{
       const n=Number(level.value);
@@ -247,6 +250,32 @@ window.voiceUI=(()=>{
     })));
     box.append(editRow);
     if(t.effective){
+      box.append(element("h4","Automatischer Vergleich"));
+      if(t.collecting&&!t.automatic.length)box.append(element("p","Wartet auf eine vollständig geprüfte Äußerung. Du kannst ganz normal mit JARVIS sprechen."));
+      for(const [i,r] of t.automatic.entries()){
+        const peers=Object.entries(r.models).filter(([id])=>id!=="whisper");
+        const decision=r.pause?"Basisbetrieb · "+r.pause:
+          r.selected?"Automatische Wahl · "+names[r.selected]:
+          r.recommended?"Empfehlung · "+names[r.recommended]:
+          !peers.length?"Bisher nur Whisper · lokale Zusatzmodelle prüfen":
+          t.effective===1?"Nur messen":"Noch keine geeignete Wahl";
+        box.append(element("strong",r.input+" "+(i+1)+(r.persistent?"":" · nur diese Sitzung")),
+          element("p",decision));
+        if(!peers.length&&r.models.whisper)box.append(element("small","Whisper · Median "+r.models.whisper.median+" ms"));
+        const grid=element("div",undefined,"score");
+        for(const [id,m] of peers){
+          const card=element("section",undefined,m.ready?"pass":"");
+          card.append(element("strong",names[id]+" · "+m.count+" / 12 Vergleiche"),
+            element("span",m.passed+" von "+m.count+" stimmen mit Whisper überein"),
+            element("small","Median "+m.median+" ms · Whisper "+m.reference+" ms"),
+            element("small",m.missed+" kritische Abweichungen"));
+          grid.append(card);
+        }
+        box.append(grid);
+      }
+      box.append(element("small","Übereinstimmung misst, ob zwei Erkenner dieselben Wörter hören. Die tatsächliche Trefferquote lässt sich mit den freiwilligen Testaufnahmen prüfen."),
+        element("h4","Freiwilliger Sprachtest"),
+        element("small","Zwölf vorgegebene Proben ohne Befehlsausführung. Diese Auswertung bleibt bis zu 24 Stunden im Arbeitsspeicher."));
       const input=element("select");
       input.setAttribute("aria-label","Testeingang für "+person.name);
       input.add(new Option("Browser · ausgewähltes Hauptmikrofon","browser"));
@@ -267,7 +296,7 @@ window.voiceUI=(()=>{
       })));
       box.append(element("small","Stopp, Verneinung und Zahlen müssen stimmen. Für Nano und 2B sind die lokalen Modelle und der konfigurierte Sprachdienst erforderlich."));
     }
-    if(!t.series.length)box.append(element("p","Keine Messwerte für dieses Profil."));
+    if(t.series.length)box.append(element("h4","Sitzungsdiagnose und Sprachtests"));
     for(const [index,r] of t.series.entries()){
       box.append(element("strong",r.input+" "+(index+1)));
       const winner=r.pause?"Basisbetrieb · "+r.pause:
@@ -507,15 +536,32 @@ window.voiceUI=(()=>{
     }catch(e){release();throw e;}
   });
   const microphones=new Map(),markers=new Map(),pending=new Map();
+  async function acousticKey(project,id,label){
+    // Separate from the ephemeral lease. Never transmit a browser device ID or label.
+    if(!project||!id||id==="default"||id==="communications"||!crypto.subtle)return "";
+    try{
+      const storage="b1.voice.localSalt";
+      let salt=localStorage.getItem(storage);
+      if(!salt){
+        salt=Array.from(crypto.getRandomValues(new Uint8Array(32)),n=>n.toString(16).padStart(2,"0")).join("");
+        localStorage.setItem(storage,salt);
+      }
+      if(!/^[a-f0-9]{64}$/.test(salt))return "";
+      const enc=new TextEncoder();
+      const key=await crypto.subtle.importKey("raw",enc.encode(salt),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
+      const bytes=await crypto.subtle.sign("HMAC",key,enc.encode(JSON.stringify([project,id,label])));
+      return Array.from(new Uint8Array(bytes),n=>n.toString(16).padStart(2,"0")).join("");
+    }catch{return "";}
+  }
   function identify(slot,source,interruptible=false){
     const track=source.getAudioTracks()[0],id=track?.getSettings?.().deviceId;
     if(!track||track.readyState==="ended")return "";
-    // Push-to-talk reopens the same microphone for each question. Only keep a
-    // random marker per slot in this tab, never send a hardware ID or its hash.
+    // A rotating tab-local marker keeps follow-up and playback permissions separate from statistics.
     const key=JSON.stringify([id,track.label]),last=markers.get(slot);
     const stamp=last?.key===key?last.stamp:
       Array.from(crypto.getRandomValues(new Uint8Array(32)),n=>n.toString(16).padStart(2,"0")).join("");
-    markers.set(slot,{key,stamp});
+    // Push-to-talk releases the track before sending the completed clip.
+    markers.set(slot,{key,stamp,acoustic:acousticKey(scope,id,track.label)});
     microphones.set(slot,{track,stamp,id,interruptible});
     return stamp;
   }
@@ -574,7 +620,15 @@ window.voiceUI=(()=>{
       }
     },1200);
     let result;
-    try{result=await binary("voice-command",raw,headers);}
+    try{
+      const input=markers.get(slot);
+      if(stamp&&input?.stamp===stamp){
+        const key=await input.acoustic;
+        if(!active||mark!==generation||pending.get(slot)!==item||markers.get(slot)!==input)return;
+        if(key)headers["X-B1-Acoustic"]=key;
+      }
+      result=await binary("voice-command",raw,headers);
+    }
     catch(e){if(mark===generation)throw e;return;}
     finally{
       clearTimeout(progress);

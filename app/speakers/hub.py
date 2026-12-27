@@ -16,7 +16,7 @@ from .. import authority, character, storage
 from ..common import fail
 from ..dialogue import NoFinalAnswer
 from ..cameras import speech
-from . import benchmark, privacy, acoustics, capabilities, commands, diagnostics, dialog, inputs, preferences, profiles, rooms, routing
+from . import adaptive, benchmark, privacy, acoustics, capabilities, commands, diagnostics, dialog, inputs, preferences, profiles, rooms, routing
 from .cues import Cues
 from .model import FOLLOW_FRAMES, PUBLIC_FRAMES, ShortSpeech, unit
 from .sound import Sound
@@ -212,6 +212,8 @@ class Speakers:
 
         # A policy change or a hard stop revokes the choice even between logins.
         if sid is None and not shutdown and not keep_browser:
+            if project is not None:
+                self.optimizer.clear(project)
             with self.vault.db:
                 inputs.forget_browser(self.vault.db, project)
         if self.enrollment and match(self.enrollment["sid"], self.enrollment["p"]):
@@ -353,16 +355,24 @@ class Speakers:
     async def worker(self, op, body):
         from ..web import VOICE
 
+        headers=dict(self.front.voice_headers)
+        comparison="trial" if op=="stt-trial" else adaptive.REQUEST.get()
+        if op=="stt" or comparison:
+            headers["X-B1-Verified-Channel"]="1"
+        if comparison:
+            headers[adaptive.HEADER]=comparison
         async with self.front.http.post(
-            VOICE + "/" + op, data=body,
-            headers={**self.front.voice_headers,"X-B1-Verified-Channel":"1"} if op=="stt" else self.front.voice_headers,
+            VOICE + "/" + op, data=body,headers=headers,
             timeout=30, allow_redirects=False
         ) as r:
             if op in ("speaker", "speaker-public", "speaker-follow") and r.status == 422:
                 raise ShortSpeech()
             if r.status != 200:
                 raise ValueError()
-            return await r.json()
+            data=await r.json()
+            if op=="stt-trial" and "revision" not in data:
+                raise ValueError()
+            return data
 
     def prepare_delivery(self, ctx, text, answer):
         self.delivery.pop(ctx.channel, None)
@@ -843,6 +853,7 @@ class Speakers:
         learning=getattr(self.front.desk,"dialog_learning",None)
         trace=learning.begin(sid,voice=True) if learning and ctx.source=="browser" else None
         verified=False
+        acoustic=ui.pop("_acoustic","") if ui is not None else ""
 
         def declined(message, cause=""):
             if self.serial == serial:
@@ -1004,9 +1015,16 @@ class Speakers:
             calibration=(ctx.channel,ctx.ident,mic)
             if person and not ctx.short and not ctx.overlap:
                 self.personal_levels.observe(calibration,raw)
+            if person and not self.vault.fresh(person.ident,raw):
+                outcome="replay"
+                return ""
             tuning_key=(ctx.project,ctx.ident,ctx.channel,mic)
-            result=await self.optimizer.hear(tuning_key,person,clip,ctx.check,
-                eligible=not ctx.overlap and personal_input())
+            def still_valid():
+                ctx.check()
+                if sound_epoch!=self.sound.epoch or self.sound.muted() or not personal_input():
+                    raise ValueError()
+            result=await self.optimizer.hear(tuning_key,person,clip,still_valid,
+                eligible=not ctx.overlap and personal_input(),full=not ctx.short,browser=acoustic)
             recovered = False
             if (person and not ctx.short and not ctx.overlap and not ctx.booking and not ctx.target and not follow
                     and not result["text"].strip() and not result.get("uncertain") and not result.get("conflict")):
@@ -1049,9 +1067,6 @@ class Speakers:
                 if public in PUBLIC_QUESTIONS:
                     outcome = "answered"
                     return speech.reply(public, [])
-                return ""
-            if not self.vault.fresh(person.ident, raw):
-                outcome = "replay"
                 return ""
             outcome = "denied"
             effective = self.front.desk.policy.limit(ctx.project, "speakers", ctx.cap)
@@ -1224,6 +1239,8 @@ class Speakers:
                 return web.json_response({"cancelled": await self.barge(sid, req)})
             begin = time.monotonic()
             ui={"_brief":sid!="device" and req.headers.get("X-B1-Brief")=="1"}
+            if sid!="device":
+                ui["_acoustic"]=req.headers.get("X-B1-Acoustic","")
             answer = await self.hear(
                 sid,
                 await req.read(),

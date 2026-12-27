@@ -130,7 +130,7 @@ test -f .local/keys/github-token || : > .local/keys/github-token
 test -f .local/keys/search-token || : > .local/keys/search-token
 export B1_MODEL_CATALOG="" B1_LOCAL_PROFILES=""
 B1_ASR=${B1_ASR:-$(read_value B1_ASR)}
-export B1_ASR=${B1_ASR:-whisper}
+export B1_ASR=${B1_ASR:-auto}
 B1_MODEL_MANAGEMENT=${B1_MODEL_MANAGEMENT:-$(read_value B1_MODEL_MANAGEMENT)}
 B1_ANALYSIS_CONTEXT=${B1_ANALYSIS_CONTEXT:-$(read_value B1_ANALYSIS_CONTEXT)}
 export B1_MODEL_MANAGEMENT=${B1_MODEL_MANAGEMENT:-true} B1_ANALYSIS_CONTEXT=${B1_ANALYSIS_CONTEXT:-65536}

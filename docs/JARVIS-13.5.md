@@ -1,5 +1,7 @@
 # JARVIS 13.5 · Sprachoptimierung auf B1
 
+> Die folgenden Voreinstellungen und Speicherfristen beschreiben Version 13.5. Seit [JARVIS 14.0](JARVIS-14.0.md) läuft zusätzlich ein automatischer Vergleich im Gespräch mit eigener, verschlüsselter Statistik. Die persönliche Voreinstellung für die Auswahl ist jetzt Stufe 3.
+
 Unter **Stimmen → Stimmprofil → Sprachoptimierung** kannst du prüfen, wie gut JARVIS deine Stimme an einem bestimmten Eingang versteht. Standardmäßig gibt es Empfehlungen auf **Stufe 2**, sofern Profil und Projekt dafür freigegeben sind. Der Vergleich startet erst mit deiner Zustimmung. Eine automatische Erkennerwahl braucht mindestens Stufe 3 und eine bestandene Messreihe.
 
 ## Auf B1 aktualisieren

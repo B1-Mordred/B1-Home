@@ -65,6 +65,7 @@ services:
       B1_WEB_ENABLED: "${B1_WEB_ENABLED:-true}"
       B1_GPU_IDLE_SECONDS: "${B1_GPU_IDLE_SECONDS:-900}"
       B1_BATTERY_SAVER: "${B1_BATTERY_SAVER:-true}"
+      B1_MODEL_MANAGEMENT: "${B1_MODEL_MANAGEMENT:-true}"
       B1_AUTO_BENCH: "${B1_AUTO_BENCH:-true}"
       B1_BENCH_PROFILE: "${B1_BENCH_PROFILE:-default}"
       B1_FAST_THREADS: "${B1_FAST_THREADS:-4}"
@@ -485,7 +486,7 @@ services:
     mem_limit: 15g
     pids_limit: 96
     environment:
-      B1_ASR: "${B1_ASR:-whisper}"
+      B1_ASR: "${B1_ASR:-auto}"
     volumes:
       - ./.local/assets/cohere:/asr:ro
       - ./.local/asr-socket:/speech
@@ -504,7 +505,7 @@ services:
     build: {context: ., dockerfile: deploy/Dockerfile, target: voice}
     networks: [speech]
     environment:
-      B1_ASR: "${B1_ASR:-whisper}"
+      B1_ASR: "${B1_ASR:-auto}"
       B1_WAKE_THRESHOLD: "${B1_WAKE_THRESHOLD:-0.55}"
     volumes:
       - ./.local/keys/voice:/run/b1/voice:ro

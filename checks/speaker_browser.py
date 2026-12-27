@@ -450,9 +450,58 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
             finally:
                 await browser.close()
 
+    async def test_automatic_speech_keys_survive_reload_but_not_microphone_changes(self):
+        self.register(rights=["context"])
+        await self.arm("browser")
+        self.h.selection.delay=.001
+        self.front.cache=(float("inf"),dict(voice=True,fast=True,quality=False,hermes=False))
+        async def worker(op,body):
+            if op=="stt":
+                return dict(text="Wie entsteht das Polarlicht Nummer "+str(body[0]),
+                    comparison=dict(revision="a"*64,critical=False,models={
+                        "whisper":dict(ok=True,ms=800),"nano":dict(ok=True,ms=150)}))
+            return await self.worker(op,body)
+        self.h.worker.side_effect=worker
+        async with async_playwright() as pw:
+            browser=await pw.chromium.launch(headless=True,executable_path=os.getenv("CHROMIUM"),
+                args=["--disable-dev-shm-usage","--disable-gpu","--mute-audio"])
+            try:
+                page=await browser.new_page(viewport={"width":390,"height":844})
+                page.set_default_timeout(10000)
+                site=str(self.site.make_url("/"))
+                await page.context.add_cookies([{"name":"b1home","value":self.sid,"url":site}])
+                await page.add_init_script('localStorage.setItem("b1.voice.wake","off");localStorage.setItem("b1.voice.speak","off");')
+                await page.goto(site)
+                async def say(n,device):
+                    await page.wait_for_function('()=>voiceUI.mode()==="verified"')
+                    async with page.expect_request(lambda r:r.url.endswith("/api/voice-command")) as request:
+                        await page.evaluate("""async ([n,id,serial])=>{
+                          const track={label:"USB-Test",readyState:"live",getSettings:()=>({deviceId:id})};
+                          const stamp=voiceUI.identify("0",{getAudioTracks:()=>[track]});
+                          voiceUI.closeInputs();
+                          await voiceUI.command(new Uint8Array(96000).fill(n),serial,"0","",stamp);
+                        }""",[n,device,self.h.serial])
+                    headers=(await request.value).headers
+                    self.assertNotIn(device,str(headers))
+                    return headers["x-b1-input"],headers["x-b1-acoustic"]
+                first=await say(1,"synthetic-A")
+                await page.reload()
+                second=await say(2,"synthetic-A")
+                third=await say(3,"synthetic-B")
+                self.assertNotEqual(first[0],second[0])
+                self.assertEqual(first[1],second[1])
+                self.assertNotEqual(second[1],third[1])
+                await page.click("#voiceOpen")
+                await page.click("#voicePeople .speechLab summary")
+                await page.wait_for_selector("#voicePeople .speechLab:has-text('2 / 12 Vergleiche')")
+                self.assertTrue(await page.evaluate("()=>voicePanel.scrollWidth<=voicePanel.clientWidth+1"))
+            finally:
+                await browser.close()
+
     async def test_speech_comparison_preserves_only_the_same_mic_in_this_tab(self):
         from app.speakers import experiment
-        self.register(rights=["context"])
+        ident=self.register(rights=["context"])
+        await self.control("speechLevel",id=ident,consent=True,level=2)
         self.front.cache=(float("inf"),dict(voice=True,fast=True,quality=False,hermes=False))
         self.h.selection.delay=.001
         indices=[]
@@ -558,14 +607,14 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
                 lab = page.locator("#voicePeople .speechLab")
                 await lab.locator("summary").click()
                 level = lab.locator('select[aria-label^="Sprachoptimierung"]')
-                self.assertEqual(await level.input_value(), "2")
-                await level.select_option("3")
+                self.assertEqual(await level.input_value(), "3")
+                await level.select_option("2")
                 self.assertTrue(await page.evaluate("()=>voicePanel.scrollWidth<=voicePanel.clientWidth+1"))
                 await page.fill("#voiceCode", self.code)
                 page.once("dialog", lambda dialog: asyncio.create_task(dialog.accept()))
                 await lab.get_by_role("button", name="Stufe speichern").click()
                 await page.wait_for_selector("#voiceNotice:has-text('Sprachoptimierung gespeichert')")
-                self.assertEqual(self.h.optimizer.levels(self.p,person)[0],3)
+                self.assertEqual(self.h.optimizer.levels(self.p,person)[0],2)
                 self.h.quality.add(self.p, 0, "empty")
                 await page.click("#voiceDiagnostics summary")
                 await page.click("#voiceMeasure")

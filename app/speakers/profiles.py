@@ -48,6 +48,9 @@ CREATE TABLE IF NOT EXISTS voice_preferences(
  id TEXT,source TEXT,kind TEXT,value TEXT,PRIMARY KEY(id,source,kind));
 CREATE TABLE IF NOT EXISTS voice_optimization(
  id TEXT PRIMARY KEY,level INTEGER NOT NULL CHECK(level BETWEEN 0 AND 4));
+CREATE TABLE IF NOT EXISTS voice_evidence(
+ id TEXT NOT NULL,input BLOB NOT NULL,kind TEXT NOT NULL CHECK(kind IN ('browser','cam','device','term')),
+ epoch INTEGER NOT NULL,updated INTEGER NOT NULL,data TEXT NOT NULL,PRIMARY KEY(id,input));
 CREATE TABLE IF NOT EXISTS station(slot INTEGER PRIMARY KEY,grant_json TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS face_reference(id TEXT PRIMARY KEY,model TEXT NOT NULL,reference BLOB NOT NULL);
 """
@@ -262,6 +265,7 @@ class Vault:
                 self.db.execute("DELETE FROM face_reference WHERE id=?", (ident,))
             self.db.execute("DELETE FROM station")
             if changed:
+                self.db.execute("DELETE FROM voice_evidence WHERE id=?", (ident,))
                 if fields is None:
                     self.db.execute("DELETE FROM voice_optimization WHERE id=?", (ident,))
                 else:
@@ -287,6 +291,7 @@ class Vault:
             raise ValueError()
         with self.db:
             self.db.execute("DELETE FROM voice_optimization")
+            self.db.execute("DELETE FROM voice_evidence")
             self.db.execute("DELETE FROM protection")
             self.db.execute("DELETE FROM replay")
             inputs.forget_browser(self.db)

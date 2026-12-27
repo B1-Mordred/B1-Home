@@ -88,8 +88,10 @@ def serve():
     allowed={"nano"}
     if os.environ.get("B1_ASR")=="auto" and (ROOT/"2b").exists():
         allowed.add("2b")
+    versions={}
     for name in allowed:
         verify(ROOT/name,manifest[name])
+        versions[name]=hashlib.sha256(json.dumps(manifest[name],sort_keys=True).encode()).hexdigest()
     engine=Engine()
     if SOCKET.is_socket():
         SOCKET.unlink()
@@ -111,13 +113,13 @@ def serve():
                     with conn.makefile("rb") as f:
                         name=f.readline(8).strip().decode("ascii")
                         if name=="status":
-                            conn.sendall(json.dumps(sorted(allowed)).encode())
+                            conn.sendall(json.dumps(versions,sort_keys=True).encode())
                             continue
                         raw=f.read(LIMIT+1)
                     if name not in allowed or not 0<len(raw)<=LIMIT or len(raw)%2:
                         raise ValueError()
                     text=engine.decode(name,raw)
-                    conn.sendall(json.dumps({"text":text},ensure_ascii=False).encode())
+                    conn.sendall(json.dumps({"text":text,"revision":versions[name]},ensure_ascii=False).encode())
                 except (ValueError,OSError,RuntimeError,IndexError,TypeError):
                     # An unavailable worker yields EOF. Never log inputs or model exceptions.
                     pass

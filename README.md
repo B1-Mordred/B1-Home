@@ -1,6 +1,8 @@
 # B1-Home · JARVIS
 
-**[JARVIS 13.5 · Sprachoptimierung](docs/JARVIS-13.5.md)** vergleicht unter **Stimmen → Stimmprofil → Sprachoptimierung** zwölf freiwillige Proben am selben Mikrofon. Standardmäßig erhältst du eine Empfehlung. Ab Stufe 3 kann JARVIS einen geprüften lokalen Erkenner automatisch wählen und bei Qualitätsproblemen zurückschalten.
+**[JARVIS 14.0 · Automatische Spracherkennung](docs/JARVIS-14.0.md)** vergleicht lokale Erkenner im normalen Gespräch. Unter **Stimmen → Stimmprofil → Sprachoptimierung** siehst du die letzten zwölf geeigneten Vergleichspaare je Kandidat. Ab Stufe 3 erfolgt die Auswahl automatisch. Die persönliche Voreinstellung ist 3. Bestehende Grenzen bleiben wirksam.
+
+Der [freiwillige Sprachtest aus JARVIS 13.5](docs/JARVIS-13.5.md) ergänzt die laufende Auswertung um eine Messung mit bekanntem Wortlaut.
 
 **[JARVIS 13.0 · Hausautomation](docs/JARVIS-13.0.md)** verbindet lokale Sensoren und WLED-Leuchten. Unter **Arbeit → Geräte → Hausautomation** findest du den Raumplan, Gruppenszenen, Regelvorschau und Diagnose. „Hey Jarvis, aktiviere die Gruppenszene Kino“ startet die hinterlegte Szene. Dauerbetrieb und automatische Dimmregeln haben eigene Freigaben.
 

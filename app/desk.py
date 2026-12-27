@@ -116,6 +116,7 @@ class Desk:
         self.nodes.erase(p)
         self.initiative.erase(p)
         if getattr(self.front, "speakers",None):
+            self.front.speakers.optimizer.clear(p)
             self.front.speakers.vault.erase(p)
         self.revision[p]=self.revision.get(p,0)+1
         rights=self.policy.view(p)

@@ -68,9 +68,9 @@ Lege die geprüften lokalen Dateien in `.local/assets/cohere/nano/` und optional
 
 | Einstellung in .env | Wirkung |
 |---|---|
-| `B1_ASR=whisper` | Voreinstellung. Der zusätzliche Dienst bleibt aus. |
+| `B1_ASR=whisper` | Voreinstellung bis 13.5. Der zusätzliche Dienst bleibt aus. |
 | `B1_ASR=nano` | Nano mit lokaler Whisper-Reserve und Gegenprüfung. |
-| `B1_ASR=auto` | Zusätzlich 2B bei kurzen, verrauschten oder potenziell handlungsrelevanten Eingaben, sofern installiert und genügend RAM verfügbar ist. |
+| `B1_ASR=auto` | Voreinstellung ab [14.0](JARVIS-14.0.md). Zusätzlich 2B bei kurzen, verrauschten oder potenziell handlungsrelevanten Eingaben, sofern installiert und genügend RAM verfügbar ist. |
 
 Nach `./b1 offline` die verfügbaren Erkenner unter **Arbeit → System** prüfen. Fehlen Image oder Gewichte, verwendet B1 Whisper. Der Cohere-Dienst hat keinen Netzwerkzugang. Er nimmt PCM über einen privaten Unix-Socket an. Der Prozess lädt jeweils ein Modell, gibt 2B nach der Erkennung frei und entlädt Nano bei Speicherdruck oder nach 90 Sekunden Leerlauf. Vor dem Laden verlangt er mindestens 8 GiB verfügbaren RAM für Nano und 18 GiB für 2B. Die Obergrenze des Containers liegt bei 15 GiB. Ein Modellwechsel kann spürbar länger dauern als eine Erkennung mit geladenem Modell.
 

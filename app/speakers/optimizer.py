@@ -1,16 +1,18 @@
-"""Per-person speech policy. Only the chosen limit persists. Measurements live in RAM."""
+"""Per-person speech policy, optional guided trials and local rolling comparisons."""
 from collections import deque
 from dataclasses import dataclass, field
+import os
 import time
 from statistics import median
 
 import aiohttp
 
 from .. import authority
-from . import experiment
+from ..protected_text import IMAGE_SECRET
+from . import adaptive, experiment
 
 TTL = 24 * 3600
-DEFAULT = 2
+DEFAULT = 3
 
 
 @dataclass
@@ -19,6 +21,9 @@ class Record:
     epoch: int
     stats: dict = field(default_factory=dict)
     winner: str = ""
+    revision: str = ""
+    scope: tuple | None = None
+    live: adaptive.Evidence = field(default_factory=adaptive.Evidence)
     recent: deque = field(default_factory=lambda:deque(maxlen=12))
     corrections: deque = field(default_factory=lambda:deque(maxlen=8))
     paused: str = ""
@@ -68,6 +73,12 @@ class Optimizer:
         self.records={}
         self.room=None
         self.version=0
+        self.archive=adaptive.Archive(hub)
+        self.manage_models=os.getenv("B1_MODEL_MANAGEMENT","true")=="true"
+        self.auto_bench=os.getenv("B1_AUTO_BENCH","true")=="true"
+
+    def automatic(self):
+        return self.manage_models and self.auto_bench and self.hub.front.desk.automation
 
     def levels(self,p,person):
         row=self.hub.vault.db.execute("SELECT level FROM voice_optimization WHERE id=?",(person.ident,)).fetchone()
@@ -76,12 +87,13 @@ class Optimizer:
         cap=desk.policy.limit(p,"speakers",person.level)
         if "context" not in person.rights or desk.policy.limit(p,"memory",person.level)<2:
             cap=0
-        if not desk.automation:
+        if not desk.automation or not self.manage_models:
             cap=min(2,cap)
         return requested,min(requested,cap)
 
     def expire(self):
         now=time.monotonic()
+        self.archive.expire(now)
         for key,row in list(self.records.items()):
             if now-row.created>=TTL or row.epoch!=self.hub.front.desk.policy.view(key[0])["epoch"]:
                 self.records.pop(key,None)
@@ -90,6 +102,7 @@ class Optimizer:
             self.room=None
 
     def clear(self,p,ident=None):
+        self.archive.clear(p,ident)
         self.version+=1
         for key in list(self.records):
             if key[0]==p and (ident is None or key[1]==ident):
@@ -137,9 +150,9 @@ class Optimizer:
             self.records[key]=Record(time.monotonic(),self.hub.front.desk.policy.view(key[0])["epoch"])
         return self.records[key]
 
-    def finish(self,key,rows,*,room=False):
+    def finish(self,key,rows,*,room=False,revision=""):
         stats,winner=experiment.score(rows,room)
-        record=Record(time.monotonic(),self.hub.front.desk.policy.view(key[0])["epoch"],stats,winner)
+        record=Record(time.monotonic(),self.hub.front.desk.policy.view(key[0])["epoch"],stats,winner,revision)
         self.record(key)
         self.records[key]=record
 
@@ -159,9 +172,22 @@ class Optimizer:
                     ms=round(median(times)) if times else None,corrections=len(row.corrections),
                     faster=row.slow() and effective>=4 and not row.paused,
                     style=row.preference() if effective>=4 and not row.paused else ""))
-        return dict(level=level,effective=effective,series=series)
+        live=[]
+        if effective:
+            def add(channel,state,persistent):
+                live.append(dict(input=source_kind(channel),persistent=persistent,
+                    models=state.summary(),pause=state.reason,
+                    recommended=state.winner if effective>=2 else "",
+                    selected=state.winner if effective>=3 and self.automatic() else ""))
+            for channel,state in self.archive.rows(p,person.ident):
+                add(channel,state,True)
+            for key,row in self.records.items():
+                if key[:2]==(p,person.ident) and not row.scope and row.live.version:
+                    add(key[2],row.live,False)
+        return dict(level=level,effective=effective,series=series,automatic=live,
+                    collecting=bool(effective and self.automatic()))
 
-    async def hear(self,key,person,raw,check,*,eligible=True):
+    async def hear(self,key,person,raw,check,*,eligible=True,full=True,browser=""):
         """Route only after the voice proof. A failed submitted clip is never replayed."""
         p=key[0]
         if not person or not eligible:
@@ -170,21 +196,64 @@ class Optimizer:
         if not effective:
             return await self.hub.worker("stt",raw)
         row=self.record(key)
-        selected=row.winner if effective>=3 and not row.paused else ""
         version=self.version
+        collect=full and self.automatic()
+        if collect:
+            scope=self.archive.scope(key,browser)
+            if scope or row.scope!=scope:
+                row.live=self.archive.read(p,scope)
+            row.scope=scope
+        state=row.live
+        # A guided trial can also qualify short turns. Ordinary comparisons
+        # never grant a short reply more authority or train from a brief proof.
+        manual=row.winner if not row.paused else ""
+        selected=(manual or (state.winner if collect else "")) if effective>=3 else ""
+        expected=row.revision if manual else state.version
+        def valid():
+            check()
+            self.expire()
+            if (version!=self.version or self.records.get(key) is not row or
+                    effective!=self.levels(p,person)[1]):
+                raise ValueError()
+        valid()
         start=time.monotonic()
+        request=adaptive.REQUEST.set((expected or "observe") if collect or selected else None)
         try:
             result=await self.hub.worker("stt-"+selected if selected else "stt",raw)
         except (ValueError,OSError,TimeoutError,aiohttp.ClientError):
             if selected:
+                valid()
                 row.paused="Sprachdienst ausgefallen"
+                state.reset(row.paused)
+                self.archive.save(p,row.scope,state)
             raise
-        check()
-        self.expire()
-        if (version!=self.version or self.records.get(key) is not row or
-                effective!=self.levels(p,person)[1]):
-            raise ValueError()
-        row.observe(result,round((time.monotonic()-start)*1000),selected)
+        finally:
+            adaptive.REQUEST.reset(request)
+        valid()
+        elapsed=round((time.monotonic()-start)*1000)
+        data=result.pop("comparison",None)
+        text=result.get("text","")
+        sensitive=IMAGE_SECRET.search(text) or text.casefold().strip().startswith("antworte privat ")
+        sample=adaptive.validate(data) if data is not None and not sensitive else None
+        if sample and row.revision and sample[0]!=row.revision:
+            row.winner=row.revision=""
+            row.stats.clear()
+            row.paused=""
+            selected=""
+        row.observe(result,elapsed,selected)
+        if collect and sample:
+            state.observe(sample,selected,row.paused if selected else "",elapsed,row.recent[-1][1])
+            if state.reason and selected:
+                row.paused=state.reason
+            if row.paused:
+                row.winner=""
+                if state.winner:
+                    row.paused=""
+                    row.recent.clear()
+            self.archive.save(p,row.scope,state)
+        elif selected and row.paused:
+            state.reset(row.paused)
+            self.archive.save(p,row.scope,state)
         return result
 
     def learned(self,ctx):
@@ -204,6 +273,9 @@ class Optimizer:
         now=time.monotonic()
         if kind and row.last_reply and now-row.last_reply<=90:
             row.feedback(kind)
+            if row.paused:
+                row.live.reset(row.paused)
+                self.archive.save(ctx.project,row.scope,row.live)
         if elapsed is not None:
             row.latency.append(round(elapsed*1000))
         row.last_reply=now
@@ -254,6 +326,6 @@ class Optimizer:
             return
         result=await h.worker("stt-trial",bytes([len(experiment.BROWSER)+index])+raw)
         valid()
-        r["rows"].append(experiment.validate(result))
+        r["rows"].append(experiment.unpack(r,result))
         if len(r["rows"])==len(experiment.ROOM):
-            self.finish((r["p"],r["id"],channel,""),r["rows"],room=True)
+            self.finish((r["p"],r["id"],channel,""),r["rows"],room=True,revision=r.get("revision",""))

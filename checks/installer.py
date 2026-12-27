@@ -125,7 +125,6 @@ case "$*" in *driver_version*) echo 580.22.1;; *) echo 6144;; esac
 
     def test_asr_is_optional_and_offline(self):
         self.invoke("install")
-        self.env["B1_ASR"]="auto"
         self.assertNotIn("--wait-timeout 240 cohere",self.invoke("offline"))
         (self.root/".local/assets/cohere/nano").mkdir(parents=True)
         log=self.invoke("offline")

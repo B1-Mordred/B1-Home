@@ -38,6 +38,16 @@ def validate(result):
     return clean
 
 
+def unpack(session, result):
+    if isinstance(result,dict) and set(result)=={"revision","models"}:
+        from .adaptive import revision
+        current=revision(result["revision"])
+        if session.setdefault("revision",current)!=current:
+            raise ValueError("Modellwechsel während des Vergleichs")
+        result=result["models"]
+    return validate(result)
+
+
 def score(rows, room=False):
     if len(rows)!=len(BROWSER):
         raise ValueError()

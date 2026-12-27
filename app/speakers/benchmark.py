@@ -57,7 +57,7 @@ async def sample(hub,e,raw,mic=""):
                 reason="Sprecherwechsel möglich"
             else:
                 if compare:
-                    measurement=experiment.validate(await hub.worker("stt-trial",bytes([len(e["rows"])])+raw))
+                    measurement=experiment.unpack(e,await hub.worker("stt-trial",bytes([len(e["rows"])])+raw))
                     ok=any(v["ok"] for v in measurement.values())
                 else:
                     result=await hub.worker("stt",raw)
@@ -90,7 +90,7 @@ async def sample(hub,e,raw,mic=""):
             return prompt(e,(reason or "Probe abgelehnt")+" · Bitte erneut sprechen.")
         e["measurements"].append(measurement)
         if len(e["measurements"])==len(experiment.BROWSER):
-            hub.optimizer.finish((p,ident,"browser/0",mic),e["measurements"])
+            hub.optimizer.finish((p,ident,"browser/0",mic),e["measurements"],revision=e.get("revision",""))
     else:
         hub.quality.test(p,brief,ok)
     e["rows"].append(ok)

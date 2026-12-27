@@ -283,6 +283,8 @@ class RestoreChoice(unittest.TestCase):
                     with vault.db:
                         inputs.save(vault.db, "P", ["browser"])
                         vault.db.execute("INSERT INTO voice_browser VALUES(1,'P',1,?)", (profiles.MODEL,))
+                        vault.db.execute("INSERT INTO voice_evidence VALUES(?,?,'browser',1,1,'[]')",
+                                         (person,bytes(32)))
                 finally:
                     vault.db.close()
                 backup.restore(next((root/"backups").iterdir()).name)
@@ -290,5 +292,8 @@ class RestoreChoice(unittest.TestCase):
                 try:
                     self.assertIsNone(inputs.browser_choice(vault.db, "P"))
                     self.assertEqual(next(vault.profiles("P")).ident, person)
+                    self.assertFalse(vault.db.execute("SELECT id FROM voice_evidence").fetchall())
+                    self.assertEqual(vault.db.execute("SELECT level FROM voice_optimization WHERE id=?",
+                                                      (person,)).fetchone()[0],2)
                 finally:
                     vault.db.close()

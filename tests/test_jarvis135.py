@@ -154,7 +154,8 @@ class Flow(base.Rig,unittest.IsolatedAsyncioTestCase):
         return await self.client.post("/api/speaker-sample",data=raw,headers=headers)
 
     async def test_paired_browser_never_dispatches_and_only_changes_one_input(self):
-        self.assertEqual(self.opt.levels(self.p,self.person),(2,2))
+        self.assertEqual(self.opt.levels(self.p,self.person),(3,3))
+        await self.level(2)
         test=await (await self.control("speechCompare",id=self.ident,consent=True)).json()
         with patch.object(commands,"dispatch",side_effect=AssertionError):
             for i,phrase in enumerate(experiment.BROWSER):
