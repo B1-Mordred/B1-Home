@@ -96,6 +96,7 @@ class Manager:
         self.pool_busy = False
         self.blocked = {}
         self.bench_after = 0
+        self.wake_after = 0
         self.prev = resources.sensors()[1]
         stamp = os.getenv("B1_MODEL_CATALOG","")
         if self.enabled and stamp:
@@ -227,14 +228,17 @@ class Manager:
             return False
         return True
 
-    def can_wake(self,load):
-        """Only for requested foreground work. Strata still takes the vision lock."""
+    def can_wake(self,load, *, trial=False):
+        """Shared admission check. Strata rechecks free VRAM and takes the vision lock."""
         gpu=load.get("gpu",{})
+        minimum=4608+self.vram_reserve
+        if trial and (load.get("cpu") is None or gpu.get("free",0)<minimum):
+            return False
         return (self.enabled and not self.router.slot.locked() and not self.pool_busy
                 and self.blocked.get("analysis",0)<=time.monotonic() and not load.get("battery")
                 and (load.get("free") or 0)>=20480 and (load.get("cpu") or 0)<75
                 and gpu.get("mode")=="idle" and gpu.get("busy",100)<80
-                and gpu.get("total",0)-gpu.get("used",999999)>=4608+self.vram_reserve)
+                and gpu.get("total",0)-gpu.get("used",999999)>=minimum)
 
     def complete(self,name):
         return (len(self.rows[name])==len(TRIALS) and name in self.created
@@ -342,14 +346,31 @@ class Manager:
         self.active-=1
         self.bench_after=time.monotonic()+10
 
-    def pending(self):
+    def _wake_for_trial(self,load,now):
+        # One short demand. Never hold the router or submit a prompt while loading.
+        if now<self.wake_after or not self.can_wake(load,trial=True):
+            return False
+        try:
+            resources.DEMAND.touch()
+        except OSError:
+            return False
+        self.wake_after=now+90
+        return True
+
+    def trial_idle(self):
+        return (not self.active and not self.job and time.monotonic()>=self.bench_after
+                and not self.router.slot.locked() and not self.pool_busy)
+
+    def pending(self,short_due=False):
+        if not self.auto or not self.trial_idle():
+            return None
         load=self.sample()
         now=time.monotonic()
-        if (not self.auto or self.active or self.job or now<self.bench_after
-                or self.router.slot.locked() or self.pool_busy):
-            return None
         for name in self.rows:
-            if self.complete(name) or not self.permits(name,load,True):
+            complete=self.complete(name)
+            if name=="analysis" and (short_due or not complete) and self._wake_for_trial(load,now):
+                return None
+            if complete or not self.permits(name,load,True):
                 continue
             if name in self.created:
                 self.created.pop(name)
@@ -369,6 +390,8 @@ class Manager:
     async def probe_one(self, name):
         if name in REFERENCE:
             url,token,model,_=await self.router.discover(name=="fast")
+            if name=="analysis" and not self.permits(name,self.sample(),True):
+                return
         else:
             url,token,model,_=await self.resolve(name)
         rows=self.rows[name]
@@ -391,30 +414,46 @@ class Manager:
                 self.ready=name
             else:
                 self.pause(name)
-            return
+            return True
         if name in self.candidates:
             self.ready=name
         rows.append([passed,hard,ms])
         if len(rows)==len(TRIALS):
             self.created[name]=int(time.time())
             self.save()
+        return True
 
-    async def tick(self):
-        name=self.pending()
-        if not name:
-            return False
-        self.job=asyncio.create_task(self.probe_one(name))
+    async def run_trial(self,name,run):
+        # Both suites yield to foreground work without reserving the chat slot.
+        lease=None
+        if name=="analysis" and resources.DEMAND.parent.is_dir():
+            try:
+                resources.DEMAND.touch()
+            except OSError:
+                return None
+            lease=asyncio.create_task(resources.lease())
+        self.job=asyncio.create_task(run(name))
         try:
-            await self.job
+            return await self.job
         except asyncio.CancelledError:
             if asyncio.current_task().cancelling():
                 raise
-            return False
-        except ERRORS:
-            self.pause(name)
+            return None
         finally:
             self.job=None
-        return True
+            if lease:
+                lease.cancel()
+                await asyncio.gather(lease,return_exceptions=True)
+
+    async def tick(self, *, short_due=False):
+        name=self.pending(short_due)
+        if not name:
+            return False
+        try:
+            return bool(await self.run_trial(name,self.probe_one))
+        except ERRORS:
+            self.pause(name)
+            return True
 
     def report(self):
         load=self.sample()

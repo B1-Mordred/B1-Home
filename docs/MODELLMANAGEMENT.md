@@ -33,7 +33,13 @@ Alle vier Dateien des [Testpakets](../tools/B1-Modellvergleich/LIESMICH.md) werd
 
 ## So entscheidet JARVIS
 
-Der erste Vergleich beginnt nach einer Ruhephase. Der Arbeitsbereich prüft alle 90 Sekunden, ob seit mindestens einer Minute Ruhe herrscht. Bei Notstopp, laufenden Plänen, Sprachaktivität, Last oder Akkubetrieb pausiert die Auswahl neuer Proben. Eine neue Inferenz im Vordergrund unterbricht einen laufenden Vergleich. Eine schlafende Strata-GPU bleibt für die Messung im Ruhezustand. Die Analyse-Referenz lässt sich mit einer normalen, erlaubten Analyse aktivieren. Dann wieder Ruhe abwarten.
+Der erste Vergleich beginnt nach einer Ruhephase. Der Arbeitsbereich prüft alle 90 Sekunden, ob seit mindestens einer Minute Ruhe herrscht. Bei Notstopp, laufenden Plänen, Sprachaktivität, Last oder Akkubetrieb pausiert die Auswahl neuer Proben. Eine neue Inferenz im Vordergrund unterbricht einen laufenden Vergleich. Im Leerlauf verarbeitet JARVIS bis zu 18 Fälle pro Durchgang. Unter **Arbeit → System → KI-Kontrollzentrum** lässt sich der Fortschritt prüfen.
+
+Sind die Modellverwaltung, die Automatik und der automatische Vergleich aktiv, fordert JARVIS für ausstehende Qwen4-Messungen selbstständig den lokalen Strata-Start an. Das gilt auch, wenn nur die drei Kurzaufgaben fehlen. Eine manuelle Analyse ist dafür überflüssig. Die Statusansicht allein weckt die GPU nie.
+
+Vor dem Wecken müssen mindestens 20 GiB RAM sowie 4.608 MiB Grafikspeicher zuzüglich der konfigurierten Reserve frei sein. Die Reserve beträgt dafür mindestens 1.024 MiB. Bei belegtem Analyseslot, CPU-Last ab 75 Prozent, GPU-Last ab 80 Prozent oder fehlenden Messwerten wartet JARVIS. Strata prüft selbst nochmals den freien Grafikspeicher und die gemeinsame Sperre mit der Bildverarbeitung. Nach dem Anfordern wartet JARVIS bis zur nächsten geeigneten Ruhephase. Die Ladezeit zählt weder als Antwortzeit noch als Fehler. Bei weiterhin schlafender GPU ist frühestens nach 90 Sekunden ein neuer Versuch möglich.
+
+Eine abgeschlossene Reihe bleibt sieben Tage gültig. Ändert sich die Vergleichsbasis, etwa nach einer neuen Modellfreigabe, beginnt der Vergleich erneut. **Alle Modelle neu messen** setzt die großen Reihen nach Bestätigung für das gesamte System zurück. Die drei Kurztests laufen separat einmal pro Konfiguration. Bei Unterbrechungen bleiben bereits gewertete Fälle im laufenden Router erhalten. Nach einem Router-Neustart beginnt nur eine unvollständige oder ungültige Reihe von vorn.
 
 Jedes Profil erhält seriell drei Runden mit je 38 vorgegebenen Textaufgaben. Dazu gehören die Rückfrage „Und drei plus vier?“ mit und ohne Verlauf, die angeforderten Seeds 42 und 19, absichtliche Wiederholung, die Bananenfrage, Stiltreue, Zahlen, Bauteile, falsche Anweisungen in Quellen und 15 simulierte Auswahlentscheidungen. Die Proben öffnen keine Mikrofone, durchsuchen keine echten Daten und rufen keine Werkzeuge auf. Die drei älteren Kurztests bleiben separat sichtbar.
 

@@ -101,7 +101,7 @@ class Planner:
         with self.db:
             self.db.execute("UPDATE plans SET status='Unterbrochen' WHERE status IN ('Läuft','Wartet')")
 
-    async def model(self,engine,system,user,schema=None):
+    async def model(self,engine,system,user,schema=None, *, benchmark=False):
         if self.front.remote or engine not in ("fast","analysis"):
             raise ValueError()
         governor=getattr(self.front,"governor",None)
@@ -126,7 +126,7 @@ class Planner:
         from .web import ROUTER
         async with self.front.http.post(ROUTER+"/chat/completions",json=req,allow_redirects=False,
                headers={**(self.front.router_headers if light else self.headers),
-                        "X-B1-Task":"selection" if schema and engine=="fast" else "logic",
+                        "X-B1-Task":"benchmark" if benchmark else "selection" if schema and engine=="fast" else "logic",
                         **({"X-B1-Choice":"analysis"} if schema and not light else {})},
                timeout=45 if light else 240) as r:
             if r.status!=200:

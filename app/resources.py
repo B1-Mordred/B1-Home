@@ -22,7 +22,7 @@ def gpu():
             return {}
         d=json.loads(METER.read_text())
         if (d["mode"] in ("ready","idle","waiting","loading","draining","stopped") and 0<=time.time()-d["at"]<25):
-            return {k:v for k,v in d.items() if k=="mode" or k in ("used","total","busy") and type(v) is int}
+            return {k:v for k,v in d.items() if k=="mode" or k in ("used","total","free","busy") and type(v) is int}
     except (ValueError,TypeError,KeyError,OSError,RecursionError):
         pass
     return {}
@@ -32,6 +32,20 @@ async def lease():
     while True:
         DEMAND.touch()
         await asyncio.sleep(6)
+
+
+async def while_idle(idle,request):
+    """Cancel even a pending HTTP call on voice activity or emergency stop."""
+    call=asyncio.create_task(request)
+    try:
+        while not call.done():
+            await asyncio.wait({call},timeout=.25)
+            if not idle():
+                return None
+        return call.result()
+    finally:
+        call.cancel()
+        await asyncio.gather(call,return_exceptions=True)
 
 
 def sensors(prev=None):
@@ -99,22 +113,31 @@ class Governor:
             params.append(path.read_text())
         return hashlib.sha256(json.dumps(params).encode()).hexdigest()[:16]
 
-    async def benchmark(self,plan,engine):
-        db=plan.db
+    def benchmark_due(self,plan,engine):
         stamp=self.config()
-        if db.execute("SELECT 1 FROM benchmarks WHERE config=? AND engine=?",(stamp,engine)).fetchone():
-            return
-        if engine=="analysis" and self.view()["gpu"].get("mode")!="ready":
-            return  # Do not wake the GPU to run a benchmark.
+        if not plan.db.execute("SELECT 1 FROM benchmarks WHERE config=? AND engine=?",(stamp,engine)).fetchone():
+            return stamp
+
+    async def benchmark(self,plan,engine, *, idle=None):
+        def available():
+            return (not plan.executing and (idle or self.idle)()
+                    and (engine!="analysis" or self.view()["gpu"].get("mode")=="ready"))
+
+        db=plan.db
+        stamp=self.benchmark_due(plan,engine)
+        if not stamp or not available():
+            return  # The router handles cold starts separately from measured requests.
         then=time.monotonic()
         before=self.view()
         passed=0
         for prompt,answer in [("Wie viel ist 19 mal 7?","133"),("Sortiere aufsteigend. Ausgabe mit Kommas. 8, 3, 5","3,5,8"),
                               ("Gib nur das zweite Wort aus. rot grün blau","grün")]:
-            if (not self.idle() or plan.executing or
-                    engine=="analysis" and self.view()["gpu"].get("mode")!="ready"):
+            if not available():
                 return
-            result=await plan.model(engine,"Antworte nur mit dem Ergebnis.",prompt)
+            result=await while_idle(available,plan.model(engine,"Antworte nur mit dem Ergebnis.",
+                                                         prompt,benchmark=True))
+            if result is None or not available():
+                return
             passed+=int(result.strip().lower().replace(" ","").rstrip(".")==answer)
         elapsed=int((time.monotonic()-then)*1000)
         after,_=sensors(self.prev)

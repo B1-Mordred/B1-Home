@@ -8,12 +8,15 @@ import aiohttp
 from .common import auth, key
 
 
-async def query(front, step=False):
+async def query(front, step=False, *, short_due=False):
     from .web import ROUTER
     if front.remote:
         return {}
+    headers=front.router_headers
+    if step and short_due:
+        headers={**headers,"X-B1-Short-Check":"due"}
     async with front.http.request("POST" if step else "GET",
-            ROUTER.removesuffix("/v1")+"/internal/models", headers=front.router_headers,
+            ROUTER.removesuffix("/v1")+"/internal/models", headers=headers,
             allow_redirects=False,timeout=55 if step else 2) as res:
         if res.status != 200:
             return {}

@@ -231,22 +231,15 @@ class Desk:
                 and self.front.governor.idle() and not self.plan.executing
                 and time.monotonic()-self.front.mind.last>=60)
 
-    async def compare_models(self):
+    async def compare_models(self, *, short_due=False):
         # A foreground voice lease or emergency stop interrupts even an unfinished case.
         for _ in range(18):
             if not self.trial_idle():
                 break
-            call=asyncio.create_task(model_status.query(self.front,step=True))
-            try:
-                while not call.done():
-                    await asyncio.wait({call},timeout=.25)
-                    if not self.trial_idle():
-                        return
-                if not call.result().get("more"):
-                    return
-            finally:
-                call.cancel()
-                await asyncio.gather(call,return_exceptions=True)
+            result=await resources.while_idle(self.trial_idle,
+                    model_status.query(self.front,step=True,short_due=short_due))
+            if not result or not result.get("more"):
+                return
             await asyncio.sleep(.25)
 
     async def benchmark(self):
@@ -257,14 +250,17 @@ class Desk:
             if not self.trial_idle():
                 continue
             try:
-                await self.compare_models()
+                governor=self.front.governor
+                short_due=(governor.view()["gpu"].get("mode")=="idle"
+                           and bool(governor.benchmark_due(self.plan,"analysis")))
+                await self.compare_models(short_due=short_due)
             except ERRORS:
                 pass
-            if not self.trial_idle():
-                continue
             for engine in ("fast","analysis"):
+                if not self.trial_idle():
+                    break
                 try:
-                    await self.front.governor.benchmark(self.plan,engine)
+                    await self.front.governor.benchmark(self.plan,engine,idle=self.trial_idle)
                 except ERRORS:
                     break
 

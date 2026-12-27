@@ -239,6 +239,216 @@ class Routing(unittest.IsolatedAsyncioTestCase):
         with patch.dict(os.environ,B1_BENCH_PROFILE="new"):
             self.assertFalse(mm.Manager(self.core).complete("fast"))
 
+    def sleeping(self):
+        self.results()
+        demand=self.base/"analysis"
+        self.enterContext(patch.object(resources,"DEMAND",demand))
+        load=dict(GOOD,gpu=dict(mode="idle",total=6144,used=300,free=5674,busy=4))
+        self.enterContext(patch.object(self.mgr,"sample",return_value=load))
+        return demand,load
+
+    async def test_cold_reference_waits_then_finishes_without_replaying(self):
+        demand,load=self.sleeping()
+        self.assertFalse(await self.mgr.tick())  # All current.
+        self.mgr.created["analysis"]-=7*86400
+        await self.site.get("/internal/models",headers=self.headers)
+        self.assertFalse(demand.exists())
+        with patch.object(self.core,"discover",AsyncMock()) as discover:
+            response=await self.site.post("/internal/models",headers=self.headers)
+            self.assertEqual(await response.json(),{"more":False})
+            self.assertTrue(demand.exists())
+            demand.unlink()
+            for mode in ("idle","waiting","loading"):
+                load["gpu"]["mode"]=mode
+                self.assertFalse(await self.mgr.tick())
+                self.assertFalse(demand.exists())
+            discover.assert_not_awaited()
+        self.assertFalse(self.calls)
+        self.assertFalse(self.mgr.blocked)
+        load["gpu"]=GOOD["gpu"]
+        self.assertTrue(await self.mgr.tick())
+        self.assertEqual(len(self.mgr.rows["analysis"]),1)
+        self.assertTrue(demand.exists())
+        demand.unlink()
+        load["gpu"]=dict(mode="idle",total=6144,used=300,free=5674,busy=4)
+        self.assertFalse(await self.mgr.tick())
+        self.assertEqual(len(self.mgr.rows["analysis"]),1)
+        load["gpu"]=GOOD["gpu"]
+        for _ in mm.TRIALS[1:]:
+            self.assertTrue(await self.mgr.tick())
+        self.assertEqual([engine for engine,_ in self.calls],["analysis"]*len(mm.TRIALS))
+        self.assertTrue(mm.Manager(self.core).complete("analysis"))
+        self.mgr.wake_after=0
+        demand.unlink()
+        load["gpu"]=dict(mode="idle",total=6144,used=300,free=5674,busy=4)
+        self.assertFalse(await self.mgr.tick())
+        self.assertFalse(demand.exists())
+
+    async def test_no_wake_under_pressure_or_during_other_work(self):
+        demand,load=self.sleeping()
+        self.mgr.created.pop("analysis")
+        self.mgr.rows["analysis"]=[]
+        idle=load["gpu"]
+        for changes in (dict(cpu=75),dict(battery=True),dict(free=20479),dict(gpu={}),
+                        *(dict(gpu=dict(idle,**v)) for v in (dict(used=513),dict(free=5631),
+                          dict(busy=80),dict(mode="draining"),dict(mode="waiting"),
+                          dict(mode="loading"),dict(mode="stopped")))):
+            with self.subTest(changes=changes),patch.object(self.mgr,"sample",return_value=dict(load,**changes)):
+                self.assertFalse(await self.mgr.tick())
+                self.assertFalse(demand.exists())
+        for option in (dict(auto=False),dict(pool_busy=True),dict(active=1),dict(job=object()),
+                       dict(bench_after=time.monotonic()+60),dict(vram_reserve=1200)):
+            with self.subTest(option=option),patch.multiple(self.mgr,**option):
+                self.assertFalse(await self.mgr.tick())
+                self.assertFalse(demand.exists())
+        async with self.core.slot:
+            self.assertFalse(await self.mgr.tick())
+            self.assertFalse(demand.exists())
+        self.mgr.pause("analysis")
+        self.assertFalse(await self.mgr.tick())
+        self.assertFalse(demand.exists())
+        self.mgr.blocked.clear()
+        with patch.object(resources,"DEMAND",self.base/"missing"/"demand"):
+            self.assertFalse(await self.mgr.tick())
+        self.assertFalse(self.mgr.blocked)
+        self.assertFalse(await self.mgr.tick())
+        self.assertTrue(demand.exists())
+        self.assertFalse(self.calls)
+
+    async def test_only_automatic_local_steps_can_signal_strata(self):
+        from deploy import gpu_idle
+        demand,load=self.sleeping()
+        meter=self.base/"meter"
+        self.enterContext(patch.multiple(gpu_idle,STATE=meter,REQUEST=demand))
+        self.enterContext(patch.object(resources,"METER",meter))
+        gpu_idle.publish("idle",load["gpu"])
+        load["gpu"]=resources.gpu()
+        headers={**self.headers,"X-B1-Short-Check":"due"}
+        self.assertEqual((await self.site.get("/internal/models",headers=headers)).status,200)
+        self.assertEqual((await self.site.post("/internal/models",
+                         headers={"X-B1-Short-Check":"due"})).status,403)
+        self.assertEqual((await self.site.post("/internal/models",headers=headers,json={})).status,422)
+        for setting in ("B1_AUTO_BENCH","B1_MODEL_MANAGEMENT"):
+            with patch.dict(os.environ,{setting:"false"}):
+                mgr=mm.Manager(self.core)
+                mgr.sample=lambda:load
+                self.assertFalse(await mgr.tick(short_due=True))
+        self.assertFalse(gpu_idle.requested())
+        self.mgr.created["analysis"]-=7*86400
+        self.assertFalse(await self.mgr.tick())
+        self.assertTrue(gpu_idle.requested())
+        demand.unlink()
+        self.mgr.wake_after=time.monotonic()-1
+        self.assertFalse(await self.mgr.tick())
+        self.assertTrue(gpu_idle.requested())
+        self.assertFalse(self.calls)
+
+    async def test_foreground_releases_analysis_lease_without_rating(self):
+        demand,load=self.sleeping()
+        self.mgr.created.pop("analysis")
+        self.mgr.rows["analysis"]=[]
+        load["gpu"]=GOOD["gpu"]
+        self.stop=asyncio.Event()
+        released=asyncio.Event()
+        async def hold():
+            try:
+                await asyncio.Future()
+            finally:
+                released.set()
+        with patch.object(resources,"lease",hold):
+            task=asyncio.create_task(self.mgr.tick())
+            try:
+                async with asyncio.timeout(3):
+                    while not self.calls:
+                        await asyncio.sleep(.01)
+                    self.assertTrue(demand.exists())
+                    self.assertFalse(self.core.slot.locked())
+                    self.mgr.enter()
+                    self.assertFalse(await task)
+                    self.mgr.leave()
+                    self.assertTrue(released.is_set())
+                    self.assertFalse(self.mgr.rows["analysis"])
+                    self.assertFalse(self.mgr.blocked)
+            finally:
+                self.stop.set()
+
+    def short_checks(self,load):
+        import sqlite3
+        from app.desk import Desk
+        db=sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        db.execute(resources.BENCH)
+        plan=SimpleNamespace(db=db,executing={},model=AsyncMock(side_effect=["133","3,5,8","grün"]*2))
+        front=SimpleNamespace(remote=False,fast="chat-default",agent="chat-quality",sessions={},mind=SimpleNamespace(
+                last=time.monotonic()-100),http=self.site.session,router_headers=self.headers)
+        front.governor=resources.Governor(front)
+        self.enterContext(patch.object(front.governor,"view",side_effect=lambda:dict(load,priority="Normal")))
+        desk=SimpleNamespace(automation=True,front=front,plan=plan,policy=SimpleNamespace(stopped=False))
+        desk.trial_idle=lambda:Desk.trial_idle(desk)
+        desk.compare_models=lambda *a,**kw:Desk.compare_models(desk,*a,**kw)
+        self.enterContext(patch("app.web.ROUTER",str(self.site.make_url("/v1"))))
+        self.enterContext(patch.dict(os.environ,B1_AUTO_BENCH="true"))
+        async def cycle():
+            with patch("app.desk.asyncio.sleep",AsyncMock(side_effect=[None,asyncio.CancelledError])), \
+                    self.assertRaises(asyncio.CancelledError):
+                await Desk.benchmark(desk)
+        return desk,cycle
+
+    async def test_short_checks_can_request_wake_once_per_config(self):
+        demand,load=self.sleeping()
+        desk,cycle=self.short_checks(load)
+        plan=desk.plan
+        desk.policy.stopped=True
+        await cycle()
+        self.assertFalse(demand.exists())
+        desk.policy.stopped=False
+        await cycle()
+        self.assertTrue(demand.exists())
+        self.assertEqual(plan.model.await_count,3)
+        demand.unlink()
+        gpu=load["gpu"]
+        load["gpu"]=GOOD["gpu"]
+        await cycle()
+        self.assertEqual(plan.model.await_count,6)
+        load["gpu"]=gpu
+        self.mgr.wake_after=0
+        await cycle()
+        self.assertFalse(demand.exists())
+        self.assertFalse(self.calls)
+        self.assertEqual(plan.db.execute("SELECT SUM(correct) FROM benchmarks").fetchone()[0],6)
+
+    async def test_stop_during_short_check_discards_result_and_stops_block(self):
+        self.results()
+        desk,cycle=self.short_checks(GOOD)
+        async def stop(*args,**kwargs):
+            desk.policy.stopped=True
+            return "133"
+        desk.plan.model.side_effect=stop
+        await cycle()
+        self.assertEqual(desk.plan.model.await_count,1)
+        self.assertFalse(desk.plan.db.execute("SELECT * FROM benchmarks").fetchall())
+
+    async def test_short_checks_use_references_and_recheck_ready_in_router(self):
+        from app.planner import Planner
+        demand,load=self.sleeping()
+        desk,_=self.short_checks(GOOD)  # Deliberately stale web reading.
+        plan=desk.plan
+        plan.front=desk.front
+        plan.headers=auth(secret("router-plan"))
+        plan.model=Planner.model.__get__(plan)
+        with self.assertRaises(ValueError):
+            await desk.front.governor.benchmark(plan,"analysis")
+        self.assertFalse(self.calls)
+        self.assertFalse(demand.exists())
+        self.assertFalse(plan.db.execute("SELECT * FROM benchmarks").fetchall())
+        load["gpu"]=GOOD["gpu"]
+        for name in ("fast","analysis"):
+            await desk.front.governor.benchmark(plan,name)
+        self.assertEqual([engine for engine,_ in self.calls],["fast"]*3+["analysis"]*3)
+        self.assertTrue(all(not body.get("tools") for _,body in self.calls))
+        self.assertFalse(any(self.mgr.recent.values()))
+        self.assertEqual(plan.db.execute("SELECT SUM(total) FROM benchmarks").fetchone()[0],6)
+
     async def test_workload_and_role_isolation(self):
         self.results()
         response=await self.post()
