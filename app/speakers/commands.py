@@ -466,7 +466,8 @@ async def dispatch(hub, ctx, text):
     if answer:=lights.reply(ctx,text):
         ctx.intent=Intent("wled",2,"wled",*answer)
         return await lights.handle(hub,ctx,ctx.intent)
-    if ctx.previous=="wled":
+    # A full stop command must still pass the normal identity and permission checks below.
+    if ctx.previous=="wled" and work_voice.COMMANDS.get(normal(text))!="panic":
         raise ValueError()
     stream = ctx.stream
     short = getattr(ctx, "short", False)

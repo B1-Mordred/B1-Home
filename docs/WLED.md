@@ -42,6 +42,8 @@ Die Vorgaben gelten auch für ältere Installationen ohne WLED-Zeilen in der `.e
 
 ## Sprache
 
+Ein vollständig erkannter „Notstopp“ bleibt auch während der Rückfrage nach Name und Raum möglich. Dafür gelten dieselbe Stimmprüfung und dasselbe Recht für Projektaufträge wie außerhalb der Rückfrage.
+
 Das bereits eingerichtete Aktivierungswort voranstellen. Jede Aktion braucht einen vollständigen Befehl und ein erkanntes Stimmprofil. Beispiele für die Eckleuchte sind
 
 - „Stelle die Eckleuchte auf 30 Prozent Warmweiß.“

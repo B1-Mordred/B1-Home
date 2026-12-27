@@ -317,6 +317,30 @@ class Naming(speakers.Rig, unittest.IsolatedAsyncioTestCase):
         self.text = text
         return await self.h.hear(self.sid, speakers.block(n), self.h.serial, **kw)
 
+    async def test_verified_stop_during_naming_still_requires_permission(self):
+        self.register(rights=["wled", "context"])
+        await self.arm()
+        await self.say(1, "Suche WLED")
+        token = self.h.dialog.token("browser/0")
+        self.assertTrue(token)
+        with self.assertRaises(ValueError):
+            await self.say(2, "Notstopp", follow=token)
+        self.assertFalse(self.front.desk.policy.stopped)
+        self.assertTrue(self.l.get(self.p, DEV)["unnamed"])
+        self.assertFalse(self.sim.writes or self.up.requests)
+
+    async def test_verified_stop_during_naming(self):
+        self.register(rights=["wled", "context", "delegation"])
+        await self.arm()
+        await self.say(1, "Suche WLED")
+        token = self.h.dialog.token("browser/0")
+        self.assertTrue(token)
+        await self.say(2, "Notstopp", follow=token)
+        self.assertTrue(self.front.desk.policy.stopped)
+        self.assertFalse(self.h.valid())
+        self.assertTrue(self.l.get(self.p, DEV)["unnamed"])
+        self.assertFalse(self.up.requests)
+
     async def test_automatic_setup_name_room_and_control_by_room(self):
         self.register(rights=["wled", "context"])
         await self.arm()
