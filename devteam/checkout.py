@@ -24,7 +24,7 @@ ROOT_FILES = TEST_FILES | {
     "app/local_profiles.py",
     "AGENTS.md", "README.md", "b1", ".gitignore", ".dockerignore", ".github/workflows/test.yml",
     "compose.yaml", "stack.yaml", "remote.yaml", "audio.yaml", "audio-output.yaml", "devices.yaml",
-    "terminals.yaml", "valetudo.yaml", "devteam/Testfile", "app/nodes/vault.py", "app/reports.py",
+    "terminals.yaml", "valetudo.yaml", "wled.yaml", "devteam/Testfile", "app/nodes/vault.py", "app/reports.py",
 }
 CONFIG = {"cameras.example.json", "voice.json", "voices.json", "embeddings.json", "models.json", "vision.json"}
 SUFFIXES = {
