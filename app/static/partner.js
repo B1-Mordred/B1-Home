@@ -3,15 +3,20 @@
 (()=>{
   const layer=$("pinLayer");
   let scope="",top=1,policyEpoch;
+  const models=new WeakMap();
+  function release(card){
+    bounds.unobserve(card);models.get(card)?.();models.delete(card);
+  }
   const clear=()=>{
-    for(const card of layer.children)bounds.unobserve(card);
+    for(const card of layer.children)release(card);
     layer.replaceChildren();top=1;
   };
+  window.addEventListener("pagehide",clear);
   const toggle=open=>{
     $("dockTools").hidden=!open;$("dockToggle").setAttribute("aria-expanded",String(open));
   };
   window.pinScope=info=>{
-    const next=info?.desk&&info.partner&&!info.private?info.project:"";
+    const next=info?.desk&&info.partner&&!info.private&&!info.stopped?info.project:"";
     $("pinText").hidden=!next;
     if(!info||scope!==next||policyEpoch!==info.policyEpoch||info.stopped){
       clear();
@@ -63,7 +68,7 @@
   });
   bounds.observe(layer);
   const remove=card=>{
-    bounds.unobserve(card);card.remove();arrange();
+    release(card);card.remove();arrange();
   };
   window.movePane=(card,grip,focus)=>{
     grip.tabIndex=0;
@@ -82,8 +87,8 @@
       place(card,card.offsetLeft+(e.shiftKey?0:dir[0]*15),card.offsetTop+(e.shiftKey?0:dir[1]*15));
     };
   };
-  window.openPane=(title,text,canvas)=>{
-    if(!active||!scope||(!text&&!canvas))return;
+  window.openPane=(title,text,model)=>{
+    if(!active||!scope||(!text&&!model))return;
     if(layer.children.length>=5)remove(layer.firstElementChild);
     const card=element("section",undefined,"labPane"),bar=element("div",undefined,"bar"),grip=element("strong",title);
     const focus=()=>{card.style.zIndex=String(++top);};
@@ -91,11 +96,11 @@
     card.setAttribute("aria-label",title);bar.append(grip,actionButton("×",()=>remove(card)));
     bar.lastChild.setAttribute("aria-label","Fenster schließen");
     const content=element("div");
-    if(canvas?.width>1){
-      const copy=element("canvas");copy.width=canvas.width;copy.height=canvas.height;
-      copy.getContext("2d").drawImage(canvas,0,0);content.append(copy);
-    }
-    content.append(element("p",text));card.append(bar,content);layer.append(card);
+    card.append(bar,content);layer.append(card);
+    if(model){
+      card.classList.add("modelPane");
+      models.set(card,window.compactModel(content,model));
+    }else content.append(element("p",text));
     card.onpointerdown=focus;card.addEventListener("focusin",focus);focus();window.movePane(card,grip,focus);
     if($("desk").open)window.consoleUI.view("voice");
     arrange();bounds.observe(card);
@@ -107,19 +112,22 @@
   });
 })();
 
-window.partnerUI=({panel,sendAction,confirmAction,action,bind,options,block,reload,val,empty,show,levels,run,load,onTab})=>{
+window.partnerUI=({panel,sendAction,confirmAction,action,bind,options,block,reload,val,empty,show,levels,run,load,onTab,getModel})=>{
   const time=t=>new Date(t*1000).toLocaleString("de-DE");
   const read=(verb,value={})=>sendAction("partner",{verb,value});
   const get=id=>val("lab"+id).trim(),set=(id,v)=>{$("lab"+id).value=v;};
   const list=(id,labels)=>options("lab"+id,labels.map(x=>[x,x]));
   const stepCount=rows=>rows.length+(rows.length===1?" Schritt":" Schritte");
-  let lab,project,trial,steps,timer,recorded,tab;
+  let lab,project,trial,steps,timer,recorded,tab,profile;
+  const guide=()=>window.workshopGuide(tab,lab,profile,steps,trial);
+  $("labRoot").addEventListener("change",guide);
   const switchTab=(id,notify=true)=>{
     for(const button of $("labTabs").children){
       const selected=button.dataset.tab===id;
       button.setAttribute("aria-current",String(selected));$(button.dataset.tab).hidden=!selected;
     }
     tab=id;$("labResults").hidden=true;
+    guide();
     if(notify)onTab(id);
   };
   for(const b of $("labTabs").children)b.onclick=()=>switchTab(b.dataset.tab);
@@ -130,16 +138,17 @@ window.partnerUI=({panel,sendAction,confirmAction,action,bind,options,block,relo
   };
   $("labHide").onclick=()=>{$("labResults").hidden=true;};
   $("labPin").onclick=()=>{
-    if(tab==="labOverview"&&$("labResults").hidden&&!$("studio").hidden&&!$("studioSave").disabled){
-      const state=$("studio").querySelector('[aria-pressed=true]').textContent;
-      window.openPane(project+" · "+$("studioFile").value,
-        $("studioPart").selectedOptions[0].textContent+" · "+state+"\n"+$("studioSizes").innerText,$("studioView"));
+    if(tab==="labOverview"&&$("labResults").hidden&&!$("studio").hidden){
+      const model=getModel();
+      if(model)window.openPane(project+" · "+$("studioFile").value,"",model);
+      else $("studioInfo").scrollIntoView({block:"nearest"});
     }else window.openPane(project+" · "+$("labTabs").querySelector('[aria-current=true]').textContent,
       $("labResults").hidden?$(tab).innerText:$("labResult").textContent);
   };
   let revision=0;
   const invalidate=()=>{
     revision++;trial="";$("labLearnNow").disabled=true;
+    if(tab==="labLearn")guide();
     if(tab==="labLearn"){
       $("labResults").hidden=true;
       empty("labResult","labChoices");
@@ -150,7 +159,7 @@ window.partnerUI=({panel,sendAction,confirmAction,action,bind,options,block,relo
   }
   function reset(){
     $("labStock").disabled=$("labName").disabled=false;
-    stop();invalidate();lab=null;project=null;steps=null;switchTab("labOverview",false);
+    stop();invalidate();lab=null;project=null;steps=null;profile=null;switchTab("labOverview",false);
     empty("labEvents","labNotes","labOffers","labVersions","labRows","labCount","labPerson","labShare","labRoot","labSkills",
       "labDriver","labStatus","labHealth","labVariable","labResult","labChoices","labDemonstration");
   }
@@ -225,7 +234,8 @@ window.partnerUI=({panel,sendAction,confirmAction,action,bind,options,block,relo
     $("labResults").scrollIntoView({block:"end"});
   });
   function notes(rows){
-    empty("labNotes");
+    profile=rows;empty("labNotes");
+    $("labPerson").dataset.loaded=get("Person");
     for(const r of rows){
       const c=block($("labNotes"),r.topic+" · "+r.kind,(r.stale?"Überfällig":"Prüfen ab "+time(r.expires))+" · "+(r.context&&!r.stale?"Im Kontext":"Nur Nachschlagen"));
       c.append(element("p",r.value),element("small",r.reason+" · "+time(r.stamp)),
@@ -234,11 +244,23 @@ window.partnerUI=({panel,sendAction,confirmAction,action,bind,options,block,relo
           set("Days",Math.round((r.expires-r.stamp)/86400));$("labContext").checked=!!r.context;$("labTopic").focus();
         }),action("Vergessen",()=>save("forget",{id:r.id})));
     }
+    if(tab==="labMemory")guide();
   }
   $("labPerson").onchange=()=>{
-    empty("labNotes");for(const id of ["Topic","Source","Fact","Days"])set(id,"");$("labContext").checked=false;
-    const person=get("Person");
-    run(async()=>{const r=await read("notes",{person});if(person===get("Person"))notes(r.notes);});
+    if(panel.getAttribute("aria-busy")==="true"){
+      set("Person",$("labPerson").dataset.loaded||"");return;
+    }
+    profile=null;empty("labNotes");guide();for(const id of ["Topic","Source","Fact","Days"])set(id,"");$("labContext").checked=false;
+    const person=get("Person"),snapshot=lab;
+    run(async()=>{
+      try{
+        const r=await read("notes",{person});
+        if(lab===snapshot&&person===get("Person"))notes(r.notes);
+      }catch(e){
+        if(lab===snapshot&&person===get("Person")){profile=false;guide();}
+        throw e;
+      }
+    });
   };
   bind("labRemember",()=>save("remember",{person:get("Person"),kind:get("Kind"),topic:get("Topic"),value:get("Fact"),reason:get("Source"),context:$("labContext").checked,days:Number(get("Days")||90)}));
   // Only a committed editor change updates the visible plan and its demonstration.
@@ -273,7 +295,7 @@ window.partnerUI=({panel,sendAction,confirmAction,action,bind,options,block,relo
   });
   $("labCancel").onclick=stop;
   async function take(rows,sample=false){
-    invalidate();steps=null;empty("labVariable","labDemonstration");
+    steps=null;invalidate();empty("labVariable","labDemonstration");
     const r=await read("discover",{steps:rows});
     steps=rows;stop();show("partner");switchTab("labLearn");
     $("labDemonstration").textContent=JSON.stringify(rows,null,2);
@@ -310,7 +332,7 @@ window.partnerUI=({panel,sendAction,confirmAction,action,bind,options,block,relo
     const version=revision;
     const r=await read("simulation",data);
     if(version!==revision)return "Eingaben geändert. Bitte beide Beispiele erneut testen.";
-    output(r.text);trial=r.trial;$("labLearnNow").disabled=false;
+    output(r.text);trial=r.trial;$("labLearnNow").disabled=false;guide();
     return "Beide Prüfungen bestanden. Freigabe für diese Testfassung fünf Minuten möglich.";
   });
   bind("labLearnNow",()=>save("learn",{token:trial}));
@@ -397,7 +419,7 @@ window.partnerUI=({panel,sendAction,confirmAction,action,bind,options,block,relo
       if(!e.feedback)for(const rating of [1,-1])c.append(action(rating===1?"Hilfreich":"Ungenau",()=>save("vote",{id:e.id,rating})));
       else c.append(element("small",e.feedback>0?"Hilfreich":"Ungenau"));
     }
-    q.skills.forEach(skill);metrics(q.health);
+    q.skills.forEach(skill);metrics(q.health);guide();
   }
   return {render,reset,overview:()=>switchTab("labOverview",false)};
 };

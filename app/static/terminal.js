@@ -2,20 +2,30 @@
 (()=>{
  const $=id=>document.getElementById(id);
  let key="",serial=0,mode="",track=null,mic=null,timer,checking=false,last=0;
- const set=(id,v)=>$(id).textContent=v;
+ const set=(id,v,state="")=>{
+   const el=$(id);
+   if(el.dataset.state!==state)el.dataset.state=state;
+   if(!v||el.textContent!==v)el.textContent=v;
+ };
  const samples=new Map(),ring=window.lightRing;
  const phases={idle:"Raumterminal",waiting:"Verbunden",ready:"Bereit",hear:"Ich höre zu",think:"Ich prüfe",talk:"Sprachausgabe"};
  function phase(name){
    ring.phase(name);
    if($("phase").textContent!==phases[name])set("phase",phases[name]);
  }
- ring.enable(true);phase("idle");
+ const labels={normal:"",learning:"Lernmodus aktiv",alarm:"Alarmmodus",quiet:"Ruhemodus"};
+ function operating(name){
+   if(!Object.hasOwn(labels,name))name="normal";
+   if(document.body.dataset.operatingMode===name)return;
+   document.body.dataset.operatingMode=name;ring.palette(name);set("operating",labels[name]);
+ }
+ ring.enable(true);phase("idle");operating("normal");
  $("full").hidden=!document.fullscreenEnabled;
  $("full").onclick=async()=>{
    try{
      if(document.fullscreenElement)await document.exitFullscreen();
      else await document.documentElement.requestFullscreen();
-   }catch{set("status","Vollbild hier nicht verfügbar.");}
+   }catch{set("status","Vollbild hier nicht verfügbar.","error");}
  };
  document.addEventListener("fullscreenchange",()=>{ $("full").setAttribute("aria-pressed",String(!!document.fullscreenElement)); });
  let until=0,analyser=null,watch;
@@ -49,22 +59,20 @@
    frames.forEach((f,i)=>buffer.set(f,i*1280));
    return encode(new Uint8Array(buffer.buffer));
  }
- let drawingTimer,noticeTimer;
+ let drawingTimer,noticeTimer,removeModel,display;
  function draw(drawing){
-   clearTimeout(drawingTimer);set("projection","");
-   if(!drawing)return;
-   for(const p of drawing.parts){
-     const label=document.createElement("p"),canvas=document.createElement("canvas");
-     canvas.width=260;canvas.height=148;
-     const [w,h]=p.size,scale=Math.min(250/w,138/h),c=canvas.getContext("2d");
-     label.textContent=p.name+" · "+p.size.join(" × ")+" mm · Stand "+drawing.rev;
-     c.translate(130,74);c.scale(scale,-scale);c.lineWidth=2/scale;c.strokeStyle="#71d5ed";
-     function circle(x,y,d){c.beginPath();c.arc(x,y,d/2,0,Math.PI*2);c.stroke();}
-     if(p.round)circle(0,0,w);else c.strokeRect(-w/2,-h/2,w,h);
-     for(const hole of p.holes)circle(hole.x,hole.y,hole.diameter);
-     $("projection").append(label,canvas);
-   }
-   drawingTimer=setTimeout(()=>draw(null),30000);
+   clearTimeout(drawingTimer);removeModel?.();removeModel=display=null;set("projection","");
+   if(!drawing||!drawing.display||!(drawing.seconds>0))return;
+   display=drawing.display;
+   const host=$("projection"),bar=document.createElement("div"),title=document.createElement("span");
+   const close=document.createElement("button");
+   bar.className="projectionBar";
+   title.textContent="3D · Stand "+drawing.rev;
+   close.textContent="Schließen";close.onclick=()=>draw(null);
+   bar.append(title,close);host.append(bar);
+   removeModel=window.compactModel(host,drawing);
+   drawingTimer=setTimeout(()=>draw(null),Math.min(30,drawing.seconds)*1000);
+   host.scrollIntoView({block:"nearest"});
  }
  function notice(message){
    if(!message)return;
@@ -73,7 +81,7 @@
  }
  async function answer(clip,rev){
    if(rev!==serial||document.hidden)return;
-   phase("think");set("micState","");set("references","");set("reply","Stimme wird geprüft …");
+   draw(null);phase("think");set("micState","");set("references","");set("reply","Stimme wird geprüft …","loading");
    let r;
    try{r=await call("voice",{clip,speak:$("speak").checked});}
    finally{if(rev===serial&&!mic)phase("ready");}
@@ -132,7 +140,7 @@
          if(speech.length>=125||(heard&&quiet>12)||(!heard&&speech.length>=60)){
            const raw=speech;speech=null;working=true;
            try{if(heard)await answer(pcm(raw.slice(0,125)),rev);}
-           catch{if(hot===state)set("reply","Keine bestätigte Sprachanfrage.");}
+           catch{if(hot===state)set("reply","Keine bestätigte Sprachanfrage.","error");}
            finally{working=false;if(hot===state)ready();}
          }
          return;
@@ -143,7 +151,7 @@
        try{
          const r=await call("wake",{clip:pcm(batch),speak:$("speak").checked});
          if(hot!==state)return;
-         if(queue.length>limit){queue=[];if(r.awake)set("reply","Verzögerung. Bitte erneut sprechen.");return;}
+         if(queue.length>limit){queue=[];if(r.awake)set("reply","Verzögerung. Bitte erneut sprechen.","error");return;}
          if(!r.awake)return;
          let tail=Number.isInteger(r.tail)&&r.tail>0&&r.tail<batch.length?batch.slice(-r.tail):[];
          if(r.cue&&$("speak").checked&&!tail.some(level)&&!queue.some(level)){
@@ -241,7 +249,7 @@
  }
  $("roomStop").onclick=async()=>{
    try{await call("roomStop");blank(true);set("status","Raumfreigabe beendet. Separate Geräteaufträge vor Ort prüfen.");}
-   catch{blank(true);set("status","Stopp nicht bestätigt. An B1 prüfen.");}
+   catch{blank(true);set("status","Stopp nicht bestätigt. An B1 prüfen.","error");}
  };
  $("countdown").onclick=()=>{until=until?0:performance.now()+300000;clock();};
  function clock(){
@@ -257,7 +265,8 @@
    if(track){track.pause();track.onended?.();track=null;}
    set("talk","Sprechen");
  }
- function blank(locked=false){
+ function blank(locked=false,palette="normal"){
+   operating(palette);
    draw(null);set("roomNotice","");clearTimeout(noticeTimer);
    serial++;stop();allowWake=false;mode="";set("references","");samples.clear();until=0;clock();
    set("readings","");set("welcome","");set("comfort","");$("roomFeed").hidden=true;
@@ -271,7 +280,7 @@
    }
    phase(key?"waiting":"idle");
    $("join").hidden=!!key;$("leave").hidden=!key;
-   set("status",key?"Warte auf eine freigegebene Übergabe.":"");
+   set("status",key?"Warte auf eine freigegebene Übergabe.":"",key?"empty":"");
  }
  async function call(op,data={},token=key){
    const response=await fetch("/view/"+op,{method:"POST",headers:{"Content-Type":"application/json","X-View":token},
@@ -290,8 +299,12 @@
      const v=result.view,feed=result.feed;
      if(!v&&!feed){blank();return;}
      const next=JSON.stringify([v,feed?.serial,result.talk,result.camera,result.handsfree,result.wakePhrase]);
-     if(next===mode){notice(result.notice);renderRoom(feed);return;}
-     blank();mode=next;notice(result.notice);
+     if(next===mode){
+       operating(result.operatingMode);
+       if(display&&display!==result.projection)draw(null);
+       notice(result.notice);renderRoom(feed);return;
+     }
+     blank(false,result.operatingMode);mode=next;notice(result.notice);
      phase("ready");$("display").hidden=false;renderRoom(feed);
      $("talk").hidden=$("micHint").hidden=$("voiceOptions").hidden=!result.talk;
      wakePhrase=result.wakePhrase||"Hey Jarvis";
@@ -313,7 +326,7 @@
 
    }catch{if(key===token){
      try{localStorage.removeItem("b1.paired");}catch{}
-     blank(true);set("status","Verbindung beendet. Neu koppeln.");
+     blank(true);set("status","Verbindung beendet. Neu koppeln.","error");
    }}
    finally{checking=false;}
  }
@@ -324,10 +337,10 @@
  }
  $("request").onclick=async()=>{
    const attempt=++joining;
-   $("pair").disabled=$("request").disabled=true;
+   $("pair").disabled=$("request").disabled=true;set("status","Fordere Freigabe an …","loading");
    const failed=()=>{
      if(attempt!==joining)return;
-     set("status","Anfrage abgelaufen. Erneut verbinden.");
+     set("status","Anfrage abgelaufen. Erneut verbinden.","error");
      $("pair").disabled=$("request").disabled=false;
    };
    try{
@@ -347,10 +360,10 @@
    }catch{failed();}
  };
  $("pair").onclick=async()=>{
-   $("pair").disabled=true;
+   $("pair").disabled=true;set("status","Verbinde mit B1 …","loading");
    const code=$("code").value.trim();$("code").value="";
    try{await connected((await call("pair",{code})).token);}
-   catch{set("status","Code, Ablaufzeit und Freigabe prüfen.");}
+   catch{set("status","Code, Ablaufzeit und Freigabe prüfen.","error");}
    finally{$("pair").disabled=false;}
  };
  $("leave").onclick=()=>{try{localStorage.removeItem("b1.paired");}catch{}call("close").catch(()=>{});blank(true);};
@@ -376,12 +389,12 @@
          const mono=decoded.getChannelData(0).subarray(0,160000);
          const bytes=new Uint8Array(Int16Array.from(mono,v=>Math.round(Math.max(-1,Math.min(1,v))*32767)).buffer);
          await answer(encode(bytes),rev);
-       }catch{if(rev===serial)set("reply","Keine bestätigte Sprachanfrage.");}
+       }catch{if(rev===serial)set("reply","Keine bestätigte Sprachanfrage.","error");}
        finally{if(rev===serial){if(!mic&&!track)phase("ready");startWake();}}
      };
      recorder.start();phase("hear");silence(input,recorder);set("talk","Aufnahme beenden");document.body.dataset.state="talk";
      timer=setTimeout(()=>{if(recorder.state==="recording")recorder.stop();},9600);
-   }catch{if(rev===serial){stop();set("reply","Mikrofon nicht verfügbar.");}}
+   }catch{if(rev===serial){stop();set("reply","Mikrofon nicht verfügbar.","error");}}
  };
  $("file").onchange=async()=>{
    const f=$("file").files[0],rev=serial;$("file").value="";
@@ -394,7 +407,7 @@
      if(rev!==serial)return;
      const res=await call("picture",{image:cn.toDataURL("image/jpeg",.88).split(",")[1]});
      if(rev===serial)set("reply",res.text);
-   }catch{if(rev===serial)set("reply","Kein Bildvergleich möglich.");}
+   }catch{if(rev===serial)set("reply","Kein Bildvergleich möglich.","error");}
  };
  document.addEventListener("visibilitychange",()=>{if(document.hidden)blank();else poll();});
  window.addEventListener("pagehide",()=>blank(true));

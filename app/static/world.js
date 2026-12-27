@@ -1,7 +1,7 @@
 "use strict";
 window.worldUI=({panel,sendAction:send,confirmAction,action,bind,options,block,val,empty,show,levels,busy})=>{
   const $w=name=>$("world"+name), get=name=>val("world"+name), put=(name,v)=>$w(name).value=v;
-  const set=(name,v)=>$w(name).textContent=v, num=name=>$w(name).valueAsNumber, yes=name=>$w(name).checked;
+  const set=(name,v,state)=>name==="Status"?viewState($w(name),v,state):$w(name).textContent=v, num=name=>$w(name).valueAsNumber, yes=name=>$w(name).checked;
   const on=(key,fn)=>bind("world"+key,fn), call=(verb,value={})=>sendAction("world",{verb,value});
   const stamp=t=>new Date(t*1000).toLocaleString("de-DE");
   const controls=["Low","High","Maximum","Step","Seconds","Changes","Watts","Wh"];
@@ -64,11 +64,11 @@ window.worldUI=({panel,sendAction:send,confirmAction,action,bind,options,block,v
     if(fresh){reset();project=p;for(const [id,v] of Object.entries(defaults))put(id,v);}
     else leave();
     const mark=rev;
-    set("Title","Arbeitsplatz");set("Status","Wird geladen …");
+    set("Title","Arbeitsplatz");set("Status","Lade Arbeitsplatz …","loading");
     try{
       await refresh(mark,true);
       if(mark===rev&&visible()&&model?.level)loop=setInterval(pulse,3200);
-    }catch{if(mark===rev)set("Status","Projekt und Zugriff prüfen. Über Aktualisieren erneut laden.");}
+    }catch{if(mark===rev)set("Status","Projekt und Zugriff prüfen. Über Aktualisieren erneut laden.","error");}
   }
   async function refresh(mark=rev,fill=false){
     loading=true;
@@ -77,7 +77,7 @@ window.worldUI=({panel,sendAction:send,confirmAction,action,bind,options,block,v
       if(mark!==rev||!visible())return;
       model=data;
       $w("Body").hidden=!data.level;
-      if(!data.level){set("Status",data.enabled?"Keine Freigabe · Autonomie prüfen":"Arbeitsplatz deaktiviert");return;}
+      if(!data.level){set("Status",data.enabled?"Keine Freigabe · Autonomie prüfen":"Arbeitsplatz deaktiviert","empty");return;}
       const g=data.graph;
       set("Status",levels[data.level]);
       options("worldMode",[["auto","Aus Kontext"],...Object.entries(data.modes)]);
@@ -155,7 +155,7 @@ window.worldUI=({panel,sendAction:send,confirmAction,action,bind,options,block,v
       if(verb==="stop"){forgetImage();cancelEdit();set("Kit","");set("Doc","");set("Found","");}
       try{await refresh(mark);}
       catch{if(mark===rev)missed();}
-    }catch{if(mark===rev)set("Status","Stopp nicht bestätigt · Gerät vor Ort prüfen.");}
+    }catch{if(mark===rev)set("Status","Stopp nicht bestätigt · Gerät vor Ort prüfen.","error");}
     finally{if(mark===rev&&visible()&&model?.level)loop=setInterval(pulse,3200);}
   }
   $w("Halt").onclick=()=>stop("stop");

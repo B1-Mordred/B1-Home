@@ -52,7 +52,7 @@ window.locationsUI=({panel,sendAction,confirmAction,bind,options,block,busy})=>{
     generation++;
     districtDefault=false;form.reset();form.hidden=true;mode();
     $("siteCode").value="";$("siteName").value="";
-    $("siteStatus").textContent="";
+    viewState($("siteStatus"),"");
     $("siteCards").replaceChildren();
     for(const id of ["siteEdit","siteDelete","siteCurrent"])$(id).hidden=true;
     version="";updating=false;nextRead=0;
@@ -78,12 +78,12 @@ window.locationsUI=({panel,sendAction,confirmAction,bind,options,block,busy})=>{
       for(const el of form.querySelectorAll("[name=feeds]"))el.checked=view.defaults.feeds.includes(el.value);
       districtDefault=true;
       mode();
-      $("siteStatus").textContent="Noch kein Standort hinterlegt. "+view.defaults.notice;
+      viewState($("siteStatus"),"Noch kein Standort hinterlegt. "+view.defaults.notice,"empty");
       return;
     }
     const label=!view.active?"Freigabe prüfen":{local:"Nur lokal",manual:"Manueller Abruf",auto:"Automatisch"}[view.mode];
-    $("siteStatus").textContent=view.city+" · "+view.localTime+" ("+view.zone+") · "+label+(updating?" · Abruf läuft …":"")+"\n"+
-      view.sun+"\n"+view.position+(view.precise?" · GPS für Wetter und Luft freigegeben":"");
+    viewState($("siteStatus"),view.city+" · "+view.localTime+" ("+view.zone+") · "+label+(updating?" · Abruf läuft …":"")+"\n"+
+      view.sun+"\n"+view.position+(view.precise?" · GPS für Wetter und Luft freigegeben":""),updating?"loading":"");
     $("siteUpdate").hidden=!view.active||view.mode==="local";
     $("sitePause").hidden=view.mode==="local";
     $("siteUpdate").disabled=$("siteRoute").disabled=updating;
@@ -101,8 +101,9 @@ window.locationsUI=({panel,sendAction,confirmAction,bind,options,block,busy})=>{
   async function load(next=slot){
     clear();slot=next;
     const n=generation;
+    viewState($("siteStatus"),"Lade Standort …","loading");
     try{show(await request("read"));}
-    catch(e){if(active(n))$("siteStatus").textContent=e.message;}
+    catch(e){if(active(n))viewState($("siteStatus"),e.message,"error");}
   }
   function enter(){
     if(open)return;
@@ -114,7 +115,7 @@ window.locationsUI=({panel,sendAction,confirmAction,bind,options,block,busy})=>{
         const data=await request("read");
         if(form.hidden&&version===data.version)show(data);
         else if(version!==data.version)await load();
-      }catch(e){if(e.name!=="AbortError"&&open)$("siteStatus").textContent=e.message;}
+      }catch(e){if(e.name!=="AbortError"&&open)viewState($("siteStatus"),e.message,"error");}
       finally{polling=false;}
     },1000);
   }

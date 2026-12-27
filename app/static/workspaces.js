@@ -211,6 +211,49 @@
     };
     const diamond=(x,y,w,h,cls)=>path("M"+x+" "+y+"l"+w+" "+h+" -"+w+" "+h+" -"+w+" -"+h+"Z",cls);
     switch(type){
+      case "twin":{
+        grid();
+        for(const y of [106,73,40]){
+          diamond(200,y,74,32,"plate");
+          diamond(200,y,74,32,y===40?"edge":"trace");
+          path("M126 "+(y+32)+"v10l74 32 74-32v-10M200 "+(y+64)+"v10","muted");
+        }
+        for(const x of [126,274])line(x,84,x,136,"muted");
+        path("M46 88h50l30-16 M354 120h-49l-31 18");dot(126,72);dot(274,138);
+        label(62,55,data.count,"value");label(62,75,"Einträge");
+        label(338,87,data.edges,"value");label(338,107,"Bezüge");
+        break;
+      }
+      case "training":{
+        for(let i=0;i<3;i++){
+          const x=69+i*131;
+          if(i)line(x-89,100,x-42,100,i<=data.stage?"edge":"muted");
+          dial(x,100,47,32);circle(x,100,36,i<=data.stage?"edge":"muted");
+          if(i<data.stage)path("M"+(x-12)+" 99l8 9 18-21","edge");
+          else label(x,108,"0"+(i+1),i===data.stage?"value":"dim");
+          label(x,171,["Vorführen","Testen","Freigeben"][i]);
+        }
+        break;
+      }
+      case "profile":{
+        dial(200,106,94,64);arc(200,106,81,1,-90,"track");
+        if(data.total)arc(200,106,81,1-data.stale/data.total);
+        circle(200,106,63,"muted");circle(200,87,18,"edge");
+        path("M165 137c0-34 70-34 70 0","edge");
+        for(const [x,a,n,labelText] of [[58,119,data.total,"Angaben"],[342,281,data.stale,"Überfällig"]]){
+          line(a,106,x,106);dot(a,106);label(x,92,n,"value");label(x,130,labelText);
+        }
+        break;
+      }
+      case "health":{
+        const {cpu,online,services}=data;
+        dial(133,105,95,64);arc(133,105,80,.75,135,"track");arc(133,105,80,percent(cpu)*.0075,135);
+        label(133,115,cpu==null?"–":Math.round(cpu)+" %","big");label(133,143,"CPU");
+        label(307,85,services?online+" / "+services:"–","value");label(307,111,"Dienste bereit");
+        line(251,132,363,132,"track");
+        if(online)line(251,132,251+112*online/services,132,"beam");
+        break;
+      }
       case "load":
         data.forEach(([name,n],i)=>{
           const x=70+i*130;
@@ -355,7 +398,57 @@
     svg.setAttribute("aria-label",[title,...legend].join(" · "));
     return mount;
   }
-window.workspaceViews=panel=>{
+  // Jump links only focus the original controls. No action or approval is implicit.
+  window.workshopGuide=(tab,lab,notes,steps,trial)=>{
+    const guide=$("labGuide"),station=$("labStation");
+    const current=$(tab);
+    station.hidden=!lab||tab==="labOverview";
+    if(station.hidden){guide.replaceChildren();return;}
+    let heading,caption,detail,type,data,links;
+    if(tab==="labModel"){
+      heading="Projektzwilling";type="twin";
+      const root=lab.rows.find(r=>r.name===$("labRoot").value);
+      const related=root?lab.rows.filter(r=>r.driver===root.name||r.links.includes(root.name)):[];
+      data={count:lab.rows.length,edges:lab.rows.reduce((n,r)=>n+Number(!!r.driver)+r.links.length,0)};
+      caption=root?root.name+" · "+root.value+" "+root.unit:data.count?"Stand "+lab.rev:"Noch keine Projektdaten";
+      detail=root?related.length+" direkte Abhängigkeiten":data.count?data.count+" Einträge · "+data.edges+" Bezüge":"Eintrag anlegen oder CAD-Maße einlesen.";
+      links=[["labRoot","Ausgangsmaß"],["labForm","Eintrag"],["labCadFile","CAD einlesen"],
+        [related.length?$("labRows").children[lab.rows.indexOf(related[0])]:"labRows",related.length?"Erster Bezug":"Einträge"]];
+    }else if(tab==="labLearn"){
+      heading="Lernstudio";type="training";
+      data={stage:trial?2:steps?.length?1:0};
+      caption=trial?"Beide Tests bestanden":steps?.length?number(steps.length)+(steps.length===1?" Schritt":" Schritte")+" zum Testen":"Vorführung vorbereiten";
+      const active=lab.skills.filter(s=>s.status==="Aktiv").length;
+      detail=lab.skills.length?active+" von "+lab.skills.length+" Fähigkeiten aktiv":"Noch keine Fähigkeit gespeichert.";
+      links=[["labBegin","Vorführung"],["labSkillName","Verfahren"],["labExpected","Testfälle"],["labSkills","Versionen"]];
+    }else if(tab==="labMemory"){
+      heading="Mein Profil";type="profile";
+      data={total:notes?.length??0,stale:notes?notes.filter(n=>n.stale).length:0};
+      caption=selected("labPerson");
+      detail=notes==null?"Profil wird geladen …":notes===false?"Profil nicht verfügbar.":data.total?data.total+" Angaben · "+data.stale+" überfällig":"Noch keine Angaben für dieses Profil.";
+      links=[["labPerson","Profil"],["labTopic","Thema"],["labDays","Prüffrist"],["labNotes","Angaben"]];
+    }else{
+      heading="Diagnose";type="health";
+      const h=lab.health,services=Object.values(h.services);
+      data={cpu:h.load.cpu,online:services.filter(Boolean).length,services:services.length};
+      caption=h.load.free==null?"RAM nicht gemessen":number(h.load.free)+" MiB RAM frei";
+      detail=(services.length?data.online+" von "+services.length+" Diensten bereit":"Keine Dienstmessung")+" · "+h.runs+" Läufe";
+      links=[["labHealth","Kapazität"],[$("labHealth").querySelector("h2"),"Laufzeiten"],["labDocker","Docker-Diagnose"],
+        [current.querySelector('[data-open="power"]'),"System"]];
+    }
+    const box=element("div",undefined,"areaCaption"),choices=element("div",undefined,"areaLinks");
+    box.append(element("small",heading),element("strong",caption),element("span",detail));
+    for(const [ref,name] of links){
+      const target=typeof ref==="string"?$(ref):ref;
+      if(!target||target.hidden||target.disabled||!target.hasChildNodes()&&target.tagName==="DIV")continue;
+      const link=actionButton("",()=>reveal(target));
+      if(target.id)link.setAttribute("aria-controls",target.id);
+      link.append(element("span",name));choices.append(link);
+    }
+    guide.replaceChildren(instrument(type,data,heading),box,choices);
+  };
+
+  window.workspaceViews=panel=>{
     const guide=$("areaGuide");
     let section=null,model=null,frame=0,last="",targets=[];
     const filters={control:["capFilter","#caps > label"],activity:["activityFilter","#actions > .card"]};

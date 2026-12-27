@@ -1,12 +1,14 @@
 """Short-lived, revocable grants for individual paired terminals. All grants are in memory."""
+import secrets
 import time
 from ..delegation.spec import fields
 from ..partner import twin
-from .. import assembly
+from .. import workspace
 
 MESSAGES=("Bitte zum B1 kommen.","Die Arbeitspause beginnt.","Das Essen ist fertig.","Der Arbeitsplatz ist frei.")
 SHOW={"zeige mir die zeichnung","zeig mir die zeichnung","zeig mir noch mal die zeichnung dazu",
-      "zeige mir noch einmal die zeichnung dazu","zeige mir die zeichnung dazu","öffne die zeichnung"}
+      "zeige mir noch einmal die zeichnung dazu","zeige mir die zeichnung dazu","öffne die zeichnung",
+      "zeig mir das modell","zeige mir das modell","zeige mir die baugruppe","zeig mir die baugruppe"}
 
 
 def choices(d,p,s):
@@ -47,7 +49,7 @@ def proof(d,p,s,op,args):
         rev,_=twin.read(d.db,p)
         row.update(rev=rev,scene=w.active[p]["id"])
         model,_=twin.linked_model(d,p,dict(rev=rev,path=value))
-        title=f'{value} · Stand {rev} · {len(model["parts"])} Teile · Draufsicht auf Sprachabruf, fünf Minuten'
+        title=f'{value} · Stand {rev} · {len(model["parts"])} Teile · 3D-Geometrie und Bauteilnamen auf Sprachabruf, fünf Minuten · je 30 Sekunden sichtbar'
     return row,r["room"]+" · "+r["name"]+" · "+title,0
 
 
@@ -58,9 +60,11 @@ def apply(d,p,op,row):
             r["sharing_revision"] = r.get("sharing_revision", 0) + 1
         r["shared"]=row["value"]
         r.pop("projection",None)
+        r.pop("projected",None)
     elif op=="notify":
         r["notice"]=(time.monotonic()+60,row["value"])
     else:
+        r.pop("projected",None)
         r["projection"]=(time.monotonic()+300,row)
 
 
@@ -82,6 +86,37 @@ def drawing(w,r,person):
     if (not row or end<=time.monotonic() or row["identity"]!=r["identity"]
             or row["scene"]!=w.active[p]["id"]):
         raise ValueError()
-    data,_=twin.linked_model(w.d,p,dict(rev=row["rev"],path=row["value"]))
-    return dict(rev=data["rev"],parts=[dict(name=part["name"],size=assembly.dimensions(part),
-                round=part["shape"]=="cylinder",holes=part["holes"]) for part in data["parts"]])
+    data,rows=twin.linked_model(w.d,p,dict(rev=row["rev"],path=row["value"]))
+    # assembly.load normalizes every primitive, transformation, bore and cut.
+    # No paths, source bytes, target dimensions or speaker details leave B1.
+    digest=next(v["sha"] for v in rows.values() if v["path"]==row["value"])
+    display=secrets.token_hex(8)
+    now=time.monotonic()
+    until=min(now+30,end,r["expires"])
+    if until<=now:
+        raise ValueError()
+    hub=getattr(w.d.front,"speakers",None)
+    r["projected"]=(display,until,digest,getattr(hub,"serial",None))
+    return dict(rev=data["rev"],parts=data["parts"],display=display,seconds=until-now)
+
+
+def visible(w,r,view):
+    """Only acknowledge an existing display. Polling never sends or prolongs geometry."""
+    if "projected" not in r:
+        return None
+    display,until,digest,serial=r["projected"]
+    end,row=r.get("projection",(0,None))
+    p=r["p"]
+    hub=getattr(w.d.front,"speakers",None)
+    if (view and not r.get("shared") and row and time.monotonic()<min(end,until)
+            and row["identity"]==r["identity"] and row["scene"]==w.active[p]["id"]
+            and serial==getattr(hub,"serial",None)
+            and w.level(p,"speakers","terminals","files","cad","partner")>=3):
+        try:
+            rev,_=twin.read(w.d.db,p)
+            if rev==row["rev"] and digest==workspace.digest(w.d.files.read(p,row["value"])):
+                return display
+        except (ValueError,KeyError,OSError):
+            pass
+    r.pop("projected",None)
+    return None

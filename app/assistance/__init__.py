@@ -15,7 +15,7 @@ CREATE TABLE IF NOT EXISTS assistance(
  stamp INTEGER NOT NULL,expires INTEGER NOT NULL,body TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS assistance_scope ON assistance(project,kind,expires);
 """
-TITLES={"notify":"Raumhinweis senden","projection":"Zeichnung freigeben","shared":"Ausgabe im Raum ändern",
+TITLES={"notify":"Raumhinweis senden","projection":"3D-Modell freigeben","shared":"Ausgabe im Raum ändern",
         "step":"Arbeitsschritt ergänzen","link":"Beziehung bestätigen","finish":"Erledigt-Status ändern",
         "delete":"Eintrag löschen","skill":"Geprüfte Leseregel freigeben",
         "watch":"Dokumentstand beobachten"}

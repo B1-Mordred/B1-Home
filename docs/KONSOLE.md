@@ -41,6 +41,17 @@ Ein Sprung öffnet den passenden Abschnitt und verschiebt den Fokus. Die Sprachd
 
 **Einstellungen → Gedächtnis & Skills** führt zur Projektwahl, zu den Erfahrungen und zur Suche. Die Rückfragen für Stimmprofile und den Lernmodus zeigen die Folgen vor der Bestätigung. Escape bricht ab. Für **System → Lernmodus** bleiben Code und Projektfreigabe erforderlich. Die Balken in der Auswertung beziehen sich auf die gespeicherten Vorgänge. Ein Strich bei der Systemauslastung steht für einen fehlenden Messwert.
 
+### Werkstatt im Arbeitsmodus
+
+| Ansicht | Was du ablesen und öffnen kannst |
+| --- | --- |
+| Projektzwilling | Anzahl der Einträge und Bezüge. Wähle ein Ausgangsmaß, um den gespeicherten Wert und seine direkten Abhängigkeiten zu sehen. **Erster Bezug** führt zum ersten betroffenen Eintrag. |
+| Lernstudio | Die Anzeige folgt den Schritten Vorführen, Testen und Freigeben. Änderungen am Beispiel machen die Testfreigabe ungültig. Der Dialog-Lernmodus bleibt davon unabhängig. |
+| Mein Profil | Die Übersicht wechselt mit dem ausgewählten Profil und zeigt die Anzahl der gespeicherten und überfälligen Angaben. |
+| Diagnose | Die Anzeige zeigt CPU-Last, freien RAM und die Zahl der bereiten Dienste beim letzten Laden. **Laufzeiten** führt zu den gemessenen Werten. |
+
+Ein kleiner pulsierender Punkt begleitet Ladevorgänge. Bei reduzierter Bewegung steht er still. Ein offener Kreis kennzeichnet eine leere Auswahl. Fehlermeldungen zeigen die betroffene Stelle und den nächsten Schritt. **Aktualisieren** ruft den aktuellen Projektstand erneut ab.
+
 ## Farben des Lichtrings
 
 Im Sprach- und Arbeitsmodus gilt die erste zutreffende Zeile. Zuhören, Nachdenken und Sprechen verändern die Bewegung des Rings. Die Farbe zeigt weiterhin den Betriebsmodus.
@@ -70,7 +81,12 @@ Nach dem erfolgreichen Speichern aus **Anwendungen** oder **Abläufe** öffnet J
 | Bauteil antippen oder in der Liste auswählen | Zeigt seine Abmessungen an. |
 | **Zerlegt** | Trennt mehrere Teile entlang der Achse mit der größten Verteilung. Achse und Abstand sind einstellbar. Die Reihenfolge ist eine Ansichtshilfe und legt keine Montagefolge fest. |
 | **Schnitt** | Blendet Geometrie vor der Schnittebene aus. Den Regler für die Tiefe verschieben. **Montiert** setzt die Darstellung zurück. |
-| **Ansicht als PNG** oder **Ansicht anheften** | Speichert das aktuelle Bild lokal oder stellt es als Momentaufnahme im Sprachmodus bereit. |
+| **Ansicht als PNG** | Speichert das aktuelle Bild lokal. |
+| **Ansicht anheften** | Übernimmt Bauteil, Blickwinkel, Zoom, Schnitt oder Explosion aus der Modellvorschau in ein interaktives Fenster im Sprachmodus. |
+
+Im angehefteten Fenster kannst du die Baugruppe unabhängig weiter untersuchen. **Oben** wechselt zur Draufsicht. Die Kopie behält den beim Anheften geladenen Stand. Für einen geänderten Dateistand die Werkstatt neu laden und die Ansicht erneut anheften. Text und Prüfberichte bleiben Textkopien. Ziehe die Titelleiste oder nutze dort die Pfeiltasten zum Verschieben und Umschalt mit Pfeiltasten für die Größe. Bei mehr als fünf Fenstern schließt die älteste Kopie. Schließen, Abmelden, Projektwechsel, geänderte Projektfreigaben und Stopp räumen die betroffenen Kopien ab.
+
+Unter **Automatik → Abläufe → CAD-Baugruppe und technische Unterlagen** passen sich die neun Ausgabeformate der verfügbaren Breite an.
 
 | Quelle | Dargestellte Geometrie |
 | --- | --- |
@@ -100,6 +116,16 @@ Für die geprüfte [Sprechererkennung](JARVIS-4.1.md) am lokalen Browser unter *
 
 Diese Befehle öffnen ausschließlich Ansichten im autorisierten Browser. Sie wechseln weder das Projekt noch die Berechtigungen. Die manuelle Navigation bleibt unabhängig von der Sprechererkennung verfügbar.
 
+## 3D am Raumterminal
+
+1. Im **Projektzwilling** die Maße einer B1-Baugruppe einlesen. Das Terminal unterstützt hier die verknüpfte B1-Geometrie aus JSON, SCAD oder FCStd mit B1Spec. STEP- und STL-Netze bleiben in der Werkstatt und in angehefteten Fenstern der Hauptkonsole.
+2. Unter **Arbeitsplatz** das [Sprachterminal](JARVIS-7.5.md#verteilte-intelligente-raumterminals) koppeln, den Spracheingang freigeben und **Stand übergeben**. Für ein einzeln genutztes Terminal folgt der Ring dem Alarm-, Lern-, Ruhe- oder Normalmodus des aktiven Projekts. Orange gilt nur bei aktivem Dialog-Lernmodus mit Zustimmung der übergebenden Sitzung. Das Terminal bekommt einen Moduswert. Lernprotokolle und die Steuerung des Lernmodus bleiben auf B1.
+3. Unter **Projektassistenz → Raumausgabe** das Ziel und die verknüpfte Baugruppe wählen. **3D-Modell freigeben** prüfen und am B1 bestätigen. Die Freigabe gilt fünf Minuten und überträgt für sich allein noch keine Geometrie.
+4. Am Terminal „Zeig mir das Modell“ oder „Zeig mir die Zeichnung“ sagen. B1 prüft die Stimme sowie die [persönlichen Rechte](JARVIS-10.0.md), den Arbeitsstand und die Datei. Die Anzeige erhält die Bauteilnamen und die Geometrie. Drehen, Zoomen, Draufsicht, Bauteilauswahl, Zerlegen und Schnitt funktionieren direkt am Display. **Schließen** löscht die Ansicht vorzeitig.
+5. Die Anzeige endet nach spätestens 30 Sekunden oder früher mit Ablauf der Freigabe. Die regelmäßige Abfrage auf B1 erkennt einen geänderten Dateistand, Widerruf oder eine neue Übergabe. Sie verlängert die Anzeigezeit nicht. Bei einer neuen Übergabe die Baugruppe erneut freigeben. Beim Ausblenden der Seite oder Verbindungsverlust wird die Anzeige geleert.
+
+Gemeinsam genutzte Terminals und reine Raumdatenanzeigen bleiben blau und erhalten keine CAD-Geometrie. Der vorhandene LAN-Zugang liefert den lokalen 3D-Betrachter mit aus. Die Anzeige benötigt weder weitere Container noch einen externen Dienst.
+
 ## Update auf B1
 
 Für die Konsole **web und studio** gemeinsam aktualisieren. Bei bereits eingerichteten Raumterminals zusätzlich das **Terminal-Gateway** neu bauen. Für ältere Stände zuerst die [Aktualisierung auf 6.0](JARVIS-6.md#update-auf-b1) beachten. Vor dem Update laufende Arbeiten beenden, den Arbeitsbaum prüfen und die bestehende Sicherung aktuell halten.
@@ -113,10 +139,20 @@ docker compose -p b1-home -f compose.yaml -f stack.yaml --profile cognitive buil
 ./b1 smoke
 ```
 
-Bei **eingerichteten Raumterminals** ersetzt `./b1 terminals-install` den separaten Studio-Bau und aktualisiert auch das Gateway mit dem gemeinsamen Ring. Für den Start anstelle von `./b1 offline` den bisherigen [Startbefehl für Raumterminals](JARVIS-7.5.md) verwenden, zum Beispiel `./b1 offline-terminals` oder `./b1 offline-devices-terminals` mit Sensoren. Die gekoppelten Anzeigen anschließend neu laden. Die Terminalansicht übernimmt keine Verwaltungsrechte oder Lernfreigaben des Hauptbrowsers.
+Bei **eingerichteten Raumterminals** ersetzt `./b1 terminals-install` den separaten Studio-Bau und aktualisiert auch das Gateway mit dem gemeinsamen Ring und dem lokalen 3D-Betrachter. Für den Start anstelle von `./b1 offline` den bisherigen [Startbefehl für Raumterminals](JARVIS-7.5.md) verwenden, zum Beispiel `./b1 offline-terminals` oder `./b1 offline-devices-terminals` mit Sensoren. Die gekoppelten Anzeigen anschließend neu laden. Die Terminalansicht übernimmt keine Verwaltungsrechte oder Lernfreigaben des Hauptbrowsers.
 
 Für bereits freigegebene Kameras im LAN ohne Raumterminals beim Start `./b1 offline-cameras` wählen. Anschließend [JARVIS auf B1](http://127.0.0.1:8787/) neu laden.
 
 **Offline-Betrieb**. Der Webcontainer liefert die Bedienelemente, Symbole, Animation und 3D-Vorschau selbst aus. Der Ring nutzt Canvas, die 3D-Vorschau einen lokalen Web Worker. Es gibt keine zusätzlichen Pakete oder externen Schrift-, Grafik- und KI-Dienste für diese Oberfläche. Der Browser-Test läuft mit simulierten Diensten im Docker-Netzwerkmodus `none`.
 
 **Update ohne Netz auf B1**. Git-Abruf und erstmaliger Image-Bau können Netzwerkzugriff benötigen. Für ein bereits eingerichtetes, getrenntes B1 den Quellstand und die daraus gebauten und geprüften Images vorab übertragen. Auf dem Build-Rechner mit `docker image save -o b1-werkstatt.tar b1-home-web:3 b1-home-studio:3` exportieren, auf B1 mit `docker image load -i b1-werkstatt.tar` laden. Danach mit dem passenden Quellstand `./b1 offline` und `./b1 smoke` ausführen. Bei einem System mit Raumterminals auch `b1-home-terminals:1` in den Export aufnehmen und beim Start das passende Terminalprofil wählen. Die übrigen Images und Modelle müssen auf B1 bereits vorliegen.
+
+## Funktionsprüfung nach dem Update
+
+- Nach dem Start im bisherigen Offlineprofil das Hauptfenster und das Terminal neu laden. Den lokalen Verbindungsstatus sowie die Kopplung prüfen.
+- An einem Testprojekt mit mindestens zwei Teilen den Schnitt einstellen, anheften und das Fenster im Sprachmodus drehen. **Zerlegt** aufrufen und den Abstand ändern. Bei Projektwechsel muss die Kopie verschwinden.
+- Auf dem Smartphone die CAD-Ausgaben in beiden Ausrichtungen öffnen. Alle Formatnamen und Kontrollkästchen müssen ohne seitliches Verschieben erreichbar sein.
+- An einem einzeln genutzten Sprachterminal mit übergebenem Arbeitsstand den Lernmodus in der B1-Sitzung aktivieren und beenden. Ohne Alarm wechselt der Ring nach Orange und anschließend zur aktuell gültigen Farbe. Vorhandene Ruhezeiten dabei berücksichtigen.
+- Das Modell freigeben und per Stimme abrufen. Touch-Zoom und Schnitt prüfen. **Gemeinsam genutzt** am B1 bestätigen. Nach der nächsten Statusabfrage müssen Modell und privater Farbhinweis verschwunden sein. Ein weiterer Abruf bleibt gesperrt.
+
+Der lokale Browser-Test deckt die Ansichten mit synthetischen Daten ab. Für das gebaute Gateway-Image prüft `docker run --rm --network none b1-home-terminals:1 unittest checks.terminals_docker` zusätzlich die TLS-Grenze und die freigegebenen Dateien.

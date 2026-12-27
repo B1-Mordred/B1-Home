@@ -26,6 +26,9 @@ class Browser(baseline.Browser):
 
         desk = self.front.desk
         home = desk.nodes
+        # Isolate the simulation from the independent five-second MQTT telemetry poll.
+        # Any device call made by the controls must still fail assert_not_called below.
+        self.startpatch(patch.object(desk.house, "refresh", AsyncMock()))
         home.call = AsyncMock()
         home.enabled = home.online = True
         room = twin.room(dict(name="Werkstatt", width=420, depth=350))
@@ -155,6 +158,103 @@ class Browser(baseline.Browser):
             finally:
                 await browser.close()
 
+    async def test_terminal_model_palette_and_revocation(self):
+        """Real renderer, synthetic media stream and isolated terminal replies."""
+        from aiohttp import web
+        from app import assembly
+        from app.terminal_gateway import PUBLIC
+
+        parts = assembly.normalize({"parts": [
+            dict(name="Basis", shape="box", size=[78, 64, 7]),
+            dict(name="Lager", shape="cylinder", diameter=40, height=28,
+                 holes=[dict(diameter=25)], at=[0, 0, 7]),
+        ]})["parts"]
+        state = dict(operatingMode="learning", projection=None, talk=True,
+                     view=dict(title="Montage", room="Werkstatt", name="werkbank", activity="Arbeit",
+                               note="", steps=[], panels=[], objects=[], dialog=[]))
+        station = web.Application()
+
+        async def asset(req):
+            return web.FileResponse(Path(__file__).resolve().parents[1] / "app" / "static" / PUBLIC[req.path])
+
+        async def reply(req):
+            op = req.match_info["op"]
+            if op == "pair":
+                return web.json_response(dict(token="synthetic"))
+            if op == "voice":
+                state["projection"] = "visible"
+                drawing = dict(rev=7, parts=parts, seconds=30, display=state["projection"])
+                return web.json_response(dict(text="Modell", drawing=drawing))
+            if op == "poll":
+                return web.json_response(state)
+            raise web.HTTPForbidden()
+
+        for path in PUBLIC:
+            station.router.add_get(path, asset)
+        station.router.add_post("/view/{op}", reply)
+        site = await self.listen(station)
+        errors = []
+        async with async_playwright() as pw:
+            browser = await pw.chromium.launch(headless=True, executable_path=os.getenv("CHROMIUM"),
+                args=["--disable-dev-shm-usage", "--disable-gpu", "--disable-background-networking"])
+            try:
+                page = await browser.new_page(viewport=dict(width=800, height=480), reduced_motion="reduce")
+                page.set_default_timeout(8000)
+                url = str(site.make_url("/"))
+                page.on("pageerror", lambda e: errors.append(str(e)))
+                page.on("request", lambda r: errors.append(r.url) if r.url.startswith("http") and not r.url.startswith(url) else None)
+                await page.add_init_script("""{
+                    const interval=window.setInterval.bind(window);
+                    window.setInterval=(fn,ms,...args)=>{
+                      if(ms!==2200)return interval(fn,ms,...args);
+                      window.checkDisplay=fn;
+                    };
+                    navigator.mediaDevices.getUserMedia=async()=>{
+                      const context=new AudioContext(),dest=context.createMediaStreamDestination();
+                      const tone=context.createOscillator();tone.connect(dest);tone.start();
+                      return dest.stream;
+                    };
+                }""")
+                await page.goto(url)
+                await page.fill("#code","synthetic")
+                await page.click("#pair")
+                await page.wait_for_selector('#operating:has-text("Lernmodus aktiv")')
+                await page.click("#talk")
+                await page.wait_for_selector('body[data-state=talk]')
+                state["operatingMode"]="alarm"
+                await page.evaluate("window.checkDisplay()")
+                await page.wait_for_selector('body[data-state=talk][data-operating-mode=alarm]')
+                await page.wait_for_timeout(650)
+                await page.click("#talk")
+                await page.wait_for_selector('#projection .compactModel[aria-busy=false] canvas')
+                await page.click('#projection [aria-label="Zerlegt"]')
+                await page.wait_for_selector('#projection [aria-label="Explosionsachse"]')
+                await page.select_option("#projection select[aria-label=Bauteil]","1")
+                await page.wait_for_selector('#projection small:has-text("Ø 40")')
+                await page.evaluate("window.c=document.querySelector('#projection canvas');window.before=c.toDataURL()")
+                await page.locator("#projection canvas").press("+")
+                await page.wait_for_function("()=>before!==c.toDataURL()")
+                for name, rgb in (("quiet","89,255,164"),("normal","79,214,255")):
+                    await page.evaluate("window.before=c.toDataURL()")
+                    state["operatingMode"]=name
+                    await page.evaluate("window.checkDisplay()")
+                    await page.wait_for_function("()=>before!==c.toDataURL()")
+                    await page.wait_for_function("rgb=>getComputedStyle(document.body).getPropertyValue('--ring-light')===rgb", arg=rgb)
+                    self.assertTrue(await page.evaluate("c.isConnected"))
+                    self.assertEqual(await page.get_attribute('#projection [aria-label="Zerlegt"]',"aria-pressed"),"true")
+                for width,height in ((800,480),(320,620),(390,844),(1280,720)):
+                    await page.set_viewport_size(dict(width=width,height=height))
+                    self.assertTrue(await page.evaluate("document.documentElement.scrollWidth<=innerWidth+1"))
+                state["projection"]=None
+                await page.evaluate("window.checkDisplay()")
+                await page.wait_for_selector("#projection canvas", state="detached")
+                self.assertTrue(await page.evaluate("c.hidden"))
+                self.assertEqual(await page.text_content("#projection"),"")
+                self.assertTrue(await page.is_visible("#talk"))
+                self.assertFalse(errors, errors)
+            finally:
+                await browser.close()
+
     async def test_terminal_handoff_and_revoke(self):
         from aiohttp import web
 
@@ -178,10 +278,11 @@ class Browser(baseline.Browser):
 
         station.router.add_get("/terminal.{ext:html|css|js}", asset)
 
-        async def ring(req):
-            return web.FileResponse(Path(__file__).resolve().parents[1] / "app" / "static" / "ring.js")
+        async def shared(req):
+            return web.FileResponse(Path(__file__).resolve().parents[1] / "app" / "static" / req.path[1:])
 
-        station.router.add_get("/ring.js", ring)
+        for asset_name in ("ring.js", "model_view.js", "surfaces.css", "model.js"):
+            station.router.add_get("/" + asset_name, shared)
 
         async def microphone(_):
             return web.FileResponse(Path(__file__).resolve().parents[1] / "app" / "static" / "mic.js")

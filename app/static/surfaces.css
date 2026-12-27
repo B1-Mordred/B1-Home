@@ -1,0 +1,46 @@
+/* Geometry and controls share the current ring colour on both local surfaces. */
+.compactModel{display:grid;grid-template-columns:minmax(0,1fr);justify-items:center;gap:6px;min-width:0;width:100%}
+.compactModel canvas{display:block;width:100%;height:auto;touch-action:none;cursor:grab;background:radial-gradient(ellipse,rgba(var(--ring-light),.08),transparent 72%)}
+.compactModel canvas:active{cursor:grabbing}
+.compactModel :is(.modelBar,.modelOptions){display:flex;flex-wrap:wrap;justify-content:center;align-items:center;width:100%;gap:3px;min-width:0}
+.compactModel :is(button,select){min-height:38px;min-width:0;max-width:100%;width:auto;color:#c8ddeb;font:14px system-ui;border:none;border-radius:4px;background:none;padding:6px 8px;cursor:pointer}
+.compactModel select{color:var(--a);border-bottom:1px solid rgba(var(--ring-light),.28);text-overflow:ellipsis}
+.compactModel option{color:#e4f6ff;background:#06131f}
+.compactModel button:nth-child(n+4){min-width:36px;font-size:20px;line-height:1}
+.compactModel button[aria-label=Draufsicht]{padding-inline:3px;font-size:13px}
+.compactModel button:disabled{opacity:.42;cursor:default}
+.compactModel button:is(:enabled:hover,[aria-pressed=true]){color:var(--a);background:rgba(var(--ring-light),.08);box-shadow:inset 0 -1px var(--a);text-shadow:0 0 15px var(--a)}
+.compactModel input[type=range]{width:min(42%,190px);padding:0;min-width:65px;min-height:34px;accent-color:var(--a)}
+.compactModel :is(small,output){font:13px/1.5 system-ui;font-variant-numeric:tabular-nums;color:#c5dbea;letter-spacing:.04em}
+.compactModel output{min-width:4em;text-align:end}
+.compactModel :focus-visible{outline:2px solid var(--a);outline-offset:-2px}
+.compactModel [hidden]{display:none!important}
+#projection,.modelPane>div+div{container:controls / inline-size}
+@container controls (max-width:462px){
+  .compactModel .modelBar{display:grid!important;grid-template-columns:repeat(6,minmax(0,1fr));max-width:335px}
+  .compactModel .modelBar button{min-width:0;padding:4px 2px}
+  .compactModel .modelBar button:nth-child(-n+3){grid-column:span 2}
+  .compactModel .modelOptions input[type=range]{flex:1}
+}
+@container controls (max-width:260px){
+  .compactModel .modelBar button{font-size:12px}
+  .compactModel .modelBar button:nth-child(n+4):not([aria-label=Draufsicht]){font-size:17px}
+}
+/* Adjacent hints keep the dynamic lists empty for their existing controllers. */
+.emptyHint,#memoryStatus:empty{display:none!important}
+:empty:not([hidden])+.emptyHint,:is(#actions,#caps):not(:has(>:not([hidden])))+.emptyHint{display:block!important}
+:is(#desk,#voicePanel)[aria-busy=true] .emptyHint{display:none!important}
+body :is(.emptyHint,.emptyState,[data-state=empty],#memoryStatus,[data-state=loading]){
+  color:var(--muted);font:14px/1.5 system-ui;overflow-wrap:anywhere;margin-block:.6em}
+body :is(.emptyHint,.emptyState,[data-state=empty],[data-state=loading]):not(:empty):before{
+  content:"";display:inline-block;width:.58em;height:.58em;vertical-align:.04em;margin-inline:2px .7em;
+  border:1px solid var(--a);border-radius:50%}
+body [data-state=loading]:not(:empty):before{background:var(--a);box-shadow:0 0 10px var(--a)}
+body :is(#autherror,#minderror,#learnError,#faceNotice,[data-state=error]):not(:empty),
+#main #desk :is(#deskMessage,#studioInfo,#measureInfo,#studioStatus)[data-state=error]:not(:empty){
+  color:#ffc0a6;border-inline-start:2px solid currentColor;padding:.45em .8em;line-height:1.55;
+  overflow-wrap:anywhere;background:linear-gradient(90deg,#ff784013,transparent)}
+@keyframes waitingLight{to{opacity:.42;box-shadow:none}}
+@media(prefers-reduced-motion:no-preference){
+  [data-state=loading]:not(:empty):before{animation:waitingLight .86s ease-in-out infinite alternate}
+}

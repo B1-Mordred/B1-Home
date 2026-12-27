@@ -41,10 +41,11 @@ class Browser(baseline.Browser):
 
         station.router.add_get("/terminal.{ext:html|css|js}", asset)
 
-        async def ring(req):
-            return web.FileResponse(Path(__file__).resolve().parents[1] / "app" / "static" / "ring.js")
+        async def shared(req):
+            return web.FileResponse(Path(__file__).resolve().parents[1] / "app" / "static" / req.path[1:])
 
-        station.router.add_get("/ring.js", ring)
+        for asset_name in ("ring.js", "model_view.js", "surfaces.css", "model.js"):
+            station.router.add_get("/" + asset_name, shared)
         station.router.add_post("/view/{op}", t.handle)
         site = await self.listen(station)
         rooms = [("flur", 120), ("werkbank", 486)]

@@ -47,7 +47,7 @@ Ein deutschsprachiger Assistent für ein einzelnes Linux-Notebook mit RTX 3060 L
 
 **[JARVIS-Konsole · Sprachmodus und Arbeitsmodus](docs/KONSOLE.md)** startet mit einem animierten Lichtring. Über **Projekte**, **Mein Tag** oder **Räume** öffnest du die Arbeitsansicht. Ein Klick auf den Ring führt zurück. Über das JARVIS-Logo erreichst du Vollbild und den 3D-Maßvergleich. In älteren Anleitungen entspricht „Arbeit“ dem heutigen **Projekte**.
 
-**[3D-Werkstatt](docs/KONSOLE.md#projektmodelle-ansehen)** zeigt passende CAD-Dateien des aktiven Projekts automatisch an. Bauteile direkt anwählen, Baugruppen auseinanderziehen, drehen, schneiden, zoomen und eine Ansicht als PNG sichern. B1 verarbeitet die Dateien lokal in den vorhandenen Containern **web** und **studio**.
+**[3D-Werkstatt](docs/KONSOLE.md#projektmodelle-ansehen)** zeigt passende CAD-Dateien des aktiven Projekts automatisch an. Bauteile direkt anwählen, Baugruppen auseinanderziehen, drehen, schneiden, zoomen und eine Ansicht als PNG sichern. B1 verarbeitet die Dateien lokal in den vorhandenen Containern **web** und **studio**. Angeheftete Modelle bleiben im Sprachmodus interaktiv. Für [3D am Raumterminal](docs/KONSOLE.md#3d-am-raumterminal) die verknüpfte Baugruppe separat freigeben.
 
 **[Valetudo · Lokale Saugroboter](docs/VALETUDO.md)** ergänzt **Projekte → Geräte** um Live-Karte, Raum- und Zonenreinigung, Wartung, deutsche Sprachbefehle und zeitlich begrenzte Abwesenheitsregeln. Voraussetzung ist ein Roboter mit laufendem Valetudo. Nach der Einrichtung startet `./b1 offline-valetudo` den separaten TLS-Broker und JARVIS ohne Cloud. Die Erweiterung ist standardmäßig aus.
 

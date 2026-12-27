@@ -51,7 +51,10 @@ window.lightRing=(()=>{
     const {from,to,neutral,start,duration}=fade;
     const t=Math.max(0,(now-start)/duration);
     if(reduced.matches||t>=1){
-      fade=null;apply(to);return;
+      fade=null;apply(to);
+      // Repaint local CAD exactly once after the palette has settled, even with reduced motion.
+      window.dispatchEvent(new Event("ringpalette"));
+      return;
     }
     const u=t*t*(3-2*t);
     apply(to.map((n,i)=>{

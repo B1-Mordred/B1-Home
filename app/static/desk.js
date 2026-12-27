@@ -12,12 +12,11 @@
   };
   const time=t=>new Date(t*1000).toLocaleString("de-DE");
   let clearHint=()=>{},sectionVersion=0;
-  function info(s,error=false,control=null){
+  function info(s,error=false,control=null,loading=false){
     clearHint();
     clearHint=()=>{};
     if(msg.parentElement!==panel)$("deskSwitch").after(msg);
-    msg.setAttribute("role",error?"alert":"status");
-    msg.textContent=s;
+    viewState(msg,s,error?"error":loading?"loading":"");
     if(!error||!panel.open)return;
     if(control&&panel.contains(control)&&control.getClientRects().length){
       // Keep the live region in the normal flow. Do not cover the field or the sticky navigation.
@@ -181,6 +180,7 @@
     else button.removeAttribute("aria-disabled");
   }
   function updateButtons(){
+    panel.setAttribute("aria-busy",String(!!ctrl));
     panel.querySelectorAll("[data-desk-action]").forEach(markBusy);
   }
   function interrupt(){
@@ -191,7 +191,7 @@
     const token=new AbortController(),section=sectionVersion;ctrl=token;
     token.refresh=fn===reload;
     updateButtons();
-    info("Wird verarbeitet …");
+    info(token.refresh?"Aktualisiere Projekt …":"Wird verarbeitet …",false,null,true);
     try{
       const answer=await fn();
       if(ctrl===token)info(answer||"");
@@ -293,7 +293,7 @@
   const vacuum=window.vacuumUI({panel,sendAction,confirmAction,bind,options,reload,val,empty,run,download});
   const nodes=window.nodeUI({panel,vacuum,sendAction,confirmAction,action,bind,options,block,reload,val,empty,levels,run});
   const partner=window.partnerUI({panel,sendAction,confirmAction,action,bind,options,block,reload,val,empty,show,levels,run,
-    load:rows=>extra.loadSteps(rows),onTab:id=>{
+    getModel:()=>studio.capture(),load:rows=>extra.loadSteps(rows),onTab:id=>{
       if(id==="labOverview"&&panel.dataset.section==="partner"&&state)studio.enter(state);
       else studio.leave();
     }});
@@ -472,13 +472,13 @@
   bind("applyCaps",()=>change("policy",{level:Number(val("projectLevel")),
     tools:Object.fromEntries([...$("caps").querySelectorAll("select")].map(el=>[el.dataset.tool,Number(el.value)]))}));
   $("panic").onclick=()=>{
-    rooms.reset();studio.leave();measures.clear();floor.reset();
+    window.pinScope(null);rooms.reset();studio.leave();measures.clear();floor.reset();
     interrupt();
     run(async()=>{const out=await sendAction("halt");await reload();return out.text;});
   };
   $("allStop").onclick=async()=>{
     if(!active)return;
-    interrupt();
+    window.pinScope(null);interrupt();
     stop();closeMic();$("wake").checked=false;
     rooms.reset(true);eyes.reset();measures.clear();studio.leave();floor.reset();
     try{

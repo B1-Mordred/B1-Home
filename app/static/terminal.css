@@ -2,7 +2,7 @@
   --a:#58dfff;--line:#203a4e;--muted:#a6bccf;color:#eff7ff;background:#030b14}
 *{box-sizing:border-box}
 [hidden],p:empty,small:empty,ol:empty,h1:empty,.tools:not(:has(>:not([hidden]))){display:none!important}
-body{margin:0;min-height:100dvh;background:radial-gradient(ellipse at 32% 45%,#09213680,transparent 58%),linear-gradient(112deg,#030c16,#010812 80%) fixed;overflow-wrap:anywhere}
+body{--a:rgb(var(--ring-light,79,214,255));--line:rgba(var(--ring-light,79,214,255),.21);margin:0;min-height:100dvh;background:radial-gradient(ellipse at 32% 45%,rgba(var(--ring-deep,14,112,251),.12),transparent 58%),linear-gradient(112deg,#030c16,#010812 80%) fixed;overflow-wrap:anywhere}
 header,header b,.tools{display:flex;align-items:center;gap:1em}
 header{padding:.75em 3vw;color:var(--muted);font-size:.87em;min-height:9dvh}
 header b{letter-spacing:.32em;color:white;font-size:1.16em;gap:.56em}
@@ -17,7 +17,7 @@ main:has(#join[hidden] ~ #display[hidden]) #signal{grid-column:1/-1}
 #signal p{margin:0;max-width:34em}
 #micState{color:var(--a)}
 #talk{margin-top:.7em;border-radius:3em;min-width:10em;box-shadow:0 0 24px #1889d42e,inset 0 0 14px #1889d42e}
-[data-state=talk] #talk{border-color:#eff7ff;background:#0d4868;color:white}
+[data-state=talk] #talk{border-color:#eff7ff;background:rgba(var(--ring-deep),.4);color:white}
 section{min-width:0;padding:1em 0;animation:open .4s ease-out}
 #join{max-width:26em}
 h1{font-size:clamp(25px,3vw,54px);line-height:1.2;font-weight:420;margin:.25em 0 .64em}
@@ -32,7 +32,7 @@ button:disabled{opacity:.55;cursor:default}
 button:hover:enabled,#full[aria-pressed=true],#voiceOptions label:has(:checked){color:var(--a);border-color:var(--a)}
 :focus-visible{outline:2px solid white;outline-offset:3px}
 #full{border:none;padding:.6em}
-#request,#pair,#talk{border-color:#34c9ef99;color:var(--a);background:linear-gradient(95deg,#0d324daa,#0d324d44)}
+#request,#pair,#talk{border-color:rgba(var(--ring-light),.5);color:var(--a);background:linear-gradient(95deg,rgba(var(--ring-deep),.15),transparent)}
 #request,#pair{width:100%}
 #code{display:block;cursor:text;width:100%;margin:.3em 0 1.1em;background:#0e243866;border-width:0 0 1px;border-radius:0;letter-spacing:.14em}
 .tools{flex-wrap:wrap;gap:.75em;margin-top:1em;font-size:.92em}
@@ -40,14 +40,22 @@ button:hover:enabled,#full[aria-pressed=true],#voiceOptions label:has(:checked){
 #voiceOptions label{cursor:pointer;display:flex;align-items:center;min-height:44px;gap:.64em}
 #voiceOptions input{accent-color:var(--a);min-height:0;width:1.24em;height:1.24em;cursor:pointer;margin:0}
 #photo input{display:block;font-size:.9em;margin-top:.5em;border:0;padding:.3em;width:100%}
-#projection canvas{max-width:100%;background:radial-gradient(#0b243c,transparent 75%)}
+#operating{font-size:.87em;color:var(--a);letter-spacing:.06em}
+#projection:not(:empty){border-block:1px solid var(--line);margin:0 0 1.25em;padding:6px 0 12px}
+#projection .projectionBar{display:flex;align-items:center;justify-content:space-between;color:var(--a);font-size:.84em;letter-spacing:.08em}
+#projection .projectionBar button{padding:.25em .6em;min-height:38px}
+#projection canvas{width:min(100%,85dvh)}
+@media(orientation:landscape) and (max-height:600px){
+  #projection canvas{width:min(100%,67dvh)}
+  #projection .compactModel{gap:1px}
+}
 #projection p{margin-bottom:0}
 #readings{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(12em,100%),1fr));gap:0 1.6em;margin:1.2em 0}
 #readings article{display:grid;grid-template-columns:1fr 30%;gap:.25em;border-top:1px solid var(--line);padding:.8em 0;align-items:center}
 #readings small{grid-column:1/-1}
 #readings strong{font-size:clamp(23px,2.1vw,39px);line-height:1.3;font-weight:380;font-variant-numeric:tabular-nums}
 #readings strong:last-child{grid-column:1/-1}
-#readings svg{width:100%;stroke:var(--a);fill:none;stroke-width:2;filter:drop-shadow(0 0 4px #28c5ff99)}
+#readings svg{width:100%;stroke:var(--a);fill:none;stroke-width:2;filter:drop-shadow(0 0 4px rgba(var(--ring-light),.5))}
 #roomFeed{margin-bottom:1.5em}
 #roomStop{color:#ffb39e;border-color:#723f3a}
 @keyframes open{from{opacity:0;transform:translateY(8px)}}
@@ -98,4 +106,12 @@ button:hover:enabled,#full[aria-pressed=true],#voiceOptions label:has(:checked){
   #signal p{font-size:.88em}
   .tools,#roomFeed{margin:.5em 0}
   #voiceOptions{gap:.75em}
+}
+@media(orientation:landscape) and (min-width:600px){
+  main:has(#projection:not(:empty)) #signal{
+    position:sticky;align-self:start;top:3dvh;min-height:80dvh;justify-content:center}
+}
+@media(orientation:landscape) and (max-height:420px){
+  main:has(#projection:not(:empty)) #signal{position:relative;top:auto}
+  main:has(#projection:not(:empty)) #wave{width:min(32dvh,100%)}
 }

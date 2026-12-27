@@ -6,8 +6,9 @@
   <link rel="stylesheet" href="/console.css"><link rel="stylesheet" href="/nodes.css"><link rel="stylesheet" href="/house.css"><link rel="stylesheet" href="/vacuum.css"><link rel="stylesheet" href="/world.css"><link rel="stylesheet" href="/life.css"><link rel="stylesheet" href="/inventory.css"><link rel="stylesheet" href="/locations.css">
   <link rel="stylesheet" href="/scenes.css"><link rel="stylesheet" href="/workspaces.css">
   <script defer src="/initiative.js"></script><script defer src="/delegation.js"></script>
-  <script defer src="/ui.js"></script><script defer src="/character.js"></script><script defer src="/ring.js"></script><script defer src="/console.js"></script><script defer src="/viewer.js"></script><script defer src="/dimensions.js"></script><script defer src="/scenes.js"></script><script defer src="/workspaces.js"></script>
+  <script defer src="/ui.js"></script><script defer src="/character.js"></script><script defer src="/ring.js"></script><script defer src="/model_view.js"></script><script defer src="/console.js"></script><script defer src="/viewer.js"></script><script defer src="/dimensions.js"></script><script defer src="/scenes.js"></script><script defer src="/workspaces.js"></script>
   <script defer src="/speakers.js"></script><script defer src="/flows.js"></script><script defer src="/companion.js"></script><script defer src="/vision.js"></script><script defer src="/jarvis.js"></script><script defer src="/rooms.js"></script><script defer src="/partner.js"></script><script defer src="/nodes.js"></script><script defer src="/survey.js"></script><script defer src="/discovery.js"></script><script defer src="/house.js"></script><script defer src="/wled.js"></script><script defer src="/vacuum.js"></script><script defer src="/world.js"></script><script defer src="/life.js"></script><script defer src="/inventory.js"></script><script defer src="/locations.js"></script><script defer src="/desk.js"></script><script defer src="/dialog_learning.js"></script>
+  <link rel="stylesheet" href="/surfaces.css">
 </head>
 <body>
 <header id="topline">
@@ -198,7 +199,7 @@
       <div class="modelName"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M2 24V8q0-3 3-3h8l4 4h10q3 0 3 3v12q0 3-3 3H5q-3 0-3-3Z"/></svg><small id="measureProject"></small></div>
       <h3>Maßvergleich</h3>
       <label id="fileChoice" hidden>B1-Baugruppe<select id="measureFile"></select></label>
-      <p id="measureInfo"></p>
+      <p id="measureInfo" role="status"></p>
       <button id="demoModel">Beispiel ansehen</button>
       <div id="measureData" hidden>
         <select id="measureAxis" aria-label="Bauteil und Maß"></select>
@@ -511,7 +512,7 @@
           <label>Hinweis für das nächste Terminal<input id="worldNote" maxlength="360"></label>
           <label class="toggle"><input id="worldDialog" type="checkbox">Letzten kurzen Dialog nach Vorschau mitgeben</label>
           <div id="worldTargets" class="row"></div>
-          <div id="worldClients"></div>
+          <div id="worldClients"></div><small class="emptyHint" role="status">Noch kein Terminal gekoppelt.</small>
           <button id="worldDisconnect">Alle Terminals trennen</button>
         </div>
         <details id="worldPortable">
@@ -917,6 +918,7 @@
       <button data-tab="labLearn">Lernstudio</button><button data-tab="labMemory">Mein Profil</button><button data-tab="labMetrics">Diagnose</button>
     </div>
     <div id="labOverview">
+      <small id="studioStatus" role="status" hidden></small>
       <div id="studio" hidden>
         <div class="modelStage">
           <canvas id="studioView" width="1280" height="640" tabindex="0" aria-label="Projektmodell"></canvas>
@@ -938,8 +940,10 @@
       <div class="row"><button id="labInspect" class="primary">Projekt prüfen</button><button id="labSummary">Stand festhalten</button><button id="labWatch">Hinweise</button></div>
       <small>Hinweise ab Stufe 3 bei aktiver Eigeninitiative. Ruhezeiten und Auslastung gelten auch hier.</small>
       <div class="row"><button data-open="flows">Abläufe</button><button data-open="apps">Anwendungen</button><button data-open="controlCenter">Aufträge</button><button data-open="eyes">Sichtprüfung</button><button data-open="power">System</button></div>
-      <div id="labEvents"></div>
+      <div id="labEvents"></div><small class="emptyHint" role="status">Noch keine Werkstatthinweise.</small>
     </div>
+    <div id="labStation" hidden>
+      <aside id="labGuide" aria-label="Werkstatt und Schnellzugriff"></aside>
     <div id="labModel" hidden>
       <h2>Varianten prüfen</h2>
       <div class="row"><label>Ausgangsmaß<select id="labRoot"></select></label><label>Neuer Wert<input id="labTarget" inputmode="decimal"></label></div>
@@ -960,10 +964,10 @@
       <details><summary>CAD übernehmen oder ein Projekt verknüpfen</summary>
         <label>B1-Modell im Projekt<input id="labCadFile" placeholder="Halter.json"></label><button id="labCad">Maße einlesen</button> <button data-open="dimensions">Maßvergleich</button> <button id="labBuild">CAD, Stückliste und Montagebericht vorbereiten</button>
         <div class="row"><label>Eintrag<select id="labShare"></select></label><label>Zielprojekt<input id="labOther"></label></div>
-        <button id="labOffer">Änderungssignal anbieten</button><div id="labOffers"></div>
+        <button id="labOffer">Änderungssignal anbieten</button><div id="labOffers"></div><small class="emptyHint" role="status">Keine Projektverknüpfungen.</small>
       </details>
       <div id="labRows"></div>
-      <details><summary>Versionsverlauf</summary><div id="labVersions"></div></details>
+      <details><summary>Versionsverlauf</summary><div id="labVersions"></div><small class="emptyHint" role="status">Noch kein Projektstand gespeichert.</small></details>
     </div>
     <div id="labLearn" hidden>
       <h2>Aus einer Vorführung lernen</h2>
@@ -991,6 +995,7 @@
     <div id="labMetrics" hidden>
       <div id="labHealth"></div>
       <div class="row"><button id="labDocker">Docker-Diagnose</button><button data-open="power">Systemdiagnose</button><button data-open="control">Autonomie</button><button id="labErase">Werkstatt für dieses Projekt löschen</button></div>
+    </div>
     </div>
     <div id="labResults" hidden><div class="bar"><strong>Prüfbericht</strong><button id="labHide">Schließen</button></div>
       <pre id="labResult"></pre><div class="row" id="labChoices"></div></div>
@@ -1262,7 +1267,7 @@
       <button id="buildDev">Entwicklung als eigenen Ablauf vorbereiten</button>
       <small>Es entstehen ein Git-Patch und ein Bundle. Einen Entwurfs-PR kannst du nach erfolgreicher Übernahme unter Protokoll separat freigeben.</small>
     </details>
-    <h2>Ausführungsplan</h2><div id="flowRows"></div>
+    <h2>Ausführungsplan</h2><div id="flowRows"></div><small class="emptyHint" role="status">Füge den ersten Schritt hinzu.</small>
     <details><summary>Schritte direkt als JSON bearbeiten</summary>
       <textarea id="flowJson" class="structured" rows="12" aria-label="Schritte" spellcheck="false"></textarea>
       <div class="row"><button id="replaceFlow">Schritte aktualisieren</button>
@@ -1640,7 +1645,7 @@
     <h2>Protokoll und Rücknahme</h2>
     <small>Mein Tag und Anwendungen · Rücknahme bis zu sieben Tage bei unverändertem Stand. Weitere Aktionen stehen unter Automatik.</small>
     <label class="areaFilter">Protokoll filtern<input id="activityFilter" type="search" autocomplete="off" placeholder="Aktion, Ergebnis oder Datum"></label>
-    <div id="actions"></div><button id="earlier" hidden>Ältere Aktionen</button>
+    <div id="actions"></div><small class="emptyHint" role="status">Keine passenden Aktionen.</small><button id="earlier" hidden>Ältere Aktionen</button>
   </section>
   <section id="sources">
     <h2>Projektwissen</h2>
@@ -1656,7 +1661,7 @@
     <p id="folder"></p><small>PDF, DOCX, XLSX, HTML und Text bis 8 MiB je Datei. Importiere nur zulässige Projektdaten. Dateien im Ordner bleiben bei einer Löschung des Index erhalten.</small>
     <div class="row"><button id="indexToggle"></button><button id="scan">Jetzt einlesen</button><button id="rescan">Fehler erneut prüfen</button></div>
     <div class="row"><input type="file" id="sourceFile" accept=".pdf,.docx,.xlsx,.pptx,.txt,.md,.csv,.rst,.json" aria-label="Dokument wählen"><button id="importSource">Datei hinzufügen</button></div>
-    <details><summary id="docCount">Quellen</summary><div id="docList"></div>
+    <details><summary id="docCount">Quellen</summary><div id="docList"></div><small class="emptyHint" role="status">Noch keine Wissensquellen im Projekt.</small>
       <div class="row"><select id="sharedNote" aria-label="Notiz auswählen"></select><button id="includeNote">Notiz einbeziehen</button></div>
     </details>
     <label class="toggle"><input id="autoDocs" type="checkbox" aria-describedby="autoDocsStatus" disabled>Im Automatik-Kurzchat bei passenden Begriffen Projektquellen nutzen</label>
@@ -1687,7 +1692,7 @@
       <label>Freigegebener Python-Skill<select id="taskProgram"></select></label>
     </details>
     <div class="row"><button id="runGoal" class="primary">Auftrag starten</button></div>
-    <div id="planList"></div><article id="planDetail"></article>
+    <div id="planList"></div><small class="emptyHint" role="status">Noch keine Aufträge im Projekt.</small><article id="planDetail"></article>
   </section>
   <section id="tools" hidden>
     <h2>Dateien und Anwendungen</h2>
@@ -1716,7 +1721,7 @@
     <label>Testeingabe<textarea id="sample" maxlength="3000" rows="2"></textarea></label>
     <label>Erwartete Ausgabe, optional<textarea id="expected" maxlength="3000" rows="2"></textarea></label>
     <div class="row"><button id="design" class="primary">Entwickeln und testen</button></div>
-    <div id="catalog"></div>
+    <div id="catalog"></div><small class="emptyHint" role="status">Noch keine Python-Skills.</small>
     <label>Text für den aktiven Skill<textarea id="programInput" maxlength="40000" rows="4"></textarea></label>
     <pre id="programResult"></pre>
   </section>
@@ -1729,14 +1734,14 @@
     <h2>Änderungen beobachten</h2>
     <div class="row"><label>Merkmal<select id="watchMode"><option>Preis</option><option>Version</option><option>Produkt</option></select></label>
     <label>Intervall<select id="watchRate"><option value="86400">Täglich</option><option value="3600">Stündlich</option><option value="604800">Wöchentlich</option></select></label></div>
-    <button id="startWatch">Beobachtung prüfen</button><div id="watchList"></div>
+    <button id="startWatch">Beobachtung prüfen</button><div id="watchList"></div><small class="emptyHint" role="status">Keine Beobachtungen eingerichtet.</small>
   </section>
   <section id="control" hidden>
     <h2>Autonomie für dieses Projekt</h2>
     <p id="limits"></p>
     <label>Projektstufe<select id="projectLevel"></select></label>
     <label class="areaFilter">Werkzeuge filtern<input id="capFilter" type="search" autocomplete="off" placeholder="z. B. Licht"></label>
-    <div id="caps" class="capgrid"></div>
+    <div id="caps" class="capgrid"></div><small class="emptyHint" role="status">Kein Werkzeug für diesen Filter.</small>
     <p>Es gilt die niedrigste Grenze. Stufe 3 erlaubt neue rücknehmbare Berichte. Stufe 4 erlaubt zusätzlich die automatische Werkzeugwahl sowie die Wiederaufnahme nach Neustart. Veröffentlichungen, das Ersetzen von Dateien und ausführbare Skills brauchen weiterhin deine Bestätigung.</p>
     <label>Lokaler Anmeldecode<input id="ownerCode" type="password" autocomplete="off" maxlength="64"></label>
     <button id="applyCaps" class="primary">Grenzen prüfen</button>
@@ -1923,12 +1928,12 @@
     <button id="refreshLoad">Messwerte aktualisieren</button>
     <h2>Lokale Modelltests</h2>
     <small>38 synthetische Aufgaben je Modell in drei Runden im Leerlauf. Die Zeiten messen vollständige Antworten. Die drei bisherigen Kurztests sind separat aufgeführt. Keine Gesprächsinhalte.</small>
-    <div id="benches"></div>
+    <div id="benches"></div><small class="emptyHint" role="status">Noch keine Modelltests.</small>
   </section>
   <section id="rules" hidden>
     <h2>Hinweise und Zeitpläne</h2>
     <small>Regeln laufen lokal, auch bei geschlossenem Tab. Hinweise erscheinen nach der Anmeldung. Es gibt keine automatische Veröffentlichung oder Dateifreigabe.</small>
-    <div id="tips"></div><div id="inbox"></div>
+    <div id="tips"></div><div id="inbox"></div><small class="emptyHint" role="status">Keine Hinweise.</small>
     <div class="row"><button id="markSeen">Als gelesen markieren</button><button id="clearAlerts">Hinweise löschen</button></div>
     <details><summary>Neue Regel</summary>
       <label>Auslöser<select id="event"><option value="">Zeitpunkt</option><option>Dateiänderung</option><option>Dienst ausgefallen</option><option>Auftrag beendet</option></select></label>
@@ -1939,8 +1944,8 @@
       <label>Hinweis, Ziel oder Testtext<textarea id="timerBody" maxlength="700" rows="3"></textarea></label>
       <button id="addTimer" class="primary">Regel prüfen</button>
     </details>
-    <div id="timerList"></div>
-    <details><summary>Letzte Aktionen</summary><div id="audit"></div></details>
+    <div id="timerList"></div><small class="emptyHint" role="status">Keine Zeitpläne eingerichtet.</small>
+    <details><summary>Letzte Aktionen</summary><div id="audit"></div><small class="emptyHint" role="status">Keine Aktionen protokolliert.</small></details>
   </section>
 </dialog>
   </div>
@@ -2066,7 +2071,7 @@
     <button id="voiceRemember">Für Browser auf B1 merken</button>
     <button id="voiceReload">Aktualisieren</button><button id="voiceLegacy" hidden>Zurück zum klassischen Sprachchat</button></div>
   </section>
-  <div id="voicePeople"></div>
+  <div id="voicePeople"></div><small class="emptyHint" role="status">Noch keine Stimmprofile eingerichtet.</small>
   <details id="voiceStations"><summary>Sprachstationen im Dauerbetrieb</summary>
     <p id="stationState" role="status"></p>
     <small>Ab Stufe 3 für Sprachbefehle und Regeln. Kameras brauchen dieselbe Freigabe und einen Rückkanal. Standardmäßig nur Ton. Für ALSA zusätzlich ./b1 listener-station verwenden.</small>
@@ -2108,7 +2113,7 @@
 <dialog id="library" aria-labelledby="library-title">
   <div class="bar"><h1 id="library-title">Gedächtnis &amp; Skills</h1><form method="dialog"><button>Schließen</button></form></div>
   <nav class="dialogLinks" id="mindLinks" aria-label="Projektgedächtnis"></nav>
-  <p id="minderror" role="alert"></p>
+  <p id="memoryStatus" role="status"></p><p id="minderror" role="alert"></p>
   <form id="settings">
     <label>Projekt wählen oder anlegen<input id="scope" list="scopes" maxlength="48" required></label>
     <datalist id="scopes"></datalist>

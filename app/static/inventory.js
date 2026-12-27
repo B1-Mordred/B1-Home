@@ -1,7 +1,7 @@
 "use strict";
 window.inventoryUI=({panel,sendAction,confirmAction,action,bind,options,block,reload,run})=>{
   const el=k=>$("inv"+k), get=k=>el(k).value.trim(), set=(k,v)=>el(k).value=v;
-  const number=k=>el(k).valueAsNumber, text=(k,v)=>el(k).textContent=v, hide=(k,v)=>el(k).hidden=v;
+  const number=k=>el(k).valueAsNumber, text=(k,v,state)=>k==="Status"?viewState(el(k),v,state):el(k).textContent=v, hide=(k,v)=>el(k).hidden=v;
   const on=(k,f)=>bind("inv"+k,f), call=(verb,value={})=>sendAction("inventory",{verb,value});
   const ref=r=>({id:r.id,rev:r.rev});
   let generation=0,data=null,row=null,importing=null,filter="all",before=0,focus=null;
@@ -30,11 +30,11 @@ window.inventoryUI=({panel,sendAction,confirmAction,action,bind,options,block,re
     const mode=focus?"all":filter;
     reset();
     const mark=generation;
-    text("Status","Bestände werden geladen …");
+    text("Status","Bestände werden geladen …","loading");
     try{
       const result=await call("view");
       if(mark!==generation||panel.dataset.section!=="inventory")return;
-      if(!result.level){text("Status","Inventar und Gedächtnis unter Autonomie freigeben.");return;}
+      if(!result.level){text("Status","Inventar und Gedächtnis unter Autonomie freigeben.","empty");return;}
       data=result;hide("Body",false);hide("New",data.level<2);
       const active=data.items.filter(r=>!r.archived);
       const places=[...new Set(active.flatMap(r=>Object.keys(r.bins)))].sort();
@@ -46,7 +46,7 @@ window.inventoryUI=({panel,sendAction,confirmAction,action,bind,options,block,re
       filter=mode;set("Search",search);
       summary(active);
       choose(data.items.find(r=>r.id===next&&!r.archived)||null);
-    }catch{if(generation===mark){reset();text("Status","Inventar konnte nicht geladen werden. Bitte aktualisieren.");}}
+    }catch{if(generation===mark){reset();text("Status","Inventar konnte nicht geladen werden. Bitte aktualisieren.","error");}}
   }
   async function save(op,args){
     const mark=generation;
@@ -80,6 +80,7 @@ window.inventoryUI=({panel,sendAction,confirmAction,action,bind,options,block,re
     const items=data.items.filter(r=>(filter==="archived"?r.archived:!r.archived)&&
       (filter!=="low"||r.buy)&&(filter!=="asset"||r.kind==="asset")&&
       [r.name,r.code,r.serial||"",...r.aliases||[],...Object.values(r.properties||{}),...Object.keys(r.bins)].some(v=>v.toLowerCase().includes(query)));
+    el("List").classList.toggle("emptyState",!items.length);
     text("List",items.length?"":"Keine passenden Artikel.");
     for(const r of items){
       const b=actionButton("",()=>{choose(r);if(matchMedia("(max-width:760px)").matches)el("Detail").scrollIntoView();});
@@ -361,7 +362,8 @@ window.assistanceUI=({panel,sendAction,confirmAction,action,block})=>{
   async function enter(opened="Arbeitsplan"){
     reset();
     const mark=generation;
-    root.append(element("p","Projektassistenz wird geladen …"));
+    const status=element("p");
+    root.append(status);viewState(status,"Projektassistenz wird geladen …","loading");
     try{
       const data=await call("view");
       if(!alive(mark))return;
@@ -443,7 +445,15 @@ window.assistanceUI=({panel,sendAction,confirmAction,action,block})=>{
         }
         if(data.models.length){
           const model=field(g,"Verknüpfte Baugruppe",data.models.map(v=>[v,v]));
-          g.append(action("Draufsicht freigeben",()=>save("projection",{name:station(),value:model()},rooms)));
+          const grant=action("3D-Modell freigeben",()=>save("projection",{name:station(),value:model()},rooms));
+          const hint=element("small");
+          const update=()=>{
+            const target=data.stations.find(t=>t.name===station());
+            grant.disabled=!target?.active||!target.talk||target.shared;
+            hint.textContent=grant.disabled?"Arbeitsstand an ein einzeln genutztes Sprachterminal übergeben.":
+              "Nach der Freigabe kannst du fünf Minuten lang „Zeig mir das Modell“ sagen. Nach der Stimmprüfung erscheint die Baugruppe für bis zu 30 Sekunden.";
+          };
+          g.addEventListener("change",update);g.append(grant,hint);update();
         }
       }
       const tools=group("Werkzeuge im Projekt",opened);
@@ -451,7 +461,12 @@ window.assistanceUI=({panel,sendAction,confirmAction,action,block})=>{
       const load=data.resources;
       block(tools,"B1 · "+load.priority,["CPU "+(load.cpu??"–")+" %","GPU "+(load.gpu??"–")+" %",(load.free??"–")+" MiB frei"].join(" · "));
       for(const r of data.catalogue)block(tools,r.tool,"Stufe "+r.level+" · "+r.status);
-    }catch{if(alive(mark))root.replaceChildren(element("p","Bitte Projektassistenz und Gedächtnis unter Autonomie prüfen und neu laden."));}
+    }catch{
+      if(alive(mark)){
+        root.replaceChildren(status);
+        viewState(status,"Bitte Projektassistenz und Gedächtnis unter Autonomie prüfen und neu laden.","error");
+      }
+    }
   }
   return {enter,reset};
 };

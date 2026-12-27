@@ -25,7 +25,7 @@ window.voiceUI=(()=>{
       listeningSlot="";micState();
     }
   }
-  const notice=text=>{$("voiceNotice").textContent=text;};
+  const notice=(text,state="")=>viewState($("voiceNotice"),text,state);
   const valid=mark=>panel.open&&mark===revision&&active;
   async function confirmVoice(message){
     const mark=revision,project=scope;
@@ -44,9 +44,9 @@ window.voiceUI=(()=>{
   async function run(fn){
     if(busyUI)return;
     const mark=revision;
-    busyUI=true;notice("");
-    try{await fn(mark);}catch(e){if(valid(mark))notice(e.message);}
-    finally{busyUI=false;}
+    busyUI=true;notice("");panel.setAttribute("aria-busy","true");
+    try{await fn(mark);}catch(e){if(valid(mark))notice(e.message,"error");}
+    finally{busyUI=false;panel.removeAttribute("aria-busy");}
   }
   const bind=(id,fn)=>{$(id).onclick=()=>run(fn);};
   function release(){
@@ -330,7 +330,10 @@ window.voiceUI=(()=>{
     return box;
   }
   async function load(mark){
-    const state=await call("list");
+    if(valid(mark))viewState($("voiceState"),"Lade Stimmprofile …","loading");
+    let state;
+    try{state=await call("list");}
+    finally{if(valid(mark))viewState($("voiceState"),"");}
     if(!valid(mark))return;
     $("voiceScope").textContent=scope+" · höchstens Stufe "+state.cap;
     $("voiceState").textContent=[modes[state.mode],state.remembered?"Browserwahl auf B1 gespeichert":"",state.reason].filter(Boolean).join(" · ");

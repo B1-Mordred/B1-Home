@@ -10,7 +10,8 @@ from aiohttp import web
 
 from .nodes import catalog, gate
 
-PUBLIC = {"/": "terminal.html", "/terminal.css": "terminal.css", "/terminal.js": "terminal.js", "/mic.js": "mic.js", "/ring.js": "ring.js"}
+PUBLIC = {"/": "terminal.html", "/terminal.css": "terminal.css", "/terminal.js": "terminal.js", "/mic.js": "mic.js", "/ring.js": "ring.js",
+          "/model_view.js": "model_view.js", "/surfaces.css": "surfaces.css", "/model.js": "model.js"}
 OPS = {"request", "claim", "wake", "cue", "pair", "poll", "close", "voice", "picture", "roomStop"}
 
 

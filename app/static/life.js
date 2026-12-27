@@ -1,7 +1,7 @@
 "use strict";
 window.lifeUI=({panel,sendAction,confirmAction,action,bind,options,block,val,show,levels})=>{
   const el=k=>$("life"+k),get=k=>el(k).value.trim(),num=k=>el(k).valueAsNumber,check=k=>el(k).checked;
-  const set=(k,v="")=>el(k).textContent=v, put=(k,v)=>el(k).value=v;
+  const set=(k,v="",state)=>k==="Status"?viewState(el(k),v,state):el(k).textContent=v, put=(k,v)=>el(k).value=v;
   const on=(k,cb)=>bind("life"+k,cb), call=(verb,value={})=>sendAction("life",{verb,value});
   const time=t=>new Date(t*1000).toLocaleString("de-DE");
   const by=(kind,r)=>({kind,ref:r.ref,rev:r.rev});
@@ -21,14 +21,14 @@ window.lifeUI=({panel,sendAction,confirmAction,action,bind,options,block,val,sho
     reset();project=p;
     const mark=version;
     for(const [k,v] of Object.entries({Days:60,Weekly:90,Minutes:30,Keep:30,Window:60}))put(k,v);
-    set("Status","Wird geladen …");
-    try{await refresh(true);}catch{if(mark===version)set("Status","Projekt und Zugriff prüfen.");}
+    set("Status","Lade persönliche Autonomie …","loading");
+    try{await refresh(true);}catch{if(mark===version)set("Status","Projekt und Zugriff prüfen.","error");}
   }
   async function refresh(fill=false){
     const mark=version;
     const result=await call("view");
     if(mark!==version||panel.dataset.section!=="life")return;
-    if(!result.level){reset();set("Status","Keine Freigabe · Autonomie prüfen");return;}
+    if(!result.level){reset();set("Status","Keine Freigabe · Autonomie prüfen","empty");return;}
     data=result;el("Body").hidden=false;
     set("Status",levels[data.level]+(data.quiet?"  ·  Ruhezeit":"")+
       (data.following?"  ·  Begleitung für "+Math.ceil(data.following/60)+" min":"  ·  Begleitung aus"));
@@ -172,7 +172,7 @@ window.lifeUI=({panel,sendAction,confirmAction,action,bind,options,block,val,sho
     try{
       const data=await (await api("desk",name?{action:"worldStop",project,verb:"disconnect",name}:{action:"lifeStop",project,ref})).json();
       if(mark===version){await refresh();if(mark===version)set("Status",data.text);}
-    }catch{if(mark===version)set("Status","Stopp nicht bestätigt. Vor Ort prüfen.");}
+    }catch{if(mark===version)set("Status","Stopp nicht bestätigt. Vor Ort prüfen.","error");}
   }
   el("Stop").onclick=()=>stop();
   el("Search").oninput=episodes;

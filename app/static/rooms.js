@@ -11,7 +11,7 @@ window.roomsUI=({panel,levels,options,val,confirmAction,project})=>{
   const cards=new Map(), checks=new Map();
   let focusAfter=0;
   let stamp=0, policy, inventory, timer, visible=false;
-  const show=s=>{$("roomStatus").textContent=s;};
+  const show=(s,state)=>viewState($("roomStatus"),s,state);
   const set=(id,flag)=>{$(id).hidden=!flag;};
   const post=async(action,args={})=>(await api("rooms",{action,project:project(),...args})).json();
   const valid=mark=>mark===stamp&&panel.open&&visible&&!document.hidden;
@@ -98,7 +98,7 @@ window.roomsUI=({panel,levels,options,val,confirmAction,project})=>{
     if(!policy||visible||document.hidden||$("cameraArea").hidden)return;
     visible=true;
     const mark=++stamp;
-    show("Lade freigegebene Räume …");
+    show("Lade freigegebene Räume …","loading");
     try{
       const data=await post("list");if(!valid(mark))return;
       inventory=data;
@@ -113,15 +113,15 @@ window.roomsUI=({panel,levels,options,val,confirmAction,project})=>{
       }
       select();armed(data.armed);
       scene.start(mark);
-      if(!data.devices.length){set("roomGrant",false);show("Für dieses Projekt ist keine Kamera eingerichtet.");}
+      if(!data.devices.length){set("roomGrant",false);show("Für dieses Projekt ist keine Kamera eingerichtet.","empty");}
       else show("Kamerazugriffe auf B1 · "+data.active+" aktiv. "+(policy.level<1?"Nur Inventar auf Stufe 0.":""));
-    }catch(e){if(valid(mark))show(e.message);}
+    }catch(e){if(valid(mark))show(e.message,"error");}
   }
   function click(id,fn){
     $(id).onclick=async()=>{
       const mark=stamp;
       $(id).disabled=true;
-      try{await fn(mark);}catch(e){if(valid(mark))show(e.message);}
+      try{await fn(mark);}catch(e){if(valid(mark))show(e.message,"error");}
       finally{$(id).disabled=false;if(valid(mark))rights();}
     };
   }
@@ -134,7 +134,7 @@ window.roomsUI=({panel,levels,options,val,confirmAction,project})=>{
     if(valid(mark)){armed(true);show("Drei Minuten für die Auswahl. Jede Verbindung endet nach spätestens 15 Minuten.");}
   });
   click("roomProbe",async mark=>{
-    const id=val("roomDevice");show("Prüfe "+id+" ohne Wiedergabe …");
+    const id=val("roomDevice");show("Prüfe "+id+" ohne Wiedergabe …","loading");
     const result=await post("probe",{id});if(!valid(mark))return;
     const offered=result.tracks?["video","listen","talk"].map(k=>labels[k]+(result.tracks[k]?" angeboten":" fehlt")).join(" · "):
       "RTSP nicht bestätigt";
@@ -144,7 +144,7 @@ window.roomsUI=({panel,levels,options,val,confirmAction,project})=>{
   $("roomPrivacy").onclick=async()=>{
     reset(true);
     try{await post("privacy");await enter();show("Alle Kameras auf B1 gestoppt. Freigaben gelöscht.");}
-    catch(e){show("Sperre nicht bestätigt. Bei Bedarf ./b1 cameras-off verwenden.");}
+    catch(e){show("Sperre nicht bestätigt. Bei Bedarf ./b1 cameras-off verwenden.","error");}
   };
   click("roomOpen",async mark=>{
     const id=val("roomDevice"),flags=[...checks].filter(([k,c])=>c.checked&&(!c.disabled||k==="identify")).map(([k])=>k);
@@ -355,7 +355,7 @@ window.sceneUI=(post,valid,options,val,confirmAction)=>{
     const box=$("sceneMatches");
     box.replaceChildren();
     const matches=recent("sightings",320).filter(x=>x.label.toLocaleLowerCase("de").includes(term));
-    if(!matches.length){box.append(element("small","Keine passende Sichtung."));return;}
+    if(!matches.length){box.append(element("small","Keine passende Sichtung.","emptyState"));return;}
     for(const x of matches.slice(0,term?8:4)){
       box.append(element("strong",x.label+" · "+x.room+" · "+ago(x.seconds)),
         element("small",x.position+" im Bild · "+x.score+" % Modellwert"+(x.number>1?" · mehrere Treffer":"")));

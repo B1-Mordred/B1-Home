@@ -6,6 +6,11 @@ let stream=null,ctx=null,manual=false,recording=false,frames=[],silence=0,pauseF
 let voiceSerial=null,followToken="",manualReply="",outputId=null;
 let sending=false,waking=false,queue=[],epoch=0,entries=[],announced=new Set();
 
+function viewState(node,text,state=""){
+  node.dataset.state=state;
+  node.setAttribute("role",state==="error"?"alert":"status");
+  node.textContent=text;
+}
 function error(e) { if(e.name!=="AbortError") $("alerts").textContent=e.message; }
 async function api(path, body, signal, headers={}) {
   const args={signal,cache:"no-store",headers};
@@ -733,7 +738,7 @@ function cleanFeed(){
   $("question").value="";pasted=false;$("welcome").hidden=false;
 }
 function clearLibrary(){
-  libraryEpoch++;$("confirm").close();$("library").close();
+  libraryEpoch++;$("results").removeAttribute("aria-busy");viewState($("memoryStatus"),"");$("confirm").close();$("library").close();
   for(const id of ["results","scopes","skillList","lessons","stats","minderror","preview","mindstate"])$(id).replaceChildren();
   for(const id of ["scope","find","fact"])$(id).value="";
   $("dictation").checked=$("private").checked=false;
@@ -789,7 +794,7 @@ async function changeMemory(data){
 function showSkills(list){
   $("workflowTitle").textContent="Gelernte Skills · "+list.length;
   const box=$("skillList");box.replaceChildren();
-  if(!list.length)box.append(element("p","Noch keine geprüften Abläufe in diesem Projekt."));
+  if(!list.length)box.append(element("p","Noch keine geprüften Abläufe in diesem Projekt.","emptyState"));
   for(const skill of list){
     const panel=element("section",undefined,"card");
     panel.append(element("strong",skill.kind+" · "+skill.anchors.join(", ")),
@@ -811,6 +816,8 @@ function showSkills(list){
 async function loadMemory(offset=0){
   const mark=++libraryEpoch;
   $("minderror").textContent="";
+  viewState($("memoryStatus"),"Lade Erinnerungen …","loading");
+  $("results").setAttribute("aria-busy","true");
   try{
     const state=await (await api("knowledge?q="+encodeURIComponent($("find").value)+"&offset="+offset)).json();
     if(mark!==libraryEpoch||!active)return;
@@ -827,7 +834,7 @@ async function loadMemory(offset=0){
        " · "+(state.learning?(state.lab?tasks:"Labor nicht bereit"):"Lernen aus");
     showSkills(state.skills);
     $("workflows").hidden=!state.learning;
-    if(!state.errors.length)$("lessons").append(element("small","Keine offenen Fehler vermerkt."));
+    if(!state.errors.length)$("lessons").append(element("small","Keine offenen Fehler vermerkt.","emptyState"));
     for(const issue of state.errors){
       const reason=issue.rating<0?"Korrektur":issue.outcome==="weak"?"Formprüfung":"Dienst nicht bereit";
       $("lessons").append(element("p",new Date(issue.created*1000).toLocaleString("de-DE")+" · "+issue.kind+" · "+reason+" · "+issue.ms+" ms"));
@@ -841,9 +848,14 @@ async function loadMemory(offset=0){
       }
       section.append(actionButton("Vergessen",()=>changeMemory({action:"forget",id:r.id})));$("results").append(section);
     }
-    if(!state.items.length)$("results").append(element("p","Keine passenden Erinnerungen."));
+    if(!state.items.length)$("results").append(element("p","Keine passenden Erinnerungen.","emptyState"));
     $("prev").disabled=!offset;$("next").disabled=!state.more;
-  }catch(e){$("minderror").textContent=e.message;}
+  }catch(e){if(mark===libraryEpoch)$("minderror").textContent=e.message;}
+  finally{
+    if(mark===libraryEpoch){
+      viewState($("memoryStatus"),"");$("results").removeAttribute("aria-busy");
+    }
+  }
 }
 $("knowledge").onclick=()=>{$("library").showModal();loadMemory();};
 $("updateMind").onclick=()=>loadMemory(pageOffset);

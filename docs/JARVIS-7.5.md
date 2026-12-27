@@ -68,6 +68,8 @@ Der Lichtring zeigt die lokale Sprachphase an. Er reagiert während einer Aufnah
 6. **Stand übergeben** am Arbeitsplatz bleibt eine separate, exklusive Freigabe. Andere Räume bekommen keine privaten Schritte, Dialoge, Dokumente, Aufgaben oder Namen aus dem Projekt. Die bisherigen drei Arbeitsfragen und der Bildvergleich gelten nur für diese Übergabe. **Fortschritt sichern und beenden** entfernt den privaten Arbeitsstand, während separat freigegebene Raumdaten bis zum Ablauf nutzbar bleiben. **Arbeitsplatz stoppen** trennt alle Terminals.
 7. Bei fehlender Verbindung leert der Client die Ansicht. Eine Polling-Lücke über zwölf Sekunden verwirft die Raumfreigabe. Ausbleibende, fehlerhafte oder geänderte Sensorstände sperren sie ebenfalls. Die Schaltfläche am Terminal beendet die Haushaltsregelung dieses Raums und trennt das Terminal. Andere Raumterminals und separat angelegte Geräteaufträge bleiben davon unberührt.
 
+Bei einer privaten Übergabe übernimmt das Terminal die Betriebsfarbe der übergebenden Sitzung. Eine einzeln freigegebene [3D-Baugruppe](KONSOLE.md#3d-am-raumterminal) lässt sich nach Stimmprüfung am Terminal drehen, zoomen, zerlegen und schneiden. Reine Raumdatenanzeigen und gemeinsam genutzte Terminals bleiben blau. Sie zeigen keine Projektmodelle.
+
 ## Autonomiestufen und Betrieb
 
 Es gilt die niedrigste zutreffende Grenze aus Installation, Projekt, Arbeitsplatz, Gedächtnis, persönlicher Autonomie, Werkzeug, Gerät und gegebenenfalls Sprecher und Quelle. Bestehende Projekte erhalten für neue Werkzeuge höchstens Stufe 2 als Voreinstellung. Für Änderungen sind Vorschau, Anmeldecode und eine einmalig gültige Bestätigung innerhalb von 90 Sekunden nötig. Veränderte Eingaben, Projektstände oder Freigaben machen die Vorschau ungültig.

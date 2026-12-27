@@ -4,7 +4,8 @@
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <title>JARVIS · Terminal</title>
   <link rel="stylesheet" href="/terminal.css">
-  <script defer src="/ring.js"></script><script defer src="/terminal.js"></script>
+  <script defer src="/ring.js"></script><script defer src="/model_view.js"></script><script defer src="/terminal.js"></script>
+  <link rel="stylesheet" href="/surfaces.css">
 </head>
 <body>
   <header>
@@ -17,6 +18,7 @@
   <main>
     <div id="signal">
       <canvas id="wave" width="520" height="520" aria-hidden="true"></canvas>
+      <small id="operating" role="status"></small>
       <span id="phase"></span>
       <p id="status" role="status"></p>
       <button id="talk" hidden>Sprechen</button>
@@ -31,6 +33,7 @@
       <button id="pair">Koppeln</button>
     </section>
     <section id="display" hidden>
+      <div id="projection"></div>
       <div id="roomFeed" hidden>
         <small id="welcome"></small>
         <div id="readings"></div>
@@ -49,7 +52,7 @@
         <label id="wakeLabel"><input type="checkbox" id="wake" checked> <span id="wakeText">„Hey Jarvis“</span></label>
         <label><input type="checkbox" id="speak" checked> Antworten vorlesen</label>
       </div>
-      <p id="roomNotice" role="status"></p><div id="projection"></div>
+      <p id="roomNotice" role="status"></p>
       <p id="reply" aria-live="polite"></p><small id="references"></small>
     </section>
   </main>

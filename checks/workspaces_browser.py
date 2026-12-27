@@ -58,6 +58,32 @@ class Browser(baseline.Browser):
                             self.assertTrue(await page.is_visible("#"+ident))
                             self.assertTrue(await page.locator("#desk").evaluate("d=>d.scrollWidth<=d.clientWidth+1"))
                             self.assertFalse(await page.is_visible("#confirm"))
+                await page.evaluate("window.goWorkspace('flows')")
+                for width in (320, 360, 375, 390, 412, 430, 480, 768, 1024):
+                    await page.set_viewport_size(dict(width=width, height=820))
+                    for expanded in (False, True):
+                        with self.subTest(width=width, expanded=expanded):
+                            layout = await page.evaluate("""expanded=>{
+                                for(const d of flows.querySelectorAll('details'))d.open=expanded||d===partsPanel;
+                                const labels=[...outputTypes.querySelectorAll('label')];
+                                return [desk.scrollWidth<=desk.clientWidth+1, labels.length,
+                                  labels.every(n=>n.clientWidth>=n.scrollWidth-1&&n.clientHeight>=40)];
+                            }""", expanded)
+                            self.assertEqual(layout, [True, 9, True])
+                await page.evaluate("window.goWorkspace('partner')")
+                await expect(page.locator("#studioStatus[data-state=empty]")).to_be_visible()
+                for width, height in ((1440, 920), (1024, 728), (844, 390), (390, 844), (320, 680)):
+                    await page.set_viewport_size(dict(width=width, height=height))
+                    for tab in ("labModel", "labLearn", "labMemory", "labMetrics"):
+                        with self.subTest(width=width, tab=tab):
+                            await page.click('[data-tab="'+tab+'"]')
+                            await expect(page.locator("#labGuide svg[aria-label]")).to_be_visible()
+                            self.assertTrue(await page.evaluate("desk.scrollWidth<=desk.clientWidth+1"))
+                            self.assertFalse(await page.is_visible("#confirm"))
+                await page.click('[data-tab="labModel"]')
+                await page.click('#labGuide button[aria-controls="labCadFile"]')
+                await expect(page.locator("#labCadFile")).to_be_focused()
+                self.assertTrue(await page.evaluate("desk.scrollWidth<=desk.clientWidth+1"))
                 await page.click('[data-panel="control"]')
                 controls = page.locator("#caps select")
                 before = await controls.evaluate_all("rows=>rows.map(r=>[r.dataset.tool,r.value])")
@@ -65,6 +91,7 @@ class Browser(baseline.Browser):
                 await controls.first.select_option("1")
                 await page.fill("#capFilter", "xxx-kein-treffer")
                 await expect(page.locator("#caps select:visible")).to_have_count(0)
+                await expect(page.locator("#caps + .emptyHint")).to_be_visible()
                 await expect(page.locator("#areaGuide")).to_contain_text("1 ausgeblendet")
                 before[0][1] = "1"
                 self.assertEqual(await controls.evaluate_all("rows=>rows.map(r=>[r.dataset.tool,r.value])"), before)

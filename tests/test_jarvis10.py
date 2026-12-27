@@ -438,13 +438,44 @@ class Rooms(unittest.IsolatedAsyncioTestCase):
                     finally:
                         await displays.exchange("close",key,{})
 
+    async def test_operating_mode_follows_private_session_without_learning_data(self):
+        r=await self.prepare()
+        flags=dict(alarm=False,quiet=False)
+        state=dict(active=True,allowed=True,joined=True,run="private-run",events=["private-text"])
+        async def mode():
+            result=await self.t.exchange("poll",self.key,{})
+            self.assertNotIn("private-",str(result))
+            return result["operatingMode"]
+        with patch.object(self.d,"console_signals",return_value=flags), \
+             patch.object(self.d.dialog_learning,"state",return_value=state) as learning:
+            self.assertEqual(await mode(),"normal")
+            learning.assert_not_called()
+            self.s["dialogConsent"]="private-run"
+            flags["quiet"]=True
+            self.assertEqual(await mode(),"learning")
+            state["active"]=False
+            self.assertEqual(await mode(),"quiet")
+            flags["quiet"]=False
+            self.assertEqual(await mode(),"normal")
+            state.update(active=True,joined=False)
+            self.assertEqual(await mode(),"normal")
+            state.update(joined=True,allowed=False)
+            self.assertEqual(await mode(),"normal")
+            state["allowed"]=True
+            flags["alarm"]=True
+            self.assertEqual(await mode(),"alarm")
+            await self.confirm(self.preview("shared",True))
+            self.assertEqual(await mode(),"normal")
+            self.assertEqual(self.t.operating_mode(r,None),"normal")
+
     async def test_drawing_needs_pinned_revision_live_room_and_profile(self):
         from app.partner import twin
         from app.assistance import rooms
         import time
         from types import SimpleNamespace
         path="Achse.json"
-        contents='{"parts":[{"shape":"box","size":[15,20,30]}]}'
+        contents='{"parts":[{"shape":"box","size":[15,20,30]},' \
+                 '{"shape":"cylinder","diameter":10,"height":3,"at":[0,0,30],"holes":[{"diameter":4}]}]}'
         self.document(path,contents)
         rows={}
         twin.from_cad(self.d,room.P,dict(path=path),rows)
@@ -455,10 +486,40 @@ class Rooms(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):
             rooms.drawing(self.w,r,person)
         await self.confirm(self.preview("projection",path))
-        self.assertEqual(rooms.drawing(self.w,r,person)["parts"][0]["size"],[15,20,30])
+        view=rooms.drawing(self.w,r,person)
+        self.assertEqual(view["parts"][0]["size"],[15,20,30])
+        self.assertEqual(view["parts"][1]["at"],[0,0,30])
+        self.assertEqual(view["parts"][1]["holes"][0]["diameter"],4)
+        self.assertNotIn(path,str(view))
+        self.assertNotIn("targets",view)
+        self.assertEqual(view["seconds"],30)
+        poll=await self.t.exchange("poll",self.key,{})
+        self.assertNotIn("parts",poll)
+        self.assertEqual(poll["projection"],view["display"])
+        await self.save("transfer",name="werkbank")
+        self.assertIsNone((await self.t.exchange("poll",self.key,{}))["projection"])
+        with self.assertRaises(ValueError):
+            rooms.drawing(self.w,r,person)
+        await self.confirm(self.preview("projection",path))
+        r["projection"]=(time.monotonic()+3,r["projection"][1])
+        self.assertLessEqual(rooms.drawing(self.w,r,person)["seconds"],3)
+        r["projection"]=(time.monotonic()-1,r["projection"][1])
+        self.assertIsNone((await self.t.exchange("poll",self.key,{}))["projection"])
+        with self.assertRaises(ValueError):
+            rooms.drawing(self.w,r,person)
+        await self.confirm(self.preview("projection",path))
+        rooms.drawing(self.w,r,person)
+        await self.confirm(self.preview("shared",True))
+        self.assertIsNone((await self.t.exchange("poll",self.key,{}))["projection"])
+        with self.assertRaises(ValueError):
+            rooms.drawing(self.w,r,person)
+        await self.confirm(self.preview("shared",False))
+        await self.confirm(self.preview("projection",path))
+        rooms.drawing(self.w,r,person)
         with self.assertRaises(ValueError):
             rooms.drawing(self.w,r,SimpleNamespace(level=4,rights=["world"]))
         self.document(path,contents.replace("15","25"))
+        self.assertIsNone((await self.t.exchange("poll",self.key,{}))["projection"])
         with self.assertRaises(ValueError):
             rooms.drawing(self.w,r,person)
 

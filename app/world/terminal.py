@@ -182,6 +182,11 @@ class Displays:
             if "request" in a:
                 return dict(text="Anfrage bestätigt. Die Ansicht separat freigeben.")
             return dict(text="Einmalcode · 120 Sekunden gültig", pair=code)
+        # A fresh handoff always requires its own separate model grant.
+        for client in self.clients.values():
+            if client["p"] == p:
+                client.pop("projection", None)
+                client.pop("projected", None)
         self.focus[p] = dict(
             name=a["name"], view=proof["view"], identity=proof["identity"], scene=self.w.active[p]["id"]
         )
@@ -219,6 +224,20 @@ class Displays:
                 raise
             view = None
         return view, feed
+
+    def operating_mode(self, r, view):
+        # A room feed or shared screen alone has no project status permission.
+        if not view or r.get("shared"):
+            return "normal"
+        d, p = self.w.d, r["p"]
+        signals = d.console_signals(p)
+        if signals.get("alarm"):
+            return "alarm"
+        if r["s"].get("dialogConsent"):
+            learning = d.dialog_learning.state(p, r["s"])
+            if learning["active"] and learning["allowed"] and learning["joined"]:
+                return "learning"
+        return "quiet" if signals.get("quiet") else "normal"
 
     def release_wake(self, r):
         sessions = getattr(getattr(self.w.d.front, "speakers", None), "dialog", None)
@@ -440,7 +459,7 @@ class Displays:
                 check()
                 hub.last_words[hash(phrase)]=time.monotonic()
                 outcome="answered"
-                return dict(text="Freigegebene Bauteile in Draufsicht. Grundformen und Bohrungen in Millimetern.",drawing=drawing)
+                return dict(text="Freigegebene 3D-Ansicht · Maße in Millimetern.",drawing=drawing)
             elif phrase in allowed and (not shared or phrase in ("raumstatus","messwerte","wie ist das raumklima")):
                 if "world" not in rights:
                     raise ValueError()
@@ -546,6 +565,8 @@ class Displays:
             if now - r["last"] > 12:
                 self.release_wake(r)
                 r.pop("feed", None)
+                r.pop("projection", None)
+                r.pop("projected", None)
                 if self.focus.get(p, {}).get("name") == r["name"]:
                     self.focus.pop(p, None)
             r["last"] = now
@@ -553,14 +574,16 @@ class Displays:
                 view, feed = self.access(r)
             except ValueError:
                 self.release_wake(r)
+                r.pop("projected", None)
                 return dict(view=None)
             enabled = self.handsfree(r)
             if not enabled:
                 self.release_wake(r)
-            from ..assistance.rooms import notice
+            from ..assistance.rooms import notice, visible
             if view and r.get("shared"):
                 view=dict(view,objects=[],dialog=[],title="Gemeinsame Nutzung",activity="Raum",steps=[],panels=[],note="")
             return dict(view=view, feed=feed, talk=r["talk"], handsfree=enabled, **notice(self.w,r),
+                        operatingMode=self.operating_mode(r, view), projection=visible(self.w, r, view),
                         wakePhrase=self.w.d.front.character.data["wake"] if enabled and hasattr(self.w.d.front, "character") else "",
                         camera=r["camera"] and view is not None and not r.get("shared"))
         if op == "wake":

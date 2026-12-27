@@ -16,7 +16,7 @@ window.dimensionUI=({sendAction,show,download})=>{
     files.replaceChildren();axis.replaceChildren();
     for(const id of ["measureProject","measureInfo","targetSize","fileSize","deltaSize"])$(id).textContent="";
     $("fileChoice").hidden=$("measureData").hidden=$("demoModel").hidden=true;
-    viewer.clear();window.consoleUI.summary("");
+    viewState($("measureInfo"),"");viewer.clear();window.consoleUI.summary("");
   }
   function select(){
     const row=choices[axis.selectedIndex];
@@ -50,19 +50,19 @@ window.dimensionUI=({sendAction,show,download})=>{
     $("measureData").hidden=false;
     $("demoModel").hidden=true;
     $("measureProject").textContent=data.example?"Beispiel · keine Projektdaten":project;
-    $("measureInfo").textContent=data.example?"Lokales Anschauungsmodell":data.name+" · Stand "+data.rev;
+    viewState($("measureInfo"),data.example?"Lokales Anschauungsmodell":data.name+" · Stand "+data.rev);
     select();
   }
   async function load(){
     const mark=++token;
     model=null;choices=[];axis.replaceChildren();viewer.clear();
     $("measureData").hidden=true;window.consoleUI.summary("");
-    $("measureInfo").textContent="Prüfe CAD-Stand …";
+    viewState($("measureInfo"),"Prüfe CAD-Stand …","loading");
     try{
       const data=await sendAction("partner",{verb:"dimensions",value:{path:files.value,rev}});
       if(token===mark)display(data);
     }catch(e){
-      if(token===mark)$("measureInfo").textContent="Datei, Stand oder Rechte prüfen. Bei einer geänderten Baugruppe die Maße im Projektzwilling erneut einlesen.";
+      if(token===mark)viewState($("measureInfo"),"Datei, Stand oder Rechte prüfen. Bei einer geänderten Baugruppe die Maße im Projektzwilling erneut einlesen.","error");
     }
   }
   function enter(s){
@@ -72,9 +72,9 @@ window.dimensionUI=({sendAction,show,download})=>{
     $("measureProject").textContent=project;
     const paths=new Set(s.partner.rows.filter(r=>r.unit==="mm"&&/ · X$/.test(r.name)&&r.path).map(r=>r.path));
     if($("dimensionNav").hidden||s.policy.tools.cad<2||s.policy.tools.files<2){
-      $("measureInfo").textContent="Für den Vergleich benötigen Werkstatt, Gedächtnis, CAD und Dateien mindestens Stufe 2.";
+      viewState($("measureInfo"),"Für den Vergleich benötigen Werkstatt, Gedächtnis, CAD und Dateien mindestens Stufe 2.","empty");
     }else if(!paths.size){
-      $("measureInfo").textContent="Lies im Projektzwilling die Maße einer B1-Baugruppe ein. Hier vergleichst du sie mit den Sollwerten deines Projekts.";
+      viewState($("measureInfo"),"Lies im Projektzwilling die Maße einer B1-Baugruppe ein. Hier vergleichst du sie mit den Sollwerten deines Projekts.","empty");
       $("demoModel").hidden=false;
     }else{
       for(const path of paths)files.add(new Option(path,path));
