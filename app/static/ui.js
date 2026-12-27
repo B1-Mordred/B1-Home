@@ -265,7 +265,7 @@ async function submit(text,source="typed"){
         const obj=JSON.parse(row.slice(6));
         if(obj.error)throw new Error(obj.error);
         if(obj.route==="desk"||obj.route==="web")readOut=false;
-        if(obj.route)tag.textContent=({fast:"JARVIS · LFM3",analysis:"JARVIS · Hermes",voiceWeb:"JARVIS · Web",web:"Web · Quellen",desk:"JARVIS · Projekt"})[obj.route];
+        if(obj.route)tag.textContent=({fast:"JARVIS · Kurzantwort",analysis:"JARVIS · Analyse",voiceWeb:"JARVIS · Web",web:"Web · Quellen",desk:"JARVIS · Projekt"})[obj.route];
         if(obj.searchOffer===true)p.parentNode.append(actionButton("Öffentliches Thema suchen",()=>{
           const field=$("question");
           window.consoleUI.view("keyboard");
