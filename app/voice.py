@@ -146,7 +146,7 @@ class Speech:
         # Only the blocks *after* the trigger may start a command.
         return {"awake": hits >= 2, "tail": len(chunks) - index - 1 if hits >= 2 else 0}
 
-    def execute(self, op, raw, settings=None, compare=None):
+    def execute(self, op, raw, settings=None, compare=None, detailed=False):
         if op == "voices":
             return {"voices": self.voices()}
         if op in SPEAKER_OPS:
@@ -203,7 +203,8 @@ class Speech:
                 return dict(models=result,revision=self.asr.revision())
             return result
         if compare and op in ("stt","stt-whisper","stt-nano","stt-2b"):
-            return self.asr.compare(self.stt,raw,samples.astype("float32")/32768,op[4:],compare)
+            return self.asr.compare(self.stt,raw,samples.astype("float32")/32768,op[4:],compare,
+                                    **({"detailed":True} if detailed else {}))
         if op in ("stt-whisper","stt-nano","stt-2b"):
             return self.asr.tuned(self.stt,raw,samples.astype("float32")/32768,op[4:])
         if op == "stt-follow":
@@ -216,6 +217,11 @@ class Speech:
             text, silence, confidence = transcribe_phrase(self.stt, follow_signal(waveform))
             return {"text":text.strip() if silence < .15 and confidence >= -.55 else ""}
         if op == "stt":
+            if detailed and settings is True:
+                from .asr import Trace
+                trace=Trace(True)
+                return trace.attach(self.asr.transcribe(self.stt,raw,samples.astype("float32")/32768,
+                                                        verify=True,trace=trace))
             return self.asr.transcribe(self.stt, raw, samples.astype("float32") / 32768,verify=settings is True)
         raise ValueError()
 
@@ -244,6 +250,8 @@ class Worker:
                     options=(True,req.headers["X-B1-ASR-Compare"])
                 elif op=="stt":
                     options=(True,)
+                if options and op!="stt-trial" and req.headers.get("X-B1-ASR-Detail")=="turn":
+                    options=(True,options[1] if len(options)>1 else None,True)
             if op in ("tts", "wake", "room-wake") and character.HEADER in req.headers:
                 settings = character.validate_sound(json.loads(req.headers[character.HEADER]))
                 options = (settings,)

@@ -96,6 +96,8 @@ def sse_response(request=None):
                               "Cache-Control": "no-store", "X-Accel-Buffering": "no"})
     if request is not None and (trace:=request.get(DIALOG_TRACE)):
         stream[DIALOG_RESPONSE]=trace
+        if getattr(trace,"detail",None):
+            stream.headers["X-B1-Turn"]=trace.detail.id
     return stream
 
 

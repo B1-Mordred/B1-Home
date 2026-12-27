@@ -48,7 +48,12 @@ case "$*" in *driver_version*) echo 580.22.1;; *) echo 6144;; esac
         self.assertFalse((self.root/".local").exists())
         self.assertNotIn(" build ", calls)
         self.assertNotIn(" up ", calls)
-        self.invoke("dialog-review", False, args=("unexpected",))
+        for args in (("--full",),("--since",),("--since","12","--failures"),("--patterns",),
+                     ("--replay","41"),("--compare","a"*40,"b"*40),("--health",),("--opportunities",)):
+            result=self.invoke("dialog-review",args=args)
+            self.assertIn("app.dialog_coach "+" ".join(args),result)
+        for arg in ("unexpected","--bad","$(id)","--since 2","../.env"):
+            self.assertNotIn("exec -T",self.invoke("dialog-review", False, args=(arg,)))
         self.env["DOCKER_HOST"] = "tcp://example.invalid:9999"
         self.assertNotIn("exec -T", self.invoke("dialog-review", False))
 

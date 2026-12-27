@@ -1,6 +1,7 @@
 """Identity, permissions and revocation for all microphone transports."""
 
 import asyncio
+from contextvars import ContextVar
 import json
 import re
 import secrets
@@ -23,6 +24,8 @@ from .sound import Sound
 from .quality import Quality
 from .optimizer import Optimizer
 from .transcript import REPEAT
+
+ASR_DETAIL = ContextVar("asr_detail",default=False)
 from .stations import STATION, Stations
 
 UNAVAILABLE = (ValueError, TypeError, KeyError, IndexError, OSError, aiohttp.ClientError, *storage.ERRORS)
@@ -361,6 +364,8 @@ class Speakers:
             headers["X-B1-Verified-Channel"]="1"
         if comparison:
             headers[adaptive.HEADER]=comparison
+        if ASR_DETAIL.get() and op in ("stt","stt-whisper","stt-nano","stt-2b"):
+            headers["X-B1-ASR-Detail"]="turn"
         async with self.front.http.post(
             VOICE + "/" + op, data=body,headers=headers,
             timeout=30, allow_redirects=False
@@ -853,6 +858,7 @@ class Speakers:
         learning=getattr(self.front.desk,"dialog_learning",None)
         trace=learning.begin(sid,voice=True) if learning and ctx.source=="browser" else None
         verified=False
+        match={}
         response=""
         acoustic=ui.pop("_acoustic","") if ui is not None else ""
 
@@ -962,7 +968,8 @@ class Speakers:
             if ctx.short:
                 person = self.vault.follow_match(ctx.project, proof, entry.speaker)
             else:
-                person = self.vault.identify(ctx.project, proof)
+                person = self.vault.identify(ctx.project, proof,
+                    **({"observation":match} if trace and trace.detail else {}))
             if person:
                 ctx.sample = unit(proof["vector"])
             if person and not person.level:
@@ -1024,8 +1031,14 @@ class Speakers:
                 ctx.check()
                 if sound_epoch!=self.sound.epoch or self.sound.muted() or not personal_input():
                     raise ValueError()
-            result=await self.optimizer.hear(tuning_key,person,clip,still_valid,
-                eligible=not ctx.overlap and personal_input(),full=not ctx.short,browser=acoustic)
+            detailed=bool(trace and trace.detail and person and not ctx.short and not ctx.overlap
+                          and "context" in ctx.rights and not privacy.shared_room(ctx))
+            token=ASR_DETAIL.set(detailed)
+            try:
+                result=await self.optimizer.hear(tuning_key,person,clip,still_valid,
+                    eligible=not ctx.overlap and personal_input(),full=not ctx.short,browser=acoustic)
+            finally:
+                ASR_DETAIL.reset(token)
             recovered = False
             if (person and not ctx.short and not ctx.overlap and not ctx.booking and not ctx.target and not follow
                     and not result["text"].strip() and not result.get("uncertain") and not result.get("conflict")):
@@ -1047,6 +1060,8 @@ class Speakers:
             if sound_epoch != self.sound.epoch or self.sound.muted():
                 return ""
             if result.get("conflict"):
+                if detailed:
+                    trace.rejection("conflict")
                 return REPEAT if person else ""
             text = result["text"].strip()
             if person and not ctx.short and ctx.source == "browser" and not ctx.overlap:
@@ -1054,6 +1069,8 @@ class Speakers:
                 # Deduplication, grammar and permissions still see the exact request.
                 text = LEAD_IN.sub("", text, count=1).strip()
             if not text:
+                if detailed:
+                    trace.rejection("empty")
                 if ctx.short and person:
                     raise commands.UnclearFollowUp()
                 return declined("Keine verständliche Sprache erkannt. Bitte die Frage wiederholen.")
@@ -1081,6 +1098,7 @@ class Speakers:
                 trace.question(text)
                 if trace.coaching:
                     ctx.dialog_trace = trace
+                    trace.observe("hearing",ctx,result,raw,match)
                     trace.data["recognition"] = dict(uncertain=bool(result.get("uncertain")), recovered=recovered)
             uncertain=commands.parse(text,ctx.previous) if result.get("uncertain") and not ctx.short and not routing.plan(text) else None
             if result.get("uncertain") and (profiles.normal(text).startswith("bestätige ziel") or
@@ -1217,6 +1235,13 @@ class Speakers:
             self.quality.tool(ctx.project,ctx.intent,final)
             if trace and verified and self.serial==serial:
                 trace.voice(ctx,final,follow,response)
+                if ui is not None and trace.detail and trace.detail.id in trace.session.get("dialogAudio",{}):
+                    ui["diagnosticTurn"]=trace.detail.id
+            elif trace and trace.detail and self.serial==serial and not verified:
+                if final=="identity":
+                    trace.rejection(match.get("reason","level"))
+                elif final in ("short","replay"):
+                    trace.rejection(final)
             if (self.serial==serial and getattr(ctx,"read_options",()) and final=="answered"):
                 self.front.desk.assistance.feedback(ctx,True)
             if final=="answered" and ctx.intent and ctx.intent.name=="info":

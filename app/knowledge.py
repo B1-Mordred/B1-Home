@@ -49,7 +49,7 @@ def reset(session):
     lookup = session.pop("autoLookup", None)
     if lookup:
         lookup[1].cancel()
-    for k in ("dialogPrevious","dialogJobs","targetChoice","toolRef","last","lastJob","activeSource","permit","rememberPending","deskPending","autoDocs","autoResearch","eyeSession","demo55","practice60","partnerSession","nodeProbe","worldDraft","worldScan","worldDemo","worldKit","worldInstruction"):
+    for k in ("dialogPrevious","dialogJobs","dialogAudio","dialogShadow","targetChoice","toolRef","last","lastJob","activeSource","permit","rememberPending","deskPending","autoDocs","autoResearch","eyeSession","demo55","practice60","partnerSession","nodeProbe","worldDraft","worldScan","worldDemo","worldKit","worldInstruction"):
         session.pop(k,None)
     session.update(history=[],summary=[],agent_id=secrets.token_hex(16))
 

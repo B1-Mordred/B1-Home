@@ -275,6 +275,8 @@ async def conversation(front, text, history=(), style="", *, ctx=None, question=
             messages=[payload["messages"][0], {"role":"user","content":question}])
         started = time.monotonic()
         try:
+            if trace:
+                trace.observe("request",large)
             async with front.http.post(ROUTER+"/chat/completions", headers={**front.desk.plan.headers,**engine_headers},
                                        json=large, timeout=18, allow_redirects=False) as res:
                 if trace:
@@ -296,6 +298,8 @@ async def conversation(front, text, history=(), style="", *, ctx=None, question=
             ctx.route = "fallback"
     if data is None:
         started = time.monotonic()
+        if trace:
+            trace.observe("request",payload)
         async with front.http.post(ROUTER + "/chat/completions", headers={**front.router_headers,**engine_headers},
                                    json=payload, timeout=45, allow_redirects=False) as res:
             if trace:
@@ -320,6 +324,9 @@ async def conversation(front, text, history=(), style="", *, ctx=None, question=
     if not isinstance(content, str) or re.search(r"(?i)<\s*/?\s*(?:tool_call|tool_response|function)\b", content):
         raise dialogue.NoFinalAnswer()
     clean = dialogue.spoken(content, complete=True)
+    if trace:
+        trace.observe("usage",data)
+        trace.observe("visible",dialogue.Visible.complete(content))
     if pixels.SECRET.search(clean):
         raise ValueError()
     if choice.get("finish_reason") == "length":
@@ -398,11 +405,17 @@ async def research_answer(hub, ctx, intent, auto):
     if intent.arg:
         public_lookup.term(intent.arg,ctx.project)
     started = time.monotonic()
+    trace=getattr(ctx,"dialog_trace",None)
+    if trace:
+        trace.observe("search","automatic" if auto else "explicit",intent.arg)
     reply, ctx.report = await websearch.answer(
         hub.front, intent.arg, check, ctx.report, intent.value, synthesis=synthesis,
         refine=not getattr(ctx,"classified_report",False) and public_lookup.voice_auto(ctx) and hub.dialog.allowed(ctx),
         full=not short and not ctx.overlap, automatic=auto)
     check()
+    if trace:
+        trace.observe("search",("automatic" if auto else "explicit") if ctx.report else "no_evidence",
+                      intent.arg,ctx.report)
     if intent.arg and hub.front.research_enabled:
         hub.quality.timing(ctx.project, "search", started, failed=not ctx.report)
         hub.quality.web(ctx.project, bool(ctx.report))
@@ -644,6 +657,8 @@ async def execute(hub,ctx,intent,auto=False,text="",shared=False):
     short=getattr(ctx,"short",False)
     stream=ctx.stream
     ctx.intent = intent
+    if trace:=getattr(ctx,"dialog_trace",None):
+        trace.observe("intent",ctx,intent,auto)
     if intent.name in {"inventory", "booking"} and not short and not ctx.overlap:
         if intent.name not in ctx.rights or capabilities.level(ctx, "inventory", "memory") < intent.level:
             raise SourceUnavailable("Für diese Inventarfunktion fehlen die persönliche Freigabe oder die erforderliche Stufe.")

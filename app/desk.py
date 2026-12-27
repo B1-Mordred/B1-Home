@@ -283,6 +283,11 @@ class Desk:
                     await self.front.governor.benchmark(self.plan,engine,idle=self.trial_idle)
                 except ERRORS:
                     break
+            try:
+                from . import dialog_shadow
+                await dialog_shadow.tick(self)
+            except ERRORS:
+                pass
 
     async def observe(self):
         while True:

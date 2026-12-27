@@ -6,12 +6,12 @@ import time
 from time import monotonic
 
 from . import authority, memory, public_lookup, storage
-from . import dialog_coach as coach, dialog_runtime
+from . import dialog_coach as coach, dialog_runtime, dialog_detail
 from .dialog_insights import ROUTES, stats
 
 DAY = 86400
 DURATIONS = (1800, 7200, 28800, DAY, 7*DAY, 0)
-TABLES = ("dialog_runs", "dialog_events", "dialog_examples", "dialog_pairs")
+TABLES = ("dialog_runs", "dialog_events", "dialog_examples", "dialog_pairs", "dialog_options", "dialog_traces", "dialog_changes", "dialog_rejections")
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS dialog_runs(project TEXT PRIMARY KEY, run TEXT, epoch INTEGER,
     started INTEGER, duration INTEGER, active INTEGER, reminded INTEGER, auto_text INTEGER,
@@ -25,7 +25,7 @@ CREATE TABLE IF NOT EXISTS dialog_examples(id INTEGER PRIMARY KEY AUTOINCREMENT,
 CREATE TABLE IF NOT EXISTS dialog_pairs(project TEXT, event INTEGER PRIMARY KEY
     REFERENCES dialog_events(id) ON DELETE CASCADE, question TEXT, answer TEXT, expected TEXT DEFAULT '');
 CREATE INDEX IF NOT EXISTS dialog_pair_scope ON dialog_pairs(project,event);
-"""
+""" + dialog_detail.SCHEMA
 TOOLS = {"calendar","tasks","files","web","location","inventory","booking","nodes","world",
          "vacuum","wled","scene","nav","mission","why","timer","card","ptz","light","partner",
          "vent","departure","forecast","laundry","umbrella","research","desk","plan","dialog","info"}
@@ -82,8 +82,10 @@ class DialogLearning:
         now=int(time.time())
         with self.db:
             self.db.execute("DELETE FROM dialog_events WHERE stamp<=?",(now-30*DAY,))
-            for table in ("dialog_examples", "dialog_pairs"):
+            for table in ("dialog_examples", "dialog_pairs", "dialog_changes"):
                 self.db.execute(f"DELETE FROM {table} WHERE event NOT IN (SELECT id FROM dialog_events)")
+            self.db.execute("DELETE FROM dialog_rejections WHERE day<=?", (now//DAY-30,))
+            self.db.execute("DELETE FROM dialog_traces WHERE event NOT IN (SELECT event FROM dialog_pairs)")
             self.db.execute("""UPDATE dialog_runs SET active=0
                 WHERE active=1 AND (started>? OR (duration>0 AND started+duration<=?))""",(now,now))
 
@@ -99,6 +101,8 @@ class DialogLearning:
                 s.pop("dialogConsent",None)
                 s.pop("dialogJobs",None)
                 s.pop("dialogPrevious",None)
+                s.pop("dialogAudio",None)
+                s.pop("dialogShadow",None)
 
     def current(self,p):
         row=self.db.execute("SELECT * FROM dialog_runs WHERE project=?",(p,)).fetchone()
@@ -129,6 +133,11 @@ class DialogLearning:
                     duration=row.get("duration"),started=row.get("started"),autoText=bool(row.get("auto_text")),
                     review=bool(row.get("review")),coaching=bool(row.get("coaching")),voice=bool(s.get("voiceMemory")),reminder=bool(active and not row["duration"]
                     and time.time()-row["reminded"]>=DAY))
+        result["detail"],result["shadow"] = dialog_detail.options(self.db, row)
+        if active and joined and result["shadow"]:
+            from .dialog_shadow import blocked
+            result["shadowBlock"]=blocked(self.d,p)
+            result["shadowQueue"]=len(s.get("dialogShadow",{}))
         if details:
             result["count"]=0
             if joined:
@@ -155,6 +164,8 @@ class DialogLearning:
                 or not self.d.front.session_valid(s)):
             raise ValueError()
         verb=a["verb"]
+        if verb=="playback":
+            return self.playback(p,s,a)
         self.prune()
         st=self.state(p,s)
         if verb=="status":
@@ -167,6 +178,10 @@ class DialogLearning:
             if verb=="stop":
                 self.db.execute("UPDATE dialog_runs SET active=0 WHERE project=?",(p,))
                 self.deadlines.pop(p,None)
+                for other in self.d.front.sessions.values():
+                    if other.get("dialogConsent")==st["run"]:
+                        other.pop("dialogAudio",None)
+                        other.pop("dialogShadow",None)
             elif verb=="erase":
                 self.revoke(p)
                 wipe(self.db,p)
@@ -177,7 +192,10 @@ class DialogLearning:
                 auto=a.get("autoText",False)
                 review=a.get("review",False)
                 coaching=a.get("coaching",False)
-                if (st["active"] or type(duration) is not int or duration not in DURATIONS
+                detail=a.get("detail",False)
+                shadow=a.get("shadow",False)
+                if (type(detail) is not bool or type(shadow) is not bool or detail and not coaching
+                        or shadow and not detail or st["active"] or type(duration) is not int or duration not in DURATIONS
                         or type(auto) is not bool or type(review) is not bool
                         or type(coaching) is not bool or coaching and not review):
                     raise ValueError()
@@ -193,6 +211,9 @@ class DialogLearning:
                     VALUES(?,?,?,?,?,1,?,?,?,?,?,?)""",
                     (p,run,epoch,now,duration,now,int(auto),int(review),last,int(coaching),prior))
                 self.deadlines.pop(p,None)
+                self.db.execute("INSERT OR REPLACE INTO dialog_options VALUES(?,?,?,?)",
+                                (p,run,int(detail),int(shadow)))
+                self.db.execute("DELETE FROM dialog_rejections WHERE project=?", (p,))
                 s["dialogConsent"]=run
             elif verb=="join":
                 s["dialogConsent"]=st["run"]
@@ -212,6 +233,8 @@ class DialogLearning:
                 item = json.loads(record[0])
                 if verb == "forgetPair":
                     self.db.execute("DELETE FROM dialog_pairs WHERE project=? AND event=?", (p,i))
+                    for other in self.d.front.sessions.values():
+                        other.get("dialogShadow",{}).pop(i,None)
                     item.pop("issue", None)
                 else:
                     issue = a["issue"]
@@ -239,6 +262,37 @@ class DialogLearning:
             else:
                 raise ValueError()
         return self.state(p,s,True)
+
+    def playback(self,p,s,a):
+        # The browser can report only bounded measurements for its own recent output.
+        key, index, result = a["trace"], a["index"], a["result"]
+        times = [a["synthesisMs"],a["playMs"]]
+        st=self.state(p,s)
+        ref=s.get("dialogAudio",{}).get(key)
+        if (not st["active"] or not st["joined"] or not st["detail"] or not ref
+                or ref[0]!=st["run"] or monotonic()-ref[2]>600 or not 0<=index<32 or type(index)!=int
+                or ref[3] and not s.get("voiceMemory")
+                or result not in ("played","cancelled","tts_error","playback_error")
+                or any(type(t)!=int or not 0<=t<=600000 for t in times)):
+            raise ValueError()
+        row=self.db.execute("SELECT data FROM dialog_traces WHERE project=? AND event=?", (p,ref[1])).fetchone()
+        if not row:
+            raise ValueError()
+        data=json.loads(row[0])
+        audio=data.setdefault("audio",[])
+        if data["trace"]!=key or any(r["index"]==index for r in audio):
+            raise ValueError()
+        info=dict(index=index, result=result, synthesisMs=times[0], playMs=times[1])
+        if "start" in a or "length" in a:
+            start,length=a["start"],a["length"]
+            if not all(type(v) is int and 0<=v<=16000 for v in (start,length)):
+                raise ValueError()
+            info.update(start=start,length=length)
+        audio.append(info)
+        with self.db:
+            self.db.execute("UPDATE dialog_traces SET data=? WHERE project=? AND event=?",
+                            (json.dumps(data,ensure_ascii=False),p,ref[1]))
+        return {"ok":True}
 
     def example(self,p,event,text,origin):
         self.db.execute("INSERT INTO dialog_examples(project,event,text,origin) VALUES(?,?,?,?)",
@@ -290,6 +344,9 @@ class Turn:
         self.started=monotonic()
         self.auto=state["autoText"]
         self.coaching=state["coaching"] and state["review"]
+        self.detail=None
+        self.shadow=state.get("shadow",False)
+        self.voice_grant=None
         self.prompt=self.reply=""
         self.first=None
         self.example=""
@@ -307,6 +364,17 @@ class Turn:
         if gpu.get("mode") in ("idle","ready","loading","stopped","draining","waiting"):
             self.data["load"]["gpu"]=gpu["mode"]
 
+        if self.coaching and state.get("detail"):
+            self.detail=dialog_detail.Detail(self,g)
+            self.data["revision"]=dialog_runtime.revision()
+
+    def observe(self, method, *args):
+        if self.detail:
+            try:
+                return getattr(self.detail,method)(*args)
+            except (*ERRORS,IndexError,ArithmeticError,RecursionError):
+                self.detail.record["incomplete"]=True
+
     def elapsed(self):
         return max(0,round((monotonic()-self.started)*1000))
 
@@ -322,6 +390,8 @@ class Turn:
         route=data.get("route")
         if isinstance(route,str) and route in ROUTES:
             self.data["route"]=route
+        if "sources" in data:
+            self.observe("sources",data["sources"])
         if data.get("error"):
             self.data["outcome"]="partial"
         if data.get("text"):
@@ -334,6 +404,7 @@ class Turn:
     def question(self,prompt):
         if self.coaching:
             self.prompt=prompt
+        self.observe("question",prompt)
         self.data["correction"]=bool(CORRECTION.match(prompt))
         self.data["length"]="short" if len(prompt)<80 else "medium" if len(prompt)<360 else "long"
         previous=self.session.get("dialogPrevious")
@@ -343,11 +414,32 @@ class Turn:
             if self.coaching:
                 self.data["preceding"]=previous[2]
 
+    def rejection(self, reason):
+        # No identity, score, timestamp within the day or speech from a failed proof.
+        if self.detail and reason in ("no_profile","threshold","ambiguous","references","segments",
+                                      "short","conflict","empty","replay","level"):
+            try:
+                front=self.owner.d.front
+                s=self.session
+                if (front.sessions.get(self.sid) is not s or not front.session_valid(s)
+                        or s.get("private") or not s.get("voiceMemory") or s.get("project")!=self.p
+                        or s.get("dialogConsent")!=self.run or not self.owner.state(self.p,s)["active"]):
+                    return
+                with self.owner.db:
+                    self.owner.db.execute("""INSERT INTO dialog_rejections VALUES(?,?,?,?,1)
+                        ON CONFLICT(project,run,day,reason) DO UPDATE SET n=min(n+1,100000)""",
+                        (self.p,self.run,int(time.time())//DAY,reason))
+            except ERRORS:
+                return
+
     def voice(self,ctx,outcome,follow,reply=""):
         try:
             answered=outcome=="answered"
             if self.coaching and answered:
                 self.reply=reply
+                if (self.shadow and ctx.cap>=4 and "deep" in ctx.rights and ctx.intent
+                        and ctx.intent.name=="dialog" and ctx.ident and ctx.source=="browser"):
+                    self.voice_grant=(ctx.ident,ctx.serial)
             route=ctx.route if ctx.route in ROUTES else "local"
             name=getattr(ctx,"dialog_model","")
             if name and name not in ("analysis","fast"):
@@ -365,9 +457,11 @@ class Turn:
 
     def target(self,action,name=""):
         self.data.update(action=action,tool=name if name in TOOLS else "desk")
+        self.observe("tool",action,self.data["tool"])
 
     def attempt(self,response):
         dialog_runtime.attempt(self.data,response)
+        self.observe("attempt",response)
 
     def model(self,selected,engine):
         if self.coaching:
@@ -413,6 +507,11 @@ class Turn:
             item.update(outcome=outcome if outcome in OUTCOMES else "other",status=status,
                         ms=self.elapsed(),first=self.first,markable=self.markable and outcome=="answered"
                         and item["source"]=="text" and item["route"] in ("fast","analysis") and not item["tool"])
+            if self.detail and outcome=="denied":
+                grammar=self.detail.record.get("grammar",{})
+                item["blockedBy"]=("personal" if grammar.get("personal") is False else
+                    "level" if grammar.get("effective") is not None and grammar["effective"]<grammar["required"]
+                    else "route_or_policy")
             pair=coach.capture(self,item)
             with d.db:
                 event=d.db.execute("INSERT INTO dialog_events(project,stamp,data) VALUES(?,?,?)",
@@ -420,6 +519,21 @@ class Turn:
                 if pair:
                     d.db.execute("INSERT INTO dialog_pairs(project,event,question,answer) VALUES(?,?,?,?)",
                                  (self.p,event,*pair))
+                    if self.detail and (raw:=self.observe("finish",item,pair)):
+                        d.db.execute("INSERT INTO dialog_traces VALUES(?,?,?)",(self.p,event,raw))
+                        audio=s.setdefault("dialogAudio",{})
+                        audio[self.detail.id]=(self.run,event,monotonic(),item["source"]=="voice")
+                        if len(audio)>32:
+                            audio.pop(next(iter(audio)))
+                        if (self.shadow and item["outcome"]=="answered" and not item["tool"]
+                                and item["action"]=="dialog" and item.get("served") and pair[1]
+                                and (item["source"]=="text" or self.voice_grant)
+                                and self.detail.record["requests"]
+                                and len(self.prompt)<=coach.MAX_QUESTION and len(self.reply)<=coach.MAX_REPLY):
+                            queue=s.setdefault("dialogShadow",{})
+                            queue[event]=(self.run,monotonic(),self.voice_grant)
+                            if len(queue)>12:
+                                queue.pop(next(iter(queue)))
                     d.db.execute("""DELETE FROM dialog_pairs WHERE project=? AND event NOT IN
                         (SELECT event FROM dialog_pairs WHERE project=? ORDER BY event DESC LIMIT 100)""",
                         (self.p,self.p))

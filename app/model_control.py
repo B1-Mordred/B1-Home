@@ -175,6 +175,8 @@ async def select(desk,p,task,*,cap=4,allow_quality=True,confirmed=False,trace=No
     if trace is not None:
         from .dialog_runtime import analysis_blocks
         trace.data["analysisBlocks"]=analysis_blocks(report,task,allow_quality,reference_quality)
+        if getattr(trace,"detail",None):
+            trace.observe("choice",report,task)
     return choice
 
 

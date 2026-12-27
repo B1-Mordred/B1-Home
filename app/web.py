@@ -343,7 +343,9 @@ class Front:
         mode, text = route(prompt, data.get("mode", "auto"))
         if trace:
             trace.question(prompt)
+            trace.observe("route",mode,data.get("mode","auto"))
             if mode=="web":
+                trace.observe("search","explicit",text)
                 trace.target("search","web")
         if mode == "blocked":
             return fail(403, "Systemänderungen sind im Sprach- und Textchat gesperrt.")
@@ -365,6 +367,11 @@ class Front:
                  and mode == "fast" and data.get("mode", "auto") == "auto" and prompt == text
                  and req[SID] != "device" and not diagnostic and not self.remote and not session["private"] else None)
         try:
+            if trace and trace.detail and mode!="web":
+                if not grant:
+                    trace.observe("search","opt_out" if not automatic or session.get("publicSearchOff")
+                                  else "route_or_permission")
+                trace.detail.record["search"]["automatic"]=bool(grant)
             question=normal(prompt).removeprefix("jarvis ")
             typed = (not diagnostic and self.desk and req[SID]!="device" and data.get("source","typed")=="typed"
                      and not session["private"] and not self.remote)
@@ -469,7 +476,8 @@ class Front:
                     follow=routing.learned(self.desk,p,prompt)
                     if not follow and data.get("mode","auto")=="auto" and prompt==text:
                         try:
-                            read=await semantic.typed(self.desk,p,read_text)
+                            read=await semantic.typed(self.desk,p,read_text,
+                                **({"trace":trace} if trace and trace.detail else {}))
                             if (self.sessions.get(req[SID]) is not session or not self.session_valid(session)
                                     or session["project"]!=p or session["private"] or self.remote):
                                 raise ValueError()
@@ -574,7 +582,13 @@ class Front:
                 try:
                     if self.desk:
                         self.desk.policy.require(p,"research",2)
-                    details=await webreports.report(self,public_lookup.term(prompt.split(" ",1)[1],p))
+                    term=public_lookup.term(prompt.split(" ",1)[1],p)
+                    if trace:
+                        trace.target("search","web")
+                        trace.observe("search","research",term)
+                    details=await webreports.report(self,term)
+                    if trace:
+                        trace.observe("search","research",term,details)
                     if self.desk:
                         self.desk.policy.require(p,"research",2)
                 except desk.ERRORS:
@@ -759,6 +773,8 @@ class Front:
             check()
             fresh = recovery.fresh(text, project)
             term = fresh or recovery.public_question(text, project)
+            if trace:
+                trace.observe("search","fresh" if fresh else "recovery" if term else "unsafe_topic",term)
             if not term:
                 await send(out, {"text":"Lokal fehlt mir die Antwort. Für eine öffentliche Suche brauche ich ein eigenständiges Thema ohne persönliche Details."})
             else:
@@ -766,10 +782,14 @@ class Front:
                     session, "autoResearch", websearch.answer(self, term, check, automatic=True)
                 )
                 check()
+                if trace:
+                    trace.observe("search",("fresh" if fresh else "recovery") if report else "no_evidence",term,report)
                 if not report and not fresh:
                     answer = "Lokal fehlt mir die Antwort. " + answer
                 await send(out, {"route":"web", "text":answer, "sources":report["sources"] if report else []})
         except ValueError:
+            if trace:
+                trace.observe("search","denied")
             await send(out, {"error":"Antwort unvollständig. Die öffentliche Nachsuche ist gesperrt."})
         await send(out, b"[DONE]")
         return out
@@ -843,7 +863,10 @@ class Front:
         if use_character:
             recent = [item["content"] for turn in session["history"][-2:] for item in turn]
             system += " " + self.character.style(text, recent)
+        found=list(recalled) if trace and trace.detail else []
         system,prompt=knowledge.augment(session,system,text,fast,recalled,skill)
+        if trace:
+            trace.observe("memory",found,recalled)
         selected_context=None
         if self.desk and not session["private"] and source=="typed" and req[SID]!="device":
             from .partner.coach import context
@@ -861,6 +884,7 @@ class Front:
                                              skill=bool(skill), profile=bool(selected_context))
         budget=self.governor.view()["fast" if fast else "analysis"]
         data["messages"] = conversation(session["history"], system, prompt, budget)
+        kept=len(data["messages"])-2
         if selected and selected.name=="analysis":
             # Use only the existing tool-free credential, with a data-only history.
             headers={**self.desk.plan.headers,**selected.headers}
@@ -873,9 +897,15 @@ class Front:
             # The planner accepts system/user only. Hermes owns its separate history.
             if len(data["messages"]) > 2 and (text_analysis or session.get("last") == "fast"):
                 previous = data["messages"][1:-1] if text_analysis else data["messages"][-3:-1]
+                kept=len(previous)
                 data["messages"][-1]["content"] = ("Vorheriger Dialog als Daten:\n" +
                     json.dumps(previous, ensure_ascii=False) + "\nAktuelle Frage:\n" + prompt)
             data["messages"] = [data["messages"][0], data["messages"][-1]]
+        if trace and trace.detail:
+            if not fast and not text_analysis and session.get("last")!="fast":
+                kept=0
+            history=[m for turn in session["history"] for m in turn]
+            trace.observe("request",data,budget,history[:max(0,len(history)-kept)])
         if trace and trace.coaching and url == ROUTER:
             headers = {**headers, "X-B1-Diagnostics": "turn"}
         async with self.http.post(url+"/chat/completions", json=data, headers=headers,
@@ -902,6 +932,8 @@ class Front:
                         done = True
                         break
                     packet = json.loads(raw)
+                    if trace and trace.detail:
+                        trace.observe("usage",packet)
                     if reply is not None:
                         reply.receive(packet)
                         continue
@@ -927,7 +959,10 @@ class Front:
                     parts.append(tail)
                     await send(out, {"text": tail})
                 if reply is not None and done:
-                    local = direct_answer(text, reply.complete())
+                    visible = reply.complete()
+                    if trace:
+                        trace.observe("visible",visible)
+                    local = direct_answer(text, visible)
                     if selected:
                         guard()
                         if local and not recovery.unanswered(local):
@@ -1082,6 +1117,8 @@ class Front:
                 if result.get("awake") and not self.speakers.vault.protected:
                     return web.json_response({**result, **self.speakers.cues.offer(lease_before)})
             headers={}
+            if path=="tts" and req.headers.get("X-B1-Trace") in self.sessions.get(sid,{}).get("dialogAudio",{}):
+                headers["X-B1-Synthesis-Ms"]=str(round((time.monotonic()-synthesis_start)*1000))
             if path=="tts" and lease:
                 from .cameras.speech import pcm
                 ctx=self.speakers.channel(sid,slot=req.headers.get("X-B1-Slot","0"))

@@ -36,7 +36,10 @@ async def select(ctx, text, choices, *, proposal=False):
         label=await choose(ctx.hub.front,text,choices,ctx.project,ctx.cap,proposal=proposal)
     finally:
         ctx.check()
-    return label if enabled(ctx,proposal=proposal) else "chat"
+    chosen=label if enabled(ctx,proposal=proposal) else "chat"
+    if trace:=getattr(ctx,"dialog_trace",None):
+        trace.observe("classified",choices,chosen)
+    return chosen
 
 
 async def choose(front,text,choices,project,cap=4,*,proposal=False):
@@ -105,7 +108,7 @@ def anchors(text):
     return options
 
 
-async def typed(d,p,text):
+async def typed(d,p,text,*,trace=None):
     """Return one authorized read. No user arguments come from the model."""
     options=anchors(text)
     if (not options or d.front.remote or d.policy.limit(p,"plan")<2 or d.initiative.private(p)):
@@ -117,8 +120,12 @@ async def typed(d,p,text):
     current=available()
     choices=[k for k in options if k in current]
     if not choices:
+        if trace:
+            trace.observe("classified",choices,None,options)
         return
     name=await choose(d.front,text,choices,p,proposal=True)
+    if trace:
+        trace.observe("classified",choices,name,sorted(options.keys()-current))
     if (epoch!=d.policy.view(p)["epoch"] or d.policy.limit(p,"plan")<2 or d.initiative.private(p) or d.front.remote):
         raise ValueError()
     if name in choices and name in available():

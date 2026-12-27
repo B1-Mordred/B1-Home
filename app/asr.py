@@ -41,15 +41,26 @@ def exchange(name,raw=b"",timeout=9):
 
 
 class Trace:
-    """Only timings, a critical-case bit and agreement leave the voice process."""
-    def __init__(self):
+    """The ordinary optimizer gets timings and agreement only. Extra data requires a verified turn."""
+    def __init__(self, detailed=False):
+        self.details={} if detailed else None
         self.rows={}
 
     def run(self,name,fn,*args):
         start=time.monotonic()
-        result=fn(*args)
+        extra={}
+        result=fn(*args,diagnostics=extra) if self.details is not None and name=="whisper" else fn(*args)
         if result is not None:
             self.rows[name]=(result,min(60000,round(1000*(time.monotonic()-start))))
+            if self.details is not None:
+                self.details[name]=dict(text=result["text"] if name=="whisper" else result,
+                                        ms=self.rows[name][1], **extra)
+        return result
+
+    def attach(self, result):
+        if self.details is not None:
+            engine=result.get("engine") or ("nano" if "nano" in self.rows else "whisper")
+            result["diagnostic"]=dict(engine=engine,decoders=self.details)
         return result
 
     def summary(self,revision):
@@ -145,12 +156,12 @@ class Local:
             result[name]=dict(ok=ok,ms=round(1000*(time.monotonic()-start)))
         return result
 
-    def compare(self,stt,raw,samples,choice,expected):
+    def compare(self,stt,raw,samples,choice,expected,*,detailed=False):
         """Measure the existing verified path once, with no background audio queue."""
         self.status()
         version=self.revision()
         trusted=bool(self.whisper and set(self.available)==set(self.versions))
-        trace=Trace()
+        trace=Trace(detailed)
         if choice and trusted and expected==version:
             result=self.tuned(stt,raw,samples,choice,trace=trace)
         else:
@@ -159,7 +170,7 @@ class Local:
                 result=dict(result,fallback=True)
         if trusted and version==self.revision():
             result["comparison"]=trace.summary(version)
-        return result
+        return trace.attach(result)
 
     def tuned(self,stt,raw,samples,choice,*,trace=None):
         """Verified audio only. Whisper has a veto even when a faster model wins."""

@@ -24,10 +24,12 @@
   const timing=t=>t?.n ? "Median "+t.median+" ms · p95 "+t.p95+" ms · "+t.n+" Antworten" : "noch keine Messung";
   const path=r=>[label(r.source),label(r.route),r.tool].filter(Boolean).join(" · ");
   function options(){
-    $("learnCoaching").disabled=!$("learnReview").checked;
-    if($("learnCoaching").disabled)$("learnCoaching").checked=false;
+    for(const [parent,child] of [["learnReview","learnCoaching"],["learnCoaching","learnDetail"],["learnDetail","learnShadow"]]){
+      $(child).disabled=!$(parent).checked;
+      if($(child).disabled)$(child).checked=false;
+    }
   }
-  $("learnReview").onchange=options;
+  for(const id of ["learnReview","learnCoaching","learnDetail"])$(id).onchange=options;
   options();
   function clear(){
     selected=null;
@@ -50,10 +52,16 @@
     scope={project,run,joined};
     panel.hidden=false;
     const end=s.duration ? "bis "+time(s.started+s.duration) : "bis zum Abschalten";
-    const what=s.coaching?"Dialoge für lokalen Codex":(s.autoText?"mit Textbeispielen":"nur Messwerte")+(s.review?" · Auswertung an":"");
+    const what=s.coaching?"Dialoge für lokalen Codex"+(s.detail?" · Detaildiagnose":"")+(s.shadow?" · Modellvergleich angefordert":""):(s.autoText?"mit Textbeispielen":"nur Messwerte")+(s.review?" · Auswertung an":"");
     const state=!s.allowed?"Gesperrt":!s.active?"Aus":(joined?"Hier aktiv":"Hier pausiert")+" · "+end+" · "+what;
+    const wait=s.shadowBlock==="level"?" · Modellvergleich wartet auf Stufe 4":
+      s.shadowBlock==="automation"?" · Automatik aus":s.shadowQueue!=null?" · Warteschlange "+s.shadowQueue:"";
     $("learnState").textContent=project+" · "+state+(s.active&&!joined?" · Hier mit Code freigeben.":"")+
-      (s.active&&joined&&!s.voice?" · Sprachgedächtnis aus":"");
+      (s.active&&joined&&!s.voice?" · Sprachgedächtnis aus":"")+wait;
+    if(s.active){
+      $("learnDetail").checked=$("learnShadow").checked=false;
+      options();
+    }
     $("learnOptions").hidden=$("learnStart").hidden=!s.allowed||s.active;
     $("learnJoin").hidden=!s.allowed||joined||!run;
     $("learnErase").hidden=!run;
@@ -188,7 +196,8 @@
     }
   }
   panel.ontoggle=()=>{if(panel.open)request("status");else {version++;clear();}};
-  $("learnStart").onclick=()=>request("start",{duration:Number($("learnDuration").value),autoText:$("learnText").checked,review:$("learnReview").checked,coaching:$("learnReview").checked&&$("learnCoaching").checked});
+  $("learnStart").onclick=()=>request("start",{duration:Number($("learnDuration").value),autoText:$("learnText").checked,review:$("learnReview").checked,coaching:$("learnReview").checked&&$("learnCoaching").checked,
+    detail:$("learnDetail").checked,shadow:$("learnShadow").checked});
   $("learnJoin").onclick=()=>request("join");
   $("learnStop").onclick=$("learningStop").onclick=()=>request("stop");
   $("learningAck").onclick=()=>request("ack");
@@ -197,5 +206,10 @@
   $("learnErase").onclick=()=>{
     if(window.confirm("Alle lokalen Lerndaten dieses Projekts löschen und die Erfassung beenden?"))request("erase");
   };
-  window.dialogLearning={reset,close,revision:()=>version,status:(s,v)=>{if(v===version)show(s);}};
+  function playback(trace,index,result,synthesisMs,playMs,start,length){
+    if(!trace||!scope?.joined||!active||index>=32)return;
+    api("desk",{action:"dialogLearning",project:scope.project,verb:"playback",trace,index,result,start,length,
+      synthesisMs:Math.round(synthesisMs),playMs:Math.round(playMs)}).catch(()=>{});
+  }
+  window.dialogLearning={reset,close,playback,revision:()=>version,status:(s,v)=>{if(v===version)show(s);}};
 })();

@@ -54,9 +54,17 @@ fi
 case "$endpoint" in unix://*) ;; *) echo "Lokaler Docker-Socket erforderlich." >&2; exit 1 ;; esac
 docker info >/dev/null || { echo "Docker Engine nicht erreichbar." >&2; exit 1; }
 if test "$action" = dialog-review; then
-  test "$#" -eq 1 || exit 2
+  shift
+  test "$#" -le 3 || exit 2
+  for arg do
+    case "$arg" in
+      --full|--failures|--patterns|--opportunities|--replay|--compare|--health|--since|--help) ;;
+      ""|*[!0-9a-f]*) exit 2 ;;
+      *) test "${#arg}" -le 40 || exit 2 ;;
+    esac
+  done
   # Read the running local web service only. No setup, mounts, keys, build or container start.
-  exec docker compose -p b1-home -f compose.yaml -f stack.yaml exec -T web python -B -m app.dialog_coach
+  exec docker compose -p b1-home -f compose.yaml -f stack.yaml exec -T web python -B -m app.dialog_coach "$@"
 fi
 # Only a build can identify the code in the running image. Never infer it at review time.
 B1_BUILD_REVISION=unknown

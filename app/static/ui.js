@@ -167,17 +167,22 @@ function stop(){
 function interruptOutput(id){
   if(id&&id===outputId){output.pause();finishSound?.();}
 }
-function say(sentence,serial=null,slot="0",sink=$("output").value,ticket="",start=0,measure=null){
+function say(sentence,serial=null,slot="0",sink=$("output").value,ticket="",start=0,measure=null,trace=null,index=0){
   if(!$("speak").checked||!sentence.trim())return;
   const mark=generation;
   playback=playback.then(async()=>{
     if(mark!==generation||!$("speak").checked)return;
     const request=synthesis=new AbortController();
     $("cancel").hidden=false;window.consoleUI.phase();
-    let url;
+    let url,ready=0,audible=0,ended=false,serverMs=null;
+    const began=performance.now();
     try {
-      const r=await api("audio/tts",{text:sentence},request.signal,serial?{"X-B1-Voice":serial,"X-B1-Slot":slot}:{});
+      const headers=serial?{"X-B1-Voice":serial,"X-B1-Slot":slot}:{};
+      if(trace)headers["X-B1-Trace"]=trace;
+      const r=await api("audio/tts",{text:sentence},request.signal,headers);
+      if(r.headers.has("X-B1-Synthesis-Ms"))serverMs=Number(r.headers.get("X-B1-Synthesis-Ms"));
       const audio=await r.blob();
+      ready=performance.now();
       if(mark!==generation||request.signal.aborted)return;
       url=URL.createObjectURL(audio);
       outputId=r.headers.get("X-B1-Playback");
@@ -187,15 +192,22 @@ function say(sentence,serial=null,slot="0",sink=$("output").value,ticket="",star
       synthesis=null;
       await new Promise((resolve,reject)=>{
         finishSound=resolve;
-        output.onended=()=>{if(mark===generation)measure?.("end");resolve();};output.onerror=()=>reject(new Error("Audioausgabe fehlgeschlagen."));
+        output.onended=()=>{ended=true;if(mark===generation)measure?.("end");resolve();};output.onerror=()=>reject(new Error("Audioausgabe fehlgeschlagen."));
         output.ontimeupdate=()=>window.consoleUI.followSpeech(sentence,start);
         output.onplaying=()=>{
+          audible=performance.now();
           if(mark===generation){measure?.("start");if(ticket)window.voiceUI?.playing(ticket);}
           output.onplaying=null;
         };
         output.play().catch(reject);
       });
     } finally {
+      if(trace){
+        const result=mark!==generation||request.signal.aborted?"cancelled":ended?"played":
+          !ready?"tts_error":finishSound&&audible&&!output.error?"cancelled":"playback_error";
+        window.dialogLearning?.playback(trace,index,result,serverMs??((ready||performance.now())-began),
+          audible?performance.now()-audible:0,start,sentence.length);
+      }
       if(synthesis===request)synthesis=null;
       if(url)URL.revokeObjectURL(url);
       if(mark===generation){
@@ -241,7 +253,9 @@ async function submit(text,source="typed"){
     const res=await api("chat",{prompt:text.trim(),mode:$("mode").value,source,skipAutoSearch},req.signal);
     const reader=res.body.pipeThrough(new TextDecoderStream()).getReader();
     let buffer="",speech="",end=false,readOut=true;
-    const sayPart=part=>say(part,null,"0",$("output").value,"",p.textContent.length-speech.length);
+    const trace=res.headers.get("X-B1-Turn");
+    let index=0;
+    const sayPart=part=>say(part,null,"0",$("output").value,"",p.textContent.length-speech.length,null,trace,index++);
     while(true){
       const chunk=await reader.read();if(mark!==generation)return;if(chunk.done)break;
       buffer+=chunk.value;const records=buffer.split("\n\n");buffer=records.pop();

@@ -14,6 +14,7 @@ from aiohttp import web
 from .common import (CHAT, AGENT, app_for, auth, authorized, events, fail, key, send,
                      serve, sse_response)
 
+CONTEXT_LIMIT = web.RequestKey("observed_context", int)
 FALLBACK = web.RequestKey("model_fallback", str)
 FINISHED = web.ResponseKey("finished", bool)
 INTERFACE = {"b1_tools", "b1_tool_max_iterations", "runtime_policy", "reasoning"}
@@ -274,13 +275,19 @@ class Router:
         # Fixed reference only. A stale web reading must never trigger chat's cold-start path.
         mgr=self.manager
         name="fast" if light else "analysis"
+        shadow=request.headers.get("X-B1-Task")=="shadow"
+        exclude=request.headers.get("X-B1-Exclude-Model","")
+        def qualified():
+            return (not shadow or mgr.enabled and mgr.qualified(name,"dialog")
+                    and mgr.qualified(name,"logic") and bool(exclude))
         async def send_case(engine):
             url,token,model,cap=await self.discover(light)
-            if not mgr.permits(engine,mgr.sample(),True) or not model_context.fits(payload,cap):
+            if (not qualified() or shadow and model==exclude or not mgr.permits(engine,mgr.sample(),True)
+                    or not model_context.fits(payload,cap)):
                 return None
             return await self.forward(request,payload,alias,url,token,model,None)
 
-        if (os.getenv("B1_AUTO_BENCH","true")=="true" and mgr.trial_idle()
+        if (os.getenv("B1_AUTO_BENCH","true")=="true" and mgr.trial_idle() and qualified()
                 and mgr.permits(name,mgr.sample(),True)):
             response=await mgr.run_trial(name,send_case)
             if response is not None:
@@ -332,7 +339,7 @@ class Router:
                 payload.pop("tool_choice", None)
         if isinstance(payload.get("tool_choice"), dict) and not tool_ok(payload["tool_choice"]):
             return fail(403, "Werkzeug nicht freigegeben.")
-        if request.headers.get("X-B1-Task")=="benchmark":
+        if request.headers.get("X-B1-Task") in ("benchmark","shadow"):
             if (self.remote or self.adapter or role not in ("web","planner") or payload.get("stream")
                     or payload.get("tools") or payload.get("tool_choice") or "response_format" in payload):
                 return fail(403,"Nur lokale Kurztests ohne Werkzeuge.")
@@ -376,6 +383,7 @@ class Router:
                 return fail(503, "Das Modellfenster reicht für Hermes-Werkzeuge nicht aus.")
             if not self.remote and not model_context.fits(payload, cap):
                 return fail(413, "Kontextbudget überschritten. Bitte Anfrage kürzen.")
+            request[CONTEXT_LIMIT]=cap
             last = payload["messages"][-1]
             if (role == "hermes" and last.get("role") == "tool" and last.get("tool_call_id")
                     and "stage" in str(last.get("content"))):
@@ -419,6 +427,8 @@ class Router:
                 and any(authorized(request, v) for k,v in self.clients.items() if k in ("web","planner"))):
             engine = selected or ("fast" if alias==self.alias else "analysis")
             diagnostic["X-B1-Served"] = engine
+            if cap:=request.get(CONTEXT_LIMIT):
+                diagnostic["X-B1-Context"]=str(cap)
             if re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._+-]{0,127}",model):
                 diagnostic["X-B1-Model"] = model
             if reason:=request.get(FALLBACK):

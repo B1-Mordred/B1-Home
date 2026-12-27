@@ -5,7 +5,7 @@ Der Lernmodus sammelt konkrete Probleme für den lokalen Codex. Du kannst einen 
 ## Auf B1 starten
 
 1. Im gewünschten Projekt **Arbeit → System → Lernmodus für Dialoge** öffnen. Laufzeit wählen. Möglich sind 30 Minuten, 2, 8 oder 24 Stunden, 7 Tage oder bis zum manuellen Abschalten.
-2. Die drei Optionen prüfen. Für den Einzelbetrieb sind sie im Startdialog vorausgewählt. Der Lernmodus selbst ist anfangs aus.
+2. Die Optionen prüfen. Die ersten drei sind für den Einzelbetrieb vorausgewählt. Detaildiagnose und Zweitmodell werden separat eingeschaltet. Der Lernmodus selbst ist anfangs aus.
 3. Den lokalen Anmeldecode eingeben und **Lernmodus starten** wählen. Das Projekt muss lokal sein. Gedächtnis, Skills und die Projektrechte für Gedächtnis, Planung und Übung ab Stufe 2 sind erforderlich.
 4. Normal mit JARVIS arbeiten. Wenn eine Antwort falsch ist, möglichst konkret korrigieren. „Nein, ich meinte den Termin am Freitag“ hilft mehr als „Falsch“. Wo **Hilfreich** oder **Verbessern** angeboten wird, hat diese Bewertung Vorrang vor vermuteten Korrekturen.
 5. **Neu auswerten → Dialoge prüfen und Lernziel ergänzen** öffnen. Den betroffenen Dialog auswählen, die Fehlerart festlegen und bei Bedarf das gewünschte Verhalten beschreiben. Mit **Lernziel speichern** erscheint das Problem schon nach einem Fall in der ausführlichen Diagnose. **Dialogpaar entfernen** löscht die beiden Texte und das Lernziel dieses Paars. Technische Messwerte bleiben erhalten.
@@ -15,6 +15,8 @@ Der Lernmodus sammelt konkrete Probleme für den lokalen Codex. Du kannst einen 
 | Kurze Textbeispiele | Bis zu 100 gefilterte Beispiele für die eigene lokale Übersicht, auch ohne Codex. |
 | Wiederholte Auffälligkeiten | Anonyme Zählwerte für den lokalen Prüflauf ab drei gleichartigen Fällen. Das Abwählen schaltet auch die ausführliche Freigabe aus. |
 | Einzelbetrieb | Bis zu 100 Dialogpaare pro Projekt, einschließlich verifizierter Browsersprache, für die lokale Auswertung. Nur zusammen mit der zweiten Option. Hier sind auch einzelne Fehler und Stichproben möglich. |
+| Detaillierte Diagnose pro Dialog | Im Einzelbetrieb den Ablauf einschließlich gefilterter Modellanfragen, vorheriger Beiträge, Kontext und Sprachmessungen für den lokalen Codex freigeben. |
+| Zweites lokales Modell | Mit Detaildiagnose unauffällige und auffällige Dialogantworten im Leerlauf stichprobenartig prüfen. |
 
 Für reine Messwerte **Kurze Textbeispiele** und **Einzelbetrieb** abwählen. Der neue Zugriff gilt nur für einen so gestarteten Lauf. Ältere Freigaben erhalten beim Update keinen Textzugriff. Bei Anmeldung in einem anderen Browser oder nach einem Neustart für diese Sitzung **Hier freigeben** wählen und den Code eingeben. Die Laufzeit läuft dabei weiter. Im Dauerbetrieb erscheint alle 24 Stunden eine lokale Erinnerung.
 
@@ -28,7 +30,7 @@ Im laufenden B1-System liefert der folgende Befehl eine Momentaufnahme im JSON-F
 
 Der lokale Prüfer kann alternativ im laufenden Webcontainer `python -B -m app.dialog_coach` ausführen oder synchron `app.dialog_coach.local_brief()` aufrufen. Der bisherige Aufruf `app.dialog_insights.local_review()` bleibt kompatibel und gibt weiterhin ausschließlich Zählwerte mit `kind`, `source`, `route` und `n` zurück. Die ausführliche Ausgabe erfordert den neuen Aufruf. Es gibt keinen zusätzlichen Port und keine schreibende Schnittstelle für Codex.
 
-Die Ausgabe folgt dem Schema `b1.dialog.v1`.
+Ohne Optionen folgt die Ausgabe dem Schema `b1.dialog.v1`.
 
 | Feld | Auswertung |
 |---|---|
@@ -44,6 +46,44 @@ Die Ausgabe folgt dem Schema `b1.dialog.v1`.
 | `comparison` | Voriger und aktueller Lernlauf mit Problemzahl und Zahl vergleichbarer Anfragen. Siehe Erfolgskontrolle. |
 
 Bei fehlender Routerauskunft bleibt die Dialogauswertung verfügbar. `router.available=false` sagt nur etwas über den Abruf aus. Eine alternative Route, ein Werkzeug oder eine ältere Routerversion kann ohne bestätigtes Backend enden. `unconfirmed` zählt solche Vorgänge. Bei einer mehrstufigen Antwort kann ein Modell beteiligt gewesen sein, obwohl anschließend eine Webantwort ausgegeben wurde. Backend-Kennungen bezeichnen die vom Dienst gemeldeten Namen oder Aliase. Sie sind keine Prüfsumme der Gewichtsdatei.
+
+## Diagnose für den lokalen Codex
+
+Mit einer Option gilt das Schema `b1.dialog.v2`. Die Optionen laufen auf der Installation, im Beispiel unter `/srv/b1-home`. Im Entwicklungsklon bleibt alles beim bisherigen Verfahren. Ein Projekt erscheint nur bei aktivem Einzelbetrieb. Ohne Detailfreigabe fehlen die zusätzlichen Messungen. Die Abfragen selbst wecken kein Modell auf und lösen keine Suche aus.
+
+| Aufruf nach `/srv/b1-home/b1 dialog-review` | Ergebnis |
+|---|---|
+| `--health` | Laufender Build, Router, Modelle, Laufzeiten, Last, Erkennungs- und Wiedergabefehler ohne Dialogtexte. |
+| `--opportunities` | Priorisierte Prüfaufträge mit Ereignisnummer, möglicher Codefundstelle, Testdatei, Gegenprobe und Kriterien für die Nachmessung. `spotChecks` nennt zusätzlich unauffällige Fälle. |
+| `--patterns` | Alle Muster mit Häufigkeit und Zahl vergleichbarer Anfragen. Ein Dialog kann zu mehreren Mustern beitragen. |
+| `--failures` | Fälle mit Fehler, negativer Bewertung oder Prüfhinweis samt freigegebenen Details. |
+| `--full` | Alle Einträge, beobachtete Entscheidungen, Prüfaufträge und Messwerte. `untrusted.turn` enthält das Dialogpaar, `untrusted.detail` bei Freigabe den Ablauf. |
+| `--since` oder `--since 42` | Seit dem letzten Abruf oder nach Änderung 42. Auch neue Bewertungen, Lernziele, nachträgliche Wiedergabe- und Modellergebnisse zählen. |
+| `--replay` oder `--replay 42` | Alle Fälle oder Ereignis 42. Prüft die gespeicherte Ausgabe, bei passender Texteingabe auch die erste Routenwahl, die Regel für aktuelle Informationen und den Ausgabefilter. Keine Wiederholung von Aktionen, Modellaufrufen oder externen Suchen. |
+| `--compare` oder `--compare SHA1 SHA2` | Zwei beobachtete Softwarestände vergleichen. Optional zwei vollständige Git-Commit-IDs mit je 40 Kleinbuchstaben oder Ziffern in zeitlicher Reihenfolge angeben. Unbekannte oder lokal veränderte Builds zählen unter `excluded`. |
+
+`--since` ist mit einer Ansicht kombinierbar, außer mit einem Versionsvergleich oder einer einzelnen Ereignisnummer. Ohne Ansicht gilt `--full`. Ohne Zahl merkt sich der Webcontainer je Ansicht nur die letzte ausgegebene Änderungsnummer in seinem temporären Dateisystem. Nach Neuerstellung kann es Wiederholungen geben. Für mehrere unabhängige Leser mit `--since 0` beginnen und den zurückgegebenen `cursor` nach erfolgreicher Verarbeitung selbst weiterreichen. Die Ereignisnummer `event` bleibt bei einer Korrektur gleich. Gezählt wird im gesamten freigegebenen Zeitfenster. `changed` eines Musters zählt die davon neu betroffenen Fälle. Ein Widerruf beendet den Abruf, es gibt kein Löschprotokoll für frühere Kopien.
+
+### Ein Beispiel aus der Praxis
+
+Bei „Wie wird das Wetter heute in München?“ kann `candidates` die Hinweise `weather` und `current` enthalten. Das sind Hypothesen der Diagnose. Für die tatsächliche Entscheidung zuerst `initialRoute`, `classifier` oder die Sprachregel `grammar` prüfen. Danach zeigen `permissions`, `catalogue` und `search`, ob die Suche erlaubt, der letzte Diensttest erfolgreich und die Automatik für diesen Dialog wirksam war. Eine verfügbare, übersprungene Suche kann `unused_tool` auslösen. Eine konkrete aktuelle Angabe ohne erfasste Belege kann zusätzlich `unsupported` auslösen. Das beweist weder einen Fehler noch eine erfundene Tatsache. Den Gegenfall mit ausgeschalteter Suche mitprüfen.
+
+| Bereich | Was die Detaildiagnose tatsächlich misst |
+|---|---|
+| Sprache | Bei vollständiger Stimmprüfung Ähnlichkeit zum Profil, Mindestwert und Abstand zur nächsten Stimme, Dauer, leise und laute Signalpegel und Anteil übersteuerter Samples. Die Ähnlichkeit ist keine Wahrscheinlichkeit. `asr` enthält vorhandene Erkennervarianten, Laufzeiten und bei Whisper die kleinste gemessene Wortwahrscheinlichkeit. Die Diagnose fordert keine zusätzlichen Dekodierungen an. Bei abgewiesenen Stimmen nur zusammengefasste Gründe. |
+| Verlauf und Gedächtnis | Vor der Kontextkürzung gefundene Erinnerungen, mitgelieferte und verworfene Einträge, abgeschnittene Nachrichten und bis zu vier kurze Auszüge daraus. Ein mitgelieferter Eintrag belegt keine tatsächliche Nutzung durch das Modell. Bei Verweisen auf geteilte Erinnerungen bleibt der betreffende Promptteil ausgespart. |
+| Modell | `requests` enthält die gefilterten an den Dienst gesendeten Nachrichten und Parameter je Versuch. Pro Anfrage höchstens 12.000 Zeichen, je Nachricht 6.000. `inputBytes` und `budgetBytes` beschreiben die Textmenge und das lokale Baubudget. Das Tokenlimit steht in `contextTokens`. Tokenzahlen, Auslastung und Token pro Sekunde erscheinen nur mit entsprechenden Backenddaten. `tokensPerSecondIncludingWait` enthält auch Wartezeit. |
+| Antwort | `beforeFilter` ist der sichtbare Modelltext vor der weiteren Aufbereitung. `turn.answer` enthält die gelieferte Antwort. Verdeckte Überlegungen und verworfene interne Entwürfe werden nicht protokolliert. Bei Werkzeugen sagt `answered` nur, dass eine Antwort vorliegt. Eine ausstehende Bestätigung oder eine erkennbare Fehlermeldung wird gesondert markiert. |
+| Browser | Pro Dialog bis zu 32 Abschnitte mit Sprachtext aus der freigegebenen Antwort, Synthesedauer, Wiedergabezeit und Fehlerart. Ohne Serverzeit misst der Browser die Dauer bis zum Erhalt der Audiodaten. Die Meldungen sind Diagnosewerte des Clients. Fehlende Meldungen belegen keine erfolgreiche Wiedergabe. |
+| System | `observed.load` enthält CPU- und GPU-Auslastung in Prozent sowie freien RAM und Videospeicher in MiB, soweit verfügbar. `system` erfasst aktive Sitzungen, Sprachaufträge, Pläne, wartende Aufgaben und Kernelzähler für laufbereite und blockierte Prozesse. Keine fremden Befehlszeilen oder Prozessinhalte. |
+
+Die Prüfhinweise betreffen auch widersprüchliche Ja/Nein-Antworten, Kontextverlust, unnötige Rückfragen, übersehene Erinnerungen, Fähigkeitsverneinungen, unbelegte Erfolgsmeldungen, Modellrückfälle und Stilabweichungen. Sie dienen der Fehlersuche und verändern weder Gedächtnis noch Berechtigungen oder Benutzerbewertungen.
+
+### Zweites Modell im Leerlauf
+
+Die optionale Schattenbewertung benötigt die lokale Automatik, Modellverwaltung, automatische Tests und Stufe 4 für Modellwahl und Planung. Für Browsersprache braucht sie zusätzlich eine weiterhin gültige Stimmfreigabe mit Gesprächsrecht, lokaler Analyse und Sprachstufe 4. In der laufenden Sitzung werden höchstens zwölf geeignete Ereignisnummern für bis zu eine Stunde vorgemerkt. Ein Neustart verwirft die Warteschlange.
+
+Der bestehende Prüfzyklus bearbeitet im Leerlauf höchstens einen Dialog pro Runde, auch ohne Beschwerde. Ein anderes bereites, qualifiziertes lokales Referenzmodell beantwortet die Frage ohne Verlauf, Gedächtnis und Werkzeuge. Anschließend vergleicht dasselbe zweite Modell beide Antworten. Es kann die eigene Antwort bevorzugen oder ohne Kontext falsch liegen. `shadow.preferred` und `flags` sind deshalb Vorschläge. Eine abweichende Backend-Kennung beweist keine unterschiedlichen Modellgewichte. Bei fehlender Eignung oder fehlgeschlagener Auswertung bleibt die Bewertung offen. Die laufende Unterhaltung hat Vorrang. Widerruf, Notstopp und Aktivität brechen den Vergleich ab. Es gibt keine Übernahme als Antwort, kein Modelltraining, keinen Modellwechsel und keine Geräteaktion.
 
 ## Vorgehen für den bestehenden lokalen Codex
 
@@ -74,17 +114,28 @@ JSON
 
 Je Prüfreihe eine Fehlerursache mit 3 bis 100 unterschiedlichen Eingaben und allen drei Rollen prüfen. Zulässig sind exakte Erwartungen an `route`, `tool`, `action`, `outcome` und `executed`, normalisierter Textvergleich mit `text`, Wortfolgen mit `contains` und `avoids` sowie eine Dauergrenze mit `maxMs`. Auch bei Textvergleichen muss Codex die inhaltliche Richtigkeit beurteilen. Rückgabewert 0 bedeutet, dass der Fehler vorher auftrat, der Gegenfall vorher bestand und nachher alle Vorgaben erfüllt sind. 1 bedeutet Prüfziel verfehlt, 2 unvollständige oder ungültige Daten. Die Ausgabe enthält Prüfmerkmale und nullbasierte Indizes neuer Fehler. Sie liefert keine Freigabe.
 
+### Route und Textfilter im bestehenden Klon nachmessen
+
+Für diese beiden Funktionen kann Codex die Messungen selbst ausführen. Die Eingabe besteht ausschließlich aus erfundenen Testdaten mit `role`, `input`, einem sichtbaren Antwortentwurf `draft` und `expect`. Zusätzliche Felder werden abgewiesen. Die erste Messung im bisherigen Stand aufbewahren und nach der Korrektur unverändert erneut prüfen.
+
+```sh
+python3 -B -m app.dialog_trials --baseline < synthetische-faelle.json > vorher.json
+python3 -B -m app.dialog_trials --verify < vorher.json
+```
+
+Der zweite Aufruf misst die aktuelle automatische Route und den bereinigten Antworttext neu. Er vergleicht die Ergebnisse mit denselben Vorgaben und den früheren Messungen. Bei unverändert korrekten Fällen fehlt die Reproduktion und die Prüfung meldet keinen behobenen Fehler. Für andere Funktionen die jeweiligen Tests und den allgemeinen Vergleich oben verwenden.
+
 ## Erfolgskontrolle und Messgrenzen
 
 - Die Oberfläche zeigt alle noch gespeicherten Vorgänge im Projekt. Die lokale Entwicklung erhält Dialogpaare nur aus dem aktuellen ausführlich freigegebenen Lauf. Die Statistik für den Vergleich verwendet ausschließlich aggregierte Werte des unmittelbar vorigen ausführlichen Laufs bei gleichen Projektrechten.
 - Der Vergleich trennt Eingabeart, Route, Werkzeugklasse und Aufgabentyp. Ab drei Fällen eines Problems in mindestens einem Lauf und fünf passenden Anfragen pro Lauf zeigt er die Richtung der Änderung je Anfrage. `pending` bedeutet zu wenige Beobachtungen. Ohne passende Folgeanfragen gilt der Fehler nicht als behoben. Auch ein Rückgang belegt allein keine Ursache. Bei geänderten Aufgaben, Rechten oder Modellen zusätzlich die synthetischen Testfälle prüfen.
 - JARVIS zählt getippte Anfragen und freigegebene, frisch stimmgeprüfte Browseranfragen. Für Sprache sind Sprachgedächtnis, das persönliche Gesprächsrecht und Sprachstufe 2 erforderlich. Ungültige Identitäten, kurze Anschlussproben, Überlagerungen, erkannte gemeinsame Räume und private Antworten werden ausgelassen. Es gibt keine Tonaufnahmen. Der erkannte Wortlaut kann von der gesprochenen Frage abweichen.
 - **Antwort** bedeutet, dass der Server eine Antwort geliefert hat. Ob sie hörbar, richtig oder eine Handlung erfolgreich war, ist damit offen. Ein Vorgang kann zugleich langsam und negativ bewertet sein. Wiederholungen, mögliche Ablehnungen und verfehlte Formatwünsche sind Prüfhinweise und ändern keine Bewertung.
-- p95 ist der aufgerundete 95-Prozent-Rang. Zeiten über vier Sekunden fallen auf. Die Gesamtdauer endet am Server. Wiedergabe und die Zeit vor Eingang der Anfrage fehlen.
+- p95 ist der aufgerundete 95-Prozent-Rang. Zeiten über vier Sekunden fallen auf. Die Gesamtdauer endet am Server. Die Wiedergabe wird bei aktiver Detaildiagnose separat gemessen. Die Zeit vor Eingang der Anfrage fehlt.
 - Eine mögliche Korrektur wird nur mit der vorigen Antwort derselben Sitzung, desselben Laufs und derselben Eingabeart innerhalb von drei Minuten verknüpft. Sie löst keine automatische Abwertung aus.
 
 ## Aufbewahrung und Stopp
 
-Im lokalen verschlüsselten Produktivgedächtnis bleiben je Projekt maximal 500 Vorgänge, 100 Kurzbeispiele und 100 Dialogpaare. JARVIS bereinigt nach 30 Tagen beim Start, beim Öffnen der Auswertung und im Betrieb stündlich. Kurzbeispiele bestehen aus gefilterten Ausschnitten werkzeugfreier Textdialoge mit höchstens 200 Zeichen pro Textteil. Im Einzelbetrieb kommen bis zu 1.200 Zeichen Frage, 2.400 Zeichen ausgegebene Antwort und 600 Zeichen Lernziel hinzu. Die Ausgabe eines Werkzeugs kann in einer Antwort enthalten sein. Rohaufnahmen, interne Modellüberlegungen, Systemprompts und rohe Werkzeugparameter gehören nicht zur Diagnose.
+Im lokalen verschlüsselten Produktivgedächtnis bleiben je Projekt maximal 500 Vorgänge, 100 Kurzbeispiele und 100 Dialogpaare. JARVIS bereinigt nach 30 Tagen beim Start, beim Öffnen der Auswertung und im Betrieb stündlich. Kurzbeispiele bestehen aus gefilterten Ausschnitten werkzeugfreier Textdialoge mit höchstens 200 Zeichen pro Textteil. Im Einzelbetrieb kommen bis zu 1.200 Zeichen Frage, 2.400 Zeichen ausgegebene Antwort und 600 Zeichen Lernziel hinzu. Die Ausgabe eines Werkzeugs kann in einer Antwort enthalten sein. Die zusätzlichen Detaildaten einschließlich gefilterter Systemnachrichten sind an das jeweilige Dialogpaar gebunden. Das Löschen des Paars entfernt dessen Diagnose. Dieselben Inhalte können auch in späterem Gesprächskontext vorkommen. Für eine vollständige Bereinigung aller Dialogdiagnosen im Projekt die Lerndaten löschen. Rohaufnahmen, Stimmvektoren, interne Modellüberlegungen und rohe Werkzeugparameter gehören nicht zur Diagnose.
 
 Bekannte Zugangsdatenmuster werden vor dem Kürzen geprüft. Filter können frei formulierte Geheimnisse oder persönliche Angaben übersehen. Für sensible Themen vorher stoppen oder privat sprechen. **Jetzt stoppen** beendet Erfassung und erneuten Abruf einschließlich noch laufender Antworten. Projektwechsel, Privatmodus, Rechteentzug und Notstopp beenden die Erfassung ebenfalls. Bereits abgerufene Kopien lassen sich nicht zurückholen. Ein vollständig zwischen zwei Prüfungen liegender Lauf bleibt nur in der Oberfläche auswertbar. **Alle Lerndaten löschen** erfordert den Anmeldecode und löscht auch Dialogpaare. Das Löschen des gesamten Projektgedächtnisses umfasst die Diagnose. Ältere Sicherungen und das normale Projektgedächtnis bleiben beim separaten Löschen der Diagnose erhalten.

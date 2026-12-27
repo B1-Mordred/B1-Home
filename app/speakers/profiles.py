@@ -297,8 +297,8 @@ class Vault:
             inputs.forget_browser(self.db)
         self.protected = False
 
-    def identify(self, p, data):
-        return self._match(p, *measurement(data))
+    def identify(self, p, data, *, observation=None):
+        return self._match(p, *measurement(data), observation=observation)
 
     def follow_match(self, p, data, expected):
         if (data["model"] != FOLLOW_MODEL or type(data["frames"]) is not int
@@ -317,7 +317,11 @@ class Vault:
         person = self._match(p, unit(data["vector"]), ())
         return bool(person and person.level >= 1 and self.fresh(person.ident, raw))
 
-    def _match(self, p, vector, segments):
+    def _match(self, p, vector, segments, *, observation=None):
+        def reject(reason):
+            if observation is not None:
+                observation["reason"]=reason
+            return None
         # Compare *all* enrolled people before considering any permissions.
         ranking = []
         for person in self.profiles(p):
@@ -325,17 +329,20 @@ class Vault:
             ranking.append((float(center @ vector), person, center))
         ranking.sort(key=lambda hit: hit[0], reverse=True)
         if not ranking or ranking[0][0] < MATCH:
-            return None
+            return reject("threshold" if ranking else "no_profile")
         score, person, center = ranking[0]
         if len(ranking) > 1 and score - ranking[1][0] < MARGIN:
-            return None
+            return reject("ambiguous")
         if sum(person.reference @ vector >= 0.40) < 2:
-            return None
+            return reject("references")
         if any(
             center @ v < 0.37 or any((other @ v) + 0.04 > center @ v for _, _, other in ranking[1:])
             for v in segments
         ):
-            return None
+            return reject("segments")
+        if observation is not None:
+            observation.update(similarity=round(score,4), threshold=MATCH, minimumMargin=MARGIN,
+                margin=round(score-ranking[1][0],4) if len(ranking)>1 else None)
         return person
 
     def fresh(self, ident, raw):

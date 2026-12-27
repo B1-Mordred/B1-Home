@@ -76,12 +76,53 @@ def unique(pairs):
     return dict(pairs)
 
 
+def present(question, draft):
+    from . import dialogue
+    return dialogue.direct_answer(question,dialogue.Visible.complete(draft))
+
+
+def measure(batch, baseline):
+    """Run only deterministic local text functions on invented fixtures, never a service."""
+    from . import dialogue
+    if not isinstance(batch,list) or not 3<=len(batch)<=100:
+        raise ValueError()
+    roles, examples, records = set(), set(), []
+    for row in batch:
+        keys={"role","input","draft","expect"} | (set() if baseline else {"before"})
+        if not isinstance(row,dict) or set(row)!=keys or row["role"] not in ROLES:
+            raise ValueError()
+        key=normalize(row["input"])
+        if key in examples or not isinstance(row["draft"],str) or len(row["draft"])>8192:
+            raise ValueError()
+        roles.add(row["role"])
+        examples.add(key)
+        observed=dict(route=dialogue.route(row["input"])[0],text=present(row["input"],row["draft"]),executed=False)
+        failed(row["expect"],observed)
+        record={k:row[k] for k in ("role","input","expect")}
+        if baseline:
+            records.append(dict(record,draft=row["draft"],before=observed))
+        else:
+            records.append(dict(record,before=row["before"],after=observed))
+    if roles!=set(ROLES):
+        raise ValueError()
+    return records if baseline else compare(records)
+
+
 def main():
     try:
         data = sys.stdin.buffer.read(1_048_577)
         if len(data) > 1_048_576:
             raise ValueError()
-        summary = compare(json.loads(data.decode("utf-8"), object_pairs_hook=unique))
+        batch=json.loads(data.decode("utf-8"), object_pairs_hook=unique)
+        if sys.argv[1:]==["--baseline"]:
+            print(json.dumps(measure(batch,True),separators=(",",":"),allow_nan=False))
+            return 0
+        if sys.argv[1:]==["--verify"]:
+            summary=measure(batch,False)
+        elif not sys.argv[1:]:
+            summary=compare(batch)
+        else:
+            raise ValueError()
     except (ValueError, KeyError, TypeError, RecursionError):
         print("Ungültige Vergleichsdaten. Siehe docs/LERNMODUS.md.", file=sys.stderr)
         return 2

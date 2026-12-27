@@ -236,4 +236,9 @@ def local_brief():
 
 
 if __name__ == "__main__":
-    print(json.dumps(local_brief(), ensure_ascii=True, separators=(",", ":"), allow_nan=False))
+    import sys
+    if sys.argv[1:]:
+        from .dialog_report import main
+        main(sys.argv[1:])
+    else:
+        print(json.dumps(local_brief(), ensure_ascii=True, separators=(",", ":"), allow_nan=False))

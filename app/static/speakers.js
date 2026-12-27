@@ -660,7 +660,7 @@ window.voiceUI=(()=>{
         started=event==="start";
         series.push(Math.round(performance.now()-start));
         if(series.length>32)series.shift();
-      });
+      },result.diagnosticTurn);
       refresh();
     }else if(!pending.size&&!outputId)$("alerts").textContent="Keine bestätigte Sprachanfrage. Bitte erneut fragen.";
   }

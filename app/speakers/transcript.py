@@ -1,4 +1,4 @@
-"""Transient local confidence check. No audio, word times or scores leave the worker."""
+"""Transient local confidence check. No audio or word times leave the worker."""
 
 REPEAT = "Die Wörter waren nicht eindeutig. Bitte die ganze Frage langsam wiederholen."
 
@@ -27,7 +27,7 @@ async def recover(worker, raw, gain=1.):
     return {"text":""}
 
 
-def decode(model, samples):
+def decode(model, samples, *, diagnostics=None):
     segments, _ = model.transcribe(samples, language="de", beam_size=2, vad_filter=True,
                                    condition_on_previous_text=False, word_timestamps=True)
     lines = []
@@ -38,6 +38,10 @@ def decode(model, samples):
             continue
         lines.append(text)
         words = [word for word in segment.words or () if any(ch.isalnum() for ch in word.word)]
+        if diagnostics is not None:
+            for word in words:
+                if 0 <= word.probability <= 1:
+                    diagnostics["confidence"] = min(diagnostics.get("confidence",1),float(word.probability))
         if not words or any(not .55 <= word.probability <= 1 for word in words):
             uncertain = True
     return {"text": " ".join(lines), "uncertain": uncertain}
