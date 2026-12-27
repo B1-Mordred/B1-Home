@@ -10,6 +10,7 @@ from .. import personal
 from . import detect
 
 FEATURES = frozenset(("presence", "locate", "link", "events", "face", "chime"))
+ROOM_ALERT = "Raumhinweis"
 STALE = 5
 RECENT = 900
 LINK = 45
@@ -253,7 +254,7 @@ class Observation:
         s.check("events")
         # No room names, identities, or paths in the persistent project inbox.
         s.hub.desk.schedule.notify(
-            self.grant.scope.project, "Raumhinweis", "Ungewöhnliche Beobachtung. Unter Räume prüfen."
+            self.grant.scope.project, ROOM_ALERT, "Ungewöhnliche Beobachtung. Unter Räume prüfen."
         )
         if (
             "chime" in self.flags

@@ -33,6 +33,7 @@ import aiohttp
 from aiohttp import web
 from . import authority, agenda, forge, knowledge, memory, planner, programs, reports, resources, shelf, workspace, webreports, operations, personal
 from . import dialog_learning
+from .cameras.situations import ROOM_ALERT
 from .common import fail, send, sse_response
 
 ERRORS=(*knowledge.UNAVAILABLE,*storage.ERRORS,IndexError,AttributeError,ArithmeticError,RecursionError)
@@ -147,6 +148,15 @@ class Desk:
 
     def count(self,p):
         return self.db.execute("SELECT COUNT(*) FROM alerts WHERE project=? AND seen=0",(p,)).fetchone()[0]
+
+    def console_signals(self,p):
+        """Only flags for the current project. Never query a device or mark a notice read."""
+        if self.front.remote or self.policy.stopped or self.initiative.private(p):
+            return {}
+        alarm = self.policy.limit(p,"cameras") >= 1 and self.db.execute(
+            "SELECT 1 FROM alerts WHERE project=? AND title=? AND seen=0 LIMIT 1", (p,ROOM_ALERT)
+        ).fetchone() is not None
+        return dict(alarm=alarm, quiet=self.policy.limit(p,"initiative") >= 1 and self.life.quiet(p))
 
     async def lifecycle(self,_):
         if self.automation and not self.policy.stopped:
@@ -1154,7 +1164,8 @@ class Desk:
                     report["speech"]=await model_status.speech(self.front)
             except ERRORS:
                 report={}
-            return web.json_response({**self.state(p), **options, "modelManagement":report})
+            return web.json_response({**self.state(p), **options, "modelManagement":report,
+                                      "consoleSignals":self.console_signals(p)})
         data=await req.clone(client_max_size=12*1024*1024).json()
         if not isinstance(data,dict):
             raise ValueError()

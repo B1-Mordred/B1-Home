@@ -1,10 +1,9 @@
 #main{--pulse:var(--a);--rate:16s}
-#main[data-phase=think]{--pulse:#c0aaff;--rate:3s}
-#main[data-phase=hear]{--pulse:#ffc77f;--rate:5s}
-#main[data-phase=talk]{--pulse:#89ccff;--rate:6s}
-#main[data-phase=ready]{--pulse:#7ff6cb;--rate:10s}
-#labPhase,#labStatus,.labHero small{font:12px ui-monospace,monospace;text-transform:uppercase;letter-spacing:1.75px;color:var(--pulse)}
-#labPhase{margin:8px 0}
+#main[data-phase=think]{--rate:3s}
+#main[data-phase=hear]{--rate:5s}
+#main[data-phase=talk]{--rate:6s}
+#main[data-phase=ready]{--rate:10s}
+#labStatus,.labHero small{font:12px ui-monospace,monospace;text-transform:uppercase;letter-spacing:1.75px;color:var(--pulse)}
 #main .orb{box-shadow:0 0 64px color-mix(in srgb,var(--pulse) 16%,transparent),inset 0 0 26px #9ee7ff1c;transition:box-shadow .3s}
 #main .orb:after{animation-duration:var(--rate);border-color:var(--pulse) transparent var(--pulse) transparent}
 #main .orb:before{border-color:var(--pulse);opacity:.5}

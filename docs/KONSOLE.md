@@ -23,6 +23,22 @@ Unter **Einstellungen → Notizen und Erinnerungen** gilt **Löschen** nur für 
 
 Beim Wechsel bleibt das Mikrofon an derselben Stelle. Der Lichtring verkleinert sich und begleitet die Arbeit. Das Umschalten öffnet kein Mikrofon. Im gewöhnlichen Sprachchat erscheint die erkannte Frage nach Abschluss der Aufnahme. Während der Aufnahme zeigt JARVIS den Pegel. Bei geprüften Stimmprofilen zeigt die Konsole die vom Sprachdienst freigegebene Antwort. Die Animation pausiert bei verborgenem Tab. Die Systemeinstellung für reduzierte Bewegung schaltet die Animation und die Übergänge ab.
 
+## Farben des Lichtrings
+
+Im Sprach- und Arbeitsmodus gilt die erste zutreffende Zeile. Zuhören, Nachdenken und Sprechen verändern die Bewegung des Rings. Die Farbe zeigt weiterhin den Betriebsmodus.
+
+| Farbe | Betriebsmodus | Wann er gilt |
+| --- | --- | --- |
+| Grau, Ring steht | Notstopp | Der projektübergreifende Notstopp ist aktiv. |
+| Rot | Alarmmodus | Im aktuellen Projekt liegt ein ungelesener Raumhinweis zu einer ungewöhnlichen Beobachtung vor. Unter **Projekte → Automatik** kannst du die Hinweise prüfen und als gelesen markieren. |
+| Orange | Lernmodus | Der [Lernmodus für Dialoge](LERNMODUS.md) läuft im aktuellen Projekt und dieser Browser ist dafür freigegeben. |
+| Grün | Ruhemodus | Die eingestellte Ruhezeit oder **1 Stunde Ruhe** unter **Projekte → Eigeninitiative** ist aktiv. |
+| Blau | Normalmodus | Keiner der obigen Zustände ist aktiv. |
+
+Tippe unter dem Ring auf **Lernmodus aktiv**, um die Freigabe und die Laufzeit zu prüfen oder den Projektlauf zu stoppen. Bei einem Alarm bleibt der kurze Hinweis erreichbar. **Lernmodus pausiert** bedeutet, dass der Projektlauf in diesem Browser keine Dialoge erfasst.
+
+Nach einem Stopp, dem Ablauf der Laufzeit oder dem Entzug der Freigabe gilt automatisch wieder die passende Farbe. Änderungen in anderen Browsern erkennt die Konsole bei der nächsten lokalen Statusabfrage, normalerweise nach spätestens sechs Sekunden.
+
 ## Maßvergleich ausprobieren
 
 1. **JARVIS → Maßvergleich** wählen. Ohne verknüpfte Baugruppe öffnet **Beispiel ansehen** ein lokales Anschauungsmodell. Dessen Werte bleiben vom Projekt getrennt.

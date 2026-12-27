@@ -459,6 +459,14 @@ class LocalRooms(base.Rig, unittest.IsolatedAsyncioTestCase):
         alerts = self.front.desk.db.execute("SELECT title,body FROM alerts").fetchall()
         self.assertEqual(len(alerts), 2)
         self.assertNotIn("Diele", str([tuple(a) for a in alerts]))
+        status = await (await self.client.get("/api/status")).json()
+        self.assertTrue(status["consoleSignals"]["alarm"])
+        self.assertEqual(set(status["consoleSignals"]), {"alarm", "quiet"})
+        self.assertFalse(self.front.desk.console_signals("Anderes")["alarm"])
+        self.assertEqual(self.front.desk.count(P), 2)
+        self.assertEqual((await self.post("desk", action="seen", project=P)).status, 200)
+        self.front.desk.schedule.notify(P, "Hinweis", "Raumhinweis")
+        self.assertFalse(self.front.desk.console_signals(P)["alarm"])
 
     async def test_camera_lease_refuses_unapproved_or_malformed_options(self):
         self.assertEqual((await self.call("arm")).status, 200)

@@ -8,11 +8,12 @@ import time
 import unittest
 from unittest.mock import AsyncMock
 
-from playwright.async_api import async_playwright
+from playwright.async_api import async_playwright, expect
 
 sys.path[:0] = [str(Path(__file__).resolve().parents[1] / folder) for folder in (".", "tests")]
 import test_integration as integration
 from app import personal as pe
+from app.cameras.situations import ROOM_ALERT
 from app.initiative.signals import local
 
 
@@ -48,6 +49,19 @@ class Browser(unittest.IsolatedAsyncioTestCase):
                     await page.click('#confirm button[value="yes"]')
                     await page.wait_for_selector('#deskMessage:has-text("bestätigt")')
 
+                async def mode(name, color):
+                    learning = name == "Lernmodus aktiv"
+                    label = page.locator("#learningIndicator" if learning else "#operatingMode")
+                    await expect(label).to_have_text(name)
+                    await expect(label).to_have_css("color", color)
+                    await expect(page.locator("#deck")).to_have_css("color", color)
+                    if learning:
+                        await page.wait_for_function("() => !$('core').getAnimations().length")
+                        ring, text = await page.locator("#core").bounding_box(), await label.bounding_box()
+                        self.assertGreaterEqual(text["y"], ring["y"] + ring["height"] - 1)
+                        self.assertAlmostEqual(text["x"] + text["width"]/2, ring["x"] + ring["width"]/2, delta=1)
+                        self.assertFalse(await page.is_visible("#operatingMode"))
+
                 await page.fill("#code", key)
                 await page.click("#login button")
                 await page.click("#work")
@@ -62,6 +76,7 @@ class Browser(unittest.IsolatedAsyncioTestCase):
                 await page.click("#initSave")
                 await confirm("Simulation")
                 await page.wait_for_selector('#initMode:has-text("Simulation")')
+                await mode("Normalmodus", "rgb(79, 214, 255)")
                 await page.click("#initGoals summary")
                 await page.fill("#initGoal", "Montierung")
                 await page.fill("#initSteps", "Maße kontrollieren\nTest vorbereiten")
@@ -117,11 +132,47 @@ class Browser(unittest.IsolatedAsyncioTestCase):
                     await page.wait_for_selector('#initStatus:has-text("Ruhe bis")')
                 finally:
                     release.set()
+                await mode("Ruhemodus", "rgb(89, 255, 164)")
+                await page.click('[data-panel="power"]')
+                await page.click("#dialogLearning summary")
+                await page.fill("#learnCode", key)
+                await page.click("#learnStart")
+                await mode("Lernmodus aktiv", "rgb(255, 179, 64)")
+                await page.click("#core")
+                await page.wait_for_selector('#main[data-view="voice"]')
+                await page.evaluate("consoleUI.extra(true)")
+                await page.wait_for_selector('#main[data-phase="hear"]')
+                await mode("Lernmodus aktiv", "rgb(255, 179, 64)")
+                await page.evaluate("consoleUI.extra(false)")
+                await page.emulate_media(reduced_motion="reduce")
+                self.front.desk.schedule.notify(p, ROOM_ALERT, "Test")
+                await page.evaluate("refresh()")
+                await mode("Alarmmodus", "rgb(255, 78, 67)")
+                await page.click("#notices")
+                await page.click("#markSeen")
+                await mode("Lernmodus aktiv", "rgb(255, 179, 64)")
+                await page.click("#learningIndicator")
+                await page.click("#learningStop")
+                await mode("Ruhemodus", "rgb(89, 255, 164)")
+                await page.click('[data-panel="power"]')
+                await page.click("#dialogLearning summary")
+                await page.fill("#learnCode", key)
+                await page.click("#learnStart")
+                await mode("Lernmodus aktiv", "rgb(255, 179, 64)")
+                # Expire the timed run server-side while its details are open.
+                await page.click("#learningIndicator")
+                self.front.desk.dialog_learning.deadlines[p] = time.monotonic() - 1
+                await page.evaluate("refresh()")
+                await mode("Ruhemodus", "rgb(89, 255, 164)")
+                await expect(page.locator("#learningDetails")).to_be_hidden()
+                await expect(page.locator("#learningIndicator")).to_be_hidden()
                 await page.click("#allStop")
                 await page.wait_for_selector('#initMode:has-text("Notstopp")')
+                await mode("Notstopp", "rgb(192, 206, 214)")
                 self.assertFalse(engine.config(p)[1])
                 await page.click("#initRelease")
                 await confirm("Stufe 0")
+                await mode("Normalmodus", "rgb(79, 214, 255)")
                 self.assertEqual(self.front.desk.policy.limit(p, "initiative"), 0)
                 self.assertFalse(errors, errors)
             finally:

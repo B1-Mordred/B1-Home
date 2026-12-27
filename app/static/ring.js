@@ -8,6 +8,46 @@ window.lightRing=(()=>{
   let mode="idle", activeTab=false, compact=false, frame=0, last=0, time=0;
   let level=0, peak=0, pace=.2, strength=0, shrinkingUntil=0;
   const speeds={idle:.18,ready:.29,hear:.72,talk:.91,think:1.55,off:0,waiting:.4};
+  // Light RGB, deep RGB, motion speed and amplitude from the offline preview.
+  const palettes={
+    normal:  [79,214,255, 14,112,251, 1,1],
+    alarm:   [255,78,67, 218,8,18, 1.16,.72],
+    quiet:   [89,255,164, 0,163,91, .5,.24],
+    learning:[255,179,64, 246,94,5, .83,.78],
+    stopped: [192,206,214, 64,77,91, 0,0]
+  };
+  let live=palettes.normal, fade=null, light, deep;
+  const rgb=(color,alpha=1)=>"rgba("+color+","+alpha+")";
+  function apply(values){
+    live=values;
+    light=values.slice(0,3).map(Math.round).join(",");
+    deep=values.slice(3,6).map(Math.round).join(",");
+    document.body.style.setProperty("--ring-light",light);
+    document.body.style.setProperty("--ring-deep",deep);
+  }
+  apply(live);
+  function palette(name){
+    const to=palettes[name];
+    if(!to||to===(fade?.to||live))return;
+    // Cross blue and warm colours through ice white, including interrupted fades.
+    const neutral=(live[0]>live[2]+65&&name==="normal")||
+      (live[2]>live[0]+65&&(name==="alarm"||name==="learning"));
+    fade={from:live,to,neutral,start:performance.now(),duration:name==="stopped"?140:520};
+    update();
+  }
+  function blend(now){
+    const {from,to,neutral,start,duration}=fade;
+    const t=Math.max(0,(now-start)/duration);
+    if(reduced.matches||t>=1){
+      fade=null;apply(to);return;
+    }
+    const u=t*t*(3-2*t);
+    apply(to.map((n,i)=>{
+      if(!neutral||i>=6)return from[i]+(n-from[i])*u;
+      const grey=i<3?214:108;
+      return u<.5?from[i]+(grey-from[i])*2*u:grey+(n-grey)*(2*u-1);
+    }));
+  }
   const samples=192, points=Array.from({length:samples},(_,i)=>{
     const a=tau*i/samples;
     return {a,x:Math.cos(a),y:Math.sin(a)};
@@ -18,18 +58,11 @@ window.lightRing=(()=>{
       " 518 120 M 682 120 C 740 "+(38+i*18)+" 826 "+(222-i*15)+" 920 120 S 1100 "+(108+i*9)+" 1200 120");
     $("tailPaths").append(path);
   }
-  function ink(alpha){
-    const gradient=ctx.createLinearGradient(-260,145,260,-105);
-    const colors=mode==="think"?["#1d55eb","#797fff","#42bfff","#c9fdff"]:
-      ["#1261eb","#187fea","#55e6ff","#22f1ec"];
-    [0,.38,.72,1].forEach((p,i)=>gradient.addColorStop(p,colors[i]));
-    ctx.globalAlpha=alpha;ctx.strokeStyle=gradient;
-  }
   function dial(){
     ctx.lineWidth=1.15;
     for(const angle of [0,Math.PI]){
       const arc=ctx.createLinearGradient(0,-249,0,249);
-      arc.addColorStop(0,"#42d7ff32");arc.addColorStop(.51,"#8ae5ffdd");arc.addColorStop(1,"#42d7ff32");
+      arc.addColorStop(0,rgb(light,.19));arc.addColorStop(.51,rgb(light,.85));arc.addColorStop(1,rgb(light,.19));
       ctx.strokeStyle=arc;ctx.beginPath();
       ctx.arc(0,0,344,angle-.81,angle+.81);
       for(let j=-5;j<=5;j++){
@@ -41,9 +74,9 @@ window.lightRing=(()=>{
   }
   function ripple(){
     const a=ctx.createLinearGradient(-380,0,380,0);
-    for(const [x,c] of [[0,"#009cde00"],[.33,"#31ccffa6"],[.5,"#acffff"],[.67,"#31ccffa6"],[1,"#009cde00"]])a.addColorStop(x,c);
+    for(const [x,c] of [[0,rgb(deep,0)],[.33,rgb(light,.65)],[.5,rgb(light)],[.67,rgb(light,.65)],[1,rgb(deep,0)]])a.addColorStop(x,c);
     ctx.strokeStyle=a;ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(-380,0);ctx.lineTo(380,0);ctx.stroke();
-    ctx.fillStyle="#69faff";ctx.shadowColor="#12e7ff";ctx.shadowBlur=6;
+    ctx.fillStyle=ctx.shadowColor=rgb(light);ctx.shadowBlur=6;
     for(let i=-15;i<=15;i++){
       const envelope=Math.exp(-.022*i*i);
       const h=1.4+(14+54*strength)*envelope*(.68+.32*Math.cos(time*7-i*.56)**2);
@@ -61,6 +94,9 @@ window.lightRing=(()=>{
     ctx.save();
     if(!compact){dial();ripple();}
     ctx.globalCompositeOperation="lighter";
+    const ink=ctx.createLinearGradient(-260,145,260,-105);
+    ink.addColorStop(0,rgb(deep));ink.addColorStop(.35,rgb(deep));
+    ink.addColorStop(.8,rgb(light));ink.addColorStop(1,rgb(light));
     const count=compact?20:34;
     const swell=1+.017*Math.sin(time*2.7)+strength*.047;
     const offset=time*.78;
@@ -79,14 +115,15 @@ window.lightRing=(()=>{
       }
       ctx.closePath();
       const edge=k===0||k===count;
+      ctx.strokeStyle=ink;
       if(k%3===0){
-        ink(compact?.042:.024);ctx.lineWidth=compact?32:22;ctx.stroke();
-        ink(compact?.09:.048);ctx.lineWidth=7;ctx.stroke();
+        ctx.globalAlpha=compact?.042:.024;ctx.lineWidth=compact?32:22;ctx.stroke();
+        ctx.globalAlpha=compact?.09:.048;ctx.lineWidth=7;ctx.stroke();
       }
-      ink(edge?.98:compact?.67:.68+.13*Math.sin(u*11+time));
+      ctx.globalAlpha=edge?.98:compact?.67:.68+.13*Math.sin(u*11+time);
       ctx.lineWidth=compact?3:edge?1.7:1.12;ctx.stroke();
       if(edge){
-        ctx.strokeStyle="#d2fbff";ctx.globalAlpha=.6;ctx.lineWidth=compact?1.3:.88;ctx.stroke();
+        ctx.strokeStyle="#f1fbff";ctx.globalAlpha=.6;ctx.lineWidth=compact?1.3:.88;ctx.stroke();
       }
     }
     ctx.restore();
@@ -94,18 +131,19 @@ window.lightRing=(()=>{
   function tick(now){
     frame=0;
     if(!activeTab||document.hidden)return;
-    const frozen=reduced.matches||mode==="off";
-    if(!frozen)frame=requestAnimationFrame(tick);
+    if(fade)blend(now);
+    const frozen=reduced.matches||mode==="off"||!live[6];
+    if(!frozen||fade)frame=requestAnimationFrame(tick);
     const elapsed=now-last;
-    const fps=compact||mode==="idle"||mode==="ready"?18:32;
+    const fps=fade?60:compact||mode==="idle"||mode==="ready"?18:32;
     if(!frozen&&last&&elapsed<1000/fps-1)return;
     const dt=Math.max(0,Math.min(.1,elapsed/1000));last=now;
     pace+=(speeds[mode]-pace)*(1-Math.exp(-dt*5));
-    if(!frozen)time+=dt*pace;
+    if(!frozen)time+=dt*pace*live[6];
     level=Math.max(peak,level*Math.exp(-dt*7));peak=0;
     const target=mode==="hear"?.17+.83*level:mode==="talk"?.62+.29*Math.sin(time*8):
       mode==="think"?.28+.13*Math.cos(time*4):.02;
-    strength=frozen?0:strength+(target-strength)*(1-Math.exp(-dt*12));
+    strength=frozen?0:strength+(target*live[7]-strength)*(1-Math.exp(-dt*12));
     paint();
   }
   function update(){
@@ -116,8 +154,13 @@ window.lightRing=(()=>{
   reduced.addEventListener("change",update);
   new ResizeObserver(update).observe(canvas);
   return {
+    palette,
     input:value=>{peak=value;},
-    enable:yes=>{activeTab=yes;peak=level=strength=0;update();},
+    enable:yes=>{
+      activeTab=yes;peak=level=strength=0;
+      if(!yes){fade=null;apply(palettes.normal);}
+      update();
+    },
     small:(yes,duration)=>{
       if(yes===compact)return;
       compact=yes;

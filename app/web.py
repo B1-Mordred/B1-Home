@@ -298,6 +298,7 @@ class Front:
             data["memory"]=self.mind.status(session)
             if self.desk and not self.remote and not session["private"]:
                 data["dialogLearning"]=self.desk.dialog_learning.state(session["project"],session)
+                data["consoleSignals"]=self.desk.console_signals(session["project"])
             data["stopAvailable"]=bool(self.desk)
             data["stopped"]=bool(self.desk and self.desk.policy.stopped)
             data["voiceStations"]=bool(self.speakers.stations.config)

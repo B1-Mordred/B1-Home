@@ -6,6 +6,35 @@ window.consoleUI=(()=>{
   const modes={keys:"keyboard",history:"chat",prefs:"settings"};
   let lastView="voice",scopeKey=null,latest="",summary="",pending=0,unread=0;
   let stopped=false,available=false,locked=false,extraInput=false,flight;
+  // The short learning control under the ring doubles as its mode label.
+  const modeNames={normal:"Normalmodus",alarm:"Alarmmodus",quiet:"Ruhemodus",
+    learning:"",stopped:"Notstopp"};
+  let signals={},learning=false,policyEpoch=null;
+  // Keep the underlying signals current even while a higher priority mode is visible.
+  function operatingMode(){
+    const next=stopped?"stopped":signals.alarm?"alarm":learning?"learning":signals.quiet?"quiet":"normal";
+    if(main.dataset.operatingMode===next)return;
+    main.dataset.operatingMode=next;
+    $("operatingMode").textContent=modeNames[next];
+    window.lightRing.palette(next);
+  }
+  function learningState(s){
+    const short=!s?.active?"":!s.joined?"Lernmodus pausiert":s.reminder?"Lernmodus · Erinnerung":"Lernmodus aktiv";
+    const changed=$("learningIndicator").textContent!==short;
+    const before=changed&&active?$("wave").getBoundingClientRect():null;
+    if(changed)$("learningIndicator").textContent=short;
+    $("learningBanner").hidden=!short;
+    learning=!!(s?.active&&s.allowed&&s.joined&&scopeKey===JSON.stringify([s.project,false]));
+    operatingMode();
+    if(before)glide(before,300);
+  }
+  function projectSignals(data,halted){
+    signals=data||{};
+    stopped=!!halted;
+    if(stopped)learning=false;
+    operatingMode();
+    notices();
+  }
   const reader=$("readAnswer");
   let reading=false,holding=false,readTimer=null;
   function stopReadingClock(){
@@ -141,16 +170,19 @@ window.consoleUI=(()=>{
   reduce.addEventListener("change",()=>{if(reduce.matches)flight?.cancel();});
   function notices(){
     const notice=$("notices");
-    notice.hidden=$("work").disabled||(!pending&&!unread);
-    notice.querySelector("span").textContent=pending?pending+(pending===1?" Freigabe":" Freigaben"):unread+(unread===1?" Hinweis":" Hinweise");
+    notice.hidden=$("work").disabled||(!pending&&!unread&&!signals.alarm);
+    notice.querySelector("span").textContent=pending?pending+(pending===1?" Freigabe":" Freigaben"):
+      signals.alarm?"Raumhinweis":unread+(unread===1?" Hinweis":" Hinweise");
   }
   function scope(info){
     const key=JSON.stringify([info.project,info.private]);
     if(scopeKey&&scopeKey!==key){
+      signals={};learning=false;operatingMode();
       stop();closeMic();$("wake").checked=false;
       window.deskReset();cleanFeed();$("alerts").textContent="";
     }
     scopeKey=key;
+    policyEpoch=info.policyEpoch;
     pending=info.approvals;unread=info.unread;notices();
     $("ceiling").disabled=$("todayView").disabled=!info.desk;
     $("projectLevelLabel").textContent=info.private?"Privat":info.level==null?"Chat":"Stufe "+info.level;
@@ -159,12 +191,20 @@ window.consoleUI=(()=>{
     $("roomView").title=info.cameras?"Räume öffnen":"Kameramodul ist nicht aktiv";
   }
   function project(s){
+    if(scopeKey!==JSON.stringify([s.project,false]))return;
+    if(s.policy.epoch!==policyEpoch){
+      policyEpoch=s.policy.epoch;
+      window.dialogLearning?.reset();
+      refresh();
+    }
     $("projectLevelLabel").textContent="Stufe "+s.policy.level;
     pending=s.initiative.stopped?0:s.control.orders.filter(r=>r.state==="Prüfen"&&r.spec.cap===2).length;
-    unread=s.alerts.filter(r=>!r.seen).length;notices();
+    unread=s.alerts.filter(r=>!r.seen).length;
+    projectSignals(s.consoleSignals,s.initiative.stopped);
   }
   function status(s){
-    available=s.voice;locked=s.voiceMode==="locked";stopped=s.stopped;
+    available=s.voice;locked=s.voiceMode==="locked";
+    projectSignals(s.consoleSignals,s.stopped);
     $("allStop").dataset.stopped=String(stopped);
     if(stopped&&panel.open&&panel.dataset.section==="dimensions")window.deskReset();
     $("prefsFull").textContent=$("dockFull").textContent;
@@ -173,6 +213,7 @@ window.consoleUI=(()=>{
   function session(ok){
     stopReadingClock();reading=holding=false;
     scopeKey=null;latest=summary="";extraInput=false;available=false;locked=stopped=false;
+    policyEpoch=null;signals={};learning=false;operatingMode();
     $("dockToggle").disabled=!ok;
     $("dockTools").hidden=true;$("dockToggle").setAttribute("aria-expanded","false");
     $("voiceOpen").hidden=$("notices").hidden=true;
@@ -211,7 +252,7 @@ window.consoleUI=(()=>{
     }
   });
   for(const event of ["playing","pause","ended","error"])output.addEventListener(event,phase);
-  return {view,session,scope,project,status,highlight,phase,caption,followSpeech,
+  return {view,session,scope,project,status,learningState,highlight,phase,caption,followSpeech,
     extra:on=>{extraInput=on;phase();},
     summary:value=>{summary=value;phase();},
     returnFromWork:()=>view(lastView)};

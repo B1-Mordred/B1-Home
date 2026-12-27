@@ -178,6 +178,7 @@ async def main():
                             await page.wait_for_selector('#aiRoutes:has-text("Zielauswahl")')
                             await page.click("#dialogLearning summary")
                             await page.wait_for_selector('#learnState:has-text("Aus")')
+                            assert await page.get_attribute("#main","data-operating-mode") in ("normal","quiet")
                             await page.select_option("#learnDuration","0")
                             assert not await page.is_checked("#learnDetail")
                             assert await page.is_disabled("#learnShadow")
@@ -194,11 +195,16 @@ async def main():
                             await page.fill("#learnCode",secret("login"))
                             await page.click("#learnStart")
                             await page.wait_for_selector('#learnState:has-text("Hier aktiv")')
+                            assert await page.get_attribute("#main","data-operating-mode")=="learning"
                             assert await page.input_value("#learnCode")==""
                             assert await page.is_visible("#learningBanner")
                             await page.wait_for_selector('#learnState:has-text("lokalen Codex")')
                             assert "Detaildiagnose" in await page.inner_text("#learnState")
-                            await page.wait_for_selector('#learningIndicator:has-text("Sprachgedächtnis aus")')
+                            assert await page.inner_text("#learningIndicator")=="Lernmodus aktiv"
+                            await page.click("#learningIndicator")
+                            await page.wait_for_selector('#learningInfo:has-text("Sprachgedächtnis aus")')
+                            await page.keyboard.press("Escape")
+                            await page.wait_for_selector("#learningDetails",state="hidden")
                             assert not await page.is_visible("#learnRemember")
                             assert await page.is_visible("#learnIncompatible")
                             await page.evaluate("""async () => (await api('chat', {prompt:'Was ist ein Prisma?',
@@ -213,6 +219,7 @@ async def main():
                                                          state="attached")
                             await page.click("#learnStop")
                             await page.wait_for_selector("#learningBanner",state="hidden")
+                            assert await page.get_attribute("#main","data-operating-mode") in ("normal","quiet")
                             await page.fill("#learnCode",secret("login"))
                             page.once("dialog",lambda dialog: asyncio.create_task(dialog.accept()))
                             await page.click("#learnErase")
@@ -226,10 +233,12 @@ async def main():
                             page.once("dialog",lambda dialog: asyncio.create_task(dialog.accept()))
                             await page.click("#learnRemember")
                             await page.wait_for_selector('#learnState:has-text("Dauerhaft freigegeben")')
-                            assert "Sprachgedächtnis aus" not in await page.inner_text("#learningIndicator")
+                            assert await page.get_attribute("#main","data-operating-mode")=="learning"
+                            assert "Sprachgedächtnis aus" not in await page.text_content("#learningInfo")
                             assert await page.input_value("#learnCode") == ""
                             await page.click("#learnDisconnect")
-                            await page.wait_for_selector('#learningIndicator:has-text("hier pausiert")')
+                            await page.wait_for_selector('#learningIndicator:has-text("Lernmodus pausiert")')
+                            assert await page.get_attribute("#main","data-operating-mode") in ("normal","quiet")
                             await page.click("#learnStop")
                             await page.wait_for_selector("#learningBanner",state="hidden")
                             await page.fill("#learnCode",secret("login"))

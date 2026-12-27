@@ -70,14 +70,16 @@ $("login").onsubmit=async e=>{
 };
 $("logout").onclick=async()=>{stop();try{await api("logout",{});signed(false);}catch(e){error(e);}};
 $("reset").onclick=async()=>{stop();try{await api("reset",{});window.clearSearchOptions?.();$("feed").querySelectorAll("article").forEach(i=>i.remove());
-  cleanFeed();$("alerts").textContent="";}catch(e){error(e);}};
+  cleanFeed();$("alerts").textContent="";refresh();}catch(e){error(e);}};
 
+let statusRevision=0;
 async function refresh(){
   if(!active)return;
+  const turn=++statusRevision;
   try {
     const revision=window.dialogLearning?.revision();
     const s=await (await api("status")).json();
-    if(!active)return;
+    if(!active||turn!==statusRevision)return;
     for(const id of ["fast","hermes","quality","voice","search"]){
       $(id).classList.toggle("live",!!s[id]);$(id).parentNode.title=s[id]?"Bereit":"Nicht bereit";
     }
@@ -107,7 +109,7 @@ async function refresh(){
     if(s.voiceMode==="locked")$("wake").disabled=true;
     window.consoleUI.status(s);
     defaultsForVoice(s);
-  }catch(e){error(e);}
+  }catch(e){if(active&&turn===statusRevision)error(e);}
 }
 $("mode").onchange=()=>{
   $("question").placeholder=$("mode").value==="web"?"Öffentliche Suche · keine privaten Daten eingeben":"Nachricht oder /web Suchbegriff …";
@@ -632,6 +634,7 @@ async function changeMemory(data){
       if(dlg.returnValue!=="yes")return;
       try{
         await api("knowledge",{action:"confirm",token:preview.token,code});
+        if(data.action==="wipe"){window.dialogLearning?.reset();refresh();}
         if(["wipe","forget","forgetSkill","rollback","pause"].includes(data.action))cleanFeed();
         $("fact").value="";await loadMemory();
       }catch(e){$("minderror").textContent=e.message;}

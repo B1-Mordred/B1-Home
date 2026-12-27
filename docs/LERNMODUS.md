@@ -20,6 +20,8 @@ Der Lernmodus sammelt konkrete Probleme für den lokalen Codex. Du kannst einen 
 
 Für reine Messwerte **Kurze Textbeispiele** und **Einzelbetrieb** abwählen. Ältere Freigaben erhalten beim Update keinen zusätzlichen Zugriff. Bei einem normalen Start gilt die Zustimmung je Anmeldung. Nach einer neuen Anmeldung oder einem Neustart **Hier freigeben** wählen und den Code eingeben. Die Laufzeit läuft dabei weiter. Im Dauerbetrieb erscheint alle 24 Stunden eine lokale Erinnerung.
 
+Unter dem Lichtring zeigt **Lernmodus aktiv**, dass dieser Browser teilnimmt. Tippe auf den Text für Details, die tägliche Erinnerung oder **Lernmodus stoppen**. Der Ring leuchtet während der Teilnahme orange, sofern kein [höher priorisierter Betriebsmodus](KONSOLE.md#farben-des-lichtrings) aktiv ist.
+
 ## Einmal je Browser und Projekt freigeben
 
 1. Nur im eigenen Browserprofil verwenden. Wer in diesem Profil bei JARVIS angemeldet ist, kann auf die freigegebene Diagnose des Projekts zugreifen. In **Projekte → System → Lernmodus für Dialoge** prüfen, welches Projekt angezeigt wird.

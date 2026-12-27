@@ -1,6 +1,7 @@
 "use strict";
 (() => {
-  const panel=$("dialogLearning"), banner=$("learningBanner");
+  const panel=$("dialogLearning"), details=$("learningDetails");
+  $("learningIndicator").onclick=()=>details.showModal();
   let scope=null, version=0, selected=null;
   const labels={
     fast:"Kurzroute", analysis:"Analyse", deep:"Ausführlich", extra:"Zusatzmodell", hermes:"Hermes",
@@ -42,14 +43,19 @@
   function close(){version++;panel.open=false;clear();}
   function reset(){
     close();scope=null;
-    panel.hidden=banner.hidden=true;
-    $("learnState").textContent=$("learningIndicator").textContent="";
+    details.close();
+    window.consoleUI.learningState(null);
+    panel.hidden=true;
+    $("learnState").textContent=$("learningInfo").textContent="";
   }
   function show(s){
     if(!s||!active){reset();return;}
-    if(scope&&(scope.project!==s.project||scope.run!==s.run||scope.joined!==s.joined))clear();
+    if(scope&&(scope.project!==s.project||scope.run!==s.run||scope.joined!==s.joined)){
+      details.close();clear();
+    }
     const {project,run,joined}=s;
     scope={project,run,joined};
+    window.consoleUI.learningState(s);
     panel.hidden=false;
     const end=s.duration ? "bis "+time(s.started+s.duration) : "bis zum Abschalten";
     const what=s.coaching?"Dialoge für lokalen Codex"+(s.detail?" · Detaildiagnose":"")+(s.shadow?" · Modellvergleich angefordert":""):(s.autoText?"mit Textbeispielen":"nur Messwerte")+(s.review?" · Auswertung an":"");
@@ -69,10 +75,10 @@
     $("learnOptions").hidden=$("learnStart").hidden=!s.allowed||s.active;
     $("learnJoin").hidden=!s.allowed||joined||!run;
     $("learnErase").hidden=!run;
-    $("learnStop").hidden=banner.hidden=!s.active;
-    $("learningIndicator").textContent=(s.reminder?"Tägliche Erinnerung · ":"")+
-      (joined?"Lernmodus aktiv"+(s.remembered?" · dauerhaft":"")+
-        (s.voice?" · "+what:" · Sprachgedächtnis aus"):"Lernmodus im Projekt · hier pausiert");
+    $("learnStop").hidden=!s.active;
+    if(!s.active)details.close();
+    $("learningInfo").textContent=s.active?(s.reminder&&joined?"Tägliche Erinnerung · ":"")+
+      $("learnState").textContent:"";
     $("learningAck").hidden=!(s.reminder&&joined);
     if(!joined)clearReport();
   }
@@ -189,10 +195,17 @@
     try{
       const data={action:"dialogLearning",project,run,verb,...fields};
       const s=await (await api("desk",data)).json();
-      if(turn!==version||!active||s.project!==project)return;
+      if(!active||s.project!==project)return;
+      if(turn!==version){
+        // The panel may have closed while a change was being saved.
+        if(verb!=="status")refresh();
+        return;
+      }
       clear();
       show(s);
       if(panel.open)report(s);
+      // Discard status polls started while the settings change was in flight.
+      version++;
       if(verb==="remember"||verb==="disconnect"||verb==="stop"||verb==="erase")refresh();
     }catch(e){
       if(turn!==version)return;
