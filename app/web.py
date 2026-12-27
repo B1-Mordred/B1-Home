@@ -305,6 +305,11 @@ class Front:
             data["memory"]=self.mind.status(session)
             if self.desk and not self.remote and not session["private"]:
                 data["dialogLearning"]=self.desk.dialog_learning.state(session["project"],session)
+                learning=data["dialogLearning"]
+                hint=session.get("speechHint")
+                if (hint and hint[:2]==(learning["run"],session.get("dialogGeneration",0))
+                        and all(learning.get(k) for k in ("active","joined","voice","detail","shadow"))):
+                    learning["speechHint"]=hint[2]
                 data["consoleSignals"]=self.desk.console_signals(session["project"])
             data["stopAvailable"]=bool(self.desk)
             data["stopped"]=bool(self.desk and self.desk.policy.stopped)

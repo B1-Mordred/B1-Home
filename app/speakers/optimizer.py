@@ -30,6 +30,28 @@ class Record:
     used: str = ""
     last_reply: float = 0
     latency: deque = field(default_factory=lambda:deque(maxlen=5))
+    # A granted learning run may add weak, transient signals. No question,
+    # answer, intent name or permission survives a session here.
+    learning: tuple = ()
+    outcomes: deque = field(default_factory=lambda:deque(maxlen=12))
+
+    def signals(self, revision, grant):
+        if self.learning != grant:
+            self.learning=grant
+            self.outcomes.clear()
+        signals={}
+        for name in experiment.MODELS:
+            item=signals[name]={}
+            test=self.stats.get(name)
+            if revision and self.revision==revision and test and test["count"]==12:
+                item["known"]=100*test["passed"]/12
+            events=[e for e in self.outcomes if name in e["engines"]]
+            if events:
+                item["understood"]=100*sum(e["answered"] for e in events)/len(events)
+                # Only explicit corrections count. Silence is not praise.
+                if any(e["correction"] for e in events):
+                    item["feedback"]=0
+        return signals
 
     def slow(self):
         return len(self.latency)>=3 and median(self.latency)>3500
@@ -140,6 +162,7 @@ class Optimizer:
                     if key[:2]==(p,person.ident):
                         row.corrections.clear()
                         row.last_reply=0
+                        row.outcomes.clear()
         return {}
 
     def record(self,key):
@@ -187,7 +210,7 @@ class Optimizer:
         return dict(level=level,effective=effective,series=series,automatic=live,
                     collecting=bool(effective and self.automatic()))
 
-    async def hear(self,key,person,raw,check,*,eligible=True,full=True,browser=""):
+    async def hear(self,key,person,raw,check,*,eligible=True,full=True,browser="",ctx=None,trace=None):
         """Route only after the voice proof. A failed submitted clip is never replayed."""
         p=key[0]
         if not person or not eligible:
@@ -200,6 +223,8 @@ class Optimizer:
         collect=full and self.automatic()
         if collect:
             scope=self.archive.scope(key,browser)
+            if row.scope!=scope:
+                row.outcomes.clear()
             if scope or row.scope!=scope:
                 row.live=self.archive.read(p,scope)
             row.scope=scope
@@ -242,7 +267,13 @@ class Optimizer:
             selected=""
         row.observe(result,elapsed,selected)
         if collect and sample:
-            state.observe(sample,selected,row.paused if selected else "",elapsed,row.recent[-1][1])
+            grant=()
+            if (trace and ctx and effective>=4 and trace.coaching and trace.session.get("voiceMemory")
+                    and self.learned(ctx) is row):
+                grant=(ctx.sid,ctx.serial,trace.run,trace.generation,sample[0])
+                ctx.comparison=(row,grant,version,tuple(sample[2]))
+            signals=row.signals(sample[0],grant)
+            state.observe(sample,selected,row.paused if selected else "",elapsed,row.recent[-1][1],signals)
             if state.reason and selected:
                 row.paused=state.reason
             if row.paused:
@@ -255,6 +286,22 @@ class Optimizer:
             state.reset(row.paused)
             self.archive.save(p,row.scope,state)
         return result
+
+    def outcome(self,ctx,trace,final):
+        """A completed route is evidence of usability, not a confirmed transcript."""
+        comparison=getattr(ctx,"comparison",None)
+        if not comparison or final not in ("answered","transcript"):
+            return
+        row,grant,version,engines=comparison
+        session=trace.session
+        if (row.learning!=grant or self.version!=version or self.learned(ctx) is not row
+                or self.hub.front.sessions.get(ctx.sid) is not session or session.get("private")
+                or not session.get("voiceMemory") or session.get("dialogConsent")!=trace.run
+                or session.get("dialogGeneration",0)!=trace.generation or ctx.short or ctx.overlap):
+            return
+        if row.outcomes and (ctx.edit in ("correct","repeat") or getattr(ctx,"feedback_kind","")=="correct"):
+            row.outcomes[-1]["correction"]=True
+        row.outcomes.append(dict(engines=engines,answered=final=="answered",correction=False))
 
     def learned(self,ctx):
         from . import preferences

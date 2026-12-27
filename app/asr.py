@@ -64,18 +64,19 @@ class Trace:
         return result
 
     def summary(self,revision):
-        if "whisper" not in self.rows:
+        if len(self.rows)<2 or "whisper" not in self.rows:
             return None
-        base,_=self.rows["whisper"]
-        ref=normalized(base["text"])
         critical=False
         models={}
+        groups={}
         for name,(result,ms) in self.rows.items():
-            text=ref if name=="whisper" else normalized(result)
+            text=normalized(result["text"] if name=="whisper" else result)
             if STOP.search(text) or VETO.search(text) or SENSITIVE.search(text) or NUMBER_WORD.search(text):
                 critical=True
-            ok=bool(ref and not base.get("uncertain") and text==ref)
-            models[name]=dict(ok=ok,ms=ms)
+            # Transient equivalence classes. No text or text digest leaves this comparison.
+            usable=bool(text) and not (name=="whisper" and result.get("uncertain"))
+            group=groups.setdefault(text,len(groups)+1) if usable else 0
+            models[name]=dict(group=group,ms=ms)
         return dict(revision=revision,critical=critical,models=models)
 
 
@@ -100,7 +101,7 @@ class Local:
 
     def revision(self):
         # Keep the scoring protocol and all participating model files in one identity.
-        data=["asr-14.0.1",self.mode,self.whisper,self.versions]
+        data=["asr-peer-1",self.mode,self.whisper,self.versions]
         return hashlib.sha256(json.dumps(data,sort_keys=True).encode()).hexdigest()
 
     def status(self):
@@ -216,7 +217,7 @@ class Local:
             low,peak=np.percentile(np.sqrt(np.mean(frames**2,axis=1)),(10,95))
             clear=(QUESTION.match(a) and not SENSITIVE.search(a) and not VETO.search(a)
                    and not STOP.search(a) and len(a.split())>=5 and len(raw)>=64000 and peak>=low*4)
-            if not clear:
+            if not clear or len(set(words))>1 or base.get("uncertain"):
                 name="nano" if other=="2b" else "2b"
                 third=trace.run(name,self.read,name,raw)
                 if third is not None:
@@ -258,6 +259,9 @@ class Local:
             return self.conflict()
         backup=whisper()
         words=[a,normalized(backup["text"])]
+        if (clear and verify and self.mode=="auto" and "2b" in self.available
+                and (len(set(words))>1 or backup.get("uncertain"))):
+            second=trace.run("2b",self.read,"2b",raw)
         if second is not None:
             words.append(normalized(second))
         if len(set(words))!=1 or not a or backup.get("uncertain"):

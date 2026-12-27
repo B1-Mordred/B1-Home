@@ -6,7 +6,7 @@
 
 **[Selbstauskunft und Sprachsteuerung der Einstellungen](docs/SELBSTAUSKUNFT.md)** · Frag „Ist dein Lernmodus aktiv?“ und anschließend „Zeig mir das“. Ab Stufe 3 kann JARVIS mit Navigationsrecht die passende Einstellung öffnen. Änderungen für ganz B1 erfordern Stufe 4, ein eigenes Recht und eine Bestätigung.
 
-**[JARVIS 14.0 · Automatische Spracherkennung](docs/JARVIS-14.0.md)** vergleicht lokale Erkenner im normalen Gespräch. Unter **Stimmen → Stimmprofil → Sprachoptimierung** siehst du die letzten zwölf geeigneten Vergleichspaare je Kandidat. Ab Stufe 3 erfolgt die Auswahl automatisch. Die persönliche Voreinstellung ist 3. Bestehende Grenzen bleiben wirksam.
+**[JARVIS 14.0 · Automatische Spracherkennung](docs/JARVIS-14.0.md)** vergleicht lokal Whisper, Cohere Nano und 2B ohne festen Referenzerkenner. Unter **Stimmen → Stimmprofil → Sprachoptimierung** siehst du die letzten zwölf geeigneten Vergleichspaare je Kandidat. Ab Stufe 3 erfolgt die Auswahl automatisch. Die persönliche Voreinstellung ist 3. Bestehende Grenzen bleiben wirksam.
 
 Der [freiwillige Sprachtest aus JARVIS 13.5](docs/JARVIS-13.5.md) ergänzt die laufende Auswertung um eine Messung mit bekanntem Wortlaut.
 

@@ -21,7 +21,7 @@ SCOPE = "c"*64
 
 def sample(ms=150,ok=True,critical=False,version=REV):
     return dict(revision=version,critical=critical,
-                models={"whisper":dict(ok=True,ms=500),"nano":dict(ok=ok,ms=ms)})
+                models={"whisper":dict(group=1,ms=500),"nano":dict(group=1 if ok else 2,ms=ms)})
 
 
 def add(state, **kwargs):
@@ -30,7 +30,7 @@ def add(state, **kwargs):
 
 class Scoring(unittest.TestCase):
     def test_quality_margin_critical_veto_and_hysteresis(self):
-        for speed,expected in [(125,"nano"),(470,"whisper"),(4001,"")]:
+        for speed,expected in [(125,"nano"),(470,""),(4001,"whisper")]:
             state=adaptive.Evidence()
             for _ in range(11):
                 add(state,ms=speed)
@@ -49,6 +49,10 @@ class Scoring(unittest.TestCase):
             add(state,ms=950)
         self.assertEqual(state.winner,"nano")
         add(state,ms=950)
+        # The seventh slow clip changes the median paired speed. Wait for
+        # a second window pointing to the same replacement.
+        self.assertEqual((state.winner,state.pending),("nano","whisper"))
+        add(state,ms=950)
         self.assertEqual(state.winner,"whisper")
         add(state,version="f"*64)
         self.assertFalse(state.winner)
@@ -63,6 +67,67 @@ class Scoring(unittest.TestCase):
                      [REV,{"whisper":[[True,False,-1,50]]},"",0,"",[]]]:
             with self.assertRaises(ValueError):
                 adaptive.Evidence.load(json.dumps(data))
+
+    def test_symmetric_evidence_uses_no_fixed_decoder_as_truth(self):
+        def score(texts, uncertain=False):
+            trace=asr.Trace()
+            trace.rows={"whisper":(dict(text=texts[0],uncertain=uncertain),520),
+                        "nano":(texts[1],150)}
+            if len(texts)==3:
+                trace.rows["2b"]=(texts[2],310)
+            sample=adaptive.validate(trace.summary(REV))
+            state=adaptive.Evidence()
+            for _ in range(12):
+                state.observe(sample,"","",800,False)
+            self.assertNotIn("bitte",state.dump())
+            return adaptive.Evidence.load(state.dump())
+        split=score(["Regen","Nebel"])
+        self.assertFalse(split.winner)
+        self.assertEqual({v["passed"] for v in split.summary().values()},{0})
+        majority=score(["Regen","Nebel","Nebel"])
+        self.assertEqual(majority.winner,"nano")
+        self.assertFalse(majority.summary()["whisper"]["ready"])
+        self.assertEqual(score(["Regen","Nebel","Regen"]).winner,"2b")
+        self.assertEqual(score(["Regen","Nebel","Nebel"],True).winner,"nano")
+        for case in (["Stopp","Bitte","Bitte"],["Öffne","Öffne nicht","Öffne nicht"],
+                     ["Nur zwei","Nur zwei","Nur drei"],["Ja","Ja","Nein"]):
+            conflict=score(case)
+            self.assertFalse(conflict.winner)
+            self.assertTrue(all(v["missed"]==12 for v in conflict.summary().values()))
+
+    def test_legacy_and_invalid_votes_cannot_promote(self):
+        old=json.dumps([REV,{"nano":[[True,False,250,600]]*12},"nano",0,"",[]])
+        row=adaptive.Evidence.load(old)
+        self.assertTrue(row.legacy)
+        self.assertFalse(row.winner)
+        self.assertFalse(row.summary()["nano"]["ready"])
+        add(row)
+        self.assertEqual(row.summary()["nano"]["count"],1)
+        for bad in [True,3,{},-1,1.0]:
+            payload=sample()
+            payload["models"]["nano"]["group"]=bad
+            with self.assertRaises(ValueError):
+                adaptive.validate(payload)
+
+    def test_weighted_signals_need_safety_and_known_evidence(self):
+        from app.speakers import experiment
+        self.assertEqual(experiment.rating(known=100,understood=100,feedback=0,speed=100,stable=100),85)
+        self.assertEqual(experiment.rating(speed=100,stable=100),100)
+        row=optimizer.Record(time.monotonic(),1)
+        row.stats={"nano":{"count":12,"passed":11}}
+        row.revision=REV
+        row.learning=("current",)
+        row.outcomes.append(dict(engines=("nano",),answered=True,correction=True))
+        signal=row.signals(REV,row.learning)["nano"]
+        self.assertEqual(signal["feedback"],0)
+        self.assertEqual(signal["understood"],100)
+        self.assertAlmostEqual(signal["known"],100*11/12)
+        self.assertEqual(row.signals("b"*64,())["nano"],{})
+        state=adaptive.Evidence()
+        for _ in range(12):
+            state.observe(adaptive.validate(sample(critical=True,ok=False)),"","",400,False,
+                          {"nano":{"known":100,"feedback":100}})
+        self.assertFalse(state.winner)
 
     def test_rolling_window_is_bounded_and_relearns_after_fallback(self):
         state=adaptive.Evidence()
@@ -150,7 +215,7 @@ class Automatic(base.Rig,unittest.IsolatedAsyncioTestCase):
                 result["engine"]=op[4:]
             if adaptive.REQUEST.get():
                 result["comparison"]=self.data
-            if not self.data["models"]["nano"]["ok"]:
+            if self.data["models"]["nano"]["group"]!=self.data["models"]["whisper"]["group"]:
                 result.update(text="",uncertain=True,conflict=True)
             return result
         return await super().worker(op,body)
@@ -296,3 +361,59 @@ class Automatic(base.Rig,unittest.IsolatedAsyncioTestCase):
             self.assertNotIn("drei",payload)
             self.assertNotIn("Nein",payload)
             self.assertNotIn(SCOPE,payload)
+
+
+class Advisory(unittest.IsolatedAsyncioTestCase):
+    async def test_only_two_public_questions_and_never_a_command(self):
+        from app.speakers import plausibility
+        session=dict(project="P",dialogConsent="run",voiceMemory=True)
+        front=SimpleNamespace(login_key="synthetic-key",sessions={"sid":session},session_valid=lambda s:True)
+        state=dict.fromkeys(("active","joined","detail","coaching","voice","shadow"),True)
+        desk=front.desk=SimpleNamespace(front=front,trial_idle=lambda:True,
+                    dialog_learning=SimpleNamespace(state=lambda p,s:state))
+        ctx=SimpleNamespace(hub=SimpleNamespace(front=front),sid="sid",project="P",source="browser",
+                            cap=4,short=False,overlap=False,rights=("context","deep"),ident="id",serial=1)
+        trace=SimpleNamespace(session=session,shadow=True,detail=True,coaching=True,run="run",generation=0)
+        def case(text):
+            return dict(conflict=True,diagnostic=dict(decoders={
+                "nano":dict(text=text),"whisper":dict(text="Wie entsteht der Regen")}))
+        with patch.object(plausibility.dialog_shadow,"blocked",return_value=""), \
+                patch.object(plausibility.dialog_shadow,"verified",return_value=True), \
+                patch.object(plausibility.dialog_shadow,"ask",return_value=("local","A")) as ask:
+            for phrase in ("Nein","Wie ist mein Code","Wie ist das Wetter in 2 Tagen",
+                           "Wie ist das Passwort","Wie ist synthetic-key","Wie entsteht der Regen"):
+                plausibility.offer(ctx,trace,case(phrase))
+                self.assertIsNone(getattr(desk,"speech_probe",None))
+            example=case("Wie entsteht der Schnee")
+            trace.shadow=False
+            plausibility.offer(ctx,trace,example)
+            self.assertIsNone(getattr(desk,"speech_probe",None))
+            trace.shadow=True
+            plausibility.offer(ctx,trace,example)
+            session["dialogGeneration"]=1
+            await plausibility.tick(desk)
+            ask.assert_not_awaited()
+            trace.generation=1
+            plausibility.offer(ctx,trace,example)
+            await plausibility.tick(desk)
+            ask.assert_awaited_once()
+            self.assertEqual(session["speechHint"],("run",1,["whisper"]))
+            self.assertNotIn("Regen",str(session))
+            self.assertIsNone(desk.speech_probe)
+            self.assertTrue(example["conflict"])
+
+    async def test_verified_disagreement_triggers_one_third_vote_but_no_action(self):
+        decoder=asr.Local()
+        decoder.mode="auto"
+        decoder.available=["nano","2b"]
+        decoder.last=time.monotonic()+500
+        data=np.zeros(64000)
+        data[16000:32000]=.5
+        a="Wie entsteht der Regen im Sommer"
+        b="Wie entsteht der Schnee im Sommer"
+        with patch("app.asr.speech"),patch("app.asr.decode",return_value=dict(text=b)), \
+                patch.object(decoder,"read",side_effect=[a,a]) as read:
+            result=decoder.transcribe(None,base.block(),data,verify=True)
+            self.assertTrue(result["conflict"])
+            self.assertEqual(result["text"],"")
+            self.assertEqual([x.args[0] for x in read.call_args_list],["nano","2b"])

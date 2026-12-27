@@ -295,7 +295,11 @@ class Desk:
                     break
             try:
                 from . import dialog_shadow
-                await dialog_shadow.tick(self)
+                if getattr(self,"speech_probe",None):
+                    from .speakers import plausibility
+                    await plausibility.tick(self)
+                else:
+                    await dialog_shadow.tick(self)
             except ERRORS:
                 pass
 

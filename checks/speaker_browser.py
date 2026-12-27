@@ -524,7 +524,7 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
             if op=="stt":
                 return dict(text="Wie entsteht das Polarlicht Nummer "+str(body[0]),
                     comparison=dict(revision="a"*64,critical=False,models={
-                        "whisper":dict(ok=True,ms=800),"nano":dict(ok=True,ms=150)}))
+                        "whisper":dict(group=1,ms=800),"nano":dict(group=1,ms=150)}))
             return await self.worker(op,body)
         self.h.worker.side_effect=worker
         async with async_playwright() as pw:
@@ -559,6 +559,8 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
                 await page.click("#voiceOpen")
                 await page.click("#voicePeople .speechLab summary")
                 await page.wait_for_selector("#voicePeople .speechLab:has-text('2 / 12 Vergleiche')")
+                cards=await page.locator("#voicePeople .speechLab .score").all_text_contents()
+                self.assertTrue(any("Whisper · 2 / 12" in c and "Cohere Nano · 2 / 12" in c for c in cards))
                 self.assertTrue(await page.evaluate("()=>voicePanel.scrollWidth<=voicePanel.clientWidth+1"))
             finally:
                 await browser.close()

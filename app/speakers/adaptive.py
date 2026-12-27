@@ -1,4 +1,4 @@
-"""Bounded paired observations in the encrypted voice vault. Never store transcripts."""
+"""Bounded local comparisons. Persist no audio, words, decoder groups or dialogue content."""
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 import hmac
@@ -8,7 +8,6 @@ import time
 
 from . import experiment, inputs
 
-# Passed only to the internal worker request of the current authenticated turn.
 REQUEST = ContextVar("speech_comparison", default=None)
 HEADER = "X-B1-ASR-Compare"
 WINDOW = 12
@@ -25,12 +24,18 @@ def revision(value):
 
 
 def validate(data):
-    """Allow only fixed names, booleans, integer durations and the model digest."""
+    """Only equivalence classes for this one utterance. Zero means unusable."""
     if not isinstance(data, dict) or set(data) != {"revision", "critical", "models"}:
         raise ValueError()
-    if type(data["critical"]) is not bool:
+    models=data["models"]
+    if (type(data["critical"]) is not bool or not isinstance(models, dict)
+            or not models.keys() <= set(experiment.MODELS) or len(models)<2):
         raise ValueError()
-    models = experiment.validate(data["models"])
+    for item in models.values():
+        if (not isinstance(item,dict) or set(item)!={"group","ms"}
+                or type(item["group"]) is not int or not 0<=item["group"]<=len(models)
+                or type(item["ms"]) is not int or not 0<=item["ms"]<=60000):
+            raise ValueError()
     return revision(data["revision"]), data["critical"], models
 
 
@@ -41,39 +46,47 @@ class Evidence:
     winner: str = ""
     reason: str = ""
     pending: str = ""
-    # No wall clock timestamps per observation or raw reliability scores.
     recent: list = field(default_factory=list)
+    legacy: bool = False
 
     def reset(self, reason):
         self.samples.clear()
         self.winner = self.pending = ""
         self.recent.clear()
         self.reason = reason
+        self.legacy = False
 
-    def summary(self):
+    def summary(self, signals=None):
         rows = {}
         for name, samples in self.samples.items():
             n = len(samples)
             hits = sum(s[0] for s in samples)
-            critical = sum(s[1] for s in samples if not s[0])
-            ms = round(median(s[2] for s in samples))
-            baseline = round(median(s[3] for s in samples))
-            ready = (name != "whisper" and n == WINDOW and hits >= 11 and not critical
-                     and all(max(s[2], s[3]) <= 4000 for s in samples))
-            rows[name] = dict(count=n, passed=hits, missed=critical, median=ms, reference=baseline,
-                              ready=ready, faster=ready and baseline-ms >= max(40, baseline*.1))
+            critical = sum(s[1] for s in samples)
+            times = sorted(s[2] for s in samples)
+            ms = round(median(times))
+            ready = (not self.legacy and n == WINDOW and hits >= 11 and not critical
+                     and times[-1] <= 4000)
+            score = None
+            if not self.legacy:
+                pace = median(s[3] for s in samples)
+                stable = 100 * sum(s[4] and s[2]<=4000 for s in samples)/n
+                score = experiment.rating(speed=pace, stable=stable, **(signals or {}).get(name,{}))
+            rows[name] = dict(count=n, passed=hits, missed=critical, median=ms,
+                              ready=ready, score=score, legacy=self.legacy)
         return rows
 
-    def observe(self, sample, selected, failure, elapsed, unclear):
+    def observe(self, sample, selected, failure, elapsed, unclear, signals=None):
         version, critical, models = sample
-        if self.version and self.version != version:
+        if self.legacy or self.version and self.version != version:
             self.reset(REASONS[7])
             selected = failure = ""
+            signals = None
         self.version = version
+        groups = [m["group"] for m in models.values()]
+        disputed = 0 in groups or len(set(groups)) != 1
         if selected:
-            if (not failure and models["whisper"]["ok"]
-                    and any(not item["ok"] for item in models.values())):
-                failure=REASONS[1]
+            if not failure and (selected not in models or disputed):
+                failure=REASONS[1] if disputed else REASONS[2]
             self.recent = (self.recent + [[elapsed > 4000, unclear]])[-3:]
             if not failure and len(self.recent) == 3:
                 if all(s[0] for s in self.recent):
@@ -83,38 +96,48 @@ class Evidence:
             if failure:
                 self.reset(failure)
                 return
-        base = models["whisper"]
-        if not base["ok"]:
-            return
+        fastest = min((m["ms"] for m in models.values() if m["group"]), default=0)
         for name, item in models.items():
-            # A row always contains latency on the same utterance for both decoders.
-            point = [item["ok"], critical, item["ms"], base["ms"]]
+            group = item["group"]
+            # In a split pair neither decoder is presumed correct. A critical
+            # dispute holds the entire comparison, including the majority.
+            supported = bool(group) and groups.count(group)>=2
+            point = [supported, critical and disputed, item["ms"],
+                     experiment.speed(item["ms"], fastest) if group else 0, bool(group)]
             self.samples[name] = (self.samples.get(name, []) + [point])[-WINDOW:]
-        stats = self.summary()
-        ready = [n for n, s in stats.items() if s["ready"]]
-        faster = [n for n in ready if stats[n]["faster"]]
-        best = min(faster, key=lambda n: (-stats[n]["passed"], stats[n]["median"])) if faster else (
-            "whisper" if ready else "")
-        if self.winner and self.winner != "whisper" and self.winner not in ready:
+        stats = self.summary(signals)
+        ready = [n for n, s in stats.items() if s["ready"] and n in models]
+        if self.winner and self.winner not in ready:
             self.reset(REASONS[8])
-        elif not self.winner or best == self.pending:
+            return
+        # A near tie keeps the current route. No decoder has a fixed tie-break.
+        def rank(n):
+            return stats[n]["passed"], stats[n]["score"]
+        leaders = [n for n in ready if rank(n)==max(map(rank, ready))]
+        best = leaders[0] if len(leaders)==1 else self.winner if self.winner in leaders else ""
+        if not self.winner or best == self.pending:
             self.winner = best
             self.pending = ""
             if best:
                 self.reason = ""
         else:
-            # One outlier must not bounce an established route between two models.
             self.pending = best if best != self.winner else ""
 
     def dump(self):
         return json.dumps([self.version, self.samples, self.winner, REASONS.index(self.reason),
-                           self.pending, self.recent], separators=(",", ":"), allow_nan=False)
+                           self.pending, self.recent, 2], separators=(",", ":"), allow_nan=False)
 
     @classmethod
     def load(cls, raw):
         if not isinstance(raw, str) or len(raw)>4096:
             raise ValueError()
-        version, rows, winner, reason, pending, recent = json.loads(raw)
+        payload = json.loads(raw)
+        if not isinstance(payload,list) or len(payload) not in (6,7):
+            raise ValueError()
+        legacy = len(payload)==6
+        if not legacy and (type(payload[6]) is not int or payload[6]!=2):
+            raise ValueError()
+        version, rows, winner, reason, pending, recent = payload[:6]
         allowed = ("", *experiment.MODELS)
         if (winner not in allowed or pending not in allowed or not isinstance(rows, dict)
                 or not rows.keys() <= set(experiment.MODELS) or type(reason) is not int
@@ -127,13 +150,29 @@ class Evidence:
         for batch in rows.values():
             if not isinstance(batch, list) or not 1 <= len(batch) <= WINDOW:
                 raise ValueError()
-            for ok, critical, ms, baseline in batch:
-                if (type(ok) is not bool or type(critical) is not bool or
-                        any(type(x) is not int or not 0 <= x <= 60000 for x in (ms,baseline))):
+            for point in batch:
+                if not isinstance(point,list) or len(point)!=(4 if legacy else 5):
                     raise ValueError()
-        state = cls(revision(version), rows, winner, REASONS[reason], pending, recent)
-        if winner and not any(s["ready"] and winner in ("whisper",name)
-                              for name,s in state.summary().items()):
+                ok, critical, ms, pace = point[:4]
+                if (type(ok) is not bool or type(critical) is not bool or
+                        type(ms) is not int or not 0<=ms<=60000 or type(pace) is not int or
+                        not 0<=pace<=(60000 if legacy else 100)):
+                    raise ValueError()
+                if legacy:
+                    point[1] = critical and not ok
+                elif type(point[4]) is not bool or ok and not point[4]:
+                    raise ValueError()
+        state = cls(revision(version), rows, winner, REASONS[reason], pending, recent, legacy)
+        if legacy:
+            if winner and not rows:
+                raise ValueError()
+            # Preserve the previous counts for inspection until the first new
+            # comparison. Never authorize today's choice using a Whisper label.
+            state.winner=state.pending=""
+            state.recent.clear()
+            state.reason=REASONS[7]
+        elif any(name and not state.summary().get(name,{}).get("ready")
+                 for name in (winner,pending)):
             raise ValueError()
         return state
 

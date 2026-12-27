@@ -48,6 +48,18 @@ def unpack(session, result):
     return validate(result)
 
 
+def speed(ms, fastest):
+    """Treat small differences as equivalent on the same recording."""
+    return 100 if ms-fastest < max(40, ms*.1) else round(100*fastest/ms)
+
+
+def rating(*, known=None, understood=None, feedback=None, speed, stable):
+    # Unobserved factors are neither praise nor a penalty.
+    parts = [(35, known), (25, understood), (15, feedback), (15, speed), (10, stable)]
+    seen = [(weight, value) for weight, value in parts if value is not None]
+    return round(sum(w*v for w,v in seen)/sum(w for w,_ in seen), 2)
+
+
 def score(rows, room=False):
     if len(rows)!=len(BROWSER):
         raise ValueError()
@@ -66,6 +78,11 @@ def score(rows, room=False):
                          qualified=len(times)==len(rows) and hits>=10 and not critical and p95<=4000)
     # Only complete, paired evidence can authorize a different decoder.
     ready=[name for name in stats if stats[name]["qualified"]]
-    winner=min(ready, key=lambda name:(-stats[name]["passed"],stats[name]["median"],
-                                      stats[name]["p95"],name!="whisper"), default="")
+    for name in ready:
+        s=stats[name]
+        pace=median(speed(row[name]["ms"],min(row[k]["ms"] for k in ready)) for row in rows)
+        s["score"]=rating(known=100*s["passed"]/len(rows), speed=pace,
+                          stable=100*max(1,s["median"])/max(1,s["p95"]))
+    winner=max(ready,key=lambda name:(stats[name]["passed"],stats[name]["score"],
+                                     -stats[name]["p95"]),default="")
     return stats,winner

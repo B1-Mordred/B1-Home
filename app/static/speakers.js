@@ -262,27 +262,30 @@ window.voiceUI=(()=>{
       box.append(element("h4","Automatischer Vergleich"));
       if(t.collecting&&!t.automatic.length)box.append(element("p","Wartet auf eine vollständig geprüfte Äußerung. Du kannst ganz normal mit JARVIS sprechen."));
       for(const [i,r] of t.automatic.entries()){
-        const peers=Object.entries(r.models).filter(([id])=>id!=="whisper");
+        const peers=Object.entries(r.models);
         const decision=r.pause?"Basisbetrieb · "+r.pause:
           r.selected?"Automatische Wahl · "+names[r.selected]:
           r.recommended?"Empfehlung · "+names[r.recommended]:
-          !peers.length?"Bisher nur Whisper · lokale Zusatzmodelle prüfen":
+          peers.length<2?"Warte auf zwei verfügbare Erkenner":
           t.effective===1?"Nur messen":"Noch keine geeignete Wahl";
         box.append(element("strong",r.input+" "+(i+1)+(r.persistent?"":" · nur diese Sitzung")),
           element("p",decision));
-        if(!peers.length&&r.models.whisper)box.append(element("small","Whisper · Median "+r.models.whisper.median+" ms"));
         const grid=element("div",undefined,"score");
         for(const [id,m] of peers){
           const card=element("section",undefined,m.ready?"pass":"");
           card.append(element("strong",names[id]+" · "+m.count+" / 12 Vergleiche"),
-            element("span",m.passed+" von "+m.count+" stimmen mit Whisper überein"),
-            element("small","Median "+m.median+" ms · Whisper "+m.reference+" ms"),
-            element("small",m.missed+" kritische Abweichungen"));
+            element("span",m.legacy?"Frühere Whisper-Reihe · ohne Wertung":
+              m.passed+" von "+m.count+" durch einen weiteren Erkenner bestätigt"),
+            element("small","Median "+m.median+" ms"),
+            element("small",m.missed+" kritische Konflikte"),
+            element("small",m.legacy?"Neue Messreihe beim nächsten Vergleich":
+              m.ready?"Vergleichsgrenzen erfüllt":m.count<12?"Weitere Vergleiche nötig":
+              m.missed?"Widerspruch bei kritischer Aussage":m.passed<11?"Zu wenige Bestätigungen":"Über vier Sekunden"));
           grid.append(card);
         }
         box.append(grid);
       }
-      box.append(element("small","Übereinstimmung misst, ob zwei Erkenner dieselben Wörter hören. Die tatsächliche Trefferquote lässt sich mit den freiwilligen Testaufnahmen prüfen."),
+      box.append(element("small","Übereinstimmung allein beweist keine richtige Erkennung. Bei kritischen Widersprüchen bleibt die Ausführung gesperrt. Der freiwillige Test prüft alle Erkenner am vorgegebenen Wortlaut."),
         element("h4","Freiwilliger Sprachtest"),
         element("small","Zwölf vorgegebene Proben ohne Befehlsausführung. Diese Auswertung bleibt bis zu 24 Stunden im Arbeitsspeicher."));
       const input=element("select");

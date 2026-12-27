@@ -1043,7 +1043,8 @@ class Speakers:
             token=ASR_DETAIL.set(detailed)
             try:
                 result=await self.optimizer.hear(tuning_key,person,clip,still_valid,
-                    eligible=not ctx.overlap and personal_input(),full=not ctx.short,browser=acoustic)
+                    eligible=not ctx.overlap and personal_input(),full=not ctx.short,browser=acoustic,
+                    ctx=ctx,trace=trace if detailed else None)
             finally:
                 ASR_DETAIL.reset(token)
             recovered = False
@@ -1069,6 +1070,11 @@ class Speakers:
             if result.get("conflict"):
                 if detailed:
                     trace.rejection("conflict")
+                    from . import plausibility
+                    try:
+                        plausibility.offer(ctx,trace,result)
+                    except UNAVAILABLE:
+                        pass
                 return REPEAT if person else ""
             text = result["text"].strip()
             if person and not ctx.short and ctx.source == "browser" and not ctx.overlap:
@@ -1253,6 +1259,7 @@ class Speakers:
             self.quality.tool(ctx.project,ctx.intent,final)
             if trace and verified and self.serial==serial:
                 trace.voice(ctx,final,follow,response)
+                self.optimizer.outcome(ctx,trace,final)
                 if ui is not None and trace.detail and trace.detail.id in trace.session.get("dialogAudio",{}):
                     ui["diagnosticTurn"]=trace.detail.id
             elif trace and trace.detail and self.serial==serial and not verified:

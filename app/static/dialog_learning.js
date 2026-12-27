@@ -65,6 +65,12 @@
       s.shadowBlock==="automation"?" · Automatik aus":s.shadowQueue!=null?" · Warteschlange "+s.shadowQueue:"";
     $("learnState").textContent=project+" · "+state+(s.active&&!joined?" · Hier mit Code freigeben.":"")+
       (s.active&&joined&&!s.voice?" · Sprachgedächtnis aus":"")+(s.remembered?" · Dauerhaft freigegeben":"")+wait;
+    if(s.speechHint){
+      const decoders={nano:"Cohere Nano","2b":"Cohere 2B",whisper:"Whisper"};
+      const names=s.speechHint.map(id=>decoders[id]).join(" und ");
+      $("learnState").textContent+=" · Letzte Sprachprüfung durch lokales Zweitmodell · "+
+        (names?"plausiblere Variante von "+names:"nicht eindeutig")+" · nur Hinweis";
+    }
     $("learnVoiceHint").hidden=!s.active||!joined||s.voice;
     $("learnPermanent").hidden=!s.canRemember||s.remembered;
     $("learnIncompatible").hidden=!s.allowed||!s.active||s.canRemember;

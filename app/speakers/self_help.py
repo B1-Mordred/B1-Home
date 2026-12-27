@@ -219,7 +219,7 @@ def rights(front, p, ctx):
 
 async def speech(front, ctx):
     intro = ("Ab Stufe 3 kann ich nach zwölf Vergleichen pro Stimme und Eingang den Erkenner wechseln. "
-             "Dafür müssen mindestens elf Ergebnisse übereinstimmen, ohne kritischen Fehler und mit Zeitgewinn. ")
+             "Mindestens elf Ergebnisse brauchen eine zweite Bestätigung. Bei kritischen Widersprüchen führe ich nichts aus. ")
     optimizer = front.speakers.optimizer
     if not ctx:
         status = await model_status.speech(front)
@@ -242,7 +242,7 @@ async def speech(front, ctx):
     if level and optimizer.automatic():
         record = optimizer.records.get((ctx.project, ctx.ident, ctx.channel, ctx.mic))
         if record:
-            counts = [len(rows) for name,rows in record.live.samples.items() if name != "whisper"]
+            counts = [] if record.live.legacy else [len(rows) for rows in record.live.samples.values()]
             if counts:
                 detail += f" Am Eingang liegen bis zu {max(counts)} von {adaptive.WINDOW} Vergleichen vor."
     return intro + f"Für dich gilt Stufe {level}, {mode}." + detail
