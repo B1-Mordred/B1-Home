@@ -723,7 +723,12 @@ async function openMic(button,includeExtras=false){
     if(window.voiceUI?.mode()==="verified"&&!voiceSerial)throw new Error("Stimmprüfung nicht verfügbar.");
     if(voiceSerial){
       window.voiceUI.inputReady("0",lease.interruptible);
-      if(includeExtras&&$("wake").checked)await window.voiceUI.extra(ctx,stream);
+      if(includeExtras&&$("wake").checked){
+        // Some browsers reveal the device list only after the first grant.
+        await devices();
+        if(mark!==epoch||stream!==source||!$("wake").checked)return;
+        await window.voiceUI.extra(ctx,stream);
+      }
     }
     if(mark!==epoch)return;
     const node=new AudioWorkletNode(ctx,"b1-pcm");node.port.onmessage=e=>frame(e.data);

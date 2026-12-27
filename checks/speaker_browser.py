@@ -255,6 +255,7 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
                     navigator.mediaDevices.getUserMedia=async({audio})=>{
                         const id=audio.deviceId?.exact;
                         requested.push(id);
+                        if(sessionStorage.missing==="until-grant")delete sessionStorage.missing;
                         const dest=new AudioContext().createMediaStreamDestination();
                         dest.stream.getAudioTracks()[0].getSettings=()=>({deviceId:id});
                         return dest.stream;
@@ -294,7 +295,7 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
                 async with page.expect_response("**/api/audio/release"):
                     await page.evaluate('()=>$("wake").click()')
                 await page.evaluate('()=>$("wake").click()')
-                await page.wait_for_function("()=>reads>=3")
+                await page.wait_for_function("()=>requested.length===3")
                 self.assertEqual(await page.evaluate("requested"), ["main","main","usb"])
                 await page.evaluate('()=>{$("wake").click();sessionStorage.missing="yes";}')
                 await page.reload()
@@ -302,6 +303,10 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(await page.evaluate(choices), ["main","desk","usb","room"])
                 self.assertEqual(await page.locator("#audioPrefs [data-missing]").count(), 4)
                 self.assertEqual(await page.evaluate("requested"), [])
+                await page.evaluate('()=>{sessionStorage.missing="until-grant";$("wake").click();}')
+                await page.wait_for_function("()=>requested.length===2")
+                self.assertEqual(await page.evaluate("requested"), ["main","usb"])
+                self.assertEqual(await page.evaluate(choices), ["main","desk","usb","room"])
             finally:
                 await browser.close()
 
