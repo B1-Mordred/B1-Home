@@ -399,7 +399,8 @@ class Displays:
                 raise ValueError()
             if not voice_access(person, view is not None):
                 from ..wled import voice
-                if not voice.parse(text):
+                naming=(p,person.ident,source+"/"+r["identity"]) in self.w.d.wled.discovery.questions
+                if not voice.parse(text) and not (naming and voice.label(text)):
                     raise ValueError()
             phrase = normal(text)
             outcome = "denied"

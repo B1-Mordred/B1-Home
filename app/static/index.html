@@ -507,13 +507,26 @@
         <div class="row"><label>Leuchte<select id="wledDevice"></select></label>
           <button id="wledView">Status lesen</button><button id="wledOff">Aus</button></div>
       </div>
+      <div class="row"><output id="wledNetwork" role="status"></output>
+        <button id="wledRefresh">Liste aktualisieren</button></div>
+      <p id="wledNaming" hidden>Neuen Controller benennen? Sag als Administrator „Suche WLED-Leuchten“ und antworte zum Beispiel mit „Eckleuchte im Wohnzimmer“.</p>
       <output id="wledFeedback" role="status"></output>
+      <details id="wledCatalogue" hidden><summary id="wledEffectCount"></summary>
+        <p>JARVIS steuert Dauerlicht und Lauflicht. Weitere Effekte kannst du direkt in WLED wählen.</p>
+        <p id="wledEffects"></p>
+      </details>
       <details id="wledSettings">
         <summary>Leuchten und Grenzen</summary>
-        <p>Trage die Kennung aus B1_WLED_DEVICES ein. Vergleiche beim Zuordnen MAC-Adresse und Pixelzahl mit WLED. Der Name dient als Sprachziel.</p>
+        <p>Erkannte Leuchten starten bei eindeutiger Projektwahl automatisch auf Stufe 2. Zum Umbenennen Name und Raum eintragen und „Auswahl ändern“ wählen.</p>
+        <div class="row" id="wledUnbound" hidden>
+          <label>Noch nicht zugeordnet<select id="wledCandidate"></select></label>
+          <button id="wledChoose">Kennung übernehmen</button>
+        </div>
+        <p>Für eine manuelle Zuordnung die erkannte Kennung oder eine Kennung aus B1_WLED_DEVICES verwenden. Prüfe MAC-Adresse und Pixelzahl am Gerät.</p>
         <div class="row">
           <label>Kennung<input id="wledKey" maxlength="31" placeholder="ecke"></label>
           <label>Name für Sprache<input id="wledName" maxlength="40" placeholder="Eckleuchte"></label>
+          <label>Raum<input id="wledRoom" maxlength="40" placeholder="Wohnzimmer"></label>
           <label>Gerätestufe<select id="wledCap"></select></label>
           <label>Maximum in %<input id="wledMax" type="number" min="1" max="100" value="60"></label>
         </div>

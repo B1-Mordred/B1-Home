@@ -70,6 +70,8 @@ def parse(text, previous=""):
         or text.lstrip().startswith("/")
     ):
         raise ValueError()
+    if light:=light_intent(text):
+        return Intent("wled",2,"wled",*light)
     clean = text.strip().rstrip(".?!")
     simple = re.sub(r"^bitte +", "", clean.casefold().replace(",", "").strip())
     phrase = normal(simple)
@@ -108,8 +110,6 @@ def parse(text, previous=""):
         return Intent("capabilities", 1, "speakers", "missingSearch")
     if query:
         return Intent("web", 3, "research", query)
-    if light:=light_intent(text):
-        return Intent("wled",2,"wled",*light)
     from ..valetudo.voice import parse as vacuum_intent
     vacuum=vacuum_intent(simple)
     if vacuum:return Intent("vacuum",3,"vacuum",*vacuum)
@@ -454,6 +454,12 @@ def location_reply(ctx,text,shared,selection=None):
 
 
 async def dispatch(hub, ctx, text):
+    from ..wled import voice as lights
+    if answer:=lights.reply(ctx,text):
+        ctx.intent=Intent("wled",2,"wled",*answer)
+        return await lights.handle(hub,ctx,ctx.intent)
+    if ctx.previous=="wled":
+        raise ValueError()
     stream = ctx.stream
     short = getattr(ctx, "short", False)
     if not short and not ctx.overlap:

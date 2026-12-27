@@ -73,6 +73,9 @@ chmod 700 .local/vacuum
 test ! -L .local/wled
 mkdir -p .local/wled
 chmod 700 .local/wled
+test ! -L .local/wled-discovery
+mkdir -p .local/wled-discovery
+chmod 700 .local/wled-discovery
 test ! -L .local/stations70
 mkdir -p .local/stations70 .local/iot .local/forge65 .local/usb65
 chmod 700 .local/stations70 .local/iot .local/forge65 .local/usb65
@@ -201,7 +204,7 @@ export B1_CAMERAS_ENABLED=false B1_CAMERA_HASH="" B1_CAMERA_LINK_HASH=""
 . ./deploy/cameras.sh
 . ./deploy/nodes.sh
 . ./deploy/valetudo.sh
-# Default on for configured local lights, including installations with an older .env.
+# Default on even for installations with an older .env.
 lights_enabled=${B1_WLED_ENABLED:-$(read_value B1_WLED_ENABLED)}
 export B1_WLED_READY=false
 light_compose() {
@@ -209,18 +212,25 @@ light_compose() {
 }
 light_down() {
   if test -f .local/wled.active; then
-    light_compose down
-    rm -f .local/wled.active .local/wled/gateway.sock
+    light_compose --profile '*' down
+    rm -f .local/wled.active .local/wled/gateway.sock .local/wled-discovery/wled.json
   fi
 }
 light_start() {
   test "$B1_WORKBENCH_ENABLED" = true && test "${lights_enabled:-true}" = true || return 0
   B1_WLED_DEVICES=${B1_WLED_DEVICES:-$(read_value B1_WLED_DEVICES)}
-  test -n "$B1_WLED_DEVICES" || return 0
-  export B1_WLED_DEVICES
-  compose stop web
+  B1_WLED_MDNS=${B1_WLED_MDNS:-$(read_value B1_WLED_MDNS)}
+  export B1_WLED_MDNS=${B1_WLED_MDNS:-true} B1_WLED_DEVICES
+  set -- lights
+  if test "$B1_WLED_MDNS" = true; then
+    set -- lights announcements
+  elif test -z "$B1_WLED_DEVICES"; then
+    return 0
+  fi
+  if test -f .local/web.ready; then compose stop web; fi
+  rm -f .local/wled-discovery/wled.json
   touch .local/wled.active
-  if light_compose up --no-build --pull never --wait --wait-timeout 35 -d lights; then
+  if light_compose up --no-build --pull never --wait --wait-timeout 35 -d "$@"; then
     export B1_WLED_READY=true
   else
     light_down

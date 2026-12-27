@@ -418,21 +418,32 @@ esac
         self.assertNotIn("terminals.yaml",self.invoke("start"))
 
     def test_local_lights_default_on_and_explicit_revoke(self):
-        self.assertNotIn("wled.yaml",self.invoke("install"))
+        log=self.invoke("install")
+        self.assertIn("-d lights announcements",log)
         settings=self.root/".env"
         self.assertIn("B1_WLED_ENABLED=true",settings.read_text())
-        # An existing installation only needs its controller addresses.
-        settings.write_text(settings.read_text().replace("B1_WLED_ENABLED=true","").replace(
-            "B1_WLED_DEVICES=", "B1_WLED_DEVICES=ecke=192.168.65.40"))
+        self.assertIn("B1_WLED_MDNS=true",settings.read_text())
+        # Existing installations require no WLED configuration or special offline flag.
+        settings.write_text("\n".join(line for line in settings.read_text().splitlines() if not line.startswith("B1_WLED_"))+"\n")
+        for mode in ("offline","start"):
+            log=self.invoke(mode)
+            self.assertIn("-d lights announcements",log)
+            self.assertIn("wled.yaml up --no-build --pull never",log)
+        with settings.open("a") as f:
+            f.write("B1_WLED_MDNS=false\n")
+        self.assertNotIn("-d lights",self.invoke("offline"))
+        with settings.open("a") as f:
+            f.write("B1_WLED_DEVICES=ecke=192.168.65.40\n")
         for mode in ("offline","start"):
             log=self.invoke(mode)
             self.assertIn("wled.yaml up --no-build --pull never",log)
+            self.assertNotIn("-d lights announcements",log)
             self.assertLess(log.index("-d lights"),log.index("120 web"))
             self.assertNotIn("wled.yaml build",log)
         with settings.open("a") as f:
             f.write("\nB1_WLED_ENABLED=false\n")
         log=self.invoke("offline")
-        self.assertIn("wled.yaml down",log)
+        self.assertIn("wled.yaml --profile * down",log)
         self.assertNotIn("-d lights",log)
         self.assertNotIn("wled.yaml",self.invoke("start"))
         self.env.update(B1_WLED_ENABLED="true",B1_WORKBENCH_ENABLED="false")

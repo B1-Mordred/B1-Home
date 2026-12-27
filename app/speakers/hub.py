@@ -997,7 +997,9 @@ class Speakers:
                 return ""
             voice_ok=True
             uncertain=commands.parse(text,ctx.previous) if result.get("uncertain") and not ctx.short and not routing.plan(text) else None
-            if result.get("uncertain") and (not uncertain or uncertain.name in (
+            if result.get("uncertain") and (ctx.previous=="wled" or
+                    (ctx.project,ctx.ident,ctx.channel) in self.front.desk.wled.discovery.questions or
+                    not uncertain or uncertain.name in (
                     "web", "dialog", "askWeb", "inventory", "booking", "partner", "wled") or
                     uncertain.name=="mission" and uncertain.arg in {"standing","watchInbox","watchStatus","watchQuiet"}):
                 # The pending booking was consumed at turn start. Never reuse
@@ -1057,6 +1059,11 @@ class Speakers:
                 ui["fullAnswer"] = display
             if not ctx.combined and ctx.intent.name != "inventory" and routing.readonly(ctx.intent) and response:
                 routing.remember(ctx, ("read",ctx.intent))
+            if ctx.intent.name=="info" and len(display)<150 and self.front.desk.wled.enabled:
+                from ..wled.voice import question
+                if prompt:=question(ctx,self.front.desk.wled,automatic=True):
+                    display=display+" "+prompt
+                    response=display
             self.dialog.finish(ctx, text, display)
             self.prepare_delivery(ctx, text, response)
             if ctx.intent.name not in ("dialog", "info", "clear", "web", "handoff", "pause", "capabilities", "preference"):

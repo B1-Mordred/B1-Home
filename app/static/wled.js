@@ -1,6 +1,6 @@
 "use strict";
 window.wledUI=({panel,sendAction,confirmAction,bind,options,reload,val,empty})=>{
-  let scope="",model=null,layout="";
+  let scope="",model=null,layout="",version=0,dirty=false,reading=false;
   const device=()=>val("wledDevice"),num=id=>$(id).valueAsNumber;
   const label=id=>val(id).trim().toLowerCase();
   const current=()=>model?.devices.find(row=>row.device===device());
@@ -8,9 +8,9 @@ window.wledUI=({panel,sendAction,confirmAction,bind,options,reload,val,empty})=>
   const rgb=["weiß","rot","grün","blau","türkis","violett","gelb","orange","rosa"];
   options("wledCap",["Aus","Lesen und Vorschau","Direkt schalten","Ausschalttimer","Geplantes Lichtbild"].map((x,i)=>[i,i+" · "+x]));
   function reset(){
-    scope="";model=null;layout="";empty("wledRows");$("wledPanel").hidden=true;
+    scope="";model=null;layout="";version++;dirty=false;empty("wledRows","wledEffects","wledNetwork","wledCandidate","wledEffectCount");$("wledPanel").hidden=true;
     empty("wledDevice","wledScene","wledFeedback","wledTitle","wledWhen");
-    for(const id of ["wledKey","wledName","wledSceneName"])$(id).value="";
+    for(const id of ["wledKey","wledName","wledRoom","wledSceneName"])$(id).value="";
     $("wledCap").value="2";$("wledMax").value=60;
   }
   function palette(r){
@@ -66,9 +66,16 @@ window.wledUI=({panel,sendAction,confirmAction,bind,options,reload,val,empty})=>
   }
   function select(){
     const r=current();
+    dirty=false;$("wledRoom").value=r?.room||"";
     $("wledKey").value=r?.device||"";$("wledName").value=r?.name||"";
     $("wledMax").value=r?.maximum??60;$("wledCap").value=r?.cap??2;
-    $("wledSettings").open=!r;
+    $("wledSettings").open=!r||!!model.discovery?.candidates?.length;
+    $("wledNaming").hidden=!r?.unnamed;
+    $("wledCatalogue").hidden=!r?.effectCount;
+    text("wledEffectCount",r?.effectCount?"Firmware · "+r.effectCount+" Effektplätze":"");
+    text("wledEffects",r?.available?.length?r.available.map(x=>x.id+" · "+x.name).join("  /  "):"Keine Effektliste empfangen.");
+    $("wledLimit").title="Name, Raum und Grenzen der gewählten Leuchte ändern";
+    $("wledSettings").oninput=()=>{dirty=true;};
     $("wledControls").hidden=!r;
     $("wledPair").disabled=model.level<2;
     $("wledLimit").disabled=$("wledForget").disabled=!r||model.level<2;
@@ -108,9 +115,18 @@ window.wledUI=({panel,sendAction,confirmAction,bind,options,reload,val,empty})=>
   function render(s){
     if(!s.wled?.enabled||scope!==s.project)reset();
     if(!s.wled?.enabled)return;
-    model=s.wled;scope=s.project;
+    model=s.wled;scope=s.project;version++;
+    const d=model.discovery||{},candidates=d.candidates||[];
+    options("wledCandidate",candidates.map(r=>[r.device,r.device+" · "+r.pixels+" Pixel"+(r.blocked?" · entfernt":"")]));
+    $("wledUnbound").hidden=!candidates.length;
+    $("wledRefresh").disabled=model.level<1;
+    const count=model.devices.filter(r=>r.advertised).length;
+    const status={waiting:"WLED-Suche läuft …",ready:"mDNS · "+count+" im Projekt erreichbar",
+      disabled:"Automatische Suche aus",locked:"Erkennung gesperrt",interface:"Keine geeignete LAN-Schnittstelle",
+      error:"mDNS nicht verfügbar",unverified:"Keine WLED-Antwort bestätigt",unavailable:"Gateway nicht erreichbar"};
+    text("wledNetwork",(status[d.status]||"")+(candidates.length?" · "+candidates.length+" ohne Zuordnung":""));
     $("wledPanel").hidden=false;
-    options("wledDevice",model.devices.map(r=>[r.device,r.name+" · "+r.device]));
+    options("wledDevice",model.devices.map(r=>[r.device,[r.name,r.room,r.changed?"Gerät prüfen":r.device].filter(Boolean).join(" · ")]));
     select();
   }
   function command(){
@@ -145,7 +161,27 @@ window.wledUI=({panel,sendAction,confirmAction,bind,options,reload,val,empty})=>
   $("wledDevice").onchange=select;
   $("wledScene").onchange=scene;
   $("wledMode").onchange=$("wledColor").onchange=mode;
-  const limits=()=>({name:label("wledName"),cap:Number(val("wledCap")),maximum:num("wledMax")});
+  $("wledChoose").onclick=()=>{
+    $("wledKey").value=val("wledCandidate");$("wledName").value=$("wledRoom").value="";
+    $("wledMax").value=60;$("wledCap").value="2";dirty=true;
+    $("wledName").focus();
+  };
+  bind("wledRefresh",async()=>{
+    const project=scope,wled=await sendAction("wled",{verb:"discover",value:{}});
+    if(scope===project)render({project,wled});
+    return $("wledNetwork").textContent;
+  });
+  setInterval(async()=>{
+    if(!panel.open||panel.dataset.section!=="nodes"||!model?.enabled||document.hidden||$("confirm").open||reading||dirty)return;
+    const mark=version;reading=true;
+    try{
+      const data=await (await api("desk?wled=1",undefined,AbortSignal.timeout(4000))).json();
+      if(mark===version&&panel.open&&scope===data.project&&!dirty&&panel.dataset.section==="nodes"&&!$("confirm").open
+        &&JSON.stringify(model)!==JSON.stringify(data.wled))render(data);
+    }catch{if(mark===version)text("wledNetwork","Gerätestand nicht verfügbar");}
+    finally{reading=false;}
+  },6000);
+  const limits=()=>({name:label("wledName"),room:label("wledRoom"),cap:Number(val("wledCap")),maximum:num("wledMax")});
   bind("wledPair",()=>send("pair",{device:label("wledKey"),...limits()}));
   bind("wledLimit",()=>send("limit",limits()));
   bind("wledForget",()=>send("forget"));

@@ -40,3 +40,6 @@
 #wledPanel .nodeStrip{grid-template-columns:repeat(auto-fit,minmax(min(100%,21rem),1fr))}
 #wledFeedback{display:block;color:var(--a);overflow-wrap:anywhere}
 #wledOff{color:#ffb69e;border-color:#bc715b}
+#wledNetwork{color:var(--a);margin-right:auto;align-self:center}
+#wledEffects{max-height:12rem;overflow:auto;line-height:1.75;overflow-wrap:anywhere}
+#wledNaming{border-left:2px solid var(--a);padding-left:.8rem}

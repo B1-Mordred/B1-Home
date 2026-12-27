@@ -10,6 +10,7 @@ from .. import authority, knowledge
 from ..nodes import catalog as c
 from ..nodes import rpc
 from . import protocol as v
+from .onboarding import Onboarding, validate_label
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS wled_lights(
@@ -41,6 +42,7 @@ class Lights:
         self.jobs = {}
         self.expires = {}
         self.stops = set()
+        self.discovery = Onboarding(self)
 
     def rows(self, p):
         return [
@@ -67,7 +69,7 @@ class Lights:
 
     def state(self, p):
         level = self.level(p)
-        return {
+        result = {
             "enabled": self.enabled,
             "level": level,
             "devices": [
@@ -90,6 +92,11 @@ class Lights:
             if self.enabled and not self.d.initiative.private(p)
             else [],
         }
+
+        result["discovery"] = (
+            self.discovery.state(p, result["devices"]) if self.enabled else {}
+        )
+        return result
 
     def check(self, p, s, n, r=None, auto=False):
         if (
@@ -144,6 +151,7 @@ class Lights:
         return {"text": answer}
 
     def abort(self, p, force=False):
+        self.discovery.clear(p)
         for r in self.rows(p):
             self.invalidate(r)
             if self.enabled and (force or r["device"] in self.live):
@@ -156,12 +164,15 @@ class Lights:
 
     def erase(self, p):
         self.abort(p)
+        for row in self.rows(p):
+            self.discovery.forget(row["board"]["mac"])
         self.db.execute("DELETE FROM wled_lights WHERE project=?", (p,))
 
     async def shutdown(self):
         for dev in list(self.jobs):
             self.cancel(dev)
         self.enabled = False
+        self.discovery.questions.clear()
         self.pending.clear()
         if self.stops:
             await asyncio.gather(*tuple(self.stops), return_exceptions=True)
@@ -171,6 +182,7 @@ class Lights:
             "wled",
             "inspect",
             device=r["device"],
+            mac=r["board"]["mac"],
             **({"capture": r["maximum"]} if capture else {}),
         )
         if result["board"] != r["board"]:
@@ -275,14 +287,15 @@ class Lights:
         detail = MANAGE[op] + " · " + dev
         plan = None
         if op in ("pair", "limit"):
-            c.fields(data, ("device", "name", "cap", "maximum"))
-            label = v.name(data["name"])
-            cap = authority.level(data.get("cap", 2))
-            maximum = c.integer(data.get("maximum", 60), 1, 100)
-            if cap > self.level(p) or any(
-                row["device"] != dev and row["name"].casefold() == label.casefold()
-                for row in self.rows(p)
-            ):
+            c.fields(data, ("device", "name", "room", "cap", "maximum"))
+            label, room = validate_label(
+                self, p, dev, data["name"], data.get("room", (r or {}).get("room", ""))
+            )
+            cap = authority.level(data.get("cap", (r or {}).get("cap", 2)))
+            maximum = c.integer(
+                data.get("maximum", (r or {}).get("maximum", 60)), 1, 100
+            )
+            if cap > self.level(p):
                 raise ValueError()
             if op == "pair":
                 info = await self.call("wled", "inspect", device=dev)
@@ -293,9 +306,9 @@ class Lights:
                 ).fetchone():
                     raise ValueError()
                 r = {"project": p, "device": dev, "board": board, "scenes": {}}
-            r.update(name=label, cap=cap, maximum=maximum)
+            r.update(name=label, room=room, unnamed=False, cap=cap, maximum=maximum)
             b = r["board"]
-            detail += f" · {label} · {b['mac']} · {b['pixels']} Pixel · Stufe {cap} · maximal {maximum} %"
+            detail += f" · {label} · {room or 'ohne Raum'} · {b['mac']} · {b['pixels']} Pixel · Stufe {cap} · maximal {maximum} %"
         elif op == "capture":
             self.check(p, s, 2, r)
             c.fields(data, ("device", "name"))
@@ -329,6 +342,12 @@ class Lights:
         data = json.loads(c.dump(a["value"]))
         if len(c.dump(data)) > 8192:
             raise ValueError()
+        if op == "discover":
+            c.fields(data, ())
+            self.check(p, s, 1)
+            await self.discovery.refresh()
+            self.check(p, s, 1)
+            return self.state(p)
         if op in MANAGE:
             revision = self.d.revision.get(p, 0)
             r, plan, detail = await self.manage(p, s, op, data)
@@ -400,10 +419,12 @@ class Lights:
         self.invalidate(r)
         with self.db:
             if op == "forget":
+                self.discovery.forget(r["board"]["mac"])
                 self.db.execute(
                     "DELETE FROM wled_lights WHERE project=? AND device=?", (p, dev)
                 )
             elif op == "pair":
+                self.discovery.allow(r["board"]["mac"])
                 self.db.execute(
                     "INSERT INTO wled_lights VALUES(?,?,?,?)",
                     (p, dev, r["board"]["mac"], c.dump(r)),

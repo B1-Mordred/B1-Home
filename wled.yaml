@@ -1,9 +1,29 @@
-# Only this process can see the fixed IP list. No published ports or vault access.
+# Only the DNS-SD listener joins the LAN. It cannot reach the gateway socket or vault.
 services:
+  announcements:
+    profiles: [mdns]
+    image: b1-home-web:3
+    command: [app.wled.mdns]
+    environment:
+      B1_WLED_INTERFACE: "${B1_WLED_INTERFACE:-}"
+    user: "${B1_UID:-1000}:${B1_GID:-1000}"
+    init: true
+    read_only: true
+    restart: unless-stopped
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging: {driver: "none"}
+    mem_limit: 96m
+    pids_limit: 24
+    cpus: 0.25
+    network_mode: host
+    volumes:
+      - ./.local/wled-discovery:/discovery
   lights:
     image: b1-home-web:3
     command: [app.wled.gateway]
     environment:
+      B1_WLED_MDNS: "${B1_WLED_MDNS:-true}"
       B1_WLED_DEVICES: "${B1_WLED_DEVICES:-}"
     user: "${B1_UID:-1000}:${B1_GID:-1000}"
     init: true
@@ -16,6 +36,7 @@ services:
     pids_limit: 32
     cpus: 0.5
     volumes:
+      - ./.local/wled-discovery:/discovery:ro
       - ./.local/wled:/wled
     networks: [light-lan]
     healthcheck:

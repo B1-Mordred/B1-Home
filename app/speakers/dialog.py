@@ -230,7 +230,9 @@ class Dialogue:
             kind = "dialog"
         if not self.allowed(ctx):
             return
-        if kind not in READ | {"dialog", "info", "scene", "web"}:
+        if getattr(ctx,"wled_question",False):
+            kind="wled"
+        elif kind not in READ | {"dialog", "info", "scene", "web"}:
             from . import routing
             # Open a follow-up only for a successful, repeatable read. Booking
             # and network consent still require a separately activated full turn.

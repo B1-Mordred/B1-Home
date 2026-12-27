@@ -57,7 +57,7 @@ async def answer(world, hub, r, person, text, check, before, *, workspace, booki
     key = dialog.Dialogue.key(ctx)
     previous = store.room_reports.pop(key,None) if store else None
     ctx.reference = routing.begin(ctx,text)
-    if action:=voice.parse(text):
+    if action:=(voice.reply(ctx,text) or voice.parse(text)):
         if booking or before!=hub.sound.epoch:
             raise ValueError()
         ctx.intent=commands.Intent("wled",2,"wled",*action)

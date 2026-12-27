@@ -2,7 +2,9 @@
 
 import json
 import re
+import time
 
+from ..nodes import catalog as c
 from . import protocol as v
 
 COLORS = {name.casefold(): name for name in v.COLORS if name != "aus"}
@@ -61,12 +63,28 @@ def parse(text):
     )
     if re.search(r"\b(?:nicht|kein\w*|oder|statt|danach|dann|nein)\b", phrase):
         return
+    phrase = re.sub(r"\bw[- ]?led\b-?", "wled ", phrase).replace("  ", " ").strip()
+    if re.fullmatch(
+        r"(?:(?:such|suche|finde|zeige|erkenne) (?:mir )?(?:nach )?(?:alle |neue |neuen )?|welche )?wled"
+        r"(?: (?:controllern?|leuchten|geräten?|suche|erkennung))?(?: hast du gefunden| gibt es)?"
+        r"(?: im (?:lokalen )?(?:netzwerk|netz|wlan))?",
+        phrase.rstrip("?"),
+    ):
+        return "", json.dumps({"op": "discover"})
+    room = ""
+    match = re.search(
+        r" (?:im|in der) ([a-zäöü0-9]+(?: [a-zäöü0-9]+){0,2}?)(?= auf | (?:an|ein|aus|in [0-9]+ minuten aus)$|$)",
+        phrase,
+    )
+    if match:
+        room = match[1]
+        phrase = phrase[: match.start()] + phrase[match.end() :]
     target = ""
     if at := re.fullmatch(r"(.+) (?:an der|auf der|am) " + NAME, phrase):
         phrase, target = at[1], at[2]
 
     def intent(op, **values):
-        return target, json.dumps(dict(op=op, **values))
+        return target, json.dumps(dict(op=op, room=room, **values))
 
     if m := re.fullmatch(
         r"(?:starte |aktiviere )(?:(?:das|ein) )?(?:"
@@ -134,6 +152,90 @@ def parse(text):
             )
 
 
+def question(ctx, lights, *, automatic=False):
+    """Offer one local device at a time to a verified administrator, never to a room at large."""
+    from ..speakers import capabilities, privacy
+
+    if (
+        getattr(getattr(ctx, "person", None), "role", "") != "admin"
+        or not ctx.ident
+        or ctx.short
+        or ctx.overlap
+        or getattr(ctx, "booking", None)
+        or ctx.previous
+        or not capabilities.permitted(ctx, "wled")
+        or privacy.shared_room(ctx)
+    ):
+        return ""
+    ctx.check()
+    p = ctx.project
+    discovery = lights.discovery
+    rows = discovery.unnamed(p)
+    if not rows:
+        return ""
+    r = rows[0]
+    dev = r["device"]
+    if automatic and dev in discovery.announced:
+        return ""
+    discovery.announced.add(dev)
+    now = time.monotonic()
+    discovery.questions = {k: v for k, v in discovery.questions.items() if v[0] > now}
+    discovery.questions[(p, ctx.ident, ctx.channel)] = (
+        now + 45,
+        ctx.serial,
+        dev,
+        c.digest(r),
+    )
+    ctx.wled_question = True
+    b = r["board"]
+    kind = "RGBW" if b["white"] else "RGB"
+    return f"Ich habe {r['name']} mit {b['pixels']} {kind}-Pixeln gefunden. Wie soll sie heißen und in welchem Raum ist sie?"
+
+
+def label(text):
+    """Narrow naming grammar, used only while a matching prompt is pending."""
+    if len(text) > 112 or not text.isprintable():
+        return
+    words = " ".join(text.lower().replace(",", " ").strip().rstrip(".!").split())
+    if re.search(
+        r"\b(?:und|oder|dann|nicht|nein|keine?|aus|an|ein|abbrechen|stopp|schalte|starte|mach|stelle|dimme|system|passwort|code|wled|wie|was|warum|wer|wann|wo)\b",
+        words,
+    ):
+        return
+    m = re.fullmatch(
+        r"(?:(?:nenne sie|nenn sie|sie heißt|sie heisst|sie soll) )?([a-zäöüß][a-zäöüß0-9 ]{0,39}?) (?:im|in der) ([a-zäöüß][a-zäöüß0-9 ]{0,39})",
+        words,
+    )
+    if m:
+        return (v.name(m[1]), v.name(m[2]))
+
+
+def reply(ctx, text):
+    from .. import pixels
+
+    lights = getattr(getattr(ctx.hub.front, "desk", None), "wled", None)
+    if not lights or not lights.enabled:
+        return
+    prompt = lights.discovery.questions.pop((ctx.project, ctx.ident, ctx.channel), None)
+    if (
+        not prompt
+        or prompt[0] < time.monotonic()
+        or prompt[1] != ctx.serial
+        or pixels.SECRET.search(text)
+    ):
+        return
+    if names := label(text):
+        return "", json.dumps(
+            {
+                "op": "assign",
+                "name": names[0],
+                "room": names[1],
+                "device": prompt[2],
+                "proof": prompt[3],
+            }
+        )
+
+
 async def handle(hub, ctx, intent):
     from ..speakers import capabilities, privacy
 
@@ -146,7 +248,7 @@ async def handle(hub, ctx, intent):
     def verify():
         ctx.check()
         if (
-            ctx.previous
+            (ctx.previous and not (ctx.previous == "wled" and op == "assign"))
             or ctx.overlap
             or ctx.short
             or getattr(ctx, "booking", None)
@@ -164,11 +266,46 @@ async def handle(hub, ctx, intent):
     verify()
     if not lights.enabled:
         return "Kein lokaler WLED-Dienst eingerichtet."
+    discovery = lights.discovery
+    if op == "discover":
+        await discovery.refresh()
+        verify()
+        if prompt := question(ctx, lights):
+            return prompt
+        visible = [
+            r["name"]
+            for r in lights.rows(p)
+            if lights.level(p, r) >= 2 and r["board"]["mac"] in discovery.seen
+        ]
+        if visible:
+            return (
+                "Erkannte Leuchten in diesem Projekt sind " + ", ".join(visible) + "."
+            )[:360]
+        if discovery.status == "disabled":
+            return "Die automatische WLED-Erkennung ist ausgeschaltet."
+        if discovery.status in ("error", "interface", "unavailable", "unverified"):
+            return "Die WLED-Erkennung ist derzeit nicht verfügbar. Bitte prüfe unter Geräte die Verbindung."
+        if discovery.status == "waiting":
+            return "Die lokale WLED-Suche läuft noch."
+        return "Keine neue Leuchte zugeordnet. Prüfe Geräte und das aktive Projekt."
+    if op == "assign":
+        if getattr(getattr(ctx, "person", None), "role", None) != "admin":
+            raise ValueError()
+        row = lights.get(p, cmd["device"])
+        if c.digest(row) != cmd["proof"]:
+            raise ValueError()
+        await lights.inspect(row)
+        verify()
+        discovery.assign(p, row, cmd["name"], cmd["room"])
+        return f"{row['name']} ist im Raum {row['room']} eingerichtet."
+    room = cmd.pop("room", "")
     rows = [
         r
         for r in lights.rows(p)
-        if not intent.arg or r["name"].casefold() == intent.arg
+        if (not intent.arg or r["name"].casefold() == intent.arg)
+        and (not room or r.get("room", "").casefold() == room)
     ]
+
     if len(rows) != 1:
         return (
             "Bitte nenne eine eindeutige WLED-Leuchte."
@@ -200,4 +337,6 @@ async def handle(hub, ctx, intent):
         op = "command"
     result = await lights.request(p, session, {"verb": op, "value": data})
     verify()
+    if op == "view" and r.get("unnamed") and (prompt := question(ctx, lights)):
+        return result["text"] + " " + prompt
     return result["text"]

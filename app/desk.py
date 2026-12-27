@@ -137,6 +137,7 @@ class Desk:
             self.plan.resume()
         await self.world.displays.start()
         tasks=[asyncio.create_task(self.locations.loop()),asyncio.create_task(self.life.loop()),asyncio.create_task(self.vacuum.loop()),asyncio.create_task(self.world.loop()),asyncio.create_task(self.benchmark()),asyncio.create_task(self.observe()),asyncio.create_task(self.poll()),asyncio.create_task(self.indexer()),asyncio.create_task(self.board.loop()),asyncio.create_task(self.partner.loop()),asyncio.create_task(self.nodes.loop())]
+        tasks.append(asyncio.create_task(self.wled.discovery.loop()))
         tasks.extend(asyncio.create_task(self.board.standing.loop(web)) for web in (True,False))
         try:
             yield
@@ -1088,6 +1089,8 @@ class Desk:
         p=s["project"]
         if req.method=="GET":
             options = self.search_options(p, s)
+            if req.query.get("wled")=="1":
+                return web.json_response({"project":p,"wled":self.wled.state(p)})
             if req.query.get("search") == "1":
                 return web.json_response(options)
             try:
