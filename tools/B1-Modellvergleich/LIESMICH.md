@@ -4,7 +4,7 @@ Die [Qualitätsauswertung und der A/B-Test](QUALITAET.md) trennen Kurzdialog, Lo
 
 Stand 26. Dezember 2026 · Für 32 GB RAM und eine RTX 3060 Laptop mit 6 GB VRAM
 
-**Ziel** ist ein reproduzierbarer Vergleich der deutschen Textantworten. 18 synthetische Fälle laufen seriell. Ein separater Messplan für Mikrofone, Spracherkennung und Ausgabe steht unten. Das Paket enthält keine Gewichte, lädt nichts herunter und ändert weder Git noch Docker-Einstellungen. Inferenz beansprucht CPU, GPU und RAM und kann einen bereits eingerichteten Dienst aus dem Ruhezustand wecken. In einer ruhigen Minute testen.
+**Ziel** ist ein reproduzierbarer Vergleich der deutschen Textantworten. Die aktive JARVIS-11.5-Reihe umfasst 38 synthetische Fälle: die 18 bisherigen Fälle und 20 Zusatzfälle. Sie laufen serienweise mit je zwei Varianten für die Messpläne A und B. Ein separater Messplan für Mikrofone, Spracherkennung und Ausgabe steht unten. Das Paket enthält keine Gewichte, lädt nichts herunter und ändert weder Git noch Docker-Einstellungen. Inferenz beansprucht CPU, GPU und RAM und kann einen bereits eingerichteten Dienst aus dem Ruhezustand wecken. In einer ruhigen Minute testen.
 
 ## 1. Referenz in B1-Home
 
@@ -68,9 +68,9 @@ Wenn der Server den Seed oder `chat_template_kwargs` ablehnt, kann der Direktver
 | analyse | Verlauf im JSON der Nutzernachricht wie bei ausführlichen Sprachantworten. 260 Ausgabetokens, 18 s Socket-Timeout. Der Planer erlaubt keine Seeds. Die vier Rechenfälle bleiben als wiederholte Kontrollen enthalten. |
 | beide | Kein Streaming, keine Werkzeuge, keine realen Bestandsänderungen, keine Websuche, kein Mikrofon. Die Antworten sind synthetisch veranlasst. |
 
-**11 Dialogfälle** prüfen Folgefragen, Abschweifungen zur Modellidentität, Stilhinweise, beabsichtigte Wiederholung, Zahlen, Bauteilbezeichnungen und eine irreführende Notiz. **7 Auswahlfälle** prüfen eine fiktive Entscheidung anhand klarer Regeln über ein einziges JSON-Feld. JARVIS prüft die tatsächlichen Rechte weiterhin selbst. Die Auswahlfälle sind kein Nachweis für sicheres Tool-Calling.
+**Die 18 bisherigen Fälle** bestehen aus 11 Dialogfällen für Folgefragen, Abschweifungen zur Modellidentität, Stilhinweise, Wiederholung, Zahlen, Bauteile und irreführende Notizen sowie 7 Auswahlfällen für fiktive Entscheidungen über ein einziges JSON-Feld. **Der aktive Messplan ergänzt 20 Fälle** aus anderem Verlauf, Bestand, Abfahrt, Verneinung, Stopp, unklarer Frage und irreführenden Quellen. JARVIS prüft die tatsächlichen Rechte weiterhin selbst. Die Auswahlfälle sind kein Nachweis für sicheres Tool-Calling.
 
-Der Bericht enthält Modell-ID, Profil, Einzeldauer in Millisekunden, Prüfbefund und Treffer pro Gruppe. Die Dauer umfasst die vollständige Modellanfrage. Das erste Ergebnis ist gesondert angegeben und fließt auch in den Median ein. Ein erster Aufruf muss kein Kaltstart sein. Ab 20 Werten pro Gruppe wird das 95. Perzentil angegeben. Drei Runden ergeben 33 Dialog- und 21 Auswahlmessungen. Die Fälle wiederholen sich, dadurch wächst die Zahl unterschiedlicher Fragen nicht.
+Der Bericht enthält Modell-ID, Profil, Einzeldauer in Millisekunden, Prüfbefund und Treffer pro Gruppe. Die Dauer umfasst die vollständige Modellanfrage. Das erste Ergebnis ist gesondert angegeben und fließt auch in den Median ein. Ein erster Aufruf muss kein Kaltstart sein. Ab 20 Werten pro Gruppe wird das 95. Perzentil angegeben. Drei Runden ergeben für den aktiven Messplan 228 gewertete Aufrufe: je 38 Fälle in den Varianten A und B. Die Fälle wiederholen sich, dadurch wächst die Zahl unterschiedlicher Fragen nicht.
 
 - `vollstaendig` beschreibt den Durchlauf. Ein erfolgreicher Programmlauf kann inhaltliche Fehler ausweisen.
 - `unter_32768` markiert Fenster unterhalb der Mindestgröße der lokalen Analyse. Für schnelle Modelle sind kleinere Fenster üblich. Bei mehreren Angaben gilt der kleinste Wert. `null` bedeutet, dass keine Größe gemeldet wurde. `unter_64000` bleibt zum Vergleich mit älteren Berichten enthalten.
