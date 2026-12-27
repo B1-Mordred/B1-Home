@@ -52,7 +52,7 @@
     parent.append(box);
   };
   const sections=[...$("deskNav").querySelectorAll("button")];
-  const navigation=window.projectNavigation(sections);
+  const navigation=window.projectNavigation(sections),views=window.workspaceViews(panel);
   const show=(id,modelPath="")=>{
     if(!panel.open)return;
     if(panel.dataset.section!==id){sectionVersion++;info("");}
@@ -84,6 +84,7 @@
     const chosen=sections.find(b=>b.dataset.panel===id);
     $("deskTitle").textContent=chosen?.textContent||"Projekte";
     navigation.display(chosen);
+    views.open(id,state);
     if(id==="partner"&&state){
       if(modelPath)partner.overview();
       if(!$("labOverview").hidden)studio.enter(state,modelPath);
@@ -100,7 +101,7 @@
   }
   $("deskOverview").onclick=()=>{show("overview");$("deskTitle").focus({preventScroll:true});};
   function reset(){
-    studio.leave();navigation.reset();day.reset();floor.reset();
+    views.clear();studio.leave();navigation.reset();day.reset();floor.reset();
     window.dialogLearning?.close();
     info("");
     assistant.reset();locations.reset();inventory.reset();life.reset();world.reset();measures.clear();vacuum.reset();wled.reset();directory.reset();house.reset();nodes.reset();partner.reset();board.reset();initiative.reset();
@@ -612,6 +613,7 @@
       el.append(action("Löschen",()=>change("removeTimer",{id:t.id})));
     }
     for(const r of s.log)$("audit").append(element("p",time(r.created)+" · "+r.action+" · "+r.outcome));
+    views.open(panel.dataset.section,s);
   }
   // Changes must outlive a closed panel and must not share the controller of a local find.
   // An unresolved revocation survives a reload in this tab, without any project or session data.

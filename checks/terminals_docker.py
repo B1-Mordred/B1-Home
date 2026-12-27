@@ -48,11 +48,14 @@ class Gateway(unittest.IsolatedAsyncioTestCase):
                     "X-View": "display",
                 }
                 async with ClientSession() as http:
-                    for url in ("/", "/terminal.js", "/terminal.css", "/mic.js"):
+                    for url in ("/", "/terminal.js", "/terminal.css", "/mic.js", "/ring.js"):
                         async with http.get(base + url, headers=headers, ssl=client) as r:
                             self.assertEqual(r.status, 200)
                             self.assertEqual(r.headers["Cache-Control"], "no-store")
                             self.assertTrue(await r.read())
+                    for url in ("/workspaces.js", "/desk.js", "/ui.js", "/api/desk"):
+                        async with http.get(base + url, headers=headers, ssl=client) as r:
+                            self.assertEqual(r.status, 404)
                     for url, change, code in (
                         ("/api/desk", {}, 404),
                         ("/view/desk", {}, 403),

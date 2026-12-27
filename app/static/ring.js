@@ -2,9 +2,13 @@
 // One surface follows the assistant between the two layouts. Never open an
 // audio device here. Only the envelope from the existing capture path is used.
 window.lightRing=(()=>{
-  const canvas=$("wave"), ctx=canvas.getContext("2d");
+  const $=id=>document.getElementById(id);
+  const surface=$("wave"),gate=$("gateWave"),tails=$("tailPaths");
+  // Only one animation loop, including the signed-out screen and room clients.
+  let canvas=gate||surface,ctx=canvas.getContext("2d");
   let mirror=null,chat=null;
   function reflect(){
+    if(!activeTab)return;
     const target=chat&&!$("chat").hidden?chat:mirror&&!$("personal").hidden?mirror:null;
     if(!target)return;
     const g=target.getContext("2d");
@@ -60,11 +64,11 @@ window.lightRing=(()=>{
     const a=tau*i/samples;
     return {a,x:Math.cos(a),y:Math.sin(a)};
   });
-  for(let i=0;i<8;i++){
+  for(let i=0;tails&&i<8;i++){
     const path=document.createElementNS("http://www.w3.org/2000/svg","path");
     path.setAttribute("d","M 0 120 C 170 "+(130+i*12)+" 182 "+(15+i*19)+" 306 120 S 451 "+(161-i*18)+
       " 518 120 M 682 120 C 740 "+(38+i*18)+" 826 "+(222-i*15)+" 920 120 S 1100 "+(108+i*9)+" 1200 120");
-    $("tailPaths").append(path);
+    tails.append(path);
   }
   function dial(){
     ctx.lineWidth=1.15;
@@ -139,7 +143,7 @@ window.lightRing=(()=>{
   }
   function tick(now){
     frame=0;
-    if(!activeTab||document.hidden)return;
+    if((!activeTab&&!gate)||document.hidden)return;
     if(fade)blend(now);
     const frozen=reduced.matches||mode==="off"||!live[6];
     if(!frozen||fade)frame=requestAnimationFrame(tick);
@@ -157,11 +161,13 @@ window.lightRing=(()=>{
   }
   function update(){
     cancelAnimationFrame(frame);frame=0;last=0;
-    if(activeTab&&!document.hidden)frame=requestAnimationFrame(tick);
+    if((activeTab||gate)&&!document.hidden)frame=requestAnimationFrame(tick);
   }
   document.addEventListener("visibilitychange",update);
   reduced.addEventListener("change",update);
-  new ResizeObserver(update).observe(canvas);
+  const resize=new ResizeObserver(update);
+  resize.observe(surface);
+  if(gate)resize.observe(gate);
   return {
     palette,
     mirror:node=>{mirror=node;reflect();},
@@ -169,7 +175,9 @@ window.lightRing=(()=>{
     input:value=>{peak=value;},
     enable:yes=>{
       activeTab=yes;peak=level=strength=0;
-      if(!yes){fade=null;apply(palettes.normal);}
+      canvas=yes||!gate?surface:gate;
+      ctx=canvas.getContext("2d");
+      if(!yes){mode="idle";compact=false;fade=null;apply(palettes.normal);}
       update();
     },
     small:(yes,duration)=>{

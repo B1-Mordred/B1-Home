@@ -40,6 +40,11 @@ class Browser(baseline.Browser):
             )
 
         station.router.add_get("/terminal.{ext:html|css|js}", asset)
+
+        async def ring(req):
+            return web.FileResponse(Path(__file__).resolve().parents[1] / "app" / "static" / "ring.js")
+
+        station.router.add_get("/ring.js", ring)
         station.router.add_post("/view/{op}", t.handle)
         site = await self.listen(station)
         rooms = [("flur", 120), ("werkbank", 486)]
@@ -184,6 +189,11 @@ class Browser(baseline.Browser):
                     code = (await desk.confirm(p, session, dict(token=pre["token"], code=key)))["pair"]
                     tab = await page(390)
                     await tab.goto(str(site.make_url("/terminal.html")))
+                    await tab.wait_for_selector("#wave")
+                    # An unpaired terminal can animate, but must never start audio.
+                    frame = await tab.locator("#wave").evaluate("canvas=>canvas.toDataURL()")
+                    await tab.wait_for_function("frame=>document.getElementById('wave').toDataURL()!==frame", arg=frame)
+                    self.assertFalse(await tab.is_visible("#talk"))
                     await tab.fill("#code", code)
                     await tab.click("#pair")
                     await tab.wait_for_selector('#status:has-text("Warte")')
@@ -200,10 +210,20 @@ class Browser(baseline.Browser):
                     self.assertNotIn(str(rooms[1 - i][1]), await tab.text_content("#readings"))
                     self.assertNotIn("Distanzring", await tab.text_content("body"))
                     self.assertEqual(await tab.context.cookies(), [])
+                self.assertFalse(await panels[0].is_visible("#talk"))
+                self.assertEqual(await panels[0].text_content("#phase"), "Bereit")
+                self.assertEqual(await panels[0].locator("#readings svg").count(), 0)
+                h.live["esp-000000000001"]["sample"].update(n=2, values=dict(lux=160))
+                await panels[0].wait_for_selector("#readings svg polyline")
+                self.assertEqual(await panels[1].locator("#readings svg").count(), 0)
+                await panels[0].set_viewport_size(dict(width=800, height=480))
+                self.assertTrue(await panels[0].evaluate("()=>document.body.scrollWidth<=innerWidth"))
                 await panels[0].click("#countdown")
                 await panels[0].wait_for_selector('#countdown:has-text("abbrechen")')
                 await panels[0].click("#roomStop")
                 await panels[0].wait_for_selector("#join")
+                self.assertEqual(await panels[0].text_content("#phase"), "Raumterminal")
+                self.assertEqual(await panels[0].locator("#readings svg").count(), 0)
                 self.assertTrue(await panels[1].is_visible("#roomFeed"))
                 await owner.click("#lifeStop")
                 await panels[1].wait_for_selector("#roomFeed", state="hidden")

@@ -1,0 +1,247 @@
+/* Same console surface for the tools, authentication and local dialogs. */
+#gate{grid-template-columns:minmax(0,480px) minmax(0,405px);column-gap:clamp(36px,8vw,150px);align-items:center;padding:3dvh 6vw 8dvh}
+#gateEmblem{grid-row:span 2;display:grid;place-items:center;min-width:0}
+#gateWave{width:min(100%,52dvh);height:auto;aspect-ratio:1;display:block}
+#gateEmblem h1{font-size:clamp(22px,2.4vw,48px);font-weight:490;letter-spacing:.42em;padding-left:.42em}
+#gateEmblem small,.areaCaption small,.consentStamp{text-transform:uppercase;letter-spacing:.17em;font-size:clamp(11px,.88vw,16px);color:var(--a)}
+#gate #connectBox,#gate #login{width:100%;padding:0;text-align:left;overflow-wrap:anywhere;min-width:0}
+#gate #connectBox{align-self:end}
+#gate #connectBox p,#gate #login small{color:var(--muted);font-size:14px}
+#gate #login{align-self:start;margin:1.55em 0 0;padding-top:.45em;border-radius:0;border-top:1px solid var(--edge)}
+#gate #code{letter-spacing:.18em}
+#gate #autherror{font-size:1em}
+#gate button{min-height:48px;font-size:16px}
+
+/* The project header, switcher and assistant never leave the console. */
+#main #desk[open].withGuide{display:grid;grid-template-columns:minmax(0,38fr) minmax(0,62fr);align-content:start;align-items:start;
+  column-gap:clamp(26px,4vw,74px);grid-auto-rows:max-content;scrollbar-gutter:stable}
+#desk.withGuide>:is(header,#deskSwitch,#deskMessage){grid-column:1/-1;min-width:0}
+#desk.withGuide>section:not([hidden]){container-type:inline-size;grid-column:2;min-width:0;width:100%;padding:6px 6px 36px;margin:0}
+#areaGuide{position:sticky;top:52px;align-self:start;display:flex;flex-direction:column;justify-content:center;min-width:0;
+  min-height:min(350px,38dvh);height:clamp(294px,calc(63dvh - 144px),650px);padding:10px 0 0;border:0;
+  overflow:visible;background:none;animation:arrive .32s ease-out}
+#areaGuide .instrument{width:100%;min-height:0;flex:1;background:radial-gradient(closest-side,rgba(var(--ring-deep),.11),transparent)}
+.instrument svg{display:block;width:100%;height:100%;fill:none;stroke:var(--a);stroke-linecap:round;stroke-linejoin:round;stroke-width:1.2}
+.instrument .muted{opacity:.42}
+.instrument .faint{opacity:.13}
+.instrument .plate{fill:var(--base);stroke:none}
+.instrument .point{fill:var(--light);stroke-width:2}
+.instrument .trace{opacity:.8}
+.instrument .halo{fill:rgba(var(--ring-light),.18);stroke:none}
+.instrument .edge,.instrument .point,.instrument .beam{filter:drop-shadow(0 0 4px rgba(var(--ring-light),.65))}
+.instrument .edge{stroke-width:1.7}
+.instrument .beam,.instrument .track{stroke-width:4}
+.instrument .track{opacity:.15}
+.instrument text{fill:var(--muted);stroke:none;font-size:14px;font-variant-numeric:tabular-nums}
+.instrument text.value,.instrument text.big{fill:var(--light);font-weight:410;font-size:24px}
+.instrument text.big{font-size:38px}
+.instrument text.dim{opacity:.45}
+.areaCaption{margin:8px 0 1.15em;text-align:center;min-width:0}
+.areaCaption strong{font-size:clamp(16px,1.4vw,24px);font-weight:420;display:block;line-height:1.4;overflow-wrap:anywhere;margin-top:.18em}
+.areaLinks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:5%;width:100%;align-self:center;max-width:510px}
+#main #desk .areaLinks button,.dialogLinks button{display:flex;align-items:center;gap:.55em;justify-content:space-between;min-width:0;
+  padding:.55em .24em;line-height:1.35;min-height:40px;border:none;border-top:1px solid var(--edge);text-align:left;
+  font-size:clamp(13px,1.04vw,17px);color:var(--light);border-radius:0;background:none;transition:color .2s,border-color .2s}
+.areaLinks span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.areaLinks button:after,.dialogLinks button:after{content:"›";font-size:1.25em;line-height:1;color:var(--a)}
+#main #desk .areaLinks button:is(:hover,:focus-visible),.dialogLinks button:is(:hover,:focus-visible){color:var(--a);border-color:currentColor}
+#desk.withGuide>section :is(.card,details,section,div)[tabindex="-1"]:focus{outline:none;border-left:2px solid var(--a);padding-left:12px}
+
+/* Inline fields and dividers follow the ring's current operating color. */
+:is(#desk.withGuide>section,#preferences,#library,#voicePanel,#gate,#confirm) :is(select,textarea,input:not([type=checkbox],[type=range],[type=radio],[type=color])){
+  color:var(--light);border-width:0 0 1px;border-radius:0;background:linear-gradient(90deg,rgba(var(--ring-deep),.095),rgba(var(--ring-deep),.035));
+  min-height:40px;line-height:1.4;min-width:0;max-width:100%;font-size:15px}
+:is(#desk.withGuide>section,#preferences,#library,#voicePanel,#gate,#confirm) :is(textarea,input):focus{border-color:var(--a)}
+:is(#desk.withGuide>section,#preferences,#library,#voicePanel) :is(input[type=checkbox],input[type=radio],progress){accent-color:var(--a)}
+:is(#desk.withGuide>section,#preferences,#library,#voicePanel) label.toggle{cursor:pointer;min-height:34px}
+:is(#desk.withGuide>section,#preferences,#library,#voicePanel) input[type=checkbox]{width:17px;height:17px;vertical-align:middle;flex-shrink:0;cursor:pointer}
+:is(#desk.withGuide>section,#preferences,#library,#voicePanel) input[type=checkbox]:disabled{cursor:default}
+:is(#desk.withGuide>section,#preferences,#library,#voicePanel) summary{list-style:none;padding:.38em 0;cursor:pointer}
+:is(#desk.withGuide>section,#preferences,#library,#voicePanel) summary::-webkit-details-marker{display:none}
+:is(#desk.withGuide>section,#preferences,#library,#voicePanel) summary:before{
+  content:"";display:inline-block;width:.43em;height:.43em;border:solid var(--a);border-width:1.5px 1.5px 0 0;
+  transform:rotate(45deg);margin:0 1em .14em .3em;transition:transform .2s}
+:is(#desk.withGuide>section,#preferences,#library,#voicePanel) details[open]>summary:before{transform:rotate(135deg)}
+:is(#desk.withGuide>section,#preferences,#library,#voicePanel) details[open]>summary{color:var(--a)}
+:is(#desk.withGuide>section,#preferences,#library,#voicePanel,#gate,#confirm,#consent,#learningDetails) button{
+  background-color:rgba(var(--ring-deep),.045);border-radius:6px;max-width:100%;white-space:normal;overflow-wrap:anywhere}
+:is(#desk.withGuide>section,#preferences,#library,#voicePanel,#gate,#confirm,#consent,#learningDetails) button.primary{
+  border-color:rgba(var(--ring-light),.65);color:var(--a);font-weight:540;
+  background:linear-gradient(105deg,rgba(var(--ring-deep),.24),rgba(var(--ring-light),.065))}
+:is(#desk.withGuide>section,#preferences,#library,#voicePanel,#gate,#confirm,#consent,#learningDetails) button:hover:enabled{
+  border-color:var(--a);background-color:rgba(var(--ring-light),.09)}
+#main #desk.withGuide>section :is(.boardTop,.row,.capgrid,.card,details,label){min-width:0;max-width:100%}
+#desk.withGuide>section .row>*:not(button){min-width:min(100%,145px)}
+#desk.withGuide>section :is(.row,.boardTop){flex-wrap:wrap}
+#main #desk.withGuide>section .card{padding:14px 6px;margin:0;background:none;box-shadow:none}
+#main #desk.withGuide>section .card strong{font-weight:520}
+#main #desk.withGuide>section .card small{margin-block:5px}
+#main #desk.withGuide>section details{background:none;border-radius:0;padding:10px 2px}
+#desk.withGuide>section :is(small,label){font-size:clamp(13px,.97vw,16px)}
+#desk.withGuide>section h2{color:var(--a);letter-spacing:.13em;font-weight:510}
+#desk.withGuide>section h3{font-weight:440;font-size:clamp(20px,1.68vw,30px)}
+#main #desk.withGuide>section :is(pre,output){max-width:100%;overflow-wrap:anywhere}
+#main #desk.withGuide>section pre{color:var(--a);font-size:.92em;white-space:pre-wrap}
+#desk.withGuide :is(#life,#inventory,#world,#nodes){--focus:var(--a);--mint:var(--a);--accent:var(--a)}
+#desk.withGuide :is(.worldFocus,.lifeLead,#invDetail,.lead50,.labRecord,.nodeScene){background:transparent;border-radius:0;border:0;padding:6px 0}
+#desk.withGuide .lifeLead{margin-top:0;border-top:1px solid var(--edge);padding-top:16px}
+#desk.withGuide :is(#nodeMap,#vacMap){border:none;border-radius:0}
+#desk.withGuide #workCounts>div{background:transparent;border-width:0 0 1px;border-radius:0;padding:8px 0}
+#desk.withGuide #workCounts strong{color:var(--a);font-weight:400}
+#desk.withGuide :is(#actions,#flowRows,#planList,#timerList,#audit,#initHistory,#wJournal){margin:12px 0;padding-left:1.4em;border-left:1px solid rgba(var(--ring-light),.3)}
+#main #desk.withGuide :is(#actions,#flowRows,#planList,#timerList,#initHistory)>.card{position:relative}
+#main #desk.withGuide :is(#actions,#flowRows,#planList,#timerList,#initHistory)>.card:before{content:"";position:absolute;left:calc(-1.4em - 5px);
+  top:1.36em;width:8px;height:8px;border-radius:50%;background:var(--base);border:1px solid var(--a)}
+#main #desk.withGuide #actions>.card[data-reversible]:before{background:var(--a);box-shadow:0 0 10px var(--a)}
+#desk.withGuide #control .areaFilter{margin-top:22px}
+#desk.withGuide #areaGuide .smallMetrics{display:none}
+@media(max-width:650px){
+  #areaGuide .instrument text:not(.big){visibility:hidden}
+  #desk.withGuide #areaGuide .smallMetrics{display:block;color:var(--muted);font-size:12px;line-height:1.55;margin-top:4px}
+}
+#desk.withGuide #control #caps{column-gap:1.3em;padding-top:6px}
+#desk.withGuide #caps label{border-left:1px solid var(--edge);padding-left:.65em}
+#desk.withGuide #caps label:focus-within{border-color:var(--a)}
+#desk.withGuide #aiRoutes{grid-template-columns:repeat(auto-fit,minmax(min(100%,255px),1fr))}
+#desk.withGuide #pressure{line-height:1.85}
+#desk.withGuide :is(#editor,#flowJson,#sample,#expected){font-family:ui-monospace,monospace;font-size:14px;resize:vertical}
+#desk.withGuide #dialogLearning{border-color:rgba(var(--ring-light),.55)}
+#desk.withGuide #learnOptions>label{display:block}
+#desk.withGuide #learnOptions small{margin-top:0}
+#desk.withGuide #learnOptions label:has(:checked){color:var(--light)}
+#desk.withGuide #learnReport #learnPairs{padding-left:1em}
+#desk.withGuide #learnReport .outcomes{display:block;margin:10px 0 6px;padding:0;border:0}
+.outcomes span{display:flex;align-items:center;gap:12px;color:var(--muted);font-variant-numeric:tabular-nums;font-size:14px}
+.outcomes progress{margin-left:auto;max-width:48%;height:8px}
+@container (max-width:680px){
+  #desk.withGuide #nodes :is(.nodeStrip,.nodeScene),#desk.withGuide #inventory .invGrid,#desk.withGuide #controlCenter .boardQueue{grid-template-columns:minmax(0,1fr);gap:10px}
+  #desk.withGuide #nodes .nodeObject,#desk.withGuide #inventory .invFields{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #desk.withGuide #invList{max-height:30dvh}
+}
+@container (max-width:460px){
+  #desk.withGuide #inventory .invFields,#desk.withGuide #nodes .nodeObject{grid-template-columns:minmax(0,1fr)}
+}
+@media(min-width:901px) and (max-height:790px){
+  #areaGuide{min-height:0;height:clamp(255px,calc(63dvh - 144px),365px);padding-top:2px}
+  #areaGuide .areaCaption{margin:2px 0 7px}
+  #main #desk .areaLinks button{min-height:33px;padding-block:.28em}
+}
+@media(max-width:900px),(max-height:630px){
+  #main #desk[open].withGuide{display:block;scrollbar-gutter:auto}
+  #areaGuide{position:relative;top:auto;display:grid;grid-template-columns:minmax(100px,36%) minmax(0,1fr);gap:0 12px;
+    align-items:center;min-height:0;height:auto;padding:6px 0 0}
+  #areaGuide .instrument{height:clamp(86px,16vw,132px)}
+  .areaCaption{margin:0;text-align:left}
+  .areaCaption small{font-size:11px}
+  .areaCaption strong{font-size:16px}
+  #areaGuide .areaLinks{grid-column:1/-1;display:flex;gap:18px;max-width:none;overflow-x:auto;scrollbar-width:thin;border-block:1px solid var(--edge)}
+  #main #desk .areaLinks button{min-height:42px;border:none;max-width:62vw;flex:none;outline-offset:-2px}
+  #desk.withGuide>section:not([hidden]){padding-inline:3px}
+  #desk.withGuide>section :is(button,summary){min-height:40px}
+  #desk.withGuide>section .eyeBar{position:static}
+}
+@media(max-width:720px){
+  #gate{grid-template-columns:minmax(0,405px);place-content:start center;padding:8px 6vw 34px}
+  #gateEmblem{grid-row:auto;margin-bottom:1.55em}
+  #gateWave{width:min(48vw,25dvh)}
+  #gate #connectBox p,#gate #login small{font-size:13px}
+  #gate #login{margin-top:16px}
+  #gate #login label{margin-top:6px}
+}
+@media(prefers-reduced-motion:reduce){#areaGuide,dialog:modal{animation:none!important}}
+/* Modeless settings stay on the stage. Modal actions keep their browser focus
+   trap, a visible way back and the originating operating color. */
+#main #preferences:not(:has(#characterPanel[open])){width:min(100%,1090px);padding-top:8px}
+#main #preferences:not(:has(#characterPanel[open])) :is(#prefsTitle,#systemTitle){font-size:clamp(20px,1.7vw,32px);font-weight:430;letter-spacing:0;text-transform:none;color:var(--light)}
+#preferences #status li{border-bottom:1px solid var(--edge);gap:10px;padding-block:.85em}
+#preferences #status i.live{box-shadow:0 0 9px var(--a)}
+#preferences #status li small{text-align:right}
+#preferences details:not(#characterPanel) label:not(.toggle){margin-bottom:.8em}
+#preferences details:not(#characterPanel)>summary{font-size:1.04em}
+#preferences #memory button{margin-top:12px}
+#preferences #mindstate{color:var(--a)}
+@media(min-width:940px){
+  #main #preferences:not([hidden]):not(:has(#characterPanel[open])){display:grid;grid-template-columns:37% minmax(0,1fr);
+    gap:0 8%;align-content:start;align-items:start;grid-template-rows:auto auto auto}
+  #preferences:not(:has(#characterPanel[open]))>:is(.bar,.row,#mindstate){grid-column:1/-1}
+  #main #preferences:not(:has(#characterPanel[open])) #mindstate{margin:0 0 2em}
+  #preferences:not(:has(#characterPanel[open])) #systemReadout{grid-column:1;grid-row:4/9;min-width:0}
+  #preferences #systemTitle{padding:16px 0}
+  #preferences:not(:has(#characterPanel[open])) #status{grid-template-columns:1fr;margin-top:0}
+  #preferences:not(:has(#characterPanel[open]))>details{grid-column:2}
+  #preferences:not(:has(#characterPanel[open]))>#characterPanel{grid-row:4;padding-top:13px;border-top:1px solid var(--edge)}
+  #preferences:not(:has(#characterPanel[open]))>#setupPrefs{grid-row:5}
+  #preferences:not(:has(#characterPanel[open]))>#searchPrefs{grid-row:6}
+  #preferences:not(:has(#characterPanel[open]))>#audioPrefs{grid-row:7}
+  #preferences:not(:has(#characterPanel[open]))>#memory{grid-row:8}
+}
+
+:is(#confirm,#consent,#learningDetails,#library,#voicePanel){
+  --lip:clamp(16px,2.4vw,36px);color:var(--light);color-scheme:dark;overflow:auto;overscroll-behavior:contain;
+  max-width:96vw;max-height:92dvh;scrollbar-width:thin;scrollbar-color:#325767 transparent;scroll-padding-top:104px;
+  padding:0 var(--lip) var(--lip);border:1px solid rgba(var(--ring-light),.2);border-radius:14px;
+  background:radial-gradient(ellipse at 32% 0,rgba(var(--ring-deep),.11),transparent 64%),#040e19;overflow-wrap:anywhere;
+  box-shadow:0 22px 110px #000b,0 -10px 60px rgba(var(--ring-deep),.08)}
+:is(#confirm,#consent,#learningDetails,#library,#voicePanel)::backdrop{background:#010710b8;backdrop-filter:blur(7px)}
+:is(#confirm,#consent,#learningDetails,#library,#voicePanel):modal{animation:openConsole .24s ease-out}
+:is(#confirm,#consent,#learningDetails,#library,#voicePanel):before{content:"";height:1px;display:block;
+  background:linear-gradient(90deg,transparent,var(--a),transparent);position:sticky;top:0;z-index:5;box-shadow:0 0 15px var(--a)}
+#voicePanel,#library{width:min(1000px,94vw)}
+:is(#voicePanel,#library,#learningDetails)>.bar{position:sticky;top:0;padding:16px 0;z-index:3;gap:12px;flex-wrap:wrap;
+  background:#061321f7;border-bottom:1px solid var(--edge)}
+:is(#voicePanel,#library,#learningDetails)>.bar>:first-child{flex:1}
+:is(#voicePanel,#library,#learningDetails,#confirm,#consent) :is(#voiceTitle,#library-title,#learningTitle,#confirmTitle,#consentTitle){
+  color:var(--light);font-size:clamp(18px,1.65vw,27px);font-weight:440;letter-spacing:.01em;text-transform:none;line-height:1.35}
+#voicePanel #voiceScope{color:var(--a);font-size:13px;letter-spacing:.035em;font-weight:450}
+#voicePanel #voiceStop,#learningDetails #learningStop,#library #wipe{color:#ffb19b;border-color:#82473f}
+#library .bar form>button{margin:0}
+.dialogLinks{display:flex;flex-wrap:wrap;gap:0 1.7em;margin:8px 0 14px}
+.dialogLinks button{border:0;color:var(--a)}
+#voicePanel:has(#voicePeople:empty,#voicePeople[hidden]) [aria-controls="voicePeople"],
+#voicePanel:has(#voiceEdit[hidden]) [aria-controls="voiceEdit"],
+#library:has(#mindcontents[hidden]) .dialogLinks{display:none}
+:is(#voicePanel,#library) :is(.card,details,#settings,#voiceRights>section,#voiceMetrics section){background:transparent;
+  border:0;border-top:1px solid var(--edge);border-radius:0;padding:1em 0;margin:0}
+#voicePanel :is(#voiceMetrics,#voiceRights) section{padding:10px 12px;border:0;border-left:1px solid rgba(var(--ring-light),.4)}
+#voicePanel #voiceRights details{background:none;border-left:1px solid var(--edge);padding:.5em 1em}
+#voicePanel :is(.card,details) strong,#library :is(#stats,strong){color:var(--a);font-weight:510}
+#voicePanel .row,#library .row{flex-wrap:wrap;gap:10px}
+#voicePanel #voiceOwner{display:grid;gap:12px}
+#voicePanel .dialogLinks button,#library .dialogLinks button{background:none}
+#voicePanel #voiceOwner>label,#voicePanel #voiceInputs{margin:0}
+#voicePanel .capgrid .toggle{color:var(--muted)}
+#voicePanel .capgrid .toggle:has(:checked){color:var(--light)}
+#voicePanel input[type=checkbox]{margin-top:2px}
+#voicePanel #voiceTraining{text-align:center;background:radial-gradient(closest-side,rgba(var(--ring-deep),.12),transparent)}
+#voicePanel #voiceTraining .row{justify-content:center}
+#voicePanel #voiceTraining #voiceRecord[aria-pressed=true]{color:var(--light);background:#983729;border-color:#ffae9e}
+#voicePanel #voicePhrase{font-size:clamp(20px,2vw,32px)}
+#library #settings{display:grid;gap:12px;margin-bottom:1.6em}
+#library #settings label{margin:0}
+#library #settings button{justify-self:start}
+#library :is(.row,form) input{min-width:0}
+#library #results>div,#library #skillList>div{border-bottom:1px solid var(--edge)}
+#voicePanel :is(small,label),#library :is(small,label){font-size:14px;line-height:1.52}
+#confirm,#consent,#learningDetails{width:min(540px,94vw);scroll-padding-top:12px}
+.consentStamp{padding:1.9em 0 1.1em;display:flex;align-items:center;gap:1em}
+.consentStamp:before{content:"";display:inline-block;width:19px;height:19px;border-radius:50%;border:1px solid var(--a);
+  box-shadow:inset 0 0 9px rgba(var(--ring-light),.48),0 0 9px rgba(var(--ring-light),.45)}
+#confirm #preview,#consent #consentText,#learningDetails #learningInfo{
+  line-height:1.6;font-size:1rem;margin:1.15em 0;max-height:min(41dvh,26rem);white-space:pre-wrap;overflow:auto;scrollbar-width:thin;overflow-wrap:anywhere}
+:is(#confirm,#consent) form.bar{justify-content:flex-end;flex-wrap:wrap;gap:12px;position:sticky;bottom:0;background:#040e19;padding-top:15px;
+  border-top:1px solid var(--edge);margin-top:16px}
+:is(#confirm,#consent) form.bar button{min-width:min(100%,9em);min-height:44px;flex:1}
+@keyframes openConsole{from{opacity:0;transform:translateY(9px)}}
+@media(max-width:600px){
+  #voicePanel,#library{width:98vw;max-height:96dvh;scroll-padding-top:142px}
+  #voicePanel>.bar>div{flex-basis:100%}
+  #voicePanel .bar,#library .bar{gap:7px;padding:12px 0}
+  .dialogLinks{flex-wrap:nowrap;overflow-x:auto;gap:1.25em;scrollbar-width:thin}
+  .dialogLinks button{flex:none;outline-offset:-2px}
+  :is(#voicePanel,#library) button{min-height:40px}
+  #voicePanel #voiceOwner{grid-template-columns:minmax(0,1fr)}
+}
+@media(max-height:510px){
+  :is(#voicePanel,#library,#learningDetails)>.bar,:is(#consent,#confirm) form.bar{position:relative}
+  :is(#voicePanel,#library,#learningDetails){scroll-padding-top:12px}
+}

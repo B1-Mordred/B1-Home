@@ -209,8 +209,8 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
                 await page.wait_for_selector("#voiceNotice:has-text('ausschließlich')")
                 await page.uncheck('[data-input="device"]')
                 await page.fill("#voiceCode", self.code)
-                page.once("dialog", lambda dialog: asyncio.create_task(dialog.accept()))
                 await page.click("#voiceRemember")
+                await page.click('#consent button[value="yes"]')
                 await page.wait_for_selector("#voiceState:has-text('Browserwahl auf B1 gespeichert')")
                 await page.click("#voiceClose")
                 for _ in range(2):
@@ -606,9 +606,9 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
                     constructor(){this.port={set onmessage(callback){window.frameTest=callback;}};}
                   };
                 }""")
-                page.once("dialog",lambda d:asyncio.create_task(d.accept()))
                 await page.fill("#voiceCode",self.code)
                 await page.get_by_role("button",name="Erkenner vergleichen").click()
+                await page.click('#consent button[value="yes"]')
                 for i,words in enumerate(experiment.BROWSER):
                     await page.wait_for_selector(f"#voicePhrase:text-is('{words}')")
                     await page.click("#voiceRecord")
@@ -676,8 +676,8 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
                 await level.select_option("2")
                 self.assertTrue(await page.evaluate("()=>voicePanel.scrollWidth<=voicePanel.clientWidth+1"))
                 await page.fill("#voiceCode", self.code)
-                page.once("dialog", lambda dialog: asyncio.create_task(dialog.accept()))
                 await lab.get_by_role("button", name="Stufe speichern").click()
+                await page.click('#consent button[value="yes"]')
                 await page.wait_for_selector("#voiceNotice:has-text('Sprachoptimierung gespeichert')")
                 self.assertEqual(self.h.optimizer.levels(self.p,person)[0],2)
                 self.h.quality.add(self.p, 0, "empty")
@@ -1429,8 +1429,8 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
                 await page.select_option('#stationChannels [data-source="device"]', "3")
                 await page.check("#stationConsent")
                 await page.fill("#voiceCode", self.code)
-                page.once("dialog", lambda dialog: asyncio.create_task(dialog.accept()))
                 await page.click("#stationStart")
+                await page.click('#consent button[value="yes"]')
                 await page.wait_for_selector("#stationState:has-text('ALSA wartet')")
                 self.assertFalse(self.h.stations.config["resume"])
                 self.assertEqual(self.h.stations.config["sources"], {"device": 3})

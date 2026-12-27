@@ -33,6 +33,7 @@
   for(const id of ["learnReview","learnCoaching","learnDetail"])$(id).onchange=options;
   options();
   function clear(){
+    window.cancelSetting(panel);
     selected=null;
     $("learnCode").value=$("learnExample").value=$("learnError").textContent="";
     $("learnReviewed").checked=false;
@@ -139,9 +140,16 @@
     const summary=s.summary, box=$("learnReport"), samples=$("learnExamples");
     evidence(s,box);
     box.append(element("h3","Alle gespeicherten Läufe im Projekt"));
+    const bars=element("div",undefined,"outcomes");
+    for(const [key,n] of Object.entries(summary.outcomes)){
+      const item=element("span",n+" × "+label(key)),bar=element("progress");
+      bar.max=Math.max(1,s.count);bar.value=n;
+      bar.setAttribute("aria-label",label(key));
+      item.append(bar);bars.append(item);
+    }
     box.append(element("strong",s.count+" Vorgänge · "+summary.corrected+" mögliche Korrekturen · "+
       summary.positive+" hilfreich · "+summary.negative+" verbessern"),
-      element("p",Object.entries(summary.outcomes).map(([k,v])=>v+" × "+label(k)).join(" · ")),
+      bars,
       element("p","Bis zum ersten Text · "+timing(summary.first)),
       element("p","Antwort abgeschlossen · "+timing(summary.duration)),
       element("small","Eine Antwort belegt weder Zufriedenheit noch den Erfolg einer Aktion. Zeiten enden am Server."));
@@ -225,18 +233,23 @@
   $("learnStart").onclick=()=>request("start",{duration:Number($("learnDuration").value),autoText:$("learnText").checked,review:$("learnReview").checked,coaching:$("learnReview").checked&&$("learnCoaching").checked,
     detail:$("learnDetail").checked,shadow:$("learnShadow").checked});
   $("learnJoin").onclick=()=>request("join");
-  $("learnRemember").onclick=()=>{
-    if(window.confirm("Alle fünf Optionen und Sprachgedächtnis für diesen Browser und dieses Projekt dauerhaft freigeben? Auch nach Neustarts können Dialoge und Kontext lokal ausgewertet werden. Das beginnt ein neues Gespräch."))
+  async function confirmLearning(message){
+    const turn=version;
+    const ok=await window.askSetting(panel,"Lernmodus für Dialoge",message);
+    if(!ok||turn!==version||!panel.open||!scope){$("learnCode").value="";return false;}
+    return true;
+  }
+  $("learnRemember").onclick=async()=>{
+    if(await confirmLearning("Alle fünf Optionen und Sprachgedächtnis für diesen Browser und dieses Projekt dauerhaft freigeben? Auch nach Neustarts können Dialoge und Kontext lokal ausgewertet werden. Das beginnt ein neues Gespräch."))
       request("remember",{confirm:true});
-    else $("learnCode").value="";
   };
   $("learnDisconnect").onclick=()=>request("disconnect");
   $("learnStop").onclick=$("learningStop").onclick=()=>request("stop");
   $("learningAck").onclick=()=>request("ack");
   $("learnRefresh").onclick=()=>{clear();request("status");};
   $("learnSave").onclick=()=>request("example",{text:$("learnExample").value,event:selected,reviewed:$("learnReviewed").checked});
-  $("learnErase").onclick=()=>{
-    if(window.confirm("Alle lokalen Lerndaten dieses Projekts löschen und die Erfassung beenden?"))request("erase");
+  $("learnErase").onclick=async()=>{
+    if(await confirmLearning("Alle lokalen Lerndaten dieses Projekts löschen und die Erfassung beenden?"))request("erase");
   };
   function playback(trace,index,result,synthesisMs,playMs,start,length){
     if(!trace||!scope?.joined||!active||index>=32)return;

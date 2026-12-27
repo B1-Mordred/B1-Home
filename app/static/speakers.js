@@ -27,6 +27,13 @@ window.voiceUI=(()=>{
   }
   const notice=text=>{$("voiceNotice").textContent=text;};
   const valid=mark=>panel.open&&mark===revision&&active;
+  async function confirmVoice(message){
+    const mark=revision,project=scope;
+    const ok=await window.askSetting(panel,"Stimmen und Rechte",message);
+    if(!valid(mark)||project!==scope)return false;
+    if(!ok)$("voiceCode").value="";
+    return ok;
+  }
   const call=async(action,options={})=>(await api("speakers",{action,project:scope,...options})).json();
   const authenticated=(action,options={})=>{
     const code=$("voiceCode").value.trim();
@@ -68,6 +75,7 @@ window.voiceUI=(()=>{
     fields();
   }
   function reset(keepInput=false){
+    window.cancelSetting(panel);
     if(keepInput!==true){
       first.length=audible.length=finished.length=0;
       markers.clear();
@@ -242,11 +250,11 @@ window.voiceUI=(()=>{
     const editRow=element("div",undefined,"row");
     editRow.append(actionButton("Stufe speichern",()=>run(async mark=>{
       const n=Number(level.value);
-      if(!window.confirm(n?"Sprachoptimierung bis Stufe "+n+" für dieses Profil zulassen? Die bestehenden Rechte bleiben wirksam.":"Optimierung stoppen und die Messwerte dieses Profils löschen?"))return;
+      if(!await confirmVoice(n?"Sprachoptimierung bis Stufe "+n+" für dieses Profil zulassen? Die bestehenden Rechte bleiben wirksam.":"Optimierung stoppen und die Messwerte dieses Profils löschen?"))return;
       await authenticated("speechLevel",{id:person.id,level:n,consent:true});
       await load(mark);if(valid(mark))notice("Sprachoptimierung gespeichert.");
     })),actionButton("Messwerte löschen",()=>run(async mark=>{
-      if(!window.confirm("Vergleiche und Lernwerte dieses Profils löschen? Aktive Erkennerwahl fällt auf den Basisbetrieb zurück."))return;
+      if(!await confirmVoice("Vergleiche und Lernwerte dieses Profils löschen? Aktive Erkennerwahl fällt auf den Basisbetrieb zurück."))return;
       await authenticated("speechReset",{id:person.id});await load(mark);
     })));
     box.append(editRow);
@@ -285,12 +293,12 @@ window.voiceUI=(()=>{
       box.append(input,actionButton("Erkenner vergleichen",()=>run(async mark=>{
         const source=input.value;
         if(source!=="browser"){
-          if(!window.confirm("Am gewählten Eingang für bis zu zehn Minuten nur Testproben erfassen? Stelle sicher, dass alle Anwesenden einverstanden sind. Andere Eingänge bleiben aktiv."))return;
+          if(!await confirmVoice("Am gewählten Eingang für bis zu zehn Minuten nur Testproben erfassen? Stelle sicher, dass alle Anwesenden einverstanden sind. Andere Eingänge bleiben aktiv."))return;
           const trial=await authenticated("speechRoom",{id:person.id,source,consent:true});
           if(!valid(mark)){call("speechEnd").catch(()=>{});return;}
           roomTrial(trial,mark);$("speechStation").scrollIntoView({block:"nearest"});return;
         }
-        if(!window.confirm("Zwölf freiwillige Sprachproben lokal vergleichen? Stationen vorher beenden. Nach dem Test die Stimmprüfung wieder aktivieren."))return;
+        if(!await confirmVoice("Zwölf freiwillige Sprachproben lokal vergleichen? Stationen vorher beenden. Nach dem Test die Stimmprüfung wieder aktivieren."))return;
         stopInputs();
         const test=await authenticated("speechCompare",{id:person.id,consent:true});
         if(valid(mark)){show(test);await refresh();}else call("cancel").catch(()=>{});
@@ -412,13 +420,13 @@ window.voiceUI=(()=>{
       }
       if(person.tuning&&person.level>=2&&person.rights.includes("context"))box.append(lab(person,state));
       if(person.level>=2&&person.rights.includes("context"))row.append(actionButton("Sprachtest",()=>run(async id=>{
-        if(!window.confirm("Acht Proben lokal prüfen? Das pausiert die aktive Stimmprüfung. Keine Befehle, keine Änderung des Profils. Zum Fortsetzen danach neu aktivieren."))return;
+        if(!await confirmVoice("Acht Proben lokal prüfen? Das pausiert die aktive Stimmprüfung. Keine Befehle, keine Änderung des Profils. Zum Fortsetzen danach neu aktivieren."))return;
         stopInputs();
         const test=await authenticated("benchmark",{id:person.id,consent:true});
         if(valid(id)){show(test);await refresh();}else call("cancel").catch(()=>{});
       })));
       row.append(actionButton("Bearbeiten",()=>editing(person)),actionButton("Profil löschen",()=>run(async id=>{
-        if(!window.confirm("Stimmprofil von "+person.name+" dauerhaft löschen?"))return;
+        if(!await confirmVoice("Stimmprofil von "+person.name+" dauerhaft löschen?"))return;
         await authenticated("remove",{id:person.id});discard();await load(id);await refresh();
       })));box.append(row);$("voicePeople").append(box);
     }
@@ -463,7 +471,7 @@ window.voiceUI=(()=>{
   $("voiceOpen").onclick=$("roomProfiles").onclick=open;
   $("voiceClose").onclick=()=>panel.close();panel.onclose=()=>reset(true);
   $("voiceStop").onclick=async()=>{
-    revision++;stopInputs();stop();discard();$("voiceCode").value="";
+    window.cancelSetting(panel);revision++;stopInputs();stop();discard();$("voiceCode").value="";
     try{await call("stop");await load(revision);await refresh();notice("Sprachfreigaben entzogen und Kameras beendet.");}
     catch(e){notice(e.message);}
   };
@@ -483,7 +491,7 @@ window.voiceUI=(()=>{
     if(Object.keys(observe).length&&!observationConsent)throw new Error("Für die Bildauswertung ist eine eigene Zustimmung nötig.");
     const summary=Object.entries(sources).map(([k,n])=>available[k]+" · "+n+
       (observe[k]?" · 60 Minuten Bildauswertung · "+observe[k].features.join(", "):" · nur Ton")).join("\n");
-    if(!window.confirm("Sprachstationen ohne offenen Browser starten?\n"+summary+"\n"+
+    if(!await confirmVoice("Sprachstationen ohne offenen Browser starten?\n"+summary+"\n"+
       (resume?"Auch nach einem Neustart.":"Bis zum nächsten Neustart.")+" Bisherige Sprach- und Kamerafreigaben enden."))return;
     stopInputs();await authenticated("stations",{sources,resume,consent:true,observe,observationConsent});await load(mark);await refresh();
     notice("Dauerbetrieb eingerichtet. Mit „Aktualisieren“ die Verbindungen prüfen.");
@@ -492,8 +500,8 @@ window.voiceUI=(()=>{
     await authenticated("join");await load(mark);await refresh();
   });
   bind("voiceArm",async mark=>{
-    if($("voiceArm").dataset.background==="yes"&&!window.confirm("Dauerbetrieb einschließlich Wiederanlauf beenden und nur diese Sitzung aktivieren?"))return;
-    if(remembered&&!window.confirm("Die gespeicherte Browserwahl löschen und nur diese Anmeldung aktivieren?"))return;
+    if($("voiceArm").dataset.background==="yes"&&!await confirmVoice("Dauerbetrieb einschließlich Wiederanlauf beenden und nur diese Sitzung aktivieren?"))return;
+    if(remembered&&!await confirmVoice("Die gespeicherte Browserwahl löschen und nur diese Anmeldung aktivieren?"))return;
     const channels=selected("voiceInputs","input");
     if(!channels.length)throw new Error("Mindestens einen Spracheingang auswählen.");
     stopInputs();audioReady=false;await authenticated("arm",{channels});await load(mark);await refresh();
@@ -502,13 +510,13 @@ window.voiceUI=(()=>{
   bind("voiceRemember",async mark=>{
     const channels=selected("voiceInputs","input");
     if(channels.length!==1||channels[0]!=="browser")throw new Error("Bitte ausschließlich „Browser und USB“ auswählen.");
-    if(!window.confirm("Stimmprüfung im Projekt „"+scope+"“ für alle gültigen lokalen Browseranmeldungen auf B1 speichern? Das ersetzt die bisherige Sprachfreigabe. Mikrofone bleiben aus."))return;
+    if(!await confirmVoice("Stimmprüfung im Projekt „"+scope+"“ für alle gültigen lokalen Browseranmeldungen auf B1 speichern? Das ersetzt die bisherige Sprachfreigabe. Mikrofone bleiben aus."))return;
     stopInputs();audioReady=false;
     await authenticated("remember",{channels,consent:true});await load(mark);await refresh();
     notice("Gespeichert. Mit „Sprechen“ oder dem Aktivierungswort-Schalter startest du das Mikrofon selbst.");
   });
   bind("voiceLegacy",async mark=>{
-    if(!window.confirm("Ohne Stimmprüfung zum klassischen Sprachchat zurückkehren?"))return;
+    if(!await confirmVoice("Ohne Stimmprüfung zum klassischen Sprachchat zurückkehren?"))return;
     await authenticated("legacy");await load(mark);await refresh();
   });
   bind("voiceUpdate",async mark=>{

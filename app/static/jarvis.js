@@ -269,6 +269,7 @@ window.jarvisUI=({panel,levels,sendAction,confirmAction,action,bind,options,bloc
     $("earlier").hidden=rows.length<60;
     for(const a of rows){
       const box=block($("actions"),(names[a.kind]||a.kind)+" · "+a.outcome,time(a.created)+"  "+a.info);
+      if(a.reversible)box.dataset.reversible="true";
       if(a.reversible&&a.kind==="flow"&&a.publishable&&data.github)
         box.append(action("GitHub-Entwurfs-PR prüfen",()=>apply("multiPR",{id:a.id})));
       if(a.reversible)box.append(action("Rückgängig",async()=>{

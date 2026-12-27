@@ -4,9 +4,9 @@
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <title>JARVIS · B1 Home</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/partner.css">
   <link rel="stylesheet" href="/console.css"><link rel="stylesheet" href="/nodes.css"><link rel="stylesheet" href="/house.css"><link rel="stylesheet" href="/vacuum.css"><link rel="stylesheet" href="/world.css"><link rel="stylesheet" href="/life.css"><link rel="stylesheet" href="/inventory.css"><link rel="stylesheet" href="/locations.css">
-  <link rel="stylesheet" href="/scenes.css">
+  <link rel="stylesheet" href="/scenes.css"><link rel="stylesheet" href="/workspaces.css">
   <script defer src="/initiative.js"></script><script defer src="/delegation.js"></script>
-  <script defer src="/ui.js"></script><script defer src="/character.js"></script><script defer src="/ring.js"></script><script defer src="/console.js"></script><script defer src="/viewer.js"></script><script defer src="/dimensions.js"></script><script defer src="/scenes.js"></script>
+  <script defer src="/ui.js"></script><script defer src="/character.js"></script><script defer src="/ring.js"></script><script defer src="/console.js"></script><script defer src="/viewer.js"></script><script defer src="/dimensions.js"></script><script defer src="/scenes.js"></script><script defer src="/workspaces.js"></script>
   <script defer src="/speakers.js"></script><script defer src="/flows.js"></script><script defer src="/companion.js"></script><script defer src="/vision.js"></script><script defer src="/jarvis.js"></script><script defer src="/rooms.js"></script><script defer src="/partner.js"></script><script defer src="/nodes.js"></script><script defer src="/survey.js"></script><script defer src="/discovery.js"></script><script defer src="/house.js"></script><script defer src="/wled.js"></script><script defer src="/vacuum.js"></script><script defer src="/world.js"></script><script defer src="/life.js"></script><script defer src="/inventory.js"></script><script defer src="/locations.js"></script><script defer src="/desk.js"></script><script defer src="/dialog_learning.js"></script>
 </head>
 <body>
@@ -101,7 +101,8 @@
     </div>
     <p id="characterMessage" role="status"></p>
   </details>
-  <h2>System</h2>
+  <section id="systemReadout" aria-labelledby="systemTitle">
+  <h2 id="systemTitle">System</h2>
   <p id="modelWarning" role="alert" hidden></p>
   <ul id="status">
     <li><i id="fast"></i>Kurzchat <small>LFM3 · CPU</small></li>
@@ -110,12 +111,13 @@
     <li><i id="search"></i>Websuche <small id="searchState">Wird geprüft</small></li>
     <li><i id="voice"></i>Sprache <small>Deutsch</small></li>
   </ul>
-  <details open><summary>Einrichtung</summary><p id="step">Status wird geladen …</p>
+  </section>
+  <details id="setupPrefs" open><summary>Einrichtung</summary><p id="step">Status wird geladen …</p>
   <progress id="progress" max="1" value="0" hidden></progress><small id="storage"></small></details>
-  <details><summary>Websuche</summary>
+  <details id="searchPrefs"><summary>Websuche</summary>
   <p>Bei aktiver Websuche sendet JARVIS öffentliche Suchbegriffe auf Anfrage und im Automatikmodus auch bei aktuellen Fragen und Wissenslücken an den Suchdienst. Bis zu drei öffentliche Seiten werden gelesen. Keine privaten Daten eingeben.</p>
   <small>Auszüge sind ungeprüft. Sie bleiben außerhalb des KI-Verlaufs. Links öffnen externe Seiten in deinem Browser.</small></details>
-  <details open><summary>Audio</summary>
+  <details id="audioPrefs" open><summary>Audio</summary>
   <label>Eingabe<select id="input"><option value="">Standardmikrofon</option></select></label>
   <details id="moreInputs" hidden><summary>Weitere Mikrofone</summary><small>Bis zu drei zusätzliche Eingänge für das Aktivierungswort. Bei unterstützten Browsern kannst du jedem Eingang einen Lautsprecher zuordnen. Änderungen werden beim nächsten Einschalten aktiv.</small><div id="additionalMics"></div></details>
   <label>Ausgabe<select id="output"><option value="">Standardlautsprecher</option></select></label>
@@ -185,6 +187,7 @@
     </div>
   </div>
   <div id="deskMessage" role="status"></div>
+  <aside id="areaGuide" aria-label="Übersicht und Schnellzugriff" hidden></aside>
   <section id="dimensions" hidden>
     <button id="leaveMeasure">‹ Projekte</button>
     <div id="modelSpace">
@@ -1636,6 +1639,7 @@
   <section id="activity" hidden>
     <h2>Protokoll und Rücknahme</h2>
     <small>Mein Tag und Anwendungen · Rücknahme bis zu sieben Tage bei unverändertem Stand. Weitere Aktionen stehen unter Automatik.</small>
+    <label class="areaFilter">Protokoll filtern<input id="activityFilter" type="search" autocomplete="off" placeholder="Aktion, Ergebnis oder Datum"></label>
     <div id="actions"></div><button id="earlier" hidden>Ältere Aktionen</button>
   </section>
   <section id="sources">
@@ -1731,6 +1735,7 @@
     <h2>Autonomie für dieses Projekt</h2>
     <p id="limits"></p>
     <label>Projektstufe<select id="projectLevel"></select></label>
+    <label class="areaFilter">Werkzeuge filtern<input id="capFilter" type="search" autocomplete="off" placeholder="z. B. Licht"></label>
     <div id="caps" class="capgrid"></div>
     <p>Es gilt die niedrigste Grenze. Stufe 3 erlaubt neue rücknehmbare Berichte. Stufe 4 erlaubt zusätzlich die automatische Werkzeugwahl sowie die Wiederaufnahme nach Neustart. Veröffentlichungen, das Ersetzen von Dateien und ausführbare Skills brauchen weiterhin deine Bestätigung.</p>
     <label>Lokaler Anmeldecode<input id="ownerCode" type="password" autocomplete="off" maxlength="64"></label>
@@ -2013,7 +2018,9 @@
   </div>
 </dialog>
 <section id="gate">
-  <div id="connectBox"><div class="orb mini"></div><h1>JARVIS</h1>
+  <div id="gateEmblem"><canvas id="gateWave" width="520" height="520" aria-hidden="true"></canvas>
+    <h1>JARVIS</h1><small>Lokaler Zugang · B1</small></div>
+  <div id="connectBox">
     <button class="primary" id="connectBrowser" aria-describedby="connectInfo lanLogin">Ohne Code verbinden</button>
     <p id="connectInfo" role="status">Eigenen Browser einmal am B1 für 30 Tage freigeben.</p>
     <p id="lanLogin">Über den LAN-Proxy bitte mit Code anmelden. Die Browserfreigabe funktioniert dort nur, wenn der Proxy auch den Browsernachweis weitergibt.</p></div>
@@ -2026,6 +2033,7 @@
 <dialog id="voicePanel" aria-labelledby="voiceTitle">
   <div class="bar"><div><h2 id="voiceTitle">Stimmen auf B1</h2><strong id="voiceScope"></strong></div>
     <button id="voiceStop">Sofort sperren</button><button id="voiceClose">Schließen</button></div>
+  <nav class="dialogLinks" id="voiceLinks" aria-label="Stimme und Rechte"></nav>
   <p id="voiceState" role="status"></p><p id="voiceNotice" role="alert"></p>
   <section id="voiceRequests"></section>
   <section id="speechStation" class="card" hidden>
@@ -2099,6 +2107,7 @@
 </dialog>
 <dialog id="library" aria-labelledby="library-title">
   <div class="bar"><h1 id="library-title">Gedächtnis &amp; Skills</h1><form method="dialog"><button>Schließen</button></form></div>
+  <nav class="dialogLinks" id="mindLinks" aria-label="Projektgedächtnis"></nav>
   <p id="minderror" role="alert"></p>
   <form id="settings">
     <label>Projekt wählen oder anlegen<input id="scope" list="scopes" maxlength="48" required></label>
@@ -2128,5 +2137,12 @@
     <div class="bar"><button id="prev">Zurück</button><button id="next">Weiter</button></div>
   </section>
 </dialog>
-<dialog id="confirm"><h2 id="confirmTitle"></h2><p id="preview"></p><img id="invPreview" alt="Bereinigtes Artikelbild" hidden><label id="stepUp" hidden>Lokaler Anmeldecode<input type="password" id="extraCode" autocomplete="off"></label><form method="dialog" class="bar"><button value="no">Zurück</button><button value="yes" class="primary">Bestätigen</button></form></dialog>
+<dialog id="consent" aria-labelledby="consentTitle" aria-describedby="consentText">
+  <small class="consentStamp">JARVIS · B1</small>
+  <h2 id="consentTitle"></h2><p id="consentText"></p>
+  <form method="dialog" class="bar">
+    <button value="no" autofocus>Abbrechen</button><button value="yes" class="primary">Bestätigen</button>
+  </form>
+</dialog>
+<dialog id="confirm" aria-labelledby="confirmTitle" aria-describedby="preview"><small class="consentStamp">JARVIS · B1</small><h2 id="confirmTitle"></h2><p id="preview"></p><img id="invPreview" alt="Bereinigtes Artikelbild" hidden><label id="stepUp" hidden>Lokaler Anmeldecode<input type="password" id="extraCode" autocomplete="off"></label><form method="dialog" class="bar"><button value="no">Zurück</button><button value="yes" class="primary">Bestätigen</button></form></dialog>
 </body></html>

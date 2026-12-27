@@ -25,6 +25,22 @@ Unter **Einstellungen → Notizen und Erinnerungen** gilt **Löschen** nur für 
 
 Beim Wechsel bleibt das Mikrofon an derselben Stelle. Der Lichtring verkleinert sich und begleitet die Arbeit. Das Umschalten öffnet kein Mikrofon. Im gewöhnlichen Sprachchat erscheint die erkannte Frage nach Abschluss der Aufnahme. Während der Aufnahme zeigt JARVIS den Pegel. Bei geprüften Stimmprofilen zeigt die Konsole die vom Sprachdienst freigegebene Antwort. Die Animation pausiert bei verborgenem Tab. Die Systemeinstellung für reduzierte Bewegung schaltet die Animation und die Übergänge ab.
 
+## Arbeitsbereiche und Dialoge
+
+Über **Projekte** wählst du einen der 24 Arbeitsbereiche. Die verfügbaren Einträge hängen vom Projekt und den eingerichteten Diensten ab. Neben **Mein Tag**, **Räume**, **Werkstatt** und **Maßvergleich** haben die weiteren 20 Ansichten jeweils eine Übersicht mit direkten Sprüngen zu den Bedienelementen. Auf schmalen Anzeigen steht die Übersicht oben. Die Sprungziele lassen sich seitlich verschieben oder mit der Tabulatortaste erreichen.
+
+| Gruppe | Weitere Ansichten | Beispiele für die Übersicht |
+| --- | --- | --- |
+| Mein Alltag | Persönliche Autonomie, Standort | Erreichte Meilensteine, ausgewählter Standort |
+| Zuhause | Sehen, Geräte, Arbeitsplatz, Inventar | Bildauswahl, Geräte je Bereich, Phasen und Terminals, Fehlmengen in der Auswahl |
+| Projektarbeit | Projektassistenz, Wissen, Recherche | Arbeitsschritte, erfasste Quellen, aktive Beobachtungen |
+| Automatik | Abläufe, Aufträge, Eigeninitiative, Automatik, Werkzeuge, Python-Skills, Anwendungen | Schritte im Entwurf, Auftragsstatus, aktive Regeln und Dateitypen |
+| System | Kontrollzentrum, Autonomie, Protokoll, System | Offene Aufträge, Projektstufe, Rücknahmeoptionen, CPU- und GPU-Auslastung |
+
+Ein Sprung öffnet den passenden Abschnitt und verschiebt den Fokus. Die Sprachdiagnose erreichst du über **Stimmen → Diagnose**. Eine Aufnahme, Buchung oder Geräteaktion benötigt weiterhin die vorgesehene Bedienung und Freigabe. Unter **Autonomie** zeigt die Skala den Entwurf. Die aktive Stufe steht im Text. Der Filter blendet Werkzeuge aus, behält ihre Werte und zeigt an, wie viele Änderungen gerade ausgeblendet sind. Der Filter im **Protokoll** durchsucht die bereits geladenen Einträge.
+
+**Einstellungen → Gedächtnis & Skills** führt zur Projektwahl, zu den Erfahrungen und zur Suche. Die Rückfragen für Stimmprofile und den Lernmodus zeigen die Folgen vor der Bestätigung. Escape bricht ab. Für **System → Lernmodus** bleiben Code und Projektfreigabe erforderlich. Die Balken in der Auswertung beziehen sich auf die gespeicherten Vorgänge. Ein Strich bei der Systemauslastung steht für einen fehlenden Messwert.
+
 ## Farben des Lichtrings
 
 Im Sprach- und Arbeitsmodus gilt die erste zutreffende Zeile. Zuhören, Nachdenken und Sprechen verändern die Bewegung des Rings. Die Farbe zeigt weiterhin den Betriebsmodus.
@@ -86,7 +102,7 @@ Diese Befehle öffnen ausschließlich Ansichten im autorisierten Browser. Sie we
 
 ## Update auf B1
 
-Für die neue Werkstatt **web und studio** gemeinsam aktualisieren. Für ältere Stände zuerst die [Aktualisierung auf 6.0](JARVIS-6.md#update-auf-b1) beachten. Vor dem Update laufende Arbeiten beenden, den Arbeitsbaum prüfen und die bestehende Sicherung aktuell halten.
+Für die Konsole **web und studio** gemeinsam aktualisieren. Bei bereits eingerichteten Raumterminals zusätzlich das **Terminal-Gateway** neu bauen. Für ältere Stände zuerst die [Aktualisierung auf 6.0](JARVIS-6.md#update-auf-b1) beachten. Vor dem Update laufende Arbeiten beenden, den Arbeitsbaum prüfen und die bestehende Sicherung aktuell halten.
 
 ```sh
 git pull --ff-only
@@ -97,8 +113,10 @@ docker compose -p b1-home -f compose.yaml -f stack.yaml --profile cognitive buil
 ./b1 smoke
 ```
 
-Für bereits freigegebene Kameras im LAN beim Start `./b1 offline-cameras` wählen. Anschließend [JARVIS auf B1](http://127.0.0.1:8787/) neu laden.
+Bei **eingerichteten Raumterminals** ersetzt `./b1 terminals-install` den separaten Studio-Bau und aktualisiert auch das Gateway mit dem gemeinsamen Ring. Für den Start anstelle von `./b1 offline` den bisherigen [Startbefehl für Raumterminals](JARVIS-7.5.md) verwenden, zum Beispiel `./b1 offline-terminals` oder `./b1 offline-devices-terminals` mit Sensoren. Die gekoppelten Anzeigen anschließend neu laden. Die Terminalansicht übernimmt keine Verwaltungsrechte oder Lernfreigaben des Hauptbrowsers.
+
+Für bereits freigegebene Kameras im LAN ohne Raumterminals beim Start `./b1 offline-cameras` wählen. Anschließend [JARVIS auf B1](http://127.0.0.1:8787/) neu laden.
 
 **Offline-Betrieb**. Der Webcontainer liefert die Bedienelemente, Symbole, Animation und 3D-Vorschau selbst aus. Der Ring nutzt Canvas, die 3D-Vorschau einen lokalen Web Worker. Es gibt keine zusätzlichen Pakete oder externen Schrift-, Grafik- und KI-Dienste für diese Oberfläche. Der Browser-Test läuft mit simulierten Diensten im Docker-Netzwerkmodus `none`.
 
-**Update ohne Netz auf B1**. Git-Abruf und erstmaliger Image-Bau können Netzwerkzugriff benötigen. Für ein bereits eingerichtetes, getrenntes B1 den Quellstand und die daraus gebauten und geprüften Images vorab übertragen. Auf dem Build-Rechner mit `docker image save -o b1-werkstatt.tar b1-home-web:3 b1-home-studio:3` exportieren, auf B1 mit `docker image load -i b1-werkstatt.tar` laden. Danach mit dem passenden Quellstand `./b1 offline` und `./b1 smoke` ausführen. Die übrigen Images und Modelle müssen auf B1 bereits vorliegen.
+**Update ohne Netz auf B1**. Git-Abruf und erstmaliger Image-Bau können Netzwerkzugriff benötigen. Für ein bereits eingerichtetes, getrenntes B1 den Quellstand und die daraus gebauten und geprüften Images vorab übertragen. Auf dem Build-Rechner mit `docker image save -o b1-werkstatt.tar b1-home-web:3 b1-home-studio:3` exportieren, auf B1 mit `docker image load -i b1-werkstatt.tar` laden. Danach mit dem passenden Quellstand `./b1 offline` und `./b1 smoke` ausführen. Bei einem System mit Raumterminals auch `b1-home-terminals:1` in den Export aufnehmen und beim Start das passende Terminalprofil wählen. Die übrigen Images und Modelle müssen auf B1 bereits vorliegen.

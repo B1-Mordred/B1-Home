@@ -177,6 +177,12 @@ class Browser(baseline.Browser):
             )
 
         station.router.add_get("/terminal.{ext:html|css|js}", asset)
+
+        async def ring(req):
+            return web.FileResponse(Path(__file__).resolve().parents[1] / "app" / "static" / "ring.js")
+
+        station.router.add_get("/ring.js", ring)
+
         async def microphone(_):
             return web.FileResponse(Path(__file__).resolve().parents[1] / "app" / "static" / "mic.js")
 
@@ -298,6 +304,7 @@ class Browser(baseline.Browser):
                     with patch.object(hub.cues, "render", AsyncMock(return_value=(cue_wav(), .08))) as render:
                         worker.return_value = {"awake": True}
                         await panel.wait_for_selector('#micState:has-text("Ich höre zu")')
+                        self.assertEqual(await panel.text_content("#phase"), "Ich höre zu")
                         render.assert_awaited_once()
                         self.assertIn(render.await_args.args[0], self.front.character.data["profiles"][0]["cues"])
                         self.assertFalse(hub.sound.muted())
@@ -308,6 +315,9 @@ class Browser(baseline.Browser):
                     await panel.wait_for_function("()=>tracks.some(t=>t.readyState==='live')")
                     await owner.click("#worldDisconnect")
                     await panel.wait_for_selector("#join", state="visible")
+                    self.assertFalse(await panel.is_visible("#talk"))
+                    self.assertEqual(await panel.text_content("#micState"), "")
+                    self.assertEqual(await panel.text_content("#phase"), "Raumterminal")
                     self.assertTrue(await panel.evaluate("()=>tracks.every(t=>t.readyState==='ended')"))
                 self.assertFalse(errors, errors)
             finally:

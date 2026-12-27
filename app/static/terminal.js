@@ -3,7 +3,21 @@
  const $=id=>document.getElementById(id);
  let key="",serial=0,mode="",track=null,mic=null,timer,checking=false,last=0;
  const set=(id,v)=>$(id).textContent=v;
- const samples=new Map();
+ const samples=new Map(),ring=window.lightRing;
+ const phases={idle:"Raumterminal",waiting:"Verbunden",ready:"Bereit",hear:"Ich höre zu",think:"Ich prüfe",talk:"Sprachausgabe"};
+ function phase(name){
+   ring.phase(name);
+   if($("phase").textContent!==phases[name])set("phase",phases[name]);
+ }
+ ring.enable(true);phase("idle");
+ $("full").hidden=!document.fullscreenEnabled;
+ $("full").onclick=async()=>{
+   try{
+     if(document.fullscreenElement)await document.exitFullscreen();
+     else await document.documentElement.requestFullscreen();
+   }catch{set("status","Vollbild hier nicht verfügbar.");}
+ };
+ document.addEventListener("fullscreenchange",()=>{ $("full").setAttribute("aria-pressed",String(!!document.fullscreenElement)); });
  let until=0,analyser=null,watch;
  let hot=null,allowWake=false,claimTimer,joining=0,wakePhrase="Hey Jarvis";
  for(const id of ["wake","speak"]){
@@ -23,6 +37,7 @@
      state.audio.close().catch(()=>{});
    }
    set("micState","");
+   if(mode&&!track&&!mic)phase("ready");
  }
  function encode(bytes){
    let binary="";
@@ -58,8 +73,10 @@
  }
  async function answer(clip,rev){
    if(rev!==serial||document.hidden)return;
-   set("references","");set("reply","Stimme wird geprüft …");
-   const r=await call("voice",{clip,speak:$("speak").checked});
+   phase("think");set("micState","");set("references","");set("reply","Stimme wird geprüft …");
+   let r;
+   try{r=await call("voice",{clip,speak:$("speak").checked});}
+   finally{if(rev===serial&&!mic)phase("ready");}
    if(rev!==serial||document.hidden)return;
    draw(r.drawing);
    set("reply",r.text);
@@ -72,6 +89,7 @@
    let timeout;
    try{
      await new Promise(resolve=>{
+       player.onplaying=()=>{if(rev===serial&&track===player)phase("talk");};
        player.onended=player.onerror=resolve;
        timeout=setTimeout(()=>{player.pause();resolve();},hot?.cue?5500:50000);
        player.play().catch(()=>{if(rev===serial)set("micState","Ton durch Klick erlauben.");resolve();});
@@ -79,7 +97,7 @@
      await new Promise(resolve=>setTimeout(resolve,700));
    }finally{
      clearTimeout(timeout);
-     if(track===player)track=null;
+     if(track===player){track=null;if(rev===serial)phase("ready");}
      URL.revokeObjectURL(player.src);
    }
  }
@@ -99,15 +117,18 @@
      state.source=source;
      const node=new AudioWorkletNode(context,"b1-pcm");
      let queue=[],speech=null,quiet=0,heard=false,pending=false,working=false;
-     const ready=()=>set("micState","Warte auf „"+wakePhrase+"“");
+     const ready=()=>{phase("ready");set("micState","Warte auf „"+wakePhrase+"“");};
      const limit=wakePhrase.toLowerCase()==="hey jarvis"?10:100;
-     const level=f=>Math.sqrt(f.reduce((n,x)=>n+x*x,0)/f.length)>460;
+     const amplitude=f=>Math.sqrt(f.reduce((n,x)=>n+x*x,0)/f.length);
+     const level=f=>amplitude(f)>460;
      node.port.onmessage=async e=>{
        if(hot!==state||document.hidden||working||track)return;
        const frame=e.data;
        if(speech){
          speech.push(frame);
-         if(level(frame)){heard=true;quiet=0;}else quiet++;
+         const rms=amplitude(frame);
+         ring.input(Math.min(rms/2600,1));
+         if(rms>460){heard=true;quiet=0;}else quiet++;
          if(speech.length>=125||(heard&&quiet>12)||(!heard&&speech.length>=60)){
            const raw=speech;speech=null;working=true;
            try{if(heard)await answer(pcm(raw.slice(0,125)),rev);}
@@ -149,7 +170,7 @@
            speech=first<0?[]:speech.slice(Math.max(0,first-2));
          }
          heard=speech.some(level);
-         set("micState","Ich höre zu …");
+         phase("hear");set("micState","Ich höre zu …");
        }catch{
          if(hot===state){stopWake();$("wake").checked=false;set("micState","Spracherkennung unterbrochen.");}
        }finally{pending=false;}
@@ -177,10 +198,20 @@
        if(mic!==recorder||recorder.state!=="recording")return;
        meter.getFloatTimeDomainData(frames);
        const rms=Math.sqrt(frames.reduce((sum,x)=>sum+x*x,0)/frames.length);
+       ring.input(Math.min(rms*12,1));
        if(rms>.026){voiced++;quiet=0;}else quiet++;
        if(voiced>=6&&quiet>=14)recorder.stop();
      },80);
    }catch{releaseMeter();}
+ }
+ function trend(card,rows){
+   if(rows.length<2)return;
+   const values=rows.map(row=>row.value),low=Math.min(...values),range=Math.max(...values)-low;
+   const graph=document.createElementNS("http://www.w3.org/2000/svg","svg");
+   graph.setAttribute("viewBox","0 0 120 30");graph.setAttribute("aria-hidden","true");
+   const line=document.createElementNS(graph.namespaceURI,"polyline");
+   line.setAttribute("points",values.map((n,i)=>[2+116*i/(values.length-1),range?26-22*(n-low)/range:15].join(",")).join(" "));
+   graph.append(line);card.append(graph);
  }
  function renderRoom(feed){
    $("roomFeed").hidden=!feed;
@@ -199,7 +230,7 @@
      const threshold={temperature:.5,humidity:3,power:5,lux:30,pressure:2}[v.metric];
      label.textContent=v.label+" · "+v.age+" s";
      value.textContent=v.value.toLocaleString("de-DE")+" "+v.unit+(Math.abs(drift)>=threshold?(drift>0?" ↗":" ↘"):"");
-     card.append(label,value);$("readings").append(card);
+     card.append(label,value);trend(card,rows);$("readings").append(card);
      if(!feed.hints||rows.length<3)continue;
      const stable=test=>rows.slice(-3).every(x=>test(x.value));
      if(v.metric==="humidity"&&stable(x=>x>65))notes.add("Hohe Luftfeuchte · Lüften prüfen");
@@ -214,10 +245,12 @@
  };
  $("countdown").onclick=()=>{until=until?0:performance.now()+300000;clock();};
  function clock(){
+   const now=new Date().toLocaleTimeString("de-DE",{hour:"2-digit",minute:"2-digit"});
+   if($("localTime").textContent!==now)set("localTime",now);
    const left=Math.max(0,Math.ceil((until-performance.now())/1000));
    set("countdown",until?left?"Wecker abbrechen · "+Math.floor(left/60)+":"+String(left%60).padStart(2,"0"):"Zeit abgelaufen · Schließen":"Kurzzeitwecker · 5 min");
  }
- setInterval(clock,1000);
+ clock();setInterval(clock,1000);
  function stop(){
    stopWake();clearTimeout(timer);releaseMeter();
    if(mic){mic.onstop=null;if(mic.state!=="inactive")mic.stop();mic.stream.getTracks().forEach(t=>t.stop());mic=null;}
@@ -230,11 +263,13 @@
    set("readings","");set("welcome","");set("comfort","");$("roomFeed").hidden=true;
    for(const id of ["kind","goal","note","dialog","steps","panels","reply"])set(id,"");
    $("file").value="";$("display").hidden=true;document.body.dataset.state="";
+   $("talk").hidden=$("micHint").hidden=true;
    set("place","B1 · Lokales Terminal");
    if(locked){
      key="";joining++;clearTimeout(claimTimer);
      $("pair").disabled=$("request").disabled=false;
    }
+   phase(key?"waiting":"idle");
    $("join").hidden=!!key;$("leave").hidden=!key;
    set("status",key?"Warte auf eine freigegebene Übergabe.":"");
  }
@@ -257,7 +292,7 @@
      const next=JSON.stringify([v,feed?.serial,result.talk,result.camera,result.handsfree,result.wakePhrase]);
      if(next===mode){notice(result.notice);renderRoom(feed);return;}
      blank();mode=next;notice(result.notice);
-     $("display").hidden=false;renderRoom(feed);
+     phase("ready");$("display").hidden=false;renderRoom(feed);
      $("talk").hidden=$("micHint").hidden=$("voiceOptions").hidden=!result.talk;
      wakePhrase=result.wakePhrase||"Hey Jarvis";
      set("wakeText","„"+wakePhrase+"“");
@@ -342,9 +377,9 @@
          const bytes=new Uint8Array(Int16Array.from(mono,v=>Math.round(Math.max(-1,Math.min(1,v))*32767)).buffer);
          await answer(encode(bytes),rev);
        }catch{if(rev===serial)set("reply","Keine bestätigte Sprachanfrage.");}
-       finally{if(rev===serial)startWake();}
+       finally{if(rev===serial){if(!mic&&!track)phase("ready");startWake();}}
      };
-     recorder.start();silence(input,recorder);set("talk","Aufnahme beenden");document.body.dataset.state="talk";
+     recorder.start();phase("hear");silence(input,recorder);set("talk","Aufnahme beenden");document.body.dataset.state="talk";
      timer=setTimeout(()=>{if(recorder.state==="recording")recorder.stop();},9600);
    }catch{if(rev===serial){stop();set("reply","Mikrofon nicht verfügbar.");}}
  };
