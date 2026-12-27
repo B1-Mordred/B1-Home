@@ -11,7 +11,7 @@ import time
 import tempfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from . import catalog as c, rpc, vault, telemetry
+from . import catalog as c, rpc, vault
 
 
 def certificates(root, host):
@@ -103,7 +103,9 @@ class Gate:
         self.rows = {}
         self.seen = collections.defaultdict(lambda: collections.deque(maxlen=64))
         self.generation = 0
-        self.telemetry = telemetry.Receivers(registry)
+        # The minimal terminal image shares only certificates(), never the broker.
+        from .telemetry import Receivers
+        self.telemetry = Receivers(registry)
 
     def receive(self, generation, topic, raw, retained):
         if generation != self.generation or not self.online or len(raw) > 2048:
