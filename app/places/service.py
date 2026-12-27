@@ -219,7 +219,7 @@ class Locations(Updater):
             choices=d.assistance.ranked(ctx,choices)
             name=await semantic.select(ctx,text,choices)
         else:
-            name=await semantic.choose(d.front,text,choices)
+            name=await semantic.choose(d.front,text,choices,p)
         if (not self.valid(p,slot,version,epoch,cfg) or d.policy.limit(p,"plan")<3
                 or d.initiative.private(p)):
             raise ValueError()

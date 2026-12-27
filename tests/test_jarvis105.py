@@ -236,6 +236,13 @@ class Everyday(voice.base.Rig,unittest.IsolatedAsyncioTestCase):
             self.assertEqual(await self.sites.resolve(self.p,text),("home",None))
             self.assertIsNone(await semantic.typed(self.d,self.p,"Wie voll ist mein Tag morgen?"))
 
+    async def test_typed_location_selection_is_bound_to_the_actual_project(self):
+        await self.enable(["location","research"])
+        with patch("app.speakers.semantic.model_control.select",return_value=SimpleNamespace(name="fast")) as route:
+            self.assertEqual(await self.sites.resolve(self.p,"Werde ich morgen nass?"),("home",None))
+        route.assert_awaited_once_with(self.d,self.p,"selection",cap=4)
+        self.assertFalse(self.up.requests)
+
     async def test_profile_change_while_classifying_and_stale_cache(self):
         async def revoke(*args):
             self.sites.store(self.p,"home",self.cfg)
