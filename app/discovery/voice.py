@@ -20,6 +20,13 @@ RIGHTS = {
 def parse(text):
     phrase = normal(text).removeprefix("bitte ")
     if phrase in {
+        "welche sensorwerte gibt es",
+        "lies die sensorwerte vor",
+        "aktuelle sensorwerte",
+        "welche sensorwerte sind verfügbar",
+    }:
+        return "sensors"
+    if phrase in {
         "suche geräte",
         "suche neue geräte",
         "suche geräte im netzwerk",
@@ -117,6 +124,10 @@ def handle(ctx, op):
         raise ValueError()
     ctx.check()
     directory = ctx.hub.front.desk.discovery
+    if op == "sensors":
+        if not permitted(ctx) or not capabilities.permitted(ctx, "adapterRead"):
+            raise ValueError()
+        return directory.d.adapters.spoken(ctx.project)
     rows = visible(ctx, directory)
     online = [r for r in rows if r["online"]]
     if op == "search":

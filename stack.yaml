@@ -82,6 +82,7 @@ services:
       B1_LIFE_ENABLED: "${B1_LIFE_ENABLED:-true}"
       B1_WORLD_ENABLED: "${B1_WORLD_ENABLED:-true}"
       B1_TERMINALS_ENABLED: "${B1_TERMINALS_ENABLED:-false}"
+      B1_ADAPTERS_ENABLED: "${B1_ADAPTERS_ENABLED:-true}"
       B1_DISCOVERY_ENABLED: "${B1_DISCOVERY_ENABLED:-true}"
       B1_WLED_ENABLED: "${B1_WLED_ENABLED:-true}"
       B1_WLED_READY: "${B1_WLED_READY:-false}"
@@ -111,6 +112,7 @@ services:
       - ./.local/iot:/iot:ro
       - ./.local/wled:/wled:ro
       - ./.local/discovery:/discovery:ro
+      - ./.local/sensor:/sensor:ro
       - ./.local/vacuum:/vacuum:ro
       - ./.local/stations70:/stations70
       - ./.local/forge65:/forge65:ro

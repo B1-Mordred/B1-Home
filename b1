@@ -70,6 +70,11 @@ chmod 755 .local/progress .local/import
 test ! -L .local/vacuum
 mkdir -p .local/vacuum
 chmod 700 .local/vacuum
+for folder in .local/adapter-targets .local/sensor; do
+  test ! -L "$folder"
+  mkdir -p "$folder"
+  chmod 700 "$folder"
+done
 test ! -L .local/discovery
 mkdir -p .local/discovery
 chmod 700 .local/discovery
@@ -210,6 +215,11 @@ export B1_CAMERAS_ENABLED=false B1_CAMERA_HASH="" B1_CAMERA_LINK_HASH=""
 # Default on even for installations with an older .env.
 B1_DISCOVERY_ENABLED=${B1_DISCOVERY_ENABLED:-$(read_value B1_DISCOVERY_ENABLED)}
 export B1_DISCOVERY_ENABLED=${B1_DISCOVERY_ENABLED:-true}
+B1_ADAPTERS_ENABLED=${B1_ADAPTERS_ENABLED:-$(read_value B1_ADAPTERS_ENABLED)}
+export B1_ADAPTERS_ENABLED=${B1_ADAPTERS_ENABLED:-true}
+if test "$B1_SKILLS_ENABLED" != true || test "$B1_DISCOVERY_ENABLED" != true; then
+  export B1_ADAPTERS_ENABLED=false
+fi
 discovery_compose() {
   docker compose -p b1-discovery -f discovery.yaml "$@"
 }
@@ -218,12 +228,14 @@ discovery_down() {
     discovery_compose down
     rm -f .local/discovery.active
   fi
-  rm -f .local/discovery/services.json
+  rm -f .local/discovery/services.json .local/adapter-targets/http.json .local/sensor/gateway.sock
 }
 discovery_start() {
   test "$B1_WORKBENCH_ENABLED" = true && test "$B1_DISCOVERY_ENABLED" = true || return 0
   touch .local/discovery.active
-  if ! discovery_compose up --no-build --pull never --wait --wait-timeout 20 -d directory; then
+  set -- directory
+  if test "$B1_ADAPTERS_ENABLED" = true; then set -- directory reader; fi
+  if ! discovery_compose up --no-build --pull never --wait --wait-timeout 20 -d "$@"; then
     discovery_down
     echo "Lokale Netzwerkerkennung nicht bereit. B1 startet mit den bestehenden Geräteadaptern." >&2
   fi

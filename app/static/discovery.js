@@ -7,7 +7,92 @@ window.discoveryUI=({panel,sendAction,confirmAction,bind,reload,val})=>{
   const current=()=>model?.devices.find(r=>r.id===selected&&r.editable);
   const title=r=>r.name?[r.name,r.room].filter(Boolean).join(" · "):r.title+" · "+r.id.slice(0,8);
   const fresh=r=>!r.saved&&!r.managed;
+  let lab=null;
+  const sensor=()=>lab?.devices.find(row=>row.id===val("adapterDevice"));
+  function resetLab(){
+    lab=null;$("adapterPanel").hidden=true;
+    $("adapterImport").open=$("adapterVersions").open=false;
+    $("adapterDoc").value="";
+    for(const id of ["adapterCount","adapterIntro","adapterInfo","adapterLibrary","adapterResult","adapterDevice","adapterVersion"])text(id,"");
+  }
+  function showSensor(change=false){
+    const row=sensor();
+    $("adapterSelection").hidden=!row;
+    if(!row){text("adapterInfo","");text("adapterResult","");text("adapterVersion","");return;}
+    const old=change?"":val("adapterVersion");
+    const versions=lab.versions.filter(r=>row.versions.includes(r.digest));
+    const choice=versions.find(r=>r.digest===old)||versions.find(r=>r.digest===row.current)||versions[0];
+    const select=$("adapterVersion");
+    select.replaceChildren(...versions.map(r=>new Option("V"+r.revision+" · "+r.origin+" · "+r.passed+" Tests",r.digest)));
+    if(choice)select.value=choice.digest;
+    select.disabled=!choice;
+    const mayRead=Boolean(row.saved&&lab.level>=3&&choice);
+    $("adapterTrial").disabled=!mayRead;
+    $("adapterActivate").disabled=!mayRead||!lab.automatic;
+    $("adapterStop").hidden=!row.active;
+    text("adapterInfo",[row.status,choice&&choice.mapping.join(" · "),
+      !row.saved?"Für einen echten Test zuerst im Verzeichnis benennen.":lab.level<3?"Lesetest ab Stufe 3.":!lab.automatic?"Automatische Messung ab Stufe 4 mit freigegebenen Regeln.":"Freigabe gilt bis zum Ende dieser Sitzung.",
+      row.active?"Aktiv · V"+row.active:""].filter(Boolean).join(" · "));
+    text("adapterResult",[row.result,...row.values].filter(Boolean).join(" · "));
+  }
+  function renderLab(data){
+    if(!data?.level){resetLab();return;}
+    const prev=sensor(),id=prev?.id;
+    lab=data;
+    $("adapterPanel").hidden=false;
+    $("adapterImport").hidden=lab.level<2;
+    if(lab.level<2)$("adapterDoc").value="";
+    text("adapterCount",lab.versions.length+" Versionen · Stufe "+lab.level);
+    text("adapterIntro",lab.devices.length?
+      "Entwicklung und Simulation laufen lokal. Echte Messungen erfordern eine eigene Freigabe.":
+      "Kein geeigneter HTTP-Sensor gemeldet. JARVIS wartet auf einen Dienst mit Modell und Gerätekennung.");
+    $("adapterDevice").replaceChildren(...lab.devices.map(r=>new Option(
+      [r.name,r.room,r.model,r.id.slice(0,8),"…"+r.suffix].filter(Boolean).join(" · "),r.id)));
+    if(id&&lab.devices.some(r=>r.id===id))$("adapterDevice").value=id;
+    const list=$("adapterLibrary");
+    list.replaceChildren();
+    if(!lab.versions.length)list.textContent="Noch keine geprüften Versionen.";
+    for(const r of lab.versions){
+      const section=document.createElement("section"),heading=document.createElement("strong"),body=document.createElement("p");
+      heading.textContent=r.name+" · V"+r.revision+" · "+r.origin+" · "+r.passed+" Tests";
+      body.textContent=["GET "+r.path,...r.mapping,"Prüfsumme "+r.digest.slice(0,12)].join(" · ");
+      section.append(heading,body);list.append(section);
+    }
+    showSensor(prev?.id!==sensor()?.id||prev?.current!==sensor()?.current);
+  }
+  async function adapter(verb,monitor=false){
+    const row=sensor(),project=scope;
+    if(verb==="stop"){
+      const result=await sendAction("adapter",{verb,value:{device:row.id}});
+      await reload();return result.text;
+    }
+    const value=verb==="import"?{source:val("adapterDoc")}:{device:row.id,digest:val("adapterVersion"),monitor};
+    const preview=await sendAction("adapter",{verb,value});
+    $("stepUp").hidden=false;$("extraCode").value="";
+    let ok,code;
+    try{ok=await confirmAction(preview.preview);code=val("extraCode");}
+    finally{$("stepUp").hidden=true;$("extraCode").value="";}
+    if(!ok||!panel.open||scope!==project){
+      if(panel.open&&scope===project)await sendAction("discard");
+      return "Verworfen.";
+    }
+    const result=await sendAction("confirm",{token:preview.token,code});
+    if(verb==="import")$("adapterDoc").value="";
+    await reload();return result.text;
+  }
+  $("adapterDevice").onchange=()=>showSensor(true);
+  $("adapterVersion").onchange=()=>showSensor();
+  $("adapterExample").onclick=()=>{
+    if(!val("adapterDoc").trim())$("adapterDoc").value=JSON.stringify({
+      family:"klimabox",path:"/status",sample:{serial:"001122334455",temp_c:21,humidity:43}
+    },null,2);
+  };
+  bind("adapterAdd",()=>adapter("import"));
+  bind("adapterTrial",()=>adapter("trial"));
+  bind("adapterActivate",()=>adapter("trial",true));
+  bind("adapterStop",()=>adapter("stop"),true);
   function reset(){
+    resetLab();
     scope="";model=null;version++;selected="";
     $("discoveryPanel").hidden=$("discoveryEdit").hidden=true;
     $("discoveryName").value=$("discoveryRoom").value="";
@@ -56,6 +141,7 @@ window.discoveryUI=({panel,sendAction,confirmAction,bind,reload,val})=>{
     if(scope!==s.project||!s.discovery?.level)reset();
     if(!s.discovery?.level)return;
     scope=s.project;model=s.discovery;version++;
+    renderLab(s.adapters);
     $("discoveryPanel").hidden=false;
     const rows=model.devices;
     text("discoveryCount",rows.filter(r=>r.online).length+" von "+rows.length+" online · "+rows.filter(fresh).length+" neu");
@@ -88,7 +174,7 @@ window.discoveryUI=({panel,sendAction,confirmAction,bind,reload,val})=>{
     const mark=version;reading=true;
     try{
       const data=await (await api("desk?discovery=1",undefined,AbortSignal.timeout(4000))).json();
-      if(mark===version&&scope===data.project&&active()&&JSON.stringify(data.discovery)!==JSON.stringify(model))render(data);
+      if(mark===version&&scope===data.project&&active()&&(JSON.stringify(data.discovery)!==JSON.stringify(model)||JSON.stringify(data.adapters||null)!==JSON.stringify(lab)))render(data);
       else if(mark===version&&scope===data.project&&active())text("discoveryStatus",status[model.status]);
     }catch{
       if(mark===version){
@@ -96,7 +182,7 @@ window.discoveryUI=({panel,sendAction,confirmAction,bind,reload,val})=>{
         text("discoveryCount","Status unbekannt");
         text("discoverySelected","");$("discoveryName").value=$("discoveryRoom").value="";
         $("discoveryList").replaceChildren();selected="";$("discoveryEdit").hidden=true;
-        model={devices:[],status:"error",level:-1};
+        resetLab();model={devices:[],status:"error",level:-1};
       }
     }finally{reading=false;}
   },6000);

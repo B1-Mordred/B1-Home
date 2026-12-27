@@ -1,10 +1,11 @@
-# LAN service announcements only. No credentials, web port, broker or adapter socket.
+# Only the multicast listener joins the host network. Address records stay out of web.
 services:
   directory:
     image: b1-home-web:3
     command: [app.discovery.lan]
     network_mode: host
     environment:
+      B1_ADAPTERS_ENABLED: "${B1_ADAPTERS_ENABLED:-true}"
       B1_DISCOVERY_INTERFACE: "${B1_DISCOVERY_INTERFACE:-}"
     user: "${B1_UID:-1000}:${B1_GID:-1000}"
     init: true
@@ -24,3 +25,28 @@ services:
       start_period: 10s
     volumes:
       - ./.local/discovery:/discovery
+      - ./.local/adapter-targets:/adapter-targets
+  reader:
+    image: b1-home-web:3
+    command: [app.adapters.reader]
+    user: "${B1_UID:-1000}:${B1_GID:-1000}"
+    init: true
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging: {driver: "none"}
+    mem_limit: 96m
+    pids_limit: 24
+    cpus: 0.25
+    volumes:
+      - ./.local/adapter-targets:/adapter-targets:ro
+      - ./.local/sensor:/sensor
+    networks: [sensor-lan]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.socket(socket.AF_UNIX).connect('/sensor/gateway.sock')"]
+      interval: 5s
+      timeout: 3s
+      retries: 3
+networks:
+  sensor-lan: {driver: bridge}

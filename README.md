@@ -1,5 +1,7 @@
 # B1-Home · JARVIS
 
+**[JARVIS 12.5 · Lokale Sensoradapter](docs/JARVIS-12.5.md)** entwickelt und simuliert standardmäßig Leseadapter für passende, per mDNS gemeldete HTTP-Sensoren. Unter **Arbeit → Geräte → Sensoradapter** kannst du eine lokale Beschreibung ergänzen, geprüfte Versionen vergleichen und echte Messungen einzeln freigeben. Mit persönlichem Sprachrecht beantwortet JARVIS „Welche Sensorwerte gibt es?“.
+
 **[JARVIS 12.0 · Lokales Geräteverzeichnis](docs/JARVIS-12.0.md)** zeigt unter **Arbeit → Geräte** neue Funde, Verbindungen und verfügbare Funktionen. Die Suche startet automatisch im lokalen Docker-Betrieb. Mit „Hey Jarvis, welche Geräte sind online?“ erhältst du eine Übersicht für dein Stimmprofil. Kameras, Mikrofone und Roboter behalten ihre eigenen Freigaben.
 
 **[WLED · Lokale Lichtsteuerung](docs/WLED.md)** findet Controller standardmäßig per mDNS ohne manuelle IP-Einträge. Bei eindeutiger Projektwahl werden sie automatisch auf Stufe 2 eingebunden. Für die Benennung als Administrator „Suche WLED-Leuchten“ sagen. Unter **Arbeit → Geräte** lassen sich RGB, Warmweiß, Abschnitte, Lauflicht und Lichtbilder steuern. Ab Stufe 2 schalten berechtigte Stimmprofile direkt. Der lokale Docker-Start mit `./b1 offline` genügt.

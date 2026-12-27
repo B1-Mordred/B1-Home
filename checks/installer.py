@@ -449,6 +449,26 @@ esac
         self.env.update(B1_WLED_ENABLED="true",B1_WORKBENCH_ENABLED="false")
         self.assertNotIn("-d lights",self.invoke("offline"))
 
+    def test_adapter_development_legacy_offline_and_opt_out(self):
+        self.invoke("install")
+        settings=self.root/".env"
+        self.assertIn("B1_ADAPTERS_ENABLED=true",settings.read_text())
+        settings.write_text("\n".join(line for line in settings.read_text().splitlines()
+                                       if not line.startswith("B1_ADAPTERS_"))+"\n")
+        log=self.invoke("offline")
+        self.assertIn("-d directory reader",log)
+        self.assertIn("skill-lab",log)
+        self.assertNotIn("discovery.yaml build",log)
+        target=self.root/".local/adapter-targets/http.json"
+        target.write_text("{}")
+        self.env["B1_ADAPTERS_ENABLED"]="false"
+        log=self.invoke("offline")
+        self.assertNotIn("-d directory reader",log)
+        self.assertIn("-d directory",log)
+        self.assertFalse(target.exists())
+        self.env.update(B1_ADAPTERS_ENABLED="true",B1_SKILLS_ENABLED="false")
+        self.assertNotIn("-d directory reader",self.invoke("offline"))
+
     def test_directory_local_by_default_without_device_grants(self):
         self.invoke("install")
         settings=self.root/".env"

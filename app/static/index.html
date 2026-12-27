@@ -500,7 +500,7 @@
     </div>
   </section>
   <section id="nodes" hidden>
-    <div class="nodeStrip"><div><small>B1 &nbsp; / &nbsp; JARVIS 12.0</small><h3>Wohnung und Geräte</h3></div><output id="nodeLink"></output></div>
+    <div class="nodeStrip"><div><small>B1 &nbsp; / &nbsp; JARVIS 12.5</small><h3>Wohnung und Geräte</h3></div><output id="nodeLink"></output></div>
     <section id="discoveryPanel" hidden aria-labelledby="discoveryTitle">
       <div class="nodeStrip">
         <div><small>LOKALES NETZ</small><h3 id="discoveryTitle">Geräteverzeichnis</h3></div>
@@ -522,6 +522,40 @@
       </div>
       <p>Name und Raum dienen der Übersicht. Zugriffe gibst du im jeweiligen Gerätebereich frei.
          Mit dem Sprachrecht für Geräte kannst du „Welche Geräte sind online?“ fragen.</p>
+    </section>
+    <section id="adapterPanel" hidden aria-labelledby="adapterTitle">
+      <div class="nodeStrip">
+        <div><small>LOKAL &nbsp; / &nbsp; JARVIS 12.5</small><h3 id="adapterTitle">Sensoradapter</h3></div>
+        <output id="adapterCount"></output>
+      </div>
+      <p id="adapterIntro"></p>
+      <div id="adapterSelection" hidden>
+        <div class="row">
+          <label>HTTP-Sensor<select id="adapterDevice"></select></label>
+          <label>Adapterversion<select id="adapterVersion"></select></label>
+        </div>
+        <p id="adapterInfo"></p>
+        <output id="adapterResult" role="status"></output>
+        <div class="row">
+          <button id="adapterTrial">Einmal lesen</button>
+          <button id="adapterActivate">Testen und automatisch lesen</button>
+          <button id="adapterStop" hidden>Messung stoppen</button>
+        </div>
+      </div>
+      <details id="adapterVersions">
+        <summary>Lokale Adapterbibliothek</summary>
+        <div id="adapterLibrary"></div>
+      </details>
+      <details id="adapterImport">
+        <summary>Lokale Protokollbeschreibung hinzufügen</summary>
+        <p>Nur für öffentliche Temperatur-, Feuchte-, Luft- und Lichtsensoren im eigenen Netz.
+           Füge ein anonymisiertes JSON-Beispiel ein. Verwende keine Passwörter oder realen Seriennummern.</p>
+        <label>Sensorbeschreibung als JSON<textarea id="adapterDoc" maxlength="8192" rows="6" spellcheck="false"></textarea></label>
+        <div class="row">
+          <button id="adapterExample">Beispiel einfügen</button>
+          <button id="adapterAdd">Beschreibung prüfen</button>
+        </div>
+      </details>
     </section>
     <section id="wledPanel" hidden aria-label="WLED-Lichtsteuerung">
       <div class="nodeStrip">

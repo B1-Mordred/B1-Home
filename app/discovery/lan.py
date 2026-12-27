@@ -85,8 +85,22 @@ SERVICES = [
 ]
 
 
-async def mdns(local):
-    results = await dns.browse_many(SERVICES, local)
+async def mdns(local, targets=None):
+    from ..adapters.reader import observed
+
+    candidates = {}
+
+    def capture(kind, info, ident, ip):
+        if kind == "_http._tcp.local." and (row := observed(info, ip)):
+            candidates[ident] = row
+
+    results = await dns.browse_many(
+        SERVICES, local, capture if targets is not None else None
+    )
+    if targets is not None:
+        for ident, ip in results["_http._tcp.local."].items():
+            if ident in candidates and candidates[ident]["ip"] == ip:
+                targets[key("unknown", ident)] = candidates[ident]
     return [
         (PROFILES[type_.split(".")[0]][0], ident, ip, "mDNS")
         for type_, items in results.items()
@@ -195,7 +209,7 @@ async def responses(interface, camera):
     return result
 
 
-def summarize(rows):
+def summarize(rows, preferred=None):
     # Drop conflicting announcements. Keep a generic service only if the host
     # did not offer a more specific identity. Discard addresses at this boundary.
     hosts = defaultdict(set)
@@ -204,7 +218,12 @@ def summarize(rows):
     known = {ip for kind, _, ip, _ in rows if kind != "unknown"}
     emitted = set()
     results = []
-    for kind, ident, ip, method in sorted(rows):
+
+    def priority(row):
+        kind, ident, ip, _ = row
+        return kind, not (preferred and key(kind, ident) in preferred), ident, ip
+
+    for kind, ident, ip, method in sorted(rows, key=priority):
         if len(hosts[kind, ident]) != 1 or kind == "unknown" and ip in known:
             continue
         if (kind, ip) in emitted:
@@ -214,30 +233,50 @@ def summarize(rows):
     return results[:MAX]
 
 
-async def collect(local):
+async def collect(local, targets=None):
     if not local:
         return "interface", []
-    jobs = [mdns(local)]
+    jobs = [mdns(local, targets) if targets is not None else mdns(local)]
     for interface in local[:8]:
         jobs.extend([responses(interface, False), responses(interface, True)])
     parts = await asyncio.gather(*jobs, return_exceptions=True)
     valid = [rows for rows in parts if isinstance(rows, list)]
     status = "ready" if len(valid) == len(parts) else "partial" if valid else "error"
-    return status, summarize([r for part in valid for r in part])
+    items = summarize([r for part in valid for r in part], targets)
+    if targets is not None:
+        # A partial round might have missed a camera or another managed service.
+        permitted = {
+            row["id"] for row in items if row["kind"] == "unknown" and status == "ready"
+        }
+        for ident in set(targets) - permitted:
+            del targets[ident]
+    return status, items
 
 
 async def main():
     import ifaddr
 
+    from ..adapters.reader import TARGETS
+
+    enabled = os.getenv("B1_ADAPTERS_ENABLED") == "true"
     os.umask(0o077)
     while True:
+        targets = {} if enabled else None
         try:
             local = dns.interfaces(
                 ifaddr.get_adapters(), os.getenv("B1_DISCOVERY_INTERFACE", "")
             )
-            status, items = await asyncio.wait_for(collect(local), 10)
+            status, items = await asyncio.wait_for(collect(local, targets), 10)
         except (OSError, ValueError, RuntimeError, TypeError):
             status, items = "error", []
+        if enabled:
+            rpc.save(
+                TARGETS,
+                {
+                    "at": time.monotonic(),
+                    "targets": targets if status == "ready" else {},
+                },
+            )
         rpc.save(SNAPSHOT, {"at": time.monotonic(), "status": status, "items": items})
         await asyncio.sleep(30)
 

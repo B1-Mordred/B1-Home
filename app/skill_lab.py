@@ -25,6 +25,11 @@ def lab():
         async with lock:
             return web.json_response({"result":await programs.execute(data["steps"],data["text"])})
     app=web.Application(client_max_size=330000,middlewares=[errors])
+    async def adapter_test(req):
+        from .adapters.lab import simulate
+        async with lock:
+            return web.json_response(simulate(await req.json()))
+    app.router.add_post("/adapter-test",adapter_test)
     app.router.add_post("/run",run)
     app.router.add_post("/assess",assess)
     app.router.add_post("/route-test",route_test)

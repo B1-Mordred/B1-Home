@@ -258,6 +258,7 @@
   const toolNames={plan:"Aufträge",files:"Dateien",python:"Python-Skills",memory:"Gedächtnis",rules:"Regeln",research:"Webbeobachtung",github:"GitHub",office:"Office",cad:"CAD",browser:"Browser",git:"Git",desktop:"Desktop",docker:"Docker",calendar:"Kalender",mail:"E-Mail",tasks:"Aufgaben und Entscheidungen",home:"Smart Home",vision:"Sehen",cameras:"Kameras und Räume",speakers:"Sprachbefehle"};
   toolNames.initiative="Eigeninitiative";toolNames.delegation="Projektaufträge";
   toolNames.partner="Werkstatt";toolNames.practice="Lernabläufe";
+  toolNames.adapters="Lokale Sensoradapter";
   toolNames.wled="WLED · Licht (unkritisch)";
   toolNames.vacuum="Valetudo · Saugroboter";
   toolNames.nodes="Geräte und Räume";toolNames.firmware="Firmware und USB";

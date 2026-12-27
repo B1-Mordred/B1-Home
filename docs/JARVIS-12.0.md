@@ -26,7 +26,7 @@ Wenn du [Valetudo](VALETUDO.md) bereits nutzt, aktualisiere zusätzlich vor dem 
 | [ONVIF-Kameras](PHASE-14.md) | Passende WS-Discovery-Antwort eines Netzwerkvideosenders | Die Kamera erscheint als Fund. Kamera, Bild, Audio und Bewegung erfordern weiterhin separate Freigaben. |
 | [Mikrofone](JARVIS-4.1.md) | Unterstützter mDNS-Dienst oder Verbindungsstatus einer bereits freigegebenen lokalen Sprachstation | Aufnahme und Stimmprüfung bleiben an die bisherige Einrichtung gebunden. |
 | [Valetudo](VALETUDO.md) | Aktuelle Statusmeldungen der am lokalen Broker eingerichteten Roboter | Das Verzeichnis zeigt gemeldete Funktionen wie Zonenreinigung oder Saugstärke. Ein aktives Robotertool erfordert weiterhin die manuelle Projektkopplung. |
-| Sonstige Dienste | Web-, HTTPS- oder Druckdienst über mDNS | Nur als unbekannter Dienst sichtbar. Keine automatische Steuerung. |
+| Sonstige Dienste | Web-, HTTPS- oder Druckdienst über mDNS | Geeignete HTTP-Umweltsensoren können einen [lokal simulierten Leseadapter](JARVIS-12.5.md) erhalten. Echte Messungen brauchen eine separate Freigabe. |
 
 Ein Gerät kann mehrere Dienste anbieten. JARVIS fasst passende Meldungen zusammen. Verschiedene Geräte mit derselben behaupteten Kennung werden bei einem erkannten Adresskonflikt im selben Suchlauf verworfen. Ein Router, der Multicast blockiert, ein schlafendes Gerät oder ein Dienst ohne unterstützte Ankündigung kann zu fehlenden Einträgen führen.
 

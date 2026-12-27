@@ -10,7 +10,7 @@ import tempfile
 import aiohttp
 from aiohttp import web
 
-SOCKETS = {"wled": "/wled/gateway.sock", "vacuum": "/vacuum/gateway.sock", "bus": "/iot/bus.sock", "build": "/forge65/build.sock", "usb": "/usb65/usb.sock"}
+SOCKETS = {"sensor": "/sensor/gateway.sock", "wled": "/wled/gateway.sock", "vacuum": "/vacuum/gateway.sock", "bus": "/iot/bus.sock", "build": "/forge65/build.sock", "usb": "/usb65/usb.sock"}
 
 
 def save(path, data):

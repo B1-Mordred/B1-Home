@@ -106,7 +106,7 @@ async def browse(service, local):
     return (await browse_many([service], local)).get(service.kind, {})
 
 
-async def browse_many(services, local):
+async def browse_many(services, local, observe=None):
     """Use one cache and a bounded resolution queue for all profiles in a round."""
     from zeroconf import IPVersion, ServiceStateChange
     from zeroconf.asyncio import AsyncServiceBrowser, AsyncZeroconf
@@ -156,6 +156,8 @@ async def browse_many(services, local):
                     and (pair := candidate(profiles[kind], info, local))
                 ):
                     pairs[kind].append(pair)
+                    if observe is not None:
+                        observe(kind, info, *pair)
             return {k: unique(rows) for k, rows in pairs.items()}
         finally:
             await browser.async_cancel()

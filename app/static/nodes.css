@@ -57,3 +57,13 @@
   .discoveryRow strong{grid-area:1/1}
   .discoveryRow span:first-child{grid-area:1/2}
 }
+
+#adapterPanel{margin-bottom:1.6rem;border-bottom:1px solid var(--edge);padding-bottom:1rem}
+#adapterPanel output{display:block;color:var(--a);font-variant-numeric:tabular-nums}
+#adapterPanel select{max-width:100%}
+#adapterPanel label{min-width:0}
+#adapterDoc{display:block;width:100%;margin-top:.45rem;font-family:monospace}
+#adapterStop{color:#ffac98;border-color:#bc715b}
+#adapterLibrary{max-height:34dvh;overflow:auto;overflow-wrap:anywhere}
+#adapterLibrary section{padding-top:.7rem;border-top:1px solid var(--edge)}
+#adapterLibrary p{margin:.4rem 0 .75rem;font-size:.9rem}
