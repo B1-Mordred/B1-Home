@@ -61,12 +61,16 @@ class VoiceLearningResume(base.Rig, unittest.IsolatedAsyncioTestCase):
             self.assertTrue(state[flag], flag)
         headers = await self.microphone()
         self.assertNotEqual(self.h.owner, self.sid)
+        async def status():
+            return (await (await self.client.get("/api/status")).json())["dialogLearning"]
+        self.assertEqual((await status())["currentVoiceCount"], 0)
         turns = [(learning.QUESTION, learning.ANSWER),
                  ("Warum schwimmt Holz?", "Holz hat meist eine geringere Dichte als Wasser.")]
         for number, (question, answer) in enumerate(turns, 1):
             result = await self.speak_full(headers, number, question, answer)
             state = await self.api()
             self.assertEqual(state["currentCount"], number)
+            self.assertEqual((await status())["currentVoiceCount"], number)
             event = state["events"][0]
             self.assertEqual((event["source"], event["action"], event["outcome"]), ("voice", "dialog", "answered"))
             pair = state["pairs"][0]
@@ -76,6 +80,7 @@ class VoiceLearningResume(base.Rig, unittest.IsolatedAsyncioTestCase):
         disconnected = await self.api("disconnect", run=run)
         self.assertTrue(disconnected["active"])
         self.assertFalse(disconnected["remembered"] or disconnected["joined"] or disconnected["voice"])
+        self.assertNotIn("currentVoiceCount", await status())
         result = await self.speak_full(headers, 3, "Warum fällt Regen?", "Die Tropfen werden zu schwer.")
         self.assertNotIn("diagnosticTurn", result)
         state = await self.api("join", run=run, code=self.code)

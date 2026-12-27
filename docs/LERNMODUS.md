@@ -4,6 +4,8 @@ Der Lernmodus sammelt konkrete Probleme für den lokalen Codex. Du kannst einen 
 
 Bei einem aktiven Lauf zeigen die gesperrten Kästchen die tatsächlich gespeicherten Optionen. **Hier aktiv** und die Beitragszahl beziehen sich auf das gewählte Projekt. Die Zahl umfasst Beiträge im laufenden Zeitraum aus allen dafür zugelassenen Anmeldungen. Eine dauerhafte Freigabe überlebt reguläre Updates. Bei null Beiträgen zuerst auf **Hier pausiert** und **Sprachgedächtnis aus** achten. Für den Browser zählen nur vollständig geprüfte, freigegebene Spracheingaben. Die Erkenner unter **Stimmen** haben eigene Vergleichszähler.
 
+**Davon … per Sprache** zählt die gespeicherten Sprachbeiträge im aktuellen Lernlauf. Ein klassisches Diktat kann eine Antwort liefern, ohne diesen Zähler zu erhöhen. Wenn die Browser-Stimmprüfung nicht bereit ist, prüfe unter **Stimmen** den Eingang **Browser**. Bei einer vollständig geprüften, freigegebenen Frage steigt der Zähler nach der Verarbeitung. Er umfasst höchstens die letzten 500 Beiträge des Projekts. Die Zahl der gespeicherten Textpaare kann kleiner sein.
+
 **Zweites lokales Modell** erlaubt bei verifizierter Browsersprache und den entsprechenden Rechten auch einen unverbindlichen [Plausibilitätsvergleich](JARVIS-14.0.md#was-die-bewertung-aussagt) zweier öffentlicher Fragevarianten im Leerlauf. Er kann keinen Befehl bestätigen.
 
 ## Auf B1 starten

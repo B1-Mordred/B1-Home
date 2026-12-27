@@ -277,6 +277,8 @@ async def main():
                                 return refresh();
                             }""")
                             assert await page.is_checked("#learnShadow")
+                            assert "davon 0 per Sprache" in await page.inner_text("#learnState")
+                            assert "Diktat zählt hier nicht" in await page.inner_text("#learnState")
                             assert await page.get_attribute("#main","data-operating-mode")=="learning"
                             assert "Sprachgedächtnis aus" not in await page.text_content("#learningInfo")
                             assert await page.input_value("#learnCode") == ""

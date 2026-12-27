@@ -128,6 +128,7 @@ async function refresh(){
       $(id).classList.toggle("live",!!s[id]);$(id).parentNode.title=s[id]?"Bereit":"Nicht bereit";
     }
     if(s.memory)showMode(s.memory);
+    if(s.dialogLearning)s.dialogLearning.voiceBrowser=s.voiceBrowser;
     window.dialogLearning?.status(s.dialogLearning,revision);
     showModelSupply(s.modelSupply);
     $("allStop").hidden=!s.stopAvailable;

@@ -90,6 +90,12 @@
     $("learnStart").hidden=!s.allowed||s.active;
     if(s.active&&joined&&Number.isInteger(s.currentCount)){
       $("learnState").textContent+=" · "+s.currentCount+" Beiträge im laufenden Zeitraum";
+      if(Number.isInteger(s.currentVoiceCount)){
+        $("learnState").textContent+=" · davon "+s.currentVoiceCount+" per Sprache";
+      }
+      if(s.voice&&s.voiceBrowser===false){
+        $("learnState").textContent+=" · Browser-Stimmprüfung nicht bereit. Diktat zählt hier nicht.";
+      }
       if(!s.currentCount&&s.voice)$("learnState").textContent+=" · Noch keine erfasste Eingabe";
     }
     $("learnJoin").hidden=!s.allowed||joined||!run;

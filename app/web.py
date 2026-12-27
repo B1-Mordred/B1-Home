@@ -307,10 +307,12 @@ class Front:
                 data["dialogLearning"]=self.desk.dialog_learning.state(session["project"],session)
                 learning=data["dialogLearning"]
                 if learning["active"] and learning["joined"]:
-                    learning["currentCount"]=self.desk.db.execute(
-                        """SELECT count(*) FROM dialog_events e JOIN dialog_runs r ON r.project=e.project
+                    learning["currentCount"],learning["currentVoiceCount"]=self.desk.db.execute(
+                        """SELECT count(*), count(CASE WHEN json_valid(e.data)
+                                   THEN CASE WHEN json_extract(e.data,'$.source')='voice' THEN 1 END END)
+                           FROM dialog_events e JOIN dialog_runs r ON r.project=e.project
                            WHERE r.project=? AND r.run=? AND e.id>r.first_event""",
-                        (session["project"],learning["run"])).fetchone()[0]
+                        (session["project"],learning["run"])).fetchone()
                 hint=session.get("speechHint")
                 if hint:
                     from .speakers import plausibility
