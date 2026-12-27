@@ -123,9 +123,19 @@ class Optimizer:
                           or self.room["sid"]!=self.hub.owner):
             self.room=None
 
+    def invalidate(self):
+        self.version+=1
+        front=self.hub.front
+        probe=getattr(front.desk,"speech_probe",None)
+        if probe:
+            probe.fields.clear()
+            front.desk.speech_probe=None
+        for session in front.sessions.values():
+            session.pop("speechHint",None)
+
     def clear(self,p,ident=None):
         self.archive.clear(p,ident)
-        self.version+=1
+        self.invalidate()
         for key in list(self.records):
             if key[0]==p and (ident is None or key[1]==ident):
                 self.records.pop(key,None)
@@ -156,7 +166,7 @@ class Optimizer:
         if not level:
             self.clear(p,person.ident)
         else:
-            self.version+=1
+            self.invalidate()
             if level<4:
                 for key,row in self.records.items():
                     if key[:2]==(p,person.ident):
@@ -268,7 +278,7 @@ class Optimizer:
         row.observe(result,elapsed,selected)
         if collect and sample:
             grant=()
-            if (trace and ctx and effective>=4 and trace.coaching and trace.session.get("voiceMemory")
+            if (trace and ctx and effective>=4 and self.coaching(ctx,trace)
                     and self.learned(ctx) is row):
                 grant=(ctx.sid,ctx.serial,trace.run,trace.generation,sample[0])
                 ctx.comparison=(row,grant,version,tuple(sample[2]))
@@ -287,17 +297,32 @@ class Optimizer:
             self.archive.save(p,row.scope,state)
         return result
 
+    def coaching(self,ctx,trace):
+        from ..dialog_learning import ERRORS
+        front=self.hub.front
+        s=trace.session
+        if (not trace.detail or not trace.coaching or ctx.short or ctx.overlap
+                or front.sessions.get(ctx.sid) is not s or s.get("private")
+                or not s.get("voiceMemory") or s.get("project")!=ctx.project or trace.p!=ctx.project
+                or s.get("dialogConsent")!=trace.run or s.get("dialogGeneration",0)!=trace.generation):
+            return False
+        try:
+            if not front.session_valid(s):
+                return False
+            state=front.desk.dialog_learning.state(ctx.project,s)
+            return state.get("run")==trace.run and all(state.get(k) for k in
+                    ("active","joined","voice","detail","coaching","review"))
+        except ERRORS:
+            return False
+
     def outcome(self,ctx,trace,final):
         """A completed route is evidence of usability, not a confirmed transcript."""
         comparison=getattr(ctx,"comparison",None)
         if not comparison or final not in ("answered","transcript"):
             return
         row,grant,version,engines=comparison
-        session=trace.session
-        if (row.learning!=grant or self.version!=version or self.learned(ctx) is not row
-                or self.hub.front.sessions.get(ctx.sid) is not session or session.get("private")
-                or not session.get("voiceMemory") or session.get("dialogConsent")!=trace.run
-                or session.get("dialogGeneration",0)!=trace.generation or ctx.short or ctx.overlap):
+        if (row.learning!=grant or self.version!=version or not self.coaching(ctx,trace)
+                or self.learned(ctx) is not row):
             return
         if row.outcomes and (ctx.edit in ("correct","repeat") or getattr(ctx,"feedback_kind","")=="correct"):
             row.outcomes[-1]["correction"]=True

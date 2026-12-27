@@ -29,6 +29,18 @@ def add(state, **kwargs):
 
 
 class Scoring(unittest.TestCase):
+    def test_tied_leaders_never_install_a_default_or_remove_a_qualified_choice(self):
+        from app.speakers import experiment
+        rows=[{name:dict(ok=True,ms=300) for name in experiment.MODELS} for _ in experiment.BROWSER]
+        self.assertEqual(experiment.score(rows)[1],"")
+        state=adaptive.Evidence()
+        for i in range(24):
+            payload=sample(ms=500)
+            payload["models"]["2b"]=dict(group=1,ms=100 if i<12 else 950)
+            state.observe(adaptive.validate(payload),"","",250,False)
+            if i>=11:
+                self.assertEqual((state.winner,state.pending),("2b",""))
+
     def test_quality_margin_critical_veto_and_hysteresis(self):
         for speed,expected in [(125,"nano"),(470,""),(4001,"whisper")]:
             state=adaptive.Evidence()
@@ -89,7 +101,8 @@ class Scoring(unittest.TestCase):
         self.assertFalse(majority.summary()["whisper"]["ready"])
         self.assertEqual(score(["Regen","Nebel","Regen"]).winner,"2b")
         self.assertEqual(score(["Regen","Nebel","Nebel"],True).winner,"nano")
-        for case in (["Stopp","Bitte","Bitte"],["Öffne","Öffne nicht","Öffne nicht"],
+        for case in (["Stopp","Bitte","Bitte"],["Notstopp","Bitte","Bitte"],
+                     ["Öffne","Öffne nicht","Öffne nicht"],
                      ["Nur zwei","Nur zwei","Nur drei"],["Ja","Ja","Nein"]):
             conflict=score(case)
             self.assertFalse(conflict.winner)
@@ -315,6 +328,33 @@ class Automatic(base.Rig,unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.live())
         self.assertIsNone(adaptive.REQUEST.get())
 
+    async def test_stopped_learning_cannot_supply_or_receive_signals(self):
+        await self.level(4)
+        opt=self.h.optimizer
+        row=opt.record(self.key)
+        s=self.front.sessions[self.sid]
+        s.update(voiceMemory=True,dialogConsent="run")
+        ctx=SimpleNamespace(sid=self.sid,project=self.p,serial=1,short=False,overlap=False,edit="")
+        trace=SimpleNamespace(session=s,detail=True,coaching=True,p=self.p,run="run",
+                              generation=s.get("dialogGeneration",0))
+        flags=dict(active=True,joined=True,voice=True,review=True,coaching=True,detail=True,run="run")
+        async def late(op,raw):
+            flags["active"]=False
+            return dict(text="Test",comparison=sample())
+        with patch.object(opt,"learned",return_value=row), \
+                patch.object(self.front.desk.dialog_learning,"state",return_value=flags):
+            await opt.hear(self.key,self.person,b"x",lambda:None,ctx=ctx,trace=trace)
+            self.assertTrue(row.learning)
+            opt.outcome(ctx,trace,"answered")
+            self.assertEqual(len(row.outcomes),1)
+            flags["active"]=False
+            opt.outcome(ctx,trace,"answered")
+            self.assertEqual(len(row.outcomes),1)
+            flags["active"]=True
+            self.h.worker.side_effect=late
+            await opt.hear(self.key,self.person,b"x",lambda:None,ctx=ctx,trace=trace)
+            self.assertFalse(row.learning or row.outcomes)
+
     async def test_separate_room_keys_limits_and_retention(self):
         opt=self.h.optimizer
         for i in range(20):
@@ -368,12 +408,19 @@ class Advisory(unittest.IsolatedAsyncioTestCase):
         from app.speakers import plausibility
         session=dict(project="P",dialogConsent="run",voiceMemory=True)
         front=SimpleNamespace(login_key="synthetic-key",sessions={"sid":session},session_valid=lambda s:True)
-        state=dict.fromkeys(("active","joined","detail","coaching","voice","shadow"),True)
+        state=dict.fromkeys(("active","joined","detail","coaching","voice","shadow","review"),True)
+        state["run"]="run"
         desk=front.desk=SimpleNamespace(front=front,trial_idle=lambda:True,
                     dialog_learning=SimpleNamespace(state=lambda p,s:state))
-        ctx=SimpleNamespace(hub=SimpleNamespace(front=front),sid="sid",project="P",source="browser",
+        hub=front.speakers=SimpleNamespace(front=front,vault=SimpleNamespace(
+            profiles=lambda p:[SimpleNamespace(ident="id")]))
+        hub.optimizer=optimizer.Optimizer(hub)
+        hub.optimizer.automatic=lambda:True
+        level=4
+        hub.optimizer.levels=lambda p,person:(level,level)
+        ctx=SimpleNamespace(hub=hub,sid="sid",project="P",source="browser",
                             cap=4,short=False,overlap=False,rights=("context","deep"),ident="id",serial=1)
-        trace=SimpleNamespace(session=session,shadow=True,detail=True,coaching=True,run="run",generation=0)
+        trace=SimpleNamespace(session=session,shadow=True,detail=True,coaching=True,p="P",run="run",generation=0)
         def case(text):
             return dict(conflict=True,diagnostic=dict(decoders={
                 "nano":dict(text=text),"whisper":dict(text="Wie entsteht der Regen")}))
@@ -394,10 +441,29 @@ class Advisory(unittest.IsolatedAsyncioTestCase):
             await plausibility.tick(desk)
             ask.assert_not_awaited()
             trace.generation=1
+            level=0
+            plausibility.offer(ctx,trace,example)
+            self.assertIsNone(desk.speech_probe)
+            level=4
+            plausibility.offer(ctx,trace,example)
+            fields=desk.speech_probe.fields
+            level=3
+            await plausibility.tick(desk)
+            self.assertFalse(fields)
+            ask.assert_not_awaited()
+            level=4
+            plausibility.offer(ctx,trace,example)
+            fields=desk.speech_probe.fields
+            hub.optimizer.invalidate()
+            self.assertFalse(fields)
+            await plausibility.tick(desk)
+            ask.assert_not_awaited()
             plausibility.offer(ctx,trace,example)
             await plausibility.tick(desk)
             ask.assert_awaited_once()
-            self.assertEqual(session["speechHint"],("run",1,["whisper"]))
+            self.assertEqual(session["speechHint"][:3],("run",1,["whisper"]))
+            hub.optimizer.invalidate()
+            self.assertNotIn("speechHint",session)
             self.assertNotIn("Regen",str(session))
             self.assertIsNone(desk.speech_probe)
             self.assertTrue(example["conflict"])

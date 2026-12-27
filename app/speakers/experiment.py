@@ -83,6 +83,8 @@ def score(rows, room=False):
         pace=median(speed(row[name]["ms"],min(row[k]["ms"] for k in ready)) for row in rows)
         s["score"]=rating(known=100*s["passed"]/len(rows), speed=pace,
                           stable=100*max(1,s["median"])/max(1,s["p95"]))
-    winner=max(ready,key=lambda name:(stats[name]["passed"],stats[name]["score"],
-                                     -stats[name]["p95"]),default="")
-    return stats,winner
+    def rank(name):
+        return stats[name]["passed"],stats[name]["score"],-stats[name]["p95"]
+    top=max(map(rank,ready),default=None)
+    leaders=[name for name in ready if rank(name)==top]
+    return stats,leaders[0] if len(leaders)==1 else ""

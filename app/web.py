@@ -312,9 +312,14 @@ class Front:
                            WHERE r.project=? AND r.run=? AND e.id>r.first_event""",
                         (session["project"],learning["run"])).fetchone()[0]
                 hint=session.get("speechHint")
-                if (hint and hint[:2]==(learning["run"],session.get("dialogGeneration",0))
-                        and all(learning.get(k) for k in ("active","joined","voice","detail","shadow"))):
-                    learning["speechHint"]=hint[2]
+                if hint:
+                    from .speakers import plausibility
+                    if (hint[:2]==(learning["run"],session.get("dialogGeneration",0))
+                            and all(learning.get(k) for k in ("active","joined","voice","detail","shadow"))
+                            and plausibility.approved(self.desk,session,req[SID],session["project"],*hint[3:])):
+                        learning["speechHint"]=hint[2]
+                    else:
+                        session.pop("speechHint",None)
                 data["consoleSignals"]=self.desk.console_signals(session["project"])
             data["stopAvailable"]=bool(self.desk)
             data["stopped"]=bool(self.desk and self.desk.policy.stopped)

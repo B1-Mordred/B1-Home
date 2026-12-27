@@ -14,7 +14,7 @@ from .speakers import experiment
 from .speakers.model import speech
 from .speakers.transcript import decode
 
-STOP=re.compile(r"\b(?:stop+p?|stopp(?:e|en)|abbruch|abbrechen|halt)\b")
+STOP=re.compile(r"\b(?:(?:not)?stop+|stopp(?:e|en)|abbruch|abbrechen|halt)\b")
 VETO=re.compile(r"\b(?:nein|nicht|nichts|kein\w*|niemals|widerruf\w*|abbrech\w*|zurücknehmen)\b")
 QUESTION=re.compile(r"^(?:was (?:bedeutet|ist|sind)|wer (?:ist|war)|wie (?:funktioniert|entsteht)|warum) ")
 SENSITIVE=re.compile(r"\b(?:ja|bestätig\w*|freig\w*|buch\w*|schalt\w*|öffne\w*|schließ\w*|meine?\w*|"

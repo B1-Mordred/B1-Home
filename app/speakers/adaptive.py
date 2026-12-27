@@ -113,8 +113,9 @@ class Evidence:
         # A near tie keeps the current route. No decoder has a fixed tie-break.
         def rank(n):
             return stats[n]["passed"], stats[n]["score"]
-        leaders = [n for n in ready if rank(n)==max(map(rank, ready))]
-        best = leaders[0] if len(leaders)==1 else self.winner if self.winner in leaders else ""
+        top = max(map(rank, ready), default=None)
+        leaders = [n for n in ready if rank(n)==top]
+        best = leaders[0] if len(leaders)==1 else self.winner
         if not self.winner or best == self.pending:
             self.winner = best
             self.pending = ""
