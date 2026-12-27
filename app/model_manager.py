@@ -70,14 +70,34 @@ def percentile(values, p):
     return sorted(values)[math.ceil(p*len(values))-1]
 
 
-def grade(rows, task):
-    # First request includes loading. Voice and short classifications penalize slow outliers.
+def group_result(rows, task, complete=True):
     subset = [row for case,row in zip(TRIALS,rows) if case.task==task]
-    overall = sum(r[0] for r in rows)/len(rows)
-    specific = sum(r[0] for r in subset)/len(subset)
-    tail = percentile([r[2] for r in subset], .95)
-    penalty = min(25, tail / (250 if task in ("voice","selection") else 1200))
-    return round(65*specific + 35*overall - penalty, 2)
+    times = [r[2] for r in subset]
+    hits = sum(r[0] for r in subset)
+    tail = percentile(times,.95) if times else None
+    quality = score = None
+    if complete:
+        quality = 65*hits/len(subset) + 35*sum(r[0] for r in rows)/len(rows)
+        penalty = min(25, tail / (250 if task in ("voice","selection") else 1200))
+        score = round(quality - penalty, 2)
+        quality = round(quality, 2)
+    return dict(done=len(subset), passed=hits, hard=sum(bool(r[1]) for r in subset),
+                median=statistics.median(times) if times else None, p95=tail, quality=quality, score=score)
+
+
+def grade(rows, task):
+    return group_result(rows,task)["score"]
+
+
+def better(candidate, current, task):
+    """Compare eligible models only. A faster, better answer always meets both limits."""
+    if task in ("dialog","voice") and all(
+            group.get(k) is not None for group in (candidate,current) for k in ("quality","median","p95")):
+        if candidate["quality"] != current["quality"]:
+            higher, lower = sorted((candidate,current),key=lambda g:g["quality"],reverse=True)
+            if higher["median"] <= lower["median"]+250 and higher["p95"] <= lower["p95"]+500:
+                return higher is candidate
+    return candidate["score"] > current["score"]+1
 
 
 def global_error(reason):
@@ -316,14 +336,14 @@ class Manager:
                 or task not in model_trials.TASKS):
             return engine
         base=self.rows[engine]
-        best=grade(base,task) if not self.excluded(engine,task) else -1
+        best=group_result(base,task) if not self.excluded(engine,task) else None
         selected=engine
         for name in self.candidates:
             if not self.eligible(name,engine,task,load,require_warm=require_warm):
                 continue
-            score=grade(self.rows[name],task)
-            if score>best+1:
-                selected,best=name,score
+            group=group_result(self.rows[name],task)
+            if best is None or better(group,best,task):
+                selected,best=name,group
         return selected
 
     def record(self, name, duration, ok, interactive):
@@ -515,12 +535,8 @@ class Manager:
             history=self.recent.get(name,())
             groups={}
             for task in model_trials.TASKS:
-                subset=[r for c,r in zip(TRIALS,rows) if c.task==task]
-                groups[task]=dict(done=len(subset), passed=sum(r[0] for r in subset),
-                                  excluded=self.excluded(name,task),
-                                  hard=sum(bool(r[1]) for r in subset),
-                                  p95=percentile([r[2] for r in subset],.95) if subset else None,
-                                  score=grade(rows,task) if self.complete(name) else None)
+                groups[task]=group_result(rows,task,self.complete(name))
+                groups[task]["excluded"]=self.excluded(name,task)
             result.append(dict(name=name,scope=scope,origin=origin,context=cap,done=len(rows),passed=sum(r[0] for r in rows),
                 valid=self.complete(name),groups=groups,
                 runtime=dict(count=len(history),failed=sum(not ok for _,ok,_ in history),

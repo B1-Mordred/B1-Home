@@ -184,7 +184,10 @@ async def main():
                             ratings.extend([[True,"",100] for _ in range(13)]+[[False,"selection",110]])
                             await page.click("#refreshLoad")
                             await page.wait_for_selector('#benches:has-text("für diese Aufgabe gesperrt")')
-                            assert "Von der automatischen Wertung ausgeschlossen" not in await page.inner_text("#benches")
+                            benches=await page.inner_text("#benches")
+                            assert "Von der automatischen Wertung ausgeschlossen" not in benches
+                            assert "+250 ms im Median" in benches and "+500 ms bei p95" in benches
+                            assert "Treffer · Median" in benches and " · Qualität " in benches
                             ratings[-1]=[False,"tool",110]
                             await page.click("#refreshLoad")
                             await page.wait_for_selector('#benches:has-text("Von der automatischen Wertung ausgeschlossen")')

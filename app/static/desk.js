@@ -389,6 +389,7 @@
       const engines={fast:"Kurzchat",analysis:"Analyse",both:"Beide"};
       block($("benches"),"Lokale Modellwahl · "+manager.context+" Token",
         [manager.automatic && s.automation ? "Automatischer Vergleich im Leerlauf" : "Automatik pausiert",
+          "Text und Sprache · Bessere Qualität hat Vorrang bis +250 ms im Median und +500 ms bei p95",
           manager.preferFast?"Kurze Sprachroute nach Vergleich bevorzugt":"",
           manager.invalid?"Zusatzmodelle gesperrt. Prüfsumme prüfen.":"",
           manager.stored?"":"Messungen nur im Arbeitsspeicher"].filter(Boolean).join(" · "));
@@ -404,7 +405,8 @@
         if(m.groups){
           for(const [key,group] of Object.entries(m.groups)){
             if(group.done)card.append(element("small",tasks[key]+" · "+group.passed+"/"+group.done+
-              " Treffer · p95 "+group.p95+" ms"+(group.score==null?"":" · "+group.score+" Punkte")+
+              " Treffer"+(group.median==null?"":" · Median "+group.median+" ms")+" · p95 "+group.p95+" ms"+
+              (group.quality==null?"":" · Qualität "+group.quality)+(group.score==null?"":" · "+group.score+" Punkte")+
               (group.hard?" · "+group.hard+" Ausschlussfehler":"")+
               (group.excluded&&!m.reviewDue&&!m.globalHard?" · für diese Aufgabe gesperrt":"")));
           }

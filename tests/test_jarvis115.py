@@ -108,6 +108,9 @@ class Routing(base.Rig, unittest.IsolatedAsyncioTestCase):
     async def test_exclusion_for_selection_still_allows_plain_replies(self):
         self.qualify()
         self.qualify("fast",1000)
+        # Match the overall hit rate so that this test isolates a task-local exclusion.
+        for i in [0,38,76]:
+            self.m.rows["fast"][i]=[False,"",1000]
         prefs=dict(control.DEFAULT,effective=3)
         pick=lambda task: control.choose(self.m.report(),prefs,task).name
         rows=self.m.rows["analysis"]
@@ -127,7 +130,7 @@ class Routing(base.Rig, unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.m.prefer_fast())
         rows[0]=[False,"format",400]
         self.assertEqual(pick("voice"),"fast")
-        # A fourth miss lets the perfect CPU reference lead by >1 point.
+        # A fourth miss lets the CPU lead on quality at similar latency.
         # Qwen remains available for dialogue and wins if that reference is slower.
         self.assertTrue(control.primary(self.m.report(),"dialog"))
         self.assertEqual(control.choose(self.m.report(),prefs,"dialog").reason,"Qualität und Antwortzeit")
@@ -138,6 +141,60 @@ class Routing(base.Rig, unittest.IsolatedAsyncioTestCase):
             self.assertEqual(pick(task),"fast")
         self.load["gpu"]=dict(mode="idle",busy=5,used=200,total=6144)
         self.assertEqual(pick("logic"),"fast")
+
+    async def test_quality_first_with_two_latency_limits_and_manual_override(self):
+        prefs=dict(control.DEFAULT,effective=3)
+        def pick(task="voice", **overrides):
+            return control.choose(self.m.report(),dict(prefs,**overrides),task).name
+
+        # A single miss outside the group changes quality by less than a point.
+        for best,other in (("fast","analysis"),("analysis","fast")):
+            self.qualify(best,750)
+            self.qualify(other,500)
+            self.m.rows[other][4]=[False,"",500]
+            self.m.rows[best][0][2]=1000
+            self.assertEqual(pick(),best)
+            self.assertEqual(pick(voice="fast"),"fast")
+            self.assertEqual(pick(voice="analysis"),"analysis")
+            group=next(m for m in self.m.report()["models"] if m["name"]==best)["groups"]["voice"]
+            self.assertEqual((group["quality"],group["median"],group["p95"]),(100,750,1000))
+            self.assertEqual(group["score"],96)
+            self.m.rows[best][0][2]=1001
+            self.assertEqual(pick(),other)
+            self.m.rows[best][0][2]=1000
+            for i,t in enumerate(mm.TRIALS):
+                if i and t.task=="voice":
+                    self.m.rows[best][i][2]=751
+            self.assertEqual(pick(),other)
+        self.qualify("analysis",900)
+        self.qualify("fast",1100)
+        self.m.rows["analysis"][0]=[False,"",900]
+        self.assertEqual(pick("dialog"),"fast")
+        self.assertEqual(pick("dialog",effective=2),"analysis")
+        self.assertEqual(pick("logic"),"analysis")
+        self.m.rows["fast"][4]=[False,"format",50]
+        self.assertEqual(pick("dialog"),"analysis")
+
+    async def test_quality_never_overrides_extra_eligibility(self):
+        self.qualify("analysis",450)
+        self.m.rows["analysis"][4]=[False,"",450]
+        name="extra"
+        self.m.candidates[name]=mm.Candidate(name,"fast",SHA,3000<<20)
+        self.qualify(name,650)
+        def pick():
+            return control.choose(self.m.report(),dict(control.DEFAULT,effective=3),"voice").name
+        self.assertEqual(pick(),"analysis")
+        self.m.ready=name
+        self.assertEqual(pick(),name)
+        self.assertEqual(self.m.winner("fast","voice",GOOD),"fast")  # CPU incomplete
+        self.qualify("fast",450)
+        self.m.rows["fast"][4]=[False,"",450]
+        self.assertEqual(self.m.winner("fast","voice",GOOD),name)
+        self.m.rows[name][0]=[False,"",120]
+        self.assertEqual(pick(),"analysis")
+        self.m.rows[name][0]=[True,"",650]
+        self.m.rows[name][-1]=[False,"tool",50]
+        self.assertEqual(pick(),"analysis")
 
     async def test_auto_compares_references_and_eligible_extra_per_task(self):
         desk=self.front.desk

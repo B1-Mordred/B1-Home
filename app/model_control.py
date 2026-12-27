@@ -6,6 +6,7 @@ import re
 import aiohttp
 
 from . import authority, model_status, verification
+from .model_manager import better
 
 TABLE = """CREATE TABLE IF NOT EXISTS model_preferences(
  project TEXT PRIMARY KEY, level INTEGER NOT NULL, dialog TEXT NOT NULL, voice TEXT NOT NULL,
@@ -137,21 +138,17 @@ def choose(report,prefs,task,*,allow_quality=True,confirmed=False):
         if any(m["name"]==pref and task in m["eligible"] for m in report["models"]):
             return Route(pref,task,"Geprüfte Projektwahl",level)
     if pref=="auto" and level>=3 and (not qwen or best["valid"]):
-        def score(row):
-            return row["groups"][task]["score"]
-
-        # Keep the available reference unless the alternative leads by more than one point.
-        reference=best if qwen else None
-        cpu=next((m for m in report["models"] if m["name"]=="fast"),None)
-        if (cpu and cpu["fits"] and cpu["valid"] and reference_quality(cpu,task)
-                and (not reference or score(cpu)>score(reference)+1)):
-            reference=cpu
-        eligible=[m for m in report["models"] if task in m["eligible"]]
-        winner=max(eligible,key=score,default=None)
-        if winner and (not reference or score(winner)>score(reference)+1):
+        winner=best if qwen else None
+        for row in report["models"]:
+            if row["name"]=="fast":
+                if not (row["fits"] and row["valid"] and reference_quality(row,task)):
+                    continue
+            elif task not in row["eligible"]:
+                continue
+            if winner is None or better(row["groups"][task],winner["groups"][task],task):
+                winner=row
+        if winner and winner is not best:
             return Route(winner["name"],task,"Qualität und Antwortzeit",level)
-        if reference and reference is cpu:
-            return Route("fast",task,"Qualität und Antwortzeit",level)
     if qwen:
         return Route("analysis",task,"Qwen4 bereit",level)
     return reserve
