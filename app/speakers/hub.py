@@ -997,7 +997,9 @@ class Speakers:
                 return ""
             voice_ok=True
             uncertain=commands.parse(text,ctx.previous) if result.get("uncertain") and not ctx.short and not routing.plan(text) else None
-            if result.get("uncertain") and (ctx.previous=="wled" or
+            if result.get("uncertain") and (ctx.previous in {"wled","directory"} or
+                    (ctx.project,ctx.ident,ctx.channel) in self.front.desk.discovery.questions or
+                    uncertain and uncertain.name=="nodes" and uncertain.arg=="directory" or
                     (ctx.project,ctx.ident,ctx.channel) in self.front.desk.wled.discovery.questions or
                     not uncertain or uncertain.name in (
                     "web", "dialog", "askWeb", "inventory", "booking", "partner", "wled") or
@@ -1062,6 +1064,12 @@ class Speakers:
             if ctx.intent.name=="info" and len(display)<150 and self.front.desk.wled.enabled:
                 from ..wled.voice import question
                 if prompt:=question(ctx,self.front.desk.wled,automatic=True):
+                    display=display+" "+prompt
+                    response=display
+            if (ctx.intent.name=="info" and len(display)<150 and
+                    not getattr(ctx,"wled_question",False) and self.front.desk.discovery.enabled):
+                from ..discovery.voice import question
+                if prompt:=question(ctx,self.front.desk.discovery,automatic=True):
                     display=display+" "+prompt
                     response=display
             self.dialog.finish(ctx, text, display)

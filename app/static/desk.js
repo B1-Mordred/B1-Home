@@ -94,7 +94,7 @@
   }
   function reset(){
     info("");
-    assistant.reset();locations.reset();inventory.reset();life.reset();world.reset();measures.clear();vacuum.reset();wled.reset();nodes.reset();partner.reset();board.reset();initiative.reset();
+    assistant.reset();locations.reset();inventory.reset();life.reset();world.reset();measures.clear();vacuum.reset();wled.reset();directory.reset();nodes.reset();partner.reset();board.reset();initiative.reset();
     rooms.reset();
     eyes.reset();
     extra.reset();
@@ -273,6 +273,7 @@
   };
   const life=window.lifeUI({panel,sendAction,confirmAction,action,bind,options,block,val,empty,show,levels,run});
   const world=window.worldUI({panel,sendAction,confirmAction,action,bind,options,block,val,empty,show,levels,busy:()=>!!ctrl});
+  const directory=window.discoveryUI({panel,sendAction,confirmAction,bind,reload,val});
   const wled=window.wledUI({panel,sendAction,confirmAction,bind,options,reload,val,empty});
   const vacuum=window.vacuumUI({panel,sendAction,confirmAction,bind,options,reload,val,empty,run,download});
   const nodes=window.nodeUI({panel,vacuum,sendAction,confirmAction,action,bind,options,block,reload,val,empty,levels,run});
@@ -473,7 +474,7 @@
     eyes.render(s);
     $("deskProject").textContent="B1  /  "+s.project+"  ·  Stufe "+s.policy.level;
     renderControl(s);
-    extra.render(s);partner.render(s);nodes.render(s);vacuum.render(s);wled.render(s);
+    extra.render(s);partner.render(s);nodes.render(s);vacuum.render(s);wled.render(s);directory.render(s);
     searches.forEach((option,i)=>{
       if(!option.saving&&option.revision===revisions[i])applySearch(option,s);
       showSearch(option);

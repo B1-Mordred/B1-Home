@@ -92,4 +92,4 @@ Die automatisierten Tests verwenden simulierte Controller, lokale HTTP-Antworten
 
 Der gemeinsame Baustein [app/nodes/discovery.py](../app/nodes/discovery.py) übernimmt Auswahl der Schnittstellen, DNS-SD-Abfrage, lokale Adressprüfung und Erkennung von Konflikten. Jeder Adapter definiert seinen eigenen Diensttyp, Port, Identitätsnachweis und seine Freigaberegeln. Die Registrierung eines Suchprofils allein gibt keine Steuerbefehle frei.
 
-Aktiv ist ausschließlich das [WLED-Profil](../app/wled/mdns.py). Für künftige Kameras, Mikrofone oder Roboter sollten Funde zunächst nur in einer Auswahlliste erscheinen. Der Zugriff auf Aufnahmen oder Bewegungsfunktionen benötigt weiterhin die jeweilige persönliche und projektbezogene Freigabe.
+Das [WLED-Profil](../app/wled/mdns.py) arbeitet unabhängig vom [Geräteverzeichnis in JARVIS 12.0](JARVIS-12.0.md). Beide verwenden den gemeinsamen mDNS-Baustein. Für WLED bleiben die automatische Zuordnung und Stufe 2 aktiv. Kameras, Mikrofone und Roboter benötigen weiterhin eine separate Freigabe.

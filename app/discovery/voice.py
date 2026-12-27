@@ -1,0 +1,181 @@
+"""Verified local inventory dialogue. Can only add a label, never pair a device."""
+
+import time
+
+from .. import pixels
+from ..nodes import catalog as c
+from ..speakers import capabilities, privacy
+from ..speakers.profiles import normal
+from ..wled.voice import label
+
+RIGHTS = {
+    "wled": "wled",
+    "camera": "scene",
+    "mic": "duplex",
+    "vacuum": "vacuum",
+    "terminal": "world",
+}
+
+
+def parse(text):
+    phrase = normal(text).removeprefix("bitte ")
+    if phrase in {
+        "suche geräte",
+        "suche neue geräte",
+        "suche geräte im netzwerk",
+        "welche neuen geräte gibt es",
+        "suche netzwerkgeräte",
+    }:
+        return "search"
+    if phrase in {
+        "gerätestatus",
+        "netzwerkgeräte",
+        "welche geräte sind online",
+        "wie viele geräte sind online",
+        "welche geräte hast du gefunden",
+    }:
+        return "status"
+
+
+def permitted(ctx):
+    return bool(
+        ctx.ident
+        and not ctx.short
+        and not ctx.overlap
+        and not getattr(ctx, "booking", None)
+        and not privacy.shared_room(ctx)
+        and capabilities.permitted(ctx, "nodes")
+    )
+
+
+def visible(ctx, directory):
+    if not permitted(ctx) or directory.level(ctx.project) < 3:
+        raise ValueError()
+    return [
+        r
+        for r in directory.state(ctx.project)["devices"]
+        if (r["kind"] not in RIGHTS or capabilities.permitted(ctx, RIGHTS[r["kind"]]))
+        and (r["kind"] != "unknown" or ctx.person.role == "admin")
+    ]
+
+
+def question(ctx, directory, rows=None, *, automatic=False):
+    if (
+        ctx.previous
+        or not directory.enabled
+        or not permitted(ctx)
+        or ctx.person.role != "admin"
+        or directory.level(ctx.project) < 3
+    ):
+        return ""
+    if rows is None:
+        rows = visible(ctx, directory)
+    options = [
+        r
+        for r in rows
+        if r["editable"] and r["online"] and not r["saved"] and r["kind"] != "unknown"
+    ]
+    if len(options) != 1:
+        return ""
+    row = options[0]
+    p = ctx.project
+    marker = (p, row["id"])
+    if automatic and (
+        row["kind"] != "esp"
+        or marker in directory.announced
+        or len(directory.announced) >= 128
+    ):
+        return ""
+    ctx.check()
+    wled = directory.d.wled.discovery
+    key = (p, ctx.ident, ctx.channel)
+    if (
+        automatic
+        and key in wled.questions
+        and wled.questions[key][0] > time.monotonic()
+    ):
+        return ""
+    wled.questions.pop(key, None)
+    if automatic:
+        directory.announced.add(marker)
+    now = time.monotonic()
+    directory.questions = {k: v for k, v in directory.questions.items() if v[0] > now}
+    directory.questions[p, ctx.ident, ctx.channel] = (
+        now + 45,
+        ctx.serial,
+        row["id"],
+        c.digest(row),
+        directory.d.policy.view(p)["epoch"],
+        directory.d.revision.get(p, 0),
+    )
+    ctx.discovery_question = True
+    return f"Ich habe ein neues Gerät gefunden, {row['title']}. Wie soll es heißen und in welchem Raum ist es?"
+
+
+def handle(ctx, op):
+    if ctx.previous:
+        raise ValueError()
+    ctx.check()
+    directory = ctx.hub.front.desk.discovery
+    rows = visible(ctx, directory)
+    online = [r for r in rows if r["online"]]
+    if op == "search":
+        if prompt := question(ctx, directory, rows):
+            return prompt
+        new = sum(1 for r in online if not r["managed"] and not r["saved"])
+        if new:
+            return f"{new} neue Geräte oder Dienste gefunden. Die Auswahl findest du unter Geräte."
+    if not online:
+        return (
+            "Im Geräteverzeichnis liegen gerade keine aktuellen Online-Meldungen vor."
+        )
+    # Only owner-assigned labels or built-in descriptions are spoken.
+    labels = []
+    for r in online[:5]:
+        label = r["name"] or r["title"]
+        if r["room"]:
+            label += " im Raum " + r["room"]
+        if sum(map(len, labels)) + len(label) > 235:
+            break
+        labels.append(label)
+    other = len(online) - len(labels)
+    if other:
+        labels.append(f"{other} weitere")
+    if len(online) == 1:
+        return labels[0] + " ist online."
+    return f"{len(online)} Geräte oder Dienste sind online. " + ", ".join(labels) + "."
+
+
+def reply(ctx, text):
+    from ..speakers.commands import Intent
+
+    directory = getattr(getattr(ctx.hub.front, "desk", None), "discovery", None)
+    if not directory:
+        return
+    prompt = directory.questions.pop((ctx.project, ctx.ident, ctx.channel), None)
+    if not prompt or not isinstance(text, str) or pixels.SECRET.search(text):
+        return
+    names = label(text)
+    if not names:
+        return
+    until, serial, ident, proof, epoch, revision = prompt
+    p = ctx.project
+    ctx.intent = Intent("nodes", 3, "nodes", "directory", "assign")
+    ctx.check()
+    if (
+        ctx.previous not in ("", "directory")
+        or until <= time.monotonic()
+        or serial != ctx.serial
+        or ctx.person.role != "admin"
+        or epoch != directory.d.policy.view(p)["epoch"]
+        or revision != directory.d.revision.get(p, 0)
+        or not any(
+            r["id"] == ident and r["online"] and not r["saved"]
+            for r in visible(ctx, directory)
+        )
+    ):
+        raise ValueError()
+    directory.apply(p, "save", {"id": ident, "name": names[0], "room": names[1]}, proof)
+    return (
+        f"{names[0]} im Raum {names[1]} eingetragen. Die Freigaben bleiben unverändert."
+    )

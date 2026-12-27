@@ -1,5 +1,7 @@
 # B1-Home · JARVIS
 
+**[JARVIS 12.0 · Lokales Geräteverzeichnis](docs/JARVIS-12.0.md)** zeigt unter **Arbeit → Geräte** neue Funde, Verbindungen und verfügbare Funktionen. Die Suche startet automatisch im lokalen Docker-Betrieb. Mit „Hey Jarvis, welche Geräte sind online?“ erhältst du eine Übersicht für dein Stimmprofil. Kameras, Mikrofone und Roboter behalten ihre eigenen Freigaben.
+
 **[WLED · Lokale Lichtsteuerung](docs/WLED.md)** findet Controller standardmäßig per mDNS ohne manuelle IP-Einträge. Bei eindeutiger Projektwahl werden sie automatisch auf Stufe 2 eingebunden. Für die Benennung als Administrator „Suche WLED-Leuchten“ sagen. Unter **Arbeit → Geräte** lassen sich RGB, Warmweiß, Abschnitte, Lauflicht und Lichtbilder steuern. Ab Stufe 2 schalten berechtigte Stimmprofile direkt. Der lokale Docker-Start mit `./b1 offline` genügt.
 
 **[JARVIS 11.5 · Modellqualität und KI-Kontrollzentrum](docs/JARVIS-11.5.md)** bevorzugt Qwen4 für den lokalen Automatikdialog. Unter **Arbeit → System** kannst du Modelle vergleichen, die Autonomiestufe begrenzen und geprüfte Kandidaten wählen. LFM3 bleibt CPU-Reserve. Cohere Nano und 2B lassen sich optional offline ergänzen. Die [Daueraufträge aus 11.0](docs/JARVIS-11.0.md) behalten ihre eigenen Freigaben.

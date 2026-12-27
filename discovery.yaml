@@ -1,0 +1,26 @@
+# LAN service announcements only. No credentials, web port, broker or adapter socket.
+services:
+  directory:
+    image: b1-home-web:3
+    command: [app.discovery.lan]
+    network_mode: host
+    environment:
+      B1_DISCOVERY_INTERFACE: "${B1_DISCOVERY_INTERFACE:-}"
+    user: "${B1_UID:-1000}:${B1_GID:-1000}"
+    init: true
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging: {driver: "none"}
+    mem_limit: 96m
+    pids_limit: 24
+    cpus: 0.25
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os,sys,time; sys.exit(int(time.time()-os.stat('/discovery/services.json').st_mtime>85))"]
+      interval: 5s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+    volumes:
+      - ./.local/discovery:/discovery

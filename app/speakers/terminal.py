@@ -57,6 +57,13 @@ async def answer(world, hub, r, person, text, check, before, *, workspace, booki
     key = dialog.Dialogue.key(ctx)
     previous = store.room_reports.pop(key,None) if store else None
     ctx.reference = routing.begin(ctx,text)
+    from ..discovery import voice as directory
+    if workspace and not booking and before==hub.sound.epoch:
+        if answer:=directory.reply(ctx,text):
+            return answer,None,ctx
+        if op:=directory.parse(text):
+            ctx.intent=commands.Intent("nodes",3,"nodes","directory",op)
+            return directory.handle(ctx,op),None,ctx
     if action:=(voice.reply(ctx,text) or voice.parse(text)):
         if booking or before!=hub.sound.epoch:
             raise ValueError()

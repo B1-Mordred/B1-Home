@@ -114,7 +114,7 @@ LOCAL = {
     "files": ("Projektwissen", "files"),
     "calendar": ("Kalender", "calendar"),
     "tasks": ("Aufgaben", "tasks"),
-    "nodes": ("Raumstatus", "nodes", "home"),
+    "nodes": ("Geräteverzeichnis und Raumstatus", "nodes", "home"),
     "inventory": ("Inventar", "inventory", "memory"),
     "booking": ("Bestandsbuchungen", "inventory", "memory"),
     "world": ("Arbeitsstand", "world", "memory"),
@@ -137,7 +137,7 @@ def local(ctx):
     for right, (name, *tools) in LOCAL.items():
         if not permitted(ctx,right):
             continue
-        if ctx.source.startswith("term/") and right not in {"world","location","wled"} and not (ctx.workspace and right in READ | {"inventory", "booking"}):
+        if ctx.source.startswith("term/") and right not in {"world","location","wled"} and not (ctx.workspace and right in READ | {"inventory", "booking","nodes"}):
             continue
         if right == "timer" and not ctx.hub.front.desk.automation:
             continue
@@ -197,7 +197,7 @@ def project_catalogue(d,p):
     known=getattr(d.front,"cache",(0,{}))[1] or {}
     modules={"inventory":d.inventory.level(p)>0,"partner":d.partner.enabled,
              "research":d.front.research_enabled and not d.front.remote,
-             "wled":d.wled.enabled,"world":d.world.enabled,"nodes":d.nodes.enabled,"terminals":d.world.displays.enabled,
+             "wled":d.wled.enabled,"world":d.world.enabled,"nodes":d.nodes.enabled or d.discovery.enabled,"terminals":d.world.displays.enabled,
              "rules":d.automation,"practice":bool(d.front.mind.learn),"python":d.python,
              "github":bool(d.repo),"files":bool(d.shelf.epoch(p))}
     probes={"research":"search","speakers":"voice","plan":"quality"}
@@ -220,7 +220,7 @@ def catalogue(ctx):
         if not permitted(ctx,right):
             continue
         if ctx.source.startswith("term/") and right not in {"world","location","wled"} and not (
-                ctx.workspace and right in READ | {"inventory","booking","partner"}):
+                ctx.workspace and right in READ | {"inventory","booking","partner","nodes"}):
             continue
         if right=="ptz" and (not ctx.stream or "ptz" not in ctx.stream.flags or ctx.stream.grant.cap<4):
             continue

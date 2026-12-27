@@ -3,6 +3,8 @@
 import os
 from pathlib import Path
 import sys
+import tempfile
+import time
 import unittest
 from unittest.mock import AsyncMock
 from playwright.async_api import async_playwright
@@ -16,7 +18,14 @@ class Browser(baseline.Browser):
     test_initiative = None
 
     async def test_nodes(self):
+        from app.nodes import rpc
         desk = self.front.desk
+        fixture = tempfile.TemporaryDirectory()
+        self.addCleanup(fixture.cleanup)
+        desk.discovery.path = Path(fixture.name) / "services.json"
+        rpc.save(desk.discovery.path, {"at": time.monotonic(), "status": "ready", "items": [
+            {"id": "c" * 64, "kind": "media", "via": "SSDP"}
+        ]})
         desk.nodes.enabled = True
         desk.nodes.call = AsyncMock(return_value=dict(device="esp-000102030405", board="esp32dev"))
         tools = dict(nodes=3, home=3, firmware=3, memory=3, world=3, journey=3)
@@ -69,6 +78,16 @@ class Browser(baseline.Browser):
                     await page.click("#login button")
                     await page.click("#work")
                     await page.click("#nodesNav")
+                    await page.locator("#discoveryList button").filter(has_text="Benennen").click()
+                    await page.fill("#discoveryName", "Fernseher")
+                    await page.fill("#discoveryRoom", "Büro")
+                    await page.click("#discoverySave")
+                    await confirm("Fernseher")
+                    await page.wait_for_selector('#discoveryList:has-text("Fernseher · Büro")')
+                    self.assertIn("Nur Ankündigungsstatus", await page.text_content("#discoveryList"))
+                    await page.select_option("#discoveryFilter", "new")
+                    self.assertNotIn("Fernseher", await page.text_content("#discoveryList"))
+                    await page.select_option("#discoveryFilter", "all")
                     await page.fill("#nodeRoom", "Wohnzimmer")
                     await page.click("#nodeAddObject")
                     await page.fill('#nodeObjects input[data-key="name"]', "Sofa")

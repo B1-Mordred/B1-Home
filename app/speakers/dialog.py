@@ -230,7 +230,9 @@ class Dialogue:
             kind = "dialog"
         if not self.allowed(ctx):
             return
-        if getattr(ctx,"wled_question",False):
+        if getattr(ctx,"discovery_question",False):
+            kind="directory"
+        elif getattr(ctx,"wled_question",False):
             kind="wled"
         elif kind not in READ | {"dialog", "info", "scene", "web"}:
             from . import routing

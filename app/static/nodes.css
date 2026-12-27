@@ -43,3 +43,17 @@
 #wledNetwork{color:var(--a);margin-right:auto;align-self:center}
 #wledEffects{max-height:12rem;overflow:auto;line-height:1.75;overflow-wrap:anywhere}
 #wledNaming{border-left:2px solid var(--a);padding-left:.8rem}
+
+#discoveryPanel{margin-bottom:1.6rem;border-bottom:1px solid var(--edge)}
+#discoveryList{margin:.8rem 0;max-height:42dvh;overflow:auto;scrollbar-gutter:stable}
+#discoveryList .discoveryRow{display:grid;grid-template-columns:6rem minmax(0,1.35fr) minmax(0,1fr) 8rem;align-items:center;gap:.8rem;padding:.8rem .35rem;border-top:1px solid var(--edge);overflow-wrap:anywhere}
+.discoveryRow strong{font-weight:550}
+.discoveryRow small{display:block;font-weight:400;margin-top:.25rem}
+.discoveryRow span,.discoveryRow small,#discoveryStatus{font-size:.87rem;color:var(--muted)}
+.discoveryRow .available,.discoveryRow [aria-pressed=true]{color:var(--a)}
+#discoveryEdit{padding:.75rem;border-radius:12px;background:#102633}
+@media(max-width:780px){
+  #discoveryList .discoveryRow{grid-template-columns:minmax(0,1fr) auto;gap:.45rem}
+  .discoveryRow strong{grid-area:1/1}
+  .discoveryRow span:first-child{grid-area:1/2}
+}

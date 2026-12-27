@@ -70,6 +70,9 @@ chmod 755 .local/progress .local/import
 test ! -L .local/vacuum
 mkdir -p .local/vacuum
 chmod 700 .local/vacuum
+test ! -L .local/discovery
+mkdir -p .local/discovery
+chmod 700 .local/discovery
 test ! -L .local/wled
 mkdir -p .local/wled
 chmod 700 .local/wled
@@ -205,6 +208,26 @@ export B1_CAMERAS_ENABLED=false B1_CAMERA_HASH="" B1_CAMERA_LINK_HASH=""
 . ./deploy/nodes.sh
 . ./deploy/valetudo.sh
 # Default on even for installations with an older .env.
+B1_DISCOVERY_ENABLED=${B1_DISCOVERY_ENABLED:-$(read_value B1_DISCOVERY_ENABLED)}
+export B1_DISCOVERY_ENABLED=${B1_DISCOVERY_ENABLED:-true}
+discovery_compose() {
+  docker compose -p b1-discovery -f discovery.yaml "$@"
+}
+discovery_down() {
+  if test -f .local/discovery.active; then
+    discovery_compose down
+    rm -f .local/discovery.active
+  fi
+  rm -f .local/discovery/services.json
+}
+discovery_start() {
+  test "$B1_WORKBENCH_ENABLED" = true && test "$B1_DISCOVERY_ENABLED" = true || return 0
+  touch .local/discovery.active
+  if ! discovery_compose up --no-build --pull never --wait --wait-timeout 20 -d directory; then
+    discovery_down
+    echo "Lokale Netzwerkerkennung nicht bereit. B1 startet mit den bestehenden Geräteadaptern." >&2
+  fi
+}
 lights_enabled=${B1_WLED_ENABLED:-$(read_value B1_WLED_ENABLED)}
 export B1_WLED_READY=false
 light_compose() {
@@ -239,7 +262,7 @@ light_start() {
   fi
 }
 case "$action" in
-  start|stop|restore|install|offline-import|offline|offline-cameras) light_down ;;
+  start|stop|restore|remote-on|install|offline-import|offline|offline-cameras) discovery_down; light_down ;;
 esac
 case "$action" in
   start|stop|restore|remote-on|install|offline-import|offline|offline-cameras|remote-off|web-reload) terminal_down; node_down; vacuum_down ;;
@@ -447,6 +470,7 @@ start_all() {
     start_candidates
     launch 120 router
     start_search
+    discovery_start
     light_start
     launch 120 web
     launch 120 entry
@@ -475,6 +499,7 @@ case "$action" in
     start_candidates
     launch 90 router
     start_search
+    discovery_start
     light_start
     launch 90 web
     launch 90 entry

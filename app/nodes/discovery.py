@@ -67,8 +67,15 @@ def candidate(service, info, local):
     ips = info.parsed_addresses(IPVersion.V4Only)
     if len(ips) != 1:
         return None
+    if not (addr := local_address(ips[0], local)):
+        return None
+    identity = service.identity(info)
+    return (identity, addr) if identity else None
+
+
+def local_address(ip, local):
     try:
-        addr = ipaddress.IPv4Address(catalog.address(ips[0]))
+        addr = ipaddress.IPv4Address(catalog.address(ip))
     except ValueError:
         return None
     if any(addr == iface.ip for iface in local):
@@ -79,8 +86,7 @@ def candidate(service, info, local):
         for a in local
     ):
         return None
-    identity = service.identity(info)
-    return (identity, str(addr)) if identity else None
+    return str(addr)
 
 
 def unique(pairs):
@@ -97,42 +103,59 @@ def unique(pairs):
 
 
 async def browse(service, local):
+    return (await browse_many([service], local)).get(service.kind, {})
+
+
+async def browse_many(services, local):
+    """Use one cache and a bounded resolution queue for all profiles in a round."""
     from zeroconf import IPVersion, ServiceStateChange
     from zeroconf.asyncio import AsyncServiceBrowser, AsyncZeroconf
 
     if not local:
         return {}
     # Start a new cache each round. Cached A records must not outlive a DHCP change.
+    profiles = {s.kind: s for s in services}
     names = set()
 
     def change(zeroconf, service_type, name, state_change):
+        kind = service_type.lower()
+        key = (kind, name)
         if state_change == ServiceStateChange.Removed:
-            names.discard(name)
-        elif len(names) < MAX_RESULTS and name.lower().endswith("." + service.kind):
-            names.add(name)
+            names.discard(key)
+        elif (
+            kind in profiles
+            and len(names) < MAX_RESULTS * 2
+            and name.lower().endswith("." + kind)
+        ):
+            names.add(key)
 
     async with AsyncZeroconf(
         interfaces=[str(a.ip) for a in local], ip_version=IPVersion.V4Only
     ) as zc:
-        browser = AsyncServiceBrowser(zc.zeroconf, service.kind, handlers=[change])
+        kinds = list(profiles)
+        browser = AsyncServiceBrowser(
+            zc.zeroconf, kinds[0] if len(kinds) == 1 else kinds, handlers=[change]
+        )
         try:
             await asyncio.sleep(4)
-            pending = sorted(names)
+            pending = sorted(names)[
+                : MAX_RESULTS if len(kinds) == 1 else MAX_RESULTS * 2
+            ]
             results = await asyncio.gather(
                 *(
-                    zc.async_get_service_info(service.kind, name, 1800)
-                    for name in pending
+                    zc.async_get_service_info(kind, name, 1800)
+                    for kind, name in pending
                 ),
                 return_exceptions=True,
             )
-            pairs = []
-            for name, info in zip(pending, results, strict=True):
+            pairs = {k: [] for k in kinds}
+            for (kind, name), info in zip(pending, results, strict=True):
                 if (
-                    name in names
+                    (kind, name) in names
                     and not isinstance(info, BaseException)
-                    and (pair := candidate(service, info, local))
+                    and (pair := candidate(profiles[kind], info, local))
                 ):
-                    pairs.append(pair)
-            return unique(pairs)
+                    pairs[kind].append(pair)
+            return {k: unique(rows) for k, rows in pairs.items()}
         finally:
             await browser.async_cancel()

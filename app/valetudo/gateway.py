@@ -249,6 +249,14 @@ log_dest none
                         self.stop(dev)
 
     async def request(self, op, a):
+        if op == "discover":
+            if a or not self.online:
+                raise ValueError()
+            devices = []
+            for dev, feed in self.feeds.items():
+                status = feed.view()
+                devices.append(dict(device=dev, online=status["ready"], actions=status["actions"]))
+            return {"devices": devices}
         dev = v.ident(a["device"])
         link = self.links[dev]
         if op == "pair":

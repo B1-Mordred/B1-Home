@@ -1,9 +1,9 @@
 """Project-local enrolment. mDNS metadata never supplies a name, permission or command."""
 
 import asyncio
-import time
 
 from .. import knowledge, storage
+from ..discovery import active_projects
 from ..nodes import catalog as c
 from . import protocol as v
 
@@ -53,22 +53,7 @@ class Onboarding:
         self.updating = asyncio.Lock()
 
     def active(self):
-        front = self.lights.d.front
-        result = set()
-        for sid, s in front.sessions.items():
-            if (
-                sid == "device"
-                or not s.get("project")
-                or s.get("expiry", float("inf")) <= time.monotonic()
-            ):
-                continue
-            if "browser" in s and not front.session_valid(s):
-                continue
-            result.add(s["project"])
-        hub = getattr(front, "speakers", None)
-        if hub and getattr(hub, "project", None) and hub.valid():
-            result.add(hub.project)
-        return result
+        return active_projects(self.lights.d.front)
 
     def forget(self, mac):
         self.db.execute(

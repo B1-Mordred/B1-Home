@@ -180,6 +180,8 @@ def question(ctx, lights, *, automatic=False):
     discovery.announced.add(dev)
     now = time.monotonic()
     discovery.questions = {k: v for k, v in discovery.questions.items() if v[0] > now}
+    if directory := getattr(lights.d, "discovery", None):
+        directory.questions.pop((p, ctx.ident, ctx.channel), None)
     discovery.questions[(p, ctx.ident, ctx.channel)] = (
         now + 45,
         ctx.serial,

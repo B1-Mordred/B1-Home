@@ -1,0 +1,479 @@
+"""Join untrusted multicast hints and authenticated adapter status without mixing authority."""
+
+import asyncio
+import json
+import math
+import os
+import secrets
+import time
+
+from .. import authority, knowledge
+from ..nodes import catalog as c
+from ..valetudo import protocol as vacuum
+from . import active_projects, lan
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS discovery_labels (
+  project TEXT NOT NULL, device TEXT PRIMARY KEY, kind TEXT NOT NULL,
+  via TEXT NOT NULL, name TEXT NOT NULL, room TEXT NOT NULL
+);
+"""
+# No arbitrary network text, URL, IP, capability or command enters the desk.
+TYPES = {
+    "esp": ("ESP-Sensor", "Geräteprüfung über den ESP-Adapter", ()),
+    "media": ("Mediengerät", "Nur Ankündigungsstatus", ()),
+    "camera": ("ONVIF-Kamera", "Kamera separat freigeben", ("cameras", "vision")),
+    "terminal": ("Raumterminal", "Im Arbeitsplatz koppeln", ("terminals", "world")),
+    "mic": ("Mikrofon", "Audioeingang separat freigeben", ("speakers",)),
+    "unknown": ("Unbekannter Dienst", "Keine Steuerung", ()),
+    "vacuum": ("Valetudo", "Unter Saugroboter zuordnen", ("vacuum",)),
+    "wled": ("WLED", "Unter Licht zuordnen", ("wled",)),
+}
+METHODS = {
+    "mDNS": {"esp", "media", "terminal", "mic", "unknown"},
+    "SSDP": {"media"},
+    "WS-Discovery": {"camera"},
+}
+FEATURES = {
+    "room": "Räume",
+    "zone": "Zonen",
+    "fan": "Saugstärke",
+    "water": "Wassermenge",
+    "mode": "Modi",
+    "locate": "Ortung",
+    "empty": "Entleerung",
+}
+
+
+HINTS = {
+    ("media", "mDNS"): "Cast oder AirPlay",
+    ("media", "SSDP"): "UPnP-Medienwiedergabe",
+    ("camera", "WS-Discovery"): "Netzwerkvideo angekündigt",
+    ("esp", "mDNS"): "ESPHome · Ausstattung ungeprüft",
+    ("terminal", "mDNS"): "Terminaldienst",
+    ("mic", "mDNS"): "Audioeingang angekündigt",
+    ("unknown", "mDNS"): "Web- oder Druckdienst",
+}
+
+
+def read_snapshot(path):
+    if path.is_symlink() or not path.is_file():
+        return "waiting", []
+    with path.open("rb") as f:
+        data = f.read(16385)
+    if len(data) > 16384:
+        raise ValueError()
+    snapshot = c.fields(json.loads(data), ("at", "status", "items"))
+    at = snapshot["at"]
+    if (
+        type(at) not in (int, float)
+        or not math.isfinite(at)
+        or not 0 <= time.monotonic() - at <= lan.FRESH
+    ):
+        return "stale", []
+    status = snapshot["status"]
+    items = snapshot["items"]
+    if (
+        status not in ("ready", "partial", "interface", "error")
+        or not isinstance(items, list)
+        or len(items) > lan.MAX
+        or items
+        and status not in ("ready", "partial")
+    ):
+        raise ValueError()
+    seen = set()
+    for item in items:
+        c.fields(item, ("id", "kind", "via"))
+        ident = c.token(item["id"], 64)
+        if ident in seen or item["kind"] not in METHODS[item["via"]]:
+            raise ValueError()
+        seen.add(ident)
+    return status, items
+
+
+def record(
+    kind,
+    ident,
+    via,
+    online,
+    *,
+    name="",
+    room="",
+    features="",
+    rule=None,
+    managed=False,
+    level=0,
+):
+    title, default, _ = TYPES[kind]
+    return {
+        "id": ident,
+        "kind": kind,
+        "title": title,
+        "via": via,
+        "online": online,
+        "name": name,
+        "room": room,
+        "features": features,
+        "rule": rule or default,
+        "managed": managed,
+        "level": level,
+    }
+
+
+class Directory:
+    def __init__(self, d):
+        self.d = d
+        self.db = d.db
+        self.db.executescript(SCHEMA)
+        self.enabled = (
+            os.getenv("B1_DISCOVERY_ENABLED", "true") == "true" and not d.front.remote
+        )
+        self.path = lan.SNAPSHOT
+        self.fleet = {}
+        self.questions = {}
+        self.announced = set()
+
+    def clear(self, p):
+        self.questions = {k: v for k, v in self.questions.items() if k[0] != p}
+        self.announced = {k for k in self.announced if k[0] != p}
+
+    def erase(self, p):
+        self.clear(p)
+        self.db.execute("DELETE FROM discovery_labels WHERE project=?", (p,))
+
+    def level(self, p, kind=None):
+        if (
+            not self.enabled
+            or self.d.front.remote
+            or self.d.policy.stopped
+            or self.d.initiative.private(p)
+        ):
+            return 0
+        tools = ("nodes", "home") + (TYPES[kind][2] if kind else ())
+        return min(self.d.policy.limit(p, t) for t in tools)
+
+    async def robots(self):
+        # The gateway returns a deliberately small projection for local accounts.
+        # Never pass pairing credentials, a map, a live reading or a topic here.
+        self.fleet = {}
+        report = await self.d.vacuum.call("vacuum", "discover")
+        rows = report["devices"]
+        if not isinstance(rows, list) or len(rows) > 8:
+            raise ValueError()
+        items = {}
+        for row in rows:
+            c.fields(row, ("device", "online", "actions"))
+            dev = vacuum.ident(row["device"])
+            if (
+                not isinstance(row["actions"], list)
+                or not set(row["actions"]) <= vacuum.COMMANDS.keys()
+            ):
+                raise ValueError()
+            items[dev] = (time.monotonic(), c.flag(row["online"]), row["actions"])
+        self.fleet = items
+
+    async def loop(self):
+        while self.enabled and self.d.vacuum.enabled and not self.d.front.remote:
+            try:
+                if not self.d.policy.stopped and any(
+                    self.level(p, "vacuum") for p in active_projects(self.d.front)
+                ):
+                    await self.robots()
+                else:
+                    self.fleet = {}
+            except knowledge.UNAVAILABLE:
+                self.fleet = {}
+            await asyncio.sleep(10)
+
+    def adapters(self, p, rows):
+        d = self.d
+        for r in d.nodes.devices():
+            ident = lan.key("esp", r["device"].removeprefix("esp-"))
+            rows.pop(ident, None)
+            if r["project"] != p or not (cap := d.nodes.level(p, r)):
+                continue
+            live = d.nodes.live.get(r["device"])
+            fresh = bool(live and 0 <= time.monotonic() - live["stamp"] <= c.FRESH)
+            tested = fresh and not live["faults"] and r["state"] == "Bereit"
+            features = " · ".join(c.PARTS[k] for k in r["spec"]["parts"])
+            rows[ident] = record(
+                "esp",
+                ident,
+                "MQTT",
+                fresh,
+                name=r["name"],
+                room=r["room"],
+                features=features,
+                rule="Geprüft · Gerätebereich"
+                if tested
+                else "Prüfung ausstehend oder pausiert",
+                managed=True,
+                level=cap if tested else 0,
+            )
+
+        for r in d.wled.rows(p):
+            if not (cap := d.wled.level(p, r)):
+                continue
+            board = r["board"]
+            ident = lan.key("wled", board["mac"])
+            seen = d.wled.discovery.seen.get(board["mac"])
+            online = (
+                bool(seen.get("available") and seen["board"] == board)
+                if seen
+                else False
+                if r["device"].startswith("mdns-")
+                else None
+            )
+            features = (
+                "RGBW" if board["white"] else "RGB"
+            ) + f" · {board['pixels']} Pixel · {board['effects']} Effekte"
+            rows[ident] = record(
+                "wled",
+                ident,
+                "mDNS" if seen or r["device"].startswith("mdns-") else "HTTP",
+                online,
+                name=r["name"],
+                room=r.get("room", ""),
+                features=features,
+                rule="Lichtsteuerung",
+                managed=True,
+                level=cap,
+            )
+        if d.wled.level(p) >= 2:
+            for entry, blocked in d.wled.discovery.unbound():
+                if blocked:
+                    continue
+                board = entry["board"]
+                ident = lan.key("wled", board["mac"])
+                rows[ident] = record(
+                    "wled",
+                    ident,
+                    "mDNS",
+                    bool(entry["available"]),
+                    managed=True,
+                    features=f"{board['pixels']} Pixel",
+                )
+
+        # Leased audio shows connectivity only. Reading this never opens a microphone.
+        stations = getattr(getattr(d.front, "speakers", None), "stations", None)
+        if (
+            stations
+            and stations.config
+            and stations.config.get("project") == p
+            and "device" in stations.config["sources"]
+            and stations.valid()
+        ):
+            ident = lan.key("mic", [p, "device"])
+            rows[ident] = record(
+                "mic",
+                ident,
+                "ALSA",
+                bool(
+                    stations.last_device
+                    and 0 <= time.monotonic() - stations.last_device <= 8
+                ),
+                name="B1",
+                features="Lokaler Spracheingang",
+                rule="Sprachstation freigegeben",
+                managed=True,
+                level=stations.config["sources"]["device"],
+            )
+
+        if d.world.displays.enabled and d.world.level(p, "terminals") >= 3:
+            for r in d.world.displays.state(p):
+                ident = lan.key("terminal", [p, r["name"]])
+                rows[ident] = record(
+                    "terminal",
+                    ident,
+                    "HTTPS",
+                    r["online"],
+                    name=r["name"],
+                    room=r["room"],
+                    features="Anzeige" + (" · Sprache" if r["talk"] else ""),
+                    rule="Auf Zeit gekoppelt",
+                    managed=True,
+                    level=3,
+                )
+            for digest, expires in d.world.displays.requests.values():
+                if expires > time.monotonic():
+                    ident = lan.key("terminal", digest)
+                    rows[ident] = record(
+                        "terminal",
+                        ident,
+                        "HTTPS",
+                        True,
+                        features="Offene Kopplungsanfrage",
+                        managed=True,
+                    )
+
+        if d.vacuum.level(p):
+            paired = {r["device"]: r for r in d.vacuum.rows()}
+            for dev in sorted(set(self.fleet) | set(paired)):
+                r = paired.get(dev)
+                if r and (r["project"] != p or not d.vacuum.level(p, r)):
+                    continue
+                stamp, online, actions = self.fleet.get(dev, (0, False, []))
+                current = dev in self.fleet and 0 <= time.monotonic() - stamp <= 25
+                if not r and (not current or not online or d.vacuum.level(p) < 2):
+                    continue
+                ident = lan.key("vacuum", dev)
+                features = (
+                    " · ".join(v for k, v in FEATURES.items() if k in actions)
+                    if current and online
+                    else ""
+                )
+                rows[ident] = record(
+                    "vacuum",
+                    ident,
+                    "MQTT",
+                    online if current else None,
+                    name=dev,
+                    features=features,
+                    rule="Im Sauger-Adapter gekoppelt" if r else None,
+                    managed=True,
+                    level=d.vacuum.level(p, r) if r else 0,
+                )
+
+    def state(self, p):
+        cap = self.level(p)
+        if not cap:
+            return {"level": 0, "status": "locked", "devices": []}
+        try:
+            status, items = read_snapshot(self.path)
+        except (
+            OSError,
+            ValueError,
+            TypeError,
+            KeyError,
+            OverflowError,
+            RecursionError,
+        ):
+            status, items = "error", []
+        rows = {}
+        for item in items:
+            k = item["kind"]
+            rows[item["id"]] = record(
+                k, item["id"], item["via"], True, features=HINTS[k, item["via"]]
+            )
+        saved = set()
+        for owner, ident, kind, via, name, room in self.db.execute(
+            "SELECT project,device,kind,via,name,room FROM discovery_labels"
+        ):
+            row = rows.get(ident)
+            if owner != p or row and row["kind"] != kind:
+                rows.pop(ident, None)
+                continue
+            saved.add(ident)
+            if not row:
+                rows[ident] = record(
+                    kind, ident, via, False if status == "ready" else None
+                )
+            rows[ident].update(name=name, room=room)
+        self.adapters(p, rows)
+        output = []
+        for r in rows.values():
+            limit = self.level(p, r["kind"])
+            if not limit or limit < 2 and not r["managed"] and r["id"] not in saved:
+                continue
+            r["editable"] = not r["managed"] and limit >= 2
+            r["saved"] = not r["managed"] and r["id"] in saved
+            output.append(r)
+        output.sort(
+            key=lambda r: (r["online"] is not True, r["kind"], r["name"], r["id"])
+        )
+        return {"level": cap, "status": status, "devices": output}
+
+    def find(self, p, ident):
+        c.token(ident, 64)
+        (row,) = [
+            x for x in self.state(p)["devices"] if x["id"] == ident and x["editable"]
+        ]
+        return row
+
+    def validate(self, p, verb, data):
+        row = self.find(p, data["id"])
+        if verb == "save" and row["online"]:
+            c.fields(data, ("id", "name", "room"))
+            name = c.label(data["name"])
+            room = c.label(data["room"])
+            if any(
+                r["id"] != row["id"]
+                and r["name"].casefold() == name.casefold()
+                and r["room"].casefold() == room.casefold()
+                for r in self.state(p)["devices"]
+            ):
+                raise ValueError()
+            detail = f"{name} · {room} ins Verzeichnis aufnehmen"
+        elif verb == "forget" and row["saved"]:
+            c.fields(data, ("id",))
+            detail = "Name und Raum aus dem Verzeichnis löschen"
+        else:
+            raise ValueError()
+        return (
+            row,
+            f"{row['title']} · {row['id'][:8]} · {detail}. Die Zugriffsrechte bleiben unverändert.",
+        )
+
+    def check(self, p, s):
+        if (
+            s.get("project") != p
+            or s.get("private")
+            or self.level(p) < 2
+            or s.get("expiry", float("inf")) <= time.monotonic()
+            or "browser" in s
+            and not self.d.front.session_valid(s)
+        ):
+            raise ValueError()
+
+    def request(self, p, s, a):
+        self.check(p, s)
+        data = json.loads(c.dump(a["value"]))
+        row, preview = self.validate(p, a["verb"], data)
+        token = secrets.token_urlsafe(24)
+        s["deskPending"] = (
+            p,
+            token,
+            time.monotonic() + 60,
+            "discovery",
+            (a["verb"], data, c.digest(row), self.d.policy.view(p)["epoch"]),
+            self.d.revision.get(p, 0),
+        )
+        return {"token": token, "preview": p + " · " + preview, "sensitive": True}
+
+    def commit(self, p, s, payload, auth):
+        self.check(p, s)
+        authority.credentials(self.d.front, auth.get("code", ""))
+        verb, data, proof, epoch = payload
+        if epoch != self.d.policy.view(p)["epoch"]:
+            raise ValueError()
+        return self.apply(p, verb, data, proof)
+
+    def apply(self, p, verb, data, proof):
+        row, _ = self.validate(p, verb, data)
+        if proof != c.digest(row):
+            raise ValueError()
+        with self.db:
+            if verb == "forget":
+                self.db.execute(
+                    "DELETE FROM discovery_labels WHERE device=? AND project=?",
+                    (row["id"], p),
+                )
+            else:
+                if (
+                    not row["saved"]
+                    and self.db.execute(
+                        "SELECT count(*) FROM discovery_labels"
+                    ).fetchone()[0]
+                    >= 256
+                ):
+                    raise ValueError()
+                self.db.execute(
+                    """INSERT INTO discovery_labels VALUES(?,?,?,?,?,?)
+                    ON CONFLICT(device) DO UPDATE SET name=excluded.name,room=excluded.room
+                    WHERE discovery_labels.project=excluded.project""",
+                    (p, row["id"], row["kind"], row["via"], data["name"], data["room"]),
+                )
+            self.d.schedule.log(p, "Geräte", "Verzeichniseintrag aktualisiert")
+        self.d.revision[p] = self.d.revision.get(p, 0) + 1
+        self.clear(p)
+        return {"text": "Geräteverzeichnis aktualisiert. Freigaben unverändert."}

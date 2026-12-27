@@ -1,0 +1,425 @@
+"""No live network, USB, audio, robot or credentials required."""
+
+import ipaddress
+import json
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from unittest.mock import AsyncMock, patch
+
+import test_jarvis55 as base
+import test_jarvis65 as esp
+import test_speakers as speakers
+import test_valetudo as robots
+import test_wled as lights
+from zeroconf import ServiceInfo
+
+from app.discovery import lan
+from app.discovery.directory import Directory
+from app.nodes import discovery as dns
+from app.nodes import rpc
+
+P = base.P
+UID = "c435803a-2d46-422e-9053-fb70a0a80681"
+IP = "192.168.65.40"
+MAC = "000102030405"
+ESP = lan.key("esp", MAC)
+
+
+def item(kind="esp", ident=MAC, via="mDNS"):
+    return {"kind": kind, "id": lan.key(kind, ident), "via": via}
+
+
+def announce(directory, *items, status="ready", age=0):
+    rpc.save(
+        directory.path, {"status": status, "items": items, "at": time.monotonic() - age}
+    )
+
+
+class Multicast(unittest.IsolatedAsyncioTestCase):
+    def test_ssdp_only_renderers_and_no_location(self):
+        packet = (
+            f"HTTP/1.1 200 OK\r\nST: {lan.RENDERER}\r\nUSN: uuid:{UID}::{lan.RENDERER}\r\n"
+            "LOCATION: http://example.invalid/ignore\r\n\r\n"
+        ).encode()
+        self.assertEqual(lan.ssdp(packet), [UID.replace("-", "")])
+        self.assertIn(b"MediaRenderer:1", lan.ssdp_query())
+        for bad in (
+            packet[:-1],
+            packet.replace(b"Renderer", b"Server"),
+            packet.replace(b"ST:", b"ST: x\r\nST:"),
+            packet.replace(UID.encode(), b"http://127.0.0.1"),
+            b"1" * 9000,
+        ):
+            self.assertFalse(lan.ssdp(bad))
+
+    def test_onvif_requires_matching_exchange_and_camera(self):
+        message = "urn:uuid:" + UID
+        packet = f"""<s:Envelope xmlns:s="{lan.SOAP}" xmlns:a="{lan.ADDRESSING}" xmlns:d="{lan.WS}">
+        <s:Header><a:RelatesTo>{message}</a:RelatesTo><a:Action>{lan.WS}/ProbeMatches</a:Action></s:Header>
+        <s:Body><d:ProbeMatches><d:ProbeMatch>
+        <a:EndpointReference><a:Address>urn:uuid:{UID}</a:Address></a:EndpointReference>
+        <d:Types>dn:NetworkVideoTransmitter tds:Device</d:Types><d:XAddrs>http://example.invalid/ignore</d:XAddrs>
+        </d:ProbeMatch></d:ProbeMatches></s:Body></s:Envelope>""".encode()
+        self.assertIn(message.encode(), lan.probe(message))
+        self.assertEqual(lan.onvif(packet, message), [UID.replace("-", "")])
+        self.assertFalse(lan.onvif(packet, "unrelated"))
+        for bad in (
+            b"<",
+            packet.replace(b"NetworkVideoTransmitter", b"Other"),
+            b"<!DOCTYPE test>" + packet,
+            b'<!DOCTYPE test [<!ENTITY a "unsafe">]>' + packet,
+            packet * 20,
+        ):
+            self.assertFalse(lan.onvif(bad, message))
+
+    def test_mdns_profiles_and_binding(self):
+        local = [ipaddress.IPv4Interface("192.168.65.2/24")]
+        for service in lan.SERVICES:
+            info = ServiceInfo(
+                service.kind,
+                "Test." + service.kind,
+                port=service.port,
+                parsed_addresses=[IP],
+                server="node.local.",
+                properties={"mac": MAC, "id": UID, "url": "ignore"},
+            )
+            ident, ip = dns.candidate(service, info, local)
+            self.assertEqual(ip, IP)
+            self.assertNotIn("Test", ident)
+            if service.kind.startswith("_esphomelib"):
+                self.assertEqual(ident, MAC)
+        for ip in (
+            "127.0.0.1",
+            "192.168.65.0",
+            "192.168.65.2",
+            "192.168.65.255",
+            "192.168.66.2",
+            "8.8.8.8",
+        ):
+            self.assertIsNone(dns.local_address(ip, local))
+
+    def test_stable_dhcp_key_conflicts_and_no_network_text(self):
+        row = ("esp", MAC, IP, "mDNS")
+        moved = ("esp", MAC, "192.168.65.52", "mDNS")
+        self.assertEqual(lan.summarize([row]), lan.summarize([moved]))
+        self.assertFalse(lan.summarize([row, moved]))
+        self.assertEqual(
+            lan.summarize([row, row, ("unknown", "untrusted", IP, "mDNS")]), [item()]
+        )
+        self.assertNotIn(IP, json.dumps(lan.summarize([row])))
+
+    async def test_isolated_failures_are_reported(self):
+        self.assertEqual(await lan.collect([]), ("interface", []))
+        with (
+            patch.object(
+                lan, "mdns", AsyncMock(return_value=[("esp", MAC, IP, "mDNS")])
+            ),
+            patch.object(lan, "responses", AsyncMock(side_effect=OSError)),
+        ):
+            self.assertEqual(await lan.collect([object()]), ("partial", [item()]))
+
+
+class Register(unittest.IsolatedAsyncioTestCase):
+    grant = base.Orders.grant
+    document = base.Orders.document
+    confirm = base.Orders.confirm
+
+    def setUp(self):
+        base.Orders.setUp(self)
+        self.directory = self.d.discovery
+        self.directory.path = self.root / "services.json"
+        announce(self.directory, item())
+
+    def state(self, p=P):
+        return self.directory.state(p)
+
+    async def edit(self, verb="save", **extra):
+        value = {"id": ESP}
+        if verb == "save":
+            value.update(name="Klima", room="Flur")
+        value.update(extra)
+        return await self.d.dispatch(
+            P, self.s, {"action": "discovery", "verb": verb, "value": value}
+        )
+
+    async def test_labels_survive_restart_disappear_on_wipe_and_do_not_grant_control(
+        self,
+    ):
+        self.grant(2)
+        await self.confirm(await self.edit())
+        directory = Directory(self.d)
+        directory.path = self.directory.path
+        self.assertEqual(directory.state(P)["devices"][0]["name"], "Klima")
+        self.assertEqual(self.state("anders")["devices"], [])
+        self.assertFalse(self.d.nodes.devices())
+        self.assertEqual(self.state()["devices"][0]["level"], 0)
+        announce(directory)
+        self.assertIs(self.state()["devices"][0]["online"], False)
+        announce(directory, item())
+        self.assertEqual(self.state()["devices"][0]["room"], "Flur")
+        self.d.wipe(P)
+        self.assertNotIn("Klima", json.dumps(self.state()))
+
+    async def test_preview_expiry_disconnect_replay_and_credentials(self):
+        with self.assertRaises(ValueError):
+            await self.confirm(await self.edit(), "wrong")
+        preview = await self.edit()
+        announce(self.directory)
+        with self.assertRaises(ValueError):
+            await self.confirm(preview)
+        announce(self.directory, item())
+        with self.assertRaises(ValueError):
+            await self.confirm(preview)
+        with self.assertRaises(ValueError):
+            await self.edit(command="start")
+        await self.confirm(await self.edit())
+        await self.confirm(await self.edit("forget"))
+        self.assertFalse(self.state()["devices"][0]["saved"])
+
+    async def test_revocation_remote_privacy_and_stopped(self):
+        preview = await self.edit()
+        self.grant(4, nodes=0)
+        with self.assertRaises(ValueError):
+            await self.confirm(preview)
+        self.assertFalse(self.state()["devices"])
+        self.grant(4)
+        self.f.remote = True
+        self.assertFalse(self.state()["devices"])
+        self.f.remote = False
+        with patch.object(self.d.initiative, "private", return_value=True):
+            self.assertFalse(self.state()["devices"])
+        with patch.object(self.d.policy, "stopped", True):
+            self.assertFalse(self.state()["devices"])
+        self.directory.enabled = False
+        self.assertFalse(self.state()["devices"])
+
+    async def test_device_class_permissions_and_untrusted_inputs(self):
+        announce(
+            self.directory,
+            item("camera", UID, "WS-Discovery"),
+            item("mic"),
+            item("media", UID, "SSDP"),
+        )
+        self.grant(4, cameras=0, speakers=0)
+        (media,) = self.state()["devices"]
+        self.assertEqual(media["kind"], "media")
+        self.assertEqual(media["level"], 0)
+        self.grant(4)
+        self.assertEqual(len(self.state()["devices"]), 3)
+        for bad in (
+            {"ip": IP},
+            dict(item(), room="fremd"),
+            item("wled"),
+            item("vacuum"),
+            item("camera"),
+            item(via="http://bad"),
+        ):
+            announce(self.directory, bad)
+            self.assertEqual(self.state()["status"], "error")
+            self.assertEqual(self.state()["devices"], [])
+        for age in (-30, lan.FRESH + 1):
+            announce(self.directory, item(), age=age)
+            self.assertEqual(self.state()["status"], "stale")
+            self.assertEqual(self.state()["devices"], [])
+        self.directory.path.write_bytes(b" " * 17000)
+        self.assertEqual(self.state()["status"], "error")
+
+    async def test_microphone_shows_only_an_existing_grant(self):
+        from types import SimpleNamespace
+
+        announce(self.directory)
+        stations = SimpleNamespace(
+            config={"project": P, "sources": {"device": 3}},
+            valid=lambda: True,
+            last_device=time.monotonic(),
+        )
+        self.f.speakers = SimpleNamespace(stations=stations)
+        (row,) = self.state()["devices"]
+        self.assertEqual(row["via"], "ALSA")
+        self.assertTrue(row["online"])
+        self.assertFalse(row["editable"])
+        stations.last_device -= 9
+        self.assertFalse(self.state()["devices"][0]["online"])
+        stations.config = None
+        self.assertFalse(self.state()["devices"])
+
+    async def test_terminal_uses_existing_pairing_and_expiry(self):
+        announce(self.directory)
+        displays = self.d.world.displays
+        displays.enabled = True
+        displays.requests["abc"] = ("private-pairing-proof", time.monotonic() + 120)
+        with (
+            patch.object(self.d.world, "level", return_value=3),
+            patch.object(
+                displays,
+                "state",
+                return_value=[
+                    {"name": "tisch", "room": "Büro", "online": True, "talk": False}
+                ],
+            ),
+        ):
+            rows = self.state()["devices"]
+            self.assertEqual(len(rows), 2)
+            self.assertNotIn("private-pairing-proof", json.dumps(rows))
+            self.assertFalse(any(row["editable"] for row in rows))
+            self.assertEqual(sorted(row["level"] for row in rows), [0, 3])
+        self.assertFalse(displays.clients)
+
+    async def test_mqtt_robot_no_pair_no_command_no_map(self):
+        announce(self.directory)
+        sim = robots.Sim()
+        self.d.vacuum.enabled = True
+        self.d.vacuum.call = sim.call
+        await self.directory.robots()
+        (row,) = self.state()["devices"]
+        self.assertEqual(row["level"], 0)
+        self.assertIn("Zonen", row["features"])
+        self.assertFalse(self.d.vacuum.rows())
+        self.assertFalse(sim.sent)
+        self.assertNotIn("map", json.dumps(row))
+        self.assertNotIn("a" * 32, json.dumps(row))
+        await self.confirm(
+            await self.d.dispatch(
+                P,
+                self.s,
+                {
+                    "action": "vacuum",
+                    "verb": "pair",
+                    "value": {"device": robots.DEV, "cap": 2},
+                },
+            )
+        )
+        self.assertEqual(self.state()["devices"][0]["level"], 2)
+        self.assertFalse(self.state("anders")["devices"])
+        self.assertFalse(sim.sent)
+
+    async def test_wled_native_entry_respects_cap(self):
+        announce(self.directory)
+        self.d.wled.enabled = True
+        self.d.wled.call = lights.Controller().call
+        with patch.object(
+            lights.gateway, "exchange", self.d.wled.call.__self__.exchange
+        ):
+            await self.confirm(
+                await self.d.dispatch(
+                    P, self.s, {"action": "wled", "verb": "pair", "value": lights.PAIR}
+                )
+            )
+        (row,) = self.state()["devices"]
+        self.assertIn("RGBW", row["features"])
+        self.assertEqual(row["level"], 2)
+        self.assertFalse(row["editable"])
+        self.grant(4, wled=0)
+        self.assertFalse(self.state()["devices"])
+
+
+class Sensor(unittest.IsolatedAsyncioTestCase):
+    setUp = esp.Devices.setUp
+    grant = esp.Devices.grant
+    document = esp.Devices.document
+    confirm = esp.Devices.confirm
+    transport = esp.Devices.transport
+    install = esp.Devices.install
+    device = esp.Devices.device
+    feed = esp.Devices.feed
+    req = esp.Devices.req
+    save = esp.Devices.save
+    drain = esp.Devices.drain
+
+    async def test_successful_mqtt_check_wins_over_mdns_and_stale_sample(self):
+        await self.install()
+        directory = self.d.discovery
+        directory.path = self.root / "services.json"
+        announce(directory, item())
+        (row,) = directory.state(P)["devices"]
+        self.assertIn("Temperatur", row["features"])
+        self.assertEqual(row["via"], "MQTT")
+        self.assertEqual(row["level"], 4)
+        self.assertFalse(directory.state("anders")["devices"])
+        self.h.live[esp.DEV]["stamp"] -= 60
+        (stale,) = directory.state(P)["devices"]
+        self.assertFalse(stale["online"])
+        self.assertEqual(stale["level"], 0)
+
+
+class Dialogue(speakers.Rig, unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.h.selection.delay = 0.001
+        self.bypass_signal()
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.directory = self.front.desk.discovery
+        self.directory.path = Path(temp.name) / "services.json"
+        announce(self.directory, item())
+
+    async def say(self, n, text, **kw):
+        self.text = text
+        return await self.h.hear(self.sid, speakers.block(n), self.h.serial, **kw)
+
+    async def test_admin_names_by_voice_and_only_labels(self):
+        self.register(rights=["nodes", "context"])
+        await self.arm()
+        self.assertIn("Raum", await self.say(1, "Suche neue Geräte."))
+        token = self.h.dialog.token("browser/0")
+        self.assertTrue(token)
+        self.assertIn(
+            "eingetragen", await self.say(2, "Klima im Wohnzimmer.", follow=token)
+        )
+        row = self.directory.state(self.p)["devices"][0]
+        self.assertEqual(row["name"], "klima")
+        self.assertEqual(row["room"], "wohnzimmer")
+        self.assertEqual(row["level"], 0)
+        self.assertIn("wohnzimmer", await self.say(3, "Welche Geräte sind online?"))
+        self.assertFalse(self.up.requests)
+
+    async def test_family_status_with_filtered_sources_and_no_admin_offer(self):
+        self.register(role="family", rights=["nodes", "context"])
+        await self.arm()
+        announce(self.directory, item(), item("camera", UID, "WS-Discovery"))
+        answer = await self.say(1, "Welche Geräte sind online?")
+        self.assertIn("ESP", answer)
+        self.assertNotIn("Kamera", answer)
+        self.assertNotIn("Raum", await self.say(2, "Suche neue Geräte"))
+        self.assertFalse(self.directory.questions)
+
+    async def test_offline_during_prompt_and_no_user_right(self):
+        self.register(rights=["nodes", "context"])
+        await self.arm()
+        self.assertIn("Raum", await self.say(1, "Suche neue Geräte"))
+        announce(self.directory)
+        with self.assertRaises(ValueError):
+            await self.say(
+                2, "Klima im Wohnzimmer.", follow=self.h.dialog.token("browser/0")
+            )
+        announce(self.directory, item())
+        self.assertFalse(self.directory.state(self.p)["devices"][0]["saved"])
+        self.cap(2)
+        with self.assertRaises(ValueError):
+            await self.say(3, "Suche Netzwerkgeräte.")
+        self.assertFalse(self.directory.questions)
+
+    async def test_automatic_offer_once_no_right_no_ambiguity(self):
+        self.register(rights=["nodes", "context"])
+        await self.arm()
+        self.assertIn("ESP", await self.say(1, "Wie spät ist es?"))
+        self.assertNotIn("ESP", await self.say(2, "Wie viel Uhr ist es?"))
+        announce(self.directory, item(), item("esp", "1234567890ab"))
+        self.assertIn("2 neue", await self.say(3, "Suche neue Geräte"))
+        self.assertFalse(self.directory.questions)
+
+    async def test_missing_personal_device_permission(self):
+        self.register(rights=["context"])
+        await self.arm()
+        with self.assertRaises(ValueError):
+            await self.say(1, "Welche Geräte sind online?")
+        self.assertFalse(self.directory.questions)
+
+    async def test_manual_unknown_never_autoactivated(self):
+        self.register(rights=["nodes", "context"])
+        await self.arm()
+        announce(self.directory, item("unknown"))
+        self.assertNotIn("Raum", await self.say(1, "Suche neue Geräte"))
+        self.assertFalse(self.directory.questions)

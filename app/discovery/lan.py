@@ -1,0 +1,246 @@
+"""Fixed local multicast profiles. Never dereference a LOCATION, XAddr or TXT value."""
+
+import asyncio
+import os
+import re
+import socket
+import time
+import uuid
+from collections import defaultdict
+from pathlib import Path
+from xml.etree.ElementTree import ParseError
+
+from defusedxml.common import DefusedXmlException
+from defusedxml.ElementTree import fromstring
+
+from ..nodes import catalog as c
+from ..nodes import discovery as dns
+from ..nodes import rpc
+
+SNAPSHOT = Path("/discovery/services.json")
+FRESH = 85
+MAX = 64
+GROUP = "239.255.255.250"
+RENDERER = "urn:schemas-upnp-org:device:MediaRenderer:1"
+SOAP = "http://www.w3.org/2003/05/soap-envelope"
+ADDRESSING = "http://schemas.xmlsoap.org/ws/2004/08/addressing"
+WS = "http://schemas.xmlsoap.org/ws/2005/04/discovery"
+
+
+def key(kind, identifier):
+    return c.digest([kind, identifier])
+
+
+def mac(info):
+    value = info.properties.get(b"mac", b"")
+    if isinstance(value, bytes) and re.fullmatch(
+        rb"(?:[a-fA-F0-9]{2}:){5}[a-fA-F0-9]{2}", value
+    ):
+        value = value.replace(b":", b"")
+    if (
+        isinstance(value, bytes)
+        and re.fullmatch(rb"[0-9a-fA-F]{12}", value)
+        and value != b"0" * 12
+    ):
+        return value.decode().lower()
+
+
+def cast(info):
+    value = info.properties.get(b"id", b"")
+    if isinstance(value, bytes) and re.fullmatch(rb"[a-fA-F0-9-]{32,36}", value):
+        return valid_uuid(value.decode())
+
+
+def valid_uuid(value):
+    try:
+        ident = uuid.UUID(value)
+        if ident.int and value.lower() in (str(ident), ident.hex):
+            return ident.hex
+    except ValueError:
+        pass
+
+
+def service_id(info):
+    # The DNS-SD instance stays stable across address changes. Never expose its text.
+    if 1 <= len(info.name) <= 255:
+        return c.digest(info.name.casefold())
+
+
+# Browsers join through their existing HTTPS pairing request. Native clients may
+# advertise the optional B1 profiles. Advertisements confer no account or access.
+PROFILES = {
+    "_esphomelib": ("esp", 6053, mac),
+    "_googlecast": ("media", 8009, cast),
+    "_airplay": ("media", 7000, service_id),
+    "_b1-terminal": ("terminal", 443, service_id),
+    "_b1-mic": ("mic", 443, service_id),
+    "_microphone": ("mic", 443, service_id),
+    "_ipp": ("unknown", 631, service_id),
+    "_http": ("unknown", 80, service_id),
+    "_https": ("unknown", 443, service_id),
+}
+SERVICES = [
+    dns.Service(prefix + "._tcp.local.", port, fn)
+    for prefix, (_, port, fn) in PROFILES.items()
+]
+
+
+async def mdns(local):
+    results = await dns.browse_many(SERVICES, local)
+    return [
+        (PROFILES[type_.split(".")[0]][0], ident, ip, "mDNS")
+        for type_, items in results.items()
+        for ident, ip in items.items()
+    ]
+
+
+def ssdp_query():
+    return (
+        f'M-SEARCH * HTTP/1.1\r\nHOST: {GROUP}:1900\r\nMAN: "ssdp:discover"\r\n'
+        f"MX: 2\r\nST: {RENDERER}\r\n\r\n"
+    ).encode("ascii")
+
+
+def ssdp(packet):
+    if len(packet) > 8192 or not packet.endswith(b"\r\n\r\n"):
+        return []
+    status, *lines = packet[:-4].decode("latin1").split("\r\n")
+    if status.upper() != "HTTP/1.1 200 OK" or len(lines) > 48:
+        return []
+    headers = {}
+    for line in lines:
+        name, sep, value = line.partition(":")
+        name = name.strip().lower()
+        if not sep or name in headers:
+            return []
+        headers[name] = value.strip()
+    if headers.get("st", "").lower() != RENDERER.lower():
+        return []
+    usn = headers.get("usn", "").lower()
+    value, _, kind = usn.partition("::")
+    if (
+        kind == RENDERER.lower()
+        and value.startswith("uuid:")
+        and (ident := valid_uuid(value[5:]))
+    ):
+        return [ident]
+    return []
+
+
+def probe(message):
+    return f"""<s:Envelope xmlns:s="{SOAP}" xmlns:a="{ADDRESSING}" xmlns:d="{WS}" xmlns:dn="http://www.onvif.org/ver10/network/wsdl">
+<s:Header><a:MessageID>{message}</a:MessageID><a:To s:mustUnderstand="1">urn:schemas-xmlsoap-org:ws:2005:04:discovery</a:To>
+<a:Action s:mustUnderstand="1">{WS}/Probe</a:Action></s:Header>
+<s:Body><d:Probe><d:Types>dn:NetworkVideoTransmitter</d:Types></d:Probe></s:Body></s:Envelope>""".encode()
+
+
+def onvif(packet, message):
+    if len(packet) > 16384:
+        return []
+    try:
+        root = fromstring(packet, forbid_dtd=True)
+    except (ValueError, LookupError, ParseError, DefusedXmlException):
+        return []
+    ns = {"s": SOAP, "a": ADDRESSING, "d": WS}
+    if (
+        root.tag != "{" + SOAP + "}Envelope"
+        or root.findtext("s:Header/a:RelatesTo", "", ns).strip() != message
+        or root.findtext("s:Header/a:Action", "", ns).strip() != WS + "/ProbeMatches"
+    ):
+        return []
+    result = []
+    for match in root.findall("s:Body/d:ProbeMatches/d:ProbeMatch", ns)[:8]:
+        types = match.findtext("d:Types", "", ns).split()
+        if not any(t.split(":")[-1] == "NetworkVideoTransmitter" for t in types):
+            continue
+        endpoint = (
+            match.findtext("a:EndpointReference/a:Address", "", ns).strip().lower()
+        )
+        if endpoint.startswith(("urn:uuid:", "uuid:")) and (
+            ident := valid_uuid(endpoint.split(":")[-1])
+        ):
+            result.append(ident)
+    return result
+
+
+async def responses(interface, camera):
+    """Unicast responses to one service-specific query, limited to this interface."""
+    message = "urn:uuid:" + str(uuid.uuid4())
+    kind, protocol, port, query = (
+        ("camera", "WS-Discovery", 3702, probe(message))
+        if camera
+        else ("media", "SSDP", 1900, ssdp_query())
+    )
+    loop = asyncio.get_running_loop()
+    result = []
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        sock.setblocking(False)
+        addr = str(interface.ip)
+        sock.bind((addr, 0))
+        sock.setsockopt(
+            socket.IPPROTO_IP, socket.IP_MULTICAST_IF, socket.inet_aton(addr)
+        )
+        sock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 1)
+        await loop.sock_sendto(sock, query, (GROUP, port))
+        try:
+            async with asyncio.timeout(3):
+                for _ in range(96):
+                    packet, (ip, _) = await loop.sock_recvfrom(sock, 16385)
+                    if not dns.local_address(ip, [interface]):
+                        continue
+                    for ident in onvif(packet, message) if camera else ssdp(packet):
+                        result.append((kind, ident, ip, protocol))
+        except TimeoutError:
+            pass
+    return result
+
+
+def summarize(rows):
+    # Drop conflicting announcements. Keep a generic service only if the host
+    # did not offer a more specific identity. Discard addresses at this boundary.
+    hosts = defaultdict(set)
+    for kind, ident, ip, method in rows:
+        hosts[kind, ident].add(ip)
+    known = {ip for kind, _, ip, _ in rows if kind != "unknown"}
+    emitted = set()
+    results = []
+    for kind, ident, ip, method in sorted(rows):
+        if len(hosts[kind, ident]) != 1 or kind == "unknown" and ip in known:
+            continue
+        if (kind, ip) in emitted:
+            continue
+        emitted.add((kind, ip))
+        results.append({"id": key(kind, ident), "kind": kind, "via": method})
+    return results[:MAX]
+
+
+async def collect(local):
+    if not local:
+        return "interface", []
+    jobs = [mdns(local)]
+    for interface in local[:8]:
+        jobs.extend([responses(interface, False), responses(interface, True)])
+    parts = await asyncio.gather(*jobs, return_exceptions=True)
+    valid = [rows for rows in parts if isinstance(rows, list)]
+    status = "ready" if len(valid) == len(parts) else "partial" if valid else "error"
+    return status, summarize([r for part in valid for r in part])
+
+
+async def main():
+    import ifaddr
+
+    os.umask(0o077)
+    while True:
+        try:
+            local = dns.interfaces(
+                ifaddr.get_adapters(), os.getenv("B1_DISCOVERY_INTERFACE", "")
+            )
+            status, items = await asyncio.wait_for(collect(local), 10)
+        except (OSError, ValueError, RuntimeError, TypeError):
+            status, items = "error", []
+        rpc.save(SNAPSHOT, {"at": time.monotonic(), "status": status, "items": items})
+        await asyncio.sleep(30)
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

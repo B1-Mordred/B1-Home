@@ -449,6 +449,28 @@ esac
         self.env.update(B1_WLED_ENABLED="true",B1_WORKBENCH_ENABLED="false")
         self.assertNotIn("-d lights",self.invoke("offline"))
 
+    def test_directory_local_by_default_without_device_grants(self):
+        self.invoke("install")
+        settings=self.root/".env"
+        self.assertIn("B1_DISCOVERY_ENABLED=true",settings.read_text())
+        settings.write_text("\n".join(line for line in settings.read_text().splitlines()
+                                       if not line.startswith("B1_DISCOVERY_"))+"\nB1_WLED_ENABLED=false\n")
+        for mode in ("start","offline"):
+            log=self.invoke(mode)
+            self.assertIn("discovery.yaml up --no-build --pull never",log)
+            self.assertLess(log.index("-d directory"),log.index("120 web"))
+            self.assertNotIn("-d lights",log)
+            self.assertNotIn("discovery.yaml build",log)
+        snapshot=self.root/".local/discovery/services.json"
+        snapshot.write_text("{}")
+        self.env["B1_DISCOVERY_ENABLED"]="false"
+        log=self.invoke("offline")
+        self.assertIn("discovery.yaml down",log)
+        self.assertNotIn("-d directory",log)
+        self.assertFalse(snapshot.exists())
+        self.env.update(B1_DISCOVERY_ENABLED="true",B1_WORKBENCH_ENABLED="false")
+        self.assertNotIn("-d directory",self.invoke("offline"))
+
     def test_valetudo_offline_and_revoke(self):
         self.invoke("install")
         self.invoke("offline-valetudo",False)

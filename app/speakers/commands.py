@@ -70,6 +70,9 @@ def parse(text, previous=""):
         or text.lstrip().startswith("/")
     ):
         raise ValueError()
+    from ..discovery.voice import parse as directory_intent
+    if operation:=directory_intent(text):
+        return Intent("nodes",3,"nodes","directory",operation)
     if light:=light_intent(text):
         return Intent("wled",2,"wled",*light)
     clean = text.strip().rstrip(".?!")
@@ -455,6 +458,11 @@ def location_reply(ctx,text,shared,selection=None):
 
 async def dispatch(hub, ctx, text):
     from ..wled import voice as lights
+    from ..discovery import voice as directory
+    if answer:=directory.reply(ctx,text):
+        return answer
+    if ctx.previous=="directory":
+        raise ValueError()
     if answer:=lights.reply(ctx,text):
         ctx.intent=Intent("wled",2,"wled",*answer)
         return await lights.handle(hub,ctx,ctx.intent)
@@ -627,6 +635,8 @@ async def dispatch(hub, ctx, text):
     if intent.name=="vacuum":
         from ..valetudo.voice import handle
         return await handle(hub,ctx,intent)
+    if intent.name=="nodes" and intent.arg=="directory":
+        return directory.handle(ctx,intent.value)
     if intent.name=="nodes":return await hub.front.desk.nodes.voice(ctx,intent)
     if intent.name=="nav":
         if ctx.previous or ctx.source!="browser" or "partner" not in ctx.rights:raise ValueError()
