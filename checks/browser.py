@@ -180,6 +180,15 @@ async def main():
                             assert await page.input_value("#aiLevel")=="3"
                             assert "Modellwahl wirksam bis Stufe 2 · Planung bis Stufe 2" in await page.inner_text("#aiLimit")
                             assert await page.is_disabled("#aiRetest")
+                            ratings=engine.manager.rows["analysis"]
+                            ratings.extend([[True,"",100] for _ in range(13)]+[[False,"selection",110]])
+                            await page.click("#refreshLoad")
+                            await page.wait_for_selector('#benches:has-text("für diese Aufgabe gesperrt")')
+                            assert "Von der automatischen Wertung ausgeschlossen" not in await page.inner_text("#benches")
+                            ratings[-1]=[False,"tool",110]
+                            await page.click("#refreshLoad")
+                            await page.wait_for_selector('#benches:has-text("Von der automatischen Wertung ausgeschlossen")')
+                            ratings.clear()
                             await page.select_option("#aiLevel","2")
                             await page.fill("#aiCode",secret("login"))
                             await page.click("#aiSave")

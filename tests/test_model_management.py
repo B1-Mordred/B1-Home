@@ -260,6 +260,11 @@ class Routing(unittest.IsolatedAsyncioTestCase):
         invalid=mm.Manager(self.core)
         self.assertFalse(invalid.complete("analysis"))
         self.assertTrue(invalid.excluded("analysis","logic"))
+        payload["ratings"]["analysis"][1][13][1]=""
+        path.write_text(json.dumps(payload))
+        invalid=mm.Manager(self.core)
+        self.assertFalse(invalid.complete("analysis"))
+        self.assertTrue(invalid.excluded("analysis","dialog"))
         payload["ratings"]["analysis"]=[]
         path.write_text(json.dumps(payload))
         self.assertTrue(mm.Manager(self.core).excluded("analysis","logic"))

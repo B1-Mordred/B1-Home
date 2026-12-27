@@ -91,6 +91,7 @@ def valid_result(case, row):
     passed, reason, ms = row
     return (type(passed) is bool and type(ms) is int and 0<=ms<=60000
             and isinstance(reason,str) and (not reason or not passed)
+            and (passed or not case.critical or bool(reason))
             and (not reason or reason in model_trials.GLOBAL_ERRORS or reason=="format"
                  or case.critical and reason==("selection" if case.task=="selection" else "critical")))
 
