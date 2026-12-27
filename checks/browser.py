@@ -1,5 +1,5 @@
 """Exercise the browser UI with local endpoints only and a fake microphone."""
-import asyncio,sys,tempfile,os
+import asyncio,sys,tempfile,os,time
 from pathlib import Path
 from unittest.mock import patch
 from aiohttp.test_utils import TestServer
@@ -187,11 +187,16 @@ async def main():
                             benches=await page.inner_text("#benches")
                             assert "Von der automatischen Wertung ausgeschlossen" not in benches
                             assert "+250 ms im Median" in benches and "+500 ms bei p95" in benches
-                            assert "Treffer · Median" in benches and " · Qualität " in benches
+                            assert "Treffer · Median" in benches and " · Qualität " not in benches
+                            ratings.extend([[True,"",100] for _ in range(len(router.model_manager.TRIALS)-len(ratings))])
+                            engine.manager.created["analysis"]=int(time.time())
+                            await page.click("#refreshLoad")
+                            await page.wait_for_selector('#benches:has-text(" · Qualität 99.69")')
                             ratings[-1]=[False,"tool",110]
                             await page.click("#refreshLoad")
                             await page.wait_for_selector('#benches:has-text("Von der automatischen Wertung ausgeschlossen")')
                             ratings.clear()
+                            engine.manager.created.pop("analysis")
                             await page.select_option("#aiLevel","2")
                             await page.fill("#aiCode",secret("login"))
                             await page.click("#aiSave")
