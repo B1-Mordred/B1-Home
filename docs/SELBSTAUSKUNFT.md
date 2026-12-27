@@ -9,7 +9,8 @@ Frage im lokalen Textchat oder im geprüften Sprachchat „Wie funktioniert dein
 | „Wer bist du?“ oder „Welche Version hast du?“ | Die im Projekt ausgewiesene JARVIS-Version. |
 | „Was kannst du alles?“ | Beispiele und bei geprüfter Stimme die im Projekt verfügbaren Werkzeuge. |
 | „Welche Rechte habe ich?“ | Im Textchat die Projektgrenzen, bei Sprache die eigene wirksame Stufe und Freigaben. |
-| „Welche Modelle fehlen auf B1?“ | Letzte lokale Dateiprüfung und Modellwarnungen. Es wird kein Download gestartet. |\n| „Welches Modell nutzt du?“ | Gespeicherte Wahl und voraussichtliche Route für Text und Sprache bei aktueller Last. Die Sprachroute hängt zusätzlich vom Stimmprofil ab. Ist der Router unerreichbar, nennt JARVIS diese Einschränkung. |
+| „Welche Modelle fehlen auf B1?“ | Letzte lokale Dateiprüfung und [Modellwarnungen](MODELLVERSORGUNG.md). Es wird kein Download gestartet. |
+| „Welches Modell nutzt du?“ | Gespeicherte Wahl und voraussichtliche Route für Text und Sprache bei aktueller Last. Die Sprachroute hängt zusätzlich vom Stimmprofil ab. Ist der Router unerreichbar, nennt JARVIS diese Einschränkung. |
 | „Wie funktioniert deine Spracherkennung?“ | Regeln des lokalen Vergleichs, im Textchat die verfügbaren Erkenner und bei Sprache die persönliche Stufe sowie der Erkenner der aktuellen Frage, sofern gemeldet. |
 | „Ist der Lernmodus aktiv?“ | Zustand des Projekts und Teilnahme der aktuellen Anmeldung. |
 | „Wie ist deine Persönlichkeit eingestellt?“ | Ton, Antwortlänge, Humor und feste Stilmerkmale des aktiven Profils. Der persönliche Freitext wird nicht vorgelesen. |
