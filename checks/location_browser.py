@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import AsyncMock
 
-from playwright.async_api import async_playwright
+from playwright.async_api import async_playwright, expect
 
 sys.path[:0]=[str(Path(__file__).resolve().parents[1]/f) for f in (".","tests","checks")]
 import initiative_browser as baseline
@@ -39,7 +39,9 @@ class Browser(baseline.Browser):
                 await page.fill('#siteForm [name=city]',"Beispielstadt")
                 await page.fill('#siteForm [name=address]',"Testweg 3")
                 await page.click("#siteGPS")
-                await page.wait_for_function("document.querySelector('#siteForm [name=lat]').valueAsNumber===48.2")
+                # The page's content security policy forbids evaluating strings.
+                await expect(page.locator("#siteForm [name=lat]")).to_have_js_property("valueAsNumber", 48.2)
+                await expect(page.locator("#siteForm [name=lon]")).to_have_js_property("valueAsNumber", 11.2)
                 self.assertEqual(await page.input_value("#siteForm [name=mode]"),"auto")
                 for name in ("weather","air","news"):
                     self.assertTrue(await page.is_checked(f'#siteForm [value={name}]'))
