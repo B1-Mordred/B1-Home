@@ -363,7 +363,7 @@
           block($("aiRoutes"),tasks[k]+" · "+(blocked?"Nur Regeln":name(v.name)),
             reason+(v.suggestion?" · Empfehlung "+suggestion:""));
         }
-        $("aiLimit").textContent="Wirksam bis Stufe "+p.effective+" · "+manager.reviews+" lokale Zweitprüfungen seit Routerstart";
+        $("aiLimit").textContent="Modellwahl wirksam bis Stufe "+p.effective+" · Planung bis Stufe "+p.planLimit+" · "+manager.reviews+" lokale Zweitprüfungen seit Routerstart";
         options("aiLevel",["0 · Feste Route","1 · Empfehlungen ansehen","2 · Qwen4 oder manuelle Wahl",
           "3 · Nach Qualität und Last wählen","4 · Unsichere Antworten erneut prüfen"]
           .map((label,i)=>[i,label]).slice(0,s.policy.maximum+1));

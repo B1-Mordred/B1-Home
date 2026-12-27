@@ -178,6 +178,7 @@ async def main():
                             await page.wait_for_selector('#aiRoutes:has-text("Zielauswahl")')
                             await page.click("#aiPanel summary")
                             assert await page.input_value("#aiLevel")=="3"
+                            assert "Modellwahl wirksam bis Stufe 2 · Planung bis Stufe 2" in await page.inner_text("#aiLimit")
                             assert await page.is_disabled("#aiRetest")
                             await page.select_option("#aiLevel","2")
                             await page.fill("#aiCode",secret("login"))

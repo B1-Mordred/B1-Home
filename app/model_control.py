@@ -23,7 +23,14 @@ RECHECK = "Das lässt sich lokal gerade nicht zuverlässig bestätigen. Bitte pr
 def settings(desk,p,cap=4):
     row=desk.db.execute("SELECT level,dialog,voice,config,version FROM model_preferences WHERE project=?",(p,)).fetchone()
     data=dict(zip(DEFAULT,row)) if row else DEFAULT.copy()
-    data["effective"]=min(data["level"],desk.policy.limit(p,"plan",cap))
+    # Comparing local, tool-free replies needs the existing dialogue permission.
+    # A second inference at level 4 still requires full planning permission.
+    data["planLimit"]=desk.policy.limit(p,"plan",cap)
+    data["speakerLimit"]=desk.policy.limit(p,"speakers",cap)
+    limit=data["planLimit"]
+    if limit==2:
+        limit=min(3,desk.policy.view(p)["level"],cap)
+    data["effective"]=min(data["level"],limit)
     return data
 
 
@@ -103,8 +110,14 @@ def primary(report,task):
 
 def choose(report,prefs,task,*,allow_quality=True):
     level=prefs["effective"]
+    if task=="voice":
+        level=min(level,prefs.get("speakerLimit",level))
+        allow_quality=(allow_quality and prefs.get("speakerLimit",4)>=3 and prefs.get("planLimit",4)>=3)
+    elif task in ("logic","selection"):
+        level=min(level,prefs.get("planLimit",level))
     reserve=Route("fast",task,"CPU-Reserve",level)
-    if not report.get("enabled") or level<2:
+    if (not report.get("enabled") or level<2
+            or task=="selection" and prefs.get("planLimit",4)<3):
         return reserve
     best=next(m for m in report["models"] if m["name"]=="analysis")
     qwen=allow_quality and primary(report,task)
@@ -119,13 +132,22 @@ def choose(report,prefs,task,*,allow_quality=True):
     if pref not in ("auto","analysis") and prefs["config"]==report["config"]:
         if any(m["name"]==pref and task in m["eligible"] for m in report["models"]):
             return Route(pref,task,"Geprüfte Projektwahl",level)
-    if pref=="auto" and level>=3:
-        # Compare equally qualified, warm candidates to Qwen rather than only to LFM.
+    if pref=="auto" and level>=3 and (not qwen or best["valid"]):
+        def score(row):
+            return row["groups"][task]["score"]
+
+        # Keep the available reference unless the alternative leads by more than one point.
+        reference=best if qwen else None
+        cpu=next((m for m in report["models"] if m["name"]=="fast"),None)
+        if (cpu and cpu["fits"] and cpu["valid"] and reference_quality(cpu,task)
+                and (not reference or score(cpu)>score(reference)+1)):
+            reference=cpu
         eligible=[m for m in report["models"] if task in m["eligible"]]
-        if eligible and (not qwen or best["valid"]):
-            winner=max(eligible,key=lambda m:m["groups"][task]["score"])
-            if not qwen or winner["groups"][task]["score"]>best["groups"][task]["score"]+1:
-                return Route(winner["name"],task,"Qualität und Antwortzeit",level)
+        winner=max(eligible,key=score,default=None)
+        if winner and (not reference or score(winner)>score(reference)+1):
+            return Route(winner["name"],task,"Qualität und Antwortzeit",level)
+        if reference and reference is cpu:
+            return Route("fast",task,"Qualität und Antwortzeit",level)
     if qwen:
         return Route("analysis",task,"Qwen4 bereit",level)
     return reserve

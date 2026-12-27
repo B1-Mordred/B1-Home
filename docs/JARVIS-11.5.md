@@ -26,19 +26,19 @@
 
 ## Stufen und Rechte
 
-Die Projektwahl steht anfangs auf 3. Tatsächlich gilt der kleinste Wert aus der gewünschten Stufe, der globalen Grenze, der Projektstufe und der Freigabe für Planung. Im Sprachdialog gelten zusätzlich die personenbezogenen Grenzen. Ein neues Projekt mit Stufe 2 bleibt auf 2. Die Modellwahl kann keine Quellen freigeben, Geräte schalten, Buchungen bestätigen oder den Notstopp aufheben.
+Die Modellwahl steht anfangs auf 3. Für **Automatisch** im werkzeugfreien Kurzdialog reichen Planungsrechte der Stufe 2, wenn Modellwahl, Projekt, globale Grenze und gegebenenfalls der einzelne Auftrag mindestens Stufe 3 erlauben. Im Kontrollzentrum werden Modellwahl und Planung getrennt angezeigt. Planung unter Stufe 2 sperrt die automatische Umschaltung. Ein neues Projekt mit Stufe 2 bleibt auf 2. Die Zweitbewertung auf Stufe 4 setzt weiterhin Planung auf Stufe 4 voraus. Im Sprachdialog gelten zusätzlich die personenbezogenen Grenzen und für Qwen4 die Freigabe für ausführliche Antworten mit Sprache und Planung ab Stufe 3. Die Modellwahl kann keine Quellen freigeben, Geräte schalten, Buchungen bestätigen oder den Notstopp aufheben.
 
 | Stufe | Automatischer Kurzdialog |
 |---|---|
 | 0 | Feste Basisroute. |
 | 1 | Empfehlungen einsehen, Basisroute beibehalten. |
 | 2 | Bereites Qwen4 oder manuell gewähltes, geprüftes Dialogmodell. |
-| 3 | Auch automatische Wahl eines qualifizierten, geladenen Kandidaten mit messbarem Vorteil. |
+| 3 | Automatische Wahl nach Bewertung für Text und Sprache. LFM3, Qwen4 und qualifizierte geladene Zusatzmodelle können je nach Aufgabe gewinnen. |
 | 4 | Zusätzlich eine werkzeugfreie Zweitbewertung unsicherer Antworten. Ein negatives, fehlerhaftes oder fehlendes Urteil kann keine Ausführung auslösen. |
 
 Die Auswahl gilt für das aktuelle Projekt und wird in der verschlüsselten Projektdatenbank abgelegt. Eine neue Katalogkennung macht eine manuelle Zusatzmodellwahl unwirksam. Für die Änderung ist mindestens Planungsstufe 2 erforderlich, für eine neue systemweite Messreihe Stufe 3. Hintergrundmessungen verwenden ausschließlich feste synthetische Eingaben. Sie hängen von der hostweiten Automatik und dem Notstopp ab. Die Schalter `B1_AUTO_BENCH` und `B1_AUTOMATION_ENABLED` gelten weiter.
 
-**Schutz der Zielauswahl.** Die semantische Zuordnung wird erst nach einer vollständigen, aktuellen Reihe ohne Ausschlussfehler und ohne Fehler in der Zielgruppe aktiv. Sie kann nur einen vorgegebenen Namen liefern. Ohne qualifizierte Route greift die regelbasierte Verarbeitung. Mehrfachschlüssel, zusätzliche Argumente oder nicht angebotene Ziele werden abgewiesen. Entscheidungen über private Daten, Webzugriff und Bestätigung verbleiben in den vorhandenen Prüfungen. Die synthetischen Kategorien sind keine ausführbaren Befehle.
+**Schutz der Zielauswahl.** Unter Planungsstufe 3 zeigt das Kontrollzentrum für die Zielauswahl nur Regeln an. Die semantische Zuordnung wird erst nach einer vollständigen, aktuellen Reihe ohne Ausschlussfehler und ohne Fehler in der Zielgruppe aktiv. Sie kann nur einen vorgegebenen Namen liefern. Ohne qualifizierte Route greift die regelbasierte Verarbeitung. Mehrfachschlüssel, zusätzliche Argumente oder nicht angebotene Ziele werden abgewiesen. Entscheidungen über private Daten, Webzugriff und Bestätigung verbleiben in den vorhandenen Prüfungen. Die synthetischen Kategorien sind keine ausführbaren Befehle.
 
 ## Granite auf B1 vergleichen
 

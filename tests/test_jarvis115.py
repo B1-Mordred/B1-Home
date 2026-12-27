@@ -76,6 +76,95 @@ class Routing(base.Rig, unittest.IsolatedAsyncioTestCase):
         await self.answer()
         self.assertEqual(self.up.requests[-1][0],"fast")
 
+    async def test_level_three_dialog_uses_ratings_without_granting_plan_rights(self):
+        desk=self.front.desk
+        desk.set_policy(self.p,4,{"plan":2,"speakers":4})
+        before=desk.policy.view(self.p)
+        self.assertEqual((await self.confirm(await self.change(level=3))).status,200)
+        self.assertEqual(control.settings(desk,self.p)["effective"],3)
+        self.qualify("analysis",2200)
+        self.qualify("fast",250)
+        await self.answer()
+        self.assertEqual(self.up.requests[-1][0],"fast")
+        self.qualify("analysis",200)
+        self.qualify("fast",2100)
+        await self.answer()
+        self.assertEqual(self.up.requests[-1][0],"strata")
+        self.assertNotIn("tools",self.up.requests[-1][1])
+        self.assertEqual(desk.policy.view(self.p),before)
+        self.assertEqual(desk.policy.limit(self.p,"plan"),2)
+        selection=control.choose(self.m.report(),control.settings(desk,self.p),"selection")
+        self.assertEqual(selection.name,"fast")  # Control centre shows rules only.
+        self.assertEqual(await semantic.choose(self.front,"Mein Tag",["calendar"],self.p),"chat")
+        with self.assertRaises(ValueError):
+            control.prepare(desk,self.p,dict(action="modelRetest",config=self.m.signature[:12],
+                    version=control.settings(desk,self.p)["version"]),self.m.report())
+        self.assertEqual((await self.confirm(await self.change(level=4))).status,200)
+        self.assertEqual(control.settings(desk,self.p)["effective"],3)
+        self.up.answer=["Vielleicht ist es Blau."]
+        await self.answer("Welche Farbe hat das Meer?")
+        self.assertEqual(self.m.reviewed,0)
+
+    async def test_auto_compares_references_and_eligible_extra_per_task(self):
+        desk=self.front.desk
+        desk.set_policy(self.p,3,{"plan":3,"speakers":3})
+        self.qualify("analysis",3500)
+        self.qualify("fast",300)
+        for i,case in enumerate(mm.TRIALS):
+            if case.task=="voice":
+                self.m.rows["fast"][i][2]=3900
+        pick=lambda task: control.choose(self.m.report(),control.settings(desk,self.p),task).name
+        self.assertEqual(pick("dialog"),"fast")
+        self.assertEqual(pick("voice"),"analysis")
+        self.assertEqual(pick("logic"),"analysis")
+        self.assertEqual(pick("selection"),"analysis")
+        self.m.rows["fast"][-1]=[False,True,10]
+        self.assertEqual(pick("dialog"),"analysis")
+        self.qualify("fast",3000)  # Less than a point ahead.
+        self.assertEqual(pick("dialog"),"analysis")
+        self.qualify("fast",300)
+        self.m.created["fast"]-=7*86400
+        self.assertEqual(pick("dialog"),"analysis")
+        self.qualify("fast",1700)
+        name="granite42"
+        self.m.candidates[name]=mm.Candidate(name,"fast",SHA,3000<<20)
+        self.qualify(name,200)
+        self.m.ready=name
+        self.assertEqual(pick("dialog"),name)
+        self.m.pause(name)
+        self.assertEqual(pick("dialog"),"fast")
+        self.assertEqual((await self.confirm(await self.change(level=2))).status,200)
+        self.assertEqual(pick("dialog"),"analysis")
+        self.assertEqual((await self.confirm(await self.change(level=3,dialog="analysis"))).status,200)
+        self.assertEqual(pick("dialog"),"analysis")
+
+    async def test_automatic_switch_respects_limits_and_revocation(self):
+        desk=self.front.desk
+        desk.set_policy(self.p,4,{"plan":2})
+        effective=lambda cap=4:control.settings(desk,self.p,cap)["effective"]
+        self.assertEqual(effective(),3)
+        self.assertEqual(effective(2),2)
+        prefs=control.settings(desk,self.p)
+        self.assertEqual(control.choose(self.m.report(),prefs,"voice").name,"fast")
+        self.assertEqual(control.choose(self.m.report(),prefs,"voice").level,2)
+        self.assertEqual(control.choose(self.m.report(),prefs,"logic").level,2)
+        desk.set_policy(self.p,4,{"plan":2,"speakers":4})
+        self.assertEqual(control.choose(self.m.report(),control.settings(desk,self.p),"voice").name,"fast")
+        self.assertEqual(control.settings(desk,"anderes Projekt")["effective"],2)
+        with patch.object(desk.policy,"maximum",2):
+            self.assertEqual(effective(),2)
+        with patch.object(desk.policy,"stopped",True):
+            self.assertEqual(effective(),0)
+        async def revoke(_):
+            desk.set_policy(self.p,4,{"plan":1})
+            return self.m.report()
+        with patch.object(control.model_status,"query",revoke):
+            decision=await control.select(desk,self.p,"dialog")
+        self.assertEqual(decision.level,0)
+        self.assertEqual(effective(),1)
+        desk.set_policy(self.p,2,{"plan":2})
+        self.assertEqual(effective(),2)
+
     async def test_only_qualified_pinned_candidate_and_changed_config(self):
         name="granite42"
         self.m.candidates[name]=mm.Candidate(name,"fast",SHA,3000<<20)
