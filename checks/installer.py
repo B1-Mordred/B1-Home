@@ -42,6 +42,16 @@ case "$*" in *driver_version*) echo 580.22.1;; *) echo 6144;; esac
         self.assertEqual(r.returncode==0,success,r.stderr.decode())
         return self.trace.read_text()
 
+    def test_dialog_review_only_reads_the_running_local_service(self):
+        calls = self.invoke("dialog-review")
+        self.assertIn("exec -T web python -B -m app.dialog_coach", calls)
+        self.assertFalse((self.root/".local").exists())
+        self.assertNotIn(" build ", calls)
+        self.assertNotIn(" up ", calls)
+        self.invoke("dialog-review", False, args=("unexpected",))
+        self.env["DOCKER_HOST"] = "tcp://example.invalid:9999"
+        self.assertNotIn("exec -T", self.invoke("dialog-review", False))
+
     def test_model_comparison_kit_runs_before_install_without_docker(self):
         kit = "tools/B1-Modellvergleich"
         shutil.copytree(kit, self.root/kit)

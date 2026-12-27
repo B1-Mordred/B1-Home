@@ -853,6 +853,7 @@ class Speakers:
         learning=getattr(self.front.desk,"dialog_learning",None)
         trace=learning.begin(sid,voice=True) if learning and ctx.source=="browser" else None
         verified=False
+        response=""
         acoustic=ui.pop("_acoustic","") if ui is not None else ""
 
         def declined(message, cause=""):
@@ -1078,6 +1079,9 @@ class Speakers:
                     and not profiles.normal(text).startswith("antworte privat ")):
                 verified=True
                 trace.question(text)
+                if trace.coaching:
+                    ctx.dialog_trace = trace
+                    trace.data["recognition"] = dict(uncertain=bool(result.get("uncertain")), recovered=recovered)
             uncertain=commands.parse(text,ctx.previous) if result.get("uncertain") and not ctx.short and not routing.plan(text) else None
             if result.get("uncertain") and (profiles.normal(text).startswith("bestätige ziel") or
                     ctx.previous in {"wled","directory"} or
@@ -1212,7 +1216,7 @@ class Speakers:
             self.quality.add(ctx.project, started, final, ctx.route, follow)
             self.quality.tool(ctx.project,ctx.intent,final)
             if trace and verified and self.serial==serial:
-                trace.voice(ctx,final,follow)
+                trace.voice(ctx,final,follow,response)
             if (self.serial==serial and getattr(ctx,"read_options",()) and final=="answered"):
                 self.front.desk.assistance.feedback(ctx,True)
             if final=="answered" and ctx.intent and ctx.intent.name=="info":

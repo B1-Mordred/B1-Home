@@ -88,20 +88,21 @@ async def events(stream):
 
 
 DIALOG_TRACE = web.RequestKey("dialog_trace", object)
+DIALOG_RESPONSE = web.ResponseKey("dialog_trace", object)
 
 
 def sse_response(request=None):
     stream = web.StreamResponse(headers={"Content-Type": "text/event-stream; charset=utf-8",
                               "Cache-Control": "no-store", "X-Accel-Buffering": "no"})
     if request is not None and (trace:=request.get(DIALOG_TRACE)):
-        stream["dialogTrace"]=trace
+        stream[DIALOG_RESPONSE]=trace
     return stream
 
 
 async def send(stream, data):
     raw = data if isinstance(data, bytes) else json.dumps(data, ensure_ascii=False).encode()
     await stream.write(b"data: " + raw + b"\n\n")
-    if isinstance(stream,web.StreamResponse) and (trace:=stream.get("dialogTrace")):
+    if isinstance(stream,web.StreamResponse) and (trace:=stream.get(DIALOG_RESPONSE)):
         trace.packet(data)
 
 

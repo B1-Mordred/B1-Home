@@ -14,6 +14,7 @@ from aiohttp import web
 from .common import (CHAT, AGENT, app_for, auth, authorized, events, fail, key, send,
                      serve, sse_response)
 
+FALLBACK = web.RequestKey("model_fallback", str)
 FINISHED = web.ResponseKey("finished", bool)
 INTERFACE = {"b1_tools", "b1_tool_max_iterations", "runtime_policy", "reasoning"}
 SAFE_TOOL = re.compile(r"mcp__b1__b1_(?:status|help)\Z")
@@ -210,7 +211,11 @@ class Router:
         if request.method=="POST":
             short_due=request.headers.get("X-B1-Short-Check")=="due"
             return web.json_response({"more":await self.manager.tick(short_due=short_due)})
-        return web.json_response(self.manager.report())
+        report = self.manager.report()
+        if request.headers.get("X-B1-Diagnostics") == "runtime":
+            from .dialog_runtime import revision
+            report["revision"] = revision()
+        return web.json_response(report)
 
     async def retest(self,request):
         if not authorized(request,self.clients["web"]):
@@ -241,7 +246,9 @@ class Router:
         preferred=request.headers.get("X-B1-Choice")
         if preferred is not None:
             # A preference cannot bypass approval, scope, measurements or resources.
-            if not mgr.eligible(preferred,engine,task,load):
+            if reason:=mgr.candidate_block(preferred,engine,task,load):
+                if preferred != engine:
+                    request[FALLBACK]=reason
                 return None
             chosen=preferred
         else:
@@ -253,8 +260,10 @@ class Router:
             result=await mgr.resolve(chosen)
             if model_context.fits(payload,min(result[3],model_context.SMALL if light else self.context)):
                 return chosen,result
+            request[FALLBACK]="context"
         except model_manager.ERRORS:
-            mgr.pause(chosen)
+            request[FALLBACK]="resolution"
+            mgr.pause(chosen, reason="resolution")
         except asyncio.CancelledError:
             mgr.pool_busy=False
             raise
@@ -381,11 +390,11 @@ class Router:
                     if observed:
                         self.manager.ready=selected
                     else:
-                        self.manager.pause(selected)
+                        self.manager.pause(selected, reason="inference_failure")
                 return reply
             except model_manager.ERRORS:
                 if selected:
-                    self.manager.pause(selected)
+                    self.manager.pause(selected, reason="inference_failure")
                 raise
         finally:
             if (self.manager.enabled and role!="hermes" and not asyncio.current_task().cancelling()
@@ -404,6 +413,16 @@ class Router:
     async def forward(self,request,payload,alias,url,token,model,selected):
         data = translate(payload, model, self.adapter and self.profile == "b1-hub")
         gate = ToolGate(payload)
+        diagnostic = {}
+        # Internal only. Never copy upstream headers or let a requested preference claim execution.
+        if (not self.remote and not self.adapter and request.headers.get("X-B1-Diagnostics") == "turn"
+                and any(authorized(request, v) for k,v in self.clients.items() if k in ("web","planner"))):
+            engine = selected or ("fast" if alias==self.alias else "analysis")
+            diagnostic["X-B1-Served"] = engine
+            if re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._+-]{0,127}",model):
+                diagnostic["X-B1-Model"] = model
+            if reason:=request.get(FALLBACK):
+                diagnostic["X-B1-Fallback"] = reason
         async with self.manager.client(selected).post(url + "/chat/completions", headers=auth(token) if token else {}, json=data,
                                   ssl=self.ssl, allow_redirects=False, timeout=self.timeout) as src:
             if src.status != 200:
@@ -416,12 +435,13 @@ class Router:
                 except (ValueError,TypeError,AttributeError):
                     return fail(502, "Werkzeugaufruf nicht zulässig.")
                 body["model"] = alias
-                out=web.json_response(body)
+                out=web.json_response(body,headers=diagnostic)
                 out[FINISHED]=gate.completed()
                 return out
             if src.content_type != "text/event-stream":
                 return fail(502, "SSE fehlt.")
             out = sse_response()
+            out.headers.update(diagnostic)
             await out.prepare(request)
             try:
                 async for raw in events(src.content):

@@ -9,6 +9,8 @@ COPY bootstrap ./bootstrap
 COPY config ./config
 COPY compose.yaml stack.yaml remote.yaml audio.yaml ./
 COPY deploy ./deploy
+ARG B1_BUILD_REVISION=unknown
+ENV B1_BUILD_REVISION=${B1_BUILD_REVISION}
 USER 65532:65532
 ENTRYPOINT ["python","-m"]
 CMD ["app.web"]

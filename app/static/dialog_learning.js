@@ -23,6 +23,12 @@
   const label=k=>labels[k]||k, time=t=>new Date(t*1000).toLocaleString("de-DE");
   const timing=t=>t?.n ? "Median "+t.median+" ms · p95 "+t.p95+" ms · "+t.n+" Antworten" : "noch keine Messung";
   const path=r=>[label(r.source),label(r.route),r.tool].filter(Boolean).join(" · ");
+  function options(){
+    $("learnCoaching").disabled=!$("learnReview").checked;
+    if($("learnCoaching").disabled)$("learnCoaching").checked=false;
+  }
+  $("learnReview").onchange=options;
+  options();
   function clear(){
     selected=null;
     $("learnCode").value=$("learnExample").value=$("learnError").textContent="";
@@ -44,7 +50,7 @@
     scope={project,run,joined};
     panel.hidden=false;
     const end=s.duration ? "bis "+time(s.started+s.duration) : "bis zum Abschalten";
-    const what=(s.autoText?"mit Textbeispielen":"nur Messwerte")+(s.review?" · Auswertung an":"");
+    const what=s.coaching?"Dialoge für lokalen Codex":(s.autoText?"mit Textbeispielen":"nur Messwerte")+(s.review?" · Auswertung an":"");
     const state=!s.allowed?"Gesperrt":!s.active?"Aus":(joined?"Hier aktiv":"Hier pausiert")+" · "+end+" · "+what;
     $("learnState").textContent=project+" · "+state+(s.active&&!joined?" · Hier mit Code freigeben.":"")+
       (s.active&&joined&&!s.voice?" · Sprachgedächtnis aus":"");
@@ -62,10 +68,58 @@
     $("learnExamples").replaceChildren();
     $("learnMark").hidden=true;
   }
+  function evidence(s,box){
+    if(!s.coaching)return;
+    const trends={lower:"Seltener",higher:"Häufiger",same:"Unverändert",pending:"Noch zu wenige Vergleichsfälle"};
+    const names={missing:"Ausfall",speech:"Erkennung",negative:"Negative Bewertung",unclear:"Unklare Antwort",
+      correction:"Mögliche Korrektur",busy:"Belegt",slow:"Langsam",...s.issues};
+    box.append(element("h3","Lokale Dialogdiagnose"),
+      element("p",s.currentCount+" Vorgänge · "+s.pairs.length+" Dialogpaare · "+s.cases+" Problemgruppen"),
+      element("small",s.active?"Der lokale Prüflauf kann diese Fälle jetzt lesen.":"Abruf beendet. Die Paare bleiben bis zur Löschung lokal sichtbar."));
+    if(s.comparison?.length){
+      const history=element("details");
+      history.append(element("summary","Vergleich mit dem vorigen Lernlauf"),
+        element("small","Auffälligkeiten je vergleichbarer Anfrage. Die Häufigkeit allein belegt keine Ursache."));
+      for(const row of s.comparison){
+        history.append(element("p",[names[row.kind],path(row),row.task,trends[row.trend],
+          row.before.join("/")+" → "+row.after.join("/")].filter(Boolean).join(" · ")));
+      }
+      box.append(history);
+    }
+    const events=new Map(s.events.map(r=>[r.id,r]));
+    const list=element("details");list.id="learnPairs";
+    if(s.pairs.length)list.append(element("summary","Dialoge prüfen und Lernziel ergänzen"));
+    for(const pair of s.pairs){
+      const r=events.get(pair.event);
+      if(!r)continue;
+      const d=element("details");
+      d.append(element("summary","#"+r.id+" · "+label(r.source)+" · "+(names[r.issue]||pair.question.slice(0,74))),
+        element("strong",r.source==="voice"?"Erkannter Wortlaut":"Frage"),element("p",pair.question),
+        element("strong","Antwort"),element("p",pair.answer||"Keine Textausgabe"));
+      if(r.hints?.length)d.append(element("small","Prüfhinweis · "+r.hints.map(k=>names[k]).join(" · ")));
+      if(pair.expected)d.append(element("p","Lernziel · "+pair.expected));
+      if(s.active){
+        const issue=element("select"),expected=element("textarea");
+        issue.setAttribute("aria-label","Problem bei Dialog "+r.id);
+        for(const [key,name] of Object.entries(s.issues))issue.add(new Option(name,key));
+        issue.value=r.issue||r.hints?.[0]||"other";
+        expected.placeholder="Wie hätte JARVIS antworten oder handeln sollen?";
+        expected.setAttribute("aria-label","Lernziel für Dialog "+r.id);
+        expected.maxLength=600;expected.rows=2;expected.value=pair.expected;
+        d.append(issue,expected,actionButton("Lernziel speichern",()=>request("diagnose",{
+          event:r.id,issue:issue.value,expected:expected.value.trim()})));
+      }
+      d.append(actionButton("Dialogpaar entfernen",()=>request("forgetPair",{event:r.id})));
+      list.append(d);
+    }
+    if(s.pairs.length)box.append(list);
+  }
   function report(s){
     clearReport();
     if(!s.joined)return;
     const summary=s.summary, box=$("learnReport"), samples=$("learnExamples");
+    evidence(s,box);
+    box.append(element("h3","Alle gespeicherten Läufe im Projekt"));
     box.append(element("strong",s.count+" Vorgänge · "+summary.corrected+" mögliche Korrekturen · "+
       summary.positive+" hilfreich · "+summary.negative+" verbessern"),
       element("p",Object.entries(summary.outcomes).map(([k,v])=>v+" × "+label(k)).join(" · ")),
@@ -73,7 +127,7 @@
       element("p","Antwort abgeschlossen · "+timing(summary.duration)),
       element("small","Eine Antwort belegt weder Zufriedenheit noch den Erfolg einer Aktion. Zeiten enden am Server."));
     for(const [route,t] of Object.entries(summary.routes))box.append(element("small",label(route)+" · "+timing(t)));
-    if(summary.findings.length)box.append(element("h3","Zuerst prüfen"));
+    if(summary.findings.length)box.append(element("h3","Zuerst prüfen · "+summary.findings.length+" von "+summary.totalFindings));
     for(const r of summary.findings){
       const row=element("div");
       row.append(element("strong",r.n+" × "+path(r)),element("p",hints[r.kind]));
@@ -134,7 +188,7 @@
     }
   }
   panel.ontoggle=()=>{if(panel.open)request("status");else {version++;clear();}};
-  $("learnStart").onclick=()=>request("start",{duration:Number($("learnDuration").value),autoText:$("learnText").checked,review:$("learnReview").checked});
+  $("learnStart").onclick=()=>request("start",{duration:Number($("learnDuration").value),autoText:$("learnText").checked,review:$("learnReview").checked,coaching:$("learnReview").checked&&$("learnCoaching").checked});
   $("learnJoin").onclick=()=>request("join");
   $("learnStop").onclick=$("learningStop").onclick=()=>request("stop");
   $("learningAck").onclick=()=>request("ack");

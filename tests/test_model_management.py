@@ -292,6 +292,26 @@ class Routing(unittest.IsolatedAsyncioTestCase):
         self.mgr.rows["test"][-1]=[False,"marker",10]
         self.assertFalse(self.mgr.eligible("test","fast","dialog",GOOD))
 
+    async def test_diagnostics_record_real_candidate_and_reason_for_reserve(self):
+        self.results()
+        headers = dict(self.headers, **{"X-B1-Diagnostics":"turn","X-B1-Choice":"test"})
+        response = await self.post(headers=headers)
+        self.assertEqual(response.headers.get("X-B1-Served"), "test")
+        await response.read()
+        for _ in range(3):
+            self.mgr.record("test", 4.1, True, True)
+        row = next(m for m in self.mgr.report()["models"] if m["name"] == "test")
+        self.assertEqual((row["resourceBlock"],row["pauseReason"]), ("cooldown","repeated_latency"))
+        self.assertTrue(0 < row["pauseSeconds"] <= 300)
+        self.assertFalse(row["warm"])
+        response = await self.post(headers=headers)
+        self.assertEqual(response.headers.get("X-B1-Served"), "fast")
+        self.assertEqual(response.headers.get("X-B1-Fallback"), "cooldown")
+        await response.read()
+        response = await self.post()
+        self.assertNotIn("X-B1-Served", response.headers)
+        await response.read()
+
     async def test_complete_comparison_and_minimal_storage(self):
         count=len(mm.TRIALS)
         for _ in range(3*count):

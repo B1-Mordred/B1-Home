@@ -12,7 +12,7 @@ Der [freiwillige Sprachtest aus JARVIS 13.5](docs/JARVIS-13.5.md) ergänzt die l
 
 **[WLED · Lokale Lichtsteuerung](docs/WLED.md)** findet Controller standardmäßig per mDNS ohne manuelle IP-Einträge. Bei eindeutiger Projektwahl werden sie automatisch auf Stufe 2 eingebunden. Für die Benennung als Administrator „Suche WLED-Leuchten“ sagen. Unter **Arbeit → Geräte** lassen sich RGB, Warmweiß, Abschnitte, Lauflicht und Lichtbilder steuern. Ab Stufe 2 schalten berechtigte Stimmprofile direkt. Der lokale Docker-Start mit `./b1 offline` genügt.
 
-Der **[freiwillige Lernmodus für Dialoge](docs/LERNMODUS.md)** unter **Arbeit → System** hilft bei ausbleibenden, langsamen oder unpassenden Antworten. Laufzeit, Textbeispiele und die Auswertung für die lokale Entwicklung lassen sich getrennt wählen. Der Modus startet ausgeschaltet.
+Der **[freiwillige Lernmodus für Dialoge](docs/LERNMODUS.md)** unter **Arbeit → System** erfasst Antwortprobleme, Korrekturen und Laufzeiten. Im Einzelbetrieb erhält der lokale Codex über `./b1 dialog-review` zusätzlich Dialogbeispiele, Lernziele, Modellentscheidungen und den Vergleich mit dem vorigen Lernlauf. Der Modus startet ausgeschaltet.
 
 **[JARVIS 11.5 · Modellqualität und KI-Kontrollzentrum](docs/JARVIS-11.5.md)** bevorzugt Qwen4 für den lokalen Automatikdialog. Unter **Arbeit → System** kannst du Modelle vergleichen, die Autonomiestufe begrenzen und geprüfte Kandidaten wählen. LFM3 bleibt CPU-Reserve. Cohere Nano und 2B lassen sich optional offline ergänzen. Die [Daueraufträge aus 11.0](docs/JARVIS-11.0.md) behalten ihre eigenen Freigaben.
 

@@ -6,26 +6,29 @@ import time
 from time import monotonic
 
 from . import authority, memory, public_lookup, storage
-from .dialog_insights import stats
+from . import dialog_coach as coach, dialog_runtime
+from .dialog_insights import ROUTES, stats
 
 DAY = 86400
 DURATIONS = (1800, 7200, 28800, DAY, 7*DAY, 0)
-TABLES = ("dialog_runs", "dialog_events", "dialog_examples")
+TABLES = ("dialog_runs", "dialog_events", "dialog_examples", "dialog_pairs")
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS dialog_runs(project TEXT PRIMARY KEY, run TEXT, epoch INTEGER,
     started INTEGER, duration INTEGER, active INTEGER, reminded INTEGER, auto_text INTEGER,
-    review INTEGER, first_event INTEGER);
+    review INTEGER, first_event INTEGER, coaching INTEGER NOT NULL DEFAULT 0, prior_event INTEGER);
 CREATE TABLE IF NOT EXISTS dialog_events(id INTEGER PRIMARY KEY AUTOINCREMENT,
     project TEXT, stamp INTEGER, data TEXT);
 CREATE INDEX IF NOT EXISTS dialog_scope ON dialog_events(project,id);
 CREATE TABLE IF NOT EXISTS dialog_examples(id INTEGER PRIMARY KEY AUTOINCREMENT,
     project TEXT, event INTEGER UNIQUE REFERENCES dialog_events(id) ON DELETE CASCADE,
     text TEXT, origin TEXT);
+CREATE TABLE IF NOT EXISTS dialog_pairs(project TEXT, event INTEGER PRIMARY KEY
+    REFERENCES dialog_events(id) ON DELETE CASCADE, question TEXT, answer TEXT, expected TEXT DEFAULT '');
+CREATE INDEX IF NOT EXISTS dialog_pair_scope ON dialog_pairs(project,event);
 """
 TOOLS = {"calendar","tasks","files","web","location","inventory","booking","nodes","world",
          "vacuum","wled","scene","nav","mission","why","timer","card","ptz","light","partner",
          "vent","departure","forecast","laundry","umbrella","research","desk","plan","dialog","info"}
-ROUTES = {"fast","analysis","deep","fallback","web","follow","auto","local","room","desk","hermes"}
 OUTCOMES = {"answered","empty","denied","failed","timeout","cancelled","lost","partial","pause",
             "identity","short","transcript","replay","busy","switch","echo","other","unclear"}
 CORRECTION = re.compile(r"(?i)^(?:nein\b|korrektur\b|verbesserung\b|ich (?:meine|meinte)\b|"
@@ -64,6 +67,13 @@ class DialogLearning:
     def __init__(self,desk):
         self.d,self.db=desk,desk.db
         self.db.executescript(SCHEMA)
+        # Existing runs retain exactly their original permission, including after restore.
+        columns = {row[1] for row in self.db.execute("PRAGMA table_info(dialog_runs)")}
+        with self.db:
+            if "coaching" not in columns:
+                self.db.execute("ALTER TABLE dialog_runs ADD COLUMN coaching INTEGER NOT NULL DEFAULT 0")
+            if "prior_event" not in columns:
+                self.db.execute("ALTER TABLE dialog_runs ADD COLUMN prior_event INTEGER")
         self.deadlines={}
         # A restore never restores a browser's consent. No logging before a new local join.
         self.prune()
@@ -72,7 +82,8 @@ class DialogLearning:
         now=int(time.time())
         with self.db:
             self.db.execute("DELETE FROM dialog_events WHERE stamp<=?",(now-30*DAY,))
-            self.db.execute("DELETE FROM dialog_examples WHERE event NOT IN (SELECT id FROM dialog_events)")
+            for table in ("dialog_examples", "dialog_pairs"):
+                self.db.execute(f"DELETE FROM {table} WHERE event NOT IN (SELECT id FROM dialog_events)")
             self.db.execute("""UPDATE dialog_runs SET active=0
                 WHERE active=1 AND (started>? OR (duration>0 AND started+duration<=?))""",(now,now))
 
@@ -116,7 +127,7 @@ class DialogLearning:
         joined=bool(run and allowed and s.get("dialogConsent")==run)
         result=dict(project=p,run=run,active=active,joined=joined,allowed=allowed,
                     duration=row.get("duration"),started=row.get("started"),autoText=bool(row.get("auto_text")),
-                    review=bool(row.get("review")),voice=bool(s.get("voiceMemory")),reminder=bool(active and not row["duration"]
+                    review=bool(row.get("review")),coaching=bool(row.get("coaching")),voice=bool(s.get("voiceMemory")),reminder=bool(active and not row["duration"]
                     and time.time()-row["reminded"]>=DAY))
         if details:
             result["count"]=0
@@ -126,6 +137,16 @@ class DialogLearning:
                 samples=[dict(r) for r in self.db.execute(
                     "SELECT id,event,text,origin FROM dialog_examples WHERE project=? ORDER BY id DESC",(p,))]
                 result.update(events=events,examples=samples,count=len(events),summary=stats(events))
+                current = [r for r in events if r["id"] > row["first_event"]]
+                result["currentCount"] = len(current)
+                if row["coaching"]:
+                    pairs = coach.examples(self.db, row)
+                    result["cases"] = len(coach.cases(current, pairs))
+                    result["issues"] = coach.ISSUES
+                    result["pairs"] = [dict(event=i, **data) for i, data in pairs.items()]
+                    if row["prior_event"] is not None:
+                        previous = [r for r in events if row["prior_event"] < r["id"] <= row["first_event"]]
+                        result["comparison"] = coach.trends(previous, current)
         return result
 
     def request(self,p,s,a):
@@ -155,14 +176,22 @@ class DialogLearning:
                 duration=a["duration"]
                 auto=a.get("autoText",False)
                 review=a.get("review",False)
+                coaching=a.get("coaching",False)
                 if (st["active"] or type(duration) is not int or duration not in DURATIONS
-                        or type(auto) is not bool or type(review) is not bool):
+                        or type(auto) is not bool or type(review) is not bool
+                        or type(coaching) is not bool or coaching and not review):
                     raise ValueError()
                 now=int(time.time())
                 run=secrets.token_hex(16)
                 last=self.db.execute("SELECT coalesce(max(id),0) FROM dialog_events").fetchone()[0]
-                self.db.execute("INSERT OR REPLACE INTO dialog_runs VALUES(?,?,?,?,?,1,?,?,?,?)",
-                                (p,run,self.d.policy.view(p)["epoch"],now,duration,now,int(auto),int(review),last))
+                epoch = self.d.policy.view(p)["epoch"]
+                previous = self.current(p)
+                prior = (previous["first_event"] if coaching and previous.get("coaching")
+                         and previous.get("epoch") == epoch else None)
+                self.db.execute("""INSERT OR REPLACE INTO dialog_runs
+                    (project,run,epoch,started,duration,active,reminded,auto_text,review,first_event,coaching,prior_event)
+                    VALUES(?,?,?,?,?,1,?,?,?,?,?,?)""",
+                    (p,run,epoch,now,duration,now,int(auto),int(review),last,int(coaching),prior))
                 self.deadlines.pop(p,None)
                 s["dialogConsent"]=run
             elif verb=="join":
@@ -171,6 +200,31 @@ class DialogLearning:
                 raise ValueError()
             elif verb=="ack" and st["reminder"]:
                 self.db.execute("UPDATE dialog_runs SET reminded=? WHERE project=?",(int(time.time()),p))
+            elif verb in ("diagnose", "forgetPair"):
+                i = a["event"]
+                row = self.current(p)
+                if (not row["coaching"] or type(i) is not int or i <= row["first_event"]
+                        or not self.db.execute("SELECT 1 FROM dialog_pairs WHERE project=? AND event=?",
+                                               (p,i)).fetchone()):
+                    raise ValueError()
+                record = self.db.execute("SELECT data FROM dialog_events WHERE project=? AND id=?",
+                                         (p,i)).fetchone()
+                item = json.loads(record[0])
+                if verb == "forgetPair":
+                    self.db.execute("DELETE FROM dialog_pairs WHERE project=? AND event=?", (p,i))
+                    item.pop("issue", None)
+                else:
+                    issue = a["issue"]
+                    wanted = a["expected"]
+                    expected = coach.excerpt(wanted, self.d.front.login_key, coach.MAX_EXPECTED)
+                    if (not row["active"] or issue not in coach.ISSUES or not isinstance(wanted, str)
+                            or len(wanted) > coach.MAX_EXPECTED or wanted and not expected):
+                        raise ValueError()
+                    item["issue"] = issue
+                    self.db.execute("UPDATE dialog_pairs SET expected=? WHERE project=? AND event=?",
+                                    (expected,p,i))
+                self.db.execute("UPDATE dialog_events SET data=? WHERE project=? AND id=?",
+                                (json.dumps(item,separators=(",",":")),p,i))
             elif verb=="remove":
                 if type(a["example"]) is not int or self.db.execute(
                         "DELETE FROM dialog_examples WHERE project=? AND id=?",(p,a["example"])).rowcount!=1:
@@ -235,6 +289,8 @@ class Turn:
         self.p,self.run=state["project"],state["run"]
         self.started=monotonic()
         self.auto=state["autoText"]
+        self.coaching=state["coaching"] and state["review"]
+        self.prompt=self.reply=""
         self.first=None
         self.example=""
         self.job=None
@@ -269,21 +325,29 @@ class Turn:
         if data.get("error"):
             self.data["outcome"]="partial"
         if data.get("text"):
+            if self.coaching and isinstance(data["text"],str) and len(self.reply)<=16000:
+                self.reply+=data["text"][:16001]
             self.data["received"]=True
             if self.first is None:
                 self.first=self.elapsed()
 
     def question(self,prompt):
+        if self.coaching:
+            self.prompt=prompt
         self.data["correction"]=bool(CORRECTION.match(prompt))
         self.data["length"]="short" if len(prompt)<80 else "medium" if len(prompt)<360 else "long"
         previous=self.session.get("dialogPrevious")
-        if (self.data["correction"] and previous and previous[:2]==(self.run,self.data["source"])
-                and self.started-previous[3]<180):
-            self.data["previous"]=previous[2]
+        if (previous and previous[:2]==(self.run,self.data["source"]) and self.started-previous[3]<180):
+            if self.data["correction"]:
+                self.data["previous"]=previous[2]
+            if self.coaching:
+                self.data["preceding"]=previous[2]
 
-    def voice(self,ctx,outcome,follow):
+    def voice(self,ctx,outcome,follow,reply=""):
         try:
             answered=outcome=="answered"
+            if self.coaching and answered:
+                self.reply=reply
             route=ctx.route if ctx.route in ROUTES else "local"
             name=getattr(ctx,"dialog_model","")
             if name and name not in ("analysis","fast"):
@@ -302,7 +366,14 @@ class Turn:
     def target(self,action,name=""):
         self.data.update(action=action,tool=name if name in TOOLS else "desk")
 
+    def attempt(self,response):
+        dialog_runtime.attempt(self.data,response)
+
     def model(self,selected,engine):
+        if self.coaching:
+            self.data["selected"]=selected.name if selected else engine
+            self.data["reason"]=getattr(selected,"reason","explicit")
+            self.data["revision"]=dialog_runtime.revision()
         self.data["model"]=("extra" if selected and selected.name not in ("analysis","fast")
                             else selected.name if selected else engine)
         self.phase["routing"]=self.elapsed()
@@ -342,9 +413,16 @@ class Turn:
             item.update(outcome=outcome if outcome in OUTCOMES else "other",status=status,
                         ms=self.elapsed(),first=self.first,markable=self.markable and outcome=="answered"
                         and item["source"]=="text" and item["route"] in ("fast","analysis") and not item["tool"])
+            pair=coach.capture(self,item)
             with d.db:
                 event=d.db.execute("INSERT INTO dialog_events(project,stamp,data) VALUES(?,?,?)",
                                    (self.p,int(time.time()),json.dumps(item,separators=(",",":")))).lastrowid
+                if pair:
+                    d.db.execute("INSERT INTO dialog_pairs(project,event,question,answer) VALUES(?,?,?,?)",
+                                 (self.p,event,*pair))
+                    d.db.execute("""DELETE FROM dialog_pairs WHERE project=? AND event NOT IN
+                        (SELECT event FROM dialog_pairs WHERE project=? ORDER BY event DESC LIMIT 100)""",
+                        (self.p,self.p))
                 if self.job:
                     jobs=s.setdefault("dialogJobs",{})
                     jobs[self.job]=(self.run,event)

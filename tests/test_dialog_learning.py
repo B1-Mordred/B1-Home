@@ -9,7 +9,7 @@ import test_speakers as base
 QUESTION = "Wie entsteht das Muster am Pruefprisma?"
 ANSWER = "Die Musterstreifen entstehen durch Lichtbrechung."
 EXAMPLE = "Eine kurze Erklärung mit einem Vergleich hilft."
-TABLES = ("dialog_runs", "dialog_events", "dialog_examples")
+TABLES = ("dialog_runs", "dialog_events", "dialog_examples", "dialog_pairs")
 
 
 class DialogLearning(base.Rig, unittest.IsolatedAsyncioTestCase):
@@ -336,3 +336,177 @@ class DialogLearning(base.Rig, unittest.IsolatedAsyncioTestCase):
         from app.dialog_insights import times
         self.assertEqual(times([]),{})
         self.assertEqual(times(range(1,21)),dict(n=20,median=10.5,p95=19))
+
+    async def coach(self):
+        return (await self.api("start", run="", duration=1800, code=self.code,
+                               review=True, coaching=True))["run"]
+
+    def brief(self):
+        from app.dialog_coach import report
+        return report(self.front.desk.db, int(time.time()), 4)
+
+    async def test_coach_single_case_and_actual_router_result(self):
+        from app.dialog_insights import review
+        for extra in (dict(coaching=True), dict(coaching=1, review=True)):
+            await self.api("start", run="", duration=1800, code=self.code, reject=True, **extra)
+        run = await self.coach()
+        await self.chat()
+        state = await self.api()
+        pair, = state["pairs"]
+        self.assertEqual((pair["question"], pair["answer"]), (QUESTION, ANSWER))
+        fields = dict(run=run, event=pair["event"], issue="reasoning", expected="Auch die Brechzahl erklären.")
+        for invalid in (dict(issue="x"), dict(expected=self.code), dict(expected="x"*601), dict(event=True)):
+            await self.api("diagnose", reject=True, **(fields | invalid))
+        await self.api("diagnose", **fields)
+        item, = self.brief()["windows"]
+        case, = item["cases"]
+        self.assertEqual(case["kind"], "reasoning")
+        self.assertEqual(case["untrusted"]["turn"]["expected"], fields["expected"])
+        self.assertEqual(case["decision"]["served"], "fast")
+        self.assertEqual(case["decision"]["backend"], "chat-default")
+        self.assertEqual(item["routes"]["fast"]["duration"]["n"], 1)
+        self.assertIn("p95", item["routes"]["fast"]["first"])
+        self.assertFalse(review(self.front.desk.db, int(time.time()), 4))
+        for marker in (self.sid, run, self.code, self.p):
+            self.assertNotIn(marker, str(item))
+        self.assertNotIn(QUESTION, await (await self.client.get("/api/status")).text())
+        await self.api("forgetPair", run=run, event=pair["event"])
+        self.assertNotIn(QUESTION, str(self.brief()))
+        self.assertFalse((await self.api())["pairs"])
+
+    async def test_coach_context_corrected_turn_and_stop(self):
+        run = await self.coach()
+        await self.chat()
+        await self.chat("Welche Farbe hat Licht?")
+        await self.chat("Nein, ich meinte den Regenbogen.")
+        case = self.brief()["windows"][0]["cases"][0]
+        self.assertEqual(case["kind"], "correction")
+        self.assertEqual(case["untrusted"]["preceding"]["question"], QUESTION)
+        self.assertEqual(case["untrusted"]["turn"]["question"], "Welche Farbe hat Licht?")
+        self.assertIn("Regenbogen", case["untrusted"]["correction"])
+        await self.api("stop", run=run)
+        self.assertFalse(self.brief()["windows"])
+        new = await self.api("start", run=run, code=self.code, duration=1800, review=True, coaching=True)
+        self.assertFalse(new["pairs"])
+        self.assertNotIn(QUESTION, str(self.brief()))
+        await self.api("erase", run=new["run"], code=self.code)
+        self.assertFalse(self.front.desk.db.execute("SELECT 1 FROM dialog_pairs").fetchall())
+
+    async def test_coach_cannot_collect_secrets_or_pasted_content(self):
+        await self.coach()
+        await self.chat(source="paste")
+        await self.chat("Die PIN ist 4862.")
+        await self.chat("Welche Farbe hat Licht?", answer="Kurze Antwort. " + self.code)
+        self.assertFalse((await self.api())["pairs"])
+        self.assertNotIn(self.code, str(self.brief()))
+
+    async def test_coaching_requires_verified_browser_voice_and_voice_memory(self):
+        await self.settings(voice=True)
+        self.register(rights=["context"])
+        await self.arm("browser")
+        self.bypass_signal()
+        self.h.selection.delay = .001
+        await self.coach()
+        self.text = QUESTION
+        self.up.message = {"content": ANSWER}
+        self.assertEqual((await (await self.speak()).json())["answer"], ANSWER)
+        state = await self.api()
+        pair, = state["pairs"]
+        self.assertEqual(pair["question"], QUESTION)
+        self.assertEqual(pair["answer"], ANSWER)
+        self.assertEqual(state["events"][0]["served"], "fast")
+        self.assertIn("recognition", state["events"][0])
+        await self.settings(private=True)
+        self.assertFalse(self.brief()["windows"])
+
+    async def test_coach_retention_and_epoch(self):
+        run = await self.coach()
+        dl = self.front.desk.dialog_learning
+        for i in range(101):
+            turn = dl.begin(self.sid)
+            turn.question("Was ist ein Prisma?")
+            turn.packet({"text": ANSWER})
+            turn.finish("answered")
+        state = await self.api()
+        self.assertEqual(len(state["pairs"]), 100)
+        self.assertEqual(state["count"], 101)
+        await self.api("diagnose", run=run, event=state["events"][-1]["id"],
+                       issue="facts", expected="Prisma", reject=True)
+        self.cap(1)
+        self.assertFalse(self.brief()["windows"])
+        await self.api("erase", run=run, code=self.code)
+        self.assertFalse(dl.db.execute("SELECT 1 FROM dialog_pairs").fetchall())
+
+    async def test_snapshot_is_local_read_only_and_does_not_infer(self):
+        from app import common, dialog_runtime
+        from test_integration import secret
+        with patch.object(common, "key", secret), patch.dict("os.environ", {"B1_BUILD_REVISION": "a"*40}):
+            info = await dialog_runtime.snapshot()
+        self.assertTrue(info["available"])
+        self.assertEqual(info["revision"], "a"*40)
+        self.assertEqual({m["name"] for m in info["models"]}, {"fast", "analysis"})
+        self.assertFalse(self.up.requests)
+
+    async def test_real_route_snapshot_and_text_stay_in_opted_in_window(self):
+        from app import model_control
+        await self.coach()
+        with patch.object(self.model.manager, "sample", return_value={"free":16000, "cpu":5, "gpu":{"mode":"idle"}}):
+            await self.chat()
+        data = self.brief()["windows"][0]
+        self.assertEqual(data["spotChecks"][0]["untrusted"]["question"], QUESTION)
+        self.assertIn("gpu_idle", data["routes"]["fast"]["analysisBlocks"])
+        self.assertEqual(data["routes"]["fast"]["served"], {"fast":1})
+        with patch.object(model_control, "select", return_value=model_control.Route("coldmodel","dialog","Test",2)):
+            await self.chat("Welche Farbe hat die Blume?")
+        row = (await self.api())["events"][0]
+        self.assertEqual((row["selected"],row["served"]), ("coldmodel","fast"))
+
+    async def test_detailed_window_comparison_and_permission_reset(self):
+        run = await self.coach()
+        dl = self.front.desk.dialog_learning
+        def add(fail):
+            for _ in range(6):
+                t = dl.begin(self.sid)
+                t.question(QUESTION)
+                t.packet(dict(route="fast",text="" if fail else ANSWER))
+                t.finish("failed" if fail else "answered")
+        add(True)
+        await self.api("stop", run=run)
+        status = await self.api("start", run=run, duration=1800, code=self.code, review=True, coaching=True)
+        add(False)
+        state = await self.api()
+        self.assertEqual(state["comparison"][0]["trend"], "lower")
+        self.assertEqual(state["comparison"], self.brief()["windows"][0]["comparison"])
+        self.assertEqual(state["currentCount"], 6)
+        self.assertEqual(len(state["pairs"]), 6)
+        await self.api("stop", run=status["run"])
+        await self.api("start", run=status["run"], duration=1800, code=self.code, review=True)
+        self.assertFalse(self.brief()["windows"])
+
+    async def test_analysis_is_confirmed_after_the_planner_replaces_headers(self):
+        from app import model_control
+        await self.coach()
+        with patch.object(model_control, "select", return_value=model_control.Route("analysis","dialog","Test",2)):
+            await self.chat()
+        row = (await self.api())["events"][0]
+        self.assertEqual(self.up.requests[-1][0], "strata")
+        self.assertEqual((row["selected"],row["served"],row["backend"]), ("analysis","analysis","native-qwen"))
+
+    async def test_voice_fallback_preserves_reason_and_actual_model(self):
+        from app import model_control
+        await self.settings(voice=True)
+        self.register(rights=["context","deep"])
+        await self.arm("browser")
+        self.bypass_signal()
+        self.h.selection.delay = .001
+        await self.coach()
+        self.text = "Analysiere diese Architektur"
+        self.up.ready = False
+        self.up.message = {"content": ANSWER}
+        choice = model_control.Route("analysis","logic","Test",2)
+        with patch.object(model_control, "select", return_value=choice):
+            self.assertEqual((await (await self.speak()).json())["answer"], ANSWER)
+        row = (await self.api())["events"][0]
+        self.assertEqual(row["route"],"fallback")
+        self.assertEqual(row["fallback"],"unavailable")
+        self.assertEqual((row["selected"],row["served"]), ("analysis","fast"))

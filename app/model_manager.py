@@ -138,6 +138,7 @@ class Manager:
         self.active = 0
         self.pool_busy = False
         self.blocked = {}
+        self.pause_reasons = {}
         self.bench_after = 0
         self.wake_after = 0
         self.prev = resources.sensors()[1]
@@ -264,29 +265,39 @@ class Manager:
         return sample
 
     def permits(self, name, load, trial=False, *, confirmed=False):
-        if self.blocked.get(name,0)>time.monotonic() or load.get("battery"):
-            return False
+        return not self.resource_block(name, load, trial, confirmed=confirmed)
+
+    def resource_block(self, name, load, trial=False, *, confirmed=False):
+        if self.blocked.get(name,0)>time.monotonic():
+            return "cooldown"
+        if load.get("battery"):
+            return "battery"
         free=load.get("free")
         gpu=load.get("gpu",{})
-        if free is None or free < 4096 or (load.get("cpu") or 0) > (75 if trial else 90):
-            return False
+        if free is None or free < 4096:
+            return "ram"
+        if (load.get("cpu") or 0) > (75 if trial else 90):
+            return "cpu"
         if name=="fast":
-            return True
-        if gpu.get("busy",0)>94 or gpu.get("mode") in ("loading","draining","waiting"):
-            return False
+            return ""
+        if gpu.get("busy",0)>94:
+            return "gpu_busy"
+        mode=gpu.get("mode")
+        if mode in ("loading","draining","waiting"):
+            return "gpu_"+mode
         if name=="analysis":
-            return (gpu.get("mode")=="ready" or (confirmed and not gpu.get("mode"))) and (
-                not gpu.get("total") or gpu["total"]-gpu.get("used",0)>=256)
+            if mode != "ready" and not (confirmed and not mode):
+                return "gpu_idle" if mode=="idle" else "gpu_unavailable"
+            return "vram" if gpu.get("total") and gpu["total"]-gpu.get("used",0)<256 else ""
         item=self.candidates[name]
-        if name in self.links and gpu.get("total"):
-            if gpu["total"]-gpu.get("used",0)<self.vram_reserve:
-                return False
+        if name in self.links and gpu.get("total") and gpu["total"]-gpu.get("used",0)<self.vram_reserve:
+            return "vram"
         # File-backed pages are reclaimable. Leave 4 GiB for B1 and 2 GiB for KV/runtime.
-        if self.pool_busy or free < item.mib+6144:
-            return False
-        if item.mib>8192 and gpu.get("mode")=="ready":
-            return False
-        return True
+        if self.pool_busy:
+            return "pool_busy"
+        if free < item.mib+6144:
+            return "ram"
+        return "gpu_reserved" if item.mib>8192 and mode=="ready" else ""
 
     def can_wake(self,load, *, trial=False):
         """Shared admission check. Strata rechecks free VRAM and takes the vision lock."""
@@ -344,16 +355,26 @@ class Manager:
                  grade(fast,"logic") >= grade(deep,"logic")))
 
     def eligible(self, name, engine, task, load, *, require_warm=True):
-        if (not self.enabled or name not in self.candidates or task not in model_trials.TASKS
-                or self.candidates[name].scope not in (engine,"both")
-                or not self.qualified(name,task) or not self.permits(name,load)):
-            return False
+        return not self.candidate_block(name, engine, task, load, require_warm=require_warm)
+
+    def candidate_block(self, name, engine, task, load, *, require_warm=True):
+        if not self.enabled or name not in self.candidates or task not in model_trials.TASKS:
+            return "unavailable"
+        if self.candidates[name].scope not in (engine,"both"):
+            return "scope"
+        if not self.qualified(name,task):
+            return "quality" if self.complete(name) else "unverified"
+        if reason:=self.resource_block(name,load):
+            return reason
         rows = self.rows[name]
         if sum(r[0] for r in rows) < math.ceil(.9*len(TRIALS)):
-            return False
-        local = [r for c,r in zip(TRIALS,rows) if c.task==task]
-        return task not in ("dialog","voice","selection") or (
-            max(r[2] for r in local)<=4000 and (not require_warm or self.ready==name))
+            return "quality"
+        if task in ("dialog","voice","selection"):
+            if max(r[2] for c,r in zip(TRIALS,rows) if c.task==task)>4000:
+                return "latency"
+            if require_warm and self.ready!=name:
+                return "cold"
+        return ""
 
     def winner(self, engine, task, load, *, require_warm=True):
         if (not self.enabled or not self.candidates or not self.complete(engine)
@@ -378,7 +399,7 @@ class Manager:
             return
         tail=[ms for ms,passed,short in history if short and passed][-3:]
         if not ok or (interactive and len(tail)==3 and min(tail)>4000):
-            self.pause(name)
+            self.pause(name, reason="inference_failure" if not ok else "repeated_latency")
 
     def restart(self):
         if not self.auto or self.active or self.job or self.pool_busy or self.router.slot.locked():
@@ -390,7 +411,8 @@ class Manager:
         self.ready=None
         self.save()
 
-    def pause(self,name,seconds=300):
+    def pause(self,name,seconds=300,*,reason="cooldown"):
+        self.pause_reasons[name]=reason
         self.blocked[name]=time.monotonic()+seconds
         if name in self.candidates:
             self.ready=None
@@ -497,7 +519,7 @@ class Manager:
             if passed and not reason and ms<=4000:
                 self.ready=name
             else:
-                self.pause(name)
+                self.pause(name, reason="warmup_latency" if passed and not reason else "warmup_quality")
                 if global_error(reason):
                     self.review_due.add(name)
                     self.created.pop(name)
@@ -545,7 +567,7 @@ class Manager:
         try:
             return bool(await self.run_trial(name,self.probe_one))
         except ERRORS:
-            self.pause(name)
+            self.pause(name, reason="trial_failure")
             return True
 
     def report(self):
@@ -561,8 +583,13 @@ class Manager:
             for task in model_trials.TASKS:
                 groups[task]=group_result(rows,task,self.complete(name))
                 groups[task]["excluded"]=self.excluded(name,task)
+            remaining = max(0, math.ceil(self.blocked.get(name,0) - time.monotonic()))
             result.append(dict(name=name,scope=scope,origin=origin,context=cap,done=len(rows),passed=sum(r[0] for r in rows),
-                valid=self.complete(name),groups=groups,
+                warm=self.ready==name if name in self.candidates else None,
+                pauseReason=self.pause_reasons.get(name,"cooldown") if remaining else None, pauseSeconds=remaining,
+                valid=self.complete(name),groups=groups,resourceBlock=self.resource_block(name, load),
+                candidateBlocks={t:self.candidate_block(name,"fast",t,load) for t in model_trials.TASKS}
+                    if name in self.candidates else {},
                 runtime=dict(count=len(history),failed=sum(not ok for _,ok,_ in history),
                              p95=percentile([r[0] for r in history],.95) if history else None),
                 eligible=[t for t in model_trials.TASKS if self.eligible(name,"fast",t,load)],
@@ -571,7 +598,7 @@ class Manager:
                 fitsConfirmed=name=="analysis" and self.permits(name,load,confirmed=True),
                 median=int(statistics.median(r[2] for r in rows)) if rows else None,
                 p95=percentile([r[2] for r in rows],.95) if rows else None,
-                paused=self.blocked.get(name,0)>time.monotonic(),
+                paused=bool(remaining),
                 fits=self.permits(name,load)))
         choices={e:{t:self.winner(e,t,load) for t in model_trials.TASKS} for e in REFERENCE}
         return dict(enabled=self.enabled,automatic=self.auto,invalid=self.invalid,stored=self.saved,

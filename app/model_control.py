@@ -158,7 +158,7 @@ def choose(report,prefs,task,*,allow_quality=True,confirmed=False):
     return reserve
 
 
-async def select(desk,p,task,*,cap=4,allow_quality=True,confirmed=False):
+async def select(desk,p,task,*,cap=4,allow_quality=True,confirmed=False,trace=None):
     prefs=settings(desk,p,cap)
     fallback=Route(task=task)
     if prefs["effective"]<2 or desk.front.remote:
@@ -167,9 +167,15 @@ async def select(desk,p,task,*,cap=4,allow_quality=True,confirmed=False):
         report=await model_status.query(desk.front)
         if settings(desk,p,cap)!=prefs:
             return fallback
-        return choose(report,prefs,task,allow_quality=allow_quality,confirmed=confirmed)
+        choice=choose(report,prefs,task,allow_quality=allow_quality,confirmed=confirmed)
     except ERRORS:
+        if trace is not None:
+            trace.data["analysisBlocks"]=["status_unavailable"]
         return fallback
+    if trace is not None:
+        from .dialog_runtime import analysis_blocks
+        trace.data["analysisBlocks"]=analysis_blocks(report,task,allow_quality,reference_quality)
+    return choice
 
 
 def single_json(text):

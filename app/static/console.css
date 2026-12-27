@@ -18,7 +18,10 @@ body:has(#main[hidden]){overflow:auto}
 #dialogLearning{overflow-wrap:anywhere}
 #dialogLearning p,#dialogLearning details,#learnReport>div{margin:10px 0}
 #learnReport>div,#learnExamples>div{border-top:1px solid var(--edge);padding:10px 0}
-#learnExamples p{white-space:pre-wrap}
+#learnExamples p,#learnPairs p{white-space:pre-wrap}
+#learnPairs details{border-left:2px solid var(--edge);padding-left:12px}
+#learnPairs select,#learnPairs textarea{display:block;margin:10px 0}
+#learnPairs button{margin:4px 8px 4px 0}
 #learnError{color:#ffb199}
 #learnState,#learnReport strong{color:#8eddec}
 #dialogLearning textarea,#dialogLearning select{max-width:100%;width:100%}

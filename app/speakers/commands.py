@@ -202,6 +202,7 @@ async def conversation(front, text, history=(), style="", *, ctx=None, question=
 
     if getattr(front, "remote", False):
         raise ValueError()
+    trace=getattr(ctx,"dialog_trace",None)
     long_answer = await detailed(front, ctx, text)
     deep = long_answer
     selected=None
@@ -212,7 +213,8 @@ async def conversation(front, text, history=(), style="", *, ctx=None, question=
                 and front.governor.view()["gpu"].get("mode") not in {"idle","loading","waiting","draining","stopped"})
         task="logic" if deep or model_control.NUMERIC.search(text) else "voice"
         selected=await model_control.select(front.desk,ctx.project,task,cap=ctx.cap,allow_quality=permit,
-                confirmed=deep and not front.governor.view()["gpu"].get("mode"))
+                confirmed=deep and not front.governor.view()["gpu"].get("mode"),
+                **({"trace":trace} if trace else {}))
         deep=selected.level>=2 and selected.name=="analysis"
     if ctx:
         ctx.check()
@@ -260,6 +262,10 @@ async def conversation(front, text, history=(), style="", *, ctx=None, question=
         ctx.route = "fast"
     data = None
     engine_headers=selected.headers if selected else {"X-B1-Task":"voice"}
+    if trace:
+        engine_headers={**engine_headers,"X-B1-Diagnostics":"turn"}
+        trace.model(selected,"analysis" if deep else "fast")
+        trace.data["context"]=dict(history=len(history))
     if deep:
         if not analysis_allowed(front,ctx):
             raise ValueError()
@@ -271,14 +277,17 @@ async def conversation(front, text, history=(), style="", *, ctx=None, question=
         try:
             async with front.http.post(ROUTER+"/chat/completions", headers={**front.desk.plan.headers,**engine_headers},
                                        json=large, timeout=18, allow_redirects=False) as res:
+                if trace:
+                    trace.attempt(res)
                 if res.status == 200:
                     data = json.loads(await res.read())
                     ctx.route = "deep"
                 # The router uses 502 for rejected tool calls. Never retry those.
                 elif res.status not in (429, 503, 504):
                     raise ValueError()
-        except (aiohttp.ClientConnectionError, TimeoutError):
-            pass
+        except (aiohttp.ClientConnectionError, TimeoutError) as exc:
+            if trace:
+                trace.data["fallback"]="timeout" if isinstance(exc, TimeoutError) else "connection"
         ctx.check()
         ctx.hub.quality.timing(ctx.project, "deep", started, failed=data is None)
         if not analysis_allowed(front,ctx):
@@ -289,6 +298,8 @@ async def conversation(front, text, history=(), style="", *, ctx=None, question=
         started = time.monotonic()
         async with front.http.post(ROUTER + "/chat/completions", headers={**front.router_headers,**engine_headers},
                                    json=payload, timeout=45, allow_redirects=False) as res:
+            if trace:
+                trace.attempt(res)
             if res.status in {429, 503, 504}:
                 raise TimeoutError()
             if res.status != 200:

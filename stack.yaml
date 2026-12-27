@@ -52,7 +52,12 @@ services:
 
   web:
     <<: *runtime
-    build: {context: ., dockerfile: deploy/Dockerfile, target: web}
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile
+      target: web
+      args:
+        B1_BUILD_REVISION: "${B1_BUILD_REVISION:-unknown}"
     environment:
       <<: [*routing, *memory]
       B1_PORT: "${B1_PORT:-8787}"
