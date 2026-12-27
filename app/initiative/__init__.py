@@ -48,6 +48,7 @@ class Initiative(Engine):
         for s in front.sessions.values():
             if s.get("project"):
                 projects.add(s["project"])
+            s.pop("dialogConsent",None)
             knowledge.reset(s)
             s["pending"] = None
         with self.db:
@@ -55,6 +56,9 @@ class Initiative(Engine):
             self.db.execute("UPDATE timers SET enabled=0")
             self.db.execute("UPDATE monitors SET enabled=0")
             self.db.execute("UPDATE initiative SET active=0")
+            if getattr(d,"dialog_learning",None):
+                self.db.execute("UPDATE dialog_runs SET active=0")
+                d.dialog_learning.deadlines.clear()
             self.db.execute("DELETE FROM life_watch")
             self.db.execute("UPDATE plans SET status='Unterbrochen' WHERE status='Wartet'")
             for project in projects:

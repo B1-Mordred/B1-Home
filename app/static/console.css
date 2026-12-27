@@ -9,6 +9,19 @@
 body{min-height:100dvh;background:radial-gradient(ellipse at 50% 37%,#06202e70,transparent 58%),linear-gradient(112deg,#030c16,#010812 80%);overflow:hidden}
 body:has(#main[hidden]){overflow:auto}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+
+#learningBanner{position:fixed;top:calc(var(--top) + 2px);right:var(--inset);z-index:11;
+  display:flex;flex-wrap:wrap;align-items:center;gap:6px;max-width:min(94vw,480px);
+  border:1px solid #6dc5d0;background:#0d2432;border-radius:12px;padding:5px 9px;
+  color:#b8f5fb;font-size:13px}
+#learningBanner button{padding:5px 8px;font-size:inherit}
+#dialogLearning{overflow-wrap:anywhere}
+#dialogLearning p,#dialogLearning details,#learnReport>div{margin:10px 0}
+#learnReport>div,#learnExamples>div{border-top:1px solid var(--edge);padding:10px 0}
+#learnExamples p{white-space:pre-wrap}
+#learnError{color:#ffb199}
+#learnState,#learnReport strong{color:#8eddec}
+#dialogLearning textarea,#dialogLearning select{max-width:100%;width:100%}
 #topline{height:var(--top);padding:0 var(--inset);border:none;gap:clamp(12px,1.9vw,34px);position:relative;z-index:10}
 #topline #labDock{margin-right:auto;position:relative;inset:auto;display:block}
 #topline #dockToggle{display:flex;align-items:center;gap:.72em;font:600 clamp(17px,1.6vw,32px)/1 system-ui;letter-spacing:.3em;color:#f8fbff;border:0;border-radius:4px;width:auto;height:auto;background:none;box-shadow:none;padding:0;opacity:1}

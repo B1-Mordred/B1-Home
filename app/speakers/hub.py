@@ -840,6 +840,9 @@ class Speakers:
         self.expire()
         ctx = self.channel(sid, stream, slot)
         brief = ui is not None and ui.pop("_brief", False)
+        learning=getattr(self.front.desk,"dialog_learning",None)
+        trace=learning.begin(sid,voice=True) if learning and ctx.source=="browser" else None
+        verified=False
 
         def declined(message, cause=""):
             if self.serial == serial:
@@ -994,6 +997,8 @@ class Speakers:
                 ctx.check()
                 if not combined or combined.ident!=ctx.ident:return ""
             self.quality.timing(ctx.project, "identity",started)
+            if trace:
+                trace.phase["identity"]=trace.elapsed()
             decoding = time.monotonic()
             outcome = "transcript" if person else "identity"
             calibration=(ctx.channel,ctx.ident,mic)
@@ -1017,6 +1022,8 @@ class Speakers:
                     return ""
                 result = await self.worker("stt-follow", clip)
             self.quality.timing(ctx.project, "stt",decoding)
+            if trace:
+                trace.phase["stt"]=round((time.monotonic()-decoding)*1000)
             ctx.check()
             if sound_epoch != self.sound.epoch or self.sound.muted():
                 return ""
@@ -1051,6 +1058,11 @@ class Speakers:
             if effective < 1:
                 return ""
             voice_ok=True
+            if (trace and ctx.project==trace.p and not ctx.short and not ctx.overlap
+                    and "context" in ctx.rights and effective>=2 and not privacy.shared_room(ctx)
+                    and not profiles.normal(text).startswith("antworte privat ")):
+                verified=True
+                trace.question(text)
             uncertain=commands.parse(text,ctx.previous) if result.get("uncertain") and not ctx.short and not routing.plan(text) else None
             if result.get("uncertain") and (profiles.normal(text).startswith("bestätige ziel") or
                     ctx.previous in {"wled","directory"} or
@@ -1184,6 +1196,8 @@ class Speakers:
                 self.quality.record(ctx.project,ctx.channel,final)
             self.quality.add(ctx.project, started, final, ctx.route, follow)
             self.quality.tool(ctx.project,ctx.intent,final)
+            if trace and verified and self.serial==serial:
+                trace.voice(ctx,final,follow)
             if (self.serial==serial and getattr(ctx,"read_options",()) and final=="answered"):
                 self.front.desk.assistance.feedback(ctx,True)
             if final=="answered" and ctx.intent and ctx.intent.name=="info":

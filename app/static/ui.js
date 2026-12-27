@@ -54,6 +54,7 @@ function signed(ok) {
   $("connectInfo").textContent=connectHint;
   audioReady=false;
   active=ok;
+  if(!ok)window.dialogLearning?.reset();
   $("main").hidden=$("logout").hidden=!ok;
   if(!ok)$("allStop").hidden=true;
   $("gate").hidden=ok;
@@ -74,12 +75,14 @@ $("reset").onclick=async()=>{stop();try{await api("reset",{});window.clearSearch
 async function refresh(){
   if(!active)return;
   try {
+    const revision=window.dialogLearning?.revision();
     const s=await (await api("status")).json();
     if(!active)return;
     for(const id of ["fast","hermes","quality","voice","search"]){
       $(id).classList.toggle("live",!!s[id]);$(id).parentNode.title=s[id]?"Bereit":"Nicht bereit";
     }
     if(s.memory)showMode(s.memory);
+    window.dialogLearning?.status(s.dialogLearning,revision);
     $("allStop").hidden=!s.stopAvailable;
     $("allStop").textContent=s.stopped?"Stopp aktiv":"Notstopp";
     wakePhrase=s.wakePhrase||"Hey Jarvis";
@@ -689,7 +692,8 @@ $("settings").onsubmit=async e=>{
   try{
     const state=await (await api("knowledge",{action:"settings",project:$("scope").value.trim(),
           private:$("private").checked,voiceMemory:$("dictation").checked})).json();
-    window.deskReset?.();cleanFeed();showMode(state);$("find").value=$("fact").value="";await loadMemory();
+    window.dialogLearning?.reset();
+    window.deskReset?.();cleanFeed();showMode(state);refresh();$("find").value=$("fact").value="";await loadMemory();
   }catch(err){$("minderror").textContent=err.message;}
 };
 $("wipe").onclick=()=>changeMemory({action:"wipe"});

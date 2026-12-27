@@ -55,6 +55,7 @@
   const show=id=>{
     if(!panel.open)return;
     if(panel.dataset.section!==id){sectionVersion++;info("");}
+    if(id!=="power")window.dialogLearning?.close();
     if(panel.dataset.section==="dimensions"&&id!=="dimensions")measures.clear();
     if(panel.dataset.section==="assistance"&&id!=="assistance")assistant.reset();
     if(panel.dataset.section==="locations"&&id!=="locations")locations.reset();
@@ -93,6 +94,7 @@
     };
   }
   function reset(){
+    window.dialogLearning?.close();
     info("");
     assistant.reset();locations.reset();inventory.reset();life.reset();world.reset();measures.clear();vacuum.reset();wled.reset();directory.reset();house.reset();nodes.reset();partner.reset();board.reset();initiative.reset();
     rooms.reset();

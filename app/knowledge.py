@@ -49,7 +49,7 @@ def reset(session):
     lookup = session.pop("autoLookup", None)
     if lookup:
         lookup[1].cancel()
-    for k in ("targetChoice","toolRef","last","lastJob","activeSource","permit","rememberPending","deskPending","autoDocs","autoResearch","eyeSession","demo55","practice60","partnerSession","nodeProbe","worldDraft","worldScan","worldDemo","worldKit","worldInstruction"):
+    for k in ("dialogPrevious","dialogJobs","targetChoice","toolRef","last","lastJob","activeSource","permit","rememberPending","deskPending","autoDocs","autoResearch","eyeSession","demo55","practice60","partnerSession","nodeProbe","worldDraft","worldScan","worldDemo","worldKit","worldInstruction"):
         session.pop(k,None)
     session.update(history=[],summary=[],agent_id=secrets.token_hex(16))
 
@@ -310,6 +310,9 @@ class Knowledge:
                 self.front.desk.ops.vision.stop(scope,session["eyeSession"])
             if getattr(self.front,"desk",None) and (p!=scope or data["private"]):
                 with self.store.db:
+                    self.front.desk.dialog_learning.revoke(scope)
+                    if data["private"] and p!=scope:
+                        self.front.desk.dialog_learning.revoke(p)
                     self.front.desk.world.stop(scope,"Projektwechsel oder Privatsphäre")
                     self.front.desk.wled.abort(scope)
                     self.front.desk.adapters.abort(scope)
@@ -322,6 +325,8 @@ class Knowledge:
                         self.front.desk.house.abort(p)
                         self.front.desk.vacuum.abort(p,"Privatsphäre")
             reset(session)
+            if p!=scope or data["private"] or data["voiceMemory"]!=session["voiceMemory"]:
+                session.pop("dialogConsent",None)
             session.update(project=p,private=data["private"],voiceMemory=data["voiceMemory"])
             return web.json_response(self.status(session))
         if session["private"]:
@@ -330,6 +335,8 @@ class Knowledge:
             return fail(403,"Projektgedächtnis ist schreibgeschützt.")
         if op=="feedback" and self.learn:
             self.learn.feedback(scope,data["job"],data["rating"],data.get("correction",""))
+            if learning:=getattr(getattr(self.front,"desk",None),"dialog_learning",None):
+                learning.rate(session,data["job"],data["rating"],data.get("correction",""))
             return web.json_response({"ok":True})
         if op=="confirm":
             pending=session.pop("rememberPending",None)
@@ -362,7 +369,10 @@ class Knowledge:
                         db.execute("""DELETE FROM items WHERE project=? AND kind='episode'
                            AND (instr(body,?) OR instr(answer,?))""",(scope,row["body"],row["body"]))
             elif op=="wipe":
-                from . import inventory, authority
+                from . import inventory, authority, dialog_learning
+                diagnostics=dialog_learning.scope(db,scope)
+                if diagnostics!=pending.get("dialogScope",()):
+                    return fail(409,"Lerndaten geändert. Löschumfang erneut prüfen.")
                 rows = inventory.wipe_scope(db, scope)
                 if [(r[0],r[1]) for r in rows] != pending.get("inventory", []):
                     return fail(409,"Inventar geändert. Löschumfang erneut prüfen.")
@@ -374,10 +384,16 @@ class Knowledge:
                         authority.credentials(self.front, data.get("code", ""))
                     except ValueError:
                         return fail(403,"Inventarfreigabe und lokalen Anmeldecode prüfen.")
+                elif diagnostics:
+                    try:
+                        authority.credentials(self.front,data.get("code",""))
+                    except ValueError:
+                        return fail(403,"Lokalen Anmeldecode prüfen.")
                 with db:
                     if getattr(self.front,"desk",None):
                         self.front.desk.wipe(scope)
                     else:
+                        dialog_learning.wipe(db,scope)
                         from .initiative.settings import TABLES as initiative_tables
                         from .delegation.spec import TABLES as board_tables
                         from .partner.coach import TABLES as partner_tables
@@ -412,6 +428,7 @@ class Knowledge:
         if op not in ("add","forget","wipe","pause","resume","rollback","forgetSkill"):
             raise ValueError()
         inventory_rows=[]
+        diagnostics=()
         ident=data.get("id")
         kind,body=data.get("kind"),data.get("body")
         if op=="add":
@@ -419,9 +436,12 @@ class Knowledge:
                 return fail(422,"Nur kurze Angaben ohne Links, Geheimnisse oder Befehle speichern.")
             label=body
         elif op=="wipe":
-            from . import inventory
+            from . import inventory, dialog_learning
+            diagnostics=dialog_learning.scope(self.store.db,scope)
             inventory_rows=inventory.wipe_scope(self.store.db, scope)
             label="Projektgedächtnis, Index, Aufträge, Regeln, Hinweise und Skills löschen. Dateien und separate Notizen bleiben erhalten."
+            if diagnostics:
+                label+="\nAuch Lernmodus, Dialogdiagnosen und Beispiele löschen."
             if inventory_rows:
                 if not getattr(self.front,"desk",None) or self.front.desk.inventory.level(scope)<2:
                     return fail(403,"Das Projekt besitzt Inventar. Lokale Inventarfreigabe zum Löschen erforderlich.")
@@ -445,5 +465,6 @@ class Knowledge:
                        "forgetSkill":"Skill samt Lernbeispielen löschen"}[op]+" · "+row["kind"]+" "+row["anchors"]
         token=secrets.token_hex(16)
         session["rememberPending"]={"token":token,"until":time.monotonic()+60,"scope":scope,
-                                    "args":(op,ident,kind,body),"inventory":[(r[0],r[1]) for r in inventory_rows]}
-        return web.json_response({"token":token,"label":scope+" · "+label,"sensitive":bool(inventory_rows)})
+                                    "args":(op,ident,kind,body),"dialogScope":diagnostics,
+                                    "inventory":[(r[0],r[1]) for r in inventory_rows]}
+        return web.json_response({"token":token,"label":scope+" · "+label,"sensitive":bool(inventory_rows or diagnostics)})

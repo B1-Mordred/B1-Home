@@ -256,6 +256,7 @@ async def conversation(front, text, history=(), style="", *, ctx=None, question=
         "chat_template_kwargs": {"enable_thinking": False},
     }
     if ctx:
+        ctx.dialog_model=selected.name if selected else ""
         ctx.route = "fast"
     data = None
     engine_headers=selected.headers if selected else {"X-B1-Task":"voice"}
@@ -481,6 +482,7 @@ def offer_target(ctx, choice):
     # A proposal is not evidence that the speaker meant a different target.
     ctx.read_options=()
     ctx.intent=Intent("capabilities",1,"speakers")
+    ctx.dialog_target=("suggest",choice.name)
     return targets.offer(ctx.hub.front.desk,ctx.project,choice,ctx=ctx)
 
 
@@ -489,9 +491,11 @@ async def voice_confirmation(ctx,text,previous):
     if response is None:
         return None
     ctx.intent=Intent("capabilities",1,"speakers")
+    ctx.dialog_target=("reject","")
     if response==targets.CANCELLED:
         return targets.CANCELLED
     choice=await targets.approved(ctx.hub.front.desk,ctx.project,response,ctx)
+    ctx.dialog_target=("confirm",choice.name)
     if not choice.site:
         ctx.read_options=(choice.name,)
     return choice

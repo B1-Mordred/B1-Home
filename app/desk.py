@@ -32,6 +32,7 @@ import time
 import aiohttp
 from aiohttp import web
 from . import authority, agenda, forge, knowledge, memory, planner, programs, reports, resources, shelf, workspace, webreports, operations, personal
+from . import dialog_learning
 from .common import fail, send, sse_response
 
 ERRORS=(*knowledge.UNAVAILABLE,*storage.ERRORS,IndexError,AttributeError,ArithmeticError,RecursionError)
@@ -91,12 +92,15 @@ class Desk:
         self.board.standing.connect_events()
         from .assistance import Assistance
         self.assistance=Assistance(self)
+        self.dialog_learning=dialog_learning.DialogLearning(self)
         self.error=""
         if not self.python:
             with self.db:
                 self.db.execute("UPDATE timers SET enabled=0 WHERE kind='Python'")
 
     def wipe(self,p):
+        self.dialog_learning.revoke(p)
+        dialog_learning.wipe(self.db,p)
         self.assistance.erase(p)
         inventory.erase_project(self.db, p)
         self.board.erase(p)
@@ -126,7 +130,7 @@ class Desk:
         self.pending.pop(p,None)
 
     def projects(self):
-        return [r[0] for r in self.db.execute("""SELECT project FROM shelves UNION SELECT project
+        return [r[0] for r in self.db.execute("""SELECT project FROM shelves UNION SELECT project FROM dialog_runs UNION SELECT project
            FROM model_preferences UNION SELECT project FROM plans UNION SELECT project FROM timers UNION SELECT project FROM programs
            UNION SELECT project FROM docs UNION SELECT project FROM journal UNION SELECT project FROM authority UNION SELECT project FROM cards
            UNION SELECT project FROM morning UNION SELECT project FROM activity UNION SELECT project FROM initiative UNION SELECT project FROM mandates
@@ -290,9 +294,13 @@ class Desk:
 
     async def poll(self):
         previous=None
+        housekeeping=time.monotonic()+3600
         while True:
             await asyncio.sleep(4)
             try:
+                if time.monotonic()>=housekeeping:
+                    housekeeping=time.monotonic()+3600
+                    self.dialog_learning.prune()
                 for current in tuple(self.front.sessions.values()):
                     if current.get("practice60") and current["practice60"]["end"] <= time.monotonic():
                         current.pop("practice60",None)
@@ -400,6 +408,7 @@ class Desk:
         if p in self.plan.executing:
             self.plan.executing[p][1].cancel()
         with self.db:
+            self.dialog_learning.revoke(p)
             self.locations.revoke(p)
             self.board.stop(p)
             self.partner.abort(p)
@@ -599,7 +608,7 @@ class Desk:
         return await self.send_result(req,data)
 
     async def send_result(self,req,data):
-        out=sse_response()
+        out=sse_response(req)
         await out.prepare(req)
         await send(out,{"route":"desk"})
         await send(out,data)
@@ -1143,6 +1152,12 @@ class Desk:
         data=await req.clone(client_max_size=12*1024*1024).json()
         if not isinstance(data,dict):
             raise ValueError()
+        if data.get("action")=="dialogLearning":
+            try:
+                state=self.dialog_learning.request(p,s,data)
+                return web.json_response(state,headers={"Cache-Control":"no-store"})
+            except dialog_learning.ERRORS:
+                return fail(422,"Lernmodus gesperrt. Bitte Projekt, Freigabe, Anmeldecode und Eingabe prüfen.")
         if data.get("action") in SEARCH_OPTIONS:
             # Do not acquire or release the busy flag of the original request.
             return self.change_search(p, s, data)
