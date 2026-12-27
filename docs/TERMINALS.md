@@ -11,6 +11,8 @@ Auf B1 laufen die Modelle, Sprecherprüfung, Freigaben und Datenhaltung im beste
 
 ## JARVIS automatisch finden
 
+Neu ausgestellte Terminal-CAs weisen die Berechtigung zum Signieren des Serverzertifikats ausdrücklich aus. Damit können auch Clients mit strikter X.509-Prüfung die Kette bestätigen. Ein Update behält vorhandene Zertifikate bei. Falls ein Client die bisherige CA wegen fehlender Schlüsselnutzung ablehnt, die Identität vor einer geplanten Neuausstellung geschützt sichern. Eine neue CA ändert den Terminalnamen. Die öffentliche CA dann erneut prüfen, die Geräte neu koppeln und Pakete mit eingebetteter CA neu erstellen. Die Zertifikatsprüfung eingeschaltet lassen.
+
 1. B1 nach dem [Update](#b1-vorbereiten) im bisherigen Profil starten. Der Start zeigt den Namen `jarvis-<16 Hexzeichen>.local`, die aktuelle Adresse und den Pfad zur öffentlichen CA. Der Name hängt von der lokalen CA ab und bleibt bei DHCP-Wechseln gleich.
 2. Auf dem Ziel die öffentliche CA über einen vertrauenswürdigen Weg prüfen und für den verwendeten Browser einrichten. Die lokal signierte APK und die Firmware enthalten die CA bereits. Nur die zum eigenen B1 gehörenden Pakete verwenden.
 3. Das Terminal starten. Unter Windows und Debian sucht der Starter automatisch. Bei mehreren Treffern den Namen mit B1 vergleichen und auswählen. Ein für B1 erstelltes Paket bevorzugt seinen eigenen Server. Android und ESP32-S3 suchen gezielt nach der eingebauten Identität. Der Browser verwendet unter **Terminal herunterladen → Im Browser öffnen** den stabilen Namen. Die Web-App bei Bedarf aus dieser Adresse installieren.

@@ -52,6 +52,17 @@ def certificates(root, host, *, terminal=False):
                     x509.AuthorityKeyIdentifier.from_issuer_public_key(ca.public_key()), critical=False
                 )
             )
+            if is_ca and terminal:
+                # Strict TLS clients require the CA's path length to be backed by keyCertSign.
+                b = b.add_extension(
+                    x509.KeyUsage(
+                        digital_signature=False, content_commitment=False,
+                        key_encipherment=False, data_encipherment=False,
+                        key_agreement=False, key_cert_sign=True, crl_sign=False,
+                        encipher_only=None, decipher_only=None,
+                    ),
+                    critical=True,
+                )
             if not is_ca:
                 b = b.add_extension(
                     x509.ExtendedKeyUsage([ExtendedKeyUsageOID.SERVER_AUTH]), critical=False
