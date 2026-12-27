@@ -14,6 +14,9 @@ from . import lab
 from . import protocol as v
 
 SCHEMA = """
+CREATE TABLE IF NOT EXISTS adapter_background(
+ project TEXT, device TEXT, target TEXT, signature TEXT, epoch INTEGER,
+ PRIMARY KEY(project,device));
 CREATE TABLE IF NOT EXISTS adapter_docs(
  project TEXT, family TEXT, body TEXT, PRIMARY KEY(project,family));
 CREATE TABLE IF NOT EXISTS adapter_library(
@@ -54,6 +57,8 @@ class Workshop:
         self.generation = {}
         self.inflight = set()
         self.io = asyncio.Lock()
+        self.background = os.getenv("B1_HOME_AUTOMATION", "true") == "true"
+        self.restoring_until = time.monotonic() + 90
 
     def level(self, p):
         if not self.enabled or self.d.plan.closing:
@@ -71,10 +76,24 @@ class Workshop:
             and self.d.policy.limit(p, "rules") >= 4
         )
 
+    def background_allowed(self, p):
+        return (
+            self.background
+            and self.automatic(p)
+            and self.d.policy.limit(p, "house") >= 4
+        )
+
     def abort(self, p, ident=None):
         def match(key):
             return key[0] == p and (ident is None or key[1] == ident)
 
+        if ident is None:
+            self.db.execute("DELETE FROM adapter_background WHERE project=?", (p,))
+        else:
+            self.db.execute(
+                "DELETE FROM adapter_background WHERE project=? AND device=?",
+                (p, ident),
+            )
         target = (p, ident)
         self.generation[target] = self.generation.get(target, 0) + 1
         for store in self.leases, self.notes:
@@ -279,11 +298,71 @@ class Workshop:
                 pass
             await asyncio.sleep(5)
 
+    def background_rows(self):
+        return list(
+            self.db.execute(
+                "SELECT project,device,target,signature,epoch FROM adapter_background"
+            )
+        )
+
+    def restore(self):
+        for p, ident, proof, digest, epoch in self.background_rows():
+            key = (p, ident)
+            if key in self.leases or key in self.inflight:
+                continue
+            try:
+                if not self.background_allowed(p) or epoch != self.marker(p)[0]:
+                    raise ValueError()
+                if (
+                    ident not in self.targets(p)
+                    and time.monotonic() < self.restoring_until
+                ):
+                    continue
+                if len(self.leases) >= 8:
+                    raise ValueError()
+                (version,) = [v for v in self.versions(p) if v["digest"] == digest]
+                grant = dict(
+                    target=proof,
+                    version=version,
+                    monitor=True,
+                    permanent=True,
+                    epoch=self.marker(p, ident),
+                    session=None,
+                    next=0,
+                )
+                self.verify(p, ident, grant)
+                self.leases[key] = grant
+            except FAIL:
+                with self.db:
+                    self.abort(p, ident)
+                    self.d.schedule.log(
+                        p,
+                        "Adapter",
+                        "Dauerfreigabe ungültig oder Sensor fehlt · gestoppt",
+                    )
+
     def verify(self, p, ident, grant):
-        self.d.discovery.check(p, grant["session"])
+        if grant.get("permanent") and grant["session"] is None:
+            if (
+                not self.background_allowed(p)
+                or not self.db.execute(
+                    "SELECT 1 FROM adapter_background WHERE project=? AND device=? AND target=? AND signature=? AND epoch=?",
+                    (
+                        p,
+                        ident,
+                        grant["target"],
+                        grant["version"]["digest"],
+                        grant["epoch"][0],
+                    ),
+                ).fetchone()
+            ):
+                raise ValueError()
+        else:
+            self.d.discovery.check(p, grant["session"])
+            if not any(s is grant["session"] for s in self.d.front.sessions.values()):
+                raise ValueError()
         if (
-            not any(s is grant["session"] for s in self.d.front.sessions.values())
-            or self.level(p) < 3
+            self.level(p) < 3
             or self.marker(p, ident) != grant["epoch"]
             or grant["monitor"]
             and not self.automatic(p)
@@ -332,6 +411,10 @@ class Workshop:
         if self.leases.get(key) is not grant:
             return
         self.leases.pop(key)
+        with self.db:
+            self.db.execute(
+                "DELETE FROM adapter_background WHERE project=? AND device=?", key
+            )
         previous = grant.get("previous")
         if previous:
             try:
@@ -354,8 +437,8 @@ class Workshop:
             try:
                 self.verify(*key, grant)
             except FAIL:
-                self.leases.pop(key, None)
-                self.notes.pop(key, None)
+                with self.db:
+                    self.abort(*key)
                 continue
             if grant["next"] > time.monotonic():
                 continue
@@ -374,11 +457,14 @@ class Workshop:
     async def loop(self):
         while self.enabled:
             try:
-                if any(self.level(p) for p in active_projects(self.d.front)):
+                if self.background_rows() or any(
+                    self.level(p) for p in active_projects(self.d.front)
+                ):
                     await self.refresh()
                 else:
                     self.catalog = {}
                     self.updated = None
+                self.restore()
                 await self.poll()
                 for key, note in list(self.notes.items()):
                     if time.monotonic() - note["at"] > 120 or self.level(key[0]) < 3:
@@ -423,6 +509,16 @@ class Workshop:
         result = {
             "level": level,
             "automatic": self.automatic(p),
+            "background": self.background_allowed(p),
+            "persistent": [
+                dict(id=i, name=n or i[:8])
+                for owner, i, n in self.db.execute(
+                    "SELECT b.project,b.device,d.name FROM adapter_background b LEFT JOIN discovery_labels d ON d.project=b.project AND d.device=b.device WHERE b.project=?",
+                    (p,),
+                )
+            ]
+            if level >= 4
+            else [],
             "devices": [],
             "versions": [],
         }
@@ -469,7 +565,8 @@ class Workshop:
                 try:
                     self.verify(p, ident, lease)
                 except FAIL:
-                    self.leases.pop(key, None)
+                    with self.db:
+                        self.abort(*key)
                     lease = None
             note = self.notes.get(key)
             if (
@@ -491,6 +588,7 @@ class Workshop:
                     "versions": [r["digest"] for r in ready],
                     "current": current["digest"] if current else "",
                     "status": status,
+                    "permanent": bool(lease and lease.get("permanent")),
                     "active": lease["version"]["rev"] if lease else 0,
                     "result": note.get("text", ""),
                     "values": [
@@ -527,12 +625,15 @@ class Workshop:
             )
         if op != "trial" or self.level(p) < 3:
             raise ValueError()
-        c.fields(data, ("device", "digest", "monitor"))
+        c.fields(data, ("device", "digest", "monitor", "permanent"))
         ident = c.token(data["device"], 64)
         row, target = self.targets(p)[ident]
         if (p, ident) in self.inflight or not row["saved"]:
             raise ValueError()
         monitor = c.flag(data["monitor"])
+        permanent = c.flag(data.get("permanent", False))
+        if permanent and (not monitor or not self.background_allowed(p)):
+            raise ValueError()
         if monitor and not self.automatic(p):
             raise ValueError()
         (version,) = [
@@ -547,6 +648,7 @@ class Workshop:
             "target": c.digest([row, target]),
             "version": version,
             "monitor": monitor,
+            "permanent": permanent,
             "epoch": self.marker(p, ident),
         }
         detail = (
@@ -556,7 +658,9 @@ class Workshop:
             + "\nNur für einen eigenen, unkritischen und ohne Anmeldung lesbaren Umweltsensor freigeben. "
             "Kennung vor Ort vergleichen. HTTP ist unverschlüsselt.\n"
             + (
-                "Nach erfolgreichem Test alle 60 Sekunden in dieser Sitzung lesen."
+                "Dauerbetrieb alle 60 Sekunden, auch nach Abmeldung und Neustart von B1. Gilt bis zum Widerruf oder einem Fehler."
+                if permanent
+                else "Nach erfolgreichem Test alle 60 Sekunden in dieser Sitzung lesen."
                 if monitor
                 else "Einmal lesen. Keine automatische Aktivierung."
             )
@@ -571,10 +675,15 @@ class Workshop:
             if s.get("project") != p or (
                 (p, ident) not in self.leases
                 and (p, ident) not in self.inflight
+                and not any(
+                    owner == p and dev == ident
+                    for owner, dev, *_ in self.background_rows()
+                )
                 and ident not in self.targets(p)
             ):
                 raise ValueError()
-            self.abort(p, ident)
+            with self.db:
+                self.abort(p, ident)
             return {"text": "Lesefreigabe beendet."}
         payload, preview = self.preview(p, s, op, data)
         token = secrets.token_urlsafe(24)
@@ -627,16 +736,35 @@ class Workshop:
         self.inflight.add(key)
         try:
             values = await self.read(*key, grant)
+            if grant["monitor"] and key not in self.leases and len(self.leases) >= 8:
+                raise ValueError()
             if grant["monitor"]:
                 old = self.leases.get(key)
                 if (
                     old
+                    and not grant["permanent"]
                     and old["session"] is s
                     and old["version"]["digest"] != grant["version"]["digest"]
                 ):
                     grant["previous"] = {
                         k: value for k, value in old.items() if k != "previous"
                     }
+                with self.db:
+                    self.db.execute(
+                        "DELETE FROM adapter_background WHERE project=? AND device=?",
+                        key,
+                    )
+                    if grant["permanent"]:
+                        self.db.execute(
+                            "INSERT INTO adapter_background VALUES(?,?,?,?,?)",
+                            (
+                                *key,
+                                grant["target"],
+                                grant["version"]["digest"],
+                                grant["epoch"][0],
+                            ),
+                        )
+                        grant["session"] = None
                 grant["next"] = time.monotonic() + INTERVAL
                 self.leases[key] = grant
             text = "Messung aktiv" if grant["monitor"] else "Einzeltest bestanden"

@@ -475,7 +475,8 @@ class Directory:
                 )
             self.d.schedule.log(p, "Geräte", "Verzeichniseintrag aktualisiert")
         self.d.revision[p] = self.d.revision.get(p, 0) + 1
-        self.d.adapters.abort(p, row["id"])
+        with self.db:
+            self.d.adapters.abort(p, row["id"])
         self.clear(p)
         if row["kind"] == "unknown":
             return {"text": "Geräteverzeichnis aktualisiert. Etwaige Sensorfreigaben für dieses Gerät wurden beendet."}

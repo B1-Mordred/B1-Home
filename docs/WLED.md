@@ -61,6 +61,10 @@ Bei mehreren Leuchten einen eindeutigen Namen oder Raum nennen. „WLED im Wohnz
 
 Unter **Stimmen → Bearbeiten** ist das eigene Recht **WLED-Licht direkt steuern** für neue Profile ab Stufe 2 vorausgewählt. Bestehende Profile ab Stufe 2 erhalten es automatisch, sofern keine Prüfung ihrer bisherigen Rechte aussteht. Ein explizit entferntes Recht bleibt entfernt. Die Prüfung gilt für jeden zugelassenen Eingang. Raumterminals benötigen wie bisher mindestens Stufe 3 für den Terminalbetrieb und einen privaten Raum. Unbekannte oder unsichere Stimmen, kurze Anschlussantworten, Überschneidungen und mehrdeutige Ziele lösen keine Lichtaktion aus. Der bisherige Vorschlagsweg für Home Assistant bleibt getrennt.
 
+## Mehrere Controller gemeinsam schalten
+
+Unter **Arbeit → Geräte → Hausautomation** lassen sich einzelne Lichtbilder, Farben, Dimmen und Ausschalten in einer [Gruppenszene](JARVIS-13.0.md) kombinieren. „Hey Jarvis, aktiviere die Gruppenszene Kino“ startet sie mit dem persönlichen WLED-Recht.
+
 ## Effekte und Lichtbilder
 
 Warmweiß verwendet den separaten Weißkanal. Die Farbtemperatur bestimmt der Streifen. Bei der HALO-Eckleuchte geht die Sprachsteuerung von einem Start unten aus. Für das Beispiel mit 28 logischen Pixeln liegen 1–14 unten und 15–28 oben.

@@ -141,11 +141,32 @@ class Lights:
         except knowledge.UNAVAILABLE:
             return "Aus nicht bestätigt. Bitte direkt am Gerät prüfen."
 
+    async def guarded_off(self, row, stamp):
+        view = await self.call(
+            "wled",
+            "group_off",
+            device=row["device"],
+            mac=row["board"]["mac"],
+            signature=c.digest(row["board"]),
+            stamp=stamp,
+            until=time.monotonic() + 2.5,
+        )
+        if view["on"] is not False:
+            return False
+        self.live.discard(row["device"])
+        self.revision(row["project"])
+        return True
+
     async def stop(self, p, device):
         r = self.get(p, device)
         self.invalidate(r)
         if not self.enabled or self.d.front.remote:
             raise ValueError()
+        if hasattr(self.d, "house"):
+            try:
+                self.d.house.manual(p, r)
+            except knowledge.UNAVAILABLE:
+                pass
         answer = await self.off(r)
         self.d.schedule.log(p, "WLED", r["name"] + " · " + answer)
         return {"text": answer}
@@ -207,6 +228,8 @@ class Lights:
         try:
             current = await self.inspect(r)
             valid()
+            if s.get("group") and current["view"]["stamp"] != s["expected"]:
+                raise ValueError()
             if current["busy"]:
                 return {
                     "text": "WLED ist belegt oder meldet einen Fehler. Live-Daten, Nachtlicht und Playlist prüfen."
@@ -232,6 +255,18 @@ class Lights:
                 raise ValueError()
             self.revision(p)
             self.d.schedule.log(p, "WLED", r["name"] + " · Licht bestätigt")
+            if s.get("group"):
+                s["confirmed"] = True
+            elif not scheduled and hasattr(self.d, "house"):
+                try:
+                    observation = (
+                        plan if not s.get("voice") or s.get("learnLight") else None
+                    )
+                    self.d.house.manual(p, r, observation)
+                except knowledge.UNAVAILABLE:
+                    self.d.schedule.log(
+                        p, "WLED", "Lernen für diese Änderung übersprungen"
+                    )
             return {"text": f"{r['name']} · {plan['brightness']} Prozent bestätigt."}
         except knowledge.UNAVAILABLE:
             if sent:

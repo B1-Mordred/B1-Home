@@ -84,6 +84,7 @@ class Initiative(Engine):
                 d.nodes.abort(project)
                 d.vacuum.abort(project,"Globaler Notstopp",force=True)
                 d.adapters.abort(project)
+                d.house.abort(project)
                 d.wled.abort(project,force=True)
                 d.ops.revoked(project)
         d.schedule.log(p, "Globaler Notstopp")

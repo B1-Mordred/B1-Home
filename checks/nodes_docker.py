@@ -7,7 +7,7 @@ import tempfile
 import unittest
 import paho.mqtt.client as mqtt
 
-from app.nodes import gate, vault, catalog as c
+from app.nodes import gate, vault, telemetry, catalog as c
 from unittest.mock import patch
 
 
@@ -35,6 +35,7 @@ class Broker(unittest.IsolatedAsyncioTestCase):
             (root / "registry-key").mkdir()
             vault.KEYS = root / "registry-key"
             (vault.KEYS / "registry").write_bytes(b"X" * 32)
+            password=telemetry.provision(folder,"add","fenster","Zuhause")
             g = gate.Gate("192.168.65.2", root, folder)
             spec = c.profile(dict(board="esp32dev", parts=["led", "lux"]))
             a, b = [dict(device="esp-" + k * 12, binding=k * 32, spec=spec) for k in ("a", "b")]
@@ -91,6 +92,30 @@ class Broker(unittest.IsolatedAsyncioTestCase):
                 await g.request("stop", a)
                 await until(lambda: len(m1) > 1)
                 self.assertEqual(m1[1], dict(n=0, seq=0))
+                source=mqtt.Client(mqtt.CallbackAPIVersion.VERSION2,"mqtt-fenster")
+                clients.append(source)
+                source.tls_set(ca_certs=str(ca))
+                source.username_pw_set("mqtt-fenster",password)
+                source.connect("127.0.0.1",8883)
+                source.loop_start()
+                await until(source.is_connected)
+                state="b1/sensors/fenster/lux/state"
+                config="homeassistant/sensor/fenster/lux/config"
+                header=c.dump(dict(device_class="illuminance",state_topic=state,unit_of_measurement="lx"))
+                source.publish(config,header,retain=True)
+                await until(lambda: g.telemetry.claims)
+                clients[1].publish(state,"75")
+                await asyncio.sleep(.2)
+                self.assertFalse(g.telemetry.samples)
+                source.publish(state,"53")
+                await until(lambda:g.telemetry.samples)
+                args={"project":c.digest("Zuhause")}
+                projected=await g.request("telemetry",args)
+                self.assertEqual(projected["fenster"]["fields"]["lux"]["value"],53)
+                self.assertNotIn(password,str(projected))
+                self.assertFalse(await g.request("telemetry",{"project":c.digest("Fremd")}))
+                telemetry.provision(folder,"remove","fenster","")
+                self.assertFalse(await g.request("telemetry",args))
                 await g.request("remove", a)
                 self.assertFalse((folder / a["device"]).exists())
                 self.assertNotIn(a["device"], (root / "users").read_text())

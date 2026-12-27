@@ -3,10 +3,10 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <title>JARVIS · B1 Home</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/partner.css">
-  <link rel="stylesheet" href="/console.css"><link rel="stylesheet" href="/nodes.css"><link rel="stylesheet" href="/vacuum.css"><link rel="stylesheet" href="/world.css"><link rel="stylesheet" href="/life.css"><link rel="stylesheet" href="/inventory.css"><link rel="stylesheet" href="/locations.css">
+  <link rel="stylesheet" href="/console.css"><link rel="stylesheet" href="/nodes.css"><link rel="stylesheet" href="/house.css"><link rel="stylesheet" href="/vacuum.css"><link rel="stylesheet" href="/world.css"><link rel="stylesheet" href="/life.css"><link rel="stylesheet" href="/inventory.css"><link rel="stylesheet" href="/locations.css">
   <script defer src="/initiative.js"></script><script defer src="/delegation.js"></script>
   <script defer src="/ui.js"></script><script defer src="/character.js"></script><script defer src="/ring.js"></script><script defer src="/console.js"></script><script defer src="/dimensions.js"></script>
-  <script defer src="/speakers.js"></script><script defer src="/flows.js"></script><script defer src="/companion.js"></script><script defer src="/vision.js"></script><script defer src="/jarvis.js"></script><script defer src="/rooms.js"></script><script defer src="/partner.js"></script><script defer src="/nodes.js"></script><script defer src="/survey.js"></script><script defer src="/discovery.js"></script><script defer src="/wled.js"></script><script defer src="/vacuum.js"></script><script defer src="/world.js"></script><script defer src="/life.js"></script><script defer src="/inventory.js"></script><script defer src="/locations.js"></script><script defer src="/desk.js"></script>
+  <script defer src="/speakers.js"></script><script defer src="/flows.js"></script><script defer src="/companion.js"></script><script defer src="/vision.js"></script><script defer src="/jarvis.js"></script><script defer src="/rooms.js"></script><script defer src="/partner.js"></script><script defer src="/nodes.js"></script><script defer src="/survey.js"></script><script defer src="/discovery.js"></script><script defer src="/house.js"></script><script defer src="/wled.js"></script><script defer src="/vacuum.js"></script><script defer src="/world.js"></script><script defer src="/life.js"></script><script defer src="/inventory.js"></script><script defer src="/locations.js"></script><script defer src="/desk.js"></script>
 </head>
 <body>
 <header id="topline">
@@ -500,7 +500,58 @@
     </div>
   </section>
   <section id="nodes" hidden>
-    <div class="nodeStrip"><div><small>B1 &nbsp; / &nbsp; JARVIS 12.5</small><h3>Wohnung und Geräte</h3></div><output id="nodeLink"></output></div>
+    <div class="nodeStrip"><div><small>B1 &nbsp; / &nbsp; JARVIS 13.0</small><h3>Wohnung und Geräte</h3></div><output id="nodeLink"></output></div>
+    <details id="house" hidden>
+      <summary>Hausautomation <span id="houseCount"></span></summary>
+      <div class="haTop"><div><small>JARVIS 13.0 · LOKAL</small><h3>Wohnung im Überblick</h3></div>
+        <div class="row"><button id="haTest">Verbindungen prüfen</button><button id="haHalt">Regeln &amp; Lernen pausieren</button></div>
+      </div>
+      <output id="haMessage" role="status"></output>
+      <div class="haLayout">
+        <section aria-label="Raumplan">
+          <svg id="haMap" role="img" aria-label="Räume, Geräte und aktuelle Hinweise" viewBox="0 0 640 360"></svg>
+          <p id="haMapHint"></p><div id="haRooms" class="haButtons"></div>
+        </section>
+        <section><h4 id="haSelection">Alle Geräte</h4><div id="haDevices"></div></section>
+      </div>
+      <div class="haLayout">
+        <section><h4>Gruppenszenen</h4><div id="haScenes"></div>
+          <details id="haComposer">
+            <summary>Szene erstellen</summary>
+            <label>Szenenname<input id="haName" placeholder="Kino" maxlength="40"></label>
+            <div id="haMembers"></div>
+            <button id="haSave">Szene prüfen</button>
+          </details>
+        </section>
+        <section><h4>Regeln</h4><div id="haRules"></div>
+          <details id="haEditor">
+            <summary>Regel erstellen</summary>
+            <label>Wenn<select id="haSource"></select></label>
+            <label id="haTime">Uhrzeit in Berlin<input id="haAt" type="time" value="21:00"></label>
+            <div id="haSensor" hidden>
+              <div class="row"><label>Bedingung<select id="haCompare"></select></label>
+                <label id="haBoundary">Grenze<input id="haValue" type="number" step="any" value="50"></label>
+              </div>
+              <div class="row"><label>Von<input id="haStart" type="time" value="00:00"></label>
+                <label>Bis<input id="haEnd" type="time" value="00:00"></label></div>
+              <small>Gleiche Zeiten gelten ganztägig. Nach dem Start muss die Bedingung von falsch auf wahr wechseln.</small>
+              <label>Optionaler Testwert<input id="haExample" placeholder="Leer für aktuelle Messung"></label>
+            </div>
+            <label>Dann Szene starten<select id="haTarget"></select></label>
+            <div class="haButtons"><button id="haSim">Simulieren</button><button id="haArm">Dauerregel prüfen</button></div>
+            <output id="haPreview"></output>
+            <small>Zeit- und Sensorregeln benötigen ab Stufe 3 auch die Freigabe der Leuchten und der Regelautomatik.</small>
+          </details>
+        </section>
+      </div>
+      <details id="haLearn">
+        <summary>Gewohnheiten und Vorschläge</summary>
+        <p id="haPolicy"></p>
+        <p>Nach drei ähnlichen Tagen kann JARVIS eine Dimmregel vorschlagen. Auf Stufe 4 darf JARVIS sie für bereits eingeschaltete Leuchten bis 40 % übernehmen und anpassen. Manuelle Bedienung hat 30 Minuten Vorrang.</p>
+        <button id="haLearning"></button><div id="haSuggestions"></div>
+      </details>
+      <details><summary>Letzte Aktionen und Hinweise</summary><div id="haEvents"></div></details>
+    </details>
     <section id="discoveryPanel" hidden aria-labelledby="discoveryTitle">
       <div class="nodeStrip">
         <div><small>LOKALES NETZ</small><h3 id="discoveryTitle">Geräteverzeichnis</h3></div>
@@ -539,9 +590,11 @@
         <div class="row">
           <button id="adapterTrial">Einmal lesen</button>
           <button id="adapterActivate">Testen und automatisch lesen</button>
+          <button id="adapterPersist" hidden>Dauerbetrieb freigeben</button>
           <button id="adapterStop" hidden>Messung stoppen</button>
         </div>
       </div>
+      <div id="adapterGrants"></div>
       <details id="adapterVersions">
         <summary>Lokale Adapterbibliothek</summary>
         <div id="adapterLibrary"></div>

@@ -1,5 +1,7 @@
 # JARVIS 12.5 · Sensoradapter lokal entwickeln und testen
 
+Ab [JARVIS 13.0](JARVIS-13.0.md#lernen-und-dauerbetrieb) gibt es zusätzlich eine ausdrücklich bestätigte Dauerfreigabe für Messungen nach Abmeldung oder Neustart. Die folgenden Sitzungsgrenzen gelten für den bisherigen Modus.
+
 Öffne **Arbeit → Geräte → Sensoradapter**. Bei einem passenden Fund erstellt B1 automatisch einen Leseadapter und testet ihn im netzlosen Prüfdienst. Die Karte zeigt die Messgrößen, die Version und das Testergebnis. Du brauchst keine IP-Adresse einzutragen.
 
 **Eine bestandene Simulation belegt die Verarbeitung der Testdaten.** Erst ein bestätigter Lesetest zeigt, ob die Firmware des konkreten Geräts die erwarteten Felder liefert. Für Aktoren, Kameras, Mikrofone, Schlösser, Roboter und andere sensible Geräte bleiben die jeweiligen eigenen Integrationen zuständig. Auch die [WLED-Lichtsteuerung](WLED.md) läuft unabhängig.

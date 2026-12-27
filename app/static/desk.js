@@ -94,7 +94,7 @@
   }
   function reset(){
     info("");
-    assistant.reset();locations.reset();inventory.reset();life.reset();world.reset();measures.clear();vacuum.reset();wled.reset();directory.reset();nodes.reset();partner.reset();board.reset();initiative.reset();
+    assistant.reset();locations.reset();inventory.reset();life.reset();world.reset();measures.clear();vacuum.reset();wled.reset();directory.reset();house.reset();nodes.reset();partner.reset();board.reset();initiative.reset();
     rooms.reset();
     eyes.reset();
     extra.reset();
@@ -258,6 +258,7 @@
   const toolNames={plan:"Aufträge",files:"Dateien",python:"Python-Skills",memory:"Gedächtnis",rules:"Regeln",research:"Webbeobachtung",github:"GitHub",office:"Office",cad:"CAD",browser:"Browser",git:"Git",desktop:"Desktop",docker:"Docker",calendar:"Kalender",mail:"E-Mail",tasks:"Aufgaben und Entscheidungen",home:"Smart Home",vision:"Sehen",cameras:"Kameras und Räume",speakers:"Sprachbefehle"};
   toolNames.initiative="Eigeninitiative";toolNames.delegation="Projektaufträge";
   toolNames.partner="Werkstatt";toolNames.practice="Lernabläufe";
+  toolNames.house="Hausautomation";
   toolNames.adapters="Lokale Sensoradapter";
   toolNames.wled="WLED · Licht (unkritisch)";
   toolNames.vacuum="Valetudo · Saugroboter";
@@ -274,6 +275,7 @@
   };
   const life=window.lifeUI({panel,sendAction,confirmAction,action,bind,options,block,val,empty,show,levels,run});
   const world=window.worldUI({panel,sendAction,confirmAction,action,bind,options,block,val,empty,show,levels,busy:()=>!!ctrl});
+  const house=window.houseUI({panel,sendAction,confirmAction,bind,action,reload,val,options});
   const directory=window.discoveryUI({panel,sendAction,confirmAction,bind,reload,val});
   const wled=window.wledUI({panel,sendAction,confirmAction,bind,options,reload,val,empty});
   const vacuum=window.vacuumUI({panel,sendAction,confirmAction,bind,options,reload,val,empty,run,download});
@@ -480,7 +482,7 @@
     eyes.render(s);
     $("deskProject").textContent="B1  /  "+s.project+"  ·  Stufe "+s.policy.level;
     renderControl(s);
-    extra.render(s);partner.render(s);nodes.render(s);vacuum.render(s);wled.render(s);directory.render(s);
+    extra.render(s);partner.render(s);nodes.render(s);vacuum.render(s);wled.render(s);directory.render(s);house.render(s);
     searches.forEach((option,i)=>{
       if(!option.saving&&option.revision===revisions[i])applySearch(option,s);
       showSearch(option);

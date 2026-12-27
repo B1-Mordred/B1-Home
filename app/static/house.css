@@ -1,0 +1,32 @@
+#desk #house{padding:1rem clamp(.8rem,2.1vw,1.7rem);border:1px solid #335968;border-radius:16px;background:linear-gradient(135deg,#10273480,#07151ea1);margin-block:1rem}
+#house summary{cursor:pointer;font-weight:550;letter-spacing:.015em}
+#houseCount{color:var(--a);font-size:.87rem;font-weight:400;margin-left:.7rem}
+#house h4{margin:.65rem 0;font-weight:550;color:var(--light)}
+#house p{margin:.5rem 0;font-size:.92rem;line-height:1.55}
+#house .haLayout{display:grid;grid-template-columns:1.22fr 1fr;gap:1.4rem;margin:1.1rem 0}
+#house .haLayout section{min-width:0}
+#house .haTop,#house .haButtons{display:flex;align-items:center;gap:.45rem;flex-wrap:wrap}
+#house .haTop{justify-content:space-between;margin-top:1.4rem}
+#house .haTop h3{margin:.18rem 0;font-weight:480}
+#house .haButtons button,#haDevices button{font-size:.87rem;min-height:36px;padding:6px 12px}
+#house button[aria-pressed=true]{color:var(--a);border-color:var(--a);background:#123943}
+#house #haHalt,#house .haFault{color:#ffbc92}
+#house #haMessage,#house #haPreview{display:block;white-space:pre-line;overflow-wrap:anywhere;color:var(--a);line-height:1.45}
+#haMap{width:100%;height:clamp(195px,31dvh,380px);border:1px solid #234353;border-radius:14px;background:radial-gradient(#1b3946 1px, transparent 1px) 0 0/19px 19px,#06131c}
+#haMap rect{fill:#0c2937;stroke:#407283;vector-effect:non-scaling-stroke;stroke-width:1.3}
+#haMap g{cursor:pointer}
+#haMap :is(g:hover,.current) rect{fill:#12444a;stroke:var(--a)}
+#haMap text{font-family:inherit;fill:#d7f0f3;text-anchor:middle}
+#haMap .haTotal{fill:#7eeee1}
+#haMap .haAlert{fill:#ffbc92}
+#haDevices{overflow:auto;max-height:clamp(250px,40dvh,490px)}
+#house .haItem{padding:.75rem .15rem;border-top:1px solid #27404e;overflow-wrap:anywhere}
+#house .haItem strong{display:block;font-weight:520}
+#house .haItem small{display:block;margin:.3rem 0 .55rem;letter-spacing:.01em;text-transform:none;font-variant-numeric:tabular-nums;white-space:pre-line}
+#house .haOk{color:var(--a)}
+#house .haItem input[type=number]{max-width:7rem}
+#house .haItem label{margin:.25rem 0}
+#house :is(input,select){min-width:0;max-width:100%}
+#house .haItem select{width:auto}
+#house .haButtons{margin-top:.65rem}
+@media (max-width:900px){#house .haLayout{grid-template-columns:minmax(0,1fr);gap:.8rem}#houseCount{display:block;margin:.33rem 0 0 1rem}}

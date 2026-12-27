@@ -313,10 +313,13 @@ class Knowledge:
                     self.front.desk.world.stop(scope,"Projektwechsel oder Privatsphäre")
                     self.front.desk.wled.abort(scope)
                     self.front.desk.adapters.abort(scope)
+                    if data['private']:
+                        self.front.desk.house.abort(scope)
                     self.front.desk.vacuum.abort(scope,"Projektwechsel oder Privatsphäre")
                     if data["private"] and p!=scope:
                         self.front.desk.wled.abort(p)
                         self.front.desk.adapters.abort(p)
+                        self.front.desk.house.abort(p)
                         self.front.desk.vacuum.abort(p,"Privatsphäre")
             reset(session)
             session.update(project=p,private=data["private"],voiceMemory=data["voiceMemory"])

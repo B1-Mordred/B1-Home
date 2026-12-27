@@ -38,7 +38,7 @@ case "$action" in
     exec python3 -IB deploy/model_pool.py "${action#model-}" "$@" ;;
   backup-recover|update-backup|update-check|update-compare|update-config|update-list|update-recover)
     exec /bin/sh deploy/checkpoint.sh "$@" ;;
-  valetudo-install|valetudo-test|valetudo-add|valetudo-signal|valetudo-remove|valetudo-off|terminal-flash|world-install|terminals-install|terminals-off|nodes-scan|nodes-install|nodes-wifi|nodes-usb|nodes-detach|nodes-off|speakers-install|voices-install|cameras-install|cameras-test|cameras-on|cameras-off|offline-cameras|install|setup|browser-test|configure|start|offline|stop|status|model-status|login|trust|forget-browsers|chat|ask|doctor|smoke|backup|restore|test|remote-on|remote-off|listener-on|listener-station|listener-off|offline-import|cpu-check|web-check|memory-check|work-check|vision-check|github-on|github-off|links-on|links-off|host|web-reload) ;;
+  valetudo-install|valetudo-test|valetudo-add|valetudo-signal|valetudo-remove|valetudo-off|terminal-flash|world-install|terminals-install|terminals-off|mqtt-add|mqtt-remove|nodes-scan|nodes-install|nodes-wifi|nodes-usb|nodes-detach|nodes-off|speakers-install|voices-install|cameras-install|cameras-test|cameras-on|cameras-off|offline-cameras|install|setup|browser-test|configure|start|offline|stop|status|model-status|login|trust|forget-browsers|chat|ask|doctor|smoke|backup|restore|test|remote-on|remote-off|listener-on|listener-station|listener-off|offline-import|cpu-check|web-check|memory-check|work-check|vision-check|github-on|github-off|links-on|links-off|host|web-reload) ;;
   *) echo "B1-Home: ./b1 install | setup | valetudo-install | valetudo-add KENNUNG | valetudo-remove KENNUNG | valetudo-signal KENNUNG | valetudo-test | offline-valetudo | offline-devices --valetudo | valetudo-off | configure | start | offline | stop | status | model-status | model-compare {selftest|info|schnell|analyse} [RUNDEN] | model-link | model-add NAME PROFIL GGUF SHA256 | model-remove NAME | terminal-flash PORT PAKET | world-install | terminals-install | terminals-off | offline-terminals | offline-cameras-terminals | offline-devices-terminals | offline-devices-cameras-terminals | nodes-scan | nodes-install | nodes-wifi | offline-devices | offline-devices-cameras | nodes-usb /dev/ttyUSB0 | nodes-detach | nodes-off | web | web-terminals | trust | forget-browsers | login | chat | ask 'Frage' | doctor | smoke | cpu-check | web-check | memory-check | work-check | vision-check | github-on | github-off | links-on | links-off | host ID | web-reload | speakers-install | voices-install | cameras-install | cameras-test | cameras-on | cameras-off | offline-cameras | backup | restore ID | backup-recover ID | update-backup ZIEL | update-check ID | update-compare ID | update-config ID | update-list | update-recover ID | test | browser-test | offline-import | remote-on | remote-off | listener-on | listener-station | listener-off"; exit 0 ;;
 esac
 export B1_UID="$(id -u)" B1_GID="$(id -g)"
@@ -618,6 +618,10 @@ case "$action" in
     docker run --rm --pull never --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
       --tmpfs /tmp:mode=1777,noexec,nosuid,nodev,size=32m b1-home-valetudo:1 checks.valetudo_mqtt ;;
   valetudo-off) vacuum_down ;;
+  mqtt-add|mqtt-remove)
+    test "$#" -ge 2 && test -f .local/nodes.active || { echo "Zuerst ./b1 offline-devices starten. Kennung angeben."; exit 1; }
+    node_address
+    node_compose exec -T bus python -m app.nodes.telemetry "${action#mqtt-}" "$2" "${3:-Allgemein}" ;;
   nodes-scan) node_scan ;;
   nodes-install)
     compose build web

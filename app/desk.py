@@ -22,6 +22,7 @@ from .valetudo.protocol import ActionBlocked
 from .wled.control import Lights
 from .discovery.directory import Directory
 from .adapters.manager import Workshop
+from .automation import Center
 from .world import World
 from .life import Life
 from .places.service import Locations, Problem as LocationProblem
@@ -84,6 +85,7 @@ class Desk:
         self.world=World(self)
         self.discovery=Directory(self)
         self.adapters=Workshop(self)
+        self.house=Center(self)
         self.life=Life(self)
         self.locations=Locations(self)
         self.board.standing.connect_events()
@@ -104,6 +106,7 @@ class Desk:
         self.world.erase(p)
         self.vacuum.erase(p)
         self.wled.erase(p)
+        self.house.erase(p)
         self.adapters.erase(p)
         self.discovery.erase(p)
         self.nodes.erase(p)
@@ -130,6 +133,7 @@ class Desk:
            UNION SELECT project FROM mandate_facts UNION SELECT project FROM mandate_lessons
            UNION SELECT project FROM inventory_items UNION SELECT project FROM inventory_grants UNION SELECT project FROM assistance
            UNION SELECT project FROM partner_models UNION SELECT project FROM partner_skills UNION SELECT project FROM partner_notes
+           UNION SELECT project FROM house_data UNION SELECT project FROM house_events
            UNION SELECT project FROM adapter_docs UNION SELECT project FROM adapter_library
            UNION SELECT project FROM discovery_labels UNION SELECT project FROM wled_lights UNION SELECT project FROM vacuums UNION SELECT project FROM vacuum_events
            UNION SELECT project FROM node_rooms UNION SELECT project FROM node_devices
@@ -146,6 +150,7 @@ class Desk:
         tasks=[asyncio.create_task(self.locations.loop()),asyncio.create_task(self.life.loop()),asyncio.create_task(self.vacuum.loop()),asyncio.create_task(self.world.loop()),asyncio.create_task(self.benchmark()),asyncio.create_task(self.observe()),asyncio.create_task(self.poll()),asyncio.create_task(self.indexer()),asyncio.create_task(self.board.loop()),asyncio.create_task(self.partner.loop()),asyncio.create_task(self.nodes.loop())]
         tasks.append(asyncio.create_task(self.wled.discovery.loop()))
         tasks.append(asyncio.create_task(self.discovery.loop()))
+        tasks.append(asyncio.create_task(self.house.loop()))
         tasks.extend(asyncio.create_task(job()) for job in (self.adapters.loop,self.adapters.builds))
         tasks.extend(asyncio.create_task(self.board.standing.loop(web)) for web in (True,False))
         try:
@@ -360,7 +365,7 @@ class Desk:
             benchmarks=[dict(r) for r in self.db.execute("SELECT * FROM benchmarks ORDER BY created DESC LIMIT 8")],
             cameras=bool(getattr(getattr(self.front,"rooms",None),"enabled",False)),
             policy=self.policy.view(p),organizer=self.ops.state(p),visual=self.ops.vision.state(p),
-            initiative=self.initiative.state(p),control=self.board.state(p),partner=self.partner.state(p),nodes=self.nodes.state(p),vacuum=self.vacuum.state(p),wled=self.wled.state(p),discovery=self.discovery.state(p),adapters=self.adapters.state(p),
+            initiative=self.initiative.state(p),control=self.board.state(p),partner=self.partner.state(p),nodes=self.nodes.state(p),vacuum=self.vacuum.state(p),wled=self.wled.state(p),discovery=self.discovery.state(p),adapters=self.adapters.state(p),house=self.house.state(p),
             facts=rows("SELECT id,body FROM items WHERE project=? AND kind<>'episode' ORDER BY created DESC LIMIT 200"),
             past=rows("SELECT slot,body,source,created,ended FROM past WHERE project=? ORDER BY ended DESC LIMIT 25"),
             shared=rows("""SELECT i.id,i.body,s.target FROM items i JOIN shared s ON i.id=s.item
@@ -405,6 +410,7 @@ class Desk:
             self.wled.abort(p)
             self.discovery.clear(p)
             self.adapters.abort(p)
+            self.house.abort(p)
             self.initiative.halt(p)
             self.ops.revoked(p)
             self.db.execute("UPDATE plans SET status='Unterbrochen' WHERE project=? AND status='Wartet'",(p,))
@@ -776,6 +782,8 @@ class Desk:
             return await self.world.commit(p,s,a,data)
         if action=="survey":
             return await self.vacuum.survey.commit(p,s,a,data)
+        if action=="house":
+            return self.house.commit(p,s,a,data)
         if action=="adapter":
             return await self.adapters.commit(p,s,a,data)
         if action=="discovery":
@@ -970,6 +978,8 @@ class Desk:
             return await self.world.request(p,s,a)
         if op=="survey":
             return await self.vacuum.survey.request(p,s,a)
+        if op=="house":
+            return await self.house.request(p,s,a)
         if op=="adapter":
             return self.adapters.request(p,s,a)
         if op=="discovery":
@@ -1108,6 +1118,8 @@ class Desk:
         p=s["project"]
         if req.method=="GET":
             options = self.search_options(p, s)
+            if req.query.get("house")=="1":
+                return web.json_response({"project":p,"house":self.house.state(p)})
             if req.query.get("discovery")=="1":
                 return web.json_response({"project":p,"discovery":self.discovery.state(p),"adapters":self.adapters.state(p)})
             if req.query.get("wled")=="1":
@@ -1209,6 +1221,8 @@ class Desk:
                 return fail(422,"Persönliche Autonomie · Eingaben, Anmeldecode, Projektfreigaben und Datenstand prüfen.")
             if data.get("action")=="world" or pending and pending[3]=="world":
                 return fail(422,"Arbeitsplatz · Eingaben, Projektfreigaben, Anmeldecode, Messwerte und Dienststatus prüfen.")
+            if data.get("action")=="house" or pending and pending[3]=="house":
+                return fail(422,"Hausautomation · Geräte, Szenen, Anmeldecode, Zeitfenster und Freigaben prüfen.")
             if data.get("action")=="adapter" or pending and pending[3]=="adapter":
                 return fail(422,"Adapter · Beschreibung, Freigabe, Kennung oder Messung ungültig. Keine neue Version aktiviert.")
             if data.get("action")=="discovery" or pending and pending[3]=="discovery":

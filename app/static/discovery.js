@@ -13,7 +13,7 @@ window.discoveryUI=({panel,sendAction,confirmAction,bind,reload,val})=>{
     lab=null;$("adapterPanel").hidden=true;
     $("adapterImport").open=$("adapterVersions").open=false;
     $("adapterDoc").value="";
-    for(const id of ["adapterCount","adapterIntro","adapterInfo","adapterLibrary","adapterResult","adapterDevice","adapterVersion"])text(id,"");
+    for(const id of ["adapterGrants","adapterCount","adapterIntro","adapterInfo","adapterLibrary","adapterResult","adapterDevice","adapterVersion"])text(id,"");
   }
   function showSensor(change=false){
     const row=sensor();
@@ -29,10 +29,12 @@ window.discoveryUI=({panel,sendAction,confirmAction,bind,reload,val})=>{
     const mayRead=Boolean(row.saved&&lab.level>=3&&choice);
     $("adapterTrial").disabled=!mayRead;
     $("adapterActivate").disabled=!mayRead||!lab.automatic;
+    $("adapterPersist").hidden=!lab.background;
+    $("adapterPersist").disabled=!mayRead;
     $("adapterStop").hidden=!row.active;
     text("adapterInfo",[row.status,choice&&choice.mapping.join(" · "),
-      !row.saved?"Für einen echten Test zuerst im Verzeichnis benennen.":lab.level<3?"Lesetest ab Stufe 3.":!lab.automatic?"Automatische Messung ab Stufe 4 mit freigegebenen Regeln.":"Freigabe gilt bis zum Ende dieser Sitzung.",
-      row.active?"Aktiv · V"+row.active:""].filter(Boolean).join(" · "));
+      !row.saved?"Für einen echten Test zuerst im Verzeichnis benennen.":lab.level<3?"Lesetest ab Stufe 3.":!lab.automatic?"Automatische Messung ab Stufe 4 mit freigegebenen Regeln.":lab.background?"Dauerbetrieb gilt auch nach Abmeldung und Neustart. Die andere Automatik endet mit der Sitzung.":"Freigabe gilt bis zum Ende dieser Sitzung.",
+      row.active?(row.permanent?"Dauerbetrieb · V":"Sitzung · V")+row.active:""].filter(Boolean).join(" · "));
     text("adapterResult",[row.result,...row.values].filter(Boolean).join(" · "));
   }
   function renderLab(data){
@@ -40,6 +42,13 @@ window.discoveryUI=({panel,sendAction,confirmAction,bind,reload,val})=>{
     const prev=sensor(),id=prev?.id;
     lab=data;
     $("adapterPanel").hidden=false;
+    const grants=$("adapterGrants");grants.replaceChildren();
+    for(const grant of lab.persistent||[]){
+      const button=document.createElement("button");
+      button.textContent="Dauerbetrieb beenden · "+grant.name;
+      button.onclick=async()=>{try{await adapter("stop",false,false,grant.id);}catch{text("adapterIntro","Freigabe prüfen.");}};
+      grants.append(button);
+    }
     $("adapterImport").hidden=lab.level<2;
     if(lab.level<2)$("adapterDoc").value="";
     text("adapterCount",lab.versions.length+" Versionen · Stufe "+lab.level);
@@ -60,13 +69,13 @@ window.discoveryUI=({panel,sendAction,confirmAction,bind,reload,val})=>{
     }
     showSensor(prev?.id!==sensor()?.id||prev?.current!==sensor()?.current);
   }
-  async function adapter(verb,monitor=false){
+  async function adapter(verb,monitor=false,permanent=false,device=""){
     const row=sensor(),project=scope;
     if(verb==="stop"){
-      const result=await sendAction("adapter",{verb,value:{device:row.id}});
+      const result=await sendAction("adapter",{verb,value:{device:device||row.id}});
       await reload();return result.text;
     }
-    const value=verb==="import"?{source:val("adapterDoc")}:{device:row.id,digest:val("adapterVersion"),monitor};
+    const value=verb==="import"?{source:val("adapterDoc")}:{device:row.id,digest:val("adapterVersion"),monitor,permanent};
     const preview=await sendAction("adapter",{verb,value});
     $("stepUp").hidden=false;$("extraCode").value="";
     let ok,code;
@@ -89,6 +98,7 @@ window.discoveryUI=({panel,sendAction,confirmAction,bind,reload,val})=>{
   };
   bind("adapterAdd",()=>adapter("import"));
   bind("adapterTrial",()=>adapter("trial"));
+  bind("adapterPersist",()=>adapter("trial",true,true));
   bind("adapterActivate",()=>adapter("trial",true));
   bind("adapterStop",()=>adapter("stop"),true);
   function reset(){

@@ -71,6 +71,12 @@ def parse(text):
         phrase.rstrip("?"),
     ):
         return "", json.dumps({"op": "discover"})
+    if group := re.fullmatch(
+        r"(?:starte|aktiviere) (?:die )?gruppenszene " + NAME, phrase
+    ):
+        if not re.search(r"\b(?:und|auch|sowie|aber)\b", group[1]):
+            return "", json.dumps(dict(op="group", name=group[1]))
+        return
     room = ""
     match = re.search(
         r" (?:im|in der) ([a-zäöü0-9]+(?: [a-zäöü0-9]+){0,2}?)(?= auf | (?:an|ein|aus|in [0-9]+ minuten aus)$|$)",
@@ -269,6 +275,18 @@ async def handle(hub, ctx, intent):
     if not lights.enabled:
         return "Kein lokaler WLED-Dienst eingerichtet."
     discovery = lights.discovery
+    if op == "group":
+        house = lights.d.house
+        if house.level(p) < 2:
+            raise ValueError()
+        names = [
+            name for name in house.items(p, "scene") if name.casefold() == cmd["name"]
+        ]
+        if len(names) != 1:
+            return "Keine eindeutige Gruppenszene eingerichtet."
+        result = await house.play(p, {"project": p, "voice": verify}, names[0])
+        verify()
+        return result["text"]
     if op == "discover":
         await discovery.refresh()
         verify()
@@ -316,7 +334,15 @@ async def handle(hub, ctx, intent):
         )
     r = rows[0]
     dev = r["device"]
-    session = {"project": p, "voice": verify}
+    session = {
+        "project": p,
+        "voice": verify,
+        "learnLight": (
+            getattr(getattr(ctx, "person", None), "role", None) == "admin"
+            and capabilities.permitted(ctx, "preferences")
+            and capabilities.level(ctx, "wled", "memory", "house", "rules") >= 4
+        ),
+    }
     lights.check(p, session, 2, r)
     if op == "off":
         return (await lights.stop(p, dev))["text"]

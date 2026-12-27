@@ -18,7 +18,9 @@ class Browser(baseline.Browser):
     test_initiative = None
 
     async def test_nodes(self):
-        from app.nodes import rpc
+        from app.nodes import rpc, catalog
+        from app.wled import protocol
+        import test_wled
         desk = self.front.desk
         fixture = tempfile.TemporaryDirectory()
         self.addCleanup(fixture.cleanup)
@@ -30,6 +32,13 @@ class Browser(baseline.Browser):
         desk.nodes.call = AsyncMock(return_value=dict(device="esp-000102030405", board="esp32dev"))
         tools = dict(nodes=3, home=3, firmware=3, memory=3, world=3, journey=3)
         desk.set_policy("Allgemein", 3, dict(tools, journey=2))
+        desk.wled.enabled=True
+        desk.wled.call=AsyncMock(side_effect=ValueError())
+        controller=test_wled.Controller()
+        board=protocol.identity(controller.info)
+        row=dict(project="Allgemein",device="ecke",name="eckleuchte",room="wohnzimmer",cap=2,board=board,maximum=60,scenes={})
+        with desk.db:
+            desk.db.execute("INSERT INTO wled_lights VALUES(?,?,?,?)",("Allgemein","ecke",board["mac"],catalog.dump(row)))
         key = integration.secret("login")
         async with async_playwright() as pw:
             browser = await pw.chromium.launch(
@@ -103,6 +112,20 @@ class Browser(baseline.Browser):
                     await page.click("#nodeRoomSave")
                     await confirm("Wohnzimmer")
                     await page.wait_for_selector("#nodeMap .nodeItem")
+                    await page.click("#house > summary")
+                    await expect(page.locator("#haMap")).to_contain_text("Wohnzimmer")
+                    await page.click("#haComposer > summary")
+                    await page.fill("#haName","Kino")
+                    await page.select_option('#haMembers select[aria-label="eckleuchte Aktion"]',"solid")
+                    await page.click("#haSave")
+                    await confirm("Gruppenszene speichern")
+                    await expect(page.locator("#haScenes")).to_contain_text("kino")
+                    await page.click("#haEditor > summary")
+                    await page.click("#haSim")
+                    await expect(page.locator("#haPreview")).to_contain_text("Simulation ohne Schaltung")
+                    self.assertTrue(await page.is_disabled("#haArm"))
+                    self.assertFalse(any(c.args[1] in ("apply","off","group_off") for c in desk.wled.call.await_args_list))
+                    await page.click("#house > summary")
                     await probe()
                     await check_wiring("3")
                     self.assertTrue(await page.is_disabled("#nodeCommission"))
@@ -135,7 +158,7 @@ class Browser(baseline.Browser):
                     self.assertFalse(desk.nodes.devices("Allgemein"))
                     self.assertFalse(any(s.get("deskPending") for s in self.front.sessions.values()))
                     for call in desk.nodes.call.await_args_list:
-                        self.assertIn(call.args, (("usb", "probe"), ("bus", "snapshot")))
+                        self.assertIn(call.args, (("usb", "probe"), ("bus", "snapshot"), ("bus", "telemetry")))
 
                     desk.nodes.call.return_value = dict(device="esp-000102030406", board="esp32dev")
                     await page.click("#nodeProbe")

@@ -249,6 +249,17 @@ class Gateway:
                 if op == "off":
                     c.fields(args, ("device", "mac"))
                     payload = {"on": False, "tt": 0, "udpn": {"nn": True}}
+                elif op == "group_off":
+                    c.fields(args, ("device", "mac", "signature", "stamp", "until"))
+                    if (
+                        active
+                        or c.digest(board) != args["signature"]
+                        or view["stamp"] != args["stamp"]
+                        or version != self.serial[key]
+                        or not time.monotonic() < args["until"] <= time.monotonic() + 3
+                    ):
+                        raise ValueError()
+                    payload = {"on": False, "tt": 0, "udpn": {"nn": True}}
                 elif op == "apply":
                     c.fields(
                         args,

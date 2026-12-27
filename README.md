@@ -1,5 +1,7 @@
 # B1-Home · JARVIS
 
+**[JARVIS 13.0 · Hausautomation](docs/JARVIS-13.0.md)** verbindet lokale Sensoren und WLED-Leuchten. Unter **Arbeit → Geräte → Hausautomation** findest du den Raumplan, Gruppenszenen, Regelvorschau und Diagnose. „Hey Jarvis, aktiviere die Gruppenszene Kino“ startet die hinterlegte Szene. Dauerbetrieb und automatische Dimmregeln haben eigene Freigaben.
+
 **[JARVIS 12.5 · Lokale Sensoradapter](docs/JARVIS-12.5.md)** entwickelt und simuliert standardmäßig Leseadapter für passende, per mDNS gemeldete HTTP-Sensoren. Unter **Arbeit → Geräte → Sensoradapter** kannst du eine lokale Beschreibung ergänzen, geprüfte Versionen vergleichen und echte Messungen einzeln freigeben. Mit persönlichem Sprachrecht beantwortet JARVIS „Welche Sensorwerte gibt es?“.
 
 **[JARVIS 12.0 · Lokales Geräteverzeichnis](docs/JARVIS-12.0.md)** zeigt unter **Arbeit → Geräte** neue Funde, Verbindungen und verfügbare Funktionen. Die Suche startet automatisch im lokalen Docker-Betrieb. Mit „Hey Jarvis, welche Geräte sind online?“ erhältst du eine Übersicht für dein Stimmprofil. Kameras, Mikrofone und Roboter behalten ihre eigenen Freigaben.

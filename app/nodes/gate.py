@@ -11,7 +11,7 @@ import time
 import tempfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from . import catalog as c, rpc, vault
+from . import catalog as c, rpc, vault, telemetry
 
 
 def certificates(root, host):
@@ -103,12 +103,17 @@ class Gate:
         self.rows = {}
         self.seen = collections.defaultdict(lambda: collections.deque(maxlen=64))
         self.generation = 0
+        self.telemetry = telemetry.Receivers(registry)
 
     def receive(self, generation, topic, raw, retained):
-        if generation != self.generation or not self.online or retained or len(raw) > 2048:
+        if generation != self.generation or not self.online or len(raw) > 2048:
             return
         bits = topic.split("/")
-        if len(bits) != 3 or bits[0] != "b1" or bits[1] not in self.devices:
+        if len(bits)==5:
+            with contextlib.suppress(ValueError,TypeError,KeyError,OverflowError,RecursionError):
+                self.telemetry.receive(bits,raw,retained)
+            return
+        if retained or len(bits) != 3 or bits[0] != "b1" or bits[1] not in self.devices:
             return
         _, device, kind = bits
         if kind == "status":
@@ -129,6 +134,7 @@ class Gate:
     def connected(self, generation, value):
         if generation == self.generation:
             self.online = value
+            self.telemetry.clear()
             self.rows.clear()
 
     async def down(self):
@@ -154,6 +160,9 @@ class Gate:
         passwd = root / "users"
         data = ["b1-gate:" + admin]
         acl = ["user b1-gate", "topic read b1/+/state", "topic read b1/+/status", "topic write b1/+/cmd"]
+        topics=["homeassistant/sensor/+/+/config","homeassistant/binary_sensor/+/+/config","b1/sensors/+/+/state"]
+        acl.extend("topic read "+topic for topic in topics)
+        self.telemetry.setup(data,acl)
         for dev, r in self.devices.items():
             data.append(dev + ":" + r["password"])
             acl.extend(
@@ -206,7 +215,7 @@ log_dest none
 
         def connect(m, _, flags, result, properties):
             if not result.is_failure:
-                m.subscribe([("b1/+/state", 0), ("b1/+/status", 0)])
+                m.subscribe([("b1/+/state", 0), ("b1/+/status", 0)]+[(topic,0) for topic in topics])
                 loop.call_soon_threadsafe(self.connected, gen, True)
 
         client.on_connect = connect
@@ -242,6 +251,9 @@ log_dest none
 
     async def request(self, op, a):
         now = time.monotonic()
+        if op == "telemetry":
+            c.fields(a, ("project",))
+            return self.telemetry.snapshot(a["project"]) if self.online else {}
         if op == "snapshot":
             return dict(
                 online=self.online,

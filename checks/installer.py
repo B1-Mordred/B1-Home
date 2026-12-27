@@ -36,9 +36,9 @@ case "$*" in *driver_version*) echo 580.22.1;; *) echo 6144;; esac
         p.write_text(text)
         p.chmod(0o755)
 
-    def invoke(self, step, success=True):
+    def invoke(self, step, success=True, *, args=()):
         self.trace.write_text("")
-        r=subprocess.run(["/bin/sh","b1",step], cwd=self.root, env=self.env, capture_output=True)
+        r=subprocess.run(["/bin/sh","b1",step,*args], cwd=self.root, env=self.env, capture_output=True)
         self.assertEqual(r.returncode==0,success,r.stderr.decode())
         return self.trace.read_text()
 
@@ -521,6 +521,8 @@ esac
         self.assertIn("up --no-build --pull never --wait --wait-timeout 90 -d bus build",log)
         self.assertNotIn("recreate -d usb",log)
         self.assertLess(log.index("stop adapter forge connect research"),log.index("-d bus build"))
+        self.assertIn("exec -T bus python -m app.nodes.telemetry add fenster Allgemein",self.invoke("mqtt-add",args=("fenster",)))
+        self.assertIn("exec -T bus python -m app.nodes.telemetry remove fenster Allgemein",self.invoke("mqtt-remove",args=("fenster",)))
         self.invoke("nodes-usb",False)
         self.assertIn("rm -sf usb",self.invoke("nodes-detach"))
         self.assertIn("devices.yaml --profile * down",self.invoke("offline"))
