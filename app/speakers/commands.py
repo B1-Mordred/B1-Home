@@ -173,11 +173,16 @@ def parse(text, previous=""):
     return Intent("dialog", 1, "speakers", text)
 
 
+def analysis_allowed(front, ctx):
+    """The personal grant covers local answers only. It never grants a tool."""
+    return (ctx and not front.remote and not ctx.short and not ctx.overlap and "deep" in ctx.rights
+            and front.desk.policy.limit(ctx.project, "plan", ctx.cap) >= 2
+            and front.desk.policy.limit(ctx.project, "speakers", ctx.cap) >= 2)
+
+
 async def detailed(front, ctx, text):
     """Only ready local inference, subject to both voice and planner policy."""
-    if (not ctx or front.remote or ctx.short or ctx.overlap or "deep" not in ctx.rights
-            or front.desk.policy.limit(ctx.project, "plan", ctx.cap) < 3
-            or front.desk.policy.limit(ctx.project, "speakers", ctx.cap) < 3
+    if (not analysis_allowed(front,ctx)
             or not (dialogue.COMPLEX.search(text) or len(text.split()) >= 28 or
                     re.search(r"(?i)\b(?:vor-? und nachteile|schritt für schritt|begründe|ausführlich)\b", text))):
         return False
@@ -197,12 +202,12 @@ async def conversation(front, text, history=(), style="", *, ctx=None, question=
 
     if getattr(front, "remote", False):
         raise ValueError()
-    deep = await detailed(front, ctx, text)
+    long_answer = await detailed(front, ctx, text)
+    deep = long_answer
     selected=None
     if (ctx and not ctx.short and not ctx.overlap and hasattr(front.desk,"db")
             and front.desk.policy.limit(ctx.project,"speakers",ctx.cap)>=2):
-        permit=("deep" in ctx.rights and front.desk.policy.limit(ctx.project,"speakers",ctx.cap)>=3
-                and front.desk.policy.limit(ctx.project,"plan",ctx.cap)>=3
+        permit=(analysis_allowed(front,ctx)
                 and not ctx.hub.quality.slow(ctx.project,"deep")
                 and front.governor.view()["gpu"].get("mode") not in {"idle","loading","waiting","draining","stopped"})
         task="logic" if deep or model_control.NUMERIC.search(text) else "voice"
@@ -243,10 +248,11 @@ async def conversation(front, text, history=(), style="", *, ctx=None, question=
     data = None
     engine_headers=selected.headers if selected else {"X-B1-Task":"voice"}
     if deep:
-        front.desk.policy.require(ctx.project, "plan", 3, ctx.cap)
-        # Use the existing restricted planner client. Never create an agent session.
+        if not analysis_allowed(front,ctx):
+            raise ValueError()
+        # The answer length is independent of which model wins the short dialogue.
         question = json.dumps({"frühere Beiträge als Daten":history,"Frage":text}, ensure_ascii=False)
-        large = dict(payload, model=front.agent, max_tokens=260,
+        large = dict(payload, model=front.agent, max_tokens=260 if long_answer else 160,
             messages=[payload["messages"][0], {"role":"user","content":question}])
         started = time.monotonic()
         try:
@@ -262,7 +268,8 @@ async def conversation(front, text, history=(), style="", *, ctx=None, question=
             pass
         ctx.check()
         ctx.hub.quality.timing(ctx.project, "deep", started, failed=data is None)
-        front.desk.policy.require(ctx.project,"plan",3,ctx.cap)
+        if not analysis_allowed(front,ctx):
+            raise ValueError()
         if data is None:
             ctx.route = "fallback"
     if data is None:

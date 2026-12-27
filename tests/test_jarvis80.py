@@ -243,6 +243,45 @@ class Dialogue(base.Rig, unittest.IsolatedAsyncioTestCase):
         self.h.lock()
         self.assertFalse(self.h.dialog.history)
 
+    async def test_tool_free_short_and_detailed_voice_with_plan_two(self):
+        self.front.desk.set_policy(self.p,4,{"plan":2,"speakers":4})
+        await self.enable(["context","deep"])
+        self.front.cache=(float("inf"),dict(quality=True))
+        self.qualified_selection()
+        self.up.message={"content":"Eine klare Antwort."}
+        with patch.object(self.front.governor,"view",return_value={"analysis":48000,"gpu":{"mode":"ready"}}):
+            for question,tokens in (("Wie entsteht ein Regenbogen?",160),("Erkläre ausführlich die Optik.",260)):
+                await self.talk(question)
+                engine,payload=self.up.requests[-1]
+                self.assertEqual((engine,payload["max_tokens"]),("strata",tokens))
+                self.assertEqual([m["role"] for m in payload["messages"]],["system","user"])
+                self.assertFalse({"tools","tool_choice","response_format"} & payload.keys())
+        self.assertEqual(self.front.desk.policy.limit(self.p,"plan"),2)
+
+    async def test_plan_two_cannot_replace_the_personal_voice_grant(self):
+        self.front.desk.set_policy(self.p,4,{"plan":2,"speakers":4})
+        await self.enable(["context"])
+        self.front.cache=(float("inf"),dict(quality=True))
+        self.qualified_selection()
+        with patch.object(self.front.governor,"view",return_value={"analysis":48000,"gpu":{"mode":"ready"}}):
+            await self.talk("Erkläre ausführlich die Optik.")
+            await self.talk("Wie entsteht ein Regenbogen?")
+        self.assertEqual([name for name,_ in self.up.requests],["fast","fast"])
+
+    async def test_level_two_can_explicitly_grant_local_voice_only(self):
+        data=dict(base.fields(),level=2,rights=["deep"])
+        self.person=self.h.vault.enroll(self.p,profiles.details(data),base.references())
+        self.cap(2)
+        await self.arm()
+        self.front.cache=(float("inf"),dict(quality=True))
+        self.qualified_selection()
+        with patch.object(self.front.governor,"view",return_value={"analysis":48000,"gpu":{"mode":"ready"}}):
+            await self.talk("Analysiere den Verlauf des Mondes")
+        self.assertEqual(self.up.requests[-1][0],"strata")
+        self.assertNotIn("tools",self.up.requests[-1][1])
+        _,old=profiles._legacy("family",{"browser":2},{"browser":["deep"]})
+        self.assertNotIn("deep",old["rights"])
+
     async def test_local_model_routing_has_no_agent_or_tool_transport(self):
         await self.enable(["context","deep"])
         self.front.cache = (float("inf"),dict(quality=True))
@@ -359,7 +398,7 @@ class Facts(unittest.TestCase):
     def test_new_rights_require_explicit_dependencies_and_levels(self):
         for cap, rights in ((2,["research","autoWeb"]),(4,["offline1","research"]),
                             (4,["research","autoWeb","manualWeb"]),(4,["manualWeb"]),
-                            (4,["extended"]),(2,["context","deep"]),(4,["handoff"]),(4,["summary"])):
+                            (4,["extended"]),(1,["deep"]),(2,["semantic"]),(4,["handoff"]),(4,["summary"])):
             with self.subTest(rights=rights), self.assertRaises(ValueError):
                 profiles.details(dict(base.fields(),level=cap,rights=rights))
         pairs=[("Die Person ist Elena.","Das Gerät heißt Orion.")] + [(str(i),"a"*480) for i in range(12)]

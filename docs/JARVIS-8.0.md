@@ -42,7 +42,7 @@ In **Stimmen** das gewünschte Profil bearbeiten. **Erweiterter Dialog und Reche
 | 3 | Längerer Verlauf und Übergabe | Jeweils separat auswählen, Gesprächsrecht und Gedächtnis ab 3 |
 | 3 | Ausdrückliche Websuche | **Websuche**, Recherche ab 3 und Startvariante mit Webzugang |
 | 3 | Belege von lokaler KI auswählen lassen | Zusätzlich **Quellen mit lokaler KI auswählen** und Planung ab 3 |
-| 3 | Lokales Analysemodell bei komplexen Fragen | **Komplexe Fragen lokal analysieren**, Planung ab 3 und betriebsbereites lokales Qualitätsmodell |
+| 2 | Lokales Qualitätsmodell für kurze und ausführliche Antworten | **Qwen4 für kurze und ausführliche lokale Antworten**, Sprache und Planung ab 2 sowie betriebsbereites lokales Qualitätsmodell |
 | 3 | Automatische öffentliche Websuche | Mit **Websuche** voreingestellt. Sprache und Recherche ab 3, am Raumterminal auch Terminals ab 3. [Details](FREIGABEN.md) |
 
 Browser, zusätzliche USB-Mikrofone, ALSA, Kameras und Raumterminals nutzen dieselben persönlichen Webrechte. Ein Mikrofonwechsel trennt die laufende Rückfrage. Um öffentliche Recherche zu sperren, das Webrecht im Stimmprofil entziehen oder B1 offline starten.
@@ -65,7 +65,7 @@ Nur der Suchdienst ruft öffentliche Seiten ab. Der Anbieter erhält den Suchbeg
 
 ## 21.7 und 21.8 · Modell und Ausdruck
 
-**21.7** Kurze Fragen gehen an `chat-default`. Bei komplexeren Fragen kann die freigegebene lokale Analyse über `chat-quality` antworten. JARVIS berücksichtigt Ressourcen, Modellstatus und die Art der Sprachprobe. Der getrennte Planerzugang nimmt nur System- und Benutzernachrichten an. Es gibt keine Agentensitzung. Bei Überlastung, Zeitüberschreitung oder fehlender Verfügbarkeit kann JARVIS einmal lokal zum Kurzchat wechseln. Abgewiesene Werkzeugaufrufe lösen keinen zweiten Versuch aus.
+**21.7** Auch bei kurzen Fragen kann das freigegebene Qualitätsmodell über `chat-quality` antworten. `chat-default` bleibt die schnelle Reserve. Die Länge bestimmt JARVIS getrennt von der Modellwahl. JARVIS berücksichtigt Ressourcen, Modellstatus und die Art der Sprachprobe. Der getrennte Planerzugang nimmt nur System- und Benutzernachrichten an. Es gibt keine Agentensitzung. Bei Überlastung, Zeitüberschreitung oder fehlender Verfügbarkeit kann JARVIS einmal lokal zum Kurzchat wechseln. Abgewiesene Werkzeugaufrufe lösen keinen zweiten Versuch aus.
 
 **21.8** Das gewählte Persönlichkeitsprofil bestimmt den Stil und die Obergrenze für Sarkasmus. **Situativer Ausdruck** unterstützt kurze Rückfragen, spielerische Themen und sachliche Korrekturen. Piper passt Tempo und Variation pro Gesprächsantwort innerhalb der vorhandenen Grenzen an. „Langsamer“ oder „Schneller“ spricht dieselbe letzte Antwort mit angepasstem Tempo. Gespeicherte Stimmen, Lautstärke, Aktivierungstext und Mikrofoneinstellungen bleiben unverändert.
 

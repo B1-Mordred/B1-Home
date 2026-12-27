@@ -22,7 +22,7 @@ RIGHTS = {
     "calendar": 3, "tasks": 3, "files": 3, "scene": 3, "reports": 3,
     "initiative": 3, "delegation": 3, "partner": 3, "duplex": 3, "nodes": 3, "adapterRead": 3,
     "inventory": 3, "booking": 4, "world": 3, "vacuum": 3, "semantic": 3, "preferences": 3, "refine": 3,
-    "extended": 3, "handoff": 3, "deep": 3, "summary": 3,
+    "extended": 3, "handoff": 3, "deep": 2, "summary": 3,
 }
 REQUIRES = {
     "booking": "inventory", "adapterRead": "nodes",
@@ -128,6 +128,9 @@ def _legacy(role, levels, grants):
         common.update(ACTIONS)
         if not any(k.startswith("cam/") for k in active):
             common.discard("ptz")
+    # Never activate a previously ineffective legacy grant after lowering this minimum.
+    if level < 3:
+        common.discard("deep")
     common = {k for k in common if RIGHTS[k] <= level}
     common = {k for k in common if k not in REQUIRES or REQUIRES[k] in common}
     return active, dict(level=level, rights=sorted(common), faceDevices=faces, review=review)

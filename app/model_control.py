@@ -114,7 +114,8 @@ def choose(report,prefs,task,*,allow_quality=True,confirmed=False):
     level=prefs["effective"]
     if task=="voice":
         level=min(level,prefs.get("speakerLimit",level))
-        allow_quality=(allow_quality and prefs.get("speakerLimit",4)>=3 and prefs.get("planLimit",4)>=3)
+        if not allow_quality or prefs.get("planLimit",level)<2:
+            return Route("fast",task,"CPU-Reserve",level)
     elif task in ("logic","selection"):
         level=min(level,prefs.get("planLimit",level))
     reserve=Route("fast",task,"CPU-Reserve",level)

@@ -11,7 +11,7 @@ window.voiceUI=(()=>{
   const advanced={semantic:"Lokale KI für Rückfragen und erlaubte Lesezugriffe",
     preferences:"Persönliche Antwortvorlieben speichern",
     expression:"Situativer Ausdruck · Stufe 2",extended:"Längerer Verlauf · 10 Minuten",
-    handoff:"Gespräch in einen anderen Raum mitnehmen",deep:"Komplexe Fragen lokal analysieren",
+    handoff:"Gespräch in einen anderen Raum mitnehmen",deep:"Qwen4 für kurze und ausführliche lokale Antworten · ab Stufe 2",
     summary:"Quellen mit lokaler KI auswählen",autoWeb:"Automatische Websuche bei öffentlichen Fragen und Wissenslücken · Stufe 3",
   };
   Object.assign(permissions,advanced);
@@ -102,7 +102,7 @@ window.voiceUI=(()=>{
     reads.append(element("strong","Quellen und Dialog"));
     actions.append(element("strong","Werkzeuge und Aktionen"));
     options.append(element("summary","Erweiterter Dialog und Recherche"),
-      element("small","Längerer Verlauf und Übergabe brauchen Gesprächsrechte. Lokale KI-Auswahl und Analyse benötigen Planung ab Stufe 3."));
+      element("small","Längerer Verlauf und Übergabe brauchen Gesprächsrechte. Werkzeugfreie Sprachantworten brauchen Planung und Sprache ab Stufe 2. Die KI-Zielauswahl und Werkzeugnutzung brauchen mindestens Stufe 3."));
     const checks={};
     for(const [name,title] of Object.entries(permissions)){
       const box=advanced[name]?options:["research","location","context","calendar","tasks","files","inventory","scene","reports"].includes(name)?reads:actions;
