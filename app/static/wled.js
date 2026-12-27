@@ -1,0 +1,172 @@
+"use strict";
+window.wledUI=({panel,sendAction,confirmAction,bind,options,reload,val,empty})=>{
+  let scope="",model=null,layout="";
+  const device=()=>val("wledDevice"),num=id=>$(id).valueAsNumber;
+  const label=id=>val(id).trim().toLowerCase();
+  const current=()=>model?.devices.find(row=>row.device===device());
+  const text=(id,value)=>$(id).textContent=value;
+  const rgb=["weiß","rot","grün","blau","türkis","violett","gelb","orange","rosa"];
+  options("wledCap",["Aus","Lesen und Vorschau","Direkt schalten","Ausschalttimer","Geplantes Lichtbild"].map((x,i)=>[i,i+" · "+x]));
+  function reset(){
+    scope="";model=null;layout="";empty("wledRows");$("wledPanel").hidden=true;
+    empty("wledDevice","wledScene","wledFeedback","wledTitle","wledWhen");
+    for(const id of ["wledKey","wledName","wledSceneName"])$(id).value="";
+    $("wledCap").value="2";$("wledMax").value=60;
+  }
+  function palette(r){
+    return [...(r.white?["warmweiß"]:[]),...(r.rgb?rgb:[]),"aus"];
+  }
+  function sections(){
+    const r=current(),count=Number(val("wledCount"));
+    empty("wledRows");
+    for(let i=0;i<count;i++){
+      const row=document.createElement("div");
+      row.className="row";
+      function field(title,tag){
+        const label=document.createElement("label"),input=document.createElement(tag);
+        label.append(title,input);row.append(label);
+        return input;
+      }
+      const end=field("Abschnitt "+(i+1)+" bis Pixel","input");
+      end.type="number";end.min=i+1;end.max=r.pixels-count+i+1;
+      end.value=Math.floor((i+1)*r.pixels/count);end.disabled=i===count-1;
+      const paint=field("Farbe","select"),motion=field("Effekt","select");
+      for(const color of palette(r))paint.add(new Option(color,color));
+      for(const name of ["Dauerlicht","Lauflicht vorwärts","Lauflicht rückwärts"])motion.add(new Option(name));
+      $("wledRows").append(row);
+    }
+  }
+  function zones(){
+    let start=0;
+    return Array.from($("wledRows").children,row=>{
+      const stop=row.querySelector("input").valueAsNumber;
+      const [paint,motion]=row.querySelectorAll("select");
+      if(!Number.isInteger(stop)||stop<=start||stop>current().pixels)throw new Error("Bitte die Pixelgrenzen aufsteigend angeben.");
+      const zone={start,stop,col:[paint.value,"aus","aus"],fx:motion.selectedIndex?28:0,rev:motion.selectedIndex===2,
+        sx:num("wledSpeed"),ix:num("wledIntensity")};
+      start=stop;
+      return zone;
+    });
+  }
+  function mode(){
+    const op=val("wledMode");
+    $("wledSplit").hidden=op!=="split";
+    $("wledPaint").hidden=["dim","zones"].includes(op);
+    $("wledSections").hidden=op!=="zones";
+    $("wledRange").hidden=!["chase","solid"].includes(op);
+    $("wledMotion").hidden=op!=="chase"&&op!=="zones";
+    $("wledReverse").parentElement.hidden=op==="zones";
+    $("wledCustom").hidden=$("wledPaint").hidden||val("wledColor")!=="rgbw";
+  }
+  function scene(){
+    const r=current(),missing=!val("wledScene");
+    $("wledDelete").disabled=missing||model.level<2;
+    $("wledPlay").disabled=missing||!r||r.level<2;
+    $("wledSchedule").disabled=missing||!r||r.auto<4;
+  }
+  function select(){
+    const r=current();
+    $("wledKey").value=r?.device||"";$("wledName").value=r?.name||"";
+    $("wledMax").value=r?.maximum??60;$("wledCap").value=r?.cap??2;
+    $("wledSettings").open=!r;
+    $("wledControls").hidden=!r;
+    $("wledPair").disabled=model.level<2;
+    $("wledLimit").disabled=$("wledForget").disabled=!r||model.level<2;
+    $("wledOff").disabled=!r;
+    $("wledView").disabled=!r||r.level<1;
+    text("wledFeedback","");
+    text("wledTitle",r?r.name+" · "+r.pixels+" Pixel · "+(r.white?"RGBW":"RGB")+" · Stufe "+r.level+" · max. "+r.maximum+" %":"Leuchte einrichten");
+    if(!r){layout="";empty("wledRows","wledScene");return;}
+    const key=[r.device,r.pixels,r.slots,r.rgb,r.white].join("/");
+    const changed=key!==layout;layout=key;
+    const colors=palette(r).map(x=>[x,x]);
+    options("wledColor",r.rgb?[...colors,["rgbw","Eigener Farbton"]]:colors);
+    options("wledSecond",colors);
+    $("wledWhite").disabled=!r.white;
+    $("wledStart").max=$("wledEnd").max=r.pixels;
+    if(changed){
+      $("wledMode").value="solid";$("wledColor").selectedIndex=0;
+      $("wledStart").value=1;$("wledEnd").value=r.pixels;
+      $("wledCut").max=r.pixels-1;$("wledCut").value=Math.floor(r.pixels/2);
+      $("wledBrightness").value=Math.min(30,r.maximum);
+      $("wledReverse").checked=false;
+      const count=Math.min(r.pixels,r.slots);
+      options("wledCount",Array.from({length:count},(_,i)=>[i+1,String(i+1)]));
+      $("wledCount").value=Math.min(2,count);
+      sections();
+    }
+    $("wledBrightness").max=r.maximum;
+    if(num("wledBrightness")>r.maximum)$("wledBrightness").value=r.maximum;
+    options("wledScene",r.scenes.map(x=>[x,x]));
+    $("wledApply").disabled=$("wledCapture").disabled=r.level<2;
+    $("wledSim").disabled=r.level<1;
+    $("wledTimer").disabled=r.auto<3;
+    $("wledJob").hidden=!r.timer;
+    text("wledWhen",r.timer?r.timer.mode+" · "+new Date(r.timer.when*1000).toLocaleTimeString("de-DE"):"");
+    mode();scene();
+  }
+  function render(s){
+    if(!s.wled?.enabled||scope!==s.project)reset();
+    if(!s.wled?.enabled)return;
+    model=s.wled;scope=s.project;
+    $("wledPanel").hidden=false;
+    options("wledDevice",model.devices.map(r=>[r.device,r.name+" · "+r.device]));
+    select();
+  }
+  function command(){
+    const op=val("wledMode"),cmd={op,brightness:num("wledBrightness")};
+    if(op==="dim")return cmd;
+    if(op==="zones")return {...cmd,zones:zones()};
+    cmd.color=val("wledColor");
+    if(cmd.color==="rgbw")cmd.color=[...val("wledRGB").slice(1).match(/../g).map(x=>parseInt(x,16)),current().white?num("wledWhite"):0];
+    if(op==="split")return {...cmd,cut:num("wledCut"),second:val("wledSecond")};
+    if(op==="chase")Object.assign(cmd,{speed:num("wledSpeed"),intensity:num("wledIntensity"),reverse:$("wledReverse").checked});
+    return {...cmd,start:num("wledStart")-1,stop:num("wledEnd")};
+  }
+  async function send(verb,data={}){
+    const value={device:device(),...data};
+    let out=await sendAction("wled",{verb,value});
+    if(out.token){
+      $("stepUp").hidden=false;$("extraCode").value="";
+      let ok,code;
+      try{ok=await confirmAction(out.preview);code=val("extraCode");}
+      finally{$("stepUp").hidden=true;$("extraCode").value="";}
+      if(!ok||!panel.open){if(panel.open)await sendAction("discard");return "Verworfen.";}
+      out=await sendAction("confirm",{token:out.token,code});
+    }
+    if(!["view","simulate"].includes(verb)){
+      await reload();
+      if(verb==="pair"){$("wledDevice").value=value.device;select();}
+    }
+    if(device()===value.device)text("wledFeedback",out.text);
+    return out.text;
+  }
+  $("wledCount").onchange=sections;
+  $("wledDevice").onchange=select;
+  $("wledScene").onchange=scene;
+  $("wledMode").onchange=$("wledColor").onchange=mode;
+  const limits=()=>({name:label("wledName"),cap:Number(val("wledCap")),maximum:num("wledMax")});
+  bind("wledPair",()=>send("pair",{device:label("wledKey"),...limits()}));
+  bind("wledLimit",()=>send("limit",limits()));
+  bind("wledForget",()=>send("forget"));
+  bind("wledView",()=>send("view"));
+  bind("wledSim",()=>send("simulate",{command:command()}));
+  bind("wledApply",()=>send("command",{command:command()}));
+  bind("wledCapture",()=>send("capture",{name:label("wledSceneName")}));
+  bind("wledPlay",()=>send("command",{command:{op:"scene",name:val("wledScene")}}));
+  bind("wledDelete",()=>send("delete",{name:val("wledScene")}));
+  bind("wledTimer",()=>send("timer",{minutes:num("wledMinutes")}));
+  bind("wledSchedule",()=>send("schedule",{minutes:num("wledMinutes"),name:val("wledScene")}));
+  bind("wledCancel",()=>send("cancel"));
+  // Off must still work while the main desk holds a session lock.
+  $("wledOff").onclick=async()=>{
+    const project=scope,id=device();
+    let message="Aus nicht bestätigt. Bitte vor Ort prüfen.";
+    try{message=(await (await api("desk",{action:"wledStop",project,device:id})).json()).text;}catch{}
+    if(scope===project&&device()===id){
+      $("wledJob").hidden=true;
+      text("wledFeedback",message);
+    }
+  };
+  return {render,reset};
+};

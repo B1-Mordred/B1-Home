@@ -229,6 +229,12 @@ class Displays:
         if key:
             self.w.d.front.speakers.forget(key)
 
+    def light_access(self, r, person):
+        # The default light permission must never grant general terminal access.
+        lights = self.w.d.wled
+        return bool(person.level >= 3 and "wled" in person.rights and not r.get("shared")
+                    and lights.level(r["p"]) >= 2 and lights.rows(r["p"]))
+
     def handsfree(self, r):
         hub = getattr(self.w.d.front, "speakers", None)
         p = r["p"]
@@ -236,7 +242,7 @@ class Displays:
         workspace = self.focus.get(p, {}).get("identity") == r["identity"]
         return bool(r["talk"] and hub and hub.project == p and hub.valid() and not hub.enrollment
                     and source in hub.sources and self.w.level(p, "speakers", "terminals") >= 3
-                    and any(voice_access(person, workspace) for person in hub.vault.profiles(p)))
+                    and any(voice_access(person, workspace) or self.light_access(r, person) for person in hub.vault.profiles(p)))
 
     async def wake(self, r, clip, *, output=False):
         now = time.monotonic()
@@ -371,7 +377,7 @@ class Displays:
             person = hub.vault.identify(p, proof)
             if (
                 not person
-                or not voice_access(person, view is not None)
+                or not (voice_access(person, view is not None) or self.light_access(r, person))
                 or not hub.vault.fresh(person.ident, raw)
             ):
                 raise ValueError()
@@ -391,6 +397,10 @@ class Displays:
             text = transcript["text"].strip()
             if not text:
                 raise ValueError()
+            if not voice_access(person, view is not None):
+                from ..wled import voice
+                if not voice.parse(text):
+                    raise ValueError()
             phrase = normal(text)
             outcome = "denied"
             check()

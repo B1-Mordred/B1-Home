@@ -6,7 +6,7 @@ window.voiceUI=(()=>{
   const inputsBySlot=new Map(), editor=$("voiceEdit");
   const permissions={location:"Standort und Sonnenzeiten · für externe Daten zusätzlich Websuche · Stufe 3",inventory:"Inventar und Lagerorte lesen · Stufe 3",booking:"Inventar nach erneuter Sprachbestätigung buchen · Stufe 4",research:"Websuche · Suchbegriff verlässt B1",context:"Gespräch und Rückfragen",calendar:"Kalender",tasks:"Aufgaben",files:"Projektwissen",
     scene:"Raumauskünfte",reports:"Auftragsergebnisse vorlesen",timer:"Timer",card:"Aufgaben entwerfen",
-    light:"Lichtänderungen vorschlagen",ptz:"Kamera manuell bewegen",
+    wled:"WLED-Licht direkt steuern · unkritisch · Stufe 2",light:"Lichtänderungen vorschlagen",ptz:"Kamera manuell bewegen",
     initiative:"Eigeninitiative und Erklärungen",delegation:"Projektaufträge und globaler Notstopp",partner:"Persönliche Werkstatt und Navigation",duplex:"Gegensprechen im Dialog",nodes:"Raumstatus, Anwesenheit und Gerätestopp",vacuum:"Saugerstatus, Stopp und Vorschläge",world:"Arbeitsplatz und bestätigte Ablageorte"};
   const advanced={semantic:"Lokale KI für Rückfragen und erlaubte Lesezugriffe",
     preferences:"Persönliche Antwortvorlieben speichern",
@@ -109,12 +109,14 @@ window.voiceUI=(()=>{
       checks[name]=choice(box,"permission",name,title,rights.includes(name));
     }
     reads.append(options);target.replaceChildren(reads,actions);
-    let automatic=!rights.includes("manualWeb");
+    let automatic=!rights.includes("manualWeb"), light=rights.includes("wled")||(!edit&&level<2);
     const update=event=>{
+      if(event?.target===checks.wled)light=checks.wled.checked;
       if(event?.target===checks.autoWeb)automatic=checks.autoWeb.checked;
       for(const [name,el] of Object.entries(checks)){
         el.disabled=!(Number(select.value)>=requiredLevel[name])||!!(needs[name]&&!checks[needs[name]]?.checked);
         if(el.disabled)el.checked=false;
+        else if(name==="wled")el.checked=light;
         else if(name==="autoWeb")el.checked=automatic;
       }
     };
@@ -184,7 +186,7 @@ window.voiceUI=(()=>{
       stages.append(element("p",labels[k]+" · "+v.count+" Messungen · Median "+v.median+" ms · P95 "+v.p95+" ms"+(v.slower?" · langsamer":"")));
     }
     const tools={calendar:"Kalender",tasks:"Aufgaben",files:"Projektwissen",web:"Websuche",
-      location:"Standort",inventory:"Inventar",booking:"Buchungen",nodes:"Raumstatus",world:"Arbeitsplatz",vacuum:"Sauger",
+      location:"Standort",inventory:"Inventar",booking:"Buchungen",nodes:"Raumstatus",world:"Arbeitsplatz",vacuum:"Sauger",wled:"WLED-Licht",
       scene:"Kamera",nav:"Werkstatt",mission:"Aufträge",why:"Erklärungen",timer:"Timer",card:"Entwürfe",
       ptz:"Kamerasteuerung",light:"Licht"};
     for(const [k,v] of Object.entries(q.tools||{})){

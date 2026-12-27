@@ -35,6 +35,8 @@ class RoomTurn:
 
 async def answer(world, hub, r, person, text, check, before, *, workspace, booking=None):
     """Called after complete authentication and replay check on every utterance."""
+    from ..wled import voice
+    text=voice.normalize_percent(text)
     p = r["p"]
     source = "term/" + r["name"]
     channel = source + "/" + r["identity"]
@@ -55,6 +57,11 @@ async def answer(world, hub, r, person, text, check, before, *, workspace, booki
     key = dialog.Dialogue.key(ctx)
     previous = store.room_reports.pop(key,None) if store else None
     ctx.reference = routing.begin(ctx,text)
+    if action:=voice.parse(text):
+        if booking or before!=hub.sound.epoch:
+            raise ValueError()
+        ctx.intent=commands.Intent("wled",2,"wled",*action)
+        return await voice.handle(hub,ctx,ctx.intent),None,ctx
     if steps:=routing.plan(text):
         if not workspace or before!=hub.sound.epoch:
             raise ValueError()

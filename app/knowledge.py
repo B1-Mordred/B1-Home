@@ -311,8 +311,10 @@ class Knowledge:
             if getattr(self.front,"desk",None) and (p!=scope or data["private"]):
                 with self.store.db:
                     self.front.desk.world.stop(scope,"Projektwechsel oder Privatsphäre")
+                    self.front.desk.wled.abort(scope)
                     self.front.desk.vacuum.abort(scope,"Projektwechsel oder Privatsphäre")
                     if data["private"] and p!=scope:
+                        self.front.desk.wled.abort(p)
                         self.front.desk.vacuum.abort(p,"Privatsphäre")
             reset(session)
             session.update(project=p,private=data["private"],voiceMemory=data["voiceMemory"])

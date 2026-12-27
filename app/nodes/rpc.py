@@ -1,6 +1,7 @@
 """Small single-operation HTTP services. Only the local web container mounts client sockets."""
 
 import asyncio
+from contextlib import nullcontext
 import json
 import os
 import signal
@@ -9,7 +10,7 @@ import tempfile
 import aiohttp
 from aiohttp import web
 
-SOCKETS = {"vacuum": "/vacuum/gateway.sock", "bus": "/iot/bus.sock", "build": "/forge65/build.sock", "usb": "/usb65/usb.sock"}
+SOCKETS = {"wled": "/wled/gateway.sock", "vacuum": "/vacuum/gateway.sock", "bus": "/iot/bus.sock", "build": "/forge65/build.sock", "usb": "/usb65/usb.sock"}
 
 
 def save(path, data):
@@ -45,9 +46,10 @@ async def serve(service, worker, start=None):
     lock = asyncio.Lock()
 
     async def request(req):
-        if req.content_type != "application/json" or (service not in ("bus", "vacuum") and lock.locked()):
+        if req.content_type != "application/json" or (service not in ("bus", "vacuum", "wled") and lock.locked()):
             raise web.HTTPConflict()
-        async with lock:
+        # WLED serializes per controller so an OFF can invalidate an in-flight check.
+        async with (nullcontext() if service == "wled" else lock):
             try:
                 payload = await req.json()
                 if not isinstance(payload, dict):

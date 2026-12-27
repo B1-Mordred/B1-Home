@@ -70,6 +70,9 @@ chmod 755 .local/progress .local/import
 test ! -L .local/vacuum
 mkdir -p .local/vacuum
 chmod 700 .local/vacuum
+test ! -L .local/wled
+mkdir -p .local/wled
+chmod 700 .local/wled
 test ! -L .local/stations70
 mkdir -p .local/stations70 .local/iot .local/forge65 .local/usb65
 chmod 700 .local/stations70 .local/iot .local/forge65 .local/usb65
@@ -198,6 +201,36 @@ export B1_CAMERAS_ENABLED=false B1_CAMERA_HASH="" B1_CAMERA_LINK_HASH=""
 . ./deploy/cameras.sh
 . ./deploy/nodes.sh
 . ./deploy/valetudo.sh
+# Default on for configured local lights, including installations with an older .env.
+lights_enabled=${B1_WLED_ENABLED:-$(read_value B1_WLED_ENABLED)}
+export B1_WLED_READY=false
+light_compose() {
+  docker compose -p b1-wled -f wled.yaml "$@"
+}
+light_down() {
+  if test -f .local/wled.active; then
+    light_compose down
+    rm -f .local/wled.active .local/wled/gateway.sock
+  fi
+}
+light_start() {
+  test "$B1_WORKBENCH_ENABLED" = true && test "${lights_enabled:-true}" = true || return 0
+  B1_WLED_DEVICES=${B1_WLED_DEVICES:-$(read_value B1_WLED_DEVICES)}
+  test -n "$B1_WLED_DEVICES" || return 0
+  export B1_WLED_DEVICES
+  compose stop web
+  touch .local/wled.active
+  if light_compose up --no-build --pull never --wait --wait-timeout 35 -d lights; then
+    export B1_WLED_READY=true
+  else
+    light_down
+    echo "WLED nicht bereit. B1 startet ohne Lichtsteuerung. B1_WLED_DEVICES prüfen." >&2
+    failed=1
+  fi
+}
+case "$action" in
+  start|stop|restore|install|offline-import|offline|offline-cameras) light_down ;;
+esac
 case "$action" in
   start|stop|restore|remote-on|install|offline-import|offline|offline-cameras|remote-off|web-reload) terminal_down; node_down; vacuum_down ;;
 esac
@@ -404,6 +437,7 @@ start_all() {
     start_candidates
     launch 120 router
     start_search
+    light_start
     launch 120 web
     launch 120 entry
     intro
@@ -431,6 +465,7 @@ case "$action" in
     start_candidates
     launch 90 router
     start_search
+    light_start
     launch 90 web
     launch 90 entry
     touch .local/web.ready

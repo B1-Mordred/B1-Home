@@ -17,7 +17,7 @@ from .model import COMMAND_FRAMES, DIM, FOLLOW_FRAMES, FOLLOW_MODEL, MODEL, PUBL
 ROLES = {"guest": 2, "family": 3, "admin": 4}
 ACTIONS = {"timer": 2, "card": 3, "ptz": 4, "light": 4}
 RIGHTS = {
-    **ACTIONS,
+    **ACTIONS, "wled": 2,
     "context": 2, "expression": 2, "location": 3, "research": 3, "autoWeb": 3, "manualWeb": 3,
     "calendar": 3, "tasks": 3, "files": 3, "scene": 3, "reports": 3,
     "initiative": 3, "delegation": 3, "partner": 3, "duplex": 3, "nodes": 3,
@@ -76,6 +76,15 @@ def details(data):
             or any(not k.startswith("cam/") for k in faces)):
         raise ValueError()
     return name, role, dict(level=level, rights=sorted(rights), faceDevices=faces)
+
+
+def stored_policy(name, role, policy):
+    """Eligible pre-WLED profiles inherit the default until their first explicit choice."""
+    result = details(dict(policy, name=name, role=role))
+    valid = result[2]
+    if not policy.get("wledSet") and not policy.get("review") and valid["level"] >= RIGHTS["wled"]:
+        valid["rights"] = sorted(set(valid["rights"]) | {"wled"})
+    return result
 
 
 @dataclass(frozen=True)
@@ -181,7 +190,7 @@ class Vault:
             if model != MODEL or len(raw) != 3 * DIM * 4:
                 raise ValueError()
             policy = json.loads(rights)
-            _, _, valid = details(dict(policy, name=name, role=role))
+            _, _, valid = stored_policy(name, role, policy)
             yield Person(i, name, role, valid["level"], np.frombuffer(raw, "<f4").reshape((3, DIM)),
                          tuple(valid["rights"]), tuple(valid["faceDevices"]), bool(policy.get("review")))
 
@@ -206,7 +215,7 @@ class Vault:
                 (ident, p, name, role, MODEL, refs.astype("<f4").tobytes()),
             )
             self.db.execute(
-                "INSERT INTO voice_rights VALUES(?,?)", (ident, json.dumps(policy))
+                "INSERT INTO voice_rights VALUES(?,?)", (ident, json.dumps(dict(policy, wledSet=True)))
             )
             self.db.execute("DELETE FROM station")
             inputs.forget_browser(self.db, p)
@@ -230,7 +239,7 @@ class Vault:
                        WHERE project=? AND id=?""", (p, ident)
                 ).fetchone()
                 if previous:
-                    old = details(dict(json.loads(previous[2]), name=previous[0], role=previous[1]))
+                    old = stored_policy(previous[0], previous[1], json.loads(previous[2]))
                     changed = old[1:] != fields[1:]
                 cur = self.db.execute(
                     "UPDATE profiles SET name=?,role=? WHERE project=? AND id=?",
@@ -238,7 +247,7 @@ class Vault:
                 )
                 self.db.execute(
                     "INSERT OR REPLACE INTO voice_rights VALUES(?,?)",
-                    (ident, json.dumps(policy)),
+                    (ident, json.dumps(dict(policy, wledSet=True))),
                 )
             if cur.rowcount != 1:
                 raise ValueError()

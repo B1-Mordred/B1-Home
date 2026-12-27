@@ -1,0 +1,27 @@
+# Only this process can see the fixed IP list. No published ports or vault access.
+services:
+  lights:
+    image: b1-home-web:3
+    command: [app.wled.gateway]
+    environment:
+      B1_WLED_DEVICES: "${B1_WLED_DEVICES:-}"
+    user: "${B1_UID:-1000}:${B1_GID:-1000}"
+    init: true
+    read_only: true
+    restart: unless-stopped
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging: {driver: "none"}
+    mem_limit: 128m
+    pids_limit: 32
+    cpus: 0.5
+    volumes:
+      - ./.local/wled:/wled
+    networks: [light-lan]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.socket(socket.AF_UNIX).connect('/wled/gateway.sock')"]
+      interval: 5s
+      timeout: 2s
+      retries: 5
+networks:
+  light-lan: {driver: bridge}

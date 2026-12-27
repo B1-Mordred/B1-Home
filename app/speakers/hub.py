@@ -998,7 +998,7 @@ class Speakers:
             voice_ok=True
             uncertain=commands.parse(text,ctx.previous) if result.get("uncertain") and not ctx.short and not routing.plan(text) else None
             if result.get("uncertain") and (not uncertain or uncertain.name in (
-                    "web", "dialog", "askWeb", "inventory", "booking", "partner") or
+                    "web", "dialog", "askWeb", "inventory", "booking", "partner", "wled") or
                     uncertain.name=="mission" and uncertain.arg in {"standing","watchInbox","watchStatus","watchQuiet"}):
                 # The pending booking was consumed at turn start. Never reuse
                 # an uncertain confirmation. Stop commands stay available.
@@ -1077,6 +1077,7 @@ class Speakers:
                         "nav":"Ansicht gewechselt",
                         "nodes":"Raum und Geräte",
                         "vacuum":"Saugroboter",
+                        "wled":"WLED-Licht",
                         "world":"Arbeitsplatz abgerufen",
                         "partner":"Projektwissen geprüft",
                         "inventory":"Inventaranfrage",

@@ -19,6 +19,7 @@ from .nodes.home import Home
 from .valetudo.control import Vacuums
 from .valetudo.geometry import SurveyError
 from .valetudo.protocol import ActionBlocked
+from .wled.control import Lights
 from .world import World
 from .life import Life
 from .places.service import Locations, Problem as LocationProblem
@@ -77,6 +78,7 @@ class Desk:
         self.partner=Lab(self)
         self.nodes=Home(self)
         self.vacuum=Vacuums(self)
+        self.wled=Lights(self)
         self.world=World(self)
         self.life=Life(self)
         self.locations=Locations(self)
@@ -97,6 +99,7 @@ class Desk:
         self.locations.erase(p)
         self.world.erase(p)
         self.vacuum.erase(p)
+        self.wled.erase(p)
         self.nodes.erase(p)
         self.initiative.erase(p)
         if getattr(self.front, "speakers",None):
@@ -121,7 +124,7 @@ class Desk:
            UNION SELECT project FROM mandate_facts UNION SELECT project FROM mandate_lessons
            UNION SELECT project FROM inventory_items UNION SELECT project FROM inventory_grants UNION SELECT project FROM assistance
            UNION SELECT project FROM partner_models UNION SELECT project FROM partner_skills UNION SELECT project FROM partner_notes
-           UNION SELECT project FROM vacuums UNION SELECT project FROM vacuum_events
+           UNION SELECT project FROM wled_lights UNION SELECT project FROM vacuums UNION SELECT project FROM vacuum_events
            UNION SELECT project FROM node_rooms UNION SELECT project FROM node_devices
            UNION SELECT project FROM world_items UNION SELECT project FROM world_events UNION SELECT project FROM world_lessons
            UNION SELECT project FROM life_records UNION SELECT project FROM life_events UNION SELECT project FROM locations""")]
@@ -141,6 +144,7 @@ class Desk:
             self.plan.closing=True
             with self.db:self.life.shutdown()
             await self.world.shutdown()
+            await self.wled.shutdown()
             await self.vacuum.shutdown()
             await self.nodes.shutdown()
             tasks.extend(t for _,t in self.plan.executing.values())
@@ -350,7 +354,7 @@ class Desk:
             benchmarks=[dict(r) for r in self.db.execute("SELECT * FROM benchmarks ORDER BY created DESC LIMIT 8")],
             cameras=bool(getattr(getattr(self.front,"rooms",None),"enabled",False)),
             policy=self.policy.view(p),organizer=self.ops.state(p),visual=self.ops.vision.state(p),
-            initiative=self.initiative.state(p),control=self.board.state(p),partner=self.partner.state(p),nodes=self.nodes.state(p),vacuum=self.vacuum.state(p),
+            initiative=self.initiative.state(p),control=self.board.state(p),partner=self.partner.state(p),nodes=self.nodes.state(p),vacuum=self.vacuum.state(p),wled=self.wled.state(p),
             facts=rows("SELECT id,body FROM items WHERE project=? AND kind<>'episode' ORDER BY created DESC LIMIT 200"),
             past=rows("SELECT slot,body,source,created,ended FROM past WHERE project=? ORDER BY ended DESC LIMIT 25"),
             shared=rows("""SELECT i.id,i.body,s.target FROM items i JOIN shared s ON i.id=s.item
@@ -392,6 +396,7 @@ class Desk:
             self.db.execute("DELETE FROM life_watch WHERE project=?",(p,))
             self.nodes.abort(p)
             self.vacuum.abort(p)
+            self.wled.abort(p)
             self.initiative.halt(p)
             self.ops.revoked(p)
             self.db.execute("UPDATE plans SET status='Unterbrochen' WHERE project=? AND status='Wartet'",(p,))
@@ -763,6 +768,8 @@ class Desk:
             return await self.world.commit(p,s,a,data)
         if action=="survey":
             return await self.vacuum.survey.commit(p,s,a,data)
+        if action=="wled":
+            return await self.wled.commit(p,s,a,data)
         if action=="vacuum":
             return await self.vacuum.commit(p,s,a,data)
         if action=="nodes":
@@ -951,6 +958,8 @@ class Desk:
             return await self.world.request(p,s,a)
         if op=="survey":
             return await self.vacuum.survey.request(p,s,a)
+        if op=="wled":
+            return await self.wled.request(p,s,a)
         if op=="vacuum":
             return await self.vacuum.request(p,s,a)
         if op=="nodes":
@@ -1116,6 +1125,11 @@ class Desk:
                 return web.json_response(self.world.halt(p,data["verb"],data.get("name","")))
             except ERRORS:
                 return fail(422,"Freigabe prüfen.")
+        if data.get("action")=="wledStop" and data.get("project")==p:
+            try:
+                return web.json_response(await self.wled.stop(p,data["device"]))
+            except ERRORS:
+                return fail(422,"WLED · Ausschalten nicht bestätigt. Bitte vor Ort prüfen.")
         if data.get("action")=="vacuumStop" and data.get("project")==p:
             try:
                 return web.json_response(await self.vacuum.halt(p,data["device"]))
@@ -1175,6 +1189,8 @@ class Desk:
                 return fail(422,"Persönliche Autonomie · Eingaben, Anmeldecode, Projektfreigaben und Datenstand prüfen.")
             if data.get("action")=="world" or pending and pending[3]=="world":
                 return fail(422,"Arbeitsplatz · Eingaben, Projektfreigaben, Anmeldecode, Messwerte und Dienststatus prüfen.")
+            if data.get("action")=="wled" or pending and pending[3]=="wled":
+                return fail(422,"WLED · Gerät, Stufen, Grenzen, Code und Verbindung prüfen.")
             if data.get("action")=="vacuum" or pending and pending[3]=="vacuum":
                 return fail(422,"Sauger · Freigabe, Ziel, Anmeldecode und aktuellen Gerätestatus prüfen. Unbestätigte Befehle nicht wiederholen.")
             if data.get("action")=="nodes" or pending and pending[3]=="nodes":

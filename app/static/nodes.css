@@ -32,3 +32,11 @@
   #nodes .nodeScene,#nodes .nodeStrip{grid-template-columns:1fr;gap:8px}
   #nodes .nodeObject{grid-template-columns:repeat(2,minmax(0,1fr));border-top:1px solid var(--edge)}
 }
+#wledPanel{border:1px solid var(--edge);border-radius:16px;padding:0 1rem 1rem;margin:1rem 0;background:linear-gradient(120deg,#10242e88,#0b172450)}
+#wledPanel .row{align-items:end;gap:.8rem;margin:.75rem 0;flex-wrap:wrap}
+#wledPanel input[type=number]{max-width:7rem}
+#wledPanel input[type=color]{height:2.6rem;width:6rem;padding:3px}
+#wledPanel select{max-width:100%}
+#wledPanel .nodeStrip{grid-template-columns:repeat(auto-fit,minmax(min(100%,21rem),1fr))}
+#wledFeedback{display:block;color:var(--a);overflow-wrap:anywhere}
+#wledOff{color:#ffb69e;border-color:#bc715b}

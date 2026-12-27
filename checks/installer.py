@@ -417,6 +417,27 @@ esac
         self.assertIn("terminals.yaml down",self.invoke("offline"))
         self.assertNotIn("terminals.yaml",self.invoke("start"))
 
+    def test_local_lights_default_on_and_explicit_revoke(self):
+        self.assertNotIn("wled.yaml",self.invoke("install"))
+        settings=self.root/".env"
+        self.assertIn("B1_WLED_ENABLED=true",settings.read_text())
+        # An existing installation only needs its controller addresses.
+        settings.write_text(settings.read_text().replace("B1_WLED_ENABLED=true","").replace(
+            "B1_WLED_DEVICES=", "B1_WLED_DEVICES=ecke=192.168.65.40"))
+        for mode in ("offline","start"):
+            log=self.invoke(mode)
+            self.assertIn("wled.yaml up --no-build --pull never",log)
+            self.assertLess(log.index("-d lights"),log.index("120 web"))
+            self.assertNotIn("wled.yaml build",log)
+        with settings.open("a") as f:
+            f.write("\nB1_WLED_ENABLED=false\n")
+        log=self.invoke("offline")
+        self.assertIn("wled.yaml down",log)
+        self.assertNotIn("-d lights",log)
+        self.assertNotIn("wled.yaml",self.invoke("start"))
+        self.env.update(B1_WLED_ENABLED="true",B1_WORKBENCH_ENABLED="false")
+        self.assertNotIn("-d lights",self.invoke("offline"))
+
     def test_valetudo_offline_and_revoke(self):
         self.invoke("install")
         self.invoke("offline-valetudo",False)

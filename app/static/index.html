@@ -6,7 +6,7 @@
   <link rel="stylesheet" href="/console.css"><link rel="stylesheet" href="/nodes.css"><link rel="stylesheet" href="/vacuum.css"><link rel="stylesheet" href="/world.css"><link rel="stylesheet" href="/life.css"><link rel="stylesheet" href="/inventory.css"><link rel="stylesheet" href="/locations.css">
   <script defer src="/initiative.js"></script><script defer src="/delegation.js"></script>
   <script defer src="/ui.js"></script><script defer src="/character.js"></script><script defer src="/ring.js"></script><script defer src="/console.js"></script><script defer src="/dimensions.js"></script>
-  <script defer src="/speakers.js"></script><script defer src="/flows.js"></script><script defer src="/companion.js"></script><script defer src="/vision.js"></script><script defer src="/jarvis.js"></script><script defer src="/rooms.js"></script><script defer src="/partner.js"></script><script defer src="/nodes.js"></script><script defer src="/survey.js"></script><script defer src="/vacuum.js"></script><script defer src="/world.js"></script><script defer src="/life.js"></script><script defer src="/inventory.js"></script><script defer src="/locations.js"></script><script defer src="/desk.js"></script>
+  <script defer src="/speakers.js"></script><script defer src="/flows.js"></script><script defer src="/companion.js"></script><script defer src="/vision.js"></script><script defer src="/jarvis.js"></script><script defer src="/rooms.js"></script><script defer src="/partner.js"></script><script defer src="/nodes.js"></script><script defer src="/survey.js"></script><script defer src="/wled.js"></script><script defer src="/vacuum.js"></script><script defer src="/world.js"></script><script defer src="/life.js"></script><script defer src="/inventory.js"></script><script defer src="/locations.js"></script><script defer src="/desk.js"></script>
 </head>
 <body>
 <header id="topline">
@@ -501,6 +501,68 @@
   </section>
   <section id="nodes" hidden>
     <div class="nodeStrip"><div><small>B1 &nbsp; / &nbsp; JARVIS 6.5</small><h3>Wohnung und Geräte</h3></div><output id="nodeLink"></output></div>
+    <section id="wledPanel" hidden aria-label="WLED-Lichtsteuerung">
+      <div class="nodeStrip">
+        <div><small>WLED &nbsp; / &nbsp; LOKAL · UNKRITISCH</small><h3 id="wledTitle">Licht</h3></div>
+        <div class="row"><label>Leuchte<select id="wledDevice"></select></label>
+          <button id="wledView">Status lesen</button><button id="wledOff">Aus</button></div>
+      </div>
+      <output id="wledFeedback" role="status"></output>
+      <details id="wledSettings">
+        <summary>Leuchten und Grenzen</summary>
+        <p>Trage die Kennung aus B1_WLED_DEVICES ein. Vergleiche beim Zuordnen MAC-Adresse und Pixelzahl mit WLED. Der Name dient als Sprachziel.</p>
+        <div class="row">
+          <label>Kennung<input id="wledKey" maxlength="31" placeholder="ecke"></label>
+          <label>Name für Sprache<input id="wledName" maxlength="40" placeholder="Eckleuchte"></label>
+          <label>Gerätestufe<select id="wledCap"></select></label>
+          <label>Maximum in %<input id="wledMax" type="number" min="1" max="100" value="60"></label>
+        </div>
+        <div class="row"><button id="wledPair">Neue Leuchte zuordnen</button>
+          <button id="wledLimit">Auswahl ändern</button><button id="wledForget">Zuordnung löschen</button></div>
+      </details>
+      <div id="wledControls" hidden>
+        <div class="row">
+          <label>Modus<select id="wledMode"><option value="solid">Dauerlicht</option><option value="chase">Lauflicht</option>
+            <option value="split">Zwei Farben</option><option value="zones">Eigene Abschnitte</option><option value="dim">Nur dimmen</option></select></label>
+          <label id="wledPaint">Farbe<select id="wledColor"></select></label>
+          <label>Helligkeit in %<input id="wledBrightness" type="number" min="1" value="30"></label>
+          <button id="wledSim">Vorschau</button><button id="wledApply">Direkt schalten</button>
+        </div>
+        <div class="row" id="wledCustom" hidden>
+          <label>RGB<input id="wledRGB" type="color" value="#0088ff"></label>
+          <label>Weißkanal 0–255<input id="wledWhite" type="number" min="0" max="255" value="0"></label>
+        </div>
+        <div id="wledRange" class="row">
+          <label>Erstes Pixel<input type="number" id="wledStart" min="1"></label>
+          <label>Letztes Pixel<input type="number" id="wledEnd" min="1"></label>
+          <span>Außerhalb bleibt es dunkel.</span>
+        </div>
+        <div id="wledSplit" class="row" hidden>
+          <label>Farbwechsel nach Pixel<input type="number" id="wledCut" min="1"></label>
+          <label>Zweite Farbe<select id="wledSecond"></select></label>
+        </div>
+        <div id="wledSections" hidden>
+          <div class="row"><label>Anzahl der Abschnitte<select id="wledCount"></select></label>
+            <span>Jeder Abschnitt beginnt direkt nach dem vorigen. Ändern der Anzahl teilt den Streifen neu auf.</span></div>
+          <div id="wledRows"></div>
+        </div>
+        <div id="wledMotion" class="row" hidden>
+          <label>Tempo<input id="wledSpeed" type="range" min="0" max="255" value="115"></label>
+          <label>Intensität<input id="wledIntensity" type="range" min="0" max="255" value="110"></label>
+          <label class="toggle"><input id="wledReverse" type="checkbox">Richtung umkehren</label>
+        </div>
+        <details><summary>Lichtbilder und Zeitaufträge</summary>
+          <p>Das aktuelle Lichtbild aus WLED übernehmen. Beim Abruf gelten die aktuellen Grenzen. Pro Leuchte ist ein Zeitauftrag möglich. Manuelles Schalten ersetzt ihn.</p>
+          <div class="row"><label>Name<input id="wledSceneName" maxlength="40" placeholder="Kinoatmosphäre"></label>
+            <button id="wledCapture">Aktuelles Licht speichern</button></div>
+          <div class="row"><label>Lichtbild<select id="wledScene"></select></label>
+            <button id="wledPlay">Lichtbild starten</button><button id="wledDelete">Löschen</button></div>
+          <div class="row"><label>In Minuten<input id="wledMinutes" type="number" min="1" max="180" value="15"></label>
+            <button id="wledTimer">Ausschalten · Stufe 3</button><button id="wledSchedule">Lichtbild starten · Stufe 4</button></div>
+        </details>
+        <div class="row" id="wledJob" hidden><span id="wledWhen"></span><button id="wledCancel">Zeitauftrag verwerfen</button></div>
+      </div>
+    </section>
     <section id="vacPanel" hidden aria-label="Valetudo">
       <div class="vacHeader">
         <div><small>VALETUDO &nbsp; / &nbsp; LOKAL</small><h3 id="vacState" role="status">Saugroboter</h3></div>

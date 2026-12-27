@@ -60,6 +60,8 @@ PAGES={"sprachmodus":"voice","arbeitsmodus":"sources","werkstatt":"partner","pro
        "anwendungen":"apps","wissen":"sources","system":"power","aufträge":"tasks"}
 
 def parse(text, previous=""):
+    from ..wled.voice import normalize_percent, parse as light_intent
+    text=normalize_percent(text)
     if (
         not isinstance(text, str)
         or not text.isprintable()
@@ -106,6 +108,8 @@ def parse(text, previous=""):
         return Intent("capabilities", 1, "speakers", "missingSearch")
     if query:
         return Intent("web", 3, "research", query)
+    if light:=light_intent(text):
+        return Intent("wled",2,"wled",*light)
     from ..valetudo.voice import parse as vacuum_intent
     vacuum=vacuum_intent(simple)
     if vacuum:return Intent("vacuum",3,"vacuum",*vacuum)
@@ -611,6 +615,9 @@ async def dispatch(hub, ctx, text):
         answer=hub.front.desk.world.query(ctx.project,(intent.arg,intent.value),session,ctx)
         if session and intent.arg!="where":ctx.nav="world"
         return answer
+    if intent.name=="wled":
+        from ..wled.voice import handle
+        return await handle(hub,ctx,intent)
     if intent.name=="vacuum":
         from ..valetudo.voice import handle
         return await handle(hub,ctx,intent)

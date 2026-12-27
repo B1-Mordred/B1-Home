@@ -94,7 +94,7 @@
   }
   function reset(){
     info("");
-    assistant.reset();locations.reset();inventory.reset();life.reset();world.reset();measures.clear();vacuum.reset();nodes.reset();partner.reset();board.reset();initiative.reset();
+    assistant.reset();locations.reset();inventory.reset();life.reset();world.reset();measures.clear();vacuum.reset();wled.reset();nodes.reset();partner.reset();board.reset();initiative.reset();
     rooms.reset();
     eyes.reset();
     extra.reset();
@@ -258,6 +258,7 @@
   const toolNames={plan:"Aufträge",files:"Dateien",python:"Python-Skills",memory:"Gedächtnis",rules:"Regeln",research:"Webbeobachtung",github:"GitHub",office:"Office",cad:"CAD",browser:"Browser",git:"Git",desktop:"Desktop",docker:"Docker",calendar:"Kalender",mail:"E-Mail",tasks:"Aufgaben und Entscheidungen",home:"Smart Home",vision:"Sehen",cameras:"Kameras und Räume",speakers:"Sprachbefehle"};
   toolNames.initiative="Eigeninitiative";toolNames.delegation="Projektaufträge";
   toolNames.partner="Werkstatt";toolNames.practice="Lernabläufe";
+  toolNames.wled="WLED · Licht (unkritisch)";
   toolNames.vacuum="Valetudo · Saugroboter";
   toolNames.nodes="Geräte und Räume";toolNames.firmware="Firmware und USB";
   toolNames.world="Arbeitsplatz";toolNames.regulation="Zielregelung";toolNames.terminals="Übergabe und Terminal-USB";
@@ -272,6 +273,7 @@
   };
   const life=window.lifeUI({panel,sendAction,confirmAction,action,bind,options,block,val,empty,show,levels,run});
   const world=window.worldUI({panel,sendAction,confirmAction,action,bind,options,block,val,empty,show,levels,busy:()=>!!ctrl});
+  const wled=window.wledUI({panel,sendAction,confirmAction,bind,options,reload,val,empty});
   const vacuum=window.vacuumUI({panel,sendAction,confirmAction,bind,options,reload,val,empty,run,download});
   const nodes=window.nodeUI({panel,vacuum,sendAction,confirmAction,action,bind,options,block,reload,val,empty,levels,run});
   const partner=window.partnerUI({panel,sendAction,confirmAction,action,bind,options,block,reload,val,empty,show,levels,run,load:rows=>extra.loadSteps(rows)});
@@ -471,7 +473,7 @@
     eyes.render(s);
     $("deskProject").textContent="B1  /  "+s.project+"  ·  Stufe "+s.policy.level;
     renderControl(s);
-    extra.render(s);partner.render(s);nodes.render(s);vacuum.render(s);
+    extra.render(s);partner.render(s);nodes.render(s);vacuum.render(s);wled.render(s);
     searches.forEach((option,i)=>{
       if(!option.saving&&option.revision===revisions[i])applySearch(option,s);
       showSearch(option);
