@@ -265,7 +265,7 @@ function say(sentence,serial=null,slot="0",sink=$("output").value,ticket="",star
       url=URL.createObjectURL(audio);
       outputId=r.headers.get("X-B1-Playback");
       output.src=url;
-      if(output.setSinkId)await output.setSinkId(sink);
+      await routeAudio(output,sink);
       if(mark!==generation||request.signal.aborted)return;
       synthesis=null;
       await new Promise((resolve,reject)=>{
@@ -316,7 +316,10 @@ function defaultsForVoice(s){
   $("wake").checked=!s.voiceRemembered&&voiceSetting("wake");
   if($("wake").checked)openMic(false);
 }
-try{$("voiceBrief").checked=localStorage.getItem("b1.voice.voiceBrief")==="on";}catch{}
+try{
+  $("voiceBrief").checked=localStorage.getItem("b1.voice.voiceBrief")==="on";
+  $("speak").checked=localStorage.getItem("b1.voice.speak")==="on";
+}catch{}
 $("voiceBrief").onchange=()=>rememberVoiceSetting("voiceBrief");
 $("speak").onchange=()=>{rememberVoiceSetting("speak");if(!$("speak").checked){stopCue();synthesis?.abort();output.pause();finishSound?.();}};
 // Only server metadata can open a setting. Never interpret captions, model text or HTML.
@@ -508,16 +511,38 @@ function micState(){
   $("listening").textContent=recording?(manual&&voiceSerial?"Aufnahme endet nach 2 Sekunden Pause oder mit „Fertig“":"Aufnahme läuft …"):!stream?"Mikrofon aus":
     window.voiceUI?.replyOpen()?"Rückfrage ohne Aktivierungswort möglich":"Warte auf „"+wakePhrase+"“";
 }
+// Device IDs stay in this browser. A saved selection never grants microphone access.
+function savedAudioDevice(key){
+  try{return localStorage.getItem("b1.voice."+key)||"";}catch{return "";}
+}
+function saveAudioDevice(key,value){
+  try{localStorage.setItem("b1.voice."+key,value);}catch{}
+}
+function deviceOptions(select,list,value,kind){
+  select.length=1;
+  for(const d of list)select.add(new Option(d.label||kind+" "+select.length,d.deviceId));
+  if(value&&!list.some(d=>d.deviceId===value)){
+    const missing=new Option(kind+" fehlt",value);
+    missing.dataset.missing="yes";select.add(missing);
+  }
+  select.value=value;
+}
+async function routeAudio(player,sink){
+  if(sink&&!player.setSinkId)throw new Error("Gewählte Ausgabe nicht verfügbar. Ausgabe prüfen.");
+  if(player.setSinkId)await player.setSinkId(sink);
+}
+for(const id of ["input","output"]){
+  // Keep the exact choice even before enumeration or when access is denied.
+  deviceOptions($(id),[],savedAudioDevice(id),id==="input"?"Eingang":"Ausgabe");
+}
 async function devices(){
   if(!navigator.mediaDevices)return;
   const list=await navigator.mediaDevices.enumerateDevices();
   for(const id of ["input","output"]){
-    const select=$(id),value=select.value;
-    select.length=1;
-    list.filter(d=>d.kind==="audio"+id&&d.deviceId&&d.deviceId!=="default").forEach(d=>select.add(new Option(d.label||"Gerät "+select.length,d.deviceId)));
-    if([...select.options].some(o=>o.value===value))select.value=value;
+    const available=list.filter(d=>d.kind==="audio"+id&&d.deviceId&&d.deviceId!=="default");
+    deviceOptions($(id),id==="output"&&!output.setSinkId?[]:available,$(id).value,id==="input"?"Eingang":"Ausgabe");
   }
-  $("output").disabled=!output.setSinkId;
+  $("output").disabled=!output.setSinkId&&!$("output").value;
   window.voiceUI?.inputs(list);
 }
 function closeMic(){
@@ -600,7 +625,7 @@ async function acknowledge(ticket,start,pending,headers,sink,current){
     const bytes=Uint8Array.from(atob(r.audio),c=>c.charCodeAt(0));
     url=URL.createObjectURL(new Blob([bytes],{type:"audio/wav"}));
     const player=cue.player=new Audio(url);
-    if(player.setSinkId)await player.setSinkId(sink);
+    await routeAudio(player,sink);
     if(!current()||cue.cancelled||document.hidden||busy)return null;
     await new Promise(resolve=>{
       cue.finish=player.onended=resolve;
@@ -673,7 +698,7 @@ async function frame(samples){
     finally{if(mark===epoch)waking=false;}
   }
 }
-async function openMic(button){
+async function openMic(button,includeExtras=false){
   if(stream){if(button)record(true,manualReply);return;}
   if(busy||sending||ctx)return;
   const mark=epoch;
@@ -698,7 +723,7 @@ async function openMic(button){
     if(window.voiceUI?.mode()==="verified"&&!voiceSerial)throw new Error("Stimmprüfung nicht verfügbar.");
     if(voiceSerial){
       window.voiceUI.inputReady("0",lease.interruptible);
-      if($("wake").checked)await window.voiceUI.extra(ctx,stream);
+      if(includeExtras&&$("wake").checked)await window.voiceUI.extra(ctx,stream);
     }
     if(mark!==epoch)return;
     const node=new AudioWorkletNode(ctx,"b1-pcm");node.port.onmessage=e=>frame(e.data);
@@ -708,13 +733,15 @@ async function openMic(button){
   }catch(e){if(mark===epoch){$("wake").checked=false;closeMic();error(e);}}
 }
 $("mic").onclick=()=>recording?finish():openMic(true);
-$("wake").onchange=()=>{rememberVoiceSetting("wake");if($("wake").checked)openMic(false);else closeMic();};
+// Only switching on the wake word here can start additional microphones.
+$("wake").onchange=()=>{rememberVoiceSetting("wake");if($("wake").checked)openMic(false,true);else closeMic();};
 document.addEventListener("click",()=>{if(ctx?.state==="suspended")ctx.resume().catch(error);});
 document.addEventListener("visibilitychange",()=>{
   if(document.hidden){stopCue();audioReady=false;}else refresh();
 });
 $("voicePanel").addEventListener("close",()=>{if(active)refresh();});
-$("input").onchange=()=>{closeMic();if($("wake").checked)openMic(false);};
+$("input").onchange=()=>{saveAudioDevice("input",$("input").value);closeMic();if($("wake").checked)openMic(false);};
+$("output").onchange=()=>{saveAudioDevice("output",$("output").value);};
 window.addEventListener("pagehide",closeMic);
 document.addEventListener("DOMContentLoaded",()=>{
   devices().catch(()=>{});

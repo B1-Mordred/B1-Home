@@ -121,12 +121,12 @@
   <small>Auszüge sind ungeprüft. Sie bleiben außerhalb des KI-Verlaufs. Links öffnen externe Seiten in deinem Browser.</small></details>
   <details id="audioPrefs" open><summary>Audio</summary>
   <label>Eingabe<select id="input"><option value="">Standardmikrofon</option></select></label>
-  <details id="moreInputs" hidden><summary>Weitere Mikrofone</summary><small>Bis zu drei zusätzliche Eingänge für das Aktivierungswort. Bei unterstützten Browsern kannst du jedem Eingang einen Lautsprecher zuordnen. Änderungen werden beim nächsten Einschalten aktiv.</small><div id="additionalMics"></div></details>
+  <details id="moreInputs" hidden><summary>Weitere Mikrofone</summary><small>Bis zu drei zusätzliche Eingänge für das Aktivierungswort. Bei unterstützten Browsern kannst du jedem Eingang einen Lautsprecher zuordnen. Zusätzliche Mikrofone starten erst, wenn du das Aktivierungswort selbst einschaltest.</small><div id="additionalMics"></div></details>
   <label>Ausgabe<select id="output"><option value="">Standardlautsprecher</option></select></label>
   <label class="toggle"><input type="checkbox" id="wake"><span id="wakeLabel">„Hey Jarvis“ aktivieren</span></label>
   <label class="toggle"><input type="checkbox" id="speak">Antworten vorlesen</label>
   <label class="toggle"><input type="checkbox" id="voiceBrief">Im geprüften Sprachchat nur den ersten Satz vorlesen, wenn passend</label>
-  <small>Nur im geöffneten Tab. Der Browser muss das Mikrofon freigeben.</small>
+  <small>Geräteauswahl und Vorlesen bleiben in diesem Browser gespeichert. Mikrofone laufen nur im geöffneten Tab und brauchen die Freigabe des Browsers.</small>
   </details>
   <details id="memory"><summary>Notizen und Erinnerungen</summary>
     <form id="notes"><textarea placeholder="Neue Notiz" aria-label="Notiz" id="body" maxlength="1000" required></textarea>
@@ -1874,7 +1874,9 @@
           Keine Tonaufnahmen. Der Filter erkennt nicht jedes Geheimnis.</small>
         <label><input id="learnShadow" type="checkbox"> Zweites lokales Modell im Leerlauf vergleichen</label>
         <small>Prüft auch unauffällige Antworten ohne Werkzeuge. Für bestätigte Browsersprache ist zusätzlich die persönliche Analysefreigabe auf Stufe 4 nötig. Benötigt lokale Automatik,
-          Modell- und Planungsstufe 4 sowie ein zweites bereites Modell. Die Antwort bleibt unverändert.</small>
+          Modell- und Planungsstufe 4 sowie ein zweites bereites Modell. Zwei gefilterte öffentliche Fragevarianten
+          können bis zu zwei Minuten im Arbeitsspeicher auf eine lokale Plausibilitätsprüfung warten.
+          Der Hinweis kann keine Antwort oder Aktion freigeben.</small>
       </div>
       <p>Bis zu 500 Vorgänge je Projekt für höchstens 30 Tage. Stoppen beendet Erfassung und Abruf.
         Löschen entfernt die Lerndaten des Projekts. Frühere Sicherungen bleiben erhalten.</p>

@@ -2,6 +2,10 @@
 
 Der Lernmodus sammelt konkrete Probleme für den lokalen Codex. Du kannst einen einzelnen Dialog korrigieren, wiederkehrende Schwierigkeiten erkennen und in einem späteren Lauf prüfen, ob sie seltener werden. Die Auswertung läuft auf B1. Sie startet keinen zusätzlichen Agenten und braucht weder einen neuen Entwicklungsklon noch einen externen Dienst.
 
+Bei einem aktiven Lauf zeigen die gesperrten Kästchen die tatsächlich gespeicherten Optionen. **Hier aktiv** und die Beitragszahl beziehen sich auf das gewählte Projekt. Die Zahl umfasst Beiträge im laufenden Zeitraum aus allen dafür zugelassenen Anmeldungen. Eine dauerhafte Freigabe überlebt reguläre Updates. Bei null Beiträgen zuerst auf **Hier pausiert** und **Sprachgedächtnis aus** achten. Für den Browser zählen nur vollständig geprüfte, freigegebene Spracheingaben. Die Erkenner unter **Stimmen** haben eigene Vergleichszähler.
+
+**Zweites lokales Modell** erlaubt bei verifizierter Browsersprache und den entsprechenden Rechten auch einen unverbindlichen [Plausibilitätsvergleich](JARVIS-14.0.md#was-die-bewertung-aussagt) zweier öffentlicher Fragevarianten im Leerlauf. Er kann keinen Befehl bestätigen.
+
 ## Auf B1 starten
 
 1. Im gewünschten Projekt **Projekte → System → Lernmodus für Dialoge** öffnen. Das Ordnersymbol steht neben dem Mikrofon. Im schmalen Fenster die Reiter bis **System** nach links schieben. Für einen normalen Start die Laufzeit wählen. Möglich sind 30 Minuten, 2, 8 oder 24 Stunden, 7 Tage oder bis zum manuellen Abschalten.

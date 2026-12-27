@@ -55,7 +55,8 @@
       details.close();clear();
     }
     const {project,run,joined}=s;
-    scope={project,run,joined};
+    const changed=!scope||scope.project!==project||scope.run!==run||scope.active!==s.active;
+    scope={project,run,joined,active:s.active};
     window.consoleUI.learningState(s);
     panel.hidden=false;
     const end=s.duration ? "bis "+time(s.started+s.duration) : "bis zum Abschalten";
@@ -75,11 +76,22 @@
     $("learnPermanent").hidden=!s.canRemember||s.remembered;
     $("learnIncompatible").hidden=!s.allowed||!s.active||s.canRemember;
     $("learnSaved").hidden=!s.remembered;
-    if(s.active){
-      $("learnDetail").checked=$("learnShadow").checked=false;
-      options();
+    if(s.active||changed){
+      for(const [id,key] of Object.entries({learnText:"autoText",learnReview:"review",
+            learnCoaching:"coaching",learnDetail:"detail",learnShadow:"shadow"})){
+        $(id).disabled=s.active;
+        $(id).checked=s.active?Boolean(s[key]):$(id).defaultChecked;
+      }
+      $("learnDuration").disabled=s.active;
+      if(s.active)$("learnDuration").value=String(s.duration);
+      else{$("learnDuration").selectedIndex=0;options();}
     }
-    $("learnOptions").hidden=$("learnStart").hidden=!s.allowed||s.active;
+    $("learnOptions").hidden=!s.allowed||(s.active&&!joined);
+    $("learnStart").hidden=!s.allowed||s.active;
+    if(s.active&&joined&&Number.isInteger(s.currentCount)){
+      $("learnState").textContent+=" · "+s.currentCount+" Beiträge im laufenden Zeitraum";
+      if(!s.currentCount&&s.voice)$("learnState").textContent+=" · Noch keine erfasste Eingabe";
+    }
     $("learnJoin").hidden=!s.allowed||joined||!run;
     $("learnErase").hidden=!run;
     $("learnStop").hidden=!s.active;

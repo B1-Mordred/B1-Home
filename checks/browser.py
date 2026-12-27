@@ -219,6 +219,8 @@ async def main():
                             assert await page.is_visible("#learningBanner")
                             await page.wait_for_selector('#learnState:has-text("lokalen Codex")')
                             assert "Detaildiagnose" in await page.inner_text("#learnState")
+                            assert await page.is_disabled("#learnDetail") and await page.is_checked("#learnDetail")
+                            assert not await page.is_checked("#learnShadow")
                             assert await page.inner_text("#learningIndicator")=="Lernmodus aktiv"
                             await page.click("#learningIndicator")
                             await page.wait_for_selector('#learningInfo:has-text("Sprachgedächtnis aus")')
@@ -266,6 +268,15 @@ async def main():
                             await page.wait_for_selector('#learnState:has-text("Dauerhaft freigegeben")')
                             await page.evaluate("refresh()")
                             assert "Dauerhaft freigegeben" in await page.inner_text("#learnState")
+                            await page.wait_for_selector('#learnState:has-text("0 Beiträge")')
+                            for choice in ("learnText","learnReview","learnCoaching","learnDetail","learnShadow"):
+                                assert await page.is_checked("#"+choice) and await page.is_disabled("#"+choice)
+                            assert await page.input_value("#learnDuration")=="0"
+                            await page.evaluate("""() => {
+                                for(const el of document.querySelectorAll('#learnOptions input'))el.checked=false;
+                                return refresh();
+                            }""")
+                            assert await page.is_checked("#learnShadow")
                             assert await page.get_attribute("#main","data-operating-mode")=="learning"
                             assert "Sprachgedächtnis aus" not in await page.text_content("#learningInfo")
                             assert await page.input_value("#learnCode") == ""

@@ -721,22 +721,43 @@ window.voiceUI=(()=>{
     const box=$("additionalMics");
     const enabled=new Set([...box.querySelectorAll("input:checked")].map(x=>x.value));
     const sinks=new Map([...box.querySelectorAll("select")].map(s=>[s.dataset.mic,s.value]));
+    if(!box.childElementCount){
+      try{
+        const saved=JSON.parse(savedAudioDevice("additional")||"[]");
+        if(Array.isArray(saved)&&saved.length<=3){
+          for(const row of saved){
+            if(!Array.isArray(row)||row.length!==2||row.some(v=>typeof v!=="string"||v.length>512)||!row[0])continue;
+            enabled.add(row[0]);sinks.set(row[0],row[1]);
+          }
+        }
+      }catch{}
+    }
+    box.onchange=()=>{
+      const selected=[...box.querySelectorAll("input:checked")];
+      if(selected.length>3)return;
+      saveAudioDevice("additional",JSON.stringify(selected.map(input=>[
+        input.value,input.closest("div").querySelector("select")?.value||""
+      ])));
+    };
     const outputs=list.filter(d=>d.kind==="audiooutput"&&d.deviceId&&d.deviceId!=="default");
+    const sources=list.filter(d=>d.kind==="audioinput"&&d.deviceId&&d.deviceId!=="default");
+    for(const deviceId of enabled){
+      if(!sources.some(d=>d.deviceId===deviceId))sources.push({deviceId,label:"Eingang fehlt",missing:true});
+    }
     box.replaceChildren();
-    for(const d of list.filter(x=>x.kind==="audioinput"&&x.deviceId&&x.deviceId!=="default")){
+    for(const d of sources){
       const label=element("label",undefined,"toggle"), input=element("input");
       input.type="checkbox";input.value=d.deviceId;input.checked=enabled.has(d.deviceId);
+      if(d.missing)input.dataset.missing="yes";
       const row=element("div"),name=d.label||"Eingang "+(box.children.length+1);
       label.append(input,document.createTextNode(name));row.append(label);
-      if(output.setSinkId){
+      const old=sinks.get(d.deviceId);
+      if(output.setSinkId||old){
         const select=element("select");
         select.dataset.mic=d.deviceId;
         select.setAttribute("aria-label","Antwort für "+name);
         select.add(new Option("Hauptausgabe",""));
-        for(const target of outputs)select.add(new Option(target.label||"Ausgabe "+select.length,target.deviceId));
-        const old=sinks.get(d.deviceId);
-        if(old&&!outputs.some(o=>o.deviceId===old))select.add(new Option("Ausgabe fehlt",old));
-        select.value=old||"";
+        deviceOptions(select,output.setSinkId?outputs:[],old||"","Ausgabe");
         input.onchange=()=>{select.hidden=!input.checked;};
         input.onchange();row.append(select);
       }
@@ -756,6 +777,8 @@ window.voiceUI=(()=>{
     const first=primary.getAudioTracks()[0]?.getSettings?.().deviceId;
     const selected=[...$("additionalMics").querySelectorAll("input:checked")].filter(x=>x.value!==first);
     if(selected.length>3)throw new Error("Maximal drei zusätzliche Mikrofone auswählen.");
+    if(selected.some(input=>input.dataset.missing||input.closest("div").querySelector("option:checked[data-missing]")))
+      throw new Error("Eingang oder Ausgabe fehlt. Bitte weitere Mikrofone prüfen.");
     for(const [i,input] of selected.entries()){
       const id=input.value,sink=input.closest("div").querySelector("select")?.value||"";
       const slot=String(i+1),headers={"X-B1-Slot":slot};

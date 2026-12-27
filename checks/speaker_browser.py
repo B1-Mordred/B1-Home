@@ -232,6 +232,79 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
             finally:
                 await browser.close()
 
+    async def test_audio_choices_survive_reload_without_starting_extra_microphones(self):
+        self.front.cache = (float("inf"), dict(voice=True, fast=True, quality=False, hermes=False))
+        async with async_playwright() as pw:
+            browser = await pw.chromium.launch(headless=True, executable_path=os.getenv("CHROMIUM"),
+                args=["--disable-dev-shm-usage", "--disable-gpu", "--mute-audio",
+                      "--autoplay-policy=no-user-gesture-required"])
+            try:
+                page = await browser.new_page()
+                page.set_default_timeout(8000)
+                site = str(self.site.make_url("/"))
+                await page.context.add_cookies([{"name":"b1home", "value":self.sid, "url":site}])
+                await page.add_init_script("""
+                    window.requested=[];window.reads=0;
+                    HTMLMediaElement.prototype.setSinkId=async()=>{};
+                    navigator.mediaDevices.enumerateDevices=async()=>{
+                        window.reads++;
+                        return sessionStorage.missing?[]:[
+                            {kind:"audioinput",deviceId:"main"}, {kind:"audioinput",deviceId:"usb"},
+                            {kind:"audiooutput",deviceId:"desk"}, {kind:"audiooutput",deviceId:"room"}];
+                    };
+                    navigator.mediaDevices.getUserMedia=async({audio})=>{
+                        const id=audio.deviceId?.exact;
+                        requested.push(id);
+                        const dest=new AudioContext().createMediaStreamDestination();
+                        dest.stream.getAudioTracks()[0].getSettings=()=>({deviceId:id});
+                        return dest.stream;
+                    };
+                """)
+                await page.goto(site)
+                await page.wait_for_function('()=>active&&$("input").options.length===3')
+                await page.evaluate("""()=>{
+                    localStorage.setItem("b1.voice.wake","off");
+                    for(const [name,value] of [["input","main"],["output","desk"]]){
+                        $(name).value=value;$(name).dispatchEvent(new Event("change"));
+                    }
+                    $("speak").click();
+                }""")
+                await page.reload()
+                await page.wait_for_function('()=>active&&$("input").options.length===3')
+                self.assertTrue(await page.is_checked("#speak"))
+                self.register()
+                await self.arm("browser")
+                await page.evaluate("()=>refresh()")
+                await page.wait_for_function('()=>audioReady&&voiceUI.mode()==="verified"')
+                await page.evaluate("""()=>{
+                    $("additionalMics").querySelector('input[value="usb"]').click();
+                    const target=$("additionalMics").querySelector('select[data-mic="usb"]');
+                    target.value="room";target.dispatchEvent(new Event("change",{bubbles:true}));
+                    $("speak").click();
+                    localStorage.setItem("b1.voice.wake","on");
+                }""")
+                await page.reload()
+                await page.wait_for_function("()=>voiceSerial&&reads>=2")
+                self.assertEqual(await page.evaluate("requested"), ["main"])
+                self.assertFalse(await page.is_checked("#speak"))
+                choices = """()=>[$("input").value,$("output").value,
+                    $("additionalMics").querySelector("input:checked")?.value,
+                    $("additionalMics").querySelector('select[data-mic="usb"]')?.value]"""
+                self.assertEqual(await page.evaluate(choices), ["main","desk","usb","room"])
+                async with page.expect_response("**/api/audio/release"):
+                    await page.evaluate('()=>$("wake").click()')
+                await page.evaluate('()=>$("wake").click()')
+                await page.wait_for_function("()=>reads>=3")
+                self.assertEqual(await page.evaluate("requested"), ["main","main","usb"])
+                await page.evaluate('()=>{$("wake").click();sessionStorage.missing="yes";}')
+                await page.reload()
+                await page.wait_for_function("()=>audioReady&&reads")
+                self.assertEqual(await page.evaluate(choices), ["main","desk","usb","room"])
+                self.assertEqual(await page.locator("#audioPrefs [data-missing]").count(), 4)
+                self.assertEqual(await page.evaluate("requested"), [])
+            finally:
+                await browser.close()
+
     async def test_typed_recovery_renders_only_checked_web_sources(self):
         from test_voice_dialog import hits
         self.front.cache = (float("inf"), dict(voice=False, fast=True, quality=False, hermes=False, search=True))

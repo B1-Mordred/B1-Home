@@ -306,6 +306,11 @@ class Front:
             if self.desk and not self.remote and not session["private"]:
                 data["dialogLearning"]=self.desk.dialog_learning.state(session["project"],session)
                 learning=data["dialogLearning"]
+                if learning["active"] and learning["joined"]:
+                    learning["currentCount"]=self.desk.db.execute(
+                        """SELECT count(*) FROM dialog_events e JOIN dialog_runs r ON r.project=e.project
+                           WHERE r.project=? AND r.run=? AND e.id>r.first_event""",
+                        (session["project"],learning["run"])).fetchone()[0]
                 hint=session.get("speechHint")
                 if (hint and hint[:2]==(learning["run"],session.get("dialogGeneration",0))
                         and all(learning.get(k) for k in ("active","joined","voice","detail","shadow"))):

@@ -45,6 +45,8 @@ Mit **Messwerte löschen** und dem lokalen Anmeldecode setzt du die Daten eines 
 
 ## Datenschutz und Neustart
 
+Unter **Einstellungen → Audio** gewählte Ein- und Ausgaben, Vorlesen und die Auswahl zusätzlicher Mikrofone bleiben lokal im Browser erhalten. Das gilt bei derselben Adresse im selben Browserprofil, solange der Browserspeicher verfügbar bleibt. Gerätenamen werden dafür nicht gespeichert. Fehlt ein gewähltes Gerät, prüfe die angezeigte Zuordnung oder wähle bewusst ein anderes. Zusätzliche Mikrofone starten nur durch eigenes Einschalten des Aktivierungsworts. Ein gespeicherter Haken ersetzt keine Gerätefreigabe. Frühere, ausschließlich in einer geöffneten Seite vorhandene Auswahlen müssen einmal im neuen Stand gespeichert werden.
+
 Die Qualitätsdaten liegen in der verschlüsselten Stimmprofildatenbank auf B1. Pro Eingangszuordnung bleiben begrenzte Fenster mit Laufzeiten, Übereinstimmungs- und Kritikalitätsmerkmalen sowie der Prüfstand, der Auswahlstatus und gegebenenfalls ein fester Rückfallgrund erhalten. Diese Statistik enthält keine Audiodateien, Transkripte oder Stimmabdrücke. Der separat freizugebende [Lernmodus für Dialoge](LERNMODUS.md) bleibt unabhängig.
 
 - Pro Profil werden höchstens 16 Zuordnungen aufbewahrt. Nach 30 Tagen ohne weitere Vergleichsmessung wird eine Reihe verworfen. Ein gewöhnlicher Neustart bewahrt gültige Reihen. Profil- und Projektwiderruf, Löschen und Wiederherstellung verwerfen die zugehörigen Freigaben für die Auswahl. Nach einer Wiederherstellung gilt für vorhandene Profile höchstens Stufe 2, bis du wieder eine höhere Stufe speicherst.
