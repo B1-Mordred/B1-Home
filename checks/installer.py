@@ -47,12 +47,39 @@ case "$*" in *driver_version*) echo 580.22.1;; *) echo 6144;; esac
         shutil.copytree(kit, self.root/kit)
         self.assertTrue((self.root/kit/"LIESMICH.md").is_file())
         for args, code in [(("selftest",),0), (("schnell","0"),2), (("analyse","11"),2),
+                           (("optimieren-schnell","0"),2), (("optimieren-analyse","11"),2),
+                           (("vergleichen","einzeln"),2), (("qualitaet","--falsch"),2),
                            (("info","extra"),2), (("unbekannt",),2)]:
             proc = subprocess.run(["./b1","model-compare",*args],cwd=self.root,env=self.env,
                                   capture_output=True,text=True)
             self.assertEqual(proc.returncode,code,proc.stderr)
             if code==0:
                 self.assertIn("test_control_history",proc.stderr)
+                self.assertIn("test_fault_no_partial_preference_and_no_replay",proc.stderr)
+                self.assertIn("test_speech_pairing_by_identity_not_order",proc.stderr)
+        self.assertFalse(self.trace.exists())
+        self.assertFalse((self.root/".env").exists())
+        self.assertFalse((self.root/".local").exists())
+
+    def test_quality_snapshot_reproduces_recorded_results_without_docker(self):
+        kit="tools/B1-Modellvergleich"
+        shutil.copytree(kit,self.root/kit)
+        files=("2026-12-26-medientest/audio-vier.json",
+               "2026-12-26-modellvergleich-f218db6/einzelfaelle.csv",
+               "2026-12-26-modellvergleich-f218db6/ergebnisse.csv")
+        for name in files:
+            src=Path("testergebnisse")/name
+            (self.root/src.parent).mkdir(parents=True,exist_ok=True)
+            for f in (src,src.with_name("pruefsummen.sha256")):
+                shutil.copyfile(f,self.root/f)
+        def run():
+            return subprocess.run(["./b1","model-compare","qualitaet"],cwd=self.root,env=self.env,
+                                  capture_output=True,text=True)
+        proc=run()
+        self.assertEqual(proc.returncode,0,proc.stderr)
+        self.assertEqual(proc.stdout,Path("testergebnisse/qualitaet.md").read_text(encoding="utf-8"))
+        (self.root/"testergebnisse"/files[0]).write_text("{}")
+        self.assertNotEqual(run().returncode,0)
         self.assertFalse(self.trace.exists())
         self.assertFalse((self.root/".env").exists())
         self.assertFalse((self.root/".local").exists())

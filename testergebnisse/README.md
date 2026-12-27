@@ -1,5 +1,7 @@
 # Testergebnisse für B1-Home
 
+Die [Auswertung nach Aufgabe](qualitaet.md) zeigt Kurzdialog, Logik, Zielauswahl und die Erkennung von Stopp und Verneinung getrennt. Die [Testanleitung](../tools/B1-Modellvergleich/QUALITAET.md) beschreibt das erneute Auswerten und den lokalen A/B-Test.
+
 ## Spracherkennung auf B1 am 26. und 27. Dezember 2026
 
 **[Cohere Transcribe 2 Nano, 2B, Whisper und Vosk im Vergleich](2026-12-26-medientest/cohere-vergleich.md)** · [Einzelwerte](2026-12-26-medientest/audio-vier.json)

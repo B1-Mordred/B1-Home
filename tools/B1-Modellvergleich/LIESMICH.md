@@ -1,12 +1,14 @@
 # JARVIS auf B1 · Modelle lokal vergleichen
 
+Die [Qualitätsauswertung und der A/B-Test](QUALITAET.md) trennen Kurzdialog, Logik, Zielauswahl und Spracherkennung. Mit `./b1 model-compare qualitaet` kannst du die gespeicherten Ergebnisse direkt nach dem Git-Update ohne Docker auswerten.
+
 Stand 26. Dezember 2026 · Für 32 GB RAM und eine RTX 3060 Laptop mit 6 GB VRAM
 
 **Ziel** ist ein reproduzierbarer Vergleich der deutschen Textantworten. 18 synthetische Fälle laufen seriell. Ein separater Messplan für Mikrofone, Spracherkennung und Ausgabe steht unten. Das Paket enthält keine Gewichte, lädt nichts herunter und ändert weder Git noch Docker-Einstellungen. Inferenz beansprucht CPU, GPU und RAM und kann einen bereits eingerichteten Dienst aus dem Ruhezustand wecken. In einer ruhigen Minute testen.
 
 ## 1. Referenz in B1-Home
 
-Die vier Dateien liegen nach dem Git-Update unter `tools/B1-Modellvergleich/`. Alle Beispiele vom Stammverzeichnis des Repositorys aus starten. Für den Selbsttest reicht Python 3.10 oder höher mit Bash. Die weiteren B1-Befehle setzen den laufenden lokalen Docker-Stack mit Projektnamen `b1-home` und einen berechtigten Docker-Nutzer voraus.
+Die Dateien liegen nach dem Git-Update unter `tools/B1-Modellvergleich/`. Alle Beispiele vom Stammverzeichnis des Repositorys aus starten. Für Selbsttest und Auswertung reichen Python 3.10 oder höher und Bash. Die B1-Inferenztests setzen den laufenden lokalen Docker-Stack mit Projektnamen `b1-home` und einen berechtigten Docker-Nutzer voraus.
 
 ```bash
 ./b1 model-compare selftest
