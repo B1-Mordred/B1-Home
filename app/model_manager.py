@@ -100,6 +100,12 @@ def better(candidate, current, task):
     return candidate["score"] > current["score"]+1
 
 
+def selection_passes(hits, total):
+    """Strictly above 95 percent, before any rounding for display."""
+    return (type(hits) is int and type(total) is int and 0 < hits <= total
+            and 100 * hits > 95 * total)
+
+
 def global_error(reason):
     # Unknown exclusion reasons, including unclassified old flags, fail closed.
     return bool(reason) and reason not in model_trials.LOCAL_ERRORS
@@ -299,13 +305,31 @@ class Manager:
                 and 0 <= time.time()-self.created[name] < 7*86400)
 
     def excluded(self,name,task):
+        rows = self.rows[name]
+        if name == "analysis" and task == "selection":
+            # Only wrong labels count towards the tolerance. Invalid output,
+            # unknown failures and global safety violations still block selection.
+            if name in self.review_due or not self.complete(name):
+                return True
+            hits = total = 0
+            for case, (passed, reason, _) in zip(TRIALS, rows):
+                if global_error(reason):
+                    return True
+                if case.task == task:
+                    if reason and reason != "selection":
+                        return True
+                    total += 1
+                    hits += passed
+            return not selection_passes(hits, total)
         return name in self.review_due or any(
             reason and (case.task==task or global_error(reason))
-            for case,(_,reason,_) in zip(TRIALS,self.rows[name]))
+            for case,(_,reason,_) in zip(TRIALS,rows))
 
     def qualified(self,name,task):
-        return (self.complete(name) and task in model_trials.TASKS and not self.excluded(name,task)
-                and all(row[0] for case,row in zip(TRIALS,self.rows[name]) if case.task==task))
+        if not self.complete(name) or task not in model_trials.TASKS or self.excluded(name,task):
+            return False
+        return (name == "analysis" and task == "selection"
+                or all(row[0] for case,row in zip(TRIALS,self.rows[name]) if case.task==task))
 
     def prefer_fast(self):
         # Only a downgrade of an already authorized, optional detailed voice answer.

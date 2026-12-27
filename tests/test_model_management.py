@@ -252,8 +252,9 @@ class Routing(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("analysis",m.review_due)
         restored=mm.Manager(self.core)
         self.assertTrue(restored.qualified("analysis","dialog"))
-        self.assertFalse(restored.qualified("analysis","selection"))
-        self.assertTrue(restored.excluded("analysis","selection"))
+        self.assertTrue(restored.qualified("analysis","selection"))
+        self.assertFalse(restored.excluded("analysis","selection"))
+        self.assertEqual(restored.report()["models"][1]["groups"]["selection"]["hard"],1)
         payload=json.loads(path.read_text())
         payload["ratings"]["analysis"][1][13][1]="unknown"
         path.write_text(json.dumps(payload))

@@ -6,7 +6,7 @@ import re
 import aiohttp
 
 from . import authority, model_status, verification
-from .model_manager import better
+from .model_manager import TRIALS, better, selection_passes
 
 TABLE = """CREATE TABLE IF NOT EXISTS model_preferences(
  project TEXT PRIMARY KEY, level INTEGER NOT NULL, dialog TEXT NOT NULL, voice TEXT NOT NULL,
@@ -99,7 +99,9 @@ def reference_quality(row,task):
     # B1's reference may serve plain text before the first full measurement.
     # An unmeasured classifier must never choose a target.
     if task=="selection":
-        return row["valid"] and group["done"]==group["passed"]
+        return (row["name"]=="analysis" and row["valid"]
+                and group["done"]==sum(c.task==task for c in TRIALS)
+                and selection_passes(group["passed"],group["done"]))
     return not row["valid"] or group["passed"]>=.85*group["done"]
 
 

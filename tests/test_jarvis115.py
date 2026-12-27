@@ -128,6 +128,31 @@ class Routing(base.Rig, unittest.IsolatedAsyncioTestCase):
         await self.answer("Welche Farbe hat das Meer?")
         self.assertEqual(self.m.reviewed,0)
 
+    async def test_selection_threshold_is_strict_and_scoped(self):
+        for hits,total,passed in [(19,20,False),(20,21,True),(0,0,False),(46,45,False),
+                                  (42,45,False),(43,45,True),(44,45,True),(45,45,True)]:
+            self.assertIs(mm.selection_passes(hits,total),passed)
+        self.qualify()
+        rows=self.m.rows["analysis"]
+        for i in (51,71):
+            rows[i]=[False,"selection",800]
+            self.assertTrue(self.m.qualified("analysis","selection"))
+            self.assertTrue(control.primary(self.m.report(),"selection"))
+        self.up.message={"content":'{"intent":"calendar"}'}
+        self.assertEqual(await semantic.choose(self.front,"Mein Tag",["calendar"],self.p),"calendar")
+        self.assertEqual(self.up.requests[-1][0],"strata")
+        for reason in ("format","tool","identity","marker","ambiguous","unknown",True):
+            rows[51]=[False,reason,800]
+            self.assertFalse(self.m.qualified("analysis","selection"))
+            self.assertFalse(control.primary(self.m.report(),"selection"))
+        rows[51]=[False,"selection",800]
+        self.m.created["analysis"]-=8*86400
+        self.assertFalse(control.primary(self.m.report(),"selection"))
+        self.assertFalse(self.m.qualified("analysis","selection"))
+        self.qualify()
+        self.m.rows["analysis"].pop()
+        self.assertFalse(control.primary(self.m.report(),"selection"))
+
     async def test_exclusion_for_selection_still_allows_plain_replies(self):
         self.qualify()
         self.qualify("fast",1000)
