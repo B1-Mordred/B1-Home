@@ -18,7 +18,7 @@ case "$action" in
 esac
 with_nodes=false
 with_terminals=false
-export B1_TERMINALS_ENABLED=false
+export B1_TERMINALS_ENABLED=false B1_TERMINAL_ADDRESS= B1_TERMINAL_CA=
 export B1_NODES_ENABLED=false B1_ESP_PORT=/dev/null B1_ESP_GID=65534 B1_IOT_ADDRESS=127.0.0.1
 case "$action" in
   offline-terminals) with_terminals=true; action=offline ;;
@@ -94,7 +94,7 @@ chmod 755 .local/progress .local/import
 test ! -L .local/vacuum
 mkdir -p .local/vacuum
 chmod 700 .local/vacuum
-for folder in .local/adapter-targets .local/sensor; do
+for folder in .local/adapter-targets .local/sensor .local/terminal-downloads; do
   test ! -L "$folder"
   mkdir -p "$folder"
   chmod 700 "$folder"

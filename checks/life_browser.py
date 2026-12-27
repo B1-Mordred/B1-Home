@@ -39,7 +39,7 @@ class Browser(baseline.Browser):
                 / ("terminal." + req.match_info["ext"])
             )
 
-        station.router.add_get("/terminal.{ext:html|css|js}", asset)
+        station.router.add_get("/terminal.{ext:html|css|js|start.js|downloads.js|webmanifest|svg}", asset)
 
         async def shared(req):
             return web.FileResponse(Path(__file__).resolve().parents[1] / "app" / "static" / req.path[1:])

@@ -88,6 +88,8 @@ services:
       B1_LIFE_ENABLED: "${B1_LIFE_ENABLED:-true}"
       B1_WORLD_ENABLED: "${B1_WORLD_ENABLED:-true}"
       B1_TERMINALS_ENABLED: "${B1_TERMINALS_ENABLED:-false}"
+      B1_TERMINAL_ADDRESS: "${B1_TERMINAL_ADDRESS:-}"
+      B1_TERMINAL_CA: "${B1_TERMINAL_CA:-}"
       B1_HOME_AUTOMATION: "${B1_HOME_AUTOMATION:-true}"
       B1_ADAPTERS_ENABLED: "${B1_ADAPTERS_ENABLED:-true}"
       B1_DISCOVERY_ENABLED: "${B1_DISCOVERY_ENABLED:-true}"
@@ -122,6 +124,7 @@ services:
       - ./.local/sensor:/sensor:ro
       - ./.local/vacuum:/vacuum:ro
       - ./.local/stations70:/stations70
+      - ./.local/terminal-downloads:/terminal-downloads:ro
       - ./.local/forge65:/forge65:ro
       - ./.local/usb65:/usb65:ro
       - ./.local/forge:/forge:ro

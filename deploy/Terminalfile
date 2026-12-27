@@ -2,7 +2,13 @@ FROM python:3.12-slim-bookworm@sha256:632b142d1919e68b62ff253ce73cec78dc0ea7ae78
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 WORKDIR /srv
 RUN python -m pip install --no-cache-dir --only-binary=:all: aiohttp==3.14.5 cryptography==50.0.2
-COPY app/__init__.py app/terminal_gateway.py ./app/
+COPY app/__init__.py app/terminal_gateway.py app/terminal_downloads.py ./app/
+COPY terminals/desktop/windows.ps1 terminals/desktop/debian.sh ./terminals/desktop/
+COPY terminals/provision.py ./terminals/
+COPY terminals/android/AndroidManifest.xml terminals/android/Terminal.java terminals/android/build.sh terminals/android/ring.xml terminals/android/trust.xml ./terminals/android/
+COPY terminals/esp32/platformio.ini terminals/esp32/update.sh ./terminals/esp32/
+COPY terminals/esp32/src/audio.h terminals/esp32/src/main.cpp terminals/esp32/src/panel.h terminals/esp32/src/transport.h ./terminals/esp32/src/
+COPY docs/TERMINALS.md ./docs/
 COPY app/nodes/__init__.py app/nodes/catalog.py app/nodes/gate.py app/nodes/vault.py app/nodes/rpc.py ./app/nodes/
 COPY app/static/terminal.* app/static/mic.js app/static/ring.js app/static/model_view.js app/static/surfaces.css app/static/model.js ./app/static/
 COPY checks/terminals_docker.py ./checks/

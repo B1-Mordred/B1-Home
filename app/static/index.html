@@ -9,6 +9,7 @@
   <script defer src="/ui.js"></script><script defer src="/character.js"></script><script defer src="/ring.js"></script><script defer src="/model_view.js"></script><script defer src="/console.js"></script><script defer src="/viewer.js"></script><script defer src="/dimensions.js"></script><script defer src="/scenes.js"></script><script defer src="/workspaces.js"></script>
   <script defer src="/speakers.js"></script><script defer src="/flows.js"></script><script defer src="/companion.js"></script><script defer src="/vision.js"></script><script defer src="/jarvis.js"></script><script defer src="/rooms.js"></script><script defer src="/partner.js"></script><script defer src="/nodes.js"></script><script defer src="/survey.js"></script><script defer src="/discovery.js"></script><script defer src="/house.js"></script><script defer src="/wled.js"></script><script defer src="/vacuum.js"></script><script defer src="/world.js"></script><script defer src="/life.js"></script><script defer src="/inventory.js"></script><script defer src="/locations.js"></script><script defer src="/desk.js"></script><script defer src="/dialog_learning.js"></script>
   <link rel="stylesheet" href="/surfaces.css">
+  <script defer src="/terminal.downloads.js"></script>
 </head>
 <body>
 <header id="topline">
@@ -501,7 +502,11 @@
         <div id="worldNetwork">
           <div class="row"><label>Terminal-ID<input id="worldStation" maxlength="23" placeholder="werkbank"></label>
             <label>Standort<input id="worldPlace" maxlength="44" placeholder="Werkstatt"></label>
-            <label>Minuten<input type="number" id="worldDuration" min="2" max="60"></label></div>
+            <label>Minuten je Freigabe<input type="number" id="worldDuration" min="2" max="60"></label></div>
+          <div class="row">
+            <label>Profil<select id="worldProfile"><option value="full">Vollterminal</option><option value="compact">Kompakt · ESP32</option><option value="display">Nur Anzeige</option></select></label>
+            <label class="toggle"><input id="worldFixed" type="checkbox">Festgerät · Stufe 4, bis Widerruf</label>
+          </div>
           <div class="row">
             <label class="toggle"><input id="worldTalk" type="checkbox">Stimmabfrage</label>
             <label class="toggle"><input id="worldCamera" type="checkbox">Bildvergleich</label>
@@ -2033,6 +2038,11 @@
     <label>Anmeldecode<input id="code" type="password" autocomplete="current-password" required></label>
     <button>Mit Code anmelden →</button><small>Alternativ den Code mit <code>./b1 login</code> im Terminal anzeigen.</small>
     <p id="autherror" role="alert"></p>
+    <details id="terminalDownloads">
+      <summary>Terminal herunterladen</summary>
+      <small role="status"></small>
+      <div class="downloads"></div>
+    </details>
   </form>
 </section>
 <dialog id="voicePanel" aria-labelledby="voiceTitle">

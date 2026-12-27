@@ -17,6 +17,68 @@ import test_integration as integration
 class Browser(baseline.Browser):
     test_initiative = None
 
+    async def test_terminal_downloads_before_login_and_pairing(self):
+        import hashlib
+        import tempfile
+        import zipfile
+        from aiohttp import web
+        from app import terminal_downloads as downloads
+        from app.terminal_gateway import PUBLIC
+
+        async def asset(req):
+            return web.FileResponse(Path(__file__).resolve().parents[1] / "app" / "static" / PUBLIC[req.path])
+
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        root = Path(folder.name)
+        station = web.Application()
+        for path in PUBLIC:
+            station.router.add_get(path, asset)
+        address = "192.168.65.2"
+        downloads.install(station, address, "test-ca", root)
+        server = await self.listen(station)
+        apk = root / downloads.release_name("JARVIS.apk", address, "test-ca")
+        with zipfile.ZipFile(apk, "w") as archive:
+            archive.writestr("AndroidManifest.xml",b"fixture")
+            archive.writestr("classes.dex",b"sample")
+        async with async_playwright() as pw:
+            browser = await pw.chromium.launch(headless=True, executable_path=os.getenv("CHROMIUM"),
+                args=["--disable-dev-shm-usage","--disable-gpu","--disable-background-networking"])
+            try:
+                for site, platform, filename in ((self.site, "Windows NT 10.0", "JARVIS-Windows.zip"),
+                                                  (server, "Android", "JARVIS.apk")):
+                    page = await browser.new_page(viewport={"width":390, "height":844},
+                                                  user_agent="Mozilla/5.0 (" + platform + ")")
+                    page.set_default_timeout(12000)
+                    errors = []
+                    page.on("pageerror", lambda e: errors.append(str(e)))
+                    await page.goto(str(site.make_url("/")))
+                    await page.click("#terminalDownloads > summary")
+                    first = page.locator("#terminalDownloads a").first
+                    await first.wait_for()
+                    self.assertEqual(await first.get_attribute("download"),filename)
+                    self.assertEqual(await page.locator("#terminalDownloads a").count(),4 + int(site is server))
+                    await page.click("#terminalDownloads details summary")
+                    self.assertTrue(await page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+                    async with page.expect_download() as job:
+                        await first.click()
+                    saved = await job.value
+                    self.assertEqual(saved.suggested_filename, filename)
+                    package = await saved.path()
+                    digest = hashlib.sha256(Path(package).read_bytes()).hexdigest()
+                    self.assertIn(digest,await page.text_content("#terminalDownloads details"))
+                    if site is self.site:
+                        with zipfile.ZipFile(package) as archive:
+                            self.assertIn("Installieren.cmd",archive.namelist())
+                        self.assertEqual((await page.request.get(str(site.make_url("/api/desk")))).status,401)
+                    else:
+                        self.assertEqual(Path(package).read_bytes(),apk.read_bytes())
+                    self.assertEqual(await page.input_value("#code"),"")
+                    self.assertFalse(errors, errors)
+                    await page.close()
+            finally:
+                await browser.close()
+
     async def test_regulation_channels(self):
         from unittest.mock import AsyncMock
 
@@ -276,7 +338,7 @@ class Browser(baseline.Browser):
                 / ("terminal." + req.match_info["ext"])
             )
 
-        station.router.add_get("/terminal.{ext:html|css|js}", asset)
+        station.router.add_get("/terminal.{ext:html|css|js|start.js|downloads.js|webmanifest|svg}", asset)
 
         async def shared(req):
             return web.FileResponse(Path(__file__).resolve().parents[1] / "app" / "static" / req.path[1:])
@@ -420,6 +482,70 @@ class Browser(baseline.Browser):
                     self.assertEqual(await panel.text_content("#micState"), "")
                     self.assertEqual(await panel.text_content("#phase"), "Raumterminal")
                     self.assertTrue(await panel.evaluate("()=>tracks.every(t=>t.readyState==='ended')"))
+                self.assertFalse(errors, errors)
+            finally:
+                await browser.close()
+
+    async def test_wall_display_reconnect_and_revoke(self):
+        from aiohttp import web
+        from app.terminal_gateway import PUBLIC
+
+        site = web.Application()
+        state = "online"
+        requests = []
+
+        async def serve(req):
+            return web.FileResponse(Path(__file__).resolve().parents[1] / "app" / "static" / PUBLIC[req.path])
+
+        async def poll(req):
+            requests.append((req.headers["X-View"], await req.json()))
+            if state == "offline":
+                return web.json_response({}, status=503)
+            if state == "revoked":
+                return web.json_response({}, status=403)
+            view = None
+            if state == "online":
+                view = dict(activity="Aufbau", title="Baugruppe", name="wand", room="Werkstatt",
+                            steps=["Teil A"], note="Vertraulicher Schritt", panels=[], dialog=[])
+            return web.json_response(dict(station=dict(name="wand", room="Werkstatt"),
+                                          operatingMode="quiet", profile="full", fixed=True, view=view))
+
+        for path in PUBLIC:
+            site.router.add_get(path, serve)
+        site.router.add_post("/view/poll", poll)
+        server = await self.listen(site)
+        async with async_playwright() as pw:
+            browser = await pw.chromium.launch(headless=True, executable_path=os.getenv("CHROMIUM"),
+                args=["--disable-dev-shm-usage","--disable-gpu","--disable-background-networking"])
+            try:
+                page = await browser.new_page(viewport={"width":800, "height":480})
+                page.set_default_timeout(16000)
+                errors = []
+                page.on("pageerror", lambda e: errors.append(str(e)))
+                await page.add_init_script('localStorage.setItem("b1.paired","1")')
+                await page.goto(str(server.make_url("/")))
+                await page.wait_for_selector('#note:has-text("Vertraulicher Schritt")')
+                self.assertEqual(requests[0][0], "@paired")
+                self.assertTrue(requests[0][1]["restart"])
+                self.assertEqual(await page.get_attribute("body","data-operating-mode"), "quiet")
+                self.assertNotIn("Vertraulicher", await page.evaluate("JSON.stringify(localStorage)"))
+                await page.click("#options summary")
+                await page.uncheck("#night")
+                self.assertFalse(await page.is_checked("#night"))
+                state = "offline"
+                await page.wait_for_selector('#status:has-text("nicht erreichbar")')
+                self.assertEqual(await page.text_content("#note"), "")
+                self.assertFalse(await page.is_visible("#join"))
+                state = "recovered"
+                await page.evaluate("window.dispatchEvent(new Event('online'))")
+                await page.wait_for_selector('#status:has-text("Festgerät")')
+                self.assertTrue(any(row[1]["restart"] for row in requests[2:]))
+                self.assertEqual(await page.text_content("#note"), "")
+                self.assertFalse(await page.is_visible("#talk"))
+                self.assertTrue(await page.evaluate("document.body.scrollWidth <= innerWidth"))
+                state = "revoked"
+                await page.wait_for_selector("#join")
+                self.assertIsNone(await page.evaluate('localStorage.getItem("b1.paired")'))
                 self.assertFalse(errors, errors)
             finally:
                 await browser.close()

@@ -44,3 +44,20 @@ body :is(#autherror,#minderror,#learnError,#faceNotice,[data-state=error]):not(:
 @media(prefers-reduced-motion:no-preference){
   [data-state=loading]:not(:empty):before{animation:waitingLight .86s ease-in-out infinite alternate}
 }
+
+/* Terminal packages are available before either sign-in or device pairing. */
+#terminalDownloads{min-width:0;margin:1.15rem 0 0;border-top:1px solid var(--edge,var(--line));text-align:left;
+  font:400 .94rem/1.45 "Segoe UI",system-ui,sans-serif;letter-spacing:normal;color:var(--muted)}
+#terminalDownloads summary{padding:.8rem 0;cursor:pointer;color:var(--a)}
+#terminalDownloads [role=status]{display:block;font-size:.84rem;margin:0 0 .55rem}
+#terminalDownloads .downloads{display:grid;min-width:0;gap:.28rem}
+#terminalDownloads .downloads a{display:grid;grid-template-columns:1fr auto;align-items:center;gap:.55rem;
+  padding:.55rem .65rem;min-height:44px;background:rgba(78,182,239,.05);border-left:2px solid transparent;
+  text-decoration:none;color:inherit;overflow-wrap:anywhere}
+#terminalDownloads .downloads a::after{content:"↓";color:var(--a);grid-column:2;grid-row:1/3;font-size:1.28rem}
+#terminalDownloads .downloads a:is(:hover,:focus-visible,[data-suggested]){background:rgba(78,182,239,.11);border-color:var(--a)}
+#terminalDownloads strong{color:#eefaff;font-weight:550}
+#terminalDownloads .downloads a[data-suggested] strong::after{content:" · Dieses Gerät";font-size:.77rem;color:var(--a)}
+#terminalDownloads span{font-size:.82rem;grid-column:1;margin-top:-.46rem}
+#terminalDownloads code{display:block;white-space:pre-wrap;overflow-wrap:anywhere;font-size:.74rem;margin:0 0 .75rem;user-select:all}
+#terminalDownloads details summary{font-size:.8rem;color:var(--muted)}

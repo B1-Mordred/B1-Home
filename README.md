@@ -1,5 +1,7 @@
 # B1-Home · JARVIS
 
+**[JARVIS als Vollbildterminal](docs/TERMINALS.md)** einrichten. Schon vor der Anmeldung öffnet **Terminal herunterladen** die [lokalen Installationspakete](docs/TERMINALS.md#download-vor-der-anmeldung). Windows und Debian starten im Kioskmodus, Android als Web-App oder lokale APK. Für ein ESP32-S3-Display gibt es eine kompakte Firmware. Stufe 4 erlaubt eine feste Gerätekopplung.
+
 **[Modellversorgung und Warnungen](docs/MODELLVERSORGUNG.md)** prüft beim Start die benötigten Dateien und ergänzt fehlende Modelle zuerst lokal. Für eine Installation ohne lokale Kopien am B1-Terminal einmalig `./b1 model-sources allow` vor `./b1 install` ausführen. `./b1 model-sources off` widerruft den Bezug. Offline-Starts greifen immer nur auf lokale Dateien zu.
 
 **[Selbstauskunft und Sprachsteuerung der Einstellungen](docs/SELBSTAUSKUNFT.md)** · Frag „Ist dein Lernmodus aktiv?“ und anschließend „Zeig mir das“. Ab Stufe 3 kann JARVIS mit Navigationsrecht die passende Einstellung öffnen. Änderungen für ganz B1 erfordern Stufe 4, ein eigenes Recht und eine Bestätigung.

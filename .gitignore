@@ -26,3 +26,12 @@ reports/
 __pycache__/
 .venv/
 .pytest_cache/
+# Local terminal builds, update signatures and signing material
+terminals/**/.pio/
+*.apk
+*.idsig
+*.jks
+*.keystore
+*.p12
+terminals/**/*.bin
+terminals/**/*.sig

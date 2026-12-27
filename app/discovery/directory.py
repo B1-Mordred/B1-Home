@@ -290,7 +290,7 @@ class Directory:
                     name=r["name"],
                     room=r["room"],
                     features="Anzeige" + (" · Sprache" if r["talk"] else ""),
-                    rule="Auf Zeit gekoppelt",
+                    rule="Fest gekoppelt" if r.get("fixed") else "Auf Zeit gekoppelt",
                     managed=True,
                     level=3,
                 )

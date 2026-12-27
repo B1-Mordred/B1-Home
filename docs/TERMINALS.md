@@ -1,0 +1,168 @@
+# JARVIS als Vollbildterminal
+
+Auf B1 laufen die Modelle, Sprecherprüfung, Freigaben und Datenhaltung im bestehenden Docker-System. Geräte im LAN verbinden sich über HTTPS mit dem Terminaldienst. Sie brauchen keinen Zugriff auf die Verwaltung und keinen Cloud-Dienst. Für die Ersteinrichtung müssen die jeweiligen Bauwerkzeuge, Pakete, Images und Modelle lokal vorhanden sein oder einmalig beschafft werden.
+
+| Gerät | Empfohlener Start | Oberfläche |
+| --- | --- | --- |
+| Windows | [PowerShell](../terminals/desktop/windows.ps1) und Chrome oder Chromium | Vollbild nach Benutzeranmeldung |
+| Debian mit Desktop | [XDG-Autostart](../terminals/desktop/debian.sh) und Chromium | Vollbild nach Benutzeranmeldung |
+| Android ab 9 | [Lokale APK](../terminals/android/) mit aktuellem System-WebView | Vollbild, optional als Startbildschirm |
+| ESP32-S3 mit Display | [LVGL-Firmware](../terminals/esp32/) für die unten beschriebene Hardware | Ring, Sprache, kurze Texte und Messwerte |
+
+**Für einen ersten Test** genügt auf Windows, Debian oder Android ein aktueller Chromium-Browser. Nach der Zertifikatseinrichtung `https://<B1-IP>:8843/` öffnen. Im Browsermenü die Web-App installieren, sofern angeboten, oder das Vollbildsymbol neben der Uhr verwenden. Pro Gerät einen Weg wählen. Die APK, ein Desktop-Kioskprofil und der normale Browser haben getrennte Kopplungen. Kiosk-Vollbild allein sperrt das Betriebssystem nicht.
+
+## Download vor der Anmeldung
+
+Auf der ersten Anmeldeseite und auf der Kopplungsseite unter `https://<B1-IP>:8843/` **Terminal herunterladen** aufklappen. Die Liste zeigt die zum Browser passende Plattform zuerst. Die Auswahl ist frei. Es werden nur lokale Dateien ausgeliefert. Zum Herunterladen ist kein Anmeldecode nötig. Für die spätere Nutzung muss das Gerät am B1 gekoppelt werden.
+
+| Download | Verwendung |
+| --- | --- |
+| `JARVIS-Windows.zip` | Entpacken, Zertifikat prüfen und `Installieren.cmd` ausführen. |
+| `JARVIS-Debian.zip` | Entpacken, Zertifikat prüfen und im entpackten Ordner `sh installieren.sh` ausführen. |
+| `JARVIS.apk` | Auf diesem B1 für Android gebaut und signiert. Auf das Gerät laden und lokal installieren. |
+| `JARVIS-ESP32-S3.zip` | Auf diesem B1 gebaut. Enthält Bootloader, Partitionstabelle, signierte Anwendung, Prüfschlüssel, USB-Werkzeug und Anleitung für das Referenzboard. |
+| `JARVIS-Android-Quellcode.zip` und `JARVIS-ESP32-S3-Quellcode.zip` | Quellcode für einen eigenen Build. Enthält die jeweilige Bauanleitung. |
+
+Die Desktop-Pakete und Quelltexte stehen mit den aktualisierten Docker-Images zur Verfügung. Beim Start mit Terminalprofil ist die Adresse im Desktop-Starter voreingestellt. Sonst fragt der Starter nach der privaten IP. Auf Port 8843 lässt sich die Web-App bei unterstützten Browsern über **Web-App auf diesem Gerät installieren** einrichten. Das funktioniert auch ohne fertige APK.
+
+### Fertige APK und Firmware bereitstellen
+
+Auf B1 zunächst die Terminaldienste starten, damit die öffentliche CA existiert. Für die gewünschte Plattform einmalig die unten beschriebenen lokalen Werkzeuge und einen eigenen Signaturschlüssel vorbereiten. Im Betriebsklon ausführen, nur für die gewünschten Geräte.
+
+```sh
+python3 terminals/release.py android "$HOME/jarvis-keys/android.p12"
+python3 terminals/release.py esp32 "$HOME/jarvis-keys/esp.key"
+```
+
+Der jeweilige Befehl baut, signiert und prüft das Paket. Danach liegt es im geschützten Ordner `.local/terminal-downloads/`. Die Webdienste haben darauf nur Lesezugriff. Den Downloadbereich schließen und erneut öffnen. Die fertigen Pakete erscheinen automatisch. Es gibt keinen Build-Auftrag aus dem Browser. Zum Rückzug die entsprechende Datei aus dem Downloadordner entfernen.
+
+Beide Dienste berücksichtigen die Adresse, das Zertifikat und den Quellstand der Anwendung. Nach Änderungen die Docker-Images aktualisieren, mit dem passenden Terminalprofil neu starten und das betroffene Paket erneut bauen. Ein anderer Netzteilnehmer darf Pakete herunterladen, aber keine eigene Datei bereitstellen. Private Schlüssel, WLAN-Passwörter und Kopplungsdaten gehören nie in den Downloadordner.
+
+Unter **SHA-256 prüfen** steht der Wert für jede angebotene Datei. Zur Kontrolle direkt am B1 mit der Ausgabe des Baubefehls vergleichen. Auf Windows zeigt `Get-FileHash .\JARVIS-Windows.zip` die lokale Prüfsumme an, auf Debian `sha256sum JARVIS-Debian.zip`. Den öffentlichen ESP-Prüfschlüssel unabhängig vom ZIP mit dem auf B1 erzeugten Schlüssel vergleichen.
+
+## B1 vorbereiten
+
+1. Im Betriebsklon aktive Geräteaufträge abschließen, lokale Änderungen sichern und die feste private IPv4-Adresse in `.env` als `B1_IOT_ADDRESS` setzen. Die folgenden Beispiele verwenden `192.168.65.2`. Den Zugriff auf TCP 8843 auf die vorgesehenen LAN-Geräte begrenzen. Die Verwaltung bleibt auf [B1](http://127.0.0.1:8787).
+2. Basisinstallation mit Gedächtnis und Arbeitsplatz sowie bei Bedarf [lokale Sprache](JARVIS-4.1.md) vorbereiten. Im Betriebsklon auf `main` aktualisieren. Der Profilstart beendet bisherige Websitzungen.
+3. Für die Grundausstattung die folgenden Befehle verwenden. Für Sensoren und Kameras stattdessen das entsprechende [kombinierte Startprofil](JARVIS-7.5.md#update-auf-b1) wählen. `./b1 offline` allein öffnet keinen Terminalzugang.
+
+```sh
+./b1 backup
+git pull --ff-only
+./b1 terminals-install
+./b1 offline-terminals
+```
+
+Nach dem ersten Start das **öffentliche** Zertifikat `.local/terminal-tls/ca.crt` auf B1 prüfen. Für Browser und Desktop das Zertifikat über einen vertrauenswürdigen Weg in den verwendeten Zertifikatsspeicher übernehmen. Für APK und ESP32 beim lokalen Bau einbinden. Fingerabdruck am B1 und am Ziel vergleichen, beispielsweise mit `openssl x509 -in ca.crt -noout -fingerprint -sha256`. Bei einer Warnung Adresse, Uhrzeit und Zertifikat prüfen. Schlüssel bleiben auf B1. Für ein abgeschottetes Netz beschreibt [JARVIS 7](JARVIS-7.md#update-auf-b1) die Übertragung fertiger Images.
+
+## Einmal koppeln
+
+1. Am Terminal **Ohne Code verbinden** wählen oder auf dem ESP32 tippen. Am B1 im richtigen Projekt **Arbeitsplatz → Terminals und Übergabe** öffnen. Unter **Anfrage des Zielgeräts** die angezeigte Kennung vergleichen. Die Anfrage gilt 120 Sekunden. Im Browser ist alternativ ein Einmalcode möglich. Der B1-Anmeldecode gehört ausschließlich an die lokale Konsole.
+2. Als Terminal-ID beispielsweise `werkbank` und als Standort den exakten Raumnamen wählen. **Vollterminal** erlaubt optionale Stimmabfrage und Bildvergleich. **Kompakt · ESP32** erlaubt Sprache und begrenzt die Modellanzeige auf Name und Maße des ersten Bauteils. **Nur Anzeige** sperrt Mikrofon und Bildvergleich.
+3. Unter **Minuten je Freigabe** 2 bis 60 Minuten wählen. Für die normale Kopplung gilt die Zeit ab Verbindung. Für ein eigenes Wandgerät bei Bedarf **Festgerät** aktivieren. Dann gilt die Zeit für jede private Übergabe. Nach der Vorschau am B1 bestätigen. Es gibt insgesamt bis zu 16 Plätze einschließlich ausstehender Kopplungscodes.
+4. Bei Bedarf **Stimmabfrage** bereits bei der Kopplung zulassen. Unter **Stimmen** den Eingang `term/werkbank` für das Projekt freigeben, Sprecherprüfung einrichten und dem persönlichen Profil die benötigten Rechte geben. Am Gerät einmal Mikrofon und Ton erlauben. Das Aktivierungswort und Vorlesen sind im Browser zunächst eingeschaltet und lassen sich lokal abwählen. Die Spracherkennung läuft auf B1. Bei aktivem Aktivierungswort fließen Mikrofonabschnitte über das LAN zu B1.
+5. Mit **Stand übergeben** gezielt eine Arbeitsansicht an genau ein Terminal senden. Für [Raumwerte](JARVIS-7.5.md#verteilte-intelligente-raumterminals) und [3D-Modelle](KONSOLE.md#3d-am-raumterminal) gelten eigene Freigaben. Der Betriebsmodus der Konsole wird ausschließlich mit einer privaten Übergabe auf einem einzeln genutzten Gerät angezeigt.
+
+### Freigaben und Wiederverbindung
+
+- Die normale Kopplung erfordert Stufe 3. **Festgerät** ist standardmäßig aus und erfordert Stufe 4 für Arbeitsplatz, Gedächtnis und Übergabe. Diese Stufe erhält das Gerät selbst nicht. Für Werkzeuge gelten zusätzlich die persönlichen Sprachrechte, die Sprecherprüfung und die jeweiligen Grenzen.
+- B1 speichert für Festgeräte den Prüfwert des Geräteschlüssels, Projekt, ID, Raum, Rechteversion, Profil, Freigaben und Zeitgrenze. Der Browser erhält ein geschütztes HTTPS-Cookie für bis zu ein Jahr, das bei aktiver Nutzung erneuert wird. Im lokalen Browserspeicher stehen nur Einstellungen und ein Kopplungshinweis. Das Terminal speichert keine Arbeitsansichten im Offline-Cache.
+- Nach einem Neustart verbindet sich ein Festgerät erst wieder bei genau einer passenden, freigegebenen B1-Sitzung. Ein Wechsel der Rechteversion erfordert Widerruf und erneute Kopplung. Ohne aktive B1-Sitzung bleibt das Gerät gesperrt. Die Kopplung ersetzt keine Benutzeranmeldung am B1.
+- Bei Verbindungsverlust verschwinden Inhalte und Audio stoppt. Das Gerät versucht die Verbindung erneut. Nach einem Neustart eines Festgeräts oder über zwölf Sekunden ohne Abfrage müssen Raumdaten und Arbeitsstand neu freigegeben werden. Ein Festgerät mit freigeschalteter Sprache kann auch ohne private Übergabe auf zulässige Anfragen reagieren.
+- Unter **Terminals und Übergabe** stehen Verbindung, Clientversion und gemeldeter Mikrofonstatus. **Kopplung widerrufen** funktioniert auch für abwesende Geräte. Vor Gerätewechsel oder Verlust dort widerrufen. **Trennen** am erreichbaren Terminal beendet auch die Registrierung. Bei Netzproblemen den Widerruf am B1 prüfen. `./b1 terminals-off` stoppt den Netzwerkdienst.
+
+### Sprechen und Anzeigen
+
+Mit dem Recht für Navigation ab Stufe 3 kannst du beispielsweise „Zeig mir die Terminaleinstellungen“, „Schalte den Nachtmodus ein“, „Stelle die Helligkeit auf automatisch“ oder „Lies Antworten nicht mehr vor“ sagen. Am Vollterminal zeigen „Zeige den Arbeitsstand“ und „Zeige die Raumwerte“ bereits freigegebene Inhalte an. Übergreifende [B1-Einstellungen](SELBSTAUSKUNFT.md) bleiben am angemeldeten B1-Browser. Bei gleichzeitigen Anfragen mehrerer Mikrofone nutzt B1 die vorhandene Auswahl nach Signalqualität. Für eine bewusste Gesprächsübergabe „Gespräch mitnehmen“ und innerhalb einer Minute am Ziel „Gespräch hier fortsetzen“ verwenden. Die Stimme wird erneut geprüft.
+
+Unter **Terminaleinstellungen** lässt sich das automatische Dimmen abschalten. Der Browser kann das Display wach halten, soweit das System dies erlaubt. Eine Berührung oder Sprachaktivität hellt die Anzeige auf. Der Alarmmodus verhindert das Dimmen. Das Terminal lädt die Weboberfläche von B1. Eine neue gemeldete Clientversion wird in einer Wartephase ohne Arbeitsstand oder Raumwerte nachgeladen. Bei einer geänderten B1-Adresse oder CA die APK und ESP-Firmware neu bauen.
+
+## Windows und Debian
+
+Die Starter richten einen eigenen Browserprofilordner im Benutzerkonto ein und warten beim Start auf Port 8843. Eine automatische Betriebssystemanmeldung richten sie nicht ein. Zum Entfernen des Autostarts den jeweils letzten, auskommentierten Befehl verwenden. Profil und Kopplung separat löschen.
+
+**Windows** mit lokal zugelassenen PowerShell-Skripten und installiertem Chrome oder Chromium. Zum sofortigen Start die ausgegebene Verknüpfung öffnen.
+
+```powershell
+.\terminals\desktop\windows.ps1 -B1 192.168.65.2
+# .\terminals\desktop\windows.ps1 -Remove
+```
+
+**Debian** mit Python 3, Chromium und einem Desktop mit XDG-Autostart.
+
+```sh
+sh terminals/desktop/debian.sh 192.168.65.2
+"${XDG_DATA_HOME:-$HOME/.local/share}/jarvis-terminal/start.sh" --run
+# sh terminals/desktop/debian.sh --remove
+```
+
+## Android-APK lokal bauen
+
+Auf einem Linux-Baurechner JDK 17 oder neuer, Python 3, zip, Android SDK mit Plattform 35 und Build Tools 35.0.0 bereitstellen. `ANDROID_HOME` muss auf das SDK zeigen. Den Signaturschlüssel einmalig außerhalb des Repos erzeugen und samt Kennwort getrennt sichern. Für Updates denselben Schlüssel verwenden. Die APK vertraut der eingebundenen CA und lädt ausschließlich die angegebene B1-Adresse.
+
+```sh
+umask 077
+mkdir -p "$HOME/jarvis-keys"
+keytool -genkeypair -alias jarvis -keyalg RSA -keysize 3072 -validity 3650 \
+  -storetype PKCS12 -keystore "$HOME/jarvis-keys/android.p12"
+sh terminals/android/build.sh 192.168.65.2 .local/terminal-tls/ca.crt \
+  "$HOME/jarvis-keys/android.p12" "$HOME/JARVIS.apk"
+adb install -r "$HOME/JARVIS.apk"
+```
+
+Alternativ die signierte APK lokal auf das Gerät übertragen und dort installieren. Für einen Wandbildschirm kann **JARVIS Terminal** in Android als Startbildschirm gewählt werden. Zur Rückkehr den bisherigen Launcher auswählen. Auf verwalteten Geräten unterstützt die App den vom Administrator bereits zugelassenen Lock-Task-Modus für `de.b1home.terminal`. Der Bildvergleich verwendet eine bewusst ausgewählte Bilddatei.
+
+## ESP32-S3 bauen und anschließen
+
+Referenz ist ein **ESP32-S3-DevKitC-1 N8R8** mit 8 MB Flash und 8 MB Octal-PSRAM, 2,4-GHz-WLAN und ST7789 im Hochformat. Das LVGL-Programm zeichnet Ring und Kurztexte direkt auf dem Display. Für andere Displaycontroller, integrierte Audiocodecs oder abweichende Pins müssen die Treiber angepasst und am Gerät erprobt werden.
+
+| Baustein | Anschluss am ESP32-S3 |
+| --- | --- |
+| ST7789, 240 × 320, SPI | SCLK 12, MOSI 11, CS 10, DC 9, RESET 14, Hintergrundbeleuchtung über geeigneten PWM-Treiber an 13 |
+| FT6x36, optional | I²C-Adresse 0x38, SDA 8, SCL 7. Alternativ BOOT an GPIO 0 im laufenden Betrieb kurz drücken. |
+| INMP441, linker Kanal | BCLK 4, WS 5, SD 6 |
+| MAX98357A | BCLK 15, LRCLK 16, DIN 17 |
+
+Gemeinsame Masse und 3,3-V-Logik verwenden. Versorgung und Strombedarf mit den jeweiligen Modulunterlagen abgleichen. B1 muss für die TLS-Uhrzeit im LAN als Zeitserver über UDP 123 erreichbar sein. Das Docker-Terminalprofil richtet keinen NTP-Server ein.
+
+Mit PlatformIO Core 6 im Projektstamm starten. Die erzeugte lokale Headerdatei enthält Adresse und öffentliche CA. Die erste Paketinstallation benötigt lokale Pakete oder Zugriff auf die Paketquellen. Vor dem ersten Flashen Port und Board prüfen und vorhandene Firmware sichern.
+
+```sh
+python3 terminals/provision.py 192.168.65.2 .local/terminal-tls/ca.crt terminals/esp32/src esp32
+cd terminals/esp32
+pio pkg install
+pio run
+pio run -t upload --upload-port /dev/ttyUSB0
+pio device monitor -p /dev/ttyUSB0 -b 115200
+```
+
+1. Über eine vertrauenswürdige USB-Verbindung SSID und WLAN-Passwort jeweils als eigene Zeile mit Zeilenvorschub senden. Den seriellen Monitor ohne Protokollierung verwenden.
+2. Auf das Display tippen, die Kennung am B1 vergleichen und **Kompakt · ESP32** wählen. Optional Sprache und Festgerät freigeben. Zum Sprechen tippen oder das Aktivierungswort verwenden. Ein erneuter Tipp beendet die Aufnahme.
+3. WLAN-Zugang und bei Festgeräten der Schlüssel liegen im lokalen NVS-Speicher. Bei physischem Zugriff sind sie ohne zusätzliche Hardwareabsicherung auslesbar. Vor Weitergabe am B1 widerrufen und zum Löschen der lokalen Konfiguration BOOT erst **nach** Erscheinen des Startlogos gedrückt halten.
+
+### Lokale Firmware-Updates
+
+Für Folgeversionen mit demselben Partitionslayout kann ein vertrauenswürdiger Rechner die Anwendung vor dem USB-Update prüfen. Im Verzeichnis `terminals/esp32` einmalig ein eigenes Schlüsselpaar anlegen. Den öffentlichen Schlüssel getrennt vom Update auf den Prüfcomputer übertragen und verifizieren.
+
+```sh
+umask 077
+mkdir -p "$HOME/jarvis-keys"
+openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out "$HOME/jarvis-keys/esp.key"
+openssl pkey -in "$HOME/jarvis-keys/esp.key" -pubout -out "$HOME/jarvis-keys/esp.pub"
+```
+
+Für jede Version die neue Datei signieren und prüfen. `flash` prüft die Signatur erneut und schreibt mit dem Python-Modul `esptool` nur die Anwendung ab Adresse `0x10000`. Die Erstinstallation inklusive Partitionstabelle erfolgt über PlatformIO. Die Prüfung läuft auf dem Rechner. Secure Boot, Rollback-Schutz und Updates über Funk sind nicht eingerichtet.
+
+```sh
+image=.pio/build/station/firmware.bin
+sh update.sh sign "$HOME/jarvis-keys/esp.key" "$image" firmware.sig
+sh update.sh verify "$HOME/jarvis-keys/esp.pub" "$image" firmware.sig
+# sh update.sh flash "$HOME/jarvis-keys/esp.pub" "$image" firmware.sig /dev/ttyUSB0
+```
+
+## Abnahme vor dem Dauerbetrieb
+
+1. Verbindung, Mikrofon und Lautsprecher in jedem Raum mit einer berechtigten und einer unbekannten Stimme prüfen. Das Terminal darf keine Verwaltungsansicht öffnen.
+2. Arbeitsstand übergeben, am zweiten Gerät übernehmen und auf dem ersten das Ausblenden prüfen. Bei Vollterminals die freigegebene Baugruppe drehen und die Freigabe entziehen.
+3. WLAN unterbrechen und wieder verbinden. Nach längerer Unterbrechung müssen private Inhalte fehlen. Ein Festgerät soll nach dem Neustart bei gültiger Sitzung ohne erneute Kopplung erreichbar sein.
+4. Am B1 die Kopplung eines ausgeschalteten Geräts widerrufen. Beim nächsten Start muss eine neue Kopplung erforderlich sein.

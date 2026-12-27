@@ -3,9 +3,14 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <title>JARVIS · Terminal</title>
+  <meta name="theme-color" content="#030b14">
+  <link rel="manifest" href="/terminal.webmanifest">
+  <link rel="icon" href="/terminal.svg">
+  <script defer src="/terminal.start.js"></script>
   <link rel="stylesheet" href="/terminal.css">
   <script defer src="/ring.js"></script><script defer src="/model_view.js"></script><script defer src="/terminal.js"></script>
   <link rel="stylesheet" href="/surfaces.css">
+  <script defer src="/terminal.downloads.js"></script>
 </head>
 <body>
   <header>
@@ -24,6 +29,13 @@
       <button id="talk" hidden>Sprechen</button>
       <small id="micHint" hidden>Aufnahme endet bei Sprechpause</small>
       <small id="micState"></small>
+      <details id="options"><summary>Terminaleinstellungen</summary>
+        <div class="tools">
+          <label><input id="keep" type="checkbox" checked> Bildschirm wach halten</label>
+          <label><input id="night" type="checkbox" checked> Automatisch dimmen</label>
+        </div>
+        <p id="health"></p>
+      </details>
     </div>
     <section id="join">
       <h1>Mit B1 verbinden</h1>
@@ -31,6 +43,12 @@
       <p>Die Anfrage am B1 unter Arbeitsplatz → Terminals bestätigen. Alternativ einen Einmalcode verwenden.</p>
       <label>Einmalcode<input id="code" type="password" maxlength="60" autocomplete="off"></label>
       <button id="pair">Koppeln</button>
+    <details id="terminalDownloads">
+      <summary>Terminal herunterladen</summary>
+      <button id="terminalInstall" type="button" hidden>Web-App auf diesem Gerät installieren</button>
+      <small role="status"></small>
+      <div class="downloads"></div>
+    </details>
     </section>
     <section id="display" hidden>
       <div id="projection"></div>

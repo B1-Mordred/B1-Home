@@ -11,7 +11,7 @@ from ..delegation import spec
 from ..nodes import catalog as c
 from ..nodes.home import manifest
 from ..speakers.profiles import normal
-from . import model, objects
+from . import model, objects, stations
 from .regulation import Regulator
 from .terminal import Displays
 
@@ -192,6 +192,7 @@ class World:
             regulation=self.control.view(p),
             lessons=self.lessons(p),
             terminals=self.displays.state(p),
+            registered=stations.inventory(self, p),
             pairingRequests=list(self.displays.requests),
             gateway=self.displays.enabled,
             remaining=max(0, int(self.active[p]["end"] - time.monotonic())) if plan else 0,
@@ -483,6 +484,7 @@ class World:
             return dict(
                 regulation=self.control.view(p),
                 terminals=self.displays.state(p),
+                registered=stations.inventory(self, p),
                 pairingRequests=list(self.displays.requests),
                 active=bool(self.scene(p)),
             )
@@ -709,12 +711,13 @@ class World:
     def halt(self, p, kind, name=""):
         with self.db:
             if kind == "stop":
+                self.displays.revoke(p)
                 return self.stop(p)
             if kind == "off":
                 self.d.life.disarm(p)
                 self.control.stop(p, "Manuell beendet")
             elif kind == "disconnect":
-                self.displays.drop(p, name or None)
+                self.displays.revoke(p, name or None)
             else:
                 raise ValueError()
             self.d.revision[p] = self.d.revision.get(p, 0) + 1

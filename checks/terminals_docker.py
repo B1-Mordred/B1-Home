@@ -1,6 +1,9 @@
 """Validate the LAN listener and the narrow Unix link under Docker --network none."""
 
+import hashlib
+import io
 import ssl
+import zipfile
 import tempfile
 import unittest
 from pathlib import Path
@@ -9,6 +12,7 @@ from aiohttp import ClientSession, web
 
 from app.nodes.gate import certificates
 from app.terminal_gateway import app
+from app import terminal_downloads as downloads
 
 
 class Gateway(unittest.IsolatedAsyncioTestCase):
@@ -27,6 +31,10 @@ class Gateway(unittest.IsolatedAsyncioTestCase):
                 requests.append(
                     (req.path, req.headers.get("X-View"), req.headers.get("Cookie"), await req.json())
                 )
+                if req.path == "/pair":
+                    return web.json_response({"token":"fixed-device", "fixed":True})
+                if req.path == "/poll" and req.headers.get("X-View") == "fixed-device":
+                    return web.json_response({"view":None, "fixed":True})
                 if req.path in ("/request", "/claim"):
                     return web.json_response({"token":"pending-ticket" if req.path=="/request" else "new-device"})
                 return web.json_response({"view": None})
@@ -34,7 +42,7 @@ class Gateway(unittest.IsolatedAsyncioTestCase):
             local = web.Application()
             local.router.add_post("/{op}", accept)
             inside = web.AppRunner(local)
-            outside = web.AppRunner(app(host, socket))
+            outside = web.AppRunner(app(host, socket, ca="test-ca", downloads=root))
             await inside.setup()
             await outside.setup()
             try:
@@ -48,8 +56,8 @@ class Gateway(unittest.IsolatedAsyncioTestCase):
                     "X-View": "display",
                 }
                 async with ClientSession() as http:
-                    for url in ("/", "/terminal.js", "/terminal.css", "/mic.js", "/ring.js",
-                                "/model_view.js", "/surfaces.css", "/model.js"):
+                    for url in ("/", "/terminal.js", "/terminal.css", "/mic.js", "/ring.js", "/model_view.js", "/surfaces.css", "/model.js",
+                                "/terminal.start.js", "/terminal.downloads.js", "/terminal.svg", "/terminal.sw.js", "/terminal.webmanifest"):
                         async with http.get(base + url, headers=headers, ssl=client) as r:
                             self.assertEqual(r.status, 200)
                             self.assertEqual(r.headers["Cache-Control"], "no-store")
@@ -57,6 +65,46 @@ class Gateway(unittest.IsolatedAsyncioTestCase):
                     for url in ("/workspaces.js", "/desk.js", "/viewer.js", "/ui.js", "/api/desk"):
                         async with http.get(base + url, headers=headers, ssl=client) as r:
                             self.assertEqual(r.status, 404)
+                    # Only the named downloads are public. The request never reaches B1's socket.
+                    public = base + downloads.PREFIX
+                    async with http.get(public+"index.json", headers=headers, ssl=client) as r:
+                        self.assertEqual(r.status, 200)
+                        packages = await r.json()
+                        self.assertEqual(set(packages), set(downloads.KITS))
+                    for name, entries in downloads.KITS.items():
+                        async with http.get(public+name, headers=headers, ssl=client) as r:
+                            self.assertEqual(r.status, 200)
+                            self.assertIn("attachment;",r.headers["Content-Disposition"])
+                            self.assertIn(name,r.headers["Content-Disposition"])
+                            data = await r.read()
+                            self.assertEqual(hashlib.sha256(data).hexdigest(),packages[name]["sha256"])
+                            with zipfile.ZipFile(io.BytesIO(data)) as archive:
+                                allowed = {"terminals/"+entry for entry in entries} | {"Anleitung.md"}
+                                if name == "JARVIS-Windows.zip":
+                                    allowed.add("Installieren.cmd")
+                                    self.assertIn(host.encode(),archive.read("Installieren.cmd"))
+                                if name == "JARVIS-Debian.zip":
+                                    allowed.add("installieren.sh")
+                                    self.assertIn(host.encode(),archive.read("installieren.sh"))
+                                self.assertEqual(set(archive.namelist()),allowed)
+                    for name in ("server.key","ca.crt","JARVIS.apk","station.local.h","firmware.bin","index.json/"):
+                        async with http.get(public+name, headers=headers, ssl=client) as r:
+                            self.assertEqual(r.status, 404)
+                    original = root / downloads.release_name("JARVIS.apk",host,"different-ca")
+                    with zipfile.ZipFile(original, "w") as archive:
+                        archive.writestr("AndroidManifest.xml",b"fixture")
+                        archive.writestr("classes.dex",b"sample")
+                    current = root / downloads.release_name("JARVIS.apk",host,"test-ca")
+                    current.symlink_to(original)
+                    async with http.get(public+"JARVIS.apk", headers=headers, ssl=client) as r:
+                        self.assertEqual(r.status,404)
+                    current.unlink()
+                    original.rename(current)
+                    async with http.get(public+"JARVIS.apk", headers=headers, ssl=client) as r:
+                        self.assertEqual(r.status,200)
+                        self.assertEqual(r.content_type,"application/vnd.android.package-archive")
+                        self.assertEqual(await r.read(),current.read_bytes())
+                    self.assertFalse(requests)
                     for url, change, code in (
                         ("/api/desk", {}, 404),
                         ("/view/desk", {}, 403),
@@ -96,6 +144,22 @@ class Gateway(unittest.IsolatedAsyncioTestCase):
                                          headers={**headers, "X-View": "@paired"}, ssl=client) as r:
                         self.assertEqual(r.status, 200)
                     self.assertEqual(requests[-1], ("/cue", "new-device", None, {"cue": "once"}))
+                    async with http.post(base+"/view/pair", json={"code":"one-use"}, headers=headers, ssl=client) as r:
+                        self.assertEqual(await r.json(), {"token":"@paired", "fixed":True})
+                        auth = r.cookies["__Host-b1view"]
+                        self.assertEqual(str(auth["max-age"]), "31536000")
+                        self.assertTrue(auth["httponly"] and auth["secure"])
+                    headers.update({"Cookie":"__Host-b1view=fixed-device","X-View":"@paired"})
+                    async with http.post(base+"/view/poll", json={}, headers=headers, ssl=client) as r:
+                        self.assertNotIn("fixed-device", await r.text())
+                        self.assertEqual(r.cookies["__Host-b1view"].value, "fixed-device")
+                    async with http.post(base+"/view/close", json={}, headers=headers, ssl=client) as r:
+                        self.assertEqual(str(r.cookies["__Host-b1view"]["max-age"]), "0")
+                    await inside.shutdown()
+                    Path(socket).unlink(missing_ok=True)
+                    async with http.post(base+"/view/poll", json={}, headers=headers, ssl=client) as r:
+                        self.assertEqual(r.status, 503)
+                        self.assertNotIn("__Host-b1view", r.cookies)
             finally:
                 await outside.cleanup()
                 await inside.cleanup()

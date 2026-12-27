@@ -562,6 +562,24 @@ class Verified(v8.base.Rig, unittest.IsolatedAsyncioTestCase):
             fetch.assert_not_called()
         self.assertFalse(self.h.dialog.history)
 
+    async def test_fixed_voice_terminal_starts_a_dialog_without_disclosing_a_workspace(self):
+        data = dict(v8.base.fields(), rights=["context","handoff","world"])
+        self.h.vault.enroll(self.p, profiles.details(data), v8.base.references())
+        await self.arm("term/labor")
+        display = self.front.desk.world.displays
+        r = dict(p=self.p, name="labor", talk=True, identity="first", last=time.monotonic(), fixed=True)
+        self.startpatch(patch.object(display,"access",return_value=(None,None)))
+
+        async def speak(text):
+            self.number += 1
+            self.text = text
+            return await display.speak(r, base64.b64encode(v8.base.block(self.number)).decode(),output=False)
+
+        with self.assertRaises(ValueError):
+            await speak("Langsamer")
+        self.up.message = {"content":"Eine optische Vorrichtung."}
+        self.assertIn("optische Vorrichtung",(await speak("Was ist ein Teleskop?"))["text"])
+
     async def test_room_handoff_fallback_uses_verified_profile(self):
         rights = ["context","handoff","research","autoWeb"]
         data = dict(v8.base.fields(), rights=rights)

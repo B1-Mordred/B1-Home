@@ -1,4 +1,4 @@
-"""Short-lived, owner-selected displays. No admin session, prompts, arbitrary TTS or commands on the wire."""
+"""Owner-selected displays with volatile content and optional device registration. No admin session, prompts, arbitrary TTS or commands on the wire."""
 
 import asyncio
 import base64
@@ -16,7 +16,7 @@ from ..nodes import catalog as c
 from ..speakers.dialog import READ
 from ..speakers.profiles import normal
 from ..speakers.transcript import REPEAT
-from . import objects
+from . import objects, stations
 
 SOCKET = "/stations70/view.sock"
 
@@ -54,9 +54,22 @@ class Displays:
                     now >= r["expires"]
                     or r["epoch"] != self.w.epoch(r["p"])
                     or not self.w.valid(r["p"], r["s"])
-                    or self.w.level(r["p"], "terminals") < 3
+                    or self.w.level(r["p"], "terminals") < (4 if r.get("fixed") else 3)
                 ):
                     self.drop(r["p"], r["name"])
+
+        for p, item in list(self.focus.items()):
+            if now >= item.get("until", float("inf")):
+                self.focus.pop(p, None)
+                for r in self.clients.values():
+                    if r["identity"] == item["identity"]:
+                        self.release_wake(r)
+                        r.pop("projection", None)
+
+    def revoke(self, p, name=None):
+        self.w.db.execute("DELETE FROM world_stations WHERE project=? AND (? IS NULL OR name=?)",
+                          (p, name, name))
+        self.drop(p, name)
 
     def drop(self, p, name=None, *, preserve_rooms=False):
         for store in self.waiting, self.clients:
@@ -79,7 +92,9 @@ class Displays:
                 shared=bool(v.get("shared")),
                 talk=v["talk"],
                 camera=v["camera"],
-                remaining=round(v["expires"] - time.monotonic()),
+                remaining=0 if v.get("fixed") else round(v["expires"] - time.monotonic()),
+                fixed=v.get("fixed", False), profile=v.get("profile", "full"),
+                client=v.get("client", ""), build=v.get("build", 0), audio=v.get("audio", "off"),
                 feed="feed" in v,
                 active=self.focus.get(p, {}).get("name") == v["name"],
                 online=time.monotonic() - v["last"] <= 12,
@@ -97,7 +112,8 @@ class Displays:
         if not re.fullmatch("[a-z][a-z0-9_-]{0,22}", name):
             raise ValueError()
         if op == "pair":
-            c.fields(a, ("name", "room", "minutes", "talk", "camera", "request"))
+            c.fields(a, ("name", "room", "minutes", "talk", "camera", "request", "profile", "fixed"))
+            info = stations.registration(self.w, p, a)
             label = a.get("request", "")
             if "request" in a and label not in self.requests:
                 raise ValueError()
@@ -107,16 +123,18 @@ class Displays:
                 self.w.require(p, 3, "speakers")
             if c.flag(a["camera"]):
                 self.w.require(p, 3, "vision", "cameras")
+            registered = self.w.db.execute("SELECT COUNT(*) FROM world_stations").fetchone()[0]
             if (
-                any(
+                any(row["name"] == name for row in stations.inventory(self.w, p))
+                or any(
                     r["name"] == name and r["p"] == p
                     for r in [*self.clients.values(), *self.waiting.values()]
                 )
-                or len(self.clients) + len(self.waiting) >= 16
+                or registered + sum(not r.get("fixed") for r in self.clients.values()) + len(self.waiting) >= 16
             ):
                 raise ValueError()
             return dict(
-                detail=(f"Anfrage {label} · Anzeige am Zielgerät abgleichen.\n" if label else "") + f"Terminal {name} · {room} · {minutes} min · Stimmabfrage {a['talk']} · Objektvergleich {a['camera']}\nProjektinhalte erst nach getrennter Übergabe. Bei Stimmabfrage gelten dann auch die persönlichen Leserechte."
+                detail=(f"Anfrage {label} · Anzeige am Zielgerät abgleichen.\n" if label else "") + f"Terminal {name} · {room} · {minutes} min · Stimmabfrage {a['talk']} · Objektvergleich {a['camera']}{info}\nProjektinhalte erst nach getrennter Übergabe. Bei Stimmabfrage gelten dann auch die persönlichen Leserechte."
             )
         c.fields(a, ("name", "note", "objects", "dialog"))
         (r,) = [v for v in self.clients.values() if v["name"] == name and v["p"] == p]
@@ -187,7 +205,10 @@ class Displays:
             if client["p"] == p:
                 client.pop("projection", None)
                 client.pop("projected", None)
+        station = next(r for r in self.clients.values() if r["identity"] == proof["identity"])
         self.focus[p] = dict(
+            stamp=secrets.token_hex(12),
+            until=time.monotonic() + station["minutes"] * 60,
             name=a["name"], view=proof["view"], identity=proof["identity"], scene=self.w.active[p]["id"]
         )
         return dict(text="Arbeitsstand an " + a["name"] + " übergeben.")
@@ -220,7 +241,7 @@ class Displays:
         try:
             view = self.authorize(r)
         except ValueError:
-            if not feed:
+            if not feed and not (r.get("fixed") and r["talk"]):
                 raise
             view = None
         return view, feed
@@ -327,6 +348,7 @@ class Displays:
         serial = hub.serial
         view, feed = self.access(r)
         grant = r.get("feed")
+        identity = r["identity"]
         shared=r.get("shared",False)
         sharing_revision = r.get("sharing_revision", 0)
 
@@ -334,6 +356,7 @@ class Displays:
             self.w.require(p, 3, "speakers", "terminals")
             if (
                 self.access(r)[0] is not view
+                or r["identity"] != identity
                 or r.get("shared",False)!=shared
                 or r.get("sharing_revision", 0) != sharing_revision
                 or r.get("feed") is not grant
@@ -459,7 +482,8 @@ class Displays:
                 check()
                 hub.last_words[hash(phrase)]=time.monotonic()
                 outcome="answered"
-                return dict(text="Freigegebene 3D-Ansicht · Maße in Millimetern.",drawing=drawing)
+                label="Bauteilmaße" if drawing["compact"] else "3D-Ansicht"
+                return dict(text=f"Freigegebene {label} · Maße in Millimetern.",drawing=drawing)
             elif phrase in allowed and (not shared or phrase in ("raumstatus","messwerte","wie ist das raumklima")):
                 if "world" not in rights:
                     raise ValueError()
@@ -476,9 +500,10 @@ class Displays:
                 raise ValueError()
             if not transcript.get("uncertain"):
                 hub.last_words[hash(phrase)] = time.monotonic()
+            metadata = {"screen": ctx.screen} if ctx and getattr(ctx, "screen", None) else {}
             if not output:
                 outcome = "answered"
-                return dict(text=reply, sources=report["sources"] if report else [])
+                return dict(text=reply, sources=report["sources"] if report else [], **metadata)
             outcome = "failed"
             if "expression" in rights and hasattr(hub.front,"character"):
                 from .. import character
@@ -504,7 +529,7 @@ class Displays:
                 if item and item[3] is report:
                     hub.dialog.room_reports[key] = (hub.sound.until + 12, *item[1:])
             outcome = "answered"
-            return dict(text=reply, audio=base64.b64encode(data).decode(),
+            return dict(text=reply, audio=base64.b64encode(data).decode(), **metadata,
                         sources=report["sources"] if report else [])
         finally:
             if hasattr(hub, "quality"):
@@ -552,30 +577,49 @@ class Displays:
         if op in ("pair", "claim"):
             r = self.waiting.pop(digest)
             token = secrets.token_urlsafe(32)
-            self.clients[c.digest(token.encode())] = r
-            r.update(expires=now + r["minutes"] * 60, last=now, next=0)
-            return dict(token=token, name=r["name"])
-        r = self.clients[c.digest(bearer.encode())]
-        p = r["p"]
+            digest = c.digest(token.encode())
+            if r.get("fixed"):
+                stations.remember(self.w, digest, r)
+            self.clients[digest] = r
+            r.update(expires=float("inf") if r.get("fixed") else now + r["minutes"] * 60,
+                     last=now, next=0)
+            return dict(token=token, name=r["name"], fixed=r.get("fixed", False))
+        digest = c.digest(bearer.encode())
         if op == "close":
-            self.drop(p, r["name"])
-            return dict(closed=True)
-        if op == "poll":
             c.fields(data, ())
-            if now - r["last"] > 12:
+            with self.w.db:
+                if digest in self.clients:
+                    r = self.clients[digest]
+                    self.revoke(r["p"], r["name"])
+                else:
+                    self.w.db.execute("DELETE FROM world_stations WHERE digest=?", (digest,))
+            return dict(closed=True)
+        if op == "poll" and digest not in self.clients:
+            if not stations.resume(self, digest, now):
+                return dict(view=None, locked=True, fixed=True)
+        r = self.clients[digest]
+        p = r["p"]
+        if op == "poll":
+            restart = stations.pulse(r, data)
+            if now - r["last"] > 12 or (restart and r.get("fixed")):
+                r.pop("notice", None)
                 self.release_wake(r)
                 r.pop("feed", None)
                 r.pop("projection", None)
                 r.pop("projected", None)
                 if self.focus.get(p, {}).get("name") == r["name"]:
                     self.focus.pop(p, None)
+                r["identity"] = secrets.token_hex(16)
             r["last"] = now
+            status = dict(fixed=r.get("fixed", False), profile=r.get("profile", "full"), build=stations.BUILD)
+            if r.get("fixed"):
+                status["station"] = dict(name=r["name"], room=r["room"])
             try:
                 view, feed = self.access(r)
             except ValueError:
                 self.release_wake(r)
                 r.pop("projected", None)
-                return dict(view=None)
+                return dict(view=None, **status)
             enabled = self.handsfree(r)
             if not enabled:
                 self.release_wake(r)
@@ -584,6 +628,10 @@ class Displays:
                 view=dict(view,objects=[],dialog=[],title="Gemeinsame Nutzung",activity="Raum",steps=[],panels=[],note="")
             return dict(view=view, feed=feed, talk=r["talk"], handsfree=enabled, **notice(self.w,r),
                         operatingMode=self.operating_mode(r, view), projection=visible(self.w, r, view),
+                        **status,
+                        grant=c.digest([r["identity"], r.get("sharing_revision", 0),
+                                        self.focus[p].get("stamp") if view else None,
+                                        feed["serial"] if feed else None])[:24],
                         wakePhrase=self.w.d.front.character.data["wake"] if enabled and hasattr(self.w.d.front, "character") else "",
                         camera=r["camera"] and view is not None and not r.get("shared"))
         if op == "wake":
@@ -609,7 +657,7 @@ class Displays:
                 task = self.w.d.life.house.get(p)
                 if task and task["config"]["room"] == r["room"]:
                     self.w.d.life.disarm(p)
-                self.drop(p, r["name"])
+                self.revoke(p, r["name"])
                 self.w.d.revision[p] = self.w.d.revision.get(p, 0) + 1
             return dict(closed=True)
         if now < r["next"] or now - r["last"] > 12:

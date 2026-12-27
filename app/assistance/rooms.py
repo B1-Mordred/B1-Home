@@ -3,7 +3,7 @@ import secrets
 import time
 from ..delegation.spec import fields
 from ..partner import twin
-from .. import workspace
+from .. import assembly, workspace
 
 MESSAGES=("Bitte zum B1 kommen.","Die Arbeitspause beginnt.","Das Essen ist fertig.","Der Arbeitsplatz ist frei.")
 SHOW={"zeige mir die zeichnung","zeig mir die zeichnung","zeig mir noch mal die zeichnung dazu",
@@ -49,7 +49,9 @@ def proof(d,p,s,op,args):
         rev,_=twin.read(d.db,p)
         row.update(rev=rev,scene=w.active[p]["id"])
         model,_=twin.linked_model(d,p,dict(rev=rev,path=value))
-        title=f'{value} · Stand {rev} · {len(model["parts"])} Teile · 3D-Geometrie und Bauteilnamen auf Sprachabruf, fünf Minuten · je 30 Sekunden sichtbar'
+        row["compact"]=r.get("profile")=="compact"
+        detail="Name und Maße des ersten Bauteils" if row["compact"] else "3D-Geometrie und Bauteilnamen"
+        title=f'{value} · Stand {rev} · {detail} auf Sprachabruf, fünf Minuten · je höchstens 30 Sekunden sichtbar'
     return row,r["room"]+" · "+r["name"]+" · "+title,0
 
 
@@ -58,6 +60,9 @@ def apply(d,p,op,row):
     if op=="shared":
         if r.get("shared", False) != row["value"]:
             r["sharing_revision"] = r.get("sharing_revision", 0) + 1
+        if r.get("fixed"):
+            d.db.execute("UPDATE world_stations SET shared=? WHERE project=? AND name=?",
+                         (row["value"], p, r["name"]))
         r["shared"]=row["value"]
         r.pop("projection",None)
         r.pop("projected",None)
@@ -92,12 +97,15 @@ def drawing(w,r,person):
     digest=next(v["sha"] for v in rows.values() if v["path"]==row["value"])
     display=secrets.token_hex(8)
     now=time.monotonic()
-    until=min(now+30,end,r["expires"])
+    until=min(now+30,end,r["expires"],w.displays.focus[p].get("until",float("inf")))
     if until<=now:
         raise ValueError()
     hub=getattr(w.d.front,"speakers",None)
     r["projected"]=(display,until,digest,getattr(hub,"serial",None))
-    return dict(rev=data["rev"],parts=data["parts"],display=display,seconds=until-now)
+    parts=data["parts"]
+    if row["compact"]:
+        parts=[dict(name=parts[0]["name"],size=assembly.dimensions(parts[0]))]
+    return dict(rev=data["rev"],parts=parts,display=display,seconds=until-now,compact=row["compact"])
 
 
 def visible(w,r,view):

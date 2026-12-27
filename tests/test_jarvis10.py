@@ -493,6 +493,16 @@ class Rooms(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn(path,str(view))
         self.assertNotIn("targets",view)
         self.assertEqual(view["seconds"],30)
+        r["profile"]="compact"
+        await self.confirm(self.preview("projection",path))
+        compact=rooms.drawing(self.w,r,person)
+        self.assertTrue(compact["compact"])
+        self.assertEqual(len(compact["parts"]),1)
+        self.assertEqual(set(compact["parts"][0]),{"name","size"})
+        self.assertEqual(compact["parts"][0]["size"],[15,20,30])
+        r["profile"]="full"
+        await self.confirm(self.preview("projection",path))
+        view=rooms.drawing(self.w,r,person)
         poll=await self.t.exchange("poll",self.key,{})
         self.assertNotIn("parts",poll)
         self.assertEqual(poll["projection"],view["display"])

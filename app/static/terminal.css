@@ -115,3 +115,14 @@ button:hover:enabled,#full[aria-pressed=true],#voiceOptions label:has(:checked){
   main:has(#projection:not(:empty)) #signal{position:relative;top:auto}
   main:has(#projection:not(:empty)) #wave{width:min(32dvh,100%)}
 }
+
+body{transition:opacity .55s}
+body[data-dim=low]{opacity:.56}
+body[data-dim=dark]{opacity:.19}
+#options{color:var(--muted);font-size:.84em;max-width:100%}
+#options summary{cursor:pointer;padding:.5rem}
+#options input{vertical-align:middle;min-height:0;accent-color:var(--a)}
+#options .tools{justify-content:center}
+#operating,button[aria-pressed=true]{color:var(--a)}
+body[data-profile=compact] main{font-size:.86rem}
+@media(prefers-reduced-motion:reduce){body{transition:none}}

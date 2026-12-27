@@ -56,7 +56,7 @@ window.worldUI=({panel,sendAction:send,confirmAction,action,bind,options,block,v
     for(const id of ["Mode","Kind","Room","Lesson","Sensor","Motion","Standby","Binary"])$w(id).replaceChildren();
     put("Channel","led");
     delete $w("Request").dataset.labels;
-    pairingRequests();
+    pairingRequests();put("Profile","full");profile();
     for(const el of $w("").querySelectorAll("input")){if(el.type==="checkbox")el.checked=false;else el.value="";}
   }
   async function enter(p){
@@ -92,12 +92,14 @@ window.worldUI=({panel,sendAction:send,confirmAction,action,bind,options,block,v
       $w("Start").disabled=$w("Save").disabled=$w("Repair").disabled=data.level<2;
       $w("Finish").disabled=!data.plan;
       $w("Pair").disabled=data.level<3;
+      $w("Fixed").disabled=data.level<4;
+      if(data.level<4)$w("Fixed").checked=false;
       $w("Gateway").textContent=data.gateway?"Anzeige der Anfrage mit dem Zielgerät abgleichen und auswählen. Danach den Arbeitsstand oder die Raumansicht separat freigeben.":"Für LAN-Terminals B1 mit ./b1 offline-terminals starten.";
       $w("Network").hidden=!data.gateway;
       options("worldBinary",g.devices.flatMap(d=>d.versions.map(v=>[d.device+"/"+v.version,d.name+" · "+v.version.slice(0,12)+(v.tested?" · geprüft":" · neu")])));
       $w("Export").disabled=$w("Installed").disabled=!get("Binary")||data.level<3;
       checks("Targets",[...new Set(g.records.filter(r=>r.kind==="reference").map(r=>r.subject))].map(k=>[k,"Bildvergleich · "+k]));
-      pairingRequests(data.pairingRequests);clients(data.terminals,true);updateLive(data.regulation);deviceOptions();edges();memory();lessons();
+      pairingRequests(data.pairingRequests);clients(data.terminals,data.registered,true);updateLive(data.regulation);deviceOptions();edges();memory();lessons();
       set("Diagnostic",data.diagnostic.concat([data.issues.expired+" abgelaufen · "+data.issues.unlinked.length+" Raumverweise offen"]).join("\n"));
       set("Events","");
       for(const row of data.events)$w("Events").append(element("p",stamp(row.stamp)+" · "+row.text));
@@ -115,7 +117,7 @@ window.worldUI=({panel,sendAction:send,confirmAction,action,bind,options,block,v
       const status=await call("pulse");
       if(mark!==rev||!visible()||busy())return;
       if(!!model.plan!==status.active)await refresh(mark);
-      else{updateLive(status.regulation);pairingRequests(status.pairingRequests);clients(status.terminals);}
+      else{updateLive(status.regulation);pairingRequests(status.pairingRequests);clients(status.terminals,status.registered);}
     }catch(e){if(mark===rev&&e.name!=="AbortError")missed();}
     finally{if(mark===rev)running=false;}
   }
@@ -136,6 +138,7 @@ window.worldUI=({panel,sendAction:send,confirmAction,action,bind,options,block,v
       set("Kit",".local/nodes/transfer/"+r.file+"\nPaketcode · "+r.kit+"\n"+r.seconds+" Sekunden gültig");
       kitTimer=setTimeout(()=>set("Kit",""),r.seconds*1000);
     }
+    if(verb==="pair")$w("Fixed").checked=false;
     if(verb==="transfer"){$w("Dialog").checked=false;put("Note","");}
     if(verb==="installed"){set("Kit","");put("Receipt","");$w("Checked").checked=false;}
     if(["remember","correct","finish","forget"].includes(verb)){cancelEdit();put("Value","");set("Found","");forgetImage();}
@@ -377,7 +380,13 @@ window.worldUI=({panel,sendAction:send,confirmAction,action,bind,options,block,v
     return "Drei Prüfungen im Studio bestanden.";
   });
   on("Teach",()=>change("teach",{trial}));
-  on("Pair",()=>change("pair",{name:get("Station"),room:get("Place"),talk:yes("Talk"),camera:yes("Camera"),minutes:num("Duration"),...(get("Request")?{request:get("Request")}:{})}));
+  function profile(){
+    $w("Talk").disabled=get("Profile")==="display";
+    $w("Camera").disabled=get("Profile")!=="full";
+    for(const k of ["Talk","Camera"])if($w(k).disabled)$w(k).checked=false;
+  }
+  $w("Profile").onchange=profile;
+  on("Pair",()=>change("pair",{fixed:yes("Fixed"),profile:get("Profile"),name:get("Station"),room:get("Place"),talk:yes("Talk"),camera:yes("Camera"),minutes:num("Duration"),...(get("Request")?{request:get("Request")}:{})}));
   function pairingRequests(labels=[]){
     const select=$w("Request"),was=select.value;
     if(JSON.stringify(labels)===select.dataset.labels)return;
@@ -386,14 +395,21 @@ window.worldUI=({panel,sendAction:send,confirmAction,action,bind,options,block,v
     for(const label of labels)select.add(new Option("Ohne Code · "+label,label));
     if(labels.includes(was))select.value=was;
   }
-  function clients(rows,force=false){
-    const summary=JSON.stringify(rows.map(r=>[r.name,r.room,r.online,r.active,Math.ceil(r.remaining/60)]));
+  function clients(rows,registered=[],force=false){
+    const summary=JSON.stringify([registered,rows.map(r=>({...r,remaining:Math.ceil(r.remaining/60)}))]);
     if(!force&&clientState===summary)return;
     clientState=summary;set("Clients","");
-    for(const r of rows){
-      const card=block($w("Clients"),r.name+" · "+r.room,[r.online?"verbunden":"wartet",r.active?"Übergabe aktiv":"gesperrt",Math.ceil(r.remaining/60)+" min"].join(" · "));
+    const extra=registered.filter(x=>!rows.some(r=>r.name===x.name)).map(r=>({...r,fixed:true}));
+    for(const r of [...rows,...extra]){
+      const audio={ready:"Mikrofon bereit",busy:"Sprache aktiv",blocked:"Mikrofon prüfen",off:"Mikrofon aus"};
+      const card=block($w("Clients"),r.name+" · "+r.room,[
+        r.stale?"Rechte geändert · neu koppeln":r.online?"verbunden":"wartet",
+        r.active?"Übergabe aktiv":r.feed?"Raumdaten aktiv":"keine Übergabe",
+        r.fixed?"Festgerät":Math.ceil(r.remaining/60)+" min",
+        r.client&&r.client+" v"+r.build,r.online&&audio[r.audio]
+      ].filter(Boolean).join(" · "));
       if(r.online&&model.plan)card.append(action("Stand übergeben",()=>change("transfer",{name:r.name,note:get("Note"),dialog:yes("Dialog"),objects:r.camera?selected("Targets"):[]})));
-      card.append(actionButton("Trennen",()=>stop("disconnect",r.name)));
+      card.append(actionButton(r.fixed?"Kopplung widerrufen":"Trennen",()=>stop("disconnect",r.name)));
     }
   }
   function kit(verb){

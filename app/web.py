@@ -6,7 +6,7 @@ import json
 import os
 from pathlib import Path
 import secrets
-from . import browser_access, character, storage, public_lookup, model_status
+from . import terminal_downloads, browser_access, character, storage, public_lookup, model_status
 from .initiative import WHY
 from .inventory import commands as stock, Problem as StockProblem
 from .world import model as world_model
@@ -43,6 +43,7 @@ PROBES = {
     "web": {"prompt": "/web Polarlicht"},
 }
 ASSETS = {"/": "index.html", "/style.css": "style.css", "/ui.js": "ui.js", "/rooms.js":"rooms.js", "/speakers.js":"speakers.js", "/vision.js":"vision.js", "/companion.js":"companion.js", "/flows.js":"flows.js", "/jarvis.js":"jarvis.js", "/desk.js":"desk.js", "/mic.js": "mic.js"}
+ASSETS["/terminal.downloads.js"]="terminal.downloads.js"
 ASSETS["/dialog_learning.js"]="dialog_learning.js"
 ASSETS["/character.js"] = "character.js"
 ASSETS["/initiative.js"]="initiative.js"
@@ -125,6 +126,8 @@ class Front:
             return fail(403, "Ungültiger Host.")
         if request.method != "GET" and request.headers.get("Origin") != "http://" + request.host:
             return fail(403, "Nur lokale Anfragen.")
+        if request.method == "GET" and request.path in terminal_downloads.PATHS:
+            return await handler(request)
         if request.path in ASSETS or request.path in {"/api/login", "/api/browser"}:
             return await handler(request)
         sid = request.cookies.get("b1home", "")
@@ -1201,6 +1204,7 @@ class Front:
 
     def app(self):
         app = app_for(self, self.guard)
+        terminal_downloads.install(app, os.getenv("B1_TERMINAL_ADDRESS", ""), os.getenv("B1_TERMINAL_CA", ""))
         for path in ASSETS:
             app.router.add_get(path, self.static)
         for name, func in (("chat",self.chat), ("login",self.login), ("browser",self.browser), ("logout",self.clear),

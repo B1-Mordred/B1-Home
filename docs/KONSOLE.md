@@ -118,6 +118,8 @@ Diese Befehle öffnen ausschließlich Ansichten im autorisierten Browser. Sie we
 
 ## 3D am Raumterminal
 
+Für interaktive 3D-Ansichten das Profil **Vollterminal** wählen. Das [Kompaktprofil für ESP32-S3](TERMINALS.md) überträgt für die Modellanzeige nur den Namen und die Maße des ersten Bauteils.
+
 1. Im **Projektzwilling** die Maße einer B1-Baugruppe einlesen. Das Terminal unterstützt hier die verknüpfte B1-Geometrie aus JSON, SCAD oder FCStd mit B1Spec. STEP- und STL-Netze bleiben in der Werkstatt und in angehefteten Fenstern der Hauptkonsole.
 2. Unter **Arbeitsplatz** das [Sprachterminal](JARVIS-7.5.md#verteilte-intelligente-raumterminals) koppeln, den Spracheingang freigeben und **Stand übergeben**. Für ein einzeln genutztes Terminal folgt der Ring dem Alarm-, Lern-, Ruhe- oder Normalmodus des aktiven Projekts. Orange gilt nur bei aktivem Dialog-Lernmodus mit Zustimmung der übergebenden Sitzung. Das Terminal bekommt einen Moduswert. Lernprotokolle und die Steuerung des Lernmodus bleiben auf B1.
 3. Unter **Projektassistenz → Raumausgabe** das Ziel und die verknüpfte Baugruppe wählen. **3D-Modell freigeben** prüfen und am B1 bestätigen. Die Freigabe gilt fünf Minuten und überträgt für sich allein noch keine Geometrie.

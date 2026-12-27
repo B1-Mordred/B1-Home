@@ -16,6 +16,7 @@ services:
       B1_IOT_ADDRESS: "${B1_IOT_ADDRESS:-127.0.0.1}"
     volumes:
       - ./.local/stations70:/stations70:ro
+      - ./.local/terminal-downloads:/terminal-downloads:ro
       - ./.local/terminal-tls:/terminal-tls
     healthcheck:
       test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1',8843),2).close()"]

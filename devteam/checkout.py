@@ -21,7 +21,12 @@ TEST_FILES = {
     )
 }
 ROOT_FILES = TEST_FILES | {
-    "app/local_profiles.py",
+    "app/local_profiles.py", "app/static/terminal.webmanifest",
+    "terminals/release.py", "terminals/provision.py", "terminals/desktop/debian.sh", "terminals/desktop/windows.ps1",
+    "terminals/android/AndroidManifest.xml", "terminals/android/Terminal.java",
+    "terminals/android/build.sh", "terminals/android/ring.xml", "terminals/android/trust.xml",
+    "terminals/esp32/platformio.ini", "terminals/esp32/update.sh", "terminals/esp32/src/main.cpp",
+    "terminals/esp32/src/panel.h", "terminals/esp32/src/audio.h", "terminals/esp32/src/transport.h",
     "AGENTS.md", "README.md", "b1", ".gitignore", ".dockerignore", ".github/workflows/test.yml",
     "compose.yaml", "stack.yaml", "remote.yaml", "audio.yaml", "audio-output.yaml", "devices.yaml",
     "terminals.yaml", "valetudo.yaml", "wled.yaml", "discovery.yaml",

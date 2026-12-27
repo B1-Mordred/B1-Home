@@ -31,6 +31,8 @@ Unter **Stimmen → eigenes Stimmprofil → Bearbeiten** legst du die Rechte fes
 
 Navigation und übergreifende Änderungen brauchen Sprache, Werkstatt und Gedächtnis auf der jeweiligen Stufe. Das zusätzliche Recht auf Stufe 4 ist für bestehende und neue Profile zunächst aus. Die Stimmeingabe für diese Änderungen muss aus dem angemeldeten lokalen Browser kommen, auch bei einem USB-Mikrofon. Kameras und Raumterminals können damit keine B1-Einstellungen ändern.
 
+Am [Raumterminal](TERMINALS.md#sprechen-und-anzeigen) kannst du mit bestätigter Stimme, Navigation und Stufe 3 auch das dortige Display und Vorlesen steuern. Sage „Zeig mir die Terminaleinstellungen“ oder „Schalte den Nachtmodus ein“. Das ändert jeweils nur das aktuelle Gerät.
+
 ## Sprachbestätigung
 
 1. Stelle eine neue Anfrage, etwa „Stelle das Sprechtempo auf 105 Prozent“.

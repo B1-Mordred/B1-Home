@@ -31,6 +31,9 @@ class RoomTurn:
     intent = None
     report = None
     previous = ""
+    mic = ""
+    recognizer = ""
+    screen = None
 
 
 async def answer(world, hub, r, person, text, check, before, *, workspace, booking=None, target=None):
@@ -77,6 +80,11 @@ async def answer(world, hub, r, person, text, check, before, *, workspace, booki
     key = dialog.Dialogue.key(ctx)
     previous = store.room_reports.pop(key,None) if store else None
     ctx.reference = routing.begin(ctx,text)
+    if not booking and not target and before == hub.sound.epoch:
+        result = await terminal_settings(ctx, text, bool(r.get('feed')))
+        if result:
+            check()
+            return result, None, ctx
     from ..discovery import voice as directory
     if workspace and not booking and before==hub.sound.epoch:
         if answer:=directory.reply(ctx,text):
@@ -193,12 +201,13 @@ async def answer(world, hub, r, person, text, check, before, *, workspace, booki
     if store.continue_elsewhere(ctx,text):
         ctx.edit=""
     history = store.history_for(ctx, text)
-    if not history:
+    repeat = phrase in dialog.REPEAT | {"langsamer", "schneller"}
+    if not history and (repeat or not r.get("fixed") or "world" not in rights):
         raise ValueError("Keine bestätigte Gesprächsübergabe")
     ctx.intent = commands.parse(text, "dialog")
     if ctx.intent.name != "dialog":
         raise ValueError()
-    if phrase in dialog.REPEAT | {"langsamer", "schneller"}:
+    if repeat:
         ctx.edit = "repeat"
         reply = history[-1]["content"]
     else:
@@ -220,3 +229,60 @@ async def answer(world, hub, r, person, text, check, before, *, workspace, booki
     store.finish(ctx, text, reply)
     hub.prepare_delivery(ctx, text, reply)
     return reply, None, ctx
+
+
+# Only these device-local actions can be sent to a screen. Never forward a model
+# answer, a selector, a URL or an owner-UI command to the client as an action.
+SCREEN_COMMANDS = {
+    "zeige mir die terminaleinstellungen": ("options", "Hier sind die Einstellungen für dieses Terminal."),
+    "zeig mir die terminaleinstellungen": ("options", "Hier sind die Einstellungen für dieses Terminal."),
+    "zeige die raumwerte": ("room", "Hier sind die freigegebenen Raumwerte."),
+    "zeige den arbeitsstand": ("work", "Hier ist der übergebene Arbeitsstand."),
+    "schalte den nachtmodus ein": ("dim", "Ich dimme dieses Terminal."),
+    "schalte den nachtmodus aus": ("bright", "Ich stelle dieses Terminal wieder hell."),
+    "stelle die helligkeit auf automatisch": ("auto", "Ich passe die Helligkeit wieder automatisch an."),
+    "lies antworten vor": ("read", "Ich lese die Antworten hier vor."),
+    "lies antworten nicht mehr vor": ("mute", "Die Sprachausgabe ist hier aus."),
+}
+
+
+async def terminal_settings(ctx, text, room):
+    from . import self_help, voice_settings
+    command = SCREEN_COMMANDS.get(normal(text).removeprefix("bitte "))
+    parsed = voice_settings.parse(text) or self_help.parse(text)
+    if not (command or parsed):
+        return
+    ctx.check()
+    nav = capabilities.permitted(ctx, "partner") and capabilities.level(ctx, "partner") >= 3
+    ctx.intent = commands.Intent("capabilities", 1, "speakers", "self")
+    if command:
+        if not nav:
+            return "Für dieses Terminal brauchst du Navigation und Stufe 3."
+        if command[0] == "work" and not ctx.workspace:
+            return "Hier ist kein Arbeitsstand freigegeben."
+        if command[0] == "room" and not room:
+            return "Hier sind keine Raumwerte freigegeben."
+        ctx.screen = command[0]
+        return command[1]
+    if parsed.kind == "personal":
+        return voice_settings.handle(ctx, None, parsed)
+    if parsed.kind == "follow":
+        parsed = self_help.follow(ctx.reference)
+    if parsed.kind not in ("ask", "show"):
+        return "Globale Änderungen bleiben im angemeldeten B1-Browser. Hier kannst du die Terminaleinstellungen ändern."
+    if parsed.kind == "show":
+        if not nav:
+            return "Zum Anzeigen brauchst du Navigation und Stufe 3."
+        if parsed.topic in ("settings", "audio", "output", "read", "wake"):
+            ctx.screen = "options"
+            return "Hier sind die Sprach- und Anzeigeoptionen dieses Terminals."
+        parsed = self_help.Request("ask", parsed.topic)
+        ctx.screen = "reply"
+    if parsed.topic == "settings":
+        return "Sag zum Beispiel „Schalte den Nachtmodus ein“ oder „Lies Antworten vor“. Globale Einstellungen änderst du am B1."
+    if nav and parsed.topic in self_help.PATHS:
+        routing.remember(ctx, ("help", parsed.topic))
+    allowed = parsed.topic in {"rights", "speech", "autonomy", "web"} or (
+        nav and parsed.topic in {"models", "character", "tone", "length", "speed", "volume", "wit", "humor", "voice"})
+    answer, _ = await self_help.answer(ctx.hub.front, {"project":ctx.project}, parsed, ctx=ctx, local=allowed)
+    return answer[:380]

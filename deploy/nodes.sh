@@ -101,6 +101,10 @@ terminal_start() {
   compose stop web
   touch .local/terminals.active
   terminal_compose up --no-build --pull never --wait --wait-timeout 90 -d gateway || { terminal_down; exit 1; }
-  export B1_TERMINALS_ENABLED=true
+  export B1_TERMINALS_ENABLED=true B1_TERMINAL_ADDRESS="$B1_IOT_ADDRESS"
+  if test -f .local/terminal-tls/ca.crt; then
+    B1_TERMINAL_CA=$(sha256sum .local/terminal-tls/ca.crt | cut -d ' ' -f1)
+    export B1_TERMINAL_CA
+  fi
   echo "Terminal unter https://$B1_IOT_ADDRESS:8843 · CA in .local/terminal-tls/ca.crt"
 }

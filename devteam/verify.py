@@ -20,8 +20,8 @@ DOCKER = ["docker", "--host", "unix:///var/run/docker.sock"]
 COMPACT_MIB = {"team": 384, "web": 512, "browser": 1024}
 RECIPES = {
     "team": ("devteam/Testfile", "9aeeab3bedaab9ad7784ca4fd830a28026e57df45f230072ab3cfe83af53cd02"),
-    "web": ("deploy/Dockerfile", "dd28e634b11fbc93b393284c0138a810992c693f5bb6c960b2e7dfff8e8fb3a5"),
-    "browser": ("deploy/Browserfile", "f9e68fcfe45593964d9e8c0b53b86b4918db1e40f657f0eb34bc58e1215fab21"),
+    "web": ("deploy/Dockerfile", "735de29729fc34e49ae8736a43da268b23a94c9ca0eca955e4d870229c05f5bb"),
+    "browser": ("deploy/Browserfile", "800122a35ffd5507ff849e7108c97ad362bcf54dccf6a4dbfeca0e85a9a1a659"),
 }
 # The wrapper runs as the non-root image user. Its stdin is a bounded tar of regular files.
 RUNNER = """
@@ -103,11 +103,11 @@ def select(paths, browser=False):
 
 def archive(suite, snap):
     prefixes = {
-        "team": ("devteam/",), "web": ("app/", "tests/", "deploy/", "bootstrap/", "config/"),
-        "browser": ("app/", "tests/", "deploy/", "checks/"),
+        "team": ("devteam/",), "web": ("app/", "tests/", "deploy/", "bootstrap/", "config/", "terminals/"),
+        "browser": ("app/", "tests/", "deploy/", "checks/", "terminals/"),
     }
     extra = {"team": {"deploy/Dockerfile", "deploy/Browserfile", ".gitignore", ".dockerignore"},
-             "web": TEST_FILES | {"compose.yaml", "stack.yaml", "audio.yaml", "remote.yaml"}, "browser": set()}
+             "web": TEST_FILES | {"compose.yaml", "stack.yaml", "audio.yaml", "remote.yaml", "docs/TERMINALS.md"}, "browser": {"docs/TERMINALS.md"}}
     buf = io.BytesIO()
     with tarfile.open(fileobj=buf, mode="w") as tar:
         for name, data in snap.files.items():

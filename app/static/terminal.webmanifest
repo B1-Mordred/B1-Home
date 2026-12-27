@@ -1,0 +1,13 @@
+{
+  "name": "JARVIS · B1 Terminal",
+  "short_name": "JARVIS",
+  "lang": "de",
+  "id": "/",
+  "start_url": "/",
+  "scope": "/",
+  "display": "fullscreen",
+  "display_override": ["fullscreen", "standalone"],
+  "background_color": "#030b14",
+  "theme_color": "#030b14",
+  "icons": [{"src":"/terminal.svg","type":"image/svg+xml","sizes":"any","purpose":"any maskable"}]
+}

@@ -7,7 +7,9 @@
    if(el.dataset.state!==state)el.dataset.state=state;
    if(!v||el.textContent!==v)el.textContent=v;
  };
- const samples=new Map(),ring=window.lightRing;
+ const samples=new Map(),ring=window.lightRing,ui=window.stationUI;
+ let restart=false,retry=0,after=0,blocked=false;
+ ui.health("Nicht verbunden");
  const phases={idle:"Raumterminal",waiting:"Verbunden",ready:"Bereit",hear:"Ich höre zu",think:"Ich prüfe",talk:"Sprachausgabe"};
  function phase(name){
    ring.phase(name);
@@ -59,7 +61,7 @@
    frames.forEach((f,i)=>buffer.set(f,i*1280));
    return encode(new Uint8Array(buffer.buffer));
  }
- let drawingTimer,noticeTimer,removeModel,display;
+ let drawingTimer,noticeTimer,answerTimer,removeModel,display;
  function draw(drawing){
    clearTimeout(drawingTimer);removeModel?.();removeModel=display=null;set("projection","");
    if(!drawing||!drawing.display||!(drawing.seconds>0))return;
@@ -70,7 +72,12 @@
    title.textContent="3D · Stand "+drawing.rev;
    close.textContent="Schließen";close.onclick=()=>draw(null);
    bar.append(title,close);host.append(bar);
-   removeModel=window.compactModel(host,drawing);
+   if(drawing.compact){
+     const p=drawing.parts[0],info=document.createElement("p");
+     title.textContent="Maße · Stand "+drawing.rev;
+     info.textContent=p.name+" · "+p.size.join(" × ")+" mm";
+     host.append(info);
+   }else removeModel=window.compactModel(host,drawing);
    drawingTimer=setTimeout(()=>draw(null),Math.min(30,drawing.seconds)*1000);
    host.scrollIntoView({block:"nearest"});
  }
@@ -81,13 +88,15 @@
  }
  async function answer(clip,rev){
    if(rev!==serial||document.hidden)return;
-   draw(null);phase("think");set("micState","");set("references","");set("reply","Stimme wird geprüft …","loading");
+   ui.wake();draw(null);phase("think");set("micState","");set("references","");set("reply","Stimme wird geprüft …","loading");
    let r;
    try{r=await call("voice",{clip,speak:$("speak").checked});}
    finally{if(rev===serial&&!mic)phase("ready");}
    if(rev!==serial||document.hidden)return;
    draw(r.drawing);
-   set("reply",r.text);
+   set("reply",r.text);if(r.screen)ui.screen(r.screen);
+   clearTimeout(answerTimer);
+   answerTimer=setTimeout(()=>{set("reply","");set("references","");},60000);
    if(r.sources?.length)set("references","Web · "+[...new Set(r.sources.map(s=>s.host))].join(" · "));
    if(!r.audio||!$("speak").checked)return;
    await play(r.audio,rev);
@@ -125,6 +134,7 @@
      state.source=source;
      const node=new AudioWorkletNode(context,"b1-pcm");
      let queue=[],speech=null,quiet=0,heard=false,pending=false,working=false;
+     blocked=false;
      const ready=()=>{phase("ready");set("micState","Warte auf „"+wakePhrase+"“");};
      const limit=wakePhrase.toLowerCase()==="hey jarvis"?10:100;
      const amplitude=f=>Math.sqrt(f.reduce((n,x)=>n+x*x,0)/f.length);
@@ -178,14 +188,17 @@
            speech=first<0?[]:speech.slice(Math.max(0,first-2));
          }
          heard=speech.some(level);
-         phase("hear");set("micState","Ich höre zu …");
+         ui.wake();phase("hear");set("micState","Ich höre zu …");
        }catch{
-         if(hot===state){stopWake();$("wake").checked=false;set("micState","Spracherkennung unterbrochen.");}
+         if(hot===state){
+           stopWake();set("micState","Spracherkennung unterbrochen.");
+           setTimeout(()=>{if(rev===serial&&performance.now()-last<5000)startWake();},3100);
+         }
        }finally{pending=false;}
      };
      context.createMediaStreamSource(source).connect(node).connect(context.destination);ready();
    }catch{
-     if(rev===serial){stopWake();$("wake").checked=false;set("micState","Mikrofonfreigabe prüfen.");}
+     if(rev===serial){blocked=true;stopWake();$("wake").checked=false;set("micState","Mikrofonfreigabe prüfen.");}
    }
  }
  document.addEventListener("click",()=>{if(hot?.audio.state==="suspended")hot.audio.resume().catch(()=>{});});
@@ -248,7 +261,7 @@
    set("comfort",[...notes].join(" · "));
  }
  $("roomStop").onclick=async()=>{
-   try{await call("roomStop");blank(true);set("status","Raumfreigabe beendet. Separate Geräteaufträge vor Ort prüfen.");}
+   try{await call("roomStop");try{localStorage.removeItem("b1.paired");}catch{}blank(true);set("status","Raumfreigabe beendet. Separate Geräteaufträge vor Ort prüfen.");}
    catch{blank(true);set("status","Stopp nicht bestätigt. An B1 prüfen.","error");}
  };
  $("countdown").onclick=()=>{until=until?0:performance.now()+300000;clock();};
@@ -265,9 +278,9 @@
    if(track){track.pause();track.onended?.();track=null;}
    set("talk","Sprechen");
  }
- function blank(locked=false,palette="normal"){
-   operating(palette);
-   draw(null);set("roomNotice","");clearTimeout(noticeTimer);
+ function blank(locked=false){
+   operating("normal");draw(null);set("roomNotice","");clearTimeout(noticeTimer);clearTimeout(answerTimer);
+   ui.apply({});$("options").open=false;blocked=false;
    serial++;stop();allowWake=false;mode="";set("references","");samples.clear();until=0;clock();
    set("readings","");set("welcome","");set("comfort","");$("roomFeed").hidden=true;
    for(const id of ["kind","goal","note","dialog","steps","panels","reply"])set(id,"");
@@ -275,7 +288,7 @@
    $("talk").hidden=$("micHint").hidden=true;
    set("place","B1 · Lokales Terminal");
    if(locked){
-     key="";joining++;clearTimeout(claimTimer);
+     key="";joining++;clearTimeout(claimTimer);retry=after=0;ui.health("Nicht verbunden");
      $("pair").disabled=$("request").disabled=false;
    }
    phase(key?"waiting":"idle");
@@ -285,26 +298,36 @@
  async function call(op,data={},token=key){
    const response=await fetch("/view/"+op,{method:"POST",headers:{"Content-Type":"application/json","X-View":token},
      cache:"no-store",credentials:"same-origin",redirect:"error",body:JSON.stringify(data),signal:AbortSignal.timeout(op==="poll"||op==="cue"?5000:op==="wake"?16000:90000)});
-   if(!response.ok)throw Error();
+   if(!response.ok)throw Object.assign(Error(),{status:response.status});
    return response.json();
  }
  async function poll(){
-   if(checking||!key||document.hidden)return;
+   if(checking||!key||document.hidden||performance.now()<after)return;
    checking=true;
-   const token=key;
+   const token=key,rev=serial;
    try{
-     const result=await call("poll");
-     if(token!==key||document.hidden)return;
-     last=performance.now();
+     const audio=blocked?"blocked":mic||track?"busy":hot?.source?"ready":"off";
+     const result=await call("poll",{client:ui.client,build:ui.build,audio,restart});
+     if(token!==key||rev!==serial||document.hidden)return;
+     restart=false;retry=after=0;last=performance.now();
+     ui.health(result.locked?"Gesperrt":"B1 verbunden");
      const v=result.view,feed=result.feed;
-     if(!v&&!feed){blank();return;}
-     const next=JSON.stringify([v,feed?.serial,result.talk,result.camera,result.handsfree,result.wakePhrase]);
+     if(result.build>ui.build&&!mic&&!track&&!v&&!feed&&key==="@paired"){
+       const id="b1.update."+result.build;
+       if(!sessionStorage.getItem(id)){sessionStorage.setItem(id,"1");location.reload();return;}
+     }
+     if(!v&&!feed&&!result.station){
+       if(mode)blank();
+       set("status",result.locked?"Festgerät gekoppelt · warte auf B1-Freigabe.":"Warte auf eine freigegebene Übergabe.");
+       return;
+     }
+     const next=JSON.stringify([v,result.grant,feed?.serial,result.station,result.talk,result.camera,result.handsfree,result.wakePhrase]);
      if(next===mode){
-       operating(result.operatingMode);
+       operating(result.operatingMode);ui.apply(result);
        if(display&&display!==result.projection)draw(null);
        notice(result.notice);renderRoom(feed);return;
      }
-     blank(false,result.operatingMode);mode=next;notice(result.notice);
+     blank();mode=next;operating(result.operatingMode);ui.apply(result);notice(result.notice);
      phase("ready");$("display").hidden=false;renderRoom(feed);
      $("talk").hidden=$("micHint").hidden=$("voiceOptions").hidden=!result.talk;
      wakePhrase=result.wakePhrase||"Hey Jarvis";
@@ -315,8 +338,10 @@
      $("photo").hidden=!result.camera||!v?.objects?.length;
      document.body.dataset.state="show";
      if(!v){
-       set("place",feed.room===feed.name?feed.name:feed.room+" · "+feed.name);
-       set("status",result.talk?"Frage nach „Raumstatus“ oder „Messwerte“.":"Lokale Raumansicht");
+       const place=feed||result.station;
+       set("place",place.room===place.name?place.name:place.room+" · "+place.name);
+       set("status",feed?(result.talk?"Frage nach „Raumstatus“ oder „Messwerte“.":"Lokale Raumansicht"):"Festgerät · mit B1 verbunden");
+       if(!result.talk&&!feed)$("display").hidden=true;
        return;
      }
      set("place",v.room+" · "+v.name);set("kind",v.activity);set("goal",v.title);set("note",v.note);
@@ -324,9 +349,14 @@
      for(const line of v.steps){const el=document.createElement("li");el.textContent=line;$("steps").append(el);}
      set("panels",v.panels.join("  ·  "));set("status","Freigegebener Arbeitsstand");
 
-   }catch{if(key===token){
-     try{localStorage.removeItem("b1.paired");}catch{}
-     blank(true);set("status","Verbindung beendet. Neu koppeln.","error");
+   }catch(error){if(key===token&&serial===rev){
+     if(error.status===403){
+       try{localStorage.removeItem("b1.paired");}catch{}
+       blank(true);set("status","Verbindung beendet. Neu koppeln.","error");
+     }else{
+       blank();restart=true;retry=Math.min(5,retry+1);after=performance.now()+1000*2**retry;
+       ui.health("Offline");set("status","B1 nicht erreichbar. Neuer Versuch in "+2**retry+" Sekunden.","error");
+     }
    }}
    finally{checking=false;}
  }
@@ -392,9 +422,9 @@
        }catch{if(rev===serial)set("reply","Keine bestätigte Sprachanfrage.","error");}
        finally{if(rev===serial){if(!mic&&!track)phase("ready");startWake();}}
      };
-     recorder.start();phase("hear");silence(input,recorder);set("talk","Aufnahme beenden");document.body.dataset.state="talk";
+     blocked=false;recorder.start();phase("hear");silence(input,recorder);set("talk","Aufnahme beenden");document.body.dataset.state="talk";
      timer=setTimeout(()=>{if(recorder.state==="recording")recorder.stop();},9600);
-   }catch{if(rev===serial){stop();set("reply","Mikrofon nicht verfügbar.","error");}}
+   }catch{if(rev===serial){blocked=true;stop();set("reply","Mikrofon nicht verfügbar.","error");}}
  };
  $("file").onchange=async()=>{
    const f=$("file").files[0],rev=serial;$("file").value="";
@@ -411,6 +441,8 @@
  };
  document.addEventListener("visibilitychange",()=>{if(document.hidden)blank();else poll();});
  window.addEventListener("pagehide",()=>blank(true));
- try{if(localStorage.getItem("b1.paired")==="1")connected("@paired");}catch{}
+ window.addEventListener("online",()=>{after=0;poll();});
+ window.addEventListener("pageshow",e=>{if(e.persisted)location.reload();});
+ try{if(localStorage.getItem("b1.paired")==="1"){restart=true;connected("@paired");}}catch{}
  setInterval(()=>{if(mode&&performance.now()-last>7000)blank();poll();},2200);
 })();
