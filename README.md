@@ -63,6 +63,14 @@ Ein deutschsprachiger Assistent für ein einzelnes Linux-Notebook mit RTX 3060 L
 
 **[Phase 12 einrichten und testen](docs/PHASE-12.md)** erklärt Serientermine, freie Zeiten, die Suche im lokalen Mailarchiv, Zusagen, Terminvorbereitung mit Projektquellen, Tagesplanung und Fristwarnungen. Optional können einzelne Kalender, Postfächer und Geräte freigegeben werden.
 
+## Optional im Entwicklungsklon arbeiten
+
+[AGENTS.md](AGENTS.md) beschreibt die lokale Aufgabenverteilung, isolierte
+Tests und das unabhängige Review mit `python3 -B -m devteam`. Mit
+`python3 -B -m devteam status` lässt sich ein Auftrag wiederaufnehmen.
+[Lokale Modellhilfe](docs/ENTWICKLUNGSMODELLE.md) ist optional. Der
+Docker-Betrieb von JARVIS benötigt diese Entwicklungswerkzeuge nicht.
+
 ## Mit Codex auf B1 starten
 
 Bei einer bestehenden Installation vor dem Versionswechsel den [geprüften Updateablauf mit Rückweg](docs/UPDATESICHERUNG.md) und das [Sicherungsinventar](docs/SICHERUNGSINVENTAR.md) beachten. Bei einer Erstinstallation im gewünschten Elternverzeichnis ausführen.
