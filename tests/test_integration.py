@@ -215,7 +215,9 @@ class Integration(unittest.IsolatedAsyncioTestCase):
     async def test_analysis_isolated_from_fast(self):
         await self.login()
         await (await self.post("chat",prompt="/analyse Prüfe diesen Verlauf")).read()
-        self.assertEqual([x[0] for x in self.up.requests],["hermes"])
+        # No confirmed level-three grant in this standalone setup.
+        self.assertEqual([x[0] for x in self.up.requests],["strata"])
+        self.assertNotIn("tools",self.up.requests[-1][1])
         self.assertEqual((await self.post("chat",prompt="sudo reboot")).status,403)
 
     async def test_unavailable_never_substituted(self):

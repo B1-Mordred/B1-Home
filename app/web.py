@@ -259,11 +259,23 @@ class Front:
             data.update(quality=False, gpuWaiting=True)
         return data
 
+    def analysis_limit(self, session):
+        # A local user analysis needs an active project grant to involve Hermes.
+        if not self.desk:
+            return 2
+        prefs=model_control.settings(self.desk,session["project"])
+        if session["private"] or prefs["effective"]<3:
+            return min(2,prefs["planLimit"])
+        return prefs["planLimit"]
+
     async def status(self, req):
         data=await self.state()
         data["voiceMode"]=self.speakers.state(req[SID])
         if req[SID]!="device":
-            data["memory"]=self.mind.status(self.sessions[req[SID]])
+            session=self.sessions[req[SID]]
+            if not self.remote and self.analysis_limit(session)<3:
+                data["textAnalysis"]=True
+            data["memory"]=self.mind.status(session)
             data["stopAvailable"]=bool(self.desk)
             data["stopped"]=bool(self.desk and self.desk.policy.stopped)
             data["voiceStations"]=bool(self.speakers.stations.config)
@@ -708,6 +720,13 @@ class Front:
             if state.get("gpuWaiting"):
                 return fail(503, "Analyse wartet auf die GPU. Bitte später erneut versuchen.")
             text_analysis = not self.remote and state.get("textAnalysis", False)
+            # Only the authenticated fixed diagnostic can test the isolated agent
+            # without a user project. It accepts no free-form prompt.
+            if not self.remote and not authorized(req,self.probe_key):
+                limit=self.analysis_limit(session)
+                if limit<2:
+                    return fail(403,"Lokale Analyse braucht Planungsstufe 2.")
+                text_analysis = text_analysis or limit<3 or source=="voice" or req[SID]=="device"
             if not state["quality"] or not (state["hermes"] or text_analysis):
                 return fail(503, "Analyse derzeit nicht bereit. Kurzchat bleibt verfügbar.")
             if text_analysis:

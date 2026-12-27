@@ -76,6 +76,29 @@ class Routing(base.Rig, unittest.IsolatedAsyncioTestCase):
         await self.answer()
         self.assertEqual(self.up.requests[-1][0],"fast")
 
+    async def test_tool_boundary_for_project_analysis_and_selection(self):
+        desk=self.front.desk
+        self.qualify()
+        for plan,level,expected in [(2,3,"strata"),(3,3,"hermes"),(3,2,"strata")]:
+            desk.set_policy(self.p,4,{"plan":plan,"speakers":4})
+            self.assertEqual((await self.confirm(await self.change(level=level))).status,200)
+            status=await (await self.client.get("/api/status")).json()
+            self.assertEqual(status["textAnalysis"],expected=="strata")
+            self.up.requests.clear()
+            await self.answer("/analyse Vergleiche beide Entwürfe")
+            self.assertEqual([name for name,_ in self.up.requests],[expected])
+            body=self.up.requests[-1][1]
+            if expected=="strata":
+                self.assertEqual([m["role"] for m in body["messages"]],["system","user"])
+                self.assertFalse({"tools","tool_choice"} & body.keys())
+                self.assertIn("Keine Werkzeuge",body["messages"][0]["content"])
+            route=control.choose(self.m.report(),control.settings(desk,self.p),"selection")
+            self.assertEqual(route.name,"analysis" if expected=="hermes" else "fast")
+        desk.set_policy(self.p,4,{"plan":1})
+        self.up.requests.clear()
+        self.assertEqual((await self.post("chat",prompt="/analyse Rechne")).status,403)
+        self.assertFalse(self.up.requests)
+
     async def test_level_three_dialog_uses_ratings_without_granting_plan_rights(self):
         desk=self.front.desk
         desk.set_policy(self.p,4,{"plan":2,"speakers":4})

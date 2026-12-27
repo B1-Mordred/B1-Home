@@ -120,7 +120,7 @@ def choose(report,prefs,task,*,allow_quality=True,confirmed=False):
         level=min(level,prefs.get("planLimit",level))
     reserve=Route("fast",task,"CPU-Reserve",level)
     if (not report.get("enabled") or level<2
-            or task=="selection" and prefs.get("planLimit",4)<3):
+            or task=="selection" and level<3):
         return reserve
     best=next(m for m in report["models"] if m["name"]=="analysis")
     qwen=allow_quality and primary(report,task)
