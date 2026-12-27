@@ -360,6 +360,19 @@ class Routing(base.Rig, unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.up.requests),3)
         self.assertFalse(intent_schema.valid({"schema":{"properties":{"intent":{"enum":["chat","light"]}}}}))
 
+    async def test_intent_schema_requires_enabled_management_inside_router(self):
+        self.qualify()
+        headers={**auth(secret("router-plan")),"X-B1-Task":"selection","X-B1-Choice":"analysis"}
+        payload=dict(model="chat-quality",stream=False,messages=[dict(role="user",content="Probe")],
+                     response_format=intent_schema.schema(["chat","tasks"]))
+        with patch.object(self.m,"enabled",False):
+            denied=await self.agent.post("/v1/chat/completions",headers=headers,json=payload)
+            self.assertEqual(denied.status,503)
+            self.assertFalse(self.up.requests)
+        ok=await self.agent.post("/v1/chat/completions",headers=headers,json=payload)
+        self.assertEqual(ok.status,200)
+        self.assertEqual(len(self.up.requests),1)
+
     async def test_confirmation_rechecks_tool_limit_and_current_measurements(self):
         desk=self.front.desk
         session=self.front.sessions[self.sid]

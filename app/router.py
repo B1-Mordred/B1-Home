@@ -299,6 +299,8 @@ class Router:
                 # Only the fixed workflow or a bounded subset of local intent labels.
                 fixed = {"type": "json_object", "schema": flow_schema.SCHEMA}
                 if request.headers.get("X-B1-Task")=="selection" and intent_schema.valid(payload["response_format"]):
+                    if not self.manager.enabled:
+                        return fail(503,"Keine geprüfte lokale Zielauswahl.")
                     fixed=payload["response_format"]
                 if payload["response_format"] != fixed or payload.get("stream") is not False:
                     return fail(403, "Unzulässiges Ausgabeformat für die Planung.")
