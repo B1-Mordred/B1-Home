@@ -172,7 +172,12 @@ class Planner:
         return programs.validate(programs.rules(goal))
 
     async def evidence(self,p,q):
-        return self.shelf.find(p,q,await self.front.mind.vector(q))
+        policy=self.policy()
+        epoch=policy.view(p)["epoch"] if policy else None
+        vector=await self.front.mind.vector(q)
+        if policy and epoch!=policy.view(p)["epoch"]:
+            raise ValueError("Projektfreigabe geändert")
+        return self.shelf.find(p,q,vector)
 
     async def answer(self,engine,question,rows,prior=None,criterion="",context=None):
         expr=verification.expression(question)
@@ -221,6 +226,17 @@ class Planner:
     def policy(self):
         return getattr(getattr(getattr(self.front,"mind",None),"store",None),"policy",None)
 
+    @staticmethod
+    def require_plan(policy,p,cap,grounded,recipe):
+        policy.require(p,"plan",1,cap)
+        if recipe:
+            policy.require(p,"files",2,cap)
+            if recipe.get("program"):
+                policy.require(p,"python",2,cap)
+        elif grounded:
+            # Even an already indexed source needs permission for use in a draft.
+            policy.require(p,"files",1,cap)
+
     def create(self,p,goal,criterion="",grounded=False,recipe=None,cap=2,fmt=""):
         if (not memory.safe(goal,900) or (criterion and not memory.safe(criterion,180))
                 or fmt not in ("","xlsx","md") or not authority.level(cap)):
@@ -230,11 +246,7 @@ class Planner:
         epoch=0
         if policy:
             cap=policy.limit(p,"plan",cap)
-            policy.require(p,"plan",1,cap)
-            if recipe:
-                policy.require(p,"files",2,cap)
-                if recipe.get("program"):
-                    policy.require(p,"python",2,cap)
+            self.require_plan(policy,p,cap,grounded,recipe)
             epoch=policy.view(p)["epoch"]
         if self.db.execute("SELECT COUNT(*) FROM plans WHERE status IN ('Läuft','Wartet')").fetchone()[0]>=20:
             raise ValueError("Warteschlange voll")
@@ -255,7 +267,7 @@ class Planner:
             raise ValueError()
         policy=self.policy()
         if policy:
-            policy.require(p,"plan",1,row["cap"])
+            self.require_plan(policy,p,row["cap"],row["grounded"],row["recipe"])
             if policy.view(p)["epoch"]!=row["epoch"]:
                 raise ValueError("Geänderte Rechte. Auftrag neu anlegen.")
         with self.db:
@@ -350,7 +362,7 @@ class Planner:
                         DO UPDATE SET n=n+1,last=excluded.last""",(p,category,kind,int(time.time())))
         def check():
             if policy:
-                policy.require(p,"plan",1,row["cap"])
+                self.require_plan(policy,p,row["cap"],row["grounded"],row["recipe"])
                 if row["epoch"]!=policy.view(p)["epoch"]:
                     raise ValueError()
         def update(status,answer=""):
@@ -402,6 +414,7 @@ class Planner:
                         return
                 if not steps:
                     steps=split(goal) if verification.expression(goal) else await self.decompose(goal)
+                    check()
                 if row["recipe"] and not comparison:
                     recipe=row["recipe"]
                     if recipe.get("auto") and policy:
@@ -414,11 +427,15 @@ class Planner:
                     refs.append({"name":recipe["path"],"body":data["text"][:3000],
                                 "location":data["label"],"hash":data["hash"]})
                 if row["grounded"] and not comparison:
+                    check()
                     docs=await self.evidence(p,goal)
+                    check()
                     for step in steps:
                         if len(docs)>=6:
                             break
-                        for r in await self.evidence(p,step["question"]):
+                        matches=await self.evidence(p,step["question"])
+                        check()
+                        for r in matches:
                             if r not in docs and len(docs)<6:
                                 docs.append(r)
                     if not docs:

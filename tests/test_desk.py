@@ -4,7 +4,8 @@ import os
 from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
 
 from aiohttp.test_utils import TestClient,TestServer
 from app import agenda, extract, forge, memory, planner, programs, shelf, skill_lab, workspace
@@ -162,6 +163,42 @@ class LocalDesk(unittest.IsolatedAsyncioTestCase):
         ident=self.plan.create("A","Plane und vergleiche.","Unmöglich")
         with patch.object(self.plan,"model",model):
             await self.plan.run("A",ident)
+        self.assertEqual(self.plan.get("A",ident)["status"],"Prüfung offen")
+
+    async def test_plan_needs_file_permission_even_for_an_existing_index(self):
+        plan=self.plan
+        policy=self.store.policy
+        plan.front=SimpleNamespace(mind=SimpleNamespace(store=self.store,vector=AsyncMock(return_value=None)))
+        self.shelf.add("A","Probe.md","1","sha",[("Absatz 1","Probeartikel Orion")])
+        policy.rules["A"]=(3,{"plan":3,"files":0},10)
+        with self.assertRaises(ValueError):
+            plan.create("A","Probeartikel",grounded=True)
+        self.assertTrue(plan.create("A","Entwurf ohne Belege"))
+        policy.rules["A"]=(3,{"plan":3,"files":1},11)
+        with self.assertRaises(ValueError):
+            plan.create("A","Vergleiche",recipe={"compare":True})
+        plan.decompose=AsyncMock(return_value=planner.split("Probeartikel"))
+        plan.answer=AsyncMock(side_effect=ValueError)
+        ident=plan.create("A","Probeartikel",grounded=True)
+        await plan.run("A",ident)
+        self.assertIn("Orion",plan.get("A",ident)["refs"][0]["body"])
+        # A previously queued plan is checked again, independently of its epoch.
+        policy.rules["A"]=(3,{"plan":3,"files":0},11)
+        with self.assertRaises(ValueError):
+            plan.start("A",ident)
+
+    async def test_plan_revocation_before_index_read(self):
+        policy=self.store.policy
+        async def revoke(_):
+            policy.change("A",3,{"plan":3,"files":0})
+        policy.change("A",3,{"plan":3,"files":2})
+        self.plan.front=SimpleNamespace(mind=SimpleNamespace(store=self.store,vector=revoke))
+        ident=self.plan.create("A","Probeartikel",grounded=True)
+        with patch.object(self.plan,"decompose",return_value=planner.split("Probeartikel")), \
+                patch.object(self.shelf,"find") as search:
+            await self.plan.run("A",ident)
+            search.assert_not_called()
+        self.assertFalse(self.plan.get("A",ident)["refs"])
         self.assertEqual(self.plan.get("A",ident)["status"],"Prüfung offen")
 
     async def test_missing_evidence_and_untrusted_document(self):
