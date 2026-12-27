@@ -3,6 +3,7 @@
 import asyncio
 from pathlib import Path
 import tempfile
+import time
 from types import SimpleNamespace
 import unittest
 from unittest.mock import AsyncMock, patch
@@ -201,6 +202,15 @@ class Rig:
         self.started = []
         self.h.worker = AsyncMock(side_effect=self.worker)
         self.cap(4)
+
+    def qualified_selection(self):
+        # The production router now requires fresh, local selection results before a read.
+        from app.model_manager import TRIALS
+        manager=self.model.manager
+        manager.rows["analysis"]=[[True,False,300] for _ in TRIALS]
+        manager.created["analysis"]=int(time.time())
+        self.startpatch(patch.object(manager,"sample",return_value={
+            "free":16000,"cpu":5,"gpu":{"mode":"ready","total":6144,"used":4500}}))
 
     def cap(self, n):
         self.front.desk.set_policy(self.p, n, {k: n for k in authority.TOOLS})

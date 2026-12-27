@@ -1574,11 +1574,30 @@
     </form>
   </section>
   <section id="power" hidden>
-    <h2>Auslastung auf B1</h2>
+    <h2>KI-Kontrollzentrum</h2>
+    <div id="aiRoutes" class="capgrid"></div>
+    <div id="aiPanel" hidden>
+      <details class="card">
+        <summary>Modellwahl für dieses Projekt</summary>
+        <p id="aiLimit"></p>
+        <div class="capgrid">
+          <label>Autonomiestufe<select id="aiLevel"></select></label>
+          <label>Kurzer Textdialog<select id="aiDialog"></select></label>
+          <label>Sprachdialog<select id="aiVoice"></select></label>
+        </div>
+        <small>Stimmrechte und Projektgrenzen gelten weiterhin. Bei Ressourcenmangel wechselt der Kurzdialog zur CPU. Logik und Zielauswahl haben eigene Prüfungen.</small>
+        <label>Lokaler Anmeldecode<input id="aiCode" type="password" maxlength="64" autocomplete="off"></label>
+        <div class="row"><button id="aiSave" type="button" class="primary">Auswahl prüfen</button>
+          <button id="aiRetest" type="button">Alle Modelle neu messen</button></div>
+        <small>Eine neue Messreihe ersetzt die bisherigen synthetischen Messungen für ganz B1.</small>
+      </details>
+      <p id="aiSpeech"></p>
+    </div>
+    <h3>Auslastung auf B1</h3>
     <p id="pressure"></p>
     <button id="refreshLoad">Messwerte aktualisieren</button>
     <h2>Lokale Modelltests</h2>
-    <small>18 synthetische Aufgaben je Modell im Leerlauf. Die Zeiten messen vollständige Antworten. Die drei bisherigen Kurztests sind separat aufgeführt. Keine Gesprächsinhalte.</small>
+    <small>38 synthetische Aufgaben je Modell in drei Runden im Leerlauf. Die Zeiten messen vollständige Antworten. Die drei bisherigen Kurztests sind separat aufgeführt. Keine Gesprächsinhalte.</small>
     <div id="benches"></div>
   </section>
   <section id="rules" hidden>

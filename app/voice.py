@@ -10,7 +10,7 @@ import wave
 from aiohttp import web
 from .common import app_for, authorized, fail, key, serve
 from .speakers.model import ShortSpeech
-from . import character
+from . import character, asr
 from .speakers.activation import Trigger
 
 SPEAKER_OPS = ("speaker-ready", "speaker", "speaker-public", "speaker-follow")
@@ -25,6 +25,7 @@ class Speech:
         self.np = np
         self.stt = WhisperModel(str(models / "whisper"), device="cpu", compute_type="int8",
                                 cpu_threads=3, local_files_only=True)
+        self.asr = asr.Local()
         self.models = models
         self.active_voice = character.DEFAULT_VOICE
         self.tts = PiperVoice.load(str(models / (self.active_voice + ".onnx")), use_cuda=False)
@@ -202,8 +203,7 @@ class Speech:
             text, silence, confidence = transcribe_phrase(self.stt, follow_signal(waveform))
             return {"text":text.strip() if silence < .15 and confidence >= -.55 else ""}
         if op == "stt":
-            from .speakers.transcript import decode
-            return decode(self.stt, samples.astype("float32") / 32768)
+            return self.asr.transcribe(self.stt, raw, samples.astype("float32") / 32768,verify=settings is True)
         raise ValueError()
 
 
@@ -219,12 +219,15 @@ class Worker:
         if not authorized(req, self.secret):
             return fail(401, "Zugang fehlt.")
         if req.path == "/health":
-            return web.json_response({"ready": True})
+            info=await asyncio.to_thread(self.engine.asr.status) if hasattr(self.engine,"asr") else {}
+            return web.json_response({"ready": True, "asr": info})
         data = await req.read()
         op = req.match_info["op"]
         pool = self.verifier if op in SPEAKER_OPS else self.pool
         try:
             options = ()
+            if op=="stt" and req.headers.get("X-B1-Verified-Channel")=="1":
+                options=(True,)
             if op in ("tts", "wake", "room-wake") and character.HEADER in req.headers:
                 settings = character.validate_sound(json.loads(req.headers[character.HEADER]))
                 options = (settings,)

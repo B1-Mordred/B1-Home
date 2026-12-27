@@ -469,6 +469,26 @@ services:
               count: 1
               capabilities: [gpu]
 
+  cohere:
+    <<: *cognitive
+    profiles: [cohere]
+    image: b1-home-cohere:1
+    build: {context: ., dockerfile: deploy/Coherefile}
+    mem_limit: 15g
+    pids_limit: 96
+    environment:
+      B1_ASR: "${B1_ASR:-whisper}"
+    volumes:
+      - ./.local/assets/cohere:/asr:ro
+      - ./.local/asr-socket:/speech
+      - ./.local/meter:/meter:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; s=socket.socket(socket.AF_UNIX); s.connect('/speech/cohere.sock'); s.sendall(b'status\\n'); assert b'nano' in s.recv(64)"]
+      interval: 20s
+      timeout: 15s
+      start_period: 180s
+      retries: 5
+
   voice:
     <<: *runtime
     profiles: [voice]
@@ -476,10 +496,12 @@ services:
     build: {context: ., dockerfile: deploy/Dockerfile, target: voice}
     networks: [speech]
     environment:
+      B1_ASR: "${B1_ASR:-whisper}"
       B1_WAKE_THRESHOLD: "${B1_WAKE_THRESHOLD:-0.55}"
     volumes:
       - ./.local/keys/voice:/run/b1/voice:ro
       - ./.local/assets/voice:/models:ro
+      - ./.local/asr-socket:/speech:ro
     healthcheck:
       test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1',8090),2).close()"]
       interval: 10s

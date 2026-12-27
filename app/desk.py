@@ -7,7 +7,7 @@ import os
 from pathlib import Path, PurePosixPath
 import re
 import secrets
-from . import storage, model_status, public_lookup
+from . import storage, model_status, model_control, public_lookup
 from .flows import SuggestionError
 from .initiative import Initiative
 from .delegation import Board
@@ -59,7 +59,7 @@ class Desk:
         self.plan=planner.Planner(front,self.shelf,headers)
         self.schedule=agenda.Agenda(self.db,self.plan)
         self.schedule.policy=self.policy
-        self.db.executescript(programs.TABLES+webreports.SCHEMA+resources.BENCH)
+        self.db.executescript(programs.TABLES+webreports.SCHEMA+resources.BENCH+model_control.TABLE)
         self.python=enabled("B1_PYTHON_ENABLED") and bool(front.mind.learn)
         self.automation=enabled("B1_AUTOMATION_ENABLED")
         self.writes=enabled("B1_FILE_WRITES")
@@ -109,13 +109,13 @@ class Desk:
             self.plan.executing[p][1].cancel()
         self.ops.revoked(p)
         self.shelf.drop(p)
-        for t in personal.TABLES+operations.companion.TABLES+operations.vision.store.TABLES+("programs","plans","timers","alerts","journal","past","summaries","monitors","gaps","lessons"):
+        for t in personal.TABLES+operations.companion.TABLES+operations.vision.store.TABLES+("model_preferences","programs","plans","timers","alerts","journal","past","summaries","monitors","gaps","lessons"):
             self.db.execute(f"DELETE FROM {t} WHERE project=?",(p,))
         self.pending.pop(p,None)
 
     def projects(self):
         return [r[0] for r in self.db.execute("""SELECT project FROM shelves UNION SELECT project
-           FROM plans UNION SELECT project FROM timers UNION SELECT project FROM programs
+           FROM model_preferences UNION SELECT project FROM plans UNION SELECT project FROM timers UNION SELECT project FROM programs
            UNION SELECT project FROM docs UNION SELECT project FROM journal UNION SELECT project FROM authority UNION SELECT project FROM cards
            UNION SELECT project FROM morning UNION SELECT project FROM activity UNION SELECT project FROM initiative UNION SELECT project FROM mandates
            UNION SELECT project FROM mandate_facts UNION SELECT project FROM mandate_lessons
@@ -593,7 +593,9 @@ class Desk:
         ident=data.get("id")
         detail=""
         payload={"id":ident}
-        if action=="policy":
+        if action in ("modelPolicy","modelRetest"):
+            payload,detail=model_control.prepare(self,p,data,data["report"])
+        elif action=="policy":
             n=data["level"]
             limits=self.policy.validate(n,data["tools"])
             payload={"level":n,"tools":limits}
@@ -770,6 +772,8 @@ class Desk:
         ident=a.get("id")
         result={"text":"Erledigt."}
         self.policy.check(p,action)
+        if action in ("modelPolicy","modelRetest"):
+            return await model_control.commit(self,p,action,a,data.get("code",""))
         if action=="policy":
             if any(other is not s and other.get("project")==p and other.get("busy")
                    for other in self.front.sessions.values()):
@@ -979,6 +983,11 @@ class Desk:
         if op=="operate":
             return await self.ops.request(p,s,a)
         self.policy.check(p,op)
+        if op in ("modelPolicy","modelRetest"):
+            if self.front.remote or s["private"]:
+                raise ValueError()
+            report=await model_status.query(self.front)
+            return self.preview(p,s,dict(a,report=report))
         if op=="halt" and self.policy.stopped:
             return {"text":"Globaler Notstopp bereits aktiv."}
         if op=="halt":
@@ -1078,6 +1087,15 @@ class Desk:
                 return web.json_response(options)
             try:
                 report=await model_status.query(self.front)
+                if report.get("enabled"):
+                    prefs=model_control.settings(self,p)
+                    report["policy"]=prefs
+                    report["routes"]={task:vars(model_control.choose(report,prefs,task))
+                                      for task in ("dialog","voice","logic","selection")}
+                    if prefs["effective"]==1:
+                        for task,route in report["routes"].items():
+                            route["suggestion"]=model_control.choose(report,dict(prefs,effective=3),task).name
+                    report["speech"]=await model_status.speech(self.front)
             except ERRORS:
                 report={}
             return web.json_response({**self.state(p), **options, "modelManagement":report})

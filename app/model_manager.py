@@ -1,5 +1,6 @@
 """Role-preserving local model comparison. No public backend selector or agent access."""
 import asyncio
+from collections import deque
 from dataclasses import dataclass
 import hashlib
 import json
@@ -19,7 +20,8 @@ CATALOG = Path("/model-meta/approved.json")
 LINKS = Path("/model-links")
 CACHE = Path("/model-results")
 POOL = "http://candidates:8080/v1"
-TRIALS = model_trials.CASES
+ROUNDS = 3
+TRIALS = model_trials.CASES * ROUNDS
 REFERENCE = ("fast","analysis")
 ERRORS = (aiohttp.ClientError, OSError, TimeoutError, ValueError, TypeError, KeyError,
           AttributeError, IndexError, RecursionError, OverflowError)
@@ -124,6 +126,9 @@ class Manager:
                 self.invalid=True
         self.rows = {k:[] for k in (*REFERENCE,*self.candidates)}
         self.created = {}
+        # Runtime counters never contain model text, project names or caller identifiers.
+        self.recent = {name: deque(maxlen=32) for name in self.rows}
+        self.reviewed = 0
         self.ready = None
         self.last_warm = 0
         self.saved = True
@@ -134,7 +139,7 @@ class Manager:
         if manifest.is_file():
             config.append(manifest.read_text())
         # Version the scoring logic and the allowlist as well as model files and aliases.
-        config.append("b1-local-models-v1")
+        config.extend(["b1-local-models-v2",model_trials.PROMPTS])
         config.extend(repr(item) for item in self.links.values())
         self.signature = hashlib.sha256(json.dumps(config).encode()).hexdigest()
         if self.enabled:
@@ -158,7 +163,7 @@ class Manager:
         if not path.is_file():
             return
         try:
-            if path.stat().st_size > 32768 or path.is_symlink():
+            if path.stat().st_size > 65536 or path.is_symlink():
                 raise ValueError()
             data = json.loads(path.read_bytes())
             if data["config"] != self.signature:
@@ -222,9 +227,23 @@ class Manager:
             return False
         return True
 
+    def can_wake(self,load):
+        """Only for requested foreground work. Strata still takes the vision lock."""
+        gpu=load.get("gpu",{})
+        return (self.enabled and not self.router.slot.locked() and not self.pool_busy
+                and self.blocked.get("analysis",0)<=time.monotonic() and not load.get("battery")
+                and (load.get("free") or 0)>=20480 and (load.get("cpu") or 0)<75
+                and gpu.get("mode")=="idle" and gpu.get("busy",100)<80
+                and gpu.get("total",0)-gpu.get("used",999999)>=4608+self.vram_reserve)
+
     def complete(self,name):
         return (len(self.rows[name])==len(TRIALS) and name in self.created
                 and 0 <= time.time()-self.created[name] < 7*86400)
+
+    def qualified(self,name,task):
+        return (self.complete(name) and task in model_trials.TASKS and
+                not any(hard or (case.task==task and not passed)
+                        for case,(passed,hard,_) in zip(TRIALS,self.rows[name])))
 
     def prefer_fast(self):
         # Only a downgrade of an already authorized, optional detailed voice answer.
@@ -232,11 +251,23 @@ class Manager:
         if not self.enabled or not all(self.complete(e) for e in REFERENCE):
             return False
         fast,deep=self.rows["fast"],self.rows["analysis"]
-        if any(r[1] for r in fast) or sum(r[0] for r in fast)<16:
+        if any(r[1] for r in fast) or sum(r[0] for r in fast)<math.ceil(.9*len(TRIALS)):
             return False
         return (any(r[1] for r in deep) or
                 (grade(fast,"voice") > grade(deep,"voice")+8 and
                  grade(fast,"logic") >= grade(deep,"logic")))
+
+    def eligible(self, name, engine, task, load, *, require_warm=True):
+        if (not self.enabled or name not in self.candidates or task not in model_trials.TASKS
+                or self.candidates[name].scope not in (engine,"both")
+                or not self.qualified(name,task) or not self.permits(name,load)):
+            return False
+        rows = self.rows[name]
+        if sum(r[0] for r in rows) < math.ceil(.9*len(TRIALS)):
+            return False
+        local = [r for c,r in zip(TRIALS,rows) if c.task==task]
+        return task not in ("dialog","voice","selection") or (
+            max(r[2] for r in local)<=4000 and (not require_warm or self.ready==name))
 
     def winner(self, engine, task, load, *, require_warm=True):
         if (not self.enabled or not self.candidates or not self.complete(engine)
@@ -245,21 +276,32 @@ class Manager:
         base=self.rows[engine]
         best=grade(base,task) if not any(r[1] for r in base) else -1
         selected=engine
-        for name,item in self.candidates.items():
-            if item.scope not in (engine,"both") or not self.complete(name) or not self.permits(name,load):
+        for name in self.candidates:
+            if not self.eligible(name,engine,task,load,require_warm=require_warm):
                 continue
-            rows=self.rows[name]
-            if any(r[1] for r in rows) or sum(r[0] for r in rows)<16:
-                continue
-            local=[r for c,r in zip(TRIALS,rows) if c.task==task]
-            if not all(r[0] for r in local):
-                continue
-            if task in ("voice","selection") and (max(r[2] for r in local)>4000 or require_warm and self.ready!=name):
-                continue
-            score=grade(rows,task)
+            score=grade(self.rows[name],task)
             if score>best+1:
                 selected,best=name,score
         return selected
+
+    def record(self, name, duration, ok, interactive):
+        history=self.recent.setdefault(name,deque(maxlen=32))
+        history.append((max(0,round(duration*1000)),ok,interactive))
+        # Never disable the CPU reserve. A slow long analysis is not a slow short answer.
+        if name=="fast":
+            return
+        tail=[ms for ms,passed,short in history if short and passed][-3:]
+        if not ok or (interactive and len(tail)==3 and min(tail)>4000):
+            self.pause(name)
+
+    def restart(self):
+        if not self.auto or self.active or self.job or self.pool_busy or self.router.slot.locked():
+            raise ValueError()
+        self.created.clear()
+        for rows in self.rows.values():
+            rows.clear()
+        self.ready=None
+        self.save()
 
     def pause(self,name,seconds=300):
         self.blocked[name]=time.monotonic()+seconds
@@ -315,7 +357,7 @@ class Manager:
             return name
         # After restoring completed ratings, warm the preferred short-dialog model once.
         if now>=self.last_warm and not self.router.slot.locked():
-            for task in ("voice","selection"):
+            for task in ("voice","dialog","selection"):
                 chosen=self.winner("fast",task,load,require_warm=False)
                 if chosen!="fast":
                     if self.ready!=chosen and self.permits(chosen,load,True):
@@ -382,7 +424,18 @@ class Manager:
             origin="Dienst" if name in self.links else "GGUF" if name in self.candidates else "B1-Home"
             cap=self.links[name].context if name in self.links else (self.router.context if name=="analysis" else
                 model_context.SMALL if name=="fast" else model_context.LOCAL)
+            history=self.recent.get(name,())
+            groups={}
+            for task in model_trials.TASKS:
+                subset=[r for c,r in zip(TRIALS,rows) if c.task==task]
+                groups[task]=dict(done=len(subset), passed=sum(r[0] for r in subset),
+                                  p95=percentile([r[2] for r in subset],.95) if subset else None,
+                                  score=grade(rows,task) if self.complete(name) else None)
             result.append(dict(name=name,scope=scope,origin=origin,context=cap,done=len(rows),passed=sum(r[0] for r in rows),
+                valid=self.complete(name),groups=groups,
+                runtime=dict(count=len(history),failed=sum(not ok for _,ok,_ in history),
+                             p95=percentile([r[0] for r in history],.95) if history else None),
+                eligible=[t for t in model_trials.TASKS if self.eligible(name,"fast",t,load)],
                 hard=sum(r[1] for r in rows),total=len(TRIALS),at=self.created.get(name),
                 median=int(statistics.median(r[2] for r in rows)) if rows else None,
                 p95=percentile([r[2] for r in rows],.95) if rows else None,
@@ -390,6 +443,7 @@ class Manager:
                 fits=self.permits(name,load)))
         choices={e:{t:self.winner(e,t,load) for t in model_trials.TASKS} for e in REFERENCE}
         return dict(enabled=self.enabled,automatic=self.auto,invalid=self.invalid,stored=self.saved,
+                    rounds=ROUNDS,busy=self.router.slot.locked(),wake=self.can_wake(load),reviews=self.reviewed,gpu=load.get("gpu",{}).get("mode"),
                     context=self.router.context,models=result,choices=choices,preferFast=self.prefer_fast(),config=self.signature[:12])
 
 

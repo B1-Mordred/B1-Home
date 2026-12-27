@@ -22,6 +22,8 @@ class Profile:
 # These names refer to DIRECT inference services only, never the public hub resolver.
 # Different Dory loop counts require distinct server profiles, despite sharing bytes.
 DIRECT = {
+    # Explicit alias of a dedicated 32K local server, not an AI Hub profile.
+    "granite42":("granite-4.2-3b-q6-k",32768,3200),
     "dory-fast":("dory2-4b-fast-32k",32768,3100),
     "dory-balanced":("dory2-4b-balanced-32k",32768,3100),
     "dory-deep":("dory2-4b-deep-32k",32768,3100),

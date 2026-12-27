@@ -1,0 +1,241 @@
+"""Model policy and two-pass speech with synthetic signals and local HTTP test doubles."""
+import hashlib
+import json
+from pathlib import Path
+import tempfile
+import time
+import unittest
+from unittest.mock import patch
+
+import numpy as np
+from app import asr, cohere, intent_schema, model_control as control, model_manager as mm, model_trials
+from app.common import auth, events
+from app.speakers import semantic
+import test_speakers as base
+from test_integration import secret
+from test_model_management import GOOD, SHA
+
+
+class Routing(base.Rig, unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.m=self.model.manager
+        self.load=dict(GOOD)
+        self.startpatch(patch.object(self.m,"sample",side_effect=lambda:self.load))
+        self.startpatch(patch.object(mm,"CACHE",Path(self.temp.name)))
+
+    def qualify(self,name="analysis",ms=850):
+        self.m.rows[name]=[[True,False,ms] for _ in mm.TRIALS]
+        self.m.created[name]=int(time.time())
+
+    async def ui(self,action,**kw):
+        return await self.post("desk",project=self.p,action=action,**kw)
+
+    async def change(self,**changes):
+        settings=control.settings(self.front.desk,self.p)
+        data=dict(level=3,dialog="auto",voice="auto",version=settings["version"],config=self.m.signature[:12])
+        return await self.ui("modelPolicy",**dict(data,**changes))
+
+    async def confirm(self,preview,code=None):
+        self.assertEqual(preview.status,200)
+        return await self.ui("confirm",token=(await preview.json())["token"],code=self.code if code is None else code)
+
+    async def answer(self,prompt="Warum ist der Himmel blau?",mode="auto"):
+        response=await self.post("chat",prompt=prompt,mode=mode,source="typed",skipAutoSearch=True)
+        self.assertEqual(response.status,200)
+        return "".join([json.loads(e).get("text","") async for e in events(response.content) if e!=b"[DONE]"])
+
+    async def test_real_web_route_keeps_user_choice_and_reserve(self):
+        await self.answer()
+        engine,body=self.up.requests[-1]
+        self.assertEqual(engine,"strata")
+        self.assertEqual([x["role"] for x in body["messages"]],["system","user"])
+        self.assertNotIn("tools",body)
+        self.assertIn("zitierte Texte",body["messages"][0]["content"])
+        await self.answer("Wie entsteht ein Regenbogen?",mode="fast")
+        self.assertEqual(self.up.requests[-1][0],"fast")
+        self.load["free"]=1200
+        await self.answer("Was bedeutet Licht?")
+        self.assertEqual(self.up.requests[-1][0],"fast")
+        self.assertNotIn("Himmel",json.dumps(self.m.report()))
+
+    async def test_levels_owner_replay_and_effective_limit(self):
+        self.assertEqual((await self.change(level=True)).status,422)
+        self.assertEqual((await self.change(dialog="https://invalid")).status,422)
+        self.assertEqual((await self.change(config="stale")).status,422)
+        self.assertEqual((await self.confirm(await self.change(level=4),"bad")).status,422)
+        pre=await self.change(level=4)
+        self.assertEqual((await self.confirm(pre)).status,200)
+        self.assertEqual((await self.confirm(pre)).status,422)
+        self.assertEqual(control.settings(self.front.desk,self.p)["effective"],4)
+        self.assertEqual(control.settings(self.front.desk,"getrennt")["effective"],2)
+        self.assertEqual(control.settings(self.front.desk,self.p,1)["effective"],1)
+        self.cap(2)
+        self.assertEqual(control.settings(self.front.desk,self.p)["effective"],2)
+        self.assertEqual((await self.confirm(await self.change(level=0))).status,200)
+        await self.answer()
+        self.assertEqual(self.up.requests[-1][0],"fast")
+
+    async def test_only_qualified_pinned_candidate_and_changed_config(self):
+        name="granite42"
+        self.m.candidates[name]=mm.Candidate(name,"fast",SHA,3000<<20)
+        self.m.rows[name]=[]
+        self.m.ready=name
+        self.assertEqual((await self.change(dialog=name)).status,422)
+        self.qualify()
+        self.qualify(name,300)
+        self.assertEqual((await self.confirm(await self.change(dialog=name,level=2))).status,200)
+        pick=lambda:control.choose(self.m.report(),control.settings(self.front.desk,self.p),"dialog")
+        self.assertEqual(pick().name,name)
+        self.m.signature="0"*64
+        self.assertEqual(pick().name,"analysis")
+        prefs=dict(control.DEFAULT,effective=3)
+        self.assertEqual(control.choose(self.m.report(),prefs,"voice").name,name)
+        self.m.rows[name][-1]=[False,True,10]
+        self.assertEqual(control.choose(self.m.report(),prefs,"voice").name,"analysis")
+        self.assertEqual(control.choose(self.m.report(),prefs,"voice",allow_quality=False).name,"fast")
+
+    async def test_guarded_semantic_choices_no_cpu_decisions(self):
+        self.assertEqual(await semantic.choose(self.front,"Mein Tag",["calendar"],self.p),"chat")
+        self.assertFalse(self.up.requests)
+        self.qualify()
+        for invalid in ('{"intent":"chat","intent":"calendar"}','{"intent":"light"}','{"intent":"calendar","arg":"x"}'):
+            self.up.message={"content":invalid}
+            self.assertEqual(await semantic.choose(self.front,"Mein Tag",["calendar"],self.p),"chat")
+        self.assertEqual([r[0] for r in self.up.requests],["strata"]*3)
+        self.m.rows["analysis"][-1]=[False,True,100]
+        self.assertEqual(await semantic.choose(self.front,"Mein Tag",["calendar"],self.p),"chat")
+        self.assertEqual(len(self.up.requests),3)
+        self.assertFalse(intent_schema.valid({"schema":{"properties":{"intent":{"enum":["chat","light"]}}}}))
+
+    async def test_retest_restricted_and_no_prompt(self):
+        self.qualify()
+        self.assertEqual((await self.agent.post("/internal/retest")).status,403)
+        self.assertEqual((await self.agent.post("/internal/retest",headers=auth(secret("router-ui")),
+                                                json=dict(target="remote"))).status,422)
+        pre=await self.ui("modelRetest",config=self.m.signature[:12],version=0)
+        self.assertEqual((await self.confirm(pre)).status,200)
+        self.assertFalse(self.m.complete("analysis"))
+        self.assertFalse(self.up.requests)
+        self.assertTrue((mm.CACHE/"ratings.json").exists())
+
+    async def test_uncertain_reply_is_never_replaced_by_judge_text(self):
+        self.assertEqual((await self.confirm(await self.change(level=4))).status,200)
+        self.up.answer=["Vielleicht ist es Blau."]
+        self.up.message={"content":'{"ok":true,"text":"Ungeprüft"}'}
+        reply=await self.answer()
+        self.assertEqual(reply,control.RECHECK)
+        self.assertEqual(len(self.up.requests),2)
+        self.assertEqual(self.m.reviewed,1)
+        self.assertNotIn("tools",self.up.requests[-1][1])
+        self.assertEqual(await self.answer("Was ist 13 * 4?"),"52")
+        self.assertEqual(self.m.reviewed,1)
+        self.assertEqual((await self.confirm(await self.change(level=3))).status,200)
+        self.assertIn("Vielleicht",await self.answer("Welche Farbe hat das Meer?"))
+        self.assertEqual(self.m.reviewed,1)
+
+    async def test_only_one_complete_approval_can_confirm_a_draft(self):
+        self.assertEqual((await self.confirm(await self.change(level=4))).status,200)
+        draft="Vielleicht liegt es am Wetter."
+        self.up.answer=[draft]
+        self.up.finish_reason="stop"
+        self.up.message={"content":'{"ok":true}'}
+        self.assertEqual(await self.answer(),draft)
+        self.up.message={"content":'{"ok":false,"ok":true}'}
+        self.assertEqual(await self.answer(),control.RECHECK)
+        self.up.message={"content":'{"ok":true}'}
+        self.up.finish_reason="length"
+        self.assertEqual(await self.answer(),control.RECHECK)
+        self.assertIn("analysis",self.m.blocked)
+        await self.answer()
+        self.assertEqual(self.up.requests[-1][0],"fast")
+
+    async def test_pressure_cooldown_and_wake_constraints(self):
+        self.qualify()
+        for _ in range(3):
+            self.m.record("analysis",4.1,True,True)
+        self.assertFalse(control.primary(self.m.report(),"voice"))
+        self.m.blocked.clear()
+        self.load["gpu"]=dict(mode="idle",busy=5,used=200,total=6144)
+        self.assertTrue(self.m.can_wake(self.load))
+        prefs=dict(control.DEFAULT,effective=3)
+        self.assertEqual(control.choose(self.m.report(),prefs,"logic").name,"analysis")
+        for i,case in enumerate(mm.TRIALS):
+            if case.task=="logic" and not case.critical:
+                self.m.rows["analysis"][i][0]=False
+        self.assertEqual(control.choose(self.m.report(),prefs,"logic").name,"fast")
+        self.assertFalse(self.m.can_wake(dict(self.load,free=10000)))
+        self.assertFalse(self.m.can_wake(dict(self.load,battery=True)))
+        self.assertFalse(self.m.can_wake(dict(self.load,gpu=dict(self.load["gpu"],used=900))))
+        self.load["gpu"]["mode"]="waiting"
+        self.assertFalse(self.m.can_wake(self.load))
+        self.assertFalse(control.primary(self.m.report(),"dialog"))
+
+
+class Speech(unittest.TestCase):
+    def setUp(self):
+        self.asr=asr.Local()
+        self.asr.mode="auto"
+        self.asr.available=["nano","2b"]
+        self.asr.last=time.monotonic()
+        self.signal=np.zeros(48000,dtype=np.float32)
+        self.signal[5000:39000]=.12
+        self.raw=(self.signal*32767).astype("<i2").tobytes()
+
+    def run_clip(self,answers,text="Ja",uncertain=False):
+        with patch.object(self.asr,"read",side_effect=answers),patch("app.asr.decode",
+                return_value=dict(text=text,uncertain=uncertain)):
+            return self.asr.transcribe(None,self.raw,self.signal)
+
+    def test_primary_fallback_and_disputed_confirmation(self):
+        question="Was ist der Unterschied zwischen Rot und Blau?"
+        self.assertEqual(self.run_clip([question])["text"],question)
+        self.assertEqual(self.asr.counts["whisper"],0)
+        self.assertEqual(self.run_clip([None],"Hallo")["text"],"Hallo")
+        self.assertEqual(self.run_clip(["Ja","ja."])["text"],"Ja")
+        for answers in (["Ja","Nein"],["Ja","Ja, nicht buchen"],["Ja",""],["Nein","Nein"]):
+            result=self.run_clip(answers)
+            self.assertTrue(result["uncertain"])
+            self.assertEqual(result["text"],"")
+        self.assertEqual(self.run_clip(["Ja","Stopp, nichts buchen."])["text"],"Stopp")
+        self.assertTrue(self.run_clip(["Ja","Ja"],uncertain=True)["conflict"])
+        self.assertNotIn("buchen",str(self.asr.status()))
+
+    def test_verified_channel_checks_even_clear_questions(self):
+        question="Was ist der Unterschied zwischen Rot und Blau?"
+        with patch.object(self.asr,"read",return_value=question),patch("app.asr.decode",
+                return_value=dict(text="Ja",uncertain=False)) as backup:
+            result=self.asr.transcribe(None,self.raw,self.signal,verify=True)
+        backup.assert_called_once()
+        self.assertTrue(result["conflict"])
+        self.assertEqual(result["text"],"")
+
+    def test_no_model_on_silence_or_missing_memory(self):
+        self.signal[:]=0
+        self.raw=bytes(len(self.raw))
+        self.assertEqual(self.run_clip([],"")["text"],"")
+        with patch.object(cohere.resources,"sensors",return_value=(dict(GOOD,free=12500),None)):
+            self.assertTrue(cohere.permitted("nano",False))
+            self.assertFalse(cohere.permitted("2b",False))
+        with patch.object(cohere.resources,"sensors",return_value=(dict(GOOD,battery=True),None)):
+            self.assertFalse(cohere.permitted("nano",True))
+
+    def test_integrity_includes_non_weights_and_links(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            p=root/"config.json"
+            p.write_bytes(b"test")
+            manifest={p.name:hashlib.sha256(b"test").hexdigest()}
+            cohere.verify(root,manifest)
+            (root/"extra").symlink_to(p)
+            with self.assertRaises(ValueError):
+                cohere.verify(root,manifest)
+            (root/"extra").unlink()
+            p.write_bytes(b"changed")
+            with self.assertRaises(ValueError):
+                cohere.verify(root,manifest)
+
+    def test_fixed_suite(self):
+        self.assertEqual((len(model_trials.CASES),len(mm.TRIALS)),(38,114))
+        self.assertEqual(sum(c.critical for c in mm.TRIALS),33)
+        self.assertIn('{"ziel":"KATEGORIE"}',model_trials.SELECT)

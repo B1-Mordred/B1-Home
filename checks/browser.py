@@ -174,6 +174,18 @@ async def main():
                             for tab in ("personal","flows","apps","activity","tasks","tools","scripts","rules","investigate","control","power","sources"):
                                 await page.click('[data-panel="'+tab+'"]')
                                 await page.wait_for_selector('#'+tab)
+                            await page.click('[data-panel="power"]')
+                            await page.wait_for_selector('#aiRoutes:has-text("Zielauswahl")')
+                            await page.click("#aiPanel summary")
+                            assert await page.input_value("#aiLevel")=="3"
+                            assert await page.is_disabled("#aiRetest")
+                            await page.select_option("#aiLevel","2")
+                            await page.fill("#aiCode",secret("login"))
+                            await page.click("#aiSave")
+                            await page.wait_for_selector('#preview:has-text("Modellwahl bis Stufe 2")')
+                            await page.click('#confirm button[value="yes"]')
+                            await page.wait_for_function("document.querySelector('#aiLevel').value==='2' && !document.querySelector('#aiCode').value")
+                            await page.click('[data-panel="sources"]')
                             from checks.form_target_browser import check_form_target
                             await check_form_target(page)
                             await page.click('[data-panel="control"]')

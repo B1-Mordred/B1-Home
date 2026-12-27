@@ -99,7 +99,7 @@ if ! test -s .local/vault/master; then
 fi
 touch .local/vault/initialized
 test -f .env || cp .env.example .env
-for folder in model-pool model-meta model-results model-links; do
+for folder in model-pool model-meta model-results model-links asr-socket; do
   test ! -L ".local/$folder"
   mkdir -p ".local/$folder"
   chmod 700 ".local/$folder"
@@ -115,6 +115,8 @@ read_value() { sed -n "s/^$1=//p" .env | tail -n 1; }
 test -f .local/keys/github-token || : > .local/keys/github-token
 test -f .local/keys/search-token || : > .local/keys/search-token
 export B1_MODEL_CATALOG="" B1_LOCAL_PROFILES=""
+B1_ASR=${B1_ASR:-$(read_value B1_ASR)}
+export B1_ASR=${B1_ASR:-whisper}
 B1_MODEL_MANAGEMENT=${B1_MODEL_MANAGEMENT:-$(read_value B1_MODEL_MANAGEMENT)}
 B1_ANALYSIS_CONTEXT=${B1_ANALYSIS_CONTEXT:-$(read_value B1_ANALYSIS_CONTEXT)}
 export B1_MODEL_MANAGEMENT=${B1_MODEL_MANAGEMENT:-true} B1_ANALYSIS_CONTEXT=${B1_ANALYSIS_CONTEXT:-65536}
@@ -264,10 +266,24 @@ gpu_probe() {
   fi
   gpu=1
 }
+start_asr() {
+  case "$B1_ASR" in
+    whisper) ;;
+    auto|nano)
+      if test -z "$overlay" && test -d .local/assets/cohere/nano &&
+         test ! -L .local/assets/cohere && test ! -L .local/assets/cohere/nano &&
+         launch 240 cohere; then return; fi
+      echo "Cohere nicht bereit. Whisper bleibt lokal verfügbar." >&2 ;;
+    *) echo "B1_ASR muss whisper, nano oder auto sein." >&2; exit 1 ;;
+  esac
+  export B1_ASR=whisper
+  compose --profile cohere stop cohere
+}
 install_voice() {
   report voice
   if test "${B1_IMPORT_ONLY:-0}" != 1; then compose build voice || return 1; fi
   runjob -e "B1_IMPORT_ONLY=${B1_IMPORT_ONLY:-0}" fetch voice || return 1
+  start_asr
   launch 240 voice || return 1
   touch .local/voice.ready
 }
@@ -391,7 +407,7 @@ start_all() {
     launch 120 web
     launch 120 entry
     intro
-    if test -f .local/voice.ready; then launch 240 voice || failed=1; fi
+    if test -f .local/voice.ready; then start_asr; launch 240 voice || failed=1; fi
     start_memory
     if test -n "$overlay"; then launch 120 adapter || failed=1
     elif test -f .local/gpu.ready; then launch 1800 strata || failed=1; fi

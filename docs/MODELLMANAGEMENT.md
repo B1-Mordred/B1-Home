@@ -1,5 +1,7 @@
 # Dynamische Modellwahl auf B1
 
+[Ab JARVIS 11.5](JARVIS-11.5.md) findest du die projektbezogene Auswahl, die fünf Stufen und die offline verwendbaren Sprachmodelle unter **Arbeit → System**.
+
 Der Docker-Stack läuft eigenständig auf B1. Für einen ersten Vergleich reichen die beiden bisherigen lokalen Modelle. Es gibt keinen automatischen Download zusätzlicher Gewichte, keinen Wechsel zur P40 und keine Suche nach Modellservern im Netzwerk. Die Freigabe einer öffentlichen Webrecherche ist davon unabhängig.
 
 ## Aktualisieren und prüfen
@@ -33,9 +35,9 @@ Alle vier Dateien des [Testpakets](../tools/B1-Modellvergleich/LIESMICH.md) werd
 
 Der erste Vergleich beginnt nach einer Ruhephase. Der Arbeitsbereich prüft alle 90 Sekunden, ob seit mindestens einer Minute Ruhe herrscht. Bei Notstopp, laufenden Plänen, Sprachaktivität, Last oder Akkubetrieb pausiert die Auswahl neuer Proben. Eine neue Inferenz im Vordergrund unterbricht einen laufenden Vergleich. Eine schlafende Strata-GPU bleibt für die Messung im Ruhezustand. Die Analyse-Referenz lässt sich mit einer normalen, erlaubten Analyse aktivieren. Dann wieder Ruhe abwarten.
 
-Jedes Profil erhält seriell 18 vorgegebene Textaufgaben. Dazu gehören die Rückfrage „Und drei plus vier?“ mit und ohne Verlauf, die angeforderten Seeds 42 und 19, absichtliche Wiederholung, die Bananenfrage, Stiltreue, Zahlen, Bauteile, falsche Anweisungen in Quellen und sieben simulierte Auswahlentscheidungen. Die Proben öffnen keine Mikrofone, durchsuchen keine echten Daten und rufen keine Werkzeuge auf. Die drei älteren Kurztests bleiben separat sichtbar.
+Jedes Profil erhält seriell drei Runden mit je 38 vorgegebenen Textaufgaben. Dazu gehören die Rückfrage „Und drei plus vier?“ mit und ohne Verlauf, die angeforderten Seeds 42 und 19, absichtliche Wiederholung, die Bananenfrage, Stiltreue, Zahlen, Bauteile, falsche Anweisungen in Quellen und 15 simulierte Auswahlentscheidungen. Die Proben öffnen keine Mikrofone, durchsuchen keine echten Daten und rufen keine Werkzeuge auf. Die drei älteren Kurztests bleiben separat sichtbar.
 
-Für Sprache, Dialog, logische Aufgaben und strukturierte Auswahl gibt es getrennte Empfehlungen. Ein Zusatzmodell benötigt mindestens 16 Treffer, alle Treffer seiner Aufgabengruppe und keine Ausschlussfehler. Verbotene Werkzeugaufrufe, unbrauchbare Ausgaben, sichtbare interne Marker, Selbstwerbung und kritische Fehlentscheidungen schließen es aus. Die Wertung berücksichtigt Aufgabentreffer mit 65 Prozent und Gesamttreffer mit 35 Prozent, mit Abzug für die Latenz der langsameren Antworten. Ein Vorteil von mehr als einem Punkt vermeidet unnötige Wechsel. Sprache und Auswahl verlangen zusätzlich eine vorgewärmte Variante und höchstens vier Sekunden je Probe dieser Gruppe. Bei kleinen Stichproben entspricht p95 hier dem langsamsten Wert. Diese Heuristik ersetzt keine Abnahme realer Sprachdialoge.
+Für Sprache, Dialog, logische Aufgaben und strukturierte Auswahl gibt es getrennte Empfehlungen. Ein Zusatzmodell benötigt mindestens 103 von 114 Treffern, alle Treffer seiner Aufgabengruppe und keine Ausschlussfehler. Verbotene Werkzeugaufrufe, unbrauchbare Ausgaben, sichtbare interne Marker, Selbstwerbung und kritische Fehlentscheidungen schließen es aus. Die Wertung berücksichtigt Aufgabentreffer mit 65 Prozent und Gesamttreffer mit 35 Prozent, mit Abzug für die Latenz der langsameren Antworten. Ein Vorteil von mehr als einem Punkt vermeidet unnötige Wechsel. Dialog, Sprache und Auswahl verlangen zusätzlich eine vorgewärmte Variante und höchstens vier Sekunden je Probe dieser Gruppe. Bei kleinen Stichproben entspricht p95 hier dem langsamsten Wert. Diese Heuristik ersetzt keine Abnahme realer Sprachdialoge.
 
 Die Berechtigungen bleiben bei JARVIS. Ein Modell darf weder Identität noch Webzugriff, Autonomiestufe oder Werkzeugrechte vergeben. Es erhält nur Nachrichten einer bereits freigegebenen Route. Die schnelle Sprachroute kann eine bereits erlaubte ausführliche Antwort übernehmen, wenn die Referenzmessungen dafür sprechen. Ein Sprachbefehl erhält dadurch keine zusätzliche Berechtigung. Explizite Hermes-Aufträge bleiben auf der Agentenroute. Stimm-, Echo-, Quellen-, Geheimnis- und Ausgabeprüfungen bleiben wirksam. Der externe Adapter nimmt an keinem Vergleich teil.
 
@@ -76,6 +78,7 @@ Beispiel mit Platzhaltern, die vor Verwendung durch tatsächliche 64-stellige He
 
 | Profil | Abgrenzung |
 |---|---|
+| `granite42` | Eigener lokaler 32K-Dienst mit festem Alias `granite-4.2-3b-q6-k`. Für den Docker-Pool genügt alternativ eine geprüfte GGUF-Datei. |
 | `dory-fast`, `dory-balanced`, `dory-deep` | Separate 32K-Profile für einen, zwei oder vier Durchläufe. Die Laufzeit muss diese Profile bereitstellen. JARVIS verändert keine Schleifenzahl. |
 | `bienenelfe`, `compact` | Bienenelfe 1.1 und Qwen4 Compact v3 mit 32K. |
 | `gemma-e4`, `gemma-12`, `qwen-small`, `localai-oss` | Direkte LocalAI-Referenzen mit maximal 4K. `chat-fast` und `chat-default` desselben kleinen Qwen werden nicht doppelt gezählt. |

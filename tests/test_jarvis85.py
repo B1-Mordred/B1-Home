@@ -249,6 +249,7 @@ class Verified(v8.base.Rig, unittest.IsolatedAsyncioTestCase):
             self.assertNotIn("275 EUR",str(self.up.requests))
 
     async def test_semantic_selection_only_from_allowed_reads(self):
+        self.qualified_selection()
         await self.enable(["semantic","tasks","calendar","context","research"])
         with patch("app.webreports.report",AsyncMock()) as fetch:
             self.up.message = {"content":'Entwurf.</think>{"intent":"calendar"}'}
@@ -267,6 +268,7 @@ class Verified(v8.base.Rig, unittest.IsolatedAsyncioTestCase):
             fetch.assert_not_called()
 
     async def test_semantic_report_selection_has_no_tool_or_text_transport(self):
+        self.qualified_selection()
         await self.enable(["semantic","context","research"])
         with patch("app.webreports.report", AsyncMock(return_value=offers())) as fetch:
             await self.talk("Suche nach Teleskop")

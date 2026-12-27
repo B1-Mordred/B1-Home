@@ -1,5 +1,7 @@
 # B1-Home · JARVIS
 
+**[JARVIS 11.5 · Modellqualität und KI-Kontrollzentrum](docs/JARVIS-11.5.md)** bevorzugt Qwen4 für den lokalen Automatikdialog. Unter **Arbeit → System** kannst du Modelle vergleichen, die Autonomiestufe begrenzen und geprüfte Kandidaten wählen. LFM3 bleibt CPU-Reserve. Cohere Nano und 2B lassen sich optional offline ergänzen. Die [Daueraufträge aus 11.0](docs/JARVIS-11.0.md) behalten ihre eigenen Freigaben.
+
 Der Browsertab heißt **JARVIS · B1 Home**. Im [Handbuch zu JARVIS 10.0](docs/JARVIS-10.0.md)
 findest du die Anleitung für das Update, die Projektassistenz und private Antworten.
 Für ältere Installationen gibt es die [Anleitung zu JARVIS 9.5](docs/JARVIS-9.5.md)
@@ -15,7 +17,7 @@ zeigt, wie du bei einer offenen Frage eine gezielte Nachsuche anforderst.
 
 **[JARVIS 8.0 · Gespräch und Recherche](docs/JARVIS-8.0.md)** ergänzt Rückfragen zu Suchergebnissen, lokale Quellenauswahl, längere Gespräche und die erneute Stimmprüfung beim Raumwechsel. Unter **Stimmen → Bearbeiten → Erweiterter Dialog und Recherche** werden die zusätzlichen Rechte pro Person vergeben. Die automatische Websuche ist separat gesperrt, bis sie ausdrücklich auf Stufe 4 freigegeben wird. Mit `./b1 offline` bleibt die Recherche abgeschaltet.
 
-**[Lokale Modellwahl](docs/MODELLMANAGEMENT.md)** vergleicht Textmodelle in Ruhephasen anhand von 18 synthetischen Fällen. Unter **Arbeit → System** stehen Laufzeiten, Treffer und die bevorzugten Modelle je Aufgabe. Die Analyse unterstützt 32K und 64K. Weitere Gewichte und direkte Dienste von B1 brauchen eine lokale Freigabe.
+**[Lokale Modellwahl](docs/MODELLMANAGEMENT.md)** vergleicht Textmodelle in Ruhephasen anhand von 38 synthetischen Fällen in je drei Runden. Unter **Arbeit → System** stehen Laufzeiten, Treffer und die bevorzugten Modelle je Aufgabe. Die Analyse unterstützt 32K und 64K. Weitere Gewichte und direkte Dienste von B1 brauchen eine lokale Freigabe.
 
 Ein deutschsprachiger Assistent für ein einzelnes Linux-Notebook mit RTX 3060 Laptop und 32 GB RAM. Alle KI- und Sprachdienste laufen per Docker auf dem Notebook. Ein separater Recherchedienst darf bei einem Suchauftrag öffentliche Webseiten lesen. Der Betrieb benötigt weder den P40-Server noch einen anderen KI-Dienst.
 

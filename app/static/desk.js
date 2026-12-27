@@ -233,7 +233,8 @@
     });
   }
   async function change(op,data={}){
-    const code=op==="policy"?val("ownerCode"):undefined;
+    const code=op==="policy"?val("ownerCode"):["modelPolicy","modelRetest"].includes(op)?val("aiCode"):undefined;
+    $("aiCode").value="";
     $("ownerCode").value="";
     const preview=await sendAction(op,data);
     if(!await confirmAction(preview.preview)||!panel.open){
@@ -346,8 +347,41 @@
       "Akku · "+(l.battery==null?"keine Daten":l.battery?"Entladung":"Netzbetrieb"),
       "Verlaufsbudget · "+l.fast+" / "+l.analysis+" Byte","Konfiguration · "+s.config].join("\n");
     const manager=s.modelManagement;
+    empty("aiRoutes");
+    $("aiPanel").hidden=!manager?.policy;
     if(manager?.enabled){
-      const tasks={voice:"Sprache",dialog:"Dialog",logic:"Planung",selection:"Auswahl"};
+      const tasks={voice:"Sprache",dialog:"Dialog",logic:"Logik",selection:"Zielauswahl"};
+      const name=id=>({fast:"LFM3 · CPU",analysis:"Qwen4 · Strata",auto:"Automatisch"})[id]||id;
+      if(manager.policy){
+        const p=manager.policy;
+        for(const [k,v] of Object.entries(manager.routes)){
+          const blocked=k==="selection"&&v.name==="fast";
+          const reason=blocked?"Regelbasierte Auswahl":v.reason+(k==="voice"?" · abhängig vom Sprecherrecht":"");
+          const suggestion=blocked&&v.suggestion==="fast"?"Nur Regeln":name(v.suggestion);
+          block($("aiRoutes"),tasks[k]+" · "+(blocked?"Nur Regeln":name(v.name)),
+            reason+(v.suggestion?" · Empfehlung "+suggestion:""));
+        }
+        $("aiLimit").textContent="Wirksam bis Stufe "+p.effective+" · "+manager.reviews+" lokale Zweitprüfungen seit Routerstart";
+        options("aiLevel",["0 · Feste Route","1 · Empfehlungen ansehen","2 · Qwen4 oder manuelle Wahl",
+          "3 · Nach Qualität und Last wählen","4 · Unsichere Antworten erneut prüfen"]
+          .map((label,i)=>[i,label]).slice(0,s.policy.maximum+1));
+        $("aiLevel").value=String(Math.min(s.policy.maximum,p.level));
+        for(const [id,task] of [["aiVoice","voice"],["aiDialog","dialog"]]){
+          const ids=["auto","analysis","fast",...manager.models.filter(m=>m.eligible.includes(task)).map(m=>m.name)];
+          options(id,ids.map(v=>[v,name(v)]));
+          const current=p[task];
+          if(!ids.includes(current)||(!["auto","analysis","fast"].includes(current)&&p.config!==manager.config)){
+            $("aiLimit").textContent+=" · "+name(current)+" derzeit ungeprüft oder nicht verfügbar";
+            $(id).value="auto";
+          }else $(id).value=current;
+        }
+        $("aiRetest").disabled=!manager.automatic||!s.automation||manager.busy||Math.min(s.policy.level,s.policy.tools.plan)<3;
+        $("aiSave").disabled=Math.min(s.policy.level,s.policy.tools.plan)<2;
+        const asr=manager.speech,counts=asr?.counts;
+        $("aiSpeech").textContent=counts?["Spracherkennung · "+(asr.available.includes("nano")?"Cohere Nano":"Whisper"),
+          asr.available.includes("2b")?"Cohere 2B bereit":"","Nano "+counts.nano,"Zweitprüfung "+counts.second,
+          "Whisper "+counts.whisper,"Rückfragen "+counts.conflict].filter(Boolean).join(" · "):"Sprachdienst ohne Messwerte";
+      }
       const engines={fast:"Kurzchat",analysis:"Analyse",both:"Beide"};
       block($("benches"),"Lokale Modellwahl · "+manager.context+" Token",
         [manager.automatic && s.automation ? "Automatischer Vergleich im Leerlauf" : "Automatik pausiert",
@@ -355,15 +389,23 @@
           manager.invalid?"Zusatzmodelle gesperrt. Prüfsumme prüfen.":"",
           manager.stored?"":"Messungen nur im Arbeitsspeicher"].filter(Boolean).join(" · "));
       for(const [engine,list] of Object.entries(manager.choices)){
-        block($("benches"),engines[engine],Object.entries(list).map(([k,v])=>tasks[k]+" · "+v).join(" / "));
+        block($("benches"),"Vergleichsbasis · "+engines[engine],Object.entries(list).map(([k,v])=>tasks[k]+" · "+v).join(" / "));
       }
       for(const m of manager.models){
-        block($("benches"),m.name+" · "+m.origin+" · "+m.context+" Token · "+engines[m.scope]+" · "+m.done+"/"+m.total+" geprüft",
+        const card=block($("benches"),name(m.name)+" · "+m.origin+" · "+m.context+" Token · "+engines[m.scope]+" · "+m.done+"/"+m.total+" geprüft",
           [m.passed+" Treffer",m.hard?m.hard+" Ausschlussfehler":"",
            m.median==null?"":"Median "+m.median+" ms · p95 "+m.p95+" ms",
            m.paused?"Fehlerpause":m.fits?"":"Ressourcen fehlen",m.at?time(m.at):""].filter(Boolean).join(" · "));
+        if(m.groups){
+          for(const [key,group] of Object.entries(m.groups)){
+            if(group.done)card.append(element("small",tasks[key]+" · "+group.passed+"/"+group.done+
+              " Treffer · p95 "+group.p95+" ms"+(group.score==null?"":" · "+group.score+" Punkte")));
+          }
+          if(m.runtime.count)card.append(element("small","Laufender Betrieb · letzte "+m.runtime.count+
+            " Aufrufe · "+m.runtime.failed+" Fehler · p95 "+m.runtime.p95+" ms"));
+        }
       }
-    }
+    }else block($("aiRoutes"),"Modellwahl inaktiv","Dienst und lokale Konfiguration prüfen.");
     for(const b of s.benchmarks){
       const samples=JSON.parse(b.observed);
       block($("benches"),b.engine+" · "+b.correct+"/"+b.total+" · "+b.ms+" ms",
@@ -374,6 +416,10 @@
   bind("clearPast",()=>change("clearPast"));
   bind("shareFact",()=>change("share",{id:Number(val("factId")),target:val("shareWith")}));
   bind("refreshLoad",reload);
+  const modelVersion=()=>({version:state.modelManagement.policy.version,config:state.modelManagement.config});
+  bind("aiSave",()=>change("modelPolicy",{...modelVersion(),level:Number(val("aiLevel")),
+    dialog:val("aiDialog"),voice:val("aiVoice")}));
+  bind("aiRetest",()=>change("modelRetest",modelVersion()));
   bind("applyCaps",()=>change("policy",{level:Number(val("projectLevel")),
     tools:Object.fromEntries([...$("caps").querySelectorAll("select")].map(el=>[el.dataset.tool,Number(el.value)]))}));
   $("panic").onclick=()=>{

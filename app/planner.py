@@ -4,7 +4,7 @@ import json
 import re
 import time
 import aiohttp
-from . import authority, knowledge, memory, programs, verification, workspace
+from . import authority, model_trials, model_control, model_status, knowledge, memory, programs, verification, workspace
 from .dialogue import Visible, route
 
 
@@ -108,15 +108,26 @@ class Planner:
         if governor:
             await governor.yield_voice()
         light=engine=="fast"
+        system+=" "+model_trials.PROMPTS["selection" if schema else "logic"]
+        if light and schema and governor:
+            # The planner accepts text only. Keep the existing fixed response grammar boundary.
+            report=await model_status.query(self.front)
+            if report.get("enabled"):
+                if not model_control.primary(report,"selection"):
+                    raise ValueError()
+                system+=" Schema "+ENCODE(schema)
+                light=False
         req={"model":self.front.fast if light else self.front.agent,
              "messages":[{"role":"system","content":system},{"role":"user","content":user}],
              "temperature":0.0,"max_tokens":480 if light else 1100,"stream":False,
              "chat_template_kwargs":{"enable_thinking":False}}
-        if schema:
+        if schema and (light or engine=="analysis"):
             req["response_format"]={"type":"json_object","schema":schema}
         from .web import ROUTER
         async with self.front.http.post(ROUTER+"/chat/completions",json=req,allow_redirects=False,
-               headers={**(self.front.router_headers if light else self.headers), "X-B1-Task":"logic"},
+               headers={**(self.front.router_headers if light else self.headers),
+                        "X-B1-Task":"selection" if schema and engine=="fast" else "logic",
+                        **({"X-B1-Choice":"analysis"} if schema and not light else {})},
                timeout=45 if light else 240) as r:
             if r.status!=200:
                 raise ValueError()
@@ -128,7 +139,7 @@ class Planner:
             result=Visible.complete(m.get("content"))
             if not result:
                 raise ValueError("Keine sichtbare Modellantwort.")
-            return json.loads(result) if schema else result[:6500]
+            return model_control.single_json(result) if schema else result[:6500]
 
     async def decompose(self,goal):
         if re.search(r"(?i);|\n| (?:dann|danach|anschließend) ",goal):

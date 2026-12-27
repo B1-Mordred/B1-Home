@@ -7,7 +7,7 @@ from dataclasses import dataclass
 
 import aiohttp
 
-from .. import connections, dialogue, pixels
+from .. import connections, dialogue, pixels, model_control, model_trials
 from ..cameras import speech
 from ..initiative import WHY
 from ..inventory import commands as stock
@@ -191,13 +191,28 @@ async def conversation(front, text, history=(), style="", *, ctx=None, question=
     if getattr(front, "remote", False):
         raise ValueError()
     deep = await detailed(front, ctx, text)
+    selected=None
+    if (ctx and not ctx.short and not ctx.overlap and hasattr(front.desk,"db")
+            and front.desk.policy.limit(ctx.project,"speakers",ctx.cap)>=2):
+        permit=("deep" in ctx.rights and front.desk.policy.limit(ctx.project,"speakers",ctx.cap)>=3
+                and front.desk.policy.limit(ctx.project,"plan",ctx.cap)>=3
+                and not ctx.hub.quality.slow(ctx.project,"deep")
+                and front.governor.view()["gpu"].get("mode") not in {"idle","loading","waiting","draining","stopped"})
+        task="logic" if deep or model_control.NUMERIC.search(text) else "voice"
+        selected=await model_control.select(front.desk,ctx.project,task,cap=ctx.cap,allow_quality=permit)
+        # A previously authorized explicit detailed answer keeps its original route
+        # when only the optional GPU meter is missing.
+        if deep and permit and selected.level>=2 and selected.name=="fast" and not front.governor.view()["gpu"].get("mode"):
+            selected=model_control.Route("analysis","logic","Ausführliche Antwort",selected.level)
+        if selected.level>=2:
+            deep=selected.name=="analysis"
     if ctx:
         ctx.check()
     prompt = "Du bist JARVIS. Antworte auf Deutsch in ein bis drei kurzen Sätzen."
     if hasattr(front, "character"):
         prompt = front.character.introduction()
     prompt += " " + dialogue.DIRECT_REPLY
-    prompt += " Unsicherheiten kenntlich machen. Keine erfundenen Quellen oder Aktionen."
+    prompt += " " + model_trials.task_prompt(selected.task if selected else "voice")
     if style:
         prompt += " " + style
     if hasattr(front, "character") and not front.remote:
@@ -223,6 +238,7 @@ async def conversation(front, text, history=(), style="", *, ctx=None, question=
     if ctx:
         ctx.route = "fast"
     data = None
+    engine_headers=selected.headers if selected else {"X-B1-Task":"voice"}
     if deep:
         front.desk.policy.require(ctx.project, "plan", 3, ctx.cap)
         # Use the existing restricted planner client. Never create an agent session.
@@ -231,7 +247,7 @@ async def conversation(front, text, history=(), style="", *, ctx=None, question=
             messages=[payload["messages"][0], {"role":"user","content":question}])
         started = time.monotonic()
         try:
-            async with front.http.post(ROUTER+"/chat/completions", headers={**front.desk.plan.headers,"X-B1-Task":"voice"},
+            async with front.http.post(ROUTER+"/chat/completions", headers={**front.desk.plan.headers,**engine_headers},
                                        json=large, timeout=18, allow_redirects=False) as res:
                 if res.status == 200:
                     data = json.loads(await res.read())
@@ -248,7 +264,7 @@ async def conversation(front, text, history=(), style="", *, ctx=None, question=
             ctx.route = "fallback"
     if data is None:
         started = time.monotonic()
-        async with front.http.post(ROUTER + "/chat/completions", headers={**front.router_headers,"X-B1-Task":"voice"},
+        async with front.http.post(ROUTER + "/chat/completions", headers={**front.router_headers,**engine_headers},
                                    json=payload, timeout=45, allow_redirects=False) as res:
             if res.status in {429, 503, 504}:
                 raise TimeoutError()
@@ -275,6 +291,15 @@ async def conversation(front, text, history=(), style="", *, ctx=None, question=
     if choice.get("finish_reason") == "length":
         raise Incomplete()
     clean = dialogue.direct_answer(question if question is not None else text, clean)
+    if (selected and selected.level==4 and permit and not history and not recovery.unanswered(clean)
+            and front.desk.policy.limit(ctx.project,"speakers",ctx.cap)==4):
+        def guard():
+            ctx.check()
+            front.desk.policy.require(ctx.project,"speakers",4,ctx.cap)
+            if model_control.settings(front.desk,ctx.project,ctx.cap)["effective"]<4:
+                raise ValueError()
+        clean=await model_control.check(front.desk,ctx.project,selected,text,clean,guard)
+        guard()
     out = clean[:380].rstrip()
     if ctx and len(clean) > 380:
         ends = list(re.finditer(r"[.!?](?=\s)", clean[:381]))

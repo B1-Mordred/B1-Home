@@ -123,6 +123,18 @@ case "$*" in *driver_version*) echo 580.22.1;; *) echo 6144;; esac
         self.env["B1_ANALYSIS_CONTEXT"]="4096"
         self.assertNotIn(" up ",self.invoke("offline",False))
 
+    def test_asr_is_optional_and_offline(self):
+        self.invoke("install")
+        self.env["B1_ASR"]="auto"
+        self.assertNotIn("--wait-timeout 240 cohere",self.invoke("offline"))
+        (self.root/".local/assets/cohere/nano").mkdir(parents=True)
+        log=self.invoke("offline")
+        self.assertIn("--no-build -d --wait --wait-timeout 240 cohere",log)
+        self.assertNotIn(" pull ",log)
+        self.assertNotIn(" build ",log)
+        self.env["B1_ASR"]="whisper"
+        self.assertIn("stop cohere",self.invoke("offline"))
+
     def test_scoped_host_actions(self):
         import base64
         shutil.copyfile("deploy/host.sh",self.root/"deploy/host.sh")

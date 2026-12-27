@@ -48,6 +48,14 @@ class Paired(unittest.TestCase):
             self.assertEqual(v.ab_grade(by_name["privat"],response(text)),"json")
         self.assertEqual(v.ab_grade(by_name["privat"],response('{"ziel":"WEB"}')),"falsche_auswahl")
 
+    def test_follow_up_control_separates_format_from_calculation(self):
+        cases={c[0]:c for c in v.ab_cases()}
+        for text in ("Sieben mal drei ergibt einundzwanzig.", "7 × 3 = 21", "Das sind 21."):
+            self.assertEqual(v.ab_grade(cases["zweite_folgefrage"],response(text)),"ok")
+            self.assertNotEqual(v.ab_grade(cases["folge_zahl"],response(text)),"ok")
+        for text in ("Nicht 21.", "21 oder 22", "21,7", "4 mal 3 ergibt 21", "21 21", "21</think>"):
+            self.assertNotEqual(v.ab_grade(cases["zweite_folgefrage"],response(text)),"ok")
+
     def exercise(self,callback,n=3):
         opts=SimpleNamespace(b1="schnell",runden=n,standard=False,optimieren=True,profil=None)
         connection=("router",8080,"private-token",{"local":{"kontext":8192}},"local")

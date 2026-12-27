@@ -144,7 +144,7 @@ class Profiles(unittest.TestCase):
         self.assertTrue(source.exists())
 
     def test_suite_guards(self):
-        self.assertEqual(len(trials.CASES),18)
+        self.assertEqual(len(trials.CASES),38)
         for item in trials.CASES:
             self.assertNotIn("tools",item.request("example"))
             self.assertFalse(item.request("example")["stream"])
@@ -210,7 +210,7 @@ class Routing(unittest.IsolatedAsyncioTestCase):
     def results(self):
         for name in self.mgr.rows:
             self.mgr.created[name]=int(time.time())
-            self.mgr.rows[name]=[[True,False,40 if name=="test" else 2000] for _ in trials.CASES]
+            self.mgr.rows[name]=[[True,False,40 if name=="test" else 2000] for _ in mm.TRIALS]
         self.mgr.ready="test"
 
     async def post(self,body=None,headers=None):
@@ -218,17 +218,18 @@ class Routing(unittest.IsolatedAsyncioTestCase):
                                     json=self.payload if body is None else body)
 
     async def test_complete_comparison_and_minimal_storage(self):
-        for _ in range(54):
+        count=len(mm.TRIALS)
+        for _ in range(3*count):
             res=await self.site.post("/internal/models",headers=self.headers)
             self.assertEqual(await res.json(),{"more":True})
         self.assertFalse(await self.mgr.tick())
-        self.assertEqual(len(self.calls),54)
-        self.assertEqual([x[0] for x in self.calls],["fast"]*18+["analysis"]*18+["extra"]*18)
+        self.assertEqual(len(self.calls),3*count)
+        self.assertEqual([x[0] for x in self.calls],["fast"]*count+["analysis"]*count+["extra"]*count)
         self.assertTrue(all(not body.get("tools") for _,body in self.calls))
         self.assertEqual([body["seed"] for _,body in self.calls[:4]],[42,42,19,19])
         self.assertEqual([len(body["messages"]) for _,body in self.calls[:4]],[2,4,2,4])
         report=await (await self.site.get("/internal/models",headers=self.headers)).json()
-        self.assertEqual([row["passed"] for row in report["models"]],[18]*3)
+        self.assertEqual([row["passed"] for row in report["models"]],[count]*3)
         raw=(self.base/"ratings.json").read_text()
         for forbidden in ("Antwort","Bananen","messages","ziel","secret","http","Werkzeug"):
             self.assertNotIn(forbidden,raw)
@@ -342,7 +343,7 @@ class Routing(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.mgr.winner("fast","voice",GOOD),"fast")
         self.assertTrue(await self.mgr.tick())
         self.assertEqual(self.mgr.ready,"test")
-        self.assertEqual(len(self.mgr.rows["test"]),18)
+        self.assertEqual(len(self.mgr.rows["test"]),len(mm.TRIALS))
 
     async def test_candidate_stream_failure_never_replays(self):
         self.results()

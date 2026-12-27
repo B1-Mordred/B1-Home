@@ -281,7 +281,14 @@ class FinalAnswer(base.Rig, unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await plan.model("analysis", "system", "question"), "Hier ist das Ergebnis.")
         obj = {"steps": [{"question": "Vergleiche 2 < 3", "needs": [], "model": "fast"}]}
         self.up.message = {"content": "Entwurf.</think>" + json.dumps(obj)}
+        before = len(self.up.requests)
+        with self.assertRaises(ValueError):
+            await plan.model("fast", "system", "question", planner.PLAN)
+        self.assertEqual(await plan.decompose(QUESTION), planner.split(QUESTION))
+        self.assertEqual(len(self.up.requests), before)
+        self.qualified_selection()
         self.assertEqual(await plan.model("fast", "system", "question", planner.PLAN), obj)
+        self.assertEqual(self.up.requests[-1][0], "strata")
         for message in ({"content": "Entwurf.</think>"}, {"content": "<think>intern"},
                         {"content": SEVEN, "tool_calls": [{"type":"function"}]}):
             self.up.message = message

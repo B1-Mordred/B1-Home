@@ -1,6 +1,6 @@
 """B1's chat subset. The router never calls the agent, only inference engines."""
 import asyncio
-from . import flow_schema, resources, model_context, model_manager
+from . import flow_schema, intent_schema, resources, model_context, model_manager
 import json
 import os
 import re
@@ -60,10 +60,17 @@ class ToolGate:
         self.pending = {}
         self.buffer = []
         self.size = 0
+        self.output = False
+        self.incomplete = False
 
     def inspect(self, packet):
         for choice in packet.get("choices", []):
             value = choice.get("delta") or choice.get("message") or {}
+            content = value.get("content")
+            if isinstance(content,str) and content.strip():
+                self.output = True
+            if choice.get("finish_reason") not in (None,"stop","tool_calls") or value.get("refusal"):
+                self.incomplete = True
             if value.get("function_call"):
                 raise ValueError()
             for index, call in enumerate(value.get("tool_calls") or []):
@@ -86,6 +93,9 @@ class ToolGate:
             raise ValueError()
         self.buffer.append(packet)
         return True
+
+    def completed(self):
+        return bool(self.output or self.pending) and not self.incomplete
 
     def validated(self):
         for name, args in self.pending.values():
@@ -201,6 +211,17 @@ class Router:
             return web.json_response({"more":await self.manager.tick()})
         return web.json_response(self.manager.report())
 
+    async def retest(self,request):
+        if not authorized(request,self.clients["web"]):
+            return fail(403,"Modellvergleich gesperrt.")
+        if request.query_string or request.can_read_body:
+            return fail(422,"Keine Eingaben für Modellprüfungen.")
+        try:
+            self.manager.restart()
+        except ValueError:
+            return fail(409,"Automatik pausiert oder Modell belegt.")
+        return web.json_response({"queued":True})
+
     async def alternative(self,request,payload,role,light):
         mgr=self.manager
         if (not mgr.enabled or not mgr.candidates or role not in ("web","planner")
@@ -215,7 +236,15 @@ class Router:
         if "response_format" in payload:
             task="selection"
         engine="fast" if light else "analysis"
-        chosen=mgr.winner(engine,task,mgr.sample())
+        load=mgr.sample()
+        preferred=request.headers.get("X-B1-Choice")
+        if preferred is not None:
+            # A preference cannot bypass approval, scope, measurements or resources.
+            if not mgr.eligible(preferred,engine,task,load):
+                return None
+            chosen=preferred
+        else:
+            chosen=mgr.winner(engine,task,load)
         if chosen==engine or mgr.pool_busy:
             return None
         mgr.pool_busy=True
@@ -249,8 +278,10 @@ class Router:
                                                for m in payload["messages"])):
                 return fail(403, "Planung ohne Werkzeuge.")
             if "response_format" in payload:
-                # Only a local, non-streaming workflow draft may request this exact grammar.
+                # Only the fixed workflow or a bounded subset of local intent labels.
                 fixed = {"type": "json_object", "schema": flow_schema.SCHEMA}
+                if request.headers.get("X-B1-Task")=="selection" and intent_schema.valid(payload["response_format"]):
+                    fixed=payload["response_format"]
                 if payload["response_format"] != fixed or payload.get("stream") is not False:
                     return fail(403, "Unzulässiges Ausgabeformat für die Planung.")
                 payload["response_format"] = fixed
@@ -272,6 +303,10 @@ class Router:
                 payload.pop("tool_choice", None)
         if isinstance(payload.get("tool_choice"), dict) and not tool_ok(payload["tool_choice"]):
             return fail(403, "Werkzeug nicht freigegeben.")
+        if (self.manager.enabled and request.headers.get("X-B1-Task")=="selection" and
+                (light or not self.manager.qualified("analysis","selection") or
+                 not self.manager.permits("analysis",self.manager.sample()))):
+            return fail(503,"Keine geprüfte lokale Zielauswahl.")
         if not light and self.slot.locked():
             return fail(429, "Analyse läuft bereits.")
         if not light:
@@ -279,6 +314,8 @@ class Router:
         lease=None
         selected=None
         self.manager.enter()
+        started=time.monotonic()
+        observed=False
         try:
             pick=await self.alternative(request,payload,role,light)
             if pick:
@@ -311,9 +348,12 @@ class Router:
                 self.tool_returns += 1
             # Never replay a submitted prompt. Failures quarantine just that candidate.
             try:
+                if role=="planner" and request.headers.get("X-B1-Task")=="review":
+                    self.manager.reviewed+=1
                 reply=await self.forward(request,payload,alias,url,token,model,selected)
+                observed=reply.status==200 and reply.get(FINISHED,False)
                 if selected:
-                    if reply.status==200 and reply.get(FINISHED,False):
+                    if observed:
                         self.manager.ready=selected
                     else:
                         self.manager.pause(selected)
@@ -323,6 +363,10 @@ class Router:
                     self.manager.pause(selected)
                 raise
         finally:
+            if (self.manager.enabled and role!="hermes" and not asyncio.current_task().cancelling()
+                    and request.headers.get("X-B1-Task") in ("voice","dialog","logic","selection","review")):
+                self.manager.record(selected or ("fast" if light else "analysis"),time.monotonic()-started,
+                                    observed,request.headers["X-B1-Task"] in ("voice","dialog"))
             self.manager.leave()
             if selected:
                 self.manager.pool_busy=False
@@ -348,7 +392,7 @@ class Router:
                     return fail(502, "Werkzeugaufruf nicht zulässig.")
                 body["model"] = alias
                 out=web.json_response(body)
-                out[FINISHED]=True
+                out[FINISHED]=gate.completed()
                 return out
             if src.content_type != "text/event-stream":
                 return fail(502, "SSE fehlt.")
@@ -360,7 +404,7 @@ class Router:
                         for checked in gate.validated():
                             await send(out, checked)
                         await send(out, raw)
-                        out[FINISHED]=True
+                        out[FINISHED]=gate.completed()
                         return out
                     packet = json.loads(raw)
                     if "error" in packet:
@@ -381,6 +425,7 @@ class Router:
         app.router.add_post("/v1/chat/completions", self.chat)
         app.router.add_get("/health", self.health)
         if not self.remote and not self.adapter:
+            app.router.add_post("/internal/retest", self.retest)
             app.router.add_get("/internal/models", self.comparison)
             app.router.add_post("/internal/models", self.comparison)
         return app

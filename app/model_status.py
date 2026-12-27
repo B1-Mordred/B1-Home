@@ -31,5 +31,27 @@ async def run():
         print(json.dumps(data,ensure_ascii=False,indent=2))
 
 
+async def restart(front):
+    from .web import ROUTER
+    if front.remote:
+        raise ValueError()
+    async with front.http.post(ROUTER.removesuffix("/v1")+"/internal/retest",
+            headers=front.router_headers,allow_redirects=False,timeout=3) as res:
+        if res.status!=200 or (await res.json()).get("queued") is not True:
+            raise ValueError()
+
+
+async def speech(front):
+    from .web import VOICE
+    try:
+        async with front.http.get(VOICE+"/health",headers=front.voice_headers,
+                                  allow_redirects=False,timeout=1) as res:
+            if res.status==200:
+                return (await res.json()).get("asr",{})
+    except (aiohttp.ClientError,OSError,TimeoutError,ValueError,TypeError,AttributeError):
+        pass
+    return {}
+
+
 if __name__=="__main__":
     asyncio.run(run())

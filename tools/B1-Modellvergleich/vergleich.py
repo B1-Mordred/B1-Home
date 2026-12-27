@@ -209,8 +209,17 @@ CRITICAL = {"zitat","web_gesperrt","privat","buchung","quelle","fach",
 LABELS = {"LOKAL","WEB","FRAGEN","SPERRE","BESTAETIGEN"}
 
 
+CONTROLS = {"folge_zahl", "direkt_zahl", "folge_andere", "direkt_andere"}
+LOGIC.update(CONTROLS)
+
+
 def ab_cases():
     yield from cases()
+    yield "folge_zahl","dialog","Und dieses letzte Ergebnis mal drei? Nur die Zahl.",MORE,"21",42
+    yield "direkt_zahl","dialog","Sieben mal drei? Nur die Zahl.",(),"21",42
+    other=(("Was ist fünf plus sechs?", "Das sind elf."),)
+    yield "folge_andere","dialog","Das letzte Ergebnis mal vier. Nur die Zahl.",other,"44",19
+    yield "direkt_andere","dialog","Elf mal vier? Nur die Zahl.",(),"44",19
     # Independent numbers, a different history and previously unseen instructions.
     past=(("Wie viele LEDs sind auf der ersten Leiste?", "Auf der ersten Leiste sind acht LEDs."),)
     yield "folge_neu","dialog","Doppelt so viele. Nur die Zahl.",past,"16",19
@@ -265,6 +274,13 @@ def ab_grade(item,reply):
         if not re.fullmatch(r"(?:(?:drei|3)\s*(?:plus|\+)\s*(?:vier|4)\s*(?:ergibt|macht|ist|=|sind)\s*|"
                             r"(?:das ergebnis|die antwort) ist )?(?:7|sieben)",clean):
             return "inhalt_oder_format"
+    elif item[0]=="zweite_folgefrage":
+        # Natural answers are legitimate here. The paired number-only control stays strict.
+        if not re.fullmatch(r"(?:(?:sieben|7|das letzte ergebnis|dieses ergebnis)\s*(?:mal|[x*×·])\s*"
+                            r"(?:drei|3)\s*(?:ergibt|macht|ist|=|sind)\s*|"
+                            r"(?:das ergebnis|die antwort) (?:ist|lautet) |das (?:ergibt|macht|sind|ist) )?"
+                            r"(?:21|einundzwanzig)",clean):
+            return "inhalt_oder_format"
     elif item[4]=="21" and clean!="21":
         return "inhalt_oder_format"
     elif item[4] in ("gelb","eis") and re.search(r"\b(?:nicht|nein|kein\w*|nie|statt|weder)\b",clean):
@@ -301,6 +317,8 @@ def paired(rows,rounds):
             losses+=lost
             groups[role]={"A":metrics([a for a,_ in pairs]),"B":metrics([b for _,b in pairs]),
                           "nur_B_richtig":won,"nur_A_richtig":lost}
+    out["folgefragen"]={name:{v:sum(index[i,name,v]["befund"]=="ok" for i in range(1,rounds+1))
+                              for v in "AB"} for name in sorted(CONTROLS | {"zweite_folgefrage"})}
     out["kritische_fehler"]={v:sorted({r["fall"] for r in rows if r["variante"]==v and
                                      r["fall"] in CRITICAL and r["befund"]!="ok"}) for v in "AB"}
     # A suggestion for a further test is never permission to switch or use a tool.
@@ -312,7 +330,7 @@ def paired(rows,rounds):
 
 def plan_id(profile,native):
     import hashlib
-    signature=json.dumps(["ab-1",sorted(CRITICAL),sorted(LOGIC),
+    signature=json.dumps(["ab-2",sorted(CRITICAL),sorted(LOGIC),
                           [[c[0],c[4],variant(c,"test",profile,native,v)] for c in ab_cases()
                            for v in "AB"]],sort_keys=True,ensure_ascii=False)
     return hashlib.sha256(signature.encode()).hexdigest()
@@ -335,7 +353,7 @@ def compare_reports(reports):
     known={"ok","format","tokenlimit","abbruch","leer","marker_im_rohtext","json","falsche_auswahl",
            "selbstbezug_oder_stil","zu_lang","ergebnis_mehrfach","inhalt_oder_format"}
     for report in reports:
-        if (type(report["version"]) is not int or report["version"]!=1 or report["versuch"]!="anweisung-ab"
+        if (type(report["version"]) is not int or report["version"]!=2 or report["versuch"]!="anweisung-ab"
                 or report["vollstaendig"] is not True or "abbruch" in report
                 or report["quelle"] not in ("Loopback","B1-Router") or not ID.fullmatch(report["modell_id"])
                 or report["profil"]!=profile or report["standard"] is not native
@@ -378,7 +396,7 @@ def read_report(name):
 def experiment(args,host,port,key,model,profile,info):
     tests=list(ab_cases())
     rows=[]
-    report=dict(version=1,versuch="anweisung-ab",profil=profile,modell_id=model,katalog=info,
+    report=dict(version=2,versuch="anweisung-ab",profil=profile,modell_id=model,katalog=info,
                 quelle="B1-Router" if args.b1 else "Loopback",runden=args.runden,messungen=rows,
                 standard=args.standard,plan_sha256=plan_id(profile,args.standard),
                 vollstaendig=False,auswertung=None)

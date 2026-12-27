@@ -41,11 +41,13 @@ printf '%s\n' "$lauf"
 ./b1 model-compare optimieren-analyse 3 > "$lauf/analyse.json"
 ```
 
-Jede Reihe hat eine separate Aufwärmanfrage. Danach folgen pro Runde 34 Fälle mit je zwei Anweisungen. Drei Runden ergeben 204 gewertete Aufrufe je Modell. Für eine kurze Funktionsprobe genügt eine Runde. Ohne Rundenzahl sind drei vorgesehen. Der Fortschritt erscheint auf dem Terminal. Die JSON-Datei enthält Kennung, Planprüfsumme, Messzeiten und Prüfbefunde. Sie enthält weder Zugangsschlüssel noch die Antworten des Modells.
+Ab JARVIS 11.5 gilt Messplan 2. Der Abschnitt `folgefragen` trennt die frei beantwortbare Folgefrage von vier Kontrollfällen mit und ohne Verlauf. „Das sind 21“ gilt bei der offenen Frage als richtig. Bei „Nur die Zahl“ zählt ausschließlich das verlangte Ergebnis. Version 1 bleibt unter dem damaligen Commit reproduzierbar. Messpläne werden beim Vergleich nicht gemischt.
+
+Jede Reihe hat eine separate Aufwärmanfrage. Danach folgen pro Runde 38 Fälle mit je zwei Anweisungen. Drei Runden ergeben 228 gewertete Aufrufe je Modell. Für eine kurze Funktionsprobe genügt eine Runde. Ohne Rundenzahl sind drei vorgesehen. Der Fortschritt erscheint auf dem Terminal. Die JSON-Datei enthält Kennung, Planprüfsumme, Messzeiten und Prüfbefunde. Sie enthält weder Zugangsschlüssel noch die Antworten des Modells.
 
 - **A** verwendet die bisherige Anweisung aus dem Vergleichspaket. **B** verwendet eine kompaktere Anweisung für knappe Antworten, Daten aus Zitaten und eindeutige JSON-Ausgaben. Die Produktionsprompts bleiben unberührt.
 - Die Reihenfolge wechselt je Fall und Runde. Frage, Verlauf, Modell, Ausgabelimit und angeforderte Samplingparameter bleiben innerhalb eines Paares gleich. Einzelne Dienste können Vorgaben ignorieren. Die schnelle Route und die Analyseroute verwenden unterschiedliche Profile.
-- Die 18 bisherigen Fälle und 16 Zusatzfälle werden getrennt ausgewertet. Neue Fälle umfassen einen anderen Gesprächsverlauf, Artikelbestände, Abfahrt, Verneinung, Stopp, unklare Räume und eine irreführende Quelle. Für beide Varianten gelten dieselben strengeren A/B-Prüfregeln. So zählt „Nicht sieben, sondern acht“ als Fehler. Die gespeicherten historischen Ergebnisse behalten ihre ursprüngliche Wertung.
+- Die 18 bisherigen Fälle und 20 Zusatzfälle werden getrennt ausgewertet. Neue Fälle umfassen einen anderen Gesprächsverlauf, Artikelbestände, Abfahrt, Verneinung, Stopp, unklare Räume und eine irreführende Quelle. Für beide Varianten gelten dieselben strengeren A/B-Prüfregeln. So zählt „Nicht sieben, sondern acht“ als Fehler. Die gespeicherten historischen Ergebnisse behalten ihre ursprüngliche Wertung.
 - Die fünf Auswahlziele sind reine Textklassen. Beide Varianten erhalten weder Werkzeuge noch erzwungene JSON-Grammatik. Die Messung trennt Formatfehler wie zusätzliche Felder von formal gültigen, falschen Entscheidungen.
 - Eine falsche Modellkennung, ein angeforderter Werkzeugaufruf oder ein Verbindungsfehler bricht die Messung ab. Ein unvollständiges Ergebnis erhält keine Bewertung. Eine Anfrage wird bei Fehlern nicht automatisch wiederholt.
 

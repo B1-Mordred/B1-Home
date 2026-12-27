@@ -349,7 +349,9 @@ class Speakers:
         from ..web import VOICE
 
         async with self.front.http.post(
-            VOICE + "/" + op, data=body, headers=self.front.voice_headers, timeout=30, allow_redirects=False
+            VOICE + "/" + op, data=body,
+            headers={**self.front.voice_headers,"X-B1-Verified-Channel":"1"} if op=="stt" else self.front.voice_headers,
+            timeout=30, allow_redirects=False
         ) as r:
             if op in ("speaker", "speaker-public", "speaker-follow") and r.status == 422:
                 raise ShortSpeech()
@@ -647,7 +649,10 @@ class Speakers:
             if not 64000 <= len(raw) <= 384000 or len(raw) % 2 or self.sound.overlaps(raw):
                 raise ValueError()
             vector, _ = profiles.measurement(await self.worker("speaker", raw), True)
-            words = (await self.worker("stt", raw))["text"]
+            transcript=await self.worker("stt",raw)
+            if transcript.get("uncertain"):
+                raise ValueError()
+            words=transcript["text"]
             if self.current(sid, self.local(sid), token) is not e or profiles.normal(
                 words
             ) != profiles.normal(e["phrase"]):
@@ -951,7 +956,7 @@ class Speakers:
                     return ""
                 result = await recover(self.worker, clip, self.personal_levels.gain(calibration))
                 recovered = True
-            if ctx.short and not result["text"].strip():
+            if ctx.short and not result["text"].strip() and not result.get("uncertain"):
                 ctx.check()
                 if sound_epoch != self.sound.epoch or self.sound.muted():
                     return ""
@@ -960,6 +965,8 @@ class Speakers:
             ctx.check()
             if sound_epoch != self.sound.epoch or self.sound.muted():
                 return ""
+            if result.get("conflict"):
+                return REPEAT if person else ""
             text = result["text"].strip()
             if person and not ctx.short and ctx.source == "browser" and not ctx.overlap:
                 # Only strip the optional spoken lead-in after a full fresh match.
