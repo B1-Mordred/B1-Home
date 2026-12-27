@@ -32,8 +32,9 @@ class HttpsOnly(urllib.request.HTTPRedirectHandler):
         dest = urlsplit(newurl)
         if dest.scheme != "https" or dest.netloc not in {
                 "huggingface.co", "cdn-lfs.huggingface.co", "cdn-lfs.hf.co",
-                "cdn-lfs-us-1.hf.co", "cdn-lfs-eu-1.hf.co", "cas-bridge.xethub.hf.co"}:
-            raise ValueError("Download braucht HTTPS.")
+                "cdn-lfs-us-1.hf.co", "cdn-lfs-eu-1.hf.co", "cas-bridge.xethub.hf.co",
+                "us.aws.cdn.hf.co"}:
+            raise ValueError("Modellbezug erfordert HTTPS und ein freigegebenes Downloadziel.")
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 

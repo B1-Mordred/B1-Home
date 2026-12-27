@@ -10,6 +10,7 @@ import unittest
 from unittest.mock import patch
 
 from app import model_status
+from bootstrap import assistant
 from deploy import model_supply as supply
 
 
@@ -110,10 +111,17 @@ class SupplyTests(unittest.TestCase):
                 self.assertEqual(self.dest.exists(),body==self.data)
 
     def test_redirect_must_stay_on_source_cdn(self):
-        for url in ("http://huggingface.co/file","https://huggingface.co.invalid/x",
-                    "https://user@huggingface.co/x","https://127.0.0.1/x"):
-            with self.assertRaises(ValueError):
-                supply.Redirect().redirect_request(None,None,302,"",{},url)
+        source = supply.request.Request("https://huggingface.co/example")
+        dest = "https://us.aws.cdn.hf.co/model"
+        for handler in (supply.Redirect(), assistant.HttpsOnly()):
+            redirect = handler.redirect_request
+            self.assertEqual(redirect(source,None,302,"",{},dest).full_url, dest)
+            for url in ("http://huggingface.co/file","https://huggingface.co.invalid/x",
+                        "https://user@huggingface.co/x","https://127.0.0.1/x",
+                        "http://us.aws.cdn.hf.co/model","https://us.aws.cdn.hf.co.invalid/model",
+                        "https://us.aws.cdn.hf.co@invalid.test/model","https://us.aws.cdn.hf.co:8080/model"):
+                with self.subTest(handler=type(handler).__name__, url=url), self.assertRaises(ValueError):
+                    redirect(source,None,302,"",{},url)
 
     def test_low_disk_space(self):
         (self.blobs/self.sha).write_bytes(self.data)

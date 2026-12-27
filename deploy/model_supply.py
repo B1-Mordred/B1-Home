@@ -19,6 +19,7 @@ HUB = "https://huggingface.co/{repository}/resolve/{revision}/{file}"
 COHERE = {"nano", "2b"}
 REDIRECTS = {"huggingface.co", "cdn-lfs.huggingface.co", "cdn-lfs.hf.co",
              "cdn-lfs-us-1.hf.co", "cdn-lfs-eu-1.hf.co", "cas-bridge.xethub.hf.co",
+             "us.aws.cdn.hf.co",
              "github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com"}
 NAMES = {"fast": "LFM3", "gpu": "Qwen4", "vision": "Qwen3-VL", "embeddings": "E5",
          "whisper": "Whisper", "wake": "openWakeWord", "piper": "Piper",
