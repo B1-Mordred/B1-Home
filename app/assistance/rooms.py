@@ -97,7 +97,8 @@ def drawing(w,r,person):
     digest=next(v["sha"] for v in rows.values() if v["path"]==row["value"])
     display=secrets.token_hex(8)
     now=time.monotonic()
-    until=min(now+30,end,r["expires"],w.displays.focus[p].get("until",float("inf")))
+    deadline=min(end,r["expires"],w.displays.focus[p].get("until",float("inf")))
+    until=min(now+30,deadline)
     if until<=now:
         raise ValueError()
     hub=getattr(w.d.front,"speakers",None)
@@ -105,7 +106,7 @@ def drawing(w,r,person):
     parts=data["parts"]
     if row["compact"]:
         parts=[dict(name=parts[0]["name"],size=assembly.dimensions(parts[0]))]
-    return dict(rev=data["rev"],parts=parts,display=display,seconds=until-now,compact=row["compact"])
+    return dict(rev=data["rev"],parts=parts,display=display,seconds=min(30,deadline-now),compact=row["compact"])
 
 
 def visible(w,r,view):

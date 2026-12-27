@@ -492,6 +492,9 @@ class Rooms(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(view["parts"][1]["holes"][0]["diameter"],4)
         self.assertNotIn(path,str(view))
         self.assertNotIn("targets",view)
+        # At this clock value, (now + 30) - now rounds above the cap.
+        with patch.object(rooms,"time",SimpleNamespace(monotonic=lambda:98.04)):
+            self.assertEqual(rooms.drawing(self.w,r,person)["seconds"],30)
         self.assertEqual(view["seconds"],30)
         r["profile"]="compact"
         await self.confirm(self.preview("projection",path))
