@@ -359,6 +359,17 @@ class Dialogue(speakers.Rig, unittest.IsolatedAsyncioTestCase):
         self.text = text
         return await self.h.hear(self.sid, speakers.block(n), self.h.serial, **kw)
 
+    async def test_authorized_stop_during_directory_question(self):
+        self.register(rights=["nodes", "context", "delegation"])
+        await self.arm()
+        self.assertIn("Raum", await self.say(1, "Suche neue Geräte"))
+        token = self.h.dialog.token("browser/0")
+        self.assertTrue(token)
+        await self.say(2, "Bitte Notstopp", follow=token)
+        self.assertTrue(self.front.desk.policy.stopped)
+        self.assertFalse(self.h.valid())
+        self.assertFalse(self.up.requests)
+
     async def test_admin_names_by_voice_and_only_labels(self):
         self.register(rights=["nodes", "context"])
         await self.arm()

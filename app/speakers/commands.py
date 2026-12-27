@@ -457,14 +457,14 @@ async def dispatch(hub, ctx, text):
     from ..discovery import voice as directory
     if answer:=directory.reply(ctx,text):
         return answer
-    if ctx.previous=="directory":
-        raise ValueError()
     if answer:=lights.reply(ctx,text):
         ctx.intent=Intent("wled",2,"wled",*answer)
         return await lights.handle(hub,ctx,ctx.intent)
-    # A full stop command must still pass the normal identity and permission checks below.
-    if ctx.previous=="wled" and work_voice.COMMANDS.get(normal(text))!="panic":
-        raise ValueError()
+    if ctx.previous in ("directory","wled"):
+        # Only the existing emergency command can interrupt a naming prompt.
+        # Continue through the normal speaker, role and permission checks.
+        if work_voice.COMMANDS.get(normal(text).removeprefix("bitte "))!="panic":
+            raise ValueError()
     stream = ctx.stream
     short = getattr(ctx, "short", False)
     if not short and not ctx.overlap:
