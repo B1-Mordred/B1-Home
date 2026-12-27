@@ -186,7 +186,10 @@ def audit(hub, project, person):
         else:
             entries.append("Web auf Anfrage" if reason(ctx, True) else "Web auf Anfrage und automatisch")
     if "semantic" in person.rights:
-        entries.append("KI-Auswahl" if level(ctx, "plan") >= 3 else "KI-Auswahl durch Planung gesperrt")
+        from ..model_control import settings
+        limit = min(level(ctx,"plan"), settings(hub.front.desk,project,person.level)["effective"])
+        entries.append("Kritische KI-Ziele mit Bestätigung" if limit>=3 else
+                       "KI-Zielvorschläge ohne Ausführung" if limit==2 else "KI-Auswahl durch Stufenbegrenzung gesperrt")
     locked = [meta[0] for right, meta in LOCAL.items() if right in person.rights and not permitted(ctx,right)]
     hints = ["Freigaben nach Stufenprüfung · " + ", ".join(entries)] if entries else []
     if locked:

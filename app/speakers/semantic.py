@@ -23,31 +23,33 @@ def instructions(choices):
             ' Nur bei einem anderen Thema chat wählen. Nur JSON, z. B. {"intent":"' + choices[0] + '"}.')
 
 
-def enabled(ctx):
+def enabled(ctx, *, proposal=False):
     return ("semantic" in ctx.rights and not ctx.short and not ctx.overlap
-            and not ctx.hub.front.remote and capabilities.level(ctx, "plan") >= 3)
+            and not ctx.hub.front.remote and capabilities.level(ctx, "plan") >= (2 if proposal else 3))
 
 
-async def select(ctx, text, choices):
-    if not choices or not enabled(ctx):
+async def select(ctx, text, choices, *, proposal=False):
+    if not choices or not enabled(ctx,proposal=proposal):
         return "chat"
     ctx.check()
     try:
-        label=await choose(ctx.hub.front,text,choices,ctx.project,ctx.cap)
+        label=await choose(ctx.hub.front,text,choices,ctx.project,ctx.cap,proposal=proposal)
     finally:
         ctx.check()
-    return label if enabled(ctx) else "chat"
+    return label if enabled(ctx,proposal=proposal) else "chat"
 
 
-async def choose(front,text,choices,project,cap=4):
+async def choose(front,text,choices,project,cap=4,*,proposal=False):
     """Use only the configured local classifier. Never accept generated arguments."""
     from ..web import ROUTER
     if not choices or front.remote or not set(choices)<=GUIDE.keys():
         return "chat"
     epoch=front.desk.policy.view(project)["epoch"]
+    prefs=model_control.settings(front.desk,project,cap)
     route=await model_control.select(front.desk,project,"selection",cap=cap)
-    if (route.name!="analysis" or route.level<2 or front.desk.policy.view(project)["epoch"]!=epoch
-            or front.desk.policy.limit(project,"plan",cap)<3):
+    minimum=2 if proposal else 3
+    if (route.name!="analysis" or route.level<minimum or front.desk.policy.view(project)["epoch"]!=epoch
+            or front.desk.policy.limit(project,"plan",cap)<minimum):
         return "chat"
     headers={**front.desk.plan.headers,**route.headers}
     payload = dict(model=front.agent, stream=False, temperature=0, max_tokens=28,
@@ -61,7 +63,9 @@ async def choose(front,text,choices,project,cap=4):
             if res.status != 200:
                 return "chat"
             results=(await res.json())["choices"]
-            if len(results)!=1 or front.desk.policy.view(project)["epoch"]!=epoch:
+            if (len(results)!=1 or front.desk.policy.view(project)["epoch"]!=epoch
+                    or prefs!=model_control.settings(front.desk,project,cap)
+                    or front.desk.initiative.private(project) or front.remote):
                 return "chat"
             choice=results[0]
             m = choice["message"]
@@ -71,7 +75,12 @@ async def choose(front,text,choices,project,cap=4):
     except (*research.WEB_ERRORS, AttributeError, IndexError):
         return "chat"
     if (isinstance(obj, dict) and set(obj) == {"intent"} and isinstance(obj.get("intent"), str) and obj["intent"] in choices):
-        return obj["intent"]
+        # A re-test or revocation may have started while the reply was streaming.
+        current=await model_control.select(front.desk,project,"selection",cap=cap)
+        if (current.name=="analysis" and current.level>=minimum
+                and front.desk.policy.view(project)["epoch"]==epoch
+                and model_control.settings(front.desk,project,cap)==prefs):
+            return obj["intent"]
     return "chat"
 
 
@@ -99,7 +108,7 @@ def anchors(text):
 async def typed(d,p,text):
     """Return one authorized read. No user arguments come from the model."""
     options=anchors(text)
-    if (not options or d.front.remote or d.policy.limit(p,"plan")<3 or d.initiative.private(p)):
+    if (not options or d.front.remote or d.policy.limit(p,"plan")<2 or d.initiative.private(p)):
         return
     epoch=d.policy.view(p)["epoch"]
     def available():
@@ -109,15 +118,15 @@ async def typed(d,p,text):
     choices=[k for k in options if k in current]
     if not choices:
         return
-    name=await choose(d.front,text,choices,p)
-    if (epoch!=d.policy.view(p)["epoch"] or d.policy.limit(p,"plan")<3 or d.initiative.private(p) or d.front.remote):
+    name=await choose(d.front,text,choices,p,proposal=True)
+    if (epoch!=d.policy.view(p)["epoch"] or d.policy.limit(p,"plan")<2 or d.initiative.private(p) or d.front.remote):
         raise ValueError()
     if name in choices and name in available():
         return (name,*options[name])
 
 
 def candidates(ctx, text):
-    if not enabled(ctx) or ctx.source.startswith("term/") and not ctx.workspace:
+    if not enabled(ctx,proposal=True) or ctx.source.startswith("term/") and not ctx.workspace:
         return {}
     options=anchors(text)
     t=normal(text)
@@ -133,13 +142,15 @@ def candidates(ctx, text):
 
 
 async def classify(ctx, text):
-    if not enabled(ctx) or dialog.SHIFT.match(text) or dialog.CORRECT.match(text):
+    if not enabled(ctx,proposal=True) or dialog.SHIFT.match(text) or dialog.CORRECT.match(text):
         return "chat", ()
     reads = candidates(ctx, text)
     if reads:
         choices=ctx.hub.front.desk.assistance.ranked(ctx,reads)
-        name = await select(ctx, text, choices)
+        name = await select(ctx, text, choices,proposal=True)
         return name, reads.get(name, ())
+    if not enabled(ctx):
+        return "chat", ()
     # A self-contained factual question takes the local answer path even after a web report.
     # Do not let an uncertain small model turn unrelated topics into a search prompt.
     if recovery.public_question(text, ctx.project):

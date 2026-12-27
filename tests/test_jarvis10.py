@@ -184,10 +184,11 @@ class Ten(Rig,unittest.IsolatedAsyncioTestCase):
                 camera.scene.count=2
                 return "calendar",("heute","")
             with patch("app.speakers.semantic.classify",classify):
-                spoken=await hear(4,"Was steht für mich an")
-            self.assertIn("90 Sekunden",spoken)
-            answer=await self.control("collect",id=ident)
-            self.assertEqual((await answer.json())["text"],"Probetermin heute")
+                with self.assertRaises(ValueError):
+                    await hear(4,"Was steht für mich an")
+            # A change in room privacy during AI selection must not trigger even an inbox read.
+            self.assertFalse(self.h.dialog.targets)
+            self.assertFalse(any(value for _,value in self.h.inbox.rows.values()))
             for i,source in enumerate(("project_fact","local_document"),5):
                 with patch("app.speakers.recovery."+source,return_value="Privater Auszug") as lookup:
                     with self.assertRaises(ValueError):

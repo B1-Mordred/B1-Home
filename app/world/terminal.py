@@ -385,9 +385,10 @@ class Displays:
                 hub.personal_levels.observe((channel,person.ident,""),raw)
             dialogue = getattr(hub, "dialog", None)
             booking = dialogue.bookings.pop((p, person.ident, source + "/" + r["identity"]), None) if dialogue else None
+            target = dialogue.targets.pop((p, person.ident, channel), None) if dialogue else None
             outcome = "transcript"
             transcript = await hub.worker("stt", raw)
-            if not transcript["text"].strip() and not transcript.get("uncertain") and not booking:
+            if not transcript["text"].strip() and not transcript.get("uncertain") and not booking and not target:
                 from ..speakers.transcript import recover
                 check()
                 if before != hub.sound.epoch:
@@ -418,7 +419,7 @@ class Displays:
             report = None
             headers = hub.front.voice_headers if output else None
             from ..assistance import rooms as projections
-            if transcript.get("uncertain"):
+            if transcript.get("uncertain") or transcript.get("conflict"):
                 reply = REPEAT
             elif phrase in projections.SHOW:
                 drawing=projections.drawing(self.w,r,person)
@@ -432,7 +433,7 @@ class Displays:
                 reply = allowed[phrase][:340]
             else:
                 reply, report, ctx = await terminal.answer(
-                    self.w, hub, r, person, text, check, before, workspace=view is not None, booking=booking
+                    self.w, hub, r, person, text, check, before, workspace=view is not None, booking=booking, target=target
                 )
                 route = ctx.route
                 if output and ctx.intent and ctx.intent.name == "dialog":

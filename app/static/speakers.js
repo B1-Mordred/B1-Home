@@ -8,7 +8,7 @@ window.voiceUI=(()=>{
     scene:"Raumauskünfte",reports:"Auftragsergebnisse vorlesen",timer:"Timer",card:"Aufgaben entwerfen",
     adapterRead:"Aktive Sensorwerte vorlesen · Stufe 3",wled:"WLED-Licht direkt steuern · unkritisch · Stufe 2",light:"Lichtänderungen vorschlagen",ptz:"Kamera manuell bewegen",
     initiative:"Eigeninitiative und Erklärungen",delegation:"Projektaufträge und globaler Notstopp",partner:"Persönliche Werkstatt und Navigation",duplex:"Gegensprechen im Dialog",nodes:"Geräteverzeichnis, Raumstatus, Anwesenheit und Gerätestopp",vacuum:"Saugerstatus, Stopp und Vorschläge",world:"Arbeitsplatz und bestätigte Ablageorte"};
-  const advanced={semantic:"Lokale KI für Rückfragen und erlaubte Lesezugriffe",
+  const advanced={semantic:"Lokale KI für Zielvorschläge und bestätigte persönliche Auskünfte",
     preferences:"Persönliche Antwortvorlieben speichern",
     expression:"Situativer Ausdruck · Stufe 2",extended:"Längerer Verlauf · 10 Minuten",
     handoff:"Gespräch in einen anderen Raum mitnehmen",deep:"Qwen4 für kurze und ausführliche lokale Antworten · ab Stufe 2",
@@ -102,7 +102,7 @@ window.voiceUI=(()=>{
     reads.append(element("strong","Quellen und Dialog"));
     actions.append(element("strong","Werkzeuge und Aktionen"));
     options.append(element("summary","Erweiterter Dialog und Recherche"),
-      element("small","Längerer Verlauf und Übergabe brauchen Gesprächsrechte. Werkzeugfreie Sprachantworten brauchen Planung und Sprache ab Stufe 2. Die KI-Zielauswahl und Werkzeugnutzung brauchen mindestens Stufe 3."));
+      element("small","Längerer Verlauf und Übergabe brauchen Gesprächsrechte. Werkzeugfreie Sprachantworten brauchen Planung und Sprache ab Stufe 2. Die KI darf ab Stufe 2 Ziele vorschlagen. Werkzeuge brauchen mindestens Stufe 3, kritische Ziele zusätzlich deine Bestätigung."));
     const checks={};
     for(const [name,title] of Object.entries(permissions)){
       const box=advanced[name]?options:["research","location","context","calendar","tasks","files","inventory","scene","reports"].includes(name)?reads:actions;

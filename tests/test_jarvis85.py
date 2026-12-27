@@ -1,6 +1,7 @@
 """Reproducible dialogues without a microphone, internet access or a model download."""
 import asyncio
 import base64
+import re
 import time
 import numpy as np
 from app import character, research, webreports
@@ -9,7 +10,44 @@ import unittest
 from unittest.mock import AsyncMock, patch
 
 import test_jarvis80 as v8
-from app.speakers import websearch
+from app.speakers import semantic, targets, websearch
+
+
+def confirmation_phrase(case, answer, label):
+    case.assertIn("Vorschlag", answer)
+    case.assertIn(label, answer)
+    phrases = re.findall(r"„(Bestätige Ziel \w+ \w+)“", answer)
+    case.assertEqual(len(phrases), 1, answer)
+    return phrases[0]
+
+
+async def check_target_confirmation(case, send, pending):
+    """Run the same one-use contract through a full speech turn or an authenticated chat."""
+    with patch.object(semantic, "choose", return_value="calendar") as choose, \
+            patch("app.speakers.dialog.local_read", return_value="Termin Prüfstand") as read, \
+            patch.object(targets, "time") as clock:
+        for response in ("Nein", "Bestätige Ziel Falsch Falsch", "expired", "confirm"):
+            with case.subTest(response=response):
+                start = time.monotonic()
+                clock.monotonic.return_value = start
+                answer = await send("Wie voll ist mein Tag morgen?")
+                phrase = confirmation_phrase(case, answer, "Kalender")
+                case.assertEqual(pending().until, start + 60)
+                read.assert_not_called()
+                clock.monotonic.return_value = start + (60 if response == "expired" else 59)
+                reply = await send(phrase if response in ("confirm", "expired") else response)
+                case.assertIsNone(pending())
+                if response == "confirm":
+                    case.assertIn("Termin Prüfstand", reply)
+                    read.assert_called_once()
+                else:
+                    case.assertNotIn("Termin Prüfstand", reply)
+                    read.assert_not_called()
+                read.reset_mock()
+                case.assertNotIn("Termin Prüfstand", await send(phrase))
+                read.assert_not_called()
+        case.assertEqual(choose.await_count, 4)
+        case.assertFalse(case.up.requests)
 
 
 def offers():
@@ -172,6 +210,18 @@ class Verified(v8.base.Rig, unittest.IsolatedAsyncioTestCase):
             fetch.assert_awaited_with(self.front,"Teleskop Versandkosten")
             self.assertFalse(self.h.dialog.history)
 
+    async def test_semantic_shipping_cannot_trigger_another_search(self):
+        self.qualified_selection()
+        await self.enable(["semantic", "context", "research"])
+        with patch("app.webreports.report", AsyncMock(return_value=offers())) as fetch:
+            await self.talk("Suche im Internet nach Teleskop")
+            comparison = await self.talk("Vergleiche das erste mit dem zweiten Angebot", follow=self.token())
+            self.assertIn("35 EUR", comparison)
+            self.up.message = {"content":'{"intent":"shipping"}'}
+            answer = await self.talk("Wo bleibt am meisten Geld im Portemonnaie?", follow=self.token())
+            self.assertIn("Versandkosten sind unklar", answer)
+            fetch.assert_awaited_once_with(self.front, "Teleskop")
+
     async def test_cancel_search_before_it_replies_and_no_reuse(self):
         await self.enable(["research","context"])
         started = asyncio.Event()
@@ -253,12 +303,17 @@ class Verified(v8.base.Rig, unittest.IsolatedAsyncioTestCase):
         await self.enable(["semantic","tasks","calendar","context","research"])
         with patch("app.webreports.report",AsyncMock()) as fetch:
             self.up.message = {"content":'Entwurf.</think>{"intent":"calendar"}'}
-            self.assertIn("Kein Termin", await self.talk("Was steht bei mir morgen alles an?"))
+            answer = await self.talk("Was steht bei mir morgen alles an?")
+            phrase = confirmation_phrase(self, answer, "Kalender")
             payload = self.up.requests[-1][1]
             self.assertEqual(payload["response_format"]["schema"]["properties"]["intent"]["enum"],
                              ["chat","calendar"])
+            self.assertIn("Kein Termin", await self.talk(phrase))
             self.up.message = {"content":'{"intent":"tasks"}'}
-            self.assertIn("Keine offenen",await self.talk("Weißt du, was muss ich noch erledigen?"))
+            answer = await self.talk("Weißt du, was muss ich noch erledigen?")
+            phrase = confirmation_phrase(self, answer, "Aufgaben")
+            self.h.last_words.clear()  # The two random phrases can coincide.
+            self.assertIn("Keine offenen", await self.talk(phrase))
             self.up.message = {"content":'{"intent":"askWeb"}'}
             self.assertIn("Suche im Web",await self.talk("Wie steht es jetzt um den Spielstand?"))
             self.up.message = {"content":'{"intent":"light","arg":"on"}'}
@@ -266,6 +321,31 @@ class Verified(v8.base.Rig, unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(await self.talk("Weißt du, ob heute Meetings anstehen?"),"Keine Aktion.")
             self.assertFalse(self.h.pending or self.h.timers)
             fetch.assert_not_called()
+
+    async def test_voice_target_requires_fresh_one_use_confirmation(self):
+        self.qualified_selection()
+        await self.enable(["semantic", "calendar", "context"])
+
+        async def speak(text):
+            # Test consent independently of short-term speech deduplication.
+            self.h.last_words.clear()
+            return await self.talk(text)
+
+        await check_target_confirmation(self, speak, lambda: next(iter(self.h.dialog.targets.values()), None))
+
+    async def test_voice_target_cannot_be_confirmed_by_another_speaker(self):
+        self.qualified_selection()
+        rights = ["semantic", "tasks", "context"]
+        second = dict(v8.base.fields(), name="Zweite Stimme", rights=rights)
+        self.h.vault.enroll(self.p, profiles.details(second), v8.base.references(1))
+        await self.enable(rights)
+        with patch.object(semantic, "choose", return_value="tasks"), patch("app.speakers.dialog.local_read") as read:
+            answer = await self.talk("Weißt du, was muss ich noch erledigen?")
+            phrase = confirmation_phrase(self, answer, "Aufgaben")
+            self.proof = v8.base.measure(1)
+            await self.talk(phrase)
+            read.assert_not_called()
+            self.assertFalse(self.up.requests)
 
     async def test_semantic_report_selection_has_no_tool_or_text_transport(self):
         self.qualified_selection()

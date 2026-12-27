@@ -121,8 +121,7 @@ def choose(report,prefs,task,*,allow_quality=True,confirmed=False):
     elif task in ("logic","selection"):
         level=min(level,prefs.get("planLimit",level))
     reserve=Route("fast",task,"CPU-Reserve",level)
-    if (not report.get("enabled") or level<2
-            or task=="selection" and level<3):
+    if not report.get("enabled") or level<2:
         return reserve
     best=next(m for m in report["models"] if m["name"]=="analysis")
     qwen=allow_quality and primary(report,task)
@@ -132,6 +131,8 @@ def choose(report,prefs,task,*,allow_quality=True,confirmed=False):
     if (allow_quality and report.get("wake") and task in ("logic","dialog")
             and (task=="logic" or prefs["dialog"]=="analysis") and reference_quality(best,task)):
         return Route("analysis",task,"GPU bei Bedarf aufwecken",level)
+    if task=="selection" and qwen:
+        return Route("analysis",task,"Nur Vorschläge" if level==2 else "Kritische Ziele nur nach Bestätigung",level)
     if task in ("selection","logic"):
         return Route("analysis",task,"Lokale Fachaufgabe",level) if qwen else reserve
     pref=prefs[task]

@@ -392,6 +392,7 @@
       block($("benches"),"Lokale Modellwahl · "+manager.context+" Token",
         [manager.automatic && s.automation ? "Automatischer Vergleich im Leerlauf" : "Automatik pausiert",
           "Text und Sprache · Bessere Qualität hat Vorrang bis +250 ms im Median und +500 ms bei p95",
+          "KI-Zielauswahl · über 95 % Treffer · Vorschläge ab Stufe 2 · kritische Ziele ab Stufe 3 mit Bestätigung",
           manager.preferFast?"Kurze Sprachroute nach Vergleich bevorzugt":"",
           manager.invalid?"Zusatzmodelle gesperrt. Prüfsumme prüfen.":"",
           manager.stored?"":"Messungen nur im Arbeitsspeicher"].filter(Boolean).join(" · "));
@@ -400,7 +401,7 @@
       }
       for(const m of manager.models){
         const card=block($("benches"),name(m.name)+" · "+m.origin+" · "+m.context+" Token · "+engines[m.scope]+" · "+m.done+"/"+m.total+" geprüft",
-          [m.passed+" Treffer",m.hard?m.hard+" Ausschlussfehler":"",
+          [m.passed+" Treffer",m.hard?m.hard+" kritische Fehler":"",
            m.globalHard?"Von der automatischen Wertung ausgeschlossen":m.reviewDue?"Neubewertung ausstehend":"",
            m.median==null?"":"Median "+m.median+" ms · p95 "+m.p95+" ms",
            m.paused?"Fehlerpause":m.fits?"":"Ressourcen fehlen",m.at?time(m.at):""].filter(Boolean).join(" · "));
@@ -409,7 +410,9 @@
             if(group.done)card.append(element("small",tasks[key]+" · "+group.passed+"/"+group.done+
               " Treffer"+(group.median==null?"":" · Median "+group.median+" ms")+" · p95 "+group.p95+" ms"+
               (group.quality==null?"":" · Qualität "+group.quality)+(group.score==null?"":" · "+group.score+" Punkte")+
-              (group.hard?" · "+group.hard+" Ausschlussfehler":"")+
+              (group.hard?" · "+group.hard+" kritische Fehler":"")+
+              (key==="selection"&&m.name==="analysis"&&m.valid?
+                " · "+(100*group.passed/group.done).toLocaleString("de-DE",{maximumFractionDigits:2})+" % richtig":"")+
               (group.excluded&&!m.reviewDue&&!m.globalHard?" · für diese Aufgabe gesperrt":"")));
           }
           if(m.runtime.count)card.append(element("small","Laufender Betrieb · letzte "+m.runtime.count+

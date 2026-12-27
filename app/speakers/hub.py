@@ -56,6 +56,7 @@ class Access:
     mic: str | None = None
     cancelled: bool = False
     booking: object = None
+    target: object = None
     stock_changed: bool = False
     reference: object = None
     display: object = None
@@ -923,6 +924,7 @@ class Speakers:
                 ctx.rights = person.rights
                 # A fresh identity consumes only that speaker's pending turn on that input.
                 ctx.booking = self.dialog.bookings.pop(self.dialog.key(ctx), None)
+                ctx.target = self.dialog.targets.pop(self.dialog.key(ctx), None)
             if follow:
                 previous=self.dialog.windows.get(ctx.channel)
                 if person and previous and previous.speaker!=person.ident:
@@ -948,7 +950,7 @@ class Speakers:
                 self.personal_levels.observe(calibration,raw)
             result = await self.worker("stt", clip)
             recovered = False
-            if (person and not ctx.short and not ctx.overlap and not ctx.booking and not follow
+            if (person and not ctx.short and not ctx.overlap and not ctx.booking and not ctx.target and not follow
                     and not result["text"].strip() and not result.get("uncertain")):
                 from .transcript import recover
                 ctx.check()
@@ -997,7 +999,8 @@ class Speakers:
                 return ""
             voice_ok=True
             uncertain=commands.parse(text,ctx.previous) if result.get("uncertain") and not ctx.short and not routing.plan(text) else None
-            if result.get("uncertain") and (ctx.previous in {"wled","directory"} or
+            if result.get("uncertain") and (profiles.normal(text).startswith("bestätige ziel") or
+                    ctx.previous in {"wled","directory"} or
                     (ctx.project,ctx.ident,ctx.channel) in self.front.desk.discovery.questions or
                     uncertain and uncertain.name=="nodes" and uncertain.arg=="directory" or
                     (ctx.project,ctx.ident,ctx.channel) in self.front.desk.wled.discovery.questions or

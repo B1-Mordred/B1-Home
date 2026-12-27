@@ -13,7 +13,7 @@ from .world import model as world_model
 from .life import QUESTIONS as LIFE_QUESTIONS
 from .speakers.profiles import normal
 from .speakers.transcript import REPEAT
-from .speakers import capabilities, commands, dialog, recovery, routing, semantic, websearch
+from .speakers import capabilities, commands, dialog, recovery, routing, semantic, targets, websearch
 from .cameras import hub
 from .speakers.hub import Speakers
 import time
@@ -339,6 +339,40 @@ class Front:
             typed = (not diagnostic and self.desk and req[SID]!="device" and data.get("source","typed")=="typed"
                      and not session["private"] and not self.remote)
             p = session.get("project")
+            confirmation=targets.response(prompt,session.pop("targetChoice",None))
+            if confirmation:
+                if (not typed or data.get("mode","auto")!="auto" or prompt!=text
+                        or confirmation==targets.CANCELLED):
+                    return await self.desk.send_result(req,{"text":targets.CANCELLED}) if self.desk else fail(403,targets.CANCELLED)
+                try:
+                    chosen=await targets.approved(self.desk,p,confirmation)
+                    if (self.sessions.get(req[SID]) is not session or not self.session_valid(session)
+                            or session["project"]!=p or session["private"] or self.remote
+                            or req.transport is None or req.transport.is_closing()):
+                        raise ValueError()
+                    name=chosen.name
+                    topics=routing.typed(session,self.desk.policy,p)
+                    if chosen.site:
+                        result=self.desk.locations.answer(p,chosen.site[0],name,chosen.args[0])
+                        new=self.desk.locations.reference(p,chosen.site[0],name,chosen.args[0])
+                    elif name=="inventory":
+                        inv=self.desk.inventory
+                        inv.ensure(p,3,session)
+                        result,new=stock.read(inv,p,*chosen.args,None)
+                    elif name in dialog.READ:
+                        intent=commands.Intent(name,3,name,*chosen.args)
+                        result=dialog.local_read(self.desk,p,intent)
+                        new=("read",intent)
+                    else:
+                        raise ValueError()
+                    if new and self.desk.policy.limit(p,"memory")>=2:
+                        refs=routing.update(topics,new)
+                        session["toolRef"]=(refs[0][0],p,self.desk.policy.view(p)["epoch"],refs)
+                except StockProblem as error:
+                    result=str(error)
+                except desk.ERRORS:
+                    result=targets.CANCELLED
+                return await self.desk.send_result(req,{"text":result})
             if (typed and data.get("mode","auto")=="auto" and prompt==text
                     and (watch:=standing.natural(prompt))):
                 session.pop("toolRef",None)
@@ -373,6 +407,11 @@ class Front:
                             if (self.sessions.get(req[SID]) is not session or not self.session_valid(session)
                                     or session["project"]!=p or session["private"] or self.remote):
                                 raise ValueError()
+                            if isinstance(kind,targets.Target):
+                                notice=targets.offer(self.desk,p,kind,session=session)
+                                if notice:
+                                    return await self.desk.send_result(req,{"text":notice})
+                                kind=kind.name
                             result=sites.answer(p,slot,kind,read_text,ref=ref)
                             new=sites.reference(p,slot,kind,read_text,ref)
                             if new and self.desk.policy.limit(p,"memory")>=2:
@@ -396,12 +435,12 @@ class Front:
                             if (self.sessions.get(req[SID]) is not session or not self.session_valid(session)
                                     or session["project"]!=p or session["private"] or self.remote):
                                 raise ValueError()
+                            if read:
+                                choice=targets.Target(read[0],read[1:])
+                                notice=targets.offer(self.desk,p,choice,session=session)
+                                return await self.desk.send_result(req,{"text":notice})
                         except ValueError:
                             return fail(403,"Projektfreigaben haben sich geändert.")
-                        if read and read[0]=="inventory":
-                            inventory=read
-                        elif read:
-                            local=read[:2]
             if follow and follow.name=="inventory":
                 inventory = ("inventory",follow.arg,follow.value)
             if steps or inventory or follow or (local and local[0] in dialog.READ and typed):

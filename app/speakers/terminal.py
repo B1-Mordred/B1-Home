@@ -5,7 +5,7 @@ import time
 from .. import pixels
 from ..inventory import commands as stock
 from .. import public_lookup
-from . import privacy, capabilities, commands, dialog, recovery, routing, semantic, websearch
+from . import privacy, capabilities, commands, dialog, recovery, routing, semantic, targets, websearch
 from .profiles import normal
 from .quality import WHY
 
@@ -33,7 +33,7 @@ class RoomTurn:
     previous = ""
 
 
-async def answer(world, hub, r, person, text, check, before, *, workspace, booking=None):
+async def answer(world, hub, r, person, text, check, before, *, workspace, booking=None, target=None):
     """Called after complete authentication and replay check on every utterance."""
     from ..wled import voice
     text=voice.normalize_percent(text)
@@ -45,6 +45,26 @@ async def answer(world, hub, r, person, text, check, before, *, workspace, booki
     phrase = normal(text)
     if not phrase or len(text) > 500 or not text.isprintable() or text.startswith("/") or pixels.SECRET.search(text):
         raise ValueError()
+    ctx.booking=booking
+    ctx.sharing_revision=r.get("sharing_revision",0)
+    approved=await commands.voice_confirmation(ctx,text,target)
+    if approved:
+        if r.get("shared") or not workspace or before!=hub.sound.epoch:
+            raise ValueError()
+        if isinstance(approved,str):
+            return approved,None,ctx
+        if approved.site:
+            world.require(p,3,"speakers","terminals","location")
+            result=commands.location_reply(ctx,approved.args[0],False,(approved.site[0],approved.name))
+        elif approved.name in dialog.READ:
+            world.require(p,3,"speakers","terminals",approved.name)
+            ctx.intent=commands.Intent(approved.name,3,approved.name,*approved.args)
+            capabilities.enforce(ctx)
+            result=dialog.read(ctx,ctx.intent)
+            routing.remember(ctx, ("read", ctx.intent))
+        else:
+            raise ValueError()
+        return result,None,ctx
     text=routing.corrected(text)
     if workspace and (private:=privacy.route(ctx,text,r.get("shared",False))):
         return private,None,ctx
@@ -132,6 +152,7 @@ async def answer(world, hub, r, person, text, check, before, *, workspace, booki
         if not follow and "research" in rights and not recovery.public_question(text, p):
             name = await semantic.select(ctx, text, semantic.REPORT)
             if name in semantic.REPORT:
+                ctx.classified_report=True
                 follow = name
     if query or follow:
         if before != hub.sound.epoch:
@@ -145,15 +166,15 @@ async def answer(world, hub, r, person, text, check, before, *, workspace, booki
         return reply, report, ctx
     # Optional local classification may choose only a pre-authorized workspace read.
     read = dialog.query(phrase.removeprefix("bitte "), "")
-    if not read and workspace and not booking and semantic.enabled(ctx):
+    if not read and workspace and not booking and semantic.enabled(ctx,proposal=True):
         reads=semantic.candidates(ctx,text)
         options=[key for key in reads if key in dialog.READ and capabilities.permitted(ctx,key)]
         if options:
-            name=await semantic.select(ctx,text,options)
+            name=await semantic.select(ctx,text,options,proposal=True)
             if before!=hub.sound.epoch or hub.sound.muted():
                 raise ValueError()
             if name in options:
-                read=name,reads[name][0]
+                return commands.offer_target(ctx,targets.Target(name,reads[name])),None,ctx
     if read and read[0] in dialog.READ:
         if not workspace:
             raise ValueError()

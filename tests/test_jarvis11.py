@@ -450,6 +450,21 @@ class Authenticated(voice.base.Rig,unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.w.get(self.p,ident)["state"],"Pausiert")
         self.assertFalse(self.up.requests)
 
+    async def test_uncertain_stop_preempts_a_pending_ai_target(self):
+        self.qualified_selection()
+        await self.enable(["delegation","semantic","calendar","context"])
+        with patch("app.speakers.semantic.choose",return_value="calendar"):
+            self.assertIn("Bestätige Ziel",await self.talk("Wie voll ist mein Tag?"))
+        self.assertTrue(self.h.dialog.targets)
+        async def uncertain(op,body):
+            if op=="stt":
+                return {"text":"Notstopp","uncertain":True}
+            return await self.worker(op,body)
+        self.h.worker=AsyncMock(side_effect=uncertain)
+        await self.talk("Notstopp")
+        self.assertTrue(self.d.policy.stopped)
+        self.assertFalse(self.h.dialog.targets)
+
     async def test_verified_delivery_is_per_person_and_never_uses_a_public_speaker(self):
         await self.enable(["research","delegation","context"])
         await self.talk(RELEASE)

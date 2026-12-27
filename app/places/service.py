@@ -191,7 +191,7 @@ class Locations(Updater):
         return ("site",slot,version,kind,outlook.window(t,now,previous)[0])
 
     async def resolve(self,p,text,ref=None,ctx=None):
-        from ..speakers import semantic, capabilities, dialog
+        from ..speakers import semantic, capabilities, dialog, targets
         slot,kind=self.select(p,text,ctx.source if ctx else "home")
         if kind:
             return slot,kind
@@ -203,10 +203,11 @@ class Locations(Updater):
         d=self.d
         if not choices or not cfg or not self.active(p,epoch,cfg) or cfg["mode"]=="local":
             return slot,None
-        if (d.initiative.private(p) or d.policy.limit(p,"plan")<3 or d.front.remote
+        if (d.initiative.private(p) or d.policy.limit(p,"plan")<2 or d.front.remote
                 or dialog.safe(text,500)=="Inhalt gesperrt" or not text.isprintable()):
             return slot,None
-        if ctx and (not semantic.enabled(ctx) or not capabilities.permitted(ctx,"location")
+        if ctx and (ctx.source.startswith("term/") and not ctx.workspace
+                    or not semantic.enabled(ctx,proposal=True) or not capabilities.permitted(ctx,"location")
                     or capabilities.reason(ctx)):
             return slot,None
         if "departure" in choices:
@@ -217,13 +218,13 @@ class Locations(Updater):
             return slot,None
         if ctx:
             choices=d.assistance.ranked(ctx,choices)
-            name=await semantic.select(ctx,text,choices)
+            name=await semantic.select(ctx,text,choices,proposal=True)
         else:
-            name=await semantic.choose(d.front,text,choices,p)
-        if (not self.valid(p,slot,version,epoch,cfg) or d.policy.limit(p,"plan")<3
+            name=await semantic.choose(d.front,text,choices,p,proposal=True)
+        if (not self.valid(p,slot,version,epoch,cfg) or d.policy.limit(p,"plan")<2
                 or d.initiative.private(p)):
             raise ValueError()
-        return slot,name if name in choices else None
+        return slot,targets.Target(name,(text,),(slot,version)) if name in choices else None
 
     def answer(self,p,slot,kind,text,*,ctx=None,ref=None):
         if kind=="private":

@@ -93,7 +93,9 @@ class Routing(base.Rig, unittest.IsolatedAsyncioTestCase):
                 self.assertFalse({"tools","tool_choice"} & body.keys())
                 self.assertIn("Keine Werkzeuge",body["messages"][0]["content"])
             route=control.choose(self.m.report(),control.settings(desk,self.p),"selection")
-            self.assertEqual(route.name,"analysis" if expected=="hermes" else "fast")
+            self.assertEqual((route.name,route.level),("analysis",min(plan,level)))
+            if expected!="hermes":
+                self.assertEqual(route.reason,"Nur Vorschläge")
         desk.set_policy(self.p,4,{"plan":1})
         self.up.requests.clear()
         self.assertEqual((await self.post("chat",prompt="/analyse Rechne")).status,403)
@@ -117,7 +119,7 @@ class Routing(base.Rig, unittest.IsolatedAsyncioTestCase):
         self.assertEqual(desk.policy.view(self.p),before)
         self.assertEqual(desk.policy.limit(self.p,"plan"),2)
         selection=control.choose(self.m.report(),control.settings(desk,self.p),"selection")
-        self.assertEqual(selection.name,"fast")  # Control centre shows rules only.
+        self.assertEqual((selection.name,selection.level,selection.reason),("analysis",2,"Nur Vorschläge"))
         self.assertEqual(await semantic.choose(self.front,"Mein Tag",["calendar"],self.p),"chat")
         with self.assertRaises(ValueError):
             control.prepare(desk,self.p,dict(action="modelRetest",config=self.m.signature[:12],
@@ -357,6 +359,49 @@ class Routing(base.Rig, unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await semantic.choose(self.front,"Mein Tag",["calendar"],self.p),"chat")
         self.assertEqual(len(self.up.requests),3)
         self.assertFalse(intent_schema.valid({"schema":{"properties":{"intent":{"enum":["chat","light"]}}}}))
+
+    async def test_confirmation_rechecks_tool_limit_and_current_measurements(self):
+        desk=self.front.desk
+        session=self.front.sessions[self.sid]
+        self.qualify()
+        self.up.message={"content":'{"intent":"calendar"}'}
+        question="Wie voll ist mein Tag?"
+        with patch("app.speakers.dialog.local_read") as read:
+            desk.set_policy(self.p,4,{"plan":3,"calendar":2})
+            self.assertEqual((await self.post("chat",prompt=question)).status,403)
+            self.assertNotIn("targetChoice",session)
+            self.cap(4)
+            for reason in ("quote","stale","revoked"):
+                self.assertIn("Bestätige Ziel",await self.answer(question))
+                phrase=session["targetChoice"].phrase
+                if reason=="quote":
+                    phrase="„"+phrase+"“?"
+                elif reason=="stale":
+                    self.m.created["analysis"]-=8*86400
+                else:
+                    desk.set_policy(self.p,4,{"plan":2,"calendar":3})
+                self.assertIn("Keine Aktion",await self.answer(phrase))
+                self.assertNotIn("targetChoice",session)
+                self.qualify()
+            read.assert_not_called()
+
+    async def test_confirmed_inventory_preserves_follow_up_and_reports_absent_item(self):
+        self.qualify()
+        session=self.front.sessions[self.sid]
+        desk=self.front.desk
+        for color,code in (("Rot","LED1"),("Grün","LED2")):
+            value=dict(name="LED "+color,code=code,kind="supply",unit="Stück",amount=8,place="Regal",minimum=2)
+            draft=desk.inventory.request(self.p,session,dict(verb="create",value=value))
+            await desk.confirm(self.p,session,dict(token=draft["token"],code=self.code))
+        self.up.message={"content":'{"intent":"inventory"}'}
+        self.assertIn("Bestätige Ziel",await self.answer("Gibt es bei uns noch LED?"))
+        choices=await self.answer(session["targetChoice"].phrase)
+        self.assertIn("Bitte Nummer",choices)
+        selected=choices.split("2. ",1)[1].split(" (",1)[0]
+        self.assertIn(selected,await self.answer("2"))
+        self.assertIn("Bestätige Ziel",await self.answer("Gibt es bei uns noch Leuchtdiodenhalter?"))
+        self.assertIn("Kein passender Eintrag",await self.answer(session["targetChoice"].phrase))
+        self.assertEqual(len(self.up.requests),2)
 
     async def test_retest_restricted_and_no_prompt(self):
         self.qualify()

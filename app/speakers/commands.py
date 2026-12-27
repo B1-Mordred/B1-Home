@@ -14,7 +14,7 @@ from ..inventory import commands as stock
 from ..assistance import knowledge as relations
 from ..delegation import voice as work_voice
 from .quality import WHY as DIAGNOSIS
-from . import capabilities, dialog, preferences, recovery, rooms, routing, semantic, websearch
+from . import capabilities, dialog, preferences, recovery, rooms, routing, semantic, targets, websearch
 from .model import ShortSpeech
 from .. import public_lookup
 from .profiles import normal
@@ -376,7 +376,7 @@ async def research_answer(hub, ctx, intent, auto):
     started = time.monotonic()
     reply, ctx.report = await websearch.answer(
         hub.front, intent.arg, check, ctx.report, intent.value, synthesis=synthesis,
-        refine=public_lookup.voice_auto(ctx) and hub.dialog.allowed(ctx),
+        refine=not getattr(ctx,"classified_report",False) and public_lookup.voice_auto(ctx) and hub.dialog.allowed(ctx),
         full=not short and not ctx.overlap, automatic=auto)
     check()
     if intent.arg and hub.front.research_enabled:
@@ -433,6 +433,12 @@ async def situational_reply(ctx,text,shared):
     selection=await sites.resolve(ctx.project,text,ctx.reference,ctx)
     if selection[1] and (privacy.shared_room(ctx) or ctx.hub.sound.epoch!=epoch or ctx.hub.sound.muted()):
         raise ValueError()
+    if isinstance(selection[1],targets.Target):
+        choice=selection[1]
+        notice=offer_target(ctx,choice)
+        if notice:
+            return notice
+        selection=(selection[0],choice.name)
     return location_reply(ctx,text,shared,selection)
 
 
@@ -459,7 +465,31 @@ def location_reply(ctx,text,shared,selection=None):
     return reply[:380].rstrip()
 
 
+def offer_target(ctx, choice):
+    ctx.intent=Intent("capabilities",1,"speakers")
+    return targets.offer(ctx.hub.front.desk,ctx.project,choice,ctx=ctx)
+
+
+async def voice_confirmation(ctx,text,previous):
+    response=targets.response(text,previous)
+    if response is None:
+        return None
+    ctx.intent=Intent("capabilities",1,"speakers")
+    if response==targets.CANCELLED:
+        return targets.CANCELLED
+    return await targets.approved(ctx.hub.front.desk,ctx.project,response,ctx)
+
+
 async def dispatch(hub, ctx, text):
+    confirmed=await voice_confirmation(ctx,text,getattr(ctx,"target",None))
+    if confirmed:
+        if isinstance(confirmed,str):
+            return confirmed
+        if confirmed.site:
+            return location_reply(ctx,confirmed.args[0],False,(confirmed.site[0],confirmed.name))
+        intent=Intent(confirmed.name,3,confirmed.name,*confirmed.args)
+        return await execute(hub,ctx,intent)
+
     from ..wled import voice as lights
     from ..discovery import voice as directory
     if answer:=directory.reply(ctx,text):
@@ -555,7 +585,14 @@ async def dispatch(hub, ctx, text):
             if name == "askWeb" and not recovery.eligible(ctx, text):
                 intent = Intent("capabilities", 1, "speakers", "fresh")
             elif args:
-                intent = Intent(name, 3, "research" if name == "web" else name, *args)
+                if name=="web":
+                    # A classifier can inspect the existing report, never launch a new search.
+                    if args[0] or args[1] not in semantic.REPORT:
+                        raise ValueError()
+                    ctx.classified_report=True
+                    intent=Intent("web",3,"research",*args)
+                else:
+                    return offer_target(ctx,targets.Target(name,args))
     # Rules, context and semantic classification can turn ordinary speech into
     # a personal read. Presence can change while the classifier is running.
     shared = shared or privacy.shared_room(ctx)
@@ -566,6 +603,13 @@ async def dispatch(hub, ctx, text):
             return privacy.deliver(ctx, Intent("calendar", 3, "calendar", "next"))
         if intent.name in {"partner", "handoff"}:
             raise ValueError()
+    return await execute(hub,ctx,intent,auto,text,shared)
+
+
+async def execute(hub,ctx,intent,auto=False,text="",shared=False):
+    from ..discovery import voice as directory
+    short=getattr(ctx,"short",False)
+    stream=ctx.stream
     ctx.intent = intent
     if intent.name in {"inventory", "booking"} and not short and not ctx.overlap:
         if intent.name not in ctx.rights or capabilities.level(ctx, "inventory", "memory") < intent.level:

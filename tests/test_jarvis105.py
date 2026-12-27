@@ -8,7 +8,9 @@ import json
 import time
 
 import test_jarvis80 as voice
+from test_jarvis85 import check_target_confirmation, confirmation_phrase
 from test_location import HOME, weather
+from app import authority
 from app.places import assistant, feeds, outlook, queries
 from app.service_health import Health
 from app.speakers import preferences, recovery, routing, semantic, websearch
@@ -221,6 +223,7 @@ class Everyday(voice.base.Rig,unittest.IsolatedAsyncioTestCase):
             read.assert_not_called()
 
     async def test_semantic_classification_can_only_select_existing_read(self):
+        self.qualified_selection()
         await self.enable(["semantic","location","research","context","calendar"])
         text="Werde ich morgen nass?"
         with patch.object(semantic,"choose",AsyncMock(return_value="umbrella")) as choose:
@@ -229,12 +232,46 @@ class Everyday(voice.base.Rig,unittest.IsolatedAsyncioTestCase):
             self.assertEqual(choose.await_count,2)
             self.assertEqual(tuple(choose.await_args.args[2]),("umbrella",))
         with patch.object(semantic,"choose",AsyncMock(return_value="calendar")) as choose:
-            self.assertIn("Termin",await self.ask("Wie voll ist mein Tag morgen?"))
-            self.assertIn("Termin",await self.talk("Wie voll ist mein Tag morgen?"))
+            for send in (self.ask,self.talk):
+                answer=await send("Wie voll ist mein Tag morgen?")
+                phrase=confirmation_phrase(self,answer,"Kalender")
+                self.assertIn("Kein Termin",await send(phrase))
             self.assertEqual(choose.await_count,2)
         with patch.object(semantic,"choose",AsyncMock(return_value="booking")):
             self.assertEqual(await self.sites.resolve(self.p,text),("home",None))
             self.assertIsNone(await semantic.typed(self.d,self.p,"Wie voll ist mein Tag morgen?"))
+
+    async def test_typed_target_rejection_expiry_and_single_use(self):
+        self.qualified_selection()
+        session=self.front.sessions[self.sid]
+        await check_target_confirmation(self,self.ask,lambda: session.get("targetChoice"))
+
+    async def test_typed_target_cannot_be_confirmed_in_another_session(self):
+        self.qualified_selection()
+        with patch.object(semantic,"choose",return_value="tasks"),patch("app.speakers.dialog.local_read") as read:
+            answer=await self.ask("Weißt du, was muss ich noch erledigen?")
+            phrase=confirmation_phrase(self,answer,"Aufgaben")
+            await self.login()
+            await self.ask(phrase)
+            read.assert_not_called()
+            self.assertFalse(self.up.requests)
+
+    async def test_plan_level_two_only_suggests_personal_reads(self):
+        self.d.set_policy(self.p,4,{**dict.fromkeys(authority.TOOLS,4),"plan":2})
+        self.qualified_selection()
+        await self.enable(["semantic","calendar","context"])
+        with patch.object(semantic,"choose",return_value="calendar") as choose, \
+                patch("app.speakers.dialog.local_read") as read:
+            for send in (self.ask,self.talk):
+                reply=await send("Wie voll ist mein Tag morgen?")
+                for expected in ("Vorschlag","Kalender","Stufe 3"):
+                    self.assertIn(expected,reply)
+                self.assertNotIn("Bestätige Ziel",reply)
+            self.assertEqual(choose.await_count,2)
+            self.assertTrue(all(call.kwargs["proposal"] for call in choose.await_args_list))
+            read.assert_not_called()
+        self.assertNotIn("targetChoice",self.front.sessions[self.sid])
+        self.assertFalse(self.h.dialog.targets or self.up.requests)
 
     async def test_typed_location_selection_is_bound_to_the_actual_project(self):
         await self.enable(["location","research"])
@@ -244,7 +281,7 @@ class Everyday(voice.base.Rig,unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.up.requests)
 
     async def test_profile_change_while_classifying_and_stale_cache(self):
-        async def revoke(*args):
+        async def revoke(*args, **kwargs):
             self.sites.store(self.p,"home",self.cfg)
             return "umbrella"
         with patch.object(semantic,"choose",revoke):
@@ -326,19 +363,24 @@ class Everyday(voice.base.Rig,unittest.IsolatedAsyncioTestCase):
 
     async def test_terminal_uses_its_own_site_and_blocks_shared_outputs(self):
         from app.speakers import terminal
+        self.qualified_selection()
         rights=["location","research","context","semantic","tasks"]
         person=SimpleNamespace(rights=rights,ident="synthetic",level=4)
         self.sites.store(self.p,"term/buero",dict(self.cfg,city="Musterort"))
         r=dict(p=self.p,name="buero",identity="one")
-        async def run(question):
-            return await terminal.answer(self.d.world,self.h,r,person,question,Mock(),self.h.sound.epoch,workspace=True)
+        async def run(question,target=None):
+            return await terminal.answer(self.d.world,self.h,r,person,question,Mock(),self.h.sound.epoch,
+                                         workspace=True,target=target)
         with patch.object(self.d.world,"level",return_value=4),patch.object(self.d.world,"require"):
             answer,_,_=await run("Brauche ich morgen einen Schirm?")
             self.assertIn("Musterort",answer)
             self.assertNotIn("80 %",answer)
             with patch.object(semantic,"choose",AsyncMock(return_value="tasks")):
-                answer,_,_=await run("Was ist auf meiner To-do-Liste?")
-                self.assertIn("Aufgabe",answer)
+                answer,_,ctx=await run("Was ist auf meiner To-do-Liste?")
+                phrase=confirmation_phrase(self,answer,"Aufgaben")
+                pending=self.h.dialog.targets.pop(self.h.dialog.key(ctx))
+                answer,_,_=await run(phrase,pending)
+                self.assertIn("Keine offenen Aufgaben",answer)
             r["shared"]=True
             with self.assertRaises(ValueError):
                 await run("Brauche ich morgen einen Schirm?")
