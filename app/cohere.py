@@ -80,6 +80,12 @@ class Engine:
                        audio_chunk_index=inputs["audio_chunk_index"])[0].strip()
 
 
+def status_reply(versions):
+    # The existing health check reads only the first 64 bytes on this socket.
+    ordered = {"nano": versions["nano"], **versions}
+    return json.dumps(ordered).encode()
+
+
 def serve():
     import torch
     torch.set_num_threads(4)
@@ -92,6 +98,7 @@ def serve():
     for name in allowed:
         verify(ROOT/name,manifest[name])
         versions[name]=hashlib.sha256(json.dumps(manifest[name],sort_keys=True).encode()).hexdigest()
+    status=status_reply(versions)
     engine=Engine()
     if SOCKET.is_socket():
         SOCKET.unlink()
@@ -113,7 +120,7 @@ def serve():
                     with conn.makefile("rb") as f:
                         name=f.readline(8).strip().decode("ascii")
                         if name=="status":
-                            conn.sendall(json.dumps(versions,sort_keys=True).encode())
+                            conn.sendall(status)
                             continue
                         raw=f.read(LIMIT+1)
                     if name not in allowed or not 0<len(raw)<=LIMIT or len(raw)%2:

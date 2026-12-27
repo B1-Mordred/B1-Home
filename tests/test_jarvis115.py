@@ -528,6 +528,15 @@ class Speech(unittest.TestCase):
         with patch.object(cohere.resources,"sensors",return_value=(dict(GOOD,battery=True),None)):
             self.assertFalse(cohere.permitted("nano",True))
 
+    def test_cohere_health_prefix_keeps_both_revisions(self):
+        nano, large = "a"*64, "b"*64
+        for versions in ({"nano":nano}, {"2b":large,"nano":nano}, {"nano":nano,"2b":large}):
+            payload = cohere.status_reply(versions)
+            self.assertIn(b'"nano"',payload[:64])
+            self.assertEqual(json.loads(payload),versions)
+        with self.assertRaises(KeyError):
+            cohere.status_reply({"2b":large})
+
     def test_integrity_includes_non_weights_and_links(self):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp)
