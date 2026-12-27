@@ -2,6 +2,12 @@
 
 Die [Auswertung nach Aufgabe](qualitaet.md) zeigt Kurzdialog, Logik, Zielauswahl und die Erkennung von Stopp und Verneinung getrennt. Die [Testanleitung](../tools/B1-Modellvergleich/QUALITAET.md) beschreibt das erneute Auswerten und den lokalen A/B-Test.
 
+## Modelloptimierung vom 27. Dezember 2026
+
+**[Promptvarianten A und B auf den beiden lokalen Referenzrouten](2026-12-27-modelloptimierung/auswertung.md)** · [Schnell](2026-12-27-modelloptimierung/schnell.json) · [Analyse](2026-12-27-modelloptimierung/analyse.json) · [Prüfsummen](2026-12-27-modelloptimierung/pruefsummen.sha256)
+
+Drei Runden mit jeweils 34 Aufgaben und zwei Anweisungen pro Profil. Die Analyse erreichte mit B 99/102 Treffer und bestand alle 33 kritischen Prüfungen. Die schnelle Route erreichte 36/102 Treffer. Trotz weniger JSON-Fehler stieg dort die Zahl der falschen Zielentscheidungen von 12 auf 27.
+
 ## Spracherkennung auf B1 am 26. und 27. Dezember 2026
 
 **[Cohere Transcribe 2 Nano, 2B, Whisper und Vosk im Vergleich](2026-12-26-medientest/cohere-vergleich.md)** · [Einzelwerte](2026-12-26-medientest/audio-vier.json)

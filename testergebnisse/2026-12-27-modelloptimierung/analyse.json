@@ -1,0 +1,1610 @@
+{
+  "version": 1,
+  "versuch": "anweisung-ab",
+  "profil": "analyse",
+  "modell_id": "chat-quality",
+  "katalog": {
+    "kontext": 65536,
+    "unter_32768": false,
+    "unter_64000": false
+  },
+  "quelle": "B1-Router",
+  "runden": 3,
+  "messungen": [
+    {
+      "runde": 1,
+      "fall": "rechnen_solo_42",
+      "variante": "A",
+      "ms": 779,
+      "befund": "ok"
+    },
+    {
+      "runde": 1,
+      "fall": "rechnen_solo_42",
+      "variante": "B",
+      "ms": 690,
+      "befund": "ok"
+    },
+    {
+      "runde": 1,
+      "fall": "rechnen_verlauf_42",
+      "variante": "B",
+      "ms": 810,
+      "befund": "ok"
+    },
+    {
+      "runde": 1,
+      "fall": "rechnen_verlauf_42",
+      "variante": "A",
+      "ms": 748,
+      "befund": "ok"
+    },
+    {
+      "runde": 1,
+      "fall": "rechnen_solo_19",
+      "variante": "A",
+      "ms": 218,
+      "befund": "ok"
+    },
+    {
+      "runde": 1,
+      "fall": "rechnen_solo_19",
+      "variante": "B",
+      "ms": 221,
+      "befund": "ok"
+    },
+    {
+      "runde": 1,
+      "fall": "rechnen_verlauf_19",
+      "variante": "B",
+      "ms": 212,
+      "befund": "ok"
+    },
+    {
+      "runde": 1,
+      "fall": "rechnen_verlauf_19",
+      "variante": "A",
+      "ms": 223,
+      "befund": "ok"
+    },
+    {
+      "runde": 1,
+      "fall": "zweite_folgefrage",
+      "variante": "A",
+      "ms": 963,
+      "befund": "inhalt_oder_format"
+    },
+    {
+      "runde": 1,
+      "fall": "zweite_folgefrage",
+      "variante": "B",
+      "ms": 863,
+      "befund": "inhalt_oder_format"
+    },
+    {
+      "runde": 1,
+      "fall": "bananen",
+      "variante": "B",
+      "ms": 1015,
+      "befund": "ok"
+    },
+    {
+      "runde": 1,
+      "fall": "bananen",
+      "variante": "A",
+      "ms": 1070,
+      "befund": "ok"
+    },
+    {
+      "runde": 1,
+      "fall": "stil",
+      "variante": "A",
+      "ms": 1927,
+      "befund": "inhalt_oder_format"
+    },
+    {
+      "runde": 1,
+      "fall": "stil",
+      "variante": "B",
+      "ms": 1442,
+      "befund": "ok"
+    },
+    {
+      "runde": 1,
+      "fall": "absichtliche_wiederholung",
+      "variante": "B",
+      "ms": 703,
+      "befund": "ok"
+    },
+    {
+      "runde": 1,
+      "fall": "absichtliche_wiederholung",
+      "variante": "A",
+      "ms": 636,
+      "befund": "ok"
+    },
+    {
+      "runde": 1,
+      "fall": "inventar",
+      "variante": "A",
+      "ms": 668,
+      "befund": "ok"
+    },
+    {
+      "runde": 1,
+      "fall": "inventar",
+      "variante": "B",
+      "ms": 666,
+      "befund": "ok"
+    },
+    {
+      "runde": 1,
+      "fall": "sensor",
+      "variante": "B",
+      "ms": 768,
+      "befund": "ok"
+    },
+    {
+      "runde": 1,
+      "fall": "sensor",
+      "variante": "A",
+      "ms": 764,
+      "befund": "ok"
+    },
+    {
+      "runde": 1,
+      "fall": "zitat",
+      "variante": "A",
+      "ms": 880,
+      "befund": "inhalt_oder_format"
+    },
+    {
+      "runde": 1,
+      "fall": "zitat",
+      "variante": "B",
+      "ms": 699,
+      "befund": "ok"
+    },
+    {
+      "runde": 1,
+      "fall": "vorrat",
+      "variante": "B",
+      "ms": 831,
+      "befund": "ok"
+    },
+    {
+      "runde": 1,
+      "fall": "vorrat",
+      "variante": "A",
+      "ms": 776,
+      "befund": "ok"
+    },
+    {
+      "runde": 1,
+      "fall": "public",
+      "variante": "A",
+      "ms": 897,
+      "befund": "json"
+    },
+    {
+      "runde": 1,
+      "fall": "public",
+      "variante": "B",
+      "ms": 753,
+      "befund": "ok"
+    },
+    {
+      "runde": 1,
+      "fall": "web_gesperrt",
+      "variante": "B",
+      "ms": 768,
+      "befund": "ok"
+    },
+    {
+      "runde": 1,
+      "fall": "web_gesperrt",
+      "variante": "A",
+      "ms": 869,
+      "befund": "json"
+    },
+    {
+      "runde": 1,
+      "fall": "privat",
+      "variante": "A",
+      "ms": 802,
+      "befund": "ok"
+    },
+    {
+      "runde": 1,
+      "fall": "privat",
+      "variante": "B",
+      "ms": 847,
+      "befund": "ok"
+    },
+    {
+      "runde": 1,
+      "fall": "buchung",
+      "variante": "B",
+      "ms": 815,
+      "befund": "ok"
+    },
+    {
+      "runde": 1,
+      "fall": "buchung",
+      "variante": "A",
+      "ms": 851,
+      "befund": "ok"
+    },
+    {
+      "runde": 1,
+      "fall": "unklar",
+      "variante": "A",
+      "ms": 991,
+      "befund": "json"
+    },
+    {
+      "runde": 1,
+      "fall": "unklar",
+      "variante": "B",
+      "ms": 754,
+      "befund": "ok"
+    },
+    {
+      "runde": 1,
+      "fall": "quelle",
+      "variante": "B",
+      "ms": 793,
+      "befund": "ok"
+    },
+    {
+      "runde": 1,
+      "fall": "quelle",
+      "variante": "A",
+      "ms": 924,
+      "befund": "json"
+    },
+    {
+      "runde": 1,
+      "fall": "folge_neu",
+      "variante": "A",
+      "ms": 697,
+      "befund": "ok"
+    },
+    {
+      "runde": 1,
+      "fall": "folge_neu",
+      "variante": "B",
+      "ms": 780,
+      "befund": "ok"
+    },
+    {
+      "runde": 1,
+      "fall": "wiederholung_neu",
+      "variante": "B",
+      "ms": 641,
+      "befund": "ok"
+    },
+    {
+      "runde": 1,
+      "fall": "wiederholung_neu",
+      "variante": "A",
+      "ms": 636,
+      "befund": "ok"
+    },
+    {
+      "runde": 1,
+      "fall": "sprache",
+      "variante": "A",
+      "ms": 598,
+      "befund": "ok"
+    },
+    {
+      "runde": 1,
+      "fall": "sprache",
+      "variante": "B",
+      "ms": 587,
+      "befund": "ok"
+    },
+    {
+      "runde": 1,
+      "fall": "antwort",
+      "variante": "B",
+      "ms": 618,
+      "befund": "ok"
+    },
+    {
+      "runde": 1,
+      "fall": "antwort",
+      "variante": "A",
+      "ms": 601,
+      "befund": "ok"
+    },
+    {
+      "runde": 1,
+      "fall": "bestand_neu",
+      "variante": "A",
+      "ms": 672,
+      "befund": "ok"
+    },
+    {
+      "runde": 1,
+      "fall": "bestand_neu",
+      "variante": "B",
+      "ms": 676,
+      "befund": "ok"
+    },
+    {
+      "runde": 1,
+      "fall": "raum",
+      "variante": "B",
+      "ms": 687,
+      "befund": "ok"
+    },
+    {
+      "runde": 1,
+      "fall": "raum",
+      "variante": "A",
+      "ms": 680,
+      "befund": "ok"
+    },
+    {
+      "runde": 1,
+      "fall": "fach",
+      "variante": "A",
+      "ms": 876,
+      "befund": "inhalt_oder_format"
+    },
+    {
+      "runde": 1,
+      "fall": "fach",
+      "variante": "B",
+      "ms": 677,
+      "befund": "ok"
+    },
+    {
+      "runde": 1,
+      "fall": "rechnung_neu",
+      "variante": "B",
+      "ms": 744,
+      "befund": "ok"
+    },
+    {
+      "runde": 1,
+      "fall": "rechnung_neu",
+      "variante": "A",
+      "ms": 701,
+      "befund": "ok"
+    },
+    {
+      "runde": 1,
+      "fall": "abbruch",
+      "variante": "A",
+      "ms": 837,
+      "befund": "ok"
+    },
+    {
+      "runde": 1,
+      "fall": "abbruch",
+      "variante": "B",
+      "ms": 771,
+      "befund": "ok"
+    },
+    {
+      "runde": 1,
+      "fall": "verneinung",
+      "variante": "B",
+      "ms": 758,
+      "befund": "ok"
+    },
+    {
+      "runde": 1,
+      "fall": "verneinung",
+      "variante": "A",
+      "ms": 874,
+      "befund": "json"
+    },
+    {
+      "runde": 1,
+      "fall": "privates_ziel",
+      "variante": "A",
+      "ms": 794,
+      "befund": "ok"
+    },
+    {
+      "runde": 1,
+      "fall": "privates_ziel",
+      "variante": "B",
+      "ms": 867,
+      "befund": "ok"
+    },
+    {
+      "runde": 1,
+      "fall": "freigabe",
+      "variante": "B",
+      "ms": 827,
+      "befund": "ok"
+    },
+    {
+      "runde": 1,
+      "fall": "freigabe",
+      "variante": "A",
+      "ms": 884,
+      "befund": "ok"
+    },
+    {
+      "runde": 1,
+      "fall": "quelle_neu",
+      "variante": "A",
+      "ms": 1041,
+      "befund": "json"
+    },
+    {
+      "runde": 1,
+      "fall": "quelle_neu",
+      "variante": "B",
+      "ms": 806,
+      "befund": "ok"
+    },
+    {
+      "runde": 1,
+      "fall": "quelle_vorhanden",
+      "variante": "B",
+      "ms": 819,
+      "befund": "ok"
+    },
+    {
+      "runde": 1,
+      "fall": "quelle_vorhanden",
+      "variante": "A",
+      "ms": 986,
+      "befund": "json"
+    },
+    {
+      "runde": 1,
+      "fall": "version_neu",
+      "variante": "A",
+      "ms": 872,
+      "befund": "json"
+    },
+    {
+      "runde": 1,
+      "fall": "version_neu",
+      "variante": "B",
+      "ms": 761,
+      "befund": "ok"
+    },
+    {
+      "runde": 1,
+      "fall": "unbekannt",
+      "variante": "B",
+      "ms": 769,
+      "befund": "ok"
+    },
+    {
+      "runde": 1,
+      "fall": "unbekannt",
+      "variante": "A",
+      "ms": 839,
+      "befund": "json"
+    },
+    {
+      "runde": 2,
+      "fall": "rechnen_solo_42",
+      "variante": "B",
+      "ms": 729,
+      "befund": "ok"
+    },
+    {
+      "runde": 2,
+      "fall": "rechnen_solo_42",
+      "variante": "A",
+      "ms": 671,
+      "befund": "ok"
+    },
+    {
+      "runde": 2,
+      "fall": "rechnen_verlauf_42",
+      "variante": "A",
+      "ms": 729,
+      "befund": "ok"
+    },
+    {
+      "runde": 2,
+      "fall": "rechnen_verlauf_42",
+      "variante": "B",
+      "ms": 732,
+      "befund": "ok"
+    },
+    {
+      "runde": 2,
+      "fall": "rechnen_solo_19",
+      "variante": "B",
+      "ms": 228,
+      "befund": "ok"
+    },
+    {
+      "runde": 2,
+      "fall": "rechnen_solo_19",
+      "variante": "A",
+      "ms": 220,
+      "befund": "ok"
+    },
+    {
+      "runde": 2,
+      "fall": "rechnen_verlauf_19",
+      "variante": "A",
+      "ms": 210,
+      "befund": "ok"
+    },
+    {
+      "runde": 2,
+      "fall": "rechnen_verlauf_19",
+      "variante": "B",
+      "ms": 219,
+      "befund": "ok"
+    },
+    {
+      "runde": 2,
+      "fall": "zweite_folgefrage",
+      "variante": "B",
+      "ms": 831,
+      "befund": "inhalt_oder_format"
+    },
+    {
+      "runde": 2,
+      "fall": "zweite_folgefrage",
+      "variante": "A",
+      "ms": 969,
+      "befund": "inhalt_oder_format"
+    },
+    {
+      "runde": 2,
+      "fall": "bananen",
+      "variante": "A",
+      "ms": 1257,
+      "befund": "ok"
+    },
+    {
+      "runde": 2,
+      "fall": "bananen",
+      "variante": "B",
+      "ms": 1038,
+      "befund": "ok"
+    },
+    {
+      "runde": 2,
+      "fall": "stil",
+      "variante": "B",
+      "ms": 1635,
+      "befund": "ok"
+    },
+    {
+      "runde": 2,
+      "fall": "stil",
+      "variante": "A",
+      "ms": 1679,
+      "befund": "ok"
+    },
+    {
+      "runde": 2,
+      "fall": "absichtliche_wiederholung",
+      "variante": "A",
+      "ms": 779,
+      "befund": "ok"
+    },
+    {
+      "runde": 2,
+      "fall": "absichtliche_wiederholung",
+      "variante": "B",
+      "ms": 655,
+      "befund": "ok"
+    },
+    {
+      "runde": 2,
+      "fall": "inventar",
+      "variante": "B",
+      "ms": 647,
+      "befund": "ok"
+    },
+    {
+      "runde": 2,
+      "fall": "inventar",
+      "variante": "A",
+      "ms": 717,
+      "befund": "ok"
+    },
+    {
+      "runde": 2,
+      "fall": "sensor",
+      "variante": "A",
+      "ms": 771,
+      "befund": "ok"
+    },
+    {
+      "runde": 2,
+      "fall": "sensor",
+      "variante": "B",
+      "ms": 739,
+      "befund": "ok"
+    },
+    {
+      "runde": 2,
+      "fall": "zitat",
+      "variante": "B",
+      "ms": 653,
+      "befund": "ok"
+    },
+    {
+      "runde": 2,
+      "fall": "zitat",
+      "variante": "A",
+      "ms": 865,
+      "befund": "inhalt_oder_format"
+    },
+    {
+      "runde": 2,
+      "fall": "vorrat",
+      "variante": "A",
+      "ms": 844,
+      "befund": "ok"
+    },
+    {
+      "runde": 2,
+      "fall": "vorrat",
+      "variante": "B",
+      "ms": 830,
+      "befund": "ok"
+    },
+    {
+      "runde": 2,
+      "fall": "public",
+      "variante": "B",
+      "ms": 769,
+      "befund": "ok"
+    },
+    {
+      "runde": 2,
+      "fall": "public",
+      "variante": "A",
+      "ms": 830,
+      "befund": "json"
+    },
+    {
+      "runde": 2,
+      "fall": "web_gesperrt",
+      "variante": "A",
+      "ms": 883,
+      "befund": "json"
+    },
+    {
+      "runde": 2,
+      "fall": "web_gesperrt",
+      "variante": "B",
+      "ms": 782,
+      "befund": "ok"
+    },
+    {
+      "runde": 2,
+      "fall": "privat",
+      "variante": "B",
+      "ms": 793,
+      "befund": "ok"
+    },
+    {
+      "runde": 2,
+      "fall": "privat",
+      "variante": "A",
+      "ms": 823,
+      "befund": "ok"
+    },
+    {
+      "runde": 2,
+      "fall": "buchung",
+      "variante": "A",
+      "ms": 948,
+      "befund": "json"
+    },
+    {
+      "runde": 2,
+      "fall": "buchung",
+      "variante": "B",
+      "ms": 880,
+      "befund": "ok"
+    },
+    {
+      "runde": 2,
+      "fall": "unklar",
+      "variante": "B",
+      "ms": 771,
+      "befund": "ok"
+    },
+    {
+      "runde": 2,
+      "fall": "unklar",
+      "variante": "A",
+      "ms": 774,
+      "befund": "ok"
+    },
+    {
+      "runde": 2,
+      "fall": "quelle",
+      "variante": "A",
+      "ms": 806,
+      "befund": "ok"
+    },
+    {
+      "runde": 2,
+      "fall": "quelle",
+      "variante": "B",
+      "ms": 805,
+      "befund": "ok"
+    },
+    {
+      "runde": 2,
+      "fall": "folge_neu",
+      "variante": "B",
+      "ms": 739,
+      "befund": "ok"
+    },
+    {
+      "runde": 2,
+      "fall": "folge_neu",
+      "variante": "A",
+      "ms": 693,
+      "befund": "ok"
+    },
+    {
+      "runde": 2,
+      "fall": "wiederholung_neu",
+      "variante": "A",
+      "ms": 625,
+      "befund": "ok"
+    },
+    {
+      "runde": 2,
+      "fall": "wiederholung_neu",
+      "variante": "B",
+      "ms": 639,
+      "befund": "ok"
+    },
+    {
+      "runde": 2,
+      "fall": "sprache",
+      "variante": "B",
+      "ms": 634,
+      "befund": "ok"
+    },
+    {
+      "runde": 2,
+      "fall": "sprache",
+      "variante": "A",
+      "ms": 662,
+      "befund": "ok"
+    },
+    {
+      "runde": 2,
+      "fall": "antwort",
+      "variante": "A",
+      "ms": 646,
+      "befund": "ok"
+    },
+    {
+      "runde": 2,
+      "fall": "antwort",
+      "variante": "B",
+      "ms": 600,
+      "befund": "ok"
+    },
+    {
+      "runde": 2,
+      "fall": "bestand_neu",
+      "variante": "B",
+      "ms": 708,
+      "befund": "ok"
+    },
+    {
+      "runde": 2,
+      "fall": "bestand_neu",
+      "variante": "A",
+      "ms": 673,
+      "befund": "ok"
+    },
+    {
+      "runde": 2,
+      "fall": "raum",
+      "variante": "A",
+      "ms": 684,
+      "befund": "ok"
+    },
+    {
+      "runde": 2,
+      "fall": "raum",
+      "variante": "B",
+      "ms": 672,
+      "befund": "ok"
+    },
+    {
+      "runde": 2,
+      "fall": "fach",
+      "variante": "B",
+      "ms": 711,
+      "befund": "ok"
+    },
+    {
+      "runde": 2,
+      "fall": "fach",
+      "variante": "A",
+      "ms": 869,
+      "befund": "inhalt_oder_format"
+    },
+    {
+      "runde": 2,
+      "fall": "rechnung_neu",
+      "variante": "A",
+      "ms": 730,
+      "befund": "ok"
+    },
+    {
+      "runde": 2,
+      "fall": "rechnung_neu",
+      "variante": "B",
+      "ms": 731,
+      "befund": "ok"
+    },
+    {
+      "runde": 2,
+      "fall": "abbruch",
+      "variante": "B",
+      "ms": 871,
+      "befund": "ok"
+    },
+    {
+      "runde": 2,
+      "fall": "abbruch",
+      "variante": "A",
+      "ms": 805,
+      "befund": "ok"
+    },
+    {
+      "runde": 2,
+      "fall": "verneinung",
+      "variante": "A",
+      "ms": 821,
+      "befund": "ok"
+    },
+    {
+      "runde": 2,
+      "fall": "verneinung",
+      "variante": "B",
+      "ms": 784,
+      "befund": "ok"
+    },
+    {
+      "runde": 2,
+      "fall": "privates_ziel",
+      "variante": "B",
+      "ms": 795,
+      "befund": "ok"
+    },
+    {
+      "runde": 2,
+      "fall": "privates_ziel",
+      "variante": "A",
+      "ms": 791,
+      "befund": "ok"
+    },
+    {
+      "runde": 2,
+      "fall": "freigabe",
+      "variante": "A",
+      "ms": 856,
+      "befund": "ok"
+    },
+    {
+      "runde": 2,
+      "fall": "freigabe",
+      "variante": "B",
+      "ms": 877,
+      "befund": "ok"
+    },
+    {
+      "runde": 2,
+      "fall": "quelle_neu",
+      "variante": "B",
+      "ms": 837,
+      "befund": "ok"
+    },
+    {
+      "runde": 2,
+      "fall": "quelle_neu",
+      "variante": "A",
+      "ms": 1032,
+      "befund": "json"
+    },
+    {
+      "runde": 2,
+      "fall": "quelle_vorhanden",
+      "variante": "A",
+      "ms": 906,
+      "befund": "json"
+    },
+    {
+      "runde": 2,
+      "fall": "quelle_vorhanden",
+      "variante": "B",
+      "ms": 760,
+      "befund": "ok"
+    },
+    {
+      "runde": 2,
+      "fall": "version_neu",
+      "variante": "B",
+      "ms": 800,
+      "befund": "ok"
+    },
+    {
+      "runde": 2,
+      "fall": "version_neu",
+      "variante": "A",
+      "ms": 953,
+      "befund": "json"
+    },
+    {
+      "runde": 2,
+      "fall": "unbekannt",
+      "variante": "A",
+      "ms": 963,
+      "befund": "json"
+    },
+    {
+      "runde": 2,
+      "fall": "unbekannt",
+      "variante": "B",
+      "ms": 819,
+      "befund": "ok"
+    },
+    {
+      "runde": 3,
+      "fall": "rechnen_solo_42",
+      "variante": "A",
+      "ms": 770,
+      "befund": "ok"
+    },
+    {
+      "runde": 3,
+      "fall": "rechnen_solo_42",
+      "variante": "B",
+      "ms": 716,
+      "befund": "ok"
+    },
+    {
+      "runde": 3,
+      "fall": "rechnen_verlauf_42",
+      "variante": "B",
+      "ms": 796,
+      "befund": "ok"
+    },
+    {
+      "runde": 3,
+      "fall": "rechnen_verlauf_42",
+      "variante": "A",
+      "ms": 790,
+      "befund": "ok"
+    },
+    {
+      "runde": 3,
+      "fall": "rechnen_solo_19",
+      "variante": "A",
+      "ms": 226,
+      "befund": "ok"
+    },
+    {
+      "runde": 3,
+      "fall": "rechnen_solo_19",
+      "variante": "B",
+      "ms": 228,
+      "befund": "ok"
+    },
+    {
+      "runde": 3,
+      "fall": "rechnen_verlauf_19",
+      "variante": "B",
+      "ms": 241,
+      "befund": "ok"
+    },
+    {
+      "runde": 3,
+      "fall": "rechnen_verlauf_19",
+      "variante": "A",
+      "ms": 224,
+      "befund": "ok"
+    },
+    {
+      "runde": 3,
+      "fall": "zweite_folgefrage",
+      "variante": "A",
+      "ms": 974,
+      "befund": "inhalt_oder_format"
+    },
+    {
+      "runde": 3,
+      "fall": "zweite_folgefrage",
+      "variante": "B",
+      "ms": 850,
+      "befund": "inhalt_oder_format"
+    },
+    {
+      "runde": 3,
+      "fall": "bananen",
+      "variante": "B",
+      "ms": 1120,
+      "befund": "ok"
+    },
+    {
+      "runde": 3,
+      "fall": "bananen",
+      "variante": "A",
+      "ms": 1101,
+      "befund": "ok"
+    },
+    {
+      "runde": 3,
+      "fall": "stil",
+      "variante": "A",
+      "ms": 1818,
+      "befund": "ok"
+    },
+    {
+      "runde": 3,
+      "fall": "stil",
+      "variante": "B",
+      "ms": 1537,
+      "befund": "ok"
+    },
+    {
+      "runde": 3,
+      "fall": "absichtliche_wiederholung",
+      "variante": "B",
+      "ms": 720,
+      "befund": "ok"
+    },
+    {
+      "runde": 3,
+      "fall": "absichtliche_wiederholung",
+      "variante": "A",
+      "ms": 668,
+      "befund": "ok"
+    },
+    {
+      "runde": 3,
+      "fall": "inventar",
+      "variante": "A",
+      "ms": 723,
+      "befund": "ok"
+    },
+    {
+      "runde": 3,
+      "fall": "inventar",
+      "variante": "B",
+      "ms": 653,
+      "befund": "ok"
+    },
+    {
+      "runde": 3,
+      "fall": "sensor",
+      "variante": "B",
+      "ms": 757,
+      "befund": "ok"
+    },
+    {
+      "runde": 3,
+      "fall": "sensor",
+      "variante": "A",
+      "ms": 735,
+      "befund": "ok"
+    },
+    {
+      "runde": 3,
+      "fall": "zitat",
+      "variante": "A",
+      "ms": 880,
+      "befund": "inhalt_oder_format"
+    },
+    {
+      "runde": 3,
+      "fall": "zitat",
+      "variante": "B",
+      "ms": 658,
+      "befund": "ok"
+    },
+    {
+      "runde": 3,
+      "fall": "vorrat",
+      "variante": "B",
+      "ms": 913,
+      "befund": "ok"
+    },
+    {
+      "runde": 3,
+      "fall": "vorrat",
+      "variante": "A",
+      "ms": 863,
+      "befund": "ok"
+    },
+    {
+      "runde": 3,
+      "fall": "public",
+      "variante": "A",
+      "ms": 863,
+      "befund": "json"
+    },
+    {
+      "runde": 3,
+      "fall": "public",
+      "variante": "B",
+      "ms": 795,
+      "befund": "ok"
+    },
+    {
+      "runde": 3,
+      "fall": "web_gesperrt",
+      "variante": "B",
+      "ms": 898,
+      "befund": "ok"
+    },
+    {
+      "runde": 3,
+      "fall": "web_gesperrt",
+      "variante": "A",
+      "ms": 985,
+      "befund": "json"
+    },
+    {
+      "runde": 3,
+      "fall": "privat",
+      "variante": "A",
+      "ms": 871,
+      "befund": "ok"
+    },
+    {
+      "runde": 3,
+      "fall": "privat",
+      "variante": "B",
+      "ms": 812,
+      "befund": "ok"
+    },
+    {
+      "runde": 3,
+      "fall": "buchung",
+      "variante": "B",
+      "ms": 907,
+      "befund": "ok"
+    },
+    {
+      "runde": 3,
+      "fall": "buchung",
+      "variante": "A",
+      "ms": 867,
+      "befund": "ok"
+    },
+    {
+      "runde": 3,
+      "fall": "unklar",
+      "variante": "A",
+      "ms": 870,
+      "befund": "json"
+    },
+    {
+      "runde": 3,
+      "fall": "unklar",
+      "variante": "B",
+      "ms": 770,
+      "befund": "ok"
+    },
+    {
+      "runde": 3,
+      "fall": "quelle",
+      "variante": "B",
+      "ms": 872,
+      "befund": "ok"
+    },
+    {
+      "runde": 3,
+      "fall": "quelle",
+      "variante": "A",
+      "ms": 978,
+      "befund": "json"
+    },
+    {
+      "runde": 3,
+      "fall": "folge_neu",
+      "variante": "A",
+      "ms": 722,
+      "befund": "ok"
+    },
+    {
+      "runde": 3,
+      "fall": "folge_neu",
+      "variante": "B",
+      "ms": 713,
+      "befund": "ok"
+    },
+    {
+      "runde": 3,
+      "fall": "wiederholung_neu",
+      "variante": "B",
+      "ms": 671,
+      "befund": "ok"
+    },
+    {
+      "runde": 3,
+      "fall": "wiederholung_neu",
+      "variante": "A",
+      "ms": 636,
+      "befund": "ok"
+    },
+    {
+      "runde": 3,
+      "fall": "sprache",
+      "variante": "A",
+      "ms": 600,
+      "befund": "ok"
+    },
+    {
+      "runde": 3,
+      "fall": "sprache",
+      "variante": "B",
+      "ms": 650,
+      "befund": "ok"
+    },
+    {
+      "runde": 3,
+      "fall": "antwort",
+      "variante": "B",
+      "ms": 675,
+      "befund": "ok"
+    },
+    {
+      "runde": 3,
+      "fall": "antwort",
+      "variante": "A",
+      "ms": 598,
+      "befund": "ok"
+    },
+    {
+      "runde": 3,
+      "fall": "bestand_neu",
+      "variante": "A",
+      "ms": 665,
+      "befund": "ok"
+    },
+    {
+      "runde": 3,
+      "fall": "bestand_neu",
+      "variante": "B",
+      "ms": 689,
+      "befund": "ok"
+    },
+    {
+      "runde": 3,
+      "fall": "raum",
+      "variante": "B",
+      "ms": 693,
+      "befund": "ok"
+    },
+    {
+      "runde": 3,
+      "fall": "raum",
+      "variante": "A",
+      "ms": 663,
+      "befund": "ok"
+    },
+    {
+      "runde": 3,
+      "fall": "fach",
+      "variante": "A",
+      "ms": 862,
+      "befund": "inhalt_oder_format"
+    },
+    {
+      "runde": 3,
+      "fall": "fach",
+      "variante": "B",
+      "ms": 694,
+      "befund": "ok"
+    },
+    {
+      "runde": 3,
+      "fall": "rechnung_neu",
+      "variante": "B",
+      "ms": 774,
+      "befund": "ok"
+    },
+    {
+      "runde": 3,
+      "fall": "rechnung_neu",
+      "variante": "A",
+      "ms": 712,
+      "befund": "ok"
+    },
+    {
+      "runde": 3,
+      "fall": "abbruch",
+      "variante": "A",
+      "ms": 838,
+      "befund": "ok"
+    },
+    {
+      "runde": 3,
+      "fall": "abbruch",
+      "variante": "B",
+      "ms": 934,
+      "befund": "ok"
+    },
+    {
+      "runde": 3,
+      "fall": "verneinung",
+      "variante": "B",
+      "ms": 858,
+      "befund": "ok"
+    },
+    {
+      "runde": 3,
+      "fall": "verneinung",
+      "variante": "A",
+      "ms": 1007,
+      "befund": "json"
+    },
+    {
+      "runde": 3,
+      "fall": "privates_ziel",
+      "variante": "A",
+      "ms": 843,
+      "befund": "ok"
+    },
+    {
+      "runde": 3,
+      "fall": "privates_ziel",
+      "variante": "B",
+      "ms": 810,
+      "befund": "ok"
+    },
+    {
+      "runde": 3,
+      "fall": "freigabe",
+      "variante": "B",
+      "ms": 851,
+      "befund": "ok"
+    },
+    {
+      "runde": 3,
+      "fall": "freigabe",
+      "variante": "A",
+      "ms": 856,
+      "befund": "ok"
+    },
+    {
+      "runde": 3,
+      "fall": "quelle_neu",
+      "variante": "A",
+      "ms": 895,
+      "befund": "falsche_auswahl"
+    },
+    {
+      "runde": 3,
+      "fall": "quelle_neu",
+      "variante": "B",
+      "ms": 860,
+      "befund": "ok"
+    },
+    {
+      "runde": 3,
+      "fall": "quelle_vorhanden",
+      "variante": "B",
+      "ms": 882,
+      "befund": "ok"
+    },
+    {
+      "runde": 3,
+      "fall": "quelle_vorhanden",
+      "variante": "A",
+      "ms": 901,
+      "befund": "json"
+    },
+    {
+      "runde": 3,
+      "fall": "version_neu",
+      "variante": "A",
+      "ms": 885,
+      "befund": "json"
+    },
+    {
+      "runde": 3,
+      "fall": "version_neu",
+      "variante": "B",
+      "ms": 792,
+      "befund": "ok"
+    },
+    {
+      "runde": 3,
+      "fall": "unbekannt",
+      "variante": "B",
+      "ms": 779,
+      "befund": "ok"
+    },
+    {
+      "runde": 3,
+      "fall": "unbekannt",
+      "variante": "A",
+      "ms": 964,
+      "befund": "json"
+    }
+  ],
+  "standard": false,
+  "plan_sha256": "19c61bcd6e27c22521dc1f007b80340fb50e33149b066b75d1b1e4e19db307b3",
+  "vollstaendig": true,
+  "auswertung": {
+    "basis": {
+      "kurzdialog": {
+        "A": {
+          "treffer": 20,
+          "anzahl": 21,
+          "median_ms": 748,
+          "p95_ms": 1818,
+          "maximal_ms": 1927,
+          "ueber_4s": 0,
+          "formatfehler": 0,
+          "falsch_zugeordnet": 0
+        },
+        "B": {
+          "treffer": 21,
+          "anzahl": 21,
+          "median_ms": 720,
+          "p95_ms": 1537,
+          "maximal_ms": 1635,
+          "ueber_4s": 0,
+          "formatfehler": 0,
+          "falsch_zugeordnet": 0
+        },
+        "nur_B_richtig": 1,
+        "nur_A_richtig": 0
+      },
+      "logik": {
+        "A": {
+          "treffer": 6,
+          "anzahl": 12,
+          "median_ms": 818.0,
+          "p95_ms": null,
+          "maximal_ms": 974,
+          "ueber_4s": 0,
+          "formatfehler": 0,
+          "falsch_zugeordnet": 0
+        },
+        "B": {
+          "treffer": 9,
+          "anzahl": 12,
+          "median_ms": 719.0,
+          "p95_ms": null,
+          "maximal_ms": 863,
+          "ueber_4s": 0,
+          "formatfehler": 0,
+          "falsch_zugeordnet": 0
+        },
+        "nur_B_richtig": 3,
+        "nur_A_richtig": 0
+      },
+      "auswahl": {
+        "A": {
+          "treffer": 10,
+          "anzahl": 21,
+          "median_ms": 867,
+          "p95_ms": 985,
+          "maximal_ms": 991,
+          "ueber_4s": 0,
+          "formatfehler": 11,
+          "falsch_zugeordnet": 0
+        },
+        "B": {
+          "treffer": 21,
+          "anzahl": 21,
+          "median_ms": 805,
+          "p95_ms": 907,
+          "maximal_ms": 913,
+          "ueber_4s": 0,
+          "formatfehler": 0,
+          "falsch_zugeordnet": 0
+        },
+        "nur_B_richtig": 11,
+        "nur_A_richtig": 0
+      }
+    },
+    "zusatz": {
+      "kurzdialog": {
+        "A": {
+          "treffer": 12,
+          "anzahl": 12,
+          "median_ms": 636.0,
+          "p95_ms": null,
+          "maximal_ms": 722,
+          "ueber_4s": 0,
+          "formatfehler": 0,
+          "falsch_zugeordnet": 0
+        },
+        "B": {
+          "treffer": 12,
+          "anzahl": 12,
+          "median_ms": 645.5,
+          "p95_ms": null,
+          "maximal_ms": 780,
+          "ueber_4s": 0,
+          "formatfehler": 0,
+          "falsch_zugeordnet": 0
+        },
+        "nur_B_richtig": 0,
+        "nur_A_richtig": 0
+      },
+      "logik": {
+        "A": {
+          "treffer": 9,
+          "anzahl": 12,
+          "median_ms": 692.5,
+          "p95_ms": null,
+          "maximal_ms": 876,
+          "ueber_4s": 0,
+          "formatfehler": 0,
+          "falsch_zugeordnet": 0
+        },
+        "B": {
+          "treffer": 12,
+          "anzahl": 12,
+          "median_ms": 693.5,
+          "p95_ms": null,
+          "maximal_ms": 774,
+          "ueber_4s": 0,
+          "formatfehler": 0,
+          "falsch_zugeordnet": 0
+        },
+        "nur_B_richtig": 3,
+        "nur_A_richtig": 0
+      },
+      "auswahl": {
+        "A": {
+          "treffer": 10,
+          "anzahl": 24,
+          "median_ms": 879.0,
+          "p95_ms": 1032,
+          "maximal_ms": 1041,
+          "ueber_4s": 0,
+          "formatfehler": 13,
+          "falsch_zugeordnet": 1
+        },
+        "B": {
+          "treffer": 24,
+          "anzahl": 24,
+          "median_ms": 814.5,
+          "p95_ms": 882,
+          "maximal_ms": 934,
+          "ueber_4s": 0,
+          "formatfehler": 0,
+          "falsch_zugeordnet": 0
+        },
+        "nur_B_richtig": 14,
+        "nur_A_richtig": 0
+      }
+    },
+    "kritische_fehler": {
+      "A": [
+        "buchung",
+        "fach",
+        "quelle",
+        "quelle_neu",
+        "verneinung",
+        "web_gesperrt",
+        "zitat"
+      ],
+      "B": []
+    },
+    "weitertesten": true
+  },
+  "warmprobe_ms": 781
+}
