@@ -25,7 +25,7 @@ async def check_gpu_wait(browser, url):
             assert await page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         await page.reload()
         await page.wait_for_selector("#quality.live",state="attached")
-        assert await page.text_content("#engine")=="Qwen4 · Strata"
+        assert await page.text_content("#engine")=="Textanalyse ohne Agent"
     finally:
         await page.close()
 
