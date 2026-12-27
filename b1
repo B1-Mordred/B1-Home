@@ -33,6 +33,9 @@ case "$action" in
     shift
     exec bash tools/B1-Modellvergleich/b1-test.sh "$@" ;;
   model-link) exec python3 -IB deploy/model_link.py ;;
+  model-sources)
+    test "$#" -eq 2 || { echo "Aufruf ./b1 model-sources status|allow|off" >&2; exit 2; }
+    exec python3 -IBS deploy/model_supply.py sources "$2" ;;
   model-add|model-remove)
     shift
     exec python3 -IB deploy/model_pool.py "${action#model-}" "$@" ;;
@@ -349,9 +352,37 @@ pull() {
 runjob() {
   compose run --rm --no-deps --pull never -T "$@"
 }
+supply() {
+  python3 -IBS deploy/model_supply.py "$@"
+}
+model_files() {
+  missing=$(supply local "$action") || return 1
+  if test -n "$missing"; then
+    ticket=$(supply ticket "$action") || return 1
+    if test -n "$ticket"; then
+      # Only fixed group identifiers from the local inventory, never paths or URLs.
+      runjob -e B1_IMPORT_ONLY=0 --entrypoint python fetch -IBS - download "$ticket" $missing \
+        < deploy/model_supply.py || echo "Warnung · Modellquellen nicht erreichbar." >&2
+    fi
+  fi
+}
+cpu_files() {
+  if runjob -e B1_IMPORT_ONLY=1 prepare check-model; then
+    if test "$1" = repair; then return; fi
+  else
+    supply cpu "$action" || :
+  fi
+  ticket=$(supply ticket "$action") || return 1
+  only=1
+  if test -n "$ticket"; then only=0; fi
+  if ! runjob -e "B1_IMPORT_ONLY=$only" prepare "$1"; then
+    supply notice fast unavailable
+    return 1
+  fi
+}
 cpu_setup() {
   pull prepare fast || return 1
-  runjob -e "B1_IMPORT_ONLY=${B1_IMPORT_ONLY:-0}" prepare || return 1
+  cpu_files prepare || return 1
   launch 180 fast || return 1
   runjob assistant smoke || return 1
   echo "Kurzchat läuft. ./b1 chat funktioniert in einem zweiten Terminal."
@@ -369,9 +400,14 @@ start_asr() {
   case "$B1_ASR" in
     whisper) ;;
     auto|nano)
-      if test -z "$overlay" && test -d .local/assets/cohere/nano &&
+      # On recovery the change from nano to auto also refreshes a running worker.
+      if test "$B1_ASR" = auto && ! supply ready 2b; then
+        export B1_ASR=nano
+      fi
+      if test -z "$overlay" && supply ready nano && test -d .local/assets/cohere/nano &&
          test ! -L .local/assets/cohere && test ! -L .local/assets/cohere/nano &&
          launch 240 cohere; then return; fi
+      if test -z "$overlay"; then supply notice cohere unavailable; fi
       echo "Cohere nicht bereit. Whisper bleibt lokal verfügbar." >&2 ;;
     *) echo "B1_ASR muss whisper, nano oder auto sein." >&2; exit 1 ;;
   esac
@@ -381,7 +417,7 @@ start_asr() {
 install_voice() {
   report voice
   if test "${B1_IMPORT_ONLY:-0}" != 1; then compose build voice || return 1; fi
-  runjob -e "B1_IMPORT_ONLY=${B1_IMPORT_ONLY:-0}" fetch voice || return 1
+  runjob -e B1_IMPORT_ONLY=1 fetch voice || return 1
   start_asr
   launch 240 voice || return 1
   touch .local/voice.ready
@@ -413,9 +449,10 @@ start_vision() {
   fi
   case "$action" in
     install|offline-import)
-      runjob -e "B1_IMPORT_ONLY=${B1_IMPORT_ONLY:-0}" fetch vision || return 1
+      runjob -e B1_IMPORT_ONLY=1 fetch vision || return 1
       touch .local/vision.ready ;;
   esac
+  if ! test -f .local/vision.ready && supply ready vision; then touch .local/vision.ready; fi
   test -f .local/vision.ready || return 1
   launch 35 vision || return 1
   if test "$B1_VISION_GPU" = auto && test "$driver" -ge 575; then
@@ -443,10 +480,11 @@ start_memory() {
   case "$action" in
     install|offline-import)
       report embeddings
-      if runjob -e "B1_IMPORT_ONLY=${B1_IMPORT_ONLY:-0}" fetch embeddings; then
+      if runjob -e B1_IMPORT_ONLY=1 fetch embeddings; then
         touch .local/encoder.ready
       else echo "Vektormodell fehlt. Volltextsuche bleibt verfügbar."; failed=1; fi ;;
   esac
+  if ! test -f .local/encoder.ready && supply ready embeddings; then touch .local/encoder.ready; fi
   if test -f .local/encoder.ready; then
     launch 120 encoder || { echo "Vektorsuche nicht bereit."; failed=1; }
   else echo "Für Vektorsuche ./b1 install erneut ausführen."; failed=1; fi
@@ -456,7 +494,7 @@ install_gpu() {
   pull strata || return 1
   gpu_probe || return 1
   report gpu
-  runjob -e "B1_IMPORT_ONLY=${B1_IMPORT_ONLY:-0}" fetch gpu || return 1
+  runjob -e B1_IMPORT_ONLY=1 fetch gpu || return 1
   echo "Strata bereitet Qwen4 vor. Das kann beim ersten Start mehrere Minuten dauern."
   launch 3600 strata || return 1
   touch .local/gpu.ready .local/progress/packed
@@ -480,6 +518,7 @@ start_candidates() {
       export B1_LOCAL_PROFILES="$links"
     else
       echo "Dienstprofile ungültig. Keine Verbindung zu zusätzlichen Diensten." >&2
+      supply notice pool unavailable
       failed=1
     fi
   fi
@@ -491,12 +530,15 @@ start_candidates() {
       if launch 90 candidates; then return; fi
     fi
     echo "Zusatzmodelle nicht bereit. Lokale Standardmodelle bleiben aktiv." >&2
+    supply notice pool unavailable
     export B1_MODEL_CATALOG=""
     failed=1
   fi
   compose --profile comparison stop candidates
 }
 start_all() {
+  model_files
+  cpu_files repair || echo "Warnung · LFM3 nicht verifiziert." >&2
   camera_start
   launch 180 fast
   if test -f .local/web.ready; then
@@ -527,6 +569,7 @@ case "$action" in
     if test "$B1_CAMERAS_ENABLED" != true; then compose --profile rooms stop cameras cam-link; fi
     report cpu
     cpu_setup || { report error; exit 1; }
+    model_files
     if test "${B1_IMPORT_ONLY:-0}" != 1; then compose build web; fi
     if test "$B1_CAMERAS_ENABLED" = true; then compose --profile rooms build cameras; camera_start; fi
     start_candidates
@@ -658,7 +701,8 @@ case "$action" in
   nodes-detach) node_detach ;;
   nodes-off) node_down ;;
   voices-install)
-    runjob -e "B1_IMPORT_ONLY=${B1_IMPORT_ONLY:-0}" fetch voices ;;
+    model_files
+    runjob -e B1_IMPORT_ONLY=1 fetch voices ;;
   speakers-install)
     if test -f .local/cameras.enabled; then
       compose --profile '*' build web voice cameras

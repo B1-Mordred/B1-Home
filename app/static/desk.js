@@ -389,6 +389,11 @@
         $("aiSpeech").textContent=counts?["Spracherkennung · "+(asr.available.includes("nano")?"Cohere Nano":"Whisper"),
           asr.available.includes("2b")?"Cohere 2B bereit":"","Nano "+counts.nano,"Zweitprüfung "+counts.second,
           "Whisper "+counts.whisper,"Rückfragen "+counts.conflict].filter(Boolean).join(" · "):"Sprachdienst ohne Messwerte";
+        if(counts&&["nano","auto"].includes(asr.mode)){
+          const absent=(asr.mode==="auto"?["nano","2b"]:["nano"]).filter(k=>!asr.available.includes(k));
+          if(absent.length)$("aiSpeech").textContent+=" · Warnung · Cohere "+
+            absent.map(k=>k==="nano"?"Nano":"2B").join(" und ")+" derzeit nicht erreichbar";
+        }
       }
       const engines={fast:"Kurzchat",analysis:"Analyse",both:"Beide"};
       block($("benches"),"Lokale Modellwahl · "+manager.context+" Token",

@@ -8,8 +8,10 @@ import re
 import secrets
 import shutil
 import sys
+import tempfile
 import urllib.error
 import urllib.request
+from urllib.parse import urlsplit
 from pathlib import Path
 
 ALIAS = "chat-default"
@@ -27,7 +29,10 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 class HttpsOnly(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
-        if not newurl.startswith("https://"):
+        dest = urlsplit(newurl)
+        if dest.scheme != "https" or dest.netloc not in {
+                "huggingface.co", "cdn-lfs.huggingface.co", "cdn-lfs.hf.co",
+                "cdn-lfs-us-1.hf.co", "cdn-lfs-eu-1.hf.co", "cas-bridge.xethub.hf.co"}:
             raise ValueError("Download braucht HTTPS.")
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
@@ -37,26 +42,37 @@ def checksum(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def prepare(source, target, key, fetch):
+def prepare(source, target, key, fetch, *, repair=False):
     """Only invoked by the install container. Never publish an unverified file."""
     expected = source["sha256"]
     if not re.fullmatch(r"[a-f0-9]{64}", expected):
         raise ValueError("Ungültige Prüfsumme im Modellverzeichnis.")
+    if target.is_symlink() or (repair and target.exists() and checksum(target) != expected):
+        raise ValueError("Vorhandenes Gesprächsmodell prüfen.")
     if not target.is_file() or checksum(target) != expected:
         if shutil.disk_usage(target.parent).free < 1_500_000_000:
             raise OSError("Zu wenig Speicherplatz für das Gesprächsmodell.")
-        partial = target.with_suffix(".partial")
         url = "https://huggingface.co/{repository}/resolve/{revision}/{file}".format(**source)
         print("Lade das lokale Sprachmodell (ca. 1,1 GB) …", flush=True)
+        tmp = tempfile.NamedTemporaryFile(dir=target.parent,delete=False)
+        partial = Path(tmp.name)
         try:
-            with fetch(url, timeout=90) as response, partial.open("wb") as stream:
-                shutil.copyfileobj(response, stream, length=1024 * 1024)
+            with tmp as stream, fetch(url, timeout=90) as response:
+                while chunk := response.read(1024 * 1024):
+                    if stream.tell() + len(chunk) > 1_500_000_000:
+                        raise ValueError("Gesprächsmodell zu groß.")
+                    stream.write(chunk)
             if checksum(partial) != expected:
                 raise ValueError("SHA-256 stimmt nicht. Modell bleibt deaktiviert.")
             partial.chmod(0o640)
-            partial.replace(target)
+            if repair:
+                os.link(partial, target)
+            else:
+                partial.replace(target)
         finally:
             partial.unlink(missing_ok=True)
+    if repair:
+        return
     if not key.exists():
         temp = key.with_suffix(".new")
         temp.write_text(secrets.token_hex(32) + "\n", encoding="ascii")
@@ -150,17 +166,24 @@ def answer(query, history):
 
 
 def main(action):
-    if action == "prepare":
+    if action in ("prepare", "check-model", "repair"):
         source = json.loads(MANIFEST.read_text())[ALIAS]
-        client = urllib.request.build_opener(HttpsOnly())
+        target = MODELS / (ALIAS + ".gguf")
+        if action == "check-model":
+            if target.is_symlink() or not target.is_file() or checksum(target) != source["sha256"]:
+                raise SystemExit(3)
+            return
+        client = urllib.request.build_opener(urllib.request.ProxyHandler({}), HttpsOnly())
         def fetch(url, timeout):
             local = Path("/import") / source["file"]
+            if local.is_symlink() or local.parent != Path("/import"):
+                raise ValueError("Ungültiger lokaler Import.")
             if local.is_file():
                 return local.open("rb")
             if os.getenv("B1_IMPORT_ONLY") == "1":
                 raise ValueError("Offline-Datei fehlt.")
             return client.open(url, timeout=timeout)
-        prepare(source, MODELS / (ALIAS + ".gguf"), KEY, fetch)
+        prepare(source, target, KEY, fetch, repair=action == "repair")
         return
     if not any(model["id"] == ALIAS for model in api("/models")["data"]):
         raise ValueError("Alias chat-default fehlt.")

@@ -51,6 +51,17 @@ class BootstrapTests(unittest.TestCase):
             self.prepare(lambda *a, **k: self.fail("download"))
         self.assertEqual(self.key.read_text(), "invalid")
 
+    def test_repair_only_adds_verified_missing_weights(self):
+        with patch.object(app.shutil, "disk_usage") as disk:
+            disk.return_value.free = 4 << 30
+            app.prepare(self.source,self.model,self.key,lambda *a,**k:io.BytesIO(self.data),repair=True)
+            self.assertEqual(self.model.read_bytes(),self.data)
+            self.assertFalse(self.key.exists())
+            self.model.write_bytes(b"existing")
+            with self.assertRaises(ValueError):
+                app.prepare(self.source,self.model,self.key,lambda *a,**k:self.fail("download"),repair=True)
+            self.assertEqual(self.model.read_bytes(),b"existing")
+
     def test_hide_reasoning_and_control_chars(self):
         self.assertEqual(app.visible({"content": "<think>a\nb</think>Alles\x07 gut",
                                       "reasoning_content": "internal"}), "Alles gut")

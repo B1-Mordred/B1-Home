@@ -138,7 +138,9 @@ async def main():
                 ui.ROUTER=str(chain.make_url('/v1'))
                 ui.HERMES=str(up.make_url('/hermes'))
                 ui.VOICE=str(speak.make_url('/')).rstrip('/')
-                front=ui.Front(Path(d))
+                front=ui.Front(Path(d),step=Path(d)/"status.json")
+                supply=Path(d)/"models.json"
+                supply.write_text('{"checked":123,"access":"local","models":{"nano":"missing","2b":"missing","whisper":"ready","cohere":"unavailable"}}')
                 runner=web.AppRunner(front.app(),handler_cancellation=True)
                 await runner.setup()
                 location=d+'/b1.sock'
@@ -162,6 +164,12 @@ async def main():
                             await page.click('#login button')
                             await page.wait_for_selector('#fast.live',state='attached')
                             await page.wait_for_selector('#main[data-view=voice] #wave')
+                            await page.wait_for_function("document.getElementById('modelWarning').textContent.includes('Cohere Nano fehlt')")
+                            warning=await page.text_content("#aiSupply")
+                            assert "Cohere 2B fehlt" in warning and "Whisper" in warning and "model-sources allow" in warning
+                            supply.write_text('{"checked":124,"access":"local","models":{"nano":"ready","2b":"ready"}}')
+                            await page.evaluate("refresh()")
+                            assert await page.get_attribute("#modelWarning","hidden") is not None
                             assert await page.title() == "JARVIS · B1 Home"
                             from checks.project_messages import check_project_messages
                             await check_project_messages(browser, page.url, secret("login"))

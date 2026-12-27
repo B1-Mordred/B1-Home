@@ -6,7 +6,7 @@ import json
 import os
 from pathlib import Path
 import secrets
-from . import browser_access, character, storage, public_lookup
+from . import browser_access, character, storage, public_lookup, model_status
 from .initiative import WHY
 from .inventory import commands as stock, Problem as StockProblem
 from .world import model as world_model
@@ -274,6 +274,8 @@ class Front:
                     "search": search, "webEnabled": self.research_enabled, "voice": voice, "remote": self.remote,
                     "chatAlias": self.fast, "agentAlias": self.agent}
         data = {**self.cache[1], "progress": progress(self.step)}
+        if not self.remote:
+            data["modelSupply"] = model_status.supply(self.step.with_name("models.json"))
         if not self.remote and resources.gpu().get("mode") == "waiting":
             # A previously cached engine list must not advertise a blocked wake-up.
             data.update(quality=False, gpuWaiting=True)

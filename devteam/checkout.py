@@ -27,7 +27,8 @@ ROOT_FILES = TEST_FILES | {
     "terminals.yaml", "valetudo.yaml", "wled.yaml", "discovery.yaml",
     "devteam/Testfile", "app/nodes/vault.py", "app/reports.py",
 }
-CONFIG = {"cameras.example.json", "voice.json", "voices.json", "embeddings.json", "models.json", "vision.json"}
+CONFIG = {"cameras.example.json", "voice.json", "voices.json", "embeddings.json", "models.json", "vision.json",
+          "cohere.json"}
 SUFFIXES = {
     "app": {".py", ".js", ".css", ".html", ".svg"},
     "bootstrap": {".py"}, "tests": {".py"}, "checks": {".py", ".sh", ".yaml"},

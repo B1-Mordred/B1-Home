@@ -2,10 +2,36 @@
 import asyncio
 import json
 import os
+from pathlib import Path
+import time
 
 import aiohttp
 
 from .common import auth, key
+
+
+MODELS = {"fast":"LFM3", "gpu":"Qwen4", "vision":"Qwen3-VL", "embeddings":"E5",
+          "whisper":"Whisper", "wake":"openWakeWord", "piper":"Piper",
+          "voices":"Piper Emotional", "nano":"Cohere Nano", "2b":"Cohere 2B",
+          "cohere":"Cohere-Dienst", "pool":"Zusatzmodelle"}
+
+
+def supply(path):
+    """Only fixed identifiers and a timestamp may cross the progress boundary."""
+    try:
+        if path.is_symlink() or not path.is_file() or path.stat().st_size > 2048:
+            return {}
+        raw = json.loads(path.read_bytes())
+        check, rows = raw["checked"], raw["models"]
+        if (type(check) is not int or not 0 < check <= time.time()+60
+                or raw["access"] not in ("allowed", "local", "offline")
+                or not isinstance(rows, dict) or not rows.keys() <= MODELS.keys()
+                or any(v not in ("missing","invalid","failed","ready","unavailable") for v in rows.values())):
+            return {}
+        return {"checked":check, "access":raw["access"],
+                "models":{MODELS[k]:v for k,v in rows.items()}}
+    except (OSError, KeyError, ValueError, TypeError, RecursionError):
+        return {}
 
 
 async def query(front, step=False, *, short_due=False):
@@ -31,6 +57,7 @@ async def run():
         data=await query(SimpleNamespace(http=http,remote=False,router_headers=auth(key("router-ui"))))
         if not data:
             raise SystemExit("Modellverwaltung nicht bereit.")
+        data["supply"]=supply(Path("/progress/models.json"))
         print(json.dumps(data,ensure_ascii=False,indent=2))
 
 

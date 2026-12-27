@@ -198,6 +198,7 @@ article .hint{color:var(--muted);font-size:12px;margin:8px 0}
 #initReason:not(:empty),#initTestResult:not(:empty){padding:12px 0;color:#a6e3db}
 #initRules progress{height:6px}
 #allStop,#globalStop{color:#ffbfaf;border-color:#ab5f50}
+#modelWarning:not([hidden]){border-left:3px solid #ffbd72;padding:.65rem .9rem;background:#3c2c20;color:#ffdfaf;overflow-wrap:anywhere}
 @media(max-width:600px){body>header{gap:7px;padding:0 10px}body>header button{padding:7px;font-size:12px}body>header .brand{gap:4px}body>header .tag{letter-spacing:0;font-size:10px}}
 
 /* Local project control center */

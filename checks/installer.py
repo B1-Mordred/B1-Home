@@ -1,5 +1,6 @@
 """Black-box tests of the POSIX orchestration. Docker commands are recorded only."""
 import os
+import json
 from pathlib import Path
 import tempfile
 import shutil
@@ -15,6 +16,11 @@ class Installer(unittest.TestCase):
         for f in ("b1",".env.example"):
             shutil.copyfile(f,self.root/f)
         (self.root/"deploy").mkdir()
+        shutil.copytree("config", self.root/"config")
+        # A local installer test must never use real Hub data.
+        supply=Path("deploy/model_supply.py").read_text()
+        (self.root/"deploy/model_supply.py").write_text(
+            supply.replace('Path("/srv/b1-ai-hub/models/blobs")', 'Path.cwd()/"test-blobs"'))
         shutil.copyfile("deploy/nodes.sh", self.root/"deploy/nodes.sh")
         shutil.copyfile("deploy/valetudo.sh", self.root/"deploy/valetudo.sh")
         shutil.copyfile("deploy/cameras.sh", self.root/"deploy/cameras.sh")
@@ -139,15 +145,54 @@ case "$*" in *driver_version*) echo 580.22.1;; *) echo 6144;; esac
         self.assertNotIn(" up ",self.invoke("offline",False))
 
     def test_asr_is_optional_and_offline(self):
+        import hashlib
         self.invoke("install")
         self.assertNotIn("--wait-timeout 240 cohere",self.invoke("offline"))
-        (self.root/".local/assets/cohere/nano").mkdir(parents=True)
+        folder=self.root/".local/assets/cohere/nano"
+        folder.mkdir(parents=True)
+        self.assertNotIn("--wait-timeout 240 cohere",self.invoke("offline"))
+        path=self.root/"config/cohere.json"
+        pins=json.loads(path.read_text())
+        for name in pins["nano"]["files"]:
+            (folder/name).parent.mkdir(exist_ok=True)
+            (folder/name).write_bytes(name.encode())
+            pins["nano"]["files"][name]=hashlib.sha256(name.encode()).hexdigest()
+        path.write_text(json.dumps(pins))
         log=self.invoke("offline")
         self.assertIn("--no-build -d --wait --wait-timeout 240 cohere",log)
         self.assertNotIn(" pull ",log)
         self.assertNotIn(" build ",log)
         self.env["B1_ASR"]="whisper"
         self.assertIn("stop cohere",self.invoke("offline"))
+
+    def test_pinned_sources_require_consent_and_never_run_offline(self):
+        self.invoke("install")
+        self.assertNotIn(" download ", self.invoke("start"))
+        self.assertNotIn("docker", self.invoke("model-sources",args=("allow",)))
+        self.assertIn(" download ",self.invoke("start"))
+        self.assertNotIn(" download ",self.invoke("web"))
+        self.assertNotIn(" download ",self.invoke("offline-import"))
+        self.assertNotIn(" download ",self.invoke("offline"))
+        self.env["B1_IMPORT_ONLY"]="1"
+        self.assertNotIn(" download ",self.invoke("start"))
+        del self.env["B1_IMPORT_ONLY"]
+        self.invoke("model-sources",args=("off",))
+        self.assertNotIn(" download ",self.invoke("start"))
+        self.invoke("model-sources",False,args=("maybe",))
+
+    def test_speech_inventory_and_cohere_manifest(self):
+        catalog=json.loads((self.root/"config/cohere.json").read_bytes())
+        self.assertEqual({k:v["files"] for k,v in catalog.items()},
+                         json.loads(Path("tools/B1-Medientest/cohere_2.json").read_bytes()))
+        self.invoke("install")
+        for mode,expected in (("auto",{"nano","2b"}),("nano",{"nano"}),("whisper",set())):
+            self.env["B1_ASR"]=mode
+            self.invoke("offline")
+            data=json.loads((self.root/".local/progress/models.json").read_bytes())
+            self.assertEqual(data["access"],"offline")
+            self.assertEqual(set(data["models"]) & {"nano","2b"},expected)
+            self.assertTrue(all(data["models"][k]=="missing" for k in expected))
+        self.assertNotIn("cohere",data["models"])
 
     def test_scoped_host_actions(self):
         import base64

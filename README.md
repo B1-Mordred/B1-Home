@@ -1,5 +1,7 @@
 # B1-Home · JARVIS
 
+**[Modellversorgung und Warnungen](docs/MODELLVERSORGUNG.md)** prüft beim Start die benötigten Dateien und ergänzt fehlende Modelle zuerst lokal. Für eine Installation ohne lokale Kopien am B1-Terminal einmalig `./b1 model-sources allow` vor `./b1 install` ausführen. `./b1 model-sources off` widerruft den Bezug. Offline-Starts greifen immer nur auf lokale Dateien zu.
+
 **[JARVIS 14.0 · Automatische Spracherkennung](docs/JARVIS-14.0.md)** vergleicht lokale Erkenner im normalen Gespräch. Unter **Stimmen → Stimmprofil → Sprachoptimierung** siehst du die letzten zwölf geeigneten Vergleichspaare je Kandidat. Ab Stufe 3 erfolgt die Auswahl automatisch. Die persönliche Voreinstellung ist 3. Bestehende Grenzen bleiben wirksam.
 
 Der [freiwillige Sprachtest aus JARVIS 13.5](docs/JARVIS-13.5.md) ergänzt die laufende Auswertung um eine Messung mit bekanntem Wortlaut.

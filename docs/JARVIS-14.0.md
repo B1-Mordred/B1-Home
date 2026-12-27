@@ -4,6 +4,8 @@ Sprich nach dem Update wie gewohnt mit JARVIS. Sobald eine Stimme vollständig g
 
 ## Voraussetzungen
 
+Die [Modellversorgung](MODELLVERSORGUNG.md) prüft beim Start Nano und 2B für die Automatik. **Einstellungen → System** nennt fehlende Dateien. Unter **Projekte → System** zeigt das KI-Kontrollzentrum außerdem, welche Erkenner der Sprachdienst tatsächlich erreicht. Das Bereitstellen der Dateien allein schaltet keinen Erkenner als bevorzugtes Modell frei.
+
 - Für ein Profil ohne eigene Einstellung gilt jetzt **Stufe 3**. Jede zuvor bewusst gespeicherte Stufe bleibt erhalten. Projekt, globale Obergrenze und Stimmprofil müssen Stufe 3 zulassen. Erforderlich sind außerdem **Gespräch und Rückfragen** und mindestens Gedächtnisstufe 2. JARVIS schaltet keine Mikrofone oder zusätzlichen Benutzerrechte frei.
 - Die Voreinstellung für neue Installationen ist `B1_ASR=auto`. Mit lokal vorhandenem Cohere-Dienst und geprüften Gewichten stehen Nano und bei Bedarf 2B zur Verfügung. 2B wird zum Beispiel bei kurzen, potenziell handlungsrelevanten oder schlecht verständlichen Aussagen herangezogen. Speicher- und Akkugrenzen gelten weiter.
 - Wenn im bestehenden System ausdrücklich `B1_ASR=whisper` steht, bleibt Whisper allein aktiv. Bei `B1_ASR=nano` ist 2B ausgeschlossen. Fehlen Zusatzmodelle, erhältst du weiterhin Antworten mit Whisper. Der Vergleich lädt keine Dateien herunter.

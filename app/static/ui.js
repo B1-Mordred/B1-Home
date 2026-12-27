@@ -72,6 +72,31 @@ $("logout").onclick=async()=>{stop();try{await api("logout",{});signed(false);}c
 $("reset").onclick=async()=>{stop();try{await api("reset",{});window.clearSearchOptions?.();$("feed").querySelectorAll("article").forEach(i=>i.remove());
   cleanFeed();$("alerts").textContent="";refresh();}catch(e){error(e);}};
 
+function showModelSupply(info){
+  const states={missing:"fehlt",invalid:"Dateisatz ungültig",failed:"Bereitstellung fehlgeschlagen",
+    unavailable:"nicht verfügbar"};
+  const models=info?.models||{};
+  const warnings=Object.entries(models).filter(([,v])=>states[v]).map(([k,v])=>k+" "+states[v]);
+  const lines=[];
+  if(warnings.length){
+    lines.push("Modellwarnung · "+warnings.join(" · "));
+    if(models["Cohere-Dienst"]==="unavailable"&&models.Whisper==="ready")
+      lines.push("Whisper bleibt als lokale Reserve verfügbar.");
+    if(Object.values(models).includes("missing"))lines.push({
+      offline:"Offline. Lokale Dateien im Importverzeichnis bereitstellen.",
+      local:"Lokale Dateien bereitstellen oder Originalquellen einmalig mit ./b1 model-sources allow freigeben.",
+      allowed:"Originalquellen freigegeben. Speicherplatz und Erreichbarkeit prüfen."
+    }[info.access]);
+    if(models["Cohere-Dienst"]==="unavailable")lines.push("Cohere-Image und Modellordner prüfen.");
+    lines.push("Danach das bisherige Startprofil erneut aufrufen.");
+  }
+  $("modelWarning").textContent=lines.join(" ");
+  $("modelWarning").hidden=!warnings.length;
+  $("aiSupply").hidden=!info?.checked;
+  $("aiSupply").textContent=info?.checked?["Dateiprüfung vom "+new Date(info.checked*1000).toLocaleString("de-DE"),
+    warnings.length?lines.join(" "):"Alle geprüften Modellgruppen sind bereit."].join(" · "):"";
+}
+
 let statusRevision=0;
 async function refresh(){
   if(!active)return;
@@ -85,6 +110,7 @@ async function refresh(){
     }
     if(s.memory)showMode(s.memory);
     window.dialogLearning?.status(s.dialogLearning,revision);
+    showModelSupply(s.modelSupply);
     $("allStop").hidden=!s.stopAvailable;
     $("allStop").textContent=s.stopped?"Stopp aktiv":"Notstopp";
     wakePhrase=s.wakePhrase||"Hey Jarvis";
