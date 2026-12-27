@@ -1,11 +1,14 @@
 """Project-local enrolment. mDNS metadata never supplies a name, permission or command."""
 
 import asyncio
+from pathlib import Path
 
 from .. import knowledge, storage
 from ..discovery import active_projects
 from ..nodes import catalog as c
 from . import protocol as v
+
+MANUAL_ONLY = Path("/wled/manual-only")
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS wled_excluded(mac_hash TEXT PRIMARY KEY);
@@ -79,8 +82,19 @@ class Onboarding:
             if mac not in used
         ]
 
+    def automatic(self):
+        if not self.lights.d.automation:
+            return False
+        try:
+            MANUAL_ONLY.lstat()
+        except FileNotFoundError:
+            return True
+        except OSError:
+            return False
+        return False
+
     def enroll(self, p):
-        if self.lights.level(p) < 2:
+        if not self.automatic() or self.lights.level(p) < 2:
             return
         names = {r["name"].casefold() for r in self.lights.rows(p)}
         count = self.db.execute("SELECT COUNT(*) FROM wled_lights").fetchone()[0]
@@ -178,7 +192,7 @@ class Onboarding:
                         "blocked": blocked,
                     }
                 )
-        return {"status": self.status, "candidates": choices}
+        return {"status": self.status, "automatic": self.automatic(), "candidates": choices}
 
     def unnamed(self, p):
         return [

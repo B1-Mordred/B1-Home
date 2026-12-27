@@ -124,7 +124,8 @@ window.wledUI=({panel,sendAction,confirmAction,bind,options,reload,val,empty})=>
     const status={waiting:"WLED-Suche läuft …",ready:"mDNS · "+count+" im Projekt erreichbar",
       disabled:"Automatische Suche aus",locked:"Erkennung gesperrt",interface:"Keine geeignete LAN-Schnittstelle",
       error:"mDNS nicht verfügbar",unverified:"Keine WLED-Antwort bestätigt",unavailable:"Gateway nicht erreichbar"};
-    text("wledNetwork",(status[d.status]||"")+(candidates.length?" · "+candidates.length+" ohne Zuordnung":""));
+    text("wledNetwork",(status[d.status]||"")+(d.automatic===false?" · Zuordnung nur manuell":"")+
+      (candidates.length?" · "+candidates.length+" ohne Zuordnung":""));
     $("wledPanel").hidden=false;
     options("wledDevice",model.devices.map(r=>[r.device,[r.name,r.room,r.changed?"Gerät prüfen":r.device].filter(Boolean).join(" · ")]));
     select();

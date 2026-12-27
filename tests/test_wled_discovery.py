@@ -160,6 +160,25 @@ class Discovery(unittest.IsolatedAsyncioTestCase):
         self.l.call = self.sim.call
         self.discovery = self.l.discovery
 
+    async def test_discovery_without_automatic_pairing(self):
+        await self.sim.notify()
+        marker = self.root / "manual-only"
+        marker.touch()
+        with patch("app.wled.onboarding.MANUAL_ONLY", marker):
+            await self.discovery.refresh()
+            self.assertFalse(self.l.rows(P))
+            found = self.l.state(P)["discovery"]
+            self.assertFalse(found["automatic"])
+            self.assertEqual([r["device"] for r in found["candidates"]], [DEV])
+            self.d.automation = False
+            marker.unlink()
+            await self.discovery.refresh()
+            self.assertFalse(self.l.rows(P))
+            self.d.automation = True
+            await self.discovery.refresh()
+            self.assertTrue(self.l.get(P, DEV)["unnamed"])
+        self.assertFalse(self.sim.writes)
+
     async def test_enroll_no_writes_dynamic_ip_effects_preserve_limits(self):
         await self.sim.notify()
         await self.discovery.refresh()
