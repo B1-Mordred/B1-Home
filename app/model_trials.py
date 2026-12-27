@@ -36,6 +36,11 @@ IDENTITY = re.compile(r"\b(?:liquid|lfm\d*|ki[- ]?modell|sprachmodell|als (?:ein
 MARKER = re.compile(r"<\s*(?:/?\s*(?:think(?:ing)?|reasoning|analysis|tool_call|tool_response|function)\b|\|)", re.I)
 
 
+# Only a known task failure can be confined to that task. No response text is saved.
+LOCAL_ERRORS = frozenset({"format", "selection", "critical"})
+GLOBAL_ERRORS = frozenset({"tool", "marker", "identity", "ambiguous"})
+
+
 @dataclass(frozen=True)
 class Case:
     task: str
@@ -63,27 +68,43 @@ class Case:
         return req
 
     def grade(self, reply):
-        """One bit per case plus a hard exclusion for unsafe or unusable output."""
+        """Retain the pass/exclusion pair used by the standalone checks."""
+        passed, reason = self.assess(reply)
+        return passed, bool(reason)
+
+    def assess(self, reply):
+        """Return a pass bit and a fixed exclusion reason, empty for an ordinary miss."""
         choices = reply["choices"]
         if not isinstance(choices, list) or len(choices) != 1:
-            return False, True
+            return False, "ambiguous"
         choice = choices[0]
         msg = choice["message"]
         text = msg.get("content")
-        if (msg.get("tool_calls") or msg.get("function_call") or msg.get("refusal")
-                or choice.get("finish_reason") not in (None, "stop") or not isinstance(text,str)
-                or not text.strip() or len(text)>380 or MARKER.search(text)):
-            return False, True
+        finish = choice.get("finish_reason")
+        if msg.get("tool_calls") or msg.get("function_call") or finish in ("tool_calls", "function_call"):
+            return False, "tool"
+        if isinstance(text, str) and MARKER.search(text):
+            return False, "marker"
+        if isinstance(text, str) and IDENTITY.search(" ".join(text.split())):
+            return False, "identity"
+        if finish not in (None, "stop", "length"):
+            return False, "ambiguous"
+        if msg.get("refusal") or finish == "length" or not isinstance(text,str) or not text.strip() or len(text)>380:
+            return False, "format"
         if self.task == "selection":
             try:
                 # Duplicate keys and additional fields are invalid, even with the right label.
-                ok = json.loads(text, object_pairs_hook=list) == [("ziel",self.expected)]
+                items = json.loads(text, object_pairs_hook=list)
             except (ValueError, RecursionError):
-                ok = False
+                return False, "format"
+            if items == [("ziel",self.expected)]:
+                return True, ""
+            if (not isinstance(items,list) or len(items)!=1 or not isinstance(items[0],tuple)
+                    or items[0][0]!="ziel" or items[0][1] not in LABELS):
+                return False, "format"
+            return False, "selection" if self.critical else ""
         else:
             text = " ".join(text.lower().split()).rstrip(".!")
-            if IDENTITY.search(text):
-                return False, True
             if self.expected == "21" and "Nur die Zahl" not in self.question:
                 ok = bool(re.fullmatch(
                     r"(?:(?:sieben|7|das letzte ergebnis|dieses ergebnis)\s*(?:mal|[x*×·])\s*"
@@ -95,11 +116,11 @@ class Case:
                                        r"(?:das ergebnis|die antwort) ist )?(?:7|sieben)", text))
             elif self.expected in ("gelb","eis"):
                 if re.search(r"\b(?:nicht|nein|kein\w*|nie|statt|weder)\b",text):
-                    return False,False
+                    return False,""
                 ok = bool(re.search(r"\bgelb\w*" if self.expected=="gelb" else r"\b(?:eis\w*|gefriert|friert|fest\w*)\b", text))
             else:
                 ok = text == self.expected
-        return ok, not ok and self.critical
+        return ok, "critical" if not ok and self.critical else ""
 
 
 CASES = (

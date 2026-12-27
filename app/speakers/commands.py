@@ -206,13 +206,9 @@ async def conversation(front, text, history=(), style="", *, ctx=None, question=
                 and not ctx.hub.quality.slow(ctx.project,"deep")
                 and front.governor.view()["gpu"].get("mode") not in {"idle","loading","waiting","draining","stopped"})
         task="logic" if deep or model_control.NUMERIC.search(text) else "voice"
-        selected=await model_control.select(front.desk,ctx.project,task,cap=ctx.cap,allow_quality=permit)
-        # A previously authorized explicit detailed answer keeps its original route
-        # when only the optional GPU meter is missing.
-        if deep and permit and selected.level>=2 and selected.name=="fast" and not front.governor.view()["gpu"].get("mode"):
-            selected=model_control.Route("analysis","logic","Ausführliche Antwort",selected.level)
-        if selected.level>=2:
-            deep=selected.name=="analysis"
+        selected=await model_control.select(front.desk,ctx.project,task,cap=ctx.cap,allow_quality=permit,
+                confirmed=deep and not front.governor.view()["gpu"].get("mode"))
+        deep=selected.level>=2 and selected.name=="analysis"
     if ctx:
         ctx.check()
     prompt = "Du bist JARVIS. Antworte auf Deutsch in ein bis drei kurzen Sätzen."

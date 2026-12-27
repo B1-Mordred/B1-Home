@@ -175,11 +175,24 @@ class Dialogue(base.Rig, unittest.IsolatedAsyncioTestCase):
                 {"content":"Interner Entwurf.</think>"}, {"content":"Passwort geheim"},
                 {"content":"OK", "tool_calls":[{"type":"function"}]},
                 {"content":"OK", "function_call":{"name":"light"}})):
+                # Exercise every invalid response on Strata independently of cooldown.
+                self.model.manager.blocked.clear()
                 self.up.message = message
                 with self.assertRaises(ValueError):
                     await self.talk(f"Analysiere Variante {i}")
         self.assertEqual([r[0] for r in self.up.requests],["strata"]*4)
         self.assertFalse(self.h.dialog.windows or self.h.dialog.history or self.h.pending)
+
+    async def test_missing_gpu_meter_never_overrides_an_analysis_block(self):
+        await self.enable(["context","deep"])
+        self.front.cache = (float("inf"), dict(quality=True))
+        with patch.object(self.front.governor,"view",return_value={"analysis":48000, "gpu":{}}):
+            self.model.manager.pause("analysis")
+            await self.talk("Analysiere Variante eins")
+            self.model.manager.blocked.clear()
+            self.model.manager.review_due.add("analysis")
+            await self.talk("Analysiere Variante zwei")
+        self.assertEqual([r[0] for r in self.up.requests],["fast","fast"])
 
     async def test_short_turns_repeat_correct_pause_and_change_topic(self):
         await self.enable(["context","extended","expression"])

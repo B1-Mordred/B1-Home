@@ -91,11 +91,12 @@ class Route:
 
 
 def reference_quality(row,task):
-    if row["paused"] or row["hard"]:
+    group=row["groups"][task]
+    if (row["paused"] or row.get("reviewDue") or row.get("globalHard")
+            or group.get("excluded",row["hard"])):
         return False
     # B1's reference may serve plain text before the first full measurement.
     # An unmeasured classifier must never choose a target.
-    group=row["groups"][task]
     if task=="selection":
         return row["valid"] and group["done"]==group["passed"]
     return not row["valid"] or group["passed"]>=.85*group["done"]
@@ -108,7 +109,7 @@ def primary(report,task):
     return row["fits"] and reference_quality(row,task)
 
 
-def choose(report,prefs,task,*,allow_quality=True):
+def choose(report,prefs,task,*,allow_quality=True,confirmed=False):
     level=prefs["effective"]
     if task=="voice":
         level=min(level,prefs.get("speakerLimit",level))
@@ -121,6 +122,9 @@ def choose(report,prefs,task,*,allow_quality=True):
         return reserve
     best=next(m for m in report["models"] if m["name"]=="analysis")
     qwen=allow_quality and primary(report,task)
+    if (confirmed and allow_quality and task=="logic" and not report.get("gpu")
+            and not report["busy"] and best.get("fitsConfirmed") and reference_quality(best,task)):
+        return Route("analysis",task,"Ausführliche Antwort",level)
     if (allow_quality and report.get("wake") and task in ("logic","dialog")
             and (task=="logic" or prefs["dialog"]=="analysis") and reference_quality(best,task)):
         return Route("analysis",task,"GPU bei Bedarf aufwecken",level)
@@ -153,7 +157,7 @@ def choose(report,prefs,task,*,allow_quality=True):
     return reserve
 
 
-async def select(desk,p,task,*,cap=4,allow_quality=True):
+async def select(desk,p,task,*,cap=4,allow_quality=True,confirmed=False):
     prefs=settings(desk,p,cap)
     fallback=Route(task=task)
     if prefs["effective"]<2 or desk.front.remote:
@@ -162,7 +166,7 @@ async def select(desk,p,task,*,cap=4,allow_quality=True):
         report=await model_status.query(desk.front)
         if settings(desk,p,cap)!=prefs:
             return fallback
-        return choose(report,prefs,task,allow_quality=allow_quality)
+        return choose(report,prefs,task,allow_quality=allow_quality,confirmed=confirmed)
     except ERRORS:
         return fallback
 

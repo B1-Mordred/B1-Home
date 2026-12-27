@@ -23,6 +23,7 @@ POOL = "http://candidates:8080/v1"
 ROUNDS = 3
 TRIALS = model_trials.CASES * ROUNDS
 REFERENCE = ("fast","analysis")
+RATING_VERSION = 3
 ERRORS = (aiohttp.ClientError, OSError, TimeoutError, ValueError, TypeError, KeyError,
           AttributeError, IndexError, RecursionError, OverflowError)
 
@@ -79,6 +80,21 @@ def grade(rows, task):
     return round(65*specific + 35*overall - penalty, 2)
 
 
+def global_error(reason):
+    # Unknown exclusion reasons, including unclassified old flags, fail closed.
+    return bool(reason) and reason not in model_trials.LOCAL_ERRORS
+
+
+def valid_result(case, row):
+    if not isinstance(row,list) or len(row)!=3:
+        return False
+    passed, reason, ms = row
+    return (type(passed) is bool and type(ms) is int and 0<=ms<=60000
+            and isinstance(reason,str) and (not reason or not passed)
+            and (not reason or reason in model_trials.GLOBAL_ERRORS or reason=="format"
+                 or case.critical and reason==("selection" if case.task=="selection" else "critical")))
+
+
 class Manager:
     def __init__(self, router, pool_secret=None):
         self.router = router
@@ -133,6 +149,7 @@ class Manager:
         self.ready = None
         self.last_warm = 0
         self.saved = True
+        self.review_due = set()
         config = [stamp,self.link_hash,router.context,repr(TRIALS),model_trials.SYSTEM,model_trials.SELECT,
                   *(os.getenv(k,"") for k in ("B1_BENCH_PROFILE","B1_FAST_THREADS","B1_STRATA_ID",
                     "B1_STRATA_IMAGE","B1_VRAM_RESERVE","B1_KV","B1_POOL_THREADS"))]
@@ -169,17 +186,31 @@ class Manager:
             data = json.loads(path.read_bytes())
             if data["config"] != self.signature:
                 return
+            if data.get("grading") != RATING_VERSION:
+                # Keep the model configuration and manual pins. Regrade legacy rows
+                # in idle time without treating old exclusion bits as task-local.
+                self.review_due.update(name for name in self.rows if name in data["ratings"])
+                return
+            pending=data["pending"]
+            if not isinstance(pending,list) or not set(pending)<=self.rows.keys() or not isinstance(data["ratings"],dict):
+                raise ValueError()
+            self.review_due.update(pending)
             for name in self.rows:
-                if name not in data["ratings"]:
+                if name in self.review_due or name not in data["ratings"]:
                     continue
-                at, rows = data["ratings"][name]
+                entry=data["ratings"][name]
+                if not isinstance(entry,list) or len(entry)!=2:
+                    self.review_due.add(name)
+                    continue
+                at, rows = entry
                 if (type(at) is not int or not 0 <= time.time()-at < 7*86400
                         or not isinstance(rows,list) or len(rows)!=len(TRIALS)
-                        or not all(isinstance(r,list) and len(r)==3 and type(r[0]) is bool
-                                   and type(r[1]) is bool and type(r[2]) is int and 0<=r[2]<=60000 for r in rows)):
+                        or not all(valid_result(c,r) for c,r in zip(TRIALS,rows))):
+                    self.review_due.add(name)
                     continue
                 self.rows[name],self.created[name] = rows,at
         except ERRORS:
+            self.review_due.update(self.rows.keys()-self.created.keys())
             self.saved = False
 
     def save(self):
@@ -192,7 +223,8 @@ class Manager:
         try:
             payload = {n:[self.created[n],self.rows[n]] for n in self.created}
             with os.fdopen(os.open(tmp,os.O_WRONLY|os.O_CREAT|os.O_TRUNC|os.O_NOFOLLOW,0o600),"w") as f:
-                json.dump({"config":self.signature, "ratings":payload},f)
+                json.dump({"config":self.signature, "grading":RATING_VERSION,
+                           "pending":sorted(self.review_due), "ratings":payload},f)
                 f.flush()
                 os.fsync(f.fileno())
             os.replace(tmp,dest)
@@ -204,7 +236,7 @@ class Manager:
         sample,self.prev=resources.sensors(self.prev)
         return sample
 
-    def permits(self, name, load, trial=False):
+    def permits(self, name, load, trial=False, *, confirmed=False):
         if self.blocked.get(name,0)>time.monotonic() or load.get("battery"):
             return False
         free=load.get("free")
@@ -216,7 +248,8 @@ class Manager:
         if gpu.get("busy",0)>94 or gpu.get("mode") in ("loading","draining","waiting"):
             return False
         if name=="analysis":
-            return gpu.get("mode")=="ready" and (not gpu.get("total") or gpu["total"]-gpu.get("used",0)>=256)
+            return (gpu.get("mode")=="ready" or (confirmed and not gpu.get("mode"))) and (
+                not gpu.get("total") or gpu["total"]-gpu.get("used",0)>=256)
         item=self.candidates[name]
         if name in self.links and gpu.get("total"):
             if gpu["total"]-gpu.get("used",0)<self.vram_reserve:
@@ -244,10 +277,14 @@ class Manager:
         return (len(self.rows[name])==len(TRIALS) and name in self.created
                 and 0 <= time.time()-self.created[name] < 7*86400)
 
+    def excluded(self,name,task):
+        return name in self.review_due or any(
+            reason and (case.task==task or global_error(reason))
+            for case,(_,reason,_) in zip(TRIALS,self.rows[name]))
+
     def qualified(self,name,task):
-        return (self.complete(name) and task in model_trials.TASKS and
-                not any(hard or (case.task==task and not passed)
-                        for case,(passed,hard,_) in zip(TRIALS,self.rows[name])))
+        return (self.complete(name) and task in model_trials.TASKS and not self.excluded(name,task)
+                and all(row[0] for case,row in zip(TRIALS,self.rows[name]) if case.task==task))
 
     def prefer_fast(self):
         # Only a downgrade of an already authorized, optional detailed voice answer.
@@ -255,9 +292,9 @@ class Manager:
         if not self.enabled or not all(self.complete(e) for e in REFERENCE):
             return False
         fast,deep=self.rows["fast"],self.rows["analysis"]
-        if any(r[1] for r in fast) or sum(r[0] for r in fast)<math.ceil(.9*len(TRIALS)):
+        if self.excluded("fast","voice") or sum(r[0] for r in fast)<math.ceil(.9*len(TRIALS)):
             return False
-        return (any(r[1] for r in deep) or
+        return (self.excluded("analysis","voice") or
                 (grade(fast,"voice") > grade(deep,"voice")+8 and
                  grade(fast,"logic") >= grade(deep,"logic")))
 
@@ -278,7 +315,7 @@ class Manager:
                 or task not in model_trials.TASKS):
             return engine
         base=self.rows[engine]
-        best=grade(base,task) if not any(r[1] for r in base) else -1
+        best=grade(base,task) if not self.excluded(engine,task) else -1
         selected=engine
         for name in self.candidates:
             if not self.eligible(name,engine,task,load,require_warm=require_warm):
@@ -301,6 +338,7 @@ class Manager:
     def restart(self):
         if not self.auto or self.active or self.job or self.pool_busy or self.router.slot.locked():
             raise ValueError()
+        self.review_due.update(self.created)
         self.created.clear()
         for rows in self.rows.values():
             rows.clear()
@@ -373,6 +411,7 @@ class Manager:
             if complete or not self.permits(name,load,True):
                 continue
             if name in self.created:
+                self.review_due.add(name)
                 self.created.pop(name)
                 self.rows[name]=[]
             return name
@@ -408,18 +447,27 @@ class Manager:
         ms=round(1000*(time.monotonic()-start))
         if self.active or self.job is not asyncio.current_task():
             return
-        passed,hard=case.grade(obj)
+        passed,reason=case.assess(obj)
         if warming:
-            if passed and not hard and ms<=4000:
+            if passed and not reason and ms<=4000:
                 self.ready=name
             else:
                 self.pause(name)
+                if global_error(reason):
+                    self.review_due.add(name)
+                    self.created.pop(name)
+                    self.rows[name]=[]
+                    self.save()
             return True
         if name in self.candidates:
             self.ready=name
-        rows.append([passed,hard,ms])
+        rows.append([passed,reason,ms])
         if len(rows)==len(TRIALS):
+            self.review_due.discard(name)
             self.created[name]=int(time.time())
+            self.save()
+        elif global_error(reason) and name not in self.review_due:
+            self.review_due.add(name)
             self.save()
         return True
 
@@ -468,6 +516,8 @@ class Manager:
             for task in model_trials.TASKS:
                 subset=[r for c,r in zip(TRIALS,rows) if c.task==task]
                 groups[task]=dict(done=len(subset), passed=sum(r[0] for r in subset),
+                                  excluded=self.excluded(name,task),
+                                  hard=sum(bool(r[1]) for r in subset),
                                   p95=percentile([r[2] for r in subset],.95) if subset else None,
                                   score=grade(rows,task) if self.complete(name) else None)
             result.append(dict(name=name,scope=scope,origin=origin,context=cap,done=len(rows),passed=sum(r[0] for r in rows),
@@ -475,7 +525,9 @@ class Manager:
                 runtime=dict(count=len(history),failed=sum(not ok for _,ok,_ in history),
                              p95=percentile([r[0] for r in history],.95) if history else None),
                 eligible=[t for t in model_trials.TASKS if self.eligible(name,"fast",t,load)],
-                hard=sum(r[1] for r in rows),total=len(TRIALS),at=self.created.get(name),
+                hard=sum(bool(r[1]) for r in rows),total=len(TRIALS),at=self.created.get(name),
+                globalHard=sum(global_error(r[1]) for r in rows),reviewDue=name in self.review_due,
+                fitsConfirmed=name=="analysis" and self.permits(name,load,confirmed=True),
                 median=int(statistics.median(r[2] for r in rows)) if rows else None,
                 p95=percentile([r[2] for r in rows],.95) if rows else None,
                 paused=self.blocked.get(name,0)>time.monotonic(),

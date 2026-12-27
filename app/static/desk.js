@@ -397,12 +397,15 @@
       for(const m of manager.models){
         const card=block($("benches"),name(m.name)+" · "+m.origin+" · "+m.context+" Token · "+engines[m.scope]+" · "+m.done+"/"+m.total+" geprüft",
           [m.passed+" Treffer",m.hard?m.hard+" Ausschlussfehler":"",
+           m.globalHard?"Von der automatischen Wertung ausgeschlossen":m.reviewDue?"Neubewertung ausstehend":"",
            m.median==null?"":"Median "+m.median+" ms · p95 "+m.p95+" ms",
            m.paused?"Fehlerpause":m.fits?"":"Ressourcen fehlen",m.at?time(m.at):""].filter(Boolean).join(" · "));
         if(m.groups){
           for(const [key,group] of Object.entries(m.groups)){
             if(group.done)card.append(element("small",tasks[key]+" · "+group.passed+"/"+group.done+
-              " Treffer · p95 "+group.p95+" ms"+(group.score==null?"":" · "+group.score+" Punkte")));
+              " Treffer · p95 "+group.p95+" ms"+(group.score==null?"":" · "+group.score+" Punkte")+
+              (group.hard?" · "+group.hard+" Ausschlussfehler":"")+
+              (group.excluded&&!m.reviewDue&&!m.globalHard?" · für diese Aufgabe gesperrt":"")));
           }
           if(m.runtime.count)card.append(element("small","Laufender Betrieb · letzte "+m.runtime.count+
             " Aufrufe · "+m.runtime.failed+" Fehler · p95 "+m.runtime.p95+" ms"));

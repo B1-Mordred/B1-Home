@@ -26,6 +26,8 @@
 
 ## Stufen und Rechte
 
+Die [Ausschlüsse bei der Modellwahl](MODELLMANAGEMENT.md#was-sperrt-die-automatische-wahl) unterscheiden zwischen einzelnen Aufgaben und globalen Sperren. Eine misslungene Zielauswahl kann so den Zugriff auf Ziele sperren und trotzdem eine gute werkzeugfreie Textantwort erlauben. Die persönliche Freigabe für ausführliche Sprachantworten bleibt erforderlich.
+
 Die Modellwahl steht anfangs auf 3. Für **Automatisch** im werkzeugfreien Kurzdialog reichen Planungsrechte der Stufe 2, wenn Modellwahl, Projekt, globale Grenze und gegebenenfalls der einzelne Auftrag mindestens Stufe 3 erlauben. Im Kontrollzentrum werden Modellwahl und Planung getrennt angezeigt. Planung unter Stufe 2 sperrt die automatische Umschaltung. Ein neues Projekt mit Stufe 2 bleibt auf 2. Die Zweitbewertung auf Stufe 4 setzt weiterhin Planung auf Stufe 4 voraus. Im Sprachdialog gelten zusätzlich die personenbezogenen Grenzen und für Qwen4 die Freigabe für ausführliche Antworten mit Sprache und Planung ab Stufe 3. Die Modellwahl kann keine Quellen freigeben, Geräte schalten, Buchungen bestätigen oder den Notstopp aufheben.
 
 | Stufe | Automatischer Kurzdialog |

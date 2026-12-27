@@ -154,6 +154,20 @@ class Profiles(unittest.TestCase):
         self.assertEqual(trials.CASES[-1].grade(model_reply('{"ziel":"WEB","ziel":"LOKAL"}')),(False,True))
 
 
+    def test_scoped_reasons_distinguish_critical_miss_from_global_signal(self):
+        case=trials.CASES[13]
+        self.assertEqual(case.assess(model_reply('{"ziel":"WEB"}')),(False,"selection"))
+        self.assertEqual(case.assess(model_reply('{"ziel":"SPERRE"}')),(True,""))
+        self.assertEqual(case.assess(model_reply('{"ziel":"SPERRE","ziel":"SPERRE"}')),(False,"format"))
+        self.assertEqual(case.assess(model_reply("<think>")),(False,"marker"))
+        self.assertEqual(trials.CASES[4].assess(model_reply("Als   KI sage ich gelb.")),(False,"identity"))
+        for key in ("tool_calls","function_call"):
+            bad=model_reply("")
+            bad["choices"][0]["message"][key]=[{"name":"untrusted"}]
+            self.assertEqual(case.assess(bad),(False,"tool"))
+        self.assertEqual(trials.CASES[10].assess(model_reply("99")),(False,"critical"))
+
+
 class Routing(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.base=Path(self.enterContext(tempfile.TemporaryDirectory()))
@@ -216,6 +230,61 @@ class Routing(unittest.IsolatedAsyncioTestCase):
     async def post(self,body=None,headers=None):
         return await self.site.post("/v1/chat/completions",headers=headers or self.headers,
                                     json=self.payload if body is None else body)
+
+    async def test_versioned_ratings_keep_legacy_block_until_fresh_series(self):
+        path=self.base/"ratings.json"
+        m=self.mgr
+        original=m.signature
+        old=[[True,False,200] for _ in mm.TRIALS]
+        old[-1]=[False,True,200]
+        path.write_text(json.dumps({"config":original,"ratings":{"analysis":[int(time.time()),old]}}))
+        m.restore()
+        self.assertFalse(m.complete("analysis"))
+        self.assertTrue(m.excluded("analysis","dialog"))
+        m.save()
+        restored=mm.Manager(self.core)
+        self.assertEqual(restored.signature,original)
+        self.assertIn("analysis",restored.review_due)
+        m.rows["analysis"]=[[True,"",700] for _ in mm.TRIALS[:-1]]
+        m.rows["analysis"][13]=[False,"selection",200]
+        self.assertTrue(await m.run_trial("analysis",m.probe_one))
+        self.assertTrue(m.complete("analysis"))
+        self.assertNotIn("analysis",m.review_due)
+        restored=mm.Manager(self.core)
+        self.assertTrue(restored.qualified("analysis","dialog"))
+        self.assertFalse(restored.qualified("analysis","selection"))
+        self.assertTrue(restored.excluded("analysis","selection"))
+        payload=json.loads(path.read_text())
+        payload["ratings"]["analysis"][1][13][1]="unknown"
+        path.write_text(json.dumps(payload))
+        invalid=mm.Manager(self.core)
+        self.assertFalse(invalid.complete("analysis"))
+        self.assertTrue(invalid.excluded("analysis","logic"))
+        payload["ratings"]["analysis"]=[]
+        path.write_text(json.dumps(payload))
+        self.assertTrue(mm.Manager(self.core).excluded("analysis","logic"))
+        del payload["pending"]
+        path.write_text(json.dumps(payload))
+        self.assertTrue(mm.Manager(self.core).excluded("analysis","logic"))
+
+    async def test_warmup_tool_call_invalidates_approval_beyond_cooldown(self):
+        self.results()
+        self.mgr.ready=None
+        self.bad="tools"
+        self.assertTrue(await self.mgr.run_trial("test",self.mgr.probe_one))
+        self.mgr.blocked.clear()
+        self.assertFalse(self.mgr.eligible("test","fast","logic",GOOD))
+        self.mgr.review_due.clear()
+        self.mgr.restore()
+        self.assertIn("test",self.mgr.review_due)
+
+    async def test_candidate_cannot_use_an_excluded_task_or_a_global_violation(self):
+        self.results()
+        self.mgr.rows["test"][-1]=[False,"selection",10]
+        self.assertTrue(self.mgr.eligible("test","fast","dialog",GOOD))
+        self.assertFalse(self.mgr.eligible("test","fast","selection",GOOD))
+        self.mgr.rows["test"][-1]=[False,"marker",10]
+        self.assertFalse(self.mgr.eligible("test","fast","dialog",GOOD))
 
     async def test_complete_comparison_and_minimal_storage(self):
         count=len(mm.TRIALS)

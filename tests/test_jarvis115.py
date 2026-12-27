@@ -105,6 +105,40 @@ class Routing(base.Rig, unittest.IsolatedAsyncioTestCase):
         await self.answer("Welche Farbe hat das Meer?")
         self.assertEqual(self.m.reviewed,0)
 
+    async def test_exclusion_for_selection_still_allows_plain_replies(self):
+        self.qualify()
+        self.qualify("fast",1000)
+        prefs=dict(control.DEFAULT,effective=3)
+        pick=lambda task: control.choose(self.m.report(),prefs,task).name
+        rows=self.m.rows["analysis"]
+        for i in (51,71,113):
+            self.assertEqual(mm.TRIALS[i].task,"selection")
+            self.assertTrue(mm.TRIALS[i].critical)
+            rows[i]=[False,"selection",800]
+        status=self.m.report()["models"][1]
+        self.assertEqual((status["passed"],status["hard"],status["globalHard"]),(111,3,0))
+        self.assertEqual(status["groups"]["selection"]["hard"],3)
+        self.assertFalse(self.m.qualified("analysis","selection"))
+        self.assertEqual(pick("selection"),"fast")
+        for task in ("dialog","voice","logic"):
+            self.assertEqual(pick(task),"analysis")
+        self.assertEqual(await semantic.choose(self.front,"Mein Tag",["calendar"],self.p),"chat")
+        self.assertFalse(self.up.requests)
+        self.assertFalse(self.m.prefer_fast())
+        rows[0]=[False,"format",400]
+        self.assertEqual(pick("voice"),"fast")
+        # A fourth miss lets the perfect CPU reference lead by >1 point.
+        # Qwen remains available for dialogue and wins if that reference is slower.
+        self.assertTrue(control.primary(self.m.report(),"dialog"))
+        self.assertEqual(control.choose(self.m.report(),prefs,"dialog").reason,"Qualität und Antwortzeit")
+        self.qualify("fast",2600)
+        self.assertEqual(pick("dialog"),"analysis")
+        rows[-1]=[False,"tool",50]
+        for task in model_trials.TASKS:
+            self.assertEqual(pick(task),"fast")
+        self.load["gpu"]=dict(mode="idle",busy=5,used=200,total=6144)
+        self.assertEqual(pick("logic"),"fast")
+
     async def test_auto_compares_references_and_eligible_extra_per_task(self):
         desk=self.front.desk
         desk.set_policy(self.p,3,{"plan":3,"speakers":3})
@@ -183,6 +217,26 @@ class Routing(base.Rig, unittest.IsolatedAsyncioTestCase):
         self.m.rows[name][-1]=[False,True,10]
         self.assertEqual(control.choose(self.m.report(),prefs,"voice").name,"analysis")
         self.assertEqual(control.choose(self.m.report(),prefs,"voice",allow_quality=False).name,"fast")
+
+    async def test_global_blocks_survive_missing_telemetry_and_retest(self):
+        self.qualify()
+        self.load["gpu"]={}
+        prefs=dict(control.DEFAULT,effective=3)
+        pick=lambda:control.choose(self.m.report(),prefs,"logic",confirmed=True).name
+        self.assertEqual(pick(),"analysis")
+        self.m.rows["analysis"][-1]=[False,"tool",50]
+        self.assertEqual(pick(),"fast")
+        self.m.restart()
+        self.assertEqual(pick(),"fast")
+        self.assertIn("analysis",mm.Manager(self.model).review_due)
+        self.m.review_due.clear()
+        self.qualify()
+        self.qualify("fast")
+        self.m.rows["analysis"][-1]=[False,"tool",50]
+        self.m.created["analysis"]-=8*86400
+        self.load["gpu"]=GOOD["gpu"]
+        self.assertEqual(self.m.pending(),"analysis")
+        self.assertEqual(pick(),"fast")
 
     async def test_guarded_semantic_choices_no_cpu_decisions(self):
         self.assertEqual(await semantic.choose(self.front,"Mein Tag",["calendar"],self.p),"chat")
