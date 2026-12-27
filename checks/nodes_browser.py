@@ -7,7 +7,7 @@ import tempfile
 import time
 import unittest
 from unittest.mock import AsyncMock
-from playwright.async_api import async_playwright
+from playwright.async_api import async_playwright, expect
 
 sys.path[:0] = [str(Path(__file__).resolve().parents[1] / f) for f in (".", "tests", "checks")]
 import initiative_browser as baseline
@@ -92,7 +92,8 @@ class Browser(baseline.Browser):
                     await page.click("#adapterExample")
                     await page.click("#adapterAdd")
                     await confirm("klimabox")
-                    await page.wait_for_function("document.getElementById('adapterDoc').value === ''")
+                    await expect(page.locator("#adapterDoc")).to_have_value("")
+                    self.assertIn("klimabox", {d["family"] for d in desk.adapters.documents("Allgemein").values()})
                     self.assertTrue(await page.is_hidden("#adapterSelection"))
                     self.assertFalse(desk.adapters.leases)
                     await page.click("#adapterImport summary")
