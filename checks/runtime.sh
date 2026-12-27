@@ -13,8 +13,16 @@ dc build cameras
 ./b1 cameras-test
 echo '{"stage":"cpu","gpu":0}' > .local/progress/status.json
 chmod 644 .local/progress/status.json
+# Only this disposable hosted checkout needs the pinned CPU model for the live test.
+# Never replace a pre-existing consent or keep the grant after setup fails.
+test ! -e .local/model-sources
+test ! -L .local/model-sources
+trap './b1 model-sources off' EXIT
+./b1 model-sources allow
+./b1 setup
+./b1 model-sources off
+trap - EXIT
 failed=0
-./b1 setup || failed=1
 dc up -d --no-build --wait --wait-timeout 90 engine-test router web entry
 curl --fail --max-time 10 -s http://127.0.0.1:8787/ | grep -q JARVIS
 dc run -T --rm --no-deps fetch embeddings

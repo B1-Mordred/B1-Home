@@ -180,6 +180,44 @@ case "$*" in *driver_version*) echo 580.22.1;; *) echo 6144;; esac
         self.assertNotIn(" download ",self.invoke("start"))
         self.invoke("model-sources",False,args=("maybe",))
 
+    def test_disposable_runner_scopes_model_consent_to_setup(self):
+        # Run the real guards and consent commands in a throwaway tree. Stop before any service.
+        shutil.copyfile("checks/runtime.sh",self.root/"runtime.sh")
+        (self.root/"b1").rename(self.root/"installer")
+        self.exe("b1", """#!/bin/sh
+set -eu
+case "$1" in
+  configure) mkdir -p .local/progress ;;
+  cameras-test) : ;;
+  model-sources) exec /bin/sh installer "$@" ;;
+  setup)
+    test -n "$(python3 -IBS deploy/model_supply.py ticket setup)" || exit 30
+    exit "$SETUP_RESULT" ;;
+  *) exit 31 ;;
+esac
+""")
+        self.exe("docker", """#!/bin/sh
+case "$*" in
+  *" build cameras") exit 0 ;;
+  *" up "*) test ! -e .local/model-sources || exit 32; exit 33 ;;
+  *) exit 34 ;;
+esac
+""")
+        def run(result,runner="github-hosted"):
+            env=dict(self.env,GITHUB_ACTIONS="true",RUNNER_ENVIRONMENT=runner,SETUP_RESULT=str(result))
+            return subprocess.run(["/bin/sh","runtime.sh"],cwd=self.root,env=env,capture_output=True).returncode
+
+        marker=self.root/".local/model-sources"
+        self.assertNotEqual(run(0,"self-hosted"),0)
+        self.assertFalse(marker.parent.exists())
+        self.assertEqual(run(7),7)
+        self.assertFalse(marker.exists())
+        self.assertEqual(run(0),33)
+        self.assertFalse(marker.exists())
+        marker.write_text("unchanged")
+        self.assertNotEqual(run(0),33)
+        self.assertEqual(marker.read_text(),"unchanged")
+
     def test_speech_inventory_and_cohere_manifest(self):
         catalog=json.loads((self.root/"config/cohere.json").read_bytes())
         self.assertEqual({k:v["files"] for k,v in catalog.items()},
