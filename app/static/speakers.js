@@ -92,7 +92,7 @@ window.voiceUI=(()=>{
   function selected(id,kind){
     return [...$(id).querySelectorAll("input:checked:not(:disabled)")].map(el=>el.dataset[kind]);
   }
-  function fields(level=1,rights=[],faces=[]){
+  function fields(level=1,rights=[],faces=[],light=rights.includes("wled")||(!edit&&level<2)){
     const target=$("voiceRights"),select=$("voiceLevel");
     select.replaceChildren();
     for(let i=0;i<=limits[$("voiceRole").value];i++)
@@ -109,7 +109,10 @@ window.voiceUI=(()=>{
       checks[name]=choice(box,"permission",name,title,rights.includes(name));
     }
     reads.append(options);target.replaceChildren(reads,actions);
-    let automatic=!rights.includes("manualWeb"), light=rights.includes("wled")||(!edit&&level<2);
+    let automatic=!rights.includes("manualWeb");
+    // Preserve the choice across role changes even when a lower level hides it.
+    $("voiceRole").onchange=()=>fields(Number(select.value),
+      personalRights(),selected("voiceFaces","face"),light);
     const update=event=>{
       if(event?.target===checks.wled)light=checks.wled.checked;
       if(event?.target===checks.autoWeb)automatic=checks.autoWeb.checked;
@@ -129,8 +132,6 @@ window.voiceUI=(()=>{
       if(key.startsWith("cam/"))choice(pairs,"face",key,"Gesicht zusätzlich prüfen · "+(available[key]||key),faces.includes(key));
     }
   }
-  $("voiceRole").onchange=()=>fields(Number($("voiceLevel").value),
-    personalRights(),selected("voiceFaces","face"));
   function personalRights(){
     const rights=selected("voiceRights","permission");
     if(rights.includes("research")&&!rights.includes("autoWeb"))rights.push("manualWeb");
