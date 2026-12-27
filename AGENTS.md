@@ -152,9 +152,21 @@ Quellarten die Freigabeliste in [checkout.py](devteam/checkout.py) samt
 Negativtests prüfen. Keine privaten Verzeichnisse freigeben.
 
 Pro Linux-Benutzer läuft höchstens ein von dieser CLI gesperrter Build,
-Test oder Modellauftrag gleichzeitig. Es bleiben mindestens 6 GiB RAM als
-Reserve eingeplant. Normal sind zwei CPUs und 3 GiB je Testcontainer.
-`--compact` begrenzt auf eine CPU und 384, 512 oder 1024 MiB für
-`team`, `web` oder `browser`. `check ID --wait 120` wartet je Gruppe
+Test oder Modellauftrag gleichzeitig. Für Entwicklungsbuilds und isolierte
+Tests auf B1 plant die CLI **4 GiB RAM Reserve** ein. Mit 3 GiB für den Build
+oder den normalen Testcontainer müssen vor dem Start 7168 MiB verfügbar sein.
+Normale Testcontainer erhalten zwei CPUs. Modellaufträge behalten ihre
+Reserve von 6 GiB und die bisherigen GPU-Grenzen.
+
+`--compact` begrenzt auf eine CPU und rechnet zusätzlich zum Containerlimit
+und zur Reserve mit 128 MiB für den Testläufer.
+
+| Gruppe | Containerlimit | Mindestens verfügbar |
+| --- | ---: | ---: |
+| `team` | 384 MiB | 4608 MiB |
+| `web` | 512 MiB | 4736 MiB |
+| `browser` | 1024 MiB | 5248 MiB |
+
+`check ID --wait 120` wartet je Gruppe
 bis zu 120 Sekunden auf Ressourcen. Fehlerhafte Läufe werden nicht
 automatisch wiederholt.

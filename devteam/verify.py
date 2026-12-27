@@ -74,7 +74,7 @@ def prepare(repo, suites):
     images = {}
     with exclusive():
         for suite in suites:
-            capacity().require(3072)
+            capacity().require_test(3072)
             dockerfile, _ = recipe(suite, read_source(repo.root, RECIPES[suite][0]))
             tag = f"b1-dev-{suite}:{secrets.token_hex(12)}"
             print(f"Baue {tag}", file=sys.stderr)
@@ -126,7 +126,7 @@ def test_budget(suite, compact, evidence=None):
     if evidence is not None:
         evidence.update(passed=False, memory_mib=memory)
     try:
-        capacity().require(memory + (128 if compact else 0))
+        capacity().require_test(memory + (128 if compact else 0))
     except ValueError as exc:
         if evidence is not None:
             evidence["blocked"] = str(exc)

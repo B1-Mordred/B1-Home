@@ -39,11 +39,18 @@ class Capacity:
     gpu_busy: int | None = None
 
     def require(self, extra_mib):
-        # Preserve 6 GiB for B1 and leave spare CPU time for interactive work.
+        # Model jobs share B1 with interactive inference.
+        self._require_capacity(6144 + extra_mib)
+
+    def require_test(self, extra_mib):
+        # The lower reserve applies only to development builds and isolated tests.
+        self._require_capacity(4096 + extra_mib)
+
+    def _require_capacity(self, required_mib):
         if self.free_mib is None:
             raise ValueError("Freier RAM unbekannt")
-        if self.free_mib < 6144 + extra_mib:
-            raise ValueError(f"{self.free_mib} MiB RAM frei, mindestens {6144 + extra_mib} MiB erforderlich")
+        if self.free_mib < required_mib:
+            raise ValueError(f"{self.free_mib} MiB RAM frei, mindestens {required_mib} MiB erforderlich")
         if self.load >= 0.9:
             raise ValueError("CPU ausgelastet. Auftrag später erneut anfordern.")
 

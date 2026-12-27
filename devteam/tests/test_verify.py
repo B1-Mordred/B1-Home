@@ -26,6 +26,19 @@ class Isolation(unittest.TestCase):
         self.assertEqual(verify.select(["devteam/board.py", "app/router.py"]), ["team", "web"])
         self.assertEqual(verify.select(["devteam/verify.py"]), ["team", "web", "browser"])
 
+    def test_lower_reserve_does_not_change_model_admission(self):
+        with patch.object(verify, "capacity", return_value=Capacity(7168, .1)):
+            self.assertEqual(verify.test_budget("web", False), 3072)
+        with patch.object(verify, "capacity", return_value=Capacity(7167, .1)):
+            with self.assertRaisesRegex(ValueError, "7168 MiB"):
+                verify.test_budget("web", False)
+        available = Capacity(5248, .1, 2000, 0)
+        available.require_test(1024 + 128)
+        with self.assertRaisesRegex(ValueError, "6144 MiB"):
+            available.require_scheduler()
+        with self.assertRaisesRegex(ValueError, "6912 MiB"):
+            available.require_hub()
+
     def test_compact_container_limits_match_admission(self):
         for suite, memory in (("team", 384), ("web", 512), ("browser", 1024)):
             path = verify.RECIPES[suite][0]
@@ -33,7 +46,7 @@ class Isolation(unittest.TestCase):
             snap = Snapshot("test", {path: raw}, {path: 0})
             image = dict(tag=f"b1-dev-{suite}:" + "a" * 24, id=IMAGE,
                          recipe=hashlib.sha256(verify.recipe(suite, raw)[0]).hexdigest())
-            required = 6144 + memory + 128
+            required = 4096 + memory + 128
             with patch.object(verify, "capacity") as resources, patch.object(verify, "docker") as docker, \
                     patch("builtins.print"):
                 resources.return_value = Capacity(required - 1, .1)
@@ -249,7 +262,7 @@ class Gateway(RepositoryFixture):
 
     def test_no_start_under_pressure(self):
         self.finish()
-        self.capacity.return_value = Capacity(8000, .1)
+        self.capacity.return_value = Capacity(7167, .1)
         with self.assertRaises(ValueError):
             verify.verify(self.repo, self.ident)
         self.run_suite.assert_not_called()
@@ -257,11 +270,25 @@ class Gateway(RepositoryFixture):
             blocked = board.get(db, self.ident)["checks"]["suites"]["web"]
             self.assertFalse(blocked["passed"])
             self.assertEqual(blocked["memory_mib"], 3072)
-            self.assertIn("9216 MiB", blocked["blocked"])
+            self.assertIn("7168 MiB", blocked["blocked"])
         result = verify.verify(self.repo, self.ident, compact=True)
         self.assertEqual(result["suites"]["web"]["memory_mib"], 512)
         self.assertNotIn("blocked", result["suites"]["web"])
         self.assertEqual(self.run_suite.call_args.args[3], 512)
+
+    def test_build_checks_four_gib_reserve_before_docker(self):
+        path = verify.RECIPES["team"][0]
+        (self.root / path).parent.mkdir(exist_ok=True)
+        (self.root / path).write_bytes((ROOT / path).read_bytes())
+        with patch.object(verify, "docker") as docker, patch("builtins.print"):
+            self.capacity.return_value = Capacity(7167, .1)
+            with self.assertRaisesRegex(ValueError, "7168 MiB"):
+                verify.prepare(self.repo, ["team"])
+            docker.assert_not_called()
+            self.capacity.return_value = Capacity(7168, .1)
+            docker.return_value.stdout = IMAGE.encode()
+            self.assertEqual(verify.prepare(self.repo, ["team"])["team"]["id"], IMAGE)
+            docker.assert_called_once()
 
     def test_wait_before_start_is_optional_bounded_and_observable(self):
         self.finish()
