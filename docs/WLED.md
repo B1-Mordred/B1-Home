@@ -28,6 +28,8 @@ JARVIS fragt beim nächsten passenden kurzen Informationsdialog einmal nach eine
 
 ## Optionale Einstellungen
 
+Eine Wiederherstellung aus einer älteren Sicherung behält die aktuellen WLED-Zuordnungen und Ausschlüsse. Ist ein früher zugeordneter Controller heute nicht mehr gebunden, bleibt er für die automatische Aufnahme gesperrt. Die erneute manuelle Zuordnung erfordert den Anmeldecode.
+
 Die Vorgaben gelten auch für ältere Installationen ohne WLED-Zeilen in der `.env`. Änderungen werden mit dem nächsten lokalen Start wirksam.
 
 | Variable | Vorgabe | Bedeutung |

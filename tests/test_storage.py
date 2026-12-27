@@ -6,6 +6,7 @@ from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 from app import authority, storage, memory, shelf
+from app.nodes.catalog import digest
 from deploy import backup
 from app.initiative.settings import SCHEMA
 from app.delegation.spec import SCHEMA as BOARD
@@ -115,6 +116,10 @@ class Vault(unittest.TestCase):
                     CREATE TABLE vacuums(project TEXT,device TEXT PRIMARY KEY,body TEXT);
                     CREATE TABLE node_devices(project TEXT,device TEXT PRIMARY KEY,body TEXT);
                     CREATE TABLE node_revoke(device TEXT PRIMARY KEY,binding TEXT);
+                    CREATE TABLE wled_lights(project TEXT,device TEXT PRIMARY KEY,mac TEXT UNIQUE,body TEXT);
+                    CREATE TABLE wled_excluded(mac_hash TEXT PRIMARY KEY);
+                    INSERT INTO wled_lights VALUES('A','old','aabbcc000001','{"cap":4}');
+                    INSERT INTO wled_excluded VALUES('lifted');
                     CREATE TABLE node_releases(project TEXT,device TEXT,version TEXT PRIMARY KEY,body TEXT,tested INTEGER);
                     INSERT INTO node_releases VALUES('A','dev','removed','{}',1);
                     INSERT INTO node_devices VALUES('A','kept','{"cap":4,"active":"v1"}');
@@ -139,6 +144,10 @@ class Vault(unittest.TestCase):
                         DELETE FROM shelves;
                         DELETE FROM docs;
                         DELETE FROM vacuums WHERE device='vac';
+                        DELETE FROM wled_lights;
+                        INSERT INTO wled_lights VALUES('B','new','aabbcc000002','{"cap":1}');
+                        DELETE FROM wled_excluded;
+                        INSERT INTO wled_excluded VALUES('revoked');
                         UPDATE vacuums SET body='{"cap":0}';
                         DELETE FROM node_devices WHERE device='dev';
                         UPDATE node_devices SET body='{"cap":4,"active":"v2"}';
@@ -157,8 +166,23 @@ class Vault(unittest.TestCase):
                                  [("kept", "v2", "Pausiert", 2)])
                 self.assertEqual(db.execute("SELECT project FROM items").fetchall(), [("A",)])
                 self.assertEqual(db.execute("SELECT * FROM node_revoke").fetchall(), [("dev", "binding")])
+                self.assertEqual(db.execute("SELECT * FROM wled_lights").fetchall(),
+                                 [('B','new','aabbcc000002','{"cap":1}')])
+                self.assertEqual(set(db.execute("SELECT * FROM wled_excluded")),
+                                 {("revoked",), (digest("aabbcc000001"),)})
                 self.assertEqual(db.execute("SELECT project, device, json_extract(body, '$.cap') FROM vacuums")
                                  .fetchall(), [("B", "lock", 0)])
+
+    def test_older_restore_cannot_auto_enroll_without_live_wled_tables(self):
+        import sqlite3
+        with closing(sqlite3.connect(":memory:")) as db:
+            backup.current_devices(db)
+            db.execute("INSERT INTO wled_lights VALUES('A','old','aabbcc000003','{}')")
+            db.execute("INSERT INTO wled_excluded VALUES('blocked')")
+            backup.current_devices(db)
+            self.assertFalse(db.execute("SELECT 1 FROM wled_lights").fetchall())
+            self.assertEqual(set(db.execute("SELECT * FROM wled_excluded")),
+                             {("blocked",), (digest("aabbcc000003"),)})
 
     def test_upgrade_export_and_restore(self):
         with tempfile.TemporaryDirectory() as d:

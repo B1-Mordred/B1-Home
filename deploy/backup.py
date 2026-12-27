@@ -9,6 +9,7 @@ import sys
 import tempfile
 import time
 from app import authority, storage
+from app.nodes.catalog import digest
 
 root = Path("/local")
 dest = root / "backups"
@@ -51,11 +52,32 @@ def policies(db):
     return stopped, limits
 
 
+def current_lights(restored, previous, tables):
+    """Keep live bindings and prevent discovery from reviving a forgotten light."""
+    restored.execute("""CREATE TABLE IF NOT EXISTS wled_lights(
+        project TEXT NOT NULL, device TEXT PRIMARY KEY, mac TEXT UNIQUE NOT NULL, body TEXT NOT NULL)""")
+    restored.execute("CREATE TABLE IF NOT EXISTS wled_excluded(mac_hash TEXT PRIMARY KEY)")
+    old = {r[0] for r in restored.execute("SELECT mac FROM wled_lights")}
+    restored.execute("DELETE FROM wled_lights")
+    if "wled_lights" in tables:
+        restored.executemany("INSERT INTO wled_lights(project,device,mac,body) VALUES(?,?,?,?)",
+                             previous.execute("SELECT project,device,mac,body FROM wled_lights"))
+    if "wled_excluded" in tables:
+        restored.execute("DELETE FROM wled_excluded")
+        restored.executemany("INSERT INTO wled_excluded VALUES(?)",
+                             previous.execute("SELECT mac_hash FROM wled_excluded"))
+    # Older databases have no exclusion table. Explicit pairing can lift a block later.
+    live = {r[0] for r in restored.execute("SELECT mac FROM wled_lights")}
+    restored.executemany("INSERT OR IGNORE INTO wled_excluded VALUES(?)",
+                         ((digest(mac),) for mac in old - live))
+
+
 def current_devices(restored, previous=None):
     """Old pairings cannot authorize a device or cancel a pending revocation."""
     tables = set() if previous is None else {
         r[0] for r in previous.execute("SELECT name FROM sqlite_master WHERE type='table'")
     }
+    current_lights(restored, previous, tables)
     binding = ("project,device,body", "project TEXT,device TEXT PRIMARY KEY,body TEXT")
     layouts = {
         "node_devices": binding,
