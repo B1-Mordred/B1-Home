@@ -1,5 +1,6 @@
 """Versioned project model. Numeric edges describe an explicit affine relation, never code."""
 
+import asyncio
 from decimal import Decimal
 import json
 import re
@@ -319,6 +320,72 @@ def safe_json(obj):
     elif isinstance(obj, str):
         if ev.blocked(obj):
             raise ValueError()
+
+
+def model_files(files, project):
+    """Keep regular JSON and executable OpenSCAD out of automatic previews.
+
+    Check only the prefix here. The selected file must still pass the full parser.
+    """
+    paths = []
+    for name in list(files.files(project))[:500]:
+        ext = workspace.check(name)
+        if ext in (".json", ".scad"):
+            *folders, leaf = name.split("/")
+            try:
+                with files.directory(project, folders) as fd:
+                    prefix = workspace.source_bytes(fd, leaf, count=1024)
+            except (OSError, ValueError):
+                continue
+            if ext == ".json" and not re.match(rb'\s*\{\s*"parts"\s*:\s*\[', prefix):
+                continue
+            if ext == ".scad" and not prefix.startswith((b"// B1-ASSEMBLY ", b"// B1-Home ")):
+                continue
+        elif ext not in (".fcstd", ".step", ".stp", ".stl"):
+            continue
+        paths.append(name)
+    return paths
+
+
+async def preview_model(d, p, a, check, *, catalog=False):
+    """Read one project model. Never invent targets or bypass a stale twin."""
+    from .. import shelf
+
+    def validate():
+        check()
+        for tool in ("files", "cad"):
+            d.policy.require(p, tool, 2)
+        rev, rows = read(d.db, p)
+        if rev != pe.integer(a["rev"]) or d.policy.view(p)["epoch"] != a["epoch"]:
+            raise ValueError()
+        return rows.values()
+
+    rows = validate()
+    if catalog:
+        paths = await asyncio.to_thread(model_files, d.files, p)
+        validate()
+        return dict(paths=paths)
+    name = a["path"]
+    ext = workspace.check(name)
+    if ext == ".stp":
+        ext = ".step"
+    if ext not in (".json", ".fcstd", ".scad", ".step", ".stl"):
+        raise ValueError()
+    if any(r["path"] == name and r["unit"] == "mm" for r in rows):
+        data, _ = linked_model(d, p, a)
+        return data
+    raw = await asyncio.to_thread(d.files.read, p, name)
+    validate()
+    if ext in (".step", ".stl"):
+        # Fixed format, no host path, no macros. Only the offline studio touches native CAD.
+        data = await shelf.application(ext[1:] + "Mesh", raw)
+    else:
+        data = await asyncio.to_thread(assembly.load, raw, ext)
+    validate()
+    if await asyncio.to_thread(d.files.read, p, name) != raw:
+        raise ValueError("Die Projektdatei hat sich geändert.")
+    validate()
+    return dict(name=name, parts=data["parts"])
 
 
 def linked_model(d, p, a):

@@ -222,6 +222,60 @@ class Lab(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):
             await self.lab("dimensions", rev=rev, path=path)
 
+    async def test_workshop_preview_never_invents_targets_or_relinks_stale_sources(self):
+        body = json.dumps(dict(parts=[dict(shape="box", size=[80, 60, 7])]))
+        self.document("Basis.json", body)
+        self.document("Falsch.json", '{"result": 12}')
+        self.document("Befehl.scad", "echo(9);")
+
+        async def view(name):
+            return await self.lab("previewModel", rev=self.state()["rev"],
+                                  epoch=self.d.policy.view(P)["epoch"], path=name)
+
+        self.grant(2)
+        catalog = await self.lab("modelCatalog", rev=0, epoch=self.d.policy.view(P)["epoch"])
+        self.assertEqual(catalog["paths"], ["Basis.json"])
+        result = await view("Basis.json")
+        self.assertNotIn("targets", result)
+        self.assertEqual(result["parts"][0]["size"], [80, 60, 7])
+        self.assertEqual(self.state()["rev"], 0)
+        for path in ("../Basis.json", "Falsch.json", "Befehl.scad", "Soll.txt"):
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                await view(path)
+        for key in ("files", "cad", "partner", "memory"):
+            self.grant(4, **{key: 1})
+            with self.subTest(tool=key), self.assertRaises(ValueError):
+                await view("Basis.json")
+        self.grant(4)
+        await self.approve("cad", rev=0, path="Basis.json")
+        self.assertEqual((await view("Basis.json"))["targets"], [[80, 60, 7]])
+        self.document("Basis.json", body + " ")
+        with self.assertRaises(ValueError):
+            await view("Basis.json")
+
+    async def test_workshop_mesh_rechecks_policy_and_bytes_after_conversion(self):
+        path = "Beispiel.step"
+        self.document(path, "example")
+
+        async def view():
+            return await self.lab("previewModel", rev=0, path=path, epoch=self.d.policy.view(P)["epoch"])
+
+        async def convert(op, raw):
+            self.assertEqual((op, raw), ("stepMesh", b"example"))
+            change()
+            return {"parts": [{"name": "Körper 1"}]}
+
+        with patch("app.shelf.application", side_effect=convert):
+            change = lambda: None
+            self.assertNotIn("targets", await view())
+            change = lambda: self.grant(1)
+            with self.assertRaises(ValueError):
+                await view()
+            self.grant(4)
+            change = lambda: self.document(path, "replacement")
+            with self.assertRaises(ValueError):
+                await view()
+
     async def test_roles_sequential_review_once_and_no_model_authority(self):
         await self.add(row())
         self.d.plan.model = AsyncMock(

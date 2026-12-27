@@ -205,5 +205,10 @@ window.wledUI=({panel,sendAction,confirmAction,bind,options,reload,val,empty})=>
       text("wledFeedback",message);
     }
   };
-  return {render,reset};
+  return {render,reset,palette,
+    setLight:(id,command)=>send("command",{device:id,command}),
+    async off(id){
+      if(!scope||!model?.devices.some(r=>r.device===id))return;
+      return (await (await api("desk",{action:"wledStop",project:scope,device:id})).json()).text;
+    }};
 };

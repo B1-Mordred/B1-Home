@@ -95,7 +95,7 @@ window.roomsUI=({panel,levels,options,val,confirmAction,project})=>{
     if(value)timer=setTimeout(()=>{armed(false);show("Für weitere Kameras erneut freigeben.");},180000);
   }
   async function enter(){
-    if(!policy||visible||document.hidden)return;
+    if(!policy||visible||document.hidden||$("cameraArea").hidden)return;
     visible=true;
     const mark=++stamp;
     show("Lade freigegebene Räume …");
@@ -339,7 +339,8 @@ window.roomsUI=({panel,levels,options,val,confirmAction,project})=>{
   });
   return {reset,enter,render(s){
     policy={...s.policy,partner:s.partner?.available,automation:s.automation,vision:s.visual.enabled,orders:window.workSight.orders(s,3)};
-    set("roomNav",s.cameras);
+    set("roomNav",true);
+    set("cameraArea",s.cameras);
     if(!s.cameras&&visible)reset();
   }};
 };

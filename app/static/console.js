@@ -140,6 +140,17 @@ window.consoleUI=(()=>{
       b.setAttribute("aria-pressed",String(selected));
     }
   }
+  // Move the one live canvas with its consent label. No second animation or audio path.
+  function seat(before=$("wave").getBoundingClientRect()){
+    const current=main.dataset.view;
+    const dest=current==="work"&&panel.open&&panel.dataset.section==="overview"?$("projectSeat"):
+      current==="settings"&&$("characterPanel").open&&!$("characterPanel").hidden&&!$("characterEditor").hidden?$("tempoSeat"):$("presence");
+    if(core.parentNode!==dest){
+      dest.prepend(core,$("learningBanner"));
+      if(before)glide(before,flightTime);
+    }
+    window.lightRing.small(current!=="voice"&&dest===$("presence"),flightTime);
+  }
   function view(next){
     const old=main.dataset.view;
     if(next!=="work"&&panel.open){lastView=next;window.deskReset();return;}
@@ -156,7 +167,8 @@ window.consoleUI=(()=>{
     highlight(panel.dataset.section);
     summary="";
     phase(false);
-    window.lightRing.small(!full,flightTime);
+    seat(null);
+    window.lightRing.chat($("chatRing"));
     if(old!==next)glide(before,flightTime);
     if(next==="keyboard")$("question").focus({preventScroll:true});
     if(!$("chat").hidden){
@@ -186,9 +198,9 @@ window.consoleUI=(()=>{
     pending=info.approvals;unread=info.unread;notices();
     $("ceiling").disabled=$("todayView").disabled=!info.desk;
     $("projectLevelLabel").textContent=info.private?"Privat":info.level==null?"Chat":"Stufe "+info.level;
-    $("roomView").disabled=!info.cameras;
+    $("roomView").disabled=!info.desk;
     $("work").title=info.desk?"Projekte öffnen":"Projekte sind in diesem Modus gesperrt";
-    $("roomView").title=info.cameras?"Räume öffnen":"Kameramodul ist nicht aktiv";
+    $("roomView").title="Räume öffnen";
   }
   function project(s){
     if(scopeKey!==JSON.stringify([s.project,false]))return;
@@ -206,7 +218,7 @@ window.consoleUI=(()=>{
     available=s.voice;locked=s.voiceMode==="locked";
     projectSignals(s.consoleSignals,s.stopped);
     $("allStop").dataset.stopped=String(stopped);
-    if(stopped&&panel.open&&panel.dataset.section==="dimensions")window.deskReset();
+    if(stopped&&panel.open&&["dimensions","partner","rooms"].includes(panel.dataset.section))window.deskReset();
     $("prefsFull").textContent=$("dockFull").textContent;
     phase();
   }
@@ -252,7 +264,7 @@ window.consoleUI=(()=>{
     }
   });
   for(const event of ["playing","pause","ended","error"])output.addEventListener(event,phase);
-  return {view,session,scope,project,status,learningState,highlight,phase,caption,followSpeech,
+  return {view,seat,session,scope,project,status,learningState,highlight,phase,caption,followSpeech,
     extra:on=>{extraInput=on;phase();},
     summary:value=>{summary=value;phase();},
     returnFromWork:()=>view(lastView)};

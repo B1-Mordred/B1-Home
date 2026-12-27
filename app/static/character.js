@@ -5,6 +5,29 @@
   const keys=["name","soul","tone","length","wit","humor","curiosity","initiative","directness","pause","room","voice","speaker","speed","variation","volume"];
   let settings, voices=[], defaults, revision=0, pending=false, player=null;
   const message=text=>$("characterMessage").textContent=text;
+  const more=$("moreVoice"),extra=$("voiceOptions"),arc=$("tempoHit");
+  function expand(on){
+    extra.hidden=!on;more.setAttribute("aria-expanded",String(on));
+    more.textContent=(on?"− ":"＋ ")+"Weitere Optionen";
+  }
+  more.onclick=()=>{
+    expand(extra.hidden);
+    if(!extra.hidden)extra.scrollIntoView({block:"nearest"});
+  };
+  function locate(id,focus){
+    const node=$(id);
+    if(extra.contains(node))expand(true);
+    focus(node);
+  }
+  function adjust(e){
+    const b=$("tempoArc").getBoundingClientRect();
+    const a=Math.atan2(e.clientX-b.left-b.width/2,b.top+b.height/2-e.clientY);
+    const input=field("speed");
+    input.value=Math.round(100+a*80/(3*Math.PI));
+    input.dispatchEvent(new Event("input",{bubbles:true}));
+  }
+  arc.onpointerdown=e=>{arc.setPointerCapture(e.pointerId);adjust(e);};
+  arc.onpointermove=e=>{if(arc.hasPointerCapture(e.pointerId))adjust(e);};
   function stopPreview(){
     if(!player)return;
     const old=player;player=null;old.pause();URL.revokeObjectURL(old.src);
@@ -13,6 +36,7 @@
   }
   function display(){
     const row=settings.profiles[settings.active];
+    $("tempoTick").setAttribute("transform","rotate("+((row.speed-100)*6.75)+" 160 160)");
     for(const key of ["wit","speed","volume","variation"]){
       const value=row[key]===0?"aus":row[key]+" %";
       $(key+"Value").textContent=value;
@@ -89,7 +113,7 @@
       if(duplicate){message(duplicate.name+" · Doppelte Bestätigung entfernen.");return;}
     }
     const mark=revision;
-    pending=true;editor.inert=true;message(action==="get"?"Lokale Stimmen werden geladen …":"");
+    pending=true;lock(true);message(action==="get"?"Lokale Stimmen werden geladen …":"");
     try{
       const response=await api("character",action==="get"?{action}:{action,settings});
       if(!active||!panel.open||mark!==revision)return;
@@ -99,6 +123,7 @@
         ({settings,voices,defaults}=data);
         $("characterRules").textContent="Im aktiven Profil · "+data.traits;
         saved();render();editor.hidden=false;
+        window.consoleUI.seat();
         requested?.();requested=null;
         message(voices.length?"":"Sprachdienst noch nicht bereit. Einstellungen sind lokal verfügbar.");
       }else if(action==="preview"||action==="previewCue"){
@@ -117,7 +142,11 @@
         message("Gespeichert. Aktives Profil · "+settings.profiles[settings.active].name);
       }
     }catch(e){if(mark===revision){stopPreview();message(e.message);}}
-    finally{if(mark===revision){pending=false;editor.inert=false;}}
+    finally{if(mark===revision){pending=false;lock(false);}}
+  }
+  function lock(value){
+    // Keep the live ring and learning consent reachable during a voice request.
+    for(const n of editor.querySelectorAll(".voiceSheet,#voiceOptions,#characterPreview,#tempoArc"))n.toggleAttribute("inert",value);
   }
   field("preview").onclick=()=>player?stopPreview():send("preview");
   field("previewCue").onclick=()=>player?stopPreview():send("previewCue");
@@ -126,8 +155,8 @@
   window.characterUI={
     show:(id,focus)=>{
       if(panel.hidden)return;
-      if(panel.open&&!editor.hidden){focus($(id));return;}
-      requested=()=>focus($(id));
+      if(panel.open&&!editor.hidden){locate(id,focus);return;}
+      requested=()=>locate(id,focus);
       panel.open=true;
     },
     changed:([key,value])=>{
@@ -147,7 +176,8 @@
   }
   panel.ontoggle=()=>{
     revision++;pending=false;editor.hidden=true;stopPreview();settings=undefined;message("");
-    if(panel.open)send("get");
+    expand(false);window.consoleUI.seat();
+    if(panel.open){$("preferences").scrollTop=0;send("get");}
     else{requested=null;savedValues=null;$("characterRules").textContent="";field("soul").value="";field("cues").value="";field("wake").value="";selector.replaceChildren();}
   };
   document.addEventListener("visibilitychange",()=>{if(document.hidden)stopPreview();});

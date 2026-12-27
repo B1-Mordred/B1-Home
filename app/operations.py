@@ -715,6 +715,8 @@ class Operations:
             if undo:
                 undo["tools"]=q["tools"]
             self.audit(p,k,"Automatisch" if q["level"]==3 else "Freigegeben",info,undo)
+        if k=="cad":
+            return {"text":text,"modelPath":q["dest"]}
         return {"text":text}
 
     def tick(self,now=None):

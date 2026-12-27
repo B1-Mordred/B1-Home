@@ -688,6 +688,7 @@ window.voiceUI=(()=>{
       if(result.characterChanged)window.characterUI.changed(result.characterChanged);
       const title=({deep:"Lokale Analyse",fallback:"Kurzchat",auto:"Automatische Suche",web:"Web",follow:"Quellenrückfrage",blocked:"Quellenfreigabe"})[result.voiceRoute];
       const [,p]=bubble(false,"JARVIS · "+(title||(result.sources?"Web":"lokal")),result.fullAnswer||result.answer);
+      if(result.shortcut)settingLink(p.parentNode,result.shortcut);
       if(result.sources)renderSources(p.parentNode,result.sources);
       const currentScope=scope,epoch=revision;
       let started=false;

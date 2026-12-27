@@ -49,6 +49,8 @@ ASSETS["/initiative.js"]="initiative.js"
 ASSETS["/delegation.js"]="delegation.js"
 ASSETS["/partner.js"]="partner.js"
 ASSETS["/partner.css"]="partner.css"
+for asset in ("scenes.js", "scenes.css", "viewer.js"):
+    ASSETS["/" + asset] = asset
 for asset in ("locations.js","locations.css","inventory.js", "inventory.css", "life.js", "life.css", "survey.js", "wled.js","discovery.js","house.js","house.css", "vacuum.js", "vacuum.css", "world.css","world.js","nodes.css", "nodes.js", "console.css", "console.js", "ring.js", "model.js", "dimensions.js"):
     ASSETS["/" + asset] = asset
 HELP = ("Antworte auf Deutsch, möglichst kurz und konkret. Führe keine Systembefehle aus. "
@@ -458,7 +460,12 @@ class Front:
                     reply = "Nichts geändert. Bitte nutze die geprüfte Spracheingabe oder die lokale Einstellungsseite."
                 out = sse_response(req)
                 await out.prepare(req)
-                await send(out, {"route":"local", "text":reply, **({"setting":target} if target else {})})
+                result = {"route":"local", "text":reply}
+                if target:
+                    result["setting"] = target
+                elif typed and help_request.kind == "ask" and help_request.topic in self_help.PATHS:
+                    result["shortcut"] = {"topic":help_request.topic, "project":p}
+                await send(out, result)
                 await send(out, b"[DONE]")
                 return out
             if (typed and data.get("mode","auto")=="auto" and prompt==text

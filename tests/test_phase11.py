@@ -130,8 +130,10 @@ class Workflow(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(json.loads(data)["body"],"Maße · 4 Bohrungen")
             return dict(extension="docx",data=flows.encode(b"doc"))
         with patch.object(flows,"worker",fake),patch.object(flows.shelf,"application",doc):
-            await self.ask("flow",cap=4,auto=True,steps=[job,dict(mode="document",format="docx",
+            out=await self.ask("flow",cap=4,auto=True,steps=[job,dict(mode="document",format="docx",
                                     body="Maße · {{bericht}}",name="Protokoll")])
+        self.assertIn(out["modelPath"], self.ls())
+        self.assertRegex(out["modelPath"], r"^Ergebnisse/Ausgabe\.(json|step|fcstd|scad|stl)$")
         self.assertIn("Ergebnisse/Protokoll.docx",self.ls())
         self.assertIn("Ergebnisse/Ausgabe.xlsx",self.ls())
         await self.act("revert",id=self.undo_id("flow"))

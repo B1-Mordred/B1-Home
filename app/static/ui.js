@@ -60,7 +60,7 @@ function signed(ok) {
   $("gate").hidden=ok;
   window.consoleUI.session(ok);
   if(ok){ refresh(); notes(); }
-  else { $("characterPanel").open=false;window.pinScope?.(null);window.voiceUI?.reset();window.deskReset?.();clearLibrary();stop(); closeMic(); $("wake").checked=false; $("feed").querySelectorAll("article").forEach(e=>e.remove());
+  else { $("characterPanel").open=false;window.pinScope?.(null);window.voiceUI?.reset();window.deskReset?.();clearLibrary();stop(); closeMic(); $("wake").checked=false;cleanFeed();
     $("welcome").hidden=false; $("entries").replaceChildren(); entries=[]; $("question").value=""; $("notes").reset(); $("alerts").textContent=""; }
 }
 $("login").onsubmit=async e=>{
@@ -179,11 +179,41 @@ function renderSources(parent,rows){
   }
   parent.append(list);if(follow)$("feed").scrollTop=$("feed").scrollHeight;
 }
+function searchConversation(open){
+  const field=$("chatTerm");
+  $("chatSearch").hidden=!open;
+  $("searchChat").setAttribute("aria-expanded",String(open));
+  $("searchChat").textContent=open?"Suche schließen":"Suchen";
+  if(open)field.focus();
+  else field.value="";
+  field.oninput();
+}
+$("searchChat").onclick=()=>searchConversation($("chatSearch").hidden);
+$("chatTerm").oninput=()=>{
+  const term=$("chatTerm").value.trim().toLocaleLowerCase("de");
+  let matches=0;
+  for(const entry of $("feed").querySelectorAll("article")){
+    entry.hidden=!!term&&!entry.textContent.toLocaleLowerCase("de").includes(term);
+    if(!entry.hidden)matches++;
+  }
+  $("chatHits").textContent=term?matches+" Treffer":"";
+};
+$("chatTerm").onkeydown=e=>{
+  if(e.key==="Escape"){e.stopPropagation();e.preventDefault();searchConversation(false);$("searchChat").focus();}
+};
 function bubble(user,label,text){
+  if(!$("chatSearch").hidden)searchConversation(false);
   $("welcome").hidden=true;
   const a=document.createElement("article"),p=document.createElement("p"),tag=document.createElement("small");
   tag.textContent=label;p.textContent=text;
-  if(user)a.className="user";else a.append(tag);
+  const clock=element("time",new Date().toLocaleTimeString("de-DE",{hour:"2-digit",minute:"2-digit"}));
+  if(user){a.className="user";tag.textContent="Du";}
+  else{
+    const ring=$("chatRing")||element("canvas");
+    ring.id="chatRing";ring.width=ring.height=130;ring.setAttribute("aria-hidden","true");a.append(ring);
+    window.lightRing.chat(ring);
+  }
+  a.append(tag,clock);
   a.append(p);$("feed").append(a);
   $("feed").scrollTop=$("feed").scrollHeight;
   if(text)window.consoleUI.caption(text);
@@ -286,6 +316,16 @@ $("voiceBrief").onchange=()=>rememberVoiceSetting("voiceBrief");
 $("speak").onchange=()=>{rememberVoiceSetting("speak");if(!$("speak").checked){stopCue();synthesis?.abort();output.pause();finishSound?.();}};
 // Only server metadata can open a setting. Never interpret captions, model text or HTML.
 let settingsProject=null,settingRequest=0;
+function settingLink(article,target){
+  if(!target||target.project!==settingsProject||!active)return;
+  const labels=new Map([["character","Stimme & Persönlichkeit"],["speed","Sprechtempo"],["voice","Stimme"],
+    ["tone","Tonfall"],["humor","Humor"],["length","Antwortlänge"],["volume","Lautstärke"],
+    ["learning","Lernmodus"],["models","Modellwahl"],["audio","Audio"],["settings","Einstellungen"]]);
+  const name=labels.get(target.topic);
+  if(!name)return;
+  const button=actionButton(name+" öffnen ›",()=>openSetting({project:target.project,topic:target.topic}));
+  button.className="settingLink";article.append(button);
+}
 function openSetting(target){
   if(!active||document.hidden||target.project!==settingsProject||document.querySelector("dialog:modal"))return;
   const stamp=++settingRequest,mark=generation;
@@ -366,6 +406,7 @@ async function submit(text,source="typed"){
         if(obj.error)throw new Error(obj.error);
         if(obj.route==="desk"||obj.route==="web")readOut=false;
         if(source==="typed"&&obj.route==="local"&&obj.setting)setting=obj.setting;
+        if(source==="typed"&&obj.route==="local"&&obj.shortcut)settingLink(p.parentNode,obj.shortcut);
         if(obj.route)tag.textContent=({local:"JARVIS · B1",fast:"JARVIS · Kurzantwort",analysis:"JARVIS · Analyse",voiceWeb:"JARVIS · Web",web:"Web · Quellen",desk:"JARVIS · Projekt"})[obj.route];
         if(obj.searchOffer===true)p.parentNode.append(actionButton("Öffentliches Thema suchen",()=>{
           const field=$("question");
@@ -686,6 +727,7 @@ function actionButton(label,action){
   const b=element("button",label);b.type="button";b.onclick=action;return b;
 }
 function cleanFeed(){
+  searchConversation(false);window.lightRing.chat(null);
   window.consoleUI.caption("");
   $("feed").querySelectorAll("article").forEach(i=>i.remove());
   $("question").value="";pasted=false;$("welcome").hidden=false;
@@ -702,7 +744,7 @@ function showMode(info){
   window.consoleUI.scope(info);
   window.pinScope?.(info);
   window.deskScope?.(info);
-  $("knowledge").disabled=!info.enabled;
+  $("switchProject").disabled=$("knowledge").disabled=!info.enabled;
   $("mindstate").textContent=info.enabled?(info.private?"Privat · nur diese Sitzung":
     info.project+" · "+(info.voiceMemory?"Text und Sprache":"Text")+" lokal gespeichert"):(info.message||"Aus");
 }

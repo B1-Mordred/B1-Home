@@ -4,8 +4,12 @@ window.dimensionUI=({sendAction,show,download})=>{
   const canvas=$("modelView"), axis=$("measureAxis"), files=$("measureFile");
   const format=new Intl.NumberFormat("de-DE",{minimumFractionDigits:1,maximumFractionDigits:6});
   const mm=n=>format.format(n)+" mm";
-  const viewer=window.modelPreview(canvas);
-  let token=0,model,project,rev,choices=[];
+  const viewer=window.modelPreview(canvas,{reset:$("alignModel"),info:$("measureInfo"),
+    pick:i=>{
+      axis.selectedIndex=choices.findIndex(r=>r.part===i);
+      select();
+    }});
+  let token=0,model,project,rev,preferred="",choices=[];
   function clear(){
     ++token;
     model=project=rev=null;choices=[];
@@ -62,7 +66,7 @@ window.dimensionUI=({sendAction,show,download})=>{
     }
   }
   function enter(s){
-    const previous=files.value;
+    const previous=preferred||files.value;preferred="";
     clear();
     project=s.project;rev=s.partner.rev;
     $("measureProject").textContent=project;
@@ -100,70 +104,5 @@ window.dimensionUI=({sendAction,show,download})=>{
        holes:[[-30,-23],[-30,23],[30,23],[30,-23],[0,0]].map(([x,y])=>({x,y,diameter:x?7:29}))},
       {name:"Hülse",shape:"cylinder",diameter:37,height:29,at:[0,0,7],rotate:[0,0,0],add:[],cuts:[],holes:[{x:0,y:0,diameter:29}]}
     ]});
-  return {enter,clear};
-};
-
-window.modelPreview=canvas=>{
-  const ctx=canvas.getContext("2d");
-  let worker,model,gesture,turn,tilt,pending=false,queued=false;
-  function paint({data}){
-    pending=false;
-    const w=canvas.width,h=canvas.height;
-    const layer=document.createElement("canvas");layer.width=w;layer.height=h;
-    layer.getContext("2d").putImageData(new ImageData(data.image,w,h),0,0);
-    ctx.clearRect(0,0,w,h);
-    ctx.save();ctx.translate(w/2,h*.67);ctx.scale(1,.38);ctx.rotate(turn);
-    const fade=ctx.createRadialGradient(0,0,90,0,0,w/2);
-    fade.addColorStop(0,"#399ed060");fade.addColorStop(1,"#358dcc00");
-    ctx.strokeStyle=fade;
-    ctx.beginPath();
-    for(let n=-440;n<450;n+=40){
-      ctx.moveTo(n,-450);ctx.lineTo(n,450);ctx.moveTo(-450,n);ctx.lineTo(450,n);
-    }
-    ctx.lineWidth=1.6;ctx.stroke();
-    ctx.restore();ctx.strokeStyle="#62cfff80";ctx.lineWidth=1.4;
-    ctx.beginPath();ctx.ellipse(w/2,h/2,w*.46,h*.36,-.17,.25,5.1);ctx.stroke();
-    ctx.shadowColor="#0284bf60";ctx.shadowBlur=22;
-    ctx.drawImage(layer,0,0);
-    const [a,b]=data.line;
-    ctx.beginPath();ctx.moveTo(...a);ctx.lineTo(...b);
-    ctx.lineWidth=3.5;ctx.strokeStyle="#ffbf52";ctx.shadowColor="#ff9200";ctx.shadowBlur=14;ctx.stroke();
-    for(const p of data.line){
-      ctx.fillStyle="#ffe0a2";ctx.beginPath();ctx.arc(...p,5,0,Math.PI*2);ctx.fill();
-    }
-    ctx.shadowBlur=0;
-    if(queued)render();
-  }
-  function render(){
-    if(!model)return;
-    if(pending){queued=true;return;}
-    queued=false;pending=true;
-    worker.postMessage({...model,turn,tilt,width:canvas.width,height:canvas.height});
-  }
-  function clear(){
-    worker?.terminate();worker=model=gesture=null;pending=queued=false;
-    ctx.clearRect(0,0,canvas.width,canvas.height);
-  }
-  function draw(parts,part,coord){
-    if(!worker){
-      worker=new Worker("/model.js");
-      worker.onmessage=paint;
-      worker.onerror=()=>{clear();$("measureInfo").textContent="Die 3D-Vorschau ist nicht verfügbar.";};
-      turn=-.72;tilt=.57;
-    }
-    model={parts,part,coord};render();
-  }
-  $("alignModel").onclick=()=>{turn=-.72;tilt=.57;render();};
-  function move(x,y){turn+=x;tilt=Math.min(1.48,Math.max(-1.48,tilt+y));render();}
-  canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId);gesture=[e.clientX,e.clientY];};
-  canvas.onpointermove=e=>{
-    if(!gesture||!canvas.hasPointerCapture(e.pointerId))return;
-    move((e.clientX-gesture[0])*.009,(e.clientY-gesture[1])*.009);gesture=[e.clientX,e.clientY];
-  };
-  canvas.onlostpointercapture=()=>{gesture=null;};
-  canvas.onkeydown=e=>{
-    const d={ArrowLeft:[-.12,0],ArrowRight:[.12,0],ArrowUp:[0,.12],ArrowDown:[0,-.12]}[e.key];
-    if(d){e.preventDefault();move(...d);}
-  };
-  return {draw,clear};
+  return {enter,clear,prefer:path=>{preferred=path;}};
 };

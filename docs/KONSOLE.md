@@ -8,10 +8,12 @@ Nach der [lokalen Anmeldung ohne Code](SPRACHDIALOG.md) startet JARVIS im Sprach
 | --- | --- |
 | Sprechen | Auf das Mikrofon tippen, sprechen und erneut tippen. „Ich höre zu“ und die Welle zeigen die Aufnahme. Der Pegel stammt aus der laufenden Aufnahme. |
 | Zuhören per Aktivierungswort | In **Einstellungen → Audio** das gewünschte Mikrofon auswählen. Bei aktiver Stimmprüfung sind Aktivierungswort und Vorlesen voreingestellt und getrennt abschaltbar. |
-| Sprachstil und Stimme | **Einstellungen → Stimme & Persönlichkeit** öffnen. Profil wählen oder kopieren, Soul und Sprechweise anpassen, mit **Hörprobe** prüfen und **Übernehmen** wählen. [Aktivierungstext und weitere Stimmen](SPRACHDIALOG.md#stimme-und-persönlichkeit) |
+| Sprachstil und Stimme | **Einstellungen → Stimme & Persönlichkeit** öffnen. Sprechtempo am Bogen des Lichtrings oder am Regler ändern. Tonfall, Antwortlänge und Humor stehen direkt daneben. **Weitere Optionen** öffnet die Profildetails. Mit **Hörprobe** prüfen und **Übernehmen** wählen. [Aktivierungstext und weitere Stimmen](SPRACHDIALOG.md#stimme-und-persönlichkeit) |
 | Tippen | **Tastatur** wählen oder im Sprachmodus direkt losschreiben. Auf schmalen Bildschirmen im Verlauf scrollen, unten die Nachricht eingeben und **Senden** antippen. Eingabe sendet, Umschalt + Eingabe erzeugt eine neue Zeile. |
-| Antwort lesen | Den Antwortauszug oder **Gespräche** wählen. Dort steht die vollständige Antwort. |
-| Arbeiten | **Projekte**, **Mein Tag** oder **Räume** wählen. In der Projektleiste mit Tab oder Umschalt+Tab vor- und zurückgehen. Der fokussierte Reiter rollt ins Bild. Mit Eingabe oder Leertaste öffnen. Räume erfordern den eingerichteten Kameradienst. |
+| Antwort lesen | Den Antwortauszug oder **Gespräche** wählen. **Suchen** filtert das offene Gespräch lokal. Bei unterstützten Fragen zu JARVIS führt ein Link zur passenden Einstellung. |
+| Arbeiten | **Projekte** öffnet fünf Gruppen um den Lichtring. Über den Projektnamen gelangst du zur bestehenden Projektwahl. In der Projektleiste mit Tab oder Umschalt+Tab vor- und zurückgehen. Mit Eingabe oder Leertaste öffnen. |
+| Tag planen | **Mein Tag** zeigt die offenen Einträge chronologisch in Berliner Ortszeit. Einen Titel antippen, um zum Eintrag zu springen. Die Pfeile wechseln den Tag. **+ Termin** öffnet einen Entwurf für den gewählten Tag. |
+| Räume bedienen | **Räume** zeigt den hinterlegten Grundriss oder eine schematische Raumübersicht. Raum oder Lichtpunkt auswählen. Helligkeit und Farbe sind Zielwerte. Erst **Licht einstellen** fordert die Änderung mit den bestehenden WLED-Freigaben an. Für die zusätzliche Kameraansicht muss der Kameradienst eingerichtet sein. |
 | Zurück | Der kleine Lichtring und **JARVIS → Sprachmodus** führen direkt zurück. Escape schließt zuerst das offene Menü, den Dialog oder den Arbeitsbereich. Im reinen Sprachmodus verwirft Escape eine laufende manuelle Aufnahme. |
 | Freigaben prüfen | Die gelbe Anzeige öffnet die anstehende Prüfung im Kontrollzentrum. Jede Ablage erfordert weiterhin ihre eigene Bestätigung. Die angezeigte Stufe führt zu den Autonomiegrenzen. |
 | Stoppen | **Notstopp** oben rechts stoppt projektübergreifend. Beim Öffnen von **Projekte** liegt der Fokus auf der Überschrift. Mit Tab erreichst du **Projekt stoppen**. Diese Taste setzt das aktuelle Projekt auf Stufe 0. |
@@ -39,6 +41,29 @@ Tippe unter dem Ring auf **Lernmodus aktiv**, um die Freigabe und die Laufzeit z
 
 Nach einem Stopp, dem Ablauf der Laufzeit oder dem Entzug der Freigabe gilt automatisch wieder die passende Farbe. Änderungen in anderen Browsern erkennt die Konsole bei der nächsten lokalen Statusabfrage, normalerweise nach spätestens sechs Sekunden.
 
+## Projektmodelle ansehen
+
+**Projekte → Projektarbeit → Werkstatt** öffnet das erste passende Modell im Überblick. Verknüpfte Baugruppen stehen vorn. Über den Dateinamen wechselst du das Modell. Die automatische Auswahl berücksichtigt die ersten 500 Projektdateien und die Verknüpfungen des Projektzwillings. Weitere Dateien kannst du unter **Automatik → Anwendungen → Dateiablage** suchen und über **3D-Ansicht in der Werkstatt** öffnen.
+
+Nach dem erfolgreichen Speichern aus **Anwendungen** oder **Abläufe** öffnet JARVIS das neu erzeugte Modell automatisch, sofern du noch in derselben Ansicht bist. Bei mehreren CAD-Schritten öffnet sich die erste geeignete Ausgabe. Für die Vorschau benötigen Projekt, Werkstatt, Gedächtnis, Dateien und CAD jeweils mindestens Stufe 2. Das Öffnen ändert weder die Datei noch den Projektzwilling. Die farbige Kontur markiert das gewählte Teil. Die Oberflächenfarbe ist eine Darstellungshilfe und gibt kein Material vor.
+
+| Bedienung | Wirkung |
+| --- | --- |
+| Modell ziehen oder Pfeiltasten | Dreht die Ansicht. Zum Verschieben beim Ziehen Umschalt gedrückt halten. |
+| Mausrad, zwei Finger oder Plus und Minus | Vergrößert oder verkleinert das Modell. Doppelklick, Taste 0 oder die Rücksetztaste passen es wieder ein. |
+| Bauteil antippen oder in der Liste auswählen | Zeigt seine Abmessungen an. |
+| **Zerlegt** | Trennt mehrere Teile entlang der Achse mit der größten Verteilung. Achse und Abstand sind einstellbar. Die Reihenfolge ist eine Ansichtshilfe und legt keine Montagefolge fest. |
+| **Schnitt** | Blendet Geometrie vor der Schnittebene aus. Den Regler für die Tiefe verschieben. **Montiert** setzt die Darstellung zurück. |
+| **Ansicht als PNG** oder **Ansicht anheften** | Speichert das aktuelle Bild lokal oder stellt es als Momentaufnahme im Sprachmodus bereit. |
+
+| Quelle | Dargestellte Geometrie |
+| --- | --- |
+| B1-JSON, von B1 erzeugtes SCAD und FCStd mit B1Spec | Bis zu 24 benannte Teile mit Bohrungen, Ergänzungen und Ausschnitten. Die Maßliste bezieht sich auf die Grundkörper. Bei FCStd liest JARVIS ausschließlich die gespeicherte B1-Beschreibung. Für extern bearbeitete Modelle den aktuellen Stand als STEP exportieren. |
+| STEP und STP | Der lokale Anwendungsdienst liest bis zu 64 Volumenkörper ein. Die Anzeige nennt ihre achsenparallelen Hüllmaße in Millimetern. |
+| STL | Die Vorschau nimmt Millimeter an. Getrennte, geschlossene Netze können einzeln angezeigt werden. Das Dateiformat liefert keine zuverlässige Bauteilstruktur. Bei offenen oder mehr als 64 Teilnetzen bleibt das Modell zusammen. |
+
+Ein einzelner Körper lässt sich drehen, vergrößern und schneiden. **Zerlegt** bleibt in diesem Fall deaktiviert. Die Eingabegrenze beträgt 8 MiB je Datei. Für STEP und STL gilt zusätzlich eine Obergrenze von 150.000 Dreiecken. Bei B1-Montageberichten zeigen DOCX und PDF die Grundkörper und Bohrungen als statische Draufsichten in der blauen Normalfarbe. Für Interaktion das Modell in der Werkstatt öffnen.
+
 ## Maßvergleich ausprobieren
 
 1. **JARVIS → Maßvergleich** wählen. Ohne verknüpfte Baugruppe öffnet **Beispiel ansehen** ein lokales Anschauungsmodell. Dessen Werte bleiben vom Projekt getrennt.
@@ -61,11 +86,12 @@ Diese Befehle öffnen ausschließlich Ansichten im autorisierten Browser. Sie we
 
 ## Update auf B1
 
-Bei einer eingerichteten **6.0-Installation** genügt das neue Web-Image. Für ältere Stände zuerst die [Aktualisierung auf 6.0](JARVIS-6.md#update-auf-b1) einschließlich Studio beachten. Vor dem Update laufende Arbeiten beenden, den Arbeitsbaum prüfen und die bestehende Sicherung aktuell halten.
+Für die neue Werkstatt **web und studio** gemeinsam aktualisieren. Für ältere Stände zuerst die [Aktualisierung auf 6.0](JARVIS-6.md#update-auf-b1) beachten. Vor dem Update laufende Arbeiten beenden, den Arbeitsbaum prüfen und die bestehende Sicherung aktuell halten.
 
 ```sh
 git pull --ff-only
 ./b1 test
+docker compose -p b1-home -f compose.yaml -f stack.yaml --profile cognitive build studio
 ./b1 browser-test
 ./b1 offline
 ./b1 smoke
@@ -75,4 +101,4 @@ Für bereits freigegebene Kameras im LAN beim Start `./b1 offline-cameras` wähl
 
 **Offline-Betrieb**. Der Webcontainer liefert die Bedienelemente, Symbole, Animation und 3D-Vorschau selbst aus. Der Ring nutzt Canvas, die 3D-Vorschau einen lokalen Web Worker. Es gibt keine zusätzlichen Pakete oder externen Schrift-, Grafik- und KI-Dienste für diese Oberfläche. Der Browser-Test läuft mit simulierten Diensten im Docker-Netzwerkmodus `none`.
 
-**Ohne Netz beim Update**. Git-Abruf und erstmaliger Image-Bau können Netzwerkzugriff benötigen. Für ein bereits eingerichtetes, getrenntes B1 den Quellstand und das daraus gebaute und geprüfte Image `b1-home-web:3` vorab übertragen. Auf dem Build-Rechner mit `docker image save -o b1-web.tar b1-home-web:3` exportieren, auf B1 mit `docker image load -i b1-web.tar` laden. Danach mit dem passenden Quellstand `./b1 offline` und `./b1 smoke` ausführen. Die übrigen 6.0-Images und Modelle müssen auf B1 bereits vorliegen.
+**Update ohne Netz auf B1**. Git-Abruf und erstmaliger Image-Bau können Netzwerkzugriff benötigen. Für ein bereits eingerichtetes, getrenntes B1 den Quellstand und die daraus gebauten und geprüften Images vorab übertragen. Auf dem Build-Rechner mit `docker image save -o b1-werkstatt.tar b1-home-web:3 b1-home-studio:3` exportieren, auf B1 mit `docker image load -i b1-werkstatt.tar` laden. Danach mit dem passenden Quellstand `./b1 offline` und `./b1 smoke` ausführen. Die übrigen Images und Modelle müssen auf B1 bereits vorliegen.

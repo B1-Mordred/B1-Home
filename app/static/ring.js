@@ -3,6 +3,14 @@
 // audio device here. Only the envelope from the existing capture path is used.
 window.lightRing=(()=>{
   const canvas=$("wave"), ctx=canvas.getContext("2d");
+  let mirror=null,chat=null;
+  function reflect(){
+    const target=chat&&!$("chat").hidden?chat:mirror&&!$("personal").hidden?mirror:null;
+    if(!target)return;
+    const g=target.getContext("2d");
+    g.clearRect(0,0,target.width,target.height);
+    g.drawImage(canvas,0,0,target.width,target.height);
+  }
   const reduced=matchMedia("(prefers-reduced-motion: reduce)");
   const tau=Math.PI*2;
   let mode="idle", activeTab=false, compact=false, frame=0, last=0, time=0;
@@ -127,6 +135,7 @@ window.lightRing=(()=>{
       }
     }
     ctx.restore();
+    reflect();
   }
   function tick(now){
     frame=0;
@@ -155,6 +164,8 @@ window.lightRing=(()=>{
   new ResizeObserver(update).observe(canvas);
   return {
     palette,
+    mirror:node=>{mirror=node;reflect();},
+    chat:node=>{chat=node;reflect();},
     input:value=>{peak=value;},
     enable:yes=>{
       activeTab=yes;peak=level=strength=0;

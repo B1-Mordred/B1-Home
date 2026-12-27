@@ -609,7 +609,15 @@ async def run(ops,p,q):
     except Exception:
         revert(files,p,changes)
         raise
-    return {"text":"Geprüft und abgelegt · "+info+"\n"+"\n\n".join(reports)[:14000]}
+    result={"text":"Geprüft und abgelegt · "+info+"\n"+"\n\n".join(reports)[:14000]}
+    # Offer only the output of a committed CAD job. Reports may contain arbitrary text.
+    for job,dest in plan["jobs"]:
+        if job["mode"]=="cad":
+            formats=("step","stl") if job.get("step") else ("json","scad","fcstd","step","stl")
+            for fmt in formats:
+                if fmt in dest and dest[fmt] in artifacts:
+                    return dict(result,modelPath=dest[fmt])
+    return result
 
 
 async def propose_pr(desk,p,undo):

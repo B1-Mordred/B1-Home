@@ -15,7 +15,7 @@
   function info(s,error=false,control=null){
     clearHint();
     clearHint=()=>{};
-    if(msg.parentElement!==panel)$("deskNav").after(msg);
+    if(msg.parentElement!==panel)$("deskSwitch").after(msg);
     msg.setAttribute("role",error?"alert":"status");
     msg.textContent=s;
     if(!error||!panel.open)return;
@@ -52,11 +52,13 @@
     parent.append(box);
   };
   const sections=[...$("deskNav").querySelectorAll("button")];
-  const show=id=>{
+  const navigation=window.projectNavigation(sections);
+  const show=(id,modelPath="")=>{
     if(!panel.open)return;
     if(panel.dataset.section!==id){sectionVersion++;info("");}
     if(id!=="power")window.dialogLearning?.close();
     if(panel.dataset.section==="dimensions"&&id!=="dimensions")measures.clear();
+    if(panel.dataset.section==="partner"&&id!=="partner")studio.leave();
     if(panel.dataset.section==="assistance"&&id!=="assistance")assistant.reset();
     if(panel.dataset.section==="locations"&&id!=="locations")locations.reset();
     if(panel.dataset.section==="inventory"&&id!=="inventory")inventory.reset();
@@ -80,10 +82,13 @@
       b.setAttribute("aria-current",String(chosen));
     });
     const chosen=sections.find(b=>b.dataset.panel===id);
-    if(chosen){
-      $("deskTitle").textContent=chosen.textContent;
-      $("deskNav").scrollLeft=chosen.offsetLeft-$("deskNav").clientWidth/2+chosen.offsetWidth/2;
+    $("deskTitle").textContent=chosen?.textContent||"Projekte";
+    navigation.display(chosen);
+    if(id==="partner"&&state){
+      if(modelPath)partner.overview();
+      if(!$("labOverview").hidden)studio.enter(state,modelPath);
     }
+    if(id==="personal"&&state)day.enter(state);
     panel.scrollTop=0;
     if(id==="dimensions"&&state){measures.enter(state);$("leaveMeasure").focus({preventScroll:true});}
   };
@@ -93,7 +98,9 @@
       if(button.matches(":focus-visible"))button.scrollIntoView({block:"nearest",inline:"nearest",behavior:"instant"});
     };
   }
+  $("deskOverview").onclick=()=>{show("overview");$("deskTitle").focus({preventScroll:true});};
   function reset(){
+    studio.leave();navigation.reset();day.reset();floor.reset();
     window.dialogLearning?.close();
     info("");
     assistant.reset();locations.reset();inventory.reset();life.reset();world.reset();measures.clear();vacuum.reset();wled.reset();directory.reset();house.reset();nodes.reset();partner.reset();board.reset();initiative.reset();
@@ -121,17 +128,19 @@
   window.deskScope=s=>{
     if(!s.desk||searches.some(o=>o.project&&o.project!==s.project))window.clearSearchOptions();
     if(!state)return;
-    const revoked=["nodes","world","life","inventory","assistance","locations"].includes(panel.dataset.section)&&state.policy.epoch!==s.policyEpoch||panel.dataset.section==="dimensions"&&(!s.partner||state.policy.epoch!==s.policyEpoch);
+    const id=panel.dataset.section;
+    const revoked=["nodes","world","life","inventory","assistance","locations","rooms","personal","partner","overview","dimensions"].includes(id)
+      &&state.policy.epoch!==s.policyEpoch||["dimensions","partner"].includes(id)&&!s.partner;
     if(!s.desk||state.project!==s.project||revoked)window.deskReset();
   };
   panel.onclose=()=>{if(!panel.open&&$("main").dataset.view==="work"){reset();window.consoleUI.returnFromWork();}};
   $("deskClose").onclick=window.deskReset;
-  $("leaveMeasure").onclick=()=>show("sources");
+  $("leaveMeasure").onclick=()=>show("overview");
   function openDesk(){
     if(!panel.open){
       window.consoleUI.view("work");
       panel.show();
-      show("sources");
+      show("overview");
     }
   }
   function options(id,values){
@@ -216,8 +225,8 @@
     return s.warning||(!s.studio?"Anwendungsdienst wird vorbereitet.":"");
   }
   $("work").onclick=()=>{
-    if(panel.open&&!["personal","rooms"].includes(panel.dataset.section)){window.deskReset();return;}
-    window.goWorkspace("sources");
+    if(panel.open&&panel.dataset.section==="overview"){window.deskReset();return;}
+    window.goWorkspace("overview");
   };
   bind("deskReload",reload);
   function confirmAction(preview){
@@ -282,14 +291,25 @@
   const wled=window.wledUI({panel,sendAction,confirmAction,bind,options,reload,val,empty});
   const vacuum=window.vacuumUI({panel,sendAction,confirmAction,bind,options,reload,val,empty,run,download});
   const nodes=window.nodeUI({panel,vacuum,sendAction,confirmAction,action,bind,options,block,reload,val,empty,levels,run});
-  const partner=window.partnerUI({panel,sendAction,confirmAction,action,bind,options,block,reload,val,empty,show,levels,run,load:rows=>extra.loadSteps(rows)});
+  const partner=window.partnerUI({panel,sendAction,confirmAction,action,bind,options,block,reload,val,empty,show,levels,run,
+    load:rows=>extra.loadSteps(rows),onTab:id=>{
+      if(id==="labOverview"&&panel.dataset.section==="partner"&&state)studio.enter(state);
+      else studio.leave();
+    }});
   const measures=window.dimensionUI({sendAction,show,download});
+  const studio=window.studioUI({sendAction,show,measures});
+  const modelLink=()=>{$("openModel").hidden=!state||!studio.accepts(state,val("appPath"));};
+  $("appPath").addEventListener("change",modelLink);
+  new MutationObserver(modelLink).observe($("appPath"),{childList:true});
+  $("openModel").onclick=()=>show("partner",val("appPath"));
+  const day=window.dayScene({show:id=>{if(id==="partner")partner.overview();show(id);}});
+  const floor=window.roomScene({show,action,wled});
   window.goWorkspace=(id,focusQueue=false,onShown=null)=>{
     if(!active||$("work").disabled||ctrl||document.querySelector("dialog:modal"))return;
     if(id==="voice"){window.consoleUI.view("voice");return;}
-    if(!sections.some(b=>b.dataset.panel===id))return;
+    if(id!=="overview"&&!sections.some(b=>b.dataset.panel===id))return;
     if(panel.open&&state&&!focusQueue){
-      if(sections.some(b=>b.dataset.panel===id&&!b.hidden)){
+      if(id==="overview"||sections.some(b=>b.dataset.panel===id&&!b.hidden)){
         show(id);onShown?.(state.project);
       }
       return;
@@ -299,7 +319,7 @@
       const mark=epoch;
       const warning=await reload();
       if(mark!==epoch||!panel.open||!state)return;
-      if(!sections.some(b=>b.dataset.panel===id&&!b.hidden)){
+      if(id!=="overview"&&!sections.some(b=>b.dataset.panel===id&&!b.hidden)){
         show("sources");return "Dieser Bereich ist für das Projekt nicht verfügbar.";
       }
       show(id);
@@ -314,7 +334,11 @@
   const board=window.boardUI({panel,sendAction,confirmAction,action,bind,options,block,reload,val,empty,show,levels});
   const initiative=window.initiativeUI({panel,sendAction,confirmAction,action,bind,options,block,reload,val,empty,show});
   const rooms=window.roomsUI({panel,levels,options,val,confirmAction,project:()=>state?.project});
-  const extra=window.jarvisUI({panel,levels,sendAction,confirmAction,action,bind,options,block,download,reload,val,empty,show,run});
+  const extra=window.jarvisUI({panel,levels,sendAction,confirmAction,action,bind,options,block,download,reload,val,empty,show,run,
+    openModel:path=>{
+      if(!state||!studio.accepts(state,path))return false;
+      show("partner",path);return true;
+    }});
   const eyes=window.visionUI({panel,levels,sendAction,apply:extra.apply,action,bind,options,block,val,empty,show,run,
     project:()=>state?.project,interrupt});
   window.openFlow=async data=>{
@@ -447,7 +471,7 @@
   bind("applyCaps",()=>change("policy",{level:Number(val("projectLevel")),
     tools:Object.fromEntries([...$("caps").querySelectorAll("select")].map(el=>[el.dataset.tool,Number(el.value)]))}));
   $("panic").onclick=()=>{
-    rooms.reset();
+    rooms.reset();studio.leave();measures.clear();floor.reset();
     interrupt();
     run(async()=>{const out=await sendAction("halt");await reload();return out.text;});
   };
@@ -455,7 +479,7 @@
     if(!active)return;
     interrupt();
     stop();closeMic();$("wake").checked=false;
-    rooms.reset(true);eyes.reset();measures.clear();
+    rooms.reset(true);eyes.reset();measures.clear();studio.leave();floor.reset();
     try{
       const out=await (await api("desk",{action:"emergency"})).json();
       $("alerts").textContent=out.text;
@@ -496,6 +520,10 @@
     $("deskProject").textContent="B1  /  "+s.project+"  ·  Stufe "+s.policy.level;
     renderControl(s);
     extra.render(s);partner.render(s);nodes.render(s);vacuum.render(s);wled.render(s);directory.render(s);house.render(s);
+    navigation.project(s.project);floor.render(s);
+    if(panel.dataset.section==="partner"&&!$("labOverview").hidden)studio.enter(s);
+    else studio.leave();
+    if(panel.dataset.section==="personal")day.enter(s);
     searches.forEach((option,i)=>{
       if(!option.saving&&option.revision===revisions[i])applySearch(option,s);
       showSearch(option);

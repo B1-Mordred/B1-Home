@@ -1,0 +1,214 @@
+/* One stage, one live light ring. Controls use the operating palette. */
+#main .ringSeat{display:flex;flex-direction:column;align-items:center;justify-content:center;min-width:0;position:relative}
+#main .ringSeat #core{width:100%;height:auto;max-width:48dvh;padding:0;min-height:0;isolation:isolate}
+#main .ringSeat #tails{display:block;position:absolute;inset:50% auto auto 50%;width:140%;height:43%;transform:translate(-50%,-50%);z-index:-1;pointer-events:none}
+#main .ringSeat #learningIndicator{font-weight:500;min-height:30px;font-size:clamp(14px,1.2vw,20px)}
+#main:not([data-view=voice]) #presence:not(:has(#core)){min-height:26px;margin:0}
+#main #desk>header.bar{align-items:center}
+#main #desk>header.bar button:not(#panic){background:none;border-color:transparent;color:var(--muted)}
+#main #desk>header.bar button:hover{color:var(--a)}
+#main #desk>header.bar button#panic{background:none;border-color:#723f3a}
+#main #desk h1{font-size:clamp(18px,1.7vw,32px);font-weight:450;letter-spacing:0}
+#deskSwitch{display:flex;position:sticky;top:0;z-index:17;align-items:center;gap:14px;background:var(--base);height:46px;border-bottom:1px solid var(--edge)}
+#desk #deskOverview,#desk #groupSelect{width:auto;flex:none;color:var(--a);border:none;background:none;padding:6px 4px;max-width:32%}
+#main select option{background:var(--panel);color:var(--light)}
+#projectChoices{min-width:0;flex:1}
+#main #desk #deskNav{display:block;overflow:hidden;height:44px;padding:0;scroll-padding:0;scrollbar-width:none;border:none}
+#desk .projectPage{height:100%;position:relative;display:flex;gap:20px;align-items:center;overflow-x:auto;overflow-y:hidden;scrollbar-width:none}
+#main #desk #deskNav button{flex:none;padding:7px 3px;scroll-margin:0}
+#main #desk:not([data-section=overview]) :is(#projectGroups,#projectSeat,#projectName),#desk[data-section=dimensions] #deskSwitch{display:none}
+#desk[data-section=overview] :is(#deskOverview,#groupSelect){display:none}
+#desk[data-section=overview] #deskSwitch{display:grid;grid-template-columns:32% 31% minmax(0,1fr);gap:0;position:relative;height:calc(100% - 88px);min-height:335px;max-height:820px;isolation:isolate;background:none;border:0;padding:0 2.5%}
+#desk[data-section=overview] header #deskTitle{color:var(--muted);font-size:var(--legend);letter-spacing:.1em}
+#projectGroups{position:relative;display:flex;flex-direction:column;justify-content:space-between;height:min(46dvh,92%);min-height:265px}
+#projectGroups:before{content:"";position:absolute;right:84%;width:78%;height:118%;top:-9%;border-right:1px solid rgba(var(--ring-light),.45);border-radius:50%;pointer-events:none;mask-image:linear-gradient(transparent,black 18% 82%,transparent)}
+#main #projectGroups button{display:flex;align-items:center;position:relative;width:fit-content;font-size:clamp(15px,1.38vw,26px);font-weight:420;gap:.78em;min-height:42px;border:0;background:none;color:#c9d6e0;text-align:left;padding:.45em 0;transition:color .25s,transform .28s}
+#main #projectGroups button:is(:hover,[aria-pressed=true]){color:var(--a);transform:translateX(.32em)}
+#projectGroups button:nth-child(2n){margin-left:13%}
+#projectGroups button:nth-child(3){margin-left:18%}
+#projectGroups svg{width:1.55em;height:1.55em;stroke-width:1.45;stroke-linecap:round;stroke-linejoin:round;background:var(--base)}
+#projectGroups button[aria-pressed=true] svg{filter:drop-shadow(0 0 7px var(--a))}
+#projectGroups button[aria-pressed=true]:after{content:"";width:6vw;height:1px;background:linear-gradient(90deg,rgba(var(--ring-light),.6),transparent)}
+#projectName small,.studioReadout>small:first-child,#studioCount{letter-spacing:.14em;text-transform:uppercase;font-size:clamp(11px,.92vw,17px)}
+#projectName h3{margin:0 0 .45em}
+#main #desk #switchProject{border:0;background:none;font:inherit;padding:0;text-align:left;overflow-wrap:anywhere;white-space:normal}
+#switchProject:after{content:"⌄";margin-left:.5em;color:var(--muted);font-size:.75em}
+#main #desk #switchProject:hover{color:var(--a)}
+#main #desk #deskNav svg{display:none}
+#main #desk[data-section=overview] #deskNav svg{display:block;width:1.35em;height:1.35em;stroke-width:1.5;flex:none;stroke-linecap:round;stroke-linejoin:round}
+#main #desk[data-section=overview] #deskNav button:has(svg):before{display:none}
+#main #desk[data-section=overview] #deskNav{height:clamp(260px,37dvh,440px);overflow-y:auto;scroll-snap-type:y mandatory;overscroll-behavior:contain}
+#desk[data-section=overview] .projectPage{flex-direction:column;align-items:stretch;justify-content:flex-start;gap:0;scroll-snap-align:start}
+#main #desk[data-section=overview] #deskNav button{display:flex;align-items:center;gap:.8em;color:var(--light);width:100%;height:min(19%,66px);flex-shrink:1;min-height:0;border-bottom:1px solid var(--edge);text-align:left;font-size:clamp(15px,1.28vw,23px);padding:0 8px;transition:color .22s}
+#main #desk[data-section=overview] #deskNav button:before{content:"";width:.55em;height:.55em;border:1px solid var(--a);transform:rotate(45deg);border-radius:2px;flex:none}
+#main #desk[data-section=overview] #deskNav button:after{content:"›";margin-left:auto;color:var(--muted);font-size:1.45em}
+#main #desk[data-section=overview] #deskNav button:is(:focus-visible,:hover){color:var(--a);border-bottom-color:currentColor}
+#desk #deskMessage:not(:empty){margin:6px 0}
+#main #desk .card{background:linear-gradient(90deg,rgba(var(--ring-deep),.055),transparent 82%);border:0;border-bottom:1px solid var(--edge);border-radius:0}
+#main #desk details>summary,#main #preferences summary{font-weight:500;letter-spacing:.01em;font-size:clamp(15px,1.1vw,20px)}
+#main #desk .labHero{padding:.35rem 0;background:none;border:none}
+#main #desk .labHero>div{display:none}
+#main #desk #partner{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center}
+#partner>div:not(#labTabs,.labHero){grid-column:1/-1;min-width:0}
+#partner .labHero{grid-column:2;grid-row:1}
+#main #desk #labTabs{grid-column:1;grid-row:1;gap:1.6em;margin:4px 0}
+#main #labTabs button,#main #labPin{padding:4px 0;color:var(--muted);border:none;background:none}
+#main #labTabs button[aria-current=true],#main #labTabs button:hover{color:var(--a)}
+#main #desk :is(#studio,#roomStudio){display:grid;grid-template-columns:minmax(0,2.1fr) minmax(255px,.93fr);gap:clamp(22px,4vw,86px);align-items:center;min-height:clamp(335px,46dvh,630px);padding:0 2% 2dvh;margin-bottom:3dvh;animation:arrive .32s ease-out}
+#main #desk #roomStudio{min-height:48dvh}
+#main #desk #studio{min-height:0;padding:0 2%;margin:1dvh 0 3dvh}
+#main #desk #studio:has(#studioData[hidden]){display:flex;justify-content:center}
+#main #studio:has(#studioData[hidden]) .modelStage{display:none}
+#main #desk #studio:has(#studioData[hidden]) .studioReadout{width:min(420px,95%)}
+.modelStage{position:relative;min-width:0;min-height:0;display:grid;justify-items:center}
+#main #desk .modelStage canvas{display:block;width:min(100%,59dvh);height:auto;aspect-ratio:auto;max-height:none;touch-action:none;cursor:grab;background:radial-gradient(ellipse at center,rgba(var(--ring-deep),.10),transparent 70%)}
+#main #desk #studioView{width:min(100%,clamp(335px,calc(122dvh - 425px),1050px))}
+#main #desk #modelView{width:min(100%,65dvh)}
+#main #desk .modelStage canvas:active{cursor:grabbing}
+#main .modelBar,#main .modelOptions{display:flex;flex-wrap:wrap;justify-content:center;gap:4px;align-items:center;min-width:0;width:100%}
+#main #desk .modelBar button,#main #desk .modelOptions select,#main #desk .studioReadout button,#main #desk #alignModel{background:none;border:0;border-radius:4px;color:#bccfde;position:static;transform:none;width:auto;font-size:clamp(14px,1.1vw,20px);padding:6px 10px;line-height:1.3}
+#main #desk .modelBar button:nth-child(n+4){font-size:21px;padding:2px 6px;min-width:33px}
+#main #desk .modelBar button:is([aria-pressed=true],:hover),#main #desk .studioReadout button{color:var(--a)}
+#main #desk .modelBar button[aria-pressed=true]{text-shadow:0 0 14px rgba(var(--ring-light),.74)}
+#main #desk .modelOptions{gap:12px}
+#main #desk .modelOptions input[type=range]{width:min(35%,230px);accent-color:var(--a);padding:0}
+#main .modelOptions output{font-variant-numeric:tabular-nums;min-width:4em}
+.studioReadout{min-width:0;overflow-wrap:anywhere}
+#main #desk .studioReadout select,#main #characterEditor select{font-size:clamp(16px,1.24vw,22px);width:100%;background:none;border-radius:0;border:0;border-bottom:1px solid var(--edge);padding:.56em .1em;color:var(--light)}
+#main #desk :is(#studioFile,#roomFocus){font-size:clamp(21px,1.9vw,33px);border:0;letter-spacing:-.03em}
+#main #desk #studioCount{margin:1em 0 0}
+#main #desk #studio select{padding-block:.34em}
+#studioSizes{padding:0;margin:6px 0 12px}
+#studioSizes>div{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--edge);padding:.48em 0;gap:12px;font-size:clamp(14px,1.2vw,21px)}
+#studioSizes dt{color:var(--muted)}#studioSizes dd{margin:0;text-align:right;font-variant-numeric:tabular-nums}
+#main #desk .studioReadout button{padding-left:0;margin-right:1.2em}
+#main #desk .studioReadout button:hover{text-decoration:underline}
+#floorModel{width:100%;height:min(43dvh,630px);overflow:hidden}
+#floorModel g{cursor:pointer;outline-offset:3px;stroke:#385776;fill:#0a1a2b}
+#floorModel g:hover,#floorModel .selected,#floorModel g:focus-visible{stroke:var(--a)}
+#floorModel .selected .floor{fill:rgba(var(--ring-light),.16);filter:drop-shadow(0 0 2px rgba(var(--ring-deep),.35))}
+#floorModel .slab{fill:#02101b}#floorModel .north{fill:#1e3249}#floorModel .west{fill:#10233c}
+#floorModel text{fill:white;text-anchor:middle;stroke:none;pointer-events:none}
+#floorModel .floorHalo{fill:#ffb35a45;stroke:none}#floorModel .lampPin{stroke:#ffd399;fill:#ffbd78}
+#floorModel .floorTint{fill:url(#floorLight);stroke:none}
+#floorModel .floorObject{fill:#536d84;stroke:#718da5}
+#floorModel .floorObject .side{fill:#223445}
+#floorModel .floorObject .window{fill:var(--a)}
+#floorModel .floorObject .door{fill:#bda07e}
+#floorModel text{paint-order:stroke;stroke:#03101ddd;stroke-width:.2em;stroke-linejoin:round}
+#roomContents output{float:right;color:var(--a)}
+#roomContents input{padding:0;accent-color:var(--a)}
+#main #desk #roomContents label{display:block;font-size:clamp(14px,1.1vw,19px)}
+#main #desk #roomStudio:has(#floorModel[hidden]){display:flex;justify-content:center}
+#main #desk #roomDevices{margin-top:1.2em}
+/* Personality is a direct control surface, with one optional bank of fields. */
+#main #preferences:has(#characterPanel[open]){width:min(100%,1280px);display:flex;flex-direction:column}
+#main #preferences:has(#characterPanel[open])>*{flex-shrink:0}
+#main #preferences #characterPanel[open]{order:-1;min-height:calc(100% + 24px);margin-top:0;padding-top:0}
+#main #preferences #characterPanel{border:0}
+#main #preferences #characterPanel>summary{font-size:clamp(20px,1.8vw,32px);font-weight:450}
+#main #preferences:has(#characterPanel[open]) #characterPanel>summary{color:var(--a)}
+#main #voiceConsole{display:grid;grid-template-columns:1fr 1.05fr;gap:7%;align-items:center;padding:0 3% 3dvh;min-height:44dvh;animation:arrive .32s ease-out}
+.dialStack{display:flex;flex-direction:column;align-items:center;min-width:0}
+#main #tempoSeat{width:min(100%,41dvh)}
+#tempoArc{width:100%;height:auto;position:absolute;inset:0 auto auto 0;color:var(--a);z-index:3;pointer-events:none;touch-action:none}
+#tempoTick{filter:drop-shadow(0 0 3px var(--a))}
+#tempoHit{pointer-events:stroke;cursor:grab;touch-action:none}
+#main #tempoHit:active{cursor:grabbing}
+.voiceSheet{min-width:0}
+#main #characterEditor .voiceSheet>label{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:clamp(15px,1.18vw,22px);margin:0;border-bottom:1px solid var(--edge)}
+#main #characterEditor .voiceSheet select{max-width:60%;border:0;text-align:right;margin:0}
+#main .voiceSheet .characterSlider{grid-template-columns:1fr auto;align-items:end;padding-block:.65em}
+#main .voiceSheet .characterSlider label,.voiceSheet output{font-size:clamp(16px,1.3vw,23px)}
+#main .voiceSheet .characterSlider input{grid-column:span 2;padding:0}
+#main #voiceConsole button{background:none;border:none;color:var(--a);font-size:clamp(15px,1.13vw,20px);padding:10px 0}
+#main #voiceConsole #characterPreview:before{content:"▷ ";font-size:1.28em}
+#main #voiceConsole button:is(#characterReset,#moreVoice){color:var(--muted)}
+#main #voiceConsole button:hover{text-decoration:underline}
+#main #voiceConsole .row{margin:0;gap:1.6em}
+#main #voiceOptions{display:grid;gap:12px;max-width:760px;margin:auto;width:100%;padding-bottom:1rem}
+#characterMessage:not(:empty){margin:0;padding:6px 0}
+/* A continuous line through turns instead of two columns of speech bubbles. */
+#main #chat .bar button:not(.primary){background:none;border-color:transparent;color:var(--muted)}
+#chatSearch{display:flex;align-items:center;gap:12px;padding:8px 0}
+#chatSearch output{color:var(--a);white-space:nowrap}
+#main #chat #chatTerm{background:none;border:0;border-bottom:1px solid var(--edge);border-radius:0}
+#chatRing{position:absolute;width:55px;top:15px;left:-8px;background:radial-gradient(closest-side,var(--base) 40%,transparent)}
+#main #feed article:has(#chatRing):after{display:none}
+#main #feed{padding:1.5em clamp(6px,5vw,110px) 2em;position:relative}
+#main #feed article{position:relative;align-self:stretch;border:0;background:none;margin:0;padding:16px 0 20px 60px;max-width:100%;border-radius:0}
+#main #feed article:before{content:"";position:absolute;left:19px;width:1px;top:0;bottom:0;background:linear-gradient(transparent 0,var(--a) 30%,rgba(var(--ring-light),.55) 60%,transparent 100%);box-shadow:0 0 14px var(--a)}
+#main #feed article:after{content:"";position:absolute;top:24px;left:10px;width:18px;height:26px;background:repeating-linear-gradient(90deg,var(--a) 0 1px,transparent 1px 3px);clip-path:polygon(0 50%,15% 23%,30% 42%,55% 0,74% 30%,100% 50%,75% 70%,55% 100%,32% 61%,10% 70%);opacity:.73}
+#main #feed article>small:first-of-type{display:inline;color:var(--a);font-weight:500;letter-spacing:.04em}
+#main #feed .user>small:first-child{color:var(--muted)}
+#feed article time{margin-left:1em}
+#main #feed article p{margin:4px 0;font-size:clamp(16px,1.37vw,25px);line-height:1.48}
+#main #feed article:not(.user):last-child p{font-size:clamp(18px,1.72vw,32px)}
+#main #feed .settingLink{color:var(--a);border:none;background:none;padding:10px 0}
+#main #feed .settingLink:hover{text-decoration:underline}
+/* Timeline markers are chronological and evenly spaced so titles never collide. */
+.dayHeading{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+#dayDate{font-size:clamp(16px,1.35vw,25px);font-weight:450}
+#main #desk .dayHeading button,#main #desk .dayMoment button{background:none;border:none;color:var(--a);padding:4px 6px;font-size:clamp(13px,1.03vw,19px)}
+#main #desk .dayHeading :is(#dayPrev,#dayNext){font-size:26px}
+#dayAdd{margin-left:auto}
+#dayTrack{overflow-x:auto;scrollbar-width:thin;scrollbar-color:var(--edge) transparent}
+.dayRail{display:flex;align-items:center;justify-content:space-evenly;position:relative;height:clamp(330px,41dvh,600px);min-width:calc(var(--events)*190px)}
+.dayRail svg{width:100%;height:43%;top:28.5%;left:0;position:absolute;stroke:rgba(var(--ring-light),.32);stroke-width:.7;pointer-events:none}
+.dayRail:before{content:"";position:absolute;top:50%;width:100%;height:1px;background:linear-gradient(90deg,transparent,var(--a) 50%,transparent)}
+.dayMoment{position:relative;flex:1;min-width:0;text-align:center;align-self:stretch}
+.dayMoment:before{content:"";position:absolute;top:50%;height:12px;width:12px;border-radius:50%;background:var(--a);transform:translate(-50%,-50%);box-shadow:0 0 16px var(--a)}
+.dayMoment>div{display:grid;position:absolute;bottom:57%;width:100%;padding:0 7px;line-height:1.2}
+.dayMoment:nth-child(even)>div,.dayMoment.now>div{top:57%;bottom:auto}
+.dayMoment span,#main #desk .dayMoment .dayTitle{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-size:clamp(15px,1.15vw,22px);color:var(--light);padding:0;margin:5px 0;overflow-wrap:anywhere;white-space:normal;line-height:1.2}
+#main #desk .dayMoment .dayTitle:hover{color:var(--a)}
+.dayMoment time{font:500 clamp(18px,1.45vw,26px) system-ui;color:var(--light)}
+.dayMoment.now:before{display:none}
+.dayMoment.now canvas{position:absolute;width:clamp(86px,10vw,166px);top:50%;left:50%;transform:translate(-50%,-50%);background:radial-gradient(closest-side,var(--base) 42%,transparent)}
+.dayMoment.now>div{top:calc(50% + clamp(44px,5vw,88px))}
+.dayMoment.now time{color:var(--a)}
+.dayEmpty{position:absolute;top:9%;text-align:center}
+@media(max-width:780px){
+ #main #desk #deskSwitch{gap:7px}
+ #main #desk #groupSelect{width:28%;padding:4px;font-size:12px}
+ #desk[data-section=overview] #deskSwitch{grid-template-columns:minmax(0,.88fr) minmax(0,1.12fr);height:auto;padding:0;min-height:0}
+ #main #desk #projectSeat{grid-column:1/-1;width:100%;margin-bottom:6px}
+ #main #desk #projectSeat #core{width:min(19dvh,38vw)}
+ #main #projectGroups button{font-size:clamp(12px,3.55vw,16px);min-height:38px;gap:6px}
+ #main #projectGroups button:after,#projectGroups:before{display:none}
+ #main #projectGroups button:nth-child(n){margin-left:0}
+ #projectGroups{min-height:202px;height:100%;padding:16px 0}
+ #main #desk[data-section=overview] #deskNav{height:248px}
+ #main #desk[data-section=overview] #deskNav button{font-size:clamp(12px,3.44vw,15px);padding-inline:3px;gap:.45em;line-height:1.2}
+ #projectName h3{font-size:18px}
+ #main #desk .projectPage{gap:12px}
+ #main #desk[data-section=overview] .projectPage{gap:0}
+ #main #desk :is(#studio,#roomStudio),#main #voiceConsole{grid-template-columns:minmax(0,1fr);gap:12px;padding:0}
+ #main #tempoSeat{width:min(54vw,26dvh)}
+ #main #desk .modelStage canvas,#main #desk #modelView,#main #desk #studioView{width:min(100%,48dvh)}
+ #main .modelBar{gap:0}
+ #main #desk .modelBar button{padding:6px;font-size:13px}
+ #main #desk .modelBar button:nth-child(n+4){min-width:30px}
+ #main #desk #partner{display:flex;flex-direction:column;align-items:stretch}
+ #partner .labHero{order:1}
+ #main #desk #partner #labTabs{gap:12px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
+ #main #desk #labTabs button{flex:none}
+ #main #desk .studioReadout select{font-size:16px}
+ #main #desk #studioFile,#main #desk #roomFocus{font-size:19px}
+ #floorModel{height:29dvh}
+ #main #desk #roomStudio{overflow-x:clip}
+ #main #chat .bar button{font-size:13px;padding:4px}
+ #main #feed time{display:inline}
+ #main #desk .dayMoment time{display:block}
+ #main #feed{padding:6px}
+ #main #feed article{padding-left:32px}
+ #main #feed article:before{left:10px}
+ #main #feed article:after{left:2px}
+ #chatRing{width:32px;left:-6px}
+ .dayHeading{gap:4px}
+ .dayRail{min-width:calc(var(--events)*155px)}
+}
+@media(prefers-reduced-motion:reduce){
+ #main #voiceConsole,#main #desk :is(#studio,#roomStudio){animation:none}
+ #main #desk #projectGroups button,#main #desk #deskNav button{transition:none}
+}

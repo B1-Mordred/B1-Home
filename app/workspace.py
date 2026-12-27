@@ -14,7 +14,7 @@ TEXT = {".txt", ".md", ".csv", ".json", ".rst", ".log", ".py", ".js", ".css",
         ".php", ".c", ".cpp", ".h", ".ini", ".yaml", ".yml", ".html", ".htm", ".patch"}
 OUTPUT = {".txt", ".md", ".csv", ".json", ".patch"}
 ARTIFACTS = {".pptx",".fcstd",".step",".stl",".scad",".bundle"}
-READABLE = TEXT | ARTIFACTS | {".pdf", ".docx", ".xlsx"}
+READABLE = TEXT | ARTIFACTS | {".pdf", ".docx", ".xlsx", ".stp"}
 PART = re.compile(r"[\wÄÖÜäöüß][\w .()+-]{0,119}")
 HIDDEN = re.compile(r"(?i)(?:^|[_. -])(secrets?|credentials?|private[-_ ]?key|passwd|passwords?|"
                     r"tokens?|id_rsa|cookies?|auth|anmeldecode)(?:[_. -]|$)")
@@ -36,13 +36,13 @@ def check(path, writing=False):
     return suffix
 
 
-def source_bytes(fd, name):
+def source_bytes(fd, name, *, count=LIMIT+1):
     f = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd)
     with os.fdopen(f, "rb") as stream:
         info = os.fstat(f)
         if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size > LIMIT:
             raise ValueError("Keine zulässige Datei")
-        blob = stream.read(LIMIT+1)
+        blob = stream.read(count)
         if len(blob)>LIMIT:
             raise ValueError()
         return blob

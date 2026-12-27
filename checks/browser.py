@@ -186,6 +186,7 @@ async def main():
                             await page.screenshot(path=d+'/desktop.png')
                             await page.click('#work')
                             await page.wait_for_selector('#deskProject:has-text("Allgemein")')
+                            await page.click('[data-panel="sources"]')
                             await page.fill('#localTerm','Atlas')
                             await page.click('#findLocal')
                             await page.wait_for_selector('#evidence:has-text("Keine Fundstelle")')

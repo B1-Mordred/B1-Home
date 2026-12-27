@@ -52,6 +52,7 @@ class Access:
     overlap: bool = False
     nav: str = ""
     setting: dict | None = None
+    shortcut: dict | None = None
     pending_setting: object = None
     character_changed: tuple | None = None
     recognizer: str = ""
@@ -1141,6 +1142,8 @@ class Speakers:
             if ui is not None and ctx.source == "browser":
                 if ctx.setting:
                     ui["setting"] = ctx.setting
+                if getattr(ctx, "shortcut", None):
+                    ui["shortcut"] = ctx.shortcut
                 if ctx.character_changed:
                     ui["characterChanged"] = ctx.character_changed
             if ui is not None and ctx.intent.name == "pause":

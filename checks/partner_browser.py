@@ -470,6 +470,98 @@ class Browser(baseline.Browser):
             finally:
                 await browser.close()
 
+    async def test_studio(self):
+        desk = self.front.desk
+        desk.files.root = Path(self.temp.name) / "project"
+        desk.files.root.mkdir()
+        project, name = "Allgemein", "Achse.json"
+        parts = [dict(name="Basis", shape="box", size=[78, 64, 7]),
+                 dict(name="Lager", shape="cylinder", diameter=40, height=28,
+                      holes=[dict(diameter=25)], at=[0, 0, 7])]
+        desk.files._commit(project, name, json.dumps(dict(parts=parts)).encode(), None)
+        desk.files._commit(project, "Teil.json", json.dumps(dict(parts=parts[:1])).encode(), None)
+        rows = twin.from_cad(desk, project, {"path": name}, {})
+        twin.save(desk.db, project, rows, "Konstruktion", int(time.time()))
+        async with async_playwright() as pw:
+            browser = await pw.chromium.launch(headless=True, executable_path=os.getenv("CHROMIUM"),
+                                               args=["--disable-dev-shm-usage", "--disable-gpu"])
+            try:
+                page = await browser.new_page(viewport={"width": 1440, "height": 920}, reduced_motion="reduce")
+                errors = []
+                page.on("pageerror", lambda e: errors.append(str(e)))
+                page.set_default_timeout(10000)
+                await page.goto(str(self.site.make_url("/")))
+                await page.fill("#code", integration.secret("login"))
+                await page.click("#login button")
+                await page.click("#work")
+                await page.wait_for_selector('#deskProject:has-text("Allgemein")')
+                await expect(page.locator("#projectGroups button")).to_have_count(5)
+                await expect(page.locator("#projectSeat #wave")).to_be_visible()
+                await page.click("#partnerNav")
+                await page.wait_for_selector("#studioSave:enabled")
+                await expect(page.locator("#studioFile")).to_have_value(name)
+                view = page.locator("#studioView")
+                expanded = page.locator('#studio [aria-label="Zerlegt"]')
+                await page.evaluate("window.before = studioView.toDataURL()")
+                await expanded.click()
+                await page.wait_for_selector("#studioSave:enabled")
+                await expect(expanded).to_have_attribute("aria-pressed", "true")
+                self.assertTrue(await page.evaluate("before !== studioView.toDataURL()"))
+                await page.select_option("#studioPart", "1")
+                await expect(page.locator("#studioSizes")).to_contain_text("25 mm")
+                await page.select_option('#studio [aria-label="Explosionsachse"]', "0")
+                await page.wait_for_selector("#studioSave:enabled")
+                for key in ("+", "ArrowDown", "0"):
+                    await page.evaluate("window.before = studioView.toDataURL()")
+                    await view.press(key)
+                    await page.wait_for_selector("#studioSave:enabled")
+                    self.assertTrue(await page.evaluate("before !== studioView.toDataURL()"), key)
+                await page.click('#studio [aria-label="Schnitt"]')
+                await page.locator('#studio [aria-label="Schnitttiefe"]').press("ArrowRight")
+                await expect(page.locator("#studio output")).to_have_text("51 %")
+                async with page.expect_download() as download:
+                    await page.click("#studioSave:enabled")
+                image = await (await download.value).path()
+                self.assertTrue(image.read_bytes().startswith(b"\x89PNG"))
+                await page.click("#studioCompare")
+                await page.wait_for_selector("#measureData")
+                await expect(page.locator("#measureInfo")).to_contain_text(name)
+                await expect(page.locator("#studioFile option")).to_have_count(0)
+                await page.click("#leaveMeasure")
+                await page.click('[data-panel="apps"]')
+                await page.select_option("#appPath", "Teil.json")
+                await page.click("#openModel")
+                await page.wait_for_selector("#studioSave:enabled")
+                await expect(page.locator("#studioFile")).to_have_value("Teil.json")
+                await expect(expanded).to_be_disabled()
+                await expect(page.locator("#studioCompare")).to_be_hidden()
+                await page.set_viewport_size({"width": 390, "height": 844})
+                self.assertTrue(await page.evaluate("desk.scrollWidth <= desk.clientWidth"))
+                await page.click('[data-tab="labModel"]')
+                await expect(page.locator("#studioPart option")).to_have_count(0)
+                # The confirmed file is selected even if there is another linked assembly.
+                from app import craft
+                async def generate(mode, raw):
+                    self.assertEqual(mode, "craft")
+                    return craft.produce(json.loads(raw), desk.files.root)
+                desk.writes = True
+                await page.click('[data-panel="apps"]')
+                await page.fill("#productName", "Neue Platte")
+                await page.click("#apps details:has(#makePart) > summary")
+                await page.select_option("#cadType", "scad")
+                for key, value in [("Width", "90"), ("Depth", "60"), ("Height", "9"), ("Bore", "12")]:
+                    await page.fill("#cad" + key, value)
+                await page.click("#makePart")
+                await expect(page.locator("#preview")).to_contain_text("Neue Platte.scad")
+                with patch("app.shelf.application", generate):
+                    await page.click('#confirm button[value="yes"]')
+                    await page.wait_for_selector("#studioSave:enabled")
+                await expect(page.locator("#studioFile")).to_have_value("Ergebnisse/Neue Platte.scad")
+                await expect(page.locator("#studioSizes")).to_contain_text("90 mm")
+                self.assertFalse(errors, errors)
+            finally:
+                await browser.close()
+
     async def test_console(self):
         desk = self.front.desk
         desk.files.root = Path(self.temp.name) / "project"

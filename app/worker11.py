@@ -11,6 +11,24 @@ import tempfile
 from . import assembly, craft, office
 
 
+def cad_environment(root):
+    env=dict(os.environ,HOME=str(root))
+    if Path("/opt/b1-nss.so").is_file():
+        user,group=root/"passwd",root/"group"
+        user.write_text(f"studio:x:{os.getuid()}:{os.getgid()}:Studio:{root}:/bin/false\n")
+        group.write_text(f"studio:x:{os.getgid()}:\n")
+        env.update(LD_PRELOAD="/opt/b1-nss.so",NSS_WRAPPER_PASSWD=str(user),NSS_WRAPPER_GROUP=str(group))
+    return env
+
+
+def preview_mesh(op,root):
+    ext={"stepMesh":".step","stlMesh":".stl"}[op]
+    (root/("input"+ext)).write_bytes(sys.stdin.buffer.read())
+    subprocess.run(["/usr/bin/python3","-I",str(Path(__file__).with_name("solid.py")),str(root),ext],
+                   timeout=30,check=True,env=cad_environment(root),stdout=subprocess.DEVNULL)
+    return (root/"preview.json").read_text()
+
+
 def cad(q,root):
     spec=assembly.normalize(q["spec"])
     formats=set(q["formats"])
@@ -18,12 +36,7 @@ def cad(q,root):
         if formats & {"scad","json"}:
             raise ValueError()
         (root/"input.step").write_bytes(base64.b64decode(q["step"],validate=True))
-    env=dict(os.environ,HOME=str(root))
-    if Path("/opt/b1-nss.so").is_file():
-        user,group=root/"passwd",root/"group"
-        user.write_text(f"studio:x:{os.getuid()}:{os.getgid()}:Studio:{root}:/bin/false\n")
-        group.write_text(f"studio:x:{os.getgid()}:\n")
-        env.update(LD_PRELOAD="/opt/b1-nss.so",NSS_WRAPPER_PASSWD=str(user),NSS_WRAPPER_GROUP=str(group))
+    env=cad_environment(root)
     subprocess.run(["/usr/bin/python3","-I",str(Path(__file__).with_name("solid.py")),str(root)],
                 input=json.dumps(spec).encode(),timeout=32,check=True,env=env,stdout=subprocess.DEVNULL)
     metrics=json.loads((root/"metrics.json").read_bytes())
@@ -165,4 +178,7 @@ def work(q,root):
 
 if __name__=="__main__":
     with tempfile.TemporaryDirectory() as d:
-        print(json.dumps(work(json.load(sys.stdin),Path(d))))
+        if sys.argv[-1] in ("stepMesh","stlMesh"):
+            print(preview_mesh(sys.argv[-1],Path(d)))
+        else:
+            print(json.dumps(work(json.load(sys.stdin),Path(d))))

@@ -36,6 +36,14 @@ if __name__=="__main__":
     if not obj.Shape.isValid() or obj.Shape.Volume<=0:
         raise ValueError()
     if file.suffix==".FCStd":
+        # Match the B1 assembly metadata so previews never run a FreeCAD document.
+        sys.path.insert(0,str(Path(__file__).parent))
+        import assembly
+        part = dict(shape="cylinder",diameter=a,height=h) if shape=="ring" else dict(shape="box",size=[a,b,h])
+        part["holes"] = [dict(diameter=d)] if d else []
+        obj.addProperty("App::PropertyString","B1Spec","B1")
+        obj.B1Spec = assembly.pack(dict(parts=[part]))
+        doc.recompute()
         doc.saveAs(str(file))
     else:
         obj.Shape.exportStep(str(file))

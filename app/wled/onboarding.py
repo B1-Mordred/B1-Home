@@ -4,7 +4,7 @@ import asyncio
 from pathlib import Path
 
 from .. import knowledge, storage
-from ..discovery import active_projects
+from ..discovery import active_projects, lan
 from ..nodes import catalog as c
 from . import protocol as v
 
@@ -171,6 +171,7 @@ class Onboarding:
             item = available[row["device"]]
             entry = self.seen.get(row["board"]["mac"])
             item.update(
+                catalogId=lan.key("wled", row["board"]["mac"]),
                 room=row.get("room", ""),
                 unnamed=row.get("unnamed", False),
                 advertised=bool(entry),

@@ -1,6 +1,6 @@
 
 "use strict";
-window.jarvisUI=({panel,levels,sendAction,confirmAction,action,bind,options,block,download,reload,val,empty,show,run})=>{
+window.jarvisUI=({panel,levels,sendAction,confirmAction,action,bind,options,block,download,reload,val,empty,show,run,openModel})=>{
   const labels={task:"Aufgabe",event:"Termin",decision:"Entscheidung",draft:"E-Mail-Entwurf",inbox:"Posteingang"};
   const names={eyePage:"PDF-Seite",eyeFrame:"Bildvorschau",eyeSee:"Bildanalyse",eyeGuide:"Bildhinweis",eyeWatch:"Bildschirmfreigabe",
     eyeSample:"Zustandsprüfung",eyePad:"Testdesktop",eyeSteps:"Visueller Prüflauf",eyeFind:"Bildersuche",eyeOpen:"Bild öffnen",
@@ -23,6 +23,7 @@ window.jarvisUI=({panel,levels,sendAction,confirmAction,action,bind,options,bloc
     return await sendAction("operate",{kind,cap,...params});
   }
   async function apply(kind,params={},done=null){
+    const section=panel.dataset.section;
     let out=await ask(kind,params);
     if(out.token){
       $("stepUp").hidden=!out.sensitive;
@@ -42,6 +43,10 @@ window.jarvisUI=({panel,levels,sendAction,confirmAction,action,bind,options,bloc
     if(!panel.open)return;
     if(done)done(out);
     if(!$("apps").hidden)$("appOutput").textContent=out.text;
+    if(section===panel.dataset.section&&out.modelPath&&
+       (kind==="cad"&&section==="apps"||kind==="flow"&&section==="flows")&&openModel(out.modelPath)){
+      if(kind==="cad")return "";
+    }
     return out.text;
   }
   const flow=window.flowUI({ask,apply,bind,options,action,block,empty,val,show,run,reload});
@@ -116,6 +121,7 @@ window.jarvisUI=({panel,levels,sendAction,confirmAction,action,bind,options,bloc
       const {id,rev,kind}=c, box=block($("agendaList"),"#"+id+"  "+c.title,[labels[kind],
         c.finished?"Serie beendet":c.due?time(c.due):"",c.repeat?"Serie":"",c.minutes?c.minutes+" Min.":"",c.priority===3?"Hoch":"",c.contact,c.place,c.parent?"→ #"+c.parent:""].filter(Boolean).join(" · "));
       const row=element("div",undefined,"row");
+      box.dataset.entry=String(id);
       const detail=()=>ask("detail",{id});
       row.append(action("Anzeigen",async()=>agendaText((await detail()).text)));
       if(kind!=="inbox")row.append(action("Bearbeiten",async()=>focusEdit((await detail()).item)));

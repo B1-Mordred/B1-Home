@@ -11,7 +11,8 @@ from aiohttp import web
 from .common import errors
 from .extract import parse_article
 
-OPS={"article","barcode","world","raster","pixels","flow","interact","fill","craft","text","docx","xlsx","pdf","html","htm","ocr","markdown","statistics","browser"}
+MESH_OPS={"stepMesh","stlMesh"}
+OPS={"article","barcode","world","raster","pixels","flow","interact","fill","craft","text","docx","xlsx","pdf","html","htm","ocr","markdown","statistics","browser"} | MESH_OPS
 
 
 async def browse(raw, term, values=None):
@@ -71,17 +72,19 @@ async def process(op,blob,term=""):
     if op=="browser":
         return await asyncio.wait_for(browse(blob,term),24)
     with tempfile.TemporaryDirectory() as d:
-        proc=await asyncio.create_subprocess_exec(sys.executable,"-B","-m",{"barcode":"app.pixels","article":"app.pixels","world":"app.worldlab","raster":"app.pixels","pixels":"app.pixels","craft":"app.craft","flow":"app.worker11"}.get(op,"app.extract"),op,
+        module="app.worker11" if op in MESH_OPS else {"barcode":"app.pixels","article":"app.pixels","world":"app.worldlab","raster":"app.pixels","pixels":"app.pixels","craft":"app.craft","flow":"app.worker11"}.get(op,"app.extract")
+        proc=await asyncio.create_subprocess_exec(sys.executable,"-B","-m",module,op,
                     stdin=asyncio.subprocess.PIPE,stdout=asyncio.subprocess.PIPE,
                     stderr=asyncio.subprocess.DEVNULL,start_new_session=True,
                     env={"PATH":"/usr/local/bin:/usr/bin:/bin","LANG":"C.UTF-8",
                          "HOME":d,"TMPDIR":d,"OMP_THREAD_LIMIT":"2","OPENBLAS_NUM_THREADS":"1",
                          "QT_QPA_PLATFORM":"offscreen","SAL_USE_VCLPLUGIN":"svp"})
         try:
-            data,_=await asyncio.wait_for(proc.communicate(blob),68 if op=="flow" else 40 if op=="craft" else 28)
-            if proc.returncode or len(data)>(17 if op=="flow" else 8 if op=="craft" else 3)*1024**2:
+            large = op == "craft" or op in MESH_OPS
+            data,_=await asyncio.wait_for(proc.communicate(blob),68 if op=="flow" else 40 if large else 28)
+            if proc.returncode or len(data)>(17 if op=="flow" else 8 if large else 3)*1024**2:
                 raise ValueError()
-            return json.loads(data) if op in ("article","barcode","craft","flow","pixels","raster","world") else {"parts":json.loads(data)}
+            return json.loads(data) if op in MESH_OPS or op in ("article","barcode","craft","flow","pixels","raster","world") else {"parts":json.loads(data)}
         finally:
             if proc.returncode is None:
                 try:

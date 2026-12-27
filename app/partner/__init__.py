@@ -421,6 +421,9 @@ class Lab:
             self.ensure(p, 2, s)
             comparison, _ = twin.linked_model(d, p, a)
             return comparison
+        if op in ("previewModel", "modelCatalog"):
+            check = self.guard(p, 2, s)
+            return await self.tracked(p, "Modellansicht", twin.preview_model(d, p, a, check, catalog=op=="modelCatalog"))
         if op == "build":
             self.ensure(p, 2, s)
             return twin.design(d, p, a)

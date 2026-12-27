@@ -561,6 +561,8 @@ async def help_reply(hub, ctx, text, request, shared):
     ctx.check()
     if request.kind == "ask" and request.topic in self_help.PATHS and allowed:
         routing.remember(ctx, ("help", request.topic))
+        if privileged and local:
+            ctx.shortcut = dict(topic=request.topic, project=ctx.project)
     if len(answer) > 380:
         brief = answer[:379].rsplit(" ", 1)[0].rstrip() + "…"
         ctx.combined = True

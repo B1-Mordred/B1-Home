@@ -4,8 +4,9 @@
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <title>JARVIS · B1 Home</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/partner.css">
   <link rel="stylesheet" href="/console.css"><link rel="stylesheet" href="/nodes.css"><link rel="stylesheet" href="/house.css"><link rel="stylesheet" href="/vacuum.css"><link rel="stylesheet" href="/world.css"><link rel="stylesheet" href="/life.css"><link rel="stylesheet" href="/inventory.css"><link rel="stylesheet" href="/locations.css">
+  <link rel="stylesheet" href="/scenes.css">
   <script defer src="/initiative.js"></script><script defer src="/delegation.js"></script>
-  <script defer src="/ui.js"></script><script defer src="/character.js"></script><script defer src="/ring.js"></script><script defer src="/console.js"></script><script defer src="/dimensions.js"></script>
+  <script defer src="/ui.js"></script><script defer src="/character.js"></script><script defer src="/ring.js"></script><script defer src="/console.js"></script><script defer src="/viewer.js"></script><script defer src="/dimensions.js"></script><script defer src="/scenes.js"></script>
   <script defer src="/speakers.js"></script><script defer src="/flows.js"></script><script defer src="/companion.js"></script><script defer src="/vision.js"></script><script defer src="/jarvis.js"></script><script defer src="/rooms.js"></script><script defer src="/partner.js"></script><script defer src="/nodes.js"></script><script defer src="/survey.js"></script><script defer src="/discovery.js"></script><script defer src="/house.js"></script><script defer src="/wled.js"></script><script defer src="/vacuum.js"></script><script defer src="/world.js"></script><script defer src="/life.js"></script><script defer src="/inventory.js"></script><script defer src="/locations.js"></script><script defer src="/desk.js"></script><script defer src="/dialog_learning.js"></script>
 </head>
 <body>
@@ -34,6 +35,72 @@
       <div class="bar"><h1 id="prefsTitle">Einstellungen</h1><button id="logout" hidden>Abmelden</button></div>
       <div class="row"><button id="knowledge">Gedächtnis &amp; Skills</button><button id="prefsFull">Vollbild</button></div>
       <small id="mindstate" aria-live="polite"></small>
+  <details id="characterPanel">
+    <summary>Stimme &amp; Persönlichkeit</summary>
+    <div id="characterEditor" hidden>
+      <div id="voiceConsole">
+        <div class="dialStack">
+          <div class="ringSeat" id="tempoSeat">
+            <svg id="tempoArc" viewBox="0 0 320 320" aria-hidden="true">
+              <path d="M56 264 A147 147 0 1 1 264 264" stroke="currentColor" stroke-dasharray="1 9"/>
+              <circle id="tempoTick" cx="160" cy="13" r="4" fill="currentColor"/>
+              <path id="tempoHit" d="M56 264 A147 147 0 1 1 264 264" stroke="transparent" stroke-width="32"/>
+            </svg>
+          </div>
+          <button id="characterPreview">Hörprobe</button>
+        </div>
+        <div class="voiceSheet">
+      <label>Aktives Profil<select id="characterProfiles"></select></label>
+      <div class="characterSlider">
+        <label for="characterSpeed">Sprechtempo</label>
+        <output id="speedValue" for="characterSpeed"></output>
+        <input type="range" id="characterSpeed" min="80" max="120">
+      </div>
+      <label>Tonfall<select id="characterTone"><option value="natural">Natürlich</option><option value="direct">Direkt</option><option value="dry">Trocken</option></select></label>
+      <label>Antwortlänge<select id="characterLength"><option value="brief">Kurz</option><option value="normal">Normal</option><option value="explain">Erläuternd</option></select></label>
+      <label>Humor<select id="characterHumor"><option value="light">Dezent sarkastisch</option><option value="gentle">Sanft ohne Spott</option><option value="dry">Trocken und knapp</option></select></label>
+          <button id="moreVoice" aria-controls="voiceOptions" aria-expanded="false">＋ Weitere Optionen</button>
+      <div class="row"><button class="primary" id="characterSave">Übernehmen</button><button id="characterReset">Vorgaben laden</button></div>
+        </div>
+      </div>
+      <div id="voiceOptions" hidden>
+      <div class="row"><button id="characterNew">Kopieren</button><button id="characterRemove">Entfernen</button></div>
+      <label>Profilname<input id="characterName" maxlength="32"></label>
+      <label>Soul · Charakter und Ansprache<textarea id="characterSoul" maxlength="240" rows="3" placeholder="Aufmerksam, gelassen und neugierig. Duze mich."></textarea></label>
+      <small>JARVIS übersetzt bekannte Stilwünsche in feste Sprachregeln. Freitext wird dem Modell nicht vorgelesen. Unbekannte Wünsche bleiben ohne Wirkung.</small>
+      <small id="characterRules" role="status"></small>
+      <div class="characterSlider">
+        <label for="characterWit">Sarkastischer Unterton</label>
+        <output id="witValue" for="characterWit"></output>
+        <input type="range" min="0" max="25" step="1" id="characterWit">
+      </div>
+      <small>Höchstens bei jeder vierten passenden Antwort. Freigaben, Warnungen und Webbefunde bleiben sachlich.</small>
+      <label>Eigeninitiative<select id="characterInitiative"><option value="normal">Situativ</option><option value="quiet">Zurückhaltend</option><option value="suggest">Nächsten Schritt anbieten</option></select></label>
+      <label>Neugier<select id="characterCuriosity"><option value="normal">Situativ</option><option value="low">Nur nötige Rückfragen</option><option value="high">Gezielt nachfragen</option></select></label>
+      <label>Direktheit<select id="characterDirectness"><option value="normal">Situativ</option><option value="direct">Ergebnis zuerst</option><option value="tactful">Behutsam</option></select></label>
+      <label>Satzpausen<select id="characterPause"><option value="normal">Automatisch</option><option value="short">Kürzer</option><option value="long">Länger</option></select></label>
+      <label>Raumlautstärke<select id="characterRoom"><option value="normal">Wie eingestellt</option><option value="night">Nachts leiser</option><option value="adaptive">Nachts und in ruhigen Räumen leiser</option></select></label>
+      <label>Lokale Piper-Stimme<select id="characterVoice"></select></label>
+      <label id="speakerNumber">Ausdruck oder Sprecher<select id="characterSpeaker"></select></label>
+      <div class="characterSlider">
+        <label for="characterVariation">Variation der Aussprache</label>
+        <output id="variationValue" for="characterVariation"></output>
+        <input type="range" id="characterVariation" min="0" max="100">
+      </div>
+      <div class="characterSlider">
+        <label for="characterVolume">Lautstärke</label>
+        <output id="volumeValue" for="characterVolume"></output>
+        <input type="range" id="characterVolume" min="35" max="100">
+      </div>
+      <label>Bestätigungen nach dem Aktivierungswort<textarea id="characterCues" rows="4" maxlength="784" placeholder="Ja?&#10;Ich höre."></textarea></label>
+      <small>Eine kurze Antwort pro Zeile, maximal 16 verschiedene. Jeweils bis zu fünf Wörter und 48 Zeichen. JARVIS wählt zufällig. Leer lassen für eine stille Aktivierung.</small>
+      <button id="characterPreviewCue">Bestätigung testen</button>
+      <label>Aktivierungstext für alle Eingänge<input id="characterWake" maxlength="80" autocomplete="off"></label>
+      <small>Bei einem eigenen Satz lokal sprechen, kurz pausieren und auf das Aufnahmesignal warten. Ein bis zehn Wörter. „Hey Jarvis“ nutzt den schnellen Standarddetektor.</small>
+      </div>
+    </div>
+    <p id="characterMessage" role="status"></p>
+  </details>
   <h2>System</h2>
   <p id="modelWarning" role="alert" hidden></p>
   <ul id="status">
@@ -48,56 +115,6 @@
   <details><summary>Websuche</summary>
   <p>Bei aktiver Websuche sendet JARVIS öffentliche Suchbegriffe auf Anfrage und im Automatikmodus auch bei aktuellen Fragen und Wissenslücken an den Suchdienst. Bis zu drei öffentliche Seiten werden gelesen. Keine privaten Daten eingeben.</p>
   <small>Auszüge sind ungeprüft. Sie bleiben außerhalb des KI-Verlaufs. Links öffnen externe Seiten in deinem Browser.</small></details>
-  <details id="characterPanel">
-    <summary>Stimme &amp; Persönlichkeit</summary>
-    <div id="characterEditor" hidden>
-      <label>Aktives Profil<select id="characterProfiles"></select></label>
-      <div class="row"><button id="characterNew">Kopieren</button><button id="characterRemove">Entfernen</button></div>
-      <label>Profilname<input id="characterName" maxlength="32"></label>
-      <label>Soul · Charakter und Ansprache<textarea id="characterSoul" maxlength="240" rows="3" placeholder="Aufmerksam, gelassen und neugierig. Duze mich."></textarea></label>
-      <small>JARVIS übersetzt bekannte Stilwünsche in feste Sprachregeln. Freitext wird dem Modell nicht vorgelesen. Unbekannte Wünsche bleiben ohne Wirkung.</small>
-      <small id="characterRules" role="status"></small>
-      <label>Ton<select id="characterTone"><option value="natural">Natürlich</option><option value="direct">Direkt</option><option value="dry">Trocken</option></select></label>
-      <label>Antwortlänge<select id="characterLength"><option value="brief">Kurz</option><option value="normal">Normal</option><option value="explain">Erläuternd</option></select></label>
-      <div class="characterSlider">
-        <label for="characterWit">Sarkastischer Unterton</label>
-        <output id="witValue" for="characterWit"></output>
-        <input type="range" min="0" max="25" step="1" id="characterWit">
-      </div>
-      <small>Höchstens bei jeder vierten passenden Antwort. Freigaben, Warnungen und Webbefunde bleiben sachlich.</small>
-      <label>Humor<select id="characterHumor"><option value="light">Dezent sarkastisch</option><option value="gentle">Sanft ohne Spott</option><option value="dry">Trocken und knapp</option></select></label>
-      <label>Eigeninitiative<select id="characterInitiative"><option value="normal">Situativ</option><option value="quiet">Zurückhaltend</option><option value="suggest">Nächsten Schritt anbieten</option></select></label>
-      <label>Neugier<select id="characterCuriosity"><option value="normal">Situativ</option><option value="low">Nur nötige Rückfragen</option><option value="high">Gezielt nachfragen</option></select></label>
-      <label>Direktheit<select id="characterDirectness"><option value="normal">Situativ</option><option value="direct">Ergebnis zuerst</option><option value="tactful">Behutsam</option></select></label>
-      <label>Satzpausen<select id="characterPause"><option value="normal">Automatisch</option><option value="short">Kürzer</option><option value="long">Länger</option></select></label>
-      <label>Raumlautstärke<select id="characterRoom"><option value="normal">Wie eingestellt</option><option value="night">Nachts leiser</option><option value="adaptive">Nachts und in ruhigen Räumen leiser</option></select></label>
-      <label>Lokale Piper-Stimme<select id="characterVoice"></select></label>
-      <label id="speakerNumber">Ausdruck oder Sprecher<select id="characterSpeaker"></select></label>
-      <div class="characterSlider">
-        <label for="characterSpeed">Sprechtempo</label>
-        <output id="speedValue" for="characterSpeed"></output>
-        <input type="range" id="characterSpeed" min="80" max="120">
-      </div>
-      <div class="characterSlider">
-        <label for="characterVariation">Variation der Aussprache</label>
-        <output id="variationValue" for="characterVariation"></output>
-        <input type="range" id="characterVariation" min="0" max="100">
-      </div>
-      <div class="characterSlider">
-        <label for="characterVolume">Lautstärke</label>
-        <output id="volumeValue" for="characterVolume"></output>
-        <input type="range" id="characterVolume" min="35" max="100">
-      </div>
-      <button id="characterPreview">Hörprobe</button>
-      <label>Bestätigungen nach dem Aktivierungswort<textarea id="characterCues" rows="4" maxlength="784" placeholder="Ja?&#10;Ich höre."></textarea></label>
-      <small>Eine kurze Antwort pro Zeile, maximal 16 verschiedene. Jeweils bis zu fünf Wörter und 48 Zeichen. JARVIS wählt zufällig. Leer lassen für eine stille Aktivierung.</small>
-      <button id="characterPreviewCue">Bestätigung testen</button>
-      <label>Aktivierungstext für alle Eingänge<input id="characterWake" maxlength="80" autocomplete="off"></label>
-      <small>Bei einem eigenen Satz lokal sprechen, kurz pausieren und auf das Aufnahmesignal warten. Ein bis zehn Wörter. „Hey Jarvis“ nutzt den schnellen Standarddetektor.</small>
-      <div class="row"><button class="primary" id="characterSave">Übernehmen</button><button id="characterReset">Vorgaben laden</button></div>
-    </div>
-    <p id="characterMessage" role="status"></p>
-  </details>
   <details open><summary>Audio</summary>
   <label>Eingabe<select id="input"><option value="">Standardmikrofon</option></select></label>
   <details id="moreInputs" hidden><summary>Weitere Mikrofone</summary><small>Bis zu drei zusätzliche Eingänge für das Aktivierungswort. Bei unterstützten Browsern kannst du jedem Eingang einen Lautsprecher zuordnen. Änderungen werden beim nächsten Einschalten aktiv.</small><div id="additionalMics"></div></details>
@@ -115,7 +132,15 @@
   </details>
 </aside>
 <section id="chat" class="scene" hidden aria-labelledby="chatTitle">
-  <div class="bar"><h1 id="chatTitle">Gespräche</h1><button id="reset">＋ Neues Gespräch</button></div>
+  <div class="bar">
+    <h1 id="chatTitle">Gespräche</h1>
+    <button id="searchChat" aria-expanded="false" aria-controls="chatSearch">Suchen</button>
+    <button id="reset">＋ Neues Gespräch</button>
+  </div>
+  <div id="chatSearch" hidden>
+    <input id="chatTerm" type="search" autocomplete="off" placeholder="Im offenen Gespräch suchen" aria-label="Im offenen Gespräch suchen">
+    <output id="chatHits" for="chatTerm"></output>
+  </div>
   <div id="feed" role="log" aria-live="polite" tabindex="0">
     <section id="welcome">
       <h3>Wobei kann ich helfen?</h3>
@@ -134,7 +159,14 @@
   <header class="bar"><div><small id="deskProject"></small><h1 id="deskTitle" tabindex="-1" autofocus>Arbeitsbereich</h1></div>
 
     <button id="panic" title="Aktuelle Aufträge abbrechen und dieses Projekt auf Stufe 0 setzen">Projekt stoppen</button><button id="deskReload">Aktualisieren</button><button id="deskClose">Schließen</button></header>
-  <nav aria-label="Arbeitsbereiche" id="deskNav">
+  <div id="deskSwitch">
+    <div id="projectSeat" class="ringSeat"></div>
+    <div id="projectGroups" role="group" aria-label="Bereiche"></div>
+    <button id="deskOverview">‹ Projekte</button>
+    <select id="groupSelect" aria-label="Gruppe wechseln"></select>
+    <div id="projectChoices">
+    <div id="projectName"><small>Aktives Projekt</small><h3><button id="switchProject" title="Projekt wählen oder anlegen"></button></h3></div>
+    <nav aria-label="Arbeitsbereiche" id="deskNav">
     <button data-panel="life" id="lifeNav">Persönliche Autonomie</button>
     <button data-panel="world" id="worldNav">Arbeitsplatz</button>
     <button data-panel="nodes" id="nodesNav">Geräte</button>
@@ -149,7 +181,9 @@
     <button data-panel="tools">Werkzeuge</button><button data-panel="scripts">Python-Skills</button>
     <button data-panel="rules">Automatik</button><button data-panel="investigate">Recherche</button>
     <button data-panel="control">Autonomie</button><button data-panel="locations">Standort</button><button data-panel="power">System</button>
-  </nav>
+    </nav>
+    </div>
+  </div>
   <div id="deskMessage" role="status"></div>
   <section id="dimensions" hidden>
     <button id="leaveMeasure">‹ Projekte</button>
@@ -880,6 +914,23 @@
       <button data-tab="labLearn">Lernstudio</button><button data-tab="labMemory">Mein Profil</button><button data-tab="labMetrics">Diagnose</button>
     </div>
     <div id="labOverview">
+      <div id="studio" hidden>
+        <div class="modelStage">
+          <canvas id="studioView" width="1280" height="640" tabindex="0" aria-label="Projektmodell"></canvas>
+        </div>
+        <div class="studioReadout">
+          <small id="studioProject"></small>
+          <select id="studioFile" aria-label="Projektmodell auswählen"></select>
+          <small id="studioInfo" role="status"></small>
+          <div id="studioData" hidden>
+            <label id="studioCount" for="studioPart">Bauteil</label>
+            <select id="studioPart"></select>
+            <dl id="studioSizes"></dl>
+            <button id="studioCompare">Maße vergleichen ›</button>
+            <button id="studioSave" disabled>Ansicht als PNG</button>
+          </div>
+        </div>
+      </div>
       <div class="labTile" id="labCount"></div>
       <div class="row"><button id="labInspect" class="primary">Projekt prüfen</button><button id="labSummary">Stand festhalten</button><button id="labWatch">Hinweise</button></div>
       <small>Hinweise ab Stufe 3 bei aktiver Eigeninitiative. Ruhezeiten und Auslastung gelten auch hier.</small>
@@ -1220,6 +1271,16 @@
     <pre id="flowOutput"></pre>
   </section>
   <section id="rooms" hidden>
+    <div id="roomStudio" hidden>
+      <svg id="floorModel" role="group" aria-label="Räume im Grundriss"></svg>
+      <div class="studioReadout">
+        <small id="roomPlanLabel"></small>
+        <select id="roomFocus" aria-label="Raum"></select>
+        <div id="roomContents"></div>
+        <button id="roomDevices">Alle Geräte ›</button>
+      </div>
+    </div>
+    <div id="cameraArea">
     <div class="row roomBar">
       <h2>Räume auf B1</h2>
       <button id="roomProfiles">Stimmen</button>
@@ -1270,6 +1331,7 @@
     </details>
     <small>Beim Verlassen dieses Bereichs oder Ausblenden des Tabs enden interaktive Verbindungen. Separat freigegebene Stationen laufen weiter.
     B1 speichert weder Bild noch Ton. Eigene Aufnahmen der Kamera sind davon unabhängig.</small>
+    </div>
   </section>
   <section id="eyes" hidden>
     <div class="row eyeBar"><h2>Sehen</h2><select id="eyeCap" aria-label="Autonomie für Bildauftrag"></select>
@@ -1354,7 +1416,12 @@
     </details>
   </section>
   <section id="personal" hidden>
-    <h2>Mein Tag</h2>
+    <div id="dayScene">
+      <div class="dayHeading"><button id="dayPrev" aria-label="Voriger Tag">‹</button>
+        <strong id="dayDate"></strong><button id="dayNext" aria-label="Nächster Tag">›</button>
+        <button id="dayNow">Heute</button><button id="dayAdd">＋ Termin</button></div>
+      <div id="dayTrack" aria-label="Zeitachse"></div>
+    </div>
     <div class="row"><button id="today" class="primary">Tagesübersicht</button><button id="newCard">Neuer Eintrag</button>
       <label>Autonomie für diese Aktion<select id="orgCap"></select></label></div>
     <pre id="agendaText"></pre>
@@ -1480,6 +1547,7 @@
       <label>Projektdatei<select id="appPath"></select></label>
       <label>Neuer Name ohne Endung<input id="productName" maxlength="100" placeholder="Bericht"></label>
     </div>
+    <button id="openModel" hidden>3D-Ansicht in der Werkstatt ›</button>
     <label class="toggle"><input type="checkbox" id="instant">Office, CAD und Git ohne Rückfrage in Ergebnisse ablegen · ab Stufe 3</label>
     <details><summary>Dateiablage</summary>
       <div class="row"><input id="pathFilter" placeholder="Dateinamen suchen" aria-label="Dateinamen suchen"><button id="pathSearch">Suchen</button><button id="productDownload">Herunterladen</button></div>

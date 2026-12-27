@@ -321,6 +321,7 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
                 await page.wait_for_selector('#evidence:has-text("Keine Fundstelle")')
                 await page.click("#deskClose")
                 await page.click("#work")
+                await page.click('[data-panel="sources"]')
                 for option in ("autoDocs", "autoResearch"):
                     await self.search_confirmed(page, option, False)
                 await page.click("#deskClose")
@@ -363,6 +364,7 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
                             await page.evaluate('()=>submit("Was kostet ein Teleskop?")')
                             fetch.assert_not_called()
                         await page.click("#work")
+                        await page.click('[data-panel="sources"]')
                         await page.wait_for_selector("#"+name+"Retry")
                         self.assertTrue(await page.is_checked("#"+name))
                     await page.click("#"+name+"Retry")
@@ -409,6 +411,7 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
                     release.set()
                 await page.wait_for_function("()=>!window.searchPaused()")
                 await page.click("#work")
+                await page.click('[data-panel="sources"]')
                 await self.search_confirmed(page, "autoResearch", False)
                 await page.click("#deskClose")
                 await page.evaluate('()=>submit("Was kostet ein Teleskop?")')
@@ -715,6 +718,7 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
                 await page.click("#login button")
                 await page.click("#prefs")
                 await page.click("#characterPanel > summary")
+                await page.click("#moreVoice")
                 await page.click("#characterNew")
                 await page.fill("#characterName", "Sternwarte")
                 levels = {}
@@ -752,6 +756,7 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
                 await page.reload()
                 await page.click("#prefs")
                 await page.click("#characterPanel > summary")
+                await page.click("#moreVoice")
                 await page.wait_for_selector("#characterName")
                 self.assertEqual(await page.input_value("#characterName"), "Sternwarte")
                 for name, value in levels.items():

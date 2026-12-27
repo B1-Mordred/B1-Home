@@ -2,7 +2,7 @@
 // Working windows only live in the current authenticated project and tab.
 (()=>{
   const layer=$("pinLayer");
-  let scope="",top=1;
+  let scope="",top=1,policyEpoch;
   const clear=()=>{
     for(const card of layer.children)bounds.unobserve(card);
     layer.replaceChildren();top=1;
@@ -13,13 +13,13 @@
   window.pinScope=info=>{
     const next=info?.desk&&info.partner&&!info.private?info.project:"";
     $("pinText").hidden=!next;
-    if(!info||scope!==next){
+    if(!info||scope!==next||policyEpoch!==info.policyEpoch||info.stopped){
       clear();
       // The first status can arrive after the user opened the generic menu.
       // Keep that click, but always close on logout or leaving a loaded project.
       if(!info||scope)toggle(false);
     }
-    scope=next;
+    scope=next;policyEpoch=info?.policyEpoch;
     $("dockLab").hidden=$("dockMeasure").hidden=$("dockClear").hidden=!next;
   };
   $("dockToggle").onclick=()=>toggle($("dockTools").hidden);
@@ -107,19 +107,20 @@
   });
 })();
 
-window.partnerUI=({panel,sendAction,confirmAction,action,bind,options,block,reload,val,empty,show,levels,run,load})=>{
+window.partnerUI=({panel,sendAction,confirmAction,action,bind,options,block,reload,val,empty,show,levels,run,load,onTab})=>{
   const time=t=>new Date(t*1000).toLocaleString("de-DE");
   const read=(verb,value={})=>sendAction("partner",{verb,value});
   const get=id=>val("lab"+id).trim(),set=(id,v)=>{$("lab"+id).value=v;};
   const list=(id,labels)=>options("lab"+id,labels.map(x=>[x,x]));
   const stepCount=rows=>rows.length+(rows.length===1?" Schritt":" Schritte");
   let lab,project,trial,steps,timer,recorded,tab;
-  const switchTab=id=>{
+  const switchTab=(id,notify=true)=>{
     for(const button of $("labTabs").children){
       const selected=button.dataset.tab===id;
       button.setAttribute("aria-current",String(selected));$(button.dataset.tab).hidden=!selected;
     }
     tab=id;$("labResults").hidden=true;
+    if(notify)onTab(id);
   };
   for(const b of $("labTabs").children)b.onclick=()=>switchTab(b.dataset.tab);
   for(const b of $("partner").querySelectorAll("[data-open]"))b.onclick=()=>show(b.dataset.open);
@@ -128,8 +129,14 @@ window.partnerUI=({panel,sendAction,confirmAction,action,bind,options,block,relo
     $("labResults").scrollIntoView({block:"nearest"});
   };
   $("labHide").onclick=()=>{$("labResults").hidden=true;};
-  $("labPin").onclick=()=>window.openPane(project+" · "+$("labTabs").querySelector('[aria-current=true]').textContent,
-     $("labResults").hidden?$(tab).innerText:$("labResult").textContent);
+  $("labPin").onclick=()=>{
+    if(tab==="labOverview"&&$("labResults").hidden&&!$("studio").hidden&&!$("studioSave").disabled){
+      const state=$("studio").querySelector('[aria-pressed=true]').textContent;
+      window.openPane(project+" · "+$("studioFile").value,
+        $("studioPart").selectedOptions[0].textContent+" · "+state+"\n"+$("studioSizes").innerText,$("studioView"));
+    }else window.openPane(project+" · "+$("labTabs").querySelector('[aria-current=true]').textContent,
+      $("labResults").hidden?$(tab).innerText:$("labResult").textContent);
+  };
   let revision=0;
   const invalidate=()=>{
     revision++;trial="";$("labLearnNow").disabled=true;
@@ -143,7 +150,7 @@ window.partnerUI=({panel,sendAction,confirmAction,action,bind,options,block,relo
   }
   function reset(){
     $("labStock").disabled=$("labName").disabled=false;
-    stop();invalidate();lab=null;project=null;steps=null;switchTab("labOverview");
+    stop();invalidate();lab=null;project=null;steps=null;switchTab("labOverview",false);
     empty("labEvents","labNotes","labOffers","labVersions","labRows","labCount","labPerson","labShare","labRoot","labSkills",
       "labDriver","labStatus","labHealth","labVariable","labResult","labChoices","labDemonstration");
   }
@@ -347,7 +354,7 @@ window.partnerUI=({panel,sendAction,confirmAction,action,bind,options,block,relo
     $("partnerNav").hidden=!q?.available;
     if(!q?.available){reset();return;}
     if(!lab){
-      switchTab("labOverview");list("Area",["Mechanik","Elektronik","Software","Konstruktion","Entscheidung","Fortschritt"]);
+      switchTab("labOverview",false);list("Area",["Mechanik","Elektronik","Software","Konstruktion","Entscheidung","Fortschritt"]);
       options("labUnit",[["","Text"],...["mm","cm","g","kg","V","A","W","Stück","°","%"].map(x=>[x,x])]);
       list("Kind",["Fakt","Annahme","Präferenz","Arbeitsweise","Kenntnis","Entscheidung"]);
       options("labCap",levels.map((x,i)=>[i,x]).slice(2));$("labCap").onchange();$("labVariable").onchange();
@@ -392,5 +399,5 @@ window.partnerUI=({panel,sendAction,confirmAction,action,bind,options,block,relo
     }
     q.skills.forEach(skill);metrics(q.health);
   }
-  return {render,reset};
+  return {render,reset,overview:()=>switchTab("labOverview",false)};
 };
