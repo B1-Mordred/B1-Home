@@ -48,6 +48,25 @@ class Ten(Rig,unittest.IsolatedAsyncioTestCase):
         self.assertIn("Regal A",await self.say(1,text))
         self.assertFalse(self.up.requests)
 
+    async def test_step_capacity_is_checked_before_preview_and_again_when_confirmed(self):
+        helper=self.d.assistance
+        args=dict(name="Prüfen",minutes=12)
+        limit=self.request("view")["stepLimit"]
+        self.assertEqual(limit,32)
+        for i in range(limit-1):
+            await self.accept("step",name=f"Arbeit {i}",minutes=10)
+        preview=self.request("step",**args)
+        payload=self.s["deskPending"][4]
+        last=await self.accept("step",**args)
+        await self.accept("finish",id=last["id"])
+        with self.assertRaisesRegex(ValueError,"Arbeitsplan voll"):
+            self.request("step",**args)
+        with self.assertRaisesRegex(ValueError,"Arbeitsplan voll"):
+            helper.commit(self.p,self.s,payload,dict(code=self.code))
+        self.assertEqual(len(self.request("view")["steps"]),limit)
+        await self.accept("delete",id=last["id"])
+        self.assertIn("preview",self.request("step",**args))
+
     async def test_step_expiry_warning_and_status_changes_keep_original_deadline(self):
         from app.assistance import DAY,local_date
         import time

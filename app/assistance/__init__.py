@@ -10,6 +10,8 @@ from ..personal import integer, ZONE
 from ..speakers import dialog, profiles
 from . import knowledge, planning, rooms
 
+STEP_LIMIT=32
+
 SCHEMA="""
 CREATE TABLE IF NOT EXISTS assistance(
  id INTEGER PRIMARY KEY AUTOINCREMENT,project TEXT NOT NULL,kind TEXT NOT NULL,
@@ -255,6 +257,8 @@ class Assistance:
             return rooms.proof(self.d,p,s,op,a)
         if op=="step":
             self.d.inventory.ensure(p,2,s)
+            if len(self.rows(p,"step"))>=STEP_LIMIT:
+                raise Problem(f"Arbeitsplan voll · {STEP_LIMIT} Schritte. Nicht mehr benötigte Einträge nach Prüfung löschen.")
             fields(a,("name","minutes","item"))
             name=label(a["name"])
             minutes=integer(a["minutes"],1,1440)
@@ -373,7 +377,7 @@ class Assistance:
                         updated.pop(name)
                     self.db.execute("UPDATE assistance SET body=? WHERE project=? AND id=?",(json.dumps(updated),p,ident))
             else:
-                if len(self.rows(p,op))>=(32 if op=="step" else 96):
+                if len(self.rows(p,op))>=(STEP_LIMIT if op=="step" else 96):
                     raise ValueError()
                 now=int(time.time())
                 if date and date!=local_date(now+days*DAY):
@@ -416,7 +420,7 @@ class Assistance:
         resources=dict(free=load.get("free"),cpu=load.get("cpu"),gpu=load.get("gpu",{}).get("busy"),
                        priority=load.get("priority",""))
         return dict(resources=resources,stations=stations,models=models,messages=rooms.MESSAGES,level=level,
-                    steps=[validity(r) for r in self.rows(p,"step")],items=items,links=links,
+                    steps=[validity(r) for r in self.rows(p,"step")],stepLimit=STEP_LIMIT,items=items,links=links,
                     edges=self.read(p,clean(term,70,True),inventory=inventory,files=files,world=True),
                     relations=knowledge.RELATIONS,docs=docs,watches=self.watches(p),
                     skills=skills,learning=self.available(p),targets=rules.READS,suggestions=self.suggestions(p),

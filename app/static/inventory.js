@@ -371,6 +371,9 @@ window.assistanceUI=({panel,sendAction,confirmAction,action,block})=>{
       const remove=(card,r,section)=>{if(data.level>=2)card.append(action("Löschen",()=>save("delete",{id:r.id},section)));};
       const work="Arbeitsplan",net="Wissensnetz",sources="Datenblätter und Änderungen",lab="Leseregeln";
       const plan=group(work,opened);
+      const full=data.steps.length>=data.stepLimit;
+      plan.append(element("p",data.steps.length+" von "+data.stepLimit+" Plätzen belegt."+
+        (full?" Arbeitsplan voll. Nicht mehr benötigte Einträge nach Prüfung löschen. Erledigte Schritte belegen weiterhin Platz.":"")));
       plan.append(element("p","Schritte werden nach 365 Tagen gelöscht, auch wenn sie noch offen sind."));
       plan.append(element("p","In dieser Reihenfolge werden die Schritte mit freien Kalenderzeiten, der Stückliste und dem Inventar abgeglichen. Frage „Kann ich am kommenden Wochenende mein Projekt fertigstellen?“"));
       for(const r of data.steps){
@@ -383,7 +386,8 @@ window.assistanceUI=({panel,sendAction,confirmAction,action,block})=>{
       if(data.level>=2){
         const name=field(plan,"Arbeitsschritt"),mins=field(plan,"Aufwand in Minuten",null,30);
         const tool=field(plan,"Werkzeug",[[0,"Keines"],...data.items.filter(r=>r.asset).map(r=>[r.id,r.name])]);
-        plan.append(action("Schritt ergänzen",()=>save("step",{name:name(),minutes:mins(),item:+tool()},work)));
+        const add=action("Schritt ergänzen",()=>save("step",{name:name(),minutes:mins(),item:+tool()},work));
+        add.disabled=full;plan.append(add);
       }
       const graph=group(net,opened),term=field(graph,"Begriff im Projekt"),hits=element("div");
       const render=rows=>{
