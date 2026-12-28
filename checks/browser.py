@@ -260,6 +260,9 @@ async def check_note_acknowledgement(page):
     await ack.wait_for()
     assert await page.locator("#feed article").filter(has_text=text).count() == 1
     await page.fill("#body", "Neuer Entwurf")
+    await row.get_by_role("button", name="In 15 Minuten").click()
+    await page.wait_for_selector('#preview:has-text("Neuer Termin")')
+    await page.click('#confirm button[value="no"]')
     await ack.click()
     await page.wait_for_selector("#confirm[open]")
     assert "Notiz behalten" in await page.text_content("#confirmTitle")

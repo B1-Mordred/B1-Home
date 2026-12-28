@@ -414,6 +414,23 @@ class Integration(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.post("notes",confirm=revoked)).status,409)
         self.assertEqual(self.front.db.execute("SELECT due FROM notes WHERE id='now'").fetchone()[0],2)
 
+    async def test_snooze_rechecks_due_and_keeps_body(self):
+        import time
+        await self.login()
+        self.front.db.execute("INSERT INTO notes VALUES(?,?,?)",("garden","Bohnen",1))
+        self.assertEqual((await self.post("notes",snooze="garden",due=0)).status,422)
+        now=int(time.time()*1000)
+        first=await (await self.post("notes",snooze="garden")).json()
+        self.assertGreaterEqual(first["next"],now+900000)
+        self.assertLessEqual(first["next"],int(time.time()*1000)+900000)
+        self.assertEqual(self.front.db.execute("SELECT due FROM notes").fetchone()[0],1)
+        self.assertEqual((await self.post("notes",confirm=first["token"])).status,200)
+        self.assertEqual((await self.post("notes",confirm=first["token"])).status,409)
+        self.assertEqual((await self.post("notes",snooze="garden")).status,409)
+        self.assertEqual((await self.post("notes",ack="garden")).status,409)
+        self.assertEqual(tuple(self.front.db.execute("SELECT body,due FROM notes").fetchone()),
+                         ("Bohnen",first["next"]))
+
     async def test_note_ack_keeps_text_and_existing_project_reference(self):
         await self.login()
         action=await (await self.post("notes",body="Atlas nutzt Orion.",due=1)).json()

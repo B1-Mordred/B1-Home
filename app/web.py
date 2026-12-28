@@ -1113,11 +1113,11 @@ class Front:
                     or pending["until"] < time.monotonic() or pending["scope"] != scope):
                 return fail(409, "Bestätigung abgelaufen.")
             ident, body, due = pending["id"], pending["body"], pending["due"]
-            if pending["ack"]:
-                # Only clear the very reminder previewed. Preserve the note and its project references.
+            if pending["ack"] or pending["snooze"]:
+                # Only change the very reminder previewed. Preserve note and project references.
                 changed = self.db.execute(
-                    "UPDATE notes SET due=0 WHERE id=? AND body=? AND due=? AND due>0 AND due<=?",
-                    (ident, body, due, int(time.time()*1000)))
+                    "UPDATE notes SET due=? WHERE id=? AND body=? AND due=? AND due>0 AND due<=?",
+                    (pending["next"], ident, body, due, int(time.time()*1000)))
                 if changed.rowcount != 1:
                     return fail(409, "Erinnerung nicht mehr fällig oder geändert. Notizen neu laden.")
             elif ident:
@@ -1127,9 +1127,9 @@ class Front:
             else:
                 self.db.execute("INSERT INTO notes VALUES(?,?,?)", (secrets.token_hex(10), body, due))
             return web.json_response({"ok": True})
-        ack = "ack" in data
-        if ack or "delete" in data:
-            field = "ack" if ack else "delete"
+        ack, snooze = "ack" in data, "snooze" in data
+        if ack or snooze or "delete" in data:
+            field = "ack" if ack else "snooze" if snooze else "delete"
             ident = data[field]
             if set(data) != {field} or not isinstance(ident, str) or not ident:
                 return fail(422, "Notizaktion prüfen.")
@@ -1137,16 +1137,20 @@ class Front:
             if not row:
                 return fail(404, "Eintrag fehlt.")
             body, due = row
-            if ack and not 0 < due <= int(time.time()*1000):
+            if (ack or snooze) and not 0 < due <= int(time.time()*1000):
                 return fail(409, "Erinnerung ist nicht fällig.")
         else:
             ident, body, due = None, str(data.get("body", "")).strip(), int(data.get("due", 0))
         if not body or len(body) > 1000 or not 0 <= due <= 4102444800000:
             return fail(422, "Text oder Zeitpunkt ungültig.")
         token = secrets.token_hex(16)
+        target = int(time.time()*1000)+15*60000 if snooze else 0
+        if target > 4102444800000:
+            return fail(422, "Zeitpunkt ungültig.")
         obj["pending"] = dict(token=token, until=time.monotonic()+60, scope=scope,
-                              id=ident, body=body, due=due, ack=ack)
-        return web.json_response({"token": token, "body": body, "due": due, "remove": "delete" in data, "ack": ack})
+                              id=ident, body=body, due=due, ack=ack, snooze=snooze, next=target)
+        return web.json_response({"token": token, "body": body, "due": due, "remove": "delete" in data,
+                                  "ack": ack, "snooze": snooze, "next": target})
 
     async def audio(self, req):
         path = req.match_info["op"]

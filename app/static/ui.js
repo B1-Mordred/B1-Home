@@ -477,10 +477,11 @@ $("question").oninput=()=>{if(!$("question").value)pasted=false;};
 $("question").onkeydown=e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing){e.preventDefault();$("composer").requestSubmit();}};
 document.querySelectorAll("[data-text]").forEach(b=>b.onclick=()=>submit(b.dataset.text));
 
+let noteRequest=0;
 async function notes(){
-  const session=noteSession;
+  const session=noteSession,request=++noteRequest;
   try{
-    const list=await (await api("notes")).json();if(!active||session!==noteSession)return;entries=list;
+    const list=await (await api("notes")).json();if(!active||session!==noteSession||request!==noteRequest)return;entries=list;
     $("entries").replaceChildren();
     for(const n of entries){
       const p=document.createElement("p"),del=document.createElement("button");
@@ -494,13 +495,18 @@ async function notes(){
     tick();
   }catch(e){if(session===noteSession)error(e);}
 }
+// Refresh stale reminders after returning from another tab. Never share note contents.
+document.addEventListener("visibilitychange",()=>{
+  if(active&&!document.hidden&&entries.some(n=>n.due))notes();
+});
 async function preview(data){
   const session=noteSession,valid=()=>active&&session===noteSession;
   try{
     const action=await (await api("notes",data)).json();
     if(!valid())return;
     $("preview").textContent=action.body+(action.due?"\n"+new Date(action.due).toLocaleString("de-DE"):"");
-    $("confirmTitle").textContent=action.ack?"Erinnerung quittieren und Notiz behalten?":
+    if(action.snooze)$("preview").textContent+="\nNeuer Termin · "+new Date(action.next).toLocaleString("de-DE");
+    $("confirmTitle").textContent=action.snooze?"Erinnerung verschieben und Notiz behalten?":action.ack?"Erinnerung quittieren und Notiz behalten?":
       action.remove?"Eintrag löschen?":"Eintrag lokal speichern?";
     const dialog=$("confirm");dialog.returnValue="no";dialog.showModal();
     dialog.onclose=async()=>{
@@ -508,7 +514,7 @@ async function preview(data){
       try{
         await api("notes",{confirm:action.token});
         if(!valid())return;
-        if(!action.ack&&!action.remove&&data.body===$("body").value&&data.due===noteDue())$("notes").reset();
+        if(!action.ack&&!action.snooze&&!action.remove&&data.body===$("body").value&&data.due===noteDue())$("notes").reset();
         await notes();
       }catch(e){if(valid())error(e);}
     };
@@ -537,11 +543,13 @@ function tick(){
   $("clock").textContent=new Date().toLocaleTimeString("de-DE",{hour:"2-digit",minute:"2-digit"});
   for(const n of entries) if(active && n.due && n.due<=Date.now()){
     if(n.reminderRow){
-      n.reminderRow.append(actionButton("Quittieren",()=>preview({ack:n.id})));
+      n.reminderRow.append(actionButton("Quittieren",()=>preview({ack:n.id})),
+        actionButton("In 15 Minuten",()=>preview({snooze:n.id})));
       delete n.reminderRow;
     }
-    if(announced.has(n.id))continue;
-    announced.add(n.id);bubble(false,"Erinnerung",n.body);
+    const occurrence=n.id+":"+n.due;
+    if(announced.has(occurrence))continue;
+    announced.add(occurrence);bubble(false,"Erinnerung",n.body);
   }
 }
 tick();
