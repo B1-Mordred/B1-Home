@@ -74,6 +74,11 @@ class Isolation(unittest.TestCase):
                 self.assertNotIn(forbidden, dockerfile)
             self.assertIn(b"USER ", dockerfile)
             self.assertEqual(bool(cmd), suite == "browser")
+            self.assertEqual(b"--no-install-recommends ffmpeg " in dockerfile, suite == "web")
+            if suite == "web":
+                for binary in (b"ffmpeg", b"ffprobe"):
+                    self.assertLess(dockerfile.index(binary + b" -version"), dockerfile.index(b"USER "))
+                self.assertTrue(dockerfile.endswith(b"USER 65532:65532\n"))
             with self.assertRaises(ValueError):
                 verify.recipe(suite, raw + b"# unreviewed\n")
 

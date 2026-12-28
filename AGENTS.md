@@ -172,6 +172,12 @@ python3 -B -m devteam prepare team web browser --build
 python3 -B -m devteam test team web browser --worktree
 ```
 
+Das Web-Testimage installiert das Debian-Paket `ffmpeg` und prüft beim
+Bau, ob `ffmpeg` und `ffprobe` starten. Bei älteren Testimages einmal
+`python3 -B -m devteam prepare web --build` ausführen. Die Medienprüfung
+konvertiert synthetische Daten offline. Ausgelassene Tests verhindern
+weiterhin die Abnahme. Die produktiven Images bleiben unverändert.
+
 `test` prüft den gesichteten Arbeitsbaum unabhängig von einem Auftrag.
 `check ID` wählt die Prüfungen für den Auftrag und speichert den Nachweis.
 `team` prüft die CLI mit simulierten Diensten. `web` umfasst die

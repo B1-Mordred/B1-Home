@@ -56,6 +56,11 @@ def recipe(suite, raw):
         return raw, []
     # Only the reviewed package layer. No COPY, application data or further stages.
     prefix = raw.split(b"COPY app ", 1)[0]
+    if suite == "web":
+        # test_cinema exercises a real conversion, including metadata verification.
+        prefix += (b"RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg "
+                   b"&& rm -rf /var/lib/apt/lists/* && ffmpeg -version >/dev/null "
+                   b"&& ffprobe -version >/dev/null\n")
     user = b"USER pwuser\n" if suite == "browser" else b"USER 65532:65532\n"
     cmd = json.loads(raw.rsplit(b"\nCMD ", 1)[1]) if suite == "browser" else []
     return prefix + user, cmd
