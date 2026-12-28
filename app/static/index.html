@@ -1689,7 +1689,8 @@
     <small id="sourceImportHint">Der Import erlaubt PDF, DOCX, XLSX, PPTX, TXT, MD, CSV, RST und JSON bis 8 MiB je Datei. PPTX bleibt außerhalb des Suchindex. HTML (.html, .htm) direkt im Projektordner ablegen und nach der Freigabe einlesen.</small>
     <div class="row"><input type="file" id="sourceFile" accept=".pdf,.docx,.xlsx,.pptx,.txt,.md,.csv,.rst,.json" aria-label="Dokument wählen" aria-describedby="sourceImportHint"><button id="importSource">Datei hinzufügen</button></div>
     <details><summary id="docCount">Quellen</summary><div id="docList"></div><small class="emptyHint" role="status">Noch keine Wissensquellen im Projekt.</small>
-      <div class="row"><select id="sharedNote" aria-label="Notiz auswählen"></select><button id="includeNote">Notiz einbeziehen</button></div>
+      <div class="row"><select id="sharedNote" aria-label="Notiz auswählen" aria-describedby="noteChoice"></select><button id="includeNote">Notiz einbeziehen</button></div>
+      <p id="noteChoice" role="status"></p>
     </details>
     <label class="toggle"><input id="autoDocs" type="checkbox" aria-describedby="autoDocsStatus" disabled>Im Automatik-Kurzchat bei passenden Begriffen Projektquellen nutzen</label>
     <small id="autoDocsStatus" role="status" aria-live="polite"></small>

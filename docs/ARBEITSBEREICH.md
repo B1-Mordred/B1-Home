@@ -135,3 +135,5 @@ Beim Löschen nennt die Vorschau den Bestand und die Zahl ungelesener Hinweise i
 **Angezeigte als gelesen markieren** gilt nur für die in der Ansicht geladenen Hinweise. Sind diese inzwischen aus der Aufbewahrung gefallen, zuerst die Projektansicht aktualisieren.
 
 Unter **Aufträge** zeigt die Übersicht die Gesamtzahl im Projekt. **Ältere Aufträge** lädt jeweils bis zu 50 weitere Ergebnisse. In **Automatik** zeigen **Ältere Hinweise** und **Ältere Aktionen** jeweils bis zu 30 weitere Einträge. Die Grenzen bleiben bei 100 Hinweisen und 300 Aktionen. Die Zahl ungelesener Hinweise umfasst das ganze Projekt. **Aktualisieren** beginnt wieder bei den neuesten Einträgen. Das separate Protokoll dient der Rücknahme.
+
+Unter **Wissen** liest JARVIS beim Öffnen, über **Aktualisieren** und vor **Notiz einbeziehen** die Notizen neu ein. Ist die Auswahl inzwischen entfallen, wähle eine andere Notiz. Bei Verbindungsfehlern bleibt die Freigabe gesperrt.

@@ -536,7 +536,7 @@ async function notes(background=false){
       }
     }
     noteCheckAt=Date.now()+6000;
-    window.projectNotes?.(true);
+    if(changed||!background||$("includeNote").disabled&&entries.length)window.projectNotes?.(true);
     if(!document.hidden)showDueNotes();
     if(noteRecovery){
       noteRecovery.saved=list.some(row=>row.id===noteRecovery.id);

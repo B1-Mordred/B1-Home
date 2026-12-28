@@ -67,6 +67,10 @@
     if(panel.dataset.section==="world"&&id!=="world")world.leave();
     if(panel.dataset.section==="nodes"&&id!=="nodes")vacuum.leave();
     panel.dataset.section=id;
+    if(id==="sources"&&state){
+      $("includeNote").disabled=true;
+      notes();
+    }
     if(id==="nodes"&&state)vacuum.enter();
     if(id==="assistance"&&state)assistant.enter();
     if(id==="locations"&&state)locations.enter();
@@ -125,6 +129,7 @@
     for(const i of panel.querySelectorAll("details"))i.open=false;
     for(const i of panel.querySelectorAll("select"))i.selectedIndex=0;
     $("startAt").disabled=$("period").disabled=false;
+    $("noteChoice").textContent="";
     empty("deskProject","folder","docList","evidence","planList","planDetail","tips","inbox","catalog",
           "timerList","audit","programResult","toolPath","sharedNote","taskPath","timerVersion","taskProgram",
           "localLinks","advice","githubStatus","deskMessage","briefing","past","sharedFacts","watchList","publicReport",
@@ -261,6 +266,7 @@
     state=s;
     render(s,revisions);
     if(panel.dataset.section==="dimensions")measures.enter(s);
+    if(panel.dataset.section==="sources")await notes();
     await partner.refreshNotes();
     return s.warning||(!s.studio?"Anwendungsdienst wird vorbereitet.":"");
   }
@@ -642,8 +648,7 @@
       const el=block($("docList"),d.name,d.state+" · "+d.chunks+" Abschnitte · "+d.indexed+" mit Vektor");
       if(d.name.startsWith("Notiz/"))el.append(action("Verknüpfung lösen",()=>change("unlink",{id:d.id})));
     }
-    options("sharedNote",entries.map(n=>[n.id,n.body.slice(0,60)]));
-    $("includeNote").disabled=!entries.length;
+    $("includeNote").disabled=true;
     appendRows("plans",s.plans);
     const files=s.files.map(n=>[n,n]);
     options("toolPath",files);options("taskPath",[["","Keine Datei"],...files]);
@@ -819,7 +824,33 @@
   bind("indexToggle",()=>change(state.watch?"disable":"enable"));
   bind("scan",async()=>{await sendAction("scan");return reload();});
   bind("rescan",()=>change("rescan"));
-  bind("includeNote",()=>change("note",{id:val("sharedNote")}));
+  function noteSelection(){
+    const selected=entries.find(n=>n.id===val("sharedNote"));
+    $("includeNote").disabled=!selected;
+    $("noteChoice").textContent=selected?selected.body:"Keine Notiz ausgewählt.";
+  }
+  $("sharedNote").onchange=noteSelection;
+  window.projectNotes=ok=>{
+    if(!panel.open||!state||panel.dataset.section!=="sources")return;
+    if(!ok){
+      empty("sharedNote");
+      $("includeNote").disabled=true;
+      $("noteChoice").textContent="Notizen nicht abrufbar. Projekt erneut aktualisieren.";
+      return;
+    }
+    const selected=val("sharedNote");
+    options("sharedNote",entries.map(n=>[n.id,n.body.slice(0,60)]));
+    if(selected&&!entries.some(n=>n.id===selected)){
+      $("sharedNote").selectedIndex=-1;
+      $("includeNote").disabled=true;
+      $("noteChoice").textContent="Notiz nicht mehr vorhanden. Bitte erneut auswählen.";
+    }else noteSelection();
+  };
+  bind("includeNote",async()=>{
+    const chosen=val("sharedNote");
+    if(!await notes()||!chosen||chosen!==val("sharedNote"))return;
+    return change("note",{id:chosen});
+  });
   async function find(ask){
     const out=await sendAction(ask?"ask":"find",{term:val("localTerm")});
     const box=$("evidence");box.replaceChildren();
