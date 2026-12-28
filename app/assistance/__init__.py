@@ -21,6 +21,10 @@ TITLES={"notify":"Raumhinweis senden","projection":"3D-Modell freigeben","shared
         "watch":"Dokumentstand beobachten"}
 
 
+class Problem(ValueError):
+    """A fixed explanation for an expected desk conflict."""
+
+
 def label(v,n=72):
     v=clean(v,n)
     if dialog.safe(v,n)!=v or not profiles.normal(v):
@@ -208,8 +212,9 @@ class Assistance:
                 result!=self.check_rule(p,phrase,target)):
             raise ValueError()
         now=time.monotonic()
-        s["readTrial"]=(p,epoch,now+90,phrase,target,result["total"])
-        return dict(forms=result["spec"]["forms"],target=rules.READS[target],passed=result["passed"])
+        ref=secrets.token_hex(20)
+        s["readTrial"]=(p,epoch,now+90,phrase,target,result["total"],ref)
+        return dict(forms=result["spec"]["forms"],target=rules.READS[target],passed=result["passed"],trial=ref)
 
     def get(self,p,ident):
         ident=integer(ident,1)
@@ -258,10 +263,13 @@ class Assistance:
             r=self.source(p,integer(a["document"],1))
             return r,r["name"]+" · 30 Tage oder bis zum nächsten Neustart · lokal",30
         if op=="skill":
-            fields(a,())
-            scope,epoch,until,phrase,target,n=s["readTrial"]
+            fields(a,("trial",))
+            trial=s.get("readTrial")
+            if not trial or a.get("trial")!=trial[-1]:
+                raise Problem("Diese Prüfung wurde ersetzt oder beendet. Leseregel erneut isoliert testen.")
+            scope,epoch,until,phrase,target,n,_=trial
             if scope!=p or epoch!=self.epoch(p) or until<=time.monotonic():
-                raise ValueError()
+                raise Problem("Prüfung abgelaufen. Leseregel erneut isoliert testen.")
             self.check_rule(p,phrase,target)
             return dict(phrase=phrase,target=target,tests=n),(
                 f"„{phrase}“ → {rules.READS[target]} · {n} Tests bestanden. Ersetzt eine frühere Version im Projekt."),90

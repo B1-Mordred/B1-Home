@@ -1289,6 +1289,7 @@ class Desk:
         pending=s.get("deskPending") if data.get("action")=="confirm" else None
         kind=(pending[4].get("kind") if pending and pending[3]=="operate"
               else data.get("kind") if data.get("action")=="operate" else None)
+        from .assistance import Problem as AssistanceProblem
         s["busy"]=True
         if data.get("action") == "find":
             s["finding"] = True
@@ -1310,6 +1311,8 @@ class Desk:
             return fail(429,str(error),reason="adapterWait")
         except CadProblem as error:
             return fail(422,str(error))
+        except AssistanceProblem as error:
+            return fail(422,str(error),reason="assistanceConflict")
         except LessonEnded as error:
             return fail(422,str(error),reason="lessonEnded")
         except (agenda.RuleBlocked, LocationProblem, StandingProblem, SurveyError, SuggestionError, inventory.Problem, ActionBlocked, ComparisonFailed) as error:

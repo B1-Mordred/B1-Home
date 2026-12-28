@@ -414,11 +414,18 @@ window.assistanceUI=({panel,sendAction,confirmAction,action,block})=>{
       }
       for(const r of data.watches)remove(block(review,r.name,r.status+(r.monitoring?" · aktiv":" · beendet")),r,sources);
       const rules=group(lab,opened),test=element("div");
+      let trialVersion=0;
+      const discardTest=()=>{trialVersion++;test.replaceChildren();};
+      rules.addEventListener("input",discardTest);
       async function trial(args){
-        test.replaceChildren();
-        const r=await call("trial",args);if(!alive(mark))return;
+        discardTest();
+        const version=trialVersion;
+        const r=await call("trial",args);if(!alive(mark)||version!==trialVersion)return;
         block(test,r.target+" · "+r.passed+" Tests bestanden",r.forms.join(" · "));
-        test.append(action("Geprüfte Regel aktivieren",()=>save("skill",{},lab)));
+        test.append(action("Geprüfte Regel aktivieren",async()=>{
+          try{return await save("skill",{trial:r.trial},lab);}
+          catch(error){if(error.reason==="assistanceConflict")discardTest();throw error;}
+        }));
       }
       if(data.learning){
         const phrase=field(rules,"Eigene Formulierung"),target=field(rules,"Leseziel",Object.entries(data.targets));

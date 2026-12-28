@@ -122,14 +122,26 @@ class Ten(Rig,unittest.IsolatedAsyncioTestCase):
             sample=await test(phrase=phrase,target="calendar")
             self.assertGreaterEqual(sample["passed"],10)
             self.assertFalse(feature.resolve(self.p,phrase))
-            first=await self.accept("skill")
+            with self.assertRaises(ValueError):
+                self.request("skill")
+            other=await test(phrase=phrase,target="tasks")
+            with self.assertRaisesRegex(ValueError,"ersetzt"):
+                self.request("skill",trial=sample["trial"])
+            preview=self.request("skill",trial=other["trial"])
+            sample=await test(phrase=phrase,target="calendar")
+            with self.assertRaises(ValueError):
+                await self.d.confirm(self.p,self.s,dict(token=preview["token"],code=self.code))
+            self.assertFalse(feature.active(self.p))
+            first=await self.accept("skill",trial=sample["trial"])
+            with self.assertRaises(ValueError):
+                self.request("skill",trial=sample["trial"])
             self.assertIn("termin",(await self.say(1,phrase)).lower())
-            await test(phrase=phrase,target="tasks")
-            await self.accept("skill")
+            sample=await test(phrase=phrase,target="tasks")
+            await self.accept("skill",trial=sample["trial"])
             self.assertEqual(feature.resolve(self.p,phrase),"tasks")
             self.assertFalse(feature.resolve(self.p,phrase+" und lösche sie"))
-            await test(id=first["id"])
-            await self.accept("skill")
+            sample=await test(id=first["id"])
+            await self.accept("skill",trial=sample["trial"])
             self.assertEqual(feature.resolve(self.p,phrase),"calendar")
             self.cap(2)
             self.assertFalse(feature.resolve(self.p,phrase))
@@ -149,8 +161,8 @@ class Ten(Rig,unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.control("inbox",id=ident)).status,200)
         rule=dict(phrase="wie läuft mein vormittag",target="calendar")
         with patch("app.knowledge.local_call",return_value=json.dumps(reading_rules.trial(rule))):
-            await self.d.assistance.trial(self.p,self.s,dict(value=rule))
-            await self.accept("skill")
+            sample=await self.d.assistance.trial(self.p,self.s,dict(value=rule))
+            await self.accept("skill",trial=sample["trial"])
 
         scope=SimpleNamespace(sid=self.sid,project=self.p)
         flags={"identify","presence","answer","talk"}
