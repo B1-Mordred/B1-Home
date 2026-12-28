@@ -122,7 +122,8 @@
   <small>Auszüge sind ungeprüft. Sie bleiben außerhalb des KI-Verlaufs. Links öffnen externe Seiten in deinem Browser.</small></details>
   <details id="audioPrefs" open><summary>Audio</summary>
   <label>Eingabe<select id="input"><option value="">Standardmikrofon</option></select></label>
-  <details id="moreInputs" hidden><summary>Weitere Mikrofone</summary><small>Bis zu drei zusätzliche Eingänge für das Aktivierungswort. Bei unterstützten Browsern kannst du jedem Eingang einen Lautsprecher zuordnen. Zusätzliche Mikrofone starten erst, wenn du das Aktivierungswort selbst einschaltest.</small><div id="additionalMics"></div></details>
+  <details id="moreInputs" hidden><summary>Weitere Mikrofone</summary><small>Bis zu drei zusätzliche Eingänge für das Aktivierungswort. Bei unterstützten Browsern kannst du jedem Eingang einen Lautsprecher zuordnen. Zusätzliche Mikrofone starten erst, wenn du das Aktivierungswort selbst einschaltest.</small>
+    <p id="micLimit" role="status"></p><div id="additionalMics"></div></details>
   <label>Ausgabe<select id="output"><option value="">Standardlautsprecher</option></select></label>
   <label class="toggle"><input type="checkbox" id="wake"><span id="wakeLabel">„Hey Jarvis“ aktivieren</span></label>
   <label class="toggle"><input type="checkbox" id="speak">Antworten vorlesen</label>

@@ -240,6 +240,64 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
             finally:
                 await browser.close()
 
+    async def test_audio_extra_limit_preserves_routes_and_excludes_primary(self):
+        self.front.cache=(float("inf"),dict(voice=True,fast=True,quality=False,hermes=False))
+        self.register()
+        await self.arm("browser")
+        async with async_playwright() as pw:
+            browser=await pw.chromium.launch(headless=True,executable_path=os.getenv("CHROMIUM"),
+                args=["--disable-dev-shm-usage","--disable-gpu","--mute-audio"])
+            try:
+                page=await browser.new_page()
+                page.set_default_timeout(8000)
+                site=str(self.site.make_url("/"))
+                await page.context.add_cookies([{"name":"b1home","value":self.sid,"url":site}])
+                await page.add_init_script("""
+                    localStorage.setItem("b1.voice.wake","off");
+                    HTMLMediaElement.prototype.setSinkId=async()=>{};
+                    navigator.mediaDevices.enumerateDevices=async()=>[
+                        ...Array.from({length:5},(_,i)=>({kind:"audioinput",deviceId:"m"+i})),
+                        ...(sessionStorage.noOutput?[]:[{kind:"audiooutput",deviceId:"room"}])];
+                    navigator.mediaDevices.getUserMedia=async()=>{
+                        sessionStorage.called="yes";throw new Error("Blockiert");
+                    };
+                """)
+                async def show():
+                    await page.wait_for_function('()=>active && voiceUI.mode()==="verified" && $("input").options.length===6')
+                    await page.click("#prefs")
+                    await page.click("#moreInputs summary")
+                selected="""()=>Array.from($("additionalMics").querySelectorAll('input:checked'),i=>
+                    [i.value,i.closest("div").querySelector("select").value])"""
+                await page.goto(site)
+                await show()
+                await page.select_option("#input","m0")
+                self.assertTrue(await page.is_disabled('#additionalMics input[value="m0"]'))
+                for i in (1,2,3):
+                    await page.check(f'#additionalMics input[value="m{i}"]')
+                await page.select_option('#additionalMics select[data-mic="m1"]',"room")
+                await page.click('#additionalMics input[value="m4"]')
+                self.assertIn("drei",await page.inner_text("#micLimit"))
+                self.assertTrue(await page.is_hidden('#additionalMics select[data-mic="m4"]'))
+                await page.select_option('#additionalMics select[data-mic="m2"]',"room")
+                saved=[["m1","room"],["m2","room"],["m3",""]]
+                self.assertEqual(await page.evaluate(selected),saved)
+                await page.evaluate("()=>{sessionStorage.noOutput='yes';}")
+                await page.reload()
+                await show()
+                self.assertEqual(await page.evaluate(selected),saved)
+                self.assertTrue(await page.is_visible('#additionalMics select[data-mic="m2"]'))
+                await page.select_option("#input","m1")
+                self.assertEqual(await page.evaluate(selected),saved[1:])
+                self.assertTrue(await page.is_disabled('#additionalMics input[value="m1"]'))
+                await page.check('#additionalMics input[value="m4"]')
+                await page.evaluate("()=>{delete sessionStorage.noOutput;}")
+                await page.reload()
+                await show()
+                self.assertEqual(await page.evaluate(selected),saved[1:]+[["m4",""]])
+                self.assertIsNone(await page.evaluate("sessionStorage.getItem('called')"))
+            finally:
+                await browser.close()
+
     async def test_audio_choices_survive_reload_without_starting_extra_microphones(self):
         self.front.cache = (float("inf"), dict(voice=True, fast=True, quality=False, hermes=False))
         async with async_playwright() as pw:

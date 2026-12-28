@@ -43,6 +43,8 @@ Bei einem neuen Profil, einer Änderung der Rechte, Abmeldung, einem Projektwech
 
 ## Mikrofone und Räume
 
+Der Haupteingang ist unter **Weitere Mikrofone** gekennzeichnet und zählt separat. Wählst du ein bisheriges Zusatzgerät als Haupteingang, entfällt seine Zusatzrolle. Bei drei Zusatzeingängen bleibt ein vierter ausgeschaltet. Wähle zum Tauschen zuerst ein Gerät ab. Du kannst weiterhin die Ausgänge der gewählten Mikrofone ändern. Ein Häkchen allein startet keine Aufnahme.
+
 Über die Sprungleiste in **Stimmen auf B1** erreichst du unter anderem **Einrichten**, **Stationen** und **Diagnose**. Bei wenig Höhe scrollt die Kopfzeile mit. Für **Sofort sperren** oder **Schließen** dann an den Anfang des Dialogs scrollen.
 
 Mit **Tab** und **Umschalt+Tab** bewegst du dich auch bei schmaler Anzeige durch die Sprungleiste. Die fokussierte Taste wird sichtbar. **Eingabe** öffnet den gewählten Bereich.

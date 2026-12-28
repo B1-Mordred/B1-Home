@@ -717,6 +717,26 @@ window.voiceUI=(()=>{
       refresh();
     }else if(!pending.size&&!outputId)$("alerts").textContent="Keine bestätigte Sprachanfrage. Bitte erneut fragen.";
   }
+  function saveExtras(){
+    const selected=[...$("additionalMics").querySelectorAll("input:checked:not(:disabled)")];
+    saveAudioDevice("additional",JSON.stringify(selected.map(input=>[
+      input.value,input.closest("div").querySelector("select")?.value||""
+    ])));
+  }
+  function markPrimary(){
+    const primary=$("input").value||stream?.getAudioTracks()[0]?.getSettings?.().deviceId;
+    let changed=false;
+    for(const input of $("additionalMics").querySelectorAll("input")){
+      const row=input.closest("div"),select=row.querySelector("select");
+      input.disabled=input.value===primary;
+      row.querySelector("small").textContent=input.disabled?" · Haupteingang":"";
+      if(input.disabled&&input.checked){input.checked=false;changed=true;}
+      if(select)select.hidden=!input.checked;
+    }
+    if(changed)saveExtras();
+    $("micLimit").textContent=changed?"Der Haupteingang wurde aus der Zusatzauswahl entfernt.":"";
+  }
+  $("input").addEventListener("change",markPrimary);
   function inputs(list){
     const box=$("additionalMics");
     const enabled=new Set([...box.querySelectorAll("input:checked")].map(x=>x.value));
@@ -732,12 +752,16 @@ window.voiceUI=(()=>{
         }
       }catch{}
     }
-    box.onchange=()=>{
-      const selected=[...box.querySelectorAll("input:checked")];
-      if(selected.length>3)return;
-      saveAudioDevice("additional",JSON.stringify(selected.map(input=>[
-        input.value,input.closest("div").querySelector("select")?.value||""
-      ])));
+    box.onchange=({target})=>{
+      if(target.matches("input:checked")&&box.querySelectorAll("input:checked").length>3){
+        target.checked=false;
+        const select=target.closest("div").querySelector("select");
+        if(select)select.hidden=true;
+        $("micLimit").textContent="Bis zu drei zusätzliche Mikrofone. Bitte zuerst einen Eingang abwählen.";
+        return;
+      }
+      $("micLimit").textContent="";
+      saveExtras();
     };
     const outputs=list.filter(d=>d.kind==="audiooutput"&&d.deviceId&&d.deviceId!=="default");
     const sources=list.filter(d=>d.kind==="audioinput"&&d.deviceId&&d.deviceId!=="default");
@@ -750,7 +774,7 @@ window.voiceUI=(()=>{
       input.type="checkbox";input.value=d.deviceId;input.checked=enabled.has(d.deviceId);
       if(d.missing)input.dataset.missing="yes";
       const row=element("div"),name=d.label||"Eingang "+(box.children.length+1);
-      label.append(input,document.createTextNode(name));row.append(label);
+      label.append(input,document.createTextNode(name),element("small"));row.append(label);
       const old=sinks.get(d.deviceId);
       if(output.setSinkId||old){
         const select=element("select");
@@ -763,6 +787,7 @@ window.voiceUI=(()=>{
       }
       box.append(row);
     }
+    markPrimary();
   }
   function closeInputs(){
     listeningSlot="";
