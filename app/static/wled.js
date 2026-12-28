@@ -12,6 +12,7 @@ window.wledUI=({panel,sendAction,confirmAction,bind,options,reload,val,empty})=>
     empty("wledDevice","wledScene","wledFeedback","wledTitle","wledWhen");
     for(const id of ["wledKey","wledName","wledRoom","wledSceneName"])$(id).value="";
     $("wledCap").value="2";$("wledMax").value=60;
+    $("wledMinutes").value=$("wledMinutes").defaultValue;
   }
   function palette(r){
     return [...(r.white?["warmweiß"]:[]),...(r.rgb?rgb:[]),"aus"];
@@ -192,8 +193,14 @@ window.wledUI=({panel,sendAction,confirmAction,bind,options,reload,val,empty})=>
   bind("wledCapture",()=>send("capture",{name:label("wledSceneName")}));
   bind("wledPlay",()=>send("command",{command:{op:"scene",name:val("wledScene")}}));
   bind("wledDelete",()=>send("delete",{name:val("wledScene")}));
-  bind("wledTimer",()=>send("timer",{minutes:num("wledMinutes")}));
-  bind("wledSchedule",()=>send("schedule",{minutes:num("wledMinutes"),name:val("wledScene")}));
+  function minutes(){
+    const input=$("wledMinutes");
+    if(!input.value||!input.validity.valid)
+      throw Object.assign(new Error("Bitte 1 bis 180 ganze Minuten eingeben."),{field:input});
+    return input.valueAsNumber;
+  }
+  bind("wledTimer",()=>send("timer",{minutes:minutes()}));
+  bind("wledSchedule",()=>send("schedule",{minutes:minutes(),name:val("wledScene")}));
   bind("wledCancel",()=>send("cancel"));
   // Off must still work while the main desk holds a session lock.
   $("wledOff").onclick=async()=>{
