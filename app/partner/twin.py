@@ -3,6 +3,7 @@
 import asyncio
 from decimal import Decimal
 import json
+import os
 import re
 from .. import assembly, workspace, personal as pe
 from ..delegation import evidence as ev
@@ -261,12 +262,61 @@ def check_axes(d, p, rev, rows, proposal):
         linked_model(d, p, dict(rev=rev, path=source))
 
 
+def cad_input(name):
+    if isinstance(name, str) and name.casefold().startswith("ergebnisse/"):
+        raise CadProblem("Ergebnisse sind keine Eingaben. Zuerst eine Projektkopie anlegen und deren Maße einlesen.")
+    if workspace.check(name) not in (".json", ".fcstd", ".scad"):
+        raise CadProblem("B1-Baugruppe als JSON, SCAD oder FCStd auswählen.")
+    return path(name)
+
+
+def assembly_data(d, p, name):
+    try:
+        raw = d.files.read(p, name)
+        return raw, assembly.load(raw, workspace.check(name))
+    except (ValueError, TypeError, KeyError, OSError, IndexError, OverflowError, RecursionError) as error:
+        raise CadProblem("Keine lesbare B1-Baugruppe. Projektdatei und Format prüfen.") from error
+
+
+def cad_copy(d, p, a):
+    """Derive a fresh project input from inert geometry only. No macros or source overwrite."""
+    fields(a, ("path",))
+    name = a["path"]
+    d.policy.require(p, "cad", 2)
+    d.policy.check(p, "import")
+    if not d.writes:
+        raise CadProblem("Dateiablage ist gesperrt.")
+    if workspace.check(name) not in (".json", ".fcstd", ".scad") or not name.startswith("Ergebnisse/"):
+        raise CadProblem("Nur eine B1-Baugruppe aus Ergebnisse/ kann als Eingabe kopiert werden.")
+    raw, model = assembly_data(d, p, name)
+    safe_json(model)
+    for part in model["parts"]:
+        label(part["name"])
+    stem = name.rsplit("/", 1)[1].rsplit(".", 1)[0][:110].rstrip(". ")
+    with d.files.directory(p) as fd, os.scandir(fd) as entries:
+        taken = set()
+        for i, entry in enumerate(entries):
+            if i >= 25000:
+                raise ValueError()
+            taken.add(entry.name.casefold())
+    for i in range(1, 1001):
+        target = cad_input(stem + ("" if i == 1 else f"-{i}") + ".json")
+        if target.casefold() not in taken:
+            break
+    else:
+        raise CadProblem("Kein freier Eingabename. Projektordner prüfen.")
+    body = dump(model)
+    detail = (f"{name} → {target}\nNur B1-Geometrie als neue JSON-Datei. Original bleibt erhalten.\n"
+              f"Bauteile · {len(model['parts'])}\nQuelle SHA-256 · {workspace.digest(raw)}\n"
+              f"Kopie SHA-256 · {workspace.digest(body.encode())}")
+    return dict(path=target, body=body), detail
+
+
 def from_cad(d, p, a, rows):
-    name = path(a["path"])
     d.policy.require(p, "cad", 2)
     d.policy.require(p, "files", 2)
-    raw = d.files.read(p, name)
-    model = assembly.load(raw, workspace.check(name))
+    name = cad_input(a["path"])
+    raw, model = assembly_data(d, p, name)
     incoming = {}
     sha = workspace.digest(raw)
     for j, r in enumerate(model["parts"], 1):
@@ -436,17 +486,14 @@ async def preview_model(d, p, a, check, *, catalog=False):
 
 def linked_model(d, p, a):
     """Match the exact revision and every bound axis before exposing CAD geometry."""
-    rev, rows = read(d.db, p)
-    if rev != pe.integer(a["rev"], 1):
-        raise ValueError()
     for k in ("files", "cad"):
         d.policy.require(p, k, 2)
-    name = path(a["path"])
-    if not any(r["path"] == name for r in rows.values()):
-        raise ValueError()
-    raw = d.files.read(p, name)
+    name = cad_input(a["path"])
+    rev, rows = read(d.db, p)
+    if rev != pe.integer(a["rev"]) or not any(r["path"] == name for r in rows.values()):
+        raise CadProblem("Zuerst die Maße der aktuellen Baugruppe einlesen.")
+    raw, model = assembly_data(d, p, name)
     sha = workspace.digest(raw)
-    model = assembly.load(raw, workspace.check(name))
     expected = {label(f"{j} {r['name']} · {slot}") for j, r in enumerate(model["parts"], 1) for slot in "XYZ"}
     if expected != {k for k, r in rows.items() if r["path"] == name and axis(r)}:
         raise CadProblem("Maße passen nicht mehr zur Baugruppe. Bitte erneut einlesen.")

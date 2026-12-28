@@ -206,6 +206,76 @@ class Lab(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):
             await self.lab("build", rev=self.state()["rev"], path=name)
 
+    async def test_cad_output_copy_is_explicit_collision_safe_and_geometry_only(self):
+        source = "Ergebnisse/Muster.json"
+        parts = [dict(name="Lager", shape="box", size=[42, 16, 5]),
+                 dict(name="Deckel", shape="cylinder", diameter=12, height=2)]
+        raw = json.dumps(dict(parts=parts))
+        self.d.writes = True
+        self.document(source, raw)
+        self.document("MUSTER.json", "Vorhanden")
+        for verb in ("cad", "build"):
+            with self.assertRaisesRegex(twin.CadProblem, "Projektkopie"):
+                await self.lab(verb, rev=0, path=source)
+        preview = await self.lab("copyCad", path=source)
+        self.assertIn("Muster-2.json", preview["preview"])
+        self.assertIsNone(self.d.files.current(P, "Muster-2.json"))
+        with self.assertRaises(ValueError):
+            await self.confirm(preview, "wrong")
+        preview = await self.lab("copyCad", path=source)
+        self.document("Muster-2.json", "Konkurrenz")
+        with self.assertRaises(ValueError):
+            await self.confirm(preview)
+        self.assertEqual(self.d.files.read(P, "Muster-2.json"), b"Konkurrenz")
+        self.assertIsNone(self.d.files.current(P, "Muster-3.json"))
+        preview = await self.lab("copyCad", path=source)
+        self.document(source, raw + " ")
+        with self.assertRaises(ValueError):
+            await self.confirm(preview)
+        self.assertIsNone(self.d.files.current(P, "Muster-3.json"))
+        result = await self.approve("copyCad", path=source)
+        target = result["path"]
+        self.assertEqual(target, "Muster-3.json")
+        self.assertEqual(self.d.files.read(P, source), (raw + " ").encode())
+        self.assertEqual(self.d.files.read(P, "MUSTER.json"), b"Vorhanden")
+        self.assertEqual(assembly.load(self.d.files.read(P, target), ".json"), assembly.normalize(dict(parts=parts)))
+        self.assertFalse(self.state()["rows"])
+        await self.approve("cad", rev=0, path=target)
+        self.assertEqual(len(self.state()["rows"]), 6)
+        self.assertEqual(len((await self.lab("build", rev=self.state()["rev"], path=target))["steps"]), 2)
+
+    async def test_cad_output_copy_checks_project_rights_revocation_and_format(self):
+        source = "Ergebnisse/Test.json"
+        raw = json.dumps(dict(parts=[dict(shape="box", size=[42, 16, 5])]))
+        self.d.writes = True
+        self.d.files._commit("Nebenprojekt", source, raw.encode(), None)
+        with self.assertRaises(twin.CadProblem):
+            await self.lab("copyCad", path=source)
+        self.document(source, '{"parts": []}')
+        self.document("Ergebnisse/Test.scad", "// Makro")
+        for path in (source, "Ergebnisse/Test.scad", "Ergebnisse/../Test.json", "Notiz/Test.json",
+                     "Test.json", "Ergebnisse/Test.txt", "Ergebnisse/Test.step"):
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                await self.lab("copyCad", path=path)
+        self.document(source, raw)
+        for k in ("partner", "memory", "files", "cad"):
+            preview = await self.lab("copyCad", path=source)
+            self.grant(4, **{k: 1})
+            with self.subTest(tool=k), self.assertRaises(ValueError):
+                await self.confirm(preview)
+            with self.assertRaises(ValueError):
+                await self.lab("copyCad", path=source)
+            self.grant(4)
+        preview = await self.lab("copyCad", path=source)
+        self.d.writes = False
+        with self.assertRaises(ValueError):
+            await self.confirm(preview)
+        self.d.writes = True
+        self.s["private"] = True
+        with self.assertRaises(ValueError):
+            await self.lab("copyCad", path=source)
+        self.assertIsNone(self.d.files.current(P, "Test.json"))
+
     async def test_cad_reimport_replaces_only_its_axes_and_checks_dependencies(self):
         source, other = "Tragwerk.json", "Abschluss.json"
         def part(name, width):

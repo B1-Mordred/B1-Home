@@ -18,6 +18,7 @@ NAMES = {
     "apply": "Variante übernehmen",
     "restore": "Modellstand wiederherstellen",
     "cad": "Baugruppe einlesen",
+    "copyCad": "Baugruppe als Projekteingabe kopieren",
     "remember": "Erinnerung speichern",
     "forget": "Erinnerung löschen",
     "offer": "Änderungssignal anbieten",
@@ -256,6 +257,8 @@ class Lab:
         i = a.get("id")
         if op in MODELS:
             return self.model(p, op, a)
+        if op == "copyCad":
+            return twin.cad_copy(d, p, a)
         if op == "erase":
             return (
                 None,
@@ -480,6 +483,11 @@ class Lab:
         v, text = self.preview(p, s, op, a)
         if ev.fingerprint([v, text]) != payload["proof"]:
             raise ValueError()
+        if op == "copyCad":
+            check()
+            d.files.upload(p, v["path"], v["body"].encode())
+            d.revision[p] = d.revision.get(p, 0) + 1
+            return dict(text="Projektkopie angelegt. Jetzt die Maße einlesen · " + v["path"], path=v["path"])
         if op == "retest":
             return await self.tracked(p, "Regressionstest", self.regression(p, a["id"], check))
         if op == "activate":

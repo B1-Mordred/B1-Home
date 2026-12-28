@@ -81,6 +81,14 @@ Ziehe die Titelleiste oder wähle sie mit der Tabulatortaste. Die Pfeiltasten be
 | 17.9 · Projektbegleitung | Unter **Überblick** auf geänderte Dateien, Fehlmengen und fällige Angaben prüfen. Hinweise nur nach Freigabe und bei aktiver Eigeninitiative außerhalb des Simulationsmodus. Anwesenheit, Ruhezeiten, Last und vorhandene Grenzen gelten weiter. Maximal ein neuer Hinweis pro Stunde. „Ungenau“ pausiert aktive Werkstatthinweise für sieben Tage. |
 | 17.10 · Diagnose | Lokale Dienste, CPU, Speicher, GPU, Laufzeiten, Erfolgszahlen, Rückmeldungen und Modelltests einsehen. Die Laufzeitanzeige verwendet den Median der letzten 80 Messungen je Aufgabentyp seit dem Dienststart. Eine aktive Fähigkeit lässt sich erneut prüfen. Optional sind tägliche Tests im Leerlauf ab Stufe 4 möglich. |
 
+### Eine erzeugte Baugruppe als Eingabe verwenden
+
+1. In **Werkstatt → Projektzwilling → CAD übernehmen oder ein Projekt verknüpfen** auf **B1-Dateien im Projekt suchen** klicken. Die Liste zeigt mögliche Modelle des aktuellen Projekts. Das B1-Format wird bei der Übernahme geprüft. Alternativ den Projektpfad eingeben.
+2. Für eine Datei unter `Ergebnisse/` zuerst **Als JSON-Eingabe kopieren** wählen. Quelle, neuen Namen und Prüfsummen kontrollieren und mit dem lokalen Anmeldecode bestätigen. Die Kopie enthält ausschließlich die geprüfte B1-Geometrie aus JSON, SCAD oder FCStd. Das Original bleibt erhalten. Bei einem belegten Namen schlägt die Vorschau einen freien Namen vor. Ändert sich nach der Vorschau die Quelle oder ist der Name inzwischen vergeben, erneut prüfen.
+3. Die neue Projektdatei bleibt ausgewählt. **Maße einlesen** separat bestätigen und anschließend **CAD, Stückliste und Montagebericht vorbereiten** wählen. Den Entwurf in **Abläufe** prüfen.
+
+Voraussetzung sind Werkstatt, Gedächtnis, Dateien und CAD jeweils ab Stufe 2 sowie für die Kopie die freigegebene Dateiablage. Unter `Ergebnisse/` und `Notiz/` liegende Dateien bleiben als direkte Eingaben gesperrt.
+
 ### Kameras und Sprache
 
 - Autorisierte Browser-, Geräte- und Kameramikrofone benutzen dieselbe Stimmprüfung. Die Freigabe ist an Projekt, Profil und Rolle gebunden. Der Kurzkontext umfasst maximal drei Dialogpaare für drei Minuten. Kalender- und Dateiergebnisse werden nicht in den Modelldialog übernommen.

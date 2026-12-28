@@ -971,7 +971,11 @@
         <button id="labNode" class="primary">Eintrag prüfen</button> <button id="labNew">Leeren</button>
       </details>
       <details><summary>CAD übernehmen oder ein Projekt verknüpfen</summary>
-        <label>B1-Modell im Projekt<input id="labCadFile" placeholder="Halter.json"></label><button id="labCad">Maße einlesen</button> <button data-open="dimensions">Maßvergleich</button> <button id="labBuild">CAD, Stückliste und Montagebericht vorbereiten</button>
+        <button id="labCadBrowse">B1-Dateien im Projekt suchen</button>
+        <label id="labCadPicker" hidden>Projektdatei auswählen<select id="labCadOptions"></select></label>
+        <label>B1-Modell im Projekt<input id="labCadFile" aria-describedby="labCadHint" placeholder="Halter.json"></label>
+        <p id="labCadHint" role="status"></p><button id="labCadCopy" hidden>Als JSON-Eingabe kopieren</button>
+        <button id="labCad">Maße einlesen</button> <button data-open="dimensions">Maßvergleich</button> <button id="labBuild">CAD, Stückliste und Montagebericht vorbereiten</button>
         <div class="row"><label>Eintrag<select id="labShare"></select></label><label>Zielprojekt<input id="labOther"></label></div>
         <button id="labOffer">Änderungssignal anbieten</button><div id="labOffers"></div><small class="emptyHint" role="status">Keine Projektverknüpfungen.</small>
       </details>

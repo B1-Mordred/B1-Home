@@ -118,7 +118,7 @@ window.partnerUI=({panel,sendAction,confirmAction,action,bind,options,block,relo
   const get=id=>val("lab"+id).trim(),set=(id,v)=>{$("lab"+id).value=v;};
   const list=(id,labels)=>options("lab"+id,labels.map(x=>[x,x]));
   const stepCount=rows=>rows.length+(rows.length===1?" Schritt":" Schritte");
-  let lab,project,trial,steps,timer,recorded,tab,profile;
+  let lab,project,trial,steps,timer,recorded,tab,profile,cadEpoch,cadAllowed,canCopy;
   const guide=()=>window.workshopGuide(tab,lab,profile,steps,trial);
   $("labRoot").addEventListener("change",guide);
   const switchTab=(id,notify=true)=>{
@@ -160,6 +160,7 @@ window.partnerUI=({panel,sendAction,confirmAction,action,bind,options,block,relo
   function reset(){
     $("labStock").disabled=$("labName").disabled=false;
     clearNoteDraft();$("labRemember").disabled=true;
+    set("CadFile","");empty("labCadOptions","labCadHint");$("labCadPicker").hidden=true;
     stop();invalidate();lab=null;project=null;steps=null;profile=null;switchTab("labOverview",false);
     empty("labEvents","labNotes","labOffers","labVersions","labRows","labCount","labPerson","labShare","labRoot","labSkills",
       "labDriver","labStatus","labHealth","labVariable","labResult","labChoices","labDemonstration");
@@ -179,6 +180,7 @@ window.partnerUI=({panel,sendAction,confirmAction,action,bind,options,block,relo
       return "Verworfen.";
     }
     const result=await sendAction("confirm",{token:pre.token,code});
+    if(verb==="copyCad")set("CadFile",result.path);
     if(verb==="learn"||verb==="erase"){
       invalidate();steps=null;empty("labDemonstration","labVariable");
       for(const id of ["Example","Expected","Expected2","SkillName"])set(id,"");
@@ -204,6 +206,29 @@ window.partnerUI=({panel,sendAction,confirmAction,action,bind,options,block,relo
     output([r.text,...r.issues].join("\n\n"));
   });
   bind("labDocker",async()=>output((await read("diagnose")).text));
+  const cadHint=()=>{
+    const name=get("CadFile"),output=name.startsWith("Ergebnisse/");
+    const invalid=/^notiz\//i.test(name)||name.split("/").some(part=>!part||part==="."||part==="..")||
+      !/\.(json|scad|fcstd)$/i.test(name)||(!output&&/^ergebnisse\//i.test(name));
+    $("labCadHint").textContent=!cadAllowed?"Werkstatt, Gedächtnis, Dateien und CAD ab Stufe 2 freigeben.":
+      !name?"B1-Baugruppe auswählen oder ihren Projektpfad eingeben.":
+      invalid?"Nur B1-Baugruppen als JSON, SCAD oder FCStd im Projekt. Notiz/ ist gesperrt.":
+      output?"Ergebnisse/ ist keine Eingabe. "+(canCopy?"Zuerst eine neue JSON-Kopie der Geometrie bestätigen.":"Dateiablage ist gesperrt."):
+      "Maße einlesen und bestätigen, danach den Entwurf vorbereiten.";
+    $("labCadCopy").hidden=!(cadAllowed&&canCopy&&output&&!invalid);
+    $("labCad").disabled=$("labBuild").disabled=!cadAllowed||output||invalid;
+  };
+  $("labCadFile").oninput=()=>{set("CadOptions","");cadHint();};
+  $("labCadOptions").onchange=()=>{set("CadFile",get("CadOptions"));cadHint();};
+  bind("labCadBrowse",async()=>{
+    const result=await read("modelCatalog",{rev:lab.rev,epoch:cadEpoch});
+    const paths=result.paths.filter(f=>!/^(notiz\/)/i.test(f)&&/\.(json|scad|fcstd)$/i.test(f));
+    options("labCadOptions",[["","B1-Modell wählen"],...paths.map(f=>[f,f.startsWith("Ergebnisse/")?f+" · Kopie erforderlich":f])]);
+    $("labCadPicker").hidden=!paths.length;
+    if(paths.length)$("labCadOptions").focus();
+    return paths.length?"Projektdatei wählen. Beim Einlesen wird das B1-Format geprüft.":"Keine passende Projektdatei gefunden.";
+  });
+  bind("labCadCopy",()=>save("copyCad",{path:get("CadFile")}));
   bind("labBuild",async()=>{
     const r=await read("build",{path:get("CadFile"),rev:lab.rev});
     load(r.steps);show("flows");return "Entwurf aus dem Projektzwilling. Maße und Ausgabepfade vor der Ablage prüfen.";
@@ -389,6 +414,11 @@ window.partnerUI=({panel,sendAction,confirmAction,action,bind,options,block,relo
       options("labCap",levels.map((x,i)=>[i,x]).slice(2));$("labCap").onchange();$("labVariable").onchange();
     }
     lab=q;project=s.project;
+    cadEpoch=s.policy.epoch;canCopy=s.writes;
+    cadAllowed=Math.min(s.policy.level,...["partner","memory","files","cad"].map(k=>s.policy.tools[k]??0))>=2;
+    if(!cadAllowed)set("CadFile","");
+    $("labCadBrowse").disabled=!cadAllowed;
+    empty("labCadOptions");$("labCadPicker").hidden=true;cadHint();
     for(const b of $("partner").querySelectorAll("[data-open]"))b.hidden=!!document.querySelector('[data-panel="'+b.dataset.open+'"]')?.hidden;
     empty("labEvents","labOffers","labVersions","labRows","labCount","labSkills","labHealth");
     $("labStatus").textContent="Stand "+q.rev+" · Stufe "+Math.min(s.policy.level,s.policy.tools.partner??0);
