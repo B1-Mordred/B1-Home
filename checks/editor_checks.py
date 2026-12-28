@@ -36,6 +36,7 @@ async def check_editor(browser, url, key, front, folder):
             for width in (1366,390):
                 await page.set_viewport_size(dict(width=width,height=844))
                 await check_draft(page)
+            await check_desktop_source(page)
             await check_shared_draft(page, browser, url, key)
         finally:
             await page.close()
@@ -80,6 +81,57 @@ async def check_draft(page):
     await page.click("#clearEditor")
     await page.click('#consent button[value="yes"]')
     await page.wait_for_function('()=>!$("editor").value')
+
+
+async def check_desktop_source(page):
+    from app import visioncheck
+    ready, release = asyncio.Event(), asyncio.Event()
+    async def worker(job):
+        if job["editor"] == "Zweite Fassung" and not release.is_set():
+            ready.set()
+            await release.wait()
+        return dict(image=visioncheck.tile((10,20,30)),texts=dict(editor=job["editor"],notes="Notiz"))
+
+    await page.click('[data-panel="apps"]')
+    for selector in ("details:has(#officeBody)", "#desktopPanel"):
+        if not await page.locator(selector).evaluate("d=>d.open"):
+            await page.click(selector+" > summary")
+    await page.fill("#officeBody","Entwurf")
+    with patch("app.flows.worker",side_effect=worker):
+        await page.select_option("#appPath","Eins.txt")
+        await page.click("#startDesktop")
+        await page.wait_for_selector("#desktopImage:not([hidden])")
+        await page.select_option("#appPath","Zwei.txt")
+        assert await page.is_hidden("#desktopImage")
+        for button in ("#editorToDoc","#notesToDoc"):
+            await page.click(button)
+            assert await page.input_value("#officeBody") == "Entwurf"
+            assert not await page.is_visible("#consent")
+        await page.click("#startDesktop")
+        try:
+            await asyncio.wait_for(ready.wait(),5)
+            await page.select_option("#appPath","Eins.txt")
+            await page.select_option("#appPath","Zwei.txt")
+        finally:
+            release.set()
+        await page.wait_for_selector('#desk[aria-busy="false"]')
+        assert await page.is_hidden("#desktopImage")
+        await page.click("#startDesktop")
+        await page.wait_for_selector("#desktopImage:not([hidden])")
+        for invalid in ("[", '[{"op":"ungültig"}]'):
+            await page.fill("#desktopEvents",invalid)
+            await page.click("#startDesktop")
+            await page.wait_for_selector('#deskMessage[role="alert"]')
+            assert await page.is_hidden("#desktopImage")
+            await page.click("#editorToDoc")
+            assert await page.input_value("#officeBody") == "Entwurf"
+        await page.fill("#desktopEvents","[]")
+        await page.click("#startDesktop")
+        await page.wait_for_selector("#desktopImage:not([hidden])")
+        await page.click("#editorToDoc")
+        await page.click('#consent button[value="yes"]')
+        await page.wait_for_function('()=>$("officeBody").value==="Zweite Fassung"')
+    await page.fill("#officeBody","")
 
 
 async def check_shared_draft(page, browser, url, key):

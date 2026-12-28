@@ -22,6 +22,11 @@ async def check_desktop_transfer(page):
                 await page.fill("#officeBody", draft)
                 await page.click(button)
                 if value.strip() and len(value) <= 40000:
+                    await page.click('#consent button[value="no"]')
+                    assert await page.input_value("#officeBody") == draft
+                    await page.click(button)
+                    await page.click('#consent button[value="yes"]')
+                    await page.wait_for_function('value=>$("officeBody").value===value',arg=value)
                     assert await page.input_value("#officeBody") == value
                     assert await page.is_visible("#officeBody:focus")
                 else:

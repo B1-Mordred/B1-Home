@@ -256,41 +256,64 @@ window.flowUI=({ask,apply,bind,options,action,block,empty,val,show,run,reload})=
     $("dynamicText").textContent="Fremdinhalte · "+r.count+" Schritte\n"+r.text+"\n"+pretty(r.fields);
     picture("dynamicImage",r.image);
   });
+  let desktopRevision=0;
+  function invalidateDesktop(){
+    desktopRevision++;last=null;clearImage("desktopImage");
+    window.cancelSetting($("desktopPanel"));
+  }
+  $("appPath").addEventListener("change",invalidateDesktop);
+  $("desktopEvents").addEventListener("input",invalidateDesktop);
   function clearDesk(){
-    last=null;clearImage("desktopImage");$("desktopEvents").value="[]";$("desktopArg").value="";
+    invalidateDesktop();$("desktopEvents").value="[]";$("desktopArg").value="";
   }
-  async function desktop(events){
-    last=null;clearImage("desktopImage");$("desktopEvents").value=pretty(events);
-    const r=await ask("virtual",{path:val("appPath"),events});
-    last=r.texts;picture("desktopImage",r.image);
+  function currentDesktop(source){
+    return source&&source.revision===desktopRevision&&source.path===val("appPath")&&source.events===val("desktopEvents");
   }
-  bind("startDesktop",()=>desktop(parse("desktopEvents")));
-  bind("backDesktop",()=>desktop(parse("desktopEvents").slice(0,-1)));
+  async function desktop(edit=steps=>steps){
+    invalidateDesktop();
+    let rows;
+    try{rows=parse("desktopEvents");if(!Array.isArray(rows))throw new Error();}
+    catch{throw Object.assign(new Error("Eingabefolge als vollständige JSON-Liste prüfen."),{field:$("desktopEvents")});}
+    const events=edit(rows);
+    $("desktopEvents").value=pretty(events);
+    const source={path:val("appPath"),events:val("desktopEvents"),revision:desktopRevision};
+    const r=await ask("virtual",{path:source.path,events});
+    if(!currentDesktop(source))return false;
+    last={...source,texts:r.texts};picture("desktopImage",r.image);
+    return true;
+  }
+  bind("startDesktop",async()=>{await desktop();});
+  bind("backDesktop",async()=>{await desktop(rows=>rows.slice(0,-1));});
   bind("clearDesktop",clearDesk);
-  const event=e=>desktop([...parse("desktopEvents"),e]);
+  const event=e=>desktop(rows=>[...rows,e]);
   $("desktopImage").onclick=e=>{
     const rect=e.currentTarget.getBoundingClientRect();
     const x=Math.floor(1024*(e.clientX-rect.left)/rect.width),y=Math.floor(688*(e.clientY-rect.top)/rect.height);
-    run(()=>event({op:"click",x,y}));
+    run(async()=>{await event({op:"click",x,y});});
   };
   bind("desktopSend",async()=>{
     const op=val("desktopOp"),arg=val("desktopArg"),win=val("desktopWin");
     const [x,y,a,b]=arg.trim().split(/\s+/).map(Number);
     const data={focus:{window:win},window:{window:win,x,y,w:a,h:b},drag:{x,y,toX:a,toY:b},
       key:{key:arg},type:{text:arg,window:win},up:{up:true},down:{up:false}};
-    await event({op:["up","down"].includes(op)?"scroll":op,...data[op]});
-    $("desktopArg").value="";
+    const applied=await event({op:["up","down"].includes(op)?"scroll":op,...data[op]});
+    if(applied&&val("desktopArg")===arg)$("desktopArg").value="";
   });
-  function transfer(key){
-    const text=last?.[key];
-    if(typeof text!=="string"||!text.trim()||text.length>40000)
+  async function transfer(key){
+    const source=last,text=source?.texts?.[key];
+    if(!currentDesktop(source)||typeof text!=="string"||!text.trim()||text.length>40000)
       throw new Error("Bitte zuerst einen Text mit bis zu 40.000 Zeichen im gewählten Desktopfenster erzeugen.");
+    const draft=val("officeBody");
+    if(draft&&draft!==text&&!await window.askSetting($("desktopPanel"),"Office-Entwurf ersetzen?",
+        "Den bisherigen Text durch den aktuellen "+(key==="editor"?"Projekttext":"Notiztext")+" aus dem Desktop ersetzen?"))return;
+    if(!currentDesktop(source)||val("officeBody")!==draft)return;
     $("officeBody").value=text;
     $("officeBody").closest("details").open=true;$("officeBody").focus();
   }
   bind("editorToDoc",()=>transfer("editor"));
   bind("notesToDoc",()=>transfer("notes"));
   function render(s,first){
+    if(last&&last.path&&!s.files.includes(last.path))invalidateDesktop();
     options("flowPath",[["","Keine Quelle"],...s.files.map(x=>[x,x])]);
     returns(s.organizer.results);
     $("devCodex").hidden=!s.organizer.codex;
