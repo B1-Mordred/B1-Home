@@ -329,9 +329,9 @@ window.inventoryUI=({panel,sendAction,confirmAction,action,bind,options,block,re
 // Only render the server's scoped project projection. Never persist cards on this device.
 window.assistanceUI=({panel,sendAction,confirmAction,action,block})=>{
   const root=$("assistance"), call=(verb,value={})=>sendAction("assistance",{verb,value});
-  let generation=0,scope="";
+  let generation=0,scope="",testTimer;
   const editors=new Map();
-  const reset=()=>{generation++;scope="";editors.clear();root.replaceChildren();};
+  const reset=()=>{generation++;scope="";clearTimeout(testTimer);editors.clear();root.replaceChildren();};
   const alive=mark=>mark===generation&&panel.open&&panel.dataset.section==="assistance";
   function drafts(saved){
     const values=new Map();
@@ -394,6 +394,7 @@ window.assistanceUI=({panel,sendAction,confirmAction,action,block})=>{
       const remove=(card,r,section)=>{if(data.level>=2)card.append(action("Löschen",()=>save("delete",{id:r.id},section)));};
       const work="Arbeitsplan",net="Wissensnetz",sources="Datenblätter und Änderungen",lab="Leseregeln";
       const plan=group(work,opened);
+      plan.dataset.count=data.steps.length;
       const full=data.steps.length>=data.stepLimit;
       plan.append(element("p",data.steps.length+" von "+data.stepLimit+" Plätzen belegt."+
         (full?" Arbeitsplan voll. Nicht mehr benötigte Einträge nach Prüfung löschen. Erledigte Schritte belegen weiterhin Platz.":"")));
@@ -431,6 +432,7 @@ window.assistanceUI=({panel,sendAction,confirmAction,action,block})=>{
         add.disabled=full;plan.append(add);
       }
       const graph=group(net,opened),term=field(graph,"Begriff im Projekt"),hits=element("div");
+      graph.dataset.count=data.links.length;
       editor("query",[term]);
       const render=rows=>{
         hits.replaceChildren();
@@ -449,6 +451,7 @@ window.assistanceUI=({panel,sendAction,confirmAction,action,block})=>{
       }
       for(const r of data.links)remove(block(graph,sentence(r),r.origin+" · "+(r.stale?"Beleg geändert, bitte prüfen":"bis "+date(r.expires))),r,net);
       const review=group(sources,opened);
+      review.dataset.count=data.watches.length;
       if(!docs.length)review.append(element("p","Zuerst lokale Dokumente unter Quellen freigeben und einlesen."));
       else{
         const doc=field(review,"Projektdatei",docs),info=element("div");
@@ -476,14 +479,20 @@ window.assistanceUI=({panel,sendAction,confirmAction,action,block})=>{
       }
       for(const r of data.watches)remove(block(review,r.name,r.status+(r.monitoring?" · aktiv":" · beendet")),r,sources);
       const rules=group(lab,opened),test=element("div");
+      rules.dataset.count=data.skills.filter(r=>r.active).length;
+      rules.dataset.stored=data.skills.length;
       let trialVersion=0;
-      const discardTest=()=>{trialVersion++;test.replaceChildren();};
+      const discardTest=()=>{trialVersion++;clearTimeout(testTimer);test.replaceChildren();};
       rules.addEventListener("input",discardTest);
       async function trial(args){
         discardTest();
         const version=trialVersion;
         const r=await call("trial",args);if(!alive(mark)||version!==trialVersion)return;
-        block(test,r.target+" · "+r.passed+" Tests bestanden",r.forms.join(" · "));
+        block(test,r.target+" · "+r.passed+" Tests bestanden",r.forms.join(" · ")).dataset.readTrial="true";
+        testTimer=setTimeout(()=>{
+          if(!alive(mark)||version!==trialVersion)return;
+          discardTest();test.textContent="Prüfung abgelaufen. Erneut isoliert testen.";
+        },90000);
         test.append(action("Geprüfte Regel aktivieren",async()=>{
           try{return await save("skill",{trial:r.trial},lab);}
           catch(error){if(error.reason==="assistanceConflict")discardTest();throw error;}

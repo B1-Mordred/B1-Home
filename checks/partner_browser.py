@@ -405,6 +405,50 @@ class Browser(baseline.Browser):
                 gate.set()
                 await browser.close()
 
+    async def test_assistance_rule_counter_distinguishes_trial_and_active_version(self):
+        from app import authority, reading_rules
+        self.front.desk.set_policy("Allgemein",4,{k:4 for k in authority.TOOLS})
+        self.front.mind.learn=True
+        async def sample(server,path,body,timeout):
+            self.assertEqual(path,"route-test")
+            return json.dumps(reading_rules.trial(body))
+        async with async_playwright() as pw:
+            browser=await pw.chromium.launch(headless=True,executable_path=os.getenv("CHROMIUM"),
+                args=["--disable-dev-shm-usage","--disable-gpu","--disable-background-networking"])
+            try:
+                page=await browser.new_page()
+                page.set_default_timeout(7000)
+                await page.goto(str(self.site.make_url("/")))
+                key=integration.secret("login")
+                await page.fill("#code",key)
+                await page.click("#login button")
+                await page.click("#work")
+                await page.click("#assistNav")
+                root=page.locator("#assistance")
+                guide=page.locator("#areaGuide .areaCaption strong")
+                async def counts(stored,tests):
+                    await expect(guide).to_have_text(f"Regelversionen {stored} · aktiv {stored} · inaktiv 0 · offene Tests {tests}")
+                await root.get_by_text("Leseregeln",exact=True).click()
+                await counts(0,0)
+                await root.get_by_label("Eigene Formulierung").fill("wie läuft mein vormittag")
+                with patch("app.knowledge.local_call",side_effect=sample):
+                    await root.get_by_text("Isoliert testen",exact=True).click()
+                    await counts(0,1)
+                    for accept in (False,True):
+                        await root.get_by_text("Geprüfte Regel aktivieren",exact=True).click()
+                        await expect(page.locator("#preview")).to_contain_text("90 Tage")
+                        if accept:
+                            await page.fill("#extraCode",key)
+                        await page.click('#confirm button[value="'+("yes" if accept else "no")+'"]')
+                        await expect(page.locator("#desk")).to_have_attribute("aria-busy","false")
+                        await counts(int(accept),int(not accept))
+                    await root.get_by_text("Version erneut testen",exact=True).click()
+                    await counts(1,1)
+                    await root.get_by_label("Eigene Formulierung").fill("Neue Probe")
+                    await counts(1,0)
+            finally:
+                await browser.close()
+
     async def test_project_assistance(self):
         async with async_playwright() as pw:
             browser = await pw.chromium.launch(headless=True, executable_path=os.getenv("CHROMIUM"),

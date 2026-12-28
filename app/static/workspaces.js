@@ -89,8 +89,11 @@
     },
     assistance(){
       const sections=details("assistance");
-      const groups=sections.slice(0,4).map(([row],i)=>[["Plan","Wissen","Quellen","Regeln"][i],row.querySelectorAll(".card").length]);
-      return ["Projektassistenz",groups.length?"Einträge je Bereich":"Arbeitsplan und Wissensnetz","links",groups,sections];
+      const groups=sections.slice(0,4).map(([row],i)=>[["Schritte","Beziehungen","Beobachtet","Aktiv"][i],Number(row.dataset.count)]);
+      const rules=sections[3]?.[0],stored=Number(rules?.dataset.stored),active=Number(rules?.dataset.count);
+      const caption=rules?"Regelversionen "+stored+" · aktiv "+active+" · inaktiv "+(stored-active)+
+        " · offene Tests "+rules.querySelectorAll("[data-read-trial]").length:"Arbeitsplan und Wissensnetz";
+      return ["Projektassistenz",caption,"links",groups,sections];
     },
     controlCenter(){
       const stats=list("#workCounts > div").map(n=>[n.querySelector("small").textContent,Number(n.querySelector("strong").textContent)]);
