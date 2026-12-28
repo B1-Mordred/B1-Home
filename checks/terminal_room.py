@@ -60,6 +60,31 @@ async def check_room(tab, url):
     assert await tab.get_attribute("body", "data-dim") == "off"
     state["mode"] = "normal"
 
+    await poll()
+    assert "Verbindungsverlust" in await tab.inner_text("#timerScope")
+    await tab.click("#countdown")
+    state["lux"] = 46
+    await poll()
+    assert "abbrechen" in await tab.text_content("#countdown")
+    await tab.click("#countdown")
+    assert await tab.text_content("#timerNotice") == ""
+    await tab.click("#countdown")
+    state["failure"] = 503
+    await poll()
+    await tab.wait_for_selector('#timerNotice:has-text("beendet")')
+    assert await tab.text_content("#readings") == ""
+    state["failure"] = 0
+    await poll()
+    await tab.click("#countdown")
+    state["serial"] += 1
+    await poll()
+    assert "beendet" in await tab.text_content("#timerNotice")
+    await tab.click("#countdown")
+    await tab.reload()
+    await tab.wait_for_selector("#countdown")
+    assert "beendet" in await tab.text_content("#timerNotice")
+    assert "5 min" in await tab.text_content("#countdown")
+
     for status in (503, 0, 200):
         state["stop"] = status
         await connect()

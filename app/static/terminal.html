@@ -27,6 +27,7 @@
       <small id="operating" role="status"></small>
       <span id="phase"></span>
       <p id="status" role="status"></p>
+      <small id="timerNotice" role="status"></small>
       <button id="talk" hidden>Sprechen</button>
       <small id="micHint" hidden>Aufnahme endet bei Sprechpause</small>
       <small id="micState"></small>
@@ -57,7 +58,8 @@
         <small id="welcome"></small>
         <div id="readings"></div>
         <p id="comfort" aria-live="polite"></p>
-        <div class="tools"><button id="countdown">Kurzzeitwecker · 5 min</button>
+        <small id="timerScope">Nur optisch. Bei Verbindungsverlust, Wechsel oder Schließen der Ansicht endet der Wecker.</small>
+        <div class="tools"><button id="countdown" aria-describedby="timerScope">Kurzzeitwecker · 5 min</button>
         <button id="roomStop">Haushaltsregelung hier stoppen und trennen</button></div>
       </div>
       <small id="kind"></small>

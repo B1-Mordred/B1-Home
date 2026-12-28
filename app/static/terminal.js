@@ -286,7 +286,24 @@
      set("status","Raumfreigabe beendet. Separate Geräteaufträge vor Ort prüfen.");
    }catch{/* Der unbestätigte Stopp bleibt sichtbar. */}
  };
- $("countdown").onclick=()=>{until=until?0:performance.now()+300000;clock();};
+ // Nur ein Unterbrechungsmerkmal pro Tab, keine Raumdaten oder Startzeit.
+ function timerMarker(on){
+   try{
+     if(on)sessionStorage.setItem("b1.timer","1");
+     else sessionStorage.removeItem("b1.timer");
+   }catch{}
+ }
+ function timerStopped(){
+   timerMarker(false);
+   set("timerNotice","Wecker durch Ansichtswechsel oder Unterbrechung beendet. Bei Bedarf neu starten.");
+ }
+ try{if(sessionStorage.getItem("b1.timer")==="1")timerStopped();}catch{}
+ $("countdown").onclick=()=>{
+   until=until?0:performance.now()+300000;
+   set("timerNotice","");
+   timerMarker(!!until);
+   clock();
+ };
  function clock(){
    const now=new Date().toLocaleTimeString("de-DE",{hour:"2-digit",minute:"2-digit"});
    if($("localTime").textContent!==now)set("localTime",now);
@@ -305,7 +322,9 @@
    cinema.clear();
    operating("normal");draw(null);set("roomNotice","");clearTimeout(noticeTimer);clearTimeout(answerTimer);
    ui.apply({});$("options").open=false;blocked=false;
-   serial++;stop();allowWake=false;mode="";set("references","");samples.clear();until=0;clock();
+   serial++;stop();allowWake=false;mode="";set("references","");samples.clear();
+   if(until)timerStopped();
+   until=0;clock();
    set("readings","");set("welcome","");set("comfort","");$("roomFeed").hidden=true;
    for(const id of ["kind","goal","note","dialog","steps","panels","reply"])set(id,"");
    $("file").value="";$("display").hidden=true;document.body.dataset.state="";
