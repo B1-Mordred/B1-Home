@@ -9,6 +9,8 @@ from ..nodes import catalog as c
 from ..speakers.profiles import normal
 from .rooms import UNITS
 
+DIMENSIONS = {"breite", "höhe", "länge", "tiefe", "dicke", "durchmesser", "radius", "abstand"}
+
 
 def words(value):
     return {
@@ -61,17 +63,25 @@ async def compare(life, p, s, a):
         w.require(p, 2, "files")
         sources.append("Dokument")
         matches = []
+        # A coincidentally equal number is not evidence that the same part was measured.
+        topics = {t for t in terms if not t.isdecimal()}
         for row in doc["rows"]:
-            for line in re.split(r"[\n.!?]\s+", row["body"][:3500]):
-                score = len(terms & words(line))
+            for line in re.split(r"[\r\n]+|[.!?;]\s+", row["body"][:3500]):
+                line = line.strip()[:220]
+                tokens = words(line)
+                if topics & DIMENSIONS and tokens & DIMENSIONS and not topics & tokens & DIMENSIONS:
+                    continue
+                score = len(topics & tokens)
                 if score:
-                    matches.append((score, row["location"], line[:220]))
+                    matches.append((score, row["location"], line))
         if matches:
-            _, loc, line = max(matches)
-            reasons.append(f"{doc['name']} · {loc} · {line}")
+            best = max(score for score, _, _ in matches)
+            related = [(loc, line) for score, loc, line in matches if score == best]
+            reasons.extend(f"{doc['name']} · {loc} · {line}" for loc, line in related[:3])
             # Only compare exact, unambiguous units in the same context.
             for unit in ("mm", "cm"):
-                requested, documented = measures(subject, unit), measures(line, unit)
+                requested = measures(subject, unit)
+                documented = {v for _, line in related for v in measures(line, unit)}
                 if not requested or not documented:
                     continue
                 if len(requested) > 1 or len(documented) > 1:

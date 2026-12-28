@@ -154,7 +154,8 @@ class Personal(unittest.IsolatedAsyncioTestCase):
 
     async def test_crosscheck_equivalent_decimals_preserve_original_and_unit(self):
         await self.room()
-        self.document("Soll.txt", "Breite 09,00 mm\nLänge 9 cm\nHöhe 9 mm oder 11 mm")
+        self.document("Soll.txt", "Breite 09,00 mm\nLänge 9 cm\nHöhe 9 mm oder 11 mm\n"
+                                  "Kappe Abstand 100 mm\nKappe Abstand 120 mm\nKappe Tiefe 95 mm")
         doc = (await self.pre("view"))["docs"][0]
         ref = dict(id=doc["id"], hash=doc["hash"])
 
@@ -170,6 +171,9 @@ class Personal(unittest.IsolatedAsyncioTestCase):
                     self.assertIn("09,00 mm", str(result["reasons"]))
         self.assertIn("nicht eindeutig zuordenbar", str((await compare("Höhe 9 mm"))["conflicts"]))
         self.assertNotIn("Maßangaben", str((await compare("Breite 8 cm"))["conflicts"]))
+        self.assertIn("nicht eindeutig zuordenbar", str((await compare("Kappe Abstand 120 mm"))["conflicts"]))
+        self.assertNotIn("Maßangaben", str((await compare("Kappe Radius 95 mm"))["conflicts"]))
+        self.assertIn("Maßangaben weichen ab · mm", (await compare("Kappe Tiefe 100 mm"))["conflicts"])
 
     async def test_crosscheck_doc_voice_camera_and_measurements(self):
         await self.setup_devices()
