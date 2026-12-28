@@ -119,9 +119,10 @@ class Browser(baseline.Browser):
         )
 
     async def test_plan_device(self):
+        import io
+        import zipfile
         from app import apartment_import
         from app.nodes import catalog, rpc, twin
-        import test_apartment as plan
 
         desk, project = self.front.desk, "Allgemein"
         fixture = tempfile.TemporaryDirectory()
@@ -131,11 +132,24 @@ class Browser(baseline.Browser):
             {"id": "c" * 64, "kind": "media", "via": "SSDP"}
         ]})
         desk.set_policy(project, 3, dict(nodes=3, home=3, house=3))
+        name = "Wohnzimmer"
         with desk.db:
-            desk.nodes.store_room(project, twin.room(dict(name=plan.NAME, width=410, depth=385)))
-        scene = apartment_import.convert(plan.archive(), desk.nodes.rooms(project))
-        # Give the fixture a broad face in the default camera view.
-        scene["pieces"][0][7] = 1.4
+            desk.nodes.store_room(project, twin.room(dict(name=name, width=410, depth=385)))
+        # Standalone fixture. The browser test image has no discovery client dependencies.
+        archive = io.BytesIO()
+        with zipfile.ZipFile(archive, "w") as bundle:
+            bundle.writestr("Home.xml", f"""<home>
+              <room name="{name}"><point x="0" y="0"/><point x="410" y="0"/>
+                <point x="410" y="385"/><point x="0" y="385"/></room>
+              <wall xStart="0" xEnd="410" yStart="0" yEnd="0" thickness="10"/>
+              <pieceOfFurniture model="display.obj" x="85" y="160" width="100"
+                  depth="10" height="60" elevation="45" angle="0"/>
+            </home>""")
+            bundle.writestr("display.obj", (
+                "v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nv 0 0 1\nv 1 0 1\nv 1 1 1\nv 0 1 1\n"
+                "f 1 2 3 4\nf 5 6 7 8\nf 1 2 6 5\nf 2 3 7 6\nf 3 4 8 7\nf 4 1 5 8\n"
+            ))
+        scene = apartment_import.convert(archive.getvalue(), desk.nodes.rooms(project))
         scene["definitions"] = [{"piece": 0, "label": "Fernseher Testmodell"}]
         scene["id"] = catalog.digest({k: v for k, v in scene.items() if k != "id"})
         apartment_import.install(desk.db, project, scene)
@@ -158,7 +172,7 @@ class Browser(baseline.Browser):
                       if(!data.hits)return;
                       const first=data.hits.indexOf(1),last=data.hits.lastIndexOf(1);
                       if(first<0){window.hit=null;return;}
-                      const i=data.hits.indexOf(1,Math.floor((first+last)/2));
+                      const i=data.hits.indexOf(1,Math.floor((first+last*4)/5));
                       window.hit=[i%data.image.width,Math.floor(i/data.image.width),data.frame];
                     });}
                   };
@@ -180,7 +194,7 @@ class Browser(baseline.Browser):
                 await page.select_option("#dvPiece", "0")
                 ready = '#deviceView[open][data-model="plan"] #dvCanvas[aria-busy=false]'
                 await page.wait_for_selector(ready)
-                await expect(page.locator("#dvMeasure")).to_contain_text("40 × 40 × 60")
+                await expect(page.locator("#dvMeasure")).to_contain_text("100 × 10 × 60")
                 self.assertFalse(desk.house.items(project, "twin"))
                 await page.click("#dvLink")
                 await confirm("Fernseher Testmodell")
@@ -197,7 +211,7 @@ class Browser(baseline.Browser):
                 }""")
                 await page.locator("#apCanvas").click(position=point)
                 await page.wait_for_selector(ready)
-                await expect(page.locator("#dvRoom")).to_have_text(plan.NAME)
+                await expect(page.locator("#dvRoom")).to_have_text(name)
                 await page.click("#dvUnlink")
                 await confirm("lösen")
                 await expect(page.locator("#dvUnlink")).to_be_hidden(timeout=12000)
