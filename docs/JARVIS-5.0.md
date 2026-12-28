@@ -104,3 +104,5 @@ Die verschlüsselte Projektdatenbank enthält Ziele, Regeln, Erklärungen und ge
 - `./b1 test` prüft unter anderem die fünf Stufen, Rechteentzug, abgelaufene Bestätigungen, Rücknahme, Neustart, Wiederherstellung, Überlappungen, Zeitumstellung, Stimmrechte und den Notstopp mit künstlichen Daten.
 - `./b1 browser-test` prüft in Chromium die lokale Anmeldung, Simulation, Erklärung, den XLSX-Entwurf, die schmale Ansicht, Ruhepause und das Entsperren. Für echte Projekte den globalen Notstopp nur verwenden, wenn du alle Freigaben zurücksetzen willst.
 - Nach dem Offline-Start `./b1 smoke` und die erste Probe oben ausführen. Bei Kameranutzung zusätzlich `./b1 cameras-test` und die [Geräteabnahme](JARVIS-4.5.md) durchführen. Reale Latenz, Erkennungsqualität, Stummschaltung, Echo und tatsächliche Gerätegrenzen müssen auf B1 geprüft werden.
+
+Eine befristete Ruhe kann eine anschließende Pause der Eigeninitiative überdauern. **Ruhe beenden** ist nur bei aktiver Freigabe und laufender Ruhe verfügbar. Eine Pause oder einen Notstopp zuerst über die dafür vorgesehenen Freigaben klären.

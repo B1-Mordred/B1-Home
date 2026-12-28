@@ -152,3 +152,10 @@ Die [LAN-Voraussetzungen und Zertifikate](JARVIS-7.5.md) bleiben erforderlich. D
 4. Bei sichtbarer, freigegebener Ansicht startet die Aktivierungsworterkennung. Die lokalen Schalter für Aktivierungswort und Vorlesen bleiben getrennt bedienbar. **Sprechen** funktioniert weiterhin manuell. Der Browser überträgt für das Aktivierungswort kurze Audioblöcke per HTTPS ausschließlich an B1. Dort hat jedes Terminal einen getrennten Erkennungszustand.
 
 Das Terminal kann innerhalb der verbleibenden Freigabe erneut verbinden. Die ursprüngliche Laufzeit von 2 bis 60 Minuten wird dadurch nicht verlängert. Eine längere Unterbrechung kann die Übergabe oder Raumansicht löschen. Bei Trennung, Widerruf oder Ablauf endet der Zugriff. Das Terminal erhält keinen Besitzerzugang. Es prüft jede Raum- und Webanfrage vollständig. Die verkürzten Gesprächsrückfragen gelten für die Dialogeingänge, nicht für das eingeschränkte Raumterminal.
+
+## Vorlesen und Hörproben prüfen
+
+- **Einstellungen → Audio** speichert Vorlesen und Kurzausgabe im jeweiligen Browserprofil. Das Abschalten des Vorlesens stoppt die Wiedergabe und verwirft vorgemerkte Ausgaben in anderen offenen Tabs derselben Webadresse. Ein Mikrofon startet durch diese Meldung nicht.
+- Bei vollem oder gesperrtem Speicher auf die Warnung unter den Schaltern achten. Die dort gemeldete Wahl gilt nur im betroffenen Tab bis zum Neuladen. Speicherzugriff prüfen, die Einstellung erneut setzen und nach dem Neuladen kontrollieren.
+- Unter **Stimme & Persönlichkeit** wechselt ein Klick zwischen **Hörprobe** und **Bestätigung testen**. Ein erneuter Klick auf die laufende Probe beendet sie.
+- Meldet die Konsole eine noch nicht bereite lokale Sprachausgabe oder Stimmprüfung, später erneut versuchen. Für eine Störung des Dienstes ist kein neues Stimmprofil nötig.

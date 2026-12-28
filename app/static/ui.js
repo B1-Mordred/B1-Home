@@ -69,6 +69,7 @@ $("connectBrowser").onclick=async()=>{
 function signed(ok) {
   noteSession++;
   noteSync=noteCheckAt=0;
+  noteRetry=false;
   announced.clear();
   noteRecovery=null;
   noteMessage("");
@@ -800,13 +801,13 @@ function afterWake(data,batch,pending,slot="0"){
 }
 async function acknowledge(ticket,start,pending,headers,sink,current){
   // Keep the command intact when the speaker carries straight on after the wake word.
-  if(!$("speak").checked||start.some(micActive))return start;
+  if(!readingEnabled()||start.some(micActive))return start;
   const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
   if(start.length<4)await wait(80*(4-start.length));
   if(!current()||activeCue||document.hidden||busy||recording||sending||window.voiceUI?.capturing())return null;
   if(pending.length>wakeBufferLimit()){pending.length=0;return null;}
   start.push(...pending.splice(0));
-  if(!$("speak").checked||start.some(micActive))return start;
+  if(!readingEnabled()||start.some(micActive))return start;
   const cue=activeCue={cancelled:false};
   window.consoleUI.phase();
   let url,timeout;

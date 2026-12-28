@@ -162,3 +162,9 @@ Für bereits freigegebene Kameras im LAN ohne Raumterminals beim Start `./b1 off
 - Das Modell freigeben und per Stimme abrufen. Touch-Zoom und Schnitt prüfen. **Gemeinsam genutzt** am B1 bestätigen. Nach der nächsten Statusabfrage müssen Modell und privater Farbhinweis verschwunden sein. Ein weiterer Abruf bleibt gesperrt.
 
 Der lokale Browser-Test deckt die Ansichten mit synthetischen Daten ab. Für das gebaute Gateway-Image prüft `docker run --rm --network none b1-home-terminals:2 unittest checks.terminals_docker` zusätzlich die TLS-Grenze und die freigegebenen Dateien.
+
+## Termine und Bestätigungen
+
+Unter **Mein Tag** vor dem Speichern der Serie den ersten tatsächlichen Termin prüfen. Er kann wegen Wochentag, Ausnahme oder Zeitumstellung vom Serienbeginn abweichen. Bleibt bis Ende 2099 kein gültiges Vorkommen, Serienende, Wochentage oder Ausnahmen anpassen. Auch bei überlappenden Terminen richtet sich der Vorlauf nach jedem einzelnen Beginn. Bei unveränderter Serie bleibt der zuletzt gemeldete Beginn über einen Neustart erhalten.
+
+Beim erneuten Öffnen eines Bestätigungsdialogs stehen der Titel und der Anfang der Vorschau wieder oben. Vor dem Löschen das Projekt, die betroffenen Einträge und den gesamten Hinweis lesen.
