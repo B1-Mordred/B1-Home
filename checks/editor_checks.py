@@ -39,6 +39,7 @@ async def check_editor(browser, url, key, front, folder):
                 await page.set_viewport_size(dict(width=width,height=844))
                 await check_draft(page)
             await check_comparison(page, project / "Vergleich.txt")
+            await check_json_inputs(page)
             await check_desktop_source(page)
             await check_application_git(page, project)
             await check_shared_draft(page, browser, url, key)
@@ -105,6 +106,32 @@ async def check_comparison(page, source):
     await page.click("#clearEditor")
     await page.click('#consent button[value="yes"]')
     await page.wait_for_function('()=>!$("editor").value && !$("currentText").value')
+
+
+async def check_json_inputs(page):
+    for section, panel, field, button, valid, hint in (
+        ("flows","partsPanel","partSpec","appendPart",'{"parts":[]}',"Bauteile"),
+        ("apps","interactivePanel","dynamicEvents","addDynamic","[]","Formularschritte"),
+        ("apps","desktopPanel","desktopEvents","startDesktop","[]","Eingabefolge"),
+    ):
+        await page.click(f'[data-panel="{section}"]')
+        await page.click("#"+panel+" > summary")
+        editor=page.locator("#"+field)
+        with patch("app.flows.worker") as worker:
+            for value in (valid[:-1], "{}", "null", "11", '{"parts":0}', '[{"op":3}]'):
+                await editor.fill(value)
+                await page.click("#"+button)
+                await page.wait_for_selector(f'#deskMessage[role="alert"]:has-text("{hint}")')
+                assert await editor.evaluate("e=>document.activeElement===e")
+                assert await editor.input_value()==value
+                assert "Liste" in await page.inner_text("#deskMessage")
+                if value==valid[:-1]:
+                    assert "Ungültiges JSON" in await page.inner_text("#deskMessage")
+            worker.assert_not_called()
+        await editor.fill(valid)
+        if button!="startDesktop":  # The successful desktop case follows with a test double.
+            await page.click("#"+button)
+            assert await editor.input_value()!=valid
 
 
 async def check_desktop_source(page):

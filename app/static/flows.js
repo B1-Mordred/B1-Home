@@ -3,7 +3,6 @@ window.flowUI=({ask,apply,bind,options,action,block,empty,val,show,run,reload})=
   const sample={"parts":[{"name":"Grundplatte","shape":"box","size":[90,80,6],"holes":[{"diameter":6,"radius":29,"count":4,"angle":45}],"cuts":[{"shape":"box","size":[12,10,9],"at":[0,0,-1]}]},{"name":"Klemmring","shape":"cylinder","diameter":40,"height":20,"at":[0,0,6],"holes":[{"diameter":30}]}]};
   const pretty=obj=>JSON.stringify(obj,null,2);
   const title={virtual:"Desktop",interactive:"HTML-Formular",cad:"Konstruktion",document:"Bericht",develop:"Entwicklung",organize:"Sortieren",office:"Bearbeitung"};
-  const parse=(id,initial="[]")=>JSON.parse(val(id).trim()||initial);
   const name=d=>val("flowName").trim()||d;
   const path=()=>val("flowPath");
   let steps=[],dev=null,last=null,partPath="";
@@ -45,7 +44,7 @@ window.flowUI=({ask,apply,bind,options,action,block,empty,val,show,run,reload})=
     }
     return null;
   }
-  function readJson(editor){
+  function readJson(editor,hint=""){
     const text=editor.value;
     try{return JSON.parse(text);}
     catch(e){
@@ -57,8 +56,23 @@ window.flowUI=({ask,apply,bind,options,action,block,empty,val,show,run,reload})=
         where=" in Zeile "+lines.length+", Spalte "+(lines.at(-1).length+1);
         editor.setSelectionRange(offset,offset+1);
       }
-      throw Object.assign(new Error("Ungültiges JSON"+where+"."),{field:editor});
+      throw Object.assign(new Error(("Ungültiges JSON"+where+". "+hint).trim()),{field:editor});
     }
+  }
+  function parse(id){
+    const field=$(id),object=v=>v!==null&&typeof v==="object"&&!Array.isArray(v);
+    const hint={
+      partSpec:'Bauteile als Liste im Feld „parts“ angeben. Beispiel {"parts":[]}',
+      devChanges:'Neue Dateiinhalte als Objekt angeben. Beispiel {"Beispiel.txt":"Test"}',
+      desktopEvents:'Eingabefolge als Liste von Aktionen angeben. Mit [] leer beginnen.',
+      dynamicEvents:'Formularschritte als Liste von Aktionen angeben. Mit [] leer beginnen.'
+    }[id];
+    const value=readJson(field,hint);
+    const valid=id==="partSpec"?object(value)&&Array.isArray(value.parts)&&value.parts.every(object):
+      id==="devChanges"?object(value)&&Object.values(value).every(v=>typeof v==="string"):
+      Array.isArray(value)&&value.every(v=>object(v)&&typeof v.op==="string"&&v.op.trim());
+    if(!valid)throw Object.assign(new Error(hint),{field});
+    return value;
   }
   function draft(){
     return dirty()?validate(readJson($("flowJson"))):steps;
@@ -208,7 +222,7 @@ window.flowUI=({ask,apply,bind,options,action,block,empty,val,show,run,reload})=
   bind("buildDev",()=>{
     if(!dev||pretty(paths())!==pretty(dev.paths))throw new Error("Zuerst die Dateiauswahl als Auftrag einlesen.");
     if(steps.length)throw new Error("Für den Testlauf zuerst den bisherigen Ablauf leeren.");
-    load([{...dev,changes:parse("devChanges","{}"),apply:$("devApply").checked}]);
+    load([{...dev,changes:parse("devChanges"),apply:$("devApply").checked}]);
   });
   bind("refreshDev",async()=>{await reload();});
   function returns(results){
@@ -289,9 +303,7 @@ window.flowUI=({ask,apply,bind,options,action,block,empty,val,show,run,reload})=
   }
   async function desktop(edit=steps=>steps){
     invalidateDesktop();
-    let rows;
-    try{rows=parse("desktopEvents");if(!Array.isArray(rows))throw new Error();}
-    catch{throw Object.assign(new Error("Eingabefolge als vollständige JSON-Liste prüfen."),{field:$("desktopEvents")});}
+    const rows=parse("desktopEvents");
     const events=edit(rows);
     $("desktopEvents").value=pretty(events);
     const source={path:val("appPath"),events:val("desktopEvents"),revision:desktopRevision};

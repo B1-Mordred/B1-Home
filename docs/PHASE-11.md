@@ -149,6 +149,8 @@ Folgendes Beispiel kann direkt in **Bauteile und Formelemente** eingefügt werde
 
 ## Browser und Desktop
 
+Für **Formularschritte** und die **Eingabefolge** des Desktops beginnt eine leere Liste mit `[]`. Jede Aktion enthält ein Textfeld `op`. Für **Teil ergänzen** im CAD-Bereich kannst du mit `{"parts":[]}` beginnen. Bei ungültigem JSON oder falscher Listenform bleibt die Eingabe zur Korrektur stehen. Die weiteren Prüfungen der einzelnen Aktionen laufen weiterhin im jeweiligen Dienst.
+
 Unter **Anwendungen → Interaktive Webseiten und mehrstufige Formulare** eine lokale HTML-Datei wählen oder eine öffentliche HTTPS-Adresse angeben. Ohne Schritte öffnet sich die Ansicht mit sichtbarem Text, Feldnamen und Bild. Anschließend die Aktionen ergänzen. Ein mögliches Testformular enthält ein Feld `stadt`, eine lokale Schaltfläche `Weiter` und eine zweite Ansicht mit dem Wort `Zusammenfassung`.
 
 Prüfe vor jedem Start **Quelle für den Test**. Eine eingegebene Adresse schaltet auf **Öffentliche HTTPS-Adresse**. Erst **Öffentliche Seite öffnen und Schritte testen** fordert die angezeigte Seite an. Wählst du oben eine Projektdatei oder stellst du die Quelle auf **Lokale Projektdatei**, entfernt B1 die öffentliche Adresse. **Leeren** setzt auch die Schritte, Ziel, Wert und die Ansicht zurück. Die gewählte Projektdatei bleibt erhalten. Du kannst sie direkt als lokalen Ablauf übernehmen. Ein bereits ausgelöster öffentlicher Abruf lässt sich durch Leeren nicht zurückholen.
