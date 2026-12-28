@@ -213,6 +213,22 @@ async def check_fact_draft(page):
         release.set()
     await page.locator("#results section").filter(has_text="Querstrebe aus Birke").wait_for()
     assert await page.input_value("#fact") == "Seitenteil aus Buche"
+    await page.click("#wipe")
+    await page.wait_for_selector("#confirm[open]")
+
+    async def reject_wipe(route):
+        await route.fulfill(status=409,json={"error":{"message":"Löschumfang erneut prüfen."}})
+
+    await page.route("**/api/knowledge",reject_wipe,times=1)
+    await page.click('#confirm button[value="yes"]')
+    await page.wait_for_selector("#minderror:focus")
+    assert "Löschumfang" in await page.text_content("#minderror")
+    assert await page.evaluate("""()=>{
+        const box=$("minderror").getBoundingClientRect(), panel=$("library");
+        return box.top>=panel.querySelector(".bar").getBoundingClientRect().bottom
+          && box.bottom<=panel.getBoundingClientRect().bottom;
+    }""")
+    assert await page.input_value("#fact")=="Seitenteil aus Buche"
 
 
 async def check_stream_search(page):

@@ -859,6 +859,13 @@ function feedbackBox(article,info){
   row.append(actionButton("Hilfreich",()=>sendRating(1)),correction,actionButton("Verbessern",()=>sendRating(-1)));
   article.append(row);
 }
+function memoryError(message){
+  const alert=$("minderror");
+  alert.textContent=message;
+  alert.tabIndex=-1;
+  alert.focus({preventScroll:true});
+  alert.scrollIntoView({block:"center",behavior:"instant"});
+}
 async function changeMemory(data){
   const view=libraryEpoch,action=++memoryAction;
   const valid=()=>active&&$("library").open&&view===libraryEpoch&&action===memoryAction;
@@ -881,9 +888,9 @@ async function changeMemory(data){
         if(["wipe","forget","forgetSkill","rollback","pause"].includes(data.action))cleanFeed();
         if(data.action==="add"&&data.body===$("fact").value&&data.kind===$("kind").value)$("fact").value="";
         await loadMemory();
-      }catch(e){if(valid())$("minderror").textContent=e.message;}
+      }catch(e){if(valid())memoryError(e.message);}
     };
-  }catch(e){if(valid())$("minderror").textContent=e.message;}
+  }catch(e){if(valid())memoryError(e.message);}
 }
 function showSkills(list){
   $("workflowTitle").textContent="Gelernte Skills · "+list.length;
