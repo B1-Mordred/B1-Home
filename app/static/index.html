@@ -1216,9 +1216,10 @@
     <p>Wähle die Quelle, beschreibe das Ziel oder stelle unten die Schritte zusammen. Die Vorschau zeigt alle Dateien und Änderungen.</p>
     <div class="capgrid">
       <label>Autonomie für diesen Ablauf<select id="flowCap"></select></label>
-      <label>Projektquelle<select id="flowPath"></select></label>
+      <label>Projektquelle<select id="flowPath" aria-describedby="flowSheetHint"></select></label>
       <label>Name für neue Dateien<input id="flowName" maxlength="88" placeholder="Montage-02"></label>
     </div>
+    <small id="flowSheetHint">XLSX bearbeiten · Nur Mappen ohne Formeln. Bei Bedarf separat eine Kopie mit festen Werten erstellen.</small>
     <div class="row"><input id="flowFilter" placeholder="Weitere Dateien suchen" aria-label="Projektdatei suchen" maxlength="140"><button id="findFlowFile">Quellen filtern</button></div>
     <label>Auftrag<textarea id="flowGoal" maxlength="1200" placeholder="Ändere die Bohrungen auf 6 mm und erstelle eine technische Dokumentation mit Stückliste."></textarea></label>
     <div class="row"><button id="proposeFlow" class="primary">Ablauf vorschlagen</button><button id="modelFlow">Mit lokaler KI planen</button><button id="clearFlow">Ablauf leeren</button></div>

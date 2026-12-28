@@ -24,6 +24,10 @@ def value(x,n=40000):
     return x
 
 
+class WorkbookFormula(ValueError):
+    """Fixed refusal reason, without formula contents or cell data."""
+
+
 def validate_package(raw,fmt):
     """Refuse remote relationships, active content, embedded objects and excessive expansion."""
     if fmt not in OFFICE or not 1<=len(raw)<=MAX:
@@ -51,8 +55,10 @@ def validate_package(raw,fmt):
                     if tag=="relationship" and (el.get("TargetMode","").lower()=="external" or
                             re.search(r"^\s*(?:\w+:|//|\\)",el.get("Target",""))):
                         raise ValueError()
+                    if fmt=="xlsx" and tag=="f":
+                        raise WorkbookFormula()
                     if tag in ("oleobj","altchunk","script","instrtext","fldsimple") or fmt=="xlsx" and tag in (
-                            "f","externalreference","ddelink","hyperlink") or (tag=="definedname" and
+                            "externalreference","ddelink","hyperlink") or (tag=="definedname" and
                             el.get("name")!="_xlnm._FilterDatabase"):
                         raise ValueError()
 

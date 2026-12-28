@@ -44,6 +44,41 @@ class Workflow(unittest.IsolatedAsyncioTestCase):
     def ls(self):
         return list(self.files.files(self.p))
 
+    async def test_sheet_formula_detected_before_approval_even_on_other_sheet(self):
+        import io
+        import xlsxwriter
+        from app import worker11
+
+        async def inspect(job):
+            self.assertEqual(job["mode"],"checkWorkbook")
+            return worker11.work(job,self.root)
+
+        with patch.object(flows,"worker",side_effect=inspect):
+            for formula in (True,False):
+                name = "Formel.xlsx" if formula else "Werte.xlsx"
+                raw=io.BytesIO()
+                with xlsxwriter.Workbook(raw,{"in_memory":True}) as book:
+                    for label in ("Stamm","Daten"):
+                        sheet=book.add_worksheet(label)
+                        sheet.write_column("B1",[16,15])
+                        if formula and label=="Stamm":
+                            sheet.write_formula("B3","=SUM(B1:B2)")
+                        else:
+                            sheet.write_number("B3",31)
+                self.files._commit(self.p,name,raw.getvalue(),None)
+                steps=[dict(mode="office",path=name,name="Ausgabe",pdf=True,
+                            changes=[dict(sheet="Daten",cell="B1",value=-2.5),dict(sheet="Daten",cell="B2",value=20)])]
+                if formula:
+                    with self.assertRaisesRegex(flows.SuggestionError,"Formeln.*festen Werten"):
+                        await self.ask("flow",steps=steps)
+                    self.assertNotIn("deskPending",self.s)
+                else:
+                    preview=await self.ask("flow",steps=steps)
+                    self.assertIn("Ausgabe.xlsx",preview["preview"])
+                    self.assertIn("Ausgabe.pdf",preview["preview"])
+                self.assertEqual(self.files.read(self.p,name),raw.getvalue())
+                self.assertFalse(any(f.startswith("Ergebnisse/") for f in self.ls()))
+
     async def test_sort_collision_confirm_revert(self):
         for path in ["A/a.md","B/a.md","Ergebnisse/f.md"]:
             self.save(path,path)

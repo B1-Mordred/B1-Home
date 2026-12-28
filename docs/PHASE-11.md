@@ -72,6 +72,8 @@ Pro Durchgang sind bis zu 500 Dateien und 128 MiB vorgesehen. Bei größeren Bes
 
 **Office-Datei bearbeiten** erzeugt eine Kopie. Mehrere aufeinanderfolgende Änderungen mit gleicher Quelle und gleichem Ausgabenamen werden gebündelt. Eine PDF-Kopie ist optional.
 
+Vor der Freigabe prüft der isolierte Anwendungsdienst die gesamte XLSX-Mappe. Eine Formel auf einem anderen Blatt sperrt die Bearbeitung ebenfalls. Wähle bei Bedarf eine separat erstellte Kopie mit festen Werten aus. JARVIS führt Formeln weder aus noch ersetzt es sie automatisch. Bei Ablehnung bleiben die Eingaben zur Korrektur erhalten.
+
 | Format | Beispiele |
 |---|---|
 | DOCX | `Ersetze „Entwurf“ durch „Freigegeben“ und formatiere fett`. In JSON schränkt `paragraph` die Suche auf einen Absatz ein. |

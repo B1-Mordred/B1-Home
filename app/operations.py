@@ -435,6 +435,17 @@ class Operations:
             return self.vision.prepare(p,q,a)
         if k=="flow":
             plan,preview=await asyncio.to_thread(flows.compile_plan,self.d.files,p,a["steps"])
+            # Inspect the exact preview bytes in the isolated worker. The write
+            # still validates the package independently, including after edits.
+            for job,_ in plan["jobs"]:
+                if job["mode"]=="office" and job["format"]=="xlsx":
+                    self.require(p,q)
+                    result=await flows.worker(dict(mode="checkWorkbook",input=job["input"]))
+                    self.require(p,q)
+                    if result.get("formula") is True:
+                        raise flows.SuggestionError("Diese XLSX-Datei enthält Formeln. Bitte eine separate Kopie mit festen Werten auswählen.")
+                    if result.get("formula") is not False:
+                        raise ValueError()
             q["flow"]=plan
             return "Ablauf · "+", ".join(q["tools"])+"\n"+preview
         if k=="multiPR":

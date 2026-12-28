@@ -154,6 +154,12 @@ def desktop(q,root):
 
 
 def work(q,root):
+    if q["mode"]=="checkWorkbook":
+        try:
+            craft.validate_package(base64.b64decode(q["input"],validate=True),"xlsx")
+        except craft.WorkbookFormula:
+            return {"formula":True}
+        return {"formula":False}
     if q["mode"]=="checkTests":
         validate_sources(q["files"])
         ok,report=test_code(q["files"],root)
