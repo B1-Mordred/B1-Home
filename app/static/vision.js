@@ -211,7 +211,7 @@ window.visionUI=({panel,levels,sendAction,apply,action,bind,options,block,val,em
       ctx.strokeRect(box[0],box[1],box[2]-box[0],box[3]-box[1]);
     }
   }
-  bind("eyePreview",async()=>{
+  async function readText(){
     if(start||!original)throw new Error("Erst die Auswahl abschließen.");
     forgetOutput();active=true;
     const mark=epoch,img=new Image();
@@ -227,7 +227,14 @@ window.visionUI=({panel,levels,sendAction,apply,action,bind,options,block,val,em
     hide("eyeReady",false);
     for(const id of ["eyeAnalyze","eyeSuggest","eyePair"])$(id).disabled=current.risk;
     if(current.risk)text("eyeAnswer","Verdächtige Anweisung erkannt. Bild für das Modell gesperrt.");
+    text("eyeRetry",$("eyeDense").checked?"Erneut als verstreuten Text lesen":"Erneut als dichten Text lesen");
     $("eyeReady").scrollIntoView({block:"start"});
+  }
+  bind("eyePreview",readText);
+  bind("eyeRetry",()=>{
+    if(!current||!original)return;
+    $("eyeDense").checked=!$("eyeDense").checked;
+    return readText();
   });
   $("eyeKind").onchange=$("eyeDense").onchange=forgetOutput;
   bind("eyePair",()=>{

@@ -27,6 +27,14 @@ async def check_pdf_selection(page):
             if ok:
                 await page.click("#eyePreview")
                 await page.wait_for_selector("#eyeReady:visible")
+                if number == 2:
+                    before = await page.is_checked("#eyeDense")
+                    await page.click("#eyeRetry")
+                    await page.wait_for_selector('#desk[aria-busy="false"]')
+                    assert await page.is_checked("#eyeDense") != before
+                    assert await page.is_visible("#eyeReady")
+                    assert not await page.is_visible("#eyeStorage")
+                    assert not await page.inner_text("#eyeAnswer")
             else:
                 assert not await page.is_visible("#eyeRaw")
                 assert not await page.is_visible("#eyeAnalyze")
