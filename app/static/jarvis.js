@@ -63,6 +63,7 @@ window.jarvisUI=({panel,levels,sendAction,confirmAction,action,bind,options,bloc
   function edit(item={}){
     cardVersion++;
     $("compareCard").hidden=true;
+    missingMode(false);
     empty("entryLinks");
     cardDirty=false;
     pro.edit(item);
@@ -82,10 +83,38 @@ window.jarvisUI=({panel,levels,sendAction,confirmAction,action,bind,options,bloc
   $("entryType").onchange=syncType;
   $("newCard").onclick=()=>focusEdit();
   $("clearCard").onclick=()=>edit();
+  function missingMode(on){
+    $("copyMissingCard").hidden=!on;
+    $("storeCard").hidden=on;
+    $("clearCard").textContent=on?"Entwurf verwerfen":"Zurücksetzen";
+  }
+  function cardConflict(e,draft){
+    if(!draft||draft!==editing)return;
+    if(e.reason==="cardMissing"){
+      $("compareCard").hidden=true;
+      missingMode(true);
+      e.field=$("copyMissingCard");
+    }else if(e.reason==="cardChanged"){
+      $("compareCard").hidden=false;
+      e.field=$("compareCard");
+    }
+  }
+  bind("copyMissingCard",()=>{
+    editing=null;
+    $("entryType").disabled=false;
+    $("entryLabel").textContent="Neuer Eintrag";
+    $("entryParent").value="0";
+    missingMode(false);
+    cardInput();
+    $("entryTitle").focus();
+    return "Neuer Entwurf ohne Verknüpfung. Angaben und Bezug vor dem Speichern prüfen.";
+  });
   bind("compareCard",async()=>{
     const draft=editing;
     if(!draft)return;
-    const current=await ask("detail",{id:draft.id});
+    let current;
+    try{current=await ask("detail",{id:draft.id});}
+    catch(e){cardConflict(e,draft);throw e;}
     if(editing!==draft)return;
     const note="Deinen Entwurf für eine neue Prüfung behalten? Die Bestätigung speichert noch nichts. "+
       "Prüfe vor dem Speichern alle Felder, da dein Entwurf die gespeicherte Fassung ersetzt.\n\nAktueller Stand\n"+current.text;
@@ -106,13 +135,7 @@ window.jarvisUI=({panel,levels,sendAction,confirmAction,action,bind,options,bloc
     const draft=editing,version=cardVersion;
     let msg;
     try{msg=await apply("card",{id:draft?.id||0,rev:draft?.rev,item});}
-    catch(e){
-      if(e.reason==="cardChanged"&&draft&&editing===draft){
-        $("compareCard").hidden=false;
-        e.field=$("compareCard");
-      }
-      throw e;
-    }
+    catch(e){cardConflict(e,draft);throw e;}
     if(msg!=="Verworfen."&&panel.open){
       if(version!==cardVersion)return msg+" · Neuere Eingaben bleiben im Entwurf.";
       edit();$("agendaEdit").open=false;

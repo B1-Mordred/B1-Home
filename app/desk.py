@@ -826,6 +826,7 @@ class Desk:
                 raise inventory.Changed("Inventarstand oder Freigabe geändert. Bitte erneut prüfen.")
             if action=="operate" and a["kind"] in ("card","purge") and a["id"]:
                 self.ops.require(p,a)
+                personal.get(self.db,p,a["id"],editing=True)
                 raise personal.CardChanged()
             raise ValueError()
         if action=="location":
@@ -1305,6 +1306,8 @@ class Desk:
             return fail(422,str(error),reason="articleCode")
         except inventory.Changed as error:
             return fail(422,str(error),reason="inventoryChanged")
+        except personal.CardMissing:
+            return fail(422,"Die Karte wurde gelöscht oder fehlt in diesem Projekt.",reason="cardMissing")
         except personal.CardLinked:
             return fail(422,"Verknüpfungen zuerst lösen. Bei den betroffenen Einträgen unter „Verknüpfen mit“ "
                             "die Auswahl „Keine Verknüpfung“ speichern.",reason="cardLinked")

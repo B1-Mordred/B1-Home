@@ -164,7 +164,7 @@ class Operations:
         if k in companion.TOOLS:
             tools,n=companion.permissions(a,n)
         if k in ("card","detail","export","purge","deliver"):
-            current=personal.get(self.db,p,i) if i else None
+            current=personal.get(self.db,p,i,editing=k in ("card","detail")) if i else None
             if k!="card" and not current:
                 raise ValueError()
             if k=="card":

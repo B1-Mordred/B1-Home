@@ -117,6 +117,23 @@ class Actions(unittest.IsolatedAsyncioTestCase):
         await self.confirm(retry)
         self.assertEqual(personal.get(self.db,self.p,row["id"])["title"],"Entwurf")
 
+    async def test_removed_card_requires_new_preview_and_new_id(self):
+        await self.act("card",item=dict(kind="task",title="Auftrag"))
+        row=personal.items(self.db,self.p)[0]
+        draft=dict(kind="task",title="Skizze",body="Probe")
+        pending=await self.ask("card",id=row["id"],rev=row["rev"],item=draft)
+        with self.db:
+            personal.remove(self.db,self.p,row["id"],row["rev"])
+        self.d.revision[self.p]+=1
+        with self.assertRaises(personal.CardMissing):
+            await self.confirm(pending)
+        with self.assertRaises(personal.CardMissing):
+            await self.ask("card",id=row["id"],rev=row["rev"],item=draft)
+        preview=await self.ask("card",item=draft)
+        self.assertFalse(personal.items(self.db,self.p))
+        await self.confirm(preview)
+        self.assertNotEqual(personal.items(self.db,self.p)[0]["id"],row["id"])
+
     async def test_edited_entry_must_match_latest_revision_and_delete_clears_undo(self):
         item=dict(kind="task",title="Alt")
         await self.act("card",item=item)

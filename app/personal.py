@@ -38,6 +38,10 @@ class CardChanged(ValueError):
     """The owner needs to compare with the current project state."""
 
 
+class CardMissing(ValueError):
+    """The editor's project no longer contains this card."""
+
+
 class CardLinked(ValueError):
     """Dependants must be detached explicitly before removal."""
 
@@ -114,9 +118,11 @@ def unpack(r):
     return dict(json.loads(r["data"]),id=r["id"],rev=r["rev"])
 
 
-def get(db,p,i):
+def get(db,p,i,*,editing=False):
     row=db.execute("SELECT * FROM cards WHERE project=? AND id=?",(p,integer(i,1))).fetchone()
     if not row:
+        if editing:
+            raise CardMissing()
         raise ValueError()
     return unpack(row)
 

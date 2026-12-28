@@ -181,6 +181,25 @@ async def check_card_conflicts(page):
     await page.wait_for_selector('#preview:has-text("Entwurf B")')
     await confirm()
     await page.wait_for_selector('#agendaList:has-text("Entwurf B")')
+    await page.click('#agendaList button:text-is("Bearbeiten")')
+    await page.wait_for_selector("#entryTitle:focus")
+    await page.fill("#entryBody","Zusatz nach Löschung")
+    await page.evaluate("""async id=>{
+      const {project}=await (await api("desk")).json();
+      const post=async data=>(await api("desk",{project,...data})).json();
+      const {item}=await post({action:"operate",kind:"detail",id});
+      const {token}=await post({action:"operate",kind:"purge",id,rev:item.rev});
+      await post({action:"confirm",token});
+    }""",int(parent))
+    await page.click("#storeCard")
+    await page.wait_for_selector('#deskMessage:has-text("gelöscht")')
+    await page.click("#copyMissingCard")
+    assert await page.input_value("#entryBody")=="Zusatz nach Löschung"
+    assert await page.input_value("#entryParent")=="0"
+    await page.click("#storeCard")
+    await page.wait_for_selector('#preview:has-text("Anlegen")')
+    await confirm()
+    assert await page.locator("#agendaList [data-entry]").get_attribute("data-entry")!=parent
     for kind in ("task","decision"):
         await page.select_option("#agendaFilter",kind)
         await page.click('#agendaList button:text-is("Löschen")')
