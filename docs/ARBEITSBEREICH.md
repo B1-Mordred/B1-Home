@@ -36,6 +36,8 @@ Der lokale Arbeitsordner ist `.local/workspace/<Projekt>/` relativ zum Checkout.
 
 Für **HTML** wähle unter **Wissen** bei Bedarf **Ordner freigeben**. Lege die Datei mit der Endung `.html` oder `.htm` direkt im angezeigten Projektordner ab und wähle **Jetzt einlesen**. Der Browserimport für HTML ist gesperrt. Weitere zugelassene Text- und Quellcodedateien lassen sich ebenfalls im Projektordner ablegen. Versteckte Dateien, typische Geheimnisdateien, Verknüpfungen, Sonderdateien und Mehrfachverlinkungen werden ausgeschlossen. Die genauen Namen und Endungen regelt [workspace.py](../app/workspace.py).
 
+Nach einem bestätigten Import aktualisiert JARVIS bei freigegebenem Ordner den Index für durchsuchbare Formate. Ohne Freigabe bleibt die Datei im Projektordner und die Oberfläche zeigt den nächsten Schritt an. Verwirfst du die Vorschau, bleibt die Auswahl erhalten und der Import löst keinen Suchlauf aus.
+
 Die Ordnerfreigabe gilt bis zum Widerruf. Der Dienst liest neue und veränderte Dateien in kleinen Gruppen und entfernt verschwundene Quellen aus dem Index. Eine Prüfung startet etwa alle 35 Sekunden. Bei großen Beständen kann der Aufbau länger dauern. „Aktualisieren“ zeigt den Stand der Vektoren. Nach einem Ausfall des Lesedienstes „Fehler erneut prüfen“ verwenden. Einzelne persönliche Notizen musst du für jedes Projekt separat auswählen. Beim Löschen einer Notiz entfernt der Dienst auch ihre verknüpften Fundstellen.
 
 | Format | Beleg und Grenzen |

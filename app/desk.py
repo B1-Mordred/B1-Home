@@ -869,7 +869,12 @@ class Desk:
                 self.db.execute("DELETE FROM past WHERE project=?",(p,))
         elif action=="import":
             sha=self.files.upload(p,a["path"],a["blob"])
-            result={"text":"Datei importiert. Für die Suche den Ordner freigeben.","hash":sha}
+            indexable=workspace.check(a["path"]) not in workspace.ARTIFACTS
+            scan=indexable and bool(self.shelf.epoch(p))
+            hint=("PPTX bleibt außerhalb des Suchindex." if not indexable else
+                  "Der Index wird aktualisiert." if scan else
+                  "Für die Suche unter „Wissen“ auf „Ordner freigeben“ klicken.")
+            result={"text":"Datei importiert. "+hint,"hash":sha,"scan":scan}
         elif action in ("write","patch"):
             sha=self.files.write(p,a["path"],a["body"],a["expected"])
             result={"text":"Gespeichert und geprüft · "+a["path"],"hash":sha}

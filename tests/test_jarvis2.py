@@ -1,5 +1,6 @@
 """JARVIS 2 acceptance cases. No outside services, model weights, or GPU required."""
 import asyncio
+import base64
 from collections import deque
 from io import BytesIO
 import os
@@ -29,6 +30,26 @@ class Flow(unittest.IsolatedAsyncioTestCase):
         f.desk=self.d=desk.Desk(f,{},self.root)
         self.plan=self.d.plan
         self.d.policy.change("A",4,dict(files=4,plan=4,python=4,rules=4))
+
+    async def test_import_message_uses_current_project_index_and_format(self):
+        async def upload(name,blob=b"Beispiel"):
+            session={}
+            pending=self.d.preview("A",session,dict(action="import",path=name,data=base64.b64encode(blob).decode()))
+            return await self.d.confirm("A",session,pending)
+
+        self.d.shelf.enable("B")
+        first=await upload("Probe.txt")
+        self.assertIn("Ordner freigeben",first["text"])
+        self.assertFalse(first["scan"])
+        self.assertFalse(self.d.shelf.epoch("A"))
+        self.d.shelf.enable("A")
+        second=await upload("Plan.md")
+        self.assertTrue(second["scan"])
+        self.assertIn("Index wird aktualisiert",second["text"])
+        self.assertNotIn("freigeben",second["text"])
+        slides=await upload("Folien.PPTX",b"PK\x03\x04")
+        self.assertFalse(slides["scan"])
+        self.assertIn("außerhalb des Suchindex",slides["text"])
 
     async def test_literal_citation_and_required_terms(self):
         goal="Nenne den Werkstoff des Bauteils Orion mit Beleg [1]."

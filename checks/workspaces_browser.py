@@ -4,11 +4,13 @@ import os
 import sys
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from playwright.async_api import async_playwright, expect
 
 sys.path[:0] = [str(Path(__file__).resolve().parents[1] / f) for f in (".", "tests", "checks")]
 import initiative_browser as baseline
+import test_desk
 import test_integration as integration
 from app import authority
 
@@ -21,6 +23,43 @@ AREAS = (
 
 class Browser(baseline.Browser):
     test_initiative = None
+
+    async def test_project_sources(self):
+        root = Path(self.temp.name) / "sources"
+        root.mkdir()
+        self.front.desk.files.root = root
+        self.startpatch(patch("app.shelf.application", test_desk.decode))
+        async with async_playwright() as pw:
+            browser = await pw.chromium.launch(headless=True, executable_path=os.getenv("CHROMIUM"),
+                args=["--disable-dev-shm-usage", "--disable-gpu", "--disable-background-networking"])
+            try:
+                page = await browser.new_page(reduced_motion="reduce")
+                page.set_default_timeout(7000)
+                await page.goto(str(self.site.make_url("/")))
+                await page.fill("#code", integration.secret("login"))
+                await page.click("#login button")
+                await page.click("#work")
+                await page.wait_for_selector('#deskProject:has-text("Allgemein")')
+                await page.click('[data-panel="sources"]')
+                await page.click("#indexToggle")
+                await page.click('#confirm button[value="yes"]')
+                await expect(page.locator("#indexToggle")).to_have_text("Index entfernen")
+                scans = []
+                page.on("request", lambda r: scans.append(r) if r.url.endswith("/api/desk")
+                        and r.method == "POST" and r.post_data_json.get("action") == "scan" else None)
+                await page.set_input_files("#sourceFile", dict(name="Probe.md", mimeType="text/plain", buffer=b"Orion"))
+                await page.click("#importSource")
+                await page.click('#confirm button[value="no"]')
+                await expect(page.locator("#deskMessage")).to_have_text("Verworfen.")
+                self.assertFalse(scans)
+                self.assertFalse((root / "Allgemein" / "Probe.md").exists())
+                await page.click("#importSource")
+                await page.click('#confirm button[value="yes"]')
+                await expect(page.locator("#deskMessage")).to_contain_text("Index wird aktualisiert")
+                await expect(page.locator("#docList")).to_contain_text("Probe.md")
+                self.assertEqual(len(scans), 1)
+            finally:
+                await browser.close()
 
     async def test_console(self):
         desk = self.front.desk

@@ -255,10 +255,11 @@
       return "Verworfen.";
     }
     const out=await sendAction("confirm",{token:preview.token,code});
+    if(op==="import")$("sourceFile").value="";
     if(op==="write")original={path:data.path,hash:out.hash};
     if(op==="disable"||op==="unlink")empty("evidence");
     if(op==="deletePlan"){job=null;empty("planDetail");}
-    if(op==="enable"||op==="rescan")await sendAction("scan");
+    if(op==="enable"||op==="rescan"||op==="import"&&out.scan)await sendAction("scan");
     await reload();
     return out.text;
   }
@@ -717,10 +718,7 @@
       const r=new FileReader();r.onload=()=>resolve(r.result);r.onerror=()=>reject(r.error);r.readAsDataURL(file);
     });
     if(mark!==epoch)return;
-    const result=await change("import",{path:file.name,data:url.split(",")[1]});
-    $("sourceFile").value="";
-    if(state?.watch){await sendAction("scan");await reload();}
-    return result;
+    return change("import",{path:file.name,data:url.split(",")[1]});
   });
   bind("indexToggle",()=>change(state.watch?"disable":"enable"));
   bind("scan",async()=>{await sendAction("scan");return reload();});
