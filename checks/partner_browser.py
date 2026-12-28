@@ -158,6 +158,35 @@ class Browser(baseline.Browser):
             await expect(meta).to_contain_text("Zur Buchung freigegeben")
             await expect(move).to_be_enabled()
 
+    async def test_inventory_lost_confirmation_reads_back_without_repeating_the_booking(self):
+        async with self.inventory_selection(shared=False) as (page,owner,ident,_):
+            confirmations=[]
+            async def disconnect(route):
+                req=route.request
+                if req.method!="POST" or req.post_data_json.get("action")!="confirm":
+                    return await route.continue_()
+                confirmations.append(True)
+                if len(confirmations)==2:
+                    response=await route.fetch()
+                    self.assertTrue(response.ok)
+                await route.abort()
+            await page.route("**/api/desk",disconnect)
+            for attempt,expected in enumerate((8,6),1):
+                await page.fill("#invAmount","2")
+                await page.click("#invMove")
+                await expect(page.locator("#preview")).to_contain_text("Rohlinge")
+                await page.fill("#extraCode",integration.secret("login"))
+                await page.click('#confirm button[value="yes"]')
+                await expect(page.locator("#invStatus")).to_contain_text("Bestätigung unklar")
+                await expect(page.locator("#invMove")).to_be_disabled()
+                await expect(page.locator("#invBody")).to_be_hidden()
+                await page.click("#invReconcile")
+                await expect(page.locator("#invBalance")).to_contain_text(f"{expected} Stück")
+                await expect(page.locator("#deskMessage")).to_contain_text("Keine Buchung wiederholt")
+                await expect(page.locator("#invAmount")).to_have_value("1")
+                self.assertEqual(len(confirmations),attempt)
+                self.assertEqual(self.front.desk.inventory.get(owner,ident)["stock"],expected)
+
     async def test_inventory(self):
         async with async_playwright() as pw:
             browser = await pw.chromium.launch(headless=True, executable_path=os.getenv("CHROMIUM"),

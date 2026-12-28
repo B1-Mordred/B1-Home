@@ -20,7 +20,7 @@ window.inventoryUI=({panel,sendAction,confirmAction,action,bind,options,block,re
     set("Props","");set("Aliases","");
     generation++;data=row=importing=focus=null;filter="all";
     hide("Movement",true);el("Move").disabled=true;
-    hide("Body",true);hide("New",true);
+    hide("Body",true);hide("New",true);hide("Reconcile",true);
     for(const id of ["Status","List","Title","Balance","Meta","Events","Bins","Grants","Places","Node","Relation"])text(id,"");
     for(const field of $("inventory").querySelectorAll("input"))field.value="";
     for(const box of $("inventory").querySelectorAll("details"))box.open=false;
@@ -49,13 +49,22 @@ window.inventoryUI=({panel,sendAction,confirmAction,action,bind,options,block,re
       choose(data.items.find(r=>r.id===next&&!r.archived)||null);
     }catch{if(generation===mark){reset();text("Status","Inventar konnte nicht geladen werden. Bitte aktualisieren.","error");}}
   }
+  on("Reconcile",async()=>{
+    const ident=focus;
+    await enter();
+    if(!data||panel.dataset.section!=="inventory")return;
+    if(!ident||row?.id!==ident)return "Bestand neu gelesen. Betroffenen Artikel vor einer weiteren Änderung prüfen.";
+    return "Bestand neu gelesen · "+row.stock+" "+row.unit+". "+
+      (row.own?"Buchungsjournal prüfen.":"Journal im Eigentümerprojekt prüfen lassen.")+" Keine Buchung wiederholt.";
+  });
+  const unavailable=e=>e instanceof TypeError||e instanceof SyntaxError||e.name==="NetworkError";
   async function invalidSelection(error,mark){
     if(mark!==generation)return;
     if(error.reason==="inventoryChanged"){
       const current=row?.id;
       reset();focus=current;
       await enter();
-    }else if(error instanceof TypeError||error instanceof SyntaxError||error.name==="NetworkError"){
+    }else if(unavailable(error)){
       reset();text("Status","Freigabe nicht prüfbar. Inventar aktualisieren und Bestand kontrollieren.","error");
     }
   }
@@ -80,7 +89,16 @@ window.inventoryUI=({panel,sendAction,confirmAction,action,bind,options,block,re
     if(!ok){await sendAction("discard");return "Verworfen.";}
     let r;
     try{r=await sendAction("confirm",{token:preview.token,code});}
-    catch(e){await invalidSelection(e,mark);throw e;}
+    catch(e){
+      if(mark!==generation)return;
+      if(e.reason==="confirmationUnknown"||unavailable(e)){
+        reset();focus=args.id||null;
+        const hint="Bestätigung unklar. Die Änderung kann bereits erfolgt sein. Bestand neu lesen und vor einer weiteren Buchung das Journal prüfen.";
+        text("Status",hint,"error");hide("Reconcile",false);
+        throw new Error(hint);
+      }
+      await invalidSelection(e,mark);throw e;
+    }
     if(mark!==generation)return;
     focus=r.id;
     await reload();
