@@ -68,6 +68,8 @@ $("connectBrowser").onclick=async()=>{
 };
 function signed(ok) {
   noteSession++;
+  noteSync=noteCheckAt=0;
+  announced.clear();
   noteRecovery=null;
   noteMessage("");
   if(!ok&&active)window.clearSearchOptions?.();
@@ -508,32 +510,50 @@ function noteMessage(message){
 $("notes").oninput=()=>noteMessage($("noteStatus").textContent);
 $("noteRefresh").onclick=()=>notes();
 $("noteCopy").onclick=()=>preview({body:$("body").value,due:noteDue(),copy:true});
-async function notes(){
+let noteSync=0,noteCheckAt=0;
+async function notes(background=false){
+  if(!active||background&&(noteSync||document.hidden))return;
   const session=noteSession,request=++noteRequest;
+  noteSync=request;
   try{
-    const list=await (await api("notes")).json();if(!active||session!==noteSession||request!==noteRequest)return;entries=list;
-    $("entries").replaceChildren();
-    for(const n of entries){
-      const p=document.createElement("p"),del=document.createElement("button");
-      p.textContent=n.body;del.textContent="Löschen";del.onclick=()=>preview({delete:n.id});
-      if(n.due){
-        p.append(element("small",new Date(n.due).toLocaleString("de-DE")));
-        n.reminderRow=p;
+    const list=await (await api("notes")).json();
+    if(!active||session!==noteSession||request!==noteRequest)return;
+    const changed=list.length!==entries.length||list.some((n,i)=>{
+      const previous=entries[i];
+      return n.id!==previous.id||n.body!==previous.body||n.due!==previous.due;
+    });
+    if(changed){
+      entries=list;
+      $("entries").replaceChildren();
+      for(const n of entries){
+        const p=document.createElement("p"),del=document.createElement("button");
+        p.textContent=n.body;del.textContent="Löschen";del.onclick=()=>preview({delete:n.id});
+        if(n.due){
+          p.append(element("small",new Date(n.due).toLocaleString("de-DE")));
+          n.reminderRow=p;
+        }
+        p.append(document.createElement("br"),del);$("entries").append(p);
       }
-      p.append(document.createElement("br"),del);$("entries").append(p);
     }
-    tick();
+    noteCheckAt=Date.now()+6000;
+    window.projectNotes?.(true);
+    if(!document.hidden)showDueNotes();
     if(noteRecovery){
       noteRecovery.saved=list.some(row=>row.id===noteRecovery.id);
       noteRecovery.checked=true;
       noteMessage(noteRecovery.saved?"Die Notiz wurde bereits gespeichert. Für eine zweite Notiz „Weitere Kopie prüfen“ wählen.":
         "Die Notiz ist im aktualisierten Bestand nicht vorhanden. Den Entwurf bei Bedarf erneut prüfen.");
     }
-  }catch(e){if(session===noteSession)error(e);}
+    return true;
+  }catch(e){
+    if(session!==noteSession||request!==noteRequest)return;
+    window.projectNotes?.(false);
+    if(!background)error(e);
+    noteCheckAt=Date.now()+6000;
+  }finally{if(noteSync===request)noteSync=0;}
 }
-// Refresh stale reminders after returning from another tab. Never share note contents.
 document.addEventListener("visibilitychange",()=>{
-  if(active&&!document.hidden&&entries.some(n=>n.due))notes();
+  if(active&&!document.hidden)notes();
 });
 async function preview(data){
   const session=noteSession,valid=()=>active&&session===noteSession;
@@ -596,6 +616,12 @@ $("notes").onsubmit=e=>{
 };
 function tick(){
   $("clock").textContent=new Date().toLocaleTimeString("de-DE",{hour:"2-digit",minute:"2-digit"});
+  if(!active||document.hidden||noteSync)return;
+  // Never announce a cached entry. A second tab may have deleted or postponed it.
+  const due=entries.some(n=>n.due&&n.due<=Date.now()&&!announced.has(n.id+":"+n.due));
+  if(Date.now()>=noteCheckAt||due)notes(true);
+}
+function showDueNotes(){
   for(const n of entries) if(active && n.due && n.due<=Date.now()){
     if(n.reminderRow){
       n.reminderRow.append(actionButton("Quittieren",()=>preview({ack:n.id})),
