@@ -10,7 +10,7 @@ import time
 from .. import authority, knowledge
 from ..nodes import catalog as c
 from ..valetudo import protocol as vacuum
-from . import active_projects, lan
+from . import active_projects, lan, profiles, upnp, visuals
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS discovery_ack (
@@ -19,6 +19,9 @@ CREATE TABLE IF NOT EXISTS discovery_ack (
 CREATE TABLE IF NOT EXISTS discovery_labels (
   project TEXT NOT NULL, device TEXT PRIMARY KEY, kind TEXT NOT NULL,
   via TEXT NOT NULL, name TEXT NOT NULL, room TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS discovery_visuals (
+  project TEXT NOT NULL, device TEXT PRIMARY KEY, model TEXT NOT NULL, manual INTEGER NOT NULL
 );
 """
 # No arbitrary network text, URL, IP, capability or command enters the desk.
@@ -29,12 +32,16 @@ TYPES = {
     "terminal": ("Raumterminal", "Im Arbeitsplatz koppeln", ("terminals", "world")),
     "mic": ("Mikrofon", "Audioeingang separat freigeben", ("speakers",)),
     "unknown": ("Unbekannter Dienst", "Keine Steuerung", ()),
+    **{
+        kind: (group.title, "Nur Dienstmeldung", group.tools)
+        for kind, group in profiles.GROUPS.items()
+    },
     "vacuum": ("Valetudo", "Unter Saugroboter zuordnen", ("vacuum",)),
     "wled": ("WLED", "Unter Licht zuordnen", ("wled",)),
 }
 METHODS = {
-    "mDNS": {"esp", "media", "terminal", "mic", "unknown"},
-    "SSDP": {"media"},
+    "mDNS": {"esp", "media", "terminal", "mic", "unknown", *profiles.GROUPS},
+    "SSDP": {"media", *upnp.LABELS},
     "AirPlay": {"media"},
     "WS-Discovery": {"camera"},
 }
@@ -57,7 +64,7 @@ HINTS = {
     ("esp", "mDNS"): "ESPHome · Ausstattung ungeprüft",
     ("terminal", "mDNS"): "Terminaldienst",
     ("mic", "mDNS"): "Audioeingang angekündigt",
-    ("unknown", "mDNS"): "Web- oder Druckdienst",
+    ("unknown", "mDNS"): "Webdienst",
 }
 
 
@@ -65,8 +72,8 @@ def read_snapshot(path):
     if path.is_symlink() or not path.is_file():
         return "waiting", []
     with path.open("rb") as f:
-        data = f.read(16385)
-    if len(data) > 16384:
+        data = f.read(lan.MAX_SNAPSHOT + 1)
+    if len(data) > lan.MAX_SNAPSHOT:
         raise ValueError()
     snapshot = c.fields(json.loads(data), ("at", "status", "items"))
     at = snapshot["at"]
@@ -88,7 +95,14 @@ def read_snapshot(path):
         raise ValueError()
     seen = set()
     for item in items:
-        c.fields(item, ("id", "kind", "via"))
+        c.fields(item, ("id", "kind", "via", "profiles", "visual"))
+        if "visual" in item and (
+            not isinstance(item["visual"], str)
+            or item["visual"] not in visuals.OPTIONS.get(item["kind"], {})
+        ):
+            raise ValueError()
+        if "profiles" in item or item["kind"] in profiles.GROUPS:
+            profiles.validate(item["kind"], item.get("profiles"), item["via"])
         ident = c.token(item["id"], 64)
         if ident in seen or item["kind"] not in METHODS[item["via"]]:
             raise ValueError()
@@ -149,6 +163,7 @@ class Directory:
     def erase(self, p):
         self.clear(p)
         self.db.execute("DELETE FROM discovery_labels WHERE project=?", (p,))
+        self.db.execute("DELETE FROM discovery_visuals WHERE project=?", (p,))
         self.db.execute("DELETE FROM discovery_ack WHERE project=?", (p,))
 
     def level(self, p, kind=None):
@@ -435,12 +450,23 @@ class Directory:
         rows = {}
         for item in items:
             k = item["kind"]
-            rows[item["id"]] = record(
-                k, item["id"], item["via"], True, features=HINTS[k, item["via"]]
-            )
+            if k in profiles.GROUPS:
+                features = " · ".join(item["profiles"])
+                row = record(k, item["id"], item["via"], True, features=features)
+                row["title"] = profiles.title(k, item["profiles"])
+                if k == "print3d" and row["title"] in item["profiles"]:
+                    row["features"] = " · ".join(
+                        ["3D-Drucker"]
+                        + [label for label in item["profiles"] if label != row["title"]]
+                    )
+            else:
+                row = record(k, item["id"], item["via"], True, features=HINTS[k, item["via"]])
+            row["visual"] = item.get("visual") or visuals.match(k, row["title"])
+            rows[item["id"]] = row
         saved = set()
-        for owner, ident, kind, via, name, room in self.db.execute(
-            "SELECT project,device,kind,via,name,room FROM discovery_labels"
+        for owner, ident, kind, via, name, room, model, manual in self.db.execute(
+            """SELECT l.project,l.device,l.kind,l.via,l.name,l.room,v.model,v.manual
+               FROM discovery_labels l LEFT JOIN discovery_visuals v USING(project,device)"""
         ):
             row = rows.get(ident)
             if owner != p or row and row["kind"] != kind:
@@ -452,6 +478,8 @@ class Directory:
                     kind, ident, via, False if status == "ready" else None
                 )
             rows[ident].update(name=name, room=room)
+            if model in visuals.OPTIONS.get(kind, {}) and (manual or not row):
+                rows[ident].update(visual=model, visualManual=bool(manual))
         self.adapters(p, rows)
         output = []
         for r in rows.values():
@@ -460,6 +488,11 @@ class Directory:
                 continue
             r["editable"] = not r["managed"] and limit >= 2
             r["saved"] = not r["managed"] and r["id"] in saved
+            if choices := visuals.OPTIONS.get(r["kind"]):
+                if not r.get("visual"):
+                    r["visual"] = visuals.match(r["kind"], r["name"], r["title"])
+                if r["editable"]:
+                    r["visualOptions"] = choices
             output.append(r)
         output.sort(
             key=lambda r: (r["online"] is not True, r["kind"], r["name"], r["id"])
@@ -476,7 +509,7 @@ class Directory:
     def validate(self, p, verb, data):
         row = self.find(p, data["id"])
         if verb == "save" and row["online"]:
-            c.fields(data, ("id", "name", "room"))
+            c.fields(data, ("id", "name", "room", "visual"))
             name = c.label(data["name"])
             room = c.label(data["room"])
             if any(
@@ -487,6 +520,13 @@ class Directory:
             ):
                 raise ValueError()
             detail = f"{name} · {room} ins Verzeichnis aufnehmen"
+            if data.get("visual", "") != "":
+                if (
+                    not isinstance(data["visual"], str)
+                    or data["visual"] not in row.get("visualOptions", {})
+                ):
+                    raise ValueError()
+                detail += " · Darstellung " + row["visualOptions"][data["visual"]]
         elif verb == "forget" and row["saved"]:
             c.fields(data, ("id",))
             detail = "Name und Raum aus dem Verzeichnis löschen"
@@ -536,6 +576,9 @@ class Directory:
         if proof != c.digest(row):
             raise ValueError()
         with self.db:
+            self.db.execute(
+                "DELETE FROM discovery_visuals WHERE device=? AND project=?", (row["id"], p)
+            )
             if verb == "forget":
                 self.db.execute(
                     "DELETE FROM discovery_labels WHERE device=? AND project=?",
@@ -556,6 +599,14 @@ class Directory:
                     WHERE discovery_labels.project=excluded.project""",
                     (p, row["id"], row["kind"], row["via"], data["name"], data["room"]),
                 )
+                # Name-only clients (including voice) preserve the explicit choice.
+                manual = data.get("visual", row.get("visual") if row.get("visualManual") else "")
+                detected = "" if row.get("visualManual") else row.get("visual", "")
+                if manual or detected:
+                    self.db.execute(
+                        "INSERT INTO discovery_visuals VALUES(?,?,?,?)",
+                        (p, row["id"], manual or detected, int(bool(manual))),
+                    )
             self.d.schedule.log(p, "Geräte", "Verzeichniseintrag aktualisiert")
         self.d.revision[p] = self.d.revision.get(p, 0) + 1
         with self.db:

@@ -1,5 +1,5 @@
 "use strict";
-window.apartmentUI=({panel,bind,house})=>{
+window.apartmentUI=({panel,bind,house,gallery})=>{
   const canvas=$("apCanvas"),stage=$("apStage"),select=$("roomFocus"),place=$("apPlace");
   const controls={items:"Möbel",devices:"Geräte",lights:"Licht",temperature:"Temperatur",humidity:"Feuchte",presence:"Anwesenheit",vacuum:"Sauger"};
   const show={items:true,devices:true,lights:true,temperature:false,humidity:false,presence:false,vacuum:false};
@@ -71,7 +71,6 @@ window.apartmentUI=({panel,bind,house})=>{
       model={key,project:s.project,rooms:floor,enabled:!!s.house?.level,imported:!!s.house?.hasScene};
       mode=model.imported?"3d":"sketch";fit();
     }
-    model.visual=new Map((s.discovery?.devices||[]).map(d=>[d.id,d.visual]));
     $("apartment").hidden=false;
     $("apPlan").parentElement.parentElement.hidden=!model.enabled;
     enter(panel.dataset.section);
@@ -258,7 +257,7 @@ window.apartmentUI=({panel,bind,house})=>{
     const draft=place.open&&!place.hidden?position():null;
     for(const row of live?.devices||[]){
       const pose=draft?.id===row.id?draft:row.pose;
-      devices.push({room:row.room,kind:row.kind,visual:model.visual?.get(row.id),pose});
+      devices.push({room:row.room,kind:row.kind,visual:gallery.get(row.id)?.visual,pose});
       const r=model.rooms.find(r=>r.name===row.room);
       if(show.lights&&r&&row.light?.brightness)lights.push({...row.light,room:r.name,
         x:r.x+(pose?.x??r.width/2),y:r.y+(pose?.y??r.depth/2),z:pose?.z??120});
@@ -303,7 +302,8 @@ window.apartmentUI=({panel,bind,house})=>{
       const p=draft?.id===d.id?draft:d.pose,r=model.rooms.find(r=>r.name===d.room);
       if(!p||!r||focus&&d.room!==select.value)continue;
       const [x,y]=project(r.x+p.x,r.y+p.y,p.z);
-      tag((p===draft?"Entwurf · ":"")+d.name,x,y-18,null,p===draft?"apDraft":"apPin");
+      const inspect=p!==draft&&gallery.get(d.id)?()=>gallery.open(d.id):null;
+      tag((p===draft?"Entwurf · ":"")+d.name,x,y-18,inspect,p===draft?"apDraft":"apPin");
     }
   }
   function pick(px,py){
@@ -371,5 +371,5 @@ window.apartmentUI=({panel,bind,house})=>{
   }
   new ResizeObserver(draw).observe(stage);
   document.addEventListener("visibilitychange",()=>enter(panel.dataset.section));
-  return {enter,reset,render,openRoom};
+  return {enter,reset,render,openRoom,refreshDevices:()=>{if(enabled())refresh();}};
 };

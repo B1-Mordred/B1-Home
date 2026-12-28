@@ -1,4 +1,4 @@
-"""Fixed local multicast profiles. Never dereference a LOCATION, XAddr or TXT value."""
+"""Local multicast discovery. Never dereference a LOCATION, XAddr or TXT value."""
 
 import asyncio
 import os
@@ -16,11 +16,13 @@ from defusedxml.ElementTree import fromstring
 from ..nodes import catalog as c
 from ..nodes import discovery as dns
 from ..nodes import rpc
+from . import profiles, upnp, visuals
 
 SNAPSHOT = Path("/discovery/services.json")
 INTERVAL = 30
 FRESH = 85
 MAX = 64
+MAX_SNAPSHOT = 32768
 GROUP = "239.255.255.250"
 RENDERER = "urn:schemas-upnp-org:device:MediaRenderer:1"
 SOAP = "http://www.w3.org/2003/05/soap-envelope"
@@ -67,6 +69,13 @@ def service_id(info):
         return c.digest(info.name.casefold())
 
 
+def host_id(info):
+    # Group aliases, queues and displays by advertised local host, across DHCP changes.
+    # This identity is never used to open a connection or grant permission.
+    if 1 <= len(info.name) <= 255 and 7 < len(info.server) <= 255:
+        return c.digest(info.server.casefold())
+
+
 # Browsers join through their existing HTTPS pairing request. Native clients may
 # advertise the optional B1 profiles. Advertisements confer no account or access.
 PROFILES = {
@@ -76,22 +85,62 @@ PROFILES = {
     "_b1-terminal": ("terminal", 443, service_id),
     "_b1-mic": ("mic", 443, service_id),
     "_microphone": ("mic", 443, service_id),
-    "_ipp": ("unknown", 631, service_id),
     "_http": ("unknown", 80, service_id),
     "_https": ("unknown", 443, service_id),
 }
 SERVICES = [
-    dns.Service(prefix + "._tcp.local.", port, fn)
-    for prefix, (_, port, fn) in PROFILES.items()
-]
+    dns.Service(prefix + "._tcp.local.", port, fn) for prefix, (_, port, fn) in PROFILES.items()
+] + [dns.Service(service, None, host_id) for service in sorted(profiles.DIRECT)]
+ROTATING = sorted(
+    service
+    for service, (group, _) in profiles.SERVICES.items()
+    if group != "registered" and service not in profiles.DIRECT
+)
+WINDOW = 16
 
 
-async def mdns(local, targets=None, metadata=None):
+def round_services(index):
+    """Some devices answer only direct type queries. Revisit these in bounded batches."""
+    start = index % ((len(ROTATING) + WINDOW - 1) // WINDOW) * WINDOW
+    return SERVICES + [
+        dns.Service(name, None, host_id, 1) for name in ROTATING[start : start + WINDOW]
+    ]
+
+
+def advertised(service):
+    """Resolve only a single local DNS-SD type. Ignore subdomains and adapter types."""
+    from zeroconf import BadTypeInNameException, service_type_name
+
+    if not re.fullmatch(r"_[a-z0-9][a-z0-9_-]{0,61}\._(?:tcp|udp)\.local\.", service):
+        return
+    if service.removesuffix(".local.") in profiles.RESERVED:
+        return
+    try:
+        service_type_name(service, strict=False)
+    except BadTypeInNameException:
+        return
+    kind, _ = profiles.SERVICES.get(service, ("other", ""))
+    priority = (
+        0 if profiles.CREALITY.fullmatch(service) else {"registered": 2, "other": 3}.get(kind, 1)
+    )
+    return dns.Service(service, None, host_id, priority)
+
+
+async def mdns(local, targets=None, metadata=None, recent=None, index=0, hints=None):
     from ..adapters.reader import observed
 
     candidates = {}
+    models = {}
 
     def capture(kind, info, ident, ip):
+        if hints is not None:
+            category = profiles.SERVICES.get(kind, ("", ""))[0]
+            if kind in {"_googlecast._tcp.local.", "_airplay._tcp.local."}:
+                category = "media"
+            if model := visuals.announced(category, info):
+                hints[key(category, ident)] = model
+        if profiles.CREALITY.fullmatch(kind):
+            models[kind, ident, ip] = profiles.creality_model(info)
         if metadata is not None and kind == "_googlecast._tcp.local.":
 
             def field(key):
@@ -103,32 +152,39 @@ async def mdns(local, targets=None, metadata=None):
             candidates[ident] = row
 
     results = await dns.browse_many(
-        SERVICES, local, capture if targets is not None or metadata is not None else None
+        round_services(index), local, capture, advertised=advertised, recent=recent
     )
     if targets is not None:
-        for ident, ip in results["_http._tcp.local."].items():
+        for ident, ip in results.get("_http._tcp.local.", {}).items():
             if ident in candidates and candidates[ident]["ip"] == ip:
                 targets[key("unknown", ident)] = candidates[ident]
-    return [
-        (
-            PROFILES[type_.split(".")[0]][0],
-            ident,
-            ip,
-            "AirPlay" if type_.startswith("_airplay.") else "mDNS",
-        )
-        for type_, items in results.items()
-        for ident, ip in items.items()
-    ]
+    rows = []
+    for service, items in results.items():
+        if profiles.CREALITY.fullmatch(service):
+            rows.extend(
+                ("print3d", ident, ip, models.get((service, ident, ip), "Creality"))
+                for ident, ip in items.items()
+            )
+            continue
+        prefix = service.removesuffix("._tcp.local.")
+        if prefix in PROFILES:
+            kind = PROFILES[prefix][0]
+            method = "AirPlay" if service == "_airplay._tcp.local." else "mDNS"
+        else:
+            kind, method = profiles.SERVICES.get(service, ("other", "DNS-SD"))
+        rows.extend((kind, ident, ip, method) for ident, ip in items.items())
+    return rows
 
 
-def ssdp_query():
+def ssdp_query(inventory=False):
+    target = "ssdp:all" if inventory else RENDERER
     return (
         f'M-SEARCH * HTTP/1.1\r\nHOST: {GROUP}:1900\r\nMAN: "ssdp:discover"\r\n'
-        f"MX: 2\r\nST: {RENDERER}\r\n\r\n"
+        f"MX: 2\r\nST: {target}\r\n\r\n"
     ).encode("ascii")
 
 
-def ssdp(packet):
+def ssdp_rows(packet, hints=None):
     if len(packet) > 8192 or not packet.endswith(b"\r\n\r\n"):
         return []
     status, *lines = packet[:-4].decode("latin1").split("\r\n")
@@ -141,17 +197,25 @@ def ssdp(packet):
         if not sep or name in headers:
             return []
         headers[name] = value.strip()
-    if headers.get("st", "").lower() != RENDERER.lower():
-        return []
     usn = headers.get("usn", "").lower()
     value, _, kind = usn.partition("::")
-    if (
-        kind == RENDERER.lower()
-        and value.startswith("uuid:")
-        and (ident := valid_uuid(value[5:]))
-    ):
-        return [ident]
-    return []
+    if kind != headers.get("st", "").lower() or not value.startswith("uuid:"):
+        return []
+    if kind == RENDERER.lower() and (ident := valid_uuid(value[5:])):
+        group, method = "media", "SSDP"
+    elif kind in upnp.PROFILES and re.fullmatch(r"[a-z0-9][a-z0-9._-]{3,95}", value[5:]):
+        group, label = upnp.PROFILES[kind]
+        ident, method = c.digest(value), "SSDP/" + label
+    else:
+        return []
+    if hints is not None and (model := visuals.match(group, headers.get("server"))):
+        hints[key(group, ident)] = model
+    return [(group, ident, method)]
+
+
+def ssdp(packet):
+    """Only original renderer UUIDs are eligible for the media setup wizard."""
+    return [ident for group, ident, _ in ssdp_rows(packet) if group == "media"]
 
 
 def probe(message):
@@ -190,8 +254,8 @@ def onvif(packet, message):
     return result
 
 
-async def responses(interface, camera):
-    """Unicast responses to one service-specific query, limited to this interface."""
+async def responses(interface, camera, hints=None):
+    """Bounded local multicast discovery, with unicast replies on the selected interface."""
     message = "urn:uuid:" + str(uuid.uuid4())
     kind, protocol, port, query = (
         ("camera", "WS-Discovery", 3702, probe(message))
@@ -209,62 +273,112 @@ async def responses(interface, camera):
         )
         sock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 1)
         await loop.sock_sendto(sock, query, (GROUP, port))
+        if not camera:
+            await loop.sock_sendto(sock, ssdp_query(inventory=True), (GROUP, port))
         try:
             async with asyncio.timeout(3):
                 for _ in range(96):
                     packet, (ip, _) = await loop.sock_recvfrom(sock, 16385)
                     if not dns.local_address(ip, [interface]):
                         continue
-                    for ident in onvif(packet, message) if camera else ssdp(packet):
-                        result.append((kind, ident, ip, protocol))
+                    if camera:
+                        result.extend(
+                            (kind, ident, ip, protocol) for ident in onvif(packet, message)
+                        )
+                    else:
+                        result.extend(
+                            (group, ident, ip, via) for group, ident, via in ssdp_rows(packet, hints)
+                        )
         except TimeoutError:
             pass
     return result
+
+
+GENERIC = {"registered": 1, "workstation": 2, "unknown": 3, "other": 4}
 
 
 def summarize(rows, preferred=None):
     # Drop conflicting announcements. Keep a generic service only if the host
     # did not offer a more specific identity. Discard addresses at this boundary.
     hosts = defaultdict(set)
+    labels = defaultdict(set)
+    known = set()
+    media = set()
+    # Keep an existing AirGradient adapter's stable HTTP identity if the same
+    # unit also advertises its vendor service. Other categories still block it.
+    if preferred:
+        air = {
+            ip
+            for kind, ident, ip, _ in rows
+            if kind == "unknown"
+            and preferred.get(key(kind, ident), {}).get("family") == c.digest("airgradient")
+        }
+        rows = [
+            r for r in rows if not (r[0] == "climate" and r[3] == "AirGradient" and r[2] in air)
+        ]
     for kind, ident, ip, method in rows:
         hosts[kind, ident].add(ip)
-    known = {ip for kind, _, ip, _ in rows if kind != "unknown"}
+        if kind in profiles.GROUPS:
+            via = "SSDP" if method.startswith("SSDP/") else "mDNS"
+            labels[kind, ident, ip, via].add(method.removeprefix("SSDP/"))
+        if kind not in GENERIC:
+            known.add(ip)
+        if kind == "media":
+            media.add(ip)
     emitted = set()
     results = []
 
     def priority(row):
         kind, ident, ip, method = row
-        # A TV may advertise AirPlay alongside DLNA or Cast. Prefer a playable protocol.
+        # A specific device wins over generic web and workstation announcements.
+        # Keep the existing HTTP sensor identity when a workstation is also present.
+        sensor = kind == "unknown" and preferred and key(kind, ident) in preferred
         return (
+            kind in GENERIC,
+            not sensor,
+            GENERIC.get(kind, 0),
             kind,
-            method == "AirPlay",
-            not (preferred and key(kind, ident) in preferred),
+            method == "AirPlay" or method.startswith("SSDP/"),
             ident,
             ip,
         )
 
     for kind, ident, ip, method in sorted(rows, key=priority):
-        if len(hosts[kind, ident]) != 1 or kind == "unknown" and ip in known:
+        generic = kind in GENERIC
+        if len(hosts[kind, ident]) != 1 or generic and ip in known:
             continue
-        if (kind, ip) in emitted:
+        if kind == "tv" and ip in media:
             continue
-        emitted.add((kind, ip))
-        results.append({"id": key(kind, ident), "kind": kind, "via": method})
+        slot = ("generic" if generic else kind, ip)
+        if slot in emitted:
+            continue
+        emitted.add(slot)
+        item = {"id": key(kind, ident), "kind": kind, "via": method}
+        if kind in profiles.GROUPS:
+            via = "SSDP" if method.startswith("SSDP/") else "mDNS"
+            item.update(
+                via=via, profiles=sorted(labels[kind, ident, ip, via])[: profiles.MAX_LABELS]
+            )
+        results.append(item)
     return results[:MAX]
 
 
-async def collect(local, targets=None, players=None):
+async def collect(local, targets=None, players=None, *, recent=None, index=0):
     if not local:
         return "interface", []
     metadata = {}
-    jobs = [mdns(local, targets, metadata) if players is not None else mdns(local, targets)]
+    hints = {}
+    jobs = [mdns(local, targets, metadata if players is not None else None, recent, index, hints)]
     for interface in local[:8]:
-        jobs.extend([responses(interface, False), responses(interface, True)])
+        jobs.extend([responses(interface, False, hints), responses(interface, True)])
     parts = await asyncio.gather(*jobs, return_exceptions=True)
     valid = [rows for rows in parts if isinstance(rows, list)]
     status = "ready" if len(valid) == len(parts) else "partial" if valid else "error"
     rows = [r for part in valid for r in part]
     items = summarize(rows, targets)
+    for item in items:
+        if model := hints.get(item["id"]):
+            item["visual"] = model
     if players is not None and status == "ready":
         approved = {r["id"]: r["via"] for r in items if r["kind"] == "media"}
         for kind, ident, ip, via in rows:
@@ -288,6 +402,9 @@ async def main():
 
     enabled = os.getenv("B1_ADAPTERS_ENABLED") == "true"
     os.umask(0o077)
+    recent = {}
+    previous = ()
+    index = 0
     while True:
         started = time.monotonic()
         targets = {} if enabled else None
@@ -296,7 +413,13 @@ async def main():
             local = dns.interfaces(
                 ifaddr.get_adapters(), os.getenv("B1_DISCOVERY_INTERFACE", "")
             )
-            status, items = await asyncio.wait_for(collect(local, targets, players), 10)
+            if tuple(local) != previous:
+                recent.clear()
+                previous = tuple(local)
+            status, items = await asyncio.wait_for(
+                collect(local, targets, players, recent=recent, index=index), 10
+            )
+            index += 1
         except (OSError, ValueError, RuntimeError, TypeError):
             status, items = "error", []
         if enabled:

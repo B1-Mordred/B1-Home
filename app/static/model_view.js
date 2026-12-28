@@ -1,7 +1,7 @@
 "use strict";
 // Local viewer for workshop, comparison, pinned copies and room terminals. One worker per open
 // model. Never queue more than one redraw while the worker is busy.
-window.modelPreview=(canvas,{reset,info,pick,ready=()=>{}})=>{
+window.modelPreview=(canvas,{reset,info,pick,ready=()=>{},hologram=false})=>{
   // This module also runs on the isolated terminal, without desk or project APIs.
   function element(tag,text,cls){
     const node=document.createElement(tag);
@@ -55,6 +55,7 @@ window.modelPreview=(canvas,{reset,info,pick,ready=()=>{}})=>{
     turn=axis===1?.43:-.67;
     tilt=axis===2?-.34:.52;
     roll=dimension!=null?0:axis===2?1.33:axis===1?-2.6:0;
+    if(hologram){turn=-.51;tilt=.32;roll=0;}
     zoom=1;pan=[0,0];
   }
   function home(){if(source){orient();render();}}
@@ -126,8 +127,8 @@ window.modelPreview=(canvas,{reset,info,pick,ready=()=>{}})=>{
     if(!source)return;
     if(pending){queued=true;return;}
     pending=true;queued=false;ready(false);
-    const accent=getComputedStyle(document.body).getPropertyValue("--ring-light").split(",").map(Number);
-    worker.postMessage({parts:initial?source:undefined,part:selected,coord:dimension,turn,tilt,roll,zoom,pan,
+    const accent=hologram?[80,230,255]:getComputedStyle(document.body).getPropertyValue("--ring-light").split(",").map(Number);
+    worker.postMessage({parts:initial?source:undefined,part:selected,coord:dimension,turn,tilt,roll,zoom,pan,hologram,
       axis,explode,accent,section:mode==="cut"?amount.valueAsNumber/100:null,width:canvas.width,height:canvas.height});
     initial=false;
   }
@@ -154,6 +155,7 @@ window.modelPreview=(canvas,{reset,info,pick,ready=()=>{}})=>{
       return Math.max(...values)-Math.min(...values);
     });
     axis=spread[2]===Math.max(...spread)?2:spread.indexOf(Math.max(...spread));
+    if(hologram)axis=2;
     if(saved)axis=saved.axis;
     axes.value=String(axis);orient();
     if(saved)({turn,tilt,roll,zoom,pan}=saved);

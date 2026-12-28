@@ -32,6 +32,11 @@ Speichern und Entfernen erfordern Stufe 2 und den lokalen Code. Das ändert
 ausschließlich die Modellposition. ESP-Sensoren verwenden ihre hinterlegten
 Koordinaten. Gerätemodelle sind schematisch.
 
+Über den Namen eines platzierten Geräts im 2D- oder 3D-Plan öffnest du die
+[Geräteansicht](JARVIS-12.0.md#geräte-in-3d-und-im-grundriss), wenn das Gerät
+für dich im Verzeichnis sichtbar ist. Die Skizze zeigt symbolische Markierungen
+pro Raum. Im interaktiven Plan gelten die gespeicherten Koordinaten.
+
 JARVIS liest die freigegebenen Zustände bei sichtbarem Plan etwa alle fünf Sekunden.
 Beim Verlassen der Ansicht stoppt das Abrufen. Das Modell speichert keine Bewegungs-
 oder Sensordaten. Die bisherigen Gerätesteuerungen behalten ihre Freigaben.

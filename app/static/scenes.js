@@ -194,9 +194,10 @@ window.dayScene=({show})=>{
   },10000);
   return {enter:s=>{invalidate();data=s;paint();},reset:()=>{invalidate();data=null;offset=0;window.lightRing.mirror(null);track.replaceChildren();}};
 };
-window.roomScene=({show,action,wled})=>{
+window.roomScene=({show,action,wled,gallery})=>{
   const svg=$("floorModel"),select=$("roomFocus"),contents=$("roomContents");
-  let rooms=[],devices=[],lamps=[],selected="",revision=0,project="";
+  let rooms=[],devices=[],lamps=[],selected="",revision=0,project="",hasCameras=false,hasScene=false;
+  const directory=element("div",undefined,"dvRoomList");
   const targets=new Map();
   function reset(){
     targets.clear();project="";
@@ -204,7 +205,7 @@ window.roomScene=({show,action,wled})=>{
   }
   function clear(){
     revision++;rooms=[];devices=[];lamps=[];selected="";
-    select.replaceChildren();svg.replaceChildren();contents.replaceChildren();
+    select.replaceChildren();svg.replaceChildren();contents.replaceChildren();directory.replaceChildren();
     $("roomStudio").hidden=true;
   }
   function choose(name,id){
@@ -274,13 +275,27 @@ window.roomScene=({show,action,wled})=>{
         sceneShape(marker,"circle",{cx:px,cy:py,r:radius*1.7,class:"floorHalo"});
         sceneShape(marker,"circle",{cx:px,cy:py,r:radius,class:"lampPin","stroke-width":radius*.24});
       });
+      gallery?.pins(svg,room,project,unit*.97,
+        r=>r.kind!=="wled"||!lights.some(l=>l.name===r.name));
     }
+  }
+  function showDevices(){
+    const room=select.value;
+    const entries=gallery?.forRoom(room)||[];
+    directory.replaceChildren();
+    for(const d of devices.filter(r=>r.kind!=="wled"&&(r.room||"")===room)){
+      if(!entries.some(r=>r.id===d.id))
+        directory.append(element("p",d.name+(d.online===false?" · offline":"")));
+    }
+    for(const d of entries)directory.append(gallery.button(d));
+    if(!directory.childElementCount&&!lamps.some(r=>(r.room||"")===room))
+      directory.append(element("small",room?"Keine Geräte zugeordnet.":"Noch kein Raum eingerichtet."));
+    directory.hidden=!directory.childElementCount;
   }
   function view(){
     revision++;
     const room=select.value;
     drawing();
-    const rows=devices.filter(r=>r.kind!=="wled"&&(r.room||"")===room);
     const lights=lamps.filter(r=>(r.room||"")===room);
     contents.replaceChildren();
     const lamp=lights.find(r=>r.device===selected)||lights[0];
@@ -317,8 +332,7 @@ window.roomScene=({show,action,wled})=>{
       reply.setAttribute("role","status");
       contents.append(choice,l,tone,element("small","Zielwert · maximal "+lamp.maximum+" %"),apply,off,reply);
     }
-    for(const d of rows)contents.append(element("p",d.name+(d.online===false?" · offline":"")));
-    if(!lamp&&!rows.length)contents.append(element("small",rooms.length?"Keine Geräte zugeordnet.":"Noch kein Raum eingerichtet."));
+    contents.append(directory);showDevices();
   }
   select.onchange=()=>choose(select.value);
   $("roomDevices").onclick=()=>show("nodes");
@@ -328,22 +342,40 @@ window.roomScene=({show,action,wled})=>{
     clear();
     if(s.initiative.stopped)return;
     project=s.project;
+    hasCameras=!!s.cameras;
+    hasScene=!!s.house?.hasScene;
     rooms=s.nodes?.floor&&s.nodes.rooms.length?s.nodes.rooms:(s.house?.rooms||[]);
-    devices=s.house?.devices||[];
+    // Use the live directory for placed devices, without retaining a second,
+    // potentially stale copy of the same label in the automation list.
+    const placed=new Set((s.discovery?.devices||[]).filter(r=>r.room).map(r=>r.id));
+    devices=(s.house?.devices||[]).filter(d=>d.kind==="wled"||!placed.has(d.id));
     lamps=(s.wled?.devices||[]).filter(l=>l.level>=1).map(l=>{
       const entry=devices.find(d=>d.kind==="wled"&&d.id===l.catalogId);
       const room=rooms.find(r=>r.name.toLowerCase()===l.room?.toLowerCase());
       return {...l,room:entry?.room||room?.name||l.room||""};
     });
+    refreshDevices(previous,old,true);
+  }
+  function refreshDevices(previous=select.value,old=selected,full=false){
+    if(!project)return;
     const names=new Set([...rooms,...devices,...lamps].map(r=>r.room??(r.x!=null?r.name:"")));
-    if(!names.size&&s.cameras)return;
+    for(const name of gallery?.rooms()||[]){
+      if(![...names].some(n=>n.toLowerCase()===name.toLowerCase()))names.add(name);
+    }
+    select.replaceChildren();
+    if(!names.size&&hasCameras){
+      $("roomStudio").hidden=true;svg.replaceChildren();contents.replaceChildren();directory.replaceChildren();return;
+    }
     for(const n of names)select.add(new Option(n||"Ohne Raum",n));
     select.hidden=!names.size;
     svg.toggleAttribute("hidden",!names.size);
-    $("roomPlanLabel").textContent=rooms.length?"Grundriss · Geräte je Raum":"Raumübersicht · ohne Grundriss";
+    $("roomPlanLabel").textContent=rooms.length?"Grundriss · Gerätesymbole je Raum":"Raumübersicht · ohne Grundriss";
     $("roomStudio").hidden=false;
-    const largest=s.house?.hasScene?[...rooms].sort((a,b)=>b.width*b.depth-a.width*a.depth)[0]:null;
+    if(!full&&names.has(previous)&&contents.contains(directory)){
+      select.value=previous;drawing();showDevices();return;
+    }
+    const largest=hasScene?[...rooms].sort((a,b)=>b.width*b.depth-a.width*a.depth)[0]:null;
     choose(names.has(previous)?previous:lamps[0]?.room||largest?.name||[...names][0]||"",old);
   }
-  return {render,reset};
+  return {render,reset,refreshDevices};
 };

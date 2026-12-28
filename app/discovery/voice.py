@@ -7,6 +7,7 @@ from ..nodes import catalog as c
 from ..speakers import capabilities, privacy
 from ..speakers.profiles import normal
 from ..wled.voice import label
+from . import profiles
 
 RIGHTS = {
     "wled": "wled",
@@ -15,11 +16,22 @@ RIGHTS = {
     "mic": "duplex",
     "vacuum": "vacuum",
     "terminal": "world",
+    **{k: g.voice_right for k, g in profiles.GROUPS.items() if g.voice_right},
 }
+ADMIN_ONLY = {"unknown", *(k for k, g in profiles.GROUPS.items() if g.admin_voice)}
 
 
 def parse(text):
     phrase = normal(text).removeprefix("bitte ")
+    if phrase.replace("v n c server", "vnc server").replace("vncserver", "vnc server") in {
+        "welche vnc server sind online",
+        "welche vnc server gibt es",
+        "suche vnc server",
+        "ist ein vnc server online",
+        "gibt es einen vnc server",
+        "hast du einen vnc server gefunden",
+    }:
+        return "vnc"
     if phrase in {
         "welche sensorwerte gibt es",
         "lies die sensorwerte vor",
@@ -63,7 +75,7 @@ def visible(ctx, directory):
         r
         for r in directory.state(ctx.project)["devices"]
         if (r["kind"] not in RIGHTS or capabilities.permitted(ctx, RIGHTS[r["kind"]]))
-        and (r["kind"] != "unknown" or ctx.person.role == "admin")
+        and (r["kind"] not in ADMIN_ONLY or ctx.person.role == "admin")
     ]
 
 
@@ -144,6 +156,16 @@ def handle(ctx, op):
         return directory.d.adapters.spoken(ctx.project)
     rows = visible(ctx, directory)
     online = [r for r in rows if r["online"]]
+    if op == "vnc":
+        if ctx.person.role != "admin":
+            raise ValueError()
+        online = [r for r in online if r["kind"] == "vnc"]
+        if not online:
+            return "Mir liegt keine aktuelle Meldung eines VNC-Servers vor."
+        names = [r["name"] + " im Raum " + r["room"] for r in online if r["saved"]]
+        count = "Ein VNC-Server hat" if len(online) == 1 else f"{len(online)} VNC-Server haben"
+        result = count + " sich im Heimnetz gemeldet."
+        return result + (" " + ", ".join(names[:3]) + "." if names else "")
     if op == "search":
         if prompt := question(ctx, directory, rows):
             return prompt
