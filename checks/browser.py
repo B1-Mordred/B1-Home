@@ -547,6 +547,8 @@ async def main():
                             await page.wait_for_selector('#calendarRows:has-text("Serientermin Atlas")')
                             assert await page.locator("#calendarRows .card").count()==2
                             await page.click("#captureTitle")
+                            from checks.organizer_browser import check_capture_source
+                            await check_capture_source(page)
                             await page.fill("#captureBody","Bitte das Angebot morgen prüfen.")
                             await page.click("#extractTasks")
                             await page.wait_for_selector('#leadRows:has-text("Angebot")')

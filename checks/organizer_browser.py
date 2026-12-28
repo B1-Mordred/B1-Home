@@ -3,6 +3,40 @@
 from datetime import date, timedelta
 
 
+async def check_capture_source(page):
+    await page.click("#extractTasks")
+    await page.wait_for_selector('#deskMessage:has-text("eigenen Text eingeben")')
+    await page.evaluate('()=>$("captureDoc").add(new Option("Testquelle.md","37201"))')
+    body="Bitte Musterkarte prüfen."
+    seen=[]
+
+    async def intercept(route):
+        data=route.request.post_data_json if route.request.method=="POST" else {}
+        if data.get("kind")!="extract":
+            await route.fallback()
+            return
+        seen.append({k:data[k] for k in ("body","doc") if k in data})
+        phrase="Bitte Zeichnung prüfen." if data.get("doc") else data["body"]
+        await route.fulfill(json=dict(origin="Test",suggestions=[dict(kind="task",phrase=phrase,due=0)]))
+
+    await page.route("**/api/desk",intercept)
+    try:
+        await page.fill("#captureBody",body)
+        for doc in ("37201","","37201",""):
+            await page.select_option("#captureDoc",doc)
+            assert await page.is_disabled("#captureBody")==bool(doc)
+            assert await page.input_value("#captureBody")==body
+            assert not await page.text_content("#leadRows")
+            assert ("Dokument" if doc else "eigene Text") in await page.text_content("#captureSource")
+            await page.click("#extractTasks")
+            expected="Zeichnung" if doc else "Musterkarte"
+            await page.wait_for_selector(f'#leadRows:has-text("{expected}")')
+            assert seen[-1]==({"doc":int(doc)} if doc else {"body":body})
+    finally:
+        await page.unroute("**/api/desk",intercept)
+        await page.evaluate('()=>$("captureDoc").querySelector("option[value=\'37201\']").remove()')
+
+
 async def check_occupied_days(page,series=False):
     today=date.fromisoformat(await page.evaluate('new Date().toLocaleDateString("sv-SE",{timeZone:"Europe/Berlin"})'))
 

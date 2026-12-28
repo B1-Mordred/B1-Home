@@ -234,6 +234,8 @@ def cache_leads(db,p,i):
 
 
 async def extract(desk,p,a):
+    if sum(key in a for key in ("letter","doc","body"))!=1:
+        raise ValueError("Genau eine Quelle wählen")
     stamp=0
     if a.get("letter"):
         letter=mailbox12.get(desk.db,p,a["letter"])

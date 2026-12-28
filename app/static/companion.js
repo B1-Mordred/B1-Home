@@ -168,11 +168,29 @@ window.companionUI=({ask,apply,bind,options,action,block,empty,val,time,fieldTim
     $("leadRows").scrollIntoView({block:"nearest"});
     return result.text;
   }
-  async function extract(params){
-    return leads(await ask("extract",{ai:checked("captureAI"),...params}));
+  let sourceVersion=0;
+  function selectSource(){
+    ++sourceVersion;
+    empty("leadRows");
+    const doc=!!val("captureDoc");
+    $("captureBody").disabled=doc;
+    fill("captureSource",doc?"Nur das ausgewählte Dokument wird durchsucht. Dein Text bleibt beim Wechsel zu „Eigenen Text nutzen“ erhalten.":
+      "Nur der eigene Text wird durchsucht.");
   }
-  bind("extractTasks",()=>extract(val("captureDoc")?{doc:Number(val("captureDoc"))}:{body:val("captureBody")}));
-  bind("getCommitments",async()=>leads(await ask("commitments")));
+  $("captureDoc").onchange=selectSource;
+  $("captureBody").oninput=selectSource;
+  async function extract(params){
+    const version=sourceVersion;
+    const result=params?await ask("extract",{ai:checked("captureAI"),...params}):await ask("commitments");
+    if(version===sourceVersion)return leads(result);
+  }
+  bind("extractTasks",()=>{
+    if(val("captureDoc"))return extract({doc:Number(val("captureDoc"))});
+    if(!val("captureBody").trim())
+      throw Object.assign(new Error("Bitte eigenen Text eingeben oder ein Dokument wählen."),{field:$("captureBody")});
+    return extract({body:val("captureBody")});
+  });
+  bind("getCommitments",()=>extract());
   function homeControls(){
     const domain=val("entity").split(".")[0];
     const states=[["read","Status"]];
@@ -188,6 +206,7 @@ window.companionUI=({ask,apply,bind,options,action,block,empty,val,time,fieldTim
     clearDay();
     empty("calendarRows","meetingOutput","davInfo","davChanges","letterText","letterResults","archiveInfo",
           "archiveStatus","leadRows","imapFolder","captureDoc");
+    selectSource();
     fill("captureTitle","Aufgaben und Zusagen erkennen");
   }
   function render(s,first){
@@ -205,6 +224,7 @@ window.companionUI=({ask,apply,bind,options,action,block,empty,val,time,fieldTim
     fill("archiveStatus",stats.count+" "+messages+" · "+stats.embedded+" von "+stats.parts+" "+parts+" mit Vektor");
     fill("captureTitle","Aufgaben und Zusagen erkennen · "+info.leads);
     options("captureDoc",[["","Eigenen Text nutzen"],...s.docs.map(d=>[d.id,d.name])]);
+    selectSource();
   }
   return {render,reset,edit,enrich,showType,prepare,homeControls};
 };

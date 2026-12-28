@@ -1501,8 +1501,9 @@
     <details id="capturePanel"><summary id="captureTitle">Aufgaben und Zusagen erkennen</summary>
       <p>Vorschläge bleiben Entwürfe. Prüfe Quelle, Frist und Zuständigkeit vor dem Speichern.</p>
       <button id="getCommitments">Erkannte Zusagen aus E-Mails</button>
-      <label>Indexiertes Dokument<select id="captureDoc"></select></label>
-      <label>Oder eigener Text<textarea id="captureBody" rows="3" maxlength="32000" placeholder="Ich liefere den Prüfbericht bis morgen."></textarea></label>
+      <label>Quelle für die Suche<select id="captureDoc" aria-describedby="captureSource"></select></label>
+      <small id="captureSource" role="status"></small>
+      <label>Eigener Text<textarea id="captureBody" aria-describedby="captureSource" rows="3" maxlength="32000" placeholder="Ich liefere den Prüfbericht bis morgen."></textarea></label>
       <div class="row"><label class="toggle"><input type="checkbox" id="captureAI">Lokale KI für weitere Fundstellen verwenden</label>
         <button id="extractTasks">Aufgaben suchen</button></div>
       <div id="leadRows"></div>
