@@ -164,6 +164,31 @@ class Ten(Rig,unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):
             self.request("view")
 
+    async def test_document_dimensions_are_independent_and_not_inferred_from_ranges(self):
+        self.d.shelf.enable(self.p)
+        for i,width in enumerate(("9,0 mm","12 mm","0,9 cm","8 bis 11 mm","9 mm oder 11 mm","9 V")):
+            self.d.shelf.add(self.p,f"Probe{i}.txt","local",f"hash-{i}",[
+                ("1",f"Breite {width}\nHöhe 12 mm\nLänge 35 mm")])
+        docs=[r["id"] for r in self.draft("view")["documents"]]
+        await self.create()
+        await self.apply("catalog",**self.meta(properties={"Breite":"9 mm","Höhe":"9 mm","Länge":"35 mm"},documents=docs))
+        for i,doc in enumerate(docs):
+            result=self.request("inspect",item=1,document=doc)
+            self.assertTrue(result["conflict"])
+            note=result["note"]
+            if i==0:
+                self.assertIn("Übereinstimmung mit dem Artikelstamm bei Breite, Länge",note)
+                self.assertIn("Abweichung zum Artikelstamm bei Höhe",note)
+            elif i==1:
+                self.assertIn("Abweichung zum Artikelstamm bei Breite, Höhe",note)
+                self.assertIn("Übereinstimmung mit dem Artikelstamm bei Länge",note)
+            else:
+                self.assertIn("Ungeprüft · Breite",note)
+        from app.speakers import evidence
+        note,conflict=evidence.compare([dict(excerpt="Breite 9 mm")],{"Höhe":"9 mm"})
+        self.assertIn("Ungeprüft · Breite, Höhe",note)
+        self.assertFalse(conflict)
+
     async def test_contradiction_revision_and_source_notification(self):
         self.d.automation=True
         self.d.shelf.enable(self.p)
