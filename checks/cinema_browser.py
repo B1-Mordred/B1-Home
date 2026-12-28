@@ -177,7 +177,8 @@ async def run():
                     )
                     try:
                         errors = []
-                        page = await browser.new_page(viewport={"width": 1280, "height": 800})
+                        context = await browser.new_context(viewport={"width": 1280, "height": 800})
+                        page = await context.new_page()
                         page.on("pageerror", lambda e: errors.append(str(e)))
                         page.set_default_timeout(10000)
                         await page.goto(str(server.make_url("/")))
