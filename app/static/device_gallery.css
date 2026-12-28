@@ -120,3 +120,16 @@
   #discoveryList .dvActions:empty{display:none}
 }
 @media(prefers-reduced-motion:reduce){#deviceView::backdrop{backdrop-filter:none}}
+#deviceView #dvPiece{display:block;width:100%;margin:6px 0 0;text-overflow:ellipsis}
+#dvLibrary{padding:0 0 10px;border-block:1px solid #1d394a}
+#dvMeasure,#dvResult:not(:empty){display:block;font:12px/1.5 system-ui;color:#9cc0d4;margin:8px 0}
+#dvResult:not(:empty){color:#9fe8cf}
+.dvTools{display:flex;flex-wrap:wrap;gap:8px}
+#deviceView .dvTools button{background:#102e40;border:1px solid #31627b;color:#b1eef9;border-radius:8px;padding:8px 12px;font:13px system-ui}
+#deviceView .dvTools button:hover{border-color:#68d5ec}
+#deviceView .dvTools button:disabled{opacity:.55}
+#deviceView #dvLink{background:#106071;color:white}
+#deviceView #dvControl{margin-top:12px}
+#deviceView #dvUnlink{background:none;color:#b2c5d4}
+#dvLibrary button[hidden],#dvControl[hidden],#dvLibrary[hidden],#dvPart[hidden]{display:none}
+.dvDetails{min-width:0}

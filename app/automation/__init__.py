@@ -5,7 +5,7 @@ import json
 import secrets
 import time
 
-from .. import authority
+from .. import authority, plan_models
 from ..nodes import catalog as c
 from ..wled import protocol as v
 from . import catalog, logic
@@ -85,6 +85,7 @@ class Center(Engine):
             "level": level,
             "auto": self.auto(p),
             "devices": list(devices.values()),
+            "twins": plan_models.active(self, p, rooms, devices),
             "hasScene": bool(self.db.execute(
                 "SELECT 1 FROM house_data WHERE project=? AND kind='apartment' AND name='scene'", (p,)
             ).fetchone()),
@@ -142,6 +143,8 @@ class Center(Engine):
 
     def prepare(self, p, verb, data):
         rooms, devices = self.sources(p)
+        if verb == "twin":
+            return plan_models.prepare(self, p, data, rooms, devices)
         if verb == "position":
             from ..apartment import prepare_position
             return prepare_position(self, p, data, rooms, devices)
@@ -329,6 +332,13 @@ class Center(Engine):
             if verb == "scene":
                 self.put(p, "scene", payload["name"], payload)
                 message = "Gruppenszene gespeichert"
+            elif verb == "twin":
+                if payload[1] is None:
+                    self.drop(p, "twin", data["id"])
+                    message = "Modellverknüpfung gelöst"
+                else:
+                    self.put(p, "twin", data["id"], payload[1])
+                    message = "3D-Modell verknüpft"
             elif verb == "position":
                 if data.get("remove"):
                     self.drop(p, "position", data["id"])

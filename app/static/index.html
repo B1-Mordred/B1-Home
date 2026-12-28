@@ -2124,6 +2124,17 @@
         <div><dt>Funktionen</dt><dd id="dvFeatures"></dd></div>
         <div><dt>Freigabe</dt><dd id="dvRule"></dd></div>
       </dl>
+      <div id="dvLibrary" hidden>
+        <label for="dvPiece">3D-Modell aus dem Grundriss</label>
+        <select id="dvPiece"></select>
+        <small id="dvMeasure"></small>
+        <div class="dvTools">
+          <button type="button" id="dvLink" hidden>Verknüpfen</button>
+          <button type="button" id="dvUnlink" hidden>Lösen</button>
+        </div>
+      </div>
+      <small id="dvResult" role="status"></small>
+      <div class="dvTools"><button type="button" id="dvControl" hidden></button></div>
       <label>Bauteil<select id="dvPart"></select></label>
       <p id="dvHint">Schematische Ansicht. Zum Drehen ziehen, zum Zoomen Mausrad oder zwei Finger verwenden.</p>
       <small id="dvInfo" role="status"></small>

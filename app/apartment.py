@@ -4,6 +4,7 @@ import asyncio
 import math
 import re
 
+from . import plan_models
 from .automation.engine import FAIL, key
 from .discovery.lan import key as make_id
 from .nodes import catalog as c
@@ -11,15 +12,7 @@ from .nodes import twin
 from .valetudo import geometry
 from .wled import protocol as lights
 
-
-def fingerprint(rooms):
-    # Source permissions and occupancy are independent of geometry.
-    return c.digest(
-        {
-            n: {k: r[k] for k in ("x", "y", "width", "depth", "objects")}
-            for n, r in rooms.items()
-        }
-    )
+fingerprint = plan_models.fingerprint
 
 
 def navigation(desk, project, text):
@@ -47,6 +40,8 @@ def prepare_position(house, p, data, rooms, devices):
     c.fields(data, ("id", "room", "x", "y", "z", "angle", "size", "remove"))
     ident = data["id"]
     row = devices[ident]
+    if ident in plan_models.active(house, p, rooms, devices):
+        raise ValueError()
     room = rooms[data["room"]]
     if (
         row["room"] != room["name"]
@@ -74,6 +69,7 @@ def prepare_position(house, p, data, rooms, devices):
 
 def positioned(d, p, rooms, devices):
     manual = d.house.items(p, "position")
+    twins = plan_models.active(d.house, p, rooms, devices)
     known = {}
     if d.nodes.available(p):
         for row in d.nodes.devices(p):
@@ -88,10 +84,21 @@ def positioned(d, p, rooms, devices):
                 }
     out = []
     for ident, row in devices.items():
-        name = row["room"]
+        ref = twins.get(ident)
+        name = ref["room"] if ref else row["room"]
         if name not in rooms or row["kind"] == "presence":
             continue
         item = {k: row[k] for k in ("id", "name", "kind", "room", "level", "online")}
+        if ref:
+            item.update(
+                room=name,
+                pose=ref["pose"],
+                piece=ref["piece"],
+                scene=ref["scene"],
+                dimensions=ref["dimensions"],
+            )
+            out.append(item)
+            continue
         pose = known.get(ident) or manual.get(ident)
         if (
             pose
@@ -242,6 +249,8 @@ async def live(d, p, s, params):
     epoch = d.policy.view(p)["epoch"]
     rooms, devices = h.sources(p)
     basis = fingerprint(rooms)
+    if params["apartment"] in ("models", "part"):
+        return plan_models.options(h, p, rooms, devices, params)
     if params["apartment"] == "geometry":
         scene = h.items(p, "apartment").get("scene")
         return {
@@ -256,18 +265,25 @@ async def live(d, p, s, params):
     async def robot(row):
         try:
             view = await d.vacuum.inspect(p, s, row["device"])
-            return await asyncio.to_thread(
+            result = await asyncio.to_thread(
                 trace, view, rooms, params.get("turn", "auto")
             )
+            battery = view.get("battery")
+            if type(battery) is int and 0 <= battery <= 100:
+                result["battery"] = battery
+            return result
         except FAIL:
             return {"note": "Aktuelle Karte und Raumzuordnung prüfen"}
 
+    placed = (
+        plan_models.active(h, p, rooms, devices) if params.get("lights") == "1" else {}
+    )
     linked = (
         {
             key(r): r
             for r in d.wled.rows(p)
             if key(r) in devices
-            and devices[key(r)]["room"] in rooms
+            and (devices[key(r)]["room"] in rooms or key(r) in placed)
             and d.wled.level(p, r) >= 1
         }
         if params.get("lights") == "1"
@@ -355,6 +371,18 @@ async def live(d, p, s, params):
         if requested in robots and allowed.get(requested) == d.vacuum.get(p, requested)
         else None
     )
+    if trail and trail.get("position"):
+        ident = make_id("vacuum", requested)
+        trail["id"] = ident
+        for row in rows:
+            if row["id"] == ident and "piece" in row:
+                x, y, name = trail["position"]
+                if name in current:
+                    row["room"] = name
+                    row["pose"].update(
+                        x=x - current[name]["x"], y=y - current[name]["y"], z=0
+                    )
+                    row["moving"] = True
     return {
         "project": p,
         "level": h.level(p),

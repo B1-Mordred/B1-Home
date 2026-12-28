@@ -351,7 +351,18 @@
       if(ctrl)ctrl.superseded=true;
       info(text,state==="error",null,state==="loading");
     }});
-  const gallery=window.deviceGallery(panel);
+  const gallery=window.deviceGallery(panel,{
+    bind,save:value=>house.twin(value),
+    changed:()=>apartment.refreshLinks(),
+    control:(kind,id)=>{
+      const light=kind==="wled", target=$(light?"wledDevice":"vacSelect");
+      if(!id||!Array.from(target.options).some(o=>o.value===id))return;
+      show("nodes");
+      target.value=id;target.dispatchEvent(new Event("change"));
+      for(let e=target.parentElement;e&&e!==panel;e=e.parentElement)if(e.tagName==="DETAILS")e.open=true;
+      target.scrollIntoView({block:"center"});target.focus({preventScroll:true});
+    }
+  });
   const house=window.houseUI({panel,sendAction,confirmAction,bind,action,reload,val,options,gallery});
   const directory=window.discoveryUI({panel,sendAction,confirmAction,bind,reload,val,gallery,
     changed:()=>{nodes.refreshPins();house.refreshPins();floor.refreshDevices();apartment.refreshDevices();}});

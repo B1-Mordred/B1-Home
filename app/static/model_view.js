@@ -151,7 +151,7 @@ window.modelPreview=(canvas,{reset,info,pick,ready=()=>{},hologram=false})=>{
     source=parts;selected=part;dimension=coord;initial=true;
     canvas.hidden=bar.hidden=false;
     const spread=[0,1,2].map(j=>{
-      const values=parts.map(p=>p.mesh?(p.lower[j]+p.upper[j])/2:p.at[j]);
+      const values=parts.map(p=>p.mesh||p.plan?(p.lower[j]+p.upper[j])/2:p.at[j]);
       return Math.max(...values)-Math.min(...values);
     });
     axis=spread[2]===Math.max(...spread)?2:spread.indexOf(Math.max(...spread));
@@ -167,7 +167,7 @@ window.modelPreview=(canvas,{reset,info,pick,ready=()=>{},hologram=false})=>{
     }
     try{worker=new Worker("/model.js");}catch{unavailable();return;}
     const job=worker;
-    worker.onmessage=e=>{if(worker===job)paint(e);};
+    worker.onmessage=e=>{if(worker===job){if(e.data.unavailable)unavailable();else paint(e);}};
     worker.onerror=()=>{
       if(worker!==job)return;
       unavailable();

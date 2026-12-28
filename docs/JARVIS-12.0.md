@@ -22,7 +22,12 @@ Für **Creality K2**, **HP LaserJet MFP M140w**, **Samsung UE49KS7090**, **Stell
 
 Gib beim Benennen den passenden Raum an. Unter **Räume** kannst du das Symbol im Grundriss oder das Gerät in der Raumliste auswählen. Die Symbole zeigen die Raumzuordnung. Eine genaue Position im Raum lässt sich aus der Dienstmeldung nicht bestimmen. Pro Raum erscheinen bis zu fünf Verzeichnissymbole im Plan. Die Raumliste enthält auch die weiteren zugeordneten Geräte. Die vorhandenen Positionsmarken und Lichtregler bleiben bedienbar.
 
-Die Modelle entstehen beim Öffnen direkt im Browser. Der Suchdienst gibt für die Darstellung nur [vordefinierte Modellkennungen](../app/discovery/visuals.py) weiter. JARVIS lädt weder Bilder noch Geometrien von den gefundenen Geräten oder externen Servern. Bei einem Projektwechsel oder Entzug der Freigabe schließt sich die Ansicht.
+Bei importiertem Wohnungsplan kannst du in der 3D-Ansicht ein
+[Objekt aus dem Grundriss verknüpfen](RAUMPLAN.md#ein-objekt-aus-dem-plan-als-gerätemodell-verwenden).
+JARVIS lädt nur das ausgewählte Netz aus dem freigegebenen lokalen Projekt.
+Die Vorschläge sind unverbindlich. Ein Klick im Plan öffnet dieselbe Ansicht.
+
+Die Standardmodelle entstehen beim Öffnen direkt im Browser. Der Suchdienst gibt für die Darstellung nur [vordefinierte Modellkennungen](../app/discovery/visuals.py) weiter. JARVIS lädt weder Bilder noch Geometrien von den gefundenen Geräten oder externen Servern. Bei einem Projektwechsel oder Entzug der Freigabe schließt sich die Ansicht.
 
 ## Meldungen im Hintergrund
 

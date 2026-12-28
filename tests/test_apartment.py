@@ -245,3 +245,98 @@ class Speech(speakers.Rig, unittest.IsolatedAsyncioTestCase):
         response = await self.post("chat", prompt="Öffne die Wohnung")
         self.assertIn('"apartment"', await response.text())
         self.assertFalse(self.up.requests)
+
+
+class ModelLinks(unittest.IsolatedAsyncioTestCase):
+    setUp = Live.setUp
+    grant = Live.grant
+    document = Live.document
+    setup = Live.setup
+    confirm = Live.confirm
+    req = Live.req
+    read = Live.read
+
+    async def install_scene(self):
+        await self.setup(3)
+        self.d.discovery.enabled = True
+        self.scene = importer.convert(archive(), self.d.nodes.rooms(P))
+        self.scene["definitions"] = [{"piece": 0, "label": "WLED Leuchte"}]
+        from app.nodes import catalog
+
+        self.scene["id"] = catalog.digest(
+            {k: v for k, v in self.scene.items() if k != "id"}
+        )
+        importer.install(self.d.db, P, self.scene)
+        self.link = {"id": self.ids[0], "scene": self.scene["id"], "piece": 0}
+
+    async def test_preview_confirmation_position_and_unlink(self):
+        await self.install_scene()
+        choice = await self.read("models", id=self.ids[0])
+        self.assertTrue(choice["editable"])
+        self.assertEqual(choice["models"][0]["match"], "Geräteklasse")
+        self.assertNotIn("mesh", choice)
+        part = await self.read("part", **dict(self.link, piece="0"))
+        self.assertEqual(part["mesh"], self.scene["shapes"][0])
+        self.assertTrue(part["mirrored"])
+        self.assertEqual(part["dimensions"], [40, 40, 60])
+        manual = {
+            "id": self.ids[0],
+            "room": NAME,
+            "x": 90,
+            "y": 20,
+            "z": 20,
+            "angle": 0,
+            "size": 34,
+        }
+        await self.confirm(await self.req("position", **manual))
+        pre = await self.req("twin", **self.link)
+        self.assertTrue(pre["sensitive"])
+        self.assertFalse(self.house.items(P, "twin"))
+        self.assertIn("WLED Leuchte", pre["preview"])
+        await self.confirm(pre)
+        state = self.house.state(P)
+        self.assertEqual(state["twins"][self.ids[0]]["piece"], 0)
+        light = next(
+            r for r in (await self.read())["devices"] if r["id"] == self.ids[0]
+        )
+        self.assertEqual(light["piece"], 0)
+        self.assertEqual(light["pose"]["x"], 80)
+        self.assertAlmostEqual(light["pose"]["angle"], 28.6478897565)
+        self.assertEqual(
+            (await self.read("models", id=self.ids[1]))["models"][0]["blocked"],
+            "Belegt",
+        )
+        with self.assertRaises(ValueError):
+            await self.req("twin", **dict(self.link, id=self.ids[1]))
+        with self.assertRaises(ValueError):
+            await self.req("position", **manual)
+        await self.confirm(await self.req("twin", **dict(self.link, piece=None)))
+        self.assertFalse(self.house.state(P)["twins"])
+        r = next(r for r in (await self.read())["devices"] if r["id"] == self.ids[0])
+        self.assertEqual(r["pose"], manual)
+        self.assertFalse(self.sim.writes or self.second.writes)
+
+    async def test_invalid_or_replaced_scene_and_revocation(self):
+        await self.install_scene()
+        for change in (
+            {"piece": True},
+            {"piece": -1},
+            {"scene": "old"},
+            {"piece": 0, "room": NAME},
+        ):
+            with self.assertRaises(ValueError):
+                await self.req("twin", **dict(self.link, **change))
+        pre = await self.req("twin", **self.link)
+        with self.d.db:
+            self.house.put(P, "apartment", "scene", dict(self.scene, id="a" * 64))
+        with self.assertRaises(ValueError):
+            await self.confirm(pre)
+        self.assertFalse(self.house.items(P, "twin"))
+        with self.assertRaises(ValueError):
+            await self.read("part", **dict(self.link, piece="0"))
+        self.grant(1)
+        with self.assertRaises(ValueError):
+            await self.req("twin", **self.link)
+        self.s["private"] = True
+        with self.assertRaises(ValueError):
+            await self.read("models", id=self.ids[0])

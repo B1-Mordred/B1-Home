@@ -7,6 +7,7 @@ import secrets
 import time
 
 from .. import authority, knowledge
+from ..discovery import lan
 from ..nodes import catalog as c
 from ..nodes import rpc
 from . import protocol as v
@@ -456,6 +457,7 @@ class Lights:
         with self.db:
             if op == "forget":
                 self.discovery.forget(r["board"]["mac"])
+                self.d.house.drop(p, "twin", lan.key("wled", r["board"]["mac"]))
                 self.db.execute(
                     "DELETE FROM wled_lights WHERE project=? AND device=?", (p, dev)
                 )

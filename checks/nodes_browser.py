@@ -118,6 +118,94 @@ class Browser(baseline.Browser):
             [list(TYPES), variants],
         )
 
+    async def test_plan_device(self):
+        from app import apartment_import
+        from app.nodes import catalog, rpc, twin
+        import test_apartment as plan
+
+        desk, project = self.front.desk, "Allgemein"
+        fixture = tempfile.TemporaryDirectory()
+        self.addCleanup(fixture.cleanup)
+        desk.discovery.path = Path(fixture.name) / "services.json"
+        rpc.save(desk.discovery.path, {"at": time.monotonic(), "status": "ready", "items": [
+            {"id": "c" * 64, "kind": "media", "via": "SSDP"}
+        ]})
+        desk.set_policy(project, 3, dict(nodes=3, home=3, house=3))
+        with desk.db:
+            desk.nodes.store_room(project, twin.room(dict(name=plan.NAME, width=410, depth=385)))
+        scene = apartment_import.convert(plan.archive(), desk.nodes.rooms(project))
+        # Give the fixture a broad face in the default camera view.
+        scene["pieces"][0][7] = 1.4
+        scene["definitions"] = [{"piece": 0, "label": "Fernseher Testmodell"}]
+        scene["id"] = catalog.digest({k: v for k, v in scene.items() if k != "id"})
+        apartment_import.install(desk.db, project, scene)
+        key = integration.secret("login")
+        async with async_playwright() as pw:
+            browser = await pw.chromium.launch(
+                headless=True, executable_path=os.getenv("CHROMIUM"),
+                args=["--disable-dev-shm-usage", "--disable-gpu", "--disable-background-networking"],
+            )
+            try:
+                page = await browser.new_page(viewport={"width": 1280, "height": 920})
+                page.set_default_timeout(12000)
+                errors = []
+                page.on("pageerror", lambda e: errors.append(str(e)))
+                # Click a visible triangle, not its floating name or the room label.
+                await page.add_init_script("""{
+                  const Base=window.Worker;
+                  window.Worker=class extends Base {
+                    constructor(...args){super(...args);this.addEventListener("message",({data})=>{
+                      if(!data.hits)return;
+                      const first=data.hits.indexOf(1),last=data.hits.lastIndexOf(1);
+                      if(first<0){window.hit=null;return;}
+                      const i=data.hits.indexOf(1,Math.floor((first+last)/2));
+                      window.hit=[i%data.image.width,Math.floor(i/data.image.width),data.frame];
+                    });}
+                  };
+                }""")
+
+                async def confirm(text):
+                    await page.locator("#preview").filter(has_text=text).wait_for()
+                    await page.fill("#extraCode", key)
+                    await page.click('#confirm button[value="yes"]')
+                    await page.wait_for_selector("#confirm", state="hidden")
+
+                await page.goto(str(self.site.make_url("/")))
+                await page.fill("#code", key)
+                await page.click("#login button")
+                await page.click("#work")
+                await page.click("#nodesNav")
+                await page.locator("#discoveryList .dvLaunch").first.click()
+                await page.wait_for_selector('#dvPiece optgroup[label*="Geräteklasse"]', state="attached")
+                await page.select_option("#dvPiece", "0")
+                ready = '#deviceView[open][data-model="plan"] #dvCanvas[aria-busy=false]'
+                await page.wait_for_selector(ready)
+                await expect(page.locator("#dvMeasure")).to_contain_text("40 × 40 × 60")
+                self.assertFalse(desk.house.items(project, "twin"))
+                await page.click("#dvLink")
+                await confirm("Fernseher Testmodell")
+                await expect(page.locator("#dvKind")).to_contain_text("VERKNÜPFT", timeout=12000)
+                await page.click("#dvClose")
+                await expect(page.locator("#discoveryList")).to_contain_text("Fernseher Testmodell")
+                await page.click("#roomView")
+                await page.wait_for_selector("#apLabels .apPin")
+                await page.click("#apLayeritems")
+                await page.wait_for_function("() => window.hit && Number($('apCanvas').dataset.frame)===hit[2]")
+                point = await page.evaluate("""() => {
+                    const el=$('apCanvas');
+                    return {x:(hit[0]+.5)*el.clientWidth/el.width, y:(hit[1]+.5)*el.clientHeight/el.height};
+                }""")
+                await page.locator("#apCanvas").click(position=point)
+                await page.wait_for_selector(ready)
+                await expect(page.locator("#dvRoom")).to_have_text(plan.NAME)
+                await page.click("#dvUnlink")
+                await confirm("lösen")
+                await expect(page.locator("#dvUnlink")).to_be_hidden(timeout=12000)
+                self.assertFalse(desk.house.items(project, "twin"))
+                self.assertFalse(errors, errors)
+            finally:
+                await browser.close()
+
     async def test_nodes(self):
         from app.nodes import rpc, catalog
         from app.wled import protocol

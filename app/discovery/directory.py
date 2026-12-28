@@ -580,6 +580,7 @@ class Directory:
                 "DELETE FROM discovery_visuals WHERE device=? AND project=?", (row["id"], p)
             )
             if verb == "forget":
+                self.d.house.drop(p, "twin", row["id"])
                 self.db.execute(
                     "DELETE FROM discovery_labels WHERE device=? AND project=?",
                     (row["id"], p),

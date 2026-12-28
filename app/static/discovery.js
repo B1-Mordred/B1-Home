@@ -141,7 +141,7 @@ window.discoveryUI=({panel,sendAction,confirmAction,bind,reload,val,gallery,chan
       if(gallery)item.append(gallery.button(r,true));
       const head=cell("strong",title(r));
       const small=document.createElement("small");
-      const variant=r.visual?window.deviceArt.label(r):"";
+      const variant=gallery?.linked(r.id)?.label||(r.visual?window.deviceArt.label(r):"");
       small.textContent=[r.name?r.title:"",variant!==r.title&&variant!==r.name?variant:"",r.via,r.features].filter(Boolean).join(" · ");
       head.append(small);
       const state=cell("span",r.online==null?"Unbekannt":r.online?"Online":"Offline");

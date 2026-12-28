@@ -36,7 +36,7 @@ window.houseUI=({panel,sendAction,confirmAction,bind,action,reload,val,options,g
       let ok,code;
       try{ok=await confirmAction(result.preview);code=val("extraCode");}
       finally{$("stepUp").hidden=true;$("extraCode").value="";}
-      if(!ok||!panel.open||p!==project||(verb==="position"?panel.dataset.section!=="rooms":!root.open)){
+      if(!ok||!panel.open||p!==project||(verb==="twin"?!gallery.isOpen(value.id):verb==="position"?panel.dataset.section!=="rooms":!root.open)){
         if(panel.open&&p===project)await sendAction("discard");
         return "Verworfen.";
       }
@@ -234,5 +234,5 @@ window.houseUI=({panel,sendAction,confirmAction,bind,action,reload,val,options,g
     }catch{if(mark===rev&&active()){reset();root.hidden=false;root.open=true;$("haMessage").textContent="Keine aktuelle Rückmeldung. Arbeitsbereich aktualisieren.";}}
     finally{reading=false;}
   },7000);
-  return {reset,render,refreshPins,position:value=>send("position",value)};
+  return {reset,render,refreshPins,twin:value=>send("twin",value),position:value=>send("position",value)};
 };

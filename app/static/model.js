@@ -90,7 +90,7 @@ function project(solid,cuts,z,ids,id,W,clip){
 // Distinct materials for illustrative devices only. Workshop models retain
 // their normal shading, units and selection callouts.
 const luminance={dark:.23,glass:.39,metal:.62,alloy:.84,paper:1.04,accent:1.29,light:1.58};
-function shade(z,ids,part,scale,W,H,accent,hologram){
+function shade(z,ids,part,scale,W,H,accent,hologram,materials){
   const rgba=new Uint8ClampedArray(z.length*4);
   for(let i=0;i<z.length;i++){
     if(!Number.isFinite(z[i]))continue;
@@ -108,6 +108,15 @@ function shade(z,ids,part,scale,W,H,accent,hologram){
     const brushed=2*Math.sin(i*12.254)+2*Math.cos(Math.floor(i/W)*2.12);
     const a=19+light*(76+72*streak)+reflection*(90-45*light)+rim+brushed;
     const selected=ids[i]===part;
+    if(materials){
+      const rgb=materials[i], f=edge?.82:.63+.57*light+.16*reflection;
+      for(let j=0;j<3;j++){
+        const channel=rgb>>((2-j)*8)&255;
+        rgba[i*4+j]=(channel*.86+accent[j]*.11+9)*f+(edge?accent[j]*.19:0);
+      }
+      rgba[i*4+3]=255;
+      continue;
+    }
     if(hologram){
       const tone=parts[ids[i]].tone;
       const outline=edge||scale*Math.max(Math.abs(2*z[i]-z[i-1]-z[i+1]),
@@ -132,7 +141,7 @@ function shade(z,ids,part,scale,W,H,accent,hologram){
   return rgba;
 }
 // The same depth/selection buffer handles tessellated solids and B1 primitives.
-function triangles(points,view,shift,scale,origin,z,ids,id,W,H,clip){
+function triangles(points,view,shift,scale,origin,z,ids,id,W,H,clip,materials){
   const v=new Float64Array(9);
   for(let n=0;n<points.length;n+=9){
     for(let i=0;i<9;i+=3){
@@ -152,7 +161,10 @@ function triangles(points,view,shift,scale,origin,z,ids,id,W,H,clip){
         const u=((i-x)*ey-(j-y)*ex)/det,t=(dx*(j-y)-dy*(i-x))/det;
         if(u< -1e-7||t< -1e-7||u+t>1.0000001)continue;
         const depth=h+u*(bh-h)+t*(ch-h),at=j*W+i;
-        if(depth<=clip&&depth>z[at]){z[at]=depth;ids[at]=id;}
+        if(depth<=clip&&depth>z[at]){
+          z[at]=depth;ids[at]=id;
+          if(materials)materials[at]=parts[id].colors[n/9];
+        }
       }
     }
   }
@@ -185,12 +197,34 @@ function offsets(boxes,axis,factor,hologram){
   });
   return result;
 }
+// One private, normalized SH3D instance. Decode off the UI thread, retain its materials.
+async function unpack(p){
+  const packed=Uint8Array.from(atob(p.plan),ch=>ch.charCodeAt(0));
+  const stream=new Blob([packed]).stream().pipeThrough(new DecompressionStream("deflate"));
+  const bytes=new DataView(await new Response(stream).arrayBuffer());
+  const count=bytes.byteLength/21;
+  if(!Number.isInteger(count)||!count||count>400000)throw Error();
+  p.points=new Float32Array(count*9);
+  p.colors=new Uint32Array(count);
+  for(let i=0;i<count;i++){
+    const offset=i*21;
+    for(let n=0;n<9;n++){
+      const axis=n%3,q=bytes.getUint16(offset+2*n,true)/65535;
+      p.points[9*i+n]=p.lower[axis]+(axis===0&&p.mirrored?1-q:q)*(p.upper[axis]-p.lower[axis]);
+    }
+    p.colors[i]=p.color??(bytes.getUint8(offset+18)<<16|bytes.getUint8(offset+19)<<8|bytes.getUint8(offset+20));
+  }
+  delete p.plan;
+}
 let parts,boxes;
-self.onmessage=({data})=>{
+self.onmessage=async({data})=>{
   const {part,coord,turn,tilt,roll=0,zoom=1,pan=[0,0],explode=0,axis=2,section=null,
          width:W,height:H,accent=[79,214,255]}=data;
   if(data.parts){
     parts=data.parts;
+    if(data.hologram&&parts.length===1&&parts[0].plan){
+      try{await unpack(parts[0]);}catch{self.postMessage({unavailable:true});return;}
+    }
     for(const p of parts)if(p.mesh){
       const bytes=Uint8Array.from(atob(p.mesh),c=>c.charCodeAt(0));
       p.points=new Float32Array(bytes.buffer);
@@ -213,9 +247,10 @@ self.onmessage=({data})=>{
   const origin=[W,H].map((n,i)=>n*(.5+pan[i])-scale*scene.centre[i]);
   const clip=section==null?Infinity:scene.lo[2]+scene.size[2]*section;
   const z=new Float32Array(W*H).fill(-Infinity),ids=new Uint8Array(z.length).fill(255);
+  const materials=parts[0].colors?new Uint32Array(z.length):null;
   geometry.forEach((g,i)=>{
     if(parts[i].points){
-      triangles(parts[i].points,view,shifts[i],scale,origin,z,ids,i,W,H,clip);
+      triangles(parts[i].points,view,shifts[i],scale,origin,z,ids,i,W,H,clip,materials);
       return;
     }
     // Bound temporary memory even for many co-incident full-screen bores.
@@ -226,7 +261,7 @@ self.onmessage=({data})=>{
       for(const f of g.solids)project(spans(f),cuts,z,ids,i,W,clip);
     }
   });
-  const image=shade(z,ids,part,scale,W,H,accent,data.hologram);
+  const image=shade(z,ids,part,scale,W,H,accent,data.hologram,materials);
   const base=geometry[part].solids[0];
   const line=coord==null?null:[-1,1].map(side=>origin.map((n,i)=>n+scale*(base.centre[i]+base.basis.reduce((sum,b,j)=>{
     const sign=j===coord?side:base.round&&j!==2?0:Math.sign(b[2]);

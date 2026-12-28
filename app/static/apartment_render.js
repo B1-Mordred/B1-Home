@@ -21,7 +21,7 @@ self.onmessage=async({data})=>{
       return;
     }
     const result=draw(data);
-    self.postMessage(result,[result.image]);
+    self.postMessage(result,result.hits?[result.image,result.hits.buffer]:[result.image]);
   }catch{self.postMessage({failed:true});}
 };
 
@@ -42,8 +42,26 @@ function draw(o){
   const dx=(w-scale*(x0+x1))/2+pan[0]*w,dy=(h-33*k-scale*(y0+y1))/2+pan[1]*h;
   const project=(x,y,z=0)=>[dx+(c*x-s*y)*scale,dy+((s*x+c*y)*t-z*u)*scale,(s*x+c*y)*u+z*t];
   const transform={c,s,t,u,scale:scale/k,dx:dx/k,dy:dy/k};
-  const items=scene?scene.pieces:rooms.flatMap(r=>r.objects.filter(v=>v.kind==="furniture").map(
+  const original=scene?scene.pieces:rooms.flatMap(r=>r.objects.filter(v=>v.kind==="furniture").map(
       a=>[r.name,-1,r.x+a.x+a.width/2,r.y+a.y+a.depth/2,a.width,a.depth,52,0,0,false,null]));
+  // Keep the original mesh exactly once. A bound object belongs to the device layer.
+  const linked=new Map();
+  for(const d of devices)if(scene&&d.scene===scene.id&&Number.isInteger(d.piece)&&original[d.piece])
+    linked.set(d.piece,d);
+  const items=[];
+  for(const [i,piece] of original.entries()){
+    const bound=linked.get(i);
+    if(!bound){if(show.items)items.push(piece);continue;}
+    if(!show.devices&&!(bound.moving&&show.vacuum))continue;
+    const instance=piece.slice();
+    if(bound.moving){
+      const room=lookup.get(bound.room);
+      if(!room)continue;
+      instance[0]=room.name;instance[2]=room.x+bound.pose.x;instance[3]=room.y+bound.pose.y;
+      instance[8]=bound.pose.z;
+    }
+    instance[11]=i+1;items.push(instance);
+  }
   const lightSources=lights.filter(v=>v.rgb&&v.brightness>0&&relevant(v.room)).slice(0,20);
   ctx.save();
   ctx.setTransform(scale*c,scale*s*t,-scale*s,scale*c*t,dx,dy);
@@ -79,7 +97,7 @@ function draw(o){
     }
     ctx.restore();
   }
-  if(show.items)for(const [area,,x,y,b,d,height,angle] of items){
+  for(const [area,,x,y,b,d,height,angle] of items){
     if(!relevant(area)||height<3)continue;
     ctx.save();ctx.translate(x,y);ctx.rotate(angle);
     ctx.shadowColor="#00111dbe";ctx.shadowBlur=Math.min(24*k,scale*9);ctx.shadowOffsetX=scale*3;ctx.shadowOffsetY=scale*5;
@@ -87,6 +105,8 @@ function draw(o){
   }
   ctx.restore();
   const pic=ctx.getImageData(0,0,w,h),pixels=new Uint32Array(pic.data.buffer);
+  const hits=linked.size?new Uint16Array(w*h):null;
+  let hit=0;
   const depth=new Float32Array(w*h);depth.fill(-1e8);
   const pack=(r,g,b)=>(255<<24)|(Math.min(255,b)<<16)|(Math.min(255,g)<<8)|Math.min(255,r);
   function paint(color,f,x,y,z,room){
@@ -110,7 +130,7 @@ function draw(o){
      for(let x=x0;x<=x1;x++,k++,f+=m,g+=p){
        if(f<-.00001||g<-.00001||f+g>1.00001)continue
        const z=A[2]+f*db+g*dc
-       if(z>=depth[k]-.0001){depth[k]=z;pixels[k]=color}
+       if(z>=depth[k]-.0001){depth[k]=z;pixels[k]=color;if(hits)hits[k]=hit;}
      }
    }
  }
@@ -202,7 +222,8 @@ function draw(o){
   }
   // Rasterize the original triangles. The oblique camera uses a depth buffer, including
   // objects which overlap in plan (chairs, tabletops, shelves and suspended objects).
-  if(show.items)for(const [area,index,x,y,b,d,H,ang,el,mirror,override] of items){
+  for(const [area,index,x,y,b,d,H,ang,el,mirror,override,ref] of items){
+    hit=ref||0;
     if(!relevant(area))continue;
     const shape=shapes[index];
     if(!shape){block(x,y,el,b,d,H,0x87a9bb,ang,area);continue;}
@@ -229,11 +250,13 @@ function draw(o){
       tri(vs[0],vs[1],vs[2],paint(red<<16|green<<8|blue,f,A[0],A[1],A[2],area));
     }
   }
-  if(show.vacuum&&trail?.position){
+  hit=0;
+  if(show.vacuum&&trail?.position&&!devices.some(d=>d.moving&&linked.has(d.piece))){
     const [x,y,name]=trail.position,r=lookup.get(name);
     if(r)devices.push({room:name,kind:"vacuum",pose:{x:x-r.x,y:y-r.y,z:0,size:35,angle:0},robot:true});
   }
   for(const row of devices){
+    if(linked.get(row.piece)===row)continue;
     if(!row.robot&&!show.devices)continue;
     if(!row.pose||!relevant(row.room))continue;
     const pose=row.pose,room=lookup.get(row.room);if(!room)continue;
@@ -284,5 +307,5 @@ function draw(o){
       ctx.beginPath();ctx.arc(x,y,3*k,0,Math.PI*2);ctx.fillStyle="#8dffd4";ctx.fill();
     }
   }
-  return {frame,transform,image:canvas.transferToImageBitmap()};
+  return {frame,transform,hits,image:canvas.transferToImageBitmap()};
 }

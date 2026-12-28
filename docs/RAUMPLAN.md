@@ -30,12 +30,39 @@ und oberen Innenwand in cm. Die Unterkante wird ab dem Boden gemessen.
 Der Winkel dreht im Uhrzeigersinn. Der Entwurf wird vor der Bestätigung gezeigt.
 Speichern und Entfernen erfordern Stufe 2 und den lokalen Code. Das ändert
 ausschließlich die Modellposition. ESP-Sensoren verwenden ihre hinterlegten
-Koordinaten. Gerätemodelle sind schematisch.
+Koordinaten. Ohne Verknüpfung gilt das schematische Gerätemodell.
 
-Über den Namen eines platzierten Geräts im 2D- oder 3D-Plan öffnest du die
-[Geräteansicht](JARVIS-12.0.md#geräte-in-3d-und-im-grundriss), wenn das Gerät
-für dich im Verzeichnis sichtbar ist. Die Skizze zeigt symbolische Markierungen
-pro Raum. Im interaktiven Plan gelten die gespeicherten Koordinaten.
+## Ein Objekt aus dem Plan als Gerätemodell verwenden
+
+1. **Arbeit → Geräte → Geräteverzeichnis** öffnen. Am gewünschten Gerät **3D** wählen.
+2. Unter **3D-Modell aus dem Grundriss** eine Vorschau auswählen. Oben stehen
+   Vorschläge nach Modellkennung, Name oder Geräteklasse, darunter die übrigen
+   Objekte nach Raum. Prüfe bei ähnlichen Geräten Raum, Bezeichnung und Maße.
+   Bei älteren Importen ohne Objektdefinition verwendet JARVIS den eindeutigen
+   Namen am Grundrissmittelpunkt oder eine fortlaufende Objektnummer.
+3. **Verknüpfen** wählen und die Vorschau mit dem lokalen Code bestätigen.
+   Dafür sind Stufe 2 für den Wohnungsplan, das Verzeichnis und das betreffende
+   Gerät erforderlich. Ein schon belegtes Objekt und ein anderer zugewiesener
+   Raum verhindern die Zuordnung. Ohne bisherigen Raum gilt der Modellraum
+   ausschließlich für die Anzeige.
+4. Unter **Räume** auf das Modell oder den Namen klicken. Über das Gerätefenster
+   lassen sich je nach Einrichtung die Lichtsteuerung, der Sauger oder die
+   Mediathek öffnen. Für die Bedienung gelten die bisherigen Freigaben.
+   Die Verknüpfung schaltet keine Hardware und ändert keine Automationsregeln.
+5. Über **Modell wechseln** oder **Lösen** die Verknüpfung ändern. Beim Lösen
+   gilt wieder die bisherige manuelle Position. Die importierte Einrichtung
+   bleibt erhalten. Bei einem neuen Import oder einer abweichenden Raumzuordnung
+   ist eine neue Auswahl nötig.
+
+Das Gerät erscheint einmal auf der Ebene **Geräte**, mit den Abmessungen, der
+Drehung, Spiegelung und Einbauhöhe des konkreten Objekts. Der Plan und die
+Detailansicht verwenden dasselbe Dreiecksnetz. Die Vorschau lässt sich drehen,
+vergrößern und schneiden. Ein zusammenhängendes importiertes Netz hat keine
+separaten Bauteile für die Explosionsansicht. **Standardmodell** zeigt bei
+Bedarf die schematische Baugruppe zur Vorschau. Die Auswahl bleibt lokal im
+jeweiligen Projekt. Messwerte erscheinen nur bei verfügbaren Datenquellen.
+
+## Live-Anzeige
 
 JARVIS liest die freigegebenen Zustände bei sichtbarem Plan etwa alle fünf Sekunden.
 Beim Verlassen der Ansicht stoppt das Abrufen. Das Modell speichert keine Bewegungs-

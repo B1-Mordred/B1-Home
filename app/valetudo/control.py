@@ -8,6 +8,7 @@ import time
 from datetime import datetime
 
 from .. import authority, knowledge
+from ..discovery import lan
 from ..nodes import catalog as c
 from ..nodes import rpc, twin
 from . import protocol as v
@@ -497,6 +498,7 @@ class Vacuums:
                     self.spawn(self.safe_stop(r))
                 if op == "forget":
                     self.survey.forget(r)
+                    self.d.house.drop(p, "twin", lan.key("vacuum", dev))
                     self.db.execute("DELETE FROM vacuums WHERE device=? AND project=?", (dev, p))
                 elif op == "limit":
                     r["cap"] = plan["cap"]

@@ -8,6 +8,7 @@ window.apartmentUI=({panel,bind,house,gallery})=>{
   let generation=0,worker=null,ready=false,busy=false,pending=false,transform=null,frame=0;
   let live=null,geometry=null,clock,request,load,warning="",deviceKey="";
   const pointers=new Map();
+  let hits=null;
   const root=$("apartment");
   function resize(){
     if(!enabled())return;
@@ -45,7 +46,7 @@ window.apartmentUI=({panel,bind,house,gallery})=>{
   }
   function stop(){
     ++generation;clearTimeout(clock);request?.abort();load?.abort();request=load=null;
-    worker?.terminate();worker=null;ready=busy=pending=false;live=geometry=transform=null;
+    worker?.terminate();worker=null;ready=busy=pending=false;live=geometry=transform=hits=null;
     pointers.clear();delete canvas.dataset.frame;canvas.width=1;$("apLabels").replaceChildren();
     $("apReadings").replaceChildren();$("apRobot").replaceChildren();$("apDevice").replaceChildren();
     for(const id of Object.values(fields))$(id).value="";
@@ -113,7 +114,7 @@ window.apartmentUI=({panel,bind,house,gallery})=>{
       const data=await get({apartment:"geometry"},load);
       if(mark!==generation||!enabled())return;
       if(data.project!==model.project)throw Error();
-      geometry={basis:data.basis,imported:!!data.scene,outdated:data.outdated};
+      geometry={basis:data.basis,id:data.scene?.id,imported:!!data.scene,outdated:data.outdated};
       const painter=worker=new Worker("/apartment_render.js");
       painter.onerror=()=>{if(mark===generation)fallback();};
       painter.onmessage=({data})=>{
@@ -124,7 +125,7 @@ window.apartmentUI=({panel,bind,house,gallery})=>{
         if(data.frame===frame){
           canvas.width=data.image.width;canvas.height=data.image.height;
           canvas.getContext("2d").drawImage(data.image,0,0);
-          transform=data.transform;labels();canvas.dataset.frame=String(frame);
+          transform=data.transform;hits=data.hits;labels();canvas.dataset.frame=String(frame);
         }
         data.image.close();
         if(pending)draw();
@@ -152,6 +153,9 @@ window.apartmentUI=({panel,bind,house,gallery})=>{
       const result=await get(query,ctrl);
       if(mark!==generation||ctrl!==request||!enabled())return;
       if(result.project!==model.project||result.basis!==geometry.basis){reset();$("roomStudio").hidden=true;return;}
+      if(result.devices.some(d=>d.scene&&d.scene!==geometry.id)){
+        stop();start();return;
+      }
       changed=JSON.stringify(live)!==JSON.stringify(result)||!!warning;live=result;warning="";
       options($("apRobot"),live.robots.map(id=>[id,id]));
       retry=show.vacuum&&!query.robot&&!!$("apRobot").value;
@@ -200,14 +204,16 @@ window.apartmentUI=({panel,bind,house,gallery})=>{
     if(show.lights&&rows.some(d=>d.light?.brightness&&!d.pose))notes.push("Licht ohne Position als Raumlicht");
     if(show.lights&&rows.some(d=>d.light?.effect))notes.push("Effekt als Grundfarbe");
     setText("apNote",notes.join(" · "));
-    setText("apTrace",live?.trail?.note||($("apRobot").value?"Warte auf Karte …":"Kein Sauger verbunden"));
+    const battery=live?.trail?.battery;
+    setText("apTrace",(live?.trail?.note||($("apRobot").value?"Warte auf Karte …":"Kein Sauger verbunden"))+
+      (battery==null?"":" · Akku "+battery+" %"));
     const lines=readings(select.value);
     for(const k of ["temperature","humidity","presence"])if(show[k]&&live?.sensors[select.value]?.[k]==null)
       lines.push(controls[k]+(live&&live.level<3?" · ab Stufe 3":" · keine Meldung"));
     for(const row of rows)if(show.lights&&row.kind==="wled")lines.push(row.name+" · "+
       (row.light?(row.light.brightness?row.light.brightness+" %":"aus"):"kein Lichtwert"));
     $("apReadings").replaceChildren(...lines.map(text=>{const el=document.createElement("span");el.textContent=text;return el;}));
-    const targets=rows.filter(d=>d.level>=2&&!["esp","presence","vacuum"].includes(d.kind));
+    const targets=rows.filter(d=>d.level>=2&&d.piece==null&&!["esp","presence","vacuum"].includes(d.kind));
     place.hidden=!r||!targets.length;
     if(place.hidden)place.open=false;
     options($("apDevice"),targets.map(d=>[d.id,d.name]));
@@ -257,10 +263,10 @@ window.apartmentUI=({panel,bind,house,gallery})=>{
     const draft=place.open&&!place.hidden?position():null;
     for(const row of live?.devices||[]){
       const pose=draft?.id===row.id?draft:row.pose;
-      devices.push({room:row.room,kind:row.kind,visual:gallery.get(row.id)?.visual,pose});
+      devices.push({room:row.room,kind:row.kind,piece:row.piece,scene:row.scene,moving:row.moving,visual:gallery.get(row.id)?.visual,pose});
       const r=model.rooms.find(r=>r.name===row.room);
       if(show.lights&&r&&row.light?.brightness)lights.push({...row.light,room:r.name,
-        x:r.x+(pose?.x??r.width/2),y:r.y+(pose?.y??r.depth/2),z:pose?.z??120});
+        x:r.x+(pose?.x??r.width/2),y:r.y+(pose?.y??r.depth/2),z:pose?(pose.z+(row.dimensions?.[2]||0)/2):120});
     }
     busy=true;pending=false;
     worker.postMessage({frame:++frame,w:Math.round(w*dpr),h:Math.round(h*dpr),dpr,rooms:model.rooms,
@@ -301,13 +307,21 @@ window.apartmentUI=({panel,bind,house,gallery})=>{
     if(show.devices)for(const d of live?.devices||[]){
       const p=draft?.id===d.id?draft:d.pose,r=model.rooms.find(r=>r.name===d.room);
       if(!p||!r||focus&&d.room!==select.value)continue;
-      const [x,y]=project(r.x+p.x,r.y+p.y,p.z);
+      const [x,y]=project(r.x+p.x,r.y+p.y,p.z+(d.dimensions?.[2]||0)/2);
       const inspect=p!==draft&&gallery.get(d.id)?()=>gallery.open(d.id):null;
-      tag((p===draft?"Entwurf · ":"")+d.name,x,y-18,inspect,p===draft?"apDraft":"apPin");
+      const status=d.piece==null?"":d.light?" · "+(d.light.brightness?d.light.brightness+" %":"aus"):
+        d.online==null?" · unbekannt":d.online?" · online":" · offline";
+      tag((p===draft?"Entwurf · ":"")+d.name+status,x,y-18,inspect,p===draft?"apDraft":"apPin");
     }
   }
   function pick(px,py){
     if(!transform)return;
+    if(hits&&show.devices&&!place.open&&!busy){
+      const x=Math.floor(px*canvas.width/canvas.clientWidth),y=Math.floor(py*canvas.height/canvas.clientHeight);
+      const ref=hits[y*canvas.width+x];
+      const row=ref&&live?.devices.find(d=>d.scene===geometry.id&&d.piece===ref-1);
+      if(row&&gallery.get(row.id)){gallery.open(row.id);return;}
+    }
     const {dx,dy,c,s,t,scale}=transform,a=(px-dx)/scale,b=(py-dy)/scale/t;
     const x=a*c+b*s,y=b*c-a*s;
     const r=model.rooms.find(r=>(!focus||r.name===select.value)&&x>=r.x&&y>=r.y&&x<r.x+r.width&&y<r.y+r.depth);
@@ -371,5 +385,5 @@ window.apartmentUI=({panel,bind,house,gallery})=>{
   }
   new ResizeObserver(draw).observe(stage);
   document.addEventListener("visibilitychange",()=>enter(panel.dataset.section));
-  return {enter,reset,render,openRoom,refreshDevices:()=>{if(enabled())refresh();}};
+  return {enter,reset,render,openRoom,refreshLinks:()=>{if(enabled())poll();},refreshDevices:()=>{if(enabled())refresh();}};
 };
