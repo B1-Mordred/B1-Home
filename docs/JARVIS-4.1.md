@@ -45,6 +45,8 @@ Bei einem neuen Profil, einer Änderung der Rechte, Abmeldung, einem Projektwech
 
 Über die Sprungleiste in **Stimmen auf B1** erreichst du unter anderem **Einrichten**, **Stationen** und **Diagnose**. Bei wenig Höhe scrollt die Kopfzeile mit. Für **Sofort sperren** oder **Schließen** dann an den Anfang des Dialogs scrollen.
 
+Mit **Tab** und **Umschalt+Tab** bewegst du dich auch bei schmaler Anzeige durch die Sprungleiste. Die fokussierte Taste wird sichtbar. **Eingabe** öffnet den gewählten Bereich.
+
 | Eingang | Bedienung |
 | --- | --- |
 | Browser | **Audio → Eingabe** für das Hauptmikrofon. **Weitere Mikrofone** erlaubt im aktivierten Modus bis zu drei zusätzliche, vom Browser freigegebene Geräte. Nach der Auswahl „Hey Jarvis“ neu einschalten. **Sprechen** verwendet nur den Haupteingang. |

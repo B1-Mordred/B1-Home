@@ -313,6 +313,20 @@ async def check_voice_jumps(page):
     for width,height in ((320,688),(340,844),(360,844),(390,844),(480,844),(844,390)):
         await page.set_viewport_size(dict(width=width,height=height))
         await page.evaluate('()=>$("voiceScope").textContent="Testprojekt mit langem Namen und großen Bedientasten"')
+        links=page.locator("#voiceLinks button:visible")
+        count=await links.count()
+        assert count>=2
+        await links.first.focus()
+        opened=await page.locator("#voicePanel details[open]").count()
+        for key,indices in (("Tab",range(1,count)),("Shift+Tab",range(count-2,-1,-1))):
+            for index in indices:
+                await page.keyboard.press(key)
+                await expect(links.nth(index)).to_be_focused()
+                assert await links.nth(index).evaluate("""button=>{
+                    const r=button.getBoundingClientRect(),p=button.parentElement.getBoundingClientRect();
+                    return r.left>=p.left-1&&r.right<=p.right+1;
+                }""")
+                assert await page.locator("#voicePanel details[open]").count()==opened
         for target in ("voiceEdit","voiceStations","voiceDiagnostics"):
             jump=page.locator(f'#voiceLinks [aria-controls="{target}"]')
             if not await jump.is_visible():

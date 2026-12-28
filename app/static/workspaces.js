@@ -31,6 +31,11 @@
     for(const [label,id] of links){
       const button=actionButton(label,()=>reveal($(id)));
       button.setAttribute("aria-controls",id);
+      if(nav==="voiceLinks")button.onfocus=()=>{
+        const strip=$(nav),bounds=strip.getBoundingClientRect(),item=button.getBoundingClientRect();
+        if(item.left<bounds.left)strip.scrollLeft+=item.left-bounds.left;
+        else if(item.right>bounds.right)strip.scrollLeft+=item.right-bounds.right;
+      };
       $(nav).append(button);
     }
   }
