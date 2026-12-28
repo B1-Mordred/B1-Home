@@ -1,0 +1,67 @@
+#main #desk #roomStudio:has(#apartment:not([hidden])) {
+  display:grid;grid-template-columns:minmax(0,2.9fr) minmax(240px,1fr);
+  gap:clamp(18px,2.3vw,54px);align-items:center;padding:0 1% 2dvh;
+}
+#apartment {min-width:0;--aqua:#85f3fa;--line:#89dcf638}
+#apartment [hidden],#main #desk #roomStudio[hidden] {display:none!important}
+#apartment .apBar,#apartment .apMode,#apCamera {
+  display:flex;flex-wrap:wrap;gap:4px;align-items:center;
+}
+#apartment .apBar {padding:8px 0;gap:5px}
+#apartment .apMode {border-right:1px solid var(--line);padding-right:7px;margin-right:2px}
+#main #desk #apartment button {
+  position:static;transform:none;width:auto;height:auto;min-width:0;min-height:32px;
+  padding:6px 10px;margin:0;color:#a6c2d5;letter-spacing:normal;
+  font:500 clamp(13px,1vw,17px)/1.25 system-ui,sans-serif;text-transform:none;
+  background:transparent;border:1px solid transparent;border-radius:7px;box-shadow:none;
+}
+#main #desk #apartment :is(button:hover,button[aria-pressed=true]){
+  color:var(--aqua);background:#123d4c99;border-color:var(--line)
+}
+#main #desk #apartment button:focus-visible,#apCanvas:focus-visible {outline:2px solid var(--aqua);outline-offset:-2px}
+#apSize {margin-left:auto;font:14px ui-monospace,monospace;color:#bddaea}
+#apStage {position:relative;isolation:isolate;width:100%;height:clamp(365px,55dvh,850px);
+  border:1px solid var(--line);border-radius:14px;overflow:hidden;
+  background:radial-gradient(ellipse at 50% 45%,#0d364a66,transparent 71%),
+    radial-gradient(#33576d77 .76px,transparent 1px) 50% 50% / 22px 22px,#04101c;
+}
+#apStage :is(#apCanvas,#apLabels) {display:block;position:absolute;inset:0;width:100%;height:100%}
+#apCanvas {touch-action:none;cursor:grab}
+#apCanvas:active {cursor:grabbing}
+#apLabels {pointer-events:none}
+#main #desk #apartment #apLabels :is(button,span) {
+  position:absolute;display:block;font:550 clamp(11px,.88vw,15px)/1.2 system-ui,sans-serif;
+  max-width:min(95%,280px);min-height:0;padding:4px 7px;border-radius:5px;border:1px solid #85b8c74a;
+  color:#e7faff;background:#031324df;box-shadow:0 2px 6px #00142766;overflow-wrap:anywhere;
+}
+#main #desk #apartment #apLabels button {pointer-events:auto}
+#main #desk #apartment #apLabels :is(.apChosen,button:hover) {color:#b0feff;border-color:#72e8f6;background:#06394eeb}
+#main #desk #apartment #apLabels .apPin {color:#ffe5a0}
+#main #desk #apartment #apLabels .apDraft {border:1px dashed #ffdd88;color:#ffdd88}
+#apCamera {position:absolute;bottom:7px;left:50%;transform:translateX(-50%);flex-wrap:nowrap;
+  border:1px solid var(--line);background:#051320e8;border-radius:10px;padding:2px}
+#main #desk #apCamera button {font-size:20px;line-height:1;width:36px;padding:5px}
+#apNote,#apTrace,#apRobotPanel label,#apPlace small {font-size:13px;color:#a4bfce;line-height:1.55}
+#apRobotPanel select {width:auto;max-width:180px;margin-left:6px}
+#apReadings {display:flex;flex-wrap:wrap;gap:5px 15px;font-size:15px;line-height:1.5;color:#8ce4ef}
+#apPlace {padding:10px 0;border-top:1px solid #396377;margin-top:12px}
+#apPlace summary {cursor:pointer;color:var(--a)}
+#apPlace label {display:block;font-size:13px;color:#b9d1da;margin-top:9px}
+#apPlace .apFields {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px 10px}
+#main #desk #apPlace input {display:block;width:100%;min-width:0;padding:6px;font-size:16px}
+#main #desk #haMap rect.haObject {fill:#567588;stroke:none;opacity:.62}
+#main #desk #haMap rect.haDoor {fill:#edb874;opacity:1}
+#main #desk #haMap rect.haWindow {fill:#6deaf9;opacity:1}
+#haMap text {paint-order:stroke;stroke:#051622;stroke-width:.2em;stroke-linejoin:round}
+@media (max-width:900px){
+  #main #desk #roomStudio:has(#apartment:not([hidden])) {grid-template-columns:minmax(0,1fr);padding:0;gap:14px}
+  #apStage {height:clamp(325px,48dvh,580px)}
+  #main #desk #apartment .apBar button {padding:5px 7px}
+  #apSize {font-size:12px}
+  #main #desk #apartment #apLabels button {padding:4px}
+}
+#main #desk #apartment:fullscreen {background:#020c17;padding:12px;overflow:auto}
+#main #desk #apartment #apCanvas {background:transparent;max-width:none;max-height:none;object-fit:fill;border:0}
+#main #desk #roomStudio:has(#apartment:not([hidden])) {align-items:start;min-height:0}
+#main #desk #roomStudio:has(#apartment:not([hidden])) .studioReadout {align-self:center}
+#main #desk #apartment #apFull {font-size:19px;padding:2px 6px}

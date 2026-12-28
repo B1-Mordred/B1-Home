@@ -1,0 +1,83 @@
+# Räume und Wohnungsmodell
+
+Unter **Räume** öffnet JARVIS bei vorhandenem Sweet-Home-3D-Modell die 3D-Ansicht.
+**Geräte → Hausautomation** bietet denselben Einstieg. Die Skizze und ihre
+Lichtbedienung bleiben verfügbar. Alle Modelle und Skripte kommen vom lokalen
+Webdienst. Die Ansicht benötigt weder eine Cloud noch eine eigene GPU.
+
+## Bedienen
+
+- In 3D drehen und neigen durch Ziehen. Umschalt und Ziehen verschiebt den Plan.
+  In 2D verschiebt einfaches Ziehen die Draufsicht. Das Mausrad, zwei Finger oder
+  die Plus- und Minustasten ändern den Zoom. Pfeiltasten und die Taste 0
+  funktionieren bei ausgewählter Zeichenfläche. Der Vollbildknopf vergrößert den Plan.
+- Auf eine Raumfläche klicken, um ihre Daten auszuwählen. Ein Klick auf den
+  Raumnamen öffnet den Raum einzeln. **Alle Räume** kehrt zur Übersicht zurück.
+- Im lokalen Chat „Öffne den Grundriss“ oder „Zeig mir das Wohnzimmer“ eingeben.
+  Für Sprachbefehle im angemeldeten Browser gilt die persönliche Freigabe für
+  Werkstatt und Raumstatus mit den zugehörigen Projektfreigaben ab Stufe 3.
+  Ein eindeutiger eingerichteter Raumname wird lokal erkannt. Keine Navigation
+  im Privatmodus oder über eine gemeinsam genutzte Sprachsitzung.
+- Die Ebenen lassen sich einzeln ein- und ausblenden. Bei fehlender Unterstützung
+  für Worker, OffscreenCanvas oder die Dekompression steht die Skizze bereit.
+
+## Geräte und Messwerte
+
+Geräte zuerst im Geräteverzeichnis oder in der Hausautomation einem Raum zuordnen.
+Unter **Gerät im Raum platzieren** die Position in der Draufsicht anklicken
+oder die Maße eingeben. X und Y sind Abstände des Gerätemittelpunkts zur linken
+und oberen Innenwand in cm. Die Unterkante wird ab dem Boden gemessen.
+Der Winkel dreht im Uhrzeigersinn. Der Entwurf wird vor der Bestätigung gezeigt.
+Speichern und Entfernen erfordern Stufe 2 und den lokalen Code. Das ändert
+ausschließlich die Modellposition. ESP-Sensoren verwenden ihre hinterlegten
+Koordinaten. Gerätemodelle sind schematisch.
+
+JARVIS liest die freigegebenen Zustände bei sichtbarem Plan etwa alle fünf Sekunden.
+Beim Verlassen der Ansicht stoppt das Abrufen. Das Modell speichert keine Bewegungs-
+oder Sensordaten. Die bisherigen Gerätesteuerungen behalten ihre Freigaben.
+
+- **Licht** liest gekoppelte WLED-Controller. Helligkeit und nach Segmentlänge
+  gewichtete Grundfarbe ergeben eine angenäherte Lichtwirkung. Effekte werden
+  statisch dargestellt. Ohne Position gilt das Licht für den Raum. Bei
+  unbekannter Farbe erscheint nur die verfügbare Helligkeit.
+- **Temperatur** und **Feuchte** zeigen ab Stufe 3 den Mittelwert frischer,
+  freigegebener Sensoren je Raum. **Anwesenheit** nutzt die bestehende
+  Raumbelegung. Fehlende Werte gelten als unbekannt.
+- **Sauger** benötigt eine aktuelle Valetudo-Karte und verknüpfte Raumsegmente.
+  Bei unklarer Orientierung die Drehung wählen. Die Projektion auf die
+  Raummaße ist eine Schätzung. Abweichende Karten, unklare Punkte und
+  größere Sprünge unterbrechen die Spur. Nur der gemeldete Fahrweg wird gezeichnet.
+
+## Einmaliger Import durch den Betreiber
+
+Das Modell ergänzt den bestehenden Grundriss im ausgewählten Projekt.
+Raumnamen und gerundete Eckkoordinaten müssen übereinstimmen. Raumzuordnungen,
+Steuerung, Automationen und Rechte bleiben erhalten. Die SH3D-Datei
+außerhalb des Git-Verzeichnisses aufbewahren. Am Rechner mit der Originaldatei
+über eine autorisierte Verbindung zu B1 zunächst die Vorschau ausführen.
+
+```sh
+ssh "$B1_HOST" 'docker exec -i b1-home-web-1 python -B -m app.apartment_import --project Allgemein' < "$PLAN"
+```
+
+`B1_HOST` bezeichnet den SSH-Zielrechner samt Benutzer und `PLAN` den Dateipfad.
+Vor dem Speichern die ausgegebenen Anzahlen und den SHA-256-Wert mit
+`sha256sum "$PLAN"` prüfen. Im zweiten Lauf den geprüften Wert angeben.
+
+```sh
+ssh "$B1_HOST" 'docker exec -i b1-home-web-1 python -B -m app.apartment_import --project Allgemein --apply SHA256' < "$PLAN"
+```
+
+Ein anderes vorhandenes Modell wird nur mit zusätzlichem `--replace MODELLKENNUNG`
+ersetzt. Das Programm prüft im Schreibvorgang die Grundrissversion und die
+Projektfreigaben für Räume, Geräte und Hausautomation. Die Speicherung erfolgt
+als Projektinhalt in der verschlüsselten Datenbank. Die Originaldatei wird nicht
+auf B1 abgelegt. Nach dem Import **Aktualisieren** wählen. Änderungen am Grundriss
+blenden ein nicht mehr passendes Modell aus, bis es erneut geprüft wurde.
+
+Unterstützt werden eine Etage, rechteckige Räume, gerade achsenparallele Wände,
+Öffnungen und einzelne Möbel mit eingebetteten OBJ-Netzen. Gruppierte Möbel
+vorher in einer Kopie auflösen. Materialfarben kommen aus den lokalen
+Kd-Koeffizienten oder der Objektfarbe. Bildtexturen, externe Referenzen und
+interaktive Möbelmechanik werden nicht importiert. Die Wände sind zur besseren
+Sicht auf die Einrichtung aufgeschnitten. Die Vorschau ist kein Aufmaß.

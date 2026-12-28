@@ -1257,6 +1257,13 @@ class Desk:
                     return fail(422,"Kalendertag oder Freigabe prüfen.")
                 return web.json_response(dict(project=p,epoch=q["epoch"],**result))
             options = self.search_options(p, s)
+            if "apartment" in req.query:
+                from . import apartment
+                try:
+                    result = await apartment.live(self,p,s,req.query)
+                    return web.json_response(result,headers={"Cache-Control":"no-store"})
+                except ERRORS:
+                    return fail(403,"Wohnungsplan nicht verfügbar. Freigaben und Projekt prüfen.",reason="apartmentUnavailable")
             if req.query.get("house")=="1":
                 return web.json_response({"project":p,"house":self.house.state(p)})
             if req.query.get("discovery")=="1":

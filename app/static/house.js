@@ -36,7 +36,7 @@ window.houseUI=({panel,sendAction,confirmAction,bind,action,reload,val,options})
       let ok,code;
       try{ok=await confirmAction(result.preview);code=val("extraCode");}
       finally{$("stepUp").hidden=true;$("extraCode").value="";}
-      if(!ok||!panel.open||p!==project||!root.open){
+      if(!ok||!panel.open||p!==project||(verb==="position"?panel.dataset.section!=="rooms":!root.open)){
         if(panel.open&&p===project)await sendAction("discard");
         return "Verworfen.";
       }
@@ -65,7 +65,7 @@ window.houseUI=({panel,sendAction,confirmAction,bind,action,reload,val,options})
       const button=el("button",title);button.onclick=()=>choose(key);
       button.setAttribute("aria-pressed",String(key===filter));$("haRooms").append(button);
     }
-    svg.toggleAttribute("hidden",!rooms.length);
+    svg.toggleAttribute("hidden",!rooms.length);$("openApartment").hidden=!rooms.length;
     $("haMapHint").textContent=rooms.length?"Raum auswählen, um seine Geräte zu sehen. Orange kennzeichnet fehlende oder fehlerhafte Meldungen.":"Lege unter Geräte einen Grundriss an oder übernimm die Räume aus der Vermessung. Die Raumfilter funktionieren auch ohne Plan.";
     if(!rooms.length)return;
     const minX=Math.min(...rooms.map(r=>r.x)),minY=Math.min(...rooms.map(r=>r.y));
@@ -84,6 +84,11 @@ window.houseUI=({panel,sendAction,confirmAction,bind,action,reload,val,options})
       const size=Math.min(Math.max(maxX-minX,maxY-minY)*.037,w/Math.max(7,name.length*.68),h*.23);
       group.onclick=()=>choose(name);
       draw(group,"rect",{x,y,width:w,height:h,rx:size*.33});
+      for(const v of room.objects||[]){
+        const cls=v.kind==="window"?" haWindow":v.kind==="door"?" haDoor":"";
+        const box=draw(group,"rect",{class:"haObject"+cls,x:x+v.x,y:y+v.y,width:v.width,height:v.depth});
+        draw(box,"title",{},v.name);
+      }
       draw(group,"text",{x:x+w/2,y:y+h/2-size*.12,"font-size":size},name);
       draw(group,"text",{x:x+w/2,y:y+h/2+size*1.16,"font-size":size*.77,class:problems?"haAlert":"haTotal"},
         rows.length+" Geräte"+(problems?" · "+problems+" Hinweise":""));
@@ -225,5 +230,5 @@ window.houseUI=({panel,sendAction,confirmAction,bind,action,reload,val,options})
     }catch{if(mark===rev&&active()){reset();root.hidden=false;root.open=true;$("haMessage").textContent="Keine aktuelle Rückmeldung. Arbeitsbereich aktualisieren.";}}
     finally{reading=false;}
   },7000);
-  return {reset,render};
+  return {reset,render,position:value=>send("position",value)};
 };

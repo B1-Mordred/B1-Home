@@ -7,8 +7,9 @@
   <link rel="stylesheet" href="/scenes.css"><link rel="stylesheet" href="/workspaces.css">
   <script defer src="/initiative.js"></script><script defer src="/delegation.js"></script>
   <script defer src="/ui.js"></script><script defer src="/character.js"></script><script defer src="/ring.js"></script><script defer src="/model_view.js"></script><script defer src="/console.js"></script><script defer src="/viewer.js"></script><script defer src="/dimensions.js"></script><script defer src="/scenes.js"></script><script defer src="/workspaces.js"></script>
-  <script defer src="/speakers.js"></script><script defer src="/flows.js"></script><script defer src="/companion.js"></script><script defer src="/vision.js"></script><script defer src="/jarvis.js"></script><script defer src="/rooms.js"></script><script defer src="/partner.js"></script><script defer src="/nodes.js"></script><script defer src="/survey.js"></script><script defer src="/discovery.js"></script><script defer src="/house.js"></script><script defer src="/wled.js"></script><script defer src="/vacuum.js"></script><script defer src="/world.js"></script><script defer src="/life.js"></script><script defer src="/inventory.js"></script><script defer src="/locations.js"></script><script defer src="/desk.js"></script><script defer src="/dialog_learning.js"></script>
+  <script defer src="/speakers.js"></script><script defer src="/flows.js"></script><script defer src="/companion.js"></script><script defer src="/vision.js"></script><script defer src="/jarvis.js"></script><script defer src="/rooms.js"></script><script defer src="/partner.js"></script><script defer src="/nodes.js"></script><script defer src="/survey.js"></script><script defer src="/discovery.js"></script><script defer src="/house.js"></script><script defer src="/wled.js"></script><script defer src="/vacuum.js"></script><script defer src="/world.js"></script><script defer src="/life.js"></script><script defer src="/inventory.js"></script><script defer src="/locations.js"></script><script defer src="/apartment.js"></script><script defer src="/desk.js"></script><script defer src="/dialog_learning.js"></script>
   <link rel="stylesheet" href="/surfaces.css">
+  <link rel="stylesheet" href="/apartment.css">
   <link rel="stylesheet" href="/cinema.css"><script defer src="/player.js"></script><script defer src="/media_setup.js"></script><script defer src="/cinema.js"></script>
   <script defer src="/terminal.downloads.js"></script>
 </head>
@@ -561,6 +562,7 @@
       <div class="haLayout">
         <section aria-label="Raumplan">
           <svg id="haMap" role="img" aria-label="Räume, Geräte und aktuelle Hinweise" viewBox="0 0 640 360"></svg>
+          <button type="button" id="openApartment">Interaktiven Grundriss öffnen</button>
           <p id="haMapHint"></p><div id="haRooms" class="haButtons"></div>
         </section>
         <section><h4 id="haSelection">Alle Geräte</h4><div id="haDevices"></div></section>
@@ -1299,11 +1301,55 @@
   </section>
   <section id="rooms" hidden>
     <div id="roomStudio" hidden>
-      <svg id="floorModel" role="group" aria-label="Räume im Grundriss"></svg>
+      <div id="apartment" hidden>
+        <div class="apBar">
+          <div class="apMode" role="group" aria-label="Grundrissansicht">
+            <button type="button" id="apPlan">2D</button><button type="button" id="apSpace">3D</button>
+            <button type="button" id="apSketch">Skizze</button>
+          </div>
+          <button type="button" id="apFocus">Raum öffnen</button>
+          <button type="button" id="apFull" title="Vollbild" aria-label="Vollbild">⛶</button>
+          <output id="apSize"></output>
+        </div>
+        <div id="apStage">
+          <canvas id="apCanvas" tabindex="0" aria-label="Grundriss. Ziehen oder Pfeiltasten zum Drehen, Umschalt und Ziehen zum Verschieben, Mausrad oder zwei Finger zum Zoomen, Null zum Einpassen."></canvas>
+          <div id="apLabels"></div>
+          <div id="apCamera">
+            <button type="button" id="apLeft" aria-label="Links drehen">↶</button>
+            <button type="button" id="apRight" aria-label="Rechts drehen">↷</button>
+            <button type="button" id="apMinus" aria-label="Verkleinern">−</button>
+            <button type="button" id="apPlus" aria-label="Vergrößern">+</button>
+            <button type="button" id="apFit" aria-label="Einpassen">⤢</button>
+          </div>
+        </div>
+        <svg id="floorModel" role="group" aria-label="Räume im Grundriss"></svg>
+        <div id="apLayers" class="apBar" role="group" aria-label="Ebenen"></div>
+        <div id="apRobotPanel" class="apBar" hidden>
+          <label>Sauger<select id="apRobot"></select></label>
+          <label>Karte<select id="apTurn"><option value="auto">Automatisch</option><option value="0">0°</option><option value="1">90°</option><option value="2">180°</option><option value="3">270°</option></select></label>
+          <span id="apTrace"></span>
+        </div>
+        <div id="apNote" role="status"></div>
+      </div>
       <div class="studioReadout">
         <small id="roomPlanLabel"></small>
         <select id="roomFocus" aria-label="Raum"></select>
+        <div id="apReadings"></div>
         <div id="roomContents"></div>
+        <details id="apPlace" hidden>
+          <summary>Gerät im Raum platzieren</summary>
+          <label>Gerät<select id="apDevice"></select></label>
+          <small>Abstand zur linken und oberen Innenwand in cm. Position in der Draufsicht anklicken oder eingeben.</small>
+          <div class="apFields">
+            <label>X<input type="number" id="apX" min="0"></label>
+            <label>Y<input type="number" id="apY" min="0"></label>
+            <label>Unterkante<input type="number" id="apZ" min="0" max="600"></label>
+            <label>Breite<input type="number" id="apWidth" min="3" max="400"></label>
+            <label>Winkel (°)<input type="number" id="apAngle" min="0" max="359"></label>
+          </div>
+          <button type="button" id="apSave">Position prüfen</button>
+          <button type="button" id="apRemove">Position entfernen</button>
+        </details>
         <button id="roomDevices">Alle Geräte ›</button>
       </div>
     </div>

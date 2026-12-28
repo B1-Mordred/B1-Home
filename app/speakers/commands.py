@@ -608,6 +608,18 @@ async def dispatch(hub, ctx, text):
         ctx.intent = Intent("capabilities", 1, "speakers", "self")
         ctx.check()
         return voice_settings.CANCELLED
+    # Match an exact configured room before any correction or model inference.
+    if (ctx.source=="browser" and not shared and not short and not ctx.overlap
+            and not ctx.previous and not ctx.booking and not getattr(ctx,"unsafe_transcript",False)
+            and normal(text).startswith(("zeig","öffne","vergrößere","zoom","bitte ","jarvis ","hey jarvis "))):
+        from ..apartment import navigation
+        if capabilities.can_navigate(ctx) and capabilities.permitted(ctx,"nodes"):
+            target=navigation(hub.front.desk,ctx.project,text)
+            if target:
+                ctx.intent=Intent("nav",3,"partner","apartment")
+                ctx.check()
+                ctx.setting=target
+                return "Hier ist der Grundriss."
     # Inspect the original utterance once, before correction, learned rules or inference.
     if request := voice_settings.parse(text) or self_help.parse(text):
         return await help_reply(hub, ctx, text, request, shared)

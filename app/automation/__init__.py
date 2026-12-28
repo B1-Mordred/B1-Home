@@ -85,8 +85,11 @@ class Center(Engine):
             "level": level,
             "auto": self.auto(p),
             "devices": list(devices.values()),
+            "hasScene": bool(self.db.execute(
+                "SELECT 1 FROM house_data WHERE project=? AND kind='apartment' AND name='scene'", (p,)
+            ).fetchone()),
             "rooms": [
-                {k: r[k] for k in ("name", "x", "y", "width", "depth")}
+                {k: r[k] for k in ("name", "x", "y", "width", "depth", "objects")}
                 for r in rooms.values()
             ],
             "scenes": scenes,
@@ -139,6 +142,9 @@ class Center(Engine):
 
     def prepare(self, p, verb, data):
         rooms, devices = self.sources(p)
+        if verb == "position":
+            from ..apartment import prepare_position
+            return prepare_position(self, p, data, rooms, devices)
         if verb == "scene":
             scene = self.scene(p, data, devices)
             scenes = self.items(p, "scene")
@@ -323,6 +329,12 @@ class Center(Engine):
             if verb == "scene":
                 self.put(p, "scene", payload["name"], payload)
                 message = "Gruppenszene gespeichert"
+            elif verb == "position":
+                if data.get("remove"):
+                    self.drop(p, "position", data["id"])
+                else:
+                    self.put(p, "position", data["id"], data)
+                message = "Modellposition aktualisiert"
             elif verb == "link":
                 if data["room"]:
                     self.put(p, "link", data["id"], data["room"])

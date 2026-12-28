@@ -90,6 +90,7 @@
     $("deskTitle").textContent=chosen?.textContent||"Projekte";
     navigation.display(chosen);
     views.open(id,state);
+    apartment.enter(id);
     if(id==="partner"&&state){
       if(modelPath)partner.overview();
       if(!$("labOverview").hidden)studio.enter(state,modelPath);
@@ -109,7 +110,7 @@
     window.cancelSetting($("editor"));
     savedEditor={body:"",path:""};
     draftCursor=null;
-    views.clear();studio.leave();navigation.reset();day.reset();floor.reset();
+    views.clear();studio.leave();navigation.reset();day.reset();floor.reset();apartment.reset();
     window.dialogLearning?.close();
     info("");
     assistant.reset();locations.reset();inventory.reset();life.reset();world.reset();measures.clear();vacuum.reset();wled.reset();directory.reset();house.reset();nodes.reset();partner.reset();board.reset();initiative.reset();
@@ -368,6 +369,9 @@
   $("openModel").onclick=()=>show("partner",val("appPath"));
   const day=window.dayScene({show:id=>{if(id==="partner")partner.overview();show(id);}});
   const floor=window.roomScene({show,action,wled});
+  const apartment=window.apartmentUI({panel,bind,house});
+  window.showApartment=(p,room)=>apartment.openRoom(p,room);
+  $("openApartment").onclick=()=>{show("rooms");apartment.openRoom(state.project,"");};
   window.goWorkspace=(id,focusQueue=false,onShown=null)=>{
     if(!active||$("work").disabled||ctrl||document.querySelector("dialog:modal"))return;
     if(id==="voice"){
@@ -539,7 +543,7 @@
   bind("applyCaps",()=>change("policy",{level:Number(val("projectLevel")),
     tools:Object.fromEntries([...$("caps").querySelectorAll("select")].map(el=>[el.dataset.tool,Number(el.value)]))}));
   $("panic").onclick=()=>{
-    window.pinScope(null);rooms.reset();studio.leave();measures.clear();floor.reset();
+    window.pinScope(null);rooms.reset();studio.leave();measures.clear();floor.reset();apartment.reset();
     interrupt();
     run(async()=>{const out=await sendAction("halt");await reload();return out.text;});
   };
@@ -547,7 +551,7 @@
     if(!active)return;
     window.pinScope(null);interrupt();
     stop();closeMic();$("wake").checked=false;
-    rooms.reset(true);eyes.reset();measures.clear();studio.leave();floor.reset();
+    rooms.reset(true);eyes.reset();measures.clear();studio.leave();floor.reset();apartment.reset();
     try{
       const out=await (await api("desk",{action:"emergency"})).json();
       $("alerts").textContent=out.text;
@@ -630,7 +634,7 @@
     $("deskProject").textContent="B1  /  "+s.project+"  ·  Stufe "+s.policy.level;
     renderControl(s);
     extra.render(s);partner.render(s);nodes.render(s);vacuum.render(s);wled.render(s);directory.render(s);house.render(s);
-    navigation.project(s.project);floor.render(s);
+    navigation.project(s.project);floor.render(s);apartment.render(s);
     if(panel.dataset.section==="partner"&&!$("labOverview").hidden)studio.enter(s);
     else studio.leave();
     if(panel.dataset.section==="personal")day.enter(s);

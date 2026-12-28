@@ -438,6 +438,12 @@ function openSetting(target){
     node.scrollIntoView({block:"center",inline:"nearest",behavior:"instant"});
     setTimeout(()=>node.classList.remove("setting-focus"),6000);
   };
+  if(target.topic==="apartment"&&typeof target.room==="string"){
+    window.goWorkspace("rooms",false,p=>{
+      if(p===target.project&&mark===generation&&stamp===settingRequest)window.showApartment?.(p,target.room);
+    });
+    return;
+  }
   if(["speech","diagnostics","profiles","rights"].includes(target.topic)){
     window.voiceUI.showSetting(target,focus);return;
   }

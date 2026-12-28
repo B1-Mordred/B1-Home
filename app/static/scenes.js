@@ -342,7 +342,8 @@ window.roomScene=({show,action,wled})=>{
     svg.toggleAttribute("hidden",!names.size);
     $("roomPlanLabel").textContent=rooms.length?"Grundriss · Geräte je Raum":"Raumübersicht · ohne Grundriss";
     $("roomStudio").hidden=false;
-    choose(names.has(previous)?previous:lamps[0]?.room||[...names][0]||"",old);
+    const largest=s.house?.hasScene?[...rooms].sort((a,b)=>b.width*b.depth-a.width*a.depth)[0]:null;
+    choose(names.has(previous)?previous:lamps[0]?.room||largest?.name||[...names][0]||"",old);
   }
   return {render,reset};
 };

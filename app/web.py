@@ -46,6 +46,8 @@ ASSETS = {"/": "index.html", "/style.css": "style.css", "/ui.js": "ui.js", "/roo
 ASSETS["/terminal.downloads.js"]="terminal.downloads.js"
 ASSETS["/dialog_learning.js"]="dialog_learning.js"
 ASSETS["/character.js"] = "character.js"
+for asset in ("apartment.js","apartment.css","apartment_render.js","device_models.js"):
+    ASSETS["/" + asset] = asset
 ASSETS["/initiative.js"]="initiative.js"
 ASSETS["/delegation.js"]="delegation.js"
 ASSETS["/partner.js"]="partner.js"
@@ -475,6 +477,16 @@ class Front:
                 except desk.ERRORS:
                     result=targets.CANCELLED
                 return await self.desk.send_result(req,{"text":result})
+            if typed and mode!="web" and data.get("mode","auto")=="auto" and prompt==text:
+                from .apartment import navigation
+                target=navigation(self.desk,p,prompt)
+                if target:
+                    session.pop("toolRef",None)
+                    out=sse_response(req)
+                    await out.prepare(req)
+                    await send(out,{"route":"local","text":"Hier ist der Grundriss.","setting":target})
+                    await send(out,b"[DONE]")
+                    return out
             if (not diagnostic and mode != "web" and data.get("source","typed") in {"typed", "voice"}
                     and (help_request := voice_settings.parse(prompt) or self_help.parse(prompt))):
                 if help_request.kind == "follow":
