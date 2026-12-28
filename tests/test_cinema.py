@@ -17,7 +17,7 @@ from aiohttp import web
 from aiohttp.test_utils import TestServer
 from defusedxml.ElementTree import fromstring
 
-from app.cinema import gateway, library, stream, targets, voice
+from app.cinema import gateway, language, library, stream, targets, voice
 from app.nodes import catalog
 from app.speakers import commands
 
@@ -272,6 +272,78 @@ class CameraFree(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(library.Problem):
             voice.select([TV, TV], "wohnzimmer")
 
+    def test_display_aliases_match_only_authorized_receivers(self):
+        terminal = TV | {"id": "term.one", "type": "terminal", "name": "Wanddisplay"}
+        kitchen = TV | {"id": "kitchen", "room": "Küche"}
+        philips = TV | {"id": "other", "name": "Philips OLED", "type": "dlna"}
+        for noun in ("TV", "T V", "Te Vau", "Fernseher", "Smart-TV", "Samsung", "Fernsehgerät"):
+            cmd = voice.parse(f"Spiele Interstellar auf dem {noun} im Wohnzimmer ab.")
+            self.assertEqual(cmd[0], "start")
+            title, where, *_ = json.loads(cmd[1])
+            self.assertEqual(title, "interstellar")
+            self.assertIs(voice.select([terminal, TV, kitchen], where), TV)
+        self.assertIs(voice.select([TV, kitchen], "Smart TV in der Küche"), kitchen)
+        self.assertIs(voice.select([TV, philips], "Philips im Wohnzimmer"), philips)
+        self.assertIs(voice.select([TV, kitchen], "Wohnzimmer-TV"), TV)
+        for devices, name in (
+            ([terminal], "TV im Wohnzimmer"),
+            ([TV, philips], "TV"),
+            ([TV, philips], "TV im Wohnzimmer"),
+            ([TV], "TV im Bad"),
+        ):
+            with self.assertRaises(library.Problem):
+                voice.select(devices, name, "salon")
+
+    def test_media_scope_and_argument_derivation(self):
+        for phrase in (
+            "Wer spielt im Film Interstellar?",
+            "Wie funktioniert Plex?",
+            "Erkläre mir, wie ich einen Film auf dem TV abspielen kann.",
+            "Stelle das Licht im Wohnzimmer auf 50 Prozent.",
+            "Spiele Polarlicht nicht auf dem TV ab",
+            "Schalte den TV aus und starte Plex",
+            "Finde im Internet Filme mit Sandra Bullock",
+        ):
+            self.assertIsNone(voice.parse(phrase), phrase)
+        for phrase, label, expected in (
+            ("Könntest du am TV im Wohnzimmer etwas leiser machen?", "mediaQuieter", "quieter"),
+            ("Würdest du bitte Plex auf dem Fernseher im Wohnzimmer öffnen?", "mediaPlex", "plex"),
+            ("Kannst du den TV im Wohnzimmer bitte einschalten?", "mediaWake", "wake"),
+            ("Mach die Glotze im Wohnzimmer aus.", "mediaOff", "off"),
+        ):
+            t = language.normalized(phrase)
+            self.assertEqual(voice.parse(phrase)[0], "interpret")
+            self.assertIn(label, language.choices(t))
+            verb, arg, *_ = language.resolve(t, label, [TV])
+            self.assertEqual(verb, "tv")
+            op, where = json.loads(arg)
+            self.assertEqual(op, expected)
+            self.assertIs(voice.select([TV], where), TV)
+        for phrase, expected in (
+            ("Spule bitte zwei Minuten vor", "120000"),
+            ("Spring im Film bitte dreissig Sekunden zurück", "-30000"),
+        ):
+            t = language.normalized(phrase)
+            self.assertEqual(language.choices(t), ["mediaSeek"])
+            self.assertEqual(language.resolve(t, "mediaSeek", [TV])[:2], ("seek", expected))
+        t = "ich hätte lust auf interstellar auf dem wohnzimmer-tv"
+        self.assertNotIn("mediaWake", language.choices(t))
+        _, arg, _, filters = language.resolve(t, "mediaPlay", [TV])
+        self.assertIs(voice.select([TV], json.loads(arg)[1]), TV)
+        self.assertIn("interstellar", filters["spoken"])
+
+    async def test_complete_spoken_title_and_collisions(self):
+        (self.share / "Sonne Mond.mp4").write_bytes(b"synthetic")
+        shelf = library.Library({"films": self.nas})
+        for phrase, count in (
+            ("ich hätte heute lust auf sonnenlicht", 0),
+            ("lass mal sonne laufen", 1),
+            ("lass mal sonne mond laufen", 2),
+        ):
+            data = await shelf.browse(P, "person", {"spoken": phrase})
+            self.assertEqual(data["total"], count)
+        self.assertEqual((await shelf.browse(P, "other", {"spoken": "sonne"}))["total"], 0)
+
     @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "Optionaler FFmpeg-Dienst")
     async def test_real_ffmpeg_conversion(self):
         file = self.share / "Sonne.mp4"
@@ -397,7 +469,7 @@ class CinemaWeb(speakers.Rig, unittest.IsolatedAsyncioTestCase):
         self.assertEqual(res.status, 403)
         receiver.command.assert_not_awaited()
 
-    async def test_terminal_binding(self):
+    def living_station(self):
         displays = self.front.desk.world.displays
         displays.enabled = True
         displays.w.enabled = True
@@ -417,6 +489,11 @@ class CinemaWeb(speakers.Rig, unittest.IsolatedAsyncioTestCase):
             "camera": False,
         }
         displays.clients[catalog.digest(b"token")] = r
+        return r
+
+    async def test_terminal_binding(self):
+        r = self.living_station()
+        displays = self.front.desk.world.displays
         v = await self.play("term.labor")
         self.assertIsNone(self.media.local(self.s))
         self.assertEqual(self.media.station(r).id, v["id"])
@@ -448,6 +525,182 @@ class CinemaWeb(speakers.Rig, unittest.IsolatedAsyncioTestCase):
             self.media.station(r)
         r["shared"] = True
         self.assertFalse(self.media.stations(P))
+
+    def living_room(self, voices=None):
+        device = targets.Target(TV | {"voices": ["*"] if voices is None else voices}, None)
+        device.start = AsyncMock()
+        device.command = AsyncMock(return_value="OK")
+        device.status = AsyncMock(return_value=("playing", 0))
+        self.gw.targets["salon"] = device
+        self.gw.bind = "192.168.10.15"
+        return device
+
+    async def media_speaker(self, rights=("cinema", "semantic")):
+        self.qualified_selection()
+        profile = self.register(rights=list(rights))
+        await self.arm()
+        self.bypass_signal()
+        return profile
+
+    async def request_media(self, text, label, i=1, **extra):
+        self.text = text
+        self.up.message = {"content": json.dumps({"intent": label, **extra})}
+        return (await (await self.speak(i)).json())["answer"]
+
+    async def test_free_media_from_private_room_terminal(self):
+        from app.speakers import terminal
+
+        device = self.living_room()
+        await self.media_speaker()
+        person = next(self.h.vault.profiles(P))
+        world = self.front.desk.world
+        room = self.living_station()
+        self.up.message = {"content": '{"intent":"mediaPlay"}'}
+        args = (
+            person,
+            "Ich würde im Wohnzimmer auf dem Smart-TV gern Polarlicht vom NAS anschauen.",
+            lambda: None,
+            self.h.sound.epoch,
+        )
+        with self.assertRaises(ValueError):
+            await terminal.answer(world, self.h, dict(room, shared=True), *args, workspace=False)
+        self.assertFalse(self.up.requests)
+        answer, _, _ = await terminal.answer(world, self.h, room, *args, workspace=False)
+        self.assertIn("Start angefordert auf Samsung", answer)
+        device.start.assert_awaited_once()
+
+    async def test_no_model_or_no_media_access_never_executes(self):
+        self.register(rights=["semantic"])
+        await self.arm()
+        self.bypass_signal()
+        self.text = "Könntest du bitte Polarlicht vom NAS abspielen?"
+        await self.speak()
+        self.assertFalse(self.media.active or self.up.requests)
+
+    async def test_free_media_with_unqualified_model(self):
+        self.register(rights=["cinema", "semantic"])
+        await self.arm()
+        self.bypass_signal()
+        answer = await self.request_media("Ich würde gerne Polarlicht vom NAS anschauen.", "mediaPlay")
+        self.assertIn("eindeutig", answer)
+        self.assertFalse(self.media.active or self.up.requests)
+
+    async def test_free_media_ambiguous_or_unknown_target_does_not_start(self):
+        device = self.living_room()
+        await self.media_speaker()
+        (Path(self.temp.name) / "films/Polarlicht Nord.mp4").write_bytes(b"synthetic")
+        self.assertIn(
+            "Kein eindeutiger",
+            await self.request_media(
+                "Würdest du Polarlicht Nord vom NAS auf dem TV starten?", "mediaPlay"
+            ),
+        )
+        self.assertIn(
+            "eindeutig",
+            await self.request_media(
+                "Ich hätte Lust auf Polarlicht auf dem Fernseher im Bad.", "mediaPlay", 2
+            ),
+        )
+        device.start.assert_not_awaited()
+        self.assertFalse(self.media.active)
+
+    async def test_tv_direct_without_model(self):
+        (Path(self.temp.name) / "films/Interstellar.mp4").write_bytes(b"synthetic")
+        device = self.living_room()
+        await self.media_speaker(["cinema"])
+        answer = await self.request_media("Spiele Interstellar auf dem TV im Wohnzimmer ab.", "chat")
+        self.assertIn("Start angefordert auf Samsung", answer)
+        self.assertEqual(device.start.await_args.args[2]["title"], "Interstellar")
+        self.assertFalse(self.up.requests)
+
+    async def test_local_media_classification_and_same_speaker_control(self):
+        device = self.living_room()
+        await self.media_speaker()
+        text = "Könntest du mir bitte Polarlicht vom NAS auf dem TV im Wohnzimmer abspielen?"
+        answer = await self.request_media(text, "mediaPlay")
+        self.assertIn("Start angefordert auf Samsung", answer)
+        device.start.assert_awaited_once()
+        (request,) = self.up.requests
+        payload = request[1]
+        self.assertEqual(payload["messages"][-1]["content"], text)
+        self.assertNotIn("salon", str(payload))
+        self.assertNotIn("Heimkino", str(payload))
+        self.assertEqual(
+            payload["response_format"]["schema"]["properties"]["intent"]["enum"],
+            ["chat", "mediaSearch", "mediaSuggest", "mediaPlay"],
+        )
+        self.assertNotIn("tools", payload)
+        await self.request_media(
+            "Kannst du die Wiedergabe am TV im Schlafzimmer pausieren?", "mediaPause", 2
+        )
+        device.command.assert_not_awaited()
+        await self.request_media(
+            "Halte den Film im Wohnzimmer auf der Glotze bitte kurz an.", "mediaPause", 3
+        )
+        device.command.assert_awaited_once_with("pause", 0)
+
+    async def test_free_media_search_never_plays_or_changes_provider(self):
+        await self.media_speaker()
+        text = "Könntest du bitte auf dem NAS nach Polarlicht suchen?"
+        self.assertIn("Polarlicht", await self.request_media(text, "mediaSearch"))
+        self.assertIn(
+            "Keine passenden",
+            await self.request_media("Haben wir Polarlicht in Plex?", "mediaSearch", 2),
+        )
+        self.assertIn(
+            "eindeutig", await self.request_media("Findest du Polarlicht auf dem NAS?", "mediaPlay", 3)
+        )
+        self.assertIn(
+            "Kein eindeutiger",
+            await self.request_media("Lass Polarlicht von Plex laufen.", "mediaPlay", 4),
+        )
+        self.assertFalse(self.media.active)
+
+    async def test_model_cannot_supply_arguments_or_bypass_voice_permissions(self):
+        device = self.living_room(voices=[])
+        await self.media_speaker()
+        self.assertIn(
+            "eindeutig",
+            await self.request_media(
+                "Lass mal Polarlicht auf dem TV im Wohnzimmer laufen.", "mediaPlay", target="browser"
+            ),
+        )
+        self.assertIn(
+            "eindeutig",
+            await self.request_media(
+                "Könntest du Polarlicht im Wohnzimmer auf dem TV abspielen?", "mediaPlay", 2
+            ),
+        )
+        self.assertIn(
+            "eindeutig",
+            await self.request_media("Würdest du bitte Polarlicht vom NAS abspielen?", "chat", 3),
+        )
+        self.assertIn(
+            "eindeutig",
+            await self.request_media("Ich würde gern Polarlicht auf dem TV sehen.", "mediaOff", 4),
+        )
+        device.start.assert_not_awaited()
+        device.command.assert_not_awaited()
+        self.assertFalse(self.media.active)
+
+    async def test_free_media_requires_both_voice_rights(self):
+        await self.media_speaker(["cinema"])
+        answer = await self.request_media("Ich würde gerne Polarlicht vom NAS anschauen.", "mediaPlay")
+        self.assertIn("KI-Freigabe", answer)
+        self.assertFalse(self.media.active or self.up.requests)
+
+    async def test_recheck_after_inference(self):
+        await self.media_speaker()
+
+        async def change(ctx, text, choices):
+            self.h.sound.output(2)
+            return "mediaPlay"
+
+        with patch("app.speakers.semantic.select", side_effect=change) as classify:
+            self.text = "Ich würde mir gerne Polarlicht vom NAS ansehen."
+            await self.speak()
+            classify.assert_awaited_once()
+        self.assertFalse(self.media.active)
 
     async def test_personal_voice_permission(self):
         self.register(rights=["cinema"])

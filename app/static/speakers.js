@@ -9,7 +9,7 @@ window.voiceUI=(()=>{
     cinema:"Mediathek und Wiedergabe · Stufe 3",adapterRead:"Aktive Sensorwerte vorlesen · Stufe 3",wled:"WLED-Licht direkt steuern · unkritisch · Stufe 2",light:"Lichtänderungen vorschlagen",ptz:"Kamera manuell bewegen",
     initiative:"Eigeninitiative und Erklärungen",delegation:"Projektaufträge und globaler Notstopp",partner:"Persönliche Werkstatt und Navigation",
     settings:"B1-Einstellungen per Sprache ändern · Stufe 4 · für ganz B1, mit Bestätigung",duplex:"Gegensprechen im Dialog",nodes:"Geräteverzeichnis, Raumstatus, Anwesenheit und Gerätestopp",vacuum:"Saugerstatus, Stopp und Vorschläge",world:"Arbeitsplatz und bestätigte Ablageorte"};
-  const advanced={semantic:"Lokale KI für Zielvorschläge und bestätigte persönliche Auskünfte",
+  const advanced={semantic:"Lokale KI für Zielvorschläge, Medienbefehle und bestätigte persönliche Auskünfte",
     preferences:"Persönliche Antwortvorlieben speichern",
     expression:"Situativer Ausdruck · Stufe 2",extended:"Längerer Verlauf · 10 Minuten",
     handoff:"Gespräch in einen anderen Raum mitnehmen",deep:"Qwen4 für kurze und ausführliche lokale Antworten · ab Stufe 2",

@@ -244,6 +244,8 @@ class Cinema:
             for k in ("kind", "query", "source", "provider", "refresh", "rating", "order", "start")
             if k in data
         }
+        if a.voice and "spoken" in data:
+            args["spoken"] = data["spoken"]
         if args.get("order") in {"resume", "suggest"}:
             args["progress"] = [k for k, (pos, _, _) in history.items() if pos > 0][:100]
             args["watched"] = list(history)[:100]

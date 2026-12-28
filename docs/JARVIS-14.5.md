@@ -88,11 +88,30 @@ Beispiel für einen vollständigen lokalen Aufbau mit einer Freigabe und Samsung
 
 Beispiele nach der Sprecherfreigabe
 
+- „Spiele Interstellar auf dem TV im Wohnzimmer ab.“ Auch „Smart-TV“, „Fernseher“, „Fernsehgerät“, „Glotze“ und „Wohnzimmer-TV“ sind möglich.
 - „Suche in Plex nach Interstellar.“ oder „Suche auf dem NAS nach Polarlicht.“
 - „Zeig mir neue Filme.“ oder „Empfiehl mir einen Film.“
 - „Spiele den zweiten Film im Wohnzimmer auf Deutsch und aktiviere den Kinomodus.“ Die ersten fünf Suchtreffer bleiben dafür 90 Sekunden lang auswählbar.
 - „Pausiere den Film.“ · „Spule 30 Sekunden zurück.“ · „Setze die Wiedergabe fort.“ · „Stoppe den Film.“
 - „Schalte den Samsung im Wohnzimmer ein.“ · „Öffne Plex im Wohnzimmer.“
+
+### Freie Medienbefehle mit dem lokalen Sprachmodell
+
+Unter **Stimmen** für das gewünschte Profil zusätzlich **Lokale KI für Zielvorschläge, Medienbefehle und bestätigte persönliche Auskünfte** erlauben. Die persönliche Mediathekfreigabe und die Freigaben der Quellen und Geräte bleiben erforderlich. Planung und Modellwahl müssen mindestens Stufe 3 erreichen. Unter **Arbeit → System → KI-Kontrollzentrum** die [lokale Modellwahl](MODELLMANAGEMENT.md) prüfen. Die Analyse muss für die strukturierte Auswahl qualifiziert und verfügbar sein.
+
+| Gesprochener Wunsch | Erwartete Reaktion |
+| --- | --- |
+| „Ich würde im Wohnzimmer auf dem Smart-TV gern Polarlicht vom NAS anschauen.“ | Nach einem eindeutigen Titel auf den erlaubten NAS-Freigaben suchen und den Fernseher im Wohnzimmer ansprechen. |
+| „Lass doch mal Interstellar aus Plex auf der Glotze im Wohnzimmer laufen.“ | Die Suche auf Plex beschränken und die Wiedergabe dort auf dem TV anfordern. |
+| „Haben wir Interstellar in Plex?“ | Treffer vorlesen. Die Wiedergabe bleibt unverändert. |
+| „Könntest du mir einen Film empfehlen?“ | Vorschläge aus der freigegebenen Mediathek vorlesen. |
+| „Halte den Film im Wohnzimmer auf der Glotze bitte kurz an.“ | Die eigene Wiedergabe auf diesem Gerät pausieren. |
+| „Spule bitte zwei Minuten vor.“ | In der eigenen Wiedergabe in Originalqualität vorspulen. |
+| „Könntest du am TV im Wohnzimmer etwas leiser machen?“ | Den Fernsehton senken, sofern die Gerätesteuerung erlaubt ist und das Gerät die Funktion unterstützt. |
+
+Der lokale Klassifikator erhält den aktuellen Sprachtext und eine begrenzte Liste möglicher Aktionen. Er darf genau eine Kategorie zurückgeben. JARVIS prüft den vollständigen gesprochenen Titel in den freigegebenen Katalogen. Bei freien Startwünschen muss der Titel mindestens drei Zeichen haben und eindeutig sein. Für kürzere Titel die direkte Form „Spiele Es ab“ oder eine Suche mit anschließender Trefferauswahl verwenden. Bei mehreren passenden Ausgaben die Quelle angeben. Bei unbekanntem oder mehrdeutigem TV bitte Raum oder Gerätenamen präzisieren. Ein ausdrücklich gewünschter TV wird nie durch den Browser oder ein Raumterminal ersetzt.
+
+Die freien Wünsche funktionieren auch an einem privaten, fest zugeordneten Raumterminal. Bei unklarer Zuordnung, ungültiger Modellantwort oder fehlender Qualifikation startet keine Wiedergabe. Die direkten Beispiele oben funktionieren weiterhin ohne Modell. Die Sprachsteuerung schaltet weder Websuche noch einen externen Modellanbieter zur Auswertung hinzu.
 
 ## Abnahme und Abschalten
 

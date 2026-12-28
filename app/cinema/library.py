@@ -505,6 +505,7 @@ class Library:
 
     async def browse(self, p, voice, data):
         tokens = words(clean(data.get("query"), 150)).split()
+        spoken = words(clean(data["spoken"], 500)) if voice and "spoken" in data else None
         errors = []
         found = []
         for sid in self.allowed(p, voice):
@@ -533,6 +534,11 @@ class Library:
                     continue
                 if number(data.get("rating"), 10) > row["rating"]:
                     continue
+                if spoken is not None:
+                    # Free speech must name a complete title, never just a cast/description match.
+                    title = words(row["title"])
+                    if len(title) < 3 or f" {title} " not in f" {spoken} ":
+                        continue
                 if tokens:
                     match = words(
                         " ".join(row[k] for k in ("title", "year", "genres", "cast", "description"))
