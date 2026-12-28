@@ -2,13 +2,17 @@
 window.cinemaUI=(()=>{
   const dialog=$("cinemaPanel"),grid=$("cinemaGrid"),now=$("cinemaNow"),info=$("cinemaNotice");
   let project="",version=0,search=0,start=0,picked=null,targets=[],polling=false;
+  // Per document, including a duplicated tab. Never store this in the browser.
+  const tab=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,"0")).join("");
+  const channel=window.BroadcastChannel?new BroadcastChannel("b1-cinema"):null;
+  const changed=()=>channel?.postMessage("refresh");
   const put=(el,text)=>{el.textContent=text;};
   const make=(tag,text,cls)=>{const el=document.createElement(tag);if(cls)el.className=cls;if(text)put(el,text);return el;};
   const message=text=>put(info,text);
   const target=()=>targets.find(t=>t.id===$("cinemaTarget").value);
   const call=async(op,data={})=>{
     const mark=version;
-    const json=await(await api("cinema",{op,project,...data})).json();
+    const json=await(await api("cinema",{op,project,tab,...data})).json();
     if(mark!==version)throw new DOMException("Abgebrochen","AbortError");
     return json;
   };
@@ -29,10 +33,40 @@ window.cinemaUI=(()=>{
     }
   }
   const player=window.mediaPlayer("/api/cinema/watch/",async d=>{
-    const reply=await call("event",d);
-    if(d.state==="stopped"){playback++;sync(reply.revision);}
-    return reply;
+    try{
+      const reply=await call("event",d);
+      if(d.state==="stopped"&&d.id===player.id()){
+        playback++;release();changed();sync(reply.revision);
+      }
+      return reply;
+    }catch(error){if(d.id===player.id())release();throw error;}
   });
+  let lease=null;
+  function release(){
+    player.clear();
+    lease?.controller.abort();lease=null;
+  }
+  function display(local){
+    if(!local?.owner){release();return;}
+    if(local.id===player.id()){player.show(local);return;}
+    if(lease?.id===local.id)return;
+    release();
+    if(!navigator.locks){player.show(local);return;}
+    // A buffered file can still play after HTTP revocation. Serialize native players too.
+    const controller=new AbortController(),signal=controller.signal;
+    lease={id:local.id,controller};
+    navigator.locks.request("b1-cinema-"+local.lane,{signal},async()=>{
+      const active=(await call("current")).players.find(p=>p.id===local.id&&p.owner);
+      if(signal.aborted)return;
+      if(!active){release();return;}
+      player.show(active);
+      await new Promise(done=>signal.addEventListener("abort",done,{once:true}));
+    }).catch(error=>{
+      if(!signal.aborted){release();message(error.message);}
+    });
+  }
+  if(channel)channel.onmessage=()=>{if(lease||player.id()||dialog.open)poll();};
+  addEventListener("pagehide",()=>{playback++;release();});
   const buttons={probe:"Fähigkeiten prüfen",pair:"TV koppeln",wake:"Einschalten",off:"Ausschalten",plex:"Plex öffnen",
     mute:"Ton an / aus",louder:"Lauter",quieter:"Leiser",hdmi:"HDMI"};
   const labels={movie:"Film",episode:"Serie",track:"Musik",photo:"Foto"};
@@ -138,12 +172,14 @@ window.cinemaUI=(()=>{
     const result=await call("start",{id:picked.id,source:picked.source,target:target().id,
       audio:Number($("cinemaTrack").value),mode:$("cinemaMode").value,position:resume?picked.offset:0,
       cinema:$("cinemaLight").checked,room:$("cinemaRoom").value});
-    if(result.target.type==="browser"){playback++;player.show(result);}
+    if(result.target.type==="browser"){playback++;changed();}
     message("Start angefordert · "+result.target.name);
     await poll();
   }
+  let pendingPoll=false;
   async function poll(){
-    if(!project||polling)return;
+    if(!project)return;
+    if(polling){pendingPoll=true;return;}
     polling=true;
     try{
       const generation=playback;
@@ -151,13 +187,24 @@ window.cinemaUI=(()=>{
       if(generation!==playback)return;
       sync(result.revision);
       const local=result.players.find(p=>p.target.type==="browser");
-      if(local||player.id())player.show(local);
+      display(local);
       const group=[];
       for(const p of result.players){
         const line=make("div",null,"cinemaLine");
         const state={playing:"Läuft",paused:"Pausiert",loading:"Verbindet",stopped:"Beendet"}[p.state];
         line.append(make("strong",p.target.name+" · "+p.item.title),make("small",state+" · "+time(p.position)));
-        const send=(command,delta=0)=>call("control",{id:p.id,command,position:p.position+delta});
+        const send=async(command,delta=0)=>{
+          await call("control",{id:p.id,command,position:p.position+delta});
+          changed();await poll();
+        };
+        if(p.target.type==="browser"&&!p.owner){
+          line.append(make("small","In einem anderen Tab"));
+          if(p.mode==="original")line.append(button("Hier übernehmen",async()=>{
+            await call("takeover",{id:p.id});
+            playback++;changed();await poll();
+          }));
+          else line.append(make("small","Zum Wechseln stoppen und hier fortsetzen."));
+        }
         line.append(button(p.state==="playing"?"Pause":"Weiter",()=>send(p.state==="playing"?"pause":"play")));
         if(p.mode==="original")line.append(button("−30 s",()=>send("seek",-30000)),button("+30 s",()=>send("seek",30000)));
         line.append(button("Stopp",()=>send("stop")));
@@ -165,12 +212,12 @@ window.cinemaUI=(()=>{
         group.push(line);
       }
       now.replaceChildren(...group);
-    }catch(e){if(e.name!=="AbortError"){player.clear();now.replaceChildren();message(e.message);}}
-    finally{polling=false;}
+    }catch(e){if(e.name!=="AbortError"){release();now.replaceChildren();message(e.message);}}
+    finally{polling=false;if(pendingPoll){pendingPoll=false;poll();}}
   }
   function reset(){
     project="";version++;search++;listing=null;playback++;picked=null;targets=[];start=0;
-    player.clear();dialog.close();grid.replaceChildren();now.replaceChildren();
+    release();dialog.close();grid.replaceChildren();now.replaceChildren();
     $("cinemaDetails").hidden=true;$("cinemaArt").replaceChildren();
     for(const id of ["cinemaTitle","cinemaMeta","cinemaSynopsis","cinemaCount","cinemaProfiles","cinemaTarget","cinemaDevice","cinemaTrack"])$(id).replaceChildren();
     $("cinemaForm").reset();$("cinemaSource").replaceChildren();

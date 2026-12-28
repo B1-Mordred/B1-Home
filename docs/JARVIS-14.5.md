@@ -2,6 +2,12 @@
 
 Die Mediathek ist optional. Sie durchsucht mehrere Quellen im selben Projekt und spielt Filme, Serienfolgen, Musik und Fotos im Browser, auf privaten Vollterminals oder auf freigegebenen Fernsehern ab. Ein NAS reicht für den vollständig lokalen Betrieb. Für Plex werden nur die Bibliotheken eines von dir autorisierten Kontos verwendet.
 
+## Zwischen Browser-Tabs wechseln
+
+**Dieser Browser** spielt nur im startenden Tab. Weitere Tabs derselben Anmeldung können den Stand in der Mediathek sehen und stoppen. **Hier übernehmen** wechselt bei Originalqualität den Player und erhält die zuletzt gemeldete Position und Pause. Das funktioniert auch kurz nach dem Schließen des ersten Tabs. Nach dem Ablauf der Sitzung oder bei umgewandelten Streams den Titel neu öffnen. Eine separate Anmeldung startet keinen Player im Hintergrund.
+
+Ab Gedächtnisstufe 2 aktualisiert **Weiterschauen** nach dem Stoppen den gespeicherten Stand im Projekt. Bei bekannter Dauer wird ab 96 % die Fortsetzungsposition gelöscht. Eine gespeicherte Null hat Vorrang vor älteren Angaben der Quelle. Bei einer verkleinerten Trefferliste führt das Blättern zur letzten verfügbaren Seite.
+
 ## Einrichtung auf B1
 
 Die folgenden Schritte sind für eine **Betriebsinstallation** mit dem Stand dieses Feature-Branches vorgesehen. Im Entwicklungsklon bleiben alle Dienste aus. Voraussetzung sind Linux, Docker Compose, ein eingerichteter JARVIS-Arbeitsplatz und die üblichen lokalen Einstellungen für Speicher und Arbeitsplatz. Der Build benötigt Zugriff auf die Paketquellen oder vorab bereitgestellte Images.

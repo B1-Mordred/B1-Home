@@ -10,7 +10,7 @@ window.mediaPlayer=(prefix,report)=>{
   function clear(){
     clearInterval(timer);current=null;
     if(node){
-      node.onended=node.onpause=node.onplaying=node.onerror=node.onload=null;
+      node.onended=node.onpause=node.onplaying=node.onerror=node.onload=node.onseeked=node.onloadedmetadata=null;
       node.pause?.();node.removeAttribute("src");node.load?.();node.remove();
     }
     node=null;ack="";closing=false;pending=false;panel.close();
@@ -23,7 +23,8 @@ window.mediaPlayer=(prefix,report)=>{
       node.paused?"paused":node.readyState>=2?"playing":"loading";
     busy=true;
     try{
-      const answer=await report({id:v.id,position:picture?0:Math.round((node.currentTime||0)*1000)+v.base,state,ack});
+      const position=picture?0:node.readyState===0?v.position:Math.round((node.currentTime||0)*1000)+v.base;
+      const answer=await report({id:v.id,position,state,ack});
       if(v!==current)return;
       if(state==="stopped"){clear();return;}
       if(answer.warning)notice.textContent=answer.warning;
@@ -57,11 +58,12 @@ window.mediaPlayer=(prefix,report)=>{
     else{
       node.onloadedmetadata=()=>{if(v===current&&v.position>v.base)node.currentTime=(v.position-v.base)/1000;};
       node.onplaying=()=>{notice.textContent="";beat();};node.onpause=beat;
+      node.onseeked=()=>{if(v===current&&!closing)beat();};
       node.onended=stop;
     }
     panel.insertBefore(node,notice);panel.showModal();
     node.src=prefix+v.id;
-    if(!picture)node.play().catch(()=>{if(v===current&&!node.error)notice.textContent="Zum Starten auf Wiedergabe tippen.";});
+    if(!picture&&v.state!=="paused")node.play().catch(()=>{if(v===current&&!node.error)notice.textContent="Zum Starten auf Wiedergabe tippen.";});
     timer=setInterval(beat,3000);
   }
   return {show,clear,stop,id:()=>current?.id};

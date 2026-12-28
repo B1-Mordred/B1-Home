@@ -85,6 +85,8 @@ class Playback:
     warning: str = ""
     seen: bool = False
     played: bool = False
+    tab: str = ""
+    lane: str = ""
     illuminated: str = ""
     cinema: bool = False
     task: object = None
@@ -333,7 +335,15 @@ class Cinema:
             v.verify()
             return v
 
+    @staticmethod
+    def tab(data):
+        value = data.get("tab", "")
+        if value != "" and (not isinstance(value, str) or not re.fullmatch("[a-f0-9]{32}", value)):
+            raise ValueError()
+        return value
+
     async def start(self, a, data):
+        tab = self.tab(data)
         state = await self.state(a)
         t = {t["id"]: t for t in state["targets"]}[data["target"]]
         device = t["type"] not in {"browser", "terminal"}
@@ -371,6 +381,9 @@ class Cinema:
             if light and not words(t["room"]):
                 raise Problem("Bitte einen Raum für das Kinolicht wählen.")
             v = Playback(a, t, {}, r, r["identity"] if r else "", cinema=light)
+            if t["type"] == "browser":
+                v.tab = tab
+                v.lane = old.lane if old else secrets.token_hex(16)
             v.verify()
             result = await self.call(
                 a,
@@ -581,19 +594,42 @@ class Cinema:
         if op == "device":
             return await self.device(a, data["target"], data["command"])
         if op == "start":
-            return (await self.start(a, data)).view()
+            v = await self.start(a, data)
+            return v.view()
         if op == "current":
             views = []
+            tab = self.tab(data)
             for v in list(self.active.values()):
                 if v.access.session is s and v.access.project == a.project:
                     v.verify()
-                    views.append(v.view())
+                    view = v.view()
+                    if v.target["type"] == "browser":
+                        # Spoken starts have no document. Only the first polling tab adopts one.
+                        if not v.tab and tab:
+                            v.tab = tab
+                        view["owner"] = bool(tab and v.tab == tab)
+                        if view["owner"]:
+                            view["lane"] = v.lane
+                    views.append(view)
             return {"players": views, "revision": self.revision(a)}
         v = self.active[data["id"]]
         v.verify()
         if v.access.session is not s or v.access.project != a.project:
             raise ValueError()
+        if op == "takeover" and v.target["type"] == "browser":
+            tab = self.tab(data)
+            if not tab or v.tab == tab or v.result["mode"] != "original":
+                raise ValueError()
+            # Retire the old stream and all in-flight controls before returning the new id.
+            del self.active[v.id]
+            v.id = secrets.token_urlsafe(24)
+            v.tab = tab
+            v.last = time.monotonic()
+            self.active[v.id] = v
+            return {"ok": True}
         if op == "event" and v.station is None:
+            if self.tab(data) != v.tab:
+                raise ValueError()
             result = self.event(v, data)
             if v.state == "stopped":
                 await self.finish(v)
@@ -619,7 +655,7 @@ class Cinema:
                 except ValueError:
                     return False
                 next_check = time.monotonic() + 0.5
-            return v.id in self.active
+            return self.active.get(req.match_info["id"]) is v
 
         return await proxy(req, self.http, "http://local/watch/" + v.result["key"], valid)
 

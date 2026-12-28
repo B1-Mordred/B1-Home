@@ -27,6 +27,44 @@ async def until(page, expression):
             await asyncio.sleep(0.1)
 
 
+async def tabs(page, browser, server):
+    second = await page.context.new_page()
+    independent = await browser.new_page()
+    try:
+        for other in (second, independent):
+            other.set_default_timeout(10000)
+            await other.goto(str(server.make_url("/")))
+            if other == independent:
+                await other.fill("#code", secret("login"))
+                await other.click("#login button")
+            await other.wait_for_selector("#dockCinema:not([hidden])", state="attached")
+        await page.click("#cinemaPlay")
+        await until(page, "document.querySelector('.b1Player audio')?.currentTime>6")
+        for other in (second, independent):
+            assert not await other.locator(".b1Player audio").count()
+            await other.click("#dockToggle")
+            await other.click("#dockCinema")
+            await other.wait_for_selector(".cinemaTile")
+        assert not await independent.locator("#cinemaNow button").count()
+        await page.eval_on_selector(".b1Player audio", "a=>{a.pause();a.currentTime=16}")
+        await until(second, "cinemaNow.textContent.includes('Pausiert · 0∶16')")
+        await second.get_by_role("button", name="Hier übernehmen").click()
+        await until(second, "document.querySelector('.b1Player audio')?.currentTime===16")
+        assert await second.eval_on_selector(".b1Player audio", "a=>a.paused")
+        assert not await page.locator(".b1Player audio").count()
+        await second.close()
+        await page.get_by_role("button", name="Hier übernehmen").click()
+        await until(page, "document.querySelector('.b1Player audio')?.currentTime===16")
+        await page.click(".b1Player button")
+        await until(page, "!cinemaResume.hidden&&cinemaResume.textContent.endsWith('0∶16')")
+        await until(independent, "!!document.querySelector('.cinemaTile [data-progress]')")
+        assert not await independent.locator(".b1Player audio").count()
+    finally:
+        if not second.is_closed():
+            await second.close()
+        await independent.close()
+
+
 async def pagination(page, share, library):
     sizes = (0, 1, 35, 36, 37, 40, 72)
     paths = []
@@ -159,6 +197,7 @@ async def run():
                         await page.press("#cinemaSearch", "Enter")
                         await until(page, "document.querySelectorAll('.cinemaTile').length===1")
                         await page.click(".cinemaTile")
+                        await tabs(page, browser, server)
                         await page.click("#cinemaPlay")
                         await until(page, "document.querySelector('.b1Player audio')?.currentTime>0.1")
                         await page.eval_on_selector(".b1Player audio", "a=>{a.pause();a.currentTime=12}")

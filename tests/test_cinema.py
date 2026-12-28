@@ -454,6 +454,31 @@ class CinemaWeb(speakers.Rig, unittest.IsolatedAsyncioTestCase):
             self.assertEqual((await self.api("list"))["items"][0]["offset"], offset)
             self.assertEqual((await self.api("list", order="resume"))["total"], int(bool(offset)))
 
+    async def test_browser_tab_ownership_and_stale_events(self):
+        a, b = "a" * 32, "b" * 32
+        (row,) = (await self.api("list"))["items"]
+        started = await self.api("start", target="browser", tab=a, source=row["source"], id=row["id"])
+        old = started["id"]
+        await self.api("event", tab=a, id=old, state="playing", position=16000)
+        other = (await self.api("current", tab=b))["players"][0]
+        self.assertFalse(other["owner"])
+        self.assertNotIn("lane", other)
+        for tab in (b, "", None):
+            stale = await self.post("cinema", project=P, op="event", tab=tab, id=old,
+                                    state="stopped", position=9000)
+            self.assertEqual(stale.status, 403)
+        await self.api("takeover", id=old, tab=b)
+        current = (await self.api("current", tab=b))["players"][0]
+        self.assertTrue(current["owner"])
+        self.assertEqual(current["position"], 16000)
+        self.assertNotEqual(current["id"], old)
+        self.assertEqual((await self.client.get("/api/cinema/watch/"+old)).status, 403)
+        stale = await self.post("cinema", project=P, op="event", tab=a, id=old,
+                                state="stopped", position=9000)
+        self.assertEqual(stale.status, 403)
+        await self.api("control", tab=a, id=current["id"], command="stop")
+        self.assertEqual((await self.api("list", order="resume"))["items"][0]["offset"], 16000)
+
     async def test_auto_wake_requires_device_control(self):
         self.cap(2)
         receiver = targets.Target(
