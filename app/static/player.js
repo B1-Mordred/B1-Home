@@ -1,11 +1,16 @@
 "use strict";
 // Shared player for the console and a paired HTTPS terminal. No storage or external URLs.
+window.mediaFormat=v=>v.mode==="original"?"Original":
+  v.item.kind==="track"?"MP3 · 192 kbit/s · kein freies Spulen":
+  (v.mode==="copy"?"Video kopiert · AAC":"H.264/AAC · bis 1080p")+" · kein freies Spulen, keine Untertitel";
 window.mediaPlayer=(prefix,report)=>{
   const panel=document.createElement("dialog"), heading=document.createElement("strong");
   panel.className="b1Player";
   const bar=document.createElement("header"),notice=document.createElement("output"),exit=document.createElement("button");
   exit.textContent="Beenden";notice.setAttribute("role","status");
-  bar.append(heading,exit);panel.append(bar,notice);document.body.append(panel);
+  const format=document.createElement("small");
+  format.className="mediaFormat";
+  bar.append(heading,exit);panel.append(bar,format,notice);document.body.append(panel);
   let current=null,node=null,timer,ack="",busy=false,pending=false,closing=false;
   function clear(){
     clearInterval(timer);current=null;
@@ -14,6 +19,7 @@ window.mediaPlayer=(prefix,report)=>{
       node.pause?.();node.removeAttribute("src");node.load?.();node.remove();
     }
     node=null;ack="";closing=false;pending=false;panel.close();
+    heading.textContent=format.textContent=notice.textContent="";
   }
   async function beat(){
     if(!current)return;
@@ -53,6 +59,7 @@ window.mediaPlayer=(prefix,report)=>{
     node=document.createElement(picture?"img":v.item.kind==="track"?"audio":"video");
     node.controls=true;node.playsInline=true;node.alt=v.item.title;
     heading.textContent=v.item.title;notice.textContent="";
+    format.textContent=picture?"":window.mediaFormat(v);
     node.onerror=()=>{notice.textContent="Format oder Stream nicht verfügbar. Probiere „Kompatibel“.";};
     if(picture)node.onload=beat;
     else{

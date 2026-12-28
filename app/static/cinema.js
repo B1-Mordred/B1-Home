@@ -174,14 +174,23 @@ window.cinemaUI=(()=>{
     select.hidden=track.hidden=!!photo;
     select.disabled=track.disabled=plex||!!photo;
     if(plex||photo)track.value="0";
-    select.replaceChildren(new Option("Original","original"));
+    const alternate=Number(track.value)>0;
+    select.replaceChildren();
+    if(!alternate)select.add(new Option("Original","original"));
     if(!plex&&!photo){
       if(!music)select.add(new Option("Video kopieren · AAC","copy"));
       select.add(new Option(music?"Kompatibel · MP3":"Kompatibel · H.264/AAC bis 1080p","convert"));
       if([...select.options].some(o=>o.value===prior))select.value=prior;
+      else select.value="convert";
     }
-    put($("cinemaFormat"),photo?"":plex?"Ton und Qualität in der Plex-App wählen.":
-      select.value==="original"?"Originalqualität":music?"MP3 · 192 kbit/s · kein freies Spulen":"Kein freies Spulen und keine Untertitel.");
+    let hint="Originalqualität";
+    if(select.value!=="original"){
+      hint=music?"MP3 · 192 kbit/s · kein freies Spulen":
+        (select.value==="copy"?"Bild unverändert, Ton als AAC.":"Bild und Ton werden umgewandelt.")+
+        " Kein freies Spulen und keine Untertitel.";
+      if(alternate)hint="Andere Tonspur erfordert Umwandlung. "+hint;
+    }
+    put($("cinemaFormat"),photo?"":plex?"Ton und Qualität in der Plex-App wählen.":hint);
   }
   async function play(resume){
     if(!picked||!target())return;
@@ -210,6 +219,7 @@ window.cinemaUI=(()=>{
         const line=make("div",null,"cinemaLine");
         const state={playing:"Läuft",paused:"Pausiert",loading:"Verbindet",stopped:"Beendet"}[p.state];
         line.append(make("strong",p.target.name+" · "+p.item.title),make("small",state+" · "+time(p.position)));
+        if(p.item.kind!=="photo")line.append(make("small",window.mediaFormat(p)));
         const send=async(command,delta=0)=>{
           await call("control",{id:p.id,command,position:p.position+delta});
           changed();await poll();
@@ -261,6 +271,7 @@ window.cinemaUI=(()=>{
   $("cinemaClose").onclick=()=>dialog.close();
   $("cinemaTarget").onchange=device;
   $("cinemaMode").onchange=()=>formats();
+  $("cinemaTrack").onchange=()=>formats(Number($("cinemaTrack").value)===0);
   $("cinemaPlay").onclick=safe(()=>play(false));$("cinemaResume").onclick=safe(()=>play(true));
   $("cinemaForm").onsubmit=safe(e=>{e.preventDefault();return browse();});
   for(const name of ["Source","Kind","Order","Rating"])$("cinema"+name).onchange=safe(()=>browse());

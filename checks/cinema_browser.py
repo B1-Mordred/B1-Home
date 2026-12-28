@@ -130,6 +130,8 @@ async def run():
                 "lavfi",
                 "-i",
                 "testsrc2=size=160x90:rate=8:duration=14",
+                "-f", "lavfi", "-i", "anullsrc=r=48000:d=14",
+                "-map","0:v","-map","1:a","-map","1:a","-c:a","libopus",
                 "-threads",
                 "1",
                 "-c:v",
@@ -209,6 +211,7 @@ async def run():
                         async with page.expect_response("**/api/cinema/watch/*") as audio_reply:
                             await page.click("#cinemaPlay")
                         assert (await audio_reply.value).headers["content-type"].startswith("audio/mpeg")
+                        assert "MP3" in await page.inner_text(".b1Player .mediaFormat")
                         await until(page, "document.querySelector('.b1Player audio')?.currentTime>0.1")
                         await page.click(".b1Player header button")
                         await page.wait_for_selector(".b1Player", state="hidden")
@@ -234,6 +237,17 @@ async def run():
                         await page.fill("#cinemaSearch", "Testfilm")
                         await page.press("#cinemaSearch", "Enter")
                         await page.click(".cinemaTile:has-text('Testfilm')")
+                        await until(page, "!cinemaPlay.disabled && cinemaTrack.options.length===2")
+                        assert await page.input_value("#cinemaMode") == "original"
+                        await page.select_option("#cinemaTrack","1")
+                        assert await page.input_value("#cinemaMode") == "convert"
+                        assert "umgewandelt" in await page.inner_text("#cinemaFormat")
+                        assert not await page.locator('#cinemaMode option[value="original"]').count()
+                        await page.select_option("#cinemaMode","copy")
+                        assert "Bild unverändert" in await page.inner_text("#cinemaFormat")
+                        await page.select_option("#cinemaTrack","0")
+                        assert await page.input_value("#cinemaMode") == "original"
+                        assert await page.locator("#cinemaMode option").count() == 3
                         await page.click("#cinemaPlay")
                         await until(page, "document.querySelector('.b1Player video')?.currentTime>0.1")
                         await page.eval_on_selector(
