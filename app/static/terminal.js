@@ -294,10 +294,9 @@
    }catch{}
  }
  function timerStopped(){
-   timerMarker(false);
    set("timerNotice","Wecker durch Ansichtswechsel oder Unterbrechung beendet. Bei Bedarf neu starten.");
  }
- try{if(sessionStorage.getItem("b1.timer")==="1")timerStopped();}catch{}
+ try{if(sessionStorage.getItem("b1.timer")==="1"){timerStopped();timerMarker(false);}}catch{}
  $("countdown").onclick=()=>{
    until=until?0:performance.now()+300000;
    set("timerNotice","");

@@ -26,7 +26,10 @@ async def check_room(tab, url):
         // Nur den Uhr-Tick vorspulen. Die Statusüberwachung läuft in Echtzeit.
         const interval = window.setInterval;
         window.setInterval = (fn, delay, ...args) => {
-            if (delay === 1000 && fn.name === "clock") window.timerTick = fn;
+            if (delay === 1000 && fn.name === "clock") {
+                window.timerTick = fn;
+                return 0;
+            }
             return interval(fn, delay, ...args);
         };
         window.advance = 0;
