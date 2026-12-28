@@ -573,12 +573,22 @@ async def main():
                             await page.wait_for_selector('#agendaList:has-text("Montageplan Orion")')
                             await page.click('#today')
                             await page.wait_for_selector('#agendaText:has-text("Montageplan Orion")')
+                            await page.click("#newCard")
+                            await page.fill("#entryTitle","Schablone")
+                            await page.fill("#entryBody","Abmessungen prüfen")
+                            await page.click('[data-panel="activity"]')
+                            await page.click('[data-panel="personal"]')
+                            assert await page.input_value("#entryTitle")=="Schablone"
+                            assert await page.input_value("#entryBody")=="Abmessungen prüfen"
                             await page.click('[data-panel="activity"]')
                             await page.click("#actions button")
                             await page.click('#confirm button[value="yes"]')
                             await page.wait_for_selector('#actions:has-text("Rücknahme")')
                             await page.click('[data-panel="personal"]')
                             await page.wait_for_selector('#agendaList:has-text("Keine passenden")')
+                            assert await page.input_value("#entryTitle")=="Schablone"
+                            assert await page.input_value("#entryBody")=="Abmessungen prüfen"
+                            await page.click("#clearCard")
                             from checks.organizer_browser import check_card_conflicts, check_occupied_days
                             await check_card_conflicts(page)
                             from checks.organizer_browser import check_late_card

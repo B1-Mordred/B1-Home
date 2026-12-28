@@ -403,7 +403,7 @@ window.jarvisUI=({panel,levels,sendAction,confirmAction,action,bind,options,bloc
         box.append(action("GitHub-Entwurfs-PR prüfen",()=>apply("multiPR",{id:a.id})));
       if(a.reversible)box.append(action("Rückgängig",async()=>{
         const msg=await apply("revert",{id:a.id});
-        if(msg!=="Verworfen."){empty("agendaText");edit();}
+        if(msg!=="Verworfen."){empty("agendaText");if(!cardDirty)edit();}
         return msg;
       }));
     }
