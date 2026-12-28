@@ -497,8 +497,8 @@ class Browser(baseline.Browser):
                 await page.click("#assistNav")
                 root=page.locator("#assistance")
                 await root.get_by_text("Datenblätter und Änderungen",exact=True).click()
-                doc=root.get_by_label("Projektdatei",exact=True)
-                item=root.get_by_label("Zugeordneter Artikel",exact=True)
+                doc=root.get_by_role("combobox",name="Projektdatei",exact=True)
+                item=root.get_by_role("combobox",name="Zugeordneter Artikel",exact=True)
                 compare=root.get_by_text("Datenblatt vergleichen",exact=True)
                 async def answer(route):
                     request=route.request
