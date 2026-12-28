@@ -16,6 +16,7 @@ from defusedxml.ElementTree import fromstring
 from ..nodes import catalog as c
 from ..nodes import discovery as dns
 from ..nodes import rpc
+from . import profiles
 
 SNAPSHOT = Path("/discovery/services.json")
 INTERVAL = 30
@@ -67,6 +68,13 @@ def service_id(info):
         return c.digest(info.name.casefold())
 
 
+def host_id(info):
+    # Group aliases, queues and displays by advertised local host, across DHCP changes.
+    # This identity is never used to open a connection or grant permission.
+    if 1 <= len(info.name) <= 255 and 7 < len(info.server) <= 255:
+        return c.digest(info.server.casefold())
+
+
 # Browsers join through their existing HTTPS pairing request. Native clients may
 # advertise the optional B1 profiles. Advertisements confer no account or access.
 PROFILES = {
@@ -76,14 +84,12 @@ PROFILES = {
     "_b1-terminal": ("terminal", 443, service_id),
     "_b1-mic": ("mic", 443, service_id),
     "_microphone": ("mic", 443, service_id),
-    "_ipp": ("unknown", 631, service_id),
     "_http": ("unknown", 80, service_id),
     "_https": ("unknown", 443, service_id),
 }
 SERVICES = [
-    dns.Service(prefix + "._tcp.local.", port, fn)
-    for prefix, (_, port, fn) in PROFILES.items()
-]
+    dns.Service(prefix + "._tcp.local.", port, fn) for prefix, (_, port, fn) in PROFILES.items()
+] + [dns.Service(service, None, host_id) for service in profiles.SERVICES]
 
 
 async def mdns(local, targets=None, metadata=None):
@@ -106,19 +112,18 @@ async def mdns(local, targets=None, metadata=None):
         SERVICES, local, capture if targets is not None or metadata is not None else None
     )
     if targets is not None:
-        for ident, ip in results["_http._tcp.local."].items():
+        for ident, ip in results.get("_http._tcp.local.", {}).items():
             if ident in candidates and candidates[ident]["ip"] == ip:
                 targets[key("unknown", ident)] = candidates[ident]
-    return [
-        (
-            PROFILES[type_.split(".")[0]][0],
-            ident,
-            ip,
-            "AirPlay" if type_.startswith("_airplay.") else "mDNS",
-        )
-        for type_, items in results.items()
-        for ident, ip in items.items()
-    ]
+    rows = []
+    for service, items in results.items():
+        if service in profiles.SERVICES:
+            kind, method = profiles.SERVICES[service]
+        else:
+            kind = PROFILES[service.split(".")[0]][0]
+            method = "AirPlay" if service == "_airplay._tcp.local." else "mDNS"
+        rows.extend((kind, ident, ip, method) for ident, ip in items.items())
+    return rows
 
 
 def ssdp_query():
@@ -226,30 +231,37 @@ def summarize(rows, preferred=None):
     # Drop conflicting announcements. Keep a generic service only if the host
     # did not offer a more specific identity. Discard addresses at this boundary.
     hosts = defaultdict(set)
+    labels = defaultdict(set)
+    known = set()
     for kind, ident, ip, method in rows:
         hosts[kind, ident].add(ip)
-    known = {ip for kind, _, ip, _ in rows if kind != "unknown"}
+        if kind in profiles.GROUPS:
+            labels[kind, ident, ip].add(method)
+        if kind not in {"unknown", "workstation"}:
+            known.add(ip)
     emitted = set()
     results = []
 
     def priority(row):
         kind, ident, ip, method = row
-        # A TV may advertise AirPlay alongside DLNA or Cast. Prefer a playable protocol.
-        return (
-            kind,
-            method == "AirPlay",
-            not (preferred and key(kind, ident) in preferred),
-            ident,
-            ip,
-        )
+        # A specific device wins over generic web and workstation announcements.
+        # Keep the existing HTTP sensor identity when a workstation is also present.
+        generic = kind in {"unknown", "workstation"}
+        sensor = kind == "unknown" and preferred and key(kind, ident) in preferred
+        return (generic, not sensor, kind == "unknown", kind, method == "AirPlay", ident, ip)
 
     for kind, ident, ip, method in sorted(rows, key=priority):
-        if len(hosts[kind, ident]) != 1 or kind == "unknown" and ip in known:
+        generic = kind in {"unknown", "workstation"}
+        if len(hosts[kind, ident]) != 1 or generic and ip in known:
             continue
-        if (kind, ip) in emitted:
+        slot = ("generic" if generic else kind, ip)
+        if slot in emitted:
             continue
-        emitted.add((kind, ip))
-        results.append({"id": key(kind, ident), "kind": kind, "via": method})
+        emitted.add(slot)
+        item = {"id": key(kind, ident), "kind": kind, "via": method}
+        if kind in profiles.GROUPS:
+            item.update(via="mDNS", profiles=sorted(labels[kind, ident, ip]))
+        results.append(item)
     return results[:MAX]
 
 

@@ -182,7 +182,21 @@ async def run():
                 snapshot = {
                     "at": time.monotonic(),
                     "status": "ready",
-                    "items": [{"kind": "media", "via": "mDNS", "id": ref}],
+                    "items": [
+                        {"kind": "media", "via": "mDNS", "id": ref},
+                        {
+                            "kind": "vnc",
+                            "via": "mDNS",
+                            "id": key("vnc", "mock-screen"),
+                            "profiles": ["RFB"],
+                        },
+                        {
+                            "kind": "printer",
+                            "via": "mDNS",
+                            "id": key("printer", "mock-printer"),
+                            "profiles": ["IPP", "IPPS", "eSCL"],
+                        },
+                    ],
                 }
                 directory.path.write_text(json.dumps(snapshot))
                 service.setup.hints = root / "players.json"
@@ -237,10 +251,20 @@ async def run():
                         await page.fill("#code", secret("login"))
                         await page.click("#login button")
                         await page.wait_for_selector("#dockCinema:not([hidden])", state="attached")
+                        await page.wait_for_selector("#deviceNoticeShow")
+                        assert "VNC-Server" in await page.inner_text("#deviceNoticeText")
                         await page.click("#deviceNoticeShow")
                         await page.wait_for_selector("#discoveryList .discoveryRow")
                         await page.wait_for_selector("#deviceNotice[hidden]", state="attached")
                         assert await page.input_value("#discoveryFilter") == "new"
+                        rows = page.locator("#discoveryList .discoveryRow")
+                        assert await rows.count() == 3
+                        screen = rows.filter(has_text="VNC-Server")
+                        assert "mDNS · RFB" in await screen.inner_text()
+                        assert await screen.locator("button").all_text_contents() == ["Benennen"]
+                        printer = rows.filter(has_text="Drucker und Scanner")
+                        assert "IPP · IPPS · eSCL" in await printer.inner_text()
+                        assert await rows.locator('button:has-text("Einrichten")').count() == 1
                         await page.click('#discoveryList button:has-text("Einrichten")')
                         await page.fill("#mwCode", secret("login"))
                         await page.press("#mwCode", "Enter")

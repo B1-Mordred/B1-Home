@@ -10,7 +10,7 @@ import time
 from .. import authority, knowledge
 from ..nodes import catalog as c
 from ..valetudo import protocol as vacuum
-from . import active_projects, lan
+from . import active_projects, lan, profiles
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS discovery_ack (
@@ -29,11 +29,15 @@ TYPES = {
     "terminal": ("Raumterminal", "Im Arbeitsplatz koppeln", ("terminals", "world")),
     "mic": ("Mikrofon", "Audioeingang separat freigeben", ("speakers",)),
     "unknown": ("Unbekannter Dienst", "Keine Steuerung", ()),
+    **{
+        kind: (group.title, "Nur Dienstmeldung", group.tools)
+        for kind, group in profiles.GROUPS.items()
+    },
     "vacuum": ("Valetudo", "Unter Saugroboter zuordnen", ("vacuum",)),
     "wled": ("WLED", "Unter Licht zuordnen", ("wled",)),
 }
 METHODS = {
-    "mDNS": {"esp", "media", "terminal", "mic", "unknown"},
+    "mDNS": {"esp", "media", "terminal", "mic", "unknown", *profiles.GROUPS},
     "SSDP": {"media"},
     "AirPlay": {"media"},
     "WS-Discovery": {"camera"},
@@ -57,7 +61,7 @@ HINTS = {
     ("esp", "mDNS"): "ESPHome · Ausstattung ungeprüft",
     ("terminal", "mDNS"): "Terminaldienst",
     ("mic", "mDNS"): "Audioeingang angekündigt",
-    ("unknown", "mDNS"): "Web- oder Druckdienst",
+    ("unknown", "mDNS"): "Webdienst",
 }
 
 
@@ -88,7 +92,9 @@ def read_snapshot(path):
         raise ValueError()
     seen = set()
     for item in items:
-        c.fields(item, ("id", "kind", "via"))
+        c.fields(item, ("id", "kind", "via", "profiles"))
+        if "profiles" in item or item["kind"] in profiles.GROUPS:
+            profiles.validate(item["kind"], item.get("profiles"))
         ident = c.token(item["id"], 64)
         if ident in seen or item["kind"] not in METHODS[item["via"]]:
             raise ValueError()
@@ -435,9 +441,13 @@ class Directory:
         rows = {}
         for item in items:
             k = item["kind"]
-            rows[item["id"]] = record(
-                k, item["id"], item["via"], True, features=HINTS[k, item["via"]]
-            )
+            if k in profiles.GROUPS:
+                features = " · ".join(item["profiles"])
+                row = record(k, item["id"], item["via"], True, features=features)
+                row["title"] = profiles.title(k, item["profiles"])
+            else:
+                row = record(k, item["id"], item["via"], True, features=HINTS[k, item["via"]])
+            rows[item["id"]] = row
         saved = set()
         for owner, ident, kind, via, name, room in self.db.execute(
             "SELECT project,device,kind,via,name,room FROM discovery_labels"

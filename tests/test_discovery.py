@@ -15,7 +15,7 @@ import test_valetudo as robots
 import test_wled as lights
 from zeroconf import ServiceInfo
 
-from app.discovery import lan
+from app.discovery import lan, profiles
 from app.discovery.directory import Directory
 from app.nodes import discovery as dns
 from app.nodes import rpc
@@ -80,7 +80,7 @@ class Multicast(unittest.IsolatedAsyncioTestCase):
             info = ServiceInfo(
                 service.kind,
                 "Test." + service.kind,
-                port=service.port,
+                port=service.port or 15901,
                 parsed_addresses=[IP],
                 server="node.local.",
                 properties={"mac": MAC, "id": UID, "url": "ignore"},
@@ -135,6 +135,104 @@ class Multicast(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(items, [item("media", uid)])
         self.assertNotIn("Salon", json.dumps(items))
         self.assertEqual(players[items[0]["id"]]["model"], "Testgerät")
+
+    def test_common_services_cannot_fill_the_entire_resolution_queue(self):
+        names = set()
+        for i in range(dns.MAX_RESULTS * 3):
+            dns._reserve(names, ("_http._tcp.local.", str(i)))
+        vnc = ("_rfb._tcp.local.", "Desktop._rfb._tcp.local.")
+        dns._reserve(names, vnc)
+        dns._reserve(names, vnc)
+        dns._reserve(names, ("_http._tcp.local.", "extra"))
+        self.assertIn(vnc, names)
+        self.assertEqual(len(names), dns.MAX_RESULTS * 2)
+
+    def test_inventory_accepts_advertised_ports_but_keeps_adapter_bindings(self):
+        local = [ipaddress.IPv4Interface("192.168.65.2/24")]
+        services = {s.kind: s for s in lan.SERVICES}
+        self.assertEqual(len(services), len(lan.SERVICES))
+
+        def candidate(kind, port, address=IP, host="Lab.local.", name="Screen"):
+            service = services[kind + ".local."]
+            info = ServiceInfo(
+                service.kind,
+                name + "." + service.kind,
+                port=port,
+                parsed_addresses=[address],
+                server=host,
+            )
+            return dns.candidate(service, info, local)
+
+        first = candidate("_rfb._tcp", 5900)
+        self.assertEqual(first[1], IP)
+        self.assertEqual(
+            first[0], candidate("_vnc._tcp", 5999, "192.168.65.81", "lab.LOCAL.", "other")[0]
+        )
+        self.assertIsNone(candidate("_rfb._tcp", 0))
+        self.assertIsNone(candidate("_rfb._tcp", 5900, "192.168.77.3"))
+        self.assertIsNone(candidate("_rfb._tcp", 5900, host="lab.example."))
+        self.assertIsNone(candidate("_http._tcp", 8080))
+        self.assertIsNone(candidate("_googlecast._tcp", 5900))
+        self.assertNotIn("lab", first[0])
+
+    async def test_vnc_and_shares_survive_generic_fallback_without_leaking_names(self):
+        host = "a" * 64
+        replies = {
+            "_rfb._tcp.local.": {host: IP},
+            "_vnc._tcp.local.": {host: IP},
+            "_smb._tcp.local.": {host: IP},
+            "_workstation._tcp.local.": {host: IP},
+            "_http._tcp.local.": {"ignore": IP},
+        }
+        with (
+            patch.object(dns, "browse_many", AsyncMock(return_value=replies)),
+            patch.object(lan, "responses", AsyncMock(return_value=[])),
+        ):
+            targets, players = {}, {}
+            status, items = await lan.collect([object()], targets, players)
+        self.assertEqual(status, "ready")
+        self.assertEqual(
+            items,
+            [
+                item("storage", host) | {"profiles": ["SMB"]},
+                item("vnc", host) | {"profiles": ["RFB", "VNC"]},
+            ],
+        )
+        self.assertFalse(targets or players)
+        self.assertNotIn(IP, json.dumps(items))
+        self.assertNotIn(host, json.dumps(items))
+        self.assertFalse(
+            lan.summarize([("vnc", host, IP, "RFB"), ("vnc", host, "192.168.65.81", "VNC")])
+        )
+
+    async def test_catalogue_projection_and_maximum_snapshot(self):
+        expected = set(profiles.SERVICES)
+        self.assertTrue(
+            {
+                "_rfb._tcp.local.",
+                "_vnc._tcp.local.",
+                "_ipps._tcp.local.",
+                "_nfs._tcp.local.",
+                "_plexmediasvr._tcp.local.",
+                "_matterc._udp.local.",
+            }
+            <= expected
+        )
+        self.assertEqual({s.kind for s in lan.SERVICES if s.port is None}, expected)
+        replies = {name: {"a" * 64: IP} for name in expected}
+        with patch.object(dns, "browse_many", AsyncMock(return_value=replies)):
+            items = lan.summarize(await lan.mdns([object()]))
+        self.assertEqual({row["kind"] for row in items}, set(profiles.GROUPS) - {"workstation"})
+        for row in items:
+            self.assertEqual(
+                row["profiles"], sorted(set(profiles.GROUPS[row["kind"]].services.values()))
+            )
+            profiles.validate(row["kind"], row["profiles"])
+        maximum = max(items, key=lambda row: len(json.dumps(row)))
+        rows = [maximum | {"id": lan.key("sample", i)} for i in range(lan.MAX)]
+        self.assertLessEqual(
+            len(json.dumps({"at": time.monotonic(), "status": "ready", "items": rows})), 16384
+        )
 
     async def test_isolated_failures_are_reported(self):
         self.assertEqual(await lan.collect([]), ("interface", []))
@@ -204,6 +302,50 @@ class Register(unittest.IsolatedAsyncioTestCase):
         fresh.erase(P)
         announce(d, item())
         self.assertEqual(fresh.notice(P)["count"], 1)
+
+    async def test_passive_profiles_are_label_only_and_changes_do_not_reannounce(self):
+        self.grant(4)
+        vnc = item("vnc", "host") | {"profiles": ["RFB"]}
+        files = item("storage", "host") | {"profiles": ["NFS", "SMB"]}
+        printer = item("printer") | {"profiles": ["IPP", "IPPS", "eSCL"]}
+        announce(self.directory, vnc, files, printer)
+        self.assertFalse(any(row["level"] or row["managed"] for row in self.state()["devices"]))
+        alert = self.directory.notice(P, renew=True)
+        self.assertEqual(alert["kinds"], ["Dateidienst", "Drucker und Scanner", "VNC-Server"])
+        self.directory.acknowledge(P, alert["batch"])
+        announce(self.directory, vnc | {"profiles": ["RFB", "VNC"]}, files, printer)
+        self.assertIsNone(self.directory.notice(P, renew=True))
+        await self.confirm(await self.edit(id=vnc["id"], name="Sternwarte", room="Balkon"))
+        announce(self.directory, vnc | {"profiles": ["VNC"]})
+        (row,) = self.state()["devices"]
+        self.assertEqual((row["name"], row["title"], row["level"]), ("Sternwarte", "VNC-Server", 0))
+        self.assertFalse(self.state("anders")["devices"])
+        self.assertFalse(self.d.nodes.devices())
+        self.assertFalse(self.d.cinema.setup_turns)
+
+    async def test_passive_profile_permission_and_closed_fields(self):
+        vnc = item("vnc") | {"profiles": ["RFB"]}
+        stream = item("rtsp") | {"profiles": ["RTSP"]}
+        server = item("plex") | {"profiles": ["Plex"]}
+        announce(self.directory, vnc, stream, server)
+        self.grant(4, cinema=0, cameras=0)
+        self.assertEqual([r["kind"] for r in self.state()["devices"]], ["vnc"])
+        self.grant(4, nodes=0)
+        self.assertFalse(self.state()["devices"])
+        self.grant(4)
+        for bad in (
+            item("vnc"),
+            vnc | {"via": "SSDP"},
+            vnc | {"ip": IP},
+            vnc | {"host": "TV.local."},
+            vnc | {"profiles": ["SMB"]},
+            vnc | {"profiles": ["RFB", "RFB"]},
+            vnc | {"profiles": "RFB"},
+            vnc | {"profiles": []},
+            item() | {"profiles": ["RFB"]},
+        ):
+            announce(self.directory, bad)
+            self.assertEqual(self.state()["status"], "error", bad)
 
     async def test_labels_survive_restart_disappear_on_wipe_and_do_not_grant_control(
         self,
@@ -501,6 +643,30 @@ class Dialogue(speakers.Rig, unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):
             await self.say(1, "Welche Geräte sind online?")
         self.assertFalse(self.directory.questions)
+
+    async def test_vnc_voice_status_and_offline(self):
+        self.register(rights=["nodes", "context"])
+        await self.arm()
+        announce(self.directory, item("vnc") | {"profiles": ["RFB"]})
+        self.assertIn("VNC-Server", await self.say(1, "Welche VNC-Server sind online?"))
+        self.assertFalse(self.directory.questions or self.up.requests)
+        self.assertIn("VNC-Server", await self.say(2, "Ist ein V N C Server online?"))
+        announce(self.directory)
+        self.assertIn("keine aktuelle Meldung", await self.say(3, "Gibt es einen VNC-Server?"))
+
+    async def test_family_with_devices_right_does_not_hear_remote_access_services(self):
+        self.register(role="family", rights=["nodes", "context"])
+        await self.arm()
+        announce(
+            self.directory,
+            item("vnc") | {"profiles": ["RFB"]},
+            item("printer") | {"profiles": ["IPP"]},
+        )
+        answer = await self.say(1, "Welche Geräte sind online?")
+        self.assertIn("Drucker", answer)
+        self.assertNotIn("VNC", answer)
+        with self.assertRaises(ValueError):
+            await self.say(2, "Welche VNC-Server gibt es?")
 
     async def test_manual_unknown_never_autoactivated(self):
         self.register(rights=["nodes", "context"])

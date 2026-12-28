@@ -2,6 +2,7 @@
 
 import asyncio
 import ipaddress
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -13,7 +14,8 @@ MAX_RESULTS = 32
 @dataclass(frozen=True)
 class Service:
     kind: str
-    port: int
+    # None is for display-only SRV records. Adapters keep their fixed ports.
+    port: int | None
     identity: Callable[[object], str | None]
 
 
@@ -57,7 +59,10 @@ def candidate(service, info, local):
 
     if (
         not info
-        or info.port != service.port
+        or type(info.port) is not int
+        or not 1 <= info.port <= 65535
+        or service.port is not None
+        and info.port != service.port
         or info.type.lower() != service.kind
         or not info.name.lower().endswith("." + service.kind)
         or not info.server
@@ -106,6 +111,19 @@ async def browse(service, local):
     return (await browse_many([service], local)).get(service.kind, {})
 
 
+def _reserve(names, key):
+    """Keep the queue bounded without letting a common service crowd out rarer ones."""
+    if key in names:
+        return
+    if len(names) >= MAX_RESULTS * 2:
+        counts = Counter(kind for kind, _ in names)
+        common, size = counts.most_common(1)[0]
+        if size <= counts[key[0]] + 1:
+            return
+        names.remove(max(pair for pair in names if pair[0] == common))
+    names.add(key)
+
+
 async def browse_many(services, local, observe=None):
     """Use one cache and a bounded resolution queue for all profiles in a round."""
     from zeroconf import IPVersion, ServiceStateChange
@@ -122,12 +140,8 @@ async def browse_many(services, local, observe=None):
         key = (kind, name)
         if state_change == ServiceStateChange.Removed:
             names.discard(key)
-        elif (
-            kind in profiles
-            and len(names) < MAX_RESULTS * 2
-            and name.lower().endswith("." + kind)
-        ):
-            names.add(key)
+        elif kind in profiles and len(name) <= 255 and name.lower().endswith("." + kind):
+            _reserve(names, key)
 
     async with AsyncZeroconf(
         interfaces=[str(a.ip) for a in local], ip_version=IPVersion.V4Only
