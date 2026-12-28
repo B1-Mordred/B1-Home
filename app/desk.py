@@ -192,7 +192,7 @@ class Desk:
         async with self.scanning:
             changes=await self.shelf.scan(p,limit)
             if changes and self.shelf.epoch(p) and self.automation and self.policy.limit(p,"rules")>=2:
-                self.schedule.event(p,"Dateiänderung")
+                self.schedule.event(p,agenda.FILE_EVENT)
                 self.schedule.notify(p,"Projektordner geändert",", ".join(changes[:8]))
             return changes
 
@@ -384,11 +384,15 @@ class Desk:
         files=[]
         if Path(self.files.root).is_dir():
             files=list(self.files.files(p))[:500]
+        timers=rows("SELECT * FROM timers WHERE project=? ORDER BY id DESC")
+        issue=self.schedule.index_issue(p)
+        for timer in timers:
+            timer["suspended"]=issue if timer["enabled"] and timer["event"]==agenda.FILE_EVENT else ""
         return dict(project=p,files=files,watch=bool(self.shelf.epoch(p)),docs=self.shelf.summary(p),
             plans=rows("SELECT id,goal,status,created,cap,review FROM plans WHERE project=? ORDER BY id DESC LIMIT 50"),
             programs=tools,python=self.python,automation=self.automation,writes=self.writes,github=self.repo,
             branch=self.base,alerts=rows("SELECT * FROM alerts WHERE project=? ORDER BY id DESC LIMIT 30"),
-            timers=rows("SELECT * FROM timers WHERE project=? ORDER BY id DESC"),
+            timers=timers,
             log=rows("SELECT * FROM journal WHERE project=? ORDER BY id DESC LIMIT 30"),
             tips=self.schedule.suggestions(p,progress(self.front.step).get("stage")) if self.automation else [],
             lessons=rows("SELECT * FROM lessons WHERE project=? ORDER BY last DESC LIMIT 12"),
@@ -765,6 +769,8 @@ class Desk:
             row=self.db.execute("SELECT * FROM timers WHERE id=? AND project=?",(ident,p)).fetchone()
             if not row:
                 raise ValueError()
+            if action=="resumeTimer":
+                self.schedule.require_event(p,row["event"])
             detail={"pauseTimer":"Regel pausieren","resumeTimer":"Regel aktivieren",
                     "removeTimer":"Regel löschen"}[action]+" · "+row["body"]
         elif action in ("saveResult","undo"):
@@ -927,6 +933,8 @@ class Desk:
                     if not t or action=="resumeTimer" and (not self.automation or
                            t["kind"]=="Python" and not self.python or not t["event"] and not t["due"]):
                         raise ValueError()
+                    if action=="resumeTimer":
+                        self.schedule.require_event(p,t["event"])
                     self.db.execute("UPDATE timers SET enabled=? WHERE project=? AND id=?",
                                     (int(action=="resumeTimer"),p,ident))
         elif action=="saveResult":
@@ -1246,7 +1254,7 @@ class Desk:
             return fail(422,str(error),reason="articleCode")
         except LessonEnded as error:
             return fail(422,str(error),reason="lessonEnded")
-        except (LocationProblem, StandingProblem, SurveyError, SuggestionError, inventory.Problem, ActionBlocked, ComparisonFailed) as error:
+        except (agenda.IndexRequired, LocationProblem, StandingProblem, SurveyError, SuggestionError, inventory.Problem, ActionBlocked, ComparisonFailed) as error:
             return fail(422,str(error))
         except ERRORS as error:
             if data.get("action")=="confirm" and (not pending or pending[2]<time.monotonic()):

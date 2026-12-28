@@ -609,8 +609,9 @@
     }
     $("addTimer").disabled=!s.automation;
     for(const t of s.timers){
-      const el=block($("timerList"),t.kind+" · "+(t.enabled?"Aktiv":"Inaktiv"),
+      const el=block($("timerList"),t.kind+" · "+(t.suspended?"Ausgesetzt":t.enabled?"Aktiv":"Inaktiv"),
            (t.event|| (t.due?time(t.due):"Beendet"))+(t.period?" · "+t.period/60+" min":""));
+      if(t.suspended)el.append(element("p",t.suspended));
       el.append(element("p",t.body));
       if(t.due||t.event)el.append(action(t.enabled?"Pausieren":"Fortsetzen",()=>change(t.enabled?"pauseTimer":"resumeTimer",{id:t.id})));
       el.append(action("Löschen",()=>change("removeTimer",{id:t.id})));

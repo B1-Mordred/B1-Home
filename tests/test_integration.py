@@ -656,6 +656,47 @@ class Integration(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(info["docs"] or info["watch"] or info["timers"])
         self.assertEqual(info["files"],["Project.md"])
 
+    async def test_file_rule_needs_project_index_and_preserves_pause(self):
+        await self.login()
+        desk=self.front.desk
+        desk.files.root=Path(self.temp.name)
+        desk.shelf.enable("Anderes")
+        rule=dict(kind="Hinweis",body="Projekt prüfen",event="Dateiänderung",period=0,due=1)
+
+        async def submit(action,**items):
+            return await self.post("desk",project="Allgemein",action=action,**items)
+
+        async def apply(action,**items):
+            preview=await submit(action,**items)
+            self.assertEqual(preview.status,200)
+            result=await submit("confirm",token=(await preview.json())["token"])
+            self.assertEqual(result.status,200)
+
+        async def timers():
+            return (await (await self.client.get("/api/desk")).json())["timers"]
+
+        denied=await submit("timer",**rule)
+        self.assertEqual(denied.status,422)
+        self.assertIn("Ordner freigeben",(await denied.json())["error"]["message"])
+        self.assertFalse(await timers())
+        await apply("enable")
+        await apply("timer",**rule)
+        await apply("timer",**rule)
+        await apply("timer",kind="Hinweis",body="Zeitplan",period=0,due=3000000000)
+        scheduled,paused,armed=await timers()
+        await apply("pauseTimer",id=paused["id"])
+        await apply("disable")
+        scheduled,paused,armed=await timers()
+        self.assertTrue(scheduled["enabled"] and not scheduled["suspended"])
+        self.assertFalse(paused["enabled"] or paused["suspended"])
+        self.assertTrue(armed["enabled"])
+        self.assertIn("Ordner freigeben",armed["suspended"])
+        self.assertEqual((await submit("resumeTimer",id=paused["id"])).status,422)
+        await apply("enable")
+        scheduled,paused,armed=await timers()
+        self.assertTrue(armed["enabled"] and not armed["suspended"])
+        self.assertFalse(paused["enabled"])
+
     async def test_project_note_opt_in_and_command_isolation(self):
         await self.login()
         pending=await (await self.post("notes",body="Atlas nutzt Orion.")).json()

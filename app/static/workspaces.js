@@ -171,8 +171,9 @@
         [["dialogLearning","Lernmodus"],["aiLevel","Modellwahl"],["pressure","Messwerte"],["benches","Modelltests"]]];
     },
     rules(s){
-      const timers=s.timers.filter(t=>t.enabled);
-      return ["Automatik",timers.length+" aktiv · "+s.alerts.filter(a=>!a.seen).length+" ungelesen","clock",
+      const timers=s.timers.filter(t=>t.enabled&&!t.suspended),suspended=s.timers.filter(t=>t.suspended).length;
+      const summary=timers.length+" aktiv"+(suspended?" · "+suspended+" ausgesetzt":"");
+      return ["Automatik",summary+" · "+s.alerts.filter(a=>!a.seen).length+" ungelesen","clock",
         timers.filter(t=>t.due).map(t=>new Date(t.due*1000).toLocaleTimeString("de-DE",{hour:"2-digit",minute:"2-digit",timeZone:"Europe/Berlin"})),
         [["event","Neue Regel"],["inbox","Hinweise"],["timerList","Zeitpläne"],["audit","Verlauf"],...stepLinks(list("#timerList > .card"))]];
     }

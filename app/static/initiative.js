@@ -128,7 +128,7 @@ window.initiativeUI=({panel,sendAction,confirmAction,action,bind,options,block,r
     $("initSim").value=q.simulate?"yes":"no";
     options("initCap",levels.filter(([n])=>n<=Math.max(2,cap)));
     options("initTimer",[[0,"Keine Regel pausieren"],...s.timers.filter(t=>t.enabled&&
-      (t.period||t.event)&&["Analyse","Projektfrage"].includes(t.kind)).map(t=>[t.id,"#"+t.id+" · "+t.kind])]);
+      (t.period||t.event)&&["Analyse","Projektfrage"].includes(t.kind)).map(t=>[t.id,"#"+t.id+" · "+t.kind+(t.suspended?" · Ausgesetzt":"")])]);
     for(const [k,id] of Object.entries(labels))$("init"+id).checked=q[k];
     for(const [k,id] of Object.entries(numbers))$("init"+id).value=String(q[k]);
     if(!val("initCap"))$("initCap").value="2";

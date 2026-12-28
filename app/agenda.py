@@ -2,6 +2,13 @@
 import time
 from . import memory, programs
 
+FILE_EVENT="Dateiänderung"
+
+
+class IndexRequired(ValueError):
+    """A file trigger has no authorized index to observe."""
+
+
 SCHEMA="""
 CREATE TABLE IF NOT EXISTS timers(
  id INTEGER PRIMARY KEY AUTOINCREMENT,project TEXT,kind TEXT,body TEXT,period INTEGER,
@@ -37,6 +44,17 @@ class Agenda:
             self.db.execute("""DELETE FROM alerts WHERE project=? AND id NOT IN
                   (SELECT id FROM alerts WHERE project=? ORDER BY id DESC LIMIT 100)""",(p,p))
 
+    def index_issue(self,p):
+        if self.policy and self.policy.limit(p,"files")<2:
+            return "Für „Dateiänderung“ benötigt das Werkzeug „Dateien“ mindestens Stufe 2."
+        if not self.planner.shelf.epoch(p):
+            return "Für „Dateiänderung“ zuerst unter „Wissen“ auf „Ordner freigeben“ klicken."
+        return ""
+
+    def require_event(self,p,event):
+        if event==FILE_EVENT and (issue:=self.index_issue(p)):
+            raise IndexRequired(issue)
+
     def validate(self,p,params):
         kind=params["kind"]
         body=params["body"]
@@ -45,14 +63,13 @@ class Agenda:
         period=params["period"]
         program=params.get("program")
         if (kind not in ("Hinweis","Analyse","Projektfrage","Python") or not memory.safe(body,700)
-                or event not in ("","Dateiänderung","Dienst ausgefallen","Auftrag beendet")
+                or event not in ("",FILE_EVENT,"Dienst ausgefallen","Auftrag beendet")
                 or type(due)!=int or not 1<=due<4102444800
                 or type(period)!=int or period and not 300<=period<=31536000
                 or event=="Auftrag beendet" and kind in ("Analyse","Projektfrage")
                 or self.db.execute("SELECT COUNT(*) FROM timers WHERE project=?",(p,)).fetchone()[0]>=60):
             raise ValueError()
-        if event=="Dateiänderung" and not self.planner.shelf.epoch(p):
-            raise ValueError("Ordner nicht freigegeben")
+        self.require_event(p,event)
         if kind=="Python":
             programs.authorize(self.db,p,program,"timers")
         if kind=="Python" and programs.get(self.db,p,program)["status"]!="aktiv":
