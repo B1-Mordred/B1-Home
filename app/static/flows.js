@@ -30,20 +30,38 @@ window.flowUI=({ask,apply,bind,options,action,block,empty,val,show,run,reload})=
       throw new Error("Bitte bis zu acht gültige Schritte auswählen.");
     return rows;
   }
-  function draft(){
-    if(!dirty())return steps;
-    const editor=$("flowJson"),text=editor.value;
-    let rows;
-    try{rows=JSON.parse(text);}
-    catch(e){
-      const position=/position (\d+)/i.exec(e.message);
-      const offset=position?Number(position[1]):text.length;
-      const lines=text.slice(0,offset).split("\n");
-      editor.closest("details").open=true;
-      editor.focus();editor.setSelectionRange(offset,offset+1);
-      throw Object.assign(new Error("Ungültiges JSON in Zeile "+lines.length+", Spalte "+(lines.at(-1).length+1)+"."),{field:editor});
+  function jsonOffset(text,message){
+    const position=/ at position (\d+)(?: \(line \d+ column \d+\))?$/.exec(message);
+    if(position&&Number(position[1])<=text.length)return Number(position[1]);
+    if(message==="Unexpected end of JSON input")return text.length;
+    // Some engines name only the unexpected token. Only select a unique
+    // character whose removal actually produces a valid document.
+    const unexpected=/^Unexpected token '(.)'/.exec(message);
+    if(unexpected){
+      const offset=text.indexOf(unexpected[1]);
+      if(offset!==-1&&offset===text.lastIndexOf(unexpected[1])){
+        try{JSON.parse(text.slice(0,offset)+text.slice(offset+1));return offset;}catch{}
+      }
     }
-    return validate(rows);
+    return null;
+  }
+  function readJson(editor){
+    const text=editor.value;
+    try{return JSON.parse(text);}
+    catch(e){
+      const offset=jsonOffset(text,e.message);
+      editor.closest("details").open=true;
+      let where="";
+      if(offset!==null){
+        const lines=text.slice(0,offset).split("\n");
+        where=" in Zeile "+lines.length+", Spalte "+(lines.at(-1).length+1);
+        editor.setSelectionRange(offset,offset+1);
+      }
+      throw Object.assign(new Error("Ungültiges JSON"+where+"."),{field:editor});
+    }
+  }
+  function draft(){
+    return dirty()?validate(readJson($("flowJson"))):steps;
   }
   function requireCurrent(){
     if(!dirty())return;

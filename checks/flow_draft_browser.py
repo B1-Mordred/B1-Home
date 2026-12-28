@@ -10,6 +10,19 @@ async def check_flow_draft(page, front):
     await page.locator("#flows details:has(#addReport) > summary").click()
     before = await editor.get_attribute("aria-describedby")
     current = await editor.input_value()
+    for text,position in [('x[]',"Zeile 1, Spalte 1"), ('[\n  {"mode":x"virtual"}\n]',"Zeile 2, Spalte 11"),
+                          ('[{"mode":"virtual"}',"Zeile 1, Spalte 20")]:
+        await editor.fill(text)
+        await page.click("#replaceFlow")
+        await page.wait_for_selector('#deskMessage[role="alert"]:has-text("Ungültiges JSON")')
+        message = await page.inner_text("#deskMessage")
+        if "Zeile" in message:
+            assert position in message, message
+            expected = text.index("x") if "x" in text else len(text)
+            assert await editor.evaluate("e=>e.selectionStart") == expected
+        assert await editor.input_value() == text
+        await page.click("#discardFlowEdit")
+        assert await editor.input_value() == current
     for action in ("#replaceFlow", "#executeFlow"):
         await editor.fill('[\n  {"mode": "virtual"X}\n]')
         await page.click(action)
@@ -55,7 +68,7 @@ async def check_flow_draft(page, front):
     rows[0]["target"] = "AnderesZiel"
     shift = page.locator("#flowRows").get_by_text("Nach unten", exact=True)
     remove = page.locator("#flowRows").get_by_text("Entfernen", exact=True).first
-    for text, hint in ((json.dumps(rows), "zuerst aktualisieren"), ('[\n  {"mode": ]', "Zeile 2")):
+    for text, hint in ((json.dumps(rows), "zuerst aktualisieren"), ('[\n  {"mode": ]', "Ungültiges JSON")):
         await editor.fill(text)
         for control in (shift, remove, page.locator("#clearFlow"), page.locator("#proposeFlow")):
             await control.click()
