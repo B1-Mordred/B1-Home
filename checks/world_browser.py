@@ -74,6 +74,10 @@ class Browser(baseline.Browser):
                         self.assertIn("inkl. Terminal-CA",await first.text_content())
                         self.assertIn(fingerprint,await page.text_content("#terminalDownloads details"))
                     if site is server:
+                        # The Android shell checks this before switching from the search screen.
+                        self.assertTrue(await page.evaluate(
+                            "!!(window.stationUI && document.getElementById('pair')?.onclick)"))
+                        self.assertEqual(await page.evaluate("stationUI.client"), "android")
                         self.assertEqual(await page.locator('#terminalDownloads a[download="JARVIS-Debian.zip"]').count(), 0)
                         self.assertIn("Terminal-CA",await page.text_content("#terminalDownloads [role=status]"))
                         self.assertEqual(await page.locator("#terminalDownloads a:not([download])").get_attribute("href"),

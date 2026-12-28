@@ -22,7 +22,7 @@ Der Dienst kündigt `_b1-jarvis._tcp.local.` per mDNS auf UDP 5353 an. Er verwen
 
 **Falls die Suche leer bleibt** auf B1 mit `./b1 status` die Container `gateway` und `lan` prüfen. Im selben lokalen Netz arbeiten und die Multicast-Einstellungen am WLAN-Zugangspunkt prüfen. Bei mehreren Netzwerkkarten `B1_TERMINAL_INTERFACE` in `.env` auf die gewünschte LAN-Karte setzen. Eine fest gesetzte `B1_IOT_ADDRESS` bindet den Dienst andernfalls genau an diese IP. Für DHCP die Adresse leer lassen oder die Karte ausdrücklich wählen. Das Gateway folgt einer Änderung der IPv4 auf dieser Karte. Bei einem Wechsel auf eine andere Netzwerkkarte das Profil erneut starten.
 
-**Manueller Zugang.** Die allgemeinen Browserstarter erlauben die Namens- und IP-Eingabe. Gebundene Pakete bleiben bei der geprüften Identität. Android bietet während der Suche den vorgegebenen Namen und die ursprüngliche IP an. Die ESP32-Firmware kann die beim Bau hinterlegte Adresse mit dem festen TLS-Namen nutzen. Der direkte IP-Zugang im Browser ist nur gültig, solange die Adresse im Zertifikat stimmt. Nach einem IP-Wechsel den stabilen Namen verwenden. Für getrennte Netze ohne mDNS eine geeignete lokale Namensauflösung einrichten. Zertifikatswarnungen immer prüfen.
+**Manueller Zugang.** Die allgemeinen Browserstarter erlauben die Namens- und IP-Eingabe. Gebundene Pakete bleiben bei der geprüften Identität. Bei Android hilft [Adresse wählen](#android-einrichten). Die ESP32-Firmware kann die beim Bau hinterlegte Adresse mit dem festen TLS-Namen nutzen. Der direkte IP-Zugang im Browser ist nur gültig, solange die Adresse im Zertifikat stimmt. Nach einem IP-Wechsel den stabilen Namen verwenden. Für getrennte Netze ohne mDNS eine geeignete lokale Namensauflösung einrichten. Zertifikatswarnungen immer prüfen.
 
 ## Download vor der Anmeldung
 
@@ -126,6 +126,17 @@ sh terminals/desktop/debian.sh
 # sh terminals/desktop/debian.sh --remove
 ```
 
+## Android einrichten
+
+1. Im eigenen WLAN über die vertraute JARVIS-Anmeldeseite **Terminal herunterladen → JARVIS.apk** wählen. Prüfsumme über einen zweiten vertrauenswürdigen Weg mit B1 vergleichen. Android ab 9 mit aktuellem Android System WebView verwenden. Falls nötig die Installation aus dieser Quelle vorübergehend erlauben und danach wieder ausschalten.
+2. **JARVIS Terminal** öffnen. Beim ersten Start versucht Version 1.2 den eingebauten B1-Namen. Bei fehlender Auflösung, Zeitüberschreitung oder Verbindungsfehler versucht sie die per DNS-SD gefundene private IPv4-Adresse dieses B1 oder die Adresse vom Bau. Jede Verbindung benötigt HTTPS auf Port 8843 mit gültigem Zertifikat der eingebauten Terminal-CA. Bei einer Zertifikatswarnung B1-Identität und Uhrzeit prüfen.
+3. Das Gerät [einmal koppeln](#einmal-koppeln). Für Sprache die Mikrofonabfrage in Android bestätigen und Sprache auch auf B1 freigeben. Die Bildauswahl übergibt jeweils eine selbst gewählte JPEG- oder PNG-Datei. Kopplung, Widerruf, Projektgrenzen und Sprachrechte verwaltet weiterhin B1.
+4. Die App merkt sich die Adresse erst nach dem Laden der bedienbaren Terminalseite. Beim nächsten Start bleibt sie bei dieser Adresse. Eine andere Adresse kann eine erneute Kopplung erfordern. Während der Suche **Adresse wählen** antippen oder in der laufenden Ansicht die Android-Zurück-Taste bzw. Zurück-Geste verwenden. Dort lässt sich auch die aktuelle Verbindung neu aufbauen. Bei erfolgloser Suche versucht es die App nach acht Sekunden wieder.
+
+Für Updates die neue APK mit demselben Signaturschlüssel über die installierte App installieren. Bei einem Signaturkonflikt zuerst die Herkunft prüfen. Eine Deinstallation löscht die lokale Kopplung. Der APK-Signaturschlüssel dient ausschließlich Android-Updates. Bei einem Wechsel der Terminal-CA muss eine neue an B1 gebundene APK erstellt werden.
+
+**Nachtest am Gerät** – Erststart mit und ohne Auflösung des B1-Namens, Wechsel ins Funkloch, Wiederverbindung, Rückkehr aus dem Hintergrund, Mikrofon ablehnen und erneut erlauben, Bildauswahl abbrechen und Widerruf auf B1 prüfen. Dabei ein eigenes Testprojekt und synthetische Inhalte verwenden.
+
 ## Android-APK lokal bauen
 
 Auf einem Linux-Baurechner JDK 17 oder neuer, Python 3, zip, Android SDK mit Plattform 35 und Build Tools 35.0.0 bereitstellen. `ANDROID_HOME` muss auf das SDK zeigen. Den Signaturschlüssel einmalig außerhalb des Repos erzeugen und samt Kennwort getrennt sichern. Für Updates denselben Schlüssel verwenden. Die APK vertraut der eingebundenen CA und lädt ausschließlich die angegebene B1-Adresse.
@@ -140,7 +151,9 @@ sh terminals/android/build.sh 192.168.65.2 .local/terminal-tls/ca.crt \
 adb install -r "$HOME/JARVIS.apk"
 ```
 
-Alternativ die signierte APK lokal auf das Gerät übertragen und dort installieren. Für einen Wandbildschirm kann **JARVIS Terminal** in Android als Startbildschirm gewählt werden. Zur Rückkehr den bisherigen Launcher auswählen. Auf verwalteten Geräten unterstützt die App den vom Administrator bereits zugelassenen Lock-Task-Modus für `de.b1home.terminal`. Der Bildvergleich verwendet eine bewusst ausgewählte Bilddatei.
+Im vollständigen Entwicklungscheckout prüft `python3 -IBS checks/android_terminal.py` mit demselben SDK den Offline-Bau, die Signatur, die eingebettete Test-CA, die Zielauswahl und verspätete Rückmeldungen. Der Test erzeugt zwei kurzlebige Testschlüssel in einem temporären Verzeichnis. Für den Geräte-Nachtest die [signierte APK installieren](#android-einrichten).
+
+Für einen Wandbildschirm kann **JARVIS Terminal** in Android als Startbildschirm gewählt werden. Zur Rückkehr den bisherigen Launcher auswählen. Auf verwalteten Geräten unterstützt die App den vom Administrator bereits zugelassenen Lock-Task-Modus für `de.b1home.terminal`.
 
 ## ESP32-S3 bauen und anschließen
 
