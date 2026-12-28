@@ -1,5 +1,6 @@
 """Exercise the browser UI with local endpoints only and a fake microphone."""
 import asyncio,sys,tempfile,os,time
+from contextlib import AsyncExitStack
 from pathlib import Path
 from unittest.mock import patch
 from aiohttp.test_utils import TestServer
@@ -360,7 +361,7 @@ async def main():
             engine=router.Router()
             engine.fast_url=str(up.make_url('/fast/v1'))
             engine.url=str(up.make_url('/strata/v1'))
-            async with TestServer(engine.app()) as chain:
+            async with TestServer(engine.app()) as chain, AsyncExitStack() as server_cleanup:
                 ui.ROUTER=str(chain.make_url('/v1'))
                 ui.HERMES=str(up.make_url('/hermes'))
                 ui.VOICE=str(speak.make_url('/')).rstrip('/')
@@ -379,15 +380,18 @@ async def main():
                 with patch.object(front, "work", delay_grant):
                     runner=web.AppRunner(front.app(),handler_cancellation=True)
                 await runner.setup()
+                # Close Desk before its database, even when a browser assertion fails.
+                server_cleanup.push_async_callback(runner.cleanup)
                 location=d+'/b1.sock'
                 await web.UnixSite(runner,location).start()
                 old=asyncio.open_unix_connection
                 with patch('asyncio.open_unix_connection',lambda path:old(location)):
                     async with await asyncio.start_server(entry.proxy,'127.0.0.1',0) as proxy:
                         front.port=proxy.sockets[0].getsockname()[1]
-                        async with async_playwright() as pw:
+                        async with async_playwright() as pw, AsyncExitStack() as browser_cleanup:
                             browser=await pw.chromium.launch(headless=True,executable_path=os.getenv('CHROMIUM'),
                                     args=['--disable-dev-shm-usage','--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream','--disable-background-networking'])
+                            browser_cleanup.push_async_callback(browser.close)
                             page=await browser.new_page(viewport={'width':1360,'height':865})
                             page.set_default_timeout(5000)
                             errors=[]
@@ -740,8 +744,6 @@ async def main():
                             await check_memory_dialog(browser, page.url)
                             print("browser checks",errors)
                             assert not errors
-                            await browser.close()
-                await runner.cleanup()
 
 async def check_note_disconnect(page):
     for saved in (False,True):
