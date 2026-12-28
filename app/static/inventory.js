@@ -376,16 +376,32 @@ window.assistanceUI=({panel,sendAction,confirmAction,action,block})=>{
         (full?" Arbeitsplan voll. Nicht mehr benötigte Einträge nach Prüfung löschen. Erledigte Schritte belegen weiterhin Platz.":"")));
       plan.append(element("p","Schritte werden nach 365 Tagen gelöscht, auch wenn sie noch offen sind."));
       plan.append(element("p","In dieser Reihenfolge werden die Schritte mit freien Kalenderzeiten, der Stückliste und dem Inventar abgeglichen. Frage „Kann ich am kommenden Wochenende mein Projekt fertigstellen?“"));
-      for(const r of data.steps){
+      const toolsForPlan=[[0,"Keines"],...data.items.filter(r=>r.asset).map(r=>[r.id,r.name])];
+      for(const [index,r] of data.steps.entries()){
         const tool=data.items.find(i=>i.id===r.item);
         const card=block(plan,r.name,(r.done?"Erledigt · ":"Offen · ")+r.minutes+" Min."+(r.item?" · "+(tool?.name||"Werkzeug prüfen"):""));
         card.append(element("small","Löschung am "+r.expiryDate+(r.expiring?" · Läuft in höchstens 7 Tagen ab.":"")));
         if(data.level>=2)card.append(action(r.done?"Wieder öffnen":"Erledigt",()=>save("finish",{id:r.id},work)));
+        if(data.canPlan){
+          const ref={id:r.id,version:data.stepVersion};
+          for(const direction of [-1,1]){
+            const move=action(direction<0?"Nach oben":"Nach unten",()=>save("moveStep",{...ref,direction},work));
+            move.disabled=index+direction<0||index+direction>=data.steps.length;
+            card.append(move);
+          }
+          const edit=element("details");edit.dataset.step=r.id;
+          edit.append(element("summary","Bearbeiten"));
+          const name=field(edit,"Schrittname",null,r.name),minutes=field(edit,"Minuten",null,r.minutes);
+          const choices=r.item&&!tool?[[r.item,"Werkzeug nicht verfügbar · neu wählen"],...toolsForPlan]:toolsForPlan;
+          const item=field(edit,"Werkzeugzuordnung",choices,String(r.item));
+          edit.append(action("Änderung prüfen",()=>save("editStep",{...ref,name:name(),minutes:minutes(),item:+item()},work)));
+          card.append(edit);
+        }
         remove(card,r,work);
       }
-      if(data.level>=2){
+      if(data.canPlan){
         const name=field(plan,"Arbeitsschritt"),mins=field(plan,"Aufwand in Minuten",null,30);
-        const tool=field(plan,"Werkzeug",[[0,"Keines"],...data.items.filter(r=>r.asset).map(r=>[r.id,r.name])]);
+        const tool=field(plan,"Werkzeug",toolsForPlan);
         const add=action("Schritt ergänzen",()=>save("step",{name:name(),minutes:mins(),item:+tool()},work));
         add.disabled=full;plan.append(add);
       }

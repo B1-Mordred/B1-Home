@@ -48,6 +48,47 @@ class Ten(Rig,unittest.IsolatedAsyncioTestCase):
         self.assertIn("Regal A",await self.say(1,text))
         self.assertFalse(self.up.requests)
 
+    async def test_plan_edit_and_move_preserve_identity_deadlines_and_reject_stale_views(self):
+        helper=self.d.assistance
+        tool=await self.create(name="Drehbank",code="DREH",kind="asset",amount=0,minimum=0)
+        for name,minutes in (("Messen",11),("Bohren",32),("Prüfen",23)):
+            await self.accept("step",name=name,minutes=minutes)
+        before=self.request("view")
+        first,middle,last=before["steps"]
+        details=dict(id=middle["id"],version=before["stepVersion"],name="Bohren",minutes=33,item=tool)
+        self.assertIn("32 Min.",self.request("editStep",**details)["preview"])
+        self.assertEqual(self.request("view")["steps"],before["steps"])
+        await self.accept("editStep",**details)
+        with self.assertRaisesRegex(ValueError,"Arbeitsplan geändert"):
+            self.request("editStep",**dict(details,minutes=99))
+        after=self.request("view")
+        self.assertEqual(after["steps"],[first,dict(middle,minutes=33,item=tool),last])
+        with self.assertRaises(ValueError):
+            self.request("moveStep",id=first["id"],direction=-1,version=after["stepVersion"])
+        change=dict(id=middle["id"],direction=-1,version=after["stepVersion"])
+        draft=self.request("moveStep",**change)
+        await self.accept("finish",id=last["id"])
+        with self.assertRaises(ValueError):
+            await self.d.confirm(self.p,self.s,dict(token=draft["token"],code=self.code))
+        with self.assertRaisesRegex(ValueError,"Arbeitsplan geändert"):
+            self.request("moveStep",**change)
+        change["version"]=self.request("view")["stepVersion"]
+        await self.accept("moveStep",**change)
+        await self.accept("step",name="Montieren",minutes=30)
+        rows=helper.rows(self.p,"step")
+        self.assertEqual([r["name"] for r in rows],["Bohren","Messen","Prüfen","Montieren"])
+        self.assertEqual([r["expires"] for r in rows[:3]],[middle["expires"],first["expires"],last["expires"]])
+        def weekend(d,p,stamp,slots):
+            slots.append((stamp,stamp+36000))
+            return "Kalender"
+        with patch("app.assistance.planning.workshop.weekend",side_effect=weekend):
+            plan=helper.weekend(self.p,[])
+        self.assertLess(plan.index("Bohren (33 Min.)"),plan.index("Messen (11 Min.)"))
+        self.assertNotIn("Prüfen (23 Min.)",plan)
+        self.cap(1)
+        with self.assertRaises(ValueError):
+            self.request("moveStep",**dict(change,version=self.request("view")["stepVersion"]))
+
     async def test_step_capacity_is_checked_before_preview_and_again_when_confirmed(self):
         helper=self.d.assistance
         args=dict(name="Prüfen",minutes=12)

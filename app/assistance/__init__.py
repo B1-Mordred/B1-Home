@@ -6,6 +6,7 @@ from datetime import datetime
 import time
 from .. import authority, reading_rules as rules, knowledge as lab
 from ..delegation.spec import clean, fields, DAY
+from ..delegation.evidence import fingerprint
 from ..personal import integer, ZONE
 from ..speakers import dialog, profiles
 from . import knowledge, planning, rooms
@@ -20,6 +21,7 @@ CREATE INDEX IF NOT EXISTS assistance_scope ON assistance(project,kind,expires);
 """
 TITLES={"notify":"Raumhinweis senden","projection":"3D-Modell freigeben","shared":"Ausgabe im Raum ändern",
         "step":"Arbeitsschritt ergänzen","link":"Beziehung bestätigen","finish":"Erledigt-Status ändern",
+        "editStep":"Arbeitsschritt ändern","moveStep":"Reihenfolge ändern",
         "delete":"Eintrag löschen","skill":"Geprüfte Leseregel freigeben",
         "watch":"Dokumentstand beobachten"}
 
@@ -62,9 +64,13 @@ class Assistance:
             state.pop(p,None)
 
     def rows(self,p,kind):
-        return [dict(json.loads(body),id=i,stamp=t,expires=e,kind=kind) for i,t,e,body in self.db.execute(
+        rows=[dict(json.loads(body),id=i,stamp=t,expires=e,kind=kind) for i,t,e,body in self.db.execute(
             "SELECT id,stamp,expires,body FROM assistance WHERE project=? AND kind=? AND expires>? ORDER BY id LIMIT 128",
             (p,kind,int(time.time())))]
+        if kind=="step":
+            # Existing and newly appended steps keep their increasing IDs until the first move.
+            rows.sort(key=lambda r:r.get("position",r["id"]))
+        return rows
 
     def read(self,p,term,*,inventory=False,files=False,world=False):
         self.d.partner.ensure(p,1)
@@ -255,11 +261,30 @@ class Assistance:
         self.d.partner.ensure(p,2,s)
         if op in ("notify","projection","shared"):
             return rooms.proof(self.d,p,s,op,a)
-        if op=="step":
+        if op in ("editStep","moveStep"):
             self.d.inventory.ensure(p,2,s)
-            if len(self.rows(p,"step"))>=STEP_LIMIT:
+            steps=self.rows(p,"step")
+            ident=integer(a["id"],1)
+            order=[r["id"] for r in steps]
+            if a.get("version")!=fingerprint(steps) or ident not in order:
+                raise Problem("Arbeitsplan geändert. Bitte aktualisieren und die Schritte erneut prüfen.")
+            old=self.get(p,ident)
+            if op=="moveStep":
+                fields(a,("id","version","direction"))
+                delta=integer(a["direction"],-1,1)
+                index=order.index(ident)
+                other=index+delta
+                if not delta or not 0<=other<len(order):
+                    raise ValueError()
+                order[index],order[other]=order[other],order[index]
+                text=(f"#{ident} · {old['name']} von Platz {index+1} auf {other+1}.\n"
+                      f"Tauscht mit #{steps[other]['id']} · {steps[other]['name']}. Fristen bleiben unverändert.")
+                return dict(id=ident,order=order),text,0
+        if op in ("step","editStep"):
+            self.d.inventory.ensure(p,2,s)
+            if op=="step" and len(self.rows(p,"step"))>=STEP_LIMIT:
                 raise Problem(f"Arbeitsplan voll · {STEP_LIMIT} Schritte. Nicht mehr benötigte Einträge nach Prüfung löschen.")
-            fields(a,("name","minutes","item"))
+            fields(a,("name","minutes","item")+(("id","version") if op=="editStep" else ()))
             name=label(a["name"])
             minutes=integer(a["minutes"],1,1440)
             item=integer(a.get("item",0),0)
@@ -269,6 +294,12 @@ class Assistance:
                 if asset["kind"]!="asset":
                     raise ValueError()
                 desc=" · "+asset["name"]+" ("+asset["code"]+")"
+            if op=="editStep":
+                updated=dict(old,name=name,minutes=minutes,item=item)
+                if old==updated:
+                    raise Problem("Schritt unverändert.")
+                return updated,(f"#{ident} · {self.step_title(p,old)}\n→ {self.step_title(p,updated)}"
+                                "\nReihenfolge und Löschfrist bleiben unverändert."),0
             return dict(name=name,minutes=minutes,item=item,done=False),f"{name} · {minutes} Min.{desc}",365
         if op=="link":
             fields(a,("subject","relation","target","days","origin","document"))
@@ -367,12 +398,21 @@ class Assistance:
             if op in ("notify","projection","shared"):
                 rooms.apply(self.d,p,op,row)
                 ident=0
-            elif op in ("finish","delete"):
+            elif op=="moveStep":
+                ident=row["id"]
+                for position,step_id in enumerate(row["order"],1):
+                    step=self.get(p,step_id)
+                    step.pop("kind")
+                    step.pop("id")
+                    step["position"]=position
+                    self.db.execute("UPDATE assistance SET body=? WHERE project=? AND id=? AND kind='step'",
+                                    (json.dumps(step),p,step_id))
+            elif op in ("finish","delete","editStep"):
                 ident=row["id"]
                 if op=="delete":
                     self.db.execute("DELETE FROM assistance WHERE project=? AND id=?",(p,ident))
                 else:
-                    updated=dict(row,done=not row["done"])
+                    updated=dict(row,done=not row["done"]) if op=="finish" else dict(row)
                     for name in ("id","kind"):
                         updated.pop(name)
                     self.db.execute("UPDATE assistance SET body=? WHERE project=? AND id=?",(json.dumps(updated),p,ident))
@@ -419,8 +459,10 @@ class Assistance:
         load=d.front.governor.view()
         resources=dict(free=load.get("free"),cpu=load.get("cpu"),gpu=load.get("gpu",{}).get("busy"),
                        priority=load.get("priority",""))
+        steps=self.rows(p,"step")
         return dict(resources=resources,stations=stations,models=models,messages=rooms.MESSAGES,level=level,
-                    steps=[validity(r) for r in self.rows(p,"step")],stepLimit=STEP_LIMIT,items=items,links=links,
+                    steps=[validity(r) for r in steps],stepLimit=STEP_LIMIT,stepVersion=fingerprint(steps),
+                    canPlan=level>=2 and d.inventory.level(p)>=2,items=items,links=links,
                     edges=self.read(p,clean(term,70,True),inventory=inventory,files=files,world=True),
                     relations=knowledge.RELATIONS,docs=docs,watches=self.watches(p),
                     skills=skills,learning=self.available(p),targets=rules.READS,suggestions=self.suggestions(p),
