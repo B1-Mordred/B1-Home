@@ -22,7 +22,17 @@ window.cinemaUI=(()=>{
     try{await fn(e);}catch(err){if(err.name!=="AbortError")message(err.message);}
     finally{if(button)el.removeAttribute("aria-busy");}
   };
-  const player=window.mediaPlayer("/api/cinema/watch/",d=>call("event",d));
+  let listing=null,playback=0;
+  function sync(revision){
+    if(listing!==null&&listing!==revision&&dialog.open){
+      browse(start,false,true).catch(e=>{if(e.name!=="AbortError")message(e.message);});
+    }
+  }
+  const player=window.mediaPlayer("/api/cinema/watch/",async d=>{
+    const reply=await call("event",d);
+    if(d.state==="stopped"){playback++;sync(reply.revision);}
+    return reply;
+  });
   const buttons={probe:"Fähigkeiten prüfen",pair:"TV koppeln",wake:"Einschalten",off:"Ausschalten",plex:"Plex öffnen",
     mute:"Ton an / aus",louder:"Lauter",quieter:"Leiser",hdmi:"HDMI"};
   const labels={movie:"Film",episode:"Serie",track:"Musik",photo:"Foto"};
@@ -54,7 +64,9 @@ window.cinemaUI=(()=>{
     panel.scrollIntoView({block:"nearest"});
     const detail=await call("details",{source:row.source,id:row.id});
     if(picked!==row)return;
-    Object.assign(row,detail,{offset:row.offset||detail.offset||0});
+    Object.assign(row,detail,{offset:detail.offset??row.offset??0});
+    const tile=[...grid.children].find(el=>el.item===row);
+    if(tile)progress(tile,row);
     $("cinemaResume").hidden=!row.offset;
     put($("cinemaResume"),"Weiter ab "+time(row.offset));
     put($("cinemaMeta"),[row.library,row.year,row.genres,row.rating?"★ "+row.rating:"",row.height?row.height+"p":"",
@@ -62,12 +74,22 @@ window.cinemaUI=(()=>{
     if(row.audio?.length)audio.replaceChildren(...row.audio.map((n,i)=>new Option((i+1)+" · "+n,i)));
     $("cinemaPlay").disabled=$("cinemaResume").disabled=false;
   }
+  function progress(tile,row){
+    tile.querySelector("[data-progress]")?.remove();
+    if(!row.offset)return;
+    const mark=row.duration?make("progress"):make("small","Weiter ab "+time(row.offset));
+    mark.dataset.progress="";
+    if(row.duration){mark.value=row.offset;mark.max=row.duration;}
+    tile.append(mark);
+  }
   function render(data){
+    listing=data.revision??null;
     grid.replaceChildren();
     for(const row of data.items){
       const b=button("",()=>choose(row));b.className="cinemaTile";
       b.append(artwork(row),make("strong",row.title),make("small",[row.library,row.year,row.rating?"★ "+row.rating:""].filter(Boolean).join(" · ")));
-      if(row.offset&&row.duration){const meter=make("progress");meter.value=row.offset;meter.max=row.duration;b.append(meter);}
+      b.item=row;
+      progress(b,row);
       grid.append(b);
     }
     $("cinemaPrev").disabled=!start;
@@ -75,7 +97,8 @@ window.cinemaUI=(()=>{
     put($("cinemaCount"),data.total?(start+1)+"–"+(start+data.items.length)+" / "+data.total:"Keine Treffer");
     message(data.errors?.join(" · ")||"");
   }
-  async function browse(offset=0,refresh=false){
+  async function browse(offset=0,refresh=false,keep=false){
+    listing=null;
     const seq=++search;
     message("Bibliotheken werden gelesen …");
     const filters={query:$("cinemaSearch").value,source:$("cinemaSource").value,kind:$("cinemaKind").value,
@@ -87,7 +110,17 @@ window.cinemaUI=(()=>{
       result=await call("list",{...filters,start:offset});
       if(seq!==search)return;
     }
-    picked=null;$("cinemaDetails").hidden=true;start=offset;render(result);
+    const selected=keep&&picked&&result.items.find(r=>r.id===picked.id&&r.source===picked.source);
+    if(selected){
+      selected.duration=selected.duration||picked.duration;
+      Object.assign(picked,selected);
+      result.items[result.items.indexOf(selected)]=picked;
+      $("cinemaResume").hidden=!picked.offset;
+      put($("cinemaResume"),"Weiter ab "+time(picked.offset));
+    }else{
+      picked=null;$("cinemaDetails").hidden=true;
+    }
+    start=offset;render(result);
   }
   function device(){
     const t=target();
@@ -105,7 +138,7 @@ window.cinemaUI=(()=>{
     const result=await call("start",{id:picked.id,source:picked.source,target:target().id,
       audio:Number($("cinemaTrack").value),mode:$("cinemaMode").value,position:resume?picked.offset:0,
       cinema:$("cinemaLight").checked,room:$("cinemaRoom").value});
-    if(result.target.type==="browser")player.show(result);
+    if(result.target.type==="browser"){playback++;player.show(result);}
     message("Start angefordert · "+result.target.name);
     await poll();
   }
@@ -113,7 +146,10 @@ window.cinemaUI=(()=>{
     if(!project||polling)return;
     polling=true;
     try{
+      const generation=playback;
       const result=await call("current");
+      if(generation!==playback)return;
+      sync(result.revision);
       const local=result.players.find(p=>p.target.type==="browser");
       if(local||player.id())player.show(local);
       const group=[];
@@ -133,7 +169,7 @@ window.cinemaUI=(()=>{
     finally{polling=false;}
   }
   function reset(){
-    project="";version++;search++;picked=null;targets=[];start=0;
+    project="";version++;search++;listing=null;playback++;picked=null;targets=[];start=0;
     player.clear();dialog.close();grid.replaceChildren();now.replaceChildren();
     $("cinemaDetails").hidden=true;$("cinemaArt").replaceChildren();
     for(const id of ["cinemaTitle","cinemaMeta","cinemaSynopsis","cinemaCount","cinemaProfiles","cinemaTarget","cinemaDevice","cinemaTrack"])$(id).replaceChildren();

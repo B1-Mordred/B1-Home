@@ -84,6 +84,7 @@ class Playback:
     last: float = field(default_factory=time.monotonic)
     warning: str = ""
     seen: bool = False
+    played: bool = False
     illuminated: str = ""
     cinema: bool = False
     task: object = None
@@ -123,6 +124,7 @@ class Cinema:
         self.active = {}
         self.pending = set()
         self.choices = {}
+        self.revisions = {}
         self.http = None
         desk.db.executescript(SCHEMA)
 
@@ -141,6 +143,7 @@ class Cinema:
 
     def erase(self, p):
         self.d.db.execute("DELETE FROM cinema_history WHERE project=?", (p,))
+        self.revisions.pop(p, None)
         self.choices = {k: v for k, v in self.choices.items() if k[0] != p}
         for player in list(self.active.values()):
             if player.access.project == p:
@@ -237,7 +240,13 @@ class Cinema:
             )
         }
 
+    def revision(self, a):
+        if a.voice or self.d.policy.limit(a.project, "memory") < 2:
+            return ""
+        return self.revisions.get(a.project, "")
+
     async def browse(self, a, data):
+        revision = self.revision(a)
         history = self.history(a)
         args = {
             k: data[k]
@@ -250,6 +259,7 @@ class Cinema:
             args["progress"] = [k for k, (pos, _, _) in history.items() if pos > 0][:100]
             args["watched"] = list(history)[:100]
         result = await self.call(a, "list", **args)
+        result["revision"] = revision
         for v in result["items"]:
             if v["id"] in history:
                 v["offset"] = history[v["id"]][0]
@@ -297,7 +307,7 @@ class Cinema:
 
     def save(self, v):
         a = v.access
-        if not v.seen or self.d.policy.limit(a.project, "memory") < 2:
+        if not (v.seen or v.played) or self.d.policy.limit(a.project, "memory") < 2:
             return
         item = v.result["item"]
         n = v.result["position"]
@@ -308,6 +318,8 @@ class Cinema:
                 "INSERT OR REPLACE INTO cinema_history VALUES(?,?,?,?,?,?,?)",
                 (a.project, a.voice, item["source"], item["id"], n, int(time.time()), item["genres"]),
             )
+
+        return True
 
     def local(self, s):
         return next(
@@ -451,7 +463,8 @@ class Cinema:
                 v.warning = reply.get("warning", "")
         with contextlib.suppress(Exception):
             v.verify()
-            self.save(v)
+            if self.save(v) and not v.access.voice:
+                self.revisions[v.access.project] = secrets.token_hex(8)
             if v.lights:
                 await self.light(v, "stopped")
 
@@ -508,6 +521,8 @@ class Cinema:
             raise ValueError()
         v.last = time.monotonic()
         v.state = data["state"]
+        if v.state == "playing":
+            v.played = True
         v.result["position"] = number(data.get("position"))
         if v.command.get("serial") == data.get("ack"):
             v.command = {}
@@ -557,7 +572,12 @@ class Cinema:
         if op == "list":
             return await self.browse(a, data)
         if op == "details":
-            return await self.call(a, "details", source=data["source"], id=data["id"])
+            detail = await self.call(a, "details", source=data["source"], id=data["id"])
+            # The item id binds project, source and title. Completed titles have a real zero.
+            entry = self.history(a).get(data["id"])
+            if entry is not None:
+                detail["offset"] = entry[0]
+            return detail
         if op == "device":
             return await self.device(a, data["target"], data["command"])
         if op == "start":
@@ -568,7 +588,7 @@ class Cinema:
                 if v.access.session is s and v.access.project == a.project:
                     v.verify()
                     views.append(v.view())
-            return {"players": views}
+            return {"players": views, "revision": self.revision(a)}
         v = self.active[data["id"]]
         v.verify()
         if v.access.session is not s or v.access.project != a.project:
@@ -577,6 +597,8 @@ class Cinema:
             result = self.event(v, data)
             if v.state == "stopped":
                 await self.finish(v)
+                a.check()
+                result["revision"] = self.revision(a)
             return result
         if op == "control":
             return await self.control(v, data["command"], data.get("position"))

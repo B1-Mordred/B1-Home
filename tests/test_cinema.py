@@ -443,6 +443,17 @@ class CinemaWeb(speakers.Rig, unittest.IsolatedAsyncioTestCase):
         self.cap(1)
         self.assertEqual((await self.post("cinema", project=P, op="list")).status, 403)
 
+    async def test_resume_and_details_share_progress_including_completed_zero(self):
+        for pos, offset in ((12000, 12000), (57000, 57000), (57600, 0), (60000, 0)):
+            play = await self.play()
+            item = play["item"]
+            await self.api("event", id=play["id"], state="playing", position=100)
+            await self.api("event", id=play["id"], state="stopped", position=pos)
+            detail = await self.api("details", source=item["source"], id=item["id"])
+            self.assertEqual(detail["offset"], offset)
+            self.assertEqual((await self.api("list"))["items"][0]["offset"], offset)
+            self.assertEqual((await self.api("list", order="resume"))["total"], int(bool(offset)))
+
     async def test_auto_wake_requires_device_control(self):
         self.cap(2)
         receiver = targets.Target(
