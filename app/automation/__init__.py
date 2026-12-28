@@ -166,6 +166,17 @@ class Center(Engine):
             trigger, label = logic.condition(data["trigger"], devices)
             rule = self.make_rule(p, scene, trigger, label, 3)
             if verb == "simulate":
+                source = "Aktueller Stand"
+                if "example" in data:
+                    if trigger["kind"] != "sensor":
+                        raise ValueError()
+                    field, value = trigger["field"], data["example"]
+                    if field in catalog.BINARY:
+                        display = "aktiv" if c.flag(value) else "inaktiv"
+                    else:
+                        unit, lo, hi, _ = catalog.METRICS[field]
+                        display = str(logic.number(value, lo, hi)).replace(".", ",") + " " + unit
+                    source = "Beispielwert " + display
                 result = logic.predicate(
                     trigger, devices, self.clock(), example=data.get("example")
                 )
@@ -174,11 +185,6 @@ class Center(Engine):
                     True: "Bedingung erfüllt",
                     False: "Bedingung nicht erfüllt",
                 }[result]
-                source = (
-                    "Beispielwert"
-                    if data.get("example") is not None
-                    else "Aktueller Stand"
-                )
                 return (
                     None,
                     f"Simulation ohne Schaltung · {source} · {outcome}\n{label}\n"

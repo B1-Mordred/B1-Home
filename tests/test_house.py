@@ -194,6 +194,20 @@ class House(unittest.IsolatedAsyncioTestCase):
         self.assertTrue((await self.req("play", name="nacht"))["complete"])
         self.assertFalse(self.sim.state["on"] or self.second.state["on"])
 
+    async def test_simulation_uses_only_explicit_examples_or_authorized_current_readings(self):
+        await self.setup()
+        args = dict(scene="kino", trigger=dict(self.trigger, value=40))
+        current = await self.req("simulate", **args)
+        self.assertIn("Aktueller Stand · Bedingung nicht erfüllt", current["text"])
+        for value in (0, 39.5, 40, 41):
+            result = await self.req("simulate", **args, example=value)
+            self.assertIn("Beispielwert " + str(value).replace(".", ",") + " lx", result["text"])
+            self.assertEqual("Bedingung erfüllt" in result["text"], value < 40)
+        for invalid in (None, True, "39,5", "falsch", -1):
+            with self.assertRaises(ValueError):
+                await self.req("simulate", **args, example=invalid)
+        self.assertFalse(self.sim.writes or self.second.writes or self.house.items(P, "rule"))
+
     async def test_no_write_on_busy_or_changed_controller(self):
         await self.setup()
         self.second.state["pl"] = 3

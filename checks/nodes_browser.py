@@ -6,7 +6,7 @@ import sys
 import tempfile
 import time
 import unittest
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 from playwright.async_api import async_playwright, expect
 
 sys.path[:0] = [str(Path(__file__).resolve().parents[1] / f) for f in (".", "tests", "checks")]
@@ -132,12 +132,30 @@ class Browser(baseline.Browser):
                     await page.click("#haComposer > summary")
                     await page.fill("#haName","Kino")
                     await page.select_option('#haMembers select[aria-label="eckleuchte Aktion"]',"solid")
+                    self.enterContext(patch.object(desk.house, "refresh", AsyncMock()))
+                    desk.house.mqtt["Allgemein"] = (time.monotonic(), {"lichtprobe": ("b"*64, ["lux"], {})})
                     await page.click("#haSave")
                     await confirm("Gruppenszene speichern")
                     await expect(page.locator("#haScenes")).to_contain_text("kino")
                     await page.click("#haEditor > summary")
                     await page.click("#haSim")
                     await expect(page.locator("#haPreview")).to_contain_text("Simulation ohne Schaltung")
+                    lux = await page.locator('#haSource option[value$="/lux"]').first.get_attribute("value")
+                    await page.select_option("#haSource", lux)
+                    await page.fill("#haValue", "40")
+                    for value in ("39,5", "39.5"):
+                        await page.fill("#haExample", value)
+                        await page.click("#haSim")
+                        await expect(page.locator("#haPreview")).to_contain_text("Beispielwert 39,5 lx · Bedingung erfüllt")
+                    with patch.object(desk.house, "request", wraps=desk.house.request) as house_call:
+                        await page.fill("#haExample", "kein Wert")
+                        await page.click("#haSim")
+                        await expect(page.locator("#deskMessage")).to_contain_text("Testwert als Zahl")
+                        await expect(page.locator("#haPreview")).to_be_empty()
+                        house_call.assert_not_called()
+                    await page.fill("#haExample", "")
+                    await page.click("#haSim")
+                    await expect(page.locator("#haPreview")).to_contain_text("Aktueller Stand")
                     self.assertTrue(await page.is_disabled("#haArm"))
                     self.assertFalse(any(c.args[1] in ("apply","off","group_off") for c in desk.wled.call.await_args_list))
                     await page.click("#house > summary")

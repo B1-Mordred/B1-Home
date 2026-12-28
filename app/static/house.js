@@ -3,6 +3,12 @@ window.houseUI=({panel,sendAction,confirmAction,bind,action,reload,val,options})
   const root=$("house"),el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!=null)n.textContent=text;if(cls)n.className=cls;return n;};
   let model=null,project="",filter="",rev=0,signature="",reading=false;
   const inputs=new Map();
+  let simulation=0;
+  function invalidateSimulation(){
+    simulation++;
+    if($("haMessage").textContent===$("haPreview").textContent)$("haMessage").textContent="";
+    $("haPreview").textContent="";
+  }
   const flat=x=>x.toLocaleString("de-DE");
   const sensors=()=>model.devices.filter(d=>d.fields.length);
   const lights=()=>model.devices.filter(d=>d.kind==="wled"&&d.level>=2);
@@ -12,6 +18,7 @@ window.houseUI=({panel,sendAction,confirmAction,bind,action,reload,val,options})
     $(id).append(row);return row;
   };
   function reset(){
+    invalidateSimulation();
     model=null;project=filter=signature="";rev++;root.open=false;root.hidden=true;
     inputs.clear();
     for(const id of ["haMap","haMapHint","haRooms","haDevices","haMembers","haScenes","haRules","haEvents","haSuggestions","haPreview","haMessage","haSelection","haPolicy","haTarget","haSource","houseCount"]){
@@ -22,7 +29,7 @@ window.houseUI=({panel,sendAction,confirmAction,bind,action,reload,val,options})
     $("haValue").value="50";$("haAt").value="21:00";$("haStart").value=$("haEnd").value="00:00";
   }
   async function send(verb,value={}){
-    const p=project;
+    const p=project,mark=simulation;
     let result=await sendAction("house",{verb,value});
     if(result.token){
       $("stepUp").hidden=false;$("extraCode").value="";
@@ -35,7 +42,10 @@ window.houseUI=({panel,sendAction,confirmAction,bind,action,reload,val,options})
       }
       result=await sendAction("confirm",{token:result.token,code});
     }
-    if(verb==="simulate")$("haPreview").textContent=result.text;
+    if(verb==="simulate"){
+      if(mark!==simulation||p!==project||!panel.open)return "";
+      $("haPreview").textContent=result.text;
+    }
     else{
       if(verb==="scene"){$("haName").value="";$("haComposer").open=false;signature="";}
       if(verb==="rule"){$("haEditor").open=false;$("haPreview").textContent="";}
@@ -149,13 +159,19 @@ window.houseUI=({panel,sendAction,confirmAction,bind,action,reload,val,options})
     $("haExample").placeholder=binary?"1 für aktiv, 0 für inaktiv":"Leer für aktuelle Messung";
   }
   function rule(test){
+    invalidateSimulation();
     const {device,field,binary}=source(),op=val("haCompare");
     const trigger=field?{kind:"sensor",device,field,op:binary?"eq":op,value:binary?op==="on":$("haValue").valueAsNumber,
       start:val("haStart"),end:val("haEnd")}:{kind:"clock",at:val("haAt")};
     const data={scene:val("haTarget"),trigger};
-    if(test&&field&&val("haExample").trim()){
-      if(binary&&!["0","1"].includes(val("haExample").trim()))throw Error("Für den Test 0 oder 1 eingeben.");
-      data.example=binary?Number(val("haExample"))===1:Number(val("haExample"));
+    const raw=val("haExample").trim();
+    if(test&&field&&raw){
+      const number=Number(raw.replace(",","."));
+      if(binary?!["0","1"].includes(raw):!/^[-+]?\d+(?:[.,]\d+)?$/.test(raw)||!Number.isFinite(number)){
+        const hint=binary?"Für den Test 0 oder 1 eingeben.":"Testwert als Zahl mit Komma oder Punkt eingeben oder das Feld leeren.";
+        throw Object.assign(Error(hint),{field:$("haExample")});
+      }
+      data.example=binary?number===1:number;
     }
     return send(test?"simulate":"rule",data);
   }
@@ -195,7 +211,7 @@ window.houseUI=({panel,sendAction,confirmAction,bind,action,reload,val,options})
     criteria();map();list();composer();
   }
   $("haSource").onchange=()=>{$("haExample").value="";criteria();};
-  $("haEditor").oninput=()=>{$("haPreview").textContent="";};
+  $("haEditor").oninput=invalidateSimulation;
   bind("haSave",scene);bind("haSim",()=>rule(true));bind("haArm",()=>rule(false));
   bind("haLearning",()=>send("learning",{enabled:!model.learning}));
   bind("haHalt",()=>send("pauseAll"),true);bind("haTest",()=>send("diagnose"));

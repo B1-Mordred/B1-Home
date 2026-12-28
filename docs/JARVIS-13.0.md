@@ -29,7 +29,7 @@ Pro Projekt gibt es bis zu 24 Szenen mit je 1 bis 12 unterschiedlichen Controlle
 
 ## Regeln für den Alltag
 
-Wähle unter **Regeln → Regel erstellen** eine Uhrzeit oder einen Messkanal, ein Zeitfenster und eine Szene. **Simulieren** wertet die Bedingung ohne Schaltbefehl aus. Ein optionaler Beispielwert gilt ausschließlich für diesen Test. Für **Dauerregel prüfen** ist bei Sensoren ein echter, aktueller Messwert nötig. Erst die bestätigte Vorschau aktiviert die Regel.
+Wähle unter **Regeln → Regel erstellen** eine Uhrzeit oder einen Messkanal, ein Zeitfenster und eine Szene. **Simulieren** wertet die Bedingung ohne Schaltbefehl aus. Der optionale Testwert gilt ausschließlich für diese Simulation. Für Zahlen sind Komma und Punkt als Dezimaltrennzeichen möglich. Nur ein leeres Feld verwendet die aktuelle freigegebene Messung. Bei einem Schaltsignal stehen 1 und 0 für aktiv und inaktiv. Für **Dauerregel prüfen** ist bei Sensoren ein echter, aktueller Messwert nötig. Erst die bestätigte Vorschau aktiviert die Regel.
 
 | Ziel | Bedingung | Aktion |
 | --- | --- | --- |
