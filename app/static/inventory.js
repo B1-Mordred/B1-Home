@@ -57,7 +57,7 @@ window.inventoryUI=({panel,sendAction,confirmAction,action,bind,options,block,re
     return "Bestand neu gelesen · "+row.stock+" "+row.unit+". "+
       (row.own?"Buchungsjournal prüfen.":"Journal im Eigentümerprojekt prüfen lassen.")+" Keine Buchung wiederholt.";
   });
-  const unavailable=e=>e instanceof TypeError||e instanceof SyntaxError||e.name==="NetworkError";
+  const unavailable=e=>e.reason==="connectionLost"||e instanceof TypeError||e instanceof SyntaxError||e.name==="NetworkError";
   async function invalidSelection(error,mark){
     if(mark!==generation)return;
     if(error.reason==="inventoryChanged"){

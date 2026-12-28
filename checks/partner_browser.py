@@ -158,6 +158,21 @@ class Browser(baseline.Browser):
             await expect(meta).to_contain_text("Zur Buchung freigegeben")
             await expect(move).to_be_enabled()
 
+    async def test_inventory_preview_offline_no_longer_claims_booking_permission(self):
+        async with self.inventory_selection() as (page,owner,ident,_):
+            async def disconnect(route):
+                req=route.request
+                if req.method=="POST" and req.post_data_json.get("verb")=="out":
+                    return await route.abort()
+                await route.continue_()
+            await page.route("**/api/desk",disconnect)
+            await page.click("#invMove")
+            await expect(page.locator("#invStatus")).to_contain_text("Freigabe nicht prüfbar")
+            await expect(page.locator("#invMeta")).to_be_empty()
+            await expect(page.locator("#invMove")).to_be_disabled()
+            await expect(page.locator("#confirm")).to_be_hidden()
+            self.assertEqual(self.front.desk.inventory.get(owner,ident)["stock"],8)
+
     async def test_inventory_lost_confirmation_reads_back_without_repeating_the_booking(self):
         async with self.inventory_selection(shared=False) as (page,owner,ident,_):
             confirmations=[]
