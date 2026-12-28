@@ -109,6 +109,7 @@
     extra.reset();
     epoch++;interrupt();state=null;original=null;job=null;
     for(const i of panel.querySelectorAll("input,textarea"))if(i.type==="checkbox")i.checked=false;else i.value="";
+    editorSize();
     for(const option of searches){
       $(option.id).disabled=true;
       $(option.id+"Status").textContent="";
@@ -793,7 +794,7 @@
     window.showEvidence(box,a.refs);
     if(a.status==="Abgeschlossen")box.append(actionButton("Zur Dateiablage",()=>{
       $("editor").value=a.result+"\n\n"+a.refs.map((r,i)=>"["+(i+1)+"] "+r.name+" · "+r.location).join("\n");
-      $("targetFile").value="Auftrag-"+a.id+".md";original=null;show("tools");
+      $("targetFile").value="Auftrag-"+a.id+".md";original=null;editorSize();show("tools");
     }));
   }
   bind("runGoal",async()=>{
@@ -806,12 +807,24 @@
     if(!ctrl&&panel.open&&state&&!$("tasks").hidden&&state.plans.some(p=>["Läuft","Wartet"].includes(p.status)))
       run(async()=>{await reload();if(job&&state.plans.some(p=>p.id===job))await inspect(job);});
   },4000);
+  const encoder=new TextEncoder();
+  function editorSize(){
+    const bytes=encoder.encode(val("editor")).length;
+    const warning=bytes>128000?"Text zu groß. Bitte kürzen.":"";
+    $("editor").setCustomValidity(warning);
+    $("editorBytes").textContent=bytes.toLocaleString("de-DE")+" von 128.000 UTF-8-Bytes · auch die Patchdatei darf höchstens 128.000 Bytes enthalten. "+
+      warning+(original?.bytes>128000?" Große Quelle. Eine gekürzte Kopie unter neuem Namen speichern.":"");
+    return bytes;
+  }
+  $("editor").addEventListener("input",editorSize);
+  editorSize();
   async function applyTool(){
     const path=val("toolPath"), app=val("toolApp");
     const out=await sendAction("tool",{path,app,term:val("toolTerm")});
-    original={path,hash:out.hash};
+    original={path,hash:out.hash,bytes:out.bytes};
     $("targetFile").value=app==="text"&&!out.truncated?path:"Ergebnis.txt";
     $("editor").value=out.text;
+    editorSize();
     empty("localLinks","advice");
     for(const link of out.links)if(state.files.includes(link))$("localLinks").append(action(link,()=>{
       $("toolPath").value=link;return applyTool();
@@ -820,13 +833,17 @@
   }
   bind("runTool",applyTool);
   $("stopTool").onclick=()=>ctrl?.abort();
-  bind("clearEditor",()=>{original=null;$("editor").value=$("targetFile").value="";empty("localLinks","advice");});
-  const file=()=>({path:val("targetFile"),body:val("editor")});
+  bind("clearEditor",()=>{original=null;$("editor").value=$("targetFile").value="";editorSize();empty("localLinks","advice");});
+  const file=()=>{
+    if(editorSize()>128000)
+      throw Object.assign(new Error("Text auf höchstens 128.000 UTF-8-Bytes kürzen."),{field:$("editor")});
+    return {path:val("targetFile"),body:val("editor")};
+  };
   bind("saveFile",()=>change("write",{...file(),expected:original?.path===val("targetFile")?original.hash:null}));
   bind("patchFile",()=>change("patch",file()));
   bind("ghRead",async()=>{
     const r=await sendAction("github",{path:val("githubPath")});
-    $("editor").value=r.text;$("targetFile").value="";original=null;return "GitHub · ungeprüfter Inhalt · "+r.sha;
+    $("editor").value=r.text;$("targetFile").value="";original=null;editorSize();return "GitHub · ungeprüfter Inhalt · "+r.sha;
   });
   bind("ghWrite",()=>change("publish",{name:val("githubPath"),path:val("githubPath"),body:val("editor")}));
   bind("screen",async()=>{
@@ -842,7 +859,7 @@
       canvas.getContext("2d").drawImage(video,0,0,canvas.width,canvas.height);
     }finally{share.getTracks().forEach(t=>t.stop());video.srcObject=null;}
     const r=await sendAction("screen",{png:canvas.toDataURL("image/png").split(",")[1]});
-    $("editor").value=r.text;original=null;$("targetFile").value="";return r.label;
+    $("editor").value=r.text;original=null;$("targetFile").value="";editorSize();return r.label;
   });
   bind("situation",async()=>{
     const r=await sendAction("context",{body:val("editor")});$("advice").textContent=r.text;return r.label;

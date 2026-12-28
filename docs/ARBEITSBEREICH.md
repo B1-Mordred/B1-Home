@@ -68,6 +68,8 @@ Ein Auftrag darf gleichzeitig laufen, maximal zwanzig Minuten. Die Warteschlange
 
 ## 3 · Werkzeuge und Dateifreigaben
 
+Der Texteditor zeigt die Größe in UTF-8-Bytes. Text und erzeugte Patchdatei dürfen jeweils höchstens 128.000 Bytes groß sein. Ein Umlaut belegt meist zwei Bytes, ein Emoji oft vier. Größere Zieldateien bleiben geschützt. Für eine gekürzte Kopie einen neuen Namen wählen und die Vorschau prüfen.
+
 - **Dateien** lassen sich lesen, als Text bearbeiten und nach einer einmaligen Vorschau schreiben. Schreibformate sind TXT, MD, CSV, JSON und PATCH. Die Freigabe ist an Projekt und Sitzung gebunden, gilt 90 Sekunden und kann einmal verwendet werden. Bei geänderten Dateiinhalten verwirft der Dienst den Schreibversuch. Prüfe die Vorschau besonders beim Ersetzen. Es gibt keine automatische Dateiversionierung.
 - **Anwendungen** laufen im isolierten Docker-Dienst `studio`. Er kann mit Poppler PDF-Text extrahieren, Markdown mit Pandoc konvertieren und mit `wc` Zeilen, Wörter und Bytes zählen. Laufende Verarbeitung lässt sich abbrechen. Die Oberfläche hat keinen Zugriff auf die Shell oder beliebige Programme des Hostsystems.
 - **Browser** nutzt Chromium lokal für eine passive Leseansicht von HTML-Dateien. Der Dienst durchsucht sichtbaren Text und bietet lokale HTML-Links innerhalb des Projekts an. Er verwendet kein persönliches Browserprofil, keine Webseitenanmeldungen und keine aktiven Seitenprogramme. Die öffentliche HTTPS-Recherche bleibt ein separater Dienst.

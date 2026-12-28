@@ -509,7 +509,7 @@ class Desk:
             self.recipe(p,data)
             text=await programs.apply(self.db,p,cfg["program"],text)
             label+=" + Python #"+str(cfg["program"])
-        return dict(text=text[:128000],truncated=len(text)>128000,links=links,label=label,
+        return dict(text=text[:128000],truncated=len(text)>128000,links=links,label=label,bytes=len(raw),
                     hash=workspace.digest(raw))
 
     async def github(self,args):
@@ -699,8 +699,10 @@ class Desk:
         elif action in ("write","patch","publish"):
             name=cap(data["path"],400)
             body=data["body"]
-            if not isinstance(body,str) or not 1<=len(body.encode())<=128000 or "\0" in body:
+            if not isinstance(body,str) or not body or "\0" in body:
                 raise ValueError()
+            if len(body.encode())>workspace.TEXT_LIMIT:
+                raise workspace.EditorError("Text zu groß. Höchstens 128.000 UTF-8-Bytes speichern.")
             if action=="publish":
                 if not self.repo or len(body.encode())>64000 or shelf.SENSITIVE.search(body):
                     raise ValueError()
@@ -722,11 +724,13 @@ class Desk:
                                               fromfile="a/"+name,tofile="b/"+name)
                     body="".join(line if line.endswith("\n") else line+"\n\\ No newline at end of file\n"
                                  for line in lines)
+                    if len(body.encode())>workspace.TEXT_LIMIT:
+                        raise workspace.EditorError("Patch zu groß. Die gesamte Differenz darf höchstens 128.000 UTF-8-Bytes enthalten.")
                     name=name+".patch"
                 workspace.check(name,True)
                 old=self.files.current(p,name)
-                if old is not None and len(old)>128000:
-                    raise ValueError()
+                if old is not None and len(old)>workspace.TEXT_LIMIT:
+                    raise workspace.EditorError("Zieldatei größer als 128.000 Bytes. Kurze Kopie unter neuem Namen speichern.")
                 expected=workspace.digest(old) if old is not None else None
                 if data.get("expected") is not None and data["expected"]!=expected:
                     raise ValueError()
@@ -1276,6 +1280,8 @@ class Desk:
             self.issuing.add(p)
         try:
             return web.json_response(await self.dispatch(p,s,data))
+        except workspace.EditorError as error:
+            return fail(422,str(error))
         except inventory.CodeProblem as error:
             return fail(422,str(error),reason="articleCode")
         except personal.CardLinked:

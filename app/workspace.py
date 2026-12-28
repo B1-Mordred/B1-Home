@@ -10,6 +10,13 @@ import stat
 from .memory import project
 
 LIMIT = 8 * 1024 * 1024
+TEXT_LIMIT = 128000
+
+
+class EditorError(ValueError):
+    """A fixed explanation safe to show in the local editor."""
+
+
 TEXT = {".txt", ".md", ".csv", ".json", ".rst", ".log", ".py", ".js", ".css",
         ".php", ".c", ".cpp", ".h", ".ini", ".yaml", ".yml", ".html", ".htm", ".patch"}
 OUTPUT = {".txt", ".md", ".csv", ".json", ".patch"}
@@ -132,7 +139,7 @@ class Workspace:
 
     def write(self, scope, path, body, expected):
         check(path, True)
-        if not isinstance(body, str) or not 1<=len(body.encode())<=128000 or "\0" in body:
+        if not isinstance(body, str) or not 1<=len(body.encode())<=TEXT_LIMIT or "\0" in body:
             raise ValueError()
         return self._commit(scope,path,body.encode(),expected)
 

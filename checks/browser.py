@@ -345,6 +345,8 @@ async def main():
                             assert await page.title() == "JARVIS · B1 Home"
                             from checks.project_messages import check_project_messages
                             await check_project_messages(browser, page.url, secret("login"))
+                            from checks.editor_checks import check_editor
+                            await check_editor(browser, page.url, secret("login"), front, Path(d))
                             await page.screenshot(path=d+'/desktop.png')
                             await page.click('#work')
                             await page.wait_for_selector('#deskProject:has-text("Allgemein")')
