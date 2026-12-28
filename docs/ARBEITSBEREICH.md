@@ -2,6 +2,10 @@
 
 Für die neuen Funktionen und Freigabegrenzen gilt die [Anleitung zu JARVIS 2.0](JARVIS-2.md). Der Arbeitsbereich ist in der angemeldeten Weboberfläche unter **Arbeit** verfügbar. Wähle vorher in **Gedächtnis & Skills** ein Projekt. Der Bereich setzt ein aktives lokales Gedächtnis voraus. Die Oberfläche kennt einen Besitzer. Projekte trennen Daten nach Thema, alle Projekte teilen sich denselben Anmeldecode.
 
+## Zeitpläne für Python-Skills prüfen
+
+Unter **Automatik → Zeitpläne** zeigt eine ausgesetzte Python-Regel den Grund. Über den Versionsnamen gelangst du zum zugehörigen Skill. Prüfe dort **Zusätzliche Rechte dieser Version → In bestätigten Regeln**. Ein Entzug sperrt die Ausführung. Ist der Termin bereits verstrichen und die Regel pausiert, kann sie erst nach erneuter Freigabe und ausdrücklichem **Fortsetzen** wieder laufen. Ein manuell gesetzter Pausenstatus bleibt erhalten.
+
 ## Ein erster Auftrag
 
 1. Wähle das Projekt **Atlas**. Öffne **Arbeit → Werkzeuge** und schreibe zwei Zeilen in das Textfeld. Verwende etwa „Atlas nutzt Orion.“ und „Orion enthält Kupfer.“. Gib als Ziel `Material.md` an. Prüfe den vollständigen Inhalt und bestätige.

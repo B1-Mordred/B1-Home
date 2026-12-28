@@ -673,6 +673,61 @@ class Integration(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(info["docs"] or info["watch"] or info["timers"])
         self.assertEqual(info["files"],["Project.md"])
 
+    async def test_program_rule_rechecks_version_at_resume_and_dispatch(self):
+        from app import programs
+        await self.login()
+        desk=self.front.desk
+        p="Allgemein"
+        db=desk.db
+        async def submit(action,**items):
+            return await self.post("desk",project=p,action=action,**items)
+
+        async def confirm(preview):
+            self.assertEqual(preview.status,200)
+            return await submit("confirm",token=(await preview.json())["token"])
+
+        ident=programs.draft(db,p,"Sortieren",programs.rules("Zeilen sortieren"),"b\na")
+        with db:
+            db.execute("UPDATE programs SET status='aktiv' WHERE id=?",(ident,))
+
+        def allow(enabled):
+            with db:
+                db.execute("INSERT OR REPLACE INTO program_rights VALUES(?,0,?,0)",(ident,int(enabled)))
+
+        rule=dict(kind="Python",body="Probe",program=ident,due=3000000000,period=3600)
+        async def state():
+            return (await (await self.client.get("/api/desk")).json())["timers"][0]
+
+        self.assertEqual((await submit("timer",**rule)).status,422)
+        allow(True)
+        create=await submit("timer",**rule)
+        allow(False)
+        self.assertEqual((await confirm(create)).status,422)
+        allow(True)
+        self.assertEqual((await confirm(await submit("timer",**rule))).status,200)
+        tid=(await state())["id"]
+        allow(False)
+        self.assertIn("Programmfreigabe fehlt",(await state())["suspended"])
+        with patch.object(programs,"apply",new=AsyncMock(return_value="OK")) as run:
+            await desk.schedule.tick(rule["due"]+5)
+            self.assertFalse((await state())["enabled"])
+            self.assertEqual((await submit("resumeTimer",id=tid)).status,422)
+            allow(True)
+            resume=await submit("resumeTimer",id=tid)
+            allow(False)
+            self.assertEqual((await confirm(resume)).status,422)
+            await desk.schedule.tick(rule["due"]+3605)
+            run.assert_not_called()
+            allow(True)
+            self.assertEqual((await confirm(await submit("resumeTimer",id=tid))).status,200)
+            await desk.schedule.tick(rule["due"]+7205)
+            run.assert_awaited_once_with(db,p,ident,"Probe")
+            self.assertEqual((await confirm(await submit("pauseTimer",id=tid))).status,200)
+            allow(False)
+            self.assertIn("Programmfreigabe fehlt",(await state())["resumeIssue"])
+            allow(True)
+            self.assertFalse((await state())["enabled"])
+
     async def test_file_rule_needs_project_index_and_preserves_pause(self):
         await self.login()
         desk=self.front.desk

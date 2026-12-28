@@ -5,8 +5,8 @@ from . import memory, programs
 FILE_EVENT="Dateiänderung"
 
 
-class IndexRequired(ValueError):
-    """A file trigger has no authorized index to observe."""
+class RuleBlocked(ValueError):
+    """A rule needs an existing grant before activation."""
 
 
 SCHEMA="""
@@ -51,9 +51,23 @@ class Agenda:
             return "Für „Dateiänderung“ zuerst unter „Wissen“ auf „Ordner freigeben“ klicken."
         return ""
 
-    def require_event(self,p,event):
+    def issue(self,p,event,kind,program):
         if event==FILE_EVENT and (issue:=self.index_issue(p)):
-            raise IndexRequired(issue)
+            return issue
+        if kind=="Python":
+            if self.policy and self.policy.limit(p,"python")<2:
+                return "Python benötigt mindestens Stufe 2."
+            try:
+                programs.authorize(self.db,p,program,"timers")
+                if programs.get(self.db,p,program)["status"]!="aktiv":
+                    return "Programmversion ist nicht aktiv."
+            except ValueError:
+                return "Programmfreigabe fehlt. Bei dieser Version „In bestätigten Regeln“ prüfen."
+        return ""
+
+    def require_rule(self,p,event,kind,program):
+        if issue:=self.issue(p,event,kind,program):
+            raise RuleBlocked(issue)
 
     def validate(self,p,params):
         kind=params["kind"]
@@ -69,11 +83,7 @@ class Agenda:
                 or event=="Auftrag beendet" and kind in ("Analyse","Projektfrage")
                 or self.db.execute("SELECT COUNT(*) FROM timers WHERE project=?",(p,)).fetchone()[0]>=60):
             raise ValueError()
-        self.require_event(p,event)
-        if kind=="Python":
-            programs.authorize(self.db,p,program,"timers")
-        if kind=="Python" and programs.get(self.db,p,program)["status"]!="aktiv":
-            raise ValueError()
+        self.require_rule(p,event,kind,program)
         return (kind,body,period,0 if event else due,event,program if kind=="Python" else None)
 
     def add(self,p,params):

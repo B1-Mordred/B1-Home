@@ -571,6 +571,7 @@
     for(const t of s.programs){
       const id=t.id, el=block($("catalog"),t.name+" · v"+t.revision+" · "+t.status,
          t.tests+" Tests · "+t.runs+" Läufe · "+t.failures+" Fehler · zuletzt "+t.ms+" ms");
+      el.id="programVersion"+id;
       el.append(textBox("Python prüfen",t.code));
       if(t.trial){
         const x=t.trial;
@@ -616,9 +617,18 @@
     for(const t of s.timers){
       const el=block($("timerList"),t.kind+" · "+(t.suspended?"Ausgesetzt":t.enabled?"Aktiv":"Inaktiv"),
            (t.event|| (t.due?time(t.due):"Beendet"))+(t.period?" · "+t.period/60+" min":""));
-      if(t.suspended)el.append(element("p",t.suspended));
+      if(t.suspended||t.resumeIssue)el.append(element("p",t.suspended||t.resumeIssue));
+      if(t.kind==="Python"){
+        const program=s.programs.find(p=>p.id===t.program);
+        if(program)el.append(actionButton(program.name+" · v"+program.revision+" prüfen",()=>{
+          show("scripts");
+          const card=$("programVersion"+program.id);
+          if(card){card.tabIndex=-1;card.focus();card.scrollIntoView({block:"start"});}
+        }));
+        else el.append(element("small","Python-Version #"+t.program+" nicht im Katalog"));
+      }
       el.append(element("p",t.body));
-      if(t.due||t.event)el.append(action(t.enabled?"Pausieren":"Fortsetzen",()=>change(t.enabled?"pauseTimer":"resumeTimer",{id:t.id})));
+      if((t.due||t.event)&&!t.resumeIssue)el.append(action(t.enabled?"Pausieren":"Fortsetzen",()=>change(t.enabled?"pauseTimer":"resumeTimer",{id:t.id})));
       el.append(action("Löschen",()=>change("removeTimer",{id:t.id})));
     }
     for(const r of s.log)$("audit").append(element("p",time(r.created)+" · "+r.action+" · "+r.outcome));

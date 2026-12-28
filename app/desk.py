@@ -388,9 +388,10 @@ class Desk:
         if Path(self.files.root).is_dir():
             files=list(self.files.files(p))[:500]
         timers=rows("SELECT * FROM timers WHERE project=? ORDER BY id DESC")
-        issue=self.schedule.index_issue(p)
         for timer in timers:
-            timer["suspended"]=issue if timer["enabled"] and timer["event"]==agenda.FILE_EVENT else ""
+            issue=self.schedule.issue(p,timer["event"],timer["kind"],timer["program"])
+            timer["suspended"]=issue if timer["enabled"] else ""
+            timer["resumeIssue"]=issue if not timer["enabled"] and (timer["due"] or timer["event"]) else ""
         return dict(project=p,files=files,watch=bool(self.shelf.epoch(p)),docs=self.shelf.summary(p),
             plans=rows("SELECT id,goal,status,created,cap,review FROM plans WHERE project=? ORDER BY id DESC LIMIT 50"),
             programs=tools,python=self.python,automation=self.automation,writes=self.writes,github=self.repo,
@@ -775,7 +776,7 @@ class Desk:
             if not row:
                 raise ValueError()
             if action=="resumeTimer":
-                self.schedule.require_event(p,row["event"])
+                self.schedule.require_rule(p,row["event"],row["kind"],row["program"])
             detail={"pauseTimer":"Regel pausieren","resumeTimer":"Regel aktivieren",
                     "removeTimer":"Regel löschen"}[action]+" · "+row["body"]
         elif action in ("saveResult","undo"):
@@ -943,7 +944,7 @@ class Desk:
                            t["kind"]=="Python" and not self.python or not t["event"] and not t["due"]):
                         raise ValueError()
                     if action=="resumeTimer":
-                        self.schedule.require_event(p,t["event"])
+                        self.schedule.require_rule(p,t["event"],t["kind"],t["program"])
                     self.db.execute("UPDATE timers SET enabled=? WHERE project=? AND id=?",
                                     (int(action=="resumeTimer"),p,ident))
         elif action=="saveResult":
@@ -1263,7 +1264,7 @@ class Desk:
             return fail(422,str(error),reason="articleCode")
         except LessonEnded as error:
             return fail(422,str(error),reason="lessonEnded")
-        except (agenda.IndexRequired, LocationProblem, StandingProblem, SurveyError, SuggestionError, inventory.Problem, ActionBlocked, ComparisonFailed) as error:
+        except (agenda.RuleBlocked, LocationProblem, StandingProblem, SurveyError, SuggestionError, inventory.Problem, ActionBlocked, ComparisonFailed) as error:
             return fail(422,str(error))
         except ERRORS as error:
             if data.get("action")=="confirm" and (not pending or pending[2]<time.monotonic()):
