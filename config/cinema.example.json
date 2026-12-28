@@ -1,0 +1,7 @@
+{
+  "sources": [
+    {"id":"filme","type":"nas","name":"NAS · Filme","project":"Allgemein","voices":[]},
+    {"id":"musik","type":"nas","name":"NAS · Musik","project":"Allgemein","voices":[]}
+  ],
+  "targets": []
+}

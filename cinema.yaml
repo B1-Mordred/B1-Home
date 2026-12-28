@@ -1,0 +1,36 @@
+# Only the gateway reads the selected NAS tree and Plex connection files.
+services:
+  cinema:
+    image: b1-home-cinema:1
+    build:
+      context: .
+      dockerfile: deploy/Cinemafile
+    environment:
+      B1_PLEX_ONLINE: "${B1_PLEX_ONLINE:-false}"
+    network_mode: host
+    user: "${B1_UID:-1000}:${B1_GID:-1000}"
+    init: true
+    read_only: true
+    restart: unless-stopped
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging: {driver: "none"}
+    mem_limit: 2g
+    pids_limit: 144
+    cpus: 4
+    tmpfs: ["/tmp:size=32m,mode=1777,noexec,nosuid,nodev"]
+    volumes:
+      - ./.local/cinema/socket:/cinema
+      - ./.local/cinema/connections:/connections:ro
+      - ./.local/cinema/pairs:/pairs
+      - type: bind
+        source: "${B1_NAS_ROOT:-./.local/cinema/nas}"
+        target: /nas
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.socket(socket.AF_UNIX).connect('/cinema/gateway.sock')"]
+      interval: 5s
+      timeout: 2s
+      retries: 4

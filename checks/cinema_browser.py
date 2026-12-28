@@ -1,0 +1,151 @@
+"""Real console, gateway and headless browser, temporary NAS fixtures only."""
+
+import asyncio
+import os
+import subprocess
+import sys
+import tempfile
+import wave
+from pathlib import Path
+from unittest.mock import patch
+
+from aiohttp import ClientSession, web
+from aiohttp.test_utils import TestServer
+from PIL import Image
+from playwright.async_api import async_playwright
+
+sys.path[:0] = [".", "tests"]
+from test_integration import secret
+
+from app import web as ui
+from app.cinema.gateway import Gateway
+
+
+async def until(page, expression):
+    async with asyncio.timeout(12):
+        while not await page.evaluate(expression):
+            await asyncio.sleep(0.1)
+
+
+async def run():
+    with (
+        tempfile.TemporaryDirectory() as d,
+        patch.object(ui, "key", secret),
+        patch.dict(os.environ, {"B1_CINEMA_READY": "true", "B1_ENDPOINT_MODE": "local"}),
+    ):
+        root = Path(d)
+        share = root / "alben"
+        share.mkdir()
+        Image.new("RGB", (120, 180), "#235380").save(share / "Abend.png")
+        with wave.open(str(share / "Testton.wav"), "wb") as file:
+            file.setparams((1, 2, 16000, 0, "NONE", ""))
+            file.writeframes(bytes(32000 * 30))
+        await asyncio.to_thread(
+            subprocess.run,
+            [
+                "ffmpeg",
+                "-nostdin",
+                "-v",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "testsrc2=size=160x90:rate=8:duration=14",
+                "-threads",
+                "1",
+                "-c:v",
+                "libvpx",
+                "-deadline",
+                "realtime",
+                str(share / "Testfilm.webm"),
+            ],
+            check=True,
+        )
+        config = {
+            "sources": [{"id": "alben", "name": "NAS · Archiv", "type": "nas", "project": "Allgemein"}]
+        }
+        async with ClientSession() as http:
+            service = Gateway(config, http, root)
+            runner = web.AppRunner(service.app("web"))
+            await runner.setup()
+            sock = d + "/c.sock"
+            await web.UnixSite(runner, sock).start()
+            try:
+                front = ui.Front(root, root / "step.json")
+                front.desk.cinema.socket = sock
+                front.cache = (
+                    float("inf"),
+                    {
+                        "fast": False,
+                        "quality": False,
+                        "hermes": False,
+                        "voice": False,
+                        "search": False,
+                        "services": {},
+                        "webEnabled": False,
+                    },
+                )
+                async with TestServer(front.app()) as server, async_playwright() as pw:
+                    front.port = server.port
+                    browser = await pw.chromium.launch(
+                        headless=True,
+                        executable_path=os.getenv("CHROMIUM"),
+                        args=[
+                            "--disable-background-networking",
+                            "--disable-dev-shm-usage",
+                            "--autoplay-policy=no-user-gesture-required",
+                        ],
+                    )
+                    try:
+                        errors = []
+                        page = await browser.new_page(viewport={"width": 1280, "height": 800})
+                        page.on("pageerror", lambda e: errors.append(str(e)))
+                        page.set_default_timeout(10000)
+                        await page.goto(str(server.make_url("/")))
+                        await page.fill("#code", secret("login"))
+                        await page.click("#login button")
+                        await page.wait_for_selector("#dockCinema:not([hidden])", state="attached")
+                        await page.click("#dockToggle")
+                        await page.click("#dockCinema")
+                        await page.wait_for_selector(".cinemaTile")
+                        assert await page.locator(".cinemaTile").count() == 3
+                        await page.click(".cinemaTile:has-text('Abend')")
+                        await page.click("#cinemaPlay")
+                        await until(page, "document.querySelector('.b1Player img')?.naturalWidth===120")
+                        await page.click(".b1Player button")
+                        await page.wait_for_selector(".b1Player", state="hidden")
+                        await page.fill("#cinemaSearch", "Testton")
+                        await page.press("#cinemaSearch", "Enter")
+                        await until(page, "document.querySelectorAll('.cinemaTile').length===1")
+                        await page.click(".cinemaTile")
+                        await page.click("#cinemaPlay")
+                        await until(page, "document.querySelector('.b1Player audio')?.currentTime>0.1")
+                        await page.click(".b1Player button")
+                        await page.wait_for_selector(".b1Player", state="hidden")
+                        await page.fill("#cinemaSearch", "Testfilm")
+                        await page.press("#cinemaSearch", "Enter")
+                        await page.click(".cinemaTile:has-text('Testfilm')")
+                        await page.click("#cinemaPlay")
+                        await until(page, "document.querySelector('.b1Player video')?.currentTime>0.1")
+                        await page.eval_on_selector(
+                            ".b1Player video", "el=>{el.pause(); el.currentTime=7;}"
+                        )
+                        await until(page, "document.querySelector('.b1Player video')?.currentTime>=6.9")
+                        await page.click(".b1Player button")
+                        await page.wait_for_selector(".b1Player", state="hidden")
+                        await page.set_viewport_size({"width": 390, "height": 844})
+                        assert await page.locator("#cinemaPanel").evaluate(
+                            "el=>el.scrollWidth<=el.clientWidth+1"
+                        )
+                        assert not errors, errors
+                        print(
+                            "Mediathek · Suche, Bild, Audio, Video, Pause, Spulen, Stopp und Smartphone-Layout OK"
+                        )
+                    finally:
+                        await browser.close()
+            finally:
+                await runner.cleanup()
+
+
+if __name__ == "__main__":
+    asyncio.run(run())

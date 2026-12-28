@@ -50,7 +50,7 @@ ASSETS["/initiative.js"]="initiative.js"
 ASSETS["/delegation.js"]="delegation.js"
 ASSETS["/partner.js"]="partner.js"
 ASSETS["/partner.css"]="partner.css"
-for asset in ("scenes.js", "scenes.css", "model_view.js", "surfaces.css", "viewer.js", "workspaces.js", "workspaces.css"):
+for asset in ("cinema.js","cinema.css","player.js","scenes.js", "scenes.css", "model_view.js", "surfaces.css", "viewer.js", "workspaces.js", "workspaces.css"):
     ASSETS["/" + asset] = asset
 for asset in ("locations.js","locations.css","inventory.js", "inventory.css", "life.js", "life.css", "survey.js", "wled.js","discovery.js","house.js","house.css", "vacuum.js", "vacuum.css", "world.css","world.js","nodes.css", "nodes.js", "console.css", "console.js", "ring.js", "model.js", "dimensions.js"):
     ASSETS["/" + asset] = asset
@@ -124,7 +124,8 @@ class Front:
             return await handler(request)
         if request.host not in {f"127.0.0.1:{self.port}", f"localhost:{self.port}"}:
             return fail(403, "Ungültiger Host.")
-        if request.method != "GET" and request.headers.get("Origin") != "http://" + request.host:
+        read_media = request.method == "HEAD" and request.path.startswith("/api/cinema/")
+        if request.method != "GET" and not read_media and request.headers.get("Origin") != "http://" + request.host:
             return fail(403, "Nur lokale Anfragen.")
         if request.method == "GET" and request.path in terminal_downloads.PATHS:
             return await handler(request)
@@ -304,6 +305,14 @@ class Front:
                 data["textAnalysis"]=True
             data["memory"]=self.mind.status(session)
             if self.desk and not self.remote and not session["private"]:
+                if self.desk.cinema.enabled and self.desk.policy.limit(session["project"],"cinema")>=2 and not self.desk.initiative.private(session["project"]):
+                    media = self.desk.cinema
+                    data["cinema"] = {"project":session["project"],"playing":bool(media.local(session))}
+                    if cue:=session.pop("cinemaCue", None):
+                        try:
+                            cue[1].check()
+                            if cue[0]>time.monotonic():data["cinema"]["choices"]=cue[2]
+                        except ValueError:pass
                 data["dialogLearning"]=self.desk.dialog_learning.state(session["project"],session)
                 learning=data["dialogLearning"]
                 if learning["active"] and learning["joined"]:
@@ -1230,6 +1239,7 @@ class Front:
         app.cleanup_ctx.append(self.mind.lifecycle)
         if self.desk:
             app.cleanup_ctx.append(self.desk.lifecycle)
+            self.desk.cinema.register(app,SID)
         app.cleanup_ctx.append(self.speakers.lifetime)
         for path in ("/api/speakers","/api/speaker-sample","/api/voice-command"):
             app.router.add_post(path,self.speaker)

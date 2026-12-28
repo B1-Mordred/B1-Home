@@ -61,6 +61,7 @@ services:
     environment:
       <<: [*routing, *memory]
       B1_PORT: "${B1_PORT:-8787}"
+      B1_CINEMA_READY: "${B1_CINEMA_READY:-false}"
       B1_VISION_ENABLED: "${B1_VISION_ENABLED:-true}"
       B1_VISION_GPU: "${B1_VISION_GPU:-auto}"
       B1_CAMERAS_ENABLED: "${B1_CAMERAS_ENABLED:-false}"
@@ -120,6 +121,7 @@ services:
       - ./.local/studio:/studio:ro
       - ./.local/iot:/iot:ro
       - ./.local/wled:/wled:ro
+      - ./.local/cinema/socket:/cinema:ro
       - ./.local/discovery:/discovery:ro
       - ./.local/sensor:/sensor:ro
       - ./.local/vacuum:/vacuum:ro

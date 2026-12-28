@@ -59,6 +59,7 @@ function signed(ok) {
   $("connectInfo").textContent=connectHint;
   audioReady=false;
   active=ok;
+  if(!ok)window.cinemaUI?.reset();
   if(!ok){settingsProject=null;settingRequest++;window.dialogLearning?.reset();}
   $("main").hidden=$("logout").hidden=!ok;
   if(!ok)$("allStop").hidden=true;
@@ -127,6 +128,7 @@ async function refresh(){
     for(const id of ["fast","hermes","quality","voice","search"]){
       $(id).classList.toggle("live",!!s[id]);$(id).parentNode.title=s[id]?"Bereit":"Nicht bereit";
     }
+    window.cinemaUI?.update(s.cinema);
     if(s.memory)showMode(s.memory);
     if(s.dialogLearning)s.dialogLearning.voiceBrowser=s.voiceBrowser;
     window.dialogLearning?.status(s.dialogLearning,revision);

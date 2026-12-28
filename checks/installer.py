@@ -30,6 +30,9 @@ class Installer(unittest.TestCase):
         self.exe("docker", '''#!/bin/sh
 echo "$@" >> "$TRACE"
 case "$*" in
+  *"cinema.yaml up "*) echo "Media egress=$B1_PLEX_ONLINE" >> "$TRACE" ;;
+esac
+case "$*" in
   *"terminals.yaml up "*)
     if test -n "$NO_LAN"; then exit 1; fi
     printf 192.168.65.2 > .local/terminal-link/address
@@ -150,6 +153,24 @@ case "$*" in *driver_version*) echo 580.22.1;; *) echo 6144;; esac
         self.assertIn("stop candidates",calls)
         self.env["B1_ANALYSIS_CONTEXT"]="4096"
         self.assertNotIn(" up ",self.invoke("offline",False))
+
+    def test_media_requires_activation_and_plex_never_starts_offline(self):
+        self.invoke("install")
+        self.assertNotIn("cinema.yaml up",self.invoke("offline"))
+        self.assertIn("cinema.yaml build cinema",self.invoke("cinema-install"))
+        cfg=self.root/".local/cinema/connections/config.json"
+        self.assertTrue(cfg.is_file())
+        self.assertIn("app.cinema.gateway check",self.invoke("cinema-on"))
+        self.assertIn("Media egress=false",self.invoke("web"))
+        with (self.root/".env").open("a") as out:
+            out.write("\nB1_PLEX_REMOTE=true\n")
+        self.assertIn("Media egress=true",self.invoke("web"))
+        calls=self.invoke("offline")
+        self.assertIn("cinema.yaml down",calls)
+        self.assertIn("Media egress=false",calls)
+        self.assertIn("cinema.yaml down",self.invoke("cinema-off"))
+        self.assertNotIn("cinema.yaml up",self.invoke("web"))
+        self.assertTrue(cfg.is_file())
 
     def test_asr_is_optional_and_offline(self):
         import hashlib

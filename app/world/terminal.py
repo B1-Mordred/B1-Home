@@ -22,7 +22,7 @@ SOCKET = "/stations70/view.sock"
 
 
 def voice_access(person, workspace):
-    allowed = {"world", "research", "handoff", "location"}
+    allowed = {"world", "research", "handoff", "location", "cinema"}
     if workspace:
         allowed.update(READ | {"inventory","nodes"})
     return person.level >= 3 and not allowed.isdisjoint(person.rights)
@@ -599,6 +599,12 @@ class Displays:
                 return dict(view=None, locked=True, fixed=True)
         r = self.clients[digest]
         p = r["p"]
+        if op == "media":
+            player=self.w.d.cinema.station(r)
+            if not player:raise ValueError()
+            result=self.w.d.cinema.event(player,data)
+            if player.state=="stopped":await self.w.d.cinema.finish(player)
+            return result
         if op == "poll":
             restart = stations.pulse(r, data)
             if now - r["last"] > 12 or (restart and r.get("fixed")):
@@ -614,6 +620,10 @@ class Displays:
             status = dict(fixed=r.get("fixed", False), profile=r.get("profile", "full"), build=stations.BUILD)
             if r.get("fixed"):
                 status["station"] = dict(name=r["name"], room=r["room"])
+                if hasattr(self.w.d,"cinema"):
+                    try:
+                        if player:=self.w.d.cinema.station(r):status["media"]=player.view()
+                    except ValueError:pass
             try:
                 view, feed = self.access(r)
             except ValueError:
@@ -703,6 +713,15 @@ class Displays:
         if not self.enabled:
             return
         app = web.Application(client_max_size=3000000)
+        async def watch(req):
+            try:
+                self.prune()
+                r=self.clients[c.digest(req.headers["X-View"].encode())]
+                player=self.w.d.cinema.station(r)
+                if player:return await self.w.d.cinema.stream(req,player)
+            except (KeyError,ValueError):pass
+            raise web.HTTPForbidden()
+        app.router.add_get("/watch/{id}",watch)
         app.router.add_post("/{op}", self.handle)
         self.runner = web.AppRunner(app, access_log=None)
         await self.runner.setup()

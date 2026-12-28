@@ -233,7 +233,7 @@ def summarize(rows, preferred=None):
     return results[:MAX]
 
 
-async def collect(local, targets=None):
+async def collect(local, targets=None, players=None):
     if not local:
         return "interface", []
     jobs = [mdns(local, targets) if targets is not None else mdns(local)]
@@ -242,7 +242,14 @@ async def collect(local, targets=None):
     parts = await asyncio.gather(*jobs, return_exceptions=True)
     valid = [rows for rows in parts if isinstance(rows, list)]
     status = "ready" if len(valid) == len(parts) else "partial" if valid else "error"
-    items = summarize([r for part in valid for r in part], targets)
+    rows = [r for part in valid for r in part]
+    items = summarize(rows, targets)
+    if players is not None and status == "ready":
+        approved = {r["id"] for r in items if r["kind"] == "media"}
+        for kind, ident, ip, via in rows:
+            ref = key(kind, ident)
+            if ref in approved and re.fullmatch("[a-f0-9]{32}",ident):
+                players[ref] = dict(ip=ip, uuid=ident, via=via)
     if targets is not None:
         # A partial round might have missed a camera or another managed service.
         permitted = {
@@ -262,11 +269,12 @@ async def main():
     os.umask(0o077)
     while True:
         targets = {} if enabled else None
+        players = {} if Path("/players").is_dir() else None
         try:
             local = dns.interfaces(
                 ifaddr.get_adapters(), os.getenv("B1_DISCOVERY_INTERFACE", "")
             )
-            status, items = await asyncio.wait_for(collect(local, targets), 10)
+            status, items = await asyncio.wait_for(collect(local, targets, players), 10)
         except (OSError, ValueError, RuntimeError, TypeError):
             status, items = "error", []
         if enabled:
@@ -277,6 +285,8 @@ async def main():
                     "targets": targets if status == "ready" else {},
                 },
             )
+        if players is not None:
+            rpc.save(Path("/players/players.json"), {"at":time.monotonic(),"players":players if status=="ready" else {}})
         rpc.save(SNAPSHOT, {"at": time.monotonic(), "status": status, "items": items})
         await asyncio.sleep(30)
 

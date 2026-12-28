@@ -13,12 +13,12 @@ from aiohttp import web
 from .nodes import catalog
 from . import terminal_downloads
 
-PUBLIC = {"/": "terminal.html", "/terminal.css": "terminal.css", "/terminal.js": "terminal.js", "/mic.js": "mic.js",
+PUBLIC = {"/player.js":"player.js", "/cinema.css":"cinema.css","/": "terminal.html", "/terminal.css": "terminal.css", "/terminal.js": "terminal.js", "/mic.js": "mic.js",
           "/ring.js": "ring.js", "/model_view.js": "model_view.js", "/surfaces.css": "surfaces.css", "/model.js": "model.js",
           "/terminal.downloads.js": "terminal.downloads.js",
           "/terminal.svg": "terminal.svg", "/terminal.sw.js": "terminal.sw.js",
           "/terminal.start.js": "terminal.start.js", "/terminal.webmanifest": "terminal.webmanifest"}
-OPS = {"request", "claim", "wake", "cue", "pair", "poll", "close", "voice", "picture", "roomStop"}
+OPS = {"media", "request", "claim", "wake", "cue", "pair", "poll", "close", "voice", "picture", "roomStop"}
 
 
 def app(host, socket="/stations70/view.sock", *, ca="", downloads=terminal_downloads.PUBLISHED, name=""):
@@ -116,6 +116,15 @@ def app(host, socket="/stations70/view.sock", *, ca="", downloads=terminal_downl
     terminal_downloads.install(service, host, ca, downloads)
     for path in PUBLIC:
         service.router.add_get(path, serve)
+    async def watch(req):
+        import re
+        from .cinema.stream import proxy
+        bearer=req.cookies.get("__Host-b1view","")
+        ident=req.match_info["id"]
+        if not bearer or not re.fullmatch(r"[a-zA-Z0-9_-]{32}",ident):raise web.HTTPForbidden()
+        async with aiohttp.ClientSession(connector=aiohttp.UnixConnector(path=socket),trust_env=False) as client:
+            return await proxy(req,client,"http://local/watch/"+ident,lambda:True,{"X-View":bearer})
+    service.router.add_get("/view/watch/{id}",watch)
     service.router.add_post("/view/{op}", send)
     async def identify(req):
         return web.json_response({"service": "b1-jarvis", "version": 1, "name": name})

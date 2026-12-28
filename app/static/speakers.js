@@ -6,7 +6,7 @@ window.voiceUI=(()=>{
   const inputsBySlot=new Map(), editor=$("voiceEdit");
   const permissions={location:"Standort und Sonnenzeiten · für externe Daten zusätzlich Websuche · Stufe 3",inventory:"Inventar und Lagerorte lesen · Stufe 3",booking:"Inventar nach erneuter Sprachbestätigung buchen · Stufe 4",research:"Websuche · Suchbegriff verlässt B1",context:"Gespräch und Rückfragen",calendar:"Kalender",tasks:"Aufgaben",files:"Projektwissen",
     scene:"Raumauskünfte",reports:"Auftragsergebnisse vorlesen",timer:"Timer",card:"Aufgaben entwerfen",
-    adapterRead:"Aktive Sensorwerte vorlesen · Stufe 3",wled:"WLED-Licht direkt steuern · unkritisch · Stufe 2",light:"Lichtänderungen vorschlagen",ptz:"Kamera manuell bewegen",
+    cinema:"Mediathek und Wiedergabe · Stufe 3",adapterRead:"Aktive Sensorwerte vorlesen · Stufe 3",wled:"WLED-Licht direkt steuern · unkritisch · Stufe 2",light:"Lichtänderungen vorschlagen",ptz:"Kamera manuell bewegen",
     initiative:"Eigeninitiative und Erklärungen",delegation:"Projektaufträge und globaler Notstopp",partner:"Persönliche Werkstatt und Navigation",
     settings:"B1-Einstellungen per Sprache ändern · Stufe 4 · für ganz B1, mit Bestätigung",duplex:"Gegensprechen im Dialog",nodes:"Geräteverzeichnis, Raumstatus, Anwesenheit und Gerätestopp",vacuum:"Saugerstatus, Stopp und Vorschläge",world:"Arbeitsplatz und bestätigte Ablageorte"};
   const advanced={semantic:"Lokale KI für Zielvorschläge und bestätigte persönliche Auskünfte",
@@ -201,7 +201,7 @@ window.voiceUI=(()=>{
       stages.append(element("p",labels[k]+" · "+v.count+" Messungen · Median "+v.median+" ms · P95 "+v.p95+" ms"+(v.slower?" · langsamer":"")));
     }
     const tools={calendar:"Kalender",tasks:"Aufgaben",files:"Projektwissen",web:"Websuche",
-      location:"Standort",inventory:"Inventar",booking:"Buchungen",nodes:"Raumstatus",adapterRead:"Sensorwerte",world:"Arbeitsplatz",vacuum:"Sauger",wled:"WLED-Licht",
+      location:"Standort",inventory:"Inventar",booking:"Buchungen",nodes:"Raumstatus",adapterRead:"Sensorwerte",world:"Arbeitsplatz",vacuum:"Sauger",cinema:"Mediathek",wled:"WLED-Licht",
       scene:"Kamera",nav:"Werkstatt",mission:"Aufträge",why:"Erklärungen",timer:"Timer",card:"Entwürfe",
       ptz:"Kamerasteuerung",light:"Licht"};
     for(const [k,v] of Object.entries(q.tools||{})){
