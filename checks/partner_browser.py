@@ -1,6 +1,7 @@
 """Chromium · persistent twin, disposable evidence, simulation and approved routine."""
 
 import asyncio
+from contextlib import asynccontextmanager
 import json
 import os
 import time
@@ -79,6 +80,62 @@ async def check_pins(page):
 
 class Browser(baseline.Browser):
     test_initiative = None
+
+    @asynccontextmanager
+    async def inventory_selection(self, *, shared=True):
+        inv=self.front.desk.inventory
+        owner="Materiallager" if shared else "Allgemein"
+        def persist(verb,**args):
+            return inv.post(owner,verb,args,inv.prepare(owner,verb,args))
+        ident=persist("create",name="Rohlinge",code="PROBE1",kind="supply",unit="Stück",amount=8,
+                      place="Lagerplatz A",minimum=0)["id"]
+        def grant(mode):
+            persist("grant",id=ident,rev=inv.get(owner,ident)["rev"],project="Allgemein",mode=mode)
+        if shared:
+            grant("book")
+        async with async_playwright() as pw:
+            browser=await pw.chromium.launch(headless=True,executable_path=os.getenv("CHROMIUM"),
+                args=["--disable-dev-shm-usage","--disable-gpu","--disable-background-networking"])
+            try:
+                page=await browser.new_page(viewport={"width":1280,"height":920})
+                page.set_default_timeout(7000)
+                await page.goto(str(self.site.make_url("/")))
+                await page.fill("#code",integration.secret("login"))
+                await page.click("#login button")
+                await page.click("#work")
+                await page.click("#invNav")
+                await page.click("#invList button")
+                await expect(page.locator("#invBalance")).to_contain_text("8 Stück")
+                yield page,owner,ident,grant
+            finally:
+                await browser.close()
+
+    async def test_inventory_revocation_clears_stale_selection_but_keeps_invalid_input(self):
+        async with self.inventory_selection() as (page,owner,ident,grant):
+            move=page.locator("#invMove")
+            await page.fill("#invAmount","9")
+            await move.click()
+            await expect(page.locator("#deskMessage")).to_contain_text("Bestand")
+            await expect(page.locator("#invAmount")).to_have_value("9")
+            await expect(move).to_be_enabled()
+            await page.fill("#invAmount","2")
+            await move.click()
+            await expect(page.locator("#preview")).to_contain_text("Rohlinge")
+            grant("read")
+            await page.fill("#extraCode",integration.secret("login"))
+            await page.click('#confirm button[value="yes"]')
+            await expect(page.locator("#invMeta")).to_contain_text("Freigabe zum Lesen")
+            await expect(move).to_be_hidden()
+            grant("book")
+            await page.click("#deskReload")
+            await expect(move).to_be_enabled()
+            grant("revoke")
+            await move.click()
+            await expect(page.locator("#deskMessage")).to_contain_text("nicht verfügbar")
+            await expect(move).to_be_hidden()
+            await expect(page.locator("#inventory")).not_to_contain_text("Lagerplatz A")
+            await expect(page.locator("#invMeta")).to_be_empty()
+            self.assertEqual(self.front.desk.inventory.get(owner,ident)["stock"],8)
 
     async def test_inventory(self):
         async with async_playwright() as pw:

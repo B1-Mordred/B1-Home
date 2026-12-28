@@ -19,6 +19,7 @@ window.inventoryUI=({panel,sendAction,confirmAction,action,bind,options,block,re
     for(const id of ["Commitments","Audit","Shopping","Advice","DocLinks","Excerpt","Docs","Alternatives","Bill","BillTitle","ScanInfo","OverviewTitle"])text(id,"");
     set("Props","");set("Aliases","");
     generation++;data=row=importing=focus=null;filter="all";
+    hide("Movement",true);el("Move").disabled=true;
     hide("Body",true);hide("New",true);
     for(const id of ["Status","List","Title","Balance","Meta","Events","Bins","Grants","Places","Node","Relation"])text(id,"");
     for(const field of $("inventory").querySelectorAll("input"))field.value="";
@@ -48,6 +49,16 @@ window.inventoryUI=({panel,sendAction,confirmAction,action,bind,options,block,re
       choose(data.items.find(r=>r.id===next&&!r.archived)||null);
     }catch{if(generation===mark){reset();text("Status","Inventar konnte nicht geladen werden. Bitte aktualisieren.","error");}}
   }
+  async function invalidSelection(error,mark){
+    if(mark!==generation)return;
+    if(error.reason==="inventoryChanged"){
+      const current=row?.id;
+      reset();focus=current;
+      await enter();
+    }else if(error instanceof TypeError||error instanceof SyntaxError||error.name==="NetworkError"){
+      reset();text("Status","Freigabe nicht prüfbar. Inventar aktualisieren und Bestand kontrollieren.","error");
+    }
+  }
   async function save(op,args){
     const mark=generation;
     let preview;
@@ -56,6 +67,7 @@ window.inventoryUI=({panel,sendAction,confirmAction,action,bind,options,block,re
       if(mark!==generation)return;
       if(e.reason==="articleCode"&&["create","import","edit"].includes(op))
         e.field=el(op==="edit"?"EditCode":"Code");
+      await invalidSelection(e,mark);
       throw e;
     }
     if(mark!==generation)return;
@@ -66,7 +78,9 @@ window.inventoryUI=({panel,sendAction,confirmAction,action,bind,options,block,re
     finally{clearImage("Preview");$("stepUp").hidden=true;$("extraCode").value="";}
     if(generation!==mark)return;
     if(!ok){await sendAction("discard");return "Verworfen.";}
-    const r=await sendAction("confirm",{token:preview.token,code});
+    let r;
+    try{r=await sendAction("confirm",{token:preview.token,code});}
+    catch(e){await invalidSelection(e,mark);throw e;}
     if(mark!==generation)return;
     focus=r.id;
     await reload();
@@ -113,6 +127,7 @@ window.inventoryUI=({panel,sendAction,confirmAction,action,bind,options,block,re
     const canEdit=data.level>=2&&row.own&&!row.archived;
     hide("Change",!canEdit);hide("Share",!canEdit);hide("Log",!row.own);
     hide("Movement",row.level<2||!!row.archived);hide("Restore",!row.archived||!row.own||data.level<2);
+    el("Move").disabled=row.level<2||!!row.archived;
     text("Meta",[row.kind==="asset"?"Einzelgegenstand":"Verbrauchsmaterial",row.code,
       row.archived?"Archiv":row.mode==="read"?"Freigabe zum Lesen":row.own?"Eigener Artikel":"Zur Buchung freigegeben"].join("  ·  "));
     hide("Plan",row.level<2||!!row.archived);

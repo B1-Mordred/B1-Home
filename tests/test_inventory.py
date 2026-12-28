@@ -5,7 +5,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch, AsyncMock
 
-from app.inventory import Inventory as Ledger
+from app.inventory import Inventory as Ledger, Changed
 from app.inventory import commands as stock
 from app.world import model
 from app import authority, storage
@@ -154,8 +154,11 @@ class Inventory(Rig, unittest.IsolatedAsyncioTestCase):
         args.update(rev=4)
         pending = self.inv.request(other, session, dict(verb="out", value=args))
         await self.apply("grant", id=ident, rev=4, project=other, mode="revoke")
-        with self.assertRaises(ValueError):
+        with self.assertRaises(Changed):
             await self.d.confirm(other, session, dict(token=pending["token"], code=self.code))
+        with self.assertRaises(Changed):
+            self.inv.request(other, session, dict(verb="out", value=args))
+        self.assertNotIn("Regal A", str(self.inv.view(other)))
         self.assertFalse(list(self.inv.items(other)))
         self.assertEqual(self.row()["stock"], 4)
 

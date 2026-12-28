@@ -822,6 +822,8 @@ class Desk:
             raise ValueError()
         _,_,_,action,a,_=saved
         if saved[5]!=self.revision.get(p,0):
+            if action=="inventory":
+                raise inventory.Changed("Inventarstand oder Freigabe geändert. Bitte erneut prüfen.")
             if action=="operate" and a["kind"] in ("card","purge") and a["id"]:
                 self.ops.require(p,a)
                 raise personal.CardChanged()
@@ -1301,6 +1303,8 @@ class Desk:
             return fail(422,str(error))
         except inventory.CodeProblem as error:
             return fail(422,str(error),reason="articleCode")
+        except inventory.Changed as error:
+            return fail(422,str(error),reason="inventoryChanged")
         except personal.CardLinked:
             return fail(422,"Verknüpfungen zuerst lösen. Bei den betroffenen Einträgen unter „Verknüpfen mit“ "
                             "die Auswahl „Keine Verknüpfung“ speichern.",reason="cardLinked")

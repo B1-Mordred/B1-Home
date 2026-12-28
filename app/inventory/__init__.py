@@ -38,6 +38,10 @@ class CodeProblem(Problem):
     """Point to the article code, never to the login form."""
 
 
+class Changed(Problem):
+    """A stale selection or changed authority requires a fresh project projection."""
+
+
 def key(text):
     return " ".join(re.findall(r"\w+", text.casefold()))
 
@@ -139,7 +143,7 @@ class Inventory:
         if self.level(p) < n or s is not None and (
             s.get("private") or p != s.get("project") or s.get("expiry", float("inf")) <= time.monotonic()
         ):
-            raise Problem("Inventar und Gedächtnis im lokalen Projekt freigeben. Privatmodus und Notstopp prüfen.")
+            raise Changed("Inventar und Gedächtnis im lokalen Projekt freigeben. Privatmodus und Notstopp prüfen.")
 
     def links(self, p):
         return dict(self.db.execute("SELECT node,item FROM inventory_links WHERE project=?", (p,)))
@@ -179,7 +183,7 @@ class Inventory:
     def get(self, p, ident, archived=False, *, docs=None):
         row = next(self.items(p, integer(ident, 1), archived=archived, docs=docs), None)
         if not row:
-            raise Problem("Artikel nicht verfügbar. Freigabe und Datenstand prüfen.")
+            raise Changed("Artikel nicht verfügbar. Freigabe und Datenstand prüfen.")
         return row
 
     def project_rows(self, p, rows):
@@ -280,7 +284,7 @@ class Inventory:
             return (model, name, value, kind, unit, minimum, bins), detail
         row = self.get(p, a["id"], op == "restore")
         if row["rev"] != integer(a["rev"], 1):
-            raise Problem("Der Bestand hat sich geändert. Bitte erneut prüfen.")
+            raise Changed("Der Bestand hat sich geändert. Bitte erneut prüfen.")
         if not row["own"] and op not in (*MOVES, "link", "reserve", "shop"):
             raise ValueError()
         title = row["name"] + " · " + row["code"] + " · "
@@ -290,7 +294,7 @@ class Inventory:
                 raise Problem("Bitte einen noch freien Artikel in Stück wählen.")
             return model, title + f"mit {node} verknüpfen · {stock(row)} Stück · Bedarf fließt in die gemeinsame Planung ein. Projektmenge wird nicht addiert."
         if row["level"] < (4 if voice else 2):
-            raise Problem("Für diesen Artikel fehlt die Buchungsfreigabe.")
+            raise Changed("Für diesen Artikel fehlt die Buchungsfreigabe.")
         if op in ("reserve","shop"):
             fields(a, ("id","rev","amount"))
             amount = integer(a["amount"], 1 if voice else 0, 1 if row["kind"]=="asset" else LIMIT)
@@ -391,7 +395,7 @@ class Inventory:
         authority.credentials(self.d.front, data.get("code", ""))
         op, a, epoch, proof = payload
         if epoch != self.d.policy.view(p)["epoch"]:
-            raise ValueError()
+            raise Changed("Freigaben geändert. Bitte erneut prüfen.")
         return self.post(p, op, a, proof)
 
     def post(self, p, op, a, proof, *, voice=False):
@@ -399,7 +403,7 @@ class Inventory:
             self.db.execute("BEGIN IMMEDIATE")
             value, detail = self.prepare(p, op, a, voice=voice, photo=proof[0] if op=="picture" else None)
             if proof != (value, detail):
-                raise Problem("Datenstand geändert. Bitte neu beginnen.")
+                raise Changed("Datenstand geändert. Bitte neu beginnen.")
             if op=="batch":
                 model,ident=None,None
                 workshop.post(self.db,p,value,voice)

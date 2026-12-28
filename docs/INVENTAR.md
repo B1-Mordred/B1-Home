@@ -22,7 +22,7 @@ Bei mehreren Treffern „die ersten“ oder „Nummer zwei“ sagen. „Nein, di
 
 ## Ein Bestand für mehrere Projekte
 
-Ein Artikel gehört zuerst dem Projekt, in dem er angelegt wurde. Für gemeinsam genutztes Material ein zentrales Projekt wie „Lager“ verwenden. Unter **Projektfreigaben** den exakten Namen des Zielprojekts eintragen und **Lesen** oder **Lesen und buchen** wählen. Beide Projekte sehen danach dieselben Mengen und Orte. Stammdaten, Journal und Freigaben bleiben beim Eigentümerprojekt. Bei Entzug des Zugriffs werden offene Buchungen abgelehnt.
+Ein Artikel gehört zuerst dem Projekt, in dem er angelegt wurde. Für gemeinsam genutztes Material ein zentrales Projekt wie „Lager“ verwenden. Unter **Projektfreigaben** den exakten Namen des Zielprojekts eintragen und **Lesen** oder **Lesen und buchen** wählen. Beide Projekte sehen danach dieselben Mengen und Orte. Stammdaten, Journal und Freigaben bleiben beim Eigentümerprojekt. Bei Entzug des Zugriffs werden offene Buchungen abgelehnt. Lehnt die Prüfung eine veraltete Freigabe oder einen überholten Artikelstand ab, verwirft die Oberfläche die bisherige Auswahl und lädt die erlaubten Daten neu. Bei einem Eingabefehler lässt sich die Menge im Entwurf korrigieren.
 
 Im Zielprojekt unter **Inventar → Projektzwilling verbinden** den Werkstatteintrag wählen. Es gibt zwei Wege.
 
