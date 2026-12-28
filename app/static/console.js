@@ -235,22 +235,26 @@ window.consoleUI=(()=>{
     $("ceiling").disabled=$("roomView").disabled=$("todayView").disabled=true;
     view("voice");window.lightRing.enable(ok);
   }
+  function navigate(dest){
+    if(panel.open)return window.closeDesk(()=>view(dest));
+    view(dest);
+  }
   for(const [id,dest] of Object.entries(modes)){
-    $(id).onclick=()=>view(main.dataset.view===dest?"voice":dest);
+    $(id).onclick=()=>navigate(main.dataset.view===dest?"voice":dest);
   }
   for(const [id,section] of Object.entries({todayView:"personal",roomView:"rooms",ceiling:"control"})){
-    $(id).onclick=()=>panel.open&&panel.dataset.section===section?window.deskReset():window.goWorkspace(section);
+    $(id).onclick=()=>panel.open&&panel.dataset.section===section?window.closeDesk():window.goWorkspace(section);
   }
   $("prefsFull").onclick=()=>$("dockFull").click();
   document.addEventListener("fullscreenchange",()=>{$("prefsFull").textContent=document.fullscreenElement?"Vollbild beenden":"Vollbild";});
   $("notices").onclick=()=>window.goWorkspace(pending?"controlCenter":"rules",!!pending);
-  core.onclick=()=>view("voice");
+  core.onclick=()=>navigate("voice");
   reader.onclick=()=>{view("chat");$("feed").focus({preventScroll:true});};
   document.addEventListener("keydown",e=>{
     if(!active||e.defaultPrevented||e.isComposing||document.querySelector("dialog:modal"))return;
     if(e.key==="Escape"){
       if(!$("dockTools").hidden)$("dockToggle").click();
-      else if(panel.open)window.deskReset();
+      else if(panel.open)window.closeDesk();
       else if(main.dataset.view!=="voice")view("voice");
       else if(recording){$("wake").checked=false;closeMic();}
       else if(!$("cancel").hidden)stop();

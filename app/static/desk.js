@@ -2,6 +2,7 @@
 (() => {
   const panel=$("desk"),msg=$("deskMessage"),val=id=>$(id).value;
   let state=null, ctrl=null,epoch=0,original=null,job=null;
+  let savedEditor={body:"",path:""};
   const row=()=>element("div",undefined,"row");
   const block=(parent,title,subtitle)=>{
     const card=element("section",undefined,"card");
@@ -100,6 +101,8 @@
   }
   $("deskOverview").onclick=()=>{show("overview");$("deskTitle").focus({preventScroll:true});};
   function reset(){
+    window.cancelSetting($("editor"));
+    savedEditor={body:"",path:""};
     views.clear();studio.leave();navigation.reset();day.reset();floor.reset();
     window.dialogLearning?.close();
     info("");
@@ -130,12 +133,18 @@
     if(!s.desk||searches.some(o=>o.project&&o.project!==s.project))window.clearSearchOptions();
     if(!state)return;
     const id=panel.dataset.section;
-    const revoked=["nodes","world","life","inventory","assistance","locations","rooms","personal","partner","overview","dimensions"].includes(id)
+    const revoked=(original||editorDirty()||["nodes","world","life","inventory","assistance","locations","rooms","personal","partner","overview","dimensions"].includes(id))
       &&state.policy.epoch!==s.policyEpoch||["dimensions","partner"].includes(id)&&!s.partner;
     if(!s.desk||state.project!==s.project||revoked)window.deskReset();
   };
   panel.onclose=()=>{if(!panel.open&&$("main").dataset.view==="work"){reset();window.consoleUI.returnFromWork();}};
-  $("deskClose").onclick=window.deskReset;
+  window.closeDesk=async (leave=window.deskReset)=>{
+    const mark=epoch;
+    if(editorDirty()&&!await window.askSetting($("editor"),"Ungespeicherter Text",
+        "Projektansicht schließen und den Editorentwurf verwerfen? Mit Abbrechen bleibt er hier."))return;
+    if(panel.open&&mark===epoch)leave();
+  };
+  $("deskClose").onclick=()=>window.closeDesk();
   $("leaveMeasure").onclick=()=>show("overview");
   function openDesk(){
     if(!panel.open){
@@ -227,7 +236,7 @@
     return s.warning||(!s.studio?"Anwendungsdienst wird vorbereitet.":"");
   }
   $("work").onclick=()=>{
-    if(panel.open&&panel.dataset.section==="overview"){window.deskReset();return;}
+    if(panel.open&&panel.dataset.section==="overview"){window.closeDesk();return;}
     window.goWorkspace("overview");
   };
   bind("deskReload",reload);
@@ -257,7 +266,11 @@
     }
     const out=await sendAction("confirm",{token:preview.token,code});
     if(op==="import")$("sourceFile").value="";
-    if(op==="write")original={path:data.path,hash:out.hash};
+    if(op==="write"){
+      original={path:data.path,hash:out.hash};
+      savedEditor={path:data.path,body:data.body};
+      editorSize();
+    }
     if(op==="disable"||op==="unlink")empty("evidence");
     if(op==="deletePlan"){job=null;empty("planDetail");}
     if(op==="enable"||op==="rescan"||op==="import"&&out.scan)await sendAction("scan");
@@ -792,9 +805,9 @@
       }));
     }
     window.showEvidence(box,a.refs);
-    if(a.status==="Abgeschlossen")box.append(actionButton("Zur Dateiablage",()=>{
-      $("editor").value=a.result+"\n\n"+a.refs.map((r,i)=>"["+(i+1)+"] "+r.name+" · "+r.location).join("\n");
-      $("targetFile").value="Auftrag-"+a.id+".md";original=null;editorSize();show("tools");
+    if(a.status==="Abgeschlossen")box.append(actionButton("Zur Dateiablage",async()=>{
+      const body=a.result+"\n\n"+a.refs.map((r,i)=>"["+(i+1)+"] "+r.name+" · "+r.location).join("\n");
+      if(await replaceEditor(body,"Auftrag-"+a.id+".md"))show("tools");
     }));
   }
   bind("runGoal",async()=>{
@@ -818,14 +831,31 @@
   }
   $("editor").addEventListener("input",editorSize);
   editorSize();
+  function editorDirty(){
+    return val("editor")!==savedEditor.body||val("targetFile")!==savedEditor.path;
+  }
+  async function replaceEditor(text,path,source=null){
+    const mark=epoch;
+    // Evaluate the draft after the read, including edits made while waiting.
+    if(editorDirty()){
+      const replacement=text?"Ersetzen durch "+(path||"gelesenen Text")+"?\n\n"+text.slice(0,600):"Editor leeren?";
+      if(!await window.askSetting($("editor"),"Ungespeicherten Entwurf verwerfen?",
+          replacement+"\n\nMit Abbrechen bleibt der bisherige Entwurf erhalten."))return false;
+    }
+    if(mark!==epoch||!panel.open||ctrl?.signal.aborted)return false;
+    original=source;
+    $("editor").value=text;
+    $("targetFile").value=path;
+    savedEditor={path,body:val("editor")};
+    empty("localLinks","advice");editorSize();
+    return true;
+  }
   async function applyTool(){
     const path=val("toolPath"), app=val("toolApp");
     const out=await sendAction("tool",{path,app,term:val("toolTerm")});
-    original={path,hash:out.hash,bytes:out.bytes};
-    $("targetFile").value=app==="text"&&!out.truncated?path:"Ergebnis.txt";
-    $("editor").value=out.text;
-    editorSize();
-    empty("localLinks","advice");
+    if(path!==val("toolPath")||app!==val("toolApp"))return "Auswahl geändert. Bitte erneut öffnen.";
+    const target=app==="text"&&!out.truncated?path:"Ergebnis.txt";
+    if(!await replaceEditor(out.text,target,{path,hash:out.hash,bytes:out.bytes}))return "Entwurf behalten.";
     for(const link of out.links)if(state.files.includes(link))$("localLinks").append(action(link,()=>{
       $("toolPath").value=link;return applyTool();
     }));
@@ -833,7 +863,7 @@
   }
   bind("runTool",applyTool);
   $("stopTool").onclick=()=>ctrl?.abort();
-  bind("clearEditor",()=>{original=null;$("editor").value=$("targetFile").value="";editorSize();empty("localLinks","advice");});
+  bind("clearEditor",async()=>{await replaceEditor("","");});
   const file=()=>{
     if(editorSize()>128000)
       throw Object.assign(new Error("Text auf höchstens 128.000 UTF-8-Bytes kürzen."),{field:$("editor")});
@@ -843,7 +873,8 @@
   bind("patchFile",()=>change("patch",file()));
   bind("ghRead",async()=>{
     const r=await sendAction("github",{path:val("githubPath")});
-    $("editor").value=r.text;$("targetFile").value="";original=null;editorSize();return "GitHub · ungeprüfter Inhalt · "+r.sha;
+    if(!await replaceEditor(r.text,""))return "Entwurf behalten.";
+    return "GitHub · ungeprüfter Inhalt · "+r.sha;
   });
   bind("ghWrite",()=>change("publish",{name:val("githubPath"),path:val("githubPath"),body:val("editor")}));
   bind("screen",async()=>{
@@ -859,7 +890,8 @@
       canvas.getContext("2d").drawImage(video,0,0,canvas.width,canvas.height);
     }finally{share.getTracks().forEach(t=>t.stop());video.srcObject=null;}
     const r=await sendAction("screen",{png:canvas.toDataURL("image/png").split(",")[1]});
-    $("editor").value=r.text;original=null;$("targetFile").value="";editorSize();return r.label;
+    if(!await replaceEditor(r.text,""))return "Entwurf behalten.";
+    return r.label;
   });
   bind("situation",async()=>{
     const r=await sendAction("context",{body:val("editor")});$("advice").textContent=r.text;return r.label;
