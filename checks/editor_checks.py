@@ -4,7 +4,8 @@ from unittest.mock import patch
 
 
 async def check_editor(browser, url, key, front, folder):
-    page = await browser.new_page()
+    context = await browser.new_context()
+    page = await context.new_page()
     page.set_default_timeout(7000)
     root = folder / "editor-checks"
     project = root / "Allgemein"
@@ -42,7 +43,7 @@ async def check_editor(browser, url, key, front, folder):
             await check_application_git(page, project)
             await check_shared_draft(page, browser, url, key)
         finally:
-            await page.close()
+            await context.close()
 
 
 async def check_draft(page):
