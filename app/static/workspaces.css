@@ -101,6 +101,7 @@
 }
 #desk.withGuide #control #caps{column-gap:1.3em;padding-top:6px}
 #desk.withGuide #caps label{border-left:1px solid var(--edge);padding-left:.65em}
+#main #desk.withGuide .listRegion:focus{outline:2px solid var(--a);outline-offset:3px;scroll-margin-block:1em}
 #desk.withGuide #caps label:focus-within{border-color:var(--a)}
 #desk.withGuide #aiRoutes{grid-template-columns:repeat(auto-fit,minmax(min(100%,255px),1fr))}
 #desk.withGuide #pressure{line-height:1.85}

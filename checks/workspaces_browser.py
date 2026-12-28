@@ -124,6 +124,30 @@ class Browser(baseline.Browser):
                 await page.click("#login button")
                 await page.click("#work")
                 await page.wait_for_selector('#deskProject:has-text("Allgemein")')
+                for area, name in (("tasks", "planList"), ("rules", "timerList"), ("scripts", "catalog")):
+                    await page.evaluate("id=>window.goWorkspace(id)", area)
+                    link = page.locator('#areaGuide button[aria-controls="'+name+'Region"]')
+                    region = page.locator("#"+name+"Region")
+                    await expect(link).to_be_visible()
+                    for size in (0, 1, 3):
+                        await page.locator("#"+name).evaluate("""(list,n)=>{
+                            list.replaceChildren(...Array.from({length:n},()=>{
+                                const item=document.createElement("button");
+                                item.textContent="Eintrag";
+                                return item;
+                            }));
+                        }""", size)
+                        for key in ("Enter", "Space"):
+                            await link.press(key)
+                            await expect(region).to_be_focused()
+                            self.assertTrue(await region.evaluate("""r=>r.offsetHeight>0 &&
+                                r.getAttribute('aria-label') && getComputedStyle(r).outlineStyle==='solid'"""))
+                            self.assertEqual(await region.locator(".emptyHint").is_visible(), not size)
+                            if size:
+                                await page.keyboard.press("Tab")
+                                await expect(region.locator("button").first).to_be_focused()
+                            self.assertFalse(await page.is_visible("#confirm"))
+                    await page.locator("#"+name).evaluate("list=>list.replaceChildren()")
                 for width, height in ((1440, 900), (390, 844), (320, 680)):
                     await page.set_viewport_size(dict(width=width, height=height))
                     for ident in AREAS:

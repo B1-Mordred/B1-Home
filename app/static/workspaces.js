@@ -130,7 +130,7 @@
       const running=s.plans.filter(p=>p.status==="Läuft").length,waiting=s.plans.filter(p=>p.status==="Wartet").length;
       return ["Aufträge",s.plans.length+" gesamt · "+running+" in Arbeit","queue",
         [["Läuft",running],["Wartet",waiting],["Weitere",s.plans.length-running-waiting]],
-        [["goal","Neuer Auftrag"],["planList","Übersicht"],...stepLinks(list("#planList > .card"))]];
+        [["goal","Neuer Auftrag"],["planListRegion","Übersicht"],...stepLinks(list("#planList > .card"))]];
     },
     tools(s){
       const types=new Map();
@@ -144,7 +144,7 @@
     scripts(s){
       const active=s.programs.filter(p=>p.status==="aktiv").length;
       return ["Python-Skills",s.programs.length+" Versionen · "+active+" aktiv","code",active,[["programName","Entwurf"],["sample","Testfall"],
-        ["catalog","Katalog"],["programInput","Eingabe"],...stepLinks(list("#catalog > .card"))]];
+        ["catalogRegion","Katalog"],["programInput","Eingabe"],...stepLinks(list("#catalog > .card"))]];
     },
     investigate(s){
       const watches=s.monitors.filter(row=>row.enabled);
@@ -175,7 +175,7 @@
       const summary=timers.length+" aktiv"+(suspended?" · "+suspended+" ausgesetzt":"");
       return ["Automatik",summary+" · "+s.alerts.filter(a=>!a.seen).length+" ungelesen","clock",
         timers.filter(t=>t.due).map(t=>new Date(t.due*1000).toLocaleTimeString("de-DE",{hour:"2-digit",minute:"2-digit",timeZone:"Europe/Berlin"})),
-        [["event","Neue Regel"],["inbox","Hinweise"],["timerList","Zeitpläne"],["audit","Verlauf"],...stepLinks(list("#timerList > .card"))]];
+        [["event","Neue Regel"],["inbox","Hinweise"],["timerListRegion","Zeitpläne"],["audit","Verlauf"],...stepLinks(list("#timerList > .card"))]];
     }
   };
 // Line drawings share the operating palette of the live ring. A missing
