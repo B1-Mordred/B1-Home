@@ -5,7 +5,7 @@ from pathlib import Path
 from unittest.mock import patch
 from aiohttp.test_utils import TestServer
 from aiohttp import web
-from playwright.async_api import async_playwright
+from playwright.async_api import async_playwright, TimeoutError as BrowserTimeout
 sys.path[:0]=['.','tests']
 from test_integration import Upstream,secret
 from checks.organizer_browser import interrupt_confirmation
@@ -199,22 +199,50 @@ async def check_fact_draft(page):
 
     async def hold_confirmation(route):
         response = await route.fetch()
-        assert response.ok
         ready.set()
         await release.wait()
         await route.fulfill(response=response)
 
     await page.click("#factform button")
     await page.wait_for_selector("#confirm[open]")
-    await page.route("**/api/knowledge", hold_confirmation, times=1)
-    await page.click('#confirm button[value="yes"]')
+    # Observe just this confirmation and its reload. Never log URLs, bodies or tokens.
+    counts = {"POST": 0, "GET": 0}
+    codes = {"POST": [], "GET": []}
+
+    def request_started(request):
+        if request.method in counts and request.url.partition("?")[0].endswith("/api/knowledge"):
+            counts[request.method] += 1
+
+    def response_received(response):
+        method = response.request.method
+        if method in codes and response.url.partition("?")[0].endswith("/api/knowledge"):
+            codes[method].append(response.status)
+
+    page.on("request", request_started)
+    page.on("response", response_received)
+    result = page.locator("#results section").filter(has_text="Querstrebe aus Birke")
     try:
-        await asyncio.wait_for(ready.wait(), 5)
-        await page.fill("#fact", "Seitenteil aus Buche")
+        await page.route("**/api/knowledge", hold_confirmation, times=1)
+        try:
+            await page.click('#confirm button[value="yes"]')
+            await asyncio.wait_for(ready.wait(), 5)
+            await page.fill("#fact", "Seitenteil aus Buche")
+        finally:
+            release.set()
+        await result.first.wait_for()
+        assert counts == {"POST": 1, "GET": 1}, counts
+        assert codes == {"POST": [200], "GET": [200]}, codes
+        assert await result.count() == 1
+        assert await page.input_value("#fact") == "Seitenteil aus Buche"
+    except (BrowserTimeout, asyncio.TimeoutError):
+        mismatch = await result.count() != 1 or not await result.first.is_visible()
+        raise AssertionError(
+            f"Zeitlimit Faktenbestätigung POST {counts['POST']} {codes['POST']}, "
+            f"Folgeladung GET {counts['GET']} {codes['GET']}, "
+            f"Anzeige abweichend: {mismatch}") from None
     finally:
-        release.set()
-    await page.locator("#results section").filter(has_text="Querstrebe aus Birke").wait_for()
-    assert await page.input_value("#fact") == "Seitenteil aus Buche"
+        page.remove_listener("request", request_started)
+        page.remove_listener("response", response_received)
     await page.click("#wipe")
     await page.wait_for_selector("#confirm[open]")
 
