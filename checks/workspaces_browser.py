@@ -167,6 +167,7 @@ class Browser(baseline.Browser):
                 await page.evaluate("window.goWorkspace('flows')")
                 caption = page.locator("#areaGuide .areaCaption strong")
                 await expect(caption).to_have_text("Ablauf entwerfen")
+                await page.click("#flows details:has(#reportName) > summary")
                 for count, phrase in enumerate(("1 Schritt", "2 Schritte"), 1):
                     await page.fill("#reportName", "Bericht "+str(count))
                     await page.fill("#reportBody", "Probe")
@@ -186,11 +187,14 @@ class Browser(baseline.Browser):
                                   labels.every(n=>n.clientWidth>=n.scrollWidth-1&&n.clientHeight>=40)];
                             }""", expanded)
                             self.assertEqual(layout, [True, 9, True])
+                desk.files.root = Path(self.temp.name) / "groups"
+                desk.files.root.mkdir()
                 for path, phrase in ((None, "0 Dateien · 0 Gruppen"), ("a.txt", "1 Datei · 1 Gruppe"),
                                      ("b.txt", "2 Dateien · 1 Gruppe"), ("c.md", "3 Dateien · 2 Gruppen")):
                     if path:
                         desk.files.write("Allgemein", path, "Probe", None)
                     await page.evaluate("window.goWorkspace('tools')")
+                    await page.click("#deskReload")
                     await expect(caption).to_have_text(phrase)
                     await page.evaluate("window.goWorkspace('tasks')")
                 await page.evaluate("window.goWorkspace('partner')")
