@@ -380,6 +380,11 @@ echo 'WM_CLASS(STRING) = "mousepad", "Mousepad"'
     def test_update_checkpoint_uses_previous_image_without_setup(self):
         for name in ("checkpoint.sh", "checkpoint.py"):
             shutil.copyfile("deploy/" + name, self.root / "deploy" / name)
+        # The host helper deliberately resets PATH. Keep its probe away from the daemon.
+        helper = Path("deploy/update_guard.py").read_text()
+        self.assertIn('DOCKER = ("docker",', helper)
+        (self.root / "deploy/update_guard.py").write_text(
+            helper.replace('DOCKER = ("docker",', 'DOCKER = ("/bin/false",'))
         base = "a" * 40
         target = "b" * 40
         self.exe("git", "#!/bin/sh\necho " + base + "\n")
@@ -405,6 +410,12 @@ esac
         self.assertFalse((self.root / ".local").exists())
         for item in ("backups", "keys", "state", "workspace", "vault"):
             (self.root / ".local" / item).mkdir(mode=0o700, parents=True)
+        backups = self.root / ".local/backups"
+        rc, output, trace = invoke("update-list")
+        self.assertEqual(rc, 0)
+        self.assertIn(b"Noch kein Ordner", output)
+        self.assertFalse((backups / "updates").exists())
+        self.assertNotIn(" run ", trace)
         for name in (".env", ".local/vault/master", ".local/keys/login"):
             (self.root / name).write_bytes(b"synthetic-only")
         self.assertNotEqual(invoke("update-backup", "main")[0], 0)
@@ -426,10 +437,30 @@ esac
         rc, output, trace = invoke("update-backup", target, CHANGE="yes")
         self.assertNotEqual(rc, 0)
         self.assertNotIn(b"Gepr", output)
-        rc, _, trace = invoke("update-list")
+        for letter in "bcd":
+            folder = backups / ("transition-" + base + "-" + letter * 40)
+            folder.mkdir(mode=0o700)
+            for name in ("before.json", "ready.json", "restored.json", "after.json", "images.tar"):
+                if (letter, name) in (("c", "after.json"), ("d", "images.tar")):
+                    continue
+                (folder / name).write_bytes(b"synthetic-only")
+                (folder / name).chmod(0o600)
+        rc, output, trace = invoke("update-list")
         self.assertEqual(rc, 0)
+        self.assertIn("Abschlussmarker vollständig · Export vorhanden", output.decode())
+        self.assertIn("Abschluss unklar · Export vorhanden", output.decode())
+        self.assertIn("Abschlussmarker vollständig · Export fehlt", output.decode())
+        self.assertIn(b"Vorschau nicht", output)
+        self.assertNotIn(b"synthetic-only", output)
+        self.assertIn("backups/updates,dst=/store", trace)
+        self.assertNotIn("transition-", trace)
+        self.assertNotIn("backups,dst=", trace)
         self.assertNotIn("master", trace)
         self.assertNotIn("/input", trace)
+        (folder / "images.tar").symlink_to(self.root / ".env")
+        rc, _, trace = invoke("update-list")
+        self.assertNotEqual(rc, 0)
+        self.assertNotIn(" run ", trace)
 
     def test_order_and_offline(self):
         log = self.invoke("install")

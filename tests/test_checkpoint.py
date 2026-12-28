@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 from app import storage
 from deploy import checkpoint as cp
+from deploy import update_guard as gate
 
 
 @unittest.skipUnless(storage.cipher, "SQLCipher im Docker-Image")
@@ -50,6 +51,63 @@ class Checkpoint(unittest.TestCase):
         self.ident = self.call("update-backup", "a" * 40, "b" * 40).split()[-1]
         self.file = self.store / (self.ident + ".sqlite")
         self.output = self.store / ("recovery-" + self.ident)
+
+    def test_listing_separates_archives_and_exports_without_reading_contents(self):
+        archive = self.store / ("u" + "1" * 19 + ".sqlite")
+        archive.write_bytes(b"x" * 4096)
+        archive.chmod(0o600)
+        (self.store / ".partial-demo").mkdir(mode=0o700)
+        (self.root / ".prepare-demo").mkdir(mode=0o700)
+        exports = []
+        for letter in "bcd":
+            folder = self.root / ("transition-" + "a" * 40 + "-" + letter * 40)
+            folder.mkdir(mode=0o700)
+            for name in ("before", "ready", "restored", "after"):
+                marker = folder / (name + ".json")
+                marker.write_bytes(b"fixture")
+                marker.chmod(0o600)
+                if letter == "c":
+                    break
+            if letter != "d":
+                image = folder / "images.tar"
+                with image.open("xb") as file:
+                    file.seek(1024**2 - 1)
+                    file.write(b"x")
+                image.chmod(0o600)
+                exports.append(image)
+        listing = self.call("update-list")
+        self.assertIn("Verschlüsselte Updatesicherungen: 1 · 4096 Byte Dateigröße", listing)
+        self.assertIn(f"{archive.stat().st_blocks * 512} Byte belegt", listing)
+        self.assertIn("Temporäre Arbeitsverzeichnisse der Updatesicherung: 1", listing)
+        self.assertNotIn("Image-Exporte", listing)
+        out = io.StringIO()
+        with redirect_stdout(out), patch.object(Path, "open", side_effect=AssertionError):
+            gate.list_exports(self.root)
+        text = out.getvalue()
+        self.assertIn("bbbbbbbbbbbb · Abschlussmarker vollständig · Export vorhanden", text)
+        self.assertIn("cccccccccccc · Abschluss unklar · Export vorhanden", text)
+        self.assertIn("dddddddddddd · Abschlussmarker vollständig · Export fehlt", text)
+        self.assertIn("Image-Exporte in Vorgangsordnern: 2 · 2097152 Byte Dateigröße", text)
+        self.assertIn(f"{sum(p.stat().st_blocks for p in exports) * 512} Byte belegt", text)
+        self.assertIn("Unklare Abschlüsse: 1 · Separate Arbeitsordner der Vorbereitung: 1", text)
+        self.assertNotIn("fixture", text)
+
+    def test_listing_rejects_linked_images_markers_and_directories(self):
+        folder = self.root / ("transition-" + "a" * 40 + "-" + "b" * 40)
+        folder.symlink_to(self.store)
+        self.assertRaises(OSError, gate.list_exports, self.root)
+        folder.unlink()
+        folder.mkdir(mode=0o700)
+        for name in ("images.tar", "after.json"):
+            path = folder / name
+            path.symlink_to(self.master)
+            self.assertRaises(ValueError, gate.list_exports, self.root)
+            path.unlink()
+            path.hardlink_to(self.master)
+            self.assertRaises(ValueError, gate.list_exports, self.root)
+            path.unlink()
+        (self.store / ".verify-demo").symlink_to(folder)
+        self.assertRaises(ValueError, self.call, "update-list")
 
     def test_round_trip_without_reactivation(self):
         self.create()

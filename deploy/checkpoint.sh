@@ -56,6 +56,20 @@ if test "$action" = update-backup; then
   base=$(git --no-optional-locks rev-parse --verify HEAD)
   test -d "$store" || mkdir -m 700 "$store"
 fi
+if test "$action" = update-list; then
+  # Keep the sibling transition folders outside the container.
+  guard=$(dirname "$0")/update_guard.py
+  file "$guard"
+  if command -v python3 >/dev/null 2>&1; then
+    python3 -IBS "$guard" inventory
+  else
+    echo "Image-Übersicht und Platzvorschau nicht verfügbar. Python 3 auf dem Host fehlt." >&2
+  fi
+  if test ! -e "$store" && test ! -L "$store"; then
+    echo "Noch kein Ordner für verschlüsselte Updatesicherungen."
+    exit 0
+  fi
+fi
 dir "$store"
 set -- run --rm -i --pull=never --network none --read-only --cap-drop ALL \
   --security-opt no-new-privileges --pids-limit 32 --log-driver none \

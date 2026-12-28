@@ -53,13 +53,21 @@ Die folgenden Beispiele gelten nach Installation der neuen Fassung. Beim ersten 
 | Befehl | Wirkung |
 | --- | --- |
 | `./b1 update-backup "$ZIEL"` | Bei gestoppten Diensten ein Archiv mit Ausgangs- und Ziel-ID erstellen und prüfen. |
-| `./b1 update-list` | Archivgrößen, freien Platz und unfertige Arbeitsverzeichnisse anzeigen. Ohne Hauptschlüssel. |
+| `./b1 update-list` | Verschlüsselte Updatesicherungen, Image-Exporte und freien Platz vor dem nächsten Wechsel prüfen. Ohne Hauptschlüssel. |
 | `./b1 update-check "$ID"` | Vollständigen Lesetest und Integritätsprüfung in einem temporären Verzeichnis durchführen. Keine Daten aktivieren. |
 | `./b1 update-compare "$ID"` | Zusätzlich alle Eingaben bei ruhenden Schreibern mit der Kopie vergleichen. Nach produktiven Änderungen sind Abweichungen zu erwarten. |
 | `./b1 update-config "$ID"` | Einstellungen, Dienstschlüssel und optionale Konfiguration nach dem Wiederanlauf inhaltlich vergleichen. Der laufende Arbeitsbereich und die aktiven Datenbanken sind dabei nicht eingebunden. |
 | `./b1 update-recover "$ID"` | Nur bei bewusst gewählter Bergung in `recovery-ID` entpacken. Bestehende Ordner werden nie überschrieben. |
 
-Vor der Erstellung wird Platz für zwei Rohkopien, die größte zu prüfende Datenbank, Verwaltungsdaten und 1 GiB Reserve verlangt. Der Image-Export prüft getrennt auf Platz für die doppelte gemeldete Image-Größe und die Reserve. Die Anzeige der Archivgrößen umfasst weder Image-Exporte noch Bergungsordner. Es werden keine älteren Sicherungen automatisch gelöscht. Nach einer Unterbrechung können temporäre private Verzeichnisse zurückbleiben. Auch eine abgebrochene Bergung kann bereits entschlüsselte Dateien enthalten. Zugriff darauf wie auf die Originaldateien beschränken.
+### Platz und Rückwege vor einem Wechsel prüfen
+
+Im Installationsordner bei laufendem System `./b1 update-list` ausführen. Die Ausgabe trennt Dateigröße und belegte Blöcke in Byte. Die Werte für freien Platz beziehen sich auf das jeweilige Dateisystem und können denselben Speicher bezeichnen.
+
+- **Image-Exporte** zeigt pro Wechsel die gekürzten Commit-IDs und den Zustand von `images.tar`. Die Anzeige auf dem Host nutzt nur Dateimetadaten. Als vollständig gelten die Abschlussmarker, wenn `before.json`, `ready.json`, `restored.json` und `after.json` als nicht leere private Dateien vorliegen. Daraus folgt keine Integritätsprüfung. Bei „Export fehlt“ oder „Export leer“ steht in diesem Ordner kein nutzbares Programmarchiv bereit. Bei „Abschluss unklar“ den Vorgang getrennt prüfen und erhalten. Gesonderte Arbeitsordner der Vorbereitung zählen außerhalb der Exportgröße.
+- **Platzvorschau** zählt jedes ausgewählte lokale Anwendungsimage einmal. Vor dem Export muss mehr als die doppelte von Docker gemeldete Größe plus 1 GiB frei sein. Die Anzeige nennt den Abstand zu diesem Mindestwert. Die tatsächliche Größe der TAR-Datei kann abweichen. Eine Station ohne Zustandsprüfung bleibt in der Vorschau wie nach dem vorgesehenen Stationsstopp außen vor. Die Prüfung beim Wechsel bleibt verbindlich. Ohne Python 3 auf dem Host entfällt die Image-Übersicht. Ohne eindeutige laufende Grunddienste entfällt die Schätzung.
+- **Verschlüsselte Updatesicherungen** zählt nur die Archive unter `.local/backups/updates`. Der Container erhält für die Liste nur diesen Ordner. Temporäre Arbeitsverzeichnisse werden getrennt gezählt. Bergungsordner sind in den Summen nicht enthalten. Die Erstellung verlangt zusätzlich Platz für zwei Rohkopien, die größte zu prüfende Datenbank, Verwaltungsdaten und 1 GiB Reserve.
+
+Jeder neue Wechsel benötigt einen eigenen Export. Bei Platzmangel zuerst den letzten geprüften Rückweg sichern und frühere Vorgänge einzeln prüfen. Es gibt keine automatische Löschung. Nach einer Unterbrechung können temporäre private Verzeichnisse zurückbleiben. Auch eine abgebrochene Bergung kann bereits entschlüsselte Dateien enthalten. Zugriff darauf wie auf die Originaldateien beschränken.
 
 ## Bei einem fehlgeschlagenen Update
 

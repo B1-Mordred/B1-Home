@@ -121,6 +121,7 @@ def private(path, directory=False):
     kind = stat.S_ISDIR(st.st_mode) if directory else stat.S_ISREG(st.st_mode) and st.st_nlink == 1
     require(kind and st.st_uid == os.getuid() and not st.st_mode & 0o077,
             "Datei oder Zugriffsrechte der Sicherung nicht sicher")
+    return st
 
 
 def no_submounts(store, source, table=Path("/proc/self/mountinfo")):
@@ -303,19 +304,23 @@ def snapshot(store, master, source, base, target):
 
 
 def listing(store):
-    used = count = unfinished = 0
+    size = allocated = count = unfinished = 0
     for p in sorted(store.iterdir()):
         if p.name.startswith((".partial-", ".verify-", ".recover-")):
+            private(p, directory=True)
             unfinished += 1
+            continue
         if p.suffix != ".sqlite" or not ID.fullmatch(p.stem):
             continue
-        private(p)
-        size = p.stat().st_size
-        print(p.stem, size, "Bytes")
-        used += size
+        info = private(p)
+        print(p.stem, info.st_size, "Byte")
+        size += info.st_size
+        allocated += info.st_blocks * 512
         count += 1
     free = shutil.disk_usage(store).free
-    print(count, "Archive,", used, "Bytes belegt,", free, "Bytes frei,", unfinished, "unfertige Vorgänge")
+    print("Verschlüsselte Updatesicherungen:", count, "·", size, "Byte Dateigröße ·",
+          allocated, "Byte belegt ·", free, "Byte frei")
+    print("Temporäre Arbeitsverzeichnisse der Updatesicherung:", unfinished)
     require(free >= RESERVE, "Speicherreserve unterschritten")
 
 

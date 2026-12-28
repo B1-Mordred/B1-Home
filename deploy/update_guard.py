@@ -122,6 +122,59 @@ def minimum_space(size):
     return 2 * size + FLOOR + 1
 
 
+def export_metadata(folder, device):
+    """Only stat known names relative to the open directory. Never read a marker or tar."""
+    fd = os.open(folder, os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        parent = os.fstat(fd)
+        require(parent.st_dev == device and parent.st_uid == os.getuid()
+                and not parent.st_mode & 0o077, "Kein privater Vorgangsordner")
+
+        def metadata_of(name):
+            try:
+                info = os.stat(name, dir_fd=fd, follow_symlinks=False)
+            except FileNotFoundError:
+                return None
+            require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and info.st_dev == device
+                    and info.st_uid == os.getuid() and not info.st_mode & 0o077, "Unsicherer Vorgang")
+            return info
+
+        markers = [metadata_of(n) for n in ("before.json", "ready.json", "restored.json", "after.json")]
+        return all(m and m.st_size for m in markers), metadata_of("images.tar")
+    finally:
+        os.close(fd)
+
+
+def list_exports(backups):
+    size = allocated = present = unclear = pending = 0
+    device = backups.stat().st_dev
+    for folder in sorted(backups.iterdir()):
+        if folder.name.startswith(".prepare-"):
+            require(stat.S_ISDIR(folder.lstat().st_mode), "Ungültige Vorbereitung")
+            pending += 1
+            continue
+        if not folder.name.startswith("transition-"):
+            continue
+        match = re.fullmatch(r"transition-([a-f0-9]{40})-([a-f0-9]{40})", folder.name)
+        require(match, "Vorgangsname unklar")
+        complete, image = export_metadata(folder, device)
+        state = "Abschlussmarker vollständig" if complete else "Abschluss unklar"
+        unclear += not complete
+        status = "Export fehlt"
+        if image is not None:
+            blocks = image.st_blocks * 512
+            size += image.st_size
+            allocated += blocks
+            present += 1
+            status = ("Export vorhanden" if image.st_size else "Export leer")
+            status += f" · {image.st_size} Byte Dateigröße · {blocks} Byte belegt"
+        print(match[1][:12], "→", match[2][:12], "·", state, "·", status)
+    print("Image-Exporte in Vorgangsordnern:", present, "·", size, "Byte Dateigröße ·",
+          allocated, "Byte belegt")
+    print("Unklare Abschlüsse:", unclear, "· Separate Arbeitsordner der Vorbereitung:", pending)
+    print("Nur Dateimetadaten. Integrität und Verwendbarkeit des Rückwegs gesondert prüfen.")
+
+
 def preview_space(folder):
     free = shutil.disk_usage(folder).free
     print("Platz für Image-Exporte:", free, "Byte frei")
@@ -361,6 +414,7 @@ def main(args):
     root = Path.cwd()
     if args == ["inventory"]:
         with locked(root) as backups:
+            list_exports(backups)
             preview_space(backups)
         return
     require(len(args) == 3 and args[0] in {"prepare", "transfer", "finish"}
