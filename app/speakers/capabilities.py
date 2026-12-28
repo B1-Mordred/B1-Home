@@ -191,6 +191,49 @@ def status(ctx):
     return (response + " " + note)[:380].rstrip()
 
 
+# Explanations only. Permission checks stay in permitted(), can_navigate() and Access.check().
+LIMIT_NAMES = {
+    "speakers": "Sprachbefehle", "memory": "Gedächtnis", "partner": "Werkstatt",
+    "nodes": "Geräte und Räume", "home": "Smart Home", "adapters": "Lokale Sensoradapter",
+    "calendar": "Kalender", "files": "Dateien", "tasks": "Aufgaben und Entscheidungen",
+    "inventory": "Zentrales Inventar", "world": "Arbeitsplatz", "plan": "Aufträge",
+    "wled": "WLED · Licht (unkritisch)", "rules": "Regeln", "location": "Standort",
+    "vision": "Sehen", "cameras": "Kameras und Räume", "delegation": "Projektaufträge",
+    "initiative": "Eigeninitiative", "vacuum": "Valetudo · Saugroboter",
+    "cinema": "Mediathek · Plex und NAS",
+}
+
+
+def _shortfall(ctx, right):
+    """Report each configured ceiling once, without attributing a project limit to a profile."""
+    needed = RIGHTS[right]
+    if ctx.cap < needed or right not in ctx.rights or REQUIRES.get(right, right) not in ctx.rights:
+        return ""
+    view = ctx.hub.front.desk.policy.view(ctx.project)
+    if view["maximum"] < needed:
+        return f"Die globale Grenze liegt bei {view['maximum']}. Nötig ist Stufe {needed}."
+    if view["level"] < needed:
+        return f"Das Projekt steht auf Stufe {view['level']}. Nötig ist Stufe {needed}."
+    tools = ("memory",) if right == "preferences" else LOCAL["partner" if right == "settings" else right][1:]
+    missing = [f"{LIMIT_NAMES[k]} auf {view['tools'][k]}" for k in ("speakers", *tools)
+               if view["tools"][k] < needed]
+    if not missing:
+        return ""
+    verb = "steht" if len(missing) == 1 else "stehen"
+    return f"Unter Arbeit → Autonomie {verb} {', '.join(missing)}. Nötig ist Stufe {needed}."
+
+
+def voice_limit_hint(ctx, right):
+    """Restrict project details to the verified voice in the current local browser."""
+    front = ctx.hub.front
+    session = front.sessions.get(ctx.sid)
+    if (ctx.source != "browser" or not ctx.ident or ctx.short or ctx.overlap or ctx.unsafe_transcript
+            or not session or session["private"] or session["project"] != ctx.project
+            or front.remote or not front.session_valid(session) or front.desk.initiative.private(ctx.project)):
+        return ""
+    return _shortfall(ctx, right)
+
+
 def audit(hub, project, person):
     """Owner view of the profile and project ceilings, independent of input selection."""
     from .hub import Access
@@ -208,10 +251,18 @@ def audit(hub, project, person):
         limit = min(level(ctx,"plan"), settings(hub.front.desk,project,person.level)["effective"])
         entries.append("Kritische KI-Ziele mit Bestätigung" if limit>=3 else
                        "KI-Zielvorschläge ohne Ausführung" if limit==2 else "KI-Auswahl durch Stufenbegrenzung gesperrt")
-    locked = [meta[0] for right, meta in LOCAL.items() if right in person.rights and not permitted(ctx,right)]
     hints = ["Freigaben nach Stufenprüfung · " + ", ".join(entries)] if entries else []
-    if locked:
-        hints.append("Durch Projekt oder Stufe gesperrt · " + ", ".join(locked))
+    groups = {}
+    labels = {right: meta[0] for right, meta in LOCAL.items()}
+    labels.update(partner="Navigation", settings="B1-Einstellungen per Sprache", preferences="Antwortvorlieben")
+    for right, name in labels.items():
+        if right not in person.rights:
+            continue
+        reason_text = _shortfall(ctx, right)
+        if reason_text or not permitted(ctx, right):
+            groups.setdefault(reason_text or "Persönliche Stufe und Freigaben prüfen.", []).append(name)
+    for reason_text, names in groups.items():
+        hints.append("Gesperrt · " + ", ".join(names) + " · " + reason_text)
     return hints
 
 

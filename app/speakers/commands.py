@@ -555,7 +555,8 @@ async def help_reply(hub, ctx, text, request, shared):
     privileged = capabilities.can_navigate(ctx)
     if request.kind == "show":
         if not privileged:
-            return "Zum Öffnen brauchst du Navigation und Stufe 3. " + self_help.PATHS[request.topic] + "."
+            reason = capabilities.voice_limit_hint(ctx, "partner") or "Zum Öffnen brauchst du Navigation und Stufe 3."
+            return reason + " " + self_help.PATHS[request.topic] + "."
         ctx.intent = Intent("nav", 3, "partner", "settings")
         ctx.check()
     allowed = privileged or request.topic in {"rights", "speech", "autonomy", "web", "settings"}

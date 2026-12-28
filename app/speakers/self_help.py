@@ -212,6 +212,10 @@ def rights(front, p, ctx):
     if ctx:
         writable = capabilities.can_navigate(ctx, 4)
         control = "B1-Einstellungen mit Bestätigung erlaubt. " if writable else "B1-Einstellungen hier gesperrt. "
+        if not writable:
+            why = capabilities.voice_limit_hint(ctx, "settings")
+            if why:
+                control += why + " "
         return f"Deine Stimme ist bis Stufe {capabilities.level(ctx)} freigegeben. " + control + capabilities.status(ctx)
     policy = front.desk.policy
     return (f"Dieses Projekt erlaubt höchstens Stufe {policy.view(p)['level']}. "

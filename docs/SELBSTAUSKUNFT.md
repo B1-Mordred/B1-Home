@@ -33,6 +33,10 @@ Navigation und übergreifende Änderungen brauchen Sprache, Werkstatt und Gedäc
 
 Am [Raumterminal](TERMINALS.md#sprechen-und-anzeigen) kannst du mit bestätigter Stimme, Navigation und Stufe 3 auch das dortige Display und Vorlesen steuern. Sage „Zeig mir die Terminaleinstellungen“ oder „Schalte den Nachtmodus ein“. Das ändert jeweils nur das aktuelle Gerät.
 
+Unter **Stimmen** stehen beim Profil die nach Stufenprüfung gesperrten Funktionen mit ihren wirksamen Grenzen. Wenn etwa die Navigation erlaubt ist, Werkstatt und Gedächtnis aber auf 2 stehen, nennt JARVIS beide Werkzeuge. Für „Zeig mir die Modellwahl“ per geprüfter Stimme ist jeweils Stufe 3 erforderlich, für eine Änderung der Lautstärke auf ganz B1 Stufe 4. Die persönliche Vorliebe „Antworte mir kurz“ braucht Gedächtnis und Sprachbefehle auf 3, keine Erhöhung der Werkstatt.
+
+Im angemeldeten Browser lässt sich die Modellwahl auch direkt unter **Arbeit → System** öffnen. Das Öffnen erteilt keine Freigabe zur Ausführung. **Arbeit → Autonomie** zeigt die Projektgrenzen. Vor einer Änderung die Vorschau beachten. Die Stufen gelten auch für andere Funktionen desselben Werkzeugs.
+
 ## Sprachbestätigung
 
 1. Stelle eine neue Anfrage, etwa „Stelle das Sprechtempo auf 105 Prozent“.

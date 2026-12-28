@@ -116,11 +116,13 @@ def handle(ctx, session, request):
         return "Diese Änderung ist per Sprache gesperrt. Bitte prüfe die Einstellung selbst am B1."
     if request.kind == "personal":
         if not preferences.allowed(ctx):
-            return "Für persönliche Vorlieben brauchst du Gesprächsrechte, Antwortvorlieben und Stufe 3."
+            return (capabilities.voice_limit_hint(ctx, "preferences") or
+                    "Für persönliche Vorlieben brauchst du Gesprächsrechte, Antwortvorlieben und Stufe 3.")
         ctx.intent = Intent("preference", 3, "memory")
         return preferences.apply(ctx, "save:" + request.value)
     if not capabilities.can_navigate(ctx, 4):
-        return DENIED
+        why = capabilities.voice_limit_hint(ctx, "settings")
+        return "Unverändert. " + why if why else DENIED
     ctx.intent = Intent("settings", 4, "partner")
     ctx.check()
     if request.kind == "invalid":

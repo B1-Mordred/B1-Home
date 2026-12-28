@@ -257,6 +257,59 @@ class Help(base.Rig, unittest.IsolatedAsyncioTestCase):
         self.cap(3)
         self.assertFalse(self.h.dialog.settings)
 
+    async def limited_profile(self, **ceilings):
+        desk = self.front.desk
+        desk.set_policy(self.p, 4, dict(desk.policy.view(self.p)["tools"], **ceilings))
+        self.register(rights=["partner", "settings", "context", "preferences", "nodes", "calendar"])
+        await self.arm("browser")
+
+    async def test_project_ceilings_explain_checked_rights_without_granting_actions(self):
+        await self.limited_profile(partner=2, memory=2, calendar=2, nodes=2, home=2)
+        view = await self.say("Zeig mir die Modellwahl")
+        self.assertNotIn("setting", view)
+        self.assertIn("Stufe 3", view["answer"])
+        change = await self.say("Stelle die Lautstärke auf siebzig Prozent")
+        self.assertIn("Stufe 4", change["answer"])
+        self.assertNotIn("characterChanged", change)
+        for response in (view, change):
+            self.assertIn("Werkstatt auf 2", response["answer"])
+            self.assertIn("Gedächtnis auf 2", response["answer"])
+        self.assertFalse(self.h.dialog.settings)
+        self.assertIn("setting", await self.chat("Zeig mir die Modellwahl"))
+        response = await self.control("list")
+        self.assertEqual(response.status, 200)
+        info = " ".join((await response.json())["profiles"][0]["access"])
+        for name in ("Kalender", "Smart Home", "Geräte und Räume", "Werkstatt", "Gedächtnis"):
+            self.assertIn(name + " auf 2", info)
+        self.assertIn("B1-Einstellungen per Sprache", info)
+        self.assertFalse(self.up.requests)
+
+    async def test_personal_preference_needs_memory_but_not_workshop(self):
+        await self.limited_profile(partner=2, memory=2)
+        reply = (await self.say("Antworte mir kurz"))["answer"]
+        self.assertIn("Gedächtnis auf 2", reply)
+        self.assertIn("Stufe 3", reply)
+        self.assertNotIn("Werkstatt", reply)
+
+    async def test_browser_only_setting_limit_distinguishes_navigation_and_change(self):
+        await self.limited_profile(partner=3, memory=4)
+        self.assertIn("setting", await self.say("Zeig mir die Modellwahl"))
+        result = await self.say("Stelle die Lautstärke auf siebzig Prozent")
+        self.assertIn("Werkstatt auf 3", result["answer"])
+        self.assertNotIn("Gedächtnis", result["answer"])
+        self.assertNotIn("Bestätige Einstellung", result["answer"])
+        self.assertFalse(self.h.dialog.settings)
+
+    async def test_profile_without_setting_right_does_not_learn_project_limits(self):
+        desk = self.front.desk
+        desk.set_policy(self.p, 4, dict(desk.policy.view(self.p)["tools"], memory=2))
+        self.register(rights=["partner"])
+        await self.arm("browser")
+        result = await self.say("Stelle die Lautstärke auf siebzig Prozent")
+        self.assertEqual(result["answer"], voice_settings.DENIED)
+        self.assertNotIn("Gedächtnis", result["answer"])
+        self.assertFalse(self.h.dialog.settings)
+
     async def test_no_implicit_grant_at_four(self):
         self.register(rights=["partner"])
         await self.arm("browser")
