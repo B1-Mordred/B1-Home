@@ -7,7 +7,7 @@ window.worldUI=({panel,sendAction:send,confirmAction,action,bind,options,block,v
   const controls=["Low","High","Maximum","Step","Seconds","Changes","Watts","Wh"];
   const defaults={Low:450,High:550,Maximum:60,Step:10,Seconds:120,Changes:12,Watts:25,Wh:5,Duration:20,Minutes:30,Days:30};
   let model,project="",rev=0,loop,running=false,loading=false,scan="",demo=[],trial="",photo=null,rect=null,origin=null;
-  let codeTimer,kitTimer,clientState="",editId=0;
+  let codeTimer,kitTimer,clientState="",editId=0,unclear="";
   const visible=()=>panel.open&&panel.dataset.section==="world"&&!!project;
   const received=element("small");
   received.id="worldReceived";$w("Live").after(received);
@@ -44,6 +44,7 @@ window.worldUI=({panel,sendAction:send,confirmAction,action,bind,options,block,v
     put("Upload","");set("Matches","");$w("FromScan").checked=false;
   }
   function leave(){
+    unclear="";
     rev++;clearInterval(loop);clearTimeout(codeTimer);clearTimeout(kitTimer);
     received.textContent=lastLive="";
     forgetImage();cancelEdit();set("Code","");set("Kit","");put("Receipt","");$w("Checked").checked=false;
@@ -174,11 +175,25 @@ window.worldUI=({panel,sendAction:send,confirmAction,action,bind,options,block,v
   $w("Devices").onclick=()=>show("nodes");
   $w("Audit").onclick=()=>show("power");
   function draft(){return {goal:get("Goal").trim(),room:get("Room"),mode:get("Mode"),lesson:Number(get("Lesson")),minutes:num("Minutes")};}
+  function chooseMode(){
+    throw Object.assign(new Error("Bitte Tätigkeit auswählen oder das Ziel eindeutiger formulieren."),{field:$w("Mode")});
+  }
+  for(const name of ["Goal","Room","Mode","Lesson","Minutes"])$w(name).addEventListener("input",()=>{unclear="";});
   on("Design",async()=>{
-    const mark=rev,r=await call("design",draft());if(mark===rev)cards(r.plan,false);
+    const mark=rev,value=draft(),r=await call("design",value);
+    if(mark!==rev||JSON.stringify(value)!==JSON.stringify(draft()))return;
+    cards(r.plan,false);
     return "Vorschau · Geräte bleiben unverändert.";
   });
-  on("Start",()=>change("session",draft()));
+  on("Start",async()=>{
+    const value=draft(),mark=rev;
+    if(unclear===JSON.stringify(value))chooseMode();
+    try{return await change("session",value);}
+    catch(e){
+      if(e.reason!=="worldMode")throw e;
+      if(mark===rev&&JSON.stringify(value)===JSON.stringify(draft()))chooseMode();
+    }
+  });
   async function readDoc(d){
     const mark=rev,r=await call("open",{id:d.id,hash:d.hash});
     if(mark!==rev)return;
@@ -188,6 +203,7 @@ window.worldUI=({panel,sendAction:send,confirmAction,action,bind,options,block,v
     return "Auszug · Stand "+d.hash.slice(0,12);
   }
   function cards(p,active){
+    unclear=p?.context.unclear&&!active?JSON.stringify(draft()):"";
     set("Cards","");set("Doc","");$w("Doc").hidden=true;
     $w("").dataset.mode=p?.context.mode||"";
     set("Title",p?(active?"Aktiv · ":"Vorschau · ")+p.context.title:"Arbeitsplatz");

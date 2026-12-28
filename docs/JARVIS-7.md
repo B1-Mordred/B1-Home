@@ -34,6 +34,8 @@ Die lokale Oberfläche bleibt auf [B1](http://127.0.0.1:8787). Den Anmeldecode z
 
 1. Im Projekt die Zeichnung unter **Wissen** indizieren. Unter **Werkstatt** beispielsweise einen Halter mit Bedarf 2 und Bestand 1 eintragen. Im **Kontrollzentrum** einen Auftrag mit zwei Prüfschritten anlegen.
 2. Im Textchat „Jarvis, ich möchte heute Abend an meiner Teleskopmontierung weiterarbeiten“ eingeben. Über **Arbeitsplatz öffnen** den Entwurf prüfen oder das Ziel unmittelbar am Arbeitsplatz eintragen. Bei einer mehrdeutigen Tätigkeit die passende Ansicht wählen.
+
+   Ist **Aus Kontext** mehrdeutig, führt **Arbeitsplatz aktivieren** zur Auswahl **Tätigkeit**. Wähle beispielsweise **Montage** oder präzisiere dein Ziel und nutze erneut **Vorschau**. Erst die bestätigte Aktivierung übernimmt den Arbeitsplatz.
 3. **Vorschau** zeigt den letzten Stand, Materiallücken, verfügbare Maße, Quellen und den nächsten offenen Schritt. Ein Klick auf eine Quelle prüft den Dateistand und öffnet einen Textauszug. Für das Bauteil die Ansicht **Maßvergleich** verwenden. Bei einer geänderten Datei erst den Index aktualisieren.
 4. Über **Arbeitsplatz aktivieren** eine befristete Ansicht für 2 bis 180 Minuten bestätigen. Ein Auftragsschritt wird erst über die gesonderte Bestätigung des Kontrollzentrums erledigt. Eine Übergabe mit überholtem Schritt verfällt.
 5. Unter **Objekte, Entscheidungen und Fortschritt** eine Entscheidung oder den nächsten Arbeitsschritt festhalten. **Fortschritt sichern und beenden** schreibt den bestätigten Eintrag und beendet die Anzeige, Übergaben und Zielregelung im Projekt. Beim nächsten Einstieg steht der Eintrag wieder zur Verfügung.

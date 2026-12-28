@@ -1338,6 +1338,9 @@ class Desk:
             if data.get("action")=="life" or pending and pending[3]=="life":
                 return fail(422,"Persönliche Autonomie · Eingaben, Anmeldecode, Projektfreigaben und Datenstand prüfen.")
             if data.get("action")=="world" or pending and pending[3]=="world":
+                if (data.get("action")=="world" and data.get("verb")=="session"
+                        and isinstance(error,ValueError) and error.args==("Tätigkeit auswählen",)):
+                    return fail(422,"Bitte Tätigkeit auswählen oder das Ziel eindeutiger formulieren.",reason="worldMode")
                 return fail(422,"Arbeitsplatz · Eingaben, Projektfreigaben, Anmeldecode, Messwerte und Dienststatus prüfen.")
             if data.get("action")=="house" or pending and pending[3]=="house":
                 return fail(422,"Hausautomation · Geräte, Szenen, Anmeldecode, Zeitfenster und Freigaben prüfen.")
