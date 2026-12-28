@@ -396,10 +396,11 @@ class Workshop:
             plan = grant["version"]["plan"]
             now = time.monotonic()
             self.read_after = {k: t for k, t in self.read_after.items() if t > now}
-            self.read_after[p, ident] = now + v.READ_SPACING
             values = await self.call(
                 "sensor", "read", device=ident, binding=hint["binding"], plan=plan
             )
+            # A rejected binding never reaches the device or starts the reader's clock.
+            self.read_after[p, ident] = now + v.READ_SPACING
             self.verify(p, ident, grant)
             # The reader is authoritative, also after a web restart or concurrent access.
             if isinstance(values, dict) and set(values) == {"retryMs"}:

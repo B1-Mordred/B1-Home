@@ -416,8 +416,11 @@ class Library(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):
             await self.confirm(preview)
         self.assertFalse(self.get.called)
+        self.assertNotIn(DEV, self.reader.last)
+        self.assertEqual(self.a.wait_ms(P, DEV), 0)
         await self.a.refresh()
         await self.confirm(await self.trial(True))
+        self.assertGreater(self.a.wait_ms(P, DEV), 0)
         self.grant(4, adapters=0)
         self.assertFalse(self.a.leases or self.a.state(P)["devices"])
         self.grant(4)
