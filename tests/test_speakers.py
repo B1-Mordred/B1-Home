@@ -252,6 +252,19 @@ class Rig:
 
 
 class Flow(Rig, unittest.IsolatedAsyncioTestCase):
+    async def test_unavailable_speaker_is_distinct_only_after_authorization(self):
+        self.register()
+        with patch.object(self.h, "worker", AsyncMock(side_effect=[TimeoutError(), {"model":"other"}])) as worker:
+            denied = await self.control("arm", channels=["browser"], code="incorrect")
+            self.assertEqual(denied.status, 403)
+            worker.assert_not_awaited()
+            for op in ("arm", "remember"):
+                r = await self.control(op, channels=["browser"], consent=True)
+                self.assertEqual(r.status, 503)
+                self.assertIn("Sprecherdienst", (await r.json())["error"])
+                self.assertFalse(self.h.valid())
+        await self.arm("browser")
+
     async def test_wipe_discloses_profile_and_limits_and_rechecks_personal_confirmation(self):
         async def preview():
             return await (await self.post("knowledge",action="wipe")).json()

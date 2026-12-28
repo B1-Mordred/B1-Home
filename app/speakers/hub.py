@@ -34,6 +34,10 @@ RETRY = "Zu wenig Sprache für die Stimmprüfung. Bitte alles mit „Meine Anfra
 LEAD_IN = re.compile(r"^meine anfrage lautet\b[\s,:.?!–-]+", re.I)
 
 
+class SpeakerUnavailable(Exception):
+    """The local worker could not confirm the requested model."""
+
+
 @dataclass
 class Access:
     hub: object
@@ -430,6 +434,8 @@ class Speakers:
             if data.get("project") != p:
                 raise ValueError()
             return web.json_response(await self.manage(sid, p, action, data))
+        except SpeakerUnavailable:
+            return fail(503, "Lokaler Sprecherdienst oder Modell für die Stimmprüfung noch nicht bereit. Später erneut prüfen.")
         except UNAVAILABLE:
             return fail(403, "Projekt, Anmeldecode, Freigaben und Stimmprofil prüfen.")
 
@@ -586,9 +592,12 @@ class Speakers:
                 data.get("consent") is not True or data.get("channels") != ["browser"] or self.stations.config
             ):
                 raise ValueError()
-            if (not sources or not any(v.level for v in self.vault.profiles(p))
-                    or (await self.worker("speaker-ready", b""))["model"] != profiles.MODEL):
+            if not sources or not any(v.level for v in self.vault.profiles(p)):
                 raise ValueError()
+            try:
+                ready = (await self.worker("speaker-ready", b""))["model"] == profiles.MODEL
+            except UNAVAILABLE:
+                ready = False
             if (
                 p != self.local(sid)
                 or self.serial != generation
@@ -596,6 +605,8 @@ class Speakers:
             ):
                 raise ValueError()
             self.front.desk.policy.require(p, "speakers", 1)
+            if not ready:
+                raise SpeakerUnavailable()
             self.lock()
             with self.vault.db:
                 inputs.save(self.vault.db, p, sources)
