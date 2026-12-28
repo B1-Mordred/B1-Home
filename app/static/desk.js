@@ -481,7 +481,7 @@
           block($("aiRoutes"),tasks[k]+" · "+(blocked?"Nur Regeln":name(v.name)),
             reason+(v.suggestion?" · Empfehlung "+suggestion:""));
         }
-        $("aiLimit").textContent="Modellwahl wirksam bis Stufe "+p.effective+" · Planung bis Stufe "+p.planLimit+" · "+manager.reviews+" lokale Zweitprüfungen seit Routerstart";
+        $("aiLimit").textContent="Modellwahl wirksam bis Stufe "+p.effective+" · Aufträge bis Stufe "+p.planLimit+" · "+manager.reviews+" lokale Zweitprüfungen seit Routerstart";
         options("aiLevel",["0 · Feste Route","1 · Empfehlungen ansehen","2 · Qwen4 oder manuelle Wahl",
           "3 · Nach Qualität und Last wählen","4 · Unsichere Antworten erneut prüfen"]
           .map((label,i)=>[i,label]).slice(0,s.policy.maximum+1));
@@ -495,7 +495,16 @@
             $(id).value="auto";
           }else $(id).value=current;
         }
-        $("aiRetest").disabled=!manager.automatic||!s.automation||manager.busy||Math.min(s.policy.level,s.policy.tools.plan)<3;
+        const reasons=[];
+        if(s.policy.maximum<3)reasons.push("Globale Obergrenze auf "+s.policy.maximum+".");
+        else if(s.policy.level<3)reasons.push("Projektstufe auf "+s.policy.level+".");
+        if(s.policy.tools.plan<3)reasons.push("Aufträge auf "+s.policy.tools.plan+".");
+        if(reasons.length)reasons.push("Für eine Neumessung ist jeweils mindestens Stufe 3 nötig. Grenzen unter Arbeit → Autonomie prüfen.");
+        if(!s.automation)reasons.push("Die Automatisierung ist ausgeschaltet.");
+        if(!manager.automatic)reasons.push("Der automatische Modellvergleich ist ausgeschaltet.");
+        if(manager.busy)reasons.push("Der Modellmanager ist gerade belegt.");
+        $("aiRetest").disabled=reasons.length>0;
+        $("aiRetestReason").textContent=reasons.length?"Neumessung gesperrt. "+reasons.join(" "):"";
         $("aiSave").disabled=Math.min(s.policy.level,s.policy.tools.plan)<2;
         const asr=manager.speech,counts=asr?.counts;
         $("aiSpeech").textContent=counts?["Spracherkennung · "+(asr.available.includes("nano")?"Cohere Nano":"Whisper"),

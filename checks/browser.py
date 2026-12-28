@@ -555,8 +555,13 @@ async def main():
                             await page.click("#dialogLearning summary")
                             await page.click("#aiPanel summary")
                             assert await page.input_value("#aiLevel")=="3"
-                            assert "Modellwahl wirksam bis Stufe 2 · Planung bis Stufe 2" in await page.inner_text("#aiLimit")
+                            assert "Modellwahl wirksam bis Stufe 2 · Aufträge bis Stufe 2" in await page.inner_text("#aiLimit")
                             assert await page.is_disabled("#aiRetest")
+                            assert "aiRetestReason" in await page.get_attribute("#aiRetest","aria-describedby")
+                            reason=await page.inner_text("#aiRetestReason")
+                            assert "Aufträge auf 2" in reason and "mindestens Stufe 3" in reason
+                            assert "Projektstufe auf 2" in reason and "Arbeit → Autonomie" in reason
+                            assert not await page.is_disabled("#aiSave")
                             ratings=engine.manager.rows["analysis"]
                             ratings.extend([[True,"",100] for _ in range(13)]+[[False,"selection",110]])
                             await page.click("#refreshLoad")

@@ -2006,8 +2006,9 @@
         <small>Stimmrechte und Projektgrenzen gelten weiterhin. Bei Ressourcenmangel wechselt der Kurzdialog zur CPU. Logik und Zielauswahl haben eigene Prüfungen.</small>
         <label>Lokaler Anmeldecode<input id="aiCode" type="password" maxlength="64" autocomplete="off"></label>
         <div class="row"><button id="aiSave" type="button" class="primary">Auswahl prüfen</button>
-          <button id="aiRetest" type="button">Alle Modelle neu messen</button></div>
-        <small>Eine neue Messreihe ersetzt die bisherigen synthetischen Messungen für ganz B1.</small>
+          <button id="aiRetest" type="button" aria-describedby="aiRetestReason aiRetestScope">Alle Modelle neu messen</button></div>
+        <small id="aiRetestReason" role="status"></small>
+        <small id="aiRetestScope">Eine neue Messreihe ersetzt die bisherigen synthetischen Messungen für ganz B1.</small>
       </details>
       <p id="aiSpeech"></p>
       <p id="aiSupply" role="status" hidden></p>
