@@ -154,7 +154,7 @@ class Gateway:
             raise ValueError()
         if row["kind"] == "photo":
             mode = "original"
-        if audio and mode == "original":
+        elif (audio and mode == "original") or (row["kind"] == "track" and mode == "copy"):
             mode = "convert"
         if receiver and receiver.mode == "plex":
             if mode != "original":

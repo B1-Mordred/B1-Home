@@ -164,7 +164,8 @@ async def run():
                         "webEnabled": False,
                     },
                 )
-                async with TestServer(front.app()) as server, async_playwright() as pw:
+                async with TestServer(service.app("loop")) as raw, TestServer(front.app()) as server, async_playwright() as pw:
+                    service.loopback = str(raw.make_url("/watch/"))
                     front.port = server.port
                     browser = await pw.chromium.launch(
                         headless=True,

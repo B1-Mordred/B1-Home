@@ -81,6 +81,19 @@ class CameraFree(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(ValueError):
                 library.open_file(self.root, value)
 
+    async def test_music_copy_reports_actual_conversion(self):
+        async with aiohttp.ClientSession() as http:
+            service = gateway.Gateway({"sources": [SOURCE]}, http, self.root)
+            provider = type("Audio", (), {"details": AsyncMock(return_value={"audio": ["PCM"]})})()
+            row = dict(id="demo", source="films", title="Probe", kind="track", duration=14000,
+                       genres="", mime="audio/wav")
+            for mode, expected, mime in (("original", "original", "audio/wav"),
+                                         ("copy", "convert", "audio/mpeg"),
+                                         ("convert", "convert", "audio/mpeg")):
+                session = await service.start(P, "", provider, row, None, {"mode": mode})
+                self.assertEqual((session["mode"], session["mime"]), (expected, mime))
+                await service.close(service.sessions[session["key"]], False)
+
     async def test_local_nfo_no_external_entities(self):
         sidecar = self.share / "Sonne.nfo"
         sidecar.write_text(
