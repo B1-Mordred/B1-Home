@@ -12,7 +12,7 @@ from difflib import SequenceMatcher
 
 import aiohttp
 from .common import auth, events, key
-from .web import HERMES, ROUTER, VOICE
+from .web import HERMES, ROUTER, STATUS_CACHE_SECONDS, VOICE
 
 UI = "http://web:8787/api/"
 
@@ -54,11 +54,16 @@ async def run(quick=False):
                         "characters":length}
 
         async def devices():
-            async with http.get(UI+"status") as res:
-                s = await res.json()
-            if s["remote"]:
+            async with http.get(UI + "status", allow_redirects=False, timeout=15) as res:
+                if res.status != 200:
+                    raise RuntimeError(f"HTTP {res.status} beim Dienststatus")
+                state = await res.json()
+            if state["remote"] is not False:
                 raise RuntimeError("Live-Test nur lokal zulässig")
-            return {k:s[k] for k in ("fast","quality","hermes","voice")}
+            ready = {k: state[k] for k in ("fast", "quality", "hermes", "voice")}
+            if any(type(value) is not bool for value in ready.values()):
+                raise ValueError("Ungültiger Dienststatus")
+            return ready
 
         async def speech():
             phrase = "Heute ist ein guter Tag für eine kurze Pause."
@@ -137,6 +142,11 @@ async def run(quick=False):
                 print(label,"FEHLER",type(exc).__name__, str(exc) if type(exc) is RuntimeError else "",flush=True)
 
         status = await devices()
+        if not all(status.values()):
+            # A startup miss can outlive the container health check in the Web cache.
+            # Refresh the entire snapshot once, before any action is sent.
+            await asyncio.sleep(STATUS_CACHE_SECONDS + 0.1)
+            status = await devices()
         print("Dienste", status)
         results.update(status)
         await test("chat",lambda:chat("fast", "fast"))

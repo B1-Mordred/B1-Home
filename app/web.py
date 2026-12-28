@@ -33,6 +33,7 @@ ROUTER = "http://router:8080/v1"
 HERMES = "http://hermes:8642"
 VOICE = "http://voice:8090"
 SEARCH = "http://research:8095"
+STATUS_CACHE_SECONDS = 4
 # Fixed diagnostics run in a disposable session. The ALSA container has no probe key.
 PROBES = {
     "fast": {"prompt": "Was prüft ./b1 doctor?", "mode": "fast"},
@@ -277,7 +278,7 @@ class Front:
                     check(self,"hermes",HERMES + "/health",self.hermes_headers),
                     check(self,"voice",VOICE + "/health",self.voice_headers),
                     check(self,"search",SEARCH + "/health",self.research_headers))
-                self.cache = time.monotonic() + 4, {
+                self.cache = time.monotonic() + STATUS_CACHE_SECONDS, {
                     "fast": self.fast in ids, "quality": self.agent in ids, "hermes": agent,
                     "services": dict(self.health.state),
                     "textAnalysis": not self.remote and self.governor.context < model_context.HERMES_MIN,

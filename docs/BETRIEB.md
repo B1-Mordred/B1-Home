@@ -19,6 +19,12 @@ vergleichen und bei Abweichung die Abnahme offenlassen. Nach einem regulären
 Systemstart die lokale Analyse und die Dienstgesundheit erneut prüfen. Manuell
 angehaltene Dienste bleiben angehalten.
 
+Die lokale Abnahme mit `./b1 smoke` prüft zuerst den Dienststatus. Meldet
+Web beim Start einen Dienst als noch nicht bereit, wartet die Prüfung
+einmal knapp über die vier Sekunden des Statuscaches hinaus und liest dann
+den gesamten Status erneut. Bleibt ein Dienst unerreichbar, schlägt die
+Abnahme fehl. Chat, Sprach- und Werkzeugaufträge werden dabei nicht wiederholt.
+
 ### Wenn die Analyse auf die GPU wartet
 
 Unter **Einstellungen → System → Analyse** zeigt JARVIS bei blockiertem
