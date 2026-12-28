@@ -128,7 +128,8 @@ class Isolation(unittest.TestCase):
 
 class ModelSources(RepositoryFixture):
     def test_explicit_code_and_frozen_results(self):
-        names = {"wled.yaml", "discovery.yaml", "deploy/Coherefile", "app/local_profiles.py", "tools/B1-Modellvergleich/vergleich.py",
+        generator = "tools/build_discovery_catalog.py"
+        names = {generator, "wled.yaml", "discovery.yaml", "deploy/Coherefile", "app/local_profiles.py", "tools/B1-Modellvergleich/vergleich.py",
                  "tools/B1-Medientest/cohere_asr.py", "tools/B1-Medientest/cohere_2.json"}
         report = "testergebnisse/versuch/bericht.json"
         for name in names | {report}:
@@ -146,9 +147,11 @@ class ModelSources(RepositoryFixture):
                 self.assertNotIn(report, src.getnames())
                 self.assertNotIn("wled.yaml", src.getnames())
                 self.assertNotIn("discovery.yaml", src.getnames())
+                self.assertNotIn(generator, src.getnames())
                 self.assertEqual("tools/B1-Medientest/cohere_asr.py" in src.getnames(), suite == "web")
         for path in (report, "wled.override.yaml", "wled.local.yaml", "discovery.local.yaml", "discovery.override.yaml",
                      "deploy/Coherefile.local", "deploy/Otherfile", "app/local_notes.py", "app/local_profiles.local.py",
+                     "tools/build_discovery_catalog.local.py", "tools/other.py",
                      "tools/B1-Modellvergleich/test_fremd.py", "tools/B1-Medientest/.env",
                      "tools/B1-Medientest/../audio.py", "tools/privat/lauf.py"):
             with self.subTest(path=path), self.assertRaises(ValueError):
