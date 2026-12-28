@@ -401,7 +401,8 @@
         <div class="lifeGrid"><label>Raum<select id="lifePlace"></select></label><label>Dokument<select id="lifeDocument"></select></label>
         <label>Begriff oder Maß<input id="lifeQuery" maxlength="110" placeholder="Halter 80 mm"></label></div>
         <label>Optionales Foto<input type="file" id="lifeImage" accept="image/png,image/jpeg" capture="environment"></label>
-        <button id="lifeCompare">Belege abgleichen</button><div id="lifeResult"></div>
+        <p id="lifeRoomHint" role="status" hidden>Für den Abgleich wird ein Raum benötigt. Bitte unter Geräte einen Raum einrichten und den Bereich neu öffnen.</p>
+        <button id="lifeCompare" aria-describedby="lifeRoomHint" disabled>Belege abgleichen</button><div id="lifeResult"></div>
       </details>
       <details id="lifeTerminals"><summary>Verteilte Raumterminals</summary>
         <p>Terminals im Arbeitsplatz koppeln. Die Raumansicht gilt nur für die gewählten Sensoren. Ein privater Arbeitsstand braucht eine eigene Übergabe.</p>

@@ -38,6 +38,8 @@ window.lifeUI=({panel,sendAction,confirmAction,action,bind,options,block,val,sho
     const places=data.rooms.map(n=>[n,n]);
     for(const k of ["Room","Location"])options("life"+k,[["","Projektweit"],...places]);
     options("lifePlace",places);
+    el("RoomHint").hidden=!!get("Place");
+    el("Compare").disabled=!get("Place");
     options("lifeLink",[["","Ohne Ziel"],...data.goals.map(g=>[g.ref,g.body.title])]);
     options("lifeDocument",[["","Ohne Dokument"],...data.docs.map(d=>[d.id,d.name])]);
     if(fill){
@@ -182,6 +184,7 @@ window.lifeUI=({panel,sendAction,confirmAction,action,bind,options,block,val,sho
   on("Configure",()=>save("profile",{style:get("Style"),learn:check("Learn"),rate:num("Rate"),days:num("Retention")}));
   on("Follow",()=>save("follow",{minutes:num("Window"),capture:check("Capture"),optimize:check("Optimize"),person:get("Voice")}));
   on("Compare",async()=>{
+    if(!get("Place"))throw new Error(el("RoomHint").textContent);
     set("Result");const mark=version,f=el("Image").files[0];
     const a={subject:get("Query"),room:get("Place")},d=data.docs.find(x=>x.id===Number(get("Document")));
     if(d)a.document={id:d.id,hash:d.hash};

@@ -4,6 +4,7 @@ import os
 import sys
 import time
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 from aiohttp import web
@@ -14,6 +15,7 @@ import initiative_browser as baseline
 import test_integration as integration
 
 from app import authority
+from app.life import model
 from app.nodes import catalog as c
 from app.nodes import twin
 
@@ -127,7 +129,18 @@ class Browser(baseline.Browser):
                 await owner.fill("#code", key)
                 await owner.click("#login button")
                 await owner.click("#work")
+                graph = model.graph
+                for places in ([], ["werkbank"]):
+                    with patch.object(model, "graph", lambda d, project: dict(graph(d, project), rooms=places)):
+                        await owner.click("#lifeNav")
+                        await owner.click("#lifeFusion > summary")
+                        self.assertEqual(await owner.is_visible("#lifeRoomHint"), not places)
+                        self.assertEqual(await owner.is_disabled("#lifeCompare"), not places)
+                        await owner.click("#deskClose")
+                        await owner.click("#work")
                 await owner.click("#lifeNav")
+                await owner.wait_for_selector("#lifePlace option:nth-child(2)", state="attached")
+                self.assertFalse(await owner.is_disabled("#lifeCompare"))
                 before = desk.policy.view(p), desk.policy.stopped
                 for keyboard in (False, True):
                     link = owner.locator("#lifePower")
