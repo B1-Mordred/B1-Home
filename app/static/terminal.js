@@ -260,9 +260,29 @@
    }
    set("comfort",[...notes].join(" · "));
  }
+ const uncertain="Stopp nicht bestätigt. An B1 prüfen. Für eine neue Verbindung erneut koppeln.";
+ function disconnected(pending){
+   blank(true);
+   set("status",pending?uncertain:"Verbindung beendet. Neu koppeln.",pending?"error":"");
+ }
+ window.addEventListener("storage",event=>{
+   if(event.key==="b1.paired"&&event.newValue!=="1"&&key==="@paired")
+     disconnected(event.newValue==="pending");
+ });
  $("roomStop").onclick=async()=>{
-   try{await call("roomStop");try{localStorage.removeItem("b1.paired");}catch{}blank(true);set("status","Raumfreigabe beendet. Separate Geräteaufträge vor Ort prüfen.");}
-   catch{blank(true);set("status","Stopp nicht bestätigt. An B1 prüfen.","error");}
+   if(!key)return;
+   const token=key;
+   // Erst die automatische Wiederverbindung sperren, auch bei verlorener Antwort.
+   try{localStorage.setItem("b1.paired","pending");}
+   catch{try{localStorage.removeItem("b1.paired");}catch{}}
+   disconnected(true);
+   const rev=serial;
+   try{
+     const answer=await call("roomStop",{},token);
+     if(rev!==serial||answer?.closed!==true)return;
+     try{if(localStorage.getItem("b1.paired")==="pending")localStorage.removeItem("b1.paired");}catch{}
+     set("status","Raumfreigabe beendet. Separate Geräteaufträge vor Ort prüfen.");
+   }catch{/* Der unbestätigte Stopp bleibt sichtbar. */}
  };
  $("countdown").onclick=()=>{until=until?0:performance.now()+300000;clock();};
  function clock(){
@@ -447,6 +467,10 @@
  window.addEventListener("pagehide",()=>blank(true));
  window.addEventListener("online",()=>{after=0;poll();});
  window.addEventListener("pageshow",e=>{if(e.persisted)location.reload();});
- try{if(localStorage.getItem("b1.paired")==="1"){restart=true;connected("@paired");}}catch{}
+ try{
+   const paired=localStorage.getItem("b1.paired");
+   if(paired==="1"){restart=true;connected("@paired");}
+   else if(paired==="pending")disconnected(true);
+ }catch{}
  setInterval(()=>{if(mode&&performance.now()-last>7000)blank();poll();},2200);
 })();

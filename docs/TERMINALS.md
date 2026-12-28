@@ -196,3 +196,7 @@ sh update.sh verify "$HOME/jarvis-keys/esp.pub" "$image" firmware.sig
 2. Arbeitsstand übergeben, am zweiten Gerät übernehmen und auf dem ersten das Ausblenden prüfen. Bei Vollterminals die freigegebene Baugruppe drehen und die Freigabe entziehen.
 3. WLAN unterbrechen und wieder verbinden. Nach längerer Unterbrechung müssen private Inhalte fehlen. Ein Festgerät soll nach dem Neustart bei gültiger Sitzung ohne erneute Kopplung erreichbar sein.
 4. Am B1 die Kopplung eines ausgeschalteten Geräts widerrufen. Beim nächsten Start muss eine neue Kopplung erforderlich sein.
+
+### Raumregelung stoppen
+
+**Haushaltsregelung hier stoppen und trennen** leert die Raumansicht sofort und sperrt die automatische Wiederverbindung in diesem Browserprofil. Bleibt die Bestätigung aus, prüfe die Regelung und separate Geräteaufträge direkt am B1. Auch ein Neuladen gilt dann nicht als Erfolg. Für eine erneute Verbindung das Terminal bewusst wieder koppeln.

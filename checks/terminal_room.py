@@ -1,0 +1,51 @@
+"""Isolated room display with synthetic status replies and no physical device."""
+
+
+async def check_room(tab, url):
+    state = dict(stop=503, polls=0, hints=False, serial=1, lux=20, sample=1)
+
+    async def reply(route):
+        op = route.request.url.rsplit("/", 1)[-1]
+        if op == "roomStop":
+            if state["stop"] == 0:
+                return await route.abort()
+            return await route.fulfill(status=state["stop"], json={"closed": state["stop"] == 200})
+        if op == "poll":
+            state["polls"] += 1
+            if state.get("failure"):
+                return await route.fulfill(status=state["failure"], json={})
+            reading = dict(metric="lux", channel="light", sample=state["sample"],
+                           label="Licht", unit="lx", value=state["lux"], age=0)
+            feed = dict(room="Beispiel", name="Test", values=[reading], serial=state["serial"],
+                        hints=state["hints"])
+            return await route.fulfill(json=dict(feed=feed, operatingMode=state.get("mode", "normal")))
+        await route.abort()
+
+    await tab.route("**/view/*", reply)
+    await tab.goto(url)
+
+    async def connect():
+        await tab.evaluate('localStorage.setItem("b1.paired","1")')
+        await tab.reload()
+        await tab.wait_for_selector('#readings:has-text("lx")')
+
+    for status in (503, 0, 200):
+        state["stop"] = status
+        await connect()
+        await tab.click("#roomStop")
+        await tab.wait_for_selector("#join")
+        message = "Raumfreigabe beendet" if status == 200 else "Stopp nicht bestätigt"
+        await tab.wait_for_selector(f'#status:has-text("{message}")')
+        assert await tab.text_content("#readings") == ""
+        before = state["polls"]
+        await tab.reload()
+        await tab.wait_for_selector("#join")
+        assert state["polls"] == before
+        assert ("Stopp nicht bestätigt" in await tab.text_content("#status")) == (status != 200)
+
+    await connect()
+    state["failure"] = 403
+    await tab.evaluate('dispatchEvent(new Event("online"))')
+    await tab.wait_for_selector('#status:has-text("Neu koppeln")')
+    assert await tab.evaluate('localStorage.getItem("b1.paired")') is None
+    await tab.close()

@@ -12,6 +12,7 @@ from playwright.async_api import async_playwright
 
 sys.path[:0] = [str(Path(__file__).resolve().parents[1] / f) for f in (".", "tests", "checks")]
 import initiative_browser as baseline
+from terminal_room import check_room
 import test_integration as integration
 
 from app import authority
@@ -114,6 +115,7 @@ class Browser(baseline.Browser):
                 )
                 return tab
 
+            await check_room(await page(390), str(site.make_url("/terminal.html")))
             owner = await page(1250)
             key = integration.secret("login")
 
