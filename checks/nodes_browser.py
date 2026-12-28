@@ -276,6 +276,22 @@ class Browser(baseline.Browser):
                     await self.check_recovery(page)
                     await page.click("#deskClose")
                     self.assertEqual(await page.text_content("#nodePlan"), "")
+                    # The countdown is advisory. Its expiry may only enable a fresh request.
+                    await page.evaluate("""() => {
+                      const row={name:"Probe",saved:true,current:"v",versions:["v"],values:[]};
+                      const ui=window.discoveryUI({panel:{open:false},bind:()=>{},val:id=>$(id).value,
+                        sendAction:()=>{throw Error("Kein automatischer Lesetest erlaubt");}});
+                      ui.render({project:"Probe",discovery:{level:4,devices:[]},adapters:{
+                        level:4,automatic:true,background:true,versions:[{digest:"v",mapping:[]}],
+                        devices:[{...row,id:"a",retryMs:900},{...row,id:"b",retryMs:0}]}});
+                      const blocked=()=>["Trial","Activate","Persist"].map(id=>$("adapter"+id).disabled);
+                      if(!blocked().every(Boolean)||!$("adapterInfo").textContent.includes("Lesetest in"))throw Error("Wartezeit");
+                      $("adapterDevice").value="b";$("adapterDevice").onchange();
+                      if(blocked().some(Boolean))throw Error("Falscher Sensor gesperrt");
+                      $("adapterDevice").value="a";$("adapterDevice").onchange();
+                      if(!blocked().every(Boolean))throw Error("Wartezeit beim Wechsel verloren");
+                    }""")
+                    await page.wait_for_function('()=>!$("adapterActivate").disabled&&!$("adapterTrial").disabled&&!$("adapterPersist").disabled')
                     # Exercise both handlers against a local stub, without raising the device cap.
                     await page.evaluate("""async () => {
                         const handlers={}, calls=[], input=$("wledMinutes");

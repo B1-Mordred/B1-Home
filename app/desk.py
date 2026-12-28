@@ -22,7 +22,7 @@ from .valetudo.protocol import ActionBlocked
 from .wled.control import Lights
 from .cinema.control import Cinema
 from .discovery.directory import Directory
-from .adapters.manager import Workshop
+from .adapters.manager import SensorWait, Workshop
 from .automation import Center
 from .world import World
 from .life import Life
@@ -1305,6 +1305,8 @@ class Desk:
         except personal.CardChanged:
             return fail(422,"Der Stand hat sich geändert. Aktuellen Stand vergleichen und erneut prüfen.",
                         reason="cardChanged")
+        except SensorWait as error:
+            return fail(429,str(error),reason="adapterWait")
         except LessonEnded as error:
             return fail(422,str(error),reason="lessonEnded")
         except (agenda.RuleBlocked, LocationProblem, StandingProblem, SurveyError, SuggestionError, inventory.Problem, ActionBlocked, ComparisonFailed) as error:

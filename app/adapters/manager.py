@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import math
 import os
 import secrets
 import time
@@ -36,6 +37,11 @@ DEFAULT = {c.digest(doc["family"]): v.describe(doc) for doc in v.BUILTINS}
 INTERVAL = 60
 
 
+class SensorWait(ValueError):
+    def __init__(self, milliseconds):
+        super().__init__(f"Bitte noch {math.ceil(milliseconds / 1000)} s bis zum nächsten Lesetest dieses Sensors warten. Keine neue Freigabe.")
+
+
 class Workshop:
     def __init__(self, desk):
         self.d = desk
@@ -56,6 +62,7 @@ class Workshop:
         self.notes = {}
         self.generation = {}
         self.inflight = set()
+        self.read_after = {}
         self.io = asyncio.Lock()
         self.background = os.getenv("B1_HOME_AUTOMATION", "true") == "true"
         self.restoring_until = time.monotonic() + 90
@@ -380,14 +387,25 @@ class Workshop:
             raise ValueError()
         return target
 
+    def wait_ms(self, p, ident):
+        return max(0, math.ceil((self.read_after.get((p, ident), 0) - time.monotonic()) * 1000))
+
     async def read(self, p, ident, grant):
         async with self.io:
             hint = self.verify(p, ident, grant)
             plan = grant["version"]["plan"]
+            now = time.monotonic()
+            self.read_after = {k: t for k, t in self.read_after.items() if t > now}
+            self.read_after[p, ident] = now + v.READ_SPACING
             values = await self.call(
                 "sensor", "read", device=ident, binding=hint["binding"], plan=plan
             )
             self.verify(p, ident, grant)
+            # The reader is authoritative, also after a web restart or concurrent access.
+            if isinstance(values, dict) and set(values) == {"retryMs"}:
+                delay = c.integer(values["retryMs"], 1, v.READ_SPACING * 1000)
+                self.read_after[p, ident] = time.monotonic() + delay / 1000
+                raise SensorWait(delay)
             if not isinstance(values, dict) or set(values) != {
                 m["output"] for m in plan["mapping"]
             }:
@@ -448,6 +466,9 @@ class Workshop:
                 if self.leases.get(key) is grant:
                     grant["next"] = time.monotonic() + INTERVAL
                     self.note(key, grant, "Messung geprüft", values)
+            except SensorWait:
+                if self.leases.get(key) is grant:
+                    grant["next"] = self.read_after[key]
             except FAIL:
                 self.rollback(key, grant)
             finally:
@@ -584,6 +605,7 @@ class Workshop:
                     "room": row["room"],
                     "suffix": hint["suffix"],
                     "saved": row["saved"],
+                    "retryMs": self.wait_ms(p, ident) if row["saved"] and level >= 3 else 0,
                     "model": doc["family"] if doc else "",
                     "versions": [r["digest"] for r in ready],
                     "current": current["digest"] if current else "",
@@ -641,6 +663,8 @@ class Workshop:
             for r in self.versions(p, target["family"])
             if r["digest"] == data["digest"]
         ]
+        if delay := self.wait_ms(p, ident):
+            raise SensorWait(delay)
         plan = version["plan"]
         doc = plan["document"]
         payload = {

@@ -7,15 +7,17 @@ window.discoveryUI=({panel,sendAction,confirmAction,bind,reload,val})=>{
   const current=()=>model?.devices.find(r=>r.id===selected&&r.editable);
   const title=r=>r.name?[r.name,r.room].filter(Boolean).join(" · "):r.title+" · "+r.id.slice(0,8);
   const fresh=r=>!r.saved&&!r.managed;
-  let lab=null;
+  let lab=null,labAt=0,waitTimer;
   const sensor=()=>lab?.devices.find(row=>row.id===val("adapterDevice"));
   function resetLab(){
+    clearTimeout(waitTimer);
     lab=null;$("adapterPanel").hidden=true;
     $("adapterImport").open=$("adapterVersions").open=false;
     $("adapterDoc").value="";
     for(const id of ["adapterGrants","adapterCount","adapterIntro","adapterInfo","adapterLibrary","adapterResult","adapterDevice","adapterVersion"])text(id,"");
   }
   function showSensor(change=false){
+    clearTimeout(waitTimer);
     const row=sensor();
     $("adapterSelection").hidden=!row;
     if(!row){text("adapterInfo","");text("adapterResult","");text("adapterVersion","");return;}
@@ -26,13 +28,15 @@ window.discoveryUI=({panel,sendAction,confirmAction,bind,reload,val})=>{
     select.replaceChildren(...versions.map(r=>new Option("V"+r.revision+" · "+r.origin+" · "+r.passed+" Tests",r.digest)));
     if(choice)select.value=choice.digest;
     select.disabled=!choice;
-    const mayRead=Boolean(row.saved&&lab.level>=3&&choice);
+    const remaining=Math.max(0,Math.ceil(((row.retryMs||0)-(performance.now()-labAt))/1000));
+    const mayRead=Boolean(row.saved&&lab.level>=3&&choice&&!remaining);
+    if(remaining)waitTimer=setTimeout(()=>showSensor(),Math.min(1000,Math.max(1,labAt+row.retryMs-performance.now())));
     $("adapterTrial").disabled=!mayRead;
     $("adapterActivate").disabled=!mayRead||!lab.automatic;
     $("adapterPersist").hidden=!lab.background;
-    $("adapterPersist").disabled=!mayRead;
+    $("adapterPersist").disabled=!mayRead||!lab.background;
     $("adapterStop").hidden=!row.active;
-    text("adapterInfo",[row.status,choice&&choice.mapping.join(" · "),
+    text("adapterInfo",[remaining?"Nächster Lesetest in "+remaining+" s. Danach erneut bestätigen.":"",row.status,choice&&choice.mapping.join(" · "),
       !row.saved?"Für einen echten Test zuerst im Verzeichnis benennen.":lab.level<3?"Lesetest ab Stufe 3.":!lab.automatic?"Automatische Messung ab Stufe 4 mit freigegebenen Regeln.":lab.background?"Dauerbetrieb gilt auch nach Abmeldung und Neustart. Die andere Automatik endet mit der Sitzung.":"Freigabe gilt bis zum Ende dieser Sitzung.",
       row.active?(row.permanent?"Dauerbetrieb · V":"Sitzung · V")+row.active:""].filter(Boolean).join(" · "));
     text("adapterResult",[row.result,...row.values].filter(Boolean).join(" · "));
@@ -40,7 +44,7 @@ window.discoveryUI=({panel,sendAction,confirmAction,bind,reload,val})=>{
   function renderLab(data){
     if(!data?.level){resetLab();return;}
     const prev=sensor(),id=prev?.id;
-    lab=data;
+    lab=data;labAt=performance.now();
     $("adapterPanel").hidden=false;
     const grants=$("adapterGrants");grants.replaceChildren();
     for(const grant of lab.persistent||[]){
@@ -71,12 +75,19 @@ window.discoveryUI=({panel,sendAction,confirmAction,bind,reload,val})=>{
   }
   async function adapter(verb,monitor=false,permanent=false,device=""){
     const row=sensor(),project=scope;
+    async function request(action,data){
+      try{return await sendAction(action,data);}
+      catch(error){
+        if(error.reason==="adapterWait"&&panel.open&&scope===project)await reload();
+        throw error;
+      }
+    }
     if(verb==="stop"){
       const result=await sendAction("adapter",{verb,value:{device:device||row.id}});
       await reload();return result.text;
     }
     const value=verb==="import"?{source:val("adapterDoc")}:{device:row.id,digest:val("adapterVersion"),monitor,permanent};
-    const preview=await sendAction("adapter",{verb,value});
+    const preview=await request("adapter",{verb,value});
     $("stepUp").hidden=false;$("extraCode").value="";
     let ok,code;
     try{ok=await confirmAction(preview.preview);code=val("extraCode");}
@@ -85,7 +96,7 @@ window.discoveryUI=({panel,sendAction,confirmAction,bind,reload,val})=>{
       if(panel.open&&scope===project)await sendAction("discard");
       return "Verworfen.";
     }
-    const result=await sendAction("confirm",{token:preview.token,code});
+    const result=await request("confirm",{token:preview.token,code});
     if(verb==="import")$("adapterDoc").value="";
     await reload();return result.text;
   }

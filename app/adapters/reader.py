@@ -1,6 +1,7 @@
 """Read a single approved public sensor report, never a caller-provided address."""
 
 import asyncio
+import math
 import re
 import time
 from pathlib import Path
@@ -129,13 +130,12 @@ class Reader:
         row = rows[ident]
         doc = v.check(data["plan"])["document"]
         now = time.monotonic()
-        self.last = {k: t for k, t in self.last.items() if now - t < 10}
-        if (
-            c.digest(row) != data["binding"]
-            or c.digest(doc["family"]) != row["family"]
-            or ident in self.last
-            or len(self.last) >= 16
-        ):
+        self.last = {k: t for k, t in self.last.items() if now - t < v.READ_SPACING}
+        if c.digest(row) != data["binding"] or c.digest(doc["family"]) != row["family"]:
+            raise ValueError()
+        if ident in self.last:
+            return {"retryMs": math.ceil((self.last[ident] + v.READ_SPACING - now) * 1000)}
+        if len(self.last) >= 16:
             raise ValueError()
         self.last[ident] = now
         payload = await get(row["ip"], doc["path"])

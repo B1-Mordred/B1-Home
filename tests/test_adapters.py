@@ -268,6 +268,37 @@ class Library(unittest.IsolatedAsyncioTestCase):
             "trial", device=DEV, digest=device["current"], monitor=monitor
         )
 
+    def expire_test_interval(self):
+        self.reader.last[DEV] -= v.READ_SPACING
+        self.a.read_after[P, DEV] -= v.READ_SPACING
+
+    async def test_cooldown_is_per_device_and_never_activates_or_renews_a_grant(self):
+        await self.register()
+        await self.save()
+        await self.confirm(await self.trial())
+        self.assertGreater(self.a.state(P)["devices"][0]["retryMs"], 0)
+        self.assertEqual(self.a.wait_ms(P, c.digest("other")), 0)
+        with self.assertRaises(manager.SensorWait):
+            await self.trial(True)
+        self.assertFalse(self.a.leases)
+        # A restarted web service may not yet know the reader's deadline.
+        self.a.read_after.clear()
+        with self.assertRaises(manager.SensorWait):
+            await self.confirm(await self.trial(True))
+        self.get.assert_awaited_once()
+        self.assertFalse(self.a.leases or self.a.background_rows())
+        self.expire_test_interval()
+        self.assertEqual(self.a.state(P)["devices"][0]["retryMs"], 0)
+        fresh = await self.trial(True)
+        self.assertFalse(self.a.leases)
+        await self.confirm(fresh)
+        self.assertEqual(self.get.await_count, 2)
+        await self.req("stop", device=DEV)
+        self.expire_test_interval()
+        await self.a.poll()
+        self.assertFalse(self.a.leases)
+        self.assertEqual(self.get.await_count, 2)
+
     async def test_default_autodesign_and_reuse_without_network(self):
         self.grant(2)
         self.network({DEV: target("airgradient")})
@@ -343,17 +374,17 @@ class Library(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Temperatur 20", self.a.spoken(P))
         self.a.notes[P, DEV]["at"] -= 91
         self.assertNotIn("Temperatur", self.a.spoken(P))
-        self.reader.last.clear()
+        self.expire_test_interval()
         await self.register({**DOC, "path": "/api/status"})
         await self.confirm(await self.trial(True))
         self.assertEqual(self.a.leases[P, DEV]["version"]["rev"], 2)
         self.get.return_value = {**LIVE, "pressure_pa": None}
-        self.reader.last.clear()
+        self.expire_test_interval()
         self.a.leases[P, DEV]["next"] = 0
         await self.a.poll()
         self.assertEqual(self.a.leases[P, DEV]["version"]["rev"], 1)
         self.assertIn("Rückkehr", self.a.state(P)["devices"][0]["result"])
-        self.reader.last.clear()
+        self.expire_test_interval()
         self.a.leases[P, DEV]["next"] = 0
         await self.a.poll()
         self.assertFalse(self.a.leases)
@@ -433,13 +464,13 @@ class Library(unittest.IsolatedAsyncioTestCase):
         await self.a.poll()
         self.assertFalse(self.a.leases or self.a.state(P)["devices"])
         self.s["private"] = False
-        self.reader.last.clear()
+        self.expire_test_interval()
         await self.confirm(await self.trial(True))
         self.s["expiry"] = time.monotonic() - 1
         await self.a.poll()
         self.assertFalse(self.a.leases)
         self.s.pop("expiry")
-        self.reader.last.clear()
+        self.expire_test_interval()
         await self.confirm(await self.trial(True))
         self.d.initiative.emergency(P)
         self.assertFalse(self.a.leases or self.a.state(P)["devices"])
@@ -480,6 +511,15 @@ class Web(unittest.IsolatedAsyncioTestCase):
     listen = integration.Integration.listen
     login = integration.Integration.login
     post = integration.Integration.post
+
+    async def test_wait_response_is_distinct_from_an_invalid_measurement(self):
+        await self.login()
+        with patch.object(self.front.desk.adapters, "request", side_effect=manager.SensorWait(1300)):
+            result = await self.post("desk", project="Allgemein", action="adapter", verb="trial", value={})
+        self.assertEqual(result.status, 429)
+        error = (await result.json())["error"]
+        self.assertEqual(error["reason"], "adapterWait")
+        self.assertIn("2 s", error["message"])
 
     async def test_real_model_router_and_authenticated_import(self):
         await self.login()

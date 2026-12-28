@@ -11,6 +11,7 @@ import re
 from ..nodes import catalog as c
 
 VERSION = 1
+READ_SPACING = 10
 PATHS = (
     "/status",
     "/api/status",

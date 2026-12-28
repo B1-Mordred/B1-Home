@@ -40,7 +40,7 @@ Maßgeblich ist die niedrigste Grenze für das Projekt, die globale Autonomie, *
 | 3 | **Einmal lesen** prüft nach Eingabe des lokalen Anmeldecodes genau eine Messung. |
 | 4 | **Testen und automatisch lesen** liest nach Bestätigung und erfolgreichem Ersttest ungefähr jede Minute. Auch auf dieser Stufe braucht jedes Gerät die Freigabe. |
 
-Wähle im Geräteverzeichnis **Benennen** und lege Name und Raum fest. Die ersten acht Zeichen der Verzeichniskennung helfen bei der Zuordnung zur Sensorkarte. Prüfe vor dem Lesetest die letzten vier Zeichen der Hardwarekennung am Gerät, den Pfad und die Messgrößen in der Vorschau. Die Bestätigung gilt 60 Sekunden. Zwischen zwei Tests desselben Geräts müssen mindestens zehn Sekunden liegen.
+Wähle im Geräteverzeichnis **Benennen** und lege Name und Raum fest. Die ersten acht Zeichen der Verzeichniskennung helfen bei der Zuordnung zur Sensorkarte. Prüfe vor dem Lesetest die letzten vier Zeichen der Hardwarekennung am Gerät, den Pfad und die Messgrößen in der Vorschau. Die Bestätigung gilt 60 Sekunden. Zwischen zwei Tests desselben Geräts müssen mindestens zehn Sekunden liegen. Die Restzeit erscheint am Sensor. Nach Ablauf den gewünschten Lesetest erneut wählen und bestätigen. Andere Sensoren und **Messung stoppen** bleiben davon unabhängig.
 
 **Messung stoppen** entzieht die Freigabe. Ein Wechsel der Adresse, der Kennung oder der Zuordnung, ein veralteter Fund, ein Rechtewechsel, Privatmodus, Notstopp und das Ende der freigebenden Sitzung beenden die laufende Messung ebenfalls. Nach einem Neustart bleibt die Bibliothek erhalten. Für erneute Messungen ist eine neue Freigabe erforderlich. Es laufen höchstens acht Messungen gleichzeitig.
 
