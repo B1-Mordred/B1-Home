@@ -12,6 +12,16 @@ def blocked(v):
     return bool(shelf.SENSITIVE.search(v) or pixels.INSTRUCTION.search(v) or pixels.SECRET.search(v))
 
 
+def matches_result(expected, actual):
+    """Only computed worksheet results use the lesson's decimal grammar."""
+    if expected == actual:
+        return True
+    try:
+        return lessons.number(expected) == lessons.number(actual)
+    except ValueError:
+        return False
+
+
 class FactError(ValueError):
     """Fixed messages safe to display without disclosing any source text."""
 
@@ -329,16 +339,15 @@ def assess(q, source, done, previous=None):
             model, changes = cad_plan(source["docs"][q["paths"][0]], q)
             report.extend(changes + [assembly.measure_text(model)])
     proof = []
+    calculated = {name.casefold(): value for name, value in values}
     for criterion in q["criteria"]:
         left, sep, right = criterion.partition("=")
         if sep:
-            present = left.strip().casefold() in rows and set(rows[left.strip().casefold()]) == {
-                right.strip()
-            }
-            if not present:
-                present = any(
-                    left.strip().casefold() == k.casefold() and right.strip() == v for k, v in values
-                )
+            key = left.strip().casefold()
+            if key in calculated:
+                present = matches_result(right.strip(), calculated[key])
+            else:
+                present = key in rows and set(rows[key]) == {right.strip()}
             loc = "eindeutiger Sollwert" if present else ""
         else:
             needle = criterion.casefold()

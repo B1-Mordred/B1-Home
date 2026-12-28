@@ -87,6 +87,8 @@ Es gilt jeweils die niedrigste Grenze aus `B1_AUTONOMY_MAX`, Projekt, benötigte
 
 ### Kriterien und Ressourcen
 
+Bei berechneten Tabellenergebnissen gelten `Mittelwert B1:B2 = 12,5`, `= 12.5` und `= 12.50` als dieselbe Vorgabe. Verwende ein Dezimaltrennzeichen ohne Tausendertrennzeichen oder Einheit. Für Angaben aus Quellen bleiben Schreibweise und Einheiten maßgeblich.
+
 Ein einfacher Begriff prüft sein Vorkommen, eine manuelle Bestätigung oder einen bekannten Rechenschritt. Für technische Vorgaben lieber `Merkmal = Sollwert` verwenden. Schreibweise und Einheiten der Werte müssen übereinstimmen. Das System bewertet den zugänglichen Text der ausgewählten Quellen. Bei fehlenden, gefilterten oder veralteten Belegen das Original prüfen. Eine Sichtung oder ein gefundener Begriff allein belegt keine korrekte Montage.
 
 Der Hintergrunddienst prüft etwa alle 15 Sekunden bis zu acht Aufträge nacheinander. Bedienung und Sprache haben Vorrang. Gleich gewählte Stunden bedeuten ganztägig, 22 bis 6 Uhr erlaubt ein Nachtfenster. Standard sind 60 Sekunden je Lauf, maximal 80 % CPU und 85 % GPU bei verfügbarer Messung, 4 GiB freier RAM, 2 GiB Speicherreserve und 8 MiB Ausgabe. Die Lastgrenzen sind Start- und Prüfbedingungen. Für die Container gelten zusätzlich die Grenzen der Compose-Konfiguration.

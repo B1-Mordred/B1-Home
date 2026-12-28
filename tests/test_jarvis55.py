@@ -581,6 +581,29 @@ class Orders(unittest.IsolatedAsyncioTestCase):
         await self.save("undo", dict(id=self.result()[0]["id"]))
         self.assertFalse(self.ls())
 
+    async def test_sheet_criterion_uses_the_lesson_decimal_format_only_for_results(self):
+        self.document("Werte.xlsx", "Demo", [("Blatt Daten · Zeile 1", "B1=10"),
+                                             ("Blatt Daten · Zeile 2", "B2=15")])
+        await self.req("begin", dict(path="Werte.xlsx", sheet="Daten"))
+        await self.req("show", dict(instruction="Mittelwert B1:B2", expected="12,5"))
+        await self.save("learn", dict(name="Prüfwerte"))
+        recipe = self.b.state(P)["lessons"][0]
+        base = dict(paths=["Werte.xlsx"], kind="sheet", lesson=recipe["id"])
+        for expected in ("12,5","12.5","12.50","13.5","12,5.0","12.5 mm"):
+            criterion = "Mittelwert B1:B2 = "+expected
+            result = await self.req("dry", order(**base, criteria=[criterion]))
+            self.assertIn(("Kriterium · " if expected in ("12,5","12.5","12.50") else "Nachweis fehlt · ")+criterion,
+                          result["text"])
+        await self.create(**base, criteria=["Mittelwert B1:B2 = 12,5"])
+        await self.b.tick()
+        self.assertIn("Kriterium · Mittelwert B1:B2 = 12,5", self.result()[1])
+        self.assertTrue(self.ls())
+        self.assertTrue(ev.matches_result("-1,50", "-1.5"))
+        self.assertTrue(ev.matches_result("0,00", "0"))
+        self.assertFalse(ev.matches_result("1.234,56", "1234.56"))
+        free = await self.req("dry", order(criteria=["Breite = 80,0 mm"]))
+        self.assertIn("Nachweis fehlt", free["text"])
+
     async def test_teach_timeout_private_and_fields(self):
         self.document("A.xlsx", "Demo", [("Blatt Daten · Zeile 2", "B2=17")])
         await self.req("begin", dict(path="A.xlsx", sheet="Daten"))
