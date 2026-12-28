@@ -4,8 +4,8 @@ Auf B1 laufen die Modelle, Sprecherprüfung, Freigaben und Datenhaltung im beste
 
 | Gerät | Empfohlener Start | Oberfläche |
 | --- | --- | --- |
-| Windows | [PowerShell](../terminals/desktop/windows.ps1) und Chrome oder Chromium | Vollbild nach Benutzeranmeldung |
-| Debian mit Desktop | [XDG-Autostart](../terminals/desktop/debian.sh) und Chromium | Vollbild nach Benutzeranmeldung |
+| Windows | [PowerShell](../terminals/desktop/windows.ps1), Python 3 und Qt WebEngine | Vollbild nach Benutzeranmeldung |
+| Debian mit Desktop | [XDG-Autostart](../terminals/desktop/debian.sh), Python 3 und Qt WebEngine | Vollbild nach Benutzeranmeldung |
 | Android ab 9 | [Lokale APK](../terminals/android/) mit aktuellem System-WebView | Vollbild, optional als Startbildschirm |
 | ESP32-S3 mit Display | [LVGL-Firmware](../terminals/esp32/) für die unten beschriebene Hardware | Ring, Sprache, kurze Texte und Messwerte |
 
@@ -14,15 +14,15 @@ Auf B1 laufen die Modelle, Sprecherprüfung, Freigaben und Datenhaltung im beste
 Neu ausgestellte Terminal-CAs weisen die Berechtigung zum Signieren des Serverzertifikats ausdrücklich aus. Damit können auch Clients mit strikter X.509-Prüfung die Kette bestätigen. Ein Update behält vorhandene Zertifikate bei. Falls ein Client die bisherige CA wegen fehlender Schlüsselnutzung ablehnt, die Identität vor einer geplanten Neuausstellung geschützt sichern. Eine neue CA ändert den Terminalnamen. Die öffentliche CA dann erneut prüfen, die Geräte neu koppeln und Pakete mit eingebetteter CA neu erstellen. Die Zertifikatsprüfung eingeschaltet lassen.
 
 1. B1 nach dem [Update](#b1-vorbereiten) im bisherigen Profil starten. Der Start zeigt den Namen `jarvis-<16 Hexzeichen>.local`, die aktuelle Adresse und den Pfad zur öffentlichen CA. Der Name hängt von der lokalen CA ab und bleibt bei DHCP-Wechseln gleich.
-2. Auf dem Ziel die öffentliche CA über einen vertrauenswürdigen Weg prüfen und für den verwendeten Browser einrichten. Die lokal signierte APK und die Firmware enthalten die CA bereits. Nur die zum eigenen B1 gehörenden Pakete verwenden.
-3. Das Terminal starten. Unter Windows und Debian sucht der Starter automatisch. Bei mehreren Treffern den Namen mit B1 vergleichen und auswählen. Ein für B1 erstelltes Paket bevorzugt seinen eigenen Server. Android und ESP32-S3 suchen gezielt nach der eingebauten Identität. Der Browser verwendet unter **Terminal herunterladen → Im Browser öffnen** den stabilen Namen. Die Web-App bei Bedarf aus dieser Adresse installieren.
+2. Das zum eigenen B1 gehörende Paket über einen vertrauenswürdigen Weg beziehen. Die Desktop-ZIPs mit dem Hinweis **inkl. Terminal-CA**, die lokale APK und die Firmware enthalten bereits die passende öffentliche CA. Nur der eigenständige Browser benötigt eine eigene Einrichtung.
+3. Das Terminal starten. Die gebundenen Desktop-Pakete lösen den mitgelieferten B1-Namen über das Betriebssystem auf und prüfen die HTTPS-Identität vor dem Öffnen. Bei allgemeinen Browserstartern mit mehreren Treffern den Namen mit B1 vergleichen und auswählen. Android und ESP32-S3 suchen gezielt nach der eingebauten Identität. Der Browser verwendet unter **Terminal herunterladen → Im Browser öffnen** den stabilen Namen. Die Web-App bei Bedarf aus dieser Adresse installieren.
 4. Bei der ersten Verbindung [am B1 freigeben](#einmal-koppeln). Eine Dienstanzeige allein erteilt keine Berechtigung. Ein Festgerät behält seine Kopplung bei gleicher Browseradresse und unverändertem Profil. Beim Umstieg von der IP auf den Namen entsteht eine eigene Browseradresse, die einmal neu gekoppelt werden muss.
 
 Der Dienst kündigt `_b1-jarvis._tcp.local.` per mDNS auf UDP 5353 an. Er verwendet nur den gewählten privaten LAN-Anschluss und TCP 8843. Der Vermittler hat keinen Zugriff auf Zertifikatsschlüssel oder den Arbeitsplatz. Das HTTPS-Gateway besitzt nur einen Unix-Socket zum Vermittler und einen separaten, auf Terminalaktionen begrenzten Zugang. Es prüft Host und Origin gemeinsam. Die Verwaltung bleibt lokal auf B1.
 
 **Falls die Suche leer bleibt** auf B1 mit `./b1 status` die Container `gateway` und `lan` prüfen. Im selben lokalen Netz arbeiten und die Multicast-Einstellungen am WLAN-Zugangspunkt prüfen. Bei mehreren Netzwerkkarten `B1_TERMINAL_INTERFACE` in `.env` auf die gewünschte LAN-Karte setzen. Eine fest gesetzte `B1_IOT_ADDRESS` bindet den Dienst andernfalls genau an diese IP. Für DHCP die Adresse leer lassen oder die Karte ausdrücklich wählen. Das Gateway folgt einer Änderung der IPv4 auf dieser Karte. Bei einem Wechsel auf eine andere Netzwerkkarte das Profil erneut starten.
 
-**Manueller Zugang.** Auf dem Desktop stehen die Namens- und IP-Eingabe bereit. Android bietet während der Suche den vorgegebenen Namen und die ursprüngliche IP an. Die ESP32-Firmware kann die beim Bau hinterlegte Adresse mit dem festen TLS-Namen nutzen. Der direkte IP-Zugang im Browser ist nur gültig, solange die Adresse im Zertifikat stimmt. Nach einem IP-Wechsel den stabilen Namen verwenden. Für getrennte Netze ohne mDNS eine geeignete lokale Namensauflösung einrichten. Zertifikatswarnungen immer prüfen.
+**Manueller Zugang.** Die allgemeinen Browserstarter erlauben die Namens- und IP-Eingabe. Gebundene Pakete bleiben bei der geprüften Identität. Android bietet während der Suche den vorgegebenen Namen und die ursprüngliche IP an. Die ESP32-Firmware kann die beim Bau hinterlegte Adresse mit dem festen TLS-Namen nutzen. Der direkte IP-Zugang im Browser ist nur gültig, solange die Adresse im Zertifikat stimmt. Nach einem IP-Wechsel den stabilen Namen verwenden. Für getrennte Netze ohne mDNS eine geeignete lokale Namensauflösung einrichten. Zertifikatswarnungen immer prüfen.
 
 ## Download vor der Anmeldung
 
@@ -30,13 +30,17 @@ Auf der ersten Anmeldeseite und auf der Kopplungsseite unter dem angezeigten HTT
 
 | Download | Verwendung |
 | --- | --- |
-| `JARVIS-Windows.zip` | Entpacken, Zertifikat prüfen und `Installieren.cmd` ausführen. |
-| `JARVIS-Debian.zip` | Entpacken, Zertifikat prüfen und im entpackten Ordner `sh installieren.sh` ausführen. |
+| `JARVIS-Windows.zip` | Paket prüfen, entpacken und `Installieren.cmd` ausführen. |
+| `JARVIS-Debian.zip` | Paket prüfen, entpacken und im entpackten Ordner `sh installieren.sh` ausführen. |
 | `JARVIS.apk` | Auf diesem B1 für Android gebaut und signiert. Auf das Gerät laden und lokal installieren. |
 | `JARVIS-ESP32-S3.zip` | Auf diesem B1 gebaut. Enthält Bootloader, Partitionstabelle, signierte Anwendung, Prüfschlüssel, USB-Werkzeug und Anleitung für das Referenzboard. |
 | `JARVIS-Android-Quellcode.zip` und `JARVIS-ESP32-S3-Quellcode.zip` | Quellcode für einen eigenen Build. Enthält die jeweilige Bauanleitung. |
 
-Die Desktop-Pakete und Quelltexte stehen mit den aktualisierten Docker-Images zur Verfügung. Bei aktivem Terminaldienst enthalten sie den zum B1 gehörenden Namen und die ursprüngliche IP. Ohne Vorgabe startet die automatische Suche. Auf Port 8843 lässt sich die Web-App bei unterstützten Browsern über **Web-App auf diesem Gerät installieren** einrichten. Das funktioniert auch ohne fertige APK.
+**Vertrauen beim ersten Download.** Das ZIP über eine bereits geprüfte Verbindung oder direkt von B1 beziehen. Bei einer Übertragung über einen ungeprüften Weg vor dem Ausführen den SHA-256-Wert des **gesamten ZIPs** mit **SHA-256 prüfen** an der lokalen B1-Konsole vergleichen. Unter Debian hilft `sha256sum JARVIS-Debian.zip`, unter Windows `Get-FileHash .\JARVIS-Windows.zip`. Die Anzeige im selben ungeprüften Downloadfenster bietet keine unabhängige Bestätigung. Zertifikatswarnungen im Browser ernst nehmen.
+
+Bei aktivem Terminaldienst enthalten beide Desktop-Pakete die öffentliche `terminals/desktop/ca.crt`. Das Gateway schreibt ausschließlich die geprüfte CA nach `.local/terminal-public/ca.crt`. Die Webanwendung liest diese Kopie schreibgeschützt und prüft sie gegen die beim Profilstart ermittelte SHA-256-Summe. Fehlt die passende Datei, sperrt die Seite die gebundenen Desktop-Downloads. In diesem Fall Web- und Gateway-Image mit `./b1 terminals-install` aktualisieren und das bisherige Profil neu starten. Ohne Terminaldienst bleiben allgemeine Pakete für Chrome bzw. Chromium verfügbar.
+
+Auf Port 8843 lässt sich die Web-App bei unterstützten Browsern über **Web-App auf diesem Gerät installieren** einrichten. Das funktioniert auch ohne fertige APK.
 
 ### Fertige APK und Firmware bereitstellen
 
@@ -69,7 +73,7 @@ git pull --ff-only
 
 Zum Abschalten `./b1 terminals-off` verwenden. Der Stopp bleibt beim nächsten normalen Start erhalten. Mit `./b1 offline-terminals` oder dem entsprechenden kombinierten Profil wieder aktivieren. `B1_TERMINALS_ENABLED=false` in `.env` deaktiviert den automatischen Start. Ist das Image nicht vorhanden oder das LAN mehrdeutig, bleibt das lokale System verfügbar.
 
-Nach dem ersten Start das **öffentliche** Zertifikat `.local/terminal-tls/ca.crt` auf B1 prüfen. Bei einer bestehenden IP-Installation bleiben die alten Schlüssel erhalten. Für den neuen DNS-Namen zeigt B1 dann `.local/terminal-tls/discovery/ca.crt` an. Bei manuellen Builds unten ebenfalls diesen Pfad verwenden. Die Freigabe von Terminal-Downloads erfolgt erst nach dem Start des aktualisierten Images. Für Browser und Desktop das Zertifikat über einen vertrauenswürdigen Weg in den verwendeten Zertifikatsspeicher übernehmen. Für APK und ESP32 beim lokalen Bau einbinden. Fingerabdruck am B1 und am Ziel vergleichen, beispielsweise mit `openssl x509 -in ca.crt -noout -fingerprint -sha256`. Bei einer Warnung Adresse, Uhrzeit und Zertifikat prüfen. Schlüssel bleiben auf B1. Für ein abgeschottetes Netz beschreibt [JARVIS 7](JARVIS-7.md#update-auf-b1) die Übertragung fertiger Images.
+Nach dem ersten Start das **öffentliche** Zertifikat `.local/terminal-tls/ca.crt` auf B1 prüfen. Bei einer bestehenden IP-Installation bleiben die alten Schlüssel erhalten. Für den neuen DNS-Namen zeigt B1 dann `.local/terminal-tls/discovery/ca.crt` an. Bei manuellen Builds unten ebenfalls diesen Pfad verwenden. Die Freigabe von Terminal-Downloads erfolgt erst nach dem Start des aktualisierten Images. Für die eigenständige Web-App die CA separat im verwendeten Browser einrichten. Die Desktop-Installation verwaltet sie selbst. Für APK und ESP32 beim lokalen Bau einbinden. Für den eigenständigen Browser den X.509-Fingerabdruck am B1 und am Ziel vergleichen, beispielsweise mit `openssl x509 -in ca.crt -noout -fingerprint -sha256`. Bei einer Warnung Adresse, Uhrzeit und Zertifikat prüfen. Schlüssel bleiben auf B1. Für ein abgeschottetes Netz beschreibt [JARVIS 7](JARVIS-7.md#update-auf-b1) die Übertragung fertiger Images.
 
 ## Einmal koppeln
 
@@ -95,7 +99,17 @@ Unter **Terminaleinstellungen** lässt sich das automatische Dimmen abschalten. 
 
 ## Windows und Debian
 
-Die Starter richten einen eigenen Browserprofilordner im Benutzerkonto ein. Die lokale Suchseite bleibt zusammen mit dem jeweiligen Starter im selben Verzeichnis. Eine automatische Betriebssystemanmeldung richten sie nicht ein. Zum Entfernen des Autostarts den jeweils letzten, auskommentierten Befehl verwenden. Profil und Kopplung separat löschen.
+### Pakete mit Terminal-CA
+
+Benötigt werden Python 3 mit PyQt6 und PyQt6-WebEngine sowie die Auflösung von `.local`-Namen. Die Einrichtung lädt keine Abhängigkeiten aus dem Netz. Unter Debian die Pakete `python3-pyqt6`, `python3-pyqt6.qtwebengine`, `avahi-daemon` und `libnss-mdns` bereitstellen. Unter Windows eine freigegebene Python-Installation mit `pythonw.exe`, PyQt6 und PyQt6-WebEngine verwenden. Die Module müssen für den vom Starter gewählten Interpreter im isolierten Modus verfügbar sein. Prüfen mit `python3 -I -c "from PyQt6.QtWebEngineWidgets import QWebEngineView"` bzw. unter Windows mit `py -I -c "from PyQt6.QtWebEngineWidgets import QWebEngineView"`.
+
+1. Den bisherigen Client schließen, das geprüfte ZIP vollständig entpacken und den Starter im Hauptordner verwenden. Bei der Ersteinrichtung die Herkunft bestätigen. Der angezeigte Wert ist der **SHA-256 der CA-Datei** aus dem Profilstart oder `sha256sum .local/terminal-public/ca.crt` auf B1. Er unterscheidet sich vom X.509-Fingerabdruck und von der Prüfsumme des ZIPs.
+2. **JARVIS Terminal** im Anwendungsmenü öffnen. Der Starter richtet auch den Autostart für dieses Benutzerkonto ein. Der Client verwendet nur die zum Namen passende CA für seine TLS-Prüfung. Das Betriebssystem und andere Browserprofile bleiben unverändert. Bei einem Verbindungsfehler versucht er es nach 15 Sekunden erneut. F11 wechselt den Vollbildmodus, Alt+F4 beendet das Fenster.
+3. Das Gerät [am B1 freigeben](#einmal-koppeln). Der Wechsel vom Browserstarter oder einer früheren Einzelinstallation öffnet ein neues Profil und erfordert eine neue Kopplung. Eine neue CA benötigt ein neues Paket und eine erneute Bestätigung. Die Profile liegen getrennt unter `~/.local/share/jarvis-terminal/sites/` bzw. `%LOCALAPPDATA%\B1-Home\Terminal\sites\`. Ein Identitätswechsel durch eine fremde Dienstankündigung ist ausgeschlossen.
+
+### Allgemeine Browserstarter ohne mitgelieferte CA
+
+Diese Variante setzt das Vertrauen des Browsers in die CA voraus. Die lokale Suchseite bleibt zusammen mit dem jeweiligen Starter im selben Verzeichnis. Die Starter richten keine automatische Betriebssystemanmeldung ein. Zum Entfernen des Autostarts auch für gebundene Pakete den jeweils letzten, auskommentierten Befehl verwenden. Profil und Kopplung separat löschen.
 
 **Windows** mit lokal zugelassenen PowerShell-Skripten und installiertem Chrome oder Chromium. Zum sofortigen Start die ausgegebene Verknüpfung öffnen.
 

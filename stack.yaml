@@ -125,6 +125,7 @@ services:
       - ./.local/vacuum:/vacuum:ro
       - ./.local/stations70:/stations70
       - ./.local/terminal-downloads:/terminal-downloads:ro
+      - ./.local/terminal-public:/terminal-public:ro
       - ./.local/forge65:/forge65:ro
       - ./.local/usb65:/usb65:ro
       - ./.local/forge:/forge:ro

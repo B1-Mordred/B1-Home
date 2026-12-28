@@ -5,16 +5,54 @@ umask 077
 cfg=${XDG_CONFIG_HOME:-"$HOME/.config"}
 data=${XDG_DATA_HOME:-"$HOME/.local/share"}/jarvis-terminal
 entry="$cfg/autostart/jarvis-terminal.desktop"
+menu="${XDG_DATA_HOME:-"$HOME/.local/share"}/applications"
+if grep -Fxq 'X-B1-Jarvis-Terminal=true' "$cfg/autostart/b1-jarvis-terminal.desktop" 2>/dev/null; then
+    entry="$cfg/autostart/b1-jarvis-terminal.desktop"
+fi
 case ${1:-} in
   --remove)
     rm -f "$entry"
     echo "Autostart entfernt. Kopplung am B1 bei Bedarf widerrufen."
     exit ;;
   --run)
+    if test -f "$data/site"; then
+        digest=$(cat "$data/site")
+        case "$digest" in ''|*[!0-9a-f]*) exit 1 ;; esac
+        test "${#digest}" = 64
+        exec python3 -I -B "$data/sites/$digest/room.py" --run "$digest"
+    fi
     host=$(cat "$data/address")
     station=$(cat "$data/station") ;;
   *) host=${1:-}; station=${2:-} ;;
 esac
+if test -f "$(dirname "$0")/ca.crt" && test -z "${3:-}"; then
+    echo "Bitte installieren.sh aus dem Paket verwenden." >&2
+    exit 1
+fi
+if test -n "${3:-}"; then
+    src=$(dirname "$0")
+    python3 -I -B "$src/room.py" --install "$data/sites" "$station" "$3"
+    python3 -I -B - "$data" "$entry" "$menu" "$0" "$3" <<'PY'
+import os, pathlib, shutil, sys
+data,entry,menu,source = map(pathlib.Path,sys.argv[1:5])
+start = data / "start.sh"
+if not start.is_absolute() or any(c in str(start) for c in '\n\r"\\$`%'):
+    raise SystemExit("Ungeeigneter Autostartpfad")
+entry.parent.mkdir(parents=True,exist_ok=True)
+menu.mkdir(parents=True,exist_ok=True)
+pending = data / "site.new"
+pending.write_text(sys.argv[5]+"\n")
+shutil.copyfile(source, start)
+start.chmod(0o700)
+os.replace(pending,data/"site")
+desktop = ('[Desktop Entry]\nType=Application\nName=JARVIS Terminal\n'
+           f'Exec="{start}" --run\nTerminal=false\nX-B1-Jarvis-Terminal=true\n')
+for dest in (entry,menu/entry.name):
+    dest.write_text(desktop)
+print("JARVIS mit lokaler Terminal-CA im Menü und Autostart eingerichtet.")
+PY
+    exit 0
+fi
 browser=$(command -v chromium || command -v chromium-browser || command -v google-chrome) ||
     { echo "Chromium fehlt" >&2; exit 1; }
 python3 - "$host" "$station" "$data" "$entry" "$browser" "$0" "${1:-}" <<'PY'
@@ -29,6 +67,8 @@ def private(raw):
 if (host and not private(host)) or (station and not re.fullmatch(pattern,station)):
     raise SystemExit("Private IPv4-Adresse oder lokaler JARVIS-Name erforderlich")
 if mode!="--run":
+    if (data/"site").exists():
+        raise SystemExit("Bereits an B1 gebunden. Bitte ein Paket mit Terminal-CA verwenden.")
     start=data/"start.sh"
     if not start.is_absolute() or any(c in str(start) for c in '\n\r"\\$`%'):
         raise SystemExit("Ungeeigneter Autostartpfad")

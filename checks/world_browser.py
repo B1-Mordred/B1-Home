@@ -35,9 +35,19 @@ class Browser(baseline.Browser):
         for path in PUBLIC:
             station.router.add_get(path, asset)
         address = "192.168.65.2"
+        # No certificate generator or private material in the browser image.
         digest_ca = "a" * 64
-        downloads.install(station, address, digest_ca, root)
+        downloads.install(station, address, digest_ca, root, ca_path=root/"missing.crt")
         server = await self.listen(station)
+        # Here we test rendering. The gateway suite builds and checks actual X.509 bundles.
+        site_download = web.Application()
+        for path in PUBLIC:
+            site_download.router.add_get(path, asset)
+        sample = b"browser-ui-fixture"
+        fingerprint = hashlib.sha256(sample).hexdigest()
+        with patch.object(downloads, "read_ca", return_value=sample):
+            downloads.install(site_download, address, fingerprint, root)
+        ready = await self.listen(site_download)
         apk = root / downloads.release_name("JARVIS.apk", address, digest_ca)
         with zipfile.ZipFile(apk, "w") as archive:
             archive.writestr("AndroidManifest.xml",b"fixture")
@@ -47,7 +57,8 @@ class Browser(baseline.Browser):
                 args=["--disable-dev-shm-usage","--disable-gpu","--disable-background-networking"])
             try:
                 for site, platform, filename in ((self.site, "Windows NT 10.0", "JARVIS-Windows.zip"),
-                                                  (server, "Android", "JARVIS.apk")):
+                                                  (server, "Android", "JARVIS.apk"),
+                                                  (ready, "Linux", "JARVIS-Debian.zip")):
                     page = await browser.new_page(viewport={"width":390, "height":844},
                                                   user_agent="Mozilla/5.0 (" + platform + ")")
                     page.set_default_timeout(12000)
@@ -58,8 +69,13 @@ class Browser(baseline.Browser):
                     first = page.locator("#terminalDownloads a").first
                     await first.wait_for()
                     self.assertEqual(await first.get_attribute("download"),filename)
-                    self.assertEqual(await page.locator("#terminalDownloads a[download]").count(),4 + int(site is server))
+                    self.assertEqual(await page.locator("#terminalDownloads a[download]").count(),3 if site is server else 4)
+                    if site is ready:
+                        self.assertIn("inkl. Terminal-CA",await first.text_content())
+                        self.assertIn(fingerprint,await page.text_content("#terminalDownloads details"))
                     if site is server:
+                        self.assertEqual(await page.locator('#terminalDownloads a[download="JARVIS-Debian.zip"]').count(), 0)
+                        self.assertIn("Terminal-CA",await page.text_content("#terminalDownloads [role=status]"))
                         self.assertEqual(await page.locator("#terminalDownloads a:not([download])").get_attribute("href"),
                                          "https://jarvis-aaaaaaaaaaaaaaaa.local:8843/")
                     await page.click("#terminalDownloads details summary")
@@ -75,6 +91,9 @@ class Browser(baseline.Browser):
                         with zipfile.ZipFile(package) as archive:
                             self.assertIn("Installieren.cmd",archive.namelist())
                         self.assertEqual((await page.request.get(str(site.make_url("/api/desk")))).status,401)
+                    elif site is ready:
+                        with zipfile.ZipFile(package) as archive:
+                            self.assertEqual(archive.read("terminals/desktop/ca.crt"), sample)
                     else:
                         self.assertEqual(Path(package).read_bytes(),apk.read_bytes())
                     self.assertEqual(await page.input_value("#code"),"")

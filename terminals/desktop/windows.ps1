@@ -2,6 +2,7 @@
 param(
     [Parameter(ParameterSetName='Install')][string]$B1 = '',
     [Parameter(ParameterSetName='Install')][string]$Station = '',
+    [Parameter(ParameterSetName='Install')][string]$CaHash = '',
     [Parameter(Mandatory, ParameterSetName='Remove')][switch]$Remove,
     [Parameter(Mandatory, ParameterSetName='Run')][switch]$Run
 )
@@ -28,6 +29,37 @@ if ($Run) {
 }
 if (($B1 -and !(Test-PrivateIPv4 $B1)) -or ($Station -and $Station -cnotmatch '^jarvis-[a-f0-9]{16}\.local\z')) {
     throw 'Private IPv4-Adresse oder lokaler JARVIS-Name erforderlich'
+}
+if (!$CaHash -and (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'ca.crt'))) {
+    throw 'Bitte Installieren.cmd aus dem Paket verwenden.'
+}
+if ($CaHash) {
+    if ($CaHash -cnotmatch '^[a-f0-9]{64}\z' -or $Station -cne ('jarvis-' + $CaHash.Substring(0,16) + '.local')) {
+        throw 'Falsche Terminal-CA'
+    }
+    $runtime = Get-Command py.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if (!$runtime) { $runtime = Get-Command python.exe -CommandType Application | Select-Object -First 1 }
+    $python = & $runtime.Source -I -B -c "import sys; print(sys.executable)"
+    if ($LASTEXITCODE -ne 0 -or !$python) { throw 'Python 3 erforderlich. Siehe Anleitung.md.' }
+    $gui = Join-Path (Split-Path -Parent $python) 'pythonw.exe'
+    if (!(Test-Path -LiteralPath $gui -PathType Leaf)) { throw 'pythonw.exe fehlt' }
+    $sites = Join-Path $root 'sites'
+    & $python -I -B (Join-Path $PSScriptRoot 'room.py') --install $sites $Station $CaHash
+    if ($LASTEXITCODE -ne 0) { throw 'Installation abgebrochen. Siehe Anleitung.md.' }
+    $program = Join-Path (Join-Path $sites $CaHash) 'room.py'
+    $shell = New-Object -ComObject WScript.Shell
+    $menu = Join-Path ([Environment]::GetFolderPath('Programs')) 'JARVIS Terminal.lnk'
+    foreach ($path in @($link, $menu)) {
+        $shortcut = $shell.CreateShortcut($path)
+        $shortcut.TargetPath = $gui
+        $shortcut.Arguments = '-I -B "' + $program + '" --run ' + $CaHash
+        $shortcut.Save()
+    }
+    Write-Output 'JARVIS mit lokaler Terminal-CA im Startmenue und Autostart eingerichtet.'
+    return
+}
+if (!$Run -and (Test-Path -LiteralPath (Join-Path $root 'sites'))) {
+    throw 'Bereits an B1 gebunden. Bitte ein Paket mit Terminal-CA verwenden.'
 }
 $paths = @(
     "$env:ProgramFiles\Google\Chrome\Application\chrome.exe",

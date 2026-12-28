@@ -23,6 +23,7 @@ TEST_FILES = {
 ROOT_FILES = TEST_FILES | {
     "app/local_profiles.py", "app/static/terminal.webmanifest",
     "terminals/release.py", "terminals/provision.py", "terminals/desktop/debian.sh", "terminals/desktop/windows.ps1", "terminals/desktop/search.html",
+    "terminals/desktop/room.py",
     "terminals/android/AndroidManifest.xml", "terminals/android/Terminal.java",
     "terminals/android/build.sh", "terminals/android/ring.xml", "terminals/android/trust.xml",
     "terminals/esp32/platformio.ini", "terminals/esp32/update.sh", "terminals/esp32/src/main.cpp",

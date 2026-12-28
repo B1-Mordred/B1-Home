@@ -19,6 +19,7 @@ services:
     volumes:
       - ./.local/stations70:/stations70:ro
       - ./.local/terminal-downloads:/terminal-downloads:ro
+      - ./.local/terminal-public:/terminal-public
       - ./.local/terminal-tls:/terminal-tls
       - ./.local/terminal-link:/terminal-link
     healthcheck:

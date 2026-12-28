@@ -92,7 +92,7 @@ terminal_down() {
   rm -f .local/terminal-link/address .local/terminal-link/name .local/terminal-link/https.sock
 }
 terminal_start() {
-  for path in .local/terminal-tls .local/terminal-link .local/terminal-downloads; do
+  for path in .local/terminal-tls .local/terminal-link .local/terminal-downloads .local/terminal-public; do
     test ! -L "$path" && mkdir -p "$path" && chmod 700 "$path" || return 1
   done
   B1_TERMINAL_INTERFACE=$(read_value B1_TERMINAL_INTERFACE)
@@ -110,6 +110,7 @@ terminal_start() {
   B1_TERMINAL_CA=$(sha256sum "$ca" | cut -d ' ' -f1)
   test "$(cat .local/terminal-link/name)" = "jarvis-$(printf '%.16s' "$B1_TERMINAL_CA").local" || return 1
   export B1_TERMINALS_ENABLED=true B1_TERMINAL_ADDRESS B1_TERMINAL_CA
+  echo "Terminal-CA · SHA-256 der Datei · $B1_TERMINAL_CA"
   echo "Terminal unter https://$(cat .local/terminal-link/name):8843 · $B1_TERMINAL_ADDRESS · CA in $ca"
 }
 terminal_default() {

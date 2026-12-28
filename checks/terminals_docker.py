@@ -1,10 +1,12 @@
 """Validate the LAN listener and the narrow Unix link under Docker --network none."""
 
 import asyncio
+import importlib.util
 import hashlib
 from types import SimpleNamespace
 import io
 import ssl
+import socket as network
 import zipfile
 import tempfile
 import unittest
@@ -16,6 +18,13 @@ from app.nodes.gate import certificates
 from app.terminal_gateway import app, identity
 from app import terminal_lan as lan
 from app import terminal_downloads as downloads
+
+
+def load_room():
+    spec = importlib.util.spec_from_file_location("room", downloads.ROOT/"terminals/desktop/room.py")
+    room = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(room)
+    return room
 
 
 class Gateway(unittest.IsolatedAsyncioTestCase):
@@ -47,9 +56,11 @@ class Gateway(unittest.IsolatedAsyncioTestCase):
                 ip = "192.168.65.2"
                 if legacy:
                     old_ca, _ = certificates(root, ip)
-                context, name, digest = identity(root, ip)
+                public = root / "public.crt"
+                context, name, digest = identity(root, ip, publish=public)
                 base = root / "discovery" if legacy else root
                 ca = (base / "ca.crt").read_text()
+                self.assertEqual(public.read_text(), ca)
                 self.assertEqual(name, "jarvis-" + hashlib.sha256(ca.encode()).hexdigest()[:16] + ".local")
                 new_ip = "192.168.65.99"
                 context, new_name, new_digest = identity(root, new_ip)
@@ -57,7 +68,7 @@ class Gateway(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(downloads.release_name("JARVIS.apk", ip, digest),
                                  downloads.release_name("JARVIS.apk", new_ip, digest))
                 socket = root / "https.sock"
-                server = web.AppRunner(app(ip, ca=digest, name=name))
+                server = web.AppRunner(app(ip, ca=digest, name=name, ca_path=public))
                 await server.setup()
                 await web.UnixSite(server, str(socket), ssl_context=context).start()
                 sessions = set()
@@ -68,6 +79,21 @@ class Gateway(unittest.IsolatedAsyncioTestCase):
                 port = proxy.sockets[0].getsockname()[1]
                 async with proxy, ClientSession() as http:
                     url = f"https://127.0.0.1:{port}"
+                    # Route the real desktop TLS probe through the loopback relay.
+                    # DNS and routing are fixtures. SNI, trust and HTTP remain real.
+                    room = load_room()
+                    def route(target, timeout):
+                        self.assertEqual(target, (new_ip, 8843))
+                        return network.create_connection(("127.0.0.1", port), timeout=timeout)
+                    room.socket = SimpleNamespace(
+                        AF_INET=network.AF_INET, SOCK_STREAM=network.SOCK_STREAM,
+                        getaddrinfo=lambda *args: [(None,None,None,None,(ip,8843)) for ip in ("8.8.8.8",new_ip)],
+                        create_connection=route)
+                    _, trust = room.certificate(base, digest)
+                    leaf = await asyncio.to_thread(room.probe, name, trust)
+                    self.assertEqual(leaf, ssl.PEM_cert_to_DER_cert((base/"server.crt").read_text()))
+                    with self.assertRaises(ssl.SSLCertVerificationError):
+                        await asyncio.to_thread(room.probe, name, ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT))
                     authority = name + ":8843"
                     tls = dict(ssl=ssl.create_default_context(cadata=ca), server_hostname=name)
                     # Check the DNS identity with the strict OpenSSL policy even on Python 3.12.
@@ -84,6 +110,23 @@ class Gateway(unittest.IsolatedAsyncioTestCase):
                         self.assertEqual(r.status,403)
                     async with http.get(url+"/terminal-apps/index.json",headers={"Host":authority},**tls) as r:
                         self.assertEqual(r.headers["X-B1-Terminal"], name)
+                        self.assertEqual(r.headers["X-B1-Terminal-CA"], digest)
+                        listing = await r.json()
+                    for filename in downloads.DESKTOP:
+                        async with http.get(url+downloads.PREFIX+filename,
+                                            headers={"Host":authority}, **tls) as r:
+                            self.assertEqual(r.status, 200)
+                            package = await r.read()
+                            self.assertEqual(hashlib.sha256(package).hexdigest(), listing[filename]["sha256"])
+                        with zipfile.ZipFile(io.BytesIO(package)) as archive:
+                            entry = "installieren.sh" if "Debian" in filename else "Installieren.cmd"
+                            self.assertEqual(set(archive.namelist()), {
+                                "terminals/desktop/ca.crt", "terminals/desktop/room.py", entry,
+                                "Anleitung.md", *("terminals/" + f for f in downloads.KITS[filename])})
+                            self.assertEqual(archive.read("terminals/desktop/ca.crt"), ca.encode())
+                            self.assertIn(digest.encode(), archive.read(entry))
+                            self.assertIn(name.encode(), archive.read(entry))
+                            self.assertNotIn(b"PRIVATE KEY", archive.read("terminals/desktop/ca.crt"))
                     async with http.get(url+"/", ssl=ssl.create_default_context(cadata=old_ca if legacy else ca),
                                         server_hostname=ip, headers={"Host":ip+":8843"}) as r:
                         self.assertEqual(r.status,200)
@@ -93,6 +136,60 @@ class Gateway(unittest.IsolatedAsyncioTestCase):
                 await server.cleanup()
                 await asyncio.sleep(.05)
                 self.assertFalse(sessions)
+
+    async def test_public_ca_boundary_and_install(self):
+        from aiohttp.test_utils import TestClient, TestServer
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            address = "192.168.65.2"
+            public = root / "public.crt"
+            _, name, digest = identity(root, address, publish=public)
+            pem = public.read_bytes()
+            # Simulate the web container with access only to the public file.
+            async def desktop(available):
+                site = web.Application()
+                downloads.install(site, address, digest, root, ca_path=public)
+                async with TestClient(TestServer(site)) as client:
+                    index = await client.get(downloads.PREFIX+"index.json")
+                    files = await index.json()
+                    self.assertEqual(index.headers["X-B1-Terminal-CA"], digest if available else "")
+                    for item in downloads.DESKTOP:
+                        self.assertEqual(item in files, available)
+                        response = await client.get(downloads.PREFIX+item)
+                        self.assertEqual(response.status, 200 if available else 404)
+                        if available:
+                            with zipfile.ZipFile(io.BytesIO(await response.read())) as archive:
+                                self.assertEqual(archive.read("terminals/desktop/ca.crt"), pem)
+                    self.assertEqual((await client.get(downloads.PREFIX+"ca.crt")).status, 404)
+            await desktop(True)
+            public.unlink()
+            await desktop(False)
+            public.symlink_to(root/"ca.crt")
+            await desktop(False)
+            public.unlink()
+            other = root/"other"
+            other.mkdir()
+            identity(other, address, publish=public)
+            await desktop(False)
+            room = load_room()
+            dest = root/"sites"
+            (root/"room.py").write_bytes(Path(room.__file__).read_bytes())
+            self.assertFalse(room.install(root, dest, name, digest, lambda *_: False))
+            self.assertFalse(dest.exists())
+            self.assertTrue(room.install(root, dest, name, digest, lambda *_: True))
+            self.assertTrue(room.install(root, dest, name, digest, lambda *_: self.fail("repeat prompt")))
+            self.assertEqual(set(p.name for p in (dest/digest).iterdir()), {"ca.crt","room.py"})
+            self.assertEqual(room.certificate(dest/digest, digest)[1].cert_store_stats()["x509_ca"], 1)
+            with self.assertRaises(ValueError):
+                room.install(other, dest, name, digest, lambda *_: True)
+            for bad in (pem+pem, pem+(root/"server.key").read_bytes(),
+                        (root/"server.crt").read_bytes(), b"x" * 17000):
+                public.write_bytes(bad)
+                with self.assertRaises((ValueError, ssl.SSLError)):
+                    downloads.read_ca(public)
+                (dest/digest/"ca.crt").write_bytes(bad)
+                with self.assertRaises((ValueError, ssl.SSLError)):
+                    room.certificate(dest/digest, hashlib.sha256(bad).hexdigest())
 
     async def test_boundary(self):
         with tempfile.TemporaryDirectory() as tmp:

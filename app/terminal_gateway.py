@@ -21,7 +21,8 @@ PUBLIC = {"/": "terminal.html", "/terminal.css": "terminal.css", "/terminal.js":
 OPS = {"request", "claim", "wake", "cue", "pair", "poll", "close", "voice", "picture", "roomStop"}
 
 
-def app(host, socket="/stations70/view.sock", *, ca="", downloads=terminal_downloads.PUBLISHED, name=""):
+def app(host, socket="/stations70/view.sock", *, ca="", downloads=terminal_downloads.PUBLISHED, name="",
+        ca_path=terminal_downloads.PUBLIC_CA):
     allowed = {catalog.address(host) + ":8843"}
     if name:
         allowed.add(name + ":8843")
@@ -113,7 +114,7 @@ def app(host, socket="/stations70/view.sock", *, ca="", downloads=terminal_downl
         )
 
     service = web.Application(client_max_size=3000000, middlewares=[guard])
-    terminal_downloads.install(service, host, ca, downloads)
+    terminal_downloads.install(service, host, ca, downloads, ca_path=ca_path)
     for path in PUBLIC:
         service.router.add_get(path, serve)
     service.router.add_post("/view/{op}", send)
@@ -126,7 +127,7 @@ def app(host, socket="/stations70/view.sock", *, ca="", downloads=terminal_downl
     return service
 
 
-def identity(root, host):
+def identity(root, host, *, publish=None):
     """Keep the original IP listener for already installed terminals.
 
     Old installations intentionally discarded their CA key. Their DNS identity
@@ -151,9 +152,14 @@ def identity(root, host):
                 raise ValueError("Terminal-CA")
             current.mkdir(mode=0o700, exist_ok=True)
     gate.certificates(current, host, terminal=True)
-    fingerprint = hashlib.sha256((current / "ca.crt").read_bytes()).hexdigest()
+    pem = terminal_downloads.read_ca(current / "ca.crt")
+    fingerprint = hashlib.sha256(pem).hexdigest()
     name = "jarvis-" + fingerprint[:16] + ".local"
     stable = load(current)
+    if publish is not None:
+        # Only the canonical public certificate crosses into the web container.
+        from .nodes import rpc
+        rpc.save(publish, pem)
     if current == root:
         return stable, name, fingerprint
     old = load(root)
@@ -176,6 +182,6 @@ if __name__ == "__main__":
     while not (link / "address").is_file():
         time.sleep(0.5)
     host = catalog.address((link / "address").read_text())
-    context, name, fingerprint = identity(Path("/terminal-tls"), host)
+    context, name, fingerprint = identity(Path("/terminal-tls"), host, publish=terminal_downloads.PUBLIC_CA)
     rpc.save(link / "name", name.encode())
     web.run_app(app(host, ca=fingerprint, name=name), path=str(endpoint), access_log=None, ssl_context=context)

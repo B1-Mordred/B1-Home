@@ -34,9 +34,17 @@
       });
       if(!response.ok)throw Error();
       const files=await response.json();
+      const station=response.headers.get("X-B1-Terminal");
+      const ca=response.headers.get("X-B1-Terminal-CA")||"";
+      const bound=/^[0-9a-f]{64}$/.test(ca)&&station==="jarvis-"+ca.slice(0,16)+".local";
       let recommended=false;
       const hashes=document.createElement("details"),summary=document.createElement("summary");
       summary.textContent="SHA-256 prüfen";hashes.append(summary);
+      if(bound){
+        const code=document.createElement("code");
+        code.textContent="Terminal-CA · SHA-256 der Datei\n"+ca;
+        hashes.append(code);
+      }
       for(const [name,file,label] of platforms){
         const info=files[file];
         if(!info||!Number.isInteger(info.size)||!(/^[a-f0-9]{64}$/).test(info.sha256))continue;
@@ -45,13 +53,13 @@
         if(!recommended&&os===name&&!file.includes("Quellcode")){
           link.dataset.suggested="yes";recommended=true;
         }
-        title.textContent=name;tag.textContent=label+" · "+Math.ceil(info.size/1024)+" KB";
+        const desktop=name==="Windows"||name==="Debian";
+        title.textContent=name;tag.textContent=label+(desktop&&bound?" · inkl. Terminal-CA":"")+" · "+Math.ceil(info.size/1024)+" KB";
         link.append(title,tag);list.append(link);
         const checksum=document.createElement("code");
         checksum.textContent=file+"\n"+info.sha256;hashes.append(checksum);
       }
       if(!list.children.length)throw Error();
-      const station=response.headers.get("X-B1-Terminal");
       if(/^jarvis-[a-f0-9]{16}\.local$/.test(station)&&location.hostname!==station){
         const open=document.createElement("a");
         open.href="https://"+station+":8843/";
@@ -63,9 +71,11 @@
       const missing=[];
       if(!files["JARVIS.apk"])missing.push("Android-APK");
       if(!files["JARVIS-ESP32-S3.zip"])missing.push("ESP32-Firmware");
-      status.textContent=missing.length?
+      const note=bound?"Desktop mit Python und Qt WebEngine. Paket vor dem Start über einen vertrauenswürdigen Weg prüfen. ":
+        station?"Desktop-Downloads gesperrt. Terminal-CA auf B1 prüfen. ":"Allgemeine Desktop-Pakete ohne Terminal-CA. ";
+      status.textContent=note+(missing.length?
         "Für "+missing.join(" und ")+" ist noch ein lokaler Build auf B1 nötig. Die Web-App läuft direkt auf Port 8843.":
-        "Nach der Installation am B1 koppeln.";
+        "Nach der Installation am B1 koppeln.");
     }catch{status.textContent="Pakete nicht erreichbar. Zum erneuten Laden schließen und öffnen.";}
     finally{loading=false;}
   });

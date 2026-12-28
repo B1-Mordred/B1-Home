@@ -94,7 +94,7 @@ chmod 755 .local/progress .local/import
 test ! -L .local/vacuum
 mkdir -p .local/vacuum
 chmod 700 .local/vacuum
-for folder in .local/adapter-targets .local/sensor .local/terminal-downloads; do
+for folder in .local/adapter-targets .local/sensor .local/terminal-downloads .local/terminal-public; do
   test ! -L "$folder"
   mkdir -p "$folder"
   chmod 700 "$folder"
