@@ -26,6 +26,12 @@
   platforms.sort(([a],[b])=>Number(b===os)-Number(a===os));
   function apkCheck(info){
     const check=document.createElement("button"),result=document.createElement("small");
+    // The Android terminal's WebView deliberately accepts only JPEG and PNG.
+    if(os==="Android"&&/;\s*wv\b/i.test(agent)){
+      result.textContent="Zum Prüfen der APK den Downloadbereich im Browser öffnen.";
+      list.append(result);
+      return;
+    }
     check.type="button";
     check.textContent="Gespeicherte APK prüfen";
     result.setAttribute("role","status");

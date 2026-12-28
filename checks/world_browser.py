@@ -112,6 +112,13 @@ class Browser(baseline.Browser):
                     self.assertEqual(await page.input_value("#code"),"")
                     self.assertFalse(errors, errors)
                     await page.close()
+                embedded = await browser.new_page(user_agent="Mozilla/5.0 (Linux; Android 15; Test; wv)")
+                await embedded.goto(str(server.make_url("/")))
+                await embedded.click("#terminalDownloads > summary")
+                await embedded.get_by_text("Zum Prüfen der APK", exact=False).wait_for()
+                self.assertEqual(await embedded.get_by_role("button", name="Gespeicherte APK prüfen").count(), 0)
+                self.assertTrue(await embedded.locator("#pair").is_visible())
+                await embedded.close()
             finally:
                 await browser.close()
 

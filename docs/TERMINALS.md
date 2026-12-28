@@ -140,6 +140,8 @@ Für Updates die neue APK mit demselben Signaturschlüssel über die installiert
 
 ### Parsingfehler vor der Installation
 
+Öffne den Downloadbereich im Browser, etwa in Chrome. Die eingebaute Dateiauswahl der Android-App ist auf Bilder beschränkt.
+
 1. Über den vertrauten HTTPS-Zugang **Terminal herunterladen → Gespeicherte APK prüfen** öffnen und die heruntergeladene `JARVIS.apk` auswählen. Der Browser vergleicht Größe und SHA-256 mit dem beim Öffnen geladenen B1-Katalog. Datei und Dateiname bleiben auf dem Gerät. Eine Anmeldung, USB-Debugging oder eine zusätzliche Prüf-App sind dafür nicht erforderlich.
 2. Bei abweichender Größe oder Prüfsumme die Datei nicht installieren. Den Downloadbereich schließen und erneut öffnen, die aktuelle APK laden und nochmals prüfen. Fehlt die Prüffunktion des Browsers, den HTTPS-Zugang prüfen. Keine Zertifikatswarnung umgehen.
 3. Stimmen die Daten überein und Android meldet weiter einen Parsingfehler, **Android → APK im ZIP** wählen. `JARVIS-Android.zip` im lokalen Downloadordner entpacken. Die entpackte `JARVIS.apk` erneut prüfen und direkt aus dem entpackten Ordner öffnen. Das Quellcodepaket ist dafür ungeeignet.
