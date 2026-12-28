@@ -27,7 +27,7 @@
   const more=$("moreVoice"),extra=$("voiceOptions"),arc=$("tempoHit");
   function expand(on){
     extra.hidden=!on;more.setAttribute("aria-expanded",String(on));
-    more.textContent=(on?"− ":"＋ ")+"Weitere Optionen";
+    more.textContent=(on?"− ":"+ ")+"Weitere Optionen";
   }
   more.onclick=()=>{
     expand(extra.hidden);
