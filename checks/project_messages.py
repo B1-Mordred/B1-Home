@@ -77,6 +77,14 @@ async def check_project_messages(browser, url, key):
             assert not await page.get_attribute("#storeCard", "aria-describedby")
             assert not await page.get_attribute("#entryEnd", "aria-describedby")
             await page.click("#deskClose")
+            await page.click('#consent button[value="no"]')
+            assert await page.input_value("#entryTitle") == "Prüftermin"
+            assert await page.input_value("#officeBody") == "Unveränderter Entwurf"
+            await page.click("#deskClose")
+            await page.click('#consent button[value="yes"]')
+            await page.wait_for_selector("#desk",state="hidden")
+            assert not await page.input_value("#entryTitle")
+            assert not await page.input_value("#officeBody")
         assert not errors, errors
     finally:
         await page.close()

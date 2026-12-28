@@ -207,7 +207,11 @@ window.jarvisUI=({panel,levels,sendAction,confirmAction,action,bind,options,bloc
       throw Object.assign(new Error("Bitte einen neuen Dateinamen ohne Endung angeben."),{field:$("productName")});
     const auto=$("instant").checked;
     $("instant").checked=false;
-    return apply(kind,{...params,auto,name:val("productName")});
+    return apply(kind,{...params,auto,name:val("productName")},()=>{
+      // Only the confirmed body was saved. Newer edits can still be pending.
+      if(kind==="office")savedOffice=params.body;
+      if(kind==="git")savedGit=params.body;
+    });
   };
   bind("productDownload",async()=>saveDownload(await ask("getFile",{path:path()})));
   bind("pathSearch",async()=>{
@@ -233,7 +237,7 @@ window.jarvisUI=({panel,levels,sendAction,confirmAction,action,bind,options,bloc
   });
   bind("makePart",()=>produce("cad",{format:val("cadType"),shape:val("shape"),width:Number(val("cadWidth")),
     depth:Number(val(val("shape")==="ring"?"cadWidth":"cadDepth")),height:Number(val("cadHeight")),hole:Number(val("cadBore"))}));
-  let localSource=null,sourceRevision=0,sourceText="";
+  let localSource=null,sourceRevision=0,sourceText="",savedOffice="",savedGit=null;
   function invalidateSource(){
     localSource=null;sourceRevision++;
     window.cancelSetting($("newSource"));
@@ -249,6 +253,7 @@ window.jarvisUI=({panel,levels,sendAction,confirmAction,action,bind,options,bloc
     if(!current())return "Auswahl geändert. Bitte erneut öffnen.";
     $("newSource").value=out.text;
     sourceText=val("newSource");
+    savedGit=null;
     localSource=remote?null:{file,stamp:out.sourceStamp};
   }
   bind("readSource",()=>loadSource(false));
@@ -362,7 +367,7 @@ window.jarvisUI=({panel,levels,sendAction,confirmAction,action,bind,options,bloc
   }
   function reset(){
     empty("entryLinks");$("compareCard").hidden=true;
-    invalidateSource();sourceText="";
+    invalidateSource();sourceText=savedOffice="";savedGit=null;
     cardDirty=false;
     flow.reset();pro.reset();
     data=editing=nav=null;
@@ -371,5 +376,7 @@ window.jarvisUI=({panel,levels,sendAction,confirmAction,action,bind,options,bloc
     $("sendSearch").textContent="Öffentlich suchen";
     empty("handoffs","agendaText","agendaList","entryParent","actions","appPath","pageLinks","pageFields","entity","appOutput","morningState");
   }
-  return {render,reset,apply,loadSteps:flow.load,hasDraft:()=>cardDirty||val("newSource")!==sourceText};
+  const hasDraft=()=>cardDirty||!!val("officeBody")&&val("officeBody")!==savedOffice||
+    val("newSource")!==sourceText&&val("newSource")!==savedGit;
+  return {render,reset,apply,loadSteps:flow.load,hasDraft};
 };

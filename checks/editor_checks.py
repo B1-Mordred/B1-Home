@@ -39,6 +39,7 @@ async def check_editor(browser, url, key, front, folder):
                 await page.set_viewport_size(dict(width=width,height=844))
                 await check_draft(page)
             await check_comparison(page, project / "Vergleich.txt")
+            await check_leave_drafts(page)
             await check_json_inputs(page)
             await check_desktop_source(page)
             await check_application_git(page, project)
@@ -106,6 +107,38 @@ async def check_comparison(page, source):
     await page.click("#clearEditor")
     await page.click('#consent button[value="yes"]')
     await page.wait_for_function('()=>!$("editor").value && !$("currentText").value')
+
+
+async def check_leave_drafts(page):
+    for field in ("entryTitle","officeBody","newSource","editor"):
+        if field=="entryTitle":
+            await page.click('[data-panel="personal"]')
+            await page.click("#newCard")
+        elif field=="editor":
+            await page.click('[data-panel="tools"]')
+        else:
+            await page.click('[data-panel="apps"]')
+            await page.click(f'details:has(#{field}) > summary')
+        assert not await page.evaluate("hasDeskDraft()")
+        editor=page.locator("#"+field)
+        await editor.fill("Entwurf zum Weiterarbeiten")
+        assert await page.evaluate("hasDeskDraft()")
+        for control in ("Escape","#deskClose","#keys","#history"):
+            await editor.evaluate("e=>{e.focus();e.setSelectionRange(2,7);}")
+            if control=="Escape":
+                await page.keyboard.press(control)
+            else:
+                await page.click(control)
+            await page.click('#consent button[value="no"]')
+            await page.wait_for_selector("#consent",state="hidden")
+            assert await editor.input_value()=="Entwurf zum Weiterarbeiten"
+            assert await editor.evaluate("e=>e.selectionStart===2&&e.selectionEnd===7")
+        await page.click("#keys")
+        await page.click('#consent button[value="yes"]')
+        await page.wait_for_selector("#question:visible")
+        assert not await editor.input_value()
+        await page.click("#work")
+        await page.wait_for_selector('#deskProject:has-text("Allgemein")')
 
 
 async def check_json_inputs(page):

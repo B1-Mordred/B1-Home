@@ -145,8 +145,8 @@
   panel.onclose=()=>{if(!panel.open&&$("main").dataset.view==="work"){reset();window.consoleUI.returnFromWork();}};
   window.closeDesk=async (leave=window.deskReset)=>{
     const mark=epoch;
-    if(editorDirty()&&!await window.askSetting($("editor"),"Ungespeicherter Text",
-        "Projektansicht schließen und den Editorentwurf verwerfen? Mit Abbrechen bleibt er hier."))return;
+    if(window.hasDeskDraft()&&!await window.askSetting($("editor"),"Ungespeicherte Eingaben",
+        "Projektansicht schließen und ungespeicherte Entwürfe verwerfen? Mit Abbrechen bleiben sie hier."))return;
     if(panel.open&&mark===epoch)leave();
   };
   $("deskClose").onclick=()=>window.closeDesk();
@@ -341,7 +341,10 @@
   const floor=window.roomScene({show,action,wled});
   window.goWorkspace=(id,focusQueue=false,onShown=null)=>{
     if(!active||$("work").disabled||ctrl||document.querySelector("dialog:modal"))return;
-    if(id==="voice"){window.consoleUI.view("voice");return;}
+    if(id==="voice"){
+      if(panel.open)return window.closeDesk(()=>window.consoleUI.view("voice"));
+      window.consoleUI.view("voice");return;
+    }
     if(id!=="overview"&&!sections.some(b=>b.dataset.panel===id))return;
     if(panel.open&&state&&!focusQueue){
       if(id==="overview"||sections.some(b=>b.dataset.panel===id&&!b.hidden)){
@@ -376,7 +379,7 @@
     }});
   const eyes=window.visionUI({panel,levels,sendAction,apply:extra.apply,action,bind,options,block,val,empty,show,run,
     project:()=>state?.project,interrupt});
-  window.hasDeskDraft=()=>panel.open&&(editorDirty()||extra.hasDraft()||!!val("officeBody"));
+  window.hasDeskDraft=()=>panel.open&&(editorDirty()||extra.hasDraft());
   window.openFlow=async data=>{
     if(!active)return;
     openDesk();

@@ -254,7 +254,7 @@ window.consoleUI=(()=>{
     if(!active||e.defaultPrevented||e.isComposing||document.querySelector("dialog:modal"))return;
     if(e.key==="Escape"){
       if(!$("dockTools").hidden)$("dockToggle").click();
-      else if(panel.open)window.closeDesk();
+      else if(panel.open){e.preventDefault();window.closeDesk();}
       else if(main.dataset.view!=="voice")view("voice");
       else if(recording){$("wake").checked=false;closeMic();}
       else if(!$("cancel").hidden)stop();
