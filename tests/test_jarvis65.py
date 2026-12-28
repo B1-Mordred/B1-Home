@@ -234,6 +234,9 @@ class Devices(unittest.IsolatedAsyncioTestCase):
 
     async def test_flash_proof_and_limits(self):
         await self.install(False)
+        state, = self.h.state(P)["devices"]
+        self.assertTrue(state["versions"][0]["compatible"])
+        self.assertEqual(state["firmwareLevel"], 4)
         params = dict(device=DEV, version=self.version, erase=True, recover=False)
         for a in (dict(params, erase=False), dict(params, recover=True), dict(params, version="b" * 32)):
             with self.assertRaises(ValueError):
@@ -245,6 +248,7 @@ class Devices(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):
             await self.confirm(pre)
         self.grant(4, firmware=2)
+        self.assertEqual(self.h.state(P)["devices"][0]["firmwareLevel"], 2)
         with self.assertRaises(ValueError):
             await self.req("flash", **params)
         self.assertNotIn("flash", [x[0] for x in self.calls])

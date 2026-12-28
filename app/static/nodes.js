@@ -99,11 +99,25 @@ window.nodeUI=({panel,vacuum,sendAction,confirmAction,bind,options,reload,val,em
     return {board:val("nodeBoard"),parts,maximum:number("nodeMax"),thermal:number("nodeHeat"),amps:number("nodeCurrent"),
       addresses:Object.fromEntries(parts.filter(k=>model.addresses[k]).map(k=>[k,Number(val("nodeAddr-"+k))]))};
   };
+  let flashSelection="";
   function version(){
-    const m=active()?.versions.find(m=>m.version===val("nodeVersion"));
+    const d=active(),m=d?.versions.find(m=>m.version===val("nodeVersion"));
+    const old=d?.versions.find(v=>v.version===d.active&&v.compatible&&v.tested);
+    const selection=JSON.stringify([scope,d?.device,d?.active,m?.version,policyEpoch]);
+    if(selection!==flashSelection)$("nodeErase").checked=$("nodeRecover").checked=false;
+    flashSelection=selection;
     $("nodeDigest").textContent=m?"SHA-256 · "+m.sha+" · "+m.size+" Byte":"Noch kein Image";
-    $("nodeRollback").disabled=!m?.tested||m.version===active()?.active&&active()?.state==="Bereit";
-    $("nodeFlash").disabled=!m;
+    const reason=!m?.compatible?"Zuerst ein passendes Image wählen.":
+      !old?"Keine aktive, geprüfte Vorversion für dieses Gerät vorhanden.":
+      old.version===m.version?"Das gewählte Image ist bereits die aktive Version.":
+      !(d.firmwareLevel>=4)?"Für die Wiederherstellung ist auch für Gerät und Firmware Stufe 4 erforderlich.":
+      d.flashBusy?"Gerät oder USB ist noch belegt.":"";
+    $("nodeRecoverHint").textContent=reason;
+    $("nodeRecover").disabled=!!reason;
+    if(reason)$("nodeRecover").checked=false;
+    const blocked=!m?.compatible||!(d.firmwareLevel>=3)||d.flashBusy;
+    $("nodeRollback").disabled=blocked||!m.tested||m.version===d.active&&d.state==="Bereit";
+    $("nodeFlash").disabled=blocked;
   }
   function selectDevice(){
     const d=active();
@@ -120,14 +134,13 @@ window.nodeUI=({panel,vacuum,sendAction,confirmAction,bind,options,reload,val,em
       $("nodeControl").hidden=!outputs.length;
       options("nodeOut",outputs.map(k=>[k,names[k]]));
       options("nodeVersion",d.versions.map(m=>[m.version,at(m.stamp)+" · "+m.sha.slice(0,10)+(m.tested?" · geprüft":" · neu")+(d.active===m.version?" · aktiv":"")]));
-      version();
       $("nodeDisarm").disabled=!d.rule;
       $("nodeProposal").hidden=!Object.keys(d.proposals).length;
       $("nodeSim").disabled=d.level<1||d.state!=="Bereit";
       $("nodeResume").disabled=!(d.state==="Pausiert"&&d.active&&!d.target);
       $("nodeSet").disabled=$("nodeRule").disabled=d.state!=="Bereit"||!!d.rule||!!d.command||d.level<3;
     }
-    draw();live();
+    version();draw();live();
   }
   function live(){
     const d=active(),box=$("nodeLive");
@@ -183,6 +196,8 @@ window.nodeUI=({panel,vacuum,sendAction,confirmAction,bind,options,reload,val,em
   function reset(){
     clearTimeout(probeTimer);
     epoch++;model=null;scope=selected="";probe=null;
+    flashSelection="";$("nodeErase").checked=$("nodeRecover").checked=false;
+    $("nodeRecover").disabled=true;$("nodeRecoverHint").textContent="";
     empty("nodeObjects","nodeSelect","nodeVersion","nodeMap","nodeLive","nodeLog","nodeRooms","nodeParts","nodePlan","nodeDigest","nodeLocation","nodeMoveRoom","nodeWiring");
     $("nodeIdentity").textContent="Kein Chip gewählt";
   }

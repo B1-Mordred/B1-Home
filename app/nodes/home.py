@@ -260,7 +260,8 @@ class Home:
             live = f if fresh(f) else None
             lease = self.lease.get(dev)
             versions = [
-                {k: m[k] for k in ("version", "stamp", "size", "sha", "tested")}
+                dict({k: m[k] for k in ("version", "stamp", "size", "sha", "tested")},
+                     compatible=all(m.get(k) == r[k] for k in ("spec", "device", "binding")))
                 for m in self.releases(r)
             ]
             rows.append(
@@ -284,6 +285,8 @@ class Home:
                         )
                     },
                     level=self.level(p, r),
+                    firmwareLevel=self.level(p, r, "firmware"),
+                    flashBusy=bool(self.usb or dev in self.jobs or dev in self.trials or lease or r["rule"]),
                     versions=versions,
                     working=self.jobs.get(dev, ""),
                     plan=c.wiring(r["spec"]),

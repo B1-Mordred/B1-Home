@@ -903,7 +903,8 @@
           <label>Signiertes Image<select id="nodeVersion"></select></label>
           <small id="nodeDigest"></small>
           <label class="toggle"><input id="nodeErase" type="checkbox">Überschreiben per USB zulassen. Bestehende Firmware geht verloren.</label>
-          <label class="toggle"><input id="nodeRecover" type="checkbox">Stufe 4 · bei fehlgeschlagenem Selbsttest einmalig die zuletzt aktive geprüfte Version per USB wiederherstellen</label>
+          <label class="toggle"><input id="nodeRecover" type="checkbox" disabled aria-describedby="nodeRecoverHint">Stufe 4 · bei fehlgeschlagenem Selbsttest einmalig die zuletzt aktive geprüfte Version per USB wiederherstellen</label>
+          <small id="nodeRecoverHint" role="status"></small>
           <div class="row"><button id="nodeFlash">Flashen prüfen</button><button id="nodeRollback">Geprüfte Version zurückspielen</button></div>
         </details>
         <details>

@@ -17,6 +17,62 @@ import test_integration as integration
 class Browser(baseline.Browser):
     test_initiative = None
 
+    async def check_recovery(self, page):
+        from app.nodes import catalog
+        desk, project = self.front.desk, "Allgemein"
+        tools = dict(nodes=4, home=4, firmware=4)
+        desk.set_policy(project, 4, tools)
+        device, = desk.nodes.devices(project)
+        device["cap"] = 4
+        previous, current = "a"*32, "b"*32
+
+        def image(version, tested):
+            manifest = dict(version=version, sha=version*2, stamp=1, size=8192,
+                            **{k: device[k] for k in ("spec", "device", "binding")})
+            desk.db.execute("INSERT OR REPLACE INTO node_releases VALUES(?,?,?,?,?)",
+                            (project, device["device"], version, catalog.dump(manifest), tested))
+
+        async def refresh():
+            await page.click("#deskReload")
+            await page.wait_for_selector("#deskReload:not([aria-disabled])")
+
+        with desk.db:
+            desk.nodes.save(device)
+            image(current, False)
+        await page.evaluate('()=>$("nodeFlashPanel").open=true')
+        await refresh()
+        await expect(page.locator("#nodeRecoverHint")).to_contain_text("Keine aktive")
+        for id in ("nodeRollback", "nodeRecover"):
+            self.assertTrue(await page.is_disabled("#"+id))
+        await page.check("#nodeErase")
+        await page.click("#nodeFlash")
+        await page.click('#confirm button[value="no"]')
+        await expect(page.locator("#deskMessage")).to_contain_text("Verworfen")
+        with desk.db:
+            device["active"] = previous
+            desk.nodes.save(device)
+            image(previous, False)
+        await refresh()
+        await expect(page.locator("#nodeVersion option")).to_have_count(2)
+        self.assertTrue(await page.is_disabled("#nodeRecover"))
+        with desk.db:
+            image(previous, True)
+        await refresh()
+        await page.select_option("#nodeVersion", current)
+        await page.check("#nodeRecover")
+        await page.select_option("#nodeVersion", previous)
+        self.assertTrue(await page.is_disabled("#nodeRecover"))
+        self.assertFalse(await page.is_checked("#nodeRecover"))
+        await page.select_option("#nodeVersion", current)
+        await page.check("#nodeRecover")
+        desk.set_policy(project, 4, dict(tools, firmware=3))
+        await refresh()
+        await expect(page.locator("#nodeRecoverHint")).to_contain_text("Stufe 4")
+        self.assertTrue(await page.is_disabled("#nodeRecover"))
+        self.assertFalse(await page.is_checked("#nodeRecover"))
+        self.assertFalse(desk.nodes.jobs)
+        self.assertFalse(any(c.args[:2] == ("usb", "flash") for c in desk.nodes.call.await_args_list))
+
     async def test_nodes(self):
         from app.nodes import rpc, catalog
         from app.wled import protocol
@@ -217,6 +273,7 @@ class Browser(baseline.Browser):
                             "() => nodeWorkspace.scrollWidth <= nodeWorkspace.clientWidth+2"
                         )
                     )
+                    await self.check_recovery(page)
                     await page.click("#deskClose")
                     self.assertEqual(await page.text_content("#nodePlan"), "")
                     # Exercise both handlers against a local stub, without raising the device cap.
