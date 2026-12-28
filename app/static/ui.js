@@ -128,6 +128,9 @@ async function refresh(){
     for(const id of ["fast","hermes","quality","voice","search"]){
       $(id).classList.toggle("live",!!s[id]);$(id).parentNode.title=s[id]?"Bereit":"Nicht bereit";
     }
+    for(const node of document.querySelectorAll("[data-product]")){
+      if(s.product&&node.textContent!==s.product)node.textContent=s.product;
+    }
     window.cinemaUI?.update(s.cinema);
     if(s.memory)showMode(s.memory);
     if(s.dialogLearning)s.dialogLearning.voiceBrowser=s.voiceBrowser;

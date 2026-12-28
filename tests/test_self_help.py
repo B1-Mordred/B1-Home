@@ -91,7 +91,7 @@ class Help(base.Rig, unittest.IsolatedAsyncioTestCase):
         self.qualified_selection()
         with patch("app.webreports.report") as web:
             for question, word in [
-                ("Was weißt du über dich?", "JARVIS 14.0"), ("Was kannst du alles?", "Projekten"),
+                ("Was weißt du über dich?", "JARVIS 14.5"), ("Was kannst du alles?", "Projekten"),
                 ("Welche Rechte habe ich?", "Stufe 4"), ("Welches Modell nutzt du?", "Qwen4"),
                 ("Wie funktioniert deine Spracherkennung?", "zwölf"), ("Ist dein Lernmodus aktiv?", "ausgeschaltet"),
             ]:

@@ -298,6 +298,7 @@ class Front:
 
     async def status(self, req):
         data=await self.state()
+        data["product"]=self_help.PRODUCT
         data["voiceMode"]=self.speakers.state(req[SID])
         if req[SID]!="device":
             session=self.sessions[req[SID]]

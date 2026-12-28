@@ -124,6 +124,11 @@ class Browser(baseline.Browser):
                 await page.click("#login button")
                 await page.click("#work")
                 await page.wait_for_selector('#deskProject:has-text("Allgemein")')
+                await expect(page.locator("[data-product]")).to_have_text(["JARVIS 14.5"] * 8)
+                await page.reload()
+                await expect(page.locator("[data-product]")).to_have_text(["JARVIS 14.5"] * 8)
+                await page.click("#work")
+                await page.wait_for_selector('#deskProject:has-text("Allgemein")')
                 for area, name in (("tasks", "planList"), ("rules", "timerList"), ("scripts", "catalog")):
                     await page.evaluate("id=>window.goWorkspace(id)", area)
                     link = page.locator('#areaGuide button[aria-controls="'+name+'Region"]')

@@ -6,6 +6,9 @@ from .. import character, model_control, model_status
 from . import adaptive, capabilities, profiles
 
 
+PRODUCT = "JARVIS 14.5"
+
+
 class Request(NamedTuple):
     kind: str
     topic: str
@@ -251,7 +254,7 @@ async def speech(front, ctx):
 async def answer(front, session, request, *, ctx=None, local=False):
     key = request.topic
     if key in {"identity", "version"}:
-        return ("Ich bin JARVIS 14.0, der lokale Assistent von B1-Home. Ich laufe in Docker auf B1. "
+        return (f"Ich bin {PRODUCT}, der lokale Assistent von B1-Home. Ich laufe in Docker auf B1. "
                 "Ich kann meine Funktionen erklären und Einstellungen zeigen. Frag zum Beispiel „Wie funktioniert dein Lernmodus?“"), None
     if key == "unknown":
         return "Welchen Bereich meinst du? Ich kenne zum Beispiel Modellwahl, Spracherkennung, Lernmodus und Berechtigungen.", None
