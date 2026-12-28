@@ -261,6 +261,11 @@
     if(op==="deletePlan"){job=null;empty("planDetail");}
     if(op==="enable"||op==="rescan"||op==="import"&&out.scan)await sendAction("scan");
     await reload();
+    if(op==="import"&&out.scan&&state?.watch){
+      const doc=state.docs.find(d=>d.name===data.path);
+      const hint=!doc?"Index wird aktualisiert.":doc.state==="bereit"?"Für die Suche eingelesen.":doc.state+".";
+      return "Datei importiert. "+hint;
+    }
     return out.text;
   }
   function download(name,data){
