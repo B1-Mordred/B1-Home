@@ -298,6 +298,102 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
             finally:
                 await browser.close()
 
+    async def test_audio_off_across_tabs_and_storage_errors(self):
+        self.front.cache = (float("inf"), dict(voice=True, fast=True, quality=False, hermes=False))
+        async with async_playwright() as pw:
+            browser = await pw.chromium.launch(headless=True, executable_path=os.getenv("CHROMIUM"),
+                args=["--disable-dev-shm-usage","--disable-gpu","--mute-audio"])
+            try:
+                context = await browser.new_context()
+                site = str(self.site.make_url("/"))
+                await context.add_cookies([{"name":"b1home", "value":self.sid, "url":site}])
+                a,b = await context.new_page(), await context.new_page()
+                for page in (a,b):
+                    page.set_default_timeout(6500)
+                    await page.goto(site)
+                    await page.wait_for_function("()=>active")
+                await a.evaluate("""()=>{
+                    for(const id of ["speak","voiceBrief"]){
+                        $(id).checked=true;
+                        $(id).dispatchEvent(new Event("change"));
+                    }
+                }""")
+                await b.wait_for_function('()=>$("speak").checked&&$("voiceBrief").checked')
+                await b.evaluate("""()=>{
+                    window.calls=0;
+                    window.savedApi=api;
+                    api=(...args)=>{
+                        if(args[0]==="audio/tts")calls++;
+                        return savedApi(...args);
+                    };
+                    playback=new Promise(r=>window.finishQueue=r);
+                    say("Probe");
+                }""")
+                await a.evaluate('()=>{$("speak").click();$("voiceBrief").click()}')
+                await b.wait_for_function('()=>!$("speak").checked&&!$("voiceBrief").checked')
+                await b.evaluate('()=>{say("Unterdrückt");finishQueue();return playback}')
+                self.assertEqual(await b.evaluate("()=>calls"),0)
+                self.assertFalse(await b.is_checked("#wake"))
+                await a.evaluate("""()=>{
+                    $("speak").click();
+                    const write=Storage.prototype.setItem;
+                    Storage.prototype.setItem=function(key,value){
+                        if(value.length>2)throw new DOMException("Quota","QuotaExceededError");
+                        return write.call(this,key,value);
+                    };
+                    $("speak").click();
+                }""")
+                await a.reload()
+                await a.wait_for_function("()=>active")
+                self.assertFalse(await a.is_checked("#speak"))
+                await a.evaluate("""()=>{
+                    $("speak").click();
+                    Storage.prototype.setItem=()=>{throw new DOMException("Denied","SecurityError")};
+                    $("speak").click();
+                }""")
+                self.assertFalse(await a.locator("#voiceStorageWarning").evaluate("el=>el.hidden"))
+                self.assertFalse(await a.evaluate('()=>voiceSetting("speak")'))
+            finally:
+                await browser.close()
+
+    async def test_character_audio_switches_on_first_click(self):
+        async with async_playwright() as pw:
+            browser = await pw.chromium.launch(headless=True, executable_path=os.getenv("CHROMIUM"),
+                args=["--disable-dev-shm-usage","--disable-gpu","--mute-audio"])
+            try:
+                page=await browser.new_page()
+                page.set_default_timeout(6500)
+                await page.goto(str(self.site.make_url("/")))
+                await page.fill("#code",self.code)
+                await page.click("#login button")
+                await page.click("#prefs")
+                await page.click("#characterPanel > summary")
+                await page.click("#moreVoice")
+                await page.evaluate("""()=>{
+                    const normal=api;
+                    window.plays=[];
+                    api=(op,data,...rest)=>{
+                        if(op==="character"&&data.action.startsWith("preview")){
+                            plays.push(data.action);
+                            return new Response(new Blob());
+                        }
+                        return normal(op,data,...rest);
+                    };
+                    window.Audio=class{
+                        constructor(url){this.src=url}
+                        async play(){plays.push("play")}
+                        pause(){plays.push("pause")}
+                    };
+                }""")
+                for target in ("Preview","PreviewCue","Preview"):
+                    await page.click("#character"+target)
+                    await page.wait_for_selector("#character"+target+":has-text('stoppen')")
+                await page.click("#characterPreview")
+                self.assertEqual(await page.evaluate("()=>plays"),
+                    ["preview","play","pause","previewCue","play","pause","preview","play","pause"])
+            finally:
+                await browser.close()
+
     async def test_audio_choices_survive_reload_without_starting_extra_microphones(self):
         self.front.cache = (float("inf"), dict(voice=True, fast=True, quality=False, hermes=False))
         async with async_playwright() as pw:

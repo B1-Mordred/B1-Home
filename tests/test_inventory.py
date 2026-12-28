@@ -221,6 +221,7 @@ class Inventory(Rig, unittest.IsolatedAsyncioTestCase):
             result = await (await self.post("knowledge", action="wipe")).json()
             self.assertTrue(result["sensitive"])
             self.assertIn("M3X", result["label"])
+            self.assertIn("1 eigenen Inventareintrag", result["label"])
             return result["token"]
         old = await token()
         await self.apply("in", id=ident, rev=1, amount=2, place="Regal A")
