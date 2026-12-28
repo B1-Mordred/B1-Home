@@ -42,6 +42,8 @@ def run(job,root):
         tk.Button(bar,text="Alles markieren",command=lambda f=entry:f.tag_add("sel","1.0","end-1c")).pack(side="right")
         entry.pack(fill="both",expand=True,padx=3)
     desk.update()
+    # Xvfb has no window manager to raise the second window above the background.
+    windows["notes"].lift()
     focus("editor")
     desk.update()
     def x(*args):

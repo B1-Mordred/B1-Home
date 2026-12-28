@@ -87,6 +87,10 @@ async def phase11():
     rows=[dict(location=where,body=body) for where,body in raw["parts"]]
     require(demo.replay(rows,dict(sheet="Varianten",steps=[demo.parse("Summe B2:B3")]))==[("Summe B2:B3","25")])
     print("JARVIS 5.5 · XLSX erstellt, im Studio gelesen und mit Lernvorlage geprüft OK",flush=True)
+    clicked=await job("desktop",editor="",notes="",events=[
+        dict(op="click",x=600,y=240),dict(op="type",text="Notiz"),
+        dict(op="type",window="editor",text="Projekt")])
+    require(clicked["texts"]==dict(editor="Projekt",notes="Notiz"))
     desk=await job("desktop",editor="",notes="",events=[
         dict(op="window",window="notes",x=420,y=75,w=540,h=510),dict(op="focus",window="editor"),
         dict(op="click",x=64,y=130),dict(op="type",text="Orion"),dict(op="key",key="Return")])
