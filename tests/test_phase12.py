@@ -92,6 +92,17 @@ class Organizer(unittest.IsolatedAsyncioTestCase):
                         self.assertNotIn("Zeitumstellung",other)
         self.assertFalse(pe.items(self.db,self.p))
 
+    async def test_empty_series_rejected_but_sparse_series_accepted(self):
+        for fields in (dict(repeat="FREQ=WEEKLY;BYDAY=FR;UNTIL=20260325T180000"),
+                       dict(repeat="FREQ=DAILY;COUNT=2",exclude=[t(23),t(24)]),
+                       dict(repeat="FREQ=MONTHLY;BYMONTH=2;BYMONTHDAY=31")):
+            with self.assertRaisesRegex(cal.EmptySeries,"Wochentage"):
+                appointment(**fields)
+        item=appointment(repeat="FREQ=YEARLY;INTERVAL=3;COUNT=2",exclude=[t(23)])
+        self.assertIn("Erster Termin · 23.03.2029",cal.series_preview(item))
+        self.assertIn("Erster Termin · 27.03.2026",cal.series_preview(appointment(
+            repeat="FREQ=WEEKLY;BYDAY=FR;UNTIL=20260327T090000")))
+
     async def test_conflicts_repeat_and_per_occurrence_alert(self):
         event=appointment(repeat="FREQ=WEEKLY;COUNT=3")
         await self.act("card",item=event)

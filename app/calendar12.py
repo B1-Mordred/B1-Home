@@ -72,6 +72,10 @@ def exceptions(due,tz,dates):
     return result
 
 
+class EmptySeries(ValueError):
+    """No usable start in the supported calendar range."""
+
+
 def properties(data,due,end):
     tz=data.get("tz","Europe/Berlin")
     if tz not in ("UTC","Europe/Berlin") or type(data.get("allDay",False))!=bool:
@@ -89,11 +93,13 @@ def properties(data,due,end):
             u=until[1]
             if (len(u)==8)!=all_day or local_time(u,UTC if tz=="UTC" else pe.ZONE)<due:
                 raise ValueError("Serienende liegt vor dem Beginn")
-    return dict(repeat=repeat,exclude=sorted(set(pe.integer(t,1) for t in skip)),allDay=all_day,tz=tz)
+    exclude=sorted(set(pe.integer(t,1) for t in skip))
+    if repeat and first_occurrence(due,end,tz,repeat,tuple(exclude)) is None:
+        raise EmptySeries("Kein gültiger Serientermin bis Ende 2099. Wochentage, Serienende und Ausnahmen prüfen.")
+    return dict(repeat=repeat,exclude=exclude,allDay=all_day,tz=tz)
 
 
-@lru_cache(maxsize=1024)
-def dates(due,end,tz,repeat,excluded,day_start,day_end):
+def occurrences(due,end,tz,repeat,excluded,day_start,day_end):
     zone=UTC if tz=="UTC" else pe.ZONE
     start,finish=[datetime.fromtimestamp(t,zone).replace(tzinfo=None) for t in (due,end)]
     stop=datetime.fromtimestamp(day_end*DAY,zone).replace(tzinfo=None)
@@ -103,10 +109,13 @@ def dates(due,end,tz,repeat,excluded,day_start,day_end):
         if u.endswith("Z"):
             parts["UNTIL"]=datetime.fromtimestamp(local_time(u),zone).strftime(BASIC)
     rr=rrulestr(";".join(k+"="+v for k,v in parts.items()),dtstart=start)
-    result,skipped=[],[]
+    # Bound even impossible combinations such as 31 February inside dateutil.
+    if "UNTIL" not in parts:
+        rr=rr.replace(count=None,until=datetime(2099,12,31,23,59,59))
+    limit=int(parts.get("COUNT",0))
     earliest=datetime.fromtimestamp(day_start*DAY,zone).replace(tzinfo=None)
-    for dt in rr:
-        if dt>=stop or dt.year>2099:
+    for i,dt in enumerate(rr):
+        if dt>=stop or dt.year>2099 or limit and i>=limit:
             break
         if dt+(finish-start)<earliest:
             continue
@@ -116,11 +125,24 @@ def dates(due,end,tz,repeat,excluded,day_start,day_end):
                 continue
             b=pe.wall(dt+(finish-start),zone)
         except pe.AmbiguousOrMissingTime:
-            skipped.append((dt,dt+(finish-start)))
+            yield False,(dt,dt+(finish-start))
             continue
         except ValueError:
             continue
-        result.append((a,b))
+        yield True,(a,b)
+
+
+@lru_cache(maxsize=1024)
+def first_occurrence(due,end,tz,repeat,excluded):
+    rows=occurrences(due,end,tz,repeat,excluded,due//DAY,4102444800//DAY+1)
+    return next((times[0] for valid,times in rows if valid),None)
+
+
+@lru_cache(maxsize=1024)
+def dates(due,end,tz,repeat,excluded,day_start,day_end):
+    result,skipped=[],[]
+    for valid,times in occurrences(due,end,tz,repeat,excluded,day_start,day_end):
+        (result if valid else skipped).append(times)
     return result,skipped
 
 
@@ -135,6 +157,9 @@ def series_preview(item):
     valid,skipped=window(item,lo,hi)
     actual=[a for a,_ in valid if lo<=a<hi]
     label=f"Geplante Vorkommen in den ersten 366 Tagen · {len(actual)}"
+    first=first_occurrence(lo,item["end"],item.get("tz","Europe/Berlin"),item["repeat"],tuple(item.get("exclude",[])))
+    if first and first!=lo:
+        label=f"Serienbeginn · {pe.stamp(lo)} · Erster Termin · {pe.stamp(first)}\n"+label
     if actual:
         label+="\n"+", ".join(pe.stamp(t) for t in actual[:8])+(" …" if len(actual)>8 else "")
     stop=datetime.fromtimestamp(hi,pe.ZONE).replace(tzinfo=None)

@@ -1349,6 +1349,8 @@ class Desk:
             return fail(422,str(error),reason="articleCode")
         except inventory.Changed as error:
             return fail(422,str(error),reason="inventoryChanged")
+        except personal.cal.EmptySeries as error:
+            return fail(422,str(error))
         except personal.CardMissing:
             return fail(422,"Die Karte wurde gelöscht oder fehlt in diesem Projekt.",reason="cardMissing")
         except personal.CardLinked:
