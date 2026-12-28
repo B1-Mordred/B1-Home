@@ -510,7 +510,7 @@ class Desk:
             text=await programs.apply(self.db,p,cfg["program"],text)
             label+=" + Python #"+str(cfg["program"])
         return dict(text=text[:128000],truncated=len(text)>128000,links=links,label=label,bytes=len(raw),
-                    hash=workspace.digest(raw))
+                    hash=workspace.digest(raw),textFormat=workspace.text_format(raw) if op=="text" else None)
 
     async def github(self,args):
         if not self.repo:
@@ -717,7 +717,9 @@ class Desk:
                     workspace.check(name)
                     if '"' in name or " " in name:
                         raise ValueError()
-                    old=self.files.read(p,name).decode("utf-8-sig")
+                    raw=self.files.read(p,name)
+                    old=raw.decode("utf-8")
+                    body=workspace.editor_text(raw,body)
                     if old==body or len(old)>128000:
                         raise ValueError()
                     lines=difflib.unified_diff(old.splitlines(True),body.splitlines(True),
@@ -734,6 +736,8 @@ class Desk:
                 expected=workspace.digest(old) if old is not None else None
                 if data.get("expected") is not None and data["expected"]!=expected:
                     raise ValueError()
+                if action=="write" and old is not None and data.get("expected") is not None:
+                    body=workspace.editor_text(old,body)
                 detail=("Neu anlegen" if old is None else "Vorhandene Datei ersetzen")+f" · {name}\n\n{body}"
                 payload={"path":name,"body":body,"expected":expected}
         elif action in ("enable","disable","rescan"):
@@ -898,6 +902,8 @@ class Desk:
         elif action in ("write","patch"):
             sha=self.files.write(p,a["path"],a["body"],a["expected"])
             result={"text":"Gespeichert und geprüft · "+a["path"],"hash":sha}
+            if action=="write":
+                result["textFormat"]=workspace.text_format(a["body"].encode())
         elif action=="publish":
             result=await self.github(a)
         elif action in ("enable","rescan"):

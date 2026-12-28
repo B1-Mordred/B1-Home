@@ -41,3 +41,31 @@ class Editor(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((loaded["bytes"], loaded["text"]), (128002, "Ä"*64001))
         self.assertEqual((await self.request("write", path=target.name, body="Kurz")).status, 422)
         self.assertEqual(target.stat().st_size, 128002)
+
+    async def test_one_edit_keeps_bom_line_endings_and_patch_context(self):
+        target = self.project / "Zeilen.txt"
+        for bom in ("","\ufeff"):
+            for endings in (("\n",)*3, ("\r\n",)*3, ("\r\n","\n","\r\n"), ("\r\n","\r\n","")):
+                before = bom+"".join(a+b for a,b in zip(("A","B","C"),endings))
+                target.write_bytes(before.encode())
+                current = await (await self.request("tool", path=target.name)).json()
+                body = "A\nX\nC"+("\n" if endings[-1] else "")
+                proposal = await self.request("patch", path=target.name, body=body, sourceHash=current["hash"])
+                preview = (await proposal.json())["preview"]
+                self.assertIn("-B"+endings[1]+"+X"+endings[1],preview)
+                self.assertNotIn("-C",preview)
+                self.assertNotIn("-"+bom+"A",preview)
+                self.assertEqual((await self.confirm(proposal)).status,200)
+                self.assertIn(("-B"+endings[1]+"+X"+endings[1]).encode(), (self.project/"Zeilen.txt.patch").read_bytes())
+                proposal = await self.request("write", path=target.name, body=body, expected=current["hash"])
+                self.assertEqual((await self.confirm(proposal)).status,200)
+                self.assertEqual(target.read_bytes(),before.replace("B","X").encode())
+
+    async def test_ambiguous_mixed_endings_and_hidden_bytes_protect_original(self):
+        target = self.project / "Zeilen.txt"
+        for source,body in [(b"A\r\nB\n", "A\nB\nC\n"), (b"\xef\xbb\xbfA\r\n","B"*127999+"\n")]:
+            target.write_bytes(source)
+            current = await (await self.request("tool",path=target.name)).json()
+            proposal = await self.request("write",path=target.name,body=body,expected=current["hash"])
+            self.assertEqual(proposal.status,422)
+            self.assertEqual(target.read_bytes(),source)

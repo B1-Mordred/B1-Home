@@ -70,6 +70,8 @@ Ein Auftrag darf gleichzeitig laufen, maximal zwanzig Minuten. Die Warteschlange
 
 Der Texteditor zeigt die Größe in UTF-8-Bytes. Text und erzeugte Patchdatei dürfen jeweils höchstens 128.000 Bytes groß sein. Ein Umlaut belegt meist zwei Bytes, ein Emoji oft vier. Größere Zieldateien bleiben geschützt. Für eine gekürzte Kopie einen neuen Namen wählen und die Vorschau prüfen.
 
+Beim Bearbeiten einer geöffneten Textdatei behalten Speichern am ursprünglichen Pfad und Git-Patch die UTF-8-Kennung (BOM) und Zeilenenden bei. Bei gemischten Zeilenenden ist dafür dieselbe Anzahl von Umbrüchen nötig. Speichere bei geänderter Zeilenzahl eine Kopie unter neuem Namen. Neue Dateien verwenden LF und keine BOM.
+
 Vor dem Ersetzen oder Schließen eines bearbeiteten Texts fragt JARVIS nach. **Abbrechen** behält Text und Ziel. Das gilt auch beim Tippen während der Lesezeit. **Bestätigen** verwirft den Entwurf. Beim Wechsel zwischen Werkzeugen im selben Projekt bleibt er erhalten. Bei Widerruf, Abmeldung oder einem erzwungenen Projektwechsel werden flüchtige Daten aus der Ansicht entfernt.
 
 - **Dateien** lassen sich lesen, als Text bearbeiten und nach einer einmaligen Vorschau schreiben. Schreibformate sind TXT, MD, CSV, JSON und PATCH. Die Freigabe ist an Projekt und Sitzung gebunden, gilt 90 Sekunden und kann einmal verwendet werden. Bei geänderten Dateiinhalten verwirft der Dienst den Schreibversuch. Prüfe die Vorschau besonders beim Ersetzen. Es gibt keine automatische Dateiversionierung.

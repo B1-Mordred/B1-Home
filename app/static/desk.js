@@ -267,7 +267,7 @@
     const out=await sendAction("confirm",{token:preview.token,code});
     if(op==="import")$("sourceFile").value="";
     if(op==="write"){
-      original={path:data.path,hash:out.hash};
+      original={path:data.path,hash:out.hash,format:out.textFormat};
       savedEditor={path:data.path,body:data.body};
       editorSize();
     }
@@ -822,14 +822,21 @@
   },4000);
   const encoder=new TextEncoder();
   function editorSize(){
-    const bytes=encoder.encode(val("editor")).length;
+    const text=val("editor"),format=original?.path===val("targetFile")?original.format:null;
+    let bytes=encoder.encode(text).length;
+    if(format){
+      bytes+=format.bom?3:0;
+      bytes+=format.crlf&&format.crlf===format.breaks?text.split("\n").length-1:format.crlf;
+    }
     const warning=bytes>128000?"Text zu groß. Bitte kürzen.":"";
     $("editor").setCustomValidity(warning);
     $("editorBytes").textContent=bytes.toLocaleString("de-DE")+" von 128.000 UTF-8-Bytes · auch die Patchdatei darf höchstens 128.000 Bytes enthalten. "+
-      warning+(original?.bytes>128000?" Große Quelle. Eine gekürzte Kopie unter neuem Namen speichern.":"");
+      warning+(format?.bom?" UTF-8 mit BOM.":"")+(format?.crlf?" CRLF berücksichtigt.":"")+
+      (original?.bytes>128000?" Große Quelle. Eine gekürzte Kopie unter neuem Namen speichern.":"");
     return bytes;
   }
   $("editor").addEventListener("input",editorSize);
+  $("targetFile").addEventListener("input",editorSize);
   editorSize();
   function editorDirty(){
     return val("editor")!==savedEditor.body||val("targetFile")!==savedEditor.path;
@@ -855,7 +862,7 @@
     const out=await sendAction("tool",{path,app,term:val("toolTerm")});
     if(path!==val("toolPath")||app!==val("toolApp"))return "Auswahl geändert. Bitte erneut öffnen.";
     const target=app==="text"&&!out.truncated?path:"Ergebnis.txt";
-    if(!await replaceEditor(out.text,target,{path,hash:out.hash,bytes:out.bytes}))return "Entwurf behalten.";
+    if(!await replaceEditor(out.text,target,{path,hash:out.hash,bytes:out.bytes,format:out.textFormat}))return "Entwurf behalten.";
     for(const link of out.links)if(state.files.includes(link))$("localLinks").append(action(link,()=>{
       $("toolPath").value=link;return applyTool();
     }));

@@ -32,6 +32,31 @@ def digest(blob):
     return hashlib.sha256(blob).hexdigest()
 
 
+def text_format(raw):
+    """Count the hidden bytes a textarea discards when displaying UTF-8."""
+    pairs = raw.count(b"\r\n")
+    return dict(bom=raw.startswith(b"\xef\xbb\xbf"), crlf=pairs,
+                breaks=raw.count(b"\n")+raw.count(b"\r")-pairs)
+
+
+def editor_text(raw, body):
+    """Preserve the loaded source's BOM and individual line endings."""
+    endings = re.findall(r"\r\n?|\n", raw.decode("utf-8-sig"))
+    normalized = body.replace("\r\n","\n").replace("\r","\n")
+    if len(set(endings)) <= 1:
+        text = normalized.replace("\n", endings[0]) if endings else normalized
+    elif normalized.count("\n") == len(endings):
+        iterator = iter(endings)
+        text = re.sub("\n", lambda _: next(iterator), normalized)
+    else:
+        raise EditorError("Gemischte Zeilenenden und geänderte Zeilenzahl. Bitte eine Kopie unter neuem Namen speichern.")
+    if raw.startswith(b"\xef\xbb\xbf"):
+        text = "\ufeff"+text
+    if len(text.encode()) > TEXT_LIMIT:
+        raise EditorError("Mit Zeilenenden und UTF-8-Kennung mehr als 128.000 Bytes. Bitte kürzen.")
+    return text
+
+
 def check(path, writing=False):
     if (not isinstance(path, str) or len(path) > 400 or len(path.split("/")) > 7
             or any(not PART.fullmatch(x) or HIDDEN.search(x) or x.endswith((".", " "))
