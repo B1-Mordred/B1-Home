@@ -144,8 +144,21 @@ window.locationsUI=({panel,sendAction,confirmAction,bind,options,block,busy})=>{
     out.precise=out.mode!=="local"&&out.lat!==null&&out.feeds.some(k=>["weather","air"].includes(k))&&field("precise").checked;
     if(out.alerts.some(k=>["rain","frost"].includes(k))&&!out.feeds.includes("weather"))throw Error("Für Regen und Frost auch Wetter auswählen.");
     if(out.alerts.includes("warning")&&!out.feeds.includes("warnings"))throw Error("Bitte auch BBK-Warnungen einrichten.");
-    for(const [feed,key] of Object.entries({transit:"station",traffic:"road",warnings:"district",nearby:"nearby",route:"target"})){
-      if(out.feeds.includes(feed)&&!out[key]){field(key).focus();throw Error("Für die gewählte Quelle fehlt noch eine Angabe.");}
+    for(const [feed,key,name,pattern] of [
+      ["transit","station","Haltestellennummer (6 bis 9 Ziffern)",/^[0-9]{6,9}$/],
+      ["traffic","road","Autobahn (z. B. A96)",/^A[1-9][0-9]{0,2}$/],
+      ["warnings","district","Kreisschlüssel für BBK-Warnungen (5 Ziffern)",/^[0-9]{5}$/],
+      ["nearby","nearby","Kategorie für die Umgebung",/.+/],
+      ["route","target","Zielort für die Fahrt",/^(?=.{2,64}$)\p{L}+(?:[ .'-]\p{L}+)*$/u]
+    ]){
+      if(pattern.test(out[key])||(!out[key]&&!out.feeds.includes(feed)))continue;
+      if(out.mode==="local"){
+        // Nur den Speichervorgang bereinigen. Bis dahin bleibt der Formularentwurf erhalten.
+        out.feeds=out.feeds.filter(k=>k!==feed);
+        out[key]="";
+      }else{
+        throw Object.assign(Error(name+" prüfen. Noch nicht gespeichert."),{field:field(key)});
+      }
     }
     return out;
   }

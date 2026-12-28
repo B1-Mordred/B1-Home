@@ -66,3 +66,5 @@ Optional meldet JARVIS eine Tagesprognose mit mindestens 65 % Niederschlagswahrs
 ## Abnahme auf B1
 
 Die Tests in `tests/test_location.py` und `checks/location_browser.py` laufen über `./b1 test` und `./b1 browser-test` mit künstlichen Standorten und simulierten Diensten. Für die Live-Prüfung zunächst ohne Straße und GPS einen eindeutigen Ort wählen, die Zeitstempel prüfen und nach dem ersten Intervall erneut vergleichen. Im Offlinebetrieb mit eigenen Koordinaten die Sonnenzeiten prüfen. Abschließend einen Abruf stoppen und kontrollieren, dass die Anbieterdaten auch nach einem Neustart leer bleiben.
+
+Bei **Nur lokal** blockieren unvollständige Onlinequellen das Speichern nicht. Ein Wechsel der Abrufart im offenen Formular erhält den Entwurf. Beim lokalen Speichern entfallen unvollständige Quellen und ungültige Zusatzfelder. Vollständige Quellen bleiben als inaktive Auswahl gespeichert. Für einen Abruf musst du einen Onlinebetrieb erneut freigeben.
