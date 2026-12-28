@@ -1178,8 +1178,16 @@ class Desk:
         if op=="github":
             return await self.github({"op":"read","path":a["path"]})
         if op=="seen":
+            ids=a.get("ids")
+            if (not isinstance(ids,list) or not 1<=len(ids)<=100
+                    or any(type(i) is not int or not 0<i<2**63 for i in ids) or len(set(ids))!=len(ids)):
+                raise ValueError()
             with self.db:
-                self.db.execute("UPDATE alerts SET seen=1 WHERE project=?",(p,))
+                self.db.execute("BEGIN IMMEDIATE")
+                present={r[0] for r in self.db.execute("SELECT id FROM alerts WHERE project=?",(p,))}
+                if not set(ids)<=present:
+                    raise ValueError()
+                self.db.executemany("UPDATE alerts SET seen=1 WHERE project=? AND id=?",[(p,i) for i in ids])
             return {"text":"Gelesen"}
         if op in ("design","test","run"):
             if not self.python:

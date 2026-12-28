@@ -661,6 +661,8 @@
       el.append(buttons);
     }
     for(const tip of s.tips)$("tips").append(element("p",tip,"card"));
+    $("markSeen").disabled=!s.alerts.some(a=>!a.seen);
+    $("clearAlerts").disabled=!s.alerts.length;
     for(const a of s.alerts){
       const el=block($("inbox"),(a.seen?"":"● ")+a.title,time(a.created));
       if(a.title==="Kontrollzentrum")el.append(actionButton("Kontrollzentrum öffnen",()=>show("controlCenter")));
@@ -1006,6 +1008,6 @@
     return change("timer",{kind:val("timerKind"),body:val("timerBody"),due,event,
       period:event?0:Number(val("period")),program:Number(val("timerVersion"))||null});
   });
-  bind("markSeen",async()=>{await sendAction("seen");return reload();});
+  bind("markSeen",async()=>{await sendAction("seen",{ids:state.alerts.filter(a=>!a.seen).map(a=>a.id)});return reload();});
   bind("clearAlerts",()=>change("clearAlerts"));
 })();

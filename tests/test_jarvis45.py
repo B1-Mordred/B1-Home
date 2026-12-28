@@ -464,7 +464,8 @@ class LocalRooms(base.Rig, unittest.IsolatedAsyncioTestCase):
         self.assertEqual(set(status["consoleSignals"]), {"alarm", "quiet"})
         self.assertFalse(self.front.desk.console_signals("Anderes")["alarm"])
         self.assertEqual(self.front.desk.count(P), 2)
-        self.assertEqual((await self.post("desk", action="seen", project=P)).status, 200)
+        shown = self.front.desk.state(P)["alerts"]
+        self.assertEqual((await self.post("desk", action="seen", project=P, ids=[a["id"] for a in shown])).status, 200)
         self.front.desk.schedule.notify(P, "Hinweis", "Raumhinweis")
         self.assertFalse(self.front.desk.console_signals(P)["alarm"])
 

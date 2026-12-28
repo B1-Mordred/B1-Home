@@ -923,6 +923,23 @@ class Integration(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([x["title"] for x in desk.state(p)["alerts"]],["Später"])
         self.assertEqual((desk.count(p),desk.count("Nebenprojekt")),(1,1))
 
+    async def test_only_visible_project_alerts_are_read(self):
+        await self.login()
+        desk=self.front.desk
+        p="Allgemein"
+        for i in range(31):
+            desk.schedule.notify(p,"Messung",str(i))
+        shown=[row["id"] for row in desk.state(p)["alerts"]]
+        self.assertEqual(len(shown),30)
+        desk.schedule.notify("Nebenprojekt","B","Andere")
+        other=desk.state("Nebenprojekt")["alerts"][0]["id"]
+        desk.schedule.notify(p,"Später","Bleibt")
+        for ids in (None,[],[True],[other,*shown],shown*2):
+            self.assertEqual((await self.post("desk",action="seen",project=p,ids=ids)).status,422)
+        self.assertEqual(desk.count(p),32)
+        self.assertEqual((await self.post("desk",action="seen",project=p,ids=shown)).status,200)
+        self.assertEqual((desk.count(p),desk.count("Nebenprojekt")),(2,1))
+
     async def test_project_note_opt_in_and_command_isolation(self):
         await self.login()
         pending=await (await self.post("notes",body="Atlas nutzt Orion.")).json()

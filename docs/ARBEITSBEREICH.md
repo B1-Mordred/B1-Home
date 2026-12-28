@@ -131,3 +131,5 @@ Die Umschaltung auf externe KI deaktiviert den Arbeitsbereich. Der private Modus
 `./b1 work-check` prüft mit synthetischen Beispielen Dokumente, Fundstellen, Beziehungen, lokale Anwendungen, OCR, Chromium, Python und Terminverarbeitung. Der Test berührt keine persönlichen Arbeitsdateien oder Datenbanken. Eine reale Bildschirmfreigabe, die Leistungsfähigkeit von Qwen4 und die Hardwareabnahme müssen auf B1 geprüft werden.
 
 Beim Löschen nennt die Vorschau den Bestand und die Zahl ungelesener Hinweise im Projekt. Spätere Eingänge bleiben auch nach einer Bestätigung erhalten.
+
+**Angezeigte als gelesen markieren** gilt nur für die in der Ansicht geladenen Hinweise. Sind diese inzwischen aus der Aufbewahrung gefallen, zuerst die Projektansicht aktualisieren.
