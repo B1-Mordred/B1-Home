@@ -1346,7 +1346,12 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
                     return new Promise(resolve=>{release=()=>resolve(new Response("late"));});
                   };
                   output.play=async()=>{played=true;output.onended();};
+                  // A stale checkbox cannot override a stop from another tab.
                   $("speak").checked=true;
+                  say("Stumm",voiceSerial);
+                  await playback;
+                  if(signal||$("speak").checked)throw new Error("Vorlesesperre ignoriert");
+                  $("speak").click();
                   say("Test",voiceSerial);
                   const pending=playback;
                   await Promise.resolve();
