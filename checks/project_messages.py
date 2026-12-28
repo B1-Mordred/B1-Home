@@ -30,6 +30,16 @@ async def check_project_messages(browser, url, key):
             await page.set_viewport_size(dict(width=width, height=height))
             await page.click("#work")
             await page.wait_for_selector('#deskProject:has-text("Allgemein")')
+            await page.click('[data-panel="sources"]')
+            hint = await page.inner_text("#sourceImportHint")
+            assert "8 MiB" in hint and "HTML" in hint and "Projektordner" in hint
+            assert ".htm" not in await page.get_attribute("#sourceFile", "accept")
+            name = "Probe.HTML" if width == 1366 else "Probe.htm"
+            await page.set_input_files("#sourceFile", dict(name=name, mimeType="text/html", buffer=b"<p>Probe</p>"))
+            await page.click("#importSource")
+            await visible_error("#sourceFile", "Projektordner")
+            assert not await page.is_visible("#confirm")
+            await page.set_input_files("#sourceFile", [])
             await page.click('[data-panel="apps"]')
             await page.click("details:has(#officeBody) > summary")
             await page.fill("#officeBody", "Unveränderter Entwurf")

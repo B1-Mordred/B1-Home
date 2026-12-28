@@ -96,6 +96,21 @@ class LocalDesk(unittest.IsolatedAsyncioTestCase):
         self.agenda=agenda.Agenda(self.db,self.plan)
         self.db.executescript(programs.TABLES)
 
+    async def test_html_is_searchable_only_from_the_project_folder(self):
+        body=b"<p>Pruefprisma</p><script>VerborgenerText</script>"
+        folder=Path(self.folder.root)/"A"
+        folder.mkdir()
+        for name in ("Probe.HTML","Seite.htm"):
+            with self.assertRaises(ValueError):
+                self.folder.upload("A",name,body)
+            (folder/name).write_bytes(body)
+        with patch("app.shelf.application",decode):
+            self.assertFalse(await self.shelf.scan("A"))
+            self.shelf.enable("A")
+            await self.shelf.scan("A")
+        self.assertEqual({r["name"] for r in self.shelf.find("A","Pruefprisma")},{"Probe.HTML","Seite.htm"})
+        self.assertFalse(self.shelf.find("A","VerborgenerText"))
+
     async def test_source_graph_reindex_and_purge(self):
         old=self.folder.write("A","a.md","Atlas nutzt Orion.\nOrion enthält Kupfer.",None)
         with patch("app.shelf.application",decode):

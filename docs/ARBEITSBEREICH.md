@@ -32,7 +32,9 @@ Projektbefehle sind von der Websuche getrennt. Ihre Ergebnisse werden zum Schutz
 
 ## 1 · Projektwissen und Quellen
 
-Der lokale Arbeitsordner ist `.local/workspace/<Projekt>/` relativ zum Checkout. Der Installer erstellt das Stammverzeichnis. Beim Freigeben entsteht der Projektordner. Die Oberfläche kann PDF, DOCX, XLSX, TXT, MD, CSV, RST und JSON als **neue** Dateien übernehmen. Weitere zugelassene Text-, HTML- und Quellcodedateien lassen sich im Projektordner ablegen. Versteckte Dateien, typische Geheimnisdateien, Verknüpfungen, Sonderdateien und Mehrfachverlinkungen werden ausgeschlossen. Die genauen Namen und Endungen regelt [workspace.py](../app/workspace.py).
+Der lokale Arbeitsordner ist `.local/workspace/<Projekt>/` relativ zum Checkout. Der Installer erstellt das Stammverzeichnis. Beim Freigeben entsteht der Projektordner. Über **Wissen → Datei hinzufügen** kannst du PDF, DOCX, XLSX, PPTX, TXT, MD, CSV, RST und JSON als **neue** Dateien bis 8 MiB übernehmen. PPTX bleibt außerhalb des Suchindex.
+
+Für **HTML** wähle unter **Wissen** bei Bedarf **Ordner freigeben**. Lege die Datei mit der Endung `.html` oder `.htm` direkt im angezeigten Projektordner ab und wähle **Jetzt einlesen**. Der Browserimport für HTML ist gesperrt. Weitere zugelassene Text- und Quellcodedateien lassen sich ebenfalls im Projektordner ablegen. Versteckte Dateien, typische Geheimnisdateien, Verknüpfungen, Sonderdateien und Mehrfachverlinkungen werden ausgeschlossen. Die genauen Namen und Endungen regelt [workspace.py](../app/workspace.py).
 
 Die Ordnerfreigabe gilt bis zum Widerruf. Der Dienst liest neue und veränderte Dateien in kleinen Gruppen und entfernt verschwundene Quellen aus dem Index. Eine Prüfung startet etwa alle 35 Sekunden. Bei großen Beständen kann der Aufbau länger dauern. „Aktualisieren“ zeigt den Stand der Vektoren. Nach einem Ausfall des Lesedienstes „Fehler erneut prüfen“ verwenden. Einzelne persönliche Notizen musst du für jedes Projekt separat auswählen. Beim Löschen einer Notiz entfernt der Dienst auch ihre verknüpften Fundstellen.
 

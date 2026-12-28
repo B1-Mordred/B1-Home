@@ -1668,9 +1668,10 @@
       <label>Zielprojekt<input id="shareWith" maxlength="48"></label>
       <button id="shareFact">Freigabe prüfen</button><div id="sharedFacts"></div>
     </details>
-    <p id="folder"></p><small>PDF, DOCX, XLSX, HTML und Text bis 8 MiB je Datei. Importiere nur zulässige Projektdaten. Dateien im Ordner bleiben bei einer Löschung des Index erhalten.</small>
+    <p id="folder"></p><small>Nur zulässige Projektdaten ablegen. Beim Entfernen des Index bleiben die Dateien im Ordner erhalten.</small>
     <div class="row"><button id="indexToggle"></button><button id="scan">Jetzt einlesen</button><button id="rescan">Fehler erneut prüfen</button></div>
-    <div class="row"><input type="file" id="sourceFile" accept=".pdf,.docx,.xlsx,.pptx,.txt,.md,.csv,.rst,.json" aria-label="Dokument wählen"><button id="importSource">Datei hinzufügen</button></div>
+    <small id="sourceImportHint">Der Import erlaubt PDF, DOCX, XLSX, PPTX, TXT, MD, CSV, RST und JSON bis 8 MiB je Datei. PPTX bleibt außerhalb des Suchindex. HTML (.html, .htm) direkt im Projektordner ablegen und nach der Freigabe einlesen.</small>
+    <div class="row"><input type="file" id="sourceFile" accept=".pdf,.docx,.xlsx,.pptx,.txt,.md,.csv,.rst,.json" aria-label="Dokument wählen" aria-describedby="sourceImportHint"><button id="importSource">Datei hinzufügen</button></div>
     <details><summary id="docCount">Quellen</summary><div id="docList"></div><small class="emptyHint" role="status">Noch keine Wissensquellen im Projekt.</small>
       <div class="row"><select id="sharedNote" aria-label="Notiz auswählen"></select><button id="includeNote">Notiz einbeziehen</button></div>
     </details>

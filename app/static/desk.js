@@ -708,8 +708,10 @@
     $(option.id+"Retry").onclick=()=>saveSearch(option,option.wanted);
   }
   bind("importSource",async()=>{
-    const file=$("sourceFile").files[0];
+    const input=$("sourceFile"),file=input.files[0];
     if(!file||file.size>8*1024*1024)throw new Error("Datei bis 8 MiB auswählen.");
+    if(/\.html?$/i.test(file.name))
+      throw Object.assign(new Error("HTML lässt sich hier nicht importieren. Lege die Datei direkt im Projektordner ab. Die Suche liest sie nach der Ordnerfreigabe ein."),{field:input});
     const mark=epoch;
     const url=await new Promise((resolve,reject)=>{
       const r=new FileReader();r.onload=()=>resolve(r.result);r.onerror=()=>reject(r.error);r.readAsDataURL(file);
