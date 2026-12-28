@@ -371,6 +371,8 @@ class CameraFree(unittest.IsolatedAsyncioTestCase):
                 "lavfi",
                 "-i",
                 "color=size=320x240:duration=1",
+                "-f", "lavfi", "-i", "anullsrc=r=48000:d=1",
+                "-map", "0:v", "-map", "1:a", "-map", "1:a", "-c:a", "aac",
                 "-c:v",
                 "libx264",
                 "-pix_fmt",
@@ -384,7 +386,8 @@ class CameraFree(unittest.IsolatedAsyncioTestCase):
             (row,) = await self.nas.scan()
             async with TestServer(g.app("loop")) as raw, TestServer(g.app("web")) as server:
                 g.loopback = str(raw.make_url("/watch/"))
-                for mode in ("copy", "convert"):
+                for audio, mode in ((0, "original"), (1, "original"), (0, "copy"),
+                                    (1, "copy"), (0, "convert"), (1, "convert")):
                     obj = await g.run(
                         {
                             "op": "start",
@@ -393,12 +396,17 @@ class CameraFree(unittest.IsolatedAsyncioTestCase):
                             "source": "films",
                             "id": row["id"],
                             "mode": mode,
+                            "audio": audio,
                         }
                     )
+                    expected = "convert" if audio and mode == "original" else mode
+                    self.assertEqual(obj["mode"], expected)
+                    self.assertEqual(g.sessions[obj["key"]].audio, audio)
                     async with http.get(server.make_url("/watch/" + obj["key"])) as res:
                         data = await res.read()
                         self.assertEqual(res.status, 200)
-                        self.assertIn(b"moof", data)
+                        self.assertEqual(b"moof" in data, expected != "original")
+                        self.assertGreater(len(data), 512)
                     await g.close(g.sessions[obj["key"]])
 
 
