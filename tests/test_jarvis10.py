@@ -131,6 +131,37 @@ class Ten(Rig,unittest.IsolatedAsyncioTestCase):
         self.assertIn("Erneute Aktivierung",self.request("skill",**again)["preview"])
         self.assertFalse(helper.active(self.p))
 
+    async def test_rule_expiry_is_displayed_per_version_without_automatic_reactivation(self):
+        import json
+        from app import reading_rules
+        from app.assistance import DAY,local_date
+        self.front.mind.learn=True
+        helper=self.d.assistance
+        args=dict(phrase="wie läuft mein vormittag",target="calendar")
+        for day in (0,10):
+            now=1800000000+day*DAY
+            with patch("app.assistance.time") as clock, patch("app.knowledge.local_call",return_value=json.dumps(reading_rules.trial(args))):
+                clock.time.return_value=now
+                import time
+                clock.monotonic.side_effect=time.monotonic
+                sample=await helper.trial(self.p,self.s,dict(value=args))
+                preview=self.request("skill",trial=sample["trial"])
+                self.assertIn("90 Tage bis "+local_date(now+90*DAY),preview["preview"])
+                await self.d.confirm(self.p,self.s,dict(token=preview["token"],code=self.code))
+        with patch("app.assistance.time") as clock:
+            clock.time.return_value=1800000000+89*DAY
+            clock.monotonic.side_effect=time.monotonic
+            rows=self.request("view")["skills"]
+            self.assertEqual([(r["active"],r["expiring"]) for r in rows],[(False,True),(True,False)])
+            for row in rows:
+                self.assertEqual(row["expires"]-row["stamp"],90*DAY)
+                self.assertEqual(row["expiryDate"],local_date(row["expires"]))
+            helper.armed.clear()
+            clock.time.return_value=1800000000+91*DAY
+            helper.tick()
+            self.assertEqual([r["id"] for r in self.request("view")["skills"]],[rows[1]["id"]])
+            self.assertFalse(helper.active(self.p))
+
     async def test_learn_only_isolated_finite_reads_and_restore(self):
         import json
         from app import reading_rules

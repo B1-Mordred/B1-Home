@@ -2,10 +2,11 @@
 import json
 import secrets
 from collections import deque
+from datetime import datetime
 import time
 from .. import authority, reading_rules as rules, knowledge as lab
 from ..delegation.spec import clean, fields, DAY
-from ..personal import integer
+from ..personal import integer, ZONE
 from ..speakers import dialog, profiles
 from . import knowledge, planning, rooms
 
@@ -23,6 +24,14 @@ TITLES={"notify":"Raumhinweis senden","projection":"3D-Modell freigeben","shared
 
 class Problem(ValueError):
     """A fixed explanation for an expected desk conflict."""
+
+
+def local_date(stamp):
+    return datetime.fromtimestamp(stamp,ZONE).strftime("%d.%m.%Y")
+
+
+def validity(row):
+    return dict(row,expiryDate=local_date(row["expires"]),expiring=row["expires"]<=time.time()+7*DAY)
 
 
 def label(v,n=72):
@@ -313,13 +322,15 @@ class Assistance:
             raise ValueError()
         proof=self.build(p,s,op,a)
         token=secrets.token_hex(20)
-        payload=(op,a,proof,self.epoch(p))
+        date=local_date(int(time.time())+proof[2]*DAY) if op=="skill" else ""
+        hint=f"\nSpeicherung ab Bestätigung · {proof[2]} Tage bis {date}. Danach wird diese Version gelöscht." if date else ""
+        payload=(op,a,proof,self.epoch(p),date)
         s["deskPending"]=(p,token,time.monotonic()+90,"assistance",payload,self.d.revision.get(p,0))
-        return dict(token=token,preview=p+" · "+TITLES[op]+"\n"+proof[1],sensitive=True)
+        return dict(token=token,preview=p+" · "+TITLES[op]+"\n"+proof[1]+hint,sensitive=True)
 
     def commit(self,p,s,payload,data):
         authority.credentials(self.d.front,data.get("code",""))
-        op,args,proof,epoch=payload
+        op,args,proof,epoch,date=payload
         with self.db:
             self.db.execute("BEGIN IMMEDIATE")
             if self.epoch(p)!=epoch or self.build(p,s,op,args)!=proof:
@@ -341,6 +352,8 @@ class Assistance:
                 if len(self.rows(p,op))>=(32 if op=="step" else 96):
                     raise ValueError()
                 now=int(time.time())
+                if date and date!=local_date(now+days*DAY):
+                    raise Problem("Das Ablaufdatum hat sich geändert. Vorschau erneut prüfen.")
                 ident=self.db.execute("INSERT INTO assistance(project,kind,stamp,expires,body) VALUES(?,?,?,?,?)",
                                       (p,op,now,now+days*DAY,json.dumps(row))).lastrowid
         if op=="skill":
@@ -369,7 +382,7 @@ class Assistance:
             if doc and not any(r["name"]==doc["name"] and r["hash"]==doc["revision"] for r in docs):
                 link["stale"]=True
         active=self.active(p)
-        skills=[dict(r,active=active.get(r["phrase"],{}).get("id")==r["id"]) for r in self.rows(p,"skill")] if d.policy.limit(p,"practice") else []
+        skills=[dict(validity(r),active=active.get(r["phrase"],{}).get("id")==r["id"]) for r in self.rows(p,"skill")] if d.policy.limit(p,"practice") else []
         stations,models=rooms.choices(d,p,s)
         load=d.front.governor.view()
         resources=dict(free=load.get("free"),cpu=load.get("cpu"),gpu=load.get("gpu",{}).get("busy"),

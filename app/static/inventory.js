@@ -436,7 +436,8 @@ window.assistanceUI=({panel,sendAction,confirmAction,action,block})=>{
         rules.append(action("Isoliert testen",()=>trial({phrase:phrase(),target:target()})),test);
       }else rules.append(element("p","Lernen erfordert lokale Freigaben für Projekt, Planung, Gedächtnis und Übung ab Stufe 3."));
       for(const r of data.skills.slice().reverse()){
-        const card=block(rules,r.phrase+" → "+data.targets[r.target],"Version "+r.id+(r.active?" · aktiv":" · inaktiv"));
+        const card=block(rules,r.phrase+" → "+data.targets[r.target],"Version "+r.id+(r.active?" · aktiv":" · inaktiv")+
+          " · 90 Tage bis "+r.expiryDate+(r.expiring?" · Läuft in höchstens 7 Tagen ab.":""));
         if(data.learning)card.append(action("Version erneut testen",()=>trial({id:r.id})));
         remove(card,r,lab);
       }
