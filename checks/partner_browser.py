@@ -527,6 +527,112 @@ class Browser(baseline.Browser):
                 gate.set()
                 await browser.close()
 
+    async def test_project_pages_current_sources_and_reminders(self):
+        desk=self.front.desk
+        p="Allgemein"
+        with desk.db:
+            desk.db.executemany("INSERT INTO plans(project,goal,status,created) VALUES(?,?,?,?)",
+                                [(p,"Probe","Fertig",i) for i in range(51)])
+        for i in range(31):
+            desk.schedule.notify(p,"Titel",str(i))
+            desk.schedule.log(p,"Aktion")
+        desk.shelf.notes(p,"linked","Gemeinsame Quelle")
+        with desk.db:
+            desk.db.execute("UPDATE parts SET vector=?",(bytes(16),))
+        with self.front.db:
+            self.front.db.executemany("INSERT INTO notes VALUES(?,?,?)",
+                                      [(s,"Gleicher Anfang "*6+s,0) for s in ("Nord","Süd")])
+        async with async_playwright() as pw:
+            browser=await pw.chromium.launch(headless=True,executable_path=os.getenv("CHROMIUM"),
+                args=["--disable-dev-shm-usage","--disable-gpu","--disable-background-networking"])
+            try:
+                page=await browser.new_page()
+                page.set_default_timeout(6500)
+                errors=[]
+                page.on("pageerror",lambda e: errors.append(str(e)))
+                await page.goto(str(self.site.make_url("/")))
+                await page.fill("#code",integration.secret("login"))
+                await page.click("#login button")
+                await page.click("#work")
+                await page.click('[data-panel="tasks"]')
+                await expect(page.locator("#plansCount")).to_have_text("50 von 51")
+                await page.click("#plansMore")
+                await expect(page.locator("#planList > .card")).to_have_count(51)
+                await page.click('[data-panel="rules"]')
+                await page.click("#alertsMore")
+                await expect(page.locator("#inbox > .card")).to_have_count(31)
+                await page.locator("#rules summary").filter(has_text="Letzte Aktionen").click()
+                await page.click("#logMore")
+                await expect(page.locator("#audit p")).to_have_count(31)
+                await page.click('[data-panel="sources"]')
+                await page.click("#docCount")
+                await expect(page.locator("#areaGuide")).to_contain_text("1 Quelle · 1 Abschnitt mit Vektor")
+                await expect(page.locator("#docList")).to_contain_text("1 Abschnitt · 1 mit Vektor")
+                await expect(page.locator("#sharedNote option")).to_have_count(3)
+                for ident in ("Nord","Süd"):
+                    await expect(page.locator('#sharedNote option[value="'+ident+'"]')).to_contain_text(ident)
+                await page.select_option("#sharedNote","Nord")
+                await expect(page.locator("#noteChoice")).to_contain_text("Nord")
+                with self.front.db:
+                    self.front.db.execute("DELETE FROM notes WHERE id='Nord'")
+                    self.front.db.execute("INSERT INTO notes VALUES('Neu','Aktuelle Notiz',1)")
+                await page.click("#deskReload")
+                await expect(page.locator('#sharedNote option[value="Nord"]')).to_have_count(0)
+                await expect(page.locator('#sharedNote option[value="Neu"]')).to_have_count(1)
+                await expect(page.locator("#includeNote")).to_be_disabled()
+                await page.wait_for_function('()=>announced.has("Neu:1")')
+                with self.front.db:
+                    self.front.db.execute("DELETE FROM notes WHERE id='Neu'")
+                    self.front.db.execute("INSERT INTO notes VALUES('Anders','Neue Fälligkeit',2)")
+                await page.evaluate("()=>{noteCheckAt=0;tick()}")
+                await page.wait_for_function('()=>announced.has("Anders:2")')
+                await page.evaluate("()=>notes()")
+                self.assertEqual(await page.evaluate('()=>[...announced].length'),2)
+                self.assertFalse(errors)
+            finally:
+                await browser.close()
+
+    async def test_privacy_and_confirmation_start(self):
+        async with async_playwright() as pw:
+            browser=await pw.chromium.launch(headless=True,executable_path=os.getenv("CHROMIUM"),
+                args=["--disable-dev-shm-usage","--disable-gpu","--disable-background-networking"])
+            try:
+                page=await browser.new_page(viewport={"width":390,"height":700})
+                page.set_default_timeout(7000)
+                await page.goto(str(self.site.make_url("/")))
+                await page.fill("#code",integration.secret("login"))
+                await page.click("#login button")
+                await page.wait_for_function("()=>active")
+                await page.evaluate('()=>$("knowledge").click()')
+                await page.wait_for_function('()=>$("scope").value.length>0')
+                await page.check("#private")
+                await page.check("#dictation")
+                await expect(page.locator("#dictationPause")).to_be_visible()
+                await page.uncheck("#private")
+                await expect(page.locator("#dictationPause")).to_be_hidden()
+                self.assertTrue(await page.is_checked("#dictation"))
+                await page.evaluate('()=>$("library").close()')
+                for width,height in ((390,700),(700,390)):
+                    await page.set_viewport_size(dict(width=width,height=height))
+                    for key in ("Escape","Back"):
+                        await page.evaluate("""()=>{
+                            $("confirmTitle").textContent="Test";
+                            $("preview").textContent="Projekt Alpha\\n"+"Prüfung\\n".repeat(90);
+                            openConfirmation($("confirm"));
+                        }""")
+                        self.assertEqual(await page.evaluate('()=>$("confirm").scrollTop+$("preview").scrollTop'),0)
+                        self.assertGreater(await page.evaluate("""()=>{
+                            for(const el of [$("confirm"),$("preview")])el.scrollTop=500;
+                            return $("confirm").scrollTop+$("preview").scrollTop;
+                        }"""),0)
+                        if key=="Escape":
+                            await page.keyboard.press(key)
+                        else:
+                            await page.click('#confirm button[value="no"]')
+                        await expect(page.locator("#confirm")).to_be_hidden()
+            finally:
+                await browser.close()
+
     async def test_assistance_rule_counter_distinguishes_trial_and_active_version(self):
         from app import authority, reading_rules
         self.front.desk.set_policy("Allgemein",4,{k:4 for k in authority.TOOLS})

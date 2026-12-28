@@ -130,6 +130,7 @@ class Browser(unittest.IsolatedAsyncioTestCase):
                     self.assertTrue(await page.is_disabled("#deskReload"))
                     await page.click("#initQuiet")
                     await page.wait_for_selector('#initStatus:has-text("Ruhe bis")')
+                    await expect(page.locator("#initResume")).to_be_enabled()
                 finally:
                     release.set()
                 await mode("Ruhemodus", "rgb(89, 255, 164)")
@@ -189,6 +190,8 @@ class Browser(unittest.IsolatedAsyncioTestCase):
                 await page.wait_for_selector('#initMode:has-text("Notstopp")')
                 await mode("Notstopp", "rgb(192, 206, 214)")
                 self.assertFalse(engine.config(p)[1])
+                await expect(page.locator("#initResume")).to_be_hidden()
+                await expect(page.locator("#initResume")).to_be_disabled()
                 await page.click("#initRelease")
                 await confirm("Stufe 0")
                 await mode("Normalmodus", "rgb(79, 214, 255)")
