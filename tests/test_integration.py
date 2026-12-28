@@ -595,6 +595,61 @@ class Integration(unittest.IsolatedAsyncioTestCase):
         await change("Anderes Projekt")
         self.assertEqual(len((await get())["items"]),1)
 
+    async def test_wipe_rechecks_project_changes_from_another_login(self):
+        await self.login()
+        second=TestClient(self.site,cookie_jar=CookieJar(unsafe=True),headers=self.origin)
+        self.addAsyncCleanup(second.close)
+        self.assertEqual((await second.post("/api/login",json=dict(code=secret("login")))).status,200)
+        db=self.front.mind.store.db
+        p="Allgemein"
+
+        async def add(body):
+            change=await (await second.post("/api/knowledge",json=dict(action="add",kind="fact",body=body))).json()
+            reply=await second.post("/api/knowledge",json=dict(action="confirm",token=change["token"]))
+            self.assertEqual(reply.status,200)
+
+        async def preview():
+            return await (await self.post("knowledge",action="wipe")).json()
+
+        async def confirm(proposal,status=409):
+            result=await self.post("knowledge",action="confirm",token=proposal["token"])
+            self.assertEqual(result.status,status)
+            if status==409:
+                self.assertIn("Löschumfang",(await result.json())["error"]["message"])
+
+        async def facts():
+            return {r["body"] for r in (await (await second.get("/api/knowledge")).json())["items"]}
+
+        await add("Brett aus Buche")
+        before=await preview()
+        self.assertIn("Gedächtniseinträge einschließlich Gesprächsarchiv · 1",before["label"])
+        self.assertNotIn("Buche",before["label"])
+        await add("Stab aus Esche")
+        await confirm(before)
+        self.assertEqual(await facts(),{"Brett aus Buche","Stab aus Esche"})
+        before=await preview()
+        with db:
+            db.execute("UPDATE items SET body=? WHERE project=? AND body=?",("Leiste aus Eiche",p,"Stab aus Esche"))
+        await confirm(before)
+        self.assertEqual(await facts(),{"Brett aus Buche","Leiste aus Eiche"})
+        before=await preview()
+        with db:
+            db.execute("DELETE FROM items WHERE project=? AND body=?",(p,"Brett aus Buche"))
+        await add("Platte aus Fichte")
+        await confirm(before)
+        self.assertEqual(await facts(),{"Platte aus Fichte","Leiste aus Eiche"})
+        before=await preview()
+        with db:
+            db.execute("DELETE FROM items WHERE project=? AND body=?",(p,"Leiste aus Eiche"))
+        await confirm(before)
+        self.assertEqual(await facts(),{"Platte aus Fichte"})
+        before=await preview()
+        self.front.mind.store.entry("Nebenprojekt","fact","Stütze aus Ahorn")
+        await confirm(before,200)
+        self.assertFalse(await facts())
+        self.assertEqual(db.execute("SELECT body FROM items WHERE project='Nebenprojekt'").fetchone()[0],
+                         "Stütze aus Ahorn")
+
     async def test_wipe_previews_calendar_and_resume_scope_before_erasure(self):
         from app import memory, personal
 
@@ -644,6 +699,13 @@ class Integration(unittest.IsolatedAsyncioTestCase):
         with db:
             personal.save(db,p,dict(card,title="Geänderter Titel"),card["id"],card["rev"])
         self.assertEqual(await confirm(older["token"]),409)
+        older=await preview()
+        with db:
+            added=personal.save(db,p,dict(kind="event",title="Nachtrag",due=2000000000,end=2000003600))
+        self.assertEqual(await confirm(older["token"]),409)
+        self.assertEqual(counts(db,p),(3,2))
+        with db:
+            personal.remove(db,p,added["id"],added["rev"])
         older=await preview()
         with db:
             db.execute("UPDATE cinema_history SET position=18000 WHERE project=? AND position>0",(p,))

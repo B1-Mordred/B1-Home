@@ -49,11 +49,44 @@ def wipe_access(front,project):
     return "\n".join(lines),bool(profiles),version.digest()
 
 
+def wipe_revision(db,project):
+    """Keep only a digest in the preview. Check project rows even when their count is unchanged."""
+    digest=hashlib.sha256()
+    # Exclude derived search vectors, access counters, image bytes and diagnostic text.
+    # Cards, inventory, profiles and permissions have dedicated revision checks.
+    fields={"items":"id,kind,body,answer,slot,source,created,expires,searchable",
+            "frames":"id,created,expires,title,category","letter_parts":"id,letter",
+            "letters":"id,origin,stamp,card","activity":"id,kind,created,outcome",
+            "dialog_runs":"run,active"}
+    # Some children are removed by foreign key cascades or by withdrawing a share.
+    related={"versions":"skill IN (SELECT id FROM skills WHERE project=?1)",
+             "shared":"target=?1 OR item IN (SELECT id FROM items WHERE project=?1)",
+             "program_rights":"program IN (SELECT id FROM programs WHERE project=?1)",
+             "trials":"program IN (SELECT id FROM programs WHERE project=?1)",
+             "partner_links":"project=?1 OR target=?1"}
+    for table in ("inventory_grants","inventory_public","inventory_plans"):
+        related[table]="project=?1 OR item IN (SELECT id FROM inventory_items WHERE project=?1)"
+    tables=db.execute("""SELECT m.name FROM sqlite_master m WHERE m.type='table' AND
+        (m.name IN ('versions','shared','program_rights','trials') OR
+         EXISTS (SELECT 1 FROM pragma_table_info(m.name) WHERE name='project')) ORDER BY m.name""")
+    for table, in tables:
+        if table in ("cards","authority","inventory_items","standing_budget"):
+            continue
+        if not re.fullmatch("[a-z][a-z0-9_]*",table):
+            raise ValueError()
+        columns=fields.get(table,"rowid" if table.startswith("dialog_") else "*")
+        where=related.get(table,"project=?1")
+        for row in db.execute(f'SELECT {columns} FROM "{table}" WHERE {where} ORDER BY rowid',(project,)):
+            digest.update(repr((table,tuple(row))).encode())
+    return digest.digest()
+
+
 def wipe_overview(db,project,desk_enabled):
-    """Describe the organizer and playback data actually removed by this wipe path."""
+    """Describe the memory, organizer and playback data actually removed by this wipe path."""
     tables={r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     version=hashlib.sha256()
-    lines=[]
+    entries=db.execute("SELECT count(*) FROM items WHERE project=?",(project,)).fetchone()[0]
+    lines=[f"Gedächtniseinträge einschließlich Gesprächsarchiv · {entries}"]
     if "cards" in tables:
         counts=Counter()
         for ident,kind,rev in db.execute("SELECT id,kind,rev FROM cards WHERE project=? ORDER BY id",(project,)):
@@ -73,7 +106,7 @@ def wipe_overview(db,project,desk_enabled):
             resume+=int(pos>0)
             version.update(f"media/{ident}/{pos}/{stamp}\n".encode())
         lines.append(f"Lokaler Medienverlauf · {history} · davon mit Position zum Fortsetzen · {resume}")
-    return "\n".join(lines),version.digest()
+    return "\n".join(lines),version.digest(),wipe_revision(db,project)
 
 
 async def local_call(socket, path, body, timeout):
@@ -438,31 +471,34 @@ class Knowledge:
                            AND (instr(body,?) OR instr(answer,?))""",(scope,row["body"],row["body"]))
             elif op=="wipe":
                 from . import inventory, authority, dialog_learning
-                access=wipe_access(self.front,scope)
-                if access!=pending.get("wipeAccess"):
-                    return fail(409,"Stimmprofile oder Stufen geändert. Löschumfang erneut prüfen.")
-                if wipe_overview(db,scope,bool(getattr(self.front,"desk",None)))!=pending.get("overview"):
-                    return fail(409,"Mein Tag, Mailarchiv oder Medienverlauf geändert. Löschumfang erneut prüfen.")
-                diagnostics=dialog_learning.scope(db,scope)
-                if diagnostics!=pending.get("dialogScope",()):
-                    return fail(409,"Lerndaten geändert. Löschumfang erneut prüfen.")
-                rows = inventory.wipe_scope(db, scope)
-                if [(r[0],r[1]) for r in rows] != pending.get("inventory", []):
-                    return fail(409,"Inventar geändert. Löschumfang erneut prüfen.")
-                if rows:
-                    try:
-                        if not getattr(self.front,"desk",None):
-                            raise ValueError()
-                        self.front.desk.inventory.ensure(scope, 2, session)
-                        authority.credentials(self.front, data.get("code", ""))
-                    except ValueError:
-                        return fail(403,"Inventarfreigabe und lokalen Anmeldecode prüfen.")
-                elif diagnostics or access[1]:
-                    try:
-                        authority.credentials(self.front,data.get("code",""))
-                    except ValueError:
-                        return fail(403,"Lokalen Anmeldecode prüfen.")
                 with db:
+                    # Reserve the write transaction before comparing the preview, not on the first DELETE.
+                    if not db.in_transaction:
+                        db.execute("BEGIN IMMEDIATE")
+                    access=wipe_access(self.front,scope)
+                    if access!=pending.get("wipeAccess"):
+                        return fail(409,"Stimmprofile oder Stufen geändert. Löschumfang erneut prüfen.")
+                    diagnostics=dialog_learning.scope(db,scope)
+                    if diagnostics!=pending.get("dialogScope",()):
+                        return fail(409,"Lerndaten geändert. Löschumfang erneut prüfen.")
+                    rows = inventory.wipe_scope(db, scope)
+                    if [(r[0],r[1]) for r in rows] != pending.get("inventory", []):
+                        return fail(409,"Inventar geändert. Löschumfang erneut prüfen.")
+                    if wipe_overview(db,scope,bool(getattr(self.front,"desk",None)))!=pending.get("overview"):
+                        return fail(409,"Gedächtnis oder weitere Projektdaten geändert. Löschumfang erneut prüfen.")
+                    if rows:
+                        try:
+                            if not getattr(self.front,"desk",None):
+                                raise ValueError()
+                            self.front.desk.inventory.ensure(scope, 2, session)
+                            authority.credentials(self.front, data.get("code", ""))
+                        except ValueError:
+                            return fail(403,"Inventarfreigabe und lokalen Anmeldecode prüfen.")
+                    elif diagnostics or access[1]:
+                        try:
+                            authority.credentials(self.front,data.get("code",""))
+                        except ValueError:
+                            return fail(403,"Lokalen Anmeldecode prüfen.")
                     if getattr(self.front,"desk",None):
                         self.front.desk.wipe(scope)
                     else:
