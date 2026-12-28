@@ -135,6 +135,20 @@ class Suite(Rig, unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.inv.get(self.p,other)["manual"],3)
         self.assertEqual(self.inv.get(self.p,first)["stock"],8)
 
+    async def test_property_order_is_irrelevant_but_concurrent_edits_are_not(self):
+        await self.create()
+        fields = {"Stärke": "2 mm", "Farbe": "Silber", "Breite": "4 cm"}
+        for order in (fields, dict(reversed(fields.items())), fields):
+            await self.apply("catalog", **self.meta(properties=order, aliases=["Zinkfolie"]))
+            self.assertEqual(self.row()["properties"], fields)
+            self.assertEqual(self.row()["aliases"], ["Zinkfolie"])
+        other = dict(self.s)
+        pending = self.inv.request(self.p, other, dict(verb="catalog", value=self.meta(properties=fields)))
+        await self.apply("catalog", **self.meta(properties={"Stärke": "4 mm"}))
+        with self.assertRaises(ValueError):
+            await self.d.confirm(self.p, other, dict(token=pending["token"], code=self.code))
+        self.assertEqual(self.row()["properties"], {"Stärke": "4 mm"})
+
     async def test_article_details_alias_document_change_and_owner_boundary(self):
         self.d.shelf.enable(self.p)
         self.d.shelf.add(self.p,"Datenblatt.txt","local","hash-1",[("1","Maximal 5 Volt")])

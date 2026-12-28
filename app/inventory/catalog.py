@@ -76,7 +76,7 @@ def prepare(inv, p, row, a):
     meta = dict(alternatives=alternatives, serial=serial, aliases=aliases, properties=props, documents=refs, due=due, publicTerm=term)
     detail = "Artikeldaten ersetzen · " + " · ".join([
         "Seriennummer " + (serial or "–"), "Weitere Namen " + (", ".join(aliases) or "–"),
-        "Eigenschaften " + (", ".join(k+" = "+v for k,v in props.items()) or "–"),
+        "Eigenschaften " + (", ".join(k+" = "+v for k,v in sorted(props.items())) or "–"),
         "Vorgeschlagener Ersatz " + (", ".join(names) or "–"), f"{len(refs)} Dokumente", "Wartung " + (due or "–"), "Öffentlicher Suchbegriff " + (term or "–")])
     return dump(meta), detail
 
