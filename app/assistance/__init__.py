@@ -461,6 +461,7 @@ class Assistance:
                        priority=load.get("priority",""))
         steps=self.rows(p,"step")
         return dict(resources=resources,stations=stations,models=models,messages=rooms.MESSAGES,level=level,
+                    draftScope=fingerprint([p,self.epoch(p)]),
                     steps=[validity(r) for r in steps],stepLimit=STEP_LIMIT,stepVersion=fingerprint(steps),
                     canPlan=level>=2 and d.inventory.level(p)>=2,items=items,links=links,
                     edges=self.read(p,clean(term,70,True),inventory=inventory,files=files,world=True),

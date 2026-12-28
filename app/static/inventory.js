@@ -329,9 +329,19 @@ window.inventoryUI=({panel,sendAction,confirmAction,action,bind,options,block,re
 // Only render the server's scoped project projection. Never persist cards on this device.
 window.assistanceUI=({panel,sendAction,confirmAction,action,block})=>{
   const root=$("assistance"), call=(verb,value={})=>sendAction("assistance",{verb,value});
-  let generation=0;
-  const reset=()=>{generation++;root.replaceChildren();};
+  let generation=0,scope="";
+  const editors=new Map();
+  const reset=()=>{generation++;scope="";editors.clear();root.replaceChildren();};
   const alive=mark=>mark===generation&&panel.open&&panel.dataset.section==="assistance";
+  function drafts(saved){
+    const values=new Map();
+    for(const [key,{controls,base}] of editors){
+      if(key===saved)continue;
+      values.set(key,{base,values:controls.map(f=>f.value),focus:controls.indexOf(document.activeElement),
+        open:controls[0].closest("details").open});
+    }
+    return {scope,values,open:[...root.children].filter(g=>g.open).map(g=>g.querySelector("summary").textContent)};
+  }
   async function save(verb,value,section){
     const mark=generation,preview=await call(verb,value);
     if(!alive(mark))return;
@@ -342,12 +352,12 @@ window.assistanceUI=({panel,sendAction,confirmAction,action,block})=>{
     if(!alive(mark))return;
     if(!ok){await sendAction("discard");return "Verworfen.";}
     const r=await sendAction("confirm",{token:preview.token,code});
-    if(alive(mark))await enter(section);
+    if(alive(mark))await enter(section,drafts(verb==="editStep"?"editStep/"+value.id:verb));
     return r.text;
   }
   function group(name,opened){
     const g=element("details");
-    g.append(element("summary",name));g.open=opened===name;root.append(g);return g;
+    g.append(element("summary",name));g.open=opened.includes(name);root.append(g);return g;
   }
   function field(g,label,choices=null,initial=""){
     const f=element(choices?"select":"input"),wrap=element("label",label);
@@ -360,7 +370,7 @@ window.assistanceUI=({panel,sendAction,confirmAction,action,block})=>{
   }
   const date=t=>new Date(t*1000).toLocaleDateString("de-DE");
   const sentence=r=>[r.subject,r.relation,r.target].join(" ");
-  async function enter(opened="Arbeitsplan"){
+  async function enter(section="Arbeitsplan",resume=null){
     reset();
     const mark=generation;
     const status=element("p");
@@ -369,6 +379,18 @@ window.assistanceUI=({panel,sendAction,confirmAction,action,block})=>{
       const data=await call("view");
       if(!alive(mark))return;
       root.replaceChildren();
+      scope=data.draftScope;
+      if(!scope||resume?.scope!==scope)resume=null;
+      const opened=resume?.open||[section];
+      // Only registered editors survive this one successful save. No session storage or approvals.
+      const editor=(key,fields,base="")=>{
+        const controls=fields.map(f=>f.control),old=resume?.values.get(key);
+        editors.set(key,{controls,base});
+        if(!old||base!==old.base||controls.some((f,i)=>f.options&&![...f.options].some(o=>o.value===old.values[i])))return;
+        controls.forEach((f,i)=>{f.value=old.values[i];});
+        controls[0].closest("details").open=old.open;
+        if(old.open&&old.focus>=0)controls[old.focus].focus();
+      };
       const remove=(card,r,section)=>{if(data.level>=2)card.append(action("Löschen",()=>save("delete",{id:r.id},section)));};
       const work="Arbeitsplan",net="Wissensnetz",sources="Datenblätter und Änderungen",lab="Leseregeln";
       const plan=group(work,opened);
@@ -395,6 +417,7 @@ window.assistanceUI=({panel,sendAction,confirmAction,action,block})=>{
           const name=field(edit,"Schrittname",null,r.name),minutes=field(edit,"Minuten",null,r.minutes);
           const choices=r.item&&!tool?[[r.item,"Werkzeug nicht verfügbar · neu wählen"],...toolsForPlan]:toolsForPlan;
           const item=field(edit,"Werkzeugzuordnung",choices,String(r.item));
+          editor("editStep/"+r.id,[name,minutes,item],JSON.stringify([r.name,r.minutes,r.item]));
           edit.append(action("Änderung prüfen",()=>save("editStep",{...ref,name:name(),minutes:minutes(),item:+item()},work)));
           card.append(edit);
         }
@@ -403,10 +426,12 @@ window.assistanceUI=({panel,sendAction,confirmAction,action,block})=>{
       if(data.canPlan){
         const name=field(plan,"Arbeitsschritt"),mins=field(plan,"Aufwand in Minuten",null,30);
         const tool=field(plan,"Werkzeug",toolsForPlan);
+        editor("step",[name,mins,tool]);
         const add=action("Schritt ergänzen",()=>save("step",{name:name(),minutes:mins(),item:+tool()},work));
         add.disabled=full;plan.append(add);
       }
       const graph=group(net,opened),term=field(graph,"Begriff im Projekt"),hits=element("div");
+      editor("query",[term]);
       const render=rows=>{
         hits.replaceChildren();
         for(const r of rows)block(hits,sentence(r),[r.origin,r.trust,r.source,r.stamp?date(r.stamp):"",r.expires?"bis "+date(r.expires):""].filter(Boolean).join(" · "));
@@ -414,11 +439,12 @@ window.assistanceUI=({panel,sendAction,confirmAction,action,block})=>{
       };
       graph.append(action("Verbindungen anzeigen",async()=>{
         const result=await call("view",{term:term()});if(alive(mark))render(result.edges);
-      }),hits);render(data.edges.slice(0,8));
+      }),hits);if(!term())render(data.edges.slice(0,8));
       const docs=data.docs.map(r=>[r.id,r.name]);
       if(data.level>=2){
         const subject=field(graph,"Begriff"),relation=field(graph,"Beziehung",data.relations.map(v=>[v,v])),target=field(graph,"Ziel");
         const origin=field(graph,"Herkunft"),source=field(graph,"Beleg",[[0,"Manuell"],...docs]),days=field(graph,"Gültigkeit in Tagen",null,90);
+        editor("link",[subject,relation,target,origin,source,days]);
         graph.append(action("Beziehung bestätigen",()=>save("link",{subject:subject(),relation:relation(),target:target(),origin:origin(),days:days(),document:+source()},net)));
       }
       for(const r of data.links)remove(block(graph,sentence(r),r.origin+" · "+(r.stale?"Beleg geändert, bitte prüfen":"bis "+date(r.expires))),r,net);
@@ -465,6 +491,7 @@ window.assistanceUI=({panel,sendAction,confirmAction,action,block})=>{
       }
       if(data.learning){
         const phrase=field(rules,"Eigene Formulierung"),target=field(rules,"Leseziel",Object.entries(data.targets));
+        editor("skill",[phrase,target]);
         for(const v of data.suggestions||[]){
           block(rules,v.count+" unklare Zuordnungen · "+data.targets[v.target],v.phrase)
             .append(action("Vorschlag testen",()=>trial({phrase:v.phrase,target:v.target})));
