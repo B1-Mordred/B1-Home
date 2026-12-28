@@ -201,6 +201,28 @@ class Browser(baseline.Browser):
                     )
                     await page.click("#deskClose")
                     self.assertEqual(await page.text_content("#nodePlan"), "")
+                    # Exercise both handlers against a local stub, without raising the device cap.
+                    await page.evaluate("""async () => {
+                        const handlers={}, calls=[], input=$("wledMinutes");
+                        window.wledUI({
+                          bind:(id,fn)=>handlers[id]=fn, panel:{open:false}, options:()=>{},
+                          val:id=>$(id).value, reload:async()=>{},
+                          sendAction:async (_,data)=>{calls.push(data);return {text:"Probe"};}
+                        });
+                        for(const id of ["wledTimer","wledSchedule"]){
+                            for(const bad of ["","0","2.5","181"]){
+                                input.value=bad;
+                                let error;
+                                try{await handlers[id]();}catch(e){error=e;}
+                                if(error?.field!==input||calls.length)throw Error(id+" "+bad);
+                            }
+                            for(const good of [1,15,180]){
+                                input.value=good;
+                                await handlers[id]();
+                                if(calls.pop()?.value.minutes!==good)throw Error(id+" "+good);
+                            }
+                        }
+                    }""")
                     self.assertFalse(errors or external, (errors, external))
                 except Exception:
                     print(
