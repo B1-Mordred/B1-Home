@@ -20,6 +20,7 @@ from .valetudo.control import Vacuums
 from .valetudo.geometry import SurveyError
 from .valetudo.protocol import ActionBlocked
 from .wled.control import Lights
+from .cinema.control import Cinema
 from .discovery.directory import Directory
 from .adapters.manager import Workshop
 from .automation import Center
@@ -88,6 +89,7 @@ class Desk:
         self.discovery=Directory(self)
         self.adapters=Workshop(self)
         self.house=Center(self)
+        self.cinema=Cinema(self)
         self.life=Life(self)
         self.locations=Locations(self)
         self.board.standing.connect_events()
@@ -110,6 +112,7 @@ class Desk:
         self.locations.erase(p)
         self.world.erase(p)
         self.vacuum.erase(p)
+        self.cinema.erase(p)
         self.wled.erase(p)
         self.house.erase(p)
         self.adapters.erase(p)
@@ -141,7 +144,7 @@ class Desk:
            UNION SELECT project FROM partner_models UNION SELECT project FROM partner_skills UNION SELECT project FROM partner_notes
            UNION SELECT project FROM house_data UNION SELECT project FROM house_events
            UNION SELECT project FROM adapter_docs UNION SELECT project FROM adapter_library
-           UNION SELECT project FROM discovery_labels UNION SELECT project FROM wled_lights UNION SELECT project FROM vacuums UNION SELECT project FROM vacuum_events
+           UNION SELECT project FROM cinema_history UNION SELECT project FROM discovery_labels UNION SELECT project FROM wled_lights UNION SELECT project FROM vacuums UNION SELECT project FROM vacuum_events
            UNION SELECT project FROM node_rooms UNION SELECT project FROM node_devices
            UNION SELECT project FROM world_items UNION SELECT project FROM world_events UNION SELECT project FROM world_lessons UNION SELECT project FROM world_stations
            UNION SELECT project FROM life_records UNION SELECT project FROM life_events UNION SELECT project FROM locations""")]
@@ -161,6 +164,7 @@ class Desk:
     async def lifecycle(self,_):
         if self.automation and not self.policy.stopped:
             self.plan.resume()
+        await self.cinema.open()
         await self.world.displays.start()
         tasks=[asyncio.create_task(self.locations.loop()),asyncio.create_task(self.life.loop()),asyncio.create_task(self.vacuum.loop()),asyncio.create_task(self.world.loop()),asyncio.create_task(self.benchmark()),asyncio.create_task(self.observe()),asyncio.create_task(self.poll()),asyncio.create_task(self.indexer()),asyncio.create_task(self.board.loop()),asyncio.create_task(self.partner.loop()),asyncio.create_task(self.nodes.loop())]
         tasks.append(asyncio.create_task(self.wled.discovery.loop()))
@@ -173,6 +177,7 @@ class Desk:
         finally:
             self.plan.closing=True
             with self.db:self.life.shutdown()
+            await self.cinema.shutdown()
             await self.world.shutdown()
             await self.wled.shutdown()
             await self.vacuum.shutdown()

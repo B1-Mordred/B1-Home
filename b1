@@ -41,8 +41,9 @@ case "$action" in
     exec python3 -IB deploy/model_pool.py "${action#model-}" "$@" ;;
   backup-recover|update-backup|update-check|update-compare|update-config|update-list|update-recover)
     exec /bin/sh deploy/checkpoint.sh "$@" ;;
-  valetudo-install|valetudo-test|valetudo-add|valetudo-signal|valetudo-remove|valetudo-off|terminal-flash|world-install|terminals-install|terminals-off|mqtt-add|mqtt-remove|nodes-scan|nodes-install|nodes-wifi|nodes-usb|nodes-detach|nodes-off|speakers-install|voices-install|cameras-install|cameras-test|cameras-on|cameras-off|offline-cameras|install|setup|browser-test|configure|start|offline|stop|status|model-status|dialog-review|login|trust|forget-browsers|chat|ask|doctor|smoke|backup|restore|test|remote-on|remote-off|listener-on|listener-station|listener-off|offline-import|cpu-check|web-check|memory-check|work-check|vision-check|github-on|github-off|links-on|links-off|host|web-reload) ;;
-  *) echo "B1-Home: ./b1 install | setup | valetudo-install | valetudo-add KENNUNG | valetudo-remove KENNUNG | valetudo-signal KENNUNG | valetudo-test | offline-valetudo | offline-devices --valetudo | valetudo-off | configure | start | offline | stop | status | model-status | dialog-review | model-compare {selftest|info|schnell|analyse} [RUNDEN] | model-link | model-add NAME PROFIL GGUF SHA256 | model-remove NAME | terminal-flash PORT PAKET | world-install | terminals-install | terminals-off | offline-terminals | offline-cameras-terminals | offline-devices-terminals | offline-devices-cameras-terminals | nodes-scan | nodes-install | nodes-wifi | offline-devices | offline-devices-cameras | nodes-usb /dev/ttyUSB0 | nodes-detach | nodes-off | web | web-terminals | trust | forget-browsers | login | chat | ask 'Frage' | doctor | smoke | cpu-check | web-check | memory-check | work-check | vision-check | github-on | github-off | links-on | links-off | host ID | web-reload | speakers-install | voices-install | cameras-install | cameras-test | cameras-on | cameras-off | offline-cameras | backup | restore ID | backup-recover ID | update-backup ZIEL | update-check ID | update-compare ID | update-config ID | update-list | update-recover ID | test | browser-test | offline-import | remote-on | remote-off | listener-on | listener-station | listener-off"; exit 0 ;;
+  cinema-plex|cinema-tv|cinema-discover|cinema-nas) exec python3 -IB deploy/cinema.py "$@" ;;
+  cinema-install|cinema-on|cinema-off|cinema-token|cinema-check|valetudo-install|valetudo-test|valetudo-add|valetudo-signal|valetudo-remove|valetudo-off|terminal-flash|world-install|terminals-install|terminals-off|mqtt-add|mqtt-remove|nodes-scan|nodes-install|nodes-wifi|nodes-usb|nodes-detach|nodes-off|speakers-install|voices-install|cameras-install|cameras-test|cameras-on|cameras-off|offline-cameras|install|setup|browser-test|configure|start|offline|stop|status|model-status|dialog-review|login|trust|forget-browsers|chat|ask|doctor|smoke|backup|restore|test|remote-on|remote-off|listener-on|listener-station|listener-off|offline-import|cpu-check|web-check|memory-check|work-check|vision-check|github-on|github-off|links-on|links-off|host|web-reload) ;;
+  *) echo "B1-Home: ./b1 install | setup | cinema-install | cinema-plex ID | cinema-nas ID | cinema-discover | cinema-tv ID | cinema-on | cinema-off | cinema-token ID | cinema-check | valetudo-install | valetudo-add KENNUNG | valetudo-remove KENNUNG | valetudo-signal KENNUNG | valetudo-test | offline-valetudo | offline-devices --valetudo | valetudo-off | configure | start | offline | stop | status | model-status | dialog-review | model-compare {selftest|info|schnell|analyse} [RUNDEN] | model-link | model-add NAME PROFIL GGUF SHA256 | model-remove NAME | terminal-flash PORT PAKET | world-install | terminals-install | terminals-off | offline-terminals | offline-cameras-terminals | offline-devices-terminals | offline-devices-cameras-terminals | nodes-scan | nodes-install | nodes-wifi | offline-devices | offline-devices-cameras | nodes-usb /dev/ttyUSB0 | nodes-detach | nodes-off | web | web-terminals | trust | forget-browsers | login | chat | ask 'Frage' | doctor | smoke | cpu-check | web-check | memory-check | work-check | vision-check | github-on | github-off | links-on | links-off | host ID | web-reload | speakers-install | voices-install | cameras-install | cameras-test | cameras-on | cameras-off | offline-cameras | backup | restore ID | backup-recover ID | update-backup ZIEL | update-check ID | update-compare ID | update-config ID | update-list | update-recover ID | test | browser-test | offline-import | remote-on | remote-off | listener-on | listener-station | listener-off"; exit 0 ;;
 esac
 export B1_UID="$(id -u)" B1_GID="$(id -g)"
 export B1_ENDPOINT_MODE=local B1_ALLOW_REMOTE=false
@@ -91,6 +92,12 @@ fi
 mkdir -p .local/demand .local/meter .local/workspace .local/studio .local/forge .local/connect .local/lab .local/encoder .local/socket .local/keys .local/state .local/assets .local/progress .local/reports .local/backups .local/import .local/strata
 chmod 700 .local/demand .local/meter .local/workspace .local/studio .local/forge .local/connect .local .local/keys .local/lab .local/encoder .local/state
 chmod 755 .local/progress .local/import
+test ! -L .local/cinema
+for folder in .local/cinema .local/cinema/socket .local/cinema/hints .local/cinema/connections .local/cinema/pairs .local/cinema/nas; do
+  test ! -L "$folder"
+  mkdir -p "$folder"
+  chmod 700 "$folder"
+done
 test ! -L .local/vacuum
 mkdir -p .local/vacuum
 chmod 700 .local/vacuum
@@ -252,7 +259,7 @@ discovery_down() {
     discovery_compose down
     rm -f .local/discovery.active
   fi
-  rm -f .local/discovery/services.json .local/adapter-targets/http.json .local/sensor/gateway.sock
+  rm -f .local/cinema/hints/players.json .local/discovery/services.json .local/adapter-targets/http.json .local/sensor/gateway.sock
 }
 discovery_start() {
   test "$B1_WORKBENCH_ENABLED" = true && test "$B1_DISCOVERY_ENABLED" = true || return 0
@@ -262,6 +269,30 @@ discovery_start() {
   if ! discovery_compose up --no-build --pull never --wait --wait-timeout 20 -d "$@"; then
     discovery_down
     echo "Lokale Netzwerkerkennung nicht bereit. B1 startet mit den bestehenden Geräteadaptern." >&2
+  fi
+}
+export B1_CINEMA_READY=false B1_PLEX_ONLINE=false
+cinema_compose() {
+  docker compose -p b1-cinema -f cinema.yaml "$@"
+}
+cinema_down() {
+  if test -f .local/cinema.active; then
+    cinema_compose down
+    rm -f .local/cinema.active .local/cinema/socket/gateway.sock
+  fi
+}
+cinema_start() {
+  test -f .local/cinema.enabled && test "$B1_WORKBENCH_ENABLED" = true && test -z "$overlay" || return 0
+  if { test "$with_web" = true || test "$action" = start; } && test "$(read_value B1_PLEX_REMOTE)" = true; then
+    export B1_PLEX_ONLINE=true
+  fi
+  touch .local/cinema.active
+  if cinema_compose up --no-build --pull never --wait --wait-timeout 35 -d cinema; then
+    export B1_CINEMA_READY=true
+  else
+    cinema_down
+    echo "Mediendienst nicht bereit. ./b1 cinema-check und NAS-Mount prüfen." >&2
+    failed=1
   fi
 }
 lights_enabled=${B1_WLED_ENABLED:-$(read_value B1_WLED_ENABLED)}
@@ -298,7 +329,7 @@ light_start() {
   fi
 }
 case "$action" in
-  start|stop|restore|remote-on|install|offline-import|offline|offline-cameras) discovery_down; light_down ;;
+  start|stop|restore|remote-on|install|offline-import|offline|offline-cameras) cinema_down; discovery_down; light_down ;;
 esac
 case "$action" in
   start|stop|restore|remote-on|install|offline-import|offline|offline-cameras|remote-off) terminal_down; node_down; vacuum_down ;;
@@ -548,6 +579,7 @@ start_all() {
     start_search
     discovery_start
     light_start
+    cinema_start
     terminal_default
     launch 120 web
     launch 120 entry
@@ -579,6 +611,7 @@ case "$action" in
     start_search
     discovery_start
     light_start
+    cinema_start
     terminal_default
     launch 90 web
     launch 90 entry
@@ -600,6 +633,7 @@ case "$action" in
   browser-test) docker build -t b1-home-browser:1 -f deploy/Browserfile .; docker run --rm --network none --shm-size=512m b1-home-browser:1 ;;
   model-status) compose exec -T web python -m app.model_status ;;
   status) compose --profile '*' ps -a; df -h .local
+    if test -f .local/cinema.active; then cinema_compose ps -a; fi
     if test -f .local/terminals.active; then
       terminal_compose ps -a
       echo "JARVIS · https://$(cat .local/terminal-link/name):8843 · $(cat .local/terminal-link/address)"
@@ -666,6 +700,38 @@ case "$action" in
     trap 'launch 1800 strata' EXIT
     compose stop strata
     runjob assistant smoke ;;
+  cinema-install)
+    if ! test -e .local/cinema/connections/config.json; then
+      cp config/cinema.example.json .local/cinema/connections/config.json
+      mkdir -p .local/cinema/nas/filme .local/cinema/nas/musik
+    fi
+    compose build web
+    terminal_compose build gateway
+    cinema_compose build cinema
+    echo "Quellen konfigurieren, ./b1 cinema-on und das bisherige Startprofil ausführen." ;;
+  cinema-token)
+    test "$#" -eq 2 && test -t 0 || { echo "Aufruf im lokalen Terminal: ./b1 cinema-token ID"; exit 2; }
+    python3 -IB - "$2" <<'PYTOKEN'
+import getpass, os, re, sys, tempfile
+if not re.fullmatch(r"[a-z][a-z0-9_-]{0,30}",sys.argv[1]):raise SystemExit("Kennung prüfen")
+token=getpass.getpass("Plex-Token des berechtigten Kontos: ").strip()
+if not re.fullmatch(r"[A-Za-z0-9._~=-]{8,4096}",token):raise SystemExit("Token prüfen")
+folder=".local/cinema/connections"
+with tempfile.NamedTemporaryFile(dir=folder,delete=False,mode="w") as f:f.write(token)
+os.replace(f.name,folder+"/"+sys.argv[1]+".token")
+PYTOKEN
+    echo "Verbindung gespeichert. Bisheriges Startprofil neu starten." ;;
+  cinema-on|cinema-check)
+    if test "$(read_value B1_PLEX_REMOTE)" = true; then export B1_PLEX_ONLINE=true; fi
+    cinema_compose run --rm --no-deps --pull never --entrypoint python cinema -m app.cinema.gateway check
+    if test "$action" = cinema-on; then
+      touch .local/cinema.enabled
+      echo "Mediathek freigegeben. Bisheriges Startprofil neu starten."
+    fi ;;
+  cinema-off)
+    cinema_down
+    rm -f .local/cinema.enabled
+    echo "Mediendienst gestoppt. Bisheriges Startprofil für die geänderte Anzeige neu starten." ;;
   world-install) compose build web studio ;;
   terminals-install) compose build web studio; terminal_compose build gateway ;;
   terminals-off) touch .local/terminals.disabled; terminal_down ;;

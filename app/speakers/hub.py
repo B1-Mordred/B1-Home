@@ -1122,7 +1122,7 @@ class Speakers:
                     uncertain and uncertain.name=="nodes" and uncertain.arg=="directory" or
                     (ctx.project,ctx.ident,ctx.channel) in self.front.desk.wled.discovery.questions or
                     not uncertain or uncertain.name in (
-                    "web", "dialog", "askWeb", "inventory", "booking", "partner", "wled") or
+                    "web", "dialog", "askWeb", "inventory", "booking", "partner", "wled", "cinema") or
                     uncertain.name=="mission" and uncertain.arg in {"standing","watchInbox","watchStatus","watchQuiet"}):
                 # The pending booking was consumed at turn start. Never reuse
                 # an uncertain confirmation. Stop commands stay available.
@@ -1223,6 +1223,7 @@ class Speakers:
                         "settings":"B1-Einstellungen geprüft",
                         "nodes":"Raum und Geräte",
                         "vacuum":"Saugroboter",
+                        "cinema":"Mediathek",
                         "wled":"WLED-Licht",
                         "world":"Arbeitsplatz abgerufen",
                         "partner":"Projektwissen geprüft",

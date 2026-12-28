@@ -272,6 +272,7 @@
   toolNames.partner="Werkstatt";toolNames.practice="Lernabläufe";
   toolNames.house="Hausautomation";
   toolNames.adapters="Lokale Sensoradapter";
+  toolNames.cinema="Mediathek · Plex und NAS";
   toolNames.wled="WLED · Licht (unkritisch)";
   toolNames.vacuum="Valetudo · Saugroboter";
   toolNames.nodes="Geräte und Räume";toolNames.firmware="Firmware und USB";

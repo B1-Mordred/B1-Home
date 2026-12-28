@@ -10,7 +10,8 @@ COPY terminals/esp32/platformio.ini terminals/esp32/update.sh ./terminals/esp32/
 COPY terminals/esp32/src/audio.h terminals/esp32/src/main.cpp terminals/esp32/src/panel.h terminals/esp32/src/transport.h ./terminals/esp32/src/
 COPY docs/TERMINALS.md ./docs/
 COPY app/nodes/__init__.py app/nodes/catalog.py app/nodes/gate.py app/nodes/vault.py app/nodes/rpc.py ./app/nodes/
-COPY app/static/terminal.* app/static/mic.js app/static/ring.js app/static/model_view.js app/static/surfaces.css app/static/model.js ./app/static/
+COPY app/cinema/__init__.py app/cinema/stream.py ./app/cinema/
+COPY app/static/player.js app/static/cinema.css app/static/terminal.* app/static/mic.js app/static/ring.js app/static/model_view.js app/static/surfaces.css app/static/model.js ./app/static/
 COPY checks/terminals_docker.py ./checks/
 USER 65532:65532
 ENTRYPOINT ["python","-m"]

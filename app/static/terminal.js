@@ -278,7 +278,9 @@
    if(track){track.pause();track.onended?.();track=null;}
    set("talk","Sprechen");
  }
+ const cinema=window.mediaPlayer("/view/watch/",data=>call("media",data));
  function blank(locked=false){
+   cinema.clear();
    operating("normal");draw(null);set("roomNotice","");clearTimeout(noticeTimer);clearTimeout(answerTimer);
    ui.apply({});$("options").open=false;blocked=false;
    serial++;stop();allowWake=false;mode="";set("references","");samples.clear();until=0;clock();
@@ -323,11 +325,12 @@
      }
      const next=JSON.stringify([v,result.grant,feed?.serial,result.station,result.talk,result.camera,result.handsfree,result.wakePhrase]);
      if(next===mode){
+       cinema.show(result.media);
        operating(result.operatingMode);ui.apply(result);
        if(display&&display!==result.projection)draw(null);
        notice(result.notice);renderRoom(feed);return;
      }
-     blank();mode=next;operating(result.operatingMode);ui.apply(result);notice(result.notice);
+     blank();cinema.show(result.media);mode=next;operating(result.operatingMode);ui.apply(result);notice(result.notice);
      phase("ready");$("display").hidden=false;renderRoom(feed);
      $("talk").hidden=$("micHint").hidden=$("voiceOptions").hidden=!result.talk;
      wakePhrase=result.wakePhrase||"Hey Jarvis";

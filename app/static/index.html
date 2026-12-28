@@ -9,6 +9,7 @@
   <script defer src="/ui.js"></script><script defer src="/character.js"></script><script defer src="/ring.js"></script><script defer src="/model_view.js"></script><script defer src="/console.js"></script><script defer src="/viewer.js"></script><script defer src="/dimensions.js"></script><script defer src="/scenes.js"></script><script defer src="/workspaces.js"></script>
   <script defer src="/speakers.js"></script><script defer src="/flows.js"></script><script defer src="/companion.js"></script><script defer src="/vision.js"></script><script defer src="/jarvis.js"></script><script defer src="/rooms.js"></script><script defer src="/partner.js"></script><script defer src="/nodes.js"></script><script defer src="/survey.js"></script><script defer src="/discovery.js"></script><script defer src="/house.js"></script><script defer src="/wled.js"></script><script defer src="/vacuum.js"></script><script defer src="/world.js"></script><script defer src="/life.js"></script><script defer src="/inventory.js"></script><script defer src="/locations.js"></script><script defer src="/desk.js"></script><script defer src="/dialog_learning.js"></script>
   <link rel="stylesheet" href="/surfaces.css">
+  <link rel="stylesheet" href="/cinema.css"><script defer src="/player.js"></script><script defer src="/cinema.js"></script>
   <script defer src="/terminal.downloads.js"></script>
 </head>
 <body>
@@ -23,7 +24,7 @@
         <path fill="#017b9d" d="M14 30L23 31L34 26L21 40Z"/><path fill="#8effff" opacity=".55" d="M23 31L24 20L37 22Z"/>
       </svg>JARVIS
     </button>
-    <div id="dockTools" hidden><strong id="dockState">Bereit</strong><button id="dockHome">Sprachmodus</button><button id="dockLab" hidden>Werkstatt</button><button id="dockMeasure" hidden>Maßvergleich</button><button id="dockChat">Frage stellen</button><button id="dockFull">Vollbild</button><button id="dockClear" hidden>Fenster schließen</button></div>
+    <div id="dockTools" hidden><strong id="dockState">Bereit</strong><button id="dockHome">Sprachmodus</button><button id="dockLab" hidden>Werkstatt</button><button id="dockCinema" hidden>Mediathek</button><button id="dockMeasure" hidden>Maßvergleich</button><button id="dockChat">Frage stellen</button><button id="dockFull">Vollbild</button><button id="dockClear" hidden>Fenster schließen</button></div>
   </div>
   <button id="voiceOpen" hidden>Stimmen</button>
   <button id="allStop" title="Alle Projekte und Stationen sofort stoppen" hidden>Notstopp</button>
@@ -596,6 +597,7 @@
       </details>
       <details><summary>Letzte Aktionen und Hinweise</summary><div id="haEvents"></div></details>
     </details>
+    <div class="row"><button id="openCinema">Mediathek · Plex und NAS</button></div>
     <section id="discoveryPanel" hidden aria-labelledby="discoveryTitle">
       <div class="nodeStrip">
         <div><small>LOKALES NETZ</small><h3 id="discoveryTitle">Geräteverzeichnis</h3></div>
@@ -2162,4 +2164,43 @@
   </form>
 </dialog>
 <dialog id="confirm" aria-labelledby="confirmTitle" aria-describedby="preview"><small class="consentStamp">JARVIS · B1</small><h2 id="confirmTitle"></h2><p id="preview"></p><img id="invPreview" alt="Bereinigtes Artikelbild" hidden><label id="stepUp" hidden>Lokaler Anmeldecode<input type="password" id="extraCode" autocomplete="off"></label><form method="dialog" class="bar"><button value="no">Zurück</button><button value="yes" class="primary">Bestätigen</button></form></dialog>
+<dialog id="cinemaPanel" aria-labelledby="cinemaHeading">
+  <div class="cinemaLine">
+    <div><small>JARVIS &nbsp; / &nbsp; B1</small><h2 id="cinemaHeading">Mediathek</h2></div>
+    <button id="cinemaClose">Schließen</button>
+  </div>
+  <div class="cinemaLine">
+    <label>Wiedergabe auf<select id="cinemaTarget"></select></label>
+    <input id="cinemaRoom" aria-label="Raum für Kinolicht" placeholder="Raum für Kinolicht" maxlength="44">
+    <label class="cinemaToggle"><input type="checkbox" id="cinemaLight"> Kinolicht</label>
+    <div class="cinemaLine" id="cinemaDevice"></div>
+  </div>
+  <div id="cinemaNow"></div>
+  <form id="cinemaForm" class="cinemaLine">
+    <input id="cinemaSearch" type="search" aria-label="Suche" maxlength="150" placeholder="Titel, Schauspieler, Genre, Jahr …">
+    <select id="cinemaSource" aria-label="Quelle"></select>
+    <select id="cinemaKind" aria-label="Medienart"><option value="">Alle Medien</option><option value="movie">Filme</option><option value="episode">Serienfolgen</option><option value="track">Musik</option><option value="photo">Fotos</option></select>
+    <select id="cinemaOrder" aria-label="Sortierung"><option value="new">Zuletzt hinzugefügt</option><option value="resume">Weiterschauen</option><option value="suggest">Empfehlungen</option><option value="rating">Bewertung</option><option value="title">Titel A–Z</option></select>
+    <select id="cinemaRating" aria-label="Mindestbewertung"><option value="0">Alle Bewertungen</option><option value="6">Ab 6 ★</option><option value="7">Ab 7 ★</option><option value="8">Ab 8 ★</option><option value="9">Ab 9 ★</option></select>
+    <button class="cinemaPrimary">Suchen</button><button type="button" id="cinemaRefresh">Neu einlesen</button>
+  </form>
+  <output id="cinemaNotice" role="status"></output>
+  <section id="cinemaDetails" hidden>
+    <div id="cinemaArt"></div>
+    <div><h3 id="cinemaTitle"></h3><small id="cinemaMeta"></small><p id="cinemaSynopsis"></p>
+      <div class="cinemaLine">
+        <select id="cinemaTrack" aria-label="Tonspur"></select>
+        <select id="cinemaMode" aria-label="Format"><option value="original">Original</option><option value="copy">Video kopieren · AAC</option><option value="convert">Kompatibel · bis 1080p</option></select>
+        <button id="cinemaPlay" class="cinemaPrimary">Abspielen</button><button id="cinemaResume" hidden>Fortsetzen</button>
+      </div>
+    </div>
+  </section>
+  <div id="cinemaGrid"></div>
+  <div class="cinemaLine"><button id="cinemaPrev">Zurück</button><output id="cinemaCount"></output><button id="cinemaNext">Weiter</button></div>
+  <details><summary>Einrichtung und Sprachrechte</summary>
+    <p>Quellen und Geräte in der lokalen Medienkonfiguration hinterlegen. Unter <strong>Stimmen</strong> die Mediathek freigeben. Die folgenden Profilkennungen können pro Quelle und Gerät zugelassen werden.</p>
+    <small id="cinemaProfiles"></small>
+    <p>„Spiele Interstellar auf dem TV im Wohnzimmer ab“ funktioniert direkt. Für freie Formulierungen unter <strong>Stimmen</strong> zusätzlich die lokale KI für Medienbefehle erlauben. Planung und Modellwahl benötigen mindestens Stufe 3.</p>
+  </details>
+</dialog>
 </body></html>

@@ -25,6 +25,7 @@ services:
       start_period: 10s
     volumes:
       - ./.local/discovery:/discovery
+      - ./.local/cinema/hints:/players
       - ./.local/adapter-targets:/adapter-targets
   reader:
     image: b1-home-web:3

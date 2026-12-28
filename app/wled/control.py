@@ -257,6 +257,7 @@ class Lights:
             self.d.schedule.log(p, "WLED", r["name"] + " · Licht bestätigt")
             if s.get("group"):
                 s["confirmed"] = True
+                s["appliedStamp"] = view["stamp"]
             elif not scheduled and hasattr(self.d, "house"):
                 try:
                     observation = (

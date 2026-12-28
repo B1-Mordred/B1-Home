@@ -1,0 +1,892 @@
+"""Synthetic files and disposable network doubles. No credentials or real devices."""
+
+import asyncio
+import json
+import shutil
+import subprocess
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
+
+import aiohttp
+import test_speakers as speakers
+from aiohttp import web
+from aiohttp.test_utils import TestServer
+from defusedxml.ElementTree import fromstring
+
+from app.cinema import gateway, language, library, stream, targets, voice
+from app.nodes import catalog
+from app.speakers import commands
+
+P = "Allgemein"
+SOURCE = {"id": "films", "name": "Heimkino", "type": "nas", "project": P, "voices": ["person"]}
+TV = {
+    "id": "salon",
+    "name": "Samsung",
+    "room": "Wohnzimmer",
+    "type": "samsung",
+    "ip": "192.168.10.77",
+    "project": P,
+}
+VIDEO = {
+    "type": "movie",
+    "ratingKey": "371",
+    "title": "Nebel",
+    "duration": 65000,
+    "thumb": "/library/metadata/371/thumb/12",
+    "Role": [{"tag": "Eva Stern"}],
+    "Genre": [{"tag": "Science Fiction"}],
+    "rating": 8.5,
+    "Media": [
+        {
+            "container": "mkv",
+            "Part": [
+                {
+                    "key": "/library/parts/121/789/file.mkv",
+                    "Stream": [{"streamType": 2, "languageCode": "deu", "codec": "aac"}],
+                }
+            ],
+        }
+    ],
+}
+
+
+class CameraFree(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.share = self.root / "films"
+        self.share.mkdir()
+        (self.share / "Sonne.mp4").write_bytes(b"0123456789")
+        self.nas = library.NAS(SOURCE, self.root)
+
+    async def test_no_escape_or_swapped_paths(self):
+        outside = self.root / "private.mp4"
+        outside.write_bytes(b"private")
+        (self.share / "link.mp4").symlink_to(outside)
+        (self.share / "link").symlink_to(self.root)
+        (self.share / ".hidden.mp4").write_bytes(b"secret")
+        (row,) = await self.nas.scan()
+        self.assertEqual(row["title"], "Sonne")
+        self.assertNotIn("private", json.dumps(library.public(row)))
+        (self.share / "Sonne.mp4").unlink()
+        (self.share / "Sonne.mp4").symlink_to(outside)
+        with self.assertRaises(OSError):
+            self.nas.open(row)
+        for value in (("../", "foo"), ("..", "file"), ("/path",)):
+            with self.assertRaises(ValueError):
+                library.open_file(self.root, value)
+
+    async def test_local_nfo_no_external_entities(self):
+        sidecar = self.share / "Sonne.nfo"
+        sidecar.write_text(
+            "<movie><title>Wintersonne</title><genre>Drama</genre><actor><name>Testperson</name></actor><rating>8.3</rating></movie>"
+        )
+        (row,) = await self.nas.scan()
+        self.assertEqual(
+            (row["title"], row["cast"], row["genres"], row["rating"]),
+            ("Wintersonne", "Testperson", "Drama", 8.3),
+        )
+        sidecar.write_text(
+            '<!DOCTYPE movie [<!ENTITY x SYSTEM "file:///unavailable">]><movie><title>&x;</title></movie>'
+        )
+        (row,) = await self.nas.scan()
+        self.assertEqual(row["title"], "Sonne")
+
+    async def test_acl_and_resume(self):
+        library_ = library.Library({"films": self.nas})
+        for project, person in ((P, "other"), ("Anderes Projekt", ""), (P, "name")):
+            self.assertEqual((await library_.browse(project, person, {}))["total"], 0)
+        data = await library_.browse(P, "person", {"query": "sonne"})
+        key = data["items"][0]["id"]
+        self.assertEqual((await library_.browse(P, "", {"order": "resume"}))["total"], 0)
+        self.assertEqual(
+            (await library_.browse(P, "", {"order": "resume", "progress": [key]}))["total"], 1
+        )
+        self.assertNotIn("Sonne.mp4", str(data))
+
+    async def test_source_specific_spoken_search(self):
+        shelf = library.Library({"films": self.nas})
+        for phrase, count in (
+            ("Suche in Plex nach Sonne", 0),
+            ("Suche auf dem NAS nach Sonne", 1),
+            ("Suche in der Mediathek nach Sonne", 1),
+        ):
+            args = json.loads(voice.parse(phrase)[1])
+            self.assertEqual((await shelf.browse(P, "person", args))["total"], count)
+
+    def test_ranges_and_lan_boundary(self):
+        self.assertEqual(stream.select_range("bytes=1-3", 5), (206, 1, 4))
+        self.assertEqual(stream.select_range("bytes=-2", 5), (206, 3, 5))
+        self.assertEqual(stream.select_range("bytes=3-", 5), (206, 3, 5))
+        for val in ("bytes=4-2", "bytes=1-2,3-4", "bytes=-0", "bytes=6-", "bytes=-"):
+            with self.assertRaises(ValueError):
+                stream.select_range(val, 5)
+        for url in (
+            "http://127.0.0.1:8000/u",
+            "http://user@192.168.10.77:9197/u",
+            "https://other.invalid:9197/",
+        ):
+            with self.assertRaises(ValueError):
+                targets.local(url, TV["ip"])
+        with self.assertRaises(ValueError):
+            targets.Target(TV | {"ip": "8.8.8.8"}, None)
+        self.assertEqual(targets.elapsed("01:02:03.4"), 3723400)
+
+    async def test_plex_pages_detail_decision_timeline(self):
+        src = SOURCE | {"type": "plex", "url": "https://plex.example.org:32400"}
+        (self.root / "films.token").write_text("only-a-test")
+        g = gateway.Gateway({"sources": [src]}, None, self.root, self.root)
+        self.assertEqual(g.library.allowed(P, ""), [])
+        g = gateway.Gateway({"sources": [src]}, None, self.root, self.root, True)
+        api = g.library.providers["films"]
+        api.api = AsyncMock(
+            side_effect=[
+                {"Directory": [{"key": "1", "type": "movie"}]},
+                {"Metadata": [VIDEO], "totalSize": 2},
+                {"Metadata": [VIDEO | {"ratingKey": "372"}], "totalSize": 2},
+                {"Metadata": [VIDEO]},
+                {"generalDecisionCode": 2000},
+                {"generalDecisionCode": 1000},
+                {},
+            ]
+        )
+        data = await g.library.browse(P, "", {"query": "stern", "rating": 8})
+        self.assertEqual(data["total"], 2)
+        for val in ("only-a-test", "example.org", "library/parts", "ratingKey"):
+            self.assertNotIn(val, str(data))
+        args = {"source": "films", "id": data["items"][0]["id"]}
+        detail = await g.run(dict(op="details", project=P, voice="", **args))
+        self.assertIn("deu", detail["audio"][0])
+        row = api.convert(VIDEO)
+        with self.assertRaises(library.Problem):
+            await api.permit(row, "session")
+        await api.permit(row, "session")
+        await api.report(row, "session", "playing", 5000)
+        self.assertEqual(api.api.await_args.args[1]["time"], 5000)
+        with self.assertRaises(ValueError):
+            api.convert(
+                VIDEO
+                | {"Media": [{"container": "mkv", "Part": [{"key": "https://other.invalid/stream"}]}]}
+            )
+
+    async def test_tv_transport(self):
+        player = targets.Target(TV, None)
+        player.soap = AsyncMock(return_value=fromstring("<ok/>"))
+        await player.start(
+            "http://192.168.10.5:8896/watch/t", "video/mp4", {"title": "A & B"}, 4000, None
+        )
+        self.assertEqual(
+            [c.args[0] for c in player.soap.await_args_list], ["SetAVTransportURI", "Play", "Seek"]
+        )
+        self.assertIn("A &amp; B", player.soap.await_args_list[0].kwargs["CurrentURIMetaData"])
+        player.soap.side_effect = [
+            fromstring("<a><CurrentTransportState>PLAYING</CurrentTransportState></a>"),
+            fromstring("<a><RelTime>00:00:11</RelTime></a>"),
+        ]
+        self.assertEqual(await player.status(), ("playing", 11000))
+        with self.assertRaises(library.Problem):
+            await player.command("louder")
+
+    async def test_cast_playback_status_and_url_ownership(self):
+        from unittest.mock import MagicMock
+
+        player = targets.Target(TV | {"type": "cast", "uuid": "ac" * 16}, None)
+        cast = MagicMock()
+        library_stub = MagicMock()
+        library_stub.get_chromecast_from_host.return_value = cast
+        url = "http://192.168.10.5:8896/watch/one"
+        with patch.dict("sys.modules", {"pychromecast": library_stub}):
+            await player.start(url, "video/mp4", {"title": "Film"}, 6200, None)
+            self.assertEqual(
+                library_stub.get_chromecast_from_host.call_args.args[0][:2], (TV["ip"], 8009)
+            )
+            controller = cast.media_controller
+            self.assertEqual(controller.play_media.call_args.kwargs["current_time"], 6.2)
+            self.assertEqual(controller.play_media.call_args.kwargs["url"], url)
+            controller.status = SimpleNamespace(
+                content_id=url, player_state="PLAYING", adjusted_current_time=9
+            )
+            self.assertEqual(await player.status(), ("playing", 9000))
+            await player.command("seek", 5200)
+            controller.seek.assert_called_once_with(5.2)
+            controller.status.content_id = "other"
+            self.assertEqual(await player.status(), ("stopped", 0))
+
+    async def test_device_lease_and_peer(self):
+        g = gateway.Gateway(
+            {"sources": [SOURCE], "targets": [TV], "bind": "192.168.10.5"}, None, self.root
+        )
+        player = g.targets["salon"]
+        player.start = AsyncMock()
+        player.status = AsyncMock(return_value=("playing", 1500))
+        player.command = AsyncMock()
+        g.library.providers["films"].details = AsyncMock(return_value={"audio": []})
+        (row,) = await self.nas.scan()
+        args = {
+            "project": P,
+            "voice": "",
+            "source": "films",
+            "id": row["id"],
+            "device": "salon",
+            "op": "start",
+        }
+        result = await g.run(args)
+        with self.assertRaises(library.Problem):
+            await g.run(args)
+        req = SimpleNamespace(match_info={"key": result["key"]}, remote="192.168.10.50")
+        with self.assertRaises(web.HTTPForbidden):
+            await g.stream(req, "lan")
+        with self.assertRaises(web.HTTPForbidden):
+            await g.stream(req, "web")
+        with self.assertRaises(ValueError):
+            await g.run({"project": P, "voice": "person", "key": result["key"], "op": "beat"})
+        s = g.sessions[result["key"]]
+        self.assertEqual(
+            (await g.run({"project": P, "voice": "", "key": s.key, "op": "beat"}))["position"], 1500
+        )
+        s.deadline = 0
+        with self.assertRaises(web.HTTPForbidden):
+            await g.stream(req, "lan")
+        await g.close(s)
+        player.command.assert_awaited_once_with("stop")
+
+    def test_voice_commands(self):
+        for phrase in (
+            "Spiele Interstellar im Wohnzimmer ab",
+            "Zeig mir neue Filme",
+            "Spule 30 Sekunden zurück",
+            "Schalte den Samsung ein",
+            "Spiele den zweiten Film auf Deutsch und aktiviere den Kinomodus",
+        ):
+            self.assertEqual(commands.parse(phrase).name, "cinema")
+        self.assertEqual(
+            json.loads(voice.parse("Spiele Interstellar im Wohnzimmer ab")[1])[:2],
+            ["interstellar", "wohnzimmer"],
+        )
+        self.assertIsNone(voice.parse("Spiele Musik und lösche danach alle Filme ab"))
+        with self.assertRaises(library.Problem):
+            voice.select([TV, TV], "wohnzimmer")
+
+    def test_display_aliases_match_only_authorized_receivers(self):
+        terminal = TV | {"id": "term.one", "type": "terminal", "name": "Wanddisplay"}
+        kitchen = TV | {"id": "kitchen", "room": "Küche"}
+        philips = TV | {"id": "other", "name": "Philips OLED", "type": "dlna"}
+        for noun in ("TV", "T V", "Te Vau", "Fernseher", "Smart-TV", "Samsung", "Fernsehgerät"):
+            cmd = voice.parse(f"Spiele Interstellar auf dem {noun} im Wohnzimmer ab.")
+            self.assertEqual(cmd[0], "start")
+            title, where, *_ = json.loads(cmd[1])
+            self.assertEqual(title, "interstellar")
+            self.assertIs(voice.select([terminal, TV, kitchen], where), TV)
+        self.assertIs(voice.select([TV, kitchen], "Smart TV in der Küche"), kitchen)
+        self.assertIs(voice.select([TV, philips], "Philips im Wohnzimmer"), philips)
+        self.assertIs(voice.select([TV, kitchen], "Wohnzimmer-TV"), TV)
+        for devices, name in (
+            ([terminal], "TV im Wohnzimmer"),
+            ([TV, philips], "TV"),
+            ([TV, philips], "TV im Wohnzimmer"),
+            ([TV], "TV im Bad"),
+        ):
+            with self.assertRaises(library.Problem):
+                voice.select(devices, name, "salon")
+
+    def test_media_scope_and_argument_derivation(self):
+        for phrase in (
+            "Wer spielt im Film Interstellar?",
+            "Wie funktioniert Plex?",
+            "Erkläre mir, wie ich einen Film auf dem TV abspielen kann.",
+            "Stelle das Licht im Wohnzimmer auf 50 Prozent.",
+            "Spiele Polarlicht nicht auf dem TV ab",
+            "Schalte den TV aus und starte Plex",
+            "Finde im Internet Filme mit Sandra Bullock",
+        ):
+            self.assertIsNone(voice.parse(phrase), phrase)
+        for phrase, label, expected in (
+            ("Könntest du am TV im Wohnzimmer etwas leiser machen?", "mediaQuieter", "quieter"),
+            ("Würdest du bitte Plex auf dem Fernseher im Wohnzimmer öffnen?", "mediaPlex", "plex"),
+            ("Kannst du den TV im Wohnzimmer bitte einschalten?", "mediaWake", "wake"),
+            ("Mach die Glotze im Wohnzimmer aus.", "mediaOff", "off"),
+        ):
+            t = language.normalized(phrase)
+            self.assertEqual(voice.parse(phrase)[0], "interpret")
+            self.assertIn(label, language.choices(t))
+            verb, arg, *_ = language.resolve(t, label, [TV])
+            self.assertEqual(verb, "tv")
+            op, where = json.loads(arg)
+            self.assertEqual(op, expected)
+            self.assertIs(voice.select([TV], where), TV)
+        for phrase, expected in (
+            ("Spule bitte zwei Minuten vor", "120000"),
+            ("Spring im Film bitte dreissig Sekunden zurück", "-30000"),
+        ):
+            t = language.normalized(phrase)
+            self.assertEqual(language.choices(t), ["mediaSeek"])
+            self.assertEqual(language.resolve(t, "mediaSeek", [TV])[:2], ("seek", expected))
+        t = "ich hätte lust auf interstellar auf dem wohnzimmer-tv"
+        self.assertNotIn("mediaWake", language.choices(t))
+        _, arg, _, filters = language.resolve(t, "mediaPlay", [TV])
+        self.assertIs(voice.select([TV], json.loads(arg)[1]), TV)
+        self.assertIn("interstellar", filters["spoken"])
+
+    async def test_complete_spoken_title_and_collisions(self):
+        (self.share / "Sonne Mond.mp4").write_bytes(b"synthetic")
+        shelf = library.Library({"films": self.nas})
+        for phrase, count in (
+            ("ich hätte heute lust auf sonnenlicht", 0),
+            ("lass mal sonne laufen", 1),
+            ("lass mal sonne mond laufen", 2),
+        ):
+            data = await shelf.browse(P, "person", {"spoken": phrase})
+            self.assertEqual(data["total"], count)
+        self.assertEqual((await shelf.browse(P, "other", {"spoken": "sonne"}))["total"], 0)
+
+    @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "Optionaler FFmpeg-Dienst")
+    async def test_real_ffmpeg_conversion(self):
+        file = self.share / "Sonne.mp4"
+        await asyncio.to_thread(
+            subprocess.run,
+            [
+                "ffmpeg",
+                "-v",
+                "error",
+                "-y",
+                "-f",
+                "lavfi",
+                "-i",
+                "color=size=320x240:duration=1",
+                "-c:v",
+                "libx264",
+                "-pix_fmt",
+                "yuv420p",
+                str(file),
+            ],
+            check=True,
+        )
+        async with aiohttp.ClientSession() as http:
+            g = gateway.Gateway({"sources": [SOURCE]}, http, self.root)
+            (row,) = await self.nas.scan()
+            async with TestServer(g.app("loop")) as raw, TestServer(g.app("web")) as server:
+                g.loopback = str(raw.make_url("/watch/"))
+                for mode in ("copy", "convert"):
+                    obj = await g.run(
+                        {
+                            "op": "start",
+                            "project": P,
+                            "voice": "",
+                            "source": "films",
+                            "id": row["id"],
+                            "mode": mode,
+                        }
+                    )
+                    async with http.get(server.make_url("/watch/" + obj["key"])) as res:
+                        data = await res.read()
+                        self.assertEqual(res.status, 200)
+                        self.assertIn(b"moof", data)
+                    await g.close(g.sessions[obj["key"]])
+
+
+class CinemaWeb(speakers.Rig, unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.s = self.front.sessions[self.sid]
+        self.media = self.front.desk.cinema
+        self.media.enabled = True
+        root = Path(self.temp.name)
+        (root / "films").mkdir()
+        (root / "films/Polarlicht.mp4").write_bytes(b"abcdefghij")
+        self.gw = gateway.Gateway({"sources": [SOURCE | {"voices": ["*"]}]}, None, root)
+        self.gw.library.providers["films"].details = AsyncMock(
+            return_value={"audio": [], "duration": 60000}
+        )
+        runner = web.AppRunner(self.gw.app("web"))
+        await runner.setup()
+        self.addAsyncCleanup(runner.cleanup)
+        self.media.socket = str(root / "gateway.sock")
+        await web.UnixSite(runner, self.media.socket).start()
+        await self.media.open()
+        self.addAsyncCleanup(self.media.shutdown)
+
+    async def api(self, op, **args):
+        r = await self.post("cinema", project=P, op=op, **args)
+        data = await r.json()
+        self.assertEqual(r.status, 200, str(data))
+        return data
+
+    async def play(self, target="browser"):
+        (item,) = (await self.api("list"))["items"]
+        return await self.api("start", target=target, source=item["source"], id=item["id"])
+
+    async def test_browser_and_revocation(self):
+        play = await self.play()
+        self.assertNotIn("key", play)
+        url = "/api/cinema/watch/" + play["id"]
+        res = await self.client.get(url, headers={"Range": "bytes=2-5"})
+        self.assertEqual(res.status, 206)
+        self.assertEqual(await res.read(), b"cdef")
+        self.assertEqual((await self.client.head(url)).headers["Content-Length"], "10")
+        self.assertEqual((await self.client.get(url, headers={"Range": "bytes=20-"})).status, 416)
+        await self.api("event", id=play["id"], state="playing", position=14000)
+        v = self.media.local(self.s)
+        v.seen = True
+        await self.api("control", id=v.id, command="stop")
+        self.assertEqual((await self.api("list", order="resume"))["items"][0]["offset"], 14000)
+        self.assertFalse(self.gw.sessions)
+        play = await self.play()
+        self.s["private"] = True
+        self.assertEqual((await self.client.get("/api/cinema/watch/" + play["id"])).status, 403)
+        self.assertEqual((await self.post("cinema", project=P, op="list")).status, 403)
+        self.s["private"] = False
+        self.cap(1)
+        self.assertEqual((await self.post("cinema", project=P, op="list")).status, 403)
+
+    async def test_auto_wake_requires_device_control(self):
+        self.cap(2)
+        receiver = targets.Target(
+            {
+                "id": "fernseher",
+                "type": "samsung",
+                "name": "TV",
+                "room": "Wohnzimmer",
+                "project": P,
+                "ip": "192.168.10.11",
+                "mac": "02:00:00:00:00:10",
+                "autoWake": True,
+            },
+            None,
+        )
+        receiver.command = AsyncMock()
+        self.gw.targets["fernseher"] = receiver
+        self.gw.bind = "192.168.10.15"
+        (item,) = (await self.api("list"))["items"]
+        self.assertIn("fernseher", [t["id"] for t in (await self.api("state"))["targets"]])
+        res = await self.post(
+            "cinema", project=P, op="start", target="fernseher", source=item["source"], id=item["id"]
+        )
+        self.assertEqual(res.status, 403)
+        receiver.command.assert_not_awaited()
+
+    def living_station(self):
+        displays = self.front.desk.world.displays
+        displays.enabled = True
+        displays.w.enabled = True
+        r = {
+            "name": "labor",
+            "p": P,
+            "room": "Labor",
+            "fixed": True,
+            "client": "linux",
+            "profile": "full",
+            "s": self.s,
+            "identity": "one",
+            "epoch": displays.w.epoch(P),
+            "expires": float("inf"),
+            "last": time.monotonic(),
+            "talk": False,
+            "camera": False,
+        }
+        displays.clients[catalog.digest(b"token")] = r
+        return r
+
+    async def test_terminal_binding(self):
+        r = self.living_station()
+        displays = self.front.desk.world.displays
+        v = await self.play("term.labor")
+        self.assertIsNone(self.media.local(self.s))
+        self.assertEqual(self.media.station(r).id, v["id"])
+        res = await displays.exchange(
+            "media", "token", {"id": v["id"], "state": "playing", "position": 5}
+        )
+        self.assertEqual(res["state"], "playing")
+        from app import terminal_gateway
+        from app.world import terminal
+
+        sock = str(Path(self.temp.name) / "screen.sock")
+        self.enterContext(patch.object(terminal, "SOCKET", sock))
+        await displays.start()
+        self.addAsyncCleanup(displays.close)
+        headers = {"Host": "192.168.10.7:8843", "Range": "bytes=3-5"}
+        async with (
+            TestServer(terminal_gateway.app("192.168.10.7", sock)) as srv,
+            aiohttp.ClientSession() as client,
+        ):
+            url = srv.make_url("/view/watch/" + v["id"])
+            self.assertEqual((await client.get(url, headers=headers)).status, 403)
+            for cookie, status in (("bad", 403), ("token", 206)):
+                async with client.get(url, headers=headers, cookies={"__Host-b1view": cookie}) as result:
+                    self.assertEqual(result.status, status)
+                    if status == 206:
+                        self.assertEqual(await result.read(), b"def")
+        r["identity"] = "two"
+        with self.assertRaises(ValueError):
+            self.media.station(r)
+        r["shared"] = True
+        self.assertFalse(self.media.stations(P))
+
+    def living_room(self, voices=None):
+        device = targets.Target(TV | {"voices": ["*"] if voices is None else voices}, None)
+        device.start = AsyncMock()
+        device.command = AsyncMock(return_value="OK")
+        device.status = AsyncMock(return_value=("playing", 0))
+        self.gw.targets["salon"] = device
+        self.gw.bind = "192.168.10.15"
+        return device
+
+    async def media_speaker(self, rights=("cinema", "semantic")):
+        self.qualified_selection()
+        profile = self.register(rights=list(rights))
+        await self.arm()
+        self.bypass_signal()
+        return profile
+
+    async def request_media(self, text, label, i=1, **extra):
+        self.text = text
+        self.up.message = {"content": json.dumps({"intent": label, **extra})}
+        return (await (await self.speak(i)).json())["answer"]
+
+    async def test_free_media_from_private_room_terminal(self):
+        from app.speakers import terminal
+
+        device = self.living_room()
+        await self.media_speaker()
+        person = next(self.h.vault.profiles(P))
+        world = self.front.desk.world
+        room = self.living_station()
+        self.up.message = {"content": '{"intent":"mediaPlay"}'}
+        args = (
+            person,
+            "Ich würde im Wohnzimmer auf dem Smart-TV gern Polarlicht vom NAS anschauen.",
+            lambda: None,
+            self.h.sound.epoch,
+        )
+        with self.assertRaises(ValueError):
+            await terminal.answer(world, self.h, dict(room, shared=True), *args, workspace=False)
+        self.assertFalse(self.up.requests)
+        answer, _, _ = await terminal.answer(world, self.h, room, *args, workspace=False)
+        self.assertIn("Start angefordert auf Samsung", answer)
+        device.start.assert_awaited_once()
+
+    async def test_no_model_or_no_media_access_never_executes(self):
+        self.register(rights=["semantic"])
+        await self.arm()
+        self.bypass_signal()
+        self.text = "Könntest du bitte Polarlicht vom NAS abspielen?"
+        await self.speak()
+        self.assertFalse(self.media.active or self.up.requests)
+
+    async def test_free_media_with_unqualified_model(self):
+        self.register(rights=["cinema", "semantic"])
+        await self.arm()
+        self.bypass_signal()
+        answer = await self.request_media("Ich würde gerne Polarlicht vom NAS anschauen.", "mediaPlay")
+        self.assertIn("eindeutig", answer)
+        self.assertFalse(self.media.active or self.up.requests)
+
+    async def test_free_media_ambiguous_or_unknown_target_does_not_start(self):
+        device = self.living_room()
+        await self.media_speaker()
+        (Path(self.temp.name) / "films/Polarlicht Nord.mp4").write_bytes(b"synthetic")
+        self.assertIn(
+            "Kein eindeutiger",
+            await self.request_media(
+                "Würdest du Polarlicht Nord vom NAS auf dem TV starten?", "mediaPlay"
+            ),
+        )
+        self.assertIn(
+            "eindeutig",
+            await self.request_media(
+                "Ich hätte Lust auf Polarlicht auf dem Fernseher im Bad.", "mediaPlay", 2
+            ),
+        )
+        device.start.assert_not_awaited()
+        self.assertFalse(self.media.active)
+
+    async def test_tv_direct_without_model(self):
+        (Path(self.temp.name) / "films/Interstellar.mp4").write_bytes(b"synthetic")
+        device = self.living_room()
+        await self.media_speaker(["cinema"])
+        answer = await self.request_media("Spiele Interstellar auf dem TV im Wohnzimmer ab.", "chat")
+        self.assertIn("Start angefordert auf Samsung", answer)
+        self.assertEqual(device.start.await_args.args[2]["title"], "Interstellar")
+        self.assertFalse(self.up.requests)
+
+    async def test_local_media_classification_and_same_speaker_control(self):
+        device = self.living_room()
+        await self.media_speaker()
+        text = "Könntest du mir bitte Polarlicht vom NAS auf dem TV im Wohnzimmer abspielen?"
+        answer = await self.request_media(text, "mediaPlay")
+        self.assertIn("Start angefordert auf Samsung", answer)
+        device.start.assert_awaited_once()
+        (request,) = self.up.requests
+        payload = request[1]
+        self.assertEqual(payload["messages"][-1]["content"], text)
+        self.assertNotIn("salon", str(payload))
+        self.assertNotIn("Heimkino", str(payload))
+        self.assertEqual(
+            payload["response_format"]["schema"]["properties"]["intent"]["enum"],
+            ["chat", "mediaSearch", "mediaSuggest", "mediaPlay"],
+        )
+        self.assertNotIn("tools", payload)
+        await self.request_media(
+            "Kannst du die Wiedergabe am TV im Schlafzimmer pausieren?", "mediaPause", 2
+        )
+        device.command.assert_not_awaited()
+        await self.request_media(
+            "Halte den Film im Wohnzimmer auf der Glotze bitte kurz an.", "mediaPause", 3
+        )
+        device.command.assert_awaited_once_with("pause", 0)
+
+    async def test_free_media_search_never_plays_or_changes_provider(self):
+        await self.media_speaker()
+        text = "Könntest du bitte auf dem NAS nach Polarlicht suchen?"
+        self.assertIn("Polarlicht", await self.request_media(text, "mediaSearch"))
+        self.assertIn(
+            "Keine passenden",
+            await self.request_media("Haben wir Polarlicht in Plex?", "mediaSearch", 2),
+        )
+        self.assertIn(
+            "eindeutig", await self.request_media("Findest du Polarlicht auf dem NAS?", "mediaPlay", 3)
+        )
+        self.assertIn(
+            "Kein eindeutiger",
+            await self.request_media("Lass Polarlicht von Plex laufen.", "mediaPlay", 4),
+        )
+        self.assertFalse(self.media.active)
+
+    async def test_model_cannot_supply_arguments_or_bypass_voice_permissions(self):
+        device = self.living_room(voices=[])
+        await self.media_speaker()
+        self.assertIn(
+            "eindeutig",
+            await self.request_media(
+                "Lass mal Polarlicht auf dem TV im Wohnzimmer laufen.", "mediaPlay", target="browser"
+            ),
+        )
+        self.assertIn(
+            "eindeutig",
+            await self.request_media(
+                "Könntest du Polarlicht im Wohnzimmer auf dem TV abspielen?", "mediaPlay", 2
+            ),
+        )
+        self.assertIn(
+            "eindeutig",
+            await self.request_media("Würdest du bitte Polarlicht vom NAS abspielen?", "chat", 3),
+        )
+        self.assertIn(
+            "eindeutig",
+            await self.request_media("Ich würde gern Polarlicht auf dem TV sehen.", "mediaOff", 4),
+        )
+        device.start.assert_not_awaited()
+        device.command.assert_not_awaited()
+        self.assertFalse(self.media.active)
+
+    async def test_free_media_requires_both_voice_rights(self):
+        await self.media_speaker(["cinema"])
+        answer = await self.request_media("Ich würde gerne Polarlicht vom NAS anschauen.", "mediaPlay")
+        self.assertIn("KI-Freigabe", answer)
+        self.assertFalse(self.media.active or self.up.requests)
+
+    async def test_recheck_after_inference(self):
+        await self.media_speaker()
+
+        async def change(ctx, text, choices):
+            self.h.sound.output(2)
+            return "mediaPlay"
+
+        with patch("app.speakers.semantic.select", side_effect=change) as classify:
+            self.text = "Ich würde mir gerne Polarlicht vom NAS ansehen."
+            await self.speak()
+            classify.assert_awaited_once()
+        self.assertFalse(self.media.active)
+
+    async def test_personal_voice_permission(self):
+        self.register(rights=["cinema"])
+        await self.arm()
+        self.bypass_signal()
+        self.text = "Zeig mir neue Filme"
+        self.assertIn("Polarlicht", (await (await self.speak()).json())["answer"])
+        self.text = "Spiele den ersten Film ab"
+        result = await (await self.speak(2)).json()
+        self.assertIn("Start angefordert", result["answer"])
+        self.assertTrue(self.media.local(self.s))
+
+    async def test_no_inherited_voice(self):
+        self.register(rights=["wled"])
+        await self.arm()
+        self.bypass_signal()
+        self.text = "Spiele Polarlicht ab"
+        await self.speak()
+        self.assertFalse(self.media.active)
+
+    async def test_light_restore_only_without_intervention(self):
+        await self.play()
+        v = self.media.local(self.s)
+        v.target["room"] = "Wohnzimmer"
+        v.cinema = True
+        r = {"room": "Wohnzimmer", "device": "ring", "maximum": 70, "name": "Ring"}
+        self.startpatch(patch("app.automation.catalog.inventory", return_value=({}, {})))
+        light = self.front.desk.wled
+        light.level = lambda *args, **kwargs: 4
+        light.rows = lambda p: [r]
+        current = {"on": True, "bri": 102, "stamp": "A"}
+        light.inspect = AsyncMock(return_value={"view": current, "busy": False})
+        changes = []
+
+        async def issue(p, s, r, plan):
+            changes.append(plan["brightness"])
+            self.assertEqual(s["expected"], current["stamp"])
+            current["stamp"] += "1"
+            s.update(confirmed=True, appliedStamp=current["stamp"])
+
+        light.issue = issue
+        await self.media.light(v, "playing")
+        await self.media.light(v, "paused")
+        await self.media.light(v, "stopped")
+        self.assertEqual(changes, [6, 30, 40])
+        current["stamp"] = "user"
+        await self.media.light(v, "playing")
+        self.assertEqual(changes, [6, 30, 40])
+
+
+class Connections(unittest.IsolatedAsyncioTestCase):
+    async def test_login_shared_plex_only_authorized_https(self):
+        from deploy import cinema
+
+        resources = [
+            {
+                "provides": "server",
+                "owned": False,
+                "name": "Familie",
+                "accessToken": "example-access",
+                "connections": [
+                    {"uri": "http://not-secure.invalid:32400"},
+                    {"uri": "https://invalid.invalid/a"},
+                    {"uri": "https://remote.example.org:32400", "local": False},
+                ],
+            }
+        ]
+        with (
+            patch.object(
+                cinema,
+                "request",
+                side_effect=[{"id": 34, "code": "local-test"}, {"authToken": "login"}, resources],
+            ) as req,
+            patch("builtins.print"),
+            patch("builtins.input", return_value="1"),
+            patch.object(cinema.time, "sleep"),
+        ):
+            row, credential = cinema.plex()
+        self.assertEqual(row["url"], "https://remote.example.org:32400")
+        self.assertEqual(credential, "example-access")
+        self.assertNotIn(credential, str(row))
+        self.assertEqual(req.call_args.args[2]["X-Plex-Token"], "login")
+
+    async def test_samsung_pair_then_commands(self):
+        from unittest.mock import MagicMock
+
+        with tempfile.TemporaryDirectory() as d:
+            ws = SimpleNamespace(
+                receive_json=AsyncMock(
+                    return_value={"event": "ms.channel.connect", "data": {"token": "tv-test"}}
+                ),
+                send_json=AsyncMock(),
+            )
+            http = MagicMock()
+            http.ws_connect.return_value.__aenter__.return_value = ws
+            tv = targets.Target(TV | {"sha256": "ad" * 32}, http, Path(d))
+            await tv.command("pair")
+            await tv.command("louder")
+            self.assertEqual(http.ws_connect.call_args.kwargs["params"]["token"], "tv-test")
+            self.assertEqual(ws.send_json.await_args.args[0]["params"]["DataOfCmd"], "KEY_VOLUP")
+            await tv.command("plex")
+            self.assertEqual(ws.send_json.await_args.args[0]["params"]["event"], "ed.apps.launch")
+            self.assertNotIn("tv-test", json.dumps(tv.info()))
+
+    async def test_authentication_headers_and_progress(self):
+        calls = []
+
+        async def handler(req):
+            calls.append((req.path, dict(req.query), req.headers.get("X-Plex-Token")))
+            if req.path == "/library/sections":
+                data = {"Directory": [{"key": "1", "type": "movie"}]}
+            elif req.path == "/library/sections/1/all":
+                data = {"Metadata": [VIDEO]}
+            elif req.path == "/video/:/transcode/universal/decision":
+                data = {"generalDecisionCode": 1000}
+            elif req.path == "/:/timeline":
+                return web.Response()
+            else:
+                raise web.HTTPNotFound()
+            return web.json_response({"MediaContainer": data})
+
+        app = web.Application()
+        app.router.add_route("*", "/{tail:.*}", handler)
+        with tempfile.TemporaryDirectory() as d:
+            folder = Path(d)
+            (folder / "films.token").write_text("only-a-test")
+            async with TestServer(app) as pms, aiohttp.ClientSession() as client:
+                api = library.Plex(
+                    SOURCE | {"type": "plex", "url": "https://example.invalid"}, folder, client
+                )
+                api.url = str(pms.make_url("/")).rstrip("/")
+                (row,) = await api.scan()
+                await api.permit(row, "session")
+                await api.report(row, "session", "paused", 18000)
+        self.assertTrue(all(token == "only-a-test" and "X-Plex-Token" not in q for _, q, token in calls))
+        self.assertEqual(calls[-1][1]["state"], "paused")
+        self.assertEqual(calls[-1][1]["time"], "18000")
+
+    async def test_verified_cast_and_dlna_discovery_snapshot(self):
+        from app.discovery import lan
+
+        a, b = "a" * 32, "b" * 32
+        cast = [("media", a, "192.168.10.2", "mDNS")]
+        tv = [("media", b, "192.168.10.3", "SSDP")]
+        with (
+            patch.object(lan, "mdns", AsyncMock(return_value=cast)),
+            patch.object(lan, "responses", AsyncMock(side_effect=[tv, []])),
+        ):
+            players = {}
+            _, items = await lan.collect([object()], players=players)
+            self.assertNotIn("192.168", str(items))
+            self.assertEqual(players[lan.key("media", a)]["via"], "mDNS")
+            self.assertEqual(players[lan.key("media", b)]["via"], "SSDP")
+
+    async def test_companion_never_passes_plex_token_to_lan(self):
+        tv = targets.Target(TV | {"type": "plex", "client": "screen-id"}, None)
+        tv.companion = AsyncMock()
+        provider = SimpleNamespace(
+            url="https://plex.example.org",
+            api=AsyncMock(return_value={"machineIdentifier": "serverid"}),
+            headers={"X-Plex-Token": "private"},
+        )
+        await tv.start("unused", "video/mp4", {"kind": "movie", "_key": "15"}, 2200, provider)
+        args = tv.companion.await_args.kwargs
+        self.assertEqual(args["key"], "/library/metadata/15")
+        self.assertNotIn("private", str(args))
+        self.assertEqual(args["offset"], 2200)
+
+    async def test_automatic_title_selection_uses_only_model_indices(self):
+        from app.cinema.control import Cinema
+
+        instance = object.__new__(Cinema)
+
+        async def model(req):
+            return web.json_response({"choices": [{"message": {"content": "[1,0]"}}]})
+
+        app = web.Application()
+        app.router.add_post("/v1/chat/completions", model)
+        async with TestServer(app) as httpd, aiohttp.ClientSession() as http:
+            router = SimpleNamespace(
+                post=lambda url, **opts: http.post(httpd.make_url("/v1/chat/completions"), **opts)
+            )
+            instance.d = SimpleNamespace(
+                policy=SimpleNamespace(limit=lambda *a: 3),
+                front=SimpleNamespace(fast="chat", http=router, router_headers={}),
+            )
+            result = {"items": [{"title": t, "genres": "Action", "rating": 8} for t in ("Eins", "Zwei")]}
+            await instance.suggest(SimpleNamespace(project=P, check=lambda: None), result, {})
+            self.assertEqual([x["title"] for x in result["items"]], ["Zwei", "Eins"])

@@ -1,5 +1,7 @@
 # B1-Home · JARVIS
 
+**[JARVIS 14.5 · Mediathek](docs/JARVIS-14.5.md)** verbindet eigene und geteilte Plex-Bibliotheken mit schreibgeschützten SMB- und NFS-Freigaben. Wiedergabe im Browser, auf privaten Raumterminals und auf kompatiblen Smart-TVs. Die optionale Einrichtung beginnt auf dem Betriebsrechner mit `./b1 cinema-install`. Im Offline-Profil bleibt Plex abgeschaltet.
+
 **[JARVIS als Vollbildterminal](docs/TERMINALS.md)** findet B1 im lokalen Netz. Bei aktiviertem Arbeitsplatz starten Terminaldienst und DNS-SD standardmäßig mit. Bestehende Installationen brauchen einmalig `./b1 terminals-install` und einen Neustart im bisherigen Profil. Unter **Terminal herunterladen** gibt es vor der Anmeldung die Installationspakete und den stabilen Browsernamen. Neue Terminals benötigen weiterhin die Freigabe am B1. `./b1 terminals-off` schaltet den LAN-Zugang dauerhaft aus.
 
 **[Modellversorgung und Warnungen](docs/MODELLVERSORGUNG.md)** prüft beim Start die benötigten Dateien und ergänzt fehlende Modelle zuerst lokal. Für eine Installation ohne lokale Kopien am B1-Terminal einmalig `./b1 model-sources allow` vor `./b1 install` ausführen. `./b1 model-sources off` widerruft den Bezug. Offline-Starts greifen immer nur auf lokale Dateien zu.

@@ -61,16 +61,19 @@ PAGES={"sprachmodus":"voice","arbeitsmodus":"sources","werkstatt":"partner","pro
 
 def parse(text, previous=""):
     from ..wled.voice import normalize_percent, parse as light_intent
+    from ..cinema.voice import seek_phrase
     text=normalize_percent(text)
     if (
         not isinstance(text, str)
         or not text.isprintable()
         or not 1 <= len(text) <= 500
-        or pixels.SECRET.search(text)
+        or (pixels.SECRET.search(text) and not seek_phrase(text))
         or text.lstrip().startswith("/")
     ):
         raise ValueError()
     from ..discovery.voice import parse as directory_intent
+    from ..cinema.voice import parse as media_intent
+    if media:=media_intent(text):return Intent("cinema",3,"cinema",*media)
     if operation:=directory_intent(text):
         return Intent("nodes",3,"nodes","directory",operation)
     if light:=light_intent(text):
@@ -778,6 +781,9 @@ async def execute(hub,ctx,intent,auto=False,text="",shared=False):
         answer=hub.front.desk.world.query(ctx.project,(intent.arg,intent.value),session,ctx)
         if session and intent.arg!="where":ctx.nav="world"
         return answer
+    if intent.name=="cinema":
+        from ..cinema.voice import handle
+        return await handle(hub,ctx,intent)
     if intent.name=="wled":
         from ..wled.voice import handle
         return await handle(hub,ctx,intent)

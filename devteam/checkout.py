@@ -30,10 +30,10 @@ ROOT_FILES = TEST_FILES | {
     "terminals/esp32/src/panel.h", "terminals/esp32/src/audio.h", "terminals/esp32/src/transport.h",
     "AGENTS.md", "README.md", "b1", ".gitignore", ".dockerignore", ".github/workflows/test.yml",
     "compose.yaml", "stack.yaml", "remote.yaml", "audio.yaml", "audio-output.yaml", "devices.yaml",
-    "terminals.yaml", "valetudo.yaml", "wled.yaml", "discovery.yaml",
+    "terminals.yaml", "valetudo.yaml", "wled.yaml", "discovery.yaml", "cinema.yaml",
     "devteam/Testfile", "app/nodes/vault.py", "app/reports.py",
 }
-CONFIG = {"cameras.example.json", "voice.json", "voices.json", "embeddings.json", "models.json", "vision.json",
+CONFIG = {"cinema.example.json", "cameras.example.json", "voice.json", "voices.json", "embeddings.json", "models.json", "vision.json",
           "cohere.json"}
 SUFFIXES = {
     "app": {".py", ".js", ".css", ".html", ".svg"},
@@ -53,7 +53,7 @@ def source_path(name):
     top, tail = name.split("/", 1)
     if top == "config":
         return tail in CONFIG
-    if top == "deploy" and (tail in {"Dockerfile", "Browserfile", "Coherefile", "Nodefile", "ESPfile", "Terminalfile"}
+    if top == "deploy" and (tail in {"Dockerfile", "Browserfile", "Coherefile", "Nodefile", "ESPfile", "Terminalfile", "Cinemafile"}
                             or tail.startswith("licenses/LICENSE.")):
         return True
     return Path(tail).suffix in SUFFIXES.get(top, ())

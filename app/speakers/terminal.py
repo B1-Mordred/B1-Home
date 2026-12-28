@@ -39,6 +39,7 @@ class RoomTurn:
 async def answer(world, hub, r, person, text, check, before, *, workspace, booking=None, target=None):
     """Called after complete authentication and replay check on every utterance."""
     from ..wled import voice
+    from ..cinema.voice import seek_phrase
     text=voice.normalize_percent(text)
     p = r["p"]
     source = "term/" + r["name"]
@@ -46,7 +47,7 @@ async def answer(world, hub, r, person, text, check, before, *, workspace, booki
     rights = person.rights
     ctx = RoomTurn(hub, p, person, source, channel, check, hub.serial, person.ident, person.level, rights, workspace)
     phrase = normal(text)
-    if not phrase or len(text) > 500 or not text.isprintable() or text.startswith("/") or pixels.SECRET.search(text):
+    if not phrase or len(text) > 500 or not text.isprintable() or text.startswith("/") or (pixels.SECRET.search(text) and not seek_phrase(text)):
         raise ValueError()
     ctx.booking=booking
     ctx.sharing_revision=r.get("sharing_revision",0)
@@ -92,6 +93,11 @@ async def answer(world, hub, r, person, text, check, before, *, workspace, booki
         if op:=directory.parse(text):
             ctx.intent=commands.Intent("nodes",3,"nodes","directory",op)
             return directory.handle(ctx,op),None,ctx
+    from ..cinema import voice as cinema
+    if media:=cinema.parse(text):
+        if booking or target or before!=hub.sound.epoch:raise ValueError()
+        ctx.intent=commands.Intent("cinema",3,"cinema",*media)
+        return await cinema.handle(hub,ctx,ctx.intent),None,ctx
     if action:=(voice.reply(ctx,text) or voice.parse(text)):
         if booking or before!=hub.sound.epoch:
             raise ValueError()
