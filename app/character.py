@@ -296,10 +296,20 @@ async def settings(front, request, sid):
     from . import pixels
     from .web import VOICE
 
-    if sid == "device" or front.remote or front.sessions[sid]["private"]:
-        return fail(403, "Nur in der lokalen Besitzeroberfläche verfügbar.")
+    session = front.sessions.get(sid)
+    denied = "Nur in der lokalen Besitzeroberfläche verfügbar."
+
+    def allowed():
+        # A conversation reset can reuse the cookie with a different session.
+        return (session is not None and front.sessions.get(sid) is session and not front.remote
+                and not session["private"] and front.session_valid(session))
+
+    if sid == "device" or session is None or front.remote or session["private"]:
+        return fail(403, denied)
     try:
         data = await request.json()
+        if not allowed():
+            return fail(403, denied)
         action = data["action"]
         character = front.character
         if action == "get":
@@ -307,6 +317,8 @@ async def settings(front, request, sid):
                 voices = (await front.speakers.worker("voices", b""))["voices"]
             except (OSError, ClientError, TimeoutError, ValueError, KeyError):
                 voices = []
+            if not allowed():
+                return fail(403, denied)
             return web.json_response(dict(settings=character.data, revision=character.revision,
                                           defaults=defaults(), voices=voices, traits=summary(character.data)))
         if action not in ("save", "preview", "previewCue"):
@@ -320,6 +332,8 @@ async def settings(front, request, sid):
             voices = (await front.speakers.worker("voices", b""))["voices"]
             if not any(v["id"] == config["voice"] and config["speaker"] < v["count"] for v in voices):
                 raise ValueError()
+        if not allowed():
+            return fail(403, denied)
         if action in ("preview", "previewCue"):
             if front.desk and front.desk.policy.stopped:
                 raise ValueError()
@@ -335,16 +349,12 @@ async def settings(front, request, sid):
                 if reply.status != 200:
                     raise ValueError()
                 audio = await reply.read()
-            if (sid not in front.sessions or front.sessions[sid]["private"] or front.remote
-                    or not front.session_valid(front.sessions[sid]) or front.desk and front.desk.policy.stopped):
+            if not allowed() or front.desk and front.desk.policy.stopped:
                 raise ValueError()
             from .cameras.speech import pcm
             pcm(audio, 20)
             front.speakers.sound.output(len(audio) / 44100)
             return web.Response(body=audio, content_type="audio/wav")
-        if (sid not in front.sessions or front.sessions[sid]["private"]
-                or not front.session_valid(front.sessions[sid]) or front.remote):
-            raise ValueError()
         # Voice validation above may yield. Keep the final comparison and write synchronous.
         if data.get("revision") != character.revision:
             return fail(409, "Profilstand veraltet. Bitte Stimme & Persönlichkeit erneut öffnen.",

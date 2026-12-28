@@ -2,7 +2,7 @@
 import asyncio
 import copy
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import AsyncMock, Mock, patch
 import json
 
 import numpy as np
@@ -89,6 +89,61 @@ class LocalCharacter(base.Rig, unittest.IsolatedAsyncioTestCase):
         response = await self.post("character", action="get")
         self.assertEqual(response.status, 200)
         return await response.json()
+
+    async def test_revocation_during_voice_listing_withholds_profiles_even_on_timeout(self):
+        stored = character.defaults()
+        stored["wake"] = "Hallo Astrokuppel"
+        stored["profiles"][0]["soul"] = "Ruhig wie der Polarstern."
+        self.front.character.save(stored)
+        version = self.front.character.revision
+
+        async def privacy(enabled):
+            response = await self.post("knowledge", action="settings", project=self.p,
+                                       private=enabled, voiceMemory=False)
+            self.assertEqual(response.status, 200)
+
+        for action in ("private", "reset", "logout"):
+            with self.subTest(action=action):
+                async def revoke(operation, raw):
+                    self.assertEqual(operation, "voices")
+                    if action == "private":
+                        await privacy(True)
+                        raise TimeoutError()
+                    self.assertEqual((await self.post(action)).status, 200)
+                    return {"voices": [{"id": "de_DE-probestimme", "count": 1}]}
+
+                with patch.object(self.h, "worker", AsyncMock(side_effect=revoke)) as listing:
+                    result = await self.post("character", action="get")
+                listing.assert_awaited_once_with("voices", b"")
+                self.assertEqual(result.status, 403)
+                self.assertEqual(set(await result.json()), {"error"})
+                for marker in ("Astrokuppel", "Polarstern", "probestimme", version):
+                    self.assertNotIn(marker, await result.text())
+                if action == "private":
+                    await privacy(False)
+                if action != "logout":
+                    self.assertEqual((await self.read_profiles())["settings"], stored)
+        self.assertEqual(self.front.character.revision, version)
+
+    async def test_reset_during_voice_check_cannot_authorize_an_old_save_or_preview(self):
+        state = await self.read_profiles()
+        alternate = "de_DE-probestimme"
+        state["settings"]["profiles"][0]["voice"] = alternate
+
+        async def reset(operation, raw):
+            self.assertEqual(operation, "voices")
+            self.assertEqual((await self.post("reset")).status, 200)
+            return {"voices": [{"id": alternate, "count": 1}]}
+
+        with patch.object(self.h, "worker", AsyncMock(side_effect=reset)) as listing:
+            for action in ("save", "previewCue"):
+                result = await self.post("character", action=action, settings=state["settings"],
+                                         revision=state["revision"])
+                self.assertEqual(result.status, 403)
+            self.assertEqual(listing.await_count, 2)
+        self.assertEqual(self.front.character.data, character.defaults())
+        self.assertEqual(self.front.character.revision, state["revision"])
+        self.assertEqual(self.front.character.previous_preview, "")
 
     async def test_only_the_current_revision_can_replace_all_profiles(self):
         first, second = await self.read_profiles(), await self.read_profiles()
