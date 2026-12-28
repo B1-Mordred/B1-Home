@@ -364,6 +364,7 @@
     }});
   const eyes=window.visionUI({panel,levels,sendAction,apply:extra.apply,action,bind,options,block,val,empty,show,run,
     project:()=>state?.project,interrupt});
+  window.hasDeskDraft=()=>panel.open&&(editorDirty()||extra.hasDraft()||!!val("officeBody"));
   window.openFlow=async data=>{
     if(!active)return;
     openDesk();

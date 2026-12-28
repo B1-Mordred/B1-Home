@@ -824,6 +824,7 @@ function cleanFeed(){
   $("question").value="";pasted=false;$("welcome").hidden=false;
 }
 function clearLibrary(){
+  window.cancelSetting($("settings"));
   libraryEpoch++;$("results").removeAttribute("aria-busy");viewState($("memoryStatus"),"");$("confirm").close();$("library").close();
   for(const id of ["results","scopes","skillList","lessons","stats","minderror","preview","mindstate"])$(id).replaceChildren();
   for(const id of ["scope","find","fact"])$(id).value="";
@@ -954,12 +955,45 @@ $("knowledge").onclick=()=>{$("library").showModal();loadMemory();};
 $("updateMind").onclick=()=>loadMemory(pageOffset);
 $("prev").onclick=()=>loadMemory(Math.max(0,pageOffset-20));
 $("next").onclick=()=>loadMemory(pageOffset+20);
+// Same-origin tabs share browser cookies. Exchange only one-use request IDs,
+// never a session marker, project name, file path or draft.
+let draftChannel;
+try{
+  draftChannel=new BroadcastChannel("b1-workspace-draft");
+  draftChannel.onmessage=({data})=>{
+    if(active&&typeof data?.check==="string"&&data.check.length===36&&window.hasDeskDraft?.())
+      draftChannel.postMessage({unsaved:data.check});
+  };
+}catch{}
+function otherDraft(){
+  if(!draftChannel||!crypto.randomUUID)return true;
+  const check=crypto.randomUUID();
+  return new Promise(resolve=>{
+    function finish(answer){
+      clearTimeout(timer);
+      draftChannel.removeEventListener("message",reply);
+      resolve(answer);
+    }
+    const reply=({data})=>{if(data?.unsaved===check)finish(true);};
+    const timer=setTimeout(()=>finish(false),300);
+    draftChannel.addEventListener("message",reply);
+    draftChannel.postMessage({check});
+  });
+}
 $("settings").onsubmit=async e=>{
   e.preventDefault();
-  memoryAction++;
+  const turn=++memoryAction,view=libraryEpoch,project=$("scope").value.trim();
+  const privateMode=$("private").checked,voiceMemory=$("dictation").checked;
+  const current=()=>active&&$("library").open&&view===libraryEpoch&&turn===memoryAction&&
+    project===$("scope").value.trim()&&privateMode===$("private").checked&&voiceMemory===$("dictation").checked;
   try{
-    const state=await (await api("knowledge",{action:"settings",project:$("scope").value.trim(),
-          private:$("private").checked,voiceMemory:$("dictation").checked})).json();
+    const change=privateMode||settingsProject!==project;
+    if(window.hasDeskDraft?.()||change&&await otherDraft()){
+      if(!current()||!await window.askSetting($("settings"),"Offene Entwürfe prüfen",
+          "Der Wechsel schließt die Projektansicht auch in anderen Tabs dieser Anmeldung. Ungespeicherte Eingaben gehen verloren. Mit Abbrechen kannst du sie zuerst speichern. Trotzdem wechseln?"))return;
+    }
+    if(!current())return;
+    const state=await (await api("knowledge",{action:"settings",project,private:privateMode,voiceMemory})).json();
     window.dialogLearning?.reset();
     window.deskReset?.();cleanFeed();showMode(state);refresh();$("find").value=$("fact").value="";await loadMemory();
   }catch(err){$("minderror").textContent=err.message;}

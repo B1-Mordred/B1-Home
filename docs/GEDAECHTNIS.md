@@ -4,6 +4,8 @@
 
 ## Ausprobieren
 
+Bei einem Projekt- oder Privatwechsel fragt die Oberfläche erreichbare Tabs derselben Browseranmeldung nach ungespeicherten Eingaben in „Mein Tag“, Texteditor und Office-Text. Dabei werden keine Inhalte übertragen. Bei einer Warnung **Abbrechen** wählen, im ursprünglichen Tab speichern und danach erneut wechseln. **Bestätigen** verwirft offene Entwürfe. Ein vom Browser angehaltener Tab kann die kurze Anfrage verpassen. Speichere wichtige Entwürfe vor dem Wechsel. Eine Sperre oder Abmeldung räumt die Ansicht weiterhin sofort auf.
+
 1. Trage unter „Projekt wählen oder anlegen“ den Namen „Atlas“ ein und wähle „Übernehmen“. Beim Wechsel beginnt ein neues Gespräch.
 2. Tippe „Ich bevorzuge kurze Antworten.“ und „Projekt Atlas nutzt Docker.“ ein. Suche in „Gedächtnis & Skills“ nach „Docker“. Unter „Angabe hinzufügen“ kannst du eine Angabe auch ausdrücklich speichern.
 3. Beginne ein neues Gespräch im gleichen Projekt und frage „Was nutzt Projekt Atlas?“. Prüfe die Fundstelle in der Suche, falls die Antwort unklar ist. Bei einer neuen Anmeldung zuerst wieder das Projekt wählen.

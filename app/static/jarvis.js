@@ -57,9 +57,12 @@ window.jarvisUI=({panel,levels,sendAction,confirmAction,action,bind,options,bloc
     $("entryFinish").hidden=val("entryType")!=="event";
     $("draftCard").hidden=val("entryType")!=="draft";
   };
+  let cardDirty=false;
+  $("agendaEdit").addEventListener("input",()=>{cardDirty=true;});
   function edit(item={}){
     $("compareCard").hidden=true;
     empty("entryLinks");
+    cardDirty=false;
     pro.edit(item);
     editing=item.id?item:null;
     $("entryType").disabled=!!editing;
@@ -114,6 +117,7 @@ window.jarvisUI=({panel,levels,sendAction,confirmAction,action,bind,options,bloc
   bind("draftCard",async()=>{
     const r=await ask("draft",{body:val("entryBody")});
     $("entryBody").value=r.text;
+    cardDirty=true;
     return "Lokaler Vorschlag. Empfänger und Inhalt bitte prüfen.";
   });
   const agendaText=text=>{$("agendaText").textContent=text;$("agendaText").scrollIntoView({block:"nearest"});};
@@ -335,6 +339,7 @@ window.jarvisUI=({panel,levels,sendAction,confirmAction,action,bind,options,bloc
   }
   function reset(){
     empty("entryLinks");$("compareCard").hidden=true;
+    cardDirty=false;
     flow.reset();pro.reset();
     data=editing=nav=null;
     $("stepUp").hidden=$("sendSearch").hidden=$("tryFill").hidden=true;
@@ -342,5 +347,5 @@ window.jarvisUI=({panel,levels,sendAction,confirmAction,action,bind,options,bloc
     $("sendSearch").textContent="Öffentlich suchen";
     empty("handoffs","agendaText","agendaList","entryParent","actions","appPath","pageLinks","pageFields","entity","appOutput","morningState");
   }
-  return {render,reset,apply,loadSteps:flow.load};
+  return {render,reset,apply,loadSteps:flow.load,hasDraft:()=>cardDirty};
 };
