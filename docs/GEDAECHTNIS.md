@@ -14,6 +14,8 @@ Für diese Probe Eingaben selbst tippen. Die Oberfläche kennzeichnet eingefügt
 
 Eine ausstehende Bestätigung gehört zur geöffneten Ansicht von „Gedächtnis & Skills“. Wenn du die Ansicht schließt, neu lädst oder das Projekt wechselst, wird eine verspätete Vorschau verworfen. Prüfe den Eintrag bei Bedarf im gewünschten Projekt erneut.
 
+„Vergessen“ lässt den Entwurf unter „Angabe hinzufügen“ stehen. Nach erfolgreichem Hinzufügen leert sich das Feld nur, wenn Text und Art noch der bestätigten Angabe entsprechen.
+
 ## Was JARVIS speichert
 
 | Bereich | Inhalt und Lebensdauer |

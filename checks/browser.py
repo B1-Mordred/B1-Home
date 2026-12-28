@@ -170,8 +170,46 @@ async def check_memory_dialog(browser, url):
             if change == "close":
                 await page.click("#knowledge")
             await page.wait_for_function('()=>!$("results").hasAttribute("aria-busy")')
+        await check_fact_draft(page)
     finally:
         await page.close()
+
+
+async def check_fact_draft(page):
+    await page.click('#mindcontents summary:has-text("Angabe hinzufügen")')
+    await page.fill("#fact", "Grundplatte aus Ahorn")
+    await page.click("#factform button")
+    await page.click('#confirm button[value="yes"]')
+    first = page.locator("#results section").filter(has_text="Grundplatte aus Ahorn")
+    await first.wait_for()
+    assert await page.input_value("#fact") == ""
+
+    await page.fill("#fact", "Querstrebe aus Birke")
+    await first.get_by_text("Vergessen", exact=True).click()
+    await page.click('#confirm button[value="yes"]')
+    await first.wait_for(state="detached")
+    assert await page.input_value("#fact") == "Querstrebe aus Birke"
+
+    ready, release = asyncio.Event(), asyncio.Event()
+
+    async def hold_confirmation(route):
+        response = await route.fetch()
+        assert response.ok
+        ready.set()
+        await release.wait()
+        await route.fulfill(response=response)
+
+    await page.click("#factform button")
+    await page.wait_for_selector("#confirm[open]")
+    await page.route("**/api/knowledge", hold_confirmation, times=1)
+    await page.click('#confirm button[value="yes"]')
+    try:
+        await asyncio.wait_for(ready.wait(), 5)
+        await page.fill("#fact", "Seitenteil aus Buche")
+    finally:
+        release.set()
+    await page.locator("#results section").filter(has_text="Querstrebe aus Birke").wait_for()
+    assert await page.input_value("#fact") == "Seitenteil aus Buche"
 
 
 async def main():

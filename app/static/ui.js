@@ -844,7 +844,8 @@ async function changeMemory(data){
         if(!valid())return;
         if(data.action==="wipe"){window.dialogLearning?.reset();refresh();}
         if(["wipe","forget","forgetSkill","rollback","pause"].includes(data.action))cleanFeed();
-        $("fact").value="";await loadMemory();
+        if(data.action==="add"&&data.body===$("fact").value&&data.kind===$("kind").value)$("fact").value="";
+        await loadMemory();
       }catch(e){if(valid())$("minderror").textContent=e.message;}
     };
   }catch(e){if(valid())$("minderror").textContent=e.message;}
