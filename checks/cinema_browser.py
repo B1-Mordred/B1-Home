@@ -190,6 +190,7 @@ async def run():
                         await page.wait_for_selector(".cinemaTile")
                         assert await page.locator(".cinemaTile").count() == 3
                         await page.click(".cinemaTile:has-text('Abend')")
+                        assert await page.is_hidden("#cinemaMode") and await page.is_hidden("#cinemaTrack")
                         await page.click("#cinemaPlay")
                         await until(page, "document.querySelector('.b1Player img')?.naturalWidth===120")
                         await page.click(".b1Player button")
@@ -198,6 +199,19 @@ async def run():
                         await page.press("#cinemaSearch", "Enter")
                         await until(page, "document.querySelectorAll('.cinemaTile').length===1")
                         await page.click(".cinemaTile")
+                        await until(page, "!cinemaPlay.disabled")
+                        assert await page.locator("#cinemaMode option").all_text_contents() == [
+                            "Original", "Kompatibel · MP3"
+                        ]
+                        await page.select_option("#cinemaMode","convert")
+                        assert "MP3" in await page.inner_text("#cinemaFormat")
+                        async with page.expect_response("**/api/cinema/watch/*") as audio_reply:
+                            await page.click("#cinemaPlay")
+                        assert (await audio_reply.value).headers["content-type"].startswith("audio/mpeg")
+                        await until(page, "document.querySelector('.b1Player audio')?.currentTime>0.1")
+                        await page.click(".b1Player header button")
+                        await page.wait_for_selector(".b1Player", state="hidden")
+                        await page.select_option("#cinemaMode","original")
                         await tabs(page, browser, server)
                         await page.click("#cinemaPlay")
                         await until(page, "document.querySelector('.b1Player audio')?.currentTime>0.1")

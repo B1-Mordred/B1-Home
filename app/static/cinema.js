@@ -92,6 +92,7 @@ window.cinemaUI=(()=>{
     put($("cinemaTitle"),row.title);
     put($("cinemaSynopsis"),row.description);
     const audio=$("cinemaTrack");audio.replaceChildren(new Option("Standard","0"));
+    formats(true);
     $("cinemaPlay").disabled=$("cinemaResume").disabled=true;
     $("cinemaResume").hidden=!row.offset;
     put($("cinemaMeta"),[row.library,row.year,row.genres].filter(Boolean).join(" · "));
@@ -106,6 +107,7 @@ window.cinemaUI=(()=>{
     put($("cinemaMeta"),[row.library,row.year,row.genres,row.rating?"★ "+row.rating:"",row.height?row.height+"p":"",
       row.video,row.duration?time(row.duration):"",row.cast].filter(Boolean).join(" · "));
     if(row.audio?.length)audio.replaceChildren(...row.audio.map((n,i)=>new Option((i+1)+" · "+n,i)));
+    formats(true);
     $("cinemaPlay").disabled=$("cinemaResume").disabled=false;
   }
   function progress(tile,row){
@@ -163,8 +165,23 @@ window.cinemaUI=(()=>{
       message((await call("device",{command,target:t.id})).text);
     })));
     $("cinemaRoom").hidden=t?.type!=="browser";
-    $("cinemaMode").disabled=t?.type==="plex";
-    if(t?.type==="plex")$("cinemaMode").value="original";
+    formats();
+  }
+  function formats(reset=false){
+    const select=$("cinemaMode"),track=$("cinemaTrack"),photo=picked?.kind==="photo";
+    const music=picked?.kind==="track",plex=target()?.type==="plex";
+    const prior=reset?"original":select.value;
+    select.hidden=track.hidden=!!photo;
+    select.disabled=track.disabled=plex||!!photo;
+    if(plex||photo)track.value="0";
+    select.replaceChildren(new Option("Original","original"));
+    if(!plex&&!photo){
+      if(!music)select.add(new Option("Video kopieren · AAC","copy"));
+      select.add(new Option(music?"Kompatibel · MP3":"Kompatibel · H.264/AAC bis 1080p","convert"));
+      if([...select.options].some(o=>o.value===prior))select.value=prior;
+    }
+    put($("cinemaFormat"),photo?"":plex?"Ton und Qualität in der Plex-App wählen.":
+      select.value==="original"?"Originalqualität":music?"MP3 · 192 kbit/s · kein freies Spulen":"Kein freies Spulen und keine Untertitel.");
   }
   async function play(resume){
     if(!picked||!target())return;
@@ -219,7 +236,7 @@ window.cinemaUI=(()=>{
     project="";version++;search++;listing=null;playback++;picked=null;targets=[];start=0;
     release();dialog.close();grid.replaceChildren();now.replaceChildren();
     $("cinemaDetails").hidden=true;$("cinemaArt").replaceChildren();
-    for(const id of ["cinemaTitle","cinemaMeta","cinemaSynopsis","cinemaCount","cinemaProfiles","cinemaTarget","cinemaDevice","cinemaTrack"])$(id).replaceChildren();
+    for(const id of ["cinemaTitle","cinemaMeta","cinemaSynopsis","cinemaCount","cinemaProfiles","cinemaTarget","cinemaDevice","cinemaTrack","cinemaFormat"])$(id).replaceChildren();
     $("cinemaForm").reset();$("cinemaSource").replaceChildren();
     $("cinemaRoom").value="";$("cinemaLight").checked=false;
     $("dockCinema").hidden=true;message("");
@@ -243,6 +260,7 @@ window.cinemaUI=(()=>{
   $("openCinema").onclick=$("dockCinema").onclick=safe(()=>open());
   $("cinemaClose").onclick=()=>dialog.close();
   $("cinemaTarget").onchange=device;
+  $("cinemaMode").onchange=()=>formats();
   $("cinemaPlay").onclick=safe(()=>play(false));$("cinemaResume").onclick=safe(()=>play(true));
   $("cinemaForm").onsubmit=safe(e=>{e.preventDefault();return browse();});
   for(const name of ["Source","Kind","Order","Rating"])$("cinema"+name).onchange=safe(()=>browse());

@@ -2209,9 +2209,10 @@
     <div><h3 id="cinemaTitle"></h3><small id="cinemaMeta"></small><p id="cinemaSynopsis"></p>
       <div class="cinemaLine">
         <select id="cinemaTrack" aria-label="Tonspur"></select>
-        <select id="cinemaMode" aria-label="Format"><option value="original">Original</option><option value="copy">Video kopieren · AAC</option><option value="convert">Kompatibel · bis 1080p</option></select>
+        <select id="cinemaMode" aria-label="Format" aria-describedby="cinemaFormat"></select>
         <button id="cinemaPlay" class="cinemaPrimary">Abspielen</button><button id="cinemaResume" hidden>Fortsetzen</button>
       </div>
+      <small id="cinemaFormat" role="status"></small>
     </div>
   </section>
   <div id="cinemaGrid"></div>
