@@ -753,8 +753,9 @@ async def check_note_disconnect(page):
 
         await interrupt_confirmation(page,"notes",saved)
         expected="bereits gespeichert" if saved else "nicht vorhanden"
-        await page.wait_for_function("noteRecovery?.checked")
-        assert await page.evaluate("noteRecovery.saved")==saved
+        await page.wait_for_selector(f'#noteStatus:has-text("{expected}")')
+        assert await page.evaluate("() => noteRecovery?.checked && noteRecovery.saved") is saved
+        assert await page.evaluate("() => noteRecovery.checked")
         assert await page.is_visible("#noteStatus")
         assert expected in await page.text_content("#noteStatus")
         assert await page.input_value("#body")==text

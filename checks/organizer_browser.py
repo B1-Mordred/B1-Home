@@ -27,8 +27,9 @@ async def interrupt_confirmation(page,path,saved):
         };
     }""",dict(path=path,saved=saved))
     await page.click('#confirm button[value="yes"]')
-    await page.wait_for_function("window.confirmationResult!==null")
-    status=await page.evaluate("window.confirmationResult")
+    async with asyncio.timeout(5):
+        while (status:=await page.evaluate("() => window.confirmationResult")) is None:
+            await asyncio.sleep(.03)
     assert status==(200 if saved else 0),(path,saved,status)
 
 
