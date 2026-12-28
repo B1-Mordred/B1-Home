@@ -234,6 +234,7 @@
     state=s;
     render(s,revisions);
     if(panel.dataset.section==="dimensions")measures.enter(s);
+    await partner.refreshNotes();
     return s.warning||(!s.studio?"Anwendungsdienst wird vorbereitet.":"");
   }
   $("work").onclick=()=>{

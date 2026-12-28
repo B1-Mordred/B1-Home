@@ -730,6 +730,71 @@ class Browser(baseline.Browser):
                 release.set()
                 await browser.close()
 
+    async def test_memory_keeps_authorized_profile_and_reloads_its_notes(self):
+        people = [dict(person=k * 32, name=k.upper()) for k in ("a", "b")]
+        key = integration.secret("login")
+        with patch.object(self.front.desk.partner, "people", return_value=people):
+            async with async_playwright() as pw:
+                browser = await pw.chromium.launch(headless=True, executable_path=os.getenv("CHROMIUM"),
+                    args=["--disable-dev-shm-usage", "--disable-gpu", "--disable-background-networking"])
+                try:
+                    page = await browser.new_page()
+                    page.set_default_timeout(7000)
+                    await page.goto(str(self.site.make_url("/")))
+                    await page.fill("#code", key)
+                    await page.click("#login button")
+                    await page.click("#work")
+                    await page.click("#partnerNav")
+                    await page.click('[data-tab="labMemory"]')
+                    selected, cards = page.locator("#labPerson"), page.locator("#labNotes")
+
+                    async def ready(person="a" * 32):
+                        await expect(page.locator("#desk")).to_have_attribute("aria-busy", "false")
+                        await expect(selected).to_have_value(person)
+                        await expect(page.locator("#labRemember")).to_be_enabled()
+
+                    async def confirm():
+                        await page.fill("#extraCode", key)
+                        await page.click('#confirm button[value="yes"]')
+                        await ready()
+
+                    await selected.select_option("a" * 32)
+                    await ready()
+                    for field, value in (("Topic", "Testfarbe"), ("Fact", "Blau"), ("Source", "Muster")):
+                        await page.fill("#lab" + field, value)
+                    await page.click("#labRemember")
+                    await confirm()
+                    await expect(cards).to_contain_text("Blau")
+                    await expect(page.locator("#labGuide")).to_contain_text("1 Angabe")
+                    await page.click("#deskReload")
+                    await ready()
+                    await cards.get_by_text("Bearbeiten", exact=True).click()
+                    await page.fill("#labFact", "Grün")
+                    await page.click("#labRemember")
+                    await page.click('#confirm button[value="no"]')
+                    await ready()
+                    await expect(cards).to_contain_text("Blau")
+                    await page.click("#labRemember")
+                    await confirm()
+                    await expect(cards).to_contain_text("Grün")
+                    for other in ("b" * 32, ""):
+                        await selected.select_option(other)
+                        await ready(other)
+                        await expect(cards).to_be_empty()
+                    await selected.select_option("a" * 32)
+                    await ready()
+                    await cards.get_by_text("Vergessen", exact=True).click()
+                    await confirm()
+                    await expect(cards).to_be_empty()
+                    await page.fill("#labFact", "Eigener Entwurf")
+                    people.pop(0)
+                    await page.click("#deskReload")
+                    await ready("")
+                    await expect(page.locator("#labFact")).to_have_value("")
+                    await expect(cards).to_contain_text("nicht mehr verfügbar")
+                finally:
+                    await browser.close()
+
     async def test_partner(self):
         desk = self.front.desk
         desk.files.root = Path(self.temp.name) / "project"

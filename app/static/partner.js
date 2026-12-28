@@ -159,6 +159,7 @@ window.partnerUI=({panel,sendAction,confirmAction,action,bind,options,block,relo
   }
   function reset(){
     $("labStock").disabled=$("labName").disabled=false;
+    clearNoteDraft();$("labRemember").disabled=true;
     stop();invalidate();lab=null;project=null;steps=null;profile=null;switchTab("labOverview",false);
     empty("labEvents","labNotes","labOffers","labVersions","labRows","labCount","labPerson","labShare","labRoot","labSkills",
       "labDriver","labStatus","labHealth","labVariable","labResult","labChoices","labDemonstration");
@@ -190,8 +191,7 @@ window.partnerUI=({panel,sendAction,confirmAction,action,bind,options,block,relo
     }
     if(verb==="apply"||verb==="restore")set("Target","");
     if(verb==="forget"||verb==="remember"){
-      for(const id of ["Fact","Source","Topic","Days"])set(id,"");
-      $("labContext").checked=false;
+      clearNoteDraft();
       if(verb==="forget")$("dockClear").click();
     }
     $("labResults").hidden=true;empty("labResult","labChoices");
@@ -233,10 +233,15 @@ window.partnerUI=({panel,sendAction,confirmAction,action,bind,options,block,relo
     for(const v of r.choices)if(v.allowed)$("labChoices").append(action(name+" auf "+v.value+" setzen",()=>save("apply",{rev:r.rev,value:v.value,name})));
     $("labResults").scrollIntoView({block:"end"});
   });
+  function clearNoteDraft(){
+    for(const id of ["Topic","Source","Fact","Days"])set(id,"");
+    set("Kind","Fakt");$("labContext").checked=false;
+  }
   function notes(rows){
     profile=rows;empty("labNotes");
     $("labPerson").dataset.loaded=get("Person");
-    for(const r of rows){
+    $("labRemember").disabled=!rows;
+    for(const r of rows||[]){
       const c=block($("labNotes"),r.topic+" · "+r.kind,(r.stale?"Überfällig":"Prüfen ab "+time(r.expires))+" · "+(r.context&&!r.stale?"Im Kontext":"Nur Nachschlagen"));
       c.append(element("p",r.value),element("small",r.reason+" · "+time(r.stamp)),
         actionButton("Bearbeiten",()=>{
@@ -246,21 +251,23 @@ window.partnerUI=({panel,sendAction,confirmAction,action,bind,options,block,relo
     }
     if(tab==="labMemory")guide();
   }
+  async function refreshNotes(){
+    if(!lab||profile!==null)return;
+    const person=get("Person"),snapshot=lab;
+    try{
+      const r=await read("notes",{person});
+      if(lab===snapshot&&person===get("Person"))notes(r.notes);
+    }catch(e){
+      if(lab===snapshot&&person===get("Person")){clearNoteDraft();notes(false);}
+      throw e;
+    }
+  }
   $("labPerson").onchange=()=>{
     if(panel.getAttribute("aria-busy")==="true"){
       set("Person",$("labPerson").dataset.loaded||"");return;
     }
-    profile=null;empty("labNotes");guide();for(const id of ["Topic","Source","Fact","Days"])set(id,"");$("labContext").checked=false;
-    const person=get("Person"),snapshot=lab;
-    run(async()=>{
-      try{
-        const r=await read("notes",{person});
-        if(lab===snapshot&&person===get("Person"))notes(r.notes);
-      }catch(e){
-        if(lab===snapshot&&person===get("Person")){profile=false;guide();}
-        throw e;
-      }
-    });
+    clearNoteDraft();notes(null);
+    run(refreshNotes);
   };
   bind("labRemember",()=>save("remember",{person:get("Person"),kind:get("Kind"),topic:get("Topic"),value:get("Fact"),reason:get("Source"),context:$("labContext").checked,days:Number(get("Days")||90)}));
   // Only a committed editor change updates the visible plan and its demonstration.
@@ -389,11 +396,12 @@ window.partnerUI=({panel,sendAction,confirmAction,action,bind,options,block,relo
     const quantities=q.rows.filter(r=>r.unit).map(r=>[r.name,r.name+" · "+r.value+" "+r.unit]);
     options("labRoot",[["","Offene Frage"],...quantities.filter(([name])=>!q.rows.find(r=>r.name===name).driver)]);
     options("labDriver",[["","Unabhängig"],...quantities]);options("labShare",q.rows.map(r=>[r.name,r.name]));
+    const previous=get("Person");
     options("labPerson",[["","Besitzer · Textchat"],...q.people.map(r=>[r.person,r.name])]);
-    if(get("Person")){
-      set("Person","");for(const id of ["Topic","Source","Fact","Days"])set(id,"");$("labContext").checked=false;
-    }
-    notes(q.notes);
+    if(previous!==get("Person"))clearNoteDraft();
+    // The main response only contains owner notes. Fetch any retained profile separately.
+    notes(get("Person")?null:q.notes);
+    if(previous!==get("Person"))$("labNotes").prepend(element("p","Bisheriges Profil nicht mehr verfügbar. Auswahl und Eingaben zurückgesetzt."));
     for(const [n,title,jump] of [[q.rows.length,"Einträge","labModel"],[q.skills.filter(v=>v.status==="Aktiv").length,"Fähigkeiten","labLearn"],[q.notes.filter(v=>v.stale).length,"Überfällig","labMemory"]]){
       const b=actionButton("",()=>switchTab(jump));b.append(element("strong",n),element("small",title));$("labCount").append(b);
     }
@@ -421,5 +429,5 @@ window.partnerUI=({panel,sendAction,confirmAction,action,bind,options,block,relo
     }
     q.skills.forEach(skill);metrics(q.health);guide();
   }
-  return {render,reset,overview:()=>switchTab("labOverview",false)};
+  return {render,reset,refreshNotes,overview:()=>switchTab("labOverview",false)};
 };
