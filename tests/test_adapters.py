@@ -384,7 +384,9 @@ class Library(unittest.IsolatedAsyncioTestCase):
         await self.a.poll()
         self.assertEqual(self.a.leases[P, DEV]["version"]["rev"], 1)
         self.assertIn("Rückkehr", self.a.state(P)["devices"][0]["result"])
-        self.expire_test_interval()
+        # Invalid measurements fail inside the reader. Only it knows when the read began.
+        self.assertEqual(self.a.wait_ms(P, DEV), 0)
+        self.reader.last[DEV] -= v.READ_SPACING
         self.a.leases[P, DEV]["next"] = 0
         await self.a.poll()
         self.assertFalse(self.a.leases)
