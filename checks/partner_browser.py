@@ -662,6 +662,26 @@ class Browser(baseline.Browser):
                 with patch("app.knowledge.local_call",side_effect=sample):
                     await root.get_by_text("Isoliert testen",exact=True).click()
                     await counts(0,1)
+                    await root.get_by_label("Leseziel").select_option(index=1)
+                    await counts(0,0)
+                    await root.get_by_label("Leseziel").select_option(index=0)
+                    await page.evaluate("""()=>{
+                        const schedule=window.setTimeout;
+                        window.setTimeout=(fn,ms,...a)=>{
+                            if(ms===90000){
+                                window.expireRule=fn;
+                                window.setTimeout=schedule;
+                            }
+                            return schedule(fn,ms,...a);
+                        };
+                    }""")
+                    await root.get_by_text("Isoliert testen",exact=True).click()
+                    await counts(0,1)
+                    await page.evaluate("()=>window.expireRule()")
+                    await expect(root).to_contain_text("Prüfung abgelaufen")
+                    await counts(0,0)
+                    await root.get_by_text("Isoliert testen",exact=True).click()
+                    await counts(0,1)
                     for accept in (False,True):
                         await root.get_by_text("Geprüfte Regel aktivieren",exact=True).click()
                         await expect(page.locator("#preview")).to_contain_text("90 Tage")

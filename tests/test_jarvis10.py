@@ -314,6 +314,11 @@ class Ten(Rig,unittest.IsolatedAsyncioTestCase):
             for bad in ("ja","schalte das licht ein","buche zwei schrauben","zeige mir das passwort"):
                 with self.assertRaises(ValueError):
                     await test(phrase=bad,target="calendar")
+            expired=await test(phrase=phrase,target="calendar")
+            row=self.s["readTrial"]
+            self.s["readTrial"]=(*row[:2],0,*row[3:])
+            with self.assertRaisesRegex(ValueError,"abgelaufen"):
+                self.request("skill",trial=expired["trial"])
             sample=await test(phrase=phrase,target="calendar")
             self.assertGreaterEqual(sample["passed"],10)
             self.assertFalse(feature.resolve(self.p,phrase))
