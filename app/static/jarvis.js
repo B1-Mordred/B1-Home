@@ -212,6 +212,7 @@ window.jarvisUI=({panel,levels,sendAction,confirmAction,action,bind,options,bloc
   bind("productDownload",async()=>saveDownload(await ask("getFile",{path:path()})));
   bind("pathSearch",async()=>{
     const r=await ask("findFiles",{term:val("pathFilter")});
+    invalidateSource();
     options("appPath",[["","Datei auswählen"],...r.paths.map(x=>[x,x])]);
     if(r.count===1){
       $("appPath").value=r.paths[0];
@@ -232,12 +233,34 @@ window.jarvisUI=({panel,levels,sendAction,confirmAction,action,bind,options,bloc
   });
   bind("makePart",()=>produce("cad",{format:val("cadType"),shape:val("shape"),width:Number(val("cadWidth")),
     depth:Number(val(val("shape")==="ring"?"cadWidth":"cadDepth")),height:Number(val("cadHeight")),hole:Number(val("cadBore"))}));
-  bind("readSource",async()=>{$("newSource").value=(await ask("loadSource",{path:path()})).text;});
+  let localSource=null,sourceRevision=0,sourceText="";
+  function invalidateSource(){
+    localSource=null;sourceRevision++;
+    window.cancelSetting($("newSource"));
+  }
+  $("appPath").addEventListener("change",invalidateSource);
+  async function loadSource(remote){
+    const revision=sourceRevision,selected=()=>remote?val("pullPath"):path(),file=selected();
+    const out=await (remote?sendAction("github",{path:file}):ask("loadSource",{path:file}));
+    const current=()=>panel.open&&sourceRevision===revision&&selected()===file;
+    if(!current())return "Auswahl geändert. Bitte erneut öffnen.";
+    if(val("newSource")!==sourceText&&!await window.askSetting($("newSource"),"Quelltextentwurf verwerfen?",
+        "Entwurf durch den gelesenen Text aus "+file+" ersetzen?"))return "Entwurf behalten.";
+    if(!current())return "Auswahl geändert. Bitte erneut öffnen.";
+    $("newSource").value=out.text;
+    sourceText=val("newSource");
+    localSource=remote?null:{file,stamp:out.sourceStamp};
+  }
+  bind("readSource",()=>loadSource(false));
   bind("checkSource",async()=>showApp(await ask("review",{path:path()})));
   for(const [id,format] of [["gitPatch","patch"],["gitBundle","bundle"]]){
-    bind(id,()=>produce("git",{format,path:path(),body:val("newSource")}));
+    bind(id,()=>{
+      if(!localSource||localSource.file!==path())
+        throw Object.assign(new Error("Bitte zuerst den ausgewählten Projekttext öffnen."),{field:$("readSource")});
+      return produce("git",{format,path:path(),body:val("newSource"),sourceStamp:localSource.stamp});
+    });
   }
-  bind("readRemote",async()=>{$("newSource").value=(await sendAction("github",{path:val("pullPath")})).text;});
+  bind("readRemote",()=>loadSource(true));
   bind("draftPull",()=>apply("pr",{path:val("pullPath"),body:val("newSource")}));
 
   async function visit(params){
@@ -339,6 +362,7 @@ window.jarvisUI=({panel,levels,sendAction,confirmAction,action,bind,options,bloc
   }
   function reset(){
     empty("entryLinks");$("compareCard").hidden=true;
+    invalidateSource();sourceText="";
     cardDirty=false;
     flow.reset();pro.reset();
     data=editing=nav=null;
@@ -347,5 +371,5 @@ window.jarvisUI=({panel,levels,sendAction,confirmAction,action,bind,options,bloc
     $("sendSearch").textContent="Öffentlich suchen";
     empty("handoffs","agendaText","agendaList","entryParent","actions","appPath","pageLinks","pageFields","entity","appOutput","morningState");
   }
-  return {render,reset,apply,loadSteps:flow.load,hasDraft:()=>cardDirty};
+  return {render,reset,apply,loadSteps:flow.load,hasDraft:()=>cardDirty||val("newSource")!==sourceText};
 };

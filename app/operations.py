@@ -48,6 +48,14 @@ def source(blob):
     return blob.decode()
 
 
+def git_stamp(project,path,blob):
+    """Bind the opened text to its project and path, even for equal copies."""
+    return workspace.digest(f"{project}\0{path}\0".encode()+blob)
+
+
+GIT_CHANGED="Projekttext fehlt oder wurde geändert. Entwurf sichern, Projekttext neu öffnen und Änderungen abgleichen."
+
+
 def patch(path,old,body):
     if body==old or shelf.SENSITIVE.search(body):
         raise ValueError()
@@ -317,7 +325,8 @@ class Operations:
         if k=="loadSource":
             if workspace.check(a["path"]) not in workspace.TEXT:
                 raise ValueError()
-            return dict(text=source(self.d.files.read(p,a["path"])))
+            blob=self.d.files.read(p,a["path"])
+            return dict(text=source(blob).removeprefix("\ufeff"),sourceStamp=git_stamp(p,a["path"],blob))
         if k=="part":
             path=a["path"]
             if workspace.check(path)!=".scad":
@@ -416,9 +425,12 @@ class Operations:
             path=a["path"]
             if fmt not in ("bundle","patch") or workspace.check(path) not in workspace.TEXT:
                 raise ValueError()
-            blob=self.d.files.read(p,path)
+            blob=self.d.files.current(p,path)
+            if blob is None or a.get("sourceStamp")!=git_stamp(p,path,blob):
+                raise workspace.EditorError(GIT_CHANGED)
             q.update(path=path,sha=workspace.digest(blob))
-            job.update(path=path,old=source(blob),body=craft.value(a["body"],120000))
+            body=workspace.editor_text(blob,craft.value(a["body"],120000))
+            job.update(path=path,old=source(blob),body=craft.value(body,120000))
             detail=path+"\n"+patch(path,job["old"],job["body"])
         dest="Ergebnisse/"+clean(a["name"],100)+"."+ext
         workspace.check(dest)
@@ -578,6 +590,14 @@ class Operations:
             self.log(p,k,"Abgelehnt")
             raise
 
+    def check_product_source(self,p,q):
+        if "path" in q:
+            blob=self.d.files.current(p,q["path"])
+            if blob is None or workspace.digest(blob)!=q["sha"]:
+                if q["kind"]=="git":
+                    raise workspace.EditorError(GIT_CHANGED)
+                raise ValueError()
+
     def product_saved(self,p,dest,blob):
         if not 0<len(blob)<=workspace.LIMIT or not self.d.writes:
             raise ValueError()
@@ -650,10 +670,12 @@ class Operations:
         if k=="flow":
             return await flows.run(self,p,q)
         if k in PRODUCTS:
+            if k=="git":
+                self.check_product_source(p,q)
             result=await shelf.application("craft",json.dumps(q["job"],ensure_ascii=False).encode())
             self.require(p,q)
-            if ("path" in q and workspace.digest(self.d.files.read(p,q["path"]))!=q["sha"]
-                    or not q["dest"].endswith("."+result["extension"])):
+            self.check_product_source(p,q)
+            if not q["dest"].endswith("."+result["extension"]):
                 raise ValueError()
             info=q["dest"]
             undo=self.product_saved(p,info,base64.b64decode(result["data"],validate=True))

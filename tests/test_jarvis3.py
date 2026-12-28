@@ -222,6 +222,54 @@ class Actions(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises((ValueError,OSError)):
                 await self.ask("move",path="Alt.md",dest=dest)
 
+    async def test_git_product_bound_to_project_path_and_opened_version(self):
+        original="\ufeffA\r\nB\r\nC\r\n"
+        self.d.files.write(self.p,"Erste.txt",original,None)
+        src=self.root/self.p/"Erste.txt"
+        self.d.files.write(self.p,"Zweite.txt",original,None)
+        self.d.files.write("Andere",src.name,original,None)
+        other=await self.d.dispatch("Andere",{"project":"Andere"},dict(action="operate",kind="loadSource",path=src.name))
+        for fmt in ("patch","bundle"):
+            src.write_bytes(original.encode())
+            loaded=await self.ask("loadSource",path=src.name)
+            self.assertEqual(loaded["text"],"A\r\nB\r\nC\r\n")
+            params=dict(name="Vorschlag",format=fmt,path=src.name,body="A\nX\nC\n")
+            with self.assertRaises(workspace.EditorError):
+                await self.ask("git",**params)
+            params["sourceStamp"]=loaded["sourceStamp"]
+            with self.assertRaises(workspace.EditorError):
+                await self.ask("git",**dict(params,path="Zweite.txt"))
+            with self.assertRaises(workspace.EditorError):
+                await self.ask("git",**dict(params,sourceStamp=other["sourceStamp"]))
+            preview=await self.ask("git",**params)
+            self.assertIn("-B\r\n+X\r\n",preview["preview"])
+            self.assertNotIn("-\ufeffA",preview["preview"])
+            src.write_text("A\nB\nD\nC\n")
+            target=src.parent/("Ergebnisse/Vorschlag."+fmt)
+            with patch("app.shelf.application") as worker:
+                with self.assertRaises(workspace.EditorError):
+                    await self.confirm(preview)
+                worker.assert_not_called()
+            with self.assertRaises(workspace.EditorError):
+                await self.ask("git",**params)
+            self.assertFalse(target.exists())
+            params.update(sourceStamp=(await self.ask("loadSource",path=src.name))["sourceStamp"],body="A\nX\nD\nC\n")
+            fresh=await self.ask("git",**params)
+            self.assertIn(" D\n",fresh["preview"])
+            self.assertNotIn("-D\n",fresh["preview"])
+            product=dict(extension=fmt,data=base64.b64encode(b"Testprodukt").decode())
+            async def changed(*args):
+                src.write_text("Erneut geändert")
+                return product
+            with patch("app.shelf.application",changed),self.assertRaises(workspace.EditorError):
+                await self.confirm(fresh)
+            self.assertFalse(target.exists())
+            src.write_text("A\nB\nD\nC\n")
+            with patch("app.shelf.application",return_value=product):
+                await self.act("git",**params)
+            self.assertEqual(target.read_bytes(),b"Testprodukt")
+            self.assertEqual(src.read_text(),"A\nB\nD\nC\n")
+
     async def test_level_three_files_check_source_and_stale_product(self):
         params=dict(title="A",body="B",name="Titel",format="docx",cap=3)
         async def make(op,data):

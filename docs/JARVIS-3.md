@@ -53,6 +53,8 @@ Unter **Arbeit → Abläufe** können bis zu acht Schritte kombiniert werden. De
 
 **Dokumentgrenzen** · Bis zu 5 MiB für ein zu ergänzendes Office-Dokument und jedes erzeugte Produkt, 40.000 Zeichen für neue Inhalte. Bis zu 1.000 Tabellenzeilen mit 60 Spalten oder 30 Folien mit jeweils höchstens neun Textzeilen. Neue Tabellenwerte sind standardmäßig Text. Bei der gezielten Zellbearbeitung sind Zahlen möglich. Unter anderem werden aktive Inhalte, Makros, externe Beziehungen, eingebettete Objekte und Tabellenformeln bei der Bearbeitung gesperrt. Ein Import als Projektdatei ist keine Sicherheitsprüfung der Originaldatei. Prüfe fremde Dokumente vor dem Öffnen auf dem Host.
 
+**Lokaler Git-Patch oder Bundle** · Unter **Anwendungen → Entwicklung · Git und GitHub** zuerst die Projektdatei auswählen und **Projekttext öffnen**. Den Text bearbeiten, einen neuen Ergebnisnamen angeben und die Vorschau prüfen. Nach einem Dateiwechsel oder einer zwischenzeitlichen Änderung den Entwurf separat sichern, die richtige Datei neu öffnen und die eigenen Änderungen abgleichen. **Abbrechen** beim Ersetzen behält den Entwurf. Das Ergebnis landet in `Ergebnisse/`, die Originaldatei bleibt unverändert.
+
 ## Phase 12 · Persönlicher Assistent
 
 Die [Anleitung zu Phase 12](PHASE-12.md) beschreibt Einrichtung, Projektgrenzen, Abnahme und unterstützte Kalenderformate.

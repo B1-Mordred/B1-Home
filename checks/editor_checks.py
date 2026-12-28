@@ -39,6 +39,7 @@ async def check_editor(browser, url, key, front, folder):
                 await check_draft(page)
             await check_comparison(page, project / "Vergleich.txt")
             await check_desktop_source(page)
+            await check_application_git(page, project)
             await check_shared_draft(page, browser, url, key)
         finally:
             await page.close()
@@ -154,6 +155,45 @@ async def check_desktop_source(page):
         await page.click('#consent button[value="yes"]')
         await page.wait_for_function('()=>$("officeBody").value==="Zweite Fassung"')
     await page.fill("#officeBody","")
+
+
+async def check_application_git(page, project):
+    section = "details:has(#newSource)"
+    if not await page.locator(section).evaluate("d=>d.open"):
+        await page.click(section+" > summary")
+    await page.fill("#productName","Vorschlag")
+    await page.select_option("#appPath","Eins.txt")
+    await page.click("#readSource")
+    await page.wait_for_function('()=>$("newSource").value==="Erste Fassung"')
+    await page.fill("#newSource","Entwurf Eins")
+    await page.select_option("#appPath","Zwei.txt")
+    for action in ("#gitPatch","#gitBundle"):
+        await page.click(action)
+        await page.wait_for_selector('#deskMessage[role="alert"]:has-text("Projekttext öffnen")')
+        assert not await page.is_visible("#confirm")
+    await page.click("#readSource")
+    await page.click('#consent button[value="no"]')
+    assert await page.input_value("#newSource") == "Entwurf Eins"
+    await page.click("#readSource")
+    await page.click('#consent button[value="yes"]')
+    await page.wait_for_function('()=>$("newSource").value==="Zweite Fassung"')
+    await page.fill("#newSource","Entwurf Zwei")
+    (project / "Zwei.txt").write_text("Geändert")
+    await page.click("#gitPatch")
+    await page.wait_for_selector('#deskMessage[role="alert"]:has-text("Projekttext fehlt oder wurde geändert")')
+    assert await page.input_value("#newSource") == "Entwurf Zwei"
+    assert not await page.is_visible("#confirm")
+    await page.click("#readSource")
+    await page.click('#consent button[value="yes"]')
+    await page.wait_for_function('()=>$("newSource").value==="Geändert"')
+    await page.fill("#newSource","Geändert und ergänzt")
+    for action in ("#gitPatch","#gitBundle"):
+        await page.click(action)
+        await page.wait_for_selector('#preview:has-text("Zwei.txt")')
+        assert "Geändert und ergänzt" in await page.inner_text("#preview")
+        await page.click('#confirm button[value="no"]')
+        await page.wait_for_selector('#desk[aria-busy="false"]')
+    await page.fill("#newSource","Geändert")
 
 
 async def check_shared_draft(page, browser, url, key):
