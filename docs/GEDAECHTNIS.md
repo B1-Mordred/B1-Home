@@ -12,6 +12,8 @@
 
 Für diese Probe Eingaben selbst tippen. Die Oberfläche kennzeichnet eingefügten Text und Drag-and-drop als fremde Daten. Die Schritte zeigen einen möglichen Ablauf. Verfügbarkeit der Analyse, Antwortform und Modellverhalten beeinflussen das Ergebnis. `./b1 memory-check` verwendet stattdessen synthetische Eingaben, eine eigene temporäre Datenbank und die laufenden lokalen Dienste.
 
+Eine ausstehende Bestätigung gehört zur geöffneten Ansicht von „Gedächtnis & Skills“. Wenn du die Ansicht schließt, neu lädst oder das Projekt wechselst, wird eine verspätete Vorschau verworfen. Prüfe den Eintrag bei Bedarf im gewünschten Projekt erneut.
+
 ## Was JARVIS speichert
 
 | Bereich | Inhalt und Lebensdauer |

@@ -774,7 +774,7 @@ document.addEventListener("DOMContentLoaded",()=>{
 });
 
 // Local owner-only memory controls. Render stored text literally.
-let libraryEpoch=0,pageOffset=0;
+let libraryEpoch=0,memoryAction=0,pageOffset=0;
 const recordTypes={episode:"Gespräch",decision:"Entscheidung",preference:"Präferenz",fact:"Fakt",person:"Person"};
 function element(name,text,cls){
   const node=document.createElement(name);if(text!==undefined)node.textContent=text;if(cls)node.className=cls;
@@ -796,6 +796,7 @@ function clearLibrary(){
   $("dictation").checked=$("private").checked=false;
 }
 function showMode(info){
+  if(settingsProject!==(info.private?null:info.project))memoryAction++;
   settingsProject=info.private?null:info.project;
   $("work").disabled=!info.desk;
   window.consoleUI.scope(info);
@@ -824,8 +825,12 @@ function feedbackBox(article,info){
   article.append(row);
 }
 async function changeMemory(data){
+  const view=libraryEpoch,action=++memoryAction;
+  const valid=()=>active&&$("library").open&&view===libraryEpoch&&action===memoryAction;
+  if(!valid()||$("mindcontents").hidden)return;
   try{
     const preview=await (await api("knowledge",data)).json();
+    if(!valid())return;
     $("preview").textContent=preview.label;
     $("confirmTitle").textContent="Änderung bestätigen?";
     $("stepUp").hidden=!preview.sensitive;$("extraCode").value="";
@@ -833,15 +838,16 @@ async function changeMemory(data){
     dlg.onclose=async()=>{
       const code=preview.sensitive?$("extraCode").value:undefined;
       $("stepUp").hidden=true;$("extraCode").value="";
-      if(dlg.returnValue!=="yes")return;
+      if(!valid()||dlg.returnValue!=="yes")return;
       try{
         await api("knowledge",{action:"confirm",token:preview.token,code});
+        if(!valid())return;
         if(data.action==="wipe"){window.dialogLearning?.reset();refresh();}
         if(["wipe","forget","forgetSkill","rollback","pause"].includes(data.action))cleanFeed();
         $("fact").value="";await loadMemory();
-      }catch(e){$("minderror").textContent=e.message;}
+      }catch(e){if(valid())$("minderror").textContent=e.message;}
     };
-  }catch(e){$("minderror").textContent=e.message;}
+  }catch(e){if(valid())$("minderror").textContent=e.message;}
 }
 function showSkills(list){
   $("workflowTitle").textContent="Gelernte Skills · "+list.length;
@@ -915,6 +921,7 @@ $("prev").onclick=()=>loadMemory(Math.max(0,pageOffset-20));
 $("next").onclick=()=>loadMemory(pageOffset+20);
 $("settings").onsubmit=async e=>{
   e.preventDefault();
+  memoryAction++;
   try{
     const state=await (await api("knowledge",{action:"settings",project:$("scope").value.trim(),
           private:$("private").checked,voiceMemory:$("dictation").checked})).json();

@@ -128,6 +128,52 @@ async def check_late_note_preview(page):
         if not sign_in_again:
             await login()
 
+async def check_memory_dialog(browser, url):
+    page = await browser.new_page()
+    page.set_default_timeout(7000)
+    try:
+        await page.goto(url)
+        await page.fill("#code", secret("login"))
+        await page.click("#login button")
+        await page.click("#prefs")
+        await page.click("#knowledge")
+        await page.wait_for_function('()=>$("scope").value==="Allgemein"&&!$("results").hasAttribute("aria-busy")')
+        for change in ("close", "reopen", "project"):
+            ready, release = asyncio.Event(), asyncio.Event()
+
+            async def delay(route):
+                response = await route.fetch()
+                assert response.ok
+                ready.set()
+                await release.wait()
+                await route.fulfill(response=response)
+
+            await page.route("**/api/knowledge", delay, times=1)
+            await page.evaluate("""()=>{
+                window.lateMemory=changeMemory({action:"add",kind:"fact",body:"Probe aus dem alten Projekt"});
+            }""")
+            try:
+                await asyncio.wait_for(ready.wait(), 5)
+                if change == "project":
+                    await page.fill("#scope", "Werkstattprobe")
+                    await page.click("#settings button")
+                    await page.wait_for_function('()=>settingsProject==="Werkstattprobe"&&!$("results").hasAttribute("aria-busy")')
+                else:
+                    await page.click('#library form[method=dialog] button')
+                    if change == "reopen":
+                        await page.click("#knowledge")
+            finally:
+                release.set()
+            await page.evaluate("()=>window.lateMemory")
+            assert not await page.is_visible("#confirm"), change
+            assert "Probe aus dem alten Projekt" not in await page.text_content("#preview")
+            if change == "close":
+                await page.click("#knowledge")
+            await page.wait_for_function('()=>!$("results").hasAttribute("aria-busy")')
+    finally:
+        await page.close()
+
+
 async def main():
     with patch.dict(os.environ, {'B1_PORT':'8787', 'B1_ENDPOINT_MODE':'local', 'B1_ALLOW_REMOTE':'false'}), tempfile.TemporaryDirectory() as d,patch.object(ui,'key',secret),patch.object(router,'key',secret),patch.object(voice,'key',secret):
         class Fake:
@@ -479,6 +525,7 @@ async def main():
                             await check_gpu_wait(browser, page.url)
                             await check_note_logout(browser, page.url)
                             await check_late_note_preview(page)
+                            await check_memory_dialog(browser, page.url)
                             print("browser checks",errors)
                             assert not errors
                             await browser.close()
