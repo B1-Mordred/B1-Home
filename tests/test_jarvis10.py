@@ -103,6 +103,34 @@ class Ten(Rig,unittest.IsolatedAsyncioTestCase):
                 self.d.assistance.tick()
             notify.assert_called_once()
 
+    async def test_rule_preview_checks_the_same_phrase_and_active_version(self):
+        import json
+        from app import reading_rules
+        self.front.mind.learn=True
+        helper=self.d.assistance
+        async def sample(text,target):
+            args=dict(phrase=text,target=target)
+            with patch("app.knowledge.local_call",return_value=json.dumps(reading_rules.trial(args))):
+                result=await helper.trial(self.p,self.s,dict(value=args))
+            return dict(trial=result["trial"])
+        phrase="wie läuft mein vormittag"
+        await self.accept("step",name="Ablauf",minutes=10)
+        args=await sample(phrase,"calendar")
+        self.assertIn("Neue Leseregel",self.request("skill",**args)["preview"])
+        first=await self.accept("skill",**args)
+        other=await sample("was fehlt heute noch","tasks")
+        self.assertNotIn("Ersetzt",self.request("skill",**other)["preview"])
+        args=await sample(phrase,"tasks")
+        text=self.request("skill",**args)["preview"]
+        self.assertIn(f"Ersetzt aktive Version {first['id']}",text)
+        self.assertIn("Termine heute → Offene Aufgaben",text)
+        helper.armed.clear()
+        with self.assertRaisesRegex(ValueError,"geändert"):
+            self.request("skill",**args)
+        again=await sample(phrase,"calendar")
+        self.assertIn("Erneute Aktivierung",self.request("skill",**again)["preview"])
+        self.assertFalse(helper.active(self.p))
+
     async def test_learn_only_isolated_finite_reads_and_restore(self):
         import json
         from app import reading_rules

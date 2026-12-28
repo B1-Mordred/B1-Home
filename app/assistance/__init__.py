@@ -191,6 +191,10 @@ class Assistance:
                 raise ValueError()
         return tested
 
+    def rule_state(self,p,phrase):
+        versions=tuple((r["id"],r["target"]) for r in self.rows(p,"skill") if r["phrase"]==phrase)
+        return versions,self.active(p).get(phrase,{}).get("id")
+
     async def trial(self,p,s,data):
         """Generate a finite candidate and compare local dry-run results to the isolated skill lab."""
         self.d.partner.ensure(p,3,s)
@@ -206,14 +210,15 @@ class Assistance:
             phrase,target=label(a["phrase"],64).casefold(),a["target"]
         epoch=self.epoch(p)
         expected=self.check_rule(p,phrase,target)
+        state=self.rule_state(p,phrase)
         result=json.loads(await lab.local_call(lab.LAB,"route-test",dict(phrase=phrase,target=target),4))
         self.d.partner.ensure(p,3,s)
         if (epoch!=self.epoch(p) or result!=expected or result["passed"]!=result["total"] or
-                result!=self.check_rule(p,phrase,target)):
+                result!=self.check_rule(p,phrase,target) or self.rule_state(p,phrase)!=state):
             raise ValueError()
         now=time.monotonic()
         ref=secrets.token_hex(20)
-        s["readTrial"]=(p,epoch,now+90,phrase,target,result["total"],ref)
+        s["readTrial"]=(p,epoch,now+90,phrase,target,result["total"],state,ref)
         return dict(forms=result["spec"]["forms"],target=rules.READS[target],passed=result["passed"],trial=ref)
 
     def get(self,p,ident):
@@ -267,12 +272,23 @@ class Assistance:
             trial=s.get("readTrial")
             if not trial or a.get("trial")!=trial[-1]:
                 raise Problem("Diese Prüfung wurde ersetzt oder beendet. Leseregel erneut isoliert testen.")
-            scope,epoch,until,phrase,target,n,_=trial
+            scope,epoch,until,phrase,target,n,state,_=trial
             if scope!=p or epoch!=self.epoch(p) or until<=time.monotonic():
                 raise Problem("Prüfung abgelaufen. Leseregel erneut isoliert testen.")
             self.check_rule(p,phrase,target)
+            if self.rule_state(p,phrase)!=state:
+                raise Problem("Die Leseregel hat sich geändert. Erneut isoliert testen.")
+            versions,active=state
+            if active is not None:
+                action=f"Ersetzt aktive Version {active} · {rules.READS[dict(versions)[active]]} → {rules.READS[target]}."
+            elif any(t==target for _,t in versions):
+                action="Erneute Aktivierung als neue Version. Bisherige Versionen bleiben inaktiv."
+            elif versions:
+                action="Neues Leseziel. Bisherige Versionen bleiben inaktiv."
+            else:
+                action="Neue Leseregel im Projekt."
             return dict(phrase=phrase,target=target,tests=n),(
-                f"„{phrase}“ → {rules.READS[target]} · {n} Tests bestanden. Ersetzt eine frühere Version im Projekt."),90
+                f"„{phrase}“ → {rules.READS[target]} · {n} Tests bestanden. {action}"),90
         if op in ("finish","delete"):
             fields(a,("id",))
             r=self.get(p,a["id"])
