@@ -594,7 +594,18 @@ class Orders(unittest.IsolatedAsyncioTestCase):
             result = await self.req("dry", order(**base, criteria=[criterion]))
             self.assertIn(("Kriterium · " if expected in ("12,5","12.5","12.50") else "Nachweis fehlt · ")+criterion,
                           result["text"])
-        await self.create(**base, criteria=["Mittelwert B1:B2 = 12,5"])
+        criterion = "Mittelwert B1:B2 = 12,5"
+        for first in ("10","12.50"):
+            repeated = [("Mittelwert B1:B2",first),("mittelwert b1:b2","12.5")]
+            with patch.object(lessons,"replay",return_value=repeated):
+                result = await self.req("dry", order(**base, criteria=[criterion]))
+            if first=="10":
+                self.assertIn("Widersprüchliche Berechnung", result["text"])
+                self.assertIn("Nachweis fehlt · "+criterion, result["text"])
+                self.assertNotIn("Kriterium · "+criterion, result["text"])
+            else:
+                self.assertIn("Kriterium · "+criterion, result["text"])
+        await self.create(**base, criteria=[criterion])
         await self.b.tick()
         self.assertIn("Kriterium · Mittelwert B1:B2 = 12,5", self.result()[1])
         self.assertTrue(self.ls())

@@ -339,13 +339,19 @@ def assess(q, source, done, previous=None):
             model, changes = cad_plan(source["docs"][q["paths"][0]], q)
             report.extend(changes + [assembly.measure_text(model)])
     proof = []
-    calculated = {name.casefold(): value for name, value in values}
+    calculated = {}
+    for name, value in values:
+        key = name.casefold()
+        first = calculated.setdefault(key, value)
+        if first is not None and not matches_result(first, value):
+            calculated[key] = None
+            issues.append("Widersprüchliche Berechnung · " + name + ". Tabellenschritte prüfen.")
     for criterion in q["criteria"]:
         left, sep, right = criterion.partition("=")
         if sep:
             key = left.strip().casefold()
             if key in calculated:
-                present = matches_result(right.strip(), calculated[key])
+                present = calculated[key] is not None and matches_result(right.strip(), calculated[key])
             else:
                 present = key in rows and set(rows[key]) == {right.strip()}
             loc = "eindeutiger Sollwert" if present else ""
@@ -362,7 +368,7 @@ def assess(q, source, done, previous=None):
                 loc = "manuell bestätigt"
             if not loc and any(needle == a["name"].casefold() for a in variants):
                 loc = "Variante erfasst"
-            if not loc and values and any(needle == k.casefold() for k, v in values):
+            if not loc and calculated.get(needle) is not None:
                 loc = "Berechnung geprüft"
             if (
                 not loc
