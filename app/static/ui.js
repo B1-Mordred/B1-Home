@@ -283,11 +283,26 @@ function stop(){
 function interruptOutput(id){
   if(id&&id===outputId){output.pause();finishSound?.();}
 }
+let speechEpoch=0;
+function stopReading(){
+  speechEpoch++;
+  stopCue();
+  synthesis?.abort();
+  output.pause();
+  finishSound?.();
+}
+function readingEnabled(){
+  if(!$("speak").checked)return false;
+  if(voiceSetting("speak"))return true;
+  $("speak").checked=false;
+  stopReading();
+  return false;
+}
 function say(sentence,serial=null,slot="0",sink=$("output").value,ticket="",start=0,measure=null,trace=null,index=0){
-  if(!$("speak").checked||!sentence.trim())return;
-  const mark=generation;
+  if(!readingEnabled()||!sentence.trim())return;
+  const mark=generation,epoch=speechEpoch;
   playback=playback.then(async()=>{
-    if(mark!==generation||!$("speak").checked)return;
+    if(mark!==generation||epoch!==speechEpoch||!readingEnabled())return;
     const request=synthesis=new AbortController();
     $("cancel").hidden=false;window.consoleUI.phase();
     let url,ready=0,audible=0,ended=false,serverMs=null;
@@ -304,7 +319,7 @@ function say(sentence,serial=null,slot="0",sink=$("output").value,ticket="",star
       outputId=r.headers.get("X-B1-Playback");
       output.src=url;
       await routeAudio(output,sink);
-      if(mark!==generation||request.signal.aborted)return;
+      if(mark!==generation||epoch!==speechEpoch||request.signal.aborted||!readingEnabled())return;
       synthesis=null;
       await new Promise((resolve,reject)=>{
         finishSound=resolve;
@@ -382,7 +397,20 @@ function defaultsForVoice(s){
 }
 for(const name of ["voiceBrief","speak"])$(name).checked=voiceSetting(name,false);
 $("voiceBrief").onchange=()=>rememberVoiceSetting("voiceBrief");
-$("speak").onchange=()=>{rememberVoiceSetting("speak");if(!$("speak").checked){stopCue();synthesis?.abort();output.pause();finishSound?.();}};
+$("speak").onchange=()=>{rememberVoiceSetting("speak");if(!$("speak").checked)stopReading();};
+window.addEventListener("storage",event=>{
+  if(event.storageArea!==localStorage)return;
+  for(const name of ["speak","voiceBrief"]){
+    if(event.key!==null&&event.key!=="b1.voice."+name)continue;
+    if(name==="speak"&&event.newValue!=="on"){
+      // A stop also invalidates queued speech when another tab immediately re-enables it.
+      unsavedVoice.delete(name);
+      stopReading();
+    }
+    $(name).checked=voiceSetting(name,false);
+  }
+  voiceStorageWarning();
+});
 // Only server metadata can open a setting. Never interpret captions, model text or HTML.
 let settingsProject=null,settingRequest=0;
 function settingLink(article,target){
@@ -906,7 +934,12 @@ $("mic").onclick=()=>recording?finish():openMic(true);
 $("wake").onchange=()=>{rememberVoiceSetting("wake");if($("wake").checked)openMic(false,true);else closeMic();};
 document.addEventListener("click",()=>{if(ctx?.state==="suspended")ctx.resume().catch(error);});
 document.addEventListener("visibilitychange",()=>{
-  if(document.hidden){stopCue();audioReady=false;}else refresh();
+  if(document.hidden){stopCue();audioReady=false;}
+  else{
+    readingEnabled();
+    $("voiceBrief").checked=voiceSetting("voiceBrief",$("voiceBrief").checked);
+    refresh();
+  }
 });
 $("voicePanel").addEventListener("close",()=>{if(active)refresh();});
 $("input").onchange=()=>{saveAudioDevice("input",$("input").value);closeMic();if($("wake").checked)openMic(false);};
