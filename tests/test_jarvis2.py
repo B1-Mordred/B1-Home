@@ -51,6 +51,51 @@ class Flow(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(slides["scan"])
         self.assertIn("außerhalb des Suchindex",slides["text"])
 
+    async def test_file_event_revocation_discards_pending_signal(self):
+        session={}
+        schedule=self.d.schedule
+        async def change(action):
+            await self.d.confirm("A",session,self.d.preview("A",session,dict(action=action)))
+
+        await change("enable")
+        rule=schedule.add("A",dict(kind="Hinweis",body="Datei",event="Dateiänderung",period=0,due=1))
+        def pending():
+            return tuple(self.db.execute("SELECT enabled,due FROM timers WHERE id=?",(rule,)).fetchone())
+
+        for count,(now,renew) in enumerate(((1000,False),(1200,True)),1):
+            with self.subTest(renew=renew):
+                schedule.add("A",dict(kind="Hinweis",body="Zeitplan",period=0,due=now))
+                schedule.event("A","Dateiänderung",now)
+                self.assertEqual(pending(),(1,now))
+                await change("disable")
+                schedule.event("A","Dateiänderung",now)
+                self.assertEqual(pending(),(1,0))
+                if renew:
+                    await change("enable")
+                await schedule.tick(now)
+                notices=self.db.execute("SELECT body FROM alerts WHERE project='A'")
+                self.assertEqual([r[0] for r in notices],["Zeitplan"]*count)
+                if not renew:
+                    await change("enable")
+        # A pending event from an older database must also be checked at dispatch.
+        schedule.event("A","Dateiänderung",1400)
+        self.d.policy.change("A",4,dict(files=1,rules=4))
+        await schedule.tick(1400)
+        self.assertEqual(pending(),(1,0))
+        self.d.policy.change("A",4,dict(files=4,rules=4))
+        await schedule.tick(1500)
+        self.assertFalse(self.db.execute("SELECT 1 FROM alerts WHERE body='Datei'").fetchone())
+        async def late_scan(*args):
+            await change("disable")
+            await change("enable")
+            return ["AlterStand.md"]
+        with patch.object(self.d.shelf,"scan",late_scan):
+            self.assertEqual(await self.d.scan("A"),[])
+        self.assertEqual(pending(),(1,0))
+        schedule.event("A","Dateiänderung",1600)
+        await schedule.tick(1600)
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM alerts WHERE body='Datei'").fetchone()[0],1)
+
     async def test_literal_citation_and_required_terms(self):
         goal="Nenne den Werkstoff des Bauteils Orion mit Beleg [1]."
         answer="Der Werkstoff des Bauteils Orion ist Kupfer [1]."

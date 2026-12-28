@@ -190,8 +190,11 @@ class Desk:
     async def scan(self,p,limit=15):
         self.policy.require(p,"files")
         async with self.scanning:
+            epoch=self.shelf.epoch(p)
             changes=await self.shelf.scan(p,limit)
-            if changes and self.shelf.epoch(p) and self.automation and self.policy.limit(p,"rules")>=2:
+            if not epoch or self.shelf.epoch(p)!=epoch or self.policy.limit(p,"files")<2:
+                return []
+            if changes and self.automation and self.policy.limit(p,"rules")>=2:
                 self.schedule.event(p,agenda.FILE_EVENT)
                 self.schedule.notify(p,"Projektordner geändert",", ".join(changes[:8]))
             return changes
@@ -454,6 +457,8 @@ class Desk:
             self.db.execute("UPDATE plans SET status='Unterbrochen' WHERE project=? AND status='Wartet'",(p,))
             if min(self.policy.limit(p,"rules"),self.policy.limit(p,"research"))<2:
                 self.db.execute("UPDATE monitors SET enabled=0 WHERE project=?",(p,))
+            if min(self.policy.limit(p,"files"),self.policy.limit(p,"rules"))<2:
+                self.schedule.discard_file_events(p)
             if self.policy.limit(p,"rules")<2:
                 self.db.execute("UPDATE timers SET enabled=0 WHERE project=?",(p,))
         self.schedule.log(p,"Autonomie",str(n))
@@ -890,6 +895,9 @@ class Desk:
             if action=="enable":
                 with self.files.directory(p,create=True):
                     pass
+                if not self.shelf.epoch(p):
+                    # Older installations may still have a due event from a removed index.
+                    self.schedule.discard_file_events(p)
                 self.shelf.enable(p)
             else:
                 with self.db:
@@ -901,6 +909,7 @@ class Desk:
                     self.revoke_search(other, "autoDocs")
             with self.db:
                 self.board.stop(p)
+                self.schedule.discard_file_events(p)
                 self.db.execute("DELETE FROM shelves WHERE project=?",(p,))
                 self.db.execute("DELETE FROM docs WHERE project=? AND stamp<>'note'",(p,))
         elif action=="note":

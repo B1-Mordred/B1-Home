@@ -81,9 +81,15 @@ class Agenda:
             return self.db.execute("""INSERT INTO timers(project,kind,body,period,due,event,program)
                      VALUES(?,?,?,?,?,?,?)""",(p,*self.validate(p,params))).lastrowid
 
+    def discard_file_events(self,p):
+        # A queued change belongs to the old grant. Keep the owner's pause setting.
+        self.db.execute("UPDATE timers SET due=0 WHERE project=? AND event=? AND due<>0",(p,FILE_EVENT))
+
     def event(self,p,event,now=None):
         now=now or int(time.time())
         if self.policy and self.policy.limit(p,"rules")<2:
+            return
+        if event==FILE_EVENT and self.index_issue(p):
             return
         with self.db:
             self.db.execute("""UPDATE timers SET due=? WHERE project=? AND event=? AND enabled=1
@@ -95,6 +101,10 @@ class Agenda:
                              (now,)).fetchall()
         for row in rows:
             p,kind,body=row["project"],row["kind"],row["body"]
+            if row["event"]==FILE_EVENT and self.index_issue(p):
+                with self.db:
+                    self.discard_file_events(p)
+                continue
             if not heavy and kind!="Hinweis":
                 continue
             tool={"Analyse":"plan","Projektfrage":"plan","Python":"python"}.get(kind,"rules")
