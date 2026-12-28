@@ -47,7 +47,7 @@ def source(expected, target):
             "Ziel enthält geschützte Pfade")
 
 
-def services():
+def services(*, preview=False):
     ids = run(*DOCKER, "ps", "-aq", "--no-trunc", "--filter", "label=com.docker.compose.project=b1-home",
               "--filter", "label=com.docker.compose.project.working_dir=" + os.getcwd()).splitlines()
     require(ids and all(re.fullmatch("[a-f0-9]{64}", s) for s in ids), "Projekt nicht eindeutig")
@@ -62,6 +62,9 @@ def services():
                 "Dienst nicht eindeutig")
         seen.add(svc)
         if state == "exited":
+            continue
+        # A station without a health check is stopped before prepare.
+        if preview and (svc, state, health) == ("listener", "running", "-"):
             continue
         require(state == "running" and health == "healthy", "Dienst nicht bereit")
         result[svc] = image
@@ -104,15 +107,41 @@ def checksum(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def save_images(folder, active):
+def image_plan(active):
     # Keep all previous application images, including shared images only once.
     names = {"web", "voice", "studio", "cameras", "entry", "cam-link", "encoder", "router",
              "research", "skill-lab", "forge", "connect", "listener"}
     images = sorted({image for service, image in active.items() if service in names})
     sizes = run(*DOCKER, "image", "inspect", "--format", "{{.Size}}", *images).splitlines()
     require(len(sizes) == len(images) and all(int(n) > 0 for n in sizes), "Vorige Images fehlen")
-    require(shutil.disk_usage(folder).free > sum(map(int, sizes)) * 2 + FLOOR,
-            "Zu wenig Platz für den Rückweg")
+    return images, sum(map(int, sizes))
+
+
+def minimum_space(size):
+    # prepare requires strictly more than twice the reported size plus the reserve.
+    return 2 * size + FLOOR + 1
+
+
+def preview_space(folder):
+    free = shutil.disk_usage(folder).free
+    print("Platz für Image-Exporte:", free, "Byte frei")
+    try:
+        images, size = image_plan(services(preview=True))
+    except (OSError, ValueError, subprocess.SubprocessError):
+        print("Vorschau nicht verfügbar. Lokale Dienste und Images prüfen.")
+        return
+    minimum = minimum_space(size)
+    print("Nächster Image-Export · Anzahl Images:", len(images), "·", size, "Byte laut Docker,",
+          "mindestens", minimum, "Byte freier Platz erforderlich.")
+    if free < minimum:
+        print("Warnung · Fehlender Platz für den Export:", minimum - free, "Byte")
+    else:
+        print("Über der Mindestanforderung:", free - minimum, "Byte")
+
+
+def save_images(folder, active):
+    images, size = image_plan(active)
+    require(shutil.disk_usage(folder).free >= minimum_space(size), "Zu wenig Platz für den Rückweg")
     output = folder / "images.tar"
     with output.open("xb") as stream:
         run(*DOCKER, "image", "save", *images, output=stream, timeout=1800)
@@ -330,6 +359,10 @@ def locked(root):
 
 def main(args):
     root = Path.cwd()
+    if args == ["inventory"]:
+        with locked(root) as backups:
+            preview_space(backups)
+        return
     require(len(args) == 3 and args[0] in {"prepare", "transfer", "finish"}
             and all(REV.fullmatch(x) for x in args[1:]) and args[1] != args[2], "Aufruf prüfen")
     action, base, target = args
@@ -358,4 +391,6 @@ if __name__ == "__main__":
     try:
         main(sys.argv[1:])
     except Exception:
+        if sys.argv[1:] == ["inventory"]:
+            sys.exit("Image-Übersicht gesperrt. Ablage, Rechte und laufende Vorgänge prüfen.")
         sys.exit("Übernahme gesperrt. Stand, Sicherung, bisherigen Betrieb und Rückweg prüfen.")

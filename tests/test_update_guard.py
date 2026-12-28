@@ -220,6 +220,39 @@ class Handover(unittest.TestCase):
         rows.append(f"listener running - {IMAGE}")
         with patch.object(gate, "run", side_effect=["a"*64, "\n".join(rows)]):
             self.assertRaises(ValueError, gate.services)
+        with patch.object(gate, "run", side_effect=["a"*64, "\n".join(rows)]):
+            self.assertEqual(gate.services(preview=True), self.active)
+
+    def test_preview_and_repeat_export_at_exact_disk_limit(self):
+        self.active["studio"] = IMAGE
+        self.call("prepare")
+        previous = self.folder / "images.tar"
+        other = self.folder.parent / "next"
+        other.mkdir()
+        self.calls.clear()
+        with patch.object(gate, "run", side_effect=self.fake), \
+                patch.object(gate.shutil, "disk_usage") as disk, redirect_stdout(io.StringIO()) as out:
+            disk.return_value.free = gate.FLOOR + 2 * 1024
+            gate.preview_space(self.folder.parent)
+            self.assertIn("Anzahl Images: 1 · 1024 Byte", out.getvalue())
+            self.assertIn("Fehlender Platz für den Export: 1 Byte", out.getvalue())
+            self.assertRaises(ValueError, gate.save_images, other, self.active)
+            self.assertFalse(any("save" in cmd for cmd in self.calls))
+            self.assertFalse((other / "images.tar").exists())
+            disk.return_value.free += 1
+            gate.preview_space(self.folder.parent)
+            self.assertIn("Mindestanforderung: 0 Byte", out.getvalue())
+            gate.save_images(other, self.active)
+            self.assertFalse(previous.samefile(other / "images.tar"))
+            self.assertEqual(previous.read_bytes(), (other / "images.tar").read_bytes())
+            self.assertEqual(previous.read_bytes(), b"fixture")
+
+    def test_preview_without_a_running_project_has_no_estimate(self):
+        with patch.object(gate, "run", return_value=""), redirect_stdout(io.StringIO()) as out:
+            gate.preview_space(self.folder.parent)
+        self.assertIn("Byte frei", out.getvalue())
+        self.assertIn("Vorschau nicht verfügbar", out.getvalue())
+        self.assertNotIn("mindestens", out.getvalue())
 
     def test_premature_finish_and_duplicate_attempt(self):
         self.call("prepare")
