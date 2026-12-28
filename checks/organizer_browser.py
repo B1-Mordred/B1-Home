@@ -1,6 +1,42 @@
 """Synthetic cases in the isolated owner browser."""
 
+import asyncio
 from datetime import date, timedelta
+
+
+async def check_late_card(page):
+    ready,release=asyncio.Event(),asyncio.Event()
+
+    async def hold(route):
+        response=await route.fetch()
+        assert response.ok
+        ready.set()
+        await release.wait()
+        await route.fulfill(response=response)
+
+    await page.click("#newCard")
+    await page.fill("#entryTitle","Erste Zeichnung")
+    await page.click("#storeCard")
+    await page.wait_for_selector("#confirm[open]")
+    await page.route("**/api/desk",hold,times=1)
+    await page.click('#confirm button[value="yes"]')
+    try:
+        await asyncio.wait_for(ready.wait(),5)
+        await page.fill("#entryTitle","Zweite Zeichnung")
+        await page.fill("#entryBody","Skizze prüfen")
+    finally:
+        release.set()
+    await page.wait_for_selector('#deskMessage:has-text("Neuere Eingaben")')
+    assert await page.input_value("#entryTitle")=="Zweite Zeichnung"
+    assert await page.input_value("#entryBody")=="Skizze prüfen"
+    assert "Zweite Zeichnung" not in await page.text_content("#agendaList")
+    await page.click("#storeCard")
+    await page.click('#confirm button[value="yes"]')
+    await page.wait_for_selector('#agendaList:has-text("Zweite Zeichnung")')
+    for title in ("Erste Zeichnung","Zweite Zeichnung"):
+        await page.locator("#agendaList [data-entry]").filter(has_text=title).get_by_text("Löschen",exact=True).click()
+        await page.click('#confirm button[value="yes"]')
+        await page.wait_for_selector('#desk[aria-busy="false"]')
 
 
 async def check_capture_source(page):

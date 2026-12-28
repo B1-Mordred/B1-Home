@@ -57,9 +57,11 @@ window.jarvisUI=({panel,levels,sendAction,confirmAction,action,bind,options,bloc
     $("entryFinish").hidden=val("entryType")!=="event";
     $("draftCard").hidden=val("entryType")!=="draft";
   };
-  let cardDirty=false;
-  $("agendaEdit").addEventListener("input",()=>{cardDirty=true;});
+  let cardDirty=false,cardVersion=0;
+  function cardInput(){cardDirty=true;cardVersion++;}
+  $("agendaEdit").addEventListener("input",cardInput);
   function edit(item={}){
+    cardVersion++;
     $("compareCard").hidden=true;
     empty("entryLinks");
     cardDirty=false;
@@ -101,7 +103,7 @@ window.jarvisUI=({panel,levels,sendAction,confirmAction,action,bind,options,bloc
     if(item.end&&item.due&&item.end<=item.due)
       throw Object.assign(new Error("Das Terminende muss nach dem Beginn liegen."),{field:$("entryEnd")});
     pro.enrich(item);
-    const draft=editing;
+    const draft=editing,version=cardVersion;
     let msg;
     try{msg=await apply("card",{id:draft?.id||0,rev:draft?.rev,item});}
     catch(e){
@@ -111,13 +113,16 @@ window.jarvisUI=({panel,levels,sendAction,confirmAction,action,bind,options,bloc
       }
       throw e;
     }
-    if(msg!=="Verworfen."){edit();$("agendaEdit").open=false;}
+    if(msg!=="Verworfen."&&panel.open){
+      if(version!==cardVersion)return msg+" · Neuere Eingaben bleiben im Entwurf.";
+      edit();$("agendaEdit").open=false;
+    }
     return msg;
   });
   bind("draftCard",async()=>{
     const r=await ask("draft",{body:val("entryBody")});
     $("entryBody").value=r.text;
-    cardDirty=true;
+    cardInput();
     return "Lokaler Vorschlag. Empfänger und Inhalt bitte prüfen.";
   });
   const agendaText=text=>{$("agendaText").textContent=text;$("agendaText").scrollIntoView({block:"nearest"});};
@@ -366,6 +371,7 @@ window.jarvisUI=({panel,levels,sendAction,confirmAction,action,bind,options,bloc
     }
   }
   function reset(){
+    cardVersion++;
     empty("entryLinks");$("compareCard").hidden=true;
     invalidateSource();sourceText=savedOffice="";savedGit=null;
     cardDirty=false;

@@ -581,6 +581,8 @@ async def main():
                             await page.wait_for_selector('#agendaList:has-text("Keine passenden")')
                             from checks.organizer_browser import check_card_conflicts, check_occupied_days
                             await check_card_conflicts(page)
+                            from checks.organizer_browser import check_late_card
+                            await check_late_card(page)
                             await check_occupied_days(page)
                             await check_occupied_days(page,series=True)
                             await page.click("#newCard")
