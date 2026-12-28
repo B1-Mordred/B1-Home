@@ -211,7 +211,7 @@ window.consoleUI=(()=>{
     }
     $("projectLevelLabel").textContent="Stufe "+s.policy.level;
     pending=s.initiative.stopped?0:s.control.orders.filter(r=>r.state==="Prüfen"&&r.spec.cap===2).length;
-    unread=s.alerts.filter(r=>!r.seen).length;
+    unread=s.totals.unread;
     projectSignals(s.consoleSignals,s.initiative.stopped);
   }
   function status(s){

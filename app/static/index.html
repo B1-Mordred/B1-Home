@@ -1719,7 +1719,7 @@
       <label>Freigegebener Python-Skill<select id="taskProgram"></select></label>
     </details>
     <div class="row"><button id="runGoal" class="primary">Auftrag starten</button></div>
-    <div id="planListRegion" class="listRegion" role="region" aria-label="Aufträge" tabindex="-1"><div id="planList"></div><small class="emptyHint" role="status">Noch keine Aufträge im Projekt.</small></div><article id="planDetail"></article>
+    <div id="planListRegion" class="listRegion" role="region" aria-label="Aufträge" tabindex="-1"><div id="planList"></div><small class="emptyHint" role="status">Noch keine Aufträge im Projekt.</small></div><div class="row"><small id="plansCount" role="status" tabindex="-1"></small><button id="plansMore" hidden>Ältere Aufträge</button></div><article id="planDetail"></article>
   </section>
   <section id="tools" hidden>
     <h2>Dateien und Anwendungen</h2>
@@ -1972,6 +1972,7 @@
     <h2>Hinweise und Zeitpläne</h2>
     <small>Regeln laufen lokal, auch bei geschlossenem Tab. Hinweise erscheinen nach der Anmeldung. Es gibt keine automatische Veröffentlichung oder Dateifreigabe.</small>
     <div id="tips"></div><div id="inbox"></div><small class="emptyHint" role="status">Keine Hinweise.</small>
+    <div class="row"><small id="alertsCount" role="status" tabindex="-1"></small><button id="alertsMore" hidden>Ältere Hinweise</button></div>
     <div class="row"><button id="markSeen">Angezeigte als gelesen markieren</button><button id="clearAlerts">Hinweise löschen</button></div>
     <details><summary>Neue Regel</summary>
       <label>Auslöser<select id="event"><option value="">Zeitpunkt</option><option>Dateiänderung</option><option>Dienst ausgefallen</option><option>Auftrag beendet</option></select></label>
@@ -1984,7 +1985,7 @@
       <button id="addTimer" class="primary">Regel prüfen</button>
     </details>
     <div id="timerListRegion" class="listRegion" role="region" aria-label="Zeitpläne" tabindex="-1"><div id="timerList"></div><small class="emptyHint" role="status">Keine Zeitpläne eingerichtet.</small></div>
-    <details><summary>Letzte Aktionen</summary><div id="audit"></div><small class="emptyHint" role="status">Keine Aktionen protokolliert.</small></details>
+    <details><summary>Letzte Aktionen</summary><div id="audit"></div><small class="emptyHint" role="status">Keine Aktionen protokolliert.</small><div class="row"><small id="logCount" role="status" tabindex="-1"></small><button id="logMore" hidden>Ältere Aktionen</button></div></details>
   </section>
 </dialog>
   </div>

@@ -568,6 +568,48 @@
     download("Recherche.txt",$("publicReport").innerText);
   });
   bind("startWatch",()=>change("monitor",{term:val("publicTerm"),mode:val("watchMode"),period:Number(val("watchRate"))}));
+  function appendRows(list,rows){
+    if(list==="plans"){
+      for(const plan of rows){
+        const el=block($("planList"),"#"+plan.id+" · "+plan.goal,plan.status+(plan.review&&!plan.review.startsWith("ok · ")?" · Fachprüfung offen":"")+" · "+time(plan.created));
+        const buttons=row();
+        buttons.append(action("Details",()=>inspect(plan.id)));
+        if(["Läuft","Wartet"].includes(plan.status)){
+          buttons.append(action("Abbrechen",async()=>{await sendAction("cancel",{id:plan.id});await reload();},true));
+        }else{
+          buttons.append(action("Erneut ausführen",async()=>{await sendAction("retry",{id:plan.id});await reload();}),
+            action("Löschen",()=>change("deletePlan",{id:plan.id})));
+        }
+        el.append(buttons);
+      }
+    }else if(list==="alerts"){
+      $("markSeen").disabled=!state.alerts.some(a=>!a.seen);
+      $("clearAlerts").disabled=!state.alerts.length;
+      for(const a of rows){
+        const el=block($("inbox"),(a.seen?"":"● ")+a.title,time(a.created));
+        if(a.title==="Kontrollzentrum")el.append(actionButton("Kontrollzentrum öffnen",()=>show("controlCenter")));
+        if(a.title==="Eigeninitiative")el.append(actionButton("Entscheidung ansehen",()=>show("initiative")));
+        el.append(element("p",a.body));
+      }
+    }else{
+      for(const r of rows)$("audit").append(element("p",time(r.created)+" · "+r.action+" · "+r.outcome));
+    }
+    const size=state[list].length,total=state.totals[list];
+    $(list+"Count").textContent=size+" von "+total;
+    $(list+"More").hidden=!size||size>=total||!rows.length;
+  }
+  for(const list of ["plans","alerts","log"]){
+    bind(list+"More",async()=>{
+      const snapshot=state,items=state[list];
+      if(!items.length)return;
+      const next=await sendAction("older",{list,before:items[items.length-1].id});
+      if(snapshot!==state)return;
+      items.push(...next.rows);
+      state.totals[list]=items.length+next.remaining;
+      appendRows(list,next.rows);
+      if(!next.remaining)$(list+"Count").focus({preventScroll:true});
+    });
+  }
   function render(s,revisions){
     board.render(s);initiative.render(s);
     if(panel.dataset.section==="assistance")assistant.enter();
@@ -602,18 +644,7 @@
     }
     options("sharedNote",entries.map(n=>[n.id,n.body.slice(0,60)]));
     $("includeNote").disabled=!entries.length;
-    for(const plan of s.plans){
-      const el=block($("planList"),"#"+plan.id+" · "+plan.goal,plan.status+(plan.review&&!plan.review.startsWith("ok · ")?" · Fachprüfung offen":"")+" · "+time(plan.created));
-      const buttons=row();
-      buttons.append(action("Details",()=>inspect(plan.id)));
-      if(["Läuft","Wartet"].includes(plan.status)){
-        buttons.append(action("Abbrechen",async()=>{await sendAction("cancel",{id:plan.id});await reload();},true));
-      }else{
-        buttons.append(action("Erneut ausführen",async()=>{await sendAction("retry",{id:plan.id});await reload();}),
-          action("Löschen",()=>change("deletePlan",{id:plan.id})));
-      }
-      el.append(buttons);
-    }
+    appendRows("plans",s.plans);
     const files=s.files.map(n=>[n,n]);
     options("toolPath",files);options("taskPath",[["","Keine Datei"],...files]);
     $("importSource").disabled=$("saveFile").disabled=$("patchFile").disabled=!s.writes;
@@ -661,14 +692,7 @@
       el.append(buttons);
     }
     for(const tip of s.tips)$("tips").append(element("p",tip,"card"));
-    $("markSeen").disabled=!s.alerts.some(a=>!a.seen);
-    $("clearAlerts").disabled=!s.alerts.length;
-    for(const a of s.alerts){
-      const el=block($("inbox"),(a.seen?"":"● ")+a.title,time(a.created));
-      if(a.title==="Kontrollzentrum")el.append(actionButton("Kontrollzentrum öffnen",()=>show("controlCenter")));
-      if(a.title==="Eigeninitiative")el.append(actionButton("Entscheidung ansehen",()=>show("initiative")));
-      el.append(element("p",a.body));
-    }
+    appendRows("alerts",s.alerts);
     $("addTimer").disabled=!s.automation;
     for(const t of s.timers){
       const el=block($("timerList"),t.kind+" · "+(t.suspended?"Ausgesetzt":t.enabled?"Aktiv":"Inaktiv"),
@@ -687,7 +711,7 @@
       if((t.due||t.event)&&!t.resumeIssue)el.append(action(t.enabled?"Pausieren":"Fortsetzen",()=>change(t.enabled?"pauseTimer":"resumeTimer",{id:t.id})));
       el.append(action("Löschen",()=>change("removeTimer",{id:t.id})));
     }
-    for(const r of s.log)$("audit").append(element("p",time(r.created)+" · "+r.action+" · "+r.outcome));
+    appendRows("log",s.log);
     views.open(panel.dataset.section,s);
   }
   // Changes must outlive a closed panel and must not share the controller of a local find.

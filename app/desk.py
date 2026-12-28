@@ -374,6 +374,28 @@ class Desk:
             except ERRORS:
                 self.error="Automatik prüfen."
 
+    def page(self,p,kind,before=None):
+        # Only the three projections already available in the authenticated project state.
+        source={
+            "plans":("plans","id,goal,status,created,cap,review",50),
+            "alerts":("alerts","*",30),
+            "log":("journal","*",30),
+        }
+        if not isinstance(kind,str) or kind not in source:
+            raise ValueError()
+        table,columns,size=source[kind]
+        where="project=?"
+        args=(p,)
+        if before is not None:
+            if type(before) is not int or not 0<before<2**63:
+                raise ValueError()
+            where+=" AND id<?"
+            args+=(before,)
+        rows=[dict(r) for r in self.db.execute(
+            f"SELECT {columns} FROM {table} WHERE {where} ORDER BY id DESC LIMIT ?",(*args,size))]
+        total=self.db.execute(f"SELECT count(*) FROM {table} WHERE {where}",args).fetchone()[0]
+        return dict(rows=rows,remaining=max(0,total-len(rows)))
+
     def state(self,p):
         from .web import progress
         def rows(query):
@@ -393,12 +415,17 @@ class Desk:
             issue=self.schedule.issue(p,timer["event"],timer["kind"],timer["program"])
             timer["suspended"]=issue if timer["enabled"] else ""
             timer["resumeIssue"]=issue if not timer["enabled"] and (timer["due"] or timer["event"]) else ""
+        pages={k:self.page(p,k) for k in ("plans","alerts","log")}
+        totals={k:len(v["rows"])+v["remaining"] for k,v in pages.items()}
+        totals["unread"]=self.count(p)
+        totals["running"],totals["waiting"]=self.db.execute(
+            "SELECT count(*) FILTER(WHERE status='Läuft'),count(*) FILTER(WHERE status='Wartet') FROM plans WHERE project=?",(p,)).fetchone()
         return dict(project=p,files=files,watch=bool(self.shelf.epoch(p)),docs=self.shelf.summary(p),
-            plans=rows("SELECT id,goal,status,created,cap,review FROM plans WHERE project=? ORDER BY id DESC LIMIT 50"),
+            plans=pages["plans"]["rows"],totals=totals,
             programs=tools,python=self.python,automation=self.automation,writes=self.writes,github=self.repo,
-            branch=self.base,alerts=rows("SELECT * FROM alerts WHERE project=? ORDER BY id DESC LIMIT 30"),
+            branch=self.base,alerts=pages["alerts"]["rows"],
             timers=timers,
-            log=rows("SELECT * FROM journal WHERE project=? ORDER BY id DESC LIMIT 30"),
+            log=pages["log"]["rows"],
             tips=self.schedule.suggestions(p,progress(self.front.step).get("stage")) if self.automation else [],
             lessons=rows("SELECT * FROM lessons WHERE project=? ORDER BY last DESC LIMIT 12"),
             gaps=rows("SELECT signature,count FROM gaps WHERE project=? AND count>=2 ORDER BY count DESC LIMIT 10"),
@@ -1051,6 +1078,11 @@ class Desk:
     async def dispatch(self,p,s,a):
         op=a["action"]
         ident=a.get("id")
+        if op=="older":
+            self.policy.check(p,"inspect")
+            if a.get("before") is None:
+                raise ValueError()
+            return self.page(p,a.get("list"),a["before"])
         if op=="location":
             return await self.locations.request(p,s,a)
         if op=="assistance":

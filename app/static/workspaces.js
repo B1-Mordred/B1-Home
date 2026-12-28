@@ -145,9 +145,9 @@
         [["localTerm","Frage stellen"],["briefing","Projektstand"],["sourceFile","Import"],["docCount","Quellen"],...stepLinks(list("#docList > .card"))]];
     },
     tasks(s){
-      const running=s.plans.filter(p=>p.status==="Läuft").length,waiting=s.plans.filter(p=>p.status==="Wartet").length;
-      return ["Aufträge",s.plans.length+" gesamt · "+running+" in Arbeit","queue",
-        [["Läuft",running],["Wartet",waiting],["Weitere",s.plans.length-running-waiting]],
+      const {running,waiting}=s.totals;
+      return ["Aufträge",s.totals.plans+" gesamt · "+running+" in Arbeit","queue",
+        [["Läuft",running],["Wartet",waiting],["Weitere",s.totals.plans-running-waiting]],
         [["goal","Neuer Auftrag"],["planListRegion","Übersicht"],...stepLinks(list("#planList > .card"))]];
     },
     tools(s){
@@ -192,7 +192,7 @@
     rules(s){
       const timers=s.timers.filter(t=>t.enabled&&!t.suspended),suspended=s.timers.filter(t=>t.suspended).length;
       const summary=timers.length+" aktiv"+(suspended?" · "+suspended+" ausgesetzt":"");
-      return ["Automatik",summary+" · "+s.alerts.filter(a=>!a.seen).length+" ungelesen","clock",
+      return ["Automatik",summary+" · "+s.totals.unread+" ungelesen","clock",
         timers.filter(t=>t.due).map(t=>new Date(t.due*1000).toLocaleTimeString("de-DE",{hour:"2-digit",minute:"2-digit",timeZone:"Europe/Berlin"})),
         [["event","Neue Regel"],["inbox","Hinweise"],["timerListRegion","Zeitpläne"],["audit","Verlauf"],...stepLinks(list("#timerList > .card"))]];
     }

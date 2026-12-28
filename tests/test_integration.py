@@ -940,6 +940,35 @@ class Integration(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.post("desk",action="seen",project=p,ids=shown)).status,200)
         self.assertEqual((desk.count(p),desk.count("Nebenprojekt")),(2,1))
 
+    async def test_project_list_pages_are_complete_and_scoped(self):
+        await self.login()
+        desk=self.front.desk
+        p="Allgemein"
+        with desk.db:
+            desk.db.executemany("INSERT INTO plans(project,goal,status,created) VALUES(?,?,?,?)",
+                [(p,"Probe","Fertig",i) for i in range(101)]+[("Nebenprojekt","Probe","Läuft",1)])
+        for i in range(101):
+            desk.schedule.notify(p,"Titel",str(i))
+        for i in range(301):
+            desk.schedule.log(p,"Aktion")
+        state=desk.state(p)
+        self.assertEqual((state["totals"]["unread"],state["totals"]["running"]),(100,0))
+        for kind,n,size in (("plans",101,50),("alerts",100,30),("log",300,30)):
+            ids=[r["id"] for r in state[kind]]
+            self.assertEqual(len(ids),size)
+            self.assertEqual(state["totals"][kind],n)
+            while len(ids)<n:
+                r=await self.post("desk",action="older",list=kind,before=ids[-1],project=p)
+                self.assertEqual(r.status,200)
+                page=await r.json()
+                self.assertTrue(page["rows"])
+                ids.extend(r["id"] for r in page["rows"])
+                self.assertEqual(page["remaining"],n-len(ids))
+            self.assertEqual(ids,sorted(set(ids),reverse=True))
+        for key,before in (("parts",1),("log",True),("plans",-1),("alerts",None)):
+            self.assertEqual((await self.post("desk",action="older",list=key,before=before,project=p)).status,422)
+        self.assertEqual((await self.post("desk",action="older",list="plans",before=2,project="Nebenprojekt")).status,409)
+
     async def test_project_note_opt_in_and_command_isolation(self):
         await self.login()
         pending=await (await self.post("notes",body="Atlas nutzt Orion.")).json()
