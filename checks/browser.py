@@ -280,6 +280,38 @@ async def check_note_acknowledgement(page):
     assert not await page.locator("#feed article").filter(has_text=text).count()
 
 
+async def check_inactive_learning_options(page):
+    states="""()=>Array.from($("learnOptions").querySelectorAll('input'),i=>[i.checked,i.disabled])"""
+    defaults=[[True,False]]*3+[[False,False],[False,True]]
+    metrics=[[False,False]]*2+[[False,True]]*3
+    async def reopen():
+        await page.click("#deskClose")
+        await page.click("#work")
+        await page.wait_for_selector('#deskProject:has-text("Allgemein")')
+        await page.click('[data-panel="power"]')
+        async with page.expect_response(lambda r:r.url.endswith("/api/desk") and
+                r.request.method=="POST" and r.request.post_data_json.get("action")=="dialogLearning"):
+            await page.click("#dialogLearning summary")
+        await page.wait_for_selector('#learnSummary:has-text("Bei Start")')
+        await page.wait_for_selector('#learnState:has-text("Aus")')
+        assert await page.input_value("#learnCode")==""
+    assert await page.evaluate(states)==defaults
+    await reopen()
+    assert await page.evaluate(states)==defaults
+    await page.select_option("#learnDuration","7200")
+    await page.uncheck("#learnText")
+    await page.uncheck("#learnReview")
+    await page.fill("#learnCode","Nur Probe")
+    await reopen()
+    await page.wait_for_selector('#learnSummary:has-text("nur Messwerte")')
+    assert await page.evaluate(states)==metrics
+    assert await page.input_value("#learnDuration")=="7200"
+    await page.check("#learnText")
+    await page.check("#learnReview")
+    await page.check("#learnCoaching")
+    assert await page.evaluate(states)==defaults
+
+
 async def main():
     with patch.dict(os.environ, {'B1_PORT':'8787', 'B1_ENDPOINT_MODE':'local', 'B1_ALLOW_REMOTE':'false'}), tempfile.TemporaryDirectory() as d,patch.object(ui,'key',secret),patch.object(router,'key',secret),patch.object(voice,'key',secret):
         class Fake:
@@ -362,6 +394,7 @@ async def main():
                             await page.click("#dialogLearning summary")
                             await page.wait_for_selector('#learnState:has-text("Aus")')
                             assert await page.get_attribute("#main","data-operating-mode") in ("normal","quiet")
+                            await check_inactive_learning_options(page)
                             await page.select_option("#learnDuration","0")
                             assert not await page.is_checked("#learnDetail")
                             assert await page.is_disabled("#learnShadow")

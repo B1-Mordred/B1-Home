@@ -24,14 +24,39 @@
   const label=k=>labels[k]||k, time=t=>new Date(t*1000).toLocaleString("de-DE");
   const timing=t=>t?.n ? "Median "+t.median+" ms · p95 "+t.p95+" ms · "+t.n+" Antworten" : "noch keine Messung";
   const path=r=>[label(r.source),label(r.route),r.tool].filter(Boolean).join(" · ");
-  function options(){
+  const choices={learnText:"autoText",learnReview:"review",learnCoaching:"coaching",
+    learnDetail:"detail",learnShadow:"shadow"};
+  const descriptions={autoText:"kurze Textbeispiele",review:"Auswertung",coaching:"Dialoge für lokalen Codex",
+    detail:"Detaildiagnose",shadow:"Zweitmodell"};
+  let selection=null;
+  function readOptions(){
+    const data={duration:Number($("learnDuration").value)};
+    for(const [id,key] of Object.entries(choices))data[key]=$(id).checked;
+    return data;
+  }
+  function renderOptions(){
+    if(!scope||!selection)return;
+    const duration=$("learnDuration");
+    duration.disabled=scope.active;
+    duration.value=String(selection.duration);
+    for(const [id,key] of Object.entries(choices)){
+      $(id).disabled=scope.active;
+      $(id).checked=selection[key];
+    }
+    $("learnSummary").hidden=scope.active;
+    if(scope.active)return;
     for(const [parent,child] of [["learnReview","learnCoaching"],["learnCoaching","learnDetail"],["learnDetail","learnShadow"]]){
       $(child).disabled=!$(parent).checked;
       if($(child).disabled)$(child).checked=false;
     }
+    selection=readOptions();
+    const labels=Object.entries(descriptions).filter(([key])=>selection[key]).map(([,label])=>label);
+    $("learnSummary").textContent="Bei Start · "+duration.selectedOptions[0].textContent+" · "+
+      (labels.length?"Messwerte, "+labels.join(", "):"nur Messwerte");
   }
-  for(const id of ["learnReview","learnCoaching","learnDetail"])$(id).onchange=options;
-  options();
+  $("learnOptions").onchange=()=>{
+    if(scope?.allowed&&!scope.active){selection=readOptions();renderOptions();}
+  };
   function clear(){
     window.cancelSetting(panel);
     selected=null;
@@ -43,7 +68,8 @@
   }
   function close(){version++;panel.open=false;clear();}
   function reset(){
-    close();scope=null;
+    close();scope=null;selection=null;
+    $("learnSummary").textContent="";
     details.close();
     window.consoleUI.learningState(null);
     panel.hidden=true;
@@ -55,8 +81,8 @@
       details.close();clear();
     }
     const {project,run,joined}=s;
-    const changed=!scope||scope.project!==project||scope.run!==run||scope.active!==s.active;
-    scope={project,run,joined,active:s.active};
+    const changed=!scope||scope.project!==project||scope.run!==run||scope.active!==s.active||scope.allowed!==s.allowed;
+    scope={project,run,joined,active:s.active,allowed:s.allowed};
     window.consoleUI.learningState(s);
     panel.hidden=false;
     const end=s.duration ? "bis "+time(s.started+s.duration) : "bis zum Abschalten";
@@ -77,15 +103,11 @@
     $("learnIncompatible").hidden=!s.allowed||!s.active||s.canRemember;
     $("learnSaved").hidden=!s.remembered;
     if(s.active||changed){
-      for(const [id,key] of Object.entries({learnText:"autoText",learnReview:"review",
-            learnCoaching:"coaching",learnDetail:"detail",learnShadow:"shadow"})){
-        $(id).disabled=s.active;
-        $(id).checked=s.active?Boolean(s[key]):$(id).defaultChecked;
-      }
-      $("learnDuration").disabled=s.active;
-      if(s.active)$("learnDuration").value=String(s.duration);
-      else{$("learnDuration").selectedIndex=0;options();}
+      selection={duration:s.active?s.duration:Number($("learnDuration").options[0].value)};
+      for(const [id,key] of Object.entries(choices))
+        selection[key]=s.active?Boolean(s[key]):$(id).defaultChecked;
     }
+    renderOptions();
     $("learnOptions").hidden=!s.allowed||(s.active&&!joined);
     $("learnStart").hidden=!s.allowed||s.active;
     if(s.active&&joined&&Number.isInteger(s.currentCount)){
@@ -253,9 +275,10 @@
       refresh();
     }
   }
-  panel.ontoggle=()=>{if(panel.open)request("status");else {version++;clear();}};
-  $("learnStart").onclick=()=>request("start",{duration:Number($("learnDuration").value),autoText:$("learnText").checked,review:$("learnReview").checked,coaching:$("learnReview").checked&&$("learnCoaching").checked,
-    detail:$("learnDetail").checked,shadow:$("learnShadow").checked});
+  panel.ontoggle=()=>{if(panel.open){renderOptions();request("status");}else {version++;clear();}};
+  $("learnStart").onclick=()=>{
+    if(scope?.allowed&&!scope.active&&selection)request("start",{...selection});
+  };
   $("learnJoin").onclick=()=>request("join");
   async function confirmLearning(message){
     const turn=version;
