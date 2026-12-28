@@ -191,6 +191,12 @@ async def run():
                             "profiles": ["RFB"],
                         },
                         {
+                            "kind": "print3d",
+                            "via": "mDNS",
+                            "id": key("print3d", "mock-3d"),
+                            "profiles": ["Creality K2"],
+                        },
+                        {
                             "kind": "printer",
                             "via": "mDNS",
                             "id": key("printer", "mock-printer"),
@@ -253,12 +259,16 @@ async def run():
                         await page.wait_for_selector("#dockCinema:not([hidden])", state="attached")
                         await page.wait_for_selector("#deviceNoticeShow")
                         assert "VNC-Server" in await page.inner_text("#deviceNoticeText")
+                        assert "Creality K2" in await page.inner_text("#deviceNoticeText")
                         await page.click("#deviceNoticeShow")
                         await page.wait_for_selector("#discoveryList .discoveryRow")
                         await page.wait_for_selector("#deviceNotice[hidden]", state="attached")
                         assert await page.input_value("#discoveryFilter") == "new"
                         rows = page.locator("#discoveryList .discoveryRow")
-                        assert await rows.count() == 3
+                        assert await rows.count() == 4
+                        creality = rows.filter(has_text="Creality K2")
+                        assert "3D-Drucker" in await creality.inner_text()
+                        assert await creality.locator("button").all_text_contents() == ["Benennen"]
                         screen = rows.filter(has_text="VNC-Server")
                         assert "mDNS · RFB" in await screen.inner_text()
                         assert await screen.locator("button").all_text_contents() == ["Benennen"]

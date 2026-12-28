@@ -41,9 +41,11 @@ Wenn du [Valetudo](VALETUDO.md) bereits nutzt, aktualisiere zusätzlich vor dem 
 | VNC, RDP und SSH | RFB oder VNC, RDP, SSH und SFTP | Name und Raum zuordnen. JARVIS startet keine Fernsitzung. |
 | Netzwerkrechner und Dateidienste | Workstation, SMB, NFS, AFP, WebDAV, WebDAV über TLS oder FTP | Der Fund zeigt den Dienst. Freigaben werden weder aufgelistet noch eingehängt. |
 | Drucker und Scanner | IPP, IPPS, LPD, Direktdruck, eSCL, Scanner oder SANE | Ein Multifunktionsgerät erscheint mit allen erkannten Druck- und Scanverfahren in einem Eintrag. |
-| 3D-Druck | OctoPrint oder Moonraker | Die Erkennung löst keinen Druckauftrag aus. |
+| 3D-Druck | Creality, OctoPrint, Moonraker und PrusaLink | Bei einer passenden Modellmeldung erscheint zum Beispiel **Creality K2**. Du kannst einen Namen und Raum zuordnen. JARVIS löst keinen Druckauftrag aus. |
 | Medien und Video | Plex, AirPlay-Audio, Spotify Connect, Sonos, RTSP und RTSPS | Die Einrichtung der Mediathek und die Kamerafreigaben bleiben getrennt. |
 | Smart Home | Home Assistant, HomeKit, Matter, Thread, Hue, Shelly und MQTT | Die Meldung allein erlaubt weder eine Kopplung noch das Schalten von Geräten. |
+| Haus und Energie | Zigbee, Z-Wave, LIFX, Nanoleaf, Home Connect, Miele, Raumklima, Zähler, Photovoltaik, Ladestationen und USV | Bei einer spezifischen Meldung zeigt JARVIS den Systemtyp. |
+| Medien und Netzwerk | Samsung, Philips, Android TV, Apple TV, HEOS, Bose, Kodi, Router und UPnP-Medienserver | Nur für bereits unterstützte Empfänger steht die Medieneinrichtung zur Verfügung. |
 | Sonstige Dienste | HTTP oder HTTPS über mDNS | Geeignete HTTP-Umweltsensoren können einen [lokal simulierten Leseadapter](JARVIS-12.5.md) erhalten. Echte Messungen brauchen eine separate Freigabe. |
 
 JARVIS gruppiert die neuen Dienstmeldungen nach lokalem Host und Funktion. Ein Rechner mit VNC und SMB erscheint deshalb mit zwei Einträgen. Meldet derselbe Rechner mehrere VNC-Displays über `_rfb._tcp` oder `_vnc._tcp`, genügt eine Quittierung für VNC. Eine zusätzliche allgemeine Web- oder Rechnermeldung entfällt bei einem konkreten Fund. Im Verzeichnis stehen nur bekannte Profilbezeichnungen und eine Kennung. Namen vergibst du selbst.
@@ -88,6 +90,41 @@ Die Suche ist eine lokale Funktion des Hosts. Eine Projektsperre verhindert die 
 
 Für die automatische Erkennung müssen B1 und die Geräte lokale Multicast-Nachrichten austauschen können. Prüfe bei fehlenden Funden die Schnittstelle, Client-Isolation im WLAN und die VLAN-Grenzen. Die relevanten UDP-Ports sind 5353 für mDNS, 1900 für SSDP und 3702 für WS-Discovery. Für das Verzeichnis müssen keine Ports ins Internet weitergeleitet werden.
 
-Die allgemeine Suche umfasst 48 mDNS-Profile. [lan.py](../app/discovery/lan.py) definiert acht bestehende Profile mit festen Ports. Für die 40 Diensttypen in [profiles.py](../app/discovery/profiles.py) akzeptiert JARVIS den angekündigten Port von 1 bis 65535, auch bei abweichenden VNC-Displaynummern. JARVIS öffnet für diese Meldungen keine Verbindung zum Dienst und prüft keine Anmeldedaten. Ein Server ohne passende Ankündigung bleibt bei dieser Suche unsichtbar. Die optionalen Diensttypen `_b1-terminal._tcp.local.` und `_b1-mic._tcp.local.` sind für Clients vorgesehen, die sich selbst auf Port 443 ankündigen. Ein gewöhnlicher Browser erscheint über den bestehenden Kopplungsdialog. Der Valetudo-Adapter liest nur Meldungen aus seinem eigenen lokalen Broker. Ein fremder MQTT-Broker wird nicht durchsucht.
+Die [LAN-Erkennung](../app/discovery/lan.py) behält die festen Ports der bestehenden Adapter bei. Die zusätzlichen Profile erlauben für Dienstmeldungen den angekündigten Port von 1 bis 65535. Die optionalen Diensttypen `_b1-terminal._tcp.local.` und `_b1-mic._tcp.local.` sind für Clients vorgesehen, die sich selbst auf Port 443 ankündigen. Ein gewöhnlicher Browser erscheint über den bestehenden Kopplungsdialog. Der Valetudo-Adapter liest nur Meldungen aus seinem eigenen lokalen Broker. Ein fremder MQTT-Broker wird nicht durchsucht.
 
 Prüfe auf B1 zuerst die Anzeige, dann die Namenszuordnung und das Wiedererkennen nach einem Adresswechsel. Schalte am Testgerät den Dienst aus und prüfe den nächsten Suchlauf. Eine gefundene Kamera darf dabei keine Aufnahme starten und der Sauger darf keine Fahrt beginnen. Die automatisierten Tests verwenden simulierte Geräte und Sprachproben.
+
+## Wie die automatische Suche arbeitet
+
+Der Dienst sucht auch ohne Sprachbefehl und ohne geöffnete Oberfläche. Bei der Anmeldung zeigt JARVIS die aktuell sichtbaren, noch unbestätigten Funde an. Ein kurzzeitig eingeschaltetes Gerät zwischen zwei Runden kann fehlen. Wenn der Rechner, auf dem die Suche läuft, selbst einen Dienst anbietet, wird seine eigene Schnittstellenadresse ausgeschlossen.
+
+| Verfahren | Umfang und Verhalten |
+| --- | --- |
+| DNS-SD über mDNS | Von 705 festen Diensttypen haben 173 eine besondere Zuordnung, beispielsweise zu Geräten, Protokollen oder Adaptern. Für 532 weitere kennt JARVIS den registrierten Dienstnamen und das Transportprotokoll. Ein bekannter Dienstname allein belegt kein bestimmtes Gerätemodell. |
+| Variable Dienstnamen | In jeder Runde fragt JARVIS nach den lokal angebotenen Typen gemäß [RFC 6763, Abschnitt 9](https://www.rfc-editor.org/rfc/rfc6763#section-9). Bei einem Typ wie `_creality-<Kennung>._udp.local.` sucht JARVIS in der Instanz und im lokalen Hostnamen nach bekannten Modellbezeichnungen. Die Anzeige übernimmt nur festgelegte Namen wie **Creality K2**. |
+| Antworten nur auf direkte Anfragen | 53 feste Profile werden in jeder Runde direkt abgefragt. Für 120 weitere wechseln die Abfragen in Gruppen von bis zu 16. Bei durchgehenden Antworten ist nach acht Runden, also etwa vier Minuten, jede Gruppe einmal an der Reihe gewesen. Ein gefundener Typ wird anschließend in jeder Runde geprüft. |
+| Zusätzliche Diensttypen | Bis zu 96 zusätzliche Typen pro Runde. JARVIS merkt sich ihre Schreibweise bis zu 120 Sekunden nach dem letzten Hinweis im Arbeitsspeicher. Für den Online-Status ist immer eine frische Meldung nötig. Beim Wechsel der Schnittstellen wird die Liste verworfen. Ein gültiger, unbekannter Dienst kann als **Weiterer Netzwerkdienst** erscheinen. |
+| SSDP und UPnP | Neben der gezielten Suche nach Medienempfängern wertet JARVIS mit `ssdp:all` 44 weitere Dienst- und Gerätetypen aus. Dazu gehören TV-Dienste, Medienserver, Audio, Gateways, Beleuchtung und Scanner. Diese Einträge erlauben keine automatische Kopplung. |
+| Begrenzung | Pro Runde löst JARVIS bis zu 64 mDNS-Instanzen auf und veröffentlicht höchstens 64 Verzeichniseinträge mit jeweils bis zu acht Profilbezeichnungen. Bei vielen Antworten haben spezifische Geräte Vorrang. Ein Eintrag kann mehrere Protokolle enthalten. |
+
+Die Kataloge liegen lokal im Web-Image. Für die Suche ist kein Internetzugang nötig. Die neuen Profile nutzen nur Dienstmeldungen mit einer eindeutigen lokalen IPv4-Adresse. JARVIS öffnet keine Sitzung zum gemeldeten Dienst und folgt keinen Adressen aus den Antworten. Der Suchdienst schreibt keine rohen Gerätekennungen, Hostnamen oder IP-Adressen ins Geräteverzeichnis. Für den vorhandenen Einrichtungsassistenten und freigegebene Sensoren gelten weiter deren getrennte Prüfungen und Datenwege.
+
+### Öffentliche Quellen und Pflege
+
+Die [Gerätegruppen](../app/discovery/profiles.py) und [UPnP-Zuordnungen](../app/discovery/upnp.py) werden im Projekt gepflegt. Die variablen Creality-Typen und die Erkennung der Modellbezeichnung K2 wurden zusätzlich an lokalen Ankündigungen überprüft. Im Repository stehen keine gerätespezifischen Kennungen aus diesem Test.
+
+Für den [lokalen Namenskatalog](../app/discovery/registry.py) verwendet der [Generator](../tools/build_discovery_catalog.py) ausschließlich Dienstkennungen aus folgenden Dateien. Stand ist der 28. Dezember 2026.
+
+1. [IANA-Verzeichnis als CSV](https://www.iana.org/assignments/service-names-port-numbers/service-names-port-numbers.csv) mit TCP- und UDP-Dienstnamen ohne feste Portzuweisung. SHA-256 der verwendeten CSV-Datei `08e85b238aa44e45ebff71b075ed81b07831682d620287fea6e50562580118a8`.
+2. [Home Assistant · Zeroconf](https://github.com/home-assistant/core/blob/15b63721ff87ac36ee45d8239945de469cb154ae/homeassistant/generated/zeroconf.py)
+3. [Avahi · Diensttypen](https://github.com/avahi/avahi/blob/2fa5b55b75331c87e1c6cc4884857ec394b631c5/service-type-database/service-types)
+4. [network_tools · mDNS](https://github.com/osociety/network_tools/blob/04b92864823f3c291fbaa195feaf99c7f1b7538a/lib/src/mdns_scanner/list_of_srv_records.dart)
+
+Für eine Aktualisierung die vier Dateien lokal bereitstellen. Im Entwicklungsklon den neuen Katalog zunächst separat erzeugen und die Abweichungen prüfen.
+
+```sh
+python3 -B tools/build_discovery_catalog.py service-names-port-numbers.csv zeroconf.py service-types list_of_srv_records.dart > /tmp/b1-registry.py
+diff -u app/discovery/registry.py /tmp/b1-registry.py
+```
+
+Weitere Referenzen sind die [UPnP-Gerätespezifikationen der Open Connectivity Foundation](https://openconnectivity.org/developer/specifications/upnp-resources/upnp/), [Home Assistant · SSDP](https://github.com/home-assistant/core/blob/15b63721ff87ac36ee45d8239945de469cb154ae/homeassistant/generated/ssdp.py) und die [Hinweise zu PrusaLink und OctoPrint](https://github.com/HoffmanEngineering/printlog-bridge/blob/main/docs/adapters.md).

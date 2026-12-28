@@ -10,7 +10,7 @@ import time
 from .. import authority, knowledge
 from ..nodes import catalog as c
 from ..valetudo import protocol as vacuum
-from . import active_projects, lan, profiles
+from . import active_projects, lan, profiles, upnp
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS discovery_ack (
@@ -38,7 +38,7 @@ TYPES = {
 }
 METHODS = {
     "mDNS": {"esp", "media", "terminal", "mic", "unknown", *profiles.GROUPS},
-    "SSDP": {"media"},
+    "SSDP": {"media", *upnp.LABELS},
     "AirPlay": {"media"},
     "WS-Discovery": {"camera"},
 }
@@ -69,8 +69,8 @@ def read_snapshot(path):
     if path.is_symlink() or not path.is_file():
         return "waiting", []
     with path.open("rb") as f:
-        data = f.read(16385)
-    if len(data) > 16384:
+        data = f.read(lan.MAX_SNAPSHOT + 1)
+    if len(data) > lan.MAX_SNAPSHOT:
         raise ValueError()
     snapshot = c.fields(json.loads(data), ("at", "status", "items"))
     at = snapshot["at"]
@@ -94,7 +94,7 @@ def read_snapshot(path):
     for item in items:
         c.fields(item, ("id", "kind", "via", "profiles"))
         if "profiles" in item or item["kind"] in profiles.GROUPS:
-            profiles.validate(item["kind"], item.get("profiles"))
+            profiles.validate(item["kind"], item.get("profiles"), item["via"])
         ident = c.token(item["id"], 64)
         if ident in seen or item["kind"] not in METHODS[item["via"]]:
             raise ValueError()
@@ -445,6 +445,11 @@ class Directory:
                 features = " · ".join(item["profiles"])
                 row = record(k, item["id"], item["via"], True, features=features)
                 row["title"] = profiles.title(k, item["profiles"])
+                if k == "print3d" and row["title"] in item["profiles"]:
+                    row["features"] = " · ".join(
+                        ["3D-Drucker"]
+                        + [label for label in item["profiles"] if label != row["title"]]
+                    )
             else:
                 row = record(k, item["id"], item["via"], True, features=HINTS[k, item["via"]])
             rows[item["id"]] = row

@@ -13,9 +13,9 @@ import test_jarvis65 as esp
 import test_speakers as speakers
 import test_valetudo as robots
 import test_wled as lights
-from zeroconf import ServiceInfo
+from zeroconf import ServiceInfo, ServiceStateChange
 
-from app.discovery import lan, profiles
+from app.discovery import lan, profiles, upnp
 from app.discovery.directory import Directory
 from app.nodes import discovery as dns
 from app.nodes import rpc
@@ -38,6 +38,146 @@ def announce(directory, *items, status="ready", age=0):
 
 
 class Multicast(unittest.IsolatedAsyncioTestCase):
+    async def test_dynamic_creality_in_background_no_manual_trigger_or_stale_results(self):
+        local = [ipaddress.IPv4Interface("192.168.65.2/24")]
+        dynamic = "_Creality-ABCDEF01234567._udp.local."
+        seen, recent, sent = [], {}, []
+        announced = [dynamic, "_bad--label._udp.local.", "_anything._tcp.invalid."]
+        available = {dynamic}
+        extra = []
+
+        def watch(zc, types, handlers):
+            batch = [types] if isinstance(types, str) else types
+            seen.extend(batch)
+            for kind in batch:
+                if kind == dns.ENUMERATION:
+                    for service in announced:
+                        handlers[0](zc, kind, service, ServiceStateChange.Added)
+                elif kind in available:
+                    handlers[0](zc, kind, "Private K2." + kind, ServiceStateChange.Added)
+            mock = AsyncMock()
+            sent.append(mock)
+            return mock
+
+        async def resolve(kind, name, timeout):
+            return ServiceInfo(
+                kind,
+                name,
+                port=1777,
+                parsed_addresses=[IP],
+                server="Lab-K2.local.",
+                properties={"url": "ignore"},
+            )
+
+        with (
+            patch("zeroconf.asyncio.AsyncZeroconf") as zc,
+            patch("zeroconf.asyncio.AsyncServiceBrowser", side_effect=watch),
+            patch.object(dns.asyncio, "sleep", AsyncMock()),
+            patch.object(lan, "responses", AsyncMock(return_value=[])),
+        ):
+            zc.return_value.__aenter__.return_value.async_get_service_info.side_effect = resolve
+            for i in range(3):
+                targets, players = {}, {}
+                status, items = await lan.collect(local, targets, players, recent=recent, index=i)
+                self.assertEqual(status, "ready")
+                self.assertFalse(targets or players)
+                self.assertIn(dns.ENUMERATION, seen)
+                self.assertIn(dynamic, seen)
+                self.assertNotIn("_bad--label._udp.local.", seen)
+                self.assertNotIn("_anything._tcp.invalid.", seen)
+                self.assertLessEqual(len(seen), len(lan.SERVICES) + lan.WINDOW + dns.MAX_TYPES + 1)
+                self.assertTrue(all(b.async_cancel.await_count == 1 for b in sent))
+                if i < 2:
+                    (row,) = items
+                    self.assertEqual(row["profiles"], ["Creality K2"])
+                    self.assertEqual(row["kind"], "print3d")
+                    self.assertFalse(
+                        any(x in json.dumps(row) for x in (IP, "ABCDEF", "Lab", "Private"))
+                    )
+                    extra.append(row["id"])
+                else:
+                    self.assertFalse(items)
+                announced.clear()
+                if i == 1:
+                    available.clear()
+                seen.clear()
+            self.assertEqual(extra[0], extra[1])
+            recent[dynamic] = time.monotonic() - 150
+            await lan.mdns(local, recent=recent)
+            self.assertNotIn(dynamic, seen)
+            self.assertFalse(recent)
+            # A device replying solely to one of the rotating queries is
+            # still queried in the next window, with no cached endpoint.
+            available.add(lan.ROTATING[0])
+            self.assertTrue(await lan.mdns(local, recent=recent, index=0))
+            seen.clear()
+            self.assertTrue(await lan.mdns(local, recent=recent, index=1))
+            self.assertIn(lan.ROTATING[0], seen)
+
+    def test_dynamic_names_and_known_service_boundaries(self):
+        for invalid in (
+            "_bad--label._udp.local.",
+            "_test._sub._xyz._tcp.local.",
+            "_123._udp.local.",
+            "_x._tcp.example.",
+            "_safe\\000._tcp.local.",
+            "_http._tcp.local.",
+            "_googlecast._tcp.local.",
+            "_wled._tcp.local.",
+            "_a" + "z" * 70 + "._tcp.local.",
+        ):
+            self.assertIsNone(lan.advertised(invalid), invalid)
+        self.assertIsNotNone(lan.advertised("_vendor-123._udp.local."))
+        windows = [
+            lan.round_services(i) for i in range((len(lan.ROTATING) + lan.WINDOW - 1) // lan.WINDOW)
+        ]
+        self.assertTrue(all(len(batch) <= len(lan.SERVICES) + lan.WINDOW for batch in windows))
+        self.assertTrue(set(lan.ROTATING) <= {s.kind for batch in windows for s in batch})
+        self.assertEqual(lan.round_services(len(windows)), windows[0])
+        service = "_creality-id._udp.local."
+        for model, result in (
+            ("K2-Pro", "Creality K2 Pro"),
+            ("K2Plus", "Creality K2 Plus"),
+            ("K2 SE", "Creality K2 SE"),
+            ("K20", "Creality"),
+        ):
+            info = ServiceInfo(service, model + "." + service, port=1234, server="test.local.")
+            self.assertEqual(profiles.creality_model(info), result)
+
+    async def test_udp_names_never_become_pairing_candidates_and_unknown_types_are_private(self):
+        replies = {
+            "_airplay._udp.local.": {"a" * 64: IP},
+            "_new-device-serial._tcp.local.": {"b" * 64: "192.168.65.81"},
+        }
+        with patch.object(dns, "browse_many", AsyncMock(return_value=replies)):
+            items = lan.summarize(await lan.mdns([object()]))
+        self.assertEqual([x["kind"] for x in items], ["tv", "other"])
+        self.assertEqual(items[1]["profiles"], ["DNS-SD"])
+        self.assertNotIn("serial", json.dumps(items))
+
+    def test_ssdp_inventory_is_closed_and_does_not_add_setup_targets(self):
+        self.assertIn(b"ST: ssdp:all", lan.ssdp_query(inventory=True))
+        for target, (kind, label) in upnp.PROFILES.items():
+            packet = (
+                f"HTTP/1.1 200 OK\r\nST: {target}\r\nUSN: uuid:{UID}::{target}\r\n"
+                "LOCATION: http://example.invalid/ignore\r\n\r\n"
+            ).encode()
+            (row,) = lan.ssdp_rows(packet)
+            self.assertFalse(lan.ssdp(packet))
+            self.assertFalse(lan.ssdp_rows(packet.replace(b"ST: ", b"ST: bad", 1)))
+            (projected,) = lan.summarize([(row[0], row[1], IP, row[2])])
+            self.assertEqual(projected["kind"], kind)
+            self.assertEqual(projected["via"], "SSDP")
+            self.assertEqual(projected["profiles"], [label])
+            profiles.validate(kind, [label], "SSDP")
+        display = ("tv", "samsung", IP, "SSDP/Samsung TV")
+        receiver = ("media", UID, IP, "SSDP")
+        self.assertEqual(lan.summarize([display, receiver]), lan.summarize([receiver]))
+        hp = ("printer", "xyz", IP, "IPP")
+        self.assertEqual(
+            lan.summarize([hp, ("printer", "abc", IP, "SSDP/UPnP-Druck")]), lan.summarize([hp])
+        )
+
     def test_ssdp_only_renderers_and_no_location(self):
         packet = (
             f"HTTP/1.1 200 OK\r\nST: {lan.RENDERER}\r\nUSN: uuid:{UID}::{lan.RENDERER}\r\n"
@@ -121,7 +261,7 @@ class Multicast(unittest.IsolatedAsyncioTestCase):
             properties={"id": uid, "md": "Testgerät", "fn": "Salon"},
         )
 
-        async def service(profiles, local, observe):
+        async def service(profiles, local, observe, **kwargs):
             observe(kind, info, uid, IP)
             return {kind: {uid: IP}, "_airplay._tcp.local.": {"0" * 64: IP}}
 
@@ -218,20 +358,30 @@ class Multicast(unittest.IsolatedAsyncioTestCase):
             }
             <= expected
         )
-        self.assertEqual({s.kind for s in lan.SERVICES if s.port is None}, expected)
-        replies = {name: {"a" * 64: IP} for name in expected}
-        with patch.object(dns, "browse_many", AsyncMock(return_value=replies)):
-            items = lan.summarize(await lan.mdns([object()]))
-        self.assertEqual({row["kind"] for row in items}, set(profiles.GROUPS) - {"workstation"})
-        for row in items:
+        self.assertEqual({s.kind for s in lan.SERVICES if s.port is None}, profiles.DIRECT)
+        self.assertTrue(all(lan.advertised(name) for name in expected))
+        queries = {s.kind for s in lan.SERVICES} | expected
+        self.assertGreaterEqual(len(queries), 700)
+        self.assertNotIn("_wled._tcp.local.", queries)
+        for group, values in profiles.GROUPS.items():
+            replies = {name + ".local.": {"a" * 64: IP} for name in values.services}
+            if not replies:
+                continue
+            with patch.object(dns, "browse_many", AsyncMock(return_value=replies)):
+                (row,) = lan.summarize(await lan.mdns([object()]))
+            self.assertEqual(row["kind"], group)
             self.assertEqual(
-                row["profiles"], sorted(set(profiles.GROUPS[row["kind"]].services.values()))
+                row["profiles"], sorted(set(values.services.values()))[: profiles.MAX_LABELS]
             )
-            profiles.validate(row["kind"], row["profiles"])
-        maximum = max(items, key=lambda row: len(json.dumps(row)))
-        rows = [maximum | {"id": lan.key("sample", i)} for i in range(lan.MAX)]
+            profiles.validate(group, row["profiles"])
+        labels = sorted(profiles.LABELS["registered"], key=lambda x: -len(json.dumps(x)))
+        rows = [
+            item("registered", i) | {"profiles": sorted(labels[: profiles.MAX_LABELS])}
+            for i in range(lan.MAX)
+        ]
         self.assertLessEqual(
-            len(json.dumps({"at": time.monotonic(), "status": "ready", "items": rows})), 16384
+            len(json.dumps({"at": time.monotonic(), "status": "ready", "items": rows})),
+            lan.MAX_SNAPSHOT,
         )
 
     async def test_isolated_failures_are_reported(self):
@@ -302,6 +452,29 @@ class Register(unittest.IsolatedAsyncioTestCase):
         fresh.erase(P)
         announce(d, item())
         self.assertEqual(fresh.notice(P)["count"], 1)
+
+    async def test_creality_automatic_notice_and_profile_isolation(self):
+        self.grant(4)
+        k2 = item("print3d", "printer") | {"profiles": ["Creality K2"]}
+        announce(self.directory, k2)
+        alert = self.directory.notice(P, renew=True)
+        self.assertEqual(alert["kinds"], ["Creality K2"])
+        (row,) = self.state()["devices"]
+        self.assertEqual(row["features"], "3D-Drucker")
+        self.assertFalse(row["managed"] or row["level"])
+        self.directory.acknowledge(P, alert["batch"])
+        announce(self.directory)
+        self.assertIsNone(self.directory.notice(P, renew=True))
+        announce(self.directory, k2)
+        self.assertIsNone(self.directory.notice(P, renew=True))
+        for bad in (
+            k2 | {"profiles": ["Creality K2 user input"]},
+            k2 | {"via": "SSDP"},
+            item("other") | {"profiles": ["arbitrary service"]},
+            item("printer") | {"profiles": ["UPnP-Druck"]},
+        ):
+            announce(self.directory, bad)
+            self.assertEqual(self.state()["status"], "error")
 
     async def test_passive_profiles_are_label_only_and_changes_do_not_reannounce(self):
         self.grant(4)
@@ -426,7 +599,7 @@ class Register(unittest.IsolatedAsyncioTestCase):
             announce(self.directory, item(), age=age)
             self.assertEqual(self.state()["status"], "stale")
             self.assertEqual(self.state()["devices"], [])
-        self.directory.path.write_bytes(b" " * 17000)
+        self.directory.path.write_bytes(b" " * (lan.MAX_SNAPSHOT + 1))
         self.assertEqual(self.state()["status"], "error")
 
     async def test_microphone_shows_only_an_existing_grant(self):

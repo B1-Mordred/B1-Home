@@ -169,12 +169,13 @@ class Engine(unittest.IsolatedAsyncioTestCase):
         ):
             self.assertIsNone(reader.observed(SimpleNamespace(server=host), IP))
 
-        async def service(profiles, local, observe):
+        async def service(profiles, local, observe, **kwargs):
             info = SimpleNamespace(server="airgradient_112233445566.local.")
             observe("_http._tcp.local.", info, "opaque", IP)
             return {
                 "_http._tcp.local.": {"opaque": IP},
                 "_https._tcp.local.": {"additional": IP},
+                "_airgradient._tcp.local.": {"family": IP},
             }
 
         hints = {}
@@ -186,6 +187,7 @@ class Engine(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(status, "ready")
             self.assertNotIn(IP, json.dumps(items))
             self.assertNotIn(MAC, json.dumps(items))
+            self.assertEqual([x["kind"] for x in items], ["unknown"])
             self.assertEqual(hints[items[0]["id"]]["ip"], IP)
         with (
             patch.object(lan.dns, "browse_many", service),
