@@ -29,3 +29,10 @@
 .b1Player video:fullscreen{max-height:100vh}
 .b1Player audio{margin:12vh auto}
 @media(max-width:600px){#cinemaArt{display:none}#cinemaDetails{grid-template-columns:1fr}#cinemaPanel label{flex-wrap:wrap}#cinemaPanel .cinemaLine{gap:6px}#cinemaPanel .cinemaLine select{flex:auto}#cinemaPanel #cinemaTarget{max-width:77vw}}
+
+.b1Player .mediaFormat,.b1Player .mediaTime{display:block;color:#a6e2f5;line-height:1.55;overflow-wrap:anywhere}
+.b1Player .mediaTime{font-variant-numeric:tabular-nums}
+.b1Player .streamControls{display:flex;flex-wrap:wrap;align-items:center;gap:.45rem}
+.b1Player .streamControls input{width:7rem;max-width:100%}
+.b1Player .mediaStage:fullscreen{display:flex;flex-direction:column;background:#02070b;padding:.75rem;overflow:auto}
+.b1Player .mediaStage:fullscreen video{min-height:0;max-height:none;flex:1}
