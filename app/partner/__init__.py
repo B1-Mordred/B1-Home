@@ -438,7 +438,8 @@ class Lab:
             return dict(options=practice.samples(a["steps"]))
         if op == "inspect":
             rev, rows = twin.read(self.db, p)
-            return dict(text=twin.snapshot(d, p, rows), issues=coach.suggestions(d, p, rows))
+            return dict(text=twin.snapshot(d, p, rows),
+                        issues=coach.suggestions(d, p, rows, include_stock=False))
         if op == "notes":
             person = a["person"]
             if person and person not in [r["person"] for r in self.people(p)]:

@@ -129,6 +129,21 @@ class Lab(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):
             await self.lab("inspect")
 
+    async def test_inspection_reports_each_shortage_once_without_dropping_other_tips(self):
+        for i in range(8):
+            await self.add(row(f"Teil {i}", stock=4 if i < 6 else i, need=6, path="Soll.txt"))
+        self.document("Soll.txt", "Neue Revision")
+        before = twin.read(self.db, P)
+        for _ in range(2):
+            report = await self.lab("inspect")
+            text = "\n".join([report["text"], *report["issues"]])
+            self.assertIn("Dateistand geändert", text)
+            for i in range(6):
+                self.assertEqual(text.count(f"Teil {i} · 2 Stück fehlen"), 1)
+            self.assertEqual(text.count("Stück fehlen"), 6)
+        self.assertEqual(twin.read(self.db, P), before)
+        self.assertIn("Stück fehlen", str(coach.suggestions(self.d, P, before[1])))
+
     async def test_limits_affine_chain_manual_dependency_and_restore(self):
         old = await self.add(row())
         await self.add(row("Einsatz", "70", driver="Rohr", high="75", need=3, stock=1))

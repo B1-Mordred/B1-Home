@@ -85,12 +85,13 @@ def context(d, p, text, person=""):
     return dump(values[:5]) if values else ""
 
 
-def suggestions(d, p, rows):
+def suggestions(d, p, rows, *, include_stock=True):
     tips = []
     stale = twin.changed(d, p, rows)
     if stale:
         tips.append("Dateistand geändert · " + ", ".join(stale[:5]) + ". Maße oder Belege neu prüfen.")
-    tips.extend(twin.questions(d.inventory.project_rows(p, rows))[:5])
+    if include_stock:
+        tips.extend(twin.questions(d.inventory.project_rows(p, rows))[:5])
     for n in notes(d.db, p):
         if n["expires"] <= time.time():
             tips.append("Erinnerung neu bestätigen · " + n["topic"])

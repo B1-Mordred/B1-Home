@@ -301,8 +301,8 @@ def snapshot(d, p, rows):
     return "\n".join(
         [
             f"{p} · {len(rows)} Merkmale",
-            *(describe(v) for v in rows.values()),
             *questions(rows),
+            *(describe(v) for v in rows.values()),
             d.board.briefing(p),
         ][:145]
     )[:28000]
