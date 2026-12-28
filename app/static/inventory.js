@@ -129,7 +129,7 @@ window.inventoryUI=({panel,sendAction,confirmAction,action,bind,options,block,re
     hide("Movement",row.level<2||!!row.archived);hide("Restore",!row.archived||!row.own||data.level<2);
     el("Move").disabled=row.level<2||!!row.archived;
     text("Meta",[row.kind==="asset"?"Einzelgegenstand":"Verbrauchsmaterial",row.code,
-      row.archived?"Archiv":row.mode==="read"?"Freigabe zum Lesen":row.own?"Eigener Artikel":"Zur Buchung freigegeben"].join("  ·  "));
+      row.archived?"Archiv":row.own?"Eigener Artikel":row.mode==="read"||row.level<2?"Freigabe zum Lesen":"Zur Buchung freigegeben"].join("  ·  "));
     hide("Plan",row.level<2||!!row.archived);
     hide("Catalog",!row.own||!!row.archived);
     hide("Pictures",!data.vision||!row.own||!!row.archived||(!canEdit&&!row.photo));

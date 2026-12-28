@@ -137,6 +137,27 @@ class Browser(baseline.Browser):
             await expect(page.locator("#invMeta")).to_be_empty()
             self.assertEqual(self.front.desk.inventory.get(owner,ident)["stock"],8)
 
+    async def test_inventory_shows_effective_level_when_owner_retains_book_mode(self):
+        from app import authority
+        async with self.inventory_selection() as (page,owner,ident,_):
+            desk=self.front.desk
+            meta,move=page.locator("#invMeta"),page.locator("#invMove")
+            await expect(meta).to_contain_text("Zur Buchung freigegeben")
+            desk.set_policy(owner,1,dict.fromkeys(authority.TOOLS,1))
+            fresh=desk.inventory.get("Allgemein",ident)
+            self.assertEqual((fresh["mode"],fresh["level"]),("book",1))
+            await move.click()
+            await expect(meta).to_contain_text("Freigabe zum Lesen")
+            await expect(move).to_be_hidden()
+            await page.click("#deskReload")
+            await expect(meta).to_contain_text("Freigabe zum Lesen")
+            await expect(move).to_be_disabled()
+            self.assertEqual(desk.inventory.get(owner,ident)["stock"],8)
+            desk.set_policy(owner,2,dict.fromkeys(authority.TOOLS,2))
+            await page.click("#deskReload")
+            await expect(meta).to_contain_text("Zur Buchung freigegeben")
+            await expect(move).to_be_enabled()
+
     async def test_inventory(self):
         async with async_playwright() as pw:
             browser = await pw.chromium.launch(headless=True, executable_path=os.getenv("CHROMIUM"),
