@@ -504,7 +504,9 @@ class Operations:
             q.update(rows=rows)
             if k=="eml":
                 q["letter"]=mailbox12.parse(blob)
-            return "Import ungeprüfter Inhalte\n"+"\n\n".join(personal.outlook(x)+
+            notice=("ICS-Standardwerte für alle Termine · Priorität 2 (normal), Erinnerung 15 Minuten vorher, "
+                    "Kontaktfeld leer, offen und ohne Verknüpfung.\n" if k=="ics" else "")
+            return "Import ungeprüfter Inhalte\n"+notice+"\n\n".join(personal.outlook(x)+
                                                       personal.validate(self.db,p,x) for x in rows)+cal.overlaps(rows)
         opts=await connections.call(p,"options")
         q["options"]=opts

@@ -48,6 +48,24 @@ class Organizer(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):
             appointment(repeat="FREQ=SECONDLY;COUNT=500000")
 
+    async def test_ics_preview_explains_local_defaults_and_omits_contact(self):
+        for all_day in (False,True):
+            with self.subTest(all_day=all_day):
+                event=appointment(due=t(23,0 if all_day else 9),end=t(24,0 if all_day else 10),
+                                  allDay=all_day,place="Werkstatt",body="Ablauf",contact="Kontaktprobe",
+                                  priority=3,lead=45,repeat="FREQ=DAILY;COUNT=4",exclude=[t(25,0 if all_day else 9)])
+                raw=pe.ics(event,"probe")
+                for private in (b"Kontaktprobe",b"VALARM",b"PRIORITY"):
+                    self.assertNotIn(private,raw)
+                self.assertEqual(pe.calendar(raw),[dict(event,lead=15,priority=2,contact="")])
+                preview=await self.ask("ics",data=encoded(raw))
+                for note in ("ICS-Standardwerte","Priorität 2","15 Minuten vorher","Kontaktfeld leer"):
+                    self.assertIn(note,preview["preview"])
+                self.assertFalse(pe.items(self.db,self.p))
+                for unsafe in (b"BEGIN:VALARM",b"METHOD:REQUEST"):
+                    with self.assertRaises(ValueError):
+                        await self.ask("ics",data=encoded(raw.replace(b"END:VEVENT",unsafe+b"\r\nEND:VEVENT")))
+
     async def test_conflicts_repeat_and_per_occurrence_alert(self):
         event=appointment(repeat="FREQ=WEEKLY;COUNT=3")
         await self.act("card",item=event)

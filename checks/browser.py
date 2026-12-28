@@ -510,6 +510,9 @@ async def main():
                             await page.click("#newCard")
                             await page.select_option("#entryType","event")
                             await page.fill("#entryTitle","Serientermin Atlas")
+                            await page.fill("#entryContact","Kontaktprobe")
+                            await page.select_option("#entryPriority","3")
+                            await page.fill("#entryLead","45")
                             await page.fill("#entryDue","2027-01-04T10:00")
                             await page.fill("#entryEnd","2027-01-04T11:00")
                             await page.select_option("#repeatMenu","WEEKLY")
@@ -519,6 +522,21 @@ async def main():
                             await page.wait_for_selector('#preview:has-text("FREQ=WEEKLY")')
                             await page.click('#confirm button[value="yes"]')
                             await page.wait_for_selector('#agendaList:has-text("Serientermin Atlas")')
+                            await page.click('#agendaList button:text-is("ICS")')
+                            await page.wait_for_selector('#preview:has-text("Kontaktfeld, Priorität, Erinnerung")')
+                            await page.click('#confirm button[value="no"]')
+                            await page.click('#agendaList button:text-is("Als Vorlage")')
+                            await page.wait_for_selector("#entryContact")
+                            await page.wait_for_selector('#entryLabel:has-text("Neuer Eintrag")')
+                            assert await page.input_value("#entryContact")=="Kontaktprobe"
+                            assert await page.input_value("#entryPriority")=="3"
+                            assert await page.input_value("#entryLead")=="45"
+                            assert await page.input_value("#repeatSkip")=="2027-01-11"
+                            await page.click("#storeCard")
+                            await page.wait_for_selector('#preview:has-text("Anlegen")')
+                            await page.click('#confirm button[value="no"]')
+                            assert await page.locator("#agendaList [data-entry]").count()==1
+                            await page.click("#clearCard")
                             await page.click("#schedulePanel summary")
                             await page.fill("#calStart","2027-01-01")
                             await page.click("#showCalendar")

@@ -128,7 +128,16 @@ window.jarvisUI=({panel,levels,sendAction,confirmAction,action,bind,options,bloc
       else row.append(action("Antwort entwerfen",()=>focusEdit({kind:"draft",title:"Re: "+c.title,contact:c.contact,parent:id})));
       if(kind==="event")row.append(action("Vorbereiten",async()=>agendaText((await ask("summary",{mode:"vorbereiten",id})).text)),
         action("Mit Projektwissen",()=>pro.prepare(id,c.due)));
-      if(["event","draft"].includes(kind))row.append(action(kind==="event"?"ICS":"EML",async()=>saveDownload(await ask("export",{id}))));
+      if(kind==="event")row.append(action("ICS",async()=>{
+        const notice="ICS-Datei herunterladen?\nEnthalten sind Titel, Beginn und Ende, Ganztägigkeit, Ort, Notizen, Serie und Ausnahmen. Prüfe die Notizen auf persönliche Angaben.\n"+
+          "Kontaktfeld, Priorität, Erinnerung, Verknüpfungen und Erledigt-Status fehlen. Beim ICS-Import setzt B1 Priorität 2 und 15 Minuten Vorlauf. Für eine Kopie im Projekt wähle „Als Vorlage“.";
+        if(await confirmAction(notice)&&panel.open)saveDownload(await ask("export",{id}));
+      }),action("Als Vorlage",async()=>{
+        const {item}=await detail();
+        focusEdit({...item,id:0,parent:0,done:false});
+        return "Neuer Entwurf mit Kontakt, Priorität und Erinnerung. Erst nach Bestätigung im Projekt gespeichert.";
+      }));
+      if(kind==="draft")row.append(action("EML",async()=>saveDownload(await ask("export",{id}))));
       if(kind==="draft"&&data.connect&&!c.done)row.append(action("Versand prüfen",()=>apply("deliver",{id,rev})));
       row.append(action(c.done?"Öffnen":"Erledigt",async()=>{
         const item=(await detail()).item;
