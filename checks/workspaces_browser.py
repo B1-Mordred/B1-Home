@@ -114,6 +114,44 @@ class Browser(baseline.Browser):
             finally:
                 await browser.close()
 
+    async def test_application_revocation_clears_source_and_desktop(self):
+        desk = self.front.desk
+        desk.files.root = Path(self.temp.name) / "revoked"
+        desk.files.root.mkdir()
+        desk.files.write("Allgemein", "Probe.txt", "Nur im Test", None)
+        desk.set_policy("Allgemein", 4, dict.fromkeys(authority.TOOLS, 4))
+        async with async_playwright() as pw:
+            browser = await pw.chromium.launch(
+                headless=True, executable_path=os.getenv("CHROMIUM"),
+                args=["--disable-dev-shm-usage", "--disable-gpu", "--disable-background-networking"],
+            )
+            try:
+                page = await browser.new_page(reduced_motion="reduce")
+                page.set_default_timeout(9000)
+                await page.goto(str(self.site.make_url("/")))
+                await page.fill("#code", integration.secret("login"))
+                await page.click("#login button")
+                await page.click("#work")
+                await page.wait_for_selector('#deskProject:has-text("Allgemein")')
+                await page.evaluate("window.goWorkspace('apps')")
+                await page.click("details:has(#newSource) > summary")
+                await page.select_option("#appPath", "Probe.txt")
+                await page.click("#readSource")
+                await expect(page.locator("#newSource")).to_have_value("Nur im Test")
+                await page.evaluate("()=>refresh()")
+                await expect(page.locator("#newSource")).to_have_value("Nur im Test")
+                await page.evaluate("""()=>{
+                    desktopImage.src=document.createElement("canvas").toDataURL();
+                    desktopImage.hidden=false;
+                }""")
+                desk.set_policy("Allgemein", 1, dict.fromkeys(authority.TOOLS, 1))
+                await page.evaluate("()=>refresh()")
+                await expect(page.locator("#desk")).to_be_hidden()
+                await expect(page.locator("#newSource")).to_have_value("")
+                self.assertTrue(await page.evaluate("desktopImage.hidden&&!desktopImage.hasAttribute('src')"))
+            finally:
+                await browser.close()
+
     async def test_console(self):
         desk = self.front.desk
         desk.set_policy("Allgemein", 4, dict.fromkeys(authority.TOOLS, 4))

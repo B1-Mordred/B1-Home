@@ -134,8 +134,12 @@
     if(!s.desk||searches.some(o=>o.project&&o.project!==s.project))window.clearSearchOptions();
     if(!state)return;
     const id=panel.dataset.section;
-    const revoked=(original||editorDirty()||["nodes","world","life","inventory","assistance","locations","rooms","personal","partner","overview","dimensions"].includes(id))
-      &&state.policy.epoch!==s.policyEpoch||["dimensions","partner"].includes(id)&&!s.partner;
+    const loaded=original||editorDirty()||val("newSource")||val("officeBody")||
+      !$("desktopImage").hidden||!$("dynamicImage").hidden;
+    const scoped=["nodes","world","life","inventory","assistance","locations","rooms","personal",
+      "partner","overview","dimensions","apps","flows"].includes(id);
+    const revoked=(loaded||scoped)&&state.policy.epoch!==s.policyEpoch||
+      ["dimensions","partner"].includes(id)&&!s.partner;
     if(!s.desk||state.project!==s.project||revoked)window.deskReset();
   };
   panel.onclose=()=>{if(!panel.open&&$("main").dataset.view==="work"){reset();window.consoleUI.returnFromWork();}};

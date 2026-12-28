@@ -2,6 +2,10 @@
 
 Für die neuen Funktionen und Freigabegrenzen gilt die [Anleitung zu JARVIS 2.0](JARVIS-2.md). Der Arbeitsbereich ist in der angemeldeten Weboberfläche unter **Arbeit** verfügbar. Wähle vorher in **Gedächtnis & Skills** ein Projekt. Der Bereich setzt ein aktives lokales Gedächtnis voraus. Die Oberfläche kennt einen Besitzer. Projekte trennen Daten nach Thema, alle Projekte teilen sich denselben Anmeldecode.
 
+## Rechtewechsel bei geöffneten Dateien
+
+Ändern sich die Projektrechte, schließt JARVIS bei der nächsten Statusprüfung auch die Anwendungen und Abläufe. Geladene Quelltexte und Desktopvorschauen werden verworfen. Speichere eigene Entwürfe vor einer geplanten Änderung der Freigaben.
+
 ## Zeitpläne für Python-Skills prüfen
 
 Unter **Automatik → Zeitpläne** zeigt eine ausgesetzte Python-Regel den Grund. Über den Versionsnamen gelangst du zum zugehörigen Skill. Prüfe dort **Zusätzliche Rechte dieser Version → In bestätigten Regeln**. Ein Entzug sperrt die Ausführung. Ist der Termin bereits verstrichen und die Regel pausiert, kann sie erst nach erneuter Freigabe und ausdrücklichem **Fortsetzen** wieder laufen. Ein manuell gesetzter Pausenstatus bleibt erhalten.
