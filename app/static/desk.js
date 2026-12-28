@@ -862,7 +862,8 @@
     const out=await sendAction("tool",{path,app,term:val("toolTerm")});
     if(path!==val("toolPath")||app!==val("toolApp"))return "Auswahl geändert. Bitte erneut öffnen.";
     const target=app==="text"&&!out.truncated?path:"Ergebnis.txt";
-    if(!await replaceEditor(out.text,target,{path,hash:out.hash,bytes:out.bytes,format:out.textFormat}))return "Entwurf behalten.";
+    const source={path,hash:out.hash,bytes:out.bytes,format:out.textFormat,partial:app!=="text"||out.truncated};
+    if(!await replaceEditor(out.text,target,source))return "Entwurf behalten.";
     for(const link of out.links)if(state.files.includes(link))$("localLinks").append(action(link,()=>{
       $("toolPath").value=link;return applyTool();
     }));
@@ -877,7 +878,12 @@
     return {path:val("targetFile"),body:val("editor")};
   };
   bind("saveFile",()=>change("write",{...file(),expected:original?.path===val("targetFile")?original.hash:null}));
-  bind("patchFile",()=>change("patch",file()));
+  bind("patchFile",()=>{
+    const data=file();
+    if(!original||original.partial||original.path!==data.path)
+      throw Object.assign(new Error("Für den Patch zuerst die vollständige Textdatei öffnen und den ursprünglichen Pfad verwenden."),{field:$("targetFile")});
+    return change("patch",{...data,sourceHash:original.hash});
+  });
   bind("ghRead",async()=>{
     const r=await sendAction("github",{path:val("githubPath")});
     if(!await replaceEditor(r.text,""))return "Entwurf behalten.";

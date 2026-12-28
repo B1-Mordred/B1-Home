@@ -69,3 +69,37 @@ class Editor(unittest.IsolatedAsyncioTestCase):
             proposal = await self.request("write",path=target.name,body=body,expected=current["hash"])
             self.assertEqual(proposal.status,422)
             self.assertEqual(target.read_bytes(),source)
+
+    async def test_patch_requires_same_source_at_preview_and_confirmation(self):
+        source = self.project / "Quelle.txt"
+        target = self.project / "Quelle.txt.patch"
+        source.write_text("A\nB\nC\n")
+        loaded = await (await self.request("tool",path=source.name)).json()
+        data = dict(path=source.name,body="A\nX\nC\n")
+        self.assertEqual((await self.request("patch",**data)).status,422)
+        data["sourceHash"]=loaded["hash"]
+        for external in ("A\nB\nD\nC\n","A\nB\nD\n","A\nB\n",None):
+            source.write_text(loaded["text"])
+            proposal=await self.request("patch",**data)
+            if external is None:
+                source.unlink()
+            else:
+                source.write_text(external)
+            self.assertEqual((await self.confirm(proposal)).status,422)
+            self.assertEqual((await self.request("patch",**data)).status,422)
+            self.assertFalse(target.exists())
+        source.write_text("A\nB\nD\nC\n")
+        fresh=await (await self.request("tool",path=source.name)).json()
+        proposal=await self.request("patch",path=source.name,body="A\nX\nD\nC\n",sourceHash=fresh["hash"])
+        self.assertEqual((await self.confirm(proposal)).status,200)
+        self.assertIn(" D\n",target.read_text())
+        self.assertNotIn("-D\n",target.read_text())
+        self.assertEqual(source.read_text(),fresh["text"])
+
+    async def test_patch_limit_includes_removed_lines(self):
+        source=self.project/"Gross.txt"
+        source.write_text("A"*64000)
+        loaded=await (await self.request("tool",path=source.name)).json()
+        result=await self.request("patch",path=source.name,body="B"*64000,sourceHash=loaded["hash"])
+        self.assertEqual(result.status,422)
+        self.assertIn("Patch zu groß",await result.text())

@@ -717,7 +717,9 @@ class Desk:
                     workspace.check(name)
                     if '"' in name or " " in name:
                         raise ValueError()
-                    raw=self.files.read(p,name)
+                    raw=self.files.current(p,name)
+                    if raw is None or workspace.digest(raw)!=data.get("sourceHash"):
+                        raise workspace.EditorError("Patchquelle fehlt oder wurde geändert. Entwurf als Kopie sichern, Quelle neu öffnen und Änderungen abgleichen.")
                     old=raw.decode("utf-8")
                     body=workspace.editor_text(raw,body)
                     if old==body or len(old)>128000:
@@ -740,6 +742,8 @@ class Desk:
                     body=workspace.editor_text(old,body)
                 detail=("Neu anlegen" if old is None else "Vorhandene Datei ersetzen")+f" · {name}\n\n{body}"
                 payload={"path":name,"body":body,"expected":expected}
+                if action=="patch":
+                    payload["source"]=(data["path"].strip(),data["sourceHash"])
         elif action in ("enable","disable","rescan"):
             detail={"enable":"Ordner für den lokalen Index und die Änderungsüberwachung freigeben",
                     "disable":"Ordnerüberwachung beenden und Dateiindex entfernen",
@@ -900,6 +904,11 @@ class Desk:
                   "Für die Suche unter „Wissen“ auf „Ordner freigeben“ klicken.")
             result={"text":"Datei importiert. "+hint,"hash":sha,"scan":scan}
         elif action in ("write","patch"):
+            if action=="patch":
+                source,digest=a["source"]
+                raw=self.files.current(p,source)
+                if raw is None or workspace.digest(raw)!=digest:
+                    raise workspace.EditorError("Patchquelle seit der Vorschau geändert. Bitte neu öffnen und Änderungen abgleichen.")
             sha=self.files.write(p,a["path"],a["body"],a["expected"])
             result={"text":"Gespeichert und geprüft · "+a["path"],"hash":sha}
             if action=="write":
