@@ -1013,6 +1013,7 @@ async function loadMemory(offset=0){
     if(mark!==libraryEpoch||!active)return;
     pageOffset=offset;showMode(state);
     $("scope").value=state.project;$("private").checked=state.private;$("dictation").checked=state.voiceMemory;
+    explainDictation();
     $("minderror").textContent=state.message;
     $("scopes").replaceChildren(...(state.scopes||[]).map(s=>new Option(s,s)));
     $("mindcontents").hidden=state.private||!state.enabled;
@@ -1048,6 +1049,12 @@ async function loadMemory(offset=0){
     }
   }
 }
+function explainDictation(){
+  const hint=$("dictationPause");
+  hint.hidden=!$("private").checked;
+  hint.textContent=hint.hidden?"":"Sprachlernen pausiert im privaten Gespräch. Die gespeicherte Wahl gilt erst nach dem Verlassen des Privatmodus.";
+}
+$("private").addEventListener("change",explainDictation);
 $("knowledge").onclick=()=>{$("library").showModal();loadMemory();};
 $("updateMind").onclick=()=>loadMemory(pageOffset);
 $("prev").onclick=()=>loadMemory(Math.max(0,pageOffset-20));

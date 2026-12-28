@@ -2164,7 +2164,8 @@
     <label>Projekt wählen oder anlegen<input id="scope" list="scopes" maxlength="48" required></label>
     <datalist id="scopes"></datalist>
     <label class="toggle"><input id="private" type="checkbox">Privates Gespräch ohne Langzeitspeicher und Lernen</label>
-    <label class="toggle"><input id="dictation" type="checkbox">Auch Spracheingaben im Browser zum Lernen verwenden</label>
+    <label class="toggle"><input id="dictation" type="checkbox" aria-describedby="dictationPause">Auch Spracheingaben im Browser zum Lernen verwenden</label>
+    <p id="dictationPause" role="status" hidden></p>
     <small>Änderungen beginnen ein neues Gespräch. Die Wahl gilt für diese Anmeldung.
       Eine dauerhafte Lernfreigabe schaltet das Sprachgedächtnis im gewählten Projekt wieder ein.
       Abwählen beendet diese Freigabe in diesem Browser. Das Aktivierungswort prüft keine Identität.</small>
