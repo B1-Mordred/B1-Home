@@ -65,6 +65,8 @@ Unter **Einstellungen → Stimme & Persönlichkeit** ein Profil wählen oder mit
 
 **Vorgaben laden** fragt vor dem Verwerfen des Entwurfs nach. **Abbrechen** erhält auch ungespeicherte Eingaben. **Bestätigen** lädt die drei Werksprofile und „Hey Jarvis“ in den Entwurf. **Übernehmen ersetzt anschließend alle Persönlichkeitsprofile auf B1 und löscht eigene Kopien.** Der gewählte Aktivierungstext gilt für alle Eingänge. Um die gespeicherten Profile zu behalten, klappe **Stimme & Persönlichkeit** ohne Übernehmen zu.
 
+**Profilstand veraltet** erscheint, wenn inzwischen ein anderes Fenster gespeichert hat, eine bestätigte Sprachänderung den Profilstand ersetzt hat oder der Webdienst neu gestartet wurde. B1 lehnt das Überschreiben ab. Dein Entwurf bleibt im offenen Fenster sichtbar. Kopiere benötigte Änderungen, klappe **Stimme & Persönlichkeit** zu und öffne den Bereich erneut. Prüfe den neuen Stand, trage deine Änderungen erneut ein und wähle **Übernehmen**. Bei einem alten Browserfenster aus der Zeit vor dem Update lade nach dem Sichern deines Entwurfs die ganze Seite neu.
+
 | Einstellung | Wirkung |
 | --- | --- |
 | Soul | Bis zu 240 Zeichen für Charakter und Ansprache. Beispiel „Du bist aufmerksam und gelassen. Duze mich und komm schnell zum Punkt.“ Keine Kennwörter, privaten Daten oder technischen Anweisungen hinterlegen. |

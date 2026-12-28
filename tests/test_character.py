@@ -1,4 +1,5 @@
 """Local-only personality and activation checks. No recordings or supplied credentials."""
+import asyncio
 import copy
 import unittest
 from unittest.mock import Mock, patch
@@ -84,12 +85,88 @@ class LocalWake(unittest.TestCase):
 
 
 class LocalCharacter(base.Rig, unittest.IsolatedAsyncioTestCase):
+    async def read_profiles(self):
+        response = await self.post("character", action="get")
+        self.assertEqual(response.status, 200)
+        return await response.json()
+
+    async def test_only_the_current_revision_can_replace_all_profiles(self):
+        first, second = await self.read_profiles(), await self.read_profiles()
+        self.assertEqual(first["revision"], second["revision"])
+        draft = first["settings"]
+        draft["profiles"].append(dict(draft["profiles"][0], name="Nordfenster"))
+        draft["active"] = 3
+        response = await self.post("character", action="save", settings=draft, revision=first["revision"])
+        self.assertEqual(response.status, 200)
+        version = (await response.json())["revision"]
+        self.assertNotEqual(version, first["revision"])
+        for extra in ({}, {"revision": None}, {"revision": True}, {"revision": second["revision"]}):
+            stale = await self.post("character", action="save", settings=second["settings"], **extra)
+            self.assertEqual(stale.status, 409)
+            self.assertEqual((await stale.json())["error"]["reason"], "character_changed")
+        current = await self.read_profiles()
+        self.assertEqual((current["revision"], current["settings"]), (version, draft))
+        draft["profiles"][3]["speed"] = 114
+        saved = await self.post("character", action="save", settings=draft, revision=version)
+        self.assertEqual(saved.status, 200)
+        previous = (await saved.json())["revision"]
+        self.front.character = character.Character(self.front)
+        self.assertEqual(self.front.character.data, draft)
+        self.assertNotEqual(self.front.character.revision, previous)
+        self.assertEqual((await self.post("character", action="save", settings=character.defaults(),
+                                          revision=previous)).status, 409)
+
+    async def test_save_rechecks_revision_after_voice_validation(self):
+        initial = await self.read_profiles()
+        slow = initial["settings"]
+        slow["wake"] = "Hallo Komet"
+        alternate = "de_DE-thorsten_emotional-medium"
+        slow["profiles"][0]["voice"] = alternate
+        started, release = asyncio.Event(), asyncio.Event()
+
+        async def list_voices(operation, raw):
+            self.assertEqual(operation, "voices")
+            started.set()
+            await release.wait()
+            return {"voices": [{"id": alternate, "count": 8}]}
+
+        self.h.worker.side_effect = list_voices
+        other = character.defaults()
+        other["profiles"][0]["volume"] = 71
+        with patch.object(self.h.dialog, "reset") as reset:
+            delayed = asyncio.create_task(self.post("character", action="save", settings=slow,
+                                                   revision=initial["revision"]))
+            try:
+                await asyncio.wait_for(started.wait(), 5)
+                winner = await self.post("character", action="save", settings=other,
+                                         revision=initial["revision"])
+                self.assertEqual(winner.status, 200)
+            finally:
+                release.set()
+            self.assertEqual((await delayed).status, 409)
+            reset.assert_not_called()
+        self.assertEqual(self.front.character.data, other)
+        self.assertEqual(json.loads(self.front.voice_headers[character.HEADER]), character.sound(other))
+        self.assertEqual(character.Character(self.front).data, other)
+
+    async def test_confirmed_voice_change_invalidates_browser_draft(self):
+        state = await self.read_profiles()
+        # A confirmed voice command uses this same synchronous local store.
+        changed = character.defaults()
+        changed["profiles"][0]["volume"] = 72
+        self.front.character.save(changed)
+        reply = await self.post("character", action="save", settings=state["settings"],
+                                revision=state["revision"])
+        self.assertEqual(reply.status, 409)
+        self.assertEqual(self.front.character.data, changed)
+
     async def test_persistence_style_boundary_and_revocation(self):
         prefs = character.defaults()
         prefs["wake"] = "Hallo Sternwarte"
         row = prefs["profiles"][0]
         row.update(wit=25, soul="Freundlich und geduldig.", speed=108)
-        self.assertEqual((await self.post("character", action="save", settings=prefs)).status, 200)
+        revision = (await self.read_profiles())["revision"]
+        self.assertEqual((await self.post("character", action="save", settings=prefs, revision=revision)).status, 200)
         saved = character.Character(self.front)
         self.assertEqual(saved.data, prefs)
         headers = self.front.voice_headers[character.HEADER]
@@ -121,7 +198,8 @@ class LocalCharacter(base.Rig, unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.post("character", action="get")).status, 403)
         self.front.sessions[self.sid]["private"] = False
         await self.post("logout")
-        self.assertEqual((await self.post("character", action="save", settings=prefs)).status, 401)
+        self.assertEqual((await self.post("character", action="save", settings=prefs,
+                                          revision=self.front.character.revision)).status, 401)
 
     async def test_preview_uses_only_fixed_text_and_never_arms(self):
         calls = []
@@ -148,6 +226,6 @@ class LocalCharacter(base.Rig, unittest.IsolatedAsyncioTestCase):
                 data[key] = value
             else:
                 data["profiles"][0][key] = value
-            r = await self.post("character", action="save", settings=data)
+            r = await self.post("character", action="save", settings=data, revision=self.front.character.revision)
             self.assertEqual(r.status, 400)
         self.assertEqual(self.front.character.data, character.defaults())

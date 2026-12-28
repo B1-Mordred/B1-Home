@@ -87,7 +87,8 @@ class Playback(base.Rig, unittest.IsolatedAsyncioTestCase):
     async def test_only_one_output_for_multiple_microphones_and_no_text_or_authority(self):
         prefs = character.defaults()
         prefs["profiles"][0].update(cues=["Ich lausche.", "Ganz Ohr."], speed=111)
-        self.assertEqual((await self.post("character", action="save", settings=prefs)).status, 200)
+        revision = self.front.character.revision
+        self.assertEqual((await self.post("character", action="save", settings=prefs, revision=revision)).status, 200)
         self.register()
         await self.arm()
         issued = [await self.wake(i) for i in ("0", "1")]
@@ -130,9 +131,10 @@ class Playback(base.Rig, unittest.IsolatedAsyncioTestCase):
         headers, hit = await self.wake("0")
         self.assertIn("audio", await self.claim(headers, hit["cue"]))
         prefs["profiles"][0]["cues"] = ["Passwort geheim"]
-        self.assertEqual((await self.post("character", action="save", settings=prefs)).status, 400)
+        revision = self.front.character.revision
+        self.assertEqual((await self.post("character", action="save", settings=prefs, revision=revision)).status, 400)
         prefs["profiles"][0]["cues"] = []
-        self.assertEqual((await self.post("character", action="save", settings=prefs)).status, 200)
+        self.assertEqual((await self.post("character", action="save", settings=prefs, revision=revision)).status, 200)
         self.assertFalse(self.h.cues.cache)
         self.h.sound.until = 0
         self.assertNotIn("cue", (await self.wake("0"))[1])

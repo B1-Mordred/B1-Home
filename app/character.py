@@ -215,13 +215,13 @@ def validate(data):
 class Character:
     def __init__(self, front):
         self.front = front
-        self.revision = 0
         front.db.execute("CREATE TABLE IF NOT EXISTS character(slot INTEGER PRIMARY KEY, prefs TEXT NOT NULL)")
         saved = front.db.execute("SELECT prefs FROM character WHERE slot=1").fetchone()
         self.use(validate(json.loads(saved[0])) if saved else defaults())
 
     def use(self, data):
-        self.revision += 1
+        # A browser draft may outlive this process. Never reuse a revision on restart.
+        self.revision = secrets.token_hex(16)
         self.data = data
         self.credit = 0
         self.previous_preview = ""
@@ -307,7 +307,8 @@ async def settings(front, request, sid):
                 voices = (await front.speakers.worker("voices", b""))["voices"]
             except (OSError, ClientError, TimeoutError, ValueError, KeyError):
                 voices = []
-            return web.json_response(dict(settings=character.data, defaults=defaults(), voices=voices, traits=summary(character.data)))
+            return web.json_response(dict(settings=character.data, revision=character.revision,
+                                          defaults=defaults(), voices=voices, traits=summary(character.data)))
         if action not in ("save", "preview", "previewCue"):
             raise ValueError()
         selected = validate(data["settings"])
@@ -344,11 +345,15 @@ async def settings(front, request, sid):
         if (sid not in front.sessions or front.sessions[sid]["private"]
                 or not front.session_valid(front.sessions[sid]) or front.remote):
             raise ValueError()
+        # Voice validation above may yield. Keep the final comparison and write synchronous.
+        if data.get("revision") != character.revision:
+            return fail(409, "Profilstand veraltet. Bitte Stimme & Persönlichkeit erneut öffnen.",
+                        reason="character_changed")
         changed = selected["wake"] != character.data["wake"]
         character.save(selected)
         if changed:
             front.speakers.dialog.reset()
             front.speakers.sound.output(.2)
-        return web.json_response(dict(ok=True, traits=summary(selected)))
+        return web.json_response(dict(ok=True, revision=character.revision, traits=summary(selected)))
     except (ValueError, KeyError, TypeError, OSError, ClientError, TimeoutError):
         return fail(400, "Profil, Bestätigungen, Aktivierungstext und lokal verfügbare Stimme prüfen.")

@@ -4,12 +4,26 @@
   const field=name=>$("character"+name[0].toUpperCase()+name.slice(1));
   const keys=["name","soul","tone","length","wit","humor","curiosity","initiative","directness","pause","room","voice","speaker","speed","variation","volume"];
   let settings, voices=[], defaults, revision=0, pending=false, player=null;
+  let baseRevision=null, dirty=false;
   const message=text=>$("characterMessage").textContent=text;
   const resetNotice=document.createElement("small");
   resetNotice.id="characterResetNotice";
   resetNotice.hidden=true;
   resetNotice.textContent="„Übernehmen“ ersetzt alle Persönlichkeitsprofile auf B1, löscht eigene Kopien und übernimmt den Aktivierungstext für alle Eingänge.";
   field("save").parentElement.after(resetNotice);
+  const conflict=document.createElement("small");
+  conflict.id="characterConflict";
+  conflict.setAttribute("role","alert");
+  conflict.hidden=true;
+  conflict.textContent="Profilstand veraltet. Dein Entwurf bleibt hier sichtbar. Kopiere wichtige Änderungen, klappe „Stimme & Persönlichkeit“ zu und öffne den Bereich erneut.";
+  resetNotice.after(conflict);
+  function stale(){
+    window.cancelSetting(panel);
+    field("save").disabled=field("reset").disabled=true;
+    resetNotice.hidden=true;conflict.hidden=false;
+    message(conflict.textContent);
+  }
+  editor.addEventListener("input",()=>{dirty=true;});
   const more=$("moreVoice"),extra=$("voiceOptions"),arc=$("tempoHit");
   function expand(on){
     extra.hidden=!on;more.setAttribute("aria-expanded",String(on));
@@ -89,9 +103,10 @@
     settings.profiles[settings.active].cues=list;
     display();message("");
   };
-  selector.onchange=()=>{settings.active=Number(selector.value);render();message("");};
+  selector.onchange=()=>{dirty=true;settings.active=Number(selector.value);render();message("");};
   field("new").onclick=()=>{
     if(settings.profiles.length>=8)return;
+    dirty=true;
     const row=structuredClone(settings.profiles[settings.active]);
     let n=1;
     while(settings.profiles.some(p=>p.name.toLowerCase()==="profil "+n))n++;
@@ -101,6 +116,7 @@
   };
   field("remove").onclick=()=>{
     if(settings.profiles.length<=1)return;
+    dirty=true;
     settings.profiles.splice(settings.active,1);settings.active=0;render();
     message("Entfernen wird erst mit Übernehmen gespeichert.");
   };
@@ -109,12 +125,14 @@
     const mark=revision;
     const accepted=await window.askSetting(panel,"Drei Werksprofile laden?",
       "Der aktuelle Entwurf geht sofort verloren. Der Aktivierungstext wird auf „Hey Jarvis“ gesetzt. "+resetNotice.textContent);
-    if(!accepted||mark!==revision||!active||!panel.open||pending)return;
+    if(!accepted||mark!==revision||!active||!panel.open||pending||!conflict.hidden)return;
+    dirty=true;
     settings=structuredClone(defaults);render();resetNotice.hidden=false;
     message("Vorgaben im Entwurf. Schließe den Bereich ohne Übernehmen, um die gespeicherten Profile zu behalten.");
   };
   async function send(action){
-    if(pending||!active||!panel.open)return;
+    if(pending||!active||!panel.open||(action==="save"&&!conflict.hidden))return;
+    if(action==="save"&&!baseRevision){stale();return;}
     if(action!=="get"){
       const bad=settings.profiles.find(row=>row.cues.length>16||row.cues.some(
         s=>s.length>48||!(/^\p{L}[\p{L} .,!?'’…-]*$/u.test(s))||s.match(/\p{L}+/gu).length>5));
@@ -126,14 +144,16 @@
     const mark=revision;
     pending=true;lock(true);message(action==="get"?"Lokale Stimmen werden geladen …":"");
     try{
-      const response=await api("character",action==="get"?{action}:{action,settings});
+      const body=action==="get"?{action}:{action,settings};
+      if(action==="save")body.revision=baseRevision;
+      const response=await api("character",body);
       if(!active||!panel.open||mark!==revision)return;
       if(action==="get"){
         const data=await response.json();
         if(mark!==revision)return;
         ({settings,voices,defaults}=data);
         $("characterRules").textContent="Im aktiven Profil · "+data.traits;
-        saved();render();editor.hidden=false;
+        saved(data.revision);render();editor.hidden=false;
         window.consoleUI.seat();
         requested?.();requested=null;
         message(voices.length?"":"Sprachdienst noch nicht bereit. Einstellungen sind lokal verfügbar.");
@@ -149,10 +169,17 @@
         const result=await response.json();
         if(mark!==revision)return;
         $("characterRules").textContent="Im aktiven Profil · "+result.traits;
-        saved();await refresh();micState();
+        saved(result.revision);await refresh();
+        if(mark!==revision||!active||!panel.open||!conflict.hidden)return;
+        micState();
         message("Gespeichert. Aktives Profil · "+settings.profiles[settings.active].name);
       }
-    }catch(e){if(mark===revision){stopPreview();message(e.message);}}
+    }catch(e){
+      if(mark!==revision)return;
+      stopPreview();
+      if(e.reason==="character_changed")stale();
+      else message(e.message);
+    }
     finally{if(mark===revision){pending=false;lock(false);}}
   }
   function lock(value){
@@ -170,28 +197,26 @@
       requested=()=>locate(id,focus);
       panel.open=true;
     },
-    changed:([key,value])=>{
+    changed:()=>{
       if(!panel.open||!settings||editor.hidden)return;
-      // Do not discard a draft or write to another selected profile.
-      if(settings.active!==savedIndex||pending||field(key).value!==String(savedValues[key])){
-        message("B1-Profil per Sprache geändert. Prüfe deinen Entwurf vor dem Speichern.");return;
-      }
-      settings.profiles[settings.active][key]=savedValues[key]=value;
-      field(key).value=value;display();message("B1-Profil per Sprache geändert.");
+      // A voice command could concern another active profile. Never rebase a draft.
+      if(dirty||pending||!conflict.hidden){stale();return;}
+      window.cancelSetting(panel);
+      send("get");
     }
   };
-  let savedIndex,savedValues;
-  function saved(){
+  function saved(version){
+    baseRevision=version;dirty=false;
     resetNotice.hidden=true;
-    savedIndex=settings.active;
-    savedValues={...settings.profiles[savedIndex]};
   }
   panel.ontoggle=()=>{
     window.cancelSetting(panel);resetNotice.hidden=true;
+    baseRevision=null;dirty=false;conflict.hidden=true;
+    field("save").disabled=field("reset").disabled=false;
     revision++;pending=false;editor.hidden=true;stopPreview();settings=undefined;message("");
     expand(false);window.consoleUI.seat();
     if(panel.open){$("preferences").scrollTop=0;send("get");}
-    else{requested=null;savedValues=null;$("characterRules").textContent="";field("soul").value="";field("cues").value="";field("wake").value="";selector.replaceChildren();}
+    else{requested=null;$("characterRules").textContent="";field("soul").value="";field("cues").value="";field("wake").value="";selector.replaceChildren();}
   };
   document.addEventListener("visibilitychange",()=>{if(document.hidden)stopPreview();});
   window.addEventListener("pagehide",stopPreview);
