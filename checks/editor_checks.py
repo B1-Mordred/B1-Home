@@ -11,6 +11,7 @@ async def check_editor(browser, url, key, front, folder):
     project.mkdir(parents=True)
     (project / "Eins.txt").write_text("Erste Fassung")
     (project / "Zwei.txt").write_text("Zweite Fassung")
+    (project / "Vergleich.txt").write_text("Vorher")
     with patch.object(front.desk.files, "root", root):
         try:
             await page.goto(url)
@@ -36,6 +37,7 @@ async def check_editor(browser, url, key, front, folder):
             for width in (1366,390):
                 await page.set_viewport_size(dict(width=width,height=844))
                 await check_draft(page)
+            await check_comparison(page, project / "Vergleich.txt")
             await check_desktop_source(page)
             await check_shared_draft(page, browser, url, key)
         finally:
@@ -81,6 +83,26 @@ async def check_draft(page):
     await page.click("#clearEditor")
     await page.click('#consent button[value="yes"]')
     await page.wait_for_function('()=>!$("editor").value')
+
+
+async def check_comparison(page, source):
+    await page.select_option("#toolPath",source.name)
+    await page.click("#runTool")
+    await page.wait_for_function('()=>$("editor").value==="Vorher"')
+    await page.fill("#editor","Mein Entwurf")
+    source.write_text("Inzwischen geändert")
+    for action in ("#patchFile","#saveFile"):
+        await page.click(action)
+        await page.wait_for_selector('#deskMessage[role="alert"]:has-text("Aktuellen Stand vergleichen")')
+        await page.click("#compareEditor")
+        await page.wait_for_selector('#currentSourceLabel:has-text("seit dem Öffnen geändert")')
+        assert await page.input_value("#currentText") == source.read_text()
+        assert await page.locator("#currentText").evaluate("t=>t.readOnly")
+        assert await page.input_value("#editor") == "Mein Entwurf"
+        assert not await page.is_visible("#confirm")
+    await page.click("#clearEditor")
+    await page.click('#consent button[value="yes"]')
+    await page.wait_for_function('()=>!$("editor").value && !$("currentText").value')
 
 
 async def check_desktop_source(page):

@@ -1717,9 +1717,12 @@
     <small>Chromium durchsucht eine passive lokale Leseansicht. Die Bildschirmfreigabe endet nach einem Bild. Die Texterkennung läuft lokal.</small>
     <div id="localLinks"></div>
     <button id="pinText">Text anheften</button>
-    <label>Text oder Ergebnis<textarea id="editor" rows="8" spellcheck="false" aria-describedby="editorBytes"></textarea></label>
+    <div class="capgrid">
+      <label>Text oder Ergebnis<textarea id="editor" rows="8" spellcheck="false" aria-describedby="editorBytes"></textarea></label>
+      <label id="currentSource" hidden><span id="currentSourceLabel"></span><textarea id="currentText" rows="8" readonly spellcheck="false"></textarea></label>
+    </div>
     <small id="editorBytes"></small>
-    <div class="row"><button id="situation">Situation einschätzen</button><button id="clearEditor">Leeren</button></div>
+    <div class="row"><button id="situation">Situation einschätzen</button><button id="compareEditor">Aktuellen Stand vergleichen</button><button id="clearEditor">Leeren</button></div>
     <p id="advice"></p>
     <label>Ziel relativ zum Projektordner<input id="targetFile" maxlength="400" placeholder="Berichte/Ergebnis.md"></label>
     <div class="row"><button id="saveFile">Speichern prüfen</button><button id="patchFile">Git-Patch erstellen</button></div>

@@ -719,7 +719,7 @@ class Desk:
                         raise ValueError()
                     raw=self.files.current(p,name)
                     if raw is None or workspace.digest(raw)!=data.get("sourceHash"):
-                        raise workspace.EditorError("Patchquelle fehlt oder wurde geändert. Entwurf als Kopie sichern, Quelle neu öffnen und Änderungen abgleichen.")
+                        raise workspace.EditorError("Patchquelle fehlt oder wurde geändert. Aktuellen Stand vergleichen, Entwurf als Kopie sichern und Quelle neu öffnen.")
                     old=raw.decode("utf-8")
                     body=workspace.editor_text(raw,body)
                     if old==body or len(old)>128000:
@@ -737,7 +737,7 @@ class Desk:
                     raise workspace.EditorError("Zieldatei größer als 128.000 Bytes. Kurze Kopie unter neuem Namen speichern.")
                 expected=workspace.digest(old) if old is not None else None
                 if data.get("expected") is not None and data["expected"]!=expected:
-                    raise ValueError()
+                    raise workspace.EditorError("Zieldatei fehlt oder wurde geändert. Aktuellen Stand vergleichen, Entwurf als Kopie sichern und Quelle neu öffnen.")
                 if action=="write" and old is not None and data.get("expected") is not None:
                     body=workspace.editor_text(old,body)
                 detail=("Neu anlegen" if old is None else "Vorhandene Datei ersetzen")+f" · {name}\n\n{body}"

@@ -111,6 +111,7 @@
     eyes.reset();
     extra.reset();
     epoch++;interrupt();state=null;original=null;job=null;
+    clearComparison();
     for(const i of panel.querySelectorAll("input,textarea"))if(i.type==="checkbox")i.checked=false;else i.value="";
     editorSize();
     for(const option of searches){
@@ -267,6 +268,7 @@
     const out=await sendAction("confirm",{token:preview.token,code});
     if(op==="import")$("sourceFile").value="";
     if(op==="write"){
+      clearComparison();
       original={path:data.path,hash:out.hash,format:out.textFormat};
       savedEditor={path:data.path,body:data.body};
       editorSize();
@@ -852,6 +854,7 @@
     }
     if(mark!==epoch||!panel.open||ctrl?.signal.aborted)return false;
     original=source;
+    clearComparison();
     $("editor").value=text;
     $("targetFile").value=path;
     savedEditor={path,body:val("editor")};
@@ -873,6 +876,23 @@
   bind("runTool",applyTool);
   $("stopTool").onclick=()=>ctrl?.abort();
   bind("clearEditor",async()=>{await replaceEditor("","");});
+  function clearComparison(){
+    $("currentSource").hidden=true;
+    $("currentSourceLabel").textContent="";
+    $("currentText").value="";
+  }
+  bind("compareEditor",async()=>{
+    clearComparison();
+    const source=original;
+    if(!source||source.partial)throw new Error("Zuerst die vollständige Textdatei öffnen.");
+    const out=await sendAction("tool",{path:source.path,app:"text"});
+    if(source!==original)return;
+    const status=source.hash===out.hash?"unverändert":"seit dem Öffnen geändert";
+    $("currentSourceLabel").textContent=source.path+" · "+status+(out.truncated?" · Auszug gekürzt":"");
+    $("currentText").value=out.text;
+    $("currentSource").hidden=false;
+    return "Aktueller Stand zum Vergleich geladen. Entwurf und Ausgangsstand bleiben erhalten.";
+  });
   const file=()=>{
     if(editorSize()>128000)
       throw Object.assign(new Error("Text auf höchstens 128.000 UTF-8-Bytes kürzen."),{field:$("editor")});

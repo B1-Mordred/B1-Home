@@ -79,7 +79,7 @@ Vor dem Ersetzen oder Schließen eines bearbeiteten Texts fragt JARVIS nach. **A
 - **Browser** nutzt Chromium lokal für eine passive Leseansicht von HTML-Dateien. Der Dienst durchsucht sichtbaren Text und bietet lokale HTML-Links innerhalb des Projekts an. Er verwendet kein persönliches Browserprofil, keine Webseitenanmeldungen und keine aktiven Seitenprogramme. Die öffentliche HTTPS-Recherche bleibt ein separater Dienst.
 - **Git** erzeugt aus dem ursprünglichen Text einer Projektdatei und dem geänderten Editorinhalt einen lokalen Unified Diff. Wähle den ursprünglichen Pfad ohne Leerzeichen und „Git-Patch erstellen“. Prüfe den Patch vor der Übernahme in eine Arbeitskopie. Der Dienst führt keine Repository-Skripte aus.
 
-Öffne die vollständige Quelle mit **Datei lesen**. Der Dienst prüft ihren Stand vor der Patchvorschau und beim Bestätigen. Bei einer zwischenzeitlichen Änderung bleibt dein Entwurf im Editor. Sichere ihn unter einem neuen Namen, öffne das aktuelle Original und übernimm nur deine beabsichtigten Änderungen.
+Öffne die vollständige Quelle mit **Datei lesen**. Der Dienst prüft ihren Stand vor der Patchvorschau und beim Bestätigen. Bei einer zwischenzeitlichen Änderung bleibt dein Entwurf im Editor. **Aktuellen Stand vergleichen** lädt den aktuellen Text der ursprünglichen Quelle in ein zweites, schreibgeschütztes Feld. Der Vergleich ändert die Patchgrundlage nicht. Sichere deinen Entwurf unter einem neuen Namen, öffne das aktuelle Original und übernimm nur deine beabsichtigten Änderungen.
 
 ### Optionaler GitHub-Zugang
 
