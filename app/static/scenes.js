@@ -107,7 +107,12 @@ window.dayScene=({show})=>{
     date=day(dateAtNoon);lastMinute=day(now)+time(now);
     $("dayDate").textContent=dateAtNoon.toLocaleDateString("de-DE",{...zone,weekday:"long",day:"numeric",month:"long"});
     $("dayNow").hidden=!offset;
-    const rows=data.organizer.cards.filter(c=>c.due&&!c.done&&!c.finished&&day(new Date(1000*c.due))===date);
+    const rows=data.organizer.cards.filter(c=>{
+      if(!c.due||c.done||c.finished)return false;
+      const start=day(new Date(1000*c.due));
+      // Check the last occupied instant, including on 23- and 25-hour days.
+      return c.kind==="event"?start<=date&&date<=day(new Date(1000*c.end-1)):start===date;
+    });
     if(!offset)rows.push({now:true,title:"Jetzt",due:now.getTime()/1000});
     rows.sort((a,b)=>a.due-b.due);
     const rail=element("div",undefined,"dayRail");
@@ -125,7 +130,11 @@ window.dayScene=({show})=>{
     for(const r of rows){
       const event=element("div",undefined,r.now?"dayMoment now":"dayMoment");
       const content=element("div");
-      content.append(element("time",time(new Date(1000*r.due))));
+      const start=new Date(1000*r.due);
+      const label=r.allDay?"Ganztägig":r.kind==="event"&&day(start)<date?"Fortsetzung":time(start);
+      const clock=element("time",label);
+      if(r.kind==="event")clock.title=start.toLocaleString("de-DE",zone)+" – "+new Date(1000*r.end).toLocaleString("de-DE",zone);
+      content.append(clock);
       if(r.now){
         const ring=element("canvas");ring.width=ring.height=186;
         ring.setAttribute("aria-hidden","true");event.append(ring);

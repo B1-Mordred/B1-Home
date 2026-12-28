@@ -507,8 +507,9 @@ async def main():
                             await page.wait_for_selector('#actions:has-text("Rücknahme")')
                             await page.click('[data-panel="personal"]')
                             await page.wait_for_selector('#agendaList:has-text("Keine passenden")')
-                            from checks.organizer_browser import check_card_conflicts
+                            from checks.organizer_browser import check_card_conflicts, check_occupied_days
                             await check_card_conflicts(page)
+                            await check_occupied_days(page)
                             await page.click("#newCard")
                             await page.select_option("#entryType","event")
                             await page.fill("#entryTitle","Serientermin Atlas")

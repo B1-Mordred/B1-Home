@@ -1,5 +1,48 @@
 """Synthetic cases in the isolated owner browser."""
 
+from datetime import date, timedelta
+
+
+async def check_occupied_days(page):
+    today=date.fromisoformat(await page.evaluate('new Date().toLocaleDateString("sv-SE",{timeZone:"Europe/Berlin"})'))
+
+    def at(offset,hour=0):
+        return f"{today+timedelta(days=offset)}T{hour:02d}:00"
+
+    items=[dict(kind="event",title="Tagung",due=at(0),end=at(3),allDay=True),
+           dict(kind="event",title="Schicht",due=at(0,22),end=at(1,11)),
+           dict(kind="event",title="Vorbereitung",due=at(0,20),end=at(1)),
+           dict(kind="task",title="Protokoll",due=at(1,16))]
+    await page.evaluate("""async items=>{
+      const {project}=await (await api("desk")).json();
+      const post=async data=>(await api("desk",{project,...data})).json();
+      for(const item of items){
+        const {token}=await post({action:"operate",kind:"card",item});
+        await post({action:"confirm",token});
+      }
+    }""",items)
+    await page.click("#deskReload")
+    await page.wait_for_selector('#dayTrack:has-text("Vorbereitung")')
+    assert await page.locator("#dayTrack .dayTitle").all_text_contents()==["Tagung","Vorbereitung","Schicht"]
+    await page.click("#dayNext")
+    assert await page.locator("#dayTrack .dayTitle").all_text_contents()==["Tagung","Schicht","Protokoll"]
+    assert await page.locator("#dayTrack time").all_text_contents()==["Ganztägig","Fortsetzung","16:00"]
+    await page.click("#dayNext")
+    assert await page.locator("#dayTrack .dayTitle").all_text_contents()==["Tagung"]
+    await page.click("#dayNext")
+    await page.wait_for_selector('#dayTrack:has-text("Keine offenen")')
+    await page.click("#dayNow")
+    await page.evaluate("""async titles=>{
+      const {project,organizer}=await (await api("desk")).json();
+      const post=async data=>(await api("desk",{project,...data})).json();
+      for(const {id,rev,title} of organizer.cards.filter(c=>titles.includes(c.title))){
+        const {token}=await post({action:"operate",kind:"purge",id,rev});
+        await post({action:"confirm",token});
+      }
+    }""",[item["title"] for item in items])
+    await page.click("#deskReload")
+    await page.wait_for_selector('#agendaList:has-text("Keine passenden")')
+
 
 async def check_card_conflicts(page):
     async def confirm():
