@@ -328,6 +328,7 @@ class Browser(baseline.Browser):
                 self.assertEqual(await page.input_value("#standingBuffer"), "10")
                 self.assertEqual(await page.input_value("#standingPriority"), "2")
                 await page.select_option("#standingExample", "release")
+                await page.select_option("#standingCap", "4")
                 await page.fill("#standingDays", "")
                 await page.select_option("#standingCap", "3")
                 self.assertEqual(await page.input_value("#standingDays"), "30")
