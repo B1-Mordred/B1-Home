@@ -4,6 +4,34 @@ import asyncio
 from datetime import date, timedelta
 
 
+async def interrupt_confirmation(page,path,saved):
+    """Drop exactly the confirmation, before sending or after the real browser POST."""
+    await page.evaluate("""({path,saved})=>{
+        const original=window.fetch;
+        window.confirmationResult=null;
+        window.fetch=async (url,args)=>{
+            if(url==="/api/"+path&&args?.method==="POST"){
+                const body=JSON.parse(args.body);
+                if(path==="notes"?body.confirm:body.action==="confirm"){
+                    window.fetch=original;
+                    if(saved){
+                        const reply=await original(url,args);
+                        window.confirmationResult=reply.status;
+                        if(!reply.ok)return reply;
+                        await reply.arrayBuffer();
+                    }else window.confirmationResult=0;
+                    throw new TypeError("synthetic disconnect");
+                }
+            }
+            return original(url,args);
+        };
+    }""",dict(path=path,saved=saved))
+    await page.click('#confirm button[value="yes"]')
+    await page.wait_for_function("window.confirmationResult!==null")
+    status=await page.evaluate("window.confirmationResult")
+    assert status==(200 if saved else 0),(path,saved,status)
+
+
 async def check_uncertain_card(page):
     for saved in (False,True):
         await page.click("#newCard")
@@ -11,13 +39,7 @@ async def check_uncertain_card(page):
         await page.click("#storeCard")
         await page.wait_for_selector("#confirm[open]")
 
-        async def disconnect(route):
-            if saved:
-                assert (await route.fetch()).ok
-            await route.abort()
-
-        await page.route("**/api/desk",disconnect,times=1)
-        await page.click('#confirm button[value="yes"]')
+        await interrupt_confirmation(page,"desk",saved)
         expected="bereits gespeichert" if saved else "fehlt diese Karte"
         await page.wait_for_selector(f'#deskMessage:has-text("{expected}")')
         assert await page.input_value("#entryTitle")=="Werkstück"

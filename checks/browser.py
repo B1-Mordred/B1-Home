@@ -7,6 +7,7 @@ from aiohttp import web
 from playwright.async_api import async_playwright
 sys.path[:0]=['.','tests']
 from test_integration import Upstream,secret
+from checks.organizer_browser import interrupt_confirmation
 from app import router,web as ui,entry,voice,vision,visioncheck,pixels
 import base64
 
@@ -239,13 +240,7 @@ async def check_uncertain_fact(page):
         await page.click("#factform button")
         await page.wait_for_selector("#confirm[open]")
 
-        async def disconnect(route):
-            if saved:
-                assert (await route.fetch()).ok
-            await route.abort()
-
-        await page.route("**/api/knowledge",disconnect,times=1)
-        await page.click('#confirm button[value="yes"]')
+        await interrupt_confirmation(page,"knowledge",saved)
         expected="vorhanden" if saved else "Speicherstatus unklar"
         await page.wait_for_selector(f'#minderror:focus:has-text("{expected}")')
         assert await page.input_value("#fact")==body
@@ -756,15 +751,12 @@ async def check_note_disconnect(page):
         await page.click("#notes button")
         await page.wait_for_selector("#confirm[open]")
 
-        async def disconnect(route):
-            if saved:
-                assert (await route.fetch()).ok
-            await route.abort()
-
-        await page.route("**/api/notes",disconnect,times=1)
-        await page.click('#confirm button[value="yes"]')
+        await interrupt_confirmation(page,"notes",saved)
         expected="bereits gespeichert" if saved else "nicht vorhanden"
-        await page.wait_for_selector(f'#noteStatus:has-text("{expected}")')
+        await page.wait_for_function("noteRecovery?.checked")
+        assert await page.evaluate("noteRecovery.saved")==saved
+        assert await page.is_visible("#noteStatus")
+        assert expected in await page.text_content("#noteStatus")
         assert await page.input_value("#body")==text
         assert await page.input_value("#due")=="2034-05-04T11:35"
         rows=page.locator("#entries p").filter(has_text=text)
