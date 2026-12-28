@@ -66,8 +66,7 @@ if test "$action" = update-list; then
     echo "Image-Übersicht und Platzvorschau nicht verfügbar. Python 3 auf dem Host fehlt." >&2
   fi
   if test ! -e "$store" && test ! -L "$store"; then
-    echo "Noch kein Ordner für verschlüsselte Updatesicherungen."
-    exit 0
+    fail "Ordner für verschlüsselte Updatesicherungen fehlt."
   fi
 fi
 dir "$store"

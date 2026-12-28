@@ -412,8 +412,8 @@ esac
             (self.root / ".local" / item).mkdir(mode=0o700, parents=True)
         backups = self.root / ".local/backups"
         rc, output, trace = invoke("update-list")
-        self.assertEqual(rc, 0)
-        self.assertIn(b"Noch kein Ordner", output)
+        self.assertNotEqual(rc, 0)
+        self.assertIn(b"Platz", output)
         self.assertFalse((backups / "updates").exists())
         self.assertNotIn(" run ", trace)
         for name in (".env", ".local/vault/master", ".local/keys/login"):

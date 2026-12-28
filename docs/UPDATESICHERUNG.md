@@ -67,6 +67,8 @@ Im Installationsordner bei laufendem System `./b1 update-list` ausführen. Die A
 - **Platzvorschau** zählt jedes ausgewählte lokale Anwendungsimage einmal. Vor dem Export muss mehr als die doppelte von Docker gemeldete Größe plus 1 GiB frei sein. Die Anzeige nennt den Abstand zu diesem Mindestwert. Die tatsächliche Größe der TAR-Datei kann abweichen. Eine Station ohne Zustandsprüfung bleibt in der Vorschau wie nach dem vorgesehenen Stationsstopp außen vor. Die Prüfung beim Wechsel bleibt verbindlich. Ohne Python 3 auf dem Host entfällt die Image-Übersicht. Ohne eindeutige laufende Grunddienste entfällt die Schätzung.
 - **Verschlüsselte Updatesicherungen** zählt nur die Archive unter `.local/backups/updates`. Der Container erhält für die Liste nur diesen Ordner. Temporäre Arbeitsverzeichnisse werden getrennt gezählt. Bergungsordner sind in den Summen nicht enthalten. Die Erstellung verlangt zusätzlich Platz für zwei Rohkopien, die größte zu prüfende Datenbank, Verwaltungsdaten und 1 GiB Reserve.
 
+Fehlt der Ordner `.local/backups/updates`, endet die Liste nach der Vorschau mit einem Fehler. Erst die Erstellung einer Updatesicherung legt ihn an. Auch bei erfolgreicher Auflistung die Platzwarnungen beachten.
+
 Jeder neue Wechsel benötigt einen eigenen Export. Bei Platzmangel zuerst den letzten geprüften Rückweg sichern und frühere Vorgänge einzeln prüfen. Es gibt keine automatische Löschung. Nach einer Unterbrechung können temporäre private Verzeichnisse zurückbleiben. Auch eine abgebrochene Bergung kann bereits entschlüsselte Dateien enthalten. Zugriff darauf wie auf die Originaldateien beschränken.
 
 ## Bei einem fehlgeschlagenen Update
