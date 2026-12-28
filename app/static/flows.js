@@ -277,7 +277,7 @@ window.flowUI=({ask,apply,bind,options,action,block,empty,val,show,run,reload})=
     const op=val("desktopOp"),arg=val("desktopArg"),win=val("desktopWin");
     const [x,y,a,b]=arg.trim().split(/\s+/).map(Number);
     const data={focus:{window:win},window:{window:win,x,y,w:a,h:b},drag:{x,y,toX:a,toY:b},
-      key:{key:arg},type:{text:arg},up:{up:true},down:{up:false}};
+      key:{key:arg},type:{text:arg,window:win},up:{up:true},down:{up:false}};
     await event({op:["up","down"].includes(op)?"scroll":op,...data[op]});
     $("desktopArg").value="";
   });

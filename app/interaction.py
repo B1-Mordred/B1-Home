@@ -35,6 +35,8 @@ def desktop_job(q):
             if row["key"] not in KEYS:
                 raise ValueError()
         elif op=="type":
+            if "window" in row and row["window"] not in ("editor","notes"):
+                raise ValueError()
             personal.clean(row["text"],360)
         elif op=="scroll":
             if type(row["up"])!=bool:

@@ -64,6 +64,10 @@ def run(job,root):
         if op=="key":
             x("key","--clearmodifiers",step["key"])
         if op=="type":
+            # Old recordings without an explicit window keep following the focus.
+            if "window" in step:
+                focus(step["window"])
+                desk.update()
             x("type","--delay","2","--",step["text"])
         time.sleep(.025)
         desk.update()

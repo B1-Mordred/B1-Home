@@ -28,6 +28,17 @@ async def check_desktop_transfer(page):
                     assert await page.input_value("#officeBody") == draft
                     assert await page.is_visible('#deskMessage[role="alert"]')
         assert worker.await_count == 4
+        await page.click("#clearDesktop")
+        await page.select_option("#desktopOp", "type")
+        for window in ("notes", "editor"):
+            await page.select_option("#desktopWin", window)
+            await page.fill("#desktopArg", "Nur hier")
+            await page.click("#desktopSend")
+            await page.wait_for_selector("#desktopImage:not([hidden])", state="attached")
+            assert worker.await_args.args[0]["events"][-1] == dict(op="type", text="Nur hier", window=window)
+        await page.click("#backDesktop")
+        await page.wait_for_selector("#desktopImage:not([hidden])", state="attached")
+        assert worker.await_args.args[0]["events"] == [dict(op="type", text="Nur hier", window="notes")]
     await page.click("#clearDesktop")
     await page.fill("#officeBody", "")
     print("Desktop · leere Fenster erhalten den Office-Entwurf, gültiger Text bleibt unverändert", flush=True)

@@ -409,6 +409,10 @@ class Workflow(unittest.IsolatedAsyncioTestCase):
                          ("repair","other.service",""),("xclick","Mousepad","9000 1")]:
                 with self.assertRaises(ValueError):
                     bridge.validate(*args)
+        for event in (dict(op="type", text="Probe"), dict(op="type", text="Probe", window="notes")):
+            self.assertEqual(interaction.desktop_job({"events":[event]})["events"], [event])
+        with self.assertRaises(ValueError):
+            interaction.desktop_job({"events":[dict(op="type", window="fremd", text="Probe")]})
         with self.assertRaises(ValueError):
             interaction.desktop_job({"events":[dict(op="key",key="Ctrl+Alt+T")]})
         with self.assertRaises(ValueError):
