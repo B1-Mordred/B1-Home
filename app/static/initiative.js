@@ -119,7 +119,8 @@ window.initiativeUI=({panel,sendAction,confirmAction,action,bind,options,block,r
       q.simulate?"JARVIS protokolliert, was er tun würde. Es werden keine Aktionen ausgelöst.":
       "Bis zu "+q.limit+" Entscheidungen täglich, mindestens "+q.gap+" Minuten Abstand.";
     $("initRelease").hidden=!state.stopped;
-    $("initResume").hidden=!quiet;
+    $("initResume").hidden=$("initResume").disabled=!quiet||!state.active||state.stopped||!state.available;
+    if(quiet&&!state.active)$("initStatus").textContent+=" · Erst nach erneuter Freigabe aufhebbar.";
     $("initQuiet").disabled=$("initPause").disabled=!state.active;
     $("initSave").disabled=cap<2||!state.available;
     $("initTest").disabled=cap<1||!state.available;
