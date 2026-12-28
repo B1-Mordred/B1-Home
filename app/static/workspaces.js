@@ -104,7 +104,7 @@
     },
     flows(){
       const rows=list("#flowRows > .card");
-      return ["Ausführungsplan",rows.length?rows.length+" Schritte im Entwurf":"Ablauf entwerfen","route",rows.length,
+      return ["Ausführungsplan",rows.length?rows.length+(rows.length===1?" Schritt":" Schritte")+" im Entwurf":"Ablauf entwerfen","route",rows.length,
         [["flowGoal","Auftrag"],["partsPanel","CAD"],["devPanel","Entwicklung"],["flowJson","JSON"],...stepLinks(rows)]];
     },
     eyes(){
@@ -138,7 +138,8 @@
         const type=(path.split("/").pop().match(/\.([a-z0-9]{1,6})$/i)?.[1]||"Sonst.").toUpperCase();
         types.set(type,(types.get(type)||0)+1);
       }
-      return ["Projektdateien",s.files.length+" Dateien · "+types.size+" Gruppen","formats",
+      return ["Projektdateien",s.files.length+(s.files.length===1?" Datei":" Dateien")+" · "+
+        types.size+(types.size===1?" Gruppe":" Gruppen"),"formats",
         [...types].sort((a,b)=>b[1]-a[1]).slice(0,4),[["toolPath","Datei"],["toolApp","Anwendung"],["editor","Editor"],["githubPath","GitHub"]]];
     },
     scripts(s){

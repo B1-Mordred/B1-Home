@@ -165,6 +165,16 @@ class Browser(baseline.Browser):
                             self.assertTrue(await page.locator("#desk").evaluate("d=>d.scrollWidth<=d.clientWidth+1"))
                             self.assertFalse(await page.is_visible("#confirm"))
                 await page.evaluate("window.goWorkspace('flows')")
+                caption = page.locator("#areaGuide .areaCaption strong")
+                await expect(caption).to_have_text("Ablauf entwerfen")
+                for count, phrase in enumerate(("1 Schritt", "2 Schritte"), 1):
+                    await page.fill("#reportName", "Bericht "+str(count))
+                    await page.fill("#reportBody", "Probe")
+                    await page.click("#addReport")
+                    await expect(caption).to_have_text(phrase+" im Entwurf")
+                for _ in range(2):
+                    await page.locator("#flowRows").get_by_text("Entfernen", exact=True).last.click()
+                await expect(caption).to_have_text("Ablauf entwerfen")
                 for width in (320, 360, 375, 390, 412, 430, 480, 768, 1024):
                     await page.set_viewport_size(dict(width=width, height=820))
                     for expanded in (False, True):
@@ -176,6 +186,13 @@ class Browser(baseline.Browser):
                                   labels.every(n=>n.clientWidth>=n.scrollWidth-1&&n.clientHeight>=40)];
                             }""", expanded)
                             self.assertEqual(layout, [True, 9, True])
+                for path, phrase in ((None, "0 Dateien · 0 Gruppen"), ("a.txt", "1 Datei · 1 Gruppe"),
+                                     ("b.txt", "2 Dateien · 1 Gruppe"), ("c.md", "3 Dateien · 2 Gruppen")):
+                    if path:
+                        desk.files.write("Allgemein", path, "Probe", None)
+                    await page.evaluate("window.goWorkspace('tools')")
+                    await expect(caption).to_have_text(phrase)
+                    await page.evaluate("window.goWorkspace('tasks')")
                 await page.evaluate("window.goWorkspace('partner')")
                 await expect(page.locator("#studioStatus[data-state=empty]")).to_be_visible()
                 for width, height in ((1440, 920), (1024, 728), (844, 390), (390, 844), (320, 680)):
