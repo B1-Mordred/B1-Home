@@ -153,7 +153,10 @@ class Browser(baseline.Browser):
                     await page.goto(origin)
                     await page.fill("#code", key)
                     await page.click("#login button")
+                    notice = page.locator("#deviceNotice")
+                    await expect(notice).to_be_visible()
                     await page.click("#work")
+                    await expect(notice).to_be_hidden()
                     await page.click("#nodesNav")
                     await expect(page.locator("#wledMinutes")).to_have_value("15")
                     await page.evaluate("""() => {
@@ -163,7 +166,9 @@ class Browser(baseline.Browser):
                         $("wledSpeed").value = $("wledIntensity").value = 128;
                     }""")
                     await page.click("#deskClose")
+                    await expect(notice).to_be_visible()
                     await page.click("#work")
+                    await expect(notice).to_be_hidden()
                     await page.click("#nodesNav")
                     await expect(page.locator("#wledMinutes")).to_have_value("15")
                     self.assertTrue(await page.is_disabled("#wledTimer"))

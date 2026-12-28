@@ -239,7 +239,7 @@ async def run():
                         await page.wait_for_selector("#dockCinema:not([hidden])", state="attached")
                         await page.click("#deviceNoticeShow")
                         await page.wait_for_selector("#discoveryList .discoveryRow")
-                        await page.wait_for_selector("#deviceNotice", state="hidden")
+                        await page.wait_for_selector("#deviceNotice[hidden]", state="attached")
                         assert await page.input_value("#discoveryFilter") == "new"
                         await page.click('#discoveryList button:has-text("Einrichten")')
                         await page.fill("#mwCode", secret("login"))

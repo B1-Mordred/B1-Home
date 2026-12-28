@@ -38,6 +38,8 @@
 .b1Player .mediaStage:fullscreen video{min-height:0;max-height:none;flex:1}
 
 #deviceNotice:not([hidden]){position:fixed;right:clamp(12px,3vw,52px);top:calc(env(safe-area-inset-top,0px) + clamp(72px,10vh,90px));z-index:90;display:flex;align-items:center;gap:12px;width:min(368px,calc(100vw - 24px));padding:16px;box-sizing:border-box;border:1px solid #368ea9;border-radius:17px;background:linear-gradient(125deg,#0b3042fa,#06111bfa);box-shadow:0 12px 48px #0009;color:#e3fbff}
+/* Keep pending discoveries out of the workspace without acknowledging them. */
+body:has(#desk[open]) #deviceNotice{display:none}
 #deviceNotice small,#deviceNotice strong{display:block;overflow-wrap:anywhere}
 #deviceNotice small{letter-spacing:.18em;color:#66deeb;font-size:10px;margin-bottom:5px}
 #deviceNotice strong{font-size:14px;font-weight:500}

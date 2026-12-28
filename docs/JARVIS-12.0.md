@@ -6,6 +6,7 @@
 
 B1 sucht im lokalen Betrieb alle 30 Sekunden nach unterstützten Ankündigungen. Der Dienst arbeitet auch bei geschlossenem Geräteverzeichnis. Sobald JARVIS im Browser angemeldet ist, meldet ein Hinweis oben rechts aktuelle neue Funde mit Anzahl und Gerätetyp. Angezeigt werden nur die im Projekt sichtbaren Geräte. JARVIS zeigt auch neue Zuordnungsanfragen der angeschlossenen Adapter an.
 
+- Während **Arbeit** geöffnet ist, bleibt der Hinweis ausgeblendet. Wenn du den Arbeitsbereich schließt, siehst du noch aktuelle, unbestätigte Funde wieder.
 - **Ansehen** öffnet **Arbeit → Geräte → Neue Funde**. Mit **×** schließt du die Meldung direkt. Beides quittiert genau die angezeigte Gruppe für das aktuelle Projekt. Ungesehene Änderungen bleiben offen.
 - Die letzten 1.024 quittierten Kennungen je Projekt bleiben über einen Neustart hinweg gespeichert. Wiederkehrende Geräte mit gleicher Kennung lösen damit keinen neuen Hinweis aus. Die Auswahl im Verzeichnis bleibt verfügbar. Ein gelöschtes Projektgedächtnis entfernt die Quittierungen.
 - Ein verifizierter Administrator mit passenden Sprachrechten kann bei einer kurzen Auskunft wie „Wie spät ist es?“ einmal einen Hinweis hören. JARVIS liest keine unbestätigten Netzwerknamen vor. Es gibt keine ungefragte Durchsage in anderen Räumen.
