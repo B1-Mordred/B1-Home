@@ -40,6 +40,8 @@ Nach Änderungen `./b1 start` ausführen. Nach erstmaliger Aktivierung eines bis
 4. **Frage stellen.** Bei Bedarf eine Projektquelle auswählen. „Lokal analysieren“ übergibt die bereinigte Aufnahme mit der Frage, einem begrenzten Textauszug und gegebenenfalls einem zweiten Bild. Die Kennzeichnung CPU oder CUDA nennt den tatsächlich verwendeten Dienst. Steht das Modell nicht zur Verfügung, ist das Ergebnis als OCR ausgewiesen.
 5. **Ergebnis prüfen.** Für weitere Vergleiche ein Vorher-Bild vormerken. Den erwarteten Text eintragen und danach das zweite Bild vorbereiten. Speichern und Bewerten sind getrennte, freiwillige Aktionen.
 
+Für **Mit Projektauftrag abgleichen → Änderungen prüfen** brauchst du zwei geprüfte Aufnahmen. Wähle **Als Vorher-Bild verwenden**, lade eine zweite Aufnahme und prüfe deren Masken. Eine wiederholte Texterkennung derselben Aufnahme zählt weiterhin als ein Bild. **Vergleich lösen** entfernt die Vormerkung. **Aufbau dokumentieren** ist mit einem Einzelbild möglich.
+
 ### Funktionen nach Teilphase
 
 | Phase | Funktion | Anwendungsbeispiel |

@@ -1397,7 +1397,8 @@
         <label>Erwarteter Text nach Änderung<input id="eyeExpected" maxlength="160" placeholder="Installation abgeschlossen"></label></div>
       <details id="eyeProject"><summary>Mit Projektauftrag abgleichen</summary>
         <label>Projektauftrag<select id="eyeOrder"></select></label><label>Sichtprüfung<select id="eyeReview"></select></label>
-        <div class="row"><button id="eyeCompareOrder">Aufbau prüfen</button><button id="eyeDocument" hidden>Bildbericht als PNG sichern</button></div>
+        <p id="eyeOrderHint" role="status"></p>
+        <div class="row"><button id="eyeCompareOrder" aria-describedby="eyeOrderHint" disabled>Aufbau prüfen</button><button id="eyeDocument" hidden>Bildbericht als PNG sichern</button></div>
       </details>
       <div class="row"><button id="eyeAnalyze" class="primary">Lokal analysieren</button><button id="eyeSuggest">Bedienelement zeigen</button></div>
       <pre id="eyeAnswer"></pre>

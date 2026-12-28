@@ -16,13 +16,14 @@ window.visionUI=({panel,levels,sendAction,apply,action,bind,options,block,val,em
   };
   let epoch=0,original=null,start=null,current=null,prior=null,review=null,profile=null,source="file",media=null;
   let info={},ticket=null,timer=null,expiry=null,pad=null,back=null,queue=[],active=false;
-  let inspection=null,previewImage=null;
+  let inspection=null,previewImage=null,captureId=0,priorId=0;
   options("eyeCap",[2,0,1,3,4].map(i=>[i,levels[i]]));
   function render(s){
     info=s.visual||{};
     const jobs=window.workSight.orders(s);
     hide("eyeMatchLabel",!jobs.length||!s.partner?.available);
     hide("eyeProject",!jobs.length);options("eyeOrder",jobs);options("eyeReview",window.workSight.types);
+    inspectState();
     if(inspection&&(!info.enabled||!matches(inspection)))clearInspection();
     hide("eyeNav",!info.enabled);
     hide("eyeWeb",!info.enabled);hide("eyeDesktop",!info.enabled);
@@ -45,6 +46,7 @@ window.visionUI=({panel,levels,sendAction,apply,action,bind,options,block,val,em
     inspection=previewImage=null;
     hide("eyeDocument");current=null;review=profile=null;clean.width=clean.height=1;
     hide("eyeReady");hide("eyeLearn");hide("eyeStorage");
+    inspectState();
     empty("eyeOCR","eyeAnswer","eyeSkill","eyeInfo");$("eyeTitle").value="";
     $("eyeStorage").open=false;
   }
@@ -77,7 +79,7 @@ window.visionUI=({panel,levels,sendAction,apply,action,bind,options,block,val,em
   function place(node,kind,w,h){
     if(w*h>14000000||Math.max(w,h)>8192||Math.min(w,h)<12)throw new Error("Bildgröße außerhalb der Grenzen.");
     const scale=Math.min(1,2400/Math.max(w,h));
-    forgetOutput();source=kind;original=make();active=true;
+    forgetOutput();captureId++;source=kind;original=make();active=true;
     original.width=Math.round(w*scale);original.height=Math.round(h*scale);
     const ctx=original.getContext("2d");
     ctx.fillStyle="white";ctx.fillRect(0,0,original.width,original.height);
@@ -221,6 +223,7 @@ window.visionUI=({panel,levels,sendAction,apply,action,bind,options,block,val,em
     await img.decode();check(mark);
     if(img!==previewImage)return;
     current=frame;
+    inspectState();
     drawClean();
     text("eyeInfo",info.profiles[current.category]+" · "+current.masked+" automatisch geschwärzte Bereiche");
     text("eyeOCR",current.ocr||"Kein Text erkannt.");
@@ -239,9 +242,25 @@ window.visionUI=({panel,levels,sendAction,apply,action,bind,options,block,val,em
   $("eyeKind").onchange=$("eyeDense").onchange=forgetOutput;
   bind("eyePair",()=>{
     clearInspection();
-    prior=current.ref;text("eyePairStatus","Vorher-Bild vorgemerkt. Zweites Bild auswählen und prüfen.");
+    prior=current.ref;priorId=captureId;inspectState();
   });
-  bind("eyeUnpair",()=>{clearInspection();prior=null;empty("eyePairStatus");});
+  bind("eyeUnpair",()=>{clearInspection();prior=null;inspectState();});
+  function paired(){
+    return !!prior&&current&&!current.risk&&prior!==current.ref&&priorId!==captureId;
+  }
+  function inspectState(){
+    const after=val("eyeReview")==="after";
+    const pair=paired();
+    text("eyePairStatus",!prior?"":pair?"Vorher- und Nachher-Bild geprüft.":
+      "Vorher-Bild vorgemerkt. Zweites Bild auswählen und prüfen.");
+    const missing=!current?"Zuerst ein Bild auswählen und die Masken prüfen.":
+      current.risk?"Dieses Bild ist für die Auswertung gesperrt.":
+      cap()<2?"Für die Sichtprüfung mindestens Stufe 2 wählen.":
+      after&&!prior?"Vorher-Bild fehlt. Zuerst „Als Vorher-Bild verwenden“ wählen.":
+      after&&!pair?"Nachher-Bild fehlt. Zweite Aufnahme auswählen und die Masken prüfen.":"";
+    $("eyeCompareOrder").disabled=!!missing||!info.enabled||!val("eyeOrder");
+    text("eyeOrderHint",missing||(after?"Beide Aufnahmen sind bereit.":""));
+  }
   async function analyze(kind){
     clearInspection();
     if(prior===current.ref)throw new Error("Zweites Bild prüfen oder Vergleich lösen.");
@@ -272,15 +291,17 @@ window.visionUI=({panel,levels,sendAction,apply,action,bind,options,block,val,em
     empty("eyeAnswer");hide("eyeDocument");
     drawClean();
   }
-  for(const id of ["eyeOrder","eyeReview","eyeCap"])$(id).onchange=clearInspection;
+  for(const id of ["eyeOrder","eyeReview","eyeCap"])$(id).onchange=()=>{clearInspection();inspectState();};
   bind("eyeCompareOrder",async()=>{
     clearInspection();
-    if(!current||current.risk||current.ref===prior||cap()<2)throw new Error("Freigegebenes Bild und Stufe 2 erforderlich.");
+    inspectState();
+    if($("eyeCompareOrder").disabled)return;
     const job={frame:current,before:prior,cap:cap(),id:val("eyeOrder"),op:val("eyeReview")};
     inspection=job;
     empty("eyeAnswer");drawClean();
     hide("eyeLearn");hide("eyeStorage");hide("eyeDocument");
-    const r=await sendAction("mission",{verb:"visual",value:{id:Number(job.id),op:job.op,ref:job.frame.ref,before:job.before}});
+    const before=paired()&&job.op!=="document"?job.before:null;
+    const r=await sendAction("mission",{verb:"visual",value:{id:Number(job.id),op:job.op,ref:job.frame.ref,before}});
     if(!matches(job))return;
     job.answer=r.text;
     drawClean(r.box);text("eyeAnswer",job.answer);hide("eyeDocument",false);

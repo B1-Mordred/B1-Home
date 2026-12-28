@@ -189,6 +189,7 @@ class Browser(baseline.Browser):
         await page.click("#boardReload")
         await page.wait_for_selector('#wOrders:has-text("Achse rechts")')
         await page.click("#eyeNav")
+        self.assertTrue(await page.is_disabled("#eyeCompareOrder"))
         tile = visioncheck.tile((30, 60, 120))
         with patch.object(pixels, "words", return_value=[[(48, 40, 120, 28, "Achse", 96)]]):
             preview = pixels.process(dict(image=tile))
@@ -198,6 +199,39 @@ class Browser(baseline.Browser):
             await page.click("#eyePreview")
             await page.wait_for_selector("#eyeReady")
         await page.click("#eyeProject summary")
+        await page.select_option("#eyeReview","after")
+        self.assertTrue(await page.is_disabled("#eyeCompareOrder"))
+        self.assertIn("Vorher-Bild fehlt",await page.inner_text("#eyeOrderHint"))
+        await page.click("#eyePair")
+        self.assertTrue(await page.is_disabled("#eyeCompareOrder"))
+        self.assertIn("Nachher-Bild fehlt",await page.inner_text("#eyeOrderHint"))
+        await page.select_option("#eyeReview","document")
+        self.assertTrue(await page.is_enabled("#eyeCompareOrder"))
+        with patch.object(vision.optics,"infer",return_value=("Dokumentation","Test")):
+            await page.click("#eyeCompareOrder")
+            await page.wait_for_selector("#eyeDocument")
+        await page.select_option("#eyeReview","after")
+        with patch.object(vision,"sanitize",return_value=dict(preview)):
+            await page.click("#eyeRetry")
+            await page.wait_for_selector('#desk[aria-busy="false"]')
+        self.assertTrue(await page.is_disabled("#eyeCompareOrder"))
+        new=visioncheck.tile((120,60,30))
+        with patch.object(pixels,"words",return_value=[[(48,40,120,28,"Achse",96)]]):
+            newer=pixels.process(dict(image=new))
+        await page.set_input_files("#eyeFile",dict(name="Danach.png",mimeType="image/png",buffer=base64.b64decode(new)))
+        await page.wait_for_selector("#eyeReady",state="hidden")
+        with patch.object(vision,"sanitize",return_value=newer):
+            await page.click("#eyePreview")
+            await page.wait_for_selector("#eyeReady")
+        self.assertTrue(await page.is_enabled("#eyeCompareOrder"))
+        self.assertIn("Beide Aufnahmen",await page.inner_text("#eyeOrderHint"))
+        with patch.object(vision.optics,"infer",return_value=("Vergleich","Test")):
+            await page.click("#eyeCompareOrder")
+            await page.wait_for_selector("#eyeDocument")
+        await page.click("#eyeUnpair")
+        self.assertTrue(await page.is_disabled("#eyeCompareOrder"))
+        self.assertTrue(await page.is_hidden("#eyeDocument"))
+        await page.select_option("#eyeReview","inspect")
         # Inspect the order number actually drawn into the PNG, independently of the answer field.
         await page.evaluate(r"""() => {
             window.reportIds = [];
