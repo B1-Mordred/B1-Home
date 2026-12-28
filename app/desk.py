@@ -1178,6 +1178,18 @@ class Desk:
             return fail(403,"Im privaten oder externen Modus gesperrt.")
         p=s["project"]
         if req.method=="GET":
+            if "day" in req.query:
+                # Navigation must not replace a pending approval from the editor.
+                a=dict(kind="events",start=req.query["day"],days=1,cap=0)
+                try:
+                    if not a["start"]:
+                        raise ValueError()
+                    q=self.ops.intent(p,a,s)
+                    result=await self.ops.read(p,q,a)
+                    self.ops.require(p,q)
+                except ERRORS:
+                    return fail(422,"Kalendertag oder Freigabe prüfen.")
+                return web.json_response(dict(project=p,epoch=q["epoch"],**result))
             options = self.search_options(p, s)
             if req.query.get("house")=="1":
                 return web.json_response({"project":p,"house":self.house.state(p)})

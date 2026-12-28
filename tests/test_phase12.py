@@ -2,6 +2,7 @@
 import base64
 from datetime import datetime, timedelta
 import json
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -97,6 +98,30 @@ class Organizer(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(await times(day),first)
                 self.assertEqual(await times(tomorrow),second)
                 self.assertEqual(await times(day,2),first+second)
+
+    async def test_day_navigation_matches_calendar_and_keeps_pending_confirmation(self):
+        self.s["private"]=False
+        due=pe.wall(datetime(2026,12,30,9))
+        await self.act("card",item=appointment("Jahreswechsel",due=due,end=due+1800,
+                       repeat="FREQ=DAILY;COUNT=4",exclude=[due+86400]))
+        await self.act("card",item=appointment("Wochenplan",due=t(23),end=t(23,11),
+                       repeat="FREQ=WEEKLY;COUNT=3",exclude=[t(30)]))
+        await self.act("card",item=appointment("Tagung",due=t(28,0),end=t(31,0),allDay=True))
+        for day,count in (("2026-12-31",0),("2027-01-01",1),("2026-03-29",1),
+                          ("2026-03-30",1),("2026-04-06",1)):
+            expected=await self.ask("events",start=day,days=1)
+            preview=await self.ask("card",item=dict(kind="task",title="Entwurf"))
+            req=SimpleNamespace(method="GET",query={"day":day})
+            result=json.loads((await self.d.api(req,self.s)).text)
+            self.assertEqual(result["events"],expected["events"])
+            self.assertEqual(result["total"],count)
+            self.assertEqual(result["project"],self.p)
+            self.assertEqual(self.s["deskPending"][1],preview["token"])
+        await self.confirm(preview)
+        req.query["day"]="2026-03-32"
+        self.assertEqual((await self.d.api(req,self.s)).status,422)
+        self.s["private"]=True
+        self.assertEqual((await self.d.api(req,self.s)).status,403)
 
     async def test_calendar_without_date_still_counts_elapsed_hours(self):
         now=pe.wall(datetime(2027,3,28))

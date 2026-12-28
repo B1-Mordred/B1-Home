@@ -99,7 +99,25 @@ window.dayScene=({show})=>{
   const zone={timeZone:"Europe/Berlin"},track=$("dayTrack");
   const day=d=>d.toLocaleDateString("sv-SE",zone);
   const time=d=>d.toLocaleTimeString("de-DE",{...zone,hour:"2-digit",minute:"2-digit"});
-  let offset=0,data=null,lastMinute="",date;
+  let offset=0,data=null,lastMinute="",date,lookup=null;
+  function invalidate(){
+    lookup?.controller.abort();
+    lookup=null;
+  }
+  async function occurrences(request){
+    try{
+      const response=await api("desk?day="+request.date,undefined,request.controller.signal);
+      const result=await response.json();
+      if(request!==lookup)return;
+      if(result.project!==data.project||result.epoch!==data.policy.epoch||!Array.isArray(result.events))throw new Error();
+      request.events=result.events;
+      request.note=result.total>result.events.length?result.text:"";
+    }catch(e){
+      if(request!==lookup)return;
+      request.note="Kalender nicht verfügbar. Bitte aktualisieren.";
+    }
+    paint();
+  }
   function paint(){
     if(!data)return;
     const now=new Date(),dateAtNoon=new Date(day(now)+"T12:00Z");
@@ -107,12 +125,19 @@ window.dayScene=({show})=>{
     date=day(dateAtNoon);lastMinute=day(now)+time(now);
     $("dayDate").textContent=dateAtNoon.toLocaleDateString("de-DE",{...zone,weekday:"long",day:"numeric",month:"long"});
     $("dayNow").hidden=!offset;
+    if(lookup&&lookup.date!==date)invalidate();
+    if(!lookup&&data.organizer.cards.some(c=>c.kind==="event"&&c.repeat&&!c.done)){
+      lookup={date,events:[],note:"Kalender wird geladen …",controller:new AbortController()};
+      occurrences(lookup);
+    }
     const rows=data.organizer.cards.filter(c=>{
       if(!c.due||c.done||c.finished)return false;
+      if(lookup&&c.kind==="event")return false;
       const start=day(new Date(1000*c.due));
       // Check the last occupied instant, including on 23- and 25-hour days.
       return c.kind==="event"?start<=date&&date<=day(new Date(1000*c.end-1)):start===date;
     });
+    if(lookup)for(const item of lookup.events)rows.push({...item,kind:"event"});
     if(!offset)rows.push({now:true,title:"Jetzt",due:now.getTime()/1000});
     rows.sort((a,b)=>a.due-b.due);
     const rail=element("div",undefined,"dayRail");
@@ -152,7 +177,7 @@ window.dayScene=({show})=>{
       }
       event.append(content);rail.append(event);
     }
-    if(!rows.some(r=>!r.now))rail.append(element("small","Keine offenen Termine oder Fristen.", "dayEmpty"));
+    if(lookup?.note||!rows.some(r=>!r.now))rail.append(element("small",lookup?.note||"Keine offenen Termine oder Fristen.", "dayEmpty"));
     const scroll=track.scrollLeft;track.replaceChildren(rail);
     window.lightRing.mirror(rail.querySelector(".now canvas"));
     if(scroll)track.scrollLeft=scroll;
@@ -170,7 +195,7 @@ window.dayScene=({show})=>{
     const now=new Date();
     if(day(now)+time(now)!==lastMinute)paint();
   },10000);
-  return {enter:s=>{data=s;paint();},reset:()=>{data=null;offset=0;window.lightRing.mirror(null);track.replaceChildren();}};
+  return {enter:s=>{invalidate();data=s;paint();},reset:()=>{invalidate();data=null;offset=0;window.lightRing.mirror(null);track.replaceChildren();}};
 };
 window.roomScene=({show,action,wled})=>{
   const svg=$("floorModel"),select=$("roomFocus"),contents=$("roomContents");

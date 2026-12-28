@@ -126,8 +126,9 @@ class Companion:
                 start,end=now,now+days*cal.DAY
             items=cal.events(pe.items(self.db,p),start,end)
             label="Termin" if len(items)==1 else "Termine"
-            return dict(text=f"{len(items)} {label} · bis zu 250 angezeigt",
-                        events=[{key:c[key] for key in ("id","title","due","end","rev")} for c in items[:250]])
+            return dict(text=f"{len(items)} {label} · bis zu 250 angezeigt",total=len(items),
+                        events=[dict(id=c["id"],title=c["title"],due=c["due"],end=c["end"],
+                                     rev=c["rev"],allDay=c.get("allDay",False)) for c in items[:250]])
         if k=="slots":
             result=dayplan.slots(pe.items(self.db,p),now,dayplan.settings(self.db,p),a["minutes"])
             return dict(slots=result,text="Freie Zeitfenster für die nächsten 15 Tage")

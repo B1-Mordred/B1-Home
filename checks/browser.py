@@ -510,6 +510,7 @@ async def main():
                             from checks.organizer_browser import check_card_conflicts, check_occupied_days
                             await check_card_conflicts(page)
                             await check_occupied_days(page)
+                            await check_occupied_days(page,series=True)
                             await page.click("#newCard")
                             await page.select_option("#entryType","event")
                             await page.fill("#entryTitle","Serientermin Atlas")

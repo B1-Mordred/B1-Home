@@ -3,7 +3,7 @@
 from datetime import date, timedelta
 
 
-async def check_occupied_days(page):
+async def check_occupied_days(page,series=False):
     today=date.fromisoformat(await page.evaluate('new Date().toLocaleDateString("sv-SE",{timeZone:"Europe/Berlin"})'))
 
     def at(offset,hour=0):
@@ -13,6 +13,9 @@ async def check_occupied_days(page):
            dict(kind="event",title="Schicht",due=at(0,22),end=at(1,11)),
            dict(kind="event",title="Vorbereitung",due=at(0,20),end=at(1)),
            dict(kind="task",title="Protokoll",due=at(1,16))]
+    if series:
+        items.append(dict(kind="event",title="Daily",due=at(0,9),end=at(0,10),
+                          repeat="FREQ=DAILY;COUNT=5",skipDates=[at(2)[:10]]))
     await page.evaluate("""async items=>{
       const {project}=await (await api("desk")).json();
       const post=async data=>(await api("desk",{project,...data})).json();
@@ -23,14 +26,29 @@ async def check_occupied_days(page):
     }""",items)
     await page.click("#deskReload")
     await page.wait_for_selector('#dayTrack:has-text("Vorbereitung")')
-    assert await page.locator("#dayTrack .dayTitle").all_text_contents()==["Tagung","Vorbereitung","Schicht"]
+    extra=["Daily"] if series else []
+    assert await page.locator("#dayTrack .dayTitle").all_text_contents()==["Tagung",*extra,"Vorbereitung","Schicht"]
     await page.click("#dayNext")
-    assert await page.locator("#dayTrack .dayTitle").all_text_contents()==["Tagung","Schicht","Protokoll"]
-    assert await page.locator("#dayTrack time").all_text_contents()==["Ganztägig","Fortsetzung","16:00"]
+    await page.wait_for_selector('#dayTrack:has-text("Schicht")')
+    assert await page.locator("#dayTrack .dayTitle").all_text_contents()==["Tagung","Schicht",*extra,"Protokoll"]
+    extra_time=["09:00"] if series else []
+    assert await page.locator("#dayTrack time").all_text_contents()==["Ganztägig","Fortsetzung",*extra_time,"16:00"]
     await page.click("#dayNext")
+    await page.wait_for_selector('#dayTrack:has-text("Tagung")')
     assert await page.locator("#dayTrack .dayTitle").all_text_contents()==["Tagung"]
     await page.click("#dayNext")
+    if series:
+        await page.wait_for_selector('#dayTrack:has-text("Daily")')
+        assert await page.locator("#dayTrack .dayTitle").all_text_contents()==["Daily"]
+        await page.evaluate('() => {$("dayNext").click();$("dayNext").click();}')
     await page.wait_for_selector('#dayTrack:has-text("Keine offenen")')
+    if series:
+        await page.route("**/api/desk?day=*",lambda route:route.fulfill(status=422,json={}),times=1)
+        await page.click("#dayPrev")
+        await page.wait_for_selector('#dayTrack:has-text("Kalender nicht verfügbar")')
+        assert "Keine offenen" not in await page.text_content("#dayTrack")
+        await page.click("#deskReload")
+        await page.wait_for_selector('#dayTrack:has-text("Daily")')
     await page.click("#dayNow")
     await page.evaluate("""async titles=>{
       const {project,organizer}=await (await api("desk")).json();
