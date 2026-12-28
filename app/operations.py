@@ -790,22 +790,22 @@ class Operations:
         for row in due.fetchall():
             p=row["project"]
             c=personal.unpack(row)
-            if c.get("repeat"):
-                c=next(cal.instances(c,now,now+604801),None)
-                if c is None or row["notified"]==c["due"]:
-                    continue
-            elif row["notified"]:
+            if min(self.d.policy.limit(p,"rules"),self.d.policy.limit(p,CARD_TOOL[c["kind"]]))<2:
                 continue
-            if (c["due"]-c["lead"]*60>now or min(self.d.policy.limit(p,"rules"),
-                    self.d.policy.limit(p,CARD_TOOL[c["kind"]]))<2):
-                continue
-            with self.db:
-                self.db.execute("UPDATE cards SET notified=? WHERE id=?",(c["due"],c["id"]))
-                if c["end"] and c["end"]<=now:
+            # One lead time per series. Starts are chronological, so notified is a
+            # persistent high-water mark, including when a previous event still runs.
+            cutoff=now+c["lead"]*60
+            items=cal.instances(c,now,cutoff+1) if c.get("repeat") else (c,)
+            for event in items:
+                if event["due"]<=row["notified"] or event["due"]>cutoff:
                     continue
-                title=personal.LABEL[c["kind"]]+" #"+str(c["id"])
-                self.audit(p,"card","Erinnert",title)
-                self.d.schedule.notify(p,title,personal.stamp(c["due"])+" · "+c["title"])
+                with self.db:
+                    self.db.execute("UPDATE cards SET notified=? WHERE id=?",(event["due"],event["id"]))
+                    if event["end"] and event["end"]<=now:
+                        continue
+                    title=personal.LABEL[event["kind"]]+" #"+str(event["id"])
+                    self.audit(p,"card","Erinnert",title)
+                    self.d.schedule.notify(p,title,personal.stamp(event["due"])+" · "+event["title"])
         current=datetime.fromtimestamp(now,personal.ZONE)
         day=current.date().isoformat()
         for p,clock,workflow,last,epoch in self.db.execute("SELECT * FROM morning").fetchall():

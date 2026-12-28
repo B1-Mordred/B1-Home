@@ -103,6 +103,23 @@ class Organizer(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Erster Termin · 27.03.2026",cal.series_preview(appointment(
             repeat="FREQ=WEEKLY;BYDAY=FR;UNTIL=20260327T090000")))
 
+    async def test_overlapping_reminders_follow_starts_even_after_restart(self):
+        item=appointment(end=t(24,11),lead=10,repeat="FREQ=DAILY;COUNT=4",exclude=[t(25)])
+        await self.act("card",item=item)
+        for now,count in [(t(23)-600,1),(t(24)-620,1),(t(24)-600,2),(t(24)+7201,2),
+                          (t(25),2),(t(26)-600,3),(t(26),3)]:
+            self.d.ops.last=0
+            self.d.ops.tick(now)
+            self.assertEqual(self.d.count(self.p),count)
+        self.assertEqual(self.db.execute("SELECT notified FROM cards").fetchone()[0],t(26))
+
+    async def test_overlapping_reminders_catch_up_in_one_tick(self):
+        await self.act("card",item=appointment(end=t(25,11),repeat="FREQ=DAILY;COUNT=3"))
+        self.d.ops.tick(t(24))
+        self.assertEqual(self.d.count(self.p),2)
+        self.d.ops.tick(t(24)+60)
+        self.assertEqual(self.d.count(self.p),2)
+
     async def test_conflicts_repeat_and_per_occurrence_alert(self):
         event=appointment(repeat="FREQ=WEEKLY;COUNT=3")
         await self.act("card",item=event)

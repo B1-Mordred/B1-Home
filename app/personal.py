@@ -158,8 +158,11 @@ def save(db,p,item,i=0,rev="",origin=""):
             raise ValueError()
         if before["rev"]!=rev:
             raise CardChanged()
-        if db.execute("""UPDATE cards SET kind=?,data=?,rev=?,due=?,done=?,notified=0
-               WHERE project=? AND id=? AND rev=?""",(*values,p,i,rev)).rowcount!=1:
+        same_series=item.get("repeat") and all(before.get(k)==item.get(k)
+                    for k in ("due","repeat","tz","lead","done","exclude"))
+        if db.execute("""UPDATE cards SET kind=?,data=?,rev=?,due=?,done=?,
+               notified=CASE WHEN ? THEN notified ELSE 0 END
+               WHERE project=? AND id=? AND rev=?""",(*values,bool(same_series),p,i,rev)).rowcount!=1:
             raise CardChanged()
     else:
         before=None
