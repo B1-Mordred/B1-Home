@@ -218,9 +218,10 @@ class Handover(unittest.TestCase):
     def test_active_listener_needs_an_explicit_stop(self):
         rows = [f"{n} running healthy {IMAGE}" for n in gate.BASELINE]
         rows.append(f"listener running - {IMAGE}")
-        with patch.object(gate, "run", side_effect=["a"*64, "\n".join(rows)]):
+        ids = "\n".join(f"{n:064x}" for n in range(len(rows)))
+        with patch.object(gate, "run", side_effect=[ids, "\n".join(rows)]):
             self.assertRaises(ValueError, gate.services)
-        with patch.object(gate, "run", side_effect=["a"*64, "\n".join(rows)]):
+        with patch.object(gate, "run", side_effect=[ids, "\n".join(rows)]):
             self.assertEqual(gate.services(preview=True), self.active)
 
     def test_preview_and_repeat_export_at_exact_disk_limit(self):
