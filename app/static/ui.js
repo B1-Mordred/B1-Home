@@ -336,11 +336,37 @@ function say(sentence,serial=null,slot="0",sink=$("output").value,ticket="",star
     if(mark===generation)error(e.name==="NotAllowedError"?new Error("Ton im Browser erlauben. Die Antwort steht im Verlauf."):e);
   });
 }
-function voiceSetting(name){
-  try{return localStorage.getItem("b1.voice."+name)!=="off";}catch{return true;}
+const unsavedVoice=new Map();
+function voiceStorageWarning(){
+  const alert=$("voiceStorageWarning");
+  alert.hidden=!unsavedVoice.size;
+  alert.textContent=alert.hidden?"":"Audiowahl nicht gespeichert. Sie gilt nur in diesem Tab bis zum Neuladen. Speicher prüfen und Einstellung danach erneut setzen.";
+}
+function voiceSetting(name,fallback=true){
+  if(unsavedVoice.has(name))return unsavedVoice.get(name);
+  try{
+    const value=localStorage.getItem("b1.voice."+name);
+    return value===null?fallback:value==="on";
+  }catch{
+    unsavedVoice.set(name,false);
+    voiceStorageWarning();
+    return false;
+  }
 }
 function rememberVoiceSetting(name){
-  try{localStorage.setItem("b1.voice."+name,$(name).checked?"on":"off");}catch{}
+  const key="b1.voice."+name,checked=$(name).checked;
+  unsavedVoice.set(name,checked);
+  // A shorter off marker can replace "on" even at the storage quota.
+  for(const value of checked?["on"]:["off","0"]){
+    try{
+      localStorage.setItem(key,value);
+      if(localStorage.getItem(key)===value){
+        unsavedVoice.delete(name);
+        break;
+      }
+    }catch{}
+  }
+  voiceStorageWarning();
 }
 function defaultsForVoice(s){
   const enabled=s.voiceBrowser&&s.voiceMode==="verified"&&!s.remote&&!s.stopped;
@@ -354,10 +380,7 @@ function defaultsForVoice(s){
   $("wake").checked=!s.voiceRemembered&&voiceSetting("wake");
   if($("wake").checked)openMic(false);
 }
-try{
-  $("voiceBrief").checked=localStorage.getItem("b1.voice.voiceBrief")==="on";
-  $("speak").checked=localStorage.getItem("b1.voice.speak")==="on";
-}catch{}
+for(const name of ["voiceBrief","speak"])$(name).checked=voiceSetting(name,false);
 $("voiceBrief").onchange=()=>rememberVoiceSetting("voiceBrief");
 $("speak").onchange=()=>{rememberVoiceSetting("speak");if(!$("speak").checked){stopCue();synthesis?.abort();output.pause();finishSound?.();}};
 // Only server metadata can open a setting. Never interpret captions, model text or HTML.
