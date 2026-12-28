@@ -267,7 +267,7 @@ class LocalCharacter(base.Rig, unittest.IsolatedAsyncioTestCase):
         for action in ("preview", "previewCue"):
             result = await self.post("character", action=action, settings=character.defaults())
             self.assertEqual(result.status, 503)
-            self.assertIn("Sprachausgabe", (await result.json())["error"])
+            self.assertIn("Sprachausgabe", (await result.json())["error"]["message"])
         self.assertEqual((await self.post("character", action="preview", settings={})).status, 400)
 
     async def test_preview_uses_only_fixed_text_and_never_arms(self):

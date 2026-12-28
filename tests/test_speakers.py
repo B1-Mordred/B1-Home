@@ -261,7 +261,7 @@ class Flow(Rig, unittest.IsolatedAsyncioTestCase):
             for op in ("arm", "remember"):
                 r = await self.control(op, channels=["browser"], consent=True)
                 self.assertEqual(r.status, 503)
-                self.assertIn("Sprecherdienst", (await r.json())["error"])
+                self.assertIn("Sprecherdienst", (await r.json())["error"]["message"])
                 self.assertFalse(self.h.valid())
         await self.arm("browser")
 

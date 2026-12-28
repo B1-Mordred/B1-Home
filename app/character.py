@@ -340,6 +340,8 @@ async def settings(front, request, sid):
                 voices = (await front.speakers.worker("voices", b""))["voices"]
                 available = any(v["id"] == config["voice"] and config["speaker"] < v["count"] for v in voices)
             except (OSError, ClientError, TimeoutError, ValueError, KeyError, TypeError):
+                if action == "save":
+                    raise
                 return unavailable()
             if not available:
                 raise ValueError()
