@@ -786,6 +786,35 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
             finally:
                 await browser.close()
 
+    async def test_preview_click_is_not_intercepted_by_the_ring(self):
+        async with async_playwright() as pw:
+            browser = await pw.chromium.launch(headless=True, executable_path=os.getenv("CHROMIUM"),
+                args=["--disable-dev-shm-usage","--disable-gpu","--mute-audio"])
+            try:
+                page = await browser.new_page()
+                page.set_default_timeout(9000)
+                await page.goto(str(self.site.make_url("/")))
+                await page.fill("#code", self.code)
+                await page.click("#login button")
+                await page.click("#prefs")
+                await page.click("#characterPanel > summary")
+                preview = page.locator("#characterPreview")
+                for width, height in ((1366, 768), (1920, 1080), (1024, 840), (390, 844)):
+                    await page.set_viewport_size(dict(width=width, height=height))
+                    await preview.click(trial=True)
+                    missed = await preview.evaluate("""button => {
+                        const r = button.getBoundingClientRect();
+                        let count = 0;
+                        for(let i=1;i<20;i++) for(let j=1;j<10;j++){
+                            const top = document.elementFromPoint(r.x+i*r.width/20,r.y+j*r.height/10);
+                            if(top?.closest("#core"))count++;
+                        }
+                        return count;
+                    }""")
+                    self.assertEqual(missed, 0, (width, height))
+            finally:
+                await browser.close()
+
     async def test_personality_editor_and_wake_phrase(self):
         async with async_playwright() as pw:
             browser = await pw.chromium.launch(
