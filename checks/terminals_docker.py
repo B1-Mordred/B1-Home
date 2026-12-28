@@ -70,6 +70,8 @@ class Gateway(unittest.IsolatedAsyncioTestCase):
                     url = f"https://127.0.0.1:{port}"
                     authority = name + ":8843"
                     tls = dict(ssl=ssl.create_default_context(cadata=ca), server_hostname=name)
+                    # Check the DNS identity with the strict OpenSSL policy even on Python 3.12.
+                    tls["ssl"].verify_flags |= ssl.VERIFY_X509_STRICT
                     async with http.get(url+"/.well-known/b1-terminal",
                                         headers={"Host":authority}, **tls) as r:
                         self.assertEqual(r.status, 200)
