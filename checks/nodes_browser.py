@@ -144,12 +144,19 @@ class Browser(baseline.Browser):
                     await page.click("#work")
                     await page.click("#nodesNav")
                     await expect(page.locator("#wledMinutes")).to_have_value("15")
-                    await page.evaluate("document.getElementById('wledMinutes').value='180'")
+                    await page.evaluate("""() => {
+                        $("wledMinutes").value = 180;
+                        $("wledRGB").value = "#000000";
+                        $("wledWhite").value = "";
+                        $("wledSpeed").value = $("wledIntensity").value = 128;
+                    }""")
                     await page.click("#deskClose")
                     await page.click("#work")
                     await page.click("#nodesNav")
                     await expect(page.locator("#wledMinutes")).to_have_value("15")
                     self.assertTrue(await page.is_disabled("#wledTimer"))
+                    for field,value in (("RGB","#0088ff"),("White","0"),("Speed","115"),("Intensity","110")):
+                        await expect(page.locator("#wled"+field)).to_have_value(value)
                     await page.locator("#discoveryList button").filter(has_text="Benennen").click()
                     await page.fill("#discoveryName", "Fernseher")
                     await page.fill("#discoveryRoom", "Büro")
@@ -295,11 +302,33 @@ class Browser(baseline.Browser):
                     # Exercise both handlers against a local stub, without raising the device cap.
                     await page.evaluate("""async () => {
                         const handlers={}, calls=[], input=$("wledMinutes");
-                        window.wledUI({
-                          bind:(id,fn)=>handlers[id]=fn, panel:{open:false}, options:()=>{},
+                        const demo=window.wledUI({
+                          bind:(id,fn)=>handlers[id]=fn, panel:{open:false},
+                          empty:(...names)=>names.forEach(id=>$(id).replaceChildren()),
+                          options:(id,rows)=>$(id).replaceChildren(...rows.map(([k,v])=>new Option(v,k))),
                           val:id=>$(id).value, reload:async()=>{},
                           sendAction:async (_,data)=>{calls.push(data);return {text:"Probe"};}
                         });
+                        for(const white of [true,false]){
+                            demo.render({project:white?"A":"B", wled:{enabled:true,level:2,devices:[{
+                                device:"probe",pixels:12,slots:2,rgb:true,white,level:2,maximum:60,scenes:[]
+                            }]}});
+                            $("wledColor").value="rgbw";
+                            const field=$("wledWhite");
+                            for(const id of ["wledSim","wledApply"]){
+                                if(white)for(const bad of ["","-1","1.5","256"]){
+                                    field.value=bad;
+                                    let error;
+                                    try{await handlers[id]();}catch(e){error=e;}
+                                    if(error?.field!==field||calls.length)throw Error(id+" Weißwert "+bad);
+                                }
+                                field.value=white?"0":"";
+                                await handlers[id]();
+                                const data=calls.pop();
+                                if(data.verb!==(id==="wledSim"?"simulate":"command")||
+                                   data.value.command.color.join()!=="0,136,255,0")throw Error(id);
+                            }
+                        }
                         for(const id of ["wledTimer","wledSchedule"]){
                             for(const bad of ["","0","2.5","181"]){
                                 input.value=bad;

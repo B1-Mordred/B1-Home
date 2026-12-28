@@ -12,7 +12,8 @@ window.wledUI=({panel,sendAction,confirmAction,bind,options,reload,val,empty})=>
     empty("wledDevice","wledScene","wledFeedback","wledTitle","wledWhen");
     for(const id of ["wledKey","wledName","wledRoom","wledSceneName"])$(id).value="";
     $("wledCap").value="2";$("wledMax").value=60;
-    $("wledMinutes").value=$("wledMinutes").defaultValue;
+    for(const id of ["wledMinutes","wledRGB","wledWhite","wledSpeed","wledIntensity"])
+      $(id).value=$(id).defaultValue;
   }
   function palette(r){
     return [...(r.white?["warmweiß"]:[]),...(r.rgb?rgb:[]),"aus"];
@@ -131,15 +132,23 @@ window.wledUI=({panel,sendAction,confirmAction,bind,options,reload,val,empty})=>
     options("wledDevice",model.devices.map(r=>[r.device,[r.name,r.room,r.changed?"Gerät prüfen":r.device].filter(Boolean).join(" · ")]));
     select();
   }
+  function requiredNumber(id){
+    const input=$(id);
+    if(!input.value||!input.validity.valid||!Number.isInteger(num(id))){
+      const name=input.labels[0]?.textContent.trim()||"Zahlenwert";
+      throw Object.assign(Error(name+" bitte als ganze Zahl im erlaubten Bereich eingeben."),{field:input});
+    }
+    return num(id);
+  }
   function command(){
-    const op=val("wledMode"),cmd={op,brightness:num("wledBrightness")};
+    const op=val("wledMode"),cmd={op,brightness:requiredNumber("wledBrightness")};
     if(op==="dim")return cmd;
     if(op==="zones")return {...cmd,zones:zones()};
     cmd.color=val("wledColor");
-    if(cmd.color==="rgbw")cmd.color=[...val("wledRGB").slice(1).match(/../g).map(x=>parseInt(x,16)),current().white?num("wledWhite"):0];
-    if(op==="split")return {...cmd,cut:num("wledCut"),second:val("wledSecond")};
+    if(cmd.color==="rgbw")cmd.color=[...val("wledRGB").slice(1).match(/../g).map(x=>parseInt(x,16)),current().white?requiredNumber("wledWhite"):0];
+    if(op==="split")return {...cmd,cut:requiredNumber("wledCut"),second:val("wledSecond")};
     if(op==="chase")Object.assign(cmd,{speed:num("wledSpeed"),intensity:num("wledIntensity"),reverse:$("wledReverse").checked});
-    return {...cmd,start:num("wledStart")-1,stop:num("wledEnd")};
+    return {...cmd,start:requiredNumber("wledStart")-1,stop:requiredNumber("wledEnd")};
   }
   async function send(verb,data={}){
     const value={device:device(),...data};

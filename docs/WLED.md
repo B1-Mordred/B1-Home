@@ -103,3 +103,5 @@ Die automatisierten Tests verwenden simulierte Controller, lokale HTTP-Antworten
 Der gemeinsame Baustein [app/nodes/discovery.py](../app/nodes/discovery.py) übernimmt Auswahl der Schnittstellen, DNS-SD-Abfrage, lokale Adressprüfung und Erkennung von Konflikten. Jeder Adapter definiert seinen eigenen Diensttyp, Port, Identitätsnachweis und seine Freigaberegeln. Die Registrierung eines Suchprofils allein gibt keine Steuerbefehle frei.
 
 Das [WLED-Profil](../app/wled/mdns.py) arbeitet unabhängig vom [Geräteverzeichnis in JARVIS 12.0](JARVIS-12.0.md). Beide verwenden den gemeinsamen mDNS-Baustein. Für WLED bleiben die automatische Zuordnung und Stufe 2 aktiv. Kameras, Mikrofone und Roboter benötigen weiterhin eine separate Freigabe.
+
+Bei **Eigener Farbton** beginnt eine neu geöffnete Projektansicht mit RGB `#0088ff`, Weiß 0, Tempo 115 und Intensität 110. Für RGBW ist eine ganze Zahl von 0 bis 255 im Weißkanal erforderlich. Bei reinen RGB-Leuchten bleibt der Weißwert 0. Die Vorschau prüft die gleichen Eingaben wie das Schalten und sendet keinen Gerätebefehl.
