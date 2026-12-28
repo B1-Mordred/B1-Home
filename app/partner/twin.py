@@ -12,6 +12,11 @@ AREAS = ("Mechanik", "Elektronik", "Software", "Konstruktion", "Entscheidung", "
 UNITS = ("mm", "cm", "g", "kg", "V", "A", "W", "Stück", "°", "%")
 KINDS = ("Fakt", "Annahme", "Präferenz", "Arbeitsweise", "Kenntnis", "Entscheidung")
 MAX = 120
+CAD_REASON = "Aus B1-Baugruppe · Grundkörper"
+
+
+class CadProblem(ValueError):
+    """Only explicit project-local guidance may be shown to the operator."""
 
 
 def number(value):
@@ -173,6 +178,8 @@ def describe(r):
 
 def variant(rows, name, value):
     """Propagate a hypothetical delta only along explicitly quantified edges."""
+    if name not in rows:
+        raise ValueError()
     first = rows[name]
     if not first["unit"] or first["driver"]:
         raise ValueError("Unabhängige Messgröße auswählen")
@@ -222,6 +229,8 @@ def variant(rows, name, value):
 
 def candidates(rows, name, target):
     """Find the nearest feasible single-variable change. Verify the complete graph afterwards."""
+    if name not in rows:
+        raise ValueError()
     current = number(rows[name]["value"])
     desired = number(target)
     trial = variant(rows, name, desired)
@@ -240,18 +249,32 @@ def candidates(rows, name, target):
     return [trial, variant(rows, name, lo)]
 
 
+def axis(row):
+    return bool(row["path"].casefold().endswith((".json", ".fcstd", ".scad"))
+                and re.fullmatch(r"[1-9]\d* .+ · [XYZ]", row["name"]))
+
+
+def check_axes(d, p, rev, rows, proposal):
+    """A variant must still correspond to the current geometry of every affected source."""
+    sources = {r["path"] for k, r in rows.items() if axis(r) and proposal[k] != r}
+    for source in sources:
+        linked_model(d, p, dict(rev=rev, path=source))
+
+
 def from_cad(d, p, a, rows):
     name = path(a["path"])
     d.policy.require(p, "cad", 2)
     d.policy.require(p, "files", 2)
     raw = d.files.read(p, name)
     model = assembly.load(raw, workspace.check(name))
+    incoming = {}
+    sha = workspace.digest(raw)
     for j, r in enumerate(model["parts"], 1):
         for slot, v in zip("XYZ", assembly.dimensions(r), strict=True):
             title = label(f"{j} {r['name']} · {slot}")
             if title in rows and rows[title]["path"] != name:
-                raise ValueError()
-            rows[title] = node(
+                raise CadProblem("Das Maß gehört zu einer anderen Quelle. Bauteil eindeutig benennen · " + title)
+            incoming[title] = node(
                 d,
                 p,
                 dict(
@@ -260,7 +283,7 @@ def from_cad(d, p, a, rows):
                     value=str(v),
                     unit="mm",
                     low="0.1",
-                    reason="Aus B1-Baugruppe · Grundkörper",
+                    reason=CAD_REASON,
                     path="",
                     need=int(slot == "X"),
                     driver=label(f"{j} {r['name']} · X")
@@ -268,7 +291,30 @@ def from_cad(d, p, a, rows):
                     else "",
                 ),
             )
-            rows[title].update(path=name, sha=workspace.digest(raw))
+            incoming[title].update(path=name, sha=sha)
+    previous = {k for k, r in rows.items() if r["path"] == name and axis(r)}
+    removed = previous - incoming.keys()
+    # Never discard edited axes, inventory links or independently maintained dependencies.
+    for k in sorted(previous):
+        r = rows[k]
+        if (r["area"] != "Konstruktion" or r["reason"] != CAD_REASON or r["unit"] != "mm"
+                or r["stock"] or r["need"] != int(k.endswith(" · X")) or r["low"] != "0.1"
+                or r["high"] or r["links"] or r["factor"] != "1"
+                or r["driver"] and (not k.endswith(" · Y") or r["driver"] != k[:-1] + "X")):
+            raise CadProblem("Manuell gepflegtes Maß vor dem Einlesen prüfen und getrennt zuordnen · " + k)
+    if removed:
+        protected = removed.intersection(d.inventory.links(p))
+        protected.update(k for (k,) in d.db.execute("SELECT name FROM partner_links WHERE project=?", (p,))
+                         if k in removed)
+        for k, r in rows.items():
+            if k not in previous:
+                protected.update(removed.intersection(links(r)))
+        if protected:
+            raise CadProblem("Vor dem Entfernen Abhängigkeiten, Projekt- und Inventarverknüpfungen klären · "
+                             + ", ".join(sorted(protected)))
+        for k in removed:
+            del rows[k]
+    rows.update(incoming)
     return rows
 
 
@@ -401,13 +447,16 @@ def linked_model(d, p, a):
     raw = d.files.read(p, name)
     sha = workspace.digest(raw)
     model = assembly.load(raw, workspace.check(name))
+    expected = {label(f"{j} {r['name']} · {slot}") for j, r in enumerate(model["parts"], 1) for slot in "XYZ"}
+    if expected != {k for k, r in rows.items() if r["path"] == name and axis(r)}:
+        raise CadProblem("Maße passen nicht mehr zur Baugruppe. Bitte erneut einlesen.")
     targets = []
     for j, r in enumerate(model["parts"], 1):
         axes = []
         for slot in "XYZ":
             row = rows[label(f"{j} {r['name']} · {slot}")]
             if row["path"] != name or row["sha"] != sha or row["unit"] != "mm":
-                raise ValueError("Baugruppe erneut einlesen")
+                raise CadProblem("Baugruppe erneut einlesen")
             axes.append(float(number(row["value"])))
         targets.append(axes)
     return dict(rev=rev, name=name, parts=model["parts"], targets=targets), rows

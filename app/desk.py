@@ -15,6 +15,7 @@ from .delegation.lessons import ComparisonFailed, LessonEnded
 from .delegation.evidence import FactError
 from . import inventory
 from .partner import Lab
+from .partner.twin import CadProblem
 from .nodes.home import Home
 from .valetudo.control import Vacuums
 from .valetudo.geometry import SurveyError
@@ -1307,6 +1308,8 @@ class Desk:
                         reason="cardChanged")
         except SensorWait as error:
             return fail(429,str(error),reason="adapterWait")
+        except CadProblem as error:
+            return fail(422,str(error))
         except LessonEnded as error:
             return fail(422,str(error),reason="lessonEnded")
         except (agenda.RuleBlocked, LocationProblem, StandingProblem, SurveyError, SuggestionError, inventory.Problem, ActionBlocked, ComparisonFailed) as error:

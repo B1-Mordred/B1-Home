@@ -206,6 +206,76 @@ class Lab(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):
             await self.lab("build", rev=self.state()["rev"], path=name)
 
+    async def test_cad_reimport_replaces_only_its_axes_and_checks_dependencies(self):
+        source, other = "Tragwerk.json", "Abschluss.json"
+        def part(name, width):
+            return dict(name=name, shape="box", size=[width, 12, 5])
+
+        def write(path, *parts):
+            self.document(path, json.dumps(dict(parts=list(parts))))
+
+        old, new = "1 Sockel · X", "1 Stütze · X"
+        write(source, part("Sockel", 50))
+        write(other, part("Kappe", 60))
+        await self.approve("cad", rev=0, path=source)
+        await self.approve("cad", rev=self.state()["rev"], path=other)
+        await self.add(row("Kontrolle", links=[old]))
+        write(source, part("Stütze", 70))
+        rev = self.state()["rev"]
+        with self.assertRaisesRegex(twin.CadProblem, "Abhängigkeiten"):
+            await self.lab("cad", rev=rev, path=source)
+        with self.assertRaises(twin.CadProblem):
+            await self.lab("apply", rev=rev, name=old, value="72")
+        with self.assertRaises(twin.CadProblem):
+            await self.lab("analyze", question="Breite?", name=old, value="72")
+        await self.approve("remove", rev=rev, name="Kontrolle")
+        rev, before = twin.read(self.db, P)
+        with patch.object(self.d.inventory, "links", return_value={old: 1}):
+            with self.assertRaisesRegex(twin.CadProblem, "Inventar"):
+                await self.lab("cad", rev=rev, path=source)
+        preview = await self.lab("cad", rev=rev, path=source)
+        self.assertIn("Entfernen · " + old, preview["preview"])
+        self.assertIn(new, preview["preview"])
+        self.assertEqual(twin.read(self.db, P), (rev, before))
+        write(source, part("Stütze", 71))
+        with self.assertRaises(ValueError):
+            await self.confirm(preview)
+        await self.approve("cad", rev=rev, path=source)
+        current, after = twin.read(self.db, P)
+        self.assertEqual(len(after), 6)
+        self.assertNotIn(old, after)
+        self.assertIn(old, twin.read(self.db, P, rev)[1])
+        self.assertEqual(after["1 Kappe · X"], before["1 Kappe · X"])
+        self.assertEqual(sum(r["need"] for r in after.values()), 2)
+        self.assertFalse(twin.changed(self.d, P, after))
+        with self.assertRaises(ValueError):
+            await self.lab("apply", rev=current, name=old, value="72")
+        await self.approve("apply", rev=current, name=new, value="72")
+        model = await self.lab("dimensions", rev=self.state()["rev"], path=source)
+        self.assertEqual(model["targets"], [[72, 12, 5]])
+        # A legacy mixed state must not let a stale axis change an unrelated part.
+        with self.db:
+            stale = twin.save(self.db, P, {**before, **after}, "Test", 1)
+        for verb in ("build", "dimensions"):
+            with self.assertRaises(twin.CadProblem):
+                await self.lab(verb, rev=stale, path=source)
+        await self.approve("cad", rev=stale, path=source)
+        self.assertEqual(twin.read(self.db, P)[1], after)
+
+    async def test_cad_reimport_preserves_independent_attachments_after_part_reordering(self):
+        name = "Test.json"
+        first = dict(name="A", shape="box", size=[10, 5, 5])
+        second = dict(name="B", shape="cylinder", diameter=20, height=10)
+        self.document(name, json.dumps(dict(parts=[first, second])))
+        await self.approve("cad", rev=0, path=name)
+        self.document(name, json.dumps(dict(parts=[second])))
+        await self.add(row("Bezug", path=name))
+        await self.approve("cad", rev=self.state()["rev"], path=name)
+        rev, rows = twin.read(self.db, P)
+        self.assertEqual(set(rows), {"Bezug", "1 B · X", "1 B · Y", "1 B · Z"})
+        self.assertEqual(rows["1 B · Y"]["driver"], "1 B · X")
+        self.assertEqual((await self.lab("dimensions", rev=rev, path=name))["targets"], [[20, 20, 10]])
+
     async def test_dimensions_read_only_and_bound_to_file_revision_and_permissions(self):
         path = "Basis.json"
         body = json.dumps(dict(parts=[dict(name="Basis", shape="box", size=[78, 62, 7])]))

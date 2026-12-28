@@ -240,6 +240,7 @@ class Lab:
             if proposal["errors"]:
                 raise ValueError()
             after = proposal["rows"]
+            twin.check_axes(self.d, p, rev, rows, after)
             notes = ["Manuell prüfen · " + v for v in proposal["manual"]]
         twin.check(after)
         changes = twin.delta(rows, after)

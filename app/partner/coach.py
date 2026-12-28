@@ -228,6 +228,8 @@ async def solve(d, p, a, guard):
     name = a.get("name", "")
     issues = suggestions(d, p, rows)
     proposals = twin.candidates(rows, name, a["value"]) if name else []
+    if proposals:
+        twin.check_axes(d, p, rev, rows, proposals[0]["rows"])
     report = [
         "Planer · " + question,
         "Sicherheitsprüfung · Nur lokale Simulation. Keine Ausführung im Projekt.",
