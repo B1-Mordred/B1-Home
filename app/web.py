@@ -1096,33 +1096,57 @@ class Front:
             rows = self.db.execute("SELECT id,body,due FROM notes ORDER BY rowid DESC")
             return web.json_response([{"id": k, "body": b, "due": d} for k, b, d in rows])
         obj = self.sessions[req[SID]]
-        if (int(os.getenv("B1_AUTONOMY_MAX","4"))<2 or
-                self.mind.store and self.mind.store.policy.limit(obj["project"],"memory")<2):
-            return fail(403,"Notizen sind schreibgeschützt.")
         data = await req.json()
+        if self.sessions.get(req[SID]) is not obj or not self.session_valid(obj):
+            return fail(401,"Bitte anmelden.")
+        if not isinstance(data, dict):
+            return fail(422,"Notizaktion prüfen.")
+        policy = self.mind.store.policy if self.mind.store else None
+        if (int(os.getenv("B1_AUTONOMY_MAX","4"))<2 or
+                policy and policy.limit(obj["project"],"memory")<2):
+            obj["pending"] = None
+            return fail(403,"Notizen sind schreibgeschützt.")
+        scope = (obj["project"], obj["private"], policy.view(obj["project"])["epoch"] if policy else None)
         if "confirm" in data:
             pending, obj["pending"] = obj["pending"], None
-            if not pending or pending[0] != data["confirm"] or pending[1] < time.monotonic():
+            if (set(data) != {"confirm"} or not pending or pending["token"] != data["confirm"]
+                    or pending["until"] < time.monotonic() or pending["scope"] != scope):
                 return fail(409, "Bestätigung abgelaufen.")
-            _, _, ident, body, due = pending
-            if ident:
+            ident, body, due = pending["id"], pending["body"], pending["due"]
+            if pending["ack"]:
+                # Only clear the very reminder previewed. Preserve the note and its project references.
+                changed = self.db.execute(
+                    "UPDATE notes SET due=0 WHERE id=? AND body=? AND due=? AND due>0 AND due<=?",
+                    (ident, body, due, int(time.time()*1000)))
+                if changed.rowcount != 1:
+                    return fail(409, "Erinnerung nicht mehr fällig oder geändert. Notizen neu laden.")
+            elif ident:
                 if self.desk:
                     self.desk.shelf.remove_note(ident)
                 self.db.execute("DELETE FROM notes WHERE id=?", (ident,))
             else:
                 self.db.execute("INSERT INTO notes VALUES(?,?,?)", (secrets.token_hex(10), body, due))
             return web.json_response({"ok": True})
-        ident, body, due = data.get("delete"), str(data.get("body", "")).strip(), int(data.get("due", 0))
-        if ident:
+        ack = "ack" in data
+        if ack or "delete" in data:
+            field = "ack" if ack else "delete"
+            ident = data[field]
+            if set(data) != {field} or not isinstance(ident, str) or not ident:
+                return fail(422, "Notizaktion prüfen.")
             row = self.db.execute("SELECT body,due FROM notes WHERE id=?", (ident,)).fetchone()
             if not row:
                 return fail(404, "Eintrag fehlt.")
             body, due = row
+            if ack and not 0 < due <= int(time.time()*1000):
+                return fail(409, "Erinnerung ist nicht fällig.")
+        else:
+            ident, body, due = None, str(data.get("body", "")).strip(), int(data.get("due", 0))
         if not body or len(body) > 1000 or not 0 <= due <= 4102444800000:
             return fail(422, "Text oder Zeitpunkt ungültig.")
         token = secrets.token_hex(16)
-        obj["pending"] = (token, time.monotonic() + 60, ident, body, due)
-        return web.json_response({"token": token, "body": body, "due": due, "remove": bool(ident)})
+        obj["pending"] = dict(token=token, until=time.monotonic()+60, scope=scope,
+                              id=ident, body=body, due=due, ack=ack)
+        return web.json_response({"token": token, "body": body, "due": due, "remove": "delete" in data, "ack": ack})
 
     async def audio(self, req):
         path = req.match_info["op"]

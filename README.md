@@ -137,7 +137,7 @@ Für Qwen4 fallen rund 37,3 GB Downloads plus Aufbereitung an. Für eine Erstins
 | Aktivierungstext | Bei geprüfter Stimme ist „Hey Jarvis“ voreingestellt. Der Text ist unter **Stimme & Persönlichkeit** änderbar. Bei einem eigenen Satz erst das Aufnahmesignal abwarten. |
 | [„Arbeit“](docs/ARBEITSBEREICH.md) | Projektquellen, Aufträge, Werkzeuge, ausführbare Python-Skills und Automatik |
 | [„Gedächtnis & Skills“](docs/GEDAECHTNIS.md) | Projekt wählen, privat sprechen, frühere Gespräche und Fakten suchen, gelernte Abläufe anzeigen, pausieren oder zurücksetzen |
-| „Notizen und Erinnerungen“ | Schreiben und Löschen erfordern eine Bestätigung. Erinnerungen erscheinen im geöffneten Tab. Beim Abmelden werden der ungespeicherte Notiztext und sein Termin verworfen. |
+| „Notizen und Erinnerungen“ | Schreiben, Quittieren und Löschen erfordern eine Bestätigung. Eine fällige Erinnerung im geöffneten Tab kannst du mit „Quittieren“ beenden. Die Notiz bleibt erhalten. Beim Abmelden werden der ungespeicherte Notiztext und sein Termin verworfen. |
 
 Im Modus **Automatisch** lösen ausdrückliche Suchaufträge die Webrecherche aus. Eine normale Unterhaltungsfrage bleibt lokal. Im Modus **Web** wird jede Eingabe als Suchanfrage behandelt. Der Kurzchat läuft auch bei ausgefallener Analyse. Die Oberfläche zeigt nicht verfügbare Routen an. Ein automatischer Wechsel zu einem fremden Modell findet nicht statt.
 

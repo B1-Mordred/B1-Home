@@ -368,6 +368,67 @@ class Integration(unittest.IsolatedAsyncioTestCase):
         await self.post("notes",confirm=res["token"])
         self.assertEqual(await (await self.client.get("/api/notes")).json(),[])
 
+    async def test_note_preview_expires_on_scope_change(self):
+        await self.login()
+        async def change(project, private=False):
+            update=await self.post("knowledge",action="settings",project=project,private=private,voiceMemory=False)
+            self.assertEqual(update.status,200)
+
+        for path in [(("Werkstatt",False),), (("Werkstatt",False),("Allgemein",False)),
+                     (("Allgemein",True),), (("Allgemein",True),("Allgemein",False))]:
+            await change("Allgemein")
+            token=(await (await self.post("notes",body="Werkstattplan")).json())["token"]
+            for project,private in path:
+                await change(project,private)
+            self.assertEqual((await self.post("notes",confirm=token)).status,409)
+            self.assertEqual(await (await self.client.get("/api/notes")).json(),[])
+        fresh=await (await self.post("notes",body="Werkstattplan")).json()
+        self.assertEqual((await self.post("notes",confirm=fresh["token"])).status,200)
+
+    async def test_note_ack_requires_due_unchanged_reminder_and_current_permission(self):
+        await self.login()
+        self.front.db.executemany("INSERT INTO notes VALUES(?,?,?)",
+                                  [("now","Werkstattplan",1),("later","Tagesplan",4102444800000),("none","Idee",0)])
+        for ident,expected in [("later",409),("none",409),("missing",404)]:
+            self.assertEqual((await self.post("notes",ack=ident)).status,expected)
+        self.assertEqual((await self.post("notes",ack="now",delete="now")).status,422)
+
+        async def token():
+            action=await (await self.post("notes",ack="now")).json()
+            self.assertTrue(action["ack"])
+            self.assertFalse(action["remove"])
+            return action["token"]
+
+        first=await token()
+        self.front.db.execute("UPDATE notes SET due=2 WHERE id='now'")
+        self.assertEqual((await self.post("notes",confirm=first)).status,409)
+        stale=await token()
+        await self.post("knowledge",action="settings",project="Werkstatt",private=False,voiceMemory=False)
+        await self.post("knowledge",action="settings",project="Allgemein",private=False,voiceMemory=False)
+        self.assertEqual((await self.post("notes",confirm=stale)).status,409)
+        revoked=await token()
+        self.front.desk.set_policy("Allgemein",2,{"memory":1})
+        self.assertEqual((await self.post("notes",confirm=revoked)).status,403)
+        self.assertEqual((await self.post("notes",ack="now")).status,403)
+        self.front.desk.set_policy("Allgemein",2,{"memory":2})
+        self.assertEqual((await self.post("notes",confirm=revoked)).status,409)
+        self.assertEqual(self.front.db.execute("SELECT due FROM notes WHERE id='now'").fetchone()[0],2)
+
+    async def test_note_ack_keeps_text_and_existing_project_reference(self):
+        await self.login()
+        action=await (await self.post("notes",body="Atlas nutzt Orion.",due=1)).json()
+        self.assertEqual((await self.post("notes",confirm=action["token"])).status,200)
+        note=(await (await self.client.get("/api/notes")).json())[0]
+        share=await (await self.post("desk",project="Allgemein",action="note",id=note["id"])).json()
+        self.assertEqual((await self.post("desk",action="confirm",project="Allgemein",token=share["token"])).status,200)
+        action=await (await self.post("notes",ack=note["id"])).json()
+        self.assertEqual(await (await self.client.get("/api/notes")).json(),[note])
+        self.assertEqual((await self.post("notes",confirm=action["token"])).status,200)
+        self.assertEqual((await self.post("notes",confirm=action["token"])).status,409)
+        self.assertEqual(await (await self.client.get("/api/notes")).json(),[dict(note,due=0)])
+        self.assertTrue(self.front.desk.shelf.find("Allgemein","Atlas"))
+        self.assertFalse(self.front.desk.shelf.find("Werkstatt","Atlas"))
+
     async def test_audio_proxy_exclusive(self):
         class Fake:
             def execute(self,op,data):

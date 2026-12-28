@@ -485,9 +485,13 @@ async function notes(){
     for(const n of entries){
       const p=document.createElement("p"),del=document.createElement("button");
       p.textContent=n.body;del.textContent="Löschen";del.onclick=()=>preview({delete:n.id});
-      if(n.due){const d=document.createElement("small");d.textContent=new Date(n.due).toLocaleString("de-DE");p.append(d);}
+      if(n.due){
+        p.append(element("small",new Date(n.due).toLocaleString("de-DE")));
+        n.reminderRow=p;
+      }
       p.append(document.createElement("br"),del);$("entries").append(p);
     }
+    tick();
   }catch(e){if(session===noteSession)error(e);}
 }
 async function preview(data){
@@ -496,14 +500,15 @@ async function preview(data){
     const action=await (await api("notes",data)).json();
     if(!valid())return;
     $("preview").textContent=action.body+(action.due?"\n"+new Date(action.due).toLocaleString("de-DE"):"");
-    $("confirmTitle").textContent=action.remove?"Eintrag löschen?":"Eintrag lokal speichern?";
+    $("confirmTitle").textContent=action.ack?"Erinnerung quittieren und Notiz behalten?":
+      action.remove?"Eintrag löschen?":"Eintrag lokal speichern?";
     const dialog=$("confirm");dialog.returnValue="no";dialog.showModal();
     dialog.onclose=async()=>{
       if(!valid()||dialog.returnValue!=="yes")return;
       try{
         await api("notes",{confirm:action.token});
         if(!valid())return;
-        if(!action.remove&&data.body===$("body").value&&data.due===noteDue())$("notes").reset();
+        if(!action.ack&&!action.remove&&data.body===$("body").value&&data.due===noteDue())$("notes").reset();
         await notes();
       }catch(e){if(valid())error(e);}
     };
@@ -530,7 +535,12 @@ $("notes").onsubmit=e=>{
 };
 function tick(){
   $("clock").textContent=new Date().toLocaleTimeString("de-DE",{hour:"2-digit",minute:"2-digit"});
-  for(const n of entries) if(active && n.due && n.due<=Date.now()&&!announced.has(n.id)){
+  for(const n of entries) if(active && n.due && n.due<=Date.now()){
+    if(n.reminderRow){
+      n.reminderRow.append(actionButton("Quittieren",()=>preview({ack:n.id})));
+      delete n.reminderRow;
+    }
+    if(announced.has(n.id))continue;
     announced.add(n.id);bubble(false,"Erinnerung",n.body);
   }
 }

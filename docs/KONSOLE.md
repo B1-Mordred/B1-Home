@@ -23,6 +23,8 @@ Während **Aktualisieren** sind die belegten Projektaktionen abgedunkelt. Warte,
 
 Unter **Einstellungen → Notizen und Erinnerungen** gilt **Löschen** nur für den gewählten Eintrag. Der Entwurf im Eingabefeld und sein Termin bleiben dabei erhalten. Erst wenn du diesen Entwurf speicherst oder dich abmeldest, werden die Felder geleert.
 
+Bei einer fälligen Erinnerung wähle **Quittieren** und bestätige den angezeigten Text und Termin. JARVIS entfernt nur den Termin. Der Text und bereits freigegebene Projektverweise bleiben erhalten. Nach dem Neuladen erscheint die Erinnerung nicht erneut. Die Aktion erfordert Schreibrechte für das Gedächtnis im aktuellen Projekt. Nach einem Projektwechsel oder Wechsel in ein privates Gespräch musst du die Vorschau neu anfordern.
+
 Beim Wechsel bleibt das Mikrofon an derselben Stelle. Der Lichtring verkleinert sich und begleitet die Arbeit. Das Umschalten öffnet kein Mikrofon. Im gewöhnlichen Sprachchat erscheint die erkannte Frage nach Abschluss der Aufnahme. Während der Aufnahme zeigt JARVIS den Pegel. Bei geprüften Stimmprofilen zeigt die Konsole die vom Sprachdienst freigegebene Antwort. Die Animation pausiert bei verborgenem Tab. Die Systemeinstellung für reduzierte Bewegung schaltet die Animation und die Übergänge ab.
 
 ## Arbeitsbereiche und Dialoge

@@ -173,6 +173,7 @@ async def check_memory_dialog(browser, url):
         await check_fact_draft(page)
         await page.click('#library form[method=dialog] button')
         await check_stream_search(page)
+        await check_note_acknowledgement(page)
     finally:
         await page.close()
 
@@ -243,6 +244,37 @@ async def check_stream_search(page):
     await page.press("#chatTerm", "Escape")
     assert await page.is_hidden("#chatSearch")
     assert not await page.locator("#feed article[hidden]").count()
+
+
+async def check_note_acknowledgement(page):
+    await page.click("#prefs")
+    if not await page.is_visible("#body"):
+        await page.click("#memory summary")
+    text = "Pflanzplan im Innenhof"
+    await page.fill("#body", text)
+    await page.fill("#due", "2020-04-06T09:00")
+    await page.click("#notes button")
+    await page.click('#confirm button[value="yes"]')
+    row = page.locator("#entries p").filter(has_text=text)
+    ack = row.get_by_role("button", name="Quittieren")
+    await ack.wait_for()
+    assert await page.locator("#feed article").filter(has_text=text).count() == 1
+    await page.fill("#body", "Neuer Entwurf")
+    await ack.click()
+    await page.wait_for_selector("#confirm[open]")
+    assert "Notiz behalten" in await page.text_content("#confirmTitle")
+    assert text in await page.text_content("#preview")
+    await page.click('#confirm button[value="no"]')
+    await ack.click()
+    await page.click('#confirm button[value="yes"]')
+    await row.locator("small").wait_for(state="detached")
+    assert await page.input_value("#body") == "Neuer Entwurf"
+    await page.reload()
+    await row.wait_for(state="attached")
+    await page.evaluate("()=>tick()")
+    assert not await row.locator("small").count()
+    assert not await row.get_by_text("Quittieren", exact=True).count()
+    assert not await page.locator("#feed article").filter(has_text=text).count()
 
 
 async def main():

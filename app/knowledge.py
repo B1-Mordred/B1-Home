@@ -332,6 +332,8 @@ class Knowledge:
                         self.front.desk.vacuum.abort(p,"Privatsphäre")
             if learning and saved and p==scope and not data["private"] and not data["voiceMemory"]:
                 learning.disconnect(session["learningBrowser"],scope)
+            if p!=scope or data["private"]!=session["private"]:
+                session["pending"]=None
             reset(session)
             if p!=scope or data["private"] or data["voiceMemory"]!=session["voiceMemory"]:
                 session.pop("dialogConsent",None)
