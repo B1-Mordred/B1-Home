@@ -969,6 +969,21 @@ class Integration(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((await self.post("desk",action="older",list=key,before=before,project=p)).status,422)
         self.assertEqual((await self.post("desk",action="older",list="plans",before=2,project="Nebenprojekt")).status,409)
 
+    async def test_unlink_identifies_shared_note_without_disclosing_other_projects(self):
+        await self.login()
+        desk=self.front.desk
+        p="Allgemein"
+        desk.shelf.notes(p,"one","Gleich "*160+"Ziel Nord")
+        desk.shelf.notes("Zwei","two","Ziel Süd")
+        doc=desk.shelf.summary(p)[0]
+        self.assertIn("Ziel Nord",doc["label"])
+        with self.assertRaises(ValueError):
+            desk.shelf.note_label("Zwei",doc["id"])
+        pending=await (await self.post("desk",project=p,action="unlink",id=doc["id"])).json()
+        self.assertIn(doc["label"],pending["preview"])
+        self.assertIn("bleibt erhalten",pending["preview"])
+        self.assertNotIn("Ziel Süd",pending["preview"])
+
     async def test_project_note_opt_in_and_command_isolation(self):
         await self.login()
         pending=await (await self.post("notes",body="Atlas nutzt Orion.")).json()

@@ -783,10 +783,8 @@ class Desk:
             payload["body"]=note[0]
             detail="Notiz für dieses Projekt als Quelle freigeben\n"+note[0]
         elif action=="unlink":
-            row=self.db.execute("SELECT name FROM docs WHERE id=? AND project=? AND stamp='note'",(ident,p)).fetchone()
-            if not row:
-                raise ValueError()
-            detail="Notiz aus dem Index entfernen · "+row[0]
+            detail=("Verknüpfung im Projekt "+p+" lösen?\n"+self.shelf.note_label(p,ident)
+                    +"\nDie ursprüngliche Notiz bleibt erhalten.")
         elif action=="permit" and self.python:
             if programs.get(self.db,p,ident)["status"]!="aktiv":
                 raise ValueError()

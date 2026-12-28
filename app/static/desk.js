@@ -645,8 +645,8 @@
     $("docCount").textContent="Quellen und Notizen · "+s.docs.length;
     empty("docList","planList","catalog","tips","inbox","timerList","audit");
     for(const d of s.docs){
-      const el=block($("docList"),d.name,d.state+" · "+d.chunks+" Abschnitte · "+d.indexed+" mit Vektor");
-      if(d.name.startsWith("Notiz/"))el.append(action("Verknüpfung lösen",()=>change("unlink",{id:d.id})));
+      const el=block($("docList"),d.label||d.name,d.state+" · "+d.chunks+" Abschnitte · "+d.indexed+" mit Vektor");
+      if(d.label)el.append(action("Verknüpfung lösen",()=>change("unlink",{id:d.id})));
     }
     $("includeNote").disabled=true;
     appendRows("plans",s.plans);
@@ -839,7 +839,10 @@
       return;
     }
     const selected=val("sharedNote");
-    options("sharedNote",entries.map(n=>[n.id,n.body.slice(0,60)]));
+    options("sharedNote",[["","Bitte Notiz auswählen"],...entries.map((n,i)=>{
+      const text=n.body.replace(/\s+/gu," ").trim();
+      return [n.id,(i+1)+" · "+(text.length<=74?text:text.slice(0,40)+" … "+text.slice(-30))];
+    })]);
     if(selected&&!entries.some(n=>n.id===selected)){
       $("sharedNote").selectedIndex=-1;
       $("includeNote").disabled=true;

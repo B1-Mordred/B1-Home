@@ -510,7 +510,7 @@ function noteMessage(message){
 $("notes").oninput=()=>noteMessage($("noteStatus").textContent);
 $("noteRefresh").onclick=()=>notes();
 $("noteCopy").onclick=()=>preview({body:$("body").value,due:noteDue(),copy:true});
-let noteSync=0,noteCheckAt=0;
+let noteSync=0,noteCheckAt=0,noteRetry=false;
 async function notes(background=false){
   if(!active||background&&(noteSync||document.hidden))return;
   const session=noteSession,request=++noteRequest;
@@ -536,7 +536,8 @@ async function notes(background=false){
       }
     }
     noteCheckAt=Date.now()+6000;
-    if(changed||!background||$("includeNote").disabled&&entries.length)window.projectNotes?.(true);
+    if(changed||!background||noteRetry)window.projectNotes?.(true);
+    noteRetry=false;
     if(!document.hidden)showDueNotes();
     if(noteRecovery){
       noteRecovery.saved=list.some(row=>row.id===noteRecovery.id);
@@ -547,6 +548,7 @@ async function notes(background=false){
     return true;
   }catch(e){
     if(session!==noteSession||request!==noteRequest)return;
+    noteRetry=true;
     window.projectNotes?.(false);
     if(!background)error(e);
     noteCheckAt=Date.now()+6000;
@@ -619,7 +621,7 @@ function tick(){
   if(!active||document.hidden||noteSync)return;
   // Never announce a cached entry. A second tab may have deleted or postponed it.
   const due=entries.some(n=>n.due&&n.due<=Date.now()&&!announced.has(n.id+":"+n.due));
-  if(Date.now()>=noteCheckAt||due)notes(true);
+  if(Date.now()>=noteCheckAt||due&&!noteRetry)notes(true);
 }
 function showDueNotes(){
   for(const n of entries) if(active && n.due && n.due<=Date.now()){

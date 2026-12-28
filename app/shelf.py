@@ -109,10 +109,29 @@ class Shelf:
                 self.db.executemany("INSERT INTO edges VALUES(?,?,?,?)",
                       [(n,s.strip(),r.casefold(),o.strip()) for s,r,o in TRIPLE.findall(body)][:16])
 
+    def note_label(self,p,ident):
+        # Only use passages already shared with this project, never the private notes table.
+        row=self.db.execute("""SELECT
+          (SELECT body FROM parts WHERE doc=d.id ORDER BY id LIMIT 1),
+          (SELECT body FROM parts WHERE doc=d.id ORDER BY id DESC LIMIT 1)
+          FROM docs d WHERE d.project=? AND d.id=? AND d.stamp='note'""",(p,ident)).fetchone()
+        if not row:
+            raise ValueError()
+        first,last=(" ".join((s or "").split()) for s in row)
+        title=first if first==last and len(first)<=100 else first[:58]+" … "+last[-36:]
+        return f"Notiz #{ident} · "+(title or "Kein freigegebener Text")
+
     def summary(self,p):
-        return [dict(r) for r in self.db.execute("""SELECT d.id,d.name,d.state,count(t.id) chunks,
+        rows=self.db.execute("""SELECT d.id,d.name,d.state,d.stamp='note' AS note,count(t.id) chunks,
           count(t.vector) AS "indexed" FROM docs d LEFT JOIN parts t ON t.doc=d.id
-          WHERE d.project=? GROUP BY d.id ORDER BY d.name LIMIT 500""",(p,))]
+          WHERE d.project=? GROUP BY d.id ORDER BY d.name LIMIT 500""",(p,))
+        result=[]
+        for row in rows:
+            doc=dict(row)
+            if doc.pop("note"):
+                doc["label"]=self.note_label(p,doc["id"])
+            result.append(doc)
+        return result
 
     async def scan(self,p,limit=20):
         def allowed():
