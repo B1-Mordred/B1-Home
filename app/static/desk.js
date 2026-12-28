@@ -205,10 +205,10 @@
     info(token.refresh?"Aktualisiere Projekt …":"Wird verarbeitet …",false,null,true);
     try{
       const answer=await fn();
-      if(ctrl===token)info(answer||"");
+      if(ctrl===token&&!token.superseded)info(answer||"");
     }catch(e){
       // Validation can open the section containing the field that needs correction.
-      if(ctrl===token&&(section===sectionVersion||
+      if(ctrl===token&&!token.superseded&&(section===sectionVersion||
           (e.field instanceof HTMLElement&&panel.contains(e.field)&&e.field.getClientRects().length)))
         info(e.name==="AbortError"?"Abgebrochen":e.message,true,e.field||trigger);
     }
@@ -310,7 +310,12 @@
     if(panel.open&&state&&["inventory","partner","world","life"].includes(panel.dataset.section))run(reload);
   };
   const life=window.lifeUI({panel,sendAction,confirmAction,action,bind,options,block,val,empty,show,levels,run});
-  const world=window.worldUI({panel,sendAction,confirmAction,action,bind,options,block,val,empty,show,levels,busy:()=>!!ctrl});
+  const world=window.worldUI({panel,sendAction,confirmAction,action,bind,options,block,val,empty,show,levels,busy:()=>!!ctrl,
+    stopNotice:(text,state)=>{
+      // Stops bypass the pending request. Its eventual result must not replace the stop notice.
+      if(ctrl)ctrl.superseded=true;
+      info(text,state==="error",null,state==="loading");
+    }});
   const house=window.houseUI({panel,sendAction,confirmAction,bind,action,reload,val,options});
   const directory=window.discoveryUI({panel,sendAction,confirmAction,bind,reload,val});
   const wled=window.wledUI({panel,sendAction,confirmAction,bind,options,reload,val,empty});

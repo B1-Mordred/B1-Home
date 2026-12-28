@@ -227,6 +227,27 @@ class Browser(baseline.Browser):
                     await page.click('#confirm button[value="no"]')
                     await page.wait_for_selector('#deskMessage:has-text("Verworfen")')
 
+                # Exercise the real grant and stop routes, without a controller tick.
+                with patch.object(desk.world.control, "tick"):
+                    for stop, result in (("Off", "Freigabe widerrufen"), ("Halt", "Arbeitsplatz gestoppt")):
+                        measurements()
+                        await page.click("#worldRegulate")
+                        await page.fill("#extraCode", integration.secret("login"))
+                        await page.click('#confirm button[value="yes"]')
+                        await page.wait_for_selector('#deskMessage:has-text("Freigabe erteilt")')
+                        if stop == "Off":
+                            with patch.object(desk.world, "halt", side_effect=ValueError):
+                                await page.click("#worldOff")
+                                await page.wait_for_selector('#deskMessage:has-text("Stopp nicht bestätigt")')
+                            self.assertTrue(desk.world.control.runs)
+                        await page.click("#world" + stop)
+                        await page.wait_for_selector(f'#deskMessage:has-text("{result}")')
+                        await page.wait_for_function('()=>$("worldOff").disabled')
+                        self.assertFalse(desk.world.control.runs)
+                        self.assertNotIn("Freigabe erteilt", await page.text_content("#deskMessage"))
+                        if stop == "Off":
+                            await page.wait_for_selector('#worldLive:has-text("Manuell beendet")')
+
                 del home.live["esp-000000000004"]
                 measurements()
                 await page.click("#deskReload")
@@ -721,6 +742,7 @@ class Browser(baseline.Browser):
                 release.set()
                 await page.wait_for_selector('#worldTitle:text-is("Arbeitsplatz")')
                 self.assertFalse(await page.is_visible("#confirm"))
+                self.assertIn("Arbeitsplatz gestoppt", await page.text_content("#deskMessage"))
                 release = await start_pulse()
                 await page.click("#worldStart")
                 await page.click("#deskClose")

@@ -1,5 +1,5 @@
 "use strict";
-window.worldUI=({panel,sendAction:send,confirmAction,action,bind,options,block,val,empty,show,levels,busy})=>{
+window.worldUI=({panel,sendAction:send,confirmAction,action,bind,options,block,val,empty,show,levels,busy,stopNotice})=>{
   const $w=name=>$("world"+name), get=name=>val("world"+name), put=(name,v)=>$w(name).value=v;
   const set=(name,v,state)=>name==="Status"?viewState($w(name),v,state):$w(name).textContent=v, num=name=>$w(name).valueAsNumber, yes=name=>$w(name).checked;
   const on=(key,fn)=>bind("world"+key,fn), call=(verb,value={})=>sendAction("world",{verb,value});
@@ -150,15 +150,22 @@ window.worldUI=({panel,sendAction:send,confirmAction,action,bind,options,block,v
   async function stop(verb,name=""){
     const mark=++rev;
     clearInterval(loop);running=false;loading=false;
+    const report=(text,state="")=>{
+      if(mark!==rev||!visible())return;
+      set("Status",text,state);
+      stopNotice(text,state);
+    };
+    report("Stopp angefordert · Bestätigung steht aus.","loading");
     try{
       const r=await api("desk",{action:"worldStop",project,verb,name});
       const data=await r.json();
       if(mark!==rev)return;
-      set("Status",data.text);set("Code","");
+      report(data.text);set("Code","");
+      if(verb==="off"||verb==="stop")updateLive({active:false,note:data.text});
       if(verb==="stop"){forgetImage();cancelEdit();set("Kit","");set("Doc","");set("Found","");}
       try{await refresh(mark);}
       catch{if(mark===rev)missed();}
-    }catch{if(mark===rev)set("Status","Stopp nicht bestätigt · Gerät vor Ort prüfen.","error");}
+    }catch{report("Stopp nicht bestätigt · Gerät vor Ort prüfen.","error");}
     finally{if(mark===rev&&visible()&&model?.level)loop=setInterval(pulse,3200);}
   }
   $w("Halt").onclick=()=>stop("stop");
