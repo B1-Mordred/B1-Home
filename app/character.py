@@ -291,6 +291,7 @@ class Character:
 
 
 async def settings(front, request, sid):
+    import wave
     from aiohttp import ClientError, web
     from .common import fail
     from . import pixels
@@ -328,9 +329,19 @@ async def settings(front, request, sid):
                 pixels.SECRET.search(s) for p in selected["profiles"] for s in [p["soul"], *p["cues"]]):
             raise ValueError()
         config = sound(selected)
+
+        def unavailable():
+            if not allowed() or front.desk and front.desk.policy.stopped:
+                return fail(403, denied)
+            return fail(503, "Lokale Sprachausgabe nicht bereit. Bitte später erneut versuchen.")
+
         if config["voice"] != DEFAULT_VOICE or config["speaker"]:
-            voices = (await front.speakers.worker("voices", b""))["voices"]
-            if not any(v["id"] == config["voice"] and config["speaker"] < v["count"] for v in voices):
+            try:
+                voices = (await front.speakers.worker("voices", b""))["voices"]
+                available = any(v["id"] == config["voice"] and config["speaker"] < v["count"] for v in voices)
+            except (OSError, ClientError, TimeoutError, ValueError, KeyError, TypeError):
+                return unavailable()
+            if not available:
                 raise ValueError()
         if not allowed():
             return fail(403, denied)
@@ -344,15 +355,18 @@ async def settings(front, request, sid):
                     return fail(400, "Keine Bestätigung ohne Aktivierungstext verfügbar.")
                 character.previous_preview = phrase
             headers = {**front.voice_headers, HEADER: json.dumps(config, ensure_ascii=True)}
-            async with front.http.post(VOICE + "/tts", data=phrase.encode(), headers=headers,
-                                       allow_redirects=False, timeout=30) as reply:
-                if reply.status != 200:
-                    raise ValueError()
-                audio = await reply.read()
-            if not allowed() or front.desk and front.desk.policy.stopped:
-                raise ValueError()
             from .cameras.speech import pcm
-            pcm(audio, 20)
+            try:
+                async with front.http.post(VOICE + "/tts", data=phrase.encode(), headers=headers,
+                                           allow_redirects=False, timeout=30) as reply:
+                    if reply.status != 200:
+                        return unavailable()
+                    audio = await reply.read()
+                pcm(audio, 20)
+            except (OSError, ClientError, TimeoutError, ValueError, EOFError, wave.Error):
+                return unavailable()
+            if not allowed() or front.desk and front.desk.policy.stopped:
+                return fail(403, denied)
             front.speakers.sound.output(len(audio) / 44100)
             return web.Response(body=audio, content_type="audio/wav")
         # Voice validation above may yield. Keep the final comparison and write synchronous.

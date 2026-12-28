@@ -256,6 +256,20 @@ class LocalCharacter(base.Rig, unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.post("character", action="save", settings=prefs,
                                           revision=self.front.character.revision)).status, 401)
 
+    async def test_unavailable_preview_is_not_a_bad_profile(self):
+        replies = iter((web.Response(status=503), web.Response(body=b"broken")))
+        async def handler(req):
+            return next(replies)
+        fake = web.Application()
+        fake.router.add_post("/tts", handler)
+        target = await self.listen(fake)
+        self.startpatch(patch.object(ui, "VOICE", str(target.make_url("/")).rstrip("/")))
+        for action in ("preview", "previewCue"):
+            result = await self.post("character", action=action, settings=character.defaults())
+            self.assertEqual(result.status, 503)
+            self.assertIn("Sprachausgabe", (await result.json())["error"])
+        self.assertEqual((await self.post("character", action="preview", settings={})).status, 400)
+
     async def test_preview_uses_only_fixed_text_and_never_arms(self):
         calls = []
         async def handler(req):
