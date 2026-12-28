@@ -2,6 +2,7 @@
 
 import re
 import time
+from decimal import Decimal
 
 from ..delegation import spec
 from ..nodes import catalog as c
@@ -37,6 +38,11 @@ def words(value):
     }
 
 
+def measures(text, unit):
+    numbers = re.findall(r"(?<![\d.,])(\d+(?:[.,]\d+)?)\s*" + unit + r"\b", text, re.I)
+    return {Decimal(value.replace(",", ".")) for value in numbers}
+
+
 async def compare(life, p, s, a):
     c.fields(a, ("room", "subject", "document", "scan"))
     w, h = life.w, life.h
@@ -65,15 +71,12 @@ async def compare(life, p, s, a):
             reasons.append(f"{doc['name']} · {loc} · {line}")
             # Only compare exact, unambiguous units in the same context.
             for unit in ("mm", "cm"):
-
-                def measures(v, unit=unit):
-                    return set(
-                        re.findall(
-                            r"(?<![\d.,])(\d+(?:[.,]\d+)?)\s*" + unit + r"\b", v.replace(",", "."), re.I
-                        )
-                    )
-
-                if measures(subject) and measures(line) and not measures(subject) & measures(line):
+                requested, documented = measures(subject, unit), measures(line, unit)
+                if not requested or not documented:
+                    continue
+                if len(requested) > 1 or len(documented) > 1:
+                    conflicts.append("Maßangaben nicht eindeutig zuordenbar · " + unit)
+                elif requested != documented:
                     conflicts.append("Maßangaben weichen ab · " + unit)
         else:
             reasons.append(doc["name"] + " · kein Textbezug in den ersten sechs Abschnitten.")

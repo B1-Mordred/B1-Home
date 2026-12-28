@@ -152,6 +152,25 @@ class Personal(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.l.follow)
         self.assertEqual(j.records(self.db, P, "episode")[0]["body"]["detail"], "Montage beendet")
 
+    async def test_crosscheck_equivalent_decimals_preserve_original_and_unit(self):
+        await self.room()
+        self.document("Soll.txt", "Breite 09,00 mm\nLänge 9 cm\nHöhe 9 mm oder 11 mm")
+        doc = (await self.pre("view"))["docs"][0]
+        ref = dict(id=doc["id"], hash=doc["hash"])
+
+        async def compare(subject):
+            return await self.pre("compare", room=ROOM, subject=subject, document=ref, scan=None)
+
+        for label, unit in (("Breite", "mm"), ("Länge", "cm")):
+            for number in ("9", "09", "9,0", "9.00", "8", "9,01"):
+                result = await compare(f"{label} {number} {unit}")
+                self.assertEqual("Maßangaben weichen ab · " + unit in result["conflicts"],
+                                 number in ("8", "9,01"))
+                if unit == "mm":
+                    self.assertIn("09,00 mm", str(result["reasons"]))
+        self.assertIn("nicht eindeutig zuordenbar", str((await compare("Höhe 9 mm"))["conflicts"]))
+        self.assertNotIn("Maßangaben", str((await compare("Breite 8 cm"))["conflicts"]))
+
     async def test_crosscheck_doc_voice_camera_and_measurements(self):
         await self.setup_devices()
         self.h.presence[P, ROOM] = (time.monotonic() + 15, SimpleNamespace(check=lambda: None))
@@ -172,6 +191,8 @@ class Personal(unittest.IsolatedAsyncioTestCase):
         result = await self.pre("compare", **query)
         self.assertTrue({"Dokument", "Bild", "Sprache", "Messung"} <= set(result["sources"]))
         self.assertIn("Maßangaben", str(result["conflicts"]))
+        same = await self.pre("compare", **dict(query, subject="Halter Breite 080,0 mm"))
+        self.assertNotIn("Maßangaben", str(same["conflicts"]))
         self.assertNotIn(frame["signature"], str(result))
         self.d.files._commit(P, doc["name"], b"gewechselt", doc["hash"])
         with self.assertRaises(ValueError):
