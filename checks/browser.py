@@ -171,6 +171,8 @@ async def check_memory_dialog(browser, url):
                 await page.click("#knowledge")
             await page.wait_for_function('()=>!$("results").hasAttribute("aria-busy")')
         await check_fact_draft(page)
+        await page.click('#library form[method=dialog] button')
+        await check_stream_search(page)
     finally:
         await page.close()
 
@@ -210,6 +212,37 @@ async def check_fact_draft(page):
         release.set()
     await page.locator("#results section").filter(has_text="Querstrebe aus Birke").wait_for()
     assert await page.input_value("#fact") == "Seitenteil aus Buche"
+
+
+async def check_stream_search(page):
+    await page.click("#history")
+    await page.evaluate("""()=>{
+        const original=window.fetch;
+        const response=new ReadableStream({start(controller){
+            const encoder=new TextEncoder();
+            window.sendChunk=text=>controller.enqueue(encoder.encode("data: "+JSON.stringify({text})+"\\n\\n"));
+            window.endChat=()=>{controller.enqueue(encoder.encode("data: [DONE]\\n\\n"));controller.close();};
+        }});
+        window.fetch=(url,options)=>url==="/api/chat"?Promise.resolve(new Response(response)):original(url,options);
+        window.chatDone=submit("Welche Himmelserscheinung?").finally(()=>{window.fetch=original;});
+        sendChunk("Ein Nord");
+    }""")
+    answer = page.locator("#feed article:not(.user)").last
+    await answer.get_by_text("Ein Nord", exact=True).wait_for()
+    await page.click("#searchChat")
+    await page.fill("#chatTerm", "NORDLICHT")
+    assert await page.text_content("#chatHits") == "0 Treffer"
+    assert not await answer.is_visible()
+    await page.evaluate('()=>sendChunk("licht ist sichtbar.")')
+    await answer.wait_for()
+    assert await page.text_content("#chatHits") == "1 Treffer"
+    assert await page.evaluate("busy")
+    await page.evaluate("()=>{endChat();return window.chatDone;}")
+    await page.evaluate('()=>{bubble(false,"Hinweis","Weiteres Nordlicht");}')
+    assert await page.text_content("#chatHits") == "2 Treffer"
+    await page.press("#chatTerm", "Escape")
+    assert await page.is_hidden("#chatSearch")
+    assert not await page.locator("#feed article[hidden]").count()
 
 
 async def main():

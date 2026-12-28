@@ -197,20 +197,33 @@ function searchConversation(open){
   field.oninput();
 }
 $("searchChat").onclick=()=>searchConversation($("chatSearch").hidden);
-$("chatTerm").oninput=()=>{
+function filterConversation(entries=$("feed").querySelectorAll("article")){
   const term=$("chatTerm").value.trim().toLocaleLowerCase("de");
-  let matches=0;
-  for(const entry of $("feed").querySelectorAll("article")){
+  for(const entry of entries){
     entry.hidden=!!term&&!entry.textContent.toLocaleLowerCase("de").includes(term);
-    if(!entry.hidden)matches++;
   }
-  $("chatHits").textContent=term?matches+" Treffer":"";
+  $("chatHits").textContent=term?$("feed").querySelectorAll("article:not([hidden])").length+" Treffer":"";
+}
+// Only re-read changed answers while the stream appends text, sources or controls.
+const chatUpdates=new MutationObserver(changes=>{
+  const entries=new Set();
+  for(const {target} of changes){
+    const entry=(target.nodeType===Node.TEXT_NODE?target.parentElement:target)?.closest("article");
+    if(!entry)return filterConversation();
+    entries.add(entry);
+  }
+  filterConversation(entries);
+});
+$("chatTerm").oninput=()=>{
+  chatUpdates.disconnect();
+  if(!$("chatSearch").hidden&&$("chatTerm").value.trim())
+    chatUpdates.observe($("feed"),{childList:true,subtree:true,characterData:true});
+  filterConversation();
 };
 $("chatTerm").onkeydown=e=>{
   if(e.key==="Escape"){e.stopPropagation();e.preventDefault();searchConversation(false);$("searchChat").focus();}
 };
 function bubble(user,label,text){
-  if(!$("chatSearch").hidden)searchConversation(false);
   $("welcome").hidden=true;
   const a=document.createElement("article"),p=document.createElement("p"),tag=document.createElement("small");
   tag.textContent=label;p.textContent=text;
