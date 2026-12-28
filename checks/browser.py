@@ -386,6 +386,8 @@ async def main():
                                 await page.wait_for_selector("#eyeReady:visible")
                                 await page.click("#eyeAnalyze")
                                 await page.wait_for_selector('#eyeAnswer:has-text("Rote Testfläche")')
+                                from checks.pdf_selection import check_pdf_selection
+                                await check_pdf_selection(page)
                                 await page.click("#eyeStop")
                                 assert not await page.is_visible("#eyeReady")
                             print("Phase 13 · browser mask preview, local result and stop OK",flush=True)

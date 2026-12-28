@@ -84,28 +84,52 @@ window.visionUI=({panel,levels,sendAction,apply,action,bind,options,block,val,em
     ctx.drawImage(node,0,0,original.width,original.height);copy(original,canvas);
     $("eyeBrush").value="mask";hide("eyeRaw",false);
   }
+  let imageVersion=0;
+  function clearInput(){
+    imageVersion++;
+    forgetOutput();
+    original=start=null;
+    canvas.width=canvas.height=1;
+    hide("eyeRaw");
+    return imageVersion;
+  }
   async function loadBlob(blob,kind){
-    const mark=epoch;
+    const mark=epoch,version=imageVersion;
     const image=await createImageBitmap(blob);
-    try{check(mark);place(image,kind,image.width,image.height);}
+    try{
+      check(mark);
+      if(version!==imageVersion)throw new DOMException("Abbruch","AbortError");
+      place(image,kind,image.width,image.height);
+    }
     finally{image.close();}
   }
   $("eyeFile").onchange=()=>{
     const f=$("eyeFile").files[0];$("eyeFile").value="";
     if(f)run(async()=>{
+      clearInput();
       if(f.size>5242880||!["image/png","image/jpeg","image/webp"].includes(f.type))
         throw new Error("Ein PNG-, JPEG- oder WebP-Bild bis 5 MiB auswählen.");
       await loadBlob(f,"file");
     });
   };
   const fromData=(data,type)=>new Blob([Uint8Array.from(atob(data),s=>s.charCodeAt(0))],{type});
+  $("eyePdf").onchange=clearInput;
+  $("eyePage").oninput=()=>{if($("eyePdf").files.length||source==="scan")clearInput();};
   bind("eyeRaster",async()=>{
-    const file=$("eyePdf").files[0];
+    const file=$("eyePdf").files[0],page=Number(val("eyePage")||1);
+    const mark=epoch,version=clearInput();
+    function checkSelection(){
+      check(mark);
+      if(version!==imageVersion||file!==$("eyePdf").files[0]||page!==Number(val("eyePage")||1))
+        throw new DOMException("Abbruch","AbortError");
+    }
     if(!file||file.size>5242880||!file.name.toLowerCase().endsWith(".pdf"))throw new Error("PDF bis 5 MiB auswählen.");
     const pdf=await new Promise((resolve,reject)=>{
       const r=new FileReader();r.onload=()=>resolve(r.result.split(",")[1]);r.onerror=()=>reject(r.error);r.readAsDataURL(file);
     });
-    const data=await ask("eyePage",{pdf,page:Number(val("eyePage")||1)});
+    checkSelection();
+    const data=await ask("eyePage",{pdf,page});
+    checkSelection();
     await loadBlob(fromData(data.image,"image/jpeg"),"scan");$("eyeKind").value="scan";
   });
   for(const [button,id] of [["eyeWeb","dynamicImage"],["eyeDesktop","desktopImage"]]){
