@@ -103,6 +103,31 @@ class Ten(Rig,unittest.IsolatedAsyncioTestCase):
                 self.d.assistance.tick()
             notify.assert_called_once()
 
+    async def test_deletion_names_the_exact_step_link_and_active_rule(self):
+        import json
+        from app import reading_rules
+        self.front.mind.learn=True
+        tool=await self.create(name="Drehbank",code="DREH",kind="asset",amount=0,minimum=0)
+        for minutes in (10,30):
+            step=await self.accept("step",name="Fertigen",minutes=minutes,item=tool)
+            preview=self.request("delete",id=step["id"])["preview"]
+            self.assertIn(f"#{step['id']} · Fertigen · {minutes} Min. · Drehbank (DREH)",preview)
+        link=await self.accept("link",subject="Halter",relation="passt zu",target="Probe")
+        self.assertIn("Halter · passt zu · Probe",self.request("delete",id=link["id"])["preview"])
+        ids=[]
+        for target in ("calendar","tasks"):
+            rule=dict(phrase="wie läuft mein vormittag",target=target)
+            with patch("app.knowledge.local_call",return_value=json.dumps(reading_rules.trial(rule))):
+                result=await self.d.assistance.trial(self.p,self.s,dict(value=rule))
+            ids.append((await self.accept("skill",trial=result["trial"]))["id"])
+        for ident,target,state in zip(ids,("Termine heute","Offene Aufgaben"),("inaktiv","aktiv.")):
+            text=self.request("delete",id=ident)["preview"]
+            self.assertIn(f"Version {ident}",text)
+            self.assertIn(target+" · "+state,text)
+        await self.accept("delete",id=ids[1])
+        self.assertFalse(self.d.assistance.active(self.p))
+        self.assertEqual([r["id"] for r in self.request("view")["skills"]],ids[:1])
+
     async def test_rule_preview_checks_the_same_phrase_and_active_version(self):
         import json
         from app import reading_rules

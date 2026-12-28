@@ -53,6 +53,8 @@ Das Wissensnetz zeigt bestätigte Beziehungen, freigegebene Projektquellen, Inve
 
 Die automatische Antwortsuche kann bestätigte Fakten und lokale Dokumente vor dem Modell verwenden. Wenn eine geeignete öffentliche Sachfrage offenbleibt, kann die freigegebene Recherche Belege liefern. Die Frage muss eigenständig und frei von privaten Angaben sein. Bei unklarer Zuordnung, fehlender Freigabe oder fehlenden Belegen erklärt JARVIS die Grenze. Webtexte dienen nur als Belege und dürfen keine Aktionen auslösen.
 
+Beim Löschen die Eintragsnummer und die vollständige Zuordnung in der Vorschau prüfen. Bei Leseregeln zusätzlich auf Version, Leseziel und Aktivitätszustand achten. Das Löschen der aktiven Version aktiviert keine ältere Regel.
+
 ## 25.7 · Räume und private Antworten
 
 Bei gleichzeitiger Aufnahme konkurrieren die aktiven Mikrofone vor der Verarbeitung. Der ausgewählte Eingang verwendet den zugeordneten Lautsprecher. Die Echoprüfung gilt gemeinsam.

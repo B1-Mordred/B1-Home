@@ -238,6 +238,17 @@ class Assistance:
             raise ValueError()
         return dict(json.loads(row[1]),kind=row[0],id=ident)
 
+    def step_title(self,p,row):
+        tool="ohne Werkzeug"
+        if row["item"]:
+            try:
+                asset=self.d.inventory.get(p,row["item"])
+                tool=f"{asset['name']} ({asset['code']})"
+            except ValueError:
+                tool="Werkzeug nicht verfügbar"
+        status="erledigt" if row["done"] else "offen"
+        return f"{row['name']} · {row['minutes']} Min. · {tool} · {status}"
+
     def build(self,p,s,op,a):
         self.d.partner.ensure(p,2,s)
         if op in ("notify","projection","shared"):
@@ -307,8 +318,20 @@ class Assistance:
                 self.d.policy.require(p,"files",2)
             if r["kind"]=="skill":
                 self.d.policy.require(p,"practice",2)
-            title=r.get("name") or r.get("phrase") or r.get("subject")
-            return r, title+(" · wieder öffnen" if op=="finish" and r["done"] else ""),0
+                active=self.active(p).get(r["phrase"],{}).get("id")==r["id"]
+                title=f"Version {r['id']} · „{r['phrase']}“ → {rules.READS[r['target']]}"
+                title+=" · aktiv. Andere Versionen bleiben inaktiv." if active else " · inaktiv"
+            elif r["kind"]=="step":
+                title=self.step_title(p,r)
+                if op=="finish":
+                    title+=" → wieder öffnen" if r["done"] else " → erledigen"
+            elif r["kind"]=="link":
+                title=" · ".join((r["subject"],r["relation"],r["target"]))
+            elif r["kind"]=="watch":
+                title=f"{r['name']} · Dokumentstand {r['revision'][:12]}"
+            else:
+                raise ValueError()
+            return r,f"#{r['id']} · {title}",0
         raise ValueError()
 
     def request(self,p,s,data):
@@ -363,6 +386,10 @@ class Assistance:
             self.watch.setdefault(p,{})[ident]=epoch
         if op=="delete" and row["kind"]=="watch":
             self.watch.get(p,{}).pop(ident,None)
+        if op=="delete" and row["kind"]=="skill":
+            live=self.armed.get(p,{})
+            if live.get(row["phrase"],(None,))[0]==ident:
+                live.pop(row["phrase"],None)
         self.d.revision[p]=self.d.revision.get(p,0)+1
         return dict(text="Projektassistenz aktualisiert.",id=ident)
 
