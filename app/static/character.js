@@ -47,7 +47,10 @@
   }
   arc.onpointerdown=e=>{arc.setPointerCapture(e.pointerId);adjust(e);};
   arc.onpointermove=e=>{if(arc.hasPointerCapture(e.pointerId))adjust(e);};
+  let previewEpoch=0,playing="";
   function stopPreview(){
+    previewEpoch++;
+    playing="";
     if(!player)return;
     const old=player;player=null;old.pause();URL.revokeObjectURL(old.src);
     field("preview").textContent="Hörprobe";
@@ -141,7 +144,7 @@
         s=>s.toLowerCase().match(/\p{L}+/gu).join(" "))).size!==row.cues.length);
       if(duplicate){message(duplicate.name+" · Doppelte Bestätigung entfernen.");return;}
     }
-    const mark=revision;
+    const mark=revision,epoch=previewEpoch;
     pending=true;lock(true);message(action==="get"?"Lokale Stimmen werden geladen …":"");
     try{
       const body=action==="get"?{action}:{action,settings};
@@ -159,7 +162,8 @@
         message(voices.length?"":"Sprachdienst noch nicht bereit. Einstellungen sind lokal verfügbar.");
       }else if(action==="preview"||action==="previewCue"){
         const blob=await response.blob();
-        if(mark!==revision)return;
+        if(mark!==revision||epoch!==previewEpoch||document.hidden)return;
+        playing=action;
         const audio=player=new Audio(URL.createObjectURL(blob));
         audio.onended=audio.onerror=()=>{if(player===audio)stopPreview();};
         if(audio.setSinkId)await audio.setSinkId($("output").value);
@@ -186,8 +190,13 @@
     // Keep the live ring and learning consent reachable during a voice request.
     for(const n of editor.querySelectorAll(".voiceSheet,#voiceOptions,#characterPreview,#tempoArc"))n.toggleAttribute("inert",value);
   }
-  field("preview").onclick=()=>player?stopPreview():send("preview");
-  field("previewCue").onclick=()=>player?stopPreview():send("previewCue");
+  for(const action of ["preview","previewCue"]){
+    field(action).onclick=()=>{
+      const toggle=action===playing;
+      stopPreview();
+      if(!toggle)send(action);
+    };
+  }
   field("save").onclick=()=>{stopPreview();send("save");};
   let requested=null;
   window.characterUI={
