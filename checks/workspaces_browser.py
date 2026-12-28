@@ -96,6 +96,21 @@ class Browser(baseline.Browser):
                 await expect(page.locator("#timerList strong")).to_have_text("Projektfrage · Ausgesetzt")
                 await expect(page.locator("#areaGuide")).to_contain_text("0 aktiv · 1 ausgesetzt")
                 await expect(page.locator("#initTimer option").last).to_contain_text("Ausgesetzt")
+                from app import programs
+                desk, project = self.front.desk, "Allgemein"
+                ident = programs.draft(desk.db, project, "Testskill", programs.rules("Zeilen sortieren"), "B\nA")
+                with desk.db:
+                    desk.db.execute("UPDATE programs SET status='aktiv' WHERE id=?", (ident,))
+                    desk.db.execute("INSERT INTO program_rights VALUES(?,0,1,0)", (ident,))
+                desk.schedule.add(project, dict(kind="Python", body="Probe", program=ident, due=3000000000, period=3600))
+                with desk.db:
+                    desk.db.execute("UPDATE program_rights SET timers=0 WHERE program=?", (ident,))
+                await page.click("#deskReload")
+                await expect(page.locator("#areaGuide")).to_contain_text("0 aktiv · 2 ausgesetzt")
+                await expect(page.locator("#timerList")).to_contain_text("Programmfreigabe fehlt")
+                await page.click('#timerList button:has-text("Testskill · v1 prüfen")')
+                await expect(page.locator(f"#programVersion{ident}")).to_be_focused()
+                self.assertFalse(await page.is_visible("#confirm"))
             finally:
                 await browser.close()
 

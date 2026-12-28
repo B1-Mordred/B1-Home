@@ -55,6 +55,8 @@ class Agenda:
         if event==FILE_EVENT and (issue:=self.index_issue(p)):
             return issue
         if kind=="Python":
+            if type(program) is not int or not 1<=program<2**63:
+                return "Bitte eine gültige Programmversion auswählen."
             if self.policy and self.policy.limit(p,"python")<2:
                 return "Python benötigt mindestens Stufe 2."
             try:
