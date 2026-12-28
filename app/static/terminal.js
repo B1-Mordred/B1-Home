@@ -258,7 +258,9 @@
      if(v.metric==="lux"&&stable(x=>x<100))notes.add("Wenig Licht · Arbeitsplatzbeleuchtung prüfen");
      if(v.metric==="temperature"&&stable(x=>x>26))notes.add("Warm · Sonnenschutz prüfen");
    }
-   set("comfort",[...notes].join(" · "));
+   const comfort=[...notes].join(" · ");
+   if(comfort&&comfort!==$("comfort").textContent)ui.wake();
+   set("comfort",comfort);
  }
  const uncertain="Stopp nicht bestätigt. An B1 prüfen. Für eine neue Verbindung erneut koppeln.";
  function disconnected(pending){

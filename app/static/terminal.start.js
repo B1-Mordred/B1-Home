@@ -6,7 +6,7 @@ window.stationUI=(()=>{
   const agent=navigator.userAgent;
   const client=/Android/.test(agent)?"android":/Windows/.test(agent)?"windows":/Linux/.test(agent)?"linux":"web";
   const build=1;
-  let lock,requesting=false,active=Date.now(),forced=false,style="normal",lux=Infinity;
+  let lock,requesting=false,active=Date.now(),forced=false,style="normal",lux=Infinity,lastNotice;
   async function keep(){
     if(!navigator.wakeLock||requesting||lock||document.hidden||!$("keep").checked)return;
     requesting=true;
@@ -38,7 +38,8 @@ window.stationUI=(()=>{
   document.addEventListener("visibilitychange",()=>{if(!document.hidden){wake();keep();}});
   function apply(result){
     const next=result.operatingMode||"normal";
-    if(style!==next||result.feed?.hints||result.notice)wake();
+    if(style!==next||(result.notice&&result.notice!==lastNotice))wake();
+    lastNotice=result.notice;
     style=next;
     lux=result.feed?.values.find(x=>x.metric==="lux")?.value??Infinity;
     document.body.dataset.profile=result.profile||"full";

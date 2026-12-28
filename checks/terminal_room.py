@@ -21,6 +21,11 @@ async def check_room(tab, url):
             return await route.fulfill(json=dict(feed=feed, operatingMode=state.get("mode", "normal")))
         await route.abort()
 
+    await tab.add_init_script("""
+        const realTime = Date.now.bind(Date);
+        window.advance = 0;
+        Date.now = () => realTime() + window.advance;
+    """)
     await tab.route("**/view/*", reply)
     await tab.goto(url)
 
@@ -28,6 +33,32 @@ async def check_room(tab, url):
         await tab.evaluate('localStorage.setItem("b1.paired","1")')
         await tab.reload()
         await tab.wait_for_selector('#readings:has-text("lx")')
+
+    async def poll():
+        async with tab.expect_response("**/view/poll"):
+            await tab.evaluate('dispatchEvent(new Event("online"))')
+        await tab.evaluate('new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)))')
+
+    await connect()
+    state["hints"] = True
+    await tab.evaluate("advance += 25000")
+    await poll()
+    assert await tab.get_attribute("body", "data-dim") == "dark"
+    for sample in (2, 3):
+        state["sample"] = sample
+        await poll()
+    assert "Wenig Licht" in await tab.text_content("#comfort")
+    assert await tab.get_attribute("body", "data-dim") == "off"
+    await tab.evaluate("advance += 25000")
+    await poll()
+    assert await tab.get_attribute("body", "data-dim") == "dark"
+    state["hints"] = False
+    state["mode"] = "alarm"
+    await poll()
+    await tab.evaluate("advance += 25000")
+    await poll()
+    assert await tab.get_attribute("body", "data-dim") == "off"
+    state["mode"] = "normal"
 
     for status in (503, 0, 200):
         state["stop"] = status
