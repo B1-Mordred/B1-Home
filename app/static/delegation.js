@@ -229,6 +229,11 @@ window.boardUI=({panel,sendAction,confirmAction,action,bind,options,block,reload
     $("standingDraft").value="";onWatchInput();$("standingText").focus();
   };
   function watchArgs(){
+    for(const [id,title] of [["standingDays","Laufzeit"],["standingBuffer","Abfahrtspuffer"]]){
+      const input=$(id);
+      if(!input.value||!input.validity.valid)
+        throw Object.assign(new Error(title+" zwischen "+input.min+" und "+input.max+" eingeben."),{field:input});
+    }
     const draft=val("standingDraft");
     return {...(draft?{draft}:{text:val("standingText")}),cap:num("standingCap"),
       days:num("standingDays"),priority:num("standingPriority"),buffer:num("standingBuffer"),
@@ -303,8 +308,13 @@ window.boardUI=({panel,sendAction,confirmAction,action,bind,options,block,reload
 
   function render(s){
     state=s.control;const b=state;
-    if(initial)$("standingCap").value=Math.min(s.policy.level,s.policy.tools.delegation,
-      s.policy.tools.memory,s.policy.tools.plan,s.policy.tools.rules)>=4?"4":"3";
+    if(initial){
+      $("standingCap").value=Math.min(s.policy.level,s.policy.tools.delegation,
+        s.policy.tools.memory,s.policy.tools.plan,s.policy.tools.rules)>=4?"4":"3";
+      for(const id of ["standingDays","standingBuffer"])$(id).value=$(id).defaultValue;
+      const priority=$("standingPriority");
+      priority.selectedIndex=Array.from(priority.options).findIndex(o=>o.defaultSelected);
+    }
     standing(b.standing,b.available&&s.automation);
     $("boardNav").hidden=!b.available;
     empty("wOrders","wReports","workCounts","wJournal","demoSaved","fList");
