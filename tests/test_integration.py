@@ -368,6 +368,21 @@ class Integration(unittest.IsolatedAsyncioTestCase):
         await self.post("notes",confirm=res["token"])
         self.assertEqual(await (await self.client.get("/api/notes")).json(),[])
 
+    async def test_note_retry_after_lost_reply_is_distinct_from_an_intentional_copy(self):
+        await self.login()
+        draft=dict(body="Ringprobe",due=2000000000000)
+        first=await (await self.post("notes",**draft)).json()
+        self.assertEqual((await self.post("notes",confirm=first["token"])).status,200)
+        result=await self.post("notes",retry=first["created"],**draft)
+        self.assertEqual(result.status,409)
+        self.assertEqual((await result.json())["error"]["reason"],"noteSaved")
+        rows=await (await self.client.get("/api/notes")).json()
+        self.assertEqual(rows,[dict(draft,id=first["created"])])
+        copy=await (await self.post("notes",**draft)).json()
+        self.assertNotEqual(first["created"],copy["created"])
+        self.assertEqual((await self.post("notes",confirm=copy["token"])).status,200)
+        self.assertEqual(len(await (await self.client.get("/api/notes")).json()),2)
+
     async def test_note_preview_expires_on_scope_change(self):
         await self.login()
         async def change(project, private=False):

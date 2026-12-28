@@ -707,6 +707,7 @@ async def main():
                             await page.click('#confirm button.primary')
                             await page.wait_for_selector('#entries button')
                             await check_note_draft(page)
+                            await check_note_disconnect(page)
                             await page.click('#history')
                             await page.click('#reset')
                             assert await page.title() == "JARVIS · B1 Home"
@@ -732,6 +733,39 @@ async def main():
                             assert not errors
                             await browser.close()
                 await runner.cleanup()
+
+async def check_note_disconnect(page):
+    for saved in (False,True):
+        text="Notizprobe A" if saved else "Notizprobe B"
+        await page.fill("#body",text)
+        await page.fill("#due","2034-05-04T11:35")
+        await page.click("#notes button")
+        await page.wait_for_selector("#confirm[open]")
+
+        async def disconnect(route):
+            if saved:
+                assert (await route.fetch()).ok
+            await route.abort()
+
+        await page.route("**/api/notes",disconnect,times=1)
+        await page.click('#confirm button[value="yes"]')
+        expected="bereits gespeichert" if saved else "nicht vorhanden"
+        await page.wait_for_selector(f'#noteStatus:has-text("{expected}")')
+        assert await page.input_value("#body")==text
+        assert await page.input_value("#due")=="2034-05-04T11:35"
+        rows=page.locator("#entries p").filter(has_text=text)
+        assert await rows.count()==int(saved)
+        if saved:
+            assert await page.is_disabled("#notes button")
+            await page.click("#noteCopy")
+            await page.wait_for_selector('#confirmTitle:has-text("Weitere Kopie")')
+            await page.click('#confirm button[value="no"]')
+        else:
+            await page.click("#notes button")
+            await page.click('#confirm button[value="yes"]')
+            await rows.wait_for()
+        assert await rows.count()==1
+
 
 async def check_note_draft(page):
     async def reject(route):

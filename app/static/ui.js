@@ -68,6 +68,8 @@ $("connectBrowser").onclick=async()=>{
 };
 function signed(ok) {
   noteSession++;
+  noteRecovery=null;
+  noteMessage("");
   if(!ok&&active)window.clearSearchOptions?.();
   clearTimeout(pendingBrowser);
   $("connectBrowser").disabled=false;
@@ -495,7 +497,17 @@ $("question").oninput=()=>{if(!$("question").value)pasted=false;};
 $("question").onkeydown=e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing){e.preventDefault();$("composer").requestSubmit();}};
 document.querySelectorAll("[data-text]").forEach(b=>b.onclick=()=>submit(b.dataset.text));
 
-let noteRequest=0;
+let noteRequest=0,noteRecovery=null;
+function noteMessage(message){
+  $("noteStatus").textContent=message;
+  $("noteRefresh").hidden=!message;
+  const duplicate=noteRecovery?.saved&&noteRecovery.body===$("body").value.trim()&&noteRecovery.due===noteDue();
+  $("notes").querySelector("button").disabled=!!duplicate;
+  $("noteCopy").hidden=!duplicate;
+}
+$("notes").oninput=()=>noteMessage($("noteStatus").textContent);
+$("noteRefresh").onclick=()=>notes();
+$("noteCopy").onclick=()=>preview({body:$("body").value,due:noteDue(),copy:true});
 async function notes(){
   const session=noteSession,request=++noteRequest;
   try{
@@ -511,6 +523,12 @@ async function notes(){
       p.append(document.createElement("br"),del);$("entries").append(p);
     }
     tick();
+    if(noteRecovery){
+      noteRecovery.saved=list.some(row=>row.id===noteRecovery.id);
+      noteRecovery.checked=true;
+      noteMessage(noteRecovery.saved?"Die Notiz wurde bereits gespeichert. Für eine zweite Notiz „Weitere Kopie prüfen“ wählen.":
+        "Die Notiz ist im aktualisierten Bestand nicht vorhanden. Den Entwurf bei Bedarf erneut prüfen.");
+    }
   }catch(e){if(session===noteSession)error(e);}
 }
 // Refresh stale reminders after returning from another tab. Never share note contents.
@@ -525,18 +543,29 @@ async function preview(data){
     $("preview").textContent=action.body+(action.due?"\n"+new Date(action.due).toLocaleString("de-DE"):"");
     if(action.snooze)$("preview").textContent+="\nNeuer Termin · "+new Date(action.next).toLocaleString("de-DE");
     $("confirmTitle").textContent=action.snooze?"Erinnerung verschieben und Notiz behalten?":action.ack?"Erinnerung quittieren und Notiz behalten?":
-      action.remove?"Eintrag löschen?":"Eintrag lokal speichern?";
+      action.remove?"Eintrag löschen?":data.copy?"Weitere Kopie lokal speichern?":"Eintrag lokal speichern?";
     const dialog=$("confirm");dialog.returnValue="no";dialog.showModal();
     dialog.onclose=async()=>{
       if(!valid()||dialog.returnValue!=="yes")return;
       try{
         await api("notes",{confirm:action.token});
         if(!valid())return;
+        if(action.created){noteRecovery=null;noteMessage("");}
         if(!action.ack&&!action.snooze&&!action.remove&&data.body===$("body").value&&data.due===noteDue())$("notes").reset();
         await notes();
-      }catch(e){if(valid())error(e);}
+      }catch(e){
+        if(!valid())return;
+        if(e.reason!=="confirmationUnknown")return error(e);
+        if(action.created)noteRecovery={id:action.created,body:action.body,due:action.due};
+        noteMessage(e.message);
+        await notes();
+      }
     };
-  }catch(e){if(valid())error(e);}
+  }catch(e){
+    if(!valid())return;
+    if(e.reason==="noteSaved")await notes();
+    else error(e);
+  }
 }
 // datetime-local has no offset. A forward clock change can silently move a time into the next hour.
 function localMillis(input){
@@ -555,7 +584,15 @@ $("notes").onsubmit=e=>{
     input.setCustomValidity("");
     return;
   }
-  preview({body:$("body").value,due});
+  const data={body:$("body").value,due};
+  if(noteRecovery){
+    if(!noteRecovery.checked)return notes();
+    if(noteRecovery.body===data.body.trim()&&noteRecovery.due===due){
+      if(noteRecovery.saved)return;
+      data.retry=noteRecovery.id;
+    }
+  }
+  preview(data);
 };
 function tick(){
   $("clock").textContent=new Date().toLocaleTimeString("de-DE",{hour:"2-digit",minute:"2-digit"});

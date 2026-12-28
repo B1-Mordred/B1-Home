@@ -1126,7 +1126,7 @@ class Front:
                     self.desk.shelf.remove_note(ident)
                 self.db.execute("DELETE FROM notes WHERE id=?", (ident,))
             else:
-                self.db.execute("INSERT INTO notes VALUES(?,?,?)", (secrets.token_hex(10), body, due))
+                self.db.execute("INSERT INTO notes VALUES(?,?,?)", (pending["created"], body, due))
             return web.json_response({"ok": True})
         ack, snooze = "ack" in data, "snooze" in data
         if ack or snooze or "delete" in data:
@@ -1142,16 +1142,24 @@ class Front:
                 return fail(409, "Erinnerung ist nicht fällig.")
         else:
             ident, body, due = None, str(data.get("body", "")).strip(), int(data.get("due", 0))
+            if "retry" in data:
+                # The earlier confirmation could have arrived after the browser's last GET.
+                previous=data["retry"]
+                if not isinstance(previous,str) or len(previous)!=20:
+                    return fail(422,"Notizaktion prüfen.")
+                if self.db.execute("SELECT 1 FROM notes WHERE id=?",(previous,)).fetchone():
+                    return fail(409,"Notiz bereits gespeichert. Bestand aktualisieren.",reason="noteSaved")
         if not body or len(body) > 1000 or not 0 <= due <= 4102444800000:
             return fail(422, "Text oder Zeitpunkt ungültig.")
         token = secrets.token_hex(16)
         target = int(time.time()*1000)+15*60000 if snooze else 0
         if target > 4102444800000:
             return fail(422, "Zeitpunkt ungültig.")
-        obj["pending"] = dict(token=token, until=time.monotonic()+60, scope=scope,
+        created=secrets.token_hex(10) if ident is None else None
+        obj["pending"] = dict(token=token, until=time.monotonic()+60, scope=scope, created=created,
                               id=ident, body=body, due=due, ack=ack, snooze=snooze, next=target)
         return web.json_response({"token": token, "body": body, "due": due, "remove": "delete" in data,
-                                  "ack": ack, "snooze": snooze, "next": target})
+                                  "ack": ack, "snooze": snooze, "next": target, "created":created})
 
     async def audio(self, req):
         path = req.match_info["op"]

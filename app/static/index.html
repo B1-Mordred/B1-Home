@@ -134,6 +134,9 @@
     <form id="notes"><textarea placeholder="Neue Notiz" aria-label="Notiz" id="body" maxlength="1000" required></textarea>
     <label>Optional erinnern am<input type="datetime-local" id="due"></label>
     <button>Eintrag prüfen</button></form>
+    <p id="noteStatus" role="status"></p>
+    <button id="noteRefresh" hidden>Notizen aktualisieren</button>
+    <button id="noteCopy" hidden>Weitere Kopie prüfen</button>
     <small>Erinnerungen erscheinen bei geöffneter Oberfläche.</small><section id="entries"></section>
   </details>
 </aside>
