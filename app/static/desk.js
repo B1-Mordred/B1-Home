@@ -2,7 +2,7 @@
 (() => {
   const panel=$("desk"),msg=$("deskMessage"),val=id=>$(id).value;
   let state=null, ctrl=null,epoch=0,original=null,job=null;
-  let savedEditor={body:"",path:""};
+  let savedEditor={body:"",path:""},draftCursor=null;
   const row=()=>element("div",undefined,"row");
   const block=(parent,title,subtitle)=>{
     const card=element("section",undefined,"card");
@@ -104,6 +104,7 @@
   function reset(){
     window.cancelSetting($("editor"));
     savedEditor={body:"",path:""};
+    draftCursor=null;
     views.clear();studio.leave();navigation.reset();day.reset();floor.reset();
     window.dialogLearning?.close();
     info("");
@@ -145,10 +146,30 @@
     if(!s.desk||state.project!==s.project||revoked)window.deskReset();
   };
   panel.onclose=()=>{if(!panel.open&&$("main").dataset.view==="work"){reset();window.consoleUI.returnFromWork();}};
+  function cursor(){
+    const field=document.activeElement;
+    if(!field?.matches("#editor,#targetFile,#officeBody,#newSource,#agendaEdit input,#agendaEdit textarea")||
+        field.selectionStart==null)return null;
+    return {field,start:field.selectionStart,end:field.selectionEnd,direction:field.selectionDirection,
+      top:field.scrollTop,left:field.scrollLeft,desk:panel.scrollTop,section:sectionVersion};
+  }
+  // A click can collapse the field selection before the button's click handler.
+  document.addEventListener("pointerdown",e=>{
+    draftCursor=panel.open&&e.target.closest("button")?cursor():null;
+  },true);
   window.closeDesk=async (leave=window.deskReset)=>{
-    const mark=epoch;
+    const mark=epoch,selection=cursor()||draftCursor;
+    draftCursor=null;
     if(window.hasDeskDraft()&&!await window.askSetting($("editor"),"Ungespeicherte Eingaben",
-        "Projektansicht schließen und ungespeicherte Entwürfe verwerfen? Mit Abbrechen bleiben sie hier."))return;
+        "Projektansicht schließen und ungespeicherte Entwürfe verwerfen? Mit Abbrechen bleiben sie hier.")){
+      if(selection&&selection.section===sectionVersion&&panel.open&&mark===epoch&&active&&
+          !document.hidden&&!document.querySelector("dialog:modal")&&selection.field.getClientRects().length){
+        const {field,start,end,direction,top,left,desk}=selection;
+        field.focus({preventScroll:true});field.setSelectionRange(start,end,direction);
+        field.scrollTop=top;field.scrollLeft=left;panel.scrollTop=desk;
+      }
+      return;
+    }
     if(panel.open&&mark===epoch)leave();
   };
   $("deskClose").onclick=()=>window.closeDesk();

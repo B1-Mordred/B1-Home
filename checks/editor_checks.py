@@ -201,7 +201,8 @@ async def check_leave_drafts(page):
             await page.click('#consent button[value="no"]')
             await page.wait_for_selector("#consent",state="hidden")
             assert await editor.input_value()=="Entwurf zum Weiterarbeiten"
-            assert await editor.evaluate("e=>e.selectionStart===2&&e.selectionEnd===7")
+            position=await editor.evaluate("e=>[document.activeElement.id,e.selectionStart,e.selectionEnd]")
+            assert position==[field,2,7], (field,control,position)
         await page.click("#keys")
         await page.click('#consent button[value="yes"]')
         await page.wait_for_selector("#question:visible")
