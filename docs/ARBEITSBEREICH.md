@@ -74,6 +74,8 @@ Ein Auftrag darf gleichzeitig laufen, maximal zwanzig Minuten. Die Warteschlange
 
 Der Texteditor zeigt die Größe in UTF-8-Bytes. Text und erzeugte Patchdatei dürfen jeweils höchstens 128.000 Bytes groß sein. Ein Umlaut belegt meist zwei Bytes, ein Emoji oft vier. Größere Zieldateien bleiben geschützt. Für eine gekürzte Kopie einen neuen Namen wählen und die Vorschau prüfen.
 
+**Bildschirm einmalig lesen** beendet die Freigabe nach einem Bild. Prüfe den erkannten Text in der separaten Vorschau. **Am Cursor einfügen** lässt den übrigen Text stehen. **Editortext ersetzen** übernimmt die gesamte Vorschau. Zielpfad und geöffneter Dateistand bleiben für die spätere Speicherprüfung erhalten. **Vorschau verwerfen**, ein Bereichswechsel oder eine neue Aufnahme entfernt die Vorschau. Bei leerem Ergebnis und Abbruch bleiben die Eingaben unverändert.
+
 Beim Bearbeiten einer geöffneten Textdatei behalten Speichern am ursprünglichen Pfad und Git-Patch die UTF-8-Kennung (BOM) und Zeilenenden bei. Bei gemischten Zeilenenden ist dafür dieselbe Anzahl von Umbrüchen nötig. Speichere bei geänderter Zeilenzahl eine Kopie unter neuem Namen. Neue Dateien verwenden LF und keine BOM.
 
 Vor dem Ersetzen oder Schließen eines bearbeiteten Texts fragt JARVIS nach. **Abbrechen** behält Text und Ziel. Das gilt auch beim Tippen während der Lesezeit. **Bestätigen** verwirft den Entwurf. Beim Wechsel zwischen Werkzeugen im selben Projekt bleibt er erhalten. Bei Widerruf, Abmeldung oder einem erzwungenen Projektwechsel werden flüchtige Daten aus der Ansicht entfernt.

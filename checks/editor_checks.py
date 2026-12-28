@@ -39,6 +39,7 @@ async def check_editor(browser, url, key, front, folder):
                 await page.set_viewport_size(dict(width=width,height=844))
                 await check_draft(page)
             await check_comparison(page, project / "Vergleich.txt")
+            await check_screen_text(page)
             await check_leave_drafts(page)
             await check_json_inputs(page)
             await check_desktop_source(page)
@@ -107,6 +108,74 @@ async def check_comparison(page, source):
     await page.click("#clearEditor")
     await page.click('#consent button[value="yes"]')
     await page.wait_for_function('()=>!$("editor").value && !$("currentText").value')
+
+
+async def check_screen_text(page):
+    await page.select_option("#toolPath","Eins.txt")
+    await page.click("#runTool")
+    await page.wait_for_function('()=>$("editor").value==="Erste Fassung"')
+    await page.fill("#editor","Entwurf")
+    await page.fill("#targetFile","Kopie.txt")
+    await page.evaluate("""()=>{
+        window.testTracks=[];
+        navigator.mediaDevices.getDisplayMedia=async()=>{
+            if(!window.allowSample)throw new DOMException("Test","NotAllowedError");
+            const c=document.createElement("canvas");
+            c.width=240;c.height=100;
+            const stream=c.captureStream(10);
+            c.getContext("2d").fillRect(0,0,240,100);
+            testTracks.push(...stream.getTracks());
+            return stream;
+        };
+    }""")
+    await page.click("#screen")
+    await page.wait_for_selector('#deskMessage:has-text("abgebrochen")')
+    await page.evaluate("()=>{window.allowSample=true;}")
+    ready,release=asyncio.Event(),asyncio.Event()
+    async def simulate(route):
+        body=route.request.post_data_json or {}
+        if body.get("action")!="screen":
+            return await route.fallback()
+        if text.strip() and not release.is_set():
+            ready.set()
+            await release.wait()
+        await route.fulfill(json=dict(text=text,label="Testbild"))
+    await page.route("**/api/desk",simulate)
+    try:
+        text="  \n"
+        await page.click("#screen")
+        await page.wait_for_selector('#deskMessage:has-text("Kein Text erkannt")')
+        assert await page.input_value("#editor")=="Entwurf"
+        assert await page.input_value("#targetFile")=="Kopie.txt"
+        text="TEST"
+        await page.click("#screen")
+        try:
+            await asyncio.wait_for(ready.wait(),5)
+            await page.fill("#editor","Neu")
+        finally:
+            release.set()
+        await page.wait_for_selector("#screenText")
+        assert await page.input_value("#editor")=="Neu"
+        await page.click("#screenDiscard")
+        assert await page.input_value("#screenText")==""
+        await page.click("#screen")
+        await page.wait_for_selector("#screenText")
+        await page.locator("#editor").evaluate("e=>e.setSelectionRange(1,2)")
+        await page.click("#screenInsert")
+        assert await page.input_value("#editor")=="NTESTeu"
+        await page.click("#screen")
+        await page.click("#screenReplace")
+        assert await page.input_value("#editor")=="TEST"
+        assert await page.input_value("#targetFile")=="Kopie.txt"
+        assert await page.evaluate("testTracks.length===4 && testTracks.every(t=>t.readyState==='ended')")
+        await page.click("#compareEditor")
+        await page.wait_for_function('()=>$("currentText").value==="Erste Fassung"')
+        await page.click("#clearEditor")
+        await page.click('#consent button[value="yes"]')
+        await page.wait_for_function("()=>!hasDeskDraft()")
+    finally:
+        await page.unroute("**/api/desk",simulate)
+        await page.evaluate("()=>{delete navigator.mediaDevices.getDisplayMedia;delete window.testTracks;delete window.allowSample;}")
 
 
 async def check_leave_drafts(page):

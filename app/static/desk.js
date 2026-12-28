@@ -57,6 +57,7 @@
     if(!panel.open)return;
     if(panel.dataset.section!==id){sectionVersion++;info("");}
     if(id!=="power")window.dialogLearning?.close();
+    if(id!=="tools")clearScreenText();
     if(panel.dataset.section==="dimensions"&&id!=="dimensions")measures.clear();
     if(panel.dataset.section==="partner"&&id!=="partner")studio.leave();
     if(panel.dataset.section==="assistance"&&id!=="assistance")assistant.reset();
@@ -111,6 +112,7 @@
     eyes.reset();
     extra.reset();
     epoch++;interrupt();state=null;original=null;job=null;
+    clearScreenText();
     clearComparison();
     for(const i of panel.querySelectorAll("input,textarea"))if(i.type==="checkbox")i.checked=false;else i.value="";
     editorSize();
@@ -134,7 +136,7 @@
     if(!s.desk||searches.some(o=>o.project&&o.project!==s.project))window.clearSearchOptions();
     if(!state)return;
     const id=panel.dataset.section;
-    const loaded=original||editorDirty()||val("newSource")||val("officeBody")||
+    const loaded=original||editorDirty()||val("screenText")||val("newSource")||val("officeBody")||
       !$("desktopImage").hidden||!$("dynamicImage").hidden;
     const scoped=["nodes","world","life","inventory","assistance","locations","rooms","personal",
       "partner","overview","dimensions","apps","flows"].includes(id);
@@ -273,6 +275,7 @@
     const out=await sendAction("confirm",{token:preview.token,code});
     if(op==="import")$("sourceFile").value="";
     if(op==="write"){
+      clearScreenText();
       clearComparison();
       original={path:data.path,hash:out.hash,format:out.textFormat};
       savedEditor={path:data.path,body:data.body};
@@ -867,6 +870,7 @@
     }
     if(mark!==epoch||!panel.open||ctrl?.signal.aborted)return false;
     original=source;
+    clearScreenText();
     clearComparison();
     $("editor").value=text;
     $("targetFile").value=path;
@@ -924,21 +928,46 @@
     return "GitHub · ungeprüfter Inhalt · "+r.sha;
   });
   bind("ghWrite",()=>change("publish",{name:val("githubPath"),path:val("githubPath"),body:val("editor")}));
+  function clearScreenText(){
+    $("screenPreview").hidden=true;
+    $("screenText").value="";
+  }
+  bind("screenDiscard",clearScreenText);
+  for(const id of ["screenInsert","screenReplace"])bind(id,()=>{
+    const editor=$("editor"),text=val("screenText");
+    if(!text.trim()||$("screenPreview").hidden)return;
+    if(id==="screenInsert")editor.setRangeText(text,editor.selectionStart,editor.selectionStart,"end");
+    else editor.value=text;
+    clearScreenText();editorSize();editor.focus();
+  });
   bind("screen",async()=>{
-    const mark=epoch;
-    const share=await navigator.mediaDevices.getDisplayMedia({video:true,audio:false});
+    clearScreenText();
+    const mark=epoch,section=sectionVersion,signal=ctrl.signal;
+    const current=()=>epoch===mark&&section===sectionVersion&&panel.open&&!signal.aborted;
+    let share;
+    try{share=await navigator.mediaDevices.getDisplayMedia({video:true,audio:false});}
+    catch(e){
+      if(["NotAllowedError","AbortError"].includes(e.name))return "Bildschirmfreigabe abgebrochen.";
+      throw new Error("Bildschirmfreigabe im Browser prüfen.");
+    }
     const video=document.createElement("video");video.muted=true;
     const canvas=document.createElement("canvas");
+    const stop=()=>{share.getTracks().forEach(t=>t.stop());video.srcObject=null;};
+    signal.addEventListener("abort",stop,{once:true});
     try{
+      if(!current())return;
       video.srcObject=share;await video.play();
-      if(epoch!==mark||!panel.open)return;
+      if(!current())return;
       const scale=Math.min(1,1800/video.videoWidth,1300/video.videoHeight);
       canvas.width=video.videoWidth*scale;canvas.height=video.videoHeight*scale;
       canvas.getContext("2d").drawImage(video,0,0,canvas.width,canvas.height);
-    }finally{share.getTracks().forEach(t=>t.stop());video.srcObject=null;}
-    const r=await sendAction("screen",{png:canvas.toDataURL("image/png").split(",")[1]});
-    if(!await replaceEditor(r.text,""))return "Entwurf behalten.";
-    return r.label;
+    }finally{signal.removeEventListener("abort",stop);stop();}
+    const r=await sendAction("screen",{png:canvas.toDataURL("image/png").split(",")[1]},current);
+    if(!current())return;
+    if(!r.text.trim())return "Kein Text erkannt. Der Editor bleibt unverändert.";
+    $("screenText").value=r.text;
+    $("screenPreview").hidden=false;
+    return r.label+" · Text vor der Übernahme prüfen.";
   });
   bind("situation",async()=>{
     const r=await sendAction("context",{body:val("editor")});$("advice").textContent=r.text;return r.label;

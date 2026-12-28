@@ -1720,6 +1720,10 @@
     <div class="row"><select id="toolApp" aria-label="Anwendung"></select><input id="toolTerm" maxlength="100" placeholder="Suchbegriff in HTML" aria-label="Suchbegriff in HTML"></div>
     <div class="row"><button id="runTool" class="primary">Öffnen und verarbeiten</button><button id="stopTool">Abbrechen</button><button id="screen">Bildschirm einmalig lesen</button></div>
     <small>Chromium durchsucht eine passive lokale Leseansicht. Die Bildschirmfreigabe endet nach einem Bild. Die Texterkennung läuft lokal.</small>
+    <div id="screenPreview" hidden>
+      <label>Erkannter Bildschirmtext zur Prüfung<textarea id="screenText" rows="5" readonly spellcheck="false"></textarea></label>
+      <div class="row"><button id="screenInsert">Am Cursor einfügen</button><button id="screenReplace">Editortext ersetzen</button><button id="screenDiscard">Vorschau verwerfen</button></div>
+    </div>
     <div id="localLinks"></div>
     <button id="pinText">Text anheften</button>
     <div class="capgrid">
