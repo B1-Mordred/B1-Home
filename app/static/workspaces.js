@@ -141,7 +141,7 @@
     },
     sources(s){
       const indexed=s.docs.reduce((n,d)=>n+d.indexed,0);
-      return ["Projektwissen",s.docs.length+" Quellen · "+number(indexed)+" Abschnitte mit Vektor","books",[s.docs.length,indexed],
+      return ["Projektwissen",s.docs.length+(s.docs.length===1?" Quelle":" Quellen")+" · "+number(indexed)+(indexed===1?" Abschnitt":" Abschnitte")+" mit Vektor","books",[s.docs.length,indexed],
         [["localTerm","Frage stellen"],["briefing","Projektstand"],["sourceFile","Import"],["docCount","Quellen"],...stepLinks(list("#docList > .card"))]];
     },
     tasks(s){

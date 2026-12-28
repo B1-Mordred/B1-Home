@@ -560,7 +560,9 @@ class Knowledge:
                 if not getattr(self.front,"desk",None) or self.front.desk.inventory.level(scope)<2:
                     return fail(403,"Das Projekt besitzt Inventar. Lokale Inventarfreigabe zum Löschen erforderlich.")
                 codes=", ".join(r[2] for r in inventory_rows[:10])
-                label+=f"\nAuch {len(inventory_rows)} eigene Inventareinträge samt Journal und Freigaben löschen · {codes}"
+                count=len(inventory_rows)
+                items="1 eigenen Inventareintrag" if count==1 else f"{count} eigene Inventareinträge"
+                label+=f"\nAuch {items} samt Journal und Freigaben löschen · {codes}"
                 if len(inventory_rows)>10:
                     label+=" …"
             label+=("\nDateien und separate Notizen mit ihren Erinnerungen bleiben erhalten. "

@@ -645,7 +645,7 @@
     $("docCount").textContent="Quellen und Notizen · "+s.docs.length;
     empty("docList","planList","catalog","tips","inbox","timerList","audit");
     for(const d of s.docs){
-      const el=block($("docList"),d.label||d.name,d.state+" · "+d.chunks+" Abschnitte · "+d.indexed+" mit Vektor");
+      const el=block($("docList"),d.label||d.name,d.state+" · "+d.chunks+(d.chunks===1?" Abschnitt":" Abschnitte")+" · "+d.indexed+" mit Vektor");
       if(d.label)el.append(action("Verknüpfung lösen",()=>change("unlink",{id:d.id})));
     }
     $("includeNote").disabled=true;
