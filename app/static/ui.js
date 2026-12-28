@@ -19,7 +19,22 @@ async function api(path, body, signal, headers={}) {
     if(body instanceof Int16Array) args.body=body;
     else {args.body=JSON.stringify(body);args.headers={...headers,"Content-Type":"application/json"};}
   }
-  const r=await fetch("/api/"+path,args);
+  const confirming=path==="notes"&&!!body?.confirm||
+    (path==="knowledge"||path==="desk")&&body?.action==="confirm";
+  let r;
+  try{
+    r=await fetch("/api/"+path,args);
+    if(confirming){
+      // The response body can be cut off after the HTTP headers arrived.
+      if(r.status>=500)throw new Error();
+      if(r.ok)await r.clone().json();
+    }
+  }catch(e){
+    if(signal?.aborted)throw e;
+    if(confirming)throw Object.assign(new Error("Speicherstatus unklar. Bitte aktualisieren und den Stand prüfen, bevor du die Aktion erneut bestätigst."),
+      {reason:"confirmationUnknown"});
+    throw Object.assign(new Error("Verbindung zu B1 unterbrochen. Bitte Verbindung prüfen."),{reason:"connectionLost"});
+  }
   if(!r.ok) {
     if(r.status===401 && active){
       signed(false);
@@ -888,7 +903,16 @@ async function changeMemory(data){
         if(["wipe","forget","forgetSkill","rollback","pause"].includes(data.action))cleanFeed();
         if(data.action==="add"&&data.body===$("fact").value&&data.kind===$("kind").value)$("fact").value="";
         await loadMemory();
-      }catch(e){if(valid())memoryError(e.message);}
+      }catch(e){
+        if(!valid())return;
+        if(e.reason!=="confirmationUnknown")return memoryError(e.message);
+        const state=await loadMemory(pageOffset);
+        if(action!==memoryAction||!active||!$("library").open)return;
+        if(!state)return memoryError(e.message);
+        const present=data.action==="add"&&state.items.some(row=>row.kind===data.kind&&row.body===data.body.trim());
+        memoryError(present?"Der Eintrag ist im aktualisierten Gedächtnis vorhanden. Die Bestätigung wurde nicht wiederholt.":
+          "Speicherstatus unklar. Bitte die aktualisierten Einträge und den Suchfilter prüfen. Keine automatische Wiederholung.");
+      }
     };
   }catch(e){if(valid())memoryError(e.message);}
 }
@@ -951,6 +975,7 @@ async function loadMemory(offset=0){
     }
     if(!state.items.length)$("results").append(element("p","Keine passenden Erinnerungen.","emptyState"));
     $("prev").disabled=!offset;$("next").disabled=!state.more;
+    return state;
   }catch(e){if(mark===libraryEpoch)$("minderror").textContent=e.message;}
   finally{
     if(mark===libraryEpoch){

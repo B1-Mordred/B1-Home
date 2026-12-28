@@ -229,6 +229,27 @@ async def check_fact_draft(page):
           && box.bottom<=panel.getBoundingClientRect().bottom;
     }""")
     assert await page.input_value("#fact")=="Seitenteil aus Buche"
+    await check_uncertain_fact(page)
+
+
+async def check_uncertain_fact(page):
+    for saved in (False,True):
+        body="Spant aus Esche" if saved else "Stütze aus Buche"
+        await page.fill("#fact",body)
+        await page.click("#factform button")
+        await page.wait_for_selector("#confirm[open]")
+
+        async def disconnect(route):
+            if saved:
+                assert (await route.fetch()).ok
+            await route.abort()
+
+        await page.route("**/api/knowledge",disconnect,times=1)
+        await page.click('#confirm button[value="yes"]')
+        expected="vorhanden" if saved else "Speicherstatus unklar"
+        await page.wait_for_selector(f'#minderror:focus:has-text("{expected}")')
+        assert await page.input_value("#fact")==body
+        assert (body in await page.text_content("#results"))==saved
 
 
 async def check_stream_search(page):
