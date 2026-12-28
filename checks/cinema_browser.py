@@ -27,6 +27,47 @@ async def until(page, expression):
             await asyncio.sleep(0.1)
 
 
+async def pagination(page, share, library):
+    sizes = (0, 1, 35, 36, 37, 40, 72)
+    paths = []
+    for i in range(72):
+        groups = " ".join(f"gruppe{n:03}" for n in sizes if i < n)
+        path = share / f"Foto {i:03} {groups}.png"
+        Image.new("RGB", (4, 4), (i, 0, 0)).save(path)
+        paths.append(path)
+    library.cache.clear()
+    await page.select_option("#cinemaKind", "photo")
+    await page.select_option("#cinemaOrder", "title")
+    prev, nxt = page.locator("#cinemaPrev"), page.locator("#cinemaNext")
+
+    async def check(start, total):
+        end = min(start + 36, total)
+        label = f"{start + 1}–{end} / {total}" if total else "Keine Treffer"
+        await page.wait_for_function("s=>cinemaCount.textContent===s", arg=label)
+        assert await prev.is_disabled() == (start == 0)
+        assert await nxt.is_disabled() == (end == total)
+        assert await page.locator(".cinemaTile").count() == end - start
+
+    for n in sizes:
+        await page.fill("#cinemaSearch", f"gruppe{n:03}")
+        await page.press("#cinemaSearch", "Enter")
+        await check(0, n)
+        if n > 36:
+            first = set(await page.locator(".cinemaTile strong").all_text_contents())
+            await nxt.press("Enter")
+            await check(36, n)
+            assert first.isdisjoint(await page.locator(".cinemaTile strong").all_text_contents())
+            await nxt.evaluate("b=>b.click()")
+            await check(36, n)
+            await prev.press("Space")
+            await check(0, n)
+    for path in paths[1:]:
+        path.unlink()
+    library.cache.clear()
+    await nxt.press("Enter")
+    await check(0, 1)
+
+
 async def run():
     with (
         tempfile.TemporaryDirectory() as d,
@@ -133,6 +174,7 @@ async def run():
                         await until(page, "document.querySelector('.b1Player video')?.currentTime>=6.9")
                         await page.click(".b1Player button")
                         await page.wait_for_selector(".b1Player", state="hidden")
+                        await pagination(page, share, service.library)
                         await page.set_viewport_size({"width": 390, "height": 844})
                         assert await page.locator("#cinemaPanel").evaluate(
                             "el=>el.scrollWidth<=el.clientWidth+1"

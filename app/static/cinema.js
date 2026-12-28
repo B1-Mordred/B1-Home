@@ -14,9 +14,13 @@ window.cinemaUI=(()=>{
   };
   const safe=fn=>async e=>{
     const el=e?.currentTarget;
-    if(el?.tagName==="BUTTON")el.disabled=true;
+    const button=el?.tagName==="BUTTON";
+    if(button){
+      if(el.disabled||el.hasAttribute("aria-busy"))return;
+      el.setAttribute("aria-busy","true");
+    }
     try{await fn(e);}catch(err){if(err.name!=="AbortError")message(err.message);}
-    finally{if(el)el.disabled=false;}
+    finally{if(button)el.removeAttribute("aria-busy");}
   };
   const player=window.mediaPlayer("/api/cinema/watch/",d=>call("event",d));
   const buttons={probe:"Fähigkeiten prüfen",pair:"TV koppeln",wake:"Einschalten",off:"Ausschalten",plex:"Plex öffnen",
@@ -74,9 +78,15 @@ window.cinemaUI=(()=>{
   async function browse(offset=0,refresh=false){
     const seq=++search;
     message("Bibliotheken werden gelesen …");
-    const result=await call("list",{query:$("cinemaSearch").value,source:$("cinemaSource").value,kind:$("cinemaKind").value,
-      rating:Number($("cinemaRating").value),order:$("cinemaOrder").value,start:offset,refresh});
+    const filters={query:$("cinemaSearch").value,source:$("cinemaSource").value,kind:$("cinemaKind").value,
+      rating:Number($("cinemaRating").value),order:$("cinemaOrder").value};
+    let result=await call("list",{...filters,start:offset,refresh});
     if(seq!==search)return;
+    while(offset>0&&offset>=result.total){
+      offset=Math.max(0,Math.floor((result.total-1)/36)*36);
+      result=await call("list",{...filters,start:offset});
+      if(seq!==search)return;
+    }
     picked=null;$("cinemaDetails").hidden=true;start=offset;render(result);
   }
   function device(){
