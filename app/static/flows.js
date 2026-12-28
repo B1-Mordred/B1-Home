@@ -41,7 +41,7 @@ window.flowUI=({ask,apply,bind,options,action,block,empty,val,show,run,reload})=
       const lines=text.slice(0,offset).split("\n");
       editor.closest("details").open=true;
       editor.focus();editor.setSelectionRange(offset,offset+1);
-      throw new Error("Ungültiges JSON in Zeile "+lines.length+", Spalte "+(lines.at(-1).length+1)+".");
+      throw Object.assign(new Error("Ungültiges JSON in Zeile "+lines.length+", Spalte "+(lines.at(-1).length+1)+"."),{field:editor});
     }
     return validate(rows);
   }

@@ -8,6 +8,20 @@ async def check_flow_draft(page, front):
     editor = page.locator("#flowJson")
     await page.locator("#flows details:has(#flowJson) > summary").click()
     await page.locator("#flows details:has(#addReport) > summary").click()
+    before = await editor.get_attribute("aria-describedby")
+    current = await editor.input_value()
+    for action in ("#replaceFlow", "#executeFlow"):
+        await editor.fill('[\n  {"mode": "virtual"X}\n]')
+        await page.click(action)
+        await page.wait_for_selector('#deskMessage[role="alert"]:has-text("Zeile 2, Spalte 21")')
+        assert await editor.evaluate("e=>document.activeElement===e && e.value.slice(e.selectionStart,e.selectionEnd)==='X'")
+        assert "deskMessage" in (await editor.get_attribute("aria-describedby")).split()
+        assert not await page.get_attribute(action,"aria-describedby")
+        await page.keyboard.press("Delete")
+        assert json.loads(await editor.input_value()) == [dict(mode="virtual")]
+        await page.click("#discardFlowEdit")
+        assert await editor.input_value() == current
+        assert await editor.get_attribute("aria-describedby") == before
     rows = json.loads(await editor.input_value())
     rows[0].update(folder="Ordner", target="MeinManuellesZiel")
     draft = json.dumps(rows)
