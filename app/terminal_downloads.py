@@ -29,11 +29,13 @@ KITS = {
         "esp32/src/main.cpp", "esp32/src/panel.h", "esp32/src/transport.h",
     ),
 }
+APK = "JARVIS.apk"
+APK_ZIP = "JARVIS-Android.zip"
 NATIVE = {
-    "JARVIS.apk": "JARVIS-Android-Quellcode.zip",
+    APK: "JARVIS-Android-Quellcode.zip",
     "JARVIS-ESP32-S3.zip": "JARVIS-ESP32-S3-Quellcode.zip",
 }
-PATHS = {PREFIX + name for name in (*KITS, *NATIVE, "index.json")}
+PATHS = {PREFIX + name for name in (*KITS, *NATIVE, APK_ZIP, "index.json")}
 LIMIT = 8 * 1024 * 1024
 
 
@@ -115,7 +117,7 @@ def native(path, name):
         data = f.read(LIMIT + 1)
     if len(data) != info.st_size or not data.startswith(b"PK\x03\x04"):
         raise ValueError()
-    required = ({"AndroidManifest.xml", "classes.dex"} if name == "JARVIS.apk" else
+    required = ({"AndroidManifest.xml", "classes.dex"} if name == APK else
                 {"bootloader.bin", "partitions.bin", "firmware.bin", "firmware.sig", "update.pub"})
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
@@ -124,6 +126,14 @@ def native(path, name):
     except zipfile.BadZipFile as exc:
         raise ValueError() from exc
     return data
+
+
+def android_zip(apk):
+    """Wrap the published bytes once, with a fixed name and timestamp for the catalog."""
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w") as archive:
+        archive.writestr(zipfile.ZipInfo(APK), apk)
+    return out.getvalue()
 
 
 def install(app, host="", ca="", directory=PUBLISHED, *, ca_path=PUBLIC_CA):
@@ -150,13 +160,16 @@ def install(app, host="", ca="", directory=PUBLISHED, *, ca_path=PUBLIC_CA):
                 for name in KITS if requested in (name, "index.json")
                 and (name not in DESKTOP or not station or pem)}
         if ip and ca:
+            source = APK if requested == APK_ZIP else requested
             for name in NATIVE:
-                if requested not in (name, "index.json"):
+                if source not in (name, "index.json"):
                     continue
                 try:
                     data[name] = native(directory / release_name(name, ip, ca), name)
                 except (OSError, ValueError):
-                    pass
+                    continue
+            if APK in data and requested in (APK_ZIP, "index.json"):
+                data[APK_ZIP] = android_zip(data[APK])
         return data
 
     async def serve(request):

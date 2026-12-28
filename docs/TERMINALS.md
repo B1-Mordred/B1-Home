@@ -33,6 +33,7 @@ Auf der ersten Anmeldeseite und auf der Kopplungsseite unter dem angezeigten HTT
 | `JARVIS-Windows.zip` | Paket prüfen, entpacken und `Installieren.cmd` ausführen. |
 | `JARVIS-Debian.zip` | Paket prüfen, entpacken und im entpackten Ordner `sh installieren.sh` ausführen. |
 | `JARVIS.apk` | Auf diesem B1 für Android gebaut und signiert. Auf das Gerät laden und lokal installieren. |
+| `JARVIS-Android.zip` | Enthält nur dieselbe signierte `JARVIS.apk`. In der Dateien-App zuerst entpacken. |
 | `JARVIS-ESP32-S3.zip` | Auf diesem B1 gebaut. Enthält Bootloader, Partitionstabelle, signierte Anwendung, Prüfschlüssel, USB-Werkzeug und Anleitung für das Referenzboard. |
 | `JARVIS-Android-Quellcode.zip` und `JARVIS-ESP32-S3-Quellcode.zip` | Quellcode für einen eigenen Build. Enthält die jeweilige Bauanleitung. |
 
@@ -136,6 +137,13 @@ sh terminals/desktop/debian.sh
 Für Updates die neue APK mit demselben Signaturschlüssel über die installierte App installieren. Bei einem Signaturkonflikt zuerst die Herkunft prüfen. Eine Deinstallation löscht die lokale Kopplung. Der APK-Signaturschlüssel dient ausschließlich Android-Updates. Bei einem Wechsel der Terminal-CA muss eine neue an B1 gebundene APK erstellt werden.
 
 **Nachtest am Gerät** – Erststart mit und ohne Auflösung des B1-Namens, Wechsel ins Funkloch, Wiederverbindung, Rückkehr aus dem Hintergrund, Mikrofon ablehnen und erneut erlauben, Bildauswahl abbrechen und Widerruf auf B1 prüfen. Dabei ein eigenes Testprojekt und synthetische Inhalte verwenden.
+
+### Parsingfehler vor der Installation
+
+1. Über den vertrauten HTTPS-Zugang **Terminal herunterladen → Gespeicherte APK prüfen** öffnen und die heruntergeladene `JARVIS.apk` auswählen. Der Browser vergleicht Größe und SHA-256 mit dem beim Öffnen geladenen B1-Katalog. Datei und Dateiname bleiben auf dem Gerät. Eine Anmeldung, USB-Debugging oder eine zusätzliche Prüf-App sind dafür nicht erforderlich.
+2. Bei abweichender Größe oder Prüfsumme die Datei nicht installieren. Den Downloadbereich schließen und erneut öffnen, die aktuelle APK laden und nochmals prüfen. Fehlt die Prüffunktion des Browsers, den HTTPS-Zugang prüfen. Keine Zertifikatswarnung umgehen.
+3. Stimmen die Daten überein und Android meldet weiter einen Parsingfehler, **Android → APK im ZIP** wählen. `JARVIS-Android.zip` im lokalen Downloadordner entpacken. Die entpackte `JARVIS.apk` erneut prüfen und direkt aus dem entpackten Ordner öffnen. Das Quellcodepaket ist dafür ungeeignet.
+4. Bei erneutem Fehler genügen Modell, Android-Version, Prüfergebnis und genauer Wortlaut der Meldung. Die Übereinstimmung belegt die Übertragung der aktuellen APK. Sie ersetzt weder die unabhängige Prüfung der Herkunft noch die Signaturprüfung und Installation durch Android.
 
 ## Android-APK lokal bauen
 

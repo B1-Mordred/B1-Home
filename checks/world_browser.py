@@ -69,7 +69,9 @@ class Browser(baseline.Browser):
                     first = page.locator("#terminalDownloads a").first
                     await first.wait_for()
                     self.assertEqual(await first.get_attribute("download"),filename)
-                    self.assertEqual(await page.locator("#terminalDownloads a[download]").count(),3 if site is server else 4)
+                    self.assertEqual(await page.locator("#terminalDownloads a[download]").count(), 4)
+                    self.assertEqual(await page.get_by_role("button", name="Gespeicherte APK prüfen").count(),
+                                     int(site is server))
                     if site is ready:
                         self.assertIn("inkl. Terminal-CA",await first.text_content())
                         self.assertIn(fingerprint,await page.text_content("#terminalDownloads details"))
@@ -100,9 +102,62 @@ class Browser(baseline.Browser):
                             self.assertEqual(archive.read("terminals/desktop/ca.crt"), sample)
                     else:
                         self.assertEqual(Path(package).read_bytes(),apk.read_bytes())
+                        async with page.expect_download() as job:
+                            await page.locator('a[download="JARVIS-Android.zip"]').click()
+                        saved_zip = await job.value
+                        self.assertEqual(saved_zip.suggested_filename, "JARVIS-Android.zip")
+                        with zipfile.ZipFile(await saved_zip.path()) as archive:
+                            self.assertEqual(archive.namelist(), ["JARVIS.apk"])
+                            self.assertEqual(archive.read("JARVIS.apk"), apk.read_bytes())
                     self.assertEqual(await page.input_value("#code"),"")
                     self.assertFalse(errors, errors)
                     await page.close()
+            finally:
+                await browser.close()
+
+    async def test_local_apk_check_before_login(self):
+        import hashlib
+        apk = b"PK\x03\x04synthetic-package"
+        index = {"JARVIS.apk": {"size": len(apk), "sha256": hashlib.sha256(apk).hexdigest()}}
+
+        async def catalog(route):
+            await route.fulfill(json=index)
+
+        async with async_playwright() as pw:
+            browser = await pw.chromium.launch(headless=True, executable_path=os.getenv("CHROMIUM"),
+                args=["--disable-dev-shm-usage","--disable-gpu","--disable-background-networking"])
+            try:
+                page = await browser.new_page(viewport={"width":360, "height":740}, user_agent="Android")
+                page.set_default_timeout(10000)
+                await page.route("**/terminal-apps/index.json", catalog)
+                await page.goto(str(self.site.make_url("/")))
+                await page.click("#terminalDownloads > summary")
+                check = page.get_by_role("button", name="Gespeicherte APK prüfen")
+                await check.wait_for()
+                await page.context.set_offline(True)
+                requests = []
+                page.on("request", lambda r: requests.append(r.method))
+                for name, data, message in (
+                    ("lokal.apk", apk, "APK stimmt mit dem B1-Download überein"),
+                    ("lokal.apk", apk[:-1]+b"!", "Prüfsumme abweichend"),
+                    ("lokal.apk", apk[:-1], "Größe abweichend"),
+                    ("lokal.zip", apk, "ZIP zuerst entpacken"),
+                    ("lokal.apk", apk, "APK stimmt mit dem B1-Download überein"),
+                ):
+                    async with page.expect_file_chooser() as picker:
+                        await check.click()
+                    await (await picker.value).set_files({
+                        "name": name, "mimeType": "application/octet-stream", "buffer": data})
+                    await page.locator("#terminalDownloads .downloads [role=status]").filter(
+                        has_text=message).wait_for()
+                    self.assertNotIn(name, await page.text_content("#terminalDownloads"))
+                self.assertEqual(await page.locator('#login input[type="file"]').count(), 0)
+                self.assertEqual(await page.input_value("#code"), "")
+                self.assertTrue(await page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+                await page.evaluate("Object.defineProperty(window, 'crypto', {value: {}})")
+                await check.click()
+                await page.get_by_text("Prüfung nicht verfügbar", exact=False).wait_for()
+                self.assertEqual(requests, [])
             finally:
                 await browser.close()
 

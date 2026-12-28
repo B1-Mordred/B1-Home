@@ -262,7 +262,8 @@ class Gateway(unittest.IsolatedAsyncioTestCase):
                                     allowed.add("installieren.sh")
                                     self.assertIn(host.encode(),archive.read("installieren.sh"))
                                 self.assertEqual(set(archive.namelist()),allowed)
-                    for name in ("server.key","ca.crt","JARVIS.apk","station.local.h","firmware.bin","index.json/"):
+                    for name in ("server.key","ca.crt","JARVIS.apk","JARVIS-Android.zip",
+                                 "station.local.h","firmware.bin","index.json/"):
                         async with http.get(public+name, headers=headers, ssl=client) as r:
                             self.assertEqual(r.status, 404)
                     original = root / downloads.release_name("JARVIS.apk",host,"different-ca")
@@ -271,14 +272,32 @@ class Gateway(unittest.IsolatedAsyncioTestCase):
                         archive.writestr("classes.dex",b"sample")
                     current = root / downloads.release_name("JARVIS.apk",host,"test-ca")
                     current.symlink_to(original)
-                    async with http.get(public+"JARVIS.apk", headers=headers, ssl=client) as r:
-                        self.assertEqual(r.status,404)
+                    for name in ("JARVIS.apk", "JARVIS-Android.zip"):
+                        async with http.get(public+name, headers=headers, ssl=client) as r:
+                            self.assertEqual(r.status,404)
                     current.unlink()
                     original.rename(current)
                     async with http.get(public+"JARVIS.apk", headers=headers, ssl=client) as r:
                         self.assertEqual(r.status,200)
                         self.assertEqual(r.content_type,"application/vnd.android.package-archive")
                         self.assertEqual(await r.read(),current.read_bytes())
+                    async with http.get(public+"index.json", headers=headers, ssl=client) as r:
+                        catalog = await r.json()
+                    async with http.get(public+"JARVIS-Android.zip", headers=headers, ssl=client) as r:
+                        self.assertEqual(r.status, 200)
+                        self.assertEqual(r.content_type, "application/zip")
+                        self.assertEqual(r.headers["Cache-Control"], "no-store")
+                        payload = await r.read()
+                    self.assertEqual(catalog["JARVIS-Android.zip"], {
+                        "size": len(payload), "sha256": hashlib.sha256(payload).hexdigest()})
+                    with zipfile.ZipFile(io.BytesIO(payload)) as archive:
+                        self.assertEqual(archive.namelist(), ["JARVIS.apk"])
+                        self.assertEqual(archive.read("JARVIS.apk"), current.read_bytes())
+                    current.write_bytes(b"broken")
+                    async with http.get(public+"JARVIS-Android.zip", headers=headers, ssl=client) as r:
+                        self.assertEqual(r.status, 404)
+                    async with http.get(public+"index.json", headers=headers, ssl=client) as r:
+                        self.assertFalse({"JARVIS.apk", "JARVIS-Android.zip"}.intersection(await r.json()))
                     self.assertFalse(requests)
                     for url, change, code in (
                         ("/api/desk", {}, 404),
