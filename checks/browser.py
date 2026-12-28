@@ -593,6 +593,8 @@ async def main():
                             await check_card_conflicts(page)
                             from checks.organizer_browser import check_late_card
                             await check_late_card(page)
+                            from checks.organizer_browser import check_uncertain_card
+                            await check_uncertain_card(page)
                             await check_occupied_days(page)
                             await check_occupied_days(page,series=True)
                             await page.click("#newCard")

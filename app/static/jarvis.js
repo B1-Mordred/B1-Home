@@ -39,7 +39,14 @@ window.jarvisUI=({panel,levels,sendAction,confirmAction,action,bind,options,bloc
       }
       out=await sendAction("confirm",{token:out.token,code});
     }
-    await reload();
+    try{await reload();}
+    catch(e){
+      if(kind==="card"&&e.name!=="AbortError"){
+        e.reason="confirmationUnknown";
+        e.message="Änderung bestätigt. Bitte den gespeicherten Stand aktualisieren.";
+      }
+      throw e;
+    }
     if(!panel.open)return;
     if(done)done(out);
     if(!$("apps").hidden)$("appOutput").textContent=out.text;
@@ -57,10 +64,12 @@ window.jarvisUI=({panel,levels,sendAction,confirmAction,action,bind,options,bloc
     $("entryFinish").hidden=val("entryType")!=="event";
     $("draftCard").hidden=val("entryType")!=="draft";
   };
-  let cardDirty=false,cardVersion=0;
+  let cardDirty=false,cardVersion=0,creation="",uncertain=false;
   function cardInput(){cardDirty=true;cardVersion++;}
   $("agendaEdit").addEventListener("input",cardInput);
   function edit(item={}){
+    creation="";uncertain=false;
+    empty("cardReceipt");
     cardVersion++;
     $("compareCard").hidden=true;
     missingMode(false);
@@ -135,7 +144,31 @@ window.jarvisUI=({panel,levels,sendAction,confirmAction,action,bind,options,bloc
       return "Entwurf erhalten. Nach dem Vergleich erneut „Speichern prüfen“ wählen.";
     }
   });
+  async function reconcileCard(){
+    const key=creation;
+    try{await reload();}
+    catch(e){
+      if(e.name!=="AbortError")e.message="Speicherstatus unklar. „Speichern prüfen“ gleicht zuerst die Karte ab.";
+      throw e;
+    }
+    if(!panel.open||creation!==key)return;
+    uncertain=false;
+    const saved=data.cards.find(row=>row.creation===key);
+    const report=message=>{$("cardReceipt").textContent=message;return message;};
+    if(!saved)return report("Im aktualisierten Bestand fehlt diese Karte. Den Entwurf bei Bedarf erneut prüfen.");
+    creation="";
+    const message="Karte #"+saved.id+" ist bereits gespeichert. ";
+    if(val("entryType")!==saved.kind)return report(message+"Die neue Eingabe bleibt als eigener Entwurf erhalten.");
+    // Keep typed fields. A concurrent change must be compared before using its revision.
+    editing={...saved,rev:""};
+    $("entryType").disabled=true;
+    $("entryLabel").textContent="Eintrag #"+saved.id+" bearbeiten";
+    $("compareCard").hidden=false;
+    $("compareCard").focus();
+    return report(message+"Zum Weiterbearbeiten den aktuellen Stand vergleichen.");
+  }
   bind("storeCard",async()=>{
+    if(uncertain)return reconcileCard();
     const item={kind:val("entryType"),title:val("entryTitle"),body:val("entryBody"),due:val("entryDue"),
       end:val("entryType")==="event"?val("entryEnd"):"",lead:Number(val("entryLead")||15),
       parent:Number(val("entryParent")),priority:Number(val("entryPriority")),place:val("entryPlace"),
@@ -145,9 +178,24 @@ window.jarvisUI=({panel,levels,sendAction,confirmAction,action,bind,options,bloc
     pro.enrich(item);
     const draft=editing,version=cardVersion;
     let msg;
-    try{msg=await apply("card",{id:draft?.id||0,rev:draft?.rev,item});}
-    catch(e){cardConflict(e,draft);throw e;}
+    if(!draft&&!creation){
+      creation=Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,"0")).join("");
+    }
+    try{msg=await apply("card",{id:draft?.id||0,rev:draft?.rev,item,...(!draft?{creation}:{})});}
+    catch(e){
+      if(!draft&&creation&&panel.open&&["confirmationUnknown","cardChanged"].includes(e.reason)){
+        uncertain=true;
+        return reconcileCard();
+      }
+      if(draft&&e.reason==="confirmationUnknown"){
+        $("compareCard").hidden=false;
+        e.field=$("compareCard");
+      }
+      cardConflict(e,draft);
+      throw e;
+    }
     if(msg!=="Verworfen."&&panel.open){
+      creation="";
       if(version!==cardVersion)return msg+" · Neuere Eingaben bleiben im Entwurf.";
       edit();$("agendaEdit").open=false;
     }
@@ -409,6 +457,8 @@ window.jarvisUI=({panel,levels,sendAction,confirmAction,action,bind,options,bloc
     }
   }
   function reset(){
+    creation="";uncertain=false;
+    empty("cardReceipt");
     cardVersion++;
     empty("entryLinks");$("compareCard").hidden=true;
     invalidateSource();sourceText=savedOffice="";savedGit=null;

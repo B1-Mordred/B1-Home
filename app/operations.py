@@ -94,6 +94,11 @@ class Operations:
         now=int(time.time())
         rows=personal.ordered([companion.occurrence(r,now) for r in personal.items(self.db,p)],now)
         cards=[{k:v for k,v in r.items() if k!="body"} for r in rows]
+        # Only editor receipts belong in the owner UI. Import and automation origins stay internal.
+        receipts=dict(self.db.execute("SELECT id,substr(origin,8) FROM cards WHERE project=? AND origin GLOB 'editor/*'",(p,)))
+        for card in cards:
+            if card["id"] in receipts:
+                card["creation"]=receipts[card["id"]]
         m=self.db.execute("SELECT clock,workflow FROM morning WHERE project=?",(p,)).fetchone()
         activity=self.history(p)
         results=[dict(r) for r in self.db.execute("""SELECT rowid AS id,verb,expires,
@@ -502,6 +507,12 @@ class Operations:
             label="Codex CLI · mögliche externe Übertragung\n" if a["verb"]=="codex" else ""
             return label+"Einmaliger Terminalauftrag · "+q["verb"]+" "+q["service"]+"\n"+prompt
         if k=="card":
+            if "creation" in a:
+                if q["id"] or not isinstance(a["creation"],str) or not re.fullmatch("[a-f0-9]{32}",a["creation"]):
+                    raise ValueError()
+                q["origin"]="editor/"+a["creation"]
+                if self.db.execute("SELECT 1 FROM cards WHERE project=? AND origin=?",(p,q["origin"])).fetchone():
+                    raise personal.CardChanged()
             return ("Ändern" if q["id"] else "Anlegen")+"\n"+personal.outlook(q["item"])+personal.validate(
                     self.db,p,q["item"],q["id"])
         if k=="purge":
@@ -724,7 +735,7 @@ class Operations:
                 text="Binnen 180 Sekunden am B1-Terminal prüfen und bestätigen\n./b1 host "+ident
                 info=q["verb"]+" · "+q["service"]
             elif k=="card":
-                undo=personal.save(self.db,p,q["item"],i,q["rev"])
+                undo=personal.save(self.db,p,q["item"],i,q["rev"],origin=q.get("origin",""))
                 info=personal.LABEL[q["item"]["kind"]]+" #"+str(undo["id"])
                 text="Gespeichert · "+info
             elif k=="purge":

@@ -4,6 +4,39 @@ import asyncio
 from datetime import date, timedelta
 
 
+async def check_uncertain_card(page):
+    for saved in (False,True):
+        await page.click("#newCard")
+        await page.fill("#entryTitle","Werkstück")
+        await page.click("#storeCard")
+        await page.wait_for_selector("#confirm[open]")
+
+        async def disconnect(route):
+            if saved:
+                assert (await route.fetch()).ok
+            await route.abort()
+
+        await page.route("**/api/desk",disconnect,times=1)
+        await page.click('#confirm button[value="yes"]')
+        expected="bereits gespeichert" if saved else "fehlt diese Karte"
+        await page.wait_for_selector(f'#deskMessage:has-text("{expected}")')
+        assert await page.input_value("#entryTitle")=="Werkstück"
+        if saved:
+            await page.fill("#entryBody","Zusatz")
+            await page.click("#compareCard")
+            await page.click('#confirm button[value="yes"]')
+            await page.wait_for_selector('#desk[aria-busy="false"]')
+        await page.click("#storeCard")
+        action="Ändern" if saved else "Anlegen"
+        await page.wait_for_selector(f'#preview:has-text("{action}")')
+        await page.click('#confirm button[value="yes"]')
+        await page.wait_for_selector('#desk[aria-busy="false"]')
+        assert await page.locator("#agendaList [data-entry]").count()==1
+        await page.click('#agendaList button:text-is("Löschen")')
+        await page.click('#confirm button[value="yes"]')
+        await page.wait_for_selector('#desk[aria-busy="false"]')
+
+
 async def check_late_card(page):
     ready,release=asyncio.Event(),asyncio.Event()
 

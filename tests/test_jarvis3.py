@@ -117,6 +117,21 @@ class Actions(unittest.IsolatedAsyncioTestCase):
         await self.confirm(retry)
         self.assertEqual(personal.get(self.db,self.p,row["id"])["title"],"Entwurf")
 
+    async def test_card_creation_receipt_is_project_scoped_and_only_allows_one_card(self):
+        item=dict(kind="task",title="Ringprobe")
+        first="a"*32
+        await self.act("card",item=item,creation=first)
+        row=self.d.ops.state(self.p)["cards"][0]
+        self.assertEqual(row["creation"],first)
+        with self.assertRaises(personal.CardChanged):
+            await self.ask("card",item=dict(item,title="anderer Text"),creation=first)
+        with self.assertRaises(ValueError):
+            await self.ask("card",item=item,creation="initiative/test")
+        self.assertEqual(len(personal.items(self.db,self.p)),1)
+        await self.act("card",item=item,creation="b"*32)
+        self.assertEqual(len(personal.items(self.db,self.p)),2)
+        self.assertFalse(self.d.ops.state("Fremd")["cards"])
+
     async def test_removed_card_requires_new_preview_and_new_id(self):
         await self.act("card",item=dict(kind="task",title="Auftrag"))
         row=personal.items(self.db,self.p)[0]
