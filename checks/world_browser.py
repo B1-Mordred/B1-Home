@@ -379,7 +379,7 @@ class Browser(baseline.Browser):
         async def shared(req):
             return web.FileResponse(Path(__file__).resolve().parents[1] / "app" / "static" / req.path[1:])
 
-        for asset_name in ("ring.js", "model_view.js", "surfaces.css", "model.js"):
+        for asset_name in ("ring.js", "model_view.js", "surfaces.css", "model.js", "player.js", "cinema.css"):
             station.router.add_get("/" + asset_name, shared)
 
         async def microphone(_):
