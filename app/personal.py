@@ -62,11 +62,15 @@ def integer(v,lo=0,hi=4102444800):
     return v
 
 
+class AmbiguousOrMissingTime(ValueError):
+    """Local time falls into a clock change."""
+
+
 def wall(naive,zone=ZONE):
     choices={int(naive.replace(tzinfo=zone,fold=f).timestamp()) for f in (0,1)}
     valid=[t for t in choices if datetime.fromtimestamp(t,zone).replace(tzinfo=None)==naive]
     if len(valid)!=1:
-        raise ValueError("Keine eindeutige Ortszeit")
+        raise AmbiguousOrMissingTime("Keine eindeutige Ortszeit")
     return integer(valid[0],1)
 
 
@@ -107,6 +111,7 @@ def outlook(item):
           (stamp(item["due"])+(" – "+stamp(item["end"]) if item["end"] else "")+" · Berlin") if item["due"] else "",
           item.get("repeat",""),"Ganztägig" if item.get("allDay") else "",
           "Ausnahmen · "+", ".join(stamp(t) for t in item["exclude"]) if item.get("exclude") else "",
+          cal.series_preview(item) if item.get("repeat") and not item["done"] else "",
           str(item["minutes"])+" Minuten" if "minutes" in item else "",
           item["place"],item["contact"],"Priorität "+str(item["priority"])+
           (f" · Erinnerung {item['lead']} Minuten vorher" if item["due"] else ""),

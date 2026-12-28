@@ -103,7 +103,7 @@ def dates(due,end,tz,repeat,excluded,day_start,day_end):
         if u.endswith("Z"):
             parts["UNTIL"]=datetime.fromtimestamp(local_time(u),zone).strftime(BASIC)
     rr=rrulestr(";".join(k+"="+v for k,v in parts.items()),dtstart=start)
-    result=[]
+    result,skipped=[],[]
     earliest=datetime.fromtimestamp(day_start*DAY,zone).replace(tzinfo=None)
     for dt in rr:
         if dt>=stop or dt.year>2099:
@@ -111,12 +111,38 @@ def dates(due,end,tz,repeat,excluded,day_start,day_end):
         if dt+(finish-start)<earliest:
             continue
         try:
-            a,b=pe.wall(dt,zone),pe.wall(dt+(finish-start),zone)
+            a=pe.wall(dt,zone)
+            if a in excluded:
+                continue
+            b=pe.wall(dt+(finish-start),zone)
+        except pe.AmbiguousOrMissingTime:
+            skipped.append((dt,dt+(finish-start)))
+            continue
         except ValueError:
             continue
-        if a not in excluded:
-            result.append((a,b))
-    return result
+        result.append((a,b))
+    return result,skipped
+
+
+def window(item,lo,hi):
+    return dates(item["due"],item["end"],item.get("tz","Europe/Berlin"),item["repeat"],
+                 tuple(item.get("exclude",[])),lo//DAY,hi//DAY+1)
+
+
+def series_preview(item):
+    lo=item["due"]
+    hi=lo+366*DAY
+    valid,skipped=window(item,lo,hi)
+    actual=[a for a,_ in valid if lo<=a<hi]
+    label=f"Geplante Vorkommen in den ersten 366 Tagen · {len(actual)}"
+    if actual:
+        label+="\n"+", ".join(pe.stamp(t) for t in actual[:8])+(" …" if len(actual)>8 else "")
+    stop=datetime.fromtimestamp(hi,pe.ZONE).replace(tzinfo=None)
+    missing=[f"{a:%d.%m.%Y %H:%M} – {b:%d.%m.%Y %H:%M}" for a,b in skipped if a<stop]
+    if missing:
+        label+="\nWegen Zeitumstellung ausgelassen · "+", ".join(missing)
+        label+="\nFür diese Tage eine eindeutige Uhrzeit wählen, etwa 10 Uhr, und erneut prüfen."
+    return label
 
 
 def instances(item,lo,hi):
@@ -126,8 +152,7 @@ def instances(item,lo,hi):
         return
     if hi<=item["due"]:
         return
-    for a,b in dates(item["due"],item["end"],item.get("tz","Europe/Berlin"),item["repeat"],
-                     tuple(item.get("exclude",[])),lo//DAY,hi//DAY+1):
+    for a,b in window(item,lo,hi)[0]:
         if a<hi and b>lo:
             yield dict(item,due=a,end=b)
 

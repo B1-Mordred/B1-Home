@@ -67,6 +67,31 @@ class Organizer(unittest.IsolatedAsyncioTestCase):
                     with self.assertRaises(ValueError):
                         await self.ask("ics",data=encoded(raw.replace(b"END:VEVENT",unsafe+b"\r\nEND:VEVENT")))
 
+    async def test_series_preview_shows_clock_change_omissions_and_actual_dates(self):
+        for day in (datetime(2027,3,28),datetime(2027,10,31)):
+            for hour,minutes in ((2,30),(1,60),(10,30)):
+                with self.subTest(day=day,hour=hour):
+                    start=day-timedelta(days=1)+timedelta(hours=hour,minutes=15)
+                    event=appointment(due=pe.wall(start),end=pe.wall(start+timedelta(minutes=minutes)),
+                                      repeat="FREQ=DAILY;COUNT=3")
+                    preview=(await self.ask("card",item=event))["preview"]
+                    actual=list(cal.instances(event,event["due"],event["due"]+4*cal.DAY))
+                    self.assertIn(f"366 Tagen · {len(actual)}",preview)
+                    for row in actual:
+                        self.assertIn(pe.stamp(row["due"]),preview)
+                    if hour!=10:
+                        self.assertEqual(len(actual),2)
+                        self.assertIn("Wegen Zeitumstellung ausgelassen · "+day.strftime("%d.%m.%Y"),preview)
+                    else:
+                        self.assertEqual(len(actual),3)
+                        self.assertNotIn("Zeitumstellung",preview)
+                        event["exclude"]=[actual[1]["due"]]
+                        other=(await self.ask("card",item=event))["preview"]
+                        self.assertIn("366 Tagen · 2",other)
+                        self.assertIn("Ausnahmen",other)
+                        self.assertNotIn("Zeitumstellung",other)
+        self.assertFalse(pe.items(self.db,self.p))
+
     async def test_conflicts_repeat_and_per_occurrence_alert(self):
         event=appointment(repeat="FREQ=WEEKLY;COUNT=3")
         await self.act("card",item=event)
