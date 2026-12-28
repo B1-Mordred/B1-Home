@@ -345,8 +345,9 @@ class Assistance:
             raise ValueError()
         proof=self.build(p,s,op,a)
         token=secrets.token_hex(20)
-        date=local_date(int(time.time())+proof[2]*DAY) if op=="skill" else ""
-        hint=f"\nSpeicherung ab Bestätigung · {proof[2]} Tage bis {date}. Danach wird diese Version gelöscht." if date else ""
+        date=local_date(int(time.time())+proof[2]*DAY) if op in ("skill","step") else ""
+        expiry="Danach wird auch ein offener Schritt gelöscht." if op=="step" else "Danach wird diese Version gelöscht."
+        hint=f"\nSpeicherung ab Bestätigung · {proof[2]} Tage bis {date}. {expiry}" if date else ""
         payload=(op,a,proof,self.epoch(p),date)
         s["deskPending"]=(p,token,time.monotonic()+90,"assistance",payload,self.d.revision.get(p,0))
         return dict(token=token,preview=p+" · "+TITLES[op]+"\n"+proof[1]+hint,sensitive=True)
@@ -414,7 +415,8 @@ class Assistance:
         load=d.front.governor.view()
         resources=dict(free=load.get("free"),cpu=load.get("cpu"),gpu=load.get("gpu",{}).get("busy"),
                        priority=load.get("priority",""))
-        return dict(resources=resources,stations=stations,models=models,messages=rooms.MESSAGES,level=level,steps=self.rows(p,"step"),items=items,links=links,
+        return dict(resources=resources,stations=stations,models=models,messages=rooms.MESSAGES,level=level,
+                    steps=[validity(r) for r in self.rows(p,"step")],items=items,links=links,
                     edges=self.read(p,clean(term,70,True),inventory=inventory,files=files,world=True),
                     relations=knowledge.RELATIONS,docs=docs,watches=self.watches(p),
                     skills=skills,learning=self.available(p),targets=rules.READS,suggestions=self.suggestions(p),

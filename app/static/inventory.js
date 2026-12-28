@@ -371,10 +371,12 @@ window.assistanceUI=({panel,sendAction,confirmAction,action,block})=>{
       const remove=(card,r,section)=>{if(data.level>=2)card.append(action("Löschen",()=>save("delete",{id:r.id},section)));};
       const work="Arbeitsplan",net="Wissensnetz",sources="Datenblätter und Änderungen",lab="Leseregeln";
       const plan=group(work,opened);
+      plan.append(element("p","Schritte werden nach 365 Tagen gelöscht, auch wenn sie noch offen sind."));
       plan.append(element("p","In dieser Reihenfolge werden die Schritte mit freien Kalenderzeiten, der Stückliste und dem Inventar abgeglichen. Frage „Kann ich am kommenden Wochenende mein Projekt fertigstellen?“"));
       for(const r of data.steps){
         const tool=data.items.find(i=>i.id===r.item);
         const card=block(plan,r.name,(r.done?"Erledigt · ":"Offen · ")+r.minutes+" Min."+(r.item?" · "+(tool?.name||"Werkzeug prüfen"):""));
+        card.append(element("small","Löschung am "+r.expiryDate+(r.expiring?" · Läuft in höchstens 7 Tagen ab.":"")));
         if(data.level>=2)card.append(action(r.done?"Wieder öffnen":"Erledigt",()=>save("finish",{id:r.id},work)));
         remove(card,r,work);
       }

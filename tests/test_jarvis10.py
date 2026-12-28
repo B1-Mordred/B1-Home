@@ -48,6 +48,32 @@ class Ten(Rig,unittest.IsolatedAsyncioTestCase):
         self.assertIn("Regal A",await self.say(1,text))
         self.assertFalse(self.up.requests)
 
+    async def test_step_expiry_warning_and_status_changes_keep_original_deadline(self):
+        from app.assistance import DAY,local_date
+        import time
+        args=dict(name="Prüfen",minutes=12)
+        preview=self.request("step",**args)
+        self.assertIn("365 Tage bis",preview["preview"])
+        self.assertIn("offener Schritt",preview["preview"])
+        step=await self.accept("step",**args)
+        original=self.request("view")["steps"][0]
+        self.assertEqual(original["expires"]-original["stamp"],365*DAY)
+        self.assertEqual(original["expiryDate"],local_date(original["expires"]))
+        self.assertFalse(original["expiring"])
+        with patch("app.assistance.time") as clock:
+            clock.monotonic.side_effect=time.monotonic
+            clock.time.return_value=original["expires"]-DAY
+            for done in (True,False):
+                await self.accept("finish",id=step["id"])
+                current=self.request("view")["steps"][0]
+                self.assertEqual(current["done"],done)
+                self.assertTrue(current["expiring"])
+                self.assertEqual(current["expires"],original["expires"])
+            clock.time.return_value=original["expires"]
+            self.assertFalse(self.request("view")["steps"])
+            with self.assertRaises(ValueError):
+                self.request("finish",id=step["id"])
+
     async def test_weekend_capacity_tools_and_gaps(self):
         await self.setup_voice(["calendar","inventory","partner","context"])
         await self.project()
