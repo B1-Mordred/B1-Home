@@ -809,7 +809,11 @@ class Desk:
         elif action=="deletePlan":
             detail="Auftrag und gespeicherte Ergebnisse löschen\n"+self.plan.get(p,ident)["goal"]
         elif action=="clearAlerts":
-            detail="Alle Hinweise in diesem Projekt löschen"
+            alerts=self.db.execute("SELECT id,seen FROM alerts WHERE project=? ORDER BY id",(p,)).fetchall()
+            payload["alerts"]=[row[0] for row in alerts]
+            unread=sum(not row[1] for row in alerts)
+            detail=(f"Hinweise im Projekt löschen · {len(alerts)} insgesamt, davon {unread} ungelesen. "
+                    "Später eingehende Hinweise bleiben erhalten.")
         else:
             raise ValueError()
         token=secrets.token_hex(20)
@@ -990,7 +994,8 @@ class Desk:
                 self.db.execute("DELETE FROM plans WHERE project=? AND id=?",(p,ident))
         elif action=="clearAlerts":
             with self.db:
-                self.db.execute("DELETE FROM alerts WHERE project=?",(p,))
+                self.db.executemany("DELETE FROM alerts WHERE project=? AND id=?",
+                                    [(p,i) for i in a["alerts"]])
         self.revision[p]=self.revision.get(p,0)+1
         self.schedule.log(p,action)
         return result

@@ -908,6 +908,21 @@ class Integration(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(armed["enabled"] and not armed["suspended"])
         self.assertFalse(paused["enabled"])
 
+    async def test_only_announced_alerts_are_deleted(self):
+        await self.login()
+        desk=self.front.desk
+        p="Allgemein"
+        for i in range(100):
+            desk.schedule.notify(p,"Messung",str(i))
+        desk.schedule.notify("Nebenprojekt","B","Andere")
+        preview=await (await self.post("desk",action="clearAlerts",project=p)).json()
+        self.assertIn("100 insgesamt, davon 100 ungelesen",preview["preview"])
+        desk.schedule.notify(p,"Später","Bleibt")
+        response=await self.post("desk",action="confirm",project=p,token=preview["token"])
+        self.assertEqual(response.status,200)
+        self.assertEqual([x["title"] for x in desk.state(p)["alerts"]],["Später"])
+        self.assertEqual((desk.count(p),desk.count("Nebenprojekt")),(1,1))
+
     async def test_project_note_opt_in_and_command_isolation(self):
         await self.login()
         pending=await (await self.post("notes",body="Atlas nutzt Orion.")).json()
