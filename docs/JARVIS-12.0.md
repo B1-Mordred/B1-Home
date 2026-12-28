@@ -2,6 +2,28 @@
 
 Öffne **Arbeit → Geräte → Geräteverzeichnis**. JARVIS zeigt den Verbindungsstatus, die Herkunft der Meldung und bekannte Funktionen an. Mit **Neue Funde** kannst du die noch unbenannten Netzwerkdienste auswählen. Die Erkennung startet automatisch mit dem lokalen Arbeitsbereich. Sie benötigt weder einen Cloud-Zugang noch manuelle IP-Einträge oder ein Sprachmodell.
 
+## Geräte in 3D und im Grundriss
+
+Wähle im Verzeichnis das **3D**-Symbol am Gerät. Die Ansicht zeigt den Verbindungsstatus, den Raum, die gemeldeten Funktionen und die geltende Freigabe. Unter **Geräte** und **Räume** prüft die geöffnete Oberfläche den Verzeichnisstand alle sechs Sekunden. Bei unverändertem Modell bleiben Blickwinkel, Zoom und das gewählte Bauteil erhalten.
+
+| Bedienung | Ergebnis |
+| --- | --- |
+| Ziehen oder Pfeiltasten | Modell drehen |
+| Mausrad, zwei Finger oder **+** und **−** | Vergrößern und verkleinern |
+| Umschalttaste und Ziehen | Modell verschieben |
+| Bauteil anklicken oder in der Liste auswählen | Baugruppe hervorheben |
+| **Zerlegt** | Explosionsachse und Abstand einstellen |
+| **Schnitt** | Schnitttiefe am Regler anpassen |
+| **Montiert** und **0** bei fokussiertem Modell | Zusammenbauen und einpassen |
+
+Alle 49 Geräteklassen haben lokale [SVG-Symbole](../app/static/device_art.js) und [schematische 3D-Darstellungen](../app/static/device_models.js). Verwandte Dienste teilen sich teilweise eine Bauform. Die Ansichten dienen der Orientierung. Maße, Bauteile und Einbaulagen sind beispielhaft und eignen sich weder als Fertigungszeichnung noch als Reparaturanleitung.
+
+Für **Creality K2**, **HP LaserJet MFP M140w**, **Samsung UE49KS7090**, **StellarMate** und **B1-Terminal** gibt es eigene Varianten. JARVIS berücksichtigt passende Modellhinweise aus der lokalen Ankündigung und dem vergebenen Namen. Eine allgemeine TV-Meldung reicht zum Beispiel nur für ein Klassenmodell. Wenn die Geräteklasse eine Auswahl erlaubt, kannst du unter **Benennen** oder **Bearbeiten → 3D-Darstellung** eine Variante festlegen oder auf **Automatisch** zurückstellen. Bestätige die Zuordnung wie gewohnt. Die Darstellung ändert keine Steuerrechte und löst keine Kopplung aus.
+
+Gib beim Benennen den passenden Raum an. Unter **Räume** kannst du das Symbol im Grundriss oder das Gerät in der Raumliste auswählen. Die Symbole zeigen die Raumzuordnung. Eine genaue Position im Raum lässt sich aus der Dienstmeldung nicht bestimmen. Pro Raum erscheinen bis zu fünf Verzeichnissymbole im Plan. Die Raumliste enthält auch die weiteren zugeordneten Geräte. Die vorhandenen Positionsmarken und Lichtregler bleiben bedienbar.
+
+Die Modelle entstehen beim Öffnen direkt im Browser. Der Suchdienst gibt für die Darstellung nur [vordefinierte Modellkennungen](../app/discovery/visuals.py) weiter. JARVIS lädt weder Bilder noch Geometrien von den gefundenen Geräten oder externen Servern. Bei einem Projektwechsel oder Entzug der Freigabe schließt sich die Ansicht.
+
 ## Meldungen im Hintergrund
 
 B1 sucht im lokalen Betrieb alle 30 Sekunden nach unterstützten Ankündigungen. Der Dienst arbeitet auch bei geschlossenem Geräteverzeichnis. Sobald JARVIS im Browser angemeldet ist, meldet ein Hinweis oben rechts aktuelle neue Funde mit Anzahl und Gerätetyp. Angezeigt werden nur die im Projekt sichtbaren Geräte. JARVIS zeigt auch neue Zuordnungsanfragen der angeschlossenen Adapter an.

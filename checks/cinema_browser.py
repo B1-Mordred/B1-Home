@@ -25,6 +25,34 @@ from app.cinema.gateway import Gateway
 from app.discovery.lan import key
 
 
+async def device_views(page, creality):
+    await creality.locator(".dvLaunch").click()
+    ready = '#deviceView[open][data-model="k2"] #dvCanvas[aria-busy=false]'
+    await page.wait_for_selector(ready)
+    assert await page.inner_text("#dvModel") == "Creality K2"
+    assert await page.inner_text("#dvState") == "Online"
+    assert await page.locator("#dvPart option").count() > 5
+    await page.evaluate("window.initialFrame=dvCanvas.toDataURL()")
+    await page.press("#dvCanvas", "ArrowRight")
+    await page.click('#deviceView [aria-label="Vergrößern"]')
+    await page.wait_for_selector(ready)
+    assert await page.evaluate("dvCanvas.toDataURL()!==window.initialFrame")
+    await page.evaluate("delete window.initialFrame")
+    await page.click('#deviceView [aria-label="Zerlegt"]')
+    await page.select_option('#deviceView [aria-label="Explosionsachse"]', "0")
+    await page.select_option("#dvPart", label="Druckkopf")
+    await page.click('#deviceView [aria-label="Schnitt"]')
+    await page.wait_for_selector('#deviceView [aria-label="Schnitttiefe"]')
+    await page.wait_for_selector(ready)
+    await page.set_viewport_size({"width": 390, "height": 844})
+    assert await page.evaluate("deviceView.scrollWidth<=deviceView.clientWidth+1")
+    await page.click("#dvClose")
+    assert await page.inner_text("#dvTitle") == ""
+    await creality.scroll_into_view_if_needed()
+    assert await page.evaluate("discoveryList.scrollWidth<=discoveryList.clientWidth+1")
+    await page.set_viewport_size({"width": 1280, "height": 800})
+
+
 async def until(page, expression):
     async with asyncio.timeout(12):
         while not await page.evaluate(expression):
@@ -268,10 +296,15 @@ async def run():
                         assert await rows.count() == 4
                         creality = rows.filter(has_text="Creality K2")
                         assert "3D-Drucker" in await creality.inner_text()
-                        assert await creality.locator("button").all_text_contents() == ["Benennen"]
+                        assert await creality.locator(".dvActions button").all_text_contents() == [
+                            "Benennen"
+                        ]
+                        await device_views(page, creality)
                         screen = rows.filter(has_text="VNC-Server")
                         assert "mDNS · RFB" in await screen.inner_text()
-                        assert await screen.locator("button").all_text_contents() == ["Benennen"]
+                        assert await screen.locator(".dvActions button").all_text_contents() == [
+                            "Benennen"
+                        ]
                         printer = rows.filter(has_text="Drucker und Scanner")
                         assert "IPP · IPPS · eSCL" in await printer.inner_text()
                         assert await rows.locator('button:has-text("Einrichten")').count() == 1

@@ -55,7 +55,7 @@
   const navigation=window.projectNavigation(sections),views=window.workspaceViews(panel);
   const show=(id,modelPath="")=>{
     if(!panel.open)return;
-    if(panel.dataset.section!==id){sectionVersion++;info("");}
+    if(panel.dataset.section!==id){sectionVersion++;info("");gallery.close();}
     if(id!=="power")window.dialogLearning?.close();
     if(id!=="tools")clearScreenText();
     if(panel.dataset.section==="dimensions"&&id!=="dimensions")measures.clear();
@@ -350,11 +350,13 @@
       if(ctrl)ctrl.superseded=true;
       info(text,state==="error",null,state==="loading");
     }});
-  const house=window.houseUI({panel,sendAction,confirmAction,bind,action,reload,val,options});
-  const directory=window.discoveryUI({panel,sendAction,confirmAction,bind,reload,val});
+  const gallery=window.deviceGallery(panel);
+  const house=window.houseUI({panel,sendAction,confirmAction,bind,action,reload,val,options,gallery});
+  const directory=window.discoveryUI({panel,sendAction,confirmAction,bind,reload,val,gallery,
+    changed:()=>{nodes.refreshPins();house.refreshPins();floor.refreshDevices();}});
   const wled=window.wledUI({panel,sendAction,confirmAction,bind,options,reload,val,empty});
   const vacuum=window.vacuumUI({panel,sendAction,confirmAction,bind,options,reload,val,empty,run,download});
-  const nodes=window.nodeUI({panel,vacuum,sendAction,confirmAction,action,bind,options,block,reload,val,empty,levels,run});
+  const nodes=window.nodeUI({panel,vacuum,sendAction,confirmAction,action,bind,options,block,reload,val,empty,levels,run,gallery});
   const partner=window.partnerUI({panel,sendAction,confirmAction,action,bind,options,block,reload,val,empty,show,levels,run,
     getModel:()=>studio.capture(),load:rows=>extra.loadSteps(rows),onTab:id=>{
       if(id==="labOverview"&&panel.dataset.section==="partner"&&state)studio.enter(state);
@@ -367,7 +369,7 @@
   new MutationObserver(modelLink).observe($("appPath"),{childList:true});
   $("openModel").onclick=()=>show("partner",val("appPath"));
   const day=window.dayScene({show:id=>{if(id==="partner")partner.overview();show(id);}});
-  const floor=window.roomScene({show,action,wled});
+  const floor=window.roomScene({show,action,wled,gallery});
   window.goWorkspace=(id,focusQueue=false,onShown=null)=>{
     if(!active||$("work").disabled||ctrl||document.querySelector("dialog:modal"))return;
     if(id==="voice"){
@@ -539,7 +541,7 @@
   bind("applyCaps",()=>change("policy",{level:Number(val("projectLevel")),
     tools:Object.fromEntries([...$("caps").querySelectorAll("select")].map(el=>[el.dataset.tool,Number(el.value)]))}));
   $("panic").onclick=()=>{
-    window.pinScope(null);rooms.reset();studio.leave();measures.clear();floor.reset();
+    window.pinScope(null);rooms.reset();studio.leave();measures.clear();floor.reset();directory.reset();nodes.refreshPins();house.refreshPins();
     interrupt();
     run(async()=>{const out=await sendAction("halt");await reload();return out.text;});
   };
@@ -547,7 +549,7 @@
     if(!active)return;
     window.pinScope(null);interrupt();
     stop();closeMic();$("wake").checked=false;
-    rooms.reset(true);eyes.reset();measures.clear();studio.leave();floor.reset();
+    rooms.reset(true);eyes.reset();measures.clear();studio.leave();floor.reset();directory.reset();nodes.refreshPins();house.refreshPins();
     try{
       const out=await (await api("desk",{action:"emergency"})).json();
       $("alerts").textContent=out.text;
@@ -629,7 +631,7 @@
     eyes.render(s);
     $("deskProject").textContent="B1  /  "+s.project+"  ·  Stufe "+s.policy.level;
     renderControl(s);
-    extra.render(s);partner.render(s);nodes.render(s);vacuum.render(s);wled.render(s);directory.render(s);house.render(s);
+    extra.render(s);partner.render(s);directory.render(s);nodes.render(s);vacuum.render(s);wled.render(s);house.render(s);
     navigation.project(s.project);floor.render(s);
     if(panel.dataset.section==="partner"&&!$("labOverview").hidden)studio.enter(s);
     else studio.leave();

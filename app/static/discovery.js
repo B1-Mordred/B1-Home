@@ -1,5 +1,5 @@
 "use strict";
-window.discoveryUI=({panel,sendAction,confirmAction,bind,reload,val})=>{
+window.discoveryUI=({panel,sendAction,confirmAction,bind,reload,val,gallery,changed=()=>{}})=>{
   const status={waiting:"Warte auf erste Meldung",ready:"Suche aktiv",partial:"Ein Suchdienst ist ausgefallen",
     interface:"Keine passende LAN-Schnittstelle",error:"Suchdienst prüfen",stale:"Keine aktuelle Netzwerkmeldung"};
   let scope="",model=null,selected="",version=0,reading=false;
@@ -112,8 +112,15 @@ window.discoveryUI=({panel,sendAction,confirmAction,bind,reload,val})=>{
   bind("adapterPersist",()=>adapter("trial",true,true));
   bind("adapterActivate",()=>adapter("trial",true));
   bind("adapterStop",()=>adapter("stop"),true);
+  function visualChoice(row){
+    const options=Object.entries(row?.visualOptions||{});
+    const select=$("discoveryVisual");
+    $("discoveryVisualLabel").hidden=!options.length;
+    select.replaceChildren(new Option("Automatisch",""),...options.map(([id,text])=>new Option(text,id)));
+    select.value=row?.visualManual?row.visual:"";
+  }
   function reset(){
-    resetLab();
+    resetLab();gallery?.reset();visualChoice();
     scope="";model=null;version++;selected="";
     $("discoveryPanel").hidden=$("discoveryEdit").hidden=true;
     $("discoveryName").value=$("discoveryRoom").value="";
@@ -131,23 +138,30 @@ window.discoveryUI=({panel,sendAction,confirmAction,bind,reload,val})=>{
       function cell(tag,label){
         const el=document.createElement(tag);el.textContent=label;item.append(el);return el;
       }
-      const state=cell("span",r.online===null?"Unbekannt":r.online?"Online":"Offline");
-      state.className=r.online?"available":"";
+      if(gallery)item.append(gallery.button(r,true));
       const head=cell("strong",title(r));
       const small=document.createElement("small");
-      small.textContent=[r.name?r.title:"",r.via,r.features].filter(Boolean).join(" · ");head.append(small);
-      cell("span",r.rule+(r.level?" · Stufe "+r.level:""));
+      const variant=r.visual?window.deviceArt.label(r):"";
+      small.textContent=[r.name?r.title:"",variant!==r.title&&variant!==r.name?variant:"",r.via,r.features].filter(Boolean).join(" · ");
+      head.append(small);
+      const state=cell("span",r.online==null?"Unbekannt":r.online?"Online":"Offline");
+      state.className="dvState"+(r.online?" available":"");
+      cell("small",r.rule+(r.level?" · Stufe "+r.level:""));
+      const actions=cell("div","");actions.className="dvActions";
+      function action(label){
+        const b=document.createElement("button");b.type="button";b.textContent=label;actions.append(b);return b;
+      }
       if(r.kind==="media"&&r.online&&!r.managed&&r.via!=="AirPlay"&&!$("mediaConnect").hidden){
-        const connect=cell("button","Einrichten");
+        const connect=action("Einrichten");
         connect.onclick=()=>window.cinemaUI.setup("devices",r.id);
       }
       if(r.editable&&(r.online||r.saved)){
-        const button=cell("button",r.saved?"Bearbeiten":"Benennen");
+        const button=action(r.saved?"Bearbeiten":"Benennen");
         button.setAttribute("aria-label",button.textContent+" · "+title(r));
         button.setAttribute("aria-pressed",String(r.id===selected));
         button.onclick=()=>{
           selected=r.id;$("discoveryName").value=r.name;$("discoveryRoom").value=r.room;
-          show();$("discoveryName").focus();
+          visualChoice(r);show();$("discoveryName").focus();
         };
       }
       list.append(item);
@@ -159,13 +173,14 @@ window.discoveryUI=({panel,sendAction,confirmAction,bind,reload,val})=>{
       $("discoveryForget").hidden=!r.saved;
       $("discoverySave").disabled=!r.online;
     }else{
-      selected="";text("discoverySelected","");$("discoveryName").value=$("discoveryRoom").value="";
+      selected="";visualChoice();text("discoverySelected","");$("discoveryName").value=$("discoveryRoom").value="";
     }
   }
   function render(s){
     if(scope!==s.project||!s.discovery?.level)reset();
     if(!s.discovery?.level)return;
     scope=s.project;model=s.discovery;version++;
+    gallery?.sync(scope,model,s.house);
     renderLab(s.adapters);
     $("discoveryPanel").hidden=false;
     const rows=model.devices;
@@ -178,6 +193,7 @@ window.discoveryUI=({panel,sendAction,confirmAction,bind,reload,val})=>{
     if(!row||verb==="save"&&!row.online)throw new Error("Gerät erneut auswählen.");
     const value={id:row.id};
     if(verb==="save")Object.assign(value,{name:val("discoveryName").trim(),room:val("discoveryRoom").trim()});
+    if(verb==="save"&&row.visualOptions)value.visual=val("discoveryVisual");
     const preview=await sendAction("discovery",{verb,value});
     $("stepUp").hidden=false;$("extraCode").value="";
     let ok,code;
@@ -193,21 +209,24 @@ window.discoveryUI=({panel,sendAction,confirmAction,bind,reload,val})=>{
   bind("discoverySave",()=>send("save"));
   bind("discoveryForget",()=>send("forget"));
   $("discoveryFilter").onchange=()=>{selected="";if(model)show();};
-  const active=()=>panel.open&&panel.dataset.section==="nodes"&&!document.hidden&&!$("confirm").open;
+  const active=()=>panel.open&&["nodes","rooms"].includes(panel.dataset.section)&&!document.hidden&&!$("confirm").open;
   setInterval(async()=>{
     if(!active()||!model||reading)return;
     const mark=version;reading=true;
     try{
       const data=await (await api("desk?discovery=1",undefined,AbortSignal.timeout(4000))).json();
-      if(mark===version&&scope===data.project&&active()&&(JSON.stringify(data.discovery)!==JSON.stringify(model)||JSON.stringify(data.adapters||null)!==JSON.stringify(lab)))render(data);
-      else if(mark===version&&scope===data.project&&active())text("discoveryStatus",status[model.status]);
+      if(mark!==version||!active())return;
+      if(scope!==data.project){reset();changed();return;}
+      if(JSON.stringify(data.discovery)!==JSON.stringify(model)||JSON.stringify(data.adapters||null)!==JSON.stringify(lab)){
+        render(data);changed();
+      }else text("discoveryStatus",status[model.status]);
     }catch{
       if(mark===version){
         text("discoveryStatus","Verzeichnis nicht erreichbar");
         text("discoveryCount","Status unbekannt");
         text("discoverySelected","");$("discoveryName").value=$("discoveryRoom").value="";
         $("discoveryList").replaceChildren();selected="";$("discoveryEdit").hidden=true;
-        resetLab();model={devices:[],status:"error",level:-1};
+        resetLab();visualChoice();gallery?.reset();changed();model={devices:[],status:"error",level:-1};
       }
     }finally{reading=false;}
   },6000);

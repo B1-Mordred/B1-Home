@@ -50,6 +50,8 @@ ASSETS["/initiative.js"]="initiative.js"
 ASSETS["/delegation.js"]="delegation.js"
 ASSETS["/partner.js"]="partner.js"
 ASSETS["/partner.css"]="partner.css"
+for asset in ("device_models.js", "device_art.js", "device_gallery.js", "device_gallery.css"):
+    ASSETS["/" + asset] = asset
 for asset in ("media_setup.js","cinema.js","cinema.css","player.js","scenes.js", "scenes.css", "model_view.js", "surfaces.css", "viewer.js", "workspaces.js", "workspaces.css"):
     ASSETS["/" + asset] = asset
 for asset in ("locations.js","locations.css","inventory.js", "inventory.css", "life.js", "life.css", "survey.js", "wled.js","discovery.js","house.js","house.css", "vacuum.js", "vacuum.css", "world.css","world.js","nodes.css", "nodes.js", "console.css", "console.js", "ring.js", "model.js", "dimensions.js"):

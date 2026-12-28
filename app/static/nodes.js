@@ -1,5 +1,5 @@
 "use strict";
-window.nodeUI=({panel,vacuum,sendAction,confirmAction,bind,options,reload,val,empty,levels,run})=>{
+window.nodeUI=({panel,vacuum,sendAction,confirmAction,bind,options,reload,val,empty,levels,run,gallery})=>{
   let scope="",model=null,probe=null,selected="",updating=false,epoch=0;
   const number=id=>$(id).valueAsNumber;
   const set=(id,v)=>$(id).value=v;
@@ -49,7 +49,10 @@ window.nodeUI=({panel,vacuum,sendAction,confirmAction,bind,options,reload,val,em
         mark.onclick=()=>{set("nodeSelect",d.device);selectDevice();};
       }
     }
-    vacuum.marker();
+    vacuum.marker();refreshPins();
+  }
+  function refreshPins(){
+    if(model)gallery?.overlay(map,model.rooms,r=>r.kind!=="esp"||!r.managed);
   }
   function addObject(obj={}){
     const list=$("nodeObjects");
@@ -295,5 +298,5 @@ window.nodeUI=({panel,vacuum,sendAction,confirmAction,bind,options,reload,val,em
     }catch{if(mark===epoch)$("nodeLink").textContent="Keine aktuelle Verbindung";}
     finally{updating=false;}
   },4000);
-  return {render,reset};
+  return {render,reset,refreshPins};
 };

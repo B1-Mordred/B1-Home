@@ -15,7 +15,7 @@ import test_valetudo as robots
 import test_wled as lights
 from zeroconf import ServiceInfo, ServiceStateChange
 
-from app.discovery import lan, profiles, upnp
+from app.discovery import lan, profiles, upnp, visuals
 from app.discovery.directory import Directory
 from app.nodes import discovery as dns
 from app.nodes import rpc
@@ -184,6 +184,11 @@ class Multicast(unittest.IsolatedAsyncioTestCase):
             "LOCATION: http://example.invalid/ignore\r\n\r\n"
         ).encode()
         self.assertEqual(lan.ssdp(packet), [UID.replace("-", "")])
+        hints = {}
+        lan.ssdp_rows(
+            packet.replace(b"LOCATION:", b"Server: Samsung UE49KS7090UXZG\r\nLOCATION:"), hints
+        )
+        self.assertEqual(hints, {lan.key("media", UID.replace("-", "")): "ks7090"})
         self.assertIn(b"MediaRenderer:1", lan.ssdp_query())
         for bad in (
             packet[:-1],
@@ -193,6 +198,43 @@ class Multicast(unittest.IsolatedAsyncioTestCase):
             b"1" * 9000,
         ):
             self.assertFalse(lan.ssdp(bad))
+
+    async def test_visual_hints_discard_private_names_and_are_class_bound(self):
+        async def service(profiles, local, observe, **kwargs):
+            entries = {}
+            for kind, host, model in (
+                ("_ipp._tcp.local.", "private", "HP LaserJet MFP M140w"),
+                ("_rfb._tcp.local.", "StellarMate-2", ""),
+                ("_smb._tcp.local.", "StellarMate-2", ""),
+            ):
+                info = ServiceInfo(
+                    kind,
+                    "Private." + kind,
+                    server=host + ".local.",
+                    port=1234,
+                    parsed_addresses=[IP],
+                    properties={"ty": model},
+                )
+                observe(kind, info, host, IP)
+                entries[kind] = {host: IP}
+            return entries
+
+        with (
+            patch.object(dns, "browse_many", service),
+            patch.object(lan, "responses", AsyncMock(return_value=[])),
+        ):
+            status, items = await lan.collect([object()])
+        self.assertEqual(status, "ready")
+        self.assertEqual(
+            {i["kind"]: i["visual"] for i in items},
+            {"printer": "m140w", "vnc": "stellarmate", "storage": "stellarmate"},
+        )
+        for value in ("private", "StellarMate-2", "LaserJet", IP):
+            self.assertNotIn(value, json.dumps(items))
+        self.assertEqual(visuals.match("terminal"), "b1")
+        self.assertEqual(visuals.match("media", "Samsung TV"), "")
+        self.assertEqual(visuals.match("vnc", "Samsung UE49KS7090"), "")
+        self.assertEqual(visuals.match("print3d", "Creality K2 Pro"), "")
 
     def test_onvif_requires_matching_exchange_and_camera(self):
         message = "urn:uuid:" + UID
@@ -461,6 +503,7 @@ class Register(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(alert["kinds"], ["Creality K2"])
         (row,) = self.state()["devices"]
         self.assertEqual(row["features"], "3D-Drucker")
+        self.assertEqual(row["visual"], "k2")
         self.assertFalse(row["managed"] or row["level"])
         self.directory.acknowledge(P, alert["batch"])
         announce(self.directory)
@@ -475,6 +518,50 @@ class Register(unittest.IsolatedAsyncioTestCase):
         ):
             announce(self.directory, bad)
             self.assertEqual(self.state()["status"], "error")
+
+    async def test_visual_choice_follows_approval_permissions_and_label_lifecycle(self):
+        self.grant(4)
+        tv = item("media", "screen", "SSDP")
+        for bad in ("m140w", "https://example.invalid", [], None):
+            announce(self.directory, tv | {"visual": bad})
+            self.assertEqual(self.state()["status"], "error")
+            announce(self.directory, tv)
+            with self.assertRaises(ValueError):
+                await self.edit(id=tv["id"], visual=bad)
+        edit = {"id": tv["id"], "name": "Bildschirm", "room": "Wohnzimmer"}
+        preview = await self.edit(**edit, visual="ks7090")
+        self.assertIn("Samsung UE49KS7090", preview["preview"])
+        self.assertFalse(self.state()["devices"][0]["visual"])
+        await self.confirm(preview)
+        await self.confirm(await self.edit(**edit))
+        announce(self.directory)
+        reopened = Directory(self.d)
+        reopened.path = self.directory.path
+        (row,) = reopened.state(P)["devices"]
+        self.assertEqual(row["visual"], "ks7090")
+        self.assertTrue(row["visualManual"])
+        self.assertFalse(row["online"] or row["level"] or row["managed"])
+        self.grant(1)
+        self.assertNotIn("visualOptions", self.state()["devices"][0])
+        self.assertFalse(self.state("anders")["devices"])
+        self.grant(4)
+        announce(self.directory, tv)
+        await self.confirm(await self.edit(**edit, visual=""))
+        self.assertFalse(self.state()["devices"][0]["visual"])
+        announce(self.directory, tv | {"visual": "ks7090"})
+        await self.confirm(await self.edit(**edit))
+        announce(self.directory, status="partial")
+        (row,) = self.state()["devices"]
+        self.assertIsNone(row["online"])
+        self.assertEqual(row["visual"], "ks7090")
+        self.assertFalse(row["visualManual"])
+        await self.confirm(await self.edit("forget", id=tv["id"]))
+        self.assertFalse(self.state()["devices"])
+        self.assertFalse(self.directory.db.execute("SELECT * FROM discovery_visuals").fetchall())
+        announce(self.directory, tv)
+        await self.confirm(await self.edit(**edit, visual="ks7090"))
+        self.d.wipe(P)
+        self.assertFalse(self.directory.db.execute("SELECT * FROM discovery_visuals").fetchall())
 
     async def test_passive_profiles_are_label_only_and_changes_do_not_reannounce(self):
         self.grant(4)

@@ -6,11 +6,13 @@
   <link rel="stylesheet" href="/console.css"><link rel="stylesheet" href="/nodes.css"><link rel="stylesheet" href="/house.css"><link rel="stylesheet" href="/vacuum.css"><link rel="stylesheet" href="/world.css"><link rel="stylesheet" href="/life.css"><link rel="stylesheet" href="/inventory.css"><link rel="stylesheet" href="/locations.css">
   <link rel="stylesheet" href="/scenes.css"><link rel="stylesheet" href="/workspaces.css">
   <script defer src="/initiative.js"></script><script defer src="/delegation.js"></script>
+  <script defer src="/device_models.js"></script><script defer src="/device_art.js"></script><script defer src="/device_gallery.js"></script>
   <script defer src="/ui.js"></script><script defer src="/character.js"></script><script defer src="/ring.js"></script><script defer src="/model_view.js"></script><script defer src="/console.js"></script><script defer src="/viewer.js"></script><script defer src="/dimensions.js"></script><script defer src="/scenes.js"></script><script defer src="/workspaces.js"></script>
   <script defer src="/speakers.js"></script><script defer src="/flows.js"></script><script defer src="/companion.js"></script><script defer src="/vision.js"></script><script defer src="/jarvis.js"></script><script defer src="/rooms.js"></script><script defer src="/partner.js"></script><script defer src="/nodes.js"></script><script defer src="/survey.js"></script><script defer src="/discovery.js"></script><script defer src="/house.js"></script><script defer src="/wled.js"></script><script defer src="/vacuum.js"></script><script defer src="/world.js"></script><script defer src="/life.js"></script><script defer src="/inventory.js"></script><script defer src="/locations.js"></script><script defer src="/desk.js"></script><script defer src="/dialog_learning.js"></script>
   <link rel="stylesheet" href="/surfaces.css">
   <link rel="stylesheet" href="/cinema.css"><script defer src="/player.js"></script><script defer src="/media_setup.js"></script><script defer src="/cinema.js"></script>
   <script defer src="/terminal.downloads.js"></script>
+  <link rel="stylesheet" href="/device_gallery.css">
 </head>
 <body>
 <header id="topline">
@@ -560,7 +562,7 @@
       <output id="haMessage" role="status"></output>
       <div class="haLayout">
         <section aria-label="Raumplan">
-          <svg id="haMap" role="img" aria-label="Räume, Geräte und aktuelle Hinweise" viewBox="0 0 640 360"></svg>
+          <svg id="haMap" role="group" aria-label="Räume, Geräte und aktuelle Hinweise" viewBox="0 0 640 360"></svg>
           <p id="haMapHint"></p><div id="haRooms" class="haButtons"></div>
         </section>
         <section><h4 id="haSelection">Alle Geräte</h4><div id="haDevices"></div></section>
@@ -619,6 +621,7 @@
         <div class="row">
           <label>Name<input id="discoveryName" maxlength="44" placeholder="Regal"></label>
           <label>Raum<input id="discoveryRoom" maxlength="44" placeholder="Wohnzimmer"></label>
+          <label id="discoveryVisualLabel" hidden>3D-Darstellung<select id="discoveryVisual"></select></label>
           <button id="discoverySave">Zuordnung speichern</button>
           <button id="discoveryForget">Zuordnung entfernen</button>
         </div>
@@ -844,7 +847,7 @@
     <p id="nodeOffline">Der ESP-Adapter ist ausgeschaltet. Die Einrichtung auf B1 ist in docs/JARVIS-6.5.md beschrieben.</p>
     <div id="nodeWorkspace" hidden>
       <div class="nodeScene">
-        <div><svg id="nodeMap" role="img" aria-label="Grundriss mit Geräten" viewBox="0 0 640 320"></svg><div id="nodeRooms"></div></div>
+        <div><svg id="nodeMap" role="group" aria-label="Grundriss mit Geräten" viewBox="0 0 640 320"></svg><div id="nodeRooms"></div></div>
         <div class="nodeSide">
           <div class="row"><label>Gerät<select id="nodeSelect"></select></label><button id="nodeHalt">Gerät stoppen</button></div>
           <div id="nodeLive" role="status"></div>
@@ -2055,6 +2058,32 @@
   <button id="notices" hidden><span></span><svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></button>
 </footer>
 </main>
+<dialog id="deviceView" aria-labelledby="dvTitle" aria-describedby="dvHint">
+  <div class="dvTop">
+    <div id="dvIcon"></div>
+    <div class="dvHeading"><small>JARVIS &nbsp; / &nbsp; GERÄTEANSICHT</small><h2 id="dvTitle"></h2></div>
+    <span id="dvState" role="status"></span>
+    <button id="dvClose" type="button" aria-label="Geräteansicht schließen" autofocus>×</button>
+  </div>
+  <div class="dvBody">
+    <div id="dvStage">
+      <div class="dvField"><canvas id="dvCanvas" width="840" height="630" tabindex="0" aria-label="Interaktives Gerätemodell"></canvas></div>
+    </div>
+    <div class="dvDetails">
+      <small id="dvKind"></small>
+      <h3 id="dvModel"></h3>
+      <dl>
+        <div><dt>Raum</dt><dd id="dvRoom"></dd></div>
+        <div><dt>Verbindung</dt><dd id="dvVia"></dd></div>
+        <div><dt>Funktionen</dt><dd id="dvFeatures"></dd></div>
+        <div><dt>Freigabe</dt><dd id="dvRule"></dd></div>
+      </dl>
+      <label>Bauteil<select id="dvPart"></select></label>
+      <p id="dvHint">Schematische Ansicht. Zum Drehen ziehen, zum Zoomen Mausrad oder zwei Finger verwenden.</p>
+      <small id="dvInfo" role="status"></small>
+    </div>
+  </div>
+</dialog>
 <dialog id="learningDetails" aria-labelledby="learningTitle" aria-describedby="learningInfo">
   <div class="bar"><h2 id="learningTitle">Lernmodus für Dialoge</h2>
     <form method="dialog"><button autofocus>Schließen</button></form></div>

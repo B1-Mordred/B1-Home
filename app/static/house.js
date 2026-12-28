@@ -1,5 +1,5 @@
 "use strict";
-window.houseUI=({panel,sendAction,confirmAction,bind,action,reload,val,options})=>{
+window.houseUI=({panel,sendAction,confirmAction,bind,action,reload,val,options,gallery})=>{
   const root=$("house"),el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!=null)n.textContent=text;if(cls)n.className=cls;return n;};
   let model=null,project="",filter="",rev=0,signature="",reading=false;
   const inputs=new Map();
@@ -66,7 +66,7 @@ window.houseUI=({panel,sendAction,confirmAction,bind,action,reload,val,options})
       button.setAttribute("aria-pressed",String(key===filter));$("haRooms").append(button);
     }
     svg.toggleAttribute("hidden",!rooms.length);
-    $("haMapHint").textContent=rooms.length?"Raum auswählen, um seine Geräte zu sehen. Orange kennzeichnet fehlende oder fehlerhafte Meldungen.":"Lege unter Geräte einen Grundriss an oder übernimm die Räume aus der Vermessung. Die Raumfilter funktionieren auch ohne Plan.";
+    $("haMapHint").textContent=rooms.length?"Raum für die Hausautomation auswählen. Gerätesymbole öffnen die 3D-Ansicht. Orange kennzeichnet fehlende oder fehlerhafte Meldungen.":"Lege unter Geräte einen Grundriss an oder übernimm die Räume aus der Vermessung. Die Raumfilter funktionieren auch ohne Plan.";
     if(!rooms.length)return;
     const minX=Math.min(...rooms.map(r=>r.x)),minY=Math.min(...rooms.map(r=>r.y));
     const maxX=Math.max(...rooms.map(r=>r.x+r.width)),maxY=Math.max(...rooms.map(r=>r.y+r.depth));
@@ -88,6 +88,10 @@ window.houseUI=({panel,sendAction,confirmAction,bind,action,reload,val,options})
       draw(group,"text",{x:x+w/2,y:y+h/2+size*1.16,"font-size":size*.77,class:problems?"haAlert":"haTotal"},
         rows.length+" Geräte"+(problems?" · "+problems+" Hinweise":""));
     }
+    refreshPins();
+  }
+  function refreshPins(){
+    if(model)gallery?.overlay($("haMap"),model.rooms);
   }
   function list(){
     $("haSelection").textContent=filter==="-"?"Ohne Raum":filter||"Alle Geräte";
@@ -225,5 +229,5 @@ window.houseUI=({panel,sendAction,confirmAction,bind,action,reload,val,options})
     }catch{if(mark===rev&&active()){reset();root.hidden=false;root.open=true;$("haMessage").textContent="Keine aktuelle Rückmeldung. Arbeitsbereich aktualisieren.";}}
     finally{reading=false;}
   },7000);
-  return {reset,render};
+  return {reset,render,refreshPins};
 };

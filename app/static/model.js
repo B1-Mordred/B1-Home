@@ -87,7 +87,10 @@ function project(solid,cuts,z,ids,id,W,clip){
     }
   }
 }
-function shade(z,ids,part,scale,W,H,accent){
+// Distinct materials for illustrative devices only. Workshop models retain
+// their normal shading, units and selection callouts.
+const luminance={dark:.23,glass:.39,metal:.62,alloy:.84,paper:1.04,accent:1.29,light:1.58};
+function shade(z,ids,part,scale,W,H,accent,hologram){
   const rgba=new Uint8ClampedArray(z.length*4);
   for(let i=0;i<z.length;i++){
     if(!Number.isFinite(z[i]))continue;
@@ -105,6 +108,20 @@ function shade(z,ids,part,scale,W,H,accent){
     const brushed=2*Math.sin(i*12.254)+2*Math.cos(Math.floor(i/W)*2.12);
     const a=19+light*(76+72*streak)+reflection*(90-45*light)+rim+brushed;
     const selected=ids[i]===part;
+    if(hologram){
+      const tone=parts[ids[i]].tone;
+      const outline=edge||scale*Math.max(Math.abs(2*z[i]-z[i-1]-z[i+1]),
+        Math.abs(2*z[i]-z[i-W]-z[i+W]))>1.3;
+      const scan=Math.floor(i/W)%4===0?.89:1;
+      const intensity=(.12+.49*light+.19*streak+.10*(1-v)+.12*reflection)*luminance[tone];
+      const b=scan*(intensity+(selected?.12:0));
+      const glint=outline?(selected?1.08:.77):0;
+      rgba[i*4]=outline?glint*116:4+36*b+120*Math.max(0,b-.78);
+      rgba[i*4+1]=outline?glint*242:22+184*b;
+      rgba[i*4+2]=outline?glint*255:38+208*b;
+      rgba[i*4+3]=outline?255:tone==="glass"?214:245;
+      continue;
+    }
     const bright=selected?1.06:.92;
     for(let k=0;k<3;k++){
       const tint=selected?accent[k]:[156,178,197][k];
@@ -156,10 +173,10 @@ function shape(p,view){
 }
 // Separate in model coordinates, not screen coordinates. For concentric or
 // coincident components keep file order as the deterministic tie breaker.
-function offsets(boxes,axis,factor){
+function offsets(boxes,axis,factor,hologram){
   const extent=Math.max(...boxes.flatMap(b=>b.size));
   const order=boxes.map((b,i)=>i).sort((a,b)=>boxes[a].centre[axis]-boxes[b].centre[axis]);
-  const gap=extent*.55;
+  const gap=extent*(hologram?.13:.55);
   let delta=0;
   const result=boxes.map(()=>[0,0,0]);
   order.forEach((id,i)=>{
@@ -185,7 +202,7 @@ self.onmessage=({data})=>{
   const matrix=[[c,-s,0],[s*u,c*u,-v],[s*v,c*v,u]];
   const view=matrix.map((row,i)=>i===2?row:row.map((n,j)=>
     n*Math.cos(roll)+(i?1:-1)*matrix[1-i][j]*Math.sin(roll)));
-  const shifts=offsets(boxes,axis,explode).map(delta=>apply(view,delta));
+  const shifts=offsets(boxes,axis,explode,data.hologram).map(delta=>apply(view,delta));
   const geometry=parts.map((p,i)=>{
     const g=shape(p,view);
     for(const f of [...g.solids,...g.cuts])f.centre=add(f.centre,shifts[i]);
@@ -209,7 +226,7 @@ self.onmessage=({data})=>{
       for(const f of g.solids)project(spans(f),cuts,z,ids,i,W,clip);
     }
   });
-  const image=shade(z,ids,part,scale,W,H,accent);
+  const image=shade(z,ids,part,scale,W,H,accent,data.hologram);
   const base=geometry[part].solids[0];
   const line=coord==null?null:[-1,1].map(side=>origin.map((n,i)=>n+scale*(base.centre[i]+base.basis.reduce((sum,b,j)=>{
     const sign=j===coord?side:base.round&&j!==2?0:Math.sign(b[2]);
@@ -218,7 +235,7 @@ self.onmessage=({data})=>{
   const centres=boxes.map((b,i)=>origin.map((o,j)=>o+scale*(dot(view[j],b.centre)+shifts[i][j])));
   // Place the leader on a visible pixel of the chosen part, never on a hidden face.
   let callout=null;
-  if(explode&&coord==null&&section==null&&zoom<=1.05){
+  if(!data.hologram&&explode&&coord==null&&section==null&&zoom<=1.05){
     const p=parts[part];
     const n=p.diameter||p.size?.[0]||(p.upper[0]-p.lower[0]);
     const label=(p.diameter?"Ø ":"X ")+n.toLocaleString("de-DE",{maximumFractionDigits:3})+" mm";

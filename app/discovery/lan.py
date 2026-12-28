@@ -16,7 +16,7 @@ from defusedxml.ElementTree import fromstring
 from ..nodes import catalog as c
 from ..nodes import discovery as dns
 from ..nodes import rpc
-from . import profiles, upnp
+from . import profiles, upnp, visuals
 
 SNAPSHOT = Path("/discovery/services.json")
 INTERVAL = 30
@@ -126,13 +126,19 @@ def advertised(service):
     return dns.Service(service, None, host_id, priority)
 
 
-async def mdns(local, targets=None, metadata=None, recent=None, index=0):
+async def mdns(local, targets=None, metadata=None, recent=None, index=0, hints=None):
     from ..adapters.reader import observed
 
     candidates = {}
     models = {}
 
     def capture(kind, info, ident, ip):
+        if hints is not None:
+            category = profiles.SERVICES.get(kind, ("", ""))[0]
+            if kind in {"_googlecast._tcp.local.", "_airplay._tcp.local."}:
+                category = "media"
+            if model := visuals.announced(category, info):
+                hints[key(category, ident)] = model
         if profiles.CREALITY.fullmatch(kind):
             models[kind, ident, ip] = profiles.creality_model(info)
         if metadata is not None and kind == "_googlecast._tcp.local.":
@@ -178,7 +184,7 @@ def ssdp_query(inventory=False):
     ).encode("ascii")
 
 
-def ssdp_rows(packet):
+def ssdp_rows(packet, hints=None):
     if len(packet) > 8192 or not packet.endswith(b"\r\n\r\n"):
         return []
     status, *lines = packet[:-4].decode("latin1").split("\r\n")
@@ -196,11 +202,15 @@ def ssdp_rows(packet):
     if kind != headers.get("st", "").lower() or not value.startswith("uuid:"):
         return []
     if kind == RENDERER.lower() and (ident := valid_uuid(value[5:])):
-        return [("media", ident, "SSDP")]
-    if kind in upnp.PROFILES and re.fullmatch(r"[a-z0-9][a-z0-9._-]{3,95}", value[5:]):
+        group, method = "media", "SSDP"
+    elif kind in upnp.PROFILES and re.fullmatch(r"[a-z0-9][a-z0-9._-]{3,95}", value[5:]):
         group, label = upnp.PROFILES[kind]
-        return [(group, c.digest(value), "SSDP/" + label)]
-    return []
+        ident, method = c.digest(value), "SSDP/" + label
+    else:
+        return []
+    if hints is not None and (model := visuals.match(group, headers.get("server"))):
+        hints[key(group, ident)] = model
+    return [(group, ident, method)]
 
 
 def ssdp(packet):
@@ -244,7 +254,7 @@ def onvif(packet, message):
     return result
 
 
-async def responses(interface, camera):
+async def responses(interface, camera, hints=None):
     """Bounded local multicast discovery, with unicast replies on the selected interface."""
     message = "urn:uuid:" + str(uuid.uuid4())
     kind, protocol, port, query = (
@@ -277,7 +287,7 @@ async def responses(interface, camera):
                         )
                     else:
                         result.extend(
-                            (group, ident, ip, via) for group, ident, via in ssdp_rows(packet)
+                            (group, ident, ip, via) for group, ident, via in ssdp_rows(packet, hints)
                         )
         except TimeoutError:
             pass
@@ -357,14 +367,18 @@ async def collect(local, targets=None, players=None, *, recent=None, index=0):
     if not local:
         return "interface", []
     metadata = {}
-    jobs = [mdns(local, targets, metadata if players is not None else None, recent, index)]
+    hints = {}
+    jobs = [mdns(local, targets, metadata if players is not None else None, recent, index, hints)]
     for interface in local[:8]:
-        jobs.extend([responses(interface, False), responses(interface, True)])
+        jobs.extend([responses(interface, False, hints), responses(interface, True)])
     parts = await asyncio.gather(*jobs, return_exceptions=True)
     valid = [rows for rows in parts if isinstance(rows, list)]
     status = "ready" if len(valid) == len(parts) else "partial" if valid else "error"
     rows = [r for part in valid for r in part]
     items = summarize(rows, targets)
+    for item in items:
+        if model := hints.get(item["id"]):
+            item["visual"] = model
     if players is not None and status == "ready":
         approved = {r["id"]: r["via"] for r in items if r["kind"] == "media"}
         for kind, ident, ip, via in rows:

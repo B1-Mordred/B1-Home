@@ -85,6 +85,39 @@ class Browser(baseline.Browser):
         self.assertFalse(desk.nodes.jobs)
         self.assertFalse(any(c.args[:2] == ("usb", "flash") for c in desk.nodes.call.await_args_list))
 
+    async def check_visuals(self, page):
+        from app.discovery.directory import TYPES
+        from app.discovery.visuals import OPTIONS
+
+        variants = {key: title for group in OPTIONS.values() for key, title in group.items()}
+        assert await page.evaluate(
+            """async ([classes, variants])=>{
+              const worker=new Worker("/model.js");
+              try{
+                for(const kind of classes){
+                  const icon=deviceArt.icon({kind});
+                  if(deviceArt.model({kind})!==kind||!icon.querySelector('path[d]'))return false;
+                }
+                for(const [visual,title] of Object.entries(variants)){
+                  if(deviceArt.model({visual})!==visual||deviceArt.label({visual})!==title)throw Error(visual);
+                }
+                if(deviceArt.model({kind:"constructor",visual:"toString"})!=="other")return false;
+                for(const key of [...classes,...Object.keys(variants)]){
+                  const parts=deviceModels[key]();
+                  if(parts.length<2||parts.some(p=>!p.name))return false;
+                  const frame=await new Promise((ok,fail)=>{
+                    worker.onmessage=e=>ok(e.data);worker.onerror=fail;
+                    worker.postMessage({parts,part:0,turn:-.51,tilt:.32,width:112,height:90,hologram:true});
+                  });
+                  if(frame.ids.filter(p=>p!==255).length<50||!frame.centres.flat().every(Number.isFinite))
+                    throw Error(key);
+                }
+                return true;
+              }finally{worker.terminate();}
+            }""",
+            [list(TYPES), variants],
+        )
+
     async def test_nodes(self):
         from app.nodes import rpc, catalog
         from app.wled import protocol
@@ -155,6 +188,7 @@ class Browser(baseline.Browser):
                     await page.click("#login button")
                     notice = page.locator("#deviceNotice")
                     await expect(notice).to_be_visible()
+                    await self.check_visuals(page)
                     await page.click("#work")
                     await expect(notice).to_be_hidden()
                     await page.click("#nodesNav")
@@ -176,10 +210,12 @@ class Browser(baseline.Browser):
                         await expect(page.locator("#wled"+field)).to_have_value(value)
                     await page.locator("#discoveryList button").filter(has_text="Benennen").click()
                     await page.fill("#discoveryName", "Fernseher")
-                    await page.fill("#discoveryRoom", "Büro")
+                    await page.fill("#discoveryRoom", "Wohnzimmer")
+                    await page.select_option("#discoveryVisual", "ks7090")
                     await page.click("#discoverySave")
                     await confirm("Fernseher")
-                    await page.wait_for_selector('#discoveryList:has-text("Fernseher · Büro")')
+                    await page.wait_for_selector('#discoveryList:has-text("Fernseher · Wohnzimmer")')
+                    await expect(page.locator("#discoveryList")).to_contain_text("Samsung UE49KS7090")
                     self.assertIn("Nur Ankündigungsstatus", await page.text_content("#discoveryList"))
                     await page.select_option("#discoveryFilter", "new")
                     self.assertNotIn("Fernseher", await page.text_content("#discoveryList"))
@@ -199,8 +235,22 @@ class Browser(baseline.Browser):
                     await page.click("#nodeRoomSave")
                     await confirm("Wohnzimmer")
                     await page.wait_for_selector("#nodeMap .nodeItem")
+                    await expect(page.locator('#nodeMap .devicePin[aria-label*="Fernseher"]')).to_have_count(1)
                     await page.click("#roomView")
                     await expect(page.locator("#floorModel .floorObject title")).to_have_text("Sofa")
+                    await page.click('#floorModel .devicePin[aria-label*="Fernseher"]')
+                    await page.wait_for_selector('#deviceView[open][data-model="ks7090"] #dvCanvas[aria-busy=false]')
+                    await expect(page.locator("#dvRoom")).to_have_text("Wohnzimmer")
+                    await page.click("#dvClose")
+                    await page.locator("#roomContents .dvRoomDevice").filter(has_text="Fernseher").click()
+                    await expect(page.locator("#dvTitle")).to_have_text("Fernseher")
+                    await page.select_option("#dvPart", label="Display")
+                    rpc.save(desk.discovery.path, {"at": time.monotonic(), "status": "ready", "items": []})
+                    await expect(page.locator("#dvState")).to_have_text("Offline", timeout=12000)
+                    await expect(page.locator("#dvPart option:checked")).to_have_text("Display")
+                    await expect(page.locator('#floorModel .devicePin[aria-label*="Fernseher"]')).to_have_attribute("data-state", "offline")
+                    await page.keyboard.press("Escape")
+                    await expect(page.locator("#deviceView")).to_be_hidden()
                     await page.click("#floorModel .lampPin")
                     await expect(page.locator("#roomFocus")).to_have_value("Wohnzimmer")
                     await expect(page.locator('#roomContents [aria-label="Leuchte"]')).to_have_value("ecke")
@@ -209,6 +259,13 @@ class Browser(baseline.Browser):
                     await page.click("#roomDevices")
                     await page.click("#house > summary")
                     await expect(page.locator("#haMap")).to_contain_text("Wohnzimmer")
+                    await expect(page.locator('#haMap .devicePin[aria-label*="Fernseher"]')).to_have_count(1)
+                    await page.locator('#haMap .devicePin[aria-label*="Fernseher"]').press("Enter")
+                    await expect(page.locator("#dvState")).to_have_text("Offline")
+                    with patch.object(desk.discovery, "enabled", False):
+                        await expect(page.locator("#deviceView")).to_be_hidden(timeout=12000)
+                        await expect(page.locator("#dvTitle")).to_be_empty()
+                        await expect(page.locator(".devicePin,.dvRoomDevice,.dvLaunch")).to_have_count(0)
                     await page.click("#haComposer > summary")
                     await page.fill("#haName","Kino")
                     await page.select_option('#haMembers select[aria-label="eckleuchte Aktion"]',"solid")
@@ -287,7 +344,7 @@ class Browser(baseline.Browser):
                     self.assertEqual(desk.nodes.devices("Allgemein")[0]["cap"], 2)
                     self.assertFalse(desk.nodes.jobs)
                     self.assertTrue(await page.is_disabled("#nodeSet"))
-                    self.assertEqual(await page.locator("#nodeMap circle").count(), 1)
+                    self.assertEqual(await page.locator("#nodeMap .nodeReady,#nodeMap .nodeMissing").count(), 1)
                     await page.click("#nodeHalt")
                     await page.wait_for_selector('#nodeLive:has-text("Pausiert")')
                     await page.set_viewport_size({"width": 390, "height": 844})

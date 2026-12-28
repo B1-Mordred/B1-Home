@@ -1,0 +1,122 @@
+/* All diagram geometry lives locally. Status always has a textual equivalent. */
+.deviceGlyph{display:block;width:2em;height:2em;fill:none;stroke:currentColor;stroke-width:1.55;stroke-linecap:round;stroke-linejoin:round;flex:none}
+:is(.dvLaunch,.dvRoomDevice,.devicePin,#deviceView){--signal:#6ce4f9}
+:is(.dvLaunch,.dvRoomDevice,.devicePin,#deviceView)[data-state=offline]{--signal:#f2b681}
+:is(.dvLaunch,.dvRoomDevice,.devicePin,#deviceView)[data-state=unknown]{--signal:#99aabd}
+#discoveryList{container-type:inline-size}
+#main #desk #discoveryList .discoveryRow{
+  grid-template-columns:54px minmax(0,1fr) 6em 184px;
+  align-items:center;gap:3px 12px;padding:12px 3px
+}
+#main #desk #discoveryList button.dvLaunch{
+  color:var(--signal);display:flex;flex-direction:column;justify-content:center;align-items:center;
+  width:54px;height:58px;padding:3px;gap:3px;font:10px/1 ui-monospace,monospace;letter-spacing:.11em;
+  background:linear-gradient(145deg,#102b3e90,#09182888);border:1px solid #26465a;border-radius:12px
+}
+#main #desk #discoveryList .dvLaunch .deviceGlyph{width:26px;height:26px}
+#main #desk #discoveryList .dvLaunch:is(:focus-visible,:hover),#main #desk .dvRoomDevice:hover{border-color:var(--signal);background:#0b3145}
+#main #desk #roomContents .dvRoomDevice{
+  display:flex;align-items:center;gap:10px;width:100%;margin:4px 0;padding:9px 2px;background:none;
+  text-align:left;color:#e3f7ff;border:0;border-bottom:1px solid #20384b;border-radius:0;font-size:14px;white-space:normal
+}
+#main #desk #roomContents .dvRoomDevice small{color:var(--signal);margin:0 0 0 auto;flex:none;font-size:12px}
+#main #desk #roomContents .dvRoomDevice:is(:hover,:focus-visible){color:var(--signal);border-color:var(--signal)}
+.dvRoomDevice .deviceGlyph{color:var(--signal);width:22px;height:22px}
+#discoveryList .dvActions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:5px}
+#discoveryList .discoveryRow>.dvLaunch{grid-area:1/1/3}
+#discoveryList .discoveryRow>strong{grid-area:1/2}
+#discoveryList .discoveryRow>small{grid-area:2/2;margin:0}
+#discoveryList .discoveryRow>.dvState{grid-area:1/3/3;justify-self:end}
+#discoveryList .discoveryRow>.dvActions{grid-area:1/4/3}
+#discoveryList .discoveryRow strong small{margin-top:4px;line-height:1.45}
+:is(#floorModel,#haMap,#nodeMap) g.devicePin{cursor:pointer;outline-offset:3px;color:var(--signal);fill:none;stroke:none}
+:is(#floorModel,#haMap,#nodeMap) g.devicePin circle{fill:#071c2a;stroke:var(--signal);stroke-width:1.2}
+:is(#floorModel,#haMap,#nodeMap) .devicePin:is(:hover,:focus-visible) circle{fill:#12506c;stroke-width:2.4}
+.devicePin .deviceGlyph{pointer-events:none;stroke-width:1.9;width:20px;height:20px}
+#deviceView{
+  color:#e4f7ff;width:min(994px,94vw);max-width:94vw;max-height:94dvh;padding:0;
+  background:linear-gradient(130deg,#081b2a,#050f1b 66%);border:1px solid #28546a;border-radius:20px;
+  box-shadow:0 30px 110px #000b,0 0 38px #005b7838;overflow:auto;overscroll-behavior:contain;
+  scrollbar-color:#28546a transparent;scrollbar-width:thin
+}
+#deviceView::backdrop{background:#010710b8;backdrop-filter:blur(9px)}
+.dvTop{display:flex;align-items:center;gap:17px;border-bottom:1px solid #1d394a;padding:20px 26px}
+.dvHeading{flex:1;min-width:0}
+#dvIcon{color:#65e8ff;filter:drop-shadow(0 0 9px #26ccff80)}
+#dvIcon svg{width:36px;height:36px}
+#deviceView .dvHeading small,#deviceView #dvKind{font:500 10px/1.5 ui-monospace,monospace;letter-spacing:.16em;color:#77c7de}
+#deviceView #dvTitle{margin:4px 0 0;font:500 clamp(20px,2.1vw,26px)/1.2 system-ui,sans-serif;color:#f0fbff;letter-spacing:-.03em;text-transform:none;overflow-wrap:anywhere}
+#dvState{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--signal)}
+#dvState:before{content:"";width:7px;height:7px;background:currentColor;border-radius:50%;box-shadow:0 0 10px currentColor}
+#deviceView #dvClose{background:none;color:#b1ccdc;font:300 28px/1 system-ui;padding:4px 9px;border:0}
+#deviceView #dvClose:hover{color:white;background:#143447}
+.dvBody{display:grid;grid-template-columns:minmax(0,1fr) minmax(245px,31%)}
+#dvStage{position:relative;display:grid;align-content:center;grid-template-columns:100%;gap:10px;justify-items:center;min-width:0;min-height:0;padding:18px 15px}
+.dvField{
+  display:grid;place-items:center;position:relative;isolation:isolate;width:100%;border-radius:16px;
+  background:radial-gradient(ellipse at 50% 49%,#0a466377,transparent 71%),
+    radial-gradient(#4ca5cc2b 1px,transparent 1.2px) center / 17px 17px
+}
+.dvField:before,.dvField:after{content:"";position:absolute;z-index:-1;pointer-events:none}
+.dvField:before{width:70%;height:17%;bottom:4%;border:1px solid #409fc345;border-radius:50%;box-shadow:0 0 0 6px #0e54742a,0 0 0 16px #0c46622a,inset 0 0 20px #169ec224}
+.dvField:after{inset:8px;background:
+  linear-gradient(#3398b3,#3398b3) top left,linear-gradient(#3398b3,#3398b3) top right,
+  linear-gradient(#3398b3,#3398b3) bottom left,linear-gradient(#3398b3,#3398b3) bottom right;
+  background-size:16px 1px;background-repeat:no-repeat;border-inline:1px solid #2b769449}
+#deviceView #dvCanvas{display:block;width:min(100%,72dvh);height:auto;max-height:none;aspect-ratio:4/3;touch-action:none;cursor:grab;outline-offset:-3px}
+#deviceView #dvCanvas:active{cursor:grabbing}
+#deviceView :is(.modelBar,.modelOptions){display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:4px;width:100%}
+#deviceView .modelBar button{background:transparent;color:#a6c4d6;font-size:13px;border:1px solid transparent;border-radius:8px;line-height:1;padding:9px 10px;min-height:36px}
+#deviceView .modelBar button:nth-child(n+4){font-size:20px;min-width:36px;padding:4px}
+#deviceView .modelBar button:is([aria-pressed=true],:hover){color:#87efff;background:#123348;border-color:#23546a}
+#deviceView .modelOptions{font-size:13px;gap:10px}
+#deviceView .modelOptions input{accent-color:#69dff5;max-width:42%;min-width:72px;margin:0;padding:0}
+#deviceView .modelOptions output{min-width:46px;color:#76deed}
+#deviceView select{font-size:14px;padding:9px;border:1px solid #2b5066;border-radius:8px;color:#e0f6ff;background-color:#0c2131;min-width:0}
+.dvDetails{padding:27px 24px;border-left:1px solid #183347;background:#05121c40;overflow-wrap:anywhere}
+#deviceView .dvDetails h3{margin:6px 0 18px;font-size:21px;line-height:1.25;font-weight:450;letter-spacing:-.025em}
+.dvDetails dl{margin:0}
+.dvDetails dl div{padding:10px 0;border-top:1px solid #1d3445}
+.dvDetails dt,#deviceView label{color:#8ba8bc;font-size:12px}
+.dvDetails dd{font-size:14px;line-height:1.45;margin:3px 0 0}
+#deviceView label{display:block;width:100%;margin-top:12px}
+#deviceView #dvPart{width:100%;max-width:100%;display:block}
+#deviceView #dvHint{font-size:12px;line-height:1.55;color:#88aabd;margin:18px 0 0}
+#deviceView #dvInfo:not(:empty){margin-top:14px;color:#ffd2a5}
+@container(min-width:850px){
+  #main #desk #discoveryList .discoveryRow{grid-template-columns:54px minmax(0,1.6fr) 6em minmax(0,1fr) 184px}
+  #discoveryList .discoveryRow>small{grid-area:1/4}
+  #discoveryList .discoveryRow>.dvState{grid-area:1/3;justify-self:start}
+  #discoveryList .discoveryRow>.dvActions{grid-area:1/5}
+  #discoveryList .discoveryRow>.dvLaunch{grid-area:1/1}
+}
+@container(max-width:570px){
+  #main #desk #discoveryList .discoveryRow{grid-template-columns:54px minmax(0,1fr) minmax(0,auto);gap:4px 12px}
+  #discoveryList .discoveryRow>.dvState{grid-area:1/3}
+  #discoveryList .discoveryRow>.dvActions{grid-area:2/3}
+}
+@media(max-width:740px){
+  #deviceView{width:96vw;max-width:96vw;max-height:95dvh}
+  .dvTop{gap:9px;padding:14px 12px}
+  #dvIcon svg{width:26px;height:26px}
+  #deviceView .dvHeading small{font-size:9px;letter-spacing:.09em}
+  #dvState{font-size:12px}
+  .dvBody{grid-template-columns:100%}
+  #dvStage{padding:10px 5px}
+  #deviceView #dvCanvas{width:min(100%,54dvh)}
+  #deviceView .modelBar{gap:0}
+  #deviceView .modelBar button{padding:7px 5px;font-size:12px}
+  #deviceView .modelBar button:nth-child(n+4){min-width:30px}
+  .dvDetails{border:0;border-top:1px solid #1d394a;padding:16px}
+  #deviceView .dvDetails h3{margin:3px 0 10px;font-size:18px}
+  .dvDetails dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 16px}
+  #deviceView #dvHint{margin-top:12px}
+}
+@container(max-width:490px){
+  #main #desk #discoveryList .discoveryRow{grid-template-columns:54px minmax(0,1fr);gap:5px 10px;padding-block:14px}
+  #discoveryList .discoveryRow>.dvState{grid-area:2/2;justify-self:start}
+  #discoveryList .discoveryRow>small{grid-area:3/2}
+  #discoveryList .discoveryRow>.dvActions{grid-area:4/2;justify-content:start}
+  #discoveryList .dvActions:empty{display:none}
+}
+@media(prefers-reduced-motion:reduce){#deviceView::backdrop{backdrop-filter:none}}
