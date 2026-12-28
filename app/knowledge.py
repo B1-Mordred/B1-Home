@@ -1,6 +1,8 @@
 """Memory lifecycle, authenticated owner controls and idle-time procedure review."""
 import asyncio
+from collections import Counter
 import contextlib
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -19,6 +21,33 @@ EMBED = "/encoder/e5.sock"
 LAB = "/lab/check.sock"
 UNAVAILABLE = (TimeoutError,aiohttp.ClientError,OSError,ValueError,TypeError,KeyError)
 DEFAULT = "Allgemein"
+
+
+def wipe_overview(db,project,desk_enabled):
+    """Describe the organizer and playback data actually removed by this wipe path."""
+    tables={r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    version=hashlib.sha256()
+    lines=[]
+    if "cards" in tables:
+        counts=Counter()
+        for ident,kind,rev in db.execute("SELECT id,kind,rev FROM cards WHERE project=? ORDER BY id",(project,)):
+            counts[kind]+=1
+            version.update(f"card/{ident}/{kind}/{rev}\n".encode())
+        lines.append("Mein Tag einschließlich abgeschlossener Karten (jede Serie zählt einmal)")
+        for key,title in (("event","Kalendertermine"),("task","Persönliche Aufgaben"),
+                          ("decision","Entscheidungen"),("draft","Mailentwürfe"),("inbox","Posteingang")):
+            lines.append(f"{title} · {counts[key]}")
+    if desk_enabled:
+        letters=db.execute("SELECT count(*) FROM letters WHERE project=?",(project,)).fetchone()[0]
+        lines.append(f"Lokales Mailarchiv · {letters}")
+        history=resume=0
+        for ident,pos,stamp in db.execute(
+                "SELECT rowid,position,touched FROM cinema_history WHERE project=? ORDER BY rowid",(project,)):
+            history+=1
+            resume+=int(pos>0)
+            version.update(f"media/{ident}/{pos}/{stamp}\n".encode())
+        lines.append(f"Lokaler Medienverlauf · {history} · davon mit Position zum Fortsetzen · {resume}")
+    return "\n".join(lines),version.digest()
 
 
 async def local_call(socket, path, body, timeout):
@@ -383,6 +412,8 @@ class Knowledge:
                            AND (instr(body,?) OR instr(answer,?))""",(scope,row["body"],row["body"]))
             elif op=="wipe":
                 from . import inventory, authority, dialog_learning
+                if wipe_overview(db,scope,bool(getattr(self.front,"desk",None)))!=pending.get("overview"):
+                    return fail(409,"Mein Tag, Mailarchiv oder Medienverlauf geändert. Löschumfang erneut prüfen.")
                 diagnostics=dialog_learning.scope(db,scope)
                 if diagnostics!=pending.get("dialogScope",()):
                     return fail(409,"Lerndaten geändert. Löschumfang erneut prüfen.")
@@ -442,6 +473,7 @@ class Knowledge:
             raise ValueError()
         inventory_rows=[]
         diagnostics=()
+        overview=None
         ident=data.get("id")
         kind,body=data.get("kind"),data.get("body")
         if op=="add":
@@ -452,7 +484,9 @@ class Knowledge:
             from . import inventory, dialog_learning
             diagnostics=dialog_learning.scope(self.store.db,scope)
             inventory_rows=inventory.wipe_scope(self.store.db, scope)
-            label="Projektgedächtnis, Index, Aufträge, Regeln, Hinweise und Skills löschen. Dateien und separate Notizen bleiben erhalten."
+            overview=wipe_overview(self.store.db,scope,bool(getattr(self.front,"desk",None)))
+            label=("Projektgedächtnis und weitere Projektdaten endgültig löschen, einschließlich Gesprächen, "
+                   "Index, Aufträgen, Regeln, Hinweisen und Skills.\n"+overview[0])
             if diagnostics:
                 label+="\nAuch Lernmodus, Dialogdiagnosen und Beispiele löschen."
             if inventory_rows:
@@ -462,6 +496,9 @@ class Knowledge:
                 label+=f"\nAuch {len(inventory_rows)} eigene Inventareinträge samt Journal und Freigaben löschen · {codes}"
                 if len(inventory_rows)>10:
                     label+=" …"
+            label+=("\nDateien und separate Notizen mit ihren Erinnerungen bleiben erhalten. "
+                    "Für eine Sicherung jetzt abbrechen und vor der Löschung ein lokales Backup erstellen. "
+                    "Einzelne Angaben lassen sich in der Suche mit „Vergessen“ entfernen.")
         else:
             if type(ident) is not int:
                 raise ValueError()
@@ -478,6 +515,6 @@ class Knowledge:
                        "forgetSkill":"Skill samt Lernbeispielen löschen"}[op]+" · "+row["kind"]+" "+row["anchors"]
         token=secrets.token_hex(16)
         session["rememberPending"]={"token":token,"until":time.monotonic()+60,"scope":scope,
-                                    "args":(op,ident,kind,body),"dialogScope":diagnostics,
+                                    "args":(op,ident,kind,body),"dialogScope":diagnostics,"overview":overview,
                                     "inventory":[(r[0],r[1]) for r in inventory_rows]}
         return web.json_response({"token":token,"label":scope+" · "+label,"sensitive":bool(inventory_rows or diagnostics)})
