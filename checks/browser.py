@@ -46,6 +46,16 @@ async def check_note_logout(browser, url):
     try:
         await page.goto(url)
         await open_notes()
+        for hour, valid in (("01:59", True), ("02:00", False), ("02:30", False),
+                            ("03:00", True), ("03:30", True)):
+            await page.fill("#due", "2027-03-28T"+hour)
+            assert await page.evaluate("Number.isFinite(localMillis($('due')))") == valid
+            if not valid:
+                await page.fill("#body", "Zeitlücke")
+                await page.click("#notes button")
+                assert not await page.is_visible("#confirm")
+        await page.fill("#due", "2027-10-31T02:30")
+        assert await page.evaluate("Number.isFinite(localMillis($('due')))")
         await page.fill("#body", "Ungespeicherter Kalenderentwurf")
         await page.fill("#due", "2034-01-08T09:10")
         await page.click("#logout")

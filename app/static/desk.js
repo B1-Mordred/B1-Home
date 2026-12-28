@@ -249,7 +249,8 @@
     $("aiCode").value="";
     $("ownerCode").value="";
     const preview=await sendAction(op,data);
-    if(!await confirmAction(preview.preview)||!panel.open){
+    const local=op==="timer"&&!data.event?"\nLokale Zeit · "+time(data.due):"";
+    if(!await confirmAction(preview.preview+local)||!panel.open){
       if(panel.open)await sendAction("discard");
       return "Verworfen.";
     }
@@ -836,9 +837,13 @@
     await reload();return r.text;
   });
   $("event").onchange=()=>{$("period").disabled=$("startAt").disabled=!!val("event");};
-  bind("addTimer",()=>change("timer",{kind:val("timerKind"),body:val("timerBody"),
-      due:val("event")?1:Math.floor(new Date(val("startAt")).getTime()/1000),event:val("event"),
-      period:val("event")?0:Number(val("period")),program:Number(val("timerVersion"))||null}));
+  bind("addTimer",()=>{
+    const event=val("event"),field=$("startAt"),due=event?1:Math.floor(localMillis(field)/1000);
+    if(!Number.isFinite(due))
+      throw Object.assign(new Error("Bitte eine gültige lokale Uhrzeit wählen. Zeitumstellung beachten."),{field});
+    return change("timer",{kind:val("timerKind"),body:val("timerBody"),due,event,
+      period:event?0:Number(val("period")),program:Number(val("timerVersion"))||null});
+  });
   bind("markSeen",async()=>{await sendAction("seen");return reload();});
   bind("clearAlerts",()=>change("clearAlerts"));
 })();

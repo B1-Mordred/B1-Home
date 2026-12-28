@@ -496,8 +496,25 @@ async function preview(data){
     };
   }catch(e){if(valid())error(e);}
 }
-const noteDue=()=>$("due").value?new Date($("due").value).getTime():0;
-$("notes").onsubmit=e=>{e.preventDefault();preview({body:$("body").value,due:noteDue()});};
+// datetime-local has no offset. A forward clock change can silently move a time into the next hour.
+function localMillis(input){
+  const date=new Date(input.value);
+  const stamp=date.getTime();
+  return stamp-date.getTimezoneOffset()*60000===input.valueAsNumber?stamp:NaN;
+}
+const noteDue=()=>$("due").value?localMillis($("due")):0;
+$("notes").onsubmit=e=>{
+  e.preventDefault();
+  const due=noteDue();
+  if(!Number.isFinite(due)){
+    const input=$("due");
+    input.setCustomValidity("Diese Uhrzeit gibt es am gewählten Tag in Ihrer Zeitzone nicht.");
+    input.reportValidity();
+    input.setCustomValidity("");
+    return;
+  }
+  preview({body:$("body").value,due});
+};
 function tick(){
   $("clock").textContent=new Date().toLocaleTimeString("de-DE",{hour:"2-digit",minute:"2-digit"});
   for(const n of entries) if(active && n.due && n.due<=Date.now()&&!announced.has(n.id)){
