@@ -692,9 +692,12 @@ class Desk:
             payload={"level":n,"tools":limits}
             effect=("Grenzen unverändert. Arbeitszeiten und Freigaben bleiben erhalten."
                     if self.policy.unchanged(p,n,limits) else
-                    "Hintergrundaufträge werden unterbrochen. Standortabrufe, Arbeitszeiten, Warnungen und Planaktualisierung "
-                    "werden zurückgesetzt. Stimmprüfung und Freigaben erneut einrichten.")
-            detail=f"Autonomie {n} · Obergrenzen {limits}\n{effect} Anmeldecode erneut eingeben."
+                    "Der Lernmodus endet in diesem Projekt. Die dauerhafte Lernfreigabe für alle Browser dieses "
+                    "Projekts wird aufgehoben. Bereits gelernte Beispiele werden dadurch nicht gelöscht.\n"
+                    "Standorte bleiben gespeichert. Automatische Standortabrufe und Standortwarnungen werden "
+                    "abgeschaltet. Hintergrundaufträge werden unterbrochen. Arbeitszeiten, Warnungen und "
+                    "Planaktualisierung werden zurückgesetzt. Stimmprüfung und Freigaben erneut einrichten.")
+            detail=f"Autonomie {n}\n{effect}\nObergrenzen {limits}\nAnmeldecode erneut eingeben."
         elif action in ("share","unshare"):
             target=memory.project(data["target"])
             row=self.db.execute("SELECT body FROM items WHERE project=? AND id=? AND kind<>'episode'",(p,ident)).fetchone()

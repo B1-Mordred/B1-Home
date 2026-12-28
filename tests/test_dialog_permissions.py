@@ -114,6 +114,35 @@ class BrowserLearning(speakers.Rig, unittest.IsolatedAsyncioTestCase):
             if expected:
                 await self.api("stop", run=run)
 
+    async def test_project_limits_warn_before_stopping_learning_and_forgetting_browser(self):
+        desk = self.front.desk
+        session = self.front.sessions[self.sid]
+        desk.set_policy(self.p, 4, dict(desk.policy.view(self.p)["tools"], office=2))
+        policy = desk.policy.view(self.p)
+        await self.remember()
+
+        async def preview(tools):
+            return await desk.dispatch(self.p, session, dict(action="policy", level=policy["level"], tools=tools))
+
+        same = await preview(policy["tools"])
+        self.assertIn("bleiben erhalten", same["preview"])
+        self.assertNotIn("Lernmodus endet", same["preview"])
+        tools = dict(policy["tools"], office=3)
+        changed = await preview(tools)
+        text = changed["preview"]
+        self.assertLess(text.index("Lernmodus endet"), text.index("Obergrenzen"))
+        self.assertIn("dauerhafte Lernfreigabe", text)
+        self.assertIn("alle Browser", text)
+        self.assertIn("Standort", text)
+        await desk.dispatch(self.p, session, dict(action="discard"))
+        self.assertTrue((await self.api())["active"])
+        self.assertTrue(self.front.browsers.has_learning(project=self.p))
+        changed = await preview(tools)
+        await desk.dispatch(self.p, session, dict(action="confirm", token=changed["token"], code=self.code))
+        self.assertTrue(desk.dialog_learning.allowed(self.p))
+        self.assertFalse((await self.api())["active"])
+        self.assertFalse(self.front.browsers.has_learning(project=self.p))
+
     async def test_each_project_needs_its_own_grant(self):
         original = self.p
         run = await self.remember()

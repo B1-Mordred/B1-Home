@@ -38,6 +38,8 @@ Unter dem Lichtring zeigt **Lernmodus aktiv**, dass dieser Browser teilnimmt. Ti
 
 **Diesen Browser trennen** und das Abwählen des Sprachgedächtnisses beenden die Dauerfreigabe dieses Browsers im aktuellen Projekt. Der Projektlauf und die lokale Auswertung bleiben dabei aktiv. **Jetzt stoppen** beendet beides für das gesamte Projekt. Abmelden widerruft die Dauerfreigaben des Browsers für alle Projekte. Bei Privatmodus, Rechteentzug, Löschen oder Notstopp wird die betroffene Freigabe ebenfalls aufgehoben. Zum Wiedereinschalten erneut bestätigen.
 
+**Arbeit → Autonomie → Grenzen prüfen** zeigt vor dem Speichern die Folgen für das Projekt. Schon eine Änderung an einem einzelnen Werkzeug wie Office beendet den Lernlauf und hebt die dauerhafte Lernfreigabe aller Browser in diesem Projekt auf. Gespeicherte Standorte bleiben erhalten, automatische Abrufe und Standortwarnungen werden ausgeschaltet. Abbrechen oder das Bestätigen identischer Grenzen erhält diese Einstellungen. Nach einer tatsächlichen Änderung bei Bedarf die Freigabe je Browser neu bestätigen.
+
 JARVIS ordnet ein separates lokales HttpOnly-Cookie dem Browser zu. Es gewährt keinen Login. Die Laufzeit beträgt ein Jahr ab der letzten erfolgreichen Anmeldung mit gespeicherter Freigabe. Der Browser kann es früher entfernen. Bei fehlendem Cookie, anderer Zugangsadresse, gewechseltem Anmeldeschlüssel oder neuem Lauf ist eine neue Zustimmung nötig. Die lokale Browserdatenbank speichert ausschließlich Prüfwerte für diese Zuordnung. Sie gehört nicht zur Gedächtnissicherung.
 
 ## Was Codex abrufen kann
