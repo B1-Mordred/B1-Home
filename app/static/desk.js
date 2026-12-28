@@ -279,14 +279,13 @@
     const box=$("confirm");
     $("confirmTitle").textContent="Aktion freigeben?";
     $("preview").textContent=preview;
-    box.returnValue="no";
     return new Promise(resolve=>{
       box.onclose=()=>{
         box.onclose=null;
         $("preview").textContent="";
         resolve(box.returnValue==="yes");
       };
-      box.showModal();
+      openConfirmation(box);
     });
   }
   async function change(op,data={}){

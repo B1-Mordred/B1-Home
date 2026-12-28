@@ -557,6 +557,13 @@ async function notes(background=false){
 document.addEventListener("visibilitychange",()=>{
   if(active&&!document.hidden)notes();
 });
+function openConfirmation(dialog){
+  dialog.returnValue="no";
+  dialog.showModal();
+  // showModal may scroll to the first form control, especially on narrow screens.
+  dialog.scrollTop=0;
+  $("preview").scrollTop=0;
+}
 async function preview(data){
   const session=noteSession,valid=()=>active&&session===noteSession;
   try{
@@ -566,7 +573,7 @@ async function preview(data){
     if(action.snooze)$("preview").textContent+="\nNeuer Termin · "+new Date(action.next).toLocaleString("de-DE");
     $("confirmTitle").textContent=action.snooze?"Erinnerung verschieben und Notiz behalten?":action.ack?"Erinnerung quittieren und Notiz behalten?":
       action.remove?"Eintrag löschen?":data.copy?"Weitere Kopie lokal speichern?":"Eintrag lokal speichern?";
-    const dialog=$("confirm");dialog.returnValue="no";dialog.showModal();
+    const dialog=$("confirm");openConfirmation(dialog);
     dialog.onclose=async()=>{
       if(!valid()||dialog.returnValue!=="yes")return;
       try{
@@ -956,7 +963,7 @@ async function changeMemory(data){
     $("preview").textContent=preview.label;
     $("confirmTitle").textContent="Änderung bestätigen?";
     $("stepUp").hidden=!preview.sensitive;$("extraCode").value="";
-    const dlg=$("confirm");dlg.returnValue="no";dlg.showModal();
+    const dlg=$("confirm");openConfirmation(dlg);
     dlg.onclose=async()=>{
       const code=preview.sensitive?$("extraCode").value:undefined;
       $("stepUp").hidden=true;$("extraCode").value="";
