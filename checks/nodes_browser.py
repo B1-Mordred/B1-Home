@@ -36,11 +36,22 @@ class Browser(baseline.Browser):
             await page.click("#deskReload")
             await page.wait_for_selector("#deskReload:not([aria-disabled])")
 
+        async def open_after_policy_change():
+            # The normal status poll closes a scoped view when its policy epoch changes.
+            # Exercise that revocation before interacting with the new project state.
+            await page.evaluate("()=>refresh()")
+            await expect(page.locator("#desk")).to_be_hidden()
+            await page.click("#work")
+            await page.click("#nodesNav")
+            await page.evaluate('()=>$("nodeFlashPanel").open=true')
+            await page.evaluate("()=>refresh()")
+            await expect(page.locator("#deskReload")).to_be_visible()
+            await refresh()
+
         with desk.db:
             desk.nodes.save(device)
             image(current, False)
-        await page.evaluate('()=>$("nodeFlashPanel").open=true')
-        await refresh()
+        await open_after_policy_change()
         await expect(page.locator("#nodeRecoverHint")).to_contain_text("Keine aktive")
         for id in ("nodeRollback", "nodeRecover"):
             self.assertTrue(await page.is_disabled("#"+id))
@@ -66,7 +77,8 @@ class Browser(baseline.Browser):
         await page.select_option("#nodeVersion", current)
         await page.check("#nodeRecover")
         desk.set_policy(project, 4, dict(tools, firmware=3))
-        await refresh()
+        await open_after_policy_change()
+        await page.select_option("#nodeVersion", current)
         await expect(page.locator("#nodeRecoverHint")).to_contain_text("Stufe 4")
         self.assertTrue(await page.is_disabled("#nodeRecover"))
         self.assertFalse(await page.is_checked("#nodeRecover"))
