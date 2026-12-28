@@ -58,6 +58,8 @@ window.jarvisUI=({panel,levels,sendAction,confirmAction,action,bind,options,bloc
     $("draftCard").hidden=val("entryType")!=="draft";
   };
   function edit(item={}){
+    $("compareCard").hidden=true;
+    empty("entryLinks");
     pro.edit(item);
     editing=item.id?item:null;
     $("entryType").disabled=!!editing;
@@ -75,6 +77,19 @@ window.jarvisUI=({panel,levels,sendAction,confirmAction,action,bind,options,bloc
   $("entryType").onchange=syncType;
   $("newCard").onclick=()=>focusEdit();
   $("clearCard").onclick=()=>edit();
+  bind("compareCard",async()=>{
+    const draft=editing;
+    if(!draft)return;
+    const current=await ask("detail",{id:draft.id});
+    if(editing!==draft)return;
+    const note="Deinen Entwurf für eine neue Prüfung behalten? Die Bestätigung speichert noch nichts. "+
+      "Prüfe vor dem Speichern alle Felder, da dein Entwurf die gespeicherte Fassung ersetzt.\n\nAktueller Stand\n"+current.text;
+    if(await confirmAction(note)&&panel.open&&editing===draft){
+      editing=current.item;
+      $("compareCard").hidden=true;
+      return "Entwurf erhalten. Nach dem Vergleich erneut „Speichern prüfen“ wählen.";
+    }
+  });
   bind("storeCard",async()=>{
     const item={kind:val("entryType"),title:val("entryTitle"),body:val("entryBody"),due:val("entryDue"),
       end:val("entryType")==="event"?val("entryEnd"):"",lead:Number(val("entryLead")||15),
@@ -83,7 +98,16 @@ window.jarvisUI=({panel,levels,sendAction,confirmAction,action,bind,options,bloc
     if(item.end&&item.due&&item.end<=item.due)
       throw Object.assign(new Error("Das Terminende muss nach dem Beginn liegen."),{field:$("entryEnd")});
     pro.enrich(item);
-    const msg=await apply("card",{id:editing?.id||0,rev:editing?.rev,item});
+    const draft=editing;
+    let msg;
+    try{msg=await apply("card",{id:draft?.id||0,rev:draft?.rev,item});}
+    catch(e){
+      if(e.reason==="cardChanged"&&draft&&editing===draft){
+        $("compareCard").hidden=false;
+        e.field=$("compareCard");
+      }
+      throw e;
+    }
     if(msg!=="Verworfen."){edit();$("agendaEdit").open=false;}
     return msg;
   });
@@ -110,6 +134,26 @@ window.jarvisUI=({panel,levels,sendAction,confirmAction,action,bind,options,bloc
     return await apply(f.name.slice(-3).toLowerCase(),{data:url.split(",")[1]});
   });
   bind("receiveMail",()=>apply("fetch"));
+  async function changeListed(kind,params){
+    try{return await apply(kind,params);}
+    catch(e){
+      if(e.reason==="cardLinked"||e.reason==="cardChanged"){
+        await reload();
+        if(!panel.open)return;
+        if(e.reason==="cardLinked"){
+          const box=block($("entryLinks"),"Verknüpft mit #"+params.id+" · alle Filter");
+          for(const c of data.cards.filter(c=>c.parent===params.id)){
+            box.append(action(labels[c.kind]+" #"+c.id+" · "+c.title,async()=>{
+              focusEdit((await ask("detail",{id:c.id})).item);
+              $("entryParent").focus();
+            }));
+          }
+          e.field=box.querySelector("button");
+        }
+      }
+      throw e;
+    }
+  }
   function list(){
     empty("agendaList");
     const filter=val("agendaFilter"),needle=val("entrySearch").toLowerCase();
@@ -141,9 +185,9 @@ window.jarvisUI=({panel,levels,sendAction,confirmAction,action,bind,options,bloc
       if(kind==="draft"&&data.connect&&!c.done)row.append(action("Versand prüfen",()=>apply("deliver",{id,rev})));
       row.append(action(c.done?"Öffnen":"Erledigt",async()=>{
         const item=(await detail()).item;
-        return await apply("card",{id,rev,item:{...item,done:!c.done}});
+        return await changeListed("card",{id,rev,item:{...item,done:!c.done}});
       }),action("Löschen",async()=>{
-        const result=await apply("purge",{id,rev});
+        const result=await changeListed("purge",{id,rev});
         if(result!=="Verworfen."){empty("agendaText");if(editing?.id===id)edit();}
         return result;
       }));
@@ -244,6 +288,7 @@ window.jarvisUI=({panel,levels,sendAction,confirmAction,action,bind,options,bloc
   bind("applyHome",()=>apply("light",{entity:val("entity"),state:val("homeState"),
     levelValue:val("homeState")==="level"?Number(val("levelValue")||50):null}));
   function render(s){
+    empty("entryLinks");
     const first=!data;
     data=s.organizer;
     data.github=!!s.github;
@@ -289,6 +334,7 @@ window.jarvisUI=({panel,levels,sendAction,confirmAction,action,bind,options,bloc
     }
   }
   function reset(){
+    empty("entryLinks");$("compareCard").hidden=true;
     flow.reset();pro.reset();
     data=editing=nav=null;
     $("stepUp").hidden=$("sendSearch").hidden=$("tryFill").hidden=true;

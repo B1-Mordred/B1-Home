@@ -805,10 +805,14 @@ class Desk:
 
     async def confirm(self,p,s,data):
         saved=s.pop("deskPending",None)
-        if (not saved or saved[0]!=p or saved[1]!=data.get("token") or time.monotonic()>saved[2]
-                or saved[5]!=self.revision.get(p,0)):
+        if not saved or saved[0]!=p or saved[1]!=data.get("token") or time.monotonic()>saved[2]:
             raise ValueError()
         _,_,_,action,a,_=saved
+        if saved[5]!=self.revision.get(p,0):
+            if action=="operate" and a["kind"] in ("card","purge") and a["id"]:
+                self.ops.require(p,a)
+                raise personal.CardChanged()
+            raise ValueError()
         if action=="location":
             return self.locations.commit(p,s,a,data)
         if action=="operate":
@@ -1262,6 +1266,12 @@ class Desk:
             return web.json_response(await self.dispatch(p,s,data))
         except inventory.CodeProblem as error:
             return fail(422,str(error),reason="articleCode")
+        except personal.CardLinked:
+            return fail(422,"Verknüpfungen zuerst lösen. Bei den betroffenen Einträgen unter „Verknüpfen mit“ "
+                            "die Auswahl „Keine Verknüpfung“ speichern.",reason="cardLinked")
+        except personal.CardChanged:
+            return fail(422,"Der Stand hat sich geändert. Aktuellen Stand vergleichen und erneut prüfen.",
+                        reason="cardChanged")
         except LessonEnded as error:
             return fail(422,str(error),reason="lessonEnded")
         except (agenda.RuleBlocked, LocationProblem, StandingProblem, SurveyError, SuggestionError, inventory.Problem, ActionBlocked, ComparisonFailed) as error:

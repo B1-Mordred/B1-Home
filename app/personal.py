@@ -34,6 +34,14 @@ CREATE TABLE IF NOT EXISTS delegations(id TEXT PRIMARY KEY,project TEXT,selectio
 TABLES=("cards","morning","activity","tickets","delegations")
 
 
+class CardChanged(ValueError):
+    """The owner needs to compare with the current project state."""
+
+
+class CardLinked(ValueError):
+    """Dependants must be detached explicitly before removal."""
+
+
 def clean(x,n,empty=False,lines=False):
     if not isinstance(x,str) or len(x)>n or any(unicodedata.category(c).startswith("C") and
                        not (lines and c in "\r\n\t") for c in x):
@@ -135,11 +143,13 @@ def save(db,p,item,i=0,rev="",origin=""):
     values=(item["kind"],json.dumps(item,ensure_ascii=False),next_rev,item["due"],int(item["done"]))
     if i:
         before=get(db,p,i)
-        if before["kind"]!=item["kind"] or before["rev"]!=rev:
+        if before["kind"]!=item["kind"]:
             raise ValueError()
+        if before["rev"]!=rev:
+            raise CardChanged()
         if db.execute("""UPDATE cards SET kind=?,data=?,rev=?,due=?,done=?,notified=0
                WHERE project=? AND id=? AND rev=?""",(*values,p,i,rev)).rowcount!=1:
-            raise ValueError()
+            raise CardChanged()
     else:
         before=None
         i=db.execute("""INSERT INTO cards(project,kind,data,rev,due,done,origin)
@@ -147,10 +157,17 @@ def save(db,p,item,i=0,rev="",origin=""):
     return dict(op="card",id=i,rev=next_rev,old=before)
 
 
-def remove(db,p,i,rev):
+def check_removal(db,p,i,rev):
     before=get(db,p,i)
-    if before["rev"]!=rev or any(c["parent"]==i for c in items(db,p)):
-        raise ValueError("Verknüpfungen zuerst lösen")
+    if before["rev"]!=rev:
+        raise CardChanged()
+    if any(c["parent"]==i for c in items(db,p)):
+        raise CardLinked()
+    return before
+
+
+def remove(db,p,i,rev):
+    before=check_removal(db,p,i,rev)
     db.execute("DELETE FROM cards WHERE project=? AND id=?",(p,i))
     db.execute("DELETE FROM alerts WHERE project=? AND title=?",(p,LABEL[before["kind"]]+" #"+str(i)))
     # Do not keep deleted mail, attachments or old values in undo data.

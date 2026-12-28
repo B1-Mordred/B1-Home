@@ -91,8 +91,31 @@ class Actions(unittest.IsolatedAsyncioTestCase):
         await self.act("revert",id=self.undo_id("card"))
         self.assertEqual(len(personal.items(self.db,self.p)),2)
         c=personal.get(self.db,self.p,i)
-        with self.assertRaises(ValueError):
+        with self.assertRaises(personal.CardLinked):
             await self.act("purge",id=i,rev=c["rev"])
+
+    async def test_agenda_edit_conflict_before_preview_and_during_confirmation(self):
+        await self.act("card",item=dict(kind="task",title="Original"))
+        row=personal.items(self.db,self.p)[0]
+        draft=dict(id=row["id"],rev=row["rev"],item=dict(row,title="Entwurf"))
+        pending=await self.ask("card",**draft)
+        other={"project":self.p}
+        update=await self.d.dispatch(self.p,other,dict(action="operate",kind="card",
+                                      id=row["id"],rev=row["rev"],item=dict(row,title="Neuer Stand")))
+        await self.d.dispatch(self.p,other,dict(action="confirm",token=update["token"]))
+        with self.assertRaises(personal.CardChanged):
+            await self.confirm(pending)
+        with self.assertRaises(personal.CardChanged):
+            await self.ask("card",**draft)
+        with self.assertRaises(personal.CardChanged):
+            await self.ask("purge",id=row["id"],rev=row["rev"])
+        latest=personal.get(self.db,self.p,row["id"])
+        self.assertEqual(latest["title"],"Neuer Stand")
+        draft["rev"]=latest["rev"]
+        retry=await self.ask("card",**draft)
+        self.assertEqual(personal.get(self.db,self.p,row["id"]),latest)
+        await self.confirm(retry)
+        self.assertEqual(personal.get(self.db,self.p,row["id"])["title"],"Entwurf")
 
     async def test_edited_entry_must_match_latest_revision_and_delete_clears_undo(self):
         item=dict(kind="task",title="Alt")

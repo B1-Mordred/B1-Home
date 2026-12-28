@@ -1537,7 +1537,8 @@
         </div>
       </div>
       <label>Notizen oder Nachricht<textarea id="entryBody" maxlength="12000" rows="5"></textarea></label>
-      <div class="row"><button id="storeCard" class="primary">Speichern prüfen</button>
+      <div class="row"><button id="compareCard" hidden>Aktuellen Stand vergleichen</button>
+        <button id="storeCard" class="primary">Speichern prüfen</button>
         <button id="draftCard">Stichpunkte als E-Mail formulieren</button><button id="clearCard">Zurücksetzen</button></div>
     </details>
     <details>
@@ -1556,6 +1557,7 @@
         <option value="inbox">Posteingang</option><option value="closed">Abgeschlossen</option></select>
       <input id="entrySearch" type="search" placeholder="Titel suchen" aria-label="Titel suchen">
     </div>
+    <div id="entryLinks"></div>
     <div id="agendaList"></div>
   </section>
   <section id="apps" hidden>

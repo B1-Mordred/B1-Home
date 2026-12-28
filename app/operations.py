@@ -172,7 +172,7 @@ class Operations:
                 item=personal.card(fields)
             else:
                 item=current
-            if current and (current["kind"]!=item["kind"] or k not in READ and a.get("rev")!=current["rev"]):
+            if current and current["kind"]!=item["kind"]:
                 raise ValueError()
             if k=="card" and item["kind"]=="inbox" and (not current or personal.card(dict(current,done=item["done"]))!=item):
                 raise ValueError()
@@ -216,6 +216,8 @@ class Operations:
         q=dict(kind=k,id=i,level=3 if auto and k in PRODUCTS else n,tools=tools,cap=authority.level(a.get("cap",2)),
                epoch=self.d.policy.view(p)["epoch"],**extra)
         self.require(p,q)
+        if i and k in ("card","purge","deliver") and a.get("rev")!=q["rev"]:
+            raise personal.CardChanged()
         return q
 
     async def read(self,p,q,a):
@@ -480,6 +482,7 @@ class Operations:
             return ("Ändern" if q["id"] else "Anlegen")+"\n"+personal.outlook(q["item"])+personal.validate(
                     self.db,p,q["item"],q["id"])
         if k=="purge":
+            personal.check_removal(self.db,p,q["id"],q["rev"])
             return "Endgültig löschen inkl. Rücknahmedaten\n"+personal.outlook(q["item"])
         if k=="revert":
             u=q["undo"]
