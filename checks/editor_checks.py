@@ -200,6 +200,8 @@ async def check_leave_drafts(page):
                 await page.click(control)
             await page.click('#consent button[value="no"]')
             await page.wait_for_selector("#consent",state="hidden")
+            # The dialog may already be hidden before its close event restores the selection.
+            await page.wait_for_selector("#"+field+":focus",state="attached")
             assert await editor.input_value()=="Entwurf zum Weiterarbeiten"
             position=await editor.evaluate("e=>[document.activeElement.id,e.selectionStart,e.selectionEnd]")
             assert position==[field,2,7], (field,control,position)
