@@ -235,13 +235,16 @@
 @keyframes openConsole{from{opacity:0;transform:translateY(9px)}}
 @media(max-width:600px){
   #voicePanel,#library{width:98vw;max-height:96dvh;scroll-padding-top:142px}
-  #voicePanel>.bar>div{flex-basis:100%}
+  #voicePanel>.bar>:first-child{flex-basis:100%;min-width:0}
   #voicePanel .bar,#library .bar{gap:7px;padding:12px 0}
   .dialogLinks{flex-wrap:nowrap;overflow-x:auto;gap:1.25em;scrollbar-width:thin}
   .dialogLinks button{flex:none;outline-offset:-2px}
   :is(#voicePanel,#library) button{min-height:40px}
   #voicePanel #voiceOwner{grid-template-columns:minmax(0,1fr)}
 }
+#voicePanel{scroll-padding-top:var(--voice-top,104px)}
+#voicePanel.shortView>.bar{position:relative}
+#voicePanel.shortView{scroll-padding-top:12px}
 @media(max-height:510px){
   :is(#voicePanel,#library,#learningDetails)>.bar,:is(#consent,#confirm) form.bar{position:relative}
   :is(#voicePanel,#library,#learningDetails){scroll-padding-top:12px}

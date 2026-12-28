@@ -4,12 +4,22 @@
 (()=>{
   const available=node=>node&&!node.closest("[hidden]");
   const reduced=matchMedia("(prefers-reduced-motion: reduce)");
+  const voice=$("voicePanel"),bar=voice.querySelector(":scope > .bar");
+  function voiceOffset(){
+    if(!voice.open)return;
+    const height=bar.offsetHeight;
+    voice.classList.toggle("shortView",height>voice.clientHeight*.4);
+    voice.style.setProperty("--voice-top",height+12+"px");
+  }
+  const voiceLayout=new ResizeObserver(voiceOffset);
+  voiceLayout.observe(voice);voiceLayout.observe(bar);
   function reveal(target){
     if(!available(target))return;
     let node=target;
     for(let d=target.closest("details");d;d=d.parentElement?.closest("details"))d.open=true;
     if(node.matches("details"))node=node.querySelector("summary");
     if(!node.matches("input,textarea,select,button,summary,[tabindex]"))node.tabIndex=-1;
+    if(voice.contains(node))voiceOffset();
     node.focus({preventScroll:true});
     node.scrollIntoView({block:"start",behavior:reduced.matches?"instant":"smooth"});
   }

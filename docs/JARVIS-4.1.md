@@ -43,6 +43,8 @@ Bei einem neuen Profil, einer Änderung der Rechte, Abmeldung, einem Projektwech
 
 ## Mikrofone und Räume
 
+Über die Sprungleiste in **Stimmen auf B1** erreichst du unter anderem **Einrichten**, **Stationen** und **Diagnose**. Bei wenig Höhe scrollt die Kopfzeile mit. Für **Sofort sperren** oder **Schließen** dann an den Anfang des Dialogs scrollen.
+
 | Eingang | Bedienung |
 | --- | --- |
 | Browser | **Audio → Eingabe** für das Hauptmikrofon. **Weitere Mikrofone** erlaubt im aktivierten Modus bis zu drei zusätzliche, vom Browser freigegebene Geräte. Nach der Auswahl „Hey Jarvis“ neu einschalten. **Sprechen** verwendet nur den Haupteingang. |

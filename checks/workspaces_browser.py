@@ -291,6 +291,7 @@ class Browser(baseline.Browser):
                 await expect(page.locator("#fact")).to_be_focused()
                 await page.keyboard.press("Escape")
                 await page.click("#voiceOpen")
+                await check_voice_jumps(page)
                 await page.click('#voiceLinks [aria-controls="voiceDiagnostics"]')
                 await expect(page.locator("#voiceDiagnostics summary")).to_be_focused()
                 await page.keyboard.press("Escape")
@@ -305,6 +306,30 @@ class Browser(baseline.Browser):
                 self.assertFalse(errors, errors)
             finally:
                 await browser.close()
+
+
+async def check_voice_jumps(page):
+    original=page.viewport_size
+    for width,height in ((320,688),(340,844),(360,844),(390,844),(480,844),(844,390)):
+        await page.set_viewport_size(dict(width=width,height=height))
+        await page.evaluate('()=>$("voiceScope").textContent="Testprojekt mit langem Namen und großen Bedientasten"')
+        for target in ("voiceEdit","voiceStations","voiceDiagnostics"):
+            jump=page.locator(f'#voiceLinks [aria-controls="{target}"]')
+            if not await jump.is_visible():
+                continue
+            await jump.click()
+            await page.wait_for_function("""id=>{
+              const s=$(id).querySelector('summary'), rect=s.getBoundingClientRect();
+              const d=$("voicePanel").getBoundingClientRect(), header=$("voicePanel").querySelector(".bar");
+              const top=getComputedStyle(header).position==="sticky"?header.getBoundingClientRect().bottom:d.top;
+              const hit=document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2);
+              return document.activeElement===s && rect.top>=top && rect.bottom<d.bottom && s.contains(hit);
+            }""",arg=target)
+            await page.keyboard.press("Enter")
+        await page.locator("#voicePanel").evaluate("panel=>panel.scrollTop=0")
+        await expect(page.locator("#voiceStop")).to_be_in_viewport()
+        await expect(page.locator("#voiceClose")).to_be_in_viewport()
+    await page.set_viewport_size(original)
 
 
 if __name__ == "__main__":
