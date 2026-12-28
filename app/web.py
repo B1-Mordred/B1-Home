@@ -50,7 +50,7 @@ ASSETS["/initiative.js"]="initiative.js"
 ASSETS["/delegation.js"]="delegation.js"
 ASSETS["/partner.js"]="partner.js"
 ASSETS["/partner.css"]="partner.css"
-for asset in ("cinema.js","cinema.css","player.js","scenes.js", "scenes.css", "model_view.js", "surfaces.css", "viewer.js", "workspaces.js", "workspaces.css"):
+for asset in ("media_setup.js","cinema.js","cinema.css","player.js","scenes.js", "scenes.css", "model_view.js", "surfaces.css", "viewer.js", "workspaces.js", "workspaces.css"):
     ASSETS["/" + asset] = asset
 for asset in ("locations.js","locations.css","inventory.js", "inventory.css", "life.js", "life.css", "survey.js", "wled.js","discovery.js","house.js","house.css", "vacuum.js", "vacuum.css", "world.css","world.js","nodes.css", "nodes.js", "console.css", "console.js", "ring.js", "model.js", "dimensions.js"):
     ASSETS["/" + asset] = asset
@@ -306,9 +306,16 @@ class Front:
                 data["textAnalysis"]=True
             data["memory"]=self.mind.status(session)
             if self.desk and not self.remote and not session["private"]:
+                if notice := self.desk.discovery.notice(session["project"]):
+                    data["newDevices"] = notice
                 if self.desk.cinema.enabled and self.desk.policy.limit(session["project"],"cinema")>=2 and not self.desk.initiative.private(session["project"]):
                     media = self.desk.cinema
                     data["cinema"] = {"project":session["project"],"playing":bool(media.local(session))}
+                    if setup:=session.pop("mediaSetupCue",None):
+                        try:
+                            setup[1].check()
+                            if setup[0]>time.monotonic():data["cinema"]["setup"]=setup[2]
+                        except ValueError:pass
                     if cue:=session.pop("cinemaCue", None):
                         try:
                             cue[1].check()
@@ -1276,6 +1283,17 @@ class Front:
         app.cleanup_ctx.append(self.mind.lifecycle)
         if self.desk:
             app.cleanup_ctx.append(self.desk.lifecycle)
+            async def seen_devices(req):
+                session = self.sessions[req[SID]]
+                payload = await req.json()
+                try:
+                    if session["private"] or payload["project"] != session["project"]:
+                        raise ValueError()
+                    self.desk.discovery.acknowledge(session["project"], payload["batch"])
+                except (KeyError, TypeError, ValueError):
+                    return fail(409, "Geräteliste hat sich geändert. Bitte erneut prüfen.")
+                return web.json_response({"ok":True})
+            app.router.add_post("/api/discovery/seen", seen_devices)
             self.desk.cinema.register(app,SID)
         app.cleanup_ctx.append(self.speakers.lifetime)
         for path in ("/api/speakers","/api/speaker-sample","/api/voice-command"):

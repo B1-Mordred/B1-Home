@@ -11,6 +11,7 @@ from ..wled.voice import label
 RIGHTS = {
     "wled": "wled",
     "camera": "scene",
+    "media": "cinema",
     "mic": "duplex",
     "vacuum": "vacuum",
     "terminal": "world",
@@ -82,17 +83,19 @@ def question(ctx, directory, rows=None, *, automatic=False):
         for r in rows
         if r["editable"] and r["online"] and not r["saved"] and r["kind"] != "unknown"
     ]
-    if len(options) != 1:
+    p = ctx.project
+    if automatic:
+        unseen = directory.unseen(p)
+        options = [
+            r
+            for r in rows
+            if r["id"] in unseen and (p, r["id"]) not in directory.announced and r["kind"] != "wled"
+        ]
+        if not options or len(directory.announced) + len(options) > 128:
+            return ""
+    elif len(options) != 1:
         return ""
     row = options[0]
-    p = ctx.project
-    marker = (p, row["id"])
-    if automatic and (
-        row["kind"] != "esp"
-        or marker in directory.announced
-        or len(directory.announced) >= 128
-    ):
-        return ""
     ctx.check()
     wled = directory.d.wled.discovery
     key = (p, ctx.ident, ctx.channel)
@@ -104,7 +107,18 @@ def question(ctx, directory, rows=None, *, automatic=False):
         return ""
     wled.questions.pop(key, None)
     if automatic:
-        directory.announced.add(marker)
+        directory.announced.update((p, r["id"]) for r in options)
+        if len(options) > 1:
+            return f"Im Heimnetz sind {len(options)} neue Geräte oder Dienste. Du findest sie unter Geräte."
+        if row["kind"] != "esp":
+            return f"Neuer Fund im Heimnetz, {row['title']}. Details findest du unter Geräte."
+    if (
+        row["kind"] == "media"
+        and row["via"] != "AirPlay"
+        and directory.d.cinema.enabled
+        and capabilities.permitted(ctx, "settings")
+    ):
+        return "Ich habe ein Mediengerät gefunden. Für die Einrichtung sage „Verbinde meinen Fernseher“ oder öffne die Mediathek."
     now = time.monotonic()
     directory.questions = {k: v for k, v in directory.questions.items() if v[0] > now}
     directory.questions[p, ctx.ident, ctx.channel] = (
@@ -133,7 +147,7 @@ def handle(ctx, op):
     if op == "search":
         if prompt := question(ctx, directory, rows):
             return prompt
-        new = sum(1 for r in online if not r["managed"] and not r["saved"])
+        new = sum(1 for r in online if (not r["managed"] or r["unassigned"]) and not r["saved"])
         if new:
             return f"{new} neue Geräte oder Dienste gefunden. Die Auswahl findest du unter Geräte."
     if not online:

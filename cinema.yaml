@@ -23,6 +23,7 @@ services:
       - ./.local/cinema/socket:/cinema
       - ./.local/cinema/connections:/connections:ro
       - ./.local/cinema/pairs:/pairs
+      - ./.local/cinema/hints:/players:ro
       - type: bind
         source: "${B1_NAS_ROOT:-./.local/cinema/nas}"
         target: /nas

@@ -13,6 +13,9 @@ from ..valetudo import protocol as vacuum
 from . import active_projects, lan
 
 SCHEMA = """
+CREATE TABLE IF NOT EXISTS discovery_ack (
+ project TEXT NOT NULL, device TEXT NOT NULL, PRIMARY KEY(project,device)
+);
 CREATE TABLE IF NOT EXISTS discovery_labels (
   project TEXT NOT NULL, device TEXT PRIMARY KEY, kind TEXT NOT NULL,
   via TEXT NOT NULL, name TEXT NOT NULL, room TEXT NOT NULL
@@ -32,6 +35,7 @@ TYPES = {
 METHODS = {
     "mDNS": {"esp", "media", "terminal", "mic", "unknown"},
     "SSDP": {"media"},
+    "AirPlay": {"media"},
     "WS-Discovery": {"camera"},
 }
 FEATURES = {
@@ -46,7 +50,8 @@ FEATURES = {
 
 
 HINTS = {
-    ("media", "mDNS"): "Cast oder AirPlay",
+    ("media", "mDNS"): "Google Cast",
+    ("media", "AirPlay"): "AirPlay-Ankündigung ohne Wiedergabesteuerung",
     ("media", "SSDP"): "UPnP-Medienwiedergabe",
     ("camera", "WS-Discovery"): "Netzwerkvideo angekündigt",
     ("esp", "mDNS"): "ESPHome · Ausstattung ungeprüft",
@@ -102,6 +107,7 @@ def record(
     features="",
     rule=None,
     managed=False,
+    unassigned=False,
     level=0,
 ):
     title, default, _ = TYPES[kind]
@@ -116,6 +122,7 @@ def record(
         "features": features,
         "rule": rule or default,
         "managed": managed,
+        "unassigned": unassigned,
         "level": level,
     }
 
@@ -132,14 +139,17 @@ class Directory:
         self.fleet = {}
         self.questions = {}
         self.announced = set()
+        self.pending = {}
 
     def clear(self, p):
+        self.pending.pop(p, None)
         self.questions = {k: v for k, v in self.questions.items() if k[0] != p}
         self.announced = {k for k in self.announced if k[0] != p}
 
     def erase(self, p):
         self.clear(p)
         self.db.execute("DELETE FROM discovery_labels WHERE project=?", (p,))
+        self.db.execute("DELETE FROM discovery_ack WHERE project=?", (p,))
 
     def level(self, p, kind=None):
         if (
@@ -172,21 +182,91 @@ class Directory:
             items[dev] = (time.monotonic(), c.flag(row["online"]), row["actions"])
         self.fleet = items
 
+    def notice(self, p, *, renew=False):
+        # Only announce projected categories from the directory. Raw LAN names and
+        # IP addresses never enter the status stream. Acknowledgement is per project.
+        if self.level(p) < 2:
+            self.pending.pop(p, None)
+            return
+        now = time.monotonic()
+        old = self.pending.get(p)
+        if not renew and old and now - old[0] < 5 and old[1] == self.d.policy.view(p)["epoch"]:
+            return old[2]
+        ack = {
+            r[0] for r in self.db.execute("SELECT device FROM discovery_ack WHERE project=?", (p,))
+        }
+        state = self.state(p)
+        rows = [
+            r
+            for r in state["devices"]
+            if r["online"]
+            and (r["unassigned"] or not r["managed"])
+            and not r["saved"]
+            and r["id"] not in ack
+            and (r["unassigned"] or state["status"] == "ready")
+        ]
+        ids = sorted(r["id"] for r in rows)
+        result = None
+        if ids:
+            result = {
+                "project": p,
+                "count": len(ids),
+                "kinds": sorted({r["title"] for r in rows}),
+                "batch": c.digest([p, ids]),
+            }
+        self.pending[p] = (now, self.d.policy.view(p)["epoch"], result, ids)
+        return result
+
+    def unseen(self, p):
+        if self.notice(p, renew=True):
+            return set(self.pending[p][3])
+        return set()
+
+    def acknowledge(self, p, batch):
+        current = self.notice(p, renew=True)
+        if not current or batch != current["batch"]:
+            raise ValueError()
+        self.note(p, self.pending[p][3])
+
+    def note(self, p, ids):
+        self.db.executemany(
+            "INSERT OR IGNORE INTO discovery_ack VALUES(?,?)", [(p, ident) for ident in ids]
+        )
+        self.db.execute(
+            "DELETE FROM discovery_ack WHERE rowid IN (SELECT rowid FROM discovery_ack "
+            "WHERE project=? ORDER BY rowid DESC LIMIT -1 OFFSET 1024)",
+            (p,),
+        )
+        self.pending.pop(p, None)
+
     async def loop(self):
-        while self.enabled and self.d.vacuum.enabled and not self.d.front.remote:
+        while self.enabled and not self.d.front.remote:
             try:
-                if not self.d.policy.stopped and any(
-                    self.level(p, "vacuum") for p in active_projects(self.d.front)
-                ):
+                projects = active_projects(self.d.front)
+                if self.d.cinema.enabled and any(self.level(p, "media") >= 2 for p in projects):
+                    await self.d.cinema.refresh_registered()
+                if self.d.vacuum.enabled and any(self.level(p, "vacuum") for p in projects):
                     await self.robots()
                 else:
                     self.fleet = {}
             except knowledge.UNAVAILABLE:
                 self.fleet = {}
+            for p in active_projects(self.d.front):
+                try:
+                    self.notice(p, renew=True)
+                except knowledge.UNAVAILABLE:
+                    self.pending.pop(p, None)
             await asyncio.sleep(10)
 
     def adapters(self, p, rows):
         d = self.d
+        if d.cinema.enabled:
+            for ref, owner in d.cinema.registered.items():
+                if ref in rows and rows[ref]["kind"] == "media":
+                    if owner != p or d.policy.limit(p, "cinema") < 2:
+                        rows.pop(ref)
+                    else:
+                        rows[ref].update(managed=True, rule="In der Mediathek registriert")
         for r in d.nodes.devices():
             ident = lan.key("esp", r["device"].removeprefix("esp-"))
             rows.pop(ident, None)
@@ -250,6 +330,7 @@ class Directory:
                     ident,
                     "mDNS",
                     bool(entry["available"]),
+                    unassigned=True,
                     managed=True,
                     features=f"{board['pixels']} Pixel",
                 )
@@ -303,6 +384,7 @@ class Directory:
                         "HTTPS",
                         True,
                         features="Offene Kopplungsanfrage",
+                        unassigned=True,
                         managed=True,
                     )
 
@@ -332,6 +414,7 @@ class Directory:
                     rule="Im Sauger-Adapter gekoppelt" if r else None,
                     managed=True,
                     level=d.vacuum.level(p, r) if r else 0,
+                    unassigned=r is None,
                 )
 
     def state(self, p):

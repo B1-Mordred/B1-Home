@@ -128,6 +128,9 @@ class Cinema:
         self.active = {}
         self.pending = set()
         self.choices = {}
+        self.setup_turns = {}
+        self.registered = {}
+        self.registration_lock = asyncio.Lock()
         self.revisions = {}
         self.generations = {}
         self.http = None
@@ -138,8 +141,38 @@ class Cinema:
             self.http = aiohttp.ClientSession(
                 connector=aiohttp.UnixConnector(path=self.socket, limit=32), trust_env=False
             )
+            await self.refresh_registered()
+
+    async def refresh_registered(self):
+        self.setup_turns = {
+            k: v for k, v in self.setup_turns.items() if v["expires"] > time.monotonic()
+        }
+        if not self.enabled or not self.http:
+            return
+        async with self.registration_lock:
+            try:
+                async with self.http.get(
+                    "http://local/registered", timeout=2, allow_redirects=False
+                ) as res:
+                    res.raise_for_status()
+                    rows = await res.json()
+                if (
+                    isinstance(rows, dict)
+                    and len(rows) <= 128
+                    and all(
+                        re.fullmatch("[a-f0-9]{64}", k) and isinstance(v, str)
+                        for k, v in rows.items()
+                    )
+                ):
+                    if self.registered != rows:
+                        self.d.discovery.pending.clear()
+                    self.registered = rows
+            except (aiohttp.ClientError, OSError, ValueError):
+                # Keep the last good projection during a gateway restart.
+                return
 
     async def shutdown(self):
+        self.setup_turns.clear()
         await asyncio.gather(
             *(self.finish(v) for v in list(self.active.values())), return_exceptions=True
         )
@@ -152,6 +185,7 @@ class Cinema:
         self.d.db.execute("DELETE FROM cinema_history WHERE project=?", (p,))
         self.revisions.pop(p, None)
         self.choices = {k: v for k, v in self.choices.items() if k[0] != p}
+        self.setup_turns = {k: v for k, v in self.setup_turns.items() if k[0] != p}
         for player in list(self.active.values()):
             if player.access.project == p:
                 # finish() also handles a watcher cancelled before its coroutine first runs.
@@ -177,12 +211,14 @@ class Cinema:
         async with self.http.post(
             "http://local/rpc",
             json={**args, "project": a.project, "voice": a.voice, "op": op},
-            timeout=100 if op == "list" else 45 if op in {"start", "device"} else 18,
+            timeout=100 if op == "list" else 45 if op in {"start", "device", "setup"} else 18,
             allow_redirects=False,
         ) as res:
             data = await res.json()
             if res.status != 200:
                 raise Problem(data["error"])
+        if op == "setup" and args["action"] in ("register", "remove"):
+            await self.refresh_registered()
         if op not in {"stop", "start"}:
             a.check()
         return data
@@ -590,6 +626,10 @@ class Cinema:
             return result
         if data.get("project") != a.project:
             raise ValueError()
+        if op == "setup":
+            from . import onboarding
+
+            return await onboarding.browser(self, a, data)
         if op == "list":
             return await self.browse(a, data)
         if op == "details":

@@ -1,5 +1,7 @@
 """Fixed, argument-free labels shared by semantic selection and the local router."""
 GUIDE = {
+    "mediaConnect":"ein neues Wiedergabegerät suchen und die Einrichtung beginnen",
+    "mediaAddSource":"eine Plex-Bibliothek oder ein NAS als Medienquelle einrichten",
     "mediaPlay":"jetzt einen ausdrücklich genannten Titel oder ausgewählten Treffer abspielen",
     "mediaSearch":"Medien suchen, auflisten oder Verfügbarkeit prüfen, ohne Wiedergabestart",
     "mediaSuggest":"eine Empfehlung aus der Mediathek erbitten",

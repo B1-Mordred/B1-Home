@@ -15,7 +15,7 @@ from aiohttp import Fingerprint
 from defusedxml.ElementTree import fromstring
 
 from ..nodes.catalog import address
-from .library import Problem, bounded, number
+from .library import Problem, bounded, clean, number
 
 RENDERER = "urn:schemas-upnp-org:device:MediaRenderer:1"
 KEYS = {
@@ -88,6 +88,7 @@ class Target:
         self.http = http
         self.file = store / (row["id"] + ".pair")
         self.services = {}
+        self.identity = ("", "", "")
         self.cast = None
         self.counter = itertools.count(1)
         self.media_key = None
@@ -122,7 +123,6 @@ class Target:
             "room": self.row["room"],
             "type": self.mode,
             "autoWake": self.row.get("autoWake") is True,
-            "discovery": self.row.get("discovery", ""),
             "actions": actions,
         }
 
@@ -190,6 +190,10 @@ class Target:
             if res.status != 200:
                 raise Problem("DLNA-Gerätebeschreibung fehlt.")
             root = fromstring(await bounded(res, 262144))
+        self.identity = tuple(
+            clean(root.findtext(".//{*}device/{*}" + k, ""), 48)
+            for k in ("manufacturer", "modelName", "friendlyName")
+        )
         services = {}
         for node in root.findall(".//{*}service"):
             kind = node.findtext("{*}serviceType", "")

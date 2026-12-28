@@ -12,16 +12,39 @@ Das Löschen des Projektgedächtnisses beendet die Wiedergaben im Projekt. Ein n
 
 ## Einrichtung auf B1
 
-Die folgenden Schritte sind für eine **Betriebsinstallation** mit dem Stand dieses Feature-Branches vorgesehen. Im Entwicklungsklon bleiben alle Dienste aus. Voraussetzung sind Linux, Docker Compose, ein eingerichteter JARVIS-Arbeitsplatz und die üblichen lokalen Einstellungen für Speicher und Arbeitsplatz. Der Build benötigt Zugriff auf die Paketquellen oder vorab bereitgestellte Images.
+Die folgenden Schritte sind für eine **Betriebsinstallation** mit den aktualisierten Docker-Images vorgesehen. Im Entwicklungsklon bleiben alle Dienste aus. Voraussetzung sind Linux, Docker Compose, ein eingerichteter JARVIS-Arbeitsplatz und die üblichen lokalen Einstellungen für Speicher und Arbeitsplatz. Der Build benötigt Zugriff auf die Paketquellen oder vorab bereitgestellte Images.
 
 1. Im Verzeichnis der Betriebsinstallation `./b1 cinema-install` ausführen. Der Befehl baut Weboberfläche, Terminal-Gateway und Mediendienst. Beim ersten Mal legt er `.local/cinema/connections/config.json` nach [dem Beispiel](../config/cinema.example.json) an. Bereits vorhandene Einstellungen bleiben erhalten.
 2. Die gewünschten Quellen wie unten beschrieben einrichten. Die zwei leeren Beispielordner `filme` und `musik` können aus `sources` entfernt werden. Bei einem eigenen NAS-Stamm müssen alle dort eingetragenen Verzeichnisse vorhanden sein.
-3. Für Browserwiedergabe ist kein TV erforderlich. Für einen Fernseher ergänzend `./b1 cinema-tv salon` ausführen.
+3. Für Browserwiedergabe ist kein TV erforderlich. Die Registrierung eines Fernsehers ist nach dem Start in der Oberfläche möglich.
 4. `./b1 cinema-check` prüft die Konfiguration, Verzeichnisse und bei aktiviertem Plex die lokalen Token-Dateien. Die Prüfung startet keine Wiedergabe und bestätigt keine Erreichbarkeit. `./b1 cinema-on` wiederholt die Prüfung und aktiviert das Modul für den nächsten Start.
 5. Das bisherige Startprofil erneut ausführen. `./b1 offline` und `./b1 offline-terminals` laden ausschließlich NAS-Quellen. `./b1 start` oder ein passendes `./b1 web`-Profil laden zusätzlich Plex, wenn in `.env` ausdrücklich `B1_PLEX_REMOTE=true` steht. Die allgemeine Websuche kann bei `./b1 start` mit `B1_WEB_ENABLED=false` ausgeschaltet bleiben.
-6. In JARVIS **Mediathek** über das Logo-Menü oder den Gerätebereich aufrufen. Zuerst **Dieser Browser** testen, dann den Fernseher auswählen. Nach Änderungen an Quellen, Geräten oder Token erneut prüfen und das Startprofil neu ausführen.
+6. In JARVIS **Mediathek** über das Logo-Menü oder den Gerätebereich aufrufen. Zuerst **Dieser Browser** testen, dann den Fernseher auswählen. Änderungen über die Oberfläche gelten sofort. Nach manuellen Dateiänderungen erneut prüfen und das Startprofil neu ausführen.
 
 Alle Kennungen beginnen mit einem Kleinbuchstaben und enthalten maximal 31 Kleinbuchstaben, Ziffern, Bindestriche oder Unterstriche. `browser` ist reserviert. Pro Konfiguration sind bis zu 32 Quellen und 32 TV-Ziele möglich. Projektname und Gerätebezeichnung müssen zur eigenen Installation passen.
+
+## Gerät oder Quelle hinzufügen
+
+Öffne **Mediathek → Gerät oder Quelle hinzufügen** oder wähle unter **Arbeit → Geräte** bei einem neuen Mediengerät **Einrichten**. Bestätige mit dem lokalen B1-Anmeldecode. Die Freigabe gilt fünf Minuten für die angemeldete Sitzung und das aktuelle Projekt. `cinema` und `home` benötigen mindestens Stufe 3, für die automatische Auswahl zusätzlich `nodes` auf Stufe 3.
+
+1. Wähle **Fernseher & Audio**. Schalte den Empfänger ein und warte gegebenenfalls die nächste [Suchrunde](JARVIS-12.0.md) ab. Die Auswahl zeigt die gemeldeten Modellinformationen, sofern verfügbar. Über **Manuell hinzufügen** kannst du eine feste private IPv4-Adresse verwenden.
+2. Prüfe den Verbindungstyp, Namen und Raum. Optional kannst du bei unterstützten Geräten die MAC-Adresse für Wake-on-LAN angeben. Bei Samsung für verschlüsseltes WSS den unabhängig geprüften Fingerabdruck eintragen. Ohne Fingerabdruck verwendet die Fernbedienung unverschlüsseltes WS im Heimnetz.
+3. Wähle die erlaubten Sprecherprofile aus. Die Profile müssen die Mediathek bereits unter **Stimmen** nutzen dürfen. Ohne Auswahl bleibt der Eintrag für die Oberflächenbedienung verfügbar. Für die spätere Sprachwiedergabe müssen **Quelle und Ziel** das Profil zulassen.
+4. Bestätige die Kopplungsanfrage von **JARVIS B1** direkt am Samsung. Prüfe danach die Wiedergabe mit einem sechssekündigen Testbild oder einem kurzen leisen Testton. Stelle die Lautstärke vor dem Test niedrig ein. Für Plex Companion wähle stattdessen einen freigegebenen Titel in der Plex-App.
+5. Über **Meine Verbindungen** kannst du Freigaben ändern, die Verbindung prüfen oder über den Assistenten erstellte Einträge entfernen. Beende vorher die Wiedergabe. Die Mediendateien bleiben erhalten. Die Zugangserlaubnis am Fernseher oder bei Plex kannst du zusätzlich dort widerrufen.
+
+**NAS-Freigabe** listet freie, direkt unter dem Medienverzeichnis eingebundene Ordner mit gültiger Kennung. **Plex-Bibliothek** öffnet bei aktiviertem Plex-Onlinezugriff den Anmeldelink. Nach der Freigabe in Plex zurückkehren, Verbindung prüfen und den gewünschten Server auswählen. Die folgenden Kommandozeilenwege bleiben als Alternative erhalten.
+
+Der Mediendienst speichert Ergänzungen in `.local/cinema/pairs/media.json` und Plex-Zugangsschlüssel separat im selben privaten Verzeichnis. Diese Daten gehören weder ins Repository noch in Diagnoseberichte. Die Installation in `connections/config.json` bleibt erhalten. Bei solchen Einträgen lassen sich im Assistenten nur Sprachrechte überschreiben. Veränderte Verbindungsdaten in der Installationsdatei erfordern eine erneute Rechteprüfung.
+
+### Einrichtung per Sprache
+
+Ein verifiziertes Adminprofil auf Stufe 4 benötigt die persönlichen Rechte für Einstellungen und Partner, Geräte und Mediathek. Verwende einen privaten Spracheingang mit den passenden Projektfreigaben. Das lokale Modell kann bei erteilter KI-Freigabe die Absicht einordnen. Die Auswahl, die Rechte und das Speichern bleiben an geprüfte Dialogschritte gebunden.
+
+- „Hey Jarvis, verbinde meinen Fernseher.“ Bei mehreren Geräten den Auswahlhinweis beachten. Gleichartige Geräte wählst du in der Oberfläche aus.
+- Auf die Raumfrage „Im Wohnzimmer“ antworten und die von JARVIS genannte einmalige Wortfolge wiederholen. „Abbrechen“ verwirft den Vorgang. Jeder Schritt gilt 90 Sekunden für dieselbe verifizierte Person und denselben Eingang. Je nach Sprachmodus das Aktivierungswort vor jeder Antwort wiederholen.
+- Bei Samsung die Anfrage am TV annehmen. Die Sprachkopplung verwendet WS. Für WSS den Assistenten mit geprüftem Fingerabdruck verwenden. Das neue Gerät erhält die Sprachfreigabe nur für dein Profil. Mit „Test starten“ kannst du die Verbindung prüfen.
+- „Verbinde mein NAS“ oder „Verbinde meinen Plex-Server“ führt zur Einrichtung im Browser. Zugangsdaten ausschließlich dort eingeben.
 
 ## NAS-Freigaben über SMB oder NFS
 
@@ -55,7 +78,7 @@ Plex muss bei der Übertragung eines Videos über B1 die Originalwiedergabe erla
 
 Das lokale Geräteverzeichnis kann angekündigte DLNA- und Cast-Geräte erkennen. Nach Start mit dem aktualisierten Verzeichnis zeigt `./b1 cinema-discover` die aktuellen Hinweise. Mit `./b1 cinema-tv salon` eine Kennung aus der Liste oder die feste private IPv4-Adresse des Geräts übernehmen. Die Erkennung allein erlaubt keine Steuerung. Eine DHCP-Reservierung verhindert, dass die Adresse später einem anderen Gerät zugeteilt wird.
 
-Für Streams die vom Fernseher erreichbare private IPv4-Adresse **von B1** als `bind` angeben. Der Mediendienst läuft im Hostnetz und öffnet nur bei konfiguriertem `bind` den LAN-Port TCP 8896. Der Port liefert HTTP-Medien an die jeweilige Empfänger-IP mit einer befristeten Sitzungsadresse. Nur im vertrauenswürdigen Heimnetz verwenden, in der Firewall auf die Empfänger beschränken und keine Portweiterleitung einrichten. Die Verwaltungsbefehle laufen lokal über einen Unix-Socket.
+Der Mediendienst ermittelt beim ersten Test oder Stream die private IPv4-Adresse **von B1** für den gewählten Empfänger. Ein fest konfiguriertes `bind` hat Vorrang. Er öffnet TCP 8896 im Hostnetz nur an der jeweiligen Adresse. Der Port liefert HTTP-Medien an die jeweilige Empfänger-IP mit einer befristeten Sitzungsadresse. Nur im vertrauenswürdigen Heimnetz verwenden, in der Firewall auf die Empfänger beschränken und keine Portweiterleitung einrichten. Die Verwaltungsbefehle laufen lokal über einen Unix-Socket.
 
 | Typ | Geeignet für | Einrichtung und Grenzen |
 |---|---|---|
@@ -66,7 +89,7 @@ Für Streams die vom Fernseher erreichbare private IPv4-Adresse **von B1** als `
 
 **Samsung im Wohnzimmer einrichten**
 
-1. Den Samsung einschalten, lokale Steuerung und Medienwiedergabe am TV zulassen. Über `./b1 cinema-tv salon` den Typ `samsung` und den Raum `Wohnzimmer` wählen. Konfiguration prüfen und neu starten.
+1. Den Samsung einschalten, lokale Steuerung und Medienwiedergabe am TV zulassen. Im Assistenten **Samsung TV** und den Raum **Wohnzimmer** wählen. Alternativ über `./b1 cinema-tv salon` konfigurieren, prüfen und neu starten.
 2. In der Mediathek den TV auswählen. **TV koppeln** und anschließend **Fähigkeiten prüfen** testen die Fernbedienung und den DLNA-Empfänger separat. **Plex öffnen** startet die installierte App. Ein Titel aus der Mediathek wird beim Typ `samsung` per DLNA gestartet. Alternativ einen eigenen Companion- oder Cast-Eintrag anlegen, sofern vom Gerät unterstützt.
 3. Lautstärke, Stummschaltung, HDMI und die Ein/Aus-Taste sind modellabhängig. `Ausschalten` sendet die Power-Taste. Die hinterlegte App-ID `3201512006963` lässt sich über `plexApp` anpassen. Für das Aufwecken per Wake-on-LAN die MAC-Adresse des Fernsehers am Eintrag ergänzen und Netzwerk-Standby am Gerät aktivieren. Mit `"autoWake": true` wird vor der Wiedergabe geweckt. `wakeSeconds` legt die Wartezeit bis maximal 15 Sekunden fest.
 
@@ -91,7 +114,7 @@ Beispiel für einen vollständigen lokalen Aufbau mit einer Freigabe und Samsung
 - **Suchen und fortsetzen.** Nach Quelle, Art, Mindestbewertung und Titel filtern. Die Volltextsuche bezieht auch Jahr, Besetzung, Genre und Beschreibung ein, soweit die Quelle sie liefert. Jede Quelle wird für fünf Minuten zwischengespeichert, bis zu 50.000 Titel. **Neu einlesen** aktualisiert die Auswahl sofort. **Weiterschauen** nutzt den lokalen Verlauf mit Speicherrecht und vorhandene Plex-Positionen. Für Empfehlungen kann das lokale Modell mit Planungsrecht die bereits freigegebenen Treffer anhand der letzten Genres sortieren.
 - **Format wählen.** Erst **Original** für unverändertes Bild, Ton und Spulen probieren. **Video kopieren · AAC** verpackt das Videobild neu und wandelt die gewählte Tonspur in Stereo um. **Kompatibel** erzeugt auf B1 H.264/AAC mit maximal 1080p bzw. MP3 bei Musik. Bei Musik gibt es **Original** und **Kompatibel · MP3** mit 192 kbit/s. Bei Fotos entfällt die Formatwahl. Eine alternative Tonspur benötigt eine Umwandlung. Die Oberfläche zeigt das vor dem Start an. Bei geeignetem Bildformat kannst du **Video kopieren · AAC** wählen, um das Bild unverändert zu lassen. Beim Wechsel zur ersten Tonspur steht wieder **Original** zur Wahl. Beim Ziel Plex-App wählst du die Tonspur direkt dort. Zwei Umwandlungen können gleichzeitig laufen. HDR, Atmos, DTS, Untertitel und 4K hängen im Original vom Abspielgerät ab. Im umgewandelten Stream sind freies Spulen und Untertitel nicht verfügbar. Der Player zeigt die bisherige Abspielzeit einschließlich Fortsetzungsposition und die Gesamtdauer aus dem Katalog. Fehlt diese, bleibt die Dauer als unbekannt gekennzeichnet. Bei Umwandlung stehen eigene Tasten für Pause, Wiedergabe und Ton bereit. Im Original bleiben die Bedienelemente des Browsers erhalten.
 - **Rechte.** Das Werkzeug `cinema` benötigt im Projekt mindestens Stufe 2. Die Browserfreigabe gilt für die Projektsitzung. Externe Geräte benötigen zusätzlich `home` ab Stufe 2. Fernbedienung, Kopplung und automatisches Aufwecken benötigen `cinema` und `home` ab Stufe 3. Im Privatmodus und bei aktiver externer Modellanbindung ist die Mediathek gesperrt. Online verbundene, fest gekoppelte private [Vollterminals](TERMINALS.md) im selben Projekt können ebenfalls wiedergeben. Je nach Browser muss der erste Start vor Ort bestätigt werden.
-- **Sprache.** In **Stimmen** der berechtigten Person die Mediathek erlauben. Sprecherprofil, `speakers` und `cinema` benötigen mindestens Stufe 3. Unter **Mediathek → Einrichtung und Sprachrechte** die jeweilige Profilkennung ablesen und in `voices` der gewünschten Quelle und des Fernsehers eintragen. `[]` sperrt Sprache, `["*"]` erlaubt alle entsprechend berechtigten Profile des Projekts. Nach Änderung neu starten. Geteilte Räume und unsichere Sprecherzuordnungen sind gesperrt.
+- **Sprache.** In **Stimmen** der berechtigten Person die Mediathek erlauben. Sprecherprofil, `speakers` und `cinema` benötigen mindestens Stufe 3. Unter **Meine Verbindungen** für Quelle und Fernseher die jeweiligen Profile auswählen. Alternativ die Profilkennungen unter **Einrichtung und Sprachrechte** ablesen und in `voices` eintragen. `[]` sperrt Sprache, `["*"]` erlaubt alle entsprechend berechtigten Profile des Projekts. Nach Änderung neu starten. Geteilte Räume und unsichere Sprecherzuordnungen sind gesperrt.
 - **Kinolicht.** Zugeordnete WLED-Leuchten und Automatik freigeben. `wled`, `nodes`, `home`, `rules` und die Leuchte benötigen Stufe 3, für Sprache auch das persönliche WLED-Recht. Beim Browser den Raum eingeben. JARVIS dimmt eingeschaltete Leuchten beim bestätigten Start auf höchstens 6 Prozent und hebt die Helligkeit bei Pause auf bis zu 30 Prozent an. Beim Ende stellt es den vorherigen Wert wieder her, sofern sich der Zustand nicht zwischenzeitlich geändert hat und die Freigabe noch gilt.
 
 Beispiele nach der Sprecherfreigabe

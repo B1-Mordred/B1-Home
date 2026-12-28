@@ -2,6 +2,17 @@
 
 Öffne **Arbeit → Geräte → Geräteverzeichnis**. JARVIS zeigt den Verbindungsstatus, die Herkunft der Meldung und bekannte Funktionen an. Mit **Neue Funde** kannst du die noch unbenannten Netzwerkdienste auswählen. Die Erkennung startet automatisch mit dem lokalen Arbeitsbereich. Sie benötigt weder einen Cloud-Zugang noch manuelle IP-Einträge oder ein Sprachmodell.
 
+## Meldungen im Hintergrund
+
+B1 sucht im lokalen Betrieb alle 30 Sekunden nach unterstützten Ankündigungen. Der Dienst arbeitet auch bei geschlossenem Geräteverzeichnis. Sobald JARVIS im Browser angemeldet ist, meldet ein Hinweis oben rechts aktuelle neue Funde mit Anzahl und Gerätetyp. Angezeigt werden nur die im Projekt sichtbaren Geräte. JARVIS zeigt auch neue Zuordnungsanfragen der angeschlossenen Adapter an.
+
+- **Ansehen** öffnet **Arbeit → Geräte → Neue Funde**. Mit **×** schließt du die Meldung direkt. Beides quittiert genau die angezeigte Gruppe für das aktuelle Projekt. Ungesehene Änderungen bleiben offen.
+- Die letzten 1.024 quittierten Kennungen je Projekt bleiben über einen Neustart hinweg gespeichert. Wiederkehrende Geräte mit gleicher Kennung lösen damit keinen neuen Hinweis aus. Die Auswahl im Verzeichnis bleibt verfügbar. Ein gelöschtes Projektgedächtnis entfernt die Quittierungen.
+- Ein verifizierter Administrator mit passenden Sprachrechten kann bei einer kurzen Auskunft wie „Wie spät ist es?“ einmal einen Hinweis hören. JARVIS liest keine unbestätigten Netzwerknamen vor. Es gibt keine ungefragte Durchsage in anderen Räumen.
+- Für kompatible Fernseher und Lautsprecher öffnet **Einrichten** den [Assistenten der Mediathek](JARVIS-14.5.md). Die Quittierung erteilt keine Steuerrechte und löst keine Kopplung aus.
+
+Eine Meldung setzt einen aktuellen Fund voraus. Das Verzeichnis führt kein lückenloses Protokoll vergangener Verbindungen. Geräte ohne unterstützte Ankündigung und Geräte in getrennten Netzsegmenten können fehlen.
+
 ## Update auf B1
 
 Sichere vor dem Update die lokale Installation. Aktualisiere das Projekt und baue das Web-Image einmal neu. Starte anschließend wie gewohnt mit der gewünschten Offline-Variante. Für die Grundinstallation genügen im aktualisierten Projektverzeichnis diese Befehle.
@@ -42,7 +53,7 @@ Mit verifizierter Stimme, dem persönlichen Recht **Geräteverzeichnis, Raumstat
 - „Hey Jarvis, suche neue Geräte.“
 - Bei einer eindeutigen Rückfrage als Administrator „Raumklima im Wohnzimmer.“
 
-Bei genau einem geeigneten Fund fragt JARVIS nach Name und Raum. Bei einem neuen ESP kann diese Frage einmal nach einer kurzen Informationsantwort folgen. Mehrere Funde wählst du in der Oberfläche aus. Die Antwort muss innerhalb von 45 Sekunden von derselben verifizierten Person über denselben Eingang im selben Projekt und in derselben Sprachsitzung kommen. Ohne Gesprächskontext erneut das Aktivierungswort voranstellen. Meldet sich das Gerät inzwischen ab oder ändern sich die Rechte, verfällt die Zuordnung.
+Bei genau einem geeigneten Fund kann JARVIS nach Name und Raum fragen oder auf die Medieneinrichtung hinweisen. Bei einem neuen ESP kann diese Frage einmal nach einer kurzen Informationsantwort folgen. Mehrere Funde wählst du in der Oberfläche aus. Die Antwort muss innerhalb von 45 Sekunden von derselben verifizierten Person über denselben Eingang im selben Projekt und in derselben Sprachsitzung kommen. Ohne Gesprächskontext erneut das Aktivierungswort voranstellen. Meldet sich das Gerät inzwischen ab oder ändern sich die Rechte, verfällt die Zuordnung.
 
 Für WLED gilt der eigene Sprachbefehl „Suche WLED-Leuchten“. Direktes Lichtschalten bleibt für berechtigte Profile ab Stufe 2 möglich.
 
@@ -59,7 +70,7 @@ Für WLED gilt der eigene Sprachbefehl „Suche WLED-Leuchten“. Direktes Licht
 | `B1_DISCOVERY_INTERFACE` | leer | Optional auf eine LAN-Schnittstelle wie `enp2s0` begrenzen. |
 | `B1_WLED_MDNS` | `true` | Steuert die separate WLED-Erkennung. Um beide Suchen abzuschalten, beide Schalter auf `false` setzen. |
 
-Der Docker-Dienst in [discovery.yaml](../discovery.yaml) nutzt das Hostnetz für lokal begrenzte IPv4-Multicast-Abfragen. Er hat keinen Zugriff auf Tresor, Broker-Zugangsdaten oder Gerätesockets. Er startet eine Suche und wartet nach jedem Lauf 30 Sekunden. Das Verzeichnis verwirft eine mehr als 85 Sekunden alte Ergebnisdatei. Bei einem Ausfall bleiben gespeicherte Namen erhalten. **Unbekannt** bedeutet, dass kein verlässlicher aktueller Status vorliegt. Die Browseransicht aktualisiert sich alle sechs Sekunden, solange der Gerätebereich offen ist.
+Der Docker-Dienst in [discovery.yaml](../discovery.yaml) nutzt das Hostnetz für lokal begrenzte IPv4-Multicast-Abfragen. Er hat keinen Zugriff auf Tresor, Broker-Zugangsdaten oder Gerätesockets. Er beginnt alle 30 Sekunden eine neue Suchrunde. Das Verzeichnis verwirft eine mehr als 85 Sekunden alte Ergebnisdatei. Bei einem Ausfall bleiben gespeicherte Namen erhalten. **Unbekannt** bedeutet, dass kein verlässlicher aktueller Status vorliegt. Die Browseransicht aktualisiert sich alle sechs Sekunden, solange der Gerätebereich offen ist.
 
 Die Suche ist eine lokale Funktion des Hosts. Eine Projektsperre verhindert die Nutzung in diesem Projekt. Zum Abschalten der Netzwerkabfragen auf dem gesamten Host dienen die Schalter oben. Der Suchdienst öffnet keine Geräte-URLs und fragt keine einzelnen IP-Bereiche ab. Er verarbeitet begrenzte Antworten aus direkt angeschlossenen privaten IPv4-Netzen. Ins Verzeichnis gelangen nur geprüfte Gerätetypen, abgeleitete Kennungen und die Herkunft der Meldung. Die Zuordnungen liegen in der vorhandenen Projektdatenbank.
 

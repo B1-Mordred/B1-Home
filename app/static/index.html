@@ -9,7 +9,7 @@
   <script defer src="/ui.js"></script><script defer src="/character.js"></script><script defer src="/ring.js"></script><script defer src="/model_view.js"></script><script defer src="/console.js"></script><script defer src="/viewer.js"></script><script defer src="/dimensions.js"></script><script defer src="/scenes.js"></script><script defer src="/workspaces.js"></script>
   <script defer src="/speakers.js"></script><script defer src="/flows.js"></script><script defer src="/companion.js"></script><script defer src="/vision.js"></script><script defer src="/jarvis.js"></script><script defer src="/rooms.js"></script><script defer src="/partner.js"></script><script defer src="/nodes.js"></script><script defer src="/survey.js"></script><script defer src="/discovery.js"></script><script defer src="/house.js"></script><script defer src="/wled.js"></script><script defer src="/vacuum.js"></script><script defer src="/world.js"></script><script defer src="/life.js"></script><script defer src="/inventory.js"></script><script defer src="/locations.js"></script><script defer src="/desk.js"></script><script defer src="/dialog_learning.js"></script>
   <link rel="stylesheet" href="/surfaces.css">
-  <link rel="stylesheet" href="/cinema.css"><script defer src="/player.js"></script><script defer src="/cinema.js"></script>
+  <link rel="stylesheet" href="/cinema.css"><script defer src="/player.js"></script><script defer src="/media_setup.js"></script><script defer src="/cinema.js"></script>
   <script defer src="/terminal.downloads.js"></script>
 </head>
 <body>
@@ -603,7 +603,7 @@
       </details>
       <details><summary>Letzte Aktionen und Hinweise</summary><div id="haEvents"></div></details>
     </details>
-    <div class="row"><button id="openCinema">Mediathek · Plex und NAS</button></div>
+    <div class="row"><button id="openCinema">Mediathek · Plex und NAS</button><button id="mediaConnect" hidden>+ Gerät oder Quelle hinzufügen</button></div>
     <section id="discoveryPanel" hidden aria-labelledby="discoveryTitle">
       <div class="nodeStrip">
         <div><small>LOKALES NETZ</small><h3 id="discoveryTitle">Geräteverzeichnis</h3></div>
@@ -2199,10 +2199,20 @@
   </form>
 </dialog>
 <dialog id="confirm" aria-labelledby="confirmTitle" aria-describedby="preview"><small class="consentStamp">JARVIS · B1</small><h2 id="confirmTitle"></h2><p id="preview"></p><img id="invPreview" alt="Bereinigtes Artikelbild" hidden><label id="stepUp" hidden>Lokaler Anmeldecode<input type="password" id="extraCode" autocomplete="off"></label><form method="dialog" class="bar"><button value="no">Zurück</button><button value="yes" class="primary">Bestätigen</button></form></dialog>
+<aside id="deviceNotice" hidden aria-label="Neue Geräte im Heimnetz">
+  <div><small>JARVIS &nbsp; / &nbsp; HEIMNETZ</small><strong id="deviceNoticeText" role="status"></strong></div>
+  <button type="button" id="deviceNoticeShow">Ansehen</button><button type="button" id="deviceNoticeDismiss" aria-label="Gerätemeldung schließen">×</button>
+</aside>
+<dialog id="mediaWizard" aria-labelledby="mwTitle">
+  <div class="mwTop"><small id="mwTrail">JARVIS &nbsp; / &nbsp; MEDIATHEK</small><button type="button" id="mwClose" aria-label="Einrichtung schließen">×</button></div>
+  <h2 id="mwTitle">Gerät oder Quelle hinzufügen</h2>
+  <output id="mwStatus" role="status" aria-live="polite"></output>
+  <div id="mwBody"></div>
+</dialog>
 <dialog id="cinemaPanel" aria-labelledby="cinemaHeading">
   <div class="cinemaLine">
     <div><small>JARVIS &nbsp; / &nbsp; B1</small><h2 id="cinemaHeading">Mediathek</h2></div>
-    <button id="cinemaClose">Schließen</button>
+    <div class="cinemaLine"><button id="cinemaSetup" class="cinemaPrimary">+ Gerät oder Quelle hinzufügen</button><button id="cinemaClose">Schließen</button></div>
   </div>
   <div class="cinemaLine">
     <label>Wiedergabe auf<select id="cinemaTarget"></select></label>
@@ -2234,7 +2244,7 @@
   <div id="cinemaGrid"></div>
   <div class="cinemaLine"><button id="cinemaPrev">Zurück</button><output id="cinemaCount"></output><button id="cinemaNext">Weiter</button></div>
   <details><summary>Einrichtung und Sprachrechte</summary>
-    <p>Quellen und Geräte in der lokalen Medienkonfiguration hinterlegen. Unter <strong>Stimmen</strong> die Mediathek freigeben. Die folgenden Profilkennungen können pro Quelle und Gerät zugelassen werden.</p>
+    <p>Über „Gerät oder Quelle hinzufügen“ Fernseher, Lautsprecher und Bibliotheken verwalten. Unter <strong>Stimmen</strong> die Mediathek freigeben. Im Assistenten die gewünschten Profile für Quelle und Wiedergabeziel auswählen.</p>
     <small id="cinemaProfiles"></small>
     <p>„Spiele Interstellar auf dem TV im Wohnzimmer ab“ funktioniert direkt. Für freie Formulierungen unter <strong>Stimmen</strong> zusätzlich die lokale KI für Medienbefehle erlauben. Planung und Modellwahl benötigen mindestens Stufe 3.</p>
   </details>

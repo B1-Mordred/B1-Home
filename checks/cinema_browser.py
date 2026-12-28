@@ -1,10 +1,12 @@
 """Real console, gateway and headless browser, temporary NAS fixtures only."""
 
 import asyncio
+import json
 import os
 import subprocess
 import sys
 import tempfile
+import time
 import wave
 from pathlib import Path
 from unittest.mock import patch
@@ -17,8 +19,10 @@ from playwright.async_api import async_playwright
 sys.path[:0] = [".", "tests"]
 from test_integration import secret
 
+from app import authority
 from app import web as ui
 from app.cinema.gateway import Gateway
+from app.discovery.lan import key
 
 
 async def until(page, expression):
@@ -48,7 +52,14 @@ async def tabs(page, browser, server):
         assert not await independent.locator("#cinemaNow button").count()
         await page.eval_on_selector(".b1Player audio", "a=>{a.pause();a.currentTime=16}")
         await until(second, "cinemaNow.textContent.includes('Pausiert · 0∶16')")
-        await second.get_by_role("button", name="Hier übernehmen").click()
+        takeover = second.get_by_role("button", name="Hier übernehmen")
+        original = await takeover.element_handle()
+        await second.wait_for_event("response", predicate=lambda r: (
+            r.url.endswith("/api/cinema") and r.request.post_data_json.get("op") == "current"
+        ))
+        await second.evaluate("() => new Promise(resolve => requestAnimationFrame(() => resolve()))")
+        assert await original.evaluate("el => el.isConnected")
+        await takeover.click()
         await until(second, "document.querySelector('.b1Player audio')?.currentTime===16")
         assert await second.eval_on_selector(".b1Player audio", "a=>a.paused")
         assert not await page.locator(".b1Player audio").count()
@@ -110,7 +121,14 @@ async def run():
     with (
         tempfile.TemporaryDirectory() as d,
         patch.object(ui, "key", secret),
-        patch.dict(os.environ, {"B1_CINEMA_READY": "true", "B1_ENDPOINT_MODE": "local"}),
+        patch.dict(
+            os.environ,
+            {
+                "B1_CINEMA_READY": "true",
+                "B1_ENDPOINT_MODE": "local",
+                "B1_DISCOVERY_ENABLED": "true",
+            },
+        ),
     ):
         root = Path(d)
         share = root / "alben"
@@ -146,7 +164,10 @@ async def run():
             "sources": [{"id": "alben", "name": "NAS · Archiv", "type": "nas", "project": "Allgemein"}]
         }
         async with ClientSession() as http:
-            service = Gateway(config, http, root)
+            store = root / ".private"
+            store.mkdir()
+            (root / "serien").mkdir()
+            service = Gateway(config, http, root, store=store)
             runner = web.AppRunner(service.app("web"))
             await runner.setup()
             sock = d + "/c.sock"
@@ -154,6 +175,34 @@ async def run():
             try:
                 front = ui.Front(root, root / "step.json")
                 front.desk.cinema.socket = sock
+                directory = front.desk.discovery
+                directory.path = root / "directory.json"
+                ident = "ab" * 16
+                ref = key("media", ident)
+                snapshot = {
+                    "at": time.monotonic(),
+                    "status": "ready",
+                    "items": [{"kind": "media", "via": "mDNS", "id": ref}],
+                }
+                directory.path.write_text(json.dumps(snapshot))
+                service.setup.hints = root / "players.json"
+                service.setup.hints.write_text(
+                    json.dumps(
+                        {
+                            "at": snapshot["at"],
+                            "players": {
+                                ref: {
+                                    "ip": "192.168.10.77",
+                                    "uuid": ident,
+                                    "via": "mDNS",
+                                    "model": "Testgerät",
+                                    "name": "Wohnzimmer <b>TV</b>",
+                                }
+                            },
+                        }
+                    )
+                )
+                front.desk.set_policy("Allgemein", 4, {k: 4 for k in authority.TOOLS})
                 front.cache = (
                     float("inf"),
                     {
@@ -188,6 +237,19 @@ async def run():
                         await page.fill("#code", secret("login"))
                         await page.click("#login button")
                         await page.wait_for_selector("#dockCinema:not([hidden])", state="attached")
+                        await page.click("#deviceNoticeShow")
+                        await page.wait_for_selector("#discoveryList .discoveryRow")
+                        await page.wait_for_selector("#deviceNotice", state="hidden")
+                        assert await page.input_value("#discoveryFilter") == "new"
+                        await page.click('#discoveryList button:has-text("Einrichten")')
+                        await page.fill("#mwCode", secret("login"))
+                        await page.press("#mwCode", "Enter")
+                        await page.wait_for_selector("#mwRoom")
+                        assert await page.input_value("#mwName") == "Wohnzimmer <b>TV</b>"
+                        assert await page.input_value("#mwType") == "cast"
+                        await page.click("#mwClose")
+                        assert not service.targets
+                        await page.click("#deskClose")
                         await page.click("#dockToggle")
                         await page.click("#dockCinema")
                         await page.wait_for_selector(".cinemaTile")
@@ -275,9 +337,28 @@ async def run():
                         assert await page.locator("#cinemaPanel").evaluate(
                             "el=>el.scrollWidth<=el.clientWidth+1"
                         )
+                        await page.click("#cinemaSetup")
+                        await page.fill("#mwCode", secret("login"))
+                        await page.press("#mwCode", "Enter")
+                        await page.click("#mwBody [data-kind=nas]")
+                        await page.click('#mwBody .mwOption:has-text("serien")')
+                        await page.fill("#mwName", "Serien")
+                        await page.click("#mwSave")
+                        await page.wait_for_selector("#mwBody [data-kind=serien]")
+                        assert await page.locator("#mediaWizard").evaluate(
+                            "el=>el.scrollWidth<=el.clientWidth+1"
+                        )
+                        assert "serien" in service.library.providers
+                        await page.click("#mwBody [data-kind=serien]")
+                        await page.click('#mwBody button:has-text("Entfernen")')
+                        await page.click('#mwBody button:has-text("Jetzt entfernen")')
+                        await page.wait_for_selector("#mwBody [data-kind=nas]")
+                        assert "serien" not in service.library.providers
+                        assert (root / "serien").is_dir()
+                        await page.click("#mwClose")
                         assert not errors, errors
                         print(
-                            "Mediathek · Suche, Bild, Audio, Video, Pause, Spulen, Stopp und Smartphone-Layout OK"
+                            "Mediathek · Fundmeldung, Geräteauswahl, NAS, Suche, Wiedergabe und Smartphone-Layout OK"
                         )
                     finally:
                         await browser.close()

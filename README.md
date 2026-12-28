@@ -1,6 +1,6 @@
 # B1-Home · JARVIS
 
-**[JARVIS 14.5 · Mediathek](docs/JARVIS-14.5.md)** verbindet eigene und geteilte Plex-Bibliotheken mit schreibgeschützten SMB- und NFS-Freigaben. Wiedergabe im Browser, auf privaten Raumterminals und auf kompatiblen Smart-TVs. Die optionale Einrichtung beginnt auf dem Betriebsrechner mit `./b1 cinema-install`. Im Offline-Profil bleibt Plex abgeschaltet.
+**[JARVIS 14.5 · Mediathek](docs/JARVIS-14.5.md)** verbindet eigene und geteilte Plex-Bibliotheken mit schreibgeschützten SMB- und NFS-Freigaben. Wiedergabe im Browser, auf privaten Raumterminals und auf kompatiblen Smart-TVs. Die optionale Einrichtung beginnt auf dem Betriebsrechner mit `./b1 cinema-install`. Danach lassen sich Geräte und Quellen unter **Mediathek → Gerät oder Quelle hinzufügen** verwalten. Für ein erkanntes TV-Gerät kann ein berechtigter Administrator auch „Hey Jarvis, verbinde meinen Fernseher“ sagen. Im Offline-Profil bleibt Plex abgeschaltet.
 
 **[JARVIS als Vollbildterminal](docs/TERMINALS.md)** findet B1 im lokalen Netz. Bei aktiviertem Arbeitsplatz starten Terminaldienst und DNS-SD standardmäßig mit. Bestehende Installationen brauchen einmalig `./b1 terminals-install` und einen Neustart im bisherigen Profil. Unter **Terminal herunterladen** gibt es vor der Anmeldung die Installationspakete und den stabilen Browsernamen. Neue Terminals benötigen weiterhin die Freigabe am B1. `./b1 terminals-off` schaltet den LAN-Zugang dauerhaft aus.
 
@@ -16,7 +16,7 @@ Der [freiwillige Sprachtest aus JARVIS 13.5](docs/JARVIS-13.5.md) ergänzt die l
 
 **[JARVIS 12.5 · Lokale Sensoradapter](docs/JARVIS-12.5.md)** entwickelt und simuliert standardmäßig Leseadapter für passende, per mDNS gemeldete HTTP-Sensoren. Unter **Arbeit → Geräte → Sensoradapter** kannst du eine lokale Beschreibung ergänzen, geprüfte Versionen vergleichen und echte Messungen einzeln freigeben. Mit persönlichem Sprachrecht beantwortet JARVIS „Welche Sensorwerte gibt es?“.
 
-**[JARVIS 12.0 · Lokales Geräteverzeichnis](docs/JARVIS-12.0.md)** zeigt unter **Arbeit → Geräte** neue Funde, Verbindungen und verfügbare Funktionen. Die Suche startet automatisch im lokalen Docker-Betrieb. Mit „Hey Jarvis, welche Geräte sind online?“ erhältst du eine Übersicht für dein Stimmprofil. Kameras, Mikrofone und Roboter behalten ihre eigenen Freigaben.
+**[JARVIS 12.0 · Lokales Geräteverzeichnis](docs/JARVIS-12.0.md)** zeigt unter **Arbeit → Geräte** neue Funde, Verbindungen und verfügbare Funktionen. Neue Funde werden im Abstand von 30 Sekunden geprüft. **Ansehen** öffnet die Auswahl. Bestätigte Hinweise bleiben pro Projekt gespeichert. Die Suche startet automatisch im lokalen Docker-Betrieb. Mit „Hey Jarvis, welche Geräte sind online?“ erhältst du eine Übersicht für dein Stimmprofil. Kameras, Mikrofone und Roboter behalten ihre eigenen Freigaben.
 
 **[WLED · Lokale Lichtsteuerung](docs/WLED.md)** findet Controller standardmäßig per mDNS ohne manuelle IP-Einträge. Bei eindeutiger Projektwahl werden sie automatisch auf Stufe 2 eingebunden. Für die Benennung als Administrator „Suche WLED-Leuchten“ sagen. Unter **Arbeit → Geräte** lassen sich RGB, Warmweiß, Abschnitte, Lauflicht und Lichtbilder steuern. Ab Stufe 2 schalten berechtigte Stimmprofile direkt. Der lokale Docker-Start mit `./b1 offline` genügt.
 

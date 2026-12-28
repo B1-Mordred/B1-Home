@@ -18,6 +18,7 @@ from ..nodes import discovery as dns
 from ..nodes import rpc
 
 SNAPSHOT = Path("/discovery/services.json")
+INTERVAL = 30
 FRESH = 85
 MAX = 64
 GROUP = "239.255.255.250"
@@ -85,24 +86,36 @@ SERVICES = [
 ]
 
 
-async def mdns(local, targets=None):
+async def mdns(local, targets=None, metadata=None):
     from ..adapters.reader import observed
 
     candidates = {}
 
     def capture(kind, info, ident, ip):
+        if metadata is not None and kind == "_googlecast._tcp.local.":
+
+            def field(key):
+                raw = info.properties.get(key, b"")
+                return raw[:96].decode("utf-8", "ignore")[:48] if isinstance(raw, bytes) else ""
+
+            metadata[ident, ip] = {"model": field(b"md"), "name": field(b"fn")}
         if kind == "_http._tcp.local." and (row := observed(info, ip)):
             candidates[ident] = row
 
     results = await dns.browse_many(
-        SERVICES, local, capture if targets is not None else None
+        SERVICES, local, capture if targets is not None or metadata is not None else None
     )
     if targets is not None:
         for ident, ip in results["_http._tcp.local."].items():
             if ident in candidates and candidates[ident]["ip"] == ip:
                 targets[key("unknown", ident)] = candidates[ident]
     return [
-        (PROFILES[type_.split(".")[0]][0], ident, ip, "mDNS")
+        (
+            PROFILES[type_.split(".")[0]][0],
+            ident,
+            ip,
+            "AirPlay" if type_.startswith("_airplay.") else "mDNS",
+        )
         for type_, items in results.items()
         for ident, ip in items.items()
     ]
@@ -220,8 +233,15 @@ def summarize(rows, preferred=None):
     results = []
 
     def priority(row):
-        kind, ident, ip, _ = row
-        return kind, not (preferred and key(kind, ident) in preferred), ident, ip
+        kind, ident, ip, method = row
+        # A TV may advertise AirPlay alongside DLNA or Cast. Prefer a playable protocol.
+        return (
+            kind,
+            method == "AirPlay",
+            not (preferred and key(kind, ident) in preferred),
+            ident,
+            ip,
+        )
 
     for kind, ident, ip, method in sorted(rows, key=priority):
         if len(hosts[kind, ident]) != 1 or kind == "unknown" and ip in known:
@@ -236,7 +256,8 @@ def summarize(rows, preferred=None):
 async def collect(local, targets=None, players=None):
     if not local:
         return "interface", []
-    jobs = [mdns(local, targets) if targets is not None else mdns(local)]
+    metadata = {}
+    jobs = [mdns(local, targets, metadata) if players is not None else mdns(local, targets)]
     for interface in local[:8]:
         jobs.extend([responses(interface, False), responses(interface, True)])
     parts = await asyncio.gather(*jobs, return_exceptions=True)
@@ -245,11 +266,11 @@ async def collect(local, targets=None, players=None):
     rows = [r for part in valid for r in part]
     items = summarize(rows, targets)
     if players is not None and status == "ready":
-        approved = {r["id"] for r in items if r["kind"] == "media"}
+        approved = {r["id"]: r["via"] for r in items if r["kind"] == "media"}
         for kind, ident, ip, via in rows:
             ref = key(kind, ident)
-            if ref in approved and re.fullmatch("[a-f0-9]{32}",ident):
-                players[ref] = dict(ip=ip, uuid=ident, via=via)
+            if approved.get(ref) == via and re.fullmatch("[a-f0-9]{32}", ident):
+                players[ref] = dict(ip=ip, uuid=ident, via=via, **metadata.get((ident, ip), {}))
     if targets is not None:
         # A partial round might have missed a camera or another managed service.
         permitted = {
@@ -268,6 +289,7 @@ async def main():
     enabled = os.getenv("B1_ADAPTERS_ENABLED") == "true"
     os.umask(0o077)
     while True:
+        started = time.monotonic()
         targets = {} if enabled else None
         players = {} if Path("/players").is_dir() else None
         try:
@@ -288,7 +310,7 @@ async def main():
         if players is not None:
             rpc.save(Path("/players/players.json"), {"at":time.monotonic(),"players":players if status=="ready" else {}})
         rpc.save(SNAPSHOT, {"at": time.monotonic(), "status": status, "items": items})
-        await asyncio.sleep(30)
+        await asyncio.sleep(max(1, INTERVAL - (time.monotonic() - started)))
 
 
 if __name__ == "__main__":

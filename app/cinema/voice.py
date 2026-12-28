@@ -4,7 +4,7 @@ import json
 import re
 import time
 
-from . import language
+from . import language, onboarding
 from .library import Problem, words
 
 ORDINALS = ["ersten", "zweiten", "dritten", "vierten", "fünften"]
@@ -42,6 +42,8 @@ def parse(text):
     t = language.normalized(text)
     if not language.safe(t):
         return
+    if onboarding.matches(text):
+        return "setup", text
     direct = _direct(t)
     if direct:
         verb = direct[0]
@@ -183,6 +185,8 @@ async def handle(hub, ctx, intent):
     value = intent.value
     active_room, filters, targets = None, {}, None
     try:
+        if verb == "setup":
+            return await onboarding.speak(service, a, ctx, value)
         if verb == "interpret":
             if not semantic.enabled(ctx):
                 return "Für freie Medienbefehle fehlt die lokale KI-Freigabe. " + language.HINT

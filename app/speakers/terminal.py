@@ -86,6 +86,11 @@ async def answer(world, hub, r, person, text, check, before, *, workspace, booki
         if result:
             check()
             return result, None, ctx
+    from ..cinema import onboarding, voice as cinema
+    if "cinema" in rights and onboarding.next_turn(world.d.cinema,ctx,text):
+        if booking or target or before!=hub.sound.epoch:raise ValueError()
+        ctx.intent=commands.Intent("cinema",3,"cinema","setup",text)
+        return await cinema.handle(hub,ctx,ctx.intent),None,ctx
     from ..discovery import voice as directory
     if workspace and not booking and before==hub.sound.epoch:
         if answer:=directory.reply(ctx,text):
@@ -93,7 +98,6 @@ async def answer(world, hub, r, person, text, check, before, *, workspace, booki
         if op:=directory.parse(text):
             ctx.intent=commands.Intent("nodes",3,"nodes","directory",op)
             return directory.handle(ctx,op),None,ctx
-    from ..cinema import voice as cinema
     if media:=cinema.parse(text):
         if booking or target or before!=hub.sound.epoch:raise ValueError()
         ctx.intent=commands.Intent("cinema",3,"cinema",*media)

@@ -6,7 +6,7 @@ window.discoveryUI=({panel,sendAction,confirmAction,bind,reload,val})=>{
   const text=(id,value)=>$(id).textContent=value;
   const current=()=>model?.devices.find(r=>r.id===selected&&r.editable);
   const title=r=>r.name?[r.name,r.room].filter(Boolean).join(" · "):r.title+" · "+r.id.slice(0,8);
-  const fresh=r=>!r.saved&&!r.managed;
+  const fresh=r=>!r.saved&&(!r.managed||r.unassigned);
   let lab=null,labAt=0,waitTimer;
   const sensor=()=>lab?.devices.find(row=>row.id===val("adapterDevice"));
   function resetLab(){
@@ -137,6 +137,10 @@ window.discoveryUI=({panel,sendAction,confirmAction,bind,reload,val})=>{
       const small=document.createElement("small");
       small.textContent=[r.name?r.title:"",r.via,r.features].filter(Boolean).join(" · ");head.append(small);
       cell("span",r.rule+(r.level?" · Stufe "+r.level:""));
+      if(r.kind==="media"&&r.online&&!r.managed&&r.via!=="AirPlay"&&!$("mediaConnect").hidden){
+        const connect=cell("button","Einrichten");
+        connect.onclick=()=>window.cinemaUI.setup("devices",r.id);
+      }
       if(r.editable&&(r.online||r.saved)){
         const button=cell("button",r.saved?"Bearbeiten":"Benennen");
         button.setAttribute("aria-label",button.textContent+" · "+title(r));
@@ -209,3 +213,37 @@ window.discoveryUI=({panel,sendAction,confirmAction,bind,reload,val})=>{
   },6000);
   return {render,reset};
 };
+
+// A single, non-modal notification, shared across tabs through the project's acknowledgement.
+window.deviceNoticeUI=(()=>{
+  let current=null;
+  const box=$("deviceNotice"),message=$("deviceNoticeText");
+  async function seen(){
+    if(!current)return;
+    const {project,batch}=current;
+    try{
+      await api("discovery/seen",{project,batch});
+      if(current?.batch!==batch)return;
+      box.hidden=true;current=null;
+    }catch(error){if(current?.batch===batch)message.textContent=error.message;}
+  }
+  $("deviceNoticeShow").onclick=()=>{
+    if(!current)return;
+    const {project,batch}=current;
+    window.goWorkspace("nodes",false,opened=>{
+      if(opened!==project||current?.batch!==batch||$("discoveryPanel").hidden)return;
+      $("discoveryFilter").value="new";
+      $("discoveryFilter").dispatchEvent(new Event("change"));
+      $("discoveryPanel").scrollIntoView({block:"start"});
+      seen();
+    });
+  };
+  $("deviceNoticeDismiss").onclick=seen;
+  return notice=>{
+    if(!notice){box.hidden=true;current=null;message.textContent="";return;}
+    if(notice.batch===current?.batch)return;
+    current=notice;
+    message.textContent=(notice.count===1?"Neu erkannt":notice.count+" neue Funde")+" · "+notice.kinds.join(", ");
+    box.hidden=false;
+  };
+})();

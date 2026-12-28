@@ -110,6 +110,32 @@ class Multicast(unittest.IsolatedAsyncioTestCase):
         )
         self.assertNotIn(IP, json.dumps(lan.summarize([row])))
 
+    async def test_media_metadata_private_and_playable_profile_preferred(self):
+        uid = UID.replace("-", "")
+        kind = "_googlecast._tcp.local."
+        info = ServiceInfo(
+            kind,
+            "TV." + kind,
+            port=8009,
+            parsed_addresses=[IP],
+            properties={"id": uid, "md": "Testgerät", "fn": "Salon"},
+        )
+
+        async def service(profiles, local, observe):
+            observe(kind, info, uid, IP)
+            return {kind: {uid: IP}, "_airplay._tcp.local.": {"0" * 64: IP}}
+
+        with (
+            patch.object(dns, "browse_many", service),
+            patch.object(lan, "responses", AsyncMock(return_value=[])),
+        ):
+            players = {}
+            status, items = await lan.collect([object()], players=players)
+        self.assertEqual(status, "ready")
+        self.assertEqual(items, [item("media", uid)])
+        self.assertNotIn("Salon", json.dumps(items))
+        self.assertEqual(players[items[0]["id"]]["model"], "Testgerät")
+
     async def test_isolated_failures_are_reported(self):
         self.assertEqual(await lan.collect([]), ("interface", []))
         with (
@@ -143,6 +169,41 @@ class Register(unittest.IsolatedAsyncioTestCase):
         return await self.d.dispatch(
             P, self.s, {"action": "discovery", "verb": verb, "value": value}
         )
+
+    async def test_alert_batch_is_private_fresh_and_persistent(self):
+        self.grant(4)
+        d = self.directory
+        initial = d.notice(P)
+        self.assertEqual(initial["count"], 1)
+        self.assertNotIn(MAC, json.dumps(initial))
+        camera = item("camera", UID, "WS-Discovery")
+        announce(d, item(), camera)
+        with self.assertRaises(ValueError):
+            d.acknowledge(P, initial["batch"])
+        both = d.notice(P)
+        self.assertEqual(both["count"], 2)
+        d.acknowledge(P, both["batch"])
+        fresh = Directory(self.d)
+        fresh.path = d.path
+        self.assertIsNone(fresh.notice(P))
+        announce(d)
+        self.assertIsNone(fresh.notice(P, renew=True))
+        announce(d, item(), camera, item("unknown"))
+        self.assertEqual(fresh.unseen(P), {item("unknown")["id"]})
+        for status in ("partial", "ready"):
+            announce(
+                d, item("unknown"), status=status, age=0 if status == "partial" else lan.FRESH + 1
+            )
+            self.assertFalse(fresh.unseen(P))
+        announce(d, item("unknown"))
+        with patch.object(self.d.initiative, "private", return_value=True):
+            self.assertIsNone(fresh.notice(P))
+        self.grant(4, nodes=0)
+        self.assertIsNone(fresh.notice(P))
+        self.grant(4)
+        fresh.erase(P)
+        announce(d, item())
+        self.assertEqual(fresh.notice(P)["count"], 1)
 
     async def test_labels_survive_restart_disappear_on_wipe_and_do_not_grant_control(
         self,
@@ -420,6 +481,19 @@ class Dialogue(speakers.Rig, unittest.IsolatedAsyncioTestCase):
         announce(self.directory, item(), item("esp", "1234567890ab"))
         self.assertIn("2 neue", await self.say(3, "Suche neue Geräte"))
         self.assertFalse(self.directory.questions)
+
+    async def test_spoken_new_media_once_without_automatic_action(self):
+        self.register(rights=["nodes", "cinema", "context"])
+        await self.arm()
+        announce(self.directory, item("media", UID, "SSDP"))
+        self.assertIn("Mediengerät", await self.say(1, "Wie spät ist es?"))
+        self.assertNotIn("Mediengerät", await self.say(2, "Wie spät ist es?"))
+        self.assertFalse(self.directory.questions)
+        self.assertFalse(self.front.desk.cinema.setup_turns)
+        d = self.directory
+        announce(d, item())
+        d.acknowledge(self.p, d.notice(self.p, renew=True)["batch"])
+        self.assertNotIn("ESP", await self.say(3, "Wie spät ist es?"))
 
     async def test_missing_personal_device_permission(self):
         self.register(rights=["context"])

@@ -202,7 +202,8 @@ window.cinemaUI=(()=>{
     message("Start angefordert · "+result.target.name);
     await poll();
   }
-  let pendingPoll=false;
+  let pendingPoll=false,controlsKey="";
+  const playerTime=p=>({playing:"Läuft",paused:"Pausiert",loading:"Verbindet",stopped:"Beendet"})[p.state]+" · "+time(p.position);
   async function poll(){
     if(!project)return;
     if(polling){pendingPoll=true;return;}
@@ -214,14 +215,24 @@ window.cinemaUI=(()=>{
       sync(result.revision);
       const local=result.players.find(p=>p.target.type==="browser");
       display(local);
+      // A periodic status update must not detach a focused button or interrupt a click.
+      const key=JSON.stringify(result.players.map(({position,...other})=>other));
+      if(key===controlsKey&&now.children.length===result.players.length){
+        result.players.forEach((p,index)=>{
+          const line=now.children[index];
+          line.position=p.position;
+          put(line.querySelector(".cinemaPosition"),playerTime(p));
+        });
+        return;
+      }
       const group=[];
       for(const p of result.players){
         const line=make("div",null,"cinemaLine");
-        const state={playing:"Läuft",paused:"Pausiert",loading:"Verbindet",stopped:"Beendet"}[p.state];
-        line.append(make("strong",p.target.name+" · "+p.item.title),make("small",state+" · "+time(p.position)));
+        line.position=p.position;
+        line.append(make("strong",p.target.name+" · "+p.item.title),make("small",playerTime(p),"cinemaPosition"));
         if(p.item.kind!=="photo")line.append(make("small",window.mediaFormat(p)));
         const send=async(command,delta=0)=>{
-          await call("control",{id:p.id,command,position:p.position+delta});
+          await call("control",{id:p.id,command,position:line.position+delta});
           changed();await poll();
         };
         if(p.target.type==="browser"&&!p.owner){
@@ -238,13 +249,14 @@ window.cinemaUI=(()=>{
         if(p.warning)line.append(make("output",p.warning));
         group.push(line);
       }
-      now.replaceChildren(...group);
-    }catch(e){if(e.name!=="AbortError"){release();now.replaceChildren();message(e.message);}}
+      now.replaceChildren(...group);controlsKey=key;
+    }catch(e){if(e.name!=="AbortError"){release();now.replaceChildren();controlsKey="";message(e.message);}}
     finally{polling=false;if(pendingPoll){pendingPoll=false;poll();}}
   }
   function reset(){
-    project="";version++;search++;listing=null;playback++;picked=null;targets=[];start=0;
-    release();dialog.close();grid.replaceChildren();now.replaceChildren();
+    project="";window.mediaSetup.close();$("mediaConnect").hidden=true;
+    version++;search++;listing=null;playback++;picked=null;targets=[];start=0;
+    release();dialog.close();grid.replaceChildren();now.replaceChildren();controlsKey="";
     $("cinemaDetails").hidden=true;$("cinemaArt").replaceChildren();
     for(const id of ["cinemaTitle","cinemaMeta","cinemaSynopsis","cinemaCount","cinemaProfiles","cinemaTarget","cinemaDevice","cinemaTrack","cinemaFormat"])$(id).replaceChildren();
     $("cinemaForm").reset();$("cinemaSource").replaceChildren();
@@ -265,8 +277,23 @@ window.cinemaUI=(()=>{
     device();poll();
     if(choices){search++;picked=null;$("cinemaDetails").hidden=true;start=0;render({items:choices,total:choices.length});}
     else if(data.sources.length)await browse();
-    else message("Keine Quelle im Projekt. Freigaben und Plex-Onlinemodus prüfen.");
+    else{
+      search++;picked=null;start=0;$("cinemaDetails").hidden=true;
+      render({items:[],total:0});
+      message("Keine Quelle im Projekt. Über „Gerät oder Quelle hinzufügen“ eine Bibliothek auswählen.");
+    }
   }
+  function setup(kind,ref){
+    if(!project)return;
+    window.mediaSetup.open(project,kind,ref,async id=>{
+      if(!project)return;
+      if(dialog.open){
+        await open();
+        if(id&&targets.some(t=>t.id===id)){$("cinemaTarget").value=id;device();}
+      }
+    });
+  }
+  $("mediaConnect").onclick=$("cinemaSetup").onclick=()=>setup();
   $("openCinema").onclick=$("dockCinema").onclick=safe(()=>open());
   $("cinemaClose").onclick=()=>dialog.close();
   $("cinemaTarget").onchange=device;
@@ -279,10 +306,11 @@ window.cinemaUI=(()=>{
   $("cinemaPrev").onclick=safe(()=>browse(Math.max(0,start-36)));
   $("cinemaNext").onclick=safe(()=>browse(start+36));
   setInterval(()=>{if(dialog.open&&project)poll();},3000);
-  return {reset,update(data){
+  return {reset,setup,update(data){
     if((!data&&project)||(data&&data.project!==project))reset();
     if(!data)return;
-    project=data.project;$("dockCinema").hidden=false;
+    project=data.project;$("dockCinema").hidden=false;$("mediaConnect").hidden=false;
+    if(data.setup)setup(data.setup);
     if(data.choices)safe(()=>open(data.choices))();
     if(data.playing||player.id())poll();
   }};

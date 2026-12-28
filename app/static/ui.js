@@ -79,7 +79,7 @@ function signed(ok) {
   $("connectInfo").textContent=connectHint;
   audioReady=false;
   active=ok;
-  if(!ok)window.cinemaUI?.reset();
+  if(!ok){window.cinemaUI?.reset();window.deviceNoticeUI?.(null);}
   if(!ok){settingsProject=null;settingRequest++;window.dialogLearning?.reset();}
   $("main").hidden=$("logout").hidden=!ok;
   if(!ok)$("allStop").hidden=true;
@@ -152,6 +152,7 @@ async function refresh(){
       if(s.product&&node.textContent!==s.product)node.textContent=s.product;
     }
     window.cinemaUI?.update(s.cinema);
+    window.deviceNoticeUI?.(s.newDevices);
     if(s.memory)showMode(s.memory);
     if(s.dialogLearning)s.dialogLearning.voiceBrowser=s.voiceBrowser;
     window.dialogLearning?.status(s.dialogLearning,revision);

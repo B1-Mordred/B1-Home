@@ -15,6 +15,7 @@ from aiohttp import web
 
 from ..nodes.catalog import address
 from .library import NAS, Library, Plex, Problem, clean, granted, number
+from .provision import Setup, route
 from .stream import convert, file_response, proxy
 from .targets import Target
 
@@ -87,7 +88,17 @@ def config(path):
 
 
 class Gateway:
-    def __init__(self, settings, http, root=Path("/nas"), private=Path("/connections"), online=False):
+    def __init__(
+        self,
+        settings,
+        http,
+        root=Path("/nas"),
+        private=Path("/connections"),
+        online=False,
+        *,
+        store=Path("/pairs"),
+        hints=Path("/players/players.json"),
+    ):
         self.http = http
         self.bind = address(settings["bind"]) if settings.get("bind") else None
         self.library = Library(
@@ -97,11 +108,24 @@ class Gateway:
                 if r["type"] == "nas" or online
             }
         )
-        self.targets = {r["id"]: Target(r, http) for r in settings.get("targets", [])}
+        self.targets = {r["id"]: Target(r, http, store) for r in settings.get("targets", [])}
         self.sessions = {}
         self.slots = asyncio.Semaphore(2)
         self.guard = asyncio.Lock()
         self.loopback = ""
+        self.listen = None
+        self.setup = Setup(self, root, store, hints, online)
+
+    async def stream_host(self, receiver):
+        if not receiver or receiver.mode == "plex" or self.bind:
+            return self.bind
+        if not self.listen:
+            raise Problem("Lokale Adresse von B1 fehlt.")
+        host = route(receiver.ip)
+        if host == receiver.ip:
+            raise Problem("B1 ist kein Wiedergabeziel.")
+        await self.listen(host)
+        return host
 
     async def report(self, s, force=False):
         if not isinstance(s.provider, Plex) or s.receiver and s.receiver.mode == "plex":
@@ -137,13 +161,13 @@ class Gateway:
     async def expire(self):
         while True:
             await asyncio.sleep(1)
+            self.setup.expire()
             for s in list(self.sessions.values()):
                 if not s.valid():
                     await self.close(s)
 
     async def start(self, p, voice, provider, row, receiver, data):
-        if receiver and receiver.mode != "plex" and not self.bind:
-            raise Problem("Lokale Adresse von B1 fehlt.")
+        host = await self.stream_host(receiver)
         if len(self.sessions) >= 12:
             raise Problem("Zu viele aktive Wiedergaben.")
         key = secrets.token_urlsafe(32)
@@ -166,6 +190,16 @@ class Gateway:
         s = Session(key, receiver, provider, row, p, voice, mode, audio, pos, now + 35, now)
         s.start_position = pos
         async with self.guard:
+            if (
+                self.library.providers.get(provider.src["id"]) is not provider
+                or not granted(provider.src, p, voice)
+                or receiver
+                and (
+                    self.targets.get(receiver.row["id"]) is not receiver
+                    or not granted(receiver.row, p, voice)
+                )
+            ):
+                raise Problem("Freigabe hat sich geändert. Bitte erneut auswählen.")
             if receiver and any(
                 other.receiver and other.receiver.ip == receiver.ip for other in self.sessions.values()
             ):
@@ -177,7 +211,7 @@ class Gateway:
                     await receiver.command("wake")
                     await asyncio.sleep(min(15, number(receiver.row.get("wakeSeconds", 6))))
                 await receiver.start(
-                    f"http://{self.bind}:{PORT}/watch/{key}", s.mime, row, pos - s.base, provider
+                    f"http://{host}:{PORT}/watch/{key}", s.mime, row, pos - s.base, provider
                 )
             s.deadline = time.monotonic() + 15
             return {
@@ -197,6 +231,8 @@ class Gateway:
     async def run(self, data):
         p, voice, op = data["project"], data["voice"], data["op"]
         targets = {k: t for k, t in self.targets.items() if granted(t.row, p, voice)}
+        if op == "setup":
+            return await self.setup.run(p, data["action"], data["scope"], data["args"])
         if op == "state":
             return {
                 "sources": [
@@ -295,6 +331,8 @@ class Gateway:
         )
 
     async def stream(self, req, origin):
+        if origin == "lan" and req.match_info["key"] in self.setup.clips:
+            return self.setup.stream(req, req.match_info["key"])
         s = self.sessions.get(req.match_info["key"])
         if not s or not s.valid():
             raise web.HTTPForbidden()
@@ -311,6 +349,11 @@ class Gateway:
     def app(self, origin):
         app = web.Application(client_max_size=16384)
         if origin == "web":
+
+            async def registered(req):
+                return web.json_response(self.setup.registered())
+
+            app.router.add_get("/registered", registered)
             app.router.add_post("/rpc", self.rpc)
             app.router.add_get("/art", self.art)
 
@@ -371,8 +414,19 @@ async def serve():
         local = await runner("loop")
         await web.TCPSite(local, "127.0.0.1", 0).start()
         service.loopback = f"http://127.0.0.1:{local.addresses[0][1]}/watch/"
+        lan = await runner("lan")
+        listening = set()
+        lock = asyncio.Lock()
+
+        async def listen(host):
+            async with lock:
+                if host not in listening:
+                    await web.TCPSite(lan, host, PORT).start()
+                    listening.add(host)
+
+        service.listen = listen
         if service.bind:
-            await web.TCPSite(await runner("lan"), service.bind, PORT).start()
+            await listen(service.bind)
         Path(SOCKET).unlink(missing_ok=True)
         await web.UnixSite(await runner("web"), SOCKET).start()
         Path(SOCKET).chmod(0o600)

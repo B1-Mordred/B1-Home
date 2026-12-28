@@ -584,6 +584,10 @@ async def dispatch(hub, ctx, text):
         intent=Intent(confirmed.name,3,confirmed.name,*confirmed.args)
         return await execute(hub,ctx,intent)
 
+    from ..cinema import onboarding, voice as cinema
+    if onboarding.next_turn(hub.front.desk.cinema,ctx,text):
+        ctx.intent=Intent("cinema",3,"cinema","setup",text)
+        return await cinema.handle(hub,ctx,ctx.intent)
     from ..wled import voice as lights
     from ..discovery import voice as directory
     if answer:=directory.reply(ctx,text):

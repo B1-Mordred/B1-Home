@@ -84,7 +84,8 @@ class CameraFree(unittest.IsolatedAsyncioTestCase):
     async def test_music_copy_reports_actual_conversion(self):
         async with aiohttp.ClientSession() as http:
             service = gateway.Gateway({"sources": [SOURCE]}, http, self.root)
-            provider = type("Audio", (), {"details": AsyncMock(return_value={"audio": ["PCM"]})})()
+            provider = service.library.providers["films"]
+            provider.details = AsyncMock(return_value={"audio": ["PCM"]})
             row = dict(id="demo", source="films", title="Probe", kind="track", duration=14000,
                        genres="", mime="audio/wav")
             for mode, expected, mime in (("original", "original", "audio/wav"),
@@ -650,6 +651,246 @@ class CinemaWeb(speakers.Rig, unittest.IsolatedAsyncioTestCase):
         self.text = text
         self.up.message = {"content": json.dumps({"intent": label, **extra})}
         return (await (await self.speak(i)).json())["answer"]
+
+    def setup_device(self):
+        from app.discovery.lan import key
+
+        root = Path(self.temp.name)
+        store = root / ".private"
+        store.mkdir()
+        self.gw.setup.store = store
+        self.gw.setup.path = store / "media.json"
+        self.gw.setup.hints = root / "players.json"
+        self.gw.bind = "192.168.10.15"
+        ident = "ac" * 16
+        ref = key("media", ident)
+        now = time.monotonic()
+        hint = {"ip": TV["ip"], "uuid": ident, "via": "SSDP"}
+        self.gw.setup.hints.write_text(json.dumps({"at": now, "players": {ref: hint}}))
+        directory = self.front.desk.discovery
+        directory.path = root / "directory.json"
+        row = {"id": ref, "kind": "media", "via": "SSDP"}
+        directory.path.write_text(json.dumps({"at": now, "status": "ready", "items": [row]}))
+        directory.clear(P)
+
+        async def inspect(player):
+            player.identity = ("Samsung", "S90", "Salon")
+
+        self.startpatch(patch.object(targets.Target, "discover", inspect))
+        return ref
+
+    async def test_project_alerts_and_approved_setup(self):
+        ref = self.setup_device()
+        status = await (await self.client.get("/api/status")).json()
+        notice = status["newDevices"]
+        self.assertEqual(notice["count"], 1)
+        for private in (ref, TV["ip"], "Salon"):
+            self.assertNotIn(private, str(notice))
+        self.assertEqual((await self.post("discovery/seen", project=P, batch="old")).status, 409)
+        self.assertEqual((await self.post("discovery/seen", **notice)).status, 200)
+        self.assertNotIn("newDevices", await (await self.client.get("/api/status")).json())
+        denied = await self.post("cinema", project=P, op="setup", action="unlock", code="wrong")
+        self.assertNotEqual(denied.status, 200)
+        grant = (await self.api("setup", action="unlock", code=self.code))["grant"]
+        (found,) = (await self.api("setup", action="discover", grant=grant))["devices"]
+        self.assertEqual((found["ref"], found["model"], found["type"]), (ref, "S90", "samsung"))
+        self.assertNotIn(TV["ip"], str(found))
+        row = {
+            "group": "targets",
+            "ticket": found["ticket"],
+            "type": "samsung",
+            "room": "Wohnzimmer",
+            "name": "Samsung",
+            "autoWake": True,
+            "mac": "01:02:03:04:05:06",
+        }
+        for token, changes in (("bad", {}), (grant, {"voices": ["*"]})):
+            result = await self.post(
+                "cinema", project=P, op="setup", action="register", grant=token, args=row | changes
+            )
+            self.assertNotEqual(result.status, 200)
+        self.assertFalse(self.gw.targets)
+        path = self.gw.setup.hints
+        old = path.read_text()
+        path.write_text(old.replace(TV["ip"], "192.168.10.76"))
+        changed = await self.post(
+            "cinema", project=P, op="setup", action="register", grant=grant, args=row
+        )
+        self.assertNotEqual(changed.status, 200)
+        path.write_text(old)
+        saved = await self.api("setup", action="register", grant=grant, args=row)
+        restored = gateway.Gateway(
+            {"sources": []}, None, Path(self.temp.name), store=self.gw.setup.store
+        )
+        target = restored.targets[saved["id"]]
+        self.assertEqual(target.row["discovery"], ref)
+        self.assertEqual(target.row["voices"], [])
+        self.assertTrue(target.row["autoWake"])
+        self.assertEqual(self.media.registered, {ref: P})
+        directory = self.front.desk.discovery
+        directory.erase(P)
+        self.assertIsNone(directory.notice(P))
+        self.assertTrue(directory.state(P)["devices"][0]["managed"])
+        self.assertFalse((await self.api("setup", action="discover", grant=grant))["devices"])
+        self.cap(2)
+        result = await self.post(
+            "cinema",
+            project=P,
+            op="setup",
+            action="remove",
+            grant=grant,
+            args={"group": "targets", "id": saved["id"]},
+        )
+        self.assertNotEqual(result.status, 200)
+        self.assertIn(saved["id"], self.gw.targets)
+
+    async def test_nas_and_plex_source_setup(self):
+        self.setup_device()
+        person = self.register(rights=["cinema"])
+        root = Path(self.temp.name)
+        (root / "serien").mkdir()
+        (root / "link").symlink_to(root / "films")
+        grant = (await self.api("setup", action="unlock", code=self.code))["grant"]
+
+        async def setup(action, **args):
+            return await self.api("setup", action=action, grant=grant, args=args)
+
+        overview = await setup("overview")
+        self.assertIn(person, [r["id"] for r in overview["profiles"]])
+        self.assertIn("serien", overview["folders"])
+        self.assertNotIn("link", overview["folders"])
+        self.assertFalse(overview["online"])
+        args = {"group": "sources", "type": "nas", "folder": "serien", "name": "Serie"}
+        await setup("register", **args)
+        await setup("rights", id="serien", voices=[person], **args)
+        self.assertEqual(self.gw.library.providers["serien"].src["voices"], [person])
+        await setup("remove", id="serien", group="sources")
+        self.assertTrue((root / "serien").exists())
+        self.assertNotIn("serien", self.gw.library.providers)
+        offline = await self.post("cinema", project=P, op="setup", grant=grant, action="plexLogin")
+        self.assertNotEqual(offline.status, 200)
+        self.gw.setup.online = True
+        server = {
+            "name": "Archiv",
+            "provides": "server",
+            "accessToken": "token-for-test",
+            "connections": [{"uri": "https://plex.invalid"}],
+        }
+        self.gw.setup.plex_api = AsyncMock(
+            side_effect=[{"code": "TEST", "id": 42}, {"authToken": "account-test"}, [server]]
+        )
+        login = await setup("plexLogin")
+        choices = await setup("plexServers", ticket=login["ticket"])
+        self.assertNotIn("token-for-test", str(choices))
+        (ticket,) = choices["servers"]
+        saved = await setup("register", name="Archiv", group="sources", type="plex", ticket=ticket)
+        token = self.gw.setup.store / (saved["id"] + ".token")
+        self.assertEqual(token.read_text(), "token-for-test")
+        self.assertEqual(token.stat().st_mode & 0o777, 0o600)
+        self.assertNotIn("token-for-test", self.gw.setup.path.read_text())
+        await setup("remove", id=saved["id"], group="sources")
+        self.assertFalse(token.exists())
+
+    async def test_voice_setup_confirm_pair_and_probe(self):
+        self.setup_device()
+        await self.media_speaker(["cinema", "nodes", "settings", "partner", "semantic"])
+        answer = await self.request_media("Verbinde meinen Fernseher.", "mediaConnect")
+        self.assertIn("Samsung", answer)
+        question = await self.request_media("Im Wohnzimmer.", "chat", 2)
+        self.assertIn("Wohnzimmer", question)
+        self.assertFalse(self.gw.targets)
+        phrase = next(iter(self.media.setup_turns.values()))["phrase"]
+        with patch.object(targets.Target, "command", AsyncMock(return_value="OK")) as command:
+            answer = await self.request_media(phrase, "chat", 3)
+        self.assertIn("Testbild", answer)
+        self.assertEqual([x.args[0] for x in command.await_args_list], ["pair", "probe"])
+        (target,) = self.gw.targets.values()
+        self.assertEqual(target.row["room"], "Wohnzimmer")
+        self.assertEqual(target.row["voices"], [next(self.h.vault.profiles(P)).ident])
+        self.assertFalse(self.front.desk.discovery.notice(P))
+        if shutil.which("ffmpeg"):
+            with patch.object(targets.Target, "start", AsyncMock()) as start:
+                self.assertIn("Testbild", await self.request_media("Test starten", "chat", 4))
+            start.assert_awaited_once()
+            (key,) = self.gw.setup.clips
+            req = SimpleNamespace(remote="192.168.10.1", headers={"Range": "bytes=0-9"})
+            with self.assertRaises(web.HTTPForbidden):
+                self.gw.setup.stream(req, key)
+            req.remote = target.ip
+            self.assertEqual(len(self.gw.setup.stream(req, key).body), 10)
+
+    async def test_voice_setup_does_not_save_on_wrong_confirmation(self):
+        self.setup_device()
+        await self.media_speaker(["cinema", "nodes", "settings", "partner"])
+        self.assertIn("Raum", await self.request_media("Kopple den TV", "chat"))
+        await self.request_media("Im Wohnzimmer", "chat", 2)
+        await self.request_media("Ja gerne", "chat", 3)
+        self.assertFalse(self.gw.targets)
+        self.assertFalse(self.media.setup_turns)
+
+    async def test_voice_setup_using_local_classifier_and_expiry(self):
+        self.setup_device()
+        await self.media_speaker(["cinema", "nodes", "settings", "partner", "semantic"])
+        answer = await self.request_media(
+            "Könntest du bitte meinen Samsung einrichten?", "mediaConnect"
+        )
+        self.assertIn("Raum", answer)
+        await self.request_media("Im Wohnzimmer.", "chat", 2)
+        turn = next(iter(self.media.setup_turns.values()))
+        turn["expires"] = time.monotonic() - 1
+        await self.request_media(turn["phrase"], "chat", 3)
+        self.assertFalse(self.gw.targets)
+        self.assertFalse(self.media.setup_turns)
+        answer = await self.request_media("Bitte verbinde mein NAS", "mediaAddSource", 4)
+        self.assertIn("Browser", answer)
+        self.assertEqual(
+            (await (await self.client.get("/api/status")).json())["cinema"]["setup"], "nas"
+        )
+        self.assertNotIn("setup", (await (await self.client.get("/api/status")).json())["cinema"])
+
+    async def test_playback_rechecks_source_after_setup_change(self):
+        self.setup_device()
+        grant = (await self.api("setup", action="unlock", code=self.code))["grant"]
+        person = self.register(rights=["cinema"])
+        provider = self.gw.library.providers["films"]
+        (row,) = await provider.scan()
+
+        async def change(item):
+            await self.api(
+                "setup",
+                grant=grant,
+                action="rights",
+                args={"id": "films", "group": "sources", "voices": []},
+            )
+            return {"audio": [], "duration": 60000}
+
+        provider.details = change
+        with self.assertRaises(library.Problem):
+            await self.gw.start(P, person, provider, row, None, {})
+        self.assertFalse(self.gw.sessions)
+        restored = gateway.Gateway(
+            {"sources": [SOURCE | {"voices": ["*"]}]},
+            None,
+            Path(self.temp.name),
+            store=self.gw.setup.store,
+        )
+        self.assertFalse(restored.library.allowed(P, person))
+
+    async def test_voice_setup_private_room_only(self):
+        from app.speakers import terminal
+
+        self.setup_device()
+        await self.media_speaker(["cinema", "nodes", "settings", "partner"])
+        person = next(self.h.vault.profiles(P))
+        world = self.front.desk.world
+        room = self.living_station()
+        args = (person, "Verbinde meinen Fernseher", lambda: None, self.h.sound.epoch)
+        with self.assertRaises(ValueError):
+            await terminal.answer(world, self.h, dict(room, shared=True), *args, workspace=False)
+        self.assertFalse(self.media.setup_turns)
+        answer, _, _ = await terminal.answer(world, self.h, room, *args, workspace=False)
+        self.assertIn("Raum", answer)
+        self.assertFalse(self.gw.targets)
 
     async def test_free_media_from_private_room_terminal(self):
         from app.speakers import terminal

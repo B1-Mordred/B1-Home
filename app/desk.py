@@ -145,7 +145,7 @@ class Desk:
            UNION SELECT project FROM partner_models UNION SELECT project FROM partner_skills UNION SELECT project FROM partner_notes
            UNION SELECT project FROM house_data UNION SELECT project FROM house_events
            UNION SELECT project FROM adapter_docs UNION SELECT project FROM adapter_library
-           UNION SELECT project FROM cinema_history UNION SELECT project FROM discovery_labels UNION SELECT project FROM wled_lights UNION SELECT project FROM vacuums UNION SELECT project FROM vacuum_events
+           UNION SELECT project FROM cinema_history UNION SELECT project FROM discovery_ack UNION SELECT project FROM discovery_labels UNION SELECT project FROM wled_lights UNION SELECT project FROM vacuums UNION SELECT project FROM vacuum_events
            UNION SELECT project FROM node_rooms UNION SELECT project FROM node_devices
            UNION SELECT project FROM world_items UNION SELECT project FROM world_events UNION SELECT project FROM world_lessons UNION SELECT project FROM world_stations
            UNION SELECT project FROM life_records UNION SELECT project FROM life_events UNION SELECT project FROM locations""")]
