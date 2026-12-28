@@ -479,6 +479,53 @@ class CinemaWeb(speakers.Rig, unittest.IsolatedAsyncioTestCase):
         await self.api("control", tab=a, id=current["id"], command="stop")
         self.assertEqual((await self.api("list", order="resume"))["items"][0]["offset"], 16000)
 
+    async def test_wipe_revokes_pending_media_without_changing_policy(self):
+        self.cap(2)
+        desk = self.front.desk
+        with desk.db:
+            desk.db.execute("INSERT INTO cinema_history VALUES('Andere','','a','b',5000,0,'')")
+        for active in (False, True):
+            play = await self.play()
+            v = self.media.local(self.s)
+            await self.api("event", id=play["id"], state="playing", position=14000)
+            v.seen = True
+            if not active:
+                await self.api("control", id=v.id, command="stop")
+                self.assertEqual(len(self.media.history(v.access)), 1)
+            epoch = desk.policy.view(P)["epoch"]
+            with desk.db:
+                desk.wipe(P)
+            await asyncio.gather(v.task, return_exceptions=True)
+            self.assertEqual(desk.policy.view(P)["epoch"], epoch)
+            with self.assertRaises(ValueError):
+                v.access.check()
+            self.assertEqual(self.media.history(self.media.access(self.s)), {})
+            self.assertIsNone(self.media.local(self.s))
+            self.assertEqual(desk.db.execute(
+                "SELECT position FROM cinema_history WHERE project='Andere'"
+            ).fetchone()[0], 5000)
+
+        real = self.media.call
+
+        async def erase_during_start(access, op, **args):
+            result = await real(access, op, **args)
+            if op == "start":
+                with desk.db:
+                    desk.wipe(P)
+            return result
+
+        with patch.object(self.media, "call", side_effect=erase_during_start):
+            (item,) = (await self.api("list"))["items"]
+            response = await self.post("cinema", project=P, op="start", target="browser",
+                                       source=item["source"], id=item["id"])
+            self.assertEqual(response.status, 403)
+        self.assertFalse(self.media.active)
+        self.assertFalse(self.gw.sessions)
+        play = await self.play()
+        await self.api("event", id=play["id"], state="playing", position=7000)
+        await self.api("event", id=play["id"], state="stopped", position=7000)
+        self.assertEqual((await self.api("list", order="resume"))["items"][0]["offset"], 7000)
+
     async def test_auto_wake_requires_device_control(self):
         self.cap(2)
         receiver = targets.Target(

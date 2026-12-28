@@ -8,6 +8,8 @@ Die Mediathek ist optional. Sie durchsucht mehrere Quellen im selben Projekt und
 
 Ab Gedächtnisstufe 2 aktualisiert **Weiterschauen** nach dem Stoppen den gespeicherten Stand im Projekt. Bei bekannter Dauer wird ab 96 % die Fortsetzungsposition gelöscht. Eine gespeicherte Null hat Vorrang vor älteren Angaben der Quelle. Bei einer verkleinerten Trefferliste führt das Blättern zur letzten verfügbaren Seite.
 
+Das Löschen des Projektgedächtnisses beendet die Wiedergaben im Projekt. Ein noch ausstehender Start wird verworfen. Auch verspätete Positionsmeldungen können den gelöschten Verlauf nicht erneut anlegen.
+
 ## Einrichtung auf B1
 
 Die folgenden Schritte sind für eine **Betriebsinstallation** mit dem Stand dieses Feature-Branches vorgesehen. Im Entwicklungsklon bleiben alle Dienste aus. Voraussetzung sind Linux, Docker Compose, ein eingerichteter JARVIS-Arbeitsplatz und die üblichen lokalen Einstellungen für Speicher und Arbeitsplatz. Der Build benötigt Zugriff auf die Paketquellen oder vorab bereitgestellte Images.

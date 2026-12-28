@@ -33,6 +33,7 @@ class Access:
     serial: str = ""
     origin: object = None
     identity: str = ""
+    generation: int = 0
 
     def check(self, level=2, lights=False):
         d, p, s = self.desk, self.project, self.session
@@ -40,6 +41,7 @@ class Access:
             not d.cinema.enabled
             or d.front.remote
             or d.initiative.private(p)
+            or self.generation != d.cinema.generations.get(p, 0)
             or self.epoch != d.policy.view(p)["epoch"]
         ):
             raise ValueError()
@@ -127,6 +129,7 @@ class Cinema:
         self.pending = set()
         self.choices = {}
         self.revisions = {}
+        self.generations = {}
         self.http = None
         desk.db.executescript(SCHEMA)
 
@@ -144,12 +147,15 @@ class Cinema:
             await self.http.close()
 
     def erase(self, p):
+        # Even if policy stays at level 2, no earlier start, stop or delayed save may survive.
+        self.generations[p] = self.generations.get(p, 0) + 1
         self.d.db.execute("DELETE FROM cinema_history WHERE project=?", (p,))
         self.revisions.pop(p, None)
         self.choices = {k: v for k, v in self.choices.items() if k[0] != p}
         for player in list(self.active.values()):
             if player.access.project == p:
-                player.task.cancel()
+                # finish() also handles a watcher cancelled before its coroutine first runs.
+                asyncio.create_task(self.finish(player))
 
     def access(self, s, voice="", serial="", origin=None):
         p = s["project"]
@@ -162,6 +168,7 @@ class Cinema:
             serial,
             origin,
             origin["identity"] if origin else "",
+            generation=self.generations.get(p, 0),
         )
 
     async def call(self, a, op, **args):
@@ -309,6 +316,7 @@ class Cinema:
 
     def save(self, v):
         a = v.access
+        a.check()
         if not (v.seen or v.played) or self.d.policy.limit(a.project, "memory") < 2:
             return
         item = v.result["item"]
