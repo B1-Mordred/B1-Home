@@ -5,6 +5,11 @@
   const keys=["name","soul","tone","length","wit","humor","curiosity","initiative","directness","pause","room","voice","speaker","speed","variation","volume"];
   let settings, voices=[], defaults, revision=0, pending=false, player=null;
   const message=text=>$("characterMessage").textContent=text;
+  const resetNotice=document.createElement("small");
+  resetNotice.id="characterResetNotice";
+  resetNotice.hidden=true;
+  resetNotice.textContent="„Übernehmen“ ersetzt alle Persönlichkeitsprofile auf B1, löscht eigene Kopien und übernimmt den Aktivierungstext für alle Eingänge.";
+  field("save").parentElement.after(resetNotice);
   const more=$("moreVoice"),extra=$("voiceOptions"),arc=$("tempoHit");
   function expand(on){
     extra.hidden=!on;more.setAttribute("aria-expanded",String(on));
@@ -99,8 +104,14 @@
     settings.profiles.splice(settings.active,1);settings.active=0;render();
     message("Entfernen wird erst mit Übernehmen gespeichert.");
   };
-  field("reset").onclick=()=>{
-    settings=structuredClone(defaults);render();message("Vorgaben geladen. Übernehmen speichert sie.");
+  field("reset").onclick=async()=>{
+    if(!settings||pending||!panel.open)return;
+    const mark=revision;
+    const accepted=await window.askSetting(panel,"Drei Werksprofile laden?",
+      "Der aktuelle Entwurf geht sofort verloren. Der Aktivierungstext wird auf „Hey Jarvis“ gesetzt. "+resetNotice.textContent);
+    if(!accepted||mark!==revision||!active||!panel.open||pending)return;
+    settings=structuredClone(defaults);render();resetNotice.hidden=false;
+    message("Vorgaben im Entwurf. Schließe den Bereich ohne Übernehmen, um die gespeicherten Profile zu behalten.");
   };
   async function send(action){
     if(pending||!active||!panel.open)return;
@@ -171,10 +182,12 @@
   };
   let savedIndex,savedValues;
   function saved(){
+    resetNotice.hidden=true;
     savedIndex=settings.active;
     savedValues={...settings.profiles[savedIndex]};
   }
   panel.ontoggle=()=>{
+    window.cancelSetting(panel);resetNotice.hidden=true;
     revision++;pending=false;editor.hidden=true;stopPreview();settings=undefined;message("");
     expand(false);window.consoleUI.seat();
     if(panel.open){$("preferences").scrollTop=0;send("get");}
