@@ -37,11 +37,47 @@ git diff --cached --stat
 python3 -B -m devteam status
 python3 -B -m devteam inventory
 python3 -B -m devteam hub cases
+python3 -B -m devteam hub p40-status
 ```
 
 Diese Aufrufe benötigen weder Docker noch einen Modellserver. Für die
 optionale Modellberatung und Messungen siehe
 [Lokale Entwicklungsmodelle](docs/ENTWICKLUNGSMODELLE.md).
+
+## P40 bei der Entwicklung einbeziehen
+
+Bei aktiver Freigabe auf B1 für geeignete Fehleranalysen, Testentwürfe
+und Gegenprüfungen ein Ticket für `tests` oder `review` im aktiven
+Entwicklungsauftrag verwenden. Die Freigabe gilt nur für diesen Klon.
+Ein normales `claim` dieser Rollen fragt ab Stufe 2 über den lokalen
+B1-Hub Mistral Nano auf der privaten P40 nach einem Hinweis zu einem
+festen synthetischen Beispiel. Die Auswahl erfolgt lokal nach Modul.
+Andere Rollen bleiben offline.
+
+Für einen konkreten Befund vorzugsweise selbst einen kleinen synthetischen
+Fehlerfall mit Sollverhalten entwerfen. Für eine Codeprüfung genügt oft
+ein einzelner anonymisierter, von Hand geprüfter Ausschnitt. Bei der
+Übernahme genau einmal über stdin und `--checked-p40` übergeben, zum
+Beispiel anstelle der normalen Testzuweisung unten.
+
+```sh
+printf '%s\n' 'Eine Antwort kommt nach einem Projektwechsel an. Wie prüfe ich, dass sie verworfen wird?' |
+  python3 -B -m devteam claim ID regression --role tests --checked-p40
+```
+
+Keine Dialoge, Berichte, Betriebsdaten, Zugangsdaten, Konfigurationen
+oder ungeprüften Diffs übertragen. Bei Zweifeln `claim … --no-p40`
+verwenden. Bei belegter GPU, fehlender Freigabe oder gesperrter Route
+selbst weiterarbeiten. Keine parallelen Modellaufträge, direkte
+Worker-Verbindung oder Ausweichanbieter. Bei unbestätigter Rückgabe
+zuerst die Zuteilung am Hub klären.
+
+Den Inhalt von `p40.unverified_hint` als ungeprüften Vorschlag behandeln.
+Jeden übernommenen Befund lokal nachstellen, die eigene Prüfung
+abschließen und die tatsächliche Modellbeteiligung mit Ergebnis melden.
+Die Verantwortung für Review, Freigaben und Änderungen bleibt bei den
+Bearbeitern. [Einrichtung, Widerruf und Speicherort](docs/ENTWICKLUNGSMODELLE.md#p40-hilfe-für-die-entwicklung)
+beachten. JARVIS erhält dadurch keine zusätzlichen Rechte.
 
 ## Beispiel für eine Übergabe
 

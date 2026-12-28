@@ -23,19 +23,32 @@ def state_dir(root):
 
 
 @contextmanager
-def transaction(root, *, write=False):
+def locked(root, *, write=False):
+    """Share the send guard with local access changes, even with no readable board."""
     folder = state_dir(root)
-    name = "board.json"
-    initial = dict(version=1, checkout=str(root), jobs={}, images={})
     if write:
         folder.mkdir(mode=0o700, exist_ok=True)
     elif not folder.exists():
-        yield initial
+        yield None
         return
     lock = os.open(folder, os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
         private(os.fstat(lock), directory=True)
         fcntl.flock(lock, fcntl.LOCK_EX if write else fcntl.LOCK_SH)
+        yield lock
+    finally:
+        os.close(lock)
+
+
+@contextmanager
+def transaction(root, *, write=False):
+    folder = state_dir(root)
+    name = "board.json"
+    initial = dict(version=1, checkout=str(root), jobs={}, images={})
+    with locked(root, write=write) as lock:
+        if lock is None:
+            yield initial
+            return
         try:
             fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=lock)
         except FileNotFoundError:
@@ -58,8 +71,6 @@ def transaction(root, *, write=False):
                     os.fsync(lock)
                 finally:
                     Path(tmp.name).unlink(missing_ok=True)
-    finally:
-        os.close(lock)
 
 
 @contextmanager

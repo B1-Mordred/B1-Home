@@ -174,10 +174,12 @@ def catalog(config, data, *, p40=False):
     return allowed, blocked
 
 
-def tls(root):
+def tls(root, *, expected=None):
     """Use only the operator-verified public Hub CA, never proxy, keylog or trust-store variables."""
     try:
         pem = read_private(root, "hub-ca.crt", 16384)
+        if expected is not None and hashlib.sha256(pem.encode("ascii")).hexdigest() != expected:
+            raise ValueError
         if not re.fullmatch(
                 r"-----BEGIN CERTIFICATE-----[A-Za-z0-9+/=\r\n]+-----END CERTIFICATE-----\s*", pem):
             raise ValueError
@@ -188,6 +190,13 @@ def tls(root):
         raise ValueError("Geprüftes öffentliches Hub-CA-Zertifikat .git/b1-dev/hub-ca.crt (0600) erforderlich") from None
 
 
+def validate_key(key):
+    # Service API key format from the B1 control plane. Reject session and bootstrap credentials.
+    if not isinstance(key, str) or not re.fullmatch(r"b1k_[a-zA-Z0-9_-]{11}\.[a-zA-Z0-9_-]{43}", key):
+        raise ValueError("Ungültiger Entwicklungszugang")
+    return key
+
+
 def credential():
     with warnings.catch_warnings():
         warnings.simplefilter("error", getpass.GetPassWarning)
@@ -195,10 +204,7 @@ def credential():
             key = getpass.getpass("Separater Hub-Entwicklungszugang (verdeckt): ")
         except (getpass.GetPassWarning, EOFError, OSError):
             raise ValueError("Verdeckte Eingabe am eigenen Terminal erforderlich") from None
-    # Service API key format from the B1 control plane. Reject session and bootstrap credentials.
-    if not re.fullmatch(r"b1k_[a-zA-Z0-9_-]{11}\.[a-zA-Z0-9_-]{43}", key):
-        raise ValueError("Ungültiger Entwicklungszugang")
-    return key
+    return validate_key(key)
 
 
 class Loopback(http.client.HTTPSConnection):
@@ -211,10 +217,10 @@ class Loopback(http.client.HTTPSConnection):
 
 
 class Client:
-    def __init__(self, root, *, config=None):
+    def __init__(self, root, *, config=None, access=None, expected_ca=None):
         self.config = routes(root) if config is None else config
-        self.context = tls(root)
-        self._key = credential()
+        self.context = tls(root, expected=expected_ca) if expected_ca else tls(root)
+        self._key = credential() if access is None else validate_key(access)
 
     def _request(self, send_guard, body=None):
         if body is None:
@@ -316,6 +322,20 @@ class Client:
         data, headers, elapsed = self._exchange("POST", "/v1/chat/completions", send_guard, body,
                                                  run_id=run_id, expires=expires)
         return self._message(model, data, headers), elapsed, data.get("usage")
+
+    def leased_hint(self, lease, instruction, text, send_guard):
+        """P40-specific path. Normal chat and the fixed benchmark stay separate."""
+        model = lease.model
+        if (lease.client is not self or not lease.release_needed or lease.released or lease.generation is None
+                or not re.fullmatch(r"dev-[0-9a-f]{32}", lease.run_id)
+                or model.host != "P40" or model.runtime != "lan-qwen-worker"
+                or model.runtime != self.config.p40_worker or model.alias != NANO
+                or model.resolved != self.config.p40_ref):
+            raise ValueError("Keine aktive P40-Zuteilung für Nano")
+        body = self._body(model, instruction, text)
+        data, headers, elapsed = self._exchange("POST", "/v1/chat/completions", send_guard, body,
+                                                 run_id=lease.run_id, expires=lease.expires)
+        return self._message(model, data, headers), elapsed
 
     @staticmethod
     def _body(model, instruction, text):

@@ -6,7 +6,7 @@ from pathlib import Path
 import subprocess
 import sys
 
-from . import benchmark, board, hub, measurement, models, verify
+from . import benchmark, board, hub, measurement, models, p40, p40_access, verify
 from .checkout import Checkout
 from .resources import P40Capacity
 from .store import transaction
@@ -33,6 +33,23 @@ def parser():
     actions = hub.add_subparsers(dest="operation", required=True)
     actions.add_parser("cases", help="Synthetische Aufgaben offline anzeigen")
     actions.add_parser("compare", help="Messungen eines Auftrags offline vergleichen").add_argument("id")
+    actions.add_parser("p40-off", help="P40-Hilfe lokal widerrufen und gespeicherten Zugang entfernen")
+    actions.add_parser("p40-status", help="Lokale P40-Freigabe ohne Netz prüfen")
+    for action, description in (("p40-on", "Automatische Hinweise bei tests und review aktivieren"),
+                                ("advise-p40", "Einmaliger Hinweis zu geprüftem stdin auf der privaten P40")):
+        cmd = actions.add_parser(action, help=description, allow_abbrev=False)
+        cmd.add_argument("--confirmed-p40", action="store_true", required=True,
+                         help="Rein private, feste P40-Route über den lokalen Hub geprüft")
+        cmd.add_argument("--allow-load", action="store_true", required=True,
+                         help="Hub darf Nano auf freier P40 vorbereiten oder ein ungenutztes Modell wechseln")
+        if action == "p40-on":
+            cmd.add_argument("--save-access", action="store_true", required=True,
+                             help="Entwicklungszugang für diesen Klon privat außerhalb von Git speichern")
+        else:
+            cmd.add_argument("id")
+            cmd.add_argument("ticket")
+            cmd.add_argument("--checked", action="store_true", required=True,
+                             help="Bereinigtes Beispiel selbst geprüft")
     for action, help_text in (("status", "Lokale Modellrouten abfragen, ohne Inferenz"),
                               ("bench", "Eine Version mit den synthetischen Fällen messen"),
                               ("advise", "Einen Hinweis zu bereinigtem stdin anfordern")):
@@ -87,11 +104,15 @@ def parser():
     for action, help_text in (("claim", "Nächste freie Rolle übernehmen"), ("release", "Zuweisung lösen"),
                               ("done", "Ergebnis übergeben"), ("approve", "Review bestätigen"),
                               ("revise", "Korrektur anfordern"), ("advise", "Lokalen Hinweis zu stdin anfordern")):
-        cmd = cmds.add_parser(action, help=help_text)
+        cmd = cmds.add_parser(action, help=help_text, allow_abbrev=False)
         cmd.add_argument("id")
         cmd.add_argument("agent" if action == "claim" else "ticket")
         if action == "claim":
             cmd.add_argument("--role", choices=board.ROLES)
+            mode = cmd.add_mutually_exclusive_group()
+            mode.add_argument("--no-p40", action="store_true", help="Nur offline zuweisen")
+            mode.add_argument("--checked-p40", action="store_true",
+                              help="Geprüften stdin-Ausschnitt statt eines festen Beispiels verwenden")
         elif action == "advise":
             cmd.add_argument("--confirmed-local", action="store_true", required=True,
                              help="Lokale CPU-Inferenz und freie Instanz explizit bestätigt")
@@ -143,6 +164,15 @@ def dispatch(args):
                 return models.compare(board.get(db, args.id), repo)
         if args.operation == "status":
             return models.hub_status(repo)
+        if args.operation == "p40-on":
+            return p40_access.enable(repo, confirmed=args.confirmed_p40, allow_load=args.allow_load,
+                                     save_access=args.save_access)
+        if args.operation == "p40-off":
+            return p40_access.disable(repo)
+        if args.operation == "p40-status":
+            return p40_access.status(repo.root)
+        if args.operation == "advise-p40":
+            return p40.advise(repo, args.id, args.ticket, p40_input(), once=True)
         if args.operation == "measure":
             return measurement.run(repo, args.id, args.ticket, args.target, confirmed=args.confirmed_local,
                                    p40=args.confirmed_p40, allow_load=args.allow_load)
@@ -175,6 +205,18 @@ def dispatch(args):
         if sys.stdin.isatty():
             raise ValueError("Bereinigten Text über stdin übergeben")
         return models.advise(repo, args.id, args.ticket, sys.stdin.buffer.read(8193))
+    if action == "claim":
+        if args.checked_p40 and args.role not in p40.INSTRUCTIONS:
+            raise ValueError("Für geprüfte Eingaben --role tests oder --role review wählen")
+        raw = p40_input() if args.checked_p40 else None
+        with transaction(repo.root, write=True) as db:
+            job = board.get(db, args.id)
+            assignment = board.claim(job, repo, args.agent, args.role)
+            assignment["hub_suggestion_only"] = models.handoff(job, repo, assignment["role"])
+        # Commit the ticket before any network operation. Cancellation must remain possible.
+        if not args.no_p40 and assignment["role"] in p40.INSTRUCTIONS:
+            assignment["p40"] = p40.advise(repo, args.id, assignment["ticket"], raw)
+        return assignment
     with transaction(repo.root, write=True) as db:
         if action == "plan":
             job = board.create(db, repo, args.title, args.paths, args.level)
@@ -190,13 +232,17 @@ def dispatch(args):
                 return dict(removed=args.id)
             elif action == "reopen":
                 board.reopen(job, repo, args.role, args.summary)
-            elif action == "claim":
-                assignment = board.claim(job, repo, args.agent, args.role)
-                assignment["hub_suggestion_only"] = models.handoff(job, repo, assignment["role"])
-                return assignment
             else:
                 board.complete(job, repo, args.ticket, action, getattr(args, "summary", ""))
         return board.status(job, repo)
+
+
+def p40_input():
+    if sys.stdin.isatty():
+        raise ValueError("Geprüftes Beispiel über stdin erforderlich")
+    raw = sys.stdin.buffer.read(8193)
+    p40.screened(raw)
+    return raw
 
 
 def main():

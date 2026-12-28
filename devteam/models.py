@@ -24,7 +24,7 @@ NANO = hub.NANO
 BIENE = "bienenelfe-1-1-75b-32k"
 HUB = {
     QWEN: "Strata Compact, 32K. Zuordnung und Version vorab prüfen.",
-    NANO: "Auf P40 nur für die festen synthetischen Messungen.",
+    NANO: "Auf P40 für die synthetischen Messungen sowie separat freigegebene Test- und Reviewhinweise.",
     BIENE: "Vorschlag für Dokumentation, Verfügbarkeit ungeprüft.",
 }
 # Relative preferences, not benchmarks. An unknown model is never selected on name similarity.
@@ -53,7 +53,7 @@ def recommendation(role, paths):
     elif role == "review" or substantial(paths):
         name, why = QWEN, "Unabhängige Prüfung oder mehrere gekoppelte Komponenten"
     else:
-        name, why = QWEN, "Lokale Teilaufgabe auf B1. Nano auf P40 ist nur für Messungen vorgesehen."
+        name, why = QWEN, "Lokale Teilaufgabe auf B1. Die optionale P40-Hilfe wird getrennt geprüft."
     return dict(model=name, reason=why, evidence=HUB[name], automatic=False)
 
 
