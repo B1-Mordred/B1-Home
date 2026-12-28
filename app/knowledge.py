@@ -23,6 +23,32 @@ UNAVAILABLE = (TimeoutError,aiohttp.ClientError,OSError,ValueError,TypeError,Key
 DEFAULT = "Allgemein"
 
 
+def wipe_access(front,project):
+    """Snapshot only profile metadata and limits. Never read or expose voice samples."""
+    desk=getattr(front,"desk",None)
+    if not desk:
+        return "",False,b""
+    rights=desk.policy.view(project)
+    version=hashlib.sha256(json.dumps(rights,sort_keys=True).encode())
+    profiles=0
+    if getattr(front,"speakers",None):
+        for row in front.speakers.vault.db.execute("""SELECT p.id,p.name,p.role,r.rights FROM profiles p
+                LEFT JOIN voice_rights r ON p.id=r.id WHERE p.project=? ORDER BY p.id""",(project,)):
+            version.update(json.dumps(tuple(row)).encode())
+            profiles+=1
+    level=rights["level"]
+    lines=[f"Stimmprofile im Projekt · {profiles}"]
+    if profiles:
+        lines.append("Die Stimmprüfung mit diesen Profilen entfällt. Profile bei Bedarf neu einrichten. "
+                     "Das reguläre Backup enthält keine Stimmprofile. Lokalen Anmeldecode eingeben.")
+    lines.append(f"Projektstufe {level} wird auf Stufe 2 zurückgesetzt." if level>2 else
+                 f"Projektstufe {level} bleibt erhalten.")
+    higher=sum(v>2 for v in rights["tools"].values())
+    if higher:
+        lines.append(f"Werkzeuggrenzen über Stufe 2 · {higher}. Sie werden auf Stufe 2 zurückgesetzt.")
+    return "\n".join(lines),bool(profiles),version.digest()
+
+
 def wipe_overview(db,project,desk_enabled):
     """Describe the organizer and playback data actually removed by this wipe path."""
     tables={r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
@@ -412,6 +438,9 @@ class Knowledge:
                            AND (instr(body,?) OR instr(answer,?))""",(scope,row["body"],row["body"]))
             elif op=="wipe":
                 from . import inventory, authority, dialog_learning
+                access=wipe_access(self.front,scope)
+                if access!=pending.get("wipeAccess"):
+                    return fail(409,"Stimmprofile oder Stufen geändert. Löschumfang erneut prüfen.")
                 if wipe_overview(db,scope,bool(getattr(self.front,"desk",None)))!=pending.get("overview"):
                     return fail(409,"Mein Tag, Mailarchiv oder Medienverlauf geändert. Löschumfang erneut prüfen.")
                 diagnostics=dialog_learning.scope(db,scope)
@@ -428,7 +457,7 @@ class Knowledge:
                         authority.credentials(self.front, data.get("code", ""))
                     except ValueError:
                         return fail(403,"Inventarfreigabe und lokalen Anmeldecode prüfen.")
-                elif diagnostics:
+                elif diagnostics or access[1]:
                     try:
                         authority.credentials(self.front,data.get("code",""))
                     except ValueError:
@@ -474,6 +503,7 @@ class Knowledge:
         inventory_rows=[]
         diagnostics=()
         overview=None
+        access=None
         ident=data.get("id")
         kind,body=data.get("kind"),data.get("body")
         if op=="add":
@@ -485,8 +515,9 @@ class Knowledge:
             diagnostics=dialog_learning.scope(self.store.db,scope)
             inventory_rows=inventory.wipe_scope(self.store.db, scope)
             overview=wipe_overview(self.store.db,scope,bool(getattr(self.front,"desk",None)))
+            access=wipe_access(self.front,scope)
             label=("Projektgedächtnis und weitere Projektdaten endgültig löschen, einschließlich Gesprächen, "
-                   "Index, Aufträgen, Regeln, Hinweisen und Skills.\n"+overview[0])
+                   "Index, Aufträgen, Regeln, Hinweisen und Skills.\n"+access[0]+"\n"+overview[0])
             if diagnostics:
                 label+="\nAuch Lernmodus, Dialogdiagnosen und Beispiele löschen."
             if inventory_rows:
@@ -516,5 +547,7 @@ class Knowledge:
         token=secrets.token_hex(16)
         session["rememberPending"]={"token":token,"until":time.monotonic()+60,"scope":scope,
                                     "args":(op,ident,kind,body),"dialogScope":diagnostics,"overview":overview,
+                                    "wipeAccess":access,
                                     "inventory":[(r[0],r[1]) for r in inventory_rows]}
-        return web.json_response({"token":token,"label":scope+" · "+label,"sensitive":bool(inventory_rows or diagnostics)})
+        sensitive=bool(inventory_rows or diagnostics or access and access[1])
+        return web.json_response({"token":token,"label":scope+" · "+label,"sensitive":sensitive})

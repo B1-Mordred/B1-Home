@@ -252,6 +252,37 @@ class Rig:
 
 
 class Flow(Rig, unittest.IsolatedAsyncioTestCase):
+    async def test_wipe_discloses_profile_and_limits_and_rechecks_personal_confirmation(self):
+        async def preview():
+            return await (await self.post("knowledge",action="wipe")).json()
+
+        async def confirm(proposal,code=""):
+            return (await self.post("knowledge",action="confirm",token=proposal["token"],code=code)).status
+
+        empty=await preview()
+        self.assertFalse(empty["sensitive"])
+        ident=self.register(name="Stimmprobe")
+        self.assertEqual(await confirm(empty,self.code),409)
+        first=await preview()
+        self.assertTrue(first["sensitive"])
+        for note in ("Stimmprofile im Projekt · 1","Stimmprüfung","Projektstufe 4","auf Stufe 2","Werkzeuggrenzen"):
+            self.assertIn(note,first["label"])
+        self.assertNotIn("Stimmprobe",first["label"])
+        self.h.vault.change(self.p,ident,profiles.details(dict(fields(),name="Neue Probe")))
+        self.assertEqual(await confirm(first,self.code),409)
+        self.assertEqual(await confirm(await preview()),403)
+        self.assertEqual(self.front.desk.policy.view(self.p)["level"],4)
+        self.assertEqual(len(list(self.h.vault.profiles(self.p))),1)
+        fresh=await preview()
+        self.h.vault.enroll("Nebenprojekt",profiles.details(fields()),references())
+        self.assertEqual(await confirm(fresh,self.code),200)
+        self.assertFalse(list(self.h.vault.profiles(self.p)))
+        self.assertEqual(len(list(self.h.vault.profiles("Nebenprojekt"))),1)
+        rights=self.front.desk.policy.view(self.p)
+        self.assertEqual(rights["level"],2)
+        self.assertTrue(all(n<=2 for n in rights["tools"].values()))
+        self.assertIn("Projektstufe 2 bleibt erhalten",(await preview())["label"])
+
     async def test_browser_reports_rejected_clips_without_spoken_feedback_or_retries(self):
         self.register(rights=["context"])
         await self.arm()
