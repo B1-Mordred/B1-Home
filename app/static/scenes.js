@@ -123,6 +123,7 @@ window.dayScene=({show})=>{
     const now=new Date(),dateAtNoon=new Date(day(now)+"T12:00Z");
     dateAtNoon.setUTCDate(dateAtNoon.getUTCDate()+offset);
     date=day(dateAtNoon);lastMinute=day(now)+time(now);
+    $("dayAdd").dataset.date=date;
     $("dayDate").textContent=dateAtNoon.toLocaleDateString("de-DE",{...zone,weekday:"long",day:"numeric",month:"long"});
     $("dayNow").hidden=!offset;
     if(lookup&&lookup.date!==date)invalidate();
@@ -186,10 +187,6 @@ window.dayScene=({show})=>{
   $("dayPrev").onclick=()=>{offset--;paint();};
   $("dayNext").onclick=()=>{offset++;paint();};
   $("dayNow").onclick=()=>{offset=0;paint();};
-  $("dayAdd").onclick=()=>{
-    $("newCard").click();$("entryType").value="event";$("entryType").onchange();
-    $("entryDue").value=date+"T09:00";$("entryEnd").value=date+"T10:00";
-  };
   setInterval(()=>{
     if(!data||document.hidden||$("personal").hidden||track.contains(document.activeElement))return;
     const now=new Date();

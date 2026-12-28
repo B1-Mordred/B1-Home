@@ -75,14 +75,25 @@ window.jarvisUI=({panel,levels,sendAction,confirmAction,action,bind,options,bloc
       Body:item.body,Parent:item.parent||0}))$("entry"+key).value=value??"";
     syncType();
   }
-  function focusEdit(item){
+  async function focusEdit(item,after){
+    const version=cardVersion;
+    if(cardDirty&&!await confirmAction("Offenen Kartenentwurf verwerfen und wechseln?\nMit Abbrechen bleiben alle Eingaben erhalten."))return;
+    if(!panel.open||version!==cardVersion)return;
     edit(item);
     $("agendaEdit").open=true;
     $("entryTitle").focus();
+    after?.();
   }
   $("entryType").onchange=syncType;
-  $("newCard").onclick=()=>focusEdit();
-  $("clearCard").onclick=()=>edit();
+  bind("newCard",()=>focusEdit());
+  bind("clearCard",()=>edit());
+  bind("dayAdd",()=>{
+    const day=$("dayAdd").dataset.date;
+    return focusEdit({kind:"event"},()=>{
+      $("entryDue").value=day+"T09:00";
+      $("entryEnd").value=day+"T10:00";
+    });
+  });
   function missingMode(on){
     $("copyMissingCard").hidden=!on;
     $("storeCard").hidden=on;
@@ -176,8 +187,7 @@ window.jarvisUI=({panel,levels,sendAction,confirmAction,action,bind,options,bloc
           const box=block($("entryLinks"),"Verknüpft mit #"+params.id+" · alle Filter");
           for(const c of data.cards.filter(c=>c.parent===params.id)){
             box.append(action(labels[c.kind]+" #"+c.id+" · "+c.title,async()=>{
-              focusEdit((await ask("detail",{id:c.id})).item);
-              $("entryParent").focus();
+              await focusEdit((await ask("detail",{id:c.id})).item,()=>$("entryParent").focus());
             }));
           }
           e.field=box.querySelector("button");
@@ -210,8 +220,7 @@ window.jarvisUI=({panel,levels,sendAction,confirmAction,action,bind,options,bloc
         if(await confirmAction(notice)&&panel.open)saveDownload(await ask("export",{id}));
       }),action("Als Vorlage",async()=>{
         const {item}=await detail();
-        focusEdit({...item,id:0,parent:0,done:false});
-        return "Neuer Entwurf mit Kontakt, Priorität und Erinnerung. Erst nach Bestätigung im Projekt gespeichert.";
+        await focusEdit({...item,id:0,parent:0,done:false});
       }));
       if(kind==="draft")row.append(action("EML",async()=>saveDownload(await ask("export",{id}))));
       if(kind==="draft"&&data.connect&&!c.done)row.append(action("Versand prüfen",()=>apply("deliver",{id,rev})));
@@ -220,7 +229,13 @@ window.jarvisUI=({panel,levels,sendAction,confirmAction,action,bind,options,bloc
         return await changeListed("card",{id,rev,item:{...item,done:!c.done}});
       }),action("Löschen",async()=>{
         const result=await changeListed("purge",{id,rev});
-        if(result!=="Verworfen."){empty("agendaText");if(editing?.id===id)edit();}
+        if(result!=="Verworfen."){
+          empty("agendaText");
+          if(editing?.id===id){
+            if(cardDirty)missingMode(true);
+            else edit();
+          }
+        }
         return result;
       }));
       box.append(row);

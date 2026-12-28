@@ -145,6 +145,16 @@ async def check_card_conflicts(page):
     await page.click("#newCard")
     await page.select_option("#entryType","decision")
     await page.fill("#entryTitle","Materialwahl")
+    await page.fill("#entryBody","Entwurf behalten")
+    for target in ("#newCard","#dayAdd",'#agendaList button:text-is("Bearbeiten")'):
+        await page.click(target)
+        await page.wait_for_selector('#preview:has-text("Kartenentwurf verwerfen")')
+        await page.click('#confirm button[value="no"]')
+        await page.wait_for_selector('#desk[aria-busy="false"]')
+        assert await page.input_value("#entryTitle")=="Materialwahl"
+        assert await page.input_value("#entryBody")=="Entwurf behalten"
+        assert await page.input_value("#entryType")=="decision"
+        assert await page.input_value("#entryDue")==""
     await page.select_option("#entryParent",parent)
     await page.click("#storeCard")
     await confirm()
@@ -161,6 +171,10 @@ async def check_card_conflicts(page):
     await page.click('#agendaList button:text-is("Bearbeiten")')
     await page.wait_for_selector("#entryTitle:focus")
     await page.fill("#entryTitle","Entwurf B")
+    await page.click("#newCard")
+    await page.click('#confirm button[value="no"]')
+    await page.wait_for_selector('#desk[aria-busy="false"]')
+    assert await page.input_value("#entryTitle")=="Entwurf B"
     # Simulate another editor updating the stored row while this form stays open.
     await page.evaluate("""async id=>{
       const {project}=await (await api("desk")).json();
@@ -206,3 +220,11 @@ async def check_card_conflicts(page):
         await confirm()
     await page.select_option("#agendaFilter","")
     await page.wait_for_selector('#agendaList:has-text("Keine passenden")')
+    await page.click("#newCard")
+    await page.fill("#entryTitle","Entwurf zum Verwerfen")
+    await page.click("#dayAdd")
+    await confirm()
+    assert await page.input_value("#entryTitle")==""
+    assert await page.input_value("#entryType")=="event"
+    assert (await page.input_value("#entryDue")).endswith("T09:00")
+    await page.click("#clearCard")
