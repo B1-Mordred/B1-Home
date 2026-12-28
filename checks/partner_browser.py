@@ -353,6 +353,58 @@ class Browser(baseline.Browser):
             finally:
                 await browser.close()
 
+    async def test_assistance_comparison_only_displays_current_assignment(self):
+        helper=self.front.desk.assistance
+        view=helper.view
+        docs=[dict(id=i,name=f"Test{i}.txt",hash=f"Stand{i}") for i in (1,2,3)]
+        def synthetic(*args):
+            items=[dict(id=i,name=f"Bauteil {i}",asset=False,docs=[docs[d]]) for i,d in ((10,0),(11,0),(12,1))]
+            return dict(view(*args),docs=docs,items=items)
+        self.startpatch(patch.object(helper,"view",side_effect=synthetic))
+        async with async_playwright() as pw:
+            browser=await pw.chromium.launch(headless=True,executable_path=os.getenv("CHROMIUM"),
+                args=["--disable-dev-shm-usage","--disable-gpu","--disable-background-networking"])
+            gate,started=asyncio.Event(),asyncio.Event()
+            try:
+                page=await browser.new_page()
+                page.set_default_timeout(7000)
+                await page.goto(str(self.site.make_url("/")))
+                await page.fill("#code",integration.secret("login"))
+                await page.click("#login button")
+                await page.click("#work")
+                await page.click("#assistNav")
+                root=page.locator("#assistance")
+                await root.get_by_text("Datenblätter und Änderungen",exact=True).click()
+                doc=root.get_by_label("Projektdatei",exact=True)
+                item=root.get_by_label("Zugeordneter Artikel",exact=True)
+                compare=root.get_by_text("Datenblatt vergleichen",exact=True)
+                async def answer(route):
+                    request=route.request
+                    if request.method!="POST" or request.post_data_json.get("verb")!="inspect":
+                        return await route.continue_()
+                    if request.post_data_json["value"]["item"]==11:
+                        started.set();await gate.wait()
+                    await route.fulfill(json=dict(source="Test1.txt",item="Bauteil",note="Vergleichsbeleg",values=[]))
+                await page.route("**/api/desk",answer)
+                await expect(item.locator("option")).to_have_count(2)
+                await compare.click()
+                await expect(root).to_contain_text("Vergleichsbeleg")
+                await item.select_option("11")
+                await expect(root).not_to_contain_text("Vergleichsbeleg")
+                await compare.click()
+                await asyncio.wait_for(started.wait(),5)
+                await doc.select_option("2")
+                await expect(item).to_have_value("12")
+                gate.set()
+                await expect(page.locator("#desk")).to_have_attribute("aria-busy","false")
+                await expect(root).not_to_contain_text("Vergleichsbeleg")
+                await doc.select_option("3")
+                await expect(compare).to_be_disabled()
+                await expect(root).to_contain_text("Eigenschaften und Dokumente")
+            finally:
+                gate.set()
+                await browser.close()
+
     async def test_project_assistance(self):
         async with async_playwright() as pw:
             browser = await pw.chromium.launch(headless=True, executable_path=os.getenv("CHROMIUM"),

@@ -355,7 +355,8 @@ window.assistanceUI=({panel,sendAction,confirmAction,action,block})=>{
     if(typeof initial==="number"){f.type="number";f.min=1;}
     if(initial!=="")f.value=initial;
     wrap.append(f);g.append(wrap);
-    return ()=>f.type==="number"?f.valueAsNumber:f.value.trim();
+    const read=()=>f.type==="number"?f.valueAsNumber:f.value.trim();
+    read.control=f;return read;
   }
   const date=t=>new Date(t*1000).toLocaleDateString("de-DE");
   const sentence=r=>[r.subject,r.relation,r.target].join(" ");
@@ -425,13 +426,26 @@ window.assistanceUI=({panel,sendAction,confirmAction,action,block})=>{
       if(!docs.length)review.append(element("p","Zuerst lokale Dokumente unter Quellen freigeben und einlesen."));
       else{
         const doc=field(review,"Projektdatei",docs),info=element("div");
-        if(data.items.length){
-          const item=field(review,"Zugeordneter Artikel",data.items.map(r=>[r.id,r.name]));
-          review.append(action("Datenblatt vergleichen",async()=>{
-            const result=await call("inspect",{item:+item(),document:+doc()});if(!alive(mark))return;
-            info.replaceChildren();block(info,result.source+" · "+result.item,[result.note,...result.values].join(" · "));
-          }),info);
-        }
+        const item=field(review,"Zugeordneter Artikel",[]);
+        let selection=0;
+        const invalidate=()=>{selection++;info.replaceChildren();};
+        const compare=action("Datenblatt vergleichen",async()=>{
+          invalidate();
+          const current=selection,args={item:+item(),document:+doc()};
+          const result=await call("inspect",args);
+          if(!alive(mark)||current!==selection||args.item!==+item()||args.document!==+doc())return;
+          block(info,result.source+" · "+result.item,[result.note,...result.values].join(" · "));
+        });
+        const chooseDocument=()=>{
+          invalidate();
+          const current=data.docs.find(r=>r.id===+doc());
+          const matches=data.items.filter(r=>r.docs.some(v=>v.id===current?.id&&v.hash===current.hash));
+          item.control.replaceChildren(...matches.map(r=>new Option(r.name,r.id)));
+          item.control.disabled=compare.disabled=!matches.length;
+          if(!matches.length)info.textContent="Im Inventar unter Eigenschaften und Dokumente zuerst diesen Dateistand einem eigenen Artikel zuordnen.";
+        };
+        doc.control.onchange=chooseDocument;item.control.onchange=invalidate;
+        review.append(compare,info);chooseDocument();
         if(data.level>=4)review.append(action("Stand 30 Tage beobachten",()=>save("watch",{document:+doc()},sources)));
       }
       for(const r of data.watches)remove(block(review,r.name,r.status+(r.monitoring?" · aktiv":" · beendet")),r,sources);
