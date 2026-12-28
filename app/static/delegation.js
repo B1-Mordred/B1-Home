@@ -218,7 +218,9 @@ window.boardUI=({panel,sendAction,confirmAction,action,bind,options,block,reload
     $("standingQuiet").disabled=inboxOnly;
     if(inboxOnly)$("standingQuiet").checked=true;
     const once=val("standingCap")==="3";
-    $("standingDays").disabled=$("standingRestart").disabled=once;
+    const days=$("standingDays");
+    if(once&&(!days.value||!days.validity.valid))days.value=days.defaultValue;
+    days.disabled=$("standingRestart").disabled=once;
     if(once)$("standingRestart").checked=false;
     empty("standingPlan");
   }
