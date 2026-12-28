@@ -23,6 +23,12 @@ async def check_room(tab, url):
 
     await tab.add_init_script("""
         const realTime = Date.now.bind(Date);
+        // Nur den Uhr-Tick vorspulen. Die Statusüberwachung läuft in Echtzeit.
+        const interval = window.setInterval;
+        window.setInterval = (fn, delay, ...args) => {
+            if (delay === 1000 && fn.name === "clock") window.timerTick = fn;
+            return interval(fn, delay, ...args);
+        };
         window.advance = 0;
         Date.now = () => realTime() + window.advance;
     """)
@@ -84,6 +90,30 @@ async def check_room(tab, url):
     await tab.wait_for_selector("#countdown")
     assert "beendet" in await tab.text_content("#timerNotice")
     assert "5 min" in await tab.text_content("#countdown")
+
+    state["mode"] = "quiet"
+    await poll()
+    await tab.click("#countdown")
+    await tab.evaluate("advance += 30000")
+    await poll()
+    assert await tab.get_attribute("body", "data-dim") == "dark"
+    await tab.evaluate("""() => {
+        const original = performance.now.bind(performance);
+        try {
+            performance.now = () => original() + 301000;
+            timerTick();
+            timerTick();
+        } finally { delete performance.now; }
+    }""")
+    assert "abgelaufen" in await tab.inner_text("#timerAlarm")
+    await tab.evaluate("advance += 35000")
+    await poll()
+    assert await tab.get_attribute("body", "data-dim") == "off"
+    await tab.click("#countdown")
+    assert await tab.text_content("#timerAlarm") == ""
+    await tab.evaluate("advance += 35000")
+    await poll()
+    assert await tab.get_attribute("body", "data-dim") == "dark"
 
     for status in (503, 0, 200):
         state["stop"] = status

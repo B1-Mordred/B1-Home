@@ -19,7 +19,7 @@ window.stationUI=(()=>{
   function light(){
     const hour=new Date().getHours();
     const night=hour<7||hour>=22||style==="quiet"||lux<25;
-    const dim=!document.querySelector(".b1Player[open]")&&style!=="alarm"&&(forced||($("night").checked&&Date.now()-active>(night?18000:120000)));
+    const dim=!$("countdown").hasAttribute("data-due")&&!document.querySelector(".b1Player[open]")&&style!=="alarm"&&(forced||($("night").checked&&Date.now()-active>(night?18000:120000)));
     document.body.dataset.dim=dim?(night?"dark":"low"):"off";
   }
   function wake(){

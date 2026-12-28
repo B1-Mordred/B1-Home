@@ -308,6 +308,12 @@
    const now=new Date().toLocaleTimeString("de-DE",{hour:"2-digit",minute:"2-digit"});
    if($("localTime").textContent!==now)set("localTime",now);
    const left=Math.max(0,Math.ceil((until-performance.now())/1000));
+   const due=!!until&&!left;
+   if(due!==$("countdown").hasAttribute("data-due")){
+     $("countdown").toggleAttribute("data-due",due);
+     set("timerAlarm",due?"Fünf Minuten abgelaufen. Wecker schließen.":"");
+     ui.wake();
+   }
    set("countdown",until?left?"Wecker abbrechen · "+Math.floor(left/60)+":"+String(left%60).padStart(2,"0"):"Zeit abgelaufen · Schließen":"Kurzzeitwecker · 5 min");
  }
  clock();setInterval(clock,1000);

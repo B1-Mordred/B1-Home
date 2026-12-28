@@ -131,3 +131,6 @@ body[data-profile=compact] main{font-size:.86rem}
   body[data-searching] #wave {animation:terminalSearch 2.2s ease-in-out infinite alternate}
   @keyframes terminalSearch {from{opacity:.42;transform:scale(.92)}to{opacity:1;transform:scale(1)}}
 }
+
+.timerAlarm{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+#countdown[data-due]{position:fixed;bottom:1.2rem;left:50%;transform:translateX(-50%);z-index:5;width:min(92vw,28rem);padding:1rem;background:#ffe69a;color:#152239;font-size:1.2em;font-weight:700;box-shadow:0 0 0 .25em #19232f}
