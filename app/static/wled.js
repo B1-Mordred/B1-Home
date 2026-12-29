@@ -79,8 +79,8 @@ window.wledUI=({panel,sendAction,confirmAction,bind,options,reload,val,empty})=>
     $("wledLimit").title="Name, Raum und Grenzen der gewählten Leuchte ändern";
     $("wledSettings").oninput=()=>{dirty=true;};
     $("wledControls").hidden=!r;
-    $("wledPair").disabled=model.level<2;
-    $("wledLimit").disabled=$("wledForget").disabled=!r||model.level<2;
+    $("wledPair").disabled=model.level<2&&!model.setup;
+    $("wledLimit").disabled=$("wledForget").disabled=!r||$("wledPair").disabled;
     $("wledOff").disabled=!r;
     $("wledView").disabled=!r||r.level<1;
     text("wledFeedback","");

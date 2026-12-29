@@ -526,6 +526,99 @@ class Browser(baseline.Browser):
             finally:
                 await browser.close()
 
+    async def test_local_device_setup(self):
+        desk = self.front.desk
+        desk.nodes.enabled = False
+        desk.wled.enabled = desk.vacuum.enabled = True
+        desk.set_policy("Allgemein", 4, dict(wled=0, home=0, nodes=0, vacuum=0))
+        key = integration.secret("login")
+        async with async_playwright() as pw:
+            browser = await pw.chromium.launch(
+                headless=True, executable_path=os.getenv("CHROMIUM"),
+                args=["--disable-dev-shm-usage", "--disable-background-networking"],
+            )
+            try:
+                page = await browser.new_page(viewport={"width": 390, "height": 844})
+                errors = []
+                page.on("pageerror", lambda e: errors.append(str(e)))
+                page.set_default_timeout(6500)
+                await page.goto(str(self.site.make_url("/")))
+                await page.fill("#code", key)
+                await page.click("#login button")
+                await page.click("#work")
+                await page.click("#nodesNav")
+                await page.click("#deviceSetup summary")
+                for button in ("#vacPair", "#wledPair"):
+                    await expect(page.locator(button)).to_be_disabled()
+                await page.fill("#deviceCode", key)
+                await page.click("#deviceUnlock")
+                await expect(page.locator("#deviceLock")).to_be_visible()
+                await expect(page.locator("#deviceCode")).to_have_value("")
+                await expect(page.locator("#nodeWorkspace")).to_be_visible()
+                for button in ("#vacPair", "#wledPair"):
+                    await expect(page.locator(button)).to_be_enabled()
+                await page.click("#deviceLock")
+                await expect(page.locator("#deviceUnlock")).to_be_visible()
+                for button in ("#vacPair", "#wledPair"):
+                    await expect(page.locator(button)).to_be_disabled()
+                assert not errors, errors
+            finally:
+                await browser.close()
+
+    async def test_local_media_setup(self):
+        media = self.front.desk.cinema
+        media.enabled = True
+
+        async def service(access, op, **args):
+            if op == "state":
+                return {"targets": [], "sources": []}
+            if op == "setup":
+                return {"overview": dict(entries=[], folders=[], online=False),
+                        "discover": dict(devices=[])}[args["action"]]
+            raise ValueError()
+
+        media._rpc = service
+        async with async_playwright() as pw:
+            browser = await pw.chromium.launch(
+                headless=True, executable_path=os.getenv("CHROMIUM"),
+                args=["--disable-dev-shm-usage", "--disable-background-networking"],
+            )
+            try:
+                page = await browser.new_page(viewport={"width": 390, "height": 844})
+                errors = []
+                page.on("pageerror", lambda e: errors.append(str(e)))
+                page.set_default_timeout(6500)
+                await page.goto(str(self.site.make_url("/")))
+                await page.fill("#code", integration.secret("login"))
+                await page.click("#login button")
+                await page.wait_for_selector("#dockCinema:not([hidden])", state="attached")
+                for n, cap in ((4, 2), (4, 0), (3, 2)):
+                    self.front.desk.set_policy("Allgemein", n, dict(cinema=cap, home=3, nodes=3))
+                    await page.evaluate("refresh()")
+                    if await page.is_hidden("#dockTools"):
+                        await page.click("#dockToggle")
+                    await page.click("#dockCinema")
+                    if cap:
+                        await page.click("#cinemaSetup")
+                    else:
+                        assert not await page.is_visible("#cinemaPanel")
+                    if n == 4:
+                        await page.fill("#mwCode", integration.secret("login"))
+                        await page.press("#mwCode", "Enter")
+                        await page.click("#mwBody [data-kind=devices]")
+                        await page.click('#mwBody button:has-text("Manuell hinzufügen")')
+                        await page.wait_for_selector("#mwRoom")
+                    else:
+                        assert await page.is_hidden("#mwCode")
+                        assert "Mediathek" in await page.inner_text("#mwStatus")
+                        assert "Arbeit" in await page.inner_text("#mwStatus")
+                    await page.click("#mwClose")
+                    if cap:
+                        await page.click("#cinemaClose")
+                assert not errors, errors
+            finally:
+                await browser.close()
+
     async def test_nodes(self):
         from app.nodes import rpc, catalog
         from app.wled import protocol

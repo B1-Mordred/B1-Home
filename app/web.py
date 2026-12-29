@@ -314,8 +314,9 @@ class Front:
             if self.desk and not self.remote and not session["private"]:
                 if notice := self.desk.discovery.notice(session["project"]):
                     data["newDevices"] = notice
-                if self.desk.cinema.enabled and self.desk.policy.limit(session["project"],"cinema")>=2 and not self.desk.initiative.private(session["project"]):
-                    media = self.desk.cinema
+                media = self.desk.cinema
+                project = session["project"]
+                if media.enabled and self.desk.policy.limit(project,"cinema")>=2 and not self.desk.initiative.private(project):
                     data["cinema"] = {"project":session["project"],"playing":bool(media.local(session))}
                     if setup:=session.pop("mediaSetupCue",None):
                         try:
@@ -327,6 +328,10 @@ class Front:
                             cue[1].check()
                             if cue[0]>time.monotonic():data["cinema"]["choices"]=cue[2]
                         except ValueError:pass
+                    if reason:=media.setup_block(session):
+                        data["cinema"]["setupBlock"]=reason
+                elif media.enabled and self.desk.owner_setup_eligible(project,session):
+                    data["cinema"]={"project":project,"setupOnly":True}
                 data["dialogLearning"]=self.desk.dialog_learning.state(session["project"],session)
                 learning=data["dialogLearning"]
                 if learning["active"] and learning["joined"]:

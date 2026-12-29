@@ -526,7 +526,11 @@ class Workshop:
             or "Aktuell liegen keine frischen Messwerte freigegebener Sensoradapter vor."
         )
 
-    def state(self, p):
+    def can_import(self, p, s):
+        return bool(s and self.enabled and self.d.discovery.enabled and not self.d.plan.closing
+                    and self.d.device_setup(p, s))
+
+    def state(self, p, *, setup=None):
         level = self.level(p)
         result = {
             "level": level,
@@ -544,6 +548,8 @@ class Workshop:
             "devices": [],
             "versions": [],
         }
+        if self.can_import(p, setup):
+            result["setup"] = True
         if not level:
             return result
         docs = self.documents(p)
@@ -623,9 +629,10 @@ class Workshop:
         return result
 
     def preview(self, p, s, op, data):
-        self.d.discovery.check(p, s)
-        if self.level(p) < 2:
-            raise ValueError()
+        if op != "import" or not self.can_import(p, s):
+            self.d.discovery.check(p, s)
+            if self.level(p) < 2:
+                raise ValueError()
         if op == "import":
             c.fields(data, ("source",))
             if not isinstance(data["source"], str) or len(data["source"]) > 8192:
@@ -725,8 +732,11 @@ class Workshop:
     async def commit(self, p, s, saved, auth):
         op, payload, mark = saved
         authority.credentials(self.d.front, auth.get("code", ""))
-        self.d.discovery.check(p, s)
-        if mark != self.marker(p) or self.level(p) < 2:
+        if op != "import" or not self.can_import(p, s):
+            self.d.discovery.check(p, s)
+            if self.level(p) < 2:
+                raise ValueError()
+        if mark != self.marker(p):
             raise ValueError()
         if op == "import":
             doc = v.validate(payload)

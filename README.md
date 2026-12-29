@@ -1,5 +1,7 @@
 # B1-Home · JARVIS
 
+**[Lokale Einrichtung auf Stufe 4](docs/WERKZEUGSTUFEN.md#lokale-einrichtung-auf-stufe-4)** erlaubt die bestätigte Gerätezuordnung und das Speichern lokaler Standortprofile, ohne die Autonomie von JARVIS zu erhöhen.
+
 **[JARVIS 14.5 · Mediathek](docs/JARVIS-14.5.md)** verbindet eigene und geteilte Plex-Bibliotheken mit schreibgeschützten SMB- und NFS-Freigaben. Wiedergabe im Browser, auf privaten Raumterminals und auf kompatiblen Smart-TVs. Die optionale Einrichtung beginnt auf dem Betriebsrechner mit `./b1 cinema-install`. Danach lassen sich Geräte und Quellen unter **Mediathek → Gerät oder Quelle hinzufügen** verwalten. Für ein erkanntes TV-Gerät kann ein berechtigter Administrator auch „Hey Jarvis, verbinde meinen Fernseher“ sagen. Im Offline-Profil bleibt Plex abgeschaltet.
 
 **[JARVIS als Vollbildterminal](docs/TERMINALS.md)** findet B1 im lokalen Netz. Bei aktiviertem Arbeitsplatz starten Terminaldienst und DNS-SD standardmäßig mit. Bestehende Installationen brauchen einmalig `./b1 terminals-install` und einen Neustart im bisherigen Profil. Unter **Terminal herunterladen** gibt es vor der Anmeldung die Installationspakete und den stabilen Browsernamen. Neue Terminals benötigen weiterhin die Freigabe am B1. `./b1 terminals-off` schaltet den LAN-Zugang dauerhaft aus.

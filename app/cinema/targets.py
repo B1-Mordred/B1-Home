@@ -126,7 +126,7 @@ class Target:
             "actions": actions,
         }
 
-    async def samsung(self, op):
+    async def samsung(self, op, *, defer=False):
         pin = self.row.get("sha256")
         secure = bool(pin)
         conn = "wss://" + self.ip + ":8002" if secure else "ws://" + self.ip + ":8001"
@@ -152,7 +152,10 @@ class Target:
                     raise Problem("Samsung hat die Kopplung abgelehnt.")
                 token = str(event.get("data", {}).get("token") or params.get("token", ""))
                 if op == "pair":
-                    self.file.write_text(json.dumps({"pin": pin, "token": token, "host": self.ip}))
+                    result = json.dumps({"pin": pin, "token": token, "host": self.ip})
+                    if defer:
+                        return result
+                    self.file.write_text(result)
                     self.file.chmod(0o600)
                     return
                 if op == "plex":

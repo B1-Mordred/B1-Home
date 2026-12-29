@@ -47,6 +47,40 @@ class Browser(baseline.Browser):
                     await browser.close()
         desk.locations.pull.assert_not_called()
 
+    async def test_local_setup(self):
+        desk=self.front.desk
+        desk.set_policy("Allgemein",4,dict(location=0))
+        desk.locations.pull=AsyncMock(side_effect=AssertionError("external request"))
+        async with async_playwright() as pw:
+            browser=await pw.chromium.launch(headless=True,executable_path=os.getenv("CHROMIUM"),
+                args=["--disable-dev-shm-usage","--disable-gpu","--disable-background-networking"])
+            try:
+                page=await browser.new_page(viewport={"width":390,"height":800})
+                page.set_default_timeout(6500)
+                await page.goto(str(self.site.make_url("/")))
+                key=integration.secret("login")
+                await page.fill("#code",key)
+                await page.click("#login button")
+                await page.click("#work")
+                await page.click('button[data-panel="locations"]')
+                await page.fill("#siteCode",key)
+                await page.click("#siteConfigure")
+                city=page.locator("#siteForm [name=city]")
+                await city.fill("Beispielstadt")
+                await expect(page.locator("#siteForm [name=mode]")).to_be_disabled()
+                await expect(page.locator("#siteForm [name=mode]")).to_have_value("local")
+                await page.fill("#siteCode",key)
+                await page.click("#siteSave")
+                await expect(page.locator("#siteConfigure")).to_be_visible()
+                await expect(city).to_have_value("")
+                await page.fill("#siteCode",key)
+                await page.click("#siteConfigure")
+                await expect(city).to_have_value("Beispielstadt")
+                await expect(page.locator("#siteUpdate")).to_be_hidden()
+                desk.locations.pull.assert_not_called()
+            finally:
+                await browser.close()
+
     async def test_location(self):
         desk=self.front.desk
         desk.set_policy("Allgemein",4,dict.fromkeys(authority.TOOLS,4))

@@ -392,6 +392,12 @@ class Setup:
             raise Problem("Bitte zuerst die Wiedergabe beenden.")
         data = copy.deepcopy(self.data)
         if action == "rights":
+            if "visibleVoices" in args and args.get("clearVoices") is not True:
+                available = set(args["visibleVoices"])
+                hidden = {v for v in row.get("voices", []) if v not in available and v != "*"}
+                if not available and "*" in row.get("voices", []):
+                    hidden.add("*")
+                args["voices"] = sorted(set(args["voices"]) | hidden)
             if key in data[group]:
                 updated = dict(row, voices=args["voices"], name=label(args["name"]))
                 if group == "targets":
@@ -441,6 +447,19 @@ class Setup:
                 if action == "register":
                     return self.register(scope, args)
                 return self.edit(project, action, args)
+        if action == "preparePair":
+            target = self.g.targets[args["id"]]
+            if target.row["project"] != project or target.mode != "samsung":
+                raise ValueError()
+            value = await target.samsung("pair", defer=True)
+            return {"ticket": self.remember(scope, "pair", (target, value), seconds=4)}
+        if action == "savePair":
+            target, value = self.recall(scope, "pair", args["ticket"])
+            self.pending.pop(args["ticket"])
+            if self.g.targets.get(target.row["id"]) is not target or time.monotonic() >= args["until"]:
+                raise ValueError()
+            private_write(target.file, value)
+            return {"text": "Kopplung bestätigt."}
         if action == "test":
             target = self.g.targets[args["id"]]
             if target.row["project"] != project:

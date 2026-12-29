@@ -107,6 +107,7 @@
   }
   $("deskOverview").onclick=()=>{show("overview");$("deskTitle").focus({preventScroll:true});};
   function reset(){
+    renderDeviceSetup(null);
     window.cancelSetting($("editor"));
     savedEditor={body:"",path:""};
     draftCursor=null;
@@ -276,6 +277,29 @@
     window.goWorkspace("overview");
   };
   bind("deskReload",reload);
+  let setupTimeout;
+  function renderDeviceSetup(status){
+    clearTimeout(setupTimeout);
+    const seconds=status?.seconds||0;
+    $("deviceCode").value="";
+    $("deviceSetup").hidden=!status;
+    $("setupCodeLabel").hidden=$("deviceUnlock").hidden=seconds>0;
+    $("deviceLock").hidden=!seconds;
+    $("setupRemaining").textContent=seconds?"Freigegeben bis "+new Date(Date.now()+seconds*1000).toLocaleTimeString("de-DE"):"";
+    if(seconds)setupTimeout=setTimeout(()=>{
+      renderDeviceSetup({seconds:0});
+      if(panel.open)run(reload);
+    },seconds*1000+1000);
+  }
+  async function deviceSetup(verb){
+    const code=val("deviceCode");
+    $("deviceCode").value="";
+    await sendAction("deviceSetup",{verb,code});
+    await reload();
+    return verb==="unlock"?"Lokale Einrichtung freigegeben.":"Lokale Einrichtung beendet.";
+  }
+  bind("deviceUnlock",()=>deviceSetup("unlock"));
+  bind("deviceLock",()=>deviceSetup("lock"));
   function confirmAction(preview){
     const box=$("confirm");
     $("confirmTitle").textContent="Aktion freigeben?";
@@ -656,6 +680,7 @@
   }
   function render(s,revisions){
     board.render(s);initiative.render(s);
+    renderDeviceSetup(s.deviceSetup);
     if(panel.dataset.section==="assistance")assistant.enter();
     if(panel.dataset.section==="locations")locations.enter();
     if(panel.dataset.section==="inventory")inventory.enter();

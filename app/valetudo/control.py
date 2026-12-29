@@ -127,15 +127,17 @@ class Vacuums:
         tools = ("vacuum", "nodes", "home") + (("rules",) if auto else ())
         return min(self.d.policy.limit(p, t, r["cap"] if r else 4) for t in tools)
 
-    def state(self, p):
+    def state(self, p, *, setup=None):
         level = self.level(p)
+        manage = bool(setup and self.available(p) and self.d.device_setup(p, setup))
         return {
+            **({"setup": True} if manage else {}),
             "enabled": self.available(p),
             "level": level,
             "devices": [
                 {"device": r["device"], "cap": r["cap"], "level": self.level(p, r)} for r in self.rows(p)
             ]
-            if level
+            if level or manage
             else [],
         }
 
@@ -211,6 +213,9 @@ class Vacuums:
             send = self.cancel(r, "Gerätestopp · Automatik aus", True)
         msg = await self.safe_stop(r) if send else "Stopp bereits angefordert."
         return {"text": msg}
+
+    def working(self, p):
+        return any(r["device"] in self.jobs or r["device"] in self.pending for r in self.rows(p))
 
     def room_changed(self, p, name):
         self.abort(p, "Grundriss geändert")
@@ -311,12 +316,13 @@ class Vacuums:
         v.wire(key, arg, view)
         return key, arg, mode
 
-    def plan(self, r, op, value, view):
+    def plan(self, r, op, value, view, *, setup=None):
         """Resolve only approved local names, never treat robot-provided strings as instructions."""
         dev, p = r["device"], r["project"]
         if op in ("limit", "pair"):
             c.fields(value, ("device", "cap"))
-            return {"cap": c.integer(value["cap"], 0, self.level(p))}
+            maximum = 4 if setup and self.d.device_setup(p, setup) else self.level(p)
+            return {"cap": c.integer(value["cap"], 0, maximum)}
         if op in ("forget", "disarm"):
             c.fields(value, ("device",))
             return {}
@@ -378,7 +384,9 @@ class Vacuums:
         return result
 
     async def validate(self, p, s, op, value):
-        self.check(p, s, 1 if op == "simulate" else 2)
+        manage = op in ("pair", "limit", "forget") and self.available(p) and self.d.device_setup(p, s)
+        if not manage:
+            self.check(p, s, 1 if op == "simulate" else 2)
         dev = v.ident(value["device"])
         marker = self.marker(p)
         view = {}
@@ -403,12 +411,20 @@ class Vacuums:
                 view = await self.transport(r, "view")
             if not self.current(r):
                 raise ValueError()
-        self.check(p, s, 1 if op == "simulate" else 2)
+        if manage:
+            if (self.level(p) < 2 or op == "limit" and value["cap"] > self.level(p)) and (
+                dev in self.pending or dev in self.jobs
+            ):
+                raise authority.Denied("Diese Änderung würde den Sauger anhalten. Zuerst den Auftrag beenden.")
+            if not self.available(p) or not self.d.device_setup(p, s):
+                raise ValueError()
+        else:
+            self.check(p, s, 1 if op == "simulate" else 2)
         if self.marker(p) != marker:
             raise ValueError()
         if op == "command" and self.level(p, r) < 3 or op == "rule" and self.level(p, r, True) < 4:
             raise ValueError()
-        plan = self.plan(r, op, value, view)
+        plan = self.plan(r, op, value, view, setup=s if manage else None)
         title = TITLES[plan["command"]["action"]] if op in ("command", "simulate") else TITLES[op]
         detail = f"{p} · {dev}\n{title}\n"
         if op in ("command", "simulate", "rule"):
@@ -434,6 +450,7 @@ class Vacuums:
                 detail += "\nDie aktive Automatik endet."
         elif op in ("limit", "pair"):
             detail += f"Gerätegrenze {plan['cap']} von 4."
+            detail += self.d.device_limit_note(plan["cap"], self.level(p))
         elif op == "link":
             target = plan["target"]
             detail += f"{plan['name']} ↔ {target['name']} (Segment {target['id']})"

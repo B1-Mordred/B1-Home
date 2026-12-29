@@ -1,7 +1,7 @@
 "use strict";
 window.cinemaUI=(()=>{
   const dialog=$("cinemaPanel"),grid=$("cinemaGrid"),now=$("cinemaNow"),info=$("cinemaNotice");
-  let project="",version=0,search=0,start=0,picked=null,targets=[],polling=false;
+  let project="",setupOnly=false,setupBlock="",version=0,search=0,start=0,picked=null,targets=[],polling=false;
   // Per document, including a duplicated tab. Never store this in the browser.
   const tab=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,"0")).join("");
   const channel=window.BroadcastChannel?new BroadcastChannel("b1-cinema"):null;
@@ -297,7 +297,7 @@ window.cinemaUI=(()=>{
     finally{polling=false;if(pendingPoll){pendingPoll=false;poll();}}
   }
   function reset(){
-    project="";window.mediaSetup.close();$("mediaConnect").hidden=true;
+    project="";setupOnly=false;setupBlock="";window.mediaSetup.close();$("mediaConnect").hidden=true;
     version++;search++;listing=null;playback++;picked=null;targets=[];start=0;
     release();dialog.close();grid.replaceChildren();now.replaceChildren();controlsKey="";
     $("cinemaDetails").hidden=true;$("cinemaArt").replaceChildren();
@@ -308,6 +308,7 @@ window.cinemaUI=(()=>{
   }
   async function open(choices){
     if(!$("dockTools").hidden)$("dockToggle").click();
+    if(setupOnly)return setup();
     if(!dialog.open)dialog.showModal();
     const data=await call("state");
     project=data.project;
@@ -334,7 +335,7 @@ window.cinemaUI=(()=>{
         await open();
         if(id&&targets.some(t=>t.id===id)){$("cinemaTarget").value=id;device();}
       }
-    });
+    },setupBlock);
   }
   $("mediaConnect").onclick=$("cinemaSetup").onclick=()=>setup();
   $("openCinema").onclick=$("dockCinema").onclick=safe(()=>open());
@@ -353,9 +354,11 @@ window.cinemaUI=(()=>{
   $("cinemaNext").onclick=safe(()=>browse(start+36));
   setInterval(()=>{if(dialog.open&&project)poll();},3000);
   return {reset,setup,update(data){
-    if((!data&&project)||(data&&data.project!==project))reset();
+    if((!data&&project)||(data&&(data.project!==project||!!data.setupOnly!==setupOnly)))reset();
     if(!data)return;
+    setupOnly=!!data.setupOnly;setupBlock=data.setupBlock||"";
     project=data.project;$("dockCinema").hidden=false;$("mediaConnect").hidden=false;
+    if(setupOnly)return;
     if(data.setup)setup(data.setup);
     if(data.choices)safe(()=>open(data.choices))();
     if(data.playing||player.id())poll();

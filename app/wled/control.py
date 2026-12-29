@@ -68,7 +68,7 @@ class Lights:
         tools = ("wled", "nodes", "home") + (("rules",) if auto else ())
         return min(self.d.policy.limit(p, t, r["cap"] if r else 4) for t in tools)
 
-    def state(self, p):
+    def state(self, p, *, setup=None):
         level = self.level(p)
         result = {
             "enabled": self.enabled,
@@ -94,8 +94,11 @@ class Lights:
             else [],
         }
 
+        manage = bool(setup and self.enabled and self.d.device_setup(p, setup))
+        if manage:
+            result["setup"] = True
         result["discovery"] = (
-            self.discovery.state(p, result["devices"]) if self.enabled else {}
+            self.discovery.state(p, result["devices"], setup=manage) if self.enabled else {}
         )
         return result
 
@@ -318,7 +321,9 @@ class Lights:
         }
 
     async def manage(self, p, s, op, data):
-        self.check(p, s, 2)
+        manage = op in ("pair", "limit", "forget") and self.enabled and self.d.device_setup(p, s)
+        if not manage:
+            self.check(p, s, 2)
         dev = v.ident(data["device"])
         r = None if op == "pair" else self.get(p, dev)
         detail = MANAGE[op] + " · " + dev
@@ -332,8 +337,10 @@ class Lights:
             maximum = c.integer(
                 data.get("maximum", (r or {}).get("maximum", 60)), 1, 100
             )
-            if cap > self.level(p):
-                raise ValueError()
+            if cap > self.level(p) and not manage:
+                # A name or room edit must not silently lower an existing device ceiling.
+                if not (r and cap <= r["cap"] and self.d.owner_setup_eligible(p, s)):
+                    raise ValueError()
             if op == "pair":
                 info = await self.call("wled", "inspect", device=dev)
                 board = info["board"]
@@ -371,7 +378,17 @@ class Lights:
             detail += f" · {data['name']} in {minutes} Minuten · " + v.describe(plan)
         else:
             c.fields(data, ("device",))
-        self.check(p, s, 2)
+        if (self.level(p) < 2 or op == "limit" and cap > self.level(p)) and (
+            dev in self.live or dev in self.pending or dev in self.jobs
+        ):
+            raise authority.Denied("Diese Änderung würde das Licht anhalten. Zuerst den Auftrag beenden.")
+        if manage:
+            if not self.enabled or not self.d.device_setup(p, s):
+                raise ValueError()
+        else:
+            self.check(p, s, 2)
+        if op in ("pair", "limit"):
+            detail += self.d.device_limit_note(cap, self.level(p))
         return r, plan, detail
 
     async def request(self, p, s, a):

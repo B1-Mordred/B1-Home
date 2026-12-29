@@ -396,7 +396,7 @@ class Desk:
         total=self.db.execute(f"SELECT count(*) FROM {table} WHERE {where}",args).fetchone()[0]
         return dict(rows=rows,remaining=max(0,total-len(rows)))
 
-    def state(self,p):
+    def state(self,p,*,session=None):
         from .web import progress
         def rows(query):
             return [dict(r) for r in self.db.execute(query,(p,))]
@@ -434,7 +434,11 @@ class Desk:
             benchmarks=[dict(r) for r in self.db.execute("SELECT * FROM benchmarks ORDER BY created DESC LIMIT 8")],
             cameras=bool(getattr(getattr(self.front,"rooms",None),"enabled",False)),
             policy=self.policy.view(p),toolNames=authority.TOOL_NAMES,organizer=self.ops.state(p),visual=self.ops.vision.state(p),
-            initiative=self.initiative.state(p),control=self.board.state(p),partner=self.partner.state(p),nodes=self.nodes.state(p),vacuum=self.vacuum.state(p),wled=self.wled.state(p),discovery=self.discovery.state(p),adapters=self.adapters.state(p),house=self.house.state(p),
+            initiative=self.initiative.state(p),control=self.board.state(p),partner=self.partner.state(p),
+            deviceSetup=self.device_setup_status(p,session),
+            nodes=self.nodes.state(p,setup=session),vacuum=self.vacuum.state(p,setup=session),
+            wled=self.wled.state(p,setup=session),discovery=self.discovery.state(p,setup=session),
+            adapters=self.adapters.state(p,setup=session),house=self.house.state(p),
             facts=rows("SELECT id,body FROM items WHERE project=? AND kind<>'episode' ORDER BY created DESC LIMIT 200"),
             past=rows("SELECT slot,body,source,created,ended FROM past WHERE project=? ORDER BY ended DESC LIMIT 25"),
             shared=rows("""SELECT i.id,i.body,s.target FROM items i JOIN shared s ON i.id=s.item
@@ -459,6 +463,56 @@ class Desk:
                 or not any(sid!="device" and session is s for sid,session in self.front.sessions.items())
                 or not self.front.session_valid(s)):
             raise ValueError()
+
+    def owner_setup_eligible(self,p,s):
+        """Local setup may request a code at level four. This is not a tool grant."""
+        if (not s or "voice" in s or s is self.front.sessions.get("device")
+                or not callable(getattr(self.front,"session_valid",None))
+                or self.policy.view(p)["level"]!=4 or self.initiative.private(p)):
+            return False
+        try:
+            self.require_owner_session(p,s)
+        except (ValueError, KeyError):
+            return False
+        return True
+
+    def device_setup(self,p,s):
+        grant=s.get("deviceGrant") if s else None
+        return bool(grant and grant[:2]==(p,self.policy.view(p)["epoch"])
+                    and grant[2]>time.monotonic() and self.owner_setup_eligible(p,s))
+
+    @staticmethod
+    def device_limit_note(cap,limit):
+        if cap <= limit:
+            return ""
+        return (f"\nGerätegrenze {cap} speichern. Wirksam bleibt höchstens Stufe {limit}. "
+                "Höhere Stufen werden erst mit den entsprechenden Werkzeugfreigaben wirksam.")
+
+    def device_setup_status(self,p,s):
+        if not self.owner_setup_eligible(p,s):
+            return None
+        return {"seconds":max(0,int(s["deviceGrant"][2]-time.monotonic())) if self.device_setup(p,s) else 0}
+
+    def change_device_setup(self,p,s,a):
+        if not self.owner_setup_eligible(p,s):
+            raise authority.Denied("Lokale Einrichtung erfordert ein aktives Projekt auf Stufe 4.")
+        if a["verb"]=="unlock":
+            try:
+                authority.credentials(self.front,a.get("code",""))
+            except ValueError as exc:
+                raise authority.Denied("Lokalen Anmeldecode prüfen.") from exc
+            s["deviceGrant"]=(p,self.policy.view(p)["epoch"],time.monotonic()+300)
+        elif a["verb"]=="lock":
+            s.pop("deviceGrant",None)
+        else:
+            raise ValueError()
+        self.discard_device_preview(s)
+        return self.device_setup_status(p,s)
+
+    @staticmethod
+    def discard_device_preview(s):
+        if s.get("deskPending") and s["deskPending"][3] in ("wled","nodes","discovery","vacuum","adapter","location"):
+            s.pop("deskPending")
 
     def retained_settings(self,p,n,tools):
         if self.front.remote or self.initiative.private(p) or not self.policy.pure_increase(p,n,tools):
@@ -1141,6 +1195,8 @@ class Desk:
     async def dispatch(self,p,s,a):
         op=a["action"]
         ident=a.get("id")
+        if op=="deviceSetup":
+            return self.change_device_setup(p,s,a)
         if op=="older":
             self.policy.check(p,"inspect")
             if a.get("before") is None:
@@ -1330,9 +1386,9 @@ class Desk:
             if req.query.get("house")=="1":
                 return web.json_response({"project":p,"house":self.house.state(p)})
             if req.query.get("discovery")=="1":
-                return web.json_response({"project":p,"discovery":self.discovery.state(p),"adapters":self.adapters.state(p)})
+                return web.json_response({"project":p,"discovery":self.discovery.state(p,setup=s),"adapters":self.adapters.state(p,setup=s)})
             if req.query.get("wled")=="1":
-                return web.json_response({"project":p,"wled":self.wled.state(p)})
+                return web.json_response({"project":p,"wled":self.wled.state(p,setup=s)})
             if req.query.get("search") == "1":
                 return web.json_response(options)
             try:
@@ -1348,7 +1404,7 @@ class Desk:
                     report["speech"]=await model_status.speech(self.front)
             except ERRORS:
                 report={}
-            return web.json_response({**self.state(p), **options, "modelManagement":report,
+            return web.json_response({**self.state(p,session=s), **options, "modelManagement":report,
                                       "consoleSignals":self.console_signals(p)})
         data=await req.clone(client_max_size=12*1024*1024).json()
         if not isinstance(data,dict):

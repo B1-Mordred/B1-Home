@@ -10,7 +10,7 @@ window.vacuumUI=({panel,sendAction,confirmAction,bind,options,reload,val,empty,r
   const box=()=>["vacX","vacY","vacX2","vacY2"].map(num);
   const target=()=>{const t=val("vacTarget");return {action:t.split("/")[0],arg:t.split("/")[1],mode:val("vacMode")||null};};
   const text=(id,value)=>$(id).textContent=value;
-  const active=()=>panel.open&&panel.dataset.section==="nodes"&&model?.enabled&&dev()&&!document.hidden;
+  const active=()=>panel.open&&panel.dataset.section==="nodes"&&model?.enabled&&model.level>0&&dev()&&!document.hidden;
   function locationName(){
     if(!live?.ready||!live.frame)return "";
     return Object.entries(live.rooms||{}).find(([name,t])=>t.frame===live.frame&&t.id===live.current&&t.name===live.segments[t.id])?.[0]||"";
@@ -172,11 +172,12 @@ window.vacuumUI=({panel,sendAction,confirmAction,bind,options,reload,val,empty,r
     leave();
     const r=model?.devices.find(d=>d.device===dev());
     $("vacCap").value=r?.cap??Math.min(2,model.level);
-    for(const opt of $("vacCap").options)opt.disabled=Number(opt.value)>model.level;
+    const maximum=model.setup?4:model.level;
+    for(const opt of $("vacCap").options)opt.disabled=Number(opt.value)>maximum;
     for(const id of ["vacLimit","vacForget","vacStop"])$(id).disabled=!r;
-    $("vacPair").disabled=model.level<2;
-    if(model.level<2)$("vacLimit").disabled=$("vacForget").disabled=true;
-    text("vacState",r?"Verbindung prüfen …":model.level<2?"Keine Freigabe zur Einrichtung":"Saugroboter einrichten");
+    $("vacPair").disabled=maximum<2;
+    if(maximum<2)$("vacLimit").disabled=$("vacForget").disabled=true;
+    text("vacState",maximum<2?"Keine Freigabe zur Einrichtung":r&&model.level?"Verbindung prüfen …":"Saugroboter einrichten");
     enter();
   }
   function render(s){

@@ -432,9 +432,16 @@ class Directory:
                     unassigned=r is None,
                 )
 
-    def state(self, p):
-        cap = self.level(p)
-        if not cap:
+    def state(self, p, *, media_setup=None, setup=None):
+        # Only the confirmed wizard passes its local session. Keep project exclusions,
+        # registered owners and disabled discovery in force even during setup.
+        media_only = media_setup is not None
+        if media_only:
+            cap = 2 if self.enabled and self.d.owner_setup_eligible(p, media_setup) else 0
+        else:
+            cap = self.level(p)
+        manage = bool(setup and self.enabled and self.d.device_setup(p, setup))
+        if not cap and not manage:
             return {"level": 0, "status": "locked", "devices": []}
         try:
             status, items = read_snapshot(self.path)
@@ -483,7 +490,9 @@ class Directory:
         self.adapters(p, rows)
         output = []
         for r in rows.values():
-            limit = self.level(p, r["kind"])
+            if media_only and r["kind"] != "media":
+                continue
+            limit = 2 if media_only or (manage and not r["managed"]) else self.level(p, r["kind"])
             if not limit or limit < 2 and not r["managed"] and r["id"] not in saved:
                 continue
             r["editable"] = not r["managed"] and limit >= 2
@@ -497,17 +506,20 @@ class Directory:
         output.sort(
             key=lambda r: (r["online"] is not True, r["kind"], r["name"], r["id"])
         )
-        return {"level": cap, "status": status, "devices": output}
+        result = {"level": cap, "status": status, "devices": output}
+        if manage:
+            result["setup"] = True
+        return result
 
-    def find(self, p, ident):
+    def find(self, p, ident, *, setup=None):
         c.token(ident, 64)
         (row,) = [
-            x for x in self.state(p)["devices"] if x["id"] == ident and x["editable"]
+            x for x in self.state(p, setup=setup)["devices"] if x["id"] == ident and x["editable"]
         ]
         return row
 
-    def validate(self, p, verb, data):
-        row = self.find(p, data["id"])
+    def validate(self, p, verb, data, *, setup=None):
+        row = self.find(p, data["id"], setup=setup)
         if verb == "save" and row["online"]:
             c.fields(data, ("id", "name", "room", "visual"))
             name = c.label(data["name"])
@@ -516,7 +528,7 @@ class Directory:
                 r["id"] != row["id"]
                 and r["name"].casefold() == name.casefold()
                 and r["room"].casefold() == room.casefold()
-                for r in self.state(p)["devices"]
+                for r in self.state(p, setup=setup)["devices"]
             ):
                 raise ValueError()
             detail = f"{name} · {room} ins Verzeichnis aufnehmen"
@@ -548,10 +560,14 @@ class Directory:
         ):
             raise ValueError()
 
+    def check_labels(self, p, s):
+        if not (self.enabled and self.d.device_setup(p, s)):
+            self.check(p, s)
+
     def request(self, p, s, a):
-        self.check(p, s)
+        self.check_labels(p, s)
         data = json.loads(c.dump(a["value"]))
-        row, preview = self.validate(p, a["verb"], data)
+        row, preview = self.validate(p, a["verb"], data, setup=s)
         token = secrets.token_urlsafe(24)
         s["deskPending"] = (
             p,
@@ -564,15 +580,15 @@ class Directory:
         return {"token": token, "preview": p + " · " + preview, "sensitive": True}
 
     def commit(self, p, s, payload, auth):
-        self.check(p, s)
+        self.check_labels(p, s)
         authority.credentials(self.d.front, auth.get("code", ""))
         verb, data, proof, epoch = payload
         if epoch != self.d.policy.view(p)["epoch"]:
             raise ValueError()
-        return self.apply(p, verb, data, proof)
+        return self.apply(p, verb, data, proof, setup=s)
 
-    def apply(self, p, verb, data, proof):
-        row, _ = self.validate(p, verb, data)
+    def apply(self, p, verb, data, proof, *, setup=None):
+        row, _ = self.validate(p, verb, data, setup=setup)
         if proof != c.digest(row):
             raise ValueError()
         with self.db:

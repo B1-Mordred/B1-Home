@@ -133,6 +133,9 @@ async def embed(texts,kind):
 
 
 def reset(session):
+    session.pop("mediaGrant", None)
+    session.pop("mediaProfiles", None)
+    session.pop("deviceGrant", None)
     session.pop("searchVersions", None)
     lookup = session.pop("autoLookup", None)
     if lookup:
@@ -388,6 +391,14 @@ class Knowledge:
             p=memory.project(data["project"])
             if any(type(data.get(k)) is not bool for k in ("private","voiceMemory")):
                 raise ValueError()
+            if data["private"]:
+                for state in self.front.sessions.values():
+                    if state.get("project") in (scope,p):
+                        state.pop("mediaGrant",None)
+                        state.pop("mediaProfiles",None)
+                        state.pop("deviceGrant",None)
+                        if getattr(self.front,"desk",None):
+                            self.front.desk.discard_device_preview(state)
             if getattr(self.front, "rooms", None):
                 for sid, state in self.front.sessions.items():
                     if state is session:

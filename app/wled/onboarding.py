@@ -160,9 +160,9 @@ class Onboarding:
                 self.status = "unavailable"
             await asyncio.sleep(4)
 
-    def state(self, p, devices):
+    def state(self, p, devices, *, setup=False):
         level = self.lights.level(p)
-        if not level:
+        if not level and not setup:
             return {"status": "locked", "candidates": []}
         available = {r["device"]: r for r in devices}
         for row in self.lights.rows(p):
@@ -182,7 +182,7 @@ class Onboarding:
                     available=entry["available"], changed=entry["board"] != row["board"]
                 )
         choices = []
-        if level >= 2:
+        if level >= 2 or setup:
             for entry, blocked in self.unbound():
                 b = entry["board"]
                 choices.append(

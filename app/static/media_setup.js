@@ -53,13 +53,14 @@ window.mediaSetup=(()=>{
     if(next==="nas")return nas();
     show("Gerät oder Quelle hinzufügen","Übersicht");
     const list=node("div","","mwGrid");
-    list.append(option("Fernseher & Audio","Samsung, DLNA, Chromecast, AV-Receiver und Lautsprecher",()=>devices(),"devices"),
+    list.append(option("Fernseher & Audio","Lokale Empfänger suchen und Verbindung prüfen",()=>devices(),"devices"),
       option("NAS-Freigabe","Eingebundenen SMB- oder NFS-Ordner auswählen",nas,"nas"),
       option("Plex-Bibliothek","Eigenen oder geteilten Server verbinden",plex,"plex"));
+    if(!model.controls)body.append(node("p","Lokale Einrichtung freigegeben. Fernbedienung und Testmedien benötigen Mediathek und Smart Home auf Stufe 3. Die Werkzeuggrenzen bleiben erhalten."));
     body.append(list);
     if(model.entries.length)body.append(node("h3","Meine Verbindungen"));
     for(const entry of model.entries){
-      const what=[types[entry.type],entry.room,entry.voices?.length?"Sprache erlaubt":"Nur Oberfläche"].filter(Boolean);
+      const what=[types[entry.type],entry.room,entry.voices?.length||entry.hiddenVoices?"Sprache erlaubt":"Nur Oberfläche"].filter(Boolean);
       body.append(option(entry.name,what.join(" · "),()=>editor(entry),entry.id));
     }
   }
@@ -70,7 +71,7 @@ window.mediaSetup=(()=>{
     body.append(line(back(),button("Manuell hinzufügen",()=>editor({group:"targets",type:"dlna"}))));
     const {devices}=await action("discover");
     if(!devices.length){
-      say(model.discovery?"Keine neuen Empfänger gemeldet. Gerät einschalten und nach der nächsten Suchrunde erneut prüfen.":"Geräteverzeichnis und Stufe 3 für Geräte und Zuhause prüfen.");
+      say(model.discovery?"Keine neuen Empfänger gemeldet. Gerät einschalten und nach der nächsten Suchrunde erneut prüfen.":"Geräteverzeichnis und Freigabe prüfen oder Gerät manuell hinzufügen.");
     }else{
       say("Wähle das Gerät, das du selbst verbinden möchtest.");
       for(const row of devices){
@@ -96,6 +97,7 @@ window.mediaSetup=(()=>{
   function plex(){
     show("Plex verbinden","01   /   Bibliothek");
     body.append(node("p","Die Anmeldung öffnet Plex im Browser. JARVIS erhält nach deiner Freigabe die verfügbaren Server. Dein Passwort bleibt bei Plex."));
+    if(!model.controls){say("Die externe Plex-Anmeldung benötigt Mediathek und Smart Home auf Stufe 3.");body.append(back());return;}
     if(!model.online){say("Plex ist im Startprofil ausgeschaltet. Auf B1 ist die Freigabe B1_PLEX_REMOTE=true mit Online-Startprofil erforderlich.");body.append(back());return;}
     body.append(line(back(),button("Anmeldung vorbereiten",async()=>{
       say("Plex wird kontaktiert …");
@@ -158,11 +160,14 @@ window.mediaSetup=(()=>{
       const i=checkbox(row.voices?.includes(p.id));
       profiles.push({id:p.id,input:i});permissions.append(field(p.name,i));
     }
-    if(row.voices?.includes("*"))form.append(node("p","Bislang sind alle berechtigten Profile zugelassen. Beim Speichern gilt nur die neue Auswahl."));
+    const clearVoices=checkbox(false);
+    if(row.hiddenVoices||(row.voices?.includes("*")&&!model.profiles.length)){
+      form.append(node("p","Nicht sichtbare Sprachfreigaben bleiben beim Speichern erhalten."),field("Alle Sprachfreigaben dieses Eintrags entfernen",clearVoices));
+    }else if(row.voices?.includes("*"))form.append(node("p","Bislang sind alle berechtigten Profile zugelassen. Beim Speichern gilt nur die neue Auswahl."));
     form.append(permissions,node("small",model.profiles.length?"Gib das gewünschte Profil sowohl für die Quelle als auch für das Wiedergabeziel frei. Ohne Auswahl bleibt nur die Bedienung über die Oberfläche.":"Für Sprachzugriff zuerst unter Stimmen die Mediathek für ein Profil freigeben."));
     form.onsubmit=run(async()=>{
       const values={group:row.group,type:device&&!edit?type.value:row.type,name:name.value.trim(),room:room.value.trim(),
-        voices:profiles.filter(v=>v.input.checked).map(v=>v.id),id:row.id,ticket:row.ticket,folder:row.folder};
+        clearVoices:clearVoices.checked,voices:clearVoices.checked?[]:profiles.filter(v=>v.input.checked).map(v=>v.id),id:row.id,ticket:row.ticket,folder:row.folder};
       if(device){
         if(wake.checked&&!mac.value.trim())throw new Error("Für automatisches Aufwecken die MAC-Adresse eintragen.");
         Object.assign(values,{ip:ip.value.trim(),mac:mac.value.trim(),autoWake:wake.checked,client:client.value.trim(),uuid:uuid.value.trim(),sha256:pin.value.trim()});
@@ -173,7 +178,7 @@ window.mediaSetup=(()=>{
       await home();say("Quelle gespeichert. Die Mediathek übernimmt die neue Auswahl.");
     });
     const controls=line(back(),save);
-    if(device&&edit)controls.append(button("Verbindung prüfen",()=>test(row,false)));
+    if(device&&edit)controls.append(button("Verbindungsoptionen",()=>test(row,false)));
     if(edit&&row.editable)controls.append(button("Entfernen",()=>{
       show("Verbindung entfernen?","Bestätigung");
       body.append(node("p",row.name+" wird aus der Mediathek entfernt. Die Dateien auf der Quelle bleiben erhalten."),
@@ -185,19 +190,18 @@ window.mediaSetup=(()=>{
     show(row.name,"03   /   Verbindung prüfen");
     const command=async key=>{
       say(key==="pair"?"Bitte jetzt am Samsung-TV bestätigen …":"Fähigkeiten werden geprüft …");
-      return (await send("device",{target:row.id,command:key})).text;
+      return (await action(key,{id:row.id})).text;
     };
     const probe=async()=>say(await command("probe"));
     const pairNow=async()=>say(await command("pair"));
     const controls=line(button("Fähigkeiten prüfen",probe));
     if(row.type==="samsung")controls.prepend(button("TV koppeln",pairNow));
-    if(row.type!=="plex"){
+    if(model.controls&&row.type!=="plex"){
       controls.append(button("Testbild",async()=>say((await action("test",{id:row.id})).text)),
         button("Leiser Testton",async()=>say((await action("test",{id:row.id,audio:true})).text)));
     }
     body.append(node("p","Gespeichert · "+row.room+" · "+types[row.type]),controls,line(back(),button("Fertig",()=>dialog.close(),true)));
     if(pair&&row.type==="samsung")await pairNow();
-    await probe();
   }
   function close(){
     if(dialog.open)dialog.close();
@@ -211,9 +215,12 @@ window.mediaSetup=(()=>{
     grant="";scope="";model=null;dirty=false;chosen=null;afterClose=null;body.replaceChildren();say("");
     if(reload)reload(id).catch(error=>{if(error.name!=="AbortError")$("cinemaNotice").textContent=error.message;});
   }
-  function open(project,next,ref,onClose){
+  function open(project,next,ref,onClose,blocked){
     if(dialog.open)return;
     scope=project;afterClose=onClose;page++;
+    if(blocked){
+      show("Einrichtung gesperrt","Werkzeuggrenzen");say(blocked);dialog.showModal();return;
+    }
     show("Einrichtung freigeben","Lokale Bestätigung");
     const form=node("form"),code=input("mwCode");code.type="password";code.required=true;code.autocomplete="current-password";
     const submit=node("button","Weiter","mwPrimary");submit.type="submit";

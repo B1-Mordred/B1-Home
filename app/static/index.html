@@ -609,6 +609,17 @@
       </details>
       <details><summary>Letzte Aktionen und Hinweise</summary><div id="haEvents"></div></details>
     </details>
+    <details id="deviceSetup" hidden>
+      <summary>Lokale Geräteeinrichtung · Stufe 4</summary>
+      <p>Für fünf Minuten in diesem Projekt Geräte zuordnen und Grenzen speichern. Bei der Auswahl eines Geräts kann JARVIS dessen Verbindung prüfen. Die Mediathek hat eine eigene Bestätigung.</p>
+      <p>Für Steuerung, Sprache und Automatik gelten weiter die Werkzeuggrenzen. Änderungen einzeln bestätigen.</p>
+      <div class="row">
+        <label id="setupCodeLabel">Lokaler Anmeldecode<input id="deviceCode" type="password" maxlength="64" autocomplete="off"></label>
+        <button id="deviceUnlock">Einrichtung freigeben</button>
+        <button id="deviceLock" hidden>Einrichtung beenden</button>
+        <output id="setupRemaining" role="status"></output>
+      </div>
+    </details>
     <div class="row"><button id="openCinema">Mediathek · Plex und NAS</button><button id="mediaConnect" hidden>+ Gerät oder Quelle hinzufügen</button></div>
     <section id="discoveryPanel" hidden aria-labelledby="discoveryTitle">
       <div class="nodeStrip">
@@ -1886,6 +1897,7 @@
     </div>
     <div class="row">
       <label>Lokaler Anmeldecode<input id="siteCode" type="password" maxlength="200" autocomplete="off"></label>
+      <button id="siteConfigure" hidden>Standort lokal einrichten</button>
       <button id="siteEdit">Standort bearbeiten</button>
       <button id="siteDelete">Standort löschen</button>
     </div>

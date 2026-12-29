@@ -14,6 +14,7 @@ from urllib.parse import urlencode
 import aiohttp
 from aiohttp import web
 
+from .. import authority
 from ..common import fail
 from .library import Problem, clean, number, words
 from .stream import proxy
@@ -41,7 +42,7 @@ class Access:
     identity: str = ""
     generation: int = 0
 
-    def check(self, level=2, lights=False):
+    def scope(self):
         d, p, s = self.desk, self.project, self.session
         if (
             not d.cinema.enabled
@@ -58,6 +59,22 @@ class Access:
             or not d.front.session_valid(s)
         ):
             raise ValueError()
+
+    def setup(self):
+        self.scope()
+        d, p, s = self.desk, self.project, self.session
+        if self.voice or self.origin is not None or s is d.front.sessions.get("device"):
+            raise ValueError()
+        d.require_owner_session(p, s)
+        if d.owner_setup_eligible(p, s):
+            return True
+        d.policy.require(p, "cinema", 3)
+        d.policy.require(p, "home", 3)
+        return False
+
+    def check(self, level=2, lights=False):
+        self.scope()
+        d, p = self.desk, self.project
         d.policy.require(p, "cinema", 3 if self.voice else level)
         if self.voice:
             hub = d.front.speakers
@@ -230,9 +247,24 @@ class Cinema:
             generation=self.generations.get(p, 0),
         )
 
+    def setup_block(self, session):
+        try:
+            self.access(session).setup()
+        except authority.Denied as exc:
+            return f"{exc} Grenzen unter Arbeit → Autonomie prüfen."
+        except ValueError:
+            return "Für die Einrichtung bitte lokal im aktiven Projekt anmelden."
+        return ""
+
     async def call(self, a, op, **args):
         if op != "stop":
             a.check()
+        data = await self._rpc(a, op, **args)
+        if op not in {"stop", "start"}:
+            a.check()
+        return data
+
+    async def _rpc(self, a, op, **args):
         async with self.http.post(
             "http://local/rpc",
             json={**args, "project": a.project, "voice": a.voice, "op": op},
@@ -244,8 +276,6 @@ class Cinema:
                 raise Problem(data["error"])
         if op == "setup" and args["action"] in ("register", "remove"):
             await self.refresh_registered()
-        if op not in {"stop", "start"}:
-            a.check()
         return data
 
     def terminal_ok(self, r, p, identity):
@@ -688,8 +718,14 @@ class Cinema:
 
     async def request(self, s, data):
         a = self.access(s)
-        a.check()
         op = data["op"]
+        if op == "setup":
+            from . import onboarding
+
+            if data.get("project") != a.project:
+                raise ValueError()
+            return await onboarding.browser(self, a, data)
+        a.check()
         if op == "state":
             result = await self.state(a)
             if self.d.policy.limit(a.project, "speakers") >= 3 and self.d.front.speakers.available:
@@ -701,10 +737,6 @@ class Cinema:
             return result
         if data.get("project") != a.project:
             raise ValueError()
-        if op == "setup":
-            from . import onboarding
-
-            return await onboarding.browser(self, a, data)
         if op == "list":
             return await self.browse(a, data)
         if op == "details":
@@ -813,6 +845,8 @@ class Cinema:
                         art=True,
                     )
                 return await self.stream(req, self.local(s))
+            except authority.Denied as exc:
+                return fail(403, f"{exc} Grenzen unter Arbeit → Autonomie prüfen.")
             except LightProblem as exc:
                 return fail(422, str(exc), reason="cinemaLight")
             except Problem as exc:

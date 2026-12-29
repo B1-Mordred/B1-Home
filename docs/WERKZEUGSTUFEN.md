@@ -2,9 +2,21 @@
 
 **Arbeit → Autonomie** zeigt unter jedem Werkzeug die wirksame Obergrenze im Projekt. Beim Bearbeiten steht der Entwurf daneben. Gib den lokalen Anmeldecode ein und wähle **Grenzen prüfen**. Lies die Folgen und wähle **Bestätigen** oder **Zurück**. Mit **Zurück** bleibt die gespeicherte Einstellung unverändert. Die Auswahl im Formular kann weiter den Entwurf zeigen. Lade die Ansicht neu, um die gespeicherten Werte zu sehen. Die [Zuordnung der Freigaben](JARVIS-2.md) erklärt, welche Einstellungen neu bestätigt werden müssen.
 
-Auch auf Projektstufe 4 zählt jede einzelne Werkzeuggrenze. Zusätzlich gelten die globale Grenze, jedes benötigte Werkzeug, der konkrete Auftrag und gegebenenfalls das Gerät. Für Sprache kommen geprüftes Profil, persönliches Recht und zugelassener Eingang hinzu. Eine aktivierte Funktion benötigt weiterhin ihren lokalen Dienst. Widerruf, Privatmodus und Notstopp bleiben maßgeblich.
+Für die Ausführung durch JARVIS zählt auch auf Projektstufe 4 jede einzelne Werkzeuggrenze. Zusätzlich gelten die globale Grenze, jedes benötigte Werkzeug, der konkrete Auftrag und gegebenenfalls das Gerät. Für Sprache kommen geprüftes Profil, persönliches Recht und zugelassener Eingang hinzu. Eine aktivierte Funktion benötigt weiterhin ihren lokalen Dienst. Widerruf, Privatmodus und Notstopp bleiben maßgeblich.
 
 Erhöhst du auf **Projektstufe 4** beispielsweise **Aufträge** von 2 auf 3, bleiben gültige Arbeitszeiten, Standortoptionen, Morgenroutinen und ein aktiver Lernlauf erhalten. Eine bisher ausgeschaltete Planaktualisierung bleibt aus. Prüfe in der Vorschau die Folgen für alle vier Bereiche. Nach einer Änderung sind Stimmprüfung und Eigeninitiative bei Bedarf erneut zu aktivieren. Wenn du gleichzeitig eine andere Stufe senkst, gilt der Widerruf.
+
+## Lokale Einrichtung auf Stufe 4
+
+Für die Einrichtung zählen die wirksame Projektstufe 4, die aktuelle lokale Browseranmeldung und der erneut eingegebene B1-Anmeldecode. Ein Stimmprofil oder die Zahl im noch offenen Entwurf genügt dafür nicht. Die global wirksame Obergrenze, aktive Dienste, Projektbindung, Privatmodus und Notstopp bleiben maßgeblich. Eine Einrichtung erhöht keine Werkzeugstufe.
+
+- **Mediathek → Gerät oder Quelle hinzufügen** öffnet die [eigene fünfminütige Freigabe](JARVIS-14.5.md). Bei Mediathek 0 oder 1 öffnet sich die Einrichtung direkt. Das Lesen der Bibliothek bleibt gesperrt.
+- **Arbeit → Geräte → Lokale Geräteeinrichtung · Stufe 4** öffnen, den Code eingeben und **Einrichtung freigeben** wählen. Fünf Minuten lang kannst du Geräte im Verzeichnis benennen, Räume ohne erforderlichen Gerätestopp anlegen, lokale Sensorbeschreibungen importieren und WLED-Leuchten oder Saugroboter zuordnen. Eine zuvor geprüfte ESP-Platine kannst du ohne automatischen Firmwarebau registrieren. Die Vorschau jeder Änderung separat mit dem Code bestätigen. Mit **Einrichtung beenden** schließt du das Fenster vorzeitig.
+- **Arbeit → Standort → Standort lokal einrichten** erscheint bei niedriger Standortstufe. Profil mit dem Code öffnen und zum Speichern erneut bestätigen. Die Daten bleiben lokal.
+
+Bei WLED und Saugern kannst du gezielt eine Gerätegrenze speichern. Ist sie höher als die aktuellen Werkzeuggrenzen, gilt für JARVIS das niedrigere wirksame Limit. Spätere Änderungen der Werkzeugstufen können die bereits bestätigte Gerätegrenze wirksam machen. Eine Zuordnung schaltet keine Automatik ein.
+
+Projektwechsel, Abmeldung, geänderte Rechte und Privatmodus beenden die vorübergehende Einrichtung. Wer bereits bedienen darf, behält die normale Bedienung. Für echte Sensormessungen, USB-Prüfung mit möglichem Neustart, Firmware, laufende Geräteaufträge, Terminalzugang, Sprachbedienung und Regeln bleiben die jeweiligen Freigaben erforderlich.
 
 ## Vier häufige Fragen
 
@@ -54,7 +66,7 @@ Die Zahlen gelten für die jeweils benannte Aktion. Bei gemeinsamen Anforderunge
 | WLED · Licht (unkritisch) | Einzelne zugeordnete Leuchte ab 2 mit „Geräte und Räume“, Smart Home und passender Gerätegrenze. Ausschalttimer ab 3, zeitgesteuerte Szene ab 4, jeweils zusätzlich mit Regeln auf derselben Stufe und aktiver Automatisierung. | 2 für manuelles Licht. Bei aktiver Automatik ohne manuelle Sperre kann [WLED](WLED.md) geeignete neue Leuchten im einzigen aktiven Projekt ab 2 automatisch zuordnen. Vorgabe sind 2 und höchstens 60 % Helligkeit. Das schaltet kein Licht. |
 | Lokale Sensoradapter | Bestätigter Test ab 3 mit „Geräte und Räume“, Smart Home und Aufträgen. Automatische Messung während der Sitzung mit Regeln und Automatisierung ab 4. Für den Dauerbetrieb zusätzlich Hausautomation auf 4 und freigegebener Hintergrundbetrieb. | 2 für die Einrichtung. Eine aktive Abfrage kontaktiert den lokalen Sensor. |
 | Hausautomation | Raummodell ab 1 mit Geräte und Räume und Smart Home. Gespeicherte Messwerte ab 3 bei geeigneter Quelle. | 2 für die Raumansicht. Automatische Ausführung braucht zusätzlich Regeln und Automatisierung. |
-| Mediathek · Plex und NAS | Regulärer Browserzugriff ab 2, per Stimme mit persönlichem Recht und Sprachbefehlen ab 3. | 2 für manuelle Wiedergabe. Quelle, bestehende Verbindung und gegebenenfalls Licht getrennt prüfen. |
+| Mediathek · Plex und NAS | Lokale Einrichtung wie oben oder mit Mediathek und Smart Home ab 3 und Anmeldecode. Regulärer Browserzugriff ab 2, per Stimme mit persönlichem Recht und Sprachbefehlen ab 3. | 2 für manuelle Wiedergabe. Quelle, bestehende Verbindung und gegebenenfalls Licht getrennt prüfen. |
 | Zentrales Inventar | Verwaltung ab 2 mit Gedächtnis, Sprachauskunft ab 3, Sprachbuchung mit Buchungsrecht ab 4. | 2 für Handbuchungen. Eine Sprachbuchung ändert den Bestand. |
 | Persönliche Autonomie | Übersicht mit Arbeitsplatz und Gedächtnis ab 1. Ziele brauchen zusätzlich Aufträge, zum Lesen ab 1, zum Bestätigen ab 2. Weitere Grenzen hängen von Datenquellen ab. | 2 für manuelle Ziele. Begleitung erfordert einen eigenen befristeten Auftrag. |
 | Profil und Gewohnheiten | Eigenes Profil mit Arbeitsplatz, Gedächtnis und Persönlicher Autonomie ab 1 lesen, ab 2 ändern. Für die Tagesprüfung zusätzlich Eigeninitiative, Aufträge und Regeln, alle ab 3. | 2 für bewusste Änderungen. Tagesprüfung nur nach Einwilligung. |

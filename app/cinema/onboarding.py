@@ -23,11 +23,11 @@ WORDS = ("adler", "anker", "birke", "delfin", "falke", "komet", "mond", "nord", 
 NAMES = {"samsung": "Samsung", "dlna": "DLNA-Gerät", "cast": "Chromecast"}
 
 
-def allowed(d, p):
+def allowed(d, p, session=None):
     directory = d.discovery
-    if directory.level(p, "media") < 3:
+    if session is None and directory.level(p, "media") < 3:
         return []
-    state = directory.state(p)
+    state = directory.state(p, media_setup=session)
     if state["status"] != "ready":
         return []
     return [
@@ -54,10 +54,7 @@ def acknowledge(d, p, ref):
 
 async def browser(service, a, data):
     d, p, s = service.d, a.project, a.session
-    a.check(3)
-    d.policy.require(p, "home", 3)
-    if a.voice or s is d.front.sessions.get("device"):
-        raise ValueError()
+    owner = a.setup()
     action = data["action"]
     if action == "unlock":
         try:
@@ -66,21 +63,25 @@ async def browser(service, a, data):
             raise Problem(
                 "Anmeldecode prüfen. Nach mehreren Fehlversuchen bitte eine Minute warten."
             ) from exc
-        s["mediaGrant"] = (p, a.epoch, a.generation, time.monotonic() + 300, secrets.token_urlsafe(24))
+        s.pop("mediaProfiles", None)
+        s["mediaGrant"] = (p, a.epoch, a.generation, owner, time.monotonic() + 300, secrets.token_urlsafe(24))
         return {"grant": s["mediaGrant"][-1]}
     grant = s.get("mediaGrant")
     if (
         not grant
-        or grant[:3] != (p, a.epoch, a.generation)
-        or grant[3] <= time.monotonic()
-        or data.get("grant") != grant[4]
+        or grant[:4] != (p, a.epoch, a.generation, owner)
+        or grant[4] <= time.monotonic()
+        or data.get("grant") != grant[5]
     ):
         raise Problem("Einrichtungsfreigabe abgelaufen. Bitte erneut anmelden.")
     if action == "lock":
         s.pop("mediaGrant", None)
+        s.pop("mediaProfiles", None)
         return {}
     args = data.get("args", {})
     if not isinstance(args, dict) or action not in (
+        "pair",
+        "probe",
         "discover",
         "overview",
         "register",
@@ -92,20 +93,52 @@ async def browser(service, a, data):
     ):
         raise ValueError()
     if action == "discover":
-        args = {"allowed": allowed(d, p)}
+        args = {"allowed": allowed(d, p, s if owner else None)}
     if action in ("register", "rights"):
         ids = args.get("voices", [])
-        if not isinstance(ids, list) or not set(ids) <= {v["id"] for v in profiles(d, p)}:
+        visible = {v["id"] for v in profiles(d, p)}
+        if not isinstance(ids, list) or not set(ids) <= visible:
             raise ValueError()
         args["voices"] = sorted(set(ids))
+        if action == "rights":
+            if s.get("mediaProfiles", visible) != visible:
+                raise Problem("Sprachfreigaben geändert. Bitte die Übersicht erneut öffnen.")
+            # Never infer revocation from a profile the editor could not display.
+            args["visibleVoices"] = sorted(visible)
         if args.get("ticket") and args["group"] == "targets":
-            args["allowed"] = allowed(d, p)
-    answer = await service.call(a, "setup", action=action, scope=grant[4], args=args)
-    if s.get("mediaGrant") != grant:
-        raise ValueError()
+            args["allowed"] = allowed(d, p, s if owner else None)
+    def recheck():
+        if a.setup() != owner or s.get("mediaGrant") is not grant or grant[4] <= time.monotonic():
+            raise ValueError()
+
+    if action in ("pair", "probe"):
+        if set(args) != {"id"} or not isinstance(args["id"], str):
+            raise ValueError()
+        if action == "pair":
+            # The TV can take 35 s. Keep its credentials inside the gateway until reauthorized.
+            pending = await service._rpc(a, "setup", action="preparePair", scope=grant[5], args=args)
+            recheck()
+            answer = await service._rpc(a, "setup", action="savePair", scope=grant[5],
+                                        args={"ticket": pending["ticket"], "until": grant[4]})
+        else:
+            answer = await service._rpc(a, "device", target=args["id"], command=action)
+    else:
+        if action in ("test", "plexLogin", "plexServers"):
+            # Test media start playback. An external login needs the regular rights too.
+            a.check(3)
+            d.policy.require(p, "home", 3)
+        answer = await service._rpc(a, "setup", action=action, scope=grant[5], args=args)
+    recheck()
     if action == "overview":
         answer["profiles"] = profiles(d, p)
-        answer["discovery"] = d.discovery.level(p, "media") >= 3
+        visible = {v["id"] for v in answer["profiles"]}
+        s["mediaProfiles"] = frozenset(visible)
+        for row in answer["entries"]:
+            ids = row.get("voices", [])
+            row["voices"] = [v for v in ids if v in visible or v == "*"]
+            row["hiddenVoices"] = len(ids) != len(row["voices"])
+        answer["discovery"] = d.discovery.enabled if owner else d.discovery.level(p, "media") >= 3
+        answer["controls"] = min(d.policy.limit(p, tool) for tool in ("home", "cinema")) >= 3
     if action == "register":
         acknowledge(d, p, answer.get("ref"))
     return answer

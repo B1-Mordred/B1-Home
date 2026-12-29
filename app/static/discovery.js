@@ -42,7 +42,7 @@ window.discoveryUI=({panel,sendAction,confirmAction,bind,reload,val,gallery,chan
     text("adapterResult",[row.result,...row.values].filter(Boolean).join(" · "));
   }
   function renderLab(data){
-    if(!data?.level){resetLab();return;}
+    if(!data?.level&&!data?.setup){resetLab();return;}
     const prev=sensor(),id=prev?.id;
     lab=data;labAt=performance.now();
     $("adapterPanel").hidden=false;
@@ -53,8 +53,8 @@ window.discoveryUI=({panel,sendAction,confirmAction,bind,reload,val,gallery,chan
       button.onclick=async()=>{try{await adapter("stop",false,false,grant.id);}catch{text("adapterIntro","Freigabe prüfen.");}};
       grants.append(button);
     }
-    $("adapterImport").hidden=lab.level<2;
-    if(lab.level<2)$("adapterDoc").value="";
+    $("adapterImport").hidden=lab.level<2&&!lab.setup;
+    if($("adapterImport").hidden)$("adapterDoc").value="";
     text("adapterCount",lab.versions.length+" Versionen · Stufe "+lab.level);
     text("adapterIntro",lab.devices.length?
       "Entwicklung und Simulation laufen lokal. Echte Messungen erfordern eine eigene Freigabe.":
@@ -177,8 +177,9 @@ window.discoveryUI=({panel,sendAction,confirmAction,bind,reload,val,gallery,chan
     }
   }
   function render(s){
-    if(scope!==s.project||!s.discovery?.level)reset();
-    if(!s.discovery?.level)return;
+    const visible=s.discovery?.level||s.discovery?.setup;
+    if(scope!==s.project||!visible)reset();
+    if(!visible)return;
     scope=s.project;model=s.discovery;version++;
     gallery?.sync(scope,model,s.house);
     renderLab(s.adapters);

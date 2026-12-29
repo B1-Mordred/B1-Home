@@ -4,6 +4,8 @@ Unter **Arbeit → Standort** legst du pro Projekt einen Hauptstandort und bis z
 
 ## Einrichten
 
+Bei wirksamer Projektstufe 4 und Standortstufe 0 oder 1 öffnet **Standort lokal einrichten** das Formular nach Eingabe des Anmeldecodes. Gib den Code zum Speichern erneut ein. Dieser Zugang erlaubt nur lokale Profile. JARVIS zeigt vor der Codeprüfung keine Standortdaten an. Die Einrichtung erlaubt weder Wetter- noch Routenabrufe und gibt den Ort nicht für den Chat frei.
+
 1. Aktualisiere Web und bei aktiviertem Webzugriff auch den Recherchedienst aus demselben Checkout nach der [Updateanleitung](JARVIS-10.0.md#aktualisierung). Lade den Browser neu. Der lokale Betrieb einschließlich der Sonnenberechnung funktioniert ohne Internet.
 2. Wähle dein Projekt. Prüfe unter **Arbeit → Autonomie** die gewünschten Stufen. Die Vorschau zeigt, ob du Standortabrufe neu bestätigen musst.
 3. Trage unter **Standort** Ort, zweistelliges Länderkürzel und Zeitzone ein. Für Deutschland ist `Europe/Berlin` voreingestellt. Straße und PLZ sind optional. Die PLZ hilft lokal bei gleichnamigen Orten. Für ein anderes Land gib die dort gültige Zeitzone an.

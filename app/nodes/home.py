@@ -248,9 +248,10 @@ class Home:
             + "."
         )
 
-    def state(self, p):
+    def state(self, p, *, setup=None):
         visible = self.enabled and not self.d.front.remote and not self.d.initiative.private(p)
-        floor = visible or self.d.vacuum.level(p) >= 1
+        ordinary = visible or self.d.vacuum.level(p) >= 1
+        floor = ordinary or bool(setup and self.d.vacuum.available(p) and self.d.device_setup(p, setup))
         rooms = self.rooms(p) if floor else {}
         rows = []
         now = time.monotonic()
@@ -324,7 +325,8 @@ class Home:
             kinds=twin.KINDS,
             addresses=c.OPT,
             units={k: v[2] for k, v in c.MEASURES.items()},
-            rooms=[dict(rr, occupancy=self.occupancy(p, rr)) for rr in rooms.values()],
+            rooms=[dict(rr, occupancy=self.occupancy(p, rr) if ordinary else
+                        dict(value=None, reason="Nur Einrichtung", sources={})) for rr in rooms.values()],
             devices=rows,
             events=[
                 dict(stamp=t, text=m)
@@ -432,7 +434,14 @@ class Home:
             or op not in NAMES
         ):
             raise ValueError()
-        if op not in ("room", "dropRoom") or self.d.vacuum.level(p) < 2:
+        layout = op in ("room", "dropRoom")
+        manage = (op in ("room", "dropRoom", "register")
+                  and (self.available(p) or layout and self.d.vacuum.available(p))
+                  and self.d.device_setup(p, s))
+        if layout and max(self.level(p), self.d.vacuum.level(p)) < 2 and manage:
+            if any(r["room"] == a["name"] for r in self.devices(p)) or self.d.vacuum.working(p):
+                raise authority.Denied("Diese Raumänderung würde Geräte anhalten. Gerätefreigaben prüfen.")
+        elif not manage and (not layout or self.d.vacuum.level(p) < 2):
             self.require(p, 2)
         rooms = self.rooms(p)
         if op == "probe":
@@ -471,7 +480,8 @@ class Home:
                 if not self.d.life.enabled or authority.level(a["cap"]) < 3:
                     raise ValueError()
             c.fields(a, ("device", "spec", "name", "room", "x", "y", "cap", "checked"))
-            self.require(p, 2, None, "firmware")
+            if not manage:
+                self.require(p, 2, None, "firmware")
             spec = c.profile(a["spec"])
             probe = s["nodeProbe"]
             if (
@@ -480,7 +490,7 @@ class Home:
                 or probe["expires"] <= time.monotonic()
             ):
                 raise ValueError()
-            if a["checked"] is not True or authority.level(a["cap"]) > self.level(p):
+            if a["checked"] is not True or authority.level(a["cap"]) > self.level(p) and not manage:
                 raise ValueError()
             if self.db.execute(
                 "SELECT 1 FROM node_devices WHERE device=? UNION SELECT 1 FROM node_revoke WHERE device=?",
@@ -565,6 +575,8 @@ class Home:
 
     def proof(self, p, s, op, a):
         text = self.validate(p, s, op, a)
+        if op == "register":
+            text += self.d.device_limit_note(a["cap"], self.level(p))
         generation = (
             None
             if op in ("room", "dropRoom", "register", "commission", "probe")
@@ -575,7 +587,7 @@ class Home:
     async def request(self, p, s, a):
         op = a["verb"]
         if op == "status" and s.get("project") == p and not s.get("private"):
-            return dict(project=p, nodes=self.state(p))
+            return dict(project=p, nodes=self.state(p, setup=s))
         v = json.loads(c.dump(a.get("value", {})))
         if len(c.dump(v)) > 16000:
             raise ValueError()
@@ -602,7 +614,8 @@ class Home:
         if op == "draft":
             if s.get("project") != p or s.get("private"):
                 raise ValueError()
-            self.require(p, 1)
+            if not (self.available(p) and self.d.device_setup(p, s)):
+                self.require(p, 1)
             return dict(text=c.wiring(c.profile(v)))
         detail, proof = self.proof(p, s, op, v)
         token = secrets.token_urlsafe(24)

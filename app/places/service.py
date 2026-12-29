@@ -266,12 +266,24 @@ class Locations(Updater):
             return body
         return cfg["city"]+" · "+body
 
+    def local_editor(self,p,s):
+        return (self.d.policy.limit(p,"location")<2 and self.d.policy.view(p)["level"]==4
+                and self.d.owner_setup_eligible(p,s))
+
     async def request(self,p,s,a):
         slot=slot_name(a["slot"])
         verb=a["verb"]
         ver,epoch,cfg=self.get(p,slot)
         if verb=="read":
+            if self.local_editor(p,s):
+                return {"setupOnly":True}
             return self.read(p,slot)
+        if verb=="configure" and self.local_editor(p,s):
+            guard(self.d.front,a.get("code",""))
+            if cfg and cfg["mode"]!="local":
+                raise Problem("Bestehende Abruffreigabe zuerst in den Standortrechten prüfen.")
+            return dict(version=ver,config=cfg,slots=[row[0] for row in self.db.execute(
+                "SELECT slot FROM locations WHERE project=? ORDER BY slot",(p,))])
         if a.get("version")!=ver:
             raise Problem("Standort wurde geändert. Bitte neu laden.")
         if verb=="pause" and cfg:
@@ -294,6 +306,12 @@ class Locations(Updater):
             self.requests[p,slot]=(ver,verb=="route",time.monotonic()+120)
             self.wake.set()
             return self.read(p,slot)
+        if verb=="save" and "code" in a and self.local_editor(p,s):
+            # No defaults for external requests, no queued refresh or access to cached results.
+            new=geo.profile(a["config"])
+            if new["mode"]!="local" or cfg and cfg["mode"]!="local":
+                raise Problem("Nur lokale Standortprofile sind hier freigegeben.")
+            return self.commit(p,s,(slot,ver,json.dumps(new)),a)
         if verb=="save":
             new=self.profile(p,a["config"],cfg) if "code" in a else geo.profile(a["config"])
             self.allowed(p,new)
@@ -318,6 +336,7 @@ class Locations(Updater):
                 detail+="\nLokale Projekthinweise aktiviert."
             detail+="\nBisherige Standortdaten und Abrufe ersetzen. Adresse und PLZ bleiben lokal."
         elif verb=="delete" and cfg:
+            self.d.policy.require(p,"location",2)
             new=None
             detail=slot+" · Standort und abgerufene Daten löschen?"
         else:
@@ -333,8 +352,19 @@ class Locations(Updater):
             raise Problem("Veraltete Vorschau. Bitte neu laden.")
         guard(self.d.front,data.get("code",""))
         cfg=json.loads(raw)
+        if cfg is None:
+            self.d.policy.require(p,"location",2)
+            self.d.require_owner_session(p,s)
+            if self.d.initiative.private(p):
+                raise ValueError()
+        local_only=bool(cfg and self.local_editor(p,s))
         if cfg:
-            self.allowed(p,geo.profile(cfg))
+            valid=geo.profile(cfg)
+            if local_only:
+                if valid["mode"]!="local":
+                    raise Problem("Nur lokale Standortprofile sind hier freigegeben.")
+            else:
+                self.allowed(p,valid)
             if not ver and slot!="home" and self.db.execute(
                     "SELECT COUNT(*) FROM locations WHERE project=? AND slot!='home'",(p,)).fetchone()[0]>=8:
                 raise Problem("Maximal acht Terminalstandorte pro Projekt.")
@@ -342,7 +372,8 @@ class Locations(Updater):
             self.stop(p,slot)
             if cfg:
                 self.store(p,slot,cfg)
-                self.wake.set()
+                if not local_only:
+                    self.wake.set()
             else:
                 self.db.execute("DELETE FROM locations WHERE project=? AND slot=?",(p,slot))
         return dict(text="Standort gespeichert." if cfg else "Standort gelöscht.")

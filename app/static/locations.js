@@ -50,6 +50,7 @@ window.locationsUI=({panel,sendAction,confirmAction,bind,options,block,busy})=>{
   form.addEventListener("change",mode);
   function clear(){
     generation++;
+    $("siteConfigure").hidden=true;field("mode").disabled=false;
     districtDefault=false;form.reset();form.hidden=true;mode();
     $("siteCode").value="";$("siteName").value="";
     viewState($("siteStatus"),"");
@@ -65,6 +66,12 @@ window.locationsUI=({panel,sendAction,confirmAction,bind,options,block,busy})=>{
     clearInterval(timer);open=false;slot="home";clear();slots([]);
   }
   function show(view){
+    if(view.setupOnly){
+      clear();
+      $("siteConfigure").hidden=false;
+      viewState($("siteStatus"),"Stufe 4 · Mit dem Anmeldecode kannst du das lokale Profil einrichten. Abrufe bleiben gesperrt.","empty");
+      return;
+    }
     version=view.version;
     updating=!!view.updating;
     nextRead=Date.now()+(updating?1500:15000);
@@ -162,8 +169,20 @@ window.locationsUI=({panel,sendAction,confirmAction,bind,options,block,busy})=>{
     }
     return out;
   }
-  bind("siteEdit",async()=>{
-    const {config:c}=await request("edit",{code:code()});
+  bind("siteConfigure",async()=>{
+    const data=await request("configure",{code:code()});
+    version=data.version;
+    slots([...new Set([...data.slots,slot])]);
+    $("siteConfigure").hidden=true;
+    field("mode").disabled=field("precise").disabled=true;
+    field("mode").value="local";
+    viewState($("siteStatus"),"Nur auf B1 speichern. Zum Speichern erneut den Anmeldecode eingeben.","empty");
+    if(data.config)return edit(data.config);
+    for(const el of form.querySelectorAll("input[type=checkbox]"))el.checked=false;
+    form.hidden=false;mode();field("city").focus();
+  });
+  bind("siteEdit",async()=>edit((await request("edit",{code:code()})).config));
+  function edit(c){
     for(const name of fields)field(name).value=c[name]??"";
     for(const el of form.querySelectorAll("input[type=checkbox]"))
       el.checked=Array.isArray(c[el.name])?c[el.name].includes(el.value):c[el.name]===true;
@@ -174,7 +193,7 @@ window.locationsUI=({panel,sendAction,confirmAction,bind,options,block,busy})=>{
     districtDefault=!c.district&&!c.feeds.includes("warnings");
     $("siteCurrent").hidden=true;form.hidden=false;mode();field("city").focus();
     return "Zum Speichern den Anmeldecode erneut eingeben.";
-  });
+  }
   async function change(verb,data={}){
     const n=generation,secret=code(),preview=await request(verb,data);
     if(!await confirmAction(preview.preview)||!active(n)){

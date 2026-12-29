@@ -679,6 +679,121 @@ class CinemaWeb(speakers.Rig, unittest.IsolatedAsyncioTestCase):
         self.startpatch(patch.object(targets.Target, "discover", inspect))
         return ref
 
+    async def test_owner_setup_does_not_raise_media_permissions(self):
+        ref = self.setup_device()
+        desk = self.front.desk
+        desk.set_policy(P, 4, dict(cinema=0, home=1, nodes=0))
+        policy = desk.policy.view(P)
+        self.assertEqual((await (await self.client.get("/api/status")).json())["cinema"],
+                         {"project": P, "setupOnly": True})
+        self.assertFalse(desk.discovery.state(P)["devices"])
+        wrong = await self.post("cinema", project=P, op="setup", action="unlock", code="wrong")
+        self.assertEqual(wrong.status, 422)
+        self.assertNotIn("mediaGrant", self.s)
+        grant = (await self.api("setup", action="unlock", code=self.code))["grant"]
+        overview = await self.api("setup", action="overview", grant=grant)
+        self.assertFalse(overview["controls"])
+        (found,) = (await self.api("setup", action="discover", grant=grant))["devices"]
+        self.assertEqual(found["ref"], ref)
+        row = dict(group="targets", ticket=found["ticket"], type="samsung", name="TV", room="Salon")
+        saved = await self.api("setup", action="register", grant=grant, args=row)
+        target = self.gw.targets[saved["id"]]
+        target.command = AsyncMock(return_value="OK")
+        await self.api("setup", grant=grant, action="probe", args={"id": saved["id"]})
+        target.command.assert_awaited_once_with("probe")
+        target.samsung = AsyncMock(return_value="{}")
+        response = await self.api("setup", grant=grant, action="pair", args={"id": saved["id"]})
+        target.samsung.assert_awaited_once_with("pair", defer=True)
+        self.assertEqual(set(response), {"text"})
+        self.assertEqual(target.file.read_text(), "{}")
+        for action, extra in (("probe", {"command": "off"}), ("off", {}), ("test", {})):
+            result = await self.post("cinema", project=P, op="setup", action=action,
+                                     grant=grant, args={"id": saved["id"], **extra})
+            self.assertEqual(result.status, 403)
+        for op in ("device", "current", "list", "state", "start"):
+            result = await self.post("cinema", project=P, op=op, target=saved["id"],
+                                     command="off", owner=True, grant=grant)
+            self.assertEqual(result.status, 403)
+        self.assertEqual(target.command.await_count, 1)
+        self.assertEqual(desk.policy.view(P), policy)
+        with self.assertRaises(ValueError):
+            self.media.access(self.s, voice="synthetic").setup()
+        async def late_pair(*args, **kwargs):
+            self.s.pop("mediaGrant")
+            return "changed"
+
+        target.samsung.side_effect = late_pair
+        result = await self.post("cinema", project=P, op="setup", action="pair",
+                                 grant=grant, args={"id": saved["id"]})
+        self.assertEqual(result.status, 403)
+        self.assertEqual(target.file.read_text(), "{}")
+        grant = (await self.api("setup", action="unlock", code=self.code))["grant"]
+        await self.api("setup", action="lock", grant=grant)
+        result = await self.post("cinema", project=P, op="setup", action="overview", grant=grant)
+        self.assertNotEqual(result.status, 200)
+
+    async def test_owner_media_setup_and_ordinary_limits(self):
+        desk = self.front.desk
+        for cinema, home, label in ((2, 3, "Mediathek"), (3, 2, "Smart Home")):
+            levels = dict(cinema=cinema, home=home, nodes=3)
+            desk.set_policy(P, 4, levels)
+            grant = (await self.api("setup", action="unlock", code=self.code))["grant"]
+            await self.api("setup", action="overview", grant=grant)
+            with self.assertRaises(ValueError):
+                await self.media.device(self.media.access(self.s), "example", "probe")
+            desk.set_policy(P, 3, levels)
+            status = await (await self.client.get("/api/status")).json()
+            self.assertIn(label, status["cinema"]["setupBlock"])
+            denied = await self.post("cinema", project=P, op="setup", action="unlock",
+                                     code=self.code, owner=True)
+            self.assertEqual(denied.status, 403)
+            self.assertIn(label, (await denied.json())["error"]["message"])
+        desk.set_policy(P, 3, dict(cinema=3, home=3, nodes=3))
+        await self.api("setup", action="unlock", code=self.code)
+        desk.set_policy(P, 4, dict(cinema=2, home=3))
+        with patch.object(desk.policy, "maximum", 3):
+            denied = await self.post("cinema", project=P, op="setup", action="unlock", code=self.code)
+            self.assertEqual(denied.status, 403)
+
+    async def test_media_grant_ends_on_round_trip(self):
+        for other, hidden in ((P, True), ("Anderes", False)):
+            grant = (await self.api("setup", action="unlock", code=self.code))["grant"]
+            for name, mode in ((other, hidden), (P, False)):
+                response = await self.post("knowledge", action="settings", project=name,
+                                           private=mode, voiceMemory=False)
+                self.assertEqual(response.status, 200)
+            result = await self.post("cinema", project=P, op="setup", action="overview", grant=grant)
+            with self.subTest(private=hidden):
+                self.assertNotEqual(result.status, 200)
+
+    async def test_owner_media_setup_revocation(self):
+        desk = self.front.desk
+        desk.set_policy(P, 4, dict(cinema=2, home=3))
+        for project, private in (("Anderes", False), (P, True)):
+            grant = (await self.api("setup", action="unlock", code=self.code))["grant"]
+            for name, mode in ((project, private), (P, False)):
+                response = await self.post("knowledge", action="settings", project=name,
+                                           private=mode, voiceMemory=False)
+                self.assertEqual(response.status, 200)
+                result = await self.post("cinema", project=P, op="setup", action="overview", grant=grant)
+                self.assertNotEqual(result.status, 200)
+        for field in ("stopped", "remote"):
+            with patch.object(desk.policy if field == "stopped" else self.front, field, True):
+                with self.assertRaises(ValueError):
+                    await self.media.request(self.s, dict(op="setup", project=P, action="unlock", code=self.code))
+        with patch.dict(self.s, expiry=0):
+            with self.assertRaises(ValueError):
+                self.media.access(self.s).setup()
+        grant = (await self.api("setup", action="unlock", code=self.code))["grant"]
+
+        async def revoke(*args, **kwargs):
+            self.s.pop("mediaGrant")
+            return {}
+
+        with patch.object(self.media, "_rpc", side_effect=revoke):
+            result = await self.post("cinema", project=P, op="setup", action="overview", grant=grant)
+            self.assertEqual(result.status, 403)
+
     async def test_project_alerts_and_approved_setup(self):
         ref = self.setup_device()
         status = await (await self.client.get("/api/status")).json()
@@ -743,6 +858,28 @@ class CinemaWeb(speakers.Rig, unittest.IsolatedAsyncioTestCase):
         )
         self.assertNotEqual(result.status, 200)
         self.assertIn(saved["id"], self.gw.targets)
+
+    async def test_rename_keeps_hidden_profile_until_explicit_revocation(self):
+        self.setup_device()
+        person = self.register(rights=["cinema"])
+        (Path(self.temp.name) / "serien").mkdir()
+        grant = (await self.api("setup", action="unlock", code=self.code))["grant"]
+        row = dict(group="sources", type="nas", folder="serien", name="Serie", voices=[person])
+        await self.api("setup", action="register", grant=grant, args=row)
+        self.front.desk.set_policy(P, 4, dict(cinema=3, home=3, speakers=2))
+        grant = (await self.api("setup", action="unlock", code=self.code))["grant"]
+        view = await self.api("setup", action="overview", grant=grant)
+        self.assertFalse(view["profiles"])
+        args = dict(row, id="serien", name="Archiv", voices=[])
+        await self.api("setup", action="rights", grant=grant, args=args)
+        self.assertEqual(self.gw.library.providers["serien"].src["voices"], [person])
+        self.assertNotIn(person, str(view["entries"]))
+        with patch("app.cinema.onboarding.profiles", return_value=[dict(id=person, name="Test")]):
+            response = await self.post("cinema", project=P, op="setup", action="rights", grant=grant, args=args)
+            self.assertEqual(response.status, 422)
+        self.assertEqual(self.gw.library.providers["serien"].src["voices"], [person])
+        await self.api("setup", action="rights", grant=grant, args=dict(args, clearVoices=True))
+        self.assertEqual(self.gw.library.providers["serien"].src["voices"], [])
 
     async def test_nas_and_plex_source_setup(self):
         self.setup_device()

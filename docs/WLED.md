@@ -2,6 +2,10 @@
 
 **Die lokale Erkennung ist standardmäßig aktiv.** JARVIS findet WLED-Controller per mDNS. Ein Eintrag mit IP-Adresse ist für diese Geräte überflüssig. Licht ist als unkritisch eingestuft. Berechtigte Personen können ab Stufe 2 direkt schalten. Erkennen und Benennen verändern den Lichtzustand nicht.
 
+## Einrichtung mit niedrigen Werkzeuggrenzen
+
+Unter **Arbeit → Geräte → Lokale Geräteeinrichtung · Stufe 4** kannst du für fünf Minuten die Zuordnung freigeben. Die Vorschau der Kopplung prüft die Verbindung zum ausgewählten Controller. Name, Raum, Helligkeitsgrenze und Gerätestufe einzeln prüfen und die Zuordnung mit dem lokalen Anmeldecode bestätigen. Eine Umbenennung kann die bisherige Gerätegrenze beibehalten, auch wenn WLED inzwischen niedriger eingestellt ist. Der [Überblick zu den Werkzeugstufen](WERKZEUGSTUFEN.md) erläutert, wie sich das auf die Bedienung auswirkt.
+
 ## Nach dem Update
 
 1. B1 und den Controller ins gleiche lokale IPv4-Netz bringen. In WLED einen mDNS-Namen setzen, falls mDNS deaktiviert wurde. Für mehrere Controller eindeutige Namen verwenden. Pixelzahl, LED-Typ, Farbreihenfolge und Weißkanal in WLED prüfen. Bestehende Lichtbilder vor dem ersten Schalten sichern.
