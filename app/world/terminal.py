@@ -507,6 +507,10 @@ class Displays:
             if not transcript.get("uncertain"):
                 hub.last_words[hash(phrase)] = time.monotonic()
             metadata = {"screen": ctx.screen} if ctx and getattr(ctx, "screen", None) else {}
+            if route in {"fast", "deep", "fallback"}:
+                metadata["voiceRoute"] = route
+                if route == "fast" and getattr(ctx, "analysis_idle", False):
+                    metadata["analysisIdle"] = True
             if not output:
                 outcome = "answered"
                 return dict(text=reply, sources=report["sources"] if report else [], **metadata)

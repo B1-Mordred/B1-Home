@@ -97,6 +97,8 @@
    set("reply",r.text);if(r.screen)ui.screen(r.screen);
    clearTimeout(answerTimer);
    answerTimer=setTimeout(()=>{set("reply","");set("references","");},60000);
+   const route=({fast:r.analysisIdle?"Kurzchat · Analyse ruht":"Kurzchat",deep:"Lokale Analyse",fallback:"Kurzchat · Analyse nicht verfügbar"})[r.voiceRoute];
+   if(route)set("references",route);
    if(r.sources?.length)set("references","Web · "+[...new Set(r.sources.map(s=>s.host))].join(" · "));
    if(!r.audio||!$("speak").checked)return;
    await play(r.audio,rev);

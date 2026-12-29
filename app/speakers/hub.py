@@ -67,6 +67,7 @@ class Access:
     report: object = None
     edit: str = ""
     route: str = "local"
+    analysis_idle: bool = False
     mic: str | None = None
     cancelled: bool = False
     booking: object = None
@@ -1166,8 +1167,10 @@ class Speakers:
                     ui["characterChanged"] = ctx.character_changed
             if ui is not None and ctx.intent.name == "pause":
                 ui["paused"] = True
-            if ui is not None and ctx.route in {"deep", "fallback", "auto", "web", "follow"}:
+            if ui is not None and ctx.route in {"fast", "deep", "fallback", "auto", "web", "follow"}:
                 ui["voiceRoute"] = ctx.route
+                if ctx.route == "fast" and ctx.analysis_idle:
+                    ui["analysisIdle"] = True
             if ui is not None and ctx.report and (ctx.intent.name=="web" or
                     ctx.intent.name=="inventory" and ctx.intent.arg in {"price","sendPrice"}):
                 ui["sources"] = ctx.report["sources"]

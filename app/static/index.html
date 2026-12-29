@@ -2129,7 +2129,8 @@
         <div class="capgrid">
           <label>Autonomiestufe<select id="aiLevel"></select></label>
           <label>Kurzer Textdialog<select id="aiDialog"></select></label>
-          <label>Sprachdialog<select id="aiVoice"></select></label>
+          <label>Sprachdialog<select id="aiVoice" aria-describedby="aiVoiceReady"></select></label>
+          <small id="aiVoiceReady">Die Sprachanalyse nutzt nur eine bereits aktive GPU. Ruht die GPU, antwortet der Kurzchat. Das gilt auch bei fest gewählter Analyse.</small>
         </div>
         <small>Stimmrechte und Projektgrenzen gelten weiterhin. Bei Ressourcenmangel wechselt der Kurzdialog zur CPU. Logik und Zielauswahl haben eigene Prüfungen.</small>
         <label>Lokaler Anmeldecode<input id="aiCode" type="password" maxlength="64" autocomplete="off"></label>

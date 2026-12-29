@@ -224,6 +224,9 @@ async def conversation(front, text, history=(), style="", *, ctx=None, question=
     if (ctx and not ctx.short and not ctx.overlap and hasattr(front.desk,"db")
             and front.desk.policy.limit(ctx.project,"speakers",ctx.cap)>=2):
         permit=quality_allowed(front,ctx)
+        # Report availability at selection, not the later GPU state at playback.
+        ctx.analysis_idle = bool(not permit and analysis_allowed(front, ctx)
+                                 and front.governor.view()["gpu"].get("mode") == "idle")
         task="logic" if deep or model_control.NUMERIC.search(text) else "voice"
         selected=await model_control.select(front.desk,ctx.project,task,cap=ctx.cap,allow_quality=permit,
                 confirmed=deep and not front.governor.view()["gpu"].get("mode"),

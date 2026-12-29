@@ -284,13 +284,28 @@ class Dialogue(base.Rig, unittest.IsolatedAsyncioTestCase):
         _,old=profiles._legacy("family",{"browser":2},{"browser":["deep"]})
         self.assertNotIn("deep",old["rights"])
 
+    async def test_sleeping_analysis_is_visible_without_starting_it(self):
+        await self.enable(["context", "deep"])
+        self.front.cache = (float("inf"), dict(quality=True))
+        self.up.message = {"content": "Der Mond reflektiert Sonnenlicht."}
+        ui = {}
+        with patch.object(self.front.governor, "view", return_value={"analysis":48000, "gpu":{"mode":"idle"}}):
+            reply = await self.talk("Analysiere den Verlauf des Mondes", ui=ui)
+        self.assertEqual(reply, self.up.message["content"])
+        self.assertEqual([x[0] for x in self.up.requests], ["fast"])
+        self.assertEqual(ui["voiceRoute"], "fast")
+        self.assertIs(ui["analysisIdle"], True)
+
     async def test_local_model_routing_has_no_agent_or_tool_transport(self):
         await self.enable(["context","deep"])
         self.front.cache = (float("inf"),dict(quality=True))
         self.up.message = {"content":"Entwurf.</think>Gut."}
         with patch.object(self.front.governor,"view",return_value={"analysis":48000, "gpu":{}}), \
              patch.object(self.model.manager,"sample",return_value={"free":16000,"cpu":5,"gpu":{}}):
-            await self.talk("Erzähl mir etwas über Orion")
+            quick = {}
+            await self.talk("Erzähl mir etwas über Orion", ui=quick)
+            self.assertEqual(quick["voiceRoute"], "fast")
+            self.assertNotIn("analysisIdle", quick)
             self.assertEqual(self.up.requests[-1][0],"fast")
             ui = {}
             self.assertEqual(await self.talk("Analysiere diese Architektur",ui=ui),"Gut.")

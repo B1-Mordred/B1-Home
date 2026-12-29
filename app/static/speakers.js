@@ -700,7 +700,7 @@ window.voiceUI=(()=>{
       if(result.view)window.goWorkspace?.(result.view);
       if(result.setting)openSetting(result.setting);
       if(result.characterChanged)window.characterUI.changed(result.characterChanged);
-      const title=({deep:"Lokale Analyse",fallback:"Kurzchat",auto:"Automatische Suche",web:"Web",follow:"Quellenrückfrage",blocked:"Quellenfreigabe"})[result.voiceRoute];
+      const title=({fast:result.analysisIdle?"Kurzchat · Analyse ruht":"Kurzchat",deep:"Lokale Analyse",fallback:"Kurzchat · Analyse nicht verfügbar",auto:"Automatische Suche",web:"Web",follow:"Quellenrückfrage",blocked:"Quellenfreigabe"})[result.voiceRoute];
       const [,p]=bubble(false,"JARVIS · "+(title||(result.sources?"Web":"lokal")),result.fullAnswer||result.answer);
       if(result.shortcut)settingLink(p.parentNode,result.shortcut);
       if(result.sources)renderSources(p.parentNode,result.sources);

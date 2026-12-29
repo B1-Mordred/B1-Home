@@ -56,6 +56,9 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
                 await visible("#dialogLearning[open] > summary")
                 self.assertTrue(await page.is_visible("#learnStart"))
                 await page.click("#deskClose")
+                self.up.message = {"content": "Ein Teleskop sammelt Licht."}
+                await say(9,"Was ist ein Teleskop")
+                await page.get_by_text("JARVIS · Kurzchat", exact=True).last.wait_for()
                 await say(10,"Zeig mir die Modellwahl")
                 await visible("#aiDialog")
                 await page.click("#deskClose")
