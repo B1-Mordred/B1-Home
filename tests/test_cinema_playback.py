@@ -1,5 +1,6 @@
 """Playback handover with a temporary library and a simulated TV."""
 
+import shutil
 import unittest
 import wave
 from pathlib import Path
@@ -28,6 +29,19 @@ class Playback(speakers.Rig, unittest.IsolatedAsyncioTestCase):
         self.gw = gateway.Gateway(
             dict(sources=[base.SOURCE], targets=[base.TV], bind="192.168.10.5"), None, root
         )
+        if not shutil.which("ffprobe"):
+            # The web-only image has no media tools. Keep real file and signature checks.
+            provider = self.gw.library.providers["films"]
+            original_details = provider.details
+
+            async def fixture_details(row):
+                if row["kind"] != "track":
+                    return await original_details(row)
+                with provider.open(row) as source, wave.open(source, "rb") as audio:
+                    duration = audio.getnframes() * 1000 // audio.getframerate()
+                return {"audio": ["und · pcm_u8"], "duration": duration}
+
+            provider.details = fixture_details
         self.tv = self.gw.targets["salon"]
         self.tv.start = AsyncMock()
         self.tv.status = AsyncMock(return_value=("playing", 12000))
@@ -68,7 +82,8 @@ class Playback(speakers.Rig, unittest.IsolatedAsyncioTestCase):
         new = await self.api("start", target="browser", tab="b"*32, **self.rows["Sued"])
         self.assertEqual(list(self.media.active), [new["id"]])
         self.assertEqual(len(self.gw.sessions), 1)
-        self.assertEqual((await self.api("details", **self.rows["Nord"]))["offset"], 22000)
+        details = await self.api("details", **self.rows["Nord"])
+        self.assertEqual((details["offset"], details["duration"], len(details["audio"])), (22000, 90000, 1))
         (self.share / "Nord.wav").unlink()
         await self.rejected("Nord")
         self.assertEqual(list(self.media.active), [new["id"]])
