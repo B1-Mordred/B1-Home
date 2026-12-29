@@ -92,6 +92,12 @@ def parse(text):
     def intent(op, **values):
         return target, json.dumps(dict(op=op, room=room, **values))
 
+    if not target and (halo := re.fullmatch(r"(?:(?:dimme?|stelle?) )?(?:die |den )?halo auf " + PERCENT, phrase)):
+        level = number(halo[1])
+        if 1 <= level <= 100:
+            target = "halo"
+            return intent("dim", brightness=level)
+        return
     if m := re.fullmatch(
         r"(?:starte |aktiviere )(?:(?:das|ein) )?(?:"
         + COLOR

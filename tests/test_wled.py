@@ -156,6 +156,14 @@ class Protocol(unittest.TestCase):
         with self.assertRaises(ValueError):
             v.design(rgb, {"op": "solid", "color": "warmweiß"})
 
+    def test_halo_phrase_only_targets_named_light(self):
+        for phrase in ("HALO auf 30 Prozent","Dimme den Halo auf dreißig Prozent."):
+            parsed = commands.parse(phrase)
+            self.assertEqual((parsed.name,parsed.arg), ("wled","halo"))
+            self.assertEqual(json.loads(parsed.value),dict(op="dim",brightness=30,room=""))
+        for phrase in ("HALO nicht auf 30 Prozent","Halo auf 130 Prozent","Halo auf 30 Prozent und aus"):
+            self.assertIsNone(voice.parse(phrase))
+
     def test_strict_voice_no_inferred_actions_or_secret_filter_bypass(self):
         for text in (
             "sage schalte die Eckleuchte aus",
