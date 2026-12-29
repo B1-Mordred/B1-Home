@@ -215,10 +215,15 @@ async def light_sample(adapter, row):
         if live.get("busy"):
             return None
         if not view["on"]:
-            return {"brightness": 0, "rgb": [0, 0, 0]}
+            return {"on": False, "brightness": 0, "rgb": [0, 0, 0]}
+        # A WLED level of 1 is still on, even though it rounds to zero percent.
+        brightness = lights.percent(view["bri"])
+        if view["bri"] and not brightness:
+            brightness = round(view["bri"] * 100 / 255, 1)
+        sample = {"on": True, "brightness": brightness}
         zones = live.get("scene", {}).get("zones", [])
         if not zones:
-            return {"brightness": lights.percent(view["bri"]), "rgb": None}
+            return {**sample, "rgb": None}
         weight = sum(z["stop"] - z["start"] for z in zones)
         rgb = []
         for i, k in enumerate((1, 0.81, 0.56)):
@@ -233,7 +238,7 @@ async def light_sample(adapter, row):
                 )
             )
         return {
-            "brightness": lights.percent(view["bri"]),
+            **sample,
             "rgb": rgb,
             "effect": any(z["fx"] for z in zones),
         }

@@ -163,6 +163,31 @@ class Live(unittest.IsolatedAsyncioTestCase):
                 self.d, P, self.s, {"project": "Anderes", "apartment": "live"}
             )
 
+    async def test_light_power_is_independent_of_rounded_brightness(self):
+        await self.setup(3, False)
+
+        async def sample():
+            rows = (await self.read(lights="1"))["devices"]
+            return next(row["light"] for row in rows if row["kind"] == "wled")
+
+        for on, raw, expected in (
+            (True, 0, 0), (True, 1, 0.4), (True, 2, 1),
+            (True, 166, 65), (False, 166, 0), (False, 1, 0),
+        ):
+            with self.subTest(on=on, raw=raw):
+                self.sim.state.update(on=on, bri=raw)
+                light = await sample()
+                self.assertIs(light["on"], on)
+                self.assertEqual(light["brightness"], expected)
+
+        # An unsupported segment layout still allows a plain status reading.
+        self.sim.state.update(on=True, bri=1)
+        self.sim.state["seg"][0]["grp"] = 2
+        self.assertEqual(await sample(), {"on": True, "brightness": 0.4, "rgb": None})
+        with patch.object(self.d.wled, "inspect", side_effect=ValueError()):
+            self.assertIsNone(await sample())
+        self.assertFalse(self.sim.writes)
+
     async def test_aggregate_only_fresh_permitted_values(self):
         await self.setup(3, False)
         rooms, devices = self.house.sources(P)

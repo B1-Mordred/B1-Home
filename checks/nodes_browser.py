@@ -348,6 +348,61 @@ class Browser(baseline.Browser):
             finally:
                 await browser.close()
 
+    async def test_plan_light_reading(self):
+        """A low reading and a pending slider target must not change the power state."""
+        from app.nodes import catalog, twin
+        from app.wled import gateway, protocol
+        import test_wled
+
+        desk, project = self.front.desk, "Allgemein"
+        desk.set_policy(project, 3, dict(nodes=3, home=3, house=3, wled=3))
+        desk.nodes.enabled = desk.wled.enabled = True
+        desk.nodes.store_room(project, twin.room(dict(name="Wohnzimmer", width=410, depth=385)))
+        controller = test_wled.Controller()
+        controller.state.update(on=True, bri=166)
+        self.enterContext(patch.object(gateway, "exchange", controller.exchange))
+        desk.wled.call = controller.call
+        board = protocol.identity(controller.info)
+        row = dict(project=project, device="ecke", name="eckleuchte", room="wohnzimmer",
+                   cap=3, board=board, maximum=80, scenes={})
+        with desk.db:
+            desk.db.execute("INSERT INTO wled_lights VALUES(?,?,?,?)",
+                            (project, row["device"], board["mac"], catalog.dump(row)))
+
+        async with async_playwright() as pw:
+            browser = await pw.chromium.launch(
+                headless=True, executable_path=os.getenv("CHROMIUM"),
+                args=["--disable-dev-shm-usage", "--disable-gpu", "--disable-background-networking"],
+            )
+            try:
+                page = await browser.new_page(reduced_motion="reduce")
+                page.set_default_timeout(10000)
+                await page.goto(str(self.site.make_url("/")))
+                await page.fill("#code", integration.secret("login"))
+                await page.click("#login button")
+                await page.click("#roomView")
+                await expect(page.locator("#apSketch")).to_have_attribute("aria-pressed", "true")
+                await page.click("#apPlan")
+                lamp = page.locator("#apReadings .apLamp strong")
+                await expect(lamp).to_have_text("65 %")
+                await expect(page.locator(".roomDirectoryHead")).to_contain_text("Verbindung")
+                await expect(page.locator("#roomContents .dvRoomDevice")).to_contain_text("Status unbekannt")
+                await page.fill(".roomLightControls input", "31")
+                await expect(page.locator(".roomLightControls output")).to_have_text("31 %")
+                await expect(lamp).to_have_text("65 %")
+                await page.click("#apLayerToggle")
+                for on, raw, text in ((True, 1, "0,4 %"), (True, 0, "An · 0 %"),
+                                      (False, 166, "Aus"), (True, 166, "65 %")):
+                    controller.state.update(on=on, bri=raw)
+                    await page.click("#apLayerlights")
+                    await expect(lamp).to_have_count(0)
+                    await page.click("#apLayerlights")
+                    await expect(lamp).to_have_text(text)
+                    await expect(page.locator(".roomLightControls input")).to_have_value("31")
+                self.assertFalse(controller.writes)
+            finally:
+                await browser.close()
+
     async def test_plan_device(self):
         import io
         import zipfile

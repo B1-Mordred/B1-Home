@@ -303,6 +303,11 @@ window.apartmentUI=({panel,bind,house,gallery})=>{
     return value.toLocaleString("de-DE",{minimumFractionDigits:key==="temperature"?1:0})+
       (key==="temperature"?" °C":" %");
   }
+  function lightReading(light){
+    if(!light)return "Unbekannt";
+    if(light.brightness>0)return light.brightness.toLocaleString("de-DE")+" %";
+    return light.on?"An · 0 %":"Aus";
+  }
   function summary(r,rows){
     const content=$("apReadings");
     content.replaceChildren();
@@ -323,8 +328,7 @@ window.apartmentUI=({panel,bind,house,gallery})=>{
     }
     if(show.lights)for(const d of rows.filter(d=>d.kind==="wled")){
       const light=d.light;
-      add("lamp",d.name,light?(light.brightness?light.brightness+" %":"Aus"):"Unbekannt",
-        !!light,light?.brightness?light.rgb:null);
+      add("lamp",d.name,lightReading(light),!!light,light?.brightness?light.rgb:null);
     }
   }
   function refresh(){
@@ -493,7 +497,7 @@ window.apartmentUI=({panel,bind,house,gallery})=>{
       if(!p||!r||focus&&d.room!==select.value)continue;
       const [x,y]=project(r.x+p.x,r.y+p.y,p.z+(d.dimensions?.[2]||0)/2);
       const inspect=!place.open&&gallery.get(d.id)?()=>gallery.open(d.id):null;
-      const status=d.piece==null?"":show.lights&&d.light?" · "+(d.light.brightness?d.light.brightness+" %":"aus"):
+      const status=d.piece==null?"":show.lights&&d.light?" · "+lightReading(d.light):
         d.online==null?" · unbekannt":d.online?" · online":" · offline";
       tag((p===draft?"Entwurf · ":"")+d.name+status,x,y-18,inspect,p===draft?"apDraft":"apPin","device-"+d.id);
     }

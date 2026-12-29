@@ -107,7 +107,10 @@ oder Sensordaten. Die bisherigen Gerätesteuerungen behalten ihre Freigaben.
 - **Licht** liest gekoppelte WLED-Controller. Helligkeit und nach Segmentlänge
   gewichtete Grundfarbe ergeben eine angenäherte Lichtwirkung. Effekte werden
   statisch dargestellt. Ohne Position gilt das Licht für den Raum. Bei
-  unbekannter Farbe erscheint nur die verfügbare Helligkeit. Die gemeldete
+  unbekannter Farbe erscheint nur die verfügbare Helligkeit. Beim kleinsten
+  positiven WLED-Wert zeigt der Plan **0,4 %**. Meldet eine eingeschaltete
+  Leuchte den Wert null, steht dort **An · 0 %**. **Aus** bezeichnet eine
+  ausgeschaltete Leuchte, **Unbekannt** eine fehlende Rückmeldung. Die gemeldete
   Lichtfarbe bleibt beim Wechsel des Konsolenmodus erhalten. Unter **Licht
   bedienen** stehen die Zielwerte und die bisherigen Bedienelemente. Das
   Ausblenden der Ebene schaltet keine Leuchte. Die Spalte **Verbindung** im
