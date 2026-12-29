@@ -321,8 +321,9 @@ class Rights:
             key = self.binding(p, kind, r)
             dev = r.get("device") or r["id"]
             title = r["room"] + " · " + dev[:8] if kind in ("shelly", "equipment") else dev
+            title_kind = "AV-Receiver · Bedienung" if kind=="equipment" and r["driver"] in ("avr","avr-audio") else KINDS[kind][0]
             devices[key] = dict(key=key, kind=kind, device=dev, channels=sorted(self.channels(kind, r)),
-                                label=KINDS[kind][0] + " · " + r.get("name", dev) + " (" + title + ")")
+                                label=title_kind + " · " + r.get("name", dev) + " (" + title + ")")
         actors = {subject: dict(key=subject, channel=channel, label=label, kinds=sorted(kinds))
                   for channel, subject, label, kinds in self.actors(p, s)}
         if verb == "grant":

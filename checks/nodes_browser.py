@@ -527,19 +527,30 @@ class Browser(baseline.Browser):
                 await browser.close()
 
     async def test_printer_status(self):
+        await self.check_equipment(False)
+
+    async def test_av_receiver(self):
+        await self.check_equipment(True)
+
+    async def check_equipment(self, avr):
         from app.nodes import rpc
         from app.discovery.lan import key
         desk = self.front.desk
         p = "Allgemein"
-        desk.set_policy(p, 4, dict(nodes=3, home=3, adapters=3, house=3, rules=3))
+        desk.set_policy(p, 4, dict(nodes=4, home=4, cinema=4, adapters=3, house=3, rules=3))
         desk.discovery.enabled = desk.adapters.enabled = True
-        dev = key("print3d", "fake")
+        kind, via, title = ("media","SSDP","Heimkino") if avr else ("print3d","mDNS","Werkstattdrucker")
+        dev = key(kind, "fake")
+        item = dict(kind=kind, id=dev, via=via, route="a"*64)
+        if avr:
+            item.update(driver="avr", visual="avr")
+        else:
+            item.update(profiles=["Creality K2"], driver="creality")
         desk.discovery.path = Path(self.enterContext(tempfile.TemporaryDirectory())) / "services.json"
-        rpc.save(desk.discovery.path, dict(at=time.monotonic(), status="ready", items=[
-            dict(kind="print3d", id=dev, via="mDNS", profiles=["Creality K2"], driver="creality", route="a"*64)]))
+        rpc.save(desk.discovery.path, dict(at=time.monotonic(), status="ready", items=[item]))
         with desk.db:
             desk.db.execute("INSERT INTO discovery_labels VALUES(?,?,?,?,?,?)",
-                            (p, dev, "print3d", "mDNS", "Werkstattdrucker", "Werkstatt"))
+                            (p, dev, kind, via, title, "Werkstatt"))
         code = integration.secret("login")
         commands = []
         real = rpc.call
@@ -547,8 +558,15 @@ class Browser(baseline.Browser):
         async def mock(service, op, **args):
             if service != "equipment":
                 return await real(service, op, **args)
-            self.assertEqual(args, dict(id=dev,route="a"*64))
+            self.assertEqual(args["id"],dev)
+            self.assertEqual(args["route"],"a"*64)
             commands.append(op)
+            if avr:
+                if op=="prepare":
+                    self.assertEqual(args["action"],"mute")
+                    return {"ticket":"f"*48}
+                self.assertEqual(args["ticket"],"f"*48)
+                return {"text":"TV · -30 dB · Stumm"}
             return {"text":"Druck läuft · 41 % · Schicht 82/200"}
         self.enterContext(patch.object(rpc, "call", mock))
         async with async_playwright() as pw:
@@ -566,7 +584,7 @@ class Browser(baseline.Browser):
                 await page.fill("#deviceCode", code)
                 await page.click("#deviceUnlock")
                 await page.click("#deviceList")
-                label = await page.locator("#accessDevice option", has_text="Werkstattdrucker").inner_text()
+                label = await page.locator("#accessDevice option", has_text=title).inner_text()
                 await page.select_option("#accessDevice", label=label)
                 await page.select_option("#accessActor", label="Dieser Browser")
                 await page.fill("#accessCode", code)
@@ -574,10 +592,20 @@ class Browser(baseline.Browser):
                 await page.click('#confirm button[value="yes"]')
                 await page.wait_for_selector("#confirm[open]", state="hidden")
                 self.assertEqual(commands, [])
-                row = page.locator("#discoveryList .discoveryRow",has_text="Werkstattdrucker")
-                await row.get_by_role("button", name="Status lesen").click()
-                await expect(row).to_contain_text("Schicht 82/200")
-                self.assertEqual(commands, ["status"])
+                row = page.locator("#discoveryList .discoveryRow",has_text=title)
+                if avr:
+                    await row.get_by_role("button", name="AV-Receiver", exact=True).click()
+                    await expect(page.locator("#preview")).to_contain_text("Stummschalten")
+                    self.assertEqual(commands, [])
+                    await page.fill("#extraCode", code)
+                    await page.click('#confirm button[value="yes"]')
+                    await expect(row).to_contain_text("TV · -30 dB · Stumm")
+                    self.assertEqual(commands, ["prepare","apply"])
+                else:
+                    await row.get_by_role("button", name="Status lesen").click()
+                    await expect(row).to_contain_text("Schicht 82/200")
+                    self.assertEqual(commands, ["status"])
+                self.assertTrue(await page.locator("#desk").evaluate("e => e.scrollWidth<=e.clientWidth+1"))
                 self.assertFalse(errors, errors)
             finally:
                 await browser.close()

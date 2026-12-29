@@ -149,6 +149,8 @@ async def mdns(local, targets=None, metadata=None, recent=None, index=0, hints=N
             models[kind, ident, ip] = profiles.creality_model(info)
         if equipment is not None and (driver := gear.advertised(kind, info, models.get((kind, ident, ip)))):
             candidates_equipment[kind, ident, ip] = driver
+            if driver == "avr-audio" and hints is not None:
+                hints[key("audio", ident)] = "avr"
         if metadata is not None and kind == "_googlecast._tcp.local.":
 
             def field(key):
@@ -427,6 +429,10 @@ async def collect(local, targets=None, players=None, *, recent=None, index=0, pl
     items = summarize(rows, targets)
     if equipment is not None:
         from ..adapters.equipment import project
+        for kind, ident, ip, via in rows:
+            ref = key(kind,ident)
+            if kind=="media" and via=="SSDP" and hints.get(ref)=="avr":
+                equipment.setdefault(ref,[]).append(dict(ip=ip,driver="avr"))
         project(items, equipment, status == "ready")
     if plugs is not None:
         approved = {r["id"] for r in items if r["kind"] == "shelly" and status == "ready"}

@@ -8,7 +8,7 @@ import secrets
 import time
 
 from .. import authority, knowledge
-from ..adapters.equipment import DRIVERS
+from ..adapters.equipment import DRIVERS, RECEIVERS
 from ..nodes import catalog as c
 from ..valetudo import protocol as vacuum
 from . import active_projects, lan, profiles, upnp, visuals
@@ -475,7 +475,8 @@ class Directory:
                 row = record(k, item["id"], item["via"], True, features=HINTS[k, item["via"]])
             row["visual"] = item.get("visual") or visuals.match(k, row["title"])
             if "driver" in item and self.d.adapters.enabled:
-                row.update(driver=item["driver"], rule="Status einzeln freigeben")
+                row.update(driver=item["driver"], rule="Receiver einzeln freigeben" if item["driver"] in RECEIVERS
+                           else "Status einzeln freigeben")
             rows[item["id"]] = row
         saved = set()
         for owner, ident, kind, via, name, room, model, manual in self.db.execute(
@@ -556,7 +557,7 @@ class Directory:
         note = "Die Zugriffsrechte bleiben unverändert."
         if row["saved"] and row["kind"] in DRIVERS.values() and (
                 verb == "forget" or (data["name"], data["room"]) != (row["name"], row["room"])):
-            note = "Die Freigabe für den Gerätestatus wird entfernt."
+            note = "Die Freigabe für Gerätestatus oder Receiver wird entfernt."
         if row["kind"] == "shelly" and row["saved"] and (
                 verb == "forget" or (data["name"], data["room"]) != (row["name"], row["room"])):
             note = "Shelly-Kanäle, Regeln und Freigaben werden getrennt."

@@ -165,6 +165,35 @@ window.discoveryUI=({shelly,panel,sendAction,confirmAction,bind,reload,val,galle
           finally{read.disabled=false;}
         };
       }
+      if(["avr","avr-audio"].includes(r.driver)&&r.online&&r.saved&&model.level>=4){
+        const select=document.createElement("select");
+        select.setAttribute("aria-label","Befehl für "+title(r));
+        for(const [key,label] of Object.entries({mute:"Stumm",unmute:"Ton an",quieter:"Leiser",louder:"Lauter",
+          tv:"TV",bluray:"Blu-ray",game:"Spielkonsole",dvd:"DVD",sat:"SAT/CBL",cd:"CD"})){
+          select.add(new Option(label,key));
+        }
+        actions.append(select);
+        const run=action("AV-Receiver");
+        run.onclick=async()=>{
+          const mark=version,project=scope;
+          run.disabled=select.disabled=true;
+          try{
+            const preview=await sendAction("equipment",{verb:"receiver",value:{device:r.id,command:select.value}});
+            if(mark!==version||!panel.open)return;
+            $("stepUp").hidden=false;$("extraCode").value="";
+            let ok,code;
+            try{ok=await confirmAction(preview.preview);code=val("extraCode");}
+            finally{$("stepUp").hidden=true;$("extraCode").value="";}
+            if(!ok||mark!==version||!panel.open){
+              if(panel.open&&project===scope)await sendAction("discard");
+              return;
+            }
+            const result=await sendAction("confirm",{token:preview.token,code});
+            if(mark===version)small.textContent=result.text;
+          }catch(e){if(mark===version)small.textContent=e.message;}
+          finally{run.disabled=select.disabled=false;}
+        };
+      }
       if(r.kind==="shelly"&&r.saved){
         action("Shelly").onclick=()=>shelly.open(r.id);
         const unit=power?.units?.[r.id];

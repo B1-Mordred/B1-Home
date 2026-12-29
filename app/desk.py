@@ -522,7 +522,7 @@ class Desk:
 
     @staticmethod
     def discard_device_preview(s):
-        if s.get("deskPending") and s["deskPending"][3] in ("wled","nodes","discovery","vacuum","adapter","location","shelly"):
+        if s.get("deskPending") and s["deskPending"][3] in ("wled","nodes","discovery","vacuum","adapter","location","shelly","equipment"):
             s.pop("deskPending")
 
     def retained_settings(self,p,n,tools):
@@ -1009,6 +1009,8 @@ class Desk:
             return await self.adapters.commit(p,s,a,data)
         if action=="discovery":
             return self.discovery.commit(p,s,a,data)
+        if action=="equipment":
+            return await self.equipment.commit(p,s,a,data)
         if action=="shelly":
             return await self.shelly.commit(p,s,a,data)
         if action=="wled":
@@ -1553,6 +1555,8 @@ class Desk:
                 return fail(422,"Adapter · Beschreibung, Freigabe, Kennung oder Messung ungültig. Keine neue Version aktiviert.")
             if data.get("action")=="discovery" or pending and pending[3]=="discovery":
                 return fail(422,"Geräteverzeichnis · Gerät, Raum, Freigabe und Code prüfen.")
+            if pending and pending[3]=="equipment":
+                return fail(422,"Receiverbefehl nicht bestätigt. Bitte Status lesen, bevor du es erneut versuchst.")
             if data.get("action")=="equipment":
                 return fail(422,"Gerätezugriff prüfen. Status nicht bestätigt. Bitte nach fünf Sekunden erneut versuchen.")
             if data.get("action")=="shelly" or pending and pending[3]=="shelly":

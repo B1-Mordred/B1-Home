@@ -43,6 +43,17 @@ Die Standardmodelle entstehen beim Öffnen direkt im Browser. Der Suchdienst gib
 
 Der Adapter fragt nur Zustandswerte ab. Er zeigt weder Dateinamen noch Freitextmeldungen und kann keine Aufträge auslösen, pausieren oder abbrechen. Die Geräte müssen lokale Statusabfragen ohne Anmeldung erlauben. Reine IPPS-, OctoPrint- und PrusaLink-Meldungen bleiben Einträge im Verzeichnis. Die Statusprotokolle sind unverschlüsselt und nur für das vertraute LAN gedacht.
 
+## AV-Receiver
+
+Kompatible Denon- und Marantz-Receiver können über eine eindeutige Modellangabe in der SSDP-Meldung des Mediengeräts oder in AirPlay-Audio erscheinen. Ein manuell gewähltes 3D-Modell aktiviert keine Steuerung. Receiver ohne passende Ankündigung und Geräte mit deaktivierter IP-Steuerung sind damit nicht bedienbar.
+
+- **Einrichten**. Im Geräteverzeichnis benennen, Raum zuordnen und dann in der lokalen Geräteeinrichtung unter **Bedienung und Automatik** gezielt **AV-Receiver · Bedienung** für diesen Browser freigeben. Die Freigabe umfasst Abfragen und die unten beschriebenen bestätigten Bedienbefehle.
+- **Status lesen**. Ab Stufe 3 für „Geräte und Räume“, „Smart Home“ und „Mediathek · Plex und NAS“ zeigt JARVIS die Hauptzone mit Eingang, Stummschaltung und Pegel an. Die Angaben sind Momentaufnahmen.
+- **Bedienen**. Auf Stufe 4 einen einzelnen Schritt lauter oder leiser, Ton an oder aus oder einen Eingang auswählen. **AV-Receiver** öffnet die Vorschau. Erst nach Bestätigung mit dem B1-Code folgt eine erneute Zustandsprüfung. Wenn eine Antwort fehlt, zuerst den Zustand ablesen. Eingänge sind modellabhängig.
+- **Grenzen**. Nur Hauptzone, kein Einschalten und kein Ausschalten. Über −20 dB sind Pegelerhöhung, Quellenwechsel und Aufhebung der Stummschaltung gesperrt. Die Pegelgrenze ist keine Aussage über den Schalldruck. Am Gerät eingestellte Grenzen behalten ihre Wirkung. Bei abweichendem oder unbekanntem Zustand gibt es keinen automatischen Wiederholungsversuch.
+
+Die Verbindung nutzt das lokale [Denon-IP-Protokoll](https://assets.denon.com/documentmaster/de/ip_protocol_avr-xx100.pdf) auf TCP 23 ohne Verschlüsselung oder Geräteanmeldung. Nur im vertrauten LAN einsetzen. Wenn das Modell nur eine Steuerverbindung unterstützt, kann ein anderer Controller den Zugriff blockieren.
+
 ## Meldungen im Hintergrund
 
 B1 sucht im lokalen Betrieb alle 30 Sekunden nach unterstützten Ankündigungen. Der Dienst arbeitet auch bei geschlossenem Geräteverzeichnis. Sobald JARVIS im Browser angemeldet ist, meldet ein Hinweis oben rechts aktuelle neue Funde mit Anzahl und Gerätetyp. Angezeigt werden nur die im Projekt sichtbaren Geräte. JARVIS zeigt auch neue Zuordnungsanfragen der angeschlossenen Adapter an.

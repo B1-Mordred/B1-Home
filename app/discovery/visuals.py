@@ -5,7 +5,8 @@ import re
 OPTIONS = {
     "camera": {"ptz": "ONVIF · PTZ", "dualptz": "ONVIF · Dualkamera mit PTZ und Gegensprechen"},
     "shelly": {"plugm": "Shelly Plug M Gen3"},
-    "media": {"ks7090": "Samsung UE49KS7090"},
+    "media": {"ks7090": "Samsung UE49KS7090", "avr": "AV-Receiver · Denon / Marantz"},
+    "audio": {"avr": "AV-Receiver · Denon / Marantz"},
     "tv": {"ks7090": "Samsung UE49KS7090"},
     "printer": {"m140w": "HP LaserJet MFP M140w"},
     "print3d": {"k2": "Creality K2"},
@@ -24,6 +25,10 @@ PATTERNS = {
 
 
 def match(kind, *values):
+    if kind in {"media", "audio"}:
+        from ..adapters.receiver import eligible
+        if any(eligible(str(v or "")) for v in values):
+            return "avr"
     if kind in {"jarvis", "terminal"}:
         return "b1"
     for model in OPTIONS.get(kind, {}):

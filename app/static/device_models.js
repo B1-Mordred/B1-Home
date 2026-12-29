@@ -267,6 +267,16 @@ window.deviceModels=(()=>{
       part("Taste","accent",front(0,22,47,7,2))
     ],
     k2:()=>printer3d(true),print3d:()=>printer3d(false),printer:()=>printer(false),m140w:()=>printer(true),
+    avr:()=>[
+      part("Chassis","metal",box(0,0,3,92,68,4),pair(i=>box(i*45,0,7,2,68,24))),
+      part("Kühlkörper","alloy",repeat(12,i=>box(-35+i*4,-3,7,1.5,35,18))),
+      part("Gehäusedeckel","dark",box(0,0,31,92,68,2)),
+      part("Frontplatte","alloy",box(0,34,4,94,4,29)),
+      part("Quellenwahl und Lautstärke","metal",pair(i=>front(i*33,36,19,18,6))),
+      part("Display","dark",box(0,37,14,39,2,13)),
+      part("Pegelanzeige","light",repeat(9,i=>box(-15+i*3.5,38,18,2,1,2+i%4))),
+      part("Lautsprecheranschlüsse","accent",repeat(8,i=>front(-33+i*9,-38,17,5,5)))
+    ],
     ptz:()=>ptzCamera(false),dualptz:()=>ptzCamera(true),
     camera:()=>camera(false),network_video:()=>camera(true),rtsp:()=>camera(true),
     other:fallback,unknown:fallback,registered:fallback
