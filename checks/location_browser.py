@@ -17,6 +17,36 @@ from app import authority
 class Browser(baseline.Browser):
     test_initiative=None
 
+    async def test_manual_coordinates_have_separate_hit_targets(self):
+        desk = self.front.desk
+        desk.set_policy("Allgemein", 4, dict.fromkeys(authority.TOOLS, 4))
+        desk.locations.pull = AsyncMock(side_effect=AssertionError("no fetch"))
+        async with async_playwright() as pw:
+            for engine in (pw.chromium, pw.firefox, pw.webkit):
+                browser = await engine.launch(headless=True)
+                try:
+                    page = await browser.new_page(viewport={"width": 390, "height": 680})
+                    page.set_default_timeout(10000)
+                    await page.goto(str(self.site.make_url("/")))
+                    await page.fill("#code", integration.secret("login"))
+                    await page.click("#login button")
+                    await page.click("#work")
+                    await page.click('button[data-panel="locations"]')
+                    for width in (320, 340, 375, 390, 1280):
+                        await page.set_viewport_size({"width": width, "height": 680})
+                        for name in ("lat", "lon"):
+                            field = page.locator(f"#siteForm [name={name}]")
+                            await field.evaluate("e => e.scrollIntoView({block:'center',behavior:'instant'})")
+                            hit = await field.evaluate("""e => {
+                                const r=e.getBoundingClientRect();
+                                return r.width>=120 && [r.left+5,r.left+r.width/2,r.right-5].every(
+                                  x=>document.elementFromPoint(x,r.top+r.height/2)===e);
+                            }""")
+                            self.assertTrue(hit, (engine.name, width, name))
+                finally:
+                    await browser.close()
+        desk.locations.pull.assert_not_called()
+
     async def test_location(self):
         desk=self.front.desk
         desk.set_policy("Allgemein",4,dict.fromkeys(authority.TOOLS,4))

@@ -588,7 +588,7 @@ async function notes(background=false){
         const p=document.createElement("p"),del=document.createElement("button");
         p.textContent=n.body;del.textContent="Löschen";del.onclick=()=>preview({delete:n.id});
         if(n.due){
-          p.append(element("small",new Date(n.due).toLocaleString("de-DE")));
+          p.append(element("small",noteTime(n.due)));
           n.reminderRow=p;
         }
         p.append(document.createElement("br"),del);$("entries").append(p);
@@ -628,10 +628,10 @@ async function preview(data){
   try{
     const action=await (await api("notes",data)).json();
     if(!valid())return;
-    $("preview").textContent=action.body+(action.due?"\n"+new Date(action.due).toLocaleString("de-DE"):"");
-    if(action.snooze)$("preview").textContent+="\nNeuer Termin · "+new Date(action.next).toLocaleString("de-DE");
+    $("preview").textContent=action.body+(action.due?"\n"+noteTime(action.due):"");
+    if(action.snooze)$("preview").textContent+="\nNeuer Termin · "+noteTime(action.next);
     $("confirmTitle").textContent=action.snooze?"Erinnerung verschieben und Notiz behalten?":action.ack?"Erinnerung quittieren und Notiz behalten?":
-      action.remove?"Eintrag löschen?":data.copy?"Weitere Kopie lokal speichern?":"Eintrag lokal speichern?";
+      action.remove?"Eintrag löschen?":data.copy?"Weitere Kopie in der gemeinsamen Notizliste speichern?":"In der gemeinsamen Notizliste speichern?";
     const dialog=$("confirm");openConfirmation(dialog);
     dialog.onclose=async()=>{
       if(!valid()||dialog.returnValue!=="yes")return;
@@ -661,7 +661,35 @@ function localMillis(input){
   const stamp=date.getTime();
   return stamp-date.getTimezoneOffset()*60000===input.valueAsNumber?stamp:NaN;
 }
-const noteDue=()=>$("due").value?localMillis($("due")):0;
+function noteTime(stamp){
+  return new Date(stamp).toLocaleString("de-DE",{dateStyle:"medium",timeStyle:"long"});
+}
+function dueOptions(){
+  const input=$("due"),first=localMillis(input);
+  if(!Number.isFinite(first))return [];
+  // Date uses the earlier offset in a fold. Recheck the later candidate
+  // against the same wall clock, including regions with a half-hour change.
+  const offset=new Date(first+86400000).getTimezoneOffset();
+  const second=input.valueAsNumber+offset*60000;
+  return second>first&&new Date(second).getTimezoneOffset()===offset?[first,second]:[first];
+}
+function chooseOccurrence(){
+  const times=dueOptions(),select=$("dueOccurrence");
+  $("dueChoice").hidden=select.disabled=times.length!==2;
+  select.required=!select.disabled;
+  select.replaceChildren(new Option("Bitte auswählen",""));
+  if(!select.disabled)times.forEach((stamp,i)=>
+    select.add(new Option((i?"Zweite":"Erste")+" Uhrzeit · "+noteTime(stamp),String(stamp))));
+}
+$("due").addEventListener("input",chooseOccurrence);
+$("notes").addEventListener("reset",()=>queueMicrotask(chooseOccurrence));
+function noteDue(){
+  if(!$("due").value)return 0;
+  const times=dueOptions();
+  if(times.length===1)return times[0];
+  const selected=Number($("dueOccurrence").value);
+  return times.includes(selected)?selected:NaN;
+}
 $("notes").onsubmit=e=>{
   e.preventDefault();
   const due=noteDue();

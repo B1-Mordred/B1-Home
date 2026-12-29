@@ -25,6 +25,7 @@ from .research import target
 from . import knowledge, memory, desk, webreports, resources, model_context, model_control, model_trials
 from .service_health import Health
 from .standing import grammar as standing
+from . import dialogue
 from .dialogue import DIRECT_REPLY, FastReply, NoFinalAnswer, Visible, conversation, direct_answer, route, spoken
 
 SID = web.RequestKey("sid", str)
@@ -417,6 +418,13 @@ class Front:
             return fail(403, "Systemänderungen sind im Sprach- und Textchat gesperrt.")
         if mode == "project":
             return fail(422, "Für die lokale Projektsuche bitte /wissen und das Thema eingeben.")
+        restriction = dialogue.search_restriction(prompt, explicit=mode == "web")
+        if restriction:
+            # Preserve supported local stock reads. Neither a retraction nor a
+            # local-only price request may be passed on to a public reader.
+            stock_query = stock.parse(prompt) if restriction == dialogue.LOCAL_SEARCH else None
+            if not stock_query or stock_query[0] != "inventory" or stock_query[1] in ("price", "sendPrice"):
+                return fail(422, restriction)
         if mode == "web" and not text:
             return fail(422, "Was soll ich im Web suchen?")
         if mode == "clarify" or not text:
@@ -650,7 +658,7 @@ class Front:
                     and data.get("mode", "auto") != "web" and capabilities.question(prompt)):
                 out = sse_response(req)
                 await out.prepare(req)
-                await send(out, {"route":"fast", "text":capabilities.classic(self)})
+                await send(out, {"route":"fast", "text":capabilities.classic(self, session)})
                 await send(out, b"[DONE]")
                 return out
             if question in LIFE_QUESTIONS and self.desk and self.desk.life.enabled and not diagnostic and req[SID]!="device" and data.get("source","typed")=="typed" and not session["private"] and not self.remote:
@@ -751,6 +759,10 @@ class Front:
                 except desk.ERRORS:
                     return fail(422,"Termin und Projektnummer prüfen.")
                 return await self.desk.send_result(req,result)
+            # A supported local read (e.g. inventory) may already have answered.
+            # An unsupported local destination must never fall through to a public reader.
+            if restriction:
+                return fail(422, restriction)
             match=desk.COMMANDS.fullmatch(prompt)
             if (data.get("source") == "voice" and not match and not diagnostic
                     and data.get("mode","auto") in {"auto","web"} and not self.remote):
@@ -1078,7 +1090,7 @@ class Front:
                         return await self.recover_typed(req, session, grant, text, out)
                     if local:
                         if use_character and recovery.denial(local):
-                            local = capabilities.classic(self)
+                            local = capabilities.classic(self, session)
                         parts = [local]
                         await send(out, {"text": local})
             except (aiohttp.ClientError, TimeoutError, ValueError, TypeError, AttributeError):
@@ -1144,9 +1156,16 @@ class Front:
                 if changed.rowcount != 1:
                     return fail(409, "Erinnerung nicht mehr fällig oder geändert. Notizen neu laden.")
             elif ident:
-                if self.desk:
-                    self.desk.shelf.remove_note(ident)
-                self.db.execute("DELETE FROM notes WHERE id=?", (ident,))
+                # This connection normally autocommits. Hold the conditional
+                # deletion until project links have been removed successfully.
+                with self.db:
+                    self.db.execute("BEGIN IMMEDIATE")
+                    deleted = self.db.execute("DELETE FROM notes WHERE id=? AND body=? AND due=?",
+                                              (ident, body, due))
+                    if deleted.rowcount != 1:
+                        return fail(409, "Notiz inzwischen geändert oder entfernt. Notizen neu laden.")
+                    if self.desk:
+                        self.desk.shelf.remove_note(ident)
             else:
                 self.db.execute("INSERT INTO notes VALUES(?,?,?)", (pending["created"], body, due))
             return web.json_response({"ok": True})

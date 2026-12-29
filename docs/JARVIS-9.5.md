@@ -66,3 +66,16 @@ Den akustischen Praxistest an den tatsächlich eingesetzten Eingängen getrennt 
 2. Mit demselben Sprecher je zehnmal eine Kalenderfrage und eine kurze Rückfrage wie „Und morgen?“ stellen. Für einen Vergleich vor und nach dem Update Abstand, Gerät, Wortlaut und Geräuschkulisse beibehalten. Ausfälle und Antwortzeiten vergleichen. Die Echo- und Wiederholungspausen abwarten.
 3. Bei zwei hörenden Terminals eine gemeinsame Frage sprechen. Es darf nur eine Ausgabe am gewählten Ausgang erfolgen. Eine andere Person darf keine laufende Bestätigung übernehmen.
 4. Im Testprojekt die Mengenänderung und den alten Bestätigungssatz ausprobieren. Die alte Phrase darf nichts buchen. Für die positive Gegenprobe einen neuen Vorschlag erzeugen und genau einmal bestätigen. Danach Reservierungen und Journal prüfen.
+
+## Rückfragen zu Kalender und Aufgaben
+
+„Wie viele Aufgaben habe ich morgen?“ zählt offene Aufgaben mit Fälligkeit
+am gewählten lokalen Kalendertag. Ohne Tag zählen auch überfällige und
+undatierte Aufgaben. „Welche denn?“ übernimmt die Auswahl.
+
+„Habe ich heute noch Termine?“ nennt spätere Beginnzeiten und ganztägige
+Einträge. „Welche Termine habe ich heute?“ umfasst auch frühere und laufende
+Termine. Bei Überschneidungen über Mitternacht nennt JARVIS beide Tage.
+Mit „Die nächsten drei“ die kurze Liste fortsetzen. Die Rückfrage nutzt
+den gültigen Gesprächsbezug und liest die aktuelle Auswahl erneut. Wenn
+Einträge zwischenzeitlich geändert wurden, die Liste neu beginnen.

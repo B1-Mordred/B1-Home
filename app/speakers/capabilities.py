@@ -43,13 +43,18 @@ def question(text):
                          r"\b(?:suchen|nachsehen|nachschauen|recherchieren|prüfen) .+", t)
 
 
-def classic(front):
-    if not front.research_enabled:
+def classic(front, session):
+    """Describe text access without changing the remembered choice or probing the reader."""
+    if front.remote or not front.research_enabled:
         return "Ich kann lokal antworten. Die öffentliche Websuche ist auf B1 ausgeschaltet."
+    if front.desk and not public_lookup.enabled(front.desk, session["project"]):
+        return "Die Websuche ist im Projekt gesperrt. Recherche benötigt mindestens Stufe 2."
+    automatic = bool(front.desk and not session.get("publicSearchOff") and not session.get("private"))
+    status = "Automatische Websuche im Textchat ist " + ("aktiv" if automatic else "aus") + ". "
     if front.cache[1].get("search") is False:
-        return "Websuche ist aktiviert. Der lokale Suchdienst hat bei der letzten Prüfung nicht geantwortet."
-    return ("Ich kann öffentliche Quellen über den Suchdienst von B1 abrufen. "
-            "Sag zum Beispiel „Suche im Internet nach Polarlichtern“. Die Verbindung ist noch nicht geprüft.")
+        return status + "Der lokale Suchdienst hat bei der letzten Prüfung nicht geantwortet."
+    return status + ("Ich kann öffentliche Quellen über den Suchdienst von B1 abrufen. "
+                     "Sag zum Beispiel „Suche im Internet nach Polarlichtern“.")
 
 
 def level(ctx, *tools):

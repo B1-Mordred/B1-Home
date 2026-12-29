@@ -13,7 +13,18 @@ Eine reine Recherche mit öffentlichen Angaben startet direkt, wenn der Suchdien
 | „Wie wird das Wetter hier?“ | Die [Standortfunktion](STANDORT.md) liest den letzten zulässigen Abruf. Bei fehlender Einrichtung bleibt die Frage lokal | Beim Aktualisieren die für die gewählte Quelle vorgesehenen Angaben |
 | „Wie viele Termine habe ich?“ | Kalenderrechte prüfen und lokal nachsehen. Fehlende Ergebnisse lösen keine Websuche aus | Nichts |
 
+Eine verneinte oder im selben Beitrag zurückgenommene Suche bleibt lokal.
+Das gilt auch für eine ausdrücklich lokale Quelle wie die Mediathek, das NAS
+oder das Gedächtnis. Bereits unterstützte lokale Sprachbefehle behalten ihre
+eigenen Rechte. Bei einem Widerspruch den eindeutigen Auftrag neu formulieren.
+Titel wie „Nicht jetzt“ können in Anführungszeichen gesucht werden.
+
 ## Schalter und Rechte
+
+„Ist die automatische Websuche aktiv?“ nennt im Textchat die wirksame
+Projektgrenze oder den bestätigten Schalterzustand dieser Anmeldung.
+Die Antwort ändert keine Einstellung und sendet keine Testsuche.
+Die persönliche Sprachfreigabe gilt separat.
 
 - Im lokalen Textchat und unter **Arbeit → Recherche** gilt die Projektgrenze für Recherche ab Stufe 2. Die automatische Suche ist unter **Projektwissen** voreingestellt. Ausschalten gilt bis zum erneuten Einschalten oder bis zum Ende der Anmeldung, auch nach Zurücksetzen des Chats. Ausdrückliche Suchbefehle wie **/web** bleiben möglich.
 - Bei aktivierter Stimmprüfung gelten das persönliche Recht **Websuche** und mindestens Stufe 3 für Profil, Projekt, Sprache und Recherche. Bei einem Raumterminal kommt die Terminalgrenze hinzu. **Stimmen → Bearbeiten → Erweiterter Dialog und Recherche** erlaubt das Abschalten der Automatik pro Person. Browser, USB-Mikrofon und zugelassene Kameraeingänge folgen derselben Entscheidung. Kurze und überlappende Aufnahmen starten keine automatische Suche.

@@ -39,6 +39,36 @@ class SearchCommands(base.Rig, unittest.IsolatedAsyncioTestCase):
         self.assertEqual(res.status, 200, text)
         return await res.json()
 
+    async def test_no_outgoing_request_for_retraction_or_local_destination(self):
+        self.register(rights=["research", "autoWeb", "semantic", "context"])
+        await self.arm("browser")
+        for text in ("Suche nicht im Internet nach Polarlicht.",
+                     "Suche im Internet nicht nach Polarlicht.",
+                     "Suche im Internet nach Polarlicht, nein, doch nicht.",
+                     "Suche im Internet nach Polarlicht. Stopp.",
+                     "Suche im Internet nach Polarlicht, abbrechen.",
+                     "Keine Websuche nach Polarlicht.", "Suche lokal nach Polarlicht.",
+                     "Suche nach Polarlicht nur offline.", "Suche in Plex nach Polarlicht.",
+                     "Suche im Gedächtnis nach Polarlicht.", "Suche auf dem NAS nach Polarlicht.",
+                     "Suche auf der Festplatte nach Polarlicht.", "Suche in der Mediathek nach Polarlicht."):
+            with self.subTest(text=text):
+                for source in ("typed", "voice"):
+                    response = await self.post("chat", prompt=text, source=source)
+                    await response.read()
+                    self.assertFalse(self.calls)
+                reply = await self.voice(text)
+                self.assertNotIn("sources", reply)
+                self.assertFalse(self.calls)
+        for text in ("/web Polarlicht, doch nicht", "/recherche Polarlicht nur offline"):
+            self.assertEqual((await self.post("chat", prompt=text)).status, 422)
+        self.assertFalse(self.calls)
+        for topic in ("Polarlicht", "„Nicht jetzt“"):
+            prompt = "Suche im Internet nach " + topic
+            self.assertEqual((await self.post("chat", prompt=prompt)).status, 200)
+            await self.voice(prompt)
+            self.assertEqual(self.calls, [("/search", {"query": topic}), ("/report", {"query": topic})])
+            self.calls.clear()
+
     async def test_only_the_topic_reaches_each_reader_once(self):
         self.register(rights=["research"])
         await self.arm("browser")

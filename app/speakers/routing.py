@@ -147,11 +147,23 @@ def follow(text, ref):
         previous = ref[1]
         if t in REPLAY and readonly(previous):
             return previous
+        if (previous.name in ("calendar", "tasks") and previous.arg != "next"
+                and re.fullmatch(r"(?:und )?(?:die )?(?:restlichen|weiteren|nächsten(?: drei)?)(?: bitte)?", t)):
+            # Carry an offset only. The reader always rechecks access and fetches current rows.
+            arg = "" if previous.arg == "count" else previous.arg.removeprefix("count-")
+            offset = 0 if previous.arg.startswith("count") else int(previous.value or 0) + 3
+            return Intent(previous.name, 3, previous.name, arg, str(offset))
         if previous.name in ("calendar","tasks") and t.removeprefix("und ") in ("welche","welche denn","zeige sie","welche sind das"):
-            return Intent(previous.name,3,previous.name,previous.arg.removeprefix("count-") if previous.name=="calendar" else "")
+            arg = "" if previous.arg == "count" else previous.arg.removeprefix("count-")
+            return Intent(previous.name, 3, previous.name, arg)
+        if previous.name == "tasks" and re.fullmatch(r"und (?:(?:die |meine )?aufgaben )?(?:morgen|heute|übermorgen)", t):
+            return Intent("tasks", 3, "tasks", ("count-" if previous.arg.startswith("count") else "") + t.split()[-1])
         if previous.name=="calendar" and re.fullmatch(r"und (?:(?:die |meine )?termine )?(?:morgen|heute|übermorgen)",t):
             day = t.split()[-1]
-            return Intent("calendar",3,"calendar",("count-" if previous.arg.startswith("count-") else "")+day)
+            prefix = "count-" if previous.arg.startswith("count-") else ""
+            if "remaining-" in previous.arg:
+                prefix += "remaining-"
+            return Intent("calendar", 3, "calendar", prefix + day)
         if previous.name=="files" and (m:=re.fullmatch(r"und (?:was steht dort )?(?:zu|über) (.{2,100})",t)):
             return Intent("files",3,"files",m[1])
     if ref[0]=="item":

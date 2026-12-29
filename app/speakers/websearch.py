@@ -28,7 +28,7 @@ def term(text):
     """Return None outside the search grammar, or an empty string for a fragment."""
     clean = re.sub(r"(?i)^jarvis[, ]+", "", text.strip())
     # A status question must never become an outbound query.
-    if capabilities.question(clean):
+    if capabilities.question(clean) or dialogue.search_restriction(clean):
         return None
     clean = dialogue.search_phrase(clean)
     if dialogue.search_fragment(clean):
@@ -56,6 +56,8 @@ def public(value):
 
 def automatic(text):
     """Derive a narrow, standalone public term from this utterance only."""
+    if dialogue.search_restriction(text, explicit=True):
+        return ""
     t = text.strip().rstrip(".?!")
     # Remove the impersonal "es" only in these complete weather questions.
     rain = re.fullmatch(r"(?i)(?:regnet es (heute|morgen) in ([\wäöüß -]{2,40})|"
@@ -322,10 +324,18 @@ def gap(query, partial):
     from . import recovery
     if not recovery.public_question(query):
         return text
-    topic = recovery.STANDALONE.fullmatch(query.rstrip(".?!"))[1]
+    match = recovery.STANDALONE.fullmatch(query.rstrip(".?!"))
+    if not match:
+        return text
+    topic = match[1]
     if focus.casefold() in topic.casefold():
         return text
-    phrase = public(topic + " " + focus)
+    try:
+        phrase = public(topic + " " + focus)
+    except ValueError:
+        # A proposed refinement can fail the privacy filter independently
+        # of the already authorized original question.
+        return text
     return text + " Für eine gezielte Nachsuche sage oder tippe „Suche im Internet nach " + phrase + "“."
 
 

@@ -256,6 +256,20 @@ class Inventory(Rig, unittest.IsolatedAsyncioTestCase):
             self.assertFalse(self.h.dialog.history)
             self.assertEqual(self.row()["stock"], 8)
 
+    async def test_typed_cancel_explains_the_voice_boundary(self):
+        await self.setup_voice(["inventory", "booking"])
+        await self.say(1, "Buche vier M3-Schrauben aus Regal A aus")
+        self.assertTrue(self.h.dialog.bookings)
+        for text in ("Buchung abbrechen", "Inventarbuchung abbrechen"):
+            response = await self.post("chat", prompt=text)
+            info = await response.text()
+            self.assertIn("nicht abgebrochen", info)
+            self.assertNotIn("bestätigen", info)
+            self.assertTrue(self.h.dialog.bookings)
+        await self.say(2, "Buchung abbrechen")
+        self.assertFalse(self.h.dialog.bookings)
+        self.assertEqual(self.row()["stock"], 8)
+
     async def test_challenge_bound_to_profile_input_expiry_and_revision(self):
         await self.create()
         rights = ["inventory", "booking"]

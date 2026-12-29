@@ -47,6 +47,26 @@ class PublicQuestions(unittest.TestCase):
         self.assertFalse(recovery.fresh("Was ist die aktuellste Version von meinem Projekt?", "Orion"))
         self.assertFalse(recovery.fresh("Was ist die aktuellste Version von Max Mustermann?", "Orion"))
 
+    def test_current_version_and_prevention_questions_keep_public_scope(self):
+        for question in ("Welche Version von Firefox ist im Moment aktuell?", "Welche Version hat Firefox gerade?"):
+            self.assertEqual(recovery.fresh(question, ""), "aktuelle Version Firefox")
+            self.assertFalse(recovery.fresh(question, "Firefox"))
+        for question in ("Wie kann man Tau auf Teleskoplinsen vermeiden?",
+                         "Wie verhindert man Tau auf Teleskoplinsen?", "Was hilft gegen Tau auf Teleskoplinsen?"):
+            self.assertEqual(recovery.public_question(question), question[:-1])
+            self.assertFalse(recovery.public_question(question, "Teleskoplinsen"))
+        self.assertFalse(recovery.fresh("Welche Version hat mein Server gerade?", ""))
+        self.assertFalse(recovery.fresh("Welche Version hat Firefox ohne Websuche gerade?", ""))
+        self.assertFalse(recovery.public_question("Was hilft gegen meinen Husten?"))
+
+    def test_neutral_followup_does_not_hide_gap_or_override_refusal(self):
+        self.assertTrue(recovery.unanswered("Ich weiß es nicht. Eine Recherche wäre hier sinnvoll."))
+        self.assertTrue(recovery.unanswered("Das kann ich nicht beantworten. Soll ich das für dich nachschlagen?"))
+        self.assertTrue(recovery.denial("Ich habe keinen Zugriff auf das Internet. Bitte prüfe eine aktuelle Quelle."))
+        self.assertFalse(recovery.unanswered("Soll ich das für dich nachschlagen?"))
+        self.assertFalse(recovery.unanswered("Ich weiß es nicht. Eine Recherche wäre hier sinnvoll. Wasser gefriert bei null Grad."))
+        self.assertFalse(recovery.unanswered("Ich darf das nicht erklären. Soll ich das für dich nachschlagen?"))
+
     def test_only_unquoted_and_unanswered_gaps(self):
         for reply in GAPS:
             self.assertTrue(recovery.unanswered(reply), reply)
@@ -64,6 +84,20 @@ class VoiceQuestions(base.Rig, unittest.IsolatedAsyncioTestCase):
         self.bypass_signal()
         self.h.selection.delay = .001
         self.number = 0
+
+    async def test_optional_refinement_cannot_turn_missing_sources_into_a_denial(self):
+        await self.enable(["research", "autoWeb", "context"])
+        self.up.message = {"content": "Ich weiß es nicht."}
+        with patch("app.webreports.report", AsyncMock(return_value={"sources": []})) as reader:
+            for topic in ("Windows 11", "Windows 10", "Firefox 110", "Ubuntu 24",
+                          "Teleskop 11", "Teleskop 12", "Mars 13", "Teleskop"):
+                question = "Wie funktioniert " + topic
+                with self.subTest(topic=topic):
+                    reply = await self.talk(question + "?")
+                    self.assertIn("offen", reply)
+                    self.assertEqual("gezielte Nachsuche" in reply, topic == "Teleskop")
+                    reader.assert_awaited_once_with(self.front, question)
+                reader.reset_mock()
 
     async def test_current_versions_and_prices_bypass_local_claims(self):
         await self.enable(["research", "autoWeb", "semantic", "context"])

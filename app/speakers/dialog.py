@@ -301,14 +301,19 @@ class Dialogue:
             entry.until = time.monotonic() + min(45, max(0, seconds)) + WINDOW
 
 
+DAYS = {"heute": 0, "morgen": 1, "übermorgen": 2}
+
+
 def count_query(text):
     t = normal(text).removeprefix("jarvis ").removeprefix("bitte ")
     m = re.fullmatch(r"wie viele (?:offene )?(termine|aufgaben) (?:habe ich|haben wir|sind)(?: (heute|morgen|übermorgen))?(?: noch)?(?: (heute|morgen|übermorgen|offen|übrig))?", t)
     if m:
         day = m[2] or m[3]
         if m[1]=="aufgaben":
-            return "tasks", "count"
-        return "calendar", "count-" + (day if day in ("morgen","übermorgen") else "heute")
+            return "tasks", "count-" + day if day in DAYS else "count"
+        period = day if day in DAYS else "heute"
+        remaining = "noch" in t.split() or t.endswith(" übrig") or day not in DAYS
+        return "calendar", ("count-remaining-" if remaining else "count-") + period
 
 
 def query(text, previous):
@@ -324,7 +329,10 @@ def query(text, previous):
         return count
     if m := re.fullmatch(r"(?:was steht (heute|morgen|übermorgen) an terminen an|"
                          r"(?:habe ich|gibt es) (heute|morgen|übermorgen) (?:noch )?termine)", simple):
-        return "calendar", m[1] or m[2]
+        return "calendar", ("remaining-" if " noch " in simple else "") + (m[1] or m[2])
+    if m := re.fullmatch(r"(?:welche (?:offenen )?aufgaben (?:habe ich|sind)|meine aufgaben für) "
+                         r"(heute|morgen|übermorgen)(?: noch| fällig)?", simple):
+        return "tasks", m[1]
     if simple in {"welche aufgaben habe ich noch", "was sind meine offenen aufgaben", "was steht auf meiner aufgabenliste"}:
         return "tasks", ""
     if simple in {"neues gespräch", "vergiss dieses gespräch", "gespräch beenden", "dialog beenden"}:
@@ -387,6 +395,17 @@ def read(ctx, intent, now=None):
     return local_read(ctx.hub.front.desk, ctx.project, intent, now)
 
 
+def _page(intent, rows):
+    offset = int(intent.value or 0)
+    if offset < 0:
+        raise ValueError()
+    if offset and offset >= len(rows):
+        return [], "Keine weiteren Einträge in der aktuellen Auswahl."
+    end = min(offset + 3, len(rows))
+    hint = f" {end} von {len(rows)}. Weiter mit „Die nächsten drei“." if end < len(rows) else ""
+    return rows[offset:end], hint
+
+
 def local_read(desk, project, intent, now=None):
     if intent.name not in READ or desk.initiative.private(project):
         raise ValueError()
@@ -406,31 +425,57 @@ def local_read(desk, project, intent, now=None):
         return "Keine passende freigegebene Projektquelle gefunden."
     now = int(time.time()) if now is None else now
     rows = personal.items(desk.db, project)
+    today = datetime.fromtimestamp(now, personal.ZONE).replace(hour=0, minute=0, second=0, microsecond=0)
+    period = intent.arg.removeprefix("count-")
+    day = period.removeprefix("remaining-")
+    if day in DAYS:
+        start = today + timedelta(days=DAYS[day])
+        lo, hi = int(start.timestamp()), int((start + timedelta(days=1)).timestamp())
     if intent.name == "tasks":
         tasks = [r for r in personal.ordered(rows, now) if r["kind"] == "task" and not r["done"]]
-        if intent.arg == "count":
-            return "Eine offene Aufgabe." if len(tasks) == 1 else f"{len(tasks)} offene Aufgaben."
-        titles = [safe(r["title"], 70) for r in tasks[:3]]
-        return ("Offene Aufgaben. " + ". ".join(titles) + ".") if titles else "Keine offenen Aufgaben."
-    today = datetime.fromtimestamp(now, personal.ZONE).replace(hour=0, minute=0, second=0, microsecond=0)
-    day = intent.arg.removeprefix("count-")
+        if day in DAYS:
+            tasks = [r for r in tasks if r["due"] and lo <= r["due"] < hi]
+        elif day not in ("", "count"):
+            raise ValueError()
+        if intent.arg == "count" or intent.arg.startswith("count-"):
+            amount = "Eine offene Aufgabe" if len(tasks) == 1 else f"{len(tasks)} offene Aufgaben"
+            return amount + (f" für {day} fällig." if day in DAYS else ".")
+        page, hint = _page(intent, tasks)
+        if not page:
+            return hint or "Keine offenen Aufgaben" + (f" für {day}." if day else ".")
+        prefix = f"{day.capitalize()} fällig. " if day in DAYS else "Offene Aufgaben. "
+        return prefix + ". ".join(safe(r["title"], 70) for r in page) + "." + hint
     if intent.arg == "next":
         lo, hi = now, int((today + timedelta(days=366)).timestamp())
-    else:
-        start = today + timedelta(days={"heute": 0, "morgen": 1, "übermorgen": 2}[day])
-        lo, hi = int(start.timestamp()), int((start + timedelta(days=1)).timestamp())
+    elif day not in DAYS:
+        raise ValueError()
     events = calendar12.events(rows, lo, hi)
+    remaining = period.startswith("remaining-")
+    if remaining:
+        events = [r for r in events if r["due"] >= now or r.get("allDay", False)]
     if intent.arg.startswith("count-"):
-        count = sum(r["due"] >= now or r.get("allDay", False) for r in events)
-        return f"Für {day} steht noch ein Termin an." if count == 1 else f"Für {day} stehen noch {count} Termine an."
+        if remaining:
+            return (f"Für {day} steht noch ein Termin an." if len(events) == 1
+                    else f"Für {day} stehen noch {len(events)} Termine an.")
+        return f"Für {day} ein Termin." if len(events) == 1 else f"Für {day} {len(events)} Termine."
     if intent.arg == "next":
         events = [r for r in events if r["due"] >= now][:1]
-    if not events:
-        return "Kein Termin im abgefragten Zeitraum."
+    page, hint = _page(intent, events)
+    if not page:
+        return hint or "Kein Termin im abgefragten Zeitraum."
     result = []
-    for item in events[:3]:
+    for item in page:
         date = datetime.fromtimestamp(item["due"], personal.ZONE)
         when = date.strftime("%d.%m. ") if intent.arg == "next" else ""
-        when += "Ganztägig" if item.get("allDay") else date.strftime("%H Uhr %M")
+        if item.get("allDay"):
+            when += "Ganztägig"
+        elif item["due"] < lo:
+            end = datetime.fromtimestamp(item["end"], personal.ZONE)
+            when = f"Seit {date:%d.%m. %H Uhr %M} bis {end:%d.%m. %H Uhr %M}"
+        else:
+            when += date.strftime("%H Uhr %M")
+            if item["end"] > hi:
+                end = datetime.fromtimestamp(item["end"], personal.ZONE)
+                when += f" bis {end:%d.%m. %H Uhr %M}"
         result.append(when + " " + safe(item["title"], 62))
-    return "Termine. " + ". ".join(result) + "."
+    return "Termine. " + ". ".join(result) + "." + hint

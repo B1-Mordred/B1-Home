@@ -400,6 +400,21 @@ class Browser(baseline.Browser):
                     await expect(lamp).to_have_text(text)
                     await expect(page.locator(".roomLightControls input")).to_have_value("31")
                 self.assertFalse(controller.writes)
+                await page.click("#apLayerToggle")
+                await page.click("#apPlace summary")
+                for width, height in ((844, 390), (667, 375), (568, 320)):
+                    await page.set_viewport_size(dict(width=width, height=height))
+                    await page.fill("#apX", "64")
+                    await page.fill("#apY", "83")
+                    await page.click("#apViewDraft")
+                    await expect(page.locator("#apLabels .apDraft")).to_be_in_viewport()
+                    await expect(page.locator("#apBackToField")).to_be_in_viewport()
+                    await page.click("#apBackToField")
+                    await expect(page.locator("#apY")).to_be_focused()
+                    await expect(page.locator("#apY")).to_be_in_viewport()
+                    self.assertEqual(await page.input_value("#apX"), "64")
+                    self.assertEqual(await page.input_value("#apY"), "83")
+                self.assertFalse(controller.writes)
             finally:
                 await browser.close()
 

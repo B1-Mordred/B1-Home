@@ -1,7 +1,7 @@
 """One-way transition from an unanswered local question to a public, read-only search."""
 import re
 
-from .. import public_lookup
+from .. import dialogue, public_lookup
 from . import capabilities, dialog, websearch
 from .profiles import normal
 
@@ -31,7 +31,8 @@ STANDALONE = re.compile(
     r"wodurch entstehen|warum (?:ist|sind|entstehen|beschlägt)|erkläre|erklär|was (?:weißt|weisst) du über|was kannst du über)"
     + TOPIC)
 FORMS = (STANDALONE, re.compile(r"wer hat" + TOPIC + r" (?:erfunden|entwickelt|entdeckt)", re.I),
-         re.compile(r"wie lässt sich" + TOPIC + r" (?:vermeiden|verhindern|beheben)", re.I))
+         re.compile(r"(?:wie lässt sich|wie kann man)" + TOPIC + r" (?:vermeiden|verhindern|beheben)", re.I),
+         re.compile(r"(?:wie verhindert man|was hilft gegen)" + TOPIC, re.I))
 PRIVATE = re.compile(
     r"(?i)\b(?:ich|wir|mir|mich|uns|euch|dein\w*|hier|dort|hierzu|davon|diese\w*|jener?|jenes|"
     r"nicht|keine?\w*|ohne|nur|lokal\w*|offline|vertraulich\w*|code\w*|netzwerk\w*|zugang\w*|"
@@ -52,6 +53,13 @@ _REFUSAL = re.compile(
     r"(?:darf|dürfen) (?:ich|wir) (?:\w+ ){0,8}(?:nicht|kein\w*))\b")
 
 
+# Only whole, content-free suggestions. A substantive or protective reply
+# must never be treated as permission to send another request.
+_SUGGESTION = re.compile(
+    r"(?i)(?:eine recherche wäre (?:hier )?sinnvoll|"
+    r"soll ich das (?:für dich )?nachschlagen|bitte prüfe eine aktuelle quelle)")
+
+
 def _gap(reply):
     """Only unquoted admissions of a gap, without another substantive answer."""
     # A safety or privacy refusal is not permission to try a different provider.
@@ -65,7 +73,7 @@ def _gap(reply):
             reason = "denial"
         elif MISS.search(sentence):
             reason = reason or "missing"
-        elif len(sentence.split()) >= 4:
+        elif len(sentence.split()) >= 4 and not _SUGGESTION.fullmatch(sentence.strip()):
             return ""
     return reason
 
@@ -83,7 +91,7 @@ def _ambiguous(subject):
 
 
 def fresh(text, project):
-    if public_lookup.names_project(text, project):
+    if dialogue.search_restriction(text, explicit=True) or public_lookup.names_project(text, project):
         return ""
     if m:=re.fullmatch(r"(?:gibt es (?:etwas|was) neues|was gibts neues|was ist neu) (?:zu|über|bei) (.+?)\s*[?!.]*",text.strip(),re.I):
         if _ambiguous(m[1]):
@@ -91,8 +99,10 @@ def fresh(text, project):
         return websearch.automatic("Nachrichten zu "+m[1])
     # Normalize only the version question's adjective, never the product name.
     clean = text.strip().rstrip(".?!")
-    if match := re.fullmatch(r"(?:was ist|welche ist|wie lautet) die (?:aktuelle|aktuellste|neueste) "
-                             r"version von (.+)", clean, re.I):
+    if match := (re.fullmatch(r"(?:was ist|welche ist|wie lautet) die (?:aktuelle|aktuellste|neueste) "
+                              r"version von (.+)", clean, re.I)
+                 or re.fullmatch(r"welche version von (.+) ist im moment aktuell", clean, re.I)
+                 or re.fullmatch(r"welche version hat (.+) (?:gerade|derzeit|aktuell)", clean, re.I)):
         if _ambiguous(match[1]):
             return ""
         clean = "Was ist die aktuelle Version von " + match[1]
@@ -110,7 +120,8 @@ def _question(text):
 def public_question(text, project=""):
     """Only original, independently meaningful questions. Context is never interpolated."""
     clean, subject = _question(text)
-    if not subject or len(clean)>120 or _ambiguous(subject) or websearch.PUBLIC_SECRET.search(clean):
+    if (not subject or len(clean)>120 or _ambiguous(subject) or websearch.PUBLIC_SECRET.search(clean)
+            or dialogue.search_restriction(text, explicit=True)):
         return ""
     topic = normal(subject)
     if topic in {"eins", "zwei", "mehr", "hier", "denn", "noch", "genau", "jetzt", "dies", "dazu", "etwas"}:

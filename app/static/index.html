@@ -135,8 +135,10 @@
   <small>Geräteauswahl und Vorlesen bleiben in diesem Browser gespeichert. Mikrofone laufen nur im geöffneten Tab und brauchen die Freigabe des Browsers.</small>
   </details>
   <details id="memory"><summary>Notizen und Erinnerungen</summary>
-    <form id="notes"><textarea placeholder="Neue Notiz" aria-label="Notiz" id="body" maxlength="1000" required></textarea>
+    <small id="noteScope">Gemeinsame Notizliste auf B1. Auch im Privatgespräch bleiben gespeicherte Notizen nach Abmeldung und Projektwechsel für angemeldete Nutzer sichtbar.</small>
+    <form id="notes"><textarea aria-describedby="noteScope" placeholder="Neue Notiz" aria-label="Notiz" id="body" maxlength="1000" required></textarea>
     <label>Optional erinnern am<input type="datetime-local" id="due"></label>
+    <label id="dueChoice" hidden>Uhrzeit kommt zweimal vor<select id="dueOccurrence" disabled></select></label>
     <button>Eintrag prüfen</button></form>
     <p id="noteStatus" role="status"></p>
     <button id="noteRefresh" hidden>Notizen aktualisieren</button>
@@ -1333,6 +1335,7 @@
             <div id="apLabels"></div>
           </div>
           <svg id="floorModel" role="group" aria-label="Räume im Grundriss"></svg>
+          <button type="button" class="apJump" id="apBackToField">Zur Eingabe</button>
           <div id="apTools" hidden>
             <div id="apMetrics" role="group" aria-label="Messwert im Grundriss"></div>
             <div id="apNav" role="group" aria-label="Raum wechseln">
@@ -1371,6 +1374,7 @@
                 <label>Breite<input type="number" id="apWidth" min="3" max="400"></label>
                 <label>Winkel (°)<input type="number" id="apAngle" min="0" max="359"></label>
               </div>
+              <button type="button" class="apJump" id="apViewDraft">Entwurf ansehen</button>
               <button type="button" id="apSave">Position prüfen</button>
               <button type="button" id="apRemove">Position entfernen</button>
             </details>
@@ -1892,7 +1896,7 @@
         <label>PLZ zur Ortsauswahl<input name="postal" maxlength="12"></label>
         <label>Straße und Hausnummer<input name="address" maxlength="100"></label>
       </div>
-      <div class="row">
+      <div class="siteFields siteCoordinates">
         <label>Breitengrad<input name="lat" type="number" step="any" min="-90" max="90"></label>
         <label>Längengrad<input name="lon" type="number" step="any" min="-180" max="180"></label>
         <button type="button" id="siteGPS">Position dieses Browsers einmal übernehmen</button>

@@ -10,6 +10,9 @@
 #locations p {margin:8px 0}
 #locations #siteForm {border-top:1px solid var(--edge);margin-top:20px}
 #locations input[type=checkbox] {vertical-align:middle}
-#locations .row {align-items:end}
+#locations .row,#locations .siteCoordinates {align-items:end}
+#siteForm .siteCoordinates {grid-template-columns:repeat(auto-fit,minmax(min(100%,275px),1fr))}
+#siteForm .siteCoordinates input,#siteGPS {box-sizing:border-box;min-width:0;width:100%}
+#siteForm #siteGPS {white-space:normal;overflow-wrap:anywhere}
 #locations #siteMap a {color:var(--a)}
 #locations #siteScope {color:var(--a);border-top:1px solid var(--edge);margin-top:20px;padding-top:12px}

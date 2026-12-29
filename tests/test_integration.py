@@ -446,6 +446,23 @@ class Integration(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(tuple(self.front.db.execute("SELECT body,due FROM notes").fetchone()),
                          ("Bohnen",first["next"]))
 
+    async def test_delete_uses_previewed_note_before_dropping_project_links(self):
+        await self.login()
+        self.front.db.execute("INSERT INTO notes VALUES(?,?,?)", ("first", "Atlas", 1))
+        shelf = self.front.desk.shelf
+        shelf.notes("Allgemein", "first", "Atlas")
+        for body, due in (("Atlas", 2), ("Atlas neu", 2), ("Atlas neu", 0)):
+            token = (await (await self.post("notes", delete="first")).json())["token"]
+            self.front.db.execute("UPDATE notes SET body=?,due=? WHERE id='first'", (body, due))
+            self.assertEqual((await self.post("notes", confirm=token)).status, 409)
+            self.assertTrue(shelf.find("Allgemein", "Atlas"))
+            self.assertEqual(tuple(self.front.db.execute("SELECT body,due FROM notes").fetchone()), (body, due))
+        current = await (await self.post("notes", delete="first")).json()
+        self.assertEqual((await self.post("notes", confirm=current["token"])).status, 200)
+        self.assertFalse(shelf.find("Allgemein", "Atlas"))
+        self.assertIsNone(self.front.db.execute("SELECT id FROM notes").fetchone())
+        self.assertEqual((await self.post("notes", confirm=current["token"])).status, 409)
+
     async def test_note_ack_keeps_text_and_existing_project_reference(self):
         await self.login()
         action=await (await self.post("notes",body="Atlas nutzt Orion.",due=1)).json()

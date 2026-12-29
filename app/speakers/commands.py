@@ -621,6 +621,16 @@ async def dispatch(hub, ctx, text):
                 ctx.check()
                 ctx.setting=target
                 return "Hier ist der Grundriss."
+    # A retraction must survive correction, references and optional semantic routing.
+    restriction = dialogue.search_restriction(text)
+    if restriction:
+        stock_query = stock.parse(text)
+        local = (("cinema" in ctx.rights and cinema.parse(text)) or
+                 stock_query and stock_query[0] == "inventory" and stock_query[1] not in ("price", "sendPrice"))
+        if restriction == dialogue.CANCEL_SEARCH or not local:
+            ctx.intent = Intent("capabilities", 1, "speakers", "searchLimit")
+            ctx.check()
+            return restriction
     # Inspect the original utterance once, before correction, learned rules or inference.
     if request := voice_settings.parse(text) or self_help.parse(text):
         return await help_reply(hub, ctx, text, request, shared)

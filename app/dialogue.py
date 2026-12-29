@@ -17,6 +17,34 @@ SEARCH_PREFIX = re.compile(
     r"(?:nach(?=$|[\s,:])[\s,:]*)?", re.I)
 
 
+# Check the whole request before removing a verb, applying a correction or
+# deriving an automatic follow-up. Quoted titles are not instructions. Never
+# remove them from the actual term inspected by the privacy filters.
+_SEARCH = re.compile(r"(?i)\b(?:such(?:e|en)?|websuche|internetsuche|recherchier\w*|google|"
+                     r"nachschauen|nachsehen|schau(?:e)?|sieh|recherche)\b")
+_VETO = re.compile(r"(?i)\b(?:nein|nicht|nie|kein(?:e[nrms]?)?|stopp?[et]?|abbruch|abbrechen|"
+                   r"brich ab|widerruf\w*|zurücknehmen|vergiss (?:es|das)|lass (?:es|das)|"
+                   r"ohne (?:websuche|internet|web|netz|recherche))\b")
+_LOCAL = re.compile(r"(?i)\b(?:lokal|offline|vor ort|(?:im|auf|in|aus|bei) "
+                    r"(?:(?:de[mrn]|die|das|mein\w*|unser\w*) )?"
+                    r"(?:plex|mediathek|bibliothek|nas|festplatte|gedächtnis|speicher|"
+                    r"heimnetz|rechner|computer|pc|dateien|laufwerk|archiv|ordner|"
+                    r"notizen|inventar|kalender|mailarchiv|gerät\w*))\b")
+_TITLE = re.compile(r'„[^“”\n]*[“”]|“[^”\n]*”|»[^«\n]*«|«[^»\n]*»|"[^"\n]*"')
+CANCEL_SEARCH = "Keine Websuche ausgeführt. Bitte stelle einen neuen, eindeutigen Suchauftrag."
+LOCAL_SEARCH = ("Keine Websuche ausgeführt. Bitte nutze die lokale Funktion für die gewünschte Quelle. "
+                "Für eine öffentliche Suche nenne das Thema in einem eigenen Auftrag.")
+
+
+def search_restriction(text, *, explicit=False):
+    request = " ".join(_TITLE.sub(" ", text).split())
+    if not explicit and not (_SEARCH.search(request) or re.search(r"(?i)\b(?:im (?:internet|web|netz)|online)\b", request)):
+        return ""
+    if _VETO.search(request):
+        return CANCEL_SEARCH
+    return LOCAL_SEARCH if _LOCAL.search(request) else ""
+
+
 def search_phrase(text):
     """Strip politeness only at the command head, never inside the topic."""
     clean = re.sub(r"^bitte[, ]+", "", text.strip().rstrip(".?!"), flags=re.I)

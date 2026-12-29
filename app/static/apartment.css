@@ -145,6 +145,11 @@
     font-size:14px;gap:8px;margin-top:5px;border-top:1px solid var(--edge)}
   #apReadings .apLamp strong {grid-column:auto}
 }
+#main #desk #apartment .apJump {display:none}
+@media (max-width:900px) and (max-height:559px) {
+  #main #desk #apartment:not(:fullscreen):has(#apPlace[open]:not([hidden])) .apJump {display:inline-flex}
+  #apBackToField {justify-self:start}
+}
 @media (max-width:900px) and (min-height:560px){
   #apartment:not(:fullscreen):has(#apPlace[open]) #apStage {
     position:sticky;top:var(--ap-nav-height,46px);z-index:1;background:var(--base);

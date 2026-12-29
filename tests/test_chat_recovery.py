@@ -86,6 +86,28 @@ class Recovery(base.Rig, unittest.IsolatedAsyncioTestCase):
             self.assertIn((await self.post("chat",prompt=prompt)).status,(403,422))
         self.fetch.assert_not_called()
 
+    async def test_search_status_uses_current_project_and_confirmed_session(self):
+        from app import authority
+        self.front.cache = (float("inf"), dict(search=True))
+        self.front.desk.set_policy(self.p, 4, {**dict.fromkeys(authority.TOOLS, 4), "research": 1})
+        for query in ("Ist die Websuche aktiviert?", "Kannst du auf das Internet zugreifen?",
+                      "Ist die automatische Websuche aktiv?"):
+            self.assertIn("im Projekt gesperrt", str(await self.chat(query)))
+        self.assertEqual((await self.post("chat", prompt="Suche nach Polarlicht")).status, 403)
+        self.cap(4)
+        self.packets = [packet("Eine lokale Antwort.")]
+        for enabled in (True, False, True):
+            response = await self.post("desk", action="autoResearch", project=self.p, enabled=enabled)
+            self.assertEqual(response.status, 200)
+            result = str(await self.chat("Ist die automatische Websuche aktiv?"))
+            self.assertIn("Automatische Websuche im Textchat ist " + ("aktiv" if enabled else "aus"), result)
+            self.fetch.assert_not_called()
+            await self.chat("Was ist die aktuelle Version von Firefox?")
+            self.assertEqual(self.fetch.await_count, int(enabled))
+            self.fetch.reset_mock()
+        self.front.research_enabled = False
+        self.assertIn("ausgeschaltet", str(await self.chat("Ist die Websuche aktiviert?")))
+
     async def test_no_project_content_in_explicit_search_routes(self):
         for prompt in ("/web ","/recherche ","Suche im Web nach "):
             for term in (self.p+" Umsatz","mein Kalender","Teststraße 32"):

@@ -401,7 +401,19 @@ window.apartmentUI=({panel,bind,house,gallery})=>{
     if(place.open&&!place.hidden){focus=true;show.devices=true;pressed($("apLayerdevices"),true);switchMode("2d");}
     else {resize();draw();}
   };
-  for(const id of Object.values(fields))$(id).oninput=()=>draw();
+  let draftField="apX";
+  for(const id of Object.values(fields)){
+    $(id).oninput=()=>draw();
+    $(id).onfocus=()=>{draftField=id;};
+  }
+  $("apViewDraft").onclick=()=>{
+    $("apBackToField").focus({preventScroll:true});
+    $("apBackToField").scrollIntoView({block:"end",behavior:"instant"});
+  };
+  $("apBackToField").onclick=()=>{
+    $(draftField).focus({preventScroll:true});
+    $(draftField).scrollIntoView({block:"center",behavior:"instant"});
+  };
   function draw(){
     if(!ready||!worker||!enabled())return;
     if(busy){pending=true;return;}

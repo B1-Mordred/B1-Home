@@ -189,7 +189,10 @@ def answer(inv,p,op,query):
 
 def overview(inv, p, op, query):
     inv.ensure(p, 1)
-    if op in ("prepare", "confirm", "cancel", "correct", "batch"):
+    if op == "cancel":
+        return ("Im Textchat wurde keine Buchung ausgelöst. Eine offene Sprachvorschau wurde hier "
+                "nicht abgebrochen. Sage am selben Eingang „Buchung abbrechen“ oder lasse die Vorschau ablaufen.")
+    if op in ("prepare", "confirm", "correct", "batch"):
         return "Buchungen bitte im Inventar oder mit freigegebener Stimmprüfung bestätigen."
     if op == "help":
         return "Sag zum Beispiel „Inventar M3-Schrauben“ oder „Was fehlt im Inventar?“."

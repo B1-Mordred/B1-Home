@@ -64,6 +64,9 @@ Unter **Gerät im Raum platzieren** die Position in der Draufsicht anklicken
 oder die Maße eingeben. X und Y sind Abstände des Gerätemittelpunkts zur linken
 und oberen Innenwand in cm. Die Unterkante wird ab dem Boden gemessen.
 Der Winkel dreht im Uhrzeigersinn. Der Entwurf wird vor der Bestätigung gezeigt.
+Bei geringer Höhe im Handyquerformat führt **Entwurf ansehen** zur markierten
+Position. **Zur Eingabe** bringt dich zum zuletzt bearbeiteten Feld zurück.
+Beide Tasten lassen den Entwurf unverändert.
 Speichern und Entfernen erfordern Stufe 2 und den lokalen Code. Das ändert
 ausschließlich die Modellposition. ESP-Sensoren verwenden ihre hinterlegten
 Koordinaten. Ohne Verknüpfung gilt das schematische Gerätemodell.

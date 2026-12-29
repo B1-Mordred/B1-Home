@@ -266,7 +266,7 @@ async def answer(front, session, request, *, ctx=None, local=False):
         intro = "Ich beantworte Fragen, erkläre meine Einstellungen und helfe bei Projekten und Hausautomation. "
         if ctx:
             return intro + rights(front, ctx.project, ctx), None
-        return intro + capabilities.classic(front) + " Frag zum Beispiel „Zeig mir die Modellwahl“.", None
+        return intro + capabilities.classic(front, session) + " Frag zum Beispiel „Zeig mir die Modellwahl“.", None
     if not local and request.kind=="ask" and ctx:
         info = {
             "models": "Ich wähle lokale Modelle nach Aufgabe, Qualität, Last und Freigabe aus.",
@@ -303,7 +303,7 @@ async def answer(front, session, request, *, ctx=None, local=False):
     if key in {"rights", "autonomy"}:
         return rights(front, p, ctx), None
     if key == "web":
-        return (capabilities.status(ctx) if ctx else capabilities.classic(front)), None
+        return (capabilities.status(ctx) if ctx else capabilities.classic(front, session)), None
     if key == "settings":
         return ("Sag „Zeig mir die Spracherkennung“. Für persönliche Vorlieben ab Stufe 3 sag „Antworte mir kurz“. "
                 "Mit Stufe 4 und dem Recht für B1-Einstellungen kannst du zum Beispiel sagen „Stelle die Lautstärke auf 70 Prozent“."), None
