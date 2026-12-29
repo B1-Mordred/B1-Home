@@ -135,17 +135,131 @@ class ProjectLimits(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(self.d.policy.view(self.p),original)
                     self.assertNotIn("deskPending",self.s)
 
-    def test_dependency_changes_are_selective_and_reductions_fail_closed(self):
-        policy=self.d.policy
-        all_kept={"learning","locations","hours","morning"}
-        self.assertEqual(policy.independent(self.p,2,{"office":3}),all_kept)
-        self.assertEqual(policy.independent(self.p,2,{"memory":3}),all_kept-{"learning"})
-        self.assertEqual(policy.independent(self.p,2,{"rules":3}),{"learning"})
-        self.assertEqual(policy.independent(self.p,2,{"research":3,"files":3}),{"learning","hours"})
-        self.assertFalse(policy.independent(self.p,2,{"office":3,"cad":1}))
-        policy.change(self.p,4,{})
-        policy.maximum=2
-        self.assertFalse(policy.independent(self.p,2,{"office":3}))
+    def test_only_increases_at_same_stored_project_level_qualify(self):
+        keep=self.d.retained_settings
+        for changes in (dict(office=3),dict(memory=3),dict(rules=3),dict(research=3,files=3)):
+            self.assertEqual(keep(self.p,2,changes),{"learning","locations","hours","morning"})
+        self.assertFalse(keep(self.p,2,{"office":3,"cad":1}))
+        self.assertFalse(keep(self.p,2,{}))
+        self.d.policy.change(self.p,4,{})
+        self.d.policy.maximum=2
+        self.assertFalse(keep(self.p,2,{"office":3}))
+
+    async def test_related_increases_keep_only_selected_options(self):
+        d,p=self.d,self.p
+        d.automation=True
+        limits=dict(location=4,research=4,rules=4)
+        d.set_policy(p,4,limits)
+        old=d.policy.view(p)["epoch"]
+        hours=dict(dayplan.DEFAULT,start=7,warn=True,refresh=False)
+        self.db.execute("INSERT INTO work_hours VALUES(?,?,?)",(p,json.dumps(hours),old))
+        self.db.execute("INSERT INTO morning VALUES(?,?,?,?,?)",(p,"07:30",0,"2026-01-02",old))
+        cfg=dict(mode="auto",alerts=["weather"],precise=True,autoRoute=False,feeds=["weather"])
+        d.locations.store(p,"home",cfg)
+        limits.update(plan=3,calendar=3,mail=3,files=3)
+        msg=await self.preview(4,limits)
+        for group in ("Standortoptionen","Arbeitszeiten und Planoptionen","Morgenroutinen"):
+            self.assertIn(group+" bleiben erhalten",msg["preview"])
+        await self.confirm(msg,"owner")
+        self.assertEqual(d.locations.get(p,"home")[1:],(old+1,cfg))
+        self.assertEqual(dayplan.settings(self.db,p),hours)
+        self.assertEqual(self.db.execute("SELECT epoch FROM work_hours").fetchone()[0],old+1)
+        self.assertEqual(tuple(self.db.execute("SELECT * FROM morning").fetchone()),
+                         (p,"07:30",0,"2026-01-02",old+1))
+
+    async def test_higher_limits_cannot_activate_dormant_settings(self):
+        d,p=self.d,self.p
+        d.automation=True
+        limits=dict(calendar=4,tasks=4,rules=4,mail=4,location=4,research=2,plan=3,files=3)
+        d.set_policy(p,4,limits)
+        old=d.policy.view(p)["epoch"]
+        # Same epoch, but these options require a permission previously unavailable.
+        hours=dict(dayplan.DEFAULT,start=7,refresh=True)
+        self.db.execute("INSERT INTO work_hours VALUES(?,?,?)",(p,json.dumps(hours),old))
+        self.db.execute("INSERT INTO morning VALUES(?,?,?,?,?)",(p,"07:30",1,"",old))
+        cfg=dict(mode="manual",alerts=[],precise=False,autoRoute=False,feeds=["weather"])
+        d.locations.store(p,"home",cfg)
+        d.locations.store(p,"term/test",dict(cfg,mode="auto",alerts=["weather"],precise=True))
+        msg=await self.preview(4,dict(limits,research=4,plan=4,files=4))
+        self.assertIn("Morgenroutinen werden zurückgesetzt",msg["preview"])
+        await self.confirm(msg,"owner")
+        self.assertEqual(d.locations.get(p,"home")[1:],(old+1,cfg))
+        site=d.locations.get(p,"term/test")[2]
+        self.assertEqual(site["mode"],"local")
+        self.assertFalse(site["alerts"] or site["precise"])
+        self.assertEqual(dayplan.settings(self.db,p),dayplan.DEFAULT)
+        self.assertFalse(self.db.execute("SELECT 1 FROM morning").fetchone())
+
+    async def test_confirmation_keeps_authorized_options_and_drops_pending_requests(self):
+        d,p=self.d,self.p
+        d.automation=True
+        limits=dict(location=4,research=4,rules=4,nodes=3,home=3)
+        d.set_policy(p,4,limits)
+        before=d.policy.view(p)
+        hours=dict(dayplan.DEFAULT,start=7,warn=True)
+        self.db.execute("INSERT INTO work_hours VALUES(?,?,?)",(p,json.dumps(hours),before["epoch"]))
+        cfg=dict(mode="auto",alerts=["weather"],precise=True,autoRoute=False,feeds=["weather"])
+        d.locations.store(p,"home",cfg)
+        old=d.locations.get(p,"home")[0]
+        d.locations.requests[p,"home"]=(old,False,0)
+        await self.confirm(await self.preview(4,dict(limits,plan=3)),"owner")
+        version,epoch,current=d.locations.get(p,"home")
+        self.assertNotEqual(version,old)
+        self.assertNotIn((p,"home"),d.locations.requests)
+        self.assertEqual((dayplan.settings(self.db,p),current,epoch),(hours,cfg,before["epoch"]+1))
+        self.assertEqual(d.policy.view(p)["tools"],dict(before["tools"],plan=3))
+
+    def test_hours_from_before_plan_updates_keep_times_and_warnings(self):
+        d,p=self.d,self.p
+        d.automation=True
+        d.set_policy(p,4,{})
+        epoch=d.policy.view(p)["epoch"]
+        legacy=dict(start=7,stop=16,buffer=15,weekend=False,warn=True)
+        raw=json.dumps(legacy)
+        self.db.execute("INSERT INTO work_hours VALUES(?,?,?)",(p,raw,epoch))
+        self.db.execute("INSERT INTO risk_marks VALUES(?,?,?,?)",(p,1,"r","due"))
+        expected=dict(legacy,refresh=False)
+        self.assertEqual(dayplan.settings(self.db,p),expected)
+        for level in (3,4):
+            self.assertTrue(d.set_policy(p,4,dict(plan=level)))
+            epoch+=1
+            self.assertEqual(dayplan.settings(self.db,p),expected)
+            self.assertEqual(tuple(self.db.execute("SELECT settings,epoch FROM work_hours").fetchone()),
+                             (raw,epoch))
+            self.assertEqual(self.db.execute("SELECT count(*) FROM risk_marks").fetchone()[0],1)
+        for invalid in (dict(legacy,start=-1),dict(legacy,warn=1),dict(legacy,extra=True),
+                        {k:v for k,v in legacy.items() if k!="warn"}):
+            self.assertFalse(d.ops.companion.hours_allowed(p,json.dumps(invalid)))
+
+    async def test_policy_preview_explains_when_the_supplied_code_is_checked(self):
+        before=self.d.policy.view(self.p)
+        msg=await self.preview(2,dict(office=3))
+        self.assertIn("Beim Bestätigen prüft JARVIS den zuvor eingegebenen Anmeldecode.",msg["preview"])
+        self.assertNotIn("Anmeldecode erneut eingeben",msg["preview"])
+        with self.assertRaises(ValueError):
+            await self.confirm(msg,"wrong")
+        self.assertEqual(self.d.policy.view(self.p),before)
+        await self.confirm(await self.preview(2,dict(office=3)),"owner")
+        self.assertEqual(self.d.policy.view(self.p)["tools"]["office"],3)
+
+    def test_invalid_refresh_flag_is_not_a_level_four_consent(self):
+        d,p=self.d,self.p
+        limits=dict(calendar=4,tasks=4,rules=4,plan=3)
+        d.set_policy(p,4,limits)
+        raw=json.dumps(dict(dayplan.DEFAULT,start=7,refresh=1))
+        self.db.execute("INSERT INTO work_hours VALUES(?,?,?)",(p,raw,d.policy.view(p)["epoch"]))
+        d.set_policy(p,4,dict(limits,plan=4))
+        self.assertEqual(dayplan.settings(self.db,p),dayplan.DEFAULT)
+
+    def test_stale_routines_stay_revoked_when_limits_rise(self):
+        d,p=self.d,self.p
+        d.set_policy(p,4,{})
+        hours=dict(dayplan.DEFAULT,start=7,warn=True)
+        self.db.execute("INSERT INTO work_hours VALUES(?,?,0)",(p,json.dumps(hours)))
+        self.db.execute("INSERT INTO morning VALUES(?,?,?,?,0)",(p,"07:30",0,""))
+        d.set_policy(p,4,dict(rules=3))
+        self.assertEqual(dayplan.settings(self.db,p),dayplan.DEFAULT)
+        self.assertFalse(self.db.execute("SELECT 1 FROM morning").fetchone())
 
     def test_comparison_respects_stored_level_and_global_stop(self):
         self.d.policy.change(self.p,4,{})

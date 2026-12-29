@@ -34,7 +34,7 @@ import time
 import aiohttp
 from aiohttp import web
 from . import authority, agenda, forge, knowledge, memory, planner, programs, reports, resources, shelf, workspace, webreports, operations, personal
-from . import dialog_learning
+from . import dialog_detail, dialog_learning
 from .cameras.situations import ROOM_ALERT
 from .common import fail, send, sse_response
 
@@ -461,9 +461,21 @@ class Desk:
             raise ValueError()
 
     def retained_settings(self,p,n,tools):
-        if self.front.remote or self.initiative.private(p):
+        if self.front.remote or self.initiative.private(p) or not self.policy.pure_increase(p,n,tools):
             return frozenset()
-        return self.policy.independent(p,n,tools)
+        epoch=self.policy.view(p)["epoch"]
+        keep=self.ops.retained_routines(p,epoch)
+        keep.add("locations")
+        # A wider voice scope or newly possible shadow inference requires fresh consent.
+        voice=min(n,tools.get("speakers",2))>self.policy.limit(p,"speakers")
+        shadow=False
+        if self.policy.limit(p,"plan")<4 and min(n,tools.get("plan",2))==4:
+            row=self.db.execute("""SELECT project,run,coaching,review FROM dialog_runs
+                    WHERE project=? AND epoch=? AND active=1""",(p,epoch)).fetchone()
+            shadow=bool(row and dialog_detail.options(self.db,dict(row))[1])
+        if not voice and not shadow:
+            keep.add("learning")
+        return frozenset(keep)
 
     def set_policy(self,p,n,tools,*,halt=False):
         if not halt and self.policy.unchanged(p,n,tools):
@@ -473,6 +485,7 @@ class Desk:
         old=self.policy.view(p)["epoch"]
         keep=frozenset() if halt else self.retained_settings(p,n,tools)
         learning="learning" in keep and self.dialog_learning.current(p).get("active")
+        sites=self.locations.active_versions(p) if "locations" in keep else ()
         self.policy.change(p,n,tools)
         # Rebind only the existing run, never a browser, a token or a pending action.
         with self.db:
@@ -481,7 +494,7 @@ class Desk:
                                 (old+1,p,old))
             else:
                 self.dialog_learning.revoke(p)
-            self.locations.revoke(p,keep_epoch=old if "locations" in keep else None)
+            self.locations.revoke(p,keep_versions=sites)
         self.assistance.revoke(p)
         self.revision[p]=self.revision.get(p,0)+1
         self.pending.pop(p,None)
@@ -734,8 +747,15 @@ class Desk:
                     "Gültige Morgenroutinen bleiben erhalten." if "morning" in keep else
                     "Morgenroutinen werden zurückgesetzt.",
                     "Hintergrundaufträge werden unterbrochen. Eigeninitiative und Stimmprüfung erneut aktivieren."))
+                if keep:
+                    if "learning" not in keep:
+                        reason=("Erweiterte Sprachrechte" if min(n,limits["speakers"])>self.policy.limit(p,"speakers")
+                                else "Aufträge auf 4 bei gewählter Schattenbewertung")
+                        effect=reason+" erfordern eine neue Lernfreigabe.\n"+effect
+                    effect=("Nur bereits gültige Einstellungen bleiben im bestätigten Umfang erhalten. "
+                            "Gesperrte Standortoptionen werden deaktiviert.\n"+effect)
             labels=", ".join(f"{authority.TOOL_NAMES[k]} {v}" for k,v in limits.items())
-            detail=f"Autonomie {n}\n{effect}\nObergrenzen {labels}\nAnmeldecode erneut eingeben."
+            detail=f"Autonomie {n}\n{effect}\nObergrenzen {labels}\nBeim Bestätigen prüft JARVIS den zuvor eingegebenen Anmeldecode."
         elif action in ("share","unshare"):
             target=memory.project(data["target"])
             row=self.db.execute("SELECT body FROM items WHERE project=? AND id=? AND kind<>'episode'",(p,ident)).fetchone()

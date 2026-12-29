@@ -118,6 +118,17 @@ class Operations:
              undo<>'' AND created>=? AS reversible,instr(undo,\'"old":\')>0 AS publishable FROM activity WHERE project=? AND (?=0 OR id<?)
              ORDER BY id DESC LIMIT 60""",(int(time.time())-RETENTION,p,before,before))]
 
+    def retained_routines(self,p,epoch):
+        # Check the selected options before changing any ceiling. Recheck at rebinding.
+        keep=set()
+        hours=self.db.execute("SELECT epoch,settings FROM work_hours WHERE project=?",(p,)).fetchone()
+        if not hours or (hours[0]==epoch and self.companion.hours_allowed(p,hours[1])):
+            keep.add("hours")
+        morning=self.db.execute("SELECT epoch,workflow FROM morning WHERE project=?",(p,)).fetchone()
+        if not morning or (morning[0]==epoch and self.morning_allowed(p,morning[1])):
+            keep.add("morning")
+        return keep
+
     def revoked(self,p,*,keep_hours=None,keep_morning=None):
         if getattr(self.d.front, "rooms", None):
             self.d.front.rooms.revoke(project=p)

@@ -155,6 +155,84 @@ class BrowserLearning(speakers.Rig, unittest.IsolatedAsyncioTestCase):
         self.assertFalse((await self.api())["active"])
         self.assertFalse(self.front.browsers.has_learning(project=self.p))
 
+    async def test_same_run_survives_related_increases_without_new_shadow_rights(self):
+        desk = self.front.desk
+        session = self.front.sessions[self.sid]
+        limits = dict(desk.policy.view(self.p)["tools"], memory=2, plan=2, practice=2, nodes=2, home=2)
+        desk.set_policy(self.p, 4, limits)
+        run = await self.remember()
+        desk.automation = True
+        before = await self.api()
+        for change in (dict(home=3, nodes=3), dict(plan=3), dict(memory=3, practice=3)):
+            limits.update(change)
+            session["dialogShadow"] = {}
+            proposal = await desk.dispatch(self.p, session, dict(action="policy", level=4, tools=limits))
+            self.assertIn("gültige Browserfreigaben bleiben erhalten", proposal["preview"])
+            await desk.dispatch(self.p, session, dict(action="confirm", token=proposal["token"], code=self.code))
+            self.assertNotIn("dialogShadow", session)
+            state = await self.api()
+            self.assertEqual(state["run"], run)
+            self.assertEqual(state["started"], before["started"])
+            self.assertTrue(all(state[k] for k in ("active", "voice", "joined", "remembered")))
+            self.assertEqual(state["shadowBlock"], "level")
+        await self.login()
+        self.assertTrue((await self.api())["remembered"])
+
+    async def test_increase_does_not_extend_time_or_activate_shadow(self):
+        desk = self.front.desk
+        limits = dict(desk.policy.view(self.p)["tools"], plan=2, memory=2)
+        desk.set_policy(self.p, 4, limits)
+        initial = await self.api("start", run="", code=self.code, duration=1800)
+        deadline = desk.dialog_learning.deadlines[self.p]
+        desk.set_policy(self.p, 4, dict(limits, plan=3))
+        state = await self.api()
+        self.assertTrue(state["active"] and state["joined"])
+        self.assertFalse(state["remembered"] or state["shadow"])
+        self.assertEqual(state["run"], initial["run"])
+        self.assertEqual(desk.dialog_learning.deadlines[self.p], deadline)
+
+    async def test_new_voice_or_shadow_scope_requires_fresh_consent(self):
+        desk = self.front.desk
+        for tool in ("speakers", "plan"):
+            with self.subTest(tool=tool):
+                limits = dict(desk.policy.view(self.p)["tools"])
+                limits[tool] = 3
+                desk.set_policy(self.p, 4, limits)
+                await self.remember((await self.api())["run"])
+                limits[tool] = 4
+                session = self.front.sessions[self.sid]
+                proposal = await desk.dispatch(self.p, session, dict(action="policy", level=4, tools=limits))
+                self.assertIn("Lernmodus endet", proposal["preview"])
+                self.assertIn("Sprachrechte" if tool == "speakers" else "Schattenbewertung", proposal["preview"])
+                await desk.dispatch(self.p, session, dict(action="confirm", token=proposal["token"], code=self.code))
+                self.assertFalse((await self.api())["active"])
+                self.assertFalse(self.front.browsers.has_learning(project=self.p))
+
+    async def test_plan_four_preserves_run_without_shadow_and_rechecks_preview(self):
+        desk = self.front.desk
+        session = self.front.sessions[self.sid]
+        limits = dict(desk.policy.view(self.p)["tools"], plan=3)
+        desk.set_policy(self.p, 4, limits)
+        run = (await self.api("start", run="", code=self.code, duration=1800))["run"]
+        limits["plan"] = 4
+        proposal = await desk.dispatch(self.p, session, dict(action="policy", level=4, tools=limits))
+        self.assertIn("gültige Browserfreigaben bleiben erhalten", proposal["preview"])
+        await self.api("stop", run=run)
+        active = await self.api("start", run=run, code=self.code, duration=1800, autoText=True,
+                                review=True, coaching=True, detail=True, shadow=True)
+        self.assertTrue(active["shadow"])
+        with self.assertRaisesRegex(ValueError, "erneut prüfen"):
+            await desk.dispatch(self.p, session, dict(action="confirm", token=proposal["token"], code=self.code))
+        self.assertEqual(desk.policy.limit(self.p, "plan"), 3)
+        self.assertTrue((await self.api())["active"])
+        await self.api("stop", run=active["run"])
+        plain = await self.api("start", run=active["run"], code=self.code, duration=1800)
+        desk.set_policy(self.p, 4, limits)
+        state = await self.api()
+        self.assertEqual(state["run"], plain["run"])
+        self.assertTrue(state["active"])
+        self.assertFalse(state["shadow"])
+
     async def test_increase_cannot_recover_expired_stale_or_withdrawn_consent(self):
         desk = self.front.desk
         for reason in ("expired", "stale", "withdrawn", "private", "mixed"):

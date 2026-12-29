@@ -4,6 +4,8 @@
 
 Auch auf Projektstufe 4 zählt jede einzelne Werkzeuggrenze. Zusätzlich gelten die globale Grenze, jedes benötigte Werkzeug, der konkrete Auftrag und gegebenenfalls das Gerät. Für Sprache kommen geprüftes Profil, persönliches Recht und zugelassener Eingang hinzu. Eine aktivierte Funktion benötigt weiterhin ihren lokalen Dienst. Widerruf, Privatmodus und Notstopp bleiben maßgeblich.
 
+Erhöhst du auf **Projektstufe 4** beispielsweise **Aufträge** von 2 auf 3, bleiben gültige Arbeitszeiten, Standortoptionen, Morgenroutinen und ein aktiver Lernlauf erhalten. Eine bisher ausgeschaltete Planaktualisierung bleibt aus. Prüfe in der Vorschau die Folgen für alle vier Bereiche. Nach einer Änderung sind Stimmprüfung und Eigeninitiative bei Bedarf erneut zu aktivieren. Wenn du gleichzeitig eine andere Stufe senkst, gilt der Widerruf.
+
 ## Vier häufige Fragen
 
 | Ziel | Angemeldeter lokaler Browser | Verifizierte Stimme | Ausführung und Empfehlung |

@@ -133,13 +133,17 @@ class Locations(Updater):
         cfg=dict(cfg,mode="local",alerts=[],precise=False,autoRoute=False)
         self.store(p,slot,cfg)
 
-    def revoke(self,p,*,keep_epoch=None):
-        rows=self.db.execute("SELECT slot,epoch,config FROM locations WHERE project=?",(p,)).fetchall()
+    def active_versions(self,p):
+        rows=self.db.execute("SELECT slot,version,epoch,config FROM locations WHERE project=?",(p,))
+        return frozenset((slot,version) for slot,version,epoch,raw in rows
+                         if self.active(p,epoch,json.loads(raw)))
+
+    def revoke(self,p,*,keep_versions=()):
+        rows=self.db.execute("SELECT slot,version,epoch,config FROM locations WHERE project=?",(p,)).fetchall()
         current=self.d.policy.view(p)["epoch"]
-        for slot,epoch,raw in rows:
+        for slot,version,epoch,raw in rows:
             cfg=json.loads(raw)
-            if (keep_epoch is not None and epoch==keep_epoch and current==epoch+1
-                    and self.active(p,current,cfg)):
+            if ((slot,version) in keep_versions and current==epoch+1 and self.active(p,current,cfg)):
                 # Change the version as well. A previous lookup must never fill this cache.
                 self.cancel(p,slot)
                 self.db.execute("UPDATE locations SET epoch=?,version=? WHERE project=? AND slot=? AND epoch=?",

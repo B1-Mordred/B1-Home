@@ -81,6 +81,19 @@ class Companion:
                     AND NOT EXISTS(SELECT 1 FROM letters l WHERE l.project=c.project AND l.card=c.id)""").fetchall():
                 dayplan.cache_leads(self.db,p,mail.from_card(self.db,p,i))
 
+    def hours_allowed(self,p,raw):
+        try:
+            settings=json.loads(raw)
+            if not isinstance(settings,dict):
+                return False
+            # The original five-field format predates automatic plan updates.
+            settings.setdefault("refresh",False)
+            dayplan.validate(settings)
+        except (ValueError,TypeError):
+            return False
+        tools,n=permissions({"kind":"workHours","settings":settings},2)
+        return all(self.d.policy.limit(p,t)>=n for t in tools)
+
     def drop(self,p,*,keep_hours=None):
         for k,r in tuple(self.snapshots.items()):
             if r[0]==p:
@@ -88,12 +101,10 @@ class Companion:
         if keep_hours is not None:
             row=self.db.execute("SELECT settings FROM work_hours WHERE project=? AND epoch=?",
                                 (p,keep_hours)).fetchone()
-            if row:
-                tools,n=permissions({"kind":"workHours","settings":json.loads(row[0])},2)
-                if all(self.d.policy.limit(p,t)>=n for t in tools):
-                    self.db.execute("UPDATE work_hours SET epoch=? WHERE project=? AND epoch=?",
-                                    (keep_hours+1,p,keep_hours))
-                    return
+            if row and self.hours_allowed(p,row[0]):
+                self.db.execute("UPDATE work_hours SET epoch=? WHERE project=? AND epoch=?",
+                                (keep_hours+1,p,keep_hours))
+                return
         self.db.execute("DELETE FROM work_hours WHERE project=?",(p,))
         self.db.execute("DELETE FROM plan_refresh WHERE project=?",(p,))
         self.db.execute("DELETE FROM risk_marks WHERE project=?",(p,))

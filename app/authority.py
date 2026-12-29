@@ -151,21 +151,13 @@ class Policy:
         current,stored,_=self.rules.get(p,(2,{},0))
         return current==n and requested=={k:stored.get(k,2) for k in TOOLS}
 
-    def independent(self,p,n,tools):
-        """Keep unrelated settings only for pure increases at the same stored level."""
+    def pure_increase(self,p,n,tools):
+        """Check stored ceilings, including changes hidden by the effective limit."""
         requested=self.validate(n,tools)
         current,stored,_=self.rules.get(p,(2,{},0))
         changed={k for k in TOOLS if requested[k]!=stored.get(k,2)}
-        if (n!=current or not changed or n<2
-                or any(requested[k]<stored.get(k,2) for k in changed)):
-            return frozenset()
-        dependencies={
-            "learning": {"memory","plan","practice","speakers"},
-            "locations": {"location","research","rules","plan","speakers"},
-            "hours": {"calendar","tasks","rules","plan"},
-            "morning": {"calendar","tasks","rules","mail","files"},
-        }
-        return frozenset(k for k,deps in dependencies.items() if not changed & deps)
+        return (n==current and n>=2 and bool(changed)
+                and all(requested[k]>stored.get(k,2) for k in changed))
 
     def change(self,p,n,tools):
         limits=self.validate(n,tools)

@@ -34,14 +34,14 @@ Originaldateien und Berichte unter `.local/workspace`, aktive Dienstschlüssel, 
 
 Unter jedem Werkzeug stehen die aktuelle wirksame Stufe und bei Änderungen der Entwurf. Wähle **Grenzen prüfen** und lies vor der Bestätigung, welche Einstellungen gültig bleiben. Beim Öffnen oder Abbrechen ändern sich die Rechte nicht. Das Speichern gleicher Werte hat keine Nebenwirkungen.
 
-Bei gleichbleibender Projektstufe ab 2 und ausschließlich erhöhten Werkzeuggrenzen bleiben bereits gültige, unabhängige Einstellungen erhalten. Beispiel für **Office** von 2 auf 3 im eigenen Projekt sind der laufende Lernmodus samt Browserfreigabe, die Standortoptionen, Arbeitszeiten und Morgenroutine. Bei Änderungen folgender Werkzeuge wird die jeweilige Gruppe neu eingerichtet.
+Wenn die Projektstufe ab 2 gleich bleibt und du ausschließlich Werkzeuggrenzen erhöhst, prüft JARVIS die gespeicherten Optionen mit den bisherigen und den neuen Rechten. Erhalten bleibt nur, was im selben Projekt zur aktuellen Rechteversion gehört und schon vorher erlaubt war. Die heutige Projektstufe 4 belegt keine frühere Zustimmung. Eine höhere Grenze kann weitere Bedienwege erlauben. Prüfe deshalb die Vorschau und die persönlichen und gerätebezogenen Freigaben.
 
-| Einstellung | Betroffene Werkzeuge |
+| Einstellung | Was bei einer reinen Erhöhung erhalten bleibt |
 | --- | --- |
-| [Lernmodus](LERNMODUS.md) | Gedächtnis, Aufträge, Lernabläufe, Sprachbefehle |
-| [Standorte](STANDORT.md) | Standort, Webbeobachtung, Regeln, Aufträge, Sprachbefehle |
-| [Arbeitszeiten und Planaktualisierung](PHASE-12.md) | Kalender, Aufgaben und Entscheidungen, Regeln, Aufträge |
-| Morgenroutine | Kalender, Aufgaben und Entscheidungen, Regeln, E-Mail, Dateien |
+| [Lernmodus](LERNMODUS.md) | Aktueller Lauf, Restlaufzeit und gültige Browserfreigaben. Steigt die wirksame Grenze für Sprachbefehle oder erreichen Aufträge bei gewählter Schattenbewertung neu Stufe 4, endet der Lernlauf. Die Freigabe ist dann je Browser neu zu bestätigen. |
+| [Standorte](STANDORT.md) | Jedes gültige Profil behält Abrufmodus, Genauigkeit, Routen und Warnungen. Gesperrte oder veraltete Profile fallen auf lokale Nutzung zurück. |
+| [Arbeitszeiten und Planaktualisierung](PHASE-12.md) | Zeiten und gewählte Optionen. Eine abgewählte automatische Planaktualisierung bleibt aus. Eine gewählte Aktualisierung muss schon vorher für Kalender, Aufgaben, Regeln und Aufträge auf 4 erlaubt gewesen sein. |
+| Morgenroutine | Bisherige Uhrzeit, letzter Lauf und gewählte Funktion. Für automatische Dateien müssen auch die Dateirechte bereits ausgereicht haben. |
 
 Eine Absenkung, ein Wechsel der Projektstufe, ein Stopp oder eine Änderung mit privater Projektsitzung widerruft alle vier Gruppen. Die Standortprofile bleiben lokal gespeichert. Jede tatsächliche Änderung verwirft offene Bestätigungen, unterbricht laufende Aufträge und deaktiviert die Eigeninitiative und die Stimmprüfung. Abgelaufene oder entzogene Freigaben werden bei einer späteren Erhöhung nicht wiederhergestellt.
 
