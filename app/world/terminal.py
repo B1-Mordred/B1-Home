@@ -11,6 +11,7 @@ from pathlib import Path
 
 from aiohttp import web
 
+from .. import authority
 from ..delegation.spec import clean
 from ..nodes import catalog as c
 from ..speakers.dialog import READ
@@ -554,6 +555,27 @@ class Displays:
                     hub.quality.record(p,channel,outcome)
             hub.busy = bool(selection and selection.active)
 
+    def register_local(self, data, now):
+        """One verified device registration. Never open a web session or copy grants."""
+        c.fields(data, ("project", "name", "room", "code"))
+        if set(data) != {"project", "name", "room", "code"} or not all(
+                isinstance(value, str) and 0 < len(value) <= 256 for value in data.values()):
+            raise ValueError()
+        front = self.w.d.front
+        # Repeated terminal attempts must not extend an existing web login lockout.
+        if len(front.fails) >= 8 and front.fails[-8] >= now - 60:
+            raise ValueError()
+        authority.credentials(front, data["code"])
+        p = data["project"]
+        owners = [s for sid, s in front.sessions.items() if sid != "device" and self.w.valid(p, s)]
+        if len(owners) != 1:
+            raise ValueError()
+        s = owners[0]
+        settings = dict(name=data["name"], room=data["room"], minutes=10,
+                        profile="full", fixed=True, talk=False, camera=False)
+        self.validate(p, s, "pair", settings)
+        return dict(settings, p=p, s=s, epoch=self.w.epoch(p), identity=secrets.token_hex(16))
+
     async def exchange(self, op, bearer, data):
         if not self.enabled:
             raise ValueError()
@@ -574,18 +596,24 @@ class Displays:
                 return dict(waiting=True)
             if "request" not in self.waiting[digest]:
                 raise ValueError()
-        if op == "pair":
-            c.fields(data, ("code",))
+        if op in ("pair", "login"):
             while self.limit and now - self.limit[0] > 60:
                 self.limit.popleft()
             if len(self.limit) >= 10:
                 raise ValueError()
             self.limit.append(now)
+        if op == "pair":
+            c.fields(data, ("code",))
             digest = c.digest(data["code"].encode())
             if "request" in self.waiting[digest]:
                 raise ValueError()
-        if op in ("pair", "claim"):
-            r = self.waiting.pop(digest)
+        if op in ("pair", "claim", "login"):
+            if op == "login":
+                if bearer:
+                    raise ValueError()
+                r = self.register_local(data, now)
+            else:
+                r = self.waiting.pop(digest)
             token = secrets.token_urlsafe(32)
             digest = c.digest(token.encode())
             if r.get("fixed"):

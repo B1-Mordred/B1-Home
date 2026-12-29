@@ -14,6 +14,93 @@ import initiative_browser as baseline
 import test_integration as integration
 
 
+class TerminalLogin(unittest.IsolatedAsyncioTestCase):
+    async def test_terminal_login_only_on_named_https_and_resume_without_code(self):
+        from app.terminal_gateway import PUBLIC
+
+        static = Path(__file__).resolve().parents[1] / "app" / "static"
+        host = "jarvis-0123456789abcdef.local:8843"
+        origin = "https://" + host
+        blocked = ("https://192.168.65.2:8843", "http://" + host, origin.replace(":8843", ":8844"))
+        assets = {base + path: static / file for base in (*blocked, origin) for path, file in PUBLIC.items()}
+        station = dict(name="werkbank", room="Werkstatt")
+        codes = ("fixture-rejected", "fixture-accepted")
+        logins, polls, errors = [], [], []
+
+        async def offline(route):
+            # Fulfil the entire page in memory. No DNS, certificate or LAN listener required.
+            req = route.request
+            if req.method == "GET" and req.url in assets:
+                return await route.fulfill(path=assets[req.url], headers={"Referrer-Policy": "no-referrer"})
+            if any(code in req.url or code in str(req.headers) for code in codes):
+                errors.append("Code in URL or headers")
+            if req.method == "POST" and req.url == origin + "/view/login":
+                logins.append((req.headers.get("origin"), req.headers.get("x-view", ""), req.post_data_json))
+                if len(logins) == 1:
+                    return await route.fulfill(status=403, json={})
+                return await route.fulfill(json=dict(token="@paired", fixed=True, name=station["name"]))
+            if req.method == "POST" and req.url == origin + "/view/poll":
+                polls.append((req.headers.get("x-view"), req.post_data_json))
+                return await route.fulfill(json=dict(view=None, station=station, fixed=True, profile="full"))
+            errors.append((req.method, req.url))
+            await route.abort()
+
+        async def check_forgotten(page):
+            self.assertEqual(await page.input_value("#loginCode"), "")
+            state = await page.evaluate("""JSON.stringify([localStorage, sessionStorage, document.cookie,
+                window.name, location.href, document.body.innerText])""")
+            for code in codes:
+                self.assertNotIn(code, state)
+
+        async with async_playwright() as pw:
+            browser = await pw.chromium.launch(headless=True, executable_path=os.getenv("CHROMIUM"),
+                args=["--disable-dev-shm-usage", "--disable-gpu", "--disable-background-networking"])
+            try:
+                page = await browser.new_page(service_workers="block", viewport={"width": 390, "height": 844})
+                page.set_default_timeout(12000)
+                page.on("pageerror", lambda e: errors.append(str(e)))
+                await page.route("**/*", offline)
+                for target in blocked:
+                    await page.goto(target + "/")
+                    self.assertTrue(await page.evaluate("!!document.getElementById('loginTerminal').onclick"))
+                    self.assertFalse(await page.is_visible("#directLogin"))
+                    self.assertTrue(await page.is_visible("#request"))
+                    self.assertTrue(await page.is_visible("#pair"))
+
+                await page.goto(origin + "/")
+                self.assertIn(host, await page.inner_text("#loginServer"))
+                self.assertEqual(await page.get_attribute("#loginCode", "type"), "password")
+                self.assertEqual(await page.get_attribute("#loginCode", "autocomplete"), "off")
+                await page.fill("#loginProject", "Allgemein")
+                await page.fill("#loginName", station["name"])
+                await page.fill("#loginRoom", station["room"])
+                await page.fill("#loginCode", codes[0])
+                await page.click("#loginTerminal")
+                await page.wait_for_selector('#status:has-text("Anmeldung abgelehnt")')
+                await check_forgotten(page)
+                self.assertIsNone(await page.evaluate("localStorage.getItem('b1.paired')"))
+                self.assertEqual(polls, [])
+
+                await page.fill("#loginCode", codes[1])
+                await page.click("#loginTerminal")
+                for resume in (False, True):
+                    if resume:
+                        await page.reload()
+                    await page.wait_for_selector('#status:has-text("Festgerät · mit B1 verbunden")')
+                    self.assertFalse(await page.is_visible("#join"))
+                    self.assertEqual(await page.evaluate("localStorage.getItem('b1.paired')"), "1")
+                    await check_forgotten(page)
+                self.assertEqual(logins, [(origin, "", dict(target=host, project="Allgemein", code=code, **station))
+                                          for code in codes])
+                self.assertTrue(any(data["restart"] for _, data in polls))
+                for token, data in polls:
+                    self.assertEqual(token, "@paired")
+                    self.assertFalse(any(code in str(data) for code in codes))
+                self.assertEqual(errors, [])
+            finally:
+                await browser.close()
+
+
 class Browser(baseline.Browser):
     test_initiative = None
 

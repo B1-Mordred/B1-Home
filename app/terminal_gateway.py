@@ -2,6 +2,8 @@
 
 import asyncio
 import hashlib
+import json
+import re
 import os
 import ssl
 import time
@@ -18,7 +20,7 @@ PUBLIC = {"/player.js":"player.js", "/cinema.css":"cinema.css","/": "terminal.ht
           "/terminal.downloads.js": "terminal.downloads.js",
           "/terminal.svg": "terminal.svg", "/terminal.sw.js": "terminal.sw.js",
           "/terminal.start.js": "terminal.start.js", "/terminal.webmanifest": "terminal.webmanifest"}
-OPS = {"devices", "media", "request", "claim", "wake", "cue", "pair", "poll", "close", "voice", "picture", "roomStop"}
+OPS = {"login", "devices", "media", "request", "claim", "wake", "cue", "pair", "poll", "close", "voice", "picture", "roomStop"}
 
 
 def app(host, socket="/stations70/view.sock", *, ca="", downloads=terminal_downloads.PUBLISHED, name="",
@@ -54,6 +56,20 @@ def app(host, socket="/stations70/view.sock", *, ca="", downloads=terminal_downl
 
     async def forward(req):
         op = req.match_info["op"]
+        body = await req.read()
+        if op == "login":
+            # Never collect the B1 credential on an IP fallback or an unbound host.
+            if (not req.secure or not re.fullmatch("[0-9a-f]{64}", ca)
+                    or name != f"jarvis-{ca[:16]}.local" or req.host != name + ":8843"
+                    or len(body) > 2048 or req.headers.get("X-View")):
+                return web.Response(status=403)
+            try:
+                payload = json.loads(body)
+                if not isinstance(payload, dict) or payload.pop("target", None) != req.host:
+                    return web.Response(status=403)
+                body = json.dumps(payload).encode()
+            except (ValueError, RecursionError):
+                return web.Response(status=403)
         bearer = req.headers.get("X-View", "")[:64]
         if bearer == "@paired":
             bearer = req.cookies.get("__Host-b1view", "")
@@ -67,7 +83,7 @@ def app(host, socket="/stations70/view.sock", *, ca="", downloads=terminal_downl
             ) as client:
                 async with client.post(
                     "http://local/" + req.match_info["op"],
-                    data=await req.read(),
+                    data=body,
                     headers={
                         "Content-Type": "application/json",
                         "X-View": bearer,

@@ -47,6 +47,16 @@
     </div>
     <section id="join">
       <h1>Mit B1 verbinden</h1>
+      <section id="directLogin" hidden>
+        <h2>Mit Anmeldecode einbinden</h2>
+        <p id="loginServer"></p>
+        <p>Nur am eigenen B1 mit vertrautem Zertifikat anmelden. Das Projekt muss am B1 geöffnet sein. Sprache, Kamera und Geräte bleiben gesperrt.</p>
+        <label>Projekt<input id="loginProject" autocomplete="off" maxlength="80" placeholder="Allgemein"></label>
+        <label>Terminal-ID<input id="loginName" autocomplete="off" maxlength="23" placeholder="werkbank"></label>
+        <label>Raum<input id="loginRoom" autocomplete="off" maxlength="44" placeholder="Werkstatt"></label>
+        <label>B1-Anmeldecode<input id="loginCode" type="password" maxlength="256" autocomplete="off"></label>
+        <button type="button" id="loginTerminal">Als Festgerät einbinden</button>
+      </section>
       <button id="request">Ohne Code verbinden</button>
       <p>Die Anfrage am B1 unter Arbeitsplatz → Terminals bestätigen. Alternativ einen Einmalcode verwenden.</p>
       <label>Einmalcode<input id="code" type="password" maxlength="60" autocomplete="off"></label>

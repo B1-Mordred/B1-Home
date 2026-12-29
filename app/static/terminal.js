@@ -448,7 +448,36 @@
    if(key==="@paired")try{localStorage.setItem("b1.paired","1");}catch{}
    return poll();
  }
+ const trustedName=()=>window.isSecureContext&&location.protocol==="https:"&&
+   /^jarvis-[a-f0-9]{16}\.local:8843$/.test(location.host);
+ if(trustedName()){
+   set("loginServer","Ziel · "+location.host);
+   $("directLogin").hidden=false;
+ }
+ const forgetCode=()=>{$("loginCode").value="";};
+ window.addEventListener("pagehide",forgetCode);
+ document.addEventListener("visibilitychange",()=>{if(document.hidden)forgetCode();});
+ $("loginTerminal").onclick=async()=>{
+   if(!trustedName()||key||$("request").disabled||$("pair").disabled)return;
+   const args={target:location.host,project:$("loginProject").value.trim(),name:$("loginName").value.trim(),
+     room:$("loginRoom").value.trim(),code:$("loginCode").value};
+   forgetCode();
+   if(!Object.values(args).every(Boolean))return set("status","Projekt, Terminal-ID, Raum und Code angeben.","error");
+   const attempt=++joining;
+   $("pair").disabled=$("request").disabled=$("loginTerminal").disabled=true;
+   set("status","Verbinde mit B1 …","loading");
+   try{
+     const result=await call("login",args,"");
+     if(attempt===joining&&result.token==="@paired")await connected(result.token);
+   }catch{
+     if(attempt===joining)set("status","Anmeldung abgelehnt. Projekt, Terminal-ID, Freigaben und Code prüfen. Nach Fehlversuchen eine Minute warten.","error");
+   }finally{
+     $("loginTerminal").disabled=false;
+     if(attempt===joining)$("pair").disabled=$("request").disabled=false;
+   }
+ };
  $("request").onclick=async()=>{
+   forgetCode();
    const attempt=++joining;
    $("pair").disabled=$("request").disabled=true;set("status","Fordere Freigabe an …","loading");
    const failed=()=>{
@@ -473,11 +502,12 @@
    }catch{failed();}
  };
  $("pair").onclick=async()=>{
-   $("pair").disabled=true;set("status","Verbinde mit B1 …","loading");
+   forgetCode();
+   $("pair").disabled=$("request").disabled=true;set("status","Verbinde mit B1 …","loading");
    const code=$("code").value.trim();$("code").value="";
    try{await connected((await call("pair",{code})).token);}
    catch{set("status","Code, Ablaufzeit und Freigabe prüfen.","error");}
-   finally{$("pair").disabled=false;}
+   finally{$("pair").disabled=$("request").disabled=false;}
  };
  $("leave").onclick=()=>{try{localStorage.removeItem("b1.paired");}catch{}call("close").catch(()=>{});blank(true);};
  $("talk").onclick=async()=>{
