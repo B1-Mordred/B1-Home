@@ -242,6 +242,75 @@ class Routing(base.Rig, unittest.IsolatedAsyncioTestCase):
         self.qualify()
         self.assertTrue(self.m.qualified("analysis","selection"))
 
+    async def test_daily_order_uses_ready_logic_without_granting_a_target(self):
+        from app import dayplan, personal, planner
+        from test_phase12 import t
+        self.qualify()
+        risk=next(i for i,c in enumerate(mm.TRIALS) if c.task=="selection" and c.critical)
+        self.m.rows["analysis"][risk]=[False,"selection",800]
+        self.assertFalse(control.primary(self.m.report(),"selection"))
+        desk=self.front.desk
+        with desk.db:
+            ids=[personal.save(desk.db,self.p,dict(kind="task",title=title,minutes=20))["id"]
+                 for title in ("Zeichnung","Material")]
+        now=t(23,7,30)
+        baseline=await dayplan.day(desk,self.p,now=now)
+        order=[b["id"] for b in reversed(baseline["blocks"])]
+        self.assertCountEqual(ids,order)
+        self.up.message={"content":json.dumps({"order":order})}
+        result=await dayplan.day(desk,self.p,True,now)
+        self.assertIn("Lokale KI",result["text"])
+        self.assertEqual([b["id"] for b in result["blocks"]],order)
+        (service,body),=self.up.requests
+        self.assertEqual(service,"strata")
+        self.assertNotIn("response_format",body)
+        self.assertNotIn("tools",body)
+        offered=[row["id"] for row in json.loads(body["messages"][1]["content"])["tasks"]]
+        self.assertCountEqual(ids,offered)
+        self.assertIn(planner.ENCODE(planner.order_schema(offered)),body["messages"][0]["content"])
+        self.assertEqual(await semantic.choose(self.front,"Mein Tag",["calendar"],self.p),"chat")
+        with self.assertRaises(ValueError):
+            await desk.plan.model("fast","Ziel","Frage",schema=planner.PLAN)
+        with self.assertRaises(ValueError):
+            await desk.plan.model("fast","Ziel","Frage",schema=planner.PLAN,order_ids=ids)
+        self.assertEqual(len(self.up.requests),1)
+        for bad in ({"order":ids[:1]*2},{"order":ids,"action":"write"},{"order":[ids[0],9001]}):
+            self.up.message={"content":json.dumps(bad)}
+            result=await dayplan.day(desk,self.p,True,now)
+            self.assertIn("Regelbasiert",result["text"])
+            self.assertEqual(result["blocks"],baseline["blocks"])
+        self.assertEqual(len(self.up.requests),4)
+        self.assertCountEqual([c["id"] for c in personal.items(desk.db,self.p)],ids)
+
+    async def test_daily_order_requires_exact_logic_evidence_and_no_global_block(self):
+        from app import planner
+        for ids in ([],[True],[0],[-1],[1,1],["2"],[1<<63],list(range(1,26))):
+            with self.assertRaises(ValueError):
+                planner.order_schema(ids)
+        self.qualify()
+        report=self.m.report()
+        self.assertTrue(control.can_order(report))
+        for bad in (dict(enabled=False),dict(busy=True),dict(invalid=True),dict(models=[])):
+            self.assertFalse(control.can_order({**report,**bad}))
+        for key in ("valid","paused","reviewDue","globalHard","fits"):
+            report=self.m.report()
+            report["models"][1][key]=key not in ("valid","fits")
+            self.assertFalse(control.can_order(report))
+        logic=next(i for i,c in enumerate(mm.TRIALS) if c.task=="logic")
+        for reason in ("","format","marker"):
+            self.m.rows["analysis"][logic]=[False,reason,1200]
+            self.assertFalse(control.can_order(self.m.report()))
+        self.qualify()
+        self.m.created["analysis"]-=8*86400
+        self.assertFalse(control.can_order(self.m.report()))
+        self.qualify()
+        self.m.rows["analysis"].pop()
+        self.assertFalse(control.can_order(self.m.report()))
+        with patch("app.planner.model_status.query",return_value={}):
+            with self.assertRaises(ValueError):
+                await self.front.desk.plan.model("fast","Sortiere","Daten",planner.order_schema([1]),order_ids=[1])
+        self.assertFalse(self.up.requests)
+
     async def test_exclusion_for_selection_still_allows_plain_replies(self):
         self.qualify()
         self.qualify("fast",1000)

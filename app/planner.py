@@ -60,6 +60,16 @@ def unresolved(text):
     return isinstance(text,str) and unanswered(text)
 
 
+def order_schema(ids):
+    """Only existing task IDs, no intent labels, workflow steps or free text."""
+    if (not 1<=len(ids)<=24 or any(type(i) is not int or not 1<=i<2**63 for i in ids)
+            or len(set(ids))!=len(ids)):
+        raise ValueError()
+    return {"type":"object","additionalProperties":False,"required":["order"],
+            "properties":{"order":{"type":"array","minItems":len(ids),"maxItems":len(ids),
+                                   "items":{"type":"integer","enum":list(ids)}}}}
+
+
 def adequate(text,n,criterion=""):
     if unresolved(text):
         return False
@@ -101,19 +111,29 @@ class Planner:
         with self.db:
             self.db.execute("UPDATE plans SET status='Unterbrochen' WHERE status IN ('Läuft','Wartet')")
 
-    async def model(self,engine,system,user,schema=None, *, benchmark=False):
+    async def model(self,engine,system,user,schema=None, *, benchmark=False,order_ids=None):
         if self.front.remote or engine not in ("fast","analysis"):
+            raise ValueError()
+        ordering=order_ids is not None
+        if ordering and (engine!="fast" or benchmark or ENCODE(schema)!=ENCODE(order_schema(order_ids))):
             raise ValueError()
         governor=getattr(self.front,"governor",None)
         if governor:
             await governor.yield_voice()
         light=engine=="fast"
-        system+=" "+model_trials.PROMPTS["selection" if schema else "logic"]
+        system+=" "+model_trials.PROMPTS["selection" if schema and not ordering else "logic"]
+        if ordering:
+            system+=" Antworte nur mit dem verlangten JSON-Objekt."
         if light and schema and governor:
             # The planner accepts text only. Keep the existing fixed response grammar boundary.
             report=await model_status.query(self.front)
+            if ordering and type(report.get("enabled")) is not bool:
+                raise ValueError()
             if report.get("enabled"):
-                if not model_control.primary(report,"selection"):
+                if ordering:
+                    if not model_control.can_order(report):
+                        raise ValueError()
+                elif not model_control.primary(report,"selection"):
                     raise ValueError()
                 system+=" Schema "+ENCODE(schema)
                 light=False
@@ -126,7 +146,7 @@ class Planner:
         from .web import ROUTER
         async with self.front.http.post(ROUTER+"/chat/completions",json=req,allow_redirects=False,
                headers={**(self.front.router_headers if light else self.headers),
-                        "X-B1-Task":"benchmark" if benchmark else "selection" if schema and engine=="fast" else "logic",
+                        "X-B1-Task":"benchmark" if benchmark else "selection" if schema and engine=="fast" and not ordering else "logic",
                         **({"X-B1-Choice":"analysis"} if schema and not light else {})},
                timeout=45 if light else 240) as r:
             if r.status!=200:

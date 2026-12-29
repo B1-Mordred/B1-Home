@@ -131,6 +131,16 @@ def primary(report,task):
     return row["fits"] and reference_quality(row,task)
 
 
+def can_order(report):
+    """Reorder existing tasks only with a ready, fully tested local logic model."""
+    row=next((m for m in report.get("models",()) if m.get("name")=="analysis"),None)
+    if not row or report.get("invalid") or row.get("valid") is not True:
+        return False
+    logic=row["groups"]["logic"]
+    return (logic["done"]==logic["passed"]==sum(c.task=="logic" for c in TRIALS)
+            and logic["hard"]==0 and primary(report,"logic"))
+
+
 def choose(report,prefs,task,*,allow_quality=True,confirmed=False):
     level=prefs["effective"]
     if task=="voice":
