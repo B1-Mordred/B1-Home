@@ -393,7 +393,9 @@ class Routing(base.Rig, unittest.IsolatedAsyncioTestCase):
     async def test_daily_order_is_planner_only_and_fails_closed(self):
         self.qualify()
         headers={**auth(secret("router-plan")),"X-B1-Day-Order":"1","X-B1-Task":"logic","X-B1-Choice":"analysis"}
-        payload=dict(model="chat-quality",stream=False,messages=[dict(role="user",content="Probe")])
+        item=dict(id=2,title="Zeichnung",minutes=20,due=0,priority=1)
+        payload=dict(model="chat-quality",stream=False,messages=[dict(role="system",content="Sortiere"),
+                     dict(role="user",content=json.dumps(dict(now=1,tasks=[item])))])
         for extra,fields in [
                 ({"X-B1-Task":"selection"},{}),({"X-B1-Task":"benchmark"},{}),
                 ({"X-B1-Choice":"fast"},{}),({"X-B1-Day-Order":"2"},{}),
@@ -406,6 +408,9 @@ class Routing(base.Rig, unittest.IsolatedAsyncioTestCase):
                 denied=await self.agent.post("/v1/chat/completions",headers=headers,json=payload)
                 self.assertEqual(denied.status,503)
         self.assertFalse(self.up.requests)
+        ok=await self.agent.post("/v1/chat/completions",headers=headers,json=payload)
+        self.assertEqual(ok.status,200)
+        self.assertEqual(len(self.up.requests),1)
 
     async def test_daily_order_format_only_uses_known_integer_ids(self):
         from app import router,flow_schema
