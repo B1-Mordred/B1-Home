@@ -27,6 +27,8 @@ CREATE TABLE IF NOT EXISTS life_watch(project TEXT,ref TEXT,epoch INTEGER,expire
 CREATE TABLE IF NOT EXISTS life_notices(project TEXT,stamp INTEGER,fingerprint TEXT);
 """
 DAY = 86400
+WEEK_MINUTES = 7 * 24 * 60
+MAX_WEEKLY = 2400
 KINDS = {"episode": "Erlebnis", "goal": "Ziel", "profile": "Profil"}
 STYLES = {
     "neutral": "",
@@ -188,7 +190,7 @@ def prepare(db, p, op, a, rooms, now):
                 done=[],
                 created=now,
                 due=now + days * DAY,
-                weekly=c.integer(a["weekly"], 10, 2400),
+                weekly=c.integer(a["weekly"], 10, MAX_WEEKLY),
                 minutes=c.integer(a["minutes"], 5, 600),
             )
             end = b["due"] + 30 * DAY
@@ -235,7 +237,7 @@ def prepare(db, p, op, a, rooms, now):
         b["done"].append(dict(when=now, evidence=spec.clean(a["detail"], 240)))
     elif op == "reschedule" and k == "goal":
         b.pop("allocation", None)
-        b.update(due=now + c.integer(a["days"], 1, 365) * DAY, weekly=c.integer(a["weekly"], 10, 2400))
+        b.update(due=now + c.integer(a["days"], 1, 365) * DAY, weekly=c.integer(a["weekly"], 10, MAX_WEEKLY))
         end = b["due"] + 30 * DAY
     elif op != "forget":
         raise ValueError()
@@ -257,6 +259,29 @@ def habits(episodes):
     ][:8]
 
 
+def budget(b, now):
+    done = len(b["done"])
+    remain = len(b["steps"]) - done
+    work = remain * b["minutes"]
+    # Round positive windows to planning minutes. An expired deadline has no capacity.
+    window = max(0, math.ceil((b["due"] - now) / 60))
+    weekly = math.ceil(work * WEEK_MINUTES / window) if window else None
+    rate = b["weekly"]
+    if done >= 2 and now - b["created"] >= 7 * DAY:
+        rate = min(rate, done * b["minutes"] * 7 * DAY / (now - b["created"]))
+    available = math.floor(window * rate / WEEK_MINUTES)
+    return dict(
+        finish=now + math.ceil(7 * DAY * work / rate),
+        earliest=now + math.ceil(7 * DAY * work / MAX_WEEKLY),
+        required=weekly if weekly and weekly <= MAX_WEEKLY else None,
+        overdue=window == 0,
+        late=available < work,
+        available=available,
+        deficit=max(0, work - available),
+        remaining=work,
+    )
+
+
 def forecast(goals, episodes, graph, now, adaptive=False, patterns=()):
     advice = []
     for r in goals:
@@ -267,32 +292,18 @@ def forecast(goals, episodes, graph, now, adaptive=False, patterns=()):
         r["next"] = b["steps"][done] if remain else ""
         if not remain:
             continue
-        weeks = (b["due"] - now) / DAY / 7
-        work = remain * b["minutes"]
-        # Round the remaining window up to planning minutes, not elapsed request seconds.
-        available = max(1, math.ceil((b["due"] - now) / 60))
-        weekly = math.ceil(work * 7 * 1440 / available)
-        rate = b["weekly"]
-        if done >= 2 and now - b["created"] >= 7 * DAY:
-            rate = min(rate, done * b["minutes"] * 7 * DAY / (now - b["created"]))
-        estimate = now + math.ceil(7 * DAY * work / rate)
-        r.update(
-            finish=estimate,
-            required=weekly,
-            late=weeks <= 0 or estimate > now + available * 60,
-            remaining=work,
-        )
+        r.update(budget(b, now))
         title = b["title"]
         slot = ""
         if adaptive:
             match = next((x for x in patterns if x["room"] == b["room"] and x["title"] == title), None)
             if match:
                 slot = f" · üblich ab {match['hour']} Uhr"
-        r["block"] = min(b["minutes"], b["weekly"], work)
-        due = "überfällig" if weeks <= 0 else "Termin gefährdet" if r["late"] else "im Zeitplan"
+        r["block"] = min(b["minutes"], b["weekly"])
+        due = "überfällig" if r["overdue"] else "Termin gefährdet" if r["late"] else "im Zeitplan"
         advice.append(
             (
-                0 if weeks <= 0 else 2 if r["late"] else 5,
+                0 if r["overdue"] else 2 if r["late"] else 5,
                 b["due"],
                 f"{title} · {due} · {r['next']} · {r['block']} min{slot}",
             )

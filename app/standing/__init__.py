@@ -22,9 +22,25 @@ def tools(q):
     return ("delegation","memory","rules","plan",*TOOLS[q["kind"]],*(("speakers",) if q.get("actor") else ()))
 
 
-def explain(q):
+def device_schedule(q,created=None):
+    if q["kind"]!="devices":
+        return ""
+    if q["cap"]==3:
+        return "Einmalige Prüfung ohne Kontrollmessung."
+    if q.get("cadence")=="daily":
+        clock="zur Uhrzeit der Freigabe" if created is None else "um "+personal.stamp(created)[-5:]+" Uhr"
+        return (f"Erstprüfung bei Freigabe, dann täglich {clock} (Europe/Berlin). "
+                "Kontrolle bei Auffälligkeiten erst am Folgetag.")
+    # Older approvals did not distinguish daily requests. Keep their original schedule.
+    return "Alle 5 Minuten. Kontrolle bei Verdacht nach 1 Minute, bei bestätigter Störung nach 3 Minuten."
+
+
+def explain(q,created=None):
+    plan=PLANS[q["kind"]]
+    if q["kind"]=="devices" and q["cap"]==3:
+        plan=plan[:2]
     lines=[LABELS[q["kind"]]+(" · "+q.get("label",q.get("subject","")) if q.get("subject") else ""),
-           " → ".join(PLANS[q["kind"]])]
+           " → ".join(plan)]
     if q["kind"]=="release":
         lines.append("Zwei übereinstimmende Websites. Erststand still, danach nur höhere stabile Versionen. Prüfung täglich.")
     if q["kind"]=="rain":
@@ -33,6 +49,7 @@ def explain(q):
         lines.append("Mindestbestand unterschritten, leer oder voraussichtlich höchstens sieben Tage Vorrat.")
     if "devices" in q:
         lines.append(f"{len(q['devices'])} lokale Sensorknoten. Nur Zustandsdaten lesen.")
+        lines.append(device_schedule(q,created))
     if q.get("query"):
         lines.append("Öffentliche Webrecherche einschließlich fester Suchvarianten · "+q["query"])
     run=("einmal prüfen" if q["cap"]==3 else f"wiederkehrend für {q['days']} Tage")
@@ -138,6 +155,8 @@ class Standing(Worker):
             q["quiet"]=True
         if q["kind"]=="rain":
             q["buffer"]=integer(a.get("buffer",10),0,60)
+        if q["kind"]=="devices" and cap==3:
+            q["cadence"]="once"
         who=self.allowed(p,q,2 if dry else None)
         checks.bind(self.d,p,q)
         if not dry and self.db.execute("SELECT count(*) FROM standing_jobs WHERE project=?",(p,)).fetchone()[0]>=32:
@@ -164,10 +183,10 @@ class Standing(Worker):
                 if op=="watchRead":
                     with self.db:
                         self.db.execute("UPDATE standing_events SET unread=0 WHERE job=?",(r["id"],))
-                return dict(text=explain(q)+"\nEmpfänger · "+self.person(p,q),history=rows)
+                return dict(text=explain(q,r["created"])+"\nEmpfänger · "+self.person(p,q),history=rows)
             if op=="watchResume":
                 self.resumable(r,q)
-                description="Wieder freigeben bis "+personal.stamp(r["expires"])+"\n"+explain(q)+"\nEmpfänger · "+self.person(p,q)
+                description="Wieder freigeben bis "+personal.stamp(r["expires"])+"\n"+explain(q,r["created"])+"\nEmpfänger · "+self.person(p,q)
             elif op=="watchDelete":
                 description="Dauerauftrag und zugehörigen Verlauf löschen · "+LABELS[q["kind"]]
             else:
@@ -208,7 +227,8 @@ class Standing(Worker):
                     data["epoch"],now,now+q["days"]*DAY,now)).lastrowid
                 self.drafts.pop(data.get("draft"),None)
                 audit(self.db,self.get(p,ident),"Durch Eigentümer freigegeben.",PLANS[q["kind"]])
-                return dict(id=ident,text="Dauerauftrag freigegeben." if q["cap"]==4 else "Einmalige Prüfung freigegeben.")
+                text="Dauerauftrag freigegeben." if q["cap"]==4 else "Einmalige Prüfung freigegeben."
+                return dict(id=ident,text=(text+" "+device_schedule(q,now)).strip())
             r=self.get(p,data["id"])
             if r["rev"]!=data["rev"]:
                 raise Problem("Stand inzwischen geändert. Bitte erneut prüfen.")
@@ -219,8 +239,10 @@ class Standing(Worker):
                 return dict(text="Dauerauftrag und Verlauf gelöscht.")
             if op!="watchResume":
                 raise ValueError()
-            self.resumable(r,json.loads(r["spec"]))
-            self.db.execute("UPDATE standing_jobs SET state='Aktiv',failures=0,due=?,rev=rev+1 WHERE id=?",(now,r["id"]))
+            q=json.loads(r["spec"])
+            self.resumable(r,q)
+            due=max(now,r["due"]) if q.get("cadence")=="daily" else now
+            self.db.execute("UPDATE standing_jobs SET state='Aktiv',failures=0,due=?,rev=rev+1 WHERE id=?",(due,r["id"]))
             audit(self.db,r,"Erneut freigegeben.")
             return dict(text="Fortsetzung freigegeben.")
 
@@ -230,9 +252,25 @@ class Standing(Worker):
                 or self.d.policy.limit(p,"delegation")<1 or self.d.policy.limit(p,"memory")<1):
             return result
         self.purge()
-        result["drafts"]=[dict(token=k,label=LABELS[v[4]["kind"]],personal=bool(v[1]),quiet=v[4].get("inboxOnly",False))
-                           for k,v in self.drafts.items() if v[0]==p]
         now=int(time.time())
+        clock=time.monotonic()
+        for token,(project,actor,end,_,data) in self.drafts.items():
+            if project!=p or end<=clock:
+                continue
+            kind=data["kind"]
+            label=LABELS[kind]
+            # Only owner-authored, validated public release terms may appear here.
+            if not actor and kind=="release":
+                try:
+                    self.allowed(p,dict(data,actor="",cap=2))
+                    phrase(p,data)
+                except ValueError:
+                    pass
+                else:
+                    label+=" · "+data["subject"]+(" für Linux" if data["linux"] else "")
+            expires=now+round(end-clock)
+            result["drafts"].append(dict(token=token,label=label,personal=bool(actor),departure=kind=="rain",
+                quiet=data.get("inboxOnly",False),created=expires-600,expires=expires))
         for r in self.db.execute("SELECT * FROM standing_jobs WHERE project=? ORDER BY due,id",(p,)):
             q=json.loads(r["spec"])
             try:
@@ -242,8 +280,11 @@ class Standing(Worker):
                 continue
             count=self.db.execute("SELECT count(*) FROM standing_events WHERE job=? AND unread=1 AND (until=0 OR until>?)",
                                   (r["id"],now)).fetchone()[0]
+            if count and q["kind"] in {"rain","stock","offers"}:
+                count=sum(1 for _ in self.inbox(p,r["actor"],now,only=r["id"]))
             result["orders"].append(dict(id=r["id"],state=r["state"],label=LABELS[q["kind"]],personal=bool(r["actor"]),
                 active=r["state"] in ACTIVE,runs=r["runs"],last=r["last"],due=r["due"],expires=r["expires"],
+                schedule=device_schedule(q,r["created"]),
                 priority=q["priority"],cap=q["cap"],unread=count,restart=q["restart"],failures=r["failures"],
                 resume=r["state"] in {"Pausiert","Prüfen"} and r["expires"]>now and r["epoch"]==self.d.policy.view(p)["epoch"]))
         return result

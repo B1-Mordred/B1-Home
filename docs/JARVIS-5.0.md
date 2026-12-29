@@ -78,6 +78,22 @@ Für den Hintergrundbetrieb müssen `B1_WORKBENCH_ENABLED`, `B1_MEMORY_ENABLED`,
 - **Systemzustand.** Weniger als 2 GiB freier Platz im Arbeitsbereich oder ein bei zwei aufeinanderfolgenden Prüfungen ausgefallener Dienst können einen Hinweis auslösen. Die Prognose schätzt aus mindestens vier Messwerten über mindestens sechs Stunden, wann 1 GiB Reserve erreicht wäre. Sie warnt bei einem Horizont von höchstens sieben Tagen. Die Schätzung allein pausiert keinen Dienst. Für eine automatische Reaktion auf einen Engpass wählst du auf Stufe 4 genau eine wiederkehrende Regel vom Typ **Analyse** oder **Projektfrage**. Du kannst sie unter **Automatik** wieder aktivieren. JARVIS löscht keine Dateien und startet keine Container oder Hostprozesse neu.
 - **Qualität.** Die Auftragsprüfung berücksichtigt die letzten zwölf beendeten, nicht abgebrochenen Aufträge der vergangenen sieben Tage. Sie wertet vorhandene Status- und Prüfergebnisse aus. Fachliche Richtigkeit muss bei wichtigen Ergebnissen separat geprüft werden. Der XLSX-Entwurf verwendet den vorhandenen [Quellenvergleich](JARVIS-2.md) auf Stufe 2 über alle indizierten Projektquellen. Vorhandene Auftragsentwürfe bleiben erhalten. Ausführung erst mit **Auftrag starten**.
 
+Das einstündige Nachholfenster gilt auch über Mitternacht. Für eine Freitagsroutine um 23:45 Uhr bleibt am Samstag bis unmittelbar vor 00:45 Uhr Zeit. Der geplante Tag verhindert einen doppelten Lauf. Ruhezeit, Budget und Freigaben gelten zum Zeitpunkt der Ausführung. Doppelte und ausfallende Uhrzeiten bei der Zeitumstellung werden ausgelassen.
+
+Die Auswahl prüft alle erkannten Fristrisiken. Bereits gemeldete Fälle verdecken keine späteren Fristen. Tagesgrenze und Mindestabstand gelten auch bei vielen offenen Aufgaben.
+
+Morgenüberblick und Terminroutine nennen beim nächsten Termin den lokalen Tag und die Uhrzeit. Bei ganztägigen Terminen entfällt die Uhrzeit.
+
+Für direkt anschließende oder überlappende Besprechungen gibt es einen gemeinsamen Vorbereitungshinweis vor dem ersten Termin. Die Vorbereitung mit lokalen Quellen öffnet den ersten Termin der Folge mit offenen Punkten. Freie Lücken trennen die Hinweise. Laufende Besprechungen bleiben ungestört.
+
+Bei der Fristprüfung zählen freie Minuten und bereits für den aktuellen Schritt reservierte Fokuszeit getrennt. Nur der noch bevorstehende, konfliktfreie Anteil vor der Frist zählt, höchstens bis zum Bedarf des Schritts. Die Buchung bestätigt keinen Fortschritt.
+
+Vor einer automatischen Fokusbuchung berechnet JARVIS die Aufgabenplanung probeweise mit dem zusätzlichen Termin. Frühere Fristen haben bei konkurrierenden Fokuszielen Vorrang. Würde eine Reservierung eine knappe Aufgabenfrist verschärfen oder die bisher ausreichende Reserve unter eine Stunde drücken, sucht JARVIS einen späteren Platz. Fehlt vor dem Zieltermin eine passende Lücke, bittet JARVIS um eine Entscheidung.
+
+Fehlt die erwartete Datei im freigegebenen Index oder wird sie noch verarbeitet, bleibt der Schritt gesperrt. Wird die Frist knapp oder läuft sie ab, kann ein weiterer Hinweis die geänderte Zeitlage nennen.
+
+Vor dem nächsten automatischen Schritt und vor der Erfolgsmeldung prüft die Aufgabenfolge frühere automatisch angelegte Aufgaben erneut. Bei einer wieder geöffneten oder gelöschten Aufgabe wartet sie auf eine manuelle Klärung. Die Zuordnung zu den Aufgaben bleibt auch nach Ablauf der Entscheidungshistorie bestehen. Manuell bestätigte Schritte ohne automatische Aufgabe bleiben gültig.
+
 ## Sprache, Räume und Erklärungen
 
 Unter **Entscheidungen und Rückmeldungen** zeigt **Grundlage und Freigabe** die geprüften Rechte. Die Frage „Warum hast du das gemacht?“ oder `/warum` im lokalen Textchat bezieht sich auf die letzte Initiative im aktuellen Projekt und in der gewählten Betriebsart. JARVIS liest den gespeicherten Anlass direkt aus der Datenbank. Das Sprachmodell erhält diesen Eintrag für die Erklärung nicht.

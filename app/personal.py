@@ -20,6 +20,9 @@ SCHEMA="""
 CREATE TABLE IF NOT EXISTS cards(
  id INTEGER PRIMARY KEY AUTOINCREMENT,project TEXT,kind TEXT,data TEXT,rev TEXT,due INT,done INT,
  origin TEXT DEFAULT '',notified INTEGER DEFAULT 0);
+CREATE TABLE IF NOT EXISTS reminder_gaps(project TEXT,card INT,due INT,PRIMARY KEY(project,card,due));
+CREATE TRIGGER IF NOT EXISTS forget_reminder_gaps AFTER DELETE ON cards BEGIN
+ DELETE FROM reminder_gaps WHERE project=old.project AND card=old.id; END;
 CREATE INDEX IF NOT EXISTS card_dates ON cards(project,done,due);
 CREATE UNIQUE INDEX IF NOT EXISTS imported_card ON cards(project,origin) WHERE origin<>'';
 CREATE TABLE IF NOT EXISTS morning(project TEXT PRIMARY KEY,clock TEXT,workflow INT,last TEXT,epoch INT);
@@ -31,7 +34,7 @@ CREATE TABLE IF NOT EXISTS tickets(id TEXT PRIMARY KEY,project TEXT,epoch INT,ex
  service TEXT,prompt TEXT,state TEXT);
 CREATE TABLE IF NOT EXISTS delegations(id TEXT PRIMARY KEY,project TEXT,selection TEXT);
 """
-TABLES=("cards","morning","activity","tickets","delegations")
+TABLES=("cards","reminder_gaps","morning","activity","tickets","delegations")
 
 
 class CardChanged(ValueError):
@@ -100,6 +103,11 @@ def card(data):
     extra=cal.properties(data,due,end) if kind=="event" else {}
     if kind in ("task","decision"):
         extra["minutes"]=integer(data.get("minutes",30),5,480)
+        if "progress" in data:
+            progress=data["progress"]
+            if not isinstance(progress,dict) or progress["state"] not in ("done","remaining","missed"):
+                raise ValueError()
+            extra["progress"]=dict(state=progress["state"],until=integer(progress["until"],1))
     return dict(kind=kind,title=title,body=body,due=due,end=end,contact=contact,**extra,
         lead=integer(data.get("lead",15),0,10080),priority=integer(data.get("priority",2),1,3),
         done=bool(integer(data.get("done",0),0,1)) if type(data.get("done"))!=bool else data["done"],
@@ -111,8 +119,12 @@ def outlook(item):
           (stamp(item["due"])+(" – "+stamp(item["end"]) if item["end"] else "")+" · Berlin") if item["due"] else "",
           item.get("repeat",""),"Ganztägig" if item.get("allDay") else "",
           "Ausnahmen · "+", ".join(stamp(t) for t in item["exclude"]) if item.get("exclude") else "",
+          f"Einzeln erledigt · {len(item['completed'])}" if item.get("completed") else "",
           cal.series_preview(item) if item.get("repeat") and not item["done"] else "",
           str(item["minutes"])+" Minuten" if "minutes" in item else "",
+          "Fokus bis "+stamp(item["progress"]["until"])+" · "+
+          {"done":"erledigt","remaining":"Restaufwand gemeldet","missed":"ausgefallen"}[item["progress"]["state"]]
+          if item.get("progress") else "",
           item["place"],item["contact"],"Priorität "+str(item["priority"])+
           (f" · Erinnerung {item['lead']} Minuten vorher" if item["due"] else ""),
           f"Verknüpft mit #{item['parent']}" if item["parent"] else "",
@@ -158,11 +170,13 @@ def save(db,p,item,i=0,rev="",origin=""):
             raise ValueError()
         if before["rev"]!=rev:
             raise CardChanged()
-        same_series=item.get("repeat") and all(before.get(k)==item.get(k)
-                    for k in ("due","repeat","tz","lead","done","exclude"))
+        # Edits and reopening do not request a second notification for the same start.
+        same_reminder=all(before.get(k)==item.get(k) for k in ("due","repeat","tz","lead"))
+        if not same_reminder:
+            db.execute("DELETE FROM reminder_gaps WHERE project=? AND card=?",(p,i))
         if db.execute("""UPDATE cards SET kind=?,data=?,rev=?,due=?,done=?,
                notified=CASE WHEN ? THEN notified ELSE 0 END
-               WHERE project=? AND id=? AND rev=?""",(*values,bool(same_series),p,i,rev)).rowcount!=1:
+               WHERE project=? AND id=? AND rev=?""",(*values,same_reminder,p,i,rev)).rowcount!=1:
             raise CardChanged()
     else:
         before=None
@@ -203,7 +217,39 @@ def ordered(rows,now):
     return sorted(rows,key=rank)
 
 
-def summary(db,p,now=None,mode="heute",ident=0):
+def select_occurrence(item,due):
+    due=integer(due,1)
+    event=next((e for e in cal.instances(item,due,due+1) if e["due"]==due),None)
+    if event is None:
+        raise ValueError("Termin nicht in der Serie")
+    return event
+
+
+def complete_occurrence(item,choice):
+    if (not item.get("repeat") or item["done"] or not isinstance(choice,dict)
+            or type(choice.get("done"))!=bool):
+        raise ValueError()
+    due=integer(choice["due"],1)
+    completed=set(item.get("completed",()))
+    if choice["done"]:
+        select_occurrence(item,due)
+        completed.add(due)
+    elif due in completed:
+        completed.remove(due)
+    else:
+        raise ValueError()
+    return card(dict(item,completed=sorted(completed)))
+
+
+def series_scope(item):
+    action="Dies beendet die gesamte Serie." if item["done"] else "Dies öffnet die gesamte Serie wieder."
+    now=int(time.time())
+    upcoming=[stamp(e["due"]) for e in cal.instances(item,now,now+366*cal.DAY)]
+    return (action+"\nBetroffene Vorkommen in den nächsten 366 Tagen · "+str(len(upcoming))+
+            ("\n"+", ".join(upcoming[:8]) if upcoming else "")+"\n")
+
+
+def summary(db,p,now=None,mode="heute",ident=0,occurrence=None):
     now=int(time.time()) if now is None else now
     rows=ordered([c for c in items(db,p) if not c["done"]],now)
     headings={"termine":"event","entscheidungen":"decision","aufgaben":"task","post":"inbox"}
@@ -214,7 +260,18 @@ def summary(db,p,now=None,mode="heute",ident=0):
         event=get(db,p,ident)
         if event["kind"]!="event":
             raise ValueError()
-        lines+=["Vorbereitung",outlook(event)]
+        lines.append("Vorbereitung")
+        if event.get("repeat"):
+            selected=(select_occurrence(event,occurrence) if occurrence is not None
+                      else next(cal.instances(event,now,now+732*cal.DAY),None))
+            if selected:
+                lines+=["Vorkommen · "+stamp(selected["due"])+" – "+stamp(selected["end"]),
+                        outlook(dict(selected,repeat="",exclude=[]))]
+            else:
+                lines.append(event["title"]+" · kein Vorkommen in den nächsten 732 Tagen")
+            lines.append("Serienregel · "+event["repeat"])
+        else:
+            lines.append(outlook(event))
         rows.sort(key=lambda c:c["parent"]!=ident)
     elif mode not in ("heute",*headings):
         raise ValueError()

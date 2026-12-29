@@ -261,6 +261,14 @@ class Engine:
             raise ValueError()
         if entry.rule and not grant:
             raise ValueError()
+        if grant and grant[1]["effect"] == "sequence" and entry.effect in ("task", "advance"):
+            step, = self.db.execute(
+                "SELECT step FROM initiative_rules WHERE project=? AND id=?", (p, entry.rule)
+            ).fetchone()
+            if (entry.effect == "task" and entry.token != f"goal/{entry.rule}/{step}"
+                    or entry.effect == "advance" and entry.advance != step
+                    or signals.incomplete_step(self.db, p, entry.rule, step + int(entry.effect == "advance"))):
+                raise ValueError()
         if (
             (entry.card is not None) != (entry.effect in ("task", "focus"))
             or bool(entry.timer) != (entry.effect == "pause")

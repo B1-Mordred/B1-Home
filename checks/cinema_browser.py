@@ -59,7 +59,68 @@ async def until(page, expression):
             await asyncio.sleep(0.1)
 
 
-async def tabs(page, browser, server):
+async def photo_tabs(page, server):
+    second = await page.context.new_page()
+    try:
+        second.set_default_timeout(10000)
+        await second.goto(str(server.make_url("/")))
+        await second.click("#dockToggle")
+        await second.click("#dockCinema")
+        await until(second, "cinemaNow.textContent.includes('Wird angezeigt')")
+        assert await second.inner_text("#cinemaNow .cinemaPosition") == "Wird angezeigt"
+        assert await second.locator("#cinemaNow button").all_text_contents() == ["Hier übernehmen", "Stopp"]
+        assert await page.is_hidden(".b1Player .mediaTime")
+        await second.get_by_role("button", name="Hier übernehmen").click()
+        await until(second, "document.querySelector('.b1Player img')?.naturalWidth===120")
+        await page.wait_for_selector(".b1Player", state="hidden")
+        await page.click('#cinemaNow button:has-text("Stopp")')
+        await second.wait_for_selector(".b1Player", state="hidden")
+    finally:
+        await second.close()
+
+
+async def delayed_controls(page, remote):
+    # Hold only the owner's regular status traffic until both commands are accepted.
+    release = asyncio.Event()
+
+    async def delay(route):
+        if route.request.post_data_json.get("op") in ("current", "event"):
+            await asyncio.wait_for(release.wait(), 10)
+        await route.continue_()
+
+    async def pair(first, second):
+        release.clear()
+        for name in (first, second):
+            async with remote.expect_response(lambda r: (
+                r.url.endswith("/api/cinema") and r.request.post_data_json.get("op") == "control"
+            )) as reply:
+                await remote.locator("#cinemaNow").get_by_role("button", name=name, exact=True).click()
+            assert (await reply.value).status == 200
+        await until(remote, "cinemaNow.textContent.includes('ausstehend (2)')")
+        release.set()
+
+    await page.route("**/api/cinema", delay)
+    try:
+        await pair("+30 s", "Weiter")
+        await until(page, """(() => {
+            const a=document.querySelector('.b1Player audio');
+            return a && !a.paused && a.currentTime>=46;
+        })()""")
+        await until(remote, "cinemaNow.textContent.includes('Läuft')&&!cinemaNow.textContent.includes('ausstehend')")
+        await pair("Pause", "−30 s")
+        await until(page, """(() => {
+            const a=document.querySelector('.b1Player audio');
+            return a && a.paused && a.currentTime>=16 && a.currentTime<30;
+        })()""")
+        await until(remote, "cinemaNow.textContent.includes('Pausiert')&&!cinemaNow.textContent.includes('ausstehend')")
+    finally:
+        release.set()
+        await page.unroute("**/api/cinema", delay)
+    await page.eval_on_selector(".b1Player audio", "a=>a.currentTime=16")
+    await until(remote, "cinemaNow.textContent.includes('Pausiert · 0∶16')")
+
+
+async def tabs(page, browser, server, media, share):
     second = await page.context.new_page()
     independent = await browser.new_page()
     try:
@@ -80,6 +141,40 @@ async def tabs(page, browser, server):
         assert not await independent.locator("#cinemaNow button").count()
         await page.eval_on_selector(".b1Player audio", "a=>{a.pause();a.currentTime=16}")
         await until(second, "cinemaNow.textContent.includes('Pausiert · 0∶16')")
+        await delayed_controls(page, second)
+        await second.click(".cinemaTile:has-text('Testfilm')")
+        await until(second, "!cinemaPlay.disabled")
+        await second.check("#cinemaLight")
+        async with second.expect_response(lambda r: (
+            r.url.endswith("/api/cinema") and r.request.post_data_json.get("op") == "start"
+        )) as rejected:
+            await second.press("#cinemaPlay", "Enter")
+        assert (await rejected.value).status == 422
+        await until(second, "cinemaNotice.textContent.includes('Kinolicht')")
+        assert await page.eval_on_selector(".b1Player audio", "a=>a.paused && a.currentTime===16")
+        error = await second.inner_text("#cinemaNotice")
+        assert "Ohne Kinolicht abspielen" in error
+        for revision in ("abgleich-1", "abgleich-2"):
+            async with second.expect_response(lambda r: (
+                r.url.endswith("/api/cinema") and r.request.post_data_json.get("op") == "list"
+            )) as listed:
+                media.revisions["Allgemein"] = revision
+            assert (await (await listed.value).json())["revision"] == revision
+            await second.wait_for_selector("#cinemaNotice + output[hidden]", state="attached")
+            assert await second.inner_text("#cinemaNotice") == error
+        await second.press("#cinemaLight", "Space")
+        assert not await second.inner_text("#cinemaNotice")
+        file = share / "Testfilm.webm"
+        held = file.rename(share / "vorübergehend-fehlend")
+        try:
+            async with second.expect_response(lambda r: (
+                r.url.endswith("/api/cinema") and r.request.post_data_json.get("op") == "start"
+            )) as missing:
+                await second.press("#cinemaPlay", "Enter")
+            assert (await missing.value).status == 422
+            await until(second, "cinemaNotice.textContent.includes('Quelle')")
+        finally:
+            held.rename(file)
         takeover = second.get_by_role("button", name="Hier übernehmen")
         original = await takeover.element_handle()
         await second.wait_for_event("response", predicate=lambda r: (
@@ -87,7 +182,9 @@ async def tabs(page, browser, server):
         ))
         await second.evaluate("() => new Promise(resolve => requestAnimationFrame(() => resolve()))")
         assert await original.evaluate("el => el.isConnected")
+        assert "Quelle" in await second.inner_text("#cinemaNotice")
         await takeover.click()
+        assert not await second.inner_text("#cinemaNotice")
         await until(second, "document.querySelector('.b1Player audio')?.currentTime===16")
         assert await second.eval_on_selector(".b1Player audio", "a=>a.paused")
         assert not await page.locator(".b1Player audio").count()
@@ -164,7 +261,7 @@ async def run():
         Image.new("RGB", (120, 180), "#235380").save(share / "Abend.png")
         with wave.open(str(share / "Testton.wav"), "wb") as file:
             file.setparams((1, 2, 16000, 0, "NONE", ""))
-            file.writeframes(bytes(32000 * 30))
+            file.writeframes(bytes(32000 * 60))
         await asyncio.to_thread(
             subprocess.run,
             [
@@ -325,7 +422,7 @@ async def run():
                         assert await page.is_hidden("#cinemaMode") and await page.is_hidden("#cinemaTrack")
                         await page.click("#cinemaPlay")
                         await until(page, "document.querySelector('.b1Player img')?.naturalWidth===120")
-                        await page.click(".b1Player button")
+                        await photo_tabs(page, server)
                         await page.wait_for_selector(".b1Player", state="hidden")
                         await page.fill("#cinemaSearch", "Testton")
                         await page.press("#cinemaSearch", "Enter")
@@ -342,7 +439,7 @@ async def run():
                         assert (await audio_reply.value).headers["content-type"].startswith("audio/mpeg")
                         assert "MP3" in await page.inner_text(".b1Player .mediaFormat")
                         assert not await page.eval_on_selector(".b1Player audio","a=>a.controls")
-                        await until(page, "document.querySelector('.mediaTime').textContent.endsWith('von 0∶30')")
+                        await until(page, "document.querySelector('.mediaTime').textContent.endsWith('von 1∶00')")
                         await page.click(".streamControls button:has-text('Pause')")
                         assert await page.eval_on_selector(".b1Player audio", "a=>a.paused")
                         await page.click(".streamControls button:has-text('Wiedergabe')")
@@ -350,7 +447,7 @@ async def run():
                         await page.click(".b1Player header button")
                         await page.wait_for_selector(".b1Player", state="hidden")
                         await page.select_option("#cinemaMode","original")
-                        await tabs(page, browser, server)
+                        await tabs(page, browser, server, front.desk.cinema, share)
                         await page.click("#cinemaPlay")
                         await until(page, "document.querySelector('.b1Player audio')?.currentTime>0.1")
                         await page.eval_on_selector(".b1Player audio", "a=>{a.pause();a.currentTime=12}")
@@ -362,13 +459,13 @@ async def run():
                         await page.select_option("#cinemaMode","convert")
                         await page.click("#cinemaResume")
                         await until(page, "document.querySelector('.b1Player audio')?.currentTime>0.1")
-                        await until(page, "document.querySelector('.mediaTime').textContent.startsWith('0∶12 von 0∶30')")
+                        await until(page, "document.querySelector('.mediaTime').textContent.startsWith('0∶12 von 1∶00')")
                         await page.click(".b1Player header button")
                         await page.wait_for_selector(".b1Player", state="hidden")
                         await page.select_option("#cinemaMode","original")
                         await page.click("#cinemaResume")
                         await until(page, "document.querySelector('.b1Player audio')?.currentTime>=12")
-                        await page.eval_on_selector(".b1Player audio", "a=>{a.pause();a.currentTime=29.3}")
+                        await page.eval_on_selector(".b1Player audio", "a=>{a.pause();a.currentTime=59.3}")
                         await page.click(".b1Player button")
                         await page.wait_for_selector(".b1Player", state="hidden")
                         await until(page, "cinemaResume.hidden&&!document.querySelector('.cinemaTile [data-progress]')")

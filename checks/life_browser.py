@@ -16,13 +16,62 @@ from terminal_room import check_room
 import test_integration as integration
 
 from app import authority
-from app.life import model
+from app.life import journal, model
 from app.nodes import catalog as c
 from app.nodes import twin
 
 
 class Browser(baseline.Browser):
     test_initiative = None
+
+    async def goal_drafts(self, owner, desk, project, confirm):
+        card = owner.locator("#lifeGoals .card").filter(has_text="Motor testen")
+        other = owner.locator("#lifeGoals .card").filter(has_text="Halter montieren")
+        evidence = card.get_by_label("Nachweis für den nächsten Schritt")
+        budget = card.get_by_label("Minuten pro Woche")
+        await evidence.fill("Motor vermessen")
+        await other.get_by_label("Nachweis für den nächsten Schritt").fill("Anderer Entwurf")
+        await card.get_by_text("Zeitbudget ändern").click()
+        await budget.fill("180")
+
+        async def unchanged():
+            await owner.wait_for_selector('#desk[aria-busy="false"]')
+            self.assertEqual(await evidence.input_value(), "Motor vermessen")
+            self.assertEqual(await budget.input_value(), "180")
+            self.assertTrue(await budget.is_visible())
+            self.assertEqual(await other.get_by_label("Nachweis für den nächsten Schritt").input_value(),
+                             "Anderer Entwurf")
+
+        await owner.click("#lifeRefresh")
+        await unchanged()
+        await owner.click('#lifeProfile button:has-text("Kürzer")')
+        await owner.click('#confirm button[value="no"]')
+        await unchanged()
+        await owner.click('#lifeProfile button:has-text("Kürzer")')
+        await confirm("Rückmeldung")
+        await unchanged()
+        goal = next(g for g in journal.records(desk.db, project, "goal")
+                    if g["body"]["steps"][0] == "Motor testen")
+        with desk.db:
+            journal.put(desk.db, project, "goal", dict(goal["body"], weekly=120),
+                        goal["expires"], goal["ref"])
+        await owner.click("#lifeRefresh")
+        await card.get_by_role("alert").wait_for()
+        self.assertIn("Motor vermessen", await card.inner_text())
+        self.assertFalse(await evidence.count())
+        await card.get_by_text("Entwurf in neue Version übernehmen").click()
+        await unchanged()
+        self.assertEqual(journal.get(desk.db, project, "goal", goal["ref"])["body"]["weekly"], 120)
+        await card.get_by_text("Schritt abschließen").click()
+        await confirm("Motor vermessen")
+        self.assertEqual(await evidence.input_value(), "")
+        self.assertEqual(await budget.input_value(), "180")
+        await card.get_by_text("Neu planen").click()
+        await confirm("180 min/Woche")
+        self.assertEqual(journal.get(desk.db, project, "goal", goal["ref"])["body"]["weekly"], 180)
+        await owner.click("#lifePower")
+        await owner.click("#lifeNav")
+        self.assertEqual(await other.get_by_label("Nachweis für den nächsten Schritt").input_value(), "")
 
     async def test_life(self):
         desk = self.front.desk
@@ -179,12 +228,54 @@ class Browser(baseline.Browser):
                 await owner.check("#lifeLearn")
                 await owner.click("#lifeConfigure")
                 await confirm("Lernen an")
+                await owner.check("#lifeCapture")
+                await owner.click("#lifeFollow")
+                await confirm("Arbeitsbeginn und Abschluss")
+                await owner.wait_for_selector('#lifeProfile:has-text("Eine Rückmeldung beendet")')
                 await owner.click('#lifeProfile button:has-text("Kürzer")')
-                await confirm("Rückmeldung")
+                await owner.locator("#preview").filter(has_text="Begleitung endet").wait_for()
+                self.assertIn("nicht mehr automatisch erfasst", await owner.inner_text("#preview"))
+                await owner.click('#confirm button[value="no"]')
+                await owner.wait_for_selector('#deskMessage:has-text("Verworfen")')
+                self.assertTrue(await owner.is_disabled("#lifeFollow"))
+                await owner.click('#lifeProfile button:has-text("Kürzer")')
+                await confirm("Begleitung freigeben")
+                self.assertFalse(await owner.is_disabled("#lifeFollow"))
                 await owner.wait_for_selector('#lifeProfile:has-text("Stilwert 1")')
                 await owner.click('#lifeGoals button:has-text("Täglich prüfen")')
                 await confirm("auch nach Neustart")
                 await owner.wait_for_selector('#lifeGoals:has-text("Tägliche Prüfung")')
+                await owner.click("#lifeConfigure")
+                preview = owner.locator("#preview")
+                await preview.filter(has_text="unveränderten Einstellungen").wait_for()
+                self.assertIn("Tägliche Prüfungen, die enden · 1", await preview.inner_text())
+                self.assertIn("Montierung", await preview.inner_text())
+                await confirm("neu bestätigen")
+                await owner.wait_for_selector('#lifeGoals button:has-text("Täglich prüfen")')
+                (goal,) = journal.records(desk.db, p, "goal")
+                with desk.db:
+                    journal.put(desk.db, p, "goal", dict(goal["body"], due=int(time.time()) - 60),
+                                goal["expires"], goal["ref"])
+                await owner.click("#lifeRefresh")
+                await owner.wait_for_selector('#lifeGoals:has-text("Frist verstrichen")')
+                self.assertIn("30 min fehlen", await owner.inner_text("#lifeGoals"))
+                self.assertNotIn("min/Woche nötig", await owner.inner_text("#lifeGoals"))
+                await owner.fill("#lifeGoal", "Montierung")
+                await owner.fill("#lifeSteps", "Motor testen\nStecker prüfen")
+                await owner.click("#lifeCreate")
+                await confirm("Motor testen")
+                labels = await owner.locator("#lifeLink option").all_text_contents()
+                self.assertEqual(len(set(labels)), 3)
+                for step in ("Motor testen", "Halter montieren"):
+                    label, = (text for text in labels if step in text)
+                    await owner.select_option("#lifeLink", label=label)
+                    await owner.fill("#lifeTitle", "Messung")
+                    await owner.fill("#lifeDetail", "Geprüft")
+                    await owner.click("#lifeRemember")
+                    await owner.locator("#preview").filter(has_text=label).wait_for()
+                    await owner.click('#confirm button[value="no"]')
+                    await owner.wait_for_selector('#deskMessage:has-text("Verworfen")')
+                await self.goal_drafts(owner, desk, p, confirm)
                 await owner.set_viewport_size({"width": 390, "height": 844})
                 await owner.wait_for_timeout(350)
                 self.assertTrue(await owner.evaluate("() => life.scrollWidth<=life.clientWidth+2"))

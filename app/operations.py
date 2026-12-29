@@ -99,6 +99,11 @@ class Operations:
         for card in cards:
             if card["id"] in receipts:
                 card["creation"]=receipts[card["id"]]
+        if self.d.policy.limit(p,"calendar")>=2:
+            future=dayplan.future_focus(self.db,p,now)
+            for card in cards:
+                if card["id"] in future and not card["done"]:
+                    card["focusOptions"]=future[card["id"]]
         m=self.db.execute("SELECT clock,workflow FROM morning WHERE project=?",(p,)).fetchone()
         activity=self.history(p)
         results=[dict(r) for r in self.db.execute("""SELECT rowid AS id,verb,expires,
@@ -174,6 +179,12 @@ class Operations:
                 raise ValueError()
             if k=="card":
                 fields=a["item"].copy()
+                fields.pop("completed",None)
+                if current and current.get("completed"):
+                    fields["completed"]=current["completed"]
+                fields.pop("progress",None)
+                if current and "progress" in current:
+                    fields["progress"]=current["progress"]
                 for key in ("due","end"):
                     if isinstance(fields.get(key),str):
                         fields[key]=personal.wall(datetime.strptime(fields[key],"%Y-%m-%dT%H:%M")) if fields[key] else 0
@@ -191,6 +202,18 @@ class Operations:
                 raise ValueError()
             tools=[CARD_TOOL[item["kind"]]]
             extra=dict(item=item,rev=current["rev"] if current else "")
+            if k=="card" and "focusReport" in a:
+                if not current or current["done"] or item["kind"] not in ("task","decision"):
+                    raise ValueError()
+                tools.append("calendar")
+            if k=="card" and a.get("releaseFocus"):
+                if not current or current["done"] or not item["done"] or item["kind"] not in ("task","decision"):
+                    raise ValueError()
+                tools.append("calendar")
+            if k=="card" and "leadRef" in a:
+                if current or item["kind"] not in ("task","decision"):
+                    raise ValueError()
+                tools.append("mail")
         if k=="revert":
             undo,info=self.undo_data(p,i)
             tools=undo["tools"]
@@ -233,10 +256,14 @@ class Operations:
             raise personal.CardChanged()
         return q
 
-    async def read(self,p,q,a):
+    async def read(self,p,q,a,session=None):
         k=q["kind"]
         if k in companion.TOOLS:
-            return await self.companion.read(p,q,a)
+            def check():
+                self.require(p,q)
+                if session is not None and (session.get("project")!=p or session.get("private")):
+                    raise ValueError()
+            return await self.companion.read(p,q,a,check)
         if k in vision.ALL:
             return await self.vision.perform(p,q,self.vision.read,a)
         if k=="suggest":
@@ -444,6 +471,47 @@ class Operations:
         q.update(job=job,dest=dest)
         return "Neu anlegen · "+dest+"\n"+detail
 
+    def progress_report(self,p,q,report):
+        if not isinstance(report,dict):
+            raise ValueError()
+        task=personal.get(self.db,p,q["id"])
+        event=dayplan.pending_focus(self.db,p,time.time()).get(q["id"])
+        if (not event or event["end"]>time.time() or event["end"]<=task.get("progress",{}).get("until",0)
+                or event["id"]!=integer(report["id"],1) or event["rev"]!=report["rev"]):
+            raise personal.CardChanged()
+        state=report["state"]
+        if state not in ("done","remaining","missed"):
+            raise ValueError()
+        minutes=q["item"]["minutes"] if state=="remaining" else task.get("minutes",30)
+        expected=personal.card(dict(task,minutes=minutes,done=state=="done"))
+        if q["item"]!=expected:
+            raise ValueError()
+        q["item"]["progress"]=dict(state=state,until=event["end"])
+        q["focusReport"]=event
+
+    def closing_focus(self,p,q,a):
+        if not q["id"] or not q["item"]["done"] or q["item"]["kind"] not in ("task","decision"):
+            return ""
+        if self.d.policy.limit(p,"calendar")<2:
+            return "Verknüpfte Kalendertermine bleiben unverändert.\n"
+        options=dayplan.future_focus(self.db,p,time.time()).get(q["id"],[])
+        selected=a.get("releaseFocus",[])
+        if (not isinstance(selected,list) or len(selected)>len(options)
+                or any(not isinstance(v,dict) or set(v)!={"id","rev"} for v in selected)):
+            raise ValueError()
+        requested={integer(v["id"],1):v["rev"] for v in selected}
+        release=[e for e in options if requested.get(e["id"])==e["rev"]]
+        if len(release)!=len(selected):
+            raise personal.CardChanged()
+        if release:
+            q["releaseFocus"]=release
+        lines=[]
+        for event in options:
+            choice="Freigeben und abschließen" if event in release else "Behalten"
+            lines.append(f"{choice} · Fokus #{event['id']} · {personal.stamp(event['due'])} · "
+                         f"{(event['end']-event['due'])//60} Min.")
+        return "".join(line+"\n" for line in lines)
+
     async def prepare(self,p,q,a):
         k=q["kind"]
         if k in companion.TOOLS:
@@ -513,7 +581,29 @@ class Operations:
                 q["origin"]="editor/"+a["creation"]
                 if self.db.execute("SELECT 1 FROM cards WHERE project=? AND origin=?",(p,q["origin"])).fetchone():
                     raise personal.CardChanged()
-            return ("Ändern" if q["id"] else "Anlegen")+"\n"+personal.outlook(q["item"])+personal.validate(
+            if "occurrence" in a:
+                current=personal.get(self.db,p,q["id"])
+                if q["item"]!=personal.card(current):
+                    raise ValueError()
+                choice=a["occurrence"]
+                q["item"]=personal.complete_occurrence(current,choice)
+                action="Nur diesen Termin erledigen" if choice["done"] else "Nur diesen Termin wieder öffnen"
+                return (action+" · "+personal.stamp(choice["due"])+"\n"+current["title"]+
+                        "\nAlle anderen Vorkommen und Ausnahmen bleiben unverändert."+
+                        personal.validate(self.db,p,q["item"],q["id"]))
+            if "focusReport" in a:
+                self.progress_report(p,q,a["focusReport"])
+            source=self.closing_focus(p,q,a)
+            if q["id"] and q["item"].get("repeat"):
+                current=personal.get(self.db,p,q["id"])
+                if current["done"]!=q["item"]["done"]:
+                    source=personal.series_scope(q["item"])
+            if "leadRef" in a:
+                ref=q["leadRef"]=dayplan.checked_lead(self.db,p,a["leadRef"])
+                if ref["copyOf"]:
+                    source=f"Weitere Kopie · bereits übernommen als #{ref['copyOf']}\n"
+                source+=f"Fundstelle verknüpfen · Mail #{ref['letter']}\n{ref['phrase']}\n"
+            return source+("Ändern" if q["id"] else "Anlegen")+"\n"+personal.outlook(q["item"])+personal.validate(
                     self.db,p,q["item"],q["id"])
         if k=="purge":
             personal.check_removal(self.db,p,q["id"],q["rev"])
@@ -523,6 +613,9 @@ class Operations:
             detail="Rückgängig · "+q["info"]
             if u["op"]=="batch":
                 detail+="\n"+"\n".join(c["path"]+" → "+c.get("dest","Vorversion" if c.get("old") is not None else "entfernen") for c in u["changes"])
+            if u["op"]=="focusClose":
+                detail+="\nAufgabe und Fokuszeiten wieder öffnen\n"+"\n".join(
+                    personal.outlook(change["old"]) for change in u["items"])
             if u["op"]=="card":
                 detail+="\n"+(personal.outlook(u["old"]) if u["old"] else "Eintrag löschen")
             return detail
@@ -580,7 +673,7 @@ class Operations:
             revision=self.d.revision.get(p,0)
             q=self.intent(p,a,s)
             if k in READ|DRAFT:
-                result=await self.read(p,q,a)
+                result=await self.read(p,q,a,s)
                 self.require(p,q)
                 self.log(p,k,"Gelesen" if k in READ else "Entwurf")
                 if q["cap"]>=2 and not s.get("private") and s.get("project")==p:
@@ -627,6 +720,12 @@ class Operations:
                 personal.save(self.db,p,u["old"],u["id"],u["rev"])
             else:
                 personal.remove(self.db,p,u["id"],u["rev"])
+        elif u["op"]=="focusClose":
+            for item in u["items"]:
+                restored=personal.save(self.db,p,item["old"],item["id"],item["rev"])
+                if item["old"]["kind"]=="event":
+                    self.db.execute("UPDATE focus_blocks SET rev=? WHERE project=? AND card=?",
+                                    (restored["rev"],p,item["id"]))
         elif u["op"]=="import":
             for item in u["items"]:
                 personal.remove(self.db,p,item["id"],item["rev"])
@@ -735,9 +834,25 @@ class Operations:
                 text="Binnen 180 Sekunden am B1-Terminal prüfen und bestätigen\n./b1 host "+ident
                 info=q["verb"]+" · "+q["service"]
             elif k=="card":
+                if "focusReport" in q and (q["focusReport"]["end"]>time.time() or
+                        q["focusReport"]!=dayplan.pending_focus(self.db,p,time.time()).get(i)):
+                    raise personal.CardChanged()
                 undo=personal.save(self.db,p,q["item"],i,q["rev"],origin=q.get("origin",""))
+                if "leadRef" in q:
+                    ref=dayplan.checked_lead(self.db,p,q["leadRef"])
+                    self.db.execute("INSERT INTO lead_cards(project,letter,phrase,card) VALUES(?,?,?,?)",
+                                    (p,ref["letter"],ref["phrase"],undo["id"]))
                 info=personal.LABEL[q["item"]["kind"]]+" #"+str(undo["id"])
                 text="Gespeichert · "+info
+                if q.get("releaseFocus"):
+                    changes=[undo]
+                    future=dayplan.future_focus(self.db,p,time.time()).get(i,[])
+                    for slot in q["releaseFocus"]:
+                        if slot not in future:
+                            raise personal.CardChanged()
+                        event=personal.get(self.db,p,slot["id"])
+                        changes.append(personal.save(self.db,p,dict(event,done=True),slot["id"],slot["rev"]))
+                    undo=dict(op="focusClose",items=changes)
             elif k=="purge":
                 personal.remove(self.db,p,i,q["rev"])
                 info="#"+str(i)
@@ -792,15 +907,26 @@ class Operations:
             c=personal.unpack(row)
             if min(self.d.policy.limit(p,"rules"),self.d.policy.limit(p,CARD_TOOL[c["kind"]]))<2:
                 continue
-            # One lead time per series. Starts are chronological, so notified is a
-            # persistent high-water mark, including when a previous event still runs.
+            # Remember skipped starts overtaken by a later notification. Reopening
+            # one of these may send its first notice, never a second one.
             cutoff=now+c["lead"]*60
-            items=cal.instances(c,now,cutoff+1) if c.get("repeat") else (c,)
+            series=c.get("repeat")
+            items=cal.instances(c,now,cutoff+1) if series else (c,)
+            gaps={t for t, in self.db.execute(
+                "SELECT due FROM reminder_gaps WHERE project=? AND card=?",(p,c["id"]))} if series else set()
+            last=row["notified"]
             for event in items:
-                if event["due"]<=row["notified"] or event["due"]>cutoff:
+                start=event["due"]
+                if start>cutoff or start<=last and start not in gaps:
                     continue
                 with self.db:
-                    self.db.execute("UPDATE cards SET notified=? WHERE id=?",(event["due"],event["id"]))
+                    if series:
+                        self.db.executemany("INSERT OR IGNORE INTO reminder_gaps VALUES(?,?,?)",
+                            [(p,c["id"],t) for t in cal.inactive_starts(c) if last<t<start and t>now-31*cal.DAY])
+                        self.db.execute("DELETE FROM reminder_gaps WHERE project=? AND card=? AND (due=? OR due<?)",
+                                        (p,c["id"],start,now-31*cal.DAY))
+                    last=max(last,start)
+                    self.db.execute("UPDATE cards SET notified=? WHERE project=? AND id=?",(last,p,c["id"]))
                     if event["end"] and event["end"]<=now:
                         continue
                     title=personal.LABEL[event["kind"]]+" #"+str(event["id"])
@@ -820,8 +946,8 @@ class Operations:
                 events=cal.events(personal.items(self.db,p),now,now+366*cal.DAY)
                 report=result
                 if events:
-                    ident=min(events,key=lambda c:c["due"])["id"]
-                    report+="\n\n"+personal.summary(self.db,p,now,"vorbereiten",ident)
+                    event=events[0]  # cal.events is ordered by occurrence start.
+                    report+="\n\n"+personal.summary(self.db,p,now,"vorbereiten",event["id"],event["due"])
                 info="Ergebnisse/Tagesplan-"+day+".txt"
                 try:
                     undo=self.product_saved(p,info,report.encode())

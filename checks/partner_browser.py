@@ -406,6 +406,166 @@ class Browser(baseline.Browser):
                 gate.set()
                 await browser.close()
 
+    @asynccontextmanager
+    async def organizer_pages(self, count=1):
+        async with async_playwright() as pw:
+            browser = await pw.chromium.launch(
+                headless=True, executable_path=os.getenv("CHROMIUM"),
+                args=["--disable-dev-shm-usage", "--disable-gpu", "--disable-background-networking"],
+            )
+            try:
+                pages = []
+                for _ in range(count):
+                    page = await browser.new_page(viewport={"width": 1366, "height": 920}, has_touch=True)
+                    page.set_default_timeout(7000)
+                    await page.goto(str(self.site.make_url("/")))
+                    await page.fill("#code", integration.secret("login"))
+                    await page.click("#login button")
+                    await page.click("#work")
+                    await page.wait_for_selector('#deskProject:has-text("Allgemein")')
+                    await page.click('[data-panel="personal"]')
+                    pages.append(page)
+                yield pages
+            finally:
+                await browser.close()
+
+    async def test_hours_merge_clean_fields_and_require_a_conflict_choice(self):
+        async def save(page, change):
+            await page.click("#saveHours")
+            await expect(page.locator("#preview")).to_contain_text(change)
+            await page.click('#confirm button[value="yes"]')
+            await expect(page.locator("#deskMessage")).to_have_text("Erledigt.")
+
+        async with self.organizer_pages(2) as (a, b):
+            for page in (a, b):
+                await page.click("#planPanel > summary")
+            await a.fill("#dayStart", "11")
+            await a.fill("#dayStop", "19")
+            await a.fill("#dayBuffer", "23")
+            await a.check("#dayWeekend")
+            await save(a, "Beginn · 8 → 11")
+            await b.click("#deskReload")
+            await expect(b.locator("#dayWeekend")).to_be_checked()
+            await b.fill("#dayStart", "9")
+            await b.fill("#dayStop", "15")
+            await save(b, "Beginn · 11 → 9")
+            await a.click("#deskReload")
+            await expect(a.locator("#dayStart")).to_have_value("9")
+            await expect(a.locator("#dayStop")).to_have_value("15")
+            await a.fill("#dayBuffer", "30")
+            await save(a, "Puffer · 23 → 30")
+            await b.fill("#dayBuffer", "45")
+            await b.click("#saveHours")
+            await expect(b.locator("#saveHours")).to_be_disabled()
+            await expect(b.locator("#dayBuffer")).to_have_value("45")
+            await b.get_by_text("Eigene Eingabe behalten", exact=True).click()
+            await b.click("#saveHours")
+            await expect(b.locator("#preview")).to_contain_text("Puffer · 30 → 45")
+            await b.click('#confirm button[value="no"]')
+            await a.click("#deskReload")
+            await expect(a.locator("#desk")).to_have_attribute("aria-busy","false")
+            for key, value in (("Start", "9"), ("Stop", "15"), ("Buffer", "30")):
+                await expect(a.locator("#day"+key)).to_have_value(value)
+
+    async def test_capture_german_time_and_keep_withdrawals_out_of_drafts(self):
+        async with self.organizer_pages() as (page,):
+            await page.click("#capturePanel > summary")
+            for phrase, due in (("9 Uhr","2027-03-23T09:00"),("9.30 Uhr","2027-03-23T09:30"),
+                                ("09:00 Uhr","2027-03-23T09:00"),("vor 12 Uhr","")):
+                body="Die Frist ist aufgehoben. Bitte bis 23.03.2027 "+phrase+" liefern."
+                await page.fill("#captureBody",body)
+                await page.click("#extractTasks")
+                await expect(page.locator("#leadRows")).to_contain_text("Rücknahme")
+                drafts=page.locator("#leadRows").get_by_text("Als Entwurf öffnen",exact=True)
+                await expect(drafts).to_have_count(1)
+                await drafts.click()
+                await expect(page.locator("#entryDue")).to_have_value(due)
+                await expect(page.locator("#entryTitle")).to_have_value(body.split(". ",1)[1])
+                await page.click("#clearCard")
+            await expect(page.locator("#agendaList [data-entry]")).to_have_count(0)
+
+    async def test_mail_commitment_links_to_confirmed_edited_card(self):
+        async with self.organizer_pages() as (page,):
+            await page.click("#archivePanel > summary")
+            await page.set_input_files("#emlBatch",dict(
+                name="Probe.eml",mimeType="message/rfc822",
+                buffer=b"Subject: Probe\nFrom: a@example.org\n\nBitte bis 28.12.2027 um 9 Uhr liefern."))
+            await page.click("#importBatch")
+            await page.click('#confirm button[value="yes"]')
+            await expect(page.locator("#archiveStatus")).to_contain_text("1 Nachricht")
+            await page.click("#capturePanel > summary")
+            await expect(page.locator("#getCommitments")).to_contain_text("1 offen")
+            await expect(page.locator("#captureTitle")).to_have_text("Aufgaben und Zusagen erkennen")
+            rows=page.locator("#leadRows")
+            for body,count in (("Heute ist Montag.",0),("Bitte prüfen. Bitte messen. Bitte ablegen.",3)):
+                await page.fill("#captureBody",body)
+                await expect(rows).to_be_empty()
+                await page.click("#extractTasks")
+                await expect(rows.get_by_role("status")).to_contain_text(f"Eigener Text · {count} offene Vorschläge")
+                await expect(page.locator("#getCommitments")).to_contain_text("1 offen")
+            await page.click("#getCommitments")
+            await expect(rows.get_by_role("status")).to_contain_text("Mailarchiv · 1 offener Vorschlag")
+            await rows.get_by_text("Als Entwurf öffnen",exact=True).click()
+            await page.fill("#entryTitle","Eigene Kurzfassung")
+            await page.click("#storeCard")
+            await expect(page.locator("#preview")).to_contain_text("Fundstelle verknüpfen")
+            await page.click('#confirm button[value="yes"]')
+            await expect(page.locator("#agendaList")).to_contain_text("Eigene Kurzfassung")
+            await page.click("#deskReload")
+            await page.click("#getCommitments")
+            await expect(rows).to_contain_text("Bereits übernommen")
+            await expect(page.locator("#getCommitments")).to_contain_text("0 offen")
+            await expect(rows.get_by_role("status")).to_contain_text("Mailarchiv · 0 offene Vorschläge")
+            await expect(rows.get_by_text("Als Entwurf öffnen",exact=True)).to_have_count(0)
+            await rows.get_by_text("Eintrag öffnen",exact=True).click()
+            await expect(page.locator("#entryTitle")).to_have_value("Eigene Kurzfassung")
+            await rows.get_by_text("Weitere Kopie entwerfen",exact=True).click()
+            await page.click("#storeCard")
+            await expect(page.locator("#preview")).to_contain_text("Weitere Kopie")
+            await page.click('#confirm button[value="no"]')
+            await expect(page.locator("#agendaList [data-entry]")).to_have_count(1)
+
+    async def test_single_occurrence_from_timeline_and_series_scope(self):
+        from datetime import date, timedelta
+        async with self.organizer_pages() as (page,):
+            today=date.fromisoformat(await page.evaluate('new Date().toLocaleDateString("sv-SE",{timeZone:"Europe/Berlin"})'))
+            await page.click("#dayAdd")
+            await page.fill("#entryTitle","Montageblock")
+            await page.select_option("#repeatMenu","DAILY")
+            await page.fill("#repeatCount","4")
+            await page.fill("#repeatSkip",str(today+timedelta(days=1)))
+            await page.click("#storeCard")
+            await page.click('#confirm button[value="yes"]')
+            title=page.locator("#dayTrack .dayTitle").filter(has_text="Montageblock")
+            await title.press("Enter")
+            button=page.locator("#agendaList [data-occurrence]")
+            await expect(button).to_be_focused()
+            await button.press("Enter")
+            await expect(page.locator("#preview")).to_contain_text("Nur diesen Termin erledigen")
+            await page.click('#confirm button[value="no"]')
+            await expect(page.locator("#desk")).to_have_attribute("aria-busy","false")
+            for _ in range(3):
+                await page.click("#dayNext")
+            await title.tap()
+            await button.tap()
+            stamp=(today+timedelta(days=3)).strftime("%d.%m.%Y")
+            await expect(page.locator("#preview")).to_contain_text(stamp)
+            await page.click('#confirm button[value="yes"]')
+            await expect(page.locator("#dayTrack")).to_contain_text("Keine offenen")
+            await page.click("#deskReload")
+            await expect(page.locator("#dayTrack")).to_contain_text("Keine offenen")
+            await page.get_by_text("Diesen Termin wieder öffnen",exact=True).click()
+            await page.click('#confirm button[value="yes"]')
+            await expect(title).to_be_visible()
+            await page.get_by_text("Gesamte Serie abschließen",exact=True).click()
+            await expect(page.locator("#preview")).to_contain_text("Dies beendet die gesamte Serie.")
+            await page.click('#confirm button[value="yes"]')
+            await expect(page.locator("#dayTrack")).to_contain_text("Keine offenen")
+            await page.select_option("#agendaFilter","closed")
+            await page.get_by_text("Gesamte Serie wieder öffnen",exact=True).click()
+            await page.click('#confirm button[value="yes"]')
+            await expect(title).to_be_visible()
+
     async def test_archive_and_demonstration_counts(self):
         async with async_playwright() as pw:
             browser = await pw.chromium.launch(

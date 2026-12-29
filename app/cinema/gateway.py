@@ -166,10 +166,19 @@ class Gateway:
                 if not s.valid():
                     await self.close(s)
 
-    async def start(self, p, voice, provider, row, receiver, data):
-        host = await self.stream_host(receiver)
-        if len(self.sessions) >= 12:
-            raise Problem("Zu viele aktive Wiedergaben.")
+    def check_selection(self, p, voice, provider, receiver):
+        if (
+            self.library.providers.get(provider.src["id"]) is not provider
+            or not granted(provider.src, p, voice)
+            or receiver
+            and (
+                self.targets.get(receiver.row["id"]) is not receiver
+                or not granted(receiver.row, p, voice)
+            )
+        ):
+            raise Problem("Freigabe hat sich geändert. Bitte erneut auswählen.")
+
+    async def prepare(self, p, voice, provider, row, receiver, data):
         key = secrets.token_urlsafe(32)
         row = row | await provider.details(row)
         mode = data.get("mode", "original")
@@ -181,25 +190,26 @@ class Gateway:
         elif (audio and mode == "original") or (row["kind"] == "track" and mode == "copy"):
             mode = "convert"
         if receiver and receiver.mode == "plex":
+            if not isinstance(provider, Plex):
+                raise Problem("Plex Companion benötigt einen Plex-Titel.")
             if mode != "original":
                 raise Problem("Ton und Qualität bitte in der Plex-App wählen.")
         elif isinstance(provider, Plex):
             await provider.permit(row, key)
         now = time.monotonic()
-        pos = min(number(data.get("position")), row["duration"] or 86400000)
+        pos = 0 if row["kind"] == "photo" else min(number(data.get("position")), row["duration"] or 86400000)
         s = Session(key, receiver, provider, row, p, voice, mode, audio, pos, now + 35, now)
         s.start_position = pos
+        return s
+
+    async def start(self, p, voice, provider, row, receiver, data):
+        if len(self.sessions) >= 12:
+            raise Problem("Zu viele aktive Wiedergaben.")
+        host = await self.stream_host(receiver)
+        s = await self.prepare(p, voice, provider, row, receiver, data)
+        key, row, pos = s.key, s.row, s.position
         async with self.guard:
-            if (
-                self.library.providers.get(provider.src["id"]) is not provider
-                or not granted(provider.src, p, voice)
-                or receiver
-                and (
-                    self.targets.get(receiver.row["id"]) is not receiver
-                    or not granted(receiver.row, p, voice)
-                )
-            ):
-                raise Problem("Freigabe hat sich geändert. Bitte erneut auswählen.")
+            self.check_selection(p, voice, provider, receiver)
             if receiver and any(
                 other.receiver and other.receiver.ip == receiver.ip for other in self.sessions.values()
             ):
@@ -248,11 +258,15 @@ class Gateway:
             if data["command"] not in t.info()["actions"]:
                 raise ValueError()
             return {"text": await t.command(data["command"])}
-        if op in {"start", "details"}:
+        if op in {"start", "details", "preflight"}:
             provider, row = await self.library.get(p, voice, data["source"], data["id"])
             if op == "details":
                 return await provider.details(row)
             target = targets[data["device"]] if data.get("device") else None
+            if op == "preflight":
+                await self.prepare(p, voice, provider, row, target, data)
+                self.check_selection(p, voice, provider, target)
+                return {"ok": True}
             return await self.start(p, voice, provider, row, target, data)
         s = self.sessions[data["key"]]
         if (p, voice) != (s.project, s.voice) or not s.valid():
@@ -287,6 +301,8 @@ class Gateway:
             cmd = data["command"]
             if cmd not in {"pause", "play", "seek"}:
                 raise ValueError()
+            if s.row["kind"] == "photo":
+                raise Problem("Bei einem einzelnen Foto sind Pause, Fortsetzen und Spulen nicht verfügbar.")
             if cmd == "seek" and s.mode != "original":
                 raise Problem("Zum Spulen Originalqualität wählen.")
             await s.receiver.command(cmd, number(data.get("position")))

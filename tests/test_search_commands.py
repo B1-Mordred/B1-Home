@@ -46,11 +46,17 @@ class SearchCommands(base.Rig, unittest.IsolatedAsyncioTestCase):
                      "Suche im Internet nicht nach Polarlicht.",
                      "Suche im Internet nach Polarlicht, nein, doch nicht.",
                      "Suche im Internet nach Polarlicht. Stopp.",
+                     "Suche im Internet nach Polarlicht. Brich die Suche ab!",
+                     "Suche im Internet nach Polarlicht. Ich nehme das zurück.",
                      "Suche im Internet nach Polarlicht, abbrechen.",
                      "Keine Websuche nach Polarlicht.", "Suche lokal nach Polarlicht.",
                      "Suche nach Polarlicht nur offline.", "Suche in Plex nach Polarlicht.",
                      "Suche im Gedächtnis nach Polarlicht.", "Suche auf dem NAS nach Polarlicht.",
-                     "Suche auf der Festplatte nach Polarlicht.", "Suche in der Mediathek nach Polarlicht."):
+                     "Suche auf der Festplatte nach Polarlicht.", "Suche in der Mediathek nach Polarlicht.",
+                     "Suche im lokalen Archiv nach Polarlicht.",
+                     "Suche in der lokalen Mediathek nach Polarlicht.",
+                     "Suche auf unserer privaten Festplatte nach Polarlicht.",
+                     "Suche in meinem eigenen Archiv nach Polarlicht."):
             with self.subTest(text=text):
                 for source in ("typed", "voice"):
                     response = await self.post("chat", prompt=text, source=source)

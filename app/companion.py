@@ -17,7 +17,7 @@ TOOLS={
     "extract":["tasks"],"letters":["mail"],"letter":["mail"],"commitments":["tasks","mail"],
     "dismissLead":["tasks","mail"],"importMail":["mail"],"eraseLetter":["mail"],"clearArchive":["mail"],
     "archive":["mail"],"resetCursor":["mail"],"davScan":["calendar"],"davApply":["calendar"],"davBatch":["calendar"],"homeStatus":["home"]}
-TABLES=("letters","letter_parts","mail_cursors","leads","dav_links","work_hours","risk_marks","plan_refresh")
+TABLES=("letters","letter_parts","mail_cursors","leads","lead_cards","focus_blocks","dav_links","work_hours","risk_marks","plan_refresh")
 NETWORK={"davScan","davApply","davBatch","archive","resetCursor","homeStatus"}
 
 
@@ -57,9 +57,11 @@ def undo(db,p,u):
 
 
 def occurrence(row,now):
-    if not row.get("repeat") or row["done"] or row["due"]>now:
+    if not row.get("repeat") or row["done"]:
         return row
-    upcoming=next(cal.instances(row,now,now+cal.DAY*732),None)
+    if row["due"]>now and row["due"] not in cal.inactive_starts(row):
+        return row
+    upcoming=next(cal.instances(row,now,max(now,row["due"])+cal.DAY*732),None)
     return upcoming or dict(row,finished=True)
 
 
@@ -72,6 +74,8 @@ class Companion:
         self.last=0
         self.db.executescript(mail.SCHEMA+caldav.SCHEMA+dayplan.SCHEMA)
         self.db.create_function("mail_allowed",1,lambda p:int(self.d.policy.limit(p,"mail")>=2))
+        # Older archives can still contain completed or withdrawn proposals.
+        self.db.create_function("lead_open",1,lambda phrase:int(not dayplan.lead_status(phrase)))
         with self.db:
             for p,i in self.db.execute("""SELECT project,id FROM cards c WHERE kind='inbox' AND mail_allowed(project)
                     AND NOT EXISTS(SELECT 1 FROM letters l WHERE l.project=c.project AND l.card=c.id)""").fetchall():
@@ -108,10 +112,14 @@ class Companion:
 
     def state(self,p):
         cfg=dayplan.settings(self.db,p)
-        return dict(hours=cfg,archive=mail.stats(self.db,p),leads=self.db.execute(
-            "SELECT count(*) FROM leads WHERE project=?",(p,)).fetchone()[0])
+        rev=pe.fingerprint([p,self.d.policy.view(p)["epoch"],cfg])
+        return dict(hours=cfg,hoursRev=rev,archive=mail.stats(self.db,p),leads=self.db.execute(
+            """SELECT count(*) FROM leads s WHERE s.project=? AND NOT EXISTS (
+               SELECT 1 FROM lead_cards b WHERE b.project=s.project AND b.letter=s.letter AND b.phrase=s.phrase)
+               AND lead_open(s.phrase)""",
+            (p,)).fetchone()[0])
 
-    async def read(self,p,q,a):
+    async def read(self,p,q,a,check):
         k=q["kind"]
         now=int(time.time())
         if k=="events":
@@ -146,21 +154,27 @@ class Companion:
         if k=="meeting":
             c=pe.get(self.db,p,q["id"])
             if a.get("due"):
-                due=pe.integer(a["due"],1)
-                c=next((x for x in cal.instances(c,due,due+1) if x["due"]==due),None)
-                if c is None:
-                    raise ValueError()
-            return await dayplan.packet(self.d,p,c,a.get("term",""),a.get("ai") is True)
+                c=pe.select_occurrence(c,a["due"])
+            return await dayplan.packet(self.d,p,c,a.get("term",""),a.get("ai") is True,occurrence=a.get("due"),check=check)
         if k=="letters":
-            return await mail.search(self.d,p,a["term"])
+            return await mail.search(self.d,p,a["term"],check=check)
         if k=="letter":
             return mail.get(self.db,p,q["id"])
         if k=="extract":
-            return await dayplan.extract(self.d,p,a)
+            return await dayplan.extract(self.d,p,a,check=check)
         if k=="commitments":
-            rows=self.db.execute("""SELECT l.id,l.title,s.phrase,s.due,s.kind FROM leads s JOIN letters l
-                ON l.id=s.letter AND l.project=s.project WHERE s.project=? ORDER BY l.id DESC LIMIT 100""",(p,))
-            return dict(suggestions=[dict(r) for r in rows])
+            rows=self.db.execute("""SELECT l.id,l.title,l.stamp,s.phrase,s.kind,1 AS cached,
+                (SELECT min(b.card) FROM lead_cards b WHERE b.project=s.project
+                 AND b.letter=s.letter AND b.phrase=s.phrase) AS linked_id
+                FROM leads s JOIN letters l ON l.id=s.letter AND l.project=s.project
+                WHERE s.project=? ORDER BY lead_open(s.phrase) DESC,linked_id IS NULL DESC,l.id DESC LIMIT 100""",(p,))
+            hints=[]
+            for row in rows:
+                hint=dict(row)
+                hint["card"]=hint.pop("linked_id") or 0
+                hint.update(dayplan.deadline(hint["phrase"],hint.pop("stamp")))
+                hints.append(hint)
+            return dayplan.review_leads(self.db,p,hints)
         raise ValueError()
 
     async def prepare(self,p,q,a):
@@ -169,8 +183,19 @@ class Companion:
             cfg=dayplan.validate(a["settings"])
             if (cfg["warn"] or cfg["refresh"]) and not self.d.automation:
                 raise ValueError()
-            q["settings"]=cfg
-            return (f"Arbeitszeit Berlin · {cfg['start']} bis {cfg['stop']} Uhr · Puffer {cfg['buffer']} Minuten\n"
+            old=dayplan.settings(self.db,p)
+            rev=pe.fingerprint([p,q["epoch"],old])
+            if a.get("hoursRev",rev)!=rev:
+                raise pe.CardChanged()
+            q.update(settings=cfg,before=old)
+            labels=dict(start="Beginn",stop="Ende",buffer="Puffer",weekend="Wochenende",
+                        warn="Fristwarnung",refresh="KI-Plan")
+            def display(val):
+                return ("an" if val else "aus") if type(val)==bool else str(val)
+            changes=[f"{label} · {display(old[key])} → {display(cfg[key])}"
+                     for key,label in labels.items() if old[key]!=cfg[key]]
+            return ("\n".join(changes or ["Keine Änderung"])+"\n\n"+
+                   f"Arbeitszeit Berlin · {cfg['start']} bis {cfg['stop']} Uhr · Puffer {cfg['buffer']} Minuten\n"
                    +("Jeden Tag" if cfg["weekend"] else "Montag bis Freitag")+
                    (" · Fristrisiken automatisch melden" if cfg["warn"] else " · Fristwarnung aus")+
                    ("\nLokale KI bei Änderungen im Leerlauf einplanen · nur Vorschläge" if cfg["refresh"] else ""))
@@ -181,17 +206,24 @@ class Companion:
                     or q["level"]>=3 and not self.d.automation):
                 raise ValueError()
             q["cards"]=[]
+            late=[]
+            pending=dayplan.pending_focus(self.db,p,time.time())
             for n in indices:
                 block=rows[pe.integer(n,0,len(rows)-1)]
                 src=pe.get(self.db,p,block["id"])
-                if src["done"] or src["parent"] or not block["bookable"] or block["due"]<=time.time():
+                if (src["done"] or src["parent"] or not block["bookable"] or block["due"]<=time.time()
+                        or pending.get(src["id"],{}).get("end",0)>src.get("progress",{}).get("until",0)):
                     raise ValueError()
+                if block["late"]:
+                    if q["level"]>=3:
+                        raise ValueError("Für verspätete Blöcke die Vorschau verwenden.")
+                    late.append(f"#{block['id']} · {block['late']} Min. nach Frist · {pe.stamp(src['due'])}")
                 item=pe.card(dict(kind="event",title=("Fokus · "+src["title"])[:180],
                                   due=block["due"],end=block["end"],parent=src["id"],lead=5))
                 if pe.validate(self.db,p,item):
                     raise ValueError()
                 q["cards"].append(item)
-            return "Lokal im Kalender eintragen\n"+"\n\n".join(map(pe.outlook,q["cards"]))
+            return "\n".join(late+["Lokal im Kalender eintragen",*map(pe.outlook,q["cards"])])
         if k=="dismissLead":
             q["phrase"]=pe.clean(a["phrase"],400)
             return "Vorschlag ausblenden · Mail #"+str(q["id"])+"\n"+q["phrase"]
@@ -320,6 +352,8 @@ class Companion:
         undo=None
         with self.db:
             if k=="workHours":
+                if q["before"]!=dayplan.settings(self.db,p):
+                    raise pe.CardChanged()
                 self.db.execute("INSERT OR REPLACE INTO work_hours VALUES(?,?,?)",
                     (p,json.dumps(q["settings"]),q["epoch"]))
                 self.db.execute("DELETE FROM risk_marks WHERE project=?",(p,))
@@ -328,9 +362,14 @@ class Companion:
                                    (p,q["id"],q["phrase"])).rowcount!=1:
                     raise ValueError()
             elif k=="reserve":
-                if any(c["due"]<=time.time() or pe.validate(self.db,p,c) for c in q["cards"]):
+                now=time.time()
+                owners={c["id"] for c in dayplan.planning_rows(self.db,p,now)
+                        if not c["done"] and not c.get("pendingFocus") and c["kind"] in ("task","decision")}
+                if any(c["parent"] not in owners or c["due"]<=now or pe.validate(self.db,p,c) for c in q["cards"]):
                     raise ValueError("Zeitplan nicht mehr aktuell")
                 undo=dict(op="import",items=[pe.save(self.db,p,c) for c in q["cards"]],tools=q["tools"])
+                self.db.executemany("INSERT INTO focus_blocks VALUES(?,?,?)",
+                                    [(p,row["id"],row["rev"]) for row in undo["items"]])
             elif k=="resetCursor":
                 key=q["account"]
                 if self.db.execute("""DELETE FROM mail_cursors WHERE project=? AND account=? AND validity=?

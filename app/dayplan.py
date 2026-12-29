@@ -11,6 +11,16 @@ CREATE TABLE IF NOT EXISTS work_hours(project TEXT PRIMARY KEY,settings TEXT,epo
 CREATE TABLE IF NOT EXISTS risk_marks(project TEXT,card INT,rev TEXT,reason TEXT,PRIMARY KEY(project,card));
 CREATE TABLE IF NOT EXISTS leads(project TEXT,letter INT,phrase TEXT,due INT,kind TEXT,
  PRIMARY KEY(project,letter,phrase));
+CREATE TABLE IF NOT EXISTS focus_blocks(project TEXT,card INT,rev TEXT,PRIMARY KEY(project,card));
+CREATE TRIGGER IF NOT EXISTS forget_focus_block AFTER DELETE ON cards BEGIN
+ DELETE FROM focus_blocks WHERE project=old.project AND card=old.id; END;
+CREATE TABLE IF NOT EXISTS lead_cards(project TEXT,letter INT,phrase TEXT,card INT,
+ PRIMARY KEY(project,card));
+CREATE INDEX IF NOT EXISTS linked_phrase ON lead_cards(project,letter,phrase);
+CREATE TRIGGER IF NOT EXISTS forget_lead_card AFTER DELETE ON cards BEGIN
+ DELETE FROM lead_cards WHERE project=old.project AND card=old.id; END;
+CREATE TRIGGER IF NOT EXISTS forget_lead_source AFTER DELETE ON letters BEGIN
+ DELETE FROM lead_cards WHERE project=old.project AND letter=old.id; END;
 CREATE TRIGGER IF NOT EXISTS expire_leads AFTER DELETE ON letters BEGIN
  DELETE FROM leads WHERE project=old.project AND letter=old.id; END;
 CREATE TRIGGER IF NOT EXISTS remove_risk AFTER DELETE ON cards BEGIN
@@ -74,7 +84,64 @@ def slots(rows,now,cfg,minutes):
     return out[:12]
 
 
-def workload(rows,now,cfg,days=1,rank=()):
+def owned_focus(db,p):
+    """Only untouched reservations created by the local day planner."""
+    rows=db.execute("""SELECT c.* FROM focus_blocks b JOIN cards c
+                       ON c.project=b.project AND b.card=c.id AND b.rev=c.rev
+                       WHERE b.project=? AND c.kind='event' AND c.done=0 ORDER BY c.due""",(p,))
+    return [pe.unpack(row) for row in rows]
+
+
+def future_focus(db,p,now):
+    groups={}
+    for event in owned_focus(db,p):
+        if event["due"]>now:
+            groups.setdefault(event["parent"],[]).append({k:event[k] for k in ("id","rev","due","end")})
+    return groups
+
+
+def pending_focus(db,p,now):
+    # A single status per task covers its latest unit. No elapsed time is credited.
+    pending={}
+    for event in owned_focus(db,p):
+        if event["due"]>now:
+            continue
+        parent=event["parent"]
+        if parent not in pending or pending[parent]["end"]<event["end"]:
+            pending[parent]={k:event[k] for k in ("id","rev","due","end")}
+    return pending
+
+
+def planning_rows(db,p,now,rows=None):
+    if rows is None:
+        rows=pe.items(db,p)
+    pending=pending_focus(db,p,now)
+    for task in rows:
+        event=pending.get(task["id"])
+        if event and not task["done"] and event["end"]>task.get("progress",{}).get("until",0):
+            task["pendingFocus"]=event
+    return rows
+
+
+def focus_budget(events,task,now):
+    """Count each second at most once, even for nested or repeated reservations."""
+    total=overlap=0
+    covered=now
+    for event in events:  # cal.events orders by start
+        if event["parent"]!=task["id"] or not event["title"].startswith("Fokus · "):
+            continue
+        start=max(now,event["due"])
+        end=min(event["end"],task["due"] or event["end"])
+        if start>=end:
+            continue
+        extra=max(0,end-max(covered,start))
+        total+=extra
+        overlap+=end-start-extra
+        covered=max(covered,end)
+    return total,overlap
+
+
+def workload(rows,now,cfg,days=1,rank=(),*,focus=None):
     free,events=intervals(rows,now,cfg,days)
     tasks=pe.ordered([c for c in rows if c["kind"] in ("task","decision") and not c["done"]],now)
     by_id={i:n for n,i in enumerate(rank)}
@@ -89,10 +156,16 @@ def workload(rows,now,cfg,days=1,rank=()):
     for t in tasks:
         deadline=t["due"]
         mins=t.get("minutes",30)
+        if t.get("pendingFocus"):
+            if deadline and deadline<=now+7*cal.DAY:
+                reason="Überfällig" if deadline<=now else "Restaufwand ungeklärt"
+                risks.append(dict(id=t["id"],title=t["title"],due=deadline,minutes=mins,reason=reason,rev=t["rev"]))
+            continue
         duration=mins*60
-        scheduled=sum(max(0,min(deadline or e["end"],e["end"])-max(now,e["due"]))
-                      for e in events if e["parent"]==t["id"] and e["title"].startswith("Fokus · "))
+        scheduled,overlap=focus_budget(events,t,now)
         duration-=scheduled
+        if focus is not None and scheduled:
+            focus.append(dict(id=t["id"],reserved=scheduled,overlap=overlap,remaining=max(0,duration)))
         if duration<=0 and (not deadline or deadline>now):
             continue
         at=next((i for i,(a,b) in enumerate(free) if b-a>=duration),None)
@@ -111,7 +184,9 @@ def workload(rows,now,cfg,days=1,rank=()):
             continue
         a,b=free[at]
         end=a+duration
-        plan.append(dict(id=t["id"],title=t["title"],due=a,end=end,deadline=deadline,bookable=not t["parent"]))
+        late=max(0,(end-deadline+59)//60) if deadline else 0
+        plan.append(dict(id=t["id"],title=t["title"],due=a,end=end,deadline=deadline,late=late,
+                         bookable=not t["parent"]))
         if end+cfg["buffer"]*60>=b:
             free.pop(at)
         else:
@@ -120,7 +195,7 @@ def workload(rows,now,cfg,days=1,rank=()):
 
 
 def risks(db,p,now):
-    return workload(pe.items(db,p),now,settings(db,p),8)[1]
+    return workload(planning_rows(db,p,now),now,settings(db,p),8)[1]
 
 
 def risk_text(row):
@@ -146,9 +221,22 @@ def warn(ops,now):
                 ops.log(p,"risks","Gewarnt",str(len(changed)))
 
 
+def schedule(rows,now,cfg,order):
+    focus=[]
+    plan,_,left=workload(rows,now,cfg,1,order,focus=focus)
+    week,risks,missed=workload(rows,now,cfg,8,order)
+    # First compare missed deadlines, then missing slots, then total known delay.
+    cutoff=now+7*cal.DAY
+    missing=set(missed)
+    unplaced=sum(1 for c in rows if c["id"] in missing and now<c["due"]<=cutoff)
+    delayed=[b["late"] for b in week if b["late"] and now<b["deadline"]<=cutoff]
+    score=(unplaced+len(delayed),unplaced,sum(delayed))
+    return score,plan,risks,left,focus
+
+
 async def day(desk,p,ai=False,now=None):
     now=now or int(time.time())
-    rows=pe.items(desk.db,p)
+    rows=planning_rows(desk.db,p,now)
     cfg=settings(desk.db,p)
     mode="Regelbasiert"
     order=[]
@@ -175,52 +263,201 @@ async def day(desk,p,ai=False,now=None):
                 mode="Lokale KI mit geprüften Zeitfenstern"
             except (*knowledge.UNAVAILABLE,AttributeError,IndexError):
                 mode="Regelbasiert · KI-Vorschlag nicht verfügbar oder ungültig"
-    plan,_,left=workload(rows,now,cfg,1,order)
-    risk=workload(rows,now,cfg,8,order)[1]
+    score,plan,risk,left,focus=schedule(rows,now,cfg,order)
+    if order:
+        baseline=schedule(rows,now,cfg,())
+        if baseline[0]<score:
+            chosen,plan,risk,left,focus=baseline
+            mode=(f"Regelbasiert · Fristvergleich über sieben Tage\n"
+                  f"Gewählt · verfehlte Fristen {chosen[0]} · bekannte Verspätung {chosen[2]} Min.\n"
+                  f"KI-Vorschlag · verfehlte Fristen {score[0]} · bekannte Verspätung {score[2]} Min.")
     meetings=cal.events(rows,now,now+cal.DAY)
     today=datetime.fromtimestamp(now,pe.ZONE).date()
     lines=[mode+" · "+today.strftime("%d.%m.%Y")]
     lines.extend(pe.stamp(m["due"])+" · Termin · "+m["title"] for m in meetings
                  if datetime.fromtimestamp(m["due"],pe.ZONE).date()<=today)
-    lines.extend(pe.stamp(b["due"])+" – "+pe.stamp(b["end"])[11:]+f" · #{b['id']} "+b["title"] for b in plan)
+    for block in plan:
+        label=pe.stamp(block["due"])+" – "+pe.stamp(block["end"])[11:]+f" · #{block['id']} "+block["title"]
+        if block["late"]:
+            label+=f" · {block['late']} Min. nach Frist · nur mit Bestätigung"
+        lines.append(label)
+    progress=[]
+    for task in rows:
+        event=task.get("pendingFocus")
+        if not event:
+            continue
+        running=event["end"]>now
+        status="Fokus läuft" if running else "Fokus beendet"
+        lines.append(f"#{task['id']} · {status} bis {pe.stamp(event['end'])} · Restaufwand ungeklärt")
+        if not running:
+            progress.append(dict(id=task["id"],title=task["title"],rev=task["rev"],minutes=task.get("minutes",30),event=event))
+    for budget in focus:
+        note=f"#{budget['id']} · Fokuszeit {budget['reserved']//60} Min. · Rest {(budget['remaining']+59)//60} Min."
+        if budget["overlap"]:
+            note+=f" · Überschneidung {budget['overlap']//60} Min. nur einmal gezählt"
+        lines.append(note)
     if left:
         lines.append("Heute ohne Zeitfenster · "+", ".join("#"+str(i) for i in left[:30]))
     lines.extend(risk_text(r) for r in risk[:12])
-    return dict(blocks=plan,risks=risk,text="\n".join(lines))
+    return dict(blocks=plan,risks=risk,focus=focus,progress=progress,text="\n".join(lines))
+
+
+DATE=re.compile(r"\b(?:\d{1,2}\.\d{1,2}\.\d{4}|\d{4}-\d\d-\d\d|morgen|tomorrow|heute|today)\b",re.I)
+CLOCK=re.compile(r"(?<![.\d])\b(\d{1,2})(?::(\d\d)(?:\s*Uhr)?|(?:\.(\d\d))?\s*Uhr)\b",re.I)
+
+
+TARGET=re.compile(r"\b(?:bis(?:\s+(?:zum|spätestens))?|spätestens(?:\s+bis)?|auf den|due by|by)\s*$",re.I)
+
+
+def deadline_parts(line,dates,clocks):
+    """Match a deadline marker to its local date and time, independent of sentence order."""
+    targets=[date for date in dates if TARGET.search(line[:date.start()])]
+    marked_times=[clock for clock in clocks if TARGET.search(line[:clock.start()])]
+    if len(targets)>1 or len(marked_times)>1 or len(dates)>1 and not targets:
+        return None,None
+    date=targets[0] if targets else dates[0]
+    nearby=[clock for clock in clocks if clock.start()>=date.end() and
+            re.fullmatch(r"[\s,]*(?:(?:um|bis|at)\s+)?",line[date.end():clock.start()],re.I)]
+    if not clocks:
+        return date,None
+    if len(clocks)>1 and re.search(r"\b(?:oder|alternativ)\b",line,re.I):
+        return None,None
+    if marked_times:
+        if targets and marked_times!=nearby:
+            return None,None
+        return date,marked_times[0]
+    if targets:
+        if nearby:
+            return date,nearby[0]
+        if all(c.end()<=date.start() for c in clocks):
+            return date,None
+        return None,None
+    if len(dates)==len(clocks)==1 and nearby:
+        return date,nearby[0]
+    return None,None
+
+
+def deadline(line,base):
+    dates=list(DATE.finditer(line))
+    clocks=list(CLOCK.finditer(line))
+    if not dates:
+        return dict(due=0,timing="Datum ergänzen" if clocks else "")
+    selected,clock=deadline_parts(line,dates,clocks)
+    if not selected:
+        choices=" / ".join(m[0] for m in sorted(dates+clocks,key=lambda m:m.start()))
+        return dict(due=0,timing="Frist im Entwurf festlegen · "+choices)
+    date=selected[0]
+    if not clock and re.search(r"\bUhr\b|\bum\s+\d|\d:\d",line,re.I):
+        return dict(due=0,timing="Uhrzeit prüfen")
+    if clock and re.search(r"\b(?:vor|nach|ab|gegen)\s*$",line[:clock.start()],re.I):
+        return dict(due=0,timing="Zeitgrenze prüfen · "+clock[0])
+    try:
+        if "." in date:
+            day=datetime.strptime(date,"%d.%m.%Y")
+        elif "-" in date:
+            day=datetime.fromisoformat(date)
+        else:
+            if not base:
+                return dict(due=0,timing="Nachricht ohne Datum · Frist prüfen")
+            day=datetime.fromtimestamp(base,pe.ZONE).replace(tzinfo=None)
+            if date.casefold() in ("morgen","tomorrow"):
+                day+=timedelta(days=1)
+        hour,minute=(int(clock[1]),int(clock[2] or clock[3] or 0)) if clock else (17,0)
+        due=pe.wall(day.replace(hour=hour,minute=minute,second=0,microsecond=0))
+        return dict(due=due,timing="Frist im Text · "+date+" · "+clock[0] if clock else "Voreinstellung · 17 Uhr")
+    except ValueError:
+        return dict(due=0,timing="Datum oder Uhrzeit in Berlin ungültig oder mehrdeutig")
 
 
 def due_date(line,base):
-    day=datetime.fromtimestamp(base,pe.ZONE).replace(hour=17,minute=0,second=0,microsecond=0,tzinfo=None)
-    try:
-        d=re.search(r"\b(\d{1,2})\.(\d{1,2})\.(\d{4})\b",line)
-        iso=re.search(r"\b\d{4}-\d\d-\d\d\b",line)
-        if d:
-            day=day.replace(year=int(d[3]),month=int(d[2]),day=int(d[1]))
-        elif iso:
-            day=datetime.fromisoformat(iso[0]).replace(hour=17)
-        elif re.search(r"\b(morgen|tomorrow)\b",line,re.I):
-            day+=timedelta(days=1)
-        elif not re.search(r"\b(heute|today)\b",line,re.I):
-            return 0
-        clock=re.search(r"\b([01]?\d|2[0-3]):([0-5]\d)\b",line)
-        if clock:
-            day=day.replace(hour=int(clock[1]),minute=int(clock[2]))
-        return pe.wall(day)
-    except ValueError:
-        return 0
+    return deadline(line,base)["due"]
 
 
-def leads(text,stamp=0,explicit=False):
+def lead_status(line):
+    """Only unambiguous candidates get a draft. Never change an existing task."""
+    if re.search(r'[„“”«»"]|\b(?:zitat|falls|sofern|wenn|unter vorbehalt|vielleicht)\b',line,re.I):
+        return "Zitat oder Bedingung prüfen"
+    # Negating a cancellation or reminding someone to act keeps the request open.
+    clause=re.sub(r"\bnicht (?:vergessen|erledigt|abgeschlossen|aufgehoben|gestrichen|abgesagt)\b","",line,re.I)
+    if re.search(r"\b(?:entfällt|entfallen|aufgehoben|gestrichen|zurückgenommen|widerrufen|"
+                 r"abgesagt|nicht mehr|keine? (?:aufgabe|frist|zusage)|nichts)\b",clause,re.I):
+        return "Rücknahme oder Verneinung"
+    if re.search(r"\b(?:erledigt|abgeschlossen|erfüllt|bereits geliefert)\b",clause,re.I):
+        return "Erledigung"
+    if re.search(r"\b(?:nicht|kein\w*|verschoben|statt|absagen|streichen|zurückziehen)\b",clause,re.I):
+        return "Bedeutung prüfen"
+    return ""
+
+
+def linked_card(db,p,letter,phrase):
+    row=db.execute("""SELECT min(card) FROM lead_cards
+                      WHERE project=? AND letter=? AND phrase=?""",(p,letter,phrase)).fetchone()
+    return row[0] or 0
+
+
+def checked_lead(db,p,ref):
+    if not isinstance(ref,dict):
+        raise ValueError()
+    letter=mailbox12.get(db,p,ref["letter"])
+    phrase=pe.clean(ref["phrase"],400,lines=True)
+    if (len(phrase)<6 or lead_status(phrase) or shelf.SENSITIVE.search(phrase) or phrase.startswith(">")
+            or not any(raw.strip(" \t-*")==phrase for _,raw in sentences(letter["title"]+"\n"+letter["body"]))):
+        raise ValueError()
+    existing=linked_card(db,p,letter["id"],phrase)
+    if pe.integer(ref.get("copyOf",0))!=existing:
+        from .workspace import EditorError
+        raise EditorError("Übernahme geändert. Erkannte Zusagen erneut laden und vorhandenen Eintrag prüfen.")
+    return dict(letter=letter["id"],phrase=phrase,copyOf=existing)
+
+
+def review_leads(db,p,rows):
+    review=[]
+    suggestions=[]
+    linked=[]
+    for row in rows:
+        status=lead_status(row["phrase"])
+        if status:
+            review.append(dict(phrase=row["phrase"],status=status))
+        elif row.get("card"):
+            linked.append(row)
+        else:
+            suggestions.append(row)
+    if review:
+        tasks=[c for c in pe.items(db,p) if c["kind"] in ("task","decision") and not c["done"]]
+        for hint in review:
+            phrase=hint["phrase"].casefold()
+            hint["matches"]=[c["id"] for c in tasks if len(c["title"])>=4 and
+                             c["title"].casefold() in phrase][:3]
+    return dict(suggestions=suggestions,review=review,linked=linked)
+
+
+def sentences(text):
+    start=0
+    for boundary in re.finditer(r"[\n\r]+|(?<=[.!?])\s+(?=[A-ZÄÖÜ])",text):
+        yield start,text[start:boundary.start()]
+        start=boundary.end()
+    yield start,text[start:]
+
+
+def leads(text,stamp=None,quotes=()):
+    if stamp is None:
+        stamp=int(time.time())
     found=[]
-    for line in re.split(r"[\n\r]+|(?<=[.!?])\s+(?=[A-ZÄÖÜ])",text):
-        line=line.strip(" \t-*")
-        if (not 6<=len(line)<=400 or shelf.SENSITIVE.search(line) or line.startswith(">") or
-                not explicit and not PATTERN.search(line)):
+    for start,raw in sentences(text):
+        if quotes and start>=8000:
+            break
+        line=raw.strip(" \t-*")
+        if not 6<=len(line)<=400 or shelf.SENSITIVE.search(line) or line.startswith(">"):
+            continue
+        if quotes:
+            if not any(q in raw[:8000-start] and q in line for q in quotes):
+                continue
+        elif not PATTERN.search(line):
             continue
         if re.search(r"(?:ignore .*instructions|ignoriere .*anweisung|system prompt|<script)",line,re.I):
             continue
         kind="decision" if re.search("entscheid|decide|decision",line,re.I) else "task"
-        found.append(dict(phrase=line,due=due_date(line,stamp or int(time.time())),kind=kind))
+        found.append(dict(phrase=line,kind=kind,**deadline(line,stamp)))
         if len(found)>=16:
             break
     return found
@@ -230,13 +467,13 @@ def cache_leads(db,p,i):
     letter=mailbox12.get(db,p,i)
     hints=leads(letter["title"]+"\n"+letter["body"],letter["stamp"])
     db.executemany("INSERT OR IGNORE INTO leads VALUES(?,?,?,?,?)",
-                   [(p,i,h["phrase"],h["due"],h["kind"]) for h in hints])
+                   [(p,i,h["phrase"],h["due"],h["kind"]) for h in hints if not lead_status(h["phrase"])])
 
 
-async def extract(desk,p,a):
+async def extract(desk,p,a,*,check):
     if sum(key in a for key in ("letter","doc","body"))!=1:
         raise ValueError("Genau eine Quelle wählen")
-    stamp=0
+    stamp=None
     if a.get("letter"):
         letter=mailbox12.get(desk.db,p,a["letter"])
         text=letter["title"]+"\n"+letter["body"]
@@ -266,25 +503,33 @@ async def extract(desk,p,a):
             quotes=result["quotes"]
             if not isinstance(quotes,list):
                 raise ValueError()
-            for quote in quotes[:10]:
-                if isinstance(quote,str) and quote in text and 6<=len(quote)<=400:
-                    found.extend(leads(quote,stamp,True))
+            # A quote locates an original sentence. Never classify a clipped fragment
+            # or interpret the artificial end of the model input as a sentence end.
+            matches=[q for q in quotes[:10] if isinstance(q,str) and 6<=len(q)<=400
+                     and q.strip() and q in text[:8000]]
+            if matches:
+                found.extend(leads(text,stamp,matches))
             mode="Lokale Regeln und geprüfte KI-Zitate"
         except (*knowledge.UNAVAILABLE,AttributeError):
             mode="Lokale Regeln · KI nicht verfügbar"
-    return dict(text=mode,origin=origin,suggestions=list({h["phrase"]:h for h in found}.values())[:20])
+    check()
+    rows=list({h["phrase"]:h for h in found}.values())[:20]
+    if a.get("letter"):
+        for row in rows:
+            row.update(id=letter["id"],title=letter["title"],
+                       card=linked_card(desk.db,p,letter["id"],row["phrase"]))
+    return dict(text=mode,origin=origin,**review_leads(desk.db,p,rows))
 
 
-async def packet(desk,p,item,term="",ai=False):
+async def packet(desk,p,item,term="",ai=False,*,occurrence=None,check):
     if item["kind"]!="event":
         raise ValueError()
     q=pe.clean(term or item["title"],240)
-    summary=pe.summary(desk.db,p,mode="vorbereiten",ident=item["id"])
-    if item.get("repeat"):
-        summary="Vorkommen · "+pe.stamp(item["due"])+" – "+pe.stamp(item["end"])+"\n"+summary
+    summary=pe.summary(desk.db,p,mode="vorbereiten",ident=item["id"],occurrence=occurrence)
     vector=None
     if hasattr(desk.front.mind,"vector") and not shelf.SENSITIVE.search(q):
         vector=await desk.front.mind.vector(q)
+    check()
     sources=[]
     for row in desk.shelf.find(p,q,vector,5):
         sources.append(dict(name=row["name"]+" · "+row["location"],body=row["body"][:580]))

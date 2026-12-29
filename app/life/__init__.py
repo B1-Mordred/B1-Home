@@ -41,6 +41,19 @@ FAIL = (KeyError, ValueError, TypeError, AttributeError, ArithmeticError, IndexE
 TITLE = daily.TITLE
 
 
+def goal_labels(goals):
+    # The number disambiguates even identical plans, independent of the last edit.
+    labels = {}
+    for number, goal in enumerate(sorted(goals, key=lambda g: (g["body"]["created"], g["ref"])), 1):
+        b = goal["body"]
+        done = len(b["done"])
+        step = b["steps"][done] if done < len(b["steps"]) else "abgeschlossen"
+        labels[goal["ref"]] = " · ".join((
+            f"{number}. {b['title']}", b["room"] or "Projektweit", step, model.when(b["due"])
+        ))
+    return labels
+
+
 class Life:
     def __init__(self, d):
         self.d, self.db, self.h, self.w = d, d.db, d.nodes, d.world
@@ -102,6 +115,11 @@ class Life:
 
     def summary(self, p):
         goals = j.records(self.db, p, "goal") if self.level(p, "plan") else []
+        labels = goal_labels(goals)
+        numbers = {ref: i for i, ref in enumerate(labels, 1)}
+        for goal in goals:
+            goal["label"] = labels[goal["ref"]]
+            goal["number"] = numbers[goal["ref"]]
         episodes = j.records(self.db, p, "episode")
         profile = j.profile(self.db, p) if self.level(p, "habits") else j.DEFAULT
         patterns = j.habits(episodes) if profile["learn"] and self.d.front.mind.learn else []
@@ -192,6 +210,8 @@ class Life:
         return dict(
             state,
             level=self.level(p),
+            policyEpoch=self.w.epoch(p),
+            planEdit=self.level(p, "plan") >= 2,
             devices=devices,
             quiet=self.quiet(p),
             events=j.history(self.db, p),
@@ -218,6 +238,43 @@ class Life:
             ],
             diagnostic=routines.diagnostics(self, p) if self.level(p, "repairs") else [],
         )
+
+    def withdrawals(self, p, op, out):
+        # Use the same scope for preview, confirmation proof and actual cancellation.
+        profile = out["kind"] == "profile"
+        goal = out["kind"] == "goal" and out["ref"] is not None
+        complete = goal and len(out["body"]["steps"]) == len(out["body"]["done"])
+        out["cancel_watches"] = (profile and op != "feedback") or (goal and (op != "progress" or complete))
+        lines = []
+        if op == "profile" and out["previous"]:
+            old = j.profile(self.db, p)
+            if all(old[k] == out["body"][k] for k in ("style", "learn", "rate", "days")):
+                lines.append("Profil mit unveränderten Einstellungen erneuern.")
+        if out["cancel_watches"]:
+            active = daily.watches(self, p)
+            refs = sorted(ref for ref in active if profile or ref == out["ref"])
+            out["ending_watches"] = {ref: active[ref]["end"] for ref in refs}
+            lines.append(f"Tägliche Prüfungen, die enden · {len(refs)}")
+            if refs and self.level(p, "plan"):
+                goals = goal_labels(j.records(self.db, p, "goal"))
+                lines.extend("· " + goals.get(ref, "Ziel nicht mehr verfügbar") for ref in refs)
+            if refs and op != "forget" and not complete:
+                lines.append("Danach für jedes offene Ziel „Täglich prüfen“ neu bestätigen.")
+        if profile and p in self.follow and self.valid(p, self.follow[p]):
+            lease = self.follow[p]
+            out["ending_follow"] = lease["end"]
+            lines.append("Die laufende Begleitung endet.")
+            if lease["capture"]:
+                lines.append("Arbeitsbeginn und Abschluss werden dann nicht mehr automatisch erfasst.")
+            if lease["optimize"]:
+                lines.append("Auch die automatische Wochenplanung endet.")
+            if lease.get("voice"):
+                lines.append("Der Gesprächsstil gilt nicht mehr für das freigegebene Stimmprofil.")
+            if op == "feedback":
+                lines.append("Tägliche Zielprüfungen bleiben unverändert.")
+            if op != "forget":
+                lines.append("Bei Bedarf Dauer und Optionen neu prüfen und „Begleitung freigeben“ wählen.")
+        return "".join("\n" + line for line in lines)
 
     def proof(self, p, s, op, a, now):
         if not self.w.valid(p, s) or self.level(p) < 2 or op not in ACTIONS:
@@ -327,12 +384,18 @@ class Life:
                 )
                 if b["done"]:
                     detail += "\nLetzter Nachweis · " + b["done"][-1]["evidence"]
+                if op in ("goal", "reschedule") and len(b["done"]) < len(b["steps"]):
+                    plan = j.budget(b, now)
+                    detail += f"\nNoch {plan['remaining']} min · bis zur Frist {plan['available']} min verfügbar"
+                    if plan["late"]:
+                        detail += f" · {plan['deficit']} min fehlen"
+                    detail += "\nPrognose · " + model.when(plan["finish"])
             elif out["kind"] == "episode":
                 detail = b["title"] + " · " + b["room"] + "\n" + b["detail"]
                 if b["goal"]:
-                    target = j.get(self.db, p, "goal", b["goal"])
-                    if target:
-                        detail += "\nZiel · " + target["body"]["title"]
+                    label = goal_labels(j.records(self.db, p, "goal")).get(b["goal"])
+                    if label:
+                        detail += "\nZiel · " + label
             else:
                 eff = j.effective(b)
                 detail = f"Stil {eff['style']} · maximal {eff['rate']} Hinweise/Tag · Lernen " + (
@@ -340,6 +403,7 @@ class Life:
                 )
             if op != "forget":
                 detail += "\nAufbewahrung bis " + model.when(out["end"])
+            detail += self.withdrawals(p, op, out)
         return out, detail, c.digest([p, self.w.epoch(p), op, a, out, detail])
 
     async def request(self, p, s, data):
@@ -397,14 +461,12 @@ class Life:
             else:
                 if out["kind"] == "profile":
                     self.follow.pop(p, None)
-                    if op != "feedback":
-                        daily.cancel(self.db, p)
-                if (
-                    out["kind"] == "goal"
-                    and out["ref"]
-                    and (op != "progress" or len(out["body"]["steps"]) == len(out["body"]["done"]))
-                ):
-                    daily.cancel(self.db, p, out["ref"])
+                    if "ending_follow" in out:
+                        result["text"] += " · Begleitung beendet"
+                if out["cancel_watches"]:
+                    daily.cancel(self.db, p, out["ref"] if out["kind"] == "goal" else None)
+                    if out["ending_watches"]:
+                        result["text"] += f" · Tägliche Prüfungen beendet · {len(out['ending_watches'])}"
                 if op == "forget":
                     self.db.execute(
                         "DELETE FROM life_records WHERE project=? AND ref=?", (p, out["ref"])
@@ -439,10 +501,19 @@ class Life:
             detail=note["value"] if note else "Begonnen · " + plan["context"]["title"],
             goal="",
         )
-        for row in j.records(self.db, p, "goal"):
-            if row["body"]["title"].casefold() == e["title"].casefold():
-                e["goal"] = row["ref"]
-                break
+        matches = [
+            row["ref"] for row in j.records(self.db, p, "goal")
+            if row["body"]["title"].casefold() == e["title"].casefold()
+            and len(row["body"]["done"]) < len(row["body"]["steps"])
+        ]
+        candidate = matches[0] if len(matches) == 1 else ""
+        session = self.w.active.get(p, {}).get("id")
+        if op == "session":
+            t["capture_goal"] = (session, candidate)
+            e["goal"] = candidate
+        elif session and t.get("capture_goal") == (session, candidate):
+            # A finish must never migrate to a different goal after deletion or completion.
+            e["goal"] = candidate
         j.put(self.db, p, "episode", e, now + t["profile"]["days"] * j.DAY)
 
     def review(self, p, t):

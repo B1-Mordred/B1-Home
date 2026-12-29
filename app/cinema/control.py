@@ -7,6 +7,7 @@ import os
 import re
 import secrets
 import time
+from collections import deque
 from dataclasses import dataclass, field
 from urllib.parse import urlencode
 
@@ -21,6 +22,11 @@ SCHEMA = """CREATE TABLE IF NOT EXISTS cinema_history(
  project TEXT, actor TEXT, source TEXT, item TEXT, position INTEGER, touched INTEGER, genres TEXT,
  PRIMARY KEY(project,actor,source,item));"""
 SOCKET = "/cinema/gateway.sock"
+MAX_COMMANDS = 16
+
+
+class LightProblem(Problem):
+    """The selected lighting option cannot be applied."""
 
 
 @dataclass
@@ -82,7 +88,9 @@ class Playback:
     id: str = field(default_factory=lambda: secrets.token_urlsafe(24))
     lights: dict = field(default_factory=dict)
     state: str = "loading"
-    command: dict = field(default_factory=dict)
+    commands: deque = field(default_factory=deque)
+    sequence: int = 0
+    device_seek: int | None = None
     last: float = field(default_factory=time.monotonic)
     warning: str = ""
     seen: bool = False
@@ -104,12 +112,29 @@ class Playback:
         if self.target["type"] not in {"terminal", "browser"}:
             desk.policy.require(self.access.project, "home", 2)
 
+    @property
+    def command(self):
+        return self.commands[0] if self.commands else {}
+
+    @property
+    def pending_position(self):
+        if self.device:
+            return self.device_seek
+        return next((c["position"] for c in reversed(self.commands) if c["cmd"] == "seek"), None)
+
+    @property
+    def seek_from(self):
+        position = self.pending_position
+        return self.result["position"] if position is None else position
+
     def view(self):
         return dict(
             id=self.id,
             target=self.target,
             state=self.state,
             command=self.command,
+            pending=len(self.commands),
+            pendingPosition=self.pending_position,
             warning=self.warning,
             cinema=self.cinema,
             **{k: v for k, v in self.result.items() if k != "key"},
@@ -388,8 +413,23 @@ class Cinema:
 
     async def start(self, a, data):
         tab = self.tab(data)
+        # A stop or takeover during preparation must also invalidate this request.
+        target = data["target"]
+
+        def occupying():
+            return next(
+                (
+                    item for item in self.active.values()
+                    if item.target["id"] == target and item.access.project == a.project
+                    and (target != "browser" or item.access.session is a.session)
+                ),
+                None,
+            )
+
+        old = occupying()
+        old_id = old.id if old else None
         state = await self.state(a)
-        t = {t["id"]: t for t in state["targets"]}[data["target"]]
+        t = {t["id"]: t for t in state["targets"]}[target]
         device = t["type"] not in {"browser", "terminal"}
         if device:
             level = 3 if t.get("autoWake") else 2
@@ -401,37 +441,29 @@ class Cinema:
             raise Problem("Start läuft bereits.")
         self.pending.add(slot)
         try:
-            old = next(
-                (
-                    v
-                    for v in self.active.values()
-                    if v.target["id"] == t["id"]
-                    and v.access.project == a.project
-                    and (t["type"] != "browser" or v.access.session is a.session)
-                ),
-                None,
-            )
-            if old:
-                if old.access.voice != a.voice or old.access.session is not a.session:
-                    raise Problem("Gerät ist bereits belegt.")
-                await self.finish(old)
+            if old and (old.access.voice != a.voice or old.access.session is not a.session):
+                raise Problem("Gerät ist bereits belegt.")
             light = data.get("cinema") is True
-            if light:
-                a.check(lights=True)
-                if self.d.wled.level(a.project, auto=True) < 3:
-                    raise Problem("Kinolicht benötigt Freigabe für Automatik und WLED auf Stufe 3.")
             if t["type"] == "browser":
                 t["room"] = clean(data.get("room"), 44)
-            if light and not words(t["room"]):
-                raise Problem("Bitte einen Raum für das Kinolicht wählen.")
             v = Playback(a, t, {}, r, r["identity"] if r else "", cinema=light)
             if t["type"] == "browser":
                 v.tab = tab
                 v.lane = old.lane if old else secrets.token_hex(16)
-            v.verify()
-            result = await self.call(
-                a,
-                "start",
+
+            def check_slot():
+                v.verify()
+                if light:
+                    a.check(lights=True)
+                    if self.d.wled.level(a.project, auto=True) < 3:
+                        raise LightProblem("Kinolicht benötigt Freigabe für Automatik und WLED auf Stufe 3.")
+                    if not words(t["room"]):
+                        raise LightProblem("Bitte einen Raum für das Kinolicht wählen.")
+                if occupying() is not old or (old and old.id != old_id):
+                    raise Problem("Wiedergabe inzwischen geändert. Bitte erneut auswählen.")
+
+            check_slot()
+            args = dict(
                 device=t["id"] if device else "",
                 source=data["source"],
                 id=data["id"],
@@ -439,11 +471,29 @@ class Cinema:
                 mode=data.get("mode", "original"),
                 audio=number(data.get("audio"), 99),
             )
-            v.result = result
-            try:
+            if old and device:
+                # The receiver cannot accept two streams. Check the source and mode
+                # before releasing it, then repeat validation at the actual start.
+                await self.call(a, "preflight", **args)
+                check_slot()
+                await self.finish(old)
                 v.verify()
-            except ValueError:
-                await self.call(a, "stop", key=result["key"])
+            try:
+                v.result = await self.call(a, "start", **args)
+            except Problem as exc:
+                if device and old:
+                    raise Problem(f"{exc} Für die Rückkehr den bisherigen Titel erneut auswählen.") from exc
+                raise
+            try:
+                if device:
+                    v.verify()
+                else:
+                    check_slot()
+                    if old:
+                        await self.finish(old)
+                        v.verify()
+            except (ValueError, asyncio.CancelledError):
+                await self.call(a, "stop", key=v.result["key"])
                 raise
             v.last = time.monotonic()
             self.active[v.id] = v
@@ -512,6 +562,7 @@ class Cinema:
     async def finish(self, v, ended=False):
         if self.active.pop(v.id, None) is None:
             return
+        v.commands.clear()
         if v.task and v.task != asyncio.current_task():
             v.task.cancel()
         if not ended:
@@ -545,6 +596,7 @@ class Cinema:
                     if v.device:
                         v.state = state["state"]
                         v.result["position"] = state["position"]
+                        v.device_seek = None
                     if state["warning"]:
                         v.warning = state["warning"]
                     if state["state"] == "stopped":
@@ -572,6 +624,7 @@ class Cinema:
         v.verify()
         if (
             v.device
+            or self.active.get(v.id) is not v
             or data["id"] != v.id
             or data["state"] not in {"loading", "paused", "playing", "stopped"}
         ):
@@ -581,27 +634,49 @@ class Cinema:
         if v.state == "playing":
             v.played = True
         v.result["position"] = number(data.get("position"))
-        if v.command.get("serial") == data.get("ack"):
-            v.command = {}
+        if v.state == "stopped":
+            v.commands.clear()
+        elif v.commands and v.command["serial"] == data.get("ack"):
+            v.commands.popleft()
         return v.view()
 
-    async def control(self, v, cmd, pos):
+    async def control(self, v, cmd, pos, *, relative=False):
         v.verify()
+        if relative and (cmd != "seek" or type(pos) is not int):
+            raise ValueError()
+
+        def destination():
+            return number(v.seek_from + pos if relative else pos)
+
         if cmd == "stop":
             await self.finish(v)
             return {"text": v.warning or "Wiedergabe beendet."}
-        if cmd not in {"play", "pause", "seek"}:
+        if self.active.get(v.id) is not v or cmd not in {"play", "pause", "seek"}:
             raise ValueError()
+        if v.result["item"]["kind"] == "photo":
+            raise Problem("Bei einem einzelnen Foto sind Pause, Fortsetzen und Spulen nicht verfügbar.")
         if cmd == "seek" and v.result["mode"] != "original":
             raise Problem("Zum Spulen Originalqualität wählen.")
         if v.device:
             async with v.lock:
                 v.verify()
+                if self.active.get(v.id) is not v:
+                    raise ValueError()
+                # Resolve relative commands under the same lock as recipient
+                # feedback. Only accepted seeks can affect the next destination.
+                target = destination()
                 await self.call(
-                    v.access, "control", key=v.result["key"], command=cmd, position=number(pos)
+                    v.access, "control", key=v.result["key"], command=cmd, position=target
                 )
+                if cmd == "seek":
+                    v.device_seek = target
         else:
-            v.command = {"serial": secrets.token_hex(8), "cmd": cmd, "position": number(pos)}
+            if len(v.commands) >= MAX_COMMANDS:
+                raise Problem("Weitere Befehle erst nach Rückmeldung des Players senden.")
+            v.sequence += 1
+            v.commands.append(dict(
+                serial=secrets.token_hex(8), sequence=v.sequence, cmd=cmd, position=destination()
+            ))
         return {"text": "Befehl gesendet."}
 
     async def device(self, a, target, cmd):
@@ -670,6 +745,7 @@ class Cinema:
                 raise ValueError()
             # Retire the old stream and all in-flight controls before returning the new id.
             del self.active[v.id]
+            v.commands.clear()
             v.id = secrets.token_urlsafe(24)
             v.tab = tab
             v.last = time.monotonic()
@@ -685,6 +761,10 @@ class Cinema:
                 result["revision"] = self.revision(a)
             return result
         if op == "control":
+            if "delta" in data:
+                if type(data["delta"]) is not int or data["delta"] not in (-30000, 30000):
+                    raise ValueError()
+                return await self.control(v, data["command"], data["delta"], relative=True)
             return await self.control(v, data["command"], data.get("position"))
         raise ValueError()
 
@@ -733,6 +813,8 @@ class Cinema:
                         art=True,
                     )
                 return await self.stream(req, self.local(s))
+            except LightProblem as exc:
+                return fail(422, str(exc), reason="cinemaLight")
             except Problem as exc:
                 return fail(422, str(exc))
             except (aiohttp.ClientError, OSError):

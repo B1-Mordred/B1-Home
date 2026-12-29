@@ -229,8 +229,9 @@ async def handle(hub, ctx, intent):
                 return "Keine eindeutige eigene Wiedergabe aktiv."
             v = players[0]
             if verb != "language":
-                pos = v.result["position"] + (int(value) if verb == "seek" else 0)
-                return (await service.control(v, "seek" if verb == "seek" else value, pos))["text"]
+                if verb == "seek":
+                    return (await service.control(v, "seek", int(value), relative=True))["text"]
+                return (await service.control(v, value, v.result["position"]))["text"]
             row = v.result["item"] | {"offset": v.result["position"]}
             t = v.target
             cinema, german = v.cinema, True

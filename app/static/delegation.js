@@ -212,9 +212,14 @@ window.boardUI=({panel,sendAction,confirmAction,action,bind,options,block,reload
   $("standingClose").onclick=hideEvents;
   document.addEventListener("visibilitychange",()=>{if(document.hidden)hideEvents();});
   $("wStanding").ontoggle=()=>{if(!$("wStanding").open)hideEvents();};
-  function onWatchInput(){
+  function onWatchInput(event){
     $("standingTextLabel").hidden=!!val("standingDraft");
-    const inboxOnly=!!state?.standing?.drafts?.some(d=>d.token===val("standingDraft")&&d.quiet);
+    const draft=state?.standing?.drafts?.find(d=>d.token===val("standingDraft"));
+    const inboxOnly=!!draft?.quiet;
+    const buffer=$("standingBuffer");
+    const departure=draft?draft.departure:/\b(?:erinnere|warne|benachrichtige)\s+mich\b.*\babfahrt\b/iu.test(val("standingText"));
+    buffer.closest("label").hidden=buffer.disabled=!departure;
+    if(!departure||event?.target.id==="standingDraft")buffer.value=buffer.defaultValue;
     $("standingQuiet").disabled=inboxOnly;
     if(inboxOnly)$("standingQuiet").checked=true;
     const once=val("standingCap")==="3";
@@ -228,17 +233,20 @@ window.boardUI=({panel,sendAction,confirmAction,action,bind,options,block,reload
     $(id).oninput=onWatchInput;
   $("standingExample").onchange=()=>{
     $("standingText").value=samples[val("standingExample")]||"";
+    $("standingBuffer").value=$("standingBuffer").defaultValue;
     $("standingDraft").value="";onWatchInput();$("standingText").focus();
   };
   function watchArgs(){
     for(const [id,title] of [["standingDays","Laufzeit"],["standingBuffer","Abfahrtspuffer"]]){
       const input=$(id);
+      if(input.disabled)continue;
       if(!input.value||!input.validity.valid)
         throw Object.assign(new Error(title+" zwischen "+input.min+" und "+input.max+" eingeben."),{field:input});
     }
     const draft=val("standingDraft");
     return {...(draft?{draft}:{text:val("standingText")}),cap:num("standingCap"),
-      days:num("standingDays"),priority:num("standingPriority"),buffer:num("standingBuffer"),
+      days:num("standingDays"),priority:num("standingPriority"),
+      ...($("standingBuffer").disabled?{}:{buffer:num("standingBuffer")}),
       restart:checked("standingRestart"),quiet:checked("standingQuiet")};
   }
   bind("standingPreview",async()=>{
@@ -281,8 +289,10 @@ window.boardUI=({panel,sendAction,confirmAction,action,bind,options,block,reload
     hideEvents();empty("standingOrders");
     $("standingCount").textContent="· "+orders.filter(r=>r.active).length+" aktiv · "+
       orders.reduce((n,r)=>n+(r.unread||0),0)+" neu · "+drafts.length+" Entwürfe";
+    const clock=t=>new Date(t*1000).toLocaleTimeString("de-DE",{timeZone:"Europe/Berlin"});
     options("standingDraft",[["","Neuer Auftrag"],...drafts.map((d,i)=>
-      [d.token,(i+1)+" · "+d.label+(d.personal?" · persönlich":" · Eigentümer")+(d.quiet?" · nur Postfach":"")])]);
+      [d.token,(i+1)+" · "+d.label+(d.personal?" · persönlich":" · Eigentümer")+(d.quiet?" · nur Postfach":"")+
+       " · von "+clock(d.created)+" bis "+clock(d.expires)])]);
     onWatchInput();
     $("standingCreate").disabled=!available;
     for(const r of orders){
@@ -293,6 +303,7 @@ window.boardUI=({panel,sendAction,confirmAction,action,bind,options,block,reload
       const row=element("div",undefined,"row");
       if(r.cap){
         card.append(element("small",[
+          r.schedule,
           r.last?"Zuletzt "+stamp(r.last):"Erste Prüfung ausstehend",
           r.active?"Nächste Prüfung "+stamp(r.due):"", "Ende "+stamp(r.expires),
           r.restart?"Neustart freigegeben":"Pause nach Neustart"].filter(Boolean).join(" · ")));

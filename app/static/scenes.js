@@ -168,9 +168,12 @@ window.dayScene=({show})=>{
       }else{
         const open=actionButton(r.title,()=>{
           $("agendaFilter").value="";$("entrySearch").value="";
-          $("agendaFilter").onchange();
+          $("agendaFilter").onchange({occurrence:r});
           const item=$("agendaList").querySelector('[data-entry="'+r.id+'"]');
-          if(item){item.scrollIntoView({block:"center"});item.querySelector("button")?.focus({preventScroll:true});}
+          if(item){
+            item.scrollIntoView({block:"center"});
+            (item.querySelector("[data-occurrence]")||item.querySelector("button"))?.focus({preventScroll:true});
+          }
         });
         open.className="dayTitle";open.title="Eintrag anzeigen · "+r.title;
         content.append(open);

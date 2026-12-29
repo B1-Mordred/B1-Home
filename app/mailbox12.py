@@ -210,9 +210,10 @@ def find(db,p,term,vector=None,count=15):
     return out
 
 
-async def search(desk,p,term,count=15):
+async def search(desk,p,term,count=15,*,check):
     term=pe.clean(term,320,True)
     vector=None
     if term and not shelf.SENSITIVE.search(term) and hasattr(desk.front.mind,"vector"):
         vector=await desk.front.mind.vector(term)
+    check()
     return dict(hits=find(desk.db,p,term,vector,count),semantic=vector is not None)

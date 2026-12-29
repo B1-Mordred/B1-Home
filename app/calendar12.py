@@ -96,7 +96,14 @@ def properties(data,due,end):
     exclude=sorted(set(pe.integer(t,1) for t in skip))
     if repeat and first_occurrence(due,end,tz,repeat,tuple(exclude)) is None:
         raise EmptySeries("Kein gültiger Serientermin bis Ende 2099. Wochentage, Serienende und Ausnahmen prüfen.")
-    return dict(repeat=repeat,exclude=exclude,allDay=all_day,tz=tz)
+    result=dict(repeat=repeat,exclude=exclude,allDay=all_day,tz=tz)
+    if data.get("completed"):
+        completed=sorted(set(pe.integer(t,1) for t in data["completed"]))
+        valid=dates(due,end,tz,repeat,tuple(exclude),completed[0]//DAY,completed[-1]//DAY+1)[0] if repeat else ()
+        if not set(completed).issubset(a for a,_ in valid):
+            raise EmptySeries("Betroffene einzeln erledigte Vorkommen vor dieser Serienänderung wieder öffnen.")
+        result["completed"]=completed
+    return result
 
 
 def occurrences(due,end,tz,repeat,excluded,day_start,day_end):
@@ -146,9 +153,14 @@ def dates(due,end,tz,repeat,excluded,day_start,day_end):
     return result,skipped
 
 
+def inactive_starts(item):
+    # Local completion is never exported as an iCalendar exception.
+    return tuple(item.get("exclude",()))+tuple(item.get("completed",()))
+
+
 def window(item,lo,hi):
     return dates(item["due"],item["end"],item.get("tz","Europe/Berlin"),item["repeat"],
-                 tuple(item.get("exclude",[])),lo//DAY,hi//DAY+1)
+                 inactive_starts(item),lo//DAY,hi//DAY+1)
 
 
 def series_preview(item):
@@ -157,7 +169,7 @@ def series_preview(item):
     valid,skipped=window(item,lo,hi)
     actual=[a for a,_ in valid if lo<=a<hi]
     label=f"Geplante Vorkommen in den ersten 366 Tagen · {len(actual)}"
-    first=first_occurrence(lo,item["end"],item.get("tz","Europe/Berlin"),item["repeat"],tuple(item.get("exclude",[])))
+    first=first_occurrence(lo,item["end"],item.get("tz","Europe/Berlin"),item["repeat"],inactive_starts(item))
     if first and first!=lo:
         label=f"Serienbeginn · {pe.stamp(lo)} · Erster Termin · {pe.stamp(first)}\n"+label
     if actual:

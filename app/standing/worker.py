@@ -4,7 +4,7 @@ from contextlib import nullcontext
 import json
 import time
 import aiohttp
-from .. import storage, webreports
+from .. import personal, storage, webreports
 from ..initiative import signals
 from .grammar import Problem, phrase
 from . import checks
@@ -30,11 +30,12 @@ ERRORS=(ValueError,TypeError,KeyError,AttributeError,OSError,TimeoutError,Overfl
 def audit(db,row,text,steps=(),notice=False,until=0,stamp=None):
     """Only locally generated summaries and structured evidence, never retrieved prose."""
     silent=notice and json.loads(row["spec"])["quiet"]
-    db.execute("""INSERT INTO standing_events(project,job,stamp,text,steps,unread,until,prompted)
+    event=db.execute("""INSERT INTO standing_events(project,job,stamp,text,steps,unread,until,prompted)
         VALUES(?,?,?,?,?,?,?,?)""",(row["project"],row["id"],int(time.time()) if stamp is None else stamp,
             text[:500],json.dumps([s[:180] for s in steps[:20]]),int(notice),until,int(silent)))
     db.execute("""DELETE FROM standing_events WHERE job=? AND id NOT IN
         (SELECT id FROM standing_events WHERE job=? ORDER BY unread DESC,id DESC LIMIT 100)""",(row["id"],row["id"]))
+    return event.lastrowid
 
 
 class Worker:
@@ -103,12 +104,60 @@ class Worker:
             return False
         return True
 
-    def inbox(self,p,actor,now,hints=False):
-        rows=self.db.execute("""SELECT e.id,e.text,j.id,e.until FROM standing_events e
+    def update_departures(self,r,result,now):
+        """Bind this job's outstanding reminders to appointments, independently of forecast wording."""
+        job=r["id"]
+        pending={i:(text,until) for i,text,until in self.db.execute(
+            "SELECT id,text,until FROM standing_events WHERE job=? AND unread=1 AND until>0 ORDER BY id DESC",(job,))}
+        old=result.baseline.get("departures",{})
+        if sent:=result.baseline.get("sent"):
+            # Previous versions tracked a single appointment. Never replay a receipt.
+            old={str(sent):next(iter(pending),0)}
+        # A receipt is remembered until the appointment, even through a dry spell.
+        tracked={due:0 for due,i in old.items() if int(due)>now and i not in pending}
+        changed=False
+        for warning in result.departures:
+            key=str(warning.due)
+            if key in tracked or warning.leave<=now:
+                continue
+            i=old.get(key)
+            if i in pending:
+                tracked[key]=i
+                if pending.pop(i)==(warning.text,warning.leave):
+                    continue
+                # Keep the same receipt and neutral-prompt status on updates.
+                self.db.execute("""UPDATE standing_events SET stamp=?,text=?,steps=?,until=?
+                    WHERE id=? AND job=? AND unread=1""",
+                    (now,warning.text,json.dumps(warning.steps),warning.leave,i,job))
+            else:
+                tracked[key]=audit(self.db,r,warning.text,warning.steps,True,warning.leave,now)
+            changed=True
+        self.db.executemany("""UPDATE standing_events SET until=min(until,?),unread=0
+                              WHERE id=? AND job=?""",[(now,i,job) for i in pending])
+        result.baseline=dict(departures=tracked)
+        if not changed:
+            audit(self.db,r,result.text,result.steps,stamp=now)
+
+    def record_stock(self,r,result,now):
+        if result.notice or result.replenished:
+            # Keep historical observations, including old prices. Service failures
+            # have no observation steps and require a separate acknowledgement.
+            self.db.execute("""UPDATE standing_events SET unread=0,until=?
+                WHERE unread=1 AND steps<>'[]' AND job IN
+                    (SELECT id FROM standing_jobs WHERE project=? AND actor=? AND ref=?
+                     AND kind IN ('stock','offers') AND epoch=?)""",
+                (now,r["project"],r["actor"],r["ref"],r["epoch"]))
+        audit(self.db,r,result.text,result.steps,bool(result.notice),stamp=now)
+
+    def inbox(self,p,actor,now,hints=False,*,only=None):
+        forecasts={}
+        stock_seen=set()
+        rows=self.db.execute("""SELECT e.id,e.text,j.id,e.until,e.stamp,e.steps FROM standing_events e
             JOIN standing_jobs j ON j.id=e.job AND e.project=j.project
             WHERE e.project=? AND j.actor=? AND e.unread=1 AND (e.until=0 OR e.until>?)
-            AND (?=0 OR e.prompted=0) ORDER BY e.id DESC LIMIT 100""",(p,actor,now,int(hints))).fetchall()
-        for i,text,job,until in rows:
+            AND (?=0 OR e.prompted=0) AND (? IS NULL OR e.job=?)
+            ORDER BY e.id DESC LIMIT 100""",(p,actor,now,int(hints),only,only)).fetchall()
+        for i,text,job,until,stamp,steps in rows:
             r=self.get(p,job)
             q=json.loads(r["spec"])
             try:
@@ -116,14 +165,30 @@ class Worker:
                     continue
                 self.allowed(p,q)
                 inputs=checks.current(self.d,p,q)
+                if hints and not self.ready_notice(r,q,now):
+                    continue
+                if "item" in q and steps!="[]":
+                    body,_,balance=checks.stock_status(inputs)
+                    if not balance or q["item"] in stock_seen:
+                        continue
+                    stock_seen.add(q["item"])
+                    if q["kind"]=="offers" and "€" in text and text.startswith(body):
+                        text=body+" Preisstand vom "+personal.stamp(stamp)+"."+text[len(body):]
+                    else:
+                        text=body
                 if until and q["kind"]=="rain":
                     # Check again right before delivery. A cancelled event or
                     # a changed forecast invalidates a reminder already queued.
-                    live=checks.rain(self.d,p,q,inputs,now,{})
-                    if live.until!=until or live.text!=text:
+                    if job not in forecasts:
+                        live=checks.rain(self.d,p,q,inputs,now,{})
+                        old=json.loads(r["baseline"])
+                        tracked=old.get("departures",{})
+                        if sent:=old.get("sent"):
+                            tracked={str(sent):i}
+                        forecasts[job]={tracked.get(str(w.due)):w.text for w in live.departures}
+                    if i not in forecasts[job]:
                         continue
-                if hints and not self.ready_notice(r,q,now):
-                    continue
+                    text=forecasts[job][i]
             except ERRORS:
                 continue
             yield i,text,job
@@ -169,7 +234,7 @@ class Worker:
         with self.db:
             if local:
                 self.db.execute("UPDATE standing_jobs SET baseline=? WHERE id=?",(json.dumps(local.baseline),r["id"]))
-                audit(self.db,r,local.text,local.steps,bool(local.notice),stamp=now)
+                self.record_stock(r,local,now)
             self.db.execute("""UPDATE standing_jobs SET state=?,rev=rev+1,failures=?,last=?,due=? WHERE id=?""",
                 ("Prüfen" if review else "Wiederholung",failures,now,now+delay,r["id"]))
             detail=("Drei Prüfungen fehlgeschlagen. Bitte Dienste prüfen und erneut freigeben." if review else
@@ -217,15 +282,18 @@ class Worker:
                 self.failure(r,end,result)
                 return
             state="Erledigt" if q["cap"]==3 else "Aktiv"
+            due=(checks.next_device_day(r["created"],end) if q.get("cadence")=="daily"
+                 else end+max(1,int(result.delay)))
             with self.db:
+                if q["kind"]=="rain":
+                    self.update_departures(r,result,end)
+                elif "item" in q:
+                    self.record_stock(r,result,end)
+                else:
+                    audit(self.db,r,result.text,result.steps,bool(result.notice),result.until,end)
                 self.db.execute("""UPDATE standing_jobs SET state=?,rev=rev+1,baseline=?,runs=runs+1,
                     failures=0,last=?,due=? WHERE id=? AND rev=?""",
-                    (state,json.dumps(result.baseline),end,end+max(1,int(result.delay)),i,r["rev"]))
-                if q["kind"]=="rain":
-                    live=checks.rain(self.d,p,q,checks.current(self.d,p,q),end,{})
-                    self.db.execute("""UPDATE standing_events SET until=?,unread=0
-                        WHERE job=? AND until>? AND (until<>? OR text<>?)""",(end,i,end,live.until,live.text))
-                audit(self.db,r,result.text,result.steps,bool(result.notice),result.until,end)
+                    (state,json.dumps(result.baseline),end,due,i,r["rev"]))
         except asyncio.CancelledError:
             if self.db.execute("SELECT 1 FROM standing_jobs WHERE id=? AND rev=?",(i,r["rev"])).fetchone():
                 with self.db:

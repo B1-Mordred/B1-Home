@@ -1058,6 +1058,19 @@ class CinemaWeb(speakers.Rig, unittest.IsolatedAsyncioTestCase):
         self.assertIn("Start angefordert", result["answer"])
         self.assertTrue(self.media.local(self.s))
 
+    async def test_two_voice_seeks_before_player_reply(self):
+        self.register(rights=["cinema"])
+        await self.arm()
+        self.bypass_signal()
+        self.text = "Spiele Polarlicht ab"
+        self.assertIn("Start angefordert", (await (await self.speak()).json())["answer"])
+        (player,) = self.media.active.values()
+        await self.api("event", id=player.id, state="playing", position=10000)
+        for i, step, expected in ((2, 20, 30000), (3, 15, 45000)):
+            self.text = f"Spule {step} Sekunden vor"
+            self.assertIn("Befehl gesendet", (await (await self.speak(i)).json())["answer"], i)
+            self.assertEqual(player.view()["pendingPosition"], expected)
+
     async def test_no_inherited_voice(self):
         self.register(rights=["wled"])
         await self.arm()

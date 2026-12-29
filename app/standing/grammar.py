@@ -46,7 +46,7 @@ STOCK = re.compile(
 RAIN = re.compile(
     r"(?:erinnere|warne|benachrichtige) mich (?:rechtzeitig |eine viertelstunde |fünfzehn minuten |(\d{1,2}) minuten )?vor (?:der |meiner )?abfahrt "
     r"(?:falls|wenn) (?:ich (?:einen |den )?(?:regen)?schirm brauche|es (?:regnet|regnen soll|regnen könnte))",re.I)
-DEVICES = re.compile(r"(?:(?:prüfe|kontrolliere) (?:regelmäßig |regelmaessig |regelmässig |täglich )?ob "
+DEVICES = re.compile(r"(?:(?:prüfe|kontrolliere) (?:regelmäßig |regelmaessig |regelmässig |(täglich) )?ob "
                      r"(?:meine |die )?geräte (?:noch )?(?:ordnungsgemäß |ordnungsgemäss |richtig )?funktionieren|"
                      r"(?:überwache|beobachte) (?:meine geräte|den gerätestatus|meine sensoren))",re.I)
 STATUS = {"meine daueraufträge", "welche daueraufträge laufen", "status meiner daueraufträge",
@@ -102,8 +102,8 @@ def parse(text):
         name=re.sub(r"(?:s?vorräte|vorrat)$","",m[1] or m[2],flags=re.I).strip()
         if name:
             return dict(kind="offers" if m[3] else "stock",subject=name)
-    if DEVICES.fullmatch(t):
-        return dict(kind="devices")
+    if m:=DEVICES.fullmatch(t):
+        return dict(kind="devices",cadence="daily" if m[1] else "regular")
     raise Problem("Bedingung unklar. Wähle im Kontrollzentrum ein Beispiel und formuliere genau einen Auftrag.")
 
 

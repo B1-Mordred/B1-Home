@@ -6,9 +6,10 @@ window.lifeUI=({panel,sendAction,confirmAction,action,bind,options,block,val,sho
   const time=t=>new Date(t*1000).toLocaleString("de-DE");
   const by=(kind,r)=>({kind,ref:r.ref,rev:r.rev});
   const lists=["Lead","Advice","Goals","Episodes","Profile","Habits","Result","Clients","House","Vacuum","Repair","Sensors","Events"];
-  let project="",version=0,data=null;
+  const drafts=new Map();
+  let project="",version=0,data=null,reading=0;
   function reset(){
-    project="";version++;data=null;
+    project="";version++;data=null;drafts.clear();
     el("Body").hidden=true;set("Status");
     for(const key of lists)set(key);
     for(const field of el("").querySelectorAll("input,textarea")){
@@ -18,6 +19,11 @@ window.lifeUI=({panel,sendAction,confirmAction,action,bind,options,block,val,sho
     for(const item of el("").querySelectorAll("details"))item.open=item===el("Plan");
   }
   async function enter(p){
+    if(project===p&&data){
+      const mark=version;
+      try{await refresh();}catch{if(mark===version)set("Status","Projekt und Zugriff prüfen.","error");}
+      return;
+    }
     reset();project=p;
     const mark=version;
     for(const [k,v] of Object.entries({Days:60,Weekly:90,Minutes:30,Keep:30,Window:60}))put(k,v);
@@ -25,10 +31,12 @@ window.lifeUI=({panel,sendAction,confirmAction,action,bind,options,block,val,sho
     try{await refresh(true);}catch{if(mark===version)set("Status","Projekt und Zugriff prüfen.","error");}
   }
   async function refresh(fill=false){
-    const mark=version;
+    const mark=version,request=++reading;
     const result=await call("view");
-    if(mark!==version||panel.dataset.section!=="life")return;
+    if(mark!==version||request!==reading||panel.dataset.section!=="life")return;
     if(!result.level){reset();set("Status","Keine Freigabe · Autonomie prüfen","empty");return;}
+    if(!result.planEdit||result.policyEpoch!==data?.policyEpoch)drafts.clear();
+    for(const ref of drafts.keys())if(!result.goals.some(g=>g.ref===ref))drafts.delete(ref);
     data=result;el("Body").hidden=false;
     set("Status",levels[data.level]+(data.quiet?"  ·  Ruhezeit":"")+
       (data.following?"  ·  Begleitung für "+Math.ceil(data.following/60)+" min":"  ·  Begleitung aus"));
@@ -40,7 +48,7 @@ window.lifeUI=({panel,sendAction,confirmAction,action,bind,options,block,val,sho
     options("lifePlace",places);
     el("RoomHint").hidden=!!get("Place");
     el("Compare").disabled=!get("Place");
-    options("lifeLink",[["","Ohne Ziel"],...data.goals.map(g=>[g.ref,g.body.title])]);
+    options("lifeLink",[["","Ohne Ziel"],...data.goals.map(g=>[g.ref,g.label])]);
     options("lifeDocument",[["","Ohne Dokument"],...data.docs.map(d=>[d.id,d.name])]);
     if(fill){
       put("Style",data.profile.style);put("Rate",data.profile.rate);put("Retention",data.profile.days);
@@ -53,7 +61,16 @@ window.lifeUI=({panel,sendAction,confirmAction,action,bind,options,block,val,sho
     for(const e of data.events)block(el("Events"),e.code,time(e.stamp)+" · "+e.detail);
   }
   async function save(op,args,clear=[]){
-    const mark=version,pre=await call(op,args);
+    const mark=version;
+    const editing=args.kind==="goal"&&["progress","reschedule"].includes(op);
+    async function checked(request){
+      try{return await request;}
+      catch(error){
+        if(editing&&mark===version&&error.name!=="AbortError")await refresh();
+        throw error;
+      }
+    }
+    const pre=await checked(call(op,args));
     if(mark!==version)return;
     let ok,code;
     $("stepUp").hidden=false;$("extraCode").value="";
@@ -61,9 +78,20 @@ window.lifeUI=({panel,sendAction,confirmAction,action,bind,options,block,val,sho
     finally{$("stepUp").hidden=true;$("extraCode").value="";}
     if(mark!==version)return;
     if(!ok){await sendAction("discard");return "Verworfen.";}
-    const r=await sendAction("confirm",{token:pre.token,code});
+    const r=await checked(sendAction("confirm",{token:pre.token,code}));
     if(mark!==version)return;
     for(const k of clear)put(k,"");
+    if(args.kind==="goal"){
+      const draft=drafts.get(args.ref);
+      if(op==="forget")drafts.delete(args.ref);
+      else if(editing&&draft?.rev===args.rev){
+        if(op==="progress"&&draft.detail===args.detail)delete draft.detail;
+        if(op==="reschedule"&&Number(draft.plan?.days)===args.days&&
+           Number(draft.plan?.weekly)===args.weekly)delete draft.plan;
+        if(!draft.plan&&!draft.detail)drafts.delete(args.ref);
+        else if(op==="progress"?!draft.detail:!draft.plan)draft.rev++;
+      }
+    }
     await refresh(["profile","feedback","restore","forget"].includes(op));
     return r.text;
   }
@@ -82,23 +110,53 @@ window.lifeUI=({panel,sendAction,confirmAction,action,bind,options,block,val,sho
     const node=element("label",label),field=element("input");
     field.type=type;field.value=value;node.append(field);card.append(node);return field;
   }
+  function goalEditor(card,r){
+    const ref=r.ref,draft=drafts.get(ref);
+    if(draft&&(draft.rev!==r.rev||!r.next)){
+      const message=element("p","Ziel geändert · Entwurf aus Version "+draft.rev+
+        (draft.detail?"\nNachweis · "+draft.detail:"")+
+        (draft.plan?"\nZeitbudget · "+draft.plan.days+" Tage · "+draft.plan.weekly+" min/Woche":""),"lifeRisk");
+      message.setAttribute("role","alert");card.append(message);
+      if(r.next)card.append(actionButton("Entwurf in neue Version übernehmen",()=>{
+        draft.rev=r.rev;goals();
+      }));
+      card.append(actionButton("Entwurf verwerfen",()=>{drafts.delete(ref);goals();}));
+      return;
+    }
+    if(!r.next)return;
+    const field=input(card,"Nachweis für den nächsten Schritt",draft?.detail??"");
+    field.maxLength=240;
+    card.append(action("Schritt abschließen",()=>save("progress",{...by("goal",r),detail:field.value})));
+    const box=element("details");box.append(element("summary","Zeitbudget ändern"));
+    const baseDays=String(Math.max(1,Math.ceil((r.body.due-Date.now()/1000)/86400)));
+    const days=input(box,"Tage ab heute",draft?.plan?.days??baseDays,"number");
+    const weekly=input(box,"Minuten pro Woche",draft?.plan?.weekly??r.body.weekly,"number");
+    box.open=!!draft?.plan;
+    field.oninput=days.oninput=weekly.oninput=()=>{
+      const plan=days.value!==baseDays||weekly.value!==String(r.body.weekly)
+        ?{days:days.value,weekly:weekly.value}:null;
+      if(field.value||plan)drafts.set(ref,{rev:r.rev,detail:field.value,plan});
+      else drafts.delete(ref);
+    };
+    box.append(action("Neu planen",()=>save("reschedule",{...by("goal",r),days:days.valueAsNumber,weekly:weekly.valueAsNumber})));
+    card.append(box);
+  }
   function goals(){
     set("Goals",data.goals.length?"":"Noch kein Ziel angelegt.");
     for(const r of data.goals){
-      const b=r.body,g=block(el("Goals"),b.title,[b.room,r.completed+" / "+b.steps.length+" erreicht","bis "+time(b.due)].filter(Boolean).join("  ·  "));
+      const b=r.body,g=block(el("Goals"),r.number+". "+b.title,[b.room,r.completed+" / "+b.steps.length+" erreicht","bis "+time(b.due)].filter(Boolean).join("  ·  "));
       const bar=element("progress");bar.max=b.steps.length;bar.value=r.completed;bar.setAttribute("aria-label","Abgeschlossene Meilensteine");g.append(bar);
       if(r.next){
-        const note=element("p",r.next+"  ·  noch "+r.remaining+" min  ·  "+r.required+" min/Woche nötig  ·  Prognose "+time(r.finish));
+        const budget=r.required==null
+          ?(r.overdue?"Frist verstrichen":"Frist selbst mit dem höchsten Wochenbudget nicht erreichbar")+
+            " · frühestens mit maximalem Budget "+time(r.earliest)
+          :r.required+" min/Woche nötig";
+        const gap=r.late?" · bis zur Frist "+r.available+" min verfügbar · "+r.deficit+" min fehlen":"";
+        const note=element("p",r.next+" · noch "+r.remaining+" min · "+budget+gap+" · aktuelle Prognose "+time(r.finish));
         if(r.late)note.className="lifeRisk";g.append(note);
         if(b.allocation)g.append(element("p","Eingeplant · "+b.allocation.minutes+" min"+(b.allocation.hour==null?"":" ab "+b.allocation.hour+" Uhr")));
-        const field=input(g,"Nachweis für den nächsten Schritt","");
-        field.maxLength=240;
-        g.append(action("Schritt abschließen",()=>save("progress",{...by("goal",r),detail:field.value})));
-        const box=element("details");box.append(element("summary","Zeitbudget ändern"));
-        const days=input(box,"Tage ab heute",Math.max(1,Math.ceil((b.due-Date.now()/1000)/86400)),"number");
-        const weekly=input(box,"Minuten pro Woche",b.weekly,"number");
-        box.append(action("Neu planen",()=>save("reschedule",{...by("goal",r),days:days.valueAsNumber,weekly:weekly.valueAsNumber})));g.append(box);
       }
+      if(data.planEdit)goalEditor(g,r);
       const watch=data.watches[r.ref];
       if(watch){
         g.append(element("p","Tägliche Prüfung · "+watch.status+(watch.last?" · "+time(watch.last):"")+" · bis "+time(watch.end)));
@@ -120,6 +178,9 @@ window.lifeUI=({panel,sendAction,confirmAction,action,bind,options,block,val,sho
       if(![b.title,b.room,b.detail].join(" ").toLowerCase().includes(filter))continue;
       const card=block(el("Episodes"),b.title,[b.room,b.origin,time(b.when),"bis "+time(r.expires)].filter(Boolean).join(" · "));
       card.append(element("p",b.detail));
+      const goal=data.goals.find(g=>g.ref===b.goal);
+      if(goal)card.append(element("p","Ziel · "+goal.label));
+      else if(!b.goal)card.append(element("p","Ohne Ziel"));
       const edit=element("details");edit.append(element("summary","Korrigieren"));
       const t=input(edit,"Thema",b.title),d=input(edit,"Erlebnis",b.detail);
       edit.append(action("Korrektur prüfen",()=>save("correct",{...by("episode",r),title:t.value,detail:d.value})));
@@ -129,11 +190,13 @@ window.lifeUI=({panel,sendAction,confirmAction,action,bind,options,block,val,sho
   }
   function profile(){
     set("Profile");set("Habits");
+    set("Configure",data.preference?"Profil erneuern und Lernwerte zurücksetzen":"Profil anlegen");
     if(!data.preference)return;
     const q=data.profile;
     const box=block(el("Profile"),"Aktiv · "+data.effective.style+" · bis "+data.effective.rate+" Hinweise pro Tag",
       q.learn?"Stilwert "+q.brevity+" · ab ±2 wechselt der Stil · Hinweise "+q.initiative:"Lernen aus");
     if(q.learn){
+      if(data.following)box.append(element("p","Eine Rückmeldung beendet die laufende Begleitung. Tägliche Prüfungen bleiben aktiv.","lifeRisk"));
       for(const [k,v] of Object.entries({short:"Kürzer",long:"Ausführlicher",less:"Seltener",more:"Häufiger"}))
         box.append(action(v,()=>save("feedback",{vote:k})));
       set("Habits",data.patterns.length?"":"Für ein Muster braucht es drei verschiedene Tage.");

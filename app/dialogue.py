@@ -23,10 +23,12 @@ SEARCH_PREFIX = re.compile(
 _SEARCH = re.compile(r"(?i)\b(?:such(?:e|en)?|websuche|internetsuche|recherchier\w*|google|"
                      r"nachschauen|nachsehen|schau(?:e)?|sieh|recherche)\b")
 _VETO = re.compile(r"(?i)\b(?:nein|nicht|nie|kein(?:e[nrms]?)?|stopp?[et]?|abbruch|abbrechen|"
-                   r"brich ab|widerruf\w*|zurücknehmen|vergiss (?:es|das)|lass (?:es|das)|"
+                   r"(?:brich|breche)(?: [^.!?]{1,100})? ab|widerruf\w*|zurücknehmen|"
+                   r"(?:nehme?|nimm)(?: [^.!?]{1,100})? zurück|vergiss (?:es|das)|lass (?:es|das)|"
                    r"ohne (?:websuche|internet|web|netz|recherche))\b")
-_LOCAL = re.compile(r"(?i)\b(?:lokal|offline|vor ort|(?:im|auf|in|aus|bei) "
+_LOCAL = re.compile(r"(?i)\b(?:lokal(?:e[nmrs]?)?|offline|vor ort|(?:im|auf|in|aus|bei) "
                     r"(?:(?:de[mrn]|die|das|mein\w*|unser\w*) )?"
+                    r"(?:(?:lokal|eigen|heimisch|privat|intern|persönlich|gespeichert)(?:e[nmrs]?)? ){0,3}"
                     r"(?:plex|mediathek|bibliothek|nas|festplatte|gedächtnis|speicher|"
                     r"heimnetz|rechner|computer|pc|dateien|laufwerk|archiv|ordner|"
                     r"notizen|inventar|kalender|mailarchiv|gerät\w*))\b")

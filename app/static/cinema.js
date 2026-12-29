@@ -8,7 +8,26 @@ window.cinemaUI=(()=>{
   const changed=()=>channel?.postMessage("refresh");
   const put=(el,text)=>{el.textContent=text;};
   const make=(tag,text,cls)=>{const el=document.createElement(tag);if(cls)el.className=cls;if(text)put(el,text);return el;};
-  const message=text=>put(info,text);
+  const libraryInfo=make("output",null,"cinemaLine");
+  libraryInfo.setAttribute("role","status");
+  info.after(libraryInfo);
+  function libraryMessage(text){
+    libraryInfo.hidden=!text;
+    put(libraryInfo,text);
+  }
+  libraryMessage("");
+  function message(text,reason){
+    const light=$("cinemaLight");
+    if(reason==="cinemaLight"){
+      light.setAttribute("aria-invalid","true");
+      light.setAttribute("aria-describedby",info.id);
+      text+=" Ohne Kinolicht abspielen? Häkchen bei „Kinolicht“ entfernen und „Abspielen“ wählen.";
+    }else{
+      light.removeAttribute("aria-invalid");
+      light.removeAttribute("aria-describedby");
+    }
+    put(info,text);
+  }
   const target=()=>targets.find(t=>t.id===$("cinemaTarget").value);
   const call=async(op,data={})=>{
     const mark=version;
@@ -23,13 +42,15 @@ window.cinemaUI=(()=>{
       if(el.disabled||el.hasAttribute("aria-busy"))return;
       el.setAttribute("aria-busy","true");
     }
-    try{await fn(e);}catch(err){if(err.name!=="AbortError")message(err.message);}
+    const mark=version;
+    message("");
+    try{await fn(e);}catch(err){if(mark===version&&err.name!=="AbortError")message(err.message,err.reason);}
     finally{if(button)el.removeAttribute("aria-busy");}
   };
   let listing=null,playback=0;
   function sync(revision){
     if(listing!==null&&listing!==revision&&dialog.open){
-      browse(start,false,true).catch(e=>{if(e.name!=="AbortError")message(e.message);});
+      browse(start,false,true);
     }
   }
   const player=window.mediaPlayer("/api/cinema/watch/",async d=>{
@@ -94,7 +115,7 @@ window.cinemaUI=(()=>{
     const audio=$("cinemaTrack");audio.replaceChildren(new Option("Standard","0"));
     formats(true);
     $("cinemaPlay").disabled=$("cinemaResume").disabled=true;
-    $("cinemaResume").hidden=!row.offset;
+    $("cinemaResume").hidden=row.kind==="photo"||!row.offset;
     put($("cinemaMeta"),[row.library,row.year,row.genres].filter(Boolean).join(" · "));
     panel.scrollIntoView({block:"nearest"});
     const detail=await call("details",{source:row.source,id:row.id});
@@ -102,17 +123,17 @@ window.cinemaUI=(()=>{
     Object.assign(row,detail,{offset:detail.offset??row.offset??0});
     const tile=[...grid.children].find(el=>el.item===row);
     if(tile)progress(tile,row);
-    $("cinemaResume").hidden=!row.offset;
+    $("cinemaResume").hidden=row.kind==="photo"||!row.offset;
     put($("cinemaResume"),"Weiter ab "+time(row.offset));
     put($("cinemaMeta"),[row.library,row.year,row.genres,row.rating?"★ "+row.rating:"",row.height?row.height+"p":"",
-      row.video,row.duration?time(row.duration):"",row.cast].filter(Boolean).join(" · "));
+      row.video,row.kind!=="photo"&&row.duration?time(row.duration):"",row.cast].filter(Boolean).join(" · "));
     if(row.audio?.length)audio.replaceChildren(...row.audio.map((n,i)=>new Option((i+1)+" · "+n,i)));
     formats(true);
     $("cinemaPlay").disabled=$("cinemaResume").disabled=false;
   }
   function progress(tile,row){
     tile.querySelector("[data-progress]")?.remove();
-    if(!row.offset)return;
+    if(!row.offset||row.kind==="photo")return;
     const mark=row.duration?make("progress"):make("small","Weiter ab "+time(row.offset));
     mark.dataset.progress="";
     if(row.duration){mark.value=row.offset;mark.max=row.duration;}
@@ -131,27 +152,33 @@ window.cinemaUI=(()=>{
     $("cinemaPrev").disabled=!start;
     $("cinemaNext").disabled=start+data.items.length>=data.total;
     put($("cinemaCount"),data.total?(start+1)+"–"+(start+data.items.length)+" / "+data.total:"Keine Treffer");
-    message(data.errors?.join(" · ")||"");
+    libraryMessage(data.errors?.join(" · ")||"");
   }
   async function browse(offset=0,refresh=false,keep=false){
     listing=null;
     const seq=++search;
-    message("Bibliotheken werden gelesen …");
+    libraryMessage("Bibliotheken werden gelesen …");
     const filters={query:$("cinemaSearch").value,source:$("cinemaSource").value,kind:$("cinemaKind").value,
       rating:Number($("cinemaRating").value),order:$("cinemaOrder").value};
-    let result=await call("list",{...filters,start:offset,refresh});
-    if(seq!==search)return;
-    while(offset>0&&offset>=result.total){
-      offset=Math.max(0,Math.floor((result.total-1)/36)*36);
-      result=await call("list",{...filters,start:offset});
+    let result;
+    try{
+      result=await call("list",{...filters,start:offset,refresh});
       if(seq!==search)return;
+      while(offset>0&&offset>=result.total){
+        offset=Math.max(0,Math.floor((result.total-1)/36)*36);
+        result=await call("list",{...filters,start:offset});
+        if(seq!==search)return;
+      }
+    }catch(error){
+      if(seq===search&&error.name!=="AbortError")libraryMessage(error.message);
+      return;
     }
     const selected=keep&&picked&&result.items.find(r=>r.id===picked.id&&r.source===picked.source);
     if(selected){
       selected.duration=selected.duration||picked.duration;
       Object.assign(picked,selected);
       result.items[result.items.indexOf(selected)]=picked;
-      $("cinemaResume").hidden=!picked.offset;
+      $("cinemaResume").hidden=picked.kind==="photo"||!picked.offset;
       put($("cinemaResume"),"Weiter ab "+time(picked.offset));
     }else{
       picked=null;$("cinemaDetails").hidden=true;
@@ -190,7 +217,9 @@ window.cinemaUI=(()=>{
         " Kein freies Spulen und keine Untertitel.";
       if(alternate)hint="Andere Tonspur erfordert Umwandlung. "+hint;
     }
-    put($("cinemaFormat"),photo?"":plex?"Ton und Qualität in der Plex-App wählen.":hint);
+    const external=target()&&!["browser","terminal"].includes(target().type);
+    put($("cinemaFormat"),[photo?"":plex?"Ton und Qualität in der Plex-App wählen.":hint,
+      external?"Ein Wechsel unterbricht den bisherigen Titel am Gerät. Bei Fehler erneut auswählen.":""].filter(Boolean).join(" "));
   }
   async function play(resume){
     if(!picked||!target())return;
@@ -203,7 +232,13 @@ window.cinemaUI=(()=>{
     await poll();
   }
   let pendingPoll=false,controlsKey="";
-  const playerTime=p=>({playing:"Läuft",paused:"Pausiert",loading:"Verbindet",stopped:"Beendet"})[p.state]+" · "+time(p.position);
+  function playerTime(p){
+    if(p.item.kind==="photo")return p.state==="loading"?"Foto wird geladen":"Wird angezeigt";
+    const state=({playing:"Läuft",paused:"Pausiert",loading:"Verbindet",stopped:"Beendet"})[p.state];
+    const command=p.command?.cmd;
+    const pending=command==="seek"?"Sprung zu "+time(p.command.position):command==="pause"?"Pause":"Fortsetzen";
+    return state+" · "+time(p.position)+(command?" · "+pending+" ausstehend"+(p.pending>1?" ("+p.pending+")":""):"");
+  }
   async function poll(){
     if(!project)return;
     if(polling){pendingPoll=true;return;}
@@ -216,11 +251,11 @@ window.cinemaUI=(()=>{
       const local=result.players.find(p=>p.target.type==="browser");
       display(local);
       // A periodic status update must not detach a focused button or interrupt a click.
-      const key=JSON.stringify(result.players.map(({position,...other})=>other));
+      const key=JSON.stringify(result.players.map(({position,command,pending,pendingPosition,...other})=>other));
       if(key===controlsKey&&now.children.length===result.players.length){
         result.players.forEach((p,index)=>{
           const line=now.children[index];
-          line.position=p.position;
+          line.position=p.pendingPosition??p.position;
           put(line.querySelector(".cinemaPosition"),playerTime(p));
         });
         return;
@@ -228,11 +263,13 @@ window.cinemaUI=(()=>{
       const group=[];
       for(const p of result.players){
         const line=make("div",null,"cinemaLine");
-        line.position=p.position;
+        line.position=p.pendingPosition??p.position;
         line.append(make("strong",p.target.name+" · "+p.item.title),make("small",playerTime(p),"cinemaPosition"));
         if(p.item.kind!=="photo")line.append(make("small",window.mediaFormat(p)));
         const send=async(command,delta=0)=>{
-          await call("control",{id:p.id,command,position:line.position+delta});
+          const args={id:p.id,command,position:line.position+delta};
+          if(command==="seek")args.delta=delta;
+          await call("control",args);
           changed();await poll();
         };
         if(p.target.type==="browser"&&!p.owner){
@@ -243,14 +280,20 @@ window.cinemaUI=(()=>{
           }));
           else line.append(make("small","Zum Wechseln stoppen und hier fortsetzen."));
         }
-        line.append(button(p.state==="playing"?"Pause":"Weiter",()=>send(p.state==="playing"?"pause":"play")));
-        if(p.mode==="original")line.append(button("−30 s",()=>send("seek",-30000)),button("+30 s",()=>send("seek",30000)));
+        if(p.item.kind!=="photo"){
+          line.append(button(p.state==="playing"?"Pause":"Weiter",()=>send(p.state==="playing"?"pause":"play")));
+          if(p.mode==="original")line.append(button("−30 s",()=>send("seek",-30000)),button("+30 s",()=>send("seek",30000)));
+        }
         line.append(button("Stopp",()=>send("stop")));
         if(p.warning)line.append(make("output",p.warning));
         group.push(line);
       }
       now.replaceChildren(...group);controlsKey=key;
-    }catch(e){if(e.name!=="AbortError"){release();now.replaceChildren();controlsKey="";message(e.message);}}
+    }catch(e){
+      if(e.name!=="AbortError"){
+        release();now.replaceChildren(make("output",e.message));controlsKey="";
+      }
+    }
     finally{polling=false;if(pendingPoll){pendingPoll=false;poll();}}
   }
   function reset(){
@@ -261,7 +304,7 @@ window.cinemaUI=(()=>{
     for(const id of ["cinemaTitle","cinemaMeta","cinemaSynopsis","cinemaCount","cinemaProfiles","cinemaTarget","cinemaDevice","cinemaTrack","cinemaFormat"])$(id).replaceChildren();
     $("cinemaForm").reset();$("cinemaSource").replaceChildren();
     $("cinemaRoom").value="";$("cinemaLight").checked=false;
-    $("dockCinema").hidden=true;message("");
+    $("dockCinema").hidden=true;message("");libraryMessage("");
   }
   async function open(choices){
     if(!$("dockTools").hidden)$("dockToggle").click();
@@ -296,6 +339,9 @@ window.cinemaUI=(()=>{
   $("mediaConnect").onclick=$("cinemaSetup").onclick=()=>setup();
   $("openCinema").onclick=$("dockCinema").onclick=safe(()=>open());
   $("cinemaClose").onclick=()=>dialog.close();
+  $("cinemaLight").onchange=()=>{
+    if($("cinemaLight").hasAttribute("aria-invalid"))message("");
+  };
   $("cinemaTarget").onchange=device;
   $("cinemaMode").onchange=()=>formats();
   $("cinemaTrack").onchange=()=>formats(Number($("cinemaTrack").value)===0);

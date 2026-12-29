@@ -58,13 +58,13 @@ window.jarvisUI=({panel,levels,sendAction,confirmAction,action,bind,options,bloc
   }
   const flow=window.flowUI({ask,apply,bind,options,action,block,empty,val,show,run,reload});
   const saveDownload=out=>download(out.filename,Uint8Array.from(atob(out.data),c=>c.charCodeAt(0)));
-  const pro=window.companionUI({ask,apply,bind,options,action,block,empty,val,time,fieldTime,focusEdit});
+  const pro=window.companionUI({ask,apply,bind,options,action,block,empty,val,time,fieldTime,focusEdit,reload});
   const syncType=()=>{
     pro.showType();
     $("entryFinish").hidden=val("entryType")!=="event";
     $("draftCard").hidden=val("entryType")!=="draft";
   };
-  let cardDirty=false,cardVersion=0,creation="",uncertain=false;
+  let cardDirty=false,cardVersion=0,creation="",uncertain=false,leadRef=null;
   function cardInput(){cardDirty=true;cardVersion++;}
   $("agendaEdit").addEventListener("input",cardInput);
   function edit(item={}){
@@ -77,7 +77,8 @@ window.jarvisUI=({panel,levels,sendAction,confirmAction,action,bind,options,bloc
     cardDirty=false;
     pro.edit(item);
     editing=item.id?item:null;
-    $("entryType").disabled=!!editing;
+    leadRef=item.leadRef||null;
+    $("entryType").disabled=!!editing||!!leadRef;
     $("entryLabel").textContent=editing?"Eintrag #"+item.id+" bearbeiten":"Neuer Eintrag";
     for(const [key,value] of Object.entries({Title:item.title,Type:item.kind||"task",Priority:item.priority||2,
       Due:fieldTime(item.due),End:fieldTime(item.end),Lead:item.lead??15,Place:item.place,Contact:item.contact,
@@ -160,6 +161,7 @@ window.jarvisUI=({panel,levels,sendAction,confirmAction,action,bind,options,bloc
     const message="Karte #"+saved.id+" ist bereits gespeichert. ";
     if(val("entryType")!==saved.kind)return report(message+"Die neue Eingabe bleibt als eigener Entwurf erhalten.");
     // Keep typed fields. A concurrent change must be compared before using its revision.
+    leadRef=null;
     editing={...saved,rev:""};
     $("entryType").disabled=true;
     $("entryLabel").textContent="Eintrag #"+saved.id+" bearbeiten";
@@ -181,7 +183,7 @@ window.jarvisUI=({panel,levels,sendAction,confirmAction,action,bind,options,bloc
     if(!draft&&!creation){
       creation=Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,"0")).join("");
     }
-    try{msg=await apply("card",{id:draft?.id||0,rev:draft?.rev,item,...(!draft?{creation}:{})});}
+    try{msg=await apply("card",{id:draft?.id||0,rev:draft?.rev,item,...(!draft?{creation}:{}),...(!draft&&leadRef?{leadRef}:{})});}
     catch(e){
       if(!draft&&creation&&panel.open&&["confirmationUnknown","cardChanged"].includes(e.reason)){
         uncertain=true;
@@ -244,7 +246,7 @@ window.jarvisUI=({panel,levels,sendAction,confirmAction,action,bind,options,bloc
       throw e;
     }
   }
-  function list(){
+  function list(selection){
     empty("agendaList");
     const filter=val("agendaFilter"),needle=val("entrySearch").toLowerCase();
     const rows=data.cards.filter(c=>c.title.toLowerCase().includes(needle)&&
@@ -272,9 +274,38 @@ window.jarvisUI=({panel,levels,sendAction,confirmAction,action,bind,options,bloc
       }));
       if(kind==="draft")row.append(action("EML",async()=>saveDownload(await ask("export",{id}))));
       if(kind==="draft"&&data.connect&&!c.done)row.append(action("Versand prüfen",()=>apply("deliver",{id,rev})));
-      row.append(action(c.done?"Öffnen":"Erledigt",async()=>{
+      const release=[];
+      for(const slot of c.focusOptions||[]){
+        const label=element("label",undefined,"toggle"),choice=element("input");
+        choice.type="checkbox";
+        label.append(choice,"Beim Abschluss freigeben · Fokus #"+slot.id+" · "+time(slot.due)+
+          " · "+((slot.end-slot.due)/60)+" Min. · sonst behalten");
+        release.push({choice,slot});
+        box.append(label);
+      }
+      if(c.repeat&&!c.done){
+        const changeOccurrence=async(due,done)=>{
+          const item=(await detail()).item;
+          return changeListed("card",{id,rev,item,occurrence:{due,done}});
+        };
+        const target=selection?.occurrence;
+        if(target?.id===id&&target.rev===rev){
+          const button=action("Nur diesen Termin erledigen · "+time(target.due),()=>changeOccurrence(target.due,true));
+          button.dataset.occurrence=String(target.due);
+          row.append(button);
+        }
+        if(c.completed?.length){
+          const select=element("select");
+          select.setAttribute("aria-label","Einzeln erledigte Termine");
+          for(const due of c.completed)select.add(new Option(time(due),due));
+          row.append(select,action("Diesen Termin wieder öffnen",()=>changeOccurrence(Number(select.value),false)));
+        }
+      }
+      const closeLabel=c.repeat?(c.done?"Gesamte Serie wieder öffnen":"Gesamte Serie abschließen"):(c.done?"Öffnen":"Erledigt");
+      row.append(action(closeLabel,async()=>{
         const item=(await detail()).item;
-        return await changeListed("card",{id,rev,item:{...item,done:!c.done}});
+        const releaseFocus=release.filter(r=>r.choice.checked).map(({slot})=>({id:slot.id,rev:slot.rev}));
+        return await changeListed("card",{id,rev,item:{...item,done:!c.done},releaseFocus});
       }),action("Löschen",async()=>{
         const result=await changeListed("purge",{id,rev});
         if(result!=="Verworfen."){
@@ -457,7 +488,7 @@ window.jarvisUI=({panel,levels,sendAction,confirmAction,action,bind,options,bloc
     }
   }
   function reset(){
-    creation="";uncertain=false;
+    creation="";uncertain=false;leadRef=null;
     empty("cardReceipt");
     cardVersion++;
     empty("entryLinks");$("compareCard").hidden=true;
@@ -470,7 +501,7 @@ window.jarvisUI=({panel,levels,sendAction,confirmAction,action,bind,options,bloc
     $("sendSearch").textContent="Öffentlich suchen";
     empty("handoffs","agendaText","agendaList","entryParent","actions","appPath","pageLinks","pageFields","entity","appOutput","morningState");
   }
-  const hasDraft=()=>cardDirty||!!val("officeBody")&&val("officeBody")!==savedOffice||
+  const hasDraft=()=>cardDirty||pro.hoursDirty()||!!val("officeBody")&&val("officeBody")!==savedOffice||
     val("newSource")!==sourceText&&val("newSource")!==savedGit;
   return {render,reset,apply,loadSteps:flow.load,hasDraft};
 };

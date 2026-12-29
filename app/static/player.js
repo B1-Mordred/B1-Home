@@ -14,14 +14,14 @@ window.mediaPlayer=(prefix,report)=>{
   stage.className="mediaStage";position.className="mediaTime";position.setAttribute("role","timer");
   stage.append(position);
   bar.append(heading,exit);panel.append(bar,format,stage,notice);document.body.append(panel);
-  let current=null,node=null,timer,ack="",busy=false,pending=false,closing=false;
+  let current=null,node=null,timer,ack="",sequence=0,busy=false,pending=false,closing=false;
   function clear(){
     clearInterval(timer);current=null;
     if(node){
       node.ontimeupdate=node.onvolumechange=node.onended=node.onpause=node.onplaying=node.onerror=node.onload=node.onseeked=node.onloadedmetadata=null;
       node.pause?.();node.removeAttribute("src");node.load?.();node.remove();
     }
-    node=null;ack="";closing=false;pending=false;panel.close();
+    node=null;ack="";sequence=0;closing=false;pending=false;panel.close();
     heading.textContent=format.textContent=notice.textContent=position.textContent="";
     if(document.fullscreenElement===stage)document.exitFullscreen().catch(()=>{});
     stage.replaceChildren(position);
@@ -44,12 +44,25 @@ window.mediaPlayer=(prefix,report)=>{
     finally{busy=false;if(pending){pending=false;beat();}}
   }
   function apply(command){
-    if(!command?.serial||command.serial===ack||!node||!node.play)return;
-    ack=command.serial;
-    if(command.cmd==="pause")node.pause();
-    if(command.cmd==="play")node.play().catch(()=>{notice.textContent="Wiedergabe am Gerät starten.";});
-    if(command.cmd==="seek")node.currentTime=command.position/1000;
-    beat();
+    if(!command?.serial||command.serial===ack||!node?.play||closing)return;
+    // Polls and event replies may arrive out of order. Never replay a retired command.
+    if(command.sequence<=sequence||command.cmd==="seek"&&!node.readyState)return;
+    sequence=command.sequence;
+    const media=node;
+    function done(){
+      if(media!==node||closing)return;
+      ack=command.serial;beat();
+    }
+    if(command.cmd==="pause"){media.pause();done();}
+    if(command.cmd==="play")media.play().then(done).catch(()=>{
+      if(media===node&&!closing)notice.textContent="Wiedergabe am Gerät starten.";
+      done();
+    });
+    if(command.cmd==="seek"){
+      media.currentTime=command.position/1000;
+      if(media.seeking)media.addEventListener("seeked",done,{once:true});
+      else done();
+    }
   }
   function stop(){
     if(current){closing=true;node?.pause?.();beat();}
@@ -109,7 +122,8 @@ window.mediaPlayer=(prefix,report)=>{
     node.controls=v.mode==="original";node.playsInline=true;node.alt=v.item.title;
     heading.textContent=v.item.title;notice.textContent="";
     format.textContent=picture?"":window.mediaFormat(v);
-    node.onerror=()=>{notice.textContent="Format oder Stream nicht verfügbar. Probiere „Kompatibel“.";};
+    position.hidden=picture;
+    node.onerror=()=>{notice.textContent=picture?"Foto nicht verfügbar.":"Format oder Stream nicht verfügbar. Probiere „Kompatibel“.";};
     if(picture)node.onload=beat;
     else{
       node.onloadedmetadata=()=>{if(v===current&&v.position>v.base)node.currentTime=(v.position-v.base)/1000;};

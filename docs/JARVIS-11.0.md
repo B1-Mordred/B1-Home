@@ -4,9 +4,11 @@
 
 1. Aktualisiere B1-Home mit dem [bestehenden Docker-Verfahren](JARVIS-10.0.md#aktualisierung) und lade den Browser neu. Die lokale Webanwendung legt die Auftragstabellen in der vorhandenen Projektdatenbank an. Nach dem Update läuft noch kein neuer Auftrag.
 2. Öffne **Arbeit → Kontrollzentrum → Daueraufträge**. Wähle ein Beispiel aus oder übernimm einen Entwurf aus dem lokalen Chat im Automatikmodus oder aus einem verifizierten Sprachdialog. Entwürfe verfallen nach zehn Minuten.
-3. Wähle die Laufzeit, Priorität und Zustellung. **Plan prüfen** zeigt die Schritte, den Empfänger und gegebenenfalls den öffentlichen Suchbegriff, ohne die Recherche zu starten.
+3. Wähle die Laufzeit, Priorität und Zustellung. Bei Abfahrtshinweisen kannst du zusätzlich 0 bis 60 Minuten Puffer einstellen. **Plan prüfen** zeigt die Schritte, den Empfänger und gegebenenfalls den öffentlichen Suchbegriff, ohne die Recherche zu starten.
 4. Über **Freigabe prüfen** siehst du die endgültigen Angaben. Bestätige mit dem lokalen Eigentümercode innerhalb von 90 Sekunden. Zum Pausieren genügt der Pausenknopf. Fortsetzen und Löschen brauchen eine neue Bestätigung.
 5. Über **Verlauf** liest du die Prüfergebnisse nach erneuter Codeeingabe. **Lesen und quittieren** markiert die Hinweise als gelesen. Beim Ausblenden des Tabs oder nach zwei Minuten schließt die Detailansicht.
+
+Die Liste der Dialogentwürfe zeigt den Gültigkeitszeitraum und bei eigenen öffentlichen Versionsbeobachtungen den geprüften Produktnamen. Bei persönlichen Sprachentwürfen und lokalen Bestandsprüfungen bleibt der Betreff in der Liste verborgen.
 
 Für das Kontrollzentrum müssen die lokale Auftragsverwaltung und die Automatik aktiviert sein. Die vorhandenen Docker-Dienste genügen. B1 benötigt weder den P40 noch einen zusätzlichen Modellserver. Offline funktionieren etwa reine Bestandsprüfungen und die Kontrolle lokaler Sensorknoten. Für neue öffentliche Daten müssen der jeweilige Dienst und der Netzwerkzugang verfügbar sein.
 
@@ -20,6 +22,16 @@ Für das Kontrollzentrum müssen die lokale Auftragsverwaltung und die Automatik
 | „Behalte meine Filamentvorräte im Auge und suche bei Bedarf günstige Angebote.“ | Nur bei Bedarf und nur für Stückartikel mit freigegebenem öffentlichem Katalogbegriff vergleicht JARVIS Angebote inklusive Versand. Fehlt der Webdienst, kann der lokale Engpass trotzdem gemeldet werden. Eine Bestellung wird nie ausgelöst. |
 | „Prüfe regelmäßig, ob meine Geräte noch ordnungsgemäß funktionieren.“ | JARVIS beobachtet bis zu 64 bei der Freigabe bereite lokale Sensorknoten. Zwei aufeinanderfolgende Fehlprüfungen lösen eine Meldung aus. Nach der Erholung gibt es Entwarnung. Das ist eine Kontrolle der verfügbaren Telemetrie. |
 | „Kümmere dich darum und melde dich nur, wenn du mich brauchst.“ | Ist genau ein eigener Entwurf im Projekt offen, wählt JARVIS dafür **Nur im Postfach anzeigen**. Bei mehreren Entwürfen bleibt die Auswahl dir überlassen. Die Freigabe bleibt erforderlich. |
+
+Bei **„Prüfe täglich, ob meine Geräte noch ordnungsgemäß funktionieren“** beginnt die erste Prüfung nach der Freigabe. Auf Stufe 4 folgt die nächste Prüfung am nächsten Kalendertag zur Uhrzeit der Freigabe in Europe/Berlin. Bei der Zeitumstellung gilt die erste doppelte Uhrzeit. Eine fehlende Uhrzeit verschiebt sich nur an diesem Tag um eine Stunde nach vorn. Auffällige Sensorwerte werden erst bei der nächsten Tagesprüfung kontrolliert. Beim Fortsetzen entfällt eine zusätzliche Prüfung vor dem nächsten Termin.
+
+**„Prüfe regelmäßig“** und bestehende Geräteaufträge behalten ihren Takt von fünf Minuten. Bei Verdacht folgt eine Kontrolle nach einer Minute, bei bestätigter Störung nach drei Minuten. Für einen Wechsel zur Tagesprüfung den alten Auftrag pausieren und einen neuen ausdrücklich freigeben. Auf Stufe 3 bleibt es in beiden Fällen bei einer Prüfung.
+
+Nach einer bestätigten Störung gibt es eine Entwarnung, sobald alle überwachten Knoten wieder bereit sind. Im Verlauf siehst du auch, welche Knoten schon wieder liefern und wo noch eine Kontrolle aussteht.
+
+Für jede eindeutige Abfahrt bleibt höchstens ein ungelesener Schirmhinweis im Postfach. Geänderte Regenwerte oder Fahrzeiten aktualisieren diesen Hinweis. Bei Absage, zu geringem Regenrisiko oder erreichter Abfahrt entfällt er. Eine Quittierung gilt für denselben Terminzeitpunkt auch nach einer Wetteränderung. Zeitgleiche Termine bleiben unklar.
+
+Vor der Zustellung prüft JARVIS den freien Vorrat einschließlich Reservierungen erneut lokal. Frühere Fehlmengen bleiben im Verlauf. Wenn der Vorrat ausreicht, entfällt der Einkaufshinweis. Gespeicherte Preise tragen beim Abruf den Zeitpunkt des Vergleichs. Der Abruf startet keine weitere Websuche.
 
 Ein rechtzeitiger Hinweis hängt von aktuellen Wetter- und Fahrzeitdaten, einem eindeutigen Termin, der Systemlast und der Zustellung ab. Für zeitkritische oder sicherheitsrelevante Warnungen ist eine unabhängige Lösung nötig.
 

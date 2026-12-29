@@ -1,7 +1,8 @@
 """Deterministic, local evidence collection. Reading a signal never starts a tool."""
 
+from collections import Counter
 from dataclasses import dataclass, asdict
-from datetime import datetime
+from datetime import datetime, timedelta
 import shutil
 import time
 
@@ -142,15 +143,48 @@ def repeated(db, p, now):
 
 
 def routine_time(q, now):
-    dt = local(now)
-    if dt.weekday() not in DAYS[q["days"]]:
-        return False
+    """Return the scheduled instant during its real one-hour window, including after midnight."""
     hour, minute = map(int, q["clock"].split(":"))
-    try:
-        start = pe.wall(dt.replace(tzinfo=None, hour=hour, minute=minute, second=0, microsecond=0))
-    except ValueError:
-        return False
-    return 0 <= now - start < 3600
+    today = local(now).replace(tzinfo=None, hour=hour, minute=minute, second=0, microsecond=0)
+    for candidate in (today, today - timedelta(days=1)):
+        if candidate.weekday() not in DAYS[q["days"]]:
+            continue
+        try:
+            start = pe.wall(candidate)
+        except ValueError:
+            continue
+        if 0 <= now - start < 3600:
+            return start
+    return None
+
+
+def meeting_groups(events):
+    """Adjacent timed appointments have no free moment for a second preparation."""
+    groups = []
+    current = []
+    end = 0
+    for event in events:
+        if event.get("allDay"):
+            groups.append([event])
+            continue
+        if not current or event["due"] > end:
+            current = []
+            groups.append(current)
+        current.append(event)
+        end = max(end, event["end"])
+    return groups
+
+
+def incomplete_step(db, project, rule, before):
+    """Only automatically issued cards are prerequisites. A manual step may have none."""
+    return db.execute(
+        """SELECT u.step,c.rev FROM initiative_used u
+           LEFT JOIN cards c ON c.project=u.project
+             AND c.origin='initiative/goal/' || u.rule || '/' || u.step AND c.kind='task'
+           WHERE u.project=? AND u.rule=? AND u.step<? AND (c.id IS NULL OR c.done=0)
+           ORDER BY u.step LIMIT 1""",
+        (project, rule, before),
+    ).fetchone()
 
 
 class Context:
@@ -165,6 +199,8 @@ class Context:
         self.tasks = []
         self.risks = []
         self.work = None
+        self.focus_windows = None
+        self.focus_trials = {}
         self.load = self.d.front.governor.view() if hasattr(self.d.front, "governor") else {}
         self.space = None
         self.forecast = None
@@ -186,6 +222,8 @@ class Context:
             self.rows.append(item)
         self.events = cal.events(self.rows, self.now, self.now + DAY)
         if manage:
+            # Keep the already restricted evidence set. Match the planner's progress check.
+            dayplan.planning_rows(self.db, self.p, self.now, self.rows)
             self.work = dayplan.settings(self.db, self.p)
             self.tasks = pe.ordered(
                 [c for c in self.rows if c["kind"] != "event" and not c["done"]], self.now
@@ -258,7 +296,9 @@ class Context:
         ).fetchall()
 
     def schedule(self):
-        for r in self.risks[:4]:
+        # Engine.fresh removes decisions already handled today. Truncation here
+        # would let a few old notices permanently hide all following deadlines.
+        for r in sorted(self.risks, key=lambda risk: risk["due"]):
             yield Proposal(
                 f"risk/{r['id']}/{r['rev']}/{self.day}",
                 "risk",
@@ -266,28 +306,39 @@ class Context:
                 dayplan.risk_text(r),
                 91 if r["due"] <= self.now else 80,
             )
-        for event in self.events:
-            if self.now < event["due"] <= self.now + DAY:
-                linked = sum(x["parent"] == event["id"] for x in self.tasks)
-                yield Proposal(
-                    f"meeting/{event['id']}/{event['due']}",
-                    "meeting",
-                    "Termin vorbereiten",
-                    f"Termin #{event['id']} beginnt am {local(event['due']):%d.%m. um %H:%M} Uhr. "
-                    f"{linked} verknüpfte Punkte sind noch offen.",
-                    73 if event["due"] <= self.now + 3600 else 57,
-                    meeting=event["id"],
-                    due=event["due"],
-                )
-                break
+        linked = Counter(x["parent"] for x in self.tasks)
+        upcoming = (e for e in self.events if self.now < e["due"] <= self.now + DAY)
+        for group in meeting_groups(upcoming):
+            target = next((e for e in group if linked[e["id"]]), group[0])
+            details = []
+            for event in group[:6]:
+                count = linked[event["id"]]
+                at = local(event["due"])
+                clock = "ganztägig" if event.get("allDay") else f"um {at:%H:%M} Uhr"
+                details.append(f"Termin #{event['id']} am {at:%d.%m.} {clock}. "
+                               f"Offene verknüpfte Punkte · {count}.")
+            if len(group) > 6:
+                extra = sum(linked[e["id"]] for e in group[6:])
+                details.append(f"{len(group) - 6} weitere Termine mit {extra} offenen Punkten.")
+            yield Proposal(
+                "meeting/" + "/".join(f"{e['id']}/{e['due']}" for e in group),
+                "meeting",
+                "Termin vorbereiten" if len(group) == 1 else "Terminfolge vorbereiten",
+                " ".join(details),
+                73 if group[0]["due"] <= self.now + 3600 else 57,
+                meeting=target["id"],
+                due=target["due"],
+            )
 
     def digest(self, template):
         next_event = next((e for e in self.events if e["due"] > self.now), None)
-        meeting = (
-            f"Nächster Termin #{next_event['id']} um {local(next_event['due']):%H:%M} Uhr."
-            if next_event
-            else "Kein weiterer Termin in den nächsten 24 Stunden."
-        )
+        meeting = "Kein weiterer Termin in den nächsten 24 Stunden."
+        if next_event:
+            at = local(next_event["due"])
+            days = (at.date() - local(self.now).date()).days
+            day = {0: "heute", 1: "morgen"}.get(days, f"am {at:%d.%m.}")
+            clock = "ganztägig" if next_event.get("allDay") else f"um {at:%H:%M} Uhr"
+            meeting = f"Nächster Termin #{next_event['id']} {day} {clock}."
         pending = (
             f"{len(self.tasks)} offene Aufgaben und Entscheidungen, {len(self.risks)} Fristrisiken."
         )
@@ -314,7 +365,8 @@ class Context:
         return "Vereinbarte Erinnerung."
 
     def routine(self, i, q):
-        if not routine_time(q, self.now):
+        start = routine_time(q, self.now)
+        if start is None:
             return
         if q["device"] and not self.engine.room(self.p, q["device"], self.now):
             return
@@ -323,7 +375,7 @@ class Context:
         if q["effect"] == "task":
             card = dict(kind="task", title=q["title"], body=detail)
         yield Proposal(
-            f"routine/{i}/{self.day}",
+            f"routine/{i}/{local(start).date().isoformat()}",
             "routine",
             q["title"],
             detail,
@@ -334,31 +386,104 @@ class Context:
             target=q["device"],
         )
 
+    def goal_capacity(self, q, step, row):
+        gaps, events = dayplan.intervals(self.rows, self.now, self.work, 9)
+        free = sum(max(0, min(b, q["due"]) - a) // 60 for a, b in gaps)
+        if not row or q["effect"] != "focus":
+            return free, 0
+        # Only the booking with this step's origin can contribute, and only up
+        # to one step's duration. A matching title alone is not evidence.
+        booking = next((e for e in events if e["id"] == row["id"]), None)
+        if (not booking or booking.get("repeat") or booking.get("allDay") or booking["parent"]
+                or booking["title"] != "Fokus · " + q["steps"][step]):
+            return free, 0
+        start = max(self.now, booking["due"])
+        end = min(q["due"], booking["end"])
+        if any(e["id"] != row["id"] and e["due"] < end and start < e["end"] for e in events):
+            return free, 0
+        return free, min(q["minutes"], max(0, end - start) // 60)
+
+    def focus_slot(self, q):
+        """Try the start of each gap, then the ends of planned tasks including their buffer."""
+        if self.focus_windows is None:
+            self.focus_windows, _ = dayplan.intervals(self.rows, self.now, self.work, 15)
+            plan, _, _ = dayplan.workload(self.rows, self.now, self.work, 15)
+            # Preserve the planner's one-hour reserve where possible. Do not worsen
+            # an already tight or late finish. Fully booked work is in the calendar.
+            self.protected = {b["id"]: max(b["end"], b["deadline"] - 3600)
+                              for b in plan if b["deadline"]}
+            self.after_tasks = sorted({b["end"] + self.work["buffer"] * 60 for b in plan})
+        duration = q["minutes"] * 60
+        blocked = False
+        for start, end in self.focus_windows:
+            latest = min(end, q["due"]) - duration
+            if latest < start:
+                continue
+            for at in [start, *(t for t in self.after_tasks if start < t <= latest)]:
+                gap = dict(due=at, end=at + duration)
+                key = (at, duration)
+                if self.protected and key not in self.focus_trials:
+                    trial = pe.card(dict(kind="event", title="Fokus · Probe", lead=0, **gap))
+                    rows = [*self.rows, dict(trial, id=0, rev="")]
+                    plan, _, _ = dayplan.workload(rows, self.now, self.work, 15)
+                    finishes = {b["id"]: b["end"] for b in plan}
+                    self.focus_trials[key] = all(
+                        i in finishes and finishes[i] <= limit for i, limit in self.protected.items()
+                    )
+                if self.focus_trials.get(key, True):
+                    return gap, ""
+                blocked = True
+        if blocked:
+            return None, "Die Fokuszeit würde eine Aufgabenfrist gefährden. Bitte die Planung prüfen."
+        return None, "Keine passende Fokuszeit in den nächsten 15 Tagen."
+
     def goal(self, i, q, step):
         if step >= len(q["steps"]):
             return
-        name = q["steps"][step]
-        prefix = f"Ziel #{i} · Schritt {step + 1} von {len(q['steps'])} · {name}. "
-        if q["file"]:
-            row = self.db.execute(
-                """SELECT state FROM docs WHERE project=? AND name=? AND stamp<>'note'""",
-                (self.p, q["file"]),
-            ).fetchone()
-            if not row or row[0] != "bereit":
+        if q["effect"] == "sequence" and step:
+            missing = incomplete_step(self.db, self.p, i, step)
+            if missing:
+                previous, revision = missing
+                reason = "wieder offen" if revision else "nicht mehr vorhanden"
                 yield Proposal(
-                    f"file/{i}/{self.day}",
+                    f"hold/{i}/{previous}/{revision or 'removed'}",
                     "goal",
                     q["title"],
-                    f"Die erwartete Datei {q['file']} fehlt im lokalen Index oder ist noch nicht bereit.",
-                    86,
+                    f"Die Aufgabe zu Schritt {previous + 1} ist {reason}. "
+                    "Die automatische Folge wartet. Bitte den Arbeitsstand prüfen.",
+                    90,
                     rule=i,
                 )
                 return
+        name = q["steps"][step]
+        prefix = f"Ziel #{i} · Schritt {step + 1} von {len(q['steps'])} · {name}. "
         token = f"goal/{i}/{step}"
         row = self.db.execute(
             "SELECT id,done FROM cards WHERE project=? AND origin=?", (self.p, "initiative/" + token)
         ).fetchone()
         remaining = (len(q["steps"]) - step) * q["minutes"]
+        overdue = q["due"] <= self.now
+        tight = False
+        if not overdue and q["due"] - self.now < 8 * DAY:
+            free, reserved = self.goal_capacity(q, step, row)
+            tight = free + reserved < remaining
+        if q["file"]:
+            document = self.db.execute(
+                """SELECT state FROM docs WHERE project=? AND name=? AND stamp<>'note'""",
+                (self.p, q["file"]),
+            ).fetchone()
+            if not document or document[0] != "bereit":
+                stage = "due" if overdue else "tight" if tight else "waiting"
+                timing = "Zieldatum überschritten. " if overdue else "Frist gefährdet. " if tight else ""
+                yield Proposal(
+                    f"file/{i}/{step}/{stage}/{self.day}",
+                    "goal",
+                    q["title"],
+                    timing + f"Die erwartete Datei {q['file']} fehlt im lokalen Index oder ist noch nicht bereit.",
+                    93 if overdue else 89 if tight else 86,
+                    rule=i,
+                )
+                return
         if row and row["done"]:
             if q["effect"] == "sequence":
                 previous = pe.get(self.db, self.p, row["id"])
@@ -398,7 +523,7 @@ class Context:
                 rule=i,
             )
             return
-        if q["due"] <= self.now:
+        if overdue:
             yield Proposal(
                 f"due/{i}/{step}/{self.day}",
                 "goal",
@@ -408,19 +533,17 @@ class Context:
                 rule=i,
             )
             return
-        if q["due"] - self.now < 8 * DAY:
-            gaps, _ = dayplan.intervals(self.rows, self.now, self.work, 9)
-            available = sum(max(0, min(b, q["due"]) - a) // 60 for a, b in gaps)
-            if available < remaining:
-                yield Proposal(
-                    f"tight/{i}/{step}/{self.day}",
-                    "goal",
-                    q["title"],
-                    prefix
-                    + f"Noch {remaining} Minuten geplant, nur {available} freie Minuten bis zum Ziel.",
-                    89,
-                    rule=i,
-                )
+        if tight:
+            yield Proposal(
+                f"tight/{i}/{step}/{self.day}",
+                "goal",
+                q["title"],
+                prefix
+                + f"Noch {remaining} Minuten Arbeit. Bis zum Ziel sind {reserved} Minuten "
+                  f"für diesen Schritt reserviert und {free} Minuten frei.",
+                89,
+                rule=i,
+            )
         # A manual deletion or undo must not cause another booking after log expiry.
         if (
             row
@@ -435,20 +558,13 @@ class Context:
                 kind="task", title=name, minutes=q["minutes"], body="Nächster Schritt für " + q["title"]
             )
         elif q["effect"] == "focus":
-            gap = next(
-                (
-                    b
-                    for b in dayplan.slots(self.rows, self.now, self.work, q["minutes"])
-                    if b["end"] <= q["due"]
-                ),
-                None,
-            )
+            gap, reason = self.focus_slot(q)
             if not gap:
                 yield Proposal(
                     f"gap/{i}/{step}/{self.day}",
                     "goal",
                     q["title"],
-                    prefix + "Keine passende Fokuszeit in den nächsten 15 Tagen.",
+                    prefix + reason,
                     84,
                     rule=i,
                 )
@@ -503,7 +619,12 @@ class Context:
                     r["title"] if r["template"] == "custom" else "",
                 ) not in existing:
                     yield prop
+        # Competing focus rules share a score. Give the earlier deadline first
+        # choice without changing the order of other categories.
+        focus = iter(sorted((r for r in rules if r[2]["effect"] == "focus"), key=lambda r: r[2]["due"]))
         for i, k, q, step in rules:
+            if q["effect"] == "focus":
+                i, k, q, step = next(focus)
             if k == "goal":
                 yield from self.goal(i, q, step)
             else:

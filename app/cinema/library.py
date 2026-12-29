@@ -238,9 +238,9 @@ class NAS:
         return f
 
     async def details(self, row):
-        if row["kind"] == "photo":
-            return {"audio": []}
         with await asyncio.to_thread(self.open, row) as f:
+            if row["kind"] == "photo":
+                return {"audio": []}
             proc = await asyncio.create_subprocess_exec(
                 "ffprobe",
                 "-v",
