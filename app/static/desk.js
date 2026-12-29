@@ -496,10 +496,14 @@
           }else $(id).value=current;
         }
         const reasons=[];
-        if(s.policy.maximum<3)reasons.push("Globale Obergrenze auf "+s.policy.maximum+".");
-        else if(s.policy.level<3)reasons.push("Projektstufe auf "+s.policy.level+".");
-        if(s.policy.tools.plan<3)reasons.push("Aufträge auf "+s.policy.tools.plan+".");
-        if(reasons.length)reasons.push("Für eine Neumessung ist jeweils mindestens Stufe 3 nötig. Grenzen unter Arbeit → Autonomie prüfen.");
+        if(s.initiative.stopped){
+          reasons.push("Der Notstopp ist aktiv.");
+        }else{
+          if(s.policy.maximum<3)reasons.push("Globale Obergrenze auf "+s.policy.maximum+".");
+          if(s.policy.level<Math.min(3,s.policy.maximum))reasons.push("Projektstufe auf "+s.policy.level+".");
+          if(s.policy.tools.plan<3)reasons.push("Aufträge auf "+s.policy.tools.plan+".");
+          if(reasons.length)reasons.push("Für eine Neumessung ist jeweils mindestens Stufe 3 nötig. Grenzen unter Arbeit → Autonomie prüfen.");
+        }
         if(!s.automation)reasons.push("Die Automatisierung ist ausgeschaltet.");
         if(!manager.automatic)reasons.push("Der automatische Modellvergleich ist ausgeschaltet.");
         if(manager.busy)reasons.push("Der Modellmanager ist gerade belegt.");

@@ -562,6 +562,15 @@ async def main():
                             assert "Aufträge auf 2" in reason and "mindestens Stufe 3" in reason
                             assert "Projektstufe auf 2" in reason and "Arbeit → Autonomie" in reason
                             assert not await page.is_disabled("#aiSave")
+                            with patch.object(front.desk.policy,"stopped",True):
+                                await page.click("#refreshLoad")
+                                await page.wait_for_selector('#aiRetestReason:has-text("Notstopp")')
+                                assert await page.is_disabled("#aiRetest")
+                                assert await page.is_disabled("#applyCaps")
+                                assert "Arbeit → Autonomie" not in await page.inner_text("#aiRetestReason")
+                            await page.click("#refreshLoad")
+                            await page.wait_for_selector('#aiRetestReason:has-text("Aufträge auf 2")')
+                            assert "Notstopp" not in await page.inner_text("#aiRetestReason")
                             ratings=engine.manager.rows["analysis"]
                             ratings.extend([[True,"",100] for _ in range(13)]+[[False,"selection",110]])
                             await page.click("#refreshLoad")
