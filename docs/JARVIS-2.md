@@ -30,7 +30,7 @@ Originaldateien und Berichte unter `.local/workspace`, aktive Dienstschlüssel, 
 
 ## Autonomie im Arbeitsbereich
 
-Die [lokale Einrichtung auf Stufe 4](WERKZEUGSTUFEN.md#lokale-einrichtung-auf-stufe-4) hat eine eigene Bestätigung. Sie erlaubt es, Geräte und lokale Profile vorzubereiten. Die Ausführungsgrenzen für JARVIS bleiben dabei unverändert.
+Die [lokale Einrichtung auf Stufe 4](WERKZEUGSTUFEN.md#lokale-einrichtung-auf-stufe-4) hat eine eigene Bestätigung. Sie erlaubt es, Geräte und lokale Profile vorzubereiten. Die Ausführungsgrenzen für JARVIS bleiben dabei unverändert. Für die [Bedienung und Automatik](WERKZEUGSTUFEN.md#bedienung-und-automatik) gibt es je Gerät und Zugang eine eigene, widerrufbare Freigabe.
 
 **Arbeit → Autonomie** zeigt die Projektstufe und die einzelnen Werkzeuggrenzen. Änderungen erfordern eine Vorschau, die aktive Besitzersitzung und die erneute Eingabe des lokalen Anmeldecodes. Der wirksame Wert ist das Minimum aus `B1_AUTONOMY_MAX`, Projekt, betroffenem Werkzeug und gegebenenfalls Auftragsgrenze. Neue Projekte, Werkzeuggrenzen und Aufträge beginnen auf Stufe 2. Eine höhere Projektstufe allein genügt also nicht. Die [Übersicht für alle 41 Werkzeuge](WERKZEUGSTUFEN.md) zeigt Mindeststufen, Abhängigkeiten und Nebenwirkungen je Funktion.
 

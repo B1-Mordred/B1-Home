@@ -52,7 +52,7 @@ Bei einem Wechsel von Karte, Etage oder Raumaufteilung alle Zuordnungen neu prü
 
 ## Rechte und Bedienung
 
-Es gilt die niedrigste Grenze aus Installation, Projekt, **Smart Home**, **Geräte und Räume**, **Valetudo · Saugroboter** und Gerätestufe. Das Werkzeug Smart Home steuert hier die Berechtigung. Es öffnet keine Verbindung zu Home Assistant.
+Für automatische Reinigung gilt die niedrigste Grenze aus Installation, Projekt, **Smart Home**, **Geräte und Räume**, **Valetudo · Saugroboter**, **Regeln** und Gerätestufe. Dazu für diesen Roboter ausdrücklich die [Automatik freigeben](WERKZEUGSTUFEN.md#bedienung-und-automatik) und eine Regel bestätigen. Einzelne Befehle brauchen eine persönliche Gerätefreigabe für den Zugang, die Bestätigung des konkreten Auftrags sowie Projekt- und Gerätestufe ab 3. Sie sind unabhängig von den KI-Werkzeugstufen. Das Werkzeug Smart Home öffnet hier keine Verbindung zu Home Assistant.
 
 | Stufe | Wirkung |
 |---|---|

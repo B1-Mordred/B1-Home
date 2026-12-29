@@ -82,6 +82,8 @@ Für beide Profile wird mindestens 4 MiB Flash vorausgesetzt. Beim ESP8266 schli
 
 ## Autonomie und Freigaben
 
+Für einen direkten Ausgangstest das ESP-Gerät [persönlich freigeben](WERKZEUGSTUFEN.md#bedienung-und-automatik). Bei Projekt- und Gerätestufe ab 3 sind direkte Befehle mit Bestätigung unabhängig von den KI-Werkzeugstufen möglich. Für automatische Ausgaben die Automatik je Gerät gesondert erlauben und die konkrete Regel bestätigen. Ihre bisherigen Ablauf- und Sicherheitsgrenzen bleiben erhalten. Für die folgenden technischen und autonomen Wege gelten die Werkzeugstufen.
+
 Wirksam ist die niedrigste Grenze aus System, Projekt, Smart Home, Geräte und Räume, Gerätestufe und den beteiligten Werkzeugen. Die Standardgrenze für neue Werkzeuge ist 2. Der lokale Besitzer bestätigt Änderungen mit einer einmaligen Vorschau und seinem Anmeldecode. Sie verfällt nach 90 Sekunden. Das Sprachmodell kann diesen Weg weder aufrufen noch die Grenzen erhöhen.
 
 | Stufe | Zulässiger Umfang |

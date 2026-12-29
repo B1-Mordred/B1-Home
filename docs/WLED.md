@@ -1,6 +1,6 @@
 # WLED-Licht auf B1
 
-**Die lokale Erkennung ist standardmäßig aktiv.** JARVIS findet WLED-Controller per mDNS. Ein Eintrag mit IP-Adresse ist für diese Geräte überflüssig. Licht ist als unkritisch eingestuft. Berechtigte Personen können ab Stufe 2 direkt schalten. Erkennen und Benennen verändern den Lichtzustand nicht.
+**Die lokale Erkennung ist standardmäßig aktiv.** JARVIS findet WLED-Controller per mDNS. Ein Eintrag mit IP-Adresse ist für diese Geräte überflüssig. Licht ist als unkritisch eingestuft. Berechtigte Personen können ab Stufe 2 direkt schalten. Erkennen und Benennen verändern den Lichtzustand nicht. Für die Bedienung jede Leuchte unter **Arbeit → Geräte** [einzeln freigeben](WERKZEUGSTUFEN.md#bedienung-und-automatik).
 
 ## Einrichtung mit niedrigen Werkzeuggrenzen
 
@@ -63,7 +63,7 @@ Das bereits eingerichtete Aktivierungswort voranstellen. Jede Aktion braucht ein
 
 Bei mehreren Leuchten einen eindeutigen Namen oder Raum nennen. „WLED im Wohnzimmer aus“ funktioniert bei genau einer zugeordneten Leuchte im Wohnzimmer. Für beliebige Namen funktioniert beispielsweise „Stelle WLED Regal auf Blau“ oder „WLED Status am Regal“. Bei genau einer zugeordneten Leuchte reicht „Starte das Lauflicht“. Einschalten ohne Farbangabe wählt Warmweiß, bei RGB-Streifen Weiß aus RGB. Ohne Prozentangabe startet ein neues Lichtbild aus einem Farbbefehl bei höchstens 30 %. Dimmen allein lässt die laufenden Effekte unverändert und setzt eine eingeschaltete Leuchte voraus.
 
-Unter **Stimmen → Bearbeiten** ist das eigene Recht **WLED-Licht direkt steuern** für neue Profile ab Stufe 2 vorausgewählt. Bestehende Profile ab Stufe 2 erhalten es automatisch, sofern keine Prüfung ihrer bisherigen Rechte aussteht. Ein explizit entferntes Recht bleibt entfernt. Die Prüfung gilt für jeden zugelassenen Eingang. Raumterminals benötigen wie bisher mindestens Stufe 3 für den Terminalbetrieb und einen privaten Raum. Unbekannte oder unsichere Stimmen, kurze Anschlussantworten, Überschneidungen und mehrdeutige Ziele lösen keine Lichtaktion aus. Der bisherige Vorschlagsweg für Home Assistant bleibt getrennt.
+Unter **Stimmen → Bearbeiten** ist das eigene Recht **WLED-Licht direkt steuern** für neue Profile ab Stufe 2 vorausgewählt. Bestehende Profile ab Stufe 2 erhalten es automatisch, sofern keine Prüfung ihrer bisherigen Rechte aussteht. Ein explizit entferntes Recht bleibt entfernt. Die Prüfung gilt für jeden zugelassenen Eingang. Raumterminals benötigen wie bisher mindestens Stufe 3 für den Terminalbetrieb und einen privaten Raum. Unbekannte oder unsichere Stimmen, kurze Anschlussantworten, Überschneidungen und mehrdeutige Ziele lösen keine Lichtaktion aus. Der bisherige Vorschlagsweg für Home Assistant bleibt getrennt. Für Sprachbefehle die gewünschte Leuchte zusätzlich für das konkrete Profil freigeben.
 
 ## Mehrere Controller gemeinsam schalten
 
@@ -82,13 +82,13 @@ Warmweiß verwendet den separaten Weißkanal. Die Farbtemperatur bestimmt der St
 
 | Stufe | Zulässige Nutzung |
 | --- | --- |
-| 0 | Lichtaktionen gesperrt. Die Aus-Taste bleibt für eine gebundene Leuchte im lokalen Arbeitsbereich verfügbar. |
+| 0 | Lichtaktionen gesperrt. Der globale Notstopp bleibt verfügbar. |
 | 1 | Gerätestatus und Vorschau im Arbeitsbereich |
-| 2 | Direkte Bedienung einschließlich Lichtbildern und Sprache ohne Einzelbestätigung |
+| 2 | Direkte Bedienung einschließlich Lichtbildern und Sprache mit passender Gerätefreigabe |
 | 3 | Einmalig nach 1–180 Minuten ausschalten |
 | 4 | Ein gespeichertes Lichtbild einmalig nach 1–180 Minuten starten, nach Vorschau und Bestätigung mit Anmeldecode |
 
-Die niedrigste zulässige Stufe aus globaler Grenze, Projekt, WLED, Geräten, Smart Home und Leuchte entscheidet. Für Sprache kommen Sprachstufe und Profil hinzu. Zeitaufträge brauchen außerdem die Freigabe für Regeln und aktive Automatisierung. Je Leuchte bleibt höchstens ein Zeitauftrag im Arbeitsspeicher. Ein neuer Zeitauftrag ersetzt den bisherigen. Schalten über JARVIS, geänderte Freigaben, Projektwechsel, Privatmodus und Neustart verwerfen offene Aufträge. Es gibt kein nachträgliches Ausführen verpasster Termine. Manuelle Geräteverwaltung, Änderungen an Grenzen und das Speichern oder Löschen von Lichtbildern erfordern den Anmeldecode. Die erstmalige Namens- und Raumzuordnung per Sprache ist verifizierten Administratoren vorbehalten. Der globale Notstopp verwirft alle Aufträge und versucht, alle gebundenen Leuchten auszuschalten.
+Manuell gelten die globale Grenze, Projekt, Gerätestufe und persönliche Gerätefreigabe. Für die Automatik zählen zusätzlich die Einzelzulassung der Leuchte für Automatik und die Werkzeuggrenzen für WLED, Geräte und Smart Home. Für Sprache kommen Sprachstufe und Profil hinzu. Zeitaufträge brauchen außerdem die Freigabe für Regeln und aktive Automatisierung. Je Leuchte bleibt höchstens ein Zeitauftrag im Arbeitsspeicher. Ein neuer Zeitauftrag ersetzt den bisherigen. Schalten über JARVIS, Projektwechsel, Privatmodus und Neustart verwerfen offene Aufträge. Wenn du nur das persönliche Browser- oder Stimmrecht entziehst, bleibt ein bereits eingerichteter Ausschalttimer bestehen. Um ihn zu stoppen, brich den Zeitauftrag ab. Bei Fälligkeit prüft JARVIS die ursprüngliche Automatikfreigabe der Leuchte und die Projektversion erneut. Nach einem Widerruf dieser Automatikfreigabe bleibt der alte Auftrag auch bei erneuter Freigabe wirkungslos. Es gibt kein nachträgliches Ausführen verpasster Termine. Manuelle Geräteverwaltung, Änderungen an Grenzen und das Speichern oder Löschen von Lichtbildern erfordern den Anmeldecode. Die erstmalige Namens- und Raumzuordnung per Sprache ist verifizierten Administratoren vorbehalten. Der globale Notstopp verwirft alle Aufträge und versucht, alle gebundenen Leuchten auszuschalten.
 
 ## Netzwerk und Fehlerfälle
 
