@@ -22,6 +22,24 @@ INTERFACE = {"b1_tools", "b1_tool_max_iterations", "runtime_policy", "reasoning"
 SAFE_TOOL = re.compile(r"mcp__b1__b1_(?:status|help)\Z")
 
 
+def order_format(messages):
+    """Derive a closed grammar only from the day planner's bounded task IDs."""
+    if (len(messages)!=2 or [m["role"] for m in messages]!=["system","user"]
+            or any(set(m)!={"role","content"} or not isinstance(m["content"],str) for m in messages)
+            or len(messages[1]["content"])>32768):
+        raise ValueError()
+    data=json.loads(messages[1]["content"])
+    if (not isinstance(data,dict) or set(data)!={"now","tasks"} or type(data["now"]) is not int
+            or not isinstance(data["tasks"],list) or not 1<=len(data["tasks"])<=24):
+        raise ValueError()
+    for task in data["tasks"]:
+        if (not isinstance(task,dict) or set(task)!={"id","title","priority","due","minutes"}
+                or not isinstance(task["title"],str) or not 1<=len(task["title"])<=180
+                or any(type(task[k]) is not int for k in ("priority","due","minutes"))):
+            raise ValueError()
+    return {"type":"json_object","schema":flow_schema.order_schema([t["id"] for t in data["tasks"]])}
+
+
 def endpoint(value):
     parsed = urlsplit(value)
     if (parsed.scheme != "https" or not parsed.hostname or parsed.username is not None
@@ -295,6 +313,11 @@ class Router:
                 return response
         return fail(503,"Kurztest pausiert.")
 
+    def order_ready(self):
+        mgr=self.manager
+        return (mgr.enabled and not mgr.invalid and mgr.qualified("analysis","logic")
+                and mgr.permits("analysis",mgr.sample()))
+
     async def chat(self, request):
         role = next((name for name, value in self.clients.items() if authorized(request, value)), None)
         if not role:
@@ -340,6 +363,18 @@ class Router:
                 payload.pop("tool_choice", None)
         if isinstance(payload.get("tool_choice"), dict) and not tool_ok(payload["tool_choice"]):
             return fail(403, "Werkzeug nicht freigegeben.")
+        order=request.headers.get("X-B1-Day-Order")
+        if order is not None:
+            if (order!="1" or role!="planner" or light or self.remote or self.adapter
+                    or request.headers.get("X-B1-Task")!="logic" or request.headers.get("X-B1-Choice")!="analysis"
+                    or "response_format" in payload or payload.get("stream") is not False):
+                return fail(403,"Tagesplanung nur als lokaler Entwurf.")
+            if not self.order_ready():
+                return fail(503,"Keine geprüfte Sortierung verfügbar.")
+            try:
+                payload["response_format"]=order_format(payload["messages"])
+            except (ValueError,KeyError,TypeError,RecursionError):
+                return fail(403,"Ungültige Aufgabenliste für die Tagesplanung.")
         if request.headers.get("X-B1-Task") in ("benchmark","shadow"):
             if (self.remote or self.adapter or role not in ("web","planner") or payload.get("stream")
                     or payload.get("tools") or payload.get("tool_choice") or "response_format" in payload):
@@ -359,7 +394,7 @@ class Router:
         started=time.monotonic()
         observed=False
         try:
-            pick=await self.alternative(request,payload,role,light)
+            pick=None if order is not None else await self.alternative(request,payload,role,light)
             if pick:
                 selected,result=pick
                 self.manager.ready=None
@@ -384,6 +419,9 @@ class Router:
                 return fail(503, "Das Modellfenster reicht für Hermes-Werkzeuge nicht aus.")
             if not self.remote and not model_context.fits(payload, cap):
                 return fail(413, "Kontextbudget überschritten. Bitte Anfrage kürzen.")
+            # Recheck after asynchronous discovery, before any task titles reach inference.
+            if order is not None and (selected or not self.order_ready()):
+                return fail(503,"Keine geprüfte Sortierung verfügbar.")
             request[CONTEXT_LIMIT]=cap
             last = payload["messages"][-1]
             if (role == "hermes" and last.get("role") == "tool" and last.get("tool_call_id")

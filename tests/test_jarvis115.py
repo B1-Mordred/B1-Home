@@ -263,11 +263,12 @@ class Routing(base.Rig, unittest.IsolatedAsyncioTestCase):
         self.assertEqual([b["id"] for b in result["blocks"]],order)
         (service,body),=self.up.requests
         self.assertEqual(service,"strata")
-        self.assertNotIn("response_format",body)
         self.assertNotIn("tools",body)
         offered=[row["id"] for row in json.loads(body["messages"][1]["content"])["tasks"]]
         self.assertCountEqual(ids,offered)
-        self.assertIn(planner.ENCODE(planner.order_schema(offered)),body["messages"][0]["content"])
+        expected=planner.order_schema(offered)
+        self.assertEqual(body["response_format"],{"type":"json_object","schema":expected})
+        self.assertIn(planner.ENCODE(expected),body["messages"][0]["content"])
         self.assertEqual(await semantic.choose(self.front,"Mein Tag",["calendar"],self.p),"chat")
         with self.assertRaises(ValueError):
             await desk.plan.model("fast","Ziel","Frage",schema=planner.PLAN)
@@ -309,6 +310,131 @@ class Routing(base.Rig, unittest.IsolatedAsyncioTestCase):
         with patch("app.planner.model_status.query",return_value={}):
             with self.assertRaises(ValueError):
                 await self.front.desk.plan.model("fast","Sortiere","Daten",planner.order_schema([1]),order_ids=[1])
+        self.assertFalse(self.up.requests)
+
+    async def test_daily_order_rechecks_rating_after_web_read(self):
+        from app import dayplan, personal, model_status
+        from test_phase12 import t
+        self.qualify()
+        desk=self.front.desk
+        with desk.db:
+            ident=personal.save(desk.db,self.p,dict(kind="task",title="Zeichnung",minutes=20))["id"]
+        self.up.message={"content":json.dumps({"order":[ident]})}
+        query=model_status.query
+        async def restart(front):
+            report=await query(front)
+            self.m.restart()
+            return report
+        with patch.object(model_status,"query",side_effect=restart) as read:
+            plan=await dayplan.day(desk,self.p,True,t(23,7,30))
+        read.assert_awaited_once()
+        self.assertEqual(len(self.up.requests),0)
+        self.assertIn("Regelbasiert",plan["text"])
+        self.assertIn("analysis",self.m.review_due)
+
+    async def test_daily_order_rechecks_logic_after_resolving_local_model(self):
+        from app import dayplan, personal
+        from test_phase12 import t
+        self.qualify()
+        desk=self.front.desk
+        with desk.db:
+            personal.save(desk.db,self.p,dict(kind="task",title="Entwurf",minutes=20))
+        available=self.model.available
+        async def expired(light):
+            result=await available(light)
+            self.m.created["analysis"]-=8*86400
+            return result
+        with patch.object(self.model,"available",side_effect=expired) as lookup:
+            plan=await dayplan.day(desk,self.p,True,t(23,7,30))
+        lookup.assert_awaited_once()
+        self.assertEqual(len(self.up.requests),0)
+        self.assertIn("Regelbasiert",plan["text"])
+
+    async def test_daily_order_halt_during_status_read_prevents_inference(self):
+        from app import personal,model_status
+        self.qualify()
+        desk=self.front.desk
+        session=self.front.sessions[self.sid]
+        with desk.db:
+            personal.save(desk.db,self.p,dict(kind="task",title="Zeichnung",minutes=20))
+        query=model_status.query
+        async def stop(front):
+            report=await query(front)
+            await desk.dispatch(self.p,session,dict(action="halt"))
+            return report
+        with patch.object(model_status,"query",side_effect=stop) as read:
+            with self.assertRaises(ValueError):
+                await desk.dispatch(self.p,session,dict(action="operate",kind="dayPlan",ai=True))
+        read.assert_awaited_once()
+        self.assertEqual(len(self.up.requests),0)
+        self.assertFalse(desk.ops.companion.snapshots)
+
+    async def test_daily_refresh_rechecks_authorization_before_inference(self):
+        from app import dayplan, personal, model_status
+        from test_phase12 import t
+        self.qualify()
+        desk=self.front.desk
+        desk.automation=True
+        with desk.db:
+            personal.save(desk.db,self.p,dict(kind="task",title="Liste",minutes=20))
+            desk.db.execute("INSERT OR REPLACE INTO work_hours VALUES(?,?,?)",
+                (self.p,json.dumps(dict(dayplan.DEFAULT,refresh=True)),desk.policy.view(self.p)["epoch"]))
+        query=model_status.query
+        async def stop(front):
+            report=await query(front)
+            await desk.dispatch(self.p,self.front.sessions[self.sid],dict(action="halt"))
+            return report
+        with patch.object(model_status,"query",side_effect=stop) as read:
+            await dayplan.refresh(desk.ops,t(23,9))
+        read.assert_awaited_once()
+        self.assertEqual(len(self.up.requests),0)
+        self.assertFalse(desk.db.execute("SELECT 1 FROM plan_refresh").fetchone())
+
+    async def test_daily_order_is_planner_only_and_fails_closed(self):
+        self.qualify()
+        headers={**auth(secret("router-plan")),"X-B1-Day-Order":"1","X-B1-Task":"logic","X-B1-Choice":"analysis"}
+        payload=dict(model="chat-quality",stream=False,messages=[dict(role="user",content="Probe")])
+        for extra,fields in [
+                ({"X-B1-Task":"selection"},{}),({"X-B1-Task":"benchmark"},{}),
+                ({"X-B1-Choice":"fast"},{}),({"X-B1-Day-Order":"2"},{}),
+                (auth(secret("router-ui")),dict(model="chat-default")),({},dict(stream=True)),
+                ({},dict(response_format=intent_schema.schema(["chat","tasks"])))]:
+            denied=await self.agent.post("/v1/chat/completions",headers={**headers,**extra},json={**payload,**fields})
+            self.assertEqual(denied.status,403)
+        for key,value in (("enabled",False),("invalid",True)):
+            with patch.object(self.m,key,value):
+                denied=await self.agent.post("/v1/chat/completions",headers=headers,json=payload)
+                self.assertEqual(denied.status,503)
+        self.assertFalse(self.up.requests)
+
+    async def test_daily_order_format_only_uses_known_integer_ids(self):
+        from app import router,flow_schema
+        def messages(tasks):
+            return [dict(role="system",content="Sortiere"),dict(role="user",content=json.dumps(dict(now=1,tasks=tasks)))]
+        def row(i):
+            return dict(id=i,title="Test",minutes=10,due=0,priority=1)
+        for items in ([],[row(False)],[row(3),row(3)],[row(-1)],[row(1)|dict(tool="open")],
+                      [row(1)|dict(title="x"*181)],[row(i) for i in range(1,26)]):
+            with self.assertRaises(ValueError):
+                router.order_format(messages(items))
+        ids=list(range(1,25))
+        self.assertEqual(router.order_format(messages([row(i) for i in ids])),
+                         {"type":"json_object","schema":flow_schema.order_schema(ids)})
+
+    async def test_daily_order_withdrawal_while_waiting_for_voice(self):
+        from app import personal
+        desk=self.front.desk
+        session=self.front.sessions[self.sid]
+        with desk.db:
+            personal.save(desk.db,self.p,dict(kind="task",title="Liste",minutes=20))
+        async def change_project():
+            session["project"]="Anders"
+        with patch.object(self.front.governor,"yield_voice",side_effect=change_project) as wait, \
+                patch("app.planner.model_status.query") as read:
+            with self.assertRaises(ValueError):
+                await desk.dispatch(self.p,session,dict(action="operate",kind="dayPlan",ai=True))
+        wait.assert_awaited_once()
+        read.assert_not_awaited()
         self.assertFalse(self.up.requests)
 
     async def test_exclusion_for_selection_still_allows_plain_replies(self):

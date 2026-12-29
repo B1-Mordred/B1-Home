@@ -6,6 +6,7 @@ import time
 import aiohttp
 from . import authority, model_trials, model_control, model_status, knowledge, memory, programs, verification, workspace
 from .dialogue import Visible, route
+from .flow_schema import order_schema
 
 
 TABLES="""
@@ -60,16 +61,6 @@ def unresolved(text):
     return isinstance(text,str) and unanswered(text)
 
 
-def order_schema(ids):
-    """Only existing task IDs, no intent labels, workflow steps or free text."""
-    if (not 1<=len(ids)<=24 or any(type(i) is not int or not 1<=i<2**63 for i in ids)
-            or len(set(ids))!=len(ids)):
-        raise ValueError()
-    return {"type":"object","additionalProperties":False,"required":["order"],
-            "properties":{"order":{"type":"array","minItems":len(ids),"maxItems":len(ids),
-                                   "items":{"type":"integer","enum":list(ids)}}}}
-
-
 def adequate(text,n,criterion=""):
     if unresolved(text):
         return False
@@ -111,7 +102,7 @@ class Planner:
         with self.db:
             self.db.execute("UPDATE plans SET status='Unterbrochen' WHERE status IN ('Läuft','Wartet')")
 
-    async def model(self,engine,system,user,schema=None, *, benchmark=False,order_ids=None):
+    async def model(self,engine,system,user,schema=None, *, benchmark=False,order_ids=None,order_check=None):
         if self.front.remote or engine not in ("fast","analysis"):
             raise ValueError()
         ordering=order_ids is not None
@@ -120,12 +111,14 @@ class Planner:
         governor=getattr(self.front,"governor",None)
         if governor:
             await governor.yield_voice()
+        if ordering and order_check:
+            order_check()
         light=engine=="fast"
         system+=" "+model_trials.PROMPTS["selection" if schema and not ordering else "logic"]
         if ordering:
             system+=" Antworte nur mit dem verlangten JSON-Objekt."
         if light and schema and governor:
-            # The planner accepts text only. Keep the existing fixed response grammar boundary.
+            # The router builds the bounded day-order grammar itself. Never pass arbitrary schemas.
             report=await model_status.query(self.front)
             if ordering and type(report.get("enabled")) is not bool:
                 raise ValueError()
@@ -144,9 +137,18 @@ class Planner:
         if schema and (light or engine=="analysis"):
             req["response_format"]={"type":"json_object","schema":schema}
         from .web import ROUTER
+        task="selection" if schema and engine=="fast" else "logic"
+        if ordering:
+            if order_check:
+                order_check()
+            if self.front.remote:
+                raise ValueError()
+            if not light:
+                task="logic"
         async with self.front.http.post(ROUTER+"/chat/completions",json=req,allow_redirects=False,
                headers={**(self.front.router_headers if light else self.headers),
-                        "X-B1-Task":"benchmark" if benchmark else "selection" if schema and engine=="fast" and not ordering else "logic",
+                        "X-B1-Task":"benchmark" if benchmark else task,
+                        **({"X-B1-Day-Order":"1"} if ordering and not light else {}),
                         **({"X-B1-Choice":"analysis"} if schema and not light else {})},
                timeout=45 if light else 240) as r:
             if r.status!=200:

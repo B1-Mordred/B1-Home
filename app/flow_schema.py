@@ -45,3 +45,11 @@ OFFICE = record(["mode", "changes"], mode=choice("office"), changes=array(CHANGE
 ORGANIZE = record(["mode", "by"], mode=choice("organize"),
                   by=choice("type", "year", "month", "type-month", "extension"))
 SCHEMA = record(["steps"], steps=array({"anyOf": [CAD, DOCUMENT, OFFICE, ORGANIZE]}, 8, 1))
+
+
+def order_schema(ids):
+    """Only existing task IDs, no intent labels, workflow steps or free text."""
+    if (not 1<=len(ids)<=24 or any(type(i) is not int or not 1<=i<2**63 for i in ids)
+            or len(set(ids))!=len(ids)):
+        raise ValueError()
+    return record(["order"], order=array({"type":"integer","enum":list(ids)},len(ids),len(ids)))

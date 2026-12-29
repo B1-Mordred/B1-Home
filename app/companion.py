@@ -165,10 +165,12 @@ class Companion:
             return dict(text="\n".join(dayplan.risk_text(r) for r in risks) or "Aktuell kein erkennbares Fristrisiko.")
         if k=="dayPlan":
             rev=self.d.revision.get(p,0)
-            result=await dayplan.day(self.d,p,a.get("ai") is True,now)
-            self.ops.require(p,q)
-            if rev!=self.d.revision.get(p,0):
-                raise ValueError()
+            def current():
+                check()
+                if rev!=self.d.revision.get(p,0):
+                    raise ValueError()
+            result=await dayplan.day(self.d,p,a.get("ai") is True,now,check=current)
+            current()
             result["snapshot"]=self.store(p,"plan",result["blocks"])
             return result
         if k=="meeting":
