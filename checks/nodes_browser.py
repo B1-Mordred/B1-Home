@@ -118,6 +118,236 @@ class Browser(baseline.Browser):
             [list(TYPES), variants],
         )
 
+    async def test_plan_views(self):
+        """Real project switches, a synthetic SH3D import and read-only room views."""
+        import io
+        import zipfile
+        from app import apartment_import
+        from app.nodes import twin
+
+        desk = self.front.desk
+        first, second = "Allgemein", "Zweitprojekt"
+        plan = [
+            ("Wohnzimmer", 0, 0, 460, 370), ("Küche", 0, 380, 460, 260),
+            ("Schlafzimmer", 470, 0, 320, 260), ("Bad", 800, 0, 200, 260),
+            ("Flur", 470, 270, 530, 130), ("Arbeitszimmer", 470, 410, 375, 230),
+        ]
+        for project in (first, second):
+            desk.set_policy(project, 3, dict(nodes=3, home=3, house=3))
+            xml = ['<home><wall xStart="0" xEnd="1000" yStart="0" yEnd="0" thickness="10"/>']
+            with desk.db:
+                for name, x, y, w, h in plan:
+                    desk.nodes.store_room(project, twin.room(dict(name=name, x=x, y=y, width=w, depth=h)))
+                    xml.append(f'<room name="{name}"><point x="{x}" y="{y}"/><point x="{x+w}" y="{y}"/>'
+                               f'<point x="{x+w}" y="{y+h}"/><point x="{x}" y="{y+h}"/></room>')
+            archive = io.BytesIO()
+            with zipfile.ZipFile(archive, "w") as bundle:
+                bundle.writestr("Home.xml", "".join(xml) + "</home>")
+            scene = apartment_import.convert(archive.getvalue(), desk.nodes.rooms(project))
+            apartment_import.install(desk.db, project, scene)
+
+        def stored():
+            return [desk.db.execute(sql).fetchall() for sql in (
+                "SELECT * FROM node_rooms ORDER BY project,name",
+                "SELECT * FROM house_data ORDER BY project,kind,name",
+                "SELECT * FROM authority ORDER BY project",
+            )]
+
+        before = stored()
+        async with async_playwright() as pw:
+            browser = await pw.chromium.launch(
+                headless=True, executable_path=os.getenv("CHROMIUM"),
+                args=["--disable-dev-shm-usage", "--disable-gpu", "--disable-background-networking"],
+            )
+            try:
+                page = await browser.new_page(viewport={"width": 1366, "height": 768}, reduced_motion="reduce")
+                page.set_default_timeout(10000)
+                errors, external = [], []
+                origin = str(self.site.make_url("/"))
+                page.on("pageerror", lambda e: errors.append(type(e).__name__))
+                page.on("request", lambda r: external.append(r.resource_type) if
+                        r.url.startswith(("http:", "https:")) and not r.url.startswith(origin) else None)
+
+                async def sensors(route):
+                    response = await route.fetch()
+                    data = await response.json()
+                    if data.get("level", 0) >= 3 and data["project"] == first:
+                        readings = [(21.5, 48, True), (20.8, 52, False), (19.5, 47, False),
+                                    (22.6, 63, False), (20.1, 45, False), (21.3, 46, True)]
+                        data["sensors"] = {
+                            room[0]: dict(temperature=t, humidity=h, presence=p)
+                            for room, (t, h, p) in zip(plan, readings, strict=True)
+                        }
+                    await route.fulfill(response=response, json=data)
+
+                async def switch(project):
+                    await page.click("#deskClose")
+                    if not await page.is_visible("#knowledge"):
+                        await page.click("#prefs")
+                    await page.click("#knowledge")
+                    await expect(page.locator("#scope")).to_have_value(first if project == second else second)
+                    await page.fill("#scope", project)
+                    async with page.expect_response(lambda r: "/api/knowledge?" in r.url):
+                        await page.click("#settings button")
+                    await page.click("#library form[method=dialog] button")
+                    await page.click("#roomView")
+                    await expect(page.locator("#deskProject")).to_contain_text(project)
+
+                async def reload():
+                    await page.reload()
+                    await page.wait_for_selector("#roomView")
+                    await page.click("#roomView")
+
+                async def visible_plan():
+                    await expect(page.locator("#apLabels .apName")).to_have_count(len(plan))
+                    await page.wait_for_function("""() => {
+                      const desk=$('desk').getBoundingClientRect();
+                      const inside=id=>{
+                        const r=$(id).getBoundingClientRect();
+                        return r.width>0 && r.left>=desk.left && r.right<=desk.right && r.bottom<=desk.bottom;
+                      };
+                      const names=[...document.querySelectorAll('#apLabels .apName')].map(e=>e.getBoundingClientRect());
+                      return ['apBar','roomFocus','apReadings','apLayerToggle'].every(inside)&&
+                        names.every((r,i)=>names.slice(i+1).every(b=>
+                          r.right<=b.left || r.left>=b.right || r.bottom<=b.top || r.top>=b.bottom));
+                    }""")
+
+                async def check_selection():
+                    # In these two views the old labels crowded out the selected room.
+                    for metric in ("humidity", "presence", "temperature"):
+                        await page.click("#apLayer" + metric)
+                        await expect(page.locator("#apLayer" + metric)).to_have_attribute("aria-pressed", "true")
+                        await visible_plan()
+                        await expect(chosen).to_contain_text("Wohnzimmer")
+                        await expect(page.locator("#apReadings strong")).to_have_text(["21,5 °C", "48 %", "Belegt"])
+                        await chosen.focus()
+                        await expect(chosen).to_be_focused()
+
+                await page.route("**/api/desk?*apartment=live*", sensors)
+                await page.goto(origin)
+                await page.fill("#code", integration.secret("login"))
+                await page.click("#login button")
+                await page.click("#roomView")
+                await expect(page.locator("#apPlan")).to_have_attribute("aria-pressed", "true")
+                chosen = page.locator("#apLabels .apChosen")
+                await expect(chosen).to_contain_text("Wohnzimmer")
+                await expect(chosen.locator("small")).to_have_text("21,5 °C")
+                await expect(page.locator("#apReadings strong")).to_have_text(["21,5 °C", "48 %", "Belegt"])
+                await expect(page.locator("#apSize")).to_contain_text("17,0 m²")
+                await visible_plan()
+                await page.click("#apLayerhumidity")
+                await expect(chosen.locator("small")).to_have_text("48 %")
+                await page.click("#apLayerpresence")
+                await expect(chosen.locator("small")).to_have_text("Belegt")
+                await page.click("#apLayerpresence")
+                await expect(chosen.locator("small")).to_have_count(0)
+                await page.click("#apLayertemperature")
+                await page.locator("#apLabels .apName").filter(has_text="Küche").press("Enter")
+                await expect(page.locator("#roomFocus")).to_have_value("Küche")
+                await expect(chosen).to_contain_text("Küche")
+                await expect(page.locator("#apReadings strong")).to_have_text(["20,8 °C", "52 %", "Frei"])
+                await expect(chosen).to_be_focused()
+                await expect(page.locator("#apLabels .apName")).to_have_count(6)
+                await page.click("#apFocus")
+                await expect(page.locator("#apLabels .apName")).to_have_count(1)
+                await expect(page.locator("#apFocus")).to_have_text("Alle Räume")
+                await page.click("#apFocus")
+                await page.click("#apNext")
+                await page.click("#apPrev")
+                await expect(chosen).to_contain_text("Küche")
+                await page.select_option("#roomFocus", "Wohnzimmer")
+                await page.click("#apSpace")
+                await check_selection()
+                await page.set_viewport_size({"width": 390, "height": 844})
+                await page.click("#apPlan")
+                await check_selection()
+                await page.click("#apLayerToggle")
+                await expect(page.locator("#apLayers button")).to_have_count(4)
+                await page.click("#apLayeritems")
+                await page.keyboard.press("Escape")
+                await expect(page.locator("#apLayerToggle")).to_be_focused()
+                await expect(page.locator("#apLayers")).to_be_hidden()
+                await page.click("#apAdjustToggle")
+                await page.click("#apPlus")
+                await page.click("#apFit")
+                await page.keyboard.press("Escape")
+                await expect(page.locator("#apAdjustToggle")).to_be_focused()
+                await expect(page.locator("#apFull svg path")).to_have_count(1)
+                if await page.evaluate("document.fullscreenEnabled"):
+                    await page.locator("#apFull").press("Enter")
+                    await expect(page.locator("#apFull")).to_have_accessible_name("Vollbild beenden")
+                    await page.click("#apFocus")
+                    await expect(page.locator("#apLabels .apName")).to_have_count(1)
+                    await page.click("#apFocus")
+                    await expect(page.locator("#apLabels .apName")).to_have_count(len(plan))
+                    await page.keyboard.press("Escape")
+                    await expect(page.locator("#apFull")).to_have_accessible_name("Vollbild")
+                    await expect(page.locator("#desk")).to_be_visible()
+
+                await page.set_viewport_size({"width": 320, "height": 640})
+                await page.evaluate("""() => {
+                  $('deskMessage').textContent='Testhinweis zur Anzeige.';
+                  $('deskMessage').hidden=false;
+                  $('desk').scrollTop=0;
+                }""")
+                await page.click("#apSpace")
+                await visible_plan()
+                await expect(chosen).to_contain_text("Wohnzimmer")
+                await page.set_viewport_size({"width": 1366, "height": 768})
+                await page.wait_for_function("""() => Object.keys(localStorage).some(
+                    k=>k.startsWith('b1.rooms.view.')&&localStorage.getItem(k)==='3d')""")
+                await reload()
+                await expect(page.locator("#apSpace")).to_have_attribute("aria-pressed", "true")
+                await switch(second)
+                await expect(page.locator("#apPlan")).to_have_attribute("aria-pressed", "true")
+                await expect(page.locator("#apReadings strong")).to_have_text(["Keine Meldung"] * 3)
+                await page.click("#apSketch")
+                await switch(first)
+                await expect(page.locator("#apSpace")).to_have_attribute("aria-pressed", "true")
+                await switch(second)
+                await expect(page.locator("#apSketch")).to_have_attribute("aria-pressed", "true")
+                await expect(page.locator("#apCanvas")).to_be_hidden()
+                await expect(page.locator("#apReadings")).to_be_empty()
+                self.assertTrue(await page.evaluate("""() => {
+                  const names=Object.keys(localStorage).filter(k=>k.startsWith('b1.rooms.view.'));
+                  return names.length===2 && names.every(k=>/^b1[.]rooms[.]view[.][a-f0-9]{64}$/.test(k))
+                    && names.map(k=>localStorage.getItem(k)).sort().join(',')==='3d,sketch';
+                }"""))
+                await page.add_init_script("""{
+                  const storage=Storage.prototype;
+                  for(const key of ['getItem','setItem']){
+                    const original=storage[key];
+                    storage[key]=function(k,...args){
+                      if(k.startsWith('b1.rooms.'))throw new DOMException('Storage disabled');
+                      return original.call(this,k,...args);
+                    };
+                  }
+                }""")
+                await reload()
+                await expect(page.locator("#apPlan")).to_have_attribute("aria-pressed", "true")
+                await page.click("#apSpace")
+                await expect(chosen).to_be_visible()
+                self.assertEqual(stored(), before)
+                await page.click("#apSketch")
+                await page.evaluate("() => {window.Worker=class {constructor(){throw Error('kein Worker')}}}")
+                await page.click("#apSpace")
+                await expect(page.locator("#apNote")).to_contain_text("nicht verfügbar")
+                await expect(page.locator("#floorModel")).to_be_visible()
+                await expect(page.locator("#apCanvas")).to_be_hidden()
+                await reload()
+                await expect(chosen).to_be_visible()
+                desk.set_policy(second, 0, dict(nodes=0, home=0, house=0))
+                await page.evaluate("() => refresh()")
+                await expect(page.locator("#desk")).to_be_hidden()
+                await expect(page.locator("#apLabels")).to_be_empty()
+                await expect(page.locator("#apReadings")).to_be_empty()
+                await page.click("#roomView")
+                await expect(page.locator("#deskProject")).to_contain_text(second)
+                await expect(page.locator("#apStage")).to_be_hidden()
+                self.assertFalse(errors or external)
+            finally:
+                await browser.close()
+
     async def test_plan_device(self):
         import io
         import zipfile
@@ -202,8 +432,14 @@ class Browser(baseline.Browser):
                 await page.click("#dvClose")
                 await expect(page.locator("#discoveryList")).to_contain_text("Fernseher Testmodell")
                 await page.click("#roomView")
+                await expect(page.locator("#apPlan")).to_have_attribute("aria-pressed", "true")
                 await page.wait_for_selector("#apLabels .apPin")
+                await page.wait_for_function("() => window.hit && Number($('apCanvas').dataset.frame)===hit[2]")
+                await page.click("#apSpace")
+                await page.click("#apLayerToggle")
                 await page.click("#apLayeritems")
+                await page.keyboard.press("Escape")
+                await expect(page.locator("#apLayerToggle")).to_be_focused()
                 await page.wait_for_function("() => window.hit && Number($('apCanvas').dataset.frame)===hit[2]")
                 point = await page.evaluate("""() => {
                     const el=$('apCanvas');
@@ -344,7 +580,11 @@ class Browser(baseline.Browser):
                     await page.wait_for_selector('#deviceView[open][data-model="ks7090"] #dvCanvas[aria-busy=false]')
                     await expect(page.locator("#dvRoom")).to_have_text("Wohnzimmer")
                     await page.click("#dvClose")
-                    await page.locator("#roomContents .dvRoomDevice").filter(has_text="Fernseher").click()
+                    directory = page.get_by_role("group", name="Geräteverzeichnis und Verbindungsstatus")
+                    await expect(directory.locator(".roomDirectoryHead span")).to_have_text(
+                        ["Geräteverzeichnis", "Verbindung"]
+                    )
+                    await directory.locator(".dvRoomDevice").filter(has_text="Fernseher").click()
                     await expect(page.locator("#dvTitle")).to_have_text("Fernseher")
                     await page.select_option("#dvPart", label="Display")
                     rpc.save(desk.discovery.path, {"at": time.monotonic(), "status": "ready", "items": []})
@@ -361,6 +601,7 @@ class Browser(baseline.Browser):
                     await page.click("#apSpace")
                     await page.wait_for_selector("#apCanvas[data-frame]")
                     await expect(page.locator("#apLabels button")).to_have_text("Wohnzimmer")
+                    await page.click("#apLayerToggle")
                     await page.click("#apLayeritems")
                     await expect(page.locator("#apLayeritems")).to_have_attribute("aria-pressed","false")
                     await page.click("#apPlace summary")
@@ -369,6 +610,12 @@ class Browser(baseline.Browser):
                     await page.select_option("#apDevice", label="Fernseher")
                     await page.fill("#apX","48")
                     await page.fill("#apY","61")
+                    # The editor must not scroll the draft out of the visible desk.
+                    await page.wait_for_function("""() => {
+                      const plan=$('apStage').getBoundingClientRect();
+                      return plan.top>=$('deskSwitch').getBoundingClientRect().bottom-1 &&
+                        plan.bottom<=$('desk').getBoundingClientRect().bottom+1;
+                    }""")
                     await page.click("#apSave")
                     await confirm("Mittelpunkt")
                     await expect(page.locator("#apRemove")).to_be_visible()

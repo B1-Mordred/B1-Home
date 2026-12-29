@@ -13,6 +13,7 @@ import test_survey as survey
 
 from app import apartment as plan
 from app import apartment_import as importer
+from app import storage
 from app.nodes import twin
 
 P = home.P
@@ -314,6 +315,57 @@ class ModelLinks(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.house.state(P)["twins"])
         r = next(r for r in (await self.read())["devices"] if r["id"] == self.ids[0])
         self.assertEqual(r["pose"], manual)
+        self.assertFalse(self.sim.writes or self.second.writes)
+
+    @unittest.skipUnless(storage.cipher, "SQLCipher im Docker-Image")
+    async def test_existing_plan_through_encrypted_update(self):
+        """Check the real memory schema, including the manual position behind a linked mesh."""
+        from contextlib import closing
+        from test_checkpoint import Checkpoint
+
+        await self.install_scene()
+        pose = dict(id=self.ids[0], room=NAME, x=45, y=55, z=20, angle=15, size=34)
+        await self.confirm(await self.req("position", **pose))
+        await self.confirm(await self.req("twin", **self.link))
+        self.assertTrue(self.house.items(P, "position"))
+        self.assertTrue(self.house.items(P, "twin"))
+        self.assertTrue(self.house.items(P, "scene"))
+        self.assertEqual(self.house.items(P, "apartment")["scene"], self.scene)
+
+        def inventory(db):
+            return [list(map(tuple, db.execute(sql))) for sql in (
+                "SELECT * FROM node_rooms ORDER BY project,name",
+                "SELECT * FROM house_data ORDER BY project,kind,name",
+                "SELECT * FROM wled_lights ORDER BY project,device",
+                "SELECT * FROM authority ORDER BY project",
+                "SELECT * FROM emergency",
+            )]
+
+        before = inventory(self.d.db)
+        # Reuse the disposable update fixture for its other databases and workspace.
+        copy = Checkpoint()
+        self.addCleanup(copy.doCleanups)
+        copy.setUp()
+        relative = "state/memory.sqlite"
+        storage.export(self.root / "memory.sqlite", copy.source / relative, copy.master)
+        copy.create()
+        copy.call("update-check", copy.ident)
+        copy.call("update-compare", copy.ident)
+        copy.call("update-config", copy.ident)
+        self.assertEqual(inventory(self.d.db), before)
+        # Recovery is for inspection only. A newer revocation must still win.
+        await self.confirm(await self.req("twin", **dict(self.link, piece=None)))
+        self.grant(0)
+        revoked = inventory(self.d.db)
+        self.assertNotEqual(revoked, before)
+        storage.export(self.root / "memory.sqlite", copy.source / relative, copy.master)
+        self.assertRaises(ValueError, copy.call, "update-compare", copy.ident)
+        copy.call("update-recover", copy.ident)
+        for folder, expected in ((copy.source, revoked), (copy.output, before)):
+            self.assertFalse(storage.plain(folder / relative))
+            with closing(storage.sealed(folder / relative, copy.master)) as db:
+                self.assertEqual(inventory(db), expected)
+        self.assertEqual(inventory(self.d.db), revoked)
         self.assertFalse(self.sim.writes or self.second.writes)
 
     async def test_invalid_or_replaced_scene_and_revocation(self):

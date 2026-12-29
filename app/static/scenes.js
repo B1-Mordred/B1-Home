@@ -198,6 +198,8 @@ window.roomScene=({show,action,wled,gallery})=>{
   const svg=$("floorModel"),select=$("roomFocus"),contents=$("roomContents");
   let rooms=[],devices=[],lamps=[],selected="",revision=0,project="",hasCameras=false,hasScene=false;
   const directory=element("div",undefined,"dvRoomList");
+  directory.setAttribute("role","group");
+  directory.setAttribute("aria-label","Geräteverzeichnis und Verbindungsstatus");
   const targets=new Map();
   function reset(){
     targets.clear();project="";
@@ -208,9 +210,9 @@ window.roomScene=({show,action,wled,gallery})=>{
     select.replaceChildren();svg.replaceChildren();contents.replaceChildren();directory.replaceChildren();
     $("roomStudio").hidden=true;
   }
-  function choose(name,id){
+  function choose(name,id,openLight=false){
     select.value=name;selected=id||"";
-    view();
+    view(openLight);
   }
   function drawing(){
     svg.replaceChildren();
@@ -270,7 +272,7 @@ window.roomScene=({show,action,wled,gallery})=>{
       sceneShape(group,"text",{x:cx,y:cy,"font-size":size},name||"Ohne Raum");
       lights.forEach((lamp,i)=>{
         const [px,py]=project(x+w*(i+1)/(lights.length+1),y+h*.28);
-        const marker=interactive(svg,lamp.name,()=>choose(name,lamp.device));
+        const marker=interactive(svg,lamp.name,()=>choose(name,lamp.device,true));
         const radius=Math.min(.57*unit,w/(lights.length+1)*.32,h*.096);
         sceneShape(marker,"circle",{cx:px,cy:py,r:radius*1.7,class:"floorHalo"});
         sceneShape(marker,"circle",{cx:px,cy:py,r:radius,class:"lampPin","stroke-width":radius*.24});
@@ -287,12 +289,18 @@ window.roomScene=({show,action,wled,gallery})=>{
       if(!entries.some(r=>r.id===d.id))
         directory.append(element("p",d.name+(d.online===false?" · offline":"")));
     }
+    // The directory reports connectivity independently of the light reading.
+    if(entries.length){
+      const heading=element("div",undefined,"roomDirectoryHead");
+      heading.append(element("span","Geräteverzeichnis"),element("span","Verbindung"));
+      directory.append(heading);
+    }
     for(const d of entries)directory.append(gallery.button(d));
     if(!directory.childElementCount&&!lamps.some(r=>(r.room||"")===room))
       directory.append(element("small",room?"Keine Geräte zugeordnet.":"Noch kein Raum eingerichtet."));
     directory.hidden=!directory.childElementCount;
   }
-  function view(){
+  function view(openLight){
     revision++;
     const room=select.value;
     drawing();
@@ -305,7 +313,7 @@ window.roomScene=({show,action,wled,gallery})=>{
       const choice=element("select");
       choice.setAttribute("aria-label","Leuchte");
       for(const row of lights)choice.add(new Option(row.name,row.device));
-      choice.value=lamp.device;choice.onchange=()=>choose(room,choice.value);
+      choice.value=lamp.device;choice.onchange=()=>choose(room,choice.value,true);
       const intensity=element("input"),level=element("output"),color=element("select");
       intensity.type="range";intensity.min=1;intensity.max=lamp.maximum;
       intensity.value=Math.min(target?.brightness??30,lamp.maximum);
@@ -330,7 +338,12 @@ window.roomScene=({show,action,wled,gallery})=>{
         }catch{if(revision===token)reply.textContent="Ausschalten nicht bestätigt.";}
       });
       reply.setAttribute("role","status");
-      contents.append(choice,l,tone,element("small","Zielwert · maximal "+lamp.maximum+" %"),apply,off,reply);
+      // Keep reported values in the plan separate from unconfirmed light targets.
+      const controls=element("details",undefined,"roomLightControls");
+      controls.open=openLight||!hasScene;
+      controls.append(element("summary","Licht bedienen"),choice,l,tone,
+        element("small","Zielwert · maximal "+lamp.maximum+" %"),apply,off,reply);
+      contents.append(controls);
     }
     contents.append(directory);showDevices();
   }

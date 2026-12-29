@@ -1,25 +1,61 @@
 # Räume und Wohnungsmodell
 
-Unter **Räume** öffnet JARVIS bei vorhandenem Sweet-Home-3D-Modell die 3D-Ansicht.
-**Geräte → Hausautomation** bietet denselben Einstieg. Die Skizze und ihre
-Lichtbedienung bleiben verfügbar. Alle Modelle und Skripte kommen vom lokalen
-Webdienst. Die Ansicht benötigt weder eine Cloud noch eine eigene GPU.
+Unter **Räume** und **Geräte → Hausautomation → Interaktiven Grundriss öffnen**
+führt der erste Aufruf bei einem passenden Sweet-Home-3D-Modell zur **2D**-Übersicht.
+Ohne Import öffnet sich zunächst die **Skizze**. Mit den nötigen Projektfreigaben
+stehen bei hinterlegten Räumen auch die vereinfachte Draufsicht und **3D** bereit.
+Modelle und Skripte kommen vom lokalen Webdienst. Die Ansicht braucht keine
+Cloud und keine eigene GPU.
 
 ## Bedienen
 
-- In 3D drehen und neigen durch Ziehen. Umschalt und Ziehen verschiebt den Plan.
-  In 2D verschiebt einfaches Ziehen die Draufsicht. Das Mausrad, zwei Finger oder
-  die Plus- und Minustasten ändern den Zoom. Pfeiltasten und die Taste 0
-  funktionieren bei ausgewählter Zeichenfläche. Der Vollbildknopf vergrößert den Plan.
-- Auf eine Raumfläche klicken, um ihre Daten auszuwählen. Ein Klick auf den
-  Raumnamen öffnet den Raum einzeln. **Alle Räume** kehrt zur Übersicht zurück.
+- Raumfläche oder Raumnamen antippen oder den Raum in der Liste auswählen.
+  Die Kontur mit den vier Eckmarken übernimmt die aktuelle JARVIS-Farbe.
+  **Raum öffnen** vergrößert die Auswahl, **Alle Räume** kehrt zur Übersicht
+  zurück. Am großen Bildschirm wechseln auch die Pfeile neben dem Zähler den Raum.
+- **Temperatur**, **Feuchte** oder **Anwesenheit** unter dem Plan wählen.
+  Erneutes Antippen blendet den Wert im Plan aus. Bei wenig Platz haben der
+  ausgewählte Raum und die Namen Vorrang. Die Liste bietet alle Räume mit
+  vollständigem Namen an. Maße, Fläche und Messwerte stehen neben dem Plan,
+  auf schmalen Bildschirmen direkt darunter.
+- Über **Ebenen** Möbel, Geräte, Licht und Saugerfahrweg einzeln einblenden.
+  In 2D folgen die Möbellinien den sichtbaren Modellflächen. In 3D bleibt
+  das importierte Netz mit Höhen und überlappenden Bauteilen erhalten.
+- In 3D durch Ziehen drehen und neigen. Umschalt und Ziehen verschiebt den Plan.
+  In 2D genügt einfaches Ziehen. Mit Mausrad, zwei Fingern oder den Plus- und
+  Minustasten zoomen. Pfeiltasten und die Taste 0 funktionieren bei ausgewählter
+  Zeichenfläche. Auf kleinen Bildschirmen bündelt die Lupe **Ansicht anpassen**
+  die Tasten für Drehen, Zoomen und Einpassen. Escape schließt ein geöffnetes
+  Menü und gibt der zugehörigen Taste den Fokus zurück.
+- **Vollbild** nutzt den ganzen Bildschirm für den Plan. Über **Vollbild beenden**
+  oder Escape zur Raumansicht zurückkehren. Bei fehlender Unterstützung für
+  Worker, OffscreenCanvas oder die Dekompression steht die Skizze bereit.
 - Im lokalen Chat „Öffne den Grundriss“ oder „Zeig mir das Wohnzimmer“ eingeben.
   Für Sprachbefehle im angemeldeten Browser gilt die persönliche Freigabe für
   Werkstatt und Raumstatus mit den zugehörigen Projektfreigaben ab Stufe 3.
   Ein eindeutiger eingerichteter Raumname wird lokal erkannt. Keine Navigation
   im Privatmodus oder über eine gemeinsam genutzte Sprachsitzung.
-- Die Ebenen lassen sich einzeln ein- und ausblenden. Bei fehlender Unterstützung
-  für Worker, OffscreenCanvas oder die Dekompression steht die Skizze bereit.
+
+## Ansicht und Updates
+
+JARVIS merkt sich die über **2D**, **3D** oder **Skizze** gewählte Ansicht
+pro Projekt im jeweiligen Browser. Die Einstellung gilt für dieselbe Webadresse
+einschließlich Protokoll und Port. Im lokalen Browserspeicher stehen dafür ein
+Zufallswert und die Ansicht unter einer daraus und aus dem Projektnamen abgeleiteten
+Kennung. Die Einstellung enthält keine Raumnamen, Messwerte, Zugangsdaten oder
+Freigaben. Wer denselben Browser verwendet, teilt diese Ansichtswahl.
+Bei gesperrtem oder geleertem Browserspeicher ist die Ansicht weiterhin bedienbar.
+Das Platzieren, das Öffnen per Sprachbefehl und die automatische Ausweichansicht
+überschreiben die Wahl nicht.
+
+Die Darstellung nutzt die vorhandenen Projekt- und Modelldaten ohne Schemawechsel.
+Ein gültiger Import, bestehende Geräteverknüpfungen, manuelle Positionen und
+Lichtszenen bleiben erhalten. Zur Umstellung ist kein erneuter Import nötig.
+Vor einem späteren Betriebsupdate offene Entwürfe abschließen und die
+[Updatesicherung mit geprüftem Rückweg](UPDATESICHERUNG.md) verwenden.
+Die Browserpräferenz bleibt auf dem Endgerät. Beim Nachtest Raumzahl, Maße,
+Modell und Verknüpfungen mit dem gesicherten Stand vergleichen und aktuelle
+Sperren beachten. Die Prüfung der Ansicht erfordert keinen Schaltbefehl.
 
 ## Geräte und Messwerte
 
@@ -71,7 +107,12 @@ oder Sensordaten. Die bisherigen Gerätesteuerungen behalten ihre Freigaben.
 - **Licht** liest gekoppelte WLED-Controller. Helligkeit und nach Segmentlänge
   gewichtete Grundfarbe ergeben eine angenäherte Lichtwirkung. Effekte werden
   statisch dargestellt. Ohne Position gilt das Licht für den Raum. Bei
-  unbekannter Farbe erscheint nur die verfügbare Helligkeit.
+  unbekannter Farbe erscheint nur die verfügbare Helligkeit. Die gemeldete
+  Lichtfarbe bleibt beim Wechsel des Konsolenmodus erhalten. Unter **Licht
+  bedienen** stehen die Zielwerte und die bisherigen Bedienelemente. Das
+  Ausblenden der Ebene schaltet keine Leuchte. Die Spalte **Verbindung** im
+  Geräteverzeichnis bezieht sich auf die Geräteerkennung. Die Helligkeit kann
+  bereits vorliegen, während der Verbindungsstatus dort noch unbekannt ist.
 - **Temperatur** und **Feuchte** zeigen ab Stufe 3 den Mittelwert frischer,
   freigegebener Sensoren je Raum. **Anwesenheit** nutzt die bestehende
   Raumbelegung. Fehlende Werte gelten als unbekannt.

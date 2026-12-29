@@ -30,6 +30,8 @@ function draw(o){
   const w=o.w,h=o.h,k=o.dpr;
   const canvas=new OffscreenCanvas(w,h),ctx=canvas.getContext("2d");
   const c=Math.cos(angle),s=Math.sin(angle),t=Math.sin(tilt),u=Math.cos(tilt);
+  const plan=u<.001;
+  const accent=alpha=>"rgba("+o.ring+","+alpha+")";
   const view=rooms.filter(r=>!focus||r.name===selected);
   const relevant=n=>!focus||n===selected;
   const lookup=new Map(rooms.map(r=>[r.name,r]));
@@ -38,8 +40,8 @@ function draw(o){
     for(const z of [-8,focus?166:112])corners.push([x*c-y*s,(s*x+y*c)*t-z*u]);
   const xs=corners.map(v=>v[0]),ys=corners.map(v=>v[1]);
   const x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys);
-  const scale=Math.min((w-26*k)/(x1-x0),(h-64*k)/(y1-y0))*zoom;
-  const dx=(w-scale*(x0+x1))/2+pan[0]*w,dy=(h-33*k-scale*(y0+y1))/2+pan[1]*h;
+  const scale=Math.min((w-8*k)/(x1-x0),(h-10*k)/(y1-y0))*zoom;
+  const dx=(w-scale*(x0+x1))/2+pan[0]*w,dy=(h-scale*(y0+y1))/2+pan[1]*h;
   const project=(x,y,z=0)=>[dx+(c*x-s*y)*scale,dy+((s*x+c*y)*t-z*u)*scale,(s*x+c*y)*u+z*t];
   const transform={c,s,t,u,scale:scale/k,dx:dx/k,dy:dy/k};
   const original=scene?scene.pieces:rooms.flatMap(r=>r.objects.filter(v=>v.kind==="furniture").map(
@@ -65,9 +67,8 @@ function draw(o){
   const lightSources=lights.filter(v=>v.rgb&&v.brightness>0&&relevant(v.room)).slice(0,20);
   ctx.save();
   ctx.setTransform(scale*c,scale*s*t,-scale*s,scale*c*t,dx,dy);
-  ctx.lineWidth=.63*k/scale;ctx.strokeStyle="#74afc520";
   for(const R of view){
-    ctx.shadowColor="#000a";ctx.shadowBlur=k*20;ctx.shadowOffsetY=8*k;
+    ctx.shadowColor="#0008";ctx.shadowBlur=k*12;ctx.shadowOffsetY=5*k;
     ctx.fillStyle="#040e1b";ctx.fillRect(R.x-6,R.y-6,R.width+12,R.depth+12);
   }
   ctx.shadowBlur=0;ctx.shadowOffsetY=0;
@@ -75,29 +76,21 @@ function draw(o){
     const {x,y,width:b,depth:d}=r;
     ctx.save();ctx.beginPath();ctx.rect(x-1,y-1,b+2,d+2);ctx.clip();
     const g=ctx.createLinearGradient(x,y,x+b,y+d);
-    const chosen=r.name===selected;
-    g.addColorStop(0,chosen?"#06576e":"#183248");g.addColorStop(1,chosen?"#15768b":"#335367");
+    g.addColorStop(0,"#10263a");g.addColorStop(1,"#081929");
     ctx.fillStyle=g;ctx.fillRect(x-2,y-2,b+4,d+4);
-    const pitch=Math.max(20,Math.ceil(8*k/scale/20)*20);
-    ctx.beginPath();
-    for(let i=0;i<d;i+=pitch){
-      ctx.moveTo(x,y+i);ctx.lineTo(x+b,y+i);
-      for(let j=40+(i/pitch%3)*53;j<b;j+=pitch*8){ctx.moveTo(x+j,y+i);ctx.lineTo(x+j,y+i+pitch);}
-    }
-    ctx.stroke();
-    if(chosen){
-      ctx.lineWidth=3*k/scale;ctx.strokeStyle="#58deed";ctx.shadowColor="#21cee8";ctx.shadowBlur=10*k;ctx.strokeRect(x,y,b,d);ctx.shadowBlur=0;
+    if(r.name===selected){
+      ctx.fillStyle=accent(.075);ctx.fillRect(x,y,b,d);
     }
     for(const L of lightSources)if(L.room===r.name){
-      const gr=ctx.createRadialGradient(L.x,L.y,0,L.x,L.y,Math.max(120,310-L.z*.25));
+      const gr=ctx.createRadialGradient(L.x,L.y,0,L.x,L.y,Math.max(100,190-L.z*.25));
       const rgb=L.rgb.join(",");
-      gr.addColorStop(0,"rgba("+rgb+","+.84*Math.sqrt(L.brightness/100)+")");
+      gr.addColorStop(0,"rgba("+rgb+","+.48*Math.sqrt(L.brightness/100)+")");
       gr.addColorStop(1,"rgba("+rgb+",0)");
       ctx.globalCompositeOperation="screen";ctx.fillStyle=gr;ctx.fillRect(x,y,b,d);
     }
     ctx.restore();
   }
-  for(const [area,,x,y,b,d,height,angle] of items){
+  if(!plan)for(const [area,,x,y,b,d,height,angle] of items){
     if(!relevant(area)||height<3)continue;
     ctx.save();ctx.translate(x,y);ctx.rotate(angle);
     ctx.shadowColor="#00111dbe";ctx.shadowBlur=Math.min(24*k,scale*9);ctx.shadowOffsetX=scale*3;ctx.shadowOffsetY=scale*5;
@@ -106,7 +99,10 @@ function draw(o){
   ctx.restore();
   const pic=ctx.getImageData(0,0,w,h),pixels=new Uint32Array(pic.data.buffer);
   const hits=linked.size?new Uint16Array(w*h):null;
-  let hit=0;
+  // Derive the plan from the visible triangles, including actual cutouts and
+  // mirrored pieces. Linked devices keep their surface colour and hit target.
+  const footprints=plan&&show.items?new Uint16Array(w*h):null;
+  let hit=0,piece=0,serial=0;
   const depth=new Float32Array(w*h);depth.fill(-1e8);
   const pack=(r,g,b)=>(255<<24)|(Math.min(255,b)<<16)|(Math.min(255,g)<<8)|Math.min(255,r);
   function paint(color,f,x,y,z,room){
@@ -130,7 +126,12 @@ function draw(o){
      for(let x=x0;x<=x1;x++,k++,f+=m,g+=p){
        if(f<-.00001||g<-.00001||f+g>1.00001)continue
        const z=A[2]+f*db+g*dc
-       if(z>=depth[k]-.0001){depth[k]=z;pixels[k]=color;if(hits)hits[k]=hit;}
+       if(z>=depth[k]-.0001){
+         depth[k]=z;
+         if(footprints)footprints[k]=piece;
+         if(!piece)pixels[k]=color;
+         if(hits)hits[k]=hit;
+       }
      }
    }
  }
@@ -195,7 +196,12 @@ function draw(o){
     const railing=height<=105;
     const solid=(start,end)=>{
       const cut=railing?12:Math.min(height,56);
-      beam(start,end,0,cut,width,0x93b8cc);beam(start,end,cut,2,width,0xc0e2ef);
+      if(plan){
+        beam(start,end,0,cut,width,0x061625);
+        beam(start,end,cut,2,Math.min(width,1.65*k/scale),0x7192a9);
+      }else{
+        beam(start,end,0,cut,width,0x597c92);beam(start,end,cut,2,width,0x91afc0);
+      }
     };
     let cursor=lo;
     const cuts=[];
@@ -206,12 +212,15 @@ function draw(o){
     }
     for(const [left,right,glass] of cuts.sort((a,b)=>a[0]-b[0])){
       solid(cursor,left);
-      beam(left,right,0,2,width,0x69869b);
+      beam(left,right,0,2,width,0x0b1f30);
       if(glass){
-        beam(left,right,0,35,width,0x52819b);beam(left,right,35,3,width,0x49a6c1);
-        beam(left,right,38,28,4,0x53cfe0);beam(left,right,66,2,6,0xc2f8ff);
+        if(!plan){
+          beam(left,right,0,35,width,0x3c6176);beam(left,right,35,3,width,0x597b90);
+          beam(left,right,38,28,4,0x59889b);
+        }
+        beam(left,right,66,2,plan?1.5*k/scale:5,0xa9d2e6);
         for(const v of [left,right,(left+right)/2])beam(v-1.6,v+1.6,0,68,6,0xcef5fa);
-      }else for(const v of [left,right])beam(v-1.5,v+1.5,0,56,width,0xcfac73);
+      }else for(const v of [left,right])beam(v-1.5,v+1.5,0,56,width,0x87a9bb);
       cursor=Math.max(cursor,right);
     }
     solid(cursor,hi);
@@ -223,10 +232,11 @@ function draw(o){
   // Rasterize the original triangles. The oblique camera uses a depth buffer, including
   // objects which overlap in plan (chairs, tabletops, shelves and suspended objects).
   for(const [area,index,x,y,b,d,H,ang,el,mirror,override,ref] of items){
-    hit=ref||0;
     if(!relevant(area))continue;
+    hit=ref||0;
+    piece=footprints&&!ref?++serial:0;
     const shape=shapes[index];
-    if(!shape){block(x,y,el,b,d,H,0x87a9bb,ang,area);continue;}
+    if(!shape){block(x,y,el,b,d,H,0x37586f,ang,area);continue;}
     const ca=Math.cos(ang),sa=Math.sin(ang);
     const v=[[0,0,0],[0,0,0],[0,0,0]],vs=[[0,0,0],[0,0,0],[0,0,0]];
     const [A,B,C]=v;
@@ -246,11 +256,11 @@ function draw(o){
       const sign=(nx*s*u+ny*c*u+nz*t)>0?1:-1;
       const f=.59+.43*Math.max(0,sign*(-.36*nx-.23*ny+.9*nz)/length)+.08*Math.abs(nz)/length;
       const color=override??(shape.getUint8(j+18)<<16|shape.getUint8(j+19)<<8|shape.getUint8(j+20));
-      const red=43+(color>>16)*.69,green=68+((color>>8)&255)*.63,blue=84+(color&255)*.62;
+      const red=18+(color>>16)*.29,green=49+((color>>8)&255)*.31,blue=73+(color&255)*.31;
       tri(vs[0],vs[1],vs[2],paint(red<<16|green<<8|blue,f,A[0],A[1],A[2],area));
     }
   }
-  hit=0;
+  hit=piece=0;
   if(show.vacuum&&trail?.position&&!devices.some(d=>d.moving&&linked.has(d.piece))){
     const [x,y,name]=trail.position,r=lookup.get(name);
     if(r)devices.push({room:name,kind:"vacuum",pose:{x:x-r.x,y:y-r.y,z:0,size:35,angle:0},robot:true});
@@ -282,18 +292,50 @@ function draw(o){
       else block(X,Y,Z,b*unit,d*unit,h*unit,color,a,row.room);
     }
   }
+  if(footprints){
+    const step=Math.max(1,Math.round(k));
+    for(let i=0;i<footprints.length;i++){
+      const id=footprints[i];if(!id)continue;
+      const edge=footprints[i-step]!==id||footprints[i+step]!==id||
+        footprints[i-step*w]!==id||footprints[i+step*w]!==id||
+        Math.abs(depth[i]-depth[i-step])>12||Math.abs(depth[i]-depth[i-step*w])>12;
+      const base=pixels[i],f=edge?.60:.08;
+      pixels[i]=pack((base&255)*(1-f)+118*f,((base>>8)&255)*(1-f)+156*f,((base>>16)&255)*(1-f)+181*f);
+    }
+  }
   ctx.putImageData(pic,0,0);
-  if(u<.001)for(const [x,y,b,d,angle,e,mirror,sashes] of openings){
+  if(plan)for(const [x,y,b,d,angle,e,mirror,sashes] of openings){
     if(e>40||focus&&(x<R.x-18||x>R.x+R.width+18||y<R.y-18||y>R.y+R.depth+18))continue;
     ctx.save();ctx.setTransform(scale*c,scale*s,-scale*s,scale*c,dx,dy);ctx.translate(x,y);
     ctx.rotate(angle);if(mirror)ctx.scale(-1,1);
-    ctx.strokeStyle="#ffdda5";ctx.lineWidth=k/scale;
+    ctx.strokeStyle="#88a8bb";ctx.lineWidth=k/scale;ctx.setLineDash([3*k/scale,2*k/scale]);
     for(const [ax,ay,width,start,end] of sashes){
       const X=(ax-.5)*b,Y=(.5-ay)*d,r=width*b;
       if(r<=0)continue;
       ctx.beginPath();ctx.arc(X,Y,r,-start,-end,start<end);ctx.lineTo(X,Y);ctx.stroke();
     }
     ctx.restore();
+  }
+  const chosen=lookup.get(selected);
+  if(chosen){
+    const {x,y,width:b,depth:d}=chosen;
+    const inset=Math.min(b/7,d/7,4+2*k/scale),tick=Math.min(b*.15,d*.15,11*k/scale);
+    ctx.save();ctx.setTransform(scale*c,scale*s*t,-scale*s,scale*c*t,dx,dy);
+    ctx.strokeStyle=accent(.93);ctx.lineWidth=1.6*k/scale;ctx.shadowColor=accent(.8);ctx.shadowBlur=8*k;
+    ctx.strokeRect(x+inset,y+inset,b-2*inset,d-2*inset);
+    ctx.shadowBlur=0;ctx.lineWidth=2*k/scale;ctx.beginPath();
+    for(const i of [1,-1])for(const j of [1,-1]){
+      const X=x+(i===1?0:b)+i*inset*1.9,Y=y+(j===1?0:d)+j*inset*1.9;
+      ctx.moveTo(X+i*tick,Y);ctx.lineTo(X,Y);ctx.lineTo(X,Y+j*tick);
+    }
+    ctx.stroke();ctx.restore();
+  }
+  for(const light of lightSources){
+    if(!light.placed)continue;
+    const [x,y]=project(light.x,light.y,light.z);
+    ctx.fillStyle=ctx.strokeStyle="rgb("+light.rgb.join(",")+")";
+    ctx.beginPath();ctx.arc(x,y,3*k,0,Math.PI*2);ctx.fill();
+    ctx.lineWidth=k;ctx.beginPath();ctx.arc(x,y,5.5*k,0,Math.PI*2);ctx.stroke();
   }
   if(trail&&show.vacuum){
     ctx.lineWidth=2.2*k;ctx.strokeStyle="#86ffce";ctx.lineJoin="round";

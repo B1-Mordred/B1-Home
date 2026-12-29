@@ -1305,55 +1305,78 @@
   <section id="rooms" hidden>
     <div id="roomStudio" hidden>
       <div id="apartment" hidden>
-        <div class="apBar">
+        <div id="apBar" hidden>
           <div class="apMode" role="group" aria-label="Grundrissansicht">
-            <button type="button" id="apPlan">2D</button><button type="button" id="apSpace">3D</button>
-            <button type="button" id="apSketch">Skizze</button>
+            <button type="button" id="apPlan" data-icon="plan">2D</button>
+            <button type="button" id="apSpace" data-icon="box">3D</button>
+            <button type="button" id="apSketch" data-icon="sketch">Skizze</button>
           </div>
-          <button type="button" id="apFocus">Raum öffnen</button>
-          <button type="button" id="apFull" title="Vollbild" aria-label="Vollbild">⛶</button>
-          <output id="apSize"></output>
+          <div id="apAdjust">
+            <button type="button" id="apAdjustToggle" data-icon="adjust" aria-expanded="false" aria-controls="apCamera" aria-label="Ansicht anpassen" title="Ansicht anpassen"></button>
+            <div id="apCamera" role="group" aria-label="Ansicht anpassen">
+              <button type="button" id="apLeft" title="Links drehen" aria-label="Links drehen" data-icon="left"></button>
+              <button type="button" id="apRight" title="Rechts drehen" aria-label="Rechts drehen" data-icon="right"></button>
+              <button type="button" id="apMinus" title="Verkleinern" aria-label="Verkleinern" data-icon="minus"></button>
+              <button type="button" id="apPlus" title="Vergrößern" aria-label="Vergrößern" data-icon="plus"></button>
+              <button type="button" id="apFit" title="Einpassen" aria-label="Einpassen" data-icon="fit"></button>
+            </div>
+          </div>
+          <div id="apLayerMenu">
+            <button type="button" id="apLayerToggle" data-icon="layers" aria-controls="apLayers" aria-expanded="false">Ebenen</button>
+            <div id="apLayers" role="group" aria-label="Ebenen" hidden></div>
+          </div>
+          <button type="button" id="apFull" title="Vollbild" aria-label="Vollbild" data-icon="expand"><span>Vollbild</span></button>
         </div>
-        <div id="apStage">
-          <canvas id="apCanvas" tabindex="0" aria-label="Grundriss. Ziehen oder Pfeiltasten zum Drehen, Umschalt und Ziehen zum Verschieben, Mausrad oder zwei Finger zum Zoomen, Null zum Einpassen."></canvas>
-          <div id="apLabels"></div>
-          <div id="apCamera">
-            <button type="button" id="apLeft" aria-label="Links drehen">↶</button>
-            <button type="button" id="apRight" aria-label="Rechts drehen">↷</button>
-            <button type="button" id="apMinus" aria-label="Verkleinern">−</button>
-            <button type="button" id="apPlus" aria-label="Vergrößern">+</button>
-            <button type="button" id="apFit" aria-label="Einpassen">⤢</button>
+        <div id="apMap">
+          <div id="apStage">
+            <canvas id="apCanvas" tabindex="0" aria-label="Grundriss. Ziehen oder Pfeiltasten zum Drehen, Umschalt und Ziehen zum Verschieben, Mausrad oder zwei Finger zum Zoomen, Null zum Einpassen."></canvas>
+            <div id="apLabels"></div>
+          </div>
+          <svg id="floorModel" role="group" aria-label="Räume im Grundriss"></svg>
+          <div id="apTools" hidden>
+            <div id="apMetrics" role="group" aria-label="Messwert im Grundriss"></div>
+            <div id="apNav" role="group" aria-label="Raum wechseln">
+              <button type="button" id="apPrev" title="Vorheriger Raum" aria-label="Vorheriger Raum" data-icon="prev"></button>
+              <span id="apIndex"></span>
+              <button type="button" id="apNext" title="Nächster Raum" aria-label="Nächster Raum" data-icon="next"></button>
+            </div>
+          </div>
+          <div id="apRobotPanel" hidden>
+            <label>Sauger<select id="apRobot"></select></label>
+            <label>Karte<select id="apTurn"><option value="auto">Automatisch</option><option value="0">0°</option><option value="1">90°</option><option value="2">180°</option><option value="3">270°</option></select></label>
+            <span id="apTrace"></span>
+          </div>
+          <div id="apNote" role="status"></div>
+        </div>
+        <div class="studioReadout">
+          <div id="apSummary">
+            <small id="roomPlanLabel"></small>
+            <div id="apSelection">
+              <select id="roomFocus" aria-label="Raum"></select>
+              <output id="apSize"></output>
+              <button type="button" id="apFocus" hidden></button>
+            </div>
+            <div id="apReadings"></div>
+          </div>
+          <div id="apActions">
+            <div id="roomContents"></div>
+            <details id="apPlace" hidden>
+              <summary>Gerät im Raum platzieren</summary>
+              <label>Gerät<select id="apDevice"></select></label>
+              <small>Abstand zur linken und oberen Innenwand in cm. Position in der Draufsicht anklicken oder eingeben.</small>
+              <div class="apFields">
+                <label>X<input type="number" id="apX" min="0"></label>
+                <label>Y<input type="number" id="apY" min="0"></label>
+                <label>Unterkante<input type="number" id="apZ" min="0" max="600"></label>
+                <label>Breite<input type="number" id="apWidth" min="3" max="400"></label>
+                <label>Winkel (°)<input type="number" id="apAngle" min="0" max="359"></label>
+              </div>
+              <button type="button" id="apSave">Position prüfen</button>
+              <button type="button" id="apRemove">Position entfernen</button>
+            </details>
+            <button id="roomDevices">Alle Geräte ›</button>
           </div>
         </div>
-        <svg id="floorModel" role="group" aria-label="Räume im Grundriss"></svg>
-        <div id="apLayers" class="apBar" role="group" aria-label="Ebenen"></div>
-        <div id="apRobotPanel" class="apBar" hidden>
-          <label>Sauger<select id="apRobot"></select></label>
-          <label>Karte<select id="apTurn"><option value="auto">Automatisch</option><option value="0">0°</option><option value="1">90°</option><option value="2">180°</option><option value="3">270°</option></select></label>
-          <span id="apTrace"></span>
-        </div>
-        <div id="apNote" role="status"></div>
-      </div>
-      <div class="studioReadout">
-        <small id="roomPlanLabel"></small>
-        <select id="roomFocus" aria-label="Raum"></select>
-        <div id="apReadings"></div>
-        <div id="roomContents"></div>
-        <details id="apPlace" hidden>
-          <summary>Gerät im Raum platzieren</summary>
-          <label>Gerät<select id="apDevice"></select></label>
-          <small>Abstand zur linken und oberen Innenwand in cm. Position in der Draufsicht anklicken oder eingeben.</small>
-          <div class="apFields">
-            <label>X<input type="number" id="apX" min="0"></label>
-            <label>Y<input type="number" id="apY" min="0"></label>
-            <label>Unterkante<input type="number" id="apZ" min="0" max="600"></label>
-            <label>Breite<input type="number" id="apWidth" min="3" max="400"></label>
-            <label>Winkel (°)<input type="number" id="apAngle" min="0" max="359"></label>
-          </div>
-          <button type="button" id="apSave">Position prüfen</button>
-          <button type="button" id="apRemove">Position entfernen</button>
-        </details>
-        <button id="roomDevices">Alle Geräte ›</button>
       </div>
     </div>
     <div id="cameraArea">
