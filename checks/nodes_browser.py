@@ -535,6 +535,7 @@ class Browser(baseline.Browser):
         p = "Allgemein"
         desk.set_policy(p, 4, dict(nodes=3, home=3, house=3, rules=3))
         desk.discovery.enabled = True
+        desk.adapters.enabled = True
         dev = make_id("shelly", digest("shellyplugmg3-112233445566.local."))
         desk.discovery.path = Path(self.enterContext(tempfile.TemporaryDirectory())) / "services.json"
         rpc.save(desk.discovery.path, dict(at=time.monotonic(), status="ready", items=[

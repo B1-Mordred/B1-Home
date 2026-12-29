@@ -173,6 +173,7 @@ class Driver(unittest.IsolatedAsyncioTestCase):
         base.DeviceRights.setUp(self)
         self.grant(4)
         self.d.discovery.enabled = True
+        self.d.adapters.enabled = True
         self.d.discovery.path = self.root / "services.json"
         rpc.save(self.d.discovery.path, dict(at=time.monotonic(), status="ready", items=[
             dict(id=ID, kind="shelly", via="mDNS", profiles=["Shelly"], visual="plugm")]))
@@ -250,6 +251,33 @@ class Driver(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):
             await self.send("read", self.dev)
         self.assertFalse(self.d.rights.db.execute("SELECT 1 FROM shelly_credentials").fetchone())
+
+    async def test_password_change_checks_device_before_replacing_or_forgetting(self):
+        self.protected = True
+        await self.pair(store=True)
+        for store in (False, True):
+            draft = await self.send("unlock", store=store)
+            with self.assertRaises(ValueError):
+                await self.d.dispatch(P, self.s, dict(action="confirm", token=draft["token"],
+                                                      code="owner", password="mistyped"))
+            self.assertTrue(self.d.shelly.has_secret(P, ID, self.row))
+            self.assertEqual(self.d.shelly.secret(P, self.row), "fixture")
+        draft = await self.send("unlock", store=False)
+        await self.d.dispatch(P, self.s, dict(action="confirm", token=draft["token"],
+                                              code="owner", password="fixture"))
+        self.assertFalse(self.d.shelly.has_secret(P, ID, self.row))
+        self.assertEqual(self.d.shelly.secret(P, self.row), "fixture")
+        self.assertFalse(Shelly(self.d).unlocked(P, self.row))
+        self.assertEqual(set(self.sent), {"inspect"})
+
+    async def test_disabled_gateway_blocks_device_setup_and_use(self):
+        await self.pair()
+        allow(self.d, P, "shelly", self.row, session=self.s)
+        self.d.adapters.enabled = False
+        self.assertFalse(self.d.shelly.state(P, self.s))
+        with self.assertRaises(ValueError):
+            await self.send("read", self.dev)
+        self.assertEqual(self.sent, ["inspect"])
 
     async def test_stored_password_reopens_with_sqlcipher(self):
         base_dir = self.root / "sealed"

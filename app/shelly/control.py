@@ -22,7 +22,7 @@ class Shelly:
         self.edges = {}
 
     def available(self, p):
-        return bool(self.d.discovery.enabled and self.h.manual_level(p) >= 1
+        return bool(self.d.discovery.enabled and self.d.adapters.enabled and self.h.manual_level(p) >= 1
                     and not self.d.policy.stopped)
 
     def labels(self, p):
@@ -285,13 +285,17 @@ class Shelly:
             with self.d.db:
                 self.h.put(p, "shelly", dev, unit)
                 self.h.changed(p)
-            self.forget_secret(p, dev, unit)
             if store:
+                # Replace a previous credential in one transaction, only after
+                # authenticated inspection of the same device and channels.
                 with self.d.rights.db as db:
                     db.execute("INSERT OR REPLACE INTO shelly_credentials VALUES(?,?,?)",
                                (*self.vault_key(p, dev, unit), password))
-            elif password:
-                self.credentials[p, dev] = password
+                self.credentials.pop((p, dev), None)
+            else:
+                self.forget_secret(p, dev, unit)
+                if password:
+                    self.credentials[p, dev] = password
             return {"text": f"Shelly Gen{unit['board']['gen']} · {len(shape)} Kanäle. Bedienung einzeln freigeben."}
         r, params = prior
         permit = authorization
@@ -354,7 +358,7 @@ class Shelly:
 
     async def loop(self):
         # A slow or unreachable plug must never delay the lighting rule engine.
-        while self.h.enabled and self.d.discovery.enabled and self.d.automation:
+        while self.h.enabled and self.d.discovery.enabled and self.d.adapters.enabled and self.d.automation:
             try:
                 projects = self.d.db.execute(
                     "SELECT DISTINCT project FROM house_data WHERE kind='shellyRule'").fetchall()

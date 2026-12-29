@@ -4,7 +4,7 @@ Unter **Arbeit → Geräte** lassen sich kompatible Shelly-Geräte der Generatio
 
 ## Erste Steckdose einrichten
 
-1. Den Shelly über seine lokale Weboberfläche ins WLAN aufnehmen. B1 muss die mDNS-Meldung des Shelly und seine lokale HTTP-Schnittstelle erreichen können. Die Cloud und ein Matter-Hub werden für diesen Weg nicht gebraucht.
+1. Die Geräteerkennung, die lokalen Adapter und die Hausautomation auf B1 aktiviert lassen. Den Shelly über seine lokale Weboberfläche ins WLAN aufnehmen. B1 muss die mDNS-Meldung des Shelly und seine lokale HTTP-Schnittstelle erreichen können. Die Cloud und ein Matter-Hub werden für diesen Weg nicht gebraucht.
 2. Unter **Geräteverzeichnis** den Shelly **Benennen** und ihm einen Raum zuweisen. Bei mehreren Geräten eindeutige Namen wie „Leselampe“ und „Drucker“ wählen. Name und Raum allein erteilen keine Rechte.
 3. Im lokalen Browser auf Projektstufe 4 die **Geräteeinrichtung** mit dem B1-Anmeldecode freigeben. Im Bereich **Shelly · Strom & Energie** das Gerät wählen. Bei aktiviertem Geräteschutz das Shelly-Passwort eintragen. Das Feld sonst leer lassen. Mit **Kanäle einrichten** die Vorschau öffnen und mit dem B1-Code bestätigen. JARVIS prüft die Identität und die vorhandenen Kanäle ohne Schaltbefehl.
 4. Unter **Bedienung und Automatik** die Geräteliste neu laden. Den gewünschten Kanal auswählen und diesem Browser die Bedienung einzeln erlauben. Die persönliche Mindeststufe ist 3. Jede Stimme und die Automatik benötigen eine eigene Freigabe. Ein mehrkanaliges Gerät hat getrennte Berechtigungen ab Kanal 1.
@@ -12,7 +12,7 @@ Unter **Arbeit → Geräte** lassen sich kompatible Shelly-Geräte der Generatio
 
 ## Passwort verwalten
 
-**Passwort auf B1 speichern** ist standardmäßig aus. Ohne Häkchen endet die Freigabe des Passworts spätestens beim nächsten Neustart des Webdienstes. Bei einer erneuten Eingabe ohne Häkchen wird ein zuvor gespeichertes Passwort nach erfolgreicher Prüfung entfernt.
+**Passwort auf B1 speichern** ist standardmäßig aus. Ohne Häkchen endet die Freigabe des Passworts spätestens beim nächsten Neustart des Webdienstes. Bei einer erneuten Eingabe ohne Häkchen wird ein zuvor gespeichertes Passwort nach erfolgreicher Prüfung entfernt. Bei einem falschen Passwort bleibt die bisherige Speicherung erhalten.
 
 Mit Häkchen bleibt das Passwort in der lokalen SQLCipher-Datenbank für Browser- und Gerätefreigaben erhalten. Es ist an Projekt und Gerätebindung gebunden. Es wird weder im Projektgedächtnis noch im Git-Repository gespeichert. Die allgemeine Gedächtnissicherung enthält diese Datenbank nicht. Die Oberfläche zeigt den Speicherstatus ohne das Passwort an. Der lokale Webdienst benötigt Zugriff auf das Passwort, um sich am Gerät anzumelden.
 

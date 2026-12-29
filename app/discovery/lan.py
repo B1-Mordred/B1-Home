@@ -423,7 +423,7 @@ async def main():
     while True:
         started = time.monotonic()
         targets = {} if enabled else None
-        plugs = {}
+        plugs = {} if enabled else None
         players = {} if Path("/players").is_dir() else None
         try:
             local = dns.interfaces(
@@ -438,9 +438,8 @@ async def main():
             index += 1
         except (OSError, ValueError, RuntimeError, TypeError):
             status, items = "error", []
-        if SHELLY.parent.is_dir():
-            rpc.save(SHELLY, {"at": time.monotonic(), "targets": plugs if status == "ready" else {}})
         if enabled:
+            rpc.save(SHELLY, {"at": time.monotonic(), "targets": plugs if status == "ready" else {}})
             rpc.save(
                 TARGETS,
                 {
