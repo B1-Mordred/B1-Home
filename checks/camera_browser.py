@@ -1,11 +1,12 @@
 """Exercise the room panel with real browser cookies, sockets and a synthetic red frame."""
 
+import json
 import os
 import sys
 import time
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 from playwright.async_api import async_playwright
 
@@ -199,6 +200,82 @@ class Browser(fixture.RoomRig, unittest.IsolatedAsyncioTestCase):
                     await page.wait_for_selector('#roomStatus:has-text("Alle Kameras")')
                     self.assertFalse(await page.locator("#sceneRooms section").count())
                     self.assertFalse(errors, errors)
+            finally:
+                await browser.close()
+
+    async def test_dual_camera_profiles_and_privacy(self):
+        from contextlib import asynccontextmanager
+
+        devices = fixture.config.parse(json.dumps([
+            dict(fixture.DEVICE, profile="wide"),
+            dict(fixture.DEVICE, id="zoom", profile="zoom"),
+        ]))
+        self.startpatch(patch.dict(fixture.ALL, devices, clear=True))
+
+        async def prepare(camera):
+            camera.profiles = ["wide", "sub", "zoom"]
+            camera.ptz = camera.profile == "zoom"
+            camera.channels = [
+                dict(profile=name, source=2 if name == "zoom" else 1, video=True,
+                     ptz=name == "zoom", mic=name == "zoom", output=name == "zoom",
+                     selected=name == camera.profile)
+                for name in camera.profiles
+            ]
+            camera.stream = "/" + camera.profile
+
+        @asynccontextmanager
+        async def offer(pipe, output):
+            self.assertTrue(pipe.probe)
+            yield dict(video=True, listen=pipe.camera.ptz, talk=pipe.camera.ptz)
+
+        self.startpatch(patch.object(fixture.onvif.Camera, "prepare", prepare))
+        self.startpatch(patch.object(fixture.onvif.Camera, "stop", AsyncMock()))
+        self.startpatch(patch.object(fixture.relay.Relay, "open", offer))
+        async with async_playwright() as pw:
+            browser = await pw.chromium.launch(
+                headless=True, executable_path=os.getenv("CHROMIUM"),
+                args=["--disable-dev-shm-usage", "--disable-gpu", "--disable-background-networking"],
+            )
+            try:
+                page = await browser.new_page(viewport={"width": 1280, "height": 900})
+                errors = []
+                page.on("pageerror", lambda e: errors.append(str(e)))
+                page.set_default_timeout(10000)
+                await page.goto(str(self.site.make_url("/")))
+                await page.fill("#code", secret("login"))
+                await page.click("#login button")
+                await page.click("#work")
+                await page.click("#roomNav")
+                await page.fill("#roomCode", secret("login"))
+                await page.click("#roomUnlock")
+                names = await page.locator("#roomDevice option").all_text_contents()
+                self.assertEqual(len(names), 2)
+                for n, device in enumerate(("diele", "zoom"), 1):
+                    self.assertIn(f"Kanal {n}/2", names[n-1])
+                    await page.select_option("#roomDevice", device)
+                    await page.click("#roomProbe")
+                    await page.wait_for_selector(f'#roomStatus:has-text("{device} · "):has-text("Bildquelle 2")')
+                    info = await page.text_content("#roomStatus")
+                    self.assertIn("sub · Bildquelle 1", info)
+                    self.assertIn("zoom · Bildquelle 2 · PTZ · Kameraton · Audioausgang", info)
+                    self.assertIn("Gewählt · " + devices[device]["profile"], info)
+                    self.assertIn("Sprechtaste " + ("fehlt" if n == 1 else "angeboten"), info)
+                    self.assertNotIn(fixture.DEVICE["host"], info)
+                    self.assertNotIn(fixture.DEVICE["password"], info)
+                    self.assertEqual(len(self.rooms.live), n-1)
+                    await page.click("#roomOpen")
+                    await page.click('#confirm button[value="yes"]')
+                    await page.wait_for_function("""n => {
+                      const frames = [...document.querySelectorAll('#roomCards canvas')];
+                      return frames.length === n && frames.every(c =>
+                        c.getContext('2d').getImageData(400,200,1,1).data[0] > 200);
+                    }""", arg=n)
+                self.assertEqual(len(self.rooms.live), 2)
+                await page.click("#roomPrivacy")
+                await page.wait_for_selector('#roomStatus:has-text("Alle Kameras")')
+                self.assertEqual(await page.locator("#roomCards canvas").count(), 0)
+                self.assertFalse(self.rooms.live or self.rooms.arms or self.rooms.tickets)
+                self.assertFalse(errors, errors)
             finally:
                 await browser.close()
 
