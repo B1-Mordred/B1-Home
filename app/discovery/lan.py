@@ -233,7 +233,32 @@ def probe(message):
 <s:Body><d:Probe><d:Types>dn:NetworkVideoTransmitter</d:Types></d:Probe></s:Body></s:Envelope>""".encode()
 
 
-def onvif(packet, message):
+def same_probe(received, message):
+    # Some cameras echo only uuid: instead of urn:uuid:. Match the full
+    # challenge; never accept an unsolicited or truncated RelatesTo.
+    def value(text):
+        text = text.strip().lower()
+        if text.startswith(("uuid:", "urn:uuid:")) and text.count(":") == (2 if text.startswith("urn:") else 1):
+            return valid_uuid(text.rsplit(":", 1)[-1])
+    return bool(value(message) and value(received) == value(message))
+
+
+def legacy_video(match, ns, peer, endpoint):
+    # A narrowly scoped exception for a 6-4-4-12 endpoint. Only a display
+    # identity. Never follow XAddrs or pass them to the camera gateway.
+    if not peer or not re.fullmatch(r"urn:uuid:[0-9a-f]{6}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", endpoint):
+        return
+    if not endpoint[9:].replace("-", "").strip("0"):
+        return
+    scopes = match.findtext("d:Scopes", "", ns).lower().split()
+    if "onvif://www.onvif.org/type/video_encoder" not in scopes:
+        return
+    addresses = match.findtext("d:XAddrs", "", ns).split()
+    if any(re.fullmatch(r"https?://" + re.escape(peer) + r"(?::[0-9]{1,5})?/[^?#]+", a) for a in addresses):
+        return c.digest(["onvif-legacy", endpoint])
+
+
+def onvif(packet, message, peer=None, hints=None):
     if len(packet) > 16384:
         return []
     try:
@@ -243,7 +268,8 @@ def onvif(packet, message):
     ns = {"s": SOAP, "a": ADDRESSING, "d": WS}
     if (
         root.tag != "{" + SOAP + "}Envelope"
-        or root.findtext("s:Header/a:RelatesTo", "", ns).strip() != message
+        or len(root.findall("s:Header/a:RelatesTo", ns)) != 1
+        or not same_probe(root.findtext("s:Header/a:RelatesTo", "", ns), message)
         or root.findtext("s:Header/a:Action", "", ns).strip() != WS + "/ProbeMatches"
     ):
         return []
@@ -255,10 +281,14 @@ def onvif(packet, message):
         endpoint = (
             match.findtext("a:EndpointReference/a:Address", "", ns).strip().lower()
         )
-        if endpoint.startswith(("urn:uuid:", "uuid:")) and (
-            ident := valid_uuid(endpoint.split(":")[-1])
-        ):
+        if not endpoint.startswith(("urn:uuid:", "uuid:")):
+            continue
+        ident = valid_uuid(endpoint.split(":")[-1]) or legacy_video(match, ns, peer, endpoint)
+        if ident:
             result.append(ident)
+            scopes = match.findtext("d:Scopes", "", ns).lower().split()
+            if hints is not None and "onvif://www.onvif.org/type/ptz" in scopes:
+                hints[key("camera", ident)] = "ptz"
     return result
 
 
@@ -291,7 +321,7 @@ async def responses(interface, camera, hints=None):
                         continue
                     if camera:
                         result.extend(
-                            (kind, ident, ip, protocol) for ident in onvif(packet, message)
+                            (kind, ident, ip, protocol) for ident in onvif(packet, message, ip, hints)
                         )
                     else:
                         result.extend(

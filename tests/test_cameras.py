@@ -188,6 +188,32 @@ class CameraControl(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(cam.routes["media2"], "/onvif/media2")
         self.assertIn("<m:Protocol>RTSP</m:Protocol>", cam.call.await_args_list[4].args[2])
 
+    async def test_dual_sources_and_independent_rights(self):
+        rows = config.parse(json.dumps([dict(DEVICE, profile="wide"), dict(DEVICE, id="zoom", profile="zoom"),
+                                        dict(DEVICE, id="private", project="Other", profile="sub")]))
+        inventory = config.inventory(rows, "Allgemein")
+        self.assertEqual([x["channel"] for x in inventory], [1,2])
+        self.assertEqual([x["count"] for x in inventory], [2,2])
+        self.assertNotIn(DEVICE["host"], json.dumps(inventory))
+        self.assertFalse(media.shared_busy(rows, {"zoom":{"video","ptz"}}, rows["diele"], {"video"}))
+        for right in ("talk","ptz"):
+            self.assertTrue(media.shared_busy(rows, {"zoom":{right}}, rows["diele"], {right}))
+        cam = onvif.Camera(rows["zoom"])
+        def channel(name, source, extras=""):
+            return (f'<Profiles token="{name}"><VideoEncoderConfiguration/><VideoSourceConfiguration>'
+                    f'<SourceToken>{source}</SourceToken></VideoSourceConfiguration>{extras}</Profiles>')
+        reply = ("<r>" + channel("wide","lens1") + channel("sub","lens1") +
+                 channel("zoom","lens2","<PTZConfiguration/><AudioEncoderConfiguration/><AudioOutputConfiguration/>") + "</r>")
+        cam.call = AsyncMock(side_effect=[onvif.xml(reply.encode()), onvif.xml(
+            b"<r><Uri>rtsp://192.168.3.11/zoom</Uri></r>")])
+        await cam.media("media")
+        self.assertEqual([c["source"] for c in cam.channels],[1,1,2])
+        self.assertNotIn("lens",json.dumps(cam.channels))
+        self.assertTrue(all(cam.channels[2][k] for k in ("ptz","mic","output","selected")))
+        self.assertFalse(cam.channels[0]["ptz"])
+        self.assertEqual(cam.stream, "/zoom")
+        self.assertEqual([call.args[1] for call in cam.call.await_args_list],["GetProfiles","GetStreamUri"])
+
     async def test_stop_after_timeout_and_cancel(self):
         camera = onvif.Camera(ALL["diele"])
         camera.ptz, camera.profile = True, "main"

@@ -3,6 +3,7 @@
 import re
 
 OPTIONS = {
+    "camera": {"ptz": "ONVIF · PTZ", "dualptz": "ONVIF · Dualkamera mit PTZ und Gegensprechen"},
     "shelly": {"plugm": "Shelly Plug M Gen3"},
     "media": {"ks7090": "Samsung UE49KS7090"},
     "tv": {"ks7090": "Samsung UE49KS7090"},

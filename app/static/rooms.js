@@ -102,7 +102,7 @@ window.roomsUI=({panel,levels,options,val,confirmAction,project})=>{
     try{
       const data=await post("list");if(!valid(mark))return;
       inventory=data;
-      options("roomDevice",data.devices.map(d=>[d.id,d.room+" · "+d.id]));
+      options("roomDevice",data.devices.map(d=>[d.id,d.room+" · "+d.id+(d.channel?" · "+d.group+" · Kanal "+d.channel+"/"+d.count:"")]));
       options("roomTarget",data.labels.map(k=>[k,k]));
       options("roomCap",[2,1,3,4].map(n=>[n,levels[n]]));
       for(const [key,name] of Object.entries(labels)){
@@ -138,8 +138,13 @@ window.roomsUI=({panel,levels,options,val,confirmAction,project})=>{
     const result=await post("probe",{id});if(!valid(mark))return;
     const offered=result.tracks?["video","listen","talk"].map(k=>labels[k]+(result.tracks[k]?" angeboten":" fehlt")).join(" · "):
       "RTSP nicht bestätigt";
+    const details=(result.channels||[]).map(c=>[
+      (c.selected?"Gewählt · ":"")+c.profile,
+      c.video?(c.source?"Bildquelle "+c.source:"Bildquelle unbekannt"):"kein Videoprofil",
+      c.ptz?"PTZ":"",c.mic?"Kameraton":"",c.output?"Audioausgang":""
+    ].filter(Boolean).join(" · ")).join("\n");
     show(id+" · "+(result.version||"ONVIF unbestätigt")+" · Profile "+(result.profiles.join(", ")||"unbekannt")+" · PTZ "+(result.ptz?"gemeldet":"unbestätigt")+
-      " · "+result.presets+" Presets\n"+offered+". Den Lautsprecher am Gerät prüfen.");
+      " · "+result.presets+" Presets\n"+offered+". Den Lautsprecher am Gerät prüfen."+(details?"\n"+details:""));
   });
   $("roomPrivacy").onclick=async()=>{
     reset(true);

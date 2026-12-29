@@ -256,6 +256,29 @@ class Multicast(unittest.IsolatedAsyncioTestCase):
         ):
             self.assertFalse(lan.onvif(bad, message))
 
+    def test_short_camera_endpoint_still_needs_exact_challenge_and_sender(self):
+        message = "urn:uuid:" + UID
+        short = "urn:uuid:123456-1234-5678-9876543210ab"
+        template = f"""<s:Envelope xmlns:s="{lan.SOAP}" xmlns:a="{lan.ADDRESSING}" xmlns:d="{lan.WS}">
+        <s:Header><a:RelatesTo>uuid:{UID.upper()}</a:RelatesTo><a:Action>{lan.WS}/ProbeMatches</a:Action></s:Header>
+        <s:Body><d:ProbeMatches><d:ProbeMatch>
+        <a:EndpointReference><a:Address>{short}</a:Address></a:EndpointReference>
+        <d:Types>dn:NetworkVideoTransmitter tds:Device</d:Types>
+        <d:Scopes>onvif://www.onvif.org/type/video_encoder onvif://www.onvif.org/type/ptz</d:Scopes>
+        <d:XAddrs>http://192.168.3.22:8000/onvif/device_service</d:XAddrs>
+        </d:ProbeMatch></d:ProbeMatches></s:Body></s:Envelope>"""
+        hints = {}
+        peer = "192.168.3.22"
+        ident, = lan.onvif(template.encode(), message, peer, hints)
+        self.assertEqual(hints, {lan.key("camera", ident): "ptz"})
+        self.assertNotIn(short, ident)
+        self.assertFalse(lan.onvif(template.encode(), message, peer+"2"))
+        self.assertFalse(lan.onvif(template.encode(), message+"0", peer))
+        self.assertFalse(lan.onvif(template.encode(), message))
+        for bad in (template.replace("video_encoder","printer"), template.replace(short,short[:-1]),
+                    template.replace("NetworkVideoTransmitter","Other"), template.replace(UID.upper(),"bogus")):
+            self.assertFalse(lan.onvif(bad.encode(), message, peer))
+
     def test_mdns_profiles_and_binding(self):
         local = [ipaddress.IPv4Interface("192.168.65.2/24")]
         for service in lan.SERVICES:

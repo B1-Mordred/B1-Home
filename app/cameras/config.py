@@ -147,7 +147,18 @@ def load():
 
 
 def inventory(devices, project):
-    return [{k: d[k] for k in ("id", "room", "allow")} for d in devices.values() if d["project"] == project]
+    selected = [d for d in devices.values() if d["project"] == project]
+    groups = {}
+    for d in selected:
+        groups.setdefault(d["host"], []).append(d["id"])
+    rows = []
+    for d in selected:
+        row = {k: d[k] for k in ("id", "room", "allow")}
+        group = groups[d["host"]]
+        if len(group) > 1:
+            row.update(group=group[0], channel=group.index(d["id"])+1, count=len(group))
+        rows.append(row)
+    return rows
 
 
 def targets(devices):

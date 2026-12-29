@@ -155,6 +155,20 @@ window.deviceModels=(()=>{
       part("Infrarotring","accent",repeat(12,i=>front(12*Math.cos(i*Math.PI/6),30,38+12*Math.sin(i*Math.PI/6),2,1)))
     ];
   }
+  function ptzCamera(dual){
+    const parts=[
+      part("Wandsockel","metal",box(0,-29,26,34,5,50),box(0,-17,46,16,24,7)),
+      part("Drehteller","alloy",tube(0,0,9,47,10),tube(0,0,19,40,4)),
+      part("Schwenkbügel","metal",pair(i=>box(i*20,0,22,6,25,26)),across(-24,0,35,11,48)),
+      part("Zoommodul","dark",box(0,0,23,34,32,28),front(0,16,37,26,8)),
+      part("Optik","light",front(0,24,37,15,2)),
+      part("Status und Infrarot","accent",pair(i=>front(i*10,24,37,3,2))),
+      part("Lautsprechergitter","dark",repeat(6,i=>front(-9+3.6*i,22,14,2,2)))
+    ];
+    if(dual)parts.push(part("Festes Weitwinkelmodul","alloy",box(0,-4,52,48,32,21),box(0,-21,43,22,10,14)),
+      part("Zweites Objektiv","dark",front(0,12,62,18,6)),part("Weitwinkeloptik","light",front(0,18,62,11,2)));
+    return parts;
+  }
   function sound(type){
     if(["voice","mic"].includes(type))return [
       part("Tischstativ","metal",tube(0,0,0,38,4),tube(0,0,4,6,20),pair(i=>box(i*14,0,22,3,5,22)),box(0,0,22,28,5,3)),
@@ -253,6 +267,7 @@ window.deviceModels=(()=>{
       part("Taste","accent",front(0,22,47,7,2))
     ],
     k2:()=>printer3d(true),print3d:()=>printer3d(false),printer:()=>printer(false),m140w:()=>printer(true),
+    ptz:()=>ptzCamera(false),dualptz:()=>ptzCamera(true),
     camera:()=>camera(false),network_video:()=>camera(true),rtsp:()=>camera(true),
     other:fallback,unknown:fallback,registered:fallback
   };

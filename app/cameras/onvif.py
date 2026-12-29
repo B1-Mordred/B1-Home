@@ -73,6 +73,7 @@ class Camera:
         self.stream = d.get("path")
         self.presets = {}
         self.profiles = []
+        self.channels = []
         self.ptz = False
         self.version = ""
         self.busy = asyncio.Lock()
@@ -152,6 +153,8 @@ class Camera:
         modern = kind == "media2"
         profiles = await self.call(kind, "GetProfiles", "<m:Type>All</m:Type>" if modern else "")
         self.profiles = []
+        self.channels = []
+        sources = {}
         self.profile = self.d.get("profile")
         self.ptz = False
         for item in profiles.findall("{*}Profiles")[:32]:
@@ -159,13 +162,27 @@ class Camera:
                 ident = config.token(item.get("token"))
             except ValueError:
                 continue
+            if ident in self.profiles:
+                self.ptz = False
+                raise ValueError()
             self.profiles.append(ident)
-            encoder = "{*}Configurations/{*}VideoEncoder" if modern else "{*}VideoEncoderConfiguration"
-            if self.profile is None and item.find(encoder) is not None:
+            def config_part(name):
+                return item.find("{*}Configurations/{*}"+name if modern else "{*}"+name+"Configuration")
+            video = config_part("VideoEncoder") is not None
+            if self.profile is None and video:
                 self.profile = ident
+            source = config_part("VideoSource")
+            raw = source.findtext("{*}SourceToken", "").strip() if source is not None else ""
+            # Profile tokens can identify two streams of the same lens.
+            # Only a shared VideoSource token proves a shared video source.
+            number = sources.setdefault(raw, len(sources)+1) if video and raw and len(raw)<=128 else None
+            motor = config_part("PTZ") is not None
             if self.profile == ident:
-                ptz = "{*}Configurations/{*}PTZ" if modern else "{*}PTZConfiguration"
-                self.ptz = item.find(ptz) is not None
+                self.ptz = motor
+            self.channels.append(dict(profile=ident, source=number, video=video, ptz=motor,
+                                      mic=config_part("AudioEncoder") is not None,
+                                      output=config_part("AudioOutput") is not None,
+                                      selected=self.profile == ident))
         if self.profile not in self.profiles:
             raise ValueError()
         if not self.stream:

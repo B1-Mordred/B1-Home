@@ -73,6 +73,10 @@ Die Liste enthält höchstens 16 Einträge. `id` muss eindeutig sein. Das Feld `
 | `profile` | Exakter Profil-Token aus der Geräteprüfung, z. B. für eine zweite Linse oder einen Substream. Sonst wählt B1 das erste Videoprofil. |
 | `path` | Bekannter RTSP-Pfad ab dem ersten Schrägstrich, bei Bedarf mit Query. Keine URL, Zugangsdaten oder go2rtc-Optionen eintragen. Ermöglicht einen festen Stream bei fehlender ONVIF-Medienauskunft. |
 
+Die automatische Geräteerkennung arbeitet auch ohne aktiven Kameradienst. Sie gleicht WS-Discovery-Antworten mit der eigenen vollständigen Anfrage-ID ab. Manche Geräte antworten mit `uuid:` statt `urn:uuid:`. Eine verkürzte Gerätekennung im Format 6-4-4-12 wird nur bei gemeldeter Videofunktion und zur Absenderadresse passendem Diensthinweis berücksichtigt. JARVIS ruft die gemeldete Adresse dabei nicht auf. Eine PTZ-Meldung wählt ein schematisches Modell aus. Für eine bestätigte Dualkamera ist das Modell mit zwei Objektiven unter **Benennen** wählbar.
+
+Die Funktionsprüfung zeigt Videoprofile nach Bildquelle, Kameraton, Audioausgang und PTZ gruppiert. Haupt- und Nebenstream können zur selben Bildquelle gehören. Ohne Quellenkennung bleibt die Zuordnung offen. Die angebotenen RTSP-Spuren gelten nur für das gewählte Profil. Die Prüfung startet weder Wiedergabe noch Gegensprechen. Für eine weitere Quelle einen eigenen Kanal einrichten. Gleichzeitige Zugriffe auf denselben Lautsprecher oder dieselbe PTZ-Steuerung über mehrere Profile derselben Adresse werden gesperrt.
+
 Für zwei getrennte Profile einer Dualkamera kannst du zwei Einträge mit derselben Adresse, eigenen IDs und unterschiedlichen Profilen anlegen. Manche Geräte liefern beide Bilder bereits kombiniert oder erlauben nur eine gleichzeitige Verbindung. Ein zweites Objektiv belegt keinen zweiten PTZ-Antrieb. Wähle für den Anfang den kleineren H.264-Stream.
 
 ### Welche Stufe erlaubt welche Funktion?

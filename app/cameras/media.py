@@ -126,9 +126,16 @@ class Channel:
             self.latest = self.sample = None
 
 
+def shared_busy(devices, active, d, flags):
+    # Independent video is fine. Never drive the same motor or speak to
+    # the same speaker twice via different profiles on the same host.
+    return any(devices[key]["host"] == d["host"] and {"talk", "ptz"}.intersection(flags, other)
+               for key, other in active.items())
+
+
 def service(devices):
     app = web.Application(client_max_size=4096)
-    busy = set()
+    busy = {}
 
     async def inventory(request):
         payload = await request.json()
@@ -140,13 +147,14 @@ def service(devices):
         if d["project"] != payload["project"] or d["id"] in busy:
             raise web.HTTPForbidden()
         camera = onvif.Camera(d)
-        busy.add(d["id"])
+        busy[d["id"]] = set()
         try:
             with suppress(*onvif.UNAVAILABLE):
                 await camera.prepare()
             result = dict(
                 version=camera.version,
                 profiles=camera.profiles,
+                channels=camera.channels,
                 ptz=camera.ptz,
                 presets=len(camera.presets),
                 tracks=None,
@@ -160,7 +168,7 @@ def service(devices):
                         result["tracks"] = offered
             return web.json_response(result)
         finally:
-            busy.remove(d["id"])
+            busy.pop(d["id"], None)
 
     async def live(request):
         socket = web.WebSocketResponse(max_msg_size=4096, heartbeat=5, compress=False)
@@ -172,8 +180,10 @@ def service(devices):
             selected = config.flags(args["flags"], d["allow"])
             if d["project"] != args["project"] or d["id"] in busy or len(busy) >= 4:
                 raise ValueError()
+            if shared_busy(devices, busy, d, selected):
+                raise ValueError()
             ident = d["id"]
-            busy.add(ident)
+            busy[ident] = selected
             camera = onvif.Camera(d)
             async with asyncio.timeout(910):
                 await Channel(camera, selected, socket, args.get("metadata") is True).run()
@@ -188,7 +198,7 @@ def service(devices):
                 await socket.send_json({"type": "unavailable"})
         finally:
             if ident:
-                busy.discard(ident)
+                busy.pop(ident, None)
             await socket.close()
         return socket
 
