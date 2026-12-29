@@ -24,6 +24,7 @@ from .valetudo.geometry import SurveyError
 from .valetudo.protocol import ActionBlocked
 from .wled.control import Lights
 from .shelly.control import Shelly
+from .adapters.equipment import Equipment
 from .cinema.control import Cinema
 from .discovery.directory import Directory
 from .adapters.manager import SensorWait, Workshop
@@ -95,6 +96,7 @@ class Desk:
         self.adapters=Workshop(self)
         self.house=Center(self)
         self.shelly=Shelly(self)
+        self.equipment=Equipment(self)
         self.cinema=Cinema(self)
         self.life=Life(self)
         self.locations=Locations(self)
@@ -1239,6 +1241,8 @@ class Desk:
             return self.adapters.request(p,s,a)
         if op=="discovery":
             return self.discovery.request(p,s,a)
+        if op=="equipment":
+            return await self.equipment.request(p,s,a)
         if op=="shelly":
             return await self.shelly.request(p,s,a)
         if op=="wled":
@@ -1549,6 +1553,8 @@ class Desk:
                 return fail(422,"Adapter · Beschreibung, Freigabe, Kennung oder Messung ungültig. Keine neue Version aktiviert.")
             if data.get("action")=="discovery" or pending and pending[3]=="discovery":
                 return fail(422,"Geräteverzeichnis · Gerät, Raum, Freigabe und Code prüfen.")
+            if data.get("action")=="equipment":
+                return fail(422,"Gerätezugriff prüfen. Status nicht bestätigt. Bitte nach fünf Sekunden erneut versuchen.")
             if data.get("action")=="shelly" or pending and pending[3]=="shelly":
                 return fail(422,"Shelly · Gerätekennung, Erreichbarkeit, Passwort, Freigaben und Code prüfen. Bei unklarer Rückmeldung zuerst Status lesen.")
             if data.get("action")=="wled" or pending and pending[3]=="wled":

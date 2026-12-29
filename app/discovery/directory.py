@@ -8,6 +8,7 @@ import secrets
 import time
 
 from .. import authority, knowledge
+from ..adapters.equipment import DRIVERS
 from ..nodes import catalog as c
 from ..valetudo import protocol as vacuum
 from . import active_projects, lan, profiles, upnp, visuals
@@ -95,7 +96,11 @@ def read_snapshot(path):
         raise ValueError()
     seen = set()
     for item in items:
-        c.fields(item, ("id", "kind", "via", "profiles", "visual"))
+        c.fields(item, ("id", "kind", "via", "profiles", "visual", "driver", "route"))
+        if "driver" in item or "route" in item:
+            if status != "ready" or DRIVERS[item["driver"]] != item["kind"]:
+                raise ValueError()
+            c.token(item["route"], 64)
         if "visual" in item and (
             not isinstance(item["visual"], str)
             or item["visual"] not in visuals.OPTIONS.get(item["kind"], {})
@@ -469,6 +474,8 @@ class Directory:
             else:
                 row = record(k, item["id"], item["via"], True, features=HINTS[k, item["via"]])
             row["visual"] = item.get("visual") or visuals.match(k, row["title"])
+            if "driver" in item and self.d.adapters.enabled:
+                row.update(driver=item["driver"], rule="Status einzeln freigeben")
             rows[item["id"]] = row
         saved = set()
         for owner, ident, kind, via, name, room, model, manual in self.db.execute(
@@ -547,6 +554,9 @@ class Directory:
         else:
             raise ValueError()
         note = "Die Zugriffsrechte bleiben unverändert."
+        if row["saved"] and row["kind"] in DRIVERS.values() and (
+                verb == "forget" or (data["name"], data["room"]) != (row["name"], row["room"])):
+            note = "Die Freigabe für den Gerätestatus wird entfernt."
         if row["kind"] == "shelly" and row["saved"] and (
                 verb == "forget" or (data["name"], data["room"]) != (row["name"], row["room"])):
             note = "Shelly-Kanäle, Regeln und Freigaben werden getrennt."
@@ -595,6 +605,9 @@ class Directory:
         if proof != c.digest(row):
             raise ValueError()
         with self.db:
+            if row["saved"] and row["kind"] in DRIVERS.values() and (
+                    verb == "forget" or (data["name"], data["room"]) != (row["name"], row["room"])):
+                self.d.rights.forget_equipment(p, row["id"])
             if row["kind"] == "shelly" and row["saved"] and (
                     verb == "forget" or (data["name"], data["room"]) != (row["name"], row["room"])):
                 self.d.shelly.remove(p, row["id"])

@@ -152,6 +152,19 @@ window.discoveryUI=({shelly,panel,sendAction,confirmAction,bind,reload,val,galle
       function action(label){
         const b=document.createElement("button");b.type="button";b.textContent=label;actions.append(b);return b;
       }
+      if(r.driver&&r.saved&&r.online){
+        const read=action("Status lesen");
+        read.onclick=async()=>{
+          const mark=version;
+          read.disabled=true;
+          small.textContent="Lese Gerätestatus …";
+          try{
+            const out=await sendAction("equipment",{verb:"status",value:{device:r.id}});
+            if(mark===version)small.textContent=out.text;
+          }catch(e){if(mark===version)small.textContent=e.message;}
+          finally{read.disabled=false;}
+        };
+      }
       if(r.kind==="shelly"&&r.saved){
         action("Shelly").onclick=()=>shelly.open(r.id);
         const unit=power?.units?.[r.id];

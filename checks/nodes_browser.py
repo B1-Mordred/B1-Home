@@ -526,6 +526,62 @@ class Browser(baseline.Browser):
             finally:
                 await browser.close()
 
+    async def test_printer_status(self):
+        from app.nodes import rpc
+        from app.discovery.lan import key
+        desk = self.front.desk
+        p = "Allgemein"
+        desk.set_policy(p, 4, dict(nodes=3, home=3, adapters=3, house=3, rules=3))
+        desk.discovery.enabled = desk.adapters.enabled = True
+        dev = key("print3d", "fake")
+        desk.discovery.path = Path(self.enterContext(tempfile.TemporaryDirectory())) / "services.json"
+        rpc.save(desk.discovery.path, dict(at=time.monotonic(), status="ready", items=[
+            dict(kind="print3d", id=dev, via="mDNS", profiles=["Creality K2"], driver="creality", route="a"*64)]))
+        with desk.db:
+            desk.db.execute("INSERT INTO discovery_labels VALUES(?,?,?,?,?,?)",
+                            (p, dev, "print3d", "mDNS", "Werkstattdrucker", "Werkstatt"))
+        code = integration.secret("login")
+        commands = []
+        real = rpc.call
+
+        async def mock(service, op, **args):
+            if service != "equipment":
+                return await real(service, op, **args)
+            self.assertEqual(args, dict(id=dev,route="a"*64))
+            commands.append(op)
+            return {"text":"Druck läuft · 41 % · Schicht 82/200"}
+        self.enterContext(patch.object(rpc, "call", mock))
+        async with async_playwright() as pw:
+            browser = await pw.chromium.launch(headless=True, executable_path=os.getenv("CHROMIUM"),
+                args=["--disable-dev-shm-usage","--disable-gpu","--disable-background-networking"])
+            try:
+                page = await browser.new_page(viewport={"width":390,"height":844})
+                errors = []
+                page.on("pageerror", lambda e: errors.append(str(e)))
+                page.set_default_timeout(12000)
+                await page.goto(str(self.site.make_url("/")))
+                await page.fill("#code", code)
+                for selector in ("#login button","#work","#nodesNav","#deviceSetup summary"):
+                    await page.click(selector)
+                await page.fill("#deviceCode", code)
+                await page.click("#deviceUnlock")
+                await page.click("#deviceList")
+                label = await page.locator("#accessDevice option", has_text="Werkstattdrucker").inner_text()
+                await page.select_option("#accessDevice", label=label)
+                await page.select_option("#accessActor", label="Dieser Browser")
+                await page.fill("#accessCode", code)
+                await page.click("#deviceAllow")
+                await page.click('#confirm button[value="yes"]')
+                await page.wait_for_selector("#confirm[open]", state="hidden")
+                self.assertEqual(commands, [])
+                row = page.locator("#discoveryList .discoveryRow",has_text="Werkstattdrucker")
+                await row.get_by_role("button", name="Status lesen").click()
+                await expect(row).to_contain_text("Schicht 82/200")
+                self.assertEqual(commands, ["status"])
+                self.assertFalse(errors, errors)
+            finally:
+                await browser.close()
+
     async def test_shelly(self):
         from app.nodes import rpc
         from app.discovery.lan import key as make_id

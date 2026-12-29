@@ -29,6 +29,20 @@ Die Vorschläge sind unverbindlich. Ein Klick im Plan öffnet dieselbe Ansicht.
 
 Die Standardmodelle entstehen beim Öffnen direkt im Browser. Der Suchdienst gibt für die Darstellung nur [vordefinierte Modellkennungen](../app/discovery/visuals.py) weiter. JARVIS lädt weder Bilder noch Geometrien von den gefundenen Geräten oder externen Servern. Bei einem Projektwechsel oder Entzug der Freigabe schließt sich die Ansicht.
 
+## Druckerstatus
+
+1. Unter **Arbeit → Geräte** den gefundenen Drucker benennen und einem Raum zuordnen. Suche und lokale Adapter müssen eingeschaltet sein.
+2. In der lokalen Geräteeinrichtung auf Projektstufe 4 unter **Bedienung und Automatik** die Liste laden. **Gerätestatus** für den gewünschten Drucker und **Dieser Browser** auswählen und die Freigabe mit dem B1-Code bestätigen.
+3. Im Geräteverzeichnis **Status lesen** anklicken. Dafür müssen „Geräte und Räume“, „Smart Home“ und „Lokale Sensoradapter“ mindestens Stufe 3 erlauben. Die Werte sind eine einzelne Momentaufnahme. Erst nach fünf Sekunden erneut lesen. Nach einer Änderung der Geräteadresse die Freigabe prüfen und gegebenenfalls neu erteilen.
+
+| Dienst | Angezeigte Werte, soweit gemeldet |
+|---|---|
+| IPP über Port 631 | Betriebszustand, Papier- und Tonerhinweise, Auftragszahl und Füllstände. Ein leeres Fach kann auch bei betriebsbereitem Drucker gemeldet werden. |
+| Creality K-Serie über den lokalen WebSocket auf Port 9999 | Fortschritt, Schicht, geschätzte Restzeit, Filament, Düse, Bett und Bauraum. Hinweis 508 betrifft den Druckerspeicher und kann während eines laufenden Drucks erscheinen. |
+| Moonraker über Port 7125 | Zustand, Fortschritt, Schicht, Filament und Temperaturen über die Objektschnittstelle |
+
+Der Adapter fragt nur Zustandswerte ab. Er zeigt weder Dateinamen noch Freitextmeldungen und kann keine Aufträge auslösen, pausieren oder abbrechen. Die Geräte müssen lokale Statusabfragen ohne Anmeldung erlauben. Reine IPPS-, OctoPrint- und PrusaLink-Meldungen bleiben Einträge im Verzeichnis. Die Statusprotokolle sind unverschlüsselt und nur für das vertraute LAN gedacht.
+
 ## Meldungen im Hintergrund
 
 B1 sucht im lokalen Betrieb alle 30 Sekunden nach unterstützten Ankündigungen. Der Dienst arbeitet auch bei geschlossenem Geräteverzeichnis. Sobald JARVIS im Browser angemeldet ist, meldet ein Hinweis oben rechts aktuelle neue Funde mit Anzahl und Gerätetyp. Angezeigt werden nur die im Projekt sichtbaren Geräte. JARVIS zeigt auch neue Zuordnungsanfragen der angeschlossenen Adapter an.

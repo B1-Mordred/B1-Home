@@ -148,7 +148,9 @@ async def main():
     # Separate sockets and command vocabularies. No sensor document can call
     # a write method or provide a Shelly target.
     from ..shelly.gateway import Gateway
+    from . import equipment
     await asyncio.gather(rpc.serve("sensor", Reader().request),
+                         rpc.serve("equipment", equipment.Gateway().request),
                          rpc.serve("shelly", Gateway().request))
 
 

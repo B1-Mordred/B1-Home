@@ -201,7 +201,7 @@
   const pending=new Set();
   async function sendAction(action,data={},current=()=>true){
     const mark=epoch,signal=ctrl?.signal;
-    const status=action==="location"&&data.verb==="read"||action==="world"&&["pulse","view"].includes(data.verb);
+    const status=action==="equipment"&&data.verb==="status"||action==="location"&&data.verb==="read"||action==="world"&&["pulse","view"].includes(data.verb);
     // The server owns a single session lock. Let an in-flight read finish before
     // sending the original action once. Stops always bypass this wait.
     if(!["halt","endVision","initiativePause","missionPause"].includes(action)){

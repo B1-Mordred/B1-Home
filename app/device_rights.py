@@ -12,6 +12,7 @@ from .nodes import catalog as c
 # Closed catalogue. Every driver must define an incarnation, a floor and its
 # supported paths. Never authorize by a user-visible name or by a tool level.
 KINDS = {
+    "equipment": ("Gerätestatus", 3, {"browser"}),
     "shelly": ("Shelly", 3, {"browser", "voice", "auto"}),
     "wled": ("WLED", 2, {"browser", "terminal", "voice", "auto", "adapt"}),
     "vacuum": ("Sauger", 3, {"browser", "terminal", "voice", "auto"}),
@@ -82,6 +83,9 @@ class Rights:
         return self.key("project", p)
 
     def binding(self, p, kind, r):
+        if kind == "equipment":
+            return ("equipment." + self.key("equipment", p, r["device"]) + "."
+                    + self.key("route", p, r["route"], r["driver"], r["name"], r["room"]))
         if kind == "shelly":
             binding = [r["device"], r["board"], r["key"], r["channels"], r["name"], r["room"]]
         elif kind == "wled":
@@ -137,6 +141,12 @@ class Rights:
             with self.db:
                 self.db.execute("DELETE FROM device_permissions WHERE scope=?", (self.scope(p),))
                 self.db.execute("DELETE FROM shelly_credentials WHERE scope=?", (self.scope(p),))
+
+    def forget_equipment(self, p, dev):
+        if getattr(self.d.front, "browsers", None):
+            with self.db:
+                self.db.execute("DELETE FROM device_permissions WHERE scope=? AND binding LIKE ?",
+                                (self.scope(p), "equipment." + self.key("equipment",p,dev) + ".%"))
 
     def forget_browser(self, browser):
         with self.db:
@@ -237,6 +247,7 @@ class Rights:
     async def inventory(self, p, s):
         d = self.d
         rows = [("wled", r) for r in d.wled.rows(p)]
+        rows += [("equipment", r) for r in d.equipment.rows(p)]
         rows += [("shelly", r) for r in d.shelly.rows(p)]
         rows += [("vacuum", r) for r in d.vacuum.rows(p)]
         rows += [("nodes", r) for r in d.nodes.devices(p) if c.zero(r["spec"])]
@@ -309,7 +320,7 @@ class Rights:
         for kind, r in rows:
             key = self.binding(p, kind, r)
             dev = r.get("device") or r["id"]
-            title = r["room"] + " · " + dev[:8] if kind == "shelly" else dev
+            title = r["room"] + " · " + dev[:8] if kind in ("shelly", "equipment") else dev
             devices[key] = dict(key=key, kind=kind, device=dev, channels=sorted(self.channels(kind, r)),
                                 label=KINDS[kind][0] + " · " + r.get("name", dev) + " (" + title + ")")
         actors = {subject: dict(key=subject, channel=channel, label=label, kinds=sorted(kinds))

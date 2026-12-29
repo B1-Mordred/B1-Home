@@ -126,8 +126,10 @@ def advertised(service):
     return dns.Service(service, None, host_id, priority)
 
 
-async def mdns(local, targets=None, metadata=None, recent=None, index=0, hints=None, plugs=None):
+async def mdns(local, targets=None, metadata=None, recent=None, index=0, hints=None, plugs=None, equipment=None):
     from ..adapters.reader import observed
+    from ..adapters import equipment as gear
+    candidates_equipment = {}
     from ..shelly import gateway
 
     candidates = {}
@@ -145,6 +147,8 @@ async def mdns(local, targets=None, metadata=None, recent=None, index=0, hints=N
                 hints[key(category, ident)] = model
         if profiles.CREALITY.fullmatch(kind):
             models[kind, ident, ip] = profiles.creality_model(info)
+        if equipment is not None and (driver := gear.advertised(kind, info, models.get((kind, ident, ip)))):
+            candidates_equipment[kind, ident, ip] = driver
         if metadata is not None and kind == "_googlecast._tcp.local.":
 
             def field(key):
@@ -158,6 +162,11 @@ async def mdns(local, targets=None, metadata=None, recent=None, index=0, hints=N
     results = await dns.browse_many(
         round_services(index), local, capture, advertised=advertised, recent=recent
     )
+    if equipment is not None:
+        for (kind, ident, ip), driver in candidates_equipment.items():
+            if results.get(kind, {}).get(ident) == ip:
+                ref = key(gear.DRIVERS[driver], ident)
+                equipment.setdefault(ref, []).append(dict(driver=driver, ip=ip))
     if plugs is not None:
         for ident, ip in results.get(gateway.SERVICE, {}).items():
             if (ident, ip) in found:
@@ -401,13 +410,14 @@ def summarize(rows, preferred=None):
     return results[:MAX]
 
 
-async def collect(local, targets=None, players=None, *, recent=None, index=0, plugs=None):
+async def collect(local, targets=None, players=None, *, recent=None, index=0, plugs=None, equipment=None):
     if not local:
         return "interface", []
     metadata = {}
     hints = {}
     jobs = [mdns(local, targets, metadata if players is not None else None, recent, index, hints,
-                 **({"plugs": plugs} if plugs is not None else {}))]
+                 **({"plugs": plugs} if plugs is not None else {}),
+                 **({"equipment": equipment} if equipment is not None else {}))]
     for interface in local[:8]:
         jobs.extend([responses(interface, False, hints), responses(interface, True, hints)])
     parts = await asyncio.gather(*jobs, return_exceptions=True)
@@ -415,6 +425,9 @@ async def collect(local, targets=None, players=None, *, recent=None, index=0, pl
     status = "ready" if len(valid) == len(parts) else "partial" if valid else "error"
     rows = [r for part in valid for r in part]
     items = summarize(rows, targets)
+    if equipment is not None:
+        from ..adapters.equipment import project
+        project(items, equipment, status == "ready")
     if plugs is not None:
         approved = {r["id"] for r in items if r["kind"] == "shelly" and status == "ready"}
         for ident in list(plugs):
@@ -444,6 +457,7 @@ async def main():
 
     from ..adapters.reader import TARGETS
     from ..shelly.gateway import TARGETS as SHELLY
+    from ..adapters.equipment import TARGETS as EQUIPMENT
 
     enabled = os.getenv("B1_ADAPTERS_ENABLED") == "true"
     os.umask(0o077)
@@ -454,6 +468,7 @@ async def main():
         started = time.monotonic()
         targets = {} if enabled else None
         plugs = {} if enabled else None
+        equipment = {} if enabled else None
         players = {} if Path("/players").is_dir() else None
         try:
             local = dns.interfaces(
@@ -463,12 +478,13 @@ async def main():
                 recent.clear()
                 previous = tuple(local)
             status, items = await asyncio.wait_for(
-                collect(local, targets, players, recent=recent, index=index, plugs=plugs), 10
+                collect(local, targets, players, recent=recent, index=index, plugs=plugs, equipment=equipment), 10
             )
             index += 1
         except (OSError, ValueError, RuntimeError, TypeError):
             status, items = "error", []
         if enabled:
+            rpc.save(EQUIPMENT, {"at": time.monotonic(), "targets": equipment if status == "ready" else {}})
             rpc.save(SHELLY, {"at": time.monotonic(), "targets": plugs if status == "ready" else {}})
             rpc.save(
                 TARGETS,
