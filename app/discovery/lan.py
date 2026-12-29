@@ -409,7 +409,7 @@ async def collect(local, targets=None, players=None, *, recent=None, index=0, pl
     jobs = [mdns(local, targets, metadata if players is not None else None, recent, index, hints,
                  **({"plugs": plugs} if plugs is not None else {}))]
     for interface in local[:8]:
-        jobs.extend([responses(interface, False, hints), responses(interface, True)])
+        jobs.extend([responses(interface, False, hints), responses(interface, True, hints)])
     parts = await asyncio.gather(*jobs, return_exceptions=True)
     valid = [rows for rows in parts if isinstance(rows, list)]
     status = "ready" if len(valid) == len(parts) else "partial" if valid else "error"

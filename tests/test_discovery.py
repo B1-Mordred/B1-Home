@@ -16,7 +16,7 @@ import test_wled as lights
 from zeroconf import ServiceInfo, ServiceStateChange
 
 from app.discovery import lan, profiles, upnp, visuals
-from app.discovery.directory import Directory
+from app.discovery.directory import Directory, read_snapshot
 from app.nodes import discovery as dns
 from app.nodes import rpc
 
@@ -278,6 +278,25 @@ class Multicast(unittest.IsolatedAsyncioTestCase):
         for bad in (template.replace("video_encoder","printer"), template.replace(short,short[:-1]),
                     template.replace("NetworkVideoTransmitter","Other"), template.replace(UID.upper(),"bogus")):
             self.assertFalse(lan.onvif(bad.encode(), message, peer))
+
+    async def test_background_onvif_passes_ptz_hint_to_directory_without_addresses(self):
+        async def replies(interface, camera, hints=None):
+            if not camera:
+                return []
+            if hints is not None:
+                hints[lan.key("camera", UID)] = "ptz"
+            return [("camera", UID, IP, "WS-Discovery")] * 2
+
+        with (
+            patch.object(lan, "mdns", AsyncMock(return_value=[])),
+            patch.object(lan, "responses", replies),
+            tempfile.TemporaryDirectory() as tmp,
+        ):
+            status, items = await lan.collect([object()])
+            path = Path(tmp) / "services.json"
+            rpc.save(path, {"at": time.monotonic(), "status": status, "items": items})
+            expected = dict(item("camera", UID, "WS-Discovery"), visual="ptz")
+            self.assertEqual(read_snapshot(path), ("ready", [expected]))
 
     def test_mdns_profiles_and_binding(self):
         local = [ipaddress.IPv4Interface("192.168.65.2/24")]
