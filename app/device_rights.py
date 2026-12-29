@@ -164,6 +164,14 @@ class Rights:
             WHERE project=? AND profile IN ('full','compact') AND shared=0 AND epoch=?""",
             (p, self.d.policy.view(p)["epoch"]))]
 
+    def station_actor(self, p, key):
+        c.token(key, 64)
+        for digest, name in self.terminals(p):
+            if hmac.compare_digest(key, self.key("terminal", digest)):
+                kinds = {kind for kind, (_, _, channels) in KINDS.items() if "terminal" in channels}
+                return "terminal", key, "Terminal · " + name, kinds
+        raise authority.Denied("Terminal nicht mehr verfügbar. Bitte erneut auswählen.")
+
     def profiles(self, p):
         hub = getattr(self.d.front, "speakers", None)
         if hub and hub.available:
@@ -289,6 +297,8 @@ class Rights:
 
     async def request(self, p, s, a):
         verb = a["verb"]
+        if "station" in a and verb != "list":
+            raise ValueError()
         scope = self.scope(p)
         grant = s.get("deviceGrant")
         if not self.d.device_setup(p, s):
@@ -313,19 +323,29 @@ class Rights:
             return {"text": "Gerätefreigabe widerrufen."}
         if verb not in ("list", "grant"):
             raise ValueError()
+        # A supplied selector must never fall back to the full project inventory.
+        station = self.station_actor(p, a["station"]) if "station" in a else None
         rows, warning = await self.inventory(p, s)
         if s.get("deviceGrant") is not grant or not self.d.device_setup(p, s):
             raise ValueError()
+        if station is not None and self.station_actor(p, a["station"]) != station:
+            raise authority.Denied("Terminal geändert. Bitte erneut auswählen.")
         devices = {}
         for kind, r in rows:
+            channels = self.channels(kind, r)
+            if station is not None:
+                if "terminal" not in channels or kind not in station[3]:
+                    continue
+                channels = {"terminal"}
             key = self.binding(p, kind, r)
             dev = r.get("device") or r["id"]
             title = r["room"] + " · " + dev[:8] if kind in ("shelly", "equipment") else dev
             title_kind = "AV-Receiver · Bedienung" if kind=="equipment" and r["driver"] in ("avr","avr-audio") else KINDS[kind][0]
-            devices[key] = dict(key=key, kind=kind, device=dev, channels=sorted(self.channels(kind, r)),
+            devices[key] = dict(key=key, kind=kind, device=dev, channels=sorted(channels),
                                 label=title_kind + " · " + r.get("name", dev) + " (" + title + ")")
+        allowed = (station,) if station is not None else self.actors(p, s)
         actors = {subject: dict(key=subject, channel=channel, label=label, kinds=sorted(kinds))
-                  for channel, subject, label, kinds in self.actors(p, s)}
+                  for channel, subject, label, kinds in allowed}
         if verb == "grant":
             authority.credentials(self.d.front, a.get("code", ""))
             if a["actor"] not in actors or a["device"] not in devices:
@@ -341,8 +361,12 @@ class Rights:
             return {"text": "Gerätefreigabe bis Widerruf gespeichert." if not expires
                     else "Gerätefreigabe für eine Stunde gespeichert."}
         grants = []
-        for ident, key, channel, subject, expires in self.db.execute(
-                "SELECT id,binding,channel,subject,expires FROM device_permissions WHERE scope=?", (scope,)):
+        query = "SELECT id,binding,channel,subject,expires FROM device_permissions WHERE scope=?"
+        params = (scope,)
+        if station is not None:
+            query += " AND channel='terminal' AND subject=?"
+            params += (station[1],)
+        for ident, key, channel, subject, expires in self.db.execute(query, params):
             label = actors.get(subject, {}).get("label")
             if not label:
                 label = "Anderer Browser" if channel == "browser" else "Nicht mehr verfügbar"

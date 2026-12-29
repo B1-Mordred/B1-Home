@@ -68,6 +68,11 @@ class Displays:
                         r.pop("projection", None)
 
     def revoke(self, p, name=None):
+        names = {row["name"] for row in stations.inventory(self.w, p)}
+        names.update(r["name"] for r in self.clients.values() if r["p"] == p)
+        for station in names:
+            if name is None or name == station:
+                stations.release_source(self.w, p, station, revoking=True)
         self.w.db.execute("DELETE FROM world_stations WHERE project=? AND (? IS NULL OR name=?)",
                           (p, name, name))
         self.drop(p, name)
@@ -85,9 +90,13 @@ class Displays:
             self.focus.pop(p, None)
 
     def state(self, p):
+        return [row for _, row in self.entries(p)]
+
+    def entries(self, p):
+        """Only the local station manager needs the internal registration index."""
         self.prune()
         return [
-            dict(
+            (digest, dict(
                 name=v["name"],
                 room=v["room"],
                 shared=bool(v.get("shared")),
@@ -99,8 +108,8 @@ class Displays:
                 feed="feed" in v,
                 active=self.focus.get(p, {}).get("name") == v["name"],
                 online=time.monotonic() - v["last"] <= 12,
-            )
-            for v in self.clients.values()
+            ))
+            for digest, v in self.clients.items()
             if v["p"] == p
         ]
 
@@ -137,8 +146,10 @@ class Displays:
             return dict(
                 detail=(f"Anfrage {label} · Anzeige am Zielgerät abgleichen.\n" if label else "") + f"Terminal {name} · {room} · {minutes} min · Stimmabfrage {a['talk']} · Objektvergleich {a['camera']}{info}\nProjektinhalte erst nach getrennter Übergabe. Bei Stimmabfrage gelten dann auch die persönlichen Leserechte."
             )
-        c.fields(a, ("name", "note", "objects", "dialog"))
-        (r,) = [v for v in self.clients.values() if v["name"] == name and v["p"] == p]
+        c.fields(a, ("name", "note", "objects", "dialog", "key"))
+        ((digest, r),) = [(k, v) for k, v in self.clients.items() if v["name"] == name and v["p"] == p]
+        if "key" in a and a["key"] != self.w.d.rights.key("terminal", digest):
+            raise ValueError()
         if time.monotonic() - r["last"] > 12 or r["s"] is not s:
             raise ValueError()
         scene = self.w.scene(p)
@@ -616,6 +627,8 @@ class Displays:
                 r = self.waiting.pop(digest)
             token = secrets.token_urlsafe(32)
             digest = c.digest(token.encode())
+            # A reused terminal ID can never inherit a live microphone selection.
+            stations.release_source(self.w, r["p"], r["name"])
             if r.get("fixed"):
                 # The initial session and a resumed station must use the same registered profile.
                 r.setdefault("profile", "full")
@@ -635,7 +648,11 @@ class Displays:
                     r = self.clients[digest]
                     self.revoke(r["p"], r["name"])
                 else:
-                    self.w.db.execute("DELETE FROM world_stations WHERE digest=?", (digest,))
+                    station = self.w.db.execute(
+                        "SELECT project,name FROM world_stations WHERE digest=?", (digest,)
+                    ).fetchone()
+                    if station:
+                        self.revoke(*station)
             return dict(closed=True)
         if op == "poll" and digest not in self.clients:
             if not stations.resume(self, digest, now):

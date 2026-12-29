@@ -316,15 +316,50 @@
   }
   bind("stationConfirm",()=>decideStation(true));
   bind("stationDeny",()=>decideStation(false));
-  let setupTimeout;
+  let setupTimeout,accessScope=null;
+  const setupHome=document.createComment("Geräteeinrichtung");
+  $("deviceSetup").before(setupHome);
+  function clearStationAccess(){
+    if(!accessScope)return;
+    accessScope=null;
+    setupHome.after($("deviceSetup"));
+    $("deviceSetup").open=false;
+    $("worldStationRights").hidden=true;
+    $("worldStationRightsTitle").textContent="";
+    clearAccessList();
+  }
+  function clearAccessList(){
+    $("accessCode").value=$("deviceCode").value="";
+    $("accessDuration").value="hour";
+    $("accessDevice").onchange=$("accessActor").onchange=null;
+    $("deviceChoices").hidden=true;
+    empty("deviceGrants","accessActor","accessDevice","accessNote");
+  }
+  async function stationAccess(r){
+    if(r.project!==state.project||!r.key||$("deviceSetup").hidden||panel.dataset.section!=="world")
+      throw new Error("Lokale Einrichtung für dieses Projekt auf Stufe 4 erforderlich.");
+    clearAccessList();
+    accessScope={key:r.key,project:r.project};
+    $("worldStationRightsTitle").textContent="Geräterechte · "+r.name+" · "+r.project;
+    $("worldStationAccess").append($("deviceSetup"));
+    $("worldStationRights").hidden=false;
+    $("deviceSetup").open=true;
+    const locked=$("controlAccess").hidden;
+    $(locked?"deviceCode":"deviceList").focus();
+    if(!locked)return deviceList();
+    return "Für diese Ansicht zuerst die lokale Einrichtung freigeben.";
+  }
+  $("worldStationReturn").onclick=()=>{
+    if(ctrl)return;
+    clearStationAccess();
+    $("worldStationDevices").focus();
+  };
   function renderDeviceSetup(status){
     clearTimeout(setupTimeout);
     const seconds=status?.seconds||0;
-    $("accessCode").value=$("deviceCode").value="";
-    $("accessDuration").value="hour";
+    if(!status)clearStationAccess();
+    clearAccessList();
     $("controlAccess").hidden=!seconds;
-    $("deviceChoices").hidden=true;
-    empty("deviceGrants","accessActor","accessDevice","accessNote");
     $("deviceSetup").hidden=!status;
     $("setupCodeLabel").hidden=$("deviceUnlock").hidden=seconds>0;
     $("deviceLock").hidden=!seconds;
@@ -337,16 +372,23 @@
   async function deviceSetup(verb){
     const code=val("deviceCode");
     $("deviceCode").value="";
+    const scope=accessScope;
     await sendAction("deviceSetup",{verb,code});
     await reload();
+    if(verb==="unlock"&&scope&&scope===accessScope&&!$("controlAccess").hidden)await deviceList();
     return verb==="unlock"?"Lokale Einrichtung freigegeben.":"Lokale Einrichtung beendet.";
   }
   bind("deviceUnlock",()=>deviceSetup("unlock"));
   bind("deviceLock",()=>deviceSetup("lock"));
   const accessLabel=id=>$(id).selectedOptions[0]?.textContent||"";
   async function deviceList(){
-    const data=await sendAction("deviceRights",{verb:"list"});
-    if($("controlAccess").hidden)return;
+    const scope=accessScope;
+    clearAccessList();
+    const data=await sendAction("deviceRights",{verb:"list",...(scope?{station:scope.key}:{})});
+    if($("controlAccess").hidden||scope!==accessScope)return;
+    if(scope&&(scope.project!==state.project||data.actors.length!==1||
+        data.actors[0].channel!=="terminal"||data.actors[0].key!==scope.key))
+      throw new Error("Terminal nicht mehr verfügbar. Erneut auswählen.");
     const note=()=>{
       const actor=data.actors.find(a=>a.key===val("accessActor"));
       $("deviceAllow").disabled=!actor;
@@ -362,7 +404,8 @@
       const device=data.devices.find(d=>d.key===val("accessDevice"));
       options("accessActor",[["","Bitte auswählen"],...data.actors.filter(a=>device?.channels.includes(a.channel)&&
         a.kinds.includes(device.kind)).map(a=>[a.key,a.label])]);
-      $("accessActor").value="";note();
+      $("accessActor").value=scope&&device?scope.key:"";
+      note();
     };
     options("accessDevice",[["","Gerät auswählen"],...data.devices.map(d=>[d.key,d.label])]);
     $("accessActor").onchange=note;
@@ -385,13 +428,15 @@
   }
   bind("deviceList",deviceList);
   bind("deviceAllow",async()=>{
+    const scope=accessScope;
     const args={verb:"grant",device:val("accessDevice"),actor:val("accessActor"),
       permanent:val("accessDuration")==="forever",code:val("accessCode")};
     $("accessCode").value="";
     const preview=[state.project,accessLabel("accessDevice"),accessLabel("accessActor"),
       accessLabel("accessDuration"),$("accessNote").textContent].join("\n");
+    if(scope&&args.actor!==scope.key)return "Bitte das gewählte Terminal prüfen.";
     if(!args.code)return "Lokalen Anmeldecode eingeben.";
-    if(!await confirmAction(preview)||!panel.open||$("controlAccess").hidden)return "Verworfen.";
+    if(!await confirmAction(preview)||!panel.open||$("controlAccess").hidden||scope!==accessScope)return "Verworfen.";
     const answer=await sendAction("deviceRights",args);
     await reload();
     if(!$("controlAccess").hidden)await deviceList();
@@ -453,7 +498,7 @@
     if(panel.open&&state&&["inventory","partner","world","life"].includes(panel.dataset.section))run(reload);
   };
   const life=window.lifeUI({panel,sendAction,confirmAction,action,bind,options,block,val,empty,show,levels,run});
-  const world=window.worldUI({panel,sendAction,confirmAction,action,bind,options,block,val,empty,show,levels,busy:()=>!!ctrl,
+  const world=window.worldUI({panel,sendAction,confirmAction,action,bind,options,block,val,empty,show,levels,stationAccess,clearStationAccess,busy:()=>!!ctrl,
     stopNotice:(text,state)=>{
       // Stops bypass the pending request. Its eventual result must not replace the stop notice.
       if(ctrl)ctrl.superseded=true;

@@ -114,6 +114,16 @@ Mit dem Recht für Navigation ab Stufe 3 kannst du beispielsweise „Zeig mir di
 
 Unter **Terminaleinstellungen** lässt sich das automatische Dimmen abschalten. Der Browser kann das Display wach halten, soweit das System dies erlaubt. Eine Berührung oder Sprachaktivität hellt die Anzeige auf. Der Alarmmodus verhindert das Dimmen. Das Terminal lädt die Weboberfläche von B1. Eine neue gemeldete Clientversion wird in einer Wartephase ohne Arbeitsstand oder Raumwerte nachgeladen. Bei einer geänderten B1-Adresse oder CA die APK und ESP-Firmware neu bauen.
 
+## Ein Terminal zentral verwalten
+
+Öffne am angemeldeten B1 **Arbeit → Arbeitsplatz → Terminals und Übergabe**. Wähle **Konfigurieren** beim gewünschten Gerät. Die Übersicht enthält auch feste Terminals, die gerade nicht verbunden sind. Vergleiche die feste Terminal-ID, den Raum und das Projekt. Zwei Anzeigen dürfen denselben Anzeigenamen haben. Bei Verlust der Kopplung wechselt die Auswahl nicht auf ein namensgleiches Gerät.
+
+- **Geräteeinstellungen** ändert Anzeigename, Raum, Anzeigeprofil, Dauer privater Übergaben, Stimmabfrage, Bildvergleich und gemeinsame Nutzung. Wähle **Änderungen prüfen**, lies die Vorschau und bestätige mit dem lokalen Anmeldecode. Es gelten die Voraussetzungen für Festgeräte. Laufende Anzeigen und Übergaben dieses Terminals enden. Bei verändertem Raum, Profil, Sprachzugriff oder gemeinsamer Nutzung den Spracheingang neu freigeben. Die Kopplung bleibt erhalten.
+- **Persönliche Rechte** zeigt das gewählte Terminal und die Stimmprofile im aktuellen Projekt. Wähle dein Profil ausdrücklich aus. Änderungen am Stimmprofil gelten projektweit. Unter den Spracheingängen ist der Anschluss `term/ID` markiert, wenn er verfügbar ist. Die Aktivierung erfordert eine getrennte Freigabe. Mikrofon, Ton und unterstützte lokale Optionen wie Vorlesen oder Nachtansicht stellst du direkt am Terminal ein.
+- **Geräterechte** öffnet die lokale Geräteeinrichtung für das gewählte private Festgerät. Bei Bedarf mit dem Anmeldecode fünf Minuten freigeben. Wähle das zu bedienende Gerät und die Dauer. Prüfe vor dem Speichern die Zuordnung. Vorhandene Freigaben lassen sich einzeln widerrufen. Gemeinsame Anzeigen und reine Anzeigeprofile sind gesperrt. Frühere Rechte können nach der Rückkehr zur Einzelnutzung wieder gelten.
+- **Zurück zum Terminal** erhält die Auswahl. Bei einem Projektwechsel oder Widerruf erlischt die bisherige Auswahl. Das Öffnen eines Links erteilt keine Rechte.
+- **Kopplung widerrufen** betrifft das einzelne Gerät. Für eine andere feste Terminal-ID oder einen Projektwechsel das Gerät neu einbinden. Auf Zeit verbundene Terminals lassen sich trennen und mit den gewünschten Vorgaben neu koppeln.
+
 ## Windows und Debian
 
 ### Pakete mit Terminal-CA
@@ -228,6 +238,8 @@ sh update.sh sign "$HOME/jarvis-keys/esp.key" "$image" firmware.sig
 sh update.sh verify "$HOME/jarvis-keys/esp.pub" "$image" firmware.sig
 # sh update.sh flash "$HOME/jarvis-keys/esp.pub" "$image" firmware.sig /dev/ttyUSB0
 ```
+
+Bei Widerruf oder Neukopplung eines Terminals verfällt seine Auswahl als Spracheingang. Ist gerade eine Stimmaktivierung für Terminals im selben Projekt unterwegs, verwirft JARVIS die veraltete Auswahl. Den neuen Eingang bewusst wählen. Bestehende Stimmprofile bleiben erhalten.
 
 ## Abnahme vor dem Dauerbetrieb
 

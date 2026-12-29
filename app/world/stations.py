@@ -1,11 +1,52 @@
 """Fixed installations store a device digest and capabilities, never a user or a view."""
 import secrets
 
+from .. import authority, storage
 from ..nodes import catalog as c
+from ..speakers import inputs
 
 PROFILES = {"full": "Vollterminal", "compact": "Kompakt", "display": "Nur Anzeige"}
 CLIENTS = {"web", "windows", "linux", "android", "esp32"}
 BUILD = 1
+SETTINGS = ("displayName", "room", "profile", "minutes", "talk", "camera", "shared")
+
+
+def migrate(db):
+    """Keep the original station IDs, bindings and capabilities on existing installs."""
+    columns = {row[1] for row in db.execute("PRAGMA table_info(world_stations)")}
+    with db:
+        if "display_name" not in columns:
+            db.execute("ALTER TABLE world_stations ADD COLUMN display_name TEXT NOT NULL DEFAULT ''")
+        if "settings_revision" not in columns:
+            db.execute("ALTER TABLE world_stations ADD COLUMN settings_revision INTEGER NOT NULL DEFAULT 0")
+
+
+def release_source(w, p, name, *, revoking=False):
+    """The input selector is name-based. A replacement needs a fresh choice."""
+    hub = getattr(w.d.front, "speakers", None)
+    source = "term/" + name
+    if hasattr(hub, "terminal_revision"):
+        hub.terminal_revision[p] = object()
+    if getattr(hub, "project", None) == p:
+        hub.sources.discard(source)
+        optimizer = getattr(hub, "optimizer", None)
+        if optimizer and optimizer.room and optimizer.room.get("source") == source:
+            optimizer.room = None
+    db = getattr(getattr(hub, "vault", None), "db", None)
+    if db is not None:
+        try:
+            saved = inputs.load(db, p)
+            if source in saved:
+                saved.remove(source)
+                with db:
+                    # A mixed input selection was never consent to a saved browser login.
+                    if saved == ["browser"]:
+                        inputs.forget_browser(db, p)
+                    inputs.save(db, p, saved)
+        except (ValueError, TypeError, *storage.ERRORS) as exc:
+            # Always allow unpairing. New pairings must clear any stale selection first.
+            if not revoking:
+                raise authority.Denied("Gespeicherte Spracheingänge prüfen.") from exc
 
 
 def registration(w, p, a):
@@ -34,6 +75,148 @@ def inventory(w, p):
     return [dict(name=name, room=room, profile=profile, stale=epoch != w.epoch(p))
             for name, room, profile, epoch in w.db.execute(
                 "SELECT name,room,profile,epoch FROM world_stations WHERE project=? ORDER BY name", (p,))]
+
+
+def configurations(w, p):
+    """Read settings by registration, never by a user-visible name."""
+    rows = w.db.execute("""SELECT digest,name,display_name,room,profile,minutes,talk,camera,shared,
+        epoch,settings_revision FROM world_stations WHERE project=? ORDER BY name""", (p,))
+    epoch = w.epoch(p)
+    for digest, name, label, room, profile, minutes, talk, camera, shared, saved, version in rows:
+        settings = dict(name=name, displayName=label, room=room, profile=profile, minutes=minutes,
+                        talk=bool(talk), camera=bool(camera), shared=bool(shared))
+        revision = w.d.rights.key("station-settings", p, digest, saved, version, settings)
+        yield digest, dict(settings, revision=revision, fixed=True, stale=saved != epoch)
+
+
+def reasons(w, p, s, row):
+    reason = device = voice = ""
+    if row["stale"]:
+        reason = device = voice = "Projektrechte geändert. Kopplung widerrufen und erneut koppeln."
+    elif not row["fixed"]:
+        reason = device = "Dafür ist ein Festgerät erforderlich."
+    elif w.level(p, "terminals") < 4:
+        reason = "Arbeitsplatz, Gedächtnis und Terminals benötigen Stufe 4."
+    if not device:
+        if row["shared"]:
+            device = "Gemeinsam genutzte Terminals dürfen keine Geräte bedienen."
+        elif row["profile"] == "display":
+            device = "Gerätebedienung erfordert ein Voll- oder Kompaktterminal."
+        elif not w.d.owner_setup_eligible(p, s):
+            device = "Gerätefreigaben benötigen eine lokale Anmeldung auf Projektstufe 4."
+    if not voice:
+        if row["profile"] == "display":
+            voice = "Das Anzeigeprofil unterstützt keine Sprache."
+        elif not row["talk"]:
+            voice = "Die Stimmabfrage ist für dieses Terminal ausgeschaltet."
+        elif w.level(p, "terminals", "speakers") < 3:
+            voice = "Sprache und Terminals benötigen mindestens Stufe 3."
+        elif not row["online"]:
+            voice = "Für den Spracheingang zuerst das Terminal verbinden."
+        elif row["audio"] == "blocked":
+            voice = "Mikrofon am Terminal freigeben."
+        else:
+            hub = getattr(w.d.front, "speakers", None)
+            if (getattr(hub, "project", None) != p or "term/" + row["name"] not in hub.sources
+                    or not hub.valid() or hub.enrollment):
+                voice = "Eingang unter Stimmen für diese Anmeldung aktivieren."
+    row.update(editable=not reason, reason=reason, deviceReason=device, voiceReason=voice)
+
+
+def panel(w, p, s):
+    """Owner-only details. Legacy consumers and the LAN keep their lean views."""
+    live = dict(w.displays.entries(p))
+    result = dict(terminals=list(live.values()), registered=inventory(w, p), stations=[],
+                  pairingRequests=list(w.displays.requests), gateway=w.displays.enabled)
+    if "voice" in s or s is w.d.front.sessions.get("device"):
+        return result
+    for digest, settings in configurations(w, p):
+        state = live.get(digest, {})
+        row = dict(settings, key=w.d.rights.key("terminal", digest), project=p, remaining=0,
+                   online=bool(w.displays.enabled and state.get("online")))
+        for field, default in (("active", False), ("feed", False), ("client", ""), ("build", 0), ("audio", "off")):
+            row[field] = state.get(field, default) if row["online"] else default
+        reasons(w, p, s, row)
+        result["stations"].append(row)
+    for digest, state in live.items():
+        if not state["fixed"]:
+            row = dict(state, key=w.d.rights.key("terminal", digest), project=p, stale=False, revision="",
+                       minutes=w.displays.clients[digest]["minutes"], displayName="")
+            reasons(w, p, s, row)
+            result["stations"].append(row)
+    return result
+
+
+def selected(w, p, s, key, *, temporary=False):
+    if "voice" in s or not callable(getattr(w.d.front, "session_valid", None)):
+        raise ValueError()
+    w.d.require_owner_session(p, s)
+    c.token(key, 64)
+    w.displays.prune()
+    for digest, settings in configurations(w, p):
+        if secrets.compare_digest(w.d.rights.key("terminal", digest), key):
+            return digest, settings
+    if temporary:
+        for digest, client in w.displays.clients.items():
+            if (client["p"] == p and not client.get("fixed")
+                    and secrets.compare_digest(w.d.rights.key("terminal", digest), key)):
+                return digest, client
+    raise authority.Denied("Terminal nicht mehr verfügbar. Bitte erneut auswählen.")
+
+
+def preview(w, p, s, a):
+    c.fields(a, ("key", "revision", *SETTINGS))
+    digest, old = selected(w, p, s, a["key"])
+    if old["stale"] or old["revision"] != a["revision"]:
+        raise authority.Denied("Kopplung oder Einstellungen geändert. Bitte Terminal neu auswählen.")
+    if w.level(p, "terminals") < 4:
+        raise authority.Denied("Festgeräte benötigen Stufe 4 für Arbeitsplatz, Gedächtnis und Terminals.")
+    label = "" if a["displayName"] == "" else c.label(a["displayName"])
+    room = c.label(a["room"])
+    minutes = c.integer(a["minutes"], 2, 60)
+    talk, camera, shared = (c.flag(a[field]) for field in ("talk", "camera", "shared"))
+    profile = a["profile"]
+    registration(w, p, dict(profile=profile, fixed=True, talk=talk, camera=camera))
+    if talk and w.level(p, "speakers") < 3:
+        raise authority.Denied("Stimmabfrage benötigt Sprachbefehle ab Stufe 3.")
+    if camera and w.level(p, "vision", "cameras") < 3:
+        raise authority.Denied("Bildvergleich benötigt Bildauswertung und Kameras ab Stufe 3.")
+    if shared != old["shared"] and w.level(p, "partner") < 3:
+        raise authority.Denied("Änderungen der gemeinsamen Nutzung benötigen Partner ab Stufe 3.")
+    if all(a[k] == old[k] for k in SETTINGS):
+        raise authority.Denied("Die Einstellungen sind bereits gespeichert.")
+    detail = (
+        f"Terminal-ID {old['name']} · {label or old['name']} · {room}\n"
+        f"{PROFILES[profile]} · {minutes} Minuten je Übergabe · "
+        + ("gemeinsam genutzt" if shared else "Einzelnutzung")
+        + f"\nStimmabfrage {'an' if talk else 'aus'} · Bildvergleich {'an' if camera else 'aus'}\n"
+        "Aktive Übergaben und Raumansichten enden. Das Festgerät verbindet sich neu. "
+        "Persönliche Rechte und Gerätefreigaben bleiben getrennt gespeichert."
+    )
+    if old["shared"] and not shared or old["profile"] == "display" and profile != "display":
+        detail += "\nBestehende Gerätefreigaben können wieder wirksam werden."
+    return dict(detail=detail, digest=digest, name=old["name"], previous=old)
+
+
+def apply(w, p, a, proof):
+    # World.commit has just revalidated the complete proof and the local login code.
+    changed = w.db.execute("""UPDATE world_stations SET display_name=?,room=?,profile=?,minutes=?,
+        talk=?,camera=?,shared=?,settings_revision=settings_revision+1
+        WHERE project=? AND digest=? AND name=? AND epoch=?""",
+        (*[a[k] for k in SETTINGS], p, proof["digest"], proof["name"], w.epoch(p)))
+    if changed.rowcount != 1:
+        raise ValueError()
+    if any(proof["previous"][k] != a[k] for k in ("room", "profile", "talk", "shared")):
+        release_source(w, p, proof["name"])
+    w.displays.drop(p, proof["name"])
+
+
+def revoke(w, p, s, a):
+    c.fields(a, ("key",))
+    _, row = selected(w, p, s, a["key"], temporary=True)
+    if not row["name"]:
+        raise ValueError()
+    return w.halt(p, "disconnect", row["name"])
 
 
 def resume(displays, digest, now):

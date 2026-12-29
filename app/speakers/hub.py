@@ -133,6 +133,7 @@ class Speakers:
         self.wakes = {}
         self.drops = set()
         self.sources = set()
+        self.terminal_revision = {}
         self.limits = deque(maxlen=32)
         self.busy = False
         self.last_words = {}
@@ -590,6 +591,10 @@ class Speakers:
             generation = self.serial
             epoch = self.front.desk.policy.view(p)["epoch"]
             sources = inputs.validate(data["channels"]) if "channels" in data else inputs.load(self.vault.db, p)
+            # A device can be revoked and a new one given the same name while
+            # speaker-ready is pending. Do not write back a superseded selection.
+            terminal_revision = self.terminal_revision.get(p)
+            uses_terminals = any(source.startswith("term/") for source in sources)
             if action == "remember" and (
                 data.get("consent") is not True or data.get("channels") != ["browser"] or self.stations.config
             ):
@@ -603,6 +608,7 @@ class Speakers:
             if (
                 p != self.local(sid)
                 or self.serial != generation
+                or (uses_terminals and self.terminal_revision.get(p) is not terminal_revision)
                 or epoch != self.front.desk.policy.view(p)["epoch"]
             ):
                 raise ValueError()

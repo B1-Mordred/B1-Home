@@ -27,6 +27,7 @@ LABEL = {
     "retire": "Vorführung löschen",
     "control": "Zielregelung starten",
     "pair": "Terminal koppeln",
+    "station": "Festgerät bearbeiten",
     "transfer": "Arbeitsstand weitergeben",
     "finish": "Fortschritt speichern und Arbeit beenden",
     "repair": "Lokale Zuordnungen reparieren",
@@ -38,6 +39,7 @@ class World:
         self.d, self.db = d, d.db
         self.enabled = os.getenv("B1_WORLD_ENABLED", "true") == "true" and not d.front.remote
         self.db.executescript(model.SCHEMA)
+        stations.migrate(self.db)
         self.active = {}
         self.control = Regulator(self)
         self.displays = Displays(self)
@@ -191,10 +193,7 @@ class World:
             instruction=s.pop("worldInstruction", {}).get("text"),
             regulation=self.control.view(p),
             lessons=self.lessons(p),
-            terminals=self.displays.state(p),
-            registered=stations.inventory(self, p),
-            pairingRequests=list(self.displays.requests),
-            gateway=self.displays.enabled,
+            **stations.panel(self, p, s),
             remaining=max(0, int(self.active[p]["end"] - time.monotonic())) if plan else 0,
             diagnostic=model.diagnostic(self.d, p, g),
             issues=issues,
@@ -449,6 +448,8 @@ class World:
             result = dict(release=manifest(m), generation=r["generation"], detail=info)
         elif op == "control":
             result = self.control.preview(p, a)
+        elif op == "station":
+            result = stations.preview(self, p, s, a)
         elif op in ("pair", "transfer"):
             result = self.displays.validate(p, s, op, a)
         elif op == "repair":
@@ -480,12 +481,12 @@ class World:
         a = data.get("value", {})
         if op == "view":
             return self.state(p, s)
+        if op == "stationRevoke":
+            return stations.revoke(self, p, s, a)
         if op == "pulse":
             return dict(
                 regulation=self.control.view(p),
-                terminals=self.displays.state(p),
-                registered=stations.inventory(self, p),
-                pairingRequests=list(self.displays.requests),
+                **stations.panel(self, p, s),
                 active=bool(self.scene(p)),
             )
         if op == "image":
@@ -697,6 +698,8 @@ class World:
             elif op == "control":
                 self.control.start(p, s, result)
                 response["text"] = "Freigabe erteilt. Messwert und Wirkung werden geprüft."
+            elif op == "station":
+                stations.apply(self, p, a, result)
             elif op in ("pair", "transfer"):
                 response = self.displays.commit(p, s, op, a, result)
             elif op == "repair":

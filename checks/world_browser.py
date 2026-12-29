@@ -1035,5 +1035,102 @@ class Browser(baseline.Browser):
                 await browser.close()
 
 
+import test_speakers as voices
+
+
+class StationNavigation(voices.Rig, unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        browser = {key: os.environ[key] for key in ("HOME", "PLAYWRIGHT_BROWSERS_PATH", "CHROMIUM") if key in os.environ}
+        await super().asyncSetUp()
+        os.environ.update(browser)
+
+    async def test_terminal_settings_and_rights_at_both_widths(self):
+        from app.world import stations
+        from app.nodes import catalog
+
+        self.register(rights=["partner", "settings", "context"])
+        self.front.cache = (float("inf"), dict(voice=True, fast=True, quality=False, hermes=False))
+        desk = self.front.desk
+        w = desk.world
+        w.enabled = w.displays.enabled = True
+        for name, room in (("tisch", "Werkstatt"), ("wand", "Flur")):
+            stations.remember(w, catalog.digest(name), dict(
+                p=self.p, name=name, room=room, talk=False, camera=False, minutes=10,
+                epoch=w.epoch(self.p), profile="full" if name == "tisch" else "display",
+            ))
+        untouched = list(stations.configurations(w, self.p))[1]
+        errors = []
+        async with async_playwright() as pw:
+            browser = await pw.chromium.launch(headless=True, executable_path=os.getenv("CHROMIUM"),
+                args=["--disable-dev-shm-usage", "--disable-gpu", "--mute-audio"])
+            try:
+                page = await browser.new_page(reduced_motion="reduce")
+                page.on("pageerror", lambda e: errors.append(str(e)))
+                page.set_default_timeout(12000)
+                url = str(self.site.make_url("/"))
+                await page.context.add_cookies([{"name": "b1home", "value": self.sid, "url": url}])
+                await page.add_init_script('localStorage.setItem("b1.voice.wake","off");localStorage.setItem("b1.voice.speak","off");')
+                await page.goto(url)
+                await page.click("#work")
+                await page.click("#worldNav")
+                await page.click("#worldTerminals > summary")
+                buttons = page.locator('#worldClients button:has-text("Konfigurieren")')
+                for width in (1280, 360):
+                    await page.set_viewport_size({"width":width, "height":820})
+                    await buttons.nth(1).click()
+                    self.assertEqual(await page.input_value("#worldStationRoom"), "Flur")
+                    self.assertTrue(await page.is_disabled("#worldStationDevices"))
+                    self.assertIn("Voll- oder Kompaktterminal", await page.inner_text("#worldStationAccessHint"))
+                    await buttons.first.click()
+                    await page.wait_for_selector('#worldStationTitle:has-text("tisch")')
+                    self.assertEqual(await page.input_value("#worldStationRoom"), "Werkstatt")
+                    self.assertTrue(await page.evaluate("()=>$('worldStationPanel').scrollWidth <= $('worldStationPanel').clientWidth+1"))
+                    await page.click("#worldStationPersonal")
+                    await page.wait_for_selector("#voiceTerminalPerson option:nth-child(2)", state="attached")
+                    self.assertIn("tisch", await page.inner_text("#voiceTerminalName"))
+                    self.assertEqual(await page.input_value("#voiceTerminalPerson"), "")
+                    self.assertFalse(await page.is_visible("#voicePeople"))
+                    await page.select_option("#voiceTerminalPerson", index=1)
+                    self.assertTrue(await page.is_checked('#voiceRights [data-permission="settings"]'))
+                    await page.click("#voiceTerminalBack")
+                    await page.wait_for_selector('#worldStationTitle:has-text("tisch")')
+                    await page.click("#worldStationDevices")
+                    await page.wait_for_selector('#worldStationRightsTitle:has-text("tisch")')
+                    if width == 1280:
+                        self.assertTrue(await page.is_visible("#deviceCode"))
+                        self.assertFalse(await page.is_visible("#deviceChoices"))
+                        await page.fill("#deviceCode", self.code)
+                        await page.click("#deviceUnlock")
+                    await page.wait_for_selector("#worldStationRights #deviceChoices")
+                    self.assertNotIn("wand", await page.inner_text("#deviceGrants"))
+                    self.assertEqual(await page.input_value("#deviceCode"), "")
+                    await page.click("#worldStationReturn")
+                    self.assertFalse(await page.is_visible("#worldStationRights"))
+                    self.assertIn("tisch", await page.inner_text("#worldStationTitle"))
+                    title = "Werkbank " + str(width)
+                    await page.fill("#worldStationLabel", title)
+                    await page.click("#worldStationSave")
+                    await page.wait_for_selector('#preview:has-text("'+title+'")')
+                    await page.fill("#extraCode", self.code)
+                    await page.click('#confirm button[value="yes"]')
+                    await page.wait_for_selector('#worldStationTitle:has-text("'+title+'")')
+                    self.assertEqual(list(stations.configurations(w, self.p))[1], untouched)
+                await page.click("#worldStationDevices")
+                await page.wait_for_selector("#worldStationRights #deviceChoices")
+                with desk.db:
+                    w.displays.revoke(self.p, "tisch")
+                await page.wait_for_selector("#worldStationPanel", state="hidden")
+                self.assertEqual(await page.inner_text("#worldStationNotice"), "Diese Kopplung ist nicht mehr verfügbar.")
+                self.assertEqual(await page.text_content("#worldStationTitle"), "")
+                self.assertFalse(await page.is_visible("#deviceChoices"))
+                self.assertEqual(await buttons.count(), 1)
+                await buttons.first.click()
+                await page.evaluate("()=>window.deskReset()")
+                self.assertEqual(await page.text_content("#worldStationTitle"), "")
+                self.assertFalse(errors, errors)
+            finally:
+                await browser.close()
+
+
 if __name__ == "__main__":
     unittest.main()

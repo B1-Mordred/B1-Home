@@ -5,6 +5,12 @@
 #world[data-mode=electronics]{--accent:#c6b8ff}
 #world :is(.worldHead,.worldVitals){display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-block:1.2rem}
 #world .worldHead>div,#worldLive{flex:1}
+#worldStationPanel fieldset{margin:8px 0;padding:12px;min-width:0;border:1px solid var(--accent);border-radius:12px}
+#worldStationPanel :is(input:not([type=checkbox]),select),#worldStationPanel .worldGrid label{max-width:100%;min-width:0}
+#worldStationPanel :is(button,select){white-space:normal;overflow-wrap:anywhere}
+#worldStationPanel [role=status]:empty,#worldStationNotice:empty{display:none}
+#worldStationRights{border-inline-start:2px solid var(--accent);padding-inline-start:12px}
+#worldClients button[aria-pressed=true]{border-color:var(--accent)}
 #worldTitle{margin:.25rem 0;font-weight:450;font-size:clamp(20px,2.1vw,32px)}
 #world :is(output,.card strong){font-variant-numeric:tabular-nums;color:var(--accent)}
 #world :is(output,p){white-space:pre-line}

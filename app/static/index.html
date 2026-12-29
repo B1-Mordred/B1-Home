@@ -511,6 +511,39 @@
       <details id="worldTerminals">
         <summary>Terminals und Übergabe</summary>
         <p id="worldGateway"></p>
+        <div id="worldClients"></div><small class="emptyHint" role="status">Noch kein Terminal gekoppelt.</small>
+        <section id="worldStationPanel" hidden aria-labelledby="worldStationTitle" class="card">
+          <h3 id="worldStationTitle" tabindex="-1"></h3>
+          <p id="worldStationState"></p>
+          <p id="worldStationReason" role="status"></p>
+          <fieldset id="worldStationFields">
+            <legend>Geräteeinstellungen</legend>
+            <div class="worldGrid">
+              <label>Anzeigename<input id="worldStationLabel" maxlength="44" placeholder="Wie Terminal-ID"></label>
+              <label>Raum<input id="worldStationRoom" maxlength="44"></label>
+              <label>Anzeigeprofil<select id="worldStationProfile"><option value="full">Vollterminal</option><option value="compact">Kompakt · ESP32</option><option value="display">Nur Anzeige</option></select></label>
+              <label>Minuten je Übergabe<input type="number" id="worldStationMinutes" min="2" max="60"></label>
+            </div>
+            <label class="toggle"><input id="worldStationTalk" type="checkbox">Stimmabfrage zulassen</label>
+            <label class="toggle"><input id="worldStationCamera" type="checkbox">Bildvergleich zulassen</label>
+            <label class="toggle"><input id="worldStationShared" type="checkbox">Gemeinsame Anzeige · persönliche Bedienung sperren</label>
+            <button type="button" id="worldStationSave">Änderungen prüfen</button>
+          </fieldset>
+          <small>Für einen Wechsel von ID oder Projekt die Kopplung widerrufen und neu einrichten. Die Minuten begrenzen die Übergabe privater Inhalte.</small>
+          <h4>Sprache und Freigaben</h4>
+          <p id="worldStationInfo"></p>
+          <p id="worldStationVoiceHint"></p>
+          <p id="worldStationAccessHint"></p>
+          <div class="row"><button id="worldStationPersonal">Persönliche Rechte</button>
+            <button id="worldStationDevices">Geräterechte</button></div>
+          <section id="worldStationRights" hidden aria-labelledby="worldStationRightsTitle">
+            <h4 id="worldStationRightsTitle"></h4>
+            <button id="worldStationReturn">Zurück zum Terminal</button>
+            <div id="worldStationAccess"></div>
+          </section>
+        </section>
+        <p id="worldStationNotice" role="status"></p>
+        <button id="worldDisconnect">Alle Terminals trennen</button>
         <div id="worldNetwork">
           <div class="row"><label>Terminal-ID<input id="worldStation" maxlength="23" placeholder="werkbank"></label>
             <label>Standort<input id="worldPlace" maxlength="44" placeholder="Werkstatt"></label>
@@ -529,8 +562,7 @@
           <label>Hinweis für das nächste Terminal<input id="worldNote" maxlength="360"></label>
           <label class="toggle"><input id="worldDialog" type="checkbox">Letzten kurzen Dialog nach Vorschau mitgeben</label>
           <div id="worldTargets" class="row"></div>
-          <div id="worldClients"></div><small class="emptyHint" role="status">Noch kein Terminal gekoppelt.</small>
-          <button id="worldDisconnect">Alle Terminals trennen</button>
+
         </div>
         <details id="worldPortable">
           <summary>USB am Linux-Terminal</summary>
@@ -2303,6 +2335,12 @@
 <dialog id="voicePanel" aria-labelledby="voiceTitle">
   <div class="bar"><div><h2 id="voiceTitle">Stimmen auf B1</h2><strong id="voiceScope"></strong></div>
     <button id="voiceStop">Sofort sperren</button><button id="voiceClose">Schließen</button></div>
+  <section id="voiceTerminal" hidden class="card">
+    <strong id="voiceTerminalName"></strong>
+    <p>Persönliche Rechte gelten im Projekt an allen freigegebenen Eingängen. Änderungen mit dem lokalen Code bestätigen. Das Öffnen erteilt keine Freigabe.</p>
+    <label>Eigene Stimme auswählen<select id="voiceTerminalPerson"></select></label>
+    <button id="voiceTerminalBack" type="button">Zurück zum Terminal</button>
+  </section>
   <nav class="dialogLinks" id="voiceLinks" aria-label="Stimme und Rechte"></nav>
   <p id="voiceState" role="status"></p><p id="voiceNotice" role="alert"></p>
   <section id="voiceRequests"></section>

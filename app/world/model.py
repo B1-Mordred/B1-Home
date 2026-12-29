@@ -16,7 +16,8 @@ from ..speakers.profiles import normal
 TABLES = ("world_items", "world_events", "world_lessons", "world_stations")
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS world_stations(id INTEGER PRIMARY KEY,digest TEXT UNIQUE NOT NULL,project TEXT,name TEXT,room TEXT,
- profile TEXT,talk INTEGER,camera INTEGER,minutes INTEGER,epoch INTEGER,shared INTEGER DEFAULT 0,UNIQUE(project,name));
+ profile TEXT,talk INTEGER,camera INTEGER,minutes INTEGER,epoch INTEGER,shared INTEGER DEFAULT 0,
+ display_name TEXT NOT NULL DEFAULT '', settings_revision INTEGER NOT NULL DEFAULT 0,UNIQUE(project,name));
 CREATE TABLE IF NOT EXISTS world_items(id INTEGER PRIMARY KEY AUTOINCREMENT,project TEXT,kind TEXT,
  subject TEXT,relation TEXT,value TEXT,room TEXT,origin TEXT,stamp INTEGER,expires INTEGER,descriptor TEXT);
 CREATE INDEX IF NOT EXISTS world_scope ON world_items(project,stamp);

@@ -17,7 +17,18 @@ window.voiceUI=(()=>{
   };
   Object.assign(permissions,advanced);
   let requiredLevel={},needs={};
-  let listeningSlot="";
+  let listeningSlot="",terminal=null;
+  function terminalRights(project,name,reason){
+    if(!active||document.hidden||$("voiceOpen").hidden||busyUI||panel.open||scope!==project)return false;
+    terminal={project,name};
+    $("voiceTerminalName").textContent=[project,"Terminal "+name,reason].filter(Boolean).join(" · ");
+    $("voiceTerminal").hidden=false;
+    $("voiceClose").textContent="Zurück zum Terminal";
+    panel.showModal();
+    run(load);
+    return true;
+  }
+  $("voiceTerminalBack").onclick=()=>panel.close();
   function listening(slot,data){
     if(data.listeningForReply||data.follow){
       if(listeningSlot!==slot){listeningSlot=slot;micState();}
@@ -75,6 +86,12 @@ window.voiceUI=(()=>{
     fields();
   }
   function reset(keepInput=false){
+    terminal=null;
+    $("voiceTerminal").hidden=true;
+    $("voiceTerminalName").textContent="";
+    $("voiceTerminalPerson").replaceChildren();
+    $("voiceTerminalPerson").onchange=null;
+    $("voiceClose").textContent="Schließen";
     window.cancelSetting(panel);
     if(keepInput!==true){
       first.length=audible.length=finished.length=0;
@@ -349,8 +366,10 @@ window.voiceUI=(()=>{
     available=state.sources;
     roomTrial(state.speechRoom,mark);
     $("voiceInputs").replaceChildren();
-    for(const [key,title] of Object.entries(available))
-      choice($("voiceInputs"),"input",key,title,state.channels.includes(key));
+    for(const [key,title] of Object.entries(available)){
+      const input=choice($("voiceInputs"),"input",key,title,state.channels.includes(key));
+      if(terminal&&key==="term/"+terminal.name)input.parentElement.classList.add("setting-focus");
+    }
     const activeStations=Object.entries(state.active||{});
     $("stationState").textContent=activeStations.length?
       activeStations.map(([k,v])=>(available[k]||k)+" · "+v).join("\n")+(state.resume?"\nWiederanlauf aktiv":""):
@@ -398,6 +417,21 @@ window.voiceUI=(()=>{
     $("stationStart").disabled=state.cap<3||!state.profiles.length||!state.stations?.length;
     if(!editor.open)fields();
     $("voicePeople").replaceChildren();$("voiceRequests").replaceChildren();
+    if(terminal){
+      if(terminal.project!==scope){panel.close();return;}
+      const person=$("voiceTerminalPerson");
+      person.replaceChildren(new Option(state.profiles.length?"Stimmprofil auswählen":"Noch kein Stimmprofil vorhanden",""),
+        ...state.profiles.map(p=>new Option(p.name,p.id)));
+      person.onchange=()=>{
+        if(!valid(mark)||!terminal||terminal.project!==scope)return;
+        discard();
+        const row=state.profiles.find(p=>p.id===person.value);
+        if(row){editing(row);$("voiceRights").scrollIntoView({block:"center"});}
+      };
+      $("voicePeople").hidden=true;
+      person.focus();
+      return state.profiles;
+    }
     for(const item of state.pending){
       const box=element("section",undefined,"card");
       box.append(element("strong","Sprachvorschlag · "+(available[item.source]||item.source)),element("p",item.text));
@@ -882,7 +916,7 @@ window.voiceUI=(()=>{
   document.addEventListener("visibilitychange",()=>{
     if(document.hidden){if(panel.open)reset();if(mode==="verified")stopInputs();}
   });
-  return {status,reset,showSetting,cueStarted,command,extra,inputs,closeInputs,listening,identify,inputReady,stampFor,cancelPending,interrupt,playing,
+  return {status,reset,showSetting,terminalRights,cueStarted,command,extra,inputs,closeInputs,listening,identify,inputReady,stampFor,cancelPending,interrupt,playing,
     processing:()=>pending.size>0,replyOpen:()=>!!listeningSlot,
     capturing:()=>[...inputsBySlot.values()].some(c=>c.capturing),mode:()=>mode};
 })();

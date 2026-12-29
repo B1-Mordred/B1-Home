@@ -1,5 +1,5 @@
 "use strict";
-window.worldUI=({panel,sendAction:send,confirmAction,action,bind,options,block,val,empty,show,levels,busy,stopNotice})=>{
+window.worldUI=({panel,sendAction:send,confirmAction,action,bind,options,block,val,empty,show,levels,busy,stopNotice,stationAccess,clearStationAccess})=>{
   const $w=name=>$("world"+name), get=name=>val("world"+name), put=(name,v)=>$w(name).value=v;
   const set=(name,v,state)=>name==="Status"?viewState($w(name),v,state):$w(name).textContent=v, num=name=>$w(name).valueAsNumber, yes=name=>$w(name).checked;
   const on=(key,fn)=>bind("world"+key,fn), call=(verb,value={})=>sendAction("world",{verb,value});
@@ -44,6 +44,7 @@ window.worldUI=({panel,sendAction:send,confirmAction,action,bind,options,block,v
     put("Upload","");set("Matches","");$w("FromScan").checked=false;
   }
   function leave(){
+    deselectStation();
     unclear="";
     rev++;clearInterval(loop);clearTimeout(codeTimer);clearTimeout(kitTimer);
     received.textContent=lastLive="";
@@ -62,6 +63,11 @@ window.worldUI=({panel,sendAction:send,confirmAction,action,bind,options,block,v
   }
   async function enter(p){
     const fresh=project!==p;
+    if(!fresh&&station&&visible()){
+      try{await refresh(rev);}
+      catch{deselectStation("Terminal neu auswählen. Projekt und Zugriff prüfen.");}
+      return;
+    }
     if(fresh){reset();project=p;for(const [id,v] of Object.entries(defaults))put(id,v);}
     else leave();
     const mark=rev;
@@ -78,7 +84,7 @@ window.worldUI=({panel,sendAction:send,confirmAction,action,bind,options,block,v
       if(mark!==rev||!visible())return;
       model=data;
       $w("Body").hidden=!data.level;
-      if(!data.level){set("Status",data.enabled?"Keine Freigabe · Autonomie prüfen":"Arbeitsplatz deaktiviert","empty");return;}
+      if(!data.level){deselectStation();set("Clients","");set("Status",data.enabled?"Keine Freigabe · Autonomie prüfen":"Arbeitsplatz deaktiviert","empty");return;}
       const g=data.graph;
       set("Status",levels[data.level]);
       options("worldMode",[["auto","Aus Kontext"],...Object.entries(data.modes)]);
@@ -100,7 +106,7 @@ window.worldUI=({panel,sendAction:send,confirmAction,action,bind,options,block,v
       options("worldBinary",g.devices.flatMap(d=>d.versions.map(v=>[d.device+"/"+v.version,d.name+" · "+v.version.slice(0,12)+(v.tested?" · geprüft":" · neu")])));
       $w("Export").disabled=$w("Installed").disabled=!get("Binary")||data.level<3;
       checks("Targets",[...new Set(g.records.filter(r=>r.kind==="reference").map(r=>r.subject))].map(k=>[k,"Bildvergleich · "+k]));
-      pairingRequests(data.pairingRequests);clients(data.terminals,data.registered,true);updateLive(data.regulation);deviceOptions();edges();memory();lessons();
+      pairingRequests(data.pairingRequests);clients(data,true);updateLive(data.regulation);deviceOptions();edges();memory();lessons();
       set("Diagnostic",data.diagnostic.concat([data.issues.expired+" abgelaufen · "+data.issues.unlinked.length+" Raumverweise offen"]).join("\n"));
       set("Events","");
       for(const row of data.events)$w("Events").append(element("p",stamp(row.stamp)+" · "+row.text));
@@ -118,8 +124,13 @@ window.worldUI=({panel,sendAction:send,confirmAction,action,bind,options,block,v
       const status=await call("pulse");
       if(mark!==rev||!visible()||busy())return;
       if(!!model.plan!==status.active)await refresh(mark);
-      else{updateLive(status.regulation);pairingRequests(status.pairingRequests);clients(status.terminals,status.registered);}
-    }catch(e){if(mark===rev&&e.name!=="AbortError")missed();}
+      else{updateLive(status.regulation);pairingRequests(status.pairingRequests);clients(status);}
+    }catch(e){
+      if(mark===rev&&e.name!=="AbortError"){
+        if(station){deselectStation("Terminalstatus nicht verfügbar. Bitte erneut auswählen.");clientState="";set("Clients","");}
+        missed();
+      }
+    }
     finally{if(mark===rev)running=false;}
   }
   async function change(verb,args){
@@ -418,21 +429,112 @@ window.worldUI=({panel,sendAction:send,confirmAction,action,bind,options,block,v
     for(const label of labels)select.add(new Option("Ohne Code · "+label,label));
     if(labels.includes(was))select.value=was;
   }
-  function clients(rows,registered=[],force=false){
-    const summary=JSON.stringify([registered,rows.map(r=>({...r,remaining:Math.ceil(r.remaining/60)}))]);
+  let station=null,stationRows=[];
+  const stationLabel=r=>r.displayName?r.displayName+" · "+r.name:r.name;
+  const audio={ready:"Mikrofon bereit",busy:"Sprache aktiv",blocked:"Mikrofon prüfen",off:"Mikrofon aus"};
+  function deselectStation(message=""){
+    clearStationAccess();
+    if(!$("voiceTerminal").hidden)$("voicePanel").close();
+    station=null;stationRows=[];
+    $w("StationPanel").hidden=true;
+    for(const field of ["Label","Room","Minutes"])put("Station"+field,"");
+    for(const field of ["Talk","Camera","Shared"])$w("Station"+field).checked=false;
+    for(const field of ["Title","State","Reason","Info","AccessHint","VoiceHint"])set("Station"+field,"");
+    set("StationNotice",message);
+  }
+  function capabilities(){
+    $w("StationTalk").disabled=get("StationProfile")==="display";
+    $w("StationCamera").disabled=get("StationProfile")!=="full";
+    for(const k of ["StationTalk","StationCamera"])if($w(k).disabled)$w(k).checked=false;
+  }
+  $w("StationProfile").onchange=capabilities;
+  function showStation(r,choose=false){
+    const reload=station?.key!==r.key||station.revision!==r.revision;
+    if(reload){
+      clearStationAccess();
+      if(!$("voiceTerminal").hidden)$("voicePanel").close();
+      put("StationLabel",r.displayName);put("StationRoom",r.room);put("StationProfile",r.profile);
+      put("StationMinutes",r.minutes);
+      for(const field of ["Talk","Camera","Shared"])$w("Station"+field).checked=r[field.toLowerCase()];
+      capabilities();
+    }
+    station=r;
+    $w("StationPanel").hidden=false;
+    set("StationTitle",stationLabel(r)+" · "+r.room);
+    set("StationState",[project,r.fixed?"Festgerät":"Auf Zeit",r.online?"Verbunden":"Nicht verbunden",
+      r.client&&r.client+" v"+r.build,r.online&&audio[r.audio],r.active?"Übergabe aktiv":r.feed?"Raumdaten aktiv":"Keine Übergabe"].filter(Boolean).join(" · "));
+    set("StationReason",r.reason);
+    $w("StationFields").disabled=!r.editable;
+    set("StationInfo",r.profile==="display"?"Nur Anzeige · keine Stimmabfrage und kein Bildvergleich.":
+      "Mikrofon und Ton direkt am Terminal freigeben. Aktivierungswort, Vorlesen und Nachtansicht sind lokale Optionen, soweit vom Gerät unterstützt.");
+    set("StationVoiceHint","Sprache · "+(r.voiceReason||"Eingang term/"+r.name+" freigegeben"));
+    set("StationAccessHint","Geräterechte · "+(r.deviceReason||"Einzelne Geräte mit dem lokalen Code freigeben."));
+    $w("StationDevices").disabled=!!r.deviceReason;
+    if(r.deviceReason)clearStationAccess();
+    if(choose){
+      set("StationNotice","");
+      $w("StationTitle").focus();reveal("StationPanel");
+      for(const b of $w("Clients").querySelectorAll("[aria-pressed]"))b.setAttribute("aria-pressed",String(b.dataset.station===r.key));
+    }
+  }
+  async function currentStation(){
+    const prior=station,mark=rev;
+    if(!prior||prior.project!==project)throw new Error("Terminal erneut auswählen.");
+    const status=await call("pulse");
+    if(mark!==rev||station!==prior||!visible())throw new Error("Auswahl geändert.");
+    clients(status);
+    if(!station||station.key!==prior.key||station.revision!==prior.revision)throw new Error("Terminal geändert. Angaben prüfen.");
+    return station;
+  }
+  on("StationSave",async()=>{
+    const r=await currentStation();
+    if(!r.editable)throw new Error(r.reason);
+    return change("station",{key:r.key,revision:r.revision,displayName:get("StationLabel").trim(),
+      room:get("StationRoom").trim(),minutes:num("StationMinutes"),profile:get("StationProfile"),
+      shared:yes("StationShared"),talk:yes("StationTalk"),camera:yes("StationCamera")});
+  });
+  on("StationDevices",async()=>{
+    const r=await currentStation();
+    if(r.deviceReason)throw new Error(r.deviceReason);
+    return stationAccess(r);
+  });
+  on("StationPersonal",async()=>{
+    const r=await currentStation();
+    if(r.stale||!window.voiceUI.terminalRights(project,r.name,r.voiceReason))
+      throw new Error("Persönliche Rechte nicht verfügbar. Projekt, Stimmprofile und lokale Sprachfreigabe prüfen.");
+  });
+  async function revokeStation(r){
+    const mark=rev;
+    const out=await call("stationRevoke",{key:r.key});
+    if(mark===rev)await refresh(mark);
+    return out.text;
+  }
+  function clients(data,force=false){
+    const rows=(data.stations||[]).filter(r=>r.project===project&&r.key);
+    const summary=JSON.stringify(rows.map(r=>({...r,remaining:Math.ceil(r.remaining/60)})));
     if(!force&&clientState===summary)return;
     clientState=summary;set("Clients","");
-    const extra=registered.filter(x=>!rows.some(r=>r.name===x.name)).map(r=>({...r,fixed:true}));
-    for(const r of [...rows,...extra]){
-      const audio={ready:"Mikrofon bereit",busy:"Sprache aktiv",blocked:"Mikrofon prüfen",off:"Mikrofon aus"};
-      const card=block($w("Clients"),r.name+" · "+r.room,[
+    if(station){
+      const current=rows.find(r=>r.key===station.key);
+      if(current)showStation(current);
+      else deselectStation("Diese Kopplung ist nicht mehr verfügbar.");
+    }
+    stationRows=rows;
+    for(const r of rows){
+      const card=block($w("Clients"),stationLabel(r)+" · "+r.room,[
         r.stale?"Rechte geändert · neu koppeln":r.online?"verbunden":"wartet",
         r.active?"Übergabe aktiv":r.feed?"Raumdaten aktiv":"keine Übergabe",
         r.fixed?"Festgerät":Math.ceil(r.remaining/60)+" min",
         r.client&&r.client+" v"+r.build,r.online&&audio[r.audio]
       ].filter(Boolean).join(" · "));
-      if(r.online&&model.plan)card.append(action("Stand übergeben",()=>change("transfer",{name:r.name,note:get("Note"),dialog:yes("Dialog"),objects:r.camera?selected("Targets"):[]})));
-      card.append(actionButton(r.fixed?"Kopplung widerrufen":"Trennen",()=>stop("disconnect",r.name)));
+      const edit=actionButton("Konfigurieren",()=>{
+        if(!busy()&&visible()&&stationRows.includes(r))showStation(r,true);
+      });
+      edit.setAttribute("aria-pressed",String(r.key===station?.key));
+      edit.dataset.station=r.key;
+      card.append(edit);
+      if(r.online&&model.plan)card.append(action("Stand übergeben",()=>change("transfer",{name:r.name,key:r.key,note:get("Note"),dialog:yes("Dialog"),objects:r.camera?selected("Targets"):[]})));
+      card.append(action(r.fixed?"Kopplung widerrufen":"Trennen",()=>revokeStation(r),true));
     }
   }
   function kit(verb){
