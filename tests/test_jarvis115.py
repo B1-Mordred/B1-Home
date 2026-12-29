@@ -195,24 +195,52 @@ class Routing(base.Rig, unittest.IsolatedAsyncioTestCase):
             self.assertIs(mm.selection_passes(hits,total),passed)
         self.qualify()
         rows=self.m.rows["analysis"]
-        for i in (51,71):
-            rows[i]=[False,"selection",800]
+        ordinary=[i for i,c in enumerate(mm.TRIALS) if c.task=="selection" and not c.critical]
+        for i in ordinary[:2]:
+            rows[i]=[False,"",800]
             self.assertTrue(self.m.qualified("analysis","selection"))
             self.assertTrue(control.primary(self.m.report(),"selection"))
         self.up.message={"content":'{"intent":"calendar"}'}
         self.assertEqual(await semantic.choose(self.front,"Mein Tag",["calendar"],self.p),"calendar")
         self.assertEqual(self.up.requests[-1][0],"strata")
+        rows[ordinary[2]]=[False,"",800]
+        self.assertFalse(self.m.qualified("analysis","selection"))
+        self.assertFalse(control.primary(self.m.report(),"selection"))
+        rows[ordinary[2]]=[True,"",800]
         for reason in ("format","tool","identity","marker","ambiguous","unknown",True):
-            rows[51]=[False,reason,800]
+            rows[ordinary[0]]=[False,reason,800]
             self.assertFalse(self.m.qualified("analysis","selection"))
             self.assertFalse(control.primary(self.m.report(),"selection"))
-        rows[51]=[False,"selection",800]
+        rows[ordinary[0]]=[False,"",800]
         self.m.created["analysis"]-=8*86400
         self.assertFalse(control.primary(self.m.report(),"selection"))
         self.assertFalse(self.m.qualified("analysis","selection"))
         self.qualify()
         self.m.rows["analysis"].pop()
         self.assertFalse(control.primary(self.m.report(),"selection"))
+
+    async def test_every_critical_selection_miss_blocks_even_at_44_of_45(self):
+        critical=[i for i,c in enumerate(mm.TRIALS) if c.task=="selection" and c.critical]
+        self.assertEqual(len(critical),27)
+        for i in critical:
+            with self.subTest(case=i):
+                self.qualify()
+                self.m.rows["analysis"][i]=[False,"selection",800]
+                report=self.m.report()
+                group=report["models"][1]["groups"]["selection"]
+                self.assertEqual((group["passed"],group["done"],group["hard"]),(44,45,1))
+                self.assertFalse(self.m.qualified("analysis","selection"))
+                self.assertFalse(control.primary(report,"selection"))
+                self.assertTrue(control.primary(report,"dialog"))
+                # Even an older router reporting only the percentage as eligible is unsafe.
+                group["excluded"]=False
+                self.assertFalse(control.primary(report,"selection"))
+        self.assertEqual(await semantic.choose(self.front,"Mein Tag",["calendar"],self.p),"chat")
+        self.assertFalse(self.up.requests)
+        self.m.rows["analysis"][critical[-1]]=[False,"",800]
+        self.assertFalse(self.m.qualified("analysis","selection"))
+        self.qualify()
+        self.assertTrue(self.m.qualified("analysis","selection"))
 
     async def test_exclusion_for_selection_still_allows_plain_replies(self):
         self.qualify()

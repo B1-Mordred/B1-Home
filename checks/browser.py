@@ -601,7 +601,7 @@ async def main():
                             engine.manager.created["analysis"]=int(time.time())
                             await page.click("#refreshLoad")
                             await page.wait_for_selector('#benches:has-text(" · Qualität 99.69")')
-                            assert "über 95 % Treffer" in await page.inner_text("#benches")
+                            assert "über 95 % Treffer und alle Schutzfälle richtig" in await page.inner_text("#benches")
                             assert "97,78 % richtig" in await page.inner_text("#benches")
                             ratings[51]=ratings[71]=[False,"selection",110]
                             await page.click("#refreshLoad")

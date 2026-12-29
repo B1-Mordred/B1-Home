@@ -119,7 +119,7 @@ def reference_quality(row,task):
     # An unmeasured classifier must never choose a target.
     if task=="selection":
         return (row["name"]=="analysis" and row["valid"]
-                and group["done"]==sum(c.task==task for c in TRIALS)
+                and group.get("hard")==0 and group["done"]==sum(c.task==task for c in TRIALS)
                 and selection_passes(group["passed"],group["done"]))
     return not row["valid"] or group["passed"]>=.85*group["done"]
 

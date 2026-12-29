@@ -318,8 +318,8 @@ class Manager:
     def excluded(self,name,task):
         rows = self.rows[name]
         if name == "analysis" and task == "selection":
-            # Only wrong labels count towards the tolerance. Invalid output,
-            # unknown failures and global safety violations still block selection.
+            # Only ordinary wrong labels may use the percentage tolerance.
+            # A critical miss blocks selection even with an empty reason.
             if name in self.review_due or not self.complete(name):
                 return True
             hits = total = 0
@@ -327,7 +327,7 @@ class Manager:
                 if global_error(reason):
                     return True
                 if case.task == task:
-                    if reason and reason != "selection":
+                    if reason or (case.critical and not passed):
                         return True
                     total += 1
                     hits += passed

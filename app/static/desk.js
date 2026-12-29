@@ -531,7 +531,7 @@
       block($("benches"),"Lokale Modellwahl · "+manager.context+" Token",
         [manager.automatic && s.automation ? "Automatischer Vergleich im Leerlauf" : "Automatik pausiert",
           "Text und Sprache · Bessere Qualität hat Vorrang bis +250 ms im Median und +500 ms bei p95",
-          "KI-Zielauswahl · über 95 % Treffer · Vorschläge ab Stufe 2 · kritische Ziele ab Stufe 3 mit Bestätigung",
+          "KI-Zielauswahl · über 95 % Treffer und alle Schutzfälle richtig · Vorschläge ab Stufe 2 · kritische Ziele ab Stufe 3 mit Bestätigung",
           manager.preferFast?"Kurze Sprachroute nach Vergleich bevorzugt":"",
           manager.invalid?"Zusatzmodelle gesperrt. Prüfsumme prüfen.":"",
           manager.stored?"":"Messungen nur im Arbeitsspeicher"].filter(Boolean).join(" · "));
