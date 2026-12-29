@@ -602,7 +602,8 @@ async def main():
                             await page.click("#refreshLoad")
                             await page.wait_for_selector('#benches:has-text(" · Qualität 99.69")')
                             assert "über 95 % Treffer und alle Schutzfälle richtig" in await page.inner_text("#benches")
-                            assert "97,78 % richtig" in await page.inner_text("#benches")
+                            assert "97,78 % richtig · für diese Aufgabe gesperrt" in await page.inner_text("#benches")
+                            assert "Zielauswahl · Nur Regeln" in await page.inner_text("#aiRoutes")
                             ratings[51]=ratings[71]=[False,"selection",110]
                             await page.click("#refreshLoad")
                             await page.wait_for_selector('#benches:has-text("93,33 % richtig · für diese Aufgabe gesperrt")')
