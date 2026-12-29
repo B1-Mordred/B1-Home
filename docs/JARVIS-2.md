@@ -30,7 +30,7 @@ Originaldateien und Berichte unter `.local/workspace`, aktive Dienstschlüssel, 
 
 ## Autonomie im Arbeitsbereich
 
-**Arbeit → Autonomie** zeigt die Projektstufe und die einzelnen Werkzeuggrenzen. Änderungen erfordern eine Vorschau, die aktive Besitzersitzung und die erneute Eingabe des lokalen Anmeldecodes. Der wirksame Wert ist das Minimum aus `B1_AUTONOMY_MAX`, Projekt, betroffenem Werkzeug und gegebenenfalls Auftragsgrenze. Neue Projekte, Werkzeuggrenzen und Aufträge beginnen auf Stufe 2. Eine höhere Projektstufe allein genügt also nicht.
+**Arbeit → Autonomie** zeigt die Projektstufe und die einzelnen Werkzeuggrenzen. Änderungen erfordern eine Vorschau, die aktive Besitzersitzung und die erneute Eingabe des lokalen Anmeldecodes. Der wirksame Wert ist das Minimum aus `B1_AUTONOMY_MAX`, Projekt, betroffenem Werkzeug und gegebenenfalls Auftragsgrenze. Neue Projekte, Werkzeuggrenzen und Aufträge beginnen auf Stufe 2. Eine höhere Projektstufe allein genügt also nicht. Die [Übersicht für alle 41 Werkzeuge](WERKZEUGSTUFEN.md) zeigt Mindeststufen, Abhängigkeiten und Nebenwirkungen je Funktion.
 
 Unter jedem Werkzeug stehen die aktuelle wirksame Stufe und bei Änderungen der Entwurf. Wähle **Grenzen prüfen** und lies vor der Bestätigung, welche Einstellungen gültig bleiben. Beim Öffnen oder Abbrechen ändern sich die Rechte nicht. Das Speichern gleicher Werte hat keine Nebenwirkungen.
 
