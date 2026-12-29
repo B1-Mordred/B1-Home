@@ -80,11 +80,20 @@ def find(items, query):
     def norm(text):
         return re.sub(r"(?<=[a-z]) +(?=\d)", "", key(text))
     needle = norm(query)
-    matches = [r for r in items if needle and needle in map(norm,(r["code"],r["name"],*r.get("aliases",())))]
+    check=language.code_check(query)
+    matches=[]
+    ambiguous=False
+    for row in items:
+        if needle and needle in map(norm,(row["code"],row["name"],*row.get("aliases",()))):
+            matches.append(row)
+        elif check and check(row):
+            ambiguous=True
     if not matches:
         raise Problem("Kein passender Eintrag. Bitte genauen Artikelnamen oder Code nennen.")
     if len(matches) != 1:
         raise Problem("Mehrere Artikel passen. Bitte einen eindeutigen Artikelcode nennen.")
+    if ambiguous:
+        raise Problem("Ähnliche Artikelcodes. Bitte im Inventar den Artikel auswählen und vor der Buchung prüfen.")
     return matches[0]
 
 
@@ -101,7 +110,7 @@ def project_check(inv,p,name):
         raise Problem("Bitte zuerst das gewünschte Projekt im Arbeitsbereich auswählen.")
 
 
-def read(inv,p,op,query,ref=None):
+def read(inv,p,op,query,ref=None,*,spoken=False):
     inv.ensure(p,1)
     if op=="choose":
         if not ref or ref[0]!="choice":
@@ -155,7 +164,7 @@ def read(inv,p,op,query,ref=None):
             query,project=query
             project_check(inv,p,project)
         clean(query,120)
-        row,clarify=language.resolve(inv.items(p),query)
+        row,clarify=language.resolve(inv.items(p),query,spoken=spoken)
         if clarify:
             return clarify
         msg=describe(row)
@@ -322,7 +331,7 @@ async def handle(ctx):
                 if sources:
                     ctx.report = dict(sources=sources)
             else:
-                result, new = read(inv,p,op,intent.value,ref)
+                result, new = read(inv,p,op,intent.value,ref,spoken=True)
             routing.remember(ctx,new)
             return result
         from_inventory = intent.arg in ("prepare","batch") and ctx.previous=="inventory" and ctx.reference

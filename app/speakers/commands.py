@@ -411,6 +411,11 @@ async def research_answer(hub, ctx, intent, auto):
             raise ValueError()
     if intent.arg:
         public_lookup.term(intent.arg,ctx.project)
+        if (hub.front.research_enabled and not hub.front.remote and
+                websearch.doubtful_topic(intent.arg)):
+            check()
+            ctx.report = None
+            return websearch.HEARING
     started = time.monotonic()
     trace=getattr(ctx,"dialog_trace",None)
     if trace:

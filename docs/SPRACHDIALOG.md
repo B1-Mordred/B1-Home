@@ -61,6 +61,12 @@ Das ist eine vorsichtige Heuristik. Auch ein sicher erkanntes Wort kann falsch s
 Der Dienst ersetzt keine Wörter und übermittelt keine Einzelwerte. Die Stimmprüfung
 und die Freigabe für öffentliche Suche bleiben getrennt.
 
+Bei einer Sprachsuche kann auch ein sehr sicher erkanntes Wort Anlass für eine
+[Rückfrage zum Suchbegriff](SUCHBEFEHLE.md#wenn-etwas-fehlt) sein.
+Bei gesprochenen Artikelkennungen wie BME280 und BME208 fragt JARVIS bei
+ähnlichen Einträgen vor der Auskunft nach. Wähle die Nummer aus der Liste
+und prüfe den Artikel. Für eine Buchung bleiben Vorschau und Bestätigung nötig.
+
 Unter **Einstellungen → Stimme & Persönlichkeit** ein Profil wählen oder mit **Kopieren** ein neues anlegen. Bis zu acht Profile sind auf B1 verfügbar. Erst **Übernehmen** speichert alle Änderungen und aktiviert das ausgewählte Profil. **Hörprobe** spielt mit den gewählten Einstellungen einen festen deutschen Satz über den gewählten Browserausgang ab.
 
 **Vorgaben laden** fragt vor dem Verwerfen des Entwurfs nach. **Abbrechen** erhält auch ungespeicherte Eingaben. **Bestätigen** lädt die drei Werksprofile und „Hey Jarvis“ in den Entwurf. **Übernehmen ersetzt anschließend alle Persönlichkeitsprofile auf B1 und löscht eigene Kopien.** Der gewählte Aktivierungstext gilt für alle Eingänge. Um die gespeicherten Profile zu behalten, klappe **Stimme & Persönlichkeit** ohne Übernehmen zu.

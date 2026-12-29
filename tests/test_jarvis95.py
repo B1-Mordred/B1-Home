@@ -122,6 +122,25 @@ class Dialogue(Rig,unittest.IsolatedAsyncioTestCase):
         await self.apply("reserve",id=1,rev=1,amount=1)
         self.assertIn("geändert",await self.chat("Die zweiten"))
 
+    async def test_both_part_numbers_exist_clarify_before_voice_read_or_draft(self):
+        await self.setup_voice(["inventory","context","booking"])
+        await self.create(code="BME280",name="Fühler",place="Werkbank")
+        await self.create(code="BME208",name="Adapter",place="Tisch")
+        for i,term in enumerate(("BME280","B M E 2 0 8","BME 208"),1):
+            reply=await self.say(i,"Inventar "+term)
+            self.assertIn("Welchen Artikel",reply)
+            self.assertIn("BME280",reply)
+            self.assertIn("BME208",reply)
+            self.assertNotIn("Werkbank",reply)
+            self.assertNotIn("Tisch",reply)
+        self.assertIn("Werkbank",await self.chat("Inventar BME280"))
+        for i,term in enumerate(("BME280","BME208","BME281"),10):
+            reply=await self.say(i,"Reserviere zwei "+term)
+            self.assertNotIn("danach",reply)
+            self.assertFalse(self.h.dialog.bookings)
+        self.assertFalse(self.up.requests)
+        self.assertFalse(any(row["mine"] for row in self.inv.items(self.p)))
+
     async def test_typo_only_for_read_clarification(self):
         await self.setup_voice(["inventory","context","booking"])
         self.assertIn("Welchen Artikel",await self.say(1,"Inventar M3-Schraubn"))

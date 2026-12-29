@@ -783,6 +783,9 @@ class Front:
                                 or self.desk and self.desk.policy.limit(p,"research")<2):
                             raise ValueError()
                     try:
+                        if self.research_enabled and websearch.doubtful_topic(term):
+                            check_voice()
+                            return fail(422, websearch.HEARING)
                         reply, report = await websearch.answer(self, term, check_voice)
                         check_voice()
                     except ValueError:

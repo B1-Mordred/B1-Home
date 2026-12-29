@@ -24,6 +24,34 @@ MORE = {"weiter", "mehr", "mehr dazu", "und die unterschiede", "unterschiede", "
         "vergleiche die ergebnisse", "werte die ergebnisse aus"}
 
 
+# The acoustic confidence alone cannot rule out a wrong word. Keep this
+# deliberately narrow. No private word list, spelling correction or model call.
+_TOPICS = ("polarlicht", "nordlicht", "südlicht", "regenbogen", "sonnenfinsternis",
+           "mondfinsternis", "sternbild", "milchstraße")
+_TOPIC_WORDS = frozenset(stem.casefold()+end for stem in _TOPICS for end in ("","s","er","ern","e","en"))
+_FOLD = str.maketrans("pt", "bd", "aeiouäöü")
+
+
+def _sound(word):
+    return re.sub(r"(.)\1+", r"\1", word.translate(_FOLD))
+
+
+def doubtful_topic(query):
+    """Ask again for truncated or close phonetic variants, never suggest a replacement."""
+    for word in re.findall(r"[^\W\d_]+",query.casefold()):
+        if not 7<=len(word)<=24 or word in _TOPIC_WORDS:
+            continue
+        if any(word==stem.casefold()[:-1] or
+               (abs(len(word)-len(stem))<=1 and _sound(word)==_sound(stem.casefold()))
+               for stem in _TOPICS):
+            return True
+    return False
+
+
+HEARING = ("Beim Suchbegriff bin ich nicht sicher. Ich habe nichts gesendet. "
+           "Bitte wiederhole die ganze Suche langsam oder tippe den genauen Begriff ein.")
+
+
 def term(text):
     """Return None outside the search grammar, or an empty string for a fragment."""
     clean = re.sub(r"(?i)^jarvis[, ]+", "", text.strip())

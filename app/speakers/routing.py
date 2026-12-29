@@ -243,7 +243,7 @@ def combine(desk,project,steps,*,ctx=None,session=None,room_check=None):
             answer=desk.locations.answer(project,slot,kind,step.arg,ctx=ctx)
             ref=desk.locations.reference(project,slot,kind,step.arg)
         elif step.name=="inventory":
-            answer,ref=stock.read(inv,project,step.arg,step.value)
+            answer,ref=stock.read(inv,project,step.arg,step.value,spoken=ctx is not None)
         else:
             answer,ref=dialog.local_read(desk,project,step),("read",step)
         if ref and ref[0]=="choice":

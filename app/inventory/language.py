@@ -64,25 +64,45 @@ def canonical(value):
     return "".join(tokens)
 
 
-def resolve(rows, query):
+def code_check(query):
+    """A second valid part code can differ by one sound or two transposed digits."""
+    needle=canonical(query)
+    if not re.fullmatch(r"[a-z]{2,8}[0-9]{3,8}",needle):
+        return None
+    def similar(word):
+        word=canonical(word)
+        if len(needle)!=len(word) or not re.fullmatch(r"[a-z]{2,8}[0-9]{3,8}",word):
+            return False
+        diff=[(a,b) for a,b in zip(needle,word) if a!=b]
+        return len(diff)==1 or (len(diff)==2 and diff[0]==diff[1][::-1])
+    return lambda row: any(similar(v) for v in (row["code"],row["name"],*row.get("aliases",())))
+
+
+def resolve(rows, query, *, spoken=False):
     """Treat small transcription errors as a clarification, never silently change a part number."""
     needle=canonical(query)
     if not needle:
         raise Problem("Bitte einen Artikelnamen nennen.")
-    exact,partial,similar=[],[],[]
+    exact,partial,similar,nearby=[],[],[],[]
+    check=code_check(query) if spoken else None
     numbers=re.findall(r"\d+",needle)
     for row in rows:
         names=(row["name"], *row.get("aliases",()))
         variants=[canonical(name) for name in (*names,row["code"])]
         if needle in variants:
             exact.append(row)
+        elif check and check(row):
+            if len(nearby)<3:
+                nearby.append(row)
         elif len(needle)>=3 and any(needle==canonical(word) for name in names for word in key(name).split()):
             partial.append(row)
         elif len(needle)>=5 and any(re.findall(r"\d+",v)==numbers and
                 SequenceMatcher(None,v,needle).ratio()>=.84 for v in variants):
             similar.append(row)
     if len(exact)==1:
-        return exact[0],None
+        if not nearby:
+            return exact[0],None
+        exact.extend(nearby)
     choices=exact or partial or similar
     if not choices:
         raise Problem("Kein passender Eintrag. Bitte genauen Artikelnamen oder Code nennen.")

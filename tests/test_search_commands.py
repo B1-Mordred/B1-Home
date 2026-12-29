@@ -91,6 +91,38 @@ class SearchCommands(base.Rig, unittest.IsolatedAsyncioTestCase):
                 self.calls.clear()
         self.assertFalse(self.up.requests)
 
+    async def test_close_heard_topics_never_reach_a_reader_or_become_a_confirmation(self):
+        for topic in ("Bullerlicht", "Polarlich", "Bolarlicht", "Regenbogn"):
+            reply=await self.post("chat", prompt="Suche im Internet nach "+topic,source="voice")
+            self.assertEqual(reply.status,422)
+            self.assertIn("Suchbegriff",await reply.text())
+        self.assertFalse(self.calls)
+        self.register(rights=["research", "context","autoWeb"])
+        await self.arm("browser")
+        for topic in ("Bullerlicht","Polarlich", "Bolarlicht in Island", "Regenbogn"):
+            result=await self.voice("Meine Anfrage lautet, suche im Internet nach "+topic+".")
+            self.assertIn("nichts gesendet",result["answer"])
+            self.assertNotIn("sources",result)
+            self.assertNotIn(topic,result["answer"])
+        self.assertFalse(self.calls or self.up.requests)
+        result=await self.voice("Suche im Internet nach Polarlicht.")
+        self.assertEqual(len(result["sources"]),2)
+        self.assertEqual(self.calls,[("/report",{"query":"Polarlicht"})])
+        self.calls.clear()
+        explicit=await self.post("chat",prompt="Suche im Internet nach Bullerlicht.")
+        await explicit.read()
+        self.assertEqual(self.calls,[("/search",{"query":"Bullerlicht"})])
+
+    async def test_spoken_veto_before_search_and_no_implicit_recovery(self):
+        self.register(rights=["research","context","autoWeb","semantic"])
+        await self.arm("browser")
+        for suffix in ("Notstopp","Halt!","Nein, nichts senden","Niemals","Auf keinen Fall"):
+            reply=await self.voice("Suche im Internet nach Polarlicht. "+suffix)
+            self.assertNotIn("sources",reply)
+        self.assertFalse(self.calls or self.up.requests)
+        await self.voice("Suche im Internet nach Haltestelle.")
+        self.assertEqual(self.calls,[("/report",{"query":"Haltestelle"})])
+
     async def test_fragments_prompt_locally_even_with_auto_permission(self):
         self.register(rights=["research", "autoWeb"])
         await self.arm("browser")

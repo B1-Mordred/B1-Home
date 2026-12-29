@@ -22,7 +22,7 @@ SEARCH_PREFIX = re.compile(
 # remove them from the actual term inspected by the privacy filters.
 _SEARCH = re.compile(r"(?i)\b(?:such(?:e|en)?|websuche|internetsuche|recherchier\w*|google|"
                      r"nachschauen|nachsehen|schau(?:e)?|sieh|recherche)\b")
-_VETO = re.compile(r"(?i)\b(?:nein|nicht|nie|kein(?:e[nrms]?)?|stopp?[et]?|abbruch|abbrechen|"
+_VETO = re.compile(r"(?i)\b(?:nein|nicht|nichts|nie|niemals|keinesfalls|kein(?:e[nrms]?)?|(?:not)?stopp?[et]?|halt|abbruch|abbrechen|"
                    r"(?:brich|breche)(?: [^.!?]{1,100})? ab|widerruf\w*|zurücknehmen|"
                    r"(?:nehme?|nimm)(?: [^.!?]{1,100})? zurück|vergiss (?:es|das)|lass (?:es|das)|"
                    r"ohne (?:websuche|internet|web|netz|recherche))\b")
