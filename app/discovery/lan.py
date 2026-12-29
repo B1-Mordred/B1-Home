@@ -300,7 +300,8 @@ def onvif(packet, message, peer=None, hints=None):
             continue
         ident = valid_uuid(endpoint.split(":")[-1]) or legacy_video(match, ns, peer, endpoint)
         if ident:
-            result.append(ident)
+            if ident not in result:
+                result.append(ident)
             scopes = match.findtext("d:Scopes", "", ns).lower().split()
             if hints is not None and "onvif://www.onvif.org/type/ptz" in scopes:
                 hints[key("camera", ident)] = "ptz"
@@ -402,7 +403,9 @@ def summarize(rows, preferred=None):
             continue
         if kind == "tv" and ip in media:
             continue
-        slot = ("generic" if generic else kind, ip)
+        # A dual encoder can advertise two endpoints on one host. XAddrs are
+        # transport alternatives, never channel identities or connection targets.
+        slot = ("generic" if generic else kind, ident if kind == "camera" else ip)
         if slot in emitted:
             continue
         emitted.add(slot)

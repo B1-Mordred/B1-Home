@@ -524,6 +524,15 @@ class Directory:
             key=lambda r: (r["online"] is not True, r["kind"], r["name"], r["id"])
         )
         result = {"level": cap, "status": status, "devices": output}
+        if not media_only:
+            if not manage and self.level(p, "camera") < 2:
+                result["cameraStatus"] = "locked"
+            elif not getattr(getattr(self.d.front, "rooms", None), "enabled", False):
+                result["cameraStatus"] = "disabled"
+            elif status == "ready":
+                result["cameraStatus"] = "found" if any(
+                    r["kind"] == "camera" and r["online"] for r in output
+                ) else "empty"
         if manage:
             result["setup"] = True
         return result

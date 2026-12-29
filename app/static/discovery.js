@@ -227,6 +227,12 @@ window.discoveryUI=({shelly,panel,sendAction,confirmAction,bind,reload,val,galle
       selected="";visualChoice();text("discoverySelected","");$("discoveryName").value=$("discoveryRoom").value="";
     }
   }
+  function showStatus(){
+    const camera={locked:"ONVIF · Freigabe zur Kamerasuche fehlt",
+      disabled:"Kameradienst deaktiviert · LAN-Funde nur als Hinweis",
+      empty:"Kein ONVIF-Videosender gemeldet",found:"ONVIF gemeldet · Kanäle einzeln einrichten"};
+    text("discoveryStatus",[status[model.status]||"Suche inaktiv",camera[model.cameraStatus]].filter(Boolean).join(" · "));
+  }
   function render(s){
     const visible=s.discovery?.level||s.discovery?.setup;
     if(scope!==s.project||!visible)reset();
@@ -238,7 +244,7 @@ window.discoveryUI=({shelly,panel,sendAction,confirmAction,bind,reload,val,galle
     $("discoveryPanel").hidden=false;
     const rows=model.devices;
     text("discoveryCount",rows.filter(r=>r.online).length+" von "+rows.length+" online · "+rows.filter(fresh).length+" neu");
-    text("discoveryStatus",status[model.status]||"Suche inaktiv");
+    showStatus();
     show();
   }
   async function send(verb){
@@ -272,7 +278,7 @@ window.discoveryUI=({shelly,panel,sendAction,confirmAction,bind,reload,val,galle
       if(scope!==data.project){reset();changed();return;}
       if(JSON.stringify(data.shelly||null)!==JSON.stringify(power)||JSON.stringify(data.discovery)!==JSON.stringify(model)||JSON.stringify(data.adapters||null)!==JSON.stringify(lab)){
         render(data);changed();
-      }else text("discoveryStatus",status[model.status]);
+      }else showStatus();
     }catch{
       if(mark===version){
         text("discoveryStatus","Verzeichnis nicht erreichbar");

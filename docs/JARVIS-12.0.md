@@ -140,6 +140,10 @@ Die Suche ist eine lokale Funktion des Hosts. Eine Projektsperre verhindert die 
 
 ## Technische Prüfung
 
+Unter **Arbeit → Geräte** zeigt die Statuszeile, ob die Kamerasuche freigegeben ist, der Kameradienst aktiviert wurde oder die letzte vollständige Suchrunde keinen ONVIF-Videosender gemeldet hat. Eine Dienstmeldung kann auch bei ausgeschaltetem Kameradienst als Hinweis sichtbar sein. Die Erkennung nimmt keine Verbindung zum Stream auf und bewegt die Kamera nicht.
+
+Bei einer Dual-Kamera zählt jede eindeutige ONVIF-Endpunktkennung einmal. Mehrere Dienstadressen desselben Endpunkts sind kein Beleg für weitere Kanäle. Meldet die Kamera einen einzigen Endpunkt, können dennoch mehrere Profile vorhanden sein. Für jeden benötigten Kanal eine eigene Kamera-ID und das zugehörige Profil gemäß [Kameraeinrichtung](PHASE-14.md) hinterlegen und die Rechte gesondert prüfen. Meldungen desselben Endpunkts von mehreren Adressen bleiben gesperrt.
+
 Für die automatische Erkennung müssen B1 und die Geräte lokale Multicast-Nachrichten austauschen können. Prüfe bei fehlenden Funden die Schnittstelle, Client-Isolation im WLAN und die VLAN-Grenzen. Die relevanten UDP-Ports sind 5353 für mDNS, 1900 für SSDP und 3702 für WS-Discovery. Für das Verzeichnis müssen keine Ports ins Internet weitergeleitet werden.
 
 Die [LAN-Erkennung](../app/discovery/lan.py) behält die festen Ports der bestehenden Adapter bei. Die zusätzlichen Profile erlauben für Dienstmeldungen den angekündigten Port von 1 bis 65535. Die optionalen Diensttypen `_b1-terminal._tcp.local.` und `_b1-mic._tcp.local.` sind für Clients vorgesehen, die sich selbst auf Port 443 ankündigen. Ein gewöhnlicher Browser erscheint über den bestehenden Kopplungsdialog. Der Valetudo-Adapter liest nur Meldungen aus seinem eigenen lokalen Broker. Ein fremder MQTT-Broker wird nicht durchsucht.
