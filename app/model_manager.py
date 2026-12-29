@@ -309,6 +309,7 @@ class Manager:
         # Strata still needs the exclusive lock and a fresh measurement of usable VRAM.
         normal=gpu.get("busy",100)<80 and gpu.get("total",0)-gpu.get("used",999999)>=minimum
         reclaimable=(not trial and not normal and gpu.get("total",0)>=minimum
+                     and type(load.get("cpu")) in (int,float) and 0<=load["cpu"]<75
                      and 0<=gpu.get("busy",-1)<=100 and 0<=gpu.get("free",-1)<=gpu.get("total",0)
                      and 0<=gpu.get("used",-1)<=gpu.get("total",0) and resources.priority_available())
         return (self.enabled and not self.router.slot.locked() and not self.pool_busy

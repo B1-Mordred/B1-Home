@@ -75,7 +75,11 @@ bis zu sechs Sekunden lang nach. RAM-, Akku-, Rechte- und Auftragsgrenzen,
 die GPU-Sperre und die Messung des tatsächlich freien Speichers gelten
 weiterhin. `priority.release` in `.local/meter` bittet eine bereits
 geladene Analyse, ihren Speicher im Leerlauf vorzeitig freizugeben.
-Beide Hinweise verfallen nach fünf Sekunden. Eine neue Anforderung hat
+Beide Hinweise verfallen nach fünf Sekunden. Mit
+`B1_GPU_IDLE_SECONDS=0` bleibt Strata im Dauerbetrieb und ignoriert diese
+Hinweise. Der Betreiberprozess muss vor dem Pausieren fremder Arbeit im
+frischen Messwert `.local/meter/gpu.json` den Wert `yieldOnIdle=true`
+prüfen. Ohne die Zusage darf er keine fremden Aufträge auslagern. Eine neue Anforderung hat
 Vorrang vor der Freigabe. Ohne Hinweise gelten die üblichen Start- und
 Ruhezeiten. Eine fremde Anwendung darf erst wieder anlaufen, wenn die
 gemeinsame Sperre frei ist und der Grafikspeicher dafür ausreicht.

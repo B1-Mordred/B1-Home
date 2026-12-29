@@ -33,6 +33,27 @@ trap 'release; exit 0' TERM INT
 lease() {
   test -s request && test "$(( $(date +%s) - $(stat -c %Y request) ))" -lt 12 && cat request
 }
+# The caller holds B1's GPU lock. 0 means capacity, 1 means fallback,
+# 2 means the lease changed and we must discard the measurement.
+capacity() {
+  deadline=$(( $(date +%s) + 6 ))
+  while :; do
+    remaining=$((deadline - $(date +%s)))
+    if test "$remaining" -le 0 || test "$remaining" -gt 6; then return 1; fi
+    free=$(timeout -s KILL "$remaining" nvidia-smi --id=0 --query-gpu=memory.free --format=csv,noheader,nounits 2>/dev/null) || return 1
+    if test "$(lease 2>/dev/null || :)" != "$ticket"; then return 2; fi
+    now=$(date +%s)
+    if test "$now" -ge "$deadline" || test "$now" -lt "$((deadline - 6))"; then return 1; fi
+    case "$free" in ''|*[!0-9]*) return 1 ;; esac
+    if test "$free" -ge "$((3200 + B1_VRAM_RESERVE))"; then return 0; fi
+    if ! test -f priority.ready || test -L priority.ready || test -s priority.ready ||
+       test "$(stat -c %h priority.ready 2>/dev/null || echo 0)" != 1; then return 1; fi
+    stamp=$(stat -c %Y priority.ready 2>/dev/null || echo 0)
+    if test "$stamp" -gt "$now" || test "$((now - stamp))" -ge 5; then return 1; fi
+    touch /tmp/vision-alive
+    sleep 0.4
+  done
+}
 rm -f model.sock failed ready
 last=""
 while :; do
@@ -42,26 +63,13 @@ while :; do
   if test -z "$ticket" || test "$last" = "$ticket"; then sleep 0.4; continue; fi
   if test "$layers" = 99; then
     if ! flock -n 9; then sleep 0.4; continue; fi
-    # A local coordinator may be checkpointing an eligible compute job. Hold
-    # B1's GPU lock and keep checking actual VRAM, never a promised capacity.
-    limit=$(( $(date +%s) + 6 ))
-    while :; do
-      free=$(nvidia-smi --id=0 --query-gpu=memory.free --format=csv,noheader,nounits 2>/dev/null || echo 0)
-      case "$free" in ''|*[!0-9]*) free=0 ;; esac
-      if test "$(lease 2>/dev/null || :)" != "$ticket"; then release; continue 2; fi
-      if test "$free" -ge "$((3200 + B1_VRAM_RESERVE))"; then break; fi
-      now=$(date +%s)
-      stamp=0
-      if test -f priority.ready && test ! -L priority.ready && test ! -s priority.ready &&
-         test "$(stat -c %h priority.ready 2>/dev/null || echo 0)" = 1; then
-        stamp=$(stat -c %Y priority.ready 2>/dev/null || echo 0)
-      fi
-      if test "$now" -ge "$limit" || test "$stamp" -gt "$now" || test "$((now - stamp))" -ge 5; then
-        last=$ticket; echo "$ticket" > failed; release; continue 2
-      fi
-      touch /tmp/vision-alive
-      sleep 0.4
-    done
+    if capacity; then :
+    else
+      result=$?
+      if test "$result" = 1; then last=$ticket; echo "$ticket" > failed; fi
+      release
+      continue
+    fi
   fi
   last=$ticket
   (cd /app && exec /app/llama-server -m /models/model.gguf --mmproj /models/projector.gguf --alias local-vision \

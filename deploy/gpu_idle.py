@@ -20,7 +20,8 @@ STOP=False
 
 def publish(mode,metrics):
     tmp=STATE.with_suffix(".tmp")
-    tmp.write_text(json.dumps(dict(metrics,mode=mode,at=int(time.time()))))
+    tmp.write_text(json.dumps(dict(metrics,mode=mode,at=int(time.time()),
+                                   yieldOnIdle=bool(int(os.getenv("B1_GPU_IDLE_SECONDS","900"))))))
     os.replace(tmp,STATE)
 
 
@@ -131,7 +132,7 @@ def supervise():
         while not STOP:
             now=time.monotonic()
             active=requested()
-            if initial and proc is None and not active and priority_signal("priority.ready"):
+            if idle and initial and proc is None and priority_signal("priority.ready"):
                 # Do not displace other work merely to warm the model on service startup.
                 initial=False
             if proc is None and (initial or active):
@@ -189,7 +190,7 @@ def supervise():
                     last=now
                 timeout=min(idle,180) if os.getenv("B1_BATTERY_SAVER","true")=="true" and battery() else idle
                 due=idle and (wants_vision() or now-last>=timeout)
-                if (mode=="ready" and (due or priority_signal("priority.release"))
+                if (idle and mode=="ready" and (due or priority_signal("priority.release"))
                         and not active and not requested()):
                     publish("draining",metrics)
                     shutdown(proc)

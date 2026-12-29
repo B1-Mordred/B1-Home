@@ -1,6 +1,7 @@
 """Local GPU admission with a real temporary lock, synthetic measurements and no engine."""
 from contextlib import ExitStack
 import fcntl
+import json
 import os
 from pathlib import Path
 import tempfile
@@ -61,6 +62,29 @@ class Admission(unittest.TestCase):
         self.assertEqual(resources.gpu()["mode"], "waiting")
         self.assertEqual(idle.check(), 1)
         self.free_lock()
+
+    def test_initial_coordinated_request_expires_while_measuring(self):
+        idle.STATE.with_name("priority.ready").touch()
+        idle.REQUEST.touch()
+        def expire():
+            idle.REQUEST.unlink()
+            return sample(120)
+        self.gpu.side_effect=expire
+        self.tick(idle.stop)
+        self.start.assert_not_called()
+
+    def test_keep_resident_mode_ignores_both_hints(self):
+        os.environ["B1_GPU_IDLE_SECONDS"]="0"
+        self.metrics=sample(120)
+        for marker in ("priority.ready","priority.release"):
+            idle.STATE.with_name(marker).touch()
+        def ready():
+            self.assertEqual(resources.gpu()["mode"],"ready")
+            self.assertFalse(json.loads(idle.STATE.read_text())["yieldOnIdle"])
+            self.proc.terminate.assert_not_called()
+            self.start.assert_called_once()
+            idle.stop()
+        self.tick(ready)
 
     def test_priority_requires_recent_empty_unlinked_regular_file(self):
         target=idle.STATE.with_name("priority.ready")
@@ -248,3 +272,59 @@ class Reading(unittest.TestCase):
                 self.assertEqual(idle.gpu(),{})
             probe.side_effect=OSError()
             self.assertEqual(idle.gpu(),{})
+
+
+class VisionAdmission(unittest.TestCase):
+    """Run the actual POSIX helper with a fake sensor, clock and synthetic ticket."""
+    def sample(self,scenario,marker="fresh"):
+        import subprocess
+        import textwrap
+        with tempfile.TemporaryDirectory() as name:
+            folder=Path(name)
+            source=(Path(__file__).resolve().parents[1]/"deploy/vision.sh").read_text()
+            helper=source[source.index("capacity() {"):source.index("rm -f model.sock failed ready")]
+            hint=folder/"priority.ready"
+            (folder/"ticket").write_text("one")
+            (folder/"clock").write_text("100")
+            if marker=="link":
+                hint.symlink_to(folder/"absent")
+            elif marker!="absent":
+                hint.write_text("invalid" if marker=="content" else "")
+                stamp={"old":95,"future":101}.get(marker,100)
+                os.utime(hint,(stamp,stamp))
+            script=textwrap.dedent(r"""
+                set -eu
+                ticket=one
+                B1_VRAM_RESERVE=1024
+                lease() { cat ticket; }
+                date() { cat clock; }
+                sleep() { echo 101 >clock; }
+                touch() { :; }
+                timeout() {
+                    test "$1" = -s && test "$2" = KILL && test "$4" = nvidia-smi || exit 10
+                    echo "$3" >> probes
+                    case "$scenario" in
+                        late) echo 108 >clock; echo 5580 ;;
+                        cancelled) echo two >ticket; echo 5580 ;;
+                        timeout) return 124 ;;
+                        bad) echo unknown ;;
+                        boundary) echo 4224 ;;
+                        delayed) if test "$3" = 6; then echo 4223; else echo 4224; fi ;;
+                    esac
+                }
+            """)
+            proc=subprocess.run(["/bin/sh","-eu","-c",script+helper+"\ncapacity\n"],
+                                env={"PATH":"/usr/bin:/bin","scenario":scenario},cwd=name,timeout=3,
+                                stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+            return proc.returncode,(folder/"probes").read_text().splitlines()
+
+    def test_capacity_deadline_ticket_sensor_and_release(self):
+        for case,expected in [("late",1),("cancelled",2),("timeout",1),("bad",1),("boundary",0)]:
+            with self.subTest(case=case):
+                self.assertEqual(self.sample(case),(expected,["6"]))
+        self.assertEqual(self.sample("delayed"),(0,["6","5"]))
+
+    def test_capacity_wait_depends_on_a_current_empty_marker(self):
+        for kind in ("absent","old","future","link","content"):
+            with self.subTest(kind=kind):
+                self.assertEqual(self.sample("delayed",kind),(1,["6"]))

@@ -428,7 +428,7 @@ class Routing(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(self.mgr.can_wake(load))
         self.assertFalse(self.mgr.can_wake(load,trial=True))
         self.assertFalse(demand.exists())
-        for changes in (dict(cpu=75),dict(battery=True),dict(free=20479),dict(gpu={}),
+        for changes in (dict(cpu=75),dict(cpu=None),dict(cpu=-1),dict(battery=True),dict(free=20479),dict(gpu={}),
                         *(dict(gpu=dict(load["gpu"],**v)) for v in (dict(used=-1),dict(free=-1),
                           dict(busy=101),dict(total=4096),dict(mode="waiting"),dict(mode="loading")))):
             with self.subTest(changes=changes):
