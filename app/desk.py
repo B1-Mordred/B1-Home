@@ -433,7 +433,7 @@ class Desk:
             load=self.front.governor.view(),config=self.front.governor.config(),
             benchmarks=[dict(r) for r in self.db.execute("SELECT * FROM benchmarks ORDER BY created DESC LIMIT 8")],
             cameras=bool(getattr(getattr(self.front,"rooms",None),"enabled",False)),
-            policy=self.policy.view(p),organizer=self.ops.state(p),visual=self.ops.vision.state(p),
+            policy=self.policy.view(p),toolNames=authority.TOOL_NAMES,organizer=self.ops.state(p),visual=self.ops.vision.state(p),
             initiative=self.initiative.state(p),control=self.board.state(p),partner=self.partner.state(p),nodes=self.nodes.state(p),vacuum=self.vacuum.state(p),wled=self.wled.state(p),discovery=self.discovery.state(p),adapters=self.adapters.state(p),house=self.house.state(p),
             facts=rows("SELECT id,body FROM items WHERE project=? AND kind<>'episode' ORDER BY created DESC LIMIT 200"),
             past=rows("SELECT slot,body,source,created,ended FROM past WHERE project=? ORDER BY ended DESC LIMIT 25"),
@@ -453,12 +453,35 @@ class Desk:
             lines.append(f"Möglicher Widerspruch · {subject} {relation} {objects[:180]}")
         return "\n".join(lines)
 
+    def require_owner_session(self,p,s):
+        """Recheck the original local browser after reading input or awaiting status."""
+        if (self.front.remote or s.get("private") or s.get("project")!=p
+                or not any(sid!="device" and session is s for sid,session in self.front.sessions.items())
+                or not self.front.session_valid(s)):
+            raise ValueError()
+
+    def retained_settings(self,p,n,tools):
+        if self.front.remote or self.initiative.private(p):
+            return frozenset()
+        return self.policy.independent(p,n,tools)
+
     def set_policy(self,p,n,tools,*,halt=False):
         if not halt and self.policy.unchanged(p,n,tools):
             return False
         targets={r[0] for r in self.db.execute("""SELECT DISTINCT target FROM shared
                 JOIN items ON item=id WHERE project=?""",(p,))}
+        old=self.policy.view(p)["epoch"]
+        keep=frozenset() if halt else self.retained_settings(p,n,tools)
+        learning="learning" in keep and self.dialog_learning.current(p).get("active")
         self.policy.change(p,n,tools)
+        # Rebind only the existing run, never a browser, a token or a pending action.
+        with self.db:
+            if learning:
+                self.db.execute("UPDATE dialog_runs SET epoch=? WHERE project=? AND epoch=? AND active=1",
+                                (old+1,p,old))
+            else:
+                self.dialog_learning.revoke(p)
+            self.locations.revoke(p,keep_epoch=old if "locations" in keep else None)
         self.assistance.revoke(p)
         self.revision[p]=self.revision.get(p,0)+1
         self.pending.pop(p,None)
@@ -466,11 +489,11 @@ class Desk:
             if s.get("project")==p or s.get("project") in targets:
                 knowledge.reset(s)
                 s["pending"]=None
+                if s.get("project")==p:
+                    s["dialogGeneration"]=s.get("dialogGeneration",0)+1
         if p in self.plan.executing:
             self.plan.executing[p][1].cancel()
         with self.db:
-            self.dialog_learning.revoke(p)
-            self.locations.revoke(p)
             self.board.stop(p)
             self.partner.abort(p)
             self.world.stop(p,"Rechte geändert")
@@ -482,7 +505,8 @@ class Desk:
             self.adapters.abort(p)
             self.house.abort(p)
             self.initiative.halt(p)
-            self.ops.revoked(p)
+            self.ops.revoked(p,keep_hours=old if "hours" in keep else None,
+                             keep_morning=old if "morning" in keep else None)
             self.db.execute("UPDATE plans SET status='Unterbrochen' WHERE project=? AND status='Wartet'",(p,))
             if min(self.policy.limit(p,"rules"),self.policy.limit(p,"research"))<2:
                 self.db.execute("UPDATE monitors SET enabled=0 WHERE project=?",(p,))
@@ -687,17 +711,31 @@ class Desk:
         if action in ("modelPolicy","modelRetest"):
             payload,detail=model_control.prepare(self,p,data,data["report"])
         elif action=="policy":
+            self.require_owner_session(p,s)
             n=data["level"]
             limits=self.policy.validate(n,data["tools"])
-            payload={"level":n,"tools":limits}
-            effect=("Grenzen unverändert. Arbeitszeiten und Freigaben bleiben erhalten."
-                    if self.policy.unchanged(p,n,limits) else
+            epoch=self.policy.view(p)["epoch"]
+            if "epoch" in data and (type(data["epoch"]) is not int or data["epoch"]!=epoch):
+                raise authority.Denied("Projektgrenzen wurden inzwischen geändert. Bitte neu laden.")
+            keep=self.retained_settings(p,n,limits)
+            payload={"level":n,"tools":limits,"keep":keep,"epoch":epoch}
+            if self.policy.unchanged(p,n,limits):
+                effect="Grenzen unverändert. Arbeitszeiten und Freigaben bleiben erhalten."
+            else:
+                effect="\n".join((
+                    "Aktiver Lernmodus und gültige Browserfreigaben bleiben erhalten." if "learning" in keep else
                     "Der Lernmodus endet in diesem Projekt. Die dauerhafte Lernfreigabe für alle Browser dieses "
-                    "Projekts wird aufgehoben. Bereits gelernte Beispiele werden dadurch nicht gelöscht.\n"
+                    "Projekts wird aufgehoben. Bereits gelernte Beispiele werden dadurch nicht gelöscht.",
+                    "Gültige Standortoptionen bleiben erhalten." if "locations" in keep else
                     "Standorte bleiben gespeichert. Automatische Standortabrufe und Standortwarnungen werden "
-                    "abgeschaltet. Hintergrundaufträge werden unterbrochen. Arbeitszeiten, Warnungen und "
-                    "Planaktualisierung werden zurückgesetzt. Stimmprüfung und Freigaben erneut einrichten.")
-            detail=f"Autonomie {n}\n{effect}\nObergrenzen {limits}\nAnmeldecode erneut eingeben."
+                    "abgeschaltet. Präzise Nutzung und automatische Routen werden deaktiviert.",
+                    "Gültige Arbeitszeiten und Planoptionen bleiben erhalten." if "hours" in keep else
+                    "Arbeitszeiten, Warnungen und Planaktualisierung werden zurückgesetzt.",
+                    "Gültige Morgenroutinen bleiben erhalten." if "morning" in keep else
+                    "Morgenroutinen werden zurückgesetzt.",
+                    "Hintergrundaufträge werden unterbrochen. Eigeninitiative und Stimmprüfung erneut aktivieren."))
+            labels=", ".join(f"{authority.TOOL_NAMES[k]} {v}" for k,v in limits.items())
+            detail=f"Autonomie {n}\n{effect}\nObergrenzen {labels}\nAnmeldecode erneut eingeben."
         elif action in ("share","unshare"):
             target=memory.project(data["target"])
             row=self.db.execute("SELECT body FROM items WHERE project=? AND id=? AND kind<>'episode'",(p,ident)).fetchone()
@@ -898,12 +936,16 @@ class Desk:
         result={"text":"Erledigt."}
         self.policy.check(p,action)
         if action in ("modelPolicy","modelRetest"):
-            return await model_control.commit(self,p,action,a,data.get("code",""))
+            return await model_control.commit(self,p,s,action,a,data.get("code",""))
         if action=="policy":
+            self.require_owner_session(p,s)
             if any(other is not s and other.get("project")==p and other.get("busy")
                    for other in self.front.sessions.values()):
                 raise ValueError()
             authority.credentials(self.front,data.get("code",""))
+            if (self.policy.view(p)["epoch"]!=a["epoch"]
+                    or self.retained_settings(p,a["level"],a["tools"])!=a["keep"]):
+                raise authority.Denied("Projekt oder Freigaben geändert. Bitte erneut prüfen.")
             if not self.set_policy(p,a["level"],a["tools"]):
                 return {"text":"Autonomie unverändert."}
             return {"text":"Autonomie aktualisiert."}
@@ -1141,9 +1183,7 @@ class Desk:
             return await self.ops.request(p,s,a)
         self.policy.check(p,op)
         if op in ("modelPolicy","modelRetest"):
-            if self.front.remote or s["private"]:
-                raise ValueError()
-            report=await model_status.query(self.front)
+            report=await model_control.checked_report(self,p,s,op)
             return self.preview(p,s,dict(a,report=report))
         if op=="halt" and self.policy.stopped:
             return {"text":"Globaler Notstopp bereits aktiv."}
@@ -1385,6 +1425,15 @@ class Desk:
                 demo=s.get("demo55")
                 expired=not demo or demo["end"]<=time.monotonic()
                 return fail(422,"Vorschau abgelaufen. Bitte erneut prüfen.",reason="contextExpired" if expired else None)
+            # A stopped lesson must also clear the old draft in the browser.
+            mission=data.get("action")=="mission" or pending and pending[3]=="mission"
+            if mission and not s.get("demo55") and (data.get("verb") in ("show","learn") or
+                                                    pending and pending[4].get("op")=="learn"):
+                detail=f" {error}" if isinstance(error,authority.Denied) else ""
+                return fail(422,"Lernfreigabe abgelaufen oder widerrufen."+detail+
+                            " Bitte Rechte prüfen und Lernen neu starten.",reason="lessonEnded")
+            if isinstance(error,authority.Denied):
+                return fail(422,str(error))
             if data.get("action")=="location" or pending and pending[3]=="location":
                 return fail(422,"Standortangaben, Quellen, Anmeldecode und Freigaben prüfen.")
             if data.get("action")=="assistance" or pending and pending[3]=="assistance":
@@ -1414,11 +1463,7 @@ class Desk:
                 return fail(422,"Geräte · Eingaben, Stufen, Anmeldecode, USB-Anschluss und Rückmeldung prüfen.")
             if data.get("action")=="partner" or pending and pending[3]=="partner":
                 return fail(422,"Werkstatt · Eingaben, Abhängigkeiten, Testwerte, Rechte und Anmeldecode prüfen.")
-            if data.get("action")=="mission" or pending and pending[3]=="mission":
-                if not s.get("demo55") and (data.get("verb") in ("show","learn") or
-                                           pending and pending[4].get("op")=="learn"):
-                    return fail(422,"Lernfreigabe abgelaufen oder widerrufen. Bitte Rechte prüfen und Lernen neu starten.",
-                                reason="lessonEnded")
+            if mission:
                 if isinstance(error,FactError):
                     return fail(422,str(error))
                 return fail(422,"Projektauftrag abgelehnt. Eingaben, Quellenstand, Frist, Ressourcen und Freigabe prüfen.")

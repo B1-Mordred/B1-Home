@@ -118,18 +118,29 @@ class Operations:
              undo<>'' AND created>=? AS reversible,instr(undo,\'"old":\')>0 AS publishable FROM activity WHERE project=? AND (?=0 OR id<?)
              ORDER BY id DESC LIMIT 60""",(int(time.time())-RETENTION,p,before,before))]
 
-    def revoked(self,p):
+    def revoked(self,p,*,keep_hours=None,keep_morning=None):
         if getattr(self.d.front, "rooms", None):
             self.d.front.rooms.revoke(project=p)
             if getattr(self.d.front, "speakers",None):
                 self.d.front.speakers.lock(project=p)
-        self.companion.drop(p)
+        self.companion.drop(p,keep_hours=keep_hours)
         self.vision.stop(p)
         for task in tuple(self.running.get(p,())):
             task.cancel()
         self.db.execute("DELETE FROM tickets WHERE project=? AND state IN ('pending','result')",(p,))
         self.db.execute("DELETE FROM delegations WHERE project=?",(p,))
+        if keep_morning is not None:
+            row=self.db.execute("SELECT workflow FROM morning WHERE project=? AND epoch=?",
+                                (p,keep_morning)).fetchone()
+            if row and self.morning_allowed(p,row[0]):
+                self.db.execute("UPDATE morning SET epoch=? WHERE project=? AND epoch=?",
+                                (keep_morning+1,p,keep_morning))
+                return
         self.db.execute("DELETE FROM morning WHERE project=?",(p,))
+
+    def morning_allowed(self,p,workflow):
+        tools=["calendar","tasks","rules","mail"]+(["files"] if workflow else [])
+        return all(self.d.policy.limit(p,t)>=(4 if workflow else 2) for t in tools)
 
     def require(self,p,q):
         if self.d.front.remote:
@@ -936,8 +947,7 @@ class Operations:
         day=current.date().isoformat()
         for p,clock,workflow,last,epoch in self.db.execute("SELECT * FROM morning").fetchall():
             if (day<=last or current.strftime("%H:%M")<clock or epoch!=self.d.policy.view(p)["epoch"]
-                    or any(self.d.policy.limit(p,t)<(4 if workflow else 2) for t in
-                           (["calendar","tasks","rules","mail"]+(["files"] if workflow else [])))):
+                    or not self.morning_allowed(p,workflow)):
                 continue
             result=personal.summary(self.db,p,now)
             undo=None

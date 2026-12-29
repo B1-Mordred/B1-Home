@@ -101,6 +101,65 @@ class Routing(base.Rig, unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.post("chat",prompt="/analyse Rechne")).status,403)
         self.assertFalse(self.up.requests)
 
+    async def test_owner_can_store_inactive_choice_without_enabling_planning(self):
+        desk=self.front.desk
+        for plan in (0,1):
+            desk.set_policy(self.p,4,{"plan":plan,"speakers":3})
+            before=desk.policy.view(self.p)
+            version=control.settings(desk,self.p)["version"]
+            pre=await self.change(dialog="analysis",level=4)
+            self.assertIn(f"Aufträge auf {plan}",(await pre.json())["preview"])
+            self.assertEqual((await self.confirm(pre,"bad")).status,422)
+            self.assertEqual(control.settings(desk,self.p)["version"],version)
+            self.assertEqual((await self.confirm(await self.change(dialog="analysis",level=4))).status,200)
+            after=control.settings(desk,self.p)
+            self.assertEqual((after["dialog"],after["effective"]),("analysis",plan))
+            for task in ("dialog","voice","logic","selection"):
+                self.assertEqual((await control.select(desk,self.p,task)).name,"fast")
+            rejected=await self.ui("modelRetest",config=self.m.signature[:12],version=after["version"])
+            self.assertEqual(rejected.status,422)
+            self.assertIn(f"Aufträge auf {plan}",(await rejected.json())["error"]["message"])
+            self.assertEqual(desk.policy.view(self.p),before)
+        desk.set_policy(self.p,3,{"plan":1})
+        self.assertEqual((await self.change()).status,422)
+        self.assertFalse(self.up.requests)
+
+    async def test_no_model_save_or_retest_after_async_scope_change(self):
+        desk=self.front.desk
+        session=self.front.sessions[self.sid]
+        for action in ("modelPolicy","modelRetest"):
+            for cause in ("private","project","withdrawn","revision"):
+                with self.subTest(action=action,cause=cause):
+                    preview=(await self.change() if action=="modelPolicy" else
+                             await self.ui(action,config=self.m.signature[:12],version=0))
+                    async def switch(front):
+                        if cause=="private":
+                            session["private"]=True
+                        elif cause=="project":
+                            session["project"]="Andere"
+                        elif cause=="withdrawn":
+                            front.sessions.pop(self.sid)
+                        else:
+                            desk.revision[self.p]=desk.revision.get(self.p,0)+1
+                        return self.m.report()
+                    try:
+                        with patch.object(control.model_status,"query",side_effect=switch), \
+                                patch.object(control.model_status,"restart") as reset:
+                            self.assertEqual((await self.confirm(preview)).status,422)
+                            reset.assert_not_called()
+                            self.assertFalse(control.settings(desk,self.p)["version"])
+                    finally:
+                        session.update(project=self.p,private=False)
+                        self.front.sessions[self.sid]=session
+
+    async def test_busy_retest_is_blocked_again_on_confirmation(self):
+        preview=await self.ui("modelRetest",config=self.m.signature[:12],version=0)
+        with patch.object(control.model_status,"query",return_value=dict(self.m.report(),busy=True)), \
+                patch.object(control.model_status,"restart") as reset:
+            self.assertEqual((await self.confirm(preview)).status,422)
+            self.assertEqual((await self.ui("modelRetest",config=self.m.signature[:12],version=0)).status,422)
+            reset.assert_not_called()
+
     async def test_level_three_dialog_uses_ratings_without_granting_plan_rights(self):
         desk=self.front.desk
         desk.set_policy(self.p,4,{"plan":2,"speakers":4})

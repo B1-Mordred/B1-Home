@@ -119,7 +119,9 @@ Nur unkritische Verbraucher freigeben. Auch ein virtueller Schalter kann eine an
 
 Die Vorschau der Projektgrenzen nennt die Folgen vor der Bestätigung. Beim erneuten
 Speichern gleicher Stufen bleiben Arbeitszeiten, Warnungen, Planaktualisierung und
-Freigaben erhalten. Bei einer Änderung diese Einstellungen neu einrichten. „Projekt
+Freigaben erhalten. Auch beim alleinigen Erhöhen von Office bleiben gültige Arbeitszeiten
+und Morgenroutinen im gleichen Projekt ab Stufe 2 erhalten. Beachte die
+[Tabelle der betroffenen Werkzeuge](JARVIS-2.md). „Projekt
 anhalten“ widerruft auch auf Stufe 0 weiterhin die laufenden Freigaben.
 
 Für den persönlichen Bereich `B1_MEMORY_ENABLED=true` und `B1_WORKBENCH_ENABLED=true` verwenden. Hintergrundaufgaben benötigen `B1_AUTOMATION_ENABLED=true`. Im privaten Modus und bei externer KI ist der persönliche Arbeitsbereich gesperrt. Es gilt der kleinste Wert aus globalem Maximum, Projekt, allen beteiligten Werkzeugen und dem einzelnen Auftrag. Standard für neue Aufträge ist Stufe 2.

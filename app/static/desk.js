@@ -325,19 +325,6 @@
     link.download=name;link.click();setTimeout(()=>URL.revokeObjectURL(link.href),4000);
   }
   const levels=["0 · Beobachten","1 · Entwerfen","2 · Kontrolliert","3 · Rücknehmbar","4 · Erweitert"];
-  const toolNames={plan:"Aufträge",files:"Dateien",python:"Python-Skills",memory:"Gedächtnis",rules:"Regeln",research:"Webbeobachtung",github:"GitHub",office:"Office",cad:"CAD",browser:"Browser",git:"Git",desktop:"Desktop",docker:"Docker",calendar:"Kalender",mail:"E-Mail",tasks:"Aufgaben und Entscheidungen",home:"Smart Home",vision:"Sehen",cameras:"Kameras und Räume",speakers:"Sprachbefehle"};
-  toolNames.initiative="Eigeninitiative";toolNames.delegation="Projektaufträge";
-  toolNames.partner="Werkstatt";toolNames.practice="Lernabläufe";
-  toolNames.house="Hausautomation";
-  toolNames.adapters="Lokale Sensoradapter";
-  toolNames.cinema="Mediathek · Plex und NAS";
-  toolNames.wled="WLED · Licht (unkritisch)";
-  toolNames.vacuum="Valetudo · Saugroboter";
-  toolNames.nodes="Geräte und Räume";toolNames.firmware="Firmware und USB";
-  toolNames.world="Arbeitsplatz";toolNames.regulation="Zielregelung";toolNames.terminals="Übergabe und Terminal-USB";
-  Object.assign(toolNames,{journey:"Persönliche Autonomie",habits:"Profil und Gewohnheiten",repairs:"Sensor-Selbsttest",household:"Haushalt",roomnet:"Raumdaten am Terminal"});
-  toolNames.inventory="Zentrales Inventar";
-  toolNames.location="Standort";
   const locations=window.locationsUI({panel,sendAction,confirmAction,bind,options,block,busy:()=>!!ctrl});
   const assistant=window.assistanceUI({panel,sendAction,confirmAction,action,block});
   const inventory=window.inventoryUI({panel,sendAction,confirmAction,action,bind,options,block,reload,run});
@@ -449,12 +436,26 @@
     $("limits").textContent="Aktiv · "+levels[s.policy.level]+" · globale Obergrenze "+s.policy.maximum;
     options("projectLevel",levels.map((label,i)=>[i,label]).slice(0,s.policy.maximum+1));
     $("projectLevel").value=String(s.policy.level);
+    const updateLimits=()=>{
+      const project=Number(val("projectLevel"));
+      for(const input of $("caps").querySelectorAll("select")){
+        const saved=s.policy.tools[input.dataset.tool],chosen=Number(input.value);
+        const active=Math.min(s.policy.level,saved);
+        const proposed=Math.min(project,chosen,s.policy.maximum);
+        input.nextElementSibling.textContent=s.initiative.stopped?"Notstopp · wirksam 0":
+          "Wirksam "+active+((saved!==chosen||project!==s.policy.level)?" · Entwurf "+proposed:"")+
+          (chosen>project?" · durch Projekt begrenzt":"");
+      }
+    };
+    $("projectLevel").onchange=updateLimits;
     for(const [k,v] of Object.entries(s.policy.tools)){
-      const label=element("label",toolNames[k]),input=element("select");
+      const label=element("label",s.toolNames[k]),input=element("select");
       input.dataset.tool=k;
+      input.onchange=updateLimits;
       for(const [n,name] of levels.entries())input.append(new Option(name,n));
-      input.value=String(v);label.append(input);$("caps").append(label);
+      input.value=String(v);label.append(input,element("small"));$("caps").append(label);
     }
+    updateLimits();
     for(const m of s.monitors){
       block($("watchList"),m.mode+" · "+m.term,(m.enabled?"Nächste Suche "+time(m.due):"Pausiert")+(m.last?" · letzter Vergleich "+time(m.last):""))
         .append(action("Entfernen",()=>change("unwatch",{id:m.id})));
@@ -509,7 +510,13 @@
         if(manager.busy)reasons.push("Der Modellmanager ist gerade belegt.");
         $("aiRetest").disabled=reasons.length>0;
         $("aiRetestReason").textContent=reasons.length?"Neumessung gesperrt. "+reasons.join(" "):"";
-        $("aiSave").disabled=Math.min(s.policy.level,s.policy.tools.plan)<2;
+        const inactive=p.planLimit<2;
+        $("aiSave").disabled=s.initiative.stopped||(inactive&&s.policy.level<4);
+        $("aiSaveReason").textContent=s.initiative.stopped?"Speichern gesperrt. Der Notstopp ist aktiv.":
+          !inactive?"Die bestätigte Auswahl verändert keine Werkzeugrechte.":
+          "Aufträge wirksam auf "+p.planLimit+". "+(s.policy.level===4?
+            "Du kannst die Vorgabe mit Anmeldecode speichern. Aktiv wird sie erst ab Stufe 2.":
+            "Speichern braucht Aufträge ab Stufe 2 oder die wirksame Projektstufe 4.");
         const asr=manager.speech,counts=asr?.counts;
         $("aiSpeech").textContent=counts?["Spracherkennung · "+(asr.available.includes("nano")?"Cohere Nano":"Whisper"),
           asr.available.includes("2b")?"Cohere 2B bereit":"","Nano "+counts.nano,"Zweitprüfung "+counts.second,
@@ -566,7 +573,7 @@
   bind("aiSave",()=>change("modelPolicy",{...modelVersion(),level:Number(val("aiLevel")),
     dialog:val("aiDialog"),voice:val("aiVoice")}));
   bind("aiRetest",()=>change("modelRetest",modelVersion()));
-  bind("applyCaps",()=>change("policy",{level:Number(val("projectLevel")),
+  bind("applyCaps",()=>change("policy",{epoch:state.policy.epoch,level:Number(val("projectLevel")),
     tools:Object.fromEntries([...$("caps").querySelectorAll("select")].map(el=>[el.dataset.tool,Number(el.value)]))}));
   $("panic").onclick=()=>{
     window.pinScope(null);rooms.reset();studio.leave();measures.clear();floor.reset();apartment.reset();

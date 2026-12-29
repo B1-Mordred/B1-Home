@@ -21,30 +21,52 @@ NUMERIC = re.compile(r"\b(?:plus|minus|mal|geteilt|doppelt\w*|ergebnis|berechne|
 RECHECK = "Das lässt sich lokal gerade nicht zuverlässig bestätigen. Bitte präzisiere die Frage."
 
 
+def selection_limit(desk,p,cap):
+    # Comparing tool-free replies needs the existing dialogue permission.
+    # A second inference at level 4 still requires full planning permission.
+    limit=desk.policy.limit(p,"plan",cap)
+    return min(3,desk.policy.view(p)["level"],cap) if limit==2 else limit
+
+
 def settings(desk,p,cap=4):
     row=desk.db.execute("SELECT level,dialog,voice,config,version FROM model_preferences WHERE project=?",(p,)).fetchone()
     data=dict(zip(DEFAULT,row)) if row else DEFAULT.copy()
-    # Comparing local, tool-free replies needs the existing dialogue permission.
-    # A second inference at level 4 still requires full planning permission.
     data["planLimit"]=desk.policy.limit(p,"plan",cap)
     data["speakerLimit"]=desk.policy.limit(p,"speakers",cap)
-    limit=data["planLimit"]
-    if limit==2:
-        limit=min(3,desk.policy.view(p)["level"],cap)
-    data["effective"]=min(data["level"],limit)
+    data["effective"]=min(data["level"],selection_limit(desk,p,cap))
     return data
 
 
+async def checked_report(desk,p,s,action):
+    """Both the preview and the confirmation cross an asynchronous status request."""
+    front=desk.front
+    def scope():
+        desk.require_owner_session(p,s)
+        if desk.initiative.private(p):
+            raise ValueError()
+        desk.policy.check(p,action)
+        return desk.policy.view(p)["epoch"],desk.revision.get(p,0)
+    before=scope()
+    report=await model_status.query(front)
+    if scope()!=before:
+        raise ValueError()
+    return report
+
+
 def prepare(desk,p,data,report):
+    desk.policy.check(p,data["action"])
     current=settings(desk,p)
     if (not report.get("enabled") or data["config"]!=report["config"]
             or type(data["version"]) is not int or data["version"]!=current["version"]):
         raise ValueError()
     if data["action"]=="modelRetest":
-        desk.policy.require(p,"plan",3)
-        if not (report["automatic"] and desk.automation):
-            raise ValueError()
-        return dict(config=data["config"]), "Messreihe für ganz B1 zurücksetzen und im Leerlauf neu prüfen."
+        if not desk.automation:
+            raise authority.Denied("Die Automatisierung ist ausgeschaltet.")
+        if not report["automatic"]:
+            raise authority.Denied("Der automatische Modellvergleich ist ausgeschaltet.")
+        if report.get("busy",True):
+            raise authority.Denied("Der Modellmanager ist gerade belegt.")
+        return dict(config=data["config"],version=current["version"]), "Messreihe für ganz B1 zurücksetzen und im Leerlauf neu prüfen."
     level=authority.level(data["level"])
     if level>desk.policy.maximum:
         raise ValueError()
@@ -55,24 +77,21 @@ def prepare(desk,p,data,report):
                 m["name"]==name and task in m["eligible"] for m in report["models"]):
             raise ValueError()
         change[task]=name
+    effective=min(level,selection_limit(desk,p,4))
+    voice=min(effective,current["speakerLimit"])
     return change,(f"Modellwahl bis Stufe {level} · Text {change['dialog']} · Sprache {change['voice']}. "
-                   "Projekt-, Werkzeug- und Stimmrechte bleiben erhalten.")
+                   f"Wirksam für Text bis {effective}, für Sprache bis {voice}. "
+                   f"Aufträge auf {current['planLimit']}, Sprachbefehle auf {current['speakerLimit']}. "
+                   "Unter Stufe 2 bleibt die Modellwahl inaktiv. Diese Vorgabe erteilt keine Rechte.")
 
 
-async def commit(desk,p,action,data,code):
+async def commit(desk,p,s,action,data,code):
     authority.credentials(desk.front,code)
-    epoch=desk.policy.view(p)["epoch"]
-    report=await model_status.query(desk.front)
-    desk.policy.require(p,"plan",3 if action=="modelRetest" else 2)
-    if (epoch!=desk.policy.view(p)["epoch"] or not report.get("enabled")
-            or report["config"]!=data["config"]):
-        raise ValueError()
+    report=await checked_report(desk,p,s,action)
+    prepare(desk,p,dict(data,action=action),report)
     if action=="modelRetest":
-        if not (report["automatic"] and desk.automation):
-            raise ValueError()
         await model_status.restart(desk.front)
         return {"text":"Neue Messreihe für den Leerlauf vorgemerkt."}
-    prepare(desk,p,dict(data,action=action),report)
     with desk.db:
         desk.db.execute("INSERT OR REPLACE INTO model_preferences VALUES(?,?,?,?,?,?)",
                         (p,data["level"],data["dialog"],data["voice"],data["config"],data["version"]+1))

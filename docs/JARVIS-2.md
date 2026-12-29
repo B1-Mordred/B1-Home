@@ -32,6 +32,19 @@ Originaldateien und Berichte unter `.local/workspace`, aktive Dienstschlüssel, 
 
 **Arbeit → Autonomie** zeigt die Projektstufe und die einzelnen Werkzeuggrenzen. Änderungen erfordern eine Vorschau, die aktive Besitzersitzung und die erneute Eingabe des lokalen Anmeldecodes. Der wirksame Wert ist das Minimum aus `B1_AUTONOMY_MAX`, Projekt, betroffenem Werkzeug und gegebenenfalls Auftragsgrenze. Neue Projekte, Werkzeuggrenzen und Aufträge beginnen auf Stufe 2. Eine höhere Projektstufe allein genügt also nicht.
 
+Unter jedem Werkzeug stehen die aktuelle wirksame Stufe und bei Änderungen der Entwurf. Wähle **Grenzen prüfen** und lies vor der Bestätigung, welche Einstellungen gültig bleiben. Beim Öffnen oder Abbrechen ändern sich die Rechte nicht. Das Speichern gleicher Werte hat keine Nebenwirkungen.
+
+Bei gleichbleibender Projektstufe ab 2 und ausschließlich erhöhten Werkzeuggrenzen bleiben bereits gültige, unabhängige Einstellungen erhalten. Beispiel für **Office** von 2 auf 3 im eigenen Projekt sind der laufende Lernmodus samt Browserfreigabe, die Standortoptionen, Arbeitszeiten und Morgenroutine. Bei Änderungen folgender Werkzeuge wird die jeweilige Gruppe neu eingerichtet.
+
+| Einstellung | Betroffene Werkzeuge |
+| --- | --- |
+| [Lernmodus](LERNMODUS.md) | Gedächtnis, Aufträge, Lernabläufe, Sprachbefehle |
+| [Standorte](STANDORT.md) | Standort, Webbeobachtung, Regeln, Aufträge, Sprachbefehle |
+| [Arbeitszeiten und Planaktualisierung](PHASE-12.md) | Kalender, Aufgaben und Entscheidungen, Regeln, Aufträge |
+| Morgenroutine | Kalender, Aufgaben und Entscheidungen, Regeln, E-Mail, Dateien |
+
+Eine Absenkung, ein Wechsel der Projektstufe, ein Stopp oder eine Änderung mit privater Projektsitzung widerruft alle vier Gruppen. Die Standortprofile bleiben lokal gespeichert. Jede tatsächliche Änderung verwirft offene Bestätigungen, unterbricht laufende Aufträge und deaktiviert die Eigeninitiative und die Stimmprüfung. Abgelaufene oder entzogene Freigaben werden bei einer späteren Erhöhung nicht wiederhergestellt.
+
 | Stufe | Was JARVIS ausführen darf |
 | --- | --- |
 | 0 · Beobachten | Chat, Lesen, lokale Auskunft und unmittelbar angeforderte öffentliche Suche. Keine neuen Lernspuren, Aufträge oder Dateiänderungen. |

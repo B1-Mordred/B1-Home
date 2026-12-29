@@ -113,11 +113,14 @@ class Locations(Updater):
         except Problem:
             return False
 
-    def stop(self,p,slot):
+    def cancel(self,p,slot):
         self.requests.pop((p,slot),None)
         task=self.pending.get((p,slot))
         if task:
             task.cancel()
+
+    def stop(self,p,slot):
+        self.cancel(p,slot)
         self.db.execute("DELETE FROM location_cache WHERE project=? AND slot=?",(p,slot))
 
     def erase(self,p):
@@ -130,9 +133,20 @@ class Locations(Updater):
         cfg=dict(cfg,mode="local",alerts=[],precise=False,autoRoute=False)
         self.store(p,slot,cfg)
 
-    def revoke(self,p):
-        for slot,cfg in self.db.execute("SELECT slot,config FROM locations WHERE project=?",(p,)).fetchall():
-            self.pause(p,slot,json.loads(cfg))
+    def revoke(self,p,*,keep_epoch=None):
+        rows=self.db.execute("SELECT slot,epoch,config FROM locations WHERE project=?",(p,)).fetchall()
+        current=self.d.policy.view(p)["epoch"]
+        for slot,epoch,raw in rows:
+            cfg=json.loads(raw)
+            if (keep_epoch is not None and epoch==keep_epoch and current==epoch+1
+                    and self.active(p,current,cfg)):
+                # Change the version as well. A previous lookup must never fill this cache.
+                self.cancel(p,slot)
+                self.db.execute("UPDATE locations SET epoch=?,version=? WHERE project=? AND slot=? AND epoch=?",
+                                (current,secrets.token_hex(12),p,slot,epoch))
+                self.wake.set()
+            else:
+                self.pause(p,slot,cfg)
 
     def store(self,p,slot,cfg):
         self.db.execute("""INSERT OR REPLACE INTO locations(project,slot,version,epoch,config)

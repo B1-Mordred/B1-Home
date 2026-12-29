@@ -127,7 +127,19 @@ class BrowserLearning(speakers.Rig, unittest.IsolatedAsyncioTestCase):
         same = await preview(policy["tools"])
         self.assertIn("bleiben erhalten", same["preview"])
         self.assertNotIn("Lernmodus endet", same["preview"])
-        tools = dict(policy["tools"], office=3)
+        previous = dict(policy["tools"], office=3)
+        retained = await preview(previous)
+        self.assertIn("gültige Browserfreigaben bleiben erhalten", retained["preview"])
+        self.assertNotIn("Lernmodus endet", retained["preview"])
+        before = await self.api()
+        await desk.dispatch(self.p, session, dict(action="confirm", token=retained["token"], code=self.code))
+        after = await self.api()
+        self.assertEqual(after["run"], before["run"])
+        for flag in ("active", "voice", "joined", "remembered"):
+            self.assertTrue(after[flag])
+        self.assertEqual(desk.policy.view(self.p)["epoch"], policy["epoch"] + 1)
+        # A real reduction still withdraws the browser grant, even if learning remains possible.
+        tools = dict(previous, office=2)
         changed = await preview(tools)
         text = changed["preview"]
         self.assertLess(text.index("Lernmodus endet"), text.index("Obergrenzen"))
@@ -142,6 +154,43 @@ class BrowserLearning(speakers.Rig, unittest.IsolatedAsyncioTestCase):
         self.assertTrue(desk.dialog_learning.allowed(self.p))
         self.assertFalse((await self.api())["active"])
         self.assertFalse(self.front.browsers.has_learning(project=self.p))
+
+    async def test_increase_cannot_recover_expired_stale_or_withdrawn_consent(self):
+        desk = self.front.desk
+        for reason in ("expired", "stale", "withdrawn", "private", "mixed"):
+            with self.subTest(reason=reason):
+                desk.set_policy(self.p, 4, dict(desk.policy.view(self.p)["tools"], office=2, cad=3))
+                run = await self.remember((await self.api())["run"])
+                tools = dict(desk.policy.view(self.p)["tools"], office=3)
+                if reason == "expired":
+                    desk.db.execute("UPDATE dialog_runs SET duration=60,started=0 WHERE project=?", (self.p,))
+                if reason == "stale":
+                    desk.db.execute("UPDATE dialog_runs SET epoch=epoch-1 WHERE project=?", (self.p,))
+                if reason == "withdrawn":
+                    await self.api("stop", run=run)
+                if reason == "private":
+                    self.front.sessions["other"] = dict(project=self.p, private=True)
+                if reason == "mixed":
+                    tools["cad"] = 2
+                desk.set_policy(self.p, 4, tools)
+                self.front.sessions.pop("other", None)
+                self.assertFalse(self.front.browsers.has_learning(project=self.p))
+                state = await self.api()
+                self.assertFalse(state["active"] or state["remembered"] or state["joined"])
+
+    async def test_independent_change_does_not_transfer_a_grant(self):
+        desk = self.front.desk
+        desk.set_policy(self.p, 4, dict(desk.policy.view(self.p)["tools"], office=2))
+        project = self.p
+        run = await self.remember()
+        await self.change_project("Labor")
+        desk.set_policy(project, 4, dict(desk.policy.view(project)["tools"], office=3))
+        state = await self.api()
+        self.assertFalse(state["joined"] or state["remembered"] or state["voice"])
+        self.assertEqual((await self.change_project(project))["run"], run)
+        desk.initiative.emergency(project)
+        self.assertFalse(self.front.browsers.has_learning(project=project))
+        self.assertFalse(desk.dialog_learning.current(project).get("active"))
 
     async def test_each_project_needs_its_own_grant(self):
         original = self.p

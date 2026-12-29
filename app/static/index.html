@@ -1852,6 +1852,9 @@
   <section id="control" hidden>
     <h2>Autonomie für dieses Projekt</h2>
     <p id="limits"></p>
+    <p>Öffnen ändert keine Rechte. Unter jedem Werkzeug steht die wirksame Stufe im Projekt.
+       Der Entwurf gilt erst nach Vorschau und Bestätigung mit Anmeldecode.
+       Für Sprache, Geräte und automatische Aktionen gelten zusätzliche persönliche Freigaben.</p>
     <label>Projektstufe<select id="projectLevel"></select></label>
     <label class="areaFilter">Werkzeuge filtern<input id="capFilter" type="search" autocomplete="off" placeholder="z. B. Licht"></label>
     <div id="caps" class="capgrid"></div><small class="emptyHint" role="status">Kein Werkzeug für diesen Filter.</small>
@@ -2032,8 +2035,9 @@
         </div>
         <small>Stimmrechte und Projektgrenzen gelten weiterhin. Bei Ressourcenmangel wechselt der Kurzdialog zur CPU. Logik und Zielauswahl haben eigene Prüfungen.</small>
         <label>Lokaler Anmeldecode<input id="aiCode" type="password" maxlength="64" autocomplete="off"></label>
-        <div class="row"><button id="aiSave" type="button" class="primary">Auswahl prüfen</button>
+        <div class="row"><button id="aiSave" type="button" class="primary" aria-describedby="aiSaveReason">Auswahl prüfen</button>
           <button id="aiRetest" type="button" aria-describedby="aiRetestReason aiRetestScope">Alle Modelle neu messen</button></div>
+        <small id="aiSaveReason" role="status"></small>
         <small id="aiRetestReason" role="status"></small>
         <small id="aiRetestScope">Eine neue Messreihe ersetzt die bisherigen synthetischen Messungen für ganz B1.</small>
       </details>

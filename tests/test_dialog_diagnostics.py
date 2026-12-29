@@ -199,6 +199,32 @@ class Diagnosis(base.Rig, unittest.IsolatedAsyncioTestCase):
         self.assertEqual(session["history"],history)
         self.assertEqual(len(self.up.requests),1)
 
+    async def test_unrelated_increase_stops_old_shadow_but_keeps_learning(self):
+        desk=self.front.desk
+        tools=dict(desk.policy.view(self.p)["tools"],office=2)
+        desk.set_policy(self.p,4,tools)
+        run=await self.shadow_run()
+        responses=[("other","Eine Alternative."),("other",'{"preferred":"B","flags":[]}')]
+
+        async def change(*args):
+            if len(responses)==2:
+                desk.set_policy(self.p,4,dict(tools,office=3))
+            return responses.pop(0)
+
+        with patch.object(dialog_shadow,"ask",side_effect=change) as ask:
+            await dialog_shadow.tick(desk)
+        state=await self.api()
+        self.assertTrue(state["active"] and state["joined"])
+        self.assertEqual((state["run"],state["shadowQueue"]),(run,0))
+        self.assertEqual(ask.await_count,1)
+        raw=desk.db.execute("SELECT data FROM dialog_traces").fetchone()[0]
+        self.assertNotIn("shadow",json.loads(raw))
+        await self.chat()
+        with patch.object(dialog_shadow,"ask",side_effect=[
+                ("other","Eine Alternative."),("other",'{"preferred":"A","flags":[]}')]) as ask:
+            await dialog_shadow.tick(desk)
+        self.assertEqual(ask.await_count,2)
+
     async def test_shadow_stops_mid_request(self):
         run=await self.shadow_run()
         began=asyncio.Event()

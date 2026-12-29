@@ -577,11 +577,14 @@ async def main():
                             assert "Aufträge auf 2" in reason and "mindestens Stufe 3" in reason
                             assert "Projektstufe auf 2" in reason and "Arbeit → Autonomie" in reason
                             assert not await page.is_disabled("#aiSave")
+                            assert "keine Werkzeugrechte" in await page.inner_text("#aiSaveReason")
                             with patch.object(front.desk.policy,"stopped",True):
                                 await page.click("#refreshLoad")
                                 await page.wait_for_selector('#aiRetestReason:has-text("Notstopp")')
                                 assert await page.is_disabled("#aiRetest")
                                 assert await page.is_disabled("#applyCaps")
+                                assert await page.is_disabled("#aiSave")
+                                assert "Notstopp" in await page.inner_text("#aiSaveReason")
                                 assert "Arbeit → Autonomie" not in await page.inner_text("#aiRetestReason")
                             await page.click("#refreshLoad")
                             await page.wait_for_selector('#aiRetestReason:has-text("Aufträge auf 2")')
@@ -620,6 +623,16 @@ async def main():
                             await page.click('[data-panel="control"]')
                             assert await page.input_value("#projectLevel")=="2"
                             assert await page.locator("#caps select").count()==len(ui.desk.authority.TOOLS)
+                            cap=page.locator('#caps select[data-tool="office"]')
+                            hint=page.locator('#caps select[data-tool="office"] + small')
+                            assert await hint.inner_text()=="Wirksam 2"
+                            await cap.select_option("3")
+                            assert "Wirksam 2 · Entwurf 2" in await hint.inner_text()
+                            assert "durch Projekt begrenzt" in await hint.inner_text()
+                            await page.select_option("#projectLevel","3")
+                            assert "Wirksam 2 · Entwurf 3" in await hint.inner_text()
+                            await cap.select_option("2")
+                            await page.select_option("#projectLevel","2")
                             await page.click('[data-panel="personal"]')
                             await page.click("#newCard")
                             await page.fill("#entryTitle","Montageplan Orion")

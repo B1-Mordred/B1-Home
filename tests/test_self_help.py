@@ -265,7 +265,14 @@ class Help(base.Rig, unittest.IsolatedAsyncioTestCase):
 
     async def test_project_ceilings_explain_checked_rights_without_granting_actions(self):
         await self.limited_profile(partner=2, memory=2, calendar=2, nodes=2, home=2)
-        view = await self.say("Zeig mir die Modellwahl")
+        before = model_control.settings(self.front.desk, self.p)
+        page = await self.say("Zeig mir die Modellwahl")
+        self.assertEqual(page["setting"], dict(topic="models", project=self.p))
+        self.assertEqual((await self.say("Zeig mir die Autonomie"))["setting"],
+                         dict(topic="autonomy", project=self.p))
+        self.assertNotIn("setting", await self.say("Stelle das Textmodell auf Qwen4"))
+        self.assertEqual(model_control.settings(self.front.desk, self.p), before)
+        view = await self.say("Zeig mir die Spracherkennung")
         self.assertNotIn("setting", view)
         self.assertIn("Stufe 3", view["answer"])
         change = await self.say("Stelle die Lautstärke auf siebzig Prozent")
@@ -300,6 +307,22 @@ class Help(base.Rig, unittest.IsolatedAsyncioTestCase):
                     self.assertEqual("Werkstatt auf 2" in line, label == "Navigation")
                     self.assertEqual("Projektstufe auf 2" in line, maximum == 4)
                     self.assertEqual("globale Obergrenze auf 2" in line, maximum == 2)
+
+    async def test_view_only_needs_navigation_and_respects_withdrawn_tool(self):
+        await self.limited_profile(partner=2, memory=1)
+        view = await self.say("Zeig mir die Modellwahl")
+        self.assertNotIn("setting", view)
+        self.assertIn("Gedächtnis auf 1", view["answer"])
+        self.assertNotIn("Werkstatt auf 2", view["answer"])
+        self.assertNotIn("setting", await self.say("Zeig mir die Autonomie"))
+        self.assertFalse(self.h.dialog.settings or self.up.requests)
+
+    async def test_view_only_without_personal_grant_hides_limits(self):
+        self.register(rights=["context"])
+        await self.arm("browser")
+        view = await self.say("Zeig mir die Modellwahl")
+        self.assertNotIn("setting", view)
+        self.assertNotIn("Gedächtnis auf", view["answer"])
 
     async def test_personal_preference_needs_memory_but_not_workshop(self):
         await self.limited_profile(partner=2, memory=2)

@@ -219,7 +219,7 @@ def rights(front, p, ctx):
         return f"Deine Stimme ist bis Stufe {capabilities.level(ctx)} freigegeben. " + control + capabilities.status(ctx)
     policy = front.desk.policy
     return (f"Dieses Projekt erlaubt höchstens Stufe {policy.view(p)['level']}. "
-            f"Sprache liegt bei {policy.limit(p,'speakers')}, Planung bei {policy.limit(p,'plan')} "
+            f"Sprachbefehle liegen bei {policy.limit(p,'speakers')}, Aufträge bei {policy.limit(p,'plan')} "
             f"und Gedächtnis bei {policy.limit(p,'memory')}. "
             "Im Textchat ist keine Stimme zugeordnet. Persönliche Rechte stehen unter Stimmen.")
 

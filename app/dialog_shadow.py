@@ -89,6 +89,7 @@ async def tick(desk):
             p = session["project"]
             def valid():
                 if (not desk.trial_idle() or desk.front.sessions.get(sid) is not session or session.get("private")
+                        or session.get("dialogShadow") is not queue
                         or session.get("project")!=p or session.get("dialogConsent")!=run
                         or not desk.front.session_valid(session) or blocked(desk,p)):
                     return False

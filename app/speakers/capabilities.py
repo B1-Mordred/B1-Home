@@ -1,6 +1,7 @@
 """Check and explain the permissions of a verified speaker without asking an LLM."""
 import re
 from .. import public_lookup
+from ..authority import TOOL_NAMES
 from .dialog import READ
 from .profiles import RIGHTS, REQUIRES, normal
 
@@ -75,7 +76,7 @@ def permitted(ctx, right):
 
 
 def can_navigate(ctx, required=3):
-    """Same local gate for describing, showing and changing B1 settings."""
+    """Full workshop navigation, including current values and change proposals."""
     if (ctx.source != "browser" or not permitted(ctx, "partner")
             or required == 4 and not permitted(ctx, "settings")
             or level(ctx, "partner", "memory") < required):
@@ -91,8 +92,33 @@ def can_navigate(ctx, required=3):
     return True
 
 
+VIEW_TOPICS = {"models", "autonomy"}
+
+
+def can_view(ctx, topic):
+    """Only a fixed page in the signed-in browser, never a value, action or proposal."""
+    if (topic not in VIEW_TOPICS or ctx.source != "browser" or not ctx.ident
+            or "partner" not in ctx.rights or level(ctx) < RIGHTS["partner"]
+            or level(ctx, "partner", "memory") < 2 or ctx.short or ctx.overlap
+            or ctx.unsafe_transcript or ctx.booking):
+        return False
+    front = ctx.hub.front
+    session = front.sessions.get(ctx.sid)
+    if not session or ctx.sid == "device" or not front.session_valid(session):
+        return False
+    try:
+        front.desk.partner.ensure(ctx.project, 2, session)
+    except ValueError:
+        return False
+    return True
+
+
 def enforce(ctx):
     """Check current project ceilings as well as the verified identity at each access."""
+    if ctx.intent.name == "nav" and ctx.intent.arg == "settingsView":
+        if ctx.intent.tool != "speakers" or not can_view(ctx, ctx.intent.value):
+            raise ValueError()
+        return
     right = authorize(ctx)
     if right and not permitted(ctx,right):
         raise ValueError()
@@ -197,19 +223,7 @@ def status(ctx):
 
 
 # Explanations only. Permission checks stay in permitted(), can_navigate() and Access.check().
-LIMIT_NAMES = {
-    "speakers": "Sprachbefehle", "memory": "Gedächtnis", "partner": "Werkstatt",
-    "nodes": "Geräte und Räume", "home": "Smart Home", "adapters": "Lokale Sensoradapter",
-    "calendar": "Kalender", "files": "Dateien", "tasks": "Aufgaben und Entscheidungen",
-    "inventory": "Zentrales Inventar", "world": "Arbeitsplatz", "plan": "Aufträge",
-    "wled": "WLED · Licht (unkritisch)", "rules": "Regeln", "location": "Standort",
-    "vision": "Sehen", "cameras": "Kameras und Räume", "delegation": "Projektaufträge",
-    "initiative": "Eigeninitiative", "vacuum": "Valetudo · Saugroboter",
-    "cinema": "Mediathek · Plex und NAS",
-}
-
-
-def _shortfall(ctx, right):
+def _shortfall(ctx, right, *, view_only=False):
     """Report each configured ceiling once, without attributing a project limit to a profile."""
     needed = RIGHTS[right]
     if ctx.cap < needed or right not in ctx.rights or REQUIRES.get(right, right) not in ctx.rights:
@@ -222,15 +236,20 @@ def _shortfall(ctx, right):
     if view["level"] < min(needed, view["maximum"]):
         missing.append(f"Projektstufe auf {view['level']}")
     tools = ("memory",) if right == "preferences" else LOCAL["partner" if right == "settings" else right][1:]
-    missing.extend(f"{LIMIT_NAMES[k]} auf {view['tools'][k]}" for k in ("speakers", *tools)
-                   if view["tools"][k] < needed)
+    for k in ("speakers", *tools):
+        required = 2 if view_only and k in {"partner", "memory"} else needed
+        if view["tools"][k] < required:
+            missing.append(f"{TOOL_NAMES[k]} auf {view['tools'][k]}")
     if not missing:
         return ""
     verb = "steht" if len(missing) == 1 else "stehen"
-    return f"Unter Arbeit → Autonomie {verb} {', '.join(missing)}. Nötig ist Stufe {needed}."
+    reason = f"Unter Arbeit → Autonomie {verb} {', '.join(missing)}. "
+    if view_only:
+        return reason + "Öffnen braucht Projekt und Sprachbefehle ab Stufe 3, Werkstatt und Gedächtnis ab 2."
+    return reason + f"Nötig ist Stufe {needed}."
 
 
-def voice_limit_hint(ctx, right):
+def voice_limit_hint(ctx, right, *, view_only=False):
     """Restrict project details to the verified voice in the current local browser."""
     front = ctx.hub.front
     session = front.sessions.get(ctx.sid)
@@ -238,7 +257,7 @@ def voice_limit_hint(ctx, right):
             or not session or session["private"] or session["project"] != ctx.project
             or front.remote or not front.session_valid(session) or front.desk.initiative.private(ctx.project)):
         return ""
-    return _shortfall(ctx, right)
+    return _shortfall(ctx, right, view_only=view_only)
 
 
 def audit(hub, project, person):
@@ -261,7 +280,10 @@ def audit(hub, project, person):
     hints = ["Freigaben nach Stufenprüfung · " + ", ".join(entries)] if entries else []
     groups = {}
     labels = {right: meta[0] for right, meta in LOCAL.items()}
-    labels.update(partner="Navigation", settings="B1-Einstellungen per Sprache", preferences="Antwortvorlieben")
+    if ("partner" in person.rights and person.level >= RIGHTS["partner"] and level(ctx) >= 3
+            and level(ctx, "partner", "memory") >= 2 and hub.front.desk.partner.enabled):
+        hints.append("Im lokalen Browser mit geprüfter Stimme · Modellwahl und Autonomie öffnen.")
+    labels.update(partner="Navigation der Werkstatt", settings="B1-Einstellungen per Sprache", preferences="Antwortvorlieben")
     for right, name in labels.items():
         if right not in person.rights:
             continue

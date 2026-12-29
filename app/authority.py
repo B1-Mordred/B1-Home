@@ -7,6 +7,49 @@ import time
 TOOLS = ("plan","files","memory","python","rules","research","github","office","cad","browser",
          "git","desktop","docker","calendar","mail","tasks","home","vision","cameras","speakers","initiative","delegation","partner","practice","nodes","firmware","world","regulation","terminals","vacuum","wled","adapters","house","cinema",
          "inventory","journey","habits","repairs","household","roomnet","location")
+TOOL_NAMES = {
+    "plan": "Aufträge",
+    "files": "Dateien",
+    "memory": "Gedächtnis",
+    "python": "Python-Skills",
+    "rules": "Regeln",
+    "research": "Webbeobachtung",
+    "github": "GitHub",
+    "office": "Office",
+    "cad": "CAD",
+    "browser": "Browser",
+    "git": "Git",
+    "desktop": "Desktop",
+    "docker": "Docker",
+    "calendar": "Kalender",
+    "mail": "E-Mail",
+    "tasks": "Aufgaben und Entscheidungen",
+    "home": "Smart Home",
+    "vision": "Sehen",
+    "cameras": "Kameras und Räume",
+    "speakers": "Sprachbefehle",
+    "initiative": "Eigeninitiative",
+    "delegation": "Projektaufträge",
+    "partner": "Werkstatt",
+    "practice": "Lernabläufe",
+    "nodes": "Geräte und Räume",
+    "firmware": "Firmware und USB",
+    "world": "Arbeitsplatz",
+    "regulation": "Zielregelung",
+    "terminals": "Übergabe und Terminal-USB",
+    "vacuum": "Valetudo · Saugroboter",
+    "wled": "WLED · Licht (unkritisch)",
+    "adapters": "Lokale Sensoradapter",
+    "house": "Hausautomation",
+    "cinema": "Mediathek · Plex und NAS",
+    "inventory": "Zentrales Inventar",
+    "journey": "Persönliche Autonomie",
+    "habits": "Profil und Gewohnheiten",
+    "repairs": "Sensor-Selbsttest",
+    "household": "Haushalt",
+    "roomnet": "Raumdaten am Terminal",
+    "location": "Standort",
+}
 TABLES = """
 CREATE TABLE IF NOT EXISTS authority(project TEXT PRIMARY KEY, level INTEGER, tools TEXT, epoch INTEGER);
 CREATE TABLE IF NOT EXISTS emergency(slot INTEGER PRIMARY KEY CHECK(slot=1));
@@ -21,6 +64,10 @@ GROUPS = {
     "memory": {"share","unshare","clearPast"},
     "github": {"github","publish"},
 }
+
+
+class Denied(ValueError):
+    """Fixed labels and numeric ceilings for the authenticated project desk."""
 
 
 def level(n):
@@ -65,11 +112,31 @@ class Policy:
 
     def require(self,p,tool,n=2,task=4):
         if self.limit(p,tool,task)<n:
-            raise ValueError("Autonomiestufe oder Werkzeugfreigabe fehlt")
+            view=self.view(p)
+            reasons=[]
+            if self.stopped:
+                reasons.append("Notstopp aktiv")
+            else:
+                if self.maximum<n:
+                    reasons.append(f"globale Obergrenze auf {self.maximum}")
+                if view["level"]<min(self.maximum,n):
+                    reasons.append(f"Projektstufe auf {view['level']}")
+                if view["tools"][tool]<n:
+                    reasons.append(f"{TOOL_NAMES[tool]} auf {view['tools'][tool]}")
+                if task<n:
+                    reasons.append(f"Auftragsgrenze auf {task}")
+            raise Denied(f"{TOOL_NAMES[tool]} · Stufe {n} erforderlich, wirksam ist {self.limit(p,tool,task)}. "
+                         + ", ".join(reasons) + ".")
 
     def check(self,p,op):
         if op in READ or op in ("policy","halt","confirm"):
             return
+        # Only the local, code-confirmed preference can be stored while inactive.
+        # Retesting and all inference paths still need their own planning permission.
+        if op=="modelPolicy" and self.view(p)["level"]==4:
+            return
+        if op=="modelRetest":
+            return self.require(p,"plan",3)
         group=next((k for k,ops in GROUPS.items() if op in ops),"plan")
         self.require(p,group,1 if op in DRAFT else 2)
 
@@ -83,6 +150,22 @@ class Policy:
         requested=self.validate(n,tools)
         current,stored,_=self.rules.get(p,(2,{},0))
         return current==n and requested=={k:stored.get(k,2) for k in TOOLS}
+
+    def independent(self,p,n,tools):
+        """Keep unrelated settings only for pure increases at the same stored level."""
+        requested=self.validate(n,tools)
+        current,stored,_=self.rules.get(p,(2,{},0))
+        changed={k for k in TOOLS if requested[k]!=stored.get(k,2)}
+        if (n!=current or not changed or n<2
+                or any(requested[k]<stored.get(k,2) for k in changed)):
+            return frozenset()
+        dependencies={
+            "learning": {"memory","plan","practice","speakers"},
+            "locations": {"location","research","rules","plan","speakers"},
+            "hours": {"calendar","tasks","rules","plan"},
+            "morning": {"calendar","tasks","rules","mail","files"},
+        }
+        return frozenset(k for k,deps in dependencies.items() if not changed & deps)
 
     def change(self,p,n,tools):
         limits=self.validate(n,tools)

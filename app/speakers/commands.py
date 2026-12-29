@@ -554,8 +554,16 @@ async def help_reply(hub, ctx, text, request, shared):
         return voice_settings.handle(ctx, session, request)
     privileged = capabilities.can_navigate(ctx)
     if request.kind == "show":
+        if not follow and capabilities.can_view(ctx, request.topic):
+            ctx.intent = Intent("nav", 3, "speakers", "settingsView", request.topic)
+            ctx.check()
+            answer, ctx.setting = self_help.navigation(hub.front, session, request.topic)
+            return answer
         if not privileged:
-            reason = capabilities.voice_limit_hint(ctx, "partner") or "Zum Öffnen brauchst du Navigation und Stufe 3."
+            view_only = not follow and request.topic in capabilities.VIEW_TOPICS
+            reason = capabilities.voice_limit_hint(ctx, "partner", view_only=view_only)
+            if not reason:
+                reason = "Zum Öffnen brauchst du Navigation, Stufe 3 und die aktive Werkstatt."
             return reason + " " + self_help.PATHS[request.topic] + "."
         ctx.intent = Intent("nav", 3, "partner", "settings")
         ctx.check()
