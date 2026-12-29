@@ -113,6 +113,18 @@ class SearchCommands(base.Rig, unittest.IsolatedAsyncioTestCase):
         await explicit.read()
         self.assertEqual(self.calls,[("/search",{"query":"Bullerlicht"})])
 
+    async def test_no_voice_fallthrough_to_typed_reader(self):
+        for mode in ("fast","analysis"):
+            reply=await self.post("chat", prompt="/web Bullerlicht",source="voice",mode=mode)
+            self.assertEqual(reply.status,403)
+        with patch.object(self.front,"remote",True):
+            reply=await self.post("chat",prompt="Suche im Internet nach Bullerlicht",source="voice")
+            self.assertEqual(reply.status,403)
+        self.assertFalse(self.calls or self.up.requests)
+        reply=await self.post("chat",prompt="/web Polarlicht",mode="fast")
+        await reply.read()
+        self.assertEqual(self.calls,[("/search",{"query":"Polarlicht"})])
+
     async def test_spoken_veto_before_search_and_no_implicit_recovery(self):
         self.register(rights=["research","context","autoWeb","semantic"])
         await self.arm("browser")

@@ -139,6 +139,9 @@ def read(inv,p,op,query,ref=None,*,spoken=False):
                 matches.append(row)
         if len(matches)!=1:
             raise Problem("Welchen Artikel meinst du genau?")
+        if spoken and (check:=language.code_check(query)):
+            if any(row["id"]!=matches[0]["id"] and check(row) for row in inv.items(p)):
+                raise Problem("Welchen Artikel meinst du? Bitte nenne den eindeutigen Artikelnamen.")
         return describe(matches[0]),("item",matches[0]["id"])
     if op in ("document","properties"):
         row = reference(inv,p,ref)

@@ -122,6 +122,19 @@ class Dialogue(Rig,unittest.IsolatedAsyncioTestCase):
         await self.apply("reserve",id=1,rev=1,amount=1)
         self.assertIn("geändert",await self.chat("Die zweiten"))
 
+    async def test_spoken_inventory_reference_also_checks_similar_codes(self):
+        await self.setup_voice(["inventory","context","booking"])
+        await self.create(code="BME280",name="Fühler",place="Werkbank")
+        await self.create(code="BME208",name="Adapter",place="Tisch")
+        self.assertIn("Werkbank",await self.say(1,"Inventar Fühler"))
+        self.assertIn("Tisch",await self.say(2,"Inventar Adapter"))
+        self.assertIn("Werkbank",await self.say(3,"Wo liegen die Fühler von vorhin?"))
+        reply=await self.say(4,"Wo liegen die BME280 von vorhin?")
+        self.assertIn("Welchen Artikel",reply)
+        self.assertNotIn("Werkbank",reply)
+        self.assertNotIn("Tisch",reply)
+        self.assertFalse(self.h.dialog.bookings or self.up.requests)
+
     async def test_both_part_numbers_exist_clarify_before_voice_read_or_draft(self):
         await self.setup_voice(["inventory","context","booking"])
         await self.create(code="BME280",name="Fühler",place="Werkbank")

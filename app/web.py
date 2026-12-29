@@ -796,6 +796,10 @@ class Front:
                     await send(out, b"[DONE]")
                     return out
             if mode == "web" and not match:
+                # A prefix can override the selected local mode. Speech must
+                # never enter the typed reader, including in remote mode.
+                if data.get("source")=="voice":
+                    return fail(403,"Sprachsuche gesperrt.")
                 return await self.research(req, text)
             source=data.get("source","typed")
             if source=="voice":
