@@ -52,7 +52,7 @@ class Quality:
 
     def tool(self, project, intent, outcome):
         if not intent or intent.name not in {"calendar","tasks","files","web","location","inventory","booking",
-                "nodes","world","vacuum","cinema","wled","scene","nav","mission","why","timer","card","ptz","light"}:
+                "nodes","world","vacuum","cinema","wled","shelly","scene","nav","mission","why","timer","card","ptz","light"}:
             return
         if project not in self.tools and len(self.tools)>=32:
             self.tools.pop(next(iter(self.tools)))

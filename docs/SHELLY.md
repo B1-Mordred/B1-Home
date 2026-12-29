@@ -1,0 +1,54 @@
+# Shelly im lokalen WLAN
+
+Unter **Arbeit → Geräte** lassen sich kompatible Shelly-Geräte der Generationen 2, 3 und 4 ohne Herstellerkonto bedienen. Für den **Plug M Gen3** stehen ein eigenes schematisches 3D-Modell und eine Anzeige für die Steckdose bereit. Die Darstellung lässt sich durch ein Objekt des [Wohnungsplans](RAUMPLAN.md) ersetzen.
+
+## Erste Steckdose einrichten
+
+1. Den Shelly über seine lokale Weboberfläche ins WLAN aufnehmen. B1 muss die mDNS-Meldung des Shelly und seine lokale HTTP-Schnittstelle erreichen können. Die Cloud und ein Matter-Hub werden für diesen Weg nicht gebraucht.
+2. Unter **Geräteverzeichnis** den Shelly **Benennen** und ihm einen Raum zuweisen. Bei mehreren Geräten eindeutige Namen wie „Leselampe“ und „Drucker“ wählen. Name und Raum allein erteilen keine Rechte.
+3. Im lokalen Browser auf Projektstufe 4 die **Geräteeinrichtung** mit dem B1-Anmeldecode freigeben. Im Bereich **Shelly · Strom & Energie** das Gerät wählen. Bei aktiviertem Geräteschutz das Shelly-Passwort eintragen. Das Feld sonst leer lassen. Mit **Kanäle einrichten** die Vorschau öffnen und mit dem B1-Code bestätigen. JARVIS prüft die Identität und die vorhandenen Kanäle ohne Schaltbefehl.
+4. Unter **Bedienung und Automatik** die Geräteliste neu laden. Den gewünschten Kanal auswählen und diesem Browser die Bedienung einzeln erlauben. Die persönliche Mindeststufe ist 3. Jede Stimme und die Automatik benötigen eine eigene Freigabe. Ein mehrkanaliges Gerät hat getrennte Berechtigungen ab Kanal 1.
+5. Mit **Status lesen** prüfen, welcher Kanal geschaltet ist. **Einschalten** und **Ausschalten** verlangen eine Vorschau und den lokalen B1-Code. Bei fehlender Bestätigung des Geräts kann der Zustand bereits geändert sein. Vor einem weiteren Versuch den Status lesen.
+
+## Passwort verwalten
+
+**Passwort auf B1 speichern** ist standardmäßig aus. Ohne Häkchen endet die Freigabe des Passworts spätestens beim nächsten Neustart des Webdienstes. Bei einer erneuten Eingabe ohne Häkchen wird ein zuvor gespeichertes Passwort nach erfolgreicher Prüfung entfernt.
+
+Mit Häkchen bleibt das Passwort in der lokalen SQLCipher-Datenbank für Browser- und Gerätefreigaben erhalten. Es ist an Projekt und Gerätebindung gebunden. Es wird weder im Projektgedächtnis noch im Git-Repository gespeichert. Die allgemeine Gedächtnissicherung enthält diese Datenbank nicht. Die Oberfläche zeigt den Speicherstatus ohne das Passwort an. Der lokale Webdienst benötigt Zugriff auf das Passwort, um sich am Gerät anzumelden.
+
+**Passwort übernehmen** prüft eine Änderung. **Passwort löschen** entfernt das gespeicherte und das flüchtige Passwort aus JARVIS und beendet die Regeln des Geräts. Das Kennwort im Shelly bleibt unverändert. **Bindung lösen**, Umbenennen, Wechsel des zugewiesenen Raums oder Löschen der Zuordnung entfernen außerdem die bisherigen Bedienrechte. Vor einem Gerätetausch die Bindung lösen. Bei einem geänderten Geräteprofil oder anderen Kanälen erneut einrichten.
+
+## Sprechen und im Raum bedienen
+
+Für ein verifiziertes Profil **Shelly · Messwerte und Schaltvorschläge** wählen. Stimmprofil, Sprachbefehle, Geräte und Smart Home müssen Stufe 3 erreichen. Dem Profil anschließend den passenden Kanal unter **Bedienung und Automatik** erlauben. Bei direkter, eindeutig erkannter Ansprache im persönlichen Sprachzugang sind beispielsweise folgende Sätze möglich.
+
+- „Wie viel Strom verbraucht die Steckdose Leselampe?“
+- „Ist die Steckdose Leselampe an?“
+- „Schalte die Steckdose Leselampe aus.“
+- „Schalte Shelly Schreibtisch Kanal 2 ein.“
+
+Bei Mehrdeutigkeit den Namen um „im Wohnzimmer“ ergänzen. Schaltvorschläge innerhalb von 60 Sekunden unter **Stimmen** mit dem lokalen Code bestätigen. Eine gesprochene PIN erteilt keine Freigabe. Raumterminals haben für diese Funktion keinen eigenen Bedienkanal.
+
+Im Verzeichnis unter **3D → 3D-Modell aus dem Grundriss** ein Objekt auswählen und **Verknüpfen** bestätigen. Im Raum öffnet ein Klick auf das Gerät die 3D-Ansicht und von dort **Shelly-Steuerung öffnen** die Bedienelemente. Der Grundriss zeigt ab Stufe 3 für Hausautomation, Geräte und Smart Home verfügbare Messwerte bis zu einem Alter von 75 Sekunden. Das Öffnen des Plans allein löst keine Abfrage aus.
+
+## Messwerte und Regeln
+
+Je nach Hardware liefert **Status lesen** Schaltstellung, aktuelle Wirkleistung in Watt, Energiezähler in kWh, Spannung, Stromstärke und einen Fehlerhinweis. Der Zähler stammt vom Gerät. Der Wert bezeichnet die dort gezählte Energie seit dem letzten Zurücksetzen. JARVIS setzt den Zähler nicht zurück.
+
+Für eine Regel den Kanal einzeln für **Automatik** freigeben. Hausautomation, Regeln, Geräte, Smart Home und Projekt müssen mindestens Stufe 3 erreichen und die Automatisierung muss aktiv sein. Die Einrichtung erfolgt im berechtigten Browser. **Regel prüfen** zeigt den Auftrag vor der Bestätigung. Es gilt jeweils eine Regel je Kanal.
+
+| Auswahl | Verhalten |
+| --- | --- |
+| Energie überwachen | Fragt im Abstand von etwa 30 Sekunden aktuelle Messwerte ab. Schaltet nichts. |
+| Täglich schalten | Setzt den gewählten Zustand höchstens einmal am Tag zur lokalen Uhrzeit. Verpasste Zeiten werden nicht nachgeholt. |
+| Standby abschalten | Erst nach einer aktuellen Leistungsmessung einrichten. Schaltet frühestens nach fünf Minuten fortlaufender Messungen unter der Schwelle aus, höchstens einmal am Tag. Datenlücken und Fehler unterbrechen die Beobachtung. |
+
+Nur Verbraucher verwenden, deren unbeaufsichtigtes Ein- oder Ausschalten gefahrlos ist. Nach manueller Schaltung pausiert die automatische Schaltung dieses Kanals 30 Minuten. **Regel beenden** oder **Regeln & Lernen pausieren** entfernen die betroffenen Shelly-Regeln. Ein Widerruf entwertet den alten Auftrag auch bei neuer Freigabe. Notstopp und Privatmodus sperren weitere Aufträge. Sie lassen den physischen Schaltzustand unverändert.
+
+## Technische Grenzen
+
+Der Erkennungsdienst verarbeitet eindeutige lokale IPv4-Meldungen für `_shelly._tcp.local.` auf Port 80 mit dem werkseitigen Shelly-Hostnamen. Er übergibt kurzlebige Ziele im vorhandenen internen Adressverzeichnis. Der Dienst `reader` betreibt zwei getrennte Unix-Sockets. Die Sensoradapter behalten ihre reine Leseschnittstelle. Der Shelly-Socket akzeptiert ausschließlich feste Operationen. Die Webanwendung gibt keine LAN-Adresse, URL oder frei wählbare RPC-Methode vor.
+
+Der Adapter prüft Gerätekennung, MAC-Bezug, Modell, Profil, Generation und Kanalbelegung. Er verarbeitet `switch`, `light`, `pm1`, `em1` und `em`, soweit die Firmware die jeweiligen Statusfelder liefert. Nur `Switch.Set` und `Light.Set` sind als Schreibmethoden freigegeben. Keine Gen1-REST-Geräte, Rollladenbewegungen, Schließsysteme, Zigbee-only-Geräte oder Firmwareänderungen. Die lokale HTTP-Verbindung verwendet bei Geräteschutz Digest-Authentifizierung und setzt ein vertrauenswürdiges lokales Netz voraus.
+
+Siehe [Shelly mDNS](https://shelly-api-docs.shelly.cloud/gen2/General/mDNS/), [Authentifizierung](https://shelly-api-docs.shelly.cloud/gen2/General/Authentication/), [Plug M Gen3](https://shelly-api-docs.shelly.cloud/gen2/Devices/Gen3/ShellyPlugMG3/) und [Schaltausgänge](https://shelly-api-docs.shelly.cloud/gen2/ComponentsAndServices/Switch/).

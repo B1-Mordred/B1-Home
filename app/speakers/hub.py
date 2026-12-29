@@ -1237,6 +1237,7 @@ class Speakers:
                         "vacuum":"Saugroboter",
                         "cinema":"Mediathek",
                         "wled":"WLED-Licht",
+                        "shelly":"Shelly",
                         "world":"Arbeitsplatz abgerufen",
                         "partner":"Projektwissen geprüft",
                         "inventory":"Inventaranfrage",

@@ -526,6 +526,86 @@ class Browser(baseline.Browser):
             finally:
                 await browser.close()
 
+    async def test_shelly(self):
+        from app.nodes import rpc
+        from app.discovery.lan import key as make_id
+        from app.nodes.catalog import digest
+        from app.shelly import control
+        desk = self.front.desk
+        p = "Allgemein"
+        desk.set_policy(p, 4, dict(nodes=3, home=3, house=3, rules=3))
+        desk.discovery.enabled = True
+        dev = make_id("shelly", digest("shellyplugmg3-112233445566.local."))
+        desk.discovery.path = Path(self.enterContext(tempfile.TemporaryDirectory())) / "services.json"
+        rpc.save(desk.discovery.path, dict(at=time.monotonic(), status="ready", items=[
+            dict(kind="shelly", id=dev, via="mDNS", profiles=["Shelly"], visual="plugm")]))
+        with desk.db:
+            desk.db.execute("INSERT INTO discovery_labels VALUES(?,?,?,?,?,?)",
+                            (p, dev, "shelly", "mDNS", "Tisch", "Büro"))
+        code = integration.secret("login")
+        commands = []
+        real = rpc.call
+
+        async def mock(service, op, **args):
+            if service != "shelly":
+                return await real(service, op, **args)
+            commands.append(op)
+            if op == "prepare":
+                self.assertIs(args["on"], True)
+                return {"ticket": "test", "values": {"switch:0": {"on": False}}}
+            if op == "inspect":
+                self.assertEqual(args["password"], "test-only")
+            return dict(board=dict(model="S3PL-30110EU", gen=3, auth=True, fingerprint="f"*64),
+                        values={"switch:0": dict(on=op=="apply", watts=7.5, wh=1250)})
+        self.enterContext(patch.object(control.rpc, "call", mock))
+        async with async_playwright() as pw:
+            browser = await pw.chromium.launch(headless=True, executable_path=os.getenv("CHROMIUM"),
+                args=["--disable-dev-shm-usage","--disable-gpu","--disable-background-networking"])
+            try:
+                page = await browser.new_page(viewport={"width":390,"height":844})
+                errors = []
+                page.on("pageerror", lambda e: errors.append(str(e)))
+                page.set_default_timeout(12000)
+                await page.goto(str(self.site.make_url("/")))
+                await page.fill("#code", code)
+                for selector in ("#login button","#work","#nodesNav","#deviceSetup summary"):
+                    await page.click(selector)
+                await page.fill("#deviceCode", code)
+                await page.click("#deviceUnlock")
+                await page.fill("#shPassword", "test-only")
+                await page.check("#shStore")
+                await page.click("#shPair")
+                await expect(page.locator("#preview")).to_contain_text("verschlüsselt")
+                await expect(page.locator("#shPassword")).to_have_value("")
+                await page.fill("#extraCode", code)
+                await page.click('#confirm button[value="yes"]')
+                await expect(page.locator("#shInfo")).to_contain_text("S3PL-30110EU")
+                await expect(page.locator("#shOn")).to_be_hidden()
+                await page.click("#deviceList")
+                label = await page.locator("#accessDevice option", has_text="Shelly · Tisch").inner_text()
+                await page.select_option("#accessDevice", label=label)
+                await page.select_option("#accessActor", label="Dieser Browser")
+                await page.fill("#accessCode", code)
+                await page.click("#deviceAllow")
+                await page.click('#confirm button[value="yes"]')
+                await page.click("#shRead")
+                await expect(page.locator("#shReading")).to_contain_text("1,25 kWh")
+                await page.click("#shOn")
+                await expect(page.locator("#preview")).to_contain_text("Einschalten")
+                self.assertEqual(commands, ["inspect", "inspect"])
+                await page.fill("#extraCode", code)
+                await page.click('#confirm button[value="yes"]')
+                await expect(page.locator("#shReading")).to_contain_text("Ein")
+                self.assertEqual(commands, ["inspect", "inspect", "prepare", "apply"])
+                await page.click("#shDelete")
+                await page.fill("#extraCode", code)
+                await page.click('#confirm button[value="yes"]')
+                await expect(page.locator("#shMessage")).to_contain_text("gesperrt")
+                await expect(page.locator("#shOn")).to_be_hidden()
+                assert not errors, errors
+            finally:
+                await browser.close()
+
     async def test_local_device_setup(self):
         desk = self.front.desk
         desk.nodes.enabled = False

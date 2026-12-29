@@ -307,6 +307,7 @@ class Center(Engine):
                     self.put(p, "rule", name, row)
                     self.edges.pop((p, name), None)
                 if verb == "pauseAll":
+                    self.d.shelly.pause(p)
                     self.put(p, "config", "learn", False)
                     self.db.execute(
                         "DELETE FROM house_data WHERE project=? AND kind='history'",

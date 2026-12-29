@@ -28,6 +28,11 @@ class Browsers:
             browser TEXT, scope TEXT, grant TEXT, PRIMARY KEY(browser,scope))""")
 
         # No login right. Keep operations, users and projects out of exported memories.
+        # SQLCipher under /state. Only opaque project/instance bindings, never
+        # part of the exportable project database or a memory restore.
+        self.db.execute("""CREATE TABLE IF NOT EXISTS shelly_credentials(
+            scope TEXT NOT NULL, binding TEXT NOT NULL, password TEXT NOT NULL,
+            PRIMARY KEY(scope,binding))""")
         self.db.execute("""CREATE TABLE IF NOT EXISTS device_permissions(
             id TEXT PRIMARY KEY, scope TEXT NOT NULL, binding TEXT NOT NULL,
             channel TEXT NOT NULL, subject TEXT NOT NULL, expires INTEGER NOT NULL,

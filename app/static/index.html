@@ -8,7 +8,7 @@
   <script defer src="/initiative.js"></script><script defer src="/delegation.js"></script>
   <script defer src="/device_models.js"></script><script defer src="/device_art.js"></script><script defer src="/device_gallery.js"></script>
   <script defer src="/ui.js"></script><script defer src="/character.js"></script><script defer src="/ring.js"></script><script defer src="/model_view.js"></script><script defer src="/console.js"></script><script defer src="/viewer.js"></script><script defer src="/dimensions.js"></script><script defer src="/scenes.js"></script><script defer src="/workspaces.js"></script>
-  <script defer src="/speakers.js"></script><script defer src="/flows.js"></script><script defer src="/companion.js"></script><script defer src="/vision.js"></script><script defer src="/jarvis.js"></script><script defer src="/rooms.js"></script><script defer src="/partner.js"></script><script defer src="/nodes.js"></script><script defer src="/survey.js"></script><script defer src="/discovery.js"></script><script defer src="/house.js"></script><script defer src="/wled.js"></script><script defer src="/vacuum.js"></script><script defer src="/world.js"></script><script defer src="/life.js"></script><script defer src="/inventory.js"></script><script defer src="/locations.js"></script><script defer src="/apartment.js"></script><script defer src="/desk.js"></script><script defer src="/dialog_learning.js"></script>
+  <script defer src="/speakers.js"></script><script defer src="/flows.js"></script><script defer src="/companion.js"></script><script defer src="/vision.js"></script><script defer src="/jarvis.js"></script><script defer src="/rooms.js"></script><script defer src="/partner.js"></script><script defer src="/nodes.js"></script><script defer src="/survey.js"></script><script defer src="/shelly.js"></script><script defer src="/discovery.js"></script><script defer src="/house.js"></script><script defer src="/wled.js"></script><script defer src="/vacuum.js"></script><script defer src="/world.js"></script><script defer src="/life.js"></script><script defer src="/inventory.js"></script><script defer src="/locations.js"></script><script defer src="/apartment.js"></script><script defer src="/desk.js"></script><script defer src="/dialog_learning.js"></script>
   <link rel="stylesheet" href="/surfaces.css">
   <link rel="stylesheet" href="/apartment.css">
   <link rel="stylesheet" href="/cinema.css"><script defer src="/player.js"></script><script defer src="/media_setup.js"></script><script defer src="/cinema.js"></script>
@@ -678,6 +678,40 @@
       </div>
       <p>Name und Raum dienen der Übersicht. Zugriffe gibst du im jeweiligen Gerätebereich frei.
          Mit dem Sprachrecht für Geräte kannst du „Welche Geräte sind online?“ fragen.</p>
+    </section>
+    <section id="shPanel" hidden aria-labelledby="shTitle">
+      <div class="nodeStrip">
+        <div><small>LOKALES WLAN</small><h3 id="shTitle">Shelly · Strom &amp; Energie</h3></div>
+        <span id="shInfo"></span>
+      </div>
+      <div class="row"><label>Gerät<select id="shDevice"></select></label>
+        <button id="shRemove">Bindung lösen</button>
+      </div>
+      <p id="shMessage"></p>
+      <div class="row" id="shAuth">
+        <label>Shelly-Passwort<input type="password" maxlength="128" id="shPassword" autocomplete="off" placeholder="Optional" /></label>
+        <label><input id="shStore" type="checkbox"> Passwort auf B1 speichern</label>
+        <button id="shPair">Kanäle einrichten</button>
+        <button id="shUnlock">Passwort übernehmen</button>
+        <button id="shDelete">Passwort löschen</button>
+      </div>
+      <div id="shPorts">
+        <div class="row"><label>Kanal<select id="shChannel"></select></label>
+          <output id="shReading" aria-live="polite"></output>
+        </div>
+        <div class="row"><button id="shRead">Status lesen</button><button id="shOn">Einschalten</button><button id="shOff">Ausschalten</button></div>
+        <div class="row"><span id="shActive"></span><button id="shPause">Regel beenden</button></div>
+        <details id="shRule"><summary>Automatik für diesen Kanal</summary>
+          <p>Automatik getrennt für den Kanal freigeben. Eine bestätigte Regel ersetzt die bisherige. Nur für Geräte verwenden, die sich sicher unbeaufsichtigt schalten lassen.</p>
+          <div class="row">
+            <label>Regel<select id="shMode"><option value="monitor">Energie überwachen</option><option value="daily">Täglich schalten</option><option value="standby">Standby abschalten</option></select></label>
+            <div class="row" id="shTimeRow"><label>Ortszeit<input type="time" value="22:00" id="shTime"></label>
+              <label>Aktion<select id="shAction"><option value="off">Aus</option><option value="on">Ein</option></select></label></div>
+            <label id="shWattsRow">Fünf Minuten unter (W)<input id="shWatts" type="number" min="1" max="2000" value="5"></label>
+            <button id="shSave">Regel prüfen</button>
+          </div>
+        </details>
+      </div>
     </section>
     <section id="adapterPanel" hidden aria-labelledby="adapterTitle">
       <div class="nodeStrip">

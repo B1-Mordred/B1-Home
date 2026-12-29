@@ -17,7 +17,7 @@ from .model import COMMAND_FRAMES, DIM, FOLLOW_FRAMES, FOLLOW_MODEL, MODEL, PUBL
 ROLES = {"guest": 2, "family": 3, "admin": 4}
 ACTIONS = {"timer": 2, "card": 3, "ptz": 4, "light": 4}
 RIGHTS = {
-    **ACTIONS, "wled": 2, "cinema": 3,
+    **ACTIONS, "shelly": 3, "wled": 2, "cinema": 3,
     "context": 2, "expression": 2, "location": 3, "research": 3, "autoWeb": 3, "manualWeb": 3,
     "calendar": 3, "tasks": 3, "files": 3, "scene": 3, "reports": 3,
     "initiative": 3, "delegation": 3, "partner": 3, "settings": 4, "duplex": 3, "nodes": 3, "adapterRead": 3,

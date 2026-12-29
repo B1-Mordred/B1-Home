@@ -82,7 +82,10 @@ window.deviceGallery=(panel,{bind,save,changed,control})=>{
   function controls(row){
     const button=$("dvControl"),target=library?.control;
     button.hidden=true;button.onclick=null;
-    if(target&&["wled","vacuum"].includes(row.kind)){
+    if(row.kind==="shelly"&&row.saved){
+      button.textContent="Shelly-Steuerung öffnen";
+      button.onclick=()=>{close();control("shelly",row.id);};
+    }else if(target&&["wled","vacuum"].includes(row.kind)){
       button.textContent=row.kind==="wled"?"Lichtsteuerung öffnen":"Saugersteuerung öffnen";
       button.onclick=()=>{close();control(row.kind,target);};
     }else if(row.kind==="media"&&!$("mediaConnect").hidden&&row.via!=="AirPlay"&&(row.online||row.managed)){

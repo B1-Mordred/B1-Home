@@ -144,5 +144,13 @@ class Reader:
         return v.measurements(data["plan"], payload, row["serial"])
 
 
+async def main():
+    # Separate sockets and command vocabularies. No sensor document can call
+    # a write method or provide a Shelly target.
+    from ..shelly.gateway import Gateway
+    await asyncio.gather(rpc.serve("sensor", Reader().request),
+                         rpc.serve("shelly", Gateway().request))
+
+
 if __name__ == "__main__":
-    asyncio.run(rpc.serve("sensor", Reader().request))
+    asyncio.run(main())

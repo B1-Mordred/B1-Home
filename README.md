@@ -2,6 +2,8 @@
 
 **[Lokale Einrichtung auf Stufe 4](docs/WERKZEUGSTUFEN.md#lokale-einrichtung-auf-stufe-4)** erlaubt die bestätigte Gerätezuordnung und das Speichern lokaler Standortprofile, ohne die Autonomie von JARVIS zu erhöhen.
 
+**[Shelly Gen2 bis Gen4](docs/SHELLY.md)** verbindet lokale Steckdosen, Relais, Lichtausgänge und Energiezähler über WLAN. Unter **Arbeit → Geräte** lassen sich Kanäle einzeln freigeben, Messwerte lesen und Regeln einrichten. Ein Gerätepasswort kann auf Wunsch verschlüsselt auf B1 gespeichert werden.
+
 **[Geräte einzeln freigeben](docs/WERKZEUGSTUFEN.md#bedienung-und-automatik)** unter **Arbeit → Geräte**. Nach dem Update bleiben Geräte und Profile erhalten. Die erste Bedienfreigabe pro Browser, Terminal oder Stimme erfolgt bewusst für jedes Gerät im Projekt. Automatische Regeln erhalten ein eigenes Recht.
 
 **[JARVIS 14.5 · Mediathek](docs/JARVIS-14.5.md)** verbindet eigene und geteilte Plex-Bibliotheken mit schreibgeschützten SMB- und NFS-Freigaben. Wiedergabe im Browser, auf privaten Raumterminals und auf kompatiblen Smart-TVs. Die optionale Einrichtung beginnt auf dem Betriebsrechner mit `./b1 cinema-install`. Danach lassen sich Geräte und Quellen unter **Mediathek → Gerät oder Quelle hinzufügen** verwalten. Für ein erkanntes TV-Gerät kann ein berechtigter Administrator auch „Hey Jarvis, verbinde meinen Fernseher“ sagen. Im Offline-Profil bleibt Plex abgeschaltet.

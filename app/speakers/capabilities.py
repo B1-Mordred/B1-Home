@@ -190,6 +190,7 @@ LOCAL = {
     "booking": ("Bestandsbuchungen", "inventory", "memory"),
     "world": ("Arbeitsstand", "world", "memory"),
     "cinema": ("Mediathek durchsuchen", "cinema"),
+    "shelly": ("Shelly-Messwerte und Schaltvorschläge", "home", "nodes"),
     "wled": ("WLED-Status", "wled", "nodes", "home"),
     "vacuum": ("Saugerstatus", "vacuum"),
     "scene": ("Raumauskünfte", "cameras", "vision"),

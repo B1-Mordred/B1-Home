@@ -15,6 +15,7 @@ window.apartmentUI=({panel,bind,house,gallery})=>{
     expand:"M9 4H4v5m11-5h5v5M4 15v5h5m6 0h5v-5",
     collapse:"M4 9h5V4m6 0v5h5M4 15h5v5m6 0v-5h5",
     presence:"M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM4 21q0-7 8-7t8 7",
+    plug:"M8 3v6m8-6v6M5 9h14v2a7 7 0 0 1-14 0zM12 18v4",
     lamp:"M9 18h6m-5 3h4M9 15c0-2-4-3-4-7a7 6.5 0 0 1 14 0c0 4-4 5-4 7z",
     focus:"M9 3H4a1 1 0 0 0-1 1v5M15 3h5a1 1 0 0 1 1 1v5M9 21H4a1 1 0 0 1-1-1v-5m12 6h5a1 1 0 0 0 1-1v-5M8 8h8v8H8z",
     back:"M20 12H4m7-7-7 7 7 7",
@@ -326,6 +327,7 @@ window.apartmentUI=({panel,bind,house,gallery})=>{
       const missing=live?(live.level<3?"Ab Stufe 3":"Keine Meldung"):warning?"Unbekannt":"…";
       add(key,key==="humidity"?"Luftfeuchte":title,value||missing,!!value);
     }
+    if(show.devices)for(const d of rows.filter(d=>d.kind==="shelly"&&d.reading))add("plug",d.name,d.reading,true);
     if(show.lights)for(const d of rows.filter(d=>d.kind==="wled")){
       const light=d.light;
       add("lamp",d.name,lightReading(light),!!light,light?.brightness?light.rgb:null);
@@ -509,7 +511,7 @@ window.apartmentUI=({panel,bind,house,gallery})=>{
       if(!p||!r||focus&&d.room!==select.value)continue;
       const [x,y]=project(r.x+p.x,r.y+p.y,p.z+(d.dimensions?.[2]||0)/2);
       const inspect=!place.open&&gallery.get(d.id)?()=>gallery.open(d.id):null;
-      const status=d.piece==null?"":show.lights&&d.light?" · "+lightReading(d.light):
+      const status=d.reading?" · "+d.reading:d.piece==null?"":show.lights&&d.light?" · "+lightReading(d.light):
         d.online==null?" · unbekannt":d.online?" · online":" · offline";
       tag((p===draft?"Entwurf · ":"")+d.name+status,x,y-18,inspect,p===draft?"apDraft":"apPin","device-"+d.id);
     }

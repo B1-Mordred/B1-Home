@@ -1,0 +1,434 @@
+"""Project-bound Shelly channels. Discovery never reads or switches an output."""
+import asyncio
+import re
+import secrets
+import time
+
+from .. import authority, knowledge, storage
+from ..nodes import catalog as c, rpc
+from .protocol import display
+
+FAIL = (*knowledge.UNAVAILABLE, *storage.ERRORS, IndexError, OverflowError, RuntimeError)
+SETUP = ("pair", "unlock", "remove", "forgetPassword")
+STALE = 75
+
+
+class Shelly:
+    def __init__(self, desk):
+        self.d, self.h = desk, desk.house
+        self.credentials = {}
+        self.samples = {}
+        self.busy = set()
+        self.edges = {}
+
+    def available(self, p):
+        return bool(self.d.discovery.enabled and self.h.manual_level(p) >= 1
+                    and not self.d.policy.stopped)
+
+    def labels(self, p):
+        return {key: (name, room) for key, name, room in self.d.db.execute(
+            "SELECT device,name,room FROM discovery_labels WHERE project=? AND kind='shelly'", (p,))}
+
+    def rows(self, p):
+        labels = self.labels(p)
+        result = []
+        for ident, unit in self.h.items(p, "shelly").items():
+            if ident not in labels:
+                continue
+            name, room = labels[ident]
+            for key, switchable in unit["channels"].items():
+                dev = c.digest([ident, key])
+                title = name
+                if len(unit["channels"]) > 1:
+                    title += " Kanal " + str(int(key.split(":")[1])+1)
+                    if len({k.split(":")[0] for k in unit["channels"]}) > 1:
+                        title += " " + key.split(":")[0]
+                result.append(dict(id=ident, key=key, project=p, device=dev, name=title,
+                                   room=room, cap=3, switchable=switchable, **unit))
+        return result
+
+    def get(self, p, dev):
+        (r,) = [r for r in self.rows(p) if r["device"] == dev]
+        return r
+
+    def abort(self, p):
+        for store in (self.credentials, self.samples, self.edges):
+            for key in list(store):
+                if key[0] == p:
+                    del store[key]
+        self.pause(p)
+
+    def pause(self, p):
+        self.d.db.execute("DELETE FROM house_data WHERE project=? AND kind='shellyRule'", (p,))
+
+    def vault_key(self, p, ident, unit):
+        rights = self.d.rights
+        return rights.scope(p), rights.key("shelly-auth", p, ident, unit["board"], unit["incarnation"])
+
+    def has_secret(self, p, ident, unit):
+        return bool(getattr(self.d.front, "browsers", None) and self.d.rights.db.execute(
+            "SELECT 1 FROM shelly_credentials WHERE scope=? AND binding=?",
+            self.vault_key(p, ident, unit)).fetchone())
+
+    def secret(self, p, r):
+        if not r["board"]["auth"]:
+            return ""
+        ident = r["id"]
+        if (p, ident) in self.credentials:
+            return self.credentials[p, ident]
+        (password,) = self.d.rights.db.execute(
+            "SELECT password FROM shelly_credentials WHERE scope=? AND binding=?",
+            self.vault_key(p, ident, r)).fetchone()
+        return password
+
+    def forget_secret(self, p, ident, unit):
+        if getattr(self.d.front, "browsers", None):
+            with self.d.rights.db as db:
+                db.execute("DELETE FROM shelly_credentials WHERE scope=? AND binding=?",
+                           self.vault_key(p, ident, unit))
+        self.credentials.pop((p, ident), None)
+
+    def remove(self, p, ident):
+        unit = self.h.items(p, "shelly").get(ident)
+        if unit:
+            self.forget_secret(p, ident, unit)
+        for r in self.rows(p):
+            if r["id"] == ident:
+                self.d.rights.forget(p, "shelly", r)
+                self.h.drop(p, "shellyRule", r["device"])
+                self.h.drop(p, "hold", r["device"])
+                self.h.holds.pop((p, r["device"]), None)
+                self.edges.pop((p, r["device"]), None)
+        self.h.drop(p, "shelly", ident)
+        for key in list(self.samples):
+            if key[:2] == (p, ident):
+                del self.samples[key]
+
+    def unlocked(self, p, unit):
+        return (not unit["board"]["auth"] or (p, unit["id"]) in self.credentials
+                or self.has_secret(p, unit["id"], unit))
+
+    def sample(self, p, r):
+        data = self.samples.get((p, r["id"], r["key"]))
+        if (self.available(p) and data and data[1] == r["incarnation"]
+                and 0 <= time.monotonic() - data[0] <= STALE):
+            return data[2]
+
+    def summaries(self, p):
+        if self.h.level(p) < 3:
+            return {}
+        result = {}
+        for r in self.rows(p):
+            if v := self.sample(p, r):
+                result.setdefault(r["id"], []).append(display(v))
+        return {k: " / ".join(lines) for k, lines in result.items()}
+
+    def state(self, p, s):
+        if not self.available(p) or not s or s.get("private") or s.get("project") != p:
+            return {}
+        setup = self.d.device_setup(p, s)
+        if not setup and self.h.level(p) < 1:
+            return {}
+        rules = self.h.items(p, "shellyRule")
+        units = {}
+        for r in self.rows(p):
+            dev = r["device"]
+            allowed = self.d.rights.allowed(p, s, "shelly", r)
+            entry = units.setdefault(r["id"], dict(model=r["board"]["model"], gen=r["board"]["gen"],
+                locked=not self.unlocked(p, r), auth=r["board"]["auth"],
+                stored=setup and self.has_secret(p, r["id"], r), channels=[]))
+            value = self.sample(p, r) if allowed or self.h.level(p) >= 3 else None
+            rule = rules.get(dev)
+            entry["channels"].append(dict(device=dev, name=r["name"], switchable=r["switchable"],
+                allowed=allowed, reading=display(value) if value else "", on=value.get("on") if value else None,
+                rule=rule["label"] if rule else "", auto=self.h.auto(p) >= 3))
+        return dict(units=units, setup=setup)
+
+    def setup(self, p, s, ident):
+        if not self.available(p) or not self.d.device_setup(p, s):
+            raise authority.Denied("Lokale Geräteeinrichtung auf Stufe 4 freigeben.")
+        return self.labels(p)[ident]
+
+    def check(self, p, r, permit):
+        if permit.kind != "shelly" or permit.project != p or self.get(p, r["device"]) != r:
+            raise ValueError()
+        permit.check(r)
+        if not self.unlocked(p, r):
+            raise authority.Denied("Shelly-Passwort unter Geräte erneut freigeben.")
+
+    def rule(self, p, r, value):
+        if self.h.auto(p) < 3:
+            raise authority.Denied("Hausautomation, Smart Home, Geräte und Regeln ab Stufe 3 erforderlich.")
+        permit = self.d.rights.automatic(p, "shelly", r)
+        dev = r["device"]
+        mode = value["mode"]
+        if mode == "monitor":
+            label = "Messwerte alle 30 Sekunden lesen"
+            params = {}
+        elif r["switchable"] and mode == "daily":
+            at = value["at"]
+            if not re.fullmatch(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]", at):
+                raise ValueError()
+            params = dict(at=at, on=c.flag(value["on"]))
+            label = "Täglich um " + at + " Uhr " + ("einschalten" if params["on"] else "ausschalten")
+        elif r["switchable"] and mode == "standby":
+            threshold = c.integer(value["watts"], 1, 2000)
+            if "watts" not in (self.sample(p, r) or {}):
+                raise authority.Denied("Zuerst aktuelle Wirkleistung lesen.")
+            params = dict(watts=threshold, on=False)
+            label = f"Nach fünf Minuten unter {threshold} W ausschalten"
+        else:
+            raise ValueError()
+        return dict(mode=mode, device=dev, label=label, serial=permit.serial,
+                    epoch=permit.epoch, **params)
+
+    async def request(self, p, s, a, *, permit=None):
+        verb, value = a["verb"], a["value"]
+        dev = c.token(value["device"], 64)
+        if verb in SETUP:
+            c.fields(value, ("device", "store"))
+            store = c.flag(value.get("store", False))
+            name, room = self.setup(p, s, dev)
+            unit = self.h.items(p, "shelly").get(dev)
+            if (verb == "pair") == bool(unit):
+                raise ValueError()
+            if verb in ("unlock", "forgetPassword") and not unit["board"]["auth"]:
+                raise ValueError()
+            detail = {"pair": "Gerätekennung und Kanäle lokal prüfen und zuordnen. Kein Schaltbefehl.",
+                      "unlock": "Passwort freigeben und Identität prüfen.",
+                      "forgetPassword": "Passwort auf B1 löschen und zugehörige Regeln beenden.",
+                      "remove": "Bindung, Bedienrechte und Regeln löschen. Schaltzustand bleibt unverändert."}[verb]
+            if verb in ("pair", "unlock"):
+                detail += (" Passwort verschlüsselt auf B1 speichern." if store else
+                           " Passwort nur für diese Laufzeit verwenden. Eine frühere Speicherung wird gelöscht.")
+            draft = (verb, dev, (name, room, unit), store)
+        else:
+            r = self.get(p, dev)
+            name, room = r["name"], r["room"]
+            if verb == "pause":
+                self.d.require_owner_session(p, s)
+                with self.d.db:
+                    self.h.drop(p, "shellyRule", dev)
+                    self.h.changed(p)
+                return {"text": "Shelly-Regel beendet."}
+            permit = permit or self.d.rights.browser(p, s, "shelly", r)
+            self.check(p, r, permit)
+            if verb == "rule":
+                if permit.channel != "browser":
+                    raise ValueError()
+                c.fields(value, ("device", "mode", "at", "on", "watts"))
+                params = self.rule(p, r, value)
+                detail = params["label"] + ". Bisherige Regel ersetzen, bis zum Widerruf aktiv. Nur geeignete Verbraucher anschließen."
+            elif verb == "read":
+                c.fields(value, ("device",))
+                return {"text": await self.command(p, r, permit)}
+            elif verb == "set" and r["switchable"]:
+                c.fields(value, ("device", "on"))
+                params = c.flag(value["on"])
+                detail = ("Einschalten" if params else "Ausschalten") + ". Angeschlossenen Verbraucher prüfen."
+            else:
+                raise ValueError()
+            draft = (verb, dev, (r, params), permit)
+        token = secrets.token_urlsafe(24)
+        s["deskPending"] = (p, token, time.monotonic()+60, "shelly",
+                            (self.d.policy.view(p)["epoch"], draft), self.d.revision.get(p, 0))
+        return dict(token=token, sensitive=True,
+                    preview=f"{p} · Shelly · {name} · {room} · {dev[:8]}\n{detail}")
+
+    async def commit(self, p, s, payload, auth):
+        epoch, (verb, dev, prior, authorization) = payload
+        authority.credentials(self.d.front, auth.get("code", ""))
+        if self.d.policy.view(p)["epoch"] != epoch or s.get("project") != p or s.get("private"):
+            raise ValueError()
+        if verb in SETUP:
+            def verify():
+                if (epoch != self.d.policy.view(p)["epoch"] or
+                        (*self.setup(p, s, dev), self.h.items(p, "shelly").get(dev)) != prior):
+                    raise ValueError()
+            verify()
+            if dev in self.busy:
+                raise authority.Denied("Shelly ist gerade belegt.")
+            if verb == "forgetPassword":
+                self.forget_secret(p, dev, prior[2])
+                for key in list(self.samples):
+                    if key[:2] == (p, dev):
+                        del self.samples[key]
+                with self.d.db:
+                    for r in self.rows(p):
+                        if r["id"] == dev:
+                            self.h.drop(p, "shellyRule", r["device"])
+                    self.h.changed(p)
+                return {"text": "Shelly-Passwort entfernt."}
+            if verb == "remove":
+                with self.d.db:
+                    self.remove(p, dev)
+                    self.h.changed(p)
+                return {"text": "Shelly getrennt. Das Gerät bleibt im Verzeichnis."}
+            password = auth.get("password", "")
+            if not isinstance(password, str) or len(password) > 128:
+                raise ValueError()
+            previous = prior[2]
+            store = authorization
+            if store and not password:
+                raise authority.Denied("Passwort eingeben oder Speichern abwählen.")
+            self.busy.add(dev)
+            try:
+                result = await rpc.call("shelly", "inspect", id=dev,
+                                        board=previous["board"] if previous else None, password=password)
+                verify()
+            finally:
+                self.busy.discard(dev)
+            shape = {k: "on" in v for k, v in result["values"].items()}
+            if previous and shape != previous["channels"]:
+                raise ValueError()
+            unit = previous or dict(board=result["board"], channels=shape, incarnation=secrets.token_hex(16))
+            with self.d.db:
+                self.h.put(p, "shelly", dev, unit)
+                self.h.changed(p)
+            self.forget_secret(p, dev, unit)
+            if store:
+                with self.d.rights.db as db:
+                    db.execute("INSERT OR REPLACE INTO shelly_credentials VALUES(?,?,?)",
+                               (*self.vault_key(p, dev, unit), password))
+            elif password:
+                self.credentials[p, dev] = password
+            return {"text": f"Shelly Gen{unit['board']['gen']} · {len(shape)} Kanäle. Bedienung einzeln freigeben."}
+        r, params = prior
+        permit = authorization
+        self.check(p, r, permit)
+        if verb == "rule":
+            if self.rule(p, r, params) != params:
+                raise ValueError()
+            with self.d.db:
+                self.h.put(p, "shellyRule", dev, dict(params, ref=secrets.token_hex(12)))
+                self.h.changed(p)
+                self.h.event(p, r["name"] + " · " + params["label"])
+            return {"text": "Shelly-Regel aktiviert."}
+        return {"text": await self.command(p, r, permit, params)}
+
+    async def command(self, p, r, permit, on=None, guard=None, below=None):
+        ident, dev = r["id"], r["device"]
+        def verify():
+            self.check(p, r, permit)
+            if guard:
+                guard()
+        verify()
+        if ident in self.busy:
+            raise authority.Denied("Shelly ist gerade belegt.")
+        self.busy.add(ident)
+        try:
+            args = dict(id=ident, board=r["board"], password=self.secret(p, r))
+            if on is None:
+                result = await rpc.call("shelly", "inspect", **args)
+            else:
+                if not r["switchable"]:
+                    raise ValueError()
+                ticket = await rpc.call("shelly", "prepare", key=r["key"], on=c.flag(on), **args)
+                verify()
+                if {k: "on" in v for k,v in ticket["values"].items()} != r["channels"]:
+                    raise ValueError()
+                latest = ticket["values"][r["key"]]
+                if below is not None and (not latest["on"] or latest["fault"] or
+                                          "watts" not in latest or latest["watts"] >= below):
+                    raise ValueError()
+                if not guard:
+                    self.h.hold(p, dev)
+                result = await rpc.call("shelly", "apply", ticket=ticket["ticket"])
+            verify()
+            if result["board"] != r["board"] or {k: "on" in v for k,v in result["values"].items()} != r["channels"]:
+                raise ValueError()
+            value = result["values"][r["key"]]
+            if on is not None and value["on"] is not on:
+                raise ValueError()
+            # Do not publish sibling readings under a single-output grant.
+            self.samples[p, ident, r["key"]] = (time.monotonic(), r["incarnation"], value)
+            if on is not None:
+                with self.d.db:
+                    self.h.event(p, r["name"] + " · " + ("Ein" if on else "Aus"))
+            return r["name"] + " · " + display(value)
+        except FAIL:
+            self.samples.pop((p, ident, r["key"]), None)
+            raise
+        finally:
+            self.busy.discard(ident)
+
+    async def loop(self):
+        # A slow or unreachable plug must never delay the lighting rule engine.
+        while self.h.enabled and self.d.discovery.enabled and self.d.automation:
+            try:
+                projects = self.d.db.execute(
+                    "SELECT DISTINCT project FROM house_data WHERE kind='shellyRule'").fetchall()
+                for (p,) in projects:
+                    if self.h.auto(p) >= 3:
+                        await self.tick(p)
+            except FAIL:
+                pass
+            await asyncio.sleep(5)
+
+    async def tick(self, p):
+        for dev, rule in self.h.items(p, "shellyRule").items():
+            try:
+                self.check_rule(p, dev, rule)
+                r = self.get(p, dev)
+                if not self.unlocked(p, r) or r["id"] in self.busy:
+                    continue
+                await self.run_rule(p, r, rule)
+            except FAIL:
+                self.edges[p, dev] = (time.monotonic(), None, rule["ref"])
+                try:
+                    self.check_rule(p, dev, rule)
+                except FAIL:
+                    if self.h.items(p, "shellyRule").get(dev) == rule:
+                        with self.d.db:
+                            self.h.drop(p, "shellyRule", dev)
+                            self.h.event(p, "Shelly-Regel beendet · Freigabe prüfen")
+
+    def check_rule(self, p, dev, rule):
+        r = self.get(p, dev)
+        permit = self.d.rights.automatic(p, "shelly", r)
+        if (self.h.auto(p) < 3 or permit.serial != rule["serial"] or permit.epoch != rule["epoch"]
+                or self.h.items(p, "shellyRule").get(dev) != rule):
+            raise ValueError()
+        return permit
+
+    async def run_rule(self, p, r, rule):
+        dev = r["device"]
+        permit = self.check_rule(p, dev, rule)
+        clock = self.h.clock()
+        day = clock.date().isoformat()
+        def valid():
+            self.check_rule(p, dev, rule)
+        if rule["mode"] == "daily":
+            if clock.strftime("%H:%M") != rule["at"] or rule.get("last") == day:
+                return
+        else:
+            now = time.monotonic()
+            last, since, ref = self.edges.get((p, dev), (-100, None, ""))
+            if ref == rule["ref"] and now-last < 30:
+                return
+            if ref != rule["ref"] or now-last > STALE:
+                since = None
+            await self.command(p, r, permit, guard=valid)
+            value = self.sample(p, r)
+            if (rule["mode"] != "standby" or not value.get("on") or value["fault"]
+                    or "watts" not in value or value["watts"] >= rule["watts"] or self.h.held(p, dev)):
+                since = None
+            elif since is None:
+                since = now
+            self.edges[p, dev] = (now, since, rule["ref"])
+            if since is None or now-since < 300 or rule.get("last") == day:
+                return
+        # Reserve once before sending. Never replay a switch after timeout or restart.
+        rule["last"] = day
+        with self.d.db:
+            self.h.put(p, "shellyRule", dev, rule)
+        def guard():
+            valid()
+            if self.h.held(p, dev) or (rule["mode"] == "daily" and
+                    self.h.clock().strftime("%H:%M") != rule["at"]):
+                raise ValueError()
+        try:
+            await self.command(p, r, permit, rule["on"], guard=guard, below=rule.get("watts"))
+        except FAIL:
+            with self.d.db:
+                self.h.event(p, r["name"] + " · Automatik ausgelassen oder unbestätigt")

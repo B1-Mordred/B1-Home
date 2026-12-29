@@ -58,7 +58,7 @@ for asset in ("device_art.js", "device_gallery.js", "device_gallery.css"):
     ASSETS["/" + asset] = asset
 for asset in ("media_setup.js","cinema.js","cinema.css","player.js","scenes.js", "scenes.css", "model_view.js", "surfaces.css", "viewer.js", "workspaces.js", "workspaces.css"):
     ASSETS["/" + asset] = asset
-for asset in ("locations.js","locations.css","inventory.js", "inventory.css", "life.js", "life.css", "survey.js", "wled.js","discovery.js","house.js","house.css", "vacuum.js", "vacuum.css", "world.css","world.js","nodes.css", "nodes.js", "console.css", "console.js", "ring.js", "model.js", "dimensions.js"):
+for asset in ("locations.js","locations.css","inventory.js", "inventory.css", "life.js", "life.css", "survey.js", "wled.js","shelly.js","discovery.js","house.js","house.css", "vacuum.js", "vacuum.css", "world.css","world.js","nodes.css", "nodes.js", "console.css", "console.js", "ring.js", "model.js", "dimensions.js"):
     ASSETS["/" + asset] = asset
 HELP = ("Antworte auf Deutsch, möglichst kurz und konkret. Führe keine Systembefehle aus. "
         "Erfinde keine Messungen, Befehle oder durchgeführten Aktionen. "

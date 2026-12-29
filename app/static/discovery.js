@@ -1,7 +1,8 @@
 "use strict";
-window.discoveryUI=({panel,sendAction,confirmAction,bind,reload,val,gallery,changed=()=>{}})=>{
+window.discoveryUI=({shelly,panel,sendAction,confirmAction,bind,reload,val,gallery,changed=()=>{}})=>{
   const status={waiting:"Warte auf erste Meldung",ready:"Suche aktiv",partial:"Ein Suchdienst ist ausgefallen",
     interface:"Keine passende LAN-Schnittstelle",error:"Suchdienst prüfen",stale:"Keine aktuelle Netzwerkmeldung"};
+  let power=null;
   let scope="",model=null,selected="",version=0,reading=false;
   const text=(id,value)=>$(id).textContent=value;
   const current=()=>model?.devices.find(r=>r.id===selected&&r.editable);
@@ -120,7 +121,7 @@ window.discoveryUI=({panel,sendAction,confirmAction,bind,reload,val,gallery,chan
     select.value=row?.visualManual?row.visual:"";
   }
   function reset(){
-    resetLab();gallery?.reset();visualChoice();
+    power=null;shelly?.reset();resetLab();gallery?.reset();visualChoice();
     scope="";model=null;version++;selected="";
     $("discoveryPanel").hidden=$("discoveryEdit").hidden=true;
     $("discoveryName").value=$("discoveryRoom").value="";
@@ -150,6 +151,14 @@ window.discoveryUI=({panel,sendAction,confirmAction,bind,reload,val,gallery,chan
       const actions=cell("div","");actions.className="dvActions";
       function action(label){
         const b=document.createElement("button");b.type="button";b.textContent=label;actions.append(b);return b;
+      }
+      if(r.kind==="shelly"&&r.saved){
+        action("Shelly").onclick=()=>shelly.open(r.id);
+        const unit=power?.units?.[r.id];
+        if(unit){
+          const readings=unit.channels.map(c=>c.reading).filter(Boolean);
+          small.textContent=[small.textContent,...readings].join(" · ");
+        }
       }
       if(r.kind==="media"&&r.online&&!r.managed&&r.via!=="AirPlay"&&!$("mediaConnect").hidden){
         const connect=action("Einrichten");
@@ -182,6 +191,7 @@ window.discoveryUI=({panel,sendAction,confirmAction,bind,reload,val,gallery,chan
     if(!visible)return;
     scope=s.project;model=s.discovery;version++;
     gallery?.sync(scope,model,s.house);
+    power=s.shelly||null;shelly?.render(s);
     renderLab(s.adapters);
     $("discoveryPanel").hidden=false;
     const rows=model.devices;
@@ -218,7 +228,7 @@ window.discoveryUI=({panel,sendAction,confirmAction,bind,reload,val,gallery,chan
       const data=await (await api("desk?discovery=1",undefined,AbortSignal.timeout(4000))).json();
       if(mark!==version||!active())return;
       if(scope!==data.project){reset();changed();return;}
-      if(JSON.stringify(data.discovery)!==JSON.stringify(model)||JSON.stringify(data.adapters||null)!==JSON.stringify(lab)){
+      if(JSON.stringify(data.shelly||null)!==JSON.stringify(power)||JSON.stringify(data.discovery)!==JSON.stringify(model)||JSON.stringify(data.adapters||null)!==JSON.stringify(lab)){
         render(data);changed();
       }else text("discoveryStatus",status[model.status]);
     }catch{
@@ -227,7 +237,7 @@ window.discoveryUI=({panel,sendAction,confirmAction,bind,reload,val,gallery,chan
         text("discoveryCount","Status unbekannt");
         text("discoverySelected","");$("discoveryName").value=$("discoveryRoom").value="";
         $("discoveryList").replaceChildren();selected="";$("discoveryEdit").hidden=true;
-        resetLab();visualChoice();gallery?.reset();changed();model={devices:[],status:"error",level:-1};
+        power=null;shelly?.reset();resetLab();visualChoice();gallery?.reset();changed();model={devices:[],status:"error",level:-1};
       }
     }finally{reading=false;}
   },6000);

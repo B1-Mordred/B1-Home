@@ -73,6 +73,8 @@ def parse(text, previous=""):
         raise ValueError()
     from ..discovery.voice import parse as directory_intent
     from ..cinema.voice import parse as media_intent
+    from ..shelly.voice import parse as shelly_intent
+    if switch:=shelly_intent(text):return Intent("shelly",3,"home",*switch)
     if media:=media_intent(text):return Intent("cinema",3,"cinema",*media)
     if operation:=directory_intent(text):
         return Intent("nodes",3,"nodes","directory",operation)
@@ -830,6 +832,9 @@ async def execute(hub,ctx,intent,auto=False,text="",shared=False):
         return answer
     if intent.name=="cinema":
         from ..cinema.voice import handle
+        return await handle(hub,ctx,intent)
+    if intent.name=="shelly":
+        from ..shelly.voice import handle
         return await handle(hub,ctx,intent)
     if intent.name=="wled":
         from ..wled.voice import handle

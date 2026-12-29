@@ -52,7 +52,7 @@ window.deviceArt=(()=>{
     zigbee:"M12 2A10 10 0 1 0 22 12M8 7H17L7 17H16M3 12H9M15 12H21",
     zwave:"M4 6H14L5 17H15M4 21H20M16 3Q22 4 22 10M16 7Q18 7 18 10"
   };
-  const names={k2:"Creality K2",m140w:"HP LaserJet MFP M140w",ks7090:"Samsung UE49KS7090",
+  const names={plugm:"Shelly Plug M Gen3",k2:"Creality K2",m140w:"HP LaserJet MFP M140w",ks7090:"Samsung UE49KS7090",
     stellarmate:"StellarMate",b1:"B1-Terminal"};
   const model=row=>Object.hasOwn(names,row.visual)?row.visual:
     Object.hasOwn(paths,row.kind)?row.kind:"other";

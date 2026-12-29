@@ -23,6 +23,7 @@ from .valetudo.control import Vacuums
 from .valetudo.geometry import SurveyError
 from .valetudo.protocol import ActionBlocked
 from .wled.control import Lights
+from .shelly.control import Shelly
 from .cinema.control import Cinema
 from .discovery.directory import Directory
 from .adapters.manager import SensorWait, Workshop
@@ -93,6 +94,7 @@ class Desk:
         self.discovery=Directory(self)
         self.adapters=Workshop(self)
         self.house=Center(self)
+        self.shelly=Shelly(self)
         self.cinema=Cinema(self)
         self.life=Life(self)
         self.locations=Locations(self)
@@ -175,6 +177,7 @@ class Desk:
         tasks.append(asyncio.create_task(self.wled.discovery.loop()))
         tasks.append(asyncio.create_task(self.discovery.loop()))
         tasks.append(asyncio.create_task(self.house.loop()))
+        tasks.append(asyncio.create_task(self.shelly.loop()))
         tasks.extend(asyncio.create_task(job()) for job in (self.adapters.loop,self.adapters.builds))
         tasks.extend(asyncio.create_task(self.board.standing.loop(web)) for web in (True,False))
         try:
@@ -443,7 +446,7 @@ class Desk:
             stationRequest=device_panel.pending(self,p,session),
             deviceWithdrawal=self.rights.can_withdraw(p,session) if self.policy.view(p)["level"]<4 else False,
             nodes=self.nodes.state(p,setup=session),vacuum=self.vacuum.state(p,setup=session),
-            wled=self.wled.state(p,setup=session),discovery=self.discovery.state(p,setup=session),
+            wled=self.wled.state(p,setup=session),shelly=self.shelly.state(p,session),discovery=self.discovery.state(p,setup=session),
             adapters=self.adapters.state(p,setup=session),house=self.house.state(p),
             facts=rows("SELECT id,body FROM items WHERE project=? AND kind<>'episode' ORDER BY created DESC LIMIT 200"),
             past=rows("SELECT slot,body,source,created,ended FROM past WHERE project=? ORDER BY ended DESC LIMIT 25"),
@@ -517,7 +520,7 @@ class Desk:
 
     @staticmethod
     def discard_device_preview(s):
-        if s.get("deskPending") and s["deskPending"][3] in ("wled","nodes","discovery","vacuum","adapter","location"):
+        if s.get("deskPending") and s["deskPending"][3] in ("wled","nodes","discovery","vacuum","adapter","location","shelly"):
             s.pop("deskPending")
 
     def retained_settings(self,p,n,tools):
@@ -1004,6 +1007,8 @@ class Desk:
             return await self.adapters.commit(p,s,a,data)
         if action=="discovery":
             return self.discovery.commit(p,s,a,data)
+        if action=="shelly":
+            return await self.shelly.commit(p,s,a,data)
         if action=="wled":
             return await self.wled.commit(p,s,a,data)
         if action=="vacuum":
@@ -1234,6 +1239,8 @@ class Desk:
             return self.adapters.request(p,s,a)
         if op=="discovery":
             return self.discovery.request(p,s,a)
+        if op=="shelly":
+            return await self.shelly.request(p,s,a)
         if op=="wled":
             return await self.wled.request(p,s,a)
         if op=="vacuum":
@@ -1396,7 +1403,7 @@ class Desk:
             if req.query.get("house")=="1":
                 return web.json_response({"project":p,"house":self.house.state(p)})
             if req.query.get("discovery")=="1":
-                return web.json_response({"project":p,"discovery":self.discovery.state(p,setup=s),"adapters":self.adapters.state(p,setup=s)})
+                return web.json_response({"project":p,"discovery":self.discovery.state(p,setup=s),"shelly":self.shelly.state(p,s),"adapters":self.adapters.state(p,setup=s)})
             if req.query.get("wled")=="1":
                 return web.json_response({"project":p,"wled":self.wled.state(p,setup=s)})
             if req.query.get("search") == "1":
@@ -1542,6 +1549,8 @@ class Desk:
                 return fail(422,"Adapter · Beschreibung, Freigabe, Kennung oder Messung ungültig. Keine neue Version aktiviert.")
             if data.get("action")=="discovery" or pending and pending[3]=="discovery":
                 return fail(422,"Geräteverzeichnis · Gerät, Raum, Freigabe und Code prüfen.")
+            if data.get("action")=="shelly" or pending and pending[3]=="shelly":
+                return fail(422,"Shelly · Gerätekennung, Erreichbarkeit, Passwort, Freigaben und Code prüfen. Bei unklarer Rückmeldung zuerst Status lesen.")
             if data.get("action")=="wled" or pending and pending[3]=="wled":
                 return fail(422,"WLED · Gerät, Stufen, Grenzen, Code und Verbindung prüfen.")
             if data.get("action")=="vacuum" or pending and pending[3]=="vacuum":

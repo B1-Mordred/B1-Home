@@ -242,6 +242,16 @@ window.deviceModels=(()=>{
     ];
   }
   const builders={
+    plugm:()=>[
+      part("Steckerstifte","metal",pair(i=>tube(i*9.5,0,0,4.8,19))),
+      part("Steckersockel","alloy",tube(0,0,19,36,17)),
+      part("Gehäuse","light",tube(0,0,36,45,24)),
+      part("Statusring","accent",tube(0,0,60,45,2)),
+      part("Fassung","alloy",tube(0,0,62,43,2)),
+      part("Kontaktöffnungen","dark",pair(i=>tube(i*9.5,0,64,5.6,1))),
+      part("Schutzkontakte","metal",pair(i=>box(0,i*17,64,6,3,2))),
+      part("Taste","accent",front(0,22,47,7,2))
+    ],
     k2:()=>printer3d(true),print3d:()=>printer3d(false),printer:()=>printer(false),m140w:()=>printer(true),
     camera:()=>camera(false),network_video:()=>camera(true),rtsp:()=>camera(true),
     other:fallback,unknown:fallback,registered:fallback

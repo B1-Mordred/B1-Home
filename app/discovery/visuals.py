@@ -3,6 +3,7 @@
 import re
 
 OPTIONS = {
+    "shelly": {"plugm": "Shelly Plug M Gen3"},
     "media": {"ks7090": "Samsung UE49KS7090"},
     "tv": {"ks7090": "Samsung UE49KS7090"},
     "printer": {"m140w": "HP LaserJet MFP M140w"},
@@ -13,6 +14,7 @@ OPTIONS = {
     "jarvis": {"b1": "B1-Terminal"},
 }
 PATTERNS = {
+    "plugm": re.compile(r"\bshelly\s*plug\s*m\s*(?:g|gen)3\b"),
     "m140w": re.compile(r"\bm140w\b"),
     "ks7090": re.compile(r"\b(?:ue49)?ks7090[a-z]{0,4}\b"),
     "stellarmate": re.compile(r"\bstellar\s*mate(?:\d+)?\b"),
@@ -33,7 +35,7 @@ def match(kind, *values):
 
 
 def announced(kind, info):
-    if kind not in {"printer", "storage", "vnc", "media", "tv"}:
+    if kind not in {"shelly", "printer", "storage", "vnc", "media", "tv"}:
         return ""
     fields = [info.name, info.server]
     for key in (b"ty", b"product", b"model", b"md", b"usb_MDL", b"usb_mdl"):

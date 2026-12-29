@@ -1,0 +1,44 @@
+"""Only explicit, unambiguous German phrases can prepare a switch."""
+import re
+import time
+
+NAME = r"(?:die )?(?:steckdose|shelly|zwischenstecker) ([\wäöüß .()-]{1,60})"
+
+
+def parse(text):
+    text = " ".join(text.casefold().strip().rstrip(".!?").split()).removeprefix("bitte ")
+    digits = {"eins":"1","zwei":"2","drei":"3","vier":"4","fünf":"5","sechs":"6","sieben":"7","acht":"8"}
+    text = re.sub(r"\bkanal (\w+)\b", lambda m: "kanal " + digits.get(m[1], m[1]), text)
+    if m := re.fullmatch(r"(?:schalte?|mach(?:e)?) " + NAME + r" (an|ein|aus)", text):
+        return ("off" if m[2] == "aus" else "on", m[1])
+    if m := re.fullmatch(r"(?:wie viel (?:strom )?verbraucht|was verbraucht|wie viel watt zieht|"
+                         r"wie ist der status von|status(?: von)?|verbrauch(?: von)?) " + NAME, text):
+        return ("read", m[1])
+    if m := re.fullmatch("ist " + NAME + r" (?:an|ein|aus|eingeschaltet|ausgeschaltet)", text):
+        return ("read", m[1])
+
+
+async def handle(hub, ctx, intent):
+    from ..speakers import privacy
+    if (ctx.previous or ctx.overlap or ctx.short or ctx.unsafe_transcript or ctx.booking
+            or not ctx.ident or privacy.shared_room(ctx) or ctx.source.startswith("term/")
+            or intent.arg not in ("on", "off", "read")):
+        raise ValueError()
+    ctx.check()
+    desk, p = hub.front.desk, ctx.project
+    matches = [r for r in desk.shelly.rows(p)
+               if intent.value in (r["name"].casefold(), (r["name"]+" im "+r["room"]).casefold())]
+    if len(matches) != 1:
+        return "Bitte den eindeutigen Shelly-Namen, gegebenenfalls mit Kanalnummer und Raum, nennen."
+    r = matches[0]
+    permit = desk.rights.voice(p, ctx.ident, "shelly", r, ctx.check)
+    if intent.arg == "read":
+        return await desk.shelly.command(p, r, permit)
+    if len(hub.pending) >= 6:
+        raise ValueError()
+    draft = {"project": p, "private": False}
+    args = {"verb": "set", "value": {"device": r["device"], "on": intent.arg == "on"}}
+    result = await desk.shelly.request(p, draft, args, permit=permit)
+    permit.check(r)
+    hub.pending[result["token"]] = (ctx, draft, result["preview"], time.monotonic()+60)
+    return "Schaltvorschlag am B1 unter Stimmen innerhalb einer Minute prüfen und mit Anmeldecode bestätigen."

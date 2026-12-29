@@ -485,6 +485,8 @@ class Directory:
                     kind, ident, via, False if status == "ready" else None
                 )
             rows[ident].update(name=name, room=room)
+            if kind == "shelly":
+                rows[ident]["rule"] = "Kanäle einzeln freigeben"
             if model in visuals.OPTIONS.get(kind, {}) and (manual or not row):
                 rows[ident].update(visual=model, visualManual=bool(manual))
         self.adapters(p, rows)
@@ -544,10 +546,11 @@ class Directory:
             detail = "Name und Raum aus dem Verzeichnis löschen"
         else:
             raise ValueError()
-        return (
-            row,
-            f"{row['title']} · {row['id'][:8]} · {detail}. Die Zugriffsrechte bleiben unverändert.",
-        )
+        note = "Die Zugriffsrechte bleiben unverändert."
+        if row["kind"] == "shelly" and row["saved"] and (
+                verb == "forget" or (data["name"], data["room"]) != (row["name"], row["room"])):
+            note = "Shelly-Kanäle, Regeln und Freigaben werden getrennt."
+        return row, f"{row['title']} · {row['id'][:8]} · {detail}. {note}"
 
     def check(self, p, s):
         if (
@@ -592,6 +595,9 @@ class Directory:
         if proof != c.digest(row):
             raise ValueError()
         with self.db:
+            if row["kind"] == "shelly" and row["saved"] and (
+                    verb == "forget" or (data["name"], data["room"]) != (row["name"], row["room"])):
+                self.d.shelly.remove(p, row["id"])
             self.db.execute(
                 "DELETE FROM discovery_visuals WHERE device=? AND project=?", (row["id"], p)
             )
@@ -629,6 +635,8 @@ class Directory:
         with self.db:
             self.d.adapters.abort(p, row["id"])
         self.clear(p)
+        if row["kind"] == "shelly":
+            return {"text": "Verzeichnis aktualisiert. Shelly-Kanäle unter Geräte prüfen."}
         if row["kind"] == "unknown":
             return {"text": "Geräteverzeichnis aktualisiert. Etwaige Sensorfreigaben für dieses Gerät wurden beendet."}
         return {"text": "Geräteverzeichnis aktualisiert. Freigaben unverändert."}

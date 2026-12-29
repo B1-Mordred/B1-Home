@@ -126,13 +126,17 @@ def advertised(service):
     return dns.Service(service, None, host_id, priority)
 
 
-async def mdns(local, targets=None, metadata=None, recent=None, index=0, hints=None):
+async def mdns(local, targets=None, metadata=None, recent=None, index=0, hints=None, plugs=None):
     from ..adapters.reader import observed
+    from ..shelly import gateway
 
     candidates = {}
+    found = {}
     models = {}
 
     def capture(kind, info, ident, ip):
+        if kind == gateway.SERVICE and (plug := gateway.observed(info, ip)):
+            found[ident, ip] = plug
         if hints is not None:
             category = profiles.SERVICES.get(kind, ("", ""))[0]
             if kind in {"_googlecast._tcp.local.", "_airplay._tcp.local."}:
@@ -154,6 +158,10 @@ async def mdns(local, targets=None, metadata=None, recent=None, index=0, hints=N
     results = await dns.browse_many(
         round_services(index), local, capture, advertised=advertised, recent=recent
     )
+    if plugs is not None:
+        for ident, ip in results.get(gateway.SERVICE, {}).items():
+            if (ident, ip) in found:
+                plugs[key("shelly", ident)] = found[ident, ip]
     if targets is not None:
         for ident, ip in results.get("_http._tcp.local.", {}).items():
             if ident in candidates and candidates[ident]["ip"] == ip:
@@ -363,12 +371,13 @@ def summarize(rows, preferred=None):
     return results[:MAX]
 
 
-async def collect(local, targets=None, players=None, *, recent=None, index=0):
+async def collect(local, targets=None, players=None, *, recent=None, index=0, plugs=None):
     if not local:
         return "interface", []
     metadata = {}
     hints = {}
-    jobs = [mdns(local, targets, metadata if players is not None else None, recent, index, hints)]
+    jobs = [mdns(local, targets, metadata if players is not None else None, recent, index, hints,
+                 **({"plugs": plugs} if plugs is not None else {}))]
     for interface in local[:8]:
         jobs.extend([responses(interface, False, hints), responses(interface, True)])
     parts = await asyncio.gather(*jobs, return_exceptions=True)
@@ -376,6 +385,11 @@ async def collect(local, targets=None, players=None, *, recent=None, index=0):
     status = "ready" if len(valid) == len(parts) else "partial" if valid else "error"
     rows = [r for part in valid for r in part]
     items = summarize(rows, targets)
+    if plugs is not None:
+        approved = {r["id"] for r in items if r["kind"] == "shelly" and status == "ready"}
+        for ident in list(plugs):
+            if ident not in approved:
+                del plugs[ident]
     for item in items:
         if model := hints.get(item["id"]):
             item["visual"] = model
@@ -399,6 +413,7 @@ async def main():
     import ifaddr
 
     from ..adapters.reader import TARGETS
+    from ..shelly.gateway import TARGETS as SHELLY
 
     enabled = os.getenv("B1_ADAPTERS_ENABLED") == "true"
     os.umask(0o077)
@@ -408,6 +423,7 @@ async def main():
     while True:
         started = time.monotonic()
         targets = {} if enabled else None
+        plugs = {}
         players = {} if Path("/players").is_dir() else None
         try:
             local = dns.interfaces(
@@ -417,11 +433,13 @@ async def main():
                 recent.clear()
                 previous = tuple(local)
             status, items = await asyncio.wait_for(
-                collect(local, targets, players, recent=recent, index=index), 10
+                collect(local, targets, players, recent=recent, index=index, plugs=plugs), 10
             )
             index += 1
         except (OSError, ValueError, RuntimeError, TypeError):
             status, items = "error", []
+        if SHELLY.parent.is_dir():
+            rpc.save(SHELLY, {"at": time.monotonic(), "targets": plugs if status == "ready" else {}})
         if enabled:
             rpc.save(
                 TARGETS,

@@ -74,6 +74,8 @@ Dieses Beispiel liefert Felder für Temperatur in °C, relative Luftfeuchte in %
 
 Nur für unkritische eigene Umweltsensoren im vertrauenswürdigen Heimnetz einsetzen. HTTP ist unverschlüsselt. Die Prüfung der veröffentlichten Kennung erkennt Verwechslungen, bietet aber keinen kryptografischen Identitätsnachweis. Ein fremdes Gerät kann eine Kennung vortäuschen. Die Adapter sind für Komfortanzeigen gedacht.
 
+Für [Shelly-Geräte](SHELLY.md) betreibt der Container einen eigenen lokalen Socket mit separater Rechteprüfung. Die folgenden Grenzen gelten für die Sensoradapter.
+
 Der Suchdienst hält Adressen in einer getrennten, kurz gültigen Datei. Nur der Lesedienst erhält darauf lesenden Zugriff. Er erlaubt ausschließlich GET auf einen fest zugelassenen Pfad, ohne Anmeldedaten, Weiterleitungen oder Proxy. Er erwartet unkomprimiertes JSON bis 16 KiB innerhalb von 2,5 Sekunden. Messungen bleiben vorübergehend im Arbeitsspeicher. In der Projektdatenbank stehen Feldzuordnungen, Versionen, Prüfzahlen und Ereignisse. Eine Projektlöschung entfernt auch die Bibliothek.
 
 Bei fehlenden Funden die Hinweise zur [Netzwerkerkennung](JARVIS-12.0.md#technische-prüfung) prüfen. Die automatisierten [Adaptertests](../tests/test_adapters.py) verwenden synthetische Antworten. Für die Hardwareprüfung zuerst **Einmal lesen** wählen und die Anzeige mit dem Sensor vergleichen. Erst danach die automatische Messung für diesen Sensor erlauben.

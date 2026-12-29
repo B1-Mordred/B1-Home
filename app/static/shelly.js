@@ -1,0 +1,111 @@
+"use strict";
+// This view only consumes the device directory's project-specific projection.
+window.shellyUI=({panel,bind,sendAction,confirmAction,reload,val})=>{
+  const box=$("shPanel"),unit=$("shDevice"),port=$("shChannel");
+  let scope="",state={},devices=[],current="";
+  const entry=()=>state.units?.[unit.value];
+  const channel=()=>entry()?.channels.find(r=>r.device===port.value);
+  const wipe=()=>{$("shPassword").value="";$("shStore").checked=false;};
+  function reset(){
+    wipe();box.hidden=true;
+    scope=current="";state={};devices=[];
+    unit.replaceChildren();port.replaceChildren();
+    for(const id of ["shMessage","shReading","shInfo","shActive"])$(id).textContent="";
+  }
+  function show(){
+    const row=entry(),r=channel(),mode=val("shMode"),setup=state.setup;
+    const can=r?.allowed&&!row.locked;
+    const allowed=!!(unit.value&&setup);
+    const auth=allowed&&(!row||row.auth);
+    $("shAuth").hidden=!auth;
+    if(!auth)wipe();
+    $("shPair").hidden=!allowed||!!row;
+    $("shUnlock").hidden=!auth||!row;
+    $("shDelete").hidden=!auth||!row||row.locked;
+    $("shRemove").hidden=!allowed||!row;
+    $("shPorts").hidden=!r;
+    $("shRead").hidden=!can;
+    $("shOn").hidden=$("shOff").hidden=!can||!r.switchable;
+    $("shReading").textContent=r?.reading||"Kein aktueller Messwert";
+    $("shActive").textContent=r?.rule?"Aktive Regel · "+r.rule:"";
+    $("shPause").hidden=!r?.rule;
+    $("shRule").hidden=!can||!r.auto;
+    $("shTimeRow").hidden=mode!=="daily";
+    $("shWattsRow").hidden=mode!=="standby";
+    $("shMode").options[1].disabled=$("shMode").options[2].disabled=!r?.switchable;
+    if(!r?.switchable&&mode!=="monitor"){$("shMode").value="monitor";return show();}
+    $("shInfo").textContent=row?"Gen"+row.gen+" · "+row.model:"Gen2 – Gen4";
+    $("shMessage").textContent=[
+      !unit.value?"Im Geräteverzeichnis zuerst einen Namen und Raum vergeben.":
+        !row&&!setup?"Lokale Einrichtung freigeben, um die Kanäle zu prüfen.":
+        !row?"Passwort nur bei aktiviertem Shelly-Geräteschutz eingeben. Die Prüfung schaltet nichts.":
+        row.locked?"Gerät gesperrt. Lokale Einrichtung öffnen und Passwort eingeben.":
+        !r?.allowed?"Unter Bedienung und Automatik diesen Browser für den Kanal freigeben.":"",
+      row?.auth&&setup?(row.stored?"Passwort auf B1 gespeichert.":"Kein dauerhaft gespeichertes Passwort."):"",
+      can&&!r.auto?"Regeln erfordern Stufe 3 für Hausautomation, Geräte, Smart Home und Regeln.":""
+    ].filter(Boolean).join(" ");
+  }
+  function select(){
+    const changed=current!==unit.value;
+    if(changed){wipe();current=unit.value;$("shMode").value="monitor";}
+    const last=changed?"":port.value;
+    const rows=entry()?.channels||[];
+    port.replaceChildren(...rows.map(r=>new Option(r.name,r.device)));
+    if(rows.some(r=>r.device===last))port.value=last;
+    show();
+  }
+  function render(s){
+    if(scope!==s.project)reset();
+    scope=s.project;state=s.shelly||{};
+    devices=(s.discovery?.devices||[]).filter(r=>r.kind==="shelly");
+    if(!devices.length||!state.units){reset();return;}
+    box.hidden=false;
+    const list=devices.filter(r=>r.saved);
+    unit.replaceChildren(...list.map(r=>new Option(r.name+" · "+r.room+" · "+r.id.slice(0,8),r.id)));
+    if(list.some(r=>r.id===current))unit.value=current;
+    unit.disabled=!list.length;select();
+  }
+  function open(id){
+    if(box.hidden)return;
+    if(devices.some(r=>r.id===id&&r.saved)){unit.value=id;select();}
+    box.scrollIntoView({block:"center"});unit.focus({preventScroll:true});
+  }
+  async function send(verb){
+    const project=scope,selected=unit.value,key=port.value;
+    const auth=["pair","unlock"].includes(verb);
+    const value={device:["remove","forgetPassword","unlock","pair"].includes(verb)?selected:key};
+    const current=()=>panel.open&&scope===project&&selected===unit.value&&key===port.value;
+    if(auth)value.store=$("shStore").checked;
+    if(verb==="on"||verb==="off"){value.on=verb==="on";verb="set";}
+    if(verb==="rule"){
+      value.mode=val("shMode");
+      if(value.mode==="daily")Object.assign(value,{at:val("shTime"),on:val("shAction")==="on"});
+      if(value.mode==="standby")value.watts=Number(val("shWatts"));
+    }
+    const password=auth?$("shPassword").value:"";
+    wipe();
+    const before=await sendAction("shelly",{verb,value},current);
+    if(!current())return;
+    if(before.token){
+      $("stepUp").hidden=false;$("extraCode").value="";
+      let ok,code;
+      try{ok=await confirmAction(before.preview);code=val("extraCode");}
+      finally{$("stepUp").hidden=true;$("extraCode").value="";}
+      if(!ok||!current()){
+        if(panel.open&&scope===project)await sendAction("discard");
+        return "Verworfen.";
+      }
+      const result=await sendAction("confirm",{token:before.token,code,...(auth?{password}:{})},current);
+      if(current())await reload();
+      return result.text;
+    }
+    await reload();return before.text;
+  }
+  for(const [id,verb] of Object.entries({Pair:"pair",Unlock:"unlock",Remove:"remove",Delete:"forgetPassword",
+      On:"on",Off:"off",Read:"read",Save:"rule",Pause:"pause"}))bind("sh"+id,()=>send(verb));
+  unit.onchange=select;
+  port.onchange=()=>{$("shMode").value="monitor";show();};
+  $("shMode").onchange=show;
+  panel.addEventListener("close",reset);
+  return {render,reset,open};
+};
