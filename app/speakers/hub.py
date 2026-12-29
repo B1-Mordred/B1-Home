@@ -95,7 +95,8 @@ class Access:
         desk.policy.require(self.project, "speakers", level, self.cap)
         if self.intent:
             capabilities.enforce(self)
-            desk.policy.require(self.project, self.intent.tool, level, self.cap)
+            if not capabilities.personal_device(self):
+                desk.policy.require(self.project, self.intent.tool, level, self.cap)
             if self.intent.name == "timer" and not desk.automation:
                 raise ValueError()
 

@@ -8,6 +8,9 @@ import unittest
 from unittest.mock import Mock
 
 import test_jarvis55 as base
+from device_grants import allow
+
+from app import authority
 from app.nodes import catalog as c, firmware, twin
 from app.nodes.home import Home
 from app.speakers import commands
@@ -257,8 +260,45 @@ class Devices(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):
             self.h.stop("Other", DEV)
 
+    async def test_browser_output_needs_a_current_grant_and_cannot_arm_a_rule(self):
+        await self.install()
+        with self.assertRaises(authority.Denied):
+            await self.req("set", **TARGET)
+        allow(self.d, P, "nodes", self.device(), session=self.s)
+        with self.assertRaises(authority.Denied):
+            await self.req("rule", device=DEV, rule=RULE)
+
+        preview = await self.req("set", **TARGET)
+        self.d.rights.forget(P, "nodes", self.device())
+        allow(self.d, P, "nodes", self.device(), session=self.s)
+        with self.assertRaises(authority.Denied):
+            await self.confirm(preview)
+        await self.save("set", **TARGET)
+        self.assertIn(DEV, self.h.lease)
+        self.d.rights.forget(P, "nodes", self.device())
+        await self.h.tick()
+        await self.drain()
+        self.assertFalse(self.h.lease)
+        self.assertNotIn("set", [op for op, _ in self.calls])
+
+    async def test_replacing_automatic_grant_does_not_restore_confirmed_rule(self):
+        await self.install()
+        allow(self.d, P, "nodes", self.device(), auto=True)
+        with self.assertRaises(authority.Denied):
+            await self.req("set", **TARGET)
+        await self.save("rule", device=DEV, rule=RULE)
+        self.assertIsNotNone(self.device()["rule"])
+        self.d.rights.forget(P, "nodes", self.device())
+        allow(self.d, P, "nodes", self.device(), auto=True)
+        await self.h.tick()
+        await self.drain()
+        self.assertIsNone(self.device()["rule"])
+        self.assertFalse(self.h.lease)
+        self.assertNotIn("set", [op for op, _ in self.calls])
+
     async def test_output_acknowledged_and_timeout(self):
         await self.install()
+        allow(self.d, P, "nodes", self.device(), session=self.s)
         for bad in (dict(TARGET, output="relay"), dict(TARGET, level=61), dict(TARGET, duration=3600)):
             with self.assertRaises(ValueError):
                 await self.req("set", **bad)
@@ -281,6 +321,7 @@ class Devices(unittest.IsolatedAsyncioTestCase):
 
     async def test_freshness_interlock_and_global_stop(self):
         await self.install()
+        allow(self.d, P, "nodes", self.device(), session=self.s, auto=True)
         await self.feed(3, age=20)
         self.assertEqual(self.device()["state"], "Pausiert")
         await self.save("resume", device=DEV)
@@ -329,6 +370,7 @@ class Devices(unittest.IsolatedAsyncioTestCase):
 
     async def test_adapted_range_and_budget(self):
         await self.install()
+        allow(self.d, P, "nodes", self.device(), auto=True)
         r = self.device()
         r["manual"] = {"led": [25, 27, 26]}
         with self.db:
@@ -392,6 +434,7 @@ class Devices(unittest.IsolatedAsyncioTestCase):
 
     async def test_learn_and_dry_run_never_arm(self):
         await self.install()
+        allow(self.d, P, "nodes", self.device(), session=self.s)
         for i in range(3):
             await self.save("set", **dict(TARGET, level=28 + i))
             await self.h.tick()
@@ -440,6 +483,7 @@ class Devices(unittest.IsolatedAsyncioTestCase):
 
     async def test_privacy_restart_deletion(self):
         await self.install()
+        allow(self.d, P, "nodes", self.device(), auto=True)
         await self.save("rule", device=DEV, rule=RULE)
         self.s["private"] = True
         await self.h.tick()

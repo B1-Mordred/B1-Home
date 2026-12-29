@@ -10,7 +10,7 @@ window.vacuumUI=({panel,sendAction,confirmAction,bind,options,reload,val,empty,r
   const box=()=>["vacX","vacY","vacX2","vacY2"].map(num);
   const target=()=>{const t=val("vacTarget");return {action:t.split("/")[0],arg:t.split("/")[1],mode:val("vacMode")||null};};
   const text=(id,value)=>$(id).textContent=value;
-  const active=()=>panel.open&&panel.dataset.section==="nodes"&&model?.enabled&&model.level>0&&dev()&&!document.hidden;
+  const active=()=>panel.open&&panel.dataset.section==="nodes"&&model?.enabled&&(model.level>0||model.devices.some(d=>d.device===dev()&&d.control))&&dev()&&!document.hidden;
   function locationName(){
     if(!live?.ready||!live.frame)return "";
     return Object.entries(live.rooms||{}).find(([name,t])=>t.frame===live.frame&&t.id===live.current&&t.name===live.segments[t.id])?.[0]||"";
@@ -97,7 +97,8 @@ window.vacuumUI=({panel,sendAction,confirmAction,bind,options,reload,val,empty,r
     const reasons=new Set();
     function reason(action,level=3){
       if(!r.ready)return "Kein aktueller Gerätestatus.";
-      if(r.level<level)return "Gerätebefehle benötigen Stufe 3.";
+      if(level===3&&!r.control)return "Browser unter Lokale Geräteeinrichtung freigeben. Gerätegrenze ab 3.";
+      if(level===1&&!r.level&&!r.control)return "Lesefreigabe fehlt.";
       if(!r.actions.includes(action))return "Diese Funktion wird vom Gerät nicht angeboten.";
       return r.blockers?.[action]??"Aktionsstatus fehlt.";
     }
@@ -120,7 +121,7 @@ window.vacuumUI=({panel,sendAction,confirmAction,bind,options,reload,val,empty,r
     }
     if(!targetReason&&mode&&r.state==="paused")targetReason="Zum Fortsetzen „Wie eingestellt“ wählen.";
     button($("vacClean"),reason(k)||targetReason);
-    button($("vacSim"),targetReason);
+    button($("vacSim"),r.level?targetReason:"Simulation benötigt Werkzeugstufe 1.",false);
     $("vacUnlink").disabled=!(r?.level>=2)||k==="start";
     $("vacRule").disabled=!!targetReason||!r.canArm||k==="start"||!(mode||$("vacPhysical").checked);
     text("vacNotice",[r.error,r.job,r.call?"Telefonat aktiv":"",r.dock==="error"?"Station prüfen":"",...reasons].filter(Boolean).join(" · "));
@@ -163,7 +164,7 @@ window.vacuumUI=({panel,sendAction,confirmAction,bind,options,reload,val,empty,r
       const data=await sendAction("vacuum",{verb:"view",device:id});
       if(mark!==epoch||data.project!==scope||!active()||id!==dev())return;
       if(live?.frame&&live.frame!==data.frame)clear();
-      live=data;$("vacBody").hidden=!data.level;update();
+      live=data;$("vacBody").hidden=!data.level&&!data.control;update();
     }catch{if(mark===epoch){leave();text("vacState","Keine aktuellen Daten");}}
     finally{reading=false;}
   }

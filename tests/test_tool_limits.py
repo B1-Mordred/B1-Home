@@ -258,7 +258,7 @@ class ScheduledLighting(unittest.IsolatedAsyncioTestCase):
     req = lights.Lights.req
 
     async def test_auto_off_and_timed_scenes_need_different_grants(self):
-        await self.pair(cap=4)
+        await self.pair(cap=4, auto=True)
         self.sim.state["on"] = True  # A saved scene needs an illuminated controller.
         await self.confirm(await self.req("capture", name="abend"))
         for level in (2, 3, 4):

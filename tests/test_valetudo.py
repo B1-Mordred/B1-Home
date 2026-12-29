@@ -10,8 +10,10 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import test_jarvis55 as base
+import test_speakers as speakers
+from device_grants import allow
 
-from app.speakers import commands
+from app.speakers import commands, profiles
 from app.valetudo import control, voice
 from app.valetudo import protocol as v
 from app.valetudo.gateway import Gateway
@@ -198,6 +200,7 @@ class Desk(unittest.IsolatedAsyncioTestCase):
 
     async def arm(self):
         await self.setup_room()
+        allow(self.d, P, "vacuum", self.row(), session=self.s, auto=True)
         await self.save("rule", command=ROOM, schedule=WINDOW)
 
     async def test_project_private_limits_and_no_secrets(self):
@@ -221,6 +224,7 @@ class Desk(unittest.IsolatedAsyncioTestCase):
 
     async def test_owner_single_use_proof_and_changed_map(self):
         await self.setup_room()
+        allow(self.d, P, "vacuum", self.row(), session=self.s)
         pre = await self.req("command", command=ROOM)
         with self.assertRaises(ValueError):
             await self.confirm(pre, "incorrect")
@@ -238,6 +242,7 @@ class Desk(unittest.IsolatedAsyncioTestCase):
 
     async def test_display_matches_preview_for_each_basic_action(self):
         await self.save("pair", cap=3)
+        allow(self.d, P, "vacuum", self.row(), session=self.s)
         for state, allowed in (
             ("docked", {"start", "empty", "home", "locate"}),
             ("cleaning", {"pause", "home", "locate"}),
@@ -268,6 +273,7 @@ class Desk(unittest.IsolatedAsyncioTestCase):
 
     async def test_changed_state_invalidates_preview_even_if_start_stays_available(self):
         await self.save("pair", cap=3)
+        allow(self.d, P, "vacuum", self.row(), session=self.s)
         for state, message in ((b"cleaning", "kein neuer Start"), (b"paused", "Vorschau geändert")):
             self.sim.feed.ingest(v.STATUS, b"docked")
             pre = await self.req("command", command={"action": "start"})
@@ -281,6 +287,7 @@ class Desk(unittest.IsolatedAsyncioTestCase):
 
     async def test_zone_and_dock_actions(self):
         await self.save("pair", cap=3)
+        allow(self.d, P, "vacuum", self.row(), session=self.s)
         await self.save("area", name="Tisch", box=[20, 30, 200, 210])
         pre = await self.req("command", command={"action": "zone", "arg": "Tisch"})
         await self.confirm(pre)
@@ -300,6 +307,7 @@ class Desk(unittest.IsolatedAsyncioTestCase):
 
     async def test_two_stage_and_phone_pause_without_resume(self):
         await self.setup_room()
+        allow(self.d, P, "vacuum", self.row(), session=self.s)
         self.sim.feed.ingest(v.COMMANDS["mode"], b"mop")
         await self.save("command", command=ROOM)
         self.assertEqual(self.sim.sent[0][1], "vacuum")
@@ -383,17 +391,23 @@ class Desk(unittest.IsolatedAsyncioTestCase):
 
     async def test_voice_draft_still_needs_owner(self):
         await self.setup_room()
+        vault = profiles.Vault(self.root)
+        self.addCleanup(vault.db.close)
+        person = profiles.details(dict(speakers.fields("family"), rights=["vacuum"]))
+        ident = vault.enroll(P, person, speakers.references())
+        self.f.desk = self.d
+        hub = self.f.speakers = SimpleNamespace(front=self.f, pending={}, available=True, vault=vault)
+        allow(self.d, P, "vacuum", self.row(), voice=ident)
         ctx = SimpleNamespace(
             project=P,
             source="browser",
             rights={"vacuum"},
             cap=3,
-            ident="owner",
+            ident=ident,
             previous="",
             overlap=False,
             check=lambda: None,
         )
-        hub = SimpleNamespace(front=SimpleNamespace(desk=self.d), pending={})
         intent = commands.parse("Sauge bitte den Flur")
         await voice.handle(hub, ctx, intent)
         self.assertFalse(self.sim.sent)
@@ -409,6 +423,7 @@ class Desk(unittest.IsolatedAsyncioTestCase):
 
     async def test_robot_without_mode_needs_explicit_hardware_authorization(self):
         await self.setup_room()
+        allow(self.d, P, "vacuum", self.row(), session=self.s, auto=True)
         self.sim.feed.nodes.remove("OperationModeControlCapability")
         self.sim.feed.values.pop("mode")
         cmd = {"action": "room", "arg": "Flur"}
@@ -467,6 +482,7 @@ class Desk(unittest.IsolatedAsyncioTestCase):
 
     async def test_expired_ack_and_policy_during_confirmation(self):
         await self.setup_room()
+        allow(self.d, P, "vacuum", self.row(), session=self.s)
         await self.save("command", command=ROOM)
         self.vac.jobs[DEV]["sent"] -= 46
         await self.tick()
@@ -484,6 +500,7 @@ class Desk(unittest.IsolatedAsyncioTestCase):
 
     async def test_lost_reply_to_send_stops_without_retry(self):
         await self.setup_room()
+        allow(self.d, P, "vacuum", self.row(), session=self.s)
 
         async def lost(service, op, **args):
             result = await self.sim.call(service, op, **args)

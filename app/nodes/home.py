@@ -286,6 +286,7 @@ class Home:
                         )
                     },
                     level=self.level(p, r),
+                    control=self.d.rights.allowed(p, setup, "nodes", r),
                     firmwareLevel=self.level(p, r, "firmware"),
                     flashBusy=bool(self.usb or dev in self.jobs or dev in self.trials or lease or r["rule"]),
                     versions=versions,
@@ -426,7 +427,7 @@ class Home:
             return "\nAlle Saugeraufträge und Regeln des Projekts enden. Raumsegment neu zuordnen."
         return ""
 
-    def validate(self, p, s, op, a):
+    def validate(self, p, s, op, a, *, permit=None):
         if (
             s.get("project") != p
             or s.get("private")
@@ -438,7 +439,11 @@ class Home:
         manage = (op in ("room", "dropRoom", "register")
                   and (self.available(p) or layout and self.d.vacuum.available(p))
                   and self.d.device_setup(p, s))
-        if layout and max(self.level(p), self.d.vacuum.level(p)) < 2 and manage:
+        if op == "set":
+            if not permit:
+                raise ValueError()
+            permit.check(self.get(p, a["device"]), 3)
+        elif layout and max(self.level(p), self.d.vacuum.level(p)) < 2 and manage:
             if any(r["room"] == a["name"] for r in self.devices(p)) or self.d.vacuum.working(p):
                 raise authority.Denied("Diese Raumänderung würde Geräte anhalten. Gerätefreigaben prüfen.")
         elif not manage and (not layout or self.d.vacuum.level(p) < 2):
@@ -550,7 +555,11 @@ class Home:
             if not self.release(r, r["active"])["tested"]:
                 raise ValueError()
         elif op in ("rule", "set"):
-            self.require(p, 3, r)
+            if op == "rule":
+                self.require(p, 3, r)
+                if not permit:
+                    raise ValueError()
+                permit.check(r)
             f = self.ready(r)
             if dev in self.lease or r["rule"] or any(f["levels"].values()):
                 raise ValueError()
@@ -573,8 +582,8 @@ class Home:
             raise ValueError()
         return title + c.dump(a)
 
-    def proof(self, p, s, op, a):
-        text = self.validate(p, s, op, a)
+    def proof(self, p, s, op, a, *, permit=None):
+        text = self.validate(p, s, op, a, permit=permit)
         if op == "register":
             text += self.d.device_limit_note(a["cap"], self.level(p))
         generation = (
@@ -584,7 +593,7 @@ class Home:
         )
         return text, c.digest([text, a, generation, self.d.policy.view(p)["epoch"]])
 
-    async def request(self, p, s, a):
+    async def request(self, p, s, a, *, permit=None):
         op = a["verb"]
         if op == "status" and s.get("project") == p and not s.get("private"):
             return dict(project=p, nodes=self.state(p, setup=s))
@@ -617,21 +626,26 @@ class Home:
             if not (self.available(p) and self.d.device_setup(p, s)):
                 self.require(p, 1)
             return dict(text=c.wiring(c.profile(v)))
-        detail, proof = self.proof(p, s, op, v)
+        if op in ("set", "rule"):
+            row = self.get(p, v["device"])
+            permit = (self.d.rights.automatic(p, "nodes", row) if op == "rule"
+                      else permit or self.d.rights.browser(p, s, "nodes", row))
+        detail, proof = self.proof(p, s, op, v, permit=permit)
         token = secrets.token_urlsafe(24)
         s["deskPending"] = (
             p,
             token,
             time.monotonic() + 90,
             "nodes",
-            dict(op=op, value=v, proof=proof),
+            dict(op=op, value=v, proof=proof, permit=permit),
             self.d.revision.get(p, 0),
         )
         return dict(token=token, preview=p + "\n" + NAMES[op] + "\n" + detail, sensitive=True)
 
     async def commit(self, p, s, payload, data):
         op, a = payload["op"], payload["value"]
-        if self.proof(p, s, op, a)[1] != payload["proof"]:
+        permit = payload.get("permit")
+        if self.proof(p, s, op, a, permit=permit)[1] != payload["proof"]:
             raise ValueError()
         authority.credentials(self.d.front, data.get("code", ""))
         dev = a.get("device")
@@ -691,6 +705,7 @@ class Home:
                 r = self.get(p, dev)
                 if op == "forget":
                     self.pause(r, "Löschung angefordert")
+                    self.d.rights.forget(p, "nodes", r)
                     self.revoke(r)
                     text = "Lokal entfernt. Schlüssel und Images werden bei verfügbarem Dienst widerrufen bzw. gelöscht. Board separat löschen."
                 elif op in ("move", "limit"):
@@ -707,6 +722,7 @@ class Home:
                 elif op == "rule":
                     r["rule"] = dict(
                         data=twin.rule(r["spec"], a["rule"]),
+                        permission=permit.serial,
                         epoch=self.d.policy.view(p)["epoch"],
                         version=r["active"],
                         expires=int(time.time()) + 86400,
@@ -714,7 +730,7 @@ class Home:
                     self.save(r)
                     text = "Automatik 24 Stunden freigegeben."
                 elif op == "set":
-                    self.start(r, a, False)
+                    self.start(r, a, False, permit=permit)
                     text = "Anforderung vorgemerkt. Rückmeldung im Gerätefenster prüfen."
             self.log(p, NAMES[op] + (" · " + dev if dev else ""))
         return dict(text=text)
@@ -826,7 +842,8 @@ class Home:
             raise ValueError()
         return f["sample"]
 
-    def start(self, r, a, auto):
+    def start(self, r, a, auto, *, permit):
+        permit.check(r, 3)
         dev = r["device"]
         initial = self.ready(r)
         if dev in self.lease or any(initial["levels"].values()):
@@ -835,7 +852,7 @@ class Home:
         levels[a["output"]] = a["level"]
         now = time.monotonic()
         self.lease[dev] = dict(
-            auto=auto,
+            auto=auto, permit=permit,
             until=now + a["duration"],
             since=now,
             confirmed=False,
@@ -999,6 +1016,9 @@ class Home:
             self.d.world.control.guard(p, cmd)
         if rule:
             cfg = rule["data"]
+            permit = self.d.rights.automatic(p, "nodes", r)
+            if rule.get("permission") != permit.serial:
+                raise ValueError()
             self.require(p, 4 if cfg["adapt"] else 3, r, "rules")
             if (
                 wall >= rule["expires"]
@@ -1032,13 +1052,15 @@ class Home:
                     learned = twin.preference(r["manual"].get(cfg["output"], []))
                     if learned:
                         plan["level"] = min(learned, cfg["level"])
-                self.start(r, plan, True)
+                self.start(r, plan, True, permit=permit)
                 cmd = self.lease[dev]
             else:
                 self.since.pop(dev, None)
         if not cmd:
             return
-        self.require(p, 3, r)
+        cmd["permit"].check(r, 3)
+        if cmd["permit"].channel == "auto":
+            self.require(p, 3, r)
         if now >= cmd["until"]:
             self.finish(r, "Zeitlimit erreicht · AUS angefordert")
             return
@@ -1106,6 +1128,8 @@ class Home:
                     await self.call("bus", "set", **payload)
                     if not self.same(current) or dev not in self.lease:
                         await self.off(current)
+                    else:
+                        self.lease[dev]["permit"].check(current, 3)
             except Exception:
                 if self.same(r):
                     with self.db:

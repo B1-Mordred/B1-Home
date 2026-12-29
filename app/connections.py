@@ -6,6 +6,8 @@ import json
 import os
 from pathlib import Path
 import re
+import secrets
+import time
 import smtplib
 import ssl
 from urllib.parse import urlsplit
@@ -116,7 +118,13 @@ def reading(entity,data):
     return dict(text=entity+" · "+label,state=state,level=value)
 
 
-async def light(h,entity,state,level=None):
+def controls(h):
+    """Address of the configured logical endpoint, never the Home Assistant access token."""
+    return [dict(id=entity, binding=hashlib.sha256((h["url"]+"\0"+entity).encode()).hexdigest())
+            for entity in h.get("entities",[]) if entity.partition(".")[0] in ("light","fan","switch","input_boolean")]
+
+
+async def light(h,entity,state,level=None,*,before=None):
     if entity not in h["entities"]:
         raise ValueError()
     validate_control(entity,state,level)
@@ -129,7 +137,8 @@ async def light(h,entity,state,level=None):
                 if res.status!=200:
                     raise ValueError()
                 return reading(entity,json.loads(await caldav.limited(res,100000)))
-        before=await read()
+        if before is None:
+            before=await read()
         if state=="read" or state==before["state"]:
             return before
         if before["state"] not in ("on","off"):
@@ -172,11 +181,16 @@ async def snapshot(h):
 
 def service(cfg):
     lock=asyncio.Lock()
+    pending={}
     async def perform(req):
         data=await req.json()
         if data.get("project")!=cfg["project"]:
             raise web.HTTPForbidden()
         action=data["action"]
+        if action=="controls":
+            return web.json_response(controls(cfg.get("home",{})))
+        if action=="light" and data.get("state")!="read" and lock.locked():
+            raise ValueError()
         async with lock:
             if action=="options":
                 m=cfg.get("mail",{})
@@ -197,8 +211,30 @@ def service(cfg):
             if action=="deliver":
                 await asyncio.to_thread(deliver,cfg["mail"],data["draft"])
                 return web.json_response({"text":"SMTP hat die Nachricht angenommen."})
-            if action=="light":
-                return web.json_response(await light(cfg["home"],data["entity"],data["state"],data.get("level")))
+            if action in ("light","prepareLight"):
+                h=cfg["home"]
+                entity,state,level=data["entity"],data["state"],data.get("level")
+                if state=="read" and action=="light":
+                    return web.json_response(await light(h,entity,state,level))
+                validate_control(entity,state,level)
+                if dict(id=entity,binding=data["binding"]) not in controls(h):
+                    raise ValueError()
+                # A status read may take seconds. Require the web process to recheck the original grant.
+                for k,entry in list(pending.items()):
+                    if entry[0]<=time.monotonic():
+                        pending.pop(k)
+                identity=(entity,state,level,data["binding"])
+                if action=="prepareLight":
+                    if len(pending)>=16:
+                        raise ValueError()
+                    before=await light(h,entity,"read")
+                    ticket=secrets.token_urlsafe(24)
+                    pending[ticket]=(time.monotonic()+4,identity,before)
+                    return web.json_response({"ticket":ticket})
+                until,target,before=pending.pop(data["ticket"])
+                if until<=time.monotonic() or target!=identity:
+                    raise ValueError()
+                return web.json_response(await light(h,entity,state,level,before=before))
             raise ValueError()
     app=web.Application(client_max_size=128000,middlewares=[errors])
     app.router.add_post("/operate",perform)

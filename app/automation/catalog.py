@@ -65,10 +65,10 @@ def parse_bus(payload):
     return result
 
 
-def inventory(h, p):
+def inventory(h, p, *, manual=False):
     d = h.d
     now = time.monotonic()
-    stage = h.level(p)
+    stage = h.manual_level(p) if manual else h.level(p)
     if not stage:
         return {}, {}
     rooms = d.nodes.rooms(p)
@@ -117,7 +117,7 @@ def inventory(h, p):
             **extra,
         )
 
-    for r in directory:
+    for r in ([] if manual else directory):
         if r["kind"] not in ("esp", "wled") or not r["managed"]:
             add(
                 r["id"],
@@ -131,7 +131,7 @@ def inventory(h, p):
             )
     for r in d.wled.rows(p):
         key = lan.key("wled", r["board"]["mac"])
-        cap = d.wled.level(p, r)
+        cap = d.rights.level(p, "wled", r) if manual else d.wled.level(p, r)
         seen = d.wled.discovery.seen.get(r["board"]["mac"])
         status = (
             bool(seen.get("available") and seen["board"] == r["board"])
@@ -154,7 +154,8 @@ def inventory(h, p):
             cap,
             status,
             detail,
-            binding=[r["name"], r["board"], r["maximum"], r["cap"], r["device"]],
+            binding=[r["name"], r["board"], r["maximum"], r["cap"], r["device"]]
+                    + ([r["incarnation"]] if "incarnation" in r else []),
             maximum=r["maximum"],
             white=r["board"]["white"],
             rgb=r["board"]["rgb"],
@@ -163,6 +164,8 @@ def inventory(h, p):
             hold=max(0, int(h.holds.get((p, key), 0) - now)),
             timer=r["device"] in d.wled.jobs,
         )
+    if manual:
+        return rooms, devices
     if d.nodes.available(p):
         for r in d.nodes.devices(p):
             level = d.nodes.level(p, r)

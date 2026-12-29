@@ -530,6 +530,12 @@ class Browser(baseline.Browser):
         desk = self.front.desk
         desk.nodes.enabled = False
         desk.wled.enabled = desk.vacuum.enabled = True
+        from app.nodes import catalog
+        lamp = dict(device="probe",project="Allgemein",name="Tisch",room="Büro",cap=2,maximum=60,
+                    scenes={},board=dict(mac="0123456789af",pixels=12,rgb=True,white=False,slots=1,effects=2))
+        with desk.db:
+            desk.db.execute("INSERT INTO wled_lights VALUES(?,?,?,?)",
+                            ("Allgemein","probe",lamp["board"]["mac"],catalog.dump(lamp)))
         desk.set_policy("Allgemein", 4, dict(wled=0, home=0, nodes=0, vacuum=0))
         key = integration.secret("login")
         async with async_playwright() as pw:
@@ -557,6 +563,23 @@ class Browser(baseline.Browser):
                 await expect(page.locator("#nodeWorkspace")).to_be_visible()
                 for button in ("#vacPair", "#wledPair"):
                     await expect(page.locator(button)).to_be_enabled()
+                await expect(page.locator("#wledApply")).to_be_disabled()
+                await expect(page.locator("#wledOff")).to_be_disabled()
+                await page.click("#deviceList")
+                await page.select_option("#accessDevice", label="WLED · Tisch (probe)")
+                await page.select_option("#accessActor", label="Dieser Browser")
+                await page.select_option("#accessDuration", "forever")
+                await page.fill("#accessCode", key)
+                await page.click("#deviceAllow")
+                await expect(page.locator("#preview")).to_contain_text("Bis Widerruf")
+                await page.click('#confirm button[value="yes"]')
+                await expect(page.locator("#deviceGrants")).to_contain_text("Dieser Browser")
+                await expect(page.locator("#accessCode")).to_have_value("")
+                await expect(page.locator("#wledApply")).to_be_enabled()
+                await expect(page.locator("#wledOff")).to_be_enabled()
+                await expect(page.locator("#wledSchedule")).to_be_disabled()
+                await page.click("#deviceGrants button")
+                await expect(page.locator("#wledApply")).to_be_disabled()
                 await page.click("#deviceLock")
                 await expect(page.locator("#deviceUnlock")).to_be_visible()
                 for button in ("#vacPair", "#wledPair"):
@@ -921,7 +944,7 @@ class Browser(baseline.Browser):
                         });
                         for(const white of [true,false]){
                             demo.render({project:white?"A":"B", wled:{enabled:true,level:2,devices:[{
-                                device:"probe",pixels:12,slots:2,rgb:true,white,level:2,maximum:60,scenes:[]
+                                device:"probe",pixels:12,slots:2,rgb:true,white,level:2,control:true,maximum:60,scenes:[]
                             }]}});
                             $("wledColor").value="rgbw";
                             const field=$("wledWhite");

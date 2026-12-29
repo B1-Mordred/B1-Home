@@ -145,6 +145,10 @@ class Front:
                 request.host, request.cookies.get(browser_access.COOKIE, ""))):
             return fail(401, "Browserfreigabe fehlt.")
         s = self.sessions[sid]
+        if s.get("deviceBrowser") and not hmac.compare_digest(
+                s["deviceBrowser"], self.browsers.controller(request.host, request.cookies.get(browser_access.DEVICE_COOKIE, ""))):
+            s.pop("deviceBrowser", None)
+            s.pop("deviceGrant", None)
         if self.desk and s.get("learningBrowser"):
             digest = self.browsers.learning_id(request.host, request.cookies.get(browser_access.LEARNING_COOKIE, ""))
             if not hmac.compare_digest(s["learningBrowser"], digest):
@@ -210,6 +214,12 @@ class Front:
         resp = web.json_response({"ok": True})
         resp.set_cookie("b1home", sid, httponly=True, samesite="Strict", max_age=43200)
         if self.desk and not self.remote:
+            token = req.cookies.get(browser_access.DEVICE_COOKIE, "")
+            if not self.browsers.controller(req.host, token):
+                token = secrets.token_hex(32)
+            self.sessions[sid]["deviceBrowser"] = self.browsers.controller(req.host, token)
+            resp.set_cookie(browser_access.DEVICE_COOKIE, token, path="/api", max_age=31536000,
+                            httponly=True, samesite="Strict")
             self.desk.dialog_learning.resume(self.sessions[sid], req, resp)
         return resp
 
@@ -228,7 +238,7 @@ class Front:
             self.mic = ("", 0)
         if req.path == "/api/reset":
             self.sessions[sid] = self.new_session()
-            self.sessions[sid].update({k:obj[k] for k in ("project","private","voiceMemory","browser","publicSearchOff","learningBrowser") if k in obj})
+            self.sessions[sid].update({k:obj[k] for k in ("project","private","voiceMemory","browser","publicSearchOff","learningBrowser","deviceBrowser") if k in obj})
             if self.desk and obj.get("learningSaved"):
                 self.sessions[sid]["voiceMemory"] = False
                 self.desk.dialog_learning.restore(self.sessions[sid])
@@ -236,6 +246,9 @@ class Front:
         if req.path == "/api/logout":
             if self.desk and obj.get("learningBrowser"):
                 self.desk.dialog_learning.disconnect(obj["learningBrowser"])
+            if self.desk and obj.get("deviceBrowser"):
+                self.desk.rights.forget_browser(obj["deviceBrowser"])
+            response.del_cookie(browser_access.DEVICE_COOKIE, path="/api")
             response.del_cookie(browser_access.LEARNING_COOKIE, path="/api")
             response.del_cookie("b1home")
             self.browsers.revoke(obj.get("browser", ""))
@@ -316,7 +329,7 @@ class Front:
                     data["newDevices"] = notice
                 media = self.desk.cinema
                 project = session["project"]
-                if media.enabled and self.desk.policy.limit(project,"cinema")>=2 and not self.desk.initiative.private(project):
+                if media.enabled and (self.desk.policy.limit(project,"cinema")>=2 or self.desk.rights.media(project,session)) and not self.desk.initiative.private(project):
                     data["cinema"] = {"project":session["project"],"playing":bool(media.local(session))}
                     if setup:=session.pop("mediaSetupCue",None):
                         try:

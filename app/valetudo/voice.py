@@ -62,13 +62,15 @@ async def handle(hub, ctx, intent):
         raise ValueError()
     ctx.check()
     # Ambiguity must never silently select the first robot.
-    (r,) = [row for row in control.rows(p) if control.level(p, row) >= 3]
+    (r,) = control.rows(p)
     dev = r["device"]
     op = intent.arg
     session = {"project": p, "private": False}
     if op == "stop":
         return (await control.halt(p, dev))["text"]
     if op in ("status", "where", "map"):
+        if control.level(p, r) < 3:
+            raise ValueError()
         state = await control.inspect(p, session, dev, False)
         ctx.check()
         if not state["ready"]:
@@ -92,6 +94,7 @@ async def handle(hub, ctx, intent):
             + (room + ". " if room else "Raum unbekannt. ")
             + (f"Akku {battery} Prozent." if battery is not None else "")
         )
+    permit = control.d.rights.voice(p, ctx.ident, "vacuum", r, ctx.check)
     command = {"action": op}
     if op in ("room", "zone"):
         mode, name = intent.value.split("|", 1)
@@ -102,7 +105,7 @@ async def handle(hub, ctx, intent):
     if len(hub.pending) >= 6:
         raise ValueError()
     draft = await control.request(
-        p, session, {"verb": "command", "value": {"device": dev, "command": command}}
+        p, session, {"verb": "command", "value": {"device": dev, "command": command}}, permit=permit
     )
     ctx.check()
     session["deskPending"][4]["voice"] = ctx

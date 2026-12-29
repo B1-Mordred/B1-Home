@@ -65,6 +65,30 @@ class Fixed(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(KeyError):
             await self.poll()
 
+    async def test_restart_counts_only_browser_sessions_as_owners(self):
+        await self.pair()
+        digest = catalog.digest(self.key.encode())
+        for count in (0, 1, 2):
+            with self.subTest(browsers=count):
+                await self.t.close()
+                self.t = self.w.displays = Displays(self.w)
+                self.t.enabled = True
+                # The internal device and the browsers can share the same project.
+                self.f.sessions.clear()
+                self.f.sessions["device"] = dict(self.s)
+                browsers = [dict(self.s) for _ in range(count)]
+                for index, session in enumerate(browsers):
+                    self.f.sessions[f"browser-{index}"] = session
+
+                state = await self.poll(restart=True)
+                self.assertIsNone(state["view"])
+                if count == 1:
+                    self.assertFalse(state.get("locked"))
+                    self.assertIs(self.t.clients[digest]["s"], browsers[0])
+                else:
+                    self.assertTrue(state["locked"])
+                    self.assertNotIn(digest, self.t.clients)
+
     async def test_profile_bounds_and_device_ceiling(self):
         self.w.displays.enabled = True
         for changes in (dict(profile="compact", camera=True), dict(profile="display", talk=True),

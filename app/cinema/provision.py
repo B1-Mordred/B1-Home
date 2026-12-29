@@ -458,16 +458,26 @@ class Setup:
             self.pending.pop(args["ticket"])
             if self.g.targets.get(target.row["id"]) is not target or time.monotonic() >= args["until"]:
                 raise ValueError()
-            private_write(target.file, value)
-            return {"text": "Kopplung bestätigt."}
+            if any(s.receiver is target for s in self.g.sessions.values()):
+                raise Problem("Vor dem erneuten Koppeln die laufende Wiedergabe beenden.")
+            previous = target.info()["binding"]
+            paired = json.loads(value)
+            paired["incarnation"] = secrets.token_hex(16)
+            private_write(target.file, json.dumps(paired))
+            target.pairing = paired["incarnation"]
+            return {"text": "Kopplung bestätigt.", "previous": previous}
         if action == "test":
+            prepared = self.recall(scope, "test", args["ticket"])
+            self.pending.pop(args["ticket"])
+            return await self.play_test(*prepared)
+        if action == "prepareTest":
             target = self.g.targets[args["id"]]
-            if target.row["project"] != project:
+            if target.row["project"] != project or target.info()["binding"] != args.get("binding"):
                 raise ValueError()
-            return await self.test(target, args.get("audio") is True)
+            return await self.test(scope, target, args["binding"], args.get("audio") is True)
         raise ValueError()
 
-    async def test(self, target, audio):
+    async def test(self, scope, target, binding, audio):
         if target.mode == "plex":
             raise Problem("Für Plex Companion bitte einen eigenen Plex-Titel auswählen.")
         async with self.lock:
@@ -517,8 +527,19 @@ class Setup:
                     await proc.wait()
             if proc.returncode or not 0 < len(clip) <= 4 * 1024 * 1024:
                 raise Problem("Testmedium konnte nicht erstellt werden.")
-            if any(s.receiver and s.receiver.ip == target.ip for s in self.g.sessions.values()):
-                raise Problem("Gerät ist belegt.")
+            # Do not let a slow conversion authorize a send after withdrawal or re-pairing.
+            self.expire()
+            if sum(item[2] == "test" for item in self.pending.values()) >= 4:
+                raise Problem("Bitte kurz warten.")
+            return {"ticket": self.remember(scope, "test", (target, binding, host, clip, audio), seconds=4)}
+
+    async def play_test(self, target, binding, host, clip, audio):
+        if self.lock.locked():
+            raise Problem("Gerät ist belegt.")
+        async with self.lock:
+            if (self.g.targets.get(target.row["id"]) is not target or target.info()["binding"] != binding
+                    or any(s.receiver and s.receiver.ip == target.ip for s in self.g.sessions.values())):
+                raise Problem("Gerät belegt oder geändert.")
             key = secrets.token_urlsafe(32)
             mime = "audio/mpeg" if audio else "video/mp4"
             self.clips = {

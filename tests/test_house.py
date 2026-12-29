@@ -11,6 +11,7 @@ import test_jarvis55 as base
 import test_jarvis65 as esp
 import test_speakers as speakers
 import test_wled as light
+from device_grants import allow
 
 from app.adapters import manager
 from app.automation import Center, catalog, logic
@@ -138,13 +139,18 @@ class House(unittest.IsolatedAsyncioTestCase):
             P, self.s, {"action": "house", "verb": verb, "value": value}
         )
 
-    async def setup(self, n=4, two=True):
+    async def setup(self, n=4, two=True, *, browser=False, auto=False):
         self.grant(n)
         for item in [self.first, self.other] if two else [self.first]:
             pre = await self.l.request(
                 P, self.s, {"verb": "pair", "value": dict(item, cap=n)}
             )
             await self.confirm(pre)
+            if browser or auto:
+                allow(
+                    self.d, P, "wled", self.l.get(P, item["device"]),
+                    session=self.s if browser else None, auto=auto,
+                )
         await self.house.refresh(P)
         self.rows = self.house.state(P)["devices"]
         self.ids = [d["id"] for d in self.rows if d["kind"] == "wled"]
@@ -171,7 +177,7 @@ class House(unittest.IsolatedAsyncioTestCase):
         return next(iter(self.house.items(P, "rule")))
 
     async def test_stage_two_group_effects_and_no_automation(self):
-        await self.setup(2)
+        await self.setup(2, browser=True)
         self.assertFalse(self.sim.writes or self.second.writes)
         self.assertIn(
             "erfüllt",
@@ -208,8 +214,85 @@ class House(unittest.IsolatedAsyncioTestCase):
                 await self.req("simulate", **args, example=invalid)
         self.assertFalse(self.sim.writes or self.second.writes or self.house.items(P, "rule"))
 
-    async def test_no_write_on_busy_or_changed_controller(self):
+    async def test_group_direct_control_independent_of_automation_levels(self):
+        await self.setup(browser=True)
+        self.grant(4, wled=0, home=0, nodes=0, house=0)
+        self.assertEqual(self.house.state(P), {"level": 0})
+        self.assertEqual(self.house.manual_scenes(P, self.s), ["kino"])
+        self.assertTrue((await self.req("play", name="kino"))["complete"])
+        self.d.rights.forget(P, "wled", self.l.get(P, self.first["device"]))
+        self.assertFalse(self.house.manual_scenes(P, self.s))
+        self.assertFalse((await self.req("play", name="kino"))["complete"])
+        self.assertEqual((len(self.sim.writes), len(self.second.writes)), (1, 1))
+
+    async def test_group_requires_matching_channel_for_every_light(self):
         await self.setup()
+        first, second = (self.l.get(P, item["device"]) for item in (self.first, self.other))
+        allow(self.d, P, "wled", first, session=self.s)
+        allow(self.d, P, "wled", second, auto=True)
+        self.assertFalse((await self.req("play", name="kino"))["complete"])
+        self.assertFalse(self.sim.writes or self.second.writes)
+        allow(self.d, P, "wled", second, session=self.s)
+        self.assertTrue((await self.req("play", name="kino"))["complete"])
+        self.assertTrue(self.sim.writes and self.second.writes)
+
+    async def test_group_rechecks_grant_after_inspection_before_first_write(self):
+        await self.setup(browser=True)
+        inspect = self.l.inspect
+
+        async def replace_grant(row):
+            snapshot = await inspect(row)
+            if row["device"] == self.other["device"]:
+                self.d.rights.forget(P, "wled", row)
+                allow(self.d, P, "wled", row, session=self.s)
+            return snapshot
+
+        with patch.object(self.l, "inspect", replace_grant):
+            self.assertFalse((await self.req("play", name="kino"))["complete"])
+        self.assertFalse(self.sim.writes or self.second.writes)
+        self.assertTrue((await self.req("play", name="kino"))["complete"])
+
+    async def test_clock_cannot_use_browser_permission_after_auto_revocation(self):
+        await self.setup(auto=True)
+        rid = await self.activate({"kind": "clock", "at": "21:00"})
+        row = self.l.get(P, self.other["device"])
+        self.d.rights.forget(P, "wled", row)
+        allow(self.d, P, "wled", row, session=self.s)
+        await self.house.tick(P)
+        self.assertFalse(self.sim.writes or self.second.writes)
+        self.assertFalse(self.house.state(P)["rules"][0]["enabled"])
+        allow(self.d, P, "wled", row, auto=True)
+        await self.house.tick(P)
+        self.assertFalse(self.sim.writes or self.second.writes)
+        await self.confirm(await self.req("resume", id=rid))
+        await self.house.tick(P)
+        self.assertTrue(self.sim.writes and self.second.writes)
+
+    async def test_automatic_health_and_schedule_bound_to_pairing(self):
+        await self.setup(two=False, auto=True)
+        rid = await self.activate({"kind": "clock", "at": "21:00"})
+        row = self.l.get(P, self.first["device"])
+        self.d.rights.forget(P, "wled", row)
+        with patch.object(self.l, "inspect", wraps=self.l.inspect) as inspect:
+            await self.house.health_check(P)
+            inspect.assert_not_awaited()
+            allow(self.d, P, "wled", row, auto=True)
+            await self.house.health_check(P)
+            inspect.assert_not_awaited()
+            await self.confirm(await self.req("resume", id=rid))
+            await self.house.health_check(P)
+            inspect.assert_awaited_once()
+        await self.confirm(await self.l.request(P, self.s, {"verb": "forget", "value": {"device": row["device"]}}))
+        await self.confirm(await self.l.request(P, self.s, {"verb": "pair", "value": dict(self.first, cap=4)}))
+        new = self.l.get(P, row["device"])
+        self.assertNotEqual(row["incarnation"], new["incarnation"])
+        allow(self.d, P, "wled", new, auto=True)
+        await self.house.tick(P)
+        self.assertFalse(self.sim.writes)
+        self.assertEqual(self.house.status[P, rid], "Gerät oder Freigabe geändert")
+
+    async def test_no_write_on_busy_or_changed_controller(self):
+        await self.setup(browser=True)
         self.second.state["pl"] = 3
         self.assertFalse((await self.req("play", name="kino"))["complete"])
         self.assertFalse(self.sim.writes or self.second.writes)
@@ -222,7 +305,7 @@ class House(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.sim.writes or self.second.writes)
 
     async def test_proof_and_scope(self):
-        await self.setup()
+        await self.setup(auto=True)
         with self.assertRaises(ValueError):
             await self.req(
                 "scene", name="evil", members=[self.members[0], self.members[0]]
@@ -245,7 +328,7 @@ class House(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.house.items(P, "rule"))
 
     async def test_sensor_edge_hysteresis_staleness_and_background(self):
-        await self.setup()
+        await self.setup(auto=True)
         rid = await self.activate()
         self.f.sessions.clear()
         await self.house.tick(P)
@@ -273,7 +356,7 @@ class House(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.sim.writes), 1)
 
     async def test_media_reconnect_not_play_event(self):
-        await self.setup()
+        await self.setup(auto=True)
         t = dict(self.trigger, field="playing", op="eq", value=True)
         rid = await self.activate(t)
         values = self.house.mqtt[P][1]["wohnzimmer-fenster"][2]
@@ -289,7 +372,7 @@ class House(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(self.sim.writes)
 
     async def test_clock_restart_dedup_and_notstopp(self):
-        await self.setup()
+        await self.setup(auto=True)
         rid = await self.activate({"kind": "clock", "at": "21:00"})
         self.f.sessions.clear()
         await self.house.tick(P)
@@ -302,7 +385,7 @@ class House(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.house.state(P), {"level": 0})
 
     async def test_user_off_has_priority_over_clock(self):
-        await self.setup()
+        await self.setup(auto=True)
         await self.activate({"kind": "clock", "at": "21:00"})
         await self.l.stop(P, "ecke")
         await self.house.tick(P)
@@ -310,7 +393,7 @@ class House(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Vorrang", self.house.state(P)["events"][0]["message"])
 
     async def test_conflict_blocks_both(self):
-        await self.setup()
+        await self.setup(auto=True)
         t = {"kind": "clock", "at": "21:00"}
         await self.activate(t)
         await self.confirm(
@@ -322,7 +405,7 @@ class House(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Gleichzeitige", self.house.state(P)["events"][0]["message"])
 
     async def test_aborted_during_preflight(self):
-        await self.setup()
+        await self.setup(auto=True)
         await self.activate({"kind": "clock", "at": "21:00"})
         inspect = self.l.inspect
 
@@ -335,7 +418,7 @@ class House(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.sim.writes or self.second.writes)
 
     async def test_partial_never_retries(self):
-        await self.setup()
+        await self.setup(auto=True)
         rid = await self.activate({"kind": "clock", "at": "21:00"})
         self.second.broken = True
         await self.house.tick(P)
@@ -345,25 +428,27 @@ class House(unittest.IsolatedAsyncioTestCase):
         self.assertIn("1 von 2", str(self.house.state(P)["events"]))
 
     async def test_mid_scene_policy_change_cannot_send_next(self):
-        await self.setup()
+        await self.setup(browser=True)
         issue = self.l.issue
 
-        async def revoke(*args):
-            result = await issue(*args)
+        async def revoke(*args, **kwargs):
+            result = await issue(*args, **kwargs)
             self.grant(4, house=0)
             return result
 
         self.l.issue = revoke
         self.assertFalse((await self.req("play", name="kino"))["complete"])
+        self.assertTrue(self.sim.writes)
         self.assertFalse(self.second.writes)
 
     async def test_learn_only_confirmed_observations_and_optout(self):
-        await self.setup(4, two=False)
+        await self.setup(4, two=False, browser=True, auto=True)
         row = self.l.rows(P)[0]
         for n in range(3):
             self.house.clock = lambda n=n: CLOCK + timedelta(days=n, minutes=n)
             if self.sim.state["on"]:
-                await self.l.issue(P, self.s, row, {"brightness": 20})
+                permit = self.d.rights.browser(P, self.s, "wled", row)
+                await self.l.issue(P, self.s, row, {"brightness": 20}, permit=permit)
             else:
                 await self.l.request(
                     P,
@@ -376,6 +461,11 @@ class House(unittest.IsolatedAsyncioTestCase):
                         },
                     },
                 )
+        self.assertFalse(self.house.items(P, "rule"))
+        self.assertTrue(self.house.state(P)["proposals"])
+        allow(self.d, P, "wled", row, adaptive=True)
+        key = self.ids[0]
+        self.house.adapt(P, key, self.house.sources(P)[1])
         rules = self.house.items(P, "rule")
         self.assertEqual(len(rules), 1)
         self.assertEqual(next(iter(rules.values()))["trigger"]["at"], "21:01")
@@ -388,7 +478,7 @@ class House(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.house.items(P, "rule"))
 
     async def test_auto_health_reports_fault_and_recovery_only(self):
-        await self.setup()
+        await self.setup(auto=True)
         await self.house.health_check(P)
         self.assertFalse(self.house.checks)
         await self.activate()
@@ -403,7 +493,7 @@ class House(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.sim.writes or self.second.writes)
 
     async def test_room_binding_revalidated_and_no_arbitrary_actions(self):
-        await self.setup()
+        await self.setup(browser=True)
         with self.assertRaises(ValueError):
             await self.req(
                 "scene",
@@ -423,7 +513,7 @@ class House(unittest.IsolatedAsyncioTestCase):
             await self.req("play", name="kino")
 
     async def test_level_three_proposal_not_armed(self):
-        await self.setup(3, False)
+        await self.setup(3, False, auto=True)
         for n in range(3):
             self.house.clock = lambda n=n: CLOCK + timedelta(days=n)
             self.house.manual(P, self.l.rows(P)[0], {"brightness": 23})
@@ -538,7 +628,8 @@ class Speech(speakers.Rig, unittest.IsolatedAsyncioTestCase):
     pair = light.Speech.pair
 
     async def test_personal_group_scene_command(self):
-        self.register(rights=["wled"])
+        ident = self.register(rights=["wled"])
+        allow(self.front.desk, self.p, "wled", self.l.get(self.p, light.PAIR["device"]), voice=ident)
         await self.arm()
         house = self.front.desk.house
         target = next(r for r in house.state(self.p)["devices"] if r["kind"] == "wled")

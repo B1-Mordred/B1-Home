@@ -45,7 +45,7 @@ def resume(displays, digest, now):
     p, name, room, profile, talk, camera, minutes, epoch, shared = row
     if w.epoch(p) != epoch or w.level(p, "terminals") < 4:
         return None
-    owners = [s for s in w.d.front.sessions.values() if w.valid(p, s)]
+    owners = [s for sid, s in w.d.front.sessions.items() if sid != "device" and w.valid(p, s)]
     if (len(owners) != 1 or talk and w.level(p, "speakers") < 3
             or camera and w.level(p, "vision", "cameras") < 3):
         return None

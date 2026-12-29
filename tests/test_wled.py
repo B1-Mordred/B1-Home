@@ -5,12 +5,12 @@ import json
 import time
 import unittest
 from copy import deepcopy
-from types import SimpleNamespace
 from unittest.mock import patch
 
 import test_jarvis55 as base
 import test_speakers as speakers
 from aiohttp import web
+from device_grants import allow
 
 from app.nodes import catalog
 from app.speakers import commands, profiles, terminal
@@ -238,8 +238,11 @@ class Lights(unittest.IsolatedAsyncioTestCase):
             {"action": "wled", "verb": verb, "value": {"device": "ecke", **params}},
         )
 
-    async def pair(self, **params):
-        return await self.confirm(await self.req("pair", **{**PAIR, **params}))
+    async def pair(self, *, auto=False, **params):
+        values = {**PAIR, **params}
+        result = await self.confirm(await self.req("pair", **values))
+        allow(self.d, P, "wled", self.l.get(P, values["device"]), session=self.s, auto=auto)
+        return result
 
     async def test_default_direct_commands_unconfirmed_pair_rejected(self):
         self.grant(2)
@@ -328,7 +331,7 @@ class Lights(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):
             await self.req("command", command=cmd)
         self.s["private"] = False
-        self.grant(4, home=1)
+        self.grant(1)  # Project ceiling also applies to an explicitly authorized browser.
         await self.req("simulate", command=cmd)
         with self.assertRaises(ValueError):
             await self.req("command", command=cmd)
@@ -385,7 +388,7 @@ class Lights(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([x["on"] for x in self.sim.writes], [False])
 
     async def test_snapshot_not_a_preset_macro_and_schedule_revoked(self):
-        await self.pair(cap=4)
+        await self.pair(cap=4, auto=True)
         await self.req(
             "command", command={"op": "chase", "color": "blau", "reverse": True}
         )
@@ -407,7 +410,7 @@ class Lights(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.sim.state["on"])
 
     async def test_once_only_scene_with_revalidation(self):
-        await self.pair(cap=4)
+        await self.pair(cap=4, auto=True)
         await self.req("command", command={"op": "solid", "color": "rot"})
         await self.confirm(await self.req("capture", name="abend"))
         await self.l.stop(P, "ecke")
@@ -424,7 +427,7 @@ class Lights(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.sim.state["on"] or self.l.jobs)
 
     async def test_timer_executes_or_cancels_and_emergency_latches(self):
-        await self.pair(cap=3)
+        await self.pair(cap=3, auto=True)
         await self.req("command", command={"op": "solid"})
         await self.req("timer", minutes=2)
         with self.assertRaises(ValueError):
@@ -473,7 +476,8 @@ class Speech(speakers.Rig, unittest.IsolatedAsyncioTestCase):
 
     async def test_verified_browser_and_usb_without_pin_ambiguity_and_off(self):
         self.cap(2)
-        self.register(role="guest", rights=["wled"])
+        ident = self.register(role="guest", rights=["wled"])
+        allow(self.front.desk, self.p, "wled", self.l.get(self.p, "ecke"), voice=ident)
         await self.arm()
         self.text = "Stelle die Eckleuchte auf 30 Prozent Warmweiß."
         self.assertIn("bestätigt", (await (await self.speak()).json())["answer"])
@@ -487,6 +491,7 @@ class Speech(speakers.Rig, unittest.IsolatedAsyncioTestCase):
         await self.speak(3)
         self.assertEqual(self.sim.writes[-1]["seg"][1]["start"], 14)
         await self.pair({"device": "regal", "name": "regal"})
+        allow(self.front.desk, self.p, "wled", self.l.get(self.p, "regal"), voice=ident)
         self.text = "WLED aus"
         self.assertIn("eindeutige", (await (await self.speak(4)).json())["answer"])
         self.assertEqual(len(self.sim.writes), 3)
@@ -495,7 +500,8 @@ class Speech(speakers.Rig, unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.sim.state["on"] or self.up.requests)
 
     async def test_uncertain_transcript_and_revocation_while_connecting(self):
-        self.register(rights=["wled"])
+        ident = self.register(rights=["wled"])
+        allow(self.front.desk, self.p, "wled", self.l.get(self.p, "ecke"), voice=ident)
         await self.arm()
         self.text = "Schalte die Eckleuchte an"
 
@@ -542,7 +548,9 @@ class Speech(speakers.Rig, unittest.IsolatedAsyncioTestCase):
 
     async def test_verified_private_room_only(self):
         self.front.desk.world.enabled = True
-        person = SimpleNamespace(ident="member", rights=("wled",), level=3)
+        ident = self.register(role="family", rights=["wled"])
+        person = next(self.h.vault.profiles(self.p))
+        allow(self.front.desk, self.p, "wled", self.l.get(self.p, "ecke"), voice=ident)
         room = {"p": self.p, "name": "flur", "identity": "a"}
         from app.world.terminal import voice_access
 

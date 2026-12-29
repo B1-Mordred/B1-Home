@@ -88,7 +88,7 @@ class Regulator:
         self.runs = {}
         self.last = {}
 
-    def check(self, p, q, *, dry=False, run=None):
+    def check(self, p, q, *, dry=False, run=None, waiting=False):
         needed = 1 if dry else 4 if q["adaptive"] or q["standby"] else 3
         self.w.require(p, needed, "regulation", "rules", "home", "nodes")
         if not self.h.enabled or not self.h.online or not self.w.d.automation:
@@ -106,8 +106,14 @@ class Regulator:
             routines.guard(self.w.d.life, p, run)
         devices = {dev: self.h.get(p, dev) for dev in ids(q)}
         part, measure, unit = CHANNEL[q["output"]]
+        permissions = {}
         for dev, r in devices.items():
             self.h.require(p, needed, r, "rules")
+            if dev in q["outputs"] and not dry:
+                if run:
+                    run["permits"][dev].check(r)
+                else:
+                    permissions[dev] = self.w.d.rights.automatic(p, "nodes", r).serial
             if r["room"] != q["room"] or r["rule"] or dev in self.h.jobs:
                 raise ValueError()
             if dev in (q["sensor"], q["standby"]):
@@ -145,18 +151,20 @@ class Regulator:
             self.h.ready(devices[q["motion"]])["values"].get("motion") != 1
             or occupied["value"] is not True
         ):
-            if not dry:
+            if not dry and not waiting:
                 raise ValueError()
         return dict(
+            permissions=permissions,
             devices=devices, value=current, unit=unit, occupied=occupied["value"] is True, n=frame["n"]
         )
 
     def signature(self, r):
         return c.digest([r["binding"], r["generation"], r["spec"], r["room"], r["active"], r["cap"]])
 
-    def preview(self, p, a, dry=False):
+    def preview(self, p, a, dry=False, *, waiting=False):
+        # Waiting relaxes only the occupancy requirement. Only simulations are read-only.
         q = settings(a)
-        view = self.check(p, q, dry=dry)
+        view = self.check(p, q, dry=dry, waiting=waiting)
         if q["watts"] * 15 / 3600 >= q["wh"]:
             raise ValueError()
         names = {k: r["name"] for k, r in view["devices"].items()}
@@ -165,6 +173,8 @@ class Regulator:
         if tests != ([q["step"], 0, 0] if q["output"] == "led" else [0, 0, q["step"]]):
             raise ValueError()
         proof = {k: self.signature(r) for k, r in view["devices"].items()}
+        if not dry:
+            proof["permissions"] = view["permissions"]
         step = adjust(q, 0, view["value"], q["step"]) if view["occupied"] else 0
         text = (
             f"{q['room']} · {q['low']}–{q['high']} {unit} · Messung {names[q['sensor']]} · Bewegung {names[q['motion']]}\n"
@@ -184,9 +194,13 @@ class Regulator:
 
     def start(self, p, s, data):
         q = data["config"]
+        permits = {dev: self.w.d.rights.automatic(p, "nodes", self.h.get(p, dev)) for dev in q["outputs"]}
+        if {dev: grant.serial for dev, grant in permits.items()} != data["proof"].get("permissions"):
+            raise ValueError()
         now = time.monotonic()
         run = dict(
             config=q,
+            permits=permits,
             id=secrets.token_hex(12),
             session=s,
             epoch=self.w.epoch(p),
@@ -333,7 +347,8 @@ class Regulator:
         for dev in q["outputs"]:
             device = view["devices"][dev]
             if not r["level"]:
-                self.h.start(device, dict(output=q["output"], level=new, duration=q["seconds"]), False)
+                self.h.start(device, dict(output=q["output"], level=new, duration=q["seconds"]), False,
+                             permit=r["permits"][dev])
                 self.h.lease[dev].update(world=r["id"], until=r["end"])
             else:
                 cmd = self.h.lease[dev]

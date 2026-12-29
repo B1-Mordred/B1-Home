@@ -136,6 +136,7 @@ def reset(session):
     session.pop("mediaGrant", None)
     session.pop("mediaProfiles", None)
     session.pop("deviceGrant", None)
+    session.pop("stationRequest", None)
     session.pop("searchVersions", None)
     lookup = session.pop("autoLookup", None)
     if lookup:
@@ -397,6 +398,7 @@ class Knowledge:
                         state.pop("mediaGrant",None)
                         state.pop("mediaProfiles",None)
                         state.pop("deviceGrant",None)
+                        state.pop("stationRequest",None)
                         if getattr(self.front,"desk",None):
                             self.front.desk.discard_device_preview(state)
             if getattr(self.front, "rooms", None):

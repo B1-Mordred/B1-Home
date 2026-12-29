@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 import test_jarvis70 as base
+from device_grants import allow
 from test_jarvis70 import GOAL, LIGHT, MOTION, PAIR, ROOM, SENSOR, SPARE, P, Q
 
 from app.life import Life
@@ -228,8 +229,48 @@ class Personal(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("flash", [x[0] for x in self.calls])
         self.assertEqual(len(self.h.releases(self.h.get(P, base.base.DEV))), 1)
 
+    def replace_output_grant(self):
+        row = self.h.get(P, base.SECOND)
+        self.d.rights.forget(P, "nodes", row)
+        allow(self.d, P, "nodes", row, auto=True)
+
+    async def test_house_waiting_cannot_reuse_replaced_output_permission(self):
+        await self.setup_devices(authorize_outputs=True)
+        await self.feed(motion=0)
+        await self.approve("house", control=Q, minutes=10)
+        self.l.tick()
+        self.assertIn(P, self.l.house)
+        self.assertFalse(self.w.control.runs)
+        self.replace_output_grant()
+        await self.feed()
+        self.l.tick()
+        self.assertFalse(self.w.control.runs or self.h.lease or self.l.house)
+        await self.approve("house", control=Q, minutes=10)
+        self.l.tick()
+        self.assertIn(P, self.w.control.runs)
+
+    async def test_house_and_controller_reject_replaced_output_in_preview(self):
+        await self.setup_devices(authorize_outputs=True)
+        for verb in ("house", "control"):
+            with self.subTest(verb=verb):
+                pre = (await self.pre("house", control=Q, minutes=10)
+                       if verb == "house" else await self.req("control", **Q))
+                self.replace_output_grant()
+                with self.assertRaises(ValueError):
+                    await self.confirm(pre)
+                self.assertFalse(self.w.control.runs or self.h.lease or self.l.house)
+
+    async def test_house_requires_every_output_while_waiting(self):
+        await self.setup_devices(authorize_outputs=True)
+        await self.feed(motion=0)
+        self.d.rights.forget(P, "nodes", self.h.get(P, base.SECOND))
+        self.assertIn("Simulation", (await self.req("simulate", **Q))["text"])
+        with self.assertRaisesRegex(ValueError, "Automatik für dieses Gerät"):
+            await self.pre("house", control=Q, minutes=10)
+        self.assertFalse(self.w.control.runs or self.h.lease or self.l.house)
+
     async def test_house_occupancy_vacuum_interlock_then_budget_stop(self):
-        await self.setup_devices()
+        await self.setup_devices(authorize_outputs=True)
         await self.feed(motion=0)
         await self.approve("house", control=Q, minutes=10)
         self.l.tick()
@@ -248,7 +289,7 @@ class Personal(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.h.lease)
 
     async def test_house_foreign_change_manual_stop_and_no_restart(self):
-        await self.setup_devices()
+        await self.setup_devices(authorize_outputs=True)
         await self.approve("house", control=Q, minutes=10)
         self.w.halt(P, "off")
         self.l.tick()
@@ -359,7 +400,7 @@ class Personal(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("feed", await self.t.exchange("poll", key, {}))
 
     async def test_independent_latched_emergency(self):
-        await self.setup_devices()
+        await self.setup_devices(authorize_outputs=True)
         await self.approve("profile", **PROFILE)
         await self.approve("follow", **FOLLOW)
         await self.pair("alpha")
@@ -487,7 +528,7 @@ class Personal(unittest.IsolatedAsyncioTestCase):
         self.d.initiative.pause(P, 10)
         self.assertFalse(self.l.follow)
         self.grant(4)
-        await self.setup_devices()
+        await self.setup_devices(authorize_outputs=True)
         await self.approve("house", control=Q, minutes=20)
         self.s["expiry"] = time.monotonic() - 1
         self.l.tick()
@@ -496,7 +537,7 @@ class Personal(unittest.IsolatedAsyncioTestCase):
     async def test_real_valetudo_interlock_and_stale_status(self):
         import test_valetudo as vac
 
-        await self.setup_devices()
+        await self.setup_devices(authorize_outputs=True)
         sim = vac.Sim()
         v = self.d.vacuum
         v.enabled = True
@@ -556,7 +597,7 @@ class Personal(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.l.testing)
 
     async def test_house_quiet_at_dispatch_drops_outputs_without_scheduler(self):
-        await self.setup_devices()
+        await self.setup_devices(authorize_outputs=True)
         await self.approve("house", control=Q, minutes=20)
         self.l.tick()
         await self.feed()

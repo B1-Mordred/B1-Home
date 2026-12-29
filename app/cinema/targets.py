@@ -5,6 +5,7 @@ import base64
 import itertools
 import json
 import re
+import secrets
 import socket
 import uuid
 from pathlib import Path
@@ -14,7 +15,7 @@ from xml.sax.saxutils import escape
 from aiohttp import Fingerprint
 from defusedxml.ElementTree import fromstring
 
-from ..nodes.catalog import address
+from ..nodes.catalog import address, digest
 from .library import Problem, bounded, clean, number
 
 RENDERER = "urn:schemas-upnp-org:device:MediaRenderer:1"
@@ -87,6 +88,8 @@ class Target:
         self.mode = row["type"]
         self.http = http
         self.file = store / (row["id"] + ".pair")
+        self.pairing = (json.loads(self.file.read_text()).get("incarnation", "")
+                        if self.mode == "samsung" and self.file.is_file() else "")
         self.services = {}
         self.identity = ("", "", "")
         self.cast = None
@@ -117,12 +120,16 @@ class Target:
             actions += ["pair", "plex", "off", "louder", "quieter", "mute", "hdmi"]
         if self.mode == "cast":
             actions += ["louder", "quieter", "mute"]
+        mac = (self.row.get("mac") or "").replace(":", "").lower()
+        wake = self.row.get("autoWake") is True
         return {
             "id": self.row["id"],
+            "binding": digest([self.pairing, mac, wake] + [self.row.get(k) for k in (
+                "project", "id", "type", "ip", "client", "uuid", "sha256", "description")]),
             "name": self.row["name"],
             "room": self.row["room"],
             "type": self.mode,
-            "autoWake": self.row.get("autoWake") is True,
+            "autoWake": wake,
             "actions": actions,
         }
 
@@ -152,11 +159,13 @@ class Target:
                     raise Problem("Samsung hat die Kopplung abgelehnt.")
                 token = str(event.get("data", {}).get("token") or params.get("token", ""))
                 if op == "pair":
-                    result = json.dumps({"pin": pin, "token": token, "host": self.ip})
+                    result = json.dumps({"pin": pin, "token": token, "host": self.ip,
+                                         "incarnation": secrets.token_hex(16)})
                     if defer:
                         return result
                     self.file.write_text(result)
                     self.file.chmod(0o600)
+                    self.pairing = json.loads(result)["incarnation"]
                     return
                 if op == "plex":
                     payload = {

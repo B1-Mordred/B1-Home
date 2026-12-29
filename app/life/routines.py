@@ -147,7 +147,7 @@ def vacuum_busy(life, p):
 def prepare(life, p, a):
     c.fields(a, ("control", "minutes"))
     ctrl = life.w.control
-    trial = ctrl.preview(p, a["control"], dry=True)
+    trial = ctrl.preview(p, a["control"], waiting=True)
     q = trial["config"]
     tier = 4 if q["adaptive"] or q["standby"] else 3
     life.w.require(p, tier, "journey", "household", "regulation", "home", "nodes", "rules")
@@ -178,7 +178,7 @@ def supervise(life, p, ticket):
         guard(life, p, run)
         return
     q = ticket["config"]
-    if run or life.w.control.preview(p, q, dry=True)["proof"] != ticket["proof"]:
+    if run or ctrl.preview(p, q, waiting=True)["proof"] != ticket["proof"]:
         raise ValueError()
     if life.quiet(p) or vacuum_busy(life, p):
         ticket["state"] = "Warte auf Ende von Ruhezeit oder Reinigung"

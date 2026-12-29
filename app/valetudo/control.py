@@ -121,7 +121,10 @@ class Vacuums:
             and not self.d.initiative.private(p)
         )
 
-    def level(self, p, r=None, auto=False):
+    def level(self, p, r=None, auto=False, *, permit=None):
+        if permit and not auto:
+            permit.check(r, 3)
+            return self.d.rights.level(p, "vacuum", r)
         if not self.available(p) or auto and not self.d.automation:
             return 0
         tools = ("vacuum", "nodes", "home") + (("rules",) if auto else ())
@@ -135,18 +138,20 @@ class Vacuums:
             "enabled": self.available(p),
             "level": level,
             "devices": [
-                {"device": r["device"], "cap": r["cap"], "level": self.level(p, r)} for r in self.rows(p)
+                {"device": r["device"], "cap": r["cap"], "level": self.level(p, r),
+                 "control": self.d.rights.allowed(p, setup, "vacuum", r)} for r in self.rows(p)
+                if level or manage or self.d.rights.allowed(p, setup, "vacuum", r)
             ]
-            if level or manage
+            if self.available(p)
             else [],
         }
 
-    def check(self, p, s, n=1):
+    def check(self, p, s, n=1, *, permit=None, row=None):
         if (
             s.get("project") != p
             or s.get("private")
             or s.get("expiry", float("inf")) <= time.monotonic()
-            or self.level(p) < n
+            or self.level(p, row, permit=permit) < n
         ):
             raise ValueError()
 
@@ -235,9 +240,10 @@ class Vacuums:
             return "Ein Auftrag ist noch aktiv."
         return ""
 
-    async def inspect(self, p, s, dev, include_map=True):
-        self.check(p, s)
+    async def inspect(self, p, s, dev, include_map=True, *, permit=None):
         r = self.get(p, dev)
+        # A disabled device may show its local ceiling, without contacting the adapter.
+        self.check(p, s, permit=permit, row=r if permit else None)
         data = {
             "project": p,
             "device": dev,
@@ -246,14 +252,15 @@ class Vacuums:
             "cap": r["cap"],
             "ready": False,
         }
-        if not data["level"]:
+        data["control"] = bool(permit)
+        if not data["level"] and not permit:
             return data
         try:
             view = await self.transport(r, "view", map=include_map)
         except knowledge.UNAVAILABLE:
             view = {"ready": False}
-        self.check(p, s)
-        if not self.current(r) or not self.level(p, r):
+        self.check(p, s, permit=permit, row=r)
+        if not self.current(r) or not self.level(p, r, permit=permit):
             raise ValueError()
         job = self.jobs.get(dev)
         rule = self.arms.get(dev)
@@ -263,7 +270,8 @@ class Vacuums:
         events = [
             {"stamp": t, "text": m}
             for t, m in self.db.execute(
-                "SELECT stamp,text FROM vacuum_events WHERE project=? ORDER BY id DESC LIMIT 12", (p,)
+                "SELECT stamp,text FROM vacuum_events WHERE project=? AND instr(text,?)=1 "
+                "ORDER BY id DESC LIMIT 12", (p, dev + " · ")
             )
         ]
         data.update(view)
@@ -316,7 +324,7 @@ class Vacuums:
         v.wire(key, arg, view)
         return key, arg, mode
 
-    def plan(self, r, op, value, view, *, setup=None):
+    def plan(self, r, op, value, view, *, setup=None, permit=None):
         """Resolve only approved local names, never treat robot-provided strings as instructions."""
         dev, p = r["device"], r["project"]
         if op in ("limit", "pair"):
@@ -326,7 +334,7 @@ class Vacuums:
         if op in ("forget", "disarm"):
             c.fields(value, ("device",))
             return {}
-        if self.level(p, r) < (1 if op == "simulate" else 2):
+        if self.level(p, r, permit=permit) < (1 if op == "simulate" else 2):
             raise ValueError()
         if op == "unlink":
             c.fields(value, ("device", "kind", "name"))
@@ -383,11 +391,12 @@ class Vacuums:
             result["schedule"] = schedule(value["schedule"])
         return result
 
-    async def validate(self, p, s, op, value):
+    async def validate(self, p, s, op, value, *, permit=None):
         manage = op in ("pair", "limit", "forget") and self.available(p) and self.d.device_setup(p, s)
-        if not manage:
-            self.check(p, s, 1 if op == "simulate" else 2)
         dev = v.ident(value["device"])
+        direct = permit if op == "command" else None
+        if not manage:
+            self.check(p, s, 1 if op == "simulate" else 2, permit=direct, row=self.get(p, dev) if direct else None)
         marker = self.marker(p)
         view = {}
         if op == "pair":
@@ -406,7 +415,7 @@ class Vacuums:
         else:
             r = self.get(p, dev)
             if op in ("rule", "command", "simulate", "link", "area"):
-                if not self.level(p, r):
+                if not self.level(p, r, permit=direct):
                     raise ValueError()
                 view = await self.transport(r, "view")
             if not self.current(r):
@@ -419,12 +428,14 @@ class Vacuums:
             if not self.available(p) or not self.d.device_setup(p, s):
                 raise ValueError()
         else:
-            self.check(p, s, 1 if op == "simulate" else 2)
+            self.check(p, s, 1 if op == "simulate" else 2, permit=direct, row=r if direct else None)
+        if permit:
+            permit.check(r)
         if self.marker(p) != marker:
             raise ValueError()
-        if op == "command" and self.level(p, r) < 3 or op == "rule" and self.level(p, r, True) < 4:
+        if op == "command" and self.level(p, r, permit=direct) < 3 or op == "rule" and self.level(p, r, True) < 4:
             raise ValueError()
-        plan = self.plan(r, op, value, view, setup=s if manage else None)
+        plan = self.plan(r, op, value, view, setup=s if manage else None, permit=direct)
         title = TITLES[plan["command"]["action"]] if op in ("command", "simulate") else TITLES[op]
         detail = f"{p} · {dev}\n{title}\n"
         if op in ("command", "simulate", "rule"):
@@ -467,14 +478,22 @@ class Vacuums:
         signature = c.digest([p, marker, op, value, r["link"], r["generation"], view.get("basis"), plan])
         return r, view, plan, detail, signature
 
-    async def request(self, p, s, a):
+    async def request(self, p, s, a, *, permit=None):
         op = a["verb"]
         if op == "view":
-            return await self.inspect(p, s, v.ident(a["device"]))
+            dev = v.ident(a["device"])
+            row = self.get(p, dev)
+            if self.d.rights.allowed(p, s, "vacuum", row):
+                permit = self.d.rights.browser(p, s, "vacuum", row)
+            return await self.inspect(p, s, dev, permit=permit)
         value = json.loads(c.dump(a["value"]))
         if len(c.dump(value)) > 4096:
             raise ValueError()
-        _, _, _, detail, proof = await self.validate(p, s, op, value)
+        if op in ("command", "rule"):
+            row = self.get(p, value["device"])
+            permit = (self.d.rights.automatic(p, "vacuum", row) if op == "rule"
+                      else permit or self.d.rights.browser(p, s, "vacuum", row))
+        _, _, _, detail, proof = await self.validate(p, s, op, value, permit=permit)
         if op == "simulate":
             return {"text": "Simulation · kein Gerätebefehl\n" + detail}
         token = secrets.token_urlsafe(24)
@@ -483,7 +502,7 @@ class Vacuums:
             token,
             time.monotonic() + 60,
             "vacuum",
-            {"op": op, "value": value, "proof": proof, "deadline": time.monotonic() + 60},
+            {"op": op, "value": value, "proof": proof, "deadline": time.monotonic() + 60, "permit": permit},
             self.marker(p)[0],
         )
         return {"preview": detail, "token": token, "sensitive": True}
@@ -491,7 +510,8 @@ class Vacuums:
     async def commit(self, p, s, saved, data):
         authority.credentials(self.d.front, data.get("code", ""))
         op = saved["op"]
-        r, view, plan, _, proof = await self.validate(p, s, op, saved["value"])
+        permit = saved.get("permit")
+        r, view, plan, _, proof = await self.validate(p, s, op, saved["value"], permit=permit)
         if time.monotonic() >= saved["deadline"]:
             raise ValueError()
         if proof != saved["proof"]:
@@ -503,10 +523,10 @@ class Vacuums:
         dev = r["device"]
         if op == "command":
             self.revision(p)
-            return {"text": await self.issue(r, view, plan["command"])}
+            return {"text": await self.issue(r, view, plan["command"], permit=permit)}
         with self.db:
             if op == "pair":
-                r.update(cap=plan["cap"], generation=secrets.token_hex(16))
+                r.update(cap=plan["cap"], generation=secrets.token_hex(16), incarnation=secrets.token_hex(16))
                 self.db.execute("INSERT INTO vacuums VALUES(?,?,?)", (p, dev, c.dump(r)))
                 self.revision(p)
                 self.event(r, "Gebunden · Stufe " + str(r["cap"]))
@@ -514,6 +534,7 @@ class Vacuums:
                 if self.cancel(r, TITLES[op]):
                     self.spawn(self.safe_stop(r))
                 if op == "forget":
+                    self.d.rights.forget(p, "vacuum", r)
                     self.survey.forget(r)
                     self.d.house.drop(p, "twin", lan.key("vacuum", dev))
                     self.db.execute("DELETE FROM vacuums WHERE device=? AND project=?", (dev, p))
@@ -526,7 +547,7 @@ class Vacuums:
                 elif op == "rule":
                     rule = plan["schedule"]
                     rule.update(
-                        command=plan["command"],
+                        command=plan["command"], permit=permit,
                         until=time.monotonic() + GRANT_SECONDS,
                         connection=view["connection"],
                         fixed=plan.get("fixed"),
@@ -546,13 +567,18 @@ class Vacuums:
                 return False
         return True
 
-    async def issue(self, r, view, command, auto=False, job=None):
+    async def issue(self, r, view, command, auto=False, job=None, *, permit=None):
         p, dev = r["project"], r["device"]
+        if job:
+            permit = job["permit"]
+        if not permit:
+            raise ValueError()
+        permit.check(r)
         if (
             dev in self.stopping
             or dev in self.pending
             or not self.current(r)
-            or self.level(p, r, auto) < (4 if auto else 3)
+            or self.level(p, r, auto, permit=permit) < (4 if auto else 3)
             or auto
             and (
                 dev not in self.arms
@@ -580,7 +606,7 @@ class Vacuums:
             limit = self.arms[dev]["minutes"] if auto else 150
             job = {
                 "run": secrets.token_hex(16),
-                "auto": auto,
+                "auto": auto, "permit": permit,
                 "until": time.monotonic() + limit * 60,
                 "command": command,
                 "epoch": self.marker(p)[1],
@@ -612,10 +638,11 @@ class Vacuums:
                 until=time.monotonic() + 3,
                 basis=view["basis"],
             )
+            permit.check(r)
             if (
                 self.jobs.get(dev) is not job
                 or not self.current(r)
-                or self.level(p, r, auto) < (4 if auto else 3)
+                or self.level(p, r, auto, permit=permit) < (4 if auto else 3)
             ):
                 raise ValueError()
             job["seq"] = result["seq"]
@@ -642,8 +669,10 @@ class Vacuums:
         dev, p = r["device"], r["project"]
         key = job["key"]
         auto = job["auto"]
+        permit = job["permit"]
+        permit.check(r)
         if (
-            self.level(p, r, auto) < (4 if auto else 3)
+            self.level(p, r, auto, permit=permit) < (4 if auto else 3)
             or job["epoch"] != self.marker(p)[1]
             or job["generation"] != r["generation"]
             or job["connection"] != view["connection"]
@@ -666,7 +695,7 @@ class Vacuums:
                 raise ValueError()
         if key in v.STARTS and view["call"] is True:
             if view["state"] == "cleaning":
-                await self.issue(r, view, {"action": "pause"})
+                await self.issue(r, view, {"action": "pause"}, permit=permit)
                 return
             raise ValueError()
         field = key if key in v.PRESETS else "dock" if key == "empty" else "state"
@@ -734,13 +763,16 @@ class Vacuums:
         job = self.jobs.get(dev)
         arm = self.arms.get(dev)
         try:
-            if self.level(p, r) < 1:
+            if arm:
+                arm["permit"].check(r)
+            permit = job.get("permit") if job and not job["auto"] else None
+            if self.level(p, r, permit=permit) < 1:
                 raise ValueError()
             view = await self.transport(r, "view")
             if (
                 not self.current(r)
                 or dev in self.pending
-                or not self.level(p, r)
+                or not self.level(p, r, permit=permit)
                 or self.jobs.get(dev) is not job
                 or self.arms.get(dev) is not arm
             ):
@@ -794,7 +826,7 @@ class Vacuums:
                 and (view["battery"] or 0) >= 50
                 and view["dock"] in (None, "idle")
             ):
-                await self.issue(r, view, arm["command"], True)
+                await self.issue(r, view, arm["command"], True, permit=arm["permit"])
         except Exception:  # noqa: BLE001 - any monitoring failure must revoke the running job
             self.away.pop(dev, None)
             self.observed.pop(dev, None)

@@ -2,6 +2,8 @@
 import base64
 from datetime import datetime, timedelta
 import json
+import os
+from device_grants import allow
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -419,9 +421,16 @@ class Organizer(unittest.IsolatedAsyncioTestCase):
         async def service(p,action,**kw):
             if action=="options":
                 return dict(entities=h["entities"])
+            if action=="controls":
+                return connections.controls(h)
+            if action=="prepareLight":
+                return {"ticket":"synthetic"}
             seen.append((action,kw))
             return {"text":"ok"}
-        with patch("app.connections.call",service):
+        with patch("app.connections.call",service),patch.dict(os.environ,B1_CONNECT_ENABLED="true"):
+            (target,)=connections.controls(h)
+            self.assertEqual(target["id"],"fan.office")
+            allow(self.d,self.p,"ha",target,session=self.s)
             for entity,value in [("sensor.room",30),("fan.other",20),("fan.office",101)]:
                 with self.assertRaises(ValueError):
                     await self.ask("light",entity=entity,state="level",levelValue=value,cap=4)

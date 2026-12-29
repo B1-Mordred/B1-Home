@@ -12,6 +12,7 @@ import test_jarvis65 as nodes
 import test_location as location
 import test_valetudo as vac
 import test_wled as light
+from device_grants import allow
 
 P = base.P
 
@@ -111,6 +112,7 @@ class DeviceSetup(unittest.IsolatedAsyncioTestCase):
         self.grant(4, wled=2, home=2, nodes=2)
         await self.setup_mode()
         await self.confirm(await self.req("wled", "pair", **light.PAIR, cap=2))
+        allow(self.d, P, "wled", self.d.wled.get(P, "ecke"), session=self.s)
         command = dict(device="ecke", command=dict(op="solid", color="rot", brightness=30))
         await self.req("wled", "command", **command)
         self.assertEqual(len(self.light.writes), 1)
@@ -125,6 +127,7 @@ class DeviceSetup(unittest.IsolatedAsyncioTestCase):
         change = dict(device="ecke", name="tischlicht", room="salon", cap=3, maximum=60)
         await self.confirm(await self.req("wled", "limit", **change))
         row = self.d.wled.get(P, "ecke")
+        allow(self.d, P, "wled", row, session=self.s)
         self.assertEqual((row["cap"], row["room"], self.d.wled.level(P, row)), (3, "salon", 2))
         await self.req("wled", "command", device="ecke", command=dict(op="solid", color="rot"))
         for verb in ("unlock", "lock"):

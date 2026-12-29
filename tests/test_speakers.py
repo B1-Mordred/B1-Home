@@ -522,14 +522,46 @@ class Flow(Rig, unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.control("approve", token=token)).status, 403)
         self.assertEqual(count(), 1)
 
+    async def test_profile_distinguishes_direct_actions_from_tool_limits(self):
+        desk = self.front.desk
+        desk.set_policy(self.p, 4, dict(speakers=4, home=0, wled=0, nodes=0, cinema=0))
+        self.register(rights=["light", "wled", "nodes", "cinema"])
+        before = desk.policy.view(self.p)
+        rows = (await (await self.control("list")).json())["profiles"][0]["access"]
+        direct = next(r for r in rows if "Direkte Bedienung" in r)
+        for label in ("Lichtvorschläge", "WLED", "ESP", "Mediengerät", "Gerätefreigabe"):
+            self.assertIn(label, direct)
+        blocked = " ".join(r for r in rows if "Gesperrt" in r)
+        self.assertNotIn("Lichtvorschläge", blocked)
+        self.assertIn("WLED-Status", blocked)
+        self.assertIn("Smart Home auf 0", blocked)
+        desk.set_policy(self.p, 4, dict(before["tools"], speakers=2))
+        rows = (await (await self.control("list")).json())["profiles"][0]["access"]
+        direct = next(r for r in rows if "Direkte Bedienung" in r)
+        self.assertIn("WLED", direct)
+        self.assertNotIn("Lichtvorschläge", direct)
+        self.assertTrue(any("Lichtvorschläge" in r and "auf 2" in r for r in rows))
+        self.assertFalse(self.h.pending or self.up.requests)
+
     async def test_light_owner_review_and_no_broad_home_actions(self):
-        self.register()
+        from device_grants import allow
+        self.front.desk.set_policy(self.p, 4, dict(speakers=4, home=0))
+        who = self.register()
         self.bypass_signal()
         await self.arm()
         actions = []
+        lamp = dict(id="light.arbeitszimmer", binding="a" * 64)
+        gate = dict(id="switch.tor", binding="b" * 64)
+        desk = self.front.desk
+        self.assertNotIn("voice", desk.rights.channels("ha", gate))
+        self.startpatch(patch.dict("os.environ", B1_CONNECT_ENABLED="true"))
 
         async def bridge(project, op, **kw):
             actions.append((op, kw))
+            if op == "controls":
+                return [gate, lamp]
+            if op == "prepareLight":
+                return {"ticket": "synthetic"}
             return (
                 {"entities": ["switch.tor", "light.arbeitszimmer"]} if op == "options" else {"text": "OK"}
             )
@@ -537,14 +569,25 @@ class Flow(Rig, unittest.IsolatedAsyncioTestCase):
         with patch("app.connections.call", side_effect=bridge):
             self.text = "Schalte das Licht im Tor ein"
             self.assertEqual((await self.speak()).status, 403)
+            self.text = "Schalte das Licht im Arbeitszimmer ein."
+            self.assertEqual((await self.speak(2)).status, 403)
+            allow(desk, self.p, "ha", lamp, voice=who)
+            self.text = "Mach das Licht im Arbeitszimmer aus."
+            reply = await self.speak(3)
+            self.assertEqual(reply.status, 200)
+            self.assertTrue(self.h.pending, (await reply.json()).get("answer"))
+            token = next(iter(self.h.pending))
+            desk.rights.forget(self.p, "ha", lamp)
+            self.assertEqual((await self.control("approve", token=token)).status, 403)
+            allow(desk, self.p, "ha", lamp, voice=who)
             self.text = "Schalte das Licht im Arbeitszimmer aus."
-            self.assertEqual((await self.speak(2)).status, 200)
+            self.assertEqual((await self.speak(4)).status, 200)
             self.assertFalse([x for x in actions if x[0] == "light"])
             token = next(iter(self.h.pending))
             self.assertEqual((await self.control("approve", token=token)).status, 200)
         self.assertEqual(
             [kw for op, kw in actions if op == "light"],
-            [dict(entity="light.arbeitszimmer", state="off", level=None)],
+            [dict(entity="light.arbeitszimmer", state="off", level=None, binding=lamp["binding"], ticket="synthetic")],
         )
 
     async def test_camera_response_ptz_and_epoch(self):

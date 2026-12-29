@@ -12,6 +12,7 @@ from unittest.mock import AsyncMock, patch
 
 import test_speakers as speakers
 import test_wled as base
+from device_grants import allow
 from zeroconf import ServiceInfo, ServiceStateChange
 
 from app.nodes import discovery, rpc
@@ -183,6 +184,7 @@ class Discovery(unittest.IsolatedAsyncioTestCase):
         await self.sim.notify()
         await self.discovery.refresh()
         row = self.l.get(P, DEV)
+        allow(self.d, P, "wled", row, session=self.s)
         self.assertEqual((row["cap"], row["maximum"], row["unnamed"]), (2, 60, True))
         self.assertFalse(self.sim.writes)
         public = self.l.state(P)
@@ -236,6 +238,7 @@ class Discovery(unittest.IsolatedAsyncioTestCase):
     async def test_old_manual_mapping_moves_without_repair(self):
         self.sim.gw = gateway.Gateway({"ecke": IP}, self.sim.directory)
         await self.confirm(await self.req("pair", name="eckleuchte"))
+        allow(self.d, P, "wled", self.l.get(P, "ecke"), session=self.s)
         self.sim.broken_fx = True
         await self.sim.notify({MAC: NEW})
         await self.discovery.refresh()
@@ -287,6 +290,7 @@ class Discovery(unittest.IsolatedAsyncioTestCase):
         await self.sim.notify()
         await self.discovery.refresh()
         self.assertTrue(self.l.state(P)["devices"][0]["changed"])
+        allow(self.d, P, "wled", self.l.get(P, DEV), session=self.s)
         with self.assertRaises(ValueError):
             await self.req("command", device=DEV, command={"op": "solid"})
         self.assertFalse(self.sim.writes)
@@ -352,6 +356,7 @@ class Naming(speakers.Rig, unittest.IsolatedAsyncioTestCase):
         second = await self.say(2, "Eckleuchte im Wohnzimmer.", follow=token)
         self.assertIn("eingerichtet", second)
         record = self.l.get(self.p, DEV)
+        allow(self.front.desk, self.p, "wled", record, voice=next(self.h.vault.profiles(self.p)).ident)
         self.assertEqual((record["name"], record["room"]), ("eckleuchte", "wohnzimmer"))
         self.assertFalse(self.sim.writes or self.up.requests)
         await self.say(
@@ -410,6 +415,7 @@ class Naming(speakers.Rig, unittest.IsolatedAsyncioTestCase):
         result = await self.say(1, "Suche WLED-Leuchten")
         self.assertNotIn("Wie soll", result)
         self.assertFalse(self.l.discovery.questions)
+        allow(self.front.desk, self.p, "wled", self.l.get(self.p, DEV), voice=next(self.h.vault.profiles(self.p)).ident)
         await self.say(2, "WLED an")
         self.assertTrue(self.sim.state["on"])
         self.assertTrue(self.l.get(self.p, DEV)["unnamed"])

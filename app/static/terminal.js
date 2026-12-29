@@ -325,6 +325,7 @@
  const cinema=window.mediaPlayer("/view/watch/",data=>call("media",data));
  function blank(locked=false){
    cinema.clear();
+   clearDirect();
    operating("normal");draw(null);set("roomNotice","");clearTimeout(noticeTimer);clearTimeout(answerTimer);
    ui.apply({});$("options").open=false;blocked=false;
    serial++;stop();allowWake=false;mode="";set("references","");samples.clear();
@@ -349,6 +350,33 @@
    if(!response.ok)throw Object.assign(Error(),{status:response.status});
    return response.json();
  }
+ let directRev=0;
+ function clearDirect(){
+   directRev++;
+   $("directActions").replaceChildren();
+   $("directPanel").open=false;
+   $("directPanel").hidden=true;
+   set("directStatus","");
+ }
+ async function direct(choice){
+   const rev=++directRev;
+   $("directActions").replaceChildren();
+   set("directStatus","B1 prüft die Freigabe …");
+   try{
+     const answer=await call("devices",choice?{choice}:{});
+     if(rev!==directRev||document.hidden)return;
+     for(const item of answer.options||[]){
+       const button=document.createElement("button");
+       button.textContent=item.label;
+       button.onclick=()=>direct(item.choice);
+       $("directActions").append(button);
+     }
+     set("directStatus",answer.text||answer.warning||(answer.options?.length?"":"Noch keine Geräte freigegeben."));
+   }catch{
+     if(rev===directRev)set("directStatus","Aktive Anmeldung und Gerätefreigabe am B1 prüfen.");
+   }
+ }
+ $("directLoad").onclick=()=>direct();
  async function poll(){
    if(checking||!key||document.hidden||performance.now()<after)return;
    checking=true;
@@ -360,12 +388,15 @@
      delete document.body.dataset.searching; restart=false;retry=after=0;last=performance.now();
      ui.health(result.locked?"Gesperrt":"B1 verbunden");
      const v=result.view,feed=result.feed;
+     const controls=!!result.fixed&&result.profile!=="display";
+     $("directPanel").hidden=!controls;
      if(result.build>ui.build&&!mic&&!track&&!v&&!feed&&key==="@paired"){
        const id="b1.update."+result.build;
        if(!sessionStorage.getItem(id)){sessionStorage.setItem(id,"1");location.reload();return;}
      }
      if(!v&&!feed&&!result.station){
        if(mode)blank();
+       $("directPanel").hidden=!controls;
        set("status",result.locked?"Festgerät gekoppelt · warte auf B1-Freigabe.":"Warte auf eine freigegebene Übergabe.");
        return;
      }
@@ -376,7 +407,7 @@
        if(display&&display!==result.projection)draw(null);
        notice(result.notice);renderRoom(feed);return;
      }
-     blank();cinema.show(result.media);mode=next;operating(result.operatingMode);ui.apply(result);notice(result.notice);
+     blank();$("directPanel").hidden=!controls;cinema.show(result.media);mode=next;operating(result.operatingMode);ui.apply(result);notice(result.notice);
      phase("ready");$("display").hidden=false;renderRoom(feed);
      $("talk").hidden=$("micHint").hidden=$("voiceOptions").hidden=!result.talk;
      wakePhrase=result.wakePhrase||"Hey Jarvis";

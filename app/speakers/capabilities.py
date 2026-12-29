@@ -1,4 +1,5 @@
 """Check and explain the permissions of a verified speaker without asking an LLM."""
+import json
 import re
 from .. import public_lookup
 from ..authority import TOOL_NAMES
@@ -65,11 +66,30 @@ def level(ctx, *tools):
     return min(desk.policy.limit(ctx.project, t, ctx.cap) for t in ("speakers", *tools))
 
 
+def personal_device(ctx):
+    """Only finite direct commands qualify. Device-specific checks follow at the driver."""
+    intent = getattr(ctx, "intent", None)
+    if intent and intent.name == "light" and intent.tool == "home":
+        return intent.level == 4 and intent.value in {"on", "off"}
+    if not intent or intent.name != intent.tool:
+        return False
+    if intent.name == "wled":
+        try:
+            return json.loads(intent.value)["op"] in {"off", "chase", "solid", "split", "scene", "dim", "group"}
+        except (ValueError, KeyError, TypeError):
+            return False
+    return (intent.name == "vacuum" and intent.arg not in {"where", "map", "status"}
+            or intent.name == "nodes" and intent.arg == "output"
+            or intent.name == "cinema" and intent.arg in {"tv", "control", "seek", "start", "resume"})
+
+
 def permitted(ctx, right):
     """Single decision for personal rights and their declared project dependencies."""
     if (right not in RIGHTS or right not in ctx.rights or ctx.cap < RIGHTS[right]
             or right in REQUIRES and REQUIRES[right] not in ctx.rights):
         return False
+    if personal_device(ctx) and right == ctx.intent.name:
+        return level(ctx) >= RIGHTS[right]
     if right in LOCAL and level(ctx,*LOCAL[right][1:]) < RIGHTS[right]:
         return False
     return True
@@ -169,8 +189,8 @@ LOCAL = {
     "inventory": ("Inventar", "inventory", "memory"),
     "booking": ("Bestandsbuchungen", "inventory", "memory"),
     "world": ("Arbeitsstand", "world", "memory"),
-    "cinema": ("Mediathek und Wiedergabe", "cinema"),
-    "wled": ("WLED-Licht", "wled", "nodes", "home"),
+    "cinema": ("Mediathek durchsuchen", "cinema"),
+    "wled": ("WLED-Status", "wled", "nodes", "home"),
     "vacuum": ("Saugerstatus", "vacuum"),
     "scene": ("Raumauskünfte", "cameras", "vision"),
     "timer": ("Timer", "rules"),
@@ -236,6 +256,8 @@ def _shortfall(ctx, right, *, view_only=False):
     if view["level"] < min(needed, view["maximum"]):
         missing.append(f"Projektstufe auf {view['level']}")
     tools = ("memory",) if right == "preferences" else LOCAL["partner" if right == "settings" else right][1:]
+    if right == "light":
+        tools = ()  # Only direct proposals exist. No general Smart Home execution.
     for k in ("speakers", *tools):
         required = 2 if view_only and k in {"partner", "memory"} else needed
         if view["tools"][k] < required:
@@ -264,7 +286,7 @@ def audit(hub, project, person):
     """Owner view of the profile and project ceilings, independent of input selection."""
     from .hub import Access
     ctx = Access(hub, hub.owner, project, "", hub.serial, cap=person.level, rights=person.rights)
-    entries = local(ctx)
+    entries = [name for name in local(ctx) if name != LOCAL["light"][0]]
     if "research" in person.rights:
         if hub.front.remote or not hub.front.research_enabled:
             entries.append("Webdienst aus")
@@ -278,6 +300,13 @@ def audit(hub, project, person):
         entries.append("Kritische KI-Ziele mit Bestätigung" if limit>=3 else
                        "KI-Zielvorschläge ohne Ausführung" if limit==2 else "KI-Auswahl durch Stufenbegrenzung gesperrt")
     hints = ["Freigaben nach Stufenprüfung · " + ", ".join(entries)] if entries else []
+    direct = {"light": "Lichtvorschläge", "wled": "WLED", "nodes": "ESP-Ausgänge",
+              "cinema": "Mediengeräte", "vacuum": "Sauger"}
+    possible = [label for right, label in direct.items()
+                if right in person.rights and level(ctx) >= RIGHTS[right]]
+    if possible and not person.review:
+        hints.append("Direkte Bedienung mit eigener Gerätefreigabe · " + ", ".join(possible)
+                     + ". Unter Arbeit → Geräte je Stimmprofil prüfen. Bestätigungen bleiben erforderlich.")
     groups = {}
     labels = {right: meta[0] for right, meta in LOCAL.items()}
     if ("partner" in person.rights and person.level >= RIGHTS["partner"] and level(ctx) >= 3
@@ -288,7 +317,7 @@ def audit(hub, project, person):
         if right not in person.rights:
             continue
         reason_text = _shortfall(ctx, right)
-        if reason_text or not permitted(ctx, right):
+        if reason_text or (right != "light" and not permitted(ctx, right)):
             groups.setdefault(reason_text or "Persönliche Stufe und Freigaben prüfen.", []).append(name)
     for reason_text, names in groups.items():
         hints.append("Gesperrt · " + ", ".join(names) + " · " + reason_text)

@@ -277,14 +277,14 @@ async def handle(hub, ctx, intent):
     discovery = lights.discovery
     if op == "group":
         house = lights.d.house
-        if house.level(p) < 2:
+        if house.manual_level(p) < 2:
             raise ValueError()
         names = [
             name for name in house.items(p, "scene") if name.casefold() == cmd["name"]
         ]
         if len(names) != 1:
             return "Keine eindeutige Gruppenszene eingerichtet."
-        result = await house.play(p, {"project": p, "voice": verify}, names[0])
+        result = await house.play(p, {"project": p, "voice": verify, "speaker": ctx.ident}, names[0])
         verify()
         return result["text"]
     if op == "discover":
@@ -343,7 +343,8 @@ async def handle(hub, ctx, intent):
             and capabilities.level(ctx, "wled", "memory", "house", "rules") >= 4
         ),
     }
-    lights.check(p, session, 2, r)
+    permit = lights.d.rights.voice(p, ctx.ident, "wled", r, verify)
+    lights.check(p, session, 2, r, permit=permit)
     if op == "off":
         return (await lights.stop(p, dev))["text"]
     if op == "scene":
@@ -363,7 +364,7 @@ async def handle(hub, ctx, intent):
             return f"Die Helligkeit muss zwischen 1 und {r['maximum']} Prozent liegen."
         data = {"device": dev, "command": cmd}
         op = "command"
-    result = await lights.request(p, session, {"verb": op, "value": data})
+    result = await lights.request(p, session, {"verb": op, "value": data}, permit=permit)
     verify()
     if op == "view" and r.get("unnamed") and (prompt := question(ctx, lights)):
         return result["text"] + " " + prompt

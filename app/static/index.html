@@ -609,16 +609,51 @@
       </details>
       <details><summary>Letzte Aktionen und Hinweise</summary><div id="haEvents"></div></details>
     </details>
+    <details id="deviceWithdrawal" hidden>
+      <summary>Gerätefreigaben widerrufen</summary>
+      <p>Auch bei abgesenkter Stufe kannst du bestehende Rechte entfernen. Zum Anzeigen und für jeden Widerruf den lokalen Anmeldecode eingeben.</p>
+      <div class="row"><label>Anmeldecode<input id="withdrawCode" type="password" maxlength="64" autocomplete="off"></label>
+        <button id="withdrawList">Gespeicherte Rechte anzeigen</button></div>
+      <div id="withdrawRows"></div>
+    </details>
+    <section id="stationApproval" hidden>
+      <h4>Bedienanfrage vom Terminal</h4>
+      <pre id="stationPreview"></pre>
+      <div class="row">
+        <label>Lokaler Anmeldecode<input id="stationCode" type="password" maxlength="64" autocomplete="off"></label>
+        <button id="stationConfirm">Einmal bestätigen</button>
+        <button id="stationDeny">Ablehnen</button>
+      </div>
+    </section>
     <details id="deviceSetup" hidden>
       <summary>Lokale Geräteeinrichtung · Stufe 4</summary>
       <p>Für fünf Minuten in diesem Projekt Geräte zuordnen und Grenzen speichern. Bei der Auswahl eines Geräts kann JARVIS dessen Verbindung prüfen. Die Mediathek hat eine eigene Bestätigung.</p>
-      <p>Für Steuerung, Sprache und Automatik gelten weiter die Werkzeuggrenzen. Änderungen einzeln bestätigen.</p>
+      <p>Einrichten erlaubt keine Bedienung. Für jedes Gerät den Browser, das feste Terminal, ein Stimmprofil oder die Automatik einzeln freigeben.</p>
       <div class="row">
         <label id="setupCodeLabel">Lokaler Anmeldecode<input id="deviceCode" type="password" maxlength="64" autocomplete="off"></label>
         <button id="deviceUnlock">Einrichtung freigeben</button>
         <button id="deviceLock" hidden>Einrichtung beenden</button>
         <output id="setupRemaining" role="status"></output>
       </div>
+      <section id="controlAccess" hidden aria-labelledby="accessTitle">
+        <h4 id="accessTitle">Bedienung und Automatik</h4>
+        <button id="deviceList">Gerätefreigaben anzeigen</button>
+        <div id="deviceChoices" hidden>
+          <p>Persönliche Bedienung gilt unabhängig von KI-Werkzeugstufen. Geräte- und Projektgrenzen bleiben aktiv. Sauger und ESP-Ausgänge erfordern bei direkter Bedienung eine Bestätigung.</p>
+          <div class="row">
+            <label>Gerät<select id="accessDevice"></select></label>
+            <label>Zugang<select id="accessActor"></select></label>
+            <label>Gültigkeit<select id="accessDuration"><option value="hour">Eine Stunde</option><option value="forever">Bis Widerruf</option></select></label>
+          </div>
+          <p id="accessNote"></p>
+          <div class="row">
+            <label>Lokaler Anmeldecode<input id="accessCode" type="password" maxlength="64" autocomplete="off"></label>
+            <button id="deviceAllow">Einzelfreigabe prüfen</button>
+          </div>
+          <h4>Gespeicherte Rechte in diesem Projekt</h4>
+          <div id="deviceGrants"></div>
+        </div>
+      </section>
     </details>
     <div class="row"><button id="openCinema">Mediathek · Plex und NAS</button><button id="mediaConnect" hidden>+ Gerät oder Quelle hinzufügen</button></div>
     <section id="discoveryPanel" hidden aria-labelledby="discoveryTitle">
@@ -690,6 +725,8 @@
         <button id="wledRefresh">Liste aktualisieren</button></div>
       <p id="wledNaming" hidden>Neuen Controller benennen? Sag als Administrator „Suche WLED-Leuchten“ und antworte zum Beispiel mit „Eckleuchte im Wohnzimmer“.</p>
       <output id="wledFeedback" role="status"></output>
+      <div id="wledGroups" class="row" hidden><label>Freigegebene Gruppenszene<select id="wledGroup"></select></label>
+        <button id="wledGroupPlay">Gruppe schalten</button></div>
       <details id="wledCatalogue" hidden><summary id="wledEffectCount"></summary>
         <p>JARVIS steuert Dauerlicht und Lauflicht. Weitere Effekte kannst du direkt in WLED wählen.</p>
         <p id="wledEffects"></p>

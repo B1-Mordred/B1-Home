@@ -1,6 +1,7 @@
 """Project-local enrolment. mDNS metadata never supplies a name, permission or command."""
 
 import asyncio
+import secrets
 from pathlib import Path
 
 from .. import knowledge, storage
@@ -110,6 +111,7 @@ class Onboarding:
                 "project": p,
                 "device": entry["device"],
                 "board": entry["board"],
+                "incarnation": secrets.token_hex(16),
                 "scenes": {},
                 "name": label,
                 "room": "",

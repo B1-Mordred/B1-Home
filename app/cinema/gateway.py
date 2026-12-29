@@ -41,6 +41,7 @@ class Session:
     reported: float = 0
     warning: str = ""
     seen: bool = False
+    woken: bool = False
 
     @property
     def mime(self):
@@ -207,9 +208,23 @@ class Gateway:
             raise Problem("Zu viele aktive Wiedergaben.")
         host = await self.stream_host(receiver)
         s = await self.prepare(p, voice, provider, row, receiver, data)
-        key, row, pos = s.key, s.row, s.position
-        async with self.guard:
+        if receiver:
             self.check_selection(p, voice, provider, receiver)
+            if receiver.info()["binding"] != data.get("binding"):
+                raise ValueError()
+            ticket = self.setup.remember((p, voice), "media", (s, host, data["binding"]), seconds=30)
+            return {"ticket": ticket, "wake": receiver.row.get("autoWake") is True}
+        return await self.play(s, host, "")
+
+    async def play(self, s, host, binding):
+        key, row, pos = s.key, s.row, s.position
+        p, voice, provider, receiver = s.project, s.voice, s.provider, s.receiver
+        async with self.guard:
+            if len(self.sessions) >= 12 or not s.valid():
+                raise Problem("Wiedergabe abgelaufen oder belegt.")
+            self.check_selection(p, voice, provider, receiver)
+            if receiver and receiver.info()["binding"] != binding:
+                raise ValueError()
             if receiver and any(
                 other.receiver and other.receiver.ip == receiver.ip for other in self.sessions.values()
             ):
@@ -217,9 +232,6 @@ class Gateway:
             self.sessions[key] = s
         try:
             if receiver:
-                if receiver.row.get("autoWake") is True:
-                    await receiver.command("wake")
-                    await asyncio.sleep(min(15, number(receiver.row.get("wakeSeconds", 6))))
                 await receiver.start(
                     f"http://{host}:{PORT}/watch/{key}", s.mime, row, pos - s.base, provider
                 )
@@ -255,14 +267,35 @@ class Gateway:
             return await self.library.browse(p, voice, data)
         if op == "device":
             t = targets[data["target"]]
+            if (data["command"] == "pair" or data["command"] != "probe"
+                    and data.get("binding") != t.info()["binding"]):
+                raise ValueError()
             if data["command"] not in t.info()["actions"]:
                 raise ValueError()
             return {"text": await t.command(data["command"])}
+        if op in {"wakePrepared", "playPrepared"}:
+            ticket = data["ticket"]
+            s, host, binding = self.setup.recall((p, voice), "media", ticket)
+            if op == "wakePrepared":
+                receiver = s.receiver
+                self.check_selection(p, voice, s.provider, receiver)
+                if (not receiver.row.get("autoWake") or s.woken
+                        or receiver.info()["binding"] != binding
+                        or any(r.receiver and r.receiver.ip == receiver.ip for r in self.sessions.values())):
+                    raise ValueError()
+                s.woken = True
+                await receiver.command("wake")
+                await asyncio.sleep(min(15, number(receiver.row.get("wakeSeconds", 6))))
+                return {"ok": True}
+            self.setup.pending.pop(ticket)
+            return await self.play(s, host, binding)
         if op in {"start", "details", "preflight"}:
             provider, row = await self.library.get(p, voice, data["source"], data["id"])
             if op == "details":
                 return await provider.details(row)
             target = targets[data["device"]] if data.get("device") else None
+            if target and target.info()["binding"] != data.get("binding"):
+                raise ValueError()
             if op == "preflight":
                 await self.prepare(p, voice, provider, row, target, data)
                 self.check_selection(p, voice, provider, target)

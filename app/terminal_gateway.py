@@ -18,7 +18,7 @@ PUBLIC = {"/player.js":"player.js", "/cinema.css":"cinema.css","/": "terminal.ht
           "/terminal.downloads.js": "terminal.downloads.js",
           "/terminal.svg": "terminal.svg", "/terminal.sw.js": "terminal.sw.js",
           "/terminal.start.js": "terminal.start.js", "/terminal.webmanifest": "terminal.webmanifest"}
-OPS = {"media", "request", "claim", "wake", "cue", "pair", "poll", "close", "voice", "picture", "roomStop"}
+OPS = {"devices", "media", "request", "claim", "wake", "cue", "pair", "poll", "close", "voice", "picture", "roomStop"}
 
 
 def app(host, socket="/stations70/view.sock", *, ca="", downloads=terminal_downloads.PUBLISHED, name="",

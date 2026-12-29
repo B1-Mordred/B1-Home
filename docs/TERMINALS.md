@@ -1,5 +1,11 @@
 # JARVIS als Vollbildterminal
 
+## Geräte am privaten Terminal bedienen
+
+Im betreffenden Projekt am B1 für jedes Gerät den [Zugang Terminal](WERKZEUGSTUFEN.md#bedienung-und-automatik) freigeben. Ein fest gekoppeltes privates Voll- oder Kompaktterminal bietet **Geräte bedienen → Freigegebene Geräte anzeigen**. Geteilte Anzeigen sind ausgeschlossen. Halte genau eine lokale Browseranmeldung im Projekt aktiv. Die Schaltflächen benennen Gerät und Aktion. Bei gleichnamigen Geräten zusätzlich Raum und Kennung prüfen.
+
+Sauger, ESP-Ausgänge und Home Assistant erfordern die Bestätigung am B1. Dort **Arbeit → Geräte** innerhalb einer Minute neu öffnen und die Bedienanfrage mit dem Anmeldecode bestätigen oder ablehnen. Der Code bleibt am B1. Ein Ersatzterminal braucht eine neue Freigabe. Die Wahl des Terminals als Abspielziel und die Stimmrechte sind davon getrennt.
+
 Auf B1 laufen die Modelle, Sprecherprüfung, Freigaben und Datenhaltung im bestehenden Docker-System. Geräte im LAN verbinden sich über HTTPS mit dem Terminaldienst. Sie brauchen keinen Zugriff auf die Verwaltung und keinen Cloud-Dienst. Für die Ersteinrichtung müssen die jeweiligen Bauwerkzeuge, Pakete, Images und Modelle lokal vorhanden sein oder einmalig beschafft werden.
 
 | Gerät | Empfohlener Start | Oberfläche |

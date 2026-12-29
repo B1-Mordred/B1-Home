@@ -17,6 +17,8 @@ from . import inventory
 from .partner import Lab
 from .partner.twin import CadProblem
 from .nodes.home import Home
+from .device_rights import Rights
+from .world import device_panel
 from .valetudo.control import Vacuums
 from .valetudo.geometry import SurveyError
 from .valetudo.protocol import ActionBlocked
@@ -83,6 +85,7 @@ class Desk:
         self.board=Board(self)
         self.inventory=inventory.Inventory(self)
         self.partner=Lab(self)
+        self.rights=Rights(self)
         self.nodes=Home(self)
         self.vacuum=Vacuums(self)
         self.wled=Lights(self)
@@ -112,6 +115,7 @@ class Desk:
         self.life.erase(p)
         self.locations.erase(p)
         self.world.erase(p)
+        self.rights.erase(p)
         self.vacuum.erase(p)
         self.cinema.erase(p)
         self.wled.erase(p)
@@ -436,6 +440,8 @@ class Desk:
             policy=self.policy.view(p),toolNames=authority.TOOL_NAMES,organizer=self.ops.state(p),visual=self.ops.vision.state(p),
             initiative=self.initiative.state(p),control=self.board.state(p),partner=self.partner.state(p),
             deviceSetup=self.device_setup_status(p,session),
+            stationRequest=device_panel.pending(self,p,session),
+            deviceWithdrawal=self.rights.can_withdraw(p,session) if self.policy.view(p)["level"]<4 else False,
             nodes=self.nodes.state(p,setup=session),vacuum=self.vacuum.state(p,setup=session),
             wled=self.wled.state(p,setup=session),discovery=self.discovery.state(p,setup=session),
             adapters=self.adapters.state(p,setup=session),house=self.house.state(p),
@@ -1195,6 +1201,10 @@ class Desk:
     async def dispatch(self,p,s,a):
         op=a["action"]
         ident=a.get("id")
+        if op=="stationDecision":
+            return await device_panel.decide(self,p,s,a)
+        if op=="deviceRights":
+            return await self.rights.request(p,s,a)
         if op=="deviceSetup":
             return self.change_device_setup(p,s,a)
         if op=="older":
@@ -1430,6 +1440,7 @@ class Desk:
                 return fail(422,"Freigabe prüfen.")
         if data.get("action")=="wledStop" and data.get("project")==p:
             try:
+                self.rights.browser(p,s,"wled",self.wled.get(p,data["device"]))
                 return web.json_response(await self.wled.stop(p,data["device"]))
             except ERRORS:
                 return fail(422,"WLED · Ausschalten nicht bestätigt. Bitte vor Ort prüfen.")
@@ -1455,7 +1466,7 @@ class Desk:
                     type(data["minutes"]) is not int or not 5<=data["minutes"]<=1440):
                 return fail(422,"Ruhezeit prüfen.")
             return web.json_response(await self.dispatch(p,s,data))
-        confirming=data.get("action")=="confirm" or (data.get("action")=="operate" and data.get("auto") is True)
+        confirming=data.get("action") in ("confirm","stationDecision") or (data.get("action")=="operate" and data.get("auto") is True)
         if confirming and p in self.issuing:
             return fail(409,"Eine Freigabe läuft bereits.")
         pending=s.get("deskPending") if data.get("action")=="confirm" else None

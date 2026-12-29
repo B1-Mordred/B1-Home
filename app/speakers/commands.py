@@ -76,6 +76,10 @@ def parse(text, previous=""):
     if media:=media_intent(text):return Intent("cinema",3,"cinema",*media)
     if operation:=directory_intent(text):
         return Intent("nodes",3,"nodes","directory",operation)
+    if output := re.fullmatch(
+            r"(?:bitte )?setze (led|lüfter|signal) an ([\wäöüß -]{1,40}) auf (\d{1,3}) ?(?:%|prozent) für (\d{2,3}) sekunden[.!]?",
+            text.casefold()):
+        return Intent("nodes",3,"nodes","output",json.dumps(output.groups()))
     if light:=light_intent(text):
         return Intent("wled",2,"wled",*light)
     clean = text.strip().rstrip(".?!")
@@ -364,6 +368,7 @@ async def conversation(front, text, history=(), style="", *, ctx=None, question=
 async def prepare(hub, ctx, intent):
     """Use the existing project dispatcher, keeping the pending operation private to this voice request."""
     p = ctx.project
+    permit = None
     if intent.name == "card":
         data = dict(kind="card", item=dict(kind="task", title=intent.arg))
     elif intent.name == "light":
@@ -376,11 +381,13 @@ async def prepare(hub, ctx, intent):
         ]
         if len(matches) != 1:
             raise ValueError()
+        (row,) = [r for r in await connections.call(p, "controls") if r["id"] == matches[0]]
+        permit = hub.front.desk.rights.voice(p, ctx.ident, "ha", row, ctx.check)
         data = dict(kind="light", entity=matches[0], state=intent.value)
     else:
         raise ValueError()
     draft = dict(project=p)
-    result = await hub.front.desk.ops.request(p, draft, {**data, "cap": ctx.cap})
+    result = await hub.front.desk.ops.request(p, draft, {**data, "cap": ctx.cap}, permit=permit)
     ctx.check()
     if len(hub.pending) >= 6:
         raise ValueError()
@@ -830,6 +837,9 @@ async def execute(hub,ctx,intent,auto=False,text="",shared=False):
     if intent.name=="vacuum":
         from ..valetudo.voice import handle
         return await handle(hub,ctx,intent)
+    if intent.name == "nodes" and intent.arg == "output":
+        from ..device_rights import propose_output
+        return await propose_output(hub, ctx, json.loads(intent.value))
     if intent.name=="nodes" and intent.arg=="directory":
         return directory.handle(ctx,intent.value)
     if intent.name=="nodes":return await hub.front.desk.nodes.voice(ctx,intent)

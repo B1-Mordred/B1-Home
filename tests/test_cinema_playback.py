@@ -6,6 +6,7 @@ import wave
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
+from device_grants import allow
 import test_cinema as base
 import test_speakers as speakers
 from aiohttp import web
@@ -108,7 +109,13 @@ class Playback(speakers.Rig, unittest.IsolatedAsyncioTestCase):
             await self.media.finish(old)
             self.assertFalse(self.media.active or self.media.pending or self.gw.sessions)
 
+    def authorize_tv(self):
+        allow(self.front.desk, self.p, "cinema", self.tv.info(), session=self.front.sessions[self.sid])
+
     async def test_tv_preflight_and_failure_after_exclusive_switch(self):
+        await self.rejected(target="salon", status=403)
+        self.tv.start.assert_not_awaited()
+        self.authorize_tv()
         play = await self.api("start", target="salon", **self.rows["Nord"])
         await self.rejected(target="salon", audio=7)
         self.assertEqual(list(self.media.active), [play["id"]])
@@ -134,6 +141,7 @@ class Playback(speakers.Rig, unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.media.active or self.gw.sessions)
 
     async def test_photo_tv_has_no_time_position_even_for_direct_rpc(self):
+        self.authorize_tv()
         photo = await self.api("start", target="salon", position=30000, **self.rows["Bild"])
         self.assertEqual(self.tv.start.await_args.args[3], 0)
         player = self.media.active[photo["id"]]
@@ -144,6 +152,7 @@ class Playback(speakers.Rig, unittest.IsolatedAsyncioTestCase):
         self.tv.command.assert_not_awaited()
 
     async def test_tv_uses_accepted_destination_until_next_heartbeat(self):
+        self.authorize_tv()
         # No heartbeat between the two commands.
         with patch.object(self.media, "watch", new=AsyncMock()):
             play = await self.api("start", target="salon", **self.rows["Nord"])

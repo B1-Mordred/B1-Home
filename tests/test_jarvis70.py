@@ -8,8 +8,9 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 
 import test_jarvis65 as base
+from device_grants import allow
 
-from app import studio, worldlab
+from app import authority, studio, worldlab
 from app.nodes import catalog as c
 from app.nodes import twin
 from app.speakers import commands, profiles
@@ -59,7 +60,7 @@ class Companion(unittest.IsolatedAsyncioTestCase):
     async def room(self):
         await self.confirm(await base.Devices.req(self, "room", **base.ROOM))
 
-    async def setup_devices(self, extra=False):
+    async def setup_devices(self, extra=False, *, authorize_outputs=False):
         await self.room()
         devices = {LIGHT: ["led"], SECOND: ["led"], SENSOR: ["lux"], MOTION: ["motion"]}
         if extra:
@@ -95,6 +96,9 @@ class Companion(unittest.IsolatedAsyncioTestCase):
             )
         await self.h.tick()
         self.assertEqual(len(self.h.live), len(devices))
+        if authorize_outputs:
+            for dev in Q["outputs"]:
+                allow(self.d, P, "nodes", self.h.get(P, dev), auto=True)
 
     async def feed(self, lux=165, motion=1):
         for dev, row in self.rows.items():
@@ -224,8 +228,28 @@ class Companion(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):
             worldlab.validate(["shell"])
 
-    async def test_cross_device_ack_effect_and_stop(self):
+    async def test_regulation_requires_every_output_even_after_start(self):
         await self.setup_devices()
+        allow(self.d, P, "nodes", self.h.get(P, LIGHT), auto=True)
+        allow(self.d, P, "nodes", self.h.get(P, SECOND), session=self.s)
+        self.assertIn("Simulation", (await self.req("simulate", **Q))["text"])
+        with self.assertRaises(authority.Denied):
+            await self.req("control", **Q)
+        self.assertFalse(self.w.control.runs or self.h.lease)
+
+        allow(self.d, P, "nodes", self.h.get(P, SECOND), auto=True)
+        await self.save("control", **Q)
+        await self.feed()
+        self.assertEqual(set(self.h.lease), {LIGHT, SECOND})
+        self.d.rights.forget(P, "nodes", self.h.get(P, SECOND))
+        before = len(self.calls)
+        await self.feed(350)
+        await self.drain()
+        self.assertFalse(self.w.control.runs or self.h.lease)
+        self.assertNotIn("set", [op for op, _ in self.calls[before:]])
+
+    async def test_cross_device_ack_effect_and_stop(self):
+        await self.setup_devices(authorize_outputs=True)
         self.assertIn("Simulation", (await self.req("simulate", **Q))["text"])
         self.assertFalse(self.h.lease)
         await self.save("control", **Q)
@@ -248,12 +272,12 @@ class Companion(unittest.IsolatedAsyncioTestCase):
 
     async def test_fallback_is_opt_in_and_control_cannot_expand(self):
         self.grant(3)
-        await self.setup_devices(True)
+        await self.setup_devices(extra=True, authorize_outputs=True)
         with self.assertRaises(ValueError):
             await self.req("control", **dict(Q, standby=SPARE))
 
     async def test_preapproved_adaptive_changeover(self):
-        await self.setup_devices(True)
+        await self.setup_devices(extra=True, authorize_outputs=True)
         await self.save("control", **dict(Q, standby=SPARE, adaptive=True))
         await self.feed()
         self.rows.pop(SENSOR)
@@ -266,7 +290,7 @@ class Companion(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(regulation.adjust(dict(Q, output="fan"), 25, 430, 10) == 15)
 
     async def test_stale_and_conflicting_measurements(self):
-        await self.setup_devices(True)
+        await self.setup_devices(extra=True, authorize_outputs=True)
         self.rows[SPARE]["sample"]["values"]["lux"] = 999
         self.rows[SPARE]["sample"]["n"] += 1
         await self.h.tick()
@@ -308,7 +332,7 @@ class Companion(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(t.focus)
 
     async def test_control_ended_on_budget_and_other_session_cannot_transfer(self):
-        await self.setup_devices()
+        await self.setup_devices(authorize_outputs=True)
         await self.save("control", **dict(Q, changes=1))
         await self.feed()
         await self.feed(340)
@@ -324,7 +348,7 @@ class Companion(unittest.IsolatedAsyncioTestCase):
             await self.req("transfer", name="werkbank")
 
     async def test_approval_race_and_emergency(self):
-        await self.setup_devices()
+        await self.setup_devices(authorize_outputs=True)
         pre = await self.req("control", **Q)
         self.w.halt(P, "off")
         with self.assertRaises(ValueError):
@@ -569,7 +593,7 @@ class Companion(unittest.IsolatedAsyncioTestCase):
             )
 
     async def test_time_energy_and_loss_of_effect(self):
-        await self.setup_devices()
+        await self.setup_devices(authorize_outputs=True)
         await self.save("control", **Q)
         await self.h.tick()
         self.assertFalse(self.h.lease)
@@ -579,7 +603,7 @@ class Companion(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Wirkung", self.w.control.view(P)["note"])
 
     async def test_energy_reserve(self):
-        await self.setup_devices()
+        await self.setup_devices(authorize_outputs=True)
         await self.save("control", **dict(Q, watts=200, wh=1))
         await self.feed()
         self.w.control.runs[P]["last"] -= 3

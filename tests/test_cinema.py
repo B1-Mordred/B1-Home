@@ -13,6 +13,7 @@ from unittest.mock import AsyncMock, patch
 
 import aiohttp
 import test_speakers as speakers
+from device_grants import allow
 from aiohttp import web
 from aiohttp.test_utils import TestServer
 from defusedxml.ElementTree import fromstring
@@ -247,11 +248,15 @@ class CameraFree(unittest.IsolatedAsyncioTestCase):
             "source": "films",
             "id": row["id"],
             "device": "salon",
+            "binding": player.info()["binding"],
             "op": "start",
         }
-        result = await g.run(args)
+        async def play():
+            ticket = (await g.run(args))["ticket"]
+            return await g.run({"op": "playPrepared", "project": P, "voice": "", "ticket": ticket})
+        result = await play()
         with self.assertRaises(library.Problem):
-            await g.run(args)
+            await play()
         req = SimpleNamespace(match_info={"key": result["key"]}, remote="192.168.10.50")
         with self.assertRaises(web.HTTPForbidden):
             await g.stream(req, "lan")
@@ -548,6 +553,85 @@ class CinemaWeb(speakers.Rig, unittest.IsolatedAsyncioTestCase):
         await self.api("event", id=play["id"], state="stopped", position=7000)
         self.assertEqual((await self.api("list", order="resume"))["items"][0]["offset"], 7000)
 
+    async def test_manual_remote_does_not_inherit_setup_or_tool_access(self):
+        desk = self.front.desk
+        screen = self.living_room()
+        self.assertNotIn("salon", [t["id"] for t in (await self.api("state"))["targets"]])
+        self.assertEqual((await self.post("cinema", project=P, op="device",
+                                          target="salon", command="louder")).status, 403)
+        desk.set_policy(P, 4, dict(cinema=0, home=0))
+        await self.api("setup", action="unlock", code=self.code)
+        self.assertEqual((await self.post("cinema", project=P, op="device",
+                                          target="salon", command="louder")).status, 403)
+        screen.command.assert_not_awaited()
+        allow(desk, P, "cinema", screen.info(), session=self.s)
+        items = (await self.api("state"))["targets"]
+        self.assertIn("salon", [t["id"] for t in items])
+        self.assertNotIn("binding", str(items))
+        self.assertNotIn("browser", [t["id"] for t in items])
+        await self.api("device", target="salon", command="louder")
+        screen.command.assert_awaited_once_with("louder")
+        self.assertEqual((await self.post("cinema", project=P, op="device",
+                                          target="salon", command="pair")).status, 403)
+        screen.row["ip"] = "192.168.10.70"
+        self.assertEqual((await self.post("cinema", project=P, op="device",
+                                          target="salon", command="louder")).status, 403)
+        self.assertEqual(screen.command.await_count, 1)
+        self.gw.targets.clear()
+        for op in ("state", "list", "start"):
+            self.assertEqual((await self.post("cinema", project=P, op=op, target="browser")).status, 403)
+
+    async def test_revoke_after_wake_prevents_start(self):
+        desk = self.front.desk
+        screen = self.living_room()
+        screen.row.update(autoWake=True, mac="02:00:00:00:00:10", wakeSeconds=0)
+        allow(desk, P, "cinema", screen.info(), session=self.s)
+        (item,) = (await self.api("list"))["items"]
+
+        async def revoke(op):
+            self.assertEqual(op, "wake")
+            desk.rights.forget(P, "cinema", screen.info())
+            allow(desk, P, "cinema", screen.info(), session=self.s)
+
+        screen.command.side_effect = revoke
+        response = await self.post("cinema", project=P, op="start", target="salon",
+                                   source=item["source"], id=item["id"])
+        self.assertNotEqual(response.status, 200)
+        screen.command.assert_awaited_once_with("wake")
+        screen.start.assert_not_awaited()
+        self.assertFalse(self.gw.sessions)
+
+    async def test_test_media_needs_current_permission_after_generation(self):
+        desk = self.front.desk
+        screen = self.living_room()
+        self.cap(4)
+        grant = (await self.api("setup", action="unlock", code=self.code))["grant"]
+
+        async def can_test():
+            view = await self.api("setup", action="overview", grant=grant)
+            return next(t["canTest"] for t in view["entries"] if t["id"] == "salon")
+
+        self.assertFalse(await can_test())
+        desk.set_policy(P, 4, dict(cinema=0, home=0))
+        grant = (await self.api("setup", action="unlock", code=self.code))["grant"]
+        allow(desk, P, "cinema", screen.info(), session=self.s)
+        self.assertTrue(await can_test())
+        for change in ("revoke", "pair", "none"):
+            async def generate():
+                if change == "revoke":
+                    desk.rights.forget(P, "cinema", screen.info())
+                elif change == "pair":
+                    screen.pairing = "c" * 32
+                return b"clip", None
+
+            allow(desk, P, "cinema", screen.info(), session=self.s)
+            process = SimpleNamespace(communicate=generate, returncode=0)
+            with patch("app.cinema.provision.asyncio.create_subprocess_exec", AsyncMock(return_value=process)):
+                res = await self.post("cinema", project=P, op="setup", action="test",
+                                      grant=grant, args={"id": "salon"})
+            self.assertEqual(res.status == 200, change == "none")
+            self.assertEqual(screen.start.await_count, int(change == "none"))
+
     async def test_auto_wake_requires_device_control(self):
         self.cap(2)
         receiver = targets.Target(
@@ -565,6 +649,7 @@ class CinemaWeb(speakers.Rig, unittest.IsolatedAsyncioTestCase):
         )
         receiver.command = AsyncMock()
         self.gw.targets["fernseher"] = receiver
+        allow(self.front.desk, P, "cinema", receiver.info(), session=self.s)
         self.gw.bind = "192.168.10.15"
         (item,) = (await self.api("list"))["items"]
         self.assertIn("fernseher", [t["id"] for t in (await self.api("state"))["targets"]])
@@ -596,9 +681,39 @@ class CinemaWeb(speakers.Rig, unittest.IsolatedAsyncioTestCase):
         displays.clients[catalog.digest(b"token")] = r
         return r
 
+    async def test_browser_command_revoked_before_terminal_poll(self):
+        desk = self.front.desk
+        self.living_station()
+        who = await self.media_speaker()
+        target = {"id": "term.labor", "binding": catalog.digest(b"token")}
+        allow(desk, P, "screen", target, session=self.s, voice=who)
+        (item,) = (await self.api("list"))["items"]
+        player = await self.media.start(self.media.access(self.s, who, self.h.serial),
+                                        dict(target=target["id"], source=item["source"], id=item["id"]))
+        await self.api("control", id=player.id, command="pause")
+        await self.api("control", id=player.id, command="seek", position=10000)
+        self.assertEqual(player.pending_position, 10000)
+        # Replacing just the controller grant does not authorize an old command.
+        allow(desk, P, "screen", target, session=self.s)
+        current = (await desk.world.displays.exchange("poll", "token", {"client": "linux"}))["media"]
+        self.assertEqual(current["pending"], 0)
+        self.assertFalse(current["command"])
+        self.assertIsNone(current["pendingPosition"])
+        await self.api("control", id=player.id, command="seek", delta=30000)
+        self.assertEqual(player.pending_position, 30000)
+        desk.rights.forget_browser(self.s["deviceBrowser"])
+        current = await desk.world.displays.exchange(
+            "media", "token", dict(id=player.id, state="playing", position=5))
+        self.assertFalse(current["command"])
+        self.assertIsNone(current["pendingPosition"])
+        await self.media.control(player, "seek", 50, relative=True)
+        self.assertEqual(player.pending_position, 55)
+        self.assertEqual(set(player.command), {"serial", "sequence", "cmd", "position"})
+
     async def test_terminal_binding(self):
         r = self.living_station()
         displays = self.front.desk.world.displays
+        allow(self.front.desk, P, "screen", {"id": "term.labor", "binding": catalog.digest(b"token")}, session=self.s)
         v = await self.play("term.labor")
         self.assertIsNone(self.media.local(self.s))
         self.assertEqual(self.media.station(r).id, v["id"])
@@ -643,6 +758,8 @@ class CinemaWeb(speakers.Rig, unittest.IsolatedAsyncioTestCase):
     async def media_speaker(self, rights=("cinema", "semantic")):
         self.qualified_selection()
         profile = self.register(rights=list(rights))
+        for device in self.gw.targets.values():
+            allow(self.front.desk, P, "cinema", device.info(), voice=profile)
         await self.arm()
         self.bypass_signal()
         return profile
@@ -692,7 +809,7 @@ class CinemaWeb(speakers.Rig, unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("mediaGrant", self.s)
         grant = (await self.api("setup", action="unlock", code=self.code))["grant"]
         overview = await self.api("setup", action="overview", grant=grant)
-        self.assertFalse(overview["controls"])
+        self.assertFalse(overview["plexLogin"])
         (found,) = (await self.api("setup", action="discover", grant=grant))["devices"]
         self.assertEqual(found["ref"], ref)
         row = dict(group="targets", ticket=found["ticket"], type="samsung", name="TV", room="Salon")
@@ -705,7 +822,14 @@ class CinemaWeb(speakers.Rig, unittest.IsolatedAsyncioTestCase):
         response = await self.api("setup", grant=grant, action="pair", args={"id": saved["id"]})
         target.samsung.assert_awaited_once_with("pair", defer=True)
         self.assertEqual(set(response), {"text"})
-        self.assertEqual(target.file.read_text(), "{}")
+        first_pair = target.file.read_text()
+        first_binding = target.info()["binding"]
+        allow(desk, P, "cinema", target.info(), session=self.s)
+        await self.api("setup", grant=grant, action="pair", args={"id": saved["id"]})
+        self.assertNotEqual(first_pair, target.file.read_text())
+        self.assertNotEqual(first_binding, target.info()["binding"])
+        self.assertFalse(desk.rights.allowed(P, self.s, "cinema", target.info()))
+        last_pair = target.file.read_text()
         for action, extra in (("probe", {"command": "off"}), ("off", {}), ("test", {})):
             result = await self.post("cinema", project=P, op="setup", action=action,
                                      grant=grant, args={"id": saved["id"], **extra})
@@ -726,7 +850,7 @@ class CinemaWeb(speakers.Rig, unittest.IsolatedAsyncioTestCase):
         result = await self.post("cinema", project=P, op="setup", action="pair",
                                  grant=grant, args={"id": saved["id"]})
         self.assertEqual(result.status, 403)
-        self.assertEqual(target.file.read_text(), "{}")
+        self.assertEqual(target.file.read_text(), last_pair)
         grant = (await self.api("setup", action="unlock", code=self.code))["grant"]
         await self.api("setup", action="lock", grant=grant)
         result = await self.post("cinema", project=P, op="setup", action="overview", grant=grant)
@@ -859,6 +983,19 @@ class CinemaWeb(speakers.Rig, unittest.IsolatedAsyncioTestCase):
         self.assertNotEqual(result.status, 200)
         self.assertIn(saved["id"], self.gw.targets)
 
+    async def test_effective_device_binding_survives_first_edit_without_wake(self):
+        def info(**changes):
+            return targets.Target(TV | changes, None).info()
+        desk = self.front.desk
+        allow(desk, P, "cinema", info(), session=self.s)
+        changed = info(name="Fernseher", room="Salon", autoWake=False, voices=[])
+        self.assertTrue(desk.rights.allowed(P, self.s, "cinema", changed))
+        self.assertFalse(desk.rights.allowed(P, self.s, "cinema", info(ip="192.168.10.78")))
+        mac = "02:00:00:00:00:AF"
+        allow(desk, P, "cinema", info(mac=mac), session=self.s)
+        self.assertTrue(desk.rights.allowed(P, self.s, "cinema", info(mac="0200000000af", autoWake=False)))
+        self.assertFalse(desk.rights.allowed(P, self.s, "cinema", info(mac=mac, autoWake=True)))
+
     async def test_rename_keeps_hidden_profile_until_explicit_revocation(self):
         self.setup_device()
         person = self.register(rights=["cinema"])
@@ -937,15 +1074,18 @@ class CinemaWeb(speakers.Rig, unittest.IsolatedAsyncioTestCase):
         self.assertIn("Wohnzimmer", question)
         self.assertFalse(self.gw.targets)
         phrase = next(iter(self.media.setup_turns.values()))["phrase"]
-        with patch.object(targets.Target, "command", AsyncMock(return_value="OK")) as command:
+        with (patch.object(targets.Target, "command", AsyncMock(return_value="OK")) as command,
+              patch.object(targets.Target, "samsung", AsyncMock(return_value="{}")) as pair):
             answer = await self.request_media(phrase, "chat", 3)
         self.assertIn("Testbild", answer)
-        self.assertEqual([x.args[0] for x in command.await_args_list], ["pair", "probe"])
+        pair.assert_awaited_once_with("pair", defer=True)
+        command.assert_awaited_once_with("probe")
         (target,) = self.gw.targets.values()
         self.assertEqual(target.row["room"], "Wohnzimmer")
         self.assertEqual(target.row["voices"], [next(self.h.vault.profiles(P)).ident])
         self.assertFalse(self.front.desk.discovery.notice(P))
         if shutil.which("ffmpeg"):
+            allow(self.front.desk, P, "cinema", target.info(), voice=next(self.h.vault.profiles(P)).ident)
             with patch.object(targets.Target, "start", AsyncMock()) as start:
                 self.assertIn("Testbild", await self.request_media("Test starten", "chat", 4))
             start.assert_awaited_once()
@@ -1221,16 +1361,20 @@ class CinemaWeb(speakers.Rig, unittest.IsolatedAsyncioTestCase):
         v = self.media.local(self.s)
         v.target["room"] = "Wohnzimmer"
         v.cinema = True
-        r = {"room": "Wohnzimmer", "device": "ring", "maximum": 70, "name": "Ring"}
+        r = {"room": "Wohnzimmer", "device": "ring", "maximum": 70, "name": "Ring",
+             "project": P, "board": {"mac": "0123456789ab"}, "cap": 4}
         self.startpatch(patch("app.automation.catalog.inventory", return_value=({}, {})))
         light = self.front.desk.wled
+        light.enabled = self.front.desk.automation = True
+        allow(self.front.desk, P, "wled", r, auto=True)
         light.level = lambda *args, **kwargs: 4
         light.rows = lambda p: [r]
         current = {"on": True, "bri": 102, "stamp": "A"}
         light.inspect = AsyncMock(return_value={"view": current, "busy": False})
         changes = []
 
-        async def issue(p, s, r, plan):
+        async def issue(p, s, r, plan, *, permit):
+            permit.check(r)
             changes.append(plan["brightness"])
             self.assertEqual(s["expected"], current["stamp"])
             current["stamp"] += "1"

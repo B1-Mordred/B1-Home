@@ -206,6 +206,7 @@ class Browser(baseline.Browser):
         from app import authority
         from app.nodes import catalog as c
         from app.nodes import twin
+        from device_grants import allow
 
         desk = self.front.desk
         home = desk.nodes
@@ -286,6 +287,17 @@ class Browser(baseline.Browser):
                 await page.click("#worldSimulate")
                 await page.wait_for_selector('#worldSimulation:has-text("170 lx · erster Sollwert 10 %")')
                 self.assertIn("450–550 lx", await page.text_content("#worldSimulation"))
+                # A simulation needs no write access. Every real output must be approved.
+                allow(desk, "Allgemein", "nodes", home.get("Allgemein", "esp-000000000001"), auto=True)
+                for button in ("Regulate", "House"):
+                    measurements()
+                    await page.locator("#deskMessage").evaluate("el => el.textContent = ''")
+                    await page.click("#world" + button)
+                    await page.locator("#deskMessage").filter(has_text="Automatik für dieses Gerät").wait_for()
+                    self.assertFalse(await page.is_visible("#confirm"))
+                    self.assertFalse(desk.world.control.runs or desk.life.house)
+                    home.call.assert_not_called()
+                allow(desk, "Allgemein", "nodes", home.get("Allgemein", "esp-000000000002"), auto=True)
                 for button in ("Regulate", "House"):
                     measurements()
                     await page.click("#world" + button)

@@ -85,6 +85,7 @@ class Lights:
                     "maximum": r["maximum"],
                     "scenes": sorted(r["scenes"]),
                     "level": self.level(p, r),
+                    "control": self.d.rights.allowed(p, setup, "wled", r),
                     "auto": self.level(p, r, True),
                     "timer": self.expires.get(r["device"]),
                 }
@@ -97,12 +98,16 @@ class Lights:
         manage = bool(setup and self.enabled and self.d.device_setup(p, setup))
         if manage:
             result["setup"] = True
+        if setup and self.enabled and not self.d.initiative.private(p):
+            result["groups"] = self.d.house.manual_scenes(p, setup)
         result["discovery"] = (
             self.discovery.state(p, result["devices"], setup=manage) if self.enabled else {}
         )
         return result
 
-    def check(self, p, s, n, r=None, auto=False):
+    def check(self, p, s, n, r=None, auto=False, *, permit=None):
+        if permit:
+            permit.check(r, n)
         if (
             ("browser" in s and not self.d.front.session_valid(s))
             or (
@@ -112,7 +117,7 @@ class Lights:
             or s.get("project") != p
             or s.get("private")
             or s.get("expiry", float("inf")) <= time.monotonic()
-            or self.level(p, r, auto) < n
+            or (not permit or permit.channel == "auto") and self.level(p, r, auto) < n
             or (r and self.get(p, r["device"]) != r)
         ):
             raise ValueError()
@@ -214,17 +219,17 @@ class Lights:
             raise ValueError()
         return result
 
-    async def issue(self, p, s, r, plan, scheduled=False):
+    async def issue(self, p, s, r, plan, scheduled=False, *, permit):
         need = 4 if scheduled else 2
         dev = r["device"]
-        self.check(p, s, need, r, scheduled)
+        self.check(p, s, need, r, scheduled, permit=permit)
         if dev in self.pending:
             raise ValueError()
         marker = object()
         self.pending[dev] = marker
 
         def valid():
-            self.check(p, s, need, r, scheduled)
+            self.check(p, s, need, r, scheduled, permit=permit)
             if self.pending.get(dev) is not marker:
                 raise ValueError()
 
@@ -284,6 +289,7 @@ class Lights:
 
     def timer(self, r, minutes, plan=None):
         p, dev = r["project"], r["device"]
+        permit = self.d.rights.automatic(p, "wled", r)
         self.cancel(dev)
         until = time.monotonic() + minutes * 60
         epoch = self.d.policy.view(p)["epoch"]
@@ -298,9 +304,10 @@ class Lights:
                 ):
                     return
                 s = {"project": p}
+                permit.check(r)
                 self.check(p, s, 4 if plan else 3, r, True)
                 if plan:
-                    result = await self.issue(p, s, r, plan, True)
+                    result = await self.issue(p, s, r, plan, True, permit=permit)
                     self.d.schedule.log(p, "WLED", result["text"])
                 else:
                     await self.stop(p, dev)
@@ -391,7 +398,7 @@ class Lights:
             detail += self.d.device_limit_note(cap, self.level(p))
         return r, plan, detail
 
-    async def request(self, p, s, a):
+    async def request(self, p, s, a, *, permit=None):
         op = a["verb"]
         data = json.loads(c.dump(a["value"]))
         if len(c.dump(data)) > 8192:
@@ -412,6 +419,7 @@ class Lights:
                 "op": op,
                 "data": data,
                 "proof": c.digest(r),
+                "permit": self.d.rights.automatic(p, "wled", r) if op == "schedule" else None,
                 "revision": revision,
             }
             s["deskPending"] = (
@@ -430,7 +438,9 @@ class Lights:
             self.check(p, s, 2, r)
             self.invalidate(r)
             return {"text": "Zeitauftrag verworfen."}
-        self.check(p, s, 1, r)
+        if op in ("command", "timer"):
+            permit = permit or self.d.rights.browser(p, s, "wled", r)
+        self.check(p, s, 1, r, permit=permit)
         if op == "view":
             c.fields(data, ("device",))
             answer = await self.inspect(r)
@@ -457,7 +467,7 @@ class Lights:
         plan = v.design(r, data["command"])
         if op == "simulate":
             return {"text": "Vorschau ohne Schalten · " + v.describe(plan)}
-        return await self.issue(p, s, r, plan)
+        return await self.issue(p, s, r, plan, permit=permit)
 
     async def commit(self, p, s, saved, auth):
         authority.credentials(self.d.front, auth.get("code", ""))
@@ -468,17 +478,20 @@ class Lights:
         ):
             raise ValueError()
         if op == "schedule":
+            saved["permit"].check(r)
             return self.timer(r, saved["data"]["minutes"], plan)
         dev = r["device"]
         self.invalidate(r)
         with self.db:
             if op == "forget":
+                self.d.rights.forget(p, "wled", r)
                 self.discovery.forget(r["board"]["mac"])
                 self.d.house.drop(p, "twin", lan.key("wled", r["board"]["mac"]))
                 self.db.execute(
                     "DELETE FROM wled_lights WHERE project=? AND device=?", (p, dev)
                 )
             elif op == "pair":
+                r["incarnation"] = secrets.token_hex(16)
                 self.discovery.allow(r["board"]["mac"])
                 self.db.execute(
                     "INSERT INTO wled_lights VALUES(?,?,?,?)",

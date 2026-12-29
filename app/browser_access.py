@@ -11,6 +11,7 @@ from .common import key
 
 COOKIE = "b1browser"
 TTL = 30 * 24 * 3600
+DEVICE_COOKIE = "b1control"
 LEARNING_COOKIE = "b1learning"
 LEARNING_TTL = 365 * 24 * 3600
 
@@ -25,6 +26,17 @@ class Browsers:
         # No project names, dialogue contents, raw cookies or login privileges.
         self.db.execute("""CREATE TABLE IF NOT EXISTS learning(
             browser TEXT, scope TEXT, grant TEXT, PRIMARY KEY(browser,scope))""")
+
+        # No login right. Keep operations, users and projects out of exported memories.
+        self.db.execute("""CREATE TABLE IF NOT EXISTS device_permissions(
+            id TEXT PRIMARY KEY, scope TEXT NOT NULL, binding TEXT NOT NULL,
+            channel TEXT NOT NULL, subject TEXT NOT NULL, expires INTEGER NOT NULL,
+            UNIQUE(scope, binding, channel, subject))""")
+
+    def controller(self, host, token):
+        if not re.fullmatch("[a-f0-9]{64}", token):
+            return ""
+        return hmac.digest(self.secret, ("control/" + host + "/" + token).encode(), "sha256").hex()
 
     def _learning_key(self, domain, value):
         return hmac.digest(self.secret, ("learning/" + domain + "/" + value).encode(), "sha256").hex()
@@ -101,6 +113,7 @@ class Browsers:
         with self.db:
             self.db.execute("DELETE FROM browsers")
             self.db.execute("DELETE FROM learning")
+            self.db.execute("DELETE FROM device_permissions WHERE channel='browser'")
 
 
 def main():

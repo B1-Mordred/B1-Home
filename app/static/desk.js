@@ -132,6 +132,8 @@
     for(const i of panel.querySelectorAll("select"))i.selectedIndex=0;
     $("startAt").disabled=$("period").disabled=false;
     $("noteChoice").textContent="";
+    stationPreview(null);
+    withdrawal(false);
     empty("deskProject","folder","docList","evidence","planList","planDetail","tips","inbox","catalog",
           "timerList","audit","programResult","toolPath","sharedNote","taskPath","timerVersion","taskProgram",
           "localLinks","advice","githubStatus","deskMessage","briefing","past","sharedFacts","watchList","publicReport",
@@ -277,11 +279,52 @@
     window.goWorkspace("overview");
   };
   bind("deskReload",reload);
+  function withdrawal(show){
+    $("deviceWithdrawal").hidden=!show;
+    $("withdrawCode").value="";
+    empty("withdrawRows");
+  }
+  bind("withdrawList",async()=>{
+    const code=val("withdrawCode");
+    $("withdrawCode").value="";
+    const {grants}=await sendAction("deviceRights",{verb:"withdraw",code});
+    empty("withdrawRows");
+    for(const grant of grants){
+      const line=row();
+      line.append(element("span",grant.label),action("Widerrufen",async()=>{
+        const code=val("withdrawCode");
+        $("withdrawCode").value="";
+        const reply=await sendAction("deviceRights",{verb:"revoke",code,id:grant.id});
+        await reload();
+        return reply.text;
+      }));
+      $("withdrawRows").append(line);
+    }
+    return "Zum Widerrufen den Code erneut eingeben.";
+  });
+  function stationPreview(request){
+    $("stationApproval").hidden=!request;
+    $("stationPreview").textContent=request?.preview||"";
+    $("stationCode").value="";
+  }
+  async function decideStation(accept){
+    const code=val("stationCode");
+    $("stationCode").value="";
+    const response=await sendAction("stationDecision",{accept,code,id:state.stationRequest.id});
+    await reload();
+    return response.text;
+  }
+  bind("stationConfirm",()=>decideStation(true));
+  bind("stationDeny",()=>decideStation(false));
   let setupTimeout;
   function renderDeviceSetup(status){
     clearTimeout(setupTimeout);
     const seconds=status?.seconds||0;
-    $("deviceCode").value="";
+    $("accessCode").value=$("deviceCode").value="";
+    $("accessDuration").value="hour";
+    $("controlAccess").hidden=!seconds;
+    $("deviceChoices").hidden=true;
+    empty("deviceGrants","accessActor","accessDevice","accessNote");
     $("deviceSetup").hidden=!status;
     $("setupCodeLabel").hidden=$("deviceUnlock").hidden=seconds>0;
     $("deviceLock").hidden=!seconds;
@@ -300,6 +343,60 @@
   }
   bind("deviceUnlock",()=>deviceSetup("unlock"));
   bind("deviceLock",()=>deviceSetup("lock"));
+  const accessLabel=id=>$(id).selectedOptions[0]?.textContent||"";
+  async function deviceList(){
+    const data=await sendAction("deviceRights",{verb:"list"});
+    if($("controlAccess").hidden)return;
+    const note=()=>{
+      const actor=data.actors.find(a=>a.key===val("accessActor"));
+      $("deviceAllow").disabled=!actor;
+      $("accessNote").textContent=({
+        auto:"Für bestätigte Regeln und Zeitaufträge. Auch Sauger und ESP dürfen dann innerhalb der bestätigten Grenzen ohne Rückfrage arbeiten. Keine Regel wird hier gestartet.",
+        adapt:"Nur mit zusätzlicher Automatikfreigabe und Stufe 4. JARVIS darf für diese Leuchte aus bestätigten Beobachtungen selbst Dimmregeln anlegen und ändern.",
+        browser:"Nur dieser angemeldete Browser. Abmelden widerruft seine Bedienrechte. Aktualisierungen und Neustarts erhalten sie.",
+        terminal:"Nur dieses feste, private Terminal bei aktiver B1-Anmeldung. Keine Rechte für geteilte Anzeigen.",
+        voice:"Nur diese verifizierte Stimme mit ihrem persönlichen Recht und ihrer Stufe. Weitere Gerätefreigaben im Stimmprofil gelten weiterhin."
+      })[actor?.channel]||"Zuerst ein Gerät und einen Zugang wählen.";
+    };
+    const choose=()=>{
+      const device=data.devices.find(d=>d.key===val("accessDevice"));
+      options("accessActor",[["","Bitte auswählen"],...data.actors.filter(a=>device?.channels.includes(a.channel)&&
+        a.kinds.includes(device.kind)).map(a=>[a.key,a.label])]);
+      $("accessActor").value="";note();
+    };
+    options("accessDevice",[["","Gerät auswählen"],...data.devices.map(d=>[d.key,d.label])]);
+    $("accessActor").onchange=note;
+    $("accessDevice").onchange=choose;
+    choose();
+    empty("deviceGrants");
+    for(const grant of data.grants){
+      const line=row(),until=grant.expires?new Date(grant.expires*1000).toLocaleString("de-DE"):"bis Widerruf";
+      line.append(element("span",[grant.device,grant.ref,grant.actor,until].join(" · ")),action("Widerrufen",async()=>{
+        const result=await sendAction("deviceRights",{verb:"revoke",id:grant.id});
+        await reload();
+        if(!$("controlAccess").hidden)await deviceList();
+        return result.text;
+      }));
+      $("deviceGrants").append(line);
+    }
+    if(!data.grants.length)$("deviceGrants").textContent="Keine gespeicherten Freigaben.";
+    $("deviceChoices").hidden=false;
+    return data.warning||(data.devices.length?"":"Keine steuerbaren Geräte eingerichtet.");
+  }
+  bind("deviceList",deviceList);
+  bind("deviceAllow",async()=>{
+    const args={verb:"grant",device:val("accessDevice"),actor:val("accessActor"),
+      permanent:val("accessDuration")==="forever",code:val("accessCode")};
+    $("accessCode").value="";
+    const preview=[state.project,accessLabel("accessDevice"),accessLabel("accessActor"),
+      accessLabel("accessDuration"),$("accessNote").textContent].join("\n");
+    if(!args.code)return "Lokalen Anmeldecode eingeben.";
+    if(!await confirmAction(preview)||!panel.open||$("controlAccess").hidden)return "Verworfen.";
+    const answer=await sendAction("deviceRights",args);
+    await reload();
+    if(!$("controlAccess").hidden)await deviceList();
+    return answer.text;
+  });
   function confirmAction(preview){
     const box=$("confirm");
     $("confirmTitle").textContent="Aktion freigeben?";
@@ -681,6 +778,8 @@
   function render(s,revisions){
     board.render(s);initiative.render(s);
     renderDeviceSetup(s.deviceSetup);
+    stationPreview(s.stationRequest);
+    withdrawal(s.deviceWithdrawal);
     if(panel.dataset.section==="assistance")assistant.enter();
     if(panel.dataset.section==="locations")locations.enter();
     if(panel.dataset.section==="inventory")inventory.enter();

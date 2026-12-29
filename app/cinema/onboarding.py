@@ -111,6 +111,10 @@ async def browser(service, a, data):
         if a.setup() != owner or s.get("mediaGrant") is not grant or grant[4] <= time.monotonic():
             raise ValueError()
 
+    if action == "remove" and args.get("group") == "targets":
+        current = await service._rpc(a, "state")
+        recheck()
+        (removed,) = [t for t in current["targets"] if t["id"] == args["id"]]
     if action in ("pair", "probe"):
         if set(args) != {"id"} or not isinstance(args["id"], str):
             raise ValueError()
@@ -123,11 +127,23 @@ async def browser(service, a, data):
         else:
             answer = await service._rpc(a, "device", target=args["id"], command=action)
     else:
-        if action in ("test", "plexLogin", "plexServers"):
-            # Test media start playback. An external login needs the regular rights too.
+        if action == "test":
+            await service.direct_access(a, remote=True)
+            row, permit = await service.target(a, args["id"])
+            recheck()
+            pending = await service._rpc(a, "setup", action="prepareTest", scope=grant[5],
+                                         args=dict(args, binding=row["binding"]))
+            recheck()
+            permit.check(row, 3)
+            args = {"ticket": pending["ticket"]}
+        if action in ("plexLogin", "plexServers"):
             a.check(3)
             d.policy.require(p, "home", 3)
         answer = await service._rpc(a, "setup", action=action, scope=grant[5], args=args)
+    if action == "pair":
+        d.rights.forget(p, "cinema", dict(id=args["id"], binding=answer.pop("previous")))
+    if action == "remove" and args.get("group") == "targets":
+        d.rights.forget(p, "cinema", removed)
     recheck()
     if action == "overview":
         answer["profiles"] = profiles(d, p)
@@ -138,7 +154,13 @@ async def browser(service, a, data):
             row["voices"] = [v for v in ids if v in visible or v == "*"]
             row["hiddenVoices"] = len(ids) != len(row["voices"])
         answer["discovery"] = d.discovery.enabled if owner else d.discovery.level(p, "media") >= 3
-        answer["controls"] = min(d.policy.limit(p, tool) for tool in ("home", "cinema")) >= 3
+        answer["plexLogin"] = min(d.policy.limit(p, tool) for tool in ("home", "cinema")) >= 3
+        targets = (await service._rpc(a, "state"))["targets"]
+        recheck()
+        available = {r["id"] for r in targets if d.rights.allowed(p, s, "cinema", r)
+                     and d.policy.view(p)["level"] >= 3}
+        for entry in answer["entries"]:
+            entry["canTest"] = entry["group"] == "targets" and entry["id"] in available
     if action == "register":
         acknowledge(d, p, answer.get("ref"))
     return answer
@@ -315,12 +337,15 @@ async def speak(service, a, ctx, text):
         acknowledge(d, p, saved.get("ref"))
         if mode == "samsung":
             try:
-                await service.call(a, "device", target=saved["id"], command="pair")
+                pending = await request("preparePair", id=saved["id"])
                 check()
+                answer = await request("savePair", ticket=pending["ticket"], until=turn["expires"])
+                d.rights.forget(p, "cinema", dict(id=saved["id"], binding=answer["previous"]))
             except Problem:
                 return "Der Samsung ist registriert. Bitte wiederhole die Kopplung in der Mediathek."
         try:
-            await service.device(a, saved["id"], "probe")
+            await service.call(a, "device", target=saved["id"], command="probe")
+            check()
         except Problem:
             return "Das Gerät ist registriert. Den Wiedergabeempfänger konnte ich nicht bestätigen."
         what = "einen kurzen Testton" if turn["audio"] else "ein kurzes Testbild"
@@ -329,5 +354,9 @@ async def speak(service, a, ctx, text):
             f"{name} im Raum {turn['room']} ist verbunden. Soll ich {what} abspielen? Sage „Test starten“.",
         )
     if turn["stage"] == "test" and t in ("test starten", "testwiedergabe starten", "ja test starten"):
-        return (await request("test", id=turn["target"], audio=turn["audio"]))["text"]
+        row, permit = await service.target(a, turn["target"])
+        check()
+        prepared = await request("prepareTest", id=turn["target"], audio=turn["audio"], binding=row["binding"])
+        permit.check(row, 3)
+        return (await request("test", ticket=prepared["ticket"]))["text"]
     return "Kein Test gestartet."

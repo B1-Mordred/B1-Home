@@ -158,6 +158,11 @@ class Operations:
             raise ValueError()
         if q["kind"] in vision.ALL:
             self.vision.check(p,q)
+        if "controller" in q:
+            permit,row=q["controller"]
+            if q["kind"]!="light" or permit.project!=p or permit.kind!="ha" or q["cap"]<2:
+                raise ValueError()
+            permit.check(row,2)
         for tool in q["tools"]:
             level=max(2,q["level"]) if tool=="research" else q["level"]
             self.d.policy.require(p,tool,level,q["cap"])
@@ -177,7 +182,7 @@ class Operations:
             raise ValueError()
         return json.loads(row[0]),row[1]
 
-    def intent(self,p,a,s):
+    def intent(self,p,a,s,*,controller=None):
         k=a["kind"]
         if k not in ACTIONS:
             raise ValueError()
@@ -188,6 +193,11 @@ class Operations:
         tools=[TOOLS.get(k)]
         i=integer(a.get("id",0))
         extra={}
+        if k=="light" and a.get("state")!="read":
+            if not controller or a["entity"]!=controller[1]["id"]:
+                raise ValueError()
+            extra["controller"]=controller
+            tools=[]
         if k in vision.ALL:
             if s.get("private") or s.get("project")!=p:
                 raise ValueError()
@@ -690,14 +700,21 @@ class Operations:
         if old and old[3]=="operate":
             self.log(old[0],old[4]["kind"],status)
 
-    async def request(self,p,s,a):
+    async def request(self,p,s,a,*,permit=None):
         k=a["kind"]
         if not isinstance(k,str):
             raise ValueError()
         self.discard(s,"Ersetzt")
         try:
             revision=self.d.revision.get(p,0)
-            q=self.intent(p,a,s)
+            controller=None
+            if k=="light" and a.get("state")!="read":
+                if not permit:
+                    self.d.require_owner_session(p,s)
+                connections.validate_control(a["entity"],a["state"],a.get("levelValue"))
+                (row,)=[x for x in await connections.call(p,"controls") if x["id"]==a["entity"]]
+                controller=(permit or self.d.rights.browser(p,s,"ha",row),row)
+            q=self.intent(p,a,s,controller=controller)
             if k in READ|DRAFT:
                 result=await self.read(p,q,a,s)
                 self.require(p,q)
@@ -832,7 +849,13 @@ class Operations:
                 raise ValueError()
             self.require(p,q)
             if k=="light":
-                result=await connections.call(p,"light",entity=q["entity"],state=q["state"],level=q["levelValue"])
+                args=dict(entity=q["entity"],state=q["state"],level=q["levelValue"])
+                if q["state"]!="read":
+                    args["binding"]=q["controller"][1]["binding"]
+                    args["ticket"]=(await connections.call(p,"prepareLight",**args))["ticket"]
+                    self.require(p,q)
+                result=await connections.call(p,"light",**args)
+                self.require(p,q)
                 text=info=result["text"]
             elif k=="fetch":
                 result=await connections.call(p,"fetch")

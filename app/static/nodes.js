@@ -141,7 +141,10 @@ window.nodeUI=({panel,vacuum,sendAction,confirmAction,bind,options,reload,val,em
       $("nodeProposal").hidden=!Object.keys(d.proposals).length;
       $("nodeSim").disabled=d.level<1||d.state!=="Bereit";
       $("nodeResume").disabled=!(d.state==="Pausiert"&&d.active&&!d.target);
-      $("nodeSet").disabled=$("nodeRule").disabled=d.state!=="Bereit"||!!d.rule||!!d.command||d.level<3;
+      const busy=d.state!=="Bereit"||!!d.rule||!!d.command;
+      $("nodeSet").disabled=busy||!d.control;
+      $("nodeSet").title=d.control?"":"Diesen Browser unter Lokale Geräteeinrichtung freigeben.";
+      $("nodeRule").disabled=busy||d.level<3;
     }
     version();draw();live();
   }

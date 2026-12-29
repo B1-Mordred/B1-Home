@@ -179,6 +179,8 @@ async def handle(hub, ctx, intent):
         if not session or session.get("project") != p:
             raise ValueError()
     a = service.access(session, ctx.ident, hub.serial, origin)
+    if capabilities.personal_device(ctx):
+        await service.direct_access(a, remote=intent.arg == "tv")
     a.check()
     key = (p, ctx.ident, ctx.channel)
     verb = intent.arg
@@ -243,8 +245,10 @@ async def handle(hub, ctx, intent):
                 t = select([r for r in targets if op in r["actions"]], room)
                 ctx.check()
                 return (await service.device(a, t["id"], op))["text"]
+            default = "term." + origin["name"] if origin else "browser" if ctx.source == "browser" else None
             if verb == "resume":
                 kind, room = json.loads(value)
+                t = select(targets, room, default)
                 items = (await service.browse(a, {"order": "resume", "kind": kind, **filters}))["items"]
                 if not items:
                     return "Keine angefangene Wiedergabe gefunden."
@@ -252,6 +256,7 @@ async def handle(hub, ctx, intent):
                 cinema, german = False, False
             else:
                 title, room, cinema, german = json.loads(value)
+                t = select(targets, room, default)
                 if m := re.fullmatch(r"den (\w+) (?:film|titel|treffer)", title):
                     cached = service.choices.get(key)
                     if (
@@ -278,10 +283,6 @@ async def handle(hub, ctx, intent):
                         row = found["items"][0]
                     else:
                         return "Kein eindeutiger Treffer. Bitte nenne den vollständigen Titel."
-            default = (
-                "term." + origin["name"] if origin else "browser" if ctx.source == "browser" else None
-            )
-            t = select(targets, room, default)
         audio = 0
         if german:
             details = await service.call(a, "details", id=row["id"], source=row["source"])

@@ -56,7 +56,7 @@ window.mediaSetup=(()=>{
     list.append(option("Fernseher & Audio","Lokale Empfänger suchen und Verbindung prüfen",()=>devices(),"devices"),
       option("NAS-Freigabe","Eingebundenen SMB- oder NFS-Ordner auswählen",nas,"nas"),
       option("Plex-Bibliothek","Eigenen oder geteilten Server verbinden",plex,"plex"));
-    if(!model.controls)body.append(node("p","Lokale Einrichtung freigegeben. Fernbedienung und Testmedien benötigen Mediathek und Smart Home auf Stufe 3. Die Werkzeuggrenzen bleiben erhalten."));
+    body.append(node("p","Für Fernbedienung und Testmedien diesen Browser unter Arbeit → Geräte für das einzelne Gerät freigeben."));
     body.append(list);
     if(model.entries.length)body.append(node("h3","Meine Verbindungen"));
     for(const entry of model.entries){
@@ -97,7 +97,7 @@ window.mediaSetup=(()=>{
   function plex(){
     show("Plex verbinden","01   /   Bibliothek");
     body.append(node("p","Die Anmeldung öffnet Plex im Browser. JARVIS erhält nach deiner Freigabe die verfügbaren Server. Dein Passwort bleibt bei Plex."));
-    if(!model.controls){say("Die externe Plex-Anmeldung benötigt Mediathek und Smart Home auf Stufe 3.");body.append(back());return;}
+    if(!model.plexLogin){say("Die externe Plex-Anmeldung benötigt Mediathek und Smart Home auf Stufe 3.");body.append(back());return;}
     if(!model.online){say("Plex ist im Startprofil ausgeschaltet. Auf B1 ist die Freigabe B1_PLEX_REMOTE=true mit Online-Startprofil erforderlich.");body.append(back());return;}
     body.append(line(back(),button("Anmeldung vorbereiten",async()=>{
       say("Plex wird kontaktiert …");
@@ -193,12 +193,16 @@ window.mediaSetup=(()=>{
       return (await action(key,{id:row.id})).text;
     };
     const probe=async()=>say(await command("probe"));
-    const pairNow=async()=>say(await command("pair"));
+    const pairNow=async()=>{
+      say(await command("pair"));
+      controls.querySelectorAll("[data-test-media]").forEach(b=>b.remove());
+    };
     const controls=line(button("Fähigkeiten prüfen",probe));
     if(row.type==="samsung")controls.prepend(button("TV koppeln",pairNow));
-    if(model.controls&&row.type!=="plex"){
+    if(row.canTest&&!pair&&row.type!=="plex"){
       controls.append(button("Testbild",async()=>say((await action("test",{id:row.id})).text)),
         button("Leiser Testton",async()=>say((await action("test",{id:row.id,audio:true})).text)));
+      [...controls.children].slice(-2).forEach(b=>b.dataset.testMedia="");
     }
     body.append(node("p","Gespeichert · "+row.room+" · "+types[row.type]),controls,line(back(),button("Fertig",()=>dialog.close(),true)));
     if(pair&&row.type==="samsung")await pairNow();

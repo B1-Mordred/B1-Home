@@ -272,8 +272,14 @@ class Displays:
     def light_access(self, r, person):
         # The default light permission must never grant general terminal access.
         lights = self.w.d.wled
-        return bool(person.level >= 3 and "wled" in person.rights and not r.get("shared")
-                    and lights.level(r["p"]) >= 2 and lights.rows(r["p"]))
+        if (person.level < 3 or "wled" not in person.rights or r.get("shared")
+                or not lights.enabled or person.review):
+            return False
+        p = r["p"]
+        rights = self.w.d.rights
+        return any(rights.level(p, "wled", row) >= 2 and rights.serial(
+            p, rights.binding(p, "wled", row), "voice", rights.key("voice", person.ident)
+        ) for row in lights.rows(p))
 
     def handsfree(self, r):
         hub = getattr(self.w.d.front, "speakers", None)
@@ -579,12 +585,17 @@ class Displays:
             token = secrets.token_urlsafe(32)
             digest = c.digest(token.encode())
             if r.get("fixed"):
+                # The initial session and a resumed station must use the same registered profile.
+                r.setdefault("profile", "full")
                 stations.remember(self.w, digest, r)
             self.clients[digest] = r
             r.update(expires=float("inf") if r.get("fixed") else now + r["minutes"] * 60,
                      last=now, next=0)
             return dict(token=token, name=r["name"], fixed=r.get("fixed", False))
         digest = c.digest(bearer.encode())
+        if op == "devices":
+            from . import device_panel
+            return await device_panel.exchange(self.w.d, digest, data)
         if op == "close":
             c.fields(data, ())
             with self.w.db:

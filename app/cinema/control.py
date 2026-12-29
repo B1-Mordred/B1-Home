@@ -41,6 +41,7 @@ class Access:
     origin: object = None
     identity: str = ""
     generation: int = 0
+    personal: object = None
 
     def scope(self):
         d, p, s = self.desk, self.project, self.session
@@ -75,7 +76,11 @@ class Access:
     def check(self, level=2, lights=False):
         self.scope()
         d, p = self.desk, self.project
-        d.policy.require(p, "cinema", 3 if self.voice else level)
+        if self.personal and not lights:
+            permit, row = self.personal
+            permit.check(row, level)
+        else:
+            d.policy.require(p, "cinema", 3 if self.voice else level)
         if self.voice:
             hub = d.front.speakers
             if self.serial != hub.serial or not hub.valid() or hub.project != p:
@@ -117,6 +122,7 @@ class Playback:
     illuminated: str = ""
     cinema: bool = False
     task: object = None
+    permit: object = None
     lock: object = field(default_factory=asyncio.Lock)
 
     def verify(self):
@@ -126,18 +132,34 @@ class Playback:
             self.station, self.access.project, self.identity
         ):
             raise ValueError()
-        if self.target["type"] not in {"terminal", "browser"}:
-            desk.policy.require(self.access.project, "home", 2)
+        if self.target["type"] != "browser":
+            if not self.permit:
+                raise ValueError()
+            self.permit.check(self.target, 3 if self.target.get("autoWake") else 2)
+
+    def discard_revoked(self):
+        # A browser can control playback started by a voice. Keep the two
+        # grants separate until delivery. Later seeks can depend on this one.
+        for index, (_, requester) in enumerate(self.commands):
+            if requester:
+                try:
+                    requester.check(self.target)
+                except ValueError:
+                    while len(self.commands) > index:
+                        self.commands.pop()
+                    return
 
     @property
     def command(self):
-        return self.commands[0] if self.commands else {}
+        self.discard_revoked()
+        return self.commands[0][0] if self.commands else {}
 
     @property
     def pending_position(self):
         if self.device:
             return self.device_seek
-        return next((c["position"] for c in reversed(self.commands) if c["cmd"] == "seek"), None)
+        self.discard_revoked()
+        return next((c["position"] for c, _ in reversed(self.commands) if c["cmd"] == "seek"), None)
 
     @property
     def seek_from(self):
@@ -147,7 +169,7 @@ class Playback:
     def view(self):
         return dict(
             id=self.id,
-            target=self.target,
+            target={k: v for k, v in self.target.items() if k != "binding"},
             state=self.state,
             command=self.command,
             pending=len(self.commands),
@@ -260,7 +282,7 @@ class Cinema:
         if op != "stop":
             a.check()
         data = await self._rpc(a, op, **args)
-        if op not in {"stop", "start"}:
+        if op not in {"stop", "start", "playPrepared"}:
             a.check()
         return data
 
@@ -268,7 +290,7 @@ class Cinema:
         async with self.http.post(
             "http://local/rpc",
             json={**args, "project": a.project, "voice": a.voice, "op": op},
-            timeout=100 if op == "list" else 45 if op in {"start", "device", "setup"} else 18,
+            timeout=100 if op == "list" else 45 if op in {"start", "device", "setup", "wakePrepared", "playPrepared"} else 18,
             allow_redirects=False,
         ) as res:
             data = await res.json()
@@ -287,7 +309,7 @@ class Cinema:
             and r["identity"] == identity
             and r.get("fixed")
             and r.get("profile") == "full"
-            and r.get("client") != "esp32"
+            and r.get("client") in {"web", "linux", "windows", "android"}
             and not r.get("shared")
             and time.monotonic() - r["last"] <= 12
         )
@@ -299,11 +321,50 @@ class Cinema:
             if self.terminal_ok(r, p, r["identity"])
         }
 
+    def screens(self, p):
+        return [
+            {"id": k, "type": "terminal", "room": r["room"], "name": r["name"], "actions": [],
+             "binding": digest}
+            for k, r in self.stations(p).items()
+            for digest, station in self.d.world.displays.clients.items() if station is r
+        ]
+
+    async def direct_access(self, a, *, remote=False):
+        """A low tool ceiling can be crossed only with a current, real destination."""
+        needed = 3 if a.voice or remote else 2
+        if self.d.policy.limit(a.project, "cinema") >= needed:
+            return
+        a.scope()
+        if not a.voice and not self.d.rights.media(a.project, a.session):
+            a.check(needed)
+        targets = (await self._rpc(a, "state"))["targets"]
+        a.scope()
+        for row in targets + self.screens(a.project):
+            try:
+                permit = self.permission(a, row)
+                permit.check(row, needed)
+            except ValueError:
+                continue
+            a.personal = (permit, row)
+            return
+        a.check(needed)
+
+    def permission(self, a, row):
+        kind = "screen" if row["type"] == "terminal" else "cinema"
+        if a.voice:
+            return self.d.rights.voice(a.project, a.voice, kind, row, a.scope)
+        return self.d.rights.browser(a.project, a.session, kind, row)
+
+    async def target(self, a, ident):
+        data = await self.call(a, "state")
+        (row,) = [t for t in data["targets"] if t["id"] == ident]
+        permit = self.permission(a, row)
+        permit.check(row, 3)
+        return row, permit
+
     async def state(self, a):
         data = await self.call(a, "state")
         p = a.project
-        if self.d.policy.limit(p, "home") < 2:
-            data["targets"] = []
         for t in data["targets"]:
             if re.fullmatch("[a-f0-9]{64}", t.get("discovery", "")):
                 row = self.d.db.execute(
@@ -312,11 +373,18 @@ class Cinema:
                 ).fetchone()
                 if row:
                     t.update(room=row[0] or t["room"], name=row[1] or t["name"])
-        data["targets"] += [
-            {"id": k, "type": "terminal", "room": r["room"], "name": r["name"], "actions": []}
-            for k, r in self.stations(p).items()
-        ]
-        if a.session is not self.d.front.sessions.get("device"):
+        data["targets"] += self.screens(p)
+        permitted = []
+        for t in data["targets"]:
+            try:
+                self.permission(a, t)
+            except ValueError:
+                continue
+            t["actions"] = [cmd for cmd in t["actions"] if cmd not in {"pair", "probe"}]
+            permitted.append(t)
+        data["targets"] = permitted
+        if (a.session is not self.d.front.sessions.get("device")
+                and self.d.policy.limit(p, "cinema") >= (3 if a.voice else 2)):
             data["targets"].insert(
                 0,
                 {
@@ -461,10 +529,11 @@ class Cinema:
         state = await self.state(a)
         t = {t["id"]: t for t in state["targets"]}[target]
         device = t["type"] not in {"browser", "terminal"}
-        if device:
-            level = 3 if t.get("autoWake") else 2
-            a.check(level)
-            self.d.policy.require(a.project, "home", level)
+        permit = self.permission(a, t) if t["type"] != "browser" else None
+        if permit:
+            permit.check(t, 3 if t.get("autoWake") else 2)
+            if a.personal:
+                a.personal = (permit, t)
         r = self.stations(a.project)[t["id"]] if t["type"] == "terminal" else None
         slot = (a.project, t["id"], id(a.session) if t["type"] == "browser" else 0)
         if slot in self.pending:
@@ -476,7 +545,7 @@ class Cinema:
             light = data.get("cinema") is True
             if t["type"] == "browser":
                 t["room"] = clean(data.get("room"), 44)
-            v = Playback(a, t, {}, r, r["identity"] if r else "", cinema=light)
+            v = Playback(a, t, {}, r, r["identity"] if r else "", cinema=light, permit=permit)
             if t["type"] == "browser":
                 v.tab = tab
                 v.lane = old.lane if old else secrets.token_hex(16)
@@ -494,7 +563,7 @@ class Cinema:
 
             check_slot()
             args = dict(
-                device=t["id"] if device else "",
+                device=t["id"] if device else "", binding=t["binding"] if device else "",
                 source=data["source"],
                 id=data["id"],
                 position=number(data.get("position")),
@@ -509,7 +578,15 @@ class Cinema:
                 await self.finish(old)
                 v.verify()
             try:
-                v.result = await self.call(a, "start", **args)
+                result = await self.call(a, "start", **args)
+                if device:
+                    # After media preparation and any wake delay, reauthorize the original request.
+                    v.verify()
+                    if result.get("wake"):
+                        await self.call(a, "wakePrepared", ticket=result["ticket"])
+                        v.verify()
+                    result = await self.call(a, "playPrepared", ticket=result["ticket"])
+                v.result = result
             except Problem as exc:
                 if device and old:
                     raise Problem(f"{exc} Für die Rückkehr den bisherigen Titel erneut auswählen.") from exc
@@ -566,6 +643,7 @@ class Cinema:
             ):
                 continue
             try:
+                permit = self.d.rights.automatic(a.project, "wled", r)
                 now = await lights.inspect(r)
                 view = now["view"]
                 if not view["on"] or now["busy"] or dev in lights.jobs:
@@ -581,7 +659,7 @@ class Cinema:
                 if state == "stopped" and saved > r["maximum"]:
                     continue
                 guard = {"project": a.project, "group": True, "expected": view["stamp"], "voice": verify}
-                await lights.issue(a.project, guard, r, {"brightness": min(r["maximum"], value)})
+                await lights.issue(a.project, guard, r, {"brightness": min(r["maximum"], value)}, permit=permit)
                 if guard.get("confirmed") and guard.get("appliedStamp"):
                     v.lights[dev] = (saved, guard["appliedStamp"])
                 else:
@@ -666,12 +744,14 @@ class Cinema:
         v.result["position"] = number(data.get("position"))
         if v.state == "stopped":
             v.commands.clear()
-        elif v.commands and v.command["serial"] == data.get("ack"):
+        elif (head := v.command) and head["serial"] == data.get("ack"):
             v.commands.popleft()
         return v.view()
 
-    async def control(self, v, cmd, pos, *, relative=False):
+    async def control(self, v, cmd, pos, *, relative=False, requester=None):
         v.verify()
+        if requester:
+            requester.check(v.target)
         if relative and (cmd != "seek" or type(pos) is not int):
             raise ValueError()
 
@@ -690,6 +770,8 @@ class Cinema:
         if v.device:
             async with v.lock:
                 v.verify()
+                if requester:
+                    requester.check(v.target)
                 if self.active.get(v.id) is not v:
                     raise ValueError()
                 # Resolve relative commands under the same lock as recipient
@@ -701,20 +783,22 @@ class Cinema:
                 if cmd == "seek":
                     v.device_seek = target
         else:
+            v.discard_revoked()
             if len(v.commands) >= MAX_COMMANDS:
                 raise Problem("Weitere Befehle erst nach Rückmeldung des Players senden.")
             v.sequence += 1
-            v.commands.append(dict(
-                serial=secrets.token_hex(8), sequence=v.sequence, cmd=cmd, position=destination()
-            ))
+            command = dict(serial=secrets.token_hex(8), sequence=v.sequence, cmd=cmd, position=destination())
+            v.commands.append((command, requester))
         return {"text": "Befehl gesendet."}
 
     async def device(self, a, target, cmd):
         a.check(3)
-        self.d.policy.require(a.project, "home", 3)
-        if cmd == "pair" and a.voice:
+        if cmd not in {"wake", "off", "plex", "louder", "quieter", "mute", "hdmi"}:
             raise ValueError()
-        return await self.call(a, "device", target=target, command=cmd)
+        row, permit = await self.target(a, target)
+        result = await self.call(a, "device", target=target, binding=row["binding"], command=cmd)
+        permit.check(row, 3)
+        return result
 
     async def request(self, s, data):
         a = self.access(s)
@@ -725,9 +809,12 @@ class Cinema:
             if data.get("project") != a.project:
                 raise ValueError()
             return await onboarding.browser(self, a, data)
+        await self.direct_access(a, remote=op == "device")
         a.check()
         if op == "state":
             result = await self.state(a)
+            for target in result["targets"]:
+                target.pop("binding", None)
             if self.d.policy.limit(a.project, "speakers") >= 3 and self.d.front.speakers.available:
                 result["voices"] = [
                     {"name": v.name, "id": v.ident}
@@ -793,11 +880,12 @@ class Cinema:
                 result["revision"] = self.revision(a)
             return result
         if op == "control":
+            requester = self.permission(a, v.target) if v.target["type"] != "browser" else None
             if "delta" in data:
                 if type(data["delta"]) is not int or data["delta"] not in (-30000, 30000):
                     raise ValueError()
-                return await self.control(v, data["command"], data["delta"], relative=True)
-            return await self.control(v, data["command"], data.get("position"))
+                return await self.control(v, data["command"], data["delta"], relative=True, requester=requester)
+            return await self.control(v, data["command"], data.get("position"), requester=requester)
         raise ValueError()
 
     async def stream(self, req, v):
@@ -830,6 +918,7 @@ class Cinema:
                     return web.json_response(result, headers={"Cache-Control": "no-store"})
                 if "source" in req.match_info:
                     a = self.access(s)
+                    await self.direct_access(a)
                     a.check()
 
                     def valid():

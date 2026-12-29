@@ -63,7 +63,7 @@ window.wledUI=({panel,sendAction,confirmAction,bind,options,reload,val,empty})=>
   function scene(){
     const r=current(),missing=!val("wledScene");
     $("wledDelete").disabled=missing||model.level<2;
-    $("wledPlay").disabled=missing||!r||r.level<2;
+    $("wledPlay").disabled=missing||!r?.control;
     $("wledSchedule").disabled=missing||!r||r.auto<4;
   }
   function select(){
@@ -81,7 +81,7 @@ window.wledUI=({panel,sendAction,confirmAction,bind,options,reload,val,empty})=>
     $("wledControls").hidden=!r;
     $("wledPair").disabled=model.level<2&&!model.setup;
     $("wledLimit").disabled=$("wledForget").disabled=!r||$("wledPair").disabled;
-    $("wledOff").disabled=!r;
+    $("wledOff").disabled=!r?.control;
     $("wledView").disabled=!r||r.level<1;
     text("wledFeedback","");
     text("wledTitle",r?r.name+" · "+r.pixels+" Pixel · "+(r.white?"RGBW":"RGB")+" · Stufe "+r.level+" · max. "+r.maximum+" %":"Leuchte einrichten");
@@ -107,9 +107,11 @@ window.wledUI=({panel,sendAction,confirmAction,bind,options,reload,val,empty})=>
     $("wledBrightness").max=r.maximum;
     if(num("wledBrightness")>r.maximum)$("wledBrightness").value=r.maximum;
     options("wledScene",r.scenes.map(x=>[x,x]));
-    $("wledApply").disabled=$("wledCapture").disabled=r.level<2;
+    $("wledApply").disabled=!r.control;
+    $("wledApply").title=r.control?"":"Diesen Browser unter Lokale Geräteeinrichtung freigeben.";
+    $("wledCapture").disabled=r.level<2;
     $("wledSim").disabled=r.level<1;
-    $("wledTimer").disabled=r.auto<3;
+    $("wledTimer").disabled=!r.control||r.auto<3;
     $("wledJob").hidden=!r.timer;
     text("wledWhen",r.timer?r.timer.mode+" · "+new Date(r.timer.when*1000).toLocaleTimeString("de-DE"):"");
     mode();scene();
@@ -129,6 +131,8 @@ window.wledUI=({panel,sendAction,confirmAction,bind,options,reload,val,empty})=>
     text("wledNetwork",(status[d.status]||"")+(d.automatic===false?" · Zuordnung nur manuell":"")+
       (candidates.length?" · "+candidates.length+" ohne Zuordnung":""));
     $("wledPanel").hidden=false;
+    $("wledGroups").hidden=!model.groups?.length;
+    options("wledGroup",(model.groups||[]).map(name=>[name,name]));
     options("wledDevice",model.devices.map(r=>[r.device,[r.name,r.room,r.changed?"Gerät prüfen":r.device].filter(Boolean).join(" · ")]));
     select();
   }
@@ -208,6 +212,11 @@ window.wledUI=({panel,sendAction,confirmAction,bind,options,reload,val,empty})=>
       throw Object.assign(new Error("Bitte 1 bis 180 ganze Minuten eingeben."),{field:input});
     return input.valueAsNumber;
   }
+  bind("wledGroupPlay",async()=>{
+    const result=await sendAction("house",{verb:"play",value:{name:val("wledGroup")}});
+    await reload();
+    return result.text;
+  });
   bind("wledTimer",()=>send("timer",{minutes:minutes()}));
   bind("wledSchedule",()=>send("schedule",{minutes:minutes(),name:val("wledScene")}));
   bind("wledCancel",()=>send("cancel"));
@@ -224,7 +233,7 @@ window.wledUI=({panel,sendAction,confirmAction,bind,options,reload,val,empty})=>
   return {render,reset,palette,
     setLight:(id,command)=>send("command",{device:id,command}),
     async off(id){
-      if(!scope||!model?.devices.some(r=>r.device===id))return;
+      if(!scope||!model?.devices.some(r=>r.device===id&&r.control))return;
       return (await (await api("desk",{action:"wledStop",project:scope,device:id})).json()).text;
     }};
 };

@@ -50,7 +50,7 @@ class Engine:
         self.next_check = {}
         self.clock = twin.clock
 
-    def level(self, p):
+    def manual_level(self, p):
         if (
             not self.enabled
             or self.d.front.remote
@@ -58,7 +58,10 @@ class Engine:
             or self.d.initiative.private(p)
         ):
             return 0
-        return min(self.d.policy.limit(p, t) for t in ("nodes", "home", "house"))
+        return self.d.policy.view(p)["level"]
+
+    def level(self, p):
+        return min(self.manual_level(p), *(self.d.policy.limit(p, t) for t in ("nodes", "home", "house")))
 
     def auto(self, p):
         return (
@@ -134,11 +137,11 @@ class Engine:
     def sources(self, p):
         return catalog.inventory(self, p)
 
-    def verify_session(self, p, s, n=2):
+    def verify_session(self, p, s, n=2, *, manual=False):
         if (
             s.get("project") != p
             or s.get("private")
-            or self.level(p) < n
+            or (self.manual_level(p) if manual else self.level(p)) < n
             or s.get("expiry", float("inf")) <= time.monotonic()
             or "browser" in s
             and not self.d.front.session_valid(s)
@@ -316,6 +319,12 @@ class Engine:
                 )
             return
         candidate = self.habit(p, proposal, devices, 4)
+        try:
+            candidate["consent"] = self.rule_consent(p, candidate)
+        except FAIL:
+            return
+        if old and old.get("consent") != candidate["consent"]:
+            return
         # Exercise the actual predicate at a positive and negative minute before adoption.
         at = logic.minute(proposal["at"])
         clock = self.clock().replace(hour=at // 60, minute=at % 60)
@@ -356,9 +365,27 @@ class Engine:
             "stamp": 0,
         }
 
+    def rule_consent(self, p, rule):
+        stamps = []
+        for step in rule["scene"]["steps"]:
+            row = self.d.wled.get(p, step["device"])
+            permit = self.d.rights.automatic(p, "wled", row)
+            permit.check(row, rule["need"])
+            stamps.append(permit.serial)
+            if rule["habit"] and rule["need"] == 4:
+                stamps.append(self.d.rights.automatic(p, "wled", row, adaptive=True).serial)
+        return c.digest(stamps)
+
+    def has_consent(self, p, rule):
+        try:
+            return rule.get("consent") == self.rule_consent(p, rule)
+        except FAIL:
+            return False
+
     def permitted(self, p, rule, devices):
         if (
             not rule["enabled"]
+            or not self.has_consent(p, rule)
             or rule["epoch"] != self.d.policy.view(p)["epoch"]
             or self.auto(p) < rule["need"]
         ):
@@ -395,16 +422,28 @@ class Engine:
         epoch = self.d.policy.view(p)["epoch"]
         success = []
         steps = scene["steps"]
+        permits = {}
 
         def verify():
-            self.verify_session(p, s, need)
+            self.verify_session(p, s, need, manual=rule is None)
             if (
                 revision != self.generation.get(p, 0)
                 or epoch != self.d.policy.view(p)["epoch"]
             ):
                 raise ValueError()
-            _, devices = self.sources(p)
+            _, devices = catalog.inventory(self, p, manual=rule is None)
             rows = self.resolve(p, scene, devices, need)
+            for row in rows:
+                dev = row["device"]
+                if dev not in permits:
+                    rights = self.d.rights
+                    if rule:
+                        permits[dev] = rights.automatic(p, "wled", row)
+                    elif s.get("voice"):
+                        permits[dev] = rights.voice(p, s["speaker"], "wled", row, s["voice"])
+                    else:
+                        permits[dev] = rights.browser(p, s, "wled", row)
+                permits[dev].check(row, need)
             if rule and (
                 self.items(p, "rule").get(ident) != rule
                 or not self.permitted(p, rule, devices)
@@ -464,7 +503,7 @@ class Engine:
                         "group": True,
                         "expected": current["view"]["stamp"],
                     }
-                    await lights.issue(p, session, row, step["plan"])
+                    await lights.issue(p, session, row, step["plan"], permit=permits[row["device"]])
                     if not session.get("confirmed"):
                         raise ValueError()
                 success.append(row["name"])
@@ -535,6 +574,10 @@ class Engine:
                 continue
             try:
                 self.resolve(p, rule["scene"], devices, rule["need"])
+                if not self.has_consent(p, rule):
+                    self.status[p, name] = "Gerätefreigabe fehlt oder geändert · erneut bestätigen"
+                    self.edges.pop((p, name), None)
+                    continue
                 if not self.due(p, name, rule, devices, clock):
                     continue
                 ids = {s["id"] for s in rule["scene"]["steps"]}
@@ -612,6 +655,11 @@ class Engine:
                     or row["device"] in self.d.wled.jobs
                 ):
                     continue
+                try:
+                    permit = self.d.rights.automatic(p, "wled", row)
+                    permit.check(row, rule["need"])
+                except FAIL:
+                    continue
                 self.next_check[marker] = now + 300
                 generation = self.generation.get(p, 0)
                 try:
@@ -624,6 +672,7 @@ class Engine:
                 if (
                     generation != self.generation.get(p, 0)
                     or self.auto(p) < 3
+                    or not self.has_consent(p, rule)
                     or self.items(p, "rule").get(rid) != rule
                     or row not in self.d.wled.rows(p)
                 ):

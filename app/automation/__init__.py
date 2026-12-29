@@ -47,15 +47,16 @@ class Center(Engine):
             )
         rules = []
         for rid, row in self.items(p, "rule").items():
+            ready = row["enabled"] and self.has_consent(p, row)
             rule = {
                 "id": rid,
-                "enabled": row["enabled"],
+                "enabled": ready,
                 "summary": row["summary"],
                 "learned": bool(row["habit"]),
                 "need": row["need"],
                 "status": self.status.get((p, rid), "Wartet auf Prüfung")
-                if row["enabled"]
-                else "Pausiert",
+                if ready
+                else ("Gerätefreigabe prüfen und erneut bestätigen" if row["enabled"] else "Pausiert"),
             }
             if row["habit"]:
                 rule["summary"] += (
@@ -103,8 +104,25 @@ class Center(Engine):
             "colors": [name for name in v.COLORS if name != "aus"],
         }
 
+    def manual_scenes(self, p, s):
+        if not s or not s.get("deviceBrowser") or self.manual_level(p) < 2:
+            return []
+        scenes = self.items(p, "scene")
+        if not scenes:
+            return []
+        _, devices = catalog.inventory(self, p, manual=True)
+        allowed = []
+        for name, scene in scenes.items():
+            try:
+                rows = self.resolve(p, scene, devices, 2)
+                if rows and all(self.d.rights.allowed(p, s, "wled", r) for r in rows):
+                    allowed.append(name)
+            except FAIL:
+                continue
+        return sorted(allowed)
+
     async def play(self, p, s, name):
-        self.verify_session(p, s)
+        self.verify_session(p, s, manual=True)
         scene = self.items(p, "scene")[v.name(name)]
         return await self.execute(p, scene, s)
 
@@ -199,6 +217,7 @@ class Center(Engine):
                     f"Simulation ohne Schaltung · {source} · {outcome}\n{label}\n"
                     + description(scene),
                 )
+            rule["consent"] = self.rule_consent(p, rule)
             if (
                 not self.permitted(p, rule, devices)
                 or logic.predicate(trigger, devices, self.clock()) is None
@@ -226,6 +245,7 @@ class Center(Engine):
             ):
                 raise ValueError()
             rule = self.habit(p, proposal, devices, 3)
+            rule["consent"] = self.rule_consent(p, rule)
             if not self.permitted(p, rule, devices):
                 raise ValueError()
             if "habit-" + k in self.items(p, "rule"):
@@ -239,9 +259,9 @@ class Center(Engine):
             row = self.items(p, "rule")[data["id"]]
             if verb == "deleteRule":
                 return row, "Regel entfernen · " + row["summary"]
-            if row["enabled"]:
+            if row["enabled"] and self.has_consent(p, row):
                 raise ValueError()
-            row.update(enabled=True, epoch=self.d.policy.view(p)["epoch"])
+            row.update(enabled=True, epoch=self.d.policy.view(p)["epoch"], consent=self.rule_consent(p, row))
             self.resolve(p, row["scene"], devices, row["need"])
             if (
                 not self.permitted(p, row, devices)
@@ -300,10 +320,10 @@ class Center(Engine):
                     else "Regel pausiert",
                 )
             return {"text": "Pausiert. Bestehende Lichtzustände bleiben erhalten."}
-        self.verify_session(p, s)
         if verb == "play":
             c.fields(data, ("name",))
             return await self.play(p, s, data["name"])
+        self.verify_session(p, s)
         if verb == "diagnose":
             return await self.diagnose(p, s)
         payload, preview = self.prepare(p, verb, data)
