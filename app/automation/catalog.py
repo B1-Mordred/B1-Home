@@ -8,7 +8,7 @@ from ..discovery import lan
 from ..nodes import catalog as c
 from ..nodes import telemetry as mqtt
 
-BINARY = {"motion", "playing", "presence"}
+BINARY = {"motion", "playing", "presence", "contact"}
 METRICS = {
     **sensor.OUTPUTS,
     "motion": ("", 0, 1, "Bewegung"),
@@ -16,6 +16,10 @@ METRICS = {
     "presence": ("", 0, 1, "Anwesenheit"),
     "power": ("W", 0, 100000, "Leistung"),
     "current": ("A", -1000, 1000, "Strom"),
+    "contact": ("", 0, 1, "Eingang aktiv"),
+    "position": ("%", 0, 100, "Öffnung"),
+    "battery": ("%", 0, 100, "Batterie"),
+    "brightness": ("%", 0, 100, "Helligkeitsstufe"),
 }
 
 
@@ -242,6 +246,28 @@ def inventory(h, p, *, manual=False):
                 values,
                 [identity, fields],
             )
+    if not manual and stage >= 3 and d.shelly.available(p):
+        monitored = h.items(p, "shellyRule")
+        for r in d.shelly.rows(p):
+            # A manual read is not consent to use a value for other automations.
+            dev = r["device"]
+            rule = monitored.get(dev)
+            if not rule or rule["mode"] != "monitor":
+                continue
+            try:
+                access = d.shelly.check_rule(p, dev, rule)
+            except ValueError:
+                continue
+            if not d.shelly.unlocked(p, r):
+                continue
+            value = d.shelly.sample(p, r)
+            if not value or value["fault"]:
+                continue
+            fields = {("power" if k == "watts" else "current" if k == "amps" else k): v
+                      for k,v in value.items() if k in METRICS or k in ("watts", "amps")}
+            if fields:
+                add(dev, "shelly", r["name"], r["room"], "Shelly", 3, True,
+                    "Überwachung aktiv", sorted(fields), fields, [r["incarnation"], access.serial, rule["ref"]])
     for r in d.adapters.state(p)["devices"]:
         if not r["saved"]:
             continue

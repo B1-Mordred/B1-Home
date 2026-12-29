@@ -17,7 +17,7 @@ from app.browser_access import Browsers
 from device_grants import allow
 from app.discovery import lan, visuals
 from app.nodes import catalog as c, rpc
-from app.shelly import gateway, protocol, voice
+from app.shelly import energy, gateway, protocol, voice
 from app.shelly.control import Shelly
 from app.speakers import commands
 
@@ -61,6 +61,61 @@ class Wire(unittest.IsolatedAsyncioTestCase):
 
     def args(self):
         return dict(id=ID, password="", board=BOARD, key="switch:0", on=True)
+
+    def test_consumption_does_not_assign_unknown_midnight_or_counter_reset(self):
+        h = {"tariff": 300}
+        def measure(wh, date):
+            energy.record(h, {"wh":wh,"fault":False}, datetime.fromisoformat(date))
+        measure(16000, "2026-11-29T22:00")
+        measure(17000, "2026-11-29T23:59")
+        measure(17100, "2026-11-30T00:01")
+        now = datetime(2026, 11, 30, 12)
+        self.assertIn("1,100 kWh · 0,33 €", energy.summary(h, now, "month"))
+        self.assertNotIn("1,100", energy.summary(h, now, "today"))
+        measure(25000, "2026-12-01T10:00")
+        measure(2, "2026-12-01T11:00")
+        measure(1002, "2026-12-01T11:30")
+        measure(9000, "2026-12-01T11:25")
+        result = energy.state(h, datetime(2026,12,1,12))
+        self.assertIn("1,000 kWh · 0,30 €", result["summary"])
+        self.assertIn("Monatsgrenze", result["summary"])
+        self.assertTrue(result["days"][0]["reset"])
+
+    def test_sensor_contact_and_cover_are_read_only(self):
+        values = protocol.channels({"temperature:100":{"id":100,"tC":21.4},
+            "input:1":{"id":1,"state":False}, "humidity:0":{"id":0,"rh":55},
+            "illuminance:0":{"id":0,"lux":77}, "cover:0":{"id":0,"state":"stopped","current_pos":33},
+            "devicepower:0":{"id":0,"battery":{"percent":71}}})
+        self.assertFalse(any("on" in row for row in values.values()))
+        self.assertFalse(values["input:1"]["contact"])
+        self.assertEqual(values["cover:0"]["position"],33)
+        self.assertEqual(values["devicepower:0"]["battery"],71)
+        self.assertIn("21,4 °C",protocol.display(values["temperature:100"]))
+        self.assertNotIn("temperature",protocol.channels({"temperature:0":{"id":0,"tC":None}})["temperature:0"])
+        for bad in (-1, 101, False):
+            with self.assertRaises(ValueError):
+                protocol.channels({"humidity:0":{"id":0,"rh":bad}})
+
+    async def test_only_light_accepts_dim_single_use(self):
+        sent = []
+        async def rpc_mock(http, ip, method, params):
+            if method == "Light.Set":
+                sent.append(params)
+                return {}
+            if method == "Shelly.GetStatus":
+                return dict(report(), **{"light:0":{"id":0,"output":True,"brightness":30}})
+            return await self.exchange(http, ip, method, params)
+        with patch.object(gateway, "exchange", rpc_mock):
+            for bad in (dict(brightness=30),dict(key="light:0",brightness=101),
+                        dict(key="light:0",brightness=True),dict(key="light:0",brightness=30,on=False)):
+                with self.assertRaises(ValueError):
+                    await self.bus.request("prepare", self.args() | bad)
+            ticket = await self.bus.request("prepare", self.args() | dict(key="light:0",brightness=30))
+            await self.bus.request("apply", {"ticket":ticket["ticket"]})
+        self.assertEqual(sent,[{"id":0,"on":True,"brightness":30}])
+        self.assertEqual(voice.parse("Dimme Shelly Halo auf 30 Prozent"), ("dim30","halo"))
+        self.assertIsNone(voice.parse("Dimme Shelly Halo auf 130 Prozent"))
+        self.assertEqual(voice.parse("Was hat der Drucker diesen Monat verbraucht?"), ("month","drucker"))
 
     def test_announcement(self):
         info = SimpleNamespace(server=HOST, name=UNIT+"._shelly._tcp.local.", properties={}, port=80)
@@ -236,6 +291,40 @@ class Driver(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.sent.count("apply"), 1)
         self.assertTrue(self.d.house.held(P, self.dev))
 
+    async def test_combined_light_scene_checks_group_grant_before_sending(self):
+        self.on = False
+        state = {"light:0":{"on":False, "brightness":90, "fault":False}}
+        async def light(service, op, **a):
+            self.sent.append(op)
+            if op == "prepare":
+                self.assertEqual(a["brightness"],30)
+                if self.revoke:
+                    self.revoke()
+                return dict(ticket="t", values=state)
+            if op == "apply":
+                state["light:0"].update(on=True, brightness=30)
+            return dict(board=BOARD, values=state)
+        self.enterContext(patch.object(rpc,"call",light))
+        await self.confirm(await self.send("pair"))
+        r, = self.d.shelly.rows(P)
+        allow(self.d, P, "shelly", r, session=self.s)
+        scene = {"name":"abend", "steps":[dict(name="Halo",room="Büro", action="30 %")]}
+        binding = ["before"]
+        async def play(p, s, name):
+            self.sent.append("WLED "+name)
+            return {"complete":True, "text":"OK"}
+        with patch.object(self.d.shelly,"group",lambda p,s,name:(scene, binding.copy())), patch.object(self.d.house,"play",play):
+            self.revoke = lambda: binding.clear()
+            draft = await self.send("dim", r["device"], scene="abend", brightness=30)
+            self.assertIn("Halo",draft["preview"])
+            with self.assertRaises(ValueError):
+                await self.confirm(draft)
+            self.assertNotIn("apply",self.sent)
+            self.revoke = None
+            binding.append("new")
+            await self.confirm(await self.send("dim",r["device"],scene="abend",brightness=30))
+            self.assertEqual(self.sent[-2:], ["apply","WLED abend"])
+
     async def test_password_persistence_is_opt_in_and_removable(self):
         self.protected = True
         await self.pair(store=True)
@@ -389,9 +478,14 @@ class Driver(unittest.IsolatedAsyncioTestCase):
         await self.d.shelly.tick(P)
         self.assertEqual(self.sent, ["inspect", "inspect"])
         self.assertIn("2 W", self.d.shelly.summaries(P)[ID])
+        self.assertEqual(self.d.house.sources(P)[1][self.dev]["values"]["power"], 2)
+        self.assertIn("last", self.d.house.items(P, "shellyEnergy")[self.dev])
+        await self.confirm(await self.send("tariff", self.dev, rate=299))
+        self.assertEqual(self.d.house.items(P, "shellyEnergy")[self.dev]["tariff"],299)
         self.assertNotIn("15,3", self.d.shelly.summaries(P)[ID])
         await self.d.house.request(P, self.s, dict(verb="pauseAll", value={}))
         self.assertFalse(self.d.house.items(P, "shellyRule"))
+        self.assertNotIn(self.dev, self.d.house.sources(P)[1])
 
     async def test_voice_scope_and_confirmation(self):
         await self.pair()

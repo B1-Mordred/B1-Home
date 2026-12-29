@@ -158,7 +158,7 @@ window.houseUI=({panel,sendAction,confirmAction,bind,action,reload,val,options,g
   }
   function source(){
     const [device,field]=val("haSource").split("/");
-    return {device,field,binary:["motion","playing","presence"].includes(field)};
+    return {device,field,binary:["motion","playing","presence","contact"].includes(field)};
   }
   function criteria(){
     const {field,binary}=source();

@@ -106,20 +106,23 @@ class Gateway:
             c.fields(data, ("ticket",))
             # The web driver rechecks the exact permission after the network
             # preflight. There is no await between ticket validation and send.
-            _, ident, row, board, password, key, on = self.tickets.pop(c.token(data["ticket"], 48))
+            _, ident, row, board, password, key, on, brightness = self.tickets.pop(c.token(data["ticket"], 48))
             if target(self.path, ident) != row:
                 raise ValueError()
             part, number = key.split(":")
             method = {"switch": "Switch.Set", "light": "Light.Set"}[part]
             async with client(password, row["host"]) as http:
-                await exchange(http, row["ip"], method, {"id": int(number), "on": on})
+                params = {"id": int(number), "on": on}
+                if brightness is not None:
+                    params["brightness"] = brightness
+                await exchange(http, row["ip"], method, params)
                 result = await self.read(http, ident, row, board, bool(password))
                 if result["values"][key]["on"] is not on:
                     raise ValueError()
                 return result
         if op not in ("inspect", "prepare"):
             raise ValueError()
-        c.fields(data, ("id", "board", "password") + (("key", "on") if op == "prepare" else ()))
+        c.fields(data, ("id", "board", "password") + (("key", "on", "brightness") if op == "prepare" else ()))
         ident, password, expected = data["id"], data["password"], data["board"]
         if not isinstance(password, str) or len(password) > 128:
             raise ValueError()
@@ -133,8 +136,13 @@ class Gateway:
             channel = result["values"][key]
             if "on" not in channel or on and channel["fault"]:
                 raise ValueError()
+            brightness = None
+            if "brightness" in data:
+                if not on or not key.startswith("light:") or "brightness" not in channel:
+                    raise ValueError()
+                brightness = c.integer(data["brightness"], 1, 100)
             ticket = secrets.token_hex(24)
-            self.tickets[ticket] = (time.monotonic()+1.5, ident, row, expected, password, key, on)
+            self.tickets[ticket] = (time.monotonic()+1.5, ident, row, expected, password, key, on, brightness)
             asyncio.get_running_loop().call_later(1.5, self.tickets.pop, ticket, None)
             return {"ticket": ticket, "values": result["values"]}
         return result

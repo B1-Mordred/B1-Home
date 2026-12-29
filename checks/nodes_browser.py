@@ -591,6 +591,8 @@ class Browser(baseline.Browser):
                 await page.click('#confirm button[value="yes"]')
                 await page.click("#shRead")
                 await expect(page.locator("#shReading")).to_contain_text("1,25 kWh")
+                await expect(page.locator("#shUsage")).to_contain_text("Zweiter Messwert")
+                await expect(page.locator("#shDim")).to_be_hidden()
                 await page.click("#shOn")
                 await expect(page.locator("#preview")).to_contain_text("Einschalten")
                 self.assertEqual(commands, ["inspect", "inspect"])

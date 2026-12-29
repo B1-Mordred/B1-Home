@@ -31,6 +31,20 @@ Bei Mehrdeutigkeit den Namen um „im Wohnzimmer“ ergänzen. Schaltvorschläge
 
 Im Verzeichnis unter **3D → 3D-Modell aus dem Grundriss** ein Objekt auswählen und **Verknüpfen** bestätigen. Im Raum öffnet ein Klick auf das Gerät die 3D-Ansicht und von dort **Shelly-Steuerung öffnen** die Bedienelemente. Der Grundriss zeigt ab Stufe 3 für Hausautomation, Geräte und Smart Home verfügbare Messwerte bis zu einem Alter von 75 Sekunden. Das Öffnen des Plans allein löst keine Abfrage aus.
 
+## Licht und Sensoren
+
+Wähle einen dimmbaren Lichtkanal und gib die Helligkeit zwischen 1 und 100 Prozent ein. Unter **Gemeinsam mit** kannst du eine freigegebene WLED-Gruppenszene wählen, zum Beispiel die HALO-Szene „abend“. **Lichtszene prüfen** zeigt alle Ziele. Erst nach Bestätigung des Dimmwerts am Shelly startet die WLED-Szene. Die Rückmeldung gilt je Gerät. Bei Teilerfolg schaltet JARVIS bereits bestätigte Geräte nicht automatisch zurück. Zum Ausschalten dient die eigene Taste. „Dimme Shelly Schreibtisch auf 30 Prozent“ bereitet eine einzelne Änderung mit Bestätigung vor.
+
+Bei Sensorkanälen zeigt JARVIS Temperatur, relative Feuchte, Beleuchtungsstärke, Batterie oder Eingangszustand mit dem Alter der Messung beim Abruf. Ein aktiver Eingang hängt von der Verdrahtung ab. Der Adapter setzt ihn nicht mit „Fenster offen“ gleich. Für Rollläden werden nur gemeldete Position und Bewegung angezeigt. Fehlende Werte bleiben unbekannt. Bei schlafenden Geräten funktioniert die direkte Abfrage nur während der Erreichbarkeit.
+
+Die Regel **Messwerte überwachen** stellt aktuelle, gültige Messungen auch für die Sensorbedingungen der Hausautomation bereit. Beim Entzug der Freigabe oder bei einem Sensorfehler entfällt die Quelle. Eine manuelle Einzelabfrage richtet keine automatische Messung ein.
+
+## Verbrauch und Kosten
+
+Ab dem ersten bestätigten Zählerstand erfasst JARVIS die Differenzen in der lokalen Projekt-Datenbank. **Tageswerte und Strompreis** zeigt bis zu 31 Messtage. Der Verlauf reicht bis zu 62 Kalendertage zurück. Die erste Messung ist nur ein Ausgangswert. Ein fallender Zähler setzt den Ausgangswert neu. Zeiträume über Mitternacht werden keinem Tag zugeschlagen. Innerhalb desselben Monats fließen diese Differenzen in den Monatswert ein. Über Monatsgrenzen zählen sie für keinen Monat. Messpausen über 90 Sekunden sind markiert. Nicht beobachtete Zählerwechsel während einer Pause können die Auswertung verfälschen.
+
+Unter **Arbeitspreis** den Preis in Cent pro kWh je Kanal eintragen. Das geht mit der lokalen Einrichtung und einem Bedienrecht. Der aktuelle Preis gilt rückwirkend für alle angezeigten Werte. Das leere Feld schaltet die Kostenschätzung aus. Die Schätzung umfasst keine Grundgebühr. „Was hat der Drucker diesen Monat verbraucht?“ liest die erfassten Werte, wenn der Kanal eindeutig „Drucker“ heißt. Das Lösen der Bindung entfernt den Verlauf und den Preis.
+
 ## Messwerte und Regeln
 
 Je nach Hardware liefert **Status lesen** Schaltstellung, aktuelle Wirkleistung in Watt, Energiezähler in kWh, Spannung, Stromstärke und einen Fehlerhinweis. Der Zähler stammt vom Gerät. Der Wert bezeichnet die dort gezählte Energie seit dem letzten Zurücksetzen. JARVIS setzt den Zähler nicht zurück.
@@ -39,7 +53,7 @@ Für eine Regel den Kanal einzeln für **Automatik** freigeben. Hausautomation, 
 
 | Auswahl | Verhalten |
 | --- | --- |
-| Energie überwachen | Fragt im Abstand von etwa 30 Sekunden aktuelle Messwerte ab. Schaltet nichts. |
+| Messwerte überwachen | Fragt im Abstand von etwa 30 Sekunden aktuelle Messwerte ab. Schaltet nichts. |
 | Täglich schalten | Setzt den gewählten Zustand höchstens einmal am Tag zur lokalen Uhrzeit. Verpasste Zeiten werden nicht nachgeholt. |
 | Standby abschalten | Erst nach einer aktuellen Leistungsmessung einrichten. Schaltet frühestens nach fünf Minuten fortlaufender Messungen unter der Schwelle aus, höchstens einmal am Tag. Datenlücken und Fehler unterbrechen die Beobachtung. |
 
@@ -49,6 +63,6 @@ Nur Verbraucher verwenden, deren unbeaufsichtigtes Ein- oder Ausschalten gefahrl
 
 Der Erkennungsdienst verarbeitet eindeutige lokale IPv4-Meldungen für `_shelly._tcp.local.` auf Port 80 mit dem werkseitigen Shelly-Hostnamen. Er übergibt kurzlebige Ziele im vorhandenen internen Adressverzeichnis. Der Dienst `reader` betreibt zwei getrennte Unix-Sockets. Die Sensoradapter behalten ihre reine Leseschnittstelle. Der Shelly-Socket akzeptiert ausschließlich feste Operationen. Die Webanwendung gibt keine LAN-Adresse, URL oder frei wählbare RPC-Methode vor.
 
-Der Adapter prüft Gerätekennung, MAC-Bezug, Modell, Profil, Generation und Kanalbelegung. Er verarbeitet `switch`, `light`, `pm1`, `em1` und `em`, soweit die Firmware die jeweiligen Statusfelder liefert. Nur `Switch.Set` und `Light.Set` sind als Schreibmethoden freigegeben. Keine Gen1-REST-Geräte, Rollladenbewegungen, Schließsysteme, Zigbee-only-Geräte oder Firmwareänderungen. Die lokale HTTP-Verbindung verwendet bei Geräteschutz Digest-Authentifizierung und setzt ein vertrauenswürdiges lokales Netz voraus.
+Der Adapter prüft Gerätekennung, MAC-Bezug, Modell, Profil, Generation und Kanalbelegung. Er verarbeitet `switch`, `light`, `pm1`, `em1`, `em`, `temperature`, `humidity`, `input`, `illuminance`, `devicepower` und `cover`, soweit die Firmware die jeweiligen Statusfelder liefert. Nur `Switch.Set` und `Light.Set` sind als Schreibmethoden freigegeben. Keine Gen1-REST-Geräte, Rollladenbewegungen, Schließsysteme, Zigbee-only-Geräte oder Firmwareänderungen. Die lokale HTTP-Verbindung verwendet bei Geräteschutz Digest-Authentifizierung und setzt ein vertrauenswürdiges lokales Netz voraus.
 
 Siehe [Shelly mDNS](https://shelly-api-docs.shelly.cloud/gen2/General/mDNS/), [Authentifizierung](https://shelly-api-docs.shelly.cloud/gen2/General/Authentication/), [Plug M Gen3](https://shelly-api-docs.shelly.cloud/gen2/Devices/Gen3/ShellyPlugMG3/) und [Schaltausgänge](https://shelly-api-docs.shelly.cloud/gen2/ComponentsAndServices/Switch/).

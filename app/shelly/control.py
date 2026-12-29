@@ -6,7 +6,8 @@ import time
 
 from .. import authority, knowledge, storage
 from ..nodes import catalog as c, rpc
-from .protocol import display
+from . import energy
+from .protocol import display, NAMES
 
 FAIL = (*knowledge.UNAVAILABLE, *storage.ERRORS, IndexError, OverflowError, RuntimeError)
 SETUP = ("pair", "unlock", "remove", "forgetPassword")
@@ -42,7 +43,7 @@ class Shelly:
                 if len(unit["channels"]) > 1:
                     title += " Kanal " + str(int(key.split(":")[1])+1)
                     if len({k.split(":")[0] for k in unit["channels"]}) > 1:
-                        title += " " + key.split(":")[0]
+                        title += " " + NAMES[key.split(":")[0]]
                 result.append(dict(id=ident, key=key, project=p, device=dev, name=title,
                                    room=room, cap=3, switchable=switchable, **unit))
         return result
@@ -97,6 +98,7 @@ class Shelly:
                 self.d.rights.forget(p, "shelly", r)
                 self.h.drop(p, "shellyRule", r["device"])
                 self.h.drop(p, "hold", r["device"])
+                self.h.drop(p, "shellyEnergy", r["device"])
                 self.h.holds.pop((p, r["device"]), None)
                 self.edges.pop((p, r["device"]), None)
         self.h.drop(p, "shelly", ident)
@@ -131,6 +133,7 @@ class Shelly:
             return {}
         rules = self.h.items(p, "shellyRule")
         units = {}
+        histories = self.h.items(p, "shellyEnergy")
         for r in self.rows(p):
             dev = r["device"]
             allowed = self.d.rights.allowed(p, s, "shelly", r)
@@ -141,8 +144,13 @@ class Shelly:
             rule = rules.get(dev)
             entry["channels"].append(dict(device=dev, name=r["name"], switchable=r["switchable"],
                 allowed=allowed, reading=display(value) if value else "", on=value.get("on") if value else None,
+                age=int(time.monotonic()-self.samples[p, r["id"], r["key"]][0]) if value else None,
+                energy=energy.state(histories.get(dev, {}), self.h.clock()) if allowed else None,
+                dim=r["key"].startswith("light:"), brightness=value.get("brightness") if value else None,
                 rule=rule["label"] if rule else "", auto=self.h.auto(p) >= 3))
-        return dict(units=units, setup=setup)
+        groups = self.h.manual_scenes(p, s) if any(ch["dim"] and ch["allowed"]
+            for unit in units.values() for ch in unit["channels"]) else []
+        return dict(units=units, setup=setup, groups=groups)
 
     def setup(self, p, s, ident):
         if not self.available(p) or not self.d.device_setup(p, s):
@@ -181,6 +189,15 @@ class Shelly:
             raise ValueError()
         return dict(mode=mode, device=dev, label=label, serial=permit.serial,
                     epoch=permit.epoch, **params)
+
+    def group(self, p, s, name):
+        if not name or name not in self.h.manual_scenes(p, s):
+            raise ValueError()
+        scene = self.h.items(p, "scene")[name]
+        rights = self.d.rights
+        stamps = [rights.browser(p, s, "wled", self.d.wled.get(p, step["device"])).serial
+                  for step in scene["steps"]]
+        return scene, stamps
 
     async def request(self, p, s, a, *, permit=None):
         verb, value = a["verb"], a["value"]
@@ -222,6 +239,26 @@ class Shelly:
             elif verb == "read":
                 c.fields(value, ("device",))
                 return {"text": await self.command(p, r, permit)}
+            elif verb == "tariff" and permit.channel == "browser":
+                c.fields(value, ("device", "rate"))
+                self.setup(p, s, r["id"])
+                if dev not in self.h.items(p, "shellyEnergy"):
+                    raise ValueError()
+                params = None if value["rate"] is None else c.integer(value["rate"], 0, 10000)
+                detail = ("Kostenanzeige ausschalten." if params is None else
+                          f"Alle erfassten Verbräuche mit {params/10:g} ct/kWh schätzen".replace(".", ",") + ".")
+            elif verb == "dim" and r["key"].startswith("light:"):
+                c.fields(value, ("device", "brightness", "scene"))
+                brightness = c.integer(value["brightness"], 1, 100)
+                group = None
+                detail = f"Einschalten und auf {brightness} % dimmen."
+                if value.get("scene"):
+                    if permit.channel != "browser":
+                        raise ValueError()
+                    group = self.group(p, s, value["scene"])
+                    from ..automation import description
+                    detail += "\nDanach WLED-Szene ausführen · Teilerfolg möglich\n" + description(group[0])
+                params = (brightness, group)
             elif verb == "set" and r["switchable"]:
                 c.fields(value, ("device", "on"))
                 params = c.flag(value["on"])
@@ -308,14 +345,37 @@ class Shelly:
                 self.h.changed(p)
                 self.h.event(p, r["name"] + " · " + params["label"])
             return {"text": "Shelly-Regel aktiviert."}
+        if verb == "tariff":
+            self.setup(p, s, r["id"])
+            history = self.h.items(p, "shellyEnergy")[dev]
+            history["tariff"] = params
+            with self.d.db:
+                self.h.put(p, "shellyEnergy", dev, history)
+            return {"text": "Kostenanzeige aktualisiert."}
+        if verb == "dim":
+            brightness, group = params
+            def check_group():
+                if group and self.group(p, s, group[0]["name"]) != group:
+                    raise ValueError()
+            text = await self.command(p, r, permit, True, brightness=brightness, together=check_group)
+            if group:
+                try:
+                    check_group()
+                    result = await self.h.play(p, s, group[0]["name"])
+                    text += " · " + result["text"]
+                except FAIL:
+                    text += " · WLED-Szene nicht bestätigt."
+            return {"text": text}
         return {"text": await self.command(p, r, permit, params)}
 
-    async def command(self, p, r, permit, on=None, guard=None, below=None):
+    async def command(self, p, r, permit, on=None, guard=None, below=None, *, brightness=None, together=None):
         ident, dev = r["id"], r["device"]
         def verify():
             self.check(p, r, permit)
             if guard:
                 guard()
+            if together:
+                together()
         verify()
         if ident in self.busy:
             raise authority.Denied("Shelly ist gerade belegt.")
@@ -327,11 +387,17 @@ class Shelly:
             else:
                 if not r["switchable"]:
                     raise ValueError()
+                if brightness is not None:
+                    if not r["key"].startswith("light:") or not on:
+                        raise ValueError()
+                    args["brightness"] = c.integer(brightness, 1, 100)
                 ticket = await rpc.call("shelly", "prepare", key=r["key"], on=c.flag(on), **args)
                 verify()
                 if {k: "on" in v for k,v in ticket["values"].items()} != r["channels"]:
                     raise ValueError()
                 latest = ticket["values"][r["key"]]
+                if brightness is not None and "brightness" not in latest:
+                    raise ValueError()
                 if below is not None and (not latest["on"] or latest["fault"] or
                                           "watts" not in latest or latest["watts"] >= below):
                     raise ValueError()
@@ -346,9 +412,16 @@ class Shelly:
                 raise ValueError()
             # Do not publish sibling readings under a single-output grant.
             self.samples[p, ident, r["key"]] = (time.monotonic(), r["incarnation"], value)
+            if brightness is not None and value.get("brightness") != brightness:
+                raise authority.Denied("Dimmwert nicht bestätigt. Bitte Status lesen und Szene prüfen.")
+            if "wh" in value and not value["fault"]:
+                history = self.h.items(p, "shellyEnergy").get(dev, {})
+                energy.record(history, value, self.h.clock())
+                with self.d.db:
+                    self.h.put(p, "shellyEnergy", dev, history)
             if on is not None:
                 with self.d.db:
-                    self.h.event(p, r["name"] + " · " + ("Ein" if on else "Aus"))
+                    self.h.event(p, r["name"] + " · " + (f"{brightness} %" if brightness else ("Ein" if on else "Aus")))
             return r["name"] + " · " + display(value)
         except FAIL:
             self.samples.pop((p, ident, r["key"]), None)

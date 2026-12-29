@@ -9,6 +9,8 @@ window.shellyUI=({panel,bind,sendAction,confirmAction,reload,val})=>{
   function reset(){
     wipe();box.hidden=true;
     scope=current="";state={};devices=[];
+    $("shDays").replaceChildren();$("shUsage").textContent="";$("shRate").value="";
+    $("shGroup").replaceChildren();$("shLevel").value="30";
     unit.replaceChildren();port.replaceChildren();
     for(const id of ["shMessage","shReading","shInfo","shActive"])$(id).textContent="";
   }
@@ -26,7 +28,22 @@ window.shellyUI=({panel,bind,sendAction,confirmAction,reload,val})=>{
     $("shPorts").hidden=!r;
     $("shRead").hidden=!can;
     $("shOn").hidden=$("shOff").hidden=!can||!r.switchable;
-    $("shReading").textContent=r?.reading||"Kein aktueller Messwert";
+    $("shReading").textContent=r?.reading?r.reading+" · vor "+r.age+" s":"Kein aktueller Messwert";
+    $("shDimming").hidden=!can||!r.dim;
+    const groups=$("shGroup"),previous=groups.value,changed=groups.dataset.channel!==port.value;
+    groups.replaceChildren(new Option("Nur dieser Dimmer",""),...(state.groups||[]).map(n=>new Option("WLED · "+n,n)));
+    if(!changed&&[...groups.options].some(o=>o.value===previous))groups.value=previous;
+    groups.dataset.channel=port.value;
+    if(changed)$("shLevel").value=String(r?.brightness||30);
+    const energy=can&&r.energy;
+    $("shEnergy").hidden=!energy;$("shPrice").hidden=!setup;
+    $("shUsage").textContent=energy?.summary||"";
+    if(changed||!energy||document.activeElement!==$("shRate"))$("shRate").value=energy?.tariff==null?"":String(energy.tariff/10);
+    $("shDays").replaceChildren(...(energy?.days||[]).map(day=>{
+      const li=document.createElement("li");
+      li.textContent=day.date.split("-").reverse().join(".")+" · "+day.amount+(day.reset?" · Zähler gesunken":"")+(day.gap?" · Messpause":"");
+      return li;
+    }));
     $("shActive").textContent=r?.rule?"Aktive Regel · "+r.rule:"";
     $("shPause").hidden=!r?.rule;
     $("shRule").hidden=!can||!r.auto;
@@ -77,6 +94,14 @@ window.shellyUI=({panel,bind,sendAction,confirmAction,reload,val})=>{
     const current=()=>panel.open&&scope===project&&selected===unit.value&&key===port.value;
     if(auth)value.store=$("shStore").checked;
     if(verb==="on"||verb==="off"){value.on=verb==="on";verb="set";}
+    if(verb==="dim"){
+      if(!$("shLevel").value||!$("shLevel").checkValidity())throw new Error("Helligkeit von 1 bis 100 % angeben.");
+      value.brightness=Number(val("shLevel"));value.scene=val("shGroup");
+    }
+    if(verb==="tariff"){
+      if(!$("shRate").checkValidity())throw new Error("Arbeitspreis in Cent pro kWh prüfen.");
+      value.rate=val("shRate")===""?null:Math.round(Number(val("shRate"))*10);
+    }
     if(verb==="rule"){
       value.mode=val("shMode");
       if(value.mode==="daily")Object.assign(value,{at:val("shTime"),on:val("shAction")==="on"});
@@ -102,7 +127,7 @@ window.shellyUI=({panel,bind,sendAction,confirmAction,reload,val})=>{
     await reload();return before.text;
   }
   for(const [id,verb] of Object.entries({Pair:"pair",Unlock:"unlock",Remove:"remove",Delete:"forgetPassword",
-      On:"on",Off:"off",Read:"read",Save:"rule",Pause:"pause"}))bind("sh"+id,()=>send(verb));
+      Dim:"dim",Tariff:"tariff",On:"on",Off:"off",Read:"read",Save:"rule",Pause:"pause"}))bind("sh"+id,()=>send(verb));
   unit.onchange=select;
   port.onchange=()=>{$("shMode").value="monitor";show();};
   $("shMode").onchange=show;

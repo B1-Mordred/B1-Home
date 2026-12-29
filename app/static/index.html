@@ -700,11 +700,26 @@
           <output id="shReading" aria-live="polite"></output>
         </div>
         <div class="row"><button id="shRead">Status lesen</button><button id="shOn">Einschalten</button><button id="shOff">Ausschalten</button></div>
+        <div class="row" id="shDimming" hidden>
+          <label>Helligkeit in %<input id="shLevel" type="number" min="1" max="100" step="1" value="30"></label>
+          <label>Gemeinsam mit<select id="shGroup"></select></label>
+          <button id="shDim">Lichtszene prüfen</button>
+        </div>
+        <section id="shEnergy" hidden>
+          <h4>Erfasster Verbrauch</h4>
+          <p id="shUsage"></p>
+          <details><summary>Tageswerte und Strompreis</summary>
+            <div class="row" id="shPrice"><label>Arbeitspreis in ct/kWh<input id="shRate" type="number" min="0" max="1000" step="0.1" placeholder="Ohne Kostenschätzung"></label>
+              <button id="shTariff">Preis prüfen</button></div>
+            <p>Der aktuelle Preis gilt für die gesamte Schätzung. Grundgebühren sind nicht enthalten. Für fortlaufende Messungen die Überwachung aktivieren.</p>
+            <ol id="shDays"></ol>
+          </details>
+        </section>
         <div class="row"><span id="shActive"></span><button id="shPause">Regel beenden</button></div>
         <details id="shRule"><summary>Automatik für diesen Kanal</summary>
           <p>Automatik getrennt für den Kanal freigeben. Eine bestätigte Regel ersetzt die bisherige. Nur für Geräte verwenden, die sich sicher unbeaufsichtigt schalten lassen.</p>
           <div class="row">
-            <label>Regel<select id="shMode"><option value="monitor">Energie überwachen</option><option value="daily">Täglich schalten</option><option value="standby">Standby abschalten</option></select></label>
+            <label>Regel<select id="shMode"><option value="monitor">Messwerte überwachen</option><option value="daily">Täglich schalten</option><option value="standby">Standby abschalten</option></select></label>
             <div class="row" id="shTimeRow"><label>Ortszeit<input type="time" value="22:00" id="shTime"></label>
               <label>Aktion<select id="shAction"><option value="off">Aus</option><option value="on">Ein</option></select></label></div>
             <label id="shWattsRow">Fünf Minuten unter (W)<input id="shWatts" type="number" min="1" max="2000" value="5"></label>
