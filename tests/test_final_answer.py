@@ -70,6 +70,36 @@ class Markup(unittest.TestCase):
 
 
 class FinalAnswer(base.Rig, unittest.IsolatedAsyncioTestCase):
+    async def test_exact_echo_duplicate_and_unsolicited_credits(self):
+        question = "Welche Farbe hat der mittlere Becher?"
+        result = "Der mittlere Becher ist blau."
+        for suffix in (question, result, "Ich bin ein Sprachmodell von Beispielwerke.",
+                       "Ich bin ein KI-Assistent, entwickelt von Beispielwerke.",
+                       "Ich wurde von Beispielwerke entwickelt."):
+            raw = result + " " + suffix
+            self.up.message = {"content": raw}
+            self.assertEqual(await commands.conversation(self.front, question), result)
+            self.up.answer = list(raw)
+            response = await self.post("chat", prompt=question, mode="fast")
+            rows = [json.loads(d) async for d in events(response.content) if d != b"[DONE]"]
+            self.assertEqual("".join(r.get("text", "") for r in rows), result)
+            self.assertEqual(self.front.sessions[self.sid]["history"][-1][1]["content"], result)
+
+    async def test_intended_repetition_and_unrelated_questions_are_retained(self):
+        from app.dialogue import direct_answer
+        question = "Wie sieht das aus?"
+        for prompt, raw in (
+            (question, "Genau. Genau."), (question, "Er ist blau. Was noch?"),
+            (question, "Der Becher ist blau. Der Becher ist grün."),
+            (question, "Das Modell wurde von Beispielwerke entwickelt."),
+            (question, "Ich bin ein Assistent von Beruf und müde."),
+            (question, "Die Aussage lautet „Ich bin eine KI von Beispielwerke.“"),
+            ("Wiederhole die Farbe zweimal?", "Er ist blau. Er ist blau."),
+            ("Wer hat dich entwickelt?", "Ich wurde von Beispielwerke entwickelt."),
+            ("Übersetze diese Aussage.", "Ich bin ein Modell von Beispielwerke."),
+        ):
+            self.assertEqual(direct_answer(prompt, raw), raw)
+
     async def test_unrelated_banana_postscript_in_voice_and_split_fast_stream(self):
         question = "Was weißt du über Bananen?"
         raw = BANANAS + " " + CREDIT

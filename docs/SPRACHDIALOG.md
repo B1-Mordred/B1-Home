@@ -131,6 +131,8 @@ Jede Rückfrage wird am gleichen Eingang erneut geprüft. Das Fenster läuft zw�
 
 ### Welche Antwort wird vorgelesen?
 
+Bei einer kurzen Sachfrage entfernt JARVIS am Ende einer fertigen Modellantwort die wortgleich wiederholte Frage. Steht derselbe vollständige Aussagesatz zweimal hintereinander, bleibt er bei erkannten Satzmustern einmal stehen. Die Regel greift bei Fragen mit mindestens drei Wörtern und Fragezeichen. Ein ausdrücklicher Wiederholungswunsch, Zitate und Übersetzungsaufträge sind ausgenommen. Ohne Nachfrage zur Herkunft entfernt JARVIS bestimmte erfundene Selbstvorstellungen wie „Ich bin ein Sprachmodell von Beispielwerke.“. Das ist keine Prüfung des Wahrheitsgehalts der übrigen Antwort.
+
 Liefert LFM3 ein einzelnes `</think>` ohne öffnenden Marker, verwirft JARVIS den Entwurf davor. Korrekt umschlossene Denkabschnitte bleiben auch bei Verschachtelung verborgen. Gewollte Wiederholungen im Antworttext bleiben erhalten. Erst danach kürzt JARVIS die Sprachantwort auf 380 Zeichen. Anzeige, freigegebener Gesprächsverlauf und Sprachausgabe verwenden denselben Text. Fehlt eine verwendbare Antwort, bittet die Oberfläche um eine neue Frage. Es gibt dann keinen neuen Gesprächseintrag und keine Sprachausgabe.
 
 Im LFM3-Kurzchat erscheint die Route sofort und der Antworttext nach Abschluss der Generierung. So kann auch ein später Marker keinen bereits vorgelesenen Entwurf hinterlassen. Hermes überträgt sichtbaren Text weiterhin fortlaufend. Kommt dort nach der Ausgabe ein verwaister Schlussmarker, bricht JARVIS die Antwort ab und übernimmt sie nicht in den lokalen Verlauf.

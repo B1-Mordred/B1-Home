@@ -181,10 +181,42 @@ _TANGENT = re.compile(r"(?:das|dies) hat (?:aber |jedoch )?(?:gar )?nichts "
 _ASIDE = re.compile(rf"als {_DESCRIPTION},? (kann|habe|bin|möchte|darf|würde|empfehle|weiß) ich\b", re.I)
 
 
+# Restrict attribution removal to a complete first-person claim. A product
+# mentioned elsewhere in a sentence is not an assertion about JARVIS.
+_BRAND = r"(?-i:[A-ZÄÖÜ][\w-]{0,35}(?: [A-ZÄÖÜ][\w-]{0,35}){0,2})"
+_CREDIT = re.compile(
+    rf"(?:ich bin (?:jarvis,? )?(?:ein(?:e)? )?(?:{_KIND})(?:,? (?:{_ORIGIN} )?von {_BRAND}|"
+    rf",? (?:der|die|das) von {_BRAND} {_ORIGIN} wurde)|"
+    rf"ich wurde (?:von {_BRAND} {_ORIGIN}|{_ORIGIN} von {_BRAND}))[.!]?", re.I)
+_VERBATIM = re.compile(
+    r"\b(?:wiederhol\w*|mehrmals|zweimal|doppelt|nachsprech\w*|gedicht|dialog|rollen\w*|"
+    r"erzählung|geschichte|schreib\w*|herkunft|anbieter|programmiert|entwickelt|zitat\w*|übersetzung\w*)\b", re.I)
+
+
+def _trim_echo(question, answer):
+    """Only an exact question echo or two identical, complete factual sentences."""
+    question = question.strip()
+    if not question or len(question.split()) < 3 or len(answer) > 1600 or "\n" in answer:
+        return answer
+    if question.endswith("?") and answer.endswith(question):
+        prefix = answer[:-len(question)]
+        if prefix.endswith((". ", "! ")):
+            answer = prefix.rstrip()
+    parts = re.split(r"(?<=[.!?])\s+", answer)
+    if (len(parts) == 2 and parts[0] == parts[1] and parts[0].endswith(".")
+            and len(parts[0].split()) >= 3 and question.endswith("?")
+            and re.search(r"\b(?:ist|sind|war|waren|liegt|liegen|hat|haben|beträgt|betragen)\b", parts[0], re.I)):
+        return parts[0]
+    return answer
+
+
 def direct_answer(question, answer):
     """Drop unsolicited model credits, keeping the answer and intentional repetitions."""
-    if "liquid" not in answer.casefold() or _ASKED.search(question) or "```" in answer:
+    if _ASKED.search(question) or "```" in answer:
         return answer
+    keep = _VERBATIM.search(question) or any(c in answer for c in '"„“”«»`')
+    if not keep:
+        answer = _trim_echo(question, answer)
     parts = re.split(r"(?<=[.!?])(\s+)", answer)
     for i in range(0, len(parts), 2):
         sentence = parts[i]
@@ -199,6 +231,10 @@ def direct_answer(question, answer):
             end = i + (4 if disclaimer else 2)
             for index in range(i, min(end, len(parts))):
                 parts[index] = ""
+        elif not keep and len(sentence) <= 320 and _CREDIT.fullmatch(" ".join(sentence.split())):
+            parts[i] = ""
+            if i+1 < len(parts):
+                parts[i+1] = ""
         elif match := _ASIDE.match(sentence):
             parts[i] = "Ich " + match[1].lower() + sentence[match.end():]
     result = "".join(parts)
