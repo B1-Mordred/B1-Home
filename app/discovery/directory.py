@@ -96,11 +96,16 @@ def read_snapshot(path):
         raise ValueError()
     seen = set()
     for item in items:
-        c.fields(item, ("id", "kind", "via", "profiles", "visual", "driver", "route"))
+        c.fields(item, ("id", "kind", "via", "profiles", "visual", "driver", "route", "receiver"))
         if "driver" in item or "route" in item:
             if status != "ready" or DRIVERS[item["driver"]] != item["kind"]:
                 raise ValueError()
             c.token(item["route"], 64)
+        if "receiver" in item and (
+            status != "ready" or item["receiver"] is not True or item["kind"] != "tv" or item["via"] != "SSDP"
+            or "Samsung TV" not in item.get("profiles", ())
+        ):
+            raise ValueError()
         if "visual" in item and (
             not isinstance(item["visual"], str)
             or item["visual"] not in visuals.OPTIONS.get(item["kind"], {})
@@ -282,7 +287,7 @@ class Directory:
         d = self.d
         if d.cinema.enabled:
             for ref, owner in d.cinema.registered.items():
-                if ref in rows and rows[ref]["kind"] == "media":
+                if ref in rows and rows[ref]["kind"] in ("media", "tv"):
                     if owner != p or d.policy.limit(p, "cinema") < 2:
                         rows.pop(ref)
                     else:
@@ -473,6 +478,8 @@ class Directory:
                     )
             else:
                 row = record(k, item["id"], item["via"], True, features=HINTS[k, item["via"]])
+            if item.get("receiver"):
+                row["receiver"] = True
             row["visual"] = item.get("visual") or visuals.match(k, row["title"])
             if "driver" in item and self.d.adapters.enabled:
                 row.update(driver=item["driver"], rule="Receiver einzeln freigeben" if item["driver"] in RECEIVERS
@@ -500,7 +507,7 @@ class Directory:
         self.adapters(p, rows)
         output = []
         for r in rows.values():
-            if media_only and r["kind"] != "media":
+            if media_only and r["kind"] != "media" and not r.get("receiver"):
                 continue
             limit = 2 if media_only or (manage and not r["managed"]) else self.level(p, r["kind"])
             if not limit or limit < 2 and not r["managed"] and r["id"] not in saved:

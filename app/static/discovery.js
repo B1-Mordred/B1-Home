@@ -202,7 +202,7 @@ window.discoveryUI=({shelly,panel,sendAction,confirmAction,bind,reload,val,galle
           small.textContent=[small.textContent,...readings].join(" · ");
         }
       }
-      if(r.kind==="media"&&r.online&&!r.managed&&r.via!=="AirPlay"&&!$("mediaConnect").hidden){
+      if((r.kind==="media"||r.receiver)&&r.online&&!r.managed&&r.via!=="AirPlay"&&!$("mediaConnect").hidden){
         const connect=action("Einrichten");
         connect.onclick=()=>window.cinemaUI.setup("devices",r.id);
       }

@@ -69,9 +69,12 @@ window.mediaSetup=(()=>{
     show("Wiedergabegerät auswählen","01   /   Suchen");
     say("Lokale Geräte werden geprüft …");
     body.append(line(back(),button("Manuell hinzufügen",()=>editor({group:"targets",type:"dlna"}))));
-    const {devices}=await action("discover");
+    const {devices,discoveryStatus}=await action("discover");
     if(!devices.length){
-      say(model.discovery?"Keine neuen Empfänger gemeldet. Gerät einschalten und nach der nächsten Suchrunde erneut prüfen.":"Geräteverzeichnis und Freigabe prüfen oder Gerät manuell hinzufügen.");
+      const reason={disabled:"LAN-Erkennung deaktiviert.",locked:"Freigabe für das Geräteverzeichnis fehlt.",
+        waiting:"Noch keine Meldung vom Suchdienst.",stale:"Die letzte Suchrunde ist veraltet.",
+        partial:"Suchrunde unvollständig.",interface:"Keine passende LAN-Schnittstelle.",error:"Suchdienst nicht verfügbar."};
+      say(reason[discoveryStatus]||(model.discovery?"Keine neuen Empfänger gemeldet. Gerät einschalten und nach der nächsten Suchrunde erneut prüfen.":"Geräteverzeichnis und Freigabe prüfen oder Gerät manuell hinzufügen."));
     }else{
       say("Wähle das Gerät, das du selbst verbinden möchtest.");
       for(const row of devices){

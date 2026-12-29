@@ -225,6 +225,10 @@ def ssdp_rows(packet, hints=None):
     elif kind in upnp.PROFILES and re.fullmatch(r"[a-z0-9][a-z0-9._-]{3,95}", value[5:]):
         group, label = upnp.PROFILES[kind]
         ident, method = c.digest(value), "SSDP/" + label
+        if hints is not None and (group, label) == ("tv", "Samsung TV"):
+            if uid := valid_uuid(value[5:]):
+                # Keep the existing TV key, including any project assignment.
+                hints["samsung", ident] = uid
     else:
         return []
     if hints is not None and (model := visuals.match(group, headers.get("server"))):
@@ -442,12 +446,30 @@ async def collect(local, targets=None, players=None, *, recent=None, index=0, pl
     for item in items:
         if model := hints.get(item["id"]):
             item["visual"] = model
+    # Accept only an unambiguous Samsung service with an actual UUID. Other
+    # vendor strings stay inventory-only. No network URLs enter the snapshot.
+    vendors, hosts = defaultdict(set), defaultdict(set)
+    for kind, ident, ip, via in rows:
+        if kind == "tv" and via == "SSDP/Samsung TV" and (uid := hints.get(("samsung", ident))):
+            vendors[ip].add(uid)
+            hosts[uid].add(ip)
+    samsung = {ip: uid for ip, ids in vendors.items() if len(ids) == 1
+               for uid in ids if len(hosts[uid]) == 1}
     if players is not None and status == "ready":
+        televisions = {r["id"]: r for r in items if r["kind"] == "tv" and r["via"] == "SSDP"}
         approved = {r["id"]: r["via"] for r in items if r["kind"] == "media"}
         for kind, ident, ip, via in rows:
             ref = key(kind, ident)
             if approved.get(ref) == via and re.fullmatch("[a-f0-9]{32}", ident):
-                players[ref] = dict(ip=ip, uuid=ident, via=via, **metadata.get((ident, ip), {}))
+                players[ref] = dict(ip=ip, uuid=ident, via=via)
+                if via == "mDNS":
+                    players[ref].update(metadata.get((ident, ip), {}))
+                elif ip in samsung:
+                    players[ref]["samsung"] = True
+            elif (ref in televisions and via == "SSDP/Samsung TV" and ip in samsung
+                  and hints.get(("samsung", ident)) == samsung[ip]):
+                televisions[ref]["receiver"] = True
+                players[ref] = dict(ip=ip, uuid=samsung[ip], via="SSDP", samsung=True)
     if targets is not None:
         # A partial round might have missed a camera or another managed service.
         permitted = {

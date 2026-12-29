@@ -15,6 +15,7 @@ import test_valetudo as robots
 import test_wled as lights
 from zeroconf import ServiceInfo, ServiceStateChange
 
+from app.cinema import onboarding, provision
 from app.discovery import lan, profiles, upnp, visuals
 from app.discovery.directory import Directory, read_snapshot
 from app.nodes import discovery as dns
@@ -25,10 +26,21 @@ UID = "c435803a-2d46-422e-9053-fb70a0a80681"
 IP = "192.168.65.40"
 MAC = "000102030405"
 ESP = lan.key("esp", MAC)
+SAMSUNG = (
+    "urn:samsung.com:device:RemoteControlReceiver:1",
+    "urn:samsung.com:service:MainTVAgent2:1",
+)
 
 
 def item(kind="esp", ident=MAC, via="mDNS"):
     return {"kind": kind, "id": lan.key(kind, ident), "via": via}
+
+
+def ssdp_packet(target, ident=UID):
+    return (
+        f"HTTP/1.1 200 OK\r\nST: {target}\r\nUSN: uuid:{ident}::{target}\r\n"
+        "LOCATION: http://example.invalid/ignore\r\n\r\n"
+    ).encode()
 
 
 def announce(directory, *items, status="ready", age=0):
@@ -158,10 +170,9 @@ class Multicast(unittest.IsolatedAsyncioTestCase):
     def test_ssdp_inventory_is_closed_and_does_not_add_setup_targets(self):
         self.assertIn(b"ST: ssdp:all", lan.ssdp_query(inventory=True))
         for target, (kind, label) in upnp.PROFILES.items():
-            packet = (
-                f"HTTP/1.1 200 OK\r\nST: {target}\r\nUSN: uuid:{UID}::{target}\r\n"
-                "LOCATION: http://example.invalid/ignore\r\n\r\n"
-            ).encode()
+            # Vendor-only IDs must stay inventory-only even for Samsung.
+            ident = "vendor-display" if target in {t.lower() for t in SAMSUNG} else UID
+            packet = ssdp_packet(target, ident)
             (row,) = lan.ssdp_rows(packet)
             self.assertFalse(lan.ssdp(packet))
             self.assertFalse(lan.ssdp_rows(packet.replace(b"ST: ", b"ST: bad", 1)))
@@ -501,6 +512,135 @@ class Register(unittest.IsolatedAsyncioTestCase):
         return await self.d.dispatch(
             P, self.s, {"action": "discovery", "verb": verb, "value": value}
         )
+
+    async def samsung_round(self, *packets):
+        async def replies(interface, camera, hints=None):
+            if camera:
+                return []
+            return [
+                (kind, uid, ip, via)
+                for ip, packet in packets
+                for kind, uid, via in lan.ssdp_rows(packet, hints)
+            ]
+
+        players = {}
+        with (
+            patch.object(lan, "mdns", AsyncMock(return_value=[])),
+            patch.object(lan, "responses", replies),
+        ):
+            status, rows = await lan.collect([object()], players=players)
+        self.assertEqual(status, "ready")
+        announce(self.directory, *rows, status=status)
+        return rows, players
+
+    async def test_samsung_ssdp_through_directory_and_media_setup_without_pairing(self):
+        from types import SimpleNamespace
+
+        uid = UID.replace("-", "")
+        expected = dict(item("tv", lan.c.digest("uuid:" + UID), "SSDP"),
+                        profiles=["Samsung TV"], receiver=True)
+        ref = expected["id"]
+        for target in SAMSUNG:
+            with self.subTest(target=target):
+                rows, players = await self.samsung_round((IP, ssdp_packet(target)))
+                self.assertEqual(rows, [expected])
+                self.assertEqual(set(players), {ref})
+                self.assertIs(players[ref]["samsung"], True)
+                self.assertEqual(players[ref]["ip"], IP)
+                self.assertEqual(players[ref]["uuid"], uid)
+                self.assertEqual(players[ref]["via"], "SSDP")
+                (device,) = self.state()["devices"]
+                self.assertTrue(device["online"])
+                self.assertFalse(device["managed"] or device["level"])
+                allowed = onboarding.allowed(self.d, P)
+                self.assertEqual(allowed, [ref])
+
+                hints = self.root / "players.json"
+                rpc.save(hints, {"at": time.monotonic(), "players": players})
+                gateway = SimpleNamespace(targets={}, http=None)
+                setup = provision.Setup(gateway, self.root, self.root, hints, False)
+                scope = (P, "test")
+                with (
+                    patch.object(provision.Target, "discover", AsyncMock(side_effect=TimeoutError)),
+                    patch.object(provision.Target, "samsung", AsyncMock()) as command,
+                ):
+                    self.assertFalse((await setup.discover(scope, []))["devices"])
+                    (found,) = (await setup.discover(scope, allowed))["devices"]
+                    self.assertEqual((found["ref"], found["type"]), (ref, "samsung"))
+                    self.assertFalse(gateway.targets)
+                    command.assert_not_awaited()
+                    for value in (IP, UID, uid, "example.invalid"):
+                        self.assertNotIn(value, json.dumps([device, found]))
+                    args = dict(ticket=found["ticket"], allowed=allowed, type="samsung", room="Salon")
+                    self.assertEqual(setup.receiver(scope, args)["ip"], IP)
+                    with self.assertRaises(provision.Problem):
+                        setup.receiver(scope, dict(args, allowed=[]))
+                    rpc.save(hints, {"at": time.monotonic() - lan.FRESH - 1, "players": players})
+                    self.assertFalse((await setup.discover(scope, allowed))["devices"])
+                    with self.assertRaises(provision.Problem):
+                        setup.receiver(scope, args)
+
+    async def test_samsung_duplicates_prefer_one_renderer_in_either_order(self):
+        services = [(IP, ssdp_packet(target)) for target in SAMSUNG]
+        uid = "f435803a-2d46-422e-9053-fb70a0a80681"
+        renderer = (IP, ssdp_packet(lan.RENDERER, uid))
+        expected = item("media", uid.replace("-", ""), "SSDP")
+        rows, players = await self.samsung_round(*services)
+        self.assertEqual(rows, [dict(item("tv", lan.c.digest("uuid:" + UID), "SSDP"),
+                                     profiles=["Samsung TV"], receiver=True)])
+        self.assertEqual(set(players), {rows[0]["id"]})
+        rows, players = await self.samsung_round(renderer)
+        self.assertEqual(rows, [expected])
+        self.assertFalse(players[expected["id"]].get("samsung"))
+        for packets in (services + [renderer, renderer], [renderer] + services[::-1]):
+            rows, players = await self.samsung_round(*packets)
+            self.assertEqual(rows, [expected])
+            self.assertEqual(set(players), {expected["id"]})
+            self.assertIs(players[expected["id"]]["samsung"], True)
+            self.assertEqual(onboarding.allowed(self.d, P), [expected["id"]])
+
+    async def test_samsung_no_candidate_when_missing_invalid_or_ambiguous(self):
+        valid = ssdp_packet(SAMSUNG[0])
+        other = ssdp_packet(SAMSUNG[1], "f435803a-2d46-422e-9053-fb70a0a80681")
+        for packets in (
+            [],
+            [(IP, ssdp_packet(SAMSUNG[0], "vendor-display"))],
+            [(IP, ssdp_packet("urn:lge-com:service:webos-second-screen:1"))],
+            [(IP, valid.replace(b"ST:", b"ST: bad"))],
+            [(IP, valid), ("192.168.65.41", valid)],
+            [(IP, valid), (IP, other)],
+        ):
+            with self.subTest(packets=packets):
+                _, players = await self.samsung_round(*packets)
+                self.assertFalse(players)
+                self.assertFalse(onboarding.allowed(self.d, P))
+
+    async def test_samsung_setup_rechecks_directory_freshness_project_and_permissions(self):
+        rows, _ = await self.samsung_round((IP, ssdp_packet(SAMSUNG[0])))
+        (row,) = rows
+        self.f.session_valid = lambda session: session is self.s
+        self.assertEqual(onboarding.allowed(self.d, P), [row["id"]])
+        for status, age in (("ready", lan.FRESH + 1), ("partial", 0)):
+            announce(self.directory, row, status=status, age=age)
+            self.assertFalse(onboarding.allowed(self.d, P))
+            self.assertFalse(onboarding.allowed(self.d, P, self.s))
+        announce(self.directory, row)
+        self.grant(4, nodes=0, home=0)
+        self.assertFalse(onboarding.allowed(self.d, P))
+        self.assertEqual(onboarding.allowed(self.d, P, self.s), [row["id"]])
+        self.assertFalse(onboarding.allowed(self.d, P, dict(self.s)))
+        self.d.cinema.enabled = True
+        self.d.cinema.registered = {row["id"]: "Anderes"}
+        self.assertFalse(onboarding.allowed(self.d, P, self.s))
+        self.d.cinema.registered.clear()
+        self.assertEqual(onboarding.allowed(self.d, P, self.s), [row["id"]])
+        self.directory.enabled = False
+        self.assertFalse(onboarding.allowed(self.d, P, self.s))
+        self.assertEqual(onboarding.candidates(self.d, P, self.s), ("disabled", []))
+        self.directory.enabled = True
+        self.assertEqual(onboarding.candidates(self.d, P), ("locked", []))
+        announce(self.directory)
+        self.assertEqual(onboarding.candidates(self.d, P, self.s), ("ready", []))
 
     async def test_alert_batch_is_private_fresh_and_persistent(self):
         self.grant(4)

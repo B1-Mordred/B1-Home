@@ -125,7 +125,7 @@ def question(ctx, directory, rows=None, *, automatic=False):
         if row["kind"] != "esp":
             return f"Neuer Fund im Heimnetz, {row['title']}. Details findest du unter Geräte."
     if (
-        row["kind"] == "media"
+        (row["kind"] == "media" or row.get("receiver"))
         and row["via"] != "AirPlay"
         and directory.d.cinema.enabled
         and capabilities.permitted(ctx, "settings")

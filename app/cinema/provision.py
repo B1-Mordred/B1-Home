@@ -9,6 +9,7 @@ import secrets
 import socket
 import tempfile
 import time
+import uuid
 from pathlib import Path
 from urllib.parse import urlencode, urlsplit
 from xml.etree.ElementTree import ParseError
@@ -174,12 +175,19 @@ class Setup:
                 and re.fullmatch("[0-9a-f]{64}", ref)
                 and hint["via"] in ("SSDP", "mDNS")
                 and re.fullmatch("[a-f0-9]{32}", hint["uuid"])
-                and digest(["media", hint["uuid"]]) == ref
+                and (
+                    digest(["media", hint["uuid"]]) == ref
+                    or hint.get("samsung") is True and hint["via"] == "SSDP"
+                    and int(hint["uuid"], 16) != 0
+                    and ref in {digest(["tv", digest("uuid:" + value)])
+                                for value in (hint["uuid"], str(uuid.UUID(hint["uuid"])))}
+                )
             ):
                 rows[ref] = {
                     "ip": address(hint["ip"]),
                     "uuid": hint["uuid"],
                     "via": hint["via"],
+                    "samsung": hint["via"] == "SSDP" and hint.get("samsung") is True,
                     "model": clean(hint.get("model"), 48),
                     "name": clean(hint.get("name"), 48),
                 }
@@ -243,6 +251,10 @@ class Setup:
                 DefusedXmlException,
             ):
                 pass
+        if hint.get("samsung") and mode == "dlna" and not manufacturer:
+            unit["type"] = "samsung"
+            manufacturer = "Samsung"
+            name = name or model or "Samsung TV"
         ticket = self.remember(scope, "tv", unit)
         return {
             "ticket": ticket,

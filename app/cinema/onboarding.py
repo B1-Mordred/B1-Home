@@ -23,18 +23,23 @@ WORDS = ("adler", "anker", "birke", "delfin", "falke", "komet", "mond", "nord", 
 NAMES = {"samsung": "Samsung", "dlna": "DLNA-Gerät", "cast": "Chromecast"}
 
 
-def allowed(d, p, session=None):
+def candidates(d, p, session=None):
     directory = d.discovery
+    if not directory.enabled:
+        return "disabled", []
     if session is None and directory.level(p, "media") < 3:
-        return []
+        return "locked", []
     state = directory.state(p, media_setup=session)
     if state["status"] != "ready":
-        return []
-    return [
-        v["id"]
-        for v in state["devices"]
-        if v["kind"] == "media" and v["online"] and v["via"] in ("SSDP", "mDNS")
+        return state["status"], []
+    return "ready", [
+        v["id"] for v in state["devices"]
+        if (v["kind"] == "media" or v.get("receiver")) and v["online"] and v["via"] in ("SSDP", "mDNS")
     ]
+
+
+def allowed(d, p, session=None):
+    return candidates(d, p, session)[1]
 
 
 def profiles(d, p):
@@ -145,6 +150,11 @@ async def browser(service, a, data):
     if action == "remove" and args.get("group") == "targets":
         d.rights.forget(p, "cinema", removed)
     recheck()
+    if action == "discover":
+        status, current = candidates(d, p, s if owner else None)
+        answer["discoveryStatus"] = status
+        answer["devices"] = [row for row in answer["devices"]
+                             if row["ref"] in current and row["ref"] in args["allowed"]]
     if action == "overview":
         answer["profiles"] = profiles(d, p)
         visible = {v["id"] for v in answer["profiles"]}
