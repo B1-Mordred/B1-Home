@@ -210,13 +210,15 @@ def _shortfall(ctx, right):
     if ctx.cap < needed or right not in ctx.rights or REQUIRES.get(right, right) not in ctx.rights:
         return ""
     view = ctx.hub.front.desk.policy.view(ctx.project)
+    missing = []
     if view["maximum"] < needed:
-        return f"Die globale Grenze liegt bei {view['maximum']}. Nötig ist Stufe {needed}."
-    if view["level"] < needed:
-        return f"Das Projekt steht auf Stufe {view['level']}. Nötig ist Stufe {needed}."
+        missing.append(f"globale Obergrenze auf {view['maximum']}")
+    # view.level is already capped at the global maximum.
+    if view["level"] < min(needed, view["maximum"]):
+        missing.append(f"Projektstufe auf {view['level']}")
     tools = ("memory",) if right == "preferences" else LOCAL["partner" if right == "settings" else right][1:]
-    missing = [f"{LIMIT_NAMES[k]} auf {view['tools'][k]}" for k in ("speakers", *tools)
-               if view["tools"][k] < needed]
+    missing.extend(f"{LIMIT_NAMES[k]} auf {view['tools'][k]}" for k in ("speakers", *tools)
+                   if view["tools"][k] < needed)
     if not missing:
         return ""
     verb = "steht" if len(missing) == 1 else "stehen"

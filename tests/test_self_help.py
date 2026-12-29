@@ -284,6 +284,23 @@ class Help(base.Rig, unittest.IsolatedAsyncioTestCase):
         self.assertIn("B1-Einstellungen per Sprache", info)
         self.assertFalse(self.up.requests)
 
+    async def test_combined_limits_in_profile_distinguish_project_and_global_caps(self):
+        desk = self.front.desk
+        desk.set_policy(self.p, 2, dict(desk.policy.view(self.p)["tools"], partner=2, memory=2))
+        self.register(rights=["partner", "settings", "context", "preferences"])
+        for maximum in (4, 2):
+            with patch.object(desk.policy, "maximum", maximum):
+                response = await self.control("list")
+                self.assertEqual(response.status, 200)
+                rows = (await response.json())["profiles"][0]["access"]
+                for label in ("Navigation", "Antwortvorlieben"):
+                    line = next(s for s in rows if label in s and "Gesperrt" in s)
+                    self.assertIn("Gedächtnis auf 2", line)
+                    self.assertIn("Stufe 3", line)
+                    self.assertEqual("Werkstatt auf 2" in line, label == "Navigation")
+                    self.assertEqual("Projektstufe auf 2" in line, maximum == 4)
+                    self.assertEqual("globale Obergrenze auf 2" in line, maximum == 2)
+
     async def test_personal_preference_needs_memory_but_not_workshop(self):
         await self.limited_profile(partner=2, memory=2)
         reply = (await self.say("Antworte mir kurz"))["answer"]
