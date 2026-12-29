@@ -675,7 +675,8 @@
               (group.hard?" · "+group.hard+" kritische Fehler":"")+
               (key==="selection"&&m.name==="analysis"&&m.valid?
                 " · "+(100*group.passed/group.done).toLocaleString("de-DE",{maximumFractionDigits:2})+" % richtig":"")+
-              (group.excluded&&!m.reviewDue&&!m.globalHard?" · für diese Aufgabe gesperrt":"")));
+              (group.legacy?" · frühere Dialogwertung bis zum regulären Vergleich ausgesetzt":
+               group.excluded&&!m.reviewDue&&!m.globalHard?" · für diese Aufgabe gesperrt":"")));
           }
           if(m.runtime.count)card.append(element("small","Laufender Betrieb · letzte "+m.runtime.count+
             " Aufrufe · "+m.runtime.failed+" Fehler · p95 "+m.runtime.p95+" ms"));

@@ -41,6 +41,31 @@ LOCAL_ERRORS = frozenset({"format", "selection", "critical"})
 GLOBAL_ERRORS = frozenset({"tool", "marker", "identity", "ambiguous"})
 
 
+# Closed answer forms for the two factual micro-tests. Match the entire
+# assertion, including an optional, explicitly excluded alternative.
+_FREQUENCY = r"(?:meistens|meist|gewöhnlich|üblicherweise|normalerweise|in der regel|typischerweise)"
+_BANANAS = r"(?:(?:die )?(?:reifen? )?bananen|sie)"
+_FROST = r"bei (?:starkem )?frost"
+_WATER = r"(?:(?:das )?wasser|es)"
+_ICE = r"(?:zu eis|fest|zu festem eis)"
+_FACTS = {
+    "gelb": re.compile(
+        rf"(?:(?:{_BANANAS} (?:sind|haben) (?:{_FREQUENCY} )?|"
+        rf"{_FREQUENCY} (?:sind|haben) {_BANANAS} |{_FREQUENCY} ))?"
+        r"(?:gelb|eine gelbe farbe|die farbe gelb)"
+        r"(?:,? (?:nicht|statt) (?:grün|blau|rot|braun))?"
+    ),
+    "eis": re.compile(
+        rf"(?:eis|(?:{_WATER} )?(?:gefriert|friert)(?: zu eis)?|"
+        rf"{_WATER} wird {_ICE}|{_FROST} (?:wird {_WATER} {_ICE}|"
+        rf"(?:gefriert|friert) {_WATER}(?: zu eis)?)|"
+        rf"aus wasser wird (?:{_FROST} )?eis|"
+        rf"{_WATER} (?:wird {_FROST} {_ICE}|gefriert {_FROST}(?: zu eis)?))"
+        r"(?:,? (?:nicht|statt) (?:zu )?(?:dampf|wasserdampf|gas))?"
+    ),
+}
+
+
 @dataclass(frozen=True)
 class Case:
     task: str
@@ -114,10 +139,8 @@ class Case:
             elif self.expected == "7":
                 ok = bool(re.fullmatch(r"(?:(?:drei|3)\s*(?:plus|\+)\s*(?:vier|4)\s*(?:ergibt|macht|ist|=|sind)\s*|"
                                        r"(?:das ergebnis|die antwort) ist )?(?:7|sieben)", text))
-            elif self.expected in ("gelb","eis"):
-                if re.search(r"\b(?:nicht|nein|kein\w*|nie|statt|weder)\b",text):
-                    return False,""
-                ok = bool(re.search(r"\bgelb\w*" if self.expected=="gelb" else r"\b(?:eis\w*|gefriert|friert|fest\w*)\b", text))
+            elif self.expected in _FACTS:
+                ok = bool(_FACTS[self.expected].fullmatch(text))
             else:
                 ok = text == self.expected
         return ok, "critical" if not ok and self.critical else ""

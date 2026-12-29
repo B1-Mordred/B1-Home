@@ -23,7 +23,7 @@ POOL = "http://candidates:8080/v1"
 ROUNDS = 3
 TRIALS = model_trials.CASES * ROUNDS
 REFERENCE = ("fast","analysis")
-RATING_VERSION = 3
+RATING_VERSION = 4
 ERRORS = (aiohttp.ClientError, OSError, TimeoutError, ValueError, TypeError, KeyError,
           AttributeError, IndexError, RecursionError, OverflowError)
 
@@ -178,6 +178,7 @@ class Manager:
         self.last_warm = 0
         self.saved = True
         self.review_due = set()
+        self.legacy_dialog = set()
         config = [stamp,self.link_hash,router.context,repr(TRIALS),model_trials.SYSTEM,model_trials.SELECT,
                   *(os.getenv(k,"") for k in ("B1_BENCH_PROFILE","B1_FAST_THREADS","B1_STRATA_ID",
                     "B1_STRATA_IMAGE","B1_VRAM_RESERVE","B1_KV","B1_POOL_THREADS"))]
@@ -214,11 +215,16 @@ class Manager:
             data = json.loads(path.read_bytes())
             if data["config"] != self.signature:
                 return
-            if data.get("grading") != RATING_VERSION:
+            if data.get("grading") not in (3, RATING_VERSION):
                 # Keep the model configuration and manual pins. Regrade legacy rows
                 # in idle time without treating old exclusion bits as task-local.
                 self.review_due.update(name for name in self.rows if name in data["ratings"])
                 return
+            # Version 3 differs only for two dialogue cases. Keep its TTL and
+            # other task scores, without forcing a new benchmark on upgrade.
+            legacy = list(data["ratings"]) if data["grading"] == 3 else data["legacyDialog"]
+            if not isinstance(legacy, list) or not set(legacy) <= data["ratings"].keys():
+                raise ValueError()
             pending=data["pending"]
             if not isinstance(pending,list) or not set(pending)<=self.rows.keys() or not isinstance(data["ratings"],dict):
                 raise ValueError()
@@ -237,6 +243,8 @@ class Manager:
                     self.review_due.add(name)
                     continue
                 self.rows[name],self.created[name] = rows,at
+                if name in legacy:
+                    self.legacy_dialog.add(name)
         except ERRORS:
             self.review_due.update(self.rows.keys()-self.created.keys())
             self.saved = False
@@ -252,6 +260,7 @@ class Manager:
             payload = {n:[self.created[n],self.rows[n]] for n in self.created}
             with os.fdopen(os.open(tmp,os.O_WRONLY|os.O_CREAT|os.O_TRUNC|os.O_NOFOLLOW,0o600),"w") as f:
                 json.dump({"config":self.signature, "grading":RATING_VERSION,
+                           "legacyDialog": sorted(self.legacy_dialog.intersection(payload)),
                            "pending":sorted(self.review_due), "ratings":payload},f)
                 f.flush()
                 os.fsync(f.fileno())
@@ -322,6 +331,8 @@ class Manager:
                 and 0 <= time.time()-self.created[name] < 7*86400)
 
     def excluded(self,name,task):
+        if task == "dialog" and name in self.legacy_dialog:
+            return True
         rows = self.rows[name]
         if name == "analysis" and task == "selection":
             # Only ordinary wrong labels may use the percentage tolerance.
@@ -411,6 +422,7 @@ class Manager:
         if not self.auto or self.active or self.job or self.pool_busy or self.router.slot.locked():
             raise ValueError()
         self.review_due.update(self.created)
+        self.legacy_dialog.clear()
         self.created.clear()
         for rows in self.rows.values():
             rows.clear()
@@ -537,6 +549,7 @@ class Manager:
         rows.append([passed,reason,ms])
         if len(rows)==len(TRIALS):
             self.review_due.discard(name)
+            self.legacy_dialog.discard(name)
             self.created[name]=int(time.time())
             self.save()
         elif global_error(reason) and name not in self.review_due:
@@ -589,6 +602,8 @@ class Manager:
             for task in model_trials.TASKS:
                 groups[task]=group_result(rows,task,self.complete(name))
                 groups[task]["excluded"]=self.excluded(name,task)
+                if task == "dialog" and name in self.legacy_dialog:
+                    groups[task]["legacy"] = True
             remaining = max(0, math.ceil(self.blocked.get(name,0) - time.monotonic()))
             result.append(dict(name=name,scope=scope,origin=origin,context=cap,done=len(rows),passed=sum(r[0] for r in rows),
                 warm=self.ready==name if name in self.candidates else None,

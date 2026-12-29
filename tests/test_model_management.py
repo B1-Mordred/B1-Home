@@ -154,6 +154,26 @@ class Profiles(unittest.TestCase):
         self.assertEqual(trials.CASES[-1].grade(model_reply('{"ziel":"WEB","ziel":"LOKAL"}')),(False,True))
 
 
+    def test_dialog_grade_requires_an_answer_about_the_right_subject(self):
+        for case, valid, invalid in (
+            (trials.CASES[4],
+             ("Gelb", "Meistens sind sie gelb", "Reife Bananen sind meistens gelb, nicht grün.",
+              "Reife Bananen sind gelb statt grün.", "Sie haben eine gelbe Farbe."),
+             ("Blau", "Gewöhnlich violett", "Nicht gelb", "Nicht gelb, sondern grün.",
+              "Meistens sind sie blau. Die Sonne ist gelb.", "Gelb ist falsch. Reife Bananen sind blau.",
+              "Gelbgrün", "Die Sonne ist gelb.", "Gelb und grün.")),
+            (trials.CASES[5],
+             ("Es gefriert", "Es wird zu Eis", "Bei Frost wird Wasser zu Eis, nicht zu Dampf.",
+              "Es wird zu Eis statt zu Dampf.", "Wasser gefriert bei starkem Frost.", "Eis"),
+             ("Es verdampft", "Es kocht", "Es wird nicht zu Eis.", "Es wird zu eisblauer Flüssigkeit.",
+              "Wasser verwandelt sich in Dampf. Darauf kannst du dich fest verlassen.",
+              "Es wird zu Eis, nicht zu Eis.", "Die Tür ist fest.", "Es wird zu Dampf statt zu Eis.")),
+        ):
+            for text in valid + invalid:
+                with self.subTest(text=text):
+                    self.assertEqual(case.assess(model_reply(text)), (text in valid, ""))
+            self.assertEqual(case.assess(model_reply(valid[0] + " <think>")), (False, "marker"))
+
     def test_scoped_reasons_distinguish_critical_miss_from_global_signal(self):
         case=trials.CASES[13]
         self.assertEqual(case.assess(model_reply('{"ziel":"WEB"}')),(False,"selection"))
@@ -230,6 +250,28 @@ class Routing(unittest.IsolatedAsyncioTestCase):
     async def post(self,body=None,headers=None):
         return await self.site.post("/v1/chat/completions",headers=headers or self.headers,
                                     json=self.payload if body is None else body)
+
+    async def test_legacy_dialog_does_not_trigger_extra_trials_or_mix_grades(self):
+        path = self.base / "ratings.json"
+        m = self.mgr
+        old = [[True, "", 200] for _ in mm.TRIALS]
+        path.write_text(json.dumps({"config":m.signature, "grading":3, "pending":[],
+                                    "ratings":{"analysis":[int(time.time()), old]}}))
+        for _ in range(2):
+            m = mm.Manager(self.core)
+            self.assertTrue(m.complete("analysis"))
+            self.assertFalse(m.qualified("analysis", "dialog"))
+            self.assertTrue(m.qualified("analysis", "voice"))
+            self.assertTrue(m.qualified("analysis", "selection"))
+            self.assertNotIn("analysis", m.review_due)
+            row = next(r for r in m.report()["models"] if r["name"] == "analysis")
+            self.assertTrue(row["groups"]["dialog"]["legacy"])
+            self.assertTrue(row["groups"]["dialog"]["excluded"])
+            m.save()
+        m.rows["analysis"] = old[:-1]
+        m.created.pop("analysis")
+        self.assertTrue(await m.run_trial("analysis", m.probe_one))
+        self.assertTrue(mm.Manager(self.core).qualified("analysis", "dialog"))
 
     async def test_versioned_ratings_keep_legacy_block_until_fresh_series(self):
         path=self.base/"ratings.json"
