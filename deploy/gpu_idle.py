@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import signal
+import stat
 import subprocess
 import sys
 import time
@@ -96,6 +97,16 @@ def wants_vision():
         return False
 
 
+def priority_signal(name):
+    """Only fresh, empty local markers are hints. No commands or PIDs cross this boundary."""
+    try:
+        info=STATE.with_name(name).lstat()
+        return (stat.S_ISREG(info.st_mode) and info.st_size==0 and info.st_nlink==1
+                and 0<=time.time()-info.st_mtime<5)
+    except OSError:
+        return False
+
+
 def wait_for_gpu(mutex,metrics):
     if mutex:
         fcntl.flock(mutex,fcntl.LOCK_UN)
@@ -120,6 +131,9 @@ def supervise():
         while not STOP:
             now=time.monotonic()
             active=requested()
+            if initial and proc is None and not active and priority_signal("priority.ready"):
+                # Do not displace other work merely to warm the model on service startup.
+                initial=False
             if proc is None and (initial or active):
                 if mutex:
                     try:
@@ -173,7 +187,10 @@ def supervise():
                         pass
                 if active:
                     last=now
-                if mode=="ready" and idle and (wants_vision() or now-last>=(min(idle,180) if os.getenv("B1_BATTERY_SAVER","true")=="true" and battery() else idle)) and not requested():
+                timeout=min(idle,180) if os.getenv("B1_BATTERY_SAVER","true")=="true" and battery() else idle
+                due=idle and (wants_vision() or now-last>=timeout)
+                if (mode=="ready" and (due or priority_signal("priority.release"))
+                        and not active and not requested()):
                     publish("draining",metrics)
                     shutdown(proc)
                     mode="idle"

@@ -305,11 +305,16 @@ class Manager:
         minimum=4608+self.vram_reserve
         if trial and (load.get("cpu") is None or gpu.get("free",0)<minimum):
             return False
+        # Only foreground work can ask an optional coordinator to free the GPU.
+        # Strata still needs the exclusive lock and a fresh measurement of usable VRAM.
+        normal=gpu.get("busy",100)<80 and gpu.get("total",0)-gpu.get("used",999999)>=minimum
+        reclaimable=(not trial and not normal and gpu.get("total",0)>=minimum
+                     and 0<=gpu.get("busy",-1)<=100 and 0<=gpu.get("free",-1)<=gpu.get("total",0)
+                     and 0<=gpu.get("used",-1)<=gpu.get("total",0) and resources.priority_available())
         return (self.enabled and not self.router.slot.locked() and not self.pool_busy
                 and self.blocked.get("analysis",0)<=time.monotonic() and not load.get("battery")
                 and (load.get("free") or 0)>=20480 and (load.get("cpu") or 0)<75
-                and gpu.get("mode")=="idle" and gpu.get("busy",100)<80
-                and gpu.get("total",0)-gpu.get("used",999999)>=minimum)
+                and gpu.get("mode")=="idle" and (normal or reclaimable))
 
     def complete(self,name):
         return (len(self.rows[name])==len(TRIALS) and name in self.created

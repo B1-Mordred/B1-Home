@@ -58,6 +58,28 @@ anhaltendem Warten die Belegung, die Verfügbarkeit des GPU-Sensors und die
 eingestellte Reserve. B1-Home beendet keine fremden Prozesse und überträgt
 keinen Auftrag an andere Rechner.
 
+### Optionaler Vorrang für lokale Arbeit
+
+Ein gesondert eingerichteter Betreiberprozess auf demselben Rechner kann
+anhand der Änderungszeiten von `.local/demand/analysis` und
+`.local/vision/gpu/request` erkennen, wann JARVIS die GPU braucht.
+Er darf keine Eingaben, Bilder oder Anmeldedaten auswerten. Im Lieferumfang
+ist kein Hostdienst enthalten. Die Container erhalten weder einen Zugriff
+auf fremde Prozesse noch einen Docker-Socket.
+
+Der Betreiberprozess kann mit einer leeren Datei `priority.ready` in
+`.local/meter` und `.local/vision/gpu` melden, dass er für andere
+lokale Rechenaufträge vorübergehend Platz schaffen kann. Die Analyse
+wartet dann beim Start auf Bedarf. Der Bilddienst misst bei knapper GPU
+bis zu sechs Sekunden lang nach. RAM-, Akku-, Rechte- und Auftragsgrenzen,
+die GPU-Sperre und die Messung des tatsächlich freien Speichers gelten
+weiterhin. `priority.release` in `.local/meter` bittet eine bereits
+geladene Analyse, ihren Speicher im Leerlauf vorzeitig freizugeben.
+Beide Hinweise verfallen nach fünf Sekunden. Eine neue Anforderung hat
+Vorrang vor der Freigabe. Ohne Hinweise gelten die üblichen Start- und
+Ruhezeiten. Eine fremde Anwendung darf erst wieder anlaufen, wenn die
+gemeinsame Sperre frei ist und der Grafikspeicher dafür ausreicht.
+
 ### Dienste
 
 Die Weboberfläche und der optionale ALSA-Dienst nutzen dieselbe Sitzungs- und Sprachlogik. Der Terminaldialog über `./b1 chat` spricht direkt mit dem CPU-Dienst und bleibt selbst während der Einrichtung verfügbar.

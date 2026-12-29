@@ -42,11 +42,26 @@ while :; do
   if test -z "$ticket" || test "$last" = "$ticket"; then sleep 0.4; continue; fi
   if test "$layers" = 99; then
     if ! flock -n 9; then sleep 0.4; continue; fi
-    free=$(nvidia-smi --id=0 --query-gpu=memory.free --format=csv,noheader,nounits 2>/dev/null || echo 0)
-    case "$free" in ''|*[!0-9]*) free=0 ;; esac
-    if test "$free" -lt "$((3200 + B1_VRAM_RESERVE))"; then
-      last=$ticket; echo "$ticket" > failed; release; continue
-    fi
+    # A local coordinator may be checkpointing an eligible compute job. Hold
+    # B1's GPU lock and keep checking actual VRAM, never a promised capacity.
+    limit=$(( $(date +%s) + 6 ))
+    while :; do
+      free=$(nvidia-smi --id=0 --query-gpu=memory.free --format=csv,noheader,nounits 2>/dev/null || echo 0)
+      case "$free" in ''|*[!0-9]*) free=0 ;; esac
+      if test "$(lease 2>/dev/null || :)" != "$ticket"; then release; continue 2; fi
+      if test "$free" -ge "$((3200 + B1_VRAM_RESERVE))"; then break; fi
+      now=$(date +%s)
+      stamp=0
+      if test -f priority.ready && test ! -L priority.ready && test ! -s priority.ready &&
+         test "$(stat -c %h priority.ready 2>/dev/null || echo 0)" = 1; then
+        stamp=$(stat -c %Y priority.ready 2>/dev/null || echo 0)
+      fi
+      if test "$now" -ge "$limit" || test "$stamp" -gt "$now" || test "$((now - stamp))" -ge 5; then
+        last=$ticket; echo "$ticket" > failed; release; continue 2
+      fi
+      touch /tmp/vision-alive
+      sleep 0.4
+    done
   fi
   last=$ticket
   (cd /app && exec /app/llama-server -m /models/model.gguf --mmproj /models/projector.gguf --alias local-vision \

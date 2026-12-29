@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import re
+import stat
 import time
 
 from . import model_context
@@ -28,10 +29,29 @@ def gpu():
     return {}
 
 
+def priority_available():
+    """A local arbiter can reclaim a busy GPU. This never authorizes a model launch."""
+    try:
+        info=METER.with_name("priority.ready").lstat()
+        return (stat.S_ISREG(info.st_mode) and info.st_size==0 and info.st_nlink==1
+                and 0<=time.time()-info.st_mtime<5)
+    except OSError:
+        return False
+
+
 async def lease():
-    while True:
-        DEMAND.touch()
-        await asyncio.sleep(6)
+    try:
+        while True:
+            DEMAND.touch()
+            await asyncio.sleep(6)
+    finally:
+        # Count the quiet period from the last completed or cancelled request.
+        # Never recreate a withdrawn request or follow a replaced path on exit.
+        try:
+            if priority_available():
+                os.utime(DEMAND,follow_symlinks=False)
+        except OSError:
+            pass
 
 
 async def while_idle(idle,request):

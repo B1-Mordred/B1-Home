@@ -419,6 +419,46 @@ class Routing(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(await self.mgr.tick())
         self.assertFalse(demand.exists())
 
+    async def test_only_foreground_can_reclaim_capacity_with_a_coordinator(self):
+        demand,load=self.sleeping()
+        load["gpu"].update(used=4028,free=2000,busy=96)
+        self.enterContext(patch.object(resources,"METER",self.base/"meter"))
+        self.assertFalse(self.mgr.can_wake(load))
+        (self.base/"priority.ready").touch()
+        self.assertTrue(self.mgr.can_wake(load))
+        self.assertFalse(self.mgr.can_wake(load,trial=True))
+        self.assertFalse(demand.exists())
+        for changes in (dict(cpu=75),dict(battery=True),dict(free=20479),dict(gpu={}),
+                        *(dict(gpu=dict(load["gpu"],**v)) for v in (dict(used=-1),dict(free=-1),
+                          dict(busy=101),dict(total=4096),dict(mode="waiting"),dict(mode="loading")))):
+            with self.subTest(changes=changes):
+                self.assertFalse(self.mgr.can_wake(dict(load,**changes)))
+        async with self.core.slot:
+            self.assertFalse(self.mgr.can_wake(load))
+        self.mgr.pause("analysis")
+        self.assertFalse(self.mgr.can_wake(load))
+        self.assertFalse(demand.exists())
+
+    async def test_coordinated_lease_counts_quiet_period_after_completion_or_cancellation(self):
+        self.enterContext(patch.object(resources,"METER",self.base/"meter"))
+        (self.base/"priority.ready").touch()
+        demand=self.base/"analysis"
+        self.enterContext(patch.object(resources,"DEMAND",demand))
+        for removed in (True,False):
+            lease=asyncio.create_task(resources.lease())
+            await asyncio.sleep(0)
+            self.assertTrue(demand.exists())
+            os.utime(demand,(1,1))
+            if removed:
+                demand.unlink()
+            lease.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await lease
+            if removed:
+                self.assertFalse(demand.exists())
+            else:
+                self.assertGreater(demand.stat().st_mtime,1)
+
     async def test_no_wake_under_pressure_or_during_other_work(self):
         demand,load=self.sleeping()
         self.mgr.created.pop("analysis")

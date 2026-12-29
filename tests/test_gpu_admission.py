@@ -62,6 +62,64 @@ class Admission(unittest.TestCase):
         self.assertEqual(idle.check(), 1)
         self.free_lock()
 
+    def test_priority_requires_recent_empty_unlinked_regular_file(self):
+        target=idle.STATE.with_name("priority.ready")
+        def check(value):
+            self.assertIs(resources.priority_available(),value)
+            self.assertIs(idle.priority_signal(target.name),value)
+        check(False)
+        target.symlink_to(idle.LOCK)
+        check(False)
+        target.unlink()
+        target.write_text("invalid")
+        check(False)
+        target.write_bytes(b"")
+        check(True)
+        link=target.with_name("alias")
+        os.link(target,link)
+        check(False)
+        link.unlink()
+        with patch.object(idle.time,"time",return_value=100):
+            for stamp,value in ((95,False),(96,True),(101,False)):
+                os.utime(target,(stamp,stamp))
+                check(value)
+
+    def test_priority_wakes_only_on_demand_and_waits_for_real_capacity(self):
+        idle.STATE.with_name("priority.ready").touch()
+        def silent():
+            self.assertEqual(resources.gpu()["mode"],"idle")
+            self.assertEqual(idle.check(),0)
+            self.start.assert_not_called()
+            self.free_lock()
+            idle.REQUEST.touch()
+        def blocked():
+            self.waiting()
+            self.start.assert_not_called()
+            self.metrics=sample(133)
+        def loaded():
+            self.start.assert_called_once_with(idle.START)
+            self.assertEqual(resources.gpu()["mode"],"ready")
+            idle.STATE.with_name("priority.release").touch()
+        def active():
+            self.proc.terminate.assert_not_called()
+            idle.REQUEST.unlink()
+        def released():
+            self.proc.terminate.assert_called_once()
+            self.assertEqual(resources.gpu()["mode"],"idle")
+            self.free_lock()
+            idle.stop()
+        self.tick(silent,blocked,loaded,active,released)
+
+    def test_request_during_release_cancels_shutdown(self):
+        self.metrics=sample(133)
+        idle.STATE.with_name("priority.release").touch()
+        def running():
+            self.proc.terminate.assert_not_called()
+            self.assertEqual(resources.gpu()["mode"],"ready")
+            idle.stop()
+        with patch.object(idle,"requested",side_effect=[False,True]):
+            self.tick(running)
+
     def test_wait_release_and_start_once(self):
         def blocked():
             self.start.assert_not_called()
