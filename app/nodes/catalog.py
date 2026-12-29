@@ -83,6 +83,45 @@ def label(x):
     return x
 
 
+# Plain, user-entered display labels. Network announcements require a closed
+# model list instead. Never use these strings as keys or as authorization.
+_UNSAFE_LABEL = re.compile(
+    r"\w\.\w|(?:\d{1,3}\s*\.\s*){3}\d{1,3}|(?:[0-9a-f]{2}[-. ]){5}[0-9a-f]{2}|"
+    r"[0-9a-f]{12,}|\d{7,}|\b(?:sk-|ghp_|github_pat_|AKIA[0-9A-Z]{16})|"
+    r"\b(?:pass(?:word|wort)?|kennwort|zugangsdaten|login|benutzername|secret|token|"
+    r"pin|bearer|auth|api[ _-]?key|schlüssel|wlan[ _-]?key|ssh|https?|rtsp)(?:\b|[_\d])",
+    re.IGNORECASE,
+)
+
+
+def device_text(value, size=120):
+    """Return no text for unsuitable old labels, keeping stored data intact."""
+    if (isinstance(value, str) and 0 < len(value) <= size and value == value.strip()
+            and re.fullmatch(r"[\w][\w .,+&()'’·-]*", value)
+            and not _UNSAFE_LABEL.search(value)):
+        return value
+    return ""
+
+
+def checked_text(value, size=120):
+    if value != device_text(value, size):
+        raise ValueError("Bitte eine Bezeichnung ohne Adresse oder Zugangsdaten eintragen.")
+    return value
+
+
+def device_titles(rows):
+    """Disambiguate identical visible choices, without changing their values."""
+    groups = {}
+    for row in rows:
+        title = row["name"] or row["title"]
+        row["display"] = title
+        groups.setdefault((title.casefold(), row.get("room", "").casefold()), []).append(row)
+    for group in groups.values():
+        if len(group) > 1:
+            for number, row in enumerate(sorted(group, key=lambda x: x.get("ref") or x["id"]), 1):
+                row["display"] += f" · Nr. {number}"
+
+
 def ident(x):
     if not isinstance(x, str) or not re.fullmatch(r"esp-[0-9a-f]{12}", x):
         raise ValueError("Geräte-ID")

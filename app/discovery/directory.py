@@ -21,6 +21,10 @@ CREATE TABLE IF NOT EXISTS discovery_labels (
   project TEXT NOT NULL, device TEXT PRIMARY KEY, kind TEXT NOT NULL,
   via TEXT NOT NULL, name TEXT NOT NULL, room TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS discovery_notes (
+  project TEXT NOT NULL, device TEXT NOT NULL, note TEXT NOT NULL,
+  PRIMARY KEY(project,device)
+);
 CREATE TABLE IF NOT EXISTS discovery_visuals (
   project TEXT NOT NULL, device TEXT PRIMARY KEY, model TEXT NOT NULL, manual INTEGER NOT NULL
 );
@@ -173,6 +177,7 @@ class Directory:
     def erase(self, p):
         self.clear(p)
         self.db.execute("DELETE FROM discovery_labels WHERE project=?", (p,))
+        self.db.execute("DELETE FROM discovery_notes WHERE project=?", (p,))
         self.db.execute("DELETE FROM discovery_visuals WHERE project=?", (p,))
         self.db.execute("DELETE FROM discovery_ack WHERE project=?", (p,))
 
@@ -291,7 +296,12 @@ class Directory:
                     if owner != p or d.policy.limit(p, "cinema") < 2:
                         rows.pop(ref)
                     else:
-                        rows[ref].update(managed=True, rule="In der Mediathek registriert")
+                        row = rows[ref]
+                        row.update(managed=True, rule="In der Mediathek registriert")
+                        labels = d.cinema.registered_labels.get((p, ref), {})
+                        for field in ("name", "room", "note"):
+                            if not row.get(field):
+                                row[field] = c.device_text(labels.get(field))
         for r in d.nodes.devices():
             ident = lan.key("esp", r["device"].removeprefix("esp-"))
             rows.pop(ident, None)
@@ -486,9 +496,10 @@ class Directory:
                            else "Status einzeln freigeben")
             rows[item["id"]] = row
         saved = set()
-        for owner, ident, kind, via, name, room, model, manual in self.db.execute(
-            """SELECT l.project,l.device,l.kind,l.via,l.name,l.room,v.model,v.manual
-               FROM discovery_labels l LEFT JOIN discovery_visuals v USING(project,device)"""
+        for owner, ident, kind, via, name, room, model, manual, note in self.db.execute(
+            """SELECT l.project,l.device,l.kind,l.via,l.name,l.room,v.model,v.manual,n.note
+               FROM discovery_labels l LEFT JOIN discovery_visuals v USING(project,device)
+               LEFT JOIN discovery_notes n USING(project,device)"""
         ):
             row = rows.get(ident)
             if owner != p or row and row["kind"] != kind:
@@ -499,7 +510,7 @@ class Directory:
                 rows[ident] = record(
                     kind, ident, via, False if status == "ready" else None
                 )
-            rows[ident].update(name=name, room=room)
+            rows[ident].update(name=name, room=room, note=c.device_text(note))
             if kind == "shelly":
                 rows[ident]["rule"] = "Kanäle einzeln freigeben"
             if model in visuals.OPTIONS.get(kind, {}) and (manual or not row):
@@ -519,7 +530,10 @@ class Directory:
                     r["visual"] = visuals.match(r["kind"], r["name"], r["title"])
                 if r["editable"]:
                     r["visualOptions"] = choices
+            r["name"] = c.device_text(r["name"], 64)
+            r["room"] = c.device_text(r["room"], 48)
             output.append(r)
+        c.device_titles(output)
         output.sort(
             key=lambda r: (r["online"] is not True, r["kind"], r["name"], r["id"])
         )
@@ -547,9 +561,10 @@ class Directory:
     def validate(self, p, verb, data, *, setup=None):
         row = self.find(p, data["id"], setup=setup)
         if verb == "save" and row["online"]:
-            c.fields(data, ("id", "name", "room", "visual"))
-            name = c.label(data["name"])
-            room = c.label(data["room"])
+            c.fields(data, ("id", "name", "room", "visual", "note"))
+            name = c.checked_text(c.label(data["name"]))
+            room = c.checked_text(c.label(data["room"]))
+            description = c.checked_text(data.get("note", row.get("note", "")))
             if any(
                 r["id"] != row["id"]
                 and r["name"].casefold() == name.casefold()
@@ -558,6 +573,10 @@ class Directory:
             ):
                 raise ValueError()
             detail = f"{name} · {room} ins Verzeichnis aufnehmen"
+            if description:
+                detail += " · " + description
+            elif row.get("note"):
+                detail += " · Beschreibung entfernen"
             if data.get("visual", "") != "":
                 if (
                     not isinstance(data["visual"], str)
@@ -567,7 +586,7 @@ class Directory:
                 detail += " · Darstellung " + row["visualOptions"][data["visual"]]
         elif verb == "forget" and row["saved"]:
             c.fields(data, ("id",))
-            detail = "Name und Raum aus dem Verzeichnis löschen"
+            detail = "Name, Raum und Beschreibung aus dem Verzeichnis löschen"
         else:
             raise ValueError()
         note = "Die Zugriffsrechte bleiben unverändert."
@@ -631,6 +650,10 @@ class Directory:
             self.db.execute(
                 "DELETE FROM discovery_visuals WHERE device=? AND project=?", (row["id"], p)
             )
+            if verb == "forget" or "note" in data:
+                self.db.execute(
+                    "DELETE FROM discovery_notes WHERE project=? AND device=?", (p, row["id"])
+                )
             if verb == "forget":
                 self.d.house.drop(p, "twin", row["id"])
                 self.db.execute(
@@ -652,6 +675,10 @@ class Directory:
                     WHERE discovery_labels.project=excluded.project""",
                     (p, row["id"], row["kind"], row["via"], data["name"], data["room"]),
                 )
+                if data.get("note"):
+                    self.db.execute(
+                        "INSERT INTO discovery_notes VALUES(?,?,?)", (p, row["id"], data["note"])
+                    )
                 # Name-only clients (including voice) preserve the explicit choice.
                 manual = data.get("visual", row.get("visual") if row.get("visualManual") else "")
                 detected = "" if row.get("visualManual") else row.get("visual", "")

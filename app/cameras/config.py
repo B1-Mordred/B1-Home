@@ -8,6 +8,8 @@ import os
 import re
 from pathlib import Path
 
+from ..nodes import catalog as c
+
 FLAGS = {
     "video": 1,
     "listen": 2,
@@ -92,6 +94,8 @@ def parse(raw):
             "id",
             "project",
             "room",
+            "name",
+            "note",
             "host",
             "http",
             "rtsp",
@@ -127,6 +131,8 @@ def parse(raw):
                 raise ValueError()
         if ":" in d["user"]:
             raise ValueError()
+        c.checked_text(d.get("name", ""), 48)
+        c.checked_text(d.get("note", ""))
         path(d["devicePath"])
         if "path" in d:
             path(d["path"])
@@ -153,7 +159,7 @@ def inventory(devices, project):
         groups.setdefault(d["host"], []).append(d["id"])
     rows = []
     for d in selected:
-        row = {k: d[k] for k in ("id", "room", "allow")}
+        row = {k: d[k] for k in ("id", "room", "allow", "name", "note") if k in d}
         group = groups[d["host"]]
         if len(group) > 1:
             row.update(group=group[0], channel=group.index(d["id"])+1, count=len(group))

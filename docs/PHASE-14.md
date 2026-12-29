@@ -69,6 +69,8 @@ Die Liste enthält höchstens 16 Einträge. `id` muss eindeutig sein. Das Feld `
 
 | Optionales Feld | Verwendung |
 | --- | --- |
+| `name` | Anzeigename mit bis zu 48 Zeichen, etwa „Eingang“. Ohne Angabe erscheint „ONVIF-Kamera“. |
+| `note` | Kurzbeschreibung mit bis zu 120 Zeichen, etwa „Weitwinkel“ oder „Türbereich“. |
 | `devicePath` | Pfad des ONVIF-Gerätediensts. Vorgabe ist `/onvif/device_service`. |
 | `profile` | Exakter Profil-Token aus der Geräteprüfung, z. B. für eine zweite Linse oder einen Substream. Sonst wählt B1 das erste Videoprofil. |
 | `path` | Bekannter RTSP-Pfad ab dem ersten Schrägstrich, bei Bedarf mit Query. Keine URL, Zugangsdaten oder go2rtc-Optionen eintragen. Ermöglicht einen festen Stream bei fehlender ONVIF-Medienauskunft. |
@@ -77,7 +79,7 @@ Die automatische Geräteerkennung arbeitet auch ohne aktiven Kameradienst. Sie g
 
 Die Funktionsprüfung zeigt Videoprofile nach Bildquelle, Kameraton, Audioausgang und PTZ gruppiert. Haupt- und Nebenstream können zur selben Bildquelle gehören. Ohne Quellenkennung bleibt die Zuordnung offen. Die angebotenen RTSP-Spuren gelten nur für das gewählte Profil. Die Prüfung startet weder Wiedergabe noch Gegensprechen. Für eine weitere Quelle einen eigenen Kanal einrichten. Gleichzeitige Zugriffe auf denselben Lautsprecher oder dieselbe PTZ-Steuerung über mehrere Profile derselben Adresse werden gesperrt.
 
-Für zwei getrennte Profile einer Dualkamera kannst du zwei Einträge mit derselben Adresse, eigenen IDs und unterschiedlichen Profilen anlegen. Manche Geräte liefern beide Bilder bereits kombiniert oder erlauben nur eine gleichzeitige Verbindung. Ein zweites Objektiv belegt keinen zweiten PTZ-Antrieb. Wähle für den Anfang den kleineren H.264-Stream.
+Die Kameraauswahl zeigt für mehrere Einträge derselben Adresse im Projekt die Kanalnummer und die Gesamtzahl an. Die Reihenfolge entspricht der Konfiguration. Für zwei getrennte Profile einer Dualkamera kannst du zwei Einträge mit derselben Adresse, eigenen IDs und unterschiedlichen Profilen anlegen. Manche Geräte liefern beide Bilder bereits kombiniert oder erlauben nur eine gleichzeitige Verbindung. Ein zweites Objektiv belegt keinen zweiten PTZ-Antrieb. Wähle für den Anfang den kleineren H.264-Stream.
 
 ### Welche Stufe erlaubt welche Funktion?
 

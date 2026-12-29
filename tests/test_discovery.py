@@ -807,6 +807,62 @@ class Register(unittest.IsolatedAsyncioTestCase):
         self.d.wipe(P)
         self.assertNotIn("Klima", json.dumps(self.state()))
 
+    async def test_description_survives_old_clients_restart_and_rediscovery(self):
+        note = "Links am Arbeitsplatz"
+        preview = await self.edit(note=note)
+        self.assertIn(note, preview["preview"])
+        await self.confirm(preview)
+        # A previous client sends only the label and the room.
+        await self.confirm(await self.edit(name="Raumklima"))
+        restored = Directory(self.d)
+        restored.path = self.directory.path
+        for items in ([], [item()]):
+            announce(restored, *items)
+            (row,) = restored.state(P)["devices"]
+            self.assertEqual((row["display"], row["room"], row["note"]), ("Raumklima", "Flur", note))
+            self.assertFalse(row["level"])
+            self.assertFalse(restored.state("Anderes")["devices"])
+        with patch.object(self.d.initiative, "private", return_value=True):
+            self.assertFalse(restored.state(P)["devices"])
+        pending = await self.edit(note="Fenster")
+        self.grant(4, nodes=0)
+        with self.assertRaises(ValueError):
+            await self.confirm(pending)
+        self.assertFalse(self.state()["devices"])
+        self.grant(4)
+        self.assertEqual(self.state()["devices"][0]["note"], note)
+        await self.confirm(await self.edit(note=""))
+        self.assertFalse(self.state()["devices"][0]["note"])
+        await self.confirm(await self.edit(note=note))
+        await self.confirm(await self.edit("forget"))
+        self.assertNotIn(note, json.dumps(self.state()))
+        self.assertFalse(self.db.execute("SELECT * FROM discovery_notes").fetchone())
+        await self.confirm(await self.edit(note=note))
+        self.d.wipe(P)
+        self.assertFalse(self.db.execute("SELECT * FROM discovery_notes").fetchone())
+
+    async def test_description_rejects_addresses_secrets_and_raw_network_text(self):
+        for note in (None, 42, "a" * 121, IP, "http://host.local", "AA-BB-CC-DD-EE-FF",
+                     "Passwort Muster", "Token 12345", "PIN4567", "Formular\nText", "<b>TV</b>"):
+            with self.subTest(note=note), self.assertRaises(ValueError):
+                await self.edit(note=note)
+        for key in ("room", "name"):
+            with self.assertRaises(ValueError):
+                await self.edit(**{key: IP})
+        self.assertFalse(self.state()["devices"][0]["saved"])
+
+    async def test_same_tv_names_are_scoped_by_reference_and_room(self):
+        left, right = item("media", "left", "SSDP"), item("media", "right", "SSDP")
+        announce(self.directory, left, right)
+        initial = self.state()["devices"]
+        self.assertEqual(len({r["display"] for r in initial}), 2)
+        for row, room in ((left, "Salon"), (right, "Küche")):
+            await self.confirm(await self.edit(id=row["id"], name="Fernseher", room=room, note=room + " Nord"))
+        announce(self.directory, right, left)
+        records = {r["id"]: (r["room"], r["note"]) for r in self.state()["devices"]}
+        self.assertEqual(records, {left["id"]: ("Salon", "Salon Nord"), right["id"]: ("Küche", "Küche Nord")})
+        self.assertFalse(self.state("Anderes")["devices"])
+
     async def test_preview_expiry_disconnect_replay_and_credentials(self):
         with self.assertRaises(ValueError):
             await self.confirm(await self.edit(), "wrong")

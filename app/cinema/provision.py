@@ -17,7 +17,7 @@ from xml.etree.ElementTree import ParseError
 import aiohttp
 from defusedxml.common import DefusedXmlException
 
-from ..nodes.catalog import address, digest
+from ..nodes.catalog import address, checked_text, device_text, digest
 from .library import NAS, Plex, Problem, bounded, clean
 from .targets import Target
 
@@ -138,11 +138,12 @@ class Setup:
             for key, obj in self.table(group).items():
                 row = self.row(group, obj)
                 if row["project"] == project:
-                    fields = ("id", "type", "name", "room", "voices", "mac", "autoWake", "discovery")
+                    fields = ("id", "type", "name", "room", "note", "voices", "autoWake", "discovery")
                     rows.append(
                         dict(
                             group=group,
                             editable=key in self.data[group],
+                            hasMac=bool(row.get("mac")),
                             **{k: row[k] for k in fields if k in row},
                         )
                     )
@@ -193,7 +194,7 @@ class Setup:
                 }
         return rows
 
-    def registered(self):
+    def registered(self, *, labels=False):
         # Only the desk reads this projection. An address match suppresses a duplicate
         # prompt, but never changes a registered destination or its permissions.
         known = {}
@@ -206,6 +207,18 @@ class Setup:
                 owners = {v.row["project"] for v in self.g.targets.values() if v.ip == hint["ip"]}
                 if len(owners) == 1:
                     known.setdefault(ref, owners.pop())
+        if labels:
+            # An address-only match suppresses a duplicate prompt but must
+            # never transfer a user's name to a different receiver.
+            names = {}
+            for target in self.g.targets.values():
+                row = target.row
+                ref = row.get("discovery")
+                if ref and known.get(ref) == row["project"]:
+                    names[ref] = dict(name=device_text(row.get("name"), 64),
+                                      room=device_text(row.get("room"), 44),
+                                      note=device_text(row.get("note")))
+            return {"owners": known, "labels": names}
         return known
 
     def expire(self):
@@ -364,6 +377,9 @@ class Setup:
         token = None
         if group == "targets":
             row.update(self.receiver(scope, args))
+            checked_text(row["name"], 64)
+            checked_text(row["room"], 44)
+            row["note"] = checked_text(args.get("note", ""))
         elif args["type"] == "nas" and args["folder"] in self.folders():
             row.update(type="nas", id=args["folder"])
         elif args["type"] == "plex" and self.online:
@@ -413,13 +429,18 @@ class Setup:
             if key in data[group]:
                 updated = dict(row, voices=args["voices"], name=label(args["name"]))
                 if group == "targets":
+                    checked_text(updated["name"], 64)
                     updated.update(
-                        room=label(args["room"], 44),
-                        mac=args.get("mac", "").replace(":", ""),
-                        autoWake=args.get("autoWake") is True,
+                        room=checked_text(label(args["room"], 44), 44),
+                        autoWake=args.get("autoWake", row.get("autoWake")) is True,
                     )
-                    if not updated["mac"]:
-                        updated.pop("mac")
+                    if "note" in args:
+                        updated["note"] = checked_text(args["note"])
+                    if "mac" in args:
+                        if args["mac"]:
+                            updated["mac"] = args["mac"].replace(":", "")
+                        else:
+                            updated.pop("mac", None)
                 obj = self.make(group, updated)
                 data[group][key] = updated
                 self.save(data)

@@ -13,6 +13,7 @@ from aiohttp import WSMsgType, web
 
 from .. import authority, optics, pixels, vision
 from ..common import fail
+from ..nodes import catalog as c
 from . import config, detect, face, link, policy, relay, situations, speech
 
 
@@ -148,6 +149,14 @@ class Hub:
                 devices = await request("inventory", scope.project)
                 if self.scope(sid) != scope:
                     raise ValueError()
+                for row in devices:
+                    row["room"] = c.device_text(row["room"], 48)
+                    row["name"] = c.device_text(row.get("name"), 48) or "ONVIF-Kamera"
+                    row["note"] = c.device_text(row.get("note"))
+                    channel, count = row.get("channel"), row.get("count")
+                    if type(channel) is int and type(count) is int and 1 <= channel <= count <= 16:
+                        row["name"] += f" · Kanal {channel}/{count}"
+                c.device_titles(devices)
                 return web.json_response(
                     dict(
                         devices=devices,

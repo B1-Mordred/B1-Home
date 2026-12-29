@@ -329,6 +329,19 @@ async def run():
                         },
                     ],
                 }
+                # Previously named Cast receivers with the same name in different rooms.
+                twins = {}
+                with front.desk.db:
+                    for idx, (room, note) in enumerate((("Wohnzimmer", "Am Fenster"), ("Küche", "Über dem Tisch"))):
+                        uid = ("cd" if idx else "ef") * 16
+                        ident_tv = key("media", uid)
+                        snapshot["items"].append(dict(id=ident_tv, kind="media", via="mDNS"))
+                        twins[ident_tv] = dict(ip=f"192.168.10.{81+idx}", uuid=uid, via="mDNS",
+                                              model="Token Muster" if idx else "", name="Gerät 192.168.10.81")
+                        front.desk.db.execute("INSERT INTO discovery_labels VALUES(?,?,?,?,?,?)",
+                                              ("Allgemein", ident_tv, "media", "mDNS", "Fernseher", room))
+                        front.desk.db.execute("INSERT INTO discovery_notes VALUES(?,?,?)",
+                                              ("Allgemein", ident_tv, note))
                 directory.path.write_text(json.dumps(snapshot))
                 service.setup.hints = root / "players.json"
                 service.setup.hints.write_text(
@@ -336,6 +349,7 @@ async def run():
                         {
                             "at": snapshot["at"],
                             "players": {
+                                **twins,
                                 ref: {
                                     "ip": "192.168.10.77",
                                     "uuid": ident,
@@ -409,8 +423,25 @@ async def run():
                         await page.fill("#mwCode", secret("login"))
                         await page.press("#mwCode", "Enter")
                         await page.wait_for_selector("#mwRoom")
-                        assert await page.input_value("#mwName") == "Wohnzimmer <b>TV</b>"
+                        assert await page.input_value("#mwName") == "Chromecast"
                         assert await page.input_value("#mwType") == "cast"
+                        for width, room, note in ((1280, "Wohnzimmer", "Am Fenster"), (390, "Küche", "Über dem Tisch")):
+                            await page.set_viewport_size({"width": width, "height": 844})
+                            await page.click('#mwBody button:has-text("Zur Übersicht")')
+                            await page.click('#mwBody button[data-kind="devices"]')
+                            options = page.locator('#mwBody [data-kind="receiver"]')
+                            choice = options.filter(has_text=note)
+                            await choice.wait_for()
+                            assert await options.filter(has_text="Fernseher").count() == 2
+                            assert room in await choice.inner_text()
+                            for text in ("192.168", "Token Muster", "<b>", "Testgerät"):
+                                assert text not in await page.inner_text("#mwBody")
+                            assert await page.locator("#mediaWizard").evaluate("e => e.scrollWidth<=e.clientWidth+1")
+                            await choice.click()
+                            assert await page.input_value("#mwName") == "Fernseher"
+                            assert await page.input_value("#mwRoom") == room
+                            assert await page.input_value("#mwNote") == note
+                        await page.set_viewport_size({"width": 1280, "height": 800})
                         await page.click("#mwClose")
                         assert not service.targets
                         await page.click("#deskClose")

@@ -314,7 +314,7 @@ window.cinemaUI=(()=>{
     project=data.project;
     const old=$("cinemaTarget").value;
     targets=data.targets;
-    $("cinemaTarget").replaceChildren(...targets.map(t=>new Option([t.name,t.room].filter(Boolean).join(" · "),t.id)));
+    $("cinemaTarget").replaceChildren(...targets.map(t=>new Option([t.display||t.name,t.room,t.note].filter(Boolean).join(" · "),t.id)));
     if(targets.some(t=>t.id===old))$("cinemaTarget").value=old;
     $("cinemaSource").replaceChildren(new Option("Alle Quellen",""),...data.sources.map(s=>new Option(s.name,s.id)));
     put($("cinemaProfiles"),(data.voices||[]).map(v=>v.name+" · "+v.id).join(" / "));

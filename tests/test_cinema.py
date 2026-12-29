@@ -966,10 +966,18 @@ class CinemaWeb(speakers.Rig, unittest.IsolatedAsyncioTestCase):
         self.assertEqual(target.row["voices"], [])
         self.assertTrue(target.row["autoWake"])
         self.assertEqual(self.media.registered, {ref: P})
+        self.assertEqual(self.gw.setup.registered(), {ref: P})
+        self.assertNotIn(TV["ip"], json.dumps(self.gw.setup.registered(labels=True)))
         directory = self.front.desk.discovery
         directory.erase(P)
         self.assertIsNone(directory.notice(P))
-        self.assertTrue(directory.state(P)["devices"][0]["managed"])
+        (registered,) = directory.state(P)["devices"]
+        self.assertTrue(registered["managed"])
+        self.assertEqual((registered["name"], registered["room"]), ("Samsung", "Wohnzimmer"))
+        self.front.desk.set_policy("Anderes", 4, dict(nodes=4, home=4, cinema=4))
+        other = directory.state("Anderes")
+        self.assertGreaterEqual(other["level"], 2)
+        self.assertFalse(other["devices"])
         self.assertFalse((await self.api("setup", action="discover", grant=grant))["devices"])
         self.cap(2)
         result = await self.post(
@@ -982,6 +990,58 @@ class CinemaWeb(speakers.Rig, unittest.IsolatedAsyncioTestCase):
         )
         self.assertNotEqual(result.status, 200)
         self.assertIn(saved["id"], self.gw.targets)
+
+    async def test_address_match_alone_never_transfers_the_receiver_label(self):
+        ref = self.setup_device()
+        self.living_room().row.update(name="Privater Name", note="Über dem Regal")
+        await self.media.refresh_registered()
+        self.assertEqual(self.media.registered, {ref: P})
+        (row,) = self.front.desk.discovery.state(P)["devices"]
+        self.assertTrue(row["managed"])
+        self.assertFalse(row["name"] or row.get("note"))
+
+    async def test_media_label_and_note_survive_updates_without_granting_control(self):
+        ref = self.setup_device()
+        desk = self.front.desk
+        with desk.db:
+            desk.db.execute("INSERT INTO discovery_labels VALUES(?,?,?,?,?,?)",
+                            (P, ref, "media", "SSDP", "Fernseher", "Salon"))
+            desk.db.execute("INSERT INTO discovery_notes VALUES(?,?,?)", (P, ref, "Am Fenster"))
+        grant = (await self.api("setup", action="unlock", code=self.code))["grant"]
+        (found,) = (await self.api("setup", action="discover", grant=grant))["devices"]
+        self.assertEqual((found["name"], found["room"], found["note"]), ("Fernseher", "Salon", "Am Fenster"))
+        row = dict(group="targets", ticket=found["ticket"], name="Fernseher", room="Salon",
+                   type="samsung", note="Am Fenster", mac="02:00:00:00:00:AA", autoWake=True)
+        saved = await self.api("setup", action="register", grant=grant, args=row)
+        ident = saved["id"]
+        target = self.gw.targets[ident]
+        before = target.info()["binding"]
+        self.assertEqual(target.info()["discovery"], ref)
+        self.assertNotIn(ident, [v["id"] for v in (await self.api("state"))["targets"]])
+        entries = (await self.api("setup", action="overview", grant=grant))["entries"]
+        (entry,) = [v for v in entries if v["id"] == ident]
+        self.assertNotIn("mac", entry)
+        self.assertTrue(entry["hasMac"])
+        self.assertEqual(entry["note"], "Am Fenster")
+        await self.api("setup", action="rights", grant=grant,
+                       args=dict(group="targets", id=ident, name="Fernseher", room="Salon"))
+        restored = gateway.Gateway({"sources": []}, None, Path(self.temp.name), store=self.gw.setup.store)
+        self.assertEqual(restored.targets[ident].info()["binding"], before)
+        self.assertEqual(restored.targets[ident].info()["note"], "Am Fenster")
+        allow(desk, P, "cinema", target.info(), session=self.s)
+        (visible,) = [r for r in (await self.api("state"))["targets"] if r["id"] == ident]
+        self.assertEqual((visible["display"], visible["room"], visible["note"]),
+                         ("Fernseher", "Salon", "Am Fenster"))
+        desk.rights.forget(P, "cinema", target.info())
+        self.assertNotIn(ident, [v["id"] for v in (await self.api("state"))["targets"]])
+        desk.discovery.erase(P)
+        (registered,) = desk.discovery.state(P)["devices"]
+        self.assertEqual(registered["note"], "Am Fenster")
+        await self.api("setup", action="rights", grant=grant,
+                       args=dict(group="targets", id=ident, name="Nord", room="Salon", note="Links"))
+        (renamed,) = desk.discovery.state(P)["devices"]
+        self.assertEqual((renamed["name"], renamed["note"]), ("Nord", "Links"))
+        self.assertFalse(renamed["editable"] or renamed["level"])
 
     async def test_effective_device_binding_survives_first_edit_without_wake(self):
         def info(**changes):

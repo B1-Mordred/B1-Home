@@ -5,6 +5,7 @@ import secrets
 import time
 
 from .. import authority
+from . import display
 from .library import Problem
 
 SETUP = re.compile(
@@ -155,7 +156,9 @@ async def browser(service, a, data):
         answer["discoveryStatus"] = status
         answer["devices"] = [row for row in answer["devices"]
                              if row["ref"] in current and row["ref"] in args["allowed"]]
+        display.candidates(d, p, s if owner else None, answer["devices"])
     if action == "overview":
+        display.configured([row for row in answer["entries"] if row["group"] == "targets"])
         answer["profiles"] = profiles(d, p)
         visible = {v["id"] for v in answer["profiles"]}
         s["mediaProfiles"] = frozenset(visible)

@@ -126,6 +126,9 @@ class Target:
             "id": self.row["id"],
             "binding": digest([self.pairing, mac, wake] + [self.row.get(k) for k in (
                 "project", "id", "type", "ip", "client", "uuid", "sha256", "description")]),
+            **({"discovery": self.row["discovery"]}
+               if re.fullmatch("[a-f0-9]{64}", self.row.get("discovery", "")) else {}),
+            "note": self.row.get("note", ""),
             "name": self.row["name"],
             "room": self.row["room"],
             "type": self.mode,

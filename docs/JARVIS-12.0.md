@@ -2,6 +2,14 @@
 
 Öffne **Arbeit → Geräte → Geräteverzeichnis**. JARVIS zeigt den Verbindungsstatus, die Herkunft der Meldung und bekannte Funktionen an. Mit **Neue Funde** kannst du die noch unbenannten Netzwerkdienste auswählen. Die Erkennung startet automatisch mit dem lokalen Arbeitsbereich. Sie benötigt weder einen Cloud-Zugang noch manuelle IP-Einträge oder ein Sprachmodell.
 
+## Gleichnamige Geräte unterscheiden
+
+Wähle bei einem Fund **Benennen** oder **Bearbeiten**. Trage Name, Raum und bei Bedarf eine **Kurzbeschreibung** mit bis zu 120 Zeichen ein. So kannst du zwei „Fernseher“ im Wohnzimmer und in der Küche anhand von „Am Fenster“ und „Über dem Tisch“ unterscheiden. Bestätige die Zuordnung mit dem Anmeldecode. Adressen und Zugangsdaten gehören nicht in diese Felder.
+
+JARVIS behält die Angaben für dieselbe Gerätekennung im Projekt über neue Suchrunden und Updates hinweg. Ältere Einträge bleiben erhalten. Zum Löschen der Beschreibung leere das Feld und speichere erneut. **Zuordnung entfernen** löscht auch den gespeicherten Namen und Raum. Bei eingerichteten Geräten bearbeitest du die Angaben im jeweiligen Gerätebereich. Bei fest zugeordneten Mediengeräten ergänzt das Verzeichnis fehlende Angaben aus der Mediathek. Eine übereinstimmende Netzwerkadresse allein reicht dafür nicht aus.
+
+Ohne Namen erscheint der Gerätetyp. Gleichlautende Einträge im selben Raum können eine Nummer zur Orientierung bekommen. Die Nummer gilt für die aktuelle Auswahl. Namen, Beschreibungen und Nummern erteilen keine Bedienrechte.
+
 ## Geräte in 3D und im Grundriss
 
 Wähle im Verzeichnis das **3D**-Symbol am Gerät. Die Ansicht zeigt den Verbindungsstatus, den Raum, die gemeldeten Funktionen und die geltende Freigabe. Unter **Geräte** und **Räume** prüft die geöffnete Oberfläche den Verzeichnisstand alle sechs Sekunden. Bei unverändertem Modell bleiben Blickwinkel, Zoom und das gewählte Bauteil erhalten.

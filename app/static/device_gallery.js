@@ -16,7 +16,7 @@ window.deviceGallery=(panel,{bind,save,changed,control})=>{
     text("dvMeasure","");text("dvResult","");
   }
   const text=(id,value)=>$(id).textContent=value;
-  const name=row=>row.name||art.label(row);
+  const name=row=>row.display||row.name||art.label(row);
   const state=row=>row.online==null?"unknown":row.online?"online":"offline";
   const status=row=>({online:"Online",offline:"Offline",unknown:"Status unbekannt"})[state(row)];
   const sameRoom=(a,b)=>a&&b&&a.trim().toLowerCase()===b.trim().toLowerCase();
@@ -50,10 +50,10 @@ window.deviceGallery=(panel,{bind,save,changed,control})=>{
     const type=art.model(row);
     dialog.dataset.state=state(row);
     text("dvState",status(row));
-    text("dvTitle",row.name||row.title+" · "+row.id.slice(0,8));
+    text("dvTitle",name(row));
     text("dvRoom",row.room?row.room+(row.inferred?" · abgeleitet":""):"Nicht zugeordnet");
     text("dvVia",row.via);
-    text("dvFeatures",row.features||row.title);
+    text("dvFeatures",[row.note,row.features||row.title].filter(Boolean).join(" · "));
     text("dvRule",row.rule+(row.level?" · Stufe "+row.level:""));
     $("dvIcon").replaceChildren(art.icon(row));
     controls(row);

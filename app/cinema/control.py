@@ -16,6 +16,7 @@ from aiohttp import web
 
 from .. import authority
 from ..common import fail
+from . import display
 from .library import Problem, clean, number, words
 from .stream import proxy
 
@@ -194,6 +195,7 @@ class Cinema:
         self.choices = {}
         self.setup_turns = {}
         self.registered = {}
+        self.registered_labels = {}
         self.registration_lock = asyncio.Lock()
         self.revisions = {}
         self.generations = {}
@@ -216,10 +218,14 @@ class Cinema:
         async with self.registration_lock:
             try:
                 async with self.http.get(
-                    "http://local/registered", timeout=2, allow_redirects=False
+                    "http://local/registered?labels=1", timeout=2, allow_redirects=False
                 ) as res:
                     res.raise_for_status()
                     rows = await res.json()
+                # Older gateways send just the owner map.
+                names = {}
+                if isinstance(rows, dict) and "owners" in rows:
+                    names, rows = rows.get("labels", {}), rows["owners"]
                 if (
                     isinstance(rows, dict)
                     and len(rows) <= 128
@@ -231,6 +237,11 @@ class Cinema:
                     if self.registered != rows:
                         self.d.discovery.pending.clear()
                     self.registered = rows
+                    self.registered_labels = {
+                        (owner, ref): names[ref]
+                        for ref, owner in rows.items()
+                        if isinstance(names, dict) and isinstance(names.get(ref), dict)
+                    }
             except (aiohttp.ClientError, OSError, ValueError):
                 # Keep the last good projection during a gateway restart.
                 return
@@ -296,7 +307,7 @@ class Cinema:
             data = await res.json()
             if res.status != 200:
                 raise Problem(data["error"])
-        if op == "setup" and args["action"] in ("register", "remove"):
+        if op == "setup" and args["action"] in ("register", "rights", "remove"):
             await self.refresh_registered()
         return data
 
@@ -365,14 +376,6 @@ class Cinema:
     async def state(self, a):
         data = await self.call(a, "state")
         p = a.project
-        for t in data["targets"]:
-            if re.fullmatch("[a-f0-9]{64}", t.get("discovery", "")):
-                row = self.d.db.execute(
-                    "SELECT room,name FROM discovery_labels WHERE project=? AND device=? AND kind='media'",
-                    (p, t["discovery"]),
-                ).fetchone()
-                if row:
-                    t.update(room=row[0] or t["room"], name=row[1] or t["name"])
         data["targets"] += self.screens(p)
         permitted = []
         for t in data["targets"]:
@@ -381,7 +384,18 @@ class Cinema:
             except ValueError:
                 continue
             t["actions"] = [cmd for cmd in t["actions"] if cmd not in {"pair", "probe"}]
+            ref = t.pop("discovery", "")
+            if ref and self.d.discovery.level(p, "media") >= 2:
+                label = self.d.db.execute(
+                    """SELECT l.name,l.room,n.note FROM discovery_labels l
+                       LEFT JOIN discovery_notes n USING(project,device)
+                       WHERE l.project=? AND l.device=? AND l.kind IN ('media','tv')""",
+                    (p, ref),
+                ).fetchone()
+                if label:
+                    t.update(name=label[0], room=label[1], note=label[2] or t.get("note", ""))
             permitted.append(t)
+        display.configured(permitted)
         data["targets"] = permitted
         if (a.session is not self.d.front.sessions.get("device")
                 and self.d.policy.limit(p, "cinema") >= (3 if a.voice else 2)):

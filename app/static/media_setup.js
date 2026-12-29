@@ -60,8 +60,8 @@ window.mediaSetup=(()=>{
     body.append(list);
     if(model.entries.length)body.append(node("h3","Meine Verbindungen"));
     for(const entry of model.entries){
-      const what=[types[entry.type],entry.room,entry.voices?.length||entry.hiddenVoices?"Sprache erlaubt":"Nur Oberfläche"].filter(Boolean);
-      body.append(option(entry.name,what.join(" · "),()=>editor(entry),entry.id));
+      const what=[types[entry.type],entry.room,entry.note,entry.voices?.length||entry.hiddenVoices?"Sprache erlaubt":"Nur Oberfläche"].filter(Boolean);
+      body.append(option(entry.display||entry.name,what.join(" · "),()=>editor(entry),entry.id));
     }
   }
   const back=()=>button("Zur Übersicht",()=>home());
@@ -78,7 +78,7 @@ window.mediaSetup=(()=>{
     }else{
       say("Wähle das Gerät, das du selbst verbinden möchtest.");
       for(const row of devices){
-        const b=option(row.name,[row.manufacturer,row.model,types[row.type],row.ref.slice(0,8)].filter(Boolean).join(" · "),
+        const b=option(row.display||row.name,[row.room,row.manufacturer,row.model,types[row.type],row.note].filter(Boolean).join(" · "),
           ()=>editor({...row,group:"targets"}),"receiver");
         body.append(b);
       }
@@ -126,15 +126,17 @@ window.mediaSetup=(()=>{
     show(edit?row.name:device?"Gerät einrichten":"Quelle einrichten","02   /   Freigabe");
     const form=node("form"),fields=node("div","","mwFields");
     const name=input("mwName",row.name||"","z. B. Samsung"),room=input("mwRoom",row.room||"","Wohnzimmer",44);
+    const note=input("mwNote",row.note||"","z. B. Bildschirm am Fenster",120);
     const type=node("select");type.id="mwType";
     const ip=input("mwIp","","Private IPv4-Adresse"),uuid=input("mwUuid"),client=input("mwClient"),
       pin=input("mwPin","","Optional für verschlüsselte Fernbedienung",95),
-      mac=input("mwMac",row.mac||"","Optional für Wake-on-LAN",17),wake=checkbox(row.autoWake);
+      mac=input("mwMac","",row.hasMac?"Gespeichert · leer lassen zum Behalten":"Optional für Wake-on-LAN",17),
+      removeMac=checkbox(false),wake=checkbox(row.autoWake);
     const profiles=[];
     if(!edit||row.editable){
       name.required=true;fields.append(field("Name",name));
       if(device){
-        room.required=true;fields.append(field("Raum",room));
+        room.required=true;fields.append(field("Raum",room),field("Kurzbeschreibung",note));
         if(!edit){
           for(const [value,text] of [["samsung","Samsung TV"],["dlna","DLNA · TV, Receiver oder Lautsprecher"],["cast","Google Cast"],["plex","Plex Companion"]])
             if(manual||value===row.type||(row.type!=="cast"&&["dlna","samsung"].includes(value)))type.add(new Option(text,value));
@@ -144,6 +146,7 @@ window.mediaSetup=(()=>{
           fields.append(field("Cast-UUID",uuid),field("Client-ID der Plex-App",client),field("Geprüfter SHA-256-Fingerabdruck",pin));
         }
         fields.append(field("MAC-Adresse",mac),field("Vor Wiedergabe aufwecken",wake));
+        if(row.hasMac)fields.append(field("Gespeicherte MAC-Adresse entfernen",removeMac));
       }
     }
     const explanation=node("p");
@@ -172,8 +175,9 @@ window.mediaSetup=(()=>{
       const values={group:row.group,type:device&&!edit?type.value:row.type,name:name.value.trim(),room:room.value.trim(),
         clearVoices:clearVoices.checked,voices:clearVoices.checked?[]:profiles.filter(v=>v.input.checked).map(v=>v.id),id:row.id,ticket:row.ticket,folder:row.folder};
       if(device){
-        if(wake.checked&&!mac.value.trim())throw new Error("Für automatisches Aufwecken die MAC-Adresse eintragen.");
-        Object.assign(values,{ip:ip.value.trim(),mac:mac.value.trim(),autoWake:wake.checked,client:client.value.trim(),uuid:uuid.value.trim(),sha256:pin.value.trim()});
+        if(wake.checked&&(removeMac.checked||(!row.hasMac&&!mac.value.trim())))throw new Error("Für automatisches Aufwecken die MAC-Adresse eintragen.");
+        if(removeMac.checked||mac.value.trim())values.mac=removeMac.checked?"":mac.value.trim();
+        Object.assign(values,{note:note.value.trim(),ip:ip.value.trim(),autoWake:wake.checked,client:client.value.trim(),uuid:uuid.value.trim(),sha256:pin.value.trim()});
       }
       const result=await action(edit?"rights":"register",values);
       dirty=true;
@@ -207,7 +211,7 @@ window.mediaSetup=(()=>{
         button("Leiser Testton",async()=>say((await action("test",{id:row.id,audio:true})).text)));
       [...controls.children].slice(-2).forEach(b=>b.dataset.testMedia="");
     }
-    body.append(node("p","Gespeichert · "+row.room+" · "+types[row.type]),controls,line(back(),button("Fertig",()=>dialog.close(),true)));
+    body.append(node("p",["Gespeichert",row.room,types[row.type],row.note].filter(Boolean).join(" · ")),controls,line(back(),button("Fertig",()=>dialog.close(),true)));
     if(pair&&row.type==="samsung")await pairNow();
   }
   function close(){

@@ -207,8 +207,8 @@ class Browser(fixture.RoomRig, unittest.IsolatedAsyncioTestCase):
         from contextlib import asynccontextmanager
 
         devices = fixture.config.parse(json.dumps([
-            dict(fixture.DEVICE, profile="wide"),
-            dict(fixture.DEVICE, id="zoom", profile="zoom"),
+            dict(fixture.DEVICE, profile="wide", name="Eingang", note="Weitwinkel"),
+            dict(fixture.DEVICE, id="zoom", profile="zoom", name="Eingang", note="Türbereich"),
         ]))
         self.startpatch(patch.dict(fixture.ALL, devices, clear=True))
 
@@ -251,10 +251,14 @@ class Browser(fixture.RoomRig, unittest.IsolatedAsyncioTestCase):
                 names = await page.locator("#roomDevice option").all_text_contents()
                 self.assertEqual(len(names), 2)
                 for n, device in enumerate(("diele", "zoom"), 1):
-                    self.assertIn(f"Kanal {n}/2", names[n-1])
+                    if n == 2:
+                        await page.set_viewport_size({"width": 390, "height": 844})
+                    expected = f"Eingang · Kanal {n}/2 · Diele · " + devices[device]["note"]
+                    self.assertEqual(names[n-1], expected)
                     await page.select_option("#roomDevice", device)
+                    self.assertTrue(await page.locator("#desk").evaluate("e => e.scrollWidth<=e.clientWidth+1"))
                     await page.click("#roomProbe")
-                    await page.wait_for_selector(f'#roomStatus:has-text("{device} · "):has-text("Bildquelle 2")')
+                    await page.wait_for_selector(f'#roomStatus:has-text("{expected}"):has-text("Bildquelle 2")')
                     info = await page.text_content("#roomStatus")
                     self.assertIn("sub · Bildquelle 1", info)
                     self.assertIn("zoom · Bildquelle 2 · PTZ · Kameraton · Audioausgang", info)
@@ -264,6 +268,7 @@ class Browser(fixture.RoomRig, unittest.IsolatedAsyncioTestCase):
                     self.assertNotIn(fixture.DEVICE["password"], info)
                     self.assertEqual(len(self.rooms.live), n-1)
                     await page.click("#roomOpen")
+                    await page.wait_for_selector(f'#preview:has-text("{expected}")')
                     await page.click('#confirm button[value="yes"]')
                     await page.wait_for_function("""n => {
                       const frames = [...document.querySelectorAll('#roomCards canvas')];

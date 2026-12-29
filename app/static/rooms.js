@@ -15,7 +15,11 @@ window.roomsUI=({panel,levels,options,val,confirmAction,project})=>{
   const set=(id,flag)=>{$(id).hidden=!flag;};
   const post=async(action,args={})=>(await api("rooms",{action,project:project(),...args})).json();
   const valid=mark=>mark===stamp&&panel.open&&visible&&!document.hidden;
-  const scene=window.sceneUI(post,valid,options,val,confirmAction);
+  function camera(id,fallback="Kamera"){
+    const d=inventory?.devices.find(row=>row.id===id);
+    return d?[d.display||"ONVIF-Kamera",d.room,d.note].filter(Boolean).join(" · "):fallback;
+  }
+  const scene=window.sceneUI(post,valid,options,val,confirmAction,camera);
   const eventFields=["quietStart","quietEnd","sceneMaximum","sceneLinger"].map(id=>$(id));
   const eventError=element("small");
   eventError.id="sceneLimitError";eventError.setAttribute("role","alert");
@@ -102,7 +106,7 @@ window.roomsUI=({panel,levels,options,val,confirmAction,project})=>{
     try{
       const data=await post("list");if(!valid(mark))return;
       inventory=data;
-      options("roomDevice",data.devices.map(d=>[d.id,d.room+" · "+d.id+(d.channel?" · "+d.group+" · Kanal "+d.channel+"/"+d.count:"")]));
+      options("roomDevice",data.devices.map(d=>[d.id,camera(d.id)]));
       options("roomTarget",data.labels.map(k=>[k,k]));
       options("roomCap",[2,1,3,4].map(n=>[n,levels[n]]));
       for(const [key,name] of Object.entries(labels)){
@@ -134,7 +138,7 @@ window.roomsUI=({panel,levels,options,val,confirmAction,project})=>{
     if(valid(mark)){armed(true);show("Drei Minuten für die Auswahl. Jede Verbindung endet nach spätestens 15 Minuten.");}
   });
   click("roomProbe",async mark=>{
-    const id=val("roomDevice");show("Prüfe "+id+" ohne Wiedergabe …","loading");
+    const id=val("roomDevice");show("Prüfe "+camera(id)+" ohne Wiedergabe …","loading");
     const result=await post("probe",{id});if(!valid(mark))return;
     const offered=result.tracks?["video","listen","talk"].map(k=>labels[k]+(result.tracks[k]?" angeboten":" fehlt")).join(" · "):
       "RTSP nicht bestätigt";
@@ -143,7 +147,7 @@ window.roomsUI=({panel,levels,options,val,confirmAction,project})=>{
       c.video?(c.source?"Bildquelle "+c.source:"Bildquelle unbekannt"):"kein Videoprofil",
       c.ptz?"PTZ":"",c.mic?"Kameraton":"",c.output?"Audioausgang":""
     ].filter(Boolean).join(" · ")).join("\n");
-    show(id+" · "+(result.version||"ONVIF unbestätigt")+" · Profile "+(result.profiles.join(", ")||"unbekannt")+" · PTZ "+(result.ptz?"gemeldet":"unbestätigt")+
+    show(camera(id)+" · "+(result.version||"ONVIF unbestätigt")+" · Profile "+(result.profiles.join(", ")||"unbekannt")+" · PTZ "+(result.ptz?"gemeldet":"unbestätigt")+
       " · "+result.presets+" Presets\n"+offered+". Den Lautsprecher am Gerät prüfen."+(details?"\n"+details:""));
   });
   $("roomPrivacy").onclick=async()=>{
@@ -154,11 +158,11 @@ window.roomsUI=({panel,levels,options,val,confirmAction,project})=>{
   click("roomOpen",async mark=>{
     const id=val("roomDevice"),flags=[...checks].filter(([k,c])=>c.checked&&(!c.disabled||k==="identify")).map(([k])=>k);
     const target=val("roomTarget"),cap=Number(val("roomCap"));
-    const room=inventory.devices.find(d=>d.id===id).room;
+    const room=camera(id);
     if(cards.has(id))throw new Error("Diese Kamera ist bereits geöffnet.");
     const settings=flags.includes("events")?eventSettings():{};
     if(!settings)return;
-    const details=room+" · "+id+"\n"+flags.map(k=>labels[k]).join(", ")+
+    const details=room+"\n"+flags.map(k=>labels[k]).join(", ")+
         (flags.includes("detect")?"\nZiel für Ereignisse und Nachführung · "+target:"")+
         (flags.includes("events")?"\nRuhezeit "+settings.quiet.join("–")+" Uhr · über "+settings.maximum+" Personen · ab "+settings.linger+" Minuten":"")+
         (flags.includes("face")?"\nZusätzlicher Vergleich mit dem Stimmprofil. Nur mit Einwilligung.":"")+
@@ -216,7 +220,7 @@ window.roomsUI=({panel,levels,options,val,confirmAction,project})=>{
       active=false;release();audio?.close().catch(()=>{});
       ws.close();ctx.clearRect(0,0,800,450);box.remove();cards.delete(id);
     }
-    title.append(element("strong",room+" · "+id),btn("Beenden",stop));
+    title.append(element("strong",room),btn("Beenden",stop));
     box.append(title,status,canvas,objects,commands,msg);$("roomCards").prepend(box);
     if(flags.includes("video")&&policy.partner)title.append(btn("Livefenster",float));
     const focus=element("input");focus.type="checkbox";
@@ -350,7 +354,7 @@ window.roomsUI=({panel,levels,options,val,confirmAction,project})=>{
   }};
 };
 
-window.sceneUI=(post,valid,options,val,confirmAction)=>{
+window.sceneUI=(post,valid,options,val,confirmAction,camera)=>{
   let mark=null,timer=null,revision=0,rooms=[],profiles=[],training=null;
   const ago=n=>n<60?"vor "+n+" s":"vor "+Math.floor(n/60)+" min";
   const recent=(field,limit)=>rooms.flatMap(r=>r[field].map(x=>({...x,room:r.room})))
@@ -371,12 +375,12 @@ window.sceneUI=(post,valid,options,val,confirmAction)=>{
     const person=profiles.find(p=>p.id===val("facePerson"));
     const old=val("faceDevice");
     options("faceDevice",rooms.filter(r=>!r.station&&r.face&&person?.devices.includes(r.device))
-      .map(r=>[r.device,r.room+" · "+r.device]));
+      .map(r=>[r.device,camera(r.device,r.room)]));
     if([...$("faceDevice").options].some(o=>o.value===old))$("faceDevice").value=old;
     $("faceBegin").disabled=!!training||!person||person.enrolled||!val("faceDevice");
     $("faceDelete").disabled=!person?.enrolled;
     $("faceCancel").disabled=!training;
-    $("faceProgress").textContent=training?"Probe "+(training.count+1)+" von 3 · "+training.device+" · "+training.phrase:
+    $("faceProgress").textContent=training?"Probe "+(training.count+1)+" von 3 · "+camera(training.device)+" · "+training.phrase:
       person?.enrolled?"Referenz gespeichert. Gesicht und Stimme erforderlich.":!person?"Noch kein Profil mit Gesichtsprüfung ausgewählt.":
       val("faceDevice")?"Bereit für drei Proben.":"Bitte eine passende Kamera mit Gesichtsabgleich öffnen.";
   }
@@ -387,7 +391,7 @@ window.sceneUI=(post,valid,options,val,confirmAction)=>{
     $("sceneState").textContent=rooms.length?"Lokale Bildauswertung · "+rooms.length+" aktiv":"Keine aktive Raumauswertung.";
     for(const r of rooms){
       const box=element("section");
-      box.append(element("strong",r.room+" · "+r.device),
+      box.append(element("strong",r.station?r.room:camera(r.device,r.room)),
         element("b",!r.online?"Keine aktuellen Daten":!r.presence?"Objektsuche":r.count===null?"Noch unsicher":
           r.count===0?"Keine Person erkannt":r.count===1?"Eine Person erkannt":r.count+" Personen erkannt"));
       if(r.station)box.append(element("small","Zeitlich begrenzte Stationsauswertung"));

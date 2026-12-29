@@ -400,7 +400,7 @@ class Gateway:
         if origin == "web":
 
             async def registered(req):
-                return web.json_response(self.setup.registered())
+                return web.json_response(self.setup.registered(labels=req.query.get("labels") == "1"))
 
             app.router.add_get("/registered", registered)
             app.router.add_post("/rpc", self.rpc)
