@@ -553,11 +553,11 @@ class Browser(baseline.Browser):
             commands.append(op)
             if op == "prepare":
                 self.assertIs(args["on"], True)
-                return {"ticket": "test", "values": {"switch:0": {"on": False}}}
+                return {"ticket": "test", "values": {"switch:0": {"on": False, "fault": False}}}
             if op == "inspect":
                 self.assertEqual(args["password"], "test-only")
             return dict(board=dict(model="S3PL-30110EU", gen=3, auth=True, fingerprint="f"*64),
-                        values={"switch:0": dict(on=op=="apply", watts=7.5, wh=1250)})
+                        values={"switch:0": dict(on=op=="apply", fault=False, watts=7.5, wh=1250)})
         self.enterContext(patch.object(control.rpc, "call", mock))
         async with async_playwright() as pw:
             browser = await pw.chromium.launch(headless=True, executable_path=os.getenv("CHROMIUM"),
