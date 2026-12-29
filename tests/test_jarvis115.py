@@ -369,6 +369,89 @@ class Routing(base.Rig, unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.up.requests),0)
         self.assertFalse(desk.ops.companion.snapshots)
 
+    async def test_daily_order_needs_original_browser_before_sending(self):
+        from app import model_status, personal
+        self.qualify()
+        desk=self.front.desk
+        session=self.front.sessions[self.sid]
+        with desk.db:
+            personal.save(desk.db,self.p,dict(kind="task",title="Liste",minutes=20))
+        query=model_status.query
+        for reason in ("removed","replaced","expired","revoked"):
+            with self.subTest(reason=reason):
+                async def revoke(front):
+                    report=await query(front)
+                    if reason=="removed":
+                        del front.sessions[self.sid]
+                    elif reason=="replaced":
+                        front.sessions[self.sid]=session.copy()
+                    elif reason=="expired":
+                        session["expiry"]=0
+                    else:
+                        session["browser"]="revoked"
+                    return report
+                self.front.sessions[self.sid]=session
+                with patch.dict(session), patch.object(model_status,"query",side_effect=revoke) as read:
+                    with self.assertRaises(ValueError):
+                        await desk.dispatch(self.p,session,dict(action="operate",kind="dayPlan",ai=True))
+                read.assert_awaited_once()
+                self.assertFalse(self.up.requests)
+                self.assertFalse(desk.ops.companion.snapshots)
+
+    async def test_daily_order_needs_original_browser_before_returning(self):
+        from app import personal
+        self.qualify()
+        desk=self.front.desk
+        session=self.front.sessions[self.sid]
+        with desk.db:
+            ident=personal.save(desk.db,self.p,dict(kind="task",title="Liste",minutes=20))["id"]
+        self.up.message={"content":json.dumps({"order":[ident]})}
+        model=desk.plan.model
+        async def expire(*args,**kwargs):
+            result=await model(*args,**kwargs)
+            session["expiry"]=0
+            return result
+        request=dict(action="operate",kind="dayPlan",ai=True)
+        with patch.dict(session), patch.object(desk.plan,"model",side_effect=expire):
+            with self.assertRaises(ValueError):
+                await desk.dispatch(self.p,session,request)
+        self.assertEqual(len(self.up.requests),1)
+        self.assertFalse(desk.ops.companion.snapshots)
+        active=await desk.dispatch(self.p,session,request)
+        self.assertIn("Lokale KI",active["text"])
+        self.assertIn(active["snapshot"],desk.ops.companion.snapshots)
+
+    async def test_daily_order_rejects_multiple_incomplete_or_refused_answers(self):
+        from app import dayplan, personal
+        from test_phase12 import t
+        from aiohttp import ClientResponse
+        self.qualify()
+        desk=self.front.desk
+        with desk.db:
+            ident=personal.save(desk.db,self.p,dict(kind="task",title="Liste",minutes=20))["id"]
+        answer={"content":json.dumps({"order":[ident]})}
+        read=ClientResponse.json
+        self.up.message=answer
+        self.up.finish_reason="stop"
+        for reason in ("content_filter","tool_calls","refusal","multiple","stop"):
+            with self.subTest(reason=reason):
+                # Vary just the response at the planner boundary. A real upstream
+                # refusal would affect the router's health in subsequent cases.
+                async def packet(response,*args,**kwargs):
+                    data=await read(response,*args,**kwargs)
+                    if "model" in data and "choices" in data:
+                        if reason=="multiple":
+                            data["choices"]*=2
+                        elif reason=="refusal":
+                            data["choices"][0]["message"]["refusal"]="Nein"
+                        else:
+                            data["choices"][0]["finish_reason"]=reason
+                    return data
+                with patch.object(ClientResponse,"json",packet):
+                    plan=await dayplan.day(desk,self.p,True,t(23,7,30))
+                self.assertIn("Lokale KI" if reason=="stop" else "Regelbasiert",plan["text"])
+        self.assertEqual(len(self.up.requests),5)
+
     async def test_daily_refresh_rechecks_authorization_before_inference(self):
         from app import dayplan, personal, model_status
         from test_phase12 import t

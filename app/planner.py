@@ -154,8 +154,12 @@ class Planner:
             if r.status!=200:
                 raise ValueError()
             data=await r.json()
+            if ordering and (not isinstance(data["choices"],list) or len(data["choices"])!=1):
+                raise ValueError()
             choice=data["choices"][0]
             m=choice["message"]
+            if ordering and (choice.get("finish_reason") not in (None,"stop") or m.get("refusal")):
+                raise ValueError()
             if choice.get("finish_reason")=="length" or m.get("tool_calls") or m.get("function_call"):
                 raise ValueError()
             result=Visible.complete(m.get("content"))

@@ -27,7 +27,7 @@ class Actions(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(store.close)
         self.db=store.db
         self.s={"project":"Atlas"}
-        self.f=SimpleNamespace(mind=SimpleNamespace(store=store,learn=False),sessions={"sid":self.s},
+        self.f=SimpleNamespace(mind=SimpleNamespace(store=store,learn=False),sessions={"sid":self.s},session_valid=lambda s:s is self.s,
                fails=deque(),login_key="owner",remote=False,research_enabled=True)
         self.d=desk.Desk(self.f,{},self.root)
         self.p="Atlas"

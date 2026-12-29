@@ -283,7 +283,11 @@ class Operations:
         if k in companion.TOOLS:
             def check():
                 self.require(p,q)
-                if session is not None and (session.get("project")!=p or session.get("private")):
+                if k=="dayPlan":
+                    if session is None:
+                        raise ValueError()
+                    self.d.require_owner_session(p,session)
+                elif session is not None and (session.get("project")!=p or session.get("private")):
                     raise ValueError()
             return await self.companion.read(p,q,a,check)
         if k in vision.ALL:
