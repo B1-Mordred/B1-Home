@@ -11,6 +11,12 @@ from ..nodes import telemetry as mqtt
 BINARY = {"motion", "playing", "presence", "contact", "opened", "water", "button", "reachable"}
 METRICS = {
     **sensor.OUTPUTS,
+    "eco2": ("ppm", 0, 50000, "CO₂-Äquivalent"),
+    "tvoc": ("ppb", 0, 65000, "Flüchtige organische Stoffe"),
+    "pm1": ("µg/m³", 0, 3000, "Feinstaub PM1"),
+    "pm10": ("µg/m³", 0, 3000, "Feinstaub PM10"),
+    "voltage": ("V", 0, 500, "Spannung"),
+    "amps": ("A", 0, 1000, "Stromstärke"),
     "motion": ("", 0, 1, "Bewegung"),
     "playing": ("", 0, 1, "Wiedergabe"),
     "presence": ("", 0, 1, "Anwesenheit"),

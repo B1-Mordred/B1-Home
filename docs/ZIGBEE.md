@@ -30,6 +30,8 @@ docker run --rm -it --pull never --read-only --cap-drop ALL --security-opt no-ne
 
 ## Freigegebene Messungen
 
+Bei Luftsensoren werden auch PM1, PM2,5 und PM10 in µg/m³, Luftdruck in hPa, CO₂-Äquivalent in ppm und flüchtige organische Stoffe in ppb unterstützt. Der Empfänger übernimmt keine einheitenlosen VOC-Indizes als Konzentrationen. Wasser, trockener Kontakt und fehlende Messung erscheinen getrennt.
+
 | Gerät | Werte und Grenzen |
 | --- | --- |
 | Tür, Fenster | Ein geschlossener Kontakt entspricht „Kontakt offen · Nein“. Den Sensor einmal geöffnet und geschlossen prüfen. |

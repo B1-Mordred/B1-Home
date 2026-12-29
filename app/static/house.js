@@ -105,11 +105,13 @@ window.houseUI=({panel,sendAction,confirmAction,bind,action,reload,val,options,g
       if(filter&&(d.room||"-")!==filter)continue;
       const readings=d.fields.map(k=>{
         const m=model.metrics[k],n=d.values[k];
+        if(k==="water"&&d.level<3)return "Wassermelder · Messwerte ab Stufe 3";
+        if(k==="water")return n===true?"Wasser erkannt":n===false?"Wassermelder trocken":"Wassermelder ohne aktuellen Messwert";
         return m[3]+" "+(n==null?"–":typeof n==="boolean"?(n?"Ja":"Nein"):flat(n)+" "+m[0]);
       });
       const row=item("haDevices",lampName(d),[d.via,d.detail,d.inferred?"Raum automatisch erkannt":"",
         d.hold?"Manueller Vorrang "+Math.ceil(d.hold/60)+" Min.":"",...readings].filter(Boolean).join(" · "),
-        d.online===false?"haFault":d.online?"haOk":"");
+        d.online===false||d.values.water===true?"haFault":d.online?"haOk":"");
       if(d.linkable&&model.level>=2&&model.rooms.length){
         const select=el("select");select.setAttribute("aria-label","Raum für "+d.name);
         select.add(new Option("Automatisch",""));

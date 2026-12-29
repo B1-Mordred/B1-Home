@@ -18,6 +18,8 @@ from . import catalog as c, telemetry as t
 FIELDS = {"occupancy": "motion", "contact": "opened", "water_leak": "water",
           "illuminance": "lux", "illuminance_lux": "lux", "temperature": "temperature",
           "local_temperature": "temperature", "humidity": "humidity", "co2": "co2",
+          "pm1":"pm1", "pm25":"pm25", "pm10":"pm10", "pressure":"pressure",
+          "voc":"tvoc", "voc_ppb":"tvoc", "eco2":"eco2",
           "battery": "battery", "linkquality": "link", "power": "power", "energy": "energy",
           "position": "position", "occupied_heating_setpoint": "setpoint",
           "current_heating_setpoint": "setpoint", "action": "button"}
@@ -54,8 +56,10 @@ def features(definition):
             elif not unit:
                 if item.get("type") == "binary" and item.get("value_on") is True and item.get("value_off") is False:
                     yield key, field
-            elif item.get("type") == "numeric" and item.get("unit")==unit:
-                yield key, field
+            elif item.get("type") == "numeric":
+                reported = item.get("unit")
+                if reported==unit or unit=="µg/m³" and reported in ("μg/m³","µg/m3","μg/m3","ug/m3"):
+                    yield key, field
     result = {}
     for prop, field in walk(definition["exposes"]):
         if field not in result.values():

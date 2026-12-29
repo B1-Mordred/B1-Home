@@ -7,7 +7,7 @@ import tempfile
 import unittest
 import paho.mqtt.client as mqtt
 
-from app.nodes import gate, vault, telemetry, zigbee, catalog as c
+from app.nodes import gate, vault, telemetry, zigbee, tasmota, catalog as c
 from unittest.mock import patch
 
 
@@ -133,6 +133,18 @@ class Broker(unittest.IsolatedAsyncioTestCase):
                 deliver(feed.topic+"/availability",{"state":"offline"})
                 await until(lambda:("fenster","opened") not in g.telemetry.samples)
                 self.assertFalse(await g.request("telemetry",{"project":c.digest("Fremd")}))
+                feed = tasmota.Feed("buero","fenster",["PMS5003.PM2.5"],"Switch1","ON")
+                for path, body in feed.setup():
+                    source.publish(path,body,retain=False)
+                await until(lambda:("fenster","water") in g.telemetry.claims)
+                deliver(feed.topic+"SENSOR",{"PMS5003":{"PM2.5":7},"Switch1":"ON"})
+                await until(lambda:("fenster","water") in g.telemetry.samples)
+                fresh = (await g.request("telemetry",args))["fenster"]["fields"]
+                self.assertIs(fresh["water"]["value"],True)
+                self.assertEqual(fresh["pm25"]["value"],7)
+                for path,body in feed.accept(feed.topic+"LWT",b"Offline"):
+                    source.publish(path,body,retain=False)
+                await until(lambda:("fenster","water") not in g.telemetry.samples)
                 telemetry.provision(folder,"remove","fenster","")
                 self.assertFalse(await g.request("telemetry",args))
                 await g.request("remove", a)

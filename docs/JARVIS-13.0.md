@@ -71,6 +71,8 @@ Für [HTTP-Sensoren](JARVIS-12.5.md) gibt es zusätzlich zu Einzeltest und Sitzu
 
 ## MQTT-Meldungen einrichten
 
+Für [Tasmota, Luftqualität und Wassermelder](TASMOTA.md) gibt es einen getrennten Empfänger mit einzeln ausgewählten Messfeldern.
+
 Für bereits an Zigbee2MQTT angemeldete Geräte gibt es einen [Empfänger für einzelne Geräte](ZIGBEE.md).
 
 Der [lokale Gerätebroker](JARVIS-6.5.md) unterstützt zusätzlich angemeldete Sensoren mit einem begrenzten MQTT-Discovery-Profil. Der Broker ist optional. Er wird mit `./b1 offline-devices` gestartet. Für die Ersteinrichtung `B1_IOT_ADDRESS` in `.env` auf die private IPv4-Adresse von B1 setzen und die Schritte für `nodes-install` und `nodes-wifi` aus der Geräteanleitung verwenden.

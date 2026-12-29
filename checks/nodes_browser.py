@@ -822,7 +822,7 @@ class Browser(baseline.Browser):
         ]})
         desk.nodes.enabled = True
         desk.nodes.call = AsyncMock(return_value=dict(device="esp-000102030405", board="esp32dev"))
-        tools = dict(nodes=3, home=3, firmware=3, memory=3, world=3, journey=3)
+        tools = dict(nodes=3, home=3, house=3, firmware=3, memory=3, world=3, journey=3)
         desk.set_policy("Allgemein", 3, dict(tools, journey=2))
         desk.wled.enabled=True
         desk.wled.call=AsyncMock(side_effect=ValueError())
@@ -996,10 +996,21 @@ class Browser(baseline.Browser):
                     await page.fill("#haName","Kino")
                     await page.select_option('#haMembers select[aria-label="eckleuchte Aktion"]',"solid")
                     self.enterContext(patch.object(desk.house, "refresh", AsyncMock()))
-                    desk.house.mqtt["Allgemein"] = (time.monotonic(), {"lichtprobe": ("b"*64, ["lux"], {})})
+                    now = time.monotonic()
+                    desk.house.mqtt["Allgemein"] = (now, {
+                        "lichtprobe": ("b"*64, ["lux"], {}),
+                        "badwasser": ("c"*64, ["water"], {"water":(now,True)}),
+                        "trocken": ("d"*64, ["water"], {"water":(now,False)}),
+                        "keller": ("e"*64, ["water"], {"water":(now-120,False)}),
+                        "luft": ("f"*64, ["pm25","co2"], {"pm25":(now,11),"co2":(now,650)}),
+                    })
                     await page.click("#haSave")
                     await confirm("Gruppenszene speichern")
                     await expect(page.locator("#haScenes")).to_contain_text("kino")
+                    await expect(page.locator("#haDevices")).to_contain_text("Wasser erkannt")
+                    await expect(page.locator("#haDevices")).to_contain_text("Wassermelder trocken")
+                    await expect(page.locator("#haDevices")).to_contain_text("Wassermelder ohne aktuellen Messwert")
+                    await expect(page.locator("#haDevices")).to_contain_text("Feinstaub PM2,5 11 µg/m³")
                     await page.click("#haEditor > summary")
                     await page.click("#haSim")
                     await expect(page.locator("#haPreview")).to_contain_text("Simulation ohne Schaltung")

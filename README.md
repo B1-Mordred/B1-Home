@@ -2,6 +2,8 @@
 
 **[Lokale Einrichtung auf Stufe 4](docs/WERKZEUGSTUFEN.md#lokale-einrichtung-auf-stufe-4)** erlaubt die bestätigte Gerätezuordnung und das Speichern lokaler Standortprofile, ohne die Autonomie von JARVIS zu erhöhen.
 
+**[Tasmota](docs/TASMOTA.md)** liefert freigegebene Luft-, Strom- und Wassermessungen über MQTT. Im [Geräteverzeichnis](docs/JARVIS-12.0.md) kannst du außerdem den Druckerstatus prüfen und kompatible AV-Receiver bedienen.
+
 **[Zigbee2MQTT](docs/ZIGBEE.md)** kann freigegebene Messungen von Kontakten, Bewegungsmeldern, Tastern und Klimasensoren an den lokalen Gerätebroker weitergeben. Heizungs- und Rollladenwerte sind nur lesbar.
 
 **[ONVIF-Kameras](docs/PHASE-14.md)** erscheinen bei passenden WS-Discovery-Meldungen automatisch im Geräteverzeichnis. Die Profilprüfung unterscheidet Bildquellen, Mikrofon, Audioausgang und PTZ.
