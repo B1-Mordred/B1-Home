@@ -239,7 +239,7 @@ class FinalAnswer(base.Rig, unittest.IsolatedAsyncioTestCase):
             response = await self.client.post("/api/voice-command", data=base.block(i),
                                               headers={**headers, "X-B1-Follow": follow})
             result = await response.json()
-            self.assertEqual(result, {"answer": expected})
+            self.assertEqual(result, {"answer": expected, "voiceRoute": "fast"})
             previous = [m["content"] for m in self.up.requests[-1][1]["messages"] if m["role"]=="assistant"]
             self.assertEqual(previous, answers[-3:])
             answers.append(expected)
