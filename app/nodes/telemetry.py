@@ -19,6 +19,16 @@ SIGNALS = {
     "co2": ("carbon_dioxide", "ppm", 0, 50000),
     "motion": ("motion", "", 0, 1),
     "playing": ("running", "", 0, 1),
+    "reachable": ("connectivity", "", 0, 1),
+    "opened": ("opening", "", 0, 1),
+    "water": ("moisture", "", 0, 1),
+    "button": ("button", "", 0, 1),
+    "battery": ("battery", "%", 0, 100),
+    "position": ("opening", "%", 0, 100),
+    "setpoint": ("temperature", "°C", 4, 35),
+    "power": ("power", "W", 0, 100000),
+    "energy": ("energy", "kWh", 0, 999999),
+    "link": ("signal_strength", "lqi", 0, 255),
 }
 FRESH = 90
 

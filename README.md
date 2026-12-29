@@ -2,6 +2,10 @@
 
 **[Lokale Einrichtung auf Stufe 4](docs/WERKZEUGSTUFEN.md#lokale-einrichtung-auf-stufe-4)** erlaubt die bestätigte Gerätezuordnung und das Speichern lokaler Standortprofile, ohne die Autonomie von JARVIS zu erhöhen.
 
+**[Zigbee2MQTT](docs/ZIGBEE.md)** kann freigegebene Messungen von Kontakten, Bewegungsmeldern, Tastern und Klimasensoren an den lokalen Gerätebroker weitergeben. Heizungs- und Rollladenwerte sind nur lesbar.
+
+**[ONVIF-Kameras](docs/PHASE-14.md)** erscheinen bei passenden WS-Discovery-Meldungen automatisch im Geräteverzeichnis. Die Profilprüfung unterscheidet Bildquellen, Mikrofon, Audioausgang und PTZ.
+
 **[Shelly Gen2 bis Gen4](docs/SHELLY.md)** verbindet lokale Steckdosen, Relais, Lichtausgänge und Energiezähler über WLAN. Unter **Arbeit → Geräte** lassen sich Kanäle einzeln freigeben, Messwerte lesen und Regeln einrichten. Ein Gerätepasswort kann auf Wunsch verschlüsselt auf B1 gespeichert werden.
 
 **[Geräte einzeln freigeben](docs/WERKZEUGSTUFEN.md#bedienung-und-automatik)** unter **Arbeit → Geräte**. Nach dem Update bleiben Geräte und Profile erhalten. Die erste Bedienfreigabe pro Browser, Terminal oder Stimme erfolgt bewusst für jedes Gerät im Projekt. Automatische Regeln erhalten ein eigenes Recht.

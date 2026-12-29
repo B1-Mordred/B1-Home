@@ -7,7 +7,7 @@ import tempfile
 import unittest
 import paho.mqtt.client as mqtt
 
-from app.nodes import gate, vault, telemetry, catalog as c
+from app.nodes import gate, vault, telemetry, zigbee, catalog as c
 from unittest.mock import patch
 
 
@@ -113,6 +113,25 @@ class Broker(unittest.IsolatedAsyncioTestCase):
                 projected=await g.request("telemetry",args)
                 self.assertEqual(projected["fenster"]["fields"]["lux"]["value"],53)
                 self.assertNotIn(password,str(projected))
+                self.assertFalse(await g.request("telemetry",{"project":c.digest("Fremd")}))
+                ieee = "0x0011223344556677"
+                feed = zigbee.Feed("zigbee2mqtt",ieee,"fenster")
+                inventory = [dict(ieee_address=ieee,type="EndDevice",supported=True,friendly_name="Tuer",
+                                  definition={"exposes":[dict(property="contact",type="binary",access=1,
+                                                              value_on=True,value_off=False)]})]
+                def deliver(topic,data,retained=False):
+                    for path, body in feed.accept(topic,json.dumps(data).encode(),retained):
+                        source.publish(path,body,retain=False)
+                deliver(feed.directory,inventory,True)
+                await until(lambda:("fenster","opened") in g.telemetry.claims)
+                deliver(feed.topic,{"contact":True},True)
+                self.assertNotIn(("fenster","opened"),g.telemetry.samples)
+                deliver(feed.topic,{"contact":False})
+                await until(lambda:("fenster","opened") in g.telemetry.samples)
+                values = (await g.request("telemetry", args))["fenster"]["fields"]
+                self.assertTrue(values["opened"]["value"])
+                deliver(feed.topic+"/availability",{"state":"offline"})
+                await until(lambda:("fenster","opened") not in g.telemetry.samples)
                 self.assertFalse(await g.request("telemetry",{"project":c.digest("Fremd")}))
                 telemetry.provision(folder,"remove","fenster","")
                 self.assertFalse(await g.request("telemetry",args))

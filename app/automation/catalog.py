@@ -8,7 +8,7 @@ from ..discovery import lan
 from ..nodes import catalog as c
 from ..nodes import telemetry as mqtt
 
-BINARY = {"motion", "playing", "presence", "contact"}
+BINARY = {"motion", "playing", "presence", "contact", "opened", "water", "button", "reachable"}
 METRICS = {
     **sensor.OUTPUTS,
     "motion": ("", 0, 1, "Bewegung"),
@@ -19,6 +19,13 @@ METRICS = {
     "contact": ("", 0, 1, "Eingang aktiv"),
     "position": ("%", 0, 100, "Öffnung"),
     "battery": ("%", 0, 100, "Batterie"),
+    "reachable": ("", 0, 1, "Erreichbar"),
+    "opened": ("", 0, 1, "Kontakt offen"),
+    "water": ("", 0, 1, "Wasser erkannt"),
+    "button": ("", 0, 1, "Tastendruck"),
+    "energy": ("kWh", 0, 999999, "Zählerstand"),
+    "setpoint": ("°C", 4, 35, "Solltemperatur"),
+    "link": ("lqi", 0, 255, "Funkqualität"),
     "brightness": ("%", 0, 100, "Helligkeitsstufe"),
 }
 
@@ -238,8 +245,8 @@ def inventory(h, p, *, manual=False):
                 "",
                 "MQTT",
                 d.nodes.level(p),
-                bool(values),
-                "Sensorprofil"
+                values.get("reachable",bool(values)),
+                "Gerät offline" if values.get("reachable") is False else "Sensorprofil"
                 if len(values) == len(fields)
                 else "Messung fehlt oder ist veraltet",
                 fields,
