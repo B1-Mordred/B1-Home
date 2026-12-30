@@ -66,6 +66,9 @@ class Personal(voices.Rig, unittest.IsolatedAsyncioTestCase):
         stations.remember(self.w, self.station, options)
         self.r = stations.resume(self.w.displays, self.station, time.monotonic())
         self.assertTrue(self.r["personal_only"])
+        panel = stations.panel(self.w, self.p, self.r["s"])
+        self.assertEqual(panel["terminalLevel"], 2)
+        self.assertTrue(panel["stations"][0]["personalOnly"])
         self.assertFalse(self.r["camera"])
         await self.enable("calendar")
         self.assertIn("Kein Termin", await self.ask("Termine heute"))
@@ -80,6 +83,18 @@ class Personal(voices.Rig, unittest.IsolatedAsyncioTestCase):
         self.w.displays.drop(self.p)
         self.w.db.execute("UPDATE world_stations SET shared=1 WHERE digest=?", (self.station,))
         self.assertIsNone(stations.resume(self.w.displays, self.station, time.monotonic()))
+
+    async def test_terminal_input_never_lowers_an_already_authorized_calendar(self):
+        for level in (3, 4):
+            self.w.displays.revoke(self.p)
+            self.d.set_policy(self.p, 4, dict(speakers=4, terminals=2, world=2, memory=2, calendar=level))
+            stations.remember(self.w, self.station, dict(p=self.p, name="labor", room="Labor", profile="full",
+                              talk=True, camera=False, minutes=10, epoch=self.w.epoch(self.p)))
+            self.r = stations.resume(self.w.displays, self.station, time.monotonic())
+            self.assertTrue(self.r["personal_only"])
+            await self.arm("browser", "term/labor")
+            self.assertIn("Kein Termin", await self.ask("Termine heute" if level == 3 else "Termine morgen"))
+            self.assertFalse(self.w.displays.focus or self.up.requests)
 
     async def test_unavailable_inputs_and_ambiguous_audio(self):
         await self.enable("calendar")

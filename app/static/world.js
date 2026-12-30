@@ -88,10 +88,11 @@ window.worldUI=({panel,sendAction:send,confirmAction,action,bind,options,block,v
       $w("Body").classList.toggle("terminalOnly",!!setupOnly);
       $w("Portable").hidden=!!setupOnly;
       if(data.level||setupOnly){
-        const fixedOnly=data.terminalSetup&&data.level<3;
-        $w("Fixed").disabled=!!fixedOnly||(!data.terminalSetup&&data.level<4);
+        const terminalLevel=data.terminalLevel??data.level;
+        const fixedOnly=data.terminalSetup&&terminalLevel<3;
+        $w("Fixed").disabled=!!fixedOnly||(!data.terminalSetup&&terminalLevel<4);
         if($w("Fixed").disabled)$w("Fixed").checked=!!fixedOnly;
-        $w("Pair").disabled=!data.terminalSetup&&data.level<3;
+        $w("Pair").disabled=!data.terminalSetup&&terminalLevel<3;
         $w("Gateway").textContent=data.gateway?"Anzeige der Anfrage mit dem Zielgerät abgleichen und auswählen. Die Kopplung ändert keine Werkzeugstufen.":"Für LAN-Terminals B1 mit ./b1 offline-terminals starten.";
         $w("Network").hidden=!data.gateway;
         pairingRequests(data.pairingRequests);clients(data,true);
@@ -537,7 +538,7 @@ window.worldUI=({panel,sendAction:send,confirmAction,action,bind,options,block,v
     for(const r of rows){
       const card=block($w("Clients"),stationLabel(r)+" · "+r.room,[
         r.stale?"Rechte geändert · neu koppeln":r.online?"verbunden":"wartet",
-        r.active?"Übergabe aktiv":r.feed?"Raumdaten aktiv":"keine Übergabe",
+        r.personalOnly?"nur persönliche Befehle":r.active?"Übergabe aktiv":r.feed?"Raumdaten aktiv":"keine Übergabe",
         r.fixed?"Festgerät":Math.ceil(r.remaining/60)+" min",
         r.client&&r.client+" v"+r.build,r.online&&audio[r.audio]
       ].filter(Boolean).join(" · "));
@@ -547,7 +548,7 @@ window.worldUI=({panel,sendAction:send,confirmAction,action,bind,options,block,v
       edit.setAttribute("aria-pressed",String(r.key===station?.key));
       edit.dataset.station=r.key;
       card.append(edit);
-      if(r.online&&model.plan)card.append(action("Stand übergeben",()=>change("transfer",{name:r.name,key:r.key,note:get("Note"),dialog:yes("Dialog"),objects:r.camera?selected("Targets"):[]})));
+      if(r.online&&!r.personalOnly&&model.plan)card.append(action("Stand übergeben",()=>change("transfer",{name:r.name,key:r.key,note:get("Note"),dialog:yes("Dialog"),objects:r.camera?selected("Targets"):[]})));
       card.append(action(r.fixed?"Kopplung widerrufen":"Trennen",()=>revokeStation(r),true));
     }
   }

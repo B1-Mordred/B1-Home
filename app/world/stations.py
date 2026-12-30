@@ -139,12 +139,14 @@ def panel(w, p, s):
     """Owner-only details. Legacy consumers and the LAN keep their lean views."""
     live = dict(w.displays.entries(p))
     result = dict(terminals=list(live.values()), registered=inventory(w, p), stations=[],
+                  terminalLevel=w.level(p, "terminals"),
                   pairingRequests=list(w.displays.requests), gateway=w.displays.enabled)
     if "voice" in s or s is w.d.front.sessions.get("device"):
         return result
     for digest, settings in configurations(w, p):
         state = live.get(digest, {})
         row = dict(settings, key=w.d.rights.key("terminal", digest), project=p, remaining=0,
+                   personalOnly=bool(state and w.displays.clients[digest].get("personal_only")),
                    online=bool(w.displays.enabled and state.get("online")))
         for field, default in (("active", False), ("feed", False), ("client", ""), ("build", 0), ("audio", "off")):
             row[field] = state.get(field, default) if row["online"] else default

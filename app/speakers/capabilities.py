@@ -65,7 +65,10 @@ def level(ctx, *tools):
     if ctx.source.startswith("term/"):
         from .personal import PersonalCommand
         if isinstance(ctx, PersonalCommand):
-            return min(desk.policy.limit(ctx.project, t, ctx.cap) for t in ("speakers", "terminals", *tools))
+            # The live endpoint is checked separately. It cannot lower an
+            # otherwise sufficient subject permission for a personal command.
+            ctx.validate()
+            return min(desk.policy.limit(ctx.project, t, ctx.cap) for t in ("speakers", *tools))
         return min(ctx.cap, desk.world.level(ctx.project, "speakers", "terminals", *tools))
     return min(desk.policy.limit(ctx.project, t, ctx.cap) for t in ("speakers", *tools))
 
