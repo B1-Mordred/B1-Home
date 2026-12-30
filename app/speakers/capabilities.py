@@ -4,6 +4,7 @@ import re
 from .. import public_lookup
 from ..authority import TOOL_NAMES
 from .dialog import READ
+from . import direct
 from .profiles import RIGHTS, REQUIRES, normal
 
 ACCESS = re.compile(
@@ -97,7 +98,8 @@ def permitted(ctx, right):
 
 def can_navigate(ctx, required=3):
     """Full workshop navigation, including current values and change proposals."""
-    if (ctx.source != "browser" or not permitted(ctx, "partner")
+    personal = direct.allowed(ctx, "settings" if required == 4 else "partner")
+    if ctx.source != "browser" or not personal and (not permitted(ctx, "partner")
             or required == 4 and not permitted(ctx, "settings")
             or level(ctx, "partner", "memory") < required):
         return False
@@ -106,7 +108,7 @@ def can_navigate(ctx, required=3):
     if not session or session["private"] or not front.session_valid(session):
         return False
     try:
-        front.desk.partner.ensure(ctx.project, required, session)
+        front.desk.partner.ensure(ctx.project, 2 if personal else required, session)
     except ValueError:
         return False
     return True
@@ -140,8 +142,11 @@ def enforce(ctx):
             raise ValueError()
         return
     right = authorize(ctx)
+    if right and direct.allowed(ctx, right):
+        return True
     if right and not permitted(ctx,right):
         raise ValueError()
+    return False
 
 
 def authorize(ctx):
@@ -225,6 +230,8 @@ def local(ctx):
 
 def status(ctx):
     sources = local(ctx)
+    if ctx.source == "browser":
+        sources.extend(direct.LABELS[r] for r in direct.LABELS if direct.verified(ctx, r))
     intro = ("Lokal freigegeben sind " + ", ".join(sources) + ". " if sources else
              "Ich kann lokal antworten. ")
     blocked = reason(ctx)
@@ -301,21 +308,25 @@ def audit(hub, project, person):
         entries.append("Kritische KI-Ziele mit Bestätigung" if limit>=3 else
                        "KI-Zielvorschläge ohne Ausführung" if limit==2 else "KI-Auswahl durch Stufenbegrenzung gesperrt")
     hints = ["Freigaben nach Stufenprüfung · " + ", ".join(entries)] if entries else []
-    direct = {"light": "Lichtvorschläge", "wled": "WLED", "nodes": "ESP-Ausgänge",
-              "cinema": "Mediengeräte", "vacuum": "Sauger"}
-    possible = [label for right, label in direct.items()
+    devices = {"light": "Lichtvorschläge", "wled": "WLED", "nodes": "ESP-Ausgänge",
+               "cinema": "Mediengeräte", "vacuum": "Sauger"}
+    possible = [label for right, label in devices.items()
                 if right in person.rights and level(ctx) >= RIGHTS[right]]
     if possible and not person.review:
         hints.append("Direkte Bedienung mit eigener Gerätefreigabe · " + ", ".join(possible)
                      + ". Unter Arbeit → Geräte je Stimmprofil prüfen. Bestätigungen bleiben erforderlich.")
     groups = {}
+    selected = direct.selected(hub.front.desk.policy.view(project), person)
+    if selected:
+        hints.append("Persönlich für direkte Sprachbefehle · " + ", ".join(direct.LABELS[r] for r in selected)
+                     + ". Bestätigungen und Gerätefreigaben bleiben erforderlich.")
     labels = {right: meta[0] for right, meta in LOCAL.items()}
     if ("partner" in person.rights and person.level >= RIGHTS["partner"] and level(ctx) >= 3
             and level(ctx, "partner", "memory") >= 2 and hub.front.desk.partner.enabled):
         hints.append("Im lokalen Browser mit geprüfter Stimme · Modellwahl und Autonomie öffnen.")
     labels.update(partner="Navigation der Werkstatt", settings="B1-Einstellungen per Sprache", preferences="Antwortvorlieben")
     for right, name in labels.items():
-        if right not in person.rights:
+        if right not in person.rights or right in selected:
             continue
         reason_text = _shortfall(ctx, right)
         if reason_text or (right != "light" and not permitted(ctx, right)):

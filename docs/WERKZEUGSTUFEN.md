@@ -6,6 +6,10 @@ Für die Ausführung durch JARVIS zählt auch auf Projektstufe 4 jede einzelne W
 
 Erhöhst du auf **Projektstufe 4** beispielsweise **Aufträge** von 2 auf 3, bleiben gültige Arbeitszeiten, Standortoptionen, Morgenroutinen und ein aktiver Lernlauf erhalten. Eine bisher ausgeschaltete Planaktualisierung bleibt aus. Prüfe in der Vorschau die Folgen für alle vier Bereiche. Nach einer Änderung sind Stimmprüfung und Eigeninitiative bei Bedarf erneut zu aktivieren. Wenn du gleichzeitig eine andere Stufe senkst, gilt der Widerruf.
 
+## Direkte Bedienung mit geprüfter Stimme
+
+Für einzelne manuelle Sprachbefehle kann ein Administratorprofil der Stufe 4 eine [persönliche Direktfreigabe](SPRACHDIALOG.md#direkte-sprachfreigaben-für-ein-stimmprofil) erhalten. Wenn etwa nur die eigene Stimme den Kalender lesen soll, zuerst **Stimmen → Direkte Sprachfreigaben** im passenden Profil prüfen. Die folgende Tabelle beschreibt den regulären Weg. Für KI, Automatik und alle anderen Profile gelten die bisherigen Grenzen.
+
 ## Lokale Einrichtung auf Stufe 4
 
 Für die Einrichtung zählen die wirksame Projektstufe 4, die aktuelle lokale Browseranmeldung und der erneut eingegebene B1-Anmeldecode. Ein Stimmprofil oder die Zahl im noch offenen Entwurf genügt dafür nicht. Die global wirksame Obergrenze, aktive Dienste, Projektbindung, Privatmodus und Notstopp bleiben maßgeblich. Eine Einrichtung erhöht keine Werkzeugstufe.

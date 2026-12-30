@@ -19,6 +19,7 @@ from .model import ShortSpeech
 from .. import public_lookup
 from ..protected_text import CREDENTIAL, spoken_secret
 from .profiles import normal
+from . import direct
 
 MINUTES = dict(
     zip(
@@ -288,7 +289,7 @@ async def conversation(front, text, history=(), style="", *, ctx=None, question=
     if hasattr(front, "character") and not front.remote:
         expressive = bool(ctx and "expression" in ctx.rights and
                           front.desk.policy.limit(ctx.project, "speakers",ctx.cap) >= 2)
-        prefs = preferences.values(ctx) if ctx and preferences.allowed(ctx) else []
+        prefs = preferences.replies(ctx) if ctx else []
         prompt += " " + front.character.style(text, (row["content"] for row in history[-4:]),
                                               expressive=expressive, sober=bool({"sachliche antworten","ruhe beim arbeiten"}.intersection(prefs)),
                                               address_rule=next((preferences.OPTIONS[v][1] for v in prefs
@@ -617,6 +618,9 @@ async def help_reply(hub, ctx, text, request, shared):
         return "Bitte als neue Anfrage mit geprüfter Stimme im lokalen B1-Browser stellen. Nichts geändert."
     if request.kind not in {"ask", "show"}:
         return voice_settings.handle(ctx, session, request)
+    if local and fresh and not ctx.booking and not follow:
+        # A named view or explanation, never a setting chosen by a model.
+        direct.bind(ctx, ctx.intent)
     privileged = capabilities.can_navigate(ctx)
     if request.kind == "show":
         if not follow and capabilities.can_view(ctx, request.topic):
@@ -631,6 +635,8 @@ async def help_reply(hub, ctx, text, request, shared):
                 reason = "Zum Öffnen brauchst du Navigation, Stufe 3 und die aktive Werkstatt."
             return reason + " " + self_help.PATHS[request.topic] + "."
         ctx.intent = Intent("nav", 3, "partner", "settings")
+        if not follow:
+            direct.bind(ctx, ctx.intent)
         ctx.check()
     allowed = privileged or request.topic in {"rights", "speech", "autonomy", "web", "settings"}
     answer, ctx.setting = await self_help.answer(hub.front, session or {"project":ctx.project}, request,
@@ -687,10 +693,14 @@ async def dispatch(hub, ctx, text):
             and not ctx.previous and not ctx.booking and not getattr(ctx,"unsafe_transcript",False)
             and normal(text).startswith(("zeig","öffne","vergrößere","zoom","bitte ","jarvis ","hey jarvis "))):
         from ..apartment import navigation
-        if capabilities.can_navigate(ctx) and capabilities.permitted(ctx,"nodes"):
+        page = Intent("nav",3,"partner","apartment")
+        direct.bind(ctx, page)
+        if (capabilities.can_navigate(ctx) or getattr(ctx, "direct_intent", None) is page) and capabilities.permitted(ctx,"nodes"):
             target=navigation(hub.front.desk,ctx.project,text)
             if target:
-                ctx.intent=Intent("nav",3,"partner","apartment")
+                ctx.intent=page
+                hub.front.desk.partner.ensure(ctx.project, 2 if direct.allowed(ctx, "partner") else 3,
+                                              hub.front.sessions[ctx.sid])
                 ctx.check()
                 ctx.setting=target
                 return "Hier ist der Grundriss."
@@ -717,6 +727,10 @@ async def dispatch(hub, ctx, text):
     if steps:=routing.plan(text):
         return routing.speak_plan(ctx,steps)
     intent = parse(text, ctx.previous)
+    # Bind before context, learned rules, targets or inference can replace the
+    # command. A replacement gets no new permission, even for the same tool.
+    if not shared and not short and not ctx.overlap:
+        direct.bind(ctx, intent)
     if intent.name == "dialog" and (dialog.CORRECT.match(text) or pixels.SECRET.search(text)):
         # No classifier, learned tool, old search or location request for a local clarification.
         if short:
@@ -729,7 +743,17 @@ async def dispatch(hub, ctx, text):
     if not refine and (reply:=await situational_reply(ctx,text,shared)):
         return reply
     if not short and not ctx.overlap and not refine:
-        intent = routing.follow(text,ctx.reference) or intent
+        step = routing.follow(text,ctx.reference)
+        if step:
+            intent = step
+            # Only a new full voice proof can page the same list or choose
+            # among the already offered stock matches. No inherited grant.
+            if not shared and (
+                ctx.reference[0] == "read" and step.name == ctx.reference[1].name
+                and step.name in {"tasks", "calendar"} and step.value.isdecimal()
+                or ctx.reference[0] == "choice" and (step.name, step.arg) == ("inventory", "choose")
+            ):
+                direct.bind(ctx, step)
         if intent.name=="dialog" and not ctx.previous and not getattr(ctx,"booking",None) and "semantic" in ctx.rights and capabilities.level(ctx,"plan","practice")>=3:
             intent=routing.learned(hub.front.desk,ctx.project,text) or intent
     elif short and ctx.previous=="inventory" and not ctx.overlap:
@@ -824,10 +848,12 @@ async def execute(hub,ctx,intent,auto=False,text="",shared=False):
     if trace:=getattr(ctx,"dialog_trace",None):
         trace.observe("intent",ctx,intent,auto)
     if intent.name in {"inventory", "booking"} and not short and not ctx.overlap:
-        if intent.name not in ctx.rights or capabilities.level(ctx, "inventory", "memory") < intent.level:
+        if (intent.name not in ctx.rights or (capabilities.level(ctx, "inventory", "memory") < intent.level
+                and not direct.allowed(ctx, intent.name))):
             raise SourceUnavailable("Für diese Inventarfunktion fehlen die persönliche Freigabe oder die erforderliche Stufe.")
     if intent.name in dialog.READ and not short and not ctx.overlap:
-        if intent.tool not in ctx.rights or capabilities.level(ctx,intent.tool) < 3:
+        if (intent.tool not in ctx.rights or
+                (capabilities.level(ctx,intent.tool) < 3 and not direct.allowed(ctx, intent.name))):
             label = {"tasks":"Aufgaben", "calendar":"Kalender", "files":"Projektwissen"}[intent.name]
             raise SourceUnavailable(f"Für {label} fehlen deinem Stimmprofil die Lesefreigabe oder Stufe 3.")
     if intent.name == "web" and not ctx.overlap and not short:
@@ -909,7 +935,7 @@ async def execute(hub,ctx,intent,auto=False,text="",shared=False):
     if intent.name=="nodes":return await hub.front.desk.nodes.voice(ctx,intent)
     if intent.name=="nav":
         if ctx.previous or ctx.source!="browser" or "partner" not in ctx.rights:raise ValueError()
-        hub.front.desk.partner.ensure(ctx.project,3)
+        hub.front.desk.partner.ensure(ctx.project, 2 if direct.allowed(ctx, "partner") else 3)
         if intent.arg == "dimensions":
             # Never switch project, open a file from speech or disclose its contents aloud.
             if intent.value and intent.value != normal(ctx.project):
@@ -1006,6 +1032,14 @@ async def execute(hub,ctx,intent,auto=False,text="",shared=False):
         return await free_answer(hub, ctx, text, original, history, style)
     if intent.name == "ptz":
         # A profile cannot raise the independent motion limit of the target camera.
+        if stream is None and ctx.source == "browser" and direct.allowed(ctx, "ptz"):
+            cameras = hub.front.rooms
+            scope = cameras.scope(ctx.sid)
+            candidates = [s for s in cameras.live if s.grant.scope == scope and
+                          "ptz" in s.flags and s.grant.cap >= 4]
+            if len(candidates) != 1:
+                raise ValueError()
+            stream = candidates[0]
         if not stream or stream.grant.cap < intent.level:
             raise ValueError()
         stream.check("ptz")
@@ -1018,6 +1052,9 @@ async def execute(hub,ctx,intent,auto=False,text="",shared=False):
                 raise ValueError()
             stream.next_move = now + 0.5
             await stream.backend.send_json(dict(type="move", direction=intent.arg))
+        if stream is not ctx.stream:
+            ctx.check()
+            stream.check("ptz")
         return "Kamerabefehl übergeben."
     if intent.name == "timer":
         hub.timer(ctx, int(intent.arg))

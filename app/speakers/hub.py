@@ -19,6 +19,7 @@ from ..dialogue import NoFinalAnswer
 from ..cameras import speech
 from . import adaptive, benchmark, privacy, acoustics, capabilities, commands, diagnostics, dialog, inputs, preferences, profiles, rooms, routing
 from .cues import Cues
+from . import direct
 from .model import FOLLOW_FRAMES, PUBLIC_FRAMES, ShortSpeech, unit
 from .sound import Sound
 from .quality import Quality
@@ -78,6 +79,8 @@ class Access:
     combined: bool = False
     private_reply: bool = False
     room_epoch: object = None
+    direct_intent: object = None
+    grant_version: int = 0
 
     def session_only(self):
         """Check later revocation without retaining voice evidence, intent or personal rights."""
@@ -86,6 +89,8 @@ class Access:
     def check(self):
         h = self.hub
         if self.cancelled or self.serial != h.serial or self.project != h.project or h.state(self.sid) != "verified":
+            raise ValueError()
+        if (self.person or self.private_reply) and self.grant_version < h.direct_changes.get((self.project, self.ident), 0):
             raise ValueError()
         if self.mic is not None and h.inputs.get(self.channel, "") != self.mic:
             raise ValueError()
@@ -103,8 +108,8 @@ class Access:
         desk = h.front.desk
         desk.policy.require(self.project, "speakers", level, self.cap)
         if self.intent:
-            capabilities.enforce(self)
-            if not capabilities.personal_device(self):
+            personal = capabilities.enforce(self)
+            if not personal and not capabilities.personal_device(self):
                 desk.policy.require(self.project, self.intent.tool, level, self.cap)
             if self.intent.name == "timer" and not desk.automation:
                 raise ValueError()
@@ -142,6 +147,8 @@ class Speakers:
         self.drops = set()
         self.sources = set()
         self.terminal_revision = {}
+        self.direct_version = 0
+        self.direct_changes = {}
         self.limits = deque(maxlen=32)
         self.busy = False
         self.last_words = {}
@@ -406,7 +413,7 @@ class Speakers:
                 self.front.desk.policy.limit(ctx.project, "speakers", ctx.cap) < 2):
             return
         settings = self.front.character.data
-        habits = preferences.values(ctx) if preferences.allowed(ctx) else ()
+        habits = preferences.replies(ctx)
         data = character.delivery(settings, text, answer, habits=habits)
         self.delivery[ctx.channel] = (time.monotonic()+20, hash(answer), settings, json.dumps(data))
 
@@ -453,10 +460,11 @@ class Speakers:
     async def manage(self, sid, p, action, data):
         if action == "list":
             generation = self.serial
+            version = self.direct_version
             rows = [
                 dict(id=v.ident, name=v.name, role=v.role, level=v.level, rights=v.rights,
                      faceDevices=v.face_devices, review=v.review, access=capabilities.audit(self, p, v),
-                     tuning=self.optimizer.report(p,v))
+                     tuning=self.optimizer.report(p,v), direct=direct.options(self, p, v))
                 for v in self.vault.profiles(p)
             ]
             previews = []
@@ -487,7 +495,7 @@ class Speakers:
                                 if set(FLAGS) <= set(d["allow"]):
                                     stations.append("cam/" + d["id"])
                                     allowed["cam/" + d["id"]] = d["allow"]
-            if (self.local(sid) != p or self.serial != generation
+            if (self.local(sid) != p or self.serial != generation or self.direct_version != version
                     or self.terminal_revision.get(p) != terminal_revision):
                 raise ValueError()
             mode, remembered, reason = self.browser_mode(sid)
@@ -574,7 +582,19 @@ class Speakers:
             return self.optimizer.start_room(sid,p,data)
         if action in ("inbox","collect"):
             return self.inbox.manage(sid,p,data["id"],action)
-        if action == "stations":
+        if action == "direct":
+            if not direct.change(self, sid, p, data):
+                return {}
+            # Retire only this speaker's open turns and approvals. A global
+            # microphone lock would also withdraw independent station consent.
+            ident = data["id"]
+            self.direct_version += 1
+            self.direct_changes[p, ident] = self.direct_version
+            self.dialog.forget(p, ident)
+            for token, (turn, *_) in list(self.pending.items()):
+                if (turn.project, turn.ident) == (p, ident):
+                    self.pending.pop(token)
+        elif action == "stations":
             await self.stations.activate(sid, p, data)
         elif action == "join":
             if not self.stations.config or p != self.project or not self.valid():
@@ -683,6 +703,7 @@ class Speakers:
                 "legacy": "Klassisch",
                 "remove": "Entfernt",
                 "update": "Profil gespeichert",
+                "direct": "Persönliche Sprachfreigabe geändert",
                 "arm": "Aktiviert",
                 "remember": "Stimmprüfung für Browser gespeichert",
                 "save": "Gespeichert",
@@ -776,6 +797,7 @@ class Speakers:
         ):
             raise ValueError()
         ctx = Access(self, sid, self.project, source, self.serial, stream)
+        ctx.grant_version = self.direct_version
         ctx.channel = source + "/" + slot if source == "browser" else source
         if stream and "presence" in getattr(stream, "flags", ()):
             ctx.room_epoch = getattr(getattr(stream, "scene", None), "presence_epoch", None)
@@ -1200,7 +1222,7 @@ class Speakers:
                     ctx.intent.name=="inventory" and ctx.intent.arg in {"price","sendPrice"}):
                 ui["sources"] = ctx.report["sources"]
             if (not ctx.short and not ctx.edit and not ctx.display and ctx.intent.name in ("info", "dialog")
-                    and not (preferences.allowed(ctx) and "ruhe beim arbeiten" in preferences.values(ctx))
+                    and "ruhe beim arbeiten" not in preferences.replies(ctx)
                     and self.front.character.data["profiles"][self.front.character.data["active"]]["initiative"]!="quiet"):
                 with suppress(ValueError):
                     extra = rooms.hint(ctx)
@@ -1254,7 +1276,8 @@ class Speakers:
             if ctx.stream and ctx.private_reply and camera_reply is not None:
                 # The short-lived guard retains neither identity samples nor dialogue or tool data.
                 camera_reply["guard"] = replace(ctx.session_only(), cap=ctx.cap, private_reply=True,
-                                                room_epoch=ctx.room_epoch).check
+                                                room_epoch=ctx.room_epoch, ident=ctx.ident,
+                                                grant_version=ctx.grant_version).check
             self.prepare_delivery(ctx, text, response)
             if ctx.intent.name not in ("dialog", "info", "clear", "web", "handoff", "pause", "capabilities", "preference"):
                 self.front.desk.schedule.log(

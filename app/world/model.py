@@ -124,7 +124,7 @@ def access(d, p, *tools):
     return all(d.policy.limit(p, t) >= 1 for t in tools)
 
 
-def graph(d, p):
+def graph(d, p, *, own_only=False):
     db = d.db
     now = int(time.time())
     edges = []
@@ -223,7 +223,7 @@ def graph(d, p):
     parts = []
     if d.partner.enabled and access(d, p, "partner"):
         rev, rows = twin.read(db, p)
-        rows = d.inventory.project_rows(p, rows)
+        rows = d.inventory.project_rows(p, rows, own_only=own_only)
         stamp = db.execute(
             "SELECT stamp FROM partner_models WHERE id=? AND project=?", (rev, p)
         ).fetchone()

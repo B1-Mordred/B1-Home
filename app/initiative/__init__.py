@@ -162,7 +162,18 @@ class Initiative(Engine):
     def explain(self, p, ctx=None):
         q, active, _ = self.config(p)
         if ctx:
+            from ..speakers import direct
+
+            if ctx.project != p:
+                raise ValueError()
             who = self.voice_settings(ctx)
+            if not who and direct.allowed(ctx, "initiative") and not self.private(p):
+                # Only a requested explanation. No change to scheduling, hints or style.
+                if not active or not self.allowed(p, q):
+                    return "Die Eigeninitiative ist pausiert."
+                who = self.personality(p, ctx.ident)
+                if not who or min(who["cap"], q["cap"]) < 2:
+                    raise ValueError()
             if not who:
                 raise ValueError()
         if not active:
@@ -178,7 +189,7 @@ class Initiative(Engine):
         if ctx:
             # No titles, room names, calendar entries, paths, or untrusted strings on speakers.
             if (
-                row["level"] > min(ctx.cap, who["cap"])
+                row["level"] > min(ctx.cap, who["cap"], q["cap"])
                 or data["epoch"] != self.d.policy.view(p)["epoch"]
             ):
                 raise ValueError()

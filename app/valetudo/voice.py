@@ -3,6 +3,7 @@
 import re
 import time
 
+from ..speakers import direct
 from ..speakers.profiles import normal
 from .protocol import STATES
 
@@ -69,10 +70,15 @@ async def handle(hub, ctx, intent):
     if op == "stop":
         return (await control.halt(p, dev))["text"]
     if op in ("status", "where", "map"):
+        permit = None
         if control.level(p, r) < 3:
-            raise ValueError()
-        state = await control.inspect(p, session, dev, False)
+            if not direct.allowed(ctx, "vacuum"):
+                raise ValueError()
+            permit = control.d.rights.voice(p, ctx.ident, "vacuum", r, ctx.check)
+        state = await control.inspect(p, session, dev, False, permit=permit)
         ctx.check()
+        if permit:
+            permit.check(r, 3)
         if not state["ready"]:
             return "Keine aktuelle Rückmeldung."
         if op == "map" and ctx.source == "browser":

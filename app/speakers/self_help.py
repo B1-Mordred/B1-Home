@@ -211,7 +211,14 @@ async def models(front, p, ctx):
 
 def rights(front, p, ctx):
     if ctx:
+        from . import direct
         writable = capabilities.can_navigate(ctx, 4)
+        if ctx.source == "browser" and direct.verified(ctx, "settings"):
+            try:
+                front.desk.partner.ensure(p, 2, front.sessions[ctx.sid])
+                writable = True
+            except ValueError:
+                pass
         control = "B1-Einstellungen mit Bestätigung erlaubt. " if writable else "B1-Einstellungen hier gesperrt. "
         if not writable:
             why = capabilities.voice_limit_hint(ctx, "settings")

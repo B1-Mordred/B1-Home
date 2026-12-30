@@ -2339,6 +2339,7 @@
     <strong id="voiceTerminalName"></strong>
     <p>Persönliche Rechte gelten im Projekt an allen freigegebenen Eingängen. Änderungen mit dem lokalen Code bestätigen. Das Öffnen erteilt keine Freigabe.</p>
     <label>Eigene Stimme auswählen<select id="voiceTerminalPerson"></select></label>
+    <div id="voiceTerminalDirect"></div>
     <button id="voiceTerminalBack" type="button">Zurück zum Terminal</button>
   </section>
   <nav class="dialogLinks" id="voiceLinks" aria-label="Stimme und Rechte"></nav>
@@ -2401,9 +2402,9 @@
       Modellwahl oder Sprachoptimierung erfordern den Anmeldecode am Bildschirm.</p>
     <div id="voiceFaces"></div>
     <small>Raumauskünfte setzen eine freigegebene Kamera voraus. „Gesicht zusätzlich prüfen“ sperrt Befehle dieses Profils an der jeweiligen Kamera, bis du unter Projekte → Räume die Referenz eingerichtet hast. Beim Entfernen des letzten Gesichtshäkchens wird die Referenz gelöscht.</small>
-    <small>0 sperrt das Profil. Stufe 1 erlaubt Fragen. Ab Stufe 2 kannst du Timer, ab 3 Lesezugriffe und Aufgabenentwürfe, ab 4 Lichtentwürfe und manuelle PTZ-Impulse im selben Raum freigeben. Projekt- und Werkzeuggrenzen gelten weiter.</small>
+    <small>0 sperrt das Profil. Stufe 1 erlaubt Fragen. Ab Stufe 2 kannst du Timer, ab 3 Lesezugriffe und Aufgabenentwürfe, ab 4 Lichtentwürfe und manuelle PTZ-Impulse im selben Raum freigeben. Persönliche Ausnahmen von Werkzeuggrenzen für direkte Befehle bestätigst du gesondert im gespeicherten Administratorprofil.</small>
     <label class="toggle" id="voiceConsentRow"><input type="checkbox" id="voiceConsent">Die Person willigt in drei Sprachproben und die lokale Speicherung ihres verschlüsselten Stimmprofils ein.</label>
-    <small id="voiceUpdateWarning" hidden>Änderungen an Rolle, Stufe, Rechten oder Gesichtsvorgaben löschen die persönliche Ansprache und Merkposten dieser Person sowie die dauerhafte Browserwahl für das Projekt. Auch die Sprachmessungen werden gelöscht. Eine ausdrücklich gespeicherte Sprachoptimierung auf Stufe 3 oder 4 fällt auf Stufe 2 zurück. Bei gleichem Zugriff bleiben diese Daten erhalten.</small>
+    <small id="voiceUpdateWarning" hidden>Änderungen an Rolle, Stufe, Rechten oder Gesichtsvorgaben löschen die direkten Sprachfreigaben, die persönliche Ansprache und Merkposten dieser Person sowie die dauerhafte Browserwahl für das Projekt. Auch die Sprachmessungen werden gelöscht. Eine ausdrücklich gespeicherte Sprachoptimierung auf Stufe 3 oder 4 fällt auf Stufe 2 zurück. Bei gleichem Zugriff bleiben diese Daten erhalten. Nach dem Speichern die Stimmprüfung bei Bedarf neu aktivieren.</small>
     <div class="row"><button id="voiceBegin">Drei Proben vorbereiten</button><button id="voiceUpdate" hidden>Rechte übernehmen</button><button id="voiceCancel">Abbrechen</button></div>
   </details>
   <section id="voiceTraining" class="card" hidden>

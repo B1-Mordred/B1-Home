@@ -119,7 +119,7 @@ class World:
             )
         ]
 
-    def scene(self, p, g=None):
+    def scene(self, p, g=None, *, preview=False):
         r = self.active.get(p)
         if (
             not r
@@ -134,6 +134,8 @@ class World:
             fresh = self.draft(p, r["args"], g)
         except (ValueError, TypeError, KeyError):
             return None
+        if preview:
+            return fresh
         if fresh["next"] != r["plan"]["next"]:
             self.displays.focus.pop(p, None)
         fresh["context"]["explicit"] = r["plan"]["context"]["explicit"]
@@ -206,13 +208,19 @@ class World:
         )
 
     def query(self, p, parsed, s=None, ctx=None):
+        from ..speakers import direct
+
         self.require(p, 1)
         op, arg = parsed
+        personal = False
         if ctx:
             if "world" not in ctx.rights or ctx.previous or ctx.overlap or ctx.cap < 3:
                 raise ValueError()
-            self.require(p, 3, "speakers")
             ctx.check()
+            personal = direct.allowed(ctx, "world")
+            if personal and (ctx.project != p or (ctx.intent.arg, ctx.intent.value) != parsed):
+                raise ValueError()
+            self.require(p, 2 if personal else 3, "speakers")
         if op == "learn":
             self.require(p, 3 if ctx else 1, "practice")
             if (
@@ -232,7 +240,11 @@ class World:
             )
         if op == "where":
             self.require(p, 1, "nodes", "home")
-            if ctx:
+            if personal:
+                self.require(p, 2, "vision")
+                for tool in ("home", "nodes"):
+                    self.d.policy.require(p, tool, 3)
+            elif ctx:
                 self.require(p, 3, "vision", "nodes", "home")
             rows = [
                 r
@@ -254,21 +266,33 @@ class World:
             return f"{r['subject']} · zuletzt bestätigt am {model.when(r['stamp'])} · {r['room']} {r['value']}. Der aktuelle Ort ist offen."
         if ctx and (ctx.stream or "delegation" not in ctx.rights):
             raise ValueError()
-        if ctx:
+        if personal:
+            self.require(p, 2, "plan", "delegation")
+            if self.d.policy.limit(p, "delegation") < 3 and not direct.verified(ctx, "delegation"):
+                raise ValueError()
+        elif ctx:
             self.require(p, 3, "delegation", "plan")
-        plan = self.scene(p) if op == "next" else None
+        # A filtered voice preview must not change the active display or
+        # reveal stock through a linked item from another project.
+        graph = model.graph(self.d, p, own_only=True) if personal else None
+        plan = self.scene(p, graph, preview=personal) if op == "next" else None
         q = None
         if not plan:
             q = dict(goal=arg or "Arbeitsstand", mode="auto")
-            plan = self.draft(p, q)
+            plan = self.draft(p, q, graph)
         if ctx:
             required = set(plan["step_tools"][0]) if plan["step_tools"] else set()
             if plan["context"]["mode"] == "day":
                 required.update(("tasks", "calendar"))
             if not required.issubset(ctx.rights):
                 raise ValueError()
-            self.require(p, 3, *required)
-        if s is not None and q:
+            if personal:
+                for tool in required:
+                    if self.d.policy.limit(p, tool) < 3 and not direct.verified(ctx, tool):
+                        raise ValueError()
+            else:
+                self.require(p, 3, *required)
+        if s is not None and q and not personal:
             s["worldDraft"] = q
         overview = plan["context"]["title"] + " · " + p + ". "
         if plan["context"]["unclear"]:

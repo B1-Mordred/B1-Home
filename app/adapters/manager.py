@@ -496,9 +496,20 @@ class Workshop:
                 self.notes.clear()
             await asyncio.sleep(5)
 
-    def spoken(self, p):
+    def spoken(self, p, *, ctx=None):
         """Read a recent sample only. Speech can never start a connection."""
-        if self.level(p) < 3:
+        from ..speakers import direct
+
+        if ctx is not None:
+            ctx.check()
+            if ctx.project != p or ctx.hub.front.desk.adapters is not self:
+                raise ValueError()
+        level = self.level(p)
+        if level == 2 and ctx is not None and direct.allowed(ctx, "adapterRead"):
+            # At 2 there cannot be a valid active lease. Even state() can retire
+            # one, so do not touch leases or expose pre-revocation samples here.
+            return "Keine aktiven Messwerte. Für den Sensorbetrieb fehlt die Freigabe auf Stufe 3."
+        if level < 3:
             raise ValueError()
         messages = []
         for row in self.state(p)["devices"]:

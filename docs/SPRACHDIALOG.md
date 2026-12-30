@@ -113,6 +113,29 @@ Nach dem Aktivierungstext kurz warten. Wenn in den ersten rund 320 ms schon weit
 
 Im Browser und am Raumterminal schaltet **Antworten vorlesen** auch die Bestätigung stumm. Für USB nutzt JARVIS den zum Mikrofon gewählten Ausgang. Der lokale ALSA-Dienst schließt die Aufnahme während der Ansage. Bei Kameras müssen Gegensprechen und Antworten freigegeben sein. Die Ausgabe erfolgt lokal über Piper. Bei gleichzeitigen Treffern kann nur ein Eingang die Ansage abrufen. Eine Bestätigung öffnet keine Berechtigungen und löst keinen Auftrag aus.
 
+## Direkte Sprachfreigaben für ein Stimmprofil
+
+Eine persönliche Freigabe erlaubt einen ausdrücklich gesprochenen Befehl, während die [Werkzeugstufen](WERKZEUGSTUFEN.md) des Projekts unverändert bleiben. Sie ist anfangs ausgeschaltet. Beispiel für ein Projekt mit Kalender auf 2 und Sprachbefehlen auf 4 ist die Frage „Welche Termine habe ich heute?“. Nur die dafür bestätigte Stimme darf die Antwort auf diesem Weg erhalten.
+
+1. Im lokalen Browser das Projekt wählen und **Stimmen** öffnen. Beim gewünschten Profil **Direkte Sprachfreigaben** aufklappen. Die Auswahl ist auch aus der Terminalverwaltung beim persönlichen Stimmprofil erreichbar.
+2. Die gewünschten Funktionen einzeln markieren oder **Alle auswählen** drücken. Die Liste enthält nur passende Funktionen mit bereits erteiltem Profilrecht. Dafür müssen Administratorprofil, wirksame Projektstufe und Sprachbefehle auf 4 stehen. Eine benötigte Werkzeugstufe von 0 oder 1 bleibt gesperrt. Was bereits regulär erlaubt ist, braucht keine Ausnahme.
+3. Den lokalen Anmeldecode in JARVIS eingeben. **Auswahl speichern**, Projekt, Profil und Funktionen in der Vorschau prüfen und bestätigen. Anschließend die gespeicherte Anzahl kontrollieren. „Welche Rechte habe ich?“ gibt mit geprüfter Stimme eine kurze Auskunft.
+4. Zum Widerruf einzelne Häkchen entfernen oder **Auswahl leeren** und **Alle widerrufen** wählen. Wieder mit dem lokalen Code bestätigen. Offene Sprachbestätigungen dieses Profils verfallen. Andere Profile, Gerätekopplungen und separat gespeicherte Stationsfreigaben bleiben erhalten.
+
+Die Auswahl gilt für vollständig geprüfte, eindeutige Sprachbefehle im lokalen Browser und an zugelassenen B1-Mikrofonen. Die bestehenden Grenzen je Eingang bleiben wirksam. Am Kameramikrofon muss die freigegebene Anwesenheitsprüfung eine einzelne Person bestätigen. Raumterminals haben weiterhin eigene Rechte. Textchat, gelernte Zuordnungen, KI-Zielwahl und Hintergrundaufträge erhalten dadurch keine weiteren Werkzeuge.
+
+| Funktion | Umfang und bleibende Grenzen |
+|---|---|
+| Projektwissen, Kalender und Aufgaben | Lokale Auskünfte aus freigegebenen Quellen. Einen Aufgabenentwurf vor dem Speichern am B1 bestätigen. |
+| Inventar und Buchungen | Eigener Projektbestand. Eine einzelne Buchung erfordert eine neue vollständige Stimmprüfung und die passende Bestätigungsphrase. Fremdbestände, Sammelbuchungen und externe Preisanfragen bleiben getrennt. |
+| Arbeitsstand, Werkstatt und Projektaufträge | Vorschauen, bestätigte Ablageorte, Navigation, Status, Entwürfe und Stopp. Für weitere Quellen wie Kalender oder Inventar die jeweiligen Rechte prüfen. Es startet kein Auftrag. |
+| Antwortvorlieben und B1-Einstellungen | „Antworte mir kurz“ speichert eine persönliche Vorliebe. Eine Einstellung für ganz B1 wie die Lautstärke braucht im lokalen Browser eine eigene Bestätigung. Neue Rechte lassen sich per Sprache nicht erteilen. |
+| Sensoren, Räume und Sauger | Nur frische, bereits freigegebene Beobachtungen. Für aktive Sensoren braucht der bestehende Betrieb unter anderem **Aufträge** auf 3. Die Sprachfreigabe startet keinen Adapter. Saugerstatus mit persönlicher Gerätefreigabe. |
+| Kamerasteuerung | Manuelle Einzelbewegung an einer ausdrücklich freigegebenen Kamera mit Bewegungsgrenze 4. Im lokalen Browser muss genau ein passender Kamerastream derselben Sitzung aktiv sein. Die Freigabe startet weder Kamera noch automatische Verfolgung. |
+| Eigeninitiative | Auf Nachfrage den Zustand erklären. Hinweise benötigen weiterhin gültige Zuordnung und Quellenrechte. Keine Aktivierung der Automatik. |
+
+Die Auswahl steht im lokalen Stimmtresor und übersteht Neustarts und reguläre [Updates mit Konfigurationserhalt](UPDATESICHERUNG.md). Die einfache Standardsicherung enthält den Stimmtresor nicht. Eine Änderung der Projektgrenzen, ein globaler Notstopp oder Änderungen an Rolle, Stufe, Rechten oder Gesichtsvorgaben machen die Freigabe ungültig. Nach einem Widerruf wird sie durch ein Update nicht neu erteilt. Eine reine Umbenennung behält sie bei.
+
 ## Kurze Rückfragen am Browser und über USB
 
 Unter **Stimmen** das Profil bearbeiten und das Recht **Gespräch und Rückfragen** wählen. Für Gesprächskontext müssen Sprache, Gedächtnis, Projekt und Profil mindestens Stufe 2 erlauben. Für Kalenderantworten außerdem **Kalender** ab Stufe 3 aktivieren. Nach dem Speichern die Stimmprüfung für die Sitzung aktivieren und das Fenster schließen.

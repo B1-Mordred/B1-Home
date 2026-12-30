@@ -91,6 +91,7 @@ window.voiceUI=(()=>{
     $("voiceTerminalName").textContent="";
     $("voiceTerminalPerson").replaceChildren();
     $("voiceTerminalPerson").onchange=null;
+    $("voiceTerminalDirect").replaceChildren();
     $("voiceClose").textContent="Schließen";
     window.cancelSetting(panel);
     if(keepInput!==true){
@@ -246,6 +247,63 @@ window.voiceUI=(()=>{
     },2500);
   }
   bind("speechStationEnd",async mark=>{await call("speechEnd");await load(mark);});
+  function directRights(target,person){
+    const direct=person?.direct;
+    if(!direct||!Object.keys(direct.choices).length)return;
+    const keys=Object.keys(direct.choices),saved=new Set(direct.selected);
+    const box=element("details",undefined,"voiceDirect"),grid=element("div",undefined,"capgrid");
+    grid.setAttribute("role","group");
+    grid.setAttribute("aria-label","Direkte Sprachfreigaben für "+person.name);
+    const inputs=keys.map(key=>choice(grid,"direct",key,direct.choices[key],saved.has(key)));
+    const chosen=()=>keys.filter((key,i)=>inputs[i].checked);
+    const save=actionButton("Auswahl speichern",()=>run(async mark=>{
+      if(!valid(mark)||!box.isConnected)return;
+      if(!$("voiceCode").value.trim()){
+        $("voiceCode").focus();
+        throw new Error("Bitte den lokalen Anmeldecode eingeben.");
+      }
+      const rights=chosen(),added=rights.filter(key=>!saved.has(key));
+      const removed=keys.filter(key=>saved.has(key)&&!rights.includes(key));
+      const names=list=>list.map(key=>direct.choices[key]).join(", ");
+      const message=["Direkte Sprachfreigaben für „"+person.name+"“ im Projekt „"+scope+"“ ändern?",
+        added.length?"Neu freigeben · "+names(added):"",removed.length?"Widerrufen · "+names(removed):"",
+        "Die Änderung gilt für geprüfte Sprache im lokalen Browser und an zugelassenen B1-Mikrofonen. Offene Bestätigungen dieses Profils verfallen. Raumterminals behalten ihre eigenen Grenzen."];
+      if(!await confirmVoice(message.filter(Boolean).join("\n"))||!box.isConnected)return;
+      try{
+        await authenticated("direct",{id:person.id,rights,revision:direct.revision,confirm:true});
+        if(!valid(mark))return;
+        const rows=await load(mark,person.id);
+        if(!valid(mark))return;
+        await refresh();
+        if(!valid(mark))return;
+        const current=rows.find(p=>p.id===person.id)?.direct?.selected;
+        if(!current||current.length!==rights.length||rights.some(key=>!current.includes(key)))
+          throw new Error("Die gespeicherten Freigaben weichen von deiner Auswahl ab.");
+        notice(person.name+" · "+(rights.length?"Direkte Sprachfreigaben gespeichert.":"Direkte Sprachfreigaben widerrufen.")+
+          " Die Projektgrenzen bleiben unverändert.");
+      }catch(e){
+        if(!valid(mark))return;
+        notice(e.message+" Bitte mit „Aktualisieren“ den gespeicherten Stand prüfen.","error");
+      }
+      $("voiceNotice").scrollIntoView({block:"center"});
+    }));
+    save.className="primary";
+    const update=()=>{
+      const rights=chosen();
+      save.disabled=rights.length===saved.size&&rights.every(key=>saved.has(key));
+      save.textContent=rights.length||!saved.size?"Auswahl speichern":"Alle widerrufen";
+    };
+    const selectAll=value=>{for(const input of inputs)input.checked=value;update();};
+    grid.onchange=update;
+    update();
+    const actions=element("div",undefined,"row");
+    actions.append(actionButton("Alle auswählen",()=>selectAll(true)),actionButton("Auswahl leeren",()=>selectAll(false)),save);
+    box.append(element("summary","Direkte Sprachfreigaben · "+saved.size+" von "+keys.length+" gespeichert"),
+      element("p","Die Auswahl gilt für eindeutige Befehle von "+person.name+" nach Stimmprüfung im lokalen Browser und an zugelassenen B1-Mikrofonen. Raumterminals, KI und Automatik behalten ihre bisherigen Grenzen. Gerätefreigaben und Bestätigungen gelten weiter."),
+      element("small","Zum Widerruf Häkchen entfernen und mit dem lokalen Anmeldecode speichern. Die Auswahl übersteht Neustarts. Sie erlischt bei Änderungen an Projektgrenzen, Rolle, Stufe, Profilrechten oder Gesichtsvorgaben."),
+      grid,actions);
+    target.append(box);
+  }
   function lab(person,state){
     const t=person.tuning,box=element("details",undefined,"speechLab");
     const names={whisper:"Whisper",nano:"Cohere Nano","2b":"Cohere 2B",standard:"Basisbetrieb"};
@@ -349,7 +407,7 @@ window.voiceUI=(()=>{
     }
     return box;
   }
-  async function load(mark){
+  async function load(mark,restorePerson){
     if(valid(mark))viewState($("voiceState"),"Lade Stimmprofile …","loading");
     let state;
     try{state=await call("list");}
@@ -420,14 +478,24 @@ window.voiceUI=(()=>{
     $("voicePeople").replaceChildren();$("voiceRequests").replaceChildren();
     if(terminal){
       if(terminal.project!==scope){panel.close();return;}
-      const person=$("voiceTerminalPerson");
+      const person=$("voiceTerminalPerson"),direct=$("voiceTerminalDirect");
       person.replaceChildren(new Option(state.profiles.length?"Stimmprofil auswählen":"Noch kein Stimmprofil vorhanden",""),
         ...state.profiles.map(p=>new Option(p.name,p.id)));
+      direct.replaceChildren();
+      if(restorePerson&&edit===restorePerson){
+        person.value=restorePerson;
+        directRights(direct,state.profiles.find(p=>p.id===restorePerson));
+      }
       person.onchange=()=>{
         if(!valid(mark)||!terminal||terminal.project!==scope)return;
         discard();
         const row=state.profiles.find(p=>p.id===person.value);
-        if(row){editing(row);$("voiceRights").scrollIntoView({block:"center"});}
+        direct.replaceChildren();
+        if(row){
+          editing(row);
+          directRights(direct,row);
+          (direct.firstElementChild||$("voiceRights")).scrollIntoView({block:"center"});
+        }
       };
       $("voicePeople").hidden=true;
       person.focus();
@@ -444,8 +512,9 @@ window.voiceUI=(()=>{
     }
     for(const person of state.profiles){
       const box=element("section",undefined,"card"), row=element("div",undefined,"row");
-      box.append(element("strong",person.name+" · "+roles[person.role]+" · Stufe "+person.level),
-        element("small",person.rights.filter(k=>k!=="refine").map(k=>k==="manualWeb"?"Web nur auf ausdrückliche Anfrage":permissions[k]).join(" · ")||"Keine zusätzlichen Freigaben"));
+      box.append(element("strong",person.name+" · "+roles[person.role]+" · Stufe "+person.level));
+      directRights(box,person);
+      box.append(element("small",person.rights.filter(k=>k!=="refine").map(k=>k==="manualWeb"?"Web nur auf ausdrückliche Anfrage":permissions[k]).join(" · ")||"Keine zusätzlichen Freigaben"));
       if(person.review)box.append(element("p","Bitte Profil und Eingänge prüfen. Aus den bisherigen Einstellungen wurden nur gemeinsame Rechte übernommen. Mikrofonbezogene Websperren entfallen."));
       for(const k of person.faceDevices)box.append(element("small","Gesicht zusätzlich prüfen · "+(available[k]||k)));
       for(const line of person.access||[])box.append(element("small",line));

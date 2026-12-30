@@ -148,12 +148,15 @@ class Inventory:
     def links(self, p):
         return dict(self.db.execute("SELECT node,item FROM inventory_links WHERE project=?", (p,)))
 
-    def items(self, p, ident=None, *, archived=False, docs=None):
+    def items(self, p, ident=None, *, archived=False, docs=None, own_only=False):
         self.ensure(p, 1)
         query = """SELECT i.*,g.mode,c.data,length(c.photo)>0 AS has_photo FROM inventory_items i
                    LEFT JOIN inventory_catalog c ON c.item=i.id LEFT JOIN inventory_grants g
                    ON i.id=g.item AND g.project=? WHERE (i.project=? OR g.mode IS NOT NULL)"""
         args = [p, p]
+        if own_only:
+            query += " AND i.project=?"
+            args.append(p)
         if ident is not None:
             query += " AND i.id=?"
             args.append(integer(ident, 1))
@@ -186,12 +189,12 @@ class Inventory:
             raise Changed("Artikel nicht verfügbar. Freigabe und Datenstand prüfen.")
         return row
 
-    def project_rows(self, p, rows):
+    def project_rows(self, p, rows, *, own_only=False):
         """Overlay live balances only for consumers. Historical versions retain their original values."""
         links = self.links(p)
         if not links:
             return rows
-        available = {r["id"]: r for r in self.items(p)} if self.level(p) else {}
+        available = {r["id"]: r for r in self.items(p, own_only=own_only)} if self.level(p) else {}
         result = dict(rows)
         for node, ident in links.items():
             if node in rows:

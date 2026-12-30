@@ -2,6 +2,7 @@
 import re
 from .dialog import Dialogue
 from .profiles import normal
+from . import direct
 
 OPTIONS = {
     **{f"einen puffer von {n} minuten":("travelBuffer","") for n in (5,10,15,20,30,45,60)},
@@ -25,6 +26,7 @@ OPTIONS = {
 }
 READ = {"welche vorlieben hast du gespeichert", "was hast du dir über mich gemerkt",
         "was sind meine antwortvorlieben", "zeige meine vorlieben"}
+REPLY_KINDS = {"length", "examples", "tone", "opening", "order", "pace", "pause", "address", "work"}
 
 
 def parse(phrase):
@@ -58,6 +60,15 @@ def values(ctx, *, source=None):
             (ctx.ident,ctx.source if source is None else source)) if v in OPTIONS]
 
 
+def replies(ctx):
+    if allowed(ctx):
+        return values(ctx)
+    if (direct.verified(ctx, "preferences") and Dialogue.allowed(ctx)
+            and (not ctx.stream or "presence" in ctx.stream.flags and ctx.stream.scene.single_person())):
+        return [v for v in values(ctx) if OPTIONS[v][0] in REPLY_KINDS]
+    return []
+
+
 def apply(ctx, action):
     ctx.check()
     store = ctx.hub.dialog
@@ -65,20 +76,29 @@ def apply(ctx, action):
         if not store.undo(ctx):
             return "Hier ist kein Gespräch gespeichert."
         return "Die letzte Frage und Antwort sind aus diesem Gespräch entfernt."
-    if not allowed(ctx):
+    personal = direct.allowed(ctx, "preferences")
+    if not allowed(ctx) and not (personal and Dialogue.allowed(ctx) and
+            (not ctx.stream or "presence" in ctx.stream.flags and ctx.stream.scene.single_person())):
         raise ValueError()
     if action == "list":
-        prefs = values(ctx)
+        prefs = replies(ctx)
         return ("Hier habe ich mir gemerkt, dass du " + " und ".join(prefs) + " magst.") if prefs else "Hier sind keine Vorlieben gespeichert."
     db = ctx.hub.vault.db
     key = ctx.ident, ctx.source
     with db:
         if action == "clear":
+            if personal:
+                db.executemany("DELETE FROM voice_preferences WHERE id=? AND source=? AND kind=?",
+                               [(ctx.ident, "*" if kind == "address" else ctx.source, kind)
+                                for kind in REPLY_KINDS])
+                return "Die Antwortvorlieben für diesen Eingang sind gelöscht."
             db.execute("DELETE FROM voice_preferences WHERE id=? AND (source=? OR source='*' AND kind='address')",key)
             store.revoke_automatic(ctx)
             return "Die Antwortvorlieben für diesen Eingang sind gelöscht."
         op, value = action.split(":")
         kind = OPTIONS[value][0]
+        if personal and kind not in REPLY_KINDS:
+            raise ValueError()
         if kind=="address":
             key=ctx.ident,"*"
         if op == "drop":

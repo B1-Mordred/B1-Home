@@ -3,9 +3,9 @@ import re
 import secrets
 import time
 
-from . import Problem, key, place, prices, planning, catalog, language, workshop
+from . import Inventory, Problem, key, place, prices, planning, catalog, language, workshop
 from ..delegation.spec import clean
-from ..speakers import capabilities, profiles, routing
+from ..speakers import capabilities, direct, profiles, routing
 
 NUMBERS = {name: n for n, name in enumerate(
     "null eins zwei drei vier fünf sechs sieben acht neun zehn elf zwölf dreizehn vierzehn fünfzehn sechzehn "
@@ -294,6 +294,32 @@ def booking(inv, p, text, ref=None):
     return op, a
 
 
+class _PersonalStock(Inventory):
+    """Request-local projection. Never elevate the desk ledger or a shared item."""
+
+    def __init__(self, ctx):
+        self.ctx, self.intent, self.project = ctx, ctx.intent, ctx.project
+        self.d = ctx.hub.front.desk
+        self.db = self.d.inventory.db
+
+    def level(self, p):
+        if p != self.project or self.ctx.project != p or self.ctx.intent is not self.intent:
+            return 0
+        self.ctx.check()
+        if super().level(p) < 2 or not direct.allowed(self.ctx, self.intent.name):
+            return 0
+        return profiles.RIGHTS[self.intent.name]
+
+    def items(self, p, ident=None, *, archived=False, docs=None):
+        return super().items(p, ident, archived=archived, docs=docs, own_only=True)
+
+    def prepare(self, p, op, a, *, voice=False, photo=None):
+        # Also called inside post's transaction, after the second full voice proof.
+        if not voice or self.intent.name != "booking" or op not in {"in", "out", "move", "reserve", "shop"}:
+            raise ValueError()
+        return super().prepare(p, op, a, voice=True)
+
+
 async def handle(ctx):
     """The next fresh recording consumes the sole outstanding proposal, even on a mismatch."""
     hub, p = ctx.hub, ctx.project
@@ -303,7 +329,11 @@ async def handle(ctx):
         raise ValueError()
     ctx.check()
     capabilities.enforce(ctx)
-    if capabilities.level(ctx, "inventory", "memory") < intent.level:
+    if intent.name in {"inventory", "booking"} and direct.allowed(ctx, intent.name):
+        if intent.arg == "again" and ctx.reference and ctx.reference[0] not in {"item", "shopping", "forecast"}:
+            raise ValueError()
+        inv = _PersonalStock(ctx)
+    elif capabilities.level(ctx, "inventory", "memory") < intent.level:
         raise ValueError()
     try:
         if intent.name == "inventory":

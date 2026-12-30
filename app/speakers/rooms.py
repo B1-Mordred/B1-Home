@@ -6,7 +6,7 @@ import time
 
 from .. import personal
 from ..cameras import situations
-from . import dialog, profiles
+from . import dialog, direct, profiles
 
 REPORT_RIGHTS = {"reports", "files", "context", "scene"}
 
@@ -83,13 +83,15 @@ def parse(simple):
     return None
 
 
-def access(ctx):
+def access(ctx, *, query=None):
     ctx.check()
     if not ctx.ident or "scene" not in ctx.rights:
         raise ValueError()
     h = ctx.hub
-    for tool in ("cameras", "vision", "speakers"):
-        h.front.desk.policy.require(ctx.project, tool, 3, ctx.cap)
+    if not (query in ("presence", "events", "locate") and ctx.intent.arg == query
+            and direct.allowed(ctx, "scene")):
+        for tool in ("cameras", "vision", "speakers"):
+            h.front.desk.policy.require(ctx.project, tool, 3, ctx.cap)
     rooms = h.front.rooms
     if not rooms.enabled:
         raise ValueError()
@@ -139,7 +141,7 @@ def hint(ctx):
 def respond(ctx, action, arg):
     from .commands import Intent
 
-    rows = access(ctx)
+    rows = access(ctx, query=action)
     d = ctx.hub.front.desk
     now = time.monotonic()
     key = (ctx.project, ctx.ident)

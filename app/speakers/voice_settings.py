@@ -114,21 +114,27 @@ def description(request):
 
 def handle(ctx, session, request):
     from .commands import Intent
+    from . import direct
 
     hub, p = ctx.hub, ctx.project
     desk = hub.front.desk
     if request.kind == "blocked":
         return "Diese Änderung ist per Sprache gesperrt. Bitte prüfe die Einstellung selbst am B1."
     if request.kind == "personal":
-        if not preferences.allowed(ctx):
+        desired = Intent("preference", 3, "memory", "save:" + request.value)
+        direct.bind(ctx, desired)
+        if not preferences.allowed(ctx) and getattr(ctx, "direct_intent", None) is not desired:
             return (capabilities.voice_limit_hint(ctx, "preferences") or
                     "Für persönliche Vorlieben brauchst du Gesprächsrechte, Antwortvorlieben und Stufe 3.")
-        ctx.intent = Intent("preference", 3, "memory")
+        ctx.intent = desired
         return preferences.apply(ctx, "save:" + request.value)
+    previous = ctx.intent
+    ctx.intent = Intent("settings", 4, "partner")
+    direct.bind(ctx, ctx.intent)
     if not capabilities.can_navigate(ctx, 4):
+        ctx.intent = previous
         why = capabilities.voice_limit_hint(ctx, "settings")
         return "Unverändert. " + why if why else DENIED
-    ctx.intent = Intent("settings", 4, "partner")
     ctx.check()
     if request.kind == "invalid":
         return f"Unverändert. Für {LABELS[request.topic]} gilt {request.value}."
