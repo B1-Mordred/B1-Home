@@ -4,6 +4,7 @@ import asyncio
 import json
 import math
 import os
+import re
 import secrets
 import time
 
@@ -100,7 +101,14 @@ def read_snapshot(path):
         raise ValueError()
     seen = set()
     for item in items:
-        c.fields(item, ("id", "kind", "via", "profiles", "visual", "driver", "route", "receiver"))
+        c.fields(item, ("id", "kind", "via", "profiles", "visual", "driver", "route", "receiver", "aliases"))
+        if "aliases" in item:
+            aliases = item["aliases"]
+            if (item["via"] != "SSDP" or status != "ready" or not (item["kind"] == "media" or item.get("receiver"))
+                    or not isinstance(aliases, list) or len(aliases) != 2
+                    or any(not isinstance(ref, str) or not re.fullmatch("[a-f0-9]{64}", ref) for ref in aliases)
+                    or aliases[0] >= aliases[1] or item["id"] in aliases):
+                raise ValueError()
         if "driver" in item or "route" in item:
             if status != "ready" or DRIVERS[item["driver"]] != item["kind"]:
                 raise ValueError()
@@ -474,8 +482,17 @@ class Directory:
             RecursionError,
         ):
             status, items = "error", []
+        # Do not let a change of UUID notation or SSDP service advertise an
+        # already assigned receiver in a different project. No label, binding
+        # or control right is ever copied to an alternative identifier.
+        foreign = {ref for ref, owner in self.db.execute("SELECT device,project FROM discovery_labels")
+                   if owner != p}
+        if self.d.cinema.enabled:
+            foreign.update(ref for ref, owner in self.d.cinema.registered.items() if owner != p)
         rows = {}
         for item in items:
+            if foreign.intersection(item.get("aliases", ())):
+                continue
             k = item["kind"]
             if k in profiles.GROUPS:
                 features = " · ".join(item["profiles"])

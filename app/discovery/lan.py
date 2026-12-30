@@ -63,6 +63,14 @@ def valid_uuid(value):
         pass
 
 
+def receiver_aliases(uid, current):
+    """Old Samsung and renderer references to exclude, never to authorize."""
+    normal = uuid.UUID(uid)
+    refs = {key("media", normal.hex)}
+    refs.update(key("tv", c.digest("uuid:" + value)) for value in (normal.hex, str(normal)))
+    return sorted(refs - {current})
+
+
 def service_id(info):
     # The DNS-SD instance stays stable across address changes. Never expose its text.
     if 1 <= len(info.name) <= 255:
@@ -473,6 +481,10 @@ async def collect(local, targets=None, players=None, *, recent=None, index=0, pl
                   and hints.get(("samsung", ident)) == samsung[ip]):
                 televisions[ref]["receiver"] = True
                 players[ref] = dict(ip=ip, uuid=samsung[ip], via="SSDP", samsung=True)
+        for row in items:
+            player = players.get(row["id"])
+            if player and player["via"] == "SSDP":
+                row["aliases"] = receiver_aliases(player["uuid"], row["id"])
     if targets is not None:
         # A partial round might have missed a camera or another managed service.
         permitted = {

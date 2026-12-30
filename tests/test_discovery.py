@@ -540,6 +540,7 @@ class Register(unittest.IsolatedAsyncioTestCase):
         expected = dict(item("tv", lan.c.digest("uuid:" + UID), "SSDP"),
                         profiles=["Samsung TV"], receiver=True)
         ref = expected["id"]
+        expected["aliases"] = sorted([lan.key("media", uid), lan.key("tv", lan.c.digest("uuid:" + uid))])
         for target in SAMSUNG:
             with self.subTest(target=target):
                 rows, players = await self.samsung_round((IP, ssdp_packet(target)))
@@ -585,9 +586,12 @@ class Register(unittest.IsolatedAsyncioTestCase):
         uid = "f435803a-2d46-422e-9053-fb70a0a80681"
         renderer = (IP, ssdp_packet(lan.RENDERER, uid))
         expected = item("media", uid.replace("-", ""), "SSDP")
+        expected["aliases"] = sorted(lan.key("tv", lan.c.digest("uuid:" + v)) for v in (uid, uid.replace("-", "")))
         rows, players = await self.samsung_round(*services)
         self.assertEqual(rows, [dict(item("tv", lan.c.digest("uuid:" + UID), "SSDP"),
-                                     profiles=["Samsung TV"], receiver=True)])
+                                     profiles=["Samsung TV"], receiver=True,
+                                     aliases=sorted([lan.key("media", UID.replace("-", "")),
+                                                     lan.key("tv", lan.c.digest("uuid:" + UID.replace("-", "")))]))])
         self.assertEqual(set(players), {rows[0]["id"]})
         rows, players = await self.samsung_round(renderer)
         self.assertEqual(rows, [expected])
@@ -598,6 +602,30 @@ class Register(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(set(players), {expected["id"]})
             self.assertIs(players[expected["id"]]["samsung"], True)
             self.assertEqual(onboarding.allowed(self.d, P), [expected["id"]])
+
+    async def test_samsung_uuid_aliases_never_cross_project_or_grant_rights(self):
+        forms = ((SAMSUNG[0], UID), (SAMSUNG[1], UID.replace("-", "")), (lan.RENDERER, UID))
+        for kind, uid in forms:
+            (original,), _ = await self.samsung_round((IP, ssdp_packet(kind, uid)))
+            with self.directory.db:
+                self.directory.db.execute(
+                    "INSERT INTO discovery_labels VALUES(?,?,?,?,?,?)",
+                    ("Anderes", original["id"], original["kind"], "SSDP", "Fremd", "Flur"))
+            for service, value in forms:
+                (current,), _ = await self.samsung_round((IP, ssdp_packet(service, value)))
+                self.assertEqual(onboarding.allowed(self.d, P), [])
+                self.assertEqual(self.state()["devices"], [])
+                self.assertNotIn(UID, json.dumps(current))
+            with self.directory.db:
+                self.directory.db.execute("DELETE FROM discovery_labels WHERE project=?", ("Anderes",))
+            self.d.cinema.enabled = True
+            self.d.cinema.registered = {original["id"]: "Anderes"}
+            self.assertEqual(onboarding.allowed(self.d, P), [])
+            self.d.cinema.registered.clear()
+            self.assertEqual(onboarding.allowed(self.d, P), [current["id"]])
+            row, = self.state()["devices"]
+            self.assertNotIn("aliases", row)
+            self.assertFalse(row["managed"] or row["level"])
 
     async def test_samsung_no_candidate_when_missing_invalid_or_ambiguous(self):
         valid = ssdp_packet(SAMSUNG[0])
