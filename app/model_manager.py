@@ -141,6 +141,7 @@ class Manager:
         self.blocked = {}
         self.pause_reasons = {}
         self.bench_after = 0
+        self.agent_until = 0
         self.wake_after = 0
         self.prev = resources.sensors()[1]
         stamp = os.getenv("B1_MODEL_CATALOG","")
@@ -427,7 +428,8 @@ class Manager:
             self.pause(name, reason="inference_failure" if not ok else "repeated_latency")
 
     def restart(self):
-        if not self.auto or self.active or self.job or self.pool_busy or self.router.slot.locked():
+        if (not self.auto or self.active or self.job or self.pool_busy or self.router.slot.locked()
+                or time.monotonic()<self.agent_until):
             raise ValueError()
         self.review_due.update(self.created)
         self.legacy_dialog.clear()
@@ -489,7 +491,7 @@ class Manager:
         return True
 
     def trial_idle(self):
-        return (not self.active and not self.job and time.monotonic()>=self.bench_after
+        return (not self.active and not self.job and time.monotonic()>=max(self.bench_after,self.agent_until)
                 and not self.router.slot.locked() and not self.pool_busy)
 
     def pending(self,short_due=False):

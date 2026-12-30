@@ -50,6 +50,20 @@ async def query(front, step=False, *, short_due=False):
         return await res.json()
 
 
+async def admit_agent(front):
+    """Recheck the automatic route without sending any conversation data."""
+    from .web import ROUTER
+    if front.remote:
+        return False
+    start=time.monotonic()
+    try:
+        async with front.http.post(ROUTER.removesuffix("/v1")+"/internal/agent-admission",
+                                   headers=front.router_headers,allow_redirects=False,timeout=2) as res:
+            return res.status==204 and time.monotonic()-start<2
+    except (aiohttp.ClientError,TimeoutError,OSError):
+        return False
+
+
 async def run():
     from types import SimpleNamespace
     if os.getenv("B1_ENDPOINT_MODE","local")!="local":

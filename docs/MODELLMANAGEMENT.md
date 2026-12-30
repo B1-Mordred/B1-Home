@@ -48,6 +48,12 @@ JARVIS benötigt für die Nutzung von Granite keinen laufenden Ollama-Dienst.
   Übergabe bestätigt. Das gilt auch bei freigegebenem Sprachdialog.
   Nach einem unklaren Verbindungsabbruch wird die Frage in diesem Profil
   nicht automatisch ein zweites Mal zur Inferenz gesendet.
+- Vor der ersten automatischen Übergabe an Hermes prüft der Router die
+  Freigabe nochmals ohne Gesprächsinhalte. Bei einer Ablehnung kann der
+  Kurzchat innerhalb seines Eingabelimits übernehmen. Nach der Zustimmung
+  beginnen drei Sekunden lang keine neuen Modellprüfungen. Ein manueller
+  Prüfstart während dieser Zeit kann kurz darauf erneut versucht werden.
+  Bereits übergebene Agentenaufträge werden nie auf der CPU wiederholt.
   Automatisch als Analyse erkannte Fragen können bei bereits gesperrter GPU
   bis zur Kurzchatgrenze von 4.800 Byte an die CPU gehen. Größere Fragen
   müssen gekürzt werden. Laufende Analysen, Agentenaufrufe und explizite

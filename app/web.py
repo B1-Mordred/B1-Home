@@ -976,7 +976,11 @@ class Front:
             guard()
             if not fast:
                 # Automatic complex text only. Never replay a request to an agent.
-                if selected.name=="analysis" and state.get("quality") and not state.get("gpuWaiting"):
+                allowed=selected.name=="analysis" and state.get("quality") and not state.get("gpuWaiting")
+                if allowed and self.analysis_limit(session)>=3 and not state.get("textAnalysis"):
+                    allowed=bool(state.get("hermes")) and await model_status.admit_agent(self)
+                    guard()
+                if allowed:
                     selected=None
                 elif len(text.encode())<=4800:
                     selected=model_control.Route("fast",task,"CPU-Reserve",selected.level)

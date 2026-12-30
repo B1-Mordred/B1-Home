@@ -186,6 +186,55 @@ class ReferenceSwitch(base.Rig, unittest.IsolatedAsyncioTestCase):
         self.assertEqual([body["model"] for _,body in self.up.requests],[CPU])
         self.assertNotIn("tools",self.up.requests[0][1])
 
+    async def test_retest_after_status_snapshot_still_blocks_agent(self):
+        self.cap(3)
+        async def stale(front):
+            report=self.m.report()
+            self.m.restart()
+            return report
+        with patch.object(model_control.model_status,"query",side_effect=stale):
+            await self.chat("Vergleiche Rot und Blau.")
+        self.assertIn("analysis",self.m.review_due)
+        self.assertEqual([body["model"] for _,body in self.up.requests],[CPU])
+        self.assertNotIn("tools",self.up.requests[0][1])
+
+    async def test_agent_admission_is_local_bounded_and_excludes_retests(self):
+        url=self.rt.make_url("/internal/agent-admission")
+        http=self.front.http
+        for headers,suffix,body,status in [
+                ({}, "",None,403),(self.front.hermes_headers,"",None,403),
+                (self.front.router_headers,"?query=1",None,422),
+                (self.front.router_headers,"",b"data",422)]:
+            async with http.post(str(url)+suffix,headers=headers,data=body) as res:
+                self.assertEqual(res.status,status)
+        self.assertEqual(self.m.agent_until,0)
+        async with self.model.slot:
+            self.assertFalse(await model_control.model_status.admit_agent(self.front))
+        self.assertEqual(self.m.agent_until,0)
+        before=time.monotonic()
+        self.assertTrue(await model_control.model_status.admit_agent(self.front))
+        self.assertGreater(self.m.agent_until,before)
+        self.assertLessEqual(self.m.agent_until,time.monotonic()+3)
+        self.assertFalse(self.m.trial_idle())
+        with self.assertRaises(ValueError):
+            self.m.restart()
+        self.m.agent_until=time.monotonic()-1
+        self.assertTrue(self.m.trial_idle())
+        self.m.restart()
+        self.assertFalse(await model_control.model_status.admit_agent(self.front))
+
+    async def test_agent_admission_rechecks_project_before_first_submission(self):
+        self.cap(3)
+        async def halt(front):
+            front.desk.set_policy(self.p,0,{},halt=True)
+            return True
+        with patch.object(model_control.model_status,"admit_agent",side_effect=halt):
+            res=await self.post("chat",prompt="Vergleiche Rot und Blau.",mode="auto",source="typed",skipAutoSearch=True)
+            self.assertNotEqual(res.status,200)
+            await res.read()
+        self.assertFalse(self.up.requests)
+        self.assertFalse(self.front.sessions[self.sid]["history"])
+
     async def test_halt_during_search_offer_does_not_restore_history(self):
         self.up.answer=("Ich weiß es nicht.",)
         session=self.front.sessions[self.sid]

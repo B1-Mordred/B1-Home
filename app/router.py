@@ -237,6 +237,22 @@ class Router:
             report["revision"] = revision()
         return web.json_response(report)
 
+    async def agent_admission(self,request):
+        # Hermes uses a separate connection. Admit its first automatic handoff
+        # here, atomically with respect to both scheduled and requested retests.
+        if self.remote or self.adapter or not authorized(request,self.clients["web"]):
+            return fail(403,"Lokale Anfrage gesperrt.")
+        if request.query_string or request.can_read_body:
+            return fail(422,"Keine Eingaben für die Modellprüfung.")
+        from .model_control import primary
+        mgr=self.manager
+        if not mgr.prefer_gpu or mgr.job or not primary(mgr.report(),"logic"):
+            return fail(503,"Automatische Analyse derzeit nicht bereit.")
+        # Never retain a prompt, identity or ticket. Even a disconnected caller
+        # can delay the next benchmark by at most this short handoff interval.
+        mgr.agent_until=time.monotonic()+3
+        return web.Response(status=204)
+
     async def retest(self,request):
         if not authorized(request,self.clients["web"]):
             return fail(403,"Modellvergleich gesperrt.")
@@ -543,6 +559,7 @@ class Router:
         app.router.add_get("/health", self.health)
         if not self.remote and not self.adapter:
             app.router.add_post("/internal/retest", self.retest)
+            app.router.add_post("/internal/agent-admission", self.agent_admission)
             app.router.add_get("/internal/models", self.comparison)
             app.router.add_post("/internal/models", self.comparison)
         return app
