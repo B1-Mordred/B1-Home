@@ -991,7 +991,10 @@ document.addEventListener("DOMContentLoaded",()=>{
 });
 
 // Local owner-only memory controls. Render stored text literally.
-let libraryEpoch=0,memoryAction=0,pageOffset=0;
+let libraryEpoch=0,memoryAction=0,pageOffset=0,settingsWrite=null;
+function projectInputs(ready){
+  for(const field of $("settings").elements)field.disabled=!ready;
+}
 const recordTypes={episode:"Gespräch",decision:"Entscheidung",preference:"Präferenz",fact:"Fakt",person:"Person"};
 function element(name,text,cls){
   const node=document.createElement(name);if(text!==undefined)node.textContent=text;if(cls)node.className=cls;
@@ -1008,6 +1011,8 @@ function cleanFeed(){
 }
 function clearLibrary(){
   window.cancelSetting($("settings"));
+  settingsWrite=null;
+  projectInputs(false);
   libraryEpoch++;$("results").removeAttribute("aria-busy");viewState($("memoryStatus"),"");$("confirm").close();$("library").close();
   for(const id of ["results","scopes","skillList","lessons","stats","minderror","preview","mindstate"])$(id).replaceChildren();
   for(const id of ["scope","find","fact"])$(id).value="";
@@ -1107,13 +1112,17 @@ function showSkills(list){
   }
 }
 async function loadMemory(offset=0){
+  if(settingsWrite)return;
   const mark=++libraryEpoch;
+  projectInputs(false);
   $("minderror").textContent="";
   viewState($("memoryStatus"),"Lade Erinnerungen …","loading");
   $("results").setAttribute("aria-busy","true");
   try{
     const state=await (await api("knowledge?q="+encodeURIComponent($("find").value)+"&offset="+offset)).json();
-    if(mark!==libraryEpoch||!active)return;
+    if(mark!==libraryEpoch||!active||!$("library").open)return;
+    if(typeof state.project!=="string"||!state.project||typeof state.private!=="boolean"||
+       typeof state.voiceMemory!=="boolean")throw new Error("Projektstatus unvollständig.");
     pageOffset=offset;showMode(state);
     $("scope").value=state.project;$("private").checked=state.private;$("dictation").checked=state.voiceMemory;
     explainDictation();
@@ -1121,7 +1130,7 @@ async function loadMemory(offset=0){
     $("scopes").replaceChildren(...(state.scopes||[]).map(s=>new Option(s,s)));
     $("mindcontents").hidden=state.private||!state.enabled;
     for(const id of ["results","skillList","lessons","stats"])$(id).replaceChildren();
-    if($("mindcontents").hidden)return;
+    if($("mindcontents").hidden){projectInputs(state.enabled);return;}
     const count=Object.values(state.counts).reduce((a,b)=>a+b,0);
     const tasks=state.pending+(state.pending===1?" Lernaufgabe offen":" Lernaufgaben offen");
     $("stats").textContent=count+(count===1?" Eintrag · ":" Einträge · ")+(state.encoder?state.indexed+" mit Vektor":"Nur Volltext")+
@@ -1144,8 +1153,14 @@ async function loadMemory(offset=0){
     }
     if(!state.items.length)$("results").append(element("p","Keine passenden Erinnerungen.","emptyState"));
     $("prev").disabled=!offset;$("next").disabled=!state.more;
+    projectInputs(true);
     return state;
-  }catch(e){if(mark===libraryEpoch)$("minderror").textContent=e.message;}
+  }catch(e){
+    if(mark===libraryEpoch){
+      $("mindcontents").hidden=true;
+      $("minderror").textContent=e.message+" Bitte schließen und erneut öffnen.";
+    }
+  }
   finally{
     if(mark===libraryEpoch){
       viewState($("memoryStatus"),"");$("results").removeAttribute("aria-busy");
@@ -1158,7 +1173,15 @@ function explainDictation(){
   hint.textContent=hint.hidden?"":"Sprachlernen pausiert im privaten Gespräch. Die gespeicherte Wahl gilt erst nach dem Verlassen des Privatmodus.";
 }
 $("private").addEventListener("change",explainDictation);
-$("knowledge").onclick=()=>{$("library").showModal();loadMemory();};
+$("knowledge").onclick=async()=>{
+  const focusProject=document.activeElement===$("switchProject");
+  $("mindcontents").hidden=true;
+  projectInputs(false);
+  $("library").showModal();
+  const first=document.activeElement;
+  await loadMemory();
+  if(focusProject&&$("library").open&&document.activeElement===first)$("scope").focus();
+};
 $("updateMind").onclick=()=>loadMemory(pageOffset);
 $("prev").onclick=()=>loadMemory(Math.max(0,pageOffset-20));
 $("next").onclick=()=>loadMemory(pageOffset+20);
@@ -1189,6 +1212,7 @@ function otherDraft(){
 }
 $("settings").onsubmit=async e=>{
   e.preventDefault();
+  if($("scope").disabled||settingsWrite)return;
   const turn=++memoryAction,view=libraryEpoch,project=$("scope").value.trim();
   const privateMode=$("private").checked,voiceMemory=$("dictation").checked;
   const current=()=>active&&$("library").open&&view===libraryEpoch&&turn===memoryAction&&
@@ -1200,10 +1224,25 @@ $("settings").onsubmit=async e=>{
           "Der Wechsel schließt die Projektansicht auch in anderen Tabs dieser Anmeldung. Ungespeicherte Eingaben gehen verloren. Mit Abbrechen kannst du sie zuerst speichern. Trotzdem wechseln?"))return;
     }
     if(!current())return;
+    // A reopening while the change is pending must wait for the confirmed scope.
+    settingsWrite=turn;
+    projectInputs(false);
+    $("mindcontents").hidden=true;
+    viewState($("memoryStatus"),"Übernehme Einstellungen …","loading");
     const state=await (await api("knowledge",{action:"settings",project,private:privateMode,voiceMemory})).json();
+    if(settingsWrite!==turn||!active)return;
+    settingsWrite=null;
     window.dialogLearning?.reset();
-    window.deskReset?.();cleanFeed();showMode(state);refresh();$("find").value=$("fact").value="";await loadMemory();
-  }catch(err){$("minderror").textContent=err.message;}
+    window.deskReset?.();cleanFeed();showMode(state);refresh();$("find").value=$("fact").value="";
+    if($("library").open)await loadMemory();
+  }catch(err){
+    if(settingsWrite===turn){
+      settingsWrite=null;
+      viewState($("memoryStatus"),"");
+      $("mindcontents").hidden=true;
+      $("minderror").textContent=err.message+" Bitte schließen und erneut öffnen.";
+    }else if(current())$("minderror").textContent=err.message;
+  }
 };
 $("wipe").onclick=()=>changeMemory({action:"wipe"});
 $("searchform").onsubmit=e=>{e.preventDefault();loadMemory();};

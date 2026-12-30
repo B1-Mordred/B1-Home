@@ -1,5 +1,6 @@
 """Chromium · owner setup with simulated serial device, no external traffic."""
 
+import asyncio
 import os
 from pathlib import Path
 import sys
@@ -184,12 +185,51 @@ class Browser(baseline.Browser):
                     await page.click("#deskClose")
                     if not await page.is_visible("#knowledge"):
                         await page.click("#prefs")
-                    await page.click("#knowledge")
-                    await expect(page.locator("#scope")).to_have_value(first if project == second else second)
+                    scope = page.locator("#scope")
+                    close = "#library form[method=dialog] button"
+                    if project == first:
+                        # The previous form still holds exactly the value we expect.
+                        # A matching project name alone is not proof of a fresh read.
+                        ready, release = asyncio.Event(), asyncio.Event()
+
+                        async def delayed(route):
+                            ready.set()
+                            await release.wait()
+                            await route.continue_()
+
+                        async def failure(route):
+                            await route.fulfill(status=503, json={"error": {"message": "Ladeprobe"}})
+
+                        locked = page.locator("#settings input:disabled, #settings button:disabled")
+                        await page.route("**/api/knowledge?*", failure, times=1)
+                        await page.click("#knowledge")
+                        await expect(page.locator("#minderror")).to_contain_text("Ladeprobe")
+                        await expect(locked).to_have_count(4)
+                        await page.click(close)
+                        await page.route("**/api/knowledge?*", delayed, times=1)
+                        try:
+                            await page.click("#knowledge")
+                            await asyncio.wait_for(ready.wait(), 5)
+                            await expect(locked).to_have_count(4)
+                            await expect(page.locator("#mindcontents")).to_be_hidden()
+                        finally:
+                            release.set()
+                    else:
+                        await page.click("#knowledge")
+                    await expect(scope).to_be_editable()
+                    await expect(scope).to_have_value(first if project == second else second)
                     await page.fill("#scope", project)
-                    async with page.expect_response(lambda r: "/api/knowledge?" in r.url):
+                    async with page.expect_response(
+                        lambda r: r.request.method == "POST" and r.url == origin + "api/knowledge"
+                    ) as saved:
                         await page.click("#settings button")
-                    await page.click("#library form[method=dialog] button")
+                    response = await saved.value
+                    self.assertTrue(response.ok)
+                    self.assertEqual(response.request.post_data_json["action"], "settings")
+                    self.assertEqual((await response.json())["project"], project)
+                    await expect(scope).to_be_editable()
+                    await expect(scope).to_have_value(project)
+                    await page.click(close)
                     await page.click("#roomView")
                     await expect(page.locator("#deskProject")).to_contain_text(project)
 
