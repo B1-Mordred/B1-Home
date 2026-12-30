@@ -157,7 +157,7 @@ def choose(report,prefs,task,*,allow_quality=True,confirmed=False):
     if (confirmed and allow_quality and task=="logic" and not report.get("gpu")
             and not report["busy"] and best.get("fitsConfirmed") and reference_quality(best,task)):
         return Route("analysis",task,"Ausführliche Antwort",level)
-    if (allow_quality and report.get("wake") and task in ("logic","dialog")
+    if (allow_quality and not report.get("preferGPU") and report.get("wake") and task in ("logic","dialog")
             and (task=="logic" or prefs["dialog"]=="analysis") and reference_quality(best,task)):
         return Route("analysis",task,"GPU bei Bedarf aufwecken",level)
     if task=="selection" and qwen:
@@ -170,6 +170,9 @@ def choose(report,prefs,task,*,allow_quality=True,confirmed=False):
     if pref not in ("auto","analysis") and prefs["config"]==report["config"]:
         if any(m["name"]==pref and task in m["eligible"] for m in report["models"]):
             return Route(pref,task,"Geprüfte Projektwahl",level)
+    if report.get("preferGPU") is True:
+        # A local default changes ranking only. Keep all admission checks above.
+        return Route("analysis",task,"Qwen4 hat Vorrang",level) if qwen else reserve
     if pref=="auto" and level>=3 and (not qwen or best["valid"]):
         winner=best if qwen else None
         for row in report["models"]:

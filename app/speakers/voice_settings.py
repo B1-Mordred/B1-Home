@@ -6,6 +6,7 @@ import secrets
 import time
 
 from . import capabilities, preferences, profiles
+from .. import model_profile
 from .self_help import Request, navigation
 
 PERSONAL = {
@@ -31,7 +32,7 @@ NUMBERS.update({name:i for i,name in enumerate(("null eins zwei drei vier fünf 
 NUMBERS.update({prefix+name:100+i for prefix in ("hundert","einhundert")
                 for name,i in NUMBERS.items() if 1<=i<=20})
 NUMBERS["einhundert"]=100
-MODELS = {"automatisch":"auto", "automatik":"auto", "lfm3":"fast", "lfm 3":"fast",
+MODELS = {"automatisch":"auto", "automatik":"auto", "cpu":"fast",
           "qwen4":"analysis", "qwen 4":"analysis"}
 DENIED = ("Unverändert. Für B1-Einstellungen brauchst du Stufe 4 und im Stimmprofil die Rechte "
           "für Navigation und B1-Einstellungen.")
@@ -83,6 +84,10 @@ def parse(text):
             return Request("change", field, choices[value])
         return Request("invalid", field, ", ".join(choices))
     if key in {"modell", "textmodell", "sprachdialog", "sprachmodell", "textdialog"}:
+        names = ({"lfm3", "lfm 3"} if model_profile.cpu()=="chat-default" else
+                 {"granite", "granite 4.1", "granite 4.1 8b", "granite 4 1 8b"})
+        if value in names:
+            value = "cpu"
         if value in MODELS:
             return Request("review", "models", ("voice" if key=="sprachdialog" else "dialog") + "/" + MODELS[value])
         return Request("blocked", "models")

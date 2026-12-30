@@ -1,6 +1,6 @@
 """B1's chat subset. The router never calls the agent, only inference engines."""
 import asyncio
-from . import flow_schema, intent_schema, resources, model_context, model_manager
+from . import flow_schema, intent_schema, resources, model_context, model_manager, model_profile
 import json
 import os
 import re
@@ -184,7 +184,7 @@ class Router:
             choices = {item["id"]: item for item in rows if isinstance(item, dict) and isinstance(item.get("id"),str)}
             if len(choices) != len(rows):
                 raise ValueError()
-            expected = (CHAT if light else self.remote_model if self.adapter
+            expected = (model_profile.cpu() if light else self.remote_model if self.adapter
                         else AGENT if self.remote else os.getenv("B1_STRATA_ID", ""))
             if not expected and len(choices) == 1:
                 expected = next(iter(choices))
@@ -384,8 +384,21 @@ class Router:
                 (light or not self.manager.qualified("analysis","selection") or
                  not self.manager.permits("analysis",self.manager.sample()))):
             return fail(503,"Keine geprüfte lokale Zielauswahl.")
+        reserve = (self.manager.prefer_gpu and role=="planner" and not light and order is None
+                   and request.headers.get("X-B1-Reserve")=="cpu"
+                   and request.headers.get("X-B1-Choice")=="analysis"
+                   and request.headers.get("X-B1-Task") in ("dialog","voice","logic")
+                   and "response_format" not in payload)
+
+        def unavailable(code, message):
+            # Only the router may certify that the request has not reached inference.
+            response = fail(code, message)
+            if reserve and not request.get(ATTEMPTED):
+                response.headers["X-B1-Admission"] = "not-sent"
+            return response
+
         if not light and self.slot.locked():
-            return fail(429, "Analyse läuft bereits.")
+            return unavailable(429, "Analyse läuft bereits.")
         if not light:
             await self.slot.acquire()
         lease=None
@@ -403,6 +416,12 @@ class Router:
                     resources.DEMAND.touch()
                     lease=asyncio.create_task(resources.lease())
                 result = await self.available(light)
+            if reserve:
+                # The slot is now ours. Recheck gates that can change during discovery.
+                from .model_control import reference_quality
+                row = next(m for m in self.manager.report()["models"] if m["name"]=="analysis")
+                if not result or not row["fits"] or not reference_quality(row, request.headers["X-B1-Task"]):
+                    return unavailable(503, "Analyse vor der Übergabe nicht verfügbar.")
             if lease and not result and resources.gpu().get("mode") in ("idle","draining","loading","waiting"):
                 deadline=time.monotonic()+min(175,self.timeout*.6)
                 while not result and time.monotonic()<deadline:

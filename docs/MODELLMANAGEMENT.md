@@ -4,6 +4,68 @@
 
 Der Docker-Stack läuft eigenständig auf B1. Für einen ersten Vergleich reichen die beiden bisherigen lokalen Modelle. Es gibt keinen automatischen Download zusätzlicher Gewichte, keinen Wechsel zur P40 und keine Suche nach Modellservern im Netzwerk. Die Freigabe einer öffentlichen Webrecherche ist davon unabhängig.
 
+## GPU-Vorrang und CPU-Reserve
+
+Für lokale Installationen mit Qwen4 über Strata lässt sich ein festes Paar
+einrichten. Sichere eine bestehende Installation vor der Umstellung. Verwende
+die geprüfte GGUF-Datei des Modells `granite4.1:8b` in Q4_K_M. Größe und
+SHA-256 stehen im [CPU-Manifest](../config/cpu.json). Lege die Datei unter
+`.local/import/granite-4.1-8b-Q4_K_M.gguf` ab. Halte für die eigenständige
+Kopie im Docker-Volume zusätzlich 5.347.914.400 Byte und mindestens 1 GiB
+Reserve frei. Der Vorbereitungscontainer (UID 0, GID 65532, ohne zusätzliche
+Rechte) muss die Importdatei lesen können. Schütze den äußeren Ordner
+`.local` weiterhin. Für dieses Profil gibt es keinen Modelldownload.
+
+Setze in der lokalen `.env` diese drei Werte und erhalte die anderen Einstellungen.
+
+```dotenv
+B1_CPU_PROFILE=granite-4.1-8b
+B1_PREFER_GPU=true
+B1_GPU_IDLE_SECONDS=0
+```
+
+Starte im bisherigen Betriebsprofil. Die lokale Modellverwaltung muss
+aktiv sein. Prüfe mit `./b1 model-status` die Felder `cpuModel` und
+`preferGPU` sowie unter **Projekte → System** die Routen. Warte bei der
+ersten Inbetriebnahme auf die GPU-Bereitschaft. Der CPU-Dienst prüft beim
+Einrichten das Gewicht und verwendet einen eigenen Dateinamen und Modellnamen.
+Das bisherige Gewicht bleibt im Volume erhalten. Der interne B1-Alias
+`chat-default` gilt für beide Profile. Bei einem Profilwechsel beginnt
+die Vergleichsreihe neu. Eine bereits bewertete oder gesperrte GPU bleibt
+bei sonst gleicher Vergleichsbasis bis zur erneuten Prüfung von der
+automatischen Auswahl ausgenommen. Im Vorrangbetrieb wird Qwen4 zuerst
+geprüft. Lass dafür die reguläre Leerlaufmessung zu.
+JARVIS benötigt für die Nutzung von Granite keinen laufenden Ollama-Dienst.
+
+- `B1_PREFER_GPU=true` gibt dem bereiten und erlaubten Qwen4 im
+  Automatikdialog Vorrang, auch wenn die CPU schneller antwortet.
+  Last, Akkubetrieb, unzureichende Messqualität oder ein belegter Slot können
+  die GPU sperren. Die nächste Frage wird neu entschieden. Individuelle
+  Projektwahlen, Stimmrechte, die Stufen und alle Freigaben bleiben wirksam.
+  Die CPU erhält keine Werkzeuge oder Rechte zur Zielauswahl.
+- Bei einem Ausfall zwischen Auswahl und Inferenz nutzt der automatische
+  Kurzdialog einmal die CPU, wenn der lokale Router die ausgebliebene
+  Übergabe bestätigt. Das gilt auch bei freigegebenem Sprachdialog.
+  Nach einem unklaren Verbindungsabbruch wird die Frage in diesem Profil
+  nicht automatisch ein zweites Mal zur Inferenz gesendet.
+  Automatisch als Analyse erkannte Fragen können bei bereits gesperrter GPU
+  bis zur Kurzchatgrenze von 4.800 Byte an die CPU gehen. Größere Fragen
+  müssen gekürzt werden. Laufende Analysen, Agentenaufrufe und explizite
+  `/analyse`-Aufträge werden nicht auf der CPU wiederholt.
+- `B1_GPU_IDLE_SECONDS=0` hält Strata nach dem Start geladen, solange der
+  Dienst und die Hardware verfügbar sind. Der Grafikspeicher bleibt belegt.
+  Die [lokale GPU-Koordination](BETRIEB.md#optionaler-vorrang-für-lokale-arbeit)
+  gibt ihn in diesem Modus weder an konkurrierende Aufgaben noch bei einer
+  Bildanfrage ab. Der Bilddienst kann die CPU verwenden. Die Startprüfung
+  wartet bei Speichermangel auf freie Kapazität.
+
+Für den Rückweg stelle die vorherigen Werte wieder her und starte dasselbe
+Profil. Ohne Einträge gelten `B1_CPU_PROFILE=chat-default` für LFM3,
+`B1_PREFER_GPU=false` für die bisherige Wertung und
+`B1_GPU_IDLE_SECONDS=900` für die Freigabe nach 15 Minuten.
+Ein Wechsel der CPU-Referenz verändert die Vergleichskennung. Prüfe eine
+zuvor fest gewählte Zusatzvariante neu, bevor du sie wieder auswählst.
+
 ## Aktualisieren und prüfen
 
 1. Bei einem vorhandenen System die [gesicherte Aktualisierung](UPDATESICHERUNG.md) verwenden. Das Web-Image enthält auch den Router. Webdienst, Router, Strata und Hermes gemeinsam auf den neuen Stand bringen. Das bereits für den CPU-Chat vorgesehene llama.cpp-Image wird auch für optionale GGUF-Dateien verwendet.
@@ -17,9 +79,12 @@ Der Docker-Stack läuft eigenständig auf B1. Für einen ersten Vergleich reiche
 | `B1_AUTO_BENCH=true` | Vergleich bei aktivem lokalem Arbeitsbereich und freigegebener Automatik. Mit `false` pausieren neue Messungen. Gültige Messungen dürfen weiter verwendet werden. |
 | `B1_BENCH_PROFILE=default` | Ein neuer Wert verwirft die bisherige Vergleichsbasis beim nächsten Start. Auch nach Änderungen an Laufzeit oder Kühlung sinnvoll. |
 | `B1_POOL_THREADS=4` | CPU-Threads für den optionalen GGUF-Dienst. |
+| `B1_CPU_PROFILE=chat-default` | Alternativ `granite-4.1-8b` als geprüfte CPU-Reserve. |
+| `B1_PREFER_GPU=false` | Mit `true` hat Qwen4 bei der automatischen Auswahl Vorrang. |
+| `B1_GPU_IDLE_SECONDS=900` | Mit `0` bleibt Strata im laufenden Dienst geladen. |
 | `B1_ANALYSIS_CONTEXT` | 32.768 oder 65.536 für die lokale Analyseroute. Die Zahl in `config/models.json` bezeichnet das große Referenzprofil. |
 
-Die CPU-Referenz ist LFM3 mit 8.192 Token. Die Analyse-Referenz bleibt Qwen4 über den eigenen Strata-Dienst. Ein gleichnamiger LocalAI-Alias und das Qwen4-Compact-Profil des AI Hub sind separate Kandidaten. Der Router beachtet das kleinste gemeldete Fenster und den konfigurierten Höchstwert. Bei 32K stehen unter normaler Last bis zu 28.672 Byte für den geplanten Gesprächskontext bereit. Die Schranke vor der Weitergabe berücksichtigt konservativ UTF-8-Bytes, Nachrichtenzahl, Ausgabelimit und Werkzeugschemata. Sie ist eine Schätzung, kein modellgenauer Tokenizer. Bei Überschreitung wird die Anfrage vor dem Versand abgewiesen. Ein zu kleiner Zusatzkandidat wird vor dem Versand übersprungen.
+Die CPU-Referenz ist standardmäßig LFM3 mit 8.192 Token. Die Analyse-Referenz bleibt Qwen4 über den eigenen Strata-Dienst. Ein gleichnamiger LocalAI-Alias und das Qwen4-Compact-Profil des AI Hub sind separate Kandidaten. Der Router beachtet das kleinste gemeldete Fenster und den konfigurierten Höchstwert. Bei 32K stehen unter normaler Last bis zu 28.672 Byte für den geplanten Gesprächskontext bereit. Die Schranke vor der Weitergabe berücksichtigt konservativ UTF-8-Bytes, Nachrichtenzahl, Ausgabelimit und Werkzeugschemata. Sie ist eine Schätzung, kein modellgenauer Tokenizer. Bei Überschreitung wird die Anfrage vor dem Versand abgewiesen. Ein zu kleiner Zusatzkandidat wird vor dem Versand übersprungen.
 
 ### Hermes und 32K
 
@@ -55,7 +120,7 @@ Unter **Stimmen → Profil bearbeiten → Erweiterter Dialog und Recherche** erl
 
 Im Textchat haben `/schnell` und `/analyse` Vorrang. Im Automatikmodus führen unter anderem „vergleiche“, „erkläre ausführlich“, ein Codeblock oder mehr als 1.100 Zeichen zur Analyse. Bei Sprache zählen zusätzlich Hinweise wie „Schritt für Schritt“ oder mindestens 28 Wörter. Eine ausführliche Antwort darf bis zu 260 Ausgabetoken verwenden, eine kurze bis zu 160, auch wenn Qwen4 beide liefert. Die gesprochene Ausgabe bleibt auf wenige Sätze begrenzt.
 
-Für jeden automatischen Kurzdialog vergleicht JARVIS auf Stufe 3 die verfügbaren Referenzen anhand der aktuellen Bewertungen für Text beziehungsweise Sprache. LFM3 kann ein bereites Qwen4 ablösen, wenn die CPU-Reihe vollständig ist, mindestens 85 Prozent der Gruppe bestanden sind und weder eine globale noch eine Gruppensperre vorliegt. Für zugelassene Zusatzmodelle gilt derselbe Zeitvergleich mit der jeweils besten verfügbaren Referenz. Bei noch offener Erstprüfung von Qwen4 behält das verfügbare, erlaubte Qwen4 seinen bisherigen Vorrang. Bei Last bleibt die CPU als Reserve verfügbar. Die Entscheidung gilt für die einzelne Antwort. JARVIS ändert dabei keine gespeicherten Rechte oder Modellvorgaben.
+Ohne festen GPU-Vorrang vergleicht JARVIS für jeden automatischen Kurzdialog auf Stufe 3 die verfügbaren Referenzen anhand der aktuellen Bewertungen für Text beziehungsweise Sprache. LFM3 kann ein bereites Qwen4 ablösen, wenn die CPU-Reihe vollständig ist, mindestens 85 Prozent der Gruppe bestanden sind und weder eine globale noch eine Gruppensperre vorliegt. Für zugelassene Zusatzmodelle gilt derselbe Zeitvergleich mit der jeweils besten verfügbaren Referenz. Bei noch offener Erstprüfung von Qwen4 behält das verfügbare, erlaubte Qwen4 seinen bisherigen Vorrang. Bei Last bleibt die CPU als Reserve verfügbar. Die Entscheidung gilt für die einzelne Antwort. JARVIS ändert dabei keine gespeicherten Rechte oder Modellvorgaben.
 
 Für Sprache, Dialog, logische Aufgaben und strukturierte Auswahl gibt es getrennte Empfehlungen. Ein Zusatzmodell benötigt mindestens 103 von 114 Treffern, alle Treffer seiner Aufgabengruppe und eine Freigabe für diese Gruppe. Die Qualität ergibt sich zu 65 Prozent aus dem Trefferanteil der Gruppe und zu 35 Prozent aus dem Gesamtergebnis. Bei Text- und Sprachdialogen erhält das qualitativ bessere Modell Vorrang, wenn es im Median höchstens 250 ms und bei p95 höchstens 500 ms länger braucht. Beide Grenzen gelten einschließlich und für dieselbe Aufgabengruppe. Bei gleicher Qualität oder einem größeren Zeitnachteil zählt der Punktwert nach dem bisherigen p95-Abzug. Dann muss die Alternative um mehr als einen Punkt führen. Dialog, Sprache und Auswahl verlangen zusätzlich eine vorgewärmte Variante und höchstens vier Sekunden je Probe dieser Gruppe. Bei kleinen Stichproben entspricht p95 hier dem langsamsten Wert. Das Kontrollzentrum zeigt je Gruppe Treffer, Median, p95, Qualität und Punkte.
 

@@ -122,6 +122,55 @@ class BootstrapTests(unittest.TestCase):
             self.assertRegex(row["sha256"], r"^[0-9a-f]{64}$")
             self.assertTrue(row["url"].startswith("https://"))
 
+    def test_pinned_cpu_is_a_separate_local_import(self):
+        profile = "granite-4.1-8b"
+        row = json.loads(app.MANIFEST.with_name("cpu.json").read_text())[profile]
+        self.assertEqual((row["source"],row["bytes"],row["context"]),("granite4.1:8b",5347914400,8192))
+        self.assertEqual(row["sha256"],"ed902ac9eb6adce5a90c6a08c8ea201b50e23fdc5976d1cd0362006afac5309e")
+        root = self.model.parent
+        old, target = root/"chat-default.gguf", root/(profile+".gguf")
+        old.write_bytes(b"old")
+        (root/"cpu.json").write_text(json.dumps({profile:dict(row,bytes=len(self.data),sha256=self.source["sha256"])}))
+        source = root/row["file"]
+        with patch.dict(os.environ,B1_CPU_PROFILE=profile), patch.multiple(
+                app,MODELS=root,IMPORT=root,MANIFEST=root/"models.json",KEY=self.key), patch.object(
+                app.urllib.request,"build_opener",side_effect=AssertionError), patch.object(app.shutil,"disk_usage") as disk:
+            disk.return_value.free = 7 << 30
+            with self.assertRaises(ValueError):
+                app.main("repair")
+            source.symlink_to(old)
+            with self.assertRaises(ValueError):
+                app.main("repair")
+            source.unlink()
+            source.write_bytes(b"x"*len(self.data))
+            with self.assertRaises(ValueError):
+                app.main("repair")
+            self.assertFalse(target.exists())
+            source.write_bytes(self.data)
+            disk.return_value.free = 1 << 30
+            with self.assertRaises(OSError):
+                app.main("repair")
+            disk.return_value.free = 7 << 30
+            app.main("repair")
+            source.unlink()
+            app.main("check-model")
+            app.main("repair")
+            self.assertEqual(target.read_bytes(),self.data)
+            self.assertIn("Granite 4.1 8B",app.status())
+            target.write_bytes(b"previous")
+            source.write_bytes(self.data)
+            for action in ("repair","prepare"):
+                with self.assertRaises(ValueError):
+                    app.main(action)
+            self.assertEqual(target.read_bytes(),b"previous")
+            self.assertEqual(old.read_bytes(),b"old")
+            self.assertFalse(self.key.exists())
+
+    def test_cpu_profile_is_an_identifier(self):
+        for value in ("../other","chat-quality","granite",""):
+            with patch.dict(os.environ,B1_CPU_PROFILE=value),self.assertRaises(ValueError):
+                app.main("repair")
+
     def test_setup_chat_has_no_published_ports(self):
         compose = (ROOT / "compose.yaml").read_text()
         self.assertNotIn("docker.sock", compose)

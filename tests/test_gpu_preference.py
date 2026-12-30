@@ -1,0 +1,239 @@
+"""Local browser, voice and router doubles. No hardware, user history or model files."""
+import os
+from pathlib import Path
+import time
+import unittest
+from unittest.mock import patch
+
+from app import model_control, model_manager, model_profile, router
+from app.speakers import self_help, voice_settings
+from test_model_management import GOOD
+import test_speakers as base
+
+
+CPU = "granite-4.1-8b"
+
+
+class ReferenceSwitch(base.Rig, unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.startpatch(patch.object(model_manager, "CACHE", Path(self.temp.name)))
+        self.old = self.model.manager
+        self.original = self.front.governor.config()
+        self.startpatch(patch.dict(os.environ, B1_CPU_PROFILE=CPU, B1_PREFER_GPU="true"))
+        self.m = self.model.manager = model_manager.Manager(self.model)
+        self.up.fast_model = CPU
+        self.load = dict(GOOD)
+        self.startpatch(patch.object(self.m, "sample", side_effect=lambda: self.load))
+        for name,ms in (("fast",50), ("analysis",2100)):
+            self.m.rows[name] = [[True,"",ms] for _ in model_manager.TRIALS]
+            self.m.created[name] = int(time.time())
+
+    async def chat(self, prompt="Wie entsteht ein Regenbogen?", mode="auto", status=200):
+        res = await self.post("chat", prompt=prompt, mode=mode, source="typed", skipAutoSearch=True)
+        self.assertEqual(res.status,status)
+        body = await res.read()
+        if status==200:
+            self.assertIn(b"[DONE]",body)
+            self.assertNotIn(b'"error"',body)
+
+    async def test_native_model_and_independent_measurements(self):
+        self.assertNotEqual(self.front.governor.config(), self.original)
+        self.assertNotEqual(self.m.signature,self.old.signature)
+        self.assertTrue(self.m.prefer_gpu)
+        self.assertEqual((await self.model.discover(True))[2], CPU)
+        self.up.fast_model = "chat-default"
+        self.assertIsNone(await self.model.available(True))
+        self.assertEqual(self.m.report()["cpuModel"], "Granite 4.1 8B")
+        self.assertEqual(self_help.named("fast"), "Granite 4.1 8B")
+        self.assertEqual(voice_settings.parse("Stelle Textmodell auf Granite 4.1 8B").value,"dialog/fast")
+        self.assertEqual(voice_settings.parse("Stelle Textmodell auf LFM3").kind,"blocked")
+        self.m.save()
+        self.assertTrue(model_manager.Manager(self.model).complete("fast"))
+        with patch.dict(os.environ,B1_CPU_PROFILE="chat-default"):
+            restored = model_manager.Manager(self.model)
+            self.assertEqual(restored.signature,self.old.signature)
+            self.assertFalse(restored.complete("fast"))
+            self.assertEqual(self.front.governor.config(),self.original)
+            self.assertEqual(voice_settings.parse("Stelle Textmodell auf LFM3").value,"dialog/fast")
+            self.assertEqual(voice_settings.parse("Stelle Textmodell auf Granite").kind,"blocked")
+        with patch.dict(os.environ,B1_ENDPOINT_MODE="remote"):
+            self.assertFalse(model_profile.prefer_gpu())
+        with patch.dict(os.environ,B1_CPU_PROFILE="../../other"):
+            with self.assertRaises(ValueError):
+                model_profile.cpu()
+
+    async def test_gpu_before_faster_cpu_then_recovery_and_manual_choice(self):
+        await self.chat()
+        async with self.model.slot:
+            await self.chat()
+        await self.chat()
+        await self.chat(mode="fast")
+        await self.chat("/schnell Erkläre das noch einmal.")
+        self.assertEqual([body["model"] for _,body in self.up.requests],
+                         ["native-qwen",CPU,"native-qwen",CPU,CPU])
+        self.assertTrue(all("tools" not in body for _,body in self.up.requests))
+
+    async def test_switch_never_erases_unresolved_gpu_blocks(self):
+        for pending in (False,True):
+            with self.subTest(pending=pending):
+                with patch.dict(os.environ,B1_CPU_PROFILE="chat-default"):
+                    baseline = model_manager.Manager(self.model)
+                    baseline.rows["analysis"] = [[True,"",700] for _ in model_manager.TRIALS]
+                    baseline.rows["analysis"][1] = [False,"tool",500]
+                    baseline.created["analysis"] = int(time.time())
+                    if pending:
+                        baseline.restart()
+                    else:
+                        baseline.save()
+                fresh = model_manager.Manager(self.model)
+                self.assertIn("analysis",fresh.review_due)
+                self.assertFalse(fresh.rows["fast"])
+                with patch.object(fresh,"sample",return_value=GOOD):
+                    self.assertFalse(model_control.primary(fresh.report(),"dialog"))
+                    self.assertEqual(fresh.pending(),"analysis")
+                fresh.save()
+                with patch.dict(os.environ,B1_CPU_PROFILE="chat-default"):
+                    self.assertIn("analysis",model_manager.Manager(self.model).review_due)
+
+    async def test_capacity_and_policy_still_apply(self):
+        prefs = model_control.settings(self.front.desk,self.p)
+        def pick(task="dialog", **changes):
+            return model_control.choose(self.m.report(),dict(prefs,**changes),task).name
+        for load in (dict(free=1000),dict(battery=True),dict(cpu=92),dict(gpu={}),
+                     dict(gpu={"mode":"ready","busy":98}),dict(gpu={"mode":"ready","total":6144,"used":6100}),
+                     *(dict(gpu={"mode":mode}) for mode in ("idle","loading","waiting","draining","stopped"))):
+            with self.subTest(load=load),patch.dict(self.load,load):
+                for task in ("dialog","voice","logic"):
+                    self.assertEqual(pick(task),"fast")
+        self.assertEqual(pick(),"analysis")
+        self.assertEqual(pick(dialog="fast"),"fast")
+        self.assertEqual(pick("voice",voice="fast"),"fast")
+        self.assertEqual(pick("voice",speakerLimit=1),"fast")
+        self.assertEqual(pick("voice",planLimit=1),"fast")
+        self.assertEqual(pick(effective=1),"fast")
+        self.m.rows["analysis"][51] = [False,"selection",470]
+        self.assertEqual(pick("selection"),"fast")
+        self.assertEqual(pick(),"analysis")
+        self.m.rows["analysis"][0] = [False,"tool",500]
+        self.assertEqual(pick(),"fast")
+        self.assertEqual(pick("voice"),"fast")
+
+    async def test_gpu_becomes_unavailable_after_selection_without_replay(self):
+        self.up.ready = False
+        await self.chat()
+        self.assertEqual([body["model"] for _,body in self.up.requests],[CPU])
+        self.up.ready = True
+        await self.chat()
+        self.assertEqual(self.up.requests[-1][0],"strata")
+        self.assertEqual(len(self.front.sessions[self.sid]["history"]),2)
+        self.assertEqual(len(self.m.recent["analysis"]),1)
+        self.assertEqual(len(self.m.recent["fast"]),1)
+
+    async def test_reject_after_submission_does_not_repeat(self):
+        with patch.object(self.model,"forward",return_value=router.fail(503,"Abgewiesen")) as send:
+            await self.chat(status=503)
+            self.assertEqual(send.await_count,1)
+
+    async def test_retest_requested_between_choice_and_submission(self):
+        async def stale(front):
+            report=self.m.report()
+            self.m.restart()
+            return report
+        with patch.object(model_control.model_status,"query",side_effect=stale):
+            await self.chat()
+        self.assertIn("analysis",self.m.review_due)
+        self.assertEqual([body["model"] for _,body in self.up.requests],[CPU])
+
+    async def test_revocation_during_discovery_cancels_fallback(self):
+        async def revoke(light):
+            self.assertFalse(light)
+            self.cap(0)
+            return None
+        with patch.object(self.model, "available", side_effect=revoke):
+            res = await self.post("chat",prompt="Wie entsteht Licht?",source="typed",skipAutoSearch=True)
+            self.assertNotEqual(res.status,200)
+            await res.read()
+        self.assertFalse(self.up.requests)
+        self.assertFalse(self.front.sessions[self.sid]["history"])
+
+    async def test_automatic_complex_text_fits_cpu_with_no_tool_retry(self):
+        self.load["gpu"]={"mode":"stopped"}
+        self.up.ready=False
+        await self.chat("Vergleiche zwei verschiedene Farben.")
+        self.assertEqual(self.up.requests[-1][1]["model"],CPU)
+        self.assertNotIn("tools",self.up.requests[-1][1])
+        await self.chat("Vergleiche "+"abc "*1300,status=503)
+        await self.chat("/analyse Vergleiche beide Farben.",status=503)
+        self.assertEqual(len(self.up.requests),1)
+
+    async def test_automatic_comparison_with_late_catalog_loss(self):
+        self.up.ready = False
+        self.front.cache = (0,{})
+        await self.chat("Vergleiche Rot und Blau.")
+        self.assertEqual([body["model"] for _,body in self.up.requests],[CPU])
+
+    async def test_text_analysis_falls_back_only_before_inference(self):
+        self.cap(2)
+        self.up.ready = False
+        with patch.object(self.front,"state",return_value={"quality":True,"hermes":True}):
+            await self.chat("Vergleiche Rot und Blau.")
+        self.assertEqual([body["model"] for _,body in self.up.requests],[CPU])
+        self.assertNotIn("tools",self.up.requests[-1][1])
+
+    async def test_automatic_comparison_checks_session_after_status(self):
+        self.cap(2)
+        session = self.front.sessions[self.sid]
+        async def expire():
+            session["expiry"] = 0
+            return {"quality":True, "hermes":True}
+        with patch.object(self.front,"state",side_effect=expire):
+            res=await self.post("chat",prompt="Vergleiche Rot und Blau.",source="typed",skipAutoSearch=True)
+            self.assertNotEqual(res.status,200)
+            await res.read()
+        self.assertFalse(self.up.requests)
+        self.assertFalse(session["history"])
+
+    async def test_automatic_comparison_still_uses_approved_agent(self):
+        await self.chat("Vergleiche Rot und Blau.")
+        self.assertEqual([engine for engine,_ in self.up.requests],["hermes"])
+        self.up.requests.clear()
+        self.cap(2)
+        with self.front.desk.db:
+            self.front.desk.db.execute("INSERT OR REPLACE INTO model_preferences VALUES(?,1,'auto','auto','',1)",(self.p,))
+        await self.chat("Vergleiche "+"abc "*1300)
+        self.assertEqual([engine for engine,_ in self.up.requests],["strata"])
+
+    async def test_speaker_requires_a_personal_grant(self):
+        self.register(rights=["context"])
+        await self.arm("browser")
+        self.bypass_signal()
+        self.h.selection.delay=.001
+        self.up.message={"content":"Reis braucht je nach Sorte etwa zwanzig Minuten."}
+        self.assertEqual((await self.speak()).status,200)
+        self.assertEqual(self.up.requests[-1][1]["model"],CPU)
+
+    async def test_verified_voice_prefers_qwen_and_loses_the_gpu(self):
+        self.register(rights=["context","deep"])
+        await self.arm("browser")
+        self.bypass_signal()
+        self.h.selection.delay=.001
+        self.up.message={"content":"Reis braucht je nach Sorte etwa zwanzig Minuten."}
+        self.assertEqual((await self.speak()).status,200)
+        self.assertEqual(self.up.requests[-1][0],"strata")
+        self.text="Wie lange kochen Kartoffeln?"
+        self.up.ready=False
+        self.assertEqual((await self.speak(2)).status,200)
+        self.assertEqual([body["model"] for _,body in self.up.requests],["native-qwen",CPU])
+        self.assertNotIn("tools",self.up.requests[-1][1])
+
+    async def test_voice_does_not_retry_after_inference_rejection(self):
+        self.register(rights=["context","deep"])
+        await self.arm("browser")
+        self.bypass_signal()
+        self.h.selection.delay=.001
+        with patch.object(self.model,"forward", return_value=router.fail(503,"Abgewiesen")) as send:
+            response=await self.speak()
+            await response.read()
+            self.assertEqual(send.await_count,1)
+            self.assertEqual(send.await_args.args[2],"chat-quality")

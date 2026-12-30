@@ -163,6 +163,13 @@ export B1_MODEL_CATALOG="" B1_LOCAL_PROFILES=""
 B1_ASR=${B1_ASR:-$(read_value B1_ASR)}
 export B1_ASR=${B1_ASR:-auto}
 B1_MODEL_MANAGEMENT=${B1_MODEL_MANAGEMENT:-$(read_value B1_MODEL_MANAGEMENT)}
+B1_CPU_PROFILE=${B1_CPU_PROFILE:-$(read_value B1_CPU_PROFILE)}
+B1_PREFER_GPU=${B1_PREFER_GPU:-$(read_value B1_PREFER_GPU)}
+export B1_CPU_PROFILE=${B1_CPU_PROFILE:-chat-default} B1_PREFER_GPU=${B1_PREFER_GPU:-false}
+case "$action" in start|offline|offline-cameras|install|offline-import|setup|chat|ask|doctor|smoke|cpu-check)
+  case "$B1_CPU_PROFILE" in chat-default|granite-4.1-8b) ;; *) echo "Ungültiges CPU-Profil." >&2; exit 1 ;; esac
+  case "$B1_PREFER_GPU" in true|false) ;; *) echo "Ungültige GPU-Vorgabe." >&2; exit 1 ;; esac ;;
+esac
 B1_ANALYSIS_CONTEXT=${B1_ANALYSIS_CONTEXT:-$(read_value B1_ANALYSIS_CONTEXT)}
 export B1_MODEL_MANAGEMENT=${B1_MODEL_MANAGEMENT:-true} B1_ANALYSIS_CONTEXT=${B1_ANALYSIS_CONTEXT:-65536}
 case "$action" in start|offline|offline-cameras|install|offline-import)
@@ -399,6 +406,11 @@ model_files() {
   fi
 }
 cpu_files() {
+  if test "$B1_CPU_PROFILE" = granite-4.1-8b; then
+    # Local-only profile. Never consult the download catalogue for the other CPU.
+    runjob -e B1_IMPORT_ONLY=1 prepare "$1" || return 1
+    return 0
+  fi
   if runjob -e B1_IMPORT_ONLY=1 prepare check-model; then
     if test "$1" = repair; then return; fi
   else
@@ -570,7 +582,7 @@ start_candidates() {
 }
 start_all() {
   model_files
-  cpu_files repair || echo "Warnung · LFM3 nicht verifiziert." >&2
+  cpu_files repair || { echo "CPU-Modell nicht verifiziert. Start abgebrochen." >&2; return 1; }
   camera_start
   launch 180 fast
   if test -f .local/web.ready; then
@@ -625,7 +637,8 @@ case "$action" in
     compose --profile '*' ps -a
     runjob check app.checks quick || failed=1
     ;;
-  chat) launch 180 fast
+  chat) B1_IMPORT_ONLY=1 cpu_files repair || exit 1
+    launch 180 fast
     compose run --rm --no-deps --pull never -e "B1_GPU_STATUS=Treiber $driver, VRAM $vram MiB" assistant chat ;;
   ask) shift; test "$#" -gt 0 || exit 2
     printf '%s\n' "$*" | runjob -e "B1_GPU_STATUS=Treiber $driver, VRAM $vram MiB" assistant ask ;;

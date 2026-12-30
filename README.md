@@ -141,7 +141,7 @@ Für Qwen4 fallen rund 37,3 GB Downloads plus Aufbereitung an. Für eine Erstins
 
 | Beispiel in der Weboberfläche | Verarbeitung |
 | --- | --- |
-| „Was fehlt beim Setup?“ oder `/schnell …` | Lokale Kurzroute mit LFM3-1.7B Q4_K_M als Referenz. 8.192 Token, ein Slot, vier CPU-Threads als Ausgangspunkt |
+| „Was fehlt beim Setup?“ oder `/schnell …` | Lokale CPU-Reserve mit LFM3 oder [Granite 4.1 8B](docs/MODELLMANAGEMENT.md#gpu-vorrang-und-cpu-reserve). 8.192 Token, ein Slot, vier CPU-Threads als Ausgangspunkt |
 | „Analysiere gründlich …“ oder `/analyse …` | Qwen4 über Strata. Standard 65.536 Token mit Hermes und zwei lesenden B1-Werkzeugen. Optional reine Textanalyse mit 32.768 Token ohne Agent. Ein Slot, 1.024 MiB VRAM-Reserve, `int8`-KV. |
 | „Arbeit → Sehen“ | Separates Qwen3-VL-2B mit Q4_K_M und F16-Bildprojektor auf Abruf. CPU-Fallback und lokale OCR. `/bildsuche Grundplatte` durchsucht das Projekt. |
 | „Suche im Web nach Polarlichtern“, „Recherchiere …“ oder `/web …` | Getrennter Dienst sucht und liest bis zu drei öffentliche Treffer ohne Rückfrage. Er zeigt Textauszüge und verlinkte Quellen |
@@ -208,7 +208,7 @@ Für einen Start ohne Recherchedienst `B1_WEB_ENABLED=false ./b1 start` verwende
 | `./b1 listener-station` | Optionaler ALSA-Dauerbetrieb auf B1. Der Container wartet auf eine gültige Stationsfreigabe. Mit `./b1 listener-off` anhalten. |
 | `./b1 browser-test` | Chromium mit simulierten Diensten und Mikrofon ohne Netz im Testcontainer |
 | `./b1 smoke` | Echte Dienste prüfen, Sprachtest und Werkzeugaufruf durchführen, Latenzen messen |
-| `./b1 memory-check` | Lokale Suche, Skill-Prüfung, Korrektur, Rücknahme, Neustart der Testdatenbank und LFM3 mit synthetischen Beispielen prüfen |
+| `./b1 memory-check` | Lokale Suche, Skill-Prüfung, Korrektur, Rücknahme, Neustart der Testdatenbank und CPU-Referenz mit synthetischen Beispielen prüfen |
 | `./b1 vision-check` | Zwei synthetische Testbilder mit dem lokalen Bildmodell auswerten, Laufzeit und tatsächlich verwendeten Dienst anzeigen |
 | `./b1 work-check` | Dokumente, Belege, Graph, Anwendungen, Browser, Python und Automatik mit synthetischen Daten prüfen |
 | `./b1 web-check` | Eine öffentliche Suche nach „Polarlicht“ ausführen und die Zahl lesbarer Ergebnisse prüfen |

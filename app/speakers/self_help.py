@@ -182,7 +182,8 @@ def navigation(front, session, topic, ctx=None):
 
 
 def named(model):
-    return {"fast": "LFM3", "analysis": "Qwen4", "auto": "automatisch"}.get(model, model)
+    from ..model_profile import cpu_label
+    return {"fast": cpu_label(), "analysis": "Qwen4", "auto": "automatisch"}.get(model, model)
 
 
 async def models(front, p, ctx):

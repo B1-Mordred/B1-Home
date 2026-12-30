@@ -202,9 +202,9 @@ class ModelSources(RepositoryFixture):
             repo.validate_paths([name])
 
 
-class VoiceManifests(RepositoryFixture):
-    def test_tracked_voice_manifests_only_enter_the_web_archive(self):
-        names = {"config/voice.json", "config/voices.json"}
+class ModelManifests(RepositoryFixture):
+    def test_tracked_model_manifests_only_enter_the_web_archive(self):
+        names = {"config/voice.json", "config/voices.json", "config/cpu.json"}
         (self.root / "config").mkdir()
         for name in names:
             (self.root / name).write_text("{}\n")
@@ -215,7 +215,8 @@ class VoiceManifests(RepositoryFixture):
         for suite in ("team", "web", "browser"):
             with self.subTest(suite=suite), tarfile.open(fileobj=io.BytesIO(verify.archive(suite, snap))) as archive:
                 self.assertEqual(names.intersection(archive.getnames()), names if suite == "web" else set())
-        for path in ("config/voices.local.json", "config/other.json", "config/sub/voices.json"):
+        for path in ("config/voices.local.json", "config/cpu.local.json", "config/sub/cpu.json",
+                     "config/other.json", "config/sub/voices.json"):
             with self.subTest(path=path), self.assertRaises(ValueError):
                 repo.validate_paths([path])
 

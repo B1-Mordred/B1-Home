@@ -62,6 +62,8 @@ services:
       <<: [*routing, *memory]
       B1_PORT: "${B1_PORT:-8787}"
       B1_CINEMA_READY: "${B1_CINEMA_READY:-false}"
+      B1_CPU_PROFILE: "${B1_CPU_PROFILE:-chat-default}"
+      B1_PREFER_GPU: "${B1_PREFER_GPU:-false}"
       B1_VISION_ENABLED: "${B1_VISION_ENABLED:-true}"
       B1_VISION_GPU: "${B1_VISION_GPU:-auto}"
       B1_CAMERAS_ENABLED: "${B1_CAMERAS_ENABLED:-false}"
@@ -350,6 +352,8 @@ services:
       <<: *routing
       B1_STRATA_ID: "${B1_STRATA_ID:-}"
       B1_MODEL_CATALOG: "${B1_MODEL_CATALOG:-}"
+      B1_CPU_PROFILE: "${B1_CPU_PROFILE:-chat-default}"
+      B1_PREFER_GPU: "${B1_PREFER_GPU:-false}"
       B1_LOCAL_PROFILES: "${B1_LOCAL_PROFILES:-}"
       B1_MODEL_MANAGEMENT: "${B1_MODEL_MANAGEMENT:-true}"
       B1_AUTO_BENCH: "${B1_AUTO_BENCH:-true}"

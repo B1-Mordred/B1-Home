@@ -145,6 +145,10 @@ async function refresh(){
     const revision=window.dialogLearning?.revision();
     const s=await (await pending).json();
     if(!active||turn!==statusRevision)return;
+    if(s.cpuModel){
+      $("cpuModel").textContent=s.cpuModel+" · CPU";
+      $("mode").querySelector('[value="fast"]').textContent="Kurz · "+s.cpuModel;
+    }
     for(const id of ["fast","hermes","quality","voice","search"]){
       $(id).classList.toggle("live",!!s[id]);$(id).parentNode.title=s[id]?"Bereit":"Nicht bereit";
     }

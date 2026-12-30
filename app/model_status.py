@@ -8,9 +8,10 @@ import time
 import aiohttp
 
 from .common import auth, key
+from . import model_profile
 
 
-MODELS = {"fast":"LFM3", "gpu":"Qwen4", "vision":"Qwen3-VL", "embeddings":"E5",
+MODELS = {"fast":model_profile.cpu_label(), "gpu":"Qwen4", "vision":"Qwen3-VL", "embeddings":"E5",
           "whisper":"Whisper", "wake":"openWakeWord", "piper":"Piper",
           "voices":"Piper Emotional", "nano":"Cohere Nano", "2b":"Cohere 2B",
           "cohere":"Cohere-Dienst", "pool":"Zusatzmodelle"}

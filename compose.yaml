@@ -15,6 +15,8 @@ x-python: &python
 services:
   prepare:
     <<: *python
+    environment:
+      B1_CPU_PROFILE: "${B1_CPU_PROFILE:-chat-default}"
     profiles: [install]
     user: "0:65532"
     command: ["prepare"]
@@ -22,6 +24,7 @@ services:
     volumes:
       - ./bootstrap:/src/bootstrap:ro
       - ./config/models.json:/src/config/models.json:ro
+      - ./config/cpu.json:/src/config/cpu.json:ro
       - ./.local/import:/import:ro
       - small:/models
       - credentials:/keys
@@ -36,9 +39,9 @@ services:
       - credentials:/keys:ro
     command:
       - -m
-      - /models/chat-default.gguf
+      - "/models/${B1_CPU_PROFILE:-chat-default}.gguf"
       - --alias
-      - chat-default
+      - "${B1_CPU_PROFILE:-chat-default}"
       - --host
       - 0.0.0.0
       - --port
@@ -70,6 +73,8 @@ services:
 
   assistant:
     <<: *python
+    environment:
+      B1_CPU_PROFILE: "${B1_CPU_PROFILE:-chat-default}"
     profiles: [cli]
     user: "65532:65532"
     depends_on:
@@ -89,6 +94,7 @@ services:
     volumes:
       - ./bootstrap:/src/bootstrap:ro
       - ./config/models.json:/src/config/models.json:ro
+      - ./config/cpu.json:/src/config/cpu.json:ro
       - ./tests:/src/tests:ro
       - ./compose.yaml:/src/compose.yaml:ro
 

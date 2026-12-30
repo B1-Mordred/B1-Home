@@ -20,6 +20,14 @@ MODELS = Path("/models")
 MANIFEST = Path(__file__).resolve().parents[1] / "config" / "models.json"
 BASE = "http://fast:8080/v1"
 LIMIT = 1536
+IMPORT = Path("/import")
+
+
+def cpu_profile():
+    name = os.getenv("B1_CPU_PROFILE", ALIAS)
+    if name not in (ALIAS, "granite-4.1-8b"):
+        raise ValueError("Unbekanntes CPU-Profil.")
+    return name
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -43,30 +51,38 @@ def checksum(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def prepare(source, target, key, fetch, *, repair=False):
+def prepare(source, target, key, fetch, *, repair=False, local_only=False):
     """Only invoked by the install container. Never publish an unverified file."""
     expected = source["sha256"]
     if not re.fullmatch(r"[a-f0-9]{64}", expected):
         raise ValueError("Ungültige Prüfsumme im Modellverzeichnis.")
-    if target.is_symlink() or (repair and target.exists() and checksum(target) != expected):
+    if target.is_symlink() or (target.exists() and not target.is_file()):
         raise ValueError("Vorhandenes Gesprächsmodell prüfen.")
-    if not target.is_file() or checksum(target) != expected:
-        if shutil.disk_usage(target.parent).free < 1_500_000_000:
+    verified = target.is_file() and checksum(target) == expected
+    if (repair or local_only) and target.exists() and not verified:
+        raise ValueError("Vorhandenes Gesprächsmodell prüfen.")
+    if not verified:
+        limit = source["bytes"] if local_only else 1_500_000_000
+        if shutil.disk_usage(target.parent).free < limit + (1024**3 if local_only else 0):
             raise OSError("Zu wenig Speicherplatz für das Gesprächsmodell.")
-        url = "https://huggingface.co/{repository}/resolve/{revision}/{file}".format(**source)
-        print("Lade das lokale Sprachmodell (ca. 1,1 GB) …", flush=True)
+        url = None if local_only else "https://huggingface.co/{repository}/resolve/{revision}/{file}".format(**source)
+        print("Bereite das lokale Sprachmodell vor …", flush=True)
         tmp = tempfile.NamedTemporaryFile(dir=target.parent,delete=False)
         partial = Path(tmp.name)
         try:
             with tmp as stream, fetch(url, timeout=90) as response:
                 while chunk := response.read(1024 * 1024):
-                    if stream.tell() + len(chunk) > 1_500_000_000:
+                    if stream.tell() + len(chunk) > limit:
                         raise ValueError("Gesprächsmodell zu groß.")
                     stream.write(chunk)
+                if local_only and stream.tell() != limit:
+                    raise ValueError("Unvollständiges CPU-Modell.")
+                stream.flush()
+                os.fsync(stream.fileno())
             if checksum(partial) != expected:
                 raise ValueError("SHA-256 stimmt nicht. Modell bleibt deaktiviert.")
             partial.chmod(0o640)
-            if repair:
+            if repair or local_only:
                 os.link(partial, target)
             else:
                 partial.replace(target)
@@ -115,7 +131,8 @@ def progress():
 
 def status():
     gpu = os.environ.get("B1_GPU_STATUS", "nicht geprüft")
-    return progress()+("Docker läuft. LFM3-1.7B Q4_K_M läuft lokal per llama.cpp auf der CPU. "
+    name = "LFM3-1.7B" if cpu_profile() == ALIAS else "Granite 4.1 8B"
+    return progress()+(f"Docker läuft. {name} Q4_K_M läuft lokal per llama.cpp auf der CPU. "
             f"NVIDIA: {gpu}. Der Basischat prüft weder Hermes noch Strata oder Qwen4. "
             "Befehle im Projekt: ./b1 doctor prüft den Basischat, ./b1 stop stoppt ihn, "
             "./b1 start startet ihn offline, ./b1 test prüft den Code. "
@@ -156,7 +173,7 @@ def answer(query, history):
         remaining -= cost
         previous[0:0] = turn
     result = api("/chat/completions", {
-        "model": ALIAS, "messages": messages + previous + [question],
+        "model": cpu_profile(), "messages": messages + previous + [question],
         "stream": False, "temperature": 0.1, "top_k": 50, "repeat_penalty": 1.1,
         "max_tokens": 320, "chat_template_kwargs": {"enable_thinking": False},
     })
@@ -167,30 +184,33 @@ def answer(query, history):
 
 
 def main(action):
+    profile = cpu_profile()
     if action in ("prepare", "check-model", "repair"):
-        source = json.loads(MANIFEST.read_text())[ALIAS]
-        target = MODELS / (ALIAS + ".gguf")
+        local_only = profile != ALIAS
+        manifest = MANIFEST.with_name("cpu.json") if local_only else MANIFEST
+        source = json.loads(manifest.read_text())[profile]
+        target = MODELS / (profile + ".gguf")
         if action == "check-model":
             if target.is_symlink() or not target.is_file() or checksum(target) != source["sha256"]:
                 raise SystemExit(3)
             return
-        client = urllib.request.build_opener(urllib.request.ProxyHandler({}), HttpsOnly())
         def fetch(url, timeout):
-            local = Path("/import") / source["file"]
-            if local.is_symlink() or local.parent != Path("/import"):
+            local = IMPORT / source["file"]
+            if local.is_symlink() or local.parent != IMPORT:
                 raise ValueError("Ungültiger lokaler Import.")
             if local.is_file():
-                return local.open("rb")
-            if os.getenv("B1_IMPORT_ONLY") == "1":
+                return os.fdopen(os.open(local, os.O_RDONLY | os.O_NOFOLLOW), "rb")
+            if local_only or os.getenv("B1_IMPORT_ONLY") == "1":
                 raise ValueError("Offline-Datei fehlt.")
+            client = urllib.request.build_opener(urllib.request.ProxyHandler({}), HttpsOnly())
             return client.open(url, timeout=timeout)
-        prepare(source, target, KEY, fetch, repair=action == "repair")
+        prepare(source, target, KEY, fetch, repair=action == "repair", local_only=local_only)
         return
-    if not any(model["id"] == ALIAS for model in api("/models")["data"]):
-        raise ValueError("Alias chat-default fehlt.")
+    if not any(model["id"] == profile for model in api("/models")["data"]):
+        raise ValueError("Gewähltes CPU-Profil fehlt.")
     if action == "smoke":
         answer("Antworte mit einem kurzen deutschen Gruß.", [])
-        print("OK – chat-default hat eine Textantwort geliefert.")
+        print(f"OK – {profile} hat eine Textantwort geliefert.")
     elif action == "ask":
         print(answer(sys.stdin.read(LIMIT + 2), []))
     elif action == "chat":

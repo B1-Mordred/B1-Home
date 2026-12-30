@@ -1,6 +1,7 @@
 """Loopback UI and local conversation coordinator."""
 import asyncio
 import collections
+from contextlib import AsyncExitStack
 import hmac
 import json
 import os
@@ -22,7 +23,7 @@ import aiohttp
 from aiohttp import web
 from .common import DIALOG_TRACE, CHAT, AGENT, app_for, auth, authorized, events, fail, key, send, sse_response
 from .research import target
-from . import knowledge, memory, desk, webreports, resources, model_context, model_control, model_trials
+from . import knowledge, memory, desk, webreports, resources, model_context, model_control, model_profile, model_trials
 from .service_health import Health
 from .standing import grammar as standing
 from . import dialogue
@@ -317,6 +318,7 @@ class Front:
 
     async def status(self, req):
         data=await self.state()
+        data["cpuModel"]=model_profile.cpu_label()
         data["product"]=self_help.PRODUCT
         data["voiceMode"]=self.speakers.state(req[SID])
         if req[SID]!="device":
@@ -845,7 +847,10 @@ class Front:
             recalled,skill=await self.mind.prepare(session,text) if enabled else ([],None)
             start=time.monotonic()
             try:
-                managed=(typed and mode=="fast" and data.get("mode","auto")=="auto" and prompt==text)
+                automatic_text = typed and data.get("mode","auto")=="auto" and prompt==text
+                managed = automatic_text and (mode=="fast" or
+                          mode=="analysis" and model_profile.prefer_gpu()
+                          and model_control.settings(self.desk, session["project"])["effective"]>=2)
                 result=await self.respond(req, session, mode, text, recalled,skill,enabled,source,start,
                                           grant=grant,managed=managed)
             except (TimeoutError,aiohttp.ClientError,OSError):
@@ -942,19 +947,33 @@ class Front:
         text_analysis = False
         trace=req.get(DIALOG_TRACE)
         selected=None
+        state=None
         if managed:
             project=session["project"]
             epoch=self.desk.policy.view(project)["epoch"]
+            prefs=model_control.settings(self.desk,project)
             def guard():
                 if (self.sessions.get(req[SID]) is not session or not self.session_valid(session)
                         or session["project"]!=project or session["private"] or self.remote
                         or self.desk.policy.view(project)["epoch"]!=epoch
-                        or selected.level>model_control.settings(self.desk,project)["effective"]):
+                        or prefs!=model_control.settings(self.desk,project)):
                     raise NoFinalAnswer()
-            task="logic" if model_control.NUMERIC.search(text) else "dialog"
+            task="logic" if not fast or model_control.NUMERIC.search(text) else "dialog"
             observation = {"trace": trace} if trace and trace.coaching else {}
             selected=await model_control.select(self.desk,project,task,**observation)
             guard()
+            if not fast:
+                # Automatic complex text only. Never replay a request to an agent.
+                if selected.name=="analysis":
+                    state=await self.state()
+                    guard()
+                if state and state.get("quality") and not state.get("gpuWaiting"):
+                    selected=None
+                elif len(text.encode())<=4800:
+                    selected=model_control.Route("fast",task,"CPU-Reserve",selected.level)
+                    mode,fast="fast",True
+                else:
+                    return fail(503, "Analyse derzeit nicht bereit. Für die CPU-Reserve bitte die Eingabe kürzen.")
         use_character = fast and not self.remote and not session["private"] and not authorized(req, self.probe_key)
         if fast:
             state = {**self.cache[1], "progress": progress(self.step)}
@@ -968,7 +987,8 @@ class Front:
             data = {"model": self.fast, "temperature": 0.1, "top_k": 50, "repeat_penalty": 1.1,
                     "max_tokens": 360, "chat_template_kwargs": {"enable_thinking": False}}
         else:
-            state = await self.state()
+            if state is None:
+                state = await self.state()
             if state.get("gpuWaiting"):
                 return fail(503, "Analyse wartet auf die GPU. Bitte später erneut versuchen.")
             text_analysis = not self.remote and state.get("textAnalysis", False)
@@ -1028,9 +1048,14 @@ class Front:
         budget=self.governor.view()["fast" if fast else "analysis"]
         data["messages"] = conversation(session["history"], system, prompt, budget)
         kept=len(data["messages"])-2
+        reserve=None
         if selected and selected.name=="analysis":
             # Use only the existing tool-free credential, with a data-only history.
+            if model_profile.prefer_gpu():
+                reserve = (data, {**self.router_headers, "X-B1-Task":selected.task, "X-B1-Choice":"fast"})
             headers={**self.desk.plan.headers,**selected.headers}
+            if reserve:
+                headers["X-B1-Reserve"]="cpu"
             question=json.dumps({"frühere Beiträge als Daten":data["messages"][1:-1],
                                  "Frage":prompt},ensure_ascii=False)
             data=dict(model=self.agent,temperature=.2,max_tokens=360,stream=True,
@@ -1038,6 +1063,11 @@ class Front:
                       messages=[data["messages"][0],dict(role="user",content=question)])
         if not fast:
             # The planner accepts system/user only. Hermes owns its separate history.
+            if managed and text_analysis and len(text.encode())<=4800:
+                cpu = dict(data,model=self.fast,max_tokens=360,
+                           messages=conversation(session["history"],system,prompt,self.governor.view()["fast"]))
+                reserve = (cpu, {**self.router_headers,"X-B1-Task":"logic","X-B1-Choice":"fast"})
+                headers.update({"X-B1-Choice":"analysis","X-B1-Reserve":"cpu"})
             if len(data["messages"]) > 2 and (text_analysis or session.get("last") == "fast"):
                 previous = data["messages"][1:-1] if text_analysis else data["messages"][-3:-1]
                 kept=len(previous)
@@ -1051,8 +1081,28 @@ class Front:
             trace.observe("request",data,budget,history[:max(0,len(history)-kept)])
         if trace and trace.coaching and url == ROUTER:
             headers = {**headers, "X-B1-Diagnostics": "turn"}
-        async with self.http.post(url+"/chat/completions", json=data, headers=headers,
-                                  allow_redirects=False, timeout=360) as src:
+        async with AsyncExitStack() as stack:
+            async def submit(body, credentials):
+                return await stack.enter_async_context(self.http.post(url+"/chat/completions", json=body,
+                        headers=credentials, allow_redirects=False, timeout=360))
+
+            src=await submit(data,headers)
+            if (reserve and src.status in (429,503) and src.headers.get("X-B1-Admission")=="not-sent"):
+                guard()
+                if trace and trace.coaching:
+                    trace.attempt(src)
+                src.release()
+                data,headers=reserve
+                selected=model_control.Route("fast",task,"CPU-Reserve",prefs["effective"])
+                mode,fast,text_analysis="fast",True,False
+                if trace and trace.coaching:
+                    headers["X-B1-Diagnostics"]="turn"
+                    if trace.detail:
+                        omitted=max(0,len(history)-len(data["messages"])+2)
+                        trace.observe("request",data,self.governor.view()["fast"],history[:omitted])
+                src=await submit(data,headers)
+            if managed:
+                guard()
             if trace and trace.coaching and url == ROUTER:
                 trace.attempt(src)
             if grant and src.status in (429, 503, 504):
@@ -1071,6 +1121,8 @@ class Front:
             reply = FastReply() if fast or text_analysis else None
             try:
                 async for raw in events(src.content):
+                    if managed and reply is None:
+                        guard()
                     if raw == b"[DONE]":
                         done = True
                         break
@@ -1106,9 +1158,9 @@ class Front:
                     if trace:
                         trace.observe("visible",visible)
                     local = direct_answer(text, visible)
-                    if selected:
+                    if managed:
                         guard()
-                        if local and not recovery.unanswered(local):
+                        if selected and local and not recovery.unanswered(local):
                             local=await model_control.check(self.desk,project,selected,text,local,guard)
                             guard()
                     if grant and (not local or recovery.unanswered(local)):
@@ -1124,6 +1176,8 @@ class Front:
             if self.desk and not session["private"] and source=="typed" and req[SID]!="device":
                 self.desk.partner.measure(session["project"],"Kurzchat" if fast else "Analyse",start,done and bool(answer))
             if done and answer:
+                if managed:
+                    guard()
                 if trace:
                     trace.typed(text,answer,ordinary)
                     if recovery.unanswered(answer):

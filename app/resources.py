@@ -8,7 +8,7 @@ import re
 import stat
 import time
 
-from . import model_context
+from . import model_context, model_profile
 
 METER=Path("/meter/gpu.json")
 DEMAND=Path("/demand/analysis")
@@ -131,6 +131,7 @@ class Governor:
         path=Path("/srv/config/models.json")
         if path.is_file():
             params.append(path.read_text())
+        model_profile.stamp(params)
         return hashlib.sha256(json.dumps(params).encode()).hexdigest()[:16]
 
     def benchmark_due(self,plan,engine):

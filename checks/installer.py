@@ -41,6 +41,7 @@ case "$*" in
 esac
 if test "$1" = context; then echo unix:///var/run/docker.sock; fi
 case "$*" in *--entrypoint*nvidia-smi*) if test -n "$GPU_FAIL"; then exit 1; fi ;; esac
+case "$*" in *"prepare repair"*) if test -n "$CPU_FAIL"; then exit 1; fi ;; esac
 exit 0
 ''')
         self.exe("nvidia-smi",'''#!/bin/sh
@@ -477,6 +478,25 @@ esac
         self.assertNotIn(" pull ",calls)
         self.assertIn("--no-build",calls)
         self.assertEqual((self.root/".local/keys/login").read_text(),key)
+
+    def test_pinned_granite_precedes_start_even_in_cli(self):
+        self.env.update(B1_CPU_PROFILE="granite-4.1-8b",B1_PREFER_GPU="true",B1_GPU_IDLE_SECONDS="0")
+        for action in ("offline","chat"):
+            calls=self.invoke(action)
+            self.assertLess(calls.index("B1_IMPORT_ONLY=1 prepare repair"),calls.index("--wait-timeout 180 fast"))
+            self.assertNotIn(" download ",calls)
+            self.assertNotIn(" pull ",calls)
+            self.env["CPU_FAIL"]="1"
+            self.assertNotIn("--wait-timeout 180 fast",self.invoke(action,False))
+            del self.env["CPU_FAIL"]
+        self.assertIn("B1_IMPORT_ONLY=1 prepare prepare",self.invoke("offline-import"))
+        for key,bad in (("B1_CPU_PROFILE","../unknown"),("B1_PREFER_GPU","ture")):
+            previous=self.env[key]
+            self.env[key]=bad
+            self.assertNotIn("--wait-timeout 180 fast",self.invoke("offline",False))
+            self.invoke("status")
+            self.invoke("stop")
+            self.env[key]=previous
 
     def test_local_research_profile_and_pairing_admin(self):
         self.invoke("install")

@@ -640,7 +640,7 @@
     $("aiPanel").hidden=!manager?.policy;
     if(manager?.enabled){
       const tasks={voice:"Sprache",dialog:"Dialog",logic:"Logik",selection:"Zielauswahl"};
-      const name=id=>({fast:"LFM3 · CPU",analysis:"Qwen4 · Strata",auto:"Automatisch"})[id]||id;
+      const name=id=>({fast:manager.cpuModel?manager.cpuModel+" · CPU":"CPU",analysis:"Qwen4 · Strata",auto:"Automatisch"})[id]||id;
       if(manager.policy){
         const p=manager.policy;
         for(const [k,v] of Object.entries(manager.routes)){
@@ -651,6 +651,7 @@
             reason+(v.suggestion?" · Empfehlung "+suggestion:""));
         }
         $("aiLimit").textContent="Modellwahl wirksam bis Stufe "+p.effective+" · Aufträge bis Stufe "+p.planLimit+" · "+manager.reviews+" lokale Zweitprüfungen seit Routerstart";
+        if(manager.preferGPU)$("aiLimit").textContent+=" · Im Automatikmodus hat Qwen4 Vorrang. Als Reserve dient "+name("fast");
         options("aiLevel",["0 · Feste Route","1 · Empfehlungen ansehen","2 · Qwen4 oder manuelle Wahl",
           "3 · Nach Qualität und Last wählen","4 · Unsichere Antworten erneut prüfen"]
           .map((label,i)=>[i,label]).slice(0,s.policy.maximum+1));
@@ -698,7 +699,8 @@
       const engines={fast:"Kurzchat",analysis:"Analyse",both:"Beide"};
       block($("benches"),"Lokale Modellwahl · "+manager.context+" Token",
         [manager.automatic && s.automation ? "Automatischer Vergleich im Leerlauf" : "Automatik pausiert",
-          "Text und Sprache · Bessere Qualität hat Vorrang bis +250 ms im Median und +500 ms bei p95",
+          manager.preferGPU?"Text und Sprache · Qwen4 bei Freigabe und Bereitschaft, sonst "+name("fast"):
+            "Text und Sprache · Bessere Qualität hat Vorrang bis +250 ms im Median und +500 ms bei p95",
           "KI-Zielauswahl · über 95 % Treffer und alle Schutzfälle richtig · Vorschläge ab Stufe 2 · kritische Ziele ab Stufe 3 mit Bestätigung",
           manager.preferFast?"Kurze Sprachroute nach Vergleich bevorzugt":"",
           manager.invalid?"Zusatzmodelle gesperrt. Prüfsumme prüfen.":"",

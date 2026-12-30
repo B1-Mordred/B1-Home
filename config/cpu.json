@@ -1,0 +1,9 @@
+{
+  "granite-4.1-8b": {
+    "source": "granite4.1:8b",
+    "file": "granite-4.1-8b-Q4_K_M.gguf",
+    "bytes": 5347914400,
+    "sha256": "ed902ac9eb6adce5a90c6a08c8ea201b50e23fdc5976d1cd0362006afac5309e",
+    "context": 8192
+  }
+}

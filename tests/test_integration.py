@@ -43,7 +43,7 @@ class Upstream:
             if req.headers.get("Authorization") != "Bearer " + expected:
                 raise web.HTTPUnauthorized()
         if req.path.endswith("/models"):
-            name = "chat-default" if prefix == "fast" else "native-qwen"
+            name = getattr(self,"fast_model","chat-default") if prefix == "fast" else "native-qwen"
             return web.json_response({"data":[{"id":name,"context_length":self.ctx}]})
         return web.json_response({"status":"ok"})
 

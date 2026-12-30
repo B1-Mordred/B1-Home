@@ -446,6 +446,14 @@ async def main():
                             await page.fill('#code',secret("login"))
                             await page.click('#login button')
                             await page.wait_for_selector('#fast.live',state='attached')
+                            assert await page.text_content("#cpuModel")=="LFM3 · CPU"
+                            with patch.object(ui.model_profile, "cpu_label", return_value="Granite 4.1 8B"):
+                                await page.evaluate("refresh()")
+                                assert await page.text_content("#cpuModel")=="Granite 4.1 8B · CPU"
+                                assert await page.text_content('#mode option[value="fast"]')=="Kurz · Granite 4.1 8B"
+                                assert await page.input_value("#mode")=="auto"
+                            await page.evaluate("refresh()")
+                            assert await page.text_content("#cpuModel")=="LFM3 · CPU"
                             await page.wait_for_selector('#main[data-view=voice] #wave')
                             await page.wait_for_function("document.getElementById('modelWarning').textContent.includes('Cohere Nano fehlt')")
                             warning=await page.text_content("#aiSupply")

@@ -111,7 +111,7 @@
   <h2 id="systemTitle">System</h2>
   <p id="modelWarning" role="alert" hidden></p>
   <ul id="status">
-    <li><i id="fast"></i>Kurzchat <small>LFM3 · CPU</small></li>
+    <li><i id="fast"></i>Kurzchat <small id="cpuModel">CPU</small></li>
     <li><i id="hermes"></i>Agent <small>Hermes</small></li>
     <li><i id="quality"></i>Analyse <small id="engine">Qwen4 · Strata</small></li>
     <li><i id="search"></i>Websuche <small id="searchState">Wird geprüft</small></li>
@@ -165,7 +165,7 @@
   <form id="composer" hidden>
     <textarea id="question" rows="2" aria-label="Nachricht" placeholder="Nachricht oder /web Suchbegriff …" maxlength="30000"></textarea>
     <div class="bar">
-      <select id="mode" aria-label="Modellwahl"><option value="auto">Automatisch</option><option value="fast">Kurz · LFM3</option><option value="analysis">Analyse · Hermes</option><option value="web">Web · öffentlich</option></select>
+      <select id="mode" aria-label="Modellwahl"><option value="auto">Automatisch</option><option value="fast">Kurz · CPU</option><option value="analysis">Analyse · Hermes</option><option value="web">Web · öffentlich</option></select>
       <button id="send" class="primary" aria-label="Senden">Senden ↑</button>
     </div>
   </form>

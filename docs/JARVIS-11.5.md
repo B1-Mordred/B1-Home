@@ -26,6 +26,11 @@
 
 ## Stufen und Rechte
 
+Mit [GPU-Vorrang und Granite als Reserve](MODELLMANAGEMENT.md#gpu-vorrang-und-cpu-reserve)
+bevorzugt die automatische Wahl das verfügbare, freigegebene Qwen4 auch bei
+einer schnelleren CPU-Messung. Alle folgenden Grenzen für Modellzugriff,
+Stimmen, Zielauswahl und Werkzeuge gelten weiterhin.
+
 Die [Ausschlüsse bei der Modellwahl](MODELLMANAGEMENT.md#was-sperrt-die-automatische-wahl) unterscheiden zwischen einzelnen Aufgaben und globalen Sperren. Eine zu niedrige Trefferquote für die Zielauswahl kann so den Zugriff auf Ziele sperren und trotzdem eine gute werkzeugfreie Textantwort erlauben. Die persönliche Freigabe für ausführliche Sprachantworten bleibt erforderlich.
 
 Die Modellwahl steht anfangs auf 3. Für **Automatisch** im werkzeugfreien Kurzdialog reichen Planungsrechte der Stufe 2, wenn Modellwahl, Projekt, globale Grenze und gegebenenfalls der einzelne Auftrag mindestens Stufe 3 erlauben. Im Kontrollzentrum werden Modellwahl und Planung getrennt angezeigt. Planung unter Stufe 2 sperrt die automatische Umschaltung. Ein neues Projekt mit Stufe 2 bleibt auf 2. Die Zweitbewertung auf Stufe 4 setzt weiterhin Planung auf Stufe 4 voraus. Für kurze und ausführliche werkzeugfreie Qwen4-Sprachantworten reichen Sprache und Planung ab Stufe 2. Das erkannte Profil muss die lokale Analyse ausdrücklich erlauben. Die persönliche Freigabe bleibt beim Update unverändert. Rückfragen mit verkürztem Stimmnachweis bleiben auf dem geschützten Basispfad. Die Modellwahl kann keine Quellen freigeben, Geräte schalten, Buchungen bestätigen oder den Notstopp aufheben.

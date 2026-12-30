@@ -35,7 +35,7 @@ ROOT_FILES = TEST_FILES | {
     "devteam/Testfile", "app/nodes/vault.py", "app/reports.py",
 }
 CONFIG = {"cinema.example.json", "cameras.example.json", "voice.json", "voices.json", "embeddings.json", "models.json", "vision.json",
-          "cohere.json"}
+          "cohere.json", "cpu.json"}
 SUFFIXES = {
     "app": {".py", ".js", ".css", ".html", ".svg"},
     "bootstrap": {".py"}, "tests": {".py"}, "checks": {".py", ".sh", ".yaml"},

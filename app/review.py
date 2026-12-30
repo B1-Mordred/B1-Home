@@ -1,4 +1,4 @@
-"""Idle LFM3 review of local solution traces. A model can only select procedure IDs."""
+"""Idle CPU review of local solution traces. A model can only select procedure IDs."""
 import asyncio
 import json
 import os
@@ -48,4 +48,4 @@ async def select(question,answer,timeout=18):
 if __name__=="__main__":
     result=asyncio.run(select("Was muss ich beachten?",
              "Beispiel: Prüfe zuerst die Eingaben. Test: Der Vergleich muss dieselben Einheiten verwenden.",90))
-    print("Lokale LFM3-Skillprüfung mit begrenzter Ausgabe OK",len(result))
+    print("Lokale CPU-Skillprüfung mit begrenzter Ausgabe OK",len(result))

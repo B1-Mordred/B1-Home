@@ -7,7 +7,7 @@ from dataclasses import dataclass
 
 import aiohttp
 
-from .. import character, connections, dialogue, pixels, model_control, model_trials
+from .. import character, connections, dialogue, pixels, model_control, model_profile, model_trials
 from ..cameras import speech
 from ..initiative import WHY
 from ..inventory import commands as stock
@@ -317,6 +317,8 @@ async def conversation(front, text, history=(), style="", *, ctx=None, question=
     if deep:
         if not analysis_allowed(front,ctx):
             raise ValueError()
+        if selected and model_profile.prefer_gpu():
+            engine_headers["X-B1-Reserve"]="cpu"
         # The answer length is independent of which model wins the short dialogue.
         question = json.dumps({"frühere Beiträge als Daten":history,"Frage":text}, ensure_ascii=False)
         large = dict(payload, model=front.agent, max_tokens=260 if long_answer else 160,
@@ -333,17 +335,25 @@ async def conversation(front, text, history=(), style="", *, ctx=None, question=
                     data = json.loads(await res.read())
                     ctx.route = "deep"
                 # The router uses 502 for rejected tool calls. Never retry those.
+                elif ("X-B1-Reserve" in engine_headers and
+                      (res.status not in (429, 503) or res.headers.get("X-B1-Admission")!="not-sent")):
+                    raise ValueError()
                 elif res.status not in (429, 503, 504):
                     raise ValueError()
         except (aiohttp.ClientConnectionError, TimeoutError) as exc:
             if trace:
                 trace.data["fallback"]="timeout" if isinstance(exc, TimeoutError) else "connection"
+            if "X-B1-Reserve" in engine_headers:
+                raise
         ctx.check()
         ctx.hub.quality.timing(ctx.project, "deep", started, failed=data is None)
         if not analysis_allowed(front,ctx):
             raise ValueError()
         if data is None:
             ctx.route = "fallback"
+            ctx.dialog_model = "fast"
+            engine_headers["X-B1-Choice"]="fast"
+            engine_headers.pop("X-B1-Reserve",None)
     if data is None:
         started = time.monotonic()
         if trace:

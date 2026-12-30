@@ -13,7 +13,7 @@ import time
 
 import aiohttp
 
-from . import local_profiles, model_context, model_trials, resources
+from . import local_profiles, model_context, model_profile, model_trials, resources
 from .common import auth
 
 CATALOG = Path("/model-meta/approved.json")
@@ -128,6 +128,7 @@ class Manager:
         self.enabled = (not router.remote and not router.adapter
                         and os.getenv("B1_MODEL_MANAGEMENT","true")=="true")
         self.auto = self.enabled and os.getenv("B1_AUTO_BENCH","true")=="true"
+        self.prefer_gpu = self.enabled and model_profile.prefer_gpu()
         self.secret = pool_secret
         reserve=os.getenv("B1_VRAM_RESERVE","1024")
         self.vram_reserve=max(1024,int(reserve)) if re.fullmatch(r"[0-9]{1,6}",reserve) else 1024
@@ -188,6 +189,8 @@ class Manager:
         # Version the scoring logic and the allowlist as well as model files and aliases.
         config.extend(["b1-local-models-v2",model_trials.PROMPTS])
         config.extend(repr(item) for item in self.links.values())
+        self.base_signature = hashlib.sha256(json.dumps(config).encode()).hexdigest()
+        model_profile.stamp(config)
         self.signature = hashlib.sha256(json.dumps(config).encode()).hexdigest()
         if self.enabled:
             self.restore()
@@ -214,6 +217,11 @@ class Manager:
                 raise ValueError()
             data = json.loads(path.read_bytes())
             if data["config"] != self.signature:
+                # When only the CPU changes, do not treat a previously blocked GPU
+                # as an unmeasured first installation. Carry restrictions, never scores.
+                if data.get("base", data["config"]) == self.base_signature:
+                    prior = set(data["ratings"]) | set(data["pending"])
+                    self.review_due.update(prior.intersection(self.rows) - {"fast"})
                 return
             if data.get("grading") not in (3, RATING_VERSION):
                 # Keep the model configuration and manual pins. Regrade legacy rows
@@ -254,12 +262,12 @@ class Manager:
             self.saved=False
             return
         dest = CACHE/"ratings.json"
-        tmp = CACHE/"ratings.tmp"
+        tmp = dest.with_suffix(".tmp")
         # Fixed filename, private mount, no model responses or identifiers from upstream.
         try:
             payload = {n:[self.created[n],self.rows[n]] for n in self.created}
             with os.fdopen(os.open(tmp,os.O_WRONLY|os.O_CREAT|os.O_TRUNC|os.O_NOFOLLOW,0o600),"w") as f:
-                json.dump({"config":self.signature, "grading":RATING_VERSION,
+                json.dump({"config":self.signature, "base":self.base_signature, "grading":RATING_VERSION,
                            "legacyDialog": sorted(self.legacy_dialog.intersection(payload)),
                            "pending":sorted(self.review_due), "ratings":payload},f)
                 f.flush()
@@ -362,7 +370,7 @@ class Manager:
     def prefer_fast(self):
         # Only a downgrade of an already authorized, optional detailed voice answer.
         # Explicit /analyse and agent tool loops are never reassigned here.
-        if not self.enabled or not all(self.complete(e) for e in REFERENCE):
+        if self.prefer_gpu or not self.enabled or not all(self.complete(e) for e in REFERENCE):
             return False
         fast,deep=self.rows["fast"],self.rows["analysis"]
         if self.excluded("fast","voice") or sum(r[0] for r in fast)<math.ceil(.9*len(TRIALS)):
@@ -394,7 +402,7 @@ class Manager:
         return ""
 
     def winner(self, engine, task, load, *, require_warm=True):
-        if (not self.enabled or not self.candidates or not self.complete(engine)
+        if ((self.prefer_gpu and require_warm) or not self.enabled or not self.candidates or not self.complete(engine)
                 or task not in model_trials.TASKS):
             return engine
         base=self.rows[engine]
@@ -489,7 +497,8 @@ class Manager:
             return None
         load=self.sample()
         now=time.monotonic()
-        for name in self.rows:
+        priority = ("analysis","fast",*self.candidates) if self.prefer_gpu else self.rows
+        for name in priority:
             complete=self.complete(name)
             if name=="analysis" and (short_due or not complete) and self._wake_for_trial(load,now):
                 return None
@@ -623,6 +632,7 @@ class Manager:
                 fits=self.permits(name,load)))
         choices={e:{t:self.winner(e,t,load) for t in model_trials.TASKS} for e in REFERENCE}
         return dict(enabled=self.enabled,automatic=self.auto,invalid=self.invalid,stored=self.saved,
+                    cpuModel=model_profile.cpu_label(),preferGPU=self.prefer_gpu,
                     rounds=ROUNDS,busy=self.router.slot.locked(),wake=self.can_wake(load),reviews=self.reviewed,gpu=load.get("gpu",{}).get("mode"),
                     context=self.router.context,models=result,choices=choices,preferFast=self.prefer_fast(),config=self.signature[:12])
 
