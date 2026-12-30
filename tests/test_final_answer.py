@@ -85,6 +85,30 @@ class FinalAnswer(base.Rig, unittest.IsolatedAsyncioTestCase):
             self.assertEqual("".join(r.get("text", "") for r in rows), result)
             self.assertEqual(self.front.sessions[self.sid]["history"][-1][1]["content"], result)
 
+    async def test_one_spoken_reply_per_question_after_credit_and_echo_filter(self):
+        self.h.selection.delay = .001
+        self.bypass_signal()
+        self.register(rights=["context"])
+        await self.arm("browser")
+        said = await self.record_speech()
+        headers = {**self.origin, "X-B1-Voice": self.h.serial}
+        result = "Der mittlere Becher ist blau."
+        for i, (prompt, suffix) in enumerate((
+            ("Welche Farbe hat der mittlere Becher?", "Welche Farbe hat der mittlere Becher?"),
+            ("Wie sieht der mittlere Becher aus?", result),
+            ("Welcher Becher ist blau?", "Ich bin ein Sprachmodell von Beispielwerke."),
+            ("Was ist mit dem Becher in der Mitte?", "Ich wurde von Beispielwerke entwickelt."),
+        ), 1):
+            self.text = prompt
+            self.up.message = {"content": result + " " + suffix}
+            response = await self.client.post("/api/voice-command", data=base.block(i), headers=headers)
+            self.assertEqual((await response.json())["answer"], result)
+            self.assertEqual(len(self.up.requests), i)
+            playback = await self.client.post("/api/audio/tts", headers=headers, json={"text":result})
+            self.assertEqual(await playback.read(), cue_wav())
+            self.h.sound.until = 0
+            self.assertEqual(said, [result]*i)
+
     async def test_intended_repetition_and_unrelated_questions_are_retained(self):
         from app.dialogue import direct_answer
         question = "Wie sieht das aus?"
