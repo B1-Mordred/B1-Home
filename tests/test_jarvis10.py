@@ -486,6 +486,63 @@ class Ten(Rig,unittest.IsolatedAsyncioTestCase):
         camera.backend.send_bytes.assert_awaited_once()
         self.assertEqual(list(next(iter(self.h.dialog.history.values()))[1]),[(self.text,"Rot.")])
 
+    async def station_removal(self, count, *, correction=False, undo=False):
+        from app.cameras import speech
+        from app.cameras.hub import Stream
+        camera=await self.audio_station()
+        earlier=[("Welche Farbe hat die Schachtel?", "Rot."), ("Welche Farbe hat der Deckel?", "Blau.")][:count]
+
+        async def submit(i, question, answer):
+            self.text=question
+            output={}
+            with patch("app.speakers.commands.conversation",return_value=answer):
+                response=await self.h.hear(self.sid,block(i),self.h.serial,camera,camera_reply=output)
+            self.assertEqual(response,answer)
+            await Stream.say(camera,response,reply=True,**output)
+            await camera.tts
+
+        async def remove(*args):
+            self.text="Vergiss die letzte Antwort" if undo else "Gespräch beenden"
+            result=await self.h.hear(self.sid,block(6),self.h.serial,camera if undo else None)
+            self.assertIn("entfernt" if undo else "beendet",result)
+            return b"wav"
+
+        with (patch.object(self.h.optimizer,"feedback") as feedback,
+              patch("app.cameras.speech.pcm",return_value=b"x"*speech.PCM*3)):
+            for i,(question,answer) in enumerate(earlier,1):
+                await submit(i,question,answer)
+                self.h.sound.until=0
+                self.h.sound.stop()
+            self.assertEqual(feedback.call_count,count)
+            camera.backend.send_bytes.reset_mock()
+            camera.voice.side_effect=remove
+            query="Korrektur, ich meinte den Boden." if correction else "Welche Farbe hat der Rand?"
+            await submit(4,query,"Grün.")
+            camera.backend.send_bytes.assert_not_awaited()
+            self.assertFalse(self.h.dialog.token("cam/diele"))
+            self.assertEqual(feedback.call_count,count)
+            self.assertEqual([pair for _,turns in self.h.dialog.history.values() for pair in turns],
+                             earlier[:-1] if undo else [])
+            camera.voice.side_effect=None
+            await submit(7,"Welche Farbe hat das Band?","Gelb.")
+            self.assertEqual(camera.backend.send_bytes.await_count,3)
+            self.assertEqual(feedback.call_count,count+1)
+
+    async def test_clear_before_first_station_playback(self):
+        await self.station_removal(0)
+
+    async def test_clear_before_station_followup(self):
+        await self.station_removal(1)
+
+    async def test_clear_before_station_correction(self):
+        await self.station_removal(1,correction=True)
+
+    async def test_undo_during_station_correction(self):
+        await self.station_removal(2,correction=True,undo=True)
+
+    async def test_undo_during_only_station_pair(self):
+        await self.station_removal(1,correction=True,undo=True)
+
     async def station_expiry(self, during):
         from app.cameras import speech
         from app.cameras.hub import Stream

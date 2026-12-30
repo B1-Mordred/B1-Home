@@ -16,6 +16,42 @@ EDIT = "Korrektur, es sind nur zwei Portionen. Wie viel Reis brauche ich?"
 FIXED = "Einhundert Gramm Reis."
 
 
+class DeliveryScope(unittest.TestCase):
+    def test_scoped_removal_and_no_renewal(self):
+        from types import SimpleNamespace
+        from app.speakers.dialog import Dialogue, MissingReference
+        store = Dialogue()
+
+        def reserve(project, ident, channel):
+            ctx = SimpleNamespace(project=project, ident=ident, channel=channel, check=lambda: None)
+            store.reserve(ctx)
+            return ctx
+
+        first = reserve("demo", "one", "browser")
+        repeat = reserve("demo", "one", "room")
+        repeat.edit = "repeat"
+        other = reserve("demo", "two", "room")
+        project = reserve("second", "one", "browser")
+        store.forget("demo", "one")
+        for cancelled in (first, repeat):
+            store.reserve(cancelled)
+            with self.assertRaises(MissingReference):
+                store.validate_delivery(cancelled)
+        store.validate_delivery(other)
+        store.validate_delivery(project)
+        store.disconnect("room")
+        with self.assertRaises(MissingReference):
+            store.validate_delivery(other)
+        newer = reserve("second", "one", "browser")
+        with self.assertRaises(MissingReference):
+            store.validate_delivery(project)
+        store.validate_delivery(newer)
+        store.reset()
+        with self.assertRaises(MissingReference):
+            store.validate_delivery(newer)
+        self.assertFalse(store.deliveries)
+
+
 class Recovery(Rig, unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         await super().asyncSetUp()
@@ -156,7 +192,7 @@ class Recovery(Rig, unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.speak(9, serial=serial)).status, 403)
         self.assertFalse(self.h.dialog.history)
 
-    async def test_room_synthesis_failure_does_not_commit_a_correction(self):
+    async def room_delayed(self, *, clear):
         from aiohttp import web
         from app import web as ui
 
@@ -170,6 +206,9 @@ class Recovery(Rig, unittest.IsolatedAsyncioTestCase):
 
         async def reject(request):
             generated.append(await request.text())
+            if clear:
+                self.h.dialog.forget(self.p, self.person)
+                return web.Response(body=b"x" * 100)
             return web.Response(status=503)
 
         server = web.Application()
@@ -186,13 +225,22 @@ class Recovery(Rig, unittest.IsolatedAsyncioTestCase):
         self.up.message = {"content": FIXED}
         with patch.object(self.h.optimizer, "feedback") as feedback:
             with self.assertRaises(ValueError):
-                await say(EDIT, True)
+                await say(FIRST if clear else EDIT, True)
             self.assertEqual(generated, [FIXED])
-            self.assertEqual(list(next(iter(self.h.dialog.history.values()))[1]), [(SECOND, RICE)])
-            self.assertIn("vollständige Frage", await say("Ich meinte zwei Portionen.", False))
+            if clear:
+                self.assertFalse(self.h.dialog.history)
+            else:
+                self.assertEqual(list(next(iter(self.h.dialog.history.values()))[1]), [(SECOND, RICE)])
+                self.assertIn("vollständige Frage", await say("Ich meinte zwei Portionen.", False))
             feedback.assert_not_called()
         self.assertEqual(len(self.up.requests), 2)
         display.release_wake(room)
+
+    async def test_room_synthesis_failure_does_not_commit_a_correction(self):
+        await self.room_delayed(clear=False)
+
+    async def test_room_clear_before_synthesis_ends(self):
+        await self.room_delayed(clear=True)
 
     async def test_failed_correction_and_handoff_preserve_only_delivered_content(self):
         await self.turn(FIRST, RED)

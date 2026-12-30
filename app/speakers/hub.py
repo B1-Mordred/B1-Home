@@ -1244,6 +1244,7 @@ class Speakers:
                        and camera_reply is not None and ctx.intent.name == "dialog")
             if station and self.dialog.allowed(ctx):
                 # A station has no browser socket on which to deliver the answer as text.
+                self.dialog.reserve(ctx)
                 camera_reply["receipt"] = self.station_receipt(
                     ctx, text, response[:380], time.monotonic()-started, sound_epoch)
             else:
@@ -1351,6 +1352,7 @@ class Speakers:
             raise ValueError()
         if self.dialog.token(ctx.channel) or ctx.channel in self.selection.active:
             raise ValueError()
+        self.dialog.validate_delivery(ctx)
         self.dialog.open_window(ctx, "dialog")
         window = self.dialog.windows[ctx.channel]
 
@@ -1359,7 +1361,7 @@ class Speakers:
             if (self.dialog.windows.get(ctx.channel) is not window or window.until <= time.monotonic()
                     or not self.dialog.allowed(ctx)):
                 raise ValueError()
-            self.dialog.validate_correction(ctx)
+            self.dialog.validate_delivery(ctx)
 
         def delivered():
             check()

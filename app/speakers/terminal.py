@@ -251,6 +251,7 @@ async def _conversation(world, ctx, r, text, before):
             store.room_reports[key] = (time.monotonic() + dialog.WINDOW, ctx.ident, ctx.serial, ctx.report)
         return reply, ctx.report, ctx
     if ctx.intent.name == "dialog":
+        store.reserve(ctx)
         ctx.pending_reply = True
         hub.prepare_delivery(ctx, text, reply)
     return reply, None, ctx

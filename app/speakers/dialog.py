@@ -6,6 +6,7 @@ from datetime import datetime, timedelta
 import re
 import secrets
 import time
+from weakref import WeakValueDictionary
 
 from .. import calendar12, personal, pixels, shelf
 from ..dialogue import NoFinalAnswer
@@ -75,6 +76,12 @@ class MissingReference(NoFinalAnswer):
     hint = "Bitte stelle die vollständige Frage erneut. Die letzte Antwort fehlt."
 
 
+@dataclass
+class Delivery:
+    """One local reply in progress. Never retain speech or an earlier pair."""
+    needs_history: bool
+
+
 class Turns(deque):
     # A pending turn leaves no text behind. Only delivery replaces this queue.
     pending = None
@@ -88,6 +95,7 @@ class Dialogue:
     def __init__(self):
         self.windows = {}
         self.history = {}
+        self.deliveries = WeakValueDictionary()
         self.transfers = {}
         self.room_reports = {}
         self.deferred = {}
@@ -100,6 +108,7 @@ class Dialogue:
     def reset(self):
         self.windows.clear()
         self.history.clear()
+        self.deliveries.clear()
         self.transfers.clear()
         self.room_reports.clear()
         self.deferred.clear()
@@ -142,20 +151,20 @@ class Dialogue:
     def forget(self, project, ident):
         key = (project, ident)
         self.transfers.pop(key, None)
-        for store in (self.targets, self.settings, self.bookings, self.references):
+        for store in (self.targets, self.settings, self.bookings, self.references, self.deliveries):
             for who in list(store):
                 if who[:2] == key:
-                    del store[who]
+                    store.pop(who, None)
         self.room_reports = {k:v for k,v in self.room_reports.items() if v[1] != ident}
         self.history = {k:v for k,v in self.history.items() if k[:2] != key}
         self.windows = {k:v for k,v in self.windows.items() if v.speaker != ident}
 
     def disconnect(self, channel):
         self.windows.pop(channel, None)
-        for store in (self.targets, self.settings, self.bookings, self.references):
+        for store in (self.targets, self.settings, self.bookings, self.references, self.deliveries):
             for who in list(store):
                 if who[2] == channel:
-                    del store[who]
+                    store.pop(who, None)
         self.room_reports = {k:v for k,v in self.room_reports.items() if k[2]!=channel}
         self.history = {k:v for k,v in self.history.items() if k[2:] != (channel,)}
         self.expire()
@@ -197,6 +206,8 @@ class Dialogue:
                     or "automatische gesprächsübergabe" not in preferences.values(ctx, source=source)):
                 return "Keine offene Übergabe von einem anderen Eingang."
         until, turns = self.history.pop(old)
+        self.deliveries.pop(old, None)
+        self.deliveries.pop(key, None)
         self.windows.pop(old[2], None)
         extended = self.advanced(ctx, "extended")
         moved = Turns(turns, maxlen=12 if extended else 3)
@@ -251,17 +262,45 @@ class Dialogue:
         if ctx.edit == "correct" and (not turns or turns.pending is not None):
             ctx.check()
             raise MissingReference()
+        self.reserve(ctx)
         if turns:
-            turns.pending = ctx.answer_id = object()
+            turns.pending = ctx.delivery
 
-    def validate_correction(self, ctx):
-        if getattr(ctx, "edit", "") != "correct":
-            return
+    def reserve(self, ctx):
+        # Even the first answer and a repeat can still be in synthesis during a clear.
+        # Never renew a reservation revoked while waiting for the model.
+        if getattr(ctx, "delivery", None) is None:
+            key = self.key(ctx)
+            ctx.delivery = self.deliveries[key] = Delivery(key in self.history)
+
+    def validate_delivery(self, ctx):
+        delivery = getattr(ctx, "delivery", None)
+        correct = getattr(ctx, "edit", "") == "correct"
         self.expire()
-        previous = self.history.get(self.key(ctx), (0, None))[1]
-        if not previous or previous.pending is None or previous.pending is not getattr(ctx, "answer_id", None):
+        if delivery is None and not correct:
+            return
+        key = self.key(ctx)
+        previous = self.history.get(key, (0, None))[1]
+        if (delivery is None or self.deliveries.get(key) is not delivery
+                or (delivery.needs_history and not previous)
+                or (correct and (not previous or previous.pending is not delivery))):
             ctx.check()
             raise MissingReference()
+
+    def undo(self, ctx):
+        self.expire()
+        key = self.key(ctx)
+        self.transfers.pop(key[:2], None)
+        self.deliveries.pop(key, None)
+        if key not in self.history:
+            return False
+        turns = self.history[key][1]
+        turns.pop()
+        # The removed pair owned the learning signal and any outstanding correction.
+        turns.pending = turns.event = turns.signal = None
+        if not turns:
+            del self.history[key]
+        return True
 
     def history_for(self, ctx, text=""):
         self.expire()
@@ -307,8 +346,11 @@ class Dialogue:
         ctx.previous = entry.intent
 
     def finish(self, ctx, text, answer):
-        self.windows.pop(ctx.channel, None)
+        self.validate_delivery(ctx)
         kind = ctx.intent.name
+        if kind == "dialog" or getattr(ctx, "delivery", None) is not None:
+            self.deliveries.pop(self.key(ctx), None)
+        self.windows.pop(ctx.channel, None)
         edit = getattr(ctx, "edit", "")
         if edit == "resume":
             kind = "dialog"
@@ -331,13 +373,11 @@ class Dialogue:
             # Never include file excerpts, calendar entries or command results in model messages.
             key = self.key(ctx)
             extended = self.advanced(ctx, "extended")
-            self.expire()
             previous = self.history.get(key, (0, None))[1]
             turns = Turns(previous or (), maxlen=12 if extended else 3)
             if edit == "new":
                 turns.clear()
             elif edit == "correct":
-                self.validate_correction(ctx)
                 turns.pop()
             self.transfers.pop((ctx.project, ctx.ident), None)
             turns.append((text[:500], answer[:380]))

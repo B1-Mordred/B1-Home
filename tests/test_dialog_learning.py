@@ -429,7 +429,7 @@ class DialogLearning(base.Rig, unittest.IsolatedAsyncioTestCase):
         self.assertEqual(valid["previous"], other["id"])
         self.assertEqual(valid["preceding"], other["id"])
 
-    async def test_recognizer_correction_skips_an_intervening_clock_read(self):
+    async def correction_outcomes(self, questions):
         await self.settings(voice=True)
         ident = self.register(rights=["context"])
         await self.arm("browser")
@@ -447,13 +447,25 @@ class DialogLearning(base.Rig, unittest.IsolatedAsyncioTestCase):
                 original(ctx, trace, outcome)
 
         with patch.object(opt, "outcome", side_effect=observe):
-            for i, question in enumerate(("Welche Farbe hat die Schachtel?", "Wie spät ist es?",
-                                          "Korrektur, ich meinte den Deckel."), 1):
+            for i, question in enumerate(questions, 1):
                 self.text = question
                 self.up.message = {"content": "Rot." if i == 1 else "Blau."}
                 self.assertEqual((await self.speak(i)).status, 200)
-        self.assertEqual([o["correction"] for o in row.outcomes], [True, False, False])
         self.assertNotIn("Schachtel", str(row.outcomes))
+        return [o["correction"] for o in row.outcomes]
+
+    async def test_recognizer_correction_skips_an_intervening_clock_read(self):
+        flags = await self.correction_outcomes(("Welche Farbe hat die Schachtel?", "Wie spät ist es?",
+                                                "Korrektur, ich meinte den Deckel."))
+        self.assertEqual(flags, [True, False, False])
+
+    async def test_undo_never_attributes_a_correction_to_the_deleted_pair(self):
+        flags = await self.correction_outcomes(("Welche Farbe hat die Schachtel?", "Wie groß ist die Tasche?",
+                                                "Vergiss die letzte Antwort", "Korrektur, ich meinte den Deckel."))
+        self.assertEqual(len(flags), 4)
+        self.assertFalse(flags[1])
+        self.assertNotIn("Tasche", str(self.h.dialog.history))
+        self.assertIn("Deckel", str(self.h.dialog.history))
 
     async def test_withheld_voice_reply_does_not_create_a_coaching_pair(self):
         await self.settings(voice=True)

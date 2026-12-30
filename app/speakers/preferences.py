@@ -62,14 +62,8 @@ def apply(ctx, action):
     ctx.check()
     store = ctx.hub.dialog
     if action == "undo" and store.allowed(ctx) and not ctx.short and not ctx.overlap:
-        key = store.key(ctx)
-        store.transfers.pop((ctx.project, ctx.ident), None)
-        if key not in store.history:
+        if not store.undo(ctx):
             return "Hier ist kein Gespräch gespeichert."
-        turns = store.history[key][1]
-        turns.pop()
-        if not turns:
-            del store.history[key]
         return "Die letzte Frage und Antwort sind aus diesem Gespräch entfernt."
     if not allowed(ctx):
         raise ValueError()
