@@ -16,8 +16,14 @@ ERRORS = (aiohttp.ClientError, OSError, TimeoutError, ValueError, TypeError, Key
           AttributeError, IndexError, RecursionError)
 UNCERTAIN = re.compile(r"\b(?:vermutlich|wahrscheinlich|möglicherweise|unsicher|vielleicht|"
                        r"nicht (?:ganz )?sicher|könnte sein|unklar)\b",re.I)
-NUMERIC = re.compile(r"\b(?:plus|minus|mal|geteilt|doppelt\w*|ergebnis|berechne|"
-                     r"reserviert|übrig|prozent|nur die zahl|fahrzeit|ankunftszeit|fachnummer)\b|\d\s*[+*/×÷-]",re.I)
+ARITHMETIC = (r"\b(?:plus|minus|geteilt|doppelt\w*|ergebnis|berechne|"
+              r"reserviert|übrig|prozent|nur die zahl)\b|\d\s*[+*/×÷-]")
+NUMERIC = re.compile(ARITHMETIC+r"|\bmal\b",re.I)
+TIME_OFFSET = re.compile(r"\b(?:minuten?|stunden?)\s+(?:früher|später|danach|davor)\b",re.I)
+# "Erzähl mal …" is a dialogue, while "sieben mal drei" needs arithmetic.
+TEXT_LOGIC = re.compile(ARITHMETIC+r"|\b(?:nur eine zahl|fahrzeit|ankunftszeit|fachnummer)\b|"
+    r"\bmal\s+(?:[-+]?[0-9]|(?:null|eins|einund|zwei|drei|vier|fünf|sechs?|sieben?|acht|neun|zehn|elf|zwölf|"
+    r"zwanzig|hundert|tausend)[a-zäöüß]*\b)|"+TIME_OFFSET.pattern,re.I)
 RECHECK = "Das lässt sich lokal gerade nicht zuverlässig bestätigen. Bitte präzisiere die Frage."
 LOGIC_NOTICE = "Ungeprüfte CPU-Antwort. Beide lokalen Referenzmodelle sind für Logik ausgeschlossen."
 
@@ -230,7 +236,7 @@ def single_json(text):
     return json.loads(text,object_pairs_hook=unique)
 
 
-async def check(desk,p,route,question,answer,guard):
+async def check(desk,p,route,question,answer,guard,*,typed=False):
     """No second pass on failures, refusals, external content, tool calls or private history."""
     from .web import ROUTER
     if not answer or not question:
@@ -241,11 +247,13 @@ async def check(desk,p,route,question,answer,guard):
             return format(verification.calculate(expr),"f").replace(".",",")
         except ValueError:
             return RECHECK
-    if route.unverified_logic:
+    if typed and route.unverified_logic:
         # Do not let a second, excluded model endorse the reserve's output.
         result=verification.simple_quantity(question)
         if result is not None:
             return result
+        if TIME_OFFSET.search(question):
+            return "Beide lokalen Referenzmodelle sind für Logik ausgeschlossen. Bitte nenne Startzeit und Dauer zusammen."
         if UNCERTAIN.search(answer) or re.search(r"\bnur (?:die|eine) zahl\b",question,re.I):
             return "Beide lokalen Referenzmodelle sind für Logik ausgeschlossen. Bitte gib die Rechnung mit Zahlen und Rechenzeichen an."
         return LOGIC_NOTICE+"\n\n"+answer

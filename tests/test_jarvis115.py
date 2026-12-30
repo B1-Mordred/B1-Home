@@ -846,8 +846,11 @@ class Routing(base.Rig, unittest.IsolatedAsyncioTestCase):
                          "Und fünf Minuten später?", "Aus »12 Rollen, davon 4 reserviert. Wie viele sind frei?«"):
             self.assertIsNone(solve(question))
         route=control.Route("fast","logic",level=4,unverified_logic=True)
-        reply=await control.check(self.front.desk,self.p,route,"Was ist das Ergebnis?","Vielleicht 23.",self.fail)
+        reply=await control.check(self.front.desk,self.p,route,"Was ist das Ergebnis?","Vielleicht 23.",self.fail,typed=True)
         self.assertNotIn("23",reply)
+        for phrase in ("Sieben mal drei", "9 mal 8", "Neun mal einundzwanzig", "Nur eine Zahl"):
+            self.assertRegex(phrase,control.TEXT_LOGIC)
+        self.assertNotRegex("Erzähl mal einen Witz.",control.TEXT_LOGIC)
         self.assertFalse(self.up.requests)
 
     async def test_uncertain_reply_is_never_replaced_by_judge_text(self):

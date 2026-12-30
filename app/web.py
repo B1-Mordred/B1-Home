@@ -982,7 +982,7 @@ class Front:
             def guard():
                 if not current():
                     raise NoFinalAnswer()
-            task="logic" if cpu_only or not fast or model_control.NUMERIC.search(text) else "dialog"
+            task="logic" if cpu_only or not fast or model_control.TEXT_LOGIC.search(text) else "dialog"
             observation = {"trace": trace} if trace and trace.coaching else {}
             if not fast:
                 # The health check can yield to a new benchmark or model block.
@@ -1222,7 +1222,7 @@ class Front:
                     if managed:
                         guard()
                         if selected and local and not recovery.unanswered(local):
-                            local=await model_control.check(self.desk,project,selected,text,local,guard)
+                            local=await model_control.check(self.desk,project,selected,text,local,guard,typed=True)
                             guard()
                     if grant and (not local or recovery.unanswered(local)):
                         return await self.recover_typed(req, session, grant, text, out)
