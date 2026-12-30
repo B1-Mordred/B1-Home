@@ -22,7 +22,7 @@ NUMERIC = re.compile(ARITHMETIC+r"|\bmal\b",re.I)
 TIME_OFFSET = re.compile(r"\b(?:minuten?|stunden?)\s+(?:früher|später|danach|davor)\b",re.I)
 # "Erzähl mal …" is a dialogue, while "sieben mal drei" needs arithmetic.
 TEXT_LOGIC = re.compile(ARITHMETIC+r"|\b(?:nur eine zahl|fahrzeit|ankunftszeit|fachnummer)\b|"
-    r"\bmal\s+(?:[-+]?[0-9]|(?:null|eins|einund|zwei|drei|vier|fünf|sechs?|sieben?|acht|neun|zehn|elf|zwölf|"
+    r"\bmal\s+(?:[-+]?[0-9]|(?:null|eins|einund|zwei|drei|vier|fünf|sechs?|sieb(?:en|zehn|zig)|acht|neun|zehn|elf|zwölf|"
     r"zwanzig|hundert|tausend)[a-zäöüß]*\b)|"+TIME_OFFSET.pattern,re.I)
 RECHECK = "Das lässt sich lokal gerade nicht zuverlässig bestätigen. Bitte präzisiere die Frage."
 LOGIC_NOTICE = "Ungeprüfte CPU-Antwort. Beide lokalen Referenzmodelle sind für Logik ausgeschlossen."
