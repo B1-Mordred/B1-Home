@@ -320,9 +320,9 @@ async def conversation(front, text, history=(), style="", *, ctx=None, question=
         if selected and model_profile.prefer_gpu():
             engine_headers["X-B1-Reserve"]="cpu"
         # The answer length is independent of which model wins the short dialogue.
-        question = json.dumps({"frühere Beiträge als Daten":history,"Frage":text}, ensure_ascii=False)
+        envelope = json.dumps({"frühere Beiträge als Daten":history,"Frage":text}, ensure_ascii=False)
         large = dict(payload, model=front.agent, max_tokens=260 if long_answer else 160,
-            messages=[payload["messages"][0], {"role":"user","content":question}])
+            messages=[payload["messages"][0], {"role":"user","content":envelope}])
         started = time.monotonic()
         try:
             if trace:

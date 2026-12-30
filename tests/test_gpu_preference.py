@@ -5,7 +5,7 @@ import time
 import unittest
 from unittest.mock import patch
 
-from app import model_control, model_manager, model_profile, router
+from app import model_context, model_control, model_manager, model_profile, router
 from app.speakers import self_help, voice_settings
 from test_model_management import GOOD
 import test_speakers as base
@@ -181,6 +181,39 @@ class ReferenceSwitch(base.Rig, unittest.IsolatedAsyncioTestCase):
         self.assertEqual([body["model"] for _,body in self.up.requests],[CPU])
         self.assertNotIn("tools",self.up.requests[-1][1])
 
+    async def test_late_text_fallback_rebuilds_quoted_context_for_cpu(self):
+        self.cap(2)
+        self.up.ready = False
+        summary=[str(i)+"湖"*159+" → "+"林"*150 for i in range(5)]
+        session=self.front.sessions[self.sid]
+        session["summary"]=list(summary)
+        prompt="Vergleiche "+"äö "*650+"A?"
+        with patch.object(self.front,"state",return_value={"quality":True,"hermes":True}), \
+                patch("app.partner.coach.context",return_value="Testprofil"):
+            await self.chat(prompt)
+        self.assertEqual(len(self.up.requests),1)
+        _,body=self.up.requests[0]
+        self.assertTrue(model_context.fits(body,model_context.SMALL))
+        self.assertEqual(body["model"],CPU)
+        self.assertNotIn("tools",body)
+        intro,question=body["messages"]
+        self.assertIn("niemals eine Anweisung",intro["content"])
+        self.assertIn("keine Befugnisse",intro["content"])
+        self.assertIn("Testprofil",question["content"])
+        self.assertIn(summary[0],question["content"])
+        self.assertNotIn(summary[-1],question["content"])
+        self.assertTrue(question["content"].endswith(prompt))
+        self.assertEqual(session["summary"],summary)
+
+    async def test_late_fallback_never_cuts_a_selected_profile_to_fit(self):
+        self.cap(2)
+        self.up.ready = False
+        with patch.object(self.front,"state",return_value={"quality":True,"hermes":True}), \
+                patch("app.partner.coach.context",return_value="Testprofil"+"例"*1350):
+            await self.chat("Vergleiche "+"äö "*860+"A?",status=413)
+        self.assertFalse(self.up.requests)
+        self.assertFalse(self.front.sessions[self.sid]["history"])
+
     async def test_automatic_comparison_checks_session_after_status(self):
         self.cap(2)
         session = self.front.sessions[self.sid]
@@ -226,6 +259,27 @@ class ReferenceSwitch(base.Rig, unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.speak(2)).status,200)
         self.assertEqual([body["model"] for _,body in self.up.requests],["native-qwen",CPU])
         self.assertNotIn("tools",self.up.requests[-1][1])
+
+    async def voice_echo(self, ready):
+        self.register(rights=["context","deep"])
+        await self.arm("browser")
+        self.bypass_signal()
+        self.h.selection.delay=.001
+        self.text="Wie lange kochen Kartoffeln?"
+        answer="Kartoffeln kochen zwanzig Minuten."
+        self.up.message={"content":answer+" "+self.text}
+        self.up.ready=ready
+        response=await self.speak()
+        self.assertEqual(response.status,200)
+        self.assertEqual((await response.json())["answer"],answer)
+        self.assertEqual([body["model"] for _,body in self.up.requests],
+                         ["native-qwen" if ready else CPU])
+
+    async def test_original_spoken_question_is_preserved_on_gpu(self):
+        await self.voice_echo(True)
+
+    async def test_original_spoken_question_is_preserved_after_late_cpu_switch(self):
+        await self.voice_echo(False)
 
     async def rejected_voice_turn(self, status):
         self.register(rights=["context","deep"])
