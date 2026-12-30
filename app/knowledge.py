@@ -388,14 +388,14 @@ class Knowledge:
         scope=session["project"]
         if session["busy"]:
             return fail(409,"Erst die laufende Antwort beenden.")
+        # Compare before preview, confirmation or revocation. Older clients omit the snapshot.
+        if "expected" in data:
+            expected=data["expected"]
+            if (not isinstance(expected,dict) or set(expected)!={"project","private","voiceMemory"}
+                    or expected["project"]!=scope or expected["private"] is not session["private"]
+                    or expected["voiceMemory"] is not session["voiceMemory"]):
+                return fail(409,"Einstellungen haben sich geändert. Bitte erneut laden.")
         if op=="settings":
-            # Compare before revoking anything. Older clients do not send a snapshot.
-            if "expected" in data:
-                expected=data["expected"]
-                if (not isinstance(expected,dict) or set(expected)!={"project","private","voiceMemory"}
-                        or expected["project"]!=scope or expected["private"] is not session["private"]
-                        or expected["voiceMemory"] is not session["voiceMemory"]):
-                    return fail(409,"Einstellungen haben sich geändert. Bitte erneut laden.")
             p=memory.project(data["project"])
             if any(type(data.get(k)) is not bool for k in ("private","voiceMemory")):
                 raise ValueError()

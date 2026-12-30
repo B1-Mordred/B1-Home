@@ -394,6 +394,8 @@ class Integration(unittest.IsolatedAsyncioTestCase):
             for stale in (start, None, {**current, "private": int(current["private"])}):
                 reply=await self.post("knowledge", action="settings", expected=stale, **start)
                 self.assertEqual(reply.status,409)
+            preview=await self.post("knowledge", action="add", kind="fact", body="Überholter Entwurf", expected=start)
+            self.assertEqual(preview.status,409)
             after=await (await self.client.get("/api/knowledge")).json()
             self.assertEqual({key:after[key] for key in start},current)
 

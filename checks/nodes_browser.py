@@ -170,6 +170,14 @@ class Browser(baseline.Browser):
                 await page.click("#knowledge")
                 await expect(scope).to_be_editable()
                 await expect(page.locator("#dictation")).to_be_checked()
+                # Let the library GET win the race with the next status poll.
+                await page.route("**/api/status", lambda route: route.abort())
+                await page.fill("#fact", "Entwurf für das Zweitprojekt")
+                await other.evaluate("""async()=>await api("knowledge",{action:"settings",project:"Allgemein",
+                    private:false,voiceMemory:false}).then(r=>r.json())""")
+                await page.evaluate("async()=>{await loadMemory()}")
+                await expect(scope).to_have_value("Allgemein")
+                await expect(page.locator("#fact")).to_have_value("")
             finally:
                 await browser.close()
 

@@ -1025,12 +1025,13 @@ function showMode(info,fromStatus=false){
     settingsBase.private!==privateMode||settingsBase.voiceMemory!==voiceMemory);
   if(changed){
     memoryAction++;
+    // Either a status poll or a fresh library read can observe the change first.
+    if(project!==settingsBase.project||privateMode)$("find").value=$("fact").value="";
     if(fromStatus){
       // Another tab changed this session. A pending GET may still describe the old project.
       libraryEpoch++;
       projectInputs(false);
       $("mindcontents").hidden=true;
-      if(project!==settingsBase.project||privateMode)$("find").value=$("fact").value="";
       if($("library").open){
         window.cancelSetting($("settings"));
         $("confirm").close();
@@ -1077,10 +1078,11 @@ function memoryError(message){
 }
 async function changeMemory(data){
   const view=libraryEpoch,action=++memoryAction;
+  const expected=settingsBase;
   const valid=()=>active&&$("library").open&&view===libraryEpoch&&action===memoryAction;
-  if(!valid()||$("mindcontents").hidden)return;
+  if(!valid()||!expected||$("mindcontents").hidden)return;
   try{
-    const preview=await (await api("knowledge",data)).json();
+    const preview=await (await api("knowledge",{...data,expected})).json();
     if(!valid())return;
     $("preview").textContent=preview.label;
     $("confirmTitle").textContent="Änderung bestätigen?";
@@ -1091,7 +1093,7 @@ async function changeMemory(data){
       $("stepUp").hidden=true;$("extraCode").value="";
       if(!valid()||dlg.returnValue!=="yes")return;
       try{
-        await api("knowledge",{action:"confirm",token:preview.token,code});
+        await api("knowledge",{action:"confirm",token:preview.token,code,expected});
         if(!valid())return;
         if(data.action==="wipe"){window.dialogLearning?.reset();refresh();}
         if(["wipe","forget","forgetSkill","rollback","pause"].includes(data.action))cleanFeed();
