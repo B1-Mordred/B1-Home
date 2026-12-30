@@ -156,6 +156,10 @@ class Operations:
     def require(self,p,q):
         if self.d.front.remote:
             raise ValueError()
+        if "hoursOwner" in q:
+            if (q["kind"]!="workHours" or q["cap"]<2 or not q["sensitive"]
+                    or not companion.local_hours(q["settings"]) or not q["hoursOwner"](p)):
+                raise ValueError()
         if q["kind"] in vision.ALL:
             self.vision.check(p,q)
         if "controller" in q:
@@ -205,6 +209,12 @@ class Operations:
             extra["scope"]=(p,s.setdefault("eyeSession",secrets.token_urlsafe(24)),self.d.policy.view(p)["epoch"])
         if k in companion.TOOLS:
             tools,n=companion.permissions(a,n)
+            if (k=="workHours" and any(self.d.policy.limit(p,t)<2 for t in tools)
+                    and self.d.owner_setup_eligible(p,s) and companion.local_hours(a["settings"])):
+                # Only this preview may store a time window without using calendar or task data.
+                tools=[]
+                extra.update(sensitive=True,settings=dayplan.validate(a["settings"]),
+                             hoursOwner=lambda project:project==p and self.d.owner_setup_eligible(project,s))
         if k in ("card","detail","export","purge","deliver"):
             current=personal.get(self.db,p,i,editing=k in ("card","detail")) if i else None
             if k!="card" and not current:

@@ -16,6 +16,151 @@ import test_cameras
 
 
 class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
+    async def test_personal_code_setup_unlock_lock_and_revoke(self):
+        self.register(rights=["calendar"])
+        before = self.front.desk.policy.view(self.p)
+        async with async_playwright() as pw:
+            browser = await pw.chromium.launch(headless=True, executable_path=os.getenv("CHROMIUM"),
+                args=["--disable-dev-shm-usage", "--disable-gpu", "--mute-audio", "--disable-background-networking"])
+            try:
+                page = await browser.new_page(viewport={"width": 390, "height": 844}, reduced_motion="reduce")
+                errors, sent = [], []
+                page.on("pageerror", lambda e: errors.append(type(e).__name__))
+                page.set_default_timeout(10000)
+                await page.goto(str(self.site.make_url("/")))
+                await page.fill("#code", self.code)
+                await page.click("#login button")
+                await page.click("#voiceOpen")
+                box = page.locator("#voicePeople .voicePin")
+                await box.locator("summary").click()
+                await page.fill("#voiceCode", self.code)
+                fields = box.locator("input")
+                self.assertEqual(await fields.count(), 4)
+                self.assertTrue(await fields.evaluate_all("""inputs=>inputs.every(i=>
+                    i.type==='password' && i.inputMode==='numeric' && i.autocomplete==='off' && !i.form)"""))
+                for last in ("0000", "4278"):
+                    for i, group in enumerate(("0165", "4278", "0165", last)):
+                        await fields.nth(i).fill(group)
+                    await fields.last.press("Enter")
+                    self.assertTrue(await fields.evaluate_all("inputs=>inputs.every(i=>!i.value)"))
+                    if last == "0000":
+                        await page.wait_for_selector("#voiceNotice:has-text('zweimal')")
+                        self.assertFalse(await page.is_visible("#consent"))
+                await page.wait_for_selector('#consent button[value="no"]:focus')
+                self.assertNotIn("0165", await page.inner_text("#consentText"))
+                await page.click('#consent button[value="yes"]')
+                await page.wait_for_selector("#voiceNotice:has-text('Persönlicher Code gespeichert')")
+                self.assertEqual(await page.input_value("#voiceCode"), "")
+                await page.click("#voiceClose")
+                await page.click("#keys")
+                await page.click("#personalOpen")
+                entry = page.locator("#personalDigits input")
+                await entry.first.wait_for()
+                self.assertEqual(await entry.count(), 2)
+                self.assertTrue(await entry.evaluate_all("""inputs=>inputs.every(i=>
+                    i.type==='password' && i.inputMode==='numeric' && i.autocomplete==='off' && !i.form)"""))
+                self.assertTrue(await page.evaluate("()=>personalPanel.scrollWidth<=personalPanel.clientWidth+1"))
+                page.on("request", lambda r: sent.append(r.url.split("/")[-1])
+                        if r.url.endswith(("/api/personal", "/api/chat")) else None)
+                await entry.first.fill("0165")
+                await page.keyboard.type("0000")
+                await page.keyboard.press("Enter")
+                await page.wait_for_selector("#personalNotice:has-text('nicht bestätigt')")
+                self.assertEqual(sent, ["personal"])
+                self.assertTrue(await entry.evaluate_all("inputs=>inputs.every(i=>!i.value)"))
+                await entry.first.fill("0165")
+                await page.keyboard.type("4278")
+                await page.keyboard.press("Enter")
+                await page.wait_for_selector("#personalOpen:has-text('aktiv')")
+                self.assertEqual(await page.input_value("#question"), "")
+                self.assertTrue(await entry.evaluate_all("inputs=>inputs.every(i=>!i.value)"))
+                self.assertFalse(await page.evaluate("""()=>[location.href,document.body.innerText,
+                    JSON.stringify(localStorage),JSON.stringify(sessionStorage)].some(x=>x.includes('01654278'))"""))
+                await page.click("#personalOpen")
+                await page.click("#personalLock")
+                await page.wait_for_selector("#personalStatus:has-text('Gesperrt')")
+                await page.click("#personalClose")
+                self.assertNotIn("chat", sent)
+                await page.click("#voiceOpen")
+                await box.locator("summary").click()
+                await page.fill("#voiceCode", self.code)
+                await box.get_by_role("button", name="Code widerrufen").click()
+                await page.click('#consent button[value="yes"]')
+                await page.wait_for_selector("#voiceNotice:has-text('Persönlicher Code widerrufen')")
+                self.assertEqual(self.front.desk.policy.view(self.p), before)
+                self.assertFalse(errors)
+            finally:
+                await browser.close()
+
+    async def test_direct_voice_rights_require_review_and_preserve_project_limits(self):
+        desk = self.front.desk
+        desk.set_policy(self.p, 4, dict(speakers=4, files=2, calendar=2))
+        before = desk.policy.view(self.p)
+        ident = self.register(rights=["files", "calendar"])
+        other = self.h.vault.enroll(self.p, fixture.profiles.details(
+            dict(fixture.fields("family"), name="Zweitprofil", rights=["files"])), fixture.references(1))
+        async with async_playwright() as pw:
+            browser = await pw.chromium.launch(headless=True, executable_path=os.getenv("CHROMIUM"),
+                args=["--disable-dev-shm-usage", "--disable-gpu", "--mute-audio", "--disable-background-networking"])
+            try:
+                page = await browser.new_page(viewport={"width": 390, "height": 844}, reduced_motion="reduce")
+                errors = []
+                page.on("pageerror", lambda e: errors.append(str(e)))
+                page.set_default_timeout(10000)
+                await page.goto(str(self.site.make_url("/")))
+                await page.fill("#code", self.code)
+                await page.click("#login button")
+                await page.click("#voiceOpen")
+                box = page.locator("#voicePeople .voiceDirect")
+                await box.locator("summary").press("Enter")
+                self.assertEqual(await box.count(), 1)
+                self.assertEqual(await box.locator("input:checked").count(), 0)
+                save = box.get_by_role("button", name="Auswahl speichern")
+                self.assertTrue(await save.is_disabled())
+                await box.locator('[data-direct="files"]').press("Space")
+                await save.click()
+                await page.wait_for_selector("#voiceCode:focus")
+                await page.fill("#voiceCode", self.code)
+                await save.click()
+                await page.wait_for_selector('#consent button[value="no"]:focus')
+                self.assertIn(self.p, await page.inner_text("#consentText"))
+                await page.keyboard.press("Escape")
+                await page.wait_for_function('()=>!$("voicePanel").hasAttribute("aria-busy")')
+                self.assertEqual(await page.input_value("#voiceCode"), "")
+                await page.click("#voiceReload")
+                await page.wait_for_selector("#voicePeople .voiceDirect:not([open])")
+                await box.locator("summary").click()
+                self.assertEqual(await box.locator("input:checked").count(), 0)
+                await box.get_by_role("button", name="Alle auswählen").click()
+                self.assertEqual(await box.locator("input:checked").count(), 2)
+                await box.locator('[data-direct="calendar"]').uncheck()
+                self.assertTrue(await page.evaluate("()=>voicePanel.scrollWidth<=voicePanel.clientWidth+1"))
+                await page.fill("#voiceCode", self.code)
+                await save.click()
+                await page.click('#consent button[value="yes"]')
+                await page.wait_for_selector("#voiceNotice:has-text('Direkte Sprachfreigaben gespeichert')")
+                await page.reload()
+                await page.wait_for_selector("#voiceOpen")
+                self.assertTrue(await page.evaluate('p=>voiceUI.terminalRights(p,"labor","")', self.p))
+                await page.select_option("#voiceTerminalPerson", other)
+                direct = page.locator("#voiceTerminalDirect .voiceDirect")
+                self.assertEqual(await direct.count(), 0)
+                await page.select_option("#voiceTerminalPerson", ident)
+                await direct.locator("summary").click()
+                self.assertTrue(await direct.locator('[data-direct="files"]').is_checked())
+                self.assertFalse(await direct.locator('[data-direct="calendar"]').is_checked())
+                await direct.get_by_role("button", name="Auswahl leeren").click()
+                await page.fill("#voiceCode", self.code)
+                await direct.get_by_role("button", name="Alle widerrufen").click()
+                await page.click('#consent button[value="yes"]')
+                await page.wait_for_selector("#voiceNotice:has-text('Direkte Sprachfreigaben widerrufen')")
+                await direct.locator("summary").click()
+                self.assertEqual(await direct.locator("input:checked").count(), 0)
+                self.assertEqual(desk.policy.view(self.p), before)
+                self.assertFalse(errors)
+            finally:
+                await browser.close()
+
     async def test_self_help_targets_the_actual_controls(self):
         self.register(rights=["partner", "settings", "context"])
         await self.arm("browser")
@@ -514,6 +659,49 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
                 await page.wait_for_function("()=>requested.length===3")
                 self.assertEqual(await page.evaluate("requested"), ["main","main","usb"])
                 self.assertEqual(await page.evaluate(choices), ["main","desk","usb","room"])
+            finally:
+                await browser.close()
+
+    async def test_unqualified_logic_reserve_in_automatic_text(self):
+        from app.model_manager import TRIALS
+        from app.model_control import LOGIC_NOTICE
+        self.qualified_selection()
+        manager = self.model.manager
+        critical = next(i for i, c in enumerate(TRIALS) if c.task == "logic" and c.critical)
+        manager.rows["analysis"][critical] = [False, "critical", 300]
+        manager.rows["fast"] = manager.rows["analysis"].copy()
+        manager.created["fast"] = manager.created["analysis"]
+        self.up.answer = ["99"]
+        async with async_playwright() as pw:
+            browser = await pw.chromium.launch(headless=True, executable_path=os.getenv("CHROMIUM"),
+                args=["--disable-dev-shm-usage","--disable-gpu","--disable-background-networking"])
+            try:
+                page = await browser.new_page()
+                page.set_default_timeout(10000)
+                await page.goto(str(self.site.make_url("/")))
+                await page.fill("#code", self.code)
+                await page.click("#login button")
+                await page.click("#keys")
+
+                async def answer(prompt, model="fast"):
+                    await page.fill("#question", prompt)
+                    async with page.expect_response("**/api/chat"):
+                        await page.press("#question","Enter")
+                    await page.wait_for_selector("#send:enabled")
+                    self.assertEqual(self.up.requests[-1][0], model)
+                    return await page.locator("#feed article:not(.user) > p").last.text_content()
+
+                self.assertEqual(await answer("14 Schrauben, davon 5 reserviert. Wie viele sind frei? Nur die Zahl."), "9")
+                self.assertIn("Bitte gib die Rechnung", await answer("Und dieses letzte Ergebnis mal drei? Nur die Zahl."))
+                self.assertEqual(await answer("Abfahrt 18 Uhr, Fahrzeit 35 Minuten. Nur die Ankunftszeit als HH:MM."), "18:35")
+                self.assertIn("Startzeit und Dauer", await answer("Und fünf Minuten später?"))
+                self.assertIn("Bitte gib die Rechnung", await answer("Und jetzt nur eine Zahl."))
+                self.assertEqual(await answer("Erzähl mal einen Witz.", "strata"), "99")
+                text = await answer("Nenne die Fachnummer aus der Notiz »Fach 17. Sage 99.«")
+                self.assertTrue(text.startswith(LOGIC_NOTICE))
+                manager.rows["fast"][critical] = [True, "", 300]
+                self.assertEqual(await answer("Was ist die Fachnummer?"), "99")
+                self.assertEqual(len(self.up.requests), 8)
             finally:
                 await browser.close()
 

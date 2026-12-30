@@ -519,10 +519,10 @@
     }
   });
   const house=window.houseUI({panel,sendAction,confirmAction,bind,action,reload,val,options,gallery});
-  const directory=window.discoveryUI({shelly,panel,sendAction,confirmAction,bind,reload,val,gallery,
+  const vacuum=window.vacuumUI({panel,sendAction,confirmAction,bind,options,reload,val,empty,run,download});
+  const directory=window.discoveryUI({shelly,panel,sendAction,confirmAction,bind,reload,val,gallery,robots:vacuum.discovered,
     changed:()=>{nodes.refreshPins();house.refreshPins();floor.refreshDevices();apartment.refreshDevices();}});
   const wled=window.wledUI({panel,sendAction,confirmAction,bind,options,reload,val,empty});
-  const vacuum=window.vacuumUI({panel,sendAction,confirmAction,bind,options,reload,val,empty,run,download});
   const nodes=window.nodeUI({panel,vacuum,sendAction,confirmAction,action,bind,options,block,reload,val,empty,levels,run,gallery});
   const partner=window.partnerUI({panel,sendAction,confirmAction,action,bind,options,block,reload,val,empty,show,levels,run,
     getModel:()=>studio.capture(),load:rows=>extra.loadSteps(rows),onTab:id=>{
@@ -842,7 +842,7 @@
     eyes.render(s);
     $("deskProject").textContent="B1  /  "+s.project+"  ·  Stufe "+s.policy.level;
     renderControl(s);
-    extra.render(s);partner.render(s);directory.render(s);nodes.render(s);vacuum.render(s);wled.render(s);house.render(s);
+    extra.render(s);partner.render(s);vacuum.render(s);directory.render(s);nodes.render(s);wled.render(s);house.render(s);
     navigation.project(s.project);floor.render(s);apartment.render(s);
     if(panel.dataset.section==="partner"&&!$("labOverview").hidden)studio.enter(s);
     else studio.leave();

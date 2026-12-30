@@ -89,7 +89,39 @@ window.vacuumUI=({panel,sendAction,confirmAction,bind,options,reload,val,empty,r
   function leave(){epoch++;clear();$("vacPhysical").checked=false;$("vacBody").hidden=true;}
   function reset(){
     leave();scope="";model=null;floor=[];$("vacPanel").hidden=true;
+    discovered([]);
+    $("vacId").value="";
     empty("vacSelect","vacRoom","vacDays","vacState");
+  }
+  // Only the project-filtered directory supplies these hints. Keep LAN claims
+  // out of the paired selector, command targets and the MQTT identity field.
+  function discovered(rows){
+    const lan=rows.filter(r=>r.kind==="valetudo"&&r.online===true);
+    const mqtt=rows.filter(r=>r.kind==="vacuum"&&r.via==="MQTT"&&r.unassigned&&r.online===true);
+    const enabled=!!model?.enabled,paired=enabled&&model.devices.length>0;
+    const found=lan.length+mqtt.length>0;
+    $("vacPanel").hidden=!enabled&&!found;
+    $("vacPaired").hidden=!paired;
+    $("vacPairBox").hidden=!enabled;
+    $("vacFound").hidden=!found;
+    $("vacFoundList").replaceChildren();
+    text("vacFoundHint","");
+    if(!paired){
+      const setup=model?.setup||model?.level>=2;
+      text("vacState",found?"Saugroboter im Heimnetz":setup?"Saugroboter einrichten":"Keine Freigabe zur Einrichtung");
+    }
+    if(!found)return;
+    for(const r of [...lan,...mqtt]){
+      const item=element("li"),network=r.kind==="valetudo";
+      const label=network?[r.display||r.title,r.name?r.title:"",r.room].filter(Boolean).join(" · "):r.name;
+      item.append(element("strong",label),element("small",network?r.via+" · im LAN erkannt":"MQTT · noch nicht gebunden"));
+      $("vacFoundList").append(item);
+    }
+    const hint=!enabled?"Der Valetudo-Dienst auf B1 ist ausgeschaltet. Die Netzwerkerkennung funktioniert unabhängig davon.":
+      mqtt.length?"Zum Koppeln die gewünschte MQTT-Kennung unter „Roboter und Freigabe“ bestätigen.":
+      paired?"Die Netzwerkankündigung allein lässt sich keiner MQTT-Kennung sicher zuordnen.":
+      "Noch keine aktuelle MQTT-Meldung. Für Karte und Steuerung den lokalen B1-Broker in Valetudo einrichten.";
+    text("vacFoundHint",hint);
   }
   function controls(){
     const r=live,{action:k,arg,mode}=target();
@@ -183,9 +215,9 @@ window.vacuumUI=({panel,sendAction,confirmAction,bind,options,reload,val,empty,r
   }
   function render(s){
     const changed=scope!==s.project;
+    if(changed)$("vacId").value="";
     model=s.vacuum;scope=s.project;floor=s.nodes.rooms;
-    $("vacPanel").hidden=!model?.enabled;
-    if(!model?.enabled){leave();return;}
+    if(!model?.enabled){leave();empty("vacSelect");return;}
     if(changed||!$("vacDays").childElementCount){
       options("vacCap",["0 · Aus","1 · Lesen und simulieren","2 · Einrichten","3 · Einzeln bestätigen","4 · Abwesenheitsregel"].map((text,i)=>[i,text]));
       $("vacFrom").value="09:00";$("vacTo").value="17:00";$("vacMinutes").value=60;
@@ -240,5 +272,5 @@ window.vacuumUI=({panel,sendAction,confirmAction,bind,options,reload,val,empty,r
   bind("vacDisarm",()=>save("disarm"),true);
   document.addEventListener("visibilitychange",()=>document.hidden?leave():enter());
   setInterval(poll,3000);
-  return {reset,render,leave,enter,marker};
+  return {reset,render,leave,enter,marker,discovered};
 };

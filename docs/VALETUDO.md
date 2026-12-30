@@ -4,7 +4,9 @@ JARVIS steuert bis zu acht Roboter im lokalen Netz. Der Adapter nutzt die [MQTT-
 
 ## Den Roboter im Heimnetz erkennen
 
-Die [Gerätesuche](JARVIS-12.0.md#einen-saugroboter-vor-der-mqtt-einrichtung-finden) läuft unabhängig vom MQTT-Gateway. Sobald der Roboter im Heimnetz ist und seine Dienste ankündigt, unter **Arbeit → Geräte → Geräteverzeichnis → Alle Einträge** nach **Valetudo** filtern. Die Modellangabe **Eureka E20 Evo Plus** stammt aus der mDNS-Meldung. Bei einer reinen SSDP-Antwort ist nur der Gerätetyp erkennbar. Beides erlaubt noch keine Steuerung.
+Die [Gerätesuche](JARVIS-12.0.md#einen-saugroboter-vor-der-mqtt-einrichtung-finden) läuft unabhängig vom MQTT-Gateway. Unter **Arbeit → Geräte** erscheint ein aktueller Valetudo-Fund automatisch im **Geräteverzeichnis** und unter **Saugroboter**. Die Modellangabe **Eureka E20 Evo Plus** stammt aus der mDNS-Meldung. Bei einer reinen SSDP-Antwort ist nur der Gerätetyp erkennbar. Beides erlaubt noch keine Steuerung.
+
+Eine bereits mit `./b1 valetudo-add` angelegte Kennung bleibt gültig. Nutze sie am Roboter für MQTT. Sobald eine aktuelle MQTT-Meldung vorliegt, zeigt JARVIS die noch ungebundene Kennung getrennt vom LAN-Fund. Bestätige unter **Roboter und Freigabe** die passende Kennung, bevor du mit der Einrichtung fortfährst.
 
 ## Vorbereitung und Start
 

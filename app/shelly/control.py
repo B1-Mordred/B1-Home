@@ -146,6 +146,7 @@ class Shelly:
                 allowed=allowed, reading=display(value) if value else "", on=value.get("on") if value else None,
                 age=int(time.monotonic()-self.samples[p, r["id"], r["key"]][0]) if value else None,
                 energy=energy.state(histories.get(dev, {}), self.h.clock()) if allowed else None,
+                price=dict(rate=histories[dev].get("tariff")) if setup and dev in histories else None,
                 dim=r["key"].startswith("light:"), brightness=value.get("brightness") if value else None,
                 rule=rule["label"] if rule else "", auto=self.h.auto(p) >= 3))
         groups = self.h.manual_scenes(p, s) if any(ch["dim"] and ch["allowed"]
@@ -219,6 +220,18 @@ class Shelly:
                 detail += (" Passwort verschlüsselt auf B1 speichern." if store else
                            " Passwort nur für diese Laufzeit verwenden. Eine frühere Speicherung wird gelöscht.")
             draft = (verb, dev, (name, room, unit), store)
+        elif verb == "tariff" and permit is None:
+            c.fields(value, ("device", "rate"))
+            r = self.get(p, dev)
+            name, room = r["name"], r["room"]
+            self.setup(p, s, r["id"])
+            history = self.h.items(p, "shellyEnergy").get(dev)
+            if history is None:
+                raise ValueError()
+            rate = None if value["rate"] is None else c.integer(value["rate"], 0, 10000)
+            detail = ("Kostenanzeige ausschalten." if rate is None else
+                      f"Alle erfassten Verbräuche mit {rate/10:g} ct/kWh schätzen".replace(".", ",") + ".")
+            draft = (verb, dev, (r, history.get("tariff"), rate), s["deviceGrant"])
         else:
             r = self.get(p, dev)
             name, room = r["name"], r["room"]
@@ -239,14 +252,6 @@ class Shelly:
             elif verb == "read":
                 c.fields(value, ("device",))
                 return {"text": await self.command(p, r, permit)}
-            elif verb == "tariff" and permit.channel == "browser":
-                c.fields(value, ("device", "rate"))
-                self.setup(p, s, r["id"])
-                if dev not in self.h.items(p, "shellyEnergy"):
-                    raise ValueError()
-                params = None if value["rate"] is None else c.integer(value["rate"], 0, 10000)
-                detail = ("Kostenanzeige ausschalten." if params is None else
-                          f"Alle erfassten Verbräuche mit {params/10:g} ct/kWh schätzen".replace(".", ",") + ".")
             elif verb == "dim" and r["key"].startswith("light:"):
                 c.fields(value, ("device", "brightness", "scene"))
                 brightness = c.integer(value["brightness"], 1, 100)
@@ -334,6 +339,17 @@ class Shelly:
                 if password:
                     self.credentials[p, dev] = password
             return {"text": f"Shelly Gen{unit['board']['gen']} · {len(shape)} Kanäle. Bedienung einzeln freigeben."}
+        if verb == "tariff":
+            r, old, rate = prior
+            self.setup(p, s, r["id"])
+            history = self.h.items(p, "shellyEnergy").get(dev)
+            if (history is None or s["deviceGrant"] is not authorization or self.get(p, dev) != r
+                    or history.get("tariff") != old):
+                raise ValueError()
+            history["tariff"] = rate
+            with self.d.db:
+                self.h.put(p, "shellyEnergy", dev, history)
+            return {"text": "Kostenanzeige aktualisiert."}
         r, params = prior
         permit = authorization
         self.check(p, r, permit)
@@ -345,13 +361,6 @@ class Shelly:
                 self.h.changed(p)
                 self.h.event(p, r["name"] + " · " + params["label"])
             return {"text": "Shelly-Regel aktiviert."}
-        if verb == "tariff":
-            self.setup(p, s, r["id"])
-            history = self.h.items(p, "shellyEnergy")[dev]
-            history["tariff"] = params
-            with self.d.db:
-                self.h.put(p, "shellyEnergy", dev, history)
-            return {"text": "Kostenanzeige aktualisiert."}
         if verb == "dim":
             brightness, group = params
             def check_group():

@@ -49,13 +49,18 @@ def release_source(w, p, name, *, revoking=False):
                 raise authority.Denied("Gespeicherte Spracheingänge prüfen.") from exc
 
 
-def registration(w, p, a):
+def can_configure(w, p, s):
+    """Only for setup previews, code-confirmed registration and station settings."""
+    return w.enabled and w.d.owner_setup_eligible(p, s)
+
+
+def registration(w, p, a, *, setup=False):
     profile = a.get("profile", "full")
     fixed = c.flag(a.get("fixed", False))
     if (not isinstance(profile, str) or profile not in PROFILES or profile != "full" and a["camera"]
             or profile == "display" and a["talk"]):
         raise ValueError()
-    if fixed:
+    if fixed and not setup:
         w.require(p, 4, "terminals")
     return (" · " + PROFILES[profile] +
             (" · Festgerät bis Widerruf. Automatisch bei aktiver B1-Sitzung im gleichen Projekt verbinden. "
@@ -89,13 +94,20 @@ def configurations(w, p):
         yield digest, dict(settings, revision=revision, fixed=True, stale=saved != epoch)
 
 
+def personal_input(w, p, s, r):
+    # A selected private speech endpoint is not a workspace, camera or media grant.
+    from ..speakers.personal import private_station
+    return (private_station(r) and w.level(p, "terminals") >= 2
+            and w.d.policy.limit(p, "speakers") == 4 and can_configure(w, p, s))
+
+
 def reasons(w, p, s, row):
     reason = device = voice = ""
     if row["stale"]:
         reason = device = voice = "Projektrechte geändert. Kopplung widerrufen und erneut koppeln."
     elif not row["fixed"]:
         reason = device = "Dafür ist ein Festgerät erforderlich."
-    elif w.level(p, "terminals") < 4:
+    elif w.level(p, "terminals") < 4 and not can_configure(w, p, s):
         reason = "Arbeitsplatz, Gedächtnis und Terminals benötigen Stufe 4."
     if not device:
         if row["shared"]:
@@ -109,7 +121,7 @@ def reasons(w, p, s, row):
             voice = "Das Anzeigeprofil unterstützt keine Sprache."
         elif not row["talk"]:
             voice = "Die Stimmabfrage ist für dieses Terminal ausgeschaltet."
-        elif w.level(p, "terminals", "speakers") < 3:
+        elif w.level(p, "terminals", "speakers") < 3 and not personal_input(w, p, s, row):
             voice = "Sprache und Terminals benötigen mindestens Stufe 3."
         elif not row["online"]:
             voice = "Für den Spracheingang zuerst das Terminal verbinden."
@@ -127,12 +139,14 @@ def panel(w, p, s):
     """Owner-only details. Legacy consumers and the LAN keep their lean views."""
     live = dict(w.displays.entries(p))
     result = dict(terminals=list(live.values()), registered=inventory(w, p), stations=[],
+                  terminalLevel=w.level(p, "terminals"),
                   pairingRequests=list(w.displays.requests), gateway=w.displays.enabled)
     if "voice" in s or s is w.d.front.sessions.get("device"):
         return result
     for digest, settings in configurations(w, p):
         state = live.get(digest, {})
         row = dict(settings, key=w.d.rights.key("terminal", digest), project=p, remaining=0,
+                   personalOnly=bool(state and w.displays.clients[digest].get("personal_only")),
                    online=bool(w.displays.enabled and state.get("online")))
         for field, default in (("active", False), ("feed", False), ("client", ""), ("build", 0), ("audio", "off")):
             row[field] = state.get(field, default) if row["online"] else default
@@ -169,19 +183,20 @@ def preview(w, p, s, a):
     digest, old = selected(w, p, s, a["key"])
     if old["stale"] or old["revision"] != a["revision"]:
         raise authority.Denied("Kopplung oder Einstellungen geändert. Bitte Terminal neu auswählen.")
-    if w.level(p, "terminals") < 4:
+    setup = can_configure(w, p, s)
+    if not setup and w.level(p, "terminals") < 4:
         raise authority.Denied("Festgeräte benötigen Stufe 4 für Arbeitsplatz, Gedächtnis und Terminals.")
     label = "" if a["displayName"] == "" else c.label(a["displayName"])
     room = c.label(a["room"])
     minutes = c.integer(a["minutes"], 2, 60)
     talk, camera, shared = (c.flag(a[field]) for field in ("talk", "camera", "shared"))
     profile = a["profile"]
-    registration(w, p, dict(profile=profile, fixed=True, talk=talk, camera=camera))
-    if talk and w.level(p, "speakers") < 3:
+    registration(w, p, dict(profile=profile, fixed=True, talk=talk, camera=camera), setup=setup)
+    if not setup and talk and w.level(p, "speakers") < 3:
         raise authority.Denied("Stimmabfrage benötigt Sprachbefehle ab Stufe 3.")
-    if camera and w.level(p, "vision", "cameras") < 3:
+    if not setup and camera and w.level(p, "vision", "cameras") < 3:
         raise authority.Denied("Bildvergleich benötigt Bildauswertung und Kameras ab Stufe 3.")
-    if shared != old["shared"] and w.level(p, "partner") < 3:
+    if not setup and shared != old["shared"] and w.level(p, "partner") < 3:
         raise authority.Denied("Änderungen der gemeinsamen Nutzung benötigen Partner ab Stufe 3.")
     if all(a[k] == old[k] for k in SETTINGS):
         raise authority.Denied("Die Einstellungen sind bereits gespeichert.")
@@ -193,6 +208,8 @@ def preview(w, p, s, a):
         "Aktive Übergaben und Raumansichten enden. Das Festgerät verbindet sich neu. "
         "Persönliche Rechte und Gerätefreigaben bleiben getrennt gespeichert."
     )
+    if setup:
+        detail += "\nDiese Einrichtung ändert keine Werkzeugstufen. Die Nutzung wird separat geprüft."
     if old["shared"] and not shared or old["profile"] == "display" and profile != "display":
         detail += "\nBestehende Gerätefreigaben können wieder wirksam werden."
     return dict(detail=detail, digest=digest, name=old["name"], previous=old)
@@ -226,16 +243,20 @@ def resume(displays, digest, now):
     if not row:
         raise KeyError("Terminal")
     p, name, room, profile, talk, camera, minutes, epoch, shared = row
-    if w.epoch(p) != epoch or w.level(p, "terminals") < 4:
+    if w.epoch(p) != epoch:
         return None
     owners = [s for sid, s in w.d.front.sessions.items() if sid != "device" and w.valid(p, s)]
-    if (len(owners) != 1 or talk and w.level(p, "speakers") < 3
-            or camera and w.level(p, "vision", "cameras") < 3):
+    if len(owners) != 1:
         return None
     # Fresh identity, only the restrictive sharing flag survives a new session.
     r = dict(p=p, s=owners[0], name=name, room=room, profile=profile, talk=bool(talk),
              camera=bool(camera), minutes=minutes, epoch=epoch, fixed=True, shared=bool(shared),
              identity=secrets.token_hex(16), expires=float("inf"), last=now, next=0)
+    if (w.level(p, "terminals") < 4 or talk and w.level(p, "speakers") < 3
+            or camera and w.level(p, "vision", "cameras") < 3):
+        if not personal_input(w, p, owners[0], r):
+            return None
+        r.update(personal_only=True, camera=False)
     displays.clients[digest] = r
     return r
 

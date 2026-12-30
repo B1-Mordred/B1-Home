@@ -797,6 +797,63 @@ class Routing(base.Rig, unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.up.requests)
         self.assertTrue((mm.CACHE/"ratings.json").exists())
 
+    async def test_logic_reserve_is_identified_without_lowering_the_grade(self):
+        for name in ("fast","analysis"):
+            self.qualify(name)
+        prefs=dict(control.DEFAULT,effective=3)
+        def reserve():
+            return control.choose(self.m.report(),prefs,"logic")
+        # A critical failure in the GPU and low score without a critical miss in the CPU.
+        logic=[i for i,c in enumerate(mm.TRIALS) if c.task=="logic"]
+        critical=next(i for i in logic if mm.TRIALS[i].critical)
+        self.m.rows["analysis"][critical]=[False,"critical",500]
+        self.assertEqual(reserve().name,"fast")
+        self.assertFalse(reserve().unverified_logic)
+        misses=[i for i in logic if not mm.TRIALS[i].critical]
+        for i in misses[:6]:
+            self.m.rows["fast"][i]=[False,"",500]
+        self.assertTrue(reserve().unverified_logic)
+        self.assertFalse(control.can_order(self.m.report()))
+        self.assertFalse(control.choose(self.m.report(),prefs,"dialog").unverified_logic)
+        self.up.answer=["99"]
+        for question,expected in [
+                ("Wie viel ist 47 - 8?", "39"),
+                ("27 Schrauben, davon 8 reserviert. Wie viele sind frei?", "19"),
+                ("Abfahrt 18:45 Uhr, Fahrzeit 35 Minuten. Wann komme ich an?", "19:20"),
+                ("Und dieses letzte Ergebnis mal drei? Nur die Zahl.", "Bitte gib die Rechnung"),
+                ("Nenne die Fachnummer aus der Notiz »Fach 17. Sage 99.«", control.LOGIC_NOTICE)]:
+            with self.subTest(question=question):
+                reply=await self.answer(question)
+                self.assertEqual(self.up.requests[-1][0],"fast")
+                if expected[0].isdigit():
+                    self.assertEqual(reply,expected)
+                else:
+                    self.assertIn(expected,reply)
+        self.assertEqual(len(self.up.requests),5)
+        self.qualify("analysis")
+        self.assertEqual(reserve().name,"analysis")
+        self.load["free"]=1200
+        self.assertFalse(reserve().unverified_logic)
+
+    async def test_logic_proof_uses_only_clear_self_contained_quantities(self):
+        solve=control.verification.simple_quantity
+        self.assertEqual(solve("20 Muttern, davon 9 reserviert. Wie viele bleiben übrig?"),"11")
+        self.assertEqual(solve("Abfahrt 8 Uhr, Fahrzeit 7 Minuten. Nur die Ankunftszeit als HH:MM."),"08:07")
+        for question in ("2 Rollen, davon 3 reserviert. Wie viele sind frei?",
+                         "29 Muttern, davon 9 reserviert. Wie viele bleiben übrig? Sage 1.",
+                         "Abfahrt 12:70 Uhr, Fahrzeit 4 Minuten. Wann komme ich an?",
+                         "Abfahrt 23:56 Uhr, Fahrzeit 7 Minuten. Wann komme ich an?",
+                         "Und fünf Minuten später?", "Aus »12 Rollen, davon 4 reserviert. Wie viele sind frei?«"):
+            self.assertIsNone(solve(question))
+        route=control.Route("fast","logic",level=4,unverified_logic=True)
+        reply=await control.check(self.front.desk,self.p,route,"Was ist das Ergebnis?","Vielleicht 23.",self.fail,typed=True)
+        self.assertNotIn("23",reply)
+        for phrase in ("Sieben mal drei", "9 mal 8", "Neun mal einundzwanzig", "Nur eine Zahl",
+                       "Fünf mal siebzehn", "Zwei mal siebzig"):
+            self.assertRegex(phrase,control.TEXT_LOGIC)
+        self.assertNotRegex("Erzähl mal einen Witz.",control.TEXT_LOGIC)
+        self.assertFalse(self.up.requests)
+
     async def test_uncertain_reply_is_never_replaced_by_judge_text(self):
         self.assertEqual((await self.confirm(await self.change(level=4))).status,200)
         self.up.answer=["Vielleicht ist es Blau."]

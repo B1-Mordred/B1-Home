@@ -1,4 +1,4 @@
-"""Finite browser voice commands. Only an authenticated second utterance commits B1 changes."""
+"""Finite personal commands. A second authenticated request must confirm B1 changes."""
 from copy import deepcopy
 from dataclasses import dataclass
 import re
@@ -114,21 +114,35 @@ def description(request):
 
 def handle(ctx, session, request):
     from .commands import Intent
+    from . import direct
 
     hub, p = ctx.hub, ctx.project
     desk = hub.front.desk
     if request.kind == "blocked":
         return "Diese Änderung ist per Sprache gesperrt. Bitte prüfe die Einstellung selbst am B1."
     if request.kind == "personal":
-        if not preferences.allowed(ctx):
+        desired = Intent("preference", 3, "memory", "save:" + request.value)
+        direct.bind(ctx, desired)
+        if not preferences.allowed(ctx) and getattr(ctx, "direct_intent", None) is not desired:
             return (capabilities.voice_limit_hint(ctx, "preferences") or
                     "Für persönliche Vorlieben brauchst du Gesprächsrechte, Antwortvorlieben und Stufe 3.")
-        ctx.intent = Intent("preference", 3, "memory")
+        ctx.intent = desired
         return preferences.apply(ctx, "save:" + request.value)
-    if not capabilities.can_navigate(ctx, 4):
+    previous = ctx.intent
+    ctx.intent = Intent("settings", 4, "partner")
+    direct.bind(ctx, ctx.intent)
+    # Only the finite character settings travel with the authenticated person.
+    # No owner UI, consent changes or profile administration on an audio channel.
+    if session is None:
+        if (request.kind not in {"change", "invalid", "confirm"} or request.topic == "learning"
+                or not direct.allowed(ctx, "settings") and not (
+                    capabilities.permitted(ctx, "settings") and capabilities.level(ctx, "partner", "memory") == 4)):
+            ctx.intent = previous
+            return DENIED
+    elif not capabilities.can_navigate(ctx, 4):
+        ctx.intent = previous
         why = capabilities.voice_limit_hint(ctx, "settings")
         return "Unverändert. " + why if why else DENIED
-    ctx.intent = Intent("settings", 4, "partner")
     ctx.check()
     if request.kind == "invalid":
         return f"Unverändert. Für {LABELS[request.topic]} gilt {request.value}."
@@ -157,6 +171,8 @@ def handle(ctx, session, request):
         raise ValueError()
     character = hub.front.character
     if change.topic == "learning":
+        if session is None:
+            return DENIED
         state = desk.dialog_learning.state(p, session)
         if not state["active"]:
             return "Der Lernmodus ist bereits aus."

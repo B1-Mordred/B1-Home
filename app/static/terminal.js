@@ -328,6 +328,7 @@
  function blank(locked=false){
    cinema.clear();
    clearDirect();
+   clearPersonal();
    operating("normal");draw(null);set("roomNotice","");clearTimeout(noticeTimer);clearTimeout(answerTimer);
    ui.apply({});$("options").open=false;blocked=false;
    serial++;stop();allowWake=false;mode="";set("references","");samples.clear();
@@ -379,10 +380,100 @@
    }
  }
  $("directLoad").onclick=()=>direct();
+ let personalRev=0,personalUntil=0,personalTimer,personalBusy="",lockPending=false;
+ function personalControls(){
+   $("personalUnlock").hidden=!!personalUntil;
+   $("personalCommand").hidden=!personalUntil;
+   $("personalLock").hidden=$("personalPanel").hidden||(!personalUntil&&!lockPending&&personalBusy!=="unlock");
+   $("personalLock").disabled=personalBusy==="lock";
+   for(const node of $("personalPanel").querySelectorAll("button,input"))node.disabled=!!personalBusy;
+ }
+ let personalBinding="";
+ function clearPersonal(available=false){
+   personalBinding="";
+   personalRev++;personalUntil=0;personalBusy="";
+   clearTimeout(personalTimer);
+   $("personalPanel").hidden=!available;
+   if(!available)$("personalPanel").open=false;
+   $("personalCode").value=$("personalText").value="";
+   set("personalStatus","");
+   personalControls();
+ }
+ function personalTime(seconds=900,renew=false){
+   const left=Math.max(0,Math.min(900,seconds))*1000;
+   const end=Date.now()+left;
+   // Ein Statusabruf darf die Freigabe nur verkürzen.
+   if(!renew&&personalUntil&&end>=personalUntil)return;
+   personalUntil=end;clearTimeout(personalTimer);
+   personalTimer=setTimeout(()=>personal("lock"),left);
+ }
+ function syncPersonal(result,rev){
+   if(key!=="@paired"||!window.isSecureContext||location.protocol!=="https:"||
+      result.personal!==true||!result.fixed||result.locked||result.profile==="display"){
+     if(!$("personalPanel").hidden)clearPersonal();
+     return;
+   }
+   if(rev!==personalRev||personalBusy==="unlock"||personalBusy==="lock")return;
+   $("personalPanel").hidden=false;
+   if(result.unlocked!==true){
+     lockPending=false;
+     if(personalUntil)clearPersonal(true);
+   }else if(!lockPending&&result.personalRevision){
+     if(personalBinding!==result.personalRevision)clearPersonal(true);
+     personalBinding=result.personalRevision;
+     personalTime(result.remaining);
+   }
+   personalControls();
+ }
+ async function personal(action){
+   if(!key||document.hidden||$("personalPanel").hidden)return;
+   if(action==="lock"){
+     lockPending=true;clearPersonal(true);
+   }else if(personalBusy||!$("personalPanel").open)return;
+   else if(action==="command"){
+     if(!personalUntil)return;
+     if(Date.now()>=personalUntil)return personal("lock");
+     if(!$("personalText").value.trim())return;
+   }else if(personalUntil||!/^\d{4} ?\d{4}$/.test($("personalCode").value))return;
+   const rev=++personalRev;
+   personalBusy=action;personalControls();
+   set("personalStatus","B1 prüft …");
+   const pending=call("personal",action==="unlock"?{action,pin:$("personalCode").value.replace(" ","")}:
+     action==="command"?{action,text:$("personalText").value.trim(),revision:personalBinding}:{action});
+   $("personalCode").value=$("personalText").value="";
+   try{
+     const result=await pending;
+     if(rev!==personalRev||document.hidden)return;
+     if(action==="lock"){
+       if(result.unlocked!==false)throw Error();
+       lockPending=false;clearPersonal(true);
+       return;
+     }
+     if(action==="unlock"?result.unlocked!==true:typeof result.text!=="string")throw Error();
+     if(action==="unlock"){
+       if(!result.revision)throw Error();
+       personalBinding=result.revision;
+     }
+     lockPending=false;personalBusy="";personalRev++;
+     personalTime(result.remaining,true);personalControls();
+     set("personalStatus",action==="unlock"?"Persönliche Befehle freigegeben.":result.text);
+     if(action==="command"&&result.screen)ui.screen(result.screen);
+   }catch{
+     if(rev!==personalRev)return;
+     clearPersonal(true);
+     set("personalStatus",action==="lock"?"Sperre am B1 nicht bestätigt. Bitte erneut sperren.":"Keine Bestätigung. Bitte Freigabe prüfen.","error");
+   }
+ }
+ $("personalUnlock").onsubmit=e=>{e.preventDefault();return personal("unlock");};
+ $("personalCommand").onsubmit=e=>{e.preventDefault();return personal("command");};
+ $("personalLock").onclick=()=>personal("lock");
+ $("personalPanel").ontoggle=()=>{
+   if(!$("personalPanel").open)$("personalCode").value=$("personalText").value="";
+ };
  async function poll(){
    if(checking||!key||document.hidden||performance.now()<after)return;
    checking=true;
-   const token=key,rev=serial;
+   const token=key,rev=serial,accessRev=personalRev;
    try{
      const audio=blocked?"blocked":mic||track?"busy":hot?.source?"ready":"off";
      const result=await call("poll",{client:ui.client,build:ui.build,audio,restart});
@@ -404,12 +495,15 @@
      }
      const next=JSON.stringify([v,result.grant,feed?.serial,result.station,result.talk,result.camera,result.handsfree,result.wakePhrase]);
      if(next===mode){
+       syncPersonal(result,accessRev);
        cinema.show(result.media);
        operating(result.operatingMode);ui.apply(result);
        if(display&&display!==result.projection)draw(null);
        notice(result.notice);renderRoom(feed);return;
      }
+     const current=accessRev===personalRev;
      blank();$("directPanel").hidden=!controls;cinema.show(result.media);mode=next;operating(result.operatingMode);ui.apply(result);notice(result.notice);
+     if(current)syncPersonal(result,personalRev);
      phase("ready");$("display").hidden=false;renderRoom(feed);
      $("talk").hidden=$("micHint").hidden=$("voiceOptions").hidden=!result.talk;
      wakePhrase=result.wakePhrase||"Hey Jarvis";

@@ -149,6 +149,7 @@
 <section id="chat" class="scene" hidden aria-labelledby="chatTitle">
   <div class="bar">
     <h1 id="chatTitle">Gespräche</h1>
+    <button id="personalOpen" type="button" aria-haspopup="dialog" aria-controls="personalPanel" hidden>Persönliche Befehle</button>
     <button id="searchChat" aria-expanded="false" aria-controls="chatSearch">Suchen</button>
     <button id="reset">+ Neues Gespräch</button>
   </div>
@@ -876,14 +877,18 @@
         <div class="row" id="wledJob" hidden><span id="wledWhen"></span><button id="wledCancel">Zeitauftrag verwerfen</button></div>
       </div>
     </section>
-    <section id="vacPanel" hidden aria-label="Valetudo">
+    <section id="vacPanel" hidden aria-label="Valetudo" tabindex="-1">
       <div class="vacHeader">
         <div><small>VALETUDO &nbsp; / &nbsp; LOKAL</small><h3 id="vacState" role="status">Saugroboter</h3></div>
-        <div class="row"><label>Roboter<select id="vacSelect"></select></label><button id="vacStop">Stopp</button></div>
+        <div class="row" id="vacPaired"><label>Gekoppelt<select id="vacSelect"></select></label><button id="vacStop">Stopp</button></div>
+      </div>
+      <div id="vacFound" hidden aria-live="polite">
+        <ul id="vacFoundList" aria-label="Aktuelle Valetudo-Meldungen"></ul>
+        <p id="vacFoundHint"></p>
       </div>
       <details id="vacPairBox">
         <summary>Roboter und Freigabe</summary>
-        <p>Mit <code>./b1 valetudo-add KENNUNG</code> am B1 einrichten. Hier nur die Kennung eintragen. Das MQTT-Passwort bleibt außerhalb der Konsole.</p>
+        <p>Wenn die Kennung bereits auf B1 eingerichtet ist, diese in Valetudo für MQTT verwenden und hier bestätigen. Eine neue Kennung einmalig mit <code>./b1 valetudo-add KENNUNG</code> auf B1 anlegen. Das MQTT-Passwort bleibt außerhalb der Konsole.</p>
         <div class="row"><label>Neue Kennung<input id="vacId" maxlength="31" placeholder="sauger"></label>
           <label>Gerätestufe<select id="vacCap"></select></label><button id="vacPair">Binden</button>
           <button id="vacLimit">Stufe für Auswahl ändern</button><button id="vacForget">Bindung löschen</button></div>
@@ -2334,6 +2339,19 @@
     </details>
   </form>
 </section>
+<dialog id="personalPanel" aria-labelledby="personalTitle">
+  <div class="row"><h2 id="personalTitle">Persönliche Befehle</h2>
+    <button id="personalClose" type="button">Schließen</button></div>
+  <p id="personalStatus" role="status"></p>
+  <div id="personalDigits" hidden></div>
+  <p id="personalNotice" role="alert"></p>
+  <div class="row">
+    <button id="personalUnlock" type="button" class="primary" hidden>Entsperren</button>
+    <button id="personalLock" type="button" hidden>Jetzt sperren</button>
+  </div>
+  <small>Gib den persönlichen Code nur hier ein. Tippe eindeutige Befehle im Chat mit Modellwahl „Automatisch“ selbst ein. Eingefügter Text erhält keine persönliche Freigabe.</small>
+  <small>Nach 15 Minuten ohne Eingabe, bei Abmeldung oder Projektwechsel sperrt JARVIS den Zugang.</small>
+</dialog>
 <dialog id="voicePanel" aria-labelledby="voiceTitle">
   <div class="bar"><div><h2 id="voiceTitle">Stimmen auf B1</h2><strong id="voiceScope"></strong></div>
     <button id="voiceStop">Sofort sperren</button><button id="voiceClose">Schließen</button></div>
@@ -2341,6 +2359,7 @@
     <strong id="voiceTerminalName"></strong>
     <p>Persönliche Rechte gelten im Projekt an allen freigegebenen Eingängen. Änderungen mit dem lokalen Code bestätigen. Das Öffnen erteilt keine Freigabe.</p>
     <label>Eigene Stimme auswählen<select id="voiceTerminalPerson"></select></label>
+    <div id="voiceTerminalDirect"></div>
     <button id="voiceTerminalBack" type="button">Zurück zum Terminal</button>
   </section>
   <nav class="dialogLinks" id="voiceLinks" aria-label="Stimme und Rechte"></nav>
@@ -2403,9 +2422,9 @@
       Modellwahl oder Sprachoptimierung erfordern den Anmeldecode am Bildschirm.</p>
     <div id="voiceFaces"></div>
     <small>Raumauskünfte setzen eine freigegebene Kamera voraus. „Gesicht zusätzlich prüfen“ sperrt Befehle dieses Profils an der jeweiligen Kamera, bis du unter Projekte → Räume die Referenz eingerichtet hast. Beim Entfernen des letzten Gesichtshäkchens wird die Referenz gelöscht.</small>
-    <small>0 sperrt das Profil. Stufe 1 erlaubt Fragen. Ab Stufe 2 kannst du Timer, ab 3 Lesezugriffe und Aufgabenentwürfe, ab 4 Lichtentwürfe und manuelle PTZ-Impulse im selben Raum freigeben. Projekt- und Werkzeuggrenzen gelten weiter.</small>
+    <small>0 sperrt das Profil. Stufe 1 erlaubt Fragen. Ab Stufe 2 kannst du Timer, ab 3 Lesezugriffe und Aufgabenentwürfe, ab 4 Lichtentwürfe und manuelle PTZ-Impulse im selben Raum freigeben. Persönliche Ausnahmen von Werkzeuggrenzen für direkte Befehle bestätigst du gesondert im gespeicherten Administratorprofil.</small>
     <label class="toggle" id="voiceConsentRow"><input type="checkbox" id="voiceConsent">Die Person willigt in drei Sprachproben und die lokale Speicherung ihres verschlüsselten Stimmprofils ein.</label>
-    <small id="voiceUpdateWarning" hidden>Änderungen an Rolle, Stufe, Rechten oder Gesichtsvorgaben löschen die persönliche Ansprache und Merkposten dieser Person sowie die dauerhafte Browserwahl für das Projekt. Auch die Sprachmessungen werden gelöscht. Eine ausdrücklich gespeicherte Sprachoptimierung auf Stufe 3 oder 4 fällt auf Stufe 2 zurück. Bei gleichem Zugriff bleiben diese Daten erhalten.</small>
+    <small id="voiceUpdateWarning" hidden>Änderungen an Rolle, Stufe, Rechten oder Gesichtsvorgaben löschen die direkten Sprachfreigaben, die persönliche Ansprache und Merkposten dieser Person sowie die dauerhafte Browserwahl für das Projekt. Auch die Sprachmessungen werden gelöscht. Eine ausdrücklich gespeicherte Sprachoptimierung auf Stufe 3 oder 4 fällt auf Stufe 2 zurück. Bei gleichem Zugriff bleiben diese Daten erhalten. Nach dem Speichern die Stimmprüfung bei Bedarf neu aktivieren.</small>
     <div class="row"><button id="voiceBegin">Drei Proben vorbereiten</button><button id="voiceUpdate" hidden>Rechte übernehmen</button><button id="voiceCancel">Abbrechen</button></div>
   </details>
   <section id="voiceTraining" class="card" hidden>

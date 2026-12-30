@@ -11,7 +11,7 @@ window.houseUI=({panel,sendAction,confirmAction,bind,action,reload,val,options,g
   }
   const flat=x=>x.toLocaleString("de-DE");
   const sensors=()=>model.devices.filter(d=>d.fields.length);
-  const lights=()=>model.devices.filter(d=>d.kind==="wled"&&d.level>=2);
+  const lights=()=>model.setup?.lights||model.devices.filter(d=>d.kind==="wled"&&d.level>=2);
   const lampName=d=>[d.name,d.room].filter(Boolean).join(" · ");
   const item=(id,title,desc,cls)=>{
     const row=el("div",null,"haItem");row.append(el("strong",title,cls),el("small",desc));
@@ -187,12 +187,23 @@ window.houseUI=({panel,sendAction,confirmAction,bind,action,reload,val,options,g
     return send(test?"simulate":"rule",data);
   }
   function render(s){
-    if(s.project!==project||!s.house?.level)reset();
-    if(!s.house?.level)return;
+    const available=s.house?.level||s.house?.setup;
+    if(s.project!==project||!available||!!s.house.level!==!!model?.level)reset();
+    if(!available)return;
     model=s.house;project=s.project;root.hidden=false;rev++;
     const edit=model.level>=2;
+    $("haComposer").hidden=!edit&&!model.setup;
+    $("haEditor").hidden=$("haLearn").hidden=$("haTest").hidden=!edit;
+    $("haHalt").hidden=$("haMap").closest(".haLayout").hidden=$("haEditor").parentElement.hidden=
+      $("haEvents").parentElement.hidden=!model.level;
+    if(!model.level){
+      $("houseCount").textContent="Einrichtung · nur Gruppenszenen speichern";
+      $("haScenes").replaceChildren();
+      for(const name of model.setup.scenes)item("haScenes",name,"Gespeichert");
+      composer();
+      return;
+    }
     $("houseCount").textContent=model.devices.length+" Geräte · "+model.rules.filter(r=>r.enabled).length+" aktive Regeln · Stufe "+model.level;
-    $("haComposer").hidden=$("haEditor").hidden=$("haLearn").hidden=$("haTest").hidden=!edit;
     $("haPolicy").textContent=model.canLearn?"Lernen aktiv.":"Lernen pausiert oder Gedächtnis nicht freigegeben.";
     $("haLearning").textContent=model.learning?"Lernen ausschalten und Verlauf löschen":"Lernen einschalten";
     for(const id of ["haScenes","haRules","haSuggestions","haEvents"])$(id).replaceChildren();

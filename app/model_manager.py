@@ -225,9 +225,14 @@ class Manager:
                     self.review_due.update(prior.intersection(self.rows) - {"fast"})
                 return
             if data.get("grading") not in (3, 4, RATING_VERSION):
-                # Keep the model configuration and manual pins. Regrade legacy rows
-                # in idle time without treating old exclusion bits as task-local.
-                self.review_due.update(name for name in self.rows if name in data["ratings"])
+                # A retest removes the old scores first. On rollback its only
+                # remaining evidence may be pending. Import restrictions only.
+                pending = data.get("pending", [])  # earliest files only stored ratings
+                if not isinstance(pending, list) or not isinstance(data["ratings"], dict):
+                    raise ValueError()
+                if not all(isinstance(name, str) for name in pending):
+                    raise ValueError()
+                self.review_due.update(self.rows.keys() & (set(data["ratings"]) | set(pending)))
                 return
             # Versions 3 and 4 differ only in dialogue grading or instructions.
             # Validate the stored format before suspending all older dialogue scores.

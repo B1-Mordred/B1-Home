@@ -48,7 +48,9 @@ window.companionUI=({ask,apply,bind,options,action,block,empty,val,time,fieldTim
   const hourNames={start:"Beginn",stop:"Ende",buffer:"Puffer",weekend:"Wochenende",warn:"Fristwarnung",refresh:"KI-Plan"};
   const conflicts=element("div");
   conflicts.setAttribute("role","status");
-  $("saveHours").parentElement.after(conflicts);
+  const setupHours=element("small","Arbeitszeiten mit lokalem Anmeldecode einrichten. Die Rechte für Kalender und Aufgaben bleiben unverändert. Fristwarnung und KI-Plan müssen ausgeschaltet sein.");
+  setupHours.hidden=true;
+  $("saveHours").parentElement.after(setupHours,conflicts);
   let hours=null,hoursRev=null;
   function hourValue(key){
     const input=$(hourFields[key]);
@@ -293,6 +295,7 @@ window.companionUI=({ask,apply,bind,options,action,block,empty,val,time,fieldTim
   bind("homeOverview",()=>apply("homeStatus"));
   function reset(){
     remote=null;zone="Europe/Berlin";
+    setupHours.hidden=true;
     hours=hoursRev=null;conflicts.replaceChildren();
     clearDay();
     empty("calendarRows","meetingOutput","davInfo","davChanges","letterText","letterResults","archiveInfo",
@@ -306,7 +309,11 @@ window.companionUI=({ask,apply,bind,options,action,block,empty,val,time,fieldTim
     clearDay();
     empty("leadRows","letterResults","letterText","calendarRows","meetingOutput","davChanges","davInfo");
     $("davSection").hidden=$("imapSection").hidden=!data.connect;
-    $("dayRefresh").disabled=$("dayWarn").disabled=!s.automation;
+    const limits=s.policy.tools;
+    const setup=!!s.deviceSetup&&Math.min(limits.calendar,limits.tasks,limits.rules)<2;
+    setupHours.hidden=!setup;
+    for(const id of ["dayWarn","dayRefresh"])
+      $(id).disabled=(!s.automation||setup)&&!$(id).checked;
     const messages=stats.count===1?"Nachricht":"Nachrichten";
     const parts=stats.parts===1?"Textabschnitt":"Textabschnitten";
     fill("archiveStatus",stats.count+" "+messages+" · "+stats.embedded+" von "+stats.parts+" "+parts+" mit Vektor");

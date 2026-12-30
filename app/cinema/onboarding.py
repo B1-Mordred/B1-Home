@@ -143,8 +143,9 @@ async def browser(service, a, data):
             permit.check(row, 3)
             args = {"ticket": pending["ticket"]}
         if action in ("plexLogin", "plexServers"):
-            a.check(3)
-            d.policy.require(p, "home", 3)
+            # Reuse the same authenticated setup as for a local source. The
+            # gateway still verifies its online profile and the scoped ticket.
+            recheck()
         answer = await service._rpc(a, "setup", action=action, scope=grant[5], args=args)
     if action == "pair":
         d.rights.forget(p, "cinema", dict(id=args["id"], binding=answer.pop("previous")))
@@ -167,7 +168,7 @@ async def browser(service, a, data):
             row["voices"] = [v for v in ids if v in visible or v == "*"]
             row["hiddenVoices"] = len(ids) != len(row["voices"])
         answer["discovery"] = d.discovery.enabled if owner else d.discovery.level(p, "media") >= 3
-        answer["plexLogin"] = min(d.policy.limit(p, tool) for tool in ("home", "cinema")) >= 3
+        answer["plexLogin"] = bool(answer["online"])
         targets = (await service._rpc(a, "state"))["targets"]
         recheck()
         available = {r["id"] for r in targets if d.rights.allowed(p, s, "cinema", r)

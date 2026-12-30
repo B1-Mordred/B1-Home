@@ -40,7 +40,7 @@ async def handle(hub, ctx, intent):
     if len(matches) != 1:
         return "Bitte den eindeutigen Shelly-Namen, gegebenenfalls mit Kanalnummer und Raum, nennen."
     r = matches[0]
-    permit = desk.rights.voice(p, ctx.ident, "shelly", r, ctx.check)
+    permit = desk.rights.command(ctx, "shelly", r, ctx.check)
     if intent.arg in ("month", "today"):
         from .energy import summary
         desk.shelly.check(p, r, permit)

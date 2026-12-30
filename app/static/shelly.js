@@ -35,10 +35,10 @@ window.shellyUI=({panel,bind,sendAction,confirmAction,reload,val})=>{
     if(!changed&&[...groups.options].some(o=>o.value===previous))groups.value=previous;
     groups.dataset.channel=port.value;
     if(changed)$("shLevel").value=String(r?.brightness||30);
-    const energy=can&&r.energy;
-    $("shEnergy").hidden=!energy;$("shPrice").hidden=!setup;
-    $("shUsage").textContent=energy?.summary||"";
-    if(changed||!energy||document.activeElement!==$("shRate"))$("shRate").value=energy?.tariff==null?"":String(energy.tariff/10);
+    const energy=can&&r.energy,price=setup&&r?.price;
+    $("shEnergy").hidden=!energy&&!price;$("shPrice").hidden=!price;
+    $("shUsage").textContent=energy?.summary||(price?"Hier kannst du den Strompreis ändern. Verbrauchsdaten benötigen eine eigene Bedienfreigabe.":"");
+    if(changed||!price||document.activeElement!==$("shRate"))$("shRate").value=price?.rate==null?"":String(price.rate/10);
     $("shDays").replaceChildren(...(energy?.days||[]).map(day=>{
       const li=document.createElement("li");
       li.textContent=day.date.split("-").reverse().join(".")+" · "+day.amount+(day.reset?" · Zähler gesunken":"")+(day.gap?" · Messpause":"");

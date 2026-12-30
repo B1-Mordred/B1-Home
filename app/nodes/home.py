@@ -436,7 +436,7 @@ class Home:
         ):
             raise ValueError()
         layout = op in ("room", "dropRoom")
-        manage = (op in ("room", "dropRoom", "register")
+        manage = (op in ("room", "dropRoom", "register", "probe")
                   and (self.available(p) or layout and self.d.vacuum.available(p))
                   and self.d.device_setup(p, s))
         if op == "set":
@@ -450,7 +450,8 @@ class Home:
             self.require(p, 2)
         rooms = self.rooms(p)
         if op == "probe":
-            self.require(p, 2, None, "firmware")
+            if not manage:
+                self.require(p, 2, None, "firmware")
             c.fields(a, ())
             if self.usb or self.lease or self.trials:
                 raise ValueError()
@@ -654,12 +655,15 @@ class Home:
         if op == "probe":
             s.pop("nodeProbe", None)
             rev = self.d.revision[p]
+            setup = s.get("deviceGrant") if self.d.device_setup(p, s) else None
             self.usb = True
             try:
                 result = await self.call("usb", "probe")
             finally:
                 self.usb = False
-            if rev != self.d.revision[p] or not self.available(p) or s.get("project") != p:
+            if (rev != self.d.revision[p] or not self.available(p) or s.get("project") != p
+                    or setup and (s.get("deviceGrant") is not setup or not self.d.device_setup(p, s))
+                    or self.proof(p, s, op, a)[1] != payload["proof"]):
                 raise ValueError()
             board, device = result["board"], c.ident(result["device"])
             title = c.BOARDS[board]["name"]

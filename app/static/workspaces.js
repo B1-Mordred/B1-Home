@@ -90,8 +90,11 @@
           ["worldMemory","Gedächtnis"],["worldMap","Verbindungen"],["worldHealth","Diagnose"],["worldPortable","USB-Terminal"]]];
     },
     nodes(s){
+      const paired=s.vacuum?.devices||[];
+      const found=$("vacFoundList").children;
       const branches=[["house","Haus",s.house?.devices],["wledPanel","WLED",s.wled?.devices],
-        ["vacPanel","Sauger",s.vacuum?.devices],["nodeWorkspace","ESP",s.nodes?.devices]];
+        ["vacPanel",paired.length||!found.length?"Sauger":"Sauger-Meldungen",paired.length?paired:found],
+        ["nodeWorkspace","ESP",s.nodes?.devices]];
       const devices=branches.filter(([id])=>available($(id))).map(([,name,items])=>[name,items?.length]);
       return ["Geräte auf B1",text("nodeLink")||"Lokale Verbindungen","network",devices,
         [...branches,["discoveryPanel","Gerätesuche"],["adapterPanel","Adapter"],["nodeSetup","Einrichtung"],["nodeTools","Diagnose"]]];

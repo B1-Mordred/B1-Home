@@ -32,14 +32,15 @@ def wipe_access(front,project):
     version=hashlib.sha256(json.dumps(rights,sort_keys=True).encode())
     profiles=0
     if getattr(front,"speakers",None):
-        for row in front.speakers.vault.db.execute("""SELECT p.id,p.name,p.role,r.rights FROM profiles p
-                LEFT JOIN voice_rights r ON p.id=r.id WHERE p.project=? ORDER BY p.id""",(project,)):
+        for row in front.speakers.vault.db.execute("""SELECT p.id,p.name,p.role,r.rights,c.revision FROM profiles p
+                LEFT JOIN voice_rights r ON p.id=r.id LEFT JOIN personal_codes c ON p.id=c.id
+                WHERE p.project=? ORDER BY p.id""",(project,)):
             version.update(json.dumps(tuple(row)).encode())
             profiles+=1
     level=rights["level"]
     lines=[f"Stimmprofile im Projekt · {profiles}"]
     if profiles:
-        lines.append("Die Stimmprüfung mit diesen Profilen entfällt. Profile bei Bedarf neu einrichten. "
+        lines.append("Die Stimmprüfung und persönliche Befehlscodes dieser Profile entfallen. Profile bei Bedarf neu einrichten. "
                      "Das reguläre Backup enthält keine Stimmprofile. Lokalen Anmeldecode eingeben.")
     lines.append(f"Projektstufe {level} wird auf Stufe 2 zurückgesetzt." if level>2 else
                  f"Projektstufe {level} bleibt erhalten.")
@@ -136,6 +137,8 @@ def reset(session):
     session.pop("mediaGrant", None)
     session.pop("mediaProfiles", None)
     session.pop("deviceGrant", None)
+    session.pop("personalAccess", None)
+    session.pop("personalAttempt", None)
     session.pop("stationRequest", None)
     session.pop("searchVersions", None)
     lookup = session.pop("autoLookup", None)
@@ -361,7 +364,7 @@ class Knowledge:
             raise ValueError()
         offset=max(0,min(100000,int(req.query.get("offset","0"))))
         v=await self.vector(text)
-        if session["project"]!=scope or session["private"]:
+        if session["project"]!=scope or session["private"] or session["voiceMemory"]!=result["voiceMemory"]:
             return fail(409,"Gespräch hat sich geändert. Bitte erneut laden.")
         db=self.store.db
         rows=self.store.search(scope,text,v,limit=21,offset=offset)
@@ -388,6 +391,13 @@ class Knowledge:
         scope=session["project"]
         if session["busy"]:
             return fail(409,"Erst die laufende Antwort beenden.")
+        # Compare before preview, confirmation or revocation. Older clients omit the snapshot.
+        if "expected" in data:
+            expected=data["expected"]
+            if (not isinstance(expected,dict) or set(expected)!={"project","private","voiceMemory"}
+                    or expected["project"]!=scope or expected["private"] is not session["private"]
+                    or expected["voiceMemory"] is not session["voiceMemory"]):
+                return fail(409,"Einstellungen haben sich geändert. Bitte erneut laden.")
         if op=="settings":
             p=memory.project(data["project"])
             if any(type(data.get(k)) is not bool for k in ("private","voiceMemory")):

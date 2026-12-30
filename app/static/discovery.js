@@ -1,5 +1,5 @@
 "use strict";
-window.discoveryUI=({shelly,panel,sendAction,confirmAction,bind,reload,val,gallery,changed=()=>{}})=>{
+window.discoveryUI=({shelly,panel,sendAction,confirmAction,bind,reload,val,gallery,robots=()=>{},changed=()=>{}})=>{
   const status={waiting:"Warte auf erste Meldung",ready:"Suche aktiv",partial:"Ein Suchdienst ist ausgefallen",
     interface:"Keine passende LAN-Schnittstelle",error:"Suchdienst prüfen",stale:"Keine aktuelle Netzwerkmeldung"};
   let power=null;
@@ -121,6 +121,7 @@ window.discoveryUI=({shelly,panel,sendAction,confirmAction,bind,reload,val,galle
     select.value=row?.visualManual?row.visual:"";
   }
   function reset(){
+    robots([]);
     power=null;shelly?.reset();resetLab();gallery?.reset();visualChoice();
     scope="";model=null;version++;selected="";
     $("discoveryPanel").hidden=$("discoveryEdit").hidden=true;
@@ -212,6 +213,12 @@ window.discoveryUI=({shelly,panel,sendAction,confirmAction,bind,reload,val,galle
           small.textContent=[small.textContent,...readings].join(" · ");
         }
       }
+      if(r.online&&(r.kind==="valetudo"||(r.kind==="vacuum"&&r.unassigned))){
+        action("Zum Sauger").onclick=()=>{
+          $("vacPanel").scrollIntoView({block:"start"});
+          $("vacPanel").focus({preventScroll:true});
+        };
+      }
       if((r.kind==="media"||r.receiver)&&r.online&&!r.managed&&r.via!=="AirPlay"&&!$("mediaConnect").hidden){
         const connect=action("Einrichten");
         connect.onclick=()=>window.cinemaUI.setup("devices",r.id);
@@ -253,6 +260,7 @@ window.discoveryUI=({shelly,panel,sendAction,confirmAction,bind,reload,val,galle
     renderLab(s.adapters);
     $("discoveryPanel").hidden=false;
     const rows=model.devices;
+    robots(rows);
     text("discoveryCount",rows.filter(r=>r.online).length+" von "+rows.length+" online · "+rows.filter(fresh).length+" neu");
     showStatus();
     show();
@@ -292,6 +300,7 @@ window.discoveryUI=({shelly,panel,sendAction,confirmAction,bind,reload,val,galle
       }else showStatus();
     }catch{
       if(mark===version){
+        robots([]);
         text("discoveryStatus","Verzeichnis nicht erreichbar");
         text("discoveryCount","Status unbekannt");
         text("discoverySelected","");$("discoveryName").value=$("discoveryRoom").value=$("discoveryNote").value="";

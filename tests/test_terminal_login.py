@@ -107,11 +107,23 @@ class TerminalLogin(unittest.IsolatedAsyncioTestCase):
             await self.t.exchange("login", "previous-token", LOGIN.copy())
         self.assert_unpaired()
 
+    async def test_owner_registration_does_not_open_workspace(self):
+        self.grant(4, terminals=0, world=0, memory=0)
+        limits = self.d.policy.view(P)
+        result = await self.login()
+        state = await self.t.exchange("poll", result["token"], {})
+        self.assertTrue(state["locked"])
+        self.assertIsNone(state["view"])
+        self.assertFalse(self.t.clients)
+        info = await self.req("view")
+        self.assertTrue(info["terminalSetup"])
+        self.assertNotIn("graph", info)
+        self.assertEqual(len(info["stations"]), 1)
+        self.assertEqual(self.d.policy.view(P), limits)
+        with self.assertRaises(ValueError):
+            await self.req("repair")
+
     async def test_fixed_station_ceilings_privacy_and_emergency(self):
-        for tool in ("terminals", "world", "memory"):
-            self.grant(4, **{tool: 3})
-            with self.subTest(tool=tool), self.assertRaises(ValueError):
-                await self.login()
         self.grant(3)
         with self.assertRaises(ValueError):
             await self.login()
@@ -195,7 +207,7 @@ class TerminalLoginGateway(unittest.IsolatedAsyncioTestCase):
     """Call the route and origin guard without listening sockets or certificate files."""
 
     async def send(self, *, host=TARGET, origin="https://" + TARGET, secure=True,
-                   target=TARGET, ca=CA, name=NAME, op="login", status=200, bearer="", body=None):
+                   target=TARGET, ca=CA, name=NAME, op="login", status=200, bearer="", body=None, cookie=""):
         with patch.object(terminal_gateway.terminal_downloads, "install"):
             app = terminal_gateway.app(IP, name=name, ca=ca)
         handler, = [r.handler for r in app.router.routes()
@@ -208,7 +220,7 @@ class TerminalLoginGateway(unittest.IsolatedAsyncioTestCase):
         if origin is not None:
             headers["Origin"] = origin
         request = SimpleNamespace(
-            method="POST", host=host, headers=headers, match_info={"op": op}, cookies={},
+            method="POST", host=host, headers=headers, match_info={"op": op}, cookies={"__Host-b1view": cookie} if cookie else {},
             content_type="application/json", content_length=len(raw), secure=secure,
             scheme="https" if secure else "http", path="/view/" + op,
             read=AsyncMock(return_value=raw), json=AsyncMock(return_value=data),
@@ -225,6 +237,16 @@ class TerminalLoginGateway(unittest.IsolatedAsyncioTestCase):
         for prepare in app.on_response_prepare:
             await prepare(request, response)
         return response
+
+    async def test_personal_text_requires_paired_https_and_origin(self):
+        params = dict(op="personal", body=b'{"action":"status"}', bearer="@paired", cookie="paired")
+        for change in (dict(secure=False), dict(bearer="raw"), dict(cookie=""),
+                       dict(origin=None), dict(body=b" " * 4097)):
+            with self.subTest(change=list(change)):
+                self.assertEqual((await self.send(**(params | change))).status, 403)
+                self.upstream.post.assert_not_called()
+        self.assertEqual((await self.send(**params)).status, 200)
+        self.assertEqual(self.upstream.post.call_args.kwargs["headers"]["X-View"], "paired")
 
     async def test_canonical_https_target_only_and_http_only_station_cookie(self):
         response = await self.send()

@@ -5,6 +5,7 @@ import math
 import re
 
 from . import plan_models
+from .automation import catalog
 from .automation.engine import FAIL, key
 from .discovery.lan import key as make_id
 from .nodes import catalog as c
@@ -36,7 +37,27 @@ def navigation(desk, project, text):
         return {"topic": "apartment", "project": project, "room": found[0]}
 
 
-def prepare_position(house, p, data, rooms, devices):
+def layout_sources(house, p, s):
+    """Keep the editor independent of sensor readings and live device access."""
+    if not house.can_configure(p, s):
+        raise ValueError()
+    rooms, lights = catalog.inventory(house, p, manual=True)
+    _, existing = house.sources(p)
+    rows = {k: row for k, row in existing.items() if row["level"] >= 2}
+    for row in house.d.discovery.state(p, setup=s)["devices"]:
+        if row["saved"]:
+            room = catalog.room_match(row["room"], row["name"], rooms)
+            rows[row["id"]] = dict(row, room=room, proof=c.digest([row["id"], row["kind"], room]))
+    rows.update(lights)
+    devices = {
+        k: dict(id=k, kind=r["kind"], name=r["name"], room=r["room"], proof=r["proof"],
+                level=0, online=None)
+        for k, r in rows.items() if r["kind"] not in ("esp", "presence", "vacuum")
+    }
+    return rooms, devices
+
+
+def prepare_position(house, p, data, rooms, devices, *, setup=False):
     c.fields(data, ("id", "room", "x", "y", "z", "angle", "size", "remove"))
     ident = data["id"]
     row = devices[ident]
@@ -45,7 +66,7 @@ def prepare_position(house, p, data, rooms, devices):
     room = rooms[data["room"]]
     if (
         row["room"] != room["name"]
-        or row["level"] < 2
+        or not setup and row["level"] < 2
         or row["kind"] in ("esp", "presence", "vacuum")
     ):
         raise ValueError()
@@ -248,11 +269,16 @@ async def light_sample(adapter, row):
 
 async def live(d, p, s, params):
     h = d.house
-    h.verify_session(p, s, 1)
     if params.get("project") != p:
         raise ValueError()
+    if params["apartment"] == "layout":
+        rooms, devices = layout_sources(h, p, s)
+        return dict(project=p, basis=fingerprint(rooms), level=0, layout=True,
+                    devices=positioned(d, p, rooms, devices), robots=[], sensors={}, trail=None)
+    drawing = params["apartment"] == "geometry" and h.can_configure(p, s)
+    h.verify_session(p, s, 1, manual=drawing)
     epoch = d.policy.view(p)["epoch"]
-    rooms, devices = h.sources(p)
+    rooms, devices = (d.nodes.rooms(p), {}) if drawing else h.sources(p)
     basis = fingerprint(rooms)
     if params["apartment"] in ("models", "part"):
         return plan_models.options(h, p, rooms, devices, params)

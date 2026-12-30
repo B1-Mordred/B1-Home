@@ -96,6 +96,28 @@ def expression(goal):
     return ""
 
 
+def simple_quantity(question):
+    """Only self-contained, unambiguous quantities. Never mine history or quotes for numbers."""
+    if len(question)>180:
+        return None
+    text=" ".join(question.casefold().split())
+    stock=re.fullmatch(
+        r"([1-9][0-9]{0,5}) [a-zäöü]{2,30}, davon ([0-9]{1,6}) reserviert[.] "
+        r"wie viele (?:sind frei|bleiben übrig)[?](?: nur die zahl[.]?)?",text)
+    if stock:
+        total,held=map(int,stock.groups())
+        return str(total-held) if held<=total else None
+    trip=re.fullmatch(
+        r"abfahrt ([0-9]{1,2})(?::([0-9]{2}))? uhr, fahrzeit ([0-9]{1,4}) minuten[.] "
+        r"(?:nur die ankunftszeit als hh:mm[.]?|wann (?:ist die ankunft|komme ich an)[?])",text)
+    if trip:
+        hour,minute,duration=map(int,trip.groups("0"))
+        end=hour*60+minute+duration
+        if hour<24 and minute<60 and end<24*60:
+            return f"{end//60:02d}:{end%60:02d}"
+    return None
+
+
 def claims(text):
     for line in text.splitlines():
         # Studio represents a spreadsheet row as "A1=Name | B1=Wert".

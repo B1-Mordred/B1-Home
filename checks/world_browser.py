@@ -15,6 +15,104 @@ import test_integration as integration
 
 
 class TerminalLogin(unittest.IsolatedAsyncioTestCase):
+    async def test_personal_terminal_commands_lock_expiry_and_late_reply(self):
+        import asyncio
+        from app.terminal_gateway import PUBLIC
+
+        static = Path(__file__).resolve().parents[1] / "app" / "static"
+        origin = "https://jarvis-0123456789abcdef.local:8843"
+        assets = {origin + path: static / file for path, file in PUBLIC.items()}
+        state = dict(view=None, station=dict(name="werkbank", room="Werkstatt"), fixed=True,
+                     profile="full", talk=True, personal=False, unlocked=False, remaining=0)
+        pin, command = "05162738", "Welche Aufgaben habe ich?"
+        calls, errors = [], []
+        waiting, release = asyncio.Event(), asyncio.Event()
+
+        async def offline(route):
+            req = route.request
+            if pin in req.url or pin in str(req.headers):
+                errors.append("Code außerhalb des Anfragekörpers")
+            if req.method == "GET" and req.url in assets:
+                return await route.fulfill(path=assets[req.url])
+            if req.method == "POST" and req.headers.get("x-view") == "@paired":
+                data = req.post_data_json
+                if req.url == origin + "/view/poll" and pin not in str(data) and command not in str(data):
+                    return await route.fulfill(json=state)
+                if req.url == origin + "/view/personal":
+                    calls.append(data)
+                    if data == dict(action="unlock", pin=pin):
+                        state.update(unlocked=True, remaining=899, personalRevision="synthetic")
+                        return await route.fulfill(json=dict(unlocked=True, remaining=899, revision="synthetic"))
+                    if data == dict(action="lock"):
+                        state.update(unlocked=False, remaining=0)
+                        return await route.fulfill(json=dict(unlocked=False))
+                    if state["unlocked"] and data == dict(action="command", text=command, revision="synthetic"):
+                        return await route.fulfill(json=dict(text="Aufgabe <b>Probe</b>"))
+                    if state["unlocked"] and data == dict(action="command", text="Raumstatus", revision="synthetic"):
+                        waiting.set()
+                        await release.wait()
+                        return await route.fulfill(json=dict(text="Verspätete Antwort", screen="options"))
+            errors.append((req.method, req.url))
+            await route.abort()
+
+        async with async_playwright() as pw:
+            browser = await pw.chromium.launch(headless=True, executable_path=os.getenv("CHROMIUM"),
+                args=["--disable-dev-shm-usage", "--disable-gpu", "--disable-background-networking"])
+            try:
+                page = await browser.new_page(service_workers="block", viewport={"width": 360, "height": 780})
+                page.set_default_timeout(12000)
+                page.on("pageerror", lambda e: errors.append(str(e)))
+                await page.add_init_script('localStorage.setItem("b1.paired","1")')
+                await page.route("**/*", offline)
+                await page.goto(origin + "/")
+                await page.wait_for_selector('#status:has-text("Festgerät")')
+                self.assertFalse(await page.is_visible("#personalPanel"))
+                state["personal"] = True
+                await page.evaluate("window.dispatchEvent(new Event('online'))")
+                await page.click("#personalPanel summary")
+                self.assertEqual(await page.get_attribute("#personalCode", "type"), "password")
+                self.assertEqual(await page.get_attribute("#personalCode", "autocomplete"), "off")
+                for expire in (False, True):
+                    await page.fill("#personalCode", pin[:4] + " " + pin[4:] if expire else pin)
+                    self.assertEqual(await page.eval_on_selector("#personalUnlock",
+                        "f=>{f.requestSubmit();return f.querySelector('input').value}"), "")
+                    await page.wait_for_selector("#personalText")
+                    await page.fill("#personalText", command)
+                    await page.press("#personalText", "Enter")
+                    await page.wait_for_selector('#personalStatus:has-text("Aufgabe")')
+                    self.assertEqual(await page.inner_text("#personalStatus"), "Aufgabe <b>Probe</b>")
+                    self.assertEqual(await page.input_value("#personalText"), "")
+                    self.assertTrue(await page.evaluate("document.body.scrollWidth <= innerWidth"))
+                    if expire:
+                        await page.fill("#personalText", "Privater Entwurf")
+                        state["remaining"] = 0
+                        await page.evaluate("window.dispatchEvent(new Event('online'))")
+                    else:
+                        await page.fill("#personalText", "Raumstatus")
+                        await page.eval_on_selector("#personalCommand",
+                            "f=>{window.late=f.onsubmit(new Event('submit',{cancelable:true}))}")
+                        await asyncio.wait_for(waiting.wait(), timeout=12)
+                        await page.click("#personalLock")
+                    await page.wait_for_selector("#personalLock", state="hidden")
+                    self.assertEqual(calls[-1], {"action": "lock"})
+                    if not expire:
+                        release.set()
+                        await page.evaluate("window.late")
+                        await page.set_viewport_size({"width": 1024, "height": 720})
+                    self.assertTrue(await page.is_visible("#personalCode"))
+                    self.assertEqual(await page.input_value("#personalText"), "")
+                    self.assertEqual(await page.text_content("#personalStatus"), "")
+                    self.assertFalse(await page.evaluate("document.getElementById('options').open"))
+                    stored = await page.evaluate("JSON.stringify([localStorage,sessionStorage,document.body.textContent])")
+                    for value in (pin, command, "Privater Entwurf", "Verspätete Antwort", "Aufgabe <b>Probe</b>"):
+                        self.assertNotIn(value, stored)
+                self.assertEqual([x["action"] for x in calls],
+                                 ["unlock", "command", "command", "lock", "unlock", "command", "lock"])
+                self.assertEqual(errors, [])
+            finally:
+                release.set()
+                await browser.close()
+
     async def test_terminal_login_only_on_named_https_and_resume_without_code(self):
         from app.terminal_gateway import PUBLIC
 
@@ -1043,6 +1141,40 @@ class StationNavigation(voices.Rig, unittest.IsolatedAsyncioTestCase):
         browser = {key: os.environ[key] for key in ("HOME", "PLAYWRIGHT_BROWSERS_PATH", "CHROMIUM") if key in os.environ}
         await super().asyncSetUp()
         os.environ.update(browser)
+
+    async def test_setup_only_follows_new_terminal_requests_without_workspace(self):
+        desk = self.front.desk
+        desk.set_policy(self.p, 4, dict(world=0, memory=0, terminals=0))
+        self.front.cache = (float("inf"), dict(voice=True, fast=True, quality=False, hermes=False))
+        w = desk.world
+        w.enabled = w.displays.enabled = True
+        errors = []
+        async with async_playwright() as pw:
+            browser = await pw.chromium.launch(headless=True, executable_path=os.getenv("CHROMIUM"),
+                args=["--disable-dev-shm-usage", "--disable-gpu", "--mute-audio"])
+            try:
+                page = await browser.new_page(reduced_motion="reduce")
+                page.on("pageerror", lambda e: errors.append(str(e)))
+                page.set_default_timeout(12000)
+                url = str(self.site.make_url("/"))
+                await page.context.add_cookies([{"name": "b1home", "value": self.sid, "url": url}])
+                await page.goto(url)
+                await page.click("#work")
+                await page.click("#worldNav")
+                await page.wait_for_selector("#worldTerminals[open]")
+                self.assertFalse(await page.is_visible("#worldStart"))
+                self.assertFalse(await page.is_visible("#worldPortable"))
+                self.assertTrue(await page.is_checked("#worldFixed"))
+                self.assertTrue(await page.is_disabled("#worldFixed"))
+                pending = await w.displays.exchange("request", "", {})
+                await page.wait_for_function(
+                    "label => Array.from(document.querySelector('#worldRequest').options).some(o=>o.value===label)",
+                    arg=pending["label"])
+                w.displays.requests.clear()
+                await page.wait_for_function("() => document.querySelector('#worldRequest').options.length===1")
+                self.assertFalse(errors)
+            finally:
+                await browser.close()
 
     async def test_terminal_settings_and_rights_at_both_widths(self):
         from app.world import stations

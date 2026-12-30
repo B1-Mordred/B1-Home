@@ -40,6 +40,16 @@ class Displays:
         self.limit = collections.deque()
         self.runner = None
 
+    def connection_allowed(self, r, pending):
+        p, s = r["p"], r["s"]
+        if pending and r.get("fixed") and stations.can_configure(self.w, p, s):
+            return True
+        if not self.w.valid(p, s):
+            return False
+        if r.get("personal_only"):
+            return stations.personal_input(self.w, p, s, r)
+        return self.w.level(p, "terminals") >= (4 if r.get("fixed") else 3)
+
     def prune(self):
         now = time.monotonic()
         self.requests = {k: v for k, v in self.requests.items() if v[1] > now}
@@ -54,8 +64,7 @@ class Displays:
                 if (
                     now >= r["expires"]
                     or r["epoch"] != self.w.epoch(r["p"])
-                    or not self.w.valid(r["p"], r["s"])
-                    or self.w.level(r["p"], "terminals") < (4 if r.get("fixed") else 3)
+                    or not self.connection_allowed(r, store is self.waiting)
                 ):
                     self.drop(r["p"], r["name"])
 
@@ -114,7 +123,9 @@ class Displays:
         ]
 
     def validate(self, p, s, op, a):
-        self.w.require(p, 3, "terminals")
+        setup = op == "pair" and a.get("fixed") is True and stations.can_configure(self.w, p, s)
+        if not setup:
+            self.w.require(p, 3, "terminals")
         self.prune()
         if not self.enabled:
             raise ValueError()
@@ -123,15 +134,17 @@ class Displays:
             raise ValueError()
         if op == "pair":
             c.fields(a, ("name", "room", "minutes", "talk", "camera", "request", "profile", "fixed"))
-            info = stations.registration(self.w, p, a)
+            info = stations.registration(self.w, p, a, setup=setup)
+            if setup:
+                info += "\nKopplung allein schaltet keine Nutzung frei. Die Werkzeugstufen bleiben unverändert."
             label = a.get("request", "")
             if "request" in a and label not in self.requests:
                 raise ValueError()
             room = c.label(a["room"])
             minutes = c.integer(a["minutes"], 2, 60)
-            if c.flag(a["talk"]):
+            if c.flag(a["talk"]) and not setup:
                 self.w.require(p, 3, "speakers")
-            if c.flag(a["camera"]):
+            if c.flag(a["camera"]) and not setup:
                 self.w.require(p, 3, "vision", "cameras")
             registered = self.w.db.execute("SELECT COUNT(*) FROM world_stations").fetchone()[0]
             if (
@@ -144,10 +157,12 @@ class Displays:
             ):
                 raise ValueError()
             return dict(
-                detail=(f"Anfrage {label} · Anzeige am Zielgerät abgleichen.\n" if label else "") + f"Terminal {name} · {room} · {minutes} min · Stimmabfrage {a['talk']} · Objektvergleich {a['camera']}{info}\nProjektinhalte erst nach getrennter Übergabe. Bei Stimmabfrage gelten dann auch die persönlichen Leserechte."
+                detail=(f"Anfrage {label} · Anzeige am Zielgerät abgleichen.\n" if label else "") + f"Terminal {name} · {room} · {minutes} min · Stimmabfrage {a['talk']} · Objektvergleich {a['camera']}{info}\nArbeitsansicht separat übergeben. Persönliche Befehle am privaten Festgerät benötigen eine eigene Prüfung."
             )
         c.fields(a, ("name", "note", "objects", "dialog", "key"))
         ((digest, r),) = [(k, v) for k, v in self.clients.items() if v["name"] == name and v["p"] == p]
+        if r.get("personal_only"):
+            raise ValueError()
         if "key" in a and a["key"] != self.w.d.rights.key("terminal", digest):
             raise ValueError()
         if time.monotonic() - r["last"] > 12 or r["s"] is not s:
@@ -293,14 +308,33 @@ class Displays:
             p, rights.binding(p, "wled", row), "voice", rights.key("voice", person.ident)
         ) for row in lights.rows(p))
 
+    def personal_voice(self, r, person):
+        from ..speakers import personal
+
+        return (personal.private_station(r)
+                and (self.w.level(r["p"], "terminals") == 4 or r.get("personal_only")
+                     and stations.personal_input(self.w, r["p"], r["s"], r))
+                and personal.eligible(self.w.d.front.speakers, r["p"], person))
+
+    def speech_allowed(self, r, person, workspace):
+        if r.get("personal_only"):
+            return self.personal_voice(r, person)
+        return (voice_access(person, workspace) or self.personal_voice(r, person)
+                or self.light_access(r, person))
+
+    def speech_input(self, r):
+        if r.get("personal_only"):
+            return stations.personal_input(self.w, r["p"], r["s"], r)
+        return self.w.level(r["p"], "speakers", "terminals") >= 3
+
     def handsfree(self, r):
         hub = getattr(self.w.d.front, "speakers", None)
         p = r["p"]
         source = "term/" + r["name"]
         workspace = self.focus.get(p, {}).get("identity") == r["identity"]
         return bool(r["talk"] and hub and hub.project == p and hub.valid() and not hub.enrollment
-                    and source in hub.sources and self.w.level(p, "speakers", "terminals") >= 3
-                    and any(voice_access(person, workspace) or self.light_access(r, person) for person in hub.vault.profiles(p)))
+                    and source in hub.sources and self.speech_input(r)
+                    and any(self.speech_allowed(r, person, workspace) for person in hub.vault.profiles(p)))
 
     async def wake(self, r, clip, *, output=False):
         now = time.monotonic()
@@ -357,24 +391,26 @@ class Displays:
     async def speak(self, r, clip, *, output=True):
         from ..life import rooms
         from ..web import VOICE
-        from ..speakers import terminal
+        from ..speakers import personal, terminal
 
         p = r["p"]
-        self.w.require(p, 3, "speakers", "terminals")
+        if not self.speech_input(r):
+            raise ValueError()
         source = "term/" + r["name"]
         hub = self.w.d.front.speakers
         serial = hub.serial
+        version = getattr(hub, "direct_version", 0)
         view, feed = self.access(r)
         grant = r.get("feed")
         identity = r["identity"]
         shared=r.get("shared",False)
         sharing_revision = r.get("sharing_revision", 0)
 
-        def check():
-            self.w.require(p, 3, "speakers", "terminals")
+        def check(*, delivered=False):
             if (
-                self.access(r)[0] is not view
-                or r["identity"] != identity
+                not self.speech_input(r) or self.access(r)[0] is not view
+                or r["identity"] != identity or r["p"] != p or not r["talk"]
+                or "term/" + r["name"] != source
                 or r.get("shared",False)!=shared
                 or r.get("sharing_revision", 0) != sharing_revision
                 or r.get("feed") is not grant
@@ -384,7 +420,7 @@ class Displays:
                 or not hub.valid()
                 or hub.enrollment
                 or source not in hub.sources
-                or hub.sound.muted()
+                or not delivered and hub.sound.muted()
             ):
                 raise ValueError()
 
@@ -439,11 +475,23 @@ class Displays:
             person = hub.vault.identify(p, proof)
             if (
                 not person
-                or not (voice_access(person, view is not None) or self.light_access(r, person))
+                or not self.speech_allowed(r, person, view is not None)
                 or not hub.vault.fresh(person.ident, raw)
             ):
                 raise ValueError()
+            def authorized():
+                # Once delivered, an outstanding draft still needs all its rights
+                # but our own playback is no longer competing with input audio.
+                delivered = outcome == "answered"
+                check(delivered=delivered)
+                if (not delivered and before != hub.sound.epoch or not self.personal_voice(r, person)
+                        or version < hub.direct_changes.get((p, person.ident), 0)):
+                    raise ValueError()
+
+            personal_input = self.personal_voice(r, person)
             if practice and practice["source"]==source:
+                if r.get("personal_only"):
+                    raise ValueError()
                 if shared:
                     raise ValueError()
                 await optimizer.room_sample(practice,channel,person,raw,check)
@@ -462,7 +510,8 @@ class Displays:
                 if before!=hub.sound.epoch or not voice_access(person,view is not None):
                     raise ValueError()
                 return dict(text=REPEAT)
-            if not transcript["text"].strip() and not transcript.get("uncertain") and not booking and not target:
+            recovered = not transcript["text"].strip() and not transcript.get("uncertain") and not booking and not target
+            if recovered:
                 from ..speakers.transcript import recover
                 check()
                 if before != hub.sound.epoch:
@@ -472,7 +521,7 @@ class Displays:
             text = transcript["text"].strip()
             if not text:
                 raise ValueError()
-            if not voice_access(person, view is not None):
+            if not personal_input and not voice_access(person, view is not None):
                 from ..wled import voice
                 naming=(p,person.ident,source+"/"+r["identity"]) in self.w.d.wled.discovery.questions
                 if not voice.parse(text) and not (naming and voice.label(text)):
@@ -507,9 +556,25 @@ class Displays:
                     raise ValueError()
                 reply = allowed[phrase][:340]
             else:
-                reply, report, ctx = await terminal.answer(
-                    self.w, hub, r, person, text, check, before, workspace=view is not None, booking=booking, target=target
-                )
+                reply = None
+                if personal_input and not target and not recovered:
+                    ctx = personal.turn(hub, p, person, source, channel, authorized, version)
+                    ctx.booking = booking
+                    ctx.workspace = view is not None
+                    ctx.station = r
+                    reply = await personal.respond(ctx, text)
+                if reply is None:
+                    if r.get("personal_only"):
+                        raise ValueError()
+                    self.w.require(p, 3, "speakers", "terminals")
+                    if not (voice_access(person, view is not None) or self.light_access(r, person)):
+                        raise ValueError()
+                    reply, report, ctx = await terminal.answer(
+                        self.w, hub, r, person, text, check, before, workspace=view is not None, booking=booking, target=target
+                    )
+                else:
+                    ctx.check()
+                    reply = reply[:380]
                 route = ctx.route
                 if output and ctx.intent and ctx.intent.name == "dialog":
                     headers = hub.speech_headers(ctx.channel, reply)
@@ -525,6 +590,8 @@ class Displays:
                     metadata["analysisIdle"] = True
             if not output:
                 terminal.delivered(ctx, text, reply)
+                if isinstance(ctx, personal.PersonalCommand):
+                    ctx.delivered = True
                 outcome = "answered"
                 return dict(text=reply, sources=report["sources"] if report else [], **metadata)
             outcome = "failed"
@@ -545,8 +612,12 @@ class Displays:
             check()
             if before != hub.sound.epoch or not 44 < len(data) < 2000000:
                 raise ValueError()
+            if isinstance(ctx, personal.PersonalCommand):
+                ctx.check()
             terminal.delivered(ctx, text, reply)
             hub.sound.output(len(data) / 44100 + 1)
+            if isinstance(ctx, personal.PersonalCommand):
+                ctx.delivered = True
             if report and hasattr(hub, "dialog"):
                 key = hub.dialog.key(ctx)
                 item = hub.dialog.room_reports.get(key)
@@ -580,7 +651,8 @@ class Displays:
             raise ValueError()
         authority.credentials(front, data["code"])
         p = data["project"]
-        owners = [s for sid, s in front.sessions.items() if sid != "device" and self.w.valid(p, s)]
+        owners = [s for sid, s in front.sessions.items() if sid != "device" and (
+            self.w.valid(p, s) or stations.can_configure(self.w, p, s))]
         if len(owners) != 1:
             raise ValueError()
         s = owners[0]
@@ -635,7 +707,11 @@ class Displays:
                 # The initial session and a resumed station must use the same registered profile.
                 r.setdefault("profile", "full")
                 stations.remember(self.w, digest, r)
-            self.clients[digest] = r
+            # Keep the registration even when its use is not currently allowed.
+            if r.get("fixed"):
+                stations.resume(self, digest, now)
+            else:
+                self.clients[digest] = r
             r.update(expires=float("inf") if r.get("fixed") else now + r["minutes"] * 60,
                      last=now, next=0)
             return dict(token=token, name=r["name"], fixed=r.get("fixed", False))
@@ -661,6 +737,23 @@ class Displays:
                 return dict(view=None, locked=True, fixed=True)
         r = self.clients[digest]
         p = r["p"]
+        if r.get("personal_only") and op not in ("personal", "poll", "voice", "cue", "wake"):
+            raise ValueError()
+        if op == "personal":
+            codes = self.w.d.front.speakers.codes
+            if isinstance(data, dict) and set(data) == {"action", "text", "revision"} and data["action"] == "command":
+                if not codes.matches(p, r, r["s"], data["revision"]):
+                    raise ValueError()
+                result = await codes.command(p, r, r["s"], data["text"])
+                state = codes.status(p, r, r["s"])
+                if not state["unlocked"]:
+                    raise ValueError()
+                reply = result or {"text": "Kein eindeutiger persönlicher Befehl. Bitte einzeln formulieren."}
+                return {"text": reply["text"], "remaining": state["remaining"],
+                        **({"screen": reply["screen"]} if reply.get("screen") else {})}
+            result = await codes.request(p, r, r["s"], data)
+            return {"unlocked": result["unlocked"], "remaining": result.get("remaining", 0),
+                    "revision": result.get("revision", "")}
         if op == "media":
             player=self.w.d.cinema.station(r)
             if not player:raise ValueError()
@@ -681,6 +774,11 @@ class Displays:
             r["last"] = now
             status = dict(fixed=r.get("fixed", False), profile=r.get("profile", "full"), build=stations.BUILD)
             if r.get("fixed"):
+                codes = getattr(getattr(self.w.d.front, "speakers", None), "codes", None)
+                if codes and r.get("talk") and not r.get("shared"):
+                    personal = codes.status(p, r, r["s"])
+                    status.update(personal=personal["available"], unlocked=personal["unlocked"],
+                                  remaining=personal.get("remaining", 0), personalRevision=personal.get("revision", ""))
                 status["station"] = dict(name=r["name"], room=r["room"])
                 if hasattr(self.w.d,"cinema"):
                     try:

@@ -41,6 +41,8 @@ CREATE TABLE IF NOT EXISTS profiles(
 CREATE TABLE IF NOT EXISTS replay(id TEXT,digest TEXT PRIMARY KEY,expires INTEGER);
 CREATE TABLE IF NOT EXISTS protection(slot INTEGER PRIMARY KEY,secret BLOB NOT NULL);
 CREATE TABLE IF NOT EXISTS voice_rights(id TEXT PRIMARY KEY,rights TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS personal_codes(
+ id TEXT PRIMARY KEY, salt BLOB NOT NULL, verifier BLOB NOT NULL, revision TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS voice_inputs(project TEXT PRIMARY KEY,names TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS voice_browser(
  slot INTEGER PRIMARY KEY CHECK(slot=1),project TEXT NOT NULL,epoch INTEGER NOT NULL,model TEXT NOT NULL);
@@ -102,6 +104,8 @@ class Person:
     rights: tuple
     face_devices: tuple
     review: bool
+    direct: tuple = ()
+    direct_epoch: int = -1
 
 
 def _legacy(role, levels, grants):
@@ -199,8 +203,14 @@ class Vault:
                 raise ValueError()
             policy = json.loads(rights)
             _, _, valid = stored_policy(name, role, policy)
+            grant = policy.get("direct")
+            if not (isinstance(grant, dict) and grant.get("project") == p
+                    and type(grant.get("epoch")) is int and isinstance(grant.get("rights"), list)
+                    and all(isinstance(r, str) and r in valid["rights"] for r in grant["rights"])):
+                grant = {}
             yield Person(i, name, role, valid["level"], np.frombuffer(raw, "<f4").reshape((3, DIM)),
-                         tuple(valid["rights"]), tuple(valid["faceDevices"]), bool(policy.get("review")))
+                         tuple(valid["rights"]), tuple(valid["faceDevices"]), bool(policy.get("review")),
+                         tuple(grant.get("rights", ())), grant.get("epoch", -1))
 
     def enroll(self, p, details, rows):
         # Enrollment requires three independently prompted consistent samples.
@@ -247,8 +257,11 @@ class Vault:
                        WHERE project=? AND id=?""", (p, ident)
                 ).fetchone()
                 if previous:
-                    old = stored_policy(previous[0], previous[1], json.loads(previous[2]))
+                    original = json.loads(previous[2])
+                    old = stored_policy(previous[0], previous[1], original)
                     changed = old[1:] != fields[1:]
+                    if not changed and "direct" in original and not original.get("review"):
+                        policy = dict(policy, direct=original["direct"])
                 cur = self.db.execute(
                     "UPDATE profiles SET name=?,role=? WHERE project=? AND id=?",
                     (name, role, p, ident),
@@ -265,6 +278,7 @@ class Vault:
                 self.db.execute("DELETE FROM face_reference WHERE id=?", (ident,))
             self.db.execute("DELETE FROM station")
             if changed:
+                self.db.execute("DELETE FROM personal_codes WHERE id=?", (ident,))
                 self.db.execute("DELETE FROM voice_evidence WHERE id=?", (ident,))
                 if fields is None:
                     self.db.execute("DELETE FROM voice_optimization WHERE id=?", (ident,))

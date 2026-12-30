@@ -5,11 +5,26 @@
 ## Einen Saugroboter vor der MQTT-Einrichtung finden
 
 1. Verbinde den Roboter mit dem Heimnetz und lass die Netzwerkankündigung in Valetudo eingeschaltet. B1 muss die lokalen Meldungen empfangen können.
-2. Öffne **Alle Einträge** und gib im Feld **Geräte filtern** den Begriff **Valetudo** ein. Der Filter berücksichtigt Name, Raum, Gerätetyp, Beschreibung und Dienst. Er funktioniert auch für andere Geräte, etwa mit **Drucker** oder **VNC**.
-3. Meldet sich ein Eureka E20 Evo Plus mit Hersteller und Modell per mDNS, zeigt JARVIS den Modellnamen. Über SSDP allein erscheint **Valetudo-Saugroboter**. Ein Fund lässt sich benennen und einem Raum zuordnen.
-4. Für Karte, Statuswerte und Steuerung folge der [MQTT-Einrichtung](VALETUDO.md#am-roboter). Die Netzwerkankündigung erzeugt keine Kopplung.
+2. Öffne **Arbeit → Geräte**. Ein aktueller Fund erscheint automatisch im Geräteverzeichnis und im Bereich **Saugroboter**. Das funktioniert auch bei ausgeschaltetem MQTT-Gateway. Ist die Ansicht bereits geöffnet, genügt es, die nächste Suchrunde und die Aktualisierung der Anzeige abzuwarten.
+3. Meldet sich ein Eureka E20 Evo Plus mit Hersteller und Modell per mDNS, zeigt JARVIS den Modellnamen. Über SSDP allein erscheint **Valetudo-Saugroboter**. Mit **Zum Sauger** springst du direkt zum Fund. Dort siehst du die Herkunft der Meldungen.
+4. Für Karte, Statuswerte und Steuerung folge der [MQTT-Einrichtung](VALETUDO.md#am-roboter). Bei einer aktuellen, noch ungebundenen MQTT-Meldung erscheint die Kennung separat. Prüfe sie und bestätige die Bindung im gewünschten Projekt. Die Auswahl **Gekoppelt** enthält ausschließlich bereits zugeordnete Roboter.
 
-Der Filter sucht im aktuellen Verzeichnis. Die laufende Suche aktualisiert es im Hintergrund. Auch ohne angeschlossenen MQTT-Broker können Geräte erscheinen.
+Im Feld **Geräte filtern** kannst du nach Name, Raum, Gerätetyp, Beschreibung und Dienst suchen, etwa **Valetudo**, **Drucker** oder **VNC**. Der Filter ändert nur die Liste im Verzeichnis. Die Anzeige unter **Saugroboter** bleibt davon unabhängig.
+
+Falls ein Fund fehlt, prüfe zuerst das aktive B1-Web-Image. Weboberfläche und Suchcontainer müssen beide den aktualisierten Stand verwenden. Der folgende Aufruf liest nur die lokale Statusdatei des Suchcontainers und zeigt keine Adressen oder Zugangsdaten.
+
+```sh
+docker exec b1-discovery-directory-1 python -c '
+import json, time
+from app.discovery import lan
+s = json.loads(lan.SNAPSHOT.read_text())
+print("Valetudo-Suche", hasattr(lan, "valetudo_root"))
+print("Status", s["status"], "Alter in Sekunden", round(time.monotonic() - s["at"]))
+print("Valetudo-Meldungen", [r["via"] for r in s["items"] if r["kind"] == "valetudo"])
+'
+```
+
+Bei fehlender Valetudo-Suche zuerst den [B1-Stand aktualisieren](UPDATESICHERUNG.md). Bei frischem Status `ready` ohne Treffer WLAN-Beitritt, Netzwerkankündigung, Schnittstelle und Multicast im Heimnetz prüfen. Bei einem Treffer ohne Anzeige im Browser Projekt, Gerätestufen für Geräte, Smart Home und Sauger sowie die angezeigten Filter prüfen. Der Netzwerkfund ist auch ohne das Anlegen einer neuen MQTT-Kennung möglich.
 
 ## Gleichnamige Geräte unterscheiden
 

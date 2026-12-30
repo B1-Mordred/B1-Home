@@ -1,5 +1,6 @@
 """Chromium · owner setup with simulated serial device, no external traffic."""
 
+import asyncio
 import os
 from pathlib import Path
 import sys
@@ -118,6 +119,69 @@ class Browser(baseline.Browser):
             [list(TYPES), variants],
         )
 
+    async def test_settings_write_across_reopening_and_external_change(self):
+        async with async_playwright() as pw:
+            browser = await pw.chromium.launch(headless=True, executable_path=os.getenv("CHROMIUM"),
+                args=["--disable-dev-shm-usage","--disable-gpu","--disable-background-networking"])
+            try:
+                context = await browser.new_context()
+                page = await context.new_page()
+                page.set_default_timeout(10000)
+                await page.goto(str(self.site.make_url("/")))
+                await page.fill("#code", integration.secret("login"))
+                await page.click("#login button")
+                await page.click("#prefs")
+                await page.click("#knowledge")
+                scope = page.locator("#scope")
+                await expect(scope).to_be_editable()
+                ready, release = asyncio.Event(), asyncio.Event()
+                posted = []
+
+                async def hold(route):
+                    posted.append(route.request.post_data_json["expected"]["project"])
+                    ready.set()
+                    await release.wait()
+                    await route.continue_()
+
+                await page.route("**/api/knowledge", hold)
+                try:
+                    await page.fill("#scope", "Zweitprojekt")
+                    await page.click("#settings button")
+                    await asyncio.wait_for(ready.wait(), 5)
+                    await page.click("#library form[method=dialog] button")
+                    await page.click("#knowledge")
+                    await expect(page.locator("#settings :disabled")).to_have_count(4)
+                    await expect(page.locator("#mindcontents")).to_be_hidden()
+                finally:
+                    release.set()
+                await expect(scope).to_be_editable()
+                await expect(scope).to_have_value("Zweitprojekt")
+                self.assertEqual(posted, ["Allgemein"])
+                await page.unroute("**/api/knowledge", hold)
+                # Another page with the same browser cookie changes only voice memory.
+                other = await context.new_page()
+                await other.goto(str(self.site.make_url("/")))
+                await other.evaluate("""async()=>await api("knowledge",{action:"settings",project:"Zweitprojekt",
+                    private:false,voiceMemory:true}).then(r=>r.json())""")
+                await page.evaluate("()=>refresh()")
+                await expect(scope).to_be_disabled()
+                await expect(page.locator("#minderror")).to_contain_text("anderen Tab")
+                await page.click("#library form[method=dialog] button")
+                await page.click("#knowledge")
+                await expect(scope).to_be_editable()
+                await expect(page.locator("#dictation")).to_be_checked()
+                # Let the library GET win the race with the next status poll.
+                await page.route("**/api/status", lambda route: route.abort())
+                await page.click('#mindcontents summary:has-text("Angabe hinzufügen")')
+                await page.fill("#fact", "Entwurf für das Zweitprojekt")
+                await other.evaluate("""async()=>await api("knowledge",{action:"settings",project:"Allgemein",
+                    private:false,voiceMemory:false}).then(r=>r.json())""")
+                await page.evaluate("async()=>{await loadMemory()}")
+                await expect(scope).to_have_value("Allgemein")
+                await expect(page.locator("#fact")).to_have_value("")
+            finally:
+                await browser.close()
+
     async def test_plan_views(self):
         """Real project switches, a synthetic SH3D import and read-only room views."""
         import io
@@ -184,12 +248,51 @@ class Browser(baseline.Browser):
                     await page.click("#deskClose")
                     if not await page.is_visible("#knowledge"):
                         await page.click("#prefs")
-                    await page.click("#knowledge")
-                    await expect(page.locator("#scope")).to_have_value(first if project == second else second)
+                    scope = page.locator("#scope")
+                    close = "#library form[method=dialog] button"
+                    if project == first:
+                        # The previous form still holds exactly the value we expect.
+                        # A matching project name alone is not proof of a fresh read.
+                        ready, release = asyncio.Event(), asyncio.Event()
+
+                        async def delayed(route):
+                            ready.set()
+                            await release.wait()
+                            await route.continue_()
+
+                        async def failure(route):
+                            await route.fulfill(status=503, json={"error": {"message": "Ladeprobe"}})
+
+                        locked = page.locator("#settings input:disabled, #settings button:disabled")
+                        await page.route("**/api/knowledge?*", failure, times=1)
+                        await page.click("#knowledge")
+                        await expect(page.locator("#minderror")).to_contain_text("Ladeprobe")
+                        await expect(locked).to_have_count(4)
+                        await page.click(close)
+                        await page.route("**/api/knowledge?*", delayed, times=1)
+                        try:
+                            await page.click("#knowledge")
+                            await asyncio.wait_for(ready.wait(), 5)
+                            await expect(locked).to_have_count(4)
+                            await expect(page.locator("#mindcontents")).to_be_hidden()
+                        finally:
+                            release.set()
+                    else:
+                        await page.click("#knowledge")
+                    await expect(scope).to_be_editable()
+                    await expect(scope).to_have_value(first if project == second else second)
                     await page.fill("#scope", project)
-                    async with page.expect_response(lambda r: "/api/knowledge?" in r.url):
+                    async with page.expect_response(
+                        lambda r: r.request.method == "POST" and r.url == origin + "api/knowledge"
+                    ) as saved:
                         await page.click("#settings button")
-                    await page.click("#library form[method=dialog] button")
+                    response = await saved.value
+                    self.assertTrue(response.ok)
+                    self.assertEqual(response.request.post_data_json["action"], "settings")
+                    self.assertEqual((await response.json())["project"], project)
+                    await expect(scope).to_be_editable()
+                    await expect(scope).to_have_value(project)
+                    await page.click(close)
                     await page.click("#roomView")
                     await expect(page.locator("#deskProject")).to_contain_text(project)
 
@@ -535,11 +638,11 @@ class Browser(baseline.Browser):
         desk.discovery.enabled = True
         desk.vacuum.enabled = False
         desk.discovery.path = Path(self.enterContext(tempfile.TemporaryDirectory())) / "services.json"
-        rpc.save(desk.discovery.path, dict(at=time.monotonic(), status="ready", items=[
-            dict(kind="valetudo", id=key("valetudo", "test"), via="mDNS", profiles=["Eureka E20 Evo Plus"]),
-            dict(kind="other", id=key("other", "test"), via="SSDP", profiles=["UPnP"]),
-            dict(kind="neighbor", id=key("neighbor", "test"), via="ARP"),
-        ]))
+
+        def publish(*items):
+            rpc.save(desk.discovery.path, dict(at=time.monotonic(), status="ready", items=items))
+
+        publish()
         async with async_playwright() as pw:
             browser = await pw.chromium.launch(headless=True, executable_path=os.getenv("CHROMIUM"),
                 args=["--disable-dev-shm-usage", "--disable-gpu", "--disable-background-networking"])
@@ -552,15 +655,31 @@ class Browser(baseline.Browser):
                 for selector in ("#login button", "#work", "#nodesNav"):
                     await page.click(selector, timeout=8000)
                 rows = page.locator("#discoveryList .discoveryRow")
-                await expect(rows).to_have_count(3)
+                await expect(page.locator("#discoveryPanel")).to_be_visible()
+                await expect(page.locator("#vacPanel")).to_be_hidden()
+                # The robot joins after the page is already open. No reload or manual search.
+                publish(
+                    dict(kind="valetudo", id=key("valetudo", "test"), via="mDNS", profiles=["Eureka E20 Evo Plus"]),
+                    dict(kind="other", id=key("other", "test"), via="SSDP", profiles=["UPnP"]),
+                    dict(kind="neighbor", id=key("neighbor", "test"), via="ARP"),
+                )
+                await expect(rows).to_have_count(3, timeout=12000)
+                await expect(page.locator("#vacPanel")).to_be_visible()
+                await expect(page.locator("#vacFound")).to_contain_text("Eureka E20 Evo Plus")
+                await expect(page.locator("#vacFoundHint")).to_contain_text("ausgeschaltet")
+                for selector in ("#vacPairBox", "#vacSelect", "#vacStop", "#vacBody"):
+                    await expect(page.locator(selector)).to_be_hidden()
                 await page.fill("#discoverySearch", "eureka VALETUDO")
                 await expect(rows).to_have_count(1)
                 await expect(rows).to_contain_text("Eureka E20 Evo Plus")
                 await expect(rows).to_contain_text("mDNS")
                 await expect(rows).to_contain_text("separat über MQTT")
                 await expect(rows.get_by_role("button", name="Einrichten")).to_have_count(0)
+                await rows.get_by_role("button", name="Zum Sauger").click()
+                await expect(page.locator("#vacPanel")).to_be_focused()
                 await page.fill("#discoverySearch", "arp")
                 await expect(rows).to_contain_text("Unbekannt")
+                await expect(page.locator("#vacFound")).to_contain_text("Eureka E20 Evo Plus")
                 await expect(rows.get_by_role("button", name="Benennen")).to_have_count(0)
                 await page.select_option("#discoveryFilter", "online")
                 await expect(rows).to_have_count(0)
@@ -569,7 +688,49 @@ class Browser(baseline.Browser):
                 await page.select_option("#discoveryFilter", "all")
                 await page.set_viewport_size({"width": 1280, "height": 920})
                 await expect(rows).to_have_count(3)
+                publish()
+                await expect(page.locator("#vacPanel")).to_be_hidden(timeout=12000)
+                await expect(page.locator("#vacFoundList li")).to_have_count(0)
                 self.assertFalse(errors)
+            finally:
+                await browser.close()
+
+    async def test_unpaired_valetudo_never_becomes_a_control_target(self):
+        from app.discovery.lan import key
+        from app.nodes import rpc
+
+        desk = self.front.desk
+        desk.set_policy("Allgemein", 3, dict(nodes=3, home=3, vacuum=3))
+        desk.discovery.enabled = desk.vacuum.enabled = True
+        desk.vacuum.call = AsyncMock(return_value={"devices": []})
+        desk.discovery.path = Path(self.enterContext(tempfile.TemporaryDirectory())) / "services.json"
+        rpc.save(desk.discovery.path, dict(at=time.monotonic(), status="ready", items=[
+            dict(kind="valetudo", id=key("valetudo", "lan"), via="SSDP", profiles=["Valetudo"])
+        ]))
+        async with async_playwright() as pw:
+            browser = await pw.chromium.launch(headless=True, executable_path=os.getenv("CHROMIUM"),
+                args=["--disable-dev-shm-usage", "--disable-gpu", "--disable-background-networking"])
+            try:
+                page = await browser.new_page()
+                await page.goto(str(self.site.make_url("/")))
+                await page.fill("#code", integration.secret("login"))
+                for selector in ("#login button", "#work", "#nodesNav"):
+                    await page.click(selector, timeout=8000)
+                found = page.locator("#vacFoundList")
+                await expect(found).to_contain_text("Valetudo-Saugroboter")
+                await expect(found).to_contain_text("SSDP")
+                await expect(page.locator("#vacFoundHint")).to_contain_text("Noch keine aktuelle MQTT-Meldung")
+                desk.vacuum.call.return_value = {"devices": [{"device": "eureka", "online": True, "actions": []}]}
+                await desk.discovery.robots()
+                await expect(found).to_contain_text("eureka", timeout=12000)
+                await expect(found.locator("li")).to_have_count(2)
+                await expect(page.locator("#vacId")).to_have_value("")
+                await expect(page.locator("#vacSelect option")).to_have_count(0)
+                await expect(page.locator("#vacStop")).to_be_hidden()
+                self.assertFalse(desk.vacuum.rows())
+                self.assertTrue(all(call.args == ("vacuum", "discover") for call in desk.vacuum.call.await_args_list))
+                desk.set_policy("Allgemein", 3, dict(nodes=3, home=3, vacuum=0))
+                await expect(found.locator("li")).to_have_count(0, timeout=12000)
             finally:
                 await browser.close()
 

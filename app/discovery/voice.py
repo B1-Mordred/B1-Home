@@ -4,7 +4,7 @@ import time
 
 from .. import pixels
 from ..nodes import catalog as c
-from ..speakers import capabilities, privacy
+from ..speakers import capabilities, direct, privacy
 from ..speakers.profiles import normal
 from ..wled.voice import label
 from . import profiles
@@ -69,15 +69,18 @@ def parse(text):
         return "status"
 
 
-def permitted(ctx):
+def personal(ctx):
     return bool(
         ctx.ident
         and not ctx.short
         and not ctx.overlap
         and not getattr(ctx, "booking", None)
         and not privacy.shared_room(ctx)
-        and capabilities.permitted(ctx, "nodes")
     )
+
+
+def permitted(ctx):
+    return personal(ctx) and capabilities.permitted(ctx, "nodes")
 
 
 def visible(ctx, directory):
@@ -163,9 +166,12 @@ def handle(ctx, op):
     ctx.check()
     directory = ctx.hub.front.desk.discovery
     if op == "sensors":
-        if not permitted(ctx) or not capabilities.permitted(ctx, "adapterRead"):
+        # adapterRead independently requires the personal directory right.
+        if not personal(ctx) or not (
+            capabilities.permitted(ctx, "adapterRead") or direct.allowed(ctx, "adapterRead")
+        ):
             raise ValueError()
-        return directory.d.adapters.spoken(ctx.project)
+        return directory.d.adapters.spoken(ctx.project, ctx=ctx)
     rows = visible(ctx, directory)
     online = [r for r in rows if r["online"]]
     if op in {"all", "robots"}:

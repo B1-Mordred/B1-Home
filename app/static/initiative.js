@@ -16,9 +16,9 @@ window.initiativeUI=({panel,sendAction,confirmAction,action,bind,options,block,r
     $(id+"Detail").value=q?.detail||"standard";
     $(id+"Humor").checked=!!q?.humor;
   }
-  let state=null, initial=true;
+  let state=null, initial=true, ownerSetup=false, styleOnly=false;
   const reset=()=>{
-    initial=true;state=null;
+    initial=true;state=null;ownerSetup=styleOnly=false;
     empty("initSummary","initMode","initReason","initStatus","initHistory","initRules","initTestResult",
       "initTimer","initPerson","initVoiceSources");
   };
@@ -51,13 +51,17 @@ window.initiativeUI=({panel,sendAction,confirmAction,action,bind,options,block,r
   function voice(){
     const v=state.people.find(x=>x.person===val("initPerson"));
     const cap=Math.min(state.config.cap,v?.level||0);
+    const active=state.active&&state.available&&cap>=3;
+    styleOnly=!!v&&ownerSetup&&!active&&!v.style?.cap&&!v.style?.hints;
     options("initVoiceCap",[[0,"Aus"],[3,"3 · Erläutern"],[4,"4 · Erweitert"]].filter(x=>x[0]<=cap));
     $("initVoiceCap").value=String(Math.min(v?.style?.cap||0,cap));
     if(cap<3)$("initVoiceCap").value="0";
     putStyle("initVoice",v?.style);
     $("initVoiceHint").checked=!!v?.style?.hints;
-    $("initVoiceSave").disabled=!v||!state.active||cap<3;
-    $("initVoiceSources").textContent=v?"Stimmprofil · Stufe "+v.level:
+    $("initVoiceCap").disabled=$("initVoiceHint").disabled=!active;
+    $("initVoiceSave").disabled=!active&&!styleOnly;
+    $("initVoiceSources").textContent=styleOnly?"Nur Ansprache, Umfang und Humor vormerken. Stufe 0 und Hinweise aus bleiben bestehen.":
+      v?"Stimmprofil · Stufe "+v.level:
       "Noch kein Stimmprofil für Eigeninitiative freigegeben.";
   }
   function choices(){
@@ -76,7 +80,7 @@ window.initiativeUI=({panel,sendAction,confirmAction,action,bind,options,block,r
   bind("initErase",()=>save("erase"));
   bind("initResume",()=>save("resume"));
   bind("initRelease",()=>save("release"));
-  bind("initVoiceSave",()=>save("voice",{person:val("initPerson"),style:{...style("initVoice"),
+  bind("initVoiceSave",()=>save(styleOnly?"voiceStyle":"voice",{person:val("initPerson"),style:{...style("initVoice"),
     cap:Number(val("initVoiceCap")),hints:checked("initVoiceHint")}}));
   bind("initAddGoal",()=>{
     const effect=val("initGoalAction");
@@ -107,6 +111,7 @@ window.initiativeUI=({panel,sendAction,confirmAction,action,bind,options,block,r
   bind("initQuiet",()=>pause({minutes:60}),true);
   function render(s){
     state=s.initiative;
+    ownerSetup=!!s.deviceSetup;
     const q=state.config, cap=Math.min(s.policy.level,s.policy.tools.initiative,s.policy.tools.rules);
     $("initMode").textContent=state.stopped?"Globaler Notstopp":!state.available?"Deaktiviert":
       !state.active?"Pausiert":(q.simulate?"Simulation":"Aktivbetrieb")+" · Stufe "+q.cap;

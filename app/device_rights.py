@@ -58,7 +58,7 @@ async def propose_output(hub, ctx, fields):
     desk, p = hub.front.desk, ctx.project
     channel, name, level, seconds = fields
     (row,) = [r for r in desk.nodes.devices(p) if r["name"].casefold() == name]
-    permit = desk.rights.voice(p, ctx.ident, "nodes", row, ctx.check)
+    permit = desk.rights.command(ctx, "nodes", row, ctx.check)
     command = dict(device=row["device"], output={"led":"led", "lüfter":"fan", "signal":"signal"}[channel],
                    level=int(level), duration=int(seconds))
     draft = {"project": p, "private": False}
@@ -234,6 +234,37 @@ class Rights:
             except ValueError:
                 pass
         return False
+
+    def command(self, ctx, kind, row, check):
+        """A code authenticates the profile. It does not enroll a new controller."""
+        p = ctx.project
+        if not getattr(ctx, "written", False):
+            return self.voice(p, ctx.ident, kind, row, check)
+        from .speakers.personal import PersonalCommand
+        if not isinstance(ctx, PersonalCommand):
+            raise ValueError()
+        ctx.check()
+        if ctx.source == "browser":
+            device = self.browser(p, self.d.front.sessions[ctx.sid], kind, row)
+        else:
+            clients = self.d.world.displays.clients
+            (digest,) = [k for k, station in clients.items() if station is ctx.station]
+            subject = self.key("terminal", digest)
+
+            def terminal():
+                ctx.check()
+                if clients.get(digest) is not ctx.station:
+                    raise ValueError()
+                self.station_actor(p, subject)
+
+            device = self.permit(p, kind, row, "terminal", subject, terminal)
+
+        def verify():
+            ctx.check()
+            check()
+            device.check(row)
+
+        return self.voice(p, ctx.ident, kind, row, verify)
 
     def voice(self, p, ident, kind, r, check):
         def verify():

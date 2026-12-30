@@ -14,7 +14,7 @@ from .world import model as world_model
 from .life import QUESTIONS as LIFE_QUESTIONS
 from .speakers.profiles import normal
 from .speakers.transcript import REPEAT
-from .speakers import capabilities, commands, dialog, recovery, routing, self_help, semantic, targets, voice_settings, websearch
+from .speakers import capabilities, codes, commands, dialog, recovery, routing, self_help, semantic, targets, voice_settings, websearch
 from .cameras import hub
 from .speakers.hub import Speakers
 import time
@@ -151,6 +151,7 @@ class Front:
                 s["deviceBrowser"], self.browsers.controller(request.host, request.cookies.get(browser_access.DEVICE_COOKIE, ""))):
             s.pop("deviceBrowser", None)
             s.pop("deviceGrant", None)
+            self.speakers.codes.close(s)
         if self.desk and s.get("learningBrowser"):
             digest = self.browsers.learning_id(request.host, request.cookies.get(browser_access.LEARNING_COOKIE, ""))
             if not hmac.compare_digest(s["learningBrowser"], digest):
@@ -391,8 +392,21 @@ class Front:
     async def manage(self,req):
         return await self.mind.manage(req,self.sessions[req[SID]])
 
+    async def personal(self, req):
+        session = self.sessions[req[SID]]
+        try:
+            if req[SID] == "device" or not self.desk or self.remote:
+                raise ValueError()
+            data = await req.json()
+            result = await self.speakers.codes.request(session["project"], session, session, data)
+            return web.json_response(result, headers={"Cache-Control": "no-store"})
+        except desk.ERRORS:
+            return fail(403, "Persönlichen Code und Freigabe prüfen. Nach fünf Fehlversuchen fünf Minuten warten.")
+
     async def chat(self, req):
         data = await req.json()
+        if isinstance(data, dict) and codes.appears_to_be_pin(data.get("prompt")):
+            return fail(403, "Persönliche Codes nur im gesonderten Eingabefeld eingeben.")
         trace=None
         if self.desk and isinstance(data,dict) and data.get("source","typed")=="typed":
             trace=self.desk.dialog_learning.begin(req[SID])
@@ -471,6 +485,10 @@ class Front:
             typed = (not diagnostic and self.desk and req[SID]!="device" and data.get("source","typed")=="typed"
                      and not session["private"] and not self.remote)
             p = session.get("project")
+            personal = data.get("personal")
+            if personal is not None or typed and session.get("personalAccess") and data.get("source") == "typed":
+                if (not typed or not self.speakers.codes.matches(p, session, session, personal)):
+                    return fail(403, "Persönliche Befehle öffnen und aktuelle Freigabe prüfen.")
             confirmation=targets.response(prompt,session.pop("targetChoice",None))
             if confirmation:
                 if trace:
@@ -509,6 +527,16 @@ class Front:
                 except desk.ERRORS:
                     result=targets.CANCELLED
                 return await self.desk.send_result(req,{"text":result})
+            if (typed and data.get("source") == "typed" and mode != "web" and data.get("mode", "auto") == "auto"
+                    and prompt == text and not prompt.startswith("/") and len(prompt) <= 500
+                    and personal and self.speakers.codes.matches(p, session, session, personal)):
+                try:
+                    direct_result = await self.speakers.codes.command(p, session, session, prompt, sid=req[SID])
+                except desk.ERRORS:
+                    return fail(403, "Persönlicher Befehl gesperrt. Profil, Eingabe und Gerätefreigabe prüfen.")
+                if direct_result:
+                    session.pop("toolRef", None)
+                    return await self.desk.send_result(req, direct_result)
             if typed and mode!="web" and data.get("mode","auto")=="auto" and prompt==text:
                 from .apartment import navigation
                 target=navigation(self.desk,p,prompt)
@@ -982,7 +1010,7 @@ class Front:
             def guard():
                 if not current():
                     raise NoFinalAnswer()
-            task="logic" if cpu_only or not fast or model_control.NUMERIC.search(text) else "dialog"
+            task="logic" if cpu_only or not fast or model_control.TEXT_LOGIC.search(text) else "dialog"
             observation = {"trace": trace} if trace and trace.coaching else {}
             if not fast:
                 # The health check can yield to a new benchmark or model block.
@@ -1002,7 +1030,8 @@ class Front:
                 if allowed:
                     selected=None
                 elif len(text.encode())<=4800:
-                    selected=model_control.Route("fast",task,"CPU-Reserve",selected.level)
+                    if selected.name!="fast":
+                        selected=model_control.Route("fast",task,"CPU-Reserve",selected.level)
                     mode,fast="fast",True
                     cpu_only=True
                 else:
@@ -1221,7 +1250,7 @@ class Front:
                     if managed:
                         guard()
                         if selected and local and not recovery.unanswered(local):
-                            local=await model_control.check(self.desk,project,selected,text,local,guard)
+                            local=await model_control.check(self.desk,project,selected,text,local,guard,typed=True)
                             guard()
                     if grant and (not local or recovery.unanswered(local)):
                         return await self.recover_typed(req, session, grant, text, out)
@@ -1483,6 +1512,7 @@ class Front:
         app.router.add_post("/api/desk",self.work)
         app.router.add_get("/api/knowledge",self.manage)
         app.router.add_post("/api/knowledge",self.manage)
+        app.router.add_post("/api/personal",self.personal)
         app.router.add_get("/api/status",self.status)
         app.router.add_get("/api/notes",self.notes)
         async def security(_, res):

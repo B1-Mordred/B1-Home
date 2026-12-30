@@ -349,7 +349,7 @@ async def handle(hub, ctx, intent):
             and capabilities.level(ctx, "wled", "memory", "house", "rules") >= 4
         ),
     }
-    permit = lights.d.rights.voice(p, ctx.ident, "wled", r, verify)
+    permit = lights.d.rights.command(ctx, "wled", r, verify)
     lights.check(p, session, 2, r, permit=permit)
     if op == "off":
         return (await lights.stop(p, dev))["text"]

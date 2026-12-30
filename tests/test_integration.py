@@ -383,6 +383,22 @@ class Integration(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.post("notes",confirm=copy["token"])).status,200)
         self.assertEqual(len(await (await self.client.get("/api/notes")).json()),2)
 
+    async def test_stale_settings_do_not_revert_changes_in_another_tab(self):
+        await self.login()
+        start=dict(project="Allgemein", private=False, voiceMemory=False)
+        for change in (dict(project="Anderes"),dict(private=True),dict(voiceMemory=True)):
+            self.assertEqual((await self.post("knowledge", action="settings", **start)).status,200)
+            current={**start,**change}
+            update=await self.post("knowledge", action="settings", expected=start, **current)
+            self.assertEqual(update.status,200)
+            for stale in (start, None, {**current, "private": int(current["private"])}):
+                reply=await self.post("knowledge", action="settings", expected=stale, **start)
+                self.assertEqual(reply.status,409)
+            preview=await self.post("knowledge", action="add", kind="fact", body="Überholter Entwurf", expected=start)
+            self.assertEqual(preview.status,409)
+            after=await (await self.client.get("/api/knowledge")).json()
+            self.assertEqual({key:after[key] for key in start},current)
+
     async def test_note_preview_expires_on_scope_change(self):
         await self.login()
         async def change(project, private=False):

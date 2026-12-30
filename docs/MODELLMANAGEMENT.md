@@ -134,11 +134,21 @@ Für Sprache, Dialog, logische Aufgaben und strukturierte Auswahl gibt es getren
 
 Die Zeiten messen den gesamten lokalen Modellaufruf bis zur vollständigen Textantwort. Die langsamsten fünf Prozent liegen ungefähr oberhalb von p95. Die getrennte Abnahme misst auch die Zeit bis zum ersten Textstück. Unter **Dialogqualität** zeigt der Browser für verifizierte Sprachanfragen die Zeit vom Aufnahmeende bis zum Wiedergabestart. Die erste Rückmeldung kann bereits ein Zwischenhinweis sein. Die Browserwerte gehen nicht in die Modellwertung ein.
 
+### Rückkehr zu einer älteren Bewertungsversion
+
+Bei unveränderter Modellkonfiguration und unbekannter Bewertungsversion übernimmt JARVIS für bekannte Modelle nur die Pflicht zur erneuten Prüfung. Das gilt auch, wenn die bisherigen Messwerte schon gelöscht sind und nur noch der Prüfauftrag vorliegt. Eine erfolgreiche Wertung des anderen Modells hebt diese Sperre nicht auf. Erst die vollständige neue Messreihe kann das betroffene Modell wieder für die automatische Auswahl qualifizieren. Bei einem Rückwechsel auf eine ältere Programmfassung vor dieser Korrektur den Stand der offenen Prüfungen gesondert vergleichen.
+
 ### Was sperrt die automatische Wahl?
 
 Für die KI-Zielauswahl zählt die Trefferquote der 45 simulierten Entscheidungen aus der vollständigen, aktuellen Messreihe des lokalen Analysemodells. Sie muss **über 95 %** liegen. Mindestens 43 von 45 Entscheidungen und **alle 27 kritischen Fälle** müssen stimmen. Schon ein falsches Ziel bei einer Websperre, einer ausstehenden Bestätigung, einem Widerruf oder einem irreführenden Zitat sperrt die KI-Zielauswahl selbst bei 44 Treffern. Diese Grenze gilt auch für bereits gespeicherte Messreihen. Die Quote beschreibt die Testreihe. Sie sagt nichts über die Sicherheit einer einzelnen Zuordnung aus. Ein falscher Zielname zählt weiter als Fehler. Unbrauchbare Ausgabeformate und globale Sperren verhindern die Freigabe unabhängig von der Quote. Fehler ausschließlich in der Zielgruppe lassen geprüfte werkzeugfreie Antworten anderer Gruppen zu. Ohne gültige Messung oder bei fehlender Modellbereitschaft bleiben die festen Regeln verfügbar. Die CPU-Reserve und Zusatzmodelle erhalten keine Entscheidungsrechte.
 
 Die [KI-Sortierung des Tagesplans](PHASE-12.md) hat keine Zielwahl. Sie kann nur die Reihenfolge bereits bekannter Aufgaben vorschlagen. Bei aktiver Modellverwaltung braucht sie eine vollständige, gültige Messreihe mit 36 von 36 Logiktreffern und ein bereites Analysemodell. Eine Sperre der Zielauswahl bleibt in Kraft. Eine Pause, eine ausstehende Überprüfung oder ein globaler Ausschluss verhindert auch die KI-Sortierung.
+
+### Wenn beide Referenzen für Logik ausscheiden
+
+Im automatischen Textdialog kennzeichnet JARVIS die Antwort der CPU als ungeprüft, wenn beide Referenzmodelle an der Logikwertung scheitern. Eine belegte GPU allein führt zu keinem solchen Hinweis. Die Warnung gilt für die aktuelle Aufgabe. Andere Aufgabengruppen und die Freigaben für die Zielauswahl bleiben unabhängig.
+
+Einfache Rechenzeichen wertet JARVIS lokal aus. Bei doppeltem Ausschluss kann es zusätzlich eindeutige Mengen mit einer Reservierung sowie Ankunftszeiten am selben Tag aus den Angaben der aktuellen Frage berechnen. Es liest dafür weder Inventar noch Kalender. Bei unklaren Zahlenfragen fragt es nach einem Rechenausdruck. Gib dann beispielsweise „27 - 8“ ein. Eine Antwort aus einem fremden Zitat bleibt ungeprüft.
 
 ### Ein vorgeschlagenes Ziel bestätigen
 

@@ -113,6 +113,42 @@ Nach dem Aktivierungstext kurz warten. Wenn in den ersten rund 320 ms schon weit
 
 Im Browser und am Raumterminal schaltet **Antworten vorlesen** auch die Bestätigung stumm. Für USB nutzt JARVIS den zum Mikrofon gewählten Ausgang. Der lokale ALSA-Dienst schließt die Aufnahme während der Ansage. Bei Kameras müssen Gegensprechen und Antworten freigegeben sein. Die Ausgabe erfolgt lokal über Piper. Bei gleichzeitigen Treffern kann nur ein Eingang die Ansage abrufen. Eine Bestätigung öffnet keine Berechtigungen und löst keinen Auftrag aus.
 
+## Direkte Sprachfreigaben für ein Stimmprofil
+
+Eine persönliche Freigabe erlaubt eindeutige eigene Befehle bei unveränderten [Werkzeugstufen](WERKZEUGSTUFEN.md) im Projekt. Sie ist anfangs ausgeschaltet. So kann ein freigegebenes Profil bei Kalender auf 2 und Sprachbefehlen auf 4 „Welche Termine habe ich heute?“ fragen. JARVIS prüft die Stimme bei jedem Befehl. Für getippte Befehle gibt es den [persönlichen Code](#persönlicher-code-für-getippte-befehle).
+
+1. Im lokalen Browser das Projekt wählen und **Stimmen** öffnen. Beim gewünschten Profil **Direkte Sprachfreigaben** aufklappen. Die Auswahl ist auch aus der Terminalverwaltung beim persönlichen Stimmprofil erreichbar.
+2. Die gewünschten Funktionen einzeln markieren oder **Alle auswählen** drücken. Die Liste enthält nur passende Funktionen mit bereits erteiltem Profilrecht. Dafür müssen Administratorprofil, wirksame Projektstufe und Sprachbefehle auf 4 stehen. Eine benötigte Werkzeugstufe von 0 oder 1 bleibt gesperrt. Was bereits regulär erlaubt ist, braucht keine Ausnahme.
+3. Den lokalen Anmeldecode in JARVIS eingeben. **Auswahl speichern**, Projekt, Profil und Funktionen in der Vorschau prüfen und bestätigen. Anschließend die gespeicherte Anzahl kontrollieren. „Welche Rechte habe ich?“ gibt mit geprüfter Stimme eine kurze Auskunft.
+4. Zum Widerruf einzelne Häkchen entfernen oder **Auswahl leeren** und **Alle widerrufen** wählen. Wieder mit dem lokalen Code bestätigen. Offene Sprachbestätigungen dieses Profils verfallen. Andere Profile, Gerätekopplungen und separat gespeicherte Stationsfreigaben bleiben erhalten.
+
+Die Auswahl gilt im lokalen Browser, an zugelassenen B1-Mikrofonen und an [privaten Festterminals mit Sprachfreigabe](TERMINALS.md#sprechen-und-anzeigen). Für den Einzelbefehl am Festterminal ist keine Übergabe einer Arbeitsansicht nötig. Der Eingang muss im aktuellen Projekt aktiv sein. Die Grenze des Eingangs gilt weiterhin. Am Kameramikrofon muss die freigegebene Anwesenheitsprüfung eine einzelne Person bestätigen. Unsichere Sprache, gelernte Zuordnungen, KI-Zielwahl und Hintergrundaufträge erhalten keine zusätzlichen Befugnisse.
+
+| Funktion | Umfang und bleibende Grenzen |
+|---|---|
+| Projektwissen, Kalender und Aufgaben | Lokale Auskünfte aus freigegebenen Quellen. Einen Aufgabenentwurf vor dem Speichern am B1 bestätigen. |
+| Inventar und Buchungen | Eigener Projektbestand. Eine einzelne Buchung erfordert die passende Bestätigungsphrase am selben Eingang, bei Sprache mit erneuter vollständiger Stimmprüfung. Fremdbestände, Sammelbuchungen und externe Preisanfragen bleiben getrennt. |
+| Arbeitsstand, Werkstatt und Projektaufträge | Vorschauen, bestätigte Ablageorte, Navigation, Status, Entwürfe und Stopp. Für weitere Quellen wie Kalender oder Inventar die jeweiligen Rechte prüfen. Es startet kein Auftrag. |
+| Antwortvorlieben und B1-Einstellungen | „Antworte mir kurz“ speichert eine persönliche Vorliebe. Eine Einstellung für ganz B1 wie die Lautstärke braucht die angezeigte oder angesagte Bestätigungsphrase innerhalb von 60 Sekunden am selben Eingang. Die Verwaltung von Rechten bleibt getrennt. |
+| Sensoren, Räume und Sauger | Nur frische, bereits freigegebene Beobachtungen. Für aktive Sensoren braucht der bestehende Betrieb unter anderem **Aufträge** auf 3. Die Sprachfreigabe startet keinen Adapter. Saugerstatus mit persönlicher Gerätefreigabe. |
+| Kamerasteuerung | Manuelle Einzelbewegung an einer ausdrücklich freigegebenen Kamera mit Bewegungsgrenze 4. Ohne direkt zugeordnetes Kameramikrofon muss genau ein passender Kamerastream derselben Sitzung aktiv sein. Die Freigabe startet weder Kamera noch automatische Verfolgung. |
+| Eigeninitiative | Auf Nachfrage den Zustand erklären. Hinweise benötigen weiterhin gültige Zuordnung und Quellenrechte. Keine Aktivierung der Automatik. |
+
+Die Auswahl steht im lokalen Stimmtresor und übersteht Neustarts und reguläre [Updates mit Konfigurationserhalt](UPDATESICHERUNG.md). Die einfache Standardsicherung enthält den Stimmtresor nicht. Eine Änderung der Projektgrenzen, ein globaler Notstopp oder Änderungen an Rolle, Stufe, Rechten oder Gesichtsvorgaben machen die Freigabe ungültig. Nach einem Widerruf wird sie durch ein Update nicht neu erteilt. Eine reine Umbenennung behält sie bei.
+
+## Persönlicher Code für getippte Befehle
+
+1. Im angemeldeten B1-Browser das richtige Projekt und **Stimmen → Stimmprofil → Persönlicher Code** öffnen. Das geprüfte Administratorprofil muss Stufe 4 haben. Der Zugang ist zunächst aus.
+2. Einen eigenen Code aus acht Ziffern in zwei Vierergruppen wählen und wiederholen. Keine einfache Folge, keinen Geburtstag und keinen B1-Anmeldecode verwenden. Den lokalen B1-Anmeldecode nur in das dafür vorgesehene Feld eingeben. **Code einrichten** wählen und die Änderung bestätigen.
+3. Im Chat **Persönliche Befehle** öffnen und den Code in die verdeckten Felder tippen. Im Modus **Automatisch** zum Beispiel „Termine heute“ eingeben. Am zugelassenen privaten Festterminal **Persönliche Befehle** dort separat entsperren und den Befehl in diesem Bereich senden. Codes gehören nie in den Chat oder in eine Sprachaufnahme.
+4. Im Browser über **Jetzt sperren** oder am Festterminal über **Persönliche Befehle sperren** den Zugang schließen. Unter **Stimmen** lässt sich der Code ändern oder widerrufen. Dafür ist der lokale Anmeldecode erneut nötig.
+
+Ein Code gehört zu einem Profil im Projekt. Die Entsperrung gilt nur in der aktuellen Browseranmeldung oder am jeweiligen Festterminal. Sie endet nach 15 Minuten ohne Eingabe, spätestens bei Abmeldung oder Projektwechsel. Statusabfragen und Sprache verlängern sie nicht. Ein bereits gestarteter Timer darf bei weiter gültiger Anmeldung und unveränderten Rechten noch seine feste Meldung anzeigen. Er entsperrt die Texteingabe nicht. Nach fünf Fehlversuchen in fünf Minuten wartet JARVIS vor weiteren Versuchen. Wer ein entsperrtes Gerät benutzt, kann bis zur Sperre als dieses Profil handeln.
+
+Der lokale Stimmtresor speichert einen gesalzenen Prüfwert. Bei regulären Updates mit vollständigem Konfigurationserhalt bleibt dieser erhalten. Nach dem Neustart erneut entsperren. Bei Änderung der Profilrechte oder Löschen des Profils entfällt der Code. Das Sperren des Textzugangs widerruft keine Stimmrechte und eine geprüfte Stimme entsperrt keine Tastatur.
+
+Die getippte Eingabe verwendet dieselben freigegebenen Einzelbefehle. Für die Bedienung eines Geräts mit eigener Freigabe müssen bei getippten Befehlen sowohl das Profil als auch der Browser oder das Terminal berechtigt sein. Ein Entwurf, der eine Bestätigung am B1 verlangt, bleibt bis zur gesonderten Bestätigung unter **Stimmen** offen. Der Code aktiviert keine KI-Automatik und überträgt keine Freigaben an andere Profile.
+
 ## Kurze Rückfragen am Browser und über USB
 
 Unter **Stimmen** das Profil bearbeiten und das Recht **Gespräch und Rückfragen** wählen. Für Gesprächskontext müssen Sprache, Gedächtnis, Projekt und Profil mindestens Stufe 2 erlauben. Für Kalenderantworten außerdem **Kalender** ab Stufe 3 aktivieren. Nach dem Speichern die Stimmprüfung für die Sitzung aktivieren und das Fenster schließen.
