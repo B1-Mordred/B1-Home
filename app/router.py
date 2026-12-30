@@ -384,11 +384,12 @@ class Router:
                 (light or not self.manager.qualified("analysis","selection") or
                  not self.manager.permits("analysis",self.manager.sample()))):
             return fail(503,"Keine geprüfte lokale Zielauswahl.")
-        reserve = (self.manager.prefer_gpu and role=="planner" and not light and order is None
-                   and request.headers.get("X-B1-Reserve")=="cpu"
+        guarded = (self.manager.prefer_gpu and role=="planner" and not light and order is None
+                   and request.headers.get("X-B1-Reserve") in ("cpu","none")
                    and request.headers.get("X-B1-Choice")=="analysis"
                    and request.headers.get("X-B1-Task") in ("dialog","voice","logic")
                    and "response_format" not in payload)
+        reserve = guarded and request.headers.get("X-B1-Reserve")=="cpu"
 
         def unavailable(code, message):
             # Only the router may certify that the request has not reached inference.
@@ -416,7 +417,7 @@ class Router:
                     resources.DEMAND.touch()
                     lease=asyncio.create_task(resources.lease())
                 result = await self.available(light)
-            if reserve:
+            if guarded:
                 # The slot is now ours. Recheck gates that can change during discovery.
                 from .model_control import reference_quality
                 row = next(m for m in self.manager.report()["models"] if m["name"]=="analysis")

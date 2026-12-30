@@ -948,26 +948,35 @@ class Front:
         trace=req.get(DIALOG_TRACE)
         selected=None
         state=None
+        history_at_start=session["history"]
+        def current():
+            # A stop replaces the history even when the browser stays signed in.
+            if session["history"] is not history_at_start:
+                return False
+            if req[SID]!="device" and (self.sessions.get(req[SID]) is not session or not self.session_valid(session)):
+                return False
+            return not managed or (session["project"]==project and not session["private"] and not self.remote
+                                   and self.desk.policy.view(project)["epoch"]==epoch
+                                   and prefs==model_control.settings(self.desk,project))
         if managed:
             project=session["project"]
             epoch=self.desk.policy.view(project)["epoch"]
             prefs=model_control.settings(self.desk,project)
             def guard():
-                if (self.sessions.get(req[SID]) is not session or not self.session_valid(session)
-                        or session["project"]!=project or session["private"] or self.remote
-                        or self.desk.policy.view(project)["epoch"]!=epoch
-                        or prefs!=model_control.settings(self.desk,project)):
+                if not current():
                     raise NoFinalAnswer()
             task="logic" if not fast or model_control.NUMERIC.search(text) else "dialog"
             observation = {"trace": trace} if trace and trace.coaching else {}
+            if not fast:
+                # The health check can yield to a new benchmark or model block.
+                # Choose afterwards, including before the first handoff to Hermes.
+                state=await self.state()
+                guard()
             selected=await model_control.select(self.desk,project,task,**observation)
             guard()
             if not fast:
                 # Automatic complex text only. Never replay a request to an agent.
-                if selected.name=="analysis":
-                    state=await self.state()
-                    guard()
-                if state and state.get("quality") and not state.get("gpuWaiting"):
+                if selected.name=="analysis" and state.get("quality") and not state.get("gpuWaiting"):
                     selected=None
                 elif len(text.encode())<=4800:
                     selected=model_control.Route("fast",task,"CPU-Reserve",selected.level)
@@ -1076,7 +1085,8 @@ class Front:
                            messages=conversation(session["history"],short_system,short_prompt,
                                                  self.governor.view()["fast"]))
                 reserve = (cpu, {**self.router_headers,"X-B1-Task":"logic","X-B1-Choice":"fast"})
-                headers.update({"X-B1-Choice":"analysis","X-B1-Reserve":"cpu"})
+            if managed and text_analysis:
+                headers.update({"X-B1-Choice":"analysis","X-B1-Reserve":"cpu" if reserve else "none"})
             if len(data["messages"]) > 2 and (text_analysis or session.get("last") == "fast"):
                 previous = data["messages"][1:-1] if text_analysis else data["messages"][-3:-1]
                 kept=len(previous)
@@ -1184,15 +1194,12 @@ class Front:
             except (aiohttp.ClientError, TimeoutError, ValueError, TypeError, AttributeError):
                 done = False
             answer = "".join(parts).strip()
+            if not current():
+                await send(out,b"[DONE]")
+                return out
             if self.desk and not session["private"] and source=="typed" and req[SID]!="device":
                 self.desk.partner.measure(session["project"],"Kurzchat" if fast else "Analyse",start,done and bool(answer))
             if done and answer:
-                if managed:
-                    guard()
-                if trace:
-                    trace.typed(text,answer,ordinary)
-                    if recovery.unanswered(answer):
-                        trace.data["outcome"]="unclear"
                 if source == "typed" and req[SID] != "device" and not session["private"] and not self.remote:
                     fresh = recovery.fresh(text, session["project"])
                     if fresh or (not fast and recovery.unanswered(answer)):
@@ -1201,6 +1208,13 @@ class Front:
                         hint += (" Mit /web kannst du ein öffentliches Thema separat suchen."
                                  if offer else " Die öffentliche Suche ist ausgeschaltet.")
                         await send(out, {"text":"\n\n" + hint, "searchOffer":offer})
+                        if not current():
+                            await send(out,b"[DONE]")
+                            return out
+                if trace:
+                    trace.typed(text,answer,ordinary)
+                    if recovery.unanswered(answer):
+                        trace.data["outcome"]="unclear"
                 session["last"] = mode
                 memory.compact(session,({"role": "user", "content": text},
                                            {"role": "assistant", "content": answer}))

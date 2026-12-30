@@ -6,6 +6,7 @@ import unittest
 from unittest.mock import patch
 
 from app import model_context, model_control, model_manager, model_profile, router
+from app import web as webapp
 from app.speakers import self_help, voice_settings
 from test_model_management import GOOD
 import test_speakers as base
@@ -144,6 +145,65 @@ class ReferenceSwitch(base.Rig, unittest.IsolatedAsyncioTestCase):
             await self.chat()
         self.assertIn("analysis",self.m.review_due)
         self.assertEqual([body["model"] for _,body in self.up.requests],[CPU])
+
+    async def test_analysis_rechecks_long_text_even_without_cpu_reserve(self):
+        self.cap(2)
+        prompt="Vergleiche "+"abc "*1300
+        available=self.model.available
+        async def change(light):
+            result=await available(light)
+            if not light:
+                self.m.review_due.add("analysis")
+            return result
+        with patch.object(self.model,"available",side_effect=change):
+            await self.chat(prompt,status=503)
+        self.assertIn("analysis",self.m.review_due)
+        self.assertFalse(self.up.requests)
+        self.assertFalse(self.front.sessions[self.sid]["history"])
+        self.m.review_due.clear()
+        await self.chat(prompt)
+        self.assertEqual([name for name,_ in self.up.requests],["strata"])
+
+    async def test_new_review_after_last_choice_blocks_long_text(self):
+        self.cap(2)
+        async def stale(front):
+            report=self.m.report()
+            self.m.restart()
+            return report
+        with patch.object(model_control.model_status,"query",side_effect=stale):
+            await self.chat("Vergleiche "+"abc "*1300,status=503)
+        self.assertIn("analysis",self.m.review_due)
+        self.assertFalse(self.up.requests)
+
+    async def test_review_during_health_check_precedes_first_agent_request(self):
+        self.cap(3)
+        async def restart():
+            self.m.restart()
+            return {"quality":True,"hermes":True}
+        with patch.object(self.front,"state",side_effect=restart):
+            await self.chat("Vergleiche Rot und Blau.")
+        self.assertIn("analysis",self.m.review_due)
+        self.assertEqual([body["model"] for _,body in self.up.requests],[CPU])
+        self.assertNotIn("tools",self.up.requests[0][1])
+
+    async def test_halt_during_search_offer_does_not_restore_history(self):
+        self.up.answer=("Ich weiß es nicht.",)
+        session=self.front.sessions[self.sid]
+        send=webapp.send
+        stopped=[]
+        async def halt(out,packet):
+            await send(out,packet)
+            if isinstance(packet,dict) and "searchOffer" in packet:
+                self.front.desk.set_policy(self.p,0,{},halt=True)
+                stopped.append(len(session["history"]))
+        for mode in ("auto","analysis"):
+            self.cap(2)
+            with self.subTest(mode=mode),patch.object(webapp,"send",side_effect=halt):
+                await self.chat("Vergleiche Rot und Blau.",mode=mode)
+                self.assertEqual(stopped,[0])
+                self.assertFalse(session["history"])
+                self.assertNotIn("last",session)
+                stopped.clear()
 
     async def test_revocation_during_discovery_cancels_fallback(self):
         async def revoke(light):
