@@ -271,7 +271,9 @@ class Dialogue:
         # Never renew a reservation revoked while waiting for the model.
         if getattr(ctx, "delivery", None) is None:
             key = self.key(ctx)
-            ctx.delivery = self.deliveries[key] = Delivery(key in self.history)
+            # A new topic uses no previous pair. Explicit removal still revokes its delivery.
+            needs_history = getattr(ctx, "edit", "") != "new" and key in self.history
+            ctx.delivery = self.deliveries[key] = Delivery(needs_history)
 
     def validate_delivery(self, ctx):
         delivery = getattr(ctx, "delivery", None)

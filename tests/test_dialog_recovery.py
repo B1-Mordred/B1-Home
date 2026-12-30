@@ -155,6 +155,37 @@ class Recovery(Rig, unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.h.dialog.history)
         self.assertEqual(len(self.up.requests), 2)
 
+    async def topic_during_removal(self, *, clear):
+        await self.turn(SECOND, RICE)
+        topic = "Anderes Thema, " + FIRST
+
+        async def late(front, text, history, *args, **kwargs):
+            self.assertEqual(history, [])
+            self.assertEqual(text, FIRST)
+            if clear:
+                self.h.dialog.forget(self.p, self.person)
+            else:
+                self.h.dialog.history[self.key] = (0, self.h.dialog.history[self.key][1])
+            return RED
+
+        with (patch.object(self.h.optimizer, "feedback") as feedback,
+              patch.object(commands, "conversation", late)):
+            body = await self.turn(topic)
+        if clear:
+            self.assertFalse(body["answer"])
+            self.assertFalse(self.h.dialog.history)
+            feedback.assert_not_called()
+        else:
+            self.assertEqual(body["answer"], RED)
+            self.assertEqual(list(self.h.dialog.history[self.key][1]), [(topic, RED)])
+            feedback.assert_called_once()
+
+    async def test_new_topic_survives_expiry_of_an_unused_pair(self):
+        await self.topic_during_removal(clear=False)
+
+    async def test_new_topic_still_respects_an_explicit_clear(self):
+        await self.topic_during_removal(clear=True)
+
     async def test_expiry_during_correction_never_trains_the_optimizer(self):
         await self.turn(SECOND, RICE)
 
