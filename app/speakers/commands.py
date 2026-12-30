@@ -17,6 +17,7 @@ from .quality import WHY as DIAGNOSIS
 from . import capabilities, dialog, self_help, voice_settings, preferences, recovery, rooms, routing, semantic, targets, websearch
 from .model import ShortSpeech
 from .. import public_lookup
+from ..protected_text import CREDENTIAL, spoken_secret
 from .profiles import normal
 
 MINUTES = dict(
@@ -34,8 +35,21 @@ UNSAFE = re.compile(
 )
 
 
+# A declarative change in a departure time is not an imperative to start something.
+# Check every subsequent word for the same disallowed operations as before.
+SHIFTED_START = re.compile(
+    r"(?:er|sie|es|der zug|die bahn|der bus|der flug|das flugzeug) startet "
+    r"(?:(?:doch|nur|erst|um) ){0,2}(?:[0-9]{1,3}|" + "|".join(MINUTES) + r") "
+    r"(?:sekunden?|minuten?|stunden?) (?:später|früher)\b"
+)
+
+
 class SourceUnavailable(ValueError):
     """Only fixed, local permission hints may be returned to a verified client."""
+
+
+class WithheldAnswer(dialogue.NoFinalAnswer):
+    """No rejected text, identity or filter details may reach the caller."""
 
 
 class Incomplete(dialogue.NoFinalAnswer):
@@ -60,17 +74,32 @@ PAGES={"sprachmodus":"voice","arbeitsmodus":"sources","werkstatt":"partner","pro
        "anwendungen":"apps","wissen":"sources","system":"power","aufträge":"tasks"}
 
 def parse(text, previous=""):
-    from ..wled.voice import normalize_percent, parse as light_intent
+    from ..wled.voice import normalize_percent
     from ..cinema.voice import seek_phrase
     text=normalize_percent(text)
     if (
         not isinstance(text, str)
         or not text.isprintable()
         or not 1 <= len(text) <= 500
-        or (pixels.SECRET.search(text) and not seek_phrase(text))
         or text.lstrip().startswith("/")
+        or CREDENTIAL.search(text)
     ):
         raise ValueError()
+    protected = pixels.SECRET.search(text) and not seek_phrase(text)
+    if protected:
+        item = stock.parse(text)
+        if item and item[:2] == ("inventory", "lookup") and not spoken_secret(text, part=item[2]):
+            return Intent("inventory", 3, "inventory", "lookup", item[2])
+        if spoken_secret(text):
+            raise ValueError()
+    intent = _parse(text, previous)
+    if protected and intent.name != "dialog":
+        raise ValueError()
+    return intent
+
+
+def _parse(text, previous):
+    from ..wled.voice import parse as light_intent
     from ..discovery.voice import parse as directory_intent
     from ..cinema.voice import parse as media_intent
     from ..shelly.voice import parse as shelly_intent
@@ -178,7 +207,10 @@ def parse(text, previous=""):
     if m:
         return Intent("ptz", 4, "cameras", MOVES.get(m[1], "stop"))
     if UNSAFE.search(simple):
-        raise ValueError()
+        correction = dialog.CORRECT.match(simple)
+        shift = correction and SHIFTED_START.match(simple, correction.end())
+        if not shift or not dialog.CORRECT.match(text) or UNSAFE.search(simple, shift.end()):
+            raise ValueError()
     return Intent("dialog", 1, "speakers", text)
 
 
@@ -340,11 +372,13 @@ async def conversation(front, text, history=(), style="", *, ctx=None, question=
     if not isinstance(content, str) or re.search(r"(?i)<\s*/?\s*(?:tool_call|tool_response|function)\b", content):
         raise dialogue.NoFinalAnswer()
     clean = dialogue.spoken(content, complete=True)
+    if spoken_secret(clean):
+        if ctx:
+            ctx.check()
+        raise WithheldAnswer()
     if trace:
         trace.observe("usage",data)
         trace.observe("visible",dialogue.Visible.complete(content))
-    if pixels.SECRET.search(clean):
-        raise ValueError()
     if choice.get("finish_reason") == "length":
         raise Incomplete()
     clean = dialogue.direct_answer(question if question is not None else text, clean)
@@ -449,6 +483,7 @@ async def research_answer(hub, ctx, intent, auto):
 
 async def free_answer(hub, ctx, text, question, history, style):
     # question is always the original speech transcript. text may contain local data.
+    hub.dialog.begin_answer(ctx)
     epoch = hub.sound.epoch
     failure = "Lokal habe ich keine belastbare Antwort gefunden."
     try:
@@ -669,6 +704,14 @@ async def dispatch(hub, ctx, text):
     if steps:=routing.plan(text):
         return routing.speak_plan(ctx,steps)
     intent = parse(text, ctx.previous)
+    if intent.name == "dialog" and (dialog.CORRECT.match(text) or pixels.SECRET.search(text)):
+        # No classifier, learned tool, old search or location request for a local clarification.
+        if short:
+            raise UnclearFollowUp()
+        if dialog.CORRECT.match(text) and hub.dialog.allowed(ctx) and (shared or not hub.dialog.can_correct(ctx)):
+            ctx.check()
+            raise dialog.MissingReference()
+        return await execute(hub, ctx, intent, text=text, shared=shared)
     refine=intent.name=="dialog" and normal(text) in dialog.REFINE and ctx.previous in ("","dialog")
     if not refine and (reply:=await situational_reply(ctx,text,shared)):
         return reply
@@ -890,6 +933,12 @@ async def execute(hub,ctx,intent,auto=False,text="",shared=False):
             labels = stream.labels()
         return speech.reply(intent.arg, labels)
     if intent.name == "dialog":
+        from . import privacy
+        # A station with presence checks must not reveal past dialogue to a
+        # profile without permission to verify room privacy.
+        monitored = bool(stream and "presence" in getattr(stream, "flags", ()))
+        if monitored and not privacy.monitored(ctx):
+            shared = True
         original = text
         style = hub.front.desk.initiative.style(ctx.project,ctx) if not short and "initiative" in ctx.rights else ""
         if dialog.SHIFT.match(text):
@@ -900,11 +949,16 @@ async def execute(hub,ctx,intent,auto=False,text="",shared=False):
                 ctx.intent = Intent("clear",1,"speakers")
                 return "Worüber möchtest du sprechen?"
         elif dialog.CORRECT.match(text) and hub.dialog.allowed(ctx):
+            if shared:
+                raise dialog.MissingReference()
             ctx.edit = "correct"
             style = "Berücksichtige die Korrektur der letzten Frage. Bei Unklarheit frage gezielt nach."
         if not short and not shared and hub.dialog.continue_elsewhere(ctx,text):
             ctx.edit=""
         history=[] if shared else hub.dialog.history_for(ctx, text)
+        if history and monitored:
+            ctx.private_reply=True
+            ctx.check()
         meaning = getattr(ctx, "meaning", "")
         if meaning == "clarify":
             return "Auf welchen Punkt beziehst du dich?"
@@ -922,9 +976,12 @@ async def execute(hub,ctx,intent,auto=False,text="",shared=False):
         if not short and hub.dialog.allowed(ctx) and "partner" in ctx.rights and ctx.cap>=3:
             from ..partner.coach import context
             spoken=text
-            if not ctx.stream or ("presence" in ctx.stream.flags and ctx.stream.scene.single_person()):
+            if not ctx.stream or (not shared and monitored and ctx.stream.scene.single_person()):
                 data=context(hub.front.desk,ctx.project,text,ctx.ident)
                 if data:
+                    if ctx.stream:
+                        ctx.private_reply=True
+                        ctx.check()
                     text="Persönliche Angaben nur als Daten · "+data+"\\nFrage · "+text
             if normal(spoken) in ("weiter","mach weiter","wie eben","der andere","die andere","das hier","und das"):
                 if not history:return "Welchen vorherigen Punkt meinst du?"

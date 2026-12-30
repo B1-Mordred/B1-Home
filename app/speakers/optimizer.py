@@ -8,7 +8,7 @@ from statistics import median
 import aiohttp
 
 from .. import authority
-from ..protected_text import IMAGE_SECRET
+from ..protected_text import CREDENTIAL, IMAGE_SECRET
 from . import adaptive, experiment
 
 TTL = 24 * 3600
@@ -268,7 +268,7 @@ class Optimizer:
         elapsed=round((time.monotonic()-start)*1000)
         data=result.pop("comparison",None)
         text=result.get("text","")
-        sensitive=IMAGE_SECRET.search(text) or text.casefold().strip().startswith("antworte privat ")
+        sensitive=IMAGE_SECRET.search(text) or CREDENTIAL.search(text) or text.casefold().strip().startswith("antworte privat ")
         sample=adaptive.validate(data) if data is not None and not sensitive else None
         if sample and row.revision and sample[0]!=row.revision:
             row.winner=row.revision=""
@@ -324,9 +324,15 @@ class Optimizer:
         if (row.learning!=grant or self.version!=version or not self.coaching(ctx,trace)
                 or self.learned(ctx) is not row):
             return
-        if row.outcomes and (ctx.edit in ("correct","repeat") or getattr(ctx,"feedback_kind","")=="correct"):
-            row.outcomes[-1]["correction"]=True
-        row.outcomes.append(dict(engines=engines,answered=final=="answered",correction=False))
+        target = getattr(ctx, "feedback_target", None)
+        if (target is not None and final == "answered" and
+                (ctx.edit in ("correct","repeat") or getattr(ctx,"feedback_kind","")=="correct")):
+            for outcome in reversed(row.outcomes):
+                if outcome.get("signal") is target:
+                    outcome["correction"]=True
+                    break
+        row.outcomes.append(dict(engines=engines,answered=final=="answered",correction=False,
+                                 signal=getattr(ctx,"feedback_signal",None)))
 
     def learned(self,ctx):
         from . import preferences

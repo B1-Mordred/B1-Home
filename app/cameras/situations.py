@@ -68,6 +68,8 @@ class Observation:
         self.reset()
 
     def reset(self):
+        # A volatile continuity marker, never a face or a person identifier.
+        self.presence_epoch = object()
         self.ambiguous = None
         self.count = None
         self.candidate = None
@@ -103,6 +105,8 @@ class Observation:
     def update(self, items, now, hour, peers=(), ms=None):
         self.expire(now)
         validate(items)
+        if self.last is None or now - self.last >= 2:
+            self.presence_epoch = object()
         self.last = now
         self.frames.append(now)
         if ms is not None and isinstance(ms, (int, float)) and math.isfinite(ms) and 0 <= ms < 60000:
@@ -123,6 +127,8 @@ class Observation:
         if "presence" not in self.flags:
             return []
         count = sum(o["label"] == "Person" for o in confirmed)
+        if count != 1 or sum(o["label"] == "Person" for o in items) != 1:
+            self.presence_epoch = object()
         if count == 0 and any(o["label"] == "Person" for o in items):
             # Low-confidence detections provide no evidence for a departure.
             self.candidate = None

@@ -350,6 +350,272 @@ class Ten(Rig,unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(ValueError):
                 await test(phrase=phrase,target="tasks")
 
+    async def test_camera_checks_room_again_before_repeating_context(self):
+        from types import SimpleNamespace
+        await self.setup_voice(["scene","context"])
+        scope=SimpleNamespace(sid=self.sid,project=self.p)
+        flags={"identify","presence","answer","talk"}
+        camera=SimpleNamespace(grant=SimpleNamespace(device="diele",scope=scope,cap=4),
+                               flags=flags,scene=SimpleNamespace(count=1),
+                               check=lambda flag:self.assertIn(flag,flags))
+        camera.scene.presence_epoch=object()
+        camera.scene.single_person=lambda:camera.scene.count==1
+
+        async def hear(i,question):
+            self.text=question
+            return await self.h.hear(self.sid,block(i),self.h.serial,camera)
+
+        async def answer(front,text,history,*args,**kwargs):
+            self.assertTrue(history)
+            camera.scene.count=2
+            return "Ein geänderter Testwert."
+
+        with patch("app.speakers.commands.conversation",return_value="Ein Testwert."):
+            self.assertEqual(await hear(1,"Wie lautet der Wert im Versuch?"),"Ein Testwert.")
+        prior=list(next(iter(self.h.dialog.history.values()))[1])
+        self.h.delivery.clear()
+        with patch("app.speakers.commands.conversation",answer):
+            with self.assertRaises(ValueError):
+                await hear(2,"Korrektur, der Versuch dauert nur fünf Minuten. Was ergibt sich?")
+        self.assertEqual(camera.scene.count,2)
+        self.assertFalse(self.h.delivery)
+        self.assertEqual(list(next(iter(self.h.dialog.history.values()))[1]),prior)
+
+    async def test_verified_camera_quantity_and_strict_manual_announcement(self):
+        from types import SimpleNamespace
+        from app.cameras.hub import Stream
+        camera=SimpleNamespace(check=lambda flag:self.assertIn(flag,{"talk","answer","identify"}),
+                               ptt=0,tts=None,next_say=0,voice=AsyncMock(return_value=b"wav"),notice=AsyncMock())
+        quantity="Du brauchst 50 Gramm Reis pro Portion."
+        with self.assertRaises(ValueError):
+            await Stream.say(camera,quantity)
+        with patch("app.cameras.speech.playback",AsyncMock()) as play:
+            await Stream.say(camera,quantity,reply=True)
+            await camera.tts
+            play.assert_awaited_once()
+
+    async def test_verified_camera_rejects_compact_code(self):
+        from types import SimpleNamespace
+        from app.cameras.hub import Stream
+        camera=SimpleNamespace(check=lambda flag:self.assertIn(flag,{"talk","answer","identify"}),
+                               ptt=0,tts=None,next_say=0,voice=AsyncMock(return_value=b"wav"),notice=AsyncMock())
+        with patch("app.cameras.speech.playback",AsyncMock()):
+            with self.assertRaises(ValueError):
+                await Stream.say(camera,"Du brauchst 50 Gramm Reis. PIN1234",reply=True)
+                if camera.tts:
+                    await camera.tts
+        camera.voice.assert_not_awaited()
+
+    async def test_camera_correction_stops_during_synthesis_and_playback(self):
+        from types import SimpleNamespace
+        from app.cameras import speech
+        await self.setup_voice(["scene","context"])
+        flags={"identify","presence","answer","talk"}
+        scope=SimpleNamespace(sid=self.sid,project=self.p)
+        camera=SimpleNamespace(grant=SimpleNamespace(device="diele",scope=scope,cap=4),
+                               scene=SimpleNamespace(count=1),flags=flags,hub=self.front.rooms,
+                               check=lambda flag=None:self.assertTrue(flag is None or flag in flags))
+        camera.scene.presence_epoch=object()
+        camera.scene.single_person=lambda:camera.scene.count==1
+        output={}
+        with patch("app.speakers.commands.conversation",return_value="Ein Testwert."):
+            self.text="Wie lautet der Wert im Versuch?"
+            await self.h.hear(self.sid,block(1),self.h.serial,camera,camera_reply=output)
+            self.assertFalse(output)
+            self.text="Korrektur, die Dauer beträgt fünf Minuten. Was ergibt sich?"
+            result=await self.h.hear(self.sid,block(2),self.h.serial,camera,camera_reply=output)
+        self.assertEqual(result,"Ein Testwert.")
+        self.assertEqual(set(output),{"guard"})
+        output["guard"]()
+        camera.scene.count=2
+        camera.backend=AsyncMock()
+        with patch("app.cameras.speech.pcm",return_value=b"x"*(speech.PCM*3)):
+            with self.assertRaises(ValueError):
+                await speech.playback(camera,b"wav",reply=True,**output)
+            camera.backend.send_bytes.assert_not_awaited()
+            camera.scene.count=1
+            async def joined(data):
+                camera.scene.count=2
+            camera.backend.send_bytes.side_effect=joined
+            with self.assertRaises(ValueError):
+                await speech.playback(camera,b"wav",reply=True,**output)
+            camera.backend.send_bytes.assert_awaited_once()
+        camera.scene.count=0
+        with self.assertRaises(ValueError):
+            output["guard"]()
+        camera.scene.count=1
+        original=camera.scene.presence_epoch
+        camera.scene.presence_epoch=object()
+        with self.assertRaises(ValueError):
+            output["guard"]()
+        camera.scene.presence_epoch=original
+        self.cap(2)
+        with self.assertRaises(ValueError):
+            output["guard"]()
+
+    async def audio_station(self):
+        from types import SimpleNamespace
+        await self.setup_voice(["scene","context"])
+        flags={"identify","presence","answer","talk"}
+        scope=SimpleNamespace(sid=self.sid,project=self.p)
+        camera=SimpleNamespace(grant=SimpleNamespace(device="diele",scope=scope,cap=4),
+                               scene=SimpleNamespace(count=1,presence_epoch=object()),flags=flags,
+                               hub=self.front.rooms,socket=None,ptt=0,tts=None,next_say=0,
+                               backend=AsyncMock(),voice=AsyncMock(return_value=b"wav"),notice=AsyncMock(),
+                               check=lambda flag=None:self.assertTrue(flag is None or flag in flags))
+        camera.scene.single_person=lambda:camera.scene.count==1
+
+        return camera
+
+    async def test_station_context_contains_only_the_spoken_sentence(self):
+        from app.cameras import speech
+        from app.cameras.hub import Stream
+        camera=await self.audio_station()
+        self.text="Wie lautet die Farbe im Versuch?"
+        output={}
+        async def shorter(*args,ctx,**kwargs):
+            ctx.display=("Rot.", "Rot. " + "Eine weitere Erklärung zum Beispiel " * 12)
+            return "Rot."
+        with patch("app.speakers.commands.conversation",shorter):
+            result=await self.h.hear(self.sid,block(1),self.h.serial,camera,camera_reply=output)
+        self.assertEqual(result,"Rot.")
+        with patch("app.cameras.speech.pcm",return_value=b"x"*speech.PCM):
+            await Stream.say(camera,result,reply=True,**output)
+            await camera.tts
+        camera.voice.assert_awaited_once_with("tts",b"Rot.")
+        camera.backend.send_bytes.assert_awaited_once()
+        self.assertEqual(list(next(iter(self.h.dialog.history.values()))[1]),[(self.text,"Rot.")])
+
+    async def station_expiry(self, during):
+        from app.cameras import speech
+        from app.cameras.hub import Stream
+        camera=await self.audio_station()
+
+        async def hear(i,question):
+            self.text=question
+            output={}
+            with patch("app.speakers.commands.conversation",return_value="Ein Testwert."):
+                answer=await self.h.hear(self.sid,block(i),self.h.serial,camera,camera_reply=output)
+            return answer,output
+
+        with (patch.object(self.h.optimizer,"feedback") as feedback,
+              patch("app.cameras.speech.pcm",return_value=b"x"*speech.PCM*3)):
+            answer,output=await hear(1,"Wie lautet der Wert im Versuch?")
+            await Stream.say(camera,answer,reply=True,**output)
+            await camera.tts
+            feedback.assert_called_once()
+            self.h.sound.until=0
+            self.h.sound.stop()
+            camera.backend.send_bytes.reset_mock()
+            key=next(iter(self.h.dialog.history))
+            answer,output=await hear(2,"Korrektur, die Dauer beträgt fünf Minuten. Was ergibt sich?")
+            async def expire(*args):
+                self.h.dialog.history[key]=(0,self.h.dialog.history[key][1])
+                return b"wav"
+            if during:
+                camera.backend.send_bytes.side_effect=expire
+            else:
+                camera.voice.side_effect=expire
+            await Stream.say(camera,answer,reply=True,**output)
+            await camera.tts
+            self.assertEqual(camera.backend.send_bytes.await_count,1 if during else 0)
+            feedback.assert_called_once()
+            self.assertFalse(self.h.dialog.token("cam/diele"))
+
+    async def test_station_expiry_while_synthesizing(self):
+        await self.station_expiry(False)
+
+    async def test_station_expiry_during_playback(self):
+        await self.station_expiry(True)
+
+    async def test_station_only_commits_spoken_pairs_and_feedback_on_complete_delivery(self):
+        from app.cameras import speech
+        from app.cameras.hub import Stream
+        from app.speakers.dialog import MissingReference
+        camera=await self.audio_station()
+
+        async def hear(i,question,answer):
+            self.text=question
+            output={}
+            with patch("app.speakers.commands.conversation",return_value=answer):
+                result=await self.h.hear(self.sid,block(i),self.h.serial,camera,camera_reply=output)
+            self.assertEqual(result,answer)
+            return output
+
+        first="Wie lautet der Wert im Versuch?"
+        second="Korrektur, die Dauer beträgt fünf Minuten. Was ergibt sich?"
+        with (patch.object(self.h.optimizer,"feedback") as feedback,
+              patch("app.cameras.speech.pcm",return_value=b"x"*speech.PCM)):
+            output=await hear(1,first,"Ein Testwert.")
+            self.assertFalse(self.h.dialog.history)
+            feedback.assert_not_called()
+            self.assertIn("receipt",output)
+            await Stream.say(camera,"Ein Testwert.",reply=True,**output)
+            await camera.tts
+            feedback.assert_called_once()
+            camera.backend.send_bytes.assert_awaited_once()
+            prior=list(next(iter(self.h.dialog.history.values()))[1])
+            self.assertEqual(prior,[(first,"Ein Testwert.")])
+            self.h.sound.until=0
+            self.h.sound.stop()
+            output=await hear(2,second,"Ein neuer Wert.")
+            self.assertEqual(set(output),{"guard","receipt"})
+            self.assertEqual(list(next(iter(self.h.dialog.history.values()))[1]),prior)
+            async def joined(*args):
+                camera.scene.count=2
+                return b"wav"
+            camera.voice.side_effect=joined
+            await Stream.say(camera,"Ein neuer Wert.",reply=True,**output)
+            await camera.tts
+            camera.backend.send_bytes.assert_awaited_once()
+            self.assertFalse(self.h.dialog.token("cam/diele"))
+            camera.scene.count=1
+            with self.assertRaises(MissingReference):
+                await hear(3,"Bitte Korrektur, es sind sechs Minuten.","Ein falscher Bezug.")
+            feedback.assert_called_once()
+            self.assertEqual(list(next(iter(self.h.dialog.history.values()))[1]),prior)
+
+    async def test_camera_without_room_permission_cannot_use_protected_history(self):
+        from types import SimpleNamespace
+        await self.setup_voice(["context"])
+        flags={"identify","presence","answer","talk"}
+        scope=SimpleNamespace(sid=self.sid,project=self.p)
+        camera=SimpleNamespace(grant=SimpleNamespace(device="diele",scope=scope,cap=4),
+                               scene=SimpleNamespace(count=2,presence_epoch=object()),flags=flags,
+                               check=lambda flag:self.assertIn(flag,flags))
+        with patch("app.speakers.commands.conversation",return_value="Ein Testwert.") as model:
+            self.text="Wie lautet der Wert im Versuch?"
+            await self.h.hear(self.sid,block(1),self.h.serial,camera)
+            self.text="Korrektur, die Dauer beträgt fünf Minuten. Was ergibt sich?"
+            with self.assertRaises(ValueError):
+                await self.h.hear(self.sid,block(2),self.h.serial,camera)
+            self.text="Eine ganz andere Frage zum Versuch."
+            await self.h.hear(self.sid,block(3),self.h.serial,camera)
+        self.assertEqual(model.await_count,2)
+        self.assertFalse(any(call.args[2] for call in model.await_args_list))
+
+    async def test_unsettled_room_does_not_read_calendar_aloud(self):
+        from types import SimpleNamespace
+        await self.setup_voice(["scene","calendar","context","handoff"])
+        ident=next(self.h.vault.profiles(self.p)).ident
+        self.assertEqual((await self.control("inbox",id=ident)).status,200)
+        scope=SimpleNamespace(sid=self.sid,project=self.p)
+        flags={"identify","presence","answer","talk"}
+        camera=SimpleNamespace(grant=SimpleNamespace(device="diele",scope=scope,cap=4),
+                               flags=flags,scene=SimpleNamespace(count=None),
+                               check=lambda flag:self.assertIn(flag,flags))
+        with patch("app.speakers.dialog.local_read",return_value="Versuchsprobe"):
+            self.text="Welche Termine habe ich heute?"
+            spoken=await self.h.hear(self.sid,block(1),self.h.serial,camera)
+            self.assertIn("90 Sekunden",spoken)
+            self.assertNotIn("Versuchsprobe",spoken)
+            answer=await self.control("collect",id=ident)
+            self.assertEqual((await answer.json())["text"],"Versuchsprobe")
+            self.assertFalse(self.h.dialog.history)
+            camera.scene.count=1
+            self.text="Welche Termine habe ich morgen?"
+            self.assertEqual(await self.h.hear(self.sid,block(2),self.h.serial,camera),"Versuchsprobe")
+
     async def test_camera_keeps_resolved_calendar_reads_private_when_someone_joins(self):
         import json
         from types import SimpleNamespace

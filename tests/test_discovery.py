@@ -1099,6 +1099,18 @@ class Dialogue(speakers.Rig, unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.h.valid())
         self.assertFalse(self.up.requests)
 
+    async def test_compact_code_is_not_a_directory_name(self):
+        self.register(rights=["nodes", "context"])
+        await self.arm()
+        self.assertIn("Raum", await self.say(1, "Suche neue Geräte."))
+        before = self.directory.state(self.p)["devices"][0]["name"]
+        token = self.h.dialog.token("browser/0")
+        self.assertTrue(token)
+        with self.assertRaises(ValueError):
+            await self.say(2, "Nenne sie PIN1234 im Labor", follow=token)
+        self.assertEqual(self.directory.state(self.p)["devices"][0]["name"], before)
+        self.assertFalse(self.up.requests)
+
     async def test_admin_names_by_voice_and_only_labels(self):
         self.register(rights=["nodes", "context"])
         await self.arm()

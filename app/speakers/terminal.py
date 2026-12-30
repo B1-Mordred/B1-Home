@@ -34,12 +34,12 @@ class RoomTurn:
     mic = ""
     recognizer = ""
     screen = None
+    pending_reply = False
 
 
 async def answer(world, hub, r, person, text, check, before, *, workspace, booking=None, target=None):
     """Called after complete authentication and replay check on every utterance."""
     from ..wled import voice
-    from ..cinema.voice import seek_phrase
     text=voice.normalize_percent(text)
     p = r["p"]
     source = "term/" + r["name"]
@@ -47,8 +47,10 @@ async def answer(world, hub, r, person, text, check, before, *, workspace, booki
     rights = person.rights
     ctx = RoomTurn(hub, p, person, source, channel, check, hub.serial, person.ident, person.level, rights, workspace)
     phrase = normal(text)
-    if not phrase or len(text) > 500 or not text.isprintable() or text.startswith("/") or (pixels.SECRET.search(text) and not seek_phrase(text)):
+    if not phrase or len(text) > 500 or not text.isprintable() or text.startswith("/"):
         raise ValueError()
+    if pixels.SECRET.search(text) or commands.CREDENTIAL.search(text):
+        commands.parse(text)  # Apply the same narrow exceptions as verified local speech.
     ctx.booking=booking
     ctx.sharing_revision=r.get("sharing_revision",0)
     approved=await commands.voice_confirmation(ctx,text,target)
@@ -111,6 +113,8 @@ async def answer(world, hub, r, person, text, check, before, *, workspace, booki
         if not workspace or before!=hub.sound.epoch:
             raise ValueError()
         return routing.speak_plan(ctx,steps,world.require),None,ctx
+    if (dialog.CORRECT.match(text) or pixels.SECRET.search(text)) and commands.parse(text).name == "dialog":
+        return await _conversation(world, ctx, r, text, before)
     if not booking and (reply:=await commands.situational_reply(ctx,text,False)):
         if before!=hub.sound.epoch:
             raise ValueError()
@@ -203,11 +207,23 @@ async def answer(world, hub, r, person, text, check, before, *, workspace, booki
         result = dialog.read(ctx, ctx.intent)
         routing.remember(ctx, ("read", ctx.intent))
         return result, None, ctx
+    return await _conversation(world, ctx, r, text, before)
+
+
+async def _conversation(world, ctx, r, text, before):
+    hub, check, rights = ctx.hub, ctx.check, ctx.rights
     if "handoff" not in rights:
         # Preserve the closed, fixed room vocabulary for existing display grants.
         raise KeyError("Unbekannte Raumabfrage")
+    store, phrase, p = hub.dialog, normal(text), ctx.project
+    key = dialog.Dialogue.key(ctx)
     if not store.advanced(ctx, "handoff"):
         raise ValueError()
+    if dialog.CORRECT.match(text) and not store.can_correct(ctx):
+        check()
+        if before != hub.sound.epoch:
+            raise ValueError()
+        return dialog.MissingReference.hint, None, ctx
     if store.continue_elsewhere(ctx,text):
         ctx.edit=""
     history = store.history_for(ctx, text)
@@ -234,11 +250,24 @@ async def answer(world, hub, r, person, text, check, before, *, workspace, booki
         if ctx.report:
             store.room_reports[key] = (time.monotonic() + dialog.WINDOW, ctx.ident, ctx.serial, ctx.report)
         return reply, ctx.report, ctx
-    if hasattr(hub,"optimizer"):
-        hub.optimizer.feedback(ctx,getattr(ctx,"feedback_kind",""))
-    store.finish(ctx, text, reply)
-    hub.prepare_delivery(ctx, text, reply)
+    if ctx.intent.name == "dialog":
+        ctx.pending_reply = True
+        hub.prepare_delivery(ctx, text, reply)
     return reply, None, ctx
+
+
+def delivered(ctx, text, reply):
+    """The terminal can still fail after generation during speech synthesis."""
+    if not ctx or not ctx.pending_reply:
+        return
+    ctx.check()
+    hub = ctx.hub
+    if not hub.dialog.advanced(ctx, "handoff"):
+        raise ValueError()
+    ctx.pending_reply = False
+    hub.dialog.finish(ctx, text, reply)
+    if hasattr(hub, "optimizer"):
+        hub.optimizer.feedback(ctx, getattr(ctx, "feedback_kind", ""))
 
 
 # Only these device-local actions can be sent to a screen. Never forward a model

@@ -446,6 +446,44 @@ class Flow(Rig, unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.front.sessions["device"]["history"])
         self.assertEqual(self.h.state("device"), "locked")
 
+    async def test_withheld_reply_never_reaches_audio_or_history(self):
+        self.register(rights=["context"])
+        self.bypass_signal()
+        await self.arm()
+        self.up.message = {"content": "Das Kennwort lautet Platzhalter."}
+        result = await self.speak()
+        self.assertEqual(result.status, 200)
+        self.assertEqual(await result.json(), {
+            "answer": "", "retry": "Die Antwort konnte nicht sicher ausgegeben werden."
+        })
+        self.assertEqual(len(self.up.requests), 1)
+        self.assertFalse(self.h.dialog.history or self.h.play_times)
+        self.assertNotIn("tts", self.started)
+        self.assertEqual((await self.speak(2, serial="abgelaufen")).status, 403)
+        self.assertEqual(len(self.up.requests), 1)
+        self.h.last_words.clear()
+        self.up.message = {"content": "Der Reis braucht etwas Zeit."}
+        result = await self.speak(3)
+        self.assertEqual(result.status, 200)
+        self.assertIn("Reis", (await result.json())["answer"])
+
+    async def test_revocation_precedes_a_withheld_reply(self):
+        self.register(rights=["context"])
+        self.bypass_signal()
+        await self.arm()
+        self.up.message = {"content": "Das Kennwort lautet Platzhalter."}
+
+        def revoke(_text):
+            self.h.lock()
+            return True
+
+        with patch.object(commands, "spoken_secret", revoke):
+            result = await self.speak()
+        self.assertEqual(len(self.up.requests), 1)
+        self.assertEqual(result.status, 403)
+        self.assertNotIn("sicher ausgegeben", await result.text())
+        self.assertFalse(self.h.dialog.history or self.h.play_times or self.h.delivery)
+
     async def test_roles_sources_unknown_and_model_failure(self):
         self.register("guest", level=1, rights=[])
         self.bypass_signal()

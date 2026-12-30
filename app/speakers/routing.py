@@ -281,6 +281,8 @@ def speak_plan(ctx,steps,room_check=None):
 def corrected(text):
     """Replace a false start only if both clauses are independently permitted local reads."""
     from .commands import parse
+    if dialog.CORRECT.match(text):
+        return text  # A leading "Bitte, nein, ich meinte …" has no first request to replace.
     parts=re.split(r"\s+nein (?:ich meinte|ich meine|stattdessen) ",profiles.normal(text))
     if len(parts)!=2:
         return text

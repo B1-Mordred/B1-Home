@@ -524,6 +524,7 @@ class Displays:
                 if route == "fast" and getattr(ctx, "analysis_idle", False):
                     metadata["analysisIdle"] = True
             if not output:
+                terminal.delivered(ctx, text, reply)
                 outcome = "answered"
                 return dict(text=reply, sources=report["sources"] if report else [], **metadata)
             outcome = "failed"
@@ -544,6 +545,7 @@ class Displays:
             check()
             if before != hub.sound.epoch or not 44 < len(data) < 2000000:
                 raise ValueError()
+            terminal.delivered(ctx, text, reply)
             hub.sound.output(len(data) / 44100 + 1)
             if report and hasattr(hub, "dialog"):
                 key = hub.dialog.key(ctx)

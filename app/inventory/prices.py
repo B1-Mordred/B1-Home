@@ -114,7 +114,11 @@ def targets(inv,p,ref):
             name=public_lookup.term(term,p)
         except ValueError as exc:
             raise Problem("Für die Preissuche fehlt ein öffentlicher Artikelbegriff.") from exc
-        result.append((r["id"],r["rev"],n,name,websearch.public(name+" Preis Versand")))
+        try:
+            query = websearch.public(name + " Preis Versand")
+        except ValueError as exc:
+            raise Problem("Preissuche gesperrt. Bitte einen anderen öffentlichen Artikelbegriff hinterlegen.") from exc
+        result.append((r["id"],r["rev"],n,name,query))
     return tuple(result)
 
 

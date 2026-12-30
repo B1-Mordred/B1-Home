@@ -6,7 +6,7 @@ import json
 import os
 import secrets
 import time
-from contextlib import suppress
+from contextlib import nullcontext, suppress
 
 import aiohttp
 from aiohttp import WSMsgType, web
@@ -14,6 +14,7 @@ from aiohttp import WSMsgType, web
 from .. import authority, optics, pixels, vision
 from ..common import fail
 from ..nodes import catalog as c
+from ..protected_text import spoken_secret
 from . import config, detect, face, link, policy, relay, situations, speech
 
 
@@ -363,16 +364,18 @@ class Stream:
         if self.ear:
             self.ear.mute()
 
-    async def say(self, text, *, reply=False):
+    async def say(self, text, *, reply=False, guard=None, receipt=None):
         self.check("talk")
         if reply:
             self.check("answer")
             self.check("identify")
+            if guard:
+                guard()
         if (
             not isinstance(text, str)
             or not text.isprintable()
             or not 1 <= len(text.strip()) <= (380 if reply else 160)
-            or pixels.SECRET.search(text)
+            or (spoken_secret(text) if reply else pixels.SECRET.search(text))
         ):
             raise ValueError()
         earliest = self.ptt if reply else max(self.ptt, self.next_say)
@@ -383,7 +386,17 @@ class Stream:
         async def play():
             try:
                 wav = await self.voice("tts", text.encode())
-                await speech.playback(self, wav, reply=reply)
+                with receipt or nullcontext((None, None)) as (checkpoint, delivered):
+                    def check():
+                        if guard:
+                            guard()
+                        if checkpoint:
+                            checkpoint()
+
+                    if await speech.playback(self, wav, reply=reply, guard=check) is False:
+                        return
+                    if delivered:
+                        delivered()
                 await self.notice("Durchsage an den Rückkanal übergeben.")
             except (ValueError, OSError, aiohttp.ClientError):
                 with suppress(ValueError, OSError):

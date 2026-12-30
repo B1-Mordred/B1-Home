@@ -1569,6 +1569,7 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
                     (QUESTION, SEVEN + "</think>" + SEVEN, SEVEN),
                     ("Was weißt du über Bananen?", BANANAS + " " + CREDIT, BANANAS),
                     ("Und acht plus eins?", "Vorläufig.</think>**Neun.** Ja, neun.", "Neun. Ja, neun."),
+                    ("Wie viel Reis pro Portion?", "Du brauchst 50 Gramm Reis pro Portion.", "Du brauchst 50 Gramm Reis pro Portion."),
                     ("Was gehört noch dazu?", long_answer, long_answer),
                     ("Und zehn plus eins?", "Vorläufig.</think> ", ""),
                 ), 1):
@@ -1592,6 +1593,18 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
                     self.assertEqual([a for _, a in saved], expected[-3:])
                     self.assertEqual(requests, expected)
                     self.assertEqual(calls, expected)
+                # A rejected reply is neither a failed identity check nor a playable answer.
+                self.text = "Wie lange dauert die Fahrt?"
+                self.up.message = {"content": "Das Kennwort lautet Platzhalter."}
+                await page.evaluate("""async serial=>{
+                    await voiceUI.command(new Uint8Array(96000).fill(17),serial,"0","");
+                    await playback;
+                }""", self.h.serial)
+                self.assertIn("nicht sicher ausgegeben", await page.text_content("#alerts"))
+                self.assertEqual(await page.locator("#feed article p").all_text_contents(), expected)
+                self.assertEqual(requests, expected)
+                self.assertEqual(calls, expected)
+                self.assertEqual([a for _, a in self.h.dialog.history[(self.p, person, "browser/0")][1]], expected[-3:])
                 # The ordinary chat uses submit() and can start TTS at a sentence boundary.
                 self.up.answer = ["Entwurf. ", "</th", "ink>", "Drei plus ", "vier ergibt sieben."]
                 await page.evaluate("()=>submit('/schnell Und drei plus vier?')")

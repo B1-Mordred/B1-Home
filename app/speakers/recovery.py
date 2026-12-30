@@ -2,6 +2,7 @@
 import re
 
 from .. import dialogue, public_lookup
+from ..protected_text import IMAGE_SECRET, CREDENTIAL
 from . import capabilities, dialog, websearch
 from .profiles import normal
 
@@ -91,6 +92,9 @@ def _ambiguous(subject):
 
 
 def fresh(text, project):
+    # Reordering a version question can shorten the tail of a protected identifier.
+    if IMAGE_SECRET.search(text) or CREDENTIAL.search(text):
+        return ""
     if dialogue.search_restriction(text, explicit=True) or public_lookup.names_project(text, project):
         return ""
     if m:=re.fullmatch(r"(?:gibt es (?:etwas|was) neues|was gibts neues|was ist neu) (?:zu|über|bei) (.+?)\s*[?!.]*",text.strip(),re.I):
@@ -119,6 +123,8 @@ def _question(text):
 
 def public_question(text, project=""):
     """Only original, independently meaningful questions. Context is never interpolated."""
+    if IMAGE_SECRET.search(text) or CREDENTIAL.search(text):
+        return ""
     clean, subject = _question(text)
     if (not subject or len(clean)>120 or _ambiguous(subject) or websearch.PUBLIC_SECRET.search(clean)
             or dialogue.search_restriction(text, explicit=True)):

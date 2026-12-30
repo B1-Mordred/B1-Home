@@ -49,6 +49,29 @@ def feed(room="Büro", flags=VISION):
 
 
 class Observations(unittest.TestCase):
+    def test_single_person_continuity_requires_fresh_uninterrupted_observations(self):
+        scene=feed(flags=["presence"])
+        for t in (0,0.5):
+            scene.update([item()],t,12)
+        self.assertEqual(scene.count,1)
+        first=scene.presence_epoch
+        scene.update([item()],1,12)
+        self.assertIs(scene.presence_epoch,first)
+        for t in (1.5,2.5,3.5):
+            scene.update([],t,12)
+        self.assertEqual(scene.count,0)
+        for t in (4,4.5):
+            scene.update([item()],t,12)
+        self.assertEqual(scene.count,1)
+        self.assertIsNot(scene.presence_epoch,first)
+        for t,items in ((5,[item(),item(score=.5)]),(6,[item(score=.5)]),(9,[item()])):
+            previous=scene.presence_epoch
+            scene.update(items,t,12)
+            self.assertIsNot(scene.presence_epoch,previous)
+        previous=scene.presence_epoch
+        scene.clear()
+        self.assertIsNot(scene.presence_epoch,previous)
+
     def test_require_stability_expire_and_do_not_infer_empty_on_network_loss(self):
         scene = feed()
         for t in (0, 1, 2):

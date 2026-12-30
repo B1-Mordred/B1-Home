@@ -8,6 +8,7 @@ import secrets
 import time
 
 from .. import calendar12, personal, pixels, shelf
+from ..dialogue import NoFinalAnswer
 from .profiles import normal
 from .model import unit
 
@@ -37,7 +38,7 @@ GUIDANCE = {
 BRIEF.update(REFINE)
 STOP = {"stopp", "stop", "pause", "genug", "danke das reicht", "lass gut sein"}
 SHIFT = re.compile(r"^(?:anderes thema|neues thema|themenwechsel)\b[\s,:.!-]*", re.I)
-CORRECT = re.compile(r"^(?:korrektur|(?:nein[,\s]+)?ich meinte|ich meine eigentlich)\b[\s,:.!-]*", re.I)
+CORRECT = re.compile(r"^(?:bitte[,\s]+)?(?:korrektur|(?:nein[,\s]+)?ich meinte|ich meine eigentlich)\b[\s,:.!-]*", re.I)
 
 
 def select(turns, text):
@@ -66,6 +67,19 @@ class Turn:
     evidence: tuple = ()
     report: object = None
     recent: tuple = ()
+
+
+class MissingReference(NoFinalAnswer):
+    """The last question has no answer that can safely be replaced."""
+
+    hint = "Bitte stelle die vollständige Frage erneut. Die letzte Antwort fehlt."
+
+
+class Turns(deque):
+    # A pending turn leaves no text behind. Only delivery replaces this queue.
+    pending = None
+    event = None
+    signal = None
 
 
 class Dialogue:
@@ -185,8 +199,10 @@ class Dialogue:
         until, turns = self.history.pop(old)
         self.windows.pop(old[2], None)
         extended = self.advanced(ctx, "extended")
-        self.history[key] = (min(until, now + (LONG_HISTORY if extended else HISTORY)),
-                             deque(turns, maxlen=12 if extended else 3))
+        moved = Turns(turns, maxlen=12 if extended else 3)
+        if turns.pending is not None:
+            moved.pending = object()  # Never transfer the right to commit an in-flight reply.
+        self.history[key] = (min(until, now + (LONG_HISTORY if extended else HISTORY)), moved)
         ctx.edit = "resume"
         return "Gespräch übernommen. Wo möchtest du weitermachen?"
 
@@ -202,12 +218,60 @@ class Dialogue:
         self.handoff(ctx,False)
         return ctx.edit=="resume"
 
+    def scope_trace(self, ctx, trace):
+        """A session can contain several independent speech histories."""
+        self.expire()
+        turns = self.history.get(self.key(ctx), (0, None))[1]
+        event = turns.event if turns and turns.pending is None else None
+        ctx.feedback_target = turns.signal if event is not None else None
+        for link in ("previous", "preceding"):
+            if trace.data.get(link) != event:
+                trace.data.pop(link, None)
+
+    def mark_trace(self, ctx, trace):
+        previous = trace.session.get("dialogPrevious")
+        turns = self.history.get(self.key(ctx), (0, None))[1]
+        if (previous and previous[:2] == (trace.run, "voice") and turns and ctx.intent
+                and ctx.intent.name == "dialog" and ctx.edit not in ("repeat", "resume")):
+            turns.event = previous[2]
+            # Ephemeral identity only. The recognizer does not receive a stored coaching ID.
+            turns.signal = ctx.feedback_signal = object()
+
+    def can_correct(self, ctx):
+        self.expire()
+        turns = self.history.get(self.key(ctx), (0, None))[1]
+        return bool(turns) and turns.pending is None
+
+    def begin_answer(self, ctx):
+        """Keep the previous pairs, but never let a failed turn retarget a correction."""
+        if not self.allowed(ctx):
+            return
+        self.expire()
+        turns = self.history.get(self.key(ctx), (0, None))[1]
+        if ctx.edit == "correct" and (not turns or turns.pending is not None):
+            ctx.check()
+            raise MissingReference()
+        if turns:
+            turns.pending = ctx.answer_id = object()
+
+    def validate_correction(self, ctx):
+        if getattr(ctx, "edit", "") != "correct":
+            return
+        self.expire()
+        previous = self.history.get(self.key(ctx), (0, None))[1]
+        if not previous or previous.pending is None or previous.pending is not getattr(ctx, "answer_id", None):
+            ctx.check()
+            raise MissingReference()
+
     def history_for(self, ctx, text=""):
         self.expire()
         if not self.allowed(ctx) or getattr(ctx, "edit", "") == "new":
             return []
         pairs = list(self.history.get(self.key(ctx), (0, ()))[1])
-        if getattr(ctx, "edit", "") == "correct" and pairs:
+        if getattr(ctx, "edit", "") == "correct":
+            if not self.can_correct(ctx):
+                ctx.check()
+                raise MissingReference()
             # Keep the question for an elliptical correction, omit the superseded answer.
             pairs[-1] = (pairs[-1][0], "Die vorige Antwort wurde zurückgezogen.")
         pairs = select(pairs, text) if self.advanced(ctx, "extended") else pairs[-3:]
@@ -249,6 +313,8 @@ class Dialogue:
         if edit == "resume":
             kind = "dialog"
         if not self.allowed(ctx):
+            if edit == "correct":
+                raise ValueError()
             return
         if getattr(ctx,"discovery_question",False):
             kind="directory"
@@ -261,17 +327,17 @@ class Dialogue:
             if (kind!="location" and not routing.readonly(ctx.intent)) or routing.scope(ctx) not in self.references:
                 return
         now = time.monotonic()
-        if kind=="dialog" and edit!="new":
-            from . import routing
-            routing.retain(ctx)
         if kind == "dialog" and edit not in ("repeat", "resume"):
             # Never include file excerpts, calendar entries or command results in model messages.
             key = self.key(ctx)
             extended = self.advanced(ctx, "extended")
-            turns = deque(self.history.get(key, (0, ()))[1], maxlen=12 if extended else 3)
+            self.expire()
+            previous = self.history.get(key, (0, None))[1]
+            turns = Turns(previous or (), maxlen=12 if extended else 3)
             if edit == "new":
                 turns.clear()
-            elif edit == "correct" and turns:
+            elif edit == "correct":
+                self.validate_correction(ctx)
                 turns.pop()
             self.transfers.pop((ctx.project, ctx.ident), None)
             turns.append((text[:500], answer[:380]))
@@ -281,9 +347,15 @@ class Dialogue:
                     (not ctx.stream or "link" in ctx.stream.flags) and
                     "automatische gesprächsübergabe" in preferences.values(ctx)):
                 self.handoff(ctx, True, automatic=True)
+        if kind == "dialog" and edit != "new":
+            from . import routing
+            routing.retain(ctx)
         if ctx.source.startswith("term/"):
             return  # Room terminals require a full voice proof on every turn.
-        self.windows[ctx.channel] = Turn(ctx.ident, secrets.token_urlsafe(24), now + WINDOW, kind,
+        self.open_window(ctx,kind)
+
+    def open_window(self, ctx, kind):
+        self.windows[ctx.channel] = Turn(ctx.ident, secrets.token_urlsafe(24), time.monotonic() + WINDOW, kind,
             kind=="dialog" and "duplex" in ctx.rights and ctx.cap>=3 and
             ctx.hub.front.desk.partner.enabled and ctx.hub.front.desk.policy.limit(ctx.project,"partner",ctx.cap)>=3,
             ctx.evidence or (ctx.sample,), ctx.report if kind == "web" else None,

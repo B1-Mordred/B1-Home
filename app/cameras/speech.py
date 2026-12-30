@@ -173,6 +173,7 @@ class RoomVoice:
                         if self.identities and self.mark != self.identities.sound.epoch:
                             self.mute()
                             continue
+                        camera_reply = {}
                         if "identify" in self.stream.flags:
                             from ..speakers.hub import UNAVAILABLE
 
@@ -184,6 +185,7 @@ class RoomVoice:
                                     self.serial,
                                     self.stream,
                                     follow=self.follow,
+                                    camera_reply=camera_reply,
                                 )
                             except UNAVAILABLE:
                                 text = ""
@@ -193,13 +195,19 @@ class RoomVoice:
                             result = await self.stream.voice("stt", samples)
                             text = reply(result["text"], self.stream.labels())
                         if self.reset:
+                            camera_reply.clear()
                             continue
                         await self.stream.notice(text or "Keine freigegebene Frage erkannt.")
                         if text and "answer" in self.stream.flags:
                             if self.channel:
-                                await self.stream.say(text[:380], reply=True)
+                                try:
+                                    await self.stream.say(text[:380], reply=True, **camera_reply)
+                                except ValueError:
+                                    # Revocation or a changed room between notice and playback.
+                                    await self.stream.notice("Keine freigegebene Sprachausgabe.")
                             else:
                                 await self.stream.say(text[:160])
+                        camera_reply.clear()
                     self.mute(0.25 if self.channel else 1.5)
         finally:
             self.mute()
@@ -210,16 +218,20 @@ class RoomVoice:
                 pass  # The worker also evicts abandoned room keys.
 
 
-async def playback(stream, wav, *, reply=False, cue=False):
+async def playback(stream, wav, *, reply=False, cue=False, guard=None):
     samples = pcm(wav, 45 if reply else 20)
     if reply:
+        if guard:
+            guard()
         stream.check("identify")
         track = stream.hub.front.speakers.playback("cam/" + stream.grant.device, samples)
     for i in range(0, len(samples), PCM):
         stream.check()
         if reply:
+            if guard:
+                guard()
             if track.cancelled:
-                return
+                return False
         elif cue:
             stream.check("answer")
             stream.check("talk")
@@ -227,3 +239,4 @@ async def playback(stream, wav, *, reply=False, cue=False):
             stream.mute()
         await stream.backend.send_bytes(samples[i : i + PCM].ljust(PCM, b"\0"))
         await asyncio.sleep(0.08)
+    return not reply or not track.cancelled

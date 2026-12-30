@@ -400,6 +400,83 @@ class DialogLearning(base.Rig, unittest.IsolatedAsyncioTestCase):
         self.assertFalse((await self.api())["pairs"])
         self.assertNotIn(self.code, str(self.brief()))
 
+    async def test_coach_does_not_link_a_voice_correction_to_another_input(self):
+        await self.settings(voice=True)
+        self.register(rights=["context"])
+        await self.arm("browser")
+        self.bypass_signal()
+        self.h.selection.delay = .001
+        await self.coach()
+
+        async def say(n, slot, question, answer):
+            self.text = question
+            self.up.message = {"content": answer}
+            headers = dict(self.origin, **{"X-B1-Voice": self.h.serial, "X-B1-Slot": slot})
+            res = await self.client.post("/api/voice-command", headers=headers, data=base.block(n))
+            self.assertEqual(res.status, 200)
+            return (await self.api())["events"][0]
+
+        await say(1, "0", "Wie lange dauert die Fahrt?", None)
+        await say(2, "1", "Welche Farbe hat die Schachtel?", "Rot.")
+        missing = await say(3, "0", "Korrektur, es sind nur zwei Stationen.", "Eine Minute.")
+        self.assertNotIn("previous", missing)
+        self.assertNotIn("preceding", missing)
+        await say(4, "0", "Welcher Tag ist nach Samstag?", "Sonntag.")
+        other = await say(5, "1", "Ich meinte die Farbe des Deckels.", "Blau.")
+        self.assertNotIn("previous", other)
+        self.assertNotIn("preceding", other)
+        valid = await say(6, "1", "Korrektur, ich meinte die Seite.", "Grün.")
+        self.assertEqual(valid["previous"], other["id"])
+        self.assertEqual(valid["preceding"], other["id"])
+
+    async def test_recognizer_correction_skips_an_intervening_clock_read(self):
+        await self.settings(voice=True)
+        ident = self.register(rights=["context"])
+        await self.arm("browser")
+        self.bypass_signal()
+        self.h.selection.delay = .001
+        await self.coach()
+        opt = self.h.optimizer
+        row = opt.record((self.p, ident, "browser/0", ""))
+        original = opt.outcome
+
+        def observe(ctx, trace, outcome):
+            # Simulate an authorized comparison without starting a second recognizer.
+            ctx.comparison = (row, row.learning, opt.version, ("nano",))
+            with patch.object(opt, "learned", return_value=row), patch.object(opt, "coaching", return_value=True):
+                original(ctx, trace, outcome)
+
+        with patch.object(opt, "outcome", side_effect=observe):
+            for i, question in enumerate(("Welche Farbe hat die Schachtel?", "Wie spät ist es?",
+                                          "Korrektur, ich meinte den Deckel."), 1):
+                self.text = question
+                self.up.message = {"content": "Rot." if i == 1 else "Blau."}
+                self.assertEqual((await self.speak(i)).status, 200)
+        self.assertEqual([o["correction"] for o in row.outcomes], [True, False, False])
+        self.assertNotIn("Schachtel", str(row.outcomes))
+
+    async def test_withheld_voice_reply_does_not_create_a_coaching_pair(self):
+        await self.settings(voice=True)
+        self.register(rights=["context"])
+        await self.arm("browser")
+        self.bypass_signal()
+        self.h.selection.delay = .001
+        await self.coach()
+        self.text = QUESTION
+        self.up.message = {"content": "Das Kennwort lautet Platzhalter."}
+        result = await (await self.speak()).json()
+        self.assertIn("nicht sicher ausgegeben", result["retry"])
+        status = await self.api()
+        self.assertFalse(status["pairs"])
+        self.assertFalse(self.h.dialog.history)
+        self.assertNotIn(QUESTION, str(self.brief()))
+        self.assertNotIn("Platzhalter", str(self.brief()))
+        self.h.last_words.clear()
+        self.up.message = {"content": ANSWER}
+        await self.speak(2)
+        pair, = (await self.api())["pairs"]
+        self.assertEqual((pair["question"], pair["answer"]), (QUESTION, ANSWER))
+
     async def test_coaching_requires_verified_browser_voice_and_voice_memory(self):
         await self.settings(voice=True)
         self.register(rights=["context"])

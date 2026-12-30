@@ -187,6 +187,29 @@ class Suite(Rig, unittest.IsolatedAsyncioTestCase):
         for table in ("usage","plans","catalog","events"):
             self.assertFalse(list(self.d.db.execute("SELECT item FROM inventory_"+table)))
 
+    async def test_blocked_combined_price_term_is_not_an_identity_error(self):
+        await self.create(code="BME280")
+        self.register(rights=["inventory", "context", "research"])
+        await self.arm()
+        self.bypass_signal()
+        self.h.selection.delay = .001
+        self.front.research_enabled = True
+        await self.apply("catalog", **self.meta(publicTerm="BME280"))
+        question = "Wie viele BME280 sind noch auf Lager?"
+        with patch("app.webreports.report", AsyncMock(side_effect=AssertionError("no web"))) as search:
+            self.assertIn("Regal A", await self.say(1, question))
+            self.text = "Was kostet das?"
+            response = await self.speak(2)
+            self.assertEqual(response.status, 200)
+            answer = (await response.json())["answer"]
+            self.assertIn("Preissuche", answer)
+            self.assertNotIn("BME280", answer)
+            await self.post("chat", prompt=question)
+            self.assertIn("Preissuche", await (await self.post("chat", prompt=self.text)).text())
+            search.assert_not_awaited()
+        self.assertEqual(self.row()["stock"], 8)
+        self.assertFalse(self.h.dialog.bookings or self.up.requests)
+
     async def test_typed_and_voice_price_read_sends_only_the_public_term(self):
         await self.setup_voice(["inventory","context","research"])
         self.front.research_enabled=True

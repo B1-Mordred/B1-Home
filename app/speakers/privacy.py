@@ -60,11 +60,18 @@ class Inbox:
         self.rows={k:(end,v if v and v[0]>now else None) for k,(end,v) in self.rows.items() if end>now}
 
 
-def shared_room(ctx):
+def monitored(ctx):
     stream = ctx.stream
     return bool(stream and "scene" in ctx.rights and "presence" in getattr(stream, "flags", ())
-                and capabilities.level(ctx, "cameras", "vision") >= 3
-                and getattr(stream.scene, "count", 0) > 1)
+                and capabilities.level(ctx, "cameras", "vision") >= 3)
+
+
+def shared_room(ctx):
+    if not monitored(ctx):
+        return False
+    # The first observations and an expired feed have no established count.
+    count = getattr(ctx.stream.scene, "count", None)
+    return count is None or count > 1
 
 
 def route(ctx,text,shared=False):

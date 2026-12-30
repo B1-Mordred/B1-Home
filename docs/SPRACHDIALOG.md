@@ -129,13 +129,23 @@ Jede Rückfrage wird am gleichen Eingang erneut geprüft. Das Fenster läuft zw�
 
 „Ja“ und „Nein“ sind Gesprächsbeiträge. Sie bestätigen keine Aktion. Kurze Rückfragen können keine neue Websuche, Geräteaktion, Anmeldung oder Profiländerung auslösen. Für neue Aufträge einen vollständigen Satz sprechen. Bei einer zu kurzen Probe hilft beispielsweise „Meine Anfrage lautet, welche Termine habe ich heute?“. Stille verlängert die aktive Sprachzeit nicht. Für die [Einzelabfrage von Status und Uhrzeit](JARVIS-4.1.md#kurze-eingaben-im-browser) gelten eigene Grenzen.
 
+### Wie korrigiere ich eine Antwort?
+
+Mit „Korrektur, …“ oder „Nein, ich meinte …“ kannst du die letzte Antwort im freigegebenen Gespräch berichtigen. Wenn die letzte Antwort fehlt, abgebrochen wurde oder zurückgehalten werden musste, bittet JARVIS um die vollständige Frage. Frühere Antworten bleiben dabei erhalten. Eine Zeitkorrektur wie „Korrektur, der Bus startet fünf Minuten früher“ gehört zum Gespräch und löst keine Geräteaktion aus. „Anderes Thema, …“ beginnt ein neues Thema. „Gespräch beenden“ löscht den vorübergehenden Gesprächsverlauf dieser Person im Projekt.
+
 ### Welche Antwort wird vorgelesen?
 
 Bei einer kurzen Sachfrage entfernt JARVIS am Ende einer fertigen Modellantwort die wortgleich wiederholte Frage. Steht derselbe vollständige Aussagesatz zweimal hintereinander, bleibt er bei erkannten Satzmustern einmal stehen. Die Regel greift bei Fragen mit mindestens drei Wörtern und Fragezeichen. Ein ausdrücklicher Wiederholungswunsch, Zitate und Übersetzungsaufträge sind ausgenommen. Ohne Nachfrage zur Herkunft entfernt JARVIS bestimmte erfundene Selbstvorstellungen wie „Ich bin ein Sprachmodell von Beispielwerke.“. Das ist keine Prüfung des Wahrheitsgehalts der übrigen Antwort.
 
 Liefert LFM3 ein einzelnes `</think>` ohne öffnenden Marker, verwirft JARVIS den Entwurf davor. Korrekt umschlossene Denkabschnitte bleiben auch bei Verschachtelung verborgen. Gewollte Wiederholungen im Antworttext bleiben erhalten. Erst danach kürzt JARVIS die Sprachantwort auf 380 Zeichen. Anzeige, freigegebener Gesprächsverlauf und Sprachausgabe verwenden denselben Text. Fehlt eine verwendbare Antwort, bittet die Oberfläche um eine neue Frage. Es gibt dann keinen neuen Gesprächseintrag und keine Sprachausgabe.
 
+Mengen wie „Du brauchst 50 Gramm Reis pro Portion“ können im lokalen Gespräch als Ziffern stehen. Bei einer reinen Lagerauskunft kann JARVIS eine einzelne kurze Artikelkennung wie BME280 lesen. Bei ähnlich klingenden Kennungen fragt JARVIS nach. Für eine Buchung gelten weiterhin die eigenen Freigaben und Bestätigungen. Die Regeln für Bildinhalte, Lernen und öffentliche Suchbegriffe bleiben unverändert.
+
+Hält JARVIS eine Modellantwort nach erfolgreicher Stimmprüfung zurück, meldet der Browser „Die Antwort konnte nicht sicher ausgegeben werden.“ Der verworfene Text bleibt aus Chat, Gesprächsverlauf und Sprachausgabe heraus. Die Stimmprüfung bleibt aktiv, solange die Freigabe gilt. Formuliere die Frage neu oder warte sechs Sekunden, bevor du denselben Satz wiederholst. So unterdrückt JARVIS doppelt empfangene Anfragen.
+
 Im LFM3-Kurzchat erscheint die Route sofort und der Antworttext nach Abschluss der Generierung. So kann auch ein später Marker keinen bereits vorgelesenen Entwurf hinterlassen. Hermes überträgt sichtbaren Text weiterhin fortlaufend. Kommt dort nach der Ausgabe ein verwaister Schlussmarker, bricht JARVIS die Antwort ab und übernimmt sie nicht in den lokalen Verlauf.
+
+Bei einem Kameraeingang mit freigegebener Anwesenheitserkennung und Raumauskunft prüft JARVIS bei Antworten mit Gesprächsverlauf erneut, ob genau eine Person zuverlässig erkannt wird. Fehlt diese Bestätigung während der Berechnung oder der Sprachausgabe, gibt JARVIS keine weiteren Audioblöcke frei. Auch wenn anschließend wieder eine Person erkannt wird, bleibt die unterbrochene Ausgabe gesperrt. Ohne Freigabe für die Raumauskunft verwendet ein solcher Eingang keine früheren Gesprächsbeiträge. Schon gesprochene Wörter lassen sich nicht zurücknehmen. Eine reine Sprachstation übernimmt die Antwort erst in den Gesprächsverlauf, wenn alle Audioblöcke übermittelt wurden. Ob der Lautsprecher hörbar war, kann JARVIS dabei nicht prüfen.
 
 ## Websuche im geprüften Sprachdialog
 

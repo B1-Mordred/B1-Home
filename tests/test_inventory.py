@@ -243,6 +243,62 @@ class Inventory(Rig, unittest.IsolatedAsyncioTestCase):
         response = await self.speak(i, device=device)
         return (await response.json()).get("answer", "")
 
+    async def test_spoken_part_numbers_stay_local_and_ambiguous_neighbours_need_a_choice(self):
+        codes = ("BME280", "BME208", "BME680")
+        rows = [await self.create(name="Sensor " + label, code=code, place="Fach " + label)
+                for label, code in zip(("Rot", "Blau", "Gelb"), codes)]
+        self.register(rights=["inventory", "context", "autoWeb", "research"])
+        await self.arm()
+        self.bypass_signal()
+        self.h.selection.delay = .001
+        with patch("app.webreports.report", AsyncMock(side_effect=AssertionError("no web"))) as web:
+            for n, (code, label) in enumerate(zip(codes, ("Rot", "Blau", "Gelb"))):
+                for i, phrase in enumerate((f"Wie viele {code} sind noch auf Lager?", f"Haben wir {code} noch da?")):
+                    spoken = await self.say(1 + 2*n + i, phrase)
+                    self.assertIn("Welchen Artikel", spoken)
+                    self.assertIn(code, spoken)
+                    self.assertNotIn("Fach ", spoken)
+                    typed = await self.post("chat", prompt=phrase, mode="web")
+                    self.assertIn("Fach " + label, await typed.text())
+            for i, phrase in enumerate(("Wie viele BME280 PIN sind noch auf Lager?",
+                                        "Wie viele BME280 DE00TESTBANKTESTBANK sind noch auf Lager?")):
+                self.text = phrase
+                self.assertEqual((await self.speak(7+i)).status, 403)
+            self.text = "Wie viele BME280 sind noch auf Lager?"
+            self.h.last_words.clear()
+            self.assertEqual((await self.speak(9, serial="abgelaufen")).status, 403)
+            web.assert_not_awaited()
+        self.assertFalse(self.h.dialog.bookings or self.up.requests or self.h.dialog.history)
+        self.assertEqual([self.inv.get(self.p, item)["stock"] for item in rows], [8, 8, 8])
+
+    async def test_part_lookup_cannot_fall_back_to_search_without_inventory_grant(self):
+        await self.create(code="BME280")
+        self.register(rights=["context", "autoWeb", "research"])
+        await self.arm()
+        self.bypass_signal()
+        with patch("app.webreports.report", AsyncMock(side_effect=AssertionError("no web"))) as web:
+            for n, phrase in enumerate(("Wie viele BME280 sind noch auf Lager?", "Haben wir BME280 noch da?")):
+                self.assertNotIn("Regal A", await self.say(n+1, phrase))
+            web.assert_not_awaited()
+        self.assertFalse(self.h.dialog.bookings or self.up.requests)
+        self.assertEqual(self.row()["stock"], 8)
+
+    async def test_single_spoken_part_requires_inventory_rights(self):
+        await self.create(code="BME280")
+        self.register(rights=["inventory", "context"])
+        await self.arm()
+        self.bypass_signal()
+        phrase = "Wie viele BME280 sind noch auf Lager?"
+        with patch("app.webreports.report", AsyncMock(side_effect=AssertionError("no web"))) as web:
+            self.assertIn("Regal A", await self.say(1, phrase))
+            self.h.last_words.clear()
+            self.cap(0)
+            self.assertNotIn("Regal A", await self.say(2, phrase))
+            self.assertNotIn("Regal A", await (await self.post("chat", prompt=phrase)).text())
+            web.assert_not_awaited()
+        self.assertFalse(self.h.dialog.bookings or self.up.requests)
+        self.assertEqual([tuple(row) for row in self.d.db.execute("SELECT rev, stock FROM inventory_events")], [(1, 8)])
+
     async def test_read_only_and_no_grant_never_book_or_leak_into_model(self):
         with self.assertRaises(ValueError):
             profiles.details(dict(role="admin", name="Test", level=4, rights=["booking"]))

@@ -1,7 +1,7 @@
 """Public, read-only terms. Never a grant for private sources, writes or background jobs."""
 import re
 
-from .protected_text import DOCUMENT_SECRET, IMAGE_SECRET
+from .protected_text import CREDENTIAL, DOCUMENT_SECRET, IMAGE_SECRET
 
 PRIVATE = re.compile(
     r"(?i)\b(?:mein(?:e[nrms]?)?|unser(?:e[nrms]?)?|passwort|kennwort|zugangsdaten|"
@@ -39,7 +39,7 @@ def term(value,project=""):
     from . import research
     value=research.query(value)
     if (len(value)<2 or not value.isprintable() or names_project(value,project)
-            or any(rx.search(value) for rx in (research.SUSPICIOUS,IMAGE_SECRET,DOCUMENT_SECRET,
+            or any(rx.search(value) for rx in (research.SUSPICIOUS,IMAGE_SECRET,DOCUMENT_SECRET,CREDENTIAL,
                                                 PRIVATE,CONTROL,PUBLIC_SECRET,PRIVATE_DATA))):
         raise ValueError("Nur öffentliche Suchbegriffe ohne persönliche Daten oder Handlungsauftrag verwenden.")
     return value

@@ -8,7 +8,7 @@ import secrets
 import time
 from collections import deque
 from dataclasses import dataclass, replace
-from contextlib import suppress
+from contextlib import contextmanager, suppress
 
 import aiohttp
 from aiohttp import web
@@ -76,6 +76,8 @@ class Access:
     reference: object = None
     display: object = None
     combined: bool = False
+    private_reply: bool = False
+    room_epoch: object = None
 
     def session_only(self):
         """Check later revocation without retaining voice evidence, intent or personal rights."""
@@ -89,6 +91,12 @@ class Access:
             raise ValueError()
         if self.stream:
             self.stream.check("identify")
+            if self.private_reply:
+                self.stream.check("presence")
+                if (capabilities.level(self, "cameras", "vision") < 3 or self.room_epoch is None
+                        or self.stream.scene.presence_epoch is not self.room_epoch
+                        or not self.stream.scene.single_person()):
+                    raise ValueError()
             if self.stream.grant.scope.sid != self.sid or self.stream.grant.scope.project != self.project:
                 raise ValueError()
         level = self.intent.level if self.intent else 1
@@ -769,6 +777,8 @@ class Speakers:
             raise ValueError()
         ctx = Access(self, sid, self.project, source, self.serial, stream)
         ctx.channel = source + "/" + slot if source == "browser" else source
+        if stream and "presence" in getattr(stream, "flags", ()):
+            ctx.room_epoch = getattr(getattr(stream, "scene", None), "presence_epoch", None)
         ctx.check()
         return ctx
 
@@ -862,9 +872,9 @@ class Speakers:
         self.last_words[hash(phrase)] = time.monotonic()
         return self.cancel(sid,turn)
 
-    async def hear(self, sid, raw, serial, stream=None, *, slot="0", follow="", ui=None, mic="", turn=""):
+    async def hear(self, sid, raw, serial, stream=None, *, slot="0", follow="", ui=None, mic="", turn="", camera_reply=None):
         if not turn:
-            return await self.process(sid, raw, serial, stream, slot, follow, ui, mic, "")
+            return await self.process(sid, raw, serial, stream, slot, follow, ui, mic, "", camera_reply)
         if (sid == "device" or stream or not re.fullmatch("[a-f0-9]{32}",turn)
                 or len(self.inflight) >= 8 or (sid,turn) in self.inflight):
             raise ValueError()
@@ -880,7 +890,7 @@ class Speakers:
         finally:
             self.inflight.pop((sid,turn),None)
 
-    async def process(self, sid, raw, serial, stream, slot, follow, ui, mic, turn):
+    async def process(self, sid, raw, serial, stream, slot, follow, ui, mic, turn, camera_reply=None):
         """One clip, one trusted source, one decision. Ignore caller-supplied text, roles and scores."""
         self.expire()
         ctx = self.channel(sid, stream, slot)
@@ -1128,11 +1138,15 @@ class Speakers:
             if effective < 1:
                 return ""
             voice_ok=True
+            # Naming prompts and other active conversations can precede command parsing.
+            if commands.CREDENTIAL.search(text):
+                raise ValueError()
             if (trace and ctx.project==trace.p and not ctx.short and not ctx.overlap
                     and "context" in ctx.rights and effective>=2 and not privacy.shared_room(ctx)
                     and not profiles.normal(text).startswith("antworte privat ")):
                 verified=True
                 trace.question(text)
+                self.dialog.scope_trace(ctx, trace)
                 if trace.coaching:
                     ctx.dialog_trace = trace
                     trace.observe("hearing",ctx,result,raw,match)
@@ -1226,9 +1240,20 @@ class Speakers:
                 if prompt:=question(ctx,self.front.desk.discovery,automatic=True):
                     display=display+" "+prompt
                     response=display
-            if ctx.intent.name=="dialog":
-                self.optimizer.feedback(ctx,getattr(ctx,"feedback_kind",""),time.monotonic()-started)
-            self.dialog.finish(ctx, text, display)
+            station = (ctx.stream and getattr(ctx.stream, "socket", False) is None
+                       and camera_reply is not None and ctx.intent.name == "dialog")
+            if station and self.dialog.allowed(ctx):
+                # A station has no browser socket on which to deliver the answer as text.
+                camera_reply["receipt"] = self.station_receipt(
+                    ctx, text, response[:380], time.monotonic()-started, sound_epoch)
+            else:
+                self.dialog.finish(ctx, text, response if ctx.stream else display)
+                if ctx.intent.name=="dialog":
+                    self.optimizer.feedback(ctx,getattr(ctx,"feedback_kind",""),time.monotonic()-started)
+            if ctx.stream and ctx.private_reply and camera_reply is not None:
+                # The short-lived guard retains neither identity samples nor dialogue or tool data.
+                camera_reply["guard"] = replace(ctx.session_only(), cap=ctx.cap, private_reply=True,
+                                                room_epoch=ctx.room_epoch).check
             self.prepare_delivery(ctx, text, response)
             if ctx.intent.name not in ("dialog", "info", "clear", "web", "handoff", "pause", "capabilities", "preference"):
                 self.front.desk.schedule.log(
@@ -1261,6 +1286,10 @@ class Speakers:
                 )
             outcome = "answered" if response else "pause"
             return response
+        except (commands.WithheldAnswer, dialog.MissingReference):
+            # Neither the rejected turn nor its prompt should become a coaching example.
+            outcome = "denied"
+            raise
         except NoFinalAnswer:
             outcome = "empty"
             raise
@@ -1286,7 +1315,12 @@ class Speakers:
             self.quality.add(ctx.project, started, final, ctx.route, follow)
             self.quality.tool(ctx.project,ctx.intent,final)
             if trace and verified and self.serial==serial:
+                if final != "answered":
+                    trace.data.pop("previous", None)
+                    trace.data.pop("preceding", None)
                 trace.voice(ctx,final,follow,response)
+                if final == "answered":
+                    self.dialog.mark_trace(ctx, trace)
                 self.optimizer.outcome(ctx,trace,final)
                 if ui is not None and trace.detail and trace.detail.id in trace.session.get("dialogAudio",{}):
                     ui["diagnosticTurn"]=trace.detail.id
@@ -1308,6 +1342,35 @@ class Speakers:
             self.jobs.discard(task)
             desk=self.front.desk
             if desk:desk.partner.measure(ctx.project,"Sprache und Stimmprüfung",started,voice_ok)
+
+    @contextmanager
+    def station_receipt(self, ctx, text, answer, elapsed, epoch):
+        """Keep duplex interruption available while a station sends its first and only output."""
+        ctx.check()
+        if self.sound.epoch != epoch or self.sound.muted() or not self.dialog.allowed(ctx):
+            raise ValueError()
+        if self.dialog.token(ctx.channel) or ctx.channel in self.selection.active:
+            raise ValueError()
+        self.dialog.open_window(ctx, "dialog")
+        window = self.dialog.windows[ctx.channel]
+
+        def check():
+            ctx.check()
+            if (self.dialog.windows.get(ctx.channel) is not window or window.until <= time.monotonic()
+                    or not self.dialog.allowed(ctx)):
+                raise ValueError()
+            self.dialog.validate_correction(ctx)
+
+        def delivered():
+            check()
+            self.dialog.finish(ctx, text, answer)
+            self.optimizer.feedback(ctx, getattr(ctx, "feedback_kind", ""), elapsed)
+
+        try:
+            yield check, delivered
+        finally:
+            if self.dialog.windows.get(ctx.channel) is window:
+                self.dialog.windows.pop(ctx.channel)
 
     async def command(self, req, sid):
         try:
@@ -1338,6 +1401,10 @@ class Speakers:
             if not answer and sid != "device" and not ui:
                 ui["retry"] = "Die Anfrage wurde nicht bestätigt oder schon gehört. Bitte die Freigabe prüfen oder neu formulieren."
             return web.json_response({"answer": answer,**ui})
+        except commands.WithheldAnswer:
+            return web.json_response({"answer": "", "retry": "Die Antwort konnte nicht sicher ausgegeben werden."})
+        except dialog.MissingReference:
+            return web.json_response({"answer": "", "retry": dialog.MissingReference.hint})
         except NoFinalAnswer:
             return web.json_response({"answer": "", "retry": "Keine vollständige Antwort erhalten. Bitte erneut fragen."})
         except commands.UnclearFollowUp:

@@ -345,6 +345,17 @@ class Naming(speakers.Rig, unittest.IsolatedAsyncioTestCase):
         self.assertTrue(self.l.get(self.p, DEV)["unnamed"])
         self.assertFalse(self.up.requests)
 
+    async def test_compact_code_is_not_a_light_name(self):
+        self.register(rights=["wled", "context"])
+        await self.arm()
+        self.assertIn("Raum", await self.say(1, "Suche WLED-Controller."))
+        token = self.h.dialog.token("browser/0")
+        self.assertTrue(token)
+        with self.assertRaises(ValueError):
+            await self.say(2, "Nenne sie PIN1234 im Labor", follow=token)
+        self.assertTrue(self.l.get(self.p, DEV)["unnamed"])
+        self.assertFalse(self.sim.writes or self.up.requests)
+
     async def test_automatic_setup_name_room_and_control_by_room(self):
         self.register(rights=["wled", "context"])
         await self.arm()
