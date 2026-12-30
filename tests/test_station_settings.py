@@ -312,7 +312,30 @@ class TerminalInput(voices.Rig, unittest.IsolatedAsyncioTestCase):
             return await self.worker(op, payload)
 
         self.h.worker.side_effect = change
-        response = await self.control("arm", channels=["browser", "term/raum"])
+        view = await (await self.control("list")).json()
+        response = await self.control("arm", channels=["browser", "term/raum"],
+                                      terminalRevision=view["terminalRevision"])
+        self.assertEqual(self.h.worker.await_args.args[0], "speaker-ready")
         self.assertNotIn("term/raum", self.h.sources)
         self.assertEqual(inputs.load(self.h.vault.db, self.p), ["browser"])
-        self.assertNotEqual(response.status, 200)
+        self.assertEqual(response.status, 403)
+
+    async def test_old_browser_choice_cannot_assign_a_replacement_terminal(self):
+        self.register()
+        w = self.front.desk.world
+        row = dict(p=self.p, name="raum", room="Labor", profile="full", talk=True, camera=False,
+                   minutes=10, epoch=w.epoch(self.p))
+        stations.remember(w, "a"*64, row)
+        await self.arm("browser", "term/raum")
+        old = await (await self.control("list")).json()
+        w.displays.revoke(self.p, "raum")
+        stations.remember(w, "b"*64, row)
+        current = await (await self.control("list")).json()
+        self.assertNotEqual(old["terminalRevision"], current["terminalRevision"])
+        self.assertNotIn("term/raum", current["channels"])
+        for extra in ({}, {"terminalRevision": old["terminalRevision"]}):
+            self.assertEqual((await self.control("arm", channels=old["channels"], **extra)).status, 403)
+            self.assertNotIn("term/raum", self.h.sources)
+            self.assertEqual(inputs.load(self.h.vault.db, self.p), ["browser"])
+        await self.arm("browser", "term/raum")
+        self.assertIn("term/raum", self.h.sources)

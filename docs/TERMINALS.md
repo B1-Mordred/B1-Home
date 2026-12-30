@@ -239,7 +239,7 @@ sh update.sh verify "$HOME/jarvis-keys/esp.pub" "$image" firmware.sig
 # sh update.sh flash "$HOME/jarvis-keys/esp.pub" "$image" firmware.sig /dev/ttyUSB0
 ```
 
-Bei Widerruf oder Neukopplung eines Terminals verfällt seine Auswahl als Spracheingang. Ist gerade eine Stimmaktivierung für Terminals im selben Projekt unterwegs, verwirft JARVIS die veraltete Auswahl. Den neuen Eingang bewusst wählen. Bestehende Stimmprofile bleiben erhalten.
+Bei Widerruf oder Neukopplung eines Terminals verfällt seine Auswahl als Spracheingang. Ist gerade eine Stimmaktivierung für Terminals im selben Projekt unterwegs, verwirft JARVIS die veraltete Auswahl. Auch eine bereits offene Stimmansicht muss nach einem Wechsel aktualisiert werden. Den neuen Eingang bewusst wählen. Bestehende Stimmprofile bleiben erhalten.
 
 ## Abnahme vor dem Dauerbetrieb
 

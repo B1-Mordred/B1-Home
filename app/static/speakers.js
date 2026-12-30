@@ -2,7 +2,7 @@
 window.voiceUI=(()=>{
   const panel=$("voicePanel"), roles={guest:"Gast",family:"Familie",admin:"Administrator"};
   const limits={guest:2,family:3,admin:4}, modes={classic:"Klassischer Sprachchat",verified:"Stimmprüfung aktiv",locked:"Sprachzugriff gesperrt"};
-  let scope="",mode="classic",remembered=false,revision=0,edit=null,challenge=null,capture=null,available={},busyUI=false;
+  let scope="",mode="classic",remembered=false,revision=0,edit=null,challenge=null,capture=null,available={},terminalRevision="",busyUI=false;
   const inputsBySlot=new Map(), editor=$("voiceEdit");
   const permissions={location:"Standort und Sonnenzeiten · für externe Daten zusätzlich Websuche · Stufe 3",inventory:"Inventar und Lagerorte lesen · Stufe 3",booking:"Inventar nach erneuter Sprachbestätigung buchen · Stufe 4",research:"Websuche · Suchbegriff verlässt B1",context:"Gespräch und Rückfragen",calendar:"Kalender",tasks:"Aufgaben",files:"Projektwissen",
     scene:"Raumauskünfte",reports:"Auftragsergebnisse vorlesen",timer:"Timer",card:"Aufgaben entwerfen",
@@ -109,7 +109,7 @@ window.voiceUI=(()=>{
     $("voiceTimings").replaceChildren();$("voiceTests").textContent="";
     $("voiceDiagnostics").open=false;$("voiceMetrics").replaceChildren();
     $("voiceHints").textContent=$("voiceBreakdown").textContent="";
-    $("voiceRights").replaceChildren();available={};requiredLevel={};needs={};notice("");
+    $("voiceRights").replaceChildren();available={};terminalRevision="";requiredLevel={};needs={};notice("");
     $("stationChannels").replaceChildren();$("voiceStations").open=false;
     $("stationConsent").checked=$("stationResume").checked=false;
     $("stationState").textContent="";
@@ -364,6 +364,7 @@ window.voiceUI=(()=>{
     $("voiceArm").dataset.background=state.background?"yes":"no";
     $("voiceLegacy").hidden=state.mode!=="locked"||state.profiles.length>0;
     available=state.sources;
+    terminalRevision=state.terminalRevision||"";
     roomTrial(state.speechRoom,mark);
     $("voiceInputs").replaceChildren();
     for(const [key,title] of Object.entries(available)){
@@ -544,7 +545,12 @@ window.voiceUI=(()=>{
     if(remembered&&!await confirmVoice("Die gespeicherte Browserwahl löschen und nur diese Anmeldung aktivieren?"))return;
     const channels=selected("voiceInputs","input");
     if(!channels.length)throw new Error("Mindestens einen Spracheingang auswählen.");
-    stopInputs();audioReady=false;await authenticated("arm",{channels});await load(mark);await refresh();
+    const selection={channels};
+    if(channels.some(key=>key.startsWith("term/"))){
+      if(!terminalRevision)throw new Error("Terminalauswahl aktualisieren und erneut prüfen.");
+      selection.terminalRevision=terminalRevision;
+    }
+    stopInputs();audioReady=false;await authenticated("arm",selection);await load(mark);await refresh();
     notice("Im Browser starten Aktivierungswort und Vorlesen nach dem Schließen gemäß deinen Audioeinstellungen.");
   });
   bind("voiceRemember",async mark=>{

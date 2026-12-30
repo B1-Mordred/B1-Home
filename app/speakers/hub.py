@@ -459,6 +459,7 @@ class Speakers:
                         previews.append(dict(token=token, text=text, source=ctx.source))
                     except ValueError:
                         self.pending.pop(token, None)
+            terminal_revision = self.terminal_revision.setdefault(p, secrets.token_hex(16))
             sources = {"browser": "Browser und USB", "device": "B1 · ALSA"}
             if getattr(self.front.desk,"world",None):
                 for station in self.front.desk.world.displays.state(p):
@@ -478,7 +479,8 @@ class Speakers:
                                 if set(FLAGS) <= set(d["allow"]):
                                     stations.append("cam/" + d["id"])
                                     allowed["cam/" + d["id"]] = d["allow"]
-            if self.local(sid) != p or self.serial != generation:
+            if (self.local(sid) != p or self.serial != generation
+                    or self.terminal_revision.get(p) != terminal_revision):
                 raise ValueError()
             mode, remembered, reason = self.browser_mode(sid)
             return dict(
@@ -486,6 +488,7 @@ class Speakers:
                 speechRoom=self.optimizer.room_status(sid,p),
                 speechInputs=sorted(self.sources-{"browser"}) if sid==self.owner and p==self.project else [],
                 channels=inputs.load(self.vault.db, p),
+                terminalRevision=terminal_revision,
                 permissions=profiles.RIGHTS,
                 requires=profiles.REQUIRES,
                 quality=dict(self.quality.report(p), selfTest=diagnostics.check(), practice=self.practice,
@@ -595,6 +598,8 @@ class Speakers:
             # speaker-ready is pending. Do not write back a superseded selection.
             terminal_revision = self.terminal_revision.get(p)
             uses_terminals = any(source.startswith("term/") for source in sources)
+            if uses_terminals and (not terminal_revision or data.get("terminalRevision") != terminal_revision):
+                raise ValueError()
             if action == "remember" and (
                 data.get("consent") is not True or data.get("channels") != ["browser"] or self.stations.config
             ):
@@ -608,7 +613,7 @@ class Speakers:
             if (
                 p != self.local(sid)
                 or self.serial != generation
-                or (uses_terminals and self.terminal_revision.get(p) is not terminal_revision)
+                or (uses_terminals and self.terminal_revision.get(p) != terminal_revision)
                 or epoch != self.front.desk.policy.view(p)["epoch"]
             ):
                 raise ValueError()

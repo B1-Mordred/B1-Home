@@ -236,7 +236,11 @@ class Rig:
 
     async def arm(self, *channels):
         selected = list(channels or ("browser", "device", "cam/diele"))
-        self.assertEqual((await self.control("arm", channels=selected)).status, 200)
+        choice = dict(channels=selected)
+        if any(source.startswith("term/") for source in selected):
+            view = await (await self.control("list")).json()
+            choice["terminalRevision"] = view["terminalRevision"]
+        self.assertEqual((await self.control("arm", **choice)).status, 200)
 
     def register(self, role="admin", **settings):
         d = dict(fields(role), **settings)

@@ -26,7 +26,7 @@ def release_source(w, p, name, *, revoking=False):
     hub = getattr(w.d.front, "speakers", None)
     source = "term/" + name
     if hasattr(hub, "terminal_revision"):
-        hub.terminal_revision[p] = object()
+        hub.terminal_revision[p] = secrets.token_hex(16)
     if getattr(hub, "project", None) == p:
         hub.sources.discard(source)
         optimizer = getattr(hub, "optimizer", None)
