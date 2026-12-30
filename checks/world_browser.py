@@ -41,14 +41,14 @@ class TerminalLogin(unittest.IsolatedAsyncioTestCase):
                 if req.url == origin + "/view/personal":
                     calls.append(data)
                     if data == dict(action="unlock", pin=pin):
-                        state.update(unlocked=True, remaining=899)
-                        return await route.fulfill(json=dict(unlocked=True, remaining=899))
+                        state.update(unlocked=True, remaining=899, personalRevision="synthetic")
+                        return await route.fulfill(json=dict(unlocked=True, remaining=899, revision="synthetic"))
                     if data == dict(action="lock"):
                         state.update(unlocked=False, remaining=0)
                         return await route.fulfill(json=dict(unlocked=False))
-                    if state["unlocked"] and data == dict(action="command", text=command):
+                    if state["unlocked"] and data == dict(action="command", text=command, revision="synthetic"):
                         return await route.fulfill(json=dict(text="Aufgabe <b>Probe</b>"))
-                    if state["unlocked"] and data == dict(action="command", text="Raumstatus"):
+                    if state["unlocked"] and data == dict(action="command", text="Raumstatus", revision="synthetic"):
                         waiting.set()
                         await release.wait()
                         return await route.fulfill(json=dict(text="Verspätete Antwort", screen="options"))
@@ -73,7 +73,7 @@ class TerminalLogin(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(await page.get_attribute("#personalCode", "type"), "password")
                 self.assertEqual(await page.get_attribute("#personalCode", "autocomplete"), "off")
                 for expire in (False, True):
-                    await page.fill("#personalCode", pin)
+                    await page.fill("#personalCode", pin[:4] + " " + pin[4:] if expire else pin)
                     self.assertEqual(await page.eval_on_selector("#personalUnlock",
                         "f=>{f.requestSubmit();return f.querySelector('input').value}"), "")
                     await page.wait_for_selector("#personalText")

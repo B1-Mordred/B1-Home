@@ -381,7 +381,7 @@ class Displays:
         shared=r.get("shared",False)
         sharing_revision = r.get("sharing_revision", 0)
 
-        def check():
+        def check(*, delivered=False):
             self.w.require(p, 3, "speakers", "terminals")
             if (
                 self.access(r)[0] is not view
@@ -396,7 +396,7 @@ class Displays:
                 or not hub.valid()
                 or hub.enrollment
                 or source not in hub.sources
-                or hub.sound.muted()
+                or not delivered and hub.sound.muted()
             ):
                 raise ValueError()
 
@@ -456,8 +456,11 @@ class Displays:
             ):
                 raise ValueError()
             def authorized():
-                check()
-                if (before != hub.sound.epoch or not self.personal_voice(r, person)
+                # Once delivered, an outstanding draft still needs all its rights
+                # but our own playback is no longer competing with input audio.
+                delivered = outcome == "answered"
+                check(delivered=delivered)
+                if (not delivered and before != hub.sound.epoch or not self.personal_voice(r, person)
                         or version < hub.direct_changes.get((p, person.ident), 0)):
                     raise ValueError()
 
@@ -559,6 +562,8 @@ class Displays:
                     metadata["analysisIdle"] = True
             if not output:
                 terminal.delivered(ctx, text, reply)
+                if isinstance(ctx, personal.PersonalCommand):
+                    ctx.delivered = True
                 outcome = "answered"
                 return dict(text=reply, sources=report["sources"] if report else [], **metadata)
             outcome = "failed"
@@ -583,6 +588,8 @@ class Displays:
                 ctx.check()
             terminal.delivered(ctx, text, reply)
             hub.sound.output(len(data) / 44100 + 1)
+            if isinstance(ctx, personal.PersonalCommand):
+                ctx.delivered = True
             if report and hasattr(hub, "dialog"):
                 key = hub.dialog.key(ctx)
                 item = hub.dialog.room_reports.get(key)
@@ -699,7 +706,9 @@ class Displays:
         p = r["p"]
         if op == "personal":
             codes = self.w.d.front.speakers.codes
-            if isinstance(data, dict) and set(data) == {"action", "text"} and data["action"] == "command":
+            if isinstance(data, dict) and set(data) == {"action", "text", "revision"} and data["action"] == "command":
+                if not codes.matches(p, r, r["s"], data["revision"]):
+                    raise ValueError()
                 result = await codes.command(p, r, r["s"], data["text"])
                 state = codes.status(p, r, r["s"])
                 if not state["unlocked"]:
@@ -708,7 +717,8 @@ class Displays:
                 return {"text": reply["text"], "remaining": state["remaining"],
                         **({"screen": reply["screen"]} if reply.get("screen") else {})}
             result = await codes.request(p, r, r["s"], data)
-            return {"unlocked": result["unlocked"], "remaining": result.get("remaining", 0)}
+            return {"unlocked": result["unlocked"], "remaining": result.get("remaining", 0),
+                    "revision": result.get("revision", "")}
         if op == "media":
             player=self.w.d.cinema.station(r)
             if not player:raise ValueError()
@@ -733,7 +743,7 @@ class Displays:
                 if codes and r.get("talk") and not r.get("shared"):
                     personal = codes.status(p, r, r["s"])
                     status.update(personal=personal["available"], unlocked=personal["unlocked"],
-                                  remaining=personal.get("remaining", 0))
+                                  remaining=personal.get("remaining", 0), personalRevision=personal.get("revision", ""))
                 status["station"] = dict(name=r["name"], room=r["room"])
                 if hasattr(self.w.d,"cinema"):
                     try:

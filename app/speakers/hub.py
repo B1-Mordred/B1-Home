@@ -469,6 +469,8 @@ class Speakers:
             if ctx.source == "browser":
                 return ctx.sid == sid
             return ctx.station["s"] is self.front.sessions.get(sid)
+        if ctx.source.startswith("term/") and not getattr(ctx, "delivered", False):
+            return False
         return self.state(sid) == "verified" and self.owner == sid and self.valid()
 
     async def manage(self, sid, p, action, data):
@@ -795,6 +797,8 @@ class Speakers:
     def timer(self, ctx, minutes):
         # A local timer can outlive a camera view, but never an owner's speaker grant.
         ctx = replace(ctx, stream=None)
+        if getattr(ctx, "written", False):
+            ctx.guard = ctx.reminder
         if len(self.timers) >= 8:
             raise ValueError()
 

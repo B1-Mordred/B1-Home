@@ -1049,7 +1049,8 @@ window.voiceUI=(()=>{
   const personal=$("personalPanel"),openPersonal=$("personalOpen"),digits=codeFields("Persönlicher Code · je vier Ziffern");
   const unlock=$("personalUnlock"),lock=$("personalLock");
   let personalRevision=0,personalRead=false,personalActive=false,personalPending=false;
-  window.personalUnlocked=()=>personalActive;
+  let personalBinding="";
+  window.personalUnlocked=()=>personalActive?personalBinding:"";
   $("personalDigits").append(digits.box);
   function resetPersonal(){
     personalRevision++;personalRead=personalActive=personalPending=false;
@@ -1082,8 +1083,16 @@ window.voiceUI=(()=>{
       if(!active||mark!==personalRevision)return;
       if(typeof state.unlocked!=="boolean"||action==="unlock"&&!state.unlocked||action==="lock"&&state.unlocked)
         throw new Error();
+      if(state.unlocked&&(!state.name||!state.revision))throw new Error();
+      const changed=personalActive&&state.unlocked&&personalBinding!==state.revision;
+      if(changed&&action==="status"&&!personal.open){
+        personalActive=false;personalRead=false;personalBinding="";
+        openPersonal.textContent="Persönliche Befehle · Profil prüfen";
+        return;
+      }
       personalActive=state.unlocked;
-      openPersonal.textContent="Persönliche Befehle"+(personalActive?" · aktiv":"");
+      personalBinding=personalActive?state.revision:"";
+      openPersonal.textContent="Persönliche Befehle"+(personalActive?" · aktiv · "+state.name:"");
       if(!personal.open)return;
       const available=state.available||action==="lock";
       const remaining=Math.max(1,Math.ceil(state.remaining/60));

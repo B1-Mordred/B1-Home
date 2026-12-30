@@ -87,8 +87,10 @@ class Codes:
 
         def current():
             h.front.desk.require_owner_session(p, session)
+            person = next((v for v in h.vault.profiles(p) if v.ident == ident), None)
+            offer = self.offer(p, person)
             if (h.front.sessions.get(sid) is not session or data.get("confirm") is not True
-                    or self.offer(p, profile(h, p, ident))["revision"] != data.get("revision")):
+                    or not offer or offer["revision"] != data.get("revision")):
                 raise ValueError()
 
         current()
@@ -96,6 +98,7 @@ class Codes:
             with self.db:
                 self.db.execute("DELETE FROM personal_codes WHERE id=?", (ident,))
             return
+        profile(h, p, ident)
         normalized = digits(pin)
         if (self.deriving.locked() or normalized == str(h.front.login_key)
                 or len(set(normalized)) == 1 or normalized in {"12345678", "87654321"}):
@@ -103,6 +106,7 @@ class Codes:
         async with self.deriving:
             salt, verifier, matches = await self.derive(p, pin)
             current()
+            profile(h, p, ident)
             if any(k != ident for k in matches):
                 raise ValueError()
             with self.db:
@@ -135,6 +139,9 @@ class Codes:
         if (not grant or holder.get("personalAccess") is not grant or time.monotonic() >= grant.until
                 or self.binding(p, owner, None if holder is owner else holder) != grant.binding):
             raise ValueError()
+        return self.current_profile(p, grant)
+
+    def current_profile(self, p, grant):
         person = profile(self.h, p, grant.subject)
         if grant.revision != self.offer(p, person)["revision"]:
             raise ValueError()
@@ -160,8 +167,13 @@ class Codes:
                 self.close(holder)
             else:
                 return dict(available=True, unlocked=True, name=person.name,
+                            revision=hashlib.sha256(grant.channel.encode()).hexdigest(),
                             remaining=max(0, int(grant.until - time.monotonic())))
         return dict(available=bool(self.rows(p)), unlocked=False)
+
+    def matches(self, p, holder, owner, revision):
+        state = self.status(p, holder, owner)
+        return bool(state["unlocked"] and revision == state["revision"])
 
     async def request(self, p, holder, owner, data):
         if data == {"action": "lock"}:
@@ -212,6 +224,14 @@ class Codes:
             if holder is not owner:
                 ctx.station = holder
                 ctx.workspace = self.h.front.desk.world.displays.access(holder)[0] is not None
+            def reminder():
+                # An already requested timer may only post its fixed notice.
+                # It never refreshes or restores the personal command session.
+                if self.binding(p, owner, None if holder is owner else holder) != grant.binding:
+                    raise ValueError()
+                self.current_profile(p, grant)
+
+            ctx.reminder = reminder
             ctx.booking = self.h.dialog.bookings.pop(self.h.dialog.key(ctx), None)
             reply = await personal.respond(ctx, text)
             ctx.check()

@@ -106,7 +106,8 @@ class Personal(voices.Rig, unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.save("calendar", "tasks"), 200)
         await self.identify()
         self.assertFalse(self.h.sources)
-        response = await self.post("chat", prompt="Termine heute", source="typed")
+        status = await (await self.post("personal", action="status")).json()
+        response = await self.post("chat", prompt="Termine heute", source="typed", personal=status["revision"])
         self.assertEqual(response.status, 200)
         self.assertIn("Kein Termin", await response.text())
         self.assertEqual(self.d.policy.view(self.p), self.start)
@@ -170,7 +171,10 @@ class Personal(voices.Rig, unittest.IsolatedAsyncioTestCase):
         self.assertIn("Kein Termin",await self.ask("Termine heute"))
         with self.assertRaises(ValueError):
             await exchange("personal", bearer, msg)
-        await exchange("personal", bearer, dict(action="unlock", pin="6281-4075"))
+        state = await exchange("personal", bearer, dict(action="unlock", pin="6281-4075"))
+        with self.assertRaises(ValueError):
+            await exchange("personal", bearer, msg)
+        msg["revision"] = state["revision"]
         self.assertIn("Kein Termin", (await exchange("personal", bearer, msg))["text"])
         self.assertTrue((await exchange("poll", bearer, {}))["unlocked"])
         await exchange("personal", bearer, dict(action="lock"))
@@ -320,3 +324,83 @@ class Personal(voices.Rig, unittest.IsolatedAsyncioTestCase):
         control.call.side_effect = revoke
         with self.assertRaises(ValueError):
             await self.typed(query)
+
+    async def test_terminal_speaking_the_proposal_does_not_invalidate_it(self):
+        from unittest.mock import AsyncMock, MagicMock
+
+        await self.enable("card")
+        for i, revoke in enumerate((False, True), 1):
+            self.h.sound.until = 0
+            self.text = "Neue Aufgabe Labor " + ("lüften" if revoke else "prüfen")
+            raw = base64.b64encode(voices.block(i)).decode()
+            tts = MagicMock()
+            tts.__aenter__.return_value.status = 200
+            tts.__aenter__.return_value.read = AsyncMock(return_value=b"synthetic" * 24)
+            with patch.object(self.front.http, "post", return_value=tts):
+                result = await self.w.displays.speak(self.r, raw, output=True)
+            self.assertTrue(result["audio"])
+            self.assertTrue(self.h.sound.muted())
+            proposal, = (await (await self.control("list")).json())["pending"]
+            if revoke:
+                self.assertEqual(await self.save(), 200)
+            response = await self.control("approve", token=proposal["token"])
+            self.assertEqual(response.status, 403 if revoke else 200)
+        self.assertEqual(self.d.db.execute("SELECT count(*) FROM cards").fetchone()[0], 1)
+
+    async def test_stale_tab_cannot_act_as_a_new_profile(self):
+        await self.save("calendar")
+        await self.identify()
+        call = dict(prompt="Termine heute", source="typed")
+        status = await (await self.post("personal", action="status")).json()
+        self.assertEqual((await self.post("chat", **call)).status, 403)
+        again = await (await self.post("personal", action="unlock", pin="62814075")).json()
+        self.assertNotEqual(status["revision"], again["revision"])
+        self.assertEqual((await self.post("chat", personal=status["revision"], **call)).status, 403)
+        self.assertEqual((await self.post("chat", personal=again["revision"], **call)).status, 200)
+        await self.post("personal", action="lock")
+        self.assertEqual((await self.post("chat", personal=again["revision"], **call)).status, 403)
+        self.assertFalse(self.up.requests)
+
+    async def test_revoke_code_even_when_speech_limit_is_lower(self):
+        await self.identify()
+        self.d.set_policy(self.p, 4, {**self.start["tools"], "speakers": 2})
+        self.assertFalse((await (await self.post("personal", action="status")).json())["unlocked"])
+        self.assertEqual((await self.set_code("")).status, 200)
+        self.assertEqual((await self.set_code()).status, 403)
+        self.d.set_policy(self.p, 4, self.start["tools"])
+        self.assertEqual((await self.post("personal", action="unlock", pin="62814075")).status, 403)
+
+    async def test_timer_survives_own_playback_and_text_expiry_without_extending_authority(self):
+        import asyncio
+        from unittest.mock import AsyncMock, MagicMock
+
+        await self.enable()
+        await self.identify()
+        self.text = "Timer für zwanzig Minuten"
+        raw = base64.b64encode(voices.block(10)).decode()
+        tts = MagicMock()
+        tts.__aenter__.return_value.status = 200
+        tts.__aenter__.return_value.read = AsyncMock(return_value=b"synthetic" * 24)
+        release = asyncio.Event()
+        real_sleep = asyncio.sleep
+
+        async def wait(seconds, *args, **kwargs):
+            if seconds == 1200:
+                await release.wait()
+            else:
+                await real_sleep(seconds, *args, **kwargs)
+
+        with (patch.object(self.front.http, "post", return_value=tts),
+              patch("app.speakers.hub.asyncio.sleep", wait),
+              patch.object(self.d.schedule, "notify") as notify):
+            response = await self.w.displays.speak(self.r, raw, output=True)
+            self.assertIn("20 Minuten", response["text"])
+            self.assertIn("20 Minuten", (await self.typed(self.text))["text"])
+            s = self.front.sessions[self.sid]
+            s["personalAccess"].until = time.monotonic() - 1
+            self.assertFalse(self.h.codes.status(self.p, s, s)["unlocked"])
+            release.set()
+            await asyncio.gather(*self.h.timers)
+            self.assertEqual(notify.call_count, 2)
+            with self.assertRaises(ValueError):
+                await self.typed(self.text)

@@ -388,7 +388,9 @@
    $("personalLock").disabled=personalBusy==="lock";
    for(const node of $("personalPanel").querySelectorAll("button,input"))node.disabled=!!personalBusy;
  }
+ let personalBinding="";
  function clearPersonal(available=false){
+   personalBinding="";
    personalRev++;personalUntil=0;personalBusy="";
    clearTimeout(personalTimer);
    $("personalPanel").hidden=!available;
@@ -416,7 +418,11 @@
    if(result.unlocked!==true){
      lockPending=false;
      if(personalUntil)clearPersonal(true);
-   }else if(!lockPending)personalTime(result.remaining);
+   }else if(!lockPending&&result.personalRevision){
+     if(personalBinding!==result.personalRevision)clearPersonal(true);
+     personalBinding=result.personalRevision;
+     personalTime(result.remaining);
+   }
    personalControls();
  }
  async function personal(action){
@@ -428,12 +434,12 @@
      if(!personalUntil)return;
      if(Date.now()>=personalUntil)return personal("lock");
      if(!$("personalText").value.trim())return;
-   }else if(personalUntil||!/^\d{8}$/.test($("personalCode").value))return;
+   }else if(personalUntil||!/^\d{4} ?\d{4}$/.test($("personalCode").value))return;
    const rev=++personalRev;
    personalBusy=action;personalControls();
    set("personalStatus","B1 prüft …");
-   const pending=call("personal",action==="unlock"?{action,pin:$("personalCode").value}:
-     action==="command"?{action,text:$("personalText").value.trim()}:{action});
+   const pending=call("personal",action==="unlock"?{action,pin:$("personalCode").value.replace(" ","")}:
+     action==="command"?{action,text:$("personalText").value.trim(),revision:personalBinding}:{action});
    $("personalCode").value=$("personalText").value="";
    try{
      const result=await pending;
@@ -444,6 +450,10 @@
        return;
      }
      if(action==="unlock"?result.unlocked!==true:typeof result.text!=="string")throw Error();
+     if(action==="unlock"){
+       if(!result.revision)throw Error();
+       personalBinding=result.revision;
+     }
      lockPending=false;personalBusy="";personalRev++;
      personalTime(result.remaining,true);personalControls();
      set("personalStatus",action==="unlock"?"Persönliche Befehle freigegeben.":result.text);

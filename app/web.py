@@ -485,9 +485,10 @@ class Front:
             typed = (not diagnostic and self.desk and req[SID]!="device" and data.get("source","typed")=="typed"
                      and not session["private"] and not self.remote)
             p = session.get("project")
-            if data.get("personal") is True and (not typed or not self.speakers.codes.status(
-                    p, session, session)["unlocked"]):
-                return fail(403, "Persönliche Befehle gesperrt. Bitte erneut entsperren.")
+            personal = data.get("personal")
+            if personal is not None or typed and session.get("personalAccess") and data.get("source") == "typed":
+                if (not typed or not self.speakers.codes.matches(p, session, session, personal)):
+                    return fail(403, "Persönliche Befehle öffnen und aktuelle Freigabe prüfen.")
             confirmation=targets.response(prompt,session.pop("targetChoice",None))
             if confirmation:
                 if trace:
@@ -528,7 +529,7 @@ class Front:
                 return await self.desk.send_result(req,{"text":result})
             if (typed and data.get("source") == "typed" and mode != "web" and data.get("mode", "auto") == "auto"
                     and prompt == text and not prompt.startswith("/") and len(prompt) <= 500
-                    and session.get("personalAccess") and self.speakers.codes.status(p, session, session)["unlocked"]):
+                    and personal and self.speakers.codes.matches(p, session, session, personal)):
                 try:
                     direct_result = await self.speakers.codes.command(p, session, session, prompt, sid=req[SID])
                 except desk.ERRORS:

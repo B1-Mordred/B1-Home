@@ -15,6 +15,8 @@ class PersonalCommand(Access):
     screen: str | None = None
     station: object = None
     pending_reply: bool = False
+    delivered: bool = False
+    reminder: object = None
 
     def validate(self):
         hub = self.hub

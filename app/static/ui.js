@@ -503,9 +503,9 @@ async function submit(text,source="typed"){
     const skipAutoSearch=window.searchPaused?.()===true;
     if(skipAutoSearch&&$("mode").value==="auto")
       $("alerts").textContent="Automatische Suchen pausieren. Unter Projekte → Wissen die Suchoptionen prüfen.";
-    const personal=source==="typed"&&window.personalUnlocked?.()===true;
+    const personal=source==="typed"&&window.personalUnlocked?.();
     const res=await api("chat",{prompt:text.trim(),mode:$("mode").value,source,skipAutoSearch,
-      ...(personal?{personal:true}:{})},req.signal);
+      ...(personal?{personal}:{})},req.signal);
     const reader=res.body.pipeThrough(new TextDecoderStream()).getReader();
     let buffer="",speech="",end=false,readOut=true,setting=null;
     const trace=res.headers.get("X-B1-Turn");
