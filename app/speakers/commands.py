@@ -335,9 +335,12 @@ async def conversation(front, text, history=(), style="", *, ctx=None, question=
                     data = json.loads(await res.read())
                     ctx.route = "deep"
                 # The router uses 502 for rejected tool calls. Never retry those.
-                elif ("X-B1-Reserve" in engine_headers and
-                      (res.status not in (429, 503) or res.headers.get("X-B1-Admission")!="not-sent")):
-                    raise ValueError()
+                elif ("X-B1-Reserve" in engine_headers and res.status in (429, 503, 504)
+                      and (res.status == 504 or res.headers.get("X-B1-Admission") != "not-sent")):
+                    # Inference might have started. Keep the spoken turn single and
+                    # report a missing answer without suggesting a failed voice check.
+                    ctx.check()
+                    raise dialogue.NoFinalAnswer()
                 elif res.status not in (429, 503, 504):
                     raise ValueError()
         except (aiohttp.ClientConnectionError, TimeoutError) as exc:

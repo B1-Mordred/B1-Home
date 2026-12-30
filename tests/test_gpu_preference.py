@@ -227,13 +227,25 @@ class ReferenceSwitch(base.Rig, unittest.IsolatedAsyncioTestCase):
         self.assertEqual([body["model"] for _,body in self.up.requests],["native-qwen",CPU])
         self.assertNotIn("tools",self.up.requests[-1][1])
 
-    async def test_voice_does_not_retry_after_inference_rejection(self):
+    async def rejected_voice_turn(self, status):
         self.register(rights=["context","deep"])
         await self.arm("browser")
         self.bypass_signal()
         self.h.selection.delay=.001
-        with patch.object(self.model,"forward", return_value=router.fail(503,"Abgewiesen")) as send:
+        with patch.object(self.model,"forward", side_effect=lambda *a: router.fail(status,"Abgewiesen")) as send:
             response=await self.speak()
-            await response.read()
+            self.assertEqual(response.status,200)
+            body=await response.json()
+            self.assertEqual(body["answer"],"")
+            self.assertIn("Keine vollständige Antwort",body["retry"])
             self.assertEqual(send.await_count,1)
             self.assertEqual(send.await_args.args[2],"chat-quality")
+
+    async def test_voice_does_not_retry_after_inference_rejection(self):
+        await self.rejected_voice_turn(503)
+
+    async def test_voice_does_not_retry_after_upstream_rate_limit(self):
+        await self.rejected_voice_turn(429)
+
+    async def test_voice_does_not_retry_after_upstream_timeout(self):
+        await self.rejected_voice_turn(504)
