@@ -18,11 +18,23 @@ RIGHTS = {
     "terminal": "world",
     **{k: g.voice_right for k, g in profiles.GROUPS.items() if g.voice_right},
 }
-ADMIN_ONLY = {"unknown", *(k for k, g in profiles.GROUPS.items() if g.admin_voice)}
+ADMIN_ONLY = {"unknown", "neighbor", *(k for k, g in profiles.GROUPS.items() if g.admin_voice)}
 
 
 def parse(text):
     phrase = normal(text).removeprefix("bitte ")
+    if phrase in {
+        "suche alle geräte", "suche alle netzwerkgeräte", "suche alle geräte im netzwerk",
+        "suche alle geräte im heimnetz", "welche geräte sind im netzwerk",
+        "welche geräte sind im heimnetz", "zeige alle geräte",
+    }:
+        return "all"
+    if phrase in {
+        "suche saugroboter", "suche meinen saugroboter", "suche valetudo",
+        "suche meinen eureka", "hast du meinen eureka gefunden",
+        "hast du den saugroboter gefunden", "hast du meinen saugroboter gefunden",
+    }:
+        return "robots"
     if phrase.replace("v n c server", "vnc server").replace("vncserver", "vnc server") in {
         "welche vnc server sind online",
         "welche vnc server gibt es",
@@ -156,6 +168,26 @@ def handle(ctx, op):
         return directory.d.adapters.spoken(ctx.project)
     rows = visible(ctx, directory)
     online = [r for r in rows if r["online"]]
+    if op in {"all", "robots"}:
+        if op == "robots" and not capabilities.permitted(ctx, "vacuum"):
+            raise ValueError()
+        parts = []
+        if op == "all":
+            label = "Eintrag" if len(rows) == 1 else "Einträge"
+            parts.append(f"{len(rows)} {label} im Geräteverzeichnis, davon {len(online)} online.")
+            if count := sum(r["kind"] == "neighbor" for r in rows):
+                parts.append(f"Bei {count} liegt nur ein Hinweis aus der Nachbartabelle vor.")
+        models = {r["title"] for r in online if r["kind"] == "valetudo"}
+        if models:
+            parts.append("Im Heimnetz habe ich " + " und ".join(sorted(models)) + " erkannt.")
+        if op == "robots":
+            if any(r["kind"] == "vacuum" for r in online):
+                parts.append("Über MQTT liegt eine aktuelle Saugrobotermeldung vor.")
+            elif models:
+                parts.append("Eine aktuelle MQTT-Meldung fehlt noch.")
+            else:
+                return "Mir liegt keine aktuelle Meldung eines Saugroboters vor."
+        return " ".join(parts)
     if op == "vnc":
         if ctx.person.role != "admin":
             raise ValueError()

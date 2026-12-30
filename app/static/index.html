@@ -696,7 +696,9 @@
       <div class="row"><label>Anzeigen<select id="discoveryFilter">
         <option value="all">Alle Einträge</option><option value="new">Neue Funde</option>
         <option value="online">Online</option><option value="offline">Ohne aktuelle Meldung</option>
-      </select></label><span id="discoveryStatus"></span></div>
+      </select></label>
+      <label>Geräte filtern<input id="discoverySearch" type="search" maxlength="64" autocomplete="off" placeholder="Name, Raum, Typ oder Dienst"></label>
+      <span id="discoveryStatus"></span></div>
       <div id="discoveryList" aria-label="Geräte und Dienste"></div>
       <div id="discoveryEdit" hidden>
         <strong id="discoverySelected"></strong>

@@ -279,7 +279,7 @@ window.deviceModels=(()=>{
     ],
     ptz:()=>ptzCamera(false),dualptz:()=>ptzCamera(true),
     camera:()=>camera(false),network_video:()=>camera(true),rtsp:()=>camera(true),
-    other:fallback,unknown:fallback,registered:fallback
+    other:fallback,unknown:fallback,registered:fallback,neighbor:fallback,valetudo:()=>beacon("vacuum")
   };
   for(const [build,keys] of [
     [screen,"tv media ks7090 display jarvis terminal b1 workstation vnc rdp telephone sync"],

@@ -38,6 +38,7 @@ TYPES = {
     "terminal": ("Raumterminal", "Im Arbeitsplatz koppeln", ("terminals", "world")),
     "mic": ("Mikrofon", "Audioeingang separat freigeben", ("speakers",)),
     "unknown": ("Unbekannter Dienst", "Keine Steuerung", ()),
+    "neighbor": ("Netzwerkgerät", "Nur in der Nachbartabelle von B1 · keine Steuerung", ()),
     **{
         kind: (group.title, "Nur Dienstmeldung", group.tools)
         for kind, group in profiles.GROUPS.items()
@@ -50,6 +51,7 @@ METHODS = {
     "SSDP": {"media", *upnp.LABELS},
     "AirPlay": {"media"},
     "WS-Discovery": {"camera"},
+    "ARP": {"neighbor"},
 }
 FEATURES = {
     "room": "Räume",
@@ -71,6 +73,7 @@ HINTS = {
     ("terminal", "mDNS"): "Terminaldienst",
     ("mic", "mDNS"): "Audioeingang angekündigt",
     ("unknown", "mDNS"): "Webdienst",
+    ("neighbor", "ARP"): "Ohne aktuelle Dienstmeldung",
 }
 
 
@@ -94,12 +97,13 @@ def read_snapshot(path):
     if (
         status not in ("ready", "partial", "interface", "error")
         or not isinstance(items, list)
-        or len(items) > lan.MAX
+        or len(items) > lan.MAX + lan.MAX_NEIGHBORS
         or items
         and status not in ("ready", "partial")
     ):
         raise ValueError()
     seen = set()
+    passive = 0
     for item in items:
         c.fields(item, ("id", "kind", "via", "profiles", "visual", "driver", "route", "receiver", "aliases"))
         if "aliases" in item:
@@ -128,7 +132,10 @@ def read_snapshot(path):
         ident = c.token(item["id"], 64)
         if ident in seen or item["kind"] not in METHODS[item["via"]]:
             raise ValueError()
+        passive += item["kind"] == "neighbor"
         seen.add(ident)
+    if passive > lan.MAX_NEIGHBORS or len(items) - passive > lan.MAX:
+        raise ValueError()
     return status, items
 
 
@@ -237,7 +244,7 @@ class Directory:
         rows = [
             r
             for r in state["devices"]
-            if r["online"]
+            if (r["online"] or r["kind"] == "neighbor")
             and (r["unassigned"] or not r["managed"])
             and not r["saved"]
             and r["id"] not in ack
@@ -310,8 +317,19 @@ class Directory:
                         for field in ("name", "room", "note"):
                             if not row.get(field):
                                 row[field] = c.device_text(labels.get(field))
+        # A cache entry cannot reintroduce a managed or excluded device. Use
+        # identity matches only for suppression, never as an authorization.
+        if any(row["kind"] == "neighbor" for row in rows.values()):
+            for mac, in self.db.execute("SELECT mac FROM wled_lights"):
+                rows.pop(lan.key("neighbor", c.digest(mac)), None)
+            for digest, in self.db.execute("SELECT mac_hash FROM wled_excluded"):
+                rows.pop(lan.key("neighbor", digest), None)
+            for mac in d.wled.discovery.seen:
+                rows.pop(lan.key("neighbor", c.digest(mac)), None)
         for r in d.nodes.devices():
-            ident = lan.key("esp", r["device"].removeprefix("esp-"))
+            mac = r["device"].removeprefix("esp-")
+            rows.pop(lan.key("neighbor", c.digest(mac)), None)
+            ident = lan.key("esp", mac)
             rows.pop(ident, None)
             if r["project"] != p or not (cap := d.nodes.level(p, r)):
                 continue
@@ -498,13 +516,16 @@ class Directory:
                 features = " · ".join(item["profiles"])
                 row = record(k, item["id"], item["via"], True, features=features)
                 row["title"] = profiles.title(k, item["profiles"])
+                if k == "valetudo":
+                    row.update(features="Valetudo im Heimnetz", rule="Steuerung separat über MQTT einrichten")
                 if k == "print3d" and row["title"] in item["profiles"]:
                     row["features"] = " · ".join(
                         ["3D-Drucker"]
                         + [label for label in item["profiles"] if label != row["title"]]
                     )
             else:
-                row = record(k, item["id"], item["via"], True, features=HINTS[k, item["via"]])
+                online = None if k == "neighbor" else True
+                row = record(k, item["id"], item["via"], online, features=HINTS[k, item["via"]])
             if item.get("receiver"):
                 row["receiver"] = True
             row["visual"] = item.get("visual") or visuals.match(k, row["title"])
@@ -540,7 +561,7 @@ class Directory:
             limit = 2 if media_only or (manage and not r["managed"]) else self.level(p, r["kind"])
             if not limit or limit < 2 and not r["managed"] and r["id"] not in saved:
                 continue
-            r["editable"] = not r["managed"] and limit >= 2
+            r["editable"] = not r["managed"] and r["kind"] != "neighbor" and limit >= 2
             r["saved"] = not r["managed"] and r["id"] in saved
             if choices := visuals.OPTIONS.get(r["kind"]):
                 if not r.get("visual"):

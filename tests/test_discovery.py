@@ -1,11 +1,13 @@
 """No live network, USB, audio, robot or credentials required."""
 
+import asyncio
 import ipaddress
 import json
 import tempfile
 import time
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 import test_jarvis55 as base
@@ -16,7 +18,7 @@ import test_wled as lights
 from zeroconf import ServiceInfo, ServiceStateChange
 
 from app.cinema import onboarding, provision
-from app.discovery import lan, profiles, upnp, visuals
+from app.discovery import lan, neighbors, profiles, upnp, visuals
 from app.discovery.directory import Directory, read_snapshot
 from app.nodes import discovery as dns
 from app.nodes import rpc
@@ -43,6 +45,14 @@ def ssdp_packet(target, ident=UID):
     ).encode()
 
 
+def valetudo_packet():
+    return (
+        "HTTP/1.1 200 OK\r\nST: upnp:rootdevice\r\n"
+        f"USN: uuid:{UID}::upnp:rootdevice\r\nCACHE-CONTROL: max-age=1800\r\n"
+        f"SERVER: Valetudo/2026.10.0 UPnP/1.1\r\nLOCATION: http://{IP}:80/_ssdp/valetudo.xml\r\n\r\n"
+    ).encode()
+
+
 def announce(directory, *items, status="ready", age=0):
     rpc.save(
         directory.path, {"status": status, "items": items, "at": time.monotonic() - age}
@@ -50,6 +60,139 @@ def announce(directory, *items, status="ready", age=0):
 
 
 class Multicast(unittest.IsolatedAsyncioTestCase):
+    async def test_valetudo_without_mqtt_same_host_three_announcements(self):
+        local = [ipaddress.IPv4Interface("192.168.65.2/24")]
+        direct, web = "_valetudo._tcp.local.", "_http._tcp.local."
+        records = {direct, web}
+        props = {"id": "Private-Robot", "model": "E20 Evo Plus", "manufacturer": "Eureka",
+                 "version": "2026.10.0", "name": "untrusted name"}
+
+        async def service(queries, local, observe, **kwargs):
+            by_type = {s.kind: s for s in queries}
+            self.assertIn(direct, by_type)
+            items = {}
+            for kind in records:
+                instance = "Valetudo Private-Robot" + (" Web" if kind == web else "")
+                info = ServiceInfo(kind, instance + "." + kind, server="valetudo-private-robot.local.",
+                                   port=80 if kind == web else 8080, parsed_addresses=[IP], properties=props)
+                ident, ip = dns.candidate(by_type[kind], info, local)
+                observe(kind, info, ident, ip)
+                items[kind] = {ident: ip}
+            return items
+
+        async def replies(interface, camera, hints):
+            if camera:
+                return []
+            return [(k, i, IP, method) for k, i, method in lan.ssdp_rows(valetudo_packet(), peer=IP)]
+
+        with patch.object(dns, "browse_many", service), patch.object(lan, "responses", replies):
+            targets, players, equipment, plugs = {}, {}, {}, {}
+            status, (row,) = await lan.collect(local, targets, players, equipment=equipment, plugs=plugs)
+            self.assertEqual(status, "ready")
+            self.assertEqual((row["kind"], row["via"], row["profiles"]),
+                             ("valetudo", "mDNS", ["Eureka E20 Evo Plus"]))
+            self.assertFalse(targets or players or equipment or plugs)
+            for private in (IP, "untrusted", "Private", "private", UID, "2026.10.0"):
+                self.assertNotIn(private, json.dumps(row))
+            for source in (web, direct):
+                records = {source}
+                self.assertEqual(await lan.collect(local), ("ready", [row]))
+            props["model"] = "E20 Evo Plus; foreign text"
+            self.assertEqual((await lan.collect(local))[1][0]["profiles"], ["Valetudo"])
+            records = {web}
+            props["id"] = "mismatch"
+            self.assertEqual((await lan.mdns(local))[0][0], "unknown")
+            records = set()
+            status, (ssdp,) = await lan.collect(local, targets, players)
+            self.assertEqual(ssdp, item("valetudo", UID.replace("-", ""), "SSDP") | {"profiles": ["Valetudo"]})
+            self.assertFalse(targets or players)
+
+    async def test_ssdp_query_and_opaque_unknown_manufacturers(self):
+        loop = asyncio.get_running_loop()
+        iface = ipaddress.IPv4Interface("192.168.65.2/24")
+        packet = valetudo_packet()
+        with (
+            patch.object(lan.socket, "socket"),
+            patch.object(loop, "sock_sendto", AsyncMock()) as send,
+            patch.object(loop, "sock_recvfrom", AsyncMock(side_effect=[
+                (packet, ("192.168.66.3", 1900)), (packet, (IP, 1900)), TimeoutError()
+            ])),
+        ):
+            (row,) = await lan.responses(iface, False)
+        self.assertEqual(row, ("valetudo", UID.replace("-", ""), IP, "SSDP/Valetudo"))
+        self.assertEqual(len(send.await_args_list), 3)
+        self.assertTrue(all(call.args[2] == (lan.GROUP, 1900) for call in send.await_args_list))
+        self.assertTrue(any(b"\r\nST: upnp:rootdevice\r\n" in call.args[1] for call in send.await_args_list))
+        self.assertFalse(lan.ssdp(packet))
+        for data in (
+            ssdp_packet("upnp:rootdevice"),
+            f"HTTP/1.1 200 OK\r\nST: uuid:{UID}\r\nUSN: uuid:{UID}\r\n\r\n".encode(),
+            ssdp_packet("urn:example.org:device:NewAppliance:2"),
+            ssdp_packet("urn:example.org:service:DeviceService:1"),
+            packet.replace(IP.encode(), b"example.invalid"),
+            packet.replace(b"80/", b"65536/"),
+            packet.replace(b"valetudo.xml", b"valetudo.xml?other"),
+            packet.replace(b"Valetudo/", b"Other/"),
+        ):
+            (generic,) = lan.ssdp_rows(data, peer=IP)
+            self.assertEqual((generic[0], generic[2]), ("other", "SSDP/UPnP"))
+            self.assertEqual(lan.summarize([row, ("other", generic[1], IP, generic[2])]),
+                             lan.summarize([row]))
+        for bad in (packet.replace(b"ST:", b"ST: x\r\nST:"), packet[:-1],
+                    packet.replace(b"ST: upnp", b"ST: other"), ssdp_packet("http://example.invalid")):
+            self.assertFalse(lan.ssdp_rows(bad, peer=IP))
+
+    async def test_local_neighbor_cache_is_passive_scoped_and_lower_priority(self):
+        def nic(name, ip):
+            return SimpleNamespace(name=name, ips=[SimpleNamespace(ip=ip, network_prefix=24)])
+
+        adapters = [nic("lan0", "192.168.65.2"), nic("lan1", "192.168.65.3"),
+                    nic("docker0", "172.17.0.1"), nic("tailscale0", "10.0.0.1")]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "arp"
+            self.assertFalse(neighbors.read(adapters, path=path))
+            path.write_text("""IP address HW type Flags HW address Mask Device
+192.168.65.40 0x1 0x2 00:01:02:03:04:05 * lan0
+192.168.65.41 0x1 0x2 02:01:02:03:04:06 * lan1
+192.168.65.42 0x1 0x2 02:01:02:03:04:07 * lan0
+192.168.65.42 0x1 0x2 02:01:02:03:04:08 * lan1
+192.168.65.43 0x1 0x2 02:01:02:03:04:09 * lan0
+192.168.65.44 0x1 0x2 02:01:02:03:04:09 * lan0
+192.168.65.45 0x1 0x0 00:00:00:00:00:00 * lan0
+192.168.65.46 0x1 0x6 00:01:02:03:04:10 * lan0
+192.168.65.47 0x1 0x2 01:01:02:03:04:11 * lan0
+192.168.65.48 0x1 0x2 00:00:00:00:00:00 * lan0
+192.168.65.49 0x1 0x2 02:01:02:03:04:13 * docker0
+192.168.65.50 0x1 0x2 invalid * lan0
+192.168.65.3 0x1 0x2 02:01:02:03:04:14 * lan0
+192.168.65.255 0x1 0x2 02:01:02:03:04:15 * lan0
+192.168.72.7 0x1 0x2 02:01:02:03:04:16 * lan0
+172.17.0.2 0x1 0x2 02:01:02:03:04:17 * docker0
+10.0.0.2 0x1 0x2 02:01:02:03:04:18 * tailscale0
+malformed
+""")
+            hints = neighbors.read(adapters, path=path)
+            self.assertEqual({row[2] for row in hints}, {IP, "192.168.65.41"})
+            self.assertFalse(neighbors.read(adapters, "wrong", path))
+            # The conflict for .42 is on a different NIC and outside the selected scope.
+            self.assertEqual({row[2] for row in neighbors.read(adapters, "lan0", path)}, {IP, "192.168.65.42"})
+        with (
+            patch.object(lan, "mdns", AsyncMock(return_value=[("printer", "test", IP, "IPP")])),
+            patch.object(lan, "responses", AsyncMock(return_value=[])),
+        ):
+            status, items = await lan.collect(dns.interfaces(adapters), passive=hints)
+        self.assertEqual(status, "ready")
+        self.assertEqual([x["kind"] for x in items], ["printer", "neighbor"])
+        self.assertEqual(set(items[1]), {"kind", "id", "via"})
+        self.assertFalse(any(x in json.dumps(items) for x in ("192.168", "02:01", "020102030406", "lan1")))
+        with (
+            patch.object(lan, "mdns", AsyncMock(side_effect=OSError)),
+            patch.object(lan, "responses", AsyncMock(side_effect=OSError)),
+        ):
+            status, items = await lan.collect(dns.interfaces(adapters), passive=hints)
+            self.assertEqual(status, "partial")
+            self.assertEqual([x["kind"] for x in items], ["neighbor", "neighbor"])
+
     async def test_dynamic_creality_in_background_no_manual_trigger_or_stale_results(self):
         local = [ipaddress.IPv4Interface("192.168.65.2/24")]
         dynamic = "_Creality-ABCDEF01234567._udp.local."
@@ -996,6 +1139,64 @@ class Register(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(sorted(row["level"] for row in rows), [0, 3])
         self.assertFalse(displays.clients)
 
+    async def test_lan_robot_without_gateway_no_authority_no_mqtt_alias(self):
+        self.d.vacuum.enabled = False
+        self.d.vacuum.call = AsyncMock()
+        robot = item("valetudo") | {"profiles": ["Eureka E20 Evo Plus"]}
+        announce(self.directory, robot)
+        (row,) = self.state()["devices"]
+        self.assertEqual(row["title"], "Eureka E20 Evo Plus")
+        self.assertTrue(row["online"] and row["editable"])
+        self.assertFalse(row["level"] or row["managed"])
+        self.assertEqual(self.directory.notice(P, renew=True)["kinds"], ["Eureka E20 Evo Plus"])
+        self.assertFalse(self.d.vacuum.rows())
+        self.d.vacuum.call.assert_not_called()
+        self.grant(4, vacuum=0)
+        self.assertFalse(self.state()["devices"])
+        self.grant(4)
+        for bad in (robot | {"profiles": ["Private text"]}, robot | {"via": "SSDP"},
+                    robot | {"kind": "vacuum"}, robot | {"via": "MQTT"}):
+            announce(self.directory, bad)
+            self.assertEqual(self.state()["status"], "error")
+        self.d.vacuum.enabled = True
+        self.d.vacuum.call = robots.Sim().call
+        await self.directory.robots()
+        announce(self.directory, item("valetudo", robots.DEV, "SSDP") | {"profiles": ["Valetudo"]})
+        rows = self.state()["devices"]
+        self.assertEqual({(r["via"], r["managed"]) for r in rows}, {("SSDP", False), ("MQTT", True)})
+        self.assertFalse(self.d.vacuum.rows())
+
+    async def test_cache_hint_is_neither_online_nor_assignable_and_respects_exclusions(self):
+        neighbor = item("neighbor", lan.c.digest(MAC), "ARP")
+        announce(self.directory, neighbor)
+        (row,) = self.state()["devices"]
+        self.assertIsNone(row["online"])
+        self.assertFalse(row["level"] or row["managed"] or row["editable"])
+        self.assertEqual(self.directory.unseen(P), {neighbor["id"]})
+        with self.assertRaises(ValueError):
+            self.directory.find(P, neighbor["id"])
+        self.d.wled.discovery.forget(MAC)
+        self.assertFalse(self.state()["devices"])
+        self.d.wled.discovery.allow(MAC)
+        for invalid in (neighbor | {"via": "mDNS"}, neighbor | {"kind": "media"},
+                        neighbor | {"mac": MAC}, neighbor | {"profiles": ["ARP"]}):
+            announce(self.directory, invalid)
+            self.assertEqual(self.state()["status"], "error")
+        announce(self.directory, neighbor, age=lan.FRESH + 1)
+        self.assertFalse(self.state()["devices"])
+
+    async def test_passive_capacity_is_separate_and_bounded(self):
+        rows = [("neighbor", str(i), f"192.168.65.{i}", "ARP") for i in range(1, 120)]
+        rows += [("printer", str(i), f"192.168.65.{i}", "IPP") for i in range(130, 220)]
+        placed = lan.summarize(rows)
+        self.assertEqual(sum(r["kind"] == "printer" for r in placed), lan.MAX)
+        self.assertEqual(sum(r["kind"] == "neighbor" for r in placed), lan.MAX_NEIGHBORS)
+        announce(self.directory, *placed)
+        self.assertEqual(len(self.state()["devices"]), lan.MAX + lan.MAX_NEIGHBORS)
+        for kind, via, limit in (("esp", "mDNS", lan.MAX), ("neighbor", "ARP", lan.MAX_NEIGHBORS)):
+            announce(self.directory, *(item(kind, i, via) for i in range(limit + 1)))
+            self.assertEqual(self.state()["status"], "error")
+
     async def test_mqtt_robot_no_pair_no_command_no_map(self):
         announce(self.directory)
         sim = robots.Sim()
@@ -1181,6 +1382,31 @@ class Dialogue(speakers.Rig, unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):
             await self.say(1, "Welche Geräte sind online?")
         self.assertFalse(self.directory.questions)
+
+    async def test_all_devices_and_robot_queries_are_read_only(self):
+        self.register(rights=["nodes", "vacuum", "context"])
+        await self.arm()
+        announce(self.directory, item("valetudo") | {"profiles": ["Eureka E20 Evo Plus"]},
+                 item("neighbor", "temporary", "ARP"), item("printer") | {"profiles": ["IPP"]})
+        answer = await self.say(1, "Suche alle Geräte im Netzwerk")
+        self.assertIn("3 Einträge", answer)
+        self.assertIn("2 online", answer)
+        self.assertIn("Nachbartabelle", answer)
+        self.assertIn("Eureka E20 Evo Plus", answer)
+        self.assertIn("MQTT-Meldung fehlt", await self.say(2, "Hast du meinen Eureka gefunden?"))
+        self.assertFalse(self.directory.questions or self.up.requests)
+
+    async def test_all_devices_voice_hides_restricted_hints(self):
+        self.register(role="family", rights=["nodes", "context"])
+        await self.arm()
+        announce(self.directory, item("valetudo") | {"profiles": ["Eureka E20 Evo Plus"]},
+                 item("neighbor", "temporary", "ARP"), item("printer") | {"profiles": ["IPP"]})
+        answer = await self.say(1, "Suche alle Geräte")
+        self.assertIn("1 online", answer)
+        self.assertNotIn("Eureka", answer)
+        self.assertNotIn("Nachbartabelle", answer)
+        with self.assertRaises(ValueError):
+            await self.say(2, "Suche meinen Saugroboter")
 
     async def test_vnc_voice_status_and_offline(self):
         self.register(rights=["nodes", "context"])

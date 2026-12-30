@@ -95,6 +95,9 @@ GROUPS = {
     "thread": Group("Thread-Router", {"_meshcop._udp": "MeshCoP"}),
     "hue": Group("Hue-Bridge", {"_hue._tcp": "Philips Hue"}),
     "shelly": Group("Shelly-Gerät", {"_shelly._tcp": "Shelly"}),
+    "valetudo": Group(
+        "Valetudo-Saugroboter", {"_valetudo._tcp": "Valetudo"}, ("vacuum",), "vacuum"
+    ),
     "mqtt": Group(
         "MQTT-Broker",
         {
@@ -392,8 +395,32 @@ def creality_model(info):
     return "Creality"
 
 
+EUREKA = "Eureka E20 Evo Plus"
+
+
+def valetudo_model(info):
+    # Only emit labels from the catalogue. A friendly name is never a model.
+    props = getattr(info, "properties", {})
+    if props.get(b"manufacturer") == b"Eureka" and props.get(b"model") == b"E20 Evo Plus":
+        return EUREKA
+    return "Valetudo"
+
+
+def valetudo_web(info):
+    # The companion HTTP record uses the same system ID as the dedicated service.
+    value = getattr(info, "properties", {}).get(b"id")
+    if not isinstance(value, bytes) or not re.fullmatch(rb"[A-Za-z0-9_-]{1,54}", value):
+        return False
+    name = value.decode().lower()
+    return (
+        info.server.lower() == f"valetudo-{name}.local."
+        and info.name.lower() == f"valetudo {name} web._http._tcp.local."
+    )
+
+
 LABELS = {kind: set(group.services.values()) for kind, group in GROUPS.items()}
 LABELS["print3d"].update(MODELS.values())
+LABELS["valetudo"].add(EUREKA)
 LABELS["other"].add("DNS-SD")
 MAX_LABELS = 8
 
@@ -412,6 +439,8 @@ def validate(kind, labels, via="mDNS"):
 
 
 def title(kind, labels):
+    if kind == "valetudo" and EUREKA in labels:
+        return EUREKA
     if kind == "print3d":
         models = set(labels).intersection(MODELS.values())
         if len(models) == 1:

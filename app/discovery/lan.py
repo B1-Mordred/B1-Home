@@ -16,15 +16,17 @@ from defusedxml.ElementTree import fromstring
 from ..nodes import catalog as c
 from ..nodes import discovery as dns
 from ..nodes import rpc
-from . import profiles, upnp, visuals
+from . import neighbors, profiles, upnp, visuals
 
 SNAPSHOT = Path("/discovery/services.json")
 INTERVAL = 30
 FRESH = 85
 MAX = 64
-MAX_SNAPSHOT = 32768
+MAX_NEIGHBORS = 64
+MAX_SNAPSHOT = 49152
 GROUP = "239.255.255.250"
 RENDERER = "urn:schemas-upnp-org:device:MediaRenderer:1"
+ROOT_DEVICE = "upnp:rootdevice"
 SOAP = "http://www.w3.org/2003/05/soap-envelope"
 ADDRESSING = "http://schemas.xmlsoap.org/ws/2004/08/addressing"
 WS = "http://schemas.xmlsoap.org/ws/2005/04/discovery"
@@ -143,8 +145,15 @@ async def mdns(local, targets=None, metadata=None, recent=None, index=0, hints=N
     candidates = {}
     found = {}
     models = {}
+    robots = {}
 
     def capture(kind, info, ident, ip):
+        if kind == "_valetudo._tcp.local." or (
+            kind == "_http._tcp.local." and profiles.valetudo_web(info)
+        ):
+            if host := host_id(info):
+                robots[kind, ident, ip] = (host, profiles.valetudo_model(info))
+            return
         if kind == gateway.SERVICE and (plug := gateway.observed(info, ip)):
             found[ident, ip] = plug
         if hints is not None:
@@ -199,19 +208,37 @@ async def mdns(local, targets=None, metadata=None, recent=None, index=0, hints=N
             method = "AirPlay" if service == "_airplay._tcp.local." else "mDNS"
         else:
             kind, method = profiles.SERVICES.get(service, ("other", "DNS-SD"))
-        rows.extend((kind, ident, ip, method) for ident, ip in items.items())
+        for ident, ip in items.items():
+            if robot := robots.get((service, ident, ip)):
+                host, label = robot
+                rows.append(("valetudo", host, ip, label))
+            else:
+                rows.append((kind, ident, ip, method))
     return rows
 
 
-def ssdp_query(inventory=False):
-    target = "ssdp:all" if inventory else RENDERER
+def ssdp_query(inventory=False, *, root=False):
+    target = ROOT_DEVICE if root else "ssdp:all" if inventory else RENDERER
     return (
         f'M-SEARCH * HTTP/1.1\r\nHOST: {GROUP}:1900\r\nMAN: "ssdp:discover"\r\n'
         f"MX: 2\r\nST: {target}\r\n\r\n"
     ).encode("ascii")
 
 
-def ssdp_rows(packet, hints=None):
+def valetudo_root(headers, peer):
+    # Check the literal advertisement only. Never resolve or follow the URL.
+    if not peer or not re.fullmatch(
+        r"Valetudo/[0-9A-Za-z._+-]{1,48} UPnP/1\.1", headers.get("server", "")
+    ):
+        return False
+    address = re.fullmatch(
+        r"http://" + re.escape(peer) + r":([0-9]{1,5})/_ssdp/valetudo\.xml",
+        headers.get("location", ""),
+    )
+    return bool(address and 0 < int(address[1]) <= 65535)
+
+
+def ssdp_rows(packet, hints=None, *, peer=None):
     if len(packet) > 8192 or not packet.endswith(b"\r\n\r\n"):
         return []
     status, *lines = packet[:-4].decode("latin1").split("\r\n")
@@ -225,18 +252,32 @@ def ssdp_rows(packet, hints=None):
             return []
         headers[name] = value.strip()
     usn = headers.get("usn", "").lower()
-    value, _, kind = usn.partition("::")
-    if kind != headers.get("st", "").lower() or not value.startswith("uuid:"):
+    value, sep, kind = usn.partition("::")
+    target = headers.get("st", "").lower()
+    if not re.fullmatch(r"uuid:[a-z0-9][a-z0-9._-]{3,95}", value):
+        return []
+    # A UUID-only reply to ssdp:all carries no service or model information.
+    if not sep and target == value and valid_uuid(value[5:]):
+        return [("other", c.digest(value), "SSDP/UPnP")]
+    if kind != target:
         return []
     if kind == RENDERER.lower() and (ident := valid_uuid(value[5:])):
         group, method = "media", "SSDP"
-    elif kind in upnp.PROFILES and re.fullmatch(r"[a-z0-9][a-z0-9._-]{3,95}", value[5:]):
+    elif kind == ROOT_DEVICE and (ident := valid_uuid(value[5:])) and valetudo_root(headers, peer):
+        group, method = "valetudo", "SSDP/Valetudo"
+    elif kind in upnp.PROFILES:
         group, label = upnp.PROFILES[kind]
         ident, method = c.digest(value), "SSDP/" + label
         if hints is not None and (group, label) == ("tv", "Samsung TV"):
             if uid := valid_uuid(value[5:]):
                 # Keep the existing TV key, including any project assignment.
                 hints["samsung", ident] = uid
+    elif kind == ROOT_DEVICE or (
+        kind != RENDERER.lower()
+        and re.fullmatch(r"urn:[a-z0-9.-]{1,80}:(?:device|service):[a-z0-9_.-]{1,80}:[0-9-]{1,8}", kind)
+    ):
+        # A vendor without a profile still gets a generic, display-only entry.
+        group, ident, method = "other", c.digest(value), "SSDP/UPnP"
     else:
         return []
     if hints is not None and (model := visuals.match(group, headers.get("server"))):
@@ -336,6 +377,8 @@ async def responses(interface, camera, hints=None):
         sock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 1)
         await loop.sock_sendto(sock, query, (GROUP, port))
         if not camera:
+            # Some devices (including Valetudo) ignore ssdp:all.
+            await loop.sock_sendto(sock, ssdp_query(root=True), (GROUP, port))
             await loop.sock_sendto(sock, ssdp_query(inventory=True), (GROUP, port))
         try:
             async with asyncio.timeout(3):
@@ -349,14 +392,14 @@ async def responses(interface, camera, hints=None):
                         )
                     else:
                         result.extend(
-                            (group, ident, ip, via) for group, ident, via in ssdp_rows(packet, hints)
+                            (group, ident, ip, via) for group, ident, via in ssdp_rows(packet, hints, peer=ip)
                         )
         except TimeoutError:
             pass
     return result
 
 
-GENERIC = {"registered": 1, "workstation": 2, "unknown": 3, "other": 4}
+GENERIC = {"registered": 1, "workstation": 2, "unknown": 3, "other": 4, "neighbor": 5}
 
 
 def summarize(rows, preferred=None):
@@ -424,10 +467,14 @@ def summarize(rows, preferred=None):
                 via=via, profiles=sorted(labels[kind, ident, ip, via])[: profiles.MAX_LABELS]
             )
         results.append(item)
-    return results[:MAX]
+    # Cache hints never displace services or increase the adapter target limits.
+    services = [item for item in results if item["kind"] != "neighbor"]
+    passive = [item for item in results if item["kind"] == "neighbor"]
+    return services[:MAX] + passive[:MAX_NEIGHBORS]
 
 
-async def collect(local, targets=None, players=None, *, recent=None, index=0, plugs=None, equipment=None):
+async def collect(local, targets=None, players=None, *, recent=None, index=0, plugs=None, equipment=None,
+                  passive=()):
     if not local:
         return "interface", []
     metadata = {}
@@ -439,8 +486,9 @@ async def collect(local, targets=None, players=None, *, recent=None, index=0, pl
         jobs.extend([responses(interface, False, hints), responses(interface, True, hints)])
     parts = await asyncio.gather(*jobs, return_exceptions=True)
     valid = [rows for rows in parts if isinstance(rows, list)]
-    status = "ready" if len(valid) == len(parts) else "partial" if valid else "error"
+    status = "ready" if len(valid) == len(parts) else "partial" if valid or passive else "error"
     rows = [r for part in valid for r in part]
+    rows.extend(passive)
     items = summarize(rows, targets)
     if equipment is not None:
         from ..adapters.equipment import project
@@ -514,14 +562,15 @@ async def main():
         equipment = {} if enabled else None
         players = {} if Path("/players").is_dir() else None
         try:
-            local = dns.interfaces(
-                ifaddr.get_adapters(), os.getenv("B1_DISCOVERY_INTERFACE", "")
-            )
+            adapters = ifaddr.get_adapters()
+            selected = os.getenv("B1_DISCOVERY_INTERFACE", "")
+            local = dns.interfaces(adapters, selected)
             if tuple(local) != previous:
                 recent.clear()
                 previous = tuple(local)
             status, items = await asyncio.wait_for(
-                collect(local, targets, players, recent=recent, index=index, plugs=plugs, equipment=equipment), 10
+                collect(local, targets, players, recent=recent, index=index, plugs=plugs,
+                        equipment=equipment, passive=neighbors.read(adapters, selected)), 10
             )
             index += 1
         except (OSError, ValueError, RuntimeError, TypeError):

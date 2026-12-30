@@ -126,13 +126,23 @@ window.discoveryUI=({shelly,panel,sendAction,confirmAction,bind,reload,val,galle
     $("discoveryPanel").hidden=$("discoveryEdit").hidden=true;
     $("discoveryName").value=$("discoveryRoom").value=$("discoveryNote").value="";
     $("discoveryFilter").value="all";
+    $("discoverySearch").value="";
     for(const id of ["discoveryList","discoverySelected","discoveryStatus","discoveryCount"])text(id,"");
   }
   function show(){
     const filter=val("discoveryFilter"),list=$("discoveryList");
-    const rows=model.devices.filter(r=>filter==="all"||(filter==="new"?fresh(r):(filter==="online")===(r.online===true)));
+    const terms=val("discoverySearch").trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const rows=model.devices.filter(r=>{
+      if(filter==="new"&&!fresh(r))return false;
+      if(filter==="online"&&r.online!==true)return false;
+      if(filter==="offline"&&r.online===true)return false;
+      if(!terms.length)return true;
+      const fields=[title(r),r.title,r.via,r.features,r.note,["valetudo","vacuum"].includes(r.kind)?"Saugroboter":""];
+      const text=fields.join(" ").toLowerCase();
+      return terms.every(term=>text.includes(term));
+    });
     list.replaceChildren();
-    if(!rows.length)list.textContent=filter==="all"?"Noch keine Geräte gemeldet.":"Keine passenden Geräte.";
+    if(!rows.length)list.textContent=filter==="all"&&!terms.length?"Noch keine Geräte gemeldet.":"Keine passenden Geräte.";
     for(const r of rows){
       const item=document.createElement("div");
       item.className="discoveryRow";
@@ -268,6 +278,7 @@ window.discoveryUI=({shelly,panel,sendAction,confirmAction,bind,reload,val,galle
   bind("discoverySave",()=>send("save"));
   bind("discoveryForget",()=>send("forget"));
   $("discoveryFilter").onchange=()=>{selected="";if(model)show();};
+  $("discoverySearch").oninput=$("discoveryFilter").onchange;
   const active=()=>panel.open&&["nodes","rooms"].includes(panel.dataset.section)&&!document.hidden&&!$("confirm").open;
   setInterval(async()=>{
     if(!active()||!model||reading)return;
@@ -310,6 +321,7 @@ window.deviceNoticeUI=(()=>{
     const {project,batch}=current;
     window.goWorkspace("nodes",false,opened=>{
       if(opened!==project||current?.batch!==batch||$("discoveryPanel").hidden)return;
+      $("discoverySearch").value="";
       $("discoveryFilter").value="new";
       $("discoveryFilter").dispatchEvent(new Event("change"));
       $("discoveryPanel").scrollIntoView({block:"start"});

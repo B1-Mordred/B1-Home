@@ -43,6 +43,6 @@ for device, versions, kind, label in (
     for version in versions:
         PROFILES[f"urn:schemas-upnp-org:device:{device.lower()}:{version}"] = (kind, label)
 
-LABELS = {}
+LABELS = {"valetudo": {"Valetudo"}}
 for kind, label in PROFILES.values():
     LABELS.setdefault(kind, set()).add(label)

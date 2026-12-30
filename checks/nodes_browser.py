@@ -526,6 +526,53 @@ class Browser(baseline.Browser):
             finally:
                 await browser.close()
 
+    async def test_directory_without_broker(self):
+        from app.discovery.lan import key
+        from app.nodes import rpc
+
+        desk = self.front.desk
+        desk.set_policy("Allgemein", 3, dict(nodes=3, home=3, vacuum=3))
+        desk.discovery.enabled = True
+        desk.vacuum.enabled = False
+        desk.discovery.path = Path(self.enterContext(tempfile.TemporaryDirectory())) / "services.json"
+        rpc.save(desk.discovery.path, dict(at=time.monotonic(), status="ready", items=[
+            dict(kind="valetudo", id=key("valetudo", "test"), via="mDNS", profiles=["Eureka E20 Evo Plus"]),
+            dict(kind="other", id=key("other", "test"), via="SSDP", profiles=["UPnP"]),
+            dict(kind="neighbor", id=key("neighbor", "test"), via="ARP"),
+        ]))
+        async with async_playwright() as pw:
+            browser = await pw.chromium.launch(headless=True, executable_path=os.getenv("CHROMIUM"),
+                args=["--disable-dev-shm-usage", "--disable-gpu", "--disable-background-networking"])
+            try:
+                page = await browser.new_page(viewport={"width": 390, "height": 844})
+                errors = []
+                page.on("pageerror", lambda e: errors.append(str(e)))
+                await page.goto(str(self.site.make_url("/")))
+                await page.fill("#code", integration.secret("login"))
+                for selector in ("#login button", "#work", "#nodesNav"):
+                    await page.click(selector, timeout=8000)
+                rows = page.locator("#discoveryList .discoveryRow")
+                await expect(rows).to_have_count(3)
+                await page.fill("#discoverySearch", "eureka VALETUDO")
+                await expect(rows).to_have_count(1)
+                await expect(rows).to_contain_text("Eureka E20 Evo Plus")
+                await expect(rows).to_contain_text("mDNS")
+                await expect(rows).to_contain_text("separat über MQTT")
+                await expect(rows.get_by_role("button", name="Einrichten")).to_have_count(0)
+                await page.fill("#discoverySearch", "arp")
+                await expect(rows).to_contain_text("Unbekannt")
+                await expect(rows.get_by_role("button", name="Benennen")).to_have_count(0)
+                await page.select_option("#discoveryFilter", "online")
+                await expect(rows).to_have_count(0)
+                await page.fill("#discoverySearch", "")
+                await expect(rows).to_have_count(2)
+                await page.select_option("#discoveryFilter", "all")
+                await page.set_viewport_size({"width": 1280, "height": 920})
+                await expect(rows).to_have_count(3)
+                self.assertFalse(errors)
+            finally:
+                await browser.close()
+
     async def test_printer_status(self):
         await self.check_equipment(False)
 

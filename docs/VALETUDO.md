@@ -2,6 +2,10 @@
 
 JARVIS steuert bis zu acht Roboter im lokalen Netz. Der Adapter nutzt die [MQTT-Schnittstelle von Valetudo](https://valetudo.cloud/pages/integrations/mqtt/). Auf dem Gerät muss Valetudo bereits laufen. Prüfe vor dem Kauf das exakte Modell in der [Kompatibilitätsliste](https://valetudo.cloud/pages/general/supported-robots.html). Die Handelsbezeichnung oder ein Pluszeichen für die Station reicht dafür nicht. Die Roborock-Originalsoftware des Q10 S5+ wird hierüber nicht angesprochen.
 
+## Den Roboter im Heimnetz erkennen
+
+Die [Gerätesuche](JARVIS-12.0.md#einen-saugroboter-vor-der-mqtt-einrichtung-finden) läuft unabhängig vom MQTT-Gateway. Sobald der Roboter im Heimnetz ist und seine Dienste ankündigt, unter **Arbeit → Geräte → Geräteverzeichnis → Alle Einträge** nach **Valetudo** filtern. Die Modellangabe **Eureka E20 Evo Plus** stammt aus der mDNS-Meldung. Bei einer reinen SSDP-Antwort ist nur der Gerätetyp erkennbar. Beides erlaubt noch keine Steuerung.
+
 ## Vorbereitung und Start
 
 Vorausgesetzt wird ein installiertes B1-Home mit lokalem Speicher und Arbeitsbereich. Beim Update zuerst den bisherigen Datenstand sichern. In `.env` bei `B1_IOT_ADDRESS` die feste private IPv4-Adresse **des B1** eintragen. Im Geräte-VLAN nur den vorgesehenen Robotern und ggf. dem Melder TCP 8884 zu B1 erlauben. Internetzugriff für diese Geräte am Router sperren. Der Adapter benötigt weder Home Assistant noch den ESP-Broker oder einen Herstellerzugang.

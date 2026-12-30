@@ -2,6 +2,15 @@
 
 Öffne **Arbeit → Geräte → Geräteverzeichnis**. JARVIS zeigt den Verbindungsstatus, die Herkunft der Meldung und bekannte Funktionen an. Mit **Neue Funde** kannst du die noch unbenannten Netzwerkdienste auswählen. Die Erkennung startet automatisch mit dem lokalen Arbeitsbereich. Sie benötigt weder einen Cloud-Zugang noch manuelle IP-Einträge oder ein Sprachmodell.
 
+## Einen Saugroboter vor der MQTT-Einrichtung finden
+
+1. Verbinde den Roboter mit dem Heimnetz und lass die Netzwerkankündigung in Valetudo eingeschaltet. B1 muss die lokalen Meldungen empfangen können.
+2. Öffne **Alle Einträge** und gib im Feld **Geräte filtern** den Begriff **Valetudo** ein. Der Filter berücksichtigt Name, Raum, Gerätetyp, Beschreibung und Dienst. Er funktioniert auch für andere Geräte, etwa mit **Drucker** oder **VNC**.
+3. Meldet sich ein Eureka E20 Evo Plus mit Hersteller und Modell per mDNS, zeigt JARVIS den Modellnamen. Über SSDP allein erscheint **Valetudo-Saugroboter**. Ein Fund lässt sich benennen und einem Raum zuordnen.
+4. Für Karte, Statuswerte und Steuerung folge der [MQTT-Einrichtung](VALETUDO.md#am-roboter). Die Netzwerkankündigung erzeugt keine Kopplung.
+
+Der Filter sucht im aktuellen Verzeichnis. Die laufende Suche aktualisiert es im Hintergrund. Auch ohne angeschlossenen MQTT-Broker können Geräte erscheinen.
+
 ## Gleichnamige Geräte unterscheiden
 
 Wähle bei einem Fund **Benennen** oder **Bearbeiten**. Trage Name, Raum und bei Bedarf eine **Kurzbeschreibung** mit bis zu 120 Zeichen ein. So kannst du zwei „Fernseher“ im Wohnzimmer und in der Küche anhand von „Am Fenster“ und „Über dem Tisch“ unterscheiden. Bestätige die Zuordnung mit dem Anmeldecode. Adressen und Zugangsdaten gehören nicht in diese Felder.
@@ -24,7 +33,7 @@ Wähle im Verzeichnis das **3D**-Symbol am Gerät. Die Ansicht zeigt den Verbind
 | **Schnitt** | Schnitttiefe am Regler anpassen |
 | **Montiert** und **0** bei fokussiertem Modell | Zusammenbauen und einpassen |
 
-Alle 49 Geräteklassen haben lokale [SVG-Symbole](../app/static/device_art.js) und [schematische 3D-Darstellungen](../app/static/device_models.js). Verwandte Dienste teilen sich teilweise eine Bauform. Die Ansichten dienen der Orientierung. Maße, Bauteile und Einbaulagen sind beispielhaft und eignen sich weder als Fertigungszeichnung noch als Reparaturanleitung.
+Alle Geräteklassen haben lokale [SVG-Symbole](../app/static/device_art.js) und [schematische 3D-Darstellungen](../app/static/device_models.js). Verwandte Dienste teilen sich teilweise eine Bauform. Die Ansichten dienen der Orientierung. Maße, Bauteile und Einbaulagen sind beispielhaft und eignen sich weder als Fertigungszeichnung noch als Reparaturanleitung.
 
 Für **[Shelly Plug M Gen3](SHELLY.md)**, **Creality K2**, **HP LaserJet MFP M140w**, **Samsung UE49KS7090**, **StellarMate** und **B1-Terminal** gibt es eigene Varianten. JARVIS berücksichtigt passende Modellhinweise aus der lokalen Ankündigung und dem vergebenen Namen. Eine allgemeine TV-Meldung reicht zum Beispiel nur für ein Klassenmodell. Wenn die Geräteklasse eine Auswahl erlaubt, kannst du unter **Benennen** oder **Bearbeiten → 3D-Darstellung** eine Variante festlegen oder auf **Automatisch** zurückstellen. Bestätige die Zuordnung wie gewohnt. Die Darstellung ändert keine Steuerrechte und löst keine Kopplung aus.
 
@@ -97,7 +106,9 @@ Wenn du [Valetudo](VALETUDO.md) bereits nutzt, aktualisiere zusätzlich vor dem 
 | Smart-TV und Medienempfänger | SSDP für UPnP-Medienwiedergabe, mDNS für Cast und AirPlay | Der Online-Status zeigt eine aktuelle Dienstmeldung. Er sagt nichts über die Wiedergabe oder den eingeschalteten Bildschirm aus. |
 | [ONVIF-Kameras](PHASE-14.md) | Passende WS-Discovery-Antwort eines Netzwerkvideosenders | Die Kamera erscheint als Fund. Kamera, Bild, Audio und Bewegung erfordern weiterhin separate Freigaben. |
 | [Mikrofone](JARVIS-4.1.md) | Unterstützter mDNS-Dienst oder Verbindungsstatus einer bereits freigegebenen lokalen Sprachstation | Aufnahme und Stimmprüfung bleiben an die bisherige Einrichtung gebunden. |
-| [Valetudo](VALETUDO.md) | Aktuelle Statusmeldungen der am lokalen Broker eingerichteten Roboter | Das Verzeichnis zeigt gemeldete Funktionen wie Zonenreinigung oder Saugstärke. Ein aktives Robotertool erfordert weiterhin die manuelle Projektkopplung. |
+| [Valetudo](VALETUDO.md) | Lokale Ankündigung über mDNS oder SSDP, separat die Statusmeldungen am lokalen MQTT-Broker | Erst der MQTT-Eintrag zeigt gemeldete Funktionen wie Zonenreinigung und Saugstärke. Ein aktives Robotertool erfordert die manuelle Projektkopplung. |
+| Weiterer Netzwerkdienst | Unbekannter gültiger DNS-SD- oder UPnP-Dienst | Die Dienstklasse lässt sich benennen. Es gibt keine automatische Verbindung. |
+| Netzwerkgerät | Dynamischer IPv4-Eintrag in der Nachbartabelle von B1 | Ein Hinweis mit **ARP** und Status **Unbekannt**. Er löst weder eine Anwesenheitsmeldung noch eine Steuerfreigabe aus. |
 | VNC, RDP und SSH | RFB oder VNC, RDP, SSH und SFTP | Name und Raum zuordnen. JARVIS startet keine Fernsitzung. |
 | Netzwerkrechner und Dateidienste | Workstation, SMB, NFS, AFP, WebDAV, WebDAV über TLS oder FTP | Der Fund zeigt den Dienst. Freigaben werden weder aufgelistet noch eingehängt. |
 | Drucker und Scanner | IPP, IPPS, LPD, Direktdruck, eSCL, Scanner oder SANE | Ein Multifunktionsgerät erscheint mit allen erkannten Druck- und Scanverfahren in einem Eintrag. |
@@ -110,7 +121,9 @@ Wenn du [Valetudo](VALETUDO.md) bereits nutzt, aktualisiere zusätzlich vor dem 
 
 JARVIS gruppiert die neuen Dienstmeldungen nach lokalem Host und Funktion. Ein Rechner mit VNC und SMB erscheint deshalb mit zwei Einträgen. Meldet derselbe Rechner mehrere VNC-Displays über `_rfb._tcp` oder `_vnc._tcp`, genügt eine Quittierung für VNC. Eine zusätzliche allgemeine Web- oder Rechnermeldung entfällt bei einem konkreten Fund. Im Verzeichnis stehen nur bekannte Profilbezeichnungen und eine Kennung. Namen vergibst du selbst.
 
-JARVIS verarbeitet nur unterstützte Ankündigungen. Verschiedene Geräte mit derselben behaupteten Kennung werden bei einem erkannten Adresskonflikt im selben Suchlauf verworfen. Ein Router, der Multicast blockiert, ein schlafendes Gerät oder ein Dienst ohne unterstützte Ankündigung kann zu fehlenden Einträgen führen.
+Valetudo-Meldungen über mDNS und SSDP von derselben Adresse erscheinen pro Suchrunde gemeinsam. Dabei hat die Modellangabe aus mDNS Vorrang. Die authentifizierte MQTT-Kennung ist frei wählbar. Deshalb können Netzwerkfund und Broker-Eintrag nebeneinander stehen. Ein ähnlicher Name überträgt keine Berechtigungen.
+
+Verschiedene Geräte mit derselben behaupteten Kennung werden bei einem erkannten Adresskonflikt im selben Suchlauf verworfen. Die Nachbartabelle von B1 ist kein vollständiges Verzeichnis der WLAN-Clients des Routers. Geräte ohne eigene Meldung oder vorherigen Kontakt zu B1, isolierte Clients und reine IPv6-Geräte können fehlen. Ein alter ARP-Eintrag kann auch nach dem Ausschalten noch sichtbar sein.
 
 ## Name und Raum
 
@@ -121,6 +134,8 @@ Bereits eingebundene Geräte behalten den Namen, Raum und die Grenzen ihres jewe
 Mit verifizierter Stimme, dem persönlichen Recht **Geräteverzeichnis, Raumstatus, Anwesenheit und Gerätestopp** und mindestens Stufe 3 für Sprache, Geräte und Smart Home funktionieren zum Beispiel folgende Befehle.
 
 - „Hey Jarvis, welche Geräte sind online?“
+- „Hey Jarvis, suche alle Geräte.“ Die Antwort zählt die sichtbaren Einträge und die Online-Meldungen getrennt. Nur Administratoren hören auch die Anzahl der ARP-Hinweise.
+- „Hey Jarvis, hast du meinen Eureka gefunden?“ Mit dem persönlichen Saugerrecht nennt JARVIS den aktuellen Netzwerkfund und den MQTT-Status getrennt.
 - „Hey Jarvis, suche neue Geräte.“
 - Als Administrator „Hey Jarvis, welche VNC-Server sind online?“ JARVIS nennt die Anzahl und bis zu drei von dir vergebene Namen mit Raum.
 - Bei einer eindeutigen Rückfrage als Administrator „Raumklima im Wohnzimmer.“
@@ -164,16 +179,19 @@ Der Dienst sucht auch ohne Sprachbefehl und ohne geöffnete Oberfläche. Bei der
 
 | Verfahren | Umfang und Verhalten |
 | --- | --- |
-| DNS-SD über mDNS | Von 705 festen Diensttypen haben 173 eine besondere Zuordnung, beispielsweise zu Geräten, Protokollen oder Adaptern. Für 532 weitere kennt JARVIS den registrierten Dienstnamen und das Transportprotokoll. Ein bekannter Dienstname allein belegt kein bestimmtes Gerätemodell. |
+| DNS-SD über mDNS | Von 706 festen Diensttypen haben 174 eine besondere Zuordnung, beispielsweise zu Geräten, Protokollen oder Adaptern. Für 532 weitere kennt JARVIS den registrierten Dienstnamen und das Transportprotokoll. Ein bekannter Dienstname allein belegt kein bestimmtes Gerätemodell. |
 | Variable Dienstnamen | In jeder Runde fragt JARVIS nach den lokal angebotenen Typen gemäß [RFC 6763, Abschnitt 9](https://www.rfc-editor.org/rfc/rfc6763#section-9). Bei einem Typ wie `_creality-<Kennung>._udp.local.` sucht JARVIS in der Instanz und im lokalen Hostnamen nach bekannten Modellbezeichnungen. Die Anzeige übernimmt nur festgelegte Namen wie **Creality K2**. |
-| Antworten nur auf direkte Anfragen | 53 feste Profile werden in jeder Runde direkt abgefragt. Für 120 weitere wechseln die Abfragen in Gruppen von bis zu 16. Bei durchgehenden Antworten ist nach acht Runden, also etwa vier Minuten, jede Gruppe einmal an der Reihe gewesen. Ein gefundener Typ wird anschließend in jeder Runde geprüft. |
+| Antworten nur auf direkte Anfragen | 54 feste Profile einschließlich `_valetudo._tcp.local.` werden in jeder Runde direkt abgefragt. Für 120 weitere wechseln die Abfragen in Gruppen von bis zu 16. Bei durchgehenden Antworten ist nach acht Runden, also etwa vier Minuten, jede Gruppe einmal an der Reihe gewesen. Ein gefundener Typ wird anschließend in jeder Runde geprüft. |
 | Zusätzliche Diensttypen | Bis zu 96 zusätzliche Typen pro Runde. JARVIS merkt sich ihre Schreibweise bis zu 120 Sekunden nach dem letzten Hinweis im Arbeitsspeicher. Für den Online-Status ist immer eine frische Meldung nötig. Beim Wechsel der Schnittstellen wird die Liste verworfen. Ein gültiger, unbekannter Dienst kann als **Weiterer Netzwerkdienst** erscheinen. |
-| SSDP und UPnP | Neben der gezielten Suche nach Medienempfängern wertet JARVIS mit `ssdp:all` 44 weitere Dienst- und Gerätetypen aus. Dazu gehören TV-Dienste, Medienserver, Audio, Gateways, Beleuchtung und Scanner. Diese Einträge erlauben keine automatische Kopplung. |
-| Begrenzung | Pro Runde löst JARVIS bis zu 64 mDNS-Instanzen auf und veröffentlicht höchstens 64 Verzeichniseinträge mit jeweils bis zu acht Profilbezeichnungen. Bei vielen Antworten haben spezifische Geräte Vorrang. Ein Eintrag kann mehrere Protokolle enthalten. |
+| SSDP und UPnP | Neben Medienempfängern und `ssdp:all` fragt JARVIS gezielt `upnp:rootdevice` ab. So kann Valetudo auch ohne mDNS antworten. JARVIS prüft die Kennung, das Serverformat und den lokalen Pfad samt Absender, ohne die URL aufzurufen. Neben 44 festen Profilen erscheinen auch unbekannte UPnP-Geräte und Dienste mit gültiger Meldung. |
+| Passive Hinweise | Der Container liest bis zu 512 Zeilen aus `/proc/net/arp` im Hostnetz. Nur eindeutige dynamische Einträge auf den gewählten privaten Schnittstellen kommen infrage. Aktuelle Dienstmeldungen haben Vorrang. Fehlt die Tabelle, läuft die übrige Suche weiter. |
+| Begrenzung | Pro Runde löst JARVIS bis zu 64 mDNS-Instanzen auf und veröffentlicht höchstens 64 Dienstfunde mit bis zu acht Profilbezeichnungen sowie bis zu 64 zusätzliche ARP-Hinweise. Ein Eintrag kann mehrere Protokolle enthalten. |
 
 Die Kataloge liegen lokal im Web-Image. Für die Suche ist kein Internetzugang nötig. Die neuen Profile nutzen nur Dienstmeldungen mit einer eindeutigen lokalen IPv4-Adresse. JARVIS öffnet keine Sitzung zum gemeldeten Dienst und folgt keinen Adressen aus den Antworten. Der Suchdienst schreibt keine rohen Gerätekennungen, Hostnamen oder IP-Adressen ins Geräteverzeichnis. Für den vorhandenen Einrichtungsassistenten und freigegebene Sensoren gelten weiter deren getrennte Prüfungen und Datenwege.
 
 ### Öffentliche Quellen und Pflege
+
+Für Valetudo 2026.10.0 sind die [DNS-SD-Ankündigungen](https://github.com/Hypfer/Valetudo/blob/2026.10.0/backend/lib/NetworkAdvertisementManager.js) und das [SSDP-Antwortformat](https://github.com/Hypfer/Valetudo/blob/2026.10.0/backend/lib/utils/SSDPServer.js) maßgeblich.
 
 Die [Gerätegruppen](../app/discovery/profiles.py) und [UPnP-Zuordnungen](../app/discovery/upnp.py) werden im Projekt gepflegt. Die variablen Creality-Typen und die Erkennung der Modellbezeichnung K2 wurden zusätzlich an lokalen Ankündigungen überprüft. Im Repository stehen keine gerätespezifischen Kennungen aus diesem Test.
 
