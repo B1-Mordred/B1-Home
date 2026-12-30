@@ -157,7 +157,7 @@ async function refresh(){
     }
     window.cinemaUI?.update(s.cinema);
     window.deviceNoticeUI?.(s.newDevices);
-    if(s.memory)showMode(s.memory);
+    if(s.memory&&!settingsWrite)showMode(s.memory,true);
     if(s.dialogLearning)s.dialogLearning.voiceBrowser=s.voiceBrowser;
     window.dialogLearning?.status(s.dialogLearning,revision);
     showModelSupply(s.modelSupply);
@@ -991,7 +991,7 @@ document.addEventListener("DOMContentLoaded",()=>{
 });
 
 // Local owner-only memory controls. Render stored text literally.
-let libraryEpoch=0,memoryAction=0,pageOffset=0,settingsWrite=null;
+let libraryEpoch=0,memoryAction=0,pageOffset=0,settingsWrite=null,settingsBase=null;
 function projectInputs(ready){
   for(const field of $("settings").elements)field.disabled=!ready;
 }
@@ -1012,14 +1012,35 @@ function cleanFeed(){
 function clearLibrary(){
   window.cancelSetting($("settings"));
   settingsWrite=null;
+  settingsBase=null;
   projectInputs(false);
   libraryEpoch++;$("results").removeAttribute("aria-busy");viewState($("memoryStatus"),"");$("confirm").close();$("library").close();
   for(const id of ["results","scopes","skillList","lessons","stats","minderror","preview","mindstate"])$(id).replaceChildren();
   for(const id of ["scope","find","fact"])$(id).value="";
   $("dictation").checked=$("private").checked=false;
 }
-function showMode(info){
-  if(settingsProject!==(info.private?null:info.project))memoryAction++;
+function showMode(info,fromStatus=false){
+  const {project,private:privateMode,voiceMemory}=info;
+  const changed=settingsBase&&(settingsBase.project!==project||
+    settingsBase.private!==privateMode||settingsBase.voiceMemory!==voiceMemory);
+  if(changed){
+    memoryAction++;
+    if(fromStatus){
+      // Another tab changed this session. A pending GET may still describe the old project.
+      libraryEpoch++;
+      projectInputs(false);
+      $("mindcontents").hidden=true;
+      if(project!==settingsBase.project||privateMode)$("find").value=$("fact").value="";
+      if($("library").open){
+        window.cancelSetting($("settings"));
+        $("confirm").close();
+        $("results").removeAttribute("aria-busy");
+        viewState($("memoryStatus"),"");
+        $("minderror").textContent="Einstellungen in einem anderen Tab geändert. Bitte schließen und erneut öffnen.";
+      }
+    }
+  }
+  settingsBase={project,private:privateMode,voiceMemory};
   settingsProject=info.private?null:info.project;
   $("work").disabled=!info.desk;
   window.consoleUI.scope(info);
@@ -1212,7 +1233,8 @@ function otherDraft(){
 }
 $("settings").onsubmit=async e=>{
   e.preventDefault();
-  if($("scope").disabled||settingsWrite)return;
+  if($("scope").disabled||settingsWrite||!settingsBase)return;
+  const expected=settingsBase;
   const turn=++memoryAction,view=libraryEpoch,project=$("scope").value.trim();
   const privateMode=$("private").checked,voiceMemory=$("dictation").checked;
   const current=()=>active&&$("library").open&&view===libraryEpoch&&turn===memoryAction&&
@@ -1229,7 +1251,7 @@ $("settings").onsubmit=async e=>{
     projectInputs(false);
     $("mindcontents").hidden=true;
     viewState($("memoryStatus"),"Übernehme Einstellungen …","loading");
-    const state=await (await api("knowledge",{action:"settings",project,private:privateMode,voiceMemory})).json();
+    const state=await (await api("knowledge",{action:"settings",project,private:privateMode,voiceMemory,expected})).json();
     if(settingsWrite!==turn||!active)return;
     settingsWrite=null;
     window.dialogLearning?.reset();

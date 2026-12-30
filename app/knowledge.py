@@ -361,7 +361,7 @@ class Knowledge:
             raise ValueError()
         offset=max(0,min(100000,int(req.query.get("offset","0"))))
         v=await self.vector(text)
-        if session["project"]!=scope or session["private"]:
+        if session["project"]!=scope or session["private"] or session["voiceMemory"]!=result["voiceMemory"]:
             return fail(409,"Gespräch hat sich geändert. Bitte erneut laden.")
         db=self.store.db
         rows=self.store.search(scope,text,v,limit=21,offset=offset)
@@ -389,6 +389,13 @@ class Knowledge:
         if session["busy"]:
             return fail(409,"Erst die laufende Antwort beenden.")
         if op=="settings":
+            # Compare before revoking anything. Older clients do not send a snapshot.
+            if "expected" in data:
+                expected=data["expected"]
+                if (not isinstance(expected,dict) or set(expected)!={"project","private","voiceMemory"}
+                        or expected["project"]!=scope or expected["private"] is not session["private"]
+                        or expected["voiceMemory"] is not session["voiceMemory"]):
+                    return fail(409,"Einstellungen haben sich geändert. Bitte erneut laden.")
             p=memory.project(data["project"])
             if any(type(data.get(k)) is not bool for k in ("private","voiceMemory")):
                 raise ValueError()

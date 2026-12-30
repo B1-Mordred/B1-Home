@@ -119,6 +119,60 @@ class Browser(baseline.Browser):
             [list(TYPES), variants],
         )
 
+    async def test_settings_write_across_reopening_and_external_change(self):
+        async with async_playwright() as pw:
+            browser = await pw.chromium.launch(headless=True, executable_path=os.getenv("CHROMIUM"),
+                args=["--disable-dev-shm-usage","--disable-gpu","--disable-background-networking"])
+            try:
+                context = await browser.new_context()
+                page = await context.new_page()
+                page.set_default_timeout(10000)
+                await page.goto(str(self.site.make_url("/")))
+                await page.fill("#code", integration.secret("login"))
+                await page.click("#login button")
+                await page.click("#prefs")
+                await page.click("#knowledge")
+                scope = page.locator("#scope")
+                await expect(scope).to_be_editable()
+                ready, release = asyncio.Event(), asyncio.Event()
+                posted = []
+
+                async def hold(route):
+                    posted.append(route.request.post_data_json["expected"]["project"])
+                    ready.set()
+                    await release.wait()
+                    await route.continue_()
+
+                await page.route("**/api/knowledge", hold)
+                try:
+                    await page.fill("#scope", "Zweitprojekt")
+                    await page.click("#settings button")
+                    await asyncio.wait_for(ready.wait(), 5)
+                    await page.click("#library form[method=dialog] button")
+                    await page.click("#knowledge")
+                    await expect(page.locator("#settings :disabled")).to_have_count(4)
+                    await expect(page.locator("#mindcontents")).to_be_hidden()
+                finally:
+                    release.set()
+                await expect(scope).to_be_editable()
+                await expect(scope).to_have_value("Zweitprojekt")
+                self.assertEqual(posted, ["Allgemein"])
+                await page.unroute("**/api/knowledge", hold)
+                # Another page with the same browser cookie changes only voice memory.
+                other = await context.new_page()
+                await other.goto(str(self.site.make_url("/")))
+                await other.evaluate("""async()=>await api("knowledge",{action:"settings",project:"Zweitprojekt",
+                    private:false,voiceMemory:true}).then(r=>r.json())""")
+                await page.evaluate("()=>refresh()")
+                await expect(scope).to_be_disabled()
+                await expect(page.locator("#minderror")).to_contain_text("anderen Tab")
+                await page.click("#library form[method=dialog] button")
+                await page.click("#knowledge")
+                await expect(scope).to_be_editable()
+                await expect(page.locator("#dictation")).to_be_checked()
+            finally:
+                await browser.close()
+
     async def test_plan_views(self):
         """Real project switches, a synthetic SH3D import and read-only room views."""
         import io

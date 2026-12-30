@@ -18,6 +18,8 @@ Eine ausstehende Bestätigung gehört zur geöffneten Ansicht von „Gedächtnis
 
 „Vergessen“ lässt den Entwurf unter „Angabe hinzufügen“ stehen. Nach erfolgreichem Hinzufügen leert sich das Feld nur, wenn Text und Art noch der bestätigten Angabe entsprechen.
 
+Wenn ein anderer Tab dieser Anmeldung inzwischen Projekt, Privatmodus oder Sprachgedächtnis geändert hat, öffne die Ansicht neu. Beim Speichern vergleicht JARVIS die zuvor angezeigten Einstellungen mit dem aktuellen Stand. Bei einer Abweichung bleibt die neuere Wahl bestehen. Schließe vor einem Projektwechsel offene Entwürfe ab.
+
 ## Was JARVIS speichert
 
 | Bereich | Inhalt und Lebensdauer |
