@@ -25,17 +25,18 @@ CREDENTIAL = re.compile(
 # of arbitrary lower-case words is insufficient evidence of an amount.
 _MEASURE = re.compile(
     r"\b[a-zA-ZäöüÄÖÜß]{1,39}[a-zäöüß]{2} (?P<number>[1-9][0-9]{1,2}) "
-    r"(?=(?i:kilogramm|gramm|milligramm|kg|mg|g|liter|milliliter|ml|meter|kilometer|km|"
-    r"sekunden?|minuten?|stunden?|uhr|tage?|wochen?|monate?|jahre?|grad|euro|cent|prozent|stück|portionen?)\b)"
+    r"(?=(?P<unit>(?i:kilogramm|gramm|milligramm|kg|mg|g|liter|milliliter|ml|meter|kilometer|km|"
+    r"sekunden?|minuten?|stunden?|uhr|tage?|wochen?|monate?|jahre?|grad|euro|cent|prozent|stück|portion(?:en)?))\b)"
 )
 _COUNT = re.compile(
     r"\b(?:[Ss]ind|[Bb]leiben|[Vv]erbleiben|[Ll]iegen|[Hh]ast|[Hh]aben|[Nn]och|[Ii]nsgesamt|[Zz]usammen) "
-    r"(?P<number>[1-9][0-9]{1,2}) (?=(?:[a-zäöüß]{2,18} ){0,2}[A-ZÄÖÜ][a-zäöüß]{2,34}\b)"
+    r"(?P<number>[1-9][0-9]{1,2}) (?=(?P<unit>(?:[a-zäöüß]{2,18} ){0,2}[A-ZÄÖÜ][a-zäöüß]{2,34})\b)"
 )
-_TIME = re.compile(r"\b(?:[Uu]m|[Ii]n) (?P<number>[0-9]{2}) (?=(?:Uhr|Minuten|Sekunden|Stunden)\b)")
+_TIME = re.compile(r"\b(?:[Uu]m|[Ii]n) (?P<number>[0-9]{2}) (?=(?P<unit>Uhr|Minuten|Sekunden|Stunden)\b)")
 # Spaces and hyphens between digits must not turn a numeric identifier into
 # a measurement followed by unrelated short groups.
 _GROUPED = re.compile(r"\b\d{2,3} (?:[A-Za-z]{1,9} )?\d(?:[\s-]?\d){3}")
+_TRAILING_DIGITS = re.compile(r"[\s-]+\d(?:[\s-]*\d){3}")
 _PART = re.compile(r"\b[a-zA-Z]{3,8}(?P<number>[0-9]{3,5})\b")
 
 
@@ -54,7 +55,13 @@ def spoken_secret(text, *, part=""):
     else:
         # Only a separate number embedded in ordinary words. A packed identifier
         # or a stand-alone bank prefix must still block the whole utterance.
-        allowed = {m.start("number") for pattern in (_MEASURE, _COUNT, _TIME) for m in pattern.finditer(text)}
+        allowed = set()
+        for pattern in (_MEASURE, _COUNT, _TIME):
+            for m in pattern.finditer(text):
+                # Use the actual end of the phrase, including long units and adjectives.
+                if _TRAILING_DIGITS.match(text, m.end("unit")):
+                    return True
+                allowed.add(m.start("number"))
     return any(m.start("number") not in allowed for m in _BANK.finditer(text))
 
 

@@ -70,12 +70,23 @@ class Numbers(unittest.TestCase):
         self.assertFalse(spoken_secret("Eine Tür mit Codecs für Sprache."))
 
     def test_grouping_does_not_change_the_decision_after_a_unit(self):
-        for prefix in ("xnl 23 Tage ", "Versuch 23 Tage "):
+        units = ("Kilogramm Gramm Milligramm kg mg g Liter Milliliter ml Meter Kilometer km Sekunde Sekunden "
+                 "Minute Minuten Stunde Stunden Uhr Tag Tage Woche Wochen Monat Monate Jahr Jahre Grad Euro "
+                 "Cent Prozent Stück Portion Portionen").split()
+        prefixes = ["Versuch 23 " + unit for unit in units]
+        prefixes.extend(("xnl 23 Tage", "xnl 23 Milligramm", "Es bleiben 23 rote Kugeln",
+                         "Es sind 23 schöne rote Würfel", "Es sind 23 Knöpfe", "um 12 Uhr", "In 20 Minuten"))
+        for prefix in prefixes:
             for tail in ("1234567890", "1234 5678 90", "12 34 56 78 90", "1 2 3 4 5 6 7 8 9 0",
-                         "12-34-56-78-90", "12 3 45 67 89 0"):
-                with self.subTest(prefix=prefix,tail=tail):
-                    self.assertTrue(spoken_secret(prefix+tail))
-        self.assertFalse(spoken_secret("Der Versuch dauert 23 Tage und weitere 12 Stunden."))
+                         "12-34-56-78-90", "12 3 45 67 89 0", "  1234  5678  90", "-1234-5678-90"):
+                with self.subTest(prefix=prefix, tail=tail):
+                    self.assertTrue(spoken_secret(prefix + " " + tail))
+        for phrase in ("Der Versuch dauert 23 Tage und weitere 12 Stunden.",
+                       "Es bleiben 23 rote Kugeln nach dem Versuch.", "Für 23 Milliliter genügen zwei Löffel.",
+                       "Es sind 23 schöne rote Würfel und 18 grüne Kugeln.",
+                       "Nutze für 23 Portionen größere Schüsseln."):
+            with self.subTest(phrase=phrase):
+                self.assertFalse(spoken_secret(phrase))
 
     def test_local_repair_does_not_relax_ocr_or_external_queries(self):
         phrase = "Wie viele BME280 sind noch auf Lager?"
