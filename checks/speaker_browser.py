@@ -89,6 +89,45 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
             finally:
                 await browser.close()
 
+    async def test_verified_voice_labels_do_not_replace_or_repeat_the_answer(self):
+        self.register(rights=["context"])
+        await self.arm("browser")
+        self.front.cache = (float("inf"), dict(voice=True, fast=True, quality=False, hermes=False))
+        examples = (
+            ({}, "lokal"),
+            ({"voiceRoute":"fast"}, "Kurzchat"),
+            ({"voiceRoute":"fast", "analysisIdle":True}, "Kurzchat · Analyse ruht"),
+            ({"voiceRoute":"deep"}, "Lokale Analyse"),
+            ({"voiceRoute":"fallback"}, "Kurzchat · Analyse nicht verfügbar"),
+            ({"voiceRoute":"web"}, "Web"),
+            ({"voiceRoute":"blocked"}, "Quellenfreigabe"),
+        )
+        async with async_playwright() as pw:
+            browser = await pw.chromium.launch(headless=True, executable_path=os.getenv("CHROMIUM"),
+                args=["--disable-dev-shm-usage","--disable-gpu","--mute-audio"])
+            try:
+                page = await browser.new_page(reduced_motion="reduce")
+                page.set_default_timeout(10000)
+                url = str(self.site.make_url("/"))
+                await page.context.add_cookies([{"name":"b1home", "value":self.sid, "url":url}])
+                await page.add_init_script('localStorage.setItem("b1.voice.wake","off");localStorage.setItem("b1.voice.speak","off");')
+                await page.goto(url)
+                await page.wait_for_function('()=>voiceUI.mode()==="verified"')
+                async def reply(route):
+                    await route.fulfill(json=dict(meta, answer=text))
+                await page.route("**/api/voice-command", reply)
+                for width in (1260, 360):
+                    await page.set_viewport_size({"width":width, "height":920})
+                    for index, (meta, label) in enumerate(examples):
+                        text = f"Antwort {width} {index}"
+                        await page.evaluate('s=>voiceUI.command(new Uint8Array(96000).fill(1),s,"0","")', self.h.serial)
+                        row = page.locator("#feed article").last
+                        self.assertEqual(await row.locator("small").text_content(), "JARVIS · " + label)
+                        self.assertEqual(await row.locator("p").text_content(), text)
+                        self.assertTrue(await row.evaluate("el=>el.scrollWidth <= el.clientWidth+1"))
+            finally:
+                await browser.close()
+
     async def test_keyboard_reaches_composer_on_small_screens(self):
         async with async_playwright() as pw:
             browser = await pw.chromium.launch(

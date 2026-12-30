@@ -578,7 +578,10 @@ class Verified(v8.base.Rig, unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):
             await speak("Langsamer")
         self.up.message = {"content":"Eine optische Vorrichtung."}
-        self.assertIn("optische Vorrichtung",(await speak("Was ist ein Teleskop?"))["text"])
+        response = await speak("Was ist ein Teleskop?")
+        self.assertIn("optische Vorrichtung", response["text"])
+        self.assertEqual(response["voiceRoute"], "fast")
+        self.assertNotIn("Kurzchat", response["text"])
 
     async def test_room_handoff_fallback_uses_verified_profile(self):
         rights = ["context","handoff","research","autoWeb"]
