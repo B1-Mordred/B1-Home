@@ -13,7 +13,7 @@ from unittest.mock import patch, AsyncMock
 
 from aiohttp import web
 from aiohttp.test_utils import TestServer,TestClient
-from app import local_profiles, model_context, model_manager as mm, model_trials as trials, resources, router
+from app import local_profiles, model_context, model_control, model_manager as mm, model_trials as trials, resources, router
 from app.common import auth
 from deploy import model_link, model_pool
 
@@ -312,6 +312,57 @@ class Routing(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(restored.complete("analysis"))
         self.assertTrue(restored.excluded("analysis", "dialog"))
         self.assertTrue(restored.excluded("analysis", "selection"))
+
+    async def test_pending_analysis_blocks_automatic_routes_until_the_last_new_result(self):
+        path = self.base / "ratings.json"
+        self.enterContext(patch.dict(os.environ, B1_PREFER_GPU="true"))
+        prefs = dict(model_control.DEFAULT, effective=3)
+        passed = [[True, "", 200] for _ in mm.TRIALS]
+
+        def check_blocked(manager):
+            report = manager.report()
+            row = next(r for r in report["models"] if r["name"] == "analysis")
+            self.assertTrue(row["fits"] and report["preferGPU"])
+            self.assertEqual({model_control.choose(report, prefs, t).name for t in trials.TASKS}, {"fast"})
+            self.assertTrue(row["reviewDue"])
+            self.assertTrue(all(g["excluded"] for g in row["groups"].values()))
+
+        # A requested retest erases the prior score before the first new answer.
+        self.mgr.rows["analysis"] = passed.copy()
+        self.mgr.created["analysis"] = int(time.time())
+        self.mgr.restart()
+        reset = json.loads(path.read_text())
+        self.assertEqual(reset["pending"], ["analysis"])
+        self.assertEqual(reset["ratings"], {})
+        for grading in (4, 5, 6):
+            for mixed in (False, True):
+                with self.subTest(grading=grading, mixed=mixed):
+                    ratings = {"fast": [int(time.time()), passed]} if mixed else {}
+                    path.write_text(json.dumps(dict(reset, grading=grading, ratings=ratings)))
+                    restored = mm.Manager(self.core)
+                    check_blocked(restored)
+                    self.assertTrue(restored.saved)
+                    self.assertEqual(restored.complete("fast"), mixed and grading in (4, 5))
+                    self.assertEqual("fast" in restored.review_due, mixed and grading == 6)
+                    restored.save()
+                    self.mgr = mm.Manager(self.core)
+                    self.mgr.rows["analysis"] = passed[:-1]
+                    check_blocked(self.mgr)
+                    self.assertTrue(await self.mgr.run_trial("analysis", self.mgr.probe_one))
+                    fresh = mm.Manager(self.core)
+                    self.assertNotIn("analysis", fresh.review_due)
+                    self.assertTrue(fresh.complete("analysis"))
+                    report = fresh.report()
+                    self.assertEqual({model_control.choose(report, prefs, t).name for t in trials.TASKS}, {"analysis"})
+
+    async def test_future_grading_without_analysis_keeps_first_install_distinct(self):
+        path = self.base / "ratings.json"
+        path.write_text(json.dumps(dict(config=self.mgr.signature, grading=6, pending=["fast"], ratings={})))
+        m = mm.Manager(self.core)
+        self.assertEqual(m.review_due, {"fast"})
+        self.assertFalse(m.complete("analysis"))
+        self.assertTrue(model_control.primary(m.report(), "dialog"))
+        self.assertFalse(model_control.primary(m.report(), "selection"))
 
     async def test_invalid_or_expired_v4_results_never_qualify(self):
         path = self.base / "ratings.json"
