@@ -30,6 +30,7 @@ from . import dialogue
 from .dialogue import DIRECT_REPLY, FastReply, NoFinalAnswer, Visible, conversation, direct_answer, route, spoken
 
 SID = web.RequestKey("sid", str)
+CPU_BEFORE_AGENT = object()
 STATIC = Path(__file__).parent / "static"
 ROUTER = "http://router:8080/v1"
 HERMES = "http://hermes:8642"
@@ -851,8 +852,13 @@ class Front:
                 managed = automatic_text and (mode=="fast" or
                           mode=="analysis" and model_profile.prefer_gpu()
                           and model_control.settings(self.desk, session["project"])["effective"]>=2)
-                result=await self.respond(req, session, mode, text, recalled,skill,enabled,source,start,
+                result=await self.respond(req, session, mode, text, list(recalled),skill,enabled,source,start,
                                           grant=grant,managed=managed)
+                if result is CPU_BEFORE_AGENT:
+                    # The gate saw no conversation data and Hermes was not called.
+                    # Rebuild from the original question under the short CPU budget.
+                    result=await self.respond(req,session,"fast",text,recalled,skill,enabled,source,start,
+                                              grant=grant,managed=True,cpu_only=True)
             except (TimeoutError,aiohttp.ClientError,OSError):
                 if enabled:
                     self.mind.finish(session,source,text,"",mode,(time.monotonic()-start)*1000,skill,True)
@@ -942,7 +948,8 @@ class Front:
         await send(out, b"[DONE]")
         return out
 
-    async def respond(self, req, session, mode, text, recalled, skill, enabled, source, start, *, grant=None, managed=False):
+    async def respond(self, req, session, mode, text, recalled, skill, enabled, source, start, *,
+                      grant=None, managed=False, cpu_only=False):
         fast = mode == "fast"
         text_analysis = False
         trace=req.get(DIALOG_TRACE)
@@ -965,26 +972,29 @@ class Front:
             def guard():
                 if not current():
                     raise NoFinalAnswer()
-            task="logic" if not fast or model_control.NUMERIC.search(text) else "dialog"
+            task="logic" if cpu_only or not fast or model_control.NUMERIC.search(text) else "dialog"
             observation = {"trace": trace} if trace and trace.coaching else {}
             if not fast:
                 # The health check can yield to a new benchmark or model block.
                 # Choose afterwards, including before the first handoff to Hermes.
                 state=await self.state()
                 guard()
-            selected=await model_control.select(self.desk,project,task,**observation)
+            if cpu_only:
+                selected=model_control.Route("fast",task,"CPU-Reserve",prefs["effective"])
+            else:
+                selected=await model_control.select(self.desk,project,task,**observation)
             guard()
             if not fast:
                 # Automatic complex text only. Never replay a request to an agent.
                 allowed=selected.name=="analysis" and state.get("quality") and not state.get("gpuWaiting")
                 if allowed and self.analysis_limit(session)>=3 and not state.get("textAnalysis"):
-                    allowed=bool(state.get("hermes")) and await model_status.admit_agent(self)
-                    guard()
+                    allowed=bool(state.get("hermes"))
                 if allowed:
                     selected=None
                 elif len(text.encode())<=4800:
                     selected=model_control.Route("fast",task,"CPU-Reserve",selected.level)
                     mode,fast="fast",True
+                    cpu_only=True
                 else:
                     return fail(503, "Analyse derzeit nicht bereit. Für die CPU-Reserve bitte die Eingabe kürzen.")
         use_character = fast and not self.remote and not session["private"] and not authorized(req, self.probe_key)
@@ -1064,6 +1074,8 @@ class Front:
                                              skill=bool(skill), profile=bool(selected_context))
         budget=self.governor.view()["fast" if fast else "analysis"]
         data["messages"] = conversation(session["history"], system, prompt, budget)
+        if cpu_only and not model_context.fits(data,model_context.SMALL):
+            return fail(413, "Für die CPU-Reserve ist der Kontext zu lang. Bitte die Eingabe kürzen.")
         kept=len(data["messages"])-2
         reserve=None
         if selected and selected.name=="analysis":
@@ -1109,6 +1121,18 @@ class Front:
                 return await stack.enter_async_context(self.http.post(url+"/chat/completions", json=body,
                         headers=credentials, allow_redirects=False, timeout=360))
 
+            if managed:
+                guard()
+                if not fast and not text_analysis:
+                    # Admit only after context assembly. Budget the round trip and
+                    # the final rights check inside the router's three-second hold.
+                    deadline=time.monotonic()+2
+                    allowed=await model_status.admit_agent(self)
+                    guard()
+                    if not allowed or time.monotonic()>=deadline:
+                        if len(text.encode())<=4800:
+                            return CPU_BEFORE_AGENT
+                        return fail(503, "Analyse derzeit nicht bereit. Für die CPU-Reserve bitte die Eingabe kürzen.")
             src=await submit(data,headers)
             if (reserve and src.status in (429,503) and src.headers.get("X-B1-Admission")=="not-sent"):
                 guard()

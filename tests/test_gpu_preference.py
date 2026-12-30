@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 import time
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from app import model_context, model_control, model_manager, model_profile, router
@@ -232,6 +233,49 @@ class ReferenceSwitch(base.Rig, unittest.IsolatedAsyncioTestCase):
             res=await self.post("chat",prompt="Vergleiche Rot und Blau.",mode="auto",source="typed",skipAutoSearch=True)
             self.assertNotEqual(res.status,200)
             await res.read()
+        self.assertFalse(self.up.requests)
+        self.assertFalse(self.front.sessions[self.sid]["history"])
+
+    async def test_automatic_agent_rechecks_after_context_and_rejects_expired_admission(self):
+        self.cap(3)
+        conversation=webapp.conversation
+        admit=model_control.model_status.admit_agent
+        for late in (False,True):
+            delay=0
+            clock=SimpleNamespace(monotonic=lambda:time.monotonic()+delay,time=time.time)
+            def change():
+                nonlocal delay
+                delay=4
+                self.m.restart()
+            def slow(*args):
+                result=conversation(*args)
+                if not late and not delay:
+                    change()
+                return result
+            async def waiting(front):
+                ok=await admit(front)
+                if late and ok:
+                    change()
+                return ok
+            with self.subTest(late=late),patch.object(webapp,"time",clock), \
+                    patch.object(model_manager,"time",clock),patch.object(webapp,"conversation",side_effect=slow), \
+                    patch.object(model_control.model_status,"admit_agent",side_effect=waiting):
+                await self.chat("Vergleiche Rot und Blau.")
+                self.assertIn("analysis",self.m.review_due)
+                self.assertEqual([body["model"] for _,body in self.up.requests],[CPU])
+                self.assertNotIn("tools",self.up.requests[0][1])
+                self.assertEqual(self.front.sessions[self.sid]["last"],"fast")
+            self.up.requests.clear()
+            self.m.review_due.clear()
+            self.m.rows["analysis"]=[[True,"",700] for _ in model_manager.TRIALS]
+            self.m.created["analysis"]=int(time.time())
+
+    async def test_refused_agent_never_shortens_a_profile_or_an_oversize_question(self):
+        self.cap(3)
+        with patch.object(model_control.model_status,"admit_agent",return_value=False):
+            await self.chat("Vergleiche "+"abc "*1300,status=503)
+            with patch("app.partner.coach.context",return_value="Testprofil"+"例"*1350):
+                await self.chat("Vergleiche "+"äö "*860+"A?",status=413)
         self.assertFalse(self.up.requests)
         self.assertFalse(self.front.sessions[self.sid]["history"])
 
