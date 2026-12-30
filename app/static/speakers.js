@@ -388,17 +388,19 @@ window.voiceUI=(()=>{
     const level=element("select");
     level.setAttribute("aria-label","Sprachoptimierung für "+person.name);
     ["0 · Aus","1 · Nur messen","2 · Empfehlen","3 · Erkenner automatisch wählen","4 · Aus Korrekturen lernen"].forEach((label,i)=>{
-      const option=new Option(label,String(i));option.disabled=i>Math.min(person.level,state.cap);
+      const option=new Option(label,String(i));option.disabled=i>(t.revision?person.level:Math.min(person.level,state.cap));
       level.add(option);
     });
     level.value=String(t.level);
     const label=element("label","Persönliche Obergrenze");label.append(level);box.append(label,
       element("small","Vergleichswerte bleiben bis zu 30 Tage seit der letzten Messung verschlüsselt auf B1. Keine Aufnahmen oder Gesprächsinhalte. Stufe 4 benötigt Antwortvorlieben und Gedächtnisstufe 4."));
+    if(t.revision)box.append(element("small","Vorgabe Stufe "+t.level+" · wirksam bis Stufe "+t.effective+
+      ". Die Obergrenze ändert keine Werkzeugrechte. Messungen benötigen Sprache und Gedächtnis ab Stufe 2."));
     const editRow=element("div",undefined,"row");
     editRow.append(actionButton("Stufe speichern",()=>run(async mark=>{
       const n=Number(level.value);
       if(!await confirmVoice(n?"Sprachoptimierung bis Stufe "+n+" für dieses Profil zulassen? Die bestehenden Rechte bleiben wirksam.":"Optimierung stoppen und die Messwerte dieses Profils löschen?"))return;
-      await authenticated("speechLevel",{id:person.id,level:n,consent:true});
+      await authenticated("speechLevel",{id:person.id,level:n,consent:true,...(n&&t.revision?{revision:t.revision}:{})});
       await load(mark);if(valid(mark))notice("Sprachoptimierung gespeichert.");
     })),actionButton("Messwerte löschen",()=>run(async mark=>{
       if(!await confirmVoice("Vergleiche und Lernwerte dieses Profils löschen? Aktive Erkennerwahl fällt auf den Basisbetrieb zurück."))return;

@@ -22,7 +22,7 @@ def proof(life, p, s, a):
     t = w.displays
     t.prune()
     (r,) = [x for x in t.clients.values() if x["p"] == p and x["name"] == a["name"] and x["s"] is s]
-    if not t.enabled or time.monotonic() - r["last"] > 12:
+    if r.get("personal_only") or not t.enabled or time.monotonic() - r["last"] > 12:
         raise ValueError()
     room = h.rooms(p)[r["room"]]
     devices = a["devices"]

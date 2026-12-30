@@ -178,7 +178,10 @@ class World:
 
     def state(self, p, s):
         level = self.level(p)
+        setup = stations.can_configure(self, p, s)
         if not level or not self.valid(p, s):
+            if setup:
+                return dict(enabled=True, level=0, terminalSetup=True, **stations.panel(self, p, s))
             return dict(enabled=self.enabled, level=0)
         g = model.graph(self.d, p)
         issues = self.issues(p)
@@ -186,6 +189,7 @@ class World:
         return dict(
             enabled=True,
             level=level,
+            terminalSetup=setup,
             graph=g,
             labels=worldlab.CARDS,
             modes={k: v[0] for k, v in model.MODES.items()},
@@ -358,9 +362,11 @@ class World:
         )
 
     def preview(self, p, s, op, a):
-        if op not in LABEL or not self.valid(p, s):
+        setup = (op in ("station", "pair") and stations.can_configure(self, p, s))
+        if op not in LABEL or not (setup or self.valid(p, s)):
             raise ValueError()
-        self.require(p, 2)
+        if not setup:
+            self.require(p, 2)
         if op == "session":
             self.require(p, 2, "plan")
             plan = self.draft(p, a)
@@ -498,9 +504,13 @@ class World:
 
     async def request(self, p, s, data):
         if not self.valid(p, s):
-            if data.get("verb") == "view":
+            if data.get("verb") in ("view", "pulse", "pair", "station", "stationRevoke") and stations.can_configure(self, p, s):
+                if data["verb"] in ("view", "pulse"):
+                    return self.state(p, s)
+            elif data.get("verb") == "view":
                 return dict(level=0, enabled=self.enabled)
-            raise ValueError()
+            else:
+                raise ValueError()
         op = data["verb"]
         a = data.get("value", {})
         if op == "view":

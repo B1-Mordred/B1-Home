@@ -40,6 +40,16 @@ class Displays:
         self.limit = collections.deque()
         self.runner = None
 
+    def connection_allowed(self, r, pending):
+        p, s = r["p"], r["s"]
+        if pending and r.get("fixed") and stations.can_configure(self.w, p, s):
+            return True
+        if not self.w.valid(p, s):
+            return False
+        if r.get("personal_only"):
+            return stations.personal_input(self.w, p, s, r)
+        return self.w.level(p, "terminals") >= (4 if r.get("fixed") else 3)
+
     def prune(self):
         now = time.monotonic()
         self.requests = {k: v for k, v in self.requests.items() if v[1] > now}
@@ -54,8 +64,7 @@ class Displays:
                 if (
                     now >= r["expires"]
                     or r["epoch"] != self.w.epoch(r["p"])
-                    or not self.w.valid(r["p"], r["s"])
-                    or self.w.level(r["p"], "terminals") < (4 if r.get("fixed") else 3)
+                    or not self.connection_allowed(r, store is self.waiting)
                 ):
                     self.drop(r["p"], r["name"])
 
@@ -114,7 +123,9 @@ class Displays:
         ]
 
     def validate(self, p, s, op, a):
-        self.w.require(p, 3, "terminals")
+        setup = op == "pair" and a.get("fixed") is True and stations.can_configure(self.w, p, s)
+        if not setup:
+            self.w.require(p, 3, "terminals")
         self.prune()
         if not self.enabled:
             raise ValueError()
@@ -123,15 +134,17 @@ class Displays:
             raise ValueError()
         if op == "pair":
             c.fields(a, ("name", "room", "minutes", "talk", "camera", "request", "profile", "fixed"))
-            info = stations.registration(self.w, p, a)
+            info = stations.registration(self.w, p, a, setup=setup)
+            if setup:
+                info += "\nKopplung allein schaltet keine Nutzung frei. Die Werkzeugstufen bleiben unverändert."
             label = a.get("request", "")
             if "request" in a and label not in self.requests:
                 raise ValueError()
             room = c.label(a["room"])
             minutes = c.integer(a["minutes"], 2, 60)
-            if c.flag(a["talk"]):
+            if c.flag(a["talk"]) and not setup:
                 self.w.require(p, 3, "speakers")
-            if c.flag(a["camera"]):
+            if c.flag(a["camera"]) and not setup:
                 self.w.require(p, 3, "vision", "cameras")
             registered = self.w.db.execute("SELECT COUNT(*) FROM world_stations").fetchone()[0]
             if (
@@ -148,6 +161,8 @@ class Displays:
             )
         c.fields(a, ("name", "note", "objects", "dialog", "key"))
         ((digest, r),) = [(k, v) for k, v in self.clients.items() if v["name"] == name and v["p"] == p]
+        if r.get("personal_only"):
+            raise ValueError()
         if "key" in a and a["key"] != self.w.d.rights.key("terminal", digest):
             raise ValueError()
         if time.monotonic() - r["last"] > 12 or r["s"] is not s:
@@ -296,12 +311,21 @@ class Displays:
     def personal_voice(self, r, person):
         from ..speakers import personal
 
-        return (personal.private_station(r) and self.w.level(r["p"], "terminals") == 4
+        return (personal.private_station(r)
+                and (self.w.level(r["p"], "terminals") == 4 or r.get("personal_only")
+                     and stations.personal_input(self.w, r["p"], r["s"], r))
                 and personal.eligible(self.w.d.front.speakers, r["p"], person))
 
     def speech_allowed(self, r, person, workspace):
+        if r.get("personal_only"):
+            return self.personal_voice(r, person)
         return (voice_access(person, workspace) or self.personal_voice(r, person)
                 or self.light_access(r, person))
+
+    def speech_input(self, r):
+        if r.get("personal_only"):
+            return stations.personal_input(self.w, r["p"], r["s"], r)
+        return self.w.level(r["p"], "speakers", "terminals") >= 3
 
     def handsfree(self, r):
         hub = getattr(self.w.d.front, "speakers", None)
@@ -309,7 +333,7 @@ class Displays:
         source = "term/" + r["name"]
         workspace = self.focus.get(p, {}).get("identity") == r["identity"]
         return bool(r["talk"] and hub and hub.project == p and hub.valid() and not hub.enrollment
-                    and source in hub.sources and self.w.level(p, "speakers", "terminals") >= 3
+                    and source in hub.sources and self.speech_input(r)
                     and any(self.speech_allowed(r, person, workspace) for person in hub.vault.profiles(p)))
 
     async def wake(self, r, clip, *, output=False):
@@ -370,7 +394,8 @@ class Displays:
         from ..speakers import personal, terminal
 
         p = r["p"]
-        self.w.require(p, 3, "speakers", "terminals")
+        if not self.speech_input(r):
+            raise ValueError()
         source = "term/" + r["name"]
         hub = self.w.d.front.speakers
         serial = hub.serial
@@ -382,9 +407,8 @@ class Displays:
         sharing_revision = r.get("sharing_revision", 0)
 
         def check(*, delivered=False):
-            self.w.require(p, 3, "speakers", "terminals")
             if (
-                self.access(r)[0] is not view
+                not self.speech_input(r) or self.access(r)[0] is not view
                 or r["identity"] != identity or r["p"] != p or not r["talk"]
                 or "term/" + r["name"] != source
                 or r.get("shared",False)!=shared
@@ -466,6 +490,8 @@ class Displays:
 
             personal_input = self.personal_voice(r, person)
             if practice and practice["source"]==source:
+                if r.get("personal_only"):
+                    raise ValueError()
                 if shared:
                     raise ValueError()
                 await optimizer.room_sample(practice,channel,person,raw,check)
@@ -538,6 +564,8 @@ class Displays:
                     ctx.station = r
                     reply = await personal.respond(ctx, text)
                 if reply is None:
+                    if r.get("personal_only"):
+                        raise ValueError()
                     self.w.require(p, 3, "speakers", "terminals")
                     if not (voice_access(person, view is not None) or self.light_access(r, person)):
                         raise ValueError()
@@ -623,7 +651,8 @@ class Displays:
             raise ValueError()
         authority.credentials(front, data["code"])
         p = data["project"]
-        owners = [s for sid, s in front.sessions.items() if sid != "device" and self.w.valid(p, s)]
+        owners = [s for sid, s in front.sessions.items() if sid != "device" and (
+            self.w.valid(p, s) or stations.can_configure(self.w, p, s))]
         if len(owners) != 1:
             raise ValueError()
         s = owners[0]
@@ -678,7 +707,11 @@ class Displays:
                 # The initial session and a resumed station must use the same registered profile.
                 r.setdefault("profile", "full")
                 stations.remember(self.w, digest, r)
-            self.clients[digest] = r
+            # Keep the registration even when its use is not currently allowed.
+            if r.get("fixed"):
+                stations.resume(self, digest, now)
+            else:
+                self.clients[digest] = r
             r.update(expires=float("inf") if r.get("fixed") else now + r["minutes"] * 60,
                      last=now, next=0)
             return dict(token=token, name=r["name"], fixed=r.get("fixed", False))
@@ -704,6 +737,8 @@ class Displays:
                 return dict(view=None, locked=True, fixed=True)
         r = self.clients[digest]
         p = r["p"]
+        if r.get("personal_only") and op not in ("personal", "poll", "voice", "cue", "wake"):
+            raise ValueError()
         if op == "personal":
             codes = self.w.d.front.speakers.codes
             if isinstance(data, dict) and set(data) == {"action", "text", "revision"} and data["action"] == "command":

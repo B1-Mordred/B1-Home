@@ -58,6 +58,29 @@ class Personal(voices.Rig, unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.d.policy.view(self.p), self.start)
         self.assertFalse(self.up.requests)
 
+    async def test_low_workspace_allows_only_explicit_owner_on_private_voice_station(self):
+        self.w.displays.revoke(self.p)
+        self.d.set_policy(self.p, 4, dict(speakers=4, terminals=2, world=2, memory=2))
+        options = dict(p=self.p, name="labor", room="Labor", profile="full", talk=True,
+                       camera=True, minutes=10, epoch=self.w.epoch(self.p))
+        stations.remember(self.w, self.station, options)
+        self.r = stations.resume(self.w.displays, self.station, time.monotonic())
+        self.assertTrue(self.r["personal_only"])
+        self.assertFalse(self.r["camera"])
+        await self.enable("calendar")
+        self.assertIn("Kein Termin", await self.ask("Termine heute"))
+        self.assertFalse(self.w.displays.focus or self.r.get("feed"))
+        self.assertFalse(self.d.cinema.terminal_ok(self.r, self.p, self.r["identity"]))
+        with self.assertRaises(ValueError):
+            await self.ask("Erzähl eine Geschichte")
+        self.assertFalse(self.up.requests)
+        self.h.sources.remove("term/labor")
+        with self.assertRaises(ValueError):
+            await self.ask("Termine morgen")
+        self.w.displays.drop(self.p)
+        self.w.db.execute("UPDATE world_stations SET shared=1 WHERE digest=?", (self.station,))
+        self.assertIsNone(stations.resume(self.w.displays, self.station, time.monotonic()))
+
     async def test_unavailable_inputs_and_ambiguous_audio(self):
         await self.enable("calendar")
         for field, value in (("fixed",False), ("talk",False), ("profile","display"), ("shared",True)):

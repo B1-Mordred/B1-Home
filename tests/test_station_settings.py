@@ -163,16 +163,35 @@ class StationSettings(unittest.IsolatedAsyncioTestCase):
         await self.req("stationRevoke", key=stale["key"])
         self.assertFalse((await self.req("pulse"))["stations"])
 
-    async def test_configuring_voice_camera_and_sharing_checks_each_tool(self):
+    async def test_owner_saves_station_settings_without_activating_blocked_features(self):
         await self.req("stationRevoke", key=(await self.one())["key"])
         self.grant(4, speakers=2, cameras=2, partner=2)
         await self.pair_terminal()
         row = await self.one()
-        for field in ("talk", "camera", "shared"):
-            with self.subTest(field=field), self.assertRaises(ValueError):
-                await self.req("station", **self.changes(row, **{field: True}))
-        await self.save("station", **self.changes(row, displayName="Tafel"))
-        self.assertEqual((await self.one())["displayName"], "Tafel")
+        limits = self.d.policy.view(P)
+        await self.save("station", **self.changes(row, displayName="Tafel", talk=True, camera=True, shared=True))
+        saved = await self.one()
+        self.assertEqual(saved["displayName"], "Tafel")
+        self.assertTrue(saved["talk"] and saved["camera"] and saved["shared"])
+        self.assertFalse(saved["online"])
+        self.assertTrue((await self.poll())["locked"])
+        self.assertEqual(self.d.policy.view(P), limits)
+
+    async def test_setup_only_one_time_pairing_and_station_update(self):
+        await self.req("stationRevoke", key=(await self.one())["key"])
+        self.grant(4, world=0, memory=0, terminals=0)
+        code = (await self.save("pair", **dict(PAIR, fixed=True)))["pair"]
+        result = await self.t.exchange("pair", "", dict(code=code))
+        self.assertTrue(result["fixed"])
+        row = await self.one()
+        self.assertTrue(row["editable"])
+        await self.save("station", **self.changes(row, displayName="Eingang"))
+        self.assertEqual((await self.one())["displayName"], "Eingang")
+        self.assertFalse(self.t.clients)
+        with self.assertRaises(ValueError):
+            await self.save("pair", **dict(PAIR, name="gast", fixed=False))
+        with self.assertRaises(ValueError):
+            await self.req("session", **GOAL)
 
     async def test_temporary_station_can_only_be_disconnected(self):
         fixed = await self.one()

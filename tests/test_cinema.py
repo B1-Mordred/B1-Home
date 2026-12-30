@@ -1078,6 +1078,37 @@ class CinemaWeb(speakers.Rig, unittest.IsolatedAsyncioTestCase):
         await self.api("setup", action="rights", grant=grant, args=dict(args, clearVoices=True))
         self.assertEqual(self.gw.library.providers["serien"].src["voices"], [])
 
+    async def test_owner_setup_plex_without_tool_or_playback_grants(self):
+        self.setup_device()
+        desk = self.front.desk
+        desk.set_policy(P, 4, dict(cinema=0, home=0, plan=0))
+        policy = desk.policy.view(P)
+        self.gw.setup.plex_api = AsyncMock(side_effect=[
+            {"code": "TEST", "id": 42}, {"authToken": "synthetic"}, [{
+                "name": "Archiv", "provides": "server", "accessToken": "test-only",
+                "connections": [{"uri": "https://plex.invalid"}]}]])
+        self.gw.setup.online = True
+        req = dict(project=P, op="setup", action="plexLogin")
+        self.assertNotEqual((await self.post("cinema", **req)).status, 200)
+        grant = (await self.api("setup", action="unlock", code=self.code))["grant"]
+        overview = await self.api("setup", action="overview", grant=grant)
+        self.assertTrue(overview["plexLogin"])
+        self.gw.setup.plex_api.assert_not_awaited()
+        ticket = (await self.api("setup", action="plexLogin", grant=grant))["ticket"]
+        servers = await self.api("setup", action="plexServers", grant=grant, args={"ticket":ticket})
+        self.assertNotIn("test-only", str(servers))
+        (choice,) = servers["servers"]
+        saved = await self.api("setup", action="register", grant=grant, args=dict(
+            ticket=choice, name="Archiv", group="sources", type="plex"))
+        self.assertTrue(saved["id"])
+        self.assertEqual(desk.policy.view(P), policy)
+        self.assertFalse(desk.rights.media(P, self.s))
+        self.assertNotEqual((await self.post("cinema", project=P, op="state")).status, 200)
+        self.assertEqual(self.gw.setup.plex_api.await_count, 3)
+        await self.api("setup", action="lock", grant=grant)
+        self.assertNotEqual((await self.post("cinema", grant=grant, **req)).status, 200)
+        self.assertEqual(self.gw.setup.plex_api.await_count, 3)
+
     async def test_nas_and_plex_source_setup(self):
         self.setup_device()
         person = self.register(rights=["cinema"])

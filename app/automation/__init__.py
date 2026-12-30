@@ -24,7 +24,29 @@ def description(scene):
 
 
 class Center(Engine):
-    def state(self, p):
+    def can_configure(self, p, s):
+        return bool(s and self.manual_level(p) == 4 and self.d.device_setup(p, s))
+
+    def state(self, p, *, setup=None):
+        result = self._state(p)
+        if self.can_configure(p, setup):
+            rooms, lights = catalog.inventory(self, p, manual=True)
+            result["setup"] = {
+                "lights": [
+                    {k: row[k] for k in ("id", "name", "room", "maximum", "rgb", "white", "scenes")}
+                    for row in lights.values() if row["level"] >= 2
+                ],
+                "scenes": list(self.items(p, "scene")),
+            }
+            if not result["level"]:
+                result["colors"] = [name for name in v.COLORS if name != "aus"]
+                result["rooms"] = [
+                    {k: r[k] for k in ("name", "x", "y", "width", "depth", "objects")}
+                    for r in rooms.values()
+                ]
+        return result
+
+    def _state(self, p):
         level = self.level(p)
         if not level:
             return {"level": 0}
@@ -159,13 +181,22 @@ class Center(Engine):
             "text": f"{len(rows)} Leuchten geprüft · {problems} Geräte oder Quellen mit Hinweis. Keine Schaltung."
         }
 
-    def prepare(self, p, verb, data):
-        rooms, devices = self.sources(p)
+    def prepare(self, p, verb, data, *, setup=None):
+        if setup is not None:
+            if verb not in ("position", "scene") or not self.can_configure(p, setup):
+                raise ValueError()
+            if verb == "position":
+                from ..apartment import layout_sources
+                rooms, devices = layout_sources(self, p, setup)
+            else:
+                rooms, devices = catalog.inventory(self, p, manual=True)
+        else:
+            rooms, devices = self.sources(p)
         if verb == "twin":
             return plan_models.prepare(self, p, data, rooms, devices)
         if verb == "position":
             from ..apartment import prepare_position
-            return prepare_position(self, p, data, rooms, devices)
+            return prepare_position(self, p, data, rooms, devices, setup=setup is not None)
         if verb == "scene":
             scene = self.scene(p, data, devices)
             scenes = self.items(p, "scene")
@@ -324,10 +355,11 @@ class Center(Engine):
         if verb == "play":
             c.fields(data, ("name",))
             return await self.play(p, s, data["name"])
-        self.verify_session(p, s)
+        configure = verb in ("scene", "position") and self.can_configure(p, s)
+        self.verify_session(p, s, manual=configure)
         if verb == "diagnose":
             return await self.diagnose(p, s)
-        payload, preview = self.prepare(p, verb, data)
+        payload, preview = self.prepare(p, verb, data, setup=s if configure else None)
         if verb == "simulate":
             return {"text": preview}
         token = secrets.token_urlsafe(24)
@@ -336,16 +368,18 @@ class Center(Engine):
             token,
             time.monotonic() + 60,
             "house",
-            (verb, data, c.digest([payload, preview])),
+            (verb, data, c.digest([payload, preview]), s["deviceGrant"] if configure else None),
             self.d.revision.get(p, 0),
         )
         return {"token": token, "preview": p + " · " + preview, "sensitive": True}
 
     def commit(self, p, s, saved, auth):
         authority.credentials(self.d.front, auth.get("code", ""))
-        self.verify_session(p, s)
-        verb, data, proof = saved
-        payload, preview = self.prepare(p, verb, data)
+        verb, data, proof, grant = saved
+        if grant is not None and s.get("deviceGrant") is not grant:
+            raise ValueError()
+        self.verify_session(p, s, manual=grant is not None)
+        payload, preview = self.prepare(p, verb, data, setup=s if grant is not None else None)
         if c.digest([payload, preview]) != proof:
             raise ValueError()
         message = "Hausautomation aktualisiert"
@@ -399,6 +433,11 @@ class Center(Engine):
                             self.put(p, "rule", name, row)
             else:
                 raise ValueError()
-            self.changed(p)
+            if grant is not None:
+                # Only a new scene or a drawing position changed. Do not interrupt
+                # active scenes by changing their execution generation.
+                self.d.revision[p] = self.d.revision.get(p, 0) + 1
+            else:
+                self.changed(p)
             self.event(p, message + " · " + preview.splitlines()[0])
         return {"text": message + "."}

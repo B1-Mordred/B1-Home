@@ -185,10 +185,11 @@ window.apartmentUI=({panel,bind,house,gallery})=>{
       $("roomPlanLabel").hidden=false;
       return;
     }
-    const key=JSON.stringify([s.project,s.policy?.epoch,s.house?.level,s.house?.hasScene,floor]);
+    const layout=!!s.house?.setup;
+    const key=JSON.stringify([s.project,s.policy?.epoch,s.house?.level,layout,s.house?.hasScene,floor]);
     if(model?.key!==key){
       reset();
-      model={key,project:s.project,rooms:floor,enabled:!!s.house?.level,imported:!!s.house?.hasScene};
+      model={key,project:s.project,rooms:floor,layout,enabled:layout||!!s.house?.level,imported:!!s.house?.hasScene};
       if(model.enabled)restoreView(model);
     }
     root.hidden=false;$("apBar").hidden=!model.enabled;
@@ -267,8 +268,8 @@ window.apartmentUI=({panel,bind,house,gallery})=>{
     request?.abort();
     const ctrl=request=new AbortController(),mark=generation;
     const timeout=setTimeout(()=>ctrl.abort(),9000);
-    const query={apartment:"live",lights:show.lights?"1":"0"};
-    if(show.vacuum&&$("apRobot").value){
+    const query=model.layout?{apartment:"layout"}:{apartment:"live",lights:show.lights?"1":"0"};
+    if(!model.layout&&show.vacuum&&$("apRobot").value){
       query.robot=$("apRobot").value;query.turn=$("apTurn").value;
     }
     let retry=false,changed=true;
@@ -312,7 +313,7 @@ window.apartmentUI=({panel,bind,house,gallery})=>{
   function summary(r,rows){
     const content=$("apReadings");
     content.replaceChildren();
-    if(!r)return;
+    if(!r||model.layout)return;
     const add=(key,title,value,known,color)=>{
       const line=element("div",undefined,"apReading");
       const symbol=icon(key);
@@ -339,7 +340,7 @@ window.apartmentUI=({panel,bind,house,gallery})=>{
     for(const [id,key] of [["apPlan","2d"],["apSpace","3d"],["apSketch","sketch"]])pressed($(id),mode===key);
     for(const id of ["apStage","apAdjust","apLayerMenu","apTools"])$(id).hidden=!active;
     $("floorModel").toggleAttribute("hidden",!!active);
-    $("apRobotPanel").hidden=!active||!show.vacuum;
+    $("apRobotPanel").hidden=!active||model.layout||!show.vacuum;
     $("roomPlanLabel").hidden=!!active;
     $("apFocus").hidden=!r||!active;
     $("apFocus").replaceChildren(icon(focus?"back":"focus"),focus?"Alle Räume":"Raum öffnen");
@@ -351,6 +352,7 @@ window.apartmentUI=({panel,bind,house,gallery})=>{
     $("apNav").hidden=model.rooms.length<2;
     setText("apIndex",(r?model.rooms.indexOf(r)+1:"–")+" / "+model.rooms.length);
     const notes=[];
+    if(model.layout)notes.push("Einrichtung · Positionen ohne Live-Daten");
     if(!geometry)notes.push("Grundriss wird geladen …");
     else if(geometry.outdated)notes.push("Grundriss geändert – 3D-Import erneuern");
     else if(!geometry.imported)notes.push("Vereinfachtes Modell");
@@ -364,7 +366,7 @@ window.apartmentUI=({panel,bind,house,gallery})=>{
     setText("apTrace",(live?.trail?.note||($("apRobot").value?"Warte auf Karte …":"Kein Sauger verbunden"))+
       (battery==null?"":" · Akku "+battery+" %"));
     summary(r,rows);
-    const targets=rows.filter(d=>d.level>=2&&d.piece==null&&!["esp","presence","vacuum"].includes(d.kind));
+    const targets=rows.filter(d=>(d.level>=2||live?.layout)&&d.piece==null&&!["esp","presence","vacuum"].includes(d.kind));
     place.hidden=!r||!targets.length;
     if(place.hidden)place.open=false;
     options($("apDevice"),targets.map(d=>[d.id,d.name]));

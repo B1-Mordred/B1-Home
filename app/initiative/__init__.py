@@ -24,6 +24,7 @@ VERBS = {
     "feedback": "Bewertung übernehmen",
     "erase": "Eigeninitiative löschen",
     "voice": "Sprachstil anpassen",
+    "voiceStyle": "Persönliche Ansprache vormerken",
     "release": "Notstopp aufheben",
     "resume": "Ruhemodus beenden",
     "adopt": "Vorgeschlagene Routine übernehmen",
@@ -323,7 +324,7 @@ class Initiative(Engine):
         if not isinstance(obj, dict):
             raise ValueError()
         obj = json.loads(cfg.encode(obj))
-        detail = self.validate(p, op, obj, now)
+        detail = self.validate(p, op, obj, now, session=s)
         token = secrets.token_hex(20)
         payload = dict(op=op, value=obj, detail=detail, epoch=self.d.policy.view(p)["epoch"])
         s["deskPending"] = (
@@ -350,11 +351,24 @@ class Initiative(Engine):
             raise ValueError()
         return row
 
-    def validate(self, p, op, obj, now):
+    def validate(self, p, op, obj, now, *, session=None):
         if op == "release" and self.d.policy.stopped:
             return "Die bisherigen Projekte bleiben auf Stufe 0. Geräte und Regeln bleiben gesperrt."
         if op == "erase":
             return "Löscht Ziele, Routinen, Bewertungen, Profileinstellungen und Verlauf dieses Projekts. Angelegte Aufgaben und Termine bleiben erhalten."
+        if op == "voiceStyle":
+            if not self.d.owner_setup_eligible(p, session) or set(obj) != {"person", "style"}:
+                raise ValueError()
+            person = next((v for v in self.people(p) if v["person"] == obj["person"]), None)
+            style = cfg.voice(obj["style"])
+            if not person or style["cap"] or style["hints"]:
+                raise ValueError()
+            # A dormant preference must never replace a separate voice grant.
+            previous = person["style"]
+            if previous and (previous["cap"] or previous["hints"]):
+                raise ValueError()
+            return (f"{person['name']} · Stufe 0\n" + cfg.prompt(style)
+                    + "\nNur Stil speichern. Keine Aktivierung und keine Zusatzhinweise.")
         self.d.policy.require(p, "initiative", 2)
         q, active, _ = self.config(p)
         rules = self.rules(p)
@@ -450,7 +464,7 @@ class Initiative(Engine):
             or self.d.front.remote
             or s.get("private")
             or a["epoch"] != epoch
-            or self.validate(p, op, obj, now) != a["detail"]
+            or self.validate(p, op, obj, now, session=s) != a["detail"]
         ):
             raise ValueError()
         if op != "feedback":
@@ -493,7 +507,7 @@ class Initiative(Engine):
                     "UPDATE initiative_log SET vote=? WHERE project=? AND id=?",
                     (obj["vote"], p, obj["id"]),
                 )
-            elif op == "voice":
+            elif op in ("voice", "voiceStyle"):
                 self.db.execute(
                     "INSERT OR REPLACE INTO initiative_voice VALUES(?,?,?)",
                     (p, obj["person"], cfg.encode(cfg.voice(obj["style"]))),

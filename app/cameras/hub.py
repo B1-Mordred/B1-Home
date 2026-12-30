@@ -167,26 +167,38 @@ class Hub:
                         active=len(self.live),
                     )
                 )
+            session = self.front.sessions.get(sid)
+
+            def probe_permission():
+                if not (self.front.sessions.get(sid) is session and self.desk.owner_setup_eligible(scope.project, session)):
+                    self.desk.policy.require(scope.project, "cameras", 1)
+
             if op == "arm":
                 authority.credentials(self.front, data["code"])
-                self.desk.policy.require(scope.project, "cameras", 1)
+                probe_permission()
                 self.arms[scope] = time.monotonic() + 180
                 return web.json_response({"armed": True})
             if op not in ("ticket", "probe") or not self.armed(scope):
                 raise ValueError()
-            self.desk.policy.require(scope.project, "cameras", 1)
+            unlock = self.arms[scope]
+            if op == "probe":
+                probe_permission()
+            else:
+                self.desk.policy.require(scope.project, "cameras", 1)
             rows = await request("inventory", scope.project)
             matches = [row for row in rows if row["id"] == data["id"]]
             if not matches or not self.armed(scope) or self.scope(sid) != scope:
                 raise ValueError()
             if op == "probe":
-                if scope in self.probes.values():
+                probe_permission()
+                if self.arms.get(scope) != unlock or scope in self.probes.values():
                     raise ValueError()
                 task = asyncio.current_task()
                 self.probes[task] = scope
                 try:
                     value = await request("probe", scope.project, data["id"])
-                    if self.scope(sid) != scope:
+                    probe_permission()
+                    if self.scope(sid) != scope or self.arms.get(scope) != unlock or not self.armed(scope):
                         raise ValueError()
                     return web.json_response(value)
                 finally:

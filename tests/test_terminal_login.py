@@ -107,11 +107,23 @@ class TerminalLogin(unittest.IsolatedAsyncioTestCase):
             await self.t.exchange("login", "previous-token", LOGIN.copy())
         self.assert_unpaired()
 
+    async def test_owner_registration_does_not_open_workspace(self):
+        self.grant(4, terminals=0, world=0, memory=0)
+        limits = self.d.policy.view(P)
+        result = await self.login()
+        state = await self.t.exchange("poll", result["token"], {})
+        self.assertTrue(state["locked"])
+        self.assertIsNone(state["view"])
+        self.assertFalse(self.t.clients)
+        info = await self.req("view")
+        self.assertTrue(info["terminalSetup"])
+        self.assertNotIn("graph", info)
+        self.assertEqual(len(info["stations"]), 1)
+        self.assertEqual(self.d.policy.view(P), limits)
+        with self.assertRaises(ValueError):
+            await self.req("repair")
+
     async def test_fixed_station_ceilings_privacy_and_emergency(self):
-        for tool in ("terminals", "world", "memory"):
-            self.grant(4, **{tool: 3})
-            with self.subTest(tool=tool), self.assertRaises(ValueError):
-                await self.login()
         self.grant(3)
         with self.assertRaises(ValueError):
             await self.login()

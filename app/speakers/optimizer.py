@@ -8,6 +8,7 @@ from statistics import median
 import aiohttp
 
 from .. import authority
+from ..personal import fingerprint
 from ..protected_text import CREDENTIAL, IMAGE_SECRET
 from . import adaptive, experiment
 
@@ -107,7 +108,7 @@ class Optimizer:
         requested=row[0] if row else DEFAULT
         desk=self.hub.front.desk
         cap=desk.policy.limit(p,"speakers",person.level)
-        if "context" not in person.rights or desk.policy.limit(p,"memory",person.level)<2:
+        if cap<2 or "context" not in person.rights or desk.policy.limit(p,"memory",person.level)<2:
             cap=0
         if not desk.automation or not self.manage_models:
             cap=min(2,cap)
@@ -145,7 +146,16 @@ class Optimizer:
         if enrollment and enrollment.get("compare") and enrollment["p"]==p:
             self.hub.enrollment=None
 
-    def manage(self,p,action,data):
+    def setup_revision(self,p,person,session):
+        desk=self.hub.front.desk
+        if (not session or person.level<2 or "context" not in person.rights
+                or not desk.owner_setup_eligible(p,session)):
+            return None
+        return fingerprint([p,desk.policy.view(p)["epoch"],self.hub.serial,self.version,
+                            session.get("agent_id"),person.ident,person.name,person.role,
+                            person.level,person.rights,self.levels(p,person)[0]])
+
+    def manage(self,p,action,data,*,session=None):
         person=next((v for v in self.hub.vault.profiles(p) if v.ident==data["id"]),None)
         if not person:
             raise ValueError()
@@ -155,10 +165,13 @@ class Optimizer:
         level=authority.level(data["level"])
         if level:
             desk=self.hub.front.desk
-            if (data.get("consent") is not True or "context" not in person.rights
-                    or desk.policy.limit(p,"speakers",person.level)<max(2,level)
-                    or desk.policy.limit(p,"memory",person.level)<2):
+            if data.get("consent") is not True or "context" not in person.rights or person.level<max(2,level):
                 raise ValueError()
+            if ("revision" in data or desk.policy.limit(p,"speakers")<max(2,level)
+                    or desk.policy.limit(p,"memory")<2):
+                revision=self.setup_revision(p,person,session)
+                if not revision or data.get("revision")!=revision:
+                    raise ValueError()
         with self.hub.vault.db:
             self.hub.vault.db.execute("INSERT OR REPLACE INTO voice_optimization VALUES(?,?)",
                                       (person.ident,level))

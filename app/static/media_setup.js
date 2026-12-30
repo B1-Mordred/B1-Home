@@ -100,8 +100,9 @@ window.mediaSetup=(()=>{
   function plex(){
     show("Plex verbinden","01   /   Bibliothek");
     body.append(node("p","Die Anmeldung öffnet Plex im Browser. JARVIS erhält nach deiner Freigabe die verfügbaren Server. Dein Passwort bleibt bei Plex."));
-    if(!model.plexLogin){say("Die externe Plex-Anmeldung benötigt Mediathek und Smart Home auf Stufe 3.");body.append(back());return;}
     if(!model.online){say("Plex ist im Startprofil ausgeschaltet. Auf B1 ist die Freigabe B1_PLEX_REMOTE=true mit Online-Startprofil erforderlich.");body.append(back());return;}
+    if(!model.plexLogin){say("Bitte die Mediathek-Einrichtung erneut freigeben.");body.append(back());return;}
+    body.append(node("p","Nur mit „Anmeldung vorbereiten“ nimmt B1 Kontakt zu Plex auf. Wiedergabe und Gerätesteuerung bleiben getrennt freizugeben."));
     body.append(line(back(),button("Anmeldung vorbereiten",async()=>{
       say("Plex wird kontaktiert …");
       const login=await action("plexLogin");

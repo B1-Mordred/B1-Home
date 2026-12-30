@@ -480,7 +480,9 @@ class Speakers:
             rows = [
                 dict(id=v.ident, name=v.name, role=v.role, level=v.level, rights=v.rights,
                      faceDevices=v.face_devices, review=v.review, access=capabilities.audit(self, p, v),
-                     tuning=self.optimizer.report(p,v), direct=direct.options(self, p, v), pin=self.codes.offer(p, v))
+                     tuning=dict(self.optimizer.report(p,v),
+                                 revision=self.optimizer.setup_revision(p,v,self.front.sessions[sid])),
+                     direct=direct.options(self, p, v), pin=self.codes.offer(p, v))
                 for v in self.vault.profiles(p)
             ]
             previews = []
@@ -594,7 +596,7 @@ class Speakers:
             if (action=="speechLevel" and data["level"]!=0
                     and (self.busy or self.enrollment or self.optimizer.room)):
                 raise ValueError()
-            return self.optimizer.manage(p,action,data)
+            return self.optimizer.manage(p,action,data,session=self.front.sessions[sid])
         if action=="speechRoom":
             return self.optimizer.start_room(sid,p,data)
         if action in ("inbox","collect"):

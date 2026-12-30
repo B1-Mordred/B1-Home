@@ -34,3 +34,6 @@
 #worldEvents p{margin:0}
 #world [data-phase=next]{border-top:2px solid var(--accent)}
 @media(max-width:620px){#world :is(.worldHead,.worldVitals){align-items:start;gap:6px;flex-direction:column}#world .worldFocus{padding-inline:10px}}
+
+/* Ohne Arbeitsplatzfreigabe bleibt ausschließlich die Terminalverwaltung. */
+#worldBody.terminalOnly > :not(#worldTerminals) { display: none; }

@@ -449,7 +449,7 @@ class Desk:
             deviceWithdrawal=self.rights.can_withdraw(p,session) if self.policy.view(p)["level"]<4 else False,
             nodes=self.nodes.state(p,setup=session),vacuum=self.vacuum.state(p,setup=session),
             wled=self.wled.state(p,setup=session),shelly=self.shelly.state(p,session),discovery=self.discovery.state(p,setup=session),
-            adapters=self.adapters.state(p,setup=session),house=self.house.state(p),
+            adapters=self.adapters.state(p,setup=session),house=self.house.state(p, setup=session),
             facts=rows("SELECT id,body FROM items WHERE project=? AND kind<>'episode' ORDER BY created DESC LIMIT 200"),
             past=rows("SELECT slot,body,source,created,ended FROM past WHERE project=? ORDER BY ended DESC LIMIT 25"),
             shared=rows("""SELECT i.id,i.body,s.target FROM items i JOIN shared s ON i.id=s.item
@@ -1407,7 +1407,7 @@ class Desk:
                 except ERRORS:
                     return fail(403,"Wohnungsplan nicht verfügbar. Freigaben und Projekt prüfen.",reason="apartmentUnavailable")
             if req.query.get("house")=="1":
-                return web.json_response({"project":p,"house":self.house.state(p)})
+                return web.json_response({"project":p,"house":self.house.state(p, setup=s)})
             if req.query.get("discovery")=="1":
                 return web.json_response({"project":p,"discovery":self.discovery.state(p,setup=s),"shelly":self.shelly.state(p,s),"adapters":self.adapters.state(p,setup=s)})
             if req.query.get("wled")=="1":

@@ -1142,6 +1142,40 @@ class StationNavigation(voices.Rig, unittest.IsolatedAsyncioTestCase):
         await super().asyncSetUp()
         os.environ.update(browser)
 
+    async def test_setup_only_follows_new_terminal_requests_without_workspace(self):
+        desk = self.front.desk
+        desk.set_policy(self.p, 4, dict(world=0, memory=0, terminals=0))
+        self.front.cache = (float("inf"), dict(voice=True, fast=True, quality=False, hermes=False))
+        w = desk.world
+        w.enabled = w.displays.enabled = True
+        errors = []
+        async with async_playwright() as pw:
+            browser = await pw.chromium.launch(headless=True, executable_path=os.getenv("CHROMIUM"),
+                args=["--disable-dev-shm-usage", "--disable-gpu", "--mute-audio"])
+            try:
+                page = await browser.new_page(reduced_motion="reduce")
+                page.on("pageerror", lambda e: errors.append(str(e)))
+                page.set_default_timeout(12000)
+                url = str(self.site.make_url("/"))
+                await page.context.add_cookies([{"name": "b1home", "value": self.sid, "url": url}])
+                await page.goto(url)
+                await page.click("#work")
+                await page.click("#worldNav")
+                await page.wait_for_selector("#worldTerminals[open]")
+                self.assertFalse(await page.is_visible("#worldStart"))
+                self.assertFalse(await page.is_visible("#worldPortable"))
+                self.assertTrue(await page.is_checked("#worldFixed"))
+                self.assertTrue(await page.is_disabled("#worldFixed"))
+                pending = await w.displays.exchange("request", "", {})
+                await page.wait_for_function(
+                    "label => Array.from(document.querySelector('#worldRequest').options).some(o=>o.value===label)",
+                    arg=pending["label"])
+                w.displays.requests.clear()
+                await page.wait_for_function("() => document.querySelector('#worldRequest').options.length===1")
+                self.assertFalse(errors)
+            finally:
+                await browser.close()
+
     async def test_terminal_settings_and_rights_at_both_widths(self):
         from app.world import stations
         from app.nodes import catalog

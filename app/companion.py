@@ -21,6 +21,10 @@ TABLES=("letters","letter_parts","mail_cursors","leads","lead_cards","focus_bloc
 NETWORK={"davScan","davApply","davBatch","archive","resetCursor","homeStatus"}
 
 
+def local_hours(settings):
+    return settings.get("warn") is False and settings.get("refresh") is False
+
+
 def permissions(a,n):
     k=a["kind"]
     tools=list(TOOLS[k])
@@ -91,6 +95,8 @@ class Companion:
             dayplan.validate(settings)
         except (ValueError,TypeError):
             return False
+        if local_hours(settings) and self.d.policy.view(p)["level"]==4:
+            return True
         tools,n=permissions({"kind":"workHours","settings":settings},2)
         return all(self.d.policy.limit(p,t)>=n for t in tools)
 
@@ -207,7 +213,7 @@ class Companion:
                 raise ValueError()
             old=dayplan.settings(self.db,p)
             rev=pe.fingerprint([p,q["epoch"],old])
-            if a.get("hoursRev",rev)!=rev:
+            if ("hoursOwner" in q and "hoursRev" not in a) or a.get("hoursRev",rev)!=rev:
                 raise pe.CardChanged()
             q.update(settings=cfg,before=old)
             labels=dict(start="Beginn",stop="Ende",buffer="Puffer",weekend="Wochenende",
@@ -216,7 +222,8 @@ class Companion:
                 return ("an" if val else "aus") if type(val)==bool else str(val)
             changes=[f"{label} · {display(old[key])} → {display(cfg[key])}"
                      for key,label in labels.items() if old[key]!=cfg[key]]
-            return ("\n".join(changes or ["Keine Änderung"])+"\n\n"+
+            return (("Lokale Einrichtung mit Anmeldecode · keine Termin- oder Aufgabenfreigabe.\n"
+                     if "hoursOwner" in q else "")+"\n".join(changes or ["Keine Änderung"])+"\n\n"+
                    f"Arbeitszeit Berlin · {cfg['start']} bis {cfg['stop']} Uhr · Puffer {cfg['buffer']} Minuten\n"
                    +("Jeden Tag" if cfg["weekend"] else "Montag bis Freitag")+
                    (" · Fristrisiken automatisch melden" if cfg["warn"] else " · Fristwarnung aus")+

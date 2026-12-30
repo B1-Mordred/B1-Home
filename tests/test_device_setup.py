@@ -208,8 +208,65 @@ class DeviceSetup(unittest.IsolatedAsyncioTestCase):
         await self.confirm(await self.req("adapter", "import", source=json.dumps(adapters.DOC)))
         self.assertIn(adapters.DOC["family"], [v["family"] for v in desk.adapters.documents(P).values()])
         self.assertFalse(desk.adapters.automatic(P))
-        for action, verb in (("adapter", "trial"), ("nodes", "probe"), ("nodes", "build")):
+        for action, verb in (("adapter", "trial"), ("nodes", "build")):
             with self.assertRaises((ValueError, KeyError)):
                 await self.req(action, verb)
         desk.nodes.call.assert_not_awaited()
         desk.adapters.call.assert_not_awaited()
+
+    async def test_usb_probe_requires_current_setup_and_never_flashes(self):
+        with self.assertRaises(ValueError):
+            await self.req("nodes", "probe")
+        await self.setup_mode()
+        preview = await self.req("nodes", "probe")
+        self.assertIn("Neustart möglich", preview["preview"])
+        self.d.nodes.call.assert_not_awaited()
+        self.d.nodes.call = AsyncMock(return_value=dict(device=nodes.DEV, board="esp32dev"))
+        result = await self.confirm(preview)
+        self.d.nodes.call.assert_awaited_once_with("usb", "probe")
+        self.assertEqual(result["probe"]["device"], nodes.DEV)
+        self.assertEqual(self.d.policy.limit(P, "firmware"), 0)
+        with self.assertRaises(ValueError):
+            await self.req("nodes", "commission")
+
+        async def change(*args):
+            await self.setup_mode("lock")
+            return dict(device=nodes.DEV, board="esp32dev")
+
+        self.d.nodes.call.side_effect = change
+        with self.assertRaises(ValueError):
+            await self.confirm(await self.req("nodes", "probe"))
+        self.assertNotIn("nodeProbe", self.s)
+
+    async def test_camera_connection_test_has_no_ticket_and_ends_on_revoke(self):
+        from types import SimpleNamespace
+        from app.cameras import hub
+
+        self.f.desk = self.d
+        self.grant(4, cameras=0, vision=0)
+        h = hub.Hub(self.f)
+        h.enabled = True
+
+        async def request(action, **args):
+            return await h.api(SimpleNamespace(json=AsyncMock(return_value=dict(
+                action=action, project=P, **args))), "sid")
+
+        self.assertEqual((await request("probe", id="test")).status, 403)
+        self.assertEqual((await request("arm", code="owner")).status, 200)
+        with patch.object(hub, "request", AsyncMock(side_effect=[[dict(id="test")], {"ptz": False}])) as io:
+            self.assertEqual((await request("probe", id="test")).status, 200)
+            self.assertEqual((await request("ticket", id="test", flags=["video"], cap=3)).status, 403)
+            self.assertEqual(io.await_count, 2)
+            self.assertFalse(h.tickets)
+
+        async def changed(op, project, ident=None):
+            if op == "inventory":
+                return [dict(id="test")]
+            h.arms.clear()
+            return {"ptz": True}
+
+        with patch.object(hub, "request", changed):
+            self.assertEqual((await request("probe", id="test")).status, 403)
+        self.assertFalse(h.probes or h.tickets)
+        self.grant(3, cameras=0, vision=0)
+        self.assertEqual((await request("arm", code="owner")).status, 403)

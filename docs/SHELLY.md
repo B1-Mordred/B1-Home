@@ -43,7 +43,7 @@ Die Regel **Messwerte überwachen** stellt aktuelle, gültige Messungen auch fü
 
 Ab dem ersten bestätigten Zählerstand erfasst JARVIS die Differenzen in der lokalen Projekt-Datenbank. **Tageswerte und Strompreis** zeigt bis zu 31 Messtage. Der Verlauf reicht bis zu 62 Kalendertage zurück. Die erste Messung ist nur ein Ausgangswert. Ein fallender Zähler setzt den Ausgangswert neu. Zeiträume über Mitternacht werden keinem Tag zugeschlagen. Innerhalb desselben Monats fließen diese Differenzen in den Monatswert ein. Über Monatsgrenzen zählen sie für keinen Monat. Messpausen über 90 Sekunden sind markiert. Nicht beobachtete Zählerwechsel während einer Pause können die Auswertung verfälschen.
 
-Unter **Arbeitspreis** den Preis in Cent pro kWh je Kanal eintragen. Das geht mit der lokalen Einrichtung und einem Bedienrecht. Der aktuelle Preis gilt rückwirkend für alle angezeigten Werte. Das leere Feld schaltet die Kostenschätzung aus. Die Schätzung umfasst keine Grundgebühr. „Was hat der Drucker diesen Monat verbraucht?“ liest die erfassten Werte, wenn der Kanal eindeutig „Drucker“ heißt. Das Lösen der Bindung entfernt den Verlauf und den Preis.
+Unter **Arbeitspreis** den Preis in Cent pro kWh je Kanal eintragen. Dafür genügt die bestätigte lokale Einrichtung auf Projektstufe 4 bei einem vorhandenen Energieeintrag. Livewerte und Bedienung benötigen weiterhin eigene Rechte. Der aktuelle Preis gilt rückwirkend für alle angezeigten Werte. Das leere Feld schaltet die Kostenschätzung aus. Die Schätzung umfasst keine Grundgebühr. „Was hat der Drucker diesen Monat verbraucht?“ liest die erfassten Werte, wenn der Kanal eindeutig „Drucker“ heißt. Das Lösen der Bindung entfernt den Verlauf und den Preis.
 
 ## Messwerte und Regeln
 

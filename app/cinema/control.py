@@ -325,6 +325,7 @@ class Cinema:
             and r["p"] == p
             and r["identity"] == identity
             and r.get("fixed")
+            and not r.get("personal_only")
             and r.get("profile") == "full"
             and r.get("client") in {"web", "linux", "windows", "android"}
             and not r.get("shared")
