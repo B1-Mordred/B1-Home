@@ -491,6 +491,10 @@ function openSetting(target){
 }
 
 async function submit(text,source="typed"){
+  if(/^(?:(?:mein(?:e|er)? )?(?:persönlich(?:e|er) )?(?:code|pin)(?: ist)?[ :]+)?[0-9]{4}[ -]?[0-9]{4}$/i.test(text.trim())){
+    $("alerts").textContent="Codes nur unter Persönliche Befehle eingeben.";
+    return;
+  }
   if(!text.trim()||busy||recording||window.voiceUI?.capturing()||window.voiceUI?.processing()||sending&&source!=="voice")return;
   busy=true;$("send").disabled=true;$("cancel").hidden=false;$("alerts").textContent="";
   req=new AbortController();const mark=generation;window.consoleUI.phase();
@@ -499,7 +503,9 @@ async function submit(text,source="typed"){
     const skipAutoSearch=window.searchPaused?.()===true;
     if(skipAutoSearch&&$("mode").value==="auto")
       $("alerts").textContent="Automatische Suchen pausieren. Unter Projekte → Wissen die Suchoptionen prüfen.";
-    const res=await api("chat",{prompt:text.trim(),mode:$("mode").value,source,skipAutoSearch},req.signal);
+    const personal=source==="typed"&&window.personalUnlocked?.()===true;
+    const res=await api("chat",{prompt:text.trim(),mode:$("mode").value,source,skipAutoSearch,
+      ...(personal?{personal:true}:{})},req.signal);
     const reader=res.body.pipeThrough(new TextDecoderStream()).getReader();
     let buffer="",speech="",end=false,readOut=true,setting=null;
     const trace=res.headers.get("X-B1-Turn");
@@ -514,7 +520,9 @@ async function submit(text,source="typed"){
         const obj=JSON.parse(row.slice(6));
         if(obj.error)throw new Error(obj.error);
         if(obj.route==="desk"||obj.route==="web")readOut=false;
-        if(source==="typed"&&obj.route==="local"&&obj.setting)setting=obj.setting;
+        if(source==="typed"&&(obj.route==="local"||obj.personal===true)&&obj.setting)setting=obj.setting;
+        if(source==="typed"&&obj.personal===true&&obj.view)window.goWorkspace?.(obj.view);
+        if(source==="typed"&&obj.personal===true&&obj.characterChanged)window.characterUI.changed(obj.characterChanged);
         if(source==="typed"&&obj.route==="local"&&obj.shortcut)settingLink(p.parentNode,obj.shortcut);
         if(obj.route)tag.textContent=({local:"JARVIS · B1",fast:"JARVIS · Kurzantwort",analysis:"JARVIS · Analyse",voiceWeb:"JARVIS · Web",web:"Web · Quellen",desk:"JARVIS · Projekt"})[obj.route];
         if(obj.searchOffer===true)p.parentNode.append(actionButton("Öffentliches Thema suchen",()=>{

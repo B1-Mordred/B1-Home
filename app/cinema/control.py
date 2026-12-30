@@ -43,6 +43,7 @@ class Access:
     identity: str = ""
     generation: int = 0
     personal: object = None
+    typed: object = None
 
     def scope(self):
         d, p, s = self.desk, self.project, self.session
@@ -84,7 +85,12 @@ class Access:
             d.policy.require(p, "cinema", 3 if self.voice else level)
         if self.voice:
             hub = d.front.speakers
-            if self.serial != hub.serial or not hub.valid() or hub.project != p:
+            if self.typed is not None:
+                self.typed.check()
+                if (self.typed.project != p or self.typed.ident != self.voice
+                        or self.origin is not self.typed.station):
+                    raise ValueError()
+            elif self.serial != hub.serial or not hub.valid() or hub.project != p:
                 raise ValueError()
             d.policy.require(p, "speakers", 3)
             person = next((v for v in hub.vault.profiles(p) if v.ident == self.voice), None)
@@ -362,6 +368,8 @@ class Cinema:
 
     def permission(self, a, row):
         kind = "screen" if row["type"] == "terminal" else "cinema"
+        if a.typed is not None:
+            return self.d.rights.command(a.typed, kind, row, a.scope)
         if a.voice:
             return self.d.rights.voice(a.project, a.voice, kind, row, a.scope)
         return self.d.rights.browser(a.project, a.session, kind, row)

@@ -8,7 +8,7 @@ Erhöhst du auf **Projektstufe 4** beispielsweise **Aufträge** von 2 auf 3, ble
 
 ## Direkte Bedienung mit geprüfter Stimme
 
-Für einzelne manuelle Sprachbefehle kann ein Administratorprofil der Stufe 4 eine [persönliche Direktfreigabe](SPRACHDIALOG.md#direkte-sprachfreigaben-für-ein-stimmprofil) erhalten. Wenn etwa nur die eigene Stimme den Kalender lesen soll, zuerst **Stimmen → Direkte Sprachfreigaben** im passenden Profil prüfen. Die folgende Tabelle beschreibt den regulären Weg. Für KI, Automatik und alle anderen Profile gelten die bisherigen Grenzen.
+Für einzelne manuelle Sprachbefehle kann ein Administratorprofil der Stufe 4 eine [persönliche Direktfreigabe](SPRACHDIALOG.md#direkte-sprachfreigaben-für-ein-stimmprofil) erhalten. Auch getippte Einzelbefehle lassen sich mit einem [persönlichen Code](SPRACHDIALOG.md#persönlicher-code-für-getippte-befehle) diesem Profil zuordnen. Für die Bedienung mit persönlicher Gerätefreigabe müssen dann Profil und Eingabegerät zugelassen sein. Wenn etwa nur das eigene Profil den Kalender lesen soll, zuerst **Stimmen → Direkte Sprachfreigaben** im passenden Profil prüfen. Die folgende Tabelle beschreibt den regulären Weg. Für KI, Automatik und alle anderen Profile gelten die bisherigen Grenzen.
 
 ## Lokale Einrichtung auf Stufe 4
 

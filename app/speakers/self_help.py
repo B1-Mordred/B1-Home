@@ -219,12 +219,18 @@ def rights(front, p, ctx):
                 writable = True
             except ValueError:
                 pass
+        elif ctx.source != "browser":
+            from .personal import PersonalCommand
+            if isinstance(ctx, PersonalCommand) or ctx.source == "device" or getattr(ctx, "stream", None):
+                writable = direct.verified(ctx, "settings") or (
+                    capabilities.permitted(ctx, "settings") and capabilities.level(ctx, "partner", "memory") == 4)
         control = "B1-Einstellungen mit Bestätigung erlaubt. " if writable else "B1-Einstellungen hier gesperrt. "
         if not writable:
             why = capabilities.voice_limit_hint(ctx, "settings")
             if why:
                 control += why + " "
-        return f"Deine Stimme ist bis Stufe {capabilities.level(ctx)} freigegeben. " + control + capabilities.status(ctx)
+        who = "Dein Profil" if getattr(ctx, "written", False) else "Deine Stimme"
+        return f"{who} ist bis Stufe {capabilities.level(ctx)} freigegeben. " + control + capabilities.status(ctx)
     policy = front.desk.policy
     return (f"Dieses Projekt erlaubt höchstens Stufe {policy.view(p)['level']}. "
             f"Sprachbefehle liegen bei {policy.limit(p,'speakers')}, Aufträge bei {policy.limit(p,'plan')} "

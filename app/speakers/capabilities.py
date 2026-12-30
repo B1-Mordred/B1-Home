@@ -63,6 +63,9 @@ def classic(front, session):
 def level(ctx, *tools):
     desk = ctx.hub.front.desk
     if ctx.source.startswith("term/"):
+        from .personal import PersonalCommand
+        if isinstance(ctx, PersonalCommand):
+            return min(desk.policy.limit(ctx.project, t, ctx.cap) for t in ("speakers", "terminals", *tools))
         return min(ctx.cap, desk.world.level(ctx.project, "speakers", "terminals", *tools))
     return min(desk.policy.limit(ctx.project, t, ctx.cap) for t in ("speakers", *tools))
 
@@ -230,8 +233,7 @@ def local(ctx):
 
 def status(ctx):
     sources = local(ctx)
-    if ctx.source == "browser":
-        sources.extend(direct.LABELS[r] for r in direct.LABELS if direct.verified(ctx, r))
+    sources.extend(direct.LABELS[r] for r in direct.LABELS if direct.verified(ctx, r))
     intro = ("Lokal freigegeben sind " + ", ".join(sources) + ". " if sources else
              "Ich kann lokal antworten. ")
     blocked = reason(ctx)
@@ -319,11 +321,13 @@ def audit(hub, project, person):
     selected = direct.selected(hub.front.desk.policy.view(project), person)
     if selected:
         hints.append("Persönlich für direkte Sprachbefehle · " + ", ".join(direct.LABELS[r] for r in selected)
-                     + ". Bestätigungen und Gerätefreigaben bleiben erforderlich.")
+                     + ". Mit geprüfter Stimme auch an zugelassenen B1-Mikrofonen und privaten Festterminals."
+                     + " Getippt mit persönlichem Code. Bestätigungen und Gerätefreigaben bleiben erforderlich.")
     labels = {right: meta[0] for right, meta in LOCAL.items()}
     if ("partner" in person.rights and person.level >= RIGHTS["partner"] and level(ctx) >= 3
             and level(ctx, "partner", "memory") >= 2 and hub.front.desk.partner.enabled):
-        hints.append("Im lokalen Browser mit geprüfter Stimme · Modellwahl und Autonomie öffnen.")
+        hints.append("Im lokalen Browser mit geprüfter Stimme · Modellwahl und Autonomie öffnen."
+                     + " Diese beiden Seiten gehören zur Browseroberfläche.")
     labels.update(partner="Navigation der Werkstatt", settings="B1-Einstellungen per Sprache", preferences="Antwortvorlieben")
     for right, name in labels.items():
         if right not in person.rights or right in selected:

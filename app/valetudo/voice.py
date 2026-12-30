@@ -50,6 +50,7 @@ def parse(simple):
 
 
 async def handle(hub, ctx, intent):
+    from ..speakers.personal import PersonalCommand
     control = hub.front.desk.vacuum
     p = ctx.project
     if (
@@ -58,7 +59,7 @@ async def handle(hub, ctx, intent):
         or "vacuum" not in ctx.rights
         or ctx.cap < 3
         or not ctx.ident
-        or ctx.source.startswith("term/")
+        or ctx.source.startswith("term/") and not isinstance(ctx, PersonalCommand)
     ):
         raise ValueError()
     ctx.check()
@@ -74,7 +75,7 @@ async def handle(hub, ctx, intent):
         if control.level(p, r) < 3:
             if not direct.allowed(ctx, "vacuum"):
                 raise ValueError()
-            permit = control.d.rights.voice(p, ctx.ident, "vacuum", r, ctx.check)
+            permit = control.d.rights.command(ctx, "vacuum", r, ctx.check)
         state = await control.inspect(p, session, dev, False, permit=permit)
         ctx.check()
         if permit:
@@ -100,7 +101,7 @@ async def handle(hub, ctx, intent):
             + (room + ". " if room else "Raum unbekannt. ")
             + (f"Akku {battery} Prozent." if battery is not None else "")
         )
-    permit = control.d.rights.voice(p, ctx.ident, "vacuum", r, ctx.check)
+    permit = control.d.rights.command(ctx, "vacuum", r, ctx.check)
     command = {"action": op}
     if op in ("room", "zone"):
         mode, name = intent.value.split("|", 1)

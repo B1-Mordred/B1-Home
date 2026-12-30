@@ -435,7 +435,7 @@ async def prepare(hub, ctx, intent):
         if len(matches) != 1:
             raise ValueError()
         (row,) = [r for r in await connections.call(p, "controls") if r["id"] == matches[0]]
-        permit = hub.front.desk.rights.voice(p, ctx.ident, "ha", row, ctx.check)
+        permit = hub.front.desk.rights.command(ctx, "ha", row, ctx.check)
         data = dict(kind="light", entity=matches[0], state=intent.value)
     else:
         raise ValueError()
@@ -614,6 +614,9 @@ async def help_reply(hub, ctx, text, request, shared):
     if follow:
         request = self_help.follow(reference)
     fresh = not ctx.previous or (follow and ctx.previous == "capabilities")
+    if not local and fresh and not ctx.booking and (ctx.source == "device" or ctx.stream) and (
+            request.kind == "personal" or request.kind in ("change", "confirm", "invalid")):
+        return voice_settings.handle(ctx, None, request)
     if request.kind != "ask" and (not local or not fresh or ctx.booking):
         return "Bitte als neue Anfrage mit geprüfter Stimme im lokalen B1-Browser stellen. Nichts geändert."
     if request.kind not in {"ask", "show"}:
@@ -1032,9 +1035,15 @@ async def execute(hub,ctx,intent,auto=False,text="",shared=False):
         return await free_answer(hub, ctx, text, original, history, style)
     if intent.name == "ptz":
         # A profile cannot raise the independent motion limit of the target camera.
-        if stream is None and ctx.source == "browser" and direct.allowed(ctx, "ptz"):
+        if stream is None and (direct.allowed(ctx, "ptz") or capabilities.permitted(ctx, "ptz")):
             cameras = hub.front.rooms
-            scope = cameras.scope(ctx.sid)
+            if ctx.source.startswith("term/"):
+                (sid,) = [key for key, s in hub.front.sessions.items() if s is ctx.station["s"]]
+            else:
+                sid = ctx.sid if ctx.source == "browser" else hub.owner
+            scope = cameras.scope(sid)
+            if scope.project != ctx.project:
+                raise ValueError()
             candidates = [s for s in cameras.live if s.grant.scope == scope and
                           "ptz" in s.flags and s.grant.cap >= 4]
             if len(candidates) != 1:

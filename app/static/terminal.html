@@ -32,6 +32,22 @@
       <button id="talk" hidden>Sprechen</button>
       <small id="micHint" hidden>Aufnahme endet bei Sprechpause</small>
       <small id="micState"></small>
+      <details id="personalPanel" hidden>
+        <summary>Persönliche Befehle</summary>
+        <form id="personalUnlock" method="post" autocomplete="off">
+          <label for="personalCode">Persönlicher Code · 8 Ziffern</label>
+          <input id="personalCode" type="password" inputmode="numeric" pattern="[0-9]{8}" minlength="8" maxlength="8" required autocomplete="off">
+          <button>Entsperren</button>
+        </form>
+        <form id="personalCommand" method="post" autocomplete="off" hidden>
+          <label for="personalText">Einen eindeutigen Befehl eingeben</label>
+          <input id="personalText" type="text" maxlength="500" required autocomplete="off" spellcheck="false">
+          <button>Senden</button>
+        </form>
+        <small>Automatische Sperre nach 15 Minuten ohne Befehl.</small>
+        <p id="personalStatus" role="status"></p>
+      </details>
+      <button id="personalLock" hidden>Persönliche Befehle sperren</button>
       <details id="directPanel" hidden><summary>Geräte bedienen</summary>
         <button id="directLoad">Freigegebene Geräte anzeigen</button>
         <div id="directActions" class="tools"></div>

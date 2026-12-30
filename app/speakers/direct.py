@@ -1,4 +1,4 @@
-"""Opt-in exceptions for individual, deterministic commands of one verified speaker.
+"""Opt-in exceptions for individual, deterministic commands of one authenticated profile.
 
 No changes to Policy, planner, models, source grants or background permissions.
 A command is bound to the exact parsed Intent, never to a session or an async task.
@@ -124,12 +124,18 @@ def command(intent):
 
 def verified(ctx, right):
     """Never infer identity or additional rights from a transcript or a request parameter."""
-    if (right not in getattr(getattr(ctx, "person", None), "direct", ())
-            or ctx.source.startswith("term/")):
+    if right not in getattr(getattr(ctx, "person", None), "direct", ()):
         return False
     from .privacy import monitored
 
     hub, p = ctx.hub, ctx.project
+    if ctx.source.startswith("term/") or getattr(ctx, "written", False):
+        from .personal import PersonalCommand
+        if not isinstance(ctx, PersonalCommand):
+            return False
+        ctx.validate()
+        return (ctx.cap >= profiles.RIGHTS[right] and right in ctx.rights
+                and right in selected(hub.front.desk.policy.view(p), ctx.person))
     if (ctx.ident != ctx.person.ident or ctx.serial != hub.serial or ctx.cap < profiles.RIGHTS[right]
             or ctx.grant_version < hub.direct_changes.get((p, ctx.ident), 0)
             or right not in ctx.rights or ctx.short or ctx.overlap or ctx.unsafe_transcript

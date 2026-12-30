@@ -149,6 +149,7 @@
 <section id="chat" class="scene" hidden aria-labelledby="chatTitle">
   <div class="bar">
     <h1 id="chatTitle">Gespräche</h1>
+    <button id="personalOpen" type="button" aria-haspopup="dialog" aria-controls="personalPanel" hidden>Persönliche Befehle</button>
     <button id="searchChat" aria-expanded="false" aria-controls="chatSearch">Suchen</button>
     <button id="reset">+ Neues Gespräch</button>
   </div>
@@ -2332,6 +2333,19 @@
     </details>
   </form>
 </section>
+<dialog id="personalPanel" aria-labelledby="personalTitle">
+  <div class="row"><h2 id="personalTitle">Persönliche Befehle</h2>
+    <button id="personalClose" type="button">Schließen</button></div>
+  <p id="personalStatus" role="status"></p>
+  <div id="personalDigits" hidden></div>
+  <p id="personalNotice" role="alert"></p>
+  <div class="row">
+    <button id="personalUnlock" type="button" class="primary" hidden>Entsperren</button>
+    <button id="personalLock" type="button" hidden>Jetzt sperren</button>
+  </div>
+  <small>Gib den persönlichen Code nur hier ein. Tippe eindeutige Befehle im Chat mit Modellwahl „Automatisch“ selbst ein. Eingefügter Text erhält keine persönliche Freigabe.</small>
+  <small>Nach 15 Minuten ohne Eingabe, bei Abmeldung oder Projektwechsel sperrt JARVIS den Zugang.</small>
+</dialog>
 <dialog id="voicePanel" aria-labelledby="voiceTitle">
   <div class="bar"><div><h2 id="voiceTitle">Stimmen auf B1</h2><strong id="voiceScope"></strong></div>
     <button id="voiceStop">Sofort sperren</button><button id="voiceClose">Schließen</button></div>

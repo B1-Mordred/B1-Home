@@ -179,6 +179,8 @@ async def handle(hub, ctx, intent):
         if not session or session.get("project") != p:
             raise ValueError()
     a = service.access(session, ctx.ident, hub.serial, origin)
+    if getattr(ctx, "written", False):
+        a.typed = ctx
     if capabilities.personal_device(ctx):
         await service.direct_access(a, remote=intent.arg == "tv")
     a.check()

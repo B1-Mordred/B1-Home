@@ -287,7 +287,7 @@ SCREEN_COMMANDS = {
 
 
 async def terminal_settings(ctx, text, room):
-    from . import self_help, voice_settings
+    from . import direct, self_help, voice_settings
     command = SCREEN_COMMANDS.get(normal(text).removeprefix("bitte "))
     parsed = voice_settings.parse(text) or self_help.parse(text)
     if not (command or parsed):
@@ -295,6 +295,8 @@ async def terminal_settings(ctx, text, room):
     ctx.check()
     nav = capabilities.permitted(ctx, "partner") and capabilities.level(ctx, "partner") >= 3
     ctx.intent = commands.Intent("capabilities", 1, "speakers", "self")
+    direct.bind(ctx, ctx.intent)
+    nav = nav or direct.allowed(ctx, "partner")
     if command:
         if not nav:
             return "Für dieses Terminal brauchst du Navigation und Stufe 3."

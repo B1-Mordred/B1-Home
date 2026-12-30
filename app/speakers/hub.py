@@ -104,8 +104,11 @@ class Access:
                     raise ValueError()
             if self.stream.grant.scope.sid != self.sid or self.stream.grant.scope.project != self.project:
                 raise ValueError()
+        self.check_intent()
+
+    def check_intent(self):
         level = self.intent.level if self.intent else 1
-        desk = h.front.desk
+        desk = self.hub.front.desk
         desk.policy.require(self.project, "speakers", level, self.cap)
         if self.intent:
             personal = capabilities.enforce(self)
@@ -118,7 +121,9 @@ class Access:
 class Speakers:
     def __init__(self, front, base):
         self.front = front
+        from .codes import Codes
         self.vault = profiles.Vault(base)
+        self.codes = Codes(self)
         self.inputs = {}
         self.inflight = {}
         self.inbox=privacy.Inbox(self)
@@ -457,6 +462,15 @@ class Speakers:
         except UNAVAILABLE:
             return fail(403, "Projekt, Anmeldecode, Freigaben und Stimmprofil prüfen.")
 
+    def pending_access(self, ctx, sid, p):
+        if ctx.project != p:
+            return False
+        if getattr(ctx, "written", False):
+            if ctx.source == "browser":
+                return ctx.sid == sid
+            return ctx.station["s"] is self.front.sessions.get(sid)
+        return self.state(sid) == "verified" and self.owner == sid and self.valid()
+
     async def manage(self, sid, p, action, data):
         if action == "list":
             generation = self.serial
@@ -464,12 +478,12 @@ class Speakers:
             rows = [
                 dict(id=v.ident, name=v.name, role=v.role, level=v.level, rights=v.rights,
                      faceDevices=v.face_devices, review=v.review, access=capabilities.audit(self, p, v),
-                     tuning=self.optimizer.report(p,v), direct=direct.options(self, p, v))
+                     tuning=self.optimizer.report(p,v), direct=direct.options(self, p, v), pin=self.codes.offer(p, v))
                 for v in self.vault.profiles(p)
             ]
             previews = []
-            if self.state(sid) == "verified":
-                for token, (ctx, _, text, _) in list(self.pending.items()):
+            for token, (ctx, _, text, _) in list(self.pending.items()):
+                if self.pending_access(ctx, sid, p):
                     try:
                         ctx.check()
                         previews.append(dict(token=token, text=text, source=ctx.source))
@@ -558,9 +572,10 @@ class Speakers:
                 self.enrollment = None
             return {}
         if action in ("approve", "deny"):
-            if sid != self.owner or not self.valid():
+            ctx, draft, _, deadline = self.pending[data["token"]]
+            if not self.pending_access(ctx, sid, p):
                 raise ValueError()
-            ctx, draft, _, deadline = self.pending.pop(data["token"])
+            self.pending.pop(data["token"])
             if deadline <= time.monotonic():
                 raise ValueError()
             ctx.check()
@@ -582,8 +597,10 @@ class Speakers:
             return self.optimizer.start_room(sid,p,data)
         if action in ("inbox","collect"):
             return self.inbox.manage(sid,p,data["id"],action)
-        if action == "direct":
-            if not direct.change(self, sid, p, data):
+        if action in ("direct", "personalCode"):
+            if action == "personalCode":
+                await self.codes.change(sid, p, data)
+            elif not direct.change(self, sid, p, data):
                 return {}
             # Retire only this speaker's open turns and approvals. A global
             # microphone lock would also withdraw independent station consent.
@@ -704,6 +721,7 @@ class Speakers:
                 "remove": "Entfernt",
                 "update": "Profil gespeichert",
                 "direct": "Persönliche Sprachfreigabe geändert",
+                "personalCode": "Persönliche Textfreigabe geändert",
                 "arm": "Aktiviert",
                 "remember": "Stimmprüfung für Browser gespeichert",
                 "save": "Gespeichert",

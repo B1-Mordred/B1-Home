@@ -1,4 +1,4 @@
-"""Finite browser voice commands. Only an authenticated second utterance commits B1 changes."""
+"""Finite personal commands. A second authenticated request must confirm B1 changes."""
 from copy import deepcopy
 from dataclasses import dataclass
 import re
@@ -131,7 +131,15 @@ def handle(ctx, session, request):
     previous = ctx.intent
     ctx.intent = Intent("settings", 4, "partner")
     direct.bind(ctx, ctx.intent)
-    if not capabilities.can_navigate(ctx, 4):
+    # Only the finite character settings travel with the authenticated person.
+    # No owner UI, consent changes or profile administration on an audio channel.
+    if session is None:
+        if (request.kind not in {"change", "invalid", "confirm"} or request.topic == "learning"
+                or not direct.allowed(ctx, "settings") and not (
+                    capabilities.permitted(ctx, "settings") and capabilities.level(ctx, "partner", "memory") == 4)):
+            ctx.intent = previous
+            return DENIED
+    elif not capabilities.can_navigate(ctx, 4):
         ctx.intent = previous
         why = capabilities.voice_limit_hint(ctx, "settings")
         return "Unverändert. " + why if why else DENIED
@@ -163,6 +171,8 @@ def handle(ctx, session, request):
         raise ValueError()
     character = hub.front.character
     if change.topic == "learning":
+        if session is None:
+            return DENIED
         state = desk.dialog_learning.state(p, session)
         if not state["active"]:
             return "Der Lernmodus ist bereits aus."

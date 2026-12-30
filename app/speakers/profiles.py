@@ -41,6 +41,8 @@ CREATE TABLE IF NOT EXISTS profiles(
 CREATE TABLE IF NOT EXISTS replay(id TEXT,digest TEXT PRIMARY KEY,expires INTEGER);
 CREATE TABLE IF NOT EXISTS protection(slot INTEGER PRIMARY KEY,secret BLOB NOT NULL);
 CREATE TABLE IF NOT EXISTS voice_rights(id TEXT PRIMARY KEY,rights TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS personal_codes(
+ id TEXT PRIMARY KEY, salt BLOB NOT NULL, verifier BLOB NOT NULL, revision TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS voice_inputs(project TEXT PRIMARY KEY,names TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS voice_browser(
  slot INTEGER PRIMARY KEY CHECK(slot=1),project TEXT NOT NULL,epoch INTEGER NOT NULL,model TEXT NOT NULL);
@@ -276,6 +278,7 @@ class Vault:
                 self.db.execute("DELETE FROM face_reference WHERE id=?", (ident,))
             self.db.execute("DELETE FROM station")
             if changed:
+                self.db.execute("DELETE FROM personal_codes WHERE id=?", (ident,))
                 self.db.execute("DELETE FROM voice_evidence WHERE id=?", (ident,))
                 if fields is None:
                     self.db.execute("DELETE FROM voice_optimization WHERE id=?", (ident,))
