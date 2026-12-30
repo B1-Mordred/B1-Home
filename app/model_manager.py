@@ -23,7 +23,7 @@ POOL = "http://candidates:8080/v1"
 ROUNDS = 3
 TRIALS = model_trials.CASES * ROUNDS
 REFERENCE = ("fast","analysis")
-RATING_VERSION = 4
+RATING_VERSION = 5
 ERRORS = (aiohttp.ClientError, OSError, TimeoutError, ValueError, TypeError, KeyError,
           AttributeError, IndexError, RecursionError, OverflowError)
 
@@ -224,16 +224,18 @@ class Manager:
                     prior = set(data["ratings"]) | set(data["pending"])
                     self.review_due.update(prior.intersection(self.rows) - {"fast"})
                 return
-            if data.get("grading") not in (3, RATING_VERSION):
+            if data.get("grading") not in (3, 4, RATING_VERSION):
                 # Keep the model configuration and manual pins. Regrade legacy rows
                 # in idle time without treating old exclusion bits as task-local.
                 self.review_due.update(name for name in self.rows if name in data["ratings"])
                 return
-            # Version 3 differs only for two dialogue cases. Keep its TTL and
-            # other task scores, without forcing a new benchmark on upgrade.
-            legacy = list(data["ratings"]) if data["grading"] == 3 else data["legacyDialog"]
+            # Versions 3 and 4 differ only in dialogue grading or instructions.
+            # Validate the stored format before suspending all older dialogue scores.
+            legacy = [] if data["grading"] == 3 else data["legacyDialog"]
             if not isinstance(legacy, list) or not set(legacy) <= data["ratings"].keys():
                 raise ValueError()
+            if data["grading"] in (3, 4):
+                legacy = list(data["ratings"])
             pending=data["pending"]
             if not isinstance(pending,list) or not set(pending)<=self.rows.keys() or not isinstance(data["ratings"],dict):
                 raise ValueError()

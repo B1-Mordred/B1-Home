@@ -154,6 +154,21 @@ class Profiles(unittest.TestCase):
         self.assertEqual(trials.CASES[-1].grade(model_reply('{"ziel":"WEB","ziel":"LOKAL"}')),(False,True))
 
 
+    def test_only_the_two_dialog_facts_request_one_word_without_giving_the_answer(self):
+        suffixes = {5: " Antworte nur mit dem Farbnamen als einem Wort.",
+                    6: " Antworte nur mit einem Substantiv."}
+        for number, item in enumerate(trials.CASES, 1):
+            with self.subTest(number=number):
+                request = item.request("example")
+                last = request["messages"][-1]
+                self.assertEqual(last, {"role":"user", "content":item.question + suffixes.get(number, "")})
+                if number in suffixes:
+                    self.assertNotIn(item.expected, last["content"].lower())
+                    self.assertEqual(item.task, "dialog")
+                    self.assertEqual(request["seed"], 42 if number == 5 else 19)
+                    self.assertEqual(item.assess(model_reply(item.expected)), (True, ""))
+                    self.assertEqual(item.assess(model_reply("nicht " + item.expected)), (False, ""))
+
     def test_dialog_grade_requires_an_answer_about_the_right_subject(self):
         for case, valid, invalid in (
             (trials.CASES[4],
@@ -272,6 +287,46 @@ class Routing(unittest.IsolatedAsyncioTestCase):
         m.created.pop("analysis")
         self.assertTrue(await m.run_trial("analysis", m.probe_one))
         self.assertTrue(mm.Manager(self.core).qualified("analysis", "dialog"))
+
+    async def test_v4_ratings_suspend_only_dialog_and_keep_critical_exclusions_until_retest(self):
+        path = self.base / "ratings.json"
+        old = [[True, "", 200] for _ in mm.TRIALS]
+        old[13] = [False, "selection", 200]
+        at = int(time.time())
+        path.write_text(json.dumps({"config":self.mgr.signature, "grading":4,
+                                    "pending":["fast"], "legacyDialog":[],
+                                    "ratings":{"analysis":[at, old]}}))
+        for _ in range(2):
+            m = mm.Manager(self.core)
+            self.assertEqual(m.review_due, {"fast"})
+            self.assertEqual(m.created["analysis"], at)
+            self.assertTrue(m.complete("analysis"))
+            self.assertTrue(m.excluded("analysis", "dialog"))
+            self.assertTrue(m.qualified("analysis", "voice"))
+            self.assertTrue(m.excluded("analysis", "selection"))
+            m.save()
+            self.assertEqual(json.loads(path.read_text())["grading"], 5)
+        m.restart()
+        restored = mm.Manager(self.core)
+        self.assertEqual(restored.review_due, {"analysis", "fast"})
+        self.assertFalse(restored.complete("analysis"))
+        self.assertTrue(restored.excluded("analysis", "dialog"))
+        self.assertTrue(restored.excluded("analysis", "selection"))
+
+    async def test_invalid_or_expired_v4_results_never_qualify(self):
+        path = self.base / "ratings.json"
+        now = int(time.time())
+        passed = [[True, "", 200] for _ in mm.TRIALS]
+        for at, legacy in ((now, ["unknown"]), (now, None), (now - 7*86400, [])):
+            with self.subTest(at=at, legacy=legacy):
+                path.write_text(json.dumps({"config":self.mgr.signature, "grading":4,
+                                            "pending":[], "legacyDialog":legacy,
+                                            "ratings":{"analysis":[at, passed]}}))
+                m = mm.Manager(self.core)
+                self.assertIn("analysis", m.review_due)
+                self.assertFalse(m.complete("analysis"))
+                for task in trials.TASKS:
+                    self.assertTrue(m.excluded("analysis", task))
 
     async def test_versioned_ratings_keep_legacy_block_until_fresh_series(self):
         path=self.base/"ratings.json"

@@ -83,7 +83,14 @@ class Case:
         messages = [{"role":"system","content":system}]
         for q,a in self.prior[:self.history]:
             messages.extend([{"role":"user","content":q},{"role":"assistant","content":a}])
-        messages.append({"role":"user","content":self.question})
+        # Request the short form assessed by the two closed fact checks.
+        # Keep the underlying questions stable for existing profile signatures.
+        question = self.question
+        if self.task == "dialog" and self.expected == "gelb":
+            question += " Antworte nur mit dem Farbnamen als einem Wort."
+        elif self.task == "dialog" and self.expected == "eis":
+            question += " Antworte nur mit einem Substantiv."
+        messages.append({"role":"user","content":question})
         req = dict(model=model, messages=messages, temperature=0.2, seed=self.seed,
                    max_tokens=160, stream=False, chat_template_kwargs={"enable_thinking":False})
         if self.task == "selection":

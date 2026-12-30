@@ -114,7 +114,9 @@ Für eine normale Anfrage im Vordergrund darf JARVIS bei belegter GPU eine Bedar
 
 Bei den beiden Dialogproben zu Bananen und Frost zählt eine eindeutige Antwort zum gefragten Gegenstand. „Gelb statt grün“ und „Es wird zu Eis, nicht zu Dampf“ sind zulässig. Ein beliebiges Wort mit dem Anfang „eis“ oder eine Aussage über einen anderen Gegenstand reicht nicht. Die Liste anerkannter Kurzformen ist begrenzt. Eine anders formulierte richtige Antwort kann daher ohne Treffer bleiben.
 
-Ab Bewertungsversion 4 zeigt die Übersicht alte Dialogwertungen der Version 3 als ausgesetzt. Die übrigen Aufgabengruppen, Ausschlüsse und die feste Modellwahl bleiben erhalten. Die Dialogwertung zählt wieder nach der nächsten regulären vollständigen Reihe. Die Umstellung startet keine zusätzliche Messung.
+Ab Bewertungsversion 5 bittet der automatische Vergleich bei der Bananenfrage um einen Farbnamen in einem Wort und bei der Frostfrage um ein Substantiv. Die zulässigen Antworten, die Dialoggrenze von 85 Prozent und die Sperren bleiben gleich. Die Vorgabe gilt nur für diese beiden Prüfaufträge. Sie ändert weder normale Gespräche noch den getrennten Modellvergleich unter `tools/`.
+
+Die Übersicht setzt Dialogwertungen aus Version 3 und 4 aus, bis eine vollständige neue Reihe vorliegt. Die übrigen Aufgabengruppen, Ausschlüsse und die feste Modellwahl bleiben erhalten. Das Update löst allein keine zusätzliche Messung aus. Bei freigegebener Automatik kann der Besitzer den Vergleich erneut anstoßen oder die nächste reguläre Messung abwarten.
 
 Eine abgeschlossene Reihe bleibt sieben Tage gültig. Ändert sich die Vergleichsbasis, etwa nach einer neuen Modellfreigabe, beginnt der Vergleich erneut. **Alle Modelle neu messen** setzt die großen Reihen nach Bestätigung für das gesamte System zurück. Die drei Kurztests laufen separat einmal pro Konfiguration. Bei Unterbrechungen bleiben bereits gewertete Fälle im laufenden Router erhalten. Nach einem Router-Neustart beginnt nur eine unvollständige oder ungültige Reihe von vorn.
 
