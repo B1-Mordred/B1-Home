@@ -279,6 +279,48 @@ class ReferenceSwitch(base.Rig, unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.up.requests)
         self.assertFalse(self.front.sessions[self.sid]["history"])
 
+    async def test_halt_during_memory_preparation_prevents_dispatch_and_writeback(self):
+        session=self.front.sessions[self.sid]
+        async def halt(text):
+            self.front.desk.set_policy(self.p,0,{},halt=True)
+            return None
+        for mode in ("auto","fast","analysis"):
+            self.cap(3)
+            with self.subTest(mode=mode),patch.object(self.front.mind,"vector",side_effect=halt) as vector, \
+                    patch.object(self.front.mind,"finish") as finish:
+                await self.chat("Wie entsteht ein Regenbogen?",mode=mode,status=403)
+                self.assertEqual(vector.await_count,1)
+                finish.assert_not_called()
+                self.assertFalse(self.up.requests)
+                self.assertFalse(session["history"])
+                self.assertNotIn("last",session)
+                self.assertFalse(session["busy"])
+
+    async def test_expiry_during_recall_never_starts_cpu_or_agent(self):
+        self.cap(3)
+        session=self.front.sessions[self.sid]
+        async def expire(text):
+            session["expiry"]=0
+            return None
+        with patch.object(self.front.mind,"vector",side_effect=expire) as vector, \
+                patch.object(self.front.mind,"finish") as finish:
+            await self.chat("Vergleiche Rot und Blau.",status=403)
+            self.assertEqual(vector.await_count,1)
+            finish.assert_not_called()
+        self.assertFalse(self.up.requests)
+        self.assertFalse(session["history"])
+
+    async def test_explicit_analysis_checks_halt_during_status(self):
+        self.cap(3)
+        async def halt():
+            self.front.desk.set_policy(self.p,0,{},halt=True)
+            return {"quality":True,"hermes":True}
+        with patch.object(self.front,"state",side_effect=halt),patch.object(self.front.mind,"finish") as finish:
+            await self.chat("Vergleiche Rot und Blau.",mode="analysis",status=403)
+            finish.assert_not_called()
+        self.assertFalse(self.up.requests)
+        self.assertFalse(self.front.sessions[self.sid]["history"])
+
     async def test_halt_during_search_offer_does_not_restore_history(self):
         self.up.answer=("Ich weiß es nicht.",)
         session=self.front.sessions[self.sid]

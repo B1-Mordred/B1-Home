@@ -845,7 +845,17 @@ class Front:
                 await out.prepare(req)
                 return await self.recover_typed(req,session,grant,text,out)
             enabled=self.mind.begin(session,req[SID]=="device",source,text)
+            # begin can legitimately reset the history when the input changes.
+            # Bind to that new scope before awaiting the memory service.
+            origin=session["history"]
+            project=session["project"]
+            def same_context():
+                return (self.sessions.get(req[SID]) is session and self.session_valid(session)
+                        and not session["private"] and session["project"]==project
+                        and session["history"] is origin)
             recalled,skill=await self.mind.prepare(session,text) if enabled else ([],None)
+            if enabled and not same_context():
+                return fail(403,"Die Sitzung oder das Projekt ist nicht mehr freigegeben.")
             start=time.monotonic()
             try:
                 automatic_text = typed and data.get("mode","auto")=="auto" and prompt==text
@@ -860,10 +870,10 @@ class Front:
                     result=await self.respond(req,session,"fast",text,recalled,skill,enabled,source,start,
                                               grant=grant,managed=True,cpu_only=True)
             except (TimeoutError,aiohttp.ClientError,OSError):
-                if enabled:
+                if enabled and same_context():
                     self.mind.finish(session,source,text,"",mode,(time.monotonic()-start)*1000,skill,True)
                 raise
-            if result.status>=500 and enabled:
+            if result.status>=500 and enabled and same_context():
                 self.mind.finish(session,source,text,"",mode,(time.monotonic()-start)*1000,skill,True)
             return result
         finally:
@@ -1121,8 +1131,9 @@ class Front:
                 return await stack.enter_async_context(self.http.post(url+"/chat/completions", json=body,
                         headers=credentials, allow_redirects=False, timeout=360))
 
+            if not current():
+                return fail(403,"Die Sitzung oder das Projekt ist nicht mehr freigegeben.")
             if managed:
-                guard()
                 if not fast and not text_analysis:
                     # Admit only after context assembly. Budget the round trip and
                     # the final rights check inside the router's three-second hold.
