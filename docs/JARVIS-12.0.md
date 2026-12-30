@@ -26,6 +26,12 @@ print("Valetudo-Meldungen", [r["via"] for r in s["items"] if r["kind"] == "valet
 
 Bei fehlender Valetudo-Suche zuerst den [B1-Stand aktualisieren](UPDATESICHERUNG.md). Bei frischem Status `ready` ohne Treffer WLAN-Beitritt, Netzwerkankündigung, Schnittstelle und Multicast im Heimnetz prüfen. Bei einem Treffer ohne Anzeige im Browser Projekt, Gerätestufen für Geräte, Smart Home und Sauger sowie die angezeigten Filter prüfen. Der Netzwerkfund ist auch ohne das Anlegen einer neuen MQTT-Kennung möglich.
 
+## Zuordnungen bei wechselnden Meldungen
+
+Ein Fernseher kann sich einmal mit Herstellerprofil, später als Medienempfänger oder nur als allgemeines UPnP-Gerät melden. Bei derselben gültigen SSDP-UUID blendet JARVIS den Fund in anderen Projekten auch bei einem solchen Wechsel aus. Bindestriche in der UUID spielen dabei keine Rolle. Das gilt auch bei einer unvollständigen Suchrunde und in der Mediathek-Einrichtung.
+
+Der Abgleich dient ausschließlich der Ausblendung. Auf andere Kennungen gehen weder Name und Raum noch Kopplung oder Bedienrechte über. Ein allgemeiner Fund lässt sich dadurch auch nicht als Empfänger einrichten. Für den Abgleich enthält die lokale Statusdatei vier feste Prüfwerte je entsprechender Meldung. Die UUID selbst erscheint weder dort noch im Verzeichnis. Nach einem Update müssen Suchdienst und Webdienst auf demselben Stand laufen.
+
 ## Gleichnamige Geräte unterscheiden
 
 Wähle bei einem Fund **Benennen** oder **Bearbeiten**. Trage Name, Raum und bei Bedarf eine **Kurzbeschreibung** mit bis zu 120 Zeichen ein. So kannst du zwei „Fernseher“ im Wohnzimmer und in der Küche anhand von „Am Fenster“ und „Über dem Tisch“ unterscheiden. Bestätige die Zuordnung mit dem Anmeldecode. Adressen und Zugangsdaten gehören nicht in diese Felder.

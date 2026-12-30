@@ -77,6 +77,28 @@ HINTS = {
 }
 
 
+def ssdp_exclusions(item):
+    """Relate SSDP classifications only to withhold a foreign assignment."""
+    refs = item["ssdpRefs"]
+    if (item["via"] != "SSDP" or "aliases" in item
+            or not isinstance(refs, list) or len(refs) != 4):
+        raise ValueError()
+    dashed, compact, media, robot = (c.token(ref, 64) for ref in refs)
+    if len(set(refs)) != 4:
+        raise ValueError()
+    expected = {"media": {media}, "valetudo": {robot}}.get(item["kind"])
+    if expected is None:
+        expected = {lan.key(item["kind"], form) for form in (dashed, compact)}
+    if item["id"] not in expected:
+        raise ValueError()
+    # Expand inside the directory, keeping the on-disk snapshot small.
+    return {media, robot} | {
+        lan.key(group, form)
+        for group in upnp.LABELS if group != "valetudo"
+        for form in (dashed, compact)
+    }
+
+
 def read_snapshot(path):
     if path.is_symlink() or not path.is_file():
         return "waiting", []
@@ -105,8 +127,13 @@ def read_snapshot(path):
     seen = set()
     passive = 0
     for item in items:
-        c.fields(item, ("id", "kind", "via", "profiles", "visual", "driver", "route", "receiver", "aliases"))
-        if "aliases" in item:
+        c.fields(item, ("id", "kind", "via", "profiles", "visual", "driver", "route", "receiver",
+                        "aliases", "ssdpRefs"))
+        if "ssdpRefs" in item:
+            item["aliases"] = sorted(ssdp_exclusions(item) - {item["id"]})
+            del item["ssdpRefs"]
+        elif "aliases" in item:
+            # Previously written Samsung and renderer snapshots.
             aliases = item["aliases"]
             if (item["via"] != "SSDP" or status != "ready" or not (item["kind"] == "media" or item.get("receiver"))
                     or not isinstance(aliases, list) or len(aliases) != 2

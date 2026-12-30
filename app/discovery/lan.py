@@ -65,12 +65,13 @@ def valid_uuid(value):
         pass
 
 
-def receiver_aliases(uid, current):
-    """Old Samsung and renderer references to exclude, never to authorize."""
+def ssdp_references(uid):
+    """Bounded, opaque inputs for project exclusions only. Never publish a UUID."""
     normal = uuid.UUID(uid)
-    refs = {key("media", normal.hex)}
-    refs.update(key("tv", c.digest("uuid:" + value)) for value in (normal.hex, str(normal)))
-    return sorted(refs - {current})
+    return [
+        c.digest("uuid:" + str(normal)), c.digest("uuid:" + normal.hex),
+        key("media", normal.hex), key("valetudo", normal.hex),
+    ]
 
 
 def service_id(info):
@@ -257,21 +258,21 @@ def ssdp_rows(packet, hints=None, *, peer=None):
     if not re.fullmatch(r"uuid:[a-z0-9][a-z0-9._-]{3,95}", value):
         return []
     # A UUID-only reply to ssdp:all carries no service or model information.
-    if not sep and target == value and valid_uuid(value[5:]):
-        return [("other", c.digest(value), "SSDP/UPnP")]
-    if kind != target:
+    uid = valid_uuid(value[5:])
+    if not sep and target == value and uid:
+        group, ident, method = "other", c.digest(value), "SSDP/UPnP"
+    elif kind != target:
         return []
-    if kind == RENDERER.lower() and (ident := valid_uuid(value[5:])):
-        group, method = "media", "SSDP"
-    elif kind == ROOT_DEVICE and (ident := valid_uuid(value[5:])) and valetudo_root(headers, peer):
-        group, method = "valetudo", "SSDP/Valetudo"
+    elif kind == RENDERER.lower() and uid:
+        group, ident, method = "media", uid, "SSDP"
+    elif kind == ROOT_DEVICE and uid and valetudo_root(headers, peer):
+        group, ident, method = "valetudo", uid, "SSDP/Valetudo"
     elif kind in upnp.PROFILES:
         group, label = upnp.PROFILES[kind]
         ident, method = c.digest(value), "SSDP/" + label
-        if hints is not None and (group, label) == ("tv", "Samsung TV"):
-            if uid := valid_uuid(value[5:]):
-                # Keep the existing TV key, including any project assignment.
-                hints["samsung", ident] = uid
+        if hints is not None and uid and (group, label) == ("tv", "Samsung TV"):
+            # Keep the existing TV key, including any project assignment.
+            hints["samsung", ident] = uid
     elif kind == ROOT_DEVICE or (
         kind != RENDERER.lower()
         and re.fullmatch(r"urn:[a-z0-9.-]{1,80}:(?:device|service):[a-z0-9_.-]{1,80}:[0-9-]{1,8}", kind)
@@ -280,6 +281,8 @@ def ssdp_rows(packet, hints=None, *, peer=None):
         group, ident, method = "other", c.digest(value), "SSDP/UPnP"
     else:
         return []
+    if hints is not None and uid:
+        hints["ssdp", key(group, ident)] = ssdp_references(uid)
     if hints is not None and (model := visuals.match(group, headers.get("server"))):
         hints[key(group, ident)] = model
     return [(group, ident, method)]
@@ -503,6 +506,9 @@ async def collect(local, targets=None, players=None, *, recent=None, index=0, pl
             if ident not in approved:
                 del plugs[ident]
     for item in items:
+        # A partial round or a missing player wizard must not expose a foreign device.
+        if item["via"] == "SSDP" and (refs := hints.get(("ssdp", item["id"]))):
+            item["ssdpRefs"] = refs
         if model := hints.get(item["id"]):
             item["visual"] = model
     # Accept only an unambiguous Samsung service with an actual UUID. Other
@@ -529,10 +535,6 @@ async def collect(local, targets=None, players=None, *, recent=None, index=0, pl
                   and hints.get(("samsung", ident)) == samsung[ip]):
                 televisions[ref]["receiver"] = True
                 players[ref] = dict(ip=ip, uuid=samsung[ip], via="SSDP", samsung=True)
-        for row in items:
-            player = players.get(row["id"])
-            if player and player["via"] == "SSDP":
-                row["aliases"] = receiver_aliases(player["uuid"], row["id"])
     if targets is not None:
         # A partial round might have missed a camera or another managed service.
         permitted = {

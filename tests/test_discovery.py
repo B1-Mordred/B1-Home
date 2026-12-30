@@ -34,6 +34,12 @@ SAMSUNG = (
 )
 
 
+def ssdp_refs(uid=UID):
+    compact = uid.replace("-", "")
+    return [lan.c.digest("uuid:" + uid), lan.c.digest("uuid:" + compact),
+            lan.key("media", compact), lan.key("valetudo", compact)]
+
+
 def item(kind="esp", ident=MAC, via="mDNS"):
     return {"kind": kind, "id": lan.key(kind, ident), "via": via}
 
@@ -342,7 +348,9 @@ malformed
         lan.ssdp_rows(
             packet.replace(b"LOCATION:", b"Server: Samsung UE49KS7090UXZG\r\nLOCATION:"), hints
         )
-        self.assertEqual(hints, {lan.key("media", UID.replace("-", "")): "ks7090"})
+        ref = lan.key("media", UID.replace("-", ""))
+        self.assertEqual(hints, {ref: "ks7090", ("ssdp", ref): ssdp_refs()})
+        self.assertNotIn(UID.replace("-", ""), repr(hints))
         self.assertIn(b"MediaRenderer:1", lan.ssdp_query())
         for bad in (
             packet[:-1],
@@ -683,7 +691,7 @@ class Register(unittest.IsolatedAsyncioTestCase):
         expected = dict(item("tv", lan.c.digest("uuid:" + UID), "SSDP"),
                         profiles=["Samsung TV"], receiver=True)
         ref = expected["id"]
-        expected["aliases"] = sorted([lan.key("media", uid), lan.key("tv", lan.c.digest("uuid:" + uid))])
+        expected["ssdpRefs"] = ssdp_refs()
         for target in SAMSUNG:
             with self.subTest(target=target):
                 rows, players = await self.samsung_round((IP, ssdp_packet(target)))
@@ -729,12 +737,11 @@ class Register(unittest.IsolatedAsyncioTestCase):
         uid = "f435803a-2d46-422e-9053-fb70a0a80681"
         renderer = (IP, ssdp_packet(lan.RENDERER, uid))
         expected = item("media", uid.replace("-", ""), "SSDP")
-        expected["aliases"] = sorted(lan.key("tv", lan.c.digest("uuid:" + v)) for v in (uid, uid.replace("-", "")))
+        expected["ssdpRefs"] = ssdp_refs(uid)
         rows, players = await self.samsung_round(*services)
         self.assertEqual(rows, [dict(item("tv", lan.c.digest("uuid:" + UID), "SSDP"),
                                      profiles=["Samsung TV"], receiver=True,
-                                     aliases=sorted([lan.key("media", UID.replace("-", "")),
-                                                     lan.key("tv", lan.c.digest("uuid:" + UID.replace("-", "")))]))])
+                                     ssdpRefs=ssdp_refs())])
         self.assertEqual(set(players), {rows[0]["id"]})
         rows, players = await self.samsung_round(renderer)
         self.assertEqual(rows, [expected])
@@ -769,6 +776,94 @@ class Register(unittest.IsolatedAsyncioTestCase):
             row, = self.state()["devices"]
             self.assertNotIn("aliases", row)
             self.assertFalse(row["managed"] or row["level"])
+
+    async def test_project_boundary_across_generic_ssdp_and_receivers(self):
+        compact = UID.replace("-", "")
+        bare = f"HTTP/1.1 200 OK\r\nST: uuid:{compact}\r\nUSN: uuid:{compact}\r\n\r\n".encode()
+        generic = [bare, ssdp_packet("upnp:rootdevice"),
+                   ssdp_packet("urn:example.org:device:NewAppliance:2", compact)]
+        receivers = [ssdp_packet(SAMSUNG[0]), ssdp_packet(lan.RENDERER, compact)]
+        self.f.session_valid = lambda session: session is self.s
+        for originals, alternatives in ((receivers, generic), (generic, receivers)):
+            for packet in originals:
+                (original,), _ = await self.samsung_round((IP, packet))
+                with self.directory.db:
+                    self.directory.db.execute(
+                        "INSERT INTO discovery_labels VALUES(?,?,?,?,?,?)",
+                        ("Anderes", original["id"], original["kind"], "SSDP", "Fremd", "Flur"))
+                for response in alternatives:
+                    (current,), _ = await self.samsung_round((IP, response))
+                    self.assertFalse(self.state()["devices"])
+                    self.assertFalse(onboarding.allowed(self.d, P, self.s))
+                    self.assertFalse(self.directory.state(P, media_setup=self.s)["devices"])
+                    self.assertNotIn(UID, json.dumps(current))
+                    self.assertNotIn(compact, json.dumps(current))
+                with self.directory.db:
+                    self.directory.db.execute("DELETE FROM discovery_labels WHERE project=?", ("Anderes",))
+                row, = self.state()["devices"]
+                self.assertFalse(row["managed"] or row["level"])
+                self.assertNotIn("ssdpRefs", row)
+                self.assertNotIn("Fremd", json.dumps(row))
+                if alternatives is generic:
+                    self.assertFalse(onboarding.allowed(self.d, P, self.s))
+                    self.d.cinema.enabled = True
+                    self.d.cinema.registered = {original["id"]: "Anderes"}
+                    self.assertFalse(self.state()["devices"])
+                    self.d.cinema.registered.clear()
+
+    async def test_ssdp_exclusions_also_apply_in_partial_round_without_player_setup(self):
+        uid = UID.replace("-", "")
+        self.d.cinema.enabled = True
+        self.d.cinema.registered = {lan.key("media", uid): "Anderes"}
+
+        async def replies(interface, camera, hints):
+            if camera:
+                raise TimeoutError()
+            return [(k, i, IP, method)
+                    for k, i, method in lan.ssdp_rows(ssdp_packet("upnp:rootdevice"), hints)]
+
+        with (patch.object(lan, "mdns", AsyncMock(return_value=[])),
+              patch.object(lan, "responses", replies)):
+            status, (row,) = await lan.collect([object()])
+        self.assertEqual(status, "partial")
+        self.assertEqual(row["ssdpRefs"], ssdp_refs())
+        announce(self.directory, row, status=status)
+        self.assertFalse(self.state()["devices"])
+        self.d.cinema.registered.clear()
+        visible, = self.state()["devices"]
+        self.assertEqual(visible["kind"], "other")
+        self.assertNotIn("ssdpRefs", visible)
+        self.assertNotIn("aliases", visible)
+        self.assertFalse(visible.get("receiver"))
+
+    async def test_ssdp_snapshot_compatibility_and_reference_validation(self):
+        uid = UID.replace("-", "")
+        media = item("media", uid, "SSDP")
+        legacy = sorted(lan.key("tv", lan.c.digest("uuid:" + v)) for v in (UID, uid))
+        announce(self.directory, dict(media, aliases=legacy))
+        self.assertEqual(read_snapshot(self.directory.path)[1][0]["aliases"], legacy)
+        for override in (
+            dict(ssdpRefs=ssdp_refs()[:-1]), dict(ssdpRefs=["a" * 64] * 4),
+            dict(ssdpRefs=ssdp_refs()[:2] + [uid, "a" * 64]),
+            dict(ssdpRefs=ssdp_refs(), via="mDNS"), dict(ssdpRefs=ssdp_refs(), aliases=legacy),
+            dict(ssdpRefs=ssdp_refs(), id=lan.key("media", "f" * 32)),
+        ):
+            announce(self.directory, dict(media, **override))
+            with self.assertRaises(ValueError):
+                read_snapshot(self.directory.path)
+        announce(self.directory, dict(media, ssdpRefs=ssdp_refs()))
+        self.assertEqual(onboarding.allowed(self.d, P), [media["id"]])
+        self.assertNotIn("ssdpRefs", json.dumps(self.state()))
+
+    async def test_ssdp_exclusions_fit_in_the_snapshot_with_passive_entries(self):
+        records = []
+        for i in range(lan.MAX):
+            compact = f"{i+1:032x}"
+            records.append(dict(item("media", compact, "SSDP"), ssdpRefs=lan.ssdp_references(compact)))
+        records.extend(item("neighbor", str(i), "ARP") for i in range(lan.MAX_NEIGHBORS))
+        announce(self.directory, *records)
+        self.assertLessEqual(self.directory.path.stat().st_size, lan.MAX_SNAPSHOT)
+        self.assertEqual(len(read_snapshot(self.directory.path)[1]), len(records))
 
     async def test_samsung_no_candidate_when_missing_invalid_or_ambiguous(self):
         valid = ssdp_packet(SAMSUNG[0])
