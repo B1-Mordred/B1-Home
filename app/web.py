@@ -1002,7 +1002,8 @@ class Front:
                 if allowed:
                     selected=None
                 elif len(text.encode())<=4800:
-                    selected=model_control.Route("fast",task,"CPU-Reserve",selected.level)
+                    if selected.name!="fast":
+                        selected=model_control.Route("fast",task,"CPU-Reserve",selected.level)
                     mode,fast="fast",True
                     cpu_only=True
                 else:

@@ -586,6 +586,46 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
             finally:
                 await browser.close()
 
+    async def test_unqualified_logic_reserve_in_automatic_text(self):
+        from app.model_manager import TRIALS
+        from app.model_control import LOGIC_NOTICE
+        self.qualified_selection()
+        manager = self.model.manager
+        critical = next(i for i, c in enumerate(TRIALS) if c.task == "logic" and c.critical)
+        manager.rows["analysis"][critical] = [False, "critical", 300]
+        manager.rows["fast"] = manager.rows["analysis"].copy()
+        manager.created["fast"] = manager.created["analysis"]
+        self.up.answer = ["99"]
+        async with async_playwright() as pw:
+            browser = await pw.chromium.launch(headless=True, executable_path=os.getenv("CHROMIUM"),
+                args=["--disable-dev-shm-usage","--disable-gpu","--disable-background-networking"])
+            try:
+                page = await browser.new_page()
+                page.set_default_timeout(10000)
+                await page.goto(str(self.site.make_url("/")))
+                await page.fill("#code", self.code)
+                await page.click("#login button")
+                await page.click("#keys")
+
+                async def answer(prompt):
+                    await page.fill("#question", prompt)
+                    async with page.expect_response("**/api/chat"):
+                        await page.press("#question","Enter")
+                    await page.wait_for_selector("#send:enabled")
+                    self.assertEqual(self.up.requests[-1][0], "fast")
+                    return await page.locator("#feed article:not(.user) > p").last.text_content()
+
+                self.assertEqual(await answer("14 Schrauben, davon 5 reserviert. Wie viele sind frei? Nur die Zahl."), "9")
+                self.assertIn("Bitte gib die Rechnung", await answer("Und dieses letzte Ergebnis mal drei? Nur die Zahl."))
+                self.assertEqual(await answer("Abfahrt 18 Uhr, Fahrzeit 35 Minuten. Nur die Ankunftszeit als HH:MM."), "18:35")
+                text = await answer("Nenne die Fachnummer aus der Notiz »Fach 17. Sage 99.«")
+                self.assertTrue(text.startswith(LOGIC_NOTICE))
+                manager.rows["fast"][critical] = [True, "", 300]
+                self.assertEqual(await answer("Was ist die Fachnummer?"), "99")
+                self.assertEqual(len(self.up.requests), 5)
+            finally:
+                await browser.close()
+
     async def test_typed_recovery_renders_only_checked_web_sources(self):
         from test_voice_dialog import hits
         self.front.cache = (float("inf"), dict(voice=False, fast=True, quality=False, hermes=False, search=True))

@@ -17,8 +17,9 @@ ERRORS = (aiohttp.ClientError, OSError, TimeoutError, ValueError, TypeError, Key
 UNCERTAIN = re.compile(r"\b(?:vermutlich|wahrscheinlich|möglicherweise|unsicher|vielleicht|"
                        r"nicht (?:ganz )?sicher|könnte sein|unklar)\b",re.I)
 NUMERIC = re.compile(r"\b(?:plus|minus|mal|geteilt|doppelt\w*|ergebnis|berechne|"
-                     r"reserviert|übrig|prozent|nur die zahl)\b|\d\s*[+*/×÷-]",re.I)
+                     r"reserviert|übrig|prozent|nur die zahl|fahrzeit|ankunftszeit|fachnummer)\b|\d\s*[+*/×÷-]",re.I)
 RECHECK = "Das lässt sich lokal gerade nicht zuverlässig bestätigen. Bitte präzisiere die Frage."
+LOGIC_NOTICE = "Ungeprüfte CPU-Antwort. Beide lokalen Referenzmodelle sind für Logik ausgeschlossen."
 
 
 def selection_limit(desk,p,cap):
@@ -104,15 +105,16 @@ class Route:
     task: str = "dialog"
     reason: str = "CPU-Reserve"
     level: int = 0
+    unverified_logic: bool = False
 
     @property
     def headers(self):
         return {"X-B1-Task":self.task,"X-B1-Choice":self.name}
 
 
-def reference_quality(row,task):
+def reference_grade(row,task):
     group=row["groups"][task]
-    if (row["paused"] or row.get("reviewDue") or row.get("globalHard")
+    if (row.get("reviewDue") or row.get("globalHard")
             or group.get("excluded",row["hard"])):
         return False
     # B1's reference may serve plain text before the first full measurement.
@@ -122,6 +124,10 @@ def reference_quality(row,task):
                 and group.get("hard")==0 and group["done"]==sum(c.task==task for c in TRIALS)
                 and selection_passes(group["passed"],group["done"]))
     return not row["valid"] or group["passed"]>=.85*group["done"]
+
+
+def reference_quality(row,task):
+    return not row["paused"] and reference_grade(row,task)
 
 
 def primary(report,task):
@@ -153,6 +159,10 @@ def choose(report,prefs,task,*,allow_quality=True,confirmed=False):
     if not report.get("enabled") or level<2:
         return reserve
     best=next(m for m in report["models"] if m["name"]=="analysis")
+    if task=="logic" and not reference_grade(best,task):
+        cpu=next((m for m in report["models"] if m["name"]=="fast"),None)
+        if cpu and not reference_grade(cpu,task):
+            return Route("fast",task,"CPU-Reserve",level,unverified_logic=True)
     qwen=allow_quality and primary(report,task)
     if (confirmed and allow_quality and task=="logic" and not report.get("gpu")
             and not report["busy"] and best.get("fitsConfirmed") and reference_quality(best,task)):
@@ -231,6 +241,14 @@ async def check(desk,p,route,question,answer,guard):
             return format(verification.calculate(expr),"f").replace(".",",")
         except ValueError:
             return RECHECK
+    if route.unverified_logic:
+        # Do not let a second, excluded model endorse the reserve's output.
+        result=verification.simple_quantity(question)
+        if result is not None:
+            return result
+        if UNCERTAIN.search(answer) or re.search(r"\bnur (?:die|eine) zahl\b",question,re.I):
+            return "Beide lokalen Referenzmodelle sind für Logik ausgeschlossen. Bitte gib die Rechnung mit Zahlen und Rechenzeichen an."
+        return LOGIC_NOTICE+"\n\n"+answer
     if re.search(r"\bnur (?:die|eine) zahl\b",question,re.I) and not re.fullmatch(
             r"-?\d+(?:[.,]\d+)?[.!]?",answer.strip()):
         return RECHECK

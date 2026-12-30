@@ -144,6 +144,12 @@ Für die KI-Zielauswahl zählt die Trefferquote der 45 simulierten Entscheidunge
 
 Die [KI-Sortierung des Tagesplans](PHASE-12.md) hat keine Zielwahl. Sie kann nur die Reihenfolge bereits bekannter Aufgaben vorschlagen. Bei aktiver Modellverwaltung braucht sie eine vollständige, gültige Messreihe mit 36 von 36 Logiktreffern und ein bereites Analysemodell. Eine Sperre der Zielauswahl bleibt in Kraft. Eine Pause, eine ausstehende Überprüfung oder ein globaler Ausschluss verhindert auch die KI-Sortierung.
 
+### Wenn beide Referenzen für Logik ausscheiden
+
+Im automatischen Textdialog kennzeichnet JARVIS die Antwort der CPU als ungeprüft, wenn beide Referenzmodelle an der Logikwertung scheitern. Eine belegte GPU allein führt zu keinem solchen Hinweis. Die Warnung gilt für die aktuelle Aufgabe. Andere Aufgabengruppen und die Freigaben für die Zielauswahl bleiben unabhängig.
+
+Einfache Rechenzeichen wertet JARVIS lokal aus. Bei doppeltem Ausschluss kann es zusätzlich eindeutige Mengen mit einer Reservierung sowie Ankunftszeiten am selben Tag aus den Angaben der aktuellen Frage berechnen. Es liest dafür weder Inventar noch Kalender. Bei unklaren Zahlenfragen fragt es nach einem Rechenausdruck. Gib dann beispielsweise „27 - 8“ ein. Eine Antwort aus einem fremden Zitat bleibt ungeprüft.
+
 ### Ein vorgeschlagenes Ziel bestätigen
 
 1. Stelle im angemeldeten lokalen JARVIS-Dialog im Modus **Automatisch** eine Frage wie „Wie voll ist mein Tag morgen?“. Für Sprache brauchst du zusätzlich eine vollständig erkannte Stimme, die persönliche Freigabe für KI-Zielwahl und die Rechte für die jeweilige Quelle.
