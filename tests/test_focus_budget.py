@@ -1,4 +1,5 @@
 """Synthetic organizer scenarios without external services."""
+from datetime import datetime
 import unittest
 from unittest.mock import patch
 
@@ -41,6 +42,18 @@ class Organizer(unittest.IsolatedAsyncioTestCase):
             plan=await dayplan.day(self.d,self.p,now=t(23,7,30))
             self.assertEqual(bool(plan["blocks"]),day==28)
         self.assertEqual(plan["focus"],[dict(id=ident,reserved=3600,remaining=0,overlap=0)])
+
+    async def test_daily_plan_ends_at_berlin_midnight(self):
+        for month,day in ((10,31),(3,28)):
+            def when(hour,minute):
+                return pe.wall(datetime(2027,month,day,hour,minute))
+            for offset,label in ((0,"Abendprobe"),(1800,"Folgetag")):
+                await self.act("card",item=dict(kind="event",title=label,
+                    due=when(23,30)+offset,end=when(23,50)+offset))
+            for minute in (0,30,31):
+                plan=await dayplan.day(self.d,self.p,now=when(0,minute))
+                self.assertIn("Abendprobe",plan["text"])
+                self.assertNotIn("Folgetag",plan["text"])
 
     def test_partial_nested_adjacent_and_excluded_instances(self):
         task=dict(pe.card(dict(kind="task",title="Probe",minutes=120,due=t(23,10))),id=1,rev="one")

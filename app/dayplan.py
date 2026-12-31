@@ -271,11 +271,11 @@ async def day(desk,p,ai=False,now=None,*,check=None):
             mode=(f"Regelbasiert · Fristvergleich über sieben Tage\n"
                   f"Gewählt · verfehlte Fristen {chosen[0]} · bekannte Verspätung {chosen[2]} Min.\n"
                   f"KI-Vorschlag · verfehlte Fristen {score[0]} · bekannte Verspätung {score[2]} Min.")
-    meetings=cal.events(rows,now,now+cal.DAY)
     today=datetime.fromtimestamp(now,pe.ZONE).date()
+    tomorrow=datetime.combine(today+timedelta(days=1),datetime.min.time())
+    meetings=cal.events(rows,now,pe.wall(tomorrow))
     lines=[mode+" · "+today.strftime("%d.%m.%Y")]
-    lines.extend(pe.stamp(m["due"])+" · Termin · "+m["title"] for m in meetings
-                 if datetime.fromtimestamp(m["due"],pe.ZONE).date()<=today)
+    lines.extend(pe.stamp(m["due"])+" · Termin · "+m["title"] for m in meetings)
     for block in plan:
         label=pe.stamp(block["due"])+" – "+pe.stamp(block["end"])[11:]+f" · #{block['id']} "+block["title"]
         if block["late"]:
