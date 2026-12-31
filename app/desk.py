@@ -1302,7 +1302,7 @@ class Desk:
         if op=="halt" and self.policy.stopped:
             return {"text":"Globaler Notstopp bereits aktiv."}
         if op=="halt":
-            self.set_policy(p,0,{},halt=True)
+            self.set_policy(p,0,self.policy.view(p)["tools"],halt=True)
             return {"text":"Projekt angehalten. Nur Beobachtung aktiv."}
         if op=="confirm":
             return await self.confirm(p,s,a)

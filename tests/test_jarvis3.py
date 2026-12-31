@@ -49,6 +49,22 @@ class Actions(unittest.IsolatedAsyncioTestCase):
     def grant(self,n):
         self.d.set_policy(self.p,n,{k:n for k in authority.TOOLS})
 
+    async def test_project_stop_preserves_configured_limits_only(self):
+        limits={k:i%5 for i,k in enumerate(authority.TOOLS)}
+        self.d.set_policy(self.p,4,limits)
+        before=self.d.policy.view(self.p)
+        other=self.d.policy.view("Elsewhere")
+        for i in (1,2):
+            await self.d.dispatch(self.p,self.s,dict(action="halt"))
+            state=self.d.policy.view(self.p)
+            self.assertEqual((state["level"],state["epoch"]),(0,before["epoch"]+i))
+            self.assertEqual(state["tools"],limits)
+            self.assertTrue(all(self.d.policy.limit(self.p,k)==0 for k in limits))
+            self.assertEqual(self.d.policy.view("Elsewhere"),other)
+        self.assertEqual(authority.Policy(self.db).view(self.p)["tools"],limits)
+        self.d.set_policy(self.p,4,limits)
+        self.assertEqual({k:self.d.policy.limit(self.p,k) for k in limits},limits)
+
     async def test_preview_binding_scope_and_policy(self):
         item=dict(kind="task",title="Lager bestellen")
         r=await self.ask("card",item=item)
