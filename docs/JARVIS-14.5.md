@@ -204,3 +204,7 @@ Pro Quelle einen bekannten Titel suchen, im Browser abspielen, pausieren und ern
 Die gewählte Sortierung nach Titel, Bewertung oder Aufnahmezeit gilt auch
 bei einer Suche und über Seitengrenzen hinweg. Die gezielte Sprachsuche
 prüft weiterhin vollständige Titel, bevor sie eine Auswahl vorschlägt.
+
+Beim erneuten Öffnen im selben Projekt bleibt die ausgewählte Quelle im
+aktuellen Tab erhalten, solange sie freigegeben ist. Ein Projektwechsel
+oder die Abmeldung setzt die Filter zurück.

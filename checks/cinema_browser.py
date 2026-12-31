@@ -253,7 +253,9 @@ async def plex_progress(browser):
         (root / "remote.token").write_text("only-a-test")
         source = dict(id="remote", name="Testquelle", project="Allgemein",
                       type="plex", url="https://plex.invalid")
-        gateway = Gateway({"sources": [source]}, None, root, root, True, store=root)
+        (root / "zweite").mkdir()
+        second = dict(id="zweite", name="Weitere Quelle", project="Allgemein", type="nas")
+        gateway = Gateway({"sources": [source, second]}, None, root, root, True, store=root)
         plex = gateway.library.providers["remote"]
         plex.SLICE_PAGES = 1
         offsets = []
@@ -352,6 +354,14 @@ async def plex_progress(browser):
                                           "cinemaExtend.hidden && cinemaCount.textContent==='1–3 / 3'")
                         assert "2026" in await page.inner_text("#cinemaPanel")
                         assert offsets == [0, 1, 2] * 3
+                    assert await page.locator("#cinemaSource option").count() == 3
+                    await page.click("#cinemaClose")
+                    with patch.object(gateway.library,"browse",wraps=browse) as read:
+                        await page.click("#dockToggle")
+                        await page.click("#dockCinema")
+                        await until(page, "!dockCinema.hasAttribute('aria-busy')")
+                        assert await page.input_value("#cinemaSource") == "remote"
+                        assert read.await_args_list[0].args[2]["source"] == "remote"
                     # Closing during a pending page must not start a third page.
                     waiting.clear()
                     release.clear()

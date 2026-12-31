@@ -379,12 +379,15 @@ window.cinemaUI=(()=>{
     const opening=++search;
     const data=await call("state");
     if(opening!==search||!dialog.open)return;
+    const oldSource=data.project===project?$("cinemaSource").value:"";
+    const old=data.project===project?$("cinemaTarget").value:"";
     project=data.project;
-    const old=$("cinemaTarget").value;
     targets=data.targets;
     $("cinemaTarget").replaceChildren(...targets.map(t=>new Option([t.display||t.name,t.room,t.note].filter(Boolean).join(" · "),t.id)));
     if(targets.some(t=>t.id===old))$("cinemaTarget").value=old;
     $("cinemaSource").replaceChildren(new Option("Alle Quellen",""),...data.sources.map(s=>new Option(s.name,s.id)));
+    if(oldSource&&data.sources.some(s=>s.id===oldSource))$("cinemaSource").value=oldSource;
+    else if(oldSource)message("Bisherige Quelle nicht mehr verfügbar. Filter auf alle freigegebenen Quellen zurückgesetzt.");
     put($("cinemaProfiles"),(data.voices||[]).map(v=>v.name+" · "+v.id).join(" / "));
     device();poll();
     if(choices){search++;picked=null;$("cinemaDetails").hidden=true;start=0;render({items:choices,total:choices.length});}
