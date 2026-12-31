@@ -211,6 +211,10 @@ async def handle(hub, ctx, intent):
             verb, value, active_room, filters = language.resolve(raw, label, targets)
             ctx.check()
         if verb == "list":
+            # Never apply an ordinal to an older search after an interrupted one.
+            service.choices.pop(key, None)
+            if ctx.source == "browser":
+                session.pop("cinemaCue", None)
             args = json.loads(value)
             data = await service.browse(a, args)
             ctx.check()
@@ -251,7 +255,10 @@ async def handle(hub, ctx, intent):
             if verb == "resume":
                 kind, room = json.loads(value)
                 t = select(targets, room, default)
-                items = (await service.browse(a, {"order": "resume", "kind": kind, **filters}))["items"]
+                result = await service.browse(a, {"order": "resume", "kind": kind, **filters})
+                if result.get("limited") or result["errors"]:
+                    return "Die Auswahl ist unvollständig. Bitte den Titel in der Mediathek auswählen."
+                items = result["items"]
                 if not items:
                     return "Keine angefangene Wiedergabe gefunden."
                 row = items[0]
@@ -274,6 +281,8 @@ async def handle(hub, ctx, intent):
                     row = cached[1][idx]
                 else:
                     found = await service.browse(a, filters or {"query": title})
+                    if found.get("limited") or found["errors"]:
+                        return "Die Auswahl ist unvollständig. Bitte den Titel in der Mediathek auswählen."
                     exact = (
                         []
                         if "spoken" in filters

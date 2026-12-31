@@ -16,7 +16,7 @@ from aiohttp import web
 
 from .. import authority
 from ..common import fail
-from . import display
+from . import display, nightly
 from .library import Problem, clean, number, words
 from .stream import proxy
 
@@ -207,6 +207,7 @@ class Cinema:
         self.generations = {}
         self.http = None
         desk.db.executescript(SCHEMA)
+        self.catalogs = nightly.Catalogs(self)
 
     async def open(self):
         if self.enabled:
@@ -214,6 +215,7 @@ class Cinema:
                 connector=aiohttp.UnixConnector(path=self.socket, limit=32), trust_env=False
             )
             await self.refresh_registered()
+            self.catalogs.worker = asyncio.create_task(self.catalogs.loop())
 
     async def refresh_registered(self):
         self.setup_turns = {
@@ -253,6 +255,7 @@ class Cinema:
                 return
 
     async def shutdown(self):
+        await self.catalogs.shutdown()
         self.setup_turns.clear()
         await asyncio.gather(
             *(self.finish(v) for v in list(self.active.values())), return_exceptions=True
@@ -264,6 +267,8 @@ class Cinema:
         # Even if policy stays at level 2, no earlier start, stop or delayed save may survive.
         self.generations[p] = self.generations.get(p, 0) + 1
         self.d.db.execute("DELETE FROM cinema_history WHERE project=?", (p,))
+        for sid in self.catalogs.permits(p):
+            self.catalogs.forget(p, sid, wiping=True)
         self.revisions.pop(p, None)
         self.choices = {k: v for k, v in self.choices.items() if k[0] != p}
         self.setup_turns = {k: v for k, v in self.setup_turns.items() if k[0] != p}
@@ -304,10 +309,14 @@ class Cinema:
         return data
 
     async def _rpc(self, a, op, **args):
+        if op in {"list", "start", "details", "preflight", "catalogNight"}:
+            args["catalogPermits"] = self.catalogs.permits(a.project)
+        if op == "list":
+            args["catalogAttempts"] = self.catalogs.attempts(a.project)
         async with self.http.post(
             "http://local/rpc",
             json={**args, "project": a.project, "voice": a.voice, "op": op},
-            timeout=100 if op == "list" else 45 if op in {"start", "device", "setup", "wakePrepared", "playPrepared"} else 18,
+            timeout=100 if op in {"list", "catalogNight"} else 45 if op in {"start", "device", "setup", "wakePrepared", "playPrepared"} else 18,
             allow_redirects=False,
         ) as res:
             data = await res.json()
@@ -444,17 +453,21 @@ class Cinema:
             for k in ("kind", "query", "source", "provider", "refresh", "rating", "order", "start")
             if k in data
         }
+        if not a.voice and data.get("extend") is True and not args.get("refresh"):
+            args["extend"] = True
         if a.voice and "spoken" in data:
             args["spoken"] = data["spoken"]
         if args.get("order") in {"resume", "suggest"}:
             args["progress"] = [k for k, (pos, _, _) in history.items() if pos > 0][:100]
             args["watched"] = list(history)[:100]
         result = await self.call(a, "list", **args)
+        if a.voice and result.get("pending"):
+            raise Problem("Die Mediathek ist noch unvollständig. Bitte das Einlesen in der Mediathek fortsetzen.")
         result["revision"] = revision
         for v in result["items"]:
             if v["id"] in history:
                 v["offset"] = history[v["id"]][0]
-        if args.get("order") == "suggest":
+        if args.get("order") == "suggest" and not result.get("pending"):
             await self.suggest(a, result, history)
         return result
 
@@ -487,11 +500,10 @@ class Cinema:
                 allow_redirects=False,
             ) as res:
                 order = json.loads((await res.json())["choices"][0]["message"]["content"])
-                if not isinstance(order, list) or not all(
+                if isinstance(order, list) and all(
                     type(i) is int and 0 <= i < len(choices) for i in order
                 ):
-                    return
-                result["items"] = [items[i] for i in dict.fromkeys(order + list(range(len(items))))]
+                    result["items"] = [items[i] for i in dict.fromkeys(order + list(range(len(items))))]
         except (ValueError, TypeError, KeyError, IndexError, TimeoutError, aiohttp.ClientError):
             pass
         a.check()

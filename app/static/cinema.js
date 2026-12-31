@@ -16,6 +16,28 @@ window.cinemaUI=(()=>{
     put(libraryInfo,text);
   }
   libraryMessage("");
+  const extendButton=make("button");
+  extendButton.type="button";extendButton.id="cinemaExtend";extendButton.hidden=true;
+  libraryInfo.after(extendButton);
+  let paused=false;
+  function pauseReading(){
+    if(paused||!dialog.open)return;
+    if(extendButton.hidden){
+      if(listing===null)paused=true;
+      return;
+    }
+    ++search;
+    paused=true;
+    put(extendButton,"Weiter einlesen");
+    libraryMessage("Einlesen pausiert. Die bisherigen Treffer bleiben verfügbar.");
+  }
+  extendButton.onclick=()=>{
+    if(!paused)return pauseReading();
+    paused=false;
+    browse(start,false,true,true);
+  };
+  dialog.addEventListener("close",()=>{if(!dialog.open){++search;extendButton.hidden=true;}});
+  document.addEventListener("visibilitychange",()=>{if(document.hidden)pauseReading();});
   function message(text,reason){
     const light=$("cinemaLight");
     if(reason==="cinemaLight"){
@@ -106,6 +128,7 @@ window.cinemaUI=(()=>{
     return box;
   }
   async function choose(row){
+    pauseReading();
     picked=row;
     const panel=$("cinemaDetails");
     panel.hidden=false;
@@ -139,51 +162,93 @@ window.cinemaUI=(()=>{
     if(row.duration){mark.value=row.offset;mark.max=row.duration;}
     tile.append(mark);
   }
-  function render(data){
+  function render(data,reuse=false){
+    if(!reuse)grid.replaceChildren();
     listing=data.revision??null;
-    grid.replaceChildren();
+    const tiles=new Map(Array.from(grid.children,b=>[b.item.id,b]));
+    let i=0;
     for(const row of data.items){
-      const b=button("",()=>choose(row));b.className="cinemaTile";
+      const same=tiles.get(row.id);
+      if(same&&["title","art","year","rating","kind","library"].every(k=>same.item[k]===row[k])){
+        same.item=row;
+        progress(same,row);
+        if(grid.children[i]!==same)grid.insertBefore(same,grid.children[i]||null);
+        i++;
+        continue;
+      }
+      const b=button("",()=>choose(b.item));b.className="cinemaTile";
       b.append(artwork(row),make("strong",row.title),make("small",[row.library,row.year,row.rating?"★ "+row.rating:""].filter(Boolean).join(" · ")));
       b.item=row;
       progress(b,row);
-      grid.append(b);
+      grid.insertBefore(b,grid.children[i++]||null);
     }
+    while(grid.children.length>i)grid.lastElementChild.remove();
     $("cinemaPrev").disabled=!start;
     $("cinemaNext").disabled=start+data.items.length>=data.total;
-    put($("cinemaCount"),data.total?(start+1)+"–"+(start+data.items.length)+" / "+data.total:"Keine Treffer");
-    libraryMessage(data.errors?.join(" · ")||"");
+    put($("cinemaCount"),data.total?(start+1)+"–"+(start+data.items.length)+" / "+data.total:data.pending?"Noch keine Treffer":"Keine Treffer");
+    const messages=[...(data.errors||[])];
+    for(const entry of data.catalogs||[]){
+      const date=new Date(entry.stamp*1000).toLocaleString("de-DE",{dateStyle:"medium",timeStyle:"short",timeZone:"Europe/Berlin"});
+      messages.push(entry.name+" · Lokaler Katalog vom "+date+" Uhr"+
+        (entry.stale?" · Aktualisierung unvollständig. Der letzte vollständige Stand kann veraltet sein.":""));
+    }
+    if(data.limited)messages.push("Die Plex-Obergrenze von 50.000 Einträgen wurde erreicht.");
+    const resume=(data.catalogs||[]).some(c=>c.resumable);
+    extendButton.hidden=!data.pending&&!resume;
+    if(!data.pending&&resume){
+      paused=true;
+      put(extendButton,"Weiter einlesen");
+    }
+    if(data.pending){
+      if(data.interrupted||document.hidden)paused=true;
+      messages.push((paused?"Einlesen pausiert":"Einlesen läuft")+" · "+data.indexed.toLocaleString("de-DE")+" Titel verfügbar. Treffer sind vorläufig.");
+      put(extendButton,paused?"Weiter einlesen":"Einlesen pausieren");
+    }
+    libraryMessage(messages.join(" · "));
   }
-  async function browse(offset=0,refresh=false,keep=false){
+  async function browse(offset=0,refresh=false,keep=false,extend=false){
     listing=null;
     const seq=++search;
+    if(refresh)paused=false;
+    if(!extend)extendButton.hidden=true;
+    else put(extendButton,"Einlesen pausieren");
     libraryMessage("Bibliotheken werden gelesen …");
     const filters={query:$("cinemaSearch").value,source:$("cinemaSource").value,kind:$("cinemaKind").value,
       rating:Number($("cinemaRating").value),order:$("cinemaOrder").value};
-    let result;
-    try{
-      result=await call("list",{...filters,start:offset,refresh});
-      if(seq!==search)return;
-      while(offset>0&&offset>=result.total){
-        offset=Math.max(0,Math.floor((result.total-1)/36)*36);
-        result=await call("list",{...filters,start:offset});
-        if(seq!==search)return;
+    do{
+      let result;
+      try{
+        result=await call("list",{...filters,start:offset,refresh,extend});
+        if(seq!==search||!dialog.open)return;
+        if(!result.total)offset=0;
+        while(offset>0&&offset>=result.total){
+          offset=Math.max(0,Math.floor((result.total-1)/36)*36);
+          result=await call("list",{...filters,start:offset,extend});
+          if(seq!==search||!dialog.open)return;
+        }
+      }catch(error){
+        if(seq===search&&error.name!=="AbortError"){
+          picked=null;$("cinemaDetails").hidden=true;
+          start=0;render({items:[],total:0});
+          libraryMessage(error.message);
+        }
+        return;
       }
-    }catch(error){
-      if(seq===search&&error.name!=="AbortError")libraryMessage(error.message);
-      return;
-    }
-    const selected=keep&&picked&&result.items.find(r=>r.id===picked.id&&r.source===picked.source);
-    if(selected){
-      selected.duration=selected.duration||picked.duration;
-      Object.assign(picked,selected);
-      result.items[result.items.indexOf(selected)]=picked;
-      $("cinemaResume").hidden=picked.kind==="photo"||!picked.offset;
-      put($("cinemaResume"),"Weiter ab "+time(picked.offset));
-    }else{
-      picked=null;$("cinemaDetails").hidden=true;
-    }
-    start=offset;render(result);
+      const selected=keep&&picked&&result.items.find(r=>r.id===picked.id&&r.source===picked.source);
+      if(selected){
+        selected.duration=selected.duration||picked.duration;
+        Object.assign(picked,selected);
+        result.items[result.items.indexOf(selected)]=picked;
+        $("cinemaResume").hidden=picked.kind==="photo"||!picked.offset;
+        put($("cinemaResume"),"Weiter ab "+time(picked.offset));
+      }else{
+        picked=null;$("cinemaDetails").hidden=true;
+      }
+      start=offset;render(result,extend);
+      if(!result.pending||paused)return;
+      // Only a visible, current search can request the next bounded block.
+      refresh=false;extend=true;keep=true;
+    }while(seq===search&&dialog.open&&!document.hidden);
   }
   function device(){
     const t=target();
@@ -298,6 +363,7 @@ window.cinemaUI=(()=>{
   }
   function reset(){
     project="";setupOnly=false;setupBlock="";window.mediaSetup.close();$("mediaConnect").hidden=true;
+    paused=false;extendButton.hidden=true;
     version++;search++;listing=null;playback++;picked=null;targets=[];start=0;
     release();dialog.close();grid.replaceChildren();now.replaceChildren();controlsKey="";
     $("cinemaDetails").hidden=true;$("cinemaArt").replaceChildren();
@@ -309,8 +375,10 @@ window.cinemaUI=(()=>{
   async function open(choices){
     if(!$("dockTools").hidden)$("dockToggle").click();
     if(setupOnly)return setup();
-    if(!dialog.open)dialog.showModal();
+    if(!dialog.open){paused=false;dialog.showModal();}
+    const opening=++search;
     const data=await call("state");
+    if(opening!==search||!dialog.open)return;
     project=data.project;
     const old=$("cinemaTarget").value;
     targets=data.targets;
@@ -329,10 +397,11 @@ window.cinemaUI=(()=>{
   }
   function setup(kind,ref){
     if(!project)return;
+    pauseReading();
     window.mediaSetup.open(project,kind,ref,async id=>{
       if(!project)return;
       if(dialog.open){
-        await open();
+        paused=false;await open();
         if(id&&targets.some(t=>t.id===id)){$("cinemaTarget").value=id;device();}
       }
     },setupBlock);

@@ -8,6 +8,8 @@ import re
 import stat
 import time
 import unicodedata
+from collections import deque
+from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlsplit
 from xml.etree.ElementTree import ParseError
@@ -290,7 +292,39 @@ async def bounded(res, limit):
     return bytes(buf)
 
 
+class PlexDenied(Problem):
+    """Server-side revocation must also invalidate any previous snapshot."""
+
+
+class PlexInterrupted(Problem):
+    """The current page did not arrive. A manual retry can resume here."""
+
+
+@dataclass
+class Catalog:
+    rows: dict = field(default_factory=dict)
+    expires: float = 0
+    # Private to the source under Library.locks, never supplied by a client.
+    sections: deque | None = None
+    offset: int = 0
+    total: int = 0
+    accepted: int = 0
+    limited: bool = False
+    deferred: bool = False
+    stamp: int = 0
+    scope: tuple | None = None
+    single_page: bool = False
+    check_access: object = None
+
+    @property
+    def pending(self):
+        return self.deferred or bool(self.sections)
+
+
 class Plex:
+    SLICE_SECONDS = 5
+    SLICE_PAGES = 32
+
     def __init__(self, src, base, http):
         self.src, self.http = src, http
         self.url = src["url"].rstrip("/")
@@ -315,6 +349,15 @@ class Plex:
             "X-Plex-Platform": "Linux",
         }
 
+        self.binding = digest(src["project"], src["id"], self.url, src.get("sections"),
+                              self.headers["X-Plex-Client-Identifier"], token)
+        self.on_denied = None
+
+    def denied(self):
+        if self.on_denied:
+            self.on_denied()
+        raise PlexDenied("Plex verweigert den Zugriff. Freigabe und Konto prüfen.")
+
     async def api(self, path, params=None, method="GET"):
         async with self.http.request(
             method,
@@ -325,7 +368,7 @@ class Plex:
             timeout=aiohttp.ClientTimeout(total=15),
         ) as res:
             if res.status in {401, 403}:
-                raise Problem("Plex verweigert den Zugriff. Freigabe und Konto prüfen.")
+                self.denied()
             if not 200 <= res.status < 300:
                 raise Problem("Plex-Anfrage abgelehnt.")
             if method == "POST":
@@ -391,37 +434,112 @@ class Plex:
             ],
         )
 
-    async def scan(self):
-        result = []
-        libs = await self.api("/library/sections")
-        for lib in libs.get("Directory", []):
-            key = str(lib["key"])
-            kind = {"movie": 1, "show": 4, "artist": 10, "photo": 13}.get(lib["type"])
-            if (
-                not key.isdecimal()
-                or not kind
-                or self.src.get("sections")
-                and key not in self.src["sections"]
-            ):
-                continue
-            start = 0
-            while start < LIMIT:
-                page = await self.api(
-                    "/library/sections/" + key + "/all",
-                    {"type": kind, "X-Plex-Container-Start": start, "X-Plex-Container-Size": 150},
-                )
-                items = page.get("Metadata", [])
-                for v in items:
-                    try:
-                        result.append(self.convert(v))
-                    except (KeyError, IndexError, ValueError, TypeError):
-                        continue
-                    if len(result) >= LIMIT:
-                        return result
-                start += len(items)
-                if not items or start >= number(page.get("totalSize", start)):
-                    break
-        return result
+    async def scan(self, catalog=None):
+        # A standalone scan still returns the complete list. The gateway keeps
+        # its cursor in the same short-lived cache as the visible entries.
+        standalone = catalog is None
+        if standalone:
+            catalog = Catalog()
+        try:
+            await self._scan(catalog, standalone)
+            return list(catalog.rows.values()) if standalone else catalog.rows
+        except Problem:
+            raise
+        except TimeoutError:
+            if catalog.sections is not None:
+                raise PlexInterrupted("Plex hat eine Katalogseite nicht innerhalb von 15 Sekunden geliefert.") from None
+            raise Problem(
+                "Plex-Anfrage nach 15 Sekunden abgebrochen. Bei einem Server in einem "
+                "anderen Netz die HTTPS-Verbindung „Remote“ prüfen."
+            ) from None
+        except aiohttp.ClientConnectorDNSError:
+            raise Problem("B1 kann den Plex-Servernamen nicht auflösen.") from None
+        except aiohttp.ClientConnectorCertificateError:
+            raise Problem("B1 kann das Zertifikat des Plex-Servers nicht bestätigen.") from None
+        except (aiohttp.ClientConnectionError, aiohttp.ClientPayloadError):
+            raise PlexInterrupted("HTTPS-Verbindung zum Plex-Server unterbrochen.") from None
+        except (ValueError, LookupError, TypeError, AttributeError):
+            raise Problem("Unerwartetes Antwortformat des Plex-Servers.") from None
+
+    async def _scan(self, catalog, standalone):
+        deadline = time.monotonic() + self.SLICE_SECONDS
+        if catalog.sections is None:
+            libs = await self.api("/library/sections")
+            sections = deque()
+            for lib in libs.get("Directory", []):
+                key = str(lib["key"])
+                kind = {"movie": 1, "show": 4, "artist": 10, "photo": 13}.get(lib["type"])
+                if key.isdecimal() and kind and (not self.src.get("sections") or key in self.src["sections"]):
+                    sections.append((key, kind))
+            if catalog.scope is not None:
+                if not isinstance(libs.get("Directory"), list) and str(libs.get("size")) != "0":
+                    raise ValueError()
+                current = tuple(sorted(k for k, _ in sections))
+                if not set(catalog.scope).issubset(current):
+                    self.denied()
+                catalog.scope = current
+            catalog.sections = sections
+            if catalog.single_page:
+                return
+
+        pages = 0
+        while catalog.sections:
+            key, kind = catalog.sections[0]
+            start = catalog.offset
+            if catalog.check_access and not catalog.check_access():
+                raise PlexDenied("Katalogfreigabe geändert.")
+            page = await self.api(
+                "/library/sections/" + key + "/all",
+                {"type": kind, "X-Plex-Container-Start": start, "X-Plex-Container-Size": 150},
+            )
+            items = page.get("Metadata", [])
+            if not isinstance(items, list):
+                raise ValueError()
+            end = start + len(items)
+            if "offset" in page and str(page["offset"]) != str(start):
+                raise PlexInterrupted("Plex lieferte eine andere Katalogseite. Bitte neu einlesen.")
+            total = number(page.get("totalSize", catalog.total or end))
+            if catalog.scope is not None:
+                if ("Metadata" not in page and str(page.get("size")) != "0"
+                        and str(page.get("totalSize")) != "0"):
+                    raise ValueError()
+                if "totalSize" not in page and len(items) >= 150:
+                    raise PlexInterrupted("Plex meldet keine Gesamtzahl. Bitte neu einlesen.")
+                if ("totalSize" in page and str(total) != str(page["totalSize"])
+                        or "size" in page and str(page["size"]) != str(len(items))
+                        or start and catalog.total != total or total < end):
+                    raise PlexInterrupted("Plex meldet unterschiedliche Titelzahlen. Bitte neu einlesen.")
+            if not items and end < total:
+                raise PlexInterrupted("Plex meldet weitere Titel, hat aber eine leere Seite geliefert.")
+            for index, v in enumerate(items):
+                if catalog.scope is not None and (not isinstance(v, dict)
+                        or not str(v.get("ratingKey", "")).isdecimal()
+                        or not v.get("type") or not clean(v.get("title"))):
+                    raise ValueError()
+                try:
+                    row = self.convert(v)
+                except (KeyError, IndexError, ValueError, TypeError):
+                    # Valid Plex records can still be in an unsupported media format.
+                    continue
+                if catalog.scope is not None and row["id"] in catalog.rows:
+                    raise Problem("Plex lieferte eine doppelte Titelkennung. Bitte neu einlesen.")
+                catalog.rows[row["id"]] = row
+                catalog.accepted += 1
+                if catalog.accepted >= LIMIT:
+                    catalog.limited = (catalog.scope is None or end < total or len(catalog.sections) > 1
+                                       or index + 1 < len(items))
+                    catalog.sections.clear()
+                    return
+            # Advance by the number returned, including unsupported entries.
+            if end >= total or end >= LIMIT:
+                catalog.limited |= end < total
+                catalog.sections.popleft()
+                catalog.offset = catalog.total = 0
+            else:
+                catalog.offset, catalog.total = end, total
+            pages += 1
+            if not standalone and (catalog.single_page or pages >= self.SLICE_PAGES or time.monotonic() >= deadline):
+                return
 
     async def details(self, row):
         v = self.convert((await self.api("/library/metadata/" + row["_key"]))["Metadata"][0])
@@ -482,16 +600,110 @@ class Library:
     def __init__(self, providers):
         self.providers = providers
         self.cache = {}
+        self.snapshots = {}
         self.locks = {key: asyncio.Lock() for key in providers}
 
-    async def read(self, sid, renew=False):
-        async with self.locks[sid]:
-            if renew or time.monotonic() >= self.cache.get(sid, (0,))[0]:
+    def drop(self, sid, *, denied=False):
+        self.cache.pop(sid, None)
+        snapshot = self.snapshots.get(sid) if denied else self.snapshots.pop(sid, None)
+        if snapshot:
+            snapshot.discard()
+
+    def sync(self, project, permissions, base, *, source=None):
+        from .catalog import DENIED, Snapshot
+
+        blocked = {}
+        for sid, provider in self.providers.items():
+            if source and source != sid:
+                continue
+            if not isinstance(provider, Plex) or provider.src["project"] != project:
+                continue
+            grant = permissions.get(sid)
+            key = grant[1] if grant and grant[0] == provider.binding else None
+            previous = self.snapshots.get(sid)
+            if (grant and not key or previous and (
+                    previous.key != key or previous.provider is not provider)):
+                # Reading an outdated permission list can neither erase nor recreate consent.
+                blocked[sid] = "Katalogfreigabe geändert. Bitte erneut freigeben."
+                continue
+            if key and not previous:
+                snapshot = Snapshot(base, provider, key)
+                if not snapshot.enabled.is_file() or snapshot.enabled.is_symlink():
+                    blocked[sid] = DENIED
+                    continue
                 self.cache.pop(sid, None)
+                self.snapshots[sid] = snapshot
+
+            def denied(name=sid, origin=provider):
+                if self.providers.get(name) is origin:
+                    self.drop(name, denied=True)
+
+            provider.on_denied = denied
+        return blocked
+
+    def expire(self):
+        now = time.monotonic()
+        for sid, snapshot in self.snapshots.items():
+            if snapshot.working and now >= snapshot.working.expires and not self.locks[sid].locked():
+                snapshot.cancel()
+        for sid, catalog in list(self.cache.items()):
+            if now >= catalog.expires and not self.locks[sid].locked():
+                self.cache.pop(sid, None)
+
+    async def read(self, sid, project, voice, *, renew=False, extend=False, deadline=None,
+                   night=None, commit=False):
+        provider = self.providers[sid]
+        previous = self.cache.get(sid)
+        snapshot = self.snapshots.get(sid)
+        if snapshot and previous and previous.stamp and not (renew or extend or night):
+            if granted(provider.src, project, voice) and snapshot.check():
+                return previous.rows
+        async with self.locks[sid]:
+            if self.providers.get(sid) is not provider or not granted(provider.src, project, voice):
+                raise Problem("Quellenfreigabe geändert. Bitte erneut suchen.")
+            if self.snapshots.get(sid) is not snapshot or night and not snapshot:
+                raise Problem("Katalogfreigabe geändert.")
+            if snapshot:
+                return await snapshot.read(self, project, voice, renew, extend, deadline, night, commit)
+            current = self.cache.get(sid)
+            # A different request can encounter a refusal while we wait for this lock.
+            if extend and (current is None or current is not previous or current.expires <= time.monotonic()):
+                raise Problem("Zwischenstand fehlt. Bitte neu einlesen.")
+            if renew or current is None or time.monotonic() >= current.expires:
+                self.cache.pop(sid, None)
+                current = Catalog()
+            elif not (current.pending and (extend or (voice and deadline is not None))):
+                return current.rows
+            if isinstance(provider, Plex) and deadline is not None and time.monotonic() >= deadline:
+                # Defer an untouched source if another source already used this block.
+                if current.sections is None:
+                    current.deferred = True
+                    current.expires = time.monotonic() + 300
+                    self.cache[sid] = current
+                return current.rows
+            current.deferred = False
+            try:
                 async with asyncio.timeout(90):
-                    data = await self.providers[sid].scan()
-                self.cache[sid] = (time.monotonic() + 300, {v["id"]: v for v in data})
-        return self.cache[sid][1]
+                    if isinstance(provider, Plex):
+                        await provider.scan(current)
+                    else:
+                        current.rows = {v["id"]: v for v in await provider.scan()}
+            except (PlexInterrupted, TimeoutError, asyncio.CancelledError):
+                if current.pending and current.rows:
+                    # Repeated failed retries may not keep stale rows alive.
+                    if not current.expires:
+                        current.expires = time.monotonic() + 300
+                    self.cache[sid] = current
+                else:
+                    self.cache.pop(sid, None)
+                raise
+            except BaseException:
+                # A refusal, invalid reply or revocation invalidates the partial catalog.
+                self.cache.pop(sid, None)
+                raise
+            current.expires = time.monotonic() + 300
+            self.cache[sid] = current
+            return current.rows
 
     def allowed(self, p, voice):
         return [s for s, a in self.providers.items() if granted(a.src, p, voice)]
@@ -500,7 +712,7 @@ class Library:
         if sid not in self.allowed(p, voice):
             raise ValueError()
         provider = self.providers[sid]
-        row = (await self.read(sid))[key]
+        row = (await self.read(sid, p, voice))[key]
         return provider, row
 
     async def browse(self, p, voice, data):
@@ -508,13 +720,36 @@ class Library:
         spoken = words(clean(data["spoken"], 500)) if voice and "spoken" in data else None
         errors = []
         found = []
-        for sid in self.allowed(p, voice):
-            if data.get("provider") and data["provider"] != self.providers[sid].src["type"]:
-                continue
-            if data.get("source") and data["source"] != sid:
+        pending = limited = interrupted = False
+        indexed = 0
+        extend = data.get("extend") is True
+        deadline = time.monotonic() + Plex.SLICE_SECONDS
+        observed = {}
+        local = []
+        selected = {
+            sid: provider for sid, provider in self.providers.items()
+            if granted(provider.src, p, voice)
+            and (not data.get("provider") or data["provider"] == provider.src["type"])
+            and (not data.get("source") or data["source"] == sid)
+        }
+
+        def recheck():
+            # A different source can be changed while this lookup is awaiting I/O.
+            for sid, provider in selected.items():
+                if self.providers.get(sid) is not provider or not granted(provider.src, p, voice):
+                    raise Problem("Quellenfreigabe geändert. Bitte erneut suchen.")
+                if sid in observed and self.cache.get(sid) is not observed[sid]:
+                    raise Problem("Mediathek wurde geändert. Bitte erneut suchen.")
+
+        for sid, provider in selected.items():
+            recheck()
+            if sid in data.get("catalogBlocked", {}):
+                errors.append(provider.src["name"] + " · " + data["catalogBlocked"][sid])
                 continue
             try:
-                rows = await self.read(sid, data.get("refresh") is True)
+                rows = await self.read(
+                    sid, p, voice, renew=data.get("refresh") is True, extend=extend, deadline=deadline
+                )
             except (
                 aiohttp.ClientError,
                 OSError,
@@ -523,12 +758,37 @@ class Library:
                 ValueError,
                 AttributeError,
             ) as exc:
-                errors.append(
-                    self.providers[sid].src["name"]
-                    + " · "
-                    + (str(exc) if isinstance(exc, Problem) else "Quelle nicht erreichbar.")
-                )
-                continue
+                if isinstance(exc, Problem):
+                    message = str(exc)
+                elif isinstance(provider, Plex) and isinstance(exc, TimeoutError):
+                    message = "Der aktuelle Plex-Abruf hat das Zeitlimit von 90 Sekunden erreicht."
+                else:
+                    message = "Quelle nicht erreichbar."
+                errors.append(provider.src["name"] + " · " + message)
+                cached = self.cache.get(sid)
+                if not cached or not granted(provider.src, p, voice) or self.providers.get(sid) is not provider:
+                    continue
+                snapshot = self.snapshots.get(sid)
+                if isinstance(exc, PlexDenied):
+                    continue
+                if snapshot and cached.stamp:
+                    if not snapshot.fallback_allowed():
+                        continue
+                elif not isinstance(exc, (PlexInterrupted, TimeoutError)):
+                    continue
+                interrupted = True
+                rows = cached.rows
+            catalog = observed[sid] = self.cache[sid]
+            snapshot = self.snapshots.get(sid)
+            if snapshot and catalog.stamp:
+                local.append(dict(name=provider.src["name"], stamp=catalog.stamp,
+                                  stale=(snapshot.warning.exists()
+                                         or data.get("catalogAttempts", {}).get(sid, 0) > catalog.stamp),
+                                  resumable=bool(snapshot.working and not snapshot.night)))
+                pending |= bool(snapshot.working and not snapshot.night and (extend or data.get("refresh") is True))
+            pending |= catalog.pending
+            limited |= catalog.limited
+            indexed += len(rows)
             for row in rows.values():
                 if data.get("kind") and row["kind"] != data["kind"]:
                     continue
@@ -546,6 +806,7 @@ class Library:
                     if not all(t in match for t in tokens):
                         continue
                 found.append(row)
+        recheck()
         order = data.get("order")
         found.sort(
             key=lambda v: (
@@ -567,7 +828,13 @@ class Library:
             found.sort(key=lambda v: -v["rating"])
         start = number(data.get("start"), 1000000)
         return {
-            "items": [public(r) for r in found[start : start + 36]],
+            "items": [public(r) | ({"art": False} if r["source"] in self.snapshots else {})
+                      for r in found[start : start + 36]],
             "total": len(found),
             "errors": errors,
+            "pending": pending,
+            "indexed": indexed,
+            "limited": limited,
+            "interrupted": interrupted,
+            "catalogs": local,
         }

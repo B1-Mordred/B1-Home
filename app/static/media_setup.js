@@ -61,6 +61,7 @@ window.mediaSetup=(()=>{
     if(model.entries.length)body.append(node("h3","Meine Verbindungen"));
     for(const entry of model.entries){
       const what=[types[entry.type],entry.room,entry.note,entry.voices?.length||entry.hiddenVoices?"Sprache erlaubt":"Nur Oberfläche"].filter(Boolean);
+      if(entry.catalog?.enabled)what.push(entry.catalog.night?"Lokaler Katalog · nachts":"Lokaler Katalog");
       body.append(option(entry.display||entry.name,what.join(" · "),()=>editor(entry),entry.id));
     }
   }
@@ -122,9 +123,37 @@ window.mediaSetup=(()=>{
       },true)),back());
     },true)));
   }
+  function catalog(row){
+    show(row.name,"Plex · Lokaler Katalog");
+    const enabled=checkbox(row.catalog.enabled),night=checkbox(row.catalog.night);
+    enabled.id="mwCatalogEnabled";night.id="mwCatalogNight";
+    function update(){
+      night.disabled=!enabled.checked;
+      if(!enabled.checked)night.checked=false;
+      save.textContent=row.catalog.enabled&&!enabled.checked?"Katalog löschen":"Katalog speichern";
+    }
+    const save=button("Katalog speichern",async()=>{
+      const result=await action("catalog",{id:row.id,enabled:enabled.checked,night:night.checked});
+      await home();
+      say(!result.removed?"Vorherige Freigabe widerrufen. Löschen der verschlüsselten Datei noch unbestätigt.":
+        !enabled.checked?"Lokaler Katalog ausgeschaltet und gelöscht.":result.paused?
+        "Gespeichert. Nachtabgleich pausiert. Automatik und Mediathek ab Stufe 3 prüfen.":
+        "Gespeichert. Wähle die Quelle und „Neu einlesen“ oder warte auf den aktivierten Nachtabgleich.");
+    },true);
+    save.id="mwCatalogSave";enabled.onchange=update;update();
+    body.append(node("p","Nur für diese Verbindung und dieses Projekt. JARVIS speichert den Titelkatalog verschlüsselt auf B1. Medien, Bilder und Zugangsdaten bleiben außerhalb des Katalogs."),
+      field("Katalog dauerhaft auf B1 speichern",enabled),
+      field("Diese Quelle nachts automatisch aktualisieren",night),
+      node("p","Zwischen 03 und 05 Uhr ruft B1 den Katalog einmal bei diesem Plex-Server ab. Dafür müssen die Automatik und die Mediathek ab Stufe 3 freigegeben sein."),
+      node("p","Bei einer Störung bleibt der letzte vollständige Stand mit Datum und Warnung sichtbar. Abschalten löscht den lokalen Katalog dieser Quelle."),
+      line(button("Zurück",()=>editor(row)),save));
+  }
   function editor(row){
     const device=row.group==="targets",edit=!!row.id,manual=device&&!edit&&!row.ticket;
     show(edit?row.name:device?"Gerät einrichten":"Quelle einrichten","02   /   Freigabe");
+    if(row.catalog)body.append(option("Lokaler Katalog",!row.catalog.enabled?"Aus":
+      row.catalog.night?(row.catalog.paused?"Ein · Nachtabgleich pausiert":"Ein · Nachtabgleich aktiv"):"Ein · manuell",
+      ()=>catalog(row),"catalog"));
     const form=node("form"),fields=node("div","","mwFields");
     const name=input("mwName",row.name||"","z. B. Samsung"),room=input("mwRoom",row.room||"","Wohnzimmer",44);
     const note=input("mwNote",row.note||"","z. B. Bildschirm am Fenster",120);

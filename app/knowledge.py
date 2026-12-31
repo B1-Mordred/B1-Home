@@ -58,7 +58,7 @@ def wipe_revision(db,project):
     fields={"items":"id,kind,body,answer,slot,source,created,expires,searchable",
             "frames":"id,created,expires,title,category","letter_parts":"id,letter",
             "letters":"id,origin,stamp,card","activity":"id,kind,created,outcome",
-            "dialog_runs":"run,active"}
+            "dialog_runs":"run,active", "cinema_catalogs":"rowid,source,binding,night,secret"}
     # Some children are removed by foreign key cascades or by withdrawing a share.
     related={"versions":"skill IN (SELECT id FROM skills WHERE project=?1)",
              "shared":"target=?1 OR item IN (SELECT id FROM items WHERE project=?1)",
@@ -107,6 +107,10 @@ def wipe_overview(db,project,desk_enabled):
             resume+=int(pos>0)
             version.update(f"media/{ident}/{pos}/{stamp}\n".encode())
         lines.append(f"Lokaler Medienverlauf · {history} · davon mit Position zum Fortsetzen · {resume}")
+    if "cinema_catalogs" in tables:
+        count=db.execute("SELECT COUNT(*) FROM cinema_catalogs WHERE project=?", (project,)).fetchone()[0]
+        if count:
+            lines.append(f"Lokale Plex-Kataloge mit Freigabe für dieses Projekt · {count}")
     return "\n".join(lines),version.digest(),wipe_revision(db,project)
 
 
@@ -136,6 +140,7 @@ async def embed(texts,kind):
 def reset(session):
     session.pop("mediaGrant", None)
     session.pop("mediaProfiles", None)
+    session.pop("mediaCatalogs", None)
     session.pop("deviceGrant", None)
     session.pop("personalAccess", None)
     session.pop("personalAttempt", None)
@@ -407,6 +412,7 @@ class Knowledge:
                     if state.get("project") in (scope,p):
                         state.pop("mediaGrant",None)
                         state.pop("mediaProfiles",None)
+                        state.pop("mediaCatalogs",None)
                         state.pop("deviceGrant",None)
                         state.pop("stationRequest",None)
                         if getattr(self.front,"desk",None):
@@ -539,7 +545,7 @@ class Knowledge:
                             db.execute("DELETE FROM partner_links WHERE target=?",(scope,))
                         if "node_devices" in existing:
                             db.execute("INSERT OR REPLACE INTO node_revoke SELECT device,json_extract(body,'$.binding') FROM node_devices WHERE project=?",(scope,))
-                        for table in life_tables+world_tables+node_tables+partner_tables+board_tables+initiative_tables+("shelves","docs","programs","plans","timers","alerts","journal","monitors","gaps","lessons","cards","activity","morning","tickets"):
+                        for table in life_tables+world_tables+node_tables+partner_tables+board_tables+initiative_tables+("shelves","docs","programs","plans","timers","alerts","journal","monitors","gaps","lessons","cards","activity","morning","tickets","cinema_catalogs"):
                             if table in existing:
                                 db.execute(f"DELETE FROM {table} WHERE project=?",(scope,))
                     db.execute("DELETE FROM shared WHERE target=?",(scope,))

@@ -152,6 +152,226 @@ class CameraFree(unittest.IsolatedAsyncioTestCase):
             targets.Target(TV | {"ip": "8.8.8.8"}, None)
         self.assertEqual(targets.elapsed("01:02:03.4"), 3723400)
 
+    async def test_plex_diagnostics_hide_connection_and_response_data(self):
+        import socket
+        import ssl
+
+        src = SOURCE | {"type": "plex", "url": "https://plex.invalid"}
+        (self.root / "films.token").write_text("only-a-test")
+        plex = library.Plex(src, self.root, None)
+        catalog = library.Library({"films": plex, "disk": self.nas})
+        for failure, expected in (
+            (TimeoutError("private"), "15 Sekunden"),
+            (aiohttp.ClientConnectorDNSError(None, socket.gaierror("private")), "Servernamen"),
+            (aiohttp.ClientConnectorCertificateError(None, ssl.CertificateError("private")), "Zertifikat"),
+            (aiohttp.ClientConnectorError(None, ConnectionRefusedError("private")), "HTTPS-Verbindung"),
+            (json.JSONDecodeError("private", "private", 0), "Antwortformat"),
+            (KeyError("private"), "Antwortformat"),
+            (library.Problem("Plex verweigert den Zugriff."), "verweigert"),
+        ):
+            with self.subTest(expected):
+                plex.api = AsyncMock(side_effect=failure)
+                result = await catalog.browse(P, "", {"refresh": True})
+                self.assertEqual(len(result["errors"]), 1)
+                self.assertIn(expected, result["errors"][0])
+                self.assertEqual(result["total"], 1)
+                self.assertNotIn("films", catalog.cache)
+                for secret in ("private", "plex.invalid", "only-a-test"):
+                    self.assertNotIn(secret, str(result))
+                plex.api.assert_awaited_once()
+        plex.api = AsyncMock(return_value={"Directory": []})
+        self.assertFalse((await catalog.browse(P, "", {}))["errors"])
+        plex.api.assert_awaited_once()
+        self.assertFalse((await catalog.browse("Anderes Projekt", "", {"refresh": True}))["errors"])
+        plex.api.assert_awaited_once()
+
+    async def test_plex_distinguishes_complete_index_timeout_and_cancellation(self):
+        src = SOURCE | {"type": "plex", "url": "https://plex.invalid"}
+        (self.root / "films.token").write_text("only-a-test")
+        plex = library.Plex(src, self.root, None)
+        catalog = library.Library({"films": plex})
+        plex.scan = AsyncMock(side_effect=TimeoutError())
+        result = await catalog.browse(P, "", {})
+        self.assertIn("90 Sekunden", result["errors"][0])
+        plex.scan = AsyncMock(side_effect=asyncio.CancelledError())
+        with self.assertRaises(asyncio.CancelledError):
+            await catalog.browse(P, "", {})
+
+    def plex_catalog(self, replies, pages=1):
+        (self.root / "films.token").write_text("only-a-test")
+        plex = library.Plex(SOURCE | {"type": "plex", "url": "https://plex.invalid"}, self.root, None)
+        plex.SLICE_PAGES = pages
+        plex.api = AsyncMock(side_effect=replies)
+        return library.Library({"films": plex}), plex
+
+    async def test_plex_resumes_between_sections_and_counts_unsupported_items(self):
+        sections = {"Directory": [{"key": "1", "type": "movie"}, {"key": "2", "type": "movie"}]}
+        catalog, plex = self.plex_catalog([
+            sections,
+            {"Metadata": [VIDEO, {}], "totalSize": 3},
+            {"Metadata": [VIDEO | {"ratingKey": "372"}], "totalSize": 3},
+            {"Metadata": [VIDEO | {"ratingKey": "373", "title": "Ende"}]},
+        ])
+        first = await catalog.browse(P, "", {"refresh": True})
+        self.assertEqual((first["total"], first["indexed"], first["pending"]), (1, 1, True))
+        self.assertEqual(first["errors"], [])
+        item = first["items"][0]
+        self.assertNotIn("_part", item)
+        await catalog.get(P, "", "films", item["id"])
+        for project, voice in [("Anderes Projekt", ""), (P, "andere")]:
+            hidden = await catalog.browse(project, voice, {"extend": True})
+            self.assertEqual((hidden["total"], hidden["pending"], hidden["indexed"]), (0, False, 0))
+        self.assertEqual(plex.api.await_count, 2)
+        second = await catalog.browse(P, "", {"extend": True, "query": "Ende"})
+        self.assertEqual((second["total"], second["indexed"], second["pending"]), (0, 2, True))
+        last = await catalog.browse(P, "", {"extend": True})
+        self.assertEqual((last["total"], last["pending"], last["limited"]), (3, False, False))
+        self.assertEqual([c.args[1]["X-Plex-Container-Start"] for c in plex.api.await_args_list[1:]], [0, 2, 0])
+        self.assertEqual(plex.api.await_args.args[0], "/library/sections/2/all")
+        self.assertEqual((await catalog.browse(P, "", {"extend": True}))["total"], 3)
+        self.assertEqual(plex.api.await_count, 4)
+
+    async def test_plex_keeps_complete_pages_until_retry_or_denial(self):
+        sections = {"Directory": [{"key": "1", "type": "movie"}]}
+        for failure in (TimeoutError(), {"Metadata": [], "totalSize": 2}):
+            with self.subTest(failure=type(failure).__name__):
+                catalog, plex = self.plex_catalog([
+                    sections, {"Metadata": [VIDEO], "totalSize": 2}, failure,
+                    {"Metadata": [VIDEO | {"ratingKey": "372"}], "totalSize": 2},
+                ], pages=2)
+                partial = await catalog.browse(P, "", {})
+                self.assertEqual((partial["total"], partial["pending"]), (1, True))
+                self.assertTrue(partial["errors"])
+                old_expiry = catalog.cache["films"].expires
+                complete = await catalog.browse(P, "", {"extend": True})
+                self.assertEqual(plex.api.await_args.args[1]["X-Plex-Container-Start"], 1)
+                self.assertEqual((complete["total"], complete["pending"], complete["errors"]), (2, False, []))
+                self.assertGreaterEqual(catalog.cache["films"].expires, old_expiry)
+
+        catalog, plex = self.plex_catalog([
+            sections, {"Metadata": [VIDEO], "totalSize": 2}, TimeoutError(),
+            library.Problem("Plex verweigert den Zugriff."),
+        ])
+        await catalog.browse(P, "", {})
+        expiry = catalog.cache["films"].expires
+        await catalog.browse(P, "", {"extend": True})
+        self.assertEqual(catalog.cache["films"].expires, expiry)
+        denied = await catalog.browse(P, "", {"extend": True})
+        self.assertEqual((denied["total"], denied["pending"]), (0, False))
+        self.assertIn("verweigert", denied["errors"][0])
+        self.assertNotIn("films", catalog.cache)
+        await catalog.browse(P, "", {"extend": True})
+        self.assertEqual(plex.api.await_count, 4)
+
+    async def test_plex_time_slice_refresh_expiry_and_limit(self):
+        sections = {"Directory": [{"key": "1", "type": "movie"}]}
+        page = {"Metadata": [VIDEO], "totalSize": 2}
+        catalog, plex = self.plex_catalog([sections, page] * 3, pages=32)
+        plex.SLICE_SECONDS = 0
+        self.assertTrue((await catalog.browse(P, "", {}))["pending"])
+        self.assertTrue((await catalog.browse(P, "", {"refresh": True}))["pending"])
+        catalog.cache["films"].expires = 0
+        with patch.object(library, "LIMIT", 1):
+            last = await catalog.browse(P, "", {})
+        self.assertEqual((last["total"], last["pending"], last["limited"]), (1, False, True))
+        self.assertEqual([c.args[1]["X-Plex-Container-Start"] for c in plex.api.await_args_list[1::2]], [0, 0, 0])
+
+    async def test_plex_outer_timeout_after_first_page_preserves_results(self):
+        catalog, plex = self.plex_catalog([], pages=32)
+        async def api(path, params=None):
+            if params is None:
+                return {"Directory": [{"key": "1", "type": "movie"}]}
+            if not params["X-Plex-Container-Start"]:
+                return {"Metadata": [VIDEO], "totalSize": 2}
+            timeout.reschedule(asyncio.get_running_loop().time())
+            await asyncio.sleep(0)
+        plex.api = api
+        timeout = asyncio.timeout(None)
+        with patch.object(library.asyncio, "timeout", return_value=timeout):
+            data = await catalog.browse(P, "", {})
+        self.assertEqual((data["total"], data["pending"]), (1, True))
+        self.assertIn("90 Sekunden", data["errors"][0])
+
+    async def test_cancelled_extension_keeps_only_completed_pages_until_expiry(self):
+        sections = {"Directory": [{"key": "1", "type": "movie"}]}
+        catalog, plex = self.plex_catalog([
+            sections, {"Metadata": [VIDEO], "totalSize": 3}, asyncio.CancelledError(),
+            {"Metadata": [VIDEO | {"ratingKey": "372"}]},
+            {"offset": 0, "Metadata": [VIDEO], "totalSize": 3},
+        ])
+        await catalog.browse(P, "", {})
+        with self.assertRaises(asyncio.CancelledError):
+            await catalog.browse(P, "", {"extend": True})
+        partial = await catalog.browse(P, "", {"extend": True})
+        self.assertEqual((partial["total"], partial["pending"]), (2, True))
+        bad_page = await catalog.browse(P, "", {"extend": True})
+        self.assertTrue(bad_page["interrupted"])
+        self.assertEqual((bad_page["total"], bad_page["pending"]), (2, True))
+        starts = [c.args[1]["X-Plex-Container-Start"] for c in plex.api.await_args_list[1:]]
+        self.assertEqual(starts, [0, 1, 1, 2])
+        catalog.cache["films"].expires = 0
+        catalog.expire()
+        self.assertNotIn("films", catalog.cache)
+        expired = await catalog.browse(P, "", {"extend": True})
+        self.assertEqual((expired["total"], expired["pending"]), (0, False))
+        self.assertTrue(expired["errors"])
+        self.assertEqual(plex.api.await_count, 5)
+
+    async def test_plex_deferred_sources_do_not_restart_the_others(self):
+        sections = {"Directory": [{"key": "1", "type": "movie"}]}
+        catalog, plex = self.plex_catalog([sections, {"Metadata": [VIDEO]}])
+        with patch.object(library.Plex, "SLICE_SECONDS", 0):
+            deferred = await catalog.browse(P, "", {})
+        self.assertTrue(deferred["pending"])
+        plex.api.assert_not_awaited()
+        result = await catalog.browse(P, "", {"extend": True})
+        self.assertEqual((result["total"], result["pending"]), (1, False))
+        catalog.cache["films"].expires = 0
+        self.assertFalse((await catalog.browse(P, "", {"extend": True}))["pending"])
+        self.assertEqual(plex.api.await_count, 2)
+
+    async def test_cross_source_read_rechecks_grants_and_cached_results(self):
+        for changed in ("first", "last", "cache"):
+            with self.subTest(changed=changed):
+                first = SimpleNamespace(src=dict(SOURCE), scan=AsyncMock(return_value=await self.nas.scan()))
+                last = SimpleNamespace(src=SOURCE | {"id": "last"}, scan=AsyncMock(return_value=[]))
+
+                async def waiting():
+                    if changed == "cache":
+                        catalog.cache.pop("first")
+                    else:
+                        catalog.providers[changed].src["voices"] = []
+                    return []
+
+                middle = SimpleNamespace(src=SOURCE | {"id": "middle"}, scan=waiting)
+                catalog = library.Library({"first": first, "middle": middle, "last": last})
+                with self.assertRaises(library.Problem):
+                    await catalog.browse(P, "person", {})
+                last.scan.assert_not_awaited()
+
+    async def test_waiting_plex_continuation_does_not_restart_a_denied_source(self):
+        sections = {"Directory": [{"key": "1", "type": "movie"}]}
+        catalog, plex = self.plex_catalog([sections, {"Metadata": [VIDEO], "totalSize": 2}])
+        await catalog.browse(P, "", {})
+        started, release = asyncio.Event(), asyncio.Event()
+
+        async def denied(path, params=None):
+            started.set()
+            await release.wait()
+            raise library.Problem("Plex verweigert den Zugriff.")
+
+        plex.api = AsyncMock(side_effect=denied)
+        first = asyncio.create_task(catalog.browse(P, "", {"extend": True}))
+        await asyncio.wait_for(started.wait(), 2)
+        second = asyncio.create_task(catalog.browse(P, "", {"extend": True}))
+        await asyncio.sleep(0)
+        release.set()
+        refused, waiting = await asyncio.gather(first, second)
+        self.assertIn("verweigert", refused["errors"][0])
+        self.assertIn("Zwischenstand fehlt", waiting["errors"][0])
+        self.assertFalse(catalog.cache)
+        plex.api.assert_awaited_once()
+
     async def test_plex_pages_detail_decision_timeline(self):
         src = SOURCE | {"type": "plex", "url": "https://plex.example.org:32400"}
         (self.root / "films.token").write_text("only-a-test")
@@ -1109,6 +1329,409 @@ class CinemaWeb(speakers.Rig, unittest.IsolatedAsyncioTestCase):
         self.assertNotEqual((await self.post("cinema", grant=grant, **req)).status, 200)
         self.assertEqual(self.gw.setup.plex_api.await_count, 3)
 
+    async def configured_catalog(self, *, nights=True):
+        self.setup_device()
+        self.gw.setup.online = True
+        self.front.desk.automation = True
+        root = self.gw.setup.store
+        for sid in ("one", "two"):
+            (root / (sid + ".token")).write_text("only-a-test")
+            row = dict(SOURCE, id=sid, type="plex", url="https://plex.invalid")
+            self.gw.setup.data["sources"][sid] = row
+            self.gw.setup.add("sources", self.gw.setup.make("sources", row))
+        self.gw.setup.save(self.gw.setup.data)
+        first = self.gw.library.providers["one"]
+        other = self.gw.library.providers["two"]
+        other.api = AsyncMock(side_effect=AssertionError("not selected"))
+        grant = (await self.api("setup", action="unlock", code=self.code))["grant"]
+        overview = await self.api("setup", grant=grant, action="overview")
+        self.assertNotIn(first.binding, json.dumps(overview))
+        self.assertNotIn("catalogBinding", json.dumps(overview))
+        self.assertFalse(any(row.get("catalog", {}).get("enabled") for row in overview["entries"]))
+        args = dict(id="one", enabled=True, night=nights)
+        denied = await self.post("cinema", project=P, op="setup", action="catalog", args=args)
+        self.assertNotEqual(denied.status, 200)
+        await self.api("setup", grant=grant, action="catalog", args=args)
+        overview = await self.api("setup", grant=grant, action="overview")
+        saved = {r["id"]: r["catalog"] for r in overview["entries"] if "catalog" in r}
+        self.assertTrue(saved["one"]["enabled"])
+        self.assertFalse(saved["two"]["enabled"])
+        self.assertNotIn(self.media.catalogs.permits(P)["one"][1], json.dumps(overview))
+        self.assertNotIn("catalog", (root / "media.json").read_text())
+        self.sections = {"Directory": [{"key": "1", "type": "movie"}]}
+        self.film = {"Metadata": [VIDEO | {"viewOffset": 12000}], "totalSize": 1}
+        first.api = AsyncMock(side_effect=[self.sections, self.film])
+        return first, other, grant
+
+    async def test_project_catalog_encrypted_local_restart_and_wipe(self):
+        first, other, grant = await self.configured_catalog()
+        result = await self.api("list", source="one")
+        self.assertEqual(result["errors"], [])
+        self.assertGreater(result["catalogs"][0]["stamp"], 0)
+        self.assertFalse(result["items"][0]["art"])
+        self.assertEqual(first.api.await_count, 2)
+        snapshot = self.gw.library.snapshots["one"]
+        self.assertEqual(snapshot.path.stat().st_mode & 0o777, 0o600)
+        raw = snapshot.path.read_bytes()
+        for content in (b"SQLite format", b"Nebel", b"Eva Stern", b"only-a-test", snapshot.key.encode()):
+            self.assertNotIn(content, raw)
+        from app.cinema.catalog import database
+        with database(snapshot.path, snapshot.key) as db:
+            entries = db.execute("SELECT entry FROM titles").fetchone()[0]
+            self.assertIn("Nebel", entries)
+            for excluded in ("only-a-test", "12000", "thumb", "https:", snapshot.key):
+                self.assertNotIn(excluded, entries)
+        root = self.gw.setup.store
+        restored = gateway.Gateway({"sources": []}, None, root, root, True, store=root)
+        local = restored.library.providers["one"]
+        local.api = AsyncMock(side_effect=AssertionError("local only"))
+        args = dict(project=P, op="list", source="one", voice="", catalogPermits=self.media.catalogs.permits(P))
+        for query in ("Nebel", "Eva Stern", "Science Fiction"):
+            found = await restored.run(dict(args, query=query))
+            self.assertEqual(found["total"], 1)
+            self.assertEqual(found["items"][0]["offset"], 0)
+            restored.library.cache["one"].expires = 0
+            restored.library.expire()
+        for deny in [dict(project="Anderes"), dict(voice="unbekannt")]:
+            self.assertFalse((await restored.run(args | deny))["items"])
+        local.api.assert_not_awaited()
+        other.api.assert_not_awaited()
+        self.media.erase(P)
+        self.assertFalse(self.media.catalogs.permits(P))
+        await asyncio.gather(*self.media.catalogs.cleanup)
+        self.assertFalse(snapshot.path.exists())
+
+    async def test_project_catalog_last_verified_copy_and_denial(self):
+        first, _, grant = await self.configured_catalog()
+        (old,) = (await self.api("list", source="one"))["catalogs"]
+        saved = self.gw.library.snapshots["one"]
+        original = saved.path.read_bytes()
+        first.SLICE_PAGES = 1
+        first.api = AsyncMock(side_effect=[
+            self.sections, {"Metadata": [VIDEO | {"title": "Neu"}], "totalSize": 2},
+            TimeoutError(), {"Metadata": [VIDEO | {"ratingKey": "23", "title": "Ende"}], "totalSize": 2},
+        ])
+        reading = await self.api("list", source="one", refresh=True)
+        self.assertTrue(reading["pending"])
+        self.assertEqual(reading["items"][0]["title"], "Nebel")
+        failed = await self.api("list", source="one", extend=True)
+        self.assertTrue(failed["errors"] and failed["interrupted"])
+        self.assertEqual(failed["catalogs"], [old | {"stale": True, "resumable": True}])
+        self.assertEqual(original, saved.path.read_bytes())
+        finished = await self.api("list", source="one", extend=True)
+        self.assertFalse(finished["pending"])
+        self.assertEqual(finished["total"], 2)
+        self.assertFalse(finished["catalogs"][0]["stale"])
+        first.api = AsyncMock(side_effect=[TimeoutError(), {"Directory": []}])
+        delayed = await self.api("list", source="one", refresh=True)
+        self.assertEqual(delayed["total"], 2)
+        self.assertTrue(delayed["catalogs"][0]["stale"])
+        denied = await self.api("list", source="one", refresh=True)
+        self.assertIn("verweigert", denied["errors"][0])
+        self.assertFalse(denied["items"])
+        self.gw.library.snapshots.clear()
+        self.assertFalse((await self.api("list", source="one"))["items"])
+        self.assertFalse(saved.enabled.exists() or saved.path.exists())
+        await self.api("setup", grant=grant, action="catalog", args=dict(id="one", enabled=False, night=False))
+        self.assertFalse(saved.path.exists())
+        self.assertFalse(self.media.catalogs.permits(P))
+
+    async def test_project_catalog_night_only_once_when_authorized(self):
+        from datetime import datetime
+        from app.cinema import nightly
+
+        first, other, _ = await self.configured_catalog()
+        clock = datetime(2026, 12, 31, 3, 0)
+        with patch.object(nightly, "now", return_value=clock.replace(hour=2)):
+            await self.media.catalogs.tick()
+        with patch.object(nightly, "now", return_value=clock):
+            for obj, attr, value in ((self.front.desk, "automation", False),
+                                      (self.front.desk.policy, "stopped", True),
+                                      (self.front, "remote", True),
+                                      (self.front.desk.initiative, "private", lambda p: True)):
+                with patch.object(obj, attr, value):
+                    await self.media.catalogs.tick()
+            self.cap(2)
+            await self.media.catalogs.tick()
+            first.api.assert_not_awaited()
+            self.cap(4)
+            await self.media.catalogs.tick()
+            self.assertEqual(first.api.await_count, 2)
+            await nightly.Catalogs(self.media).tick()
+            self.assertEqual(first.api.await_count, 2)
+            self.assertTrue(self.gw.library.snapshots["one"].path.exists())
+            self.assertEqual((await self.api("list", source="one"))["total"], 1)
+        other.api.assert_not_awaited()
+
+    async def test_project_catalog_rejects_bad_pages_and_accepts_real_empty(self):
+        first, _, _ = await self.configured_catalog()
+        good = await self.api("list", source="one")
+        self.assertEqual(good["total"], 1)
+        snapshot = self.gw.library.snapshots["one"]
+        data = snapshot.path.read_bytes()
+        for bad in ({"size": 1, "Metadata": [{}], "totalSize": 1},
+                    {"Metadata": [VIDEO, VIDEO], "totalSize": 2},
+                    {"Metadata": [VIDEO], "size": 0}, {}, {"Metadata": [], "totalSize": 1}):
+            first.api = AsyncMock(side_effect=[self.sections, bad])
+            result = await self.api("list", source="one", refresh=True)
+            self.assertTrue(result["errors"])
+            self.assertTrue(result["catalogs"][0]["stale"])
+            self.assertEqual(result["total"], 1)
+            self.assertEqual(snapshot.path.read_bytes(), data)
+        first.api = AsyncMock(side_effect=[self.sections, {"size": 0, "totalSize": 0}])
+        empty = await self.api("list", source="one", refresh=True)
+        self.assertFalse(empty["errors"])
+        self.assertEqual(empty["total"], 0)
+        self.assertFalse(empty["catalogs"][0]["stale"])
+
+    async def test_project_catalog_no_reactivation_by_old_rpc_or_form(self):
+        import sqlite3
+        from app.knowledge import wipe_revision
+
+        first, _, grant = await self.configured_catalog()
+        self.assertEqual((await self.api("list", source="one"))["total"], 1)
+        preview = wipe_revision(self.media.d.db, P)
+        permits = self.media.catalogs.permits(P)
+        snapshot = self.gw.library.snapshots["one"]
+        stale = dict(self.s["mediaCatalogs"])
+        old = dict(project=P, op="list", source="one", voice="", catalogPermits=permits)
+        disable = dict(id="one", enabled=False, night=False)
+        enable = dict(id="one", enabled=True, night=True)
+
+        def saved():
+            import contextlib
+            with contextlib.closing(sqlite3.connect(self.front.mind.store.path)) as db:
+                return db.execute("SELECT COUNT(*) FROM cinema_catalogs").fetchone()[0]
+
+        self.assertEqual(saved(), 1)
+        await self.api("setup", grant=grant, action="catalog", args=disable)
+        self.assertEqual(saved(), 0)
+        self.assertFalse(snapshot.path.exists())
+        late = await self.gw.run(old)
+        self.assertTrue(late["errors"])
+        self.assertFalse(late["items"])
+        self.assertFalse(snapshot.path.exists())
+        self.s["mediaCatalogs"] = stale
+        invalid = await self.post("cinema", project=P, op="setup", grant=grant,
+                                  action="catalog", args=enable)
+        self.assertNotEqual(invalid.status, 200)
+        self.assertEqual(saved(), 0)
+        await self.api("setup", action="overview", grant=grant)
+        await self.api("setup", grant=grant, action="catalog", args=enable)
+        self.assertNotEqual(preview, wipe_revision(self.media.d.db, P))
+        first.api = AsyncMock(side_effect=[self.sections, self.film])
+        self.assertEqual((await self.api("list", source="one"))["total"], 1)
+        current = self.gw.library.snapshots["one"]
+        late = await self.gw.run(old | {"catalogPermits": {}})
+        self.assertTrue(late["errors"])
+        self.assertFalse(late["items"])
+        self.assertTrue(current.path.exists())
+        await self.api("setup", grant=grant, action="remove", args=dict(group="sources", id="one"))
+        self.assertEqual(saved(), 0)
+        self.assertFalse(current.path.exists())
+
+    async def test_project_catalog_night_rechecks_after_writing_and_offline(self):
+        from datetime import datetime
+        from app.cinema import nightly
+
+        first, other, grant = await self.configured_catalog()
+        await self.api("list", source="one")
+        snapshot = self.gw.library.snapshots["one"]
+        saved = snapshot.path.read_bytes()
+        original = self.media._rpc
+        clock = datetime(2026, 12, 31, 3, 10)
+        first.api = AsyncMock(side_effect=[self.sections, self.film])
+        seen = []
+
+        async def change(a, op, **args):
+            response = await original(a, op, **args)
+            if op == "catalogNight" and not response["pending"]:
+                self.assertIsNotNone(snapshot.ready)
+                seen.append(True)
+                self.front.desk.policy.stopped = True
+            return response
+
+        try:
+            with patch.object(nightly, "now", return_value=clock), patch.object(self.media, "_rpc", change):
+                await self.media.catalogs.tick()
+        finally:
+            self.front.desk.policy.stopped = False
+        self.assertEqual(seen, [True])
+        self.assertEqual(snapshot.path.read_bytes(), saved)
+        self.assertTrue((await self.api("list", source="one"))["catalogs"][0]["stale"])
+        other.api.assert_not_awaited()
+        await self.api("setup", grant=grant, action="catalog",
+                       args=dict(id="one", enabled=False, night=False))
+        self.assertFalse(snapshot.path.exists())
+        self.assertIsNone(snapshot.ready)
+
+    async def test_project_catalog_night_failure_before_gateway(self):
+        from datetime import datetime
+        from app.cinema import nightly
+
+        first, other, _ = await self.configured_catalog()
+        (catalog,) = (await self.api("list", source="one"))["catalogs"]
+        clock = datetime(2026, 12, 31, 3, 0)
+        with (patch.object(nightly, "now", return_value=clock),
+              patch.object(nightly, "time", SimpleNamespace(time=lambda: catalog["stamp"] + 100)),
+              patch.object(self.media, "_rpc", AsyncMock(side_effect=OSError()))):
+            await self.media.catalogs.tick()
+        result = await self.api("list", source="one")
+        self.assertTrue(result["catalogs"][0]["stale"])
+        self.assertEqual(result["total"], 1)
+        self.assertEqual(first.api.await_count, 2)
+        other.api.assert_not_awaited()
+
+    async def test_project_catalog_access_denied_discards_snapshot_permanently(self):
+        first, _, _ = await self.configured_catalog()
+        await self.api("list", source="one")
+        snapshot = self.gw.library.snapshots["one"]
+
+        async def rejected(*args, **kwargs):
+            first.denied()
+
+        first.api = rejected
+        with patch("tempfile.NamedTemporaryFile", side_effect=OSError("test capacity")):
+            result = await self.api("list", source="one", refresh=True)
+        self.assertEqual(result["total"], 0)
+        self.assertIn("verweigert", result["errors"][0])
+        self.assertFalse(result["catalogs"])
+        self.assertFalse(snapshot.enabled.exists() or snapshot.path.exists())
+        self.assertNotIn("one", self.gw.library.cache)
+        self.gw.library.snapshots.clear()
+        self.assertFalse((await self.api("list", source="one"))["items"])
+
+    async def test_missing_activation_never_serves_old_titles_after_failure(self):
+        first, _, _ = await self.configured_catalog()
+        await self.api("list", source="one")
+        snapshot = self.gw.library.snapshots["one"]
+        first.api = AsyncMock(side_effect=TimeoutError())
+        previous = await self.api("list", source="one", refresh=True)
+        self.assertTrue(previous["catalogs"][0]["stale"])
+        snapshot.enabled.unlink()
+        for restart in (False, True):
+            if restart:
+                self.gw.library.snapshots.clear()
+            unavailable = await self.api("list", source="one")
+            self.assertTrue(unavailable["errors"])
+            self.assertFalse(unavailable["items"])
+            self.assertEqual((await self.api("list", source="films"))["total"], 1)
+        first.api.assert_awaited_once()
+
+    async def test_incomplete_catalog_cannot_outlive_revocation_on_timeout(self):
+        first, _, _ = await self.configured_catalog()
+        first.SLICE_PAGES = 1
+
+        async def interrupted(path, params=None):
+            if not params:
+                return self.sections
+            if not params["X-Plex-Container-Start"]:
+                return self.film | {"totalSize": 2}
+            self.gw.library.snapshots["one"].enabled.unlink()
+            raise TimeoutError()
+
+        first.api = interrupted
+        partial = await self.api("list", source="one")
+        self.assertTrue(partial["pending"])
+        self.assertEqual(partial["total"], 1)
+        result = await self.api("list", source="one", extend=True)
+        self.assertTrue(result["errors"])
+        self.assertFalse(result["items"])
+        self.assertNotIn("one", self.gw.library.cache)
+
+    async def test_unconfirmed_cleanup_does_not_block_independent_sources(self):
+        first, _, grant = await self.configured_catalog()
+        await self.api("list", source="one")
+        snapshot = self.gw.library.snapshots["one"]
+        original = self.media._rpc
+
+        async def offline(a, op, **args):
+            if op == "catalogForget":
+                raise OSError()
+            return await original(a, op, **args)
+
+        with patch.object(self.media, "_rpc", offline):
+            result = await self.api("setup", grant=grant, action="catalog",
+                                    args=dict(id="one", enabled=False, night=False))
+        self.assertFalse(result["removed"])
+        self.assertFalse(self.media.catalogs.permits(P))
+        self.assertEqual((await self.api("list", source="films"))["total"], 1)
+        self.assertFalse((await self.api("list", source="one"))["items"])
+        await self.api("setup", action="overview", grant=grant)
+        await self.api("setup", grant=grant, action="catalog", args=dict(id="one", enabled=True, night=False))
+        self.assertFalse(snapshot.path.exists())
+        first.api = AsyncMock(side_effect=[self.sections, self.film])
+        self.assertEqual((await self.api("list", source="one"))["total"], 1)
+        first.api.assert_awaited()
+        self.assertNotEqual(snapshot.path, self.gw.library.snapshots["one"].path)
+
+    async def test_complete_limit_vs_truncation_and_empty_section_list(self):
+        first, _, _ = await self.configured_catalog()
+        with patch.object(library, "LIMIT", 1):
+            complete = await self.api("list", source="one")
+            self.assertEqual(complete["total"], 1)
+            self.assertFalse(complete["limited"] or complete["errors"])
+            first.api = AsyncMock(side_effect=[
+                self.sections, {"Metadata": [VIDEO | {"title": "Neu"}, VIDEO | {"ratingKey": "100"}],
+                                "totalSize": 2}, {"size": 0}])
+            incomplete = await self.api("list", source="one", refresh=True)
+            self.assertTrue(incomplete["errors"])
+            self.assertEqual(incomplete["items"][0]["title"], "Nebel")
+            self.assertTrue(incomplete["catalogs"][0]["stale"])
+            removed = await self.api("list", source="one", refresh=True)
+            self.assertIn("verweigert", removed["errors"][0])
+            self.assertFalse(removed["items"])
+
+    async def test_catalog_stop_during_page_prevents_next_page_and_publish(self):
+        first, _, grant = await self.configured_catalog()
+        await self.api("list", source="one")
+        snapshot = self.gw.library.snapshots["one"]
+        pages = []
+
+        async def change(path, params=None):
+            if params is None:
+                return self.sections
+            pages.append(params["X-Plex-Container-Start"])
+            await self.api("setup", grant=grant, action="catalog",
+                           args=dict(id="one", enabled=False, night=False))
+            return {"Metadata": [VIDEO], "totalSize": 2}
+
+        first.api = change
+        stopped = await self.api("list", source="one", refresh=True)
+        self.assertTrue(stopped["errors"])
+        self.assertFalse(stopped["items"])
+        self.assertEqual(pages, [0])
+        self.assertFalse(snapshot.path.exists() or snapshot.enabled.exists())
+
+    async def test_new_account_never_inherits_a_catalog_or_automatic_access(self):
+        first, _, _ = await self.configured_catalog()
+        await self.api("list", source="one")
+        root = self.gw.setup.store
+        (root / "one.token").write_text("another-test")
+        gateway2 = gateway.Gateway({"sources": []}, None, root, root, True, store=root)
+        other = gateway2.library.providers["one"]
+        other.api = AsyncMock(side_effect=AssertionError("automatic contact"))
+        args = dict(project=P, source="one", voice="", catalogPermits=self.media.catalogs.permits(P))
+        self.assertNotEqual(first.binding, other.binding)
+        self.assertFalse((await gateway2.run(dict(args, op="list")))["items"])
+        with self.assertRaises(library.Problem):
+            await gateway2.run(dict(args, op="catalogNight", first=True, run="example", commit=False))
+        other.api.assert_not_awaited()
+
+    async def test_night_readers_keep_old_copy_until_authorized_publication(self):
+        first, _, _ = await self.configured_catalog()
+        await self.api("list", source="one")
+        first.api = AsyncMock(side_effect=[self.sections, {"Metadata": [VIDEO | {"title": "Neu"}]}])
+        args = dict(project=P, voice="", source="one", op="catalogNight", run="example",
+                    catalogPermits=self.media.catalogs.permits(P))
+        for initial in (True, False):
+            progress = await self.gw.run(dict(args, first=initial, commit=False))
+            self.assertEqual(progress["pending"], initial)
+            self.assertEqual((await self.api("list", source="one"))["items"][0]["title"], "Nebel")
+        await self.gw.run(dict(args, first=False, commit=True))
+        self.assertEqual((await self.api("list", source="one"))["items"][0]["title"], "Neu")
+        self.assertEqual(first.api.await_count, 2)
+
     async def test_nas_and_plex_source_setup(self):
         self.setup_device()
         person = self.register(rights=["cinema"])
@@ -1352,6 +1975,27 @@ class CinemaWeb(speakers.Rig, unittest.IsolatedAsyncioTestCase):
         )
         device.command.assert_awaited_once_with("pause", 0)
 
+    async def test_partial_plex_catalog_cannot_trigger_voice_playback(self):
+        await self.media_speaker()
+        root = Path(self.temp.name)
+        (root / "remote.token").write_text("only-a-test")
+        source = SOURCE | {"id": "remote", "type": "plex", "url": "https://plex.invalid", "voices": ["*"]}
+        provider = library.Plex(source, root, None)
+        provider.SLICE_PAGES = 1
+        provider.api = AsyncMock(side_effect=[
+            {"Directory": [{"key": "1", "type": "movie"}]},
+            {"Metadata": [VIDEO | {"title": "Polarlicht"}], "totalSize": 2},
+            {"Metadata": [VIDEO | {"title": "Polarlicht", "ratingKey": "372"}], "totalSize": 2},
+        ])
+        self.gw.setup.add("sources", provider)
+        answer = await self.request_media("Lass Polarlicht von Plex laufen.", "mediaPlay")
+        self.assertIn("unvollständig", answer)
+        self.assertFalse(self.media.active)
+        self.assertFalse(self.gw.sessions)
+        self.assertEqual(provider.api.await_count, 2)
+        result = await self.api("list", source="remote", extend=True)
+        self.assertEqual((result["total"], result["pending"]), (2, False))
+
     async def test_free_media_search_never_plays_or_changes_provider(self):
         await self.media_speaker()
         text = "Könntest du bitte auf dem NAS nach Polarlicht suchen?"
@@ -1413,6 +2057,33 @@ class CinemaWeb(speakers.Rig, unittest.IsolatedAsyncioTestCase):
             self.text = "Ich würde mir gerne Polarlicht vom NAS ansehen."
             await self.speak()
             classify.assert_awaited_once()
+        self.assertFalse(self.media.active)
+
+    async def test_incomplete_search_discards_the_earlier_ordinal(self):
+        self.register(rights=["cinema"])
+        await self.arm()
+        self.bypass_signal()
+        self.text = "Zeig mir neue Filme"
+        self.assertIn("Polarlicht", (await (await self.speak()).json())["answer"])
+        self.assertTrue(self.media.choices)
+        with patch.object(self.media, "browse", AsyncMock(side_effect=library.Problem("Einlesen unterbrochen."))):
+            self.text = "Suche in Plex nach Sonne"
+            self.assertIn("unterbrochen", (await (await self.speak(2)).json())["answer"])
+        self.assertFalse(self.media.choices)
+        self.text = "Spiele den ersten Film ab"
+        self.assertIn("erneut", (await (await self.speak(3)).json())["answer"])
+        self.assertFalse(self.media.active)
+
+    async def test_voice_does_not_infer_uniqueness_from_limited_or_failed_sources(self):
+        self.register(rights=["cinema"])
+        await self.arm()
+        self.bypass_signal()
+        item = (await self.api("list"))["items"][0]
+        for attempt, error in enumerate(([], ["Testquelle · Zeitlimit"]), 1):
+            self.text = "Spiele Polarlicht ab" if attempt == 1 else "Setze meinen letzten Film fort"
+            partial = dict(items=[item], total=1, limited=not error, errors=error)
+            with patch.object(self.media, "browse", AsyncMock(return_value=partial)):
+                self.assertIn("unvollständig", (await (await self.speak(attempt)).json())["answer"])
         self.assertFalse(self.media.active)
 
     async def test_personal_voice_permission(self):
@@ -1604,8 +2275,10 @@ class Connections(unittest.IsolatedAsyncioTestCase):
 
         instance = object.__new__(Cinema)
 
+        answer = "[1,0]"
+
         async def model(req):
-            return web.json_response({"choices": [{"message": {"content": "[1,0]"}}]})
+            return web.json_response({"choices": [{"message": {"content": answer}}]})
 
         app = web.Application()
         app.router.add_post("/v1/chat/completions", model)
@@ -1620,3 +2293,10 @@ class Connections(unittest.IsolatedAsyncioTestCase):
             result = {"items": [{"title": t, "genres": "Action", "rating": 8} for t in ("Eins", "Zwei")]}
             await instance.suggest(SimpleNamespace(project=P, check=lambda: None), result, {})
             self.assertEqual([x["title"] for x in result["items"]], ["Zwei", "Eins"])
+            answer = "[999]"
+
+            def revoked():
+                raise ValueError("Keine Freigabe")
+
+            with self.assertRaisesRegex(ValueError, "Keine Freigabe"):
+                await instance.suggest(SimpleNamespace(project=P, check=revoked), result, {})

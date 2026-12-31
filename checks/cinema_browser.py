@@ -1,4 +1,4 @@
-"""Real console, gateway and headless browser, temporary NAS fixtures only."""
+"""Real console, gateway and headless browser, temporary NAS and synthetic Plex fixtures."""
 
 import asyncio
 import json
@@ -242,6 +242,139 @@ async def pagination(page, share, library):
     await check(0, 1)
 
 
+async def plex_progress(browser):
+    """Use a real web session and gateway with a completely synthetic Plex catalog."""
+    with (
+        tempfile.TemporaryDirectory() as d,
+        patch.object(ui, "key", secret),
+        patch.dict(os.environ, {"B1_CINEMA_READY": "true", "B1_ENDPOINT_MODE": "local"}),
+    ):
+        root = Path(d)
+        (root / "remote.token").write_text("only-a-test")
+        source = dict(id="remote", name="Testquelle", project="Allgemein",
+                      type="plex", url="https://plex.invalid")
+        gateway = Gateway({"sources": [source]}, None, root, root, True, store=root)
+        plex = gateway.library.providers["remote"]
+        plex.SLICE_PAGES = 1
+        offsets = []
+        waiting, release = asyncio.Event(), asyncio.Event()
+
+        async def api(path, params=None):
+            if params is None:
+                return {"Directory": [{"key": "1", "type": "movie"}]}
+            start = params["X-Plex-Container-Start"]
+            offsets.append(start)
+            if start == 1:
+                waiting.set()
+                await asyncio.wait_for(release.wait(), 12)
+            return {"totalSize": 3, "Metadata": [{
+                "type": "movie", "ratingKey": str(start + 1), "title": f"Film {start + 1}",
+                "Media": [{"container": "mp4", "Part": [{"key": "/library/parts/1/1/test.mp4"}]}],
+            }]}
+
+        plex.api = api
+        runner = web.AppRunner(gateway.app("web"))
+        await runner.setup()
+        sock = d + "/media.sock"
+        try:
+            await web.UnixSite(runner, sock).start()
+            front = ui.Front(root, root / "step.json")
+            front.desk.cinema.socket = sock
+            front.desk.set_policy("Allgemein", 4, {key: 4 for key in authority.TOOLS})
+            front.cache = (float("inf"), dict(fast=False, quality=False, hermes=False, voice=False,
+                                              search=False, services={}, webEnabled=False))
+            async with TestServer(front.app()) as server:
+                front.port = server.port
+                page = await browser.new_page(viewport={"width": 390, "height": 844})
+                errors = []
+                page.on("pageerror", lambda exc: errors.append(str(exc)))
+                page.set_default_timeout(10000)
+                try:
+                    await page.goto(str(server.make_url("/")))
+                    await page.fill("#code", secret("login"))
+                    await page.click("#login button")
+                    await page.wait_for_selector("#dockCinema:not([hidden])", state="attached")
+                    await page.click("#dockToggle")
+                    await page.click("#dockCinema")
+                    await asyncio.wait_for(waiting.wait(), 10)
+                    assert await page.locator(".cinemaTile").count() == 1
+                    assert await page.inner_text("#cinemaExtend") == "Einlesen pausieren"
+                    assert await page.eval_on_selector("#cinemaPanel", "p=>p.scrollWidth<=p.clientWidth+1")
+                    await page.click("#cinemaExtend")
+                    release.set()
+                    await until(page, "!dockCinema.hasAttribute('aria-busy')")
+                    assert await page.inner_text("#cinemaExtend") == "Weiter einlesen"
+                    assert await page.locator(".cinemaTile").count() == 1
+                    assert offsets == [0, 1]
+                    await page.click("#cinemaExtend")
+                    await until(page, "cinemaExtend.hidden && document.querySelectorAll('.cinemaTile').length===3")
+                    assert offsets == [0, 1, 2]
+                    await page.click("#cinemaRefresh")
+                    await until(page, "cinemaExtend.hidden && cinemaCount.textContent==='1–3 / 3'")
+                    await until(page, "document.querySelector('#cinemaRefresh').getAttribute('aria-busy')===null")
+                    assert offsets == [0, 1, 2] * 2
+                    # The permission UI never fetches titles or needs real credentials.
+                    await page.click("#cinemaSetup")
+                    await page.fill("#mwCode", secret("login"))
+                    await page.press("#mwCode", "Enter")
+                    for active in (False, True):
+                        await page.click("#mwBody [data-kind=remote]")
+                        await page.click("#mwBody [data-kind=catalog]")
+                        assert await page.is_checked("#mwCatalogEnabled") == active
+                        assert await page.is_checked("#mwCatalogNight") == active
+                        assert await page.is_disabled("#mwCatalogNight") != active
+                        await page.click("#mwCatalogEnabled")
+                        if not active:
+                            await page.check("#mwCatalogNight")
+                        else:
+                            assert not await page.is_checked("#mwCatalogNight")
+                        assert await page.eval_on_selector("#mediaWizard", "e=>e.scrollWidth<=e.clientWidth+1")
+                        await page.click("#mwCatalogSave")
+                        await page.wait_for_selector("#mwBody [data-kind=remote]")
+                        assert bool(front.desk.cinema.catalogs.permits("Allgemein")) != active
+                    await page.click("#mwClose")
+                    assert offsets == [0, 1, 2] * 2
+                    # Inject only status metadata to exercise formatting in Chromium.
+                    browse = gateway.library.browse
+
+                    async def stale(*args):
+                        return (await browse(*args)) | {"catalogs": [
+                            {"name": "Testquelle", "stamp": 1767225600, "stale": True}
+                        ]}
+
+                    with patch.object(gateway.library, "browse", stale):
+                        await page.select_option("#cinemaSource", "remote")
+                        await until(page, "cinemaPanel.textContent.includes('kann veraltet sein')")
+                        assert "2026" in await page.inner_text("#cinemaPanel")
+                        assert offsets == [0, 1, 2] * 2
+                    # Closing during a pending page must not start a third page.
+                    waiting.clear()
+                    release.clear()
+                    await page.click("#cinemaRefresh")
+                    await asyncio.wait_for(waiting.wait(), 10)
+                    await page.click("#cinemaClose")
+                    release.set()
+                    await until(page, "!cinemaRefresh.hasAttribute('aria-busy')")
+                    assert offsets[-2:] == [0, 1]
+                    assert not errors, errors
+                    print("Plex · Zwischenstand, Pause, Fortsetzung, Neueinlesen und schmale Ansicht OK")
+                finally:
+                    release.set()
+                    await page.close()
+        finally:
+            await runner.cleanup()
+
+
+async def plex_only():
+    async with async_playwright() as pw:
+        browser = await pw.chromium.launch(headless=True, executable_path=os.getenv("CHROMIUM"),
+                                           args=["--disable-dev-shm-usage", "--disable-background-networking"])
+        try:
+            await plex_progress(browser)
+        finally:
+            await browser.close()
+
+
 async def run():
     with (
         tempfile.TemporaryDirectory() as d,
@@ -387,6 +520,7 @@ async def run():
                         ],
                     )
                     try:
+                        await plex_progress(browser)
                         errors = []
                         context = await browser.new_context(viewport={"width": 1280, "height": 800})
                         page = await context.new_page()
@@ -562,4 +696,4 @@ async def run():
 
 
 if __name__ == "__main__":
-    asyncio.run(run())
+    asyncio.run(plex_only() if sys.argv[1:] == ["--plex"] else run())

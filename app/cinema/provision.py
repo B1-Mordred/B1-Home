@@ -126,6 +126,9 @@ class Setup:
         self.table(group)[key] = obj
         if group == "sources":
             self.g.library.cache.pop(key, None)
+            previous = self.g.library.snapshots.pop(key, None)
+            if previous:
+                previous.cancel()
             self.g.library.locks[key] = asyncio.Lock()
 
     def save(self, data):
@@ -144,6 +147,7 @@ class Setup:
                             group=group,
                             editable=key in self.data[group],
                             hasMac=bool(row.get("mac")),
+                            **({"catalogBinding": obj.binding} if isinstance(obj, Plex) else {}),
                             **{k: row[k] for k in fields if k in row},
                         )
                     )
@@ -454,7 +458,7 @@ class Setup:
             self.save(data)
             del table[key]
             if group == "sources":
-                self.g.library.cache.pop(key, None)
+                self.g.library.drop(key)
                 self.g.library.locks.pop(key, None)
                 if row["type"] == "plex":
                     (self.store / (key + ".token")).unlink(missing_ok=True)

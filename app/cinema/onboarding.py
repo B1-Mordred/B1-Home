@@ -70,6 +70,7 @@ async def browser(service, a, data):
                 "Anmeldecode prüfen. Nach mehreren Fehlversuchen bitte eine Minute warten."
             ) from exc
         s.pop("mediaProfiles", None)
+        s.pop("mediaCatalogs", None)
         s["mediaGrant"] = (p, a.epoch, a.generation, owner, time.monotonic() + 300, secrets.token_urlsafe(24))
         return {"grant": s["mediaGrant"][-1]}
     grant = s.get("mediaGrant")
@@ -83,6 +84,7 @@ async def browser(service, a, data):
     if action == "lock":
         s.pop("mediaGrant", None)
         s.pop("mediaProfiles", None)
+        s.pop("mediaCatalogs", None)
         return {}
     args = data.get("args", {})
     if not isinstance(args, dict) or action not in (
@@ -90,6 +92,7 @@ async def browser(service, a, data):
         "probe",
         "discover",
         "overview",
+        "catalog",
         "register",
         "rights",
         "remove",
@@ -117,6 +120,10 @@ async def browser(service, a, data):
         if a.setup() != owner or s.get("mediaGrant") is not grant or grant[4] <= time.monotonic():
             raise ValueError()
 
+    if action == "catalog":
+        answer = await service.catalogs.configure(a, args, recheck)
+        recheck()
+        return answer
     if action == "remove" and args.get("group") == "targets":
         current = await service._rpc(a, "state")
         recheck()
@@ -147,6 +154,8 @@ async def browser(service, a, data):
             # gateway still verifies its online profile and the scoped ticket.
             recheck()
         answer = await service._rpc(a, "setup", action=action, scope=grant[5], args=args)
+    if action == "remove" and args.get("group") == "sources":
+        service.catalogs.forget(p, args["id"])
     if action == "pair":
         d.rights.forget(p, "cinema", dict(id=args["id"], binding=answer.pop("previous")))
     if action == "remove" and args.get("group") == "targets":
@@ -159,6 +168,7 @@ async def browser(service, a, data):
                              if row["ref"] in current and row["ref"] in args["allowed"]]
         display.candidates(d, p, s if owner else None, answer["devices"])
     if action == "overview":
+        s["mediaCatalogs"] = service.catalogs.describe(p, answer["entries"], owner)
         display.configured([row for row in answer["entries"] if row["group"] == "targets"])
         answer["profiles"] = profiles(d, p)
         visible = {v["id"] for v in answer["profiles"]}

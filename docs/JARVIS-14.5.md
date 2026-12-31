@@ -37,9 +37,54 @@ Die Einrichtung erlaubt gezielt gestartete Kopplungen und Verbindungstests. Fern
 4. Bestätige die Kopplungsanfrage von **JARVIS B1** direkt am Samsung. Wähle **Fähigkeiten prüfen** für einen Verbindungstest. Mit den nötigen Bedienrechten prüfst du danach die Wiedergabe mit einem sechssekündigen Testbild oder einem kurzen leisen Testton. Stelle die Lautstärke vor dem Test niedrig ein. Für Plex Companion wähle stattdessen einen freigegebenen Titel in der Plex-App.
 5. Über **Meine Verbindungen** kannst du Freigaben ändern, die Verbindung prüfen oder über den Assistenten erstellte Einträge entfernen. Beende vorher die Wiedergabe. Die Mediendateien bleiben erhalten. Die Zugangserlaubnis am Fernseher oder bei Plex kannst du zusätzlich dort widerrufen.
 
-**NAS-Freigabe** listet freie, direkt unter dem Medienverzeichnis eingebundene Ordner mit gültiger Kennung. **Plex-Bibliothek** öffnet bei aktiviertem Plex-Onlinezugriff den Anmeldelink. Nach der Freigabe in Plex zurückkehren, Verbindung prüfen und den gewünschten Server auswählen. Die folgenden Kommandozeilenwege bleiben als Alternative erhalten.
+**NAS-Freigabe** listet freie, direkt unter dem Medienverzeichnis eingebundene Ordner mit gültiger Kennung. Die folgenden Kommandozeilenwege bleiben als Alternative erhalten.
 
 Der Mediendienst speichert Ergänzungen in `.local/cinema/pairs/media.json` und Plex-Zugangsschlüssel separat im selben privaten Verzeichnis. Diese Daten gehören weder ins Repository noch in Diagnoseberichte. Die Installation in `connections/config.json` bleibt erhalten. Bei solchen Einträgen lassen sich im Assistenten nur Sprachrechte überschreiben. Veränderte Verbindungsdaten in der Installationsdatei erfordern eine erneute Rechteprüfung.
+
+### Plex über die Oberfläche einrichten
+
+1. Wähle **Plex-Bibliothek → Anmeldung vorbereiten → Bei Plex anmelden**. Bestätige den Zugriff bei Plex und klicke nach der Rückkehr auf **Server laden**.
+2. Prüfe den Server und die angebotene HTTPS-Adresse. **LAN** ist für einen von B1 aus erreichbaren privaten Anschluss gedacht. Bei einem Server in einem anderen Netz wähle **Remote**, sofern angeboten und erreichbar. **Relay** bezeichnet die Vermittlung über Plex und wird nur nach eigener Auswahl verwendet. Ob ein Server geteilt ist, sagt nichts über den passenden Verbindungsweg aus.
+3. Gib der Quelle einen eindeutigen Namen und wähle **Registrieren**. Zum Test einer anderen Verbindung kannst du eine zweite Quelle mit einem anderen Namen anlegen. Lass die bisherige Quelle und ihre Sprachfreigaben zunächst unverändert.
+4. Wähle in der Mediathek im Feld **Quelle** gezielt die neue Verbindung aus und klicke auf **Neu einlesen**. Bei **Alle Quellen** können Meldungen einer älteren Verbindung weiter erscheinen.
+
+Die Anmeldung bei plex.tv liefert die Serverauswahl. Beim Einlesen fragt der Mediendienst die Bibliotheken direkt über die gespeicherte HTTPS-Adresse ab. JARVIS wechselt den Verbindungsweg nicht selbstständig. Eine erfolgreiche Anmeldung belegt daher noch keine Verbindung zum Server.
+
+| Meldung | Nächster Schritt |
+| --- | --- |
+| 15 Sekunden | Eine einzelne Anfrage hat das Zeitlimit erreicht. Prüfe den gewählten Verbindungsweg und die Erreichbarkeit von B1 aus. |
+| Servername, Zertifikat oder HTTPS-Verbindung | Prüfe die angebotene Serveradresse und die genannte Verbindungsphase. Lass die Zertifikatsprüfung aktiv. |
+| Plex verweigert den Zugriff | Prüfe das verwendete Konto und die Freigabe der gewünschten Bibliothek. |
+| Unerwartetes Antwortformat | Prüfe, ob die gewählte Verbindung die Plex-Schnittstelle bereitstellt. |
+| 90 Sekunden | Der aktuelle Abruf hat sein Zeitlimit erreicht. Setze einen vorhandenen Zwischenstand fort. |
+
+### Große Plex-Bibliotheken einlesen
+
+Öffne **Mediathek** und wähle unter **Quelle** die gewünschte Verbindung. Mit **Neu einlesen** beginnst du für die Auswahl von vorn. Sobald der erste Abschnitt vorliegt, siehst du die verfügbaren Titel und den Hinweis **Einlesen läuft**. Die Zahl im Hinweis zählt alle eingelesenen Titel der ausgewählten Quellen. Die Trefferliste berücksichtigt zusätzlich deine Suchfilter.
+
+- **Einlesen pausieren** hält die Fortsetzung an. Ein bereits angeforderter Abschnitt kann noch fertig werden. Auch die Auswahl eines Titels oder ein Wechsel in einen anderen Browsertab pausiert die Fortsetzung.
+- **Weiter einlesen** setzt an der nächsten offenen Seite an. Bei einer unterbrochenen Übertragung bleiben vollständige Seiten nutzbar. Erscheint eine Meldung zu einem fehlenden Zwischenstand, wähle **Neu einlesen**.
+- **Schließen** beendet weitere Abrufe dieses Fensters. Beim erneuten Öffnen verwendet JARVIS den noch gültigen Stand. Der Mediendienst hält ihn für fünf Minuten ab dem letzten erfolgreichen Abschnitt im Arbeitsspeicher. Ein Neustart verwirft den Zwischenstand. Die eingerichtete Quelle bleibt erhalten.
+- Während des Einlesens sind Treffer vorläufig. Für Sprachbefehle wartet JARVIS mit der Titelauswahl auf eine vollständige Suche. Bei einer nicht erreichbaren zweiten Quelle oder der Obergrenze von 50.000 Einträgen kannst du einen Titel selbst in der Mediathek auswählen.
+
+JARVIS fragt pro Abschnitt bis zu 32 Plex-Seiten mit jeweils bis zu 150 Einträgen an. Nach jeder Seite prüft es, ob fünf Sekunden vergangen sind. Eine laufende Anfrage darf bis zu 15 Sekunden dauern. Die Grenze von 90 Sekunden schützt den einzelnen Lesevorgang im Mediendienst. Eine große Bibliothek kann sich über mehrere dieser Abrufe verteilen. Ein Nachtabgleich erfordert eine gesonderte Freigabe.
+
+### Lokalen Plex-Katalog freigeben
+
+Eine Speicherung über Neustarts und Updates hinweg ist für jede Plex-Quelle zunächst ausgeschaltet. Du kannst einen Server für die lokale Suche auswählen, auch wenn du weitere Verbindungen im selben Projekt hast.
+
+1. Öffne im lokalen Browser **Mediathek → Gerät oder Quelle hinzufügen** und bestätige mit dem lokalen B1-Anmeldecode. Für die dauerhafte Freigabe muss das Projekt auf Stufe 4 stehen.
+2. Öffne unter **Meine Verbindungen** genau den gewünschten Server und dann **Lokaler Katalog**. Für einen geteilten Server in einem anderen Netz wähle den zuvor als **Remote** eingerichteten Eintrag. Gleiche Anzeigenamen übertragen keine Freigabe.
+3. Aktiviere **Katalog dauerhaft auf B1 speichern**. Für regelmäßige Abrufe aktiviere zusätzlich **Diese Quelle nachts automatisch aktualisieren** und wähle **Katalog speichern**.
+4. Schließe die Einrichtung. Wähle im Feld **Quelle** denselben Server und **Neu einlesen** oder warte auf den Nachtlauf. Nach dem ersten vollständigen Einlesen zeigt die Suche Datum und Uhrzeit des lokalen Stands an. Bei **Alle Quellen** können andere Verbindungen weiterhin online abgefragt werden.
+
+**Suche und Wiedergabe.** Nach dem Aufbau beantwortet JARVIS Suchanfragen, Filter und Seitenwechsel für diese Verbindung lokal. Die Trefferliste lädt dafür keine Vorschaubilder. Beim Öffnen der Details und für die Wiedergabe braucht JARVIS weiterhin den Server und die aktuellen Berechtigungen. Die Plex-Freigabe ersetzt keine persönliche Sprach- oder Gerätefreigabe.
+
+**Nachtlauf.** Der Webdienst prüft zwischen 03 und 05 Uhr in der Zeitzone Europe/Berlin einmal pro Minute, ob ein Abruf ansteht. Pro freigegebener Quelle gibt es höchstens einen geplanten Start am selben Tag, auch bei Neustarts. JARVIS benötigt den Onlinebetrieb mit Plex, die aktivierte Automatik und eine wirksame Mediathekstufe ab 3. Privatmodus, Notstopp und Projektgrenzen gelten weiterhin. JARVIS prüft die Voraussetzungen vor jeder Seite und vor der Veröffentlichung. Bei einem verpassten Termin folgt der nächste Versuch in der nächsten Nacht. **Neu einlesen** ist unabhängig davon möglich.
+
+**Störung und Widerruf.** Bei einer Unterbrechung zeigt JARVIS den letzten vollständigen Stand mit Datum und Warnung an. Eine unvollständige Fassung ersetzt ihn nicht. Bei einer Zugriffsverweigerung durch Plex oder dem Wegfall einer zuvor verfügbaren Bibliothek sperrt JARVIS den Stand, sobald es den Entzug bei einem Serverabruf erkennt. Lokale Suchen allein können Änderungen auf dem Server nicht erkennen. Prüfe das Konto, schalte den Katalog aus und gib ihn bei Bedarf erneut frei. Zum Beenden des Nachtabrufs genügt es, das zweite Häkchen zu entfernen und zu speichern. **Katalog löschen** widerruft die Speicherung und entfernt den lokalen Stand. Auch das Entfernen der Quelle und das Löschen der Projektdaten widerrufen diese Freigabe.
+
+**Speicher und Updates.** Der Mediendienst legt pro Freigabe eine SQLCipher-Datei im bestehenden privaten Verzeichnis `.local/cinema/pairs` an. Sie enthält Katalogdaten und interne Medienkennungen. Medien, Bilddateien, Zugangsdaten und Wiedergabepositionen werden daraus ausgeschlossen. Den individuellen Schlüssel verwahrt die verschlüsselte Projektdatenbank des Webdienstes. Bei Updates beide Datenbereiche gemeinsam erhalten. Bei einem Ausfall des Mediendienstes kann nach Widerruf eine verschlüsselte Restdatei verbleiben. Bereits angelegte Sicherungen unterliegen weiterhin ihrer eigenen Aufbewahrung.
 
 ### Einrichtung per Sprache
 
@@ -115,7 +160,7 @@ Beispiel für einen vollständigen lokalen Aufbau mit einer Freigabe und Samsung
 
 ## Benutzung und Berechtigungen
 
-- **Suchen und fortsetzen.** Nach Quelle, Art, Mindestbewertung und Titel filtern. Die Volltextsuche bezieht auch Jahr, Besetzung, Genre und Beschreibung ein, soweit die Quelle sie liefert. Jede Quelle wird für fünf Minuten zwischengespeichert, bis zu 50.000 Titel. **Neu einlesen** aktualisiert die Auswahl sofort. **Weiterschauen** nutzt den lokalen Verlauf mit Speicherrecht und vorhandene Plex-Positionen. Für Empfehlungen kann das lokale Modell mit Planungsrecht die bereits freigegebenen Treffer anhand der letzten Genres sortieren.
+- **Suchen und fortsetzen.** Nach Quelle, Art, Mindestbewertung und Titel filtern. Die Volltextsuche bezieht auch Jahr, Besetzung, Genre und Beschreibung ein, soweit die Quelle sie liefert. Pro Quelle werden bis zu 50.000 Titel für fünf Minuten zwischengespeichert. Für Plex kannst du zusätzlich den [dauerhaften lokalen Katalog](#lokalen-plex-katalog-freigeben) wählen. **Neu einlesen** startet [das Einlesen](#große-plex-bibliotheken-einlesen) der Auswahl erneut. **Weiterschauen** nutzt den lokalen Verlauf mit Speicherrecht und vorhandene Plex-Positionen. Für Empfehlungen kann das lokale Modell mit Planungsrecht die bereits freigegebenen Treffer anhand der letzten Genres sortieren.
 - **Format wählen.** Erst **Original** für unverändertes Bild, Ton und Spulen probieren. **Video kopieren · AAC** verpackt das Videobild neu und wandelt die gewählte Tonspur in Stereo um. **Kompatibel** erzeugt auf B1 H.264/AAC mit maximal 1080p bzw. MP3 bei Musik. Bei Musik gibt es **Original** und **Kompatibel · MP3** mit 192 kbit/s. Bei einzelnen Fotos entfallen die Formatwahl und die Zeitsteuerung. Andere Tabs derselben Anmeldung können das Foto mit **Hier übernehmen** anzeigen oder mit **Stopp** schließen. Eine alternative Tonspur benötigt eine Umwandlung. Die Oberfläche zeigt das vor dem Start an. Bei geeignetem Bildformat kannst du **Video kopieren · AAC** wählen, um das Bild unverändert zu lassen. Beim Wechsel zur ersten Tonspur steht wieder **Original** zur Wahl. Beim Ziel Plex-App wählst du die Tonspur direkt dort. Zwei Umwandlungen können gleichzeitig laufen. HDR, Atmos, DTS, Untertitel und 4K hängen im Original vom Abspielgerät ab. Im umgewandelten Stream sind freies Spulen und Untertitel nicht verfügbar. Der Player zeigt die bisherige Abspielzeit einschließlich Fortsetzungsposition und die Gesamtdauer aus dem Katalog. Fehlt diese, bleibt die Dauer als unbekannt gekennzeichnet. Bei Umwandlung stehen eigene Tasten für Pause, Wiedergabe und Ton bereit. Im Original bleiben die Bedienelemente des Browsers erhalten.
 - **Rechte.** Für lokale Browserwiedergabe gilt Mediathek ab 2. Die persönliche Gerätefreigabe erlaubt unabhängig von den Werkzeugstufen Zugriff auf die Bibliothek für das freigegebene Ziel. Externe Wiedergabe benötigt eine eigene Freigabe und mindestens Projektstufe 2, Fernbedienung und automatisches Aufwecken mindestens 3. Privatmodus, externe Modellanbindung und geteilte Terminals sperren den jeweiligen Weg. Bei einem privaten Vollterminal kann eine Bestätigung am Gerät nötig sein.
 - **Sprache.** In **Stimmen** der berechtigten Person die Mediathek erlauben. Sprecherprofil und `speakers` benötigen mindestens 3. Für direkt angesprochene Geräte gilt die eigene Gerätefreigabe für dieses Stimmprofil. Für sonstige Mediatheksanfragen gilt zusätzlich `cinema` ab 3. Unter **Meine Verbindungen** für Quelle und Fernseher die jeweiligen Profile auswählen. Alternativ die Profilkennungen unter **Einrichtung und Sprachrechte** ablesen und in `voices` eintragen. `[]` sperrt Sprache, `["*"]` erlaubt alle entsprechend berechtigten Profile des Projekts. Nach Änderung neu starten. Geteilte Räume und unsichere Sprecherzuordnungen sind gesperrt.

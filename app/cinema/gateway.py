@@ -163,6 +163,7 @@ class Gateway:
         while True:
             await asyncio.sleep(1)
             self.setup.expire()
+            self.library.expire()
             for s in list(self.sessions.values()):
                 if not s.valid():
                     await self.close(s)
@@ -253,6 +254,43 @@ class Gateway:
     async def run(self, data):
         p, voice, op = data["project"], data["voice"], data["op"]
         targets = {k: t for k, t in self.targets.items() if granted(t.row, p, voice)}
+        if op in {"list", "start", "details", "preflight", "catalogNight"}:
+            blocked = self.library.sync(p, data.get("catalogPermits", {}), self.setup.store,
+                                        source=data.get("source"))
+            if op == "list":
+                data = dict(data, catalogBlocked=blocked)
+            elif data["source"] in blocked:
+                raise Problem(blocked[data["source"]])
+        if op == "catalogEnable":
+            from .catalog import Snapshot
+
+            provider = self.library.providers[data["source"]]
+            if (voice or not self.setup.online or not isinstance(provider, Plex)
+                    or provider.src["project"] != p or provider.binding != data["binding"]):
+                raise ValueError()
+            snapshot = Snapshot(self.setup.store, provider, data["secret"])
+            self.library.drop(data["source"])
+            snapshot.enabled.open("xb").close()
+            return {}
+        if op == "catalogForget":
+            from .catalog import Snapshot
+
+            sid = data["source"]
+            snapshot = self.library.snapshots.get(sid)
+            if snapshot and snapshot.key == data["secret"] and snapshot.provider.src["project"] == p:
+                self.library.drop(sid)
+            else:
+                Snapshot.delete(self.setup.store, data["binding"], data["secret"])
+            return {}
+        if op == "catalogNight":
+            sid = data["source"]
+            snapshot = self.library.snapshots.get(sid)
+            if (voice or not self.setup.online or not snapshot
+                    or snapshot.provider.src["project"] != p or not data["run"]):
+                raise ValueError()
+            await self.library.read(sid, p, "", night=data["run"], renew=data["first"],
+                                    extend=not data["first"], commit=data["commit"])
+            return {"pending": bool(snapshot.working and snapshot.working.pending)}
         if op == "setup":
             return await self.setup.run(p, data["action"], data["scope"], data["args"])
         if op == "state":
@@ -369,15 +407,15 @@ class Gateway:
             mime = "image/jpeg" if art and row["kind"] != "photo" else row["mime"]
             return await file_response(req, f, mime, valid)
         path = row["_cover" if art else "_part"]
-        return await proxy(
-            req,
-            self.http,
-            provider.url + path,
-            valid,
-            provider.headers,
-            None if art else row["mime"],
-            art,
-        )
+        try:
+            return await proxy(
+                req, self.http, provider.url + path, valid, provider.headers,
+                None if art else row["mime"], art,
+            )
+        except web.HTTPForbidden:
+            if provider.on_denied:
+                provider.on_denied()
+            raise
 
     async def stream(self, req, origin):
         if origin == "lan" and req.match_info["key"] in self.setup.clips:
