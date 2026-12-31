@@ -240,7 +240,12 @@
     if(ctrl&&!(ctrl.refresh&&button.dataset.deskAction==="priority"))button.setAttribute("aria-disabled","true");
     else button.removeAttribute("aria-disabled");
   }
+  function lockPolicyInputs(){
+    for(const input of panel.querySelectorAll("#projectLevel,#caps select,#ownerCode,#discardCaps"))
+      input.disabled=!!ctrl?.savingPolicy;
+  }
   function updateButtons(){
+    lockPolicyInputs();
     panel.setAttribute("aria-busy",String(!!ctrl));
     panel.querySelectorAll("[data-desk-action]").forEach(markBusy);
   }
@@ -251,6 +256,7 @@
     if(ctrl)return;
     const token=new AbortController(),section=sectionVersion;ctrl=token;
     token.refresh=fn===reload;
+    token.savingPolicy=trigger===$("applyCaps")||trigger===$("panic");
     updateButtons();
     info(token.refresh?"Aktualisiere Projekt …":"Wird verarbeitet …",false,null,true);
     try{
@@ -753,6 +759,7 @@
       input.value=String(capDraft?.tools[k]??v);label.append(input,element("small"));$("caps").append(label);
     }
     updateLimits();
+    lockPolicyInputs();
     for(const m of s.monitors){
       block($("watchList"),m.mode+" · "+m.term,(m.enabled?"Nächste Suche "+time(m.due):"Pausiert")+(m.last?" · letzter Vergleich "+time(m.last):""))
         .append(action("Entfernen",()=>change("unwatch",{id:m.id})));
@@ -886,7 +893,7 @@
     window.pinScope(null);rooms.reset();studio.leave();measures.clear();floor.reset();apartment.reset();
     directory.reset();nodes.refreshPins();house.refreshPins();
     interrupt();
-    run(async()=>{const out=await sendAction("halt");capDraft=null;await reload();return out.text;});
+    run(async()=>{const out=await sendAction("halt");capDraft=null;await reload();return out.text;},$("panic"));
   };
   $("allStop").onclick=async()=>{
     if(!active)return;
