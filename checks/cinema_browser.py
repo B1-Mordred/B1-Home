@@ -334,6 +334,10 @@ async def plex_progress(browser):
                         assert bool(front.desk.cinema.catalogs.permits("Allgemein")) != active
                     await page.click("#mwClose")
                     assert offsets == [0, 1, 2] * 2
+                    # Enabling a snapshot invalidates the old RAM view. With storage
+                    # switched off again, the next explicit selection must read anew.
+                    assert "remote" not in gateway.library.cache
+                    assert "remote" not in gateway.library.snapshots
                     # Inject only status metadata to exercise formatting in Chromium.
                     browse = gateway.library.browse
 
@@ -344,9 +348,10 @@ async def plex_progress(browser):
 
                     with patch.object(gateway.library, "browse", stale):
                         await page.select_option("#cinemaSource", "remote")
-                        await until(page, "cinemaPanel.textContent.includes('kann veraltet sein')")
+                        await until(page, "cinemaPanel.textContent.includes('kann veraltet sein') && "
+                                          "cinemaExtend.hidden && cinemaCount.textContent==='1–3 / 3'")
                         assert "2026" in await page.inner_text("#cinemaPanel")
-                        assert offsets == [0, 1, 2] * 2
+                        assert offsets == [0, 1, 2] * 3
                     # Closing during a pending page must not start a third page.
                     waiting.clear()
                     release.clear()
