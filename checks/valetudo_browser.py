@@ -2,13 +2,17 @@
 
 import asyncio
 import os
+import re
+import secrets
+import ssl
 import sys
+import tempfile
 import time
 import unittest
 from pathlib import Path
 from zipfile import ZipFile
 
-from playwright.async_api import async_playwright
+from playwright.async_api import async_playwright, expect
 
 sys.path[:0] = [str(Path(__file__).resolve().parents[1] / f) for f in (".", "tests", "checks")]
 import initiative_browser as baseline
@@ -17,11 +21,181 @@ from test_survey import grid
 from test_valetudo import Sim
 
 from app import authority
+from app.discovery.lan import key as device_id
+from app.nodes import rpc
 from app.valetudo import protocol as v
 
 
 class Browser(baseline.Browser):
     test_initiative = None
+
+    async def test_setup_from_discovery(self):
+        desk = self.front.desk
+        desk.discovery.enabled = desk.vacuum.enabled = True
+        desk.discovery.path = Path(self.enterContext(tempfile.TemporaryDirectory())) / "services.json"
+        sim = Sim()
+        desk.vacuum.call = sim.call
+        desk.set_policy("Allgemein", 4, dict.fromkeys(authority.TOOLS, 4))
+        ids = sorted(device_id("valetudo", n) for n in ("one", "two"))
+        rpc.save(desk.discovery.path, dict(at=time.monotonic(), status="ready", items=[
+            dict(kind="valetudo", id=i, via="mDNS", profiles=["Eureka E20 Evo Plus"]) for i in ids]))
+        await desk.discovery.robots()
+        async with async_playwright() as pw:
+            browser = await pw.chromium.launch(headless=True, executable_path=os.getenv("CHROMIUM"),
+                args=["--disable-dev-shm-usage", "--disable-gpu", "--disable-background-networking"])
+            try:
+                page = await browser.new_page(viewport={"width": 390, "height": 844})
+                errors, external = [], []
+                origin = str(self.site.make_url("/"))
+                page.on("pageerror", lambda _: errors.append(True))
+                page.on("request", lambda r: external.append(True)
+                        if r.url.startswith("http") and not r.url.startswith(origin) else None)
+                page.set_default_timeout(7000)
+                await page.goto(origin)
+                await page.fill("#code", integration.secret("login"))
+                for selector in ("#login button", "#work", "#nodesNav"):
+                    await page.click(selector)
+                rows = page.locator("#discoveryList .discoveryRow").filter(has_text="Eureka E20 Evo Plus")
+                await expect(rows).to_have_count(2)
+                await rows.nth(1).get_by_role("button", name="Einrichten", exact=True).click()
+                await expect(page.locator("#vacSource")).to_contain_text(ids[1][:8])
+                await expect(page.locator("#vacGuide")).to_be_hidden()
+                await page.click("#vacUnlockButton")
+                await page.fill("#deviceCode", integration.secret("login"))
+                await page.click("#deviceUnlock")
+                await expect(page.locator("#vacGuide")).to_be_visible()
+                await expect(page.locator("#vacKnown")).to_have_value("")
+                await expect(page.locator("#vacBind")).to_be_disabled()
+                self.assertTrue(await page.locator("#vacSetup").evaluate("e => e.scrollWidth <= e.clientWidth+1"))
+                await page.select_option("#vacChoice", "flur")
+                await page.click("#vacCheck")
+                await expect(page.locator("#vacBind")).to_be_enabled()
+                await page.fill("#vacKnown", "anderer")
+                await expect(page.locator("#vacBind")).to_be_disabled()
+                await page.click("#vacCheck")
+                await expect(page.locator("#vacCheckResult")).to_contain_text("Keine passende")
+                await page.fill("#vacKnown", "flur")
+                await page.click("#vacCheck")
+                await page.click("#vacBind")
+                await expect(page.locator("#preview")).to_contain_text(ids[1][:8])
+                await page.keyboard.press("Escape")
+                await expect(page.locator("#confirm")).to_be_hidden()
+                self.assertFalse(desk.vacuum.rows())
+                await page.set_viewport_size({"width": 1280, "height": 920})
+                await page.click("#vacCheck")
+                await page.click("#vacBind")
+                await page.fill("#extraCode", integration.secret("login"))
+                await page.click('#confirm button[value="yes"]')
+                await expect(page.locator("#vacSelect")).to_have_value("flur")
+                await expect(page.locator("#vacSetup")).to_be_hidden()
+                await expect(page.locator('[data-vac="start"]')).to_be_disabled()
+                row, = desk.vacuum.rows()
+                self.assertEqual((row["cap"], row["source"]), (2, ids[1]))
+                self.assertFalse(sim.sent or external or errors)
+            finally:
+                await browser.close()
+
+    async def test_new_access_without_sending_any_command(self):
+        desk = self.front.desk
+        desk.discovery.enabled = desk.vacuum.enabled = True
+        desk.discovery.path = Path(self.enterContext(tempfile.TemporaryDirectory())) / "services.json"
+        desk.set_policy("Allgemein", 4, dict.fromkeys(authority.TOOLS, 4))
+        source = device_id("valetudo", "new")
+        rpc.save(desk.discovery.path, dict(at=time.monotonic(), status="ready", items=[
+            dict(kind="valetudo", id=source, via="SSDP", profiles=["Valetudo"])]))
+        sim = Sim()
+        registrations, commands = [], []
+        ca = ssl.DER_cert_to_PEM_cert(bytes(256))
+
+        async def service(kind, op, **args):
+            self.assertEqual(kind, "vacuum")
+            if op == "setup":
+                return dict(host="192.168.65.2", port=8884, ca=ca)
+            if op == "register":
+                self.assertEqual(args["source"], source)
+                self.assertTrue(bool(re.fullmatch("[a-f0-9]{64}", args["robot"])))
+                registrations.append(args["device"])
+                gate = sim.g
+                gate.accounts[args["device"]] = dict(scope=args["scope"], source=source)
+                gate.feeds[args["device"]] = v.Feed()
+                gate.links[args["device"]] = secrets.token_hex(16)
+                return {"added": True}
+            if op not in ("pair", "discover", "checkPair", "view", "reservations"):
+                commands.append(op)
+                raise ValueError()
+            return await sim.call(kind, op, **args)
+
+        desk.vacuum.call = service
+        await desk.discovery.exclusions()
+        async with async_playwright() as pw:
+            browser = await pw.chromium.launch(headless=True, executable_path=os.getenv("CHROMIUM"),
+                args=["--disable-dev-shm-usage", "--disable-gpu", "--disable-background-networking"])
+            try:
+                page = await browser.new_page(viewport={"width": 390, "height": 844})
+                errors, external = [], []
+                origin = str(self.site.make_url("/"))
+                page.on("pageerror", lambda _: errors.append(True))
+                page.on("request", lambda r: external.append(True)
+                        if r.url.startswith("http") and not r.url.startswith(origin) else None)
+                page.set_default_timeout(7000)
+                await page.goto(origin)
+                await page.fill("#code", integration.secret("login"))
+                for selector in ("#login button", "#work", "#nodesNav", "#deviceSetup summary"):
+                    await page.click(selector)
+                await page.fill("#deviceCode", integration.secret("login"))
+                await page.click("#deviceUnlock")
+                await expect(page.locator("#deviceLock")).to_be_visible()
+                rows = page.locator("#discoveryList .discoveryRow").filter(has_text="SSDP")
+                await rows.get_by_role("button", name="Einrichten", exact=True).click()
+                await page.click("#vacNew summary")
+                await page.fill("#vacNewId", "unten")
+                for accept in (False, True):
+                    await page.click("#vacGenerate")
+                    await expect(page.locator("#vacRegister")).to_be_disabled()
+                    self.assertTrue(await page.evaluate("""() => {
+                      const p=document.getElementById("vacPassword");
+                      return p.type==="password" && p.value.length===64 &&
+                        !JSON.stringify([localStorage,sessionStorage]).includes(p.value);
+                    }"""))
+                    await page.click("#vacReveal")
+                    await page.check("#vacSecured")
+                    await page.click("#vacRegister")
+                    await expect(page.locator("#preview")).to_contain_text("MQTT-Zugang für unten")
+                    self.assertTrue(await page.evaluate("""() => {
+                      const p=document.getElementById("vacPassword");
+                      return p.type==="password" && !document.getElementById("preview").textContent.includes(p.value);
+                    }"""))
+                    self.assertFalse(registrations)
+                    if accept:
+                        await page.fill("#extraCode", integration.secret("login"))
+                        await page.click('#confirm button[value="yes"]')
+                    else:
+                        await page.keyboard.press("Escape")
+                    await expect(page.locator("#vacDraft")).to_be_hidden()
+                    self.assertTrue(await page.evaluate("() => !document.getElementById('vacPassword').value"))
+                await expect(page.locator("#vacConfig")).to_be_visible()
+                await expect(page.locator("#vacUser")).to_have_text("robot-unten")
+                self.assertTrue(await page.locator("#vacSetup").evaluate("e => e.scrollWidth <= e.clientWidth+1"))
+                self.assertTrue(await page.input_value("#vacCA") == ca)
+                await page.click("#vacCheck")
+                await expect(page.locator("#vacCheckResult")).to_contain_text("Keine passende")
+                await expect(page.locator("#vacBind")).to_be_disabled()
+                self.assertFalse(desk.vacuum.rows())
+                feed = sim.g.feeds["unten"]
+                feed.ingest("$state", b"ready")
+                feed.ingest(v.STATUS, b"docked")
+                await page.click("#vacCheck")
+                await expect(page.locator("#vacBind")).to_be_enabled()
+                await page.click("#vacBind")
+                await page.fill("#extraCode", integration.secret("login"))
+                await page.click('#confirm button[value="yes"]')
+                await expect(page.locator("#vacSelect")).to_have_value("unten")
+                self.assertEqual(registrations, ["unten"])
+                self.assertEqual(desk.vacuum.rows()[0]["cap"], 2)
+                self.assertFalse(sim.sent or commands or external or errors)
+                self.assertFalse(await page.input_value("#vacCA"))
+            finally:
+                await browser.close()
 
     async def check_vacuum_actions(self, page, sim, confirm):
         async def actions(status, allowed, reason):
@@ -106,6 +280,10 @@ class Browser(baseline.Browser):
                         await page.click("#vacPair")
                         hint = page.locator("#deskMessage").filter(has_text="Bindung nicht möglich")
                         await hint.wait_for()
+                        if "/" in invalid:
+                            await expect(hint).to_contain_text("1 bis 31")
+                        else:
+                            await expect(hint).to_contain_text("Verbindung zum B1-Dienst")
                         self.assertIn("kein Fahrbefehl", await hint.text_content())
                         self.assertNotIn("Unbestätigte Befehle", await hint.text_content())
                         self.assertFalse(desk.vacuum.rows())

@@ -16,6 +16,9 @@ services:
   vacuum:
     <<: *base
     build: {context: ., dockerfile: deploy/Nodefile}
+    depends_on:
+      vacuum-setup: {condition: service_healthy}
+    restart: "${B1_VALETUDO_RESTART:-no}"
     command: [app.valetudo.gateway]
     environment:
       B1_IOT_ADDRESS: "${B1_IOT_ADDRESS:-127.0.0.1}"
@@ -23,6 +26,7 @@ services:
     networks: [vacuum-lan]
     volumes:
       - ./.local/vacuum:/vacuum
+      - ./.local/valetudo/setup:/vacuum-setup:ro
       - ./.local/valetudo/broker:/broker
       - ./.local/valetudo/accounts:/accounts:ro
       - ./.local/valetudo/keys:/device-keys:ro
@@ -31,6 +35,23 @@ services:
       interval: 8s
       timeout: 3s
       retries: 5
+  vacuum-setup:
+    <<: *base
+    network_mode: none
+    restart: "${B1_VALETUDO_RESTART:-no}"
+    command: [app.valetudo.registry]
+    mem_limit: 96m
+    cpus: 0.5
+    volumes:
+      - ./.local/valetudo/setup:/vacuum-setup
+      - ./.local/valetudo/accounts:/accounts
+      - ./.local/valetudo/keys:/device-keys:ro
+    healthcheck:
+      test: ["CMD", "python", "-m", "app.valetudo.registry", "check"]
+      interval: 10s
+      start_period: 3s
+      timeout: 3s
+      retries: 4
   provision:
     <<: *base
     profiles: [setup]

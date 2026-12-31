@@ -1,6 +1,8 @@
 """Confirmed local configuration never doubles as a tool or speech permission."""
 
 import json
+import secrets
+import ssl
 import time
 import unittest
 from unittest.mock import AsyncMock, patch
@@ -107,6 +109,239 @@ class DeviceSetup(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.d.policy.view(P), before)
         self.assertFalse(self.d.vacuum.arms)
         self.assertFalse(self.d.wled.pending)
+
+    async def test_valetudo_from_lan_needs_a_choice_and_fresh_mqtt_at_both_steps(self):
+        self.d.discovery.enabled = True
+        await self.d.discovery.exclusions()
+        self.d.vacuum.call.reset_mock()
+        one, two = (directory.item("valetudo", n) | {"profiles": ["Eureka E20 Evo Plus"]}
+                    for n in ("one", "two"))
+        directory.announce(self.d.discovery, one, two)
+        params = dict(source=two["id"], device=vac.DEV)
+        before = self.d.policy.view(P)
+        with self.assertRaises(ValueError):
+            await self.req("vacuum", "checkPair", **params)
+        self.d.vacuum.call.assert_not_awaited()
+        await self.setup_mode()
+        answer = await self.req("vacuum", "checkPair", **params)
+        self.assertIn("Frische MQTT-Meldung", answer["text"])
+        self.assertEqual(set(answer), {"text"})
+        self.assertFalse(self.d.vacuum.rows())
+        with self.assertRaises(ValueError):
+            await self.req("vacuum", "pair", cap=3, **params)
+        pre = await self.req("vacuum", "pair", cap=2, **params)
+        self.assertIn(two["id"][:8], pre["preview"])
+        self.assertNotIn(one["id"][:8], pre["preview"])
+        self.vacuum.feed.reset()
+        with self.assertRaises(ValueError):
+            await self.confirm(pre)
+        self.vacuum.ready()
+        pre = await self.req("vacuum", "pair", cap=2, **params)
+        self.vacuum.feed.reset()
+        self.vacuum.ready()
+        with self.assertRaises(ValueError):
+            await self.confirm(pre)
+        pre = await self.req("vacuum", "pair", cap=2, **params)
+        directory.announce(self.d.discovery, one)
+        with self.assertRaises(ValueError):
+            await self.confirm(pre)
+        self.assertFalse(self.d.vacuum.rows())
+        directory.announce(self.d.discovery, one, two)
+        await self.confirm(await self.req("vacuum", "pair", cap=2, **params))
+        row, = self.d.vacuum.rows()
+        self.assertEqual((row["source"], row["cap"]), (two["id"], 2))
+        self.assertEqual(self.d.policy.view(P), before)
+        self.assertFalse(self.vacuum.sent)
+        self.assertFalse(self.d.vacuum.arms)
+        self.assertFalse(self.d.rights.allowed(P, self.s, "vacuum", row))
+        self.grant(4, nodes=4, home=4, vacuum=4)
+        other = self.d.discovery.state("Anders")["devices"]
+        self.assertNotIn(two["id"], {r["id"] for r in other})
+
+    async def test_valetudo_discovery_rechecks_local_setup_and_project_before_binding(self):
+        self.d.discovery.enabled = True
+        await self.d.discovery.exclusions()
+        item = directory.item("valetudo") | {"profiles": ["Valetudo"]}
+        directory.announce(self.d.discovery, item)
+        params = dict(device=vac.DEV, source=item["id"], cap=2)
+        await self.setup_mode()
+        pre = await self.req("vacuum", "pair", **params)
+        await self.setup_mode("lock")
+        with self.assertRaises(ValueError):
+            await self.confirm(pre)
+        await self.setup_mode()
+        pre = await self.req("vacuum", "pair", **params)
+        self.s["deviceGrant"] = (*self.s["deviceGrant"][:2], time.monotonic() - 1)
+        with self.assertRaises(ValueError):
+            await self.confirm(pre)
+        await self.setup_mode()
+        pre = await self.req("vacuum", "pair", **params)
+        self.s["project"] = "Anders"
+        with self.assertRaises(ValueError):
+            await self.confirm(pre)
+        self.assertFalse(self.d.vacuum.rows())
+        self.assertFalse(self.vacuum.sent)
+
+    async def test_mqtt_registration_sends_password_only_after_owner_confirmation(self):
+        self.d.discovery.enabled = True
+        await self.d.discovery.exclusions()
+        robot = directory.item("valetudo") | {"profiles": ["Valetudo"]}
+        directory.announce(self.d.discovery, robot)
+        password = secrets.token_hex(32)
+        params = dict(source=robot["id"], device="unten", digest=vac.v.digest(password.encode()))
+        registrations = []
+
+        async def service(kind, op, **args):
+            self.assertEqual(kind, "vacuum")
+            if op == "setup":
+                return dict(host="192.168.65.2", port=8884, ca=ssl.DER_cert_to_PEM_cert(bytes(256)))
+            self.assertEqual(op, "register")
+            self.assertTrue(secrets.compare_digest(args["robot"], password))
+            self.assertEqual(args["scope"], vac.v.digest(["valetudo", P]))
+            self.assertEqual(args["source"], robot["id"])
+            self.assertTrue(0 < args["until"] - time.monotonic() <= 4)
+            registrations.append(args["device"])
+            return {"added": True}
+
+        self.d.vacuum.call = service
+        with self.assertRaises(ValueError):
+            await self.req("vacuum", "register", **params)
+        with self.assertRaises(ValueError):
+            await self.req("vacuum", "setup", source=robot["id"])
+        await self.setup_mode()
+        info = await self.req("vacuum", "setup", source=robot["id"])
+        self.assertEqual(set(info), {"ca", "port", "host"})
+        with self.assertRaises(ValueError):
+            await self.req("vacuum", "register", **params, robot=password)
+        for variant in ("cancel", "wrong", "changed", "expired", "lost", "ok"):
+            pre = await self.req("vacuum", "register", **params)
+            self.assertNotIn(password, json.dumps(pre))
+            self.assertNotIn(password, repr(self.s["deskPending"]))
+            if variant == "cancel":
+                await self.d.dispatch(P, self.s, dict(action="discard"))
+            if variant == "expired":
+                self.s["deskPending"][4]["deadline"] = time.monotonic() - 1
+            if variant == "lost":
+                directory.announce(self.d.discovery)
+            data = dict(action="confirm", token=pre["token"],
+                        code="wrong" if variant == "wrong" else "owner",
+                        robot=secrets.token_hex(32) if variant == "changed" else password)
+            if variant == "ok":
+                result = await self.d.dispatch(P, self.s, data)
+                self.assertEqual(set(result), {"text"})
+                self.assertNotIn(password, result["text"])
+                with self.assertRaises(ValueError):
+                    await self.d.dispatch(P, self.s, data)
+            else:
+                with self.assertRaises(ValueError):
+                    await self.d.dispatch(P, self.s, data)
+                self.assertFalse(registrations)
+            directory.announce(self.d.discovery, robot)
+        self.assertEqual(registrations, ["unten"])
+        self.assertFalse(self.d.vacuum.rows() or self.d.vacuum.jobs or self.d.vacuum.arms)
+
+    async def test_registration_reply_does_not_restore_revoked_setup(self):
+        self.d.discovery.enabled = True
+        await self.d.discovery.exclusions()
+        robot = directory.item("valetudo") | {"profiles": ["Valetudo"]}
+        directory.announce(self.d.discovery, robot)
+        await self.setup_mode()
+        password = secrets.token_hex(32)
+        pre = await self.req("vacuum", "register", source=robot["id"],
+                             device="oben", digest=vac.v.digest(password.encode()))
+
+        async def late(*args, **kwargs):
+            self.s.pop("deviceGrant", None)
+            return {"added": True}
+
+        self.d.vacuum.call = late
+        with self.assertRaises(ValueError):
+            await self.d.dispatch(P, self.s, dict(action="confirm", token=pre["token"],
+                                                 code="owner", robot=password))
+        self.assertFalse(self.d.vacuum.rows() or self.d.vacuum.jobs or self.d.vacuum.arms)
+        self.assertFalse(self.s.get("deviceGrant"))
+
+    async def test_mqtt_project_reservation_and_setup_revocation(self):
+        self.d.discovery.enabled = True
+        self.grant(4, vacuum=4, nodes=4, home=4)
+        robot = directory.item("valetudo") | {"profiles": ["Valetudo"]}
+        directory.announce(self.d.discovery, robot)
+        account = self.vacuum.g.accounts[vac.DEV]
+        account.update(scope=vac.v.digest(["valetudo", "Anders"]), source=robot["id"])
+        await self.d.discovery.robots()
+        self.assertFalse(any(row["kind"] in ("vacuum", "valetudo") for row in self.d.discovery.state(P)["devices"]))
+        self.d.discovery.reservations = None
+        self.grant(4, vacuum=0, home=0, nodes=0)
+        await self.setup_mode()
+        # A previously confirmed foreign reservation is hidden even before
+        # the first live RPC. The next test covers a fresh, empty cache.
+        self.assertEqual(self.d.discovery.state(P, setup=self.s)["devices"], [])
+        await self.d.discovery.exclusions()
+        self.assertEqual(self.d.discovery.state(P, setup=self.s)["devices"], [])
+        self.grant(4, vacuum=4, nodes=4, home=4)
+        with self.assertRaises(ValueError):
+            await self.req("vacuum", "pair", device=vac.DEV, cap=2)
+        await self.setup_mode()
+        with self.assertRaises(ValueError):
+            await self.req("vacuum", "checkPair", source=robot["id"], device=vac.DEV)
+
+        account.update(scope=vac.v.digest(["valetudo", P]))
+        await self.d.discovery.robots()
+        with self.assertRaises(ValueError):
+            await self.req("vacuum", "pair", device=vac.DEV, cap=3)
+
+        async def revoke(*args, **kwargs):
+            self.s.pop("deviceGrant", None)
+            return dict(host="192.168.65.2", port=8884, ca=ssl.DER_cert_to_PEM_cert(bytes(256)))
+
+        self.d.vacuum.call = revoke
+        with self.assertRaises(ValueError):
+            await self.req("vacuum", "setup", source=robot["id"])
+        self.assertFalse(self.d.vacuum.rows())
+
+    async def test_mqtt_exclusions_recover_without_telemetry_at_zero(self):
+        d = self.d.discovery
+        d.enabled = True
+        robot = directory.item("valetudo") | {"profiles": ["Valetudo"]}
+        directory.announce(d, robot)
+        await self.setup_mode()
+        call = self.d.vacuum.call = AsyncMock(side_effect=[ValueError(), {"reservations": {}}])
+        with self.assertRaises(ValueError):
+            await d.exclusions()
+        state = d.state(P, setup=self.s)
+        self.assertEqual(state["vacuumStatus"], "unavailable")
+        self.assertFalse(state["devices"][0]["editable"])
+        await d.exclusions()
+        state = d.state(P, setup=self.s)
+        self.assertEqual(state["vacuumStatus"], "setup")
+        self.assertTrue(state["devices"][0]["editable"])
+        self.assertEqual([x.args for x in call.await_args_list], [("vacuum", "reservations")] * 2)
+
+    async def test_unbound_mqtt_exclusion_survives_restart_without_adapter(self):
+        d = self.d.discovery
+        d.enabled = True
+        robot = directory.item("valetudo") | {"profiles": ["Valetudo"]}
+        directory.announce(d, robot)
+        await self.setup_mode()
+        await d.exclusions()
+        scope = vac.v.digest(["valetudo", "Anders"])
+        with d.reserving(robot["id"], scope):
+            await d.exclusions()  # a late, older projection must not release this source
+        self.assertFalse(self.d.vacuum.rows())
+        self.d.vacuum.enabled = False
+        restarted = type(d)(self.d)
+        restarted.enabled = True
+        restarted.path = d.path
+        self.assertEqual(restarted.state(P, setup=self.s)["devices"], [])
+        self.d.vacuum.enabled = True
+        self.d.vacuum.call = AsyncMock(side_effect=[ValueError(), {"reservations": {}}])
+        with self.assertRaises(ValueError):
+            await restarted.exclusions()
+        self.assertEqual(restarted.state(P, setup=self.s)["devices"], [])
+        await restarted.exclusions()
+        self.assertEqual(restarted.find(P, robot["id"], setup=self.s)["id"], robot["id"])
+        self.assertFalse(type(d)(self.d).saved_sources)
+        self.assertFalse(self.vacuum.sent)
 
     async def test_setup_preserves_ordinary_control(self):
         self.grant(4, wled=2, home=2, nodes=2)

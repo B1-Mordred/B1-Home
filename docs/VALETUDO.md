@@ -6,7 +6,22 @@ JARVIS steuert bis zu acht Roboter im lokalen Netz. Der Adapter nutzt die [MQTT-
 
 Die [Gerätesuche](JARVIS-12.0.md#einen-saugroboter-vor-der-mqtt-einrichtung-finden) läuft unabhängig vom MQTT-Gateway. Unter **Arbeit → Geräte** erscheint ein aktueller Valetudo-Fund automatisch im **Geräteverzeichnis** und unter **Saugroboter**. Die Modellangabe **Eureka E20 Evo Plus** stammt aus der mDNS-Meldung. Bei einer reinen SSDP-Antwort ist nur der Gerätetyp erkennbar. Beides erlaubt noch keine Steuerung.
 
-Eine bereits mit `./b1 valetudo-add` angelegte Kennung bleibt gültig. Nutze sie am Roboter für MQTT. Sobald eine aktuelle MQTT-Meldung vorliegt, zeigt JARVIS die noch ungebundene Kennung getrennt vom LAN-Fund. Bestätige unter **Roboter und Freigabe** die passende Kennung, bevor du mit der Einrichtung fortfährst.
+## Einen Fund in JARVIS einrichten
+
+Wenn der Valetudo-Dienst auf B1 läuft, kannst du den Roboter in einem lokalen Projekt auf Stufe 4 ohne B1-Terminal einrichten. Die Einrichtung führt weder eine Fahrt noch einen Ortungston aus.
+
+1. Öffne **Arbeit → Geräte** und wähle am gewünschten LAN-Fund **Einrichten**. Überprüfe bei mehreren gleichen Geräten die Herkunft und die angezeigte Fundkennung. Bei Bedarf zuvor mit **Benennen** und einem Raum unterscheiden. Die LAN-Meldung beweist keine MQTT-Identität.
+2. Gib die **lokale Geräteeinrichtung** mit dem Anmeldecode für fünf Minuten frei. Die Projekt- und Werkzeuggrenzen bleiben erhalten.
+3. **Zugang vorhanden** – Wähle eine aktuelle, ungebundene MQTT-Kennung aus oder trage die bekannte Kennung ein. Eine früher mit `./b1 valetudo-add` angelegte Kennung bleibt gültig. Falls der Roboter bereits mit B1 verbunden ist, kannst du direkt zu Schritt 5 gehen.
+4. **Noch kein Zugang** – Öffne **Neuen MQTT-Zugang anlegen** und wähle eine freie Kennung. Erzeuge in einem sicheren Browserfenster das Roboterpasswort. Es bleibt höchstens zwei Minuten im Formular. Sichere es jetzt, bestätige die Sicherung und prüfe die Vorschau. Erst mit dem Anmeldecode wird der Zugang für dieses Projekt und diesen Fund gespeichert. Übertrage die angezeigten [Verbindungsdaten](#am-roboter) und das gesicherte Passwort in die lokale Valetudo-Oberfläche des Roboters. JARVIS öffnet keine vom Fund gemeldete URL.
+5. Wähle **Verbindung prüfen**. JARVIS prüft die frische Statusmeldung am Broker. Ein gespeicherter Altwert genügt nicht. Vergleiche die Kennung am Gerät. Bestätige **Auf Stufe 2 binden** mit dem Anmeldecode. Der Sauger erscheint unter **Gekoppelt**.
+6. Ordne im Gerätebereich die Räume zu. Für persönliche Bedienung, Sprachsteuerung und automatische Regeln sind eigene Freigaben nötig.
+
+Beim Verwerfen der Vorschau wird kein Konto angelegt. Schließen nach bestätigter Anlage lässt den Zugang bestehen. Bei unklarer Rückmeldung zuerst mit der bereits gesicherten Kennung die Verbindung prüfen. Kein zweites Konto anlegen. **Bindung löschen** trennt nur die Zuordnung. Ohne aktuellen LAN-Fund lässt sich ein früher im Terminal angelegter Zugang unter **Roboter und Freigabe → Vorhandene MQTT-Kennung** binden. Bei über die Oberfläche erstellten Zugängen sind das ursprüngliche Projekt, derselbe LAN-Fund und eine frische Meldung erforderlich.
+
+**MQTT-Geräteabfrage nicht verfügbar** bedeutet, dass die Abfrage des lokalen Gateways fehlgeschlagen oder veraltet ist. Prüfe, ob Webdienst und Valetudo aus demselben Aktualisierungsstand stammen. Bei **Noch keine aktuelle MQTT-Meldung** die [Einstellungen des Roboters](#am-roboter) prüfen.
+
+Bei gesperrter automatischer Anzeige kannst du als bestätigter Besitzer die bekannte Kennung selbst eingeben und die Verbindung prüfen. Zur Projekttrennung merkt sich B1 im verschlüsselten Arbeitsbereich ausschließlich Prüfwerte für die Zuordnung zwischen Fund und Projekt. So bleibt ein angelegter Zugang auch bei einem Start ohne Valetudo reserviert. Nach einer Zugangsänderung am ausgeschalteten Gateway wird dieser Schutz beim nächsten erfolgreichen Abgleich mit dem Gateway aktualisiert. Eine Reservierung erteilt keine Steuerrechte.
 
 ## Vorbereitung und Start
 
@@ -17,13 +32,14 @@ Im Projektverzeichnis in einem lokalen Terminal ausführen.
 ```sh
 ./b1 valetudo-install
 ./b1 valetudo-test
-./b1 valetudo-add sauger
 ./b1 offline-valetudo
 ```
 
 - Die Installation baut Webdienst und Gateway. Nur die Vorbereitung der Images benötigt Paketquellen. Auf einen vollständig abgeschotteten B1 lassen sich die vorbereiteten Images `b1-home-web:3` und `b1-home-valetudo:1` zusammen mit den regulären [B1-Images](JARVIS-6.5.md) übertragen. Der Offline-Start baut und lädt keine Images.
 - Der Test läuft in einem Wegwerfcontainer mit isoliertem Netzwerk, eigener CA und simulierten Geräten. Er sendet keine Befehle an echte Roboter.
-- Die Kennung darf 1 bis 31 Kleinbuchstaben, Ziffern und Bindestriche enthalten und muss mit einem Buchstaben oder einer Ziffer beginnen. Für jedes Gerät einmal `valetudo-add` ausführen. Die Passwörter für Roboter und Melder werden einmal im Terminal angezeigt. Getrennt sichern. Nach weiteren Registrierungen den Offline-Start wiederholen.
+- Die Kennung darf 1 bis 31 Kleinbuchstaben, Ziffern und Bindestriche enthalten und muss mit einem Buchstaben oder einer Ziffer beginnen. Beim ersten Start mit neuer, leerer Valetudo-Ablage initialisiert der netzlose Einrichtungscontainer den Kontoschlüssel. Bei fehlendem Schlüssel in einem bestehenden Bestand zuerst die getrennte Sicherung prüfen.
+- Das Gateway liest die verschlüsselten Konten und den Schlüssel schreibgeschützt. Nur der Dienst `vacuum-setup` ohne Netzwerk nimmt über einen getrennten lokalen Socket neue Konten an. Vorhandene Kennungen werden nicht überschrieben. Während einer aktiven Fahrt unter JARVIS keine Zugänge anlegen. Neue Zugänge aus der Oberfläche werden ohne Neustart des Brokers übernommen.
+- Falls ein separater Melder sein eigenes Passwort braucht, kann ein Betreiber vor dem Start stattdessen `./b1 valetudo-add sauger` verwenden. Beide Passwörter werden dann einmalig getrennt im Terminal angezeigt. Für in der Oberfläche angelegte Kennungen bleibt der Melderzugang auf B1. Verwende dafür bei Bedarf `./b1 valetudo-signal`.
 - Der kombinierte Start ist z. B. mit `./b1 offline-devices --valetudo` oder `./b1 offline-devices-cameras-terminals --valetudo` möglich. Die vorhandenen Freigaben der übrigen Dienste bleiben erforderlich. `./b1 offline` startet wieder ohne diese Zusatzdienste. `./b1 valetudo-off` fährt nur den Saugerdienst herunter.
 
 ### Am Roboter
@@ -102,5 +118,6 @@ Ein Telefonat pausiert eine bestätigte manuelle Reinigung. Bei einer automatisc
 - Die Live-Karte bleibt im Arbeitsspeicher. Bei freigegebener Vermessung bleiben bis zu zwölf abgeleitete Auswertungen je Roboter lokal gespeichert. Raum- und Zonenzuordnungen, Gerätegrenzen und die letzten 80 Ereignisse pro Projekt liegen im lokalen Projektspeicher. Hinweise zu Fehlern, niedrigem Akku und fälliger Wartung erscheinen zusätzlich in der JARVIS-Ablage. B1 setzt keine Wartungszähler zurück.
 - Statuswerte gelten höchstens 75 Sekunden. Manuelle Starts benötigen mindestens 20 % Akku. Bleibt die erwartete Rückmeldung länger als 45 Sekunden aus, beendet JARVIS den Auftrag ohne erneuten Start. Der Gateway überwacht aktive Reinigungen unabhängig vom Webprozess und versucht bei fehlender Erneuerung nach 12 Sekunden einen Stopp. Bei Stromausfall, Funkverlust oder nicht reagierendem Gerät kann der Roboter weiterfahren.
 - Verschlüsselte Gerätezugänge unter `.local/valetudo/accounts`, Brokerzertifikate unter `.local/valetudo/broker` und den Schlüssel unter `.local/valetudo/keys` separat geschützt sichern. Den Schlüssel getrennt vom Kontobestand aufbewahren. Die normale Projektsicherung ersetzt diese Sicherungen nicht. Die CA ist an die B1-Adresse gebunden.
+- Bei aktiviertem Modul beide Dienste und ihren Wiederanlauf prüfen. Die optionale leere Markierungsdatei `.local/valetudo.autostart` setzt für beide beim nächsten ausdrücklichen Valetudo-Start die Neustartregel `unless-stopped`. Ein bewusster Stopp bleibt wirksam. Der Marker startet das Modul nicht selbst. Die Dateien unter `.local/valetudo/setup/` sind flüchtige Sockets.
 - Zur Entfernung zuerst **Stopp**, danach **Bindung löschen**, `./b1 valetudo-off` und `./b1 valetudo-remove sauger`. Das entfernt beide Brokerzugänge. Für einen Passwortwechsel anschließend neu anlegen und neu binden.
 - Vor der ersten unbeaufsichtigten Nutzung jeweils unter Aufsicht Stopp, Abbruch des Melders, Telefonat, Wiederanlauf von B1 und Verhalten bei WLAN-Verlust am konkreten Modell prüfen. Zusätzliche Tests bieten `./b1 test`, `./b1 browser-test` und `./b1 valetudo-test`.

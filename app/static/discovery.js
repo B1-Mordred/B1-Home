@@ -1,5 +1,5 @@
 "use strict";
-window.discoveryUI=({shelly,panel,sendAction,confirmAction,bind,reload,val,gallery,robots=()=>{},changed=()=>{}})=>{
+window.discoveryUI=({shelly,panel,sendAction,confirmAction,bind,reload,val,gallery,robots=()=>{},setupRobot,changed=()=>{}})=>{
   const status={waiting:"Warte auf erste Meldung",ready:"Suche aktiv",partial:"Ein Suchdienst ist ausgefallen",
     interface:"Keine passende LAN-Schnittstelle",error:"Suchdienst prüfen",stale:"Keine aktuelle Netzwerkmeldung"};
   let power=null;
@@ -214,7 +214,9 @@ window.discoveryUI=({shelly,panel,sendAction,confirmAction,bind,reload,val,galle
         }
       }
       if(r.online&&(r.kind==="valetudo"||(r.kind==="vacuum"&&r.unassigned))){
-        action("Zum Sauger").onclick=()=>{
+        if(setupRobot?.available(r)){
+          action("Einrichten").onclick=()=>setupRobot.open(r);
+        }else action("Zum Sauger").onclick=()=>{
           $("vacPanel").scrollIntoView({block:"start"});
           $("vacPanel").focus({preventScroll:true});
         };

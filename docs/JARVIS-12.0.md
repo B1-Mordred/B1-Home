@@ -6,7 +6,7 @@
 
 1. Verbinde den Roboter mit dem Heimnetz und lass die Netzwerkankündigung in Valetudo eingeschaltet. B1 muss die lokalen Meldungen empfangen können.
 2. Öffne **Arbeit → Geräte**. Ein aktueller Fund erscheint automatisch im Geräteverzeichnis und im Bereich **Saugroboter**. Das funktioniert auch bei ausgeschaltetem MQTT-Gateway. Ist die Ansicht bereits geöffnet, genügt es, die nächste Suchrunde und die Aktualisierung der Anzeige abzuwarten.
-3. Meldet sich ein Eureka E20 Evo Plus mit Hersteller und Modell per mDNS, zeigt JARVIS den Modellnamen. Über SSDP allein erscheint **Valetudo-Saugroboter**. Mit **Zum Sauger** springst du direkt zum Fund. Dort siehst du die Herkunft der Meldungen.
+3. Meldet sich ein Eureka E20 Evo Plus mit Hersteller und Modell per mDNS, zeigt JARVIS den Modellnamen. Über SSDP allein erscheint **Valetudo-Saugroboter**. Wähle im lokalen Projekt auf Stufe 4 am aktuellen Fund [Einrichten](VALETUDO.md#einen-fund-in-jarvis-einrichten). Bei abgeschaltetem Dienst führt **Zum Sauger** zum Hinweis über die Voraussetzungen.
 4. Für Karte, Statuswerte und Steuerung folge der [MQTT-Einrichtung](VALETUDO.md#am-roboter). Bei einer aktuellen, noch ungebundenen MQTT-Meldung erscheint die Kennung separat. Prüfe sie und bestätige die Bindung im gewünschten Projekt. Die Auswahl **Gekoppelt** enthält ausschließlich bereits zugeordnete Roboter.
 
 Im Feld **Geräte filtern** kannst du nach Name, Raum, Gerätetyp, Beschreibung und Dienst suchen, etwa **Valetudo**, **Drucker** oder **VNC**. Der Filter ändert nur die Liste im Verzeichnis. Die Anzeige unter **Saugroboter** bleibt davon unabhängig.

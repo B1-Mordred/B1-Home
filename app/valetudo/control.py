@@ -4,6 +4,7 @@ import asyncio
 import json
 import os
 import secrets
+import ssl
 import time
 from datetime import datetime
 
@@ -170,6 +171,19 @@ class Vacuums:
         except ValueError:
             return False
 
+    def setup_source(self, p, s, ident):
+        """A current, visible LAN hint identifies the user's choice, never the MQTT peer."""
+        if not self.available(p) or not self.d.owner_setup_eligible(p, s):
+            raise authority.Denied("Für die Einrichtung ein lokales Projekt auf Stufe 4 öffnen.")
+        if not self.d.device_setup(p, s):
+            raise authority.Denied("Lokale Geräteeinrichtung erneut freigeben.")
+        item = self.d.discovery.find(p, ident, setup=s)
+        if item["kind"] != "valetudo" or item["online"] is not True:
+            raise ValueError()
+        if any(row.get("source") == ident for row in self.rows()):
+            raise ValueError()
+        return " · ".join(filter(None, (item["title"], item["name"], item["room"], item["via"], ident[:8])))
+
     def spawn(self, job):
         try:
             task = asyncio.get_running_loop().create_task(job)
@@ -328,7 +342,7 @@ class Vacuums:
         """Resolve only approved local names, never treat robot-provided strings as instructions."""
         dev, p = r["device"], r["project"]
         if op in ("limit", "pair"):
-            c.fields(value, ("device", "cap"))
+            c.fields(value, ("device", "cap", "source") if op == "pair" else ("device", "cap"))
             maximum = 4 if setup and self.d.device_setup(p, setup) else self.level(p)
             return {"cap": c.integer(value["cap"], 0, maximum)}
         if op in ("forget", "disarm"):
@@ -391,7 +405,7 @@ class Vacuums:
             result["schedule"] = schedule(value["schedule"])
         return result
 
-    async def validate(self, p, s, op, value, *, permit=None):
+    async def validate(self, p, s, op, value, *, permit=None, probe=False):
         manage = op in ("pair", "limit", "forget") and self.available(p) and self.d.device_setup(p, s)
         dev = v.ident(value["device"])
         direct = permit if op == "command" else None
@@ -399,19 +413,31 @@ class Vacuums:
             self.check(p, s, 1 if op == "simulate" else 2, permit=direct, row=self.get(p, dev) if direct else None)
         marker = self.marker(p)
         view = {}
+        source = None
         if op == "pair":
             if self.db.execute("SELECT 1 FROM vacuums WHERE device=?", (dev,)).fetchone():
                 raise ValueError()
-            link = (await self.call("vacuum", "pair", device=dev))["link"]
+            if "source" in value:
+                source = self.setup_source(p, s, value["source"])
+                if value["cap"] != 2:
+                    raise ValueError()
+            result = await self.call("vacuum", "checkPair" if probe else "pair",
+                                     device=dev, scope=c.digest(["valetudo", p]),
+                                     source=value.get("source"))
             r = {
                 "device": dev,
                 "project": p,
-                "link": c.token(link),
+                "link": c.token(result["link"]),
                 "rooms": {},
                 "zones": {},
                 "last": "",
                 "generation": "",
             }
+            if source:
+                if result.get("fresh") is not True or self.setup_source(p, s, value["source"]) != source:
+                    raise ValueError()
+                view["basis"] = c.token(result["connection"])
+                r["source"] = value["source"]
         else:
             r = self.get(p, dev)
             if op in ("rule", "command", "simulate", "link", "area"):
@@ -462,6 +488,8 @@ class Vacuums:
         elif op in ("limit", "pair"):
             detail += f"Gerätegrenze {plan['cap']} von 4."
             detail += self.d.device_limit_note(plan["cap"], self.level(p))
+            if source:
+                detail += f"\n{source}\nMQTT-Kennung am Roboter abgleichen. Keine Bedienfreigabe und keine Fahrt."
         elif op == "link":
             target = plan["target"]
             detail += f"{plan['name']} ↔ {target['name']} (Segment {target['id']})"
@@ -475,8 +503,33 @@ class Vacuums:
             detail += "\nNur bei bestätigter Abwesenheit ohne Telefonat. Einmal täglich nach Berliner Zeit, höchstens 7 Tage, bis zum Neustart."
         elif op not in ("command", "simulate", "pair"):
             detail += "\nLaufende Freigaben werden aufgehoben."
-        signature = c.digest([p, marker, op, value, r["link"], r["generation"], view.get("basis"), plan])
+        signature = c.digest([p, marker, op, value, r["link"], r["generation"], view.get("basis"), plan, source])
         return r, view, plan, detail, signature
+
+    async def connection_info(self, p, s, value):
+        c.fields(value, ("source",))
+        source = self.setup_source(p, s, value["source"])
+        marker, grant = self.marker(p), s["deviceGrant"]
+        info = await self.call("vacuum", "setup")
+        # Only the public trust anchor may reach a confirmed local owner.
+        der = ssl.PEM_cert_to_DER_cert(info["ca"])
+        if not 128 <= len(der) <= 8192 or info["port"] != 8884:
+            raise ValueError()
+        if (self.setup_source(p, s, value["source"]) != source or marker != self.marker(p)
+                or grant != s["deviceGrant"]):
+            raise ValueError()
+        return dict(host=c.address(info["host"]), port=8884, ca=ssl.DER_cert_to_PEM_cert(der))
+
+    def registration(self, p, s, value):
+        c.fields(value, ("source", "device", "digest"))
+        dev = v.ident(value["device"])
+        c.token(value["digest"], 64)
+        source = self.setup_source(p, s, value["source"])
+        if self.db.execute("SELECT 1 FROM vacuums WHERE device=?", (dev,)).fetchone():
+            raise ValueError()
+        detail = (f"{p} · {source}\nMQTT-Zugang für {dev} anlegen\nBenutzer robot-{dev}\n"
+                  "Gespeichertes Passwort für den Roboter verwenden. Noch keine Bindung oder Bedienfreigabe.")
+        return detail, c.digest([p, self.marker(p), s["deviceGrant"], source, value])
 
     async def request(self, p, s, a, *, permit=None):
         op = a["verb"]
@@ -489,11 +542,20 @@ class Vacuums:
         value = json.loads(c.dump(a["value"]))
         if len(c.dump(value)) > 4096:
             raise ValueError()
+        if op == "setup":
+            return await self.connection_info(p, s, value)
+        if op == "checkPair":
+            c.fields(value, ("source", "device"))
+            await self.validate(p, s, "pair", dict(device=value["device"], source=value["source"], cap=2), probe=True)
+            return {"text": "Frische MQTT-Meldung empfangen. Kennung am Roboter vergleichen und Bindung bestätigen."}
         if op in ("command", "rule"):
             row = self.get(p, value["device"])
             permit = (self.d.rights.automatic(p, "vacuum", row) if op == "rule"
                       else permit or self.d.rights.browser(p, s, "vacuum", row))
-        _, _, _, detail, proof = await self.validate(p, s, op, value, permit=permit)
+        if op == "register":
+            detail, proof = self.registration(p, s, value)
+        else:
+            _, _, _, detail, proof = await self.validate(p, s, op, value, permit=permit)
         if op == "simulate":
             return {"text": "Simulation · kein Gerätebefehl\n" + detail}
         token = secrets.token_urlsafe(24)
@@ -511,6 +573,27 @@ class Vacuums:
         authority.credentials(self.d.front, data.get("code", ""))
         op = saved["op"]
         permit = saved.get("permit")
+        if op == "register":
+            value = saved["value"]
+            _, proof = self.registration(p, s, value)
+            robot = c.token(data["robot"], 64)
+            until = min(saved["deadline"], s["deviceGrant"][2], s["expiry"], time.monotonic() + 4)
+            if (proof != saved["proof"] or time.monotonic() >= until
+                    or not secrets.compare_digest(c.digest(robot.encode()), value["digest"])):
+                raise ValueError()
+            scope = c.digest(["valetudo", p])
+            with self.d.discovery.reserving(value["source"], scope):
+                result = await self.call("vacuum", "register", device=value["device"], robot=robot,
+                                         source=value["source"], scope=scope, until=until)
+            if result != {"added": True}:
+                raise ValueError()
+            self.d.discovery.fleet_scopes[value["device"]] = (scope, value["source"])
+            # A committed account is never rolled back blindly. A late reply
+            # cannot confirm setup to a changed project, session or grant.
+            if time.monotonic() >= until or self.registration(p, s, value)[1] != proof:
+                raise ValueError()
+            self.revision(p)
+            return {"text": "Zugang angelegt. MQTT am Roboter einrichten und Verbindung prüfen."}
         r, view, plan, _, proof = await self.validate(p, s, op, saved["value"], permit=permit)
         if time.monotonic() >= saved["deadline"]:
             raise ValueError()

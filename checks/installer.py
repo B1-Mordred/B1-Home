@@ -31,6 +31,7 @@ class Installer(unittest.TestCase):
 echo "$@" >> "$TRACE"
 case "$*" in
   *"cinema.yaml up "*) echo "Media egress=$B1_PLEX_ONLINE" >> "$TRACE" ;;
+  *"valetudo.yaml up "*) echo "Vacuum restart=$B1_VALETUDO_RESTART" >> "$TRACE" ;;
 esac
 case "$*" in
   *"terminals.yaml up "*)
@@ -684,13 +685,28 @@ esac
             f.write("\nB1_IOT_ADDRESS=192.168.65.2\nB1_VALETUDO_ENABLED=true\n")
         self.assertIn("valetudo.yaml build vacuum",self.invoke("valetudo-install"))
         self.assertIn("--network none",self.invoke("valetudo-test"))
-        self.invoke("offline-valetudo",False)
+        first=self.invoke("offline-valetudo",False)
+        self.assertIn("provision app.valetudo.registry initialize",first)
+        self.assertNotIn("stop web",first)
+        retry=self.invoke("offline-valetudo",False)
+        self.assertIn("provision app.valetudo.registry initialize",retry)
+        ca=self.root/".local/valetudo/broker/ca.crt"
+        ca.write_text("test")
+        previous=self.invoke("offline-valetudo",False)
+        self.assertNotIn("registry initialize",previous)
+        self.assertEqual(ca.read_text(),"test")
         (self.root/".local/valetudo/keys/valetudo").write_bytes(bytes(32))
         log=self.invoke("offline-valetudo")
+        self.assertIn("Vacuum restart=no",log)
+        self.assertNotIn("registry initialize",log)
+        self.assertEqual((self.root/".local/valetudo/setup").stat().st_mode & 0o777, 0o700)
         self.assertLess(log.index("stop adapter forge connect research"),log.index("-d vacuum"))
         self.assertIn("up --no-build --pull never --wait --wait-timeout 60 -d vacuum",log)
         self.assertNotIn("devices.yaml",log)
         self.assertNotIn(" build ",log)
+        self.assertIn("valetudo.yaml --profile * down",self.invoke("offline"))
+        (self.root/".local/valetudo.autostart").touch(mode=0o600)
+        self.assertIn("Vacuum restart=unless-stopped",self.invoke("offline-valetudo"))
         self.assertIn("valetudo.yaml --profile * down",self.invoke("offline"))
         self.invoke("valetudo-signal",False)
         self.assertNotIn("valetudo.yaml",self.invoke("start"))

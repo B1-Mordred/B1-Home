@@ -1,6 +1,7 @@
 """Join untrusted multicast hints and authenticated adapter status without mixing authority."""
 
 import asyncio
+from contextlib import contextmanager
 import json
 import math
 import os
@@ -28,6 +29,9 @@ CREATE TABLE IF NOT EXISTS discovery_notes (
 );
 CREATE TABLE IF NOT EXISTS discovery_visuals (
   project TEXT NOT NULL, device TEXT PRIMARY KEY, model TEXT NOT NULL, manual INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS discovery_vacuum_sources (
+  source TEXT PRIMARY KEY, scope TEXT NOT NULL
 );
 """
 # No arbitrary network text, URL, IP, capability or command enters the desk.
@@ -207,7 +211,13 @@ class Directory:
         )
         self.path = lan.SNAPSHOT
         self.fleet = {}
+        self.fleet_scopes = {}
+        self.saved_sources = dict(self.db.execute("SELECT source,scope FROM discovery_vacuum_sources"))
+        self.source_epoch = 0
+        self.registering = False
+        self.reservations = None
         self.fleet_checked = None
+        self.sources_checked = None
         self.questions = {}
         self.announced = set()
         self.pending = {}
@@ -235,19 +245,64 @@ class Directory:
         tools = ("nodes", "home") + (TYPES[kind][2] if kind else ())
         return min(self.d.policy.limit(p, t) for t in tools)
 
+    def remember(self, refs):
+        # Also exclude reserved sources on a restart without the optional
+        # broker. This cache contains no device IDs, labels, secrets or grants.
+        if refs != self.saved_sources:
+            with self.db:
+                self.db.execute("DELETE FROM discovery_vacuum_sources")
+                self.db.executemany("INSERT INTO discovery_vacuum_sources VALUES(?,?)", refs.items())
+            self.saved_sources = refs
+        self.reservations = refs
+
+    @contextmanager
+    def reserving(self, source, scope):
+        if self.registering or self.reservations is None or (
+                source in self.reservations or len(self.reservations) >= 8):
+            raise ValueError()
+        # An interrupted confirmation may already have published an account.
+        # Only a later, complete gateway projection may release this exclusion.
+        self.remember({**self.reservations, source: scope})
+        self.registering = True
+        self.source_epoch += 1
+        try:
+            yield
+        finally:
+            self.registering = False
+            self.source_epoch += 1
+
+    async def exclusions(self):
+        # Needed even with all tool levels at zero. This projection contains
+        # only project/announcement hashes, no names or device telemetry.
+        epoch = self.source_epoch
+        self.sources_checked = 0
+        report = await self.d.vacuum.call("vacuum", "reservations")
+        refs = report["reservations"]
+        if not isinstance(refs, dict) or len(refs) > 8:
+            raise ValueError()
+        if self.registering or epoch != self.source_epoch:
+            return
+        self.remember({c.token(ref, 64): c.token(scope, 64) for ref, scope in refs.items()})
+        self.sources_checked = time.monotonic()
+
     async def robots(self):
         # The gateway returns a deliberately small projection for local accounts.
         # Never pass pairing credentials, a map, a live reading or a topic here.
         self.fleet = {}
+        # Retain known exclusions on a transient outage. Only a complete
+        # successful reply can release an existing project reservation.
         self.fleet_checked = 0
+        epoch = self.source_epoch
         report = await self.d.vacuum.call("vacuum", "discover")
         rows = report["devices"]
         if not isinstance(rows, list) or len(rows) > 8:
             raise ValueError()
-        items = {}
+        items, scopes = {}, {}
         for row in rows:
-            c.fields(row, ("device", "online", "actions"))
+            c.fields(row, ("device", "online", "actions", "scope", "source"))
             dev = vacuum.ident(row["device"])
+            if "scope" in row or "source" in row:
+                scopes[dev] = (c.token(row["scope"], 64), c.token(row["source"], 64))
             if (
                 dev in items
                 or not isinstance(row["actions"], list)
@@ -255,7 +310,11 @@ class Directory:
             ):
                 raise ValueError()
             items[dev] = (time.monotonic(), c.flag(row["online"]), row["actions"])
+        if self.registering or epoch != self.source_epoch:
+            return
         self.fleet = items
+        self.fleet_scopes = scopes
+        self.remember({source: scope for scope, source in scopes.values()})
         self.fleet_checked = time.monotonic()
 
     def notice(self, p, *, renew=False):
@@ -326,6 +385,8 @@ class Directory:
                 else:
                     self.fleet = {}
                     self.fleet_checked = None
+                    if self.d.vacuum.enabled:
+                        await self.exclusions()
             except knowledge.UNAVAILABLE:
                 self.fleet = {}
             for p in active_projects(self.d.front):
@@ -484,6 +545,9 @@ class Directory:
         if d.vacuum.level(p):
             paired = {r["device"]: r for r in d.vacuum.rows()}
             for dev in sorted(set(self.fleet) | set(paired)):
+                reservation = self.fleet_scopes.get(dev)
+                if reservation and reservation[0] != c.digest(["valetudo", p]):
+                    continue
                 r = paired.get(dev)
                 if r and (r["project"] != p or not d.vacuum.level(p, r)):
                     continue
@@ -509,6 +573,8 @@ class Directory:
                     level=d.vacuum.level(p, r) if r else 0,
                     unassigned=r is None,
                 )
+                if reservation and not r:
+                    rows[ident]["source"] = reservation[1]
 
     def state(self, p, *, media_setup=None, setup=None):
         # Only the confirmed wizard passes its local session. Keep project exclusions,
@@ -537,11 +603,16 @@ class Directory:
         # or control right is ever copied to an alternative identifier.
         foreign = {ref for ref, owner in self.db.execute("SELECT device,project FROM discovery_labels")
                    if owner != p}
+        assigned = {r["source"]: r["project"] for r in self.d.vacuum.rows() if r.get("source")}
+        reserved = {ref for ref, owner in assigned.items() if owner != p}
+        project = c.digest(["valetudo", p])
+        reserved.update(ref for ref, owner in self.saved_sources.items() if owner != project)
+        foreign.update(reserved)
         if self.d.cinema.enabled:
             foreign.update(ref for ref, owner in self.d.cinema.registered.items() if owner != p)
         rows = {}
         for item in items:
-            if foreign.intersection(item.get("aliases", ())):
+            if item["id"] in reserved or foreign.intersection(item.get("aliases", ())):
                 continue
             k = item["kind"]
             if k in profiles.GROUPS:
@@ -550,6 +621,9 @@ class Directory:
                 row["title"] = profiles.title(k, item["profiles"])
                 if k == "valetudo":
                     row.update(features="Valetudo im Heimnetz", rule="Steuerung separat über MQTT einrichten")
+                    if item["id"] in assigned:
+                        if manage or self.level(p, "vacuum") >= 2:
+                            row.update(bound=True, rule="Im Projekt mit MQTT verbunden")
                 if k == "print3d" and row["title"] in item["profiles"]:
                     row["features"] = " · ".join(
                         ["3D-Drucker"]
@@ -594,6 +668,8 @@ class Directory:
             if not limit or limit < 2 and not r["managed"] and r["id"] not in saved:
                 continue
             r["editable"] = not r["managed"] and r["kind"] != "neighbor" and limit >= 2
+            if r["kind"] == "valetudo" and self.d.vacuum.enabled and self.reservations is None:
+                r["editable"] = False
             r["saved"] = not r["managed"] and r["id"] in saved
             if choices := visuals.OPTIONS.get(r["kind"]):
                 if not r.get("visual"):
@@ -612,10 +688,13 @@ class Directory:
             if self.d.vacuum.available(p) and (manage or self.level(p, "vacuum") >= 2):
                 # A failed RPC used to look just like an empty fleet. Never disclose
                 # whether an account outside this project's projection exists.
-                if self.fleet_checked is None:
+                checked = self.fleet_checked if self.fleet_checked is not None else self.sources_checked
+                if checked is None:
                     result["vacuumStatus"] = "waiting"
-                elif not self.fleet_checked or not 0 <= time.monotonic() - self.fleet_checked <= 25:
+                elif not checked or not 0 <= time.monotonic() - checked <= 25:
                     result["vacuumStatus"] = "unavailable"
+                elif self.fleet_checked is None:
+                    result["vacuumStatus"] = "setup"
                 else:
                     result["vacuumStatus"] = "ready"
             if not manage and self.level(p, "camera") < 2:

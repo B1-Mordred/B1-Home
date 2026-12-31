@@ -2,9 +2,9 @@
 
 import asyncio
 import contextlib
-import json
 import os
 import secrets
+import signal
 import sys
 import tempfile
 import time
@@ -12,11 +12,12 @@ import zlib
 from pathlib import Path
 
 from ..nodes import rpc
-from ..nodes.catalog import address, token
+from ..nodes.catalog import address, fields, token
 from . import protocol as v
+from . import registry
 
 ROOT = Path("/broker")
-ACCOUNTS = Path("/accounts")
+ACCOUNTS = registry.ACCOUNTS
 PORT = 8884
 WATCH = 12
 PREFIX = "valetudo/"
@@ -24,18 +25,12 @@ SIGNAL = "b1/presence/"
 
 
 def enroll(device):
-    from ..nodes import vault
-
-    path = ACCOUNTS / v.ident(device)
-    if not sys.stdout.isatty() or path.exists() or path.is_symlink() or len(list(ACCOUNTS.iterdir())) >= 8:
-        raise SystemExit("Neuen Namen wählen, höchstens acht Roboter. Lokales Terminal erforderlich.")
-    key = vault.KEYS / "valetudo"
-    if not key.exists():
-        if list(ACCOUNTS.iterdir()):
-            raise SystemExit("Schlüssel fehlt")
-        rpc.save(key, os.urandom(32))
-    data = {"link": secrets.token_hex(16), "robot": secrets.token_hex(32), "signal": secrets.token_hex(32)}
-    vault.put(path, "valetudo", v.dump(data).encode())
+    if not sys.stdout.isatty():
+        raise SystemExit("Lokales Terminal erforderlich.")
+    try:
+        data = registry.append(device, secrets.token_hex(32))
+    except Exception:
+        raise SystemExit("Neue Kennung, höchstens acht Roboter und Kontoschlüssel prüfen.") from None
     print("Einmalige Anzeige. Getrennt im Passwortmanager sichern.")
     print("Valetudo · Kennung", device, "· Benutzer robot-" + device, "· Passwort", data["robot"])
     print(
@@ -65,7 +60,7 @@ def access(accounts, admin):
 
 class Gateway:
     def __init__(self, host, accounts, root=ROOT, port=PORT):
-        if not 1 <= len(accounts) <= 8:
+        if len(accounts) > 8:
             raise ValueError()
         self.host = address(host)
         self.root = root
@@ -77,14 +72,11 @@ class Gateway:
         self.online = False
         self.proc = None
         self.client = None
+        self.admin = None
+        self.pending_activation = False
 
-    async def broker(self, admin):
-        from ..nodes.gate import certificates
-
-        root = self.root
-        certificates(root, self.host)
-        plain, rules = access(self.accounts, admin)
-        rpc.save(root / "acl", rules)
+    async def write_access(self, accounts):
+        plain, rules = access(accounts, self.admin)
         with tempfile.TemporaryDirectory() as td:
             pw = Path(td) / "users"
             rpc.save(pw, plain)
@@ -93,7 +85,23 @@ class Gateway:
             )
             if await child.wait():
                 raise ValueError()
-            rpc.save(root / "users", pw.read_bytes())
+            rpc.save(self.root / "acl", rules)
+            rpc.save(self.root / "users", pw.read_bytes())
+
+    async def broker(self, admin):
+        from ..nodes.gate import certificates
+
+        root = self.root
+        # A browser-issued account required a working TLS listener. Do not
+        # replace a lost trust anchor after a partial restore or bad mount.
+        if (any("scope" in row for row in self.accounts.values())
+                or any((root / name).exists() for name in ("acl", "users", "broker.conf"))):
+            if any(not (root / name).is_file() or (root / name).is_symlink()
+                   for name in ("ca.crt", "server.crt", "server.key")):
+                raise ValueError("TLS-Identität aus der Valetudo-Sicherung wiederherstellen")
+        certificates(root, self.host)
+        self.admin = admin
+        await self.write_access(self.accounts)
         rpc.save(
             root / "broker.conf",
             f"""listener {self.port} 0.0.0.0
@@ -219,6 +227,7 @@ log_dest none
                 with contextlib.suppress(ProcessLookupError):
                     self.proc.terminate()
                 await self.proc.wait()
+            self.admin = None
 
     def send(self, dev, path, value):
         if not self.online or not self.client.is_connected():
@@ -237,6 +246,12 @@ log_dest none
     async def watch(self):
         while True:
             await asyncio.sleep(1)
+            if self.proc is not None and self.proc.returncode is not None:
+                # The RPC server handles SIGTERM, drains leases and exits. A
+                # container restart policy can then bring up a clean broker.
+                self.connected(False)
+                signal.raise_signal(signal.SIGTERM)
+                return
             for dev, (run, until, auto) in list(self.leases.items()):
                 view = self.feeds[dev].view()
                 if (
@@ -248,20 +263,93 @@ log_dest none
                     with contextlib.suppress(ValueError):
                         self.stop(dev)
 
+    def published(self):
+        # A registry write can survive a lost RPC reply or failed ACL reload.
+        # Until activation catches up, reserve the sources of those accounts
+        # too. An unreadable store must not release a source for another peer.
+        if not self.pending_activation:
+            return self.accounts
+        stored = registry.accounts()
+        if any(stored.get(k) != old for k, old in self.accounts.items()):
+            raise ValueError()
+        return stored
+
+    async def activate(self, dev, scope, source):
+        # Also allows a deliberate connection check to finish a registration
+        # whose reply was lost. Never rotate existing credentials or feeds.
+        if self.leases or not self.online or not self.admin or self.proc.returncode is not None:
+            raise ValueError()
+        stored = registry.accounts()
+        row = stored[dev]
+        if (row.get("scope") != scope or row.get("source") != source
+                or any(stored.get(k) != old for k, old in self.accounts.items())):
+            raise ValueError()
+        updated = {**self.accounts, dev: row}
+        await self.write_access(updated)
+        self.proc.send_signal(signal.SIGHUP)
+        self.accounts = updated
+        self.pending_activation = len(stored) != len(updated)
+        self.feeds[dev] = v.Feed()
+        self.links[dev] = row["link"]
+
     async def request(self, op, a):
+        if op == "reservations" and not a:
+            return {"reservations": {row["source"]: row["scope"] for row in self.published().values()
+                                     if "source" in row}}
         if op == "discover":
             if a or not self.online:
                 raise ValueError()
             devices = []
             for dev, feed in self.feeds.items():
                 status = feed.view()
-                devices.append(dict(device=dev, online=status["ready"], actions=status["actions"]))
+                item = dict(device=dev, online=status["ready"], actions=status["actions"])
+                if "scope" in self.accounts[dev]:
+                    item["scope"] = self.accounts[dev]["scope"]
+                    item["source"] = self.accounts[dev]["source"]
+                devices.append(item)
+            for dev, row in self.published().items():
+                if dev not in self.feeds and "scope" in row:
+                    devices.append(dict(device=dev, online=False, actions=[],
+                                        scope=row["scope"], source=row["source"]))
             return {"devices": devices}
+        if op == "setup":
+            from cryptography import x509
+            from cryptography.hazmat.primitives.serialization import Encoding
+
+            if a or not self.online:
+                raise ValueError()
+            ca = x509.load_pem_x509_certificate((self.root / "ca.crt").read_bytes())
+            return dict(host=self.host, port=self.port, ca=ca.public_bytes(Encoding.PEM).decode("ascii"))
         dev = v.ident(a["device"])
+        if op == "register":
+            fields(a, ("device", "robot", "scope", "source", "until"))
+            scope, source = token(a["scope"], 64), token(a["source"], 64)
+            if (not self.online or self.leases or dev in self.accounts
+                    or not 0 < a["until"] - time.monotonic() <= 5):
+                raise ValueError()
+            self.pending_activation = True
+            if await rpc.call(registry.SERVICE, "register", **a) != {"added": True}:
+                raise ValueError()
+            await self.activate(dev, scope, source)
+            return {"added": True}
+        if op == "checkPair" and dev not in self.accounts:
+            await self.activate(dev, token(a["scope"], 64), token(a["source"], 64))
         link = self.links[dev]
-        if op == "pair":
+        if op in ("pair", "checkPair"):
             if not self.online:
                 raise ValueError()
+            account = self.accounts[dev]
+            if "scope" in account and (
+                a.get("scope") != account["scope"] or a.get("source") != account["source"]
+                or not self.feeds[dev].view()["ready"]
+            ):
+                raise ValueError()
+            if a.get("source") is not None:
+                token(a["source"], 64)
+                if any(k != dev and row.get("source") == a["source"] for k, row in self.published().items()):
+                    raise ValueError()
+                view = self.feeds[dev].view()
+                return {"link": link, "fresh": view["ready"], "connection": view["connection"]}
             return {"link": link}
         if not secrets.compare_digest(link, a["link"]):
             raise ValueError()
@@ -312,15 +400,13 @@ log_dest none
 
 
 if __name__ == "__main__":
-    from ..nodes import vault
-
     os.umask(0o077)
     if len(sys.argv) == 3 and sys.argv[1] == "add":
         enroll(sys.argv[2])
     elif len(sys.argv) == 3 and sys.argv[1] == "remove" and sys.stdout.isatty():
-        (ACCOUNTS / v.ident(sys.argv[2])).unlink()
+        with registry.exclusive():
+            (ACCOUNTS / v.ident(sys.argv[2])).unlink()
         print("Zugänge für Roboter und Melder entfernt.")
     else:
-        accounts = {path.name: json.loads(vault.read(path, "valetudo")) for path in ACCOUNTS.iterdir()}
-        gate = Gateway(os.environ["B1_IOT_ADDRESS"], accounts)
+        gate = Gateway(os.environ["B1_IOT_ADDRESS"], registry.accounts())
         asyncio.run(rpc.serve("vacuum", gate.request, gate.start))

@@ -1565,6 +1565,14 @@ class Desk:
                 return fail(422,"WLED · Gerät, Stufen, Grenzen, Code und Verbindung prüfen.")
             if data.get("action")=="vacuum" or pending and pending[3]=="vacuum":
                 verb=pending[4].get("op") if pending else data.get("verb")
+                if verb=="setup":
+                    return fail(422,"Sauger · Fund, lokale Freigabe und Version des Valetudo-Dienstes prüfen.")
+                if verb=="register":
+                    return fail(422,"Sauger · Neuer Zugang nicht bestätigt. Kennung, Fund, Anmeldecode und "
+                                "Freigabe prüfen. Bei unklarer Rückmeldung zuerst die Verbindung prüfen.")
+                if verb=="checkPair":
+                    return fail(422,"Sauger · Keine passende aktuelle Meldung. Fund, MQTT-Kennung, TLS und "
+                                "Freigabe prüfen. Auf neuen Status warten und Verbindung erneut prüfen.")
                 if verb=="pair":
                     return fail(422,"Sauger · Bindung nicht möglich. Vorhandene MQTT-Kennung, Freigabe und "
                                 "Verbindung zum B1-Dienst prüfen. Es wurde kein Fahrbefehl gesendet.")

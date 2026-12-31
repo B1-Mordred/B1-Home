@@ -707,6 +707,7 @@ class Browser(baseline.Browser):
         rpc.save(desk.discovery.path, dict(at=time.monotonic(), status="ready", items=[
             dict(kind="valetudo", id=key("valetudo", "lan"), via="SSDP", profiles=["Valetudo"])
         ]))
+        await desk.discovery.robots()
         async with async_playwright() as pw:
             browser = await pw.chromium.launch(headless=True, executable_path=os.getenv("CHROMIUM"),
                 args=["--disable-dev-shm-usage", "--disable-gpu", "--disable-background-networking"])
@@ -736,7 +737,8 @@ class Browser(baseline.Browser):
                 await expect(page.locator("#vacSelect option")).to_have_count(0)
                 await expect(page.locator("#vacStop")).to_be_hidden()
                 self.assertFalse(desk.vacuum.rows())
-                self.assertTrue(all(call.args == ("vacuum", "discover") for call in desk.vacuum.call.await_args_list))
+                self.assertTrue(all(call.args in (("vacuum", "discover"), ("vacuum", "reservations"))
+                                    and not call.kwargs for call in desk.vacuum.call.await_args_list))
                 desk.set_policy("Allgemein", 3, dict(nodes=3, home=3, vacuum=0))
                 await expect(found.locator("li")).to_have_count(0, timeout=12000)
             finally:

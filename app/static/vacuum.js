@@ -88,14 +88,201 @@ window.vacuumUI=({panel,sendAction,confirmAction,bind,options,reload,val,empty,r
   }
   function leave(){epoch++;clear();$("vacPhysical").checked=false;$("vacBody").hidden=true;}
   function reset(){
+    closeGuide();
     leave();scope="";model=null;floor=[];$("vacPanel").hidden=true;
     discovered([]);
     $("vacId").value="";
     empty("vacSelect","vacRoom","vacDays","vacState");
   }
+  let canSetup=false,announcements=[],guide=null,checked="",checkTimer,draftTimer;
+  const validId=value=>/^[a-z0-9][a-z0-9-]{0,30}$/.test(value);
+  const hex=bytes=>Array.from(bytes,n=>n.toString(16).padStart(2,"0")).join("");
+  function mask(){
+    $("vacPassword").type="password";
+    $("vacReveal").setAttribute("aria-pressed","false");
+    text("vacReveal","Passwort anzeigen");
+  }
+  function dropDraft(message=""){
+    clearTimeout(draftTimer);mask();
+    $("vacDraft").hidden=true;$("vacPassword").value="";
+    $("vacSecured").checked=false;$("vacRegister").disabled=true;
+    $("vacGenerate").disabled=false;
+    text("vacRegistration",message);
+  }
+  function hideConfig(){
+    $("vacConfig").hidden=true;$("vacCA").value="";
+    empty("vacUser","vacHost","vacIdentity");
+    text("vacConnection","Verbindungsdaten anzeigen");
+  }
+  function resetAccess(){
+    dropDraft();hideConfig();
+    $("vacNew").open=false;$("vacNewId").value="";
+    text("vacReady","");
+  }
+  function invalidate(message=""){
+    clearTimeout(checkTimer);checked="";
+    $("vacBind").disabled=true;
+    text("vacCheckResult",message);
+  }
+  function closeGuide(){
+    guide=null;
+    resetAccess();
+    $("vacSetup").hidden=$("vacGuide").hidden=true;
+    $("vacKnown").value="";
+    empty("vacSetupTitle","vacSource","vacChoice");
+    invalidate();
+  }
+  const choice=()=>val("vacKnown").trim();
+  const sourceRow=()=>announcements.find(r=>r.id===guide?.id&&r.kind==="valetudo"&&r.online&&!r.bound);
+  function updateGuide(){
+    if(!guide)return;
+    const row=sourceRow();
+    if(!row||!canSetup||!model?.enabled||scope!==guide.project){closeGuide();return;}
+    text("vacSetupTitle",row.display||row.title);
+    text("vacSource",[row.via,"aktuell im LAN",row.room,"Fund "+row.id.slice(0,8),scope].filter(Boolean).join(" · "));
+    $("vacUnlock").hidden=!!model.setup;
+    $("vacGuide").hidden=!model.setup;
+    if(!model.setup){
+      $("vacKnown").value="";empty("vacChoice");invalidate();resetAccess();return;
+    }
+    const candidates=announcements.filter(r=>r.kind==="vacuum"&&r.unassigned&&r.online&&r.via==="MQTT"&&
+      (!r.source||r.source===guide.id));
+    const list=candidates.some(r=>r.source)?candidates.filter(r=>r.source):candidates;
+    options("vacChoice",[["","Kennung auswählen"],...list.map(r=>[r.name,r.name])]);
+    $("vacChoiceLabel").hidden=!list.length;
+    if(checked&&checked!==choice())invalidate();
+  }
+  function focusGuide(){
+    $("vacSetup").scrollIntoView({block:"start"});
+    $("vacSetup").focus({preventScroll:true});
+  }
+  const setupRobot={
+    available:r=>!!(model?.enabled&&r.online&&!r.bound&&(
+      r.kind==="valetudo"&&canSetup&&r.editable||r.kind==="vacuum"&&r.unassigned&&!r.source&&model.level>=2)),
+    open(row){
+      if(!this.available(row)||!announcements.some(r=>r.id===row.id))return;
+      closeGuide();
+      if(row.kind==="vacuum"){
+        $("vacPairBox").open=true;$("vacId").value=row.name;$("vacCap").value="2";
+        $("vacId").focus();return;
+      }
+      guide={id:row.id,project:scope};
+      $("vacSetup").hidden=false;
+      updateGuide();focusGuide();
+    }
+  };
+  $("vacSetupClose").onclick=()=>{closeGuide();$("vacPanel").focus();};
+  $("vacUnlockButton").onclick=()=>window.openDeviceAccess();
+  $("vacChoice").onchange=()=>{$("vacKnown").value=val("vacChoice");invalidate();resetAccess();};
+  $("vacKnown").oninput=()=>{$("vacChoice").value="";invalidate();resetAccess();};
+  $("vacNewId").oninput=()=>dropDraft();
+  $("vacNew").ontoggle=()=>{if(!$("vacNew").open)dropDraft();};
+  $("vacDrop").onclick=()=>dropDraft();
+  $("vacReveal").onclick=()=>{
+    if($("vacPassword").type==="text"){mask();return;}
+    $("vacPassword").type="text";$("vacPassword").select();
+    $("vacReveal").setAttribute("aria-pressed","true");text("vacReveal","Passwort verbergen");
+  };
+  $("vacSecured").onchange=()=>{$("vacRegister").disabled=!$("vacSecured").checked;};
+  window.addEventListener("pagehide",closeGuide);
+  document.addEventListener("visibilitychange",()=>{if(document.hidden)mask();});
+  $("vacGenerate").onclick=()=>{
+    if(!guide||!model?.setup||!sourceRow())return;
+    const device=val("vacNewId").trim();
+    if(!validId(device)){
+      dropDraft("1 bis 31 Kleinbuchstaben, Ziffern oder Bindestriche verwenden. Mit Buchstabe oder Ziffer beginnen.");return;
+    }
+    if(!window.isSecureContext||!window.crypto?.subtle){
+      dropDraft("Zur Einrichtung die sichere HTTPS-Adresse von JARVIS öffnen.");return;
+    }
+    invalidate();hideConfig();dropDraft();
+    $("vacKnown").value=$("vacChoice").value="";
+    $("vacPassword").value=hex(crypto.getRandomValues(new Uint8Array(32)));
+    $("vacDraft").hidden=false;$("vacGenerate").disabled=true;
+    draftTimer=setTimeout(()=>dropDraft("Passwort verworfen. Bei Bedarf neu erzeugen."),120000);
+    $("vacReveal").focus();
+  };
+  bind("vacRegister",async()=>{
+    const mark=guide,device=val("vacNewId").trim(),robot=val("vacPassword");
+    function current(){
+      return mark&&mark===guide&&model?.setup&&sourceRow()&&$("vacNew").open&&
+        val("vacPassword")===robot&&device===val("vacNewId").trim()&&$("vacSecured").checked;
+    }
+    if(!current()||!validId(device)||!robot)return "Zugang erneut prüfen.";
+    mask();
+    const digest=hex(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(robot))));
+    if(!current())return;
+    const result=await sendAction("vacuum",{verb:"register",value:{source:mark.id,device,digest}},current);
+    if(!current())return;
+    $("stepUp").hidden=false;$("extraCode").value="";
+    let ok,code;
+    try{ok=await confirmAction(result.preview);code=val("extraCode");}
+    finally{$("stepUp").hidden=true;$("extraCode").value="";}
+    if(!ok||!panel.open||!current()){
+      if(mark===guide)dropDraft();
+      if(panel.open&&mark===guide)await sendAction("discard");
+      return "Verworfen.";
+    }
+    let out;
+    try{out=await sendAction("confirm",{token:result.token,code,robot},current);}
+    finally{
+      if(mark===guide){
+        dropDraft();$("vacKnown").value=device;
+      }
+    }
+    if(mark!==guide||!model?.setup)return;
+    $("vacNew").open=false;$("vacNewId").value="";
+    text("vacReady",out.text);
+    await connection(mark,device);
+  });
+  async function connection(mark,device){
+    if(!mark||!model?.setup||!sourceRow())return;
+    if(!validId(device)){
+      text("vacReady","Zuerst eine Kennung auswählen, eingeben oder einen Zugang anlegen.");return;
+    }
+    const result=await sendAction("vacuum",{verb:"setup",value:{source:mark.id}});
+    if(guide!==mark||choice()!==device||!model?.setup)return;
+    text("vacHost",result.host);text("vacIdentity",device);text("vacUser","robot-"+device);
+    $("vacCA").value=result.ca;$("vacConfig").hidden=false;
+    text("vacConnection","Verbindungsdaten ausblenden");
+    $("vacConnection").focus();
+  }
+  bind("vacConnection",()=>!$("vacConfig").hidden?hideConfig():connection(guide,choice()));
+  $("vacSaveCA").onclick=()=>{
+    if(guide&&model?.setup&&!$("vacConfig").hidden&&val("vacCA"))
+      download("B1-Valetudo-CA.crt",new TextEncoder().encode(val("vacCA")));
+  };
+  bind("vacCheck",async()=>{
+    const mark=guide,device=choice();
+    if(!mark||!sourceRow()||!model?.setup)return "Einrichtung erneut öffnen.";
+    if(!validId(device)){
+      invalidate("Eine vorhandene Kennung aus Kleinbuchstaben, Ziffern und Bindestrichen eingeben.");return;
+    }
+    invalidate("Aktuelle Meldung prüfen …");
+    try{
+      const result=await sendAction("vacuum",{verb:"checkPair",value:{device,source:mark.id}});
+      if(mark!==guide||!model?.setup||choice()!==device||!sourceRow())return;
+      checked=device;$("vacBind").disabled=false;
+      text("vacCheckResult",result.text);
+      checkTimer=setTimeout(()=>invalidate("Bitte die Verbindung erneut prüfen."),60000);
+    }catch(error){
+      if(mark===guide&&choice()===device)invalidate(error.message);
+    }
+  });
+  bind("vacBind",async()=>{
+    if(!guide||!sourceRow()||!checked||choice()!==checked||!model?.setup)return "Verbindung erneut prüfen.";
+    const mark=guide;
+    try{
+      return await save("pair",{device:checked,source:mark.id,cap:2},"vacuum",mark);
+    }finally{if(guide===mark)invalidate();}
+  });
   // Only the project-filtered directory supplies these hints. Keep LAN claims
   // out of the paired selector, command targets and the MQTT identity field.
   function discovered(rows,status){
+    announcements=rows;
+    const resume=guide&&model?.setup&&!$("vacUnlock").hidden;
+    updateGuide();
+    if(guide&&resume)focusGuide();
     const lan=rows.filter(r=>r.kind==="valetudo"&&r.online===true);
     const mqtt=rows.filter(r=>r.kind==="vacuum"&&r.via==="MQTT"&&r.unassigned&&r.online===true);
     const enabled=!!model?.enabled,paired=enabled&&model.devices.length>0;
@@ -116,11 +303,19 @@ window.vacuumUI=({panel,sendAction,confirmAction,bind,options,reload,val,empty,r
       const item=element("li"),network=r.kind==="valetudo";
       const label=network?[r.display||r.title,r.name?r.title:"",r.room].filter(Boolean).join(" · "):r.name;
       item.append(element("strong",label),element("small",network?r.via+" · im LAN erkannt":"MQTT · noch nicht gebunden"));
+      if(setupRobot.available(r)){
+        const setup=element("button","Einrichten");
+        setup.onclick=()=>setupRobot.open(r);
+        item.append(setup);
+      }
       $("vacFoundList").append(item);
     }
     const hint=!enabled?"Der Valetudo-Dienst auf B1 ist ausgeschaltet. Die Netzwerkerkennung funktioniert unabhängig davon.":
       unavailable?"MQTT-Geräteabfrage nicht verfügbar. Verbindung und Version des Valetudo-Dienstes auf B1 prüfen.":
-      mqtt.length?"Zum Koppeln die gewünschte MQTT-Kennung unter „Roboter und Freigabe“ bestätigen.":
+      status==="waiting"?"Warte auf den Valetudo-Dienst auf B1. Bei anhaltender Wartezeit den Dienst prüfen.":
+      lan.length&&lan.every(r=>r.bound)&&!mqtt.length?"Die angezeigten LAN-Funde sind bereits zugeordnet.":
+      status==="setup"?"Am LAN-Fund „Einrichten“ wählen. Die automatische Anzeige von MQTT-Meldungen ist gesperrt.":
+      mqtt.length?"Zum Koppeln am passenden Fund „Einrichten“ wählen oder eine bestehende Kennung unter „Roboter und Freigabe“ bestätigen.":
       paired?"Die Netzwerkankündigung allein lässt sich keiner MQTT-Kennung sicher zuordnen.":
       "Noch keine aktuelle MQTT-Meldung. Für Karte und Steuerung den lokalen B1-Broker in Valetudo einrichten.";
     text("vacFoundHint",hint);
@@ -217,6 +412,8 @@ window.vacuumUI=({panel,sendAction,confirmAction,bind,options,reload,val,empty,r
   }
   function render(s){
     const changed=scope!==s.project;
+    canSetup=!!s.deviceSetup;
+    if(changed||!canSetup||!s.vacuum?.enabled)closeGuide();
     if(changed)$("vacId").value="";
     model=s.vacuum;scope=s.project;floor=s.nodes.rooms;
     if(!model?.enabled){leave();empty("vacSelect");return;}
@@ -233,14 +430,17 @@ window.vacuumUI=({panel,sendAction,confirmAction,bind,options,reload,val,empty,r
     $("vacPairBox").open=!model.devices.length;
     select();
   }
-  async function save(verb,params={},action="vacuum"){
+  async function save(verb,params={},action="vacuum",mark=null){
     const result=await sendAction(action,{verb,value:{device:dev(),...params}});
     if(!result.token)return result.text;
     $("stepUp").hidden=false;$("extraCode").value="";
     let ok,code;
     try{ok=await confirmAction(result.preview);code=val("extraCode");}
     finally{$("stepUp").hidden=true;$("extraCode").value="";}
-    if(!ok||!panel.open){if(panel.open)await sendAction("discard");return "Verworfen.";}
+    if(!ok||!panel.open||mark&&(mark!==guide||!checked||checked!==params.device)){
+      if(panel.open)await sendAction("discard");
+      return "Verworfen.";
+    }
     const out=await sendAction("confirm",{token:result.token,code});
     if(action==="survey"&&verb==="export"){
       download("B1-Grundriss.sh3d",Uint8Array.from(atob(out.blob),v=>v.charCodeAt(0)));
@@ -258,7 +458,14 @@ window.vacuumUI=({panel,sendAction,confirmAction,bind,options,reload,val,empty,r
   };
   for(const b of $("vacBasic").querySelectorAll("button"))
     b.onclick=()=>run(()=>save("command",{command:{action:b.dataset.vac}}));
-  bind("vacPair",()=>save("pair",{device:val("vacId").trim(),cap:Number(val("vacCap"))}));
+  bind("vacPair",()=>{
+    const device=val("vacId").trim();
+    if(!validId(device)){
+      const error=new Error("Bindung nicht möglich. Vorhandene MQTT-Kennung mit 1 bis 31 Kleinbuchstaben, Ziffern oder Bindestrichen eingeben. Mit Buchstabe oder Ziffer beginnen. Es wurde kein Fahrbefehl gesendet.");
+      error.field=$("vacId");throw error;
+    }
+    return save("pair",{device,cap:Number(val("vacCap"))});
+  });
   bind("vacLimit",()=>save("limit",{cap:Number(val("vacCap"))}));
   bind("vacForget",()=>save("forget"));
   bind("vacLink",()=>save("link",{id:val("vacSegment"),name:val("vacRoom")}));
@@ -274,5 +481,5 @@ window.vacuumUI=({panel,sendAction,confirmAction,bind,options,reload,val,empty,r
   bind("vacDisarm",()=>save("disarm"),true);
   document.addEventListener("visibilitychange",()=>document.hidden?leave():enter());
   setInterval(poll,3000);
-  return {reset,render,leave,enter,marker,discovered};
+  return {reset,render,leave:()=>{closeGuide();leave();},enter,marker,discovered,setupRobot};
 };

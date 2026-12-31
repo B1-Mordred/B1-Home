@@ -900,9 +900,73 @@
         <ul id="vacFoundList" aria-label="Aktuelle Valetudo-Meldungen"></ul>
         <p id="vacFoundHint"></p>
       </div>
+      <section id="vacSetup" hidden tabindex="-1" aria-labelledby="vacSetupTitle">
+        <div class="vacHeader">
+          <div><small>SAUGROBOTER EINRICHTEN</small><h3 id="vacSetupTitle"></h3></div>
+          <button id="vacSetupClose">Schließen</button>
+        </div>
+        <p id="vacSource"></p>
+        <div id="vacUnlock">
+          <p>Gib die lokale Geräteeinrichtung für fünf Minuten frei. Die Werkzeugstufen bleiben unverändert.</p>
+          <button id="vacUnlockButton">Einrichtung freigeben</button>
+        </div>
+        <div id="vacGuide" hidden>
+          <h4>1 · Zugang wählen</h4>
+          <p>Wähle die Kennung aus Valetudo oder gib sie ein. Ein vorhandener B1-Zugang bleibt gültig.</p>
+          <div class="row">
+            <label id="vacChoiceLabel">Aktuelle MQTT-Meldungen<select id="vacChoice"></select></label>
+            <label>Bekannte Kennung<input id="vacKnown" maxlength="31" placeholder="sauger" autocapitalize="none" spellcheck="false" autocomplete="off"></label>
+          </div>
+          <details id="vacNew">
+            <summary>Neuen MQTT-Zugang anlegen</summary>
+            <p>Nur für einen Roboter ohne B1-Zugang. Der Zugang bleibt an dieses Projekt und den gewählten Fund gebunden. Das Löschen einer Projektbindung entfernt den Zugang nicht.</p>
+            <div class="row">
+              <label>Neue MQTT-Kennung<input id="vacNewId" maxlength="31" placeholder="z. B. sauger-flur" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+              <button id="vacGenerate">Passwort erzeugen</button>
+            </div>
+            <div id="vacDraft" hidden>
+              <p>Das Passwort wird hier für höchstens zwei Minuten angezeigt. Sichere es jetzt. JARVIS zeigt es später nicht erneut an.</p>
+              <div class="row">
+                <label>Roboterpasswort<input id="vacPassword" type="password" readonly autocomplete="off" spellcheck="false"></label>
+                <button id="vacReveal" aria-pressed="false">Passwort anzeigen</button>
+              </div>
+              <label class="toggle"><input id="vacSecured" type="checkbox" autocomplete="off">Passwort sicher abgelegt</label>
+              <div class="row">
+                <button id="vacRegister" disabled>Zugang prüfen und anlegen</button>
+                <button id="vacDrop">Verwerfen</button>
+              </div>
+            </div>
+            <p id="vacRegistration" role="status"></p>
+          </details>
+          <h4>2 · MQTT am Roboter</h4>
+          <p id="vacReady" role="status"></p>
+          <button id="vacConnection">Verbindungsdaten anzeigen</button>
+          <div id="vacConfig" hidden>
+            <p>Öffne in der lokalen Valetudo-Oberfläche des Roboters die MQTT-Einstellungen. Trage die folgenden Werte und das gesicherte Roboterpasswort ein. Aktiviere TLS mit Zertifikatsprüfung und speichere.</p>
+            <dl>
+              <dt>B1-Adresse</dt><dd id="vacHost"></dd>
+              <dt>Port</dt><dd>8884</dd>
+              <dt>Benutzer</dt><dd id="vacUser"></dd>
+              <dt>Kennung</dt><dd id="vacIdentity"></dd>
+              <dt>Topic-Präfix</dt><dd>valetudo</dd>
+              <dt>Home Assistant</dt><dd>Erkennung aus</dd>
+            </dl>
+            <label>Öffentliches CA-Zertifikat (PEM)<textarea id="vacCA" rows="3" readonly spellcheck="false"></textarea></label>
+            <div class="row"><button id="vacSaveCA">Zertifikat speichern</button></div>
+          </div>
+          <h4>3 · Verbindung und Zuordnung</h4>
+          <p>Vergleiche die Kennung am Roboter. Der Netzwerkfund allein bestätigt die Zuordnung nicht.</p>
+          <div class="row">
+            <button id="vacCheck">Verbindung prüfen</button>
+            <button id="vacBind" disabled>Auf Stufe 2 binden</button>
+          </div>
+          <p id="vacCheckResult" role="status"></p>
+          <small>Keine Fahrt, kein Ortungston. Bedienung und Automatik brauchen eigene Freigaben.</small>
+        </div>
+      </section>
       <details id="vacPairBox">
         <summary>Roboter und Freigabe</summary>
-        <p>Hier bindest du einen vorhandenen B1-Zugang an dieses Projekt. Die Kennung steht in den MQTT-Einstellungen des Roboters. Gib hier kein Passwort ein.</p>
+        <p>Hier bindest du einen vorhandenen B1-Zugang an dieses Projekt. Gib hier kein Passwort ein. Für einen neuen Zugang wähle am Fund <strong>Einrichten</strong>.</p>
         <div class="row"><label>Vorhandene MQTT-Kennung<input id="vacId" maxlength="31" placeholder="sauger" autocapitalize="none" spellcheck="false" autocomplete="off"></label>
           <label>Gerätestufe<select id="vacCap"></select></label><button id="vacPair">Binden</button>
           <button id="vacLimit">Stufe für Auswahl ändern</button><button id="vacForget">Bindung löschen</button></div>
