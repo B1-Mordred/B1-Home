@@ -64,6 +64,15 @@ class Organizer(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(dayplan.deadline(phrase,t(23))["due"],0)
         self.assertEqual(dayplan.deadline("Bitte bis morgen um 09:00 liefern.",t(23))["due"],t(24,9))
 
+    def test_alternative_dates_and_parts_of_day_stay_open(self):
+        for phrase in ("04.01.2027 oder 05.01.2027","04.01.2027 um 9 Uhr oder 05.01.2027",
+                       "heute oder alternativ morgen","morgen Mittag","heute Morgen",
+                       "morgen früh","morgen am Nachmittag","morgen Abend"):
+            with self.subTest(phrase=phrase):
+                info=dayplan.deadline("Bitte bis "+phrase+" abgeben.",t(23,8))
+                self.assertEqual(info["due"],0)
+                self.assertIn("Entwurf",info["timing"])
+
     def test_only_date_without_time_gets_the_default(self):
         default=dayplan.deadline("Bitte bis morgen liefern.",t(23))
         self.assertIn("Voreinstellung",default["timing"])

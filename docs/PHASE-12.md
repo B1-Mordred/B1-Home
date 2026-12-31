@@ -154,3 +154,7 @@ Wird ein einzeln erledigter Termin wieder geöffnet, kann seine ausstehende erst
 
 Die Tagesplanung berücksichtigt die gleichen bereits reservierten Fokuszeiten
 wie die Wochenplanung. Zeiten nach der Frist der Aufgabe zählen dabei nicht.
+
+Bei alternativen Daten und Tagesabschnitten wie „bis morgen Mittag“ bleibt
+die Frist im Entwurf offen. Bei einem eindeutigen Datum ohne Zeitangabe
+zeigt JARVIS die Voreinstellung 17 Uhr an.

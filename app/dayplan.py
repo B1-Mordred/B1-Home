@@ -318,10 +318,10 @@ def deadline_parts(line,dates,clocks):
     date=targets[0] if targets else dates[0]
     nearby=[clock for clock in clocks if clock.start()>=date.end() and
             re.fullmatch(r"[\s,]*(?:(?:um|bis|at)\s+)?",line[date.end():clock.start()],re.I)]
+    if (len(dates)>1 or len(clocks)>1) and re.search(r"\b(?:oder|alternativ|or)\b",line,re.I):
+        return None,None
     if not clocks:
         return date,None
-    if len(clocks)>1 and re.search(r"\b(?:oder|alternativ)\b",line,re.I):
-        return None,None
     if marked_times:
         if targets and marked_times!=nearby:
             return None,None
@@ -347,6 +347,9 @@ def deadline(line,base):
         choices=" / ".join(m[0] for m in sorted(dates+clocks,key=lambda m:m.start()))
         return dict(due=0,timing="Frist im Entwurf festlegen · "+choices)
     date=selected[0]
+    if not clock and re.match(r"[\s,]*(?:am\s+)?(?:früh|morgens?|vormittags?|mittags?|"
+                              r"nachmittags?|abends?|nachts?|mitternacht)\b",line[selected.end():],re.I):
+        return dict(due=0,timing="Uhrzeit im Entwurf festlegen · "+date)
     if not clock and re.search(r"\bUhr\b|\bum\s+\d|\d:\d",line,re.I):
         return dict(due=0,timing="Uhrzeit prüfen")
     if clock and re.search(r"\b(?:vor|nach|ab|gegen)\s*$",line[:clock.start()],re.I):
