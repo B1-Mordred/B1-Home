@@ -220,6 +220,12 @@ class Operations:
             if k!="card" and not current:
                 raise ValueError()
             if k=="card":
+                # Validate permission before disclosing a conflict. An obsolete form may
+                # no longer map to a unique local time after the other edit.
+                if current and a.get("rev")!=current["rev"]:
+                    self.require(p,dict(kind=k,level=n,tools=[CARD_TOOL[current["kind"]]],
+                                        cap=authority.level(a.get("cap",2)),epoch=self.d.policy.view(p)["epoch"]))
+                    raise personal.CardChanged()
                 fields=a["item"].copy()
                 fields.pop("completed",None)
                 if current and current.get("completed"):
@@ -305,7 +311,7 @@ class Operations:
         q=dict(kind=k,id=i,level=3 if auto and k in PRODUCTS else n,tools=tools,cap=authority.level(a.get("cap",2)),
                epoch=self.d.policy.view(p)["epoch"],**extra)
         self.require(p,q)
-        if i and k in ("card","purge","deliver") and a.get("rev")!=q["rev"]:
+        if i and k in ("purge","deliver") and a.get("rev")!=q["rev"]:
             raise personal.CardChanged()
         return q
 

@@ -66,6 +66,21 @@ class Organizer(unittest.IsolatedAsyncioTestCase):
                 with self.assertRaises(ValueError):
                     pe.card(dict(event,allDay=False))
 
+    async def test_stale_event_reports_conflict_before_converting_ambiguous_wall_time(self):
+        for start,end in (("20271031T003000Z","20271031T020000Z"),("20270113T101515","20270113T101545")):
+            raw=("BEGIN:VCALENDAR\nVERSION:2.0\nBEGIN:VEVENT\nSUMMARY:Zeitprobe\n"
+                 f"DTSTART:{start}\nDTEND:{end}\nEND:VEVENT\nEND:VCALENDAR")
+            original=pe.calendar(raw.encode())[0]
+            saved=pe.save(self.db,self.p,original)
+            draft=dict(original,title="Alter Entwurf")
+            for key in ("due","end"):
+                draft[key]=datetime.fromtimestamp(original[key],pe.ZONE).strftime("%Y-%m-%dT%H:%M")
+            await self.act("card",id=saved["id"],rev=saved["rev"],
+                           item=dict(original,due=t(20,10),end=t(20,11)))
+            with self.assertRaises(pe.CardChanged):
+                await self.ask("card",id=saved["id"],rev=saved["rev"],item=draft)
+            self.assertEqual(pe.get(self.db,self.p,saved["id"])["due"],t(20,10))
+
     async def test_event_rename_preserves_seconds_and_exact_calendar_exceptions(self):
         for start,end,skip in (("20270113T101545","20270113T105534",""),
                                ("20270113T101515","20270113T101545",""),
