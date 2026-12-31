@@ -50,7 +50,8 @@ def validate(cfg):
 
 def intervals(rows,now,cfg,days):
     day=datetime.fromtimestamp(now,pe.ZONE).replace(tzinfo=None,hour=0,minute=0,second=0,microsecond=0)
-    busy=cal.events(rows,now-3600,now+(days+1)*cal.DAY)
+    # A short list of free slots must still account for the weekly reservations.
+    busy=cal.events(rows,now-3600,now+(max(days,8)+1)*cal.DAY)
     margin=60*cfg["buffer"]
     windows=[]
     for n in range(days):

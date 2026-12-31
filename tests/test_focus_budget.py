@@ -32,6 +32,16 @@ class Organizer(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(pe.items(self.db,self.p)),2)
         self.assertTrue(dayplan.risks(self.db,self.p,t(23,7,35)))
 
+    async def test_daily_plan_counts_future_weekly_reservations_before_deadline(self):
+        await self.act("card",item=dict(kind="task",title="Prototyp",minutes=60,due=t(27,16)))
+        ident=pe.items(self.db,self.p)[0]["id"]
+        for day in (28,25):
+            await self.act("card",item=dict(kind="event",title="Fokus · Prototyp",
+                                             parent=ident,due=t(day,9),end=t(day,10)))
+            plan=await dayplan.day(self.d,self.p,now=t(23,7,30))
+            self.assertEqual(bool(plan["blocks"]),day==28)
+        self.assertEqual(plan["focus"],[dict(id=ident,reserved=3600,remaining=0,overlap=0)])
+
     def test_partial_nested_adjacent_and_excluded_instances(self):
         task=dict(pe.card(dict(kind="task",title="Probe",minutes=120,due=t(23,10))),id=1,rev="one")
         def event(start,end,**options):

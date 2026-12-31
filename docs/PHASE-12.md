@@ -151,3 +151,6 @@ Die automatisierten Tests verwenden synthetische Nachrichten und Kalender, simul
 Die Besprechungsvorbereitung und die Mailsuche prüfen die Projektfreigabe nach der lokalen Vorverarbeitung erneut. Ein Widerruf verhindert die anschließende Quellensuche und die Erstellung einer Agenda. Bei einer zwischenzeitlich geänderten Planung eine neue Vorschau aufrufen. Das gilt auch, wenn der erste Fokusblock inzwischen begonnen hat.
 
 Wird ein einzeln erledigter Termin wieder geöffnet, kann seine ausstehende erste Erinnerung noch eintreffen, solange er nicht beendet ist. Eine bereits gemeldete Folge wird dabei nicht erneut gemeldet.
+
+Die Tagesplanung berücksichtigt die gleichen bereits reservierten Fokuszeiten
+wie die Wochenplanung. Zeiten nach der Frist der Aufgabe zählen dabei nicht.
