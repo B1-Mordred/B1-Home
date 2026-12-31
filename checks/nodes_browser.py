@@ -20,6 +20,20 @@ import test_integration as integration
 class Browser(baseline.Browser):
     test_initiative = None
 
+    async def check_assignment_fields(self, page):
+        original = page.viewport_size
+        for width in (320, 390, 768, 1380):
+            await page.set_viewport_size(dict(width=width, height=844))
+            self.assertTrue(await page.eval_on_selector("#discoveryEdit", """box => {
+                const fields = [...box.querySelectorAll("input,select")].filter(e => e.offsetWidth);
+                const last = Math.max(...fields.map(e => e.getBoundingClientRect().bottom));
+                const buttons = [...box.querySelectorAll("button")].filter(e => e.offsetWidth);
+                return box.scrollWidth <= box.clientWidth + 1 && fields.length >= 3 &&
+                    fields.every(e => e.clientWidth >= 145 && e.scrollWidth <= e.clientWidth + 1) &&
+                    buttons.length && buttons.every(b => b.getBoundingClientRect().top >= last);
+            }"""), width)
+        await page.set_viewport_size(original)
+
     async def check_recovery(self, page):
         from app.nodes import catalog
         desk, project = self.front.desk, "Allgemein"
@@ -975,6 +989,11 @@ class Browser(baseline.Browser):
                     await page.click(selector)
                 await page.fill("#deviceCode", code)
                 await page.click("#deviceUnlock")
+                await page.locator('#discoveryList button:has-text("Bearbeiten")').click()
+                await expect(page.locator("#discoveryName")).to_have_value("Tisch")
+                await expect(page.locator("#discoveryRoom")).to_have_value("Büro")
+                await expect(page.locator("#discoveryForget")).to_be_visible()
+                await self.check_assignment_fields(page)
                 await page.fill("#shPassword", "test-only")
                 await page.check("#shStore")
                 await page.click("#shPair")
@@ -1237,12 +1256,21 @@ class Browser(baseline.Browser):
                     await page.fill("#discoveryRoom", "Wohnzimmer")
                     await page.fill("#discoveryNote", "Links am Fenster")
                     await page.select_option("#discoveryVisual", "ks7090")
+                    await expect(page.locator("#discoveryForget")).to_be_hidden()
+                    await self.check_assignment_fields(page)
                     await page.click("#discoverySave")
                     await confirm("Fernseher")
                     await page.wait_for_selector('#discoveryList:has-text("Fernseher · Wohnzimmer")')
                     await expect(page.locator("#discoveryList")).to_contain_text("Samsung UE49KS7090")
                     await expect(page.locator("#discoveryList")).to_contain_text("Links am Fenster")
                     self.assertIn("Nur Ankündigungsstatus", await page.text_content("#discoveryList"))
+                    await page.locator('#discoveryList button:has-text("Bearbeiten")').click()
+                    await expect(page.locator("#discoveryName")).to_have_value("Fernseher")
+                    await expect(page.locator("#discoveryRoom")).to_have_value("Wohnzimmer")
+                    await expect(page.locator("#discoveryNote")).to_have_value("Links am Fenster")
+                    await expect(page.locator("#discoveryVisual")).to_have_value("ks7090")
+                    await expect(page.locator("#discoveryForget")).to_be_visible()
+                    await self.check_assignment_fields(page)
                     await page.select_option("#discoveryFilter", "new")
                     self.assertNotIn("Fernseher", await page.text_content("#discoveryList"))
                     await page.select_option("#discoveryFilter", "all")

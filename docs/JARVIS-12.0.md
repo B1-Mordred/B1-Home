@@ -34,7 +34,7 @@ Der Abgleich dient ausschließlich der Ausblendung. Auf andere Kennungen gehen w
 
 ## Gleichnamige Geräte unterscheiden
 
-Wähle bei einem Fund **Benennen** oder **Bearbeiten**. Trage Name, Raum und bei Bedarf eine **Kurzbeschreibung** mit bis zu 120 Zeichen ein. So kannst du zwei „Fernseher“ im Wohnzimmer und in der Küche anhand von „Am Fenster“ und „Über dem Tisch“ unterscheiden. Bestätige die Zuordnung mit dem Anmeldecode. Adressen und Zugangsdaten gehören nicht in diese Felder.
+Wähle bei einem Fund **Benennen** oder **Bearbeiten**, bei einem neuen Shelly oder Tuya-Gerät als Admin **Einrichten**. Trage Name, Raum und bei Bedarf eine **Kurzbeschreibung** mit bis zu 120 Zeichen ein. So kannst du zwei „Fernseher“ im Wohnzimmer und in der Küche anhand von „Am Fenster“ und „Über dem Tisch“ unterscheiden. Auf schmalen Bildschirmen stehen die Felder untereinander. Wähle darunter **Zuordnung speichern** und bestätige mit dem Anmeldecode. Adressen und Zugangsdaten gehören nicht in diese Felder.
 
 JARVIS behält die Angaben für dieselbe Gerätekennung im Projekt über neue Suchrunden und Updates hinweg. Ältere Einträge bleiben erhalten. Zum Löschen der Beschreibung leere das Feld und speichere erneut. **Zuordnung entfernen** löscht auch den gespeicherten Namen und Raum. Bei eingerichteten Geräten bearbeitest du die Angaben im jeweiligen Gerätebereich. Bei fest zugeordneten Mediengeräten ergänzt das Verzeichnis fehlende Angaben aus der Mediathek. Eine übereinstimmende Netzwerkadresse allein reicht dafür nicht aus.
 

@@ -748,11 +748,13 @@
       <div id="discoveryList" aria-label="Geräte und Dienste"></div>
       <div id="discoveryEdit" hidden>
         <strong id="discoverySelected"></strong>
-        <div class="row">
+        <div class="discoveryFields">
           <label>Name<input id="discoveryName" maxlength="44" placeholder="Regal"></label>
           <label>Raum<input id="discoveryRoom" maxlength="44" placeholder="Wohnzimmer"></label>
           <label>Kurzbeschreibung<input id="discoveryNote" maxlength="120" autocomplete="off" placeholder="z. B. links am Fenster"></label>
           <label id="discoveryVisualLabel" hidden>3D-Darstellung<select id="discoveryVisual"></select></label>
+        </div>
+        <div class="row">
           <button id="discoverySave">Zuordnung speichern</button>
           <button id="discoveryForget">Zuordnung entfernen</button>
         </div>
