@@ -82,6 +82,13 @@ def current_devices(restored, previous=None):
     layouts = {
         "node_devices": binding,
         "vacuums": binding,
+        # Source consent and the decryption key belong to the current gateway.
+        # An older copy must not restore a revoked key or re-enable a nightly job.
+        "cinema_catalogs": (
+            "project,source,binding,secret,night,attempted,started",
+            "project TEXT,source TEXT,binding TEXT,secret TEXT,night INTEGER,"
+            "attempted TEXT,started INTEGER,PRIMARY KEY(project,source)",
+        ),
         "node_revoke": ("device,binding", "device TEXT PRIMARY KEY,binding TEXT"),
         "node_releases": ("project,device,version,body,tested",
                           "project TEXT,device TEXT,version TEXT PRIMARY KEY,body TEXT,tested INTEGER"),

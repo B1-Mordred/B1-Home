@@ -39,7 +39,7 @@ Die Einrichtung erlaubt gezielt gestartete Kopplungen und Verbindungstests. Fern
 
 **NAS-Freigabe** listet freie, direkt unter dem Medienverzeichnis eingebundene Ordner mit gültiger Kennung. Die folgenden Kommandozeilenwege bleiben als Alternative erhalten.
 
-Der Mediendienst speichert Ergänzungen in `.local/cinema/pairs/media.json` und Plex-Zugangsschlüssel separat im selben privaten Verzeichnis. Diese Daten gehören weder ins Repository noch in Diagnoseberichte. Die Installation in `connections/config.json` bleibt erhalten. Bei solchen Einträgen lassen sich im Assistenten nur Sprachrechte überschreiben. Veränderte Verbindungsdaten in der Installationsdatei erfordern eine erneute Rechteprüfung.
+Der Mediendienst speichert Ergänzungen in `.local/cinema/pairs/media.json` und Plex-Zugangsschlüssel separat im selben privaten Verzeichnis. Diese Daten gehören weder ins Repository noch in Diagnoseberichte. Die Installation in `connections/config.json` bleibt erhalten. Bei solchen Einträgen lassen sich im Assistenten die Sprachrechte und bei Plex zusätzlich die [Katalogfreigabe](#lokalen-plex-katalog-freigeben) ändern. Veränderte Verbindungsdaten in der Installationsdatei erfordern eine erneute Rechteprüfung.
 
 ### Plex über die Oberfläche einrichten
 
@@ -84,7 +84,7 @@ Eine Speicherung über Neustarts und Updates hinweg ist für jede Plex-Quelle zu
 
 **Störung und Widerruf.** Bei einer Unterbrechung zeigt JARVIS den letzten vollständigen Stand mit Datum und Warnung an. Eine unvollständige Fassung ersetzt ihn nicht. Bei einer Zugriffsverweigerung durch Plex oder dem Wegfall einer zuvor verfügbaren Bibliothek sperrt JARVIS den Stand, sobald es den Entzug bei einem Serverabruf erkennt. Lokale Suchen allein können Änderungen auf dem Server nicht erkennen. Prüfe das Konto, schalte den Katalog aus und gib ihn bei Bedarf erneut frei. Zum Beenden des Nachtabrufs genügt es, das zweite Häkchen zu entfernen und zu speichern. **Katalog löschen** widerruft die Speicherung und entfernt den lokalen Stand. Auch das Entfernen der Quelle und das Löschen der Projektdaten widerrufen diese Freigabe.
 
-**Speicher und Updates.** Der Mediendienst legt pro Freigabe eine SQLCipher-Datei im bestehenden privaten Verzeichnis `.local/cinema/pairs` an. Sie enthält Katalogdaten und interne Medienkennungen. Medien, Bilddateien, Zugangsdaten und Wiedergabepositionen werden daraus ausgeschlossen. Den individuellen Schlüssel verwahrt die verschlüsselte Projektdatenbank des Webdienstes. Bei Updates beide Datenbereiche gemeinsam erhalten. Bei einem Ausfall des Mediendienstes kann nach Widerruf eine verschlüsselte Restdatei verbleiben. Bereits angelegte Sicherungen unterliegen weiterhin ihrer eigenen Aufbewahrung.
+**Speicher und Updates.** Der Mediendienst legt pro Freigabe eine SQLCipher-Datei im bestehenden privaten Verzeichnis `.local/cinema/pairs` an. Sie enthält Katalogdaten und interne Medienkennungen. Medien, Bilddateien, Zugangsdaten und Wiedergabepositionen werden daraus ausgeschlossen. Den individuellen Schlüssel verwahrt die verschlüsselte Projektdatenbank des Webdienstes. Bei Updates beide Datenbereiche gemeinsam erhalten. Eine [Wiederherstellung](SICHERUNGSINVENTAR.md) verwendet nur die aktuellen Freigaben und Nachtoptionen. Fehlen diese, musst du den Katalog erneut freigeben und einlesen. Bei einem Ausfall des Mediendienstes kann nach Widerruf eine verschlüsselte Restdatei verbleiben. Bereits angelegte Sicherungen unterliegen weiterhin ihrer eigenen Aufbewahrung.
 
 ### Einrichtung per Sprache
 

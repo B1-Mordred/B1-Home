@@ -173,6 +173,28 @@ class Vault(unittest.TestCase):
                 self.assertEqual(db.execute("SELECT project, device, json_extract(body, '$.cap') FROM vacuums")
                                  .fetchall(), [("B", "lock", 0)])
 
+    def test_restore_cannot_reactivate_archived_plex_grants(self):
+        from app.cinema import nightly
+
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            key = root / "master"
+            key.write_text("ab" * 32)
+            with (closing(storage.sealed(root / "old.db", key)) as old,
+                  closing(storage.sealed(root / "current.db", key)) as current):
+                for db in (old, current):
+                    db.executescript(nightly.SCHEMA)
+                old.executemany("INSERT INTO cinema_catalogs VALUES(?,?,?,?,?,?,?)", [
+                    ("A", "discarded", "test1", "a" * 64, 1, "", 0),
+                    ("B", "kept", "test2", "b" * 64, 1, "", 0),
+                ])
+                active = ("B", "kept", "test3", "c" * 64, 0, "2026-12-01", 100)
+                current.execute("INSERT INTO cinema_catalogs VALUES(?,?,?,?,?,?,?)", active)
+                backup.current_devices(old, current)
+                self.assertEqual(old.execute("SELECT * FROM cinema_catalogs").fetchall(), [active])
+                backup.current_devices(old)
+                self.assertEqual(old.execute("SELECT count(*) FROM cinema_catalogs").fetchone()[0], 0)
+
     def test_older_restore_cannot_auto_enroll_without_live_wled_tables(self):
         import sqlite3
         with closing(sqlite3.connect(":memory:")) as db:
