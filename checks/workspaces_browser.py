@@ -193,6 +193,14 @@ class Browser(baseline.Browser):
                         ['management','manageResults'].every(id=>$(id).scrollWidth<=$(id).clientWidth+1)&&
                         $('manageStop').getBoundingClientRect().height>0;
                     }"""), w)
+                for term,route in (("Tuya","nodes#tyPanel"),("Shelly","nodes#shPanel"),
+                                   ("Material und Bestand","inventory#invMaterials"),
+                                   ("Inventarwerkstatt","inventory#invWorkbench")):
+                    await page.fill("#manageSearch",term)
+                    await page.click(f'[data-route="{route}"]')
+                    await expect(page.locator("#manageHint")).to_be_focused()
+                    await expect(page.locator("#manageHint")).to_contain_text(term)
+                    await page.click("#manageOpen")
                 await page.click('#manageTabs button:has-text("Geräte und Räume")')
                 for term in ("Gerätefreigabe", "Bedienfreigabe", "Fernseher", "TV", "bedienen"):
                     await page.fill("#manageSearch", term)

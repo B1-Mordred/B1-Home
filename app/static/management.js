@@ -30,6 +30,7 @@ window.management=(()=>{
     [2,"Gerät","Smart Home","Hausautomation und Home Assistant.","nodes#house"],
     [2,"Gerät","WLED","Licht und Effekte konfigurieren.","nodes#wledPanel"],
     [2,"Gerät","Saugroboter","Valetudo, Karten und Geräteverbindung.","nodes#vacPanel"],
+    [2,"Gerät","Tuya und Smart Life","Lokale Geräte, Einrichtung und Messwerte.","nodes#tyPanel"],
     [2,"Gerät","Shelly","Schalter, Messwerte und Energiedaten.","nodes#shPanel"],
     [2,"Gerät","Sensoradapter","Messwerte, Treiber und Versionen.","nodes#adapterPanel"],
     [2,"Gerät","ESP und Knoten","Hardware zuordnen und Ausgänge einrichten.","nodes#nodeSetup"],
@@ -154,24 +155,53 @@ window.management=(()=>{
     else search.focus();
     last=null;
   }
+  const prerequisites={
+    wledPanel:"WLED · Leuchtendienst und verfügbare Leuchten im Geräteverzeichnis prüfen.",
+    vacPanel:"Saugroboter · Valetudo-Dienst und eingerichtete Sauger prüfen.",
+    shPanel:"Shelly · Geräteverzeichnis und lokale Einrichtung prüfen.",
+    tyPanel:"Tuya und Smart Life · Geräteverzeichnis und lokale Einrichtung prüfen.",
+    nodeSetup:"ESP und Knoten · zuerst die Verfügbarkeit des Knotendienstes prüfen.",
+    invMaterials:"Material und Bestand · eine Stückliste in der Werkstatt hinterlegen.",
+    invWorkbench:"Inventarwerkstatt · Artikel auswählen und verfügbare Knoten im Projektzwilling prüfen."
+  };
+  function clearHint(){
+    cancelFocus();
+    $("manageHint")?.remove();
+  }
   // Focus a lazily populated control once. Never steal focus after another user action.
   function reveal(section,id,mark){
-    const target=$(id),desk=$("desk");
-    if(!target)return;
+    clearHint();
+    const desk=$("desk");
+    const current=()=>ticket===mark&&active&&!document.hidden&&desk.open&&desk.dataset.section===section&&
+      !document.querySelector("dialog:modal");
     const observer=new MutationObserver(focus);
     const stop=()=>{
       observer.disconnect();
       clearTimeout(timer);
       for(const event of ["pointerdown","keydown"])document.removeEventListener(event,stop,true);
     };
-    const timer=setTimeout(stop,4000);
+    const timer=setTimeout(()=>{
+      stop();
+      if(!current())return;
+      const hint=element("div",undefined,"card");
+      hint.id="manageHint";hint.tabIndex=-1;
+      hint.append(element("p",prerequisites[id]||"Bereich derzeit nicht verfügbar. Projekt und Freigaben prüfen."));
+      const next=section==="nodes"?"discoveryPanel":section==="inventory"?"invSearch":"";
+      if(next&&next!==id&&$(next)&&!$(next).closest("[hidden]")){
+        hint.append(actionButton(section==="nodes"?"Geräteverzeichnis anzeigen":"Artikel auswählen",()=>{
+          if(current())reveal(section,next,mark);
+        }));
+      }
+      $(section).prepend(hint);
+      hint.focus();
+    },prerequisites[id]?900:4000);
     cancelFocus=stop;
     for(const event of ["pointerdown","keydown"])document.addEventListener(event,stop,true);
     observer.observe(desk,{attributes:true,attributeFilter:["hidden","open","data-section"],subtree:true,childList:true});
     function focus(){
-      if(ticket!==mark||!active||document.hidden||!desk.open||desk.dataset.section!==section||
-         document.querySelector("dialog:modal")){stop();return;}
-      if(target.closest("[hidden]"))return;
+      if(!current()){stop();return;}
+      const target=$(id);
+      if(!target||target.closest("[hidden]"))return;
       for(let d=target.closest("details");d;d=d.parentElement.closest("details"))d.open=true;
       const item=target.matches("details")?target.querySelector("summary"):target;
       if(!item?.getClientRects().length)return;
@@ -276,5 +306,5 @@ window.management=(()=>{
       return window.openDeviceAccess("manual",id);
     });
   }
-  return {scope,update,profile,session(ok){discard();$("manageOpen").hidden=!ok;}};
+  return {scope,update,profile,clearHint,session(ok){discard();$("manageOpen").hidden=!ok;}};
 })();

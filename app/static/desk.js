@@ -57,7 +57,7 @@
   const navigation=window.projectNavigation(sections),views=window.workspaceViews(panel);
   const show=(id,modelPath="")=>{
     if(!panel.open)return;
-    if(panel.dataset.section!==id){sectionVersion++;info("");gallery.close();}
+    if(panel.dataset.section!==id){window.management?.clearHint();sectionVersion++;info("");gallery.close();}
     if(id!=="power")window.dialogLearning?.close();
     if(id!=="tools")clearScreenText();
     if(panel.dataset.section==="dimensions"&&id!=="dimensions")measures.clear();
@@ -112,6 +112,7 @@
   }
   $("deskOverview").onclick=()=>{show("overview");$("deskTitle").focus({preventScroll:true});};
   function reset(){
+    window.management?.clearHint();
     renderDeviceSetup(null);
     window.cancelSetting($("editor"));
     submittedGoal="";capDraft=null;policyStale=false;

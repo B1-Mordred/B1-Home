@@ -11,6 +11,10 @@ Suche nach Gerätefreigabe, Bedienfreigabe, TV oder Fernseher. Die Suche nach
 „Projektstufe“ führt zu **Autonomie und Werkzeuge**. Gibt es im gewählten
 Bereich keinen Treffer, behält **In allen Bereichen suchen** den Suchtext.
 
+Für **Tuya und Smart Life** führen beide Namen in den Gerätebereich.
+Fehlt das Bedienfeld für ein Gerät oder ein Inventareintrag, zeigt JARVIS
+die nächsten Schritte. Beim Öffnen der Karte wird kein Gerät gekoppelt.
+
 ## Wege ab der Startseite
 
 Die Zahlen zählen Navigationsschritte bei bestehender Anmeldung, sichtbaren Reitern und dem richtigen Projekt. Eine zusätzliche Gruppenwahl kann beim klassischen Weg nötig sein. Suchen, Scrollen, Eintragen und die Auswahl des konkreten Geräts oder Profils sind jeweils eigene Handlungen.
