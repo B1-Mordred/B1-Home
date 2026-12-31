@@ -65,7 +65,9 @@
     if(panel.dataset.section==="inventory"&&id!=="inventory")inventory.reset();
     if(panel.dataset.section==="life"&&id!=="life")life.reset();
     if(panel.dataset.section==="world"&&id!=="world")world.leave();
-    if(panel.dataset.section==="nodes"&&id!=="nodes")vacuum.leave();
+    if(panel.dataset.section==="nodes"&&id!=="nodes"){
+      vacuum.leave();accessIntent=null;clearAccessList();
+    }
     panel.dataset.section=id;
     if(id==="sources"&&state){
       $("includeNote").disabled=true;
@@ -316,7 +318,15 @@
   }
   bind("stationConfirm",()=>decideStation(true));
   bind("stationDeny",()=>decideStation(false));
-  let setupTimeout,accessScope=null;
+  let setupTimeout,accessScope=null,accessIntent=null,accessTimer,accessRevision=0;
+  window.openDeviceAccess=(mode,profile=null)=>{
+    if(!panel.open||panel.dataset.section!=="nodes"||accessScope||$("deviceSetup").hidden)return;
+    clearAccessList();
+    accessIntent=mode?{mode,profile}:null;
+    $("deviceSetup").open=true;
+    if($("controlAccess").hidden){$("deviceCode").focus();return;}
+    if(mode)return ctrl?deviceList():run(deviceList);
+  };
   const setupHome=document.createComment("Geräteeinrichtung");
   $("deviceSetup").before(setupHome);
   function clearStationAccess(){
@@ -329,6 +339,10 @@
     clearAccessList();
   }
   function clearAccessList(){
+    clearTimeout(accessTimer);
+    accessRevision++;
+    $("accessPurpose").onchange=$("accessDuration").onchange=null;
+    $("accessState").textContent="";
     $("accessCode").value=$("deviceCode").value="";
     $("accessDuration").value="hour";
     $("accessDevice").onchange=$("accessActor").onchange=null;
@@ -339,6 +353,7 @@
     if(r.project!==state.project||!r.key||$("deviceSetup").hidden||panel.dataset.section!=="world")
       throw new Error("Lokale Einrichtung für dieses Projekt auf Stufe 4 erforderlich.");
     clearAccessList();
+    accessIntent=null;
     accessScope={key:r.key,project:r.project};
     $("worldStationRightsTitle").textContent="Geräterechte · "+r.name+" · "+r.project;
     $("worldStationAccess").append($("deviceSetup"));
@@ -357,7 +372,7 @@
   function renderDeviceSetup(status){
     clearTimeout(setupTimeout);
     const seconds=status?.seconds||0;
-    if(!status)clearStationAccess();
+    if(!status){accessIntent=null;clearStationAccess();}
     clearAccessList();
     $("controlAccess").hidden=!seconds;
     $("deviceSetup").hidden=!status;
@@ -375,54 +390,132 @@
     const scope=accessScope;
     await sendAction("deviceSetup",{verb,code});
     await reload();
-    if(verb==="unlock"&&scope&&scope===accessScope&&!$("controlAccess").hidden)await deviceList();
+    if(verb==="unlock"&&scope===accessScope&&(scope||accessIntent)&&!$("controlAccess").hidden)
+      await deviceList();
     return verb==="unlock"?"Lokale Einrichtung freigegeben.":"Lokale Einrichtung beendet.";
   }
   bind("deviceUnlock",()=>deviceSetup("unlock"));
   bind("deviceLock",()=>deviceSetup("lock"));
+  $("accessLimits").onclick=()=>window.goWorkspace("control");
+  $("accessProfiles").onclick=()=>openSetting({project:state.project,topic:"rights"});
   const accessLabel=id=>$(id).selectedOptions[0]?.textContent||"";
   async function deviceList(){
     const scope=accessScope;
     clearAccessList();
+    const mark=accessRevision,requestedAt=Date.now();
     const data=await sendAction("deviceRights",{verb:"list",...(scope?{station:scope.key}:{})});
-    if($("controlAccess").hidden||scope!==accessScope)return;
+    if(mark!==accessRevision||$("controlAccess").hidden||scope!==accessScope)return;
     if(scope&&(scope.project!==state.project||data.actors.length!==1||
         data.actors[0].channel!=="terminal"||data.actors[0].key!==scope.key))
       throw new Error("Terminal nicht mehr verfügbar. Erneut auswählen.");
+    const automatic=a=>["auto","adapt"].includes(a.channel);
+    const purpose=$("accessPurpose");
+    purpose.value=scope?"manual":accessIntent?.mode||"manual";
+    $("accessPurposeLabel").hidden=!!scope;
+    const profile=accessIntent?.profile;
+    const selected=profile?data.actors.find(a=>a.channel==="voice"&&a.profile===profile):null;
+    const elapsed=()=>Math.max(0,Date.now()-requestedAt)/1000;
+    const expired=g=>g?.expires&&g.expires<=data.serverTime+elapsed();
+    const until=g=>g.expires?"bis "+new Date(g.expires*1000).toLocaleString("de-DE"):"bis Widerruf";
+    const grantFor=(device,actor)=>data.grants.find(g=>g.actorKey===actor.key&&
+      g.channel===actor.channel&&g.deviceKey===device.key);
+    function status(device,actor,grant){
+      if(expired(grant))return "Gesperrt · Freigabe abgelaufen. Hier erneut bestätigen.";
+      if(!device)return "Gesperrt · Gerät nicht erreichbar oder geändert. Zuordnung unter Geräte prüfen.";
+      if(!actor)return grant.channel==="browser"?"Anderer Browser · Gültigkeit dort prüfen.":
+        "Gesperrt · Zugang nicht verfügbar. Profil oder Terminal prüfen.";
+      if(!actor.kinds.includes(device.kind)||!device.channels.includes(actor.channel))
+        return "Gesperrt · Persönliches Recht oder geeigneter Zugang fehlt. Profil prüfen.";
+      if(device.level<device.minimum)
+        return "Gesperrt · Gerät auf Stufe "+device.level+". Verfügbarkeit und Zuordnung ab Stufe "+device.minimum+" prüfen.";
+      if(automatic(actor)){
+        const minimum=actor.channel==="adapt"?4:device.autoMinimum;
+        if(!data.automation)return "Gesperrt · Automatik ist für B1 ausgeschaltet.";
+        if(device.automatic<minimum)return "Gesperrt · Automatik auf Stufe "+device.automatic+
+          ". Unter Autonomie Geräte, Smart Home und Regeln ab Stufe "+minimum+" prüfen.";
+        if(actor.channel==="adapt"&&!data.grants.some(g=>g.channel==="auto"&&g.deviceKey===device.key&&!expired(g)))
+          return "Gesperrt · Zuerst Automatik für dieses Gerät freigeben.";
+      }
+      if(!grant)return "Bestätigung nötig · Keine Gerätefreigabe. Unten Dauer wählen und bestätigen.";
+      const saved="Gerätefreigabe "+until(grant)+". ";
+      if(automatic(actor))return "Erlaubt · "+saved+"Nur mit gesondert bestätigter Regel oder Zeitplanung.";
+      if(["nodes","vacuum"].includes(device.kind))return "Bestätigung nötig · "+saved+"Jede direkte Aktion einzeln bestätigen.";
+      return "Erlaubt · "+saved+"Die Aktion bleibt an weitere Geräte- und Identitätsprüfungen gebunden.";
+    }
     const note=()=>{
       const actor=data.actors.find(a=>a.key===val("accessActor"));
-      $("deviceAllow").disabled=!actor;
+      const device=data.devices.find(d=>d.key===val("accessDevice"));
+      const grant=device&&actor&&grantFor(device,actor);
+      const message=device&&actor?status(device,actor,grant):profile&&!selected?
+        "Gesperrt · Diesem Profil fehlt ein passendes Geräterecht. Stimmprofil prüfen.":
+        device&&$("accessActor").options.length===1?"Gesperrt · Kein passender Zugang. Zugriffsrechte oder Aufgabe prüfen.":
+        "Gerät und Zugang auswählen. Eine Freigabe gilt nur für diese Zuordnung.";
+      const unchanged=grant&&!grant.expires&&val("accessDuration")==="forever";
+      $("accessState").textContent=state.project+" · "+message+
+        (unchanged?" Bereits dauerhaft gespeichert.":grant&&!expired(grant)?" Speichern ersetzt diese Freigabe und kann bestehende Regeln beenden.":"");
+      $("accessState").dataset.blocked=message.startsWith("Gesperrt")?"yes":"no";
+      $("accessLimits").hidden=!!scope||purpose.value!=="auto"||!message.startsWith("Gesperrt");
+      $("accessProfiles").hidden=!!scope||purpose.value==="auto"||$("voiceOpen").hidden;
+      $("deviceAllow").disabled=!device||!actor||!!unchanged;
       $("accessNote").textContent=({
         auto:"Für bestätigte Regeln und Zeitaufträge. Auch Sauger und ESP dürfen dann innerhalb der bestätigten Grenzen ohne Rückfrage arbeiten. Keine Regel wird hier gestartet.",
         adapt:"Nur mit zusätzlicher Automatikfreigabe und Stufe 4. JARVIS darf für diese Leuchte aus bestätigten Beobachtungen selbst Dimmregeln anlegen und ändern.",
         browser:"Nur dieser angemeldete Browser. Abmelden widerruft seine Bedienrechte. Aktualisierungen und Neustarts erhalten sie.",
         terminal:"Nur dieses feste, private Terminal bei aktiver B1-Anmeldung. Keine Rechte für geteilte Anzeigen.",
-        voice:"Nur diese verifizierte Stimme mit ihrem persönlichen Recht und ihrer Stufe. Weitere Gerätefreigaben im Stimmprofil gelten weiterhin."
-      })[actor?.channel]||"Zuerst ein Gerät und einen Zugang wählen.";
+        voice:"Nur diese verifizierte Stimme mit ihrem persönlichen Recht und ihrer Stufe. Getippte persönliche Befehle brauchen zusätzlich das freigegebene Endgerät."
+      })[actor?.channel]||"";
+    };
+    const selectActor=()=>{
+      const actor=data.actors.find(a=>a.key===val("accessActor"));
+      const device=data.devices.find(d=>d.key===val("accessDevice"));
+      const grant=device&&actor&&grantFor(device,actor);
+      $("accessCode").value="";
+      $("accessDuration").value=grant&&!grant.expires?"forever":"hour";
+      note();
     };
     const choose=()=>{
       const device=data.devices.find(d=>d.key===val("accessDevice"));
-      options("accessActor",[["","Bitte auswählen"],...data.actors.filter(a=>device?.channels.includes(a.channel)&&
-        a.kinds.includes(device.kind)).map(a=>[a.key,a.label])]);
-      $("accessActor").value=scope&&device?scope.key:"";
-      note();
+      const actors=data.actors.filter(a=>device?.channels.includes(a.channel)&&a.kinds.includes(device.kind)&&
+        (purpose.value==="auto")===automatic(a)&&(!profile||a===selected));
+      options("accessActor",[["","Bitte auswählen"],...actors.map(a=>[a.key,a.label])]);
+      $("accessActor").value=device?(scope?.key||selected?.key||""):"";
+      selectActor();
     };
     options("accessDevice",[["","Gerät auswählen"],...data.devices.map(d=>[d.key,d.label])]);
-    $("accessActor").onchange=note;
+    $("accessActor").onchange=selectActor;
     $("accessDevice").onchange=choose;
+    $("accessDuration").onchange=note;
+    purpose.onchange=()=>{
+      accessIntent={mode:purpose.value};
+      $("accessDuration").value="hour";
+      choose();
+    };
+    if(profile)$("accessPurposeLabel").hidden=true;
     choose();
+    const update=[];
     empty("deviceGrants");
     for(const grant of data.grants){
-      const line=row(),until=grant.expires?new Date(grant.expires*1000).toLocaleString("de-DE"):"bis Widerruf";
-      line.append(element("span",[grant.device,grant.ref,grant.actor,until].join(" · ")),action("Widerrufen",async()=>{
+      if(profile&&(!selected||grant.actorKey!==selected.key))continue;
+      const line=row(),label=element("span");
+      const d=data.devices.find(d=>d.key===grant.deviceKey);
+      const a=data.actors.find(a=>a.key===grant.actorKey);
+      update.push(()=>{label.textContent=[grant.device,grant.ref,grant.actor,status(d,a,grant)].join(" · ");});
+      line.append(label,action("Widerrufen",async()=>{
         const result=await sendAction("deviceRights",{verb:"revoke",id:grant.id});
         await reload();
-        if(!$("controlAccess").hidden)await deviceList();
+        if(!$("controlAccess").hidden&&scope===accessScope)await deviceList();
         return result.text;
       }));
       $("deviceGrants").append(line);
     }
-    if(!data.grants.length)$("deviceGrants").textContent="Keine gespeicherten Freigaben.";
+    if(!update.length)$("deviceGrants").textContent="Keine gespeicherten Freigaben.";
+    function refreshValidity(){
+      note();
+      for(const draw of update)draw();
+      const wait=data.grants.filter(g=>g.expires&&!expired(g)).map(g=>g.expires-data.serverTime-elapsed());
+      if(wait.length)accessTimer=setTimeout(refreshValidity,Math.max(50,Math.min(...wait)*1000));
+    }
+    refreshValidity();
     $("deviceChoices").hidden=false;
     return data.warning||(data.devices.length?"":"Keine steuerbaren Geräte eingerichtet.");
   }
@@ -433,13 +526,13 @@
       permanent:val("accessDuration")==="forever",code:val("accessCode")};
     $("accessCode").value="";
     const preview=[state.project,accessLabel("accessDevice"),accessLabel("accessActor"),
-      accessLabel("accessDuration"),$("accessNote").textContent].join("\n");
+      accessLabel("accessDuration"),$("accessState").textContent,$("accessNote").textContent].join("\n");
     if(scope&&args.actor!==scope.key)return "Bitte das gewählte Terminal prüfen.";
     if(!args.code)return "Lokalen Anmeldecode eingeben.";
     if(!await confirmAction(preview)||!panel.open||$("controlAccess").hidden||scope!==accessScope)return "Verworfen.";
     const answer=await sendAction("deviceRights",args);
     await reload();
-    if(!$("controlAccess").hidden)await deviceList();
+    if(!$("controlAccess").hidden&&scope===accessScope)await deviceList();
     return answer.text;
   });
   function confirmAction(preview){
@@ -562,12 +655,12 @@
         show("sources");return "Dieser Bereich ist für das Projekt nicht verfügbar.";
       }
       show(id);
-      onShown?.(state.project);
+      const hint=await onShown?.(state.project);
       if(focusQueue){
         const card=$("wOrders").querySelector('[data-approval]')||$("wOrders");
         card.scrollIntoView({block:"center"});
       }
-      return warning;
+      return hint||warning;
     });
   };
   const board=window.boardUI({panel,sendAction,confirmAction,action,bind,options,block,reload,val,empty,show,levels});

@@ -1,0 +1,79 @@
+/* Keep the same entry in conversation, work and settings. */
+#manageOpen{display:flex;align-items:center;gap:.55em;background:transparent;color:var(--a);font-size:var(--legend);padding:5px 10px}
+#manageOpen svg{fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round}
+#manageOpen[data-return] span::before{content:"‹ "}
+#management{margin:auto;box-sizing:border-box;width:min(1020px,96vw);max-width:100%;height:min(820px,93dvh);
+  max-height:100dvh;padding:0;overflow:hidden;border:1px solid #37536a;border-radius:20px;
+  color:var(--light);background:#0b1521;box-shadow:0 20px 85px #000b}
+#management::backdrop{background:#010710c9}
+#management[open]{display:flex;flex-direction:column;--pad:clamp(14px,2.4vw,28px)}
+#management .manageBar,#management .manageFilters,#manageTabs{display:flex;align-items:center;gap:10px;padding:0 var(--pad)}
+#management .manageBar{background:linear-gradient(112deg,#12343d,#101c2c);padding-block:16px;border-bottom:1px solid #274257}
+#management h2{color:var(--light);font-size:1.55rem;letter-spacing:-.025em;margin:0;line-height:1.25}
+#management .manageBar>div{margin-right:auto}
+#management .manageBar small{color:var(--a);letter-spacing:.24em;font-size:.73rem}
+#management button,#management input{min-height:42px;font:inherit;line-height:1.28;max-width:100%}
+#management button{padding:9px 13px;border-radius:10px;background:#17283a;border:1px solid #33475e;color:var(--light)}
+#management button:hover{border-color:var(--a)}
+#management :focus-visible,#manageOpen:focus-visible{outline:2px solid #8ef7e0;outline-offset:2px}
+#management #manageStop{background:#341923;color:#ffbaa8;border-color:#bb6454}
+#management .manageFilters{padding-block:14px 8px;flex-shrink:0}
+#manageSearch{flex:1;min-width:0;background:#060f19;padding:10px 12px;border:1px solid #49667c;border-radius:10px}
+#management #manageProject{max-width:40%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#manageTabs{overflow-x:auto;flex-shrink:0;padding-block:5px;scrollbar-width:thin}
+#manageTabs button{flex:none;background:transparent;font-size:.92em;white-space:nowrap}
+#manageTabs button[aria-pressed=true]{color:#082129;background:var(--a);border-color:var(--a);font-weight:650}
+#manageInfo{color:#b4c8dd;font-size:.93em;margin:7px var(--pad) 14px}
+#manageResults{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(258px,100%),1fr));
+  align-content:start;gap:12px;padding:6px var(--pad) var(--pad);overflow-y:auto;overscroll-behavior:contain}
+#manageResults:empty{display:none}
+#manageResults button{display:flex;flex-direction:column;gap:6px;text-align:left;overflow-wrap:anywhere;white-space:normal;
+  padding:15px 16px;line-height:1.42;background:#121f30;border-color:#283c51}
+#manageResults button:hover{background:#162e3e}
+#manageResults small{color:var(--a);font-size:.82em;letter-spacing:.02em;width:100%}
+#manageResults small::after{content:"›";float:right;font-size:1.4em;line-height:.9}
+#manageResults strong{font-size:1.08em}
+#manageResults span{color:#b7c8df;font-size:.93em}
+#manageResults .manageState:not(:empty){border-top:1px solid #2c435a;padding-top:8px;margin-top:auto;
+  width:100%;font-size:.88em;color:#9beadd}
+#manageResults button[aria-disabled=true] .manageState{color:#ffcb86}
+#manageEmpty{text-align:center}
+#learnMaster,#accessState:not(:empty){border:1px solid #38675f;border-radius:12px;padding:14px;background:#0c282d;margin:.8rem 0}
+#learnMaster h3{margin:0}
+#learnMaster small{display:block;max-width:65ch;line-height:1.55;margin-bottom:12px}
+#deviceChoices select,#accessPurposeLabel{max-width:100%}
+#deviceGrants span,#accessState{overflow-wrap:anywhere}
+#accessState[data-blocked=yes]{background:#302118;border-color:#a66b3f}
+@media(max-width:740px){
+  #topline:has(#manageOpen:not([hidden])) #clock{display:none}
+  #topline{gap:7px;padding-inline:9px}
+  #topline #dockToggle{letter-spacing:.12em}
+  #manageOpen{padding:6px;font-size:12px}
+  #management{width:100%;height:100dvh;max-height:100dvh;border:0;border-radius:0}
+  #management .manageBar{gap:6px;padding-block:11px}
+  #management h2{font-size:1.24rem}
+  #management .manageBar small{display:none}
+  #management button{padding-inline:9px;font-size:.94rem}
+  #manageTabs{gap:6px}
+  #manageInfo{margin-block:4px;font-size:.81rem}
+  #manageResults{gap:8px}
+  #manageResults button{padding:12px;gap:4px}
+}
+@media(max-width:430px){
+  #topline #dockToggle svg{display:none}
+  #manageOpen svg{display:none}
+  #topline #dockToggle{letter-spacing:.03em}
+  #management .manageBar{padding-inline:8px}
+  #management .manageBar button{padding-inline:6px;font-size:.83rem}
+  #management h2{font-size:1.08rem}
+}
+@media(max-width:360px){
+  #topline{gap:4px;padding-inline:4px}
+  #topline #allStop{padding-inline:4px}
+}
+@media(max-height:500px){
+  #management[open]{height:100dvh;width:100%;border-radius:0}
+  #management .manageBar,#management .manageFilters{padding-block:3px}
+  #management .manageBar small{display:none}
+  #manageInfo{margin-block:1px}
+}

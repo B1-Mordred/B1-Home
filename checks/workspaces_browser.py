@@ -152,6 +152,99 @@ class Browser(baseline.Browser):
             finally:
                 await browser.close()
 
+    async def test_management(self):
+        desk = self.front.desk
+        desk.set_policy("Allgemein", 4, dict.fromkeys(authority.TOOLS, 4))
+        desk.world.displays.enabled = desk.nodes.enabled = True
+        errors = []
+        async with async_playwright() as pw:
+            browser = await pw.chromium.launch(headless=True, executable_path=os.getenv("CHROMIUM"),
+                args=["--disable-dev-shm-usage", "--disable-gpu", "--disable-background-networking"])
+            try:
+                page = await browser.new_page(reduced_motion="reduce")
+                page.set_default_timeout(6200)
+                url = str(self.site.make_url("/"))
+                page.on("pageerror", lambda e: errors.append(str(e)))
+                page.on("request", lambda r: errors.append("external") if r.url.startswith("http") and not r.url.startswith(url) else None)
+                await page.goto(url)
+                await expect(page.locator("#manageOpen")).to_be_hidden()
+                code = integration.secret("login")
+                await page.fill("#code", code)
+                await page.click("#login button")
+                await page.wait_for_selector("#allStop")
+                await page.click("#manageOpen")
+                await expect(page.locator("#manageSearch")).to_be_focused()
+                for w, h in ((320, 620), (390, 844), (700, 360), (1280, 900)):
+                    await page.set_viewport_size(dict(width=w, height=h))
+                    self.assertTrue(await page.evaluate("""() => {
+                      const bar=$('topline'), items=[...bar.children].filter(e=>e.getClientRects().length);
+                      return items.every(e=>e.getBoundingClientRect().right<=innerWidth+1)&&
+                        ['management','manageResults'].every(id=>$(id).scrollWidth<=$(id).clientWidth+1)&&
+                        $('manageStop').getBoundingClientRect().height>0;
+                    }"""), w)
+                await page.click('#manageTabs button:has-text("Inventar")')
+                await page.fill("#manageSearch", "kein ergebnis hier")
+                await expect(page.locator("#manageEmpty")).to_be_visible()
+                await page.click("#manageAll")
+                await page.fill("#manageSearch", "Lagerorte")
+                await page.press("#manageSearch", "Enter")
+                await expect(page.locator("#invSearch")).to_be_focused()
+                await page.click("#manageOpen")
+                await expect(page.locator("#manageSearch")).to_have_value("Lagerorte")
+                await page.fill("#manageSearch", "")
+                await page.click('[data-route="world#worldTerminals"]')
+                await expect(page.locator("#worldTerminals > summary")).to_be_focused()
+                await page.click("#manageOpen")
+                await page.click('[data-route="@rights"]')
+                await expect(page.locator("#voicePanel")).to_be_visible()
+                await page.keyboard.press("Escape")
+                await expect(page.locator("#management")).to_be_visible()
+                await page.click('[data-route="@learning"]')
+                await expect(page.locator("#learnGlobal")).to_contain_text("Bereit")
+                await page.fill("#learnCode", code)
+                await page.click("#learnToggle")
+                await page.click('#consent button[value="no"]')
+                await expect(page.locator("#learnCode")).to_have_value("")
+                await expect(page.locator("#learnGlobal")).to_contain_text("Bereit")
+                for state in ("Pausiert", "Bereit"):
+                    await page.fill("#learnCode", code)
+                    await page.click("#learnToggle")
+                    await page.click('#consent button[value="yes"]')
+                    await expect(page.locator("#learnGlobal")).to_contain_text(state)
+                    await expect(page.locator("#learnCode")).to_have_value("")
+                    if state == "Pausiert":
+                        await expect(page.locator("#learnStart")).to_be_hidden()
+                await expect(page.locator("#learnStart")).to_be_visible()
+                await page.click("#manageOpen")
+                await page.click("#manageProject")
+                await page.fill("#scope", "Zweites")
+                await page.click("#settings button")
+                await page.wait_for_function("() => settingsProject==='Zweites' && !$('scope').disabled")
+                await page.click('#library form[method=dialog] button')
+                await page.click("#manageOpen")
+                await expect(page.locator("#manageProject")).to_contain_text("Zweites")
+                await expect(page.locator('[data-route="nodes#deviceSetup"]')).to_have_attribute("aria-disabled", "true")
+                await page.click("#manageProject")
+                await page.check("#private")
+                await page.click("#settings button")
+                await page.wait_for_function("() => $('manageOpen').hidden === false && settingsBase.private")
+                await page.click('#library form[method=dialog] button')
+                await page.click("#manageOpen")
+                await expect(page.locator("#manageProject")).to_have_text("Privatmodus")
+                await expect(page.locator('[data-route="@learning"]')).to_have_attribute("aria-disabled", "true")
+                await page.click("#manageStop")
+                await expect(page.locator("#allStop")).to_have_text("Stopp aktiv")
+                await page.click("#manageOpen")
+                await page.fill("#manageSearch", "Gerät")
+                self.front.sessions.clear()
+                await page.evaluate("refresh()")
+                await expect(page.locator("#management")).to_be_hidden()
+                await expect(page.locator("#manageSearch")).to_have_value("")
+                await expect(page.locator("#manageOpen")).to_be_hidden()
+                self.assertEqual(errors, [])
+            finally:
+                await browser.close()
+
     async def test_console(self):
         desk = self.front.desk
         desk.set_policy("Allgemein", 4, dict.fromkeys(authority.TOOLS, 4))

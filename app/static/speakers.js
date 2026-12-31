@@ -589,6 +589,9 @@ window.voiceUI=(()=>{
       box.append(element("strong",person.name+" · "+roles[person.role]+" · Stufe "+person.level));
       directRights(box,person);
       personalCode(box,person);
+      if(!terminal&&!$("work").disabled)row.append(actionButton("Geräterechte prüfen",()=>{
+        if(!busyUI&&scope===settingsProject)window.management.profile(scope,person.id);
+      }));
       box.append(element("small",person.rights.filter(k=>k!=="refine").map(k=>k==="manualWeb"?"Web nur auf ausdrückliche Anfrage":permissions[k]).join(" · ")||"Keine zusätzlichen Freigaben"));
       if(person.review)box.append(element("p","Bitte Profil und Eingänge prüfen. Aus den bisherigen Einstellungen wurden nur gemeinsame Rechte übernommen. Mikrofonbezogene Websperren entfallen."));
       for(const k of person.faceDevices)box.append(element("small","Gesicht zusätzlich prüfen · "+(available[k]||k)));

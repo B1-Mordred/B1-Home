@@ -307,7 +307,8 @@ async def answer(front, session, request, *, ctx=None, local=False):
         return await models(front, p, ctx), None
     if key == "learning":
         state = front.desk.dialog_learning.state(p, session)
-        status = ("gesperrt" if not state["allowed"] else "ausgeschaltet" if not state["active"] else
+        status = ("gesperrt" if not state["allowed"] else "global pausiert" if not state["master"]["enabled"] else
+                  "ausgeschaltet" if not state["active"] else
                   "im Projekt aktiv, hier pausiert" if not state["joined"] else "hier aktiv")
         voice = " Für Sprache fehlt in dieser Sitzung die Freigabe." if state["joined"] and not state["voice"] else ""
         return (f"Der Dialog-Lernmodus ist {status}.{voice} Er erfasst je nach Freigabe Probleme und Korrekturen "

@@ -1,0 +1,264 @@
+"use strict";
+// One index of links. The original editors own all reads, authorizations and writes.
+window.management=(()=>{
+  const box=$("management"), search=$("manageSearch"), results=$("manageResults");
+  const groups=["Alle","System","Geräte und Räume","Inventar","Nutzer und Rechte","Arbeit und Automatik"];
+  // Group, scope, label, search text, destination (setting, workspace#anchor or local action).
+  const choices=[
+    [1,"Ganz B1 · Projekt","Lernmodus für Dialoge","Erfassung pausieren oder fortsetzen, Datenschutz und Freigabe je Browser.","@learning"],
+    [2,"Gerät","Gerät einrichten","Gerätekonfiguration, Kopplung und Grenzen. Keine Bedienung.", "nodes#deviceSetup"],
+    [3,"Projekt","Inventar und Lagerorte","Nach Artikeln, Codes und Lagerorten suchen. Bestände und Buchungen.","inventory#invSearch"],
+    [4,"Person","Profile und persönliche Rechte","Nutzerverwaltung, Zugriffsrechte, Stufe, Stimme und direkte Befehle.","@rights"],
+    [4,"Gerät · Person","Gerät bedienen","Browser, Terminal oder Stimmprofil einzeln freigeben und widerrufen.","!manual"],
+    [4,"Gerät · Projekt","Automatik erlauben","Dauer, Regeln und KI für ein Gerät prüfen. Separat widerrufbar.","!auto"],
+    [4,"Projekt","Autonomie und Werkzeuge","Stufen und wirksame Grenzen für KI und Aufträge. Keine persönliche Freigabe.","@autonomy"],
+    [2,"Gerät","Raumterminals","Anzeigen und Mikrofone, Zuordnung, Kopplung und Zugriffsrechte.","world#worldTerminals"],
+    [1,"Ganz B1","System und Dienste","Systemkonfiguration, Leistung, Speicher und Strom prüfen.","@system"],
+    [1,"Gerät","Allgemeine Einstellungen","Browser, Darstellung, Verbindung, Vollbild und Abmeldung.","@settings"],
+    [1,"Projekt","Projekte und Datenschutz","Projekt wechseln, Privatmodus, Gedächtnis, Fakten und Skills.","!library"],
+    [1,"Projekt","Modelle und Modellwahl","Lokale KI für Dialog, Sprache und Analyse. Umschaltung und Bewertung.","@models"],
+    [1,"Ganz B1","Modellversorgung","Fehlende Modelle und lokale Bereitstellung prüfen.","@supply"],
+    [1,"Ganz B1","Modelltests","Vergleiche, Referenzen und Messergebnisse.","@tests"],
+    [1,"Gerät","Ton und Mikrofon","Eingabe, Ausgabe und Vorlesen in diesem Browser.","@audio"],
+    [1,"Ganz B1","Stimme und Charakter","Persönlichkeit, Aktivierungswort, Sprechtempo und Antwortlänge.","@character"],
+    [1,"Projekt","Standort und Wetter","Hauptstandort, Sonnenzeiten und externe Daten.","locations"],
+    [1,"Projekt","Websuche und Wissen","Öffentliche Suche, eigene Quellen und Dateien.","@web"],
+    [2,"Projekt","Geräteerkennung","Verzeichnis, Namen und Beschreibungen für gefundene Geräte.","nodes#discoveryPanel"],
+    [2,"Gerät","Mediathek","Fernseher, Lautsprecher, Plex und NAS verwalten.","!media"],
+    [2,"Gerät","Kameras und Räume","Raumansicht, Kameras, ONVIF und Anwesenheit.","rooms"],
+    [2,"Projekt","Sehen","Bilder, Analyse und lokale Bildquellen.","eyes"],
+    [2,"Gerät","Smart Home","Hausautomation und Home Assistant.","nodes#house"],
+    [2,"Gerät","WLED","Licht und Effekte konfigurieren.","nodes#wledPanel"],
+    [2,"Gerät","Saugroboter","Valetudo, Karten und Geräteverbindung.","nodes#vacPanel"],
+    [2,"Gerät","Shelly","Schalter, Messwerte und Energiedaten.","nodes#shPanel"],
+    [2,"Gerät","Sensoradapter","Messwerte, Treiber und Versionen.","nodes#adapterPanel"],
+    [2,"Gerät","ESP und Knoten","Hardware zuordnen und Ausgänge einrichten.","nodes#nodeSetup"],
+    [3,"Projekt","Einkauf und Wartung","Bestandsübersicht und Nachbestellung.","inventory#invOverview"],
+    [3,"Projekt","Material und Bestand","Stücklisten und gemeinsame Reservierungen.","inventory#invMaterials"],
+    [3,"Projekt","Inventarwerkstatt","Projektzwilling mit einem ausgewählten Artikel verbinden.","inventory#invWorkbench"],
+    [4,"Person","Persönlicher Code","Eigene Identität für geschriebene Befehle bestätigen.","!personal"],
+    [4,"Person","Sprachoptimierung","Erkenner und persönliche Obergrenze.","@speech"],
+    [4,"Person","Stimmprüfung","Zugänge und lokale Diagnose der Spracherkennung.","@diagnostics"],
+    [4,"Person","Persönliche Autonomie","Gewohnheiten, Pläne und persönliche Regeln.","life"],
+    [5,"Projekt","Kontrollzentrum","Offene Bestätigungen, Freigaben und Erklärungen.","controlCenter"],
+    [5,"Projekt","Automatische Regeln","Zeitaufträge und Bedingungen verwalten.","rules"],
+    [5,"Projekt","Eigeninitiative","Vorschläge und Anlässe konfigurieren.","initiative"],
+    [5,"Projekt","Arbeitsplatz","Arbeitszeiten, Übergaben und Raumregeln.","world"],
+    [5,"Projekt","Mein Tag","Kalender, Aufgaben und Entscheidungen.","personal"],
+    [5,"Projekt","Projektassistenz","Planung und persönliche Unterstützung.","assistance"],
+    [5,"Projekt","Abläufe","Schritte und Freigaben verwalten.","flows"],
+    [5,"Projekt","Aufträge","Laufende und geplante Arbeiten.","tasks"],
+    [5,"Projekt","Anwendungen","Programme und Verknüpfungen.","apps"],
+    [5,"Projekt","Werkzeuge und Dateien","Funktionen und Dateiablage.","tools"],
+    [5,"Projekt","Python-Skills","Lokale Erweiterungen und Skripte.","scripts"],
+    [5,"Projekt","Werkstatt","Projektzwilling und Entwürfe.","partner"],
+    [5,"Projekt","Maßvergleich","Abmessungen vergleichen.","dimensions"],
+    [5,"Projekt","Recherche","Öffentliche Quellen vergleichen.","investigate"],
+    [5,"Projekt","Protokoll","Aktivität und Verlauf nachsehen.","activity"]
+  ];
+  let group=0, context=null, ticket=0, cancelFocus=()=>{}, last=null;
+  const normalize=text=>text.toLocaleLowerCase("de-DE").normalize("NFD").replace(/\p{M}/gu,"").replace(/ß/g,"ss");
+  const tabs=groups.map((name,i)=>{
+    const tab=actionButton(name,()=>{group=i;render();});
+    $("manageTabs").append(tab);
+    return tab;
+  });
+  const cards=choices.map(([g,scope,title,description,route])=>{
+    const button=actionButton("",()=>visit(route,button));
+    const state=element("span",undefined,"manageState");
+    button.dataset.route=route;
+    button.append(element("small",scope),element("strong",title),element("span",description),state);
+    results.append(button);
+    return {button,g,route,state,index:normalize([title,description,scope,groups[g]].join(" "))};
+  });
+  function reason(route){
+    if(!context)return "Status wird geladen";
+    if(route==="!library")return $("knowledge").disabled?"Gedächtnis nicht verfügbar":"";
+    if(route==="!media")return $("dockCinema").hidden?"Mediathek nicht verfügbar":"";
+    if(["@audio","@settings","@supply"].includes(route))return "";
+    if(context.privateMode)return "Privatmodus aktiv · unter Datenschutz ändern";
+    if(route==="!personal")return $("personalOpen").hidden?"Persönliche Befehle nicht eingerichtet":"";
+    if(["@rights","@diagnostics","@speech"].includes(route))
+      return $("voiceOpen").hidden?"Stimmprofile nicht verfügbar":"";
+    if(route==="@character")return $("characterPanel").hidden?"Nur im lokalen Betrieb":"";
+    if(!context.desk)return "Projektzugriff fehlt · unter Datenschutz prüfen";
+    if(route==="@learning"&&!context.learning)return "Lernmodus in diesem Projekt nicht verfügbar";
+    if(["!manual","!auto","nodes#deviceSetup"].includes(route)&&context.level<4)
+      return route==="nodes#deviceSetup"?"Einrichten erfordert Projektstufe 4 · unter Autonomie prüfen":"";
+    const nav=document.querySelector('[data-panel="'+route.split("#")[0]+'"]');
+    if($("desk").open&&nav?.hidden)return "Im Projekt nicht verfügbar · unter Autonomie prüfen";
+    return "";
+  }
+  function status(route){
+    const why=reason(route);
+    if(why)return why;
+    if(route==="@learning")return context.learning;
+    if(route==="@autonomy")return "Projektstufe "+context.level;
+    if(route==="!library")return context.privateMode?"Privatmodus aktiv":"Projekt · "+context.project;
+    if(["!manual","!auto"].includes(route))
+      return context.level<4?"Nur Widerruf · neue Freigaben ab Projektstufe 4":"Lokale Bestätigung erforderlich";
+    if(route==="@system")return context.system;
+    if(route==="@web")return context.web;
+    return "";
+  }
+  function render(){
+    if(!box.open)return;
+    const words=normalize(search.value).trim().split(/\s+/);
+    tabs.forEach((tab,i)=>tab.setAttribute("aria-pressed",String(group===i)));
+    $("manageStop").hidden=$("allStop").hidden;
+    $("manageStop").textContent=$("allStop").textContent;
+    $("manageProject").disabled=$("knowledge").disabled;
+    $("manageProject").textContent=context?.privateMode?"Privatmodus":"Projekt · "+(context?.project||"…");
+    let count=0;
+    for(const {button,g,index,state,route} of cards){
+      button.hidden=!!(group&&group!==g)||!words.every(w=>index.includes(w));
+      if(button.hidden)continue;
+      count++;
+      button.setAttribute("aria-disabled",String(!!reason(route)));
+      const message=status(route);
+      if(state.textContent!==message)state.textContent=message;
+    }
+    $("manageEmpty").hidden=!!count;
+    const info=count+" "+(count===1?"Eintrag":"Einträge")+" · "+(context?.privateMode?
+      "Persönliche und projektbezogene Einstellungen ruhen.":"Die Angabe auf jeder Karte zeigt, für wen die Einstellung gilt.");
+    if($("manageInfo").textContent!==info)$("manageInfo").textContent=info;
+  }
+  function clear(){
+    group=0;search.value="";$("manageNext").hidden=true;
+    render();
+  }
+  function discard(){
+    ticket++;cancelFocus();last=null;context=null;
+    box.close();clear();$("dockInventory").hidden=true;
+    $("manageProject").textContent=$("manageInfo").textContent="";
+    for(const card of cards)card.state.textContent="";
+    $("manageOpen").removeAttribute("data-return");
+  }
+  function open(){
+    if(!active||document.querySelector("dialog:modal"))return;
+    ticket++;cancelFocus();
+    $("dockTools").hidden=true;$("dockToggle").setAttribute("aria-expanded","false");
+    $("manageOpen").removeAttribute("data-return");
+    $("manageNext").hidden=true;
+    box.showModal();render();
+    if(last&&!last.hidden)last.focus();
+    else search.focus();
+    last=null;
+  }
+  // Focus a lazily populated control once. Never steal focus after another user action.
+  function reveal(section,id,mark){
+    const target=$(id),desk=$("desk");
+    if(!target)return;
+    const observer=new MutationObserver(focus);
+    const stop=()=>{
+      observer.disconnect();
+      clearTimeout(timer);
+      for(const event of ["pointerdown","keydown"])document.removeEventListener(event,stop,true);
+    };
+    const timer=setTimeout(stop,4000);
+    cancelFocus=stop;
+    for(const event of ["pointerdown","keydown"])document.addEventListener(event,stop,true);
+    observer.observe(desk,{attributes:true,attributeFilter:["hidden","open","data-section"],subtree:true,childList:true});
+    function focus(){
+      if(ticket!==mark||!active||document.hidden||!desk.open||desk.dataset.section!==section||
+         document.querySelector("dialog:modal")){stop();return;}
+      if(target.closest("[hidden]"))return;
+      for(let d=target.closest("details");d;d=d.parentElement.closest("details"))d.open=true;
+      const item=target.matches("details")?target.querySelector("summary"):target;
+      if(!item?.getClientRects().length)return;
+      stop();
+      if(item.tabIndex<0)item.tabIndex=-1;
+      item.focus({preventScroll:true});item.scrollIntoView({block:"center",behavior:"instant"});
+    }
+    focus();
+  }
+  function visit(route,button){
+    if(!active||!box.open)return;
+    const blocked=reason(route);
+    if(blocked){
+      $("manageInfo").textContent=blocked;
+      const next=$("manageNext");
+      const dest=context?.privateMode||!context?.desk?"!library":"@autonomy";
+      next.hidden=!!reason(dest)||route===dest;
+      next.textContent=dest==="!library"?"Projekte und Datenschutz öffnen":"Autonomie prüfen";
+      next.onclick=()=>visit(dest,button);
+      if(!next.hidden)next.focus();
+      return;
+    }
+    if($("desk").getAttribute("aria-busy")==="true"){
+      $("manageInfo").textContent="Eine Aktion läuft. Bitte kurz warten.";return;
+    }
+    const project=settingsProject,mark=++ticket;
+    last=button;
+    box.close();
+    $("manageOpen").dataset.return="true";
+    const current=()=>mark===ticket&&active&&settingsProject===project&&!document.hidden;
+    const dialogs={"!library":["knowledge","library"],"!personal":["personalOpen","personalPanel"],
+      "!media":["openCinema","cinemaPanel"],"@rights":[null,"voicePanel"],
+      "@diagnostics":[null,"voicePanel"],"@speech":[null,"voicePanel"]};
+    const setting=()=>openSetting({project,topic:route.slice(1)});
+    if(dialogs[route]){
+      const [trigger,id]=dialogs[route];
+      if(trigger)$(trigger).click();else setting();
+      if($(id).open)$(id).addEventListener("close",()=>{if(current())open();},{once:true});
+      return;
+    }
+    if(route.startsWith("@")){
+      if(["@settings","@audio","@character","@supply"].includes(route)&&$("desk").open)
+        window.closeDesk(()=>{if(current())setting();});
+      else setting();
+      return;
+    }
+    const access=route==="!manual"||route==="!auto";
+    const [section,id]=(access?"nodes#deviceSetup":route).split("#");
+    window.goWorkspace(section,false,p=>{
+      if(!current()||project!==p)return;
+      const dest=access&&$("deviceSetup").hidden?"deviceWithdrawal":id;
+      if(dest)reveal(section,dest,mark);
+      if(id==="deviceSetup"&&dest===id)return window.openDeviceAccess(access?route.slice(1):"");
+    });
+  }
+  $("dockInventory").onclick=()=>{if(active&&!$("work").disabled)window.goWorkspace("inventory");};
+  $("manageOpen").onclick=open;
+  $("manageStop").onclick=()=>{box.close();$("allStop").click();};
+  $("manageClose").onclick=()=>box.close();
+  $("manageProject").onclick=()=>visit("!library",$("manageProject"));
+  $("manageAll").onclick=()=>{clear();search.focus();};
+  search.oninput=()=>{$("manageNext").hidden=true;render();};
+  search.onkeydown=e=>{
+    if(e.key==="Enter"&&!e.isComposing){
+      e.preventDefault();results.querySelector('button:not([hidden])[aria-disabled="false"]')?.click();
+    }
+  };
+  function scope(s){
+    if(!s){discard();return;}
+    if(context&&(context.project!==s.project||context.privateMode!==!!s.private||
+       context.epoch!==s.policyEpoch))discard();
+    $("dockInventory").hidden=!active||!s.desk;
+    context={...context,project:s.project,privateMode:!!s.private,desk:!!s.desk,level:s.level,epoch:s.policyEpoch};
+    render();
+  }
+  function update(s){
+    if(!context||context.project!==s.memory?.project)return;
+    const d=s.dialogLearning;
+    context.learning=!d?"":d.master?.enabled===false?"Ganz B1 pausiert":!d.allowed?"Projekt gesperrt · Autonomie prüfen":
+      !d.active?"Projekt aus":d.joined?"In diesem Browser aktiv":"Hier fehlt die persönliche Freigabe";
+    context.system=s.stopped?"Notstopp aktiv":s.remote?"Externer Hub":"Lokal auf B1";
+    context.web=s.webEnabled?(s.search?"Bereit":"Nicht bereit"):"Aus";
+    render();
+  }
+  $("manageOpen").hidden=!active;
+  function profile(project,id){
+    if(!active||document.hidden||project!==settingsProject||!id||!$("voicePanel").open||
+       $("desk").getAttribute("aria-busy")==="true")return;
+    const mark=++ticket;
+    $("voicePanel").close();
+    window.goWorkspace("nodes",false,p=>{
+      if(mark!==ticket||p!==project||p!==settingsProject)return;
+      if($("deviceSetup").hidden){reveal("nodes","deviceWithdrawal",mark);return;}
+      reveal("nodes","deviceSetup",mark);
+      return window.openDeviceAccess("manual",id);
+    });
+  }
+  return {scope,update,profile,session(ok){discard();$("manageOpen").hidden=!ok;}};
+})();

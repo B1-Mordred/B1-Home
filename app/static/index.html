@@ -14,6 +14,8 @@
   <link rel="stylesheet" href="/cinema.css"><script defer src="/player.js"></script><script defer src="/media_setup.js"></script><script defer src="/cinema.js"></script>
   <script defer src="/terminal.downloads.js"></script>
   <link rel="stylesheet" href="/device_gallery.css">
+  <link rel="stylesheet" href="/management.css">
+  <script defer src="/management.js"></script>
 </head>
 <body>
 <header id="topline">
@@ -27,8 +29,11 @@
         <path fill="#017b9d" d="M14 30L23 31L34 26L21 40Z"/><path fill="#8effff" opacity=".55" d="M23 31L24 20L37 22Z"/>
       </svg>JARVIS
     </button>
-    <div id="dockTools" hidden><strong id="dockState">Bereit</strong><button id="dockHome">Sprachmodus</button><button id="dockLab" hidden>Werkstatt</button><button id="dockCinema" hidden>Mediathek</button><button id="dockMeasure" hidden>Maßvergleich</button><button id="dockChat">Frage stellen</button><button id="dockFull">Vollbild</button><button id="dockClear" hidden>Fenster schließen</button></div>
+    <div id="dockTools" hidden><strong id="dockState">Bereit</strong><button id="dockHome">Sprachmodus</button><button id="dockLab" hidden>Werkstatt</button><button id="dockInventory" hidden>Inventar</button><button id="dockCinema" hidden>Mediathek</button><button id="dockMeasure" hidden>Maßvergleich</button><button id="dockChat">Frage stellen</button><button id="dockFull">Vollbild</button><button id="dockClear" hidden>Fenster schließen</button></div>
   </div>
+  <button id="manageOpen" type="button" aria-haspopup="dialog" aria-controls="management" aria-label="Verwaltung" hidden>
+    <svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true"><path d="M3 6h4m4 0h10M3 12h10m4 0h4M3 18h4m4 0h10"/><circle cx="9" cy="6" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="9" cy="18" r="2"/></svg><span>Verwaltung</span>
+  </button>
   <button id="voiceOpen" hidden>Stimmen</button>
   <button id="allStop" title="Alle Projekte und Stationen sofort stoppen" hidden>Notstopp</button>
   <time id="clock"></time>
@@ -672,11 +677,19 @@
         <h4 id="accessTitle">Bedienung und Automatik</h4>
         <button id="deviceList">Gerätefreigaben anzeigen</button>
         <div id="deviceChoices" hidden>
+          <label id="accessPurposeLabel">Aufgabe
+            <select id="accessPurpose"><option value="manual">Gerät bedienen</option><option value="auto">Automatik erlauben</option></select>
+          </label>
           <p>Persönliche Bedienung gilt unabhängig von KI-Werkzeugstufen. Geräte- und Projektgrenzen bleiben aktiv. Sauger und ESP-Ausgänge erfordern bei direkter Bedienung eine Bestätigung.</p>
           <div class="row">
             <label>Gerät<select id="accessDevice"></select></label>
             <label>Zugang<select id="accessActor"></select></label>
             <label>Gültigkeit<select id="accessDuration"><option value="hour">Eine Stunde</option><option value="forever">Bis Widerruf</option></select></label>
+          </div>
+          <p id="accessState" role="status"></p>
+          <div class="row">
+            <button type="button" id="accessLimits" hidden>Autonomie prüfen</button>
+            <button type="button" id="accessProfiles" hidden>Stimmprofile prüfen</button>
           </div>
           <p id="accessNote"></p>
           <div class="row">
@@ -2095,6 +2108,14 @@
     <div id="aiRoutes" class="capgrid"></div>
     <details id="dialogLearning" class="card" hidden>
       <summary>Lernmodus für Dialoge</summary>
+      <section id="learnMaster" hidden aria-labelledby="learnMasterTitle">
+        <h3 id="learnMasterTitle">Ganz B1 · Lernmodus</h3>
+        <p id="learnGlobal" role="status"></p>
+        <small>Eine Pause stoppt die Erfassung in allen Projekten. Laufzeiten laufen weiter. Beim Fortsetzen gelten nur noch gültige Einwilligungen. Neue Freigaben erteilst du weiter pro Projekt und Browser.</small>
+        <button id="learnToggle" type="button" hidden></button>
+        <button id="learnLimits" type="button">Autonomie prüfen</button>
+      </section>
+      <h3>Projekt und dieser Browser</h3>
       <p id="learnState" role="status"></p>
       <p id="learnVoiceHint" hidden>Für Sprache in dieser Anmeldung unter Einstellungen → Gedächtnis &amp; Skills
         „Auch Spracheingaben im Browser zum Lernen verwenden“ einschalten. Danach hier erneut freigeben.</p>
@@ -2310,6 +2331,25 @@
       <p id="dvHint">Schematische Ansicht. Zum Drehen ziehen, zum Zoomen Mausrad oder zwei Finger verwenden.</p>
       <small id="dvInfo" role="status"></small>
     </div>
+  </div>
+</dialog>
+<dialog id="management" aria-labelledby="manageTitle">
+  <header class="manageBar">
+    <div><small>JARVIS</small><h2 id="manageTitle">Verwaltung</h2></div>
+    <button id="manageStop" type="button" hidden>Notstopp</button>
+    <button id="manageClose" type="button" aria-label="Verwaltung schließen">Schließen</button>
+  </header>
+  <div class="manageFilters">
+    <input id="manageSearch" type="search" placeholder="Einstellung suchen" aria-label="Verwaltung durchsuchen" maxlength="100" autocomplete="off" autofocus>
+    <button id="manageProject" type="button" title="Aktives Projekt und Datenschutz"></button>
+  </div>
+  <nav id="manageTabs" aria-label="Verwaltungsbereiche"></nav>
+  <p id="manageInfo" role="status"></p>
+  <button type="button" id="manageNext" hidden></button>
+  <div id="manageResults"></div>
+  <div id="manageEmpty" hidden>
+    <h3>Kein passender Eintrag</h3>
+    <button id="manageAll" type="button">Alle Einstellungen zeigen</button>
   </div>
 </dialog>
 <dialog id="learningDetails" aria-labelledby="learningTitle" aria-describedby="learningInfo">

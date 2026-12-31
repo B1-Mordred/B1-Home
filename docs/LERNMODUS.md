@@ -8,6 +8,12 @@ Bei einem aktiven Lauf zeigen die gesperrten Kästchen die tatsächlich gespeich
 
 **Zweites lokales Modell** erlaubt bei verifizierter Browsersprache und den entsprechenden Rechten auch einen unverbindlichen [Plausibilitätsvergleich](JARVIS-14.0.md#was-die-bewertung-aussagt) zweier öffentlicher Fragevarianten im Leerlauf. Er kann keinen Befehl bestätigen.
 
+## Für ganz B1 pausieren oder fortsetzen
+
+Öffne **[Verwaltung](VERWALTUNG.md) → Lernmodus für Dialoge**. Oben siehst du die Einstellung für ganz B1, darunter den Stand für Projekt und Browser. Für die globale Änderung brauchst du eine gültige lokale Anmeldung in einem Projekt auf Stufe 4. Gib den lokalen Anmeldecode ein, wähle **Für ganz B1 pausieren** oder **Für ganz B1 fortsetzen** und bestätige die angezeigte Wirkung.
+
+Die Pause unterbricht das Erfassen und die Diagnose einschließlich der lokalen Auswertung und ausstehender Vergleiche. Sie bleibt nach einem Neustart bestehen. Gültige Einwilligungen bleiben gespeichert und Zeiten laufen weiter. Stoppen, Trennen und Löschen bleiben möglich. Fortsetzen hebt keinen Widerruf auf. **Bereit für freigegebene Projekte** allein aktiviert weder Aufzeichnung noch Sprachgedächtnis. Nur ein laufendes Projekt mit gültiger persönlicher Freigabe nimmt teil.
+
 ## Auf B1 starten
 
 1. Im gewünschten Projekt **Projekte → System → Lernmodus für Dialoge** öffnen. Das Ordnersymbol steht neben dem Mikrofon. Im schmalen Fenster die Reiter bis **System** nach links schieben. Für einen normalen Start die Laufzeit wählen. Möglich sind 30 Minuten, 2, 8 oder 24 Stunden, 7 Tage oder bis zum manuellen Abschalten.

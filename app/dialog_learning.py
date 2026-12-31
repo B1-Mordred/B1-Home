@@ -7,12 +7,13 @@ from time import monotonic
 
 from . import authority, browser_access, memory, public_lookup, storage
 from . import dialog_coach as coach, dialog_runtime, dialog_detail
-from .dialog_insights import ROUTES, stats
+from .dialog_insights import ROUTES, master_state, stats
 
 DAY = 86400
 DURATIONS = (1800, 7200, 28800, DAY, 7*DAY, 0)
 TABLES = ("dialog_runs", "dialog_events", "dialog_examples", "dialog_pairs", "dialog_options", "dialog_traces", "dialog_changes", "dialog_rejections")
-SCHEMA = """
+PENDING = ("dialogJobs","dialogPrevious","dialogAudio","dialogShadow","speechHint")
+PROJECT_SCHEMA = """
 CREATE TABLE IF NOT EXISTS dialog_runs(project TEXT PRIMARY KEY, run TEXT, epoch INTEGER,
     started INTEGER, duration INTEGER, active INTEGER, reminded INTEGER, auto_text INTEGER,
     review INTEGER, first_event INTEGER, coaching INTEGER NOT NULL DEFAULT 0, prior_event INTEGER);
@@ -26,6 +27,11 @@ CREATE TABLE IF NOT EXISTS dialog_pairs(project TEXT, event INTEGER PRIMARY KEY
     REFERENCES dialog_events(id) ON DELETE CASCADE, question TEXT, answer TEXT, expected TEXT DEFAULT '');
 CREATE INDEX IF NOT EXISTS dialog_pair_scope ON dialog_pairs(project,event);
 """ + dialog_detail.SCHEMA
+SCHEMA = PROJECT_SCHEMA + """
+CREATE TABLE IF NOT EXISTS dialog_master(id INTEGER PRIMARY KEY CHECK(id=1),
+    enabled INTEGER NOT NULL CHECK(enabled IN (0,1)), revision TEXT NOT NULL);
+INSERT OR IGNORE INTO dialog_master VALUES(1,1,lower(hex(randomblob(16))));
+"""
 TOOLS = {"calendar","tasks","files","web","location","inventory","booking","nodes","world",
          "vacuum","wled","scene","nav","mission","why","timer","card","ptz","light","partner",
          "vent","departure","forecast","laundry","umbrella","research","desk","plan","dialog","info"}
@@ -66,7 +72,9 @@ def wipe(db,p):
 class DialogLearning:
     def __init__(self,desk):
         self.d,self.db=desk,desk.db
-        self.db.executescript(SCHEMA)
+        # Initialize only on installation or migration. A lost row must not lift a pause.
+        existing=self.db.execute("SELECT 1 FROM sqlite_master WHERE name='dialog_master'").fetchone()
+        self.db.executescript(PROJECT_SCHEMA if existing else SCHEMA)
         # Existing runs retain exactly their original permission, including after restore.
         columns = {row[1] for row in self.db.execute("PRAGMA table_info(dialog_runs)")}
         with self.db:
@@ -93,6 +101,31 @@ class DialogLearning:
         return bool(self.d.front.mind.learn and not self.d.front.remote and not self.d.initiative.private(p)
                     and all(self.d.policy.limit(p,t)>=2 for t in ("memory","plan","practice")))
 
+    def master(self,p,s):
+        # A pause does not change run eligibility, deadlines or browser consent.
+        enabled,revision=master_state(self.db)
+        return dict(enabled=enabled,revision=revision,
+                    canManage=bool(revision and self.d.owner_setup_eligible(p,s)))
+
+    def change_master(self,p,s,a):
+        if (set(a)!={"action","verb","project","revision","enabled","code","confirm"}
+                or a["action"]!="dialogLearning" or type(a["enabled"]) is not bool
+                or a["confirm"] is not True or not isinstance(a["code"],str)
+                or not isinstance(a["revision"],str) or not self.master(p,s)["canManage"]):
+            raise ValueError()
+        authority.credentials(self.d.front,a["code"])
+        with self.db:
+            changed=self.db.execute("""UPDATE dialog_master SET enabled=?,revision=?
+                WHERE id=1 AND revision=? AND enabled=?""",
+                (a["enabled"],secrets.token_hex(16),a["revision"],not a["enabled"]))
+            if changed.rowcount!=1:
+                raise ValueError()
+        # Invalidate pending diagnostics in every project, even across a quick off/on.
+        for session in self.d.front.sessions.values():
+            if "dialogConsent" in session or any(key in session for key in PENDING):
+                self.interrupt(session)
+        return dict(project=p,master=self.master(p,s))
+
     @property
     def browsers(self):
         # A standalone desk has no browser login. Its local stop and revocation still work.
@@ -108,12 +141,16 @@ class DialogLearning:
                 self.detach(s)
 
     @staticmethod
-    def detach(s):
+    def interrupt(s):
+        s["dialogGeneration"]=s.get("dialogGeneration",0)+1
+        for key in PENDING:
+            s.pop(key,None)
+
+    def detach(self,s):
         if s.pop("learningSaved",False):
             s["voiceMemory"]=False
-        s["dialogGeneration"]=s.get("dialogGeneration",0)+1
-        for key in ("dialogConsent","dialogJobs","dialogPrevious","dialogAudio","dialogShadow"):
-            s.pop(key,None)
+        s.pop("dialogConsent",None)
+        self.interrupt(s)
 
     def disconnect(self,browser,p=None):
         if not browser:
@@ -204,16 +241,21 @@ class DialogLearning:
     def state(self,p,s,details=False):
         row=self.current(p)
         allowed=self.allowed(p)
+        master=self.master(p,s)
         run=row.get("run","")
-        active=bool(row.get("active"))
-        joined=bool(run and allowed and s.get("dialogConsent")==run)
-        result=dict(project=p,run=run,active=active,joined=joined,allowed=allowed,
+        project_active=bool(row.get("active"))
+        consent=bool(run and allowed and s.get("dialogConsent")==run)
+        active=project_active and master["enabled"]
+        joined=consent and master["enabled"]
+        result=dict(project=p,run=run,master=master,projectActive=project_active,
+                    active=active,joined=joined,allowed=allowed,
                     duration=row.get("duration"),started=row.get("started"),autoText=bool(row.get("auto_text")),
                     review=bool(row.get("review")),coaching=bool(row.get("coaching")),voice=bool(s.get("voiceMemory")),reminder=bool(active and not row["duration"]
                     and time.time()-row["reminded"]>=DAY))
         result["detail"],result["shadow"] = dialog_detail.options(self.db, row)
-        result["remembered"]=bool(active and joined and s.get("learningSaved"))
-        result["canRemember"]=bool(self.browsers and allowed and (not active or self.eligible_run(row)))
+        result["remembered"]=bool(project_active and consent and s.get("learningSaved"))
+        result["canRemember"]=bool(master["enabled"] and self.browsers and allowed
+                                   and (not active or self.eligible_run(row)))
         if active and joined and result["shadow"]:
             from .dialog_shadow import blocked
             result["shadowBlock"]=blocked(self.d,p)
@@ -244,6 +286,8 @@ class DialogLearning:
                 or not self.d.front.session_valid(s)):
             raise ValueError()
         verb=a["verb"]
+        if verb=="master":
+            return self.change_master(p,s,a)
         if verb=="playback":
             return self.playback(p,s,a)
         self.prune()
@@ -277,7 +321,7 @@ class DialogLearning:
             elif verb=="erase":
                 self.revoke(p)
                 wipe(self.db,p)
-            elif not st["allowed"] or s["busy"]:
+            elif not st["master"]["enabled"] or not st["allowed"] or s["busy"]:
                 raise ValueError()
             elif verb=="start":
                 duration=a["duration"]
@@ -440,6 +484,7 @@ class Turn:
     def __init__(self,owner,sid,session,state,voice):
         self.owner,self.sid,self.session=owner,sid,session
         self.generation=session.get("dialogGeneration",0)
+        self.master_revision=state["master"]["revision"]
         self.p,self.run=state["project"],state["run"]
         self.started=monotonic()
         self.auto=state["autoText"]
@@ -524,7 +569,7 @@ class Turn:
                 if (front.sessions.get(self.sid) is not s or not front.session_valid(s)
                         or self.generation!=s.get("dialogGeneration",0)
                         or s.get("private") or not s.get("voiceMemory") or s.get("project")!=self.p
-                        or s.get("dialogConsent")!=self.run or not self.owner.state(self.p,s)["active"]):
+                        or s.get("dialogConsent")!=self.run or not self.current()):
                     return
                 with self.owner.db:
                     self.owner.db.execute("""INSERT INTO dialog_rejections VALUES(?,?,?,?,1)
@@ -588,6 +633,11 @@ class Turn:
         except ValueError:
             self.example=""
 
+    def current(self):
+        state=self.owner.state(self.p,self.session)
+        return (state["active"] and state["joined"] and state["run"]==self.run
+                and state["master"]["revision"]==self.master_revision)
+
     def finish(self,outcome,status=0):
         """Revalidate after every asynchronous operation. Diagnostics cannot break the dialogue."""
         d=self.owner.d
@@ -598,8 +648,7 @@ class Turn:
                     or s["project"]!=self.p or s.get("private") or s.get("dialogConsent")!=self.run
                     or self.data["source"]=="voice" and not s.get("voiceMemory")):
                 return
-            row=self.owner.current(self.p)
-            if not row.get("active") or row["run"]!=self.run or not self.owner.allowed(self.p):
+            if not self.current():
                 return
             item=self.data
             if outcome=="answered" and "outcome" in item:

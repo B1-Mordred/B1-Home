@@ -174,7 +174,7 @@ def handle(ctx, session, request):
         if session is None:
             return DENIED
         state = desk.dialog_learning.state(p, session)
-        if not state["active"]:
+        if not state["projectActive"]:
             return "Der Lernmodus ist bereits aus."
         revision = state["run"]
     else:

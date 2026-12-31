@@ -1,6 +1,7 @@
 """Bounded local statistics. The public review contract contains only counters."""
 from collections import Counter
 import json
+import re
 from statistics import median
 
 ROUTES = frozenset(("fast", "analysis", "deep", "fallback", "web", "follow", "auto", "local", "room", "desk", "hermes"))
@@ -62,10 +63,22 @@ def stats(rows):
                 findings=issues[:12], totalFindings=len(issues))
 
 
+def master_state(db):
+    """The web service and read-only reports must agree on a missing or invalid switch."""
+    if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='dialog_master'").fetchone():
+        row = db.execute("SELECT enabled,revision FROM dialog_master WHERE id=1").fetchone()
+        if (row and type(row[0]) is int and row[0] in (0, 1)
+                and isinstance(row[1], str) and re.fullmatch("[0-9a-f]{32}", row[1])):
+            return bool(row[0]), row[1]
+    return False, ""
+
+
 def eligible(db, now, maximum):
     """One current, independently authorized window per project, newest events first."""
     from . import authority
     if maximum < 2 or not db.execute("SELECT 1 FROM sqlite_master WHERE name='dialog_runs'").fetchone():
+        return
+    if not master_state(db)[0]:
         return
     if db.execute("SELECT 1 FROM emergency").fetchone():
         return

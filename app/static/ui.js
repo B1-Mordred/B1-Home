@@ -79,6 +79,7 @@ function signed(ok) {
   $("connectInfo").textContent=connectHint;
   audioReady=false;
   active=ok;
+  window.management?.session(ok);
   if(!ok){window.cinemaUI?.reset();window.deviceNoticeUI?.(null);}
   if(!ok){settingsProject=null;settingRequest++;window.dialogLearning?.reset();}
   $("main").hidden=$("logout").hidden=!ok;
@@ -168,6 +169,7 @@ async function refresh(){
     $("characterPanel").hidden=!!s.remote||!!s.memory?.private;
     if($("characterPanel").hidden)$("characterPanel").open=false;
     window.voiceUI?.status(s);
+    if(!settingsWrite)window.management?.update(s);
     $("network").textContent=s.remote?"Externe Analyse":"Lokal auf B1";
     $("searchState").textContent=s.webEnabled?(s.search?"Öffentlich":"Nicht bereit"):"Aus";
     $("network").classList.toggle("remote",s.remote);
@@ -1056,6 +1058,7 @@ function showMode(info,fromStatus=false){
   window.pinScope?.(info);
   window.deskScope?.(info);
   $("switchProject").disabled=$("knowledge").disabled=!info.enabled;
+  window.management?.scope(info);
   $("mindstate").textContent=info.enabled?(info.private?"Privat · nur diese Sitzung":
     info.project+" · "+(info.voiceMemory?"Text und Sprache":"Text")+" lokal gespeichert"):(info.message||"Aus");
 }

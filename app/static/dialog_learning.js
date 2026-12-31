@@ -77,17 +77,25 @@
   }
   function show(s){
     if(!s||!active){reset();return;}
-    if(scope&&(scope.project!==s.project||scope.run!==s.run||scope.joined!==s.joined)){
+    const paused=s.master?.enabled===false;
+    if(scope&&(scope.project!==s.project||scope.run!==s.run||scope.joined!==s.joined||
+       scope.master?.revision!==s.master?.revision)){
       details.close();clear();
     }
     const {project,run,joined}=s;
     const changed=!scope||scope.project!==project||scope.run!==run||scope.active!==s.active||scope.allowed!==s.allowed;
-    scope={project,run,joined,active:s.active,allowed:s.allowed};
+    scope={project,run,joined,active:s.active,allowed:s.allowed&&!paused,master:s.master};
+    $("learnMaster").hidden=!s.master;
+    $("learnGlobal").textContent=(paused?"Pausiert für alle Projekte.":"Bereit für freigegebene Projekte.")+
+      (s.master?.canManage?"":" Änderungen nur mit örtlicher Einrichtung auf Stufe 4.");
+    $("learnToggle").hidden=!s.master?.canManage;
+    $("learnToggle").textContent=paused?"Für ganz B1 fortsetzen …":"Für ganz B1 pausieren …";
     window.consoleUI.learningState(s);
     panel.hidden=false;
     const end=s.duration ? "bis "+time(s.started+s.duration) : "bis zum Abschalten";
     const what=s.coaching?"Dialoge für lokalen Codex"+(s.detail?" · Detaildiagnose":"")+(s.shadow?" · Modellvergleich angefordert":""):(s.autoText?"mit Textbeispielen":"nur Messwerte")+(s.review?" · Auswertung an":"");
-    const state=!s.allowed?"Gesperrt":!s.active?"Aus":(joined?"Hier aktiv":"Hier pausiert")+" · "+end+" · "+what;
+    const state=paused?(s.projectActive?"Global pausiert · Lauf "+end:"Global pausiert · Projekt aus"):
+      !s.allowed?"Gesperrt · Gedächtnis, Planung und Übung ab Stufe 2 prüfen":!s.active?"Aus":(joined?"Hier aktiv":"Hier pausiert")+" · "+end+" · "+what;
     const wait=s.shadowBlock==="level"?" · Modellvergleich wartet auf Stufe 4":
       s.shadowBlock==="automation"?" · Automatik aus":s.shadowQueue!=null?" · Warteschlange "+s.shadowQueue:"";
     $("learnState").textContent=project+" · "+state+(s.active&&!joined?" · Hier mit Code freigeben.":"")+
@@ -108,8 +116,8 @@
         selection[key]=s.active?Boolean(s[key]):$(id).defaultChecked;
     }
     renderOptions();
-    $("learnOptions").hidden=!s.allowed||(s.active&&!joined);
-    $("learnStart").hidden=!s.allowed||s.active;
+    $("learnOptions").hidden=paused||!s.allowed||(s.active&&!joined);
+    $("learnStart").hidden=paused||!s.allowed||s.active;
     if(s.active&&joined&&Number.isInteger(s.currentCount)){
       $("learnState").textContent+=" · "+s.currentCount+" Beiträge im laufenden Zeitraum";
       if(Number.isInteger(s.currentVoiceCount)){
@@ -120,9 +128,9 @@
       }
       if(!s.currentCount&&s.voice)$("learnState").textContent+=" · Noch keine erfasste Eingabe";
     }
-    $("learnJoin").hidden=!s.allowed||joined||!run;
+    $("learnJoin").hidden=paused||!s.allowed||joined||!run;
     $("learnErase").hidden=!run;
-    $("learnStop").hidden=!s.active;
+    $("learnStop").hidden=!(s.projectActive??s.active);
     if(!s.active)details.close();
     $("learningInfo").textContent=s.active?(s.reminder&&joined?"Tägliche Erinnerung · ":"")+
       $("learnState").textContent:"";
@@ -243,12 +251,13 @@
     if(verb==="remember"&&savingLearningGrant)return;
     const turn=++version, {project,run}=scope;
     $("learnError").textContent="";
-    if(["start","join","example","erase","remember"].includes(verb)){
+    if(["start","join","example","erase","remember","master"].includes(verb)){
       fields.code=$("learnCode").value.trim();
       $("learnCode").value="";
     }
     try{
-      const data={action:"dialogLearning",project,run,verb,...fields};
+      const data={action:"dialogLearning",project,verb,...fields};
+      if(verb!=="master")data.run=run;
       const response=verb==="remember"
         ?await saveLearningGrant(data,()=>active&&version===turn)
         :await api("desk",data);
@@ -263,6 +272,12 @@
       // The opening read can return after the user has already entered the code.
       // show() still clears the form on a project, run or consent change.
       if(verb!=="status")clear();
+      if(verb==="master"){
+        version++;
+        await refresh();
+        if(panel.open&&active&&scope?.project===project)await request("status");
+        return;
+      }
       show(s);
       if(panel.open)report(s);
       // Discard status polls started while the settings change was in flight.
@@ -286,6 +301,20 @@
     if(!ok||turn!==version||!panel.open||!scope){$("learnCode").value="";return false;}
     return true;
   }
+  $("learnLimits").onclick=()=>window.goWorkspace("control");
+  $("learnToggle").onclick=async()=>{
+    const master=scope?.master;
+    if(!master?.canManage)return;
+    if(!$("learnCode").value.trim()){
+      $("learnError").textContent="Für ganz B1 den lokalen Anmeldecode eingeben.";
+      $("learnCode").focus();return;
+    }
+    const prompt=master.enabled?
+      "Erfassung und Auswertung in allen Projekten pausieren? Einwilligungen bleiben gespeichert. Laufzeiten verlängern sich dadurch nicht.":
+      "Den Lernmodus auf ganz B1 fortsetzen? Bereits freigegebene Browser in laufenden Projekten können wieder Daten erfassen. Es entsteht keine neue Freigabe.";
+    if(await confirmLearning(prompt)&&scope?.master?.revision===master.revision)
+      request("master",{enabled:!master.enabled,revision:master.revision,confirm:true});
+  };
   $("learnRemember").onclick=async()=>{
     if(await confirmLearning("Alle fünf Optionen und Sprachgedächtnis für diesen Browser und dieses Projekt dauerhaft freigeben? Auch nach Neustarts können Dialoge und Kontext lokal ausgewertet werden. Das beginnt ein neues Gespräch."))
       request("remember",{confirm:true});

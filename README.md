@@ -1,5 +1,7 @@
 # B1-Home · JARVIS
 
+**[Verwaltung](docs/VERWALTUNG.md)** führt direkt zu System, Lernmodus, Geräten, Inventar und persönlichen Rechten. Du kannst Einstellungen suchen und für jede Freigabe den Geltungsbereich prüfen.
+
 **[Lokale Einrichtung auf Stufe 4](docs/WERKZEUGSTUFEN.md#lokale-einrichtung-auf-stufe-4)** erlaubt die bestätigte Gerätezuordnung und das Speichern lokaler Standortprofile, ohne die Autonomie von JARVIS zu erhöhen.
 
 **[Tasmota](docs/TASMOTA.md)** liefert freigegebene Luft-, Strom- und Wassermessungen über MQTT. Im [Geräteverzeichnis](docs/JARVIS-12.0.md) kannst du außerdem den Druckerstatus prüfen und kompatible AV-Receiver bedienen.

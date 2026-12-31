@@ -326,6 +326,23 @@ class Rights:
         return bool(self.db.execute("SELECT 1 FROM device_permissions WHERE scope=? LIMIT 1",
                                     (self.scope(p),)).fetchone())
 
+    def overview(self, p, kind, r):
+        """Read-only limits for the permissions editor. Execution rechecks each command."""
+        try:
+            direct = self.level(p, kind, r)
+            auto = 0
+            if direct and self.d.automation:
+                if kind in ("wled", "vacuum"):
+                    auto = getattr(self.d, kind).level(p, r, True)
+                elif kind == "nodes":
+                    auto = self.d.nodes.level(p, r, "rules")
+                elif kind == "shelly":
+                    auto = self.d.shelly.h.auto(p)
+        except (ValueError, KeyError):
+            direct = auto = 0
+        return dict(level=direct, minimum=KINDS[kind][1], automatic=min(direct, auto),
+                    autoMinimum=4 if kind == "vacuum" else 3)
+
     async def request(self, p, s, a):
         verb = a["verb"]
         if "station" in a and verb != "list":
@@ -374,6 +391,8 @@ class Rights:
             title_kind = "AV-Receiver · Bedienung" if kind=="equipment" and r["driver"] in ("avr","avr-audio") else KINDS[kind][0]
             devices[key] = dict(key=key, kind=kind, device=dev, channels=sorted(channels),
                                 label=title_kind + " · " + r.get("name", dev) + " (" + title + ")")
+            if verb == "list":
+                devices[key].update(self.overview(p, kind, r))
         allowed = (station,) if station is not None else self.actors(p, s)
         actors = {subject: dict(key=subject, channel=channel, label=label, kinds=sorted(kinds))
                   for channel, subject, label, kinds in allowed}
@@ -391,6 +410,19 @@ class Rights:
                                 (secrets.token_hex(16), scope, device["key"], actor["channel"], actor["key"], expires))
             return {"text": "Gerätefreigabe bis Widerruf gespeichert." if not expires
                     else "Gerätefreigabe für eine Stunde gespeichert."}
+        if station is None:
+            for person in self.profiles(p):
+                actor = actors.get(self.key("voice", person.ident))
+                if actor and actor["channel"] == "voice":
+                    actor["profile"] = person.ident
+        # A duplicate label must not make two distinct selections look identical.
+        for items in (devices, actors):
+            labels = {}
+            for entry in items.values():
+                labels[entry["label"]] = labels.get(entry["label"], 0) + 1
+            for key, entry in items.items():
+                if labels[entry["label"]] > 1:
+                    entry["label"] += " · " + key[-8:]
         grants = []
         query = "SELECT id,binding,channel,subject,expires FROM device_permissions WHERE scope=?"
         params = (scope,)
@@ -402,6 +434,10 @@ class Rights:
             if not label:
                 label = "Anderer Browser" if channel == "browser" else "Nicht mehr verfügbar"
                 label += " · " + subject[:8]
+            current_actor = actors.get(subject, {}).get("channel") == channel
             grants.append(dict(id=ident, channel=channel, actor=label, expires=expires, ref=key[-8:],
+                               deviceKey=key if key in devices else None,
+                               actorKey=subject if current_actor else None,
                                device=devices.get(key, {}).get("label", "Gerät nicht verfügbar")))
-        return dict(devices=list(devices.values()), actors=list(actors.values()), grants=grants, warning=warning)
+        return dict(devices=list(devices.values()), actors=list(actors.values()), grants=grants,
+                    serverTime=int(time.time()), automation=bool(self.d.automation), warning=warning)

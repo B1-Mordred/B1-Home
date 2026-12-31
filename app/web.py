@@ -49,6 +49,8 @@ PROBES = {
 ASSETS = {"/": "index.html", "/style.css": "style.css", "/ui.js": "ui.js", "/rooms.js":"rooms.js", "/speakers.js":"speakers.js", "/vision.js":"vision.js", "/companion.js":"companion.js", "/flows.js":"flows.js", "/jarvis.js":"jarvis.js", "/desk.js":"desk.js", "/mic.js": "mic.js"}
 ASSETS["/terminal.downloads.js"]="terminal.downloads.js"
 ASSETS["/dialog_learning.js"]="dialog_learning.js"
+ASSETS["/management.js"]="management.js"
+ASSETS["/management.css"]="management.css"
 ASSETS["/character.js"] = "character.js"
 for asset in ("apartment.js","apartment.css","apartment_render.js","device_models.js"):
     ASSETS["/" + asset] = asset

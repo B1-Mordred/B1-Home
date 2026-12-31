@@ -60,6 +60,34 @@ class DeviceRights(unittest.IsolatedAsyncioTestCase):
             P, self.s if session is None else session, dict(action="wled", verb="command", value=value)
         )
 
+    async def test_access_overview_distinguishes_browser_auto_and_other_browser(self):
+        await self.pair()
+        await self.allow(permanent=True)
+        await self.allow("auto")
+        view = await self.rights()
+        device, = [r for r in view["devices"] if r["device"] == light.PAIR["device"]]
+        self.assertEqual((device["level"], device["minimum"], device["automatic"]), (2, 2, 0))
+        for grant in view["grants"]:
+            choice = await self.selection(grant["channel"])
+            self.assertEqual((grant["deviceKey"], grant["actorKey"]), (choice["device"], choice["actor"]))
+            if grant["channel"] == "auto":
+                self.assertGreater(grant["expires"], view["serverTime"])
+        self.assertEqual(len(view["grants"]), 2)
+        self.s["deviceBrowser"] = "b" * 64
+        await self.setup_mode()
+        view = await self.rights()
+        other, = [r for r in view["grants"] if r["channel"] == "browser"]
+        self.assertIsNone(other["actorKey"])
+        self.assertFalse(self.light.writes)
+
+    async def test_access_same_labels_keep_separate_choices(self):
+        await self.pair()
+        choices = [("terminal", value * 64, "Terminal · Wand", {"wled"}) for value in ("b", "c")]
+        with patch.object(self.d.rights, "actors", return_value=choices):
+            actors = (await self.rights())["actors"]
+            self.assertEqual(len({a["label"] for a in actors}), 2)
+            self.assertTrue(all("Terminal · Wand" in a["label"] for a in actors))
+
     async def test_setup_and_grant_are_separate_and_do_not_change_tool_limits(self):
         before = self.d.policy.view(P)
         await self.pair()

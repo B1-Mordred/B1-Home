@@ -28,6 +28,8 @@ Projektwechsel, Abmeldung, geänderte Rechte und Privatmodus beenden die vorübe
 
 ## Bedienung und Automatik
 
+Unter **[Verwaltung](VERWALTUNG.md) → Gerät bedienen** prüfst du einzelne Zugänge und ihre Laufzeit. Über **Automatik erlauben** öffnest du dieselbe Liste für bestätigte Regeln. Für die Einrichtung selbst gibt es **Gerät einrichten**. Die Ansicht zeigt die drei Aufgaben getrennt. Bestehende Grenzen, Bestätigungen und Widerruf gelten auf jedem Weg.
+
 **Nach dem Update** bleiben Geräte, Stimmprofile und gespeicherte Einstellungen bestehen. Es gibt keine Übernahme einer Bedienfreigabe aus der Stufe 4, einer Werkzeugstufe, einer Kopplung oder einer bisherigen Anmeldung. Für die erste Bedienung einmal pro Gerät und Zugang freigeben. Ein anderer Browser, ein anderes Terminal und ein anderes Projekt beginnen jeweils ohne dieses Recht.
 
 1. Im betreffenden Browser lokal anmelden und das Projekt wählen. Unter **Arbeit → Geräte → Lokale Geräteeinrichtung · Stufe 4** mit dem lokalen Anmeldecode **Einrichtung freigeben**.
