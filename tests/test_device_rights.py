@@ -80,6 +80,25 @@ class DeviceRights(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(other["actorKey"])
         self.assertFalse(self.light.writes)
 
+    async def test_stored_voice_grant_can_be_revoked_after_last_personal_right_is_removed(self):
+        from types import SimpleNamespace
+        await self.pair()
+        profile = SimpleNamespace(ident="test", name="Profil", level=3, rights={"wled"})
+        with patch.object(self.d.rights, "profiles", return_value=[profile]):
+            await self.allow("voice", permanent=True)
+            profile.rights = set()
+            view = await self.rights()
+            row, = view["grants"]
+            actor = next((a for a in view["actors"] if a.get("profile") == profile.ident), None)
+            self.assertIsNotNone(actor)
+            self.assertEqual(row["actorKey"], actor["key"])
+            self.assertEqual(actor["kinds"], [])
+            with self.assertRaises(ValueError):
+                await self.rights("grant", device=row["deviceKey"], actor=actor["key"], permanent=True, code="owner")
+            await self.rights("revoke", id=row["id"])
+            profile.rights.add("wled")
+            self.assertEqual((await self.rights())["grants"], [])
+
     async def test_access_same_labels_keep_separate_choices(self):
         await self.pair()
         choices = [("terminal", value * 64, "Terminal · Wand", {"wled"}) for value in ("b", "c")]

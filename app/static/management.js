@@ -172,6 +172,11 @@ window.management=(()=>{
     }
     focus();
   }
+  function withdrawal(mark){
+    const empty=$("deviceWithdrawal").hidden;
+    $("accessUnavailable").hidden=!empty;
+    reveal("nodes",empty?"accessUnavailable":"deviceWithdrawal",mark);
+  }
   function visit(route,button){
     if(!active||!box.open)return;
     const blocked=reason(route);
@@ -213,9 +218,9 @@ window.management=(()=>{
     const [section,id]=(access?"nodes#deviceSetup":route).split("#");
     window.goWorkspace(section,false,p=>{
       if(!current()||project!==p)return;
-      const dest=access&&$("deviceSetup").hidden?"deviceWithdrawal":id;
-      if(dest)reveal(section,dest,mark);
-      if(id==="deviceSetup"&&dest===id)return window.openDeviceAccess(access?route.slice(1):"");
+      if(access&&$("deviceSetup").hidden)return withdrawal(mark);
+      if(id)reveal(section,id,mark);
+      if(id==="deviceSetup")return window.openDeviceAccess(access?route.slice(1):"");
     });
   }
   $("dockInventory").onclick=()=>{if(active&&!$("work").disabled)window.goWorkspace("inventory");};
@@ -255,7 +260,7 @@ window.management=(()=>{
     $("voicePanel").close();
     window.goWorkspace("nodes",false,p=>{
       if(mark!==ticket||p!==project||p!==settingsProject)return;
-      if($("deviceSetup").hidden){reveal("nodes","deviceWithdrawal",mark);return;}
+      if($("deviceSetup").hidden)return withdrawal(mark);
       reveal("nodes","deviceSetup",mark);
       return window.openDeviceAccess("manual",id);
     });

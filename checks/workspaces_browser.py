@@ -214,6 +214,37 @@ class Browser(baseline.Browser):
                     await expect(page.locator("#learnCode")).to_have_value("")
                     if state == "Pausiert":
                         await expect(page.locator("#learnStart")).to_be_hidden()
+                # Delay a completed detail read past a change from another tab.
+                await page.evaluate("""async code=>{
+                  const real=api;
+                  const previous=(await (await real("status")).json()).dialogLearning;
+                  let unblock, ready;
+                  const hold=new Promise(r=>unblock=r),started=new Promise(r=>ready=r);
+                  api=async(path,args,...rest)=>{
+                    const reply=await real(path,args,...rest);
+                    if(path!=="desk"||args?.verb!=="status"||args.action!=="dialogLearning")return reply;
+                    const snapshot=await reply.json();
+                    ready();
+                    await hold;
+                    return {json:async()=>snapshot};
+                  };
+                  try{
+                    $("learnRefresh").click();
+                    await started;
+                    await real("desk",{action:"dialogLearning",verb:"master",project:previous.project,
+                        enabled:false,revision:previous.master.revision,confirm:true,code});
+                    await refresh();
+                    if(!$("learnToggle").textContent.includes("fortsetzen"))throw Error("Poll fehlte");
+                  }finally{
+                    api=real;unblock();
+                  }
+                  await new Promise(resolve=>requestAnimationFrame(resolve));
+                }""", code)
+                self.assertIn("Pausiert", await page.text_content("#learnGlobal"))
+                await page.fill("#learnCode", code)
+                await page.click("#learnToggle")
+                await page.click('#consent button[value="yes"]')
+                await expect(page.locator("#learnGlobal")).to_contain_text("Bereit")
                 await expect(page.locator("#learnStart")).to_be_visible()
                 await page.click("#manageOpen")
                 await page.click("#manageProject")
@@ -224,6 +255,11 @@ class Browser(baseline.Browser):
                 await page.click("#manageOpen")
                 await expect(page.locator("#manageProject")).to_contain_text("Zweites")
                 await expect(page.locator('[data-route="nodes#deviceSetup"]')).to_have_attribute("aria-disabled", "true")
+                await page.click('[data-route="!manual"]')
+                await page.wait_for_selector('#desk[data-section="nodes"]')
+                self.assertTrue(await page.is_visible("#accessUnavailable"))
+                await expect(page.locator("#accessUnavailable")).to_be_focused()
+                await page.click("#manageOpen")
                 await page.click("#manageProject")
                 await page.check("#private")
                 await page.click("#settings button")

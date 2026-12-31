@@ -411,10 +411,16 @@ class Rights:
             return {"text": "Gerätefreigabe bis Widerruf gespeichert." if not expires
                     else "Gerätefreigabe für eine Stunde gespeichert."}
         if station is None:
+            # The list also needs existing assignments whose last usable voice right
+            # was removed. These entries never become candidates in the grant path.
+            assigned = {row[0] for row in self.db.execute(
+                "SELECT subject FROM device_permissions WHERE scope=? AND channel='voice'", (scope,))}
             for person in self.profiles(p):
-                actor = actors.get(self.key("voice", person.ident))
-                if actor and actor["channel"] == "voice":
-                    actor["profile"] = person.ident
+                key = self.key("voice", person.ident)
+                if key in assigned and key not in actors:
+                    actors[key] = dict(key=key, channel="voice", label="Stimme · " + person.name, kinds=[])
+                if key in actors and actors[key]["channel"] == "voice":
+                    actors[key]["profile"] = person.ident
         # A duplicate label must not make two distinct selections look identical.
         for items in (devices, actors):
             labels = {}

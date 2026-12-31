@@ -340,6 +340,7 @@
   }
   function clearAccessList(){
     clearTimeout(accessTimer);
+    $("accessUnavailable").hidden=true;
     accessRevision++;
     $("accessPurpose").onchange=$("accessDuration").onchange=null;
     $("accessState").textContent="";
@@ -446,7 +447,7 @@
       const actor=data.actors.find(a=>a.key===val("accessActor"));
       const device=data.devices.find(d=>d.key===val("accessDevice"));
       const grant=device&&actor&&grantFor(device,actor);
-      const message=device&&actor?status(device,actor,grant):profile&&!selected?
+      const message=device&&actor?status(device,actor,grant):profile&&(!selected||!selected.kinds.length)?
         "Gesperrt · Diesem Profil fehlt ein passendes Geräterecht. Stimmprofil prüfen.":
         device&&$("accessActor").options.length===1?"Gesperrt · Kein passender Zugang. Zugriffsrechte oder Aufgabe prüfen.":
         "Gerät und Zugang auswählen. Eine Freigabe gilt nur für diese Zuordnung.";

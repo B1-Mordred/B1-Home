@@ -80,7 +80,8 @@
     const paused=s.master?.enabled===false;
     if(scope&&(scope.project!==s.project||scope.run!==s.run||scope.joined!==s.joined||
        scope.master?.revision!==s.master?.revision)){
-      details.close();clear();
+      // A late details response must not restore a scope replaced by a status poll.
+      version++;details.close();clear();
     }
     const {project,run,joined}=s;
     const changed=!scope||scope.project!==project||scope.run!==run||scope.active!==s.active||scope.allowed!==s.allowed;
