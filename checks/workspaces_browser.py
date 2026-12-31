@@ -265,6 +265,14 @@ class Browser(baseline.Browser):
                         await page.click("#learnSystemReport")
                         await page.click('#consent button[value="yes"]')
                         await expect(page.locator("#learnReport")).to_contain_text("systemweiter Lauf")
+                        await page.click("#manageOpen")
+                        await expect(page.locator('[data-route="@learning"]')).to_contain_text("Systemweit aktiv")
+                        await page.click('[data-route="@learning"]')
+                        await page.evaluate("""async()=>{
+                          const d=(await (await api("status")).json()).dialogLearning;
+                          dialogLearning.status({...d,speechHint:["nano"]},dialogLearning.revision());
+                          if(!$("learnState").textContent.includes("Cohere Nano"))throw Error("Zweitmodellhinweis fehlt");
+                        }""")
                 await page.fill("#learnCode",code)
                 await page.click("#learnToggle")
                 await page.click('#consent button[value="yes"]')

@@ -156,9 +156,19 @@ class Detail:
                             r.get("freshness") in ("älter als 30 Tage","unplausibel","heute","aktuell"))
             self.record["search"].update(hits=len(rows), freshness=dict(dated))
 
-    def hearing(self, ctx, result, raw, match):
+    def hearing(self, ctx, result, raw, match, terminal_cap=None):
         import numpy as np
-        self.permissions(ctx)
+        if ctx is not None or terminal_cap is None:
+            self.permissions(ctx)
+        else:
+            # A local terminal reply may not have a command context. Do not copy
+            # a browser's inferred rights or search settings into such a turn.
+            policy,p=self.turn.owner.d.policy,self.turn.p
+            view=policy.view(p)
+            self.record["permissions"]=dict(level=view["level"],maximum=view["maximum"],cap=terminal_cap,
+                effective={t:policy.limit(p,t,terminal_cap) for t in authority.TOOLS})
+            self.record.pop("catalogue",None)
+            self.record["search"]={}
         samples = np.frombuffer(raw, "<i2").astype("float32") / 32768
         frames = samples[:len(samples)//320*320].reshape(-1,320)
         floor, peak = np.percentile(np.sqrt(np.mean(frames**2, axis=1)), (10,95))

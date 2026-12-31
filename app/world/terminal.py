@@ -398,6 +398,7 @@ class Displays:
         from ..life import rooms
         from ..web import VOICE
         from ..speakers import personal, terminal
+        from ..speakers.hub import ASR_DETAIL
 
         p = r["p"]
         if not self.speech_input(r):
@@ -486,7 +487,8 @@ class Displays:
             check()
             if before != hub.sound.epoch or not r["talk"]:
                 raise ValueError()
-            person = hub.vault.identify(p, proof)
+            match={}
+            person = hub.vault.identify(p, proof, **({"observation":match} if trace and trace.detail else {}))
             if (
                 not person
                 or not self.speech_allowed(r, person, view is not None)
@@ -522,8 +524,12 @@ class Displays:
             booking = dialogue.bookings.pop((p, person.ident, source + "/" + r["identity"]), None) if dialogue else None
             target = dialogue.targets.pop((p, person.ident, channel), None) if dialogue else None
             outcome = "transcript"
-            transcript = (await optimizer.hear((p,person.ident,channel,""),person,raw,check,eligible=not shared)
-                          if optimizer else await hub.worker("stt",raw))
+            token=ASR_DETAIL.set(bool(trace and trace.detail))
+            try:
+                transcript = (await optimizer.hear((p,person.ident,channel,""),person,raw,check,eligible=not shared)
+                              if optimizer else await hub.worker("stt",raw))
+            finally:
+                ASR_DETAIL.reset(token)
             if transcript.get("conflict"):
                 check()
                 if before!=hub.sound.epoch or not voice_access(person,view is not None):
@@ -657,8 +663,8 @@ class Displays:
                         sources=report["sources"] if report else [])
         finally:
             if trace and captured:
+                trace.observe("hearing",ctx,transcript,raw,match,person.level)
                 if ctx:
-                    trace.observe("hearing",ctx,transcript,raw,{})
                     trace.voice(ctx,outcome,False,reply if outcome=="answered" else "")
                 else:
                     trace.terminal(outcome,reply if outcome=="answered" and reply else "")

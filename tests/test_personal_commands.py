@@ -1,5 +1,6 @@
 """Only an authenticated person may use a personal command at their own endpoint."""
 import base64
+import json
 import time
 import unittest
 from unittest.mock import patch
@@ -60,6 +61,7 @@ class Personal(voices.Rig, unittest.IsolatedAsyncioTestCase):
 
     async def test_system_learning_on_private_terminal_with_text_and_speech(self):
         from app.nodes import catalog
+        from app.speakers.hub import ASR_DETAIL
         bearer = "a" * 36
         digest = catalog.digest(bearer.encode())
         self.w.displays.clients[digest] = self.w.displays.clients.pop(self.station)
@@ -77,14 +79,35 @@ class Personal(voices.Rig, unittest.IsolatedAsyncioTestCase):
         state=await exchange("poll",bearer,{})
         self.assertTrue(state["systemLearning"])
         self.assertEqual(state["operatingMode"],"learning")
+        observed=[]
+        async def worker(op,body):
+            answer=await self.worker(op,body)
+            if op=="stt":
+                observed.append(ASR_DETAIL.get())
+                if observed[-1]:
+                    answer.update(engine="nano",diagnostic=dict(decoders=dict(
+                        nano=dict(text=self.text,ms=48,confidence=.84))))
+            return answer
+        self.h.worker.side_effect=worker
         await self.ask("Termine heute")
+        with patch.object(self.w.displays,"feed",return_value={"ok":True}), \
+                patch("app.life.rooms.spoken",return_value="Die Luft ist angenehm."):
+            self.assertIn("angenehm",await self.ask("Raumstatus"))
+        self.assertFalse(ASR_DETAIL.get())
         state=await exchange("personal",bearer,dict(action="unlock",pin="6281-4075"))
         await exchange("personal",bearer,dict(action="command",text="Termine morgen",revision=state["revision"]))
         report=action("systemReport")
         self.assertEqual([(r["source"],r["entry"]) for r in report["events"]],
-                         [("text","terminal"),("voice","terminal")])
+                         [("text","terminal"),("voice","terminal"),("voice","terminal")])
         self.assertNotIn("6281",str(report["pairs"]))
-        self.assertEqual(len(report["pairs"]),2)
+        self.assertEqual(len(report["pairs"]),3)
+        self.assertEqual(observed,[True,True])
+        for event in report["events"][1:]:
+            row=self.d.db.execute("SELECT data FROM dialog_traces WHERE event=?",(event["id"],)).fetchone()
+            trace=json.loads(row[0])
+            self.assertIn("similarity",trace["speaker"])
+            self.assertNotIn("vector",row[0])
+            self.assertEqual(trace["asr"]["alternatives"][0]["ms"],48)
         action("systemStop")
         self.assertNotIn("systemLearning",await exchange("poll",bearer,{}))
         self.assertFalse(self.up.requests)

@@ -246,7 +246,8 @@ window.management=(()=>{
   function update(s){
     if(!context||context.project!==s.memory?.project)return;
     const d=s.dialogLearning;
-    context.learning=!d?"":d.master?.enabled===false?"Ganz B1 pausiert":!d.allowed?"Projekt gesperrt · Autonomie prüfen":
+    context.learning=!d?"":d.system?(d.active?"Systemweit aktiv":"Systemweit an · hier gesperrt"):
+      d.master?.enabled===false?"Ganz B1 pausiert":!d.allowed?"Projekt gesperrt · Autonomie prüfen":
       !d.active?"Projekt aus":d.joined?"In diesem Browser aktiv":"Hier fehlt die persönliche Freigabe";
     context.system=s.stopped?"Notstopp aktiv":s.remote?"Externer Hub":"Lokal auf B1";
     context.web=s.webEnabled?(s.search?"Bereit":"Nicht bereit"):"Aus";

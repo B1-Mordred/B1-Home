@@ -111,15 +111,15 @@
       s.shadowBlock==="automation"?" · Automatik aus":s.shadowQueue!=null?" · Warteschlange "+s.shadowQueue:"";
     $("learnState").textContent=project+" · "+state+(s.active&&!joined?" · Hier mit Code freigeben.":"")+
       (s.active&&joined&&!s.voice?" · Sprachgedächtnis aus":"")+(s.remembered?" · Dauerhaft freigegeben":"")+wait;
-    if(s.speechHint){
+    if(system)$("learnState").textContent=project+" · "+(s.active?
+      "Systemweit aktiv · Text, bestätigte Sprache und Detaildiagnose · lokale Auswertung"+wait:
+      "Erfassung hier gesperrt · Privatmodus, Notstopp, Gedächtnis, Planung und Übung prüfen.");
+    if(s.active&&s.speechHint){
       const decoders={nano:"Cohere Nano","2b":"Cohere 2B",whisper:"Whisper"};
       const names=s.speechHint.map(id=>decoders[id]).join(" und ");
       $("learnState").textContent+=" · Letzte Sprachprüfung durch lokales Zweitmodell · "+
         (names?"plausiblere Variante von "+names:"nicht eindeutig")+" · nur Hinweis";
     }
-    if(system)$("learnState").textContent=project+" · "+(s.active?
-      "Systemweit aktiv · Text, bestätigte Sprache und Detaildiagnose · lokale Auswertung"+wait:
-      "Erfassung hier gesperrt · Privatmodus, Notstopp, Gedächtnis, Planung und Übung prüfen.");
     $("learnVoiceHint").hidden=!s.active||!joined||s.voice;
     $("learnPermanent").hidden=!s.canRemember||s.remembered;
     $("learnIncompatible").hidden=system||!s.allowed||!s.active||s.canRemember;
@@ -178,7 +178,7 @@
     }
     const events=new Map(s.events.map(r=>[r.id,r]));
     const list=element("details");list.id="learnPairs";
-    if(s.pairs.length)list.append(element("summary","Dialoge prüfen und Lernziel ergänzen"));
+    if(s.pairs.length)list.append(element("summary",s.system?"Gefilterte Dialoge prüfen":"Dialoge prüfen und Lernziel ergänzen"));
     for(const pair of s.pairs){
       const r=events.get(pair.event);
       if(!r)continue;

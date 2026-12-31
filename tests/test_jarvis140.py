@@ -411,7 +411,7 @@ class Advisory(unittest.IsolatedAsyncioTestCase):
         state=dict.fromkeys(("active","joined","detail","coaching","voice","shadow","review"),True)
         state["run"]="run"
         desk=front.desk=SimpleNamespace(front=front,trial_idle=lambda:True,
-                    dialog_learning=SimpleNamespace(state=lambda p,s:state))
+                    dialog_learning=SimpleNamespace(capture_state=lambda p,s:state))
         hub=front.speakers=SimpleNamespace(front=front,vault=SimpleNamespace(
             profiles=lambda p:[SimpleNamespace(ident="id")]))
         hub.optimizer=optimizer.Optimizer(hub)
