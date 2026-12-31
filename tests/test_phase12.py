@@ -66,6 +66,28 @@ class Organizer(unittest.IsolatedAsyncioTestCase):
                 with self.assertRaises(ValueError):
                     pe.card(dict(event,allDay=False))
 
+    async def test_event_rename_preserves_seconds_and_exact_calendar_exceptions(self):
+        for start,end,skip in (("20270113T101545","20270113T105534",""),
+                               ("20270113T101515","20270113T101545",""),
+                               ("20270115T090000","20270115T100000","20270116T130000"),
+                               ("20271028T223000Z","20271028T230000Z","20271030T223000Z")):
+            extra=f"RRULE:FREQ=DAILY;COUNT=7\nEXDATE:{skip}\n" if skip else ""
+            raw=("BEGIN:VCALENDAR\nVERSION:2.0\nBEGIN:VEVENT\nSUMMARY:Zeitprobe\n"
+                 f"DTSTART:{start}\nDTEND:{end}\n{extra}END:VEVENT\nEND:VCALENDAR")
+            original=pe.calendar(raw.encode())[0]
+            saved=pe.save(self.db,self.p,original)
+            def minute(ts):
+                return datetime.fromtimestamp(ts,pe.ZONE).strftime("%Y-%m-%dT%H:%M")
+            item=dict(original,title="Neuer Titel",due=minute(original["due"]),end=minute(original["end"]))
+            item["skipDates"]=[minute(t)[:10] for t in item.pop("exclude")]
+            await self.act("card",id=saved["id"],rev=saved["rev"],item=item)
+            updated=pe.get(self.db,self.p,saved["id"])
+            self.assertEqual(pe.card(updated),dict(original,title="Neuer Titel"))
+            item["end"]="2027-01-13T10:16" if not skip else item["end"]
+            if not skip:
+                await self.act("card",id=saved["id"],rev=updated["rev"],item=item)
+                self.assertEqual(pe.get(self.db,self.p,saved["id"])["end"],pe.wall(datetime(2027,1,13,10,16)))
+
     async def test_ics_preview_explains_local_defaults_and_omits_contact(self):
         for all_day in (False,True):
             with self.subTest(all_day=all_day):

@@ -175,7 +175,8 @@ window.jarvisUI=({panel,levels,sendAction,confirmAction,action,bind,options,bloc
       end:val("entryType")==="event"?val("entryEnd"):"",lead:Number(val("entryLead")||15),
       parent:Number(val("entryParent")),priority:Number(val("entryPriority")),place:val("entryPlace"),
       contact:val("entryContact"),done:editing?.done||false};
-    if(item.end&&item.due&&item.end<=item.due)
+    const originalTimes=editing&&item.due===fieldTime(editing.due)&&item.end===fieldTime(editing.end);
+    if(!originalTimes&&item.end&&item.due&&item.end<=item.due)
       throw Object.assign(new Error("Das Terminende muss nach dem Beginn liegen."),{field:$("entryEnd")});
     pro.enrich(item);
     const draft=editing,version=cardVersion;

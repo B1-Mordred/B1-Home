@@ -229,12 +229,23 @@ class Operations:
                     fields["progress"]=current["progress"]
                 for key in ("due","end"):
                     if isinstance(fields.get(key),str):
-                        fields[key]=personal.wall(datetime.strptime(fields[key],"%Y-%m-%dT%H:%M")) if fields[key] else 0
+                        # The editor shows Berlin minutes, including for imported UTC instants.
+                        # Retain exact seconds and the original DST fold on untouched fields.
+                        old=current.get(key) if current and current.get("allDay")==fields.get("allDay") else None
+                        if old and datetime.fromtimestamp(old,personal.ZONE).strftime("%Y-%m-%dT%H:%M")==fields[key]:
+                            fields[key]=old
+                        else:
+                            fields[key]=personal.wall(datetime.strptime(fields[key],"%Y-%m-%dT%H:%M")) if fields[key] else 0
                 if fields["kind"]=="event" and "skipDates" in fields:
                     skips=fields.pop("skipDates")
                     if not isinstance(skips,list) or len(skips)>256:
                         raise ValueError()
-                    fields["exclude"]=cal.exceptions(fields["due"],fields.get("tz"),skips)
+                    if (current and all(fields.get(k)==current.get(k) for k in ("due","tz","repeat","allDay"))
+                            and skips==[datetime.fromtimestamp(t,personal.ZONE).date().isoformat()
+                                        for t in current.get("exclude",[])]):
+                        fields["exclude"]=current.get("exclude",[])
+                    else:
+                        fields["exclude"]=cal.exceptions(fields["due"],fields.get("tz"),skips)
                 item=personal.card(fields)
             else:
                 item=current

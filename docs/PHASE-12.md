@@ -162,3 +162,8 @@ zeigt JARVIS die Voreinstellung 17 Uhr an.
 Für Ganztagstermine gilt eine Höchstdauer von 31 Berliner Kalendertagen.
 Das Ende ist der erste freie Tag. Die zusätzliche Stunde im Oktober zählt
 dabei zum selben Tag.
+
+Beim Umbenennen bleiben die genauen importierten Zeitpunkte erhalten, auch
+wenn das Formular nur Minuten und für Ausnahmen nur das Berliner Datum zeigt.
+Wer den Serienbeginn oder die Ausnahmen ändert, sollte die neuen Zeitpunkte
+prüfen. Bei uneindeutiger Ortszeit verlangt JARVIS eine eindeutige Eingabe.
