@@ -49,6 +49,30 @@ class Actions(unittest.IsolatedAsyncioTestCase):
     def grant(self,n):
         self.d.set_policy(self.p,n,{k:n for k in authority.TOOLS})
 
+    async def test_blocked_analysis_does_not_consume_notice_slots(self):
+        self.grant(3)
+        self.d.set_policy("Elsewhere",3,{k:3 for k in authority.TOOLS})
+        schedule=self.d.schedule
+        rule=dict(kind="Analyse",body="Prüfplan",due=1000,period=0)
+        for i in range(34):
+            schedule.add(self.p,dict(rule,kind="Analyse" if i%2 else "Projektfrage"))
+        for i in range(11):
+            schedule.add("Elsewhere",dict(rule,kind="Hinweis",due=1015,body=f"Test {i}"))
+        self.d.set_policy(self.p,3,dict.fromkeys(authority.TOOLS,3)|{"plan":1})
+        self.assertTrue(all("Planung" in t["suspended"] for t in self.d.state(self.p)["timers"]))
+        for kind in ("Analyse","Projektfrage"):
+            with self.assertRaisesRegex(ValueError,"Planung"):
+                schedule.validate(self.p,dict(rule,kind=kind))
+        def count():
+            return self.db.execute("SELECT count(*) FROM alerts WHERE project='Elsewhere' AND title='Hinweis'").fetchone()[0]
+        await schedule.tick(1100)
+        self.assertEqual(count(),10)
+        self.grant(3)
+        self.assertTrue(all(not t["suspended"] for t in self.d.state(self.p)["timers"]))
+        await schedule.tick(1200,heavy=False)
+        self.assertEqual(count(),11)
+        self.assertEqual(self.db.execute("SELECT count(*) FROM timers WHERE due=1000 AND last=0").fetchone()[0],34)
+
     async def test_project_stop_preserves_configured_limits_only(self):
         limits={k:i%5 for i,k in enumerate(authority.TOOLS)}
         self.d.set_policy(self.p,4,limits)

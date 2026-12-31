@@ -120,3 +120,9 @@ LFM3 bleibt auf der CPU. Die Strata-Steuerung läuft im GPU-Container. Sie verwe
 Bei belegtem Grafikspeicher zeigt **Einstellungen → System** den Status **Wartet auf GPU**. Der [Betriebsleitfaden](BETRIEB.md#wenn-die-analyse-auf-die-gpu-wartet) erklärt die Prüfung vor dem Laden und das Zusammenspiel mit anderen lokalen Anwendungen.
 
 Mit `B1_BATTERY_SAVER=true` pausieren bei erkennbarer Akkuentladung aufwendige Hintergrundaufgaben und der Leerlauf verkürzt sich auf höchstens 180 Sekunden. Erinnerungen bleiben aktiv. Bei `B1_AUTO_BENCH=true` misst JARVIS im Leerlauf drei feste synthetische Kurzaufgaben pro erreichbarem Modell und Konfiguration. Mit der lokalen Modellverwaltung in [JARVIS 11.5](MODELLMANAGEMENT.md#so-entscheidet-jarvis) darf die Automatik Strata für ausstehende Qwen4-Aufgaben im Leerlauf wecken. Die drei Beispiele prüfen Rechnen, Sortieren und Textauswahl. Sie liefern einen Funktionstest mit Zeit- und Speicherwerten vor und nach dem Lauf. Für einen bewusst neuen Messlauf `B1_BENCH_PROFILE` in `.env` ändern und `./b1 start` ausführen. Es werden keine Treiber-, Leistungs- oder Hosteinstellungen automatisch verändert.
+
+Analyse und Projektfrage benötigen für eine Zeitregel Planung ab Stufe 2.
+Solange die Freigabe fehlt, zeigt die Automatik den Grund an. Die Regel
+bleibt gespeichert. Pro Durchlauf zählen nur tatsächlich übernommene
+Aufträge zum Limit von zehn. Fällige Hinweise anderer Projekte kommen auch
+bei wartenden Analysen an die Reihe.

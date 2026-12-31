@@ -54,6 +54,8 @@ class Agenda:
     def issue(self,p,event,kind,program):
         if event==FILE_EVENT and (issue:=self.index_issue(p)):
             return issue
+        if kind in ("Analyse","Projektfrage") and self.policy and self.policy.limit(p,"plan")<2:
+            return "Für diese Regel benötigt die Planung mindestens Stufe 2."
         if kind=="Python":
             if type(program) is not int or not 1<=program<2**63:
                 return "Bitte eine gültige Programmversion auswählen."
@@ -107,11 +109,26 @@ class Agenda:
             self.db.execute("""UPDATE timers SET due=? WHERE project=? AND event=? AND enabled=1
                   AND due=0 AND ?-last>=60""",(now,p,event,now))
 
+    def pending(self,now):
+        # Page past blocked rules. Never hold a cursor over a dispatch or use
+        # OFFSET on rows whose due date changes as we claim them.
+        after=(0,0)
+        while True:
+            rows=self.db.execute("""SELECT * FROM timers WHERE enabled=1 AND due>0
+                AND due<=? AND (due,id)>(?,?) ORDER BY due,id LIMIT 32""",(now,*after)).fetchall()
+            if not rows:
+                return
+            after=rows[-1]["due"],rows[-1]["id"]
+            yield from rows
+            if len(rows)<32:
+                return
+
     async def tick(self,now=None,heavy=True):
         now=now or int(time.time())
-        rows=self.db.execute("SELECT * FROM timers WHERE enabled=1 AND due>0 AND due<=? ORDER BY due,id LIMIT 10",
-                             (now,)).fetchall()
-        for row in rows:
+        remaining=10
+        for row in self.pending(now):
+            if not remaining:
+                break
             p,kind,body=row["project"],row["kind"],row["body"]
             if row["event"]==FILE_EVENT and self.index_issue(p):
                 with self.db:
@@ -133,6 +150,7 @@ class Agenda:
                        (now,due,int(bool(due or row["event"])),row["id"],row["due"]))
                 if claim.rowcount!=1:
                     continue
+                remaining-=1
             try:
                 if kind in ("Projektfrage","Analyse"):
                     ident=self.planner.create(p,body,grounded=kind=="Projektfrage")
