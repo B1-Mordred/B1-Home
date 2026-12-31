@@ -187,6 +187,7 @@ async function refresh(){
     if(s.voiceMode==="locked")$("wake").disabled=true;
     window.consoleUI.status(s);
     defaultsForVoice(s);
+    return s.cinema;
   }catch(e){if(active&&turn===statusRevision)error(e);}
   finally{statusReads.delete(pending);}
 }

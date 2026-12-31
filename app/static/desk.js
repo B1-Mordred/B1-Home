@@ -515,7 +515,7 @@
     $("accessDevice").onchange=choose;
     $("accessDuration").onchange=note;
     purpose.onchange=()=>{
-      accessIntent={mode:purpose.value};
+      accessIntent={mode:purpose.value,media};
       $("accessDuration").value="hour";
       choose();
     };
@@ -548,7 +548,16 @@
     $("deviceChoices").hidden=false;
     return data.warning||(data.devices.length?"":"Keine steuerbaren Geräte eingerichtet.");
   }
-  $("accessMedia").onclick=()=>{if(!ctrl&&accessIntent?.media)$("openCinema").click();};
+  bind("accessMedia",async()=>{
+    const intent=accessIntent,project=state?.project,request=ctrl;
+    if(!intent?.media||!project)return;
+    // A personal grant can change setup-only access in either direction.
+    const media=await refresh();
+    if(request!==ctrl||intent!==accessIntent||!panel.open||$("controlAccess").hidden)return;
+    if(media?.project!==project||settingsProject!==project)
+      return "Aktuellen Projektzugang zur Mediathek prüfen.";
+    if(!media.setup&&!media.choices)$("openCinema").click();
+  });
   bind("deviceList",deviceList);
   bind("deviceAllow",async()=>{
     const scope=accessScope;

@@ -381,6 +381,8 @@ async def plex_progress(browser):
                         await until(page, "desk.getAttribute('aria-busy')==='false'")
                         if decision=="no":
                             assert await page.locator("#deviceGrants button").count()==0
+                    await page.select_option("#accessPurpose","auto")
+                    await page.select_option("#accessPurpose","manual")
                     await page.click("#accessMedia")
                     await until(page, "cinemaTarget.options.length===2 && !openCinema.hasAttribute('aria-busy')")
                     assert await page.input_value("#cinemaTarget")=="browser"
@@ -402,6 +404,32 @@ async def plex_progress(browser):
                     release.set()
                     await until(page, "!cinemaRefresh.hasAttribute('aria-busy')")
                     assert offsets[-2:] == [0, 1]
+                    # Without tool access only a personal grant enables the player.
+                    # Switch both ways without waiting for the six-second status poll.
+                    front.desk.set_policy("Allgemein",4,dict(dict.fromkeys(authority.TOOLS,4),cinema=0))
+                    status=await page.evaluate("refresh()")
+                    assert status["setupOnly"]
+                    assert await page.evaluate("management.media('Allgemein','salon')")
+                    await until(page, "desk.getAttribute('aria-busy')==='false' && deviceSetup.open")
+                    if await page.is_visible("#deviceUnlock"):
+                        await page.fill("#deviceCode",secret("login"))
+                        await page.click("#deviceUnlock")
+                    await page.wait_for_selector("#deviceChoices")
+                    assert "Testschirm" in await page.inner_text("#accessDevice option:checked")
+                    await page.fill("#accessCode",secret("login"))
+                    await page.click("#deviceAllow")
+                    await page.click('#confirm button[value="yes"]')
+                    await until(page, "desk.getAttribute('aria-busy')==='false'")
+                    await page.click("#accessMedia")
+                    await until(page, "cinemaPanel.open && !mediaWizard.open && !openCinema.hasAttribute('aria-busy')")
+                    assert "Testschirm" in await page.inner_text("#cinemaTarget")
+                    await page.click("#cinemaAccess")
+                    await page.click("#deviceGrants button")
+                    await until(page, "desk.getAttribute('aria-busy')==='false'")
+                    await page.click("#accessMedia")
+                    await until(page, "mediaWizard.open && !cinemaPanel.open")
+                    assert await page.locator("#cinemaTarget option").count()==0
+                    assert not gateway.sessions
                     assert not errors, errors
                     print("Plex · Zwischenstand, Pause, Fortsetzung, Neueinlesen und schmale Ansicht OK")
                 finally:
