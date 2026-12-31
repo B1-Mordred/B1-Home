@@ -41,6 +41,15 @@
 #nodes .nodeScene:has(.nodeSide[hidden]){grid-template-columns:minmax(0,1fr)}
 @media(max-width:850px){#vacPanel .vacGrid{grid-template-columns:minmax(0,1fr);gap:.8rem}}
 
+#vacAudio .vacSoundGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,21rem),1fr));gap:1rem}
+#vacAudio section{padding-block:.8rem;border-top:1px solid var(--edge);margin-top:.7rem;min-width:0}
+#vacAudio h4,#vacAudio p{margin:.35rem 0;line-height:1.45}
+#vacAudio small{display:block;max-width:65ch;margin-top:.55rem;line-height:1.45}
+#vacAudio :is(input,button){min-height:44px;max-width:100%;white-space:normal}
+#vacAudio input{width:100%}
+#vacVolume{padding:0;accent-color:var(--a)}
+#vacSoundState,#vacPercent{color:var(--a);font-variant-numeric:tabular-nums;margin-left:.45rem}
+#vacFault{color:#ffd39e}
 #surveyStatus{color:var(--a)}
 #surveyPanel :is(p,small){font-size:.92rem;line-height:1.55;margin:.4rem 0}
 #surveyPanel :is(.toggle,summary){line-height:1.45}

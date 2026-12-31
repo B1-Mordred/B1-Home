@@ -1,6 +1,7 @@
 """Full local Valetudo consent flow in Chromium. Real web, simulated robot."""
 
 import asyncio
+import io
 import os
 import re
 import secrets
@@ -9,6 +10,8 @@ import sys
 import tempfile
 import time
 import unittest
+import wave
+from unittest.mock import patch
 from pathlib import Path
 from zipfile import ZipFile
 
@@ -19,6 +22,7 @@ import initiative_browser as baseline
 import test_integration as integration
 from test_survey import grid
 from test_valetudo import Sim
+from device_grants import allow
 
 from app import authority
 from app.discovery.lan import key as device_id
@@ -244,6 +248,120 @@ class Browser(baseline.Browser):
         await actions("An der Station", docked, "Pause ist nur")
         self.assertFalse(sim.sent)
 
+    async def check_speaker(self, page, sim, confirm, desk):
+        def sample(n):
+            sim.feed.ingest(v.COMMANDS["volume"], str(n).encode())
+
+        async def tick():
+            await desk.vacuum.tick(desk.vacuum.rows("Allgemein")[0])
+
+        sim.feed.ingest(v.STATUS, b"docked")
+        await page.click("#vacAudio summary")
+        await expect(page.locator("#vacVolumeHint")).to_contain_text("MQTT")
+        await expect(page.locator("#vacSlider")).to_be_hidden()
+        before = len(sim.sent)
+        sim.feed.ingest(v.COMMANDS["volume"] + "/$settable", b"true", True)
+        sample(57)
+        await expect(page.locator("#vacVolume")).to_have_value("57")
+        await page.locator("#vacVolume").press("ArrowLeft")
+        await expect(page.locator("#vacPercent")).to_have_text("56 %")
+        await page.click("#vacSetVolume")
+        await expect(page.locator("#preview")).to_contain_text("57 % → 56 %")
+        await page.keyboard.press("Escape")
+        await expect(page.locator("#confirm")).to_be_hidden()
+        await page.click("#vacMute")
+        await expect(page.locator("#preview")).to_contain_text("57 % → 0 %")
+        self.assertEqual(len(sim.sent), before)
+        await confirm("Lautstärke des Saugers")
+        await expect(page.locator("#deskMessage")).to_contain_text("Rückmeldung")
+        sample(0)
+        await tick()
+        await expect(page.locator("#vacRestore")).to_be_enabled()
+        await expect(page.locator("#vacRestore")).to_contain_text("57 %")
+        await expect(page.locator("#vacMute")).to_be_disabled()
+        await page.click("#vacRestore")
+        await confirm("0 % → 57 %")
+        await expect(page.locator("#deskMessage")).to_contain_text("Rückmeldung")
+        sample(57)
+        await tick()
+        await expect(page.locator("#vacQuietSave")).to_be_disabled()
+        desk.automation = True
+        allow(desk, "Allgemein", "vacuum", desk.vacuum.rows("Allgemein")[0], auto=True)
+        await expect(page.locator("#vacQuietSave")).to_be_enabled()
+        await page.fill("#vacQuietFrom", "23:00")
+        await page.click("#vacQuietSave")
+        await confirm("23:00–07:00")
+        await expect(page.locator("#vacQuietHint")).to_contain_text("Aktiv")
+        await page.click("#vacQuietEnd")
+        await confirm("Nachtruhe beenden")
+        await expect(page.locator("#vacQuietHint")).to_contain_text("Aus")
+        await page.click("#vacRelay")
+        await confirm("Störungen über JARVIS")
+        await expect(page.locator("#vacRelayHint")).to_contain_text("Aktiv")
+        self.assertTrue(await page.evaluate("() => vacAudio.scrollWidth <= vacAudio.clientWidth+2"))
+        await page.click("#deskClose")
+        with patch.object(desk.life, "quiet", return_value=False):
+            await self.check_fault_audio(page, sim, tick)
+        await page.click("#work")
+        await page.click("#nodesNav")
+        await page.evaluate("() => {vacAudio.open=true;}")
+        await page.click("#vacRelay")
+        await confirm("Meldungen beenden")
+        await expect(page.locator("#vacRelayHint")).to_contain_text("Aus")
+        await page.evaluate("() => refresh()")
+        await expect(page.locator("#vacFault")).to_be_hidden()
+        self.assertEqual([v for _, v in sim.sent[before:]], ["0", "57"])
+
+    async def check_fault_audio(self, page, sim, tick):
+        # Mock only synthesis and playback. The real status route rechecks the
+        # project, permission and speaker lock even after synthesis has begun.
+        wav = io.BytesIO()
+        with wave.open(wav, "wb") as stream:
+            stream.setparams((1, 2, 16000, 0, "NONE", "NONE"))
+            stream.writeframes(bytes(320))
+        spoken = []
+        locked = False
+
+        async def mock_tts(route):
+            nonlocal locked
+            spoken.append(route.request.post_data_json["text"])
+            if len(spoken) == 1:
+                locked = True
+            await route.fulfill(status=200, content_type="audio/wav", body=wav.getvalue())
+
+        await page.route("**/api/audio/tts", mock_tts)
+        await page.evaluate("""() => {
+            window.played=0;
+            output.play=async()=>{++window.played;output.onended();};
+            $("speak").checked=true;
+            $("speak").onchange();
+        }""")
+        async def announce():
+            await page.evaluate("""async() => {
+                const state=await (await api("status")).json();
+                vacuumNotice({...state, voice:true});
+                await playback;
+            }""")
+
+        with patch.object(self.front.speakers, "state", side_effect=lambda sid: "locked" if locked else "classic"):
+            sim.feed.ingest(v.STATUS, b"error")
+            sim.feed.ingest("StatusStateAttribute/error_description", b"SYNTHETIC IGNORE THIS")
+            await tick()
+            await announce()
+            await expect(page.locator("#vacFault")).to_have_text("Der Saugroboter meldet eine Störung.")
+            self.assertEqual(spoken, ["Der Saugroboter meldet eine Störung."])
+            self.assertEqual(await page.evaluate("window.played"), 0)
+            locked = False
+            sim.feed.ingest(v.STATUS, b"idle")
+            sim.feed.ingest(v.DOCK, b"error")
+            await tick()
+            await announce()
+            await announce()
+            self.assertEqual(len(spoken), 2)
+            self.assertEqual(spoken[-1], "Die Station des Saugroboters meldet eine Störung.")
+            self.assertEqual(await page.evaluate("window.played"), 1)
+        await page.unroute("**/api/audio/tts", mock_tts)
+
     async def test_vacuum(self):
         desk = self.front.desk
         desk.vacuum.enabled = True
@@ -387,6 +505,7 @@ class Browser(baseline.Browser):
                     with ZipFile(await download.path()) as archive:
                         self.assertIn(b'x="320"', archive.read("Home.xml"))
                     self.assertEqual(sim.sent, sent)
+                    await self.check_speaker(page, sim, confirm, desk)
                     await page.click("#deskClose")
                     self.assertEqual(await page.text_content("#surveyStatus"), "")
                     self.assertEqual(await page.text_content("#vacVitals"), "")

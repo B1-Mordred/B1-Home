@@ -214,7 +214,7 @@ async def main():
             robot.publish(root_topic + "$state", "ready", retain=True)
             robot.publish(
                 root_topic + "$nodes",
-                "BasicControlCapability,MapSegmentationCapability,FanSpeedControlCapability",
+                "BasicControlCapability,MapSegmentationCapability,FanSpeedControlCapability,SpeakerVolumeControlCapability",
                 retain=True,
             )
             robot.publish(root_topic + "FanSpeedControlCapability/preset/$format", "low,high", retain=True)
@@ -293,6 +293,21 @@ async def main():
             await wait(lambda: g.feeds["flur"].view()["surveyRun"])
             measured = await rpc.call("vacuum", "view", **auth)
             assert measured["surveyRooms"] == ["19"]
+            # Exercise the real TLS broker ACL with a numeric, non-retained speaker command.
+            speaker = root_topic + "SpeakerVolumeControlCapability/value"
+            robot.publish(speaker + "/$settable", "true", retain=True)
+            robot.publish(speaker, "60", retain=True)
+            await wait(lambda: g.feeds["flur"].view()["volume"] == 60)
+            snapshot = await rpc.call("vacuum", "view", **auth)
+            cmd = dict(auth, basis=snapshot["volumeBasis"], value=0, until=time.monotonic() + 3)
+            await rejected(op="volume", **(cmd | {"value": True}))
+            await rpc.call("vacuum", "volume", **cmd)
+            await rejected(op="volume", **cmd)
+            await wait(lambda: len(received) > 2)
+            assert received[2:] == [("flur", speaker + "/set", b"0", False)]
+            assert not g.leases
+            robot.publish(speaker, "0", retain=True)
+            await wait(lambda: g.feeds["flur"].view()["volume"] == 0)
             robot.publish(root_topic + "$state", "lost", retain=True)
             await wait(lambda: not g.feeds["flur"].online)
             assert not g.feeds["flur"].view()["ready"]
@@ -310,7 +325,7 @@ async def main():
             assert {row["device"] for row in report["devices"]} == {"flur", "oben", "unten"}
             assert restored.links["unten"] == g.links["unten"]
             assert all(p.read_bytes() == value for p, value in original.items())
-            print("Valetudo · TLS, ACL, Karte, Raum, Präsenz, Wiederholungsschutz und Notstopp OK")
+            print("Valetudo · TLS, ACL, Karte, Raum, Präsenz, Lautstärke, Wiederholungsschutz und Notstopp OK")
         finally:
             for client in clients:
                 client.disconnect()

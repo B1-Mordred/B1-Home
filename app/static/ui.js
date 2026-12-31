@@ -71,6 +71,7 @@ function signed(ok) {
   noteSync=noteCheckAt=0;
   noteRetry=false;
   announced.clear();
+  vacuumNotice(null);
   noteRecovery=null;
   noteMessage("");
   if(!ok&&active)window.clearSearchOptions?.();
@@ -187,6 +188,7 @@ async function refresh(){
     if(s.voiceMode==="locked")$("wake").disabled=true;
     window.consoleUI.status(s);
     defaultsForVoice(s);
+    vacuumNotice(s);
     return s.cinema;
   }catch(e){if(active&&turn===statusRevision)error(e);}
   finally{statusReads.delete(pending);}
@@ -307,10 +309,38 @@ function readingEnabled(){
   stopReading();
   return false;
 }
-function say(sentence,serial=null,slot="0",sink=$("output").value,ticket="",start=0,measure=null,trace=null,index=0){
+function vacuumNotice(status){
+  const project=settingsProject;
+  const faults=project&&project===status?.memory?.project&&!status?.stopped&&!status?.remote?
+    status.vacuumFaults||[]:[];
+  const label=f=>f.kind==="robot"?"Der Saugroboter meldet eine Störung.":
+    f.kind==="dock"?"Die Station des Saugroboters meldet eine Störung.":"";
+  const message=[...new Set(faults.map(label))].join(" ");
+  $("vacFault").textContent=message;
+  $("vacFault").hidden=!message;
+  if(!message||!status.voice||status.voiceMode==="locked")return;
+  const pending=faults.filter(f=>label(f)&&f.speak&&!announced.has("vac/"+f.id));
+  if(!pending.length)return;
+  const free=()=>active&&project===settingsProject&&!settingsWrite&&!document.hidden&&
+    !busy&&!recording&&!sending&&!waking&&!window.voiceUI?.processing()&&output.paused&&
+    !document.querySelector("dialog:modal")&&readingEnabled();
+  if(synthesis||!free())return;
+  for(const f of pending)announced.add("vac/"+f.id);
+  const verify=async()=>{
+    if(!free())return false;
+    try{
+      const data=await (await api("status?vacuum=notices")).json();
+      return pending.every(f=>data.some(item=>item.id===f.id&&item.speak))&&free();
+    }catch{return false;}
+  };
+  const speech=[...new Set(pending.map(label))].join(" ");
+  say(speech,null,"0",$("output").value,"",0,null,null,0,verify);
+}
+function say(sentence,serial=null,slot="0",sink=$("output").value,ticket="",start=0,measure=null,trace=null,index=0,verify=null){
   if(!readingEnabled()||!sentence.trim())return;
   const mark=generation,epoch=speechEpoch;
   playback=playback.then(async()=>{
+    if(verify&&!await verify())return;
     if(mark!==generation||epoch!==speechEpoch||!readingEnabled())return;
     const request=synthesis=new AbortController();
     $("cancel").hidden=false;window.consoleUI.phase();
@@ -328,6 +358,7 @@ function say(sentence,serial=null,slot="0",sink=$("output").value,ticket="",star
       outputId=r.headers.get("X-B1-Playback");
       output.src=url;
       await routeAudio(output,sink);
+      if(verify&&!await verify())return;
       if(mark!==generation||epoch!==speechEpoch||request.signal.aborted||!readingEnabled())return;
       synthesis=null;
       await new Promise((resolve,reject)=>{
@@ -1038,6 +1069,7 @@ function showMode(info,fromStatus=false){
   const changed=settingsBase&&(settingsBase.project!==project||
     settingsBase.private!==privateMode||settingsBase.voiceMemory!==voiceMemory);
   if(changed){
+    vacuumNotice(null);
     memoryAction++;
     // Either a status poll or a fresh library read can observe the change first.
     if(project!==settingsBase.project||privateMode)$("find").value=$("fact").value="";

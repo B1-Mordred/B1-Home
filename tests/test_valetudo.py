@@ -156,7 +156,7 @@ class Protocol(unittest.TestCase):
             v.wire("start", None, sim.feed.view())
 
 
-class Desk(unittest.IsolatedAsyncioTestCase):
+class Fixture(unittest.IsolatedAsyncioTestCase):
     grant = base.Orders.grant
     document = base.Orders.document
     confirm = base.Orders.confirm
@@ -203,6 +203,8 @@ class Desk(unittest.IsolatedAsyncioTestCase):
         allow(self.d, P, "vacuum", self.row(), session=self.s, auto=True)
         await self.save("rule", command=ROOM, schedule=WINDOW)
 
+
+class Desk(Fixture):
     async def test_project_private_limits_and_no_secrets(self):
         await self.setup_room()
         self.assertNotIn("a" * 32, json.dumps(await self.vac.inspect(P, self.s, DEV)))
@@ -419,6 +421,17 @@ class Desk(unittest.IsolatedAsyncioTestCase):
             await voice.handle(hub, ctx, intent)
         ctx.overlap = False
         await voice.handle(hub, ctx, commands.parse("Stoppe den Saugroboter"))
+        self.assertEqual(self.sim.sent[-1][1], "STOP")
+        path = v.COMMANDS["volume"]
+        self.sim.feed.ingest(path + "/$settable", b"true", True)
+        self.sim.feed.ingest(path, b"48")
+        await voice.handle(hub, ctx, commands.parse("Schalte den Saugroboter stumm"))
+        token, (_, session, preview, _) = hub.pending.popitem()
+        self.assertIn("48 % → 0 %", preview)
+        self.assertEqual(self.sim.sent[-1][1], "STOP")
+        self.d.rights.forget(P, "vacuum", self.row())
+        with self.assertRaises(ValueError):
+            await self.d.dispatch(P, session, {"action": "confirm", "token": token, "code": "owner"})
         self.assertEqual(self.sim.sent[-1][1], "STOP")
 
     async def test_robot_without_mode_needs_explicit_hardware_authorization(self):

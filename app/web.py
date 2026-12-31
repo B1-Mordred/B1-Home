@@ -321,6 +321,13 @@ class Front:
         return prefs["planLimit"]
 
     async def status(self, req):
+        if req.query.get("vacuum") == "notices":
+            # Recheck just before speech without consuming unrelated status events.
+            session = self.sessions.get(req[SID])
+            if (not self.desk or self.remote or not session or req[SID] == "device"
+                    or session["private"] or self.speakers.state(req[SID]) == "locked"):
+                return web.json_response([])
+            return web.json_response(self.desk.vacuum.notices(session["project"], session))
         data=await self.state()
         data["cpuModel"]=model_profile.cpu_label()
         data["product"]=self_help.PRODUCT
@@ -331,6 +338,8 @@ class Front:
                 data["textAnalysis"]=True
             data["memory"]=self.mind.status(session)
             if self.desk and not self.remote and not session["private"]:
+                if faults := self.desk.vacuum.notices(session["project"], session):
+                    data["vacuumFaults"] = faults
                 if notice := self.desk.discovery.notice(session["project"]):
                     data["newDevices"] = notice
                 media = self.desk.cinema

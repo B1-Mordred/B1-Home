@@ -80,8 +80,48 @@ window.vacuumUI=({panel,sendAction,confirmAction,bind,options,reload,val,empty,r
     draw();
   };
   for(const id of ["vacX","vacY","vacX2","vacY2","vacSegment"])$(id).oninput=draw;
+  let volumeDraft=false,quietDraft=false;
+  const hhmm=m=>[Math.floor(m/60),m%60].map(n=>String(n).padStart(2,"0")).join(":");
+  function audio(r){
+    const a=r.audio||{},q=a.quiet,v=r.volume;
+    const valid=r.speakerOnline&&Number.isInteger(v),offered=r.actions?.includes("volume");
+    const reason=!r.speakerOnline?"Kein aktueller Gerätestatus.":!offered?
+      "Lautstärke fehlt. In Valetudo die optionale MQTT-Funktion für den Lautsprecher prüfen.":
+      r.blockers?.volume||(!valid?"Auf aktuelle Lautstärke warten.":"");
+    const direct=reason||(!r.control?"Persönliche Bedienfreigabe und Gerätegrenze ab 3 erforderlich.":"");
+    text("vacSoundState",valid?(v===0?"Stumm":v+" %"):"");
+    text("vacVolumeHint",[valid?"Gemeldet · "+v+" %":"",direct].filter(Boolean).join(" · "));
+    $("vacSlider").hidden=!valid;
+    if(!valid)volumeDraft=false;
+    if(valid&&!volumeDraft)$("vacVolume").value=v;
+    text("vacPercent",valid?num("vacVolume")+" %":"");
+    $("vacVolume").disabled=!!direct;
+    $("vacSetVolume").disabled=!!direct||num("vacVolume")===v;
+    $("vacMute").disabled=!!direct||v===0;
+    $("vacRestore").disabled=!!direct||v!==0||!a.previous;
+    text("vacRestore","Wiederherstellen"+(v===0&&a.previous?" · "+a.previous+" %":""));
+    if(!quietDraft){
+      $("vacQuietFrom").value=hhmm(q?.start??1320);
+      $("vacQuietTo").value=hhmm(q?.end??420);
+    }
+    const from=num("vacQuietFrom"),to=num("vacQuietTo");
+    const wrong=![from,to].every(Number.isFinite)||from===to;
+    text("vacQuietHint",[q?(q.active?"Aktiv":"Gesperrt")+" · "+hhmm(q.start)+"–"+hhmm(q.end):"Aus",
+      "Berliner Zeit",q?.muted?"Automatisch stumm":"",
+      !a.canSchedule?"Automatik für diesen Sauger und Stufe 4 für Geräte, Smart Home, Sauger und Regeln erforderlich.":
+      wrong?"Zwei verschiedene Uhrzeiten wählen.":reason].filter(Boolean).join(" · "));
+    $("vacQuietSave").disabled=!!reason||!a.canSchedule||wrong;
+    $("vacQuietEnd").disabled=!q||r.level<2;
+    text("vacRelayHint",(a.relay?"Aktiv":"Aus")+(r.level<2?" · Zum Ändern wird Stufe 2 benötigt.":""));
+    text("vacRelay",a.relay?"Meldungen beenden":"Störungen melden");
+    $("vacRelay").disabled=r.level<2;
+  }
+  $("vacVolume").oninput=()=>{volumeDraft=true;if(live)audio(live);};
+  for(const id of ["vacQuietFrom","vacQuietTo"])$(id).oninput=()=>{quietDraft=true;if(live)audio(live);};
   function clear(){
     live=first=null;survey.clear();
+    volumeDraft=quietDraft=false;
+    empty("vacSoundState","vacVolumeHint","vacQuietHint","vacRelayHint","vacPercent");
     empty("vacCaption","vacVitals","vacNotice","vacRuleState","vacSettings","vacParts","vacLog","vacSegment","vacTarget","vacMode","vacFan","vacWater");
     for(const id of ["vacX","vacY","vacX2","vacY2","vacAreaName"])$(id).value="";
     draw();marker();
@@ -360,8 +400,9 @@ window.vacuumUI=({panel,sendAction,confirmAction,bind,options,reload,val,empty,r
   for(const id of ["vacTarget","vacMode","vacPhysical"])$(id).onchange=controls;
   function update(){
     survey.update(live,floor);
+    audio(live);
     const r=live;
-    text("vacState",r.ready?states[r.state]:"Keine aktuelle Verbindung");
+    text("vacState",r.ready?states[r.state]:r.volume!=null?"Fahrstatus veraltet · Lautsprecher verbunden":"Keine aktuelle Verbindung");
     text("vacVitals",["Stufe "+r.level,r.battery!=null?"Akku "+r.battery+" %":"Akku –",r.ready?"vor "+r.age+" s":"",locationName()].filter(Boolean).join(" · "));
     const valid=t=>r.ready&&r.frame&&t.frame===r.frame;
     const targets=[["start","Gesamte Wohnung"]];
@@ -420,7 +461,7 @@ window.vacuumUI=({panel,sendAction,confirmAction,bind,options,reload,val,empty,r
     model=s.vacuum;scope=s.project;floor=s.nodes.rooms;
     if(!model?.enabled){leave();empty("vacSelect");return;}
     if(changed||!$("vacDays").childElementCount){
-      options("vacCap",["0 · Aus","1 · Lesen und simulieren","2 · Einrichten","3 · Einzeln bestätigen","4 · Abwesenheitsregel"].map((text,i)=>[i,text]));
+      options("vacCap",["0 · Aus","1 · Lesen und simulieren","2 · Einrichten","3 · Einzeln bestätigen","4 · Automatische Regeln"].map((text,i)=>[i,text]));
       $("vacFrom").value="09:00";$("vacTo").value="17:00";$("vacMinutes").value=60;
       $("vacDays").replaceChildren(...["Mo","Di","Mi","Do","Fr","Sa","So"].map((name,i)=>{
         const label=element("label",undefined,"toggle"),el=element("input");
@@ -476,6 +517,12 @@ window.vacuumUI=({panel,sendAction,confirmAction,bind,options,reload,val,empty,r
   bind("vacSim",()=>save("simulate",{command:target()}));
   bind("vacClean",()=>save("command",{command:target()}));
   bind("vacSetMode",()=>save("command",{command:{action:"mode",arg:val("vacMode")}}));
+  bind("vacSetVolume",()=>save("command",{command:{action:"volume",arg:num("vacVolume")}}));
+  bind("vacMute",()=>save("command",{command:{action:"volume",arg:0}}));
+  bind("vacRestore",()=>save("command",{command:{action:"restore"}}));
+  bind("vacQuietSave",()=>save("quiet",{enabled:true,start:num("vacQuietFrom")/60000,end:num("vacQuietTo")/60000}));
+  bind("vacQuietEnd",()=>save("quiet",{enabled:false}));
+  bind("vacRelay",()=>save("relay",{enabled:!live.audio.relay}));
   bind("vacSetFan",()=>save("command",{command:{action:"fan",arg:val("vacFan")}}));
   bind("vacSetWater",()=>save("command",{command:{action:"water",arg:val("vacWater")}}));
   bind("vacRule",()=>save("rule",{command:target(),physical:$("vacPhysical").checked,schedule:{start:num("vacFrom")/60000,end:num("vacTo")/60000,minutes:num("vacMinutes"),

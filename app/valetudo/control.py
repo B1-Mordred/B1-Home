@@ -13,6 +13,7 @@ from ..discovery import lan
 from ..nodes import catalog as c
 from ..nodes import rpc, twin
 from . import protocol as v
+from .audio import Audio
 from .survey import Surveys
 
 SCHEMA = """
@@ -33,6 +34,10 @@ TITLES = {
     "home": "Zur Station",
     "empty": "Staub absaugen",
     "locate": "Suchton",
+    "volume": "Lautstärke des Saugers",
+    "restore": "Vorherige Lautstärke wiederherstellen",
+    "quiet": "Nachtruhe des Saugers",
+    "relay": "Störungen über JARVIS melden",
     "fan": "Saugstufe",
     "water": "Wassermenge",
     "mode": "Betriebsart",
@@ -69,6 +74,7 @@ class Vacuums:
         self.d, self.db = d, d.db
         self.db.executescript(SCHEMA)
         self.survey = Surveys(self)
+        self.audio = Audio(self)
         self.enabled = os.getenv("B1_VALETUDO_ENABLED") == "true" and not d.front.remote
         self.call = rpc.call
         self.jobs = {}
@@ -206,7 +212,17 @@ class Vacuums:
     def cancel(self, r, why, force=False):
         """Synchronous revocation precedes any suspension point, including MQTT I/O."""
         dev, p = r["device"], r["project"]
+        # A transport failure can arrive after quiet hours or notices were revoked.
+        # Keep the caller’s row current for any subsequent synchronous writes.
+        latest = self.get(p, dev)
+        if latest["generation"] != r["generation"]:
+            return False
+        r.clear()
+        r.update(latest)
         self.survey.stop(r)
+        self.audio.reset(dev)
+        if force:
+            r.pop("quiet", None)
         active = self.jobs.pop(dev, None) or dev in self.pending
         self.arms.pop(dev, None)
         self.away.pop(dev, None)
@@ -250,6 +266,8 @@ class Vacuums:
     def busy_reason(self, dev, action=None):
         if dev in self.stopping or dev in self.pending:
             return "Ein Befehl wird noch übertragen."
+        if action == "volume":
+            return "Lautstärkemeldung abwarten." if dev in self.audio.pending else ""
         if action and dev in self.jobs and action not in ("pause", "home"):
             return "Ein Auftrag ist noch aktiv."
         return ""
@@ -279,7 +297,8 @@ class Vacuums:
         job = self.jobs.get(dev)
         rule = self.arms.get(dev)
         data["survey"] = self.survey.state(r, view)
-        for key in ("basis", "seq", "connection", "continuity", "surveyRun", "surveyRooms"):
+        for key in ("basis", "seq", "connection", "continuity", "surveyRun", "surveyRooms",
+                    "volumeBasis", "volumeChanges"):
             view.pop(key, None)
         events = [
             {"stamp": t, "text": m}
@@ -298,6 +317,7 @@ class Vacuums:
                 key: v.block_reason(key, view) or self.busy_reason(dev, key)
                 for key in v.COMMANDS if key != "stop"
             },
+            audio=self.audio.state(r),
             rooms=r["rooms"],
             zones=r["zones"],
             events=events,
@@ -313,6 +333,8 @@ class Vacuums:
         key = command["action"]
         arg = command.get("arg")
         mode = command.get("mode")
+        if key in ("volume", "restore"):
+            return "volume", self.audio.resolve(r, view, command), None
         if key == "stop":
             raise ValueError()
         if key in ("room", "zone"):
@@ -350,12 +372,17 @@ class Vacuums:
             return {}
         if self.level(p, r, permit=permit) < (1 if op == "simulate" else 2):
             raise ValueError()
+        if op in ("quiet", "relay"):
+            setting, explanation = self.audio.settings(r, op, value, view)
+            return {"setting": setting, "explanation": explanation}
         if op == "unlink":
             c.fields(value, ("device", "kind", "name"))
             if value["kind"] not in ("rooms", "zones") or value["name"] not in r[value["kind"]]:
                 raise ValueError()
             return {"kind": value["kind"], "name": value["name"]}
-        if not view["ready"]:
+        speaker = (op in ("command", "simulate") and isinstance(value.get("command"), dict)
+                   and value["command"].get("action") in ("volume", "restore"))
+        if not view["ready"] and not speaker:
             raise v.ActionBlocked(v.NO_STATUS)
         if reason := self.busy_reason(dev):
             raise v.ActionBlocked(reason)
@@ -440,12 +467,13 @@ class Vacuums:
                 r["source"] = value["source"]
         else:
             r = self.get(p, dev)
-            if op in ("rule", "command", "simulate", "link", "area"):
+            if op in ("rule", "command", "simulate", "link", "area") or op == "quiet" and value.get("enabled") is True:
                 if not self.level(p, r, permit=direct):
                     raise ValueError()
                 view = await self.transport(r, "view")
             if not self.current(r):
                 raise ValueError()
+            r = self.get(p, dev)
         if manage:
             if (self.level(p) < 2 or op == "limit" and value["cap"] > self.level(p)) and (
                 dev in self.pending or dev in self.jobs
@@ -464,7 +492,14 @@ class Vacuums:
         plan = self.plan(r, op, value, view, setup=s if manage else None, permit=direct)
         title = TITLES[plan["command"]["action"]] if op in ("command", "simulate") else TITLES[op]
         detail = f"{p} · {dev}\n{title}\n"
-        if op in ("command", "simulate", "rule"):
+        speaker = plan.get("command", {}).get("action") in ("volume", "restore")
+        if speaker:
+            detail += f"{view['volume']} % → {plan['resolved']} %"
+            if r.get("quiet"):
+                detail += "\nManuelle Änderungen haben in der laufenden Ruhezeit Vorrang."
+        elif op in ("quiet", "relay"):
+            detail += plan["explanation"]
+        elif op in ("command", "simulate", "rule"):
             cmd = plan["command"]
             detail += (
                 rule_label(plan)
@@ -501,9 +536,10 @@ class Vacuums:
             detail += "Alle Zuordnungen dieses Roboters löschen. Brokerzugänge bleiben bestehen."
         if op == "rule":
             detail += "\nNur bei bestätigter Abwesenheit ohne Telefonat. Einmal täglich nach Berliner Zeit, höchstens 7 Tage, bis zum Neustart."
-        elif op not in ("command", "simulate", "pair"):
+        elif op not in ("command", "simulate", "pair", "quiet", "relay"):
             detail += "\nLaufende Freigaben werden aufgehoben."
-        signature = c.digest([p, marker, op, value, r["link"], r["generation"], view.get("basis"), plan, source])
+        basis = view.get("volumeBasis" if speaker or op == "quiet" else "basis")
+        signature = c.digest([p, marker, op, value, r["link"], r["generation"], basis, plan, source])
         return r, view, plan, detail, signature
 
     async def connection_info(self, p, s, value):
@@ -530,6 +566,9 @@ class Vacuums:
         detail = (f"{p} · {source}\nMQTT-Zugang für {dev} anlegen\nBenutzer robot-{dev}\n"
                   "Gespeichertes Passwort für den Roboter verwenden. Noch keine Bindung oder Bedienfreigabe.")
         return detail, c.digest([p, self.marker(p), s["deviceGrant"], source, value])
+
+    def notices(self, p, s):
+        return list(self.audio.notices(p, s, now_local()))
 
     async def request(self, p, s, a, *, permit=None):
         op = a["verb"]
@@ -606,9 +645,16 @@ class Vacuums:
         dev = r["device"]
         if op == "command":
             self.revision(p)
+            if plan["command"]["action"] in ("volume", "restore"):
+                if not permit:
+                    raise ValueError()
+                return {"text": await self.audio.send(r, view, plan["resolved"], now_local(), permit=permit)}
             return {"text": await self.issue(r, view, plan["command"], permit=permit)}
         with self.db:
-            if op == "pair":
+            if op in ("quiet", "relay"):
+                self.audio.configure(r, op, plan["setting"])
+                self.event(r, TITLES[op] + (" · ein" if plan["setting"] else " · aus"))
+            elif op == "pair":
                 r.update(cap=plan["cap"], generation=secrets.token_hex(16), incarnation=secrets.token_hex(16))
                 self.db.execute("INSERT INTO vacuums VALUES(?,?,?)", (p, dev, c.dump(r)))
                 self.revision(p)
@@ -673,6 +719,8 @@ class Vacuums:
         ):
             raise ValueError()
         key, arg, mode = self.resolve(r, view, command)
+        if key == "volume":
+            raise ValueError()  # A speaker action must not create or modify a motion lease.
         if job is None:
             if (getattr(self.d, "life", None) and self.d.life.house.get(p, {}).get("run")
                     and key not in ("home", "pause", "stop")):
@@ -849,6 +897,9 @@ class Vacuums:
             if arm:
                 arm["permit"].check(r)
             permit = job.get("permit") if job and not job["auto"] else None
+            audio_only = not permit and self.level(p, r) < 1
+            if audio_only:
+                permit = self.audio.pending.get(dev, {}).get("permit")
             if self.level(p, r, permit=permit) < 1:
                 raise ValueError()
             view = await self.transport(r, "view")
@@ -860,8 +911,28 @@ class Vacuums:
                 or self.arms.get(dev) is not arm
             ):
                 return
-            if not view["ready"]:
+            if not view["ready"] and (not view.get("speakerOnline") or job or arm):
                 raise ValueError()
+            # A user can revoke a persistent audio setting during the status read.
+            r = self.get(p, dev)
+            try:
+                clock = now_local()
+                if audio_only:
+                    self.audio.observe(r, view)
+                    return
+                self.audio.fault(r, view, clock)
+                await self.audio.tick(r, view, clock)
+            except Exception:  # Never revoke a movement lease on a speaker transport error.
+                self.audio.reset(dev)
+            if not view["ready"]:
+                self.observed.pop(dev, None)
+                self.survey.stop(r)
+                return
+            if (not self.current(r) or dev in self.pending or dev in self.stopping
+                    or self.jobs.get(dev) is not job or self.arms.get(dev) is not arm
+                    or not self.level(p, r, permit=permit)):
+                return
+            r = self.get(p, dev)
             self.notify(r, view)
             now = time.monotonic()
             self.observed[dev] = (r["generation"], now,
@@ -911,6 +982,8 @@ class Vacuums:
             ):
                 await self.issue(r, view, arm["command"], True, permit=arm["permit"])
         except Exception:  # noqa: BLE001 - any monitoring failure must revoke the running job
+            if self.current(r):
+                self.audio.reset(dev)
             self.away.pop(dev, None)
             self.observed.pop(dev, None)
             if self.current(r):

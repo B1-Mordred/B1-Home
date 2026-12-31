@@ -997,6 +997,39 @@
             <small id="vacSettings"></small>
           </div>
         </div>
+        <details id="vacAudio">
+          <summary>Lautsprecher und Nachtruhe <span id="vacSoundState"></span></summary>
+          <div class="vacSoundGrid">
+            <section>
+              <h4>Ansagen am Sauger</h4>
+              <p id="vacVolumeHint" role="status"></p>
+              <div id="vacSlider">
+                <label for="vacVolume">Lautstärke <output id="vacPercent" for="vacVolume"></output></label>
+                <input id="vacVolume" type="range" min="0" max="100" step="1" disabled>
+                <div class="row"><button id="vacSetVolume" disabled>Übernehmen</button>
+                  <button id="vacMute" disabled>Stummschalten</button>
+                  <button id="vacRestore" disabled>Wiederherstellen</button></div>
+              </div>
+              <small>0 % betrifft den Lautsprecher. Je nach Modell können Suchton und Warnsignale hörbar bleiben.</small>
+            </section>
+            <section>
+              <h4>Nachtruhe</h4>
+              <div class="row">
+                <label>Von<input type="time" id="vacQuietFrom" value="22:00"></label>
+                <label>Bis<input type="time" id="vacQuietTo" value="07:00"></label>
+              </div>
+              <p id="vacQuietHint"></p>
+              <div class="row"><button id="vacQuietSave" disabled>Nachtruhe prüfen</button>
+                <button id="vacQuietEnd" disabled>Beenden</button></div>
+            </section>
+          </div>
+          <section>
+            <h4>Störungen über JARVIS</h4>
+            <p id="vacRelayHint"></p>
+            <button id="vacRelay" disabled>Störungen melden</button>
+            <small>In berechtigten Browsern anzeigen. Für Ansagen zusätzlich Vorlesen, Automatik und Sprache ab Stufe 3 aktivieren. Während der Ruhezeiten bleibt die Anzeige still.</small>
+          </section>
+        </details>
         <details id="vacMapping">
           <summary>Räume und Zonen</summary>
           <p>Raum im Grundriss unten anlegen und dem Segment der Roboterkarte zuordnen. Den Ort im Raum zeigt die Live-Karte.</p>
@@ -2340,6 +2373,7 @@
         <span id="labPhase" role="status">Bereit</span>
         <span id="listening">Mikrofon aus</span>
       </div>
+      <div id="vacFault" role="status" hidden></div>
       <div id="alerts" role="alert"></div>
     </div>
     <button id="cancel" hidden>Abbrechen</button>

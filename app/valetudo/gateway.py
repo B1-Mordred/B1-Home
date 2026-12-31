@@ -173,6 +173,8 @@ log_dest none
             elif path == "$nodes" or path.endswith("/$format"):
                 feed.nodes.clear()
                 feed.formats.clear()
+                feed.clear_volume()
+                feed.volume_writable = False
 
     async def start(self, _):
         import paho.mqtt.client as mqtt
@@ -238,6 +240,7 @@ log_dest none
     def stop(self, dev):
         feed = self.feeds[dev]
         feed.ticket = secrets.token_hex(16)
+        feed.volume_ticket = secrets.token_hex(16)
         self.leases.pop(dev, None)
         if not feed.online:
             raise ValueError()
@@ -370,12 +373,23 @@ log_dest none
             else:
                 self.leases[dev] = (run, time.monotonic() + WATCH, auto)
             return {}
+        if op == "volume":
+            fields(a, ("device", "link", "until", "basis", "value"))
+            snap = feed.view()
+            if not 0 < a["until"] - time.monotonic() <= 4 or a["basis"] != snap["volumeBasis"]:
+                raise ValueError()
+            path, value = v.wire("volume", a["value"], snap)
+            feed.volume_ticket = secrets.token_hex(16)
+            self.send(dev, path, value)
+            return {"seq": snap["seq"]["volume"]}
         if op != "send" or not 0 < a["until"] - time.monotonic() <= 4:
             raise ValueError()
         snap = feed.view()
         if a["basis"] != snap["basis"]:
             raise ValueError()
         action = a["action"]
+        if action == "volume":
+            raise ValueError()
         path, value = v.wire(action, a["arg"], snap)
         if a["auto"] and (
             snap["away"] is not True

@@ -8,7 +8,7 @@ import zlib
 
 from ..nodes.catalog import digest, dump, fields, integer
 
-FRESH = 75  # Valetudo refreshes attributes every 30 s
+FRESH = 75  # Short-lived telemetry for motion. Unchanged MQTT messages can be deduplicated.
 NO_STATUS = "Kein aktueller Gerätestatus."
 PRESENCE = 45
 MAX_MAP = 512 * 1024
@@ -24,6 +24,7 @@ COMMANDS = {
     "water": "WaterUsageControlCapability/preset",
     "mode": "OperationModeControlCapability/preset",
     "locate": "LocateCapability/locate",
+    "volume": "SpeakerVolumeControlCapability/value",
     "empty": "AutoEmptyDockManualTriggerCapability/trigger",
 }
 PRESETS = {
@@ -179,6 +180,16 @@ class ActionBlocked(ValueError):
 
 def block_reason(action, view):
     """Device state checks shared by the display, preview, dispatch and gateway."""
+    if action == "volume":
+        if not view.get("speakerOnline"):
+            return "Auf eine aktuelle MQTT-Verbindung zum Lautsprecher warten."
+        if action not in view["actions"]:
+            return "Diese Funktion wird vom Gerät nicht angeboten."
+        if view.get("volume") is None:
+            return "Auf eine aktuelle Lautstärkemeldung warten."
+        if view["speakerBlocked"]:
+            return "Störung oder manuelle Fahrt am Gerät prüfen."
+        return ""
     if not view["ready"]:
         return NO_STATUS
     if action not in COMMANDS or action not in view["actions"]:
@@ -225,6 +236,8 @@ def wire(action, arg, view):
         if not view["frame"]:
             raise ValueError()
         value = dump({"zones": [{"points": rectangle(arg, view["size"])}], "iterations": 1})
+    elif action == "volume":
+        value = str(integer(arg))
     elif action in PRESETS:
         if arg not in PRESETS[action] or arg not in view["choices"][action]:
             raise ValueError()
@@ -262,6 +275,10 @@ class Feed:
         self.connection = secrets.token_hex(16)
         self.percent = set()
         self.ticket = secrets.token_hex(16)
+        self.volume_ticket = secrets.token_hex(16)
+        self.volume_changes = 0
+        self.volume_writable = False
+        self.live_ready = False
         self.nodes = set()
         self.formats = {}
         self.values = {}
@@ -277,15 +294,28 @@ class Feed:
         self.sequence += 1
         self.values[key] = (time.monotonic(), value, self.sequence)
 
+    def clear_volume(self):
+        if self.values.pop("volume", None):
+            self.volume_changes += 1
+
     def ingest(self, path, raw, retained=False):
         if path == "$state":
             if raw != b"ready":
                 self.reset()
             else:
                 self.online = True
+                self.live_ready = not retained
             return
         if path == "$nodes":
             self.nodes = set(clean(raw.decode(), 8192).split(","))
+            if COMMANDS["volume"].split("/")[0] not in self.nodes:
+                self.clear_volume()
+                self.volume_writable = False
+            return
+        if path == COMMANDS["volume"] + "/$settable":
+            self.volume_writable = raw == b"true"
+            if not self.volume_writable:
+                self.clear_volume()
             return
         for key, prefix in COMMANDS.items():
             if key in PRESETS and path == prefix + "/$format":
@@ -301,6 +331,15 @@ class Feed:
                     self.percent.discard("part:" + name)
             return
         if retained:
+            return
+        if path == COMMANDS["volume"]:
+            if not re.fullmatch(rb"(?:0|[1-9][0-9]?|100)", raw):
+                self.clear_volume()
+                raise ValueError()
+            old = self.values.get("volume")
+            if not old or old[1] != int(raw):
+                self.volume_changes += 1
+            self.put("volume", int(raw))
             return
         if path == MAP:
             geo = map_view(raw)
@@ -397,8 +436,20 @@ class Feed:
             for k, v in COMMANDS.items()
             if v.split("/")[0] in self.nodes and (k not in PRESETS or self.formats.get(k))
         ]
+        if not self.volume_writable and "volume" in actions:
+            actions.remove("volume")
+        # The speaker setting is state, not a periodic sample. Valetudo suppresses
+        # unchanged values. Require live READY, state and value on this connection.
+        # Disconnect, last will, invalid value or capability withdrawal invalidate it.
+        online = self.online and self.live_ready and "state" in self.values
+        volume = self.values.get("volume") if online and "volume" in actions else None
         result = {
             "ready": available,
+            "speakerOnline": online,
+            "speakerBlocked": (not online or self.values["state"][1] in ("error", "manual_control")
+                               or "dock" in self.values and self.values["dock"][1] == "error"),
+            "volume": volume[1] if volume else None,
+            "volumeChanges": self.volume_changes,
             "connection": self.connection,
             "surveyRun": self.completed[0] if finished else None,
             "surveyRooms": sorted(self.visited) if finished else [],
@@ -424,6 +475,8 @@ class Feed:
             else [],
             "seq": {k: self.values[k][2] for k in ("state", "dock", *PRESETS) if k in fresh},
         }
+        if volume:
+            result["seq"]["volume"] = volume[2]
         result["basis"] = digest(
             [
                 self.ticket,
@@ -438,6 +491,9 @@ class Feed:
                 result["continuity"],
             ]
         )
+        # A speaker adjustment must never consume the movement control ticket.
+        result["volumeBasis"] = digest([self.connection, self.volume_ticket, self.volume_changes,
+                                        result["volume"], result["speakerBlocked"]])
         if include_map and available:
             result["map"] = geo
         return result

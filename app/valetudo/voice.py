@@ -25,10 +25,18 @@ FIXED = {
     "sauger zur station": "home",
     "leere den staubbehälter": "empty",
     "finde den saugroboter": "locate",
+    "saugroboter stumm": "mute",
+    "schalte den saugroboter stumm": "mute",
+    "sauger stumm": "mute",
+    "saugerlautstärke wiederherstellen": "restore",
+    "stelle die lautstärke des saugroboters wieder her": "restore",
 }
 
 
 def parse(simple):
+    match = re.fullmatch(r"(?:saugerlautstärke|lautstärke des saugroboters) (?:auf )?(0|[1-9][0-9]?|100) ?(?:%|prozent)", simple)
+    if match:
+        return "volume", match[1]
     phrase = normal(simple)
     if phrase in FIXED:
         return FIXED[phrase], ""
@@ -100,9 +108,12 @@ async def handle(hub, ctx, intent):
             + ". "
             + (room + ". " if room else "Raum unbekannt. ")
             + (f"Akku {battery} Prozent." if battery is not None else "")
+            + (f" Lautstärke {state['volume']} Prozent." if state.get("volume") is not None else "")
         )
     permit = control.d.rights.command(ctx, "vacuum", r, ctx.check)
     command = {"action": op}
+    if op in ("mute", "volume"):
+        command = {"action": "volume", "arg": 0 if op == "mute" else int(intent.value)}
     if op in ("room", "zone"):
         mode, name = intent.value.split("|", 1)
         (target,) = [key for key in r["rooms" if op == "room" else "zones"] if normal(key) == name]
