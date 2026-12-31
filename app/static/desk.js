@@ -290,7 +290,7 @@
   }
   const bind=(id,fn,priority=false)=>connect($(id),fn,priority);
   const action=(label,fn,priority=false)=>connect(actionButton(label),fn,priority);
-  async function reload(){
+  async function reload(waitForStation=false){
     const mark=epoch;
     const revisions=searches.map(o=>o.revision);
     const proof=deviceAccess.forRequest("desk");
@@ -302,7 +302,9 @@
     deviceReload=false;
     if(state&&state.policy.epoch!==s.policy.epoch)$("ownerCode").value="";
     state=s;policyStale=false;
-    render(s,revisions);
+    const worldReady=render(s,revisions);
+    if(waitForStation===true)await worldReady;
+    if(mark!==epoch||!active||!panel.open)return;
     if(panel.dataset.section==="dimensions")measures.enter(s);
     if(panel.dataset.section==="sources")await notes();
     await partner.refreshNotes();
@@ -387,7 +389,7 @@
       throw new Error("Systemzugang oder lokale Einrichtung auf Projektstufe 4 erforderlich.");
     clearAccessList();
     accessIntent=null;
-    accessScope={key:r.key,project:r.project};
+    accessScope={key:r.key,project:r.project,revision:r.revision};
     $("worldStationRightsTitle").textContent="Geräterechte · "+r.name+" · "+r.project;
     $("worldStationAccess").append($("deviceSetup"));
     $("worldStationRights").hidden=false;
@@ -538,11 +540,21 @@
   async function deviceSetup(verb){
     const code=val("deviceCode");
     $("deviceCode").value="";
-    const scope=accessScope;
-    await sendAction("deviceSetup",{verb,code});
-    await reload();
-    if(verb==="unlock"&&scope===accessScope&&(scope||accessIntent)&&!$("controlAccess").hidden)
-      await deviceList();
+    const scope=accessScope,intent=accessIntent,section=sectionVersion;
+    const project=state.project,policy=state.policy.epoch,request=ctrl;
+    const finishSwitch=verb==="unlock"?deviceAccess.pinSwitch():null;
+    const reply=await sendAction("deviceSetup",{verb,code});
+    // A confirmed switch ends the PIN. Discard its controls and lists before
+    // requesting fresh data. Only the original destination can be reopened.
+    const switched=reply?.rightsSeconds>0&&finishSwitch?.();
+    await reload(switched&&!!scope);
+    if(verb==="unlock"&&ctrl===request&&section===sectionVersion&&state?.project===project&&
+        state.policy.epoch===policy&&!$("controlAccess").hidden){
+      if(switched&&!deviceAccess.active()&&state.deviceSetup?.rightsSeconds>0){
+        if(scope)await world.reopenAccess(scope);
+        else if(intent)await window.openDeviceAccess(intent.mode,intent.profile,intent.media);
+      }else if(!finishSwitch&&scope===accessScope&&intent===accessIntent&&(scope||intent))await deviceList();
+    }
     return verb==="unlock"?"Lokale Einrichtung freigegeben.":"Lokale Einrichtung beendet.";
   }
   bind("deviceUnlock",()=>deviceSetup("unlock"));
@@ -1127,7 +1139,7 @@
     if(panel.dataset.section==="locations")locations.enter();
     if(panel.dataset.section==="inventory")inventory.enter();
     if(panel.dataset.section==="life")life.enter(s.project);
-    if(panel.dataset.section==="world")world.enter(s.project);
+    const worldReady=panel.dataset.section==="world"?world.enter(s.project):null;
     $("dimensionNav").hidden=!s.partner?.available||s.initiative.stopped||Math.min(s.policy.level,s.policy.tools.partner,s.policy.tools.memory)<2;
     window.consoleUI.project(s);
     $("panic").disabled=$("applyCaps").disabled=s.initiative.stopped;
@@ -1224,6 +1236,7 @@
     }
     appendRows("log",s.log);
     views.open(panel.dataset.section,s);
+    return worldReady;
   }
   // Changes must outlive a closed panel and must not share the controller of a local find.
   // An unresolved revocation survives a reload in this tab, without any project or session data.

@@ -492,6 +492,13 @@ window.worldUI=({panel,sendAction:send,confirmAction,action,bind,options,block,v
       for(const b of $w("Clients").querySelectorAll("[aria-pressed]"))b.setAttribute("aria-pressed",String(b.dataset.station===r.key));
     }
   }
+  async function reopenAccess(scope){
+    const row=stationRows.find(r=>r.key===scope.key);
+    if(!visible()||station||scope.project!==project||!row||row.revision!==scope.revision||
+       row.stale||row.deviceReason)throw new Error("Terminal erneut auswählen. Projekt und Zugriff prüfen.");
+    showStation(row,true);
+    await stationAccess(row);
+  }
   async function currentStation(){
     const prior=station,mark=rev;
     if(!prior||prior.project!==project)throw new Error("Terminal erneut auswählen.");
@@ -560,5 +567,5 @@ window.worldUI=({panel,sendAction:send,confirmAction,action,bind,options,block,v
   }
   on("Export",()=>kit("portable"));on("Installed",()=>kit("installed"));
   on("Repair",()=>change("repair",{}));
-  return {enter,reset,leave};
+  return {enter,reset,leave,reopenAccess};
 };

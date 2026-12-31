@@ -19,8 +19,38 @@ import test_cameras
 
 class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
     async def test_personal_admin_must_confirm_separate_five_minute_setup(self):
-        ident = self.register(rights=[])
+        await self.check_setup_switch("general")
+
+    async def test_owner_setup_reopens_selected_terminal_after_pin(self):
+        await self.check_setup_switch("terminal")
+
+    async def test_owner_setup_drops_changed_terminal_after_pin(self):
+        await self.check_setup_switch("changed")
+
+    async def test_owner_setup_keeps_automation_selection_after_pin(self):
+        await self.check_setup_switch("auto")
+
+    async def test_owner_setup_status_before_confirmation_preserves_selection(self):
+        await self.check_setup_switch("poll")
+
+    async def test_explicit_lock_cancels_pending_setup_selection(self):
+        await self.check_setup_switch("cancel")
+
+    async def check_setup_switch(self, target):
+        from app.world import stations
+        from app.nodes import catalog
+
+        terminal = target in ("terminal", "changed")
+        ident = self.register(rights=["partner", "settings", "context"] if terminal else [])
         self.cap(4)
+        if terminal:
+            self.front.cache = (float("inf"), dict(voice=True, fast=True, quality=False, hermes=False))
+            world = self.front.desk.world
+            world.enabled = world.displays.enabled = True
+            for name, room in (("tisch", "Werkstatt"), ("wand", "Flur")):
+                stations.remember(world, catalog.digest(name), dict(
+                    p=self.p, name=name, room=room, talk=False, camera=False, minutes=10,
+                    epoch=world.epoch(self.p), profile="full"))
         person, = self.h.vault.profiles(self.p)
         pin = "62814075"
         confirm = await self.control("personalCode", id=ident, pin=pin, confirm=True, devices=True,
@@ -30,7 +60,8 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
             browser = await pw.chromium.launch(headless=True, executable_path=os.getenv("CHROMIUM"),
                 args=["--disable-dev-shm-usage", "--disable-gpu", "--mute-audio", "--disable-background-networking"])
             try:
-                page = await browser.new_page(viewport={"width": 390, "height": 844}, reduced_motion="reduce")
+                page = await browser.new_page(viewport={"width": 910 if terminal else 390, "height": 844},
+                                              reduced_motion="reduce")
                 page.set_default_timeout(8500)
                 await page.goto(str(self.site.make_url("/")))
                 await page.fill("#code", self.code)
@@ -41,13 +72,65 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
                 await page.fill("#deviceAdminPin", pin)
                 await page.press("#deviceAdminPin", "Enter")
                 await expect(page.locator("#deviceAdminState")).to_contain_text("Aktiv bis")
-                await page.click("#deviceSetupTitle")
+                if terminal:
+                    await page.click("#work")
+                    await page.click("#worldNav")
+                    await page.click("#worldTerminals > summary")
+                    await page.locator('#worldClients button:has-text("Konfigurieren")').first.click()
+                    await page.click("#worldStationDevices")
+                    await expect(page.locator("#worldStationRightsTitle")).to_contain_text("tisch")
+                elif target in ("auto", "poll", "cancel"):
+                    await page.click("#manageOpen")
+                    await page.click('[data-route="!auto"]')
+                else:
+                    await page.click("#deviceSetupTitle")
                 await expect(page.locator("#deviceCode")).to_be_visible()
                 self.assertFalse(await page.is_visible("#deviceList"))
                 await expect(page.locator("#deviceSetupHint")).to_be_visible()
+                if target == "changed":
+                    async def revise_terminal(route):
+                        if (route.request.method == "POST"
+                                and route.request.post_data_json.get("action") == "deviceSetup"):
+                            with world.db:
+                                world.db.execute("""UPDATE world_stations SET settings_revision=settings_revision+1
+                                    WHERE project=? AND name='tisch'""", (self.p,))
+                        await route.continue_()
+                    await page.route("**/api/desk", revise_terminal)
+                if target in ("poll", "cancel"):
+                    observed = []
+
+                    async def hold_setup(route):
+                        if (route.request.method == "POST"
+                                and route.request.post_data_json.get("action") == "deviceSetup"):
+                            reply = await route.fetch()
+                            await page.evaluate("refresh()" if target == "poll" else "deviceAccess.lock()")
+                            observed.append(not await page.evaluate("deviceAccess.active()"))
+                            await route.fulfill(response=reply)
+                        else:
+                            await route.continue_()
+                    await page.route("**/api/desk", hold_setup)
                 await page.fill("#deviceCode", self.code)
                 await page.click("#deviceUnlock")
+                if target == "changed":
+                    await expect(page.locator("#deskMessage")).to_contain_text("Terminal erneut auswählen")
+                    await expect(page.locator("#worldStationRights")).to_be_hidden()
+                    self.assertFalse(await page.is_visible("#deviceChoices"))
+                    self.assertFalse(await page.evaluate("deviceAccess.active()"))
+                    return
+                if target in ("poll", "cancel"):
+                    await expect(page.locator("#deskMessage")).to_contain_text("Lokale Einrichtung freigegeben.")
+                    self.assertEqual(observed, [True])
+                    if target == "cancel":
+                        await expect(page.locator("#deviceChoices")).to_be_hidden()
+                        return
                 await expect(page.locator("#deviceList")).to_be_visible()
+                if terminal:
+                    await expect(page.locator("#worldStationRights #deviceChoices")).to_be_visible()
+                    await expect(page.locator("#worldStationRightsTitle")).to_contain_text("tisch")
+                    await expect(page.locator("#accessPurposeLabel")).to_be_hidden()
+                elif target in ("auto", "poll"):
+                    await expect(page.locator("#deviceChoices")).to_be_visible()
+                    await expect(page.locator("#accessPurpose")).to_have_value("auto")
                 await expect(page.locator("#deviceLock")).to_have_text("Einrichtung beenden")
                 self.assertFalse(await page.evaluate("deviceAccess.active()"))
                 await page.click("#deviceLock")

@@ -16,7 +16,7 @@ function error(e) { if(e.name!=="AbortError") $("alerts").textContent=e.message;
 // device administration. Background chat, speech and terminal requests never
 // receive the confirmation of the person using this tab.
 const deviceAccess=(()=>{
-  let proof="",project="",system=false,timer;
+  let proof="",project="",system=false,timer,selectionVersion=0;
   const display=()=>{
     const name=system?"Systemadministrator":"Geräte-Admin";
     $("manageAdminLock").hidden=!proof;
@@ -24,7 +24,8 @@ const deviceAccess=(()=>{
     $("manageOpen").toggleAttribute("data-admin",!!proof);
     $("manageOpen").title=proof?name+" · Verwaltung und Sperren":"Verwaltung";
   };
-  const clear=(invalidate=false)=>{
+  const clear=(invalidate=false,fromStatus=false)=>{
+    if(!fromStatus)selectionVersion++;
     const wasOpen=!!proof;
     clearTimeout(timer);
     proof=project="";
@@ -49,7 +50,18 @@ const deviceAccess=(()=>{
     timer=setTimeout(()=>{clear(true);refresh();},grant.seconds*1000);
   }
   function status(state){
-    if(proof&&(!state?.active||state.project!==project||!!state.system!==system))clear(true);
+    if(proof&&(!state?.active||state.project!==project||!!state.system!==system))clear(true,true);
+  }
+  function pinSwitch(){
+    if(!proof||system)return null;
+    // A poll may report the end of the PIN before the setup reply arrives.
+    // Always drop the old controls. A lock, timeout or new login cancels the destination too.
+    const mark=selectionVersion;
+    return ()=>{
+      if(mark!==selectionVersion)return false;
+      clear(true);
+      return true;
+    };
   }
   function scope(p){
     if(proof&&p!==project)clear(true);
@@ -82,7 +94,7 @@ const deviceAccess=(()=>{
       body:JSON.stringify({action:"endDevices"})}).catch(()=>{});
   });
   $("manageAdminLock").onclick=()=>lock().catch(error);
-  return {accept,clear,status,scope,lock,forRequest,controlHint,active:()=>!!proof,system:()=>system};
+  return {accept,clear,status,scope,lock,pinSwitch,forRequest,controlHint,active:()=>!!proof,system:()=>system};
 })();
 async function api(path, body, signal, headers={}) {
   const session=noteSession;
