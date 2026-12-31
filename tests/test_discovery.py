@@ -1292,6 +1292,25 @@ class Register(unittest.IsolatedAsyncioTestCase):
             announce(self.directory, *(item(kind, i, via) for i in range(limit + 1)))
             self.assertEqual(self.state()["status"], "error")
 
+    async def test_mqtt_failure_is_not_an_empty_fleet(self):
+        announce(self.directory)
+        self.d.vacuum.enabled = True
+        self.d.vacuum.call = AsyncMock(return_value={"devices": []})
+        await self.directory.robots()
+        self.assertEqual(self.state()["vacuumStatus"], "ready")
+        self.assertFalse(self.state()["devices"])
+        self.d.vacuum.call.side_effect = ValueError()
+        with self.assertRaises(ValueError):
+            await self.directory.robots()
+        self.assertEqual(self.state()["vacuumStatus"], "unavailable")
+        self.d.vacuum.call = robots.Sim().call
+        await self.directory.robots()
+        self.assertEqual(len(self.state()["devices"]), 1)
+        self.directory.fleet_checked -= 26
+        self.assertEqual(self.state()["vacuumStatus"], "unavailable")
+        self.grant(4, vacuum=0)
+        self.assertNotIn("vacuumStatus", self.state())
+
     async def test_mqtt_robot_no_pair_no_command_no_map(self):
         announce(self.directory)
         sim = robots.Sim()

@@ -720,9 +720,17 @@ class Browser(baseline.Browser):
                 await expect(found).to_contain_text("Valetudo-Saugroboter")
                 await expect(found).to_contain_text("SSDP")
                 await expect(page.locator("#vacFoundHint")).to_contain_text("Noch keine aktuelle MQTT-Meldung")
+                desk.vacuum.call.side_effect = ValueError()
+                with self.assertRaises(ValueError):
+                    await desk.discovery.robots()
+                await page.click("#deskReload")
+                await expect(page.locator("#vacFoundHint")).to_contain_text("MQTT-Geräteabfrage nicht verfügbar")
+                await expect(found).to_contain_text("SSDP")
+                desk.vacuum.call.side_effect = None
                 desk.vacuum.call.return_value = {"devices": [{"device": "eureka", "online": True, "actions": []}]}
                 await desk.discovery.robots()
                 await expect(found).to_contain_text("eureka", timeout=12000)
+                await expect(page.locator("#vacFoundHint")).not_to_contain_text("nicht verfügbar")
                 await expect(found.locator("li")).to_have_count(2)
                 await expect(page.locator("#vacId")).to_have_value("")
                 await expect(page.locator("#vacSelect option")).to_have_count(0)

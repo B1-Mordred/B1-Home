@@ -260,7 +260,7 @@ window.discoveryUI=({shelly,panel,sendAction,confirmAction,bind,reload,val,galle
     renderLab(s.adapters);
     $("discoveryPanel").hidden=false;
     const rows=model.devices;
-    robots(rows);
+    robots(rows,model.vacuumStatus);
     text("discoveryCount",rows.filter(r=>r.online).length+" von "+rows.length+" online · "+rows.filter(fresh).length+" neu");
     showStatus();
     show();

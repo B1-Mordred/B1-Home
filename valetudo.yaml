@@ -27,7 +27,7 @@ services:
       - ./.local/valetudo/accounts:/accounts:ro
       - ./.local/valetudo/keys:/device-keys:ro
     healthcheck:
-      test: ["CMD", "python", "-c", "import socket; socket.socket(socket.AF_UNIX).connect('/vacuum/gateway.sock'); socket.create_connection(('127.0.0.1',8884),2).close()"]
+      test: ["CMD", "python", "-m", "app.valetudo.health"]
       interval: 8s
       timeout: 3s
       retries: 5

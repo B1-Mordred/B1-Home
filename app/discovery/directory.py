@@ -207,6 +207,7 @@ class Directory:
         )
         self.path = lan.SNAPSHOT
         self.fleet = {}
+        self.fleet_checked = None
         self.questions = {}
         self.announced = set()
         self.pending = {}
@@ -238,6 +239,7 @@ class Directory:
         # The gateway returns a deliberately small projection for local accounts.
         # Never pass pairing credentials, a map, a live reading or a topic here.
         self.fleet = {}
+        self.fleet_checked = 0
         report = await self.d.vacuum.call("vacuum", "discover")
         rows = report["devices"]
         if not isinstance(rows, list) or len(rows) > 8:
@@ -247,12 +249,14 @@ class Directory:
             c.fields(row, ("device", "online", "actions"))
             dev = vacuum.ident(row["device"])
             if (
-                not isinstance(row["actions"], list)
+                dev in items
+                or not isinstance(row["actions"], list)
                 or not set(row["actions"]) <= vacuum.COMMANDS.keys()
             ):
                 raise ValueError()
             items[dev] = (time.monotonic(), c.flag(row["online"]), row["actions"])
         self.fleet = items
+        self.fleet_checked = time.monotonic()
 
     def notice(self, p, *, renew=False):
         # Only announce projected categories from the directory. Raw LAN names and
@@ -321,6 +325,7 @@ class Directory:
                     await self.robots()
                 else:
                     self.fleet = {}
+                    self.fleet_checked = None
             except knowledge.UNAVAILABLE:
                 self.fleet = {}
             for p in active_projects(self.d.front):
@@ -604,6 +609,15 @@ class Directory:
         )
         result = {"level": cap, "status": status, "devices": output}
         if not media_only:
+            if self.d.vacuum.available(p) and (manage or self.level(p, "vacuum") >= 2):
+                # A failed RPC used to look just like an empty fleet. Never disclose
+                # whether an account outside this project's projection exists.
+                if self.fleet_checked is None:
+                    result["vacuumStatus"] = "waiting"
+                elif not self.fleet_checked or not 0 <= time.monotonic() - self.fleet_checked <= 25:
+                    result["vacuumStatus"] = "unavailable"
+                else:
+                    result["vacuumStatus"] = "ready"
             if not manage and self.level(p, "camera") < 2:
                 result["cameraStatus"] = "locked"
             elif not getattr(getattr(self.d.front, "rooms", None), "enabled", False):

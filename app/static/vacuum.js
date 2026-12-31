@@ -95,11 +95,12 @@ window.vacuumUI=({panel,sendAction,confirmAction,bind,options,reload,val,empty,r
   }
   // Only the project-filtered directory supplies these hints. Keep LAN claims
   // out of the paired selector, command targets and the MQTT identity field.
-  function discovered(rows){
+  function discovered(rows,status){
     const lan=rows.filter(r=>r.kind==="valetudo"&&r.online===true);
     const mqtt=rows.filter(r=>r.kind==="vacuum"&&r.via==="MQTT"&&r.unassigned&&r.online===true);
     const enabled=!!model?.enabled,paired=enabled&&model.devices.length>0;
-    const found=lan.length+mqtt.length>0;
+    const unavailable=enabled&&status==="unavailable";
+    const found=lan.length+mqtt.length>0||unavailable;
     $("vacPanel").hidden=!enabled&&!found;
     $("vacPaired").hidden=!paired;
     $("vacPairBox").hidden=!enabled;
@@ -108,7 +109,7 @@ window.vacuumUI=({panel,sendAction,confirmAction,bind,options,reload,val,empty,r
     text("vacFoundHint","");
     if(!paired){
       const setup=model?.setup||model?.level>=2;
-      text("vacState",found?"Saugroboter im Heimnetz":setup?"Saugroboter einrichten":"Keine Freigabe zur Einrichtung");
+      text("vacState",lan.length||mqtt.length?"Saugroboter im Heimnetz":setup?"Saugroboter einrichten":"Keine Freigabe zur Einrichtung");
     }
     if(!found)return;
     for(const r of [...lan,...mqtt]){
@@ -118,6 +119,7 @@ window.vacuumUI=({panel,sendAction,confirmAction,bind,options,reload,val,empty,r
       $("vacFoundList").append(item);
     }
     const hint=!enabled?"Der Valetudo-Dienst auf B1 ist ausgeschaltet. Die Netzwerkerkennung funktioniert unabhängig davon.":
+      unavailable?"MQTT-Geräteabfrage nicht verfügbar. Verbindung und Version des Valetudo-Dienstes auf B1 prüfen.":
       mqtt.length?"Zum Koppeln die gewünschte MQTT-Kennung unter „Roboter und Freigabe“ bestätigen.":
       paired?"Die Netzwerkankündigung allein lässt sich keiner MQTT-Kennung sicher zuordnen.":
       "Noch keine aktuelle MQTT-Meldung. Für Karte und Steuerung den lokalen B1-Broker in Valetudo einrichten.";
