@@ -404,6 +404,34 @@ async def plex_progress(browser):
                     release.set()
                     await until(page, "!cinemaRefresh.hasAttribute('aria-busy')")
                     assert offsets[-2:] == [0, 1]
+                    # A second tab changed the project before the next status update.
+                    # No old selection or draft may reach the new project's list.
+                    await page.evaluate("""() => {
+                        cinemaSearch.value='Testfilter'; cinemaKind.value='movie';
+                        cinemaRating.value='6'; cinemaOrder.value='title';
+                        cinemaRoom.value='Testraum'; cinemaLight.checked=true;
+                    }""")
+                    queried=[]
+                    async def switch_project(route):
+                        payload=route.request.post_data_json
+                        if payload["op"]=="state":
+                            response=await route.fetch()
+                            result=await response.json()
+                            await route.fulfill(json=dict(result,project="Anderes Testprojekt"))
+                        else:
+                            if payload["op"]=="list":
+                                queried.append(payload["project"])
+                            await route.continue_()
+                    await page.route("**/api/cinema",switch_project)
+                    try:
+                        await page.evaluate("openCinema.click()")
+                        await until(page, "!openCinema.hasAttribute('aria-busy')")
+                        assert not queried, "Bibliotheksabruf nach einem Projektwechsel"
+                        assert await page.evaluate("""!cinemaPanel.open && !cinemaSearch.value &&
+                            !cinemaKind.value && cinemaRating.value==='0' && cinemaOrder.value==='new' &&
+                            !cinemaSource.value && !cinemaRoom.value && !cinemaLight.checked""")
+                    finally:
+                        await page.unroute("**/api/cinema",switch_project)
                     # Without tool access only a personal grant enables the player.
                     # Switch both ways without waiting for the six-second status poll.
                     front.desk.set_policy("Allgemein",4,dict(dict.fromkeys(authority.TOOLS,4),cinema=0))

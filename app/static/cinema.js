@@ -380,9 +380,11 @@ window.cinemaUI=(()=>{
     const opening=++search;
     const data=await call("state");
     if(opening!==search||!dialog.open)return;
-    const oldSource=data.project===project?$("cinemaSource").value:"";
-    const old=data.project===project?$("cinemaTarget").value:"";
-    project=data.project;
+    // A project switch in a second tab can precede this tab's status update.
+    // Never pass filters or playback settings on to that new scope.
+    if(!project||data.project!==project){reset();return;}
+    const oldSource=$("cinemaSource").value;
+    const old=$("cinemaTarget").value;
     targets=data.targets;
     $("cinemaAccess").hidden=$("work").disabled;
     $("cinemaAccessHint").hidden=targets.some(t=>t.type!=="browser");
