@@ -70,7 +70,7 @@ Die Standardmodelle entstehen beim Öffnen direkt im Browser. Der Suchdienst gib
 ## Druckerstatus
 
 1. Unter **Projekte → Geräte** den gefundenen Drucker benennen und einem Raum zuordnen. Suche und lokale Adapter müssen eingeschaltet sein.
-2. Als Admin mit persönlichem Code direkt zu Schritt 3 gehen. Für ein einzelnes Browserrecht in der lokalen Geräteeinrichtung auf Projektstufe 4 unter **Bedienung und Automatik** die Liste laden. **Gerätestatus** für den gewünschten Drucker und **Dieser Browser** auswählen und die Freigabe mit dem B1-Code bestätigen.
+2. Mit aktivem Adminzugang direkt zu Schritt 3 gehen. Für ein einzelnes Browserrecht unter [Gerät bedienen](VERWALTUNG.md#ein-gerät-einrichten-und-freigeben) als Systemadministrator oder mit lokal bestätigter Einrichtung auf Projektstufe 4 die Liste laden. **Gerätestatus** für den gewünschten Drucker und **Dieser Browser** auswählen und die Freigabe mit dem B1-Code bestätigen.
 3. Im Geräteverzeichnis **Status lesen** anklicken. Ohne Adminzugang müssen „Geräte und Räume“, „Smart Home“ und „Lokale Sensoradapter“ mindestens Stufe 3 erlauben. Die Werte sind eine einzelne Momentaufnahme. Erst nach fünf Sekunden erneut lesen. Nach einer Änderung der Geräteadresse die Freigabe prüfen und gegebenenfalls neu erteilen.
 
 | Dienst | Angezeigte Werte, soweit gemeldet |

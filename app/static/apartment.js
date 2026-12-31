@@ -185,7 +185,8 @@ window.apartmentUI=({panel,bind,house,gallery})=>{
       $("roomPlanLabel").hidden=false;
       return;
     }
-    const layout=!!s.house?.setup;
+    // A direct login must keep the readings already permitted in the project.
+    const layout=!!s.house?.setup&&(!s.house.level||!s.deviceAdmin?.active);
     const key=JSON.stringify([s.project,s.policy?.epoch,s.house?.level,layout,s.house?.hasScene,floor]);
     if(model?.key!==key){
       reset();
@@ -366,7 +367,7 @@ window.apartmentUI=({panel,bind,house,gallery})=>{
     setText("apTrace",(live?.trail?.note||($("apRobot").value?"Warte auf Karte …":"Kein Sauger verbunden"))+
       (battery==null?"":" · Akku "+battery+" %"));
     summary(r,rows);
-    const targets=rows.filter(d=>(d.level>=2||live?.layout)&&d.piece==null&&!["esp","presence","vacuum"].includes(d.kind));
+    const targets=rows.filter(d=>(d.level>=2||d.canPlace||live?.layout)&&d.piece==null&&!["esp","presence","vacuum"].includes(d.kind));
     place.hidden=!r||!targets.length;
     if(place.hidden)place.open=false;
     options($("apDevice"),targets.map(d=>[d.id,d.name]));

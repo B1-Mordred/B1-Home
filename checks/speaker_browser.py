@@ -18,6 +18,44 @@ import test_cameras
 
 
 class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
+    async def test_personal_admin_must_confirm_separate_five_minute_setup(self):
+        ident = self.register(rights=[])
+        self.cap(4)
+        person, = self.h.vault.profiles(self.p)
+        pin = "62814075"
+        confirm = await self.control("personalCode", id=ident, pin=pin, confirm=True, devices=True,
+                                     revision=self.h.codes.offer(self.p, person)["revision"])
+        self.assertEqual(confirm.status, 200)
+        async with async_playwright() as pw:
+            browser = await pw.chromium.launch(headless=True, executable_path=os.getenv("CHROMIUM"),
+                args=["--disable-dev-shm-usage", "--disable-gpu", "--mute-audio", "--disable-background-networking"])
+            try:
+                page = await browser.new_page(viewport={"width": 390, "height": 844}, reduced_motion="reduce")
+                page.set_default_timeout(8500)
+                await page.goto(str(self.site.make_url("/")))
+                await page.fill("#code", self.code)
+                await page.click("#login button")
+                await ordinary_browser(page)
+                await page.click("#manageOpen")
+                await page.click('[data-route="nodes#deviceAdmin"]')
+                await page.fill("#deviceAdminPin", pin)
+                await page.press("#deviceAdminPin", "Enter")
+                await expect(page.locator("#deviceAdminState")).to_contain_text("Aktiv bis")
+                await page.click("#deviceSetupTitle")
+                await expect(page.locator("#deviceCode")).to_be_visible()
+                self.assertFalse(await page.is_visible("#deviceList"))
+                await expect(page.locator("#deviceSetupHint")).to_be_visible()
+                await page.fill("#deviceCode", self.code)
+                await page.click("#deviceUnlock")
+                await expect(page.locator("#deviceList")).to_be_visible()
+                await expect(page.locator("#deviceLock")).to_have_text("Einrichtung beenden")
+                self.assertFalse(await page.evaluate("deviceAccess.active()"))
+                await page.click("#deviceLock")
+                await expect(page.locator("#deviceCode")).to_be_visible()
+                self.assertFalse(await page.is_visible("#deviceList"))
+            finally:
+                await browser.close()
+
     async def test_direct_device_admin_at_zero_shelly_no_permanent_grants(self):
         await self.check_shelly(system=False)
 

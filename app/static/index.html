@@ -556,8 +556,9 @@
             <label>Minuten je Freigabe<input type="number" id="worldDuration" min="2" max="60"></label></div>
           <div class="row">
             <label>Profil<select id="worldProfile"><option value="full">Vollterminal</option><option value="compact">Kompakt · ESP32</option><option value="display">Nur Anzeige</option></select></label>
-            <label class="toggle"><input id="worldFixed" type="checkbox">Festgerät · Stufe 4, bis Widerruf</label>
+            <label class="toggle"><input id="worldFixed" type="checkbox" aria-describedby="worldFixedHint">Festgerät · bis Widerruf</label>
           </div>
+          <p id="worldFixedHint">Für die normale Festgerätverbindung benötigen Arbeitsplatz, Gedächtnis und Terminals jeweils Stufe 4.</p>
           <div class="row">
             <label class="toggle"><input id="worldTalk" type="checkbox">Stimmabfrage</label>
             <label class="toggle"><input id="worldCamera" type="checkbox">Bildvergleich</label>

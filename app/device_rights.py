@@ -379,7 +379,7 @@ class Rights:
         grant = s.get("deviceGrant")
         # A personal PIN alone cannot delegate. A B1 login may manage individual
         # manual grants. The automation channels retain their project ceiling.
-        if not self.d.manual_setup_eligible(p, s) or not self.d.device_setup(p, s):
+        if not self.d.device_rights_setup(p, s):
             if verb not in ("withdraw", "revoke") or not self.can_withdraw(p, s):
                 raise authority.Denied("Einrichtung zuerst für dieses Projekt freigeben.")
             authority.credentials(self.d.front, a.get("code", ""))
@@ -404,8 +404,7 @@ class Rights:
         # A supplied selector must never fall back to the full project inventory.
         station = self.station_actor(p, a["station"]) if "station" in a else None
         rows, warning = await self.inventory(p, s)
-        if (s.get("deviceGrant") is not grant or not self.d.manual_setup_eligible(p, s)
-                or not self.d.device_setup(p, s)):
+        if s.get("deviceGrant") is not grant or not self.d.device_rights_setup(p, s):
             raise ValueError()
         if station is not None and self.station_actor(p, a["station"]) != station:
             raise authority.Denied("Terminal geändert. Bitte erneut auswählen.")

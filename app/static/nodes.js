@@ -202,6 +202,7 @@ window.nodeUI=({panel,vacuum,sendAction,confirmAction,bind,options,reload,val,em
   function reset(){
     clearTimeout(probeTimer);
     epoch++;model=null;scope=selected="";probe=null;
+    $("nodeChecked").checked=false;buildHint();
     flashSelection="";$("nodeErase").checked=$("nodeRecover").checked=false;
     $("nodeRecover").disabled=true;$("nodeRecoverHint").textContent="";
     empty("nodeObjects","nodeSelect","nodeVersion","nodeMap","nodeLive","nodeLog","nodeRooms","nodeParts","nodePlan","nodeDigest","nodeLocation","nodeMoveRoom","nodeWiring");

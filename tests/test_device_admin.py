@@ -272,6 +272,50 @@ class DeviceAdmin(voices.Rig, unittest.IsolatedAsyncioTestCase):
             self.assertTrue(self.d.rights.allowed(self.p, self.s, "wled", r))
         self.unchanged()
 
+    async def test_level_four_pin_is_not_the_confirmation_for_other_device_users(self):
+        self.cap(4)
+        self.policy = self.d.policy.view(self.p)
+        directory = self.d.rights
+        inventory = AsyncMock(return_value=([], ""))
+        self.enterContext(patch.object(directory, "inventory", inventory))
+        row = dict(device="labor", board={"model": "synthetic"})
+
+        async def change(verb, **fields):
+            return await self.d.dispatch(self.p, self.s, dict(action="deviceRights", verb=verb, **fields))
+
+        for login in ("setup", "system"):
+            with self.subTest(login=login):
+                allow(self.d, self.p, "wled", row, terminal="workbench")
+                ident, = directory.db.execute("SELECT id FROM device_permissions").fetchone()
+                await self.unlock()
+                inventory.reset_mock()
+                with self.tab():
+                    self.assertTrue(self.d.device_setup(self.p, self.s))
+                    self.assertTrue(self.d.device_admin(self.p, self.s))
+                    self.assertEqual(self.d.device_setup_status(self.p, self.s)["rightsSeconds"], 0)
+                    with self.assertRaises(ValueError):
+                        await change("list")
+                    with self.assertRaises(ValueError):
+                        await change("revoke", id=ident)
+                    inventory.assert_not_awaited()
+                    self.assertEqual(directory.db.execute("SELECT id FROM device_permissions").fetchone()[0], ident)
+                if login == "setup":
+                    await self.d.dispatch(self.p, self.s, dict(action="deviceSetup", verb="unlock", code=self.code))
+                    self.assertNotIn("deviceAdmin", self.s)
+                    self.assertGreater(self.s["deviceGrant"][2], time.monotonic() + 290)
+                    self.assertLessEqual(self.s["deviceGrant"][2], time.monotonic() + 300)
+                else:
+                    response = await self.post("personal", action="system", project=self.p, code=self.code)
+                    self.assertEqual(response.status, 200)
+                    self.proof = (await response.json())["deviceAdmin"]["proof"]
+                with self.tab():
+                    self.assertGreater(self.d.device_setup_status(self.p, self.s)["rightsSeconds"], 0)
+                    grants = (await change("list"))["grants"]
+                    self.assertEqual([item["id"] for item in grants], [ident])
+                    await change("revoke", id=ident)
+                    await self.d.dispatch(self.p, self.s, dict(action="deviceSetup", verb="lock"))
+                self.unchanged()
+
     async def test_ui_grant_is_personal_tab_scoped_and_independent_of_every_project_level(self):
         for level in (0, 1, 2, 3, 4):
             self.cap(level)

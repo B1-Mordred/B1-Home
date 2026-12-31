@@ -384,7 +384,7 @@
   }
   async function stationAccess(r){
     if(r.project!==state.project||!r.key||$("deviceSetup").hidden||panel.dataset.section!=="world")
-      throw new Error("Lokale Einrichtung für dieses Projekt auf Stufe 4 erforderlich.");
+      throw new Error("Systemzugang oder lokale Einrichtung auf Projektstufe 4 erforderlich.");
     clearAccessList();
     accessIntent=null;
     accessScope={key:r.key,project:r.project};
@@ -434,14 +434,15 @@
       admin?.configured?"Persönliche Stufe 4":"Adminzugang gesperrt";
     $("deviceAdminHint").textContent=admin?.system?
       "Mit B1-Anmeldecode bestätigt. Du kannst im aktuellen Projekt Geräte einrichten und direkt bedienen. KI und Automatik behalten ihre Grenzen.":
-      enabled?"Die persönliche Freigabe gilt für diesen Tab und dieses Projekt. KI und Automatik behalten ihre Grenzen.":
+      enabled?"Die persönliche Freigabe gilt in diesem Tab und Projekt. Für andere Zugänge brauchst du den B1-Anmeldecode. Der Wechsel zur Einrichtung beendet die persönliche Freigabe.":
       "Mit dem B1-Anmeldecode erhältst du Systemzugang. Alternativ kannst du als bestätigter Admin der Stufe 4 Geräte für 15 Minuten mit deinem persönlichen Code bedienen.";
     $("deviceAdminProfile").hidden=enabled||!!admin?.configured;
     $("deviceAdminLabel").hidden=$("deviceAdminUnlock").hidden=enabled||!admin?.configured;
     $("deviceAdminLock").hidden=!enabled;
     $("deviceAdminList").hidden=!enabled||!state.discovery?.level;
     $("deviceSetupTitle").textContent=enabled?"Andere Zugänge und Automatik verwalten":"Lokale Geräteeinrichtung · Stufe 4";
-    $("deviceSetupHint").hidden=enabled;
+    $("deviceSetupHint").hidden=!!admin?.system;
+    $("deviceUnlock").textContent=enabled&&!admin?.system?"Zur Einrichtung wechseln · 5 Minuten":"Einrichtung freigeben";
     $("deviceSetupRights").textContent=enabled?
       "Du kannst die Geräte direkt bedienen. Gespeicherte Freigaben gelten zusätzlich für andere Zugänge oder nach Ende des Adminzugangs.":
       "Einrichten allein erlaubt keine Bedienung. Als Admin kannst du Geräte direkt bedienen. Andere Zugänge und die Automatik einzeln freigeben.";
@@ -520,7 +521,7 @@
   function renderDeviceSetup(status){
     clearTimeout(setupTimeout);
     if(state?.deviceAdmin?.active&&!state.deviceAdmin.system&&state.policy.level<4)status=null;
-    const seconds=status?.seconds||0;
+    const seconds=status?.rightsSeconds||0;
     if(!status){accessIntent=null;clearStationAccess();}
     clearAccessList();
     $("controlAccess").hidden=!seconds;

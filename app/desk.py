@@ -520,10 +520,17 @@ class Desk:
         return (f"\nGerätegrenze {cap} speichern. Für KI und Automatik gilt hier höchstens Stufe {limit}. "
                 f"Als bestätigter Admin kannst du das Gerät bis Stufe {cap} von Hand bedienen.")
 
+    def device_rights_setup(self, p, s):
+        """A personal device PIN never substitutes for the owner's code."""
+        if not self.device_setup(p, s):
+            return False
+        return s.get("deviceAdmin") is None or device_admin.system(self, p, s)
+
     def device_setup_status(self,p,s):
         if not self.device_setup_eligible(p,s):
             return None
-        return {"seconds":max(0,int(s["deviceGrant"][2]-time.monotonic())) if self.device_setup(p,s) else 0}
+        seconds = max(0, int(s["deviceGrant"][2] - time.monotonic())) if self.device_setup(p,s) else 0
+        return {"seconds": seconds, "rightsSeconds": seconds if self.device_rights_setup(p, s) else 0}
 
     def change_device_setup(self,p,s,a):
         if a["verb"]=="lock" and self.device_admin(p,s):

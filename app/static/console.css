@@ -213,7 +213,7 @@ body:has(#main[hidden]){overflow:auto}
  #reading{width:100%}
  #desk #alignModel{font-size:11px;bottom:-6px}
  #desk #deskNav{gap:18px}
- #desk #deskProject{max-width:70vw}
+ #desk #deskProject{max-width:100%;line-height:1.3}
  #desk header.bar div{flex:1 1 100%}
  #desk header.bar button{font-size:12px;padding:6px 9px}
  #main #desk{padding-inline:0}

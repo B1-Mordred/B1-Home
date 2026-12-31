@@ -380,6 +380,18 @@ async def live(d, p, s, params):
             and active_lamps.get(k) == linked[k]
         ):
             row["light"] = readings.get(k)
+    # Keep manual placement separate from measurements. Add layout-only
+    # targets after the authorized reads and recheck the selected tab.
+    if d.device_admin(p, s) and h.can_configure(p, s):
+        floor, editable = layout_sources(h, p, s)
+        if fingerprint(floor) != basis:
+            raise ValueError()
+        known = {row["id"] for row in rows}
+        for row in rows:
+            if row["id"] in editable:
+                row["canPlace"] = True
+        rows.extend(dict(row, canPlace=True) for row in positioned(d, p, floor, editable)
+                    if row["id"] not in known)
     sensors = {}
     if h.level(p) >= 3:
         for name in rooms:

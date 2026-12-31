@@ -115,7 +115,7 @@ def reasons(w, p, s, row):
         elif row["profile"] == "display":
             device = "Gerätebedienung erfordert ein Voll- oder Kompaktterminal."
         elif not w.d.manual_setup_eligible(p, s):
-            device = "Zusätzliche Gerätefreigaben für Terminals benötigen Projektstufe 4."
+            device = "Zusätzliche Gerätefreigaben für Terminals benötigen Systemzugang oder die lokale Einrichtung auf Projektstufe 4."
     if not voice:
         if row["profile"] == "display":
             voice = "Das Anzeigeprofil unterstützt keine Sprache."

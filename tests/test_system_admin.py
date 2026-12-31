@@ -172,6 +172,48 @@ class SystemAdmin(voices.Rig, unittest.IsolatedAsyncioTestCase):
         service.pull.assert_not_called()
         self.assertEqual(self.policy, self.d.policy.view(self.p))
 
+    async def test_apartment_preserves_authorized_readings_and_limits_manual_placement(self):
+        from app.nodes import catalog, twin
+        from app.wled import protocol
+
+        self.d.nodes.enabled = self.d.wled.enabled = True
+        self.d.nodes.store_room(self.p, twin.room(dict(name="Wohnzimmer", width=410, depth=385)))
+        lamp = light.Controller()
+        lamp.state.update(on=True, bri=166)
+        self.enterContext(patch.object(light.gateway, "exchange", lamp.exchange))
+        self.d.wled.call = AsyncMock(side_effect=lamp.call)
+        board = protocol.identity(lamp.info)
+        row = dict(project=self.p, device="ecke", name="leuchte", room="wohnzimmer",
+                   cap=3, board=board, maximum=80, scenes={})
+        with self.d.db:
+            self.d.db.execute("INSERT INTO wled_lights VALUES(?,?,?,?)",
+                              (self.p, row["device"], board["mac"], catalog.dump(row)))
+
+        async def view(kind, proof=None):
+            return await self.api("desk?project=" + self.p + "&apartment=" + kind + "&lights=1", proof)
+
+        self.assertEqual((await view("live")).status, 403)
+        placement = await (await view("layout")).json()
+        self.assertTrue(placement["layout"])
+        self.assertFalse(placement["sensors"])
+        self.assertNotIn("light", placement["devices"][0])
+        self.assertEqual((await view("layout", "")).status, 403)
+        self.d.set_policy(self.p, 3, dict(nodes=3, home=3, house=3, wled=0))
+        await self.sign()
+        mixed = await (await view("live")).json()
+        target, = mixed["devices"]
+        self.assertTrue(target["canPlace"])
+        self.assertNotIn("light", target)
+        self.assertEqual(target["level"], 0)
+        self.assertFalse((await (await view("live", "")).json())["devices"])
+        self.d.wled.call.assert_not_awaited()
+        self.cap(3)
+        await self.sign()
+        target, = (await (await view("live")).json())["devices"]
+        self.assertTrue(target["canPlace"])
+        self.assertEqual(target["light"]["brightness"], 65)
+        self.assertFalse(lamp.writes)
+
     async def test_only_dormant_preferences_no_model_run_or_background_planning(self):
         async def preference():
             return await self.act("modelPolicy", level=3, dialog="auto", voice="auto",
