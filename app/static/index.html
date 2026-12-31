@@ -902,8 +902,8 @@
       </div>
       <details id="vacPairBox">
         <summary>Roboter und Freigabe</summary>
-        <p>Wenn die Kennung bereits auf B1 eingerichtet ist, diese in Valetudo für MQTT verwenden und hier bestätigen. Eine neue Kennung einmalig mit <code>./b1 valetudo-add KENNUNG</code> auf B1 anlegen. Das MQTT-Passwort bleibt außerhalb der Konsole.</p>
-        <div class="row"><label>Neue Kennung<input id="vacId" maxlength="31" placeholder="sauger"></label>
+        <p>Hier bindest du einen vorhandenen B1-Zugang an dieses Projekt. Die Kennung steht in den MQTT-Einstellungen des Roboters. Gib hier kein Passwort ein.</p>
+        <div class="row"><label>Vorhandene MQTT-Kennung<input id="vacId" maxlength="31" placeholder="sauger" autocapitalize="none" spellcheck="false" autocomplete="off"></label>
           <label>Gerätestufe<select id="vacCap"></select></label><button id="vacPair">Binden</button>
           <button id="vacLimit">Stufe für Auswahl ändern</button><button id="vacForget">Bindung löschen</button></div>
       </details>

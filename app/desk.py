@@ -1564,6 +1564,10 @@ class Desk:
             if data.get("action")=="wled" or pending and pending[3]=="wled":
                 return fail(422,"WLED · Gerät, Stufen, Grenzen, Code und Verbindung prüfen.")
             if data.get("action")=="vacuum" or pending and pending[3]=="vacuum":
+                verb=pending[4].get("op") if pending else data.get("verb")
+                if verb=="pair":
+                    return fail(422,"Sauger · Bindung nicht möglich. Vorhandene MQTT-Kennung, Freigabe und "
+                                "Verbindung zum B1-Dienst prüfen. Es wurde kein Fahrbefehl gesendet.")
                 return fail(422,"Sauger · Freigabe, Ziel, Anmeldecode und aktuellen Gerätestatus prüfen. Unbestätigte Befehle nicht wiederholen.")
             if data.get("action")=="nodes" or pending and pending[3]=="nodes":
                 return fail(422,"Geräte · Eingaben, Stufen, Anmeldecode, USB-Anschluss und Rückmeldung prüfen.")
