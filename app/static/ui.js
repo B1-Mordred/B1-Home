@@ -325,16 +325,18 @@ function vacuumNotice(status){
     !busy&&!recording&&!sending&&!waking&&!window.voiceUI?.processing()&&output.paused&&
     !document.querySelector("dialog:modal")&&readingEnabled();
   if(synthesis||!free())return;
-  for(const f of pending)announced.add("vac/"+f.id);
-  const verify=async()=>{
-    if(!free())return false;
-    try{
-      const data=await (await api("status?vacuum=notices")).json();
-      return pending.every(f=>data.some(item=>item.id===f.id&&item.speak))&&free();
-    }catch{return false;}
-  };
-  const speech=[...new Set(pending.map(label))].join(" ");
-  say(speech,null,"0",$("output").value,"",0,null,null,0,verify);
+  for(const message of new Set(pending.map(label))){
+    const ids=new Set(pending.filter(f=>label(f)===message).map(f=>f.id));
+    for(const id of ids)announced.add("vac/"+id);
+    const verify=async()=>{
+      if(!free())return false;
+      try{
+        const data=await (await api("status?vacuum=notices")).json();
+        return data.some(f=>ids.has(f.id)&&f.speak&&label(f)===message)&&free();
+      }catch{return false;}
+    };
+    say(message,null,"0",$("output").value,"",0,null,null,0,verify);
+  }
 }
 function say(sentence,serial=null,slot="0",sink=$("output").value,ticket="",start=0,measure=null,trace=null,index=0,verify=null){
   if(!readingEnabled()||!sentence.trim())return;

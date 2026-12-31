@@ -325,7 +325,7 @@ class Front:
             # Recheck just before speech without consuming unrelated status events.
             session = self.sessions.get(req[SID])
             if (not self.desk or self.remote or not session or req[SID] == "device"
-                    or session["private"] or self.speakers.state(req[SID]) == "locked"):
+                    or session["private"] or self.speakers.browser_mode(req[SID])[0] == "locked"):
                 return web.json_response([])
             return web.json_response(self.desk.vacuum.notices(session["project"], session))
         data=await self.state()

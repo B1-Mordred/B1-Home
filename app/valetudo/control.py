@@ -915,6 +915,7 @@ class Vacuums:
                 raise ValueError()
             # A user can revoke a persistent audio setting during the status read.
             r = self.get(p, dev)
+            pending_audio = self.audio.pending.get(dev)
             try:
                 clock = now_local()
                 if audio_only:
@@ -922,8 +923,10 @@ class Vacuums:
                     return
                 self.audio.fault(r, view, clock)
                 await self.audio.tick(r, view, clock)
-            except Exception:  # Never revoke a movement lease on a speaker transport error.
-                self.audio.reset(dev)
+            except Exception:  # A late reply cannot cancel a newer user command.
+                if (self.current(r) and pending_audio is not None
+                        and self.audio.pending.get(dev) is pending_audio):
+                    self.audio.pending.pop(dev)
             if not view["ready"]:
                 self.observed.pop(dev, None)
                 self.survey.stop(r)

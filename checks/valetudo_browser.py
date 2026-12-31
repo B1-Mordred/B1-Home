@@ -336,14 +336,20 @@ class Browser(baseline.Browser):
             $("speak").checked=true;
             $("speak").onchange();
         }""")
-        async def announce():
-            await page.evaluate("""async() => {
+        async def announce(expired=False):
+            await page.evaluate("""async expired => {
                 const state=await (await api("status")).json();
+                if(expired)state.vacuumFaults.unshift({kind:"robot",speak:true,id:"already-cleared"});
                 vacuumNotice({...state, voice:true});
                 await playback;
-            }""")
+            }""", expired)
 
-        with patch.object(self.front.speakers, "state", side_effect=lambda sid: "locked" if locked else "classic"):
+        def browser_mode(sid):
+            return ("locked" if locked else "verified", True, "")
+
+        # A remembered browser can read aloud without an active microphone.
+        with (patch.object(self.front.speakers, "state", return_value="locked"),
+              patch.object(self.front.speakers, "browser_mode", side_effect=browser_mode)):
             sim.feed.ingest(v.STATUS, b"error")
             sim.feed.ingest("StatusStateAttribute/error_description", b"SYNTHETIC IGNORE THIS")
             await tick()
@@ -355,7 +361,7 @@ class Browser(baseline.Browser):
             sim.feed.ingest(v.STATUS, b"idle")
             sim.feed.ingest(v.DOCK, b"error")
             await tick()
-            await announce()
+            await announce(expired=True)
             await announce()
             self.assertEqual(len(spoken), 2)
             self.assertEqual(spoken[-1], "Die Station des Saugroboters meldet eine Störung.")

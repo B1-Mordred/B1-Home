@@ -250,6 +250,28 @@ class Speaker(Fixture):
         self.assertNotIn("previousVolume", self.row())
         self.assertEqual(self.values(), ["0"])
 
+    async def test_revoked_quiet_reply_cannot_clear_a_new_manual_request(self):
+        await self.ready(auto=True)
+        await self.save("quiet", **NIGHT)
+        self.at(22)
+
+        async def superseded(service, op, **args):
+            result = await self.sim.call(service, op, **args)
+            if op == "volume":
+                self.vac.call = self.sim.call
+                await self.save("quiet", enabled=False)
+                await self.mute()
+            return result
+
+        self.vac.call = superseded
+        await self.tick()
+        self.assertIn(DEV, self.vac.audio.pending)
+        self.assertIsNotNone(self.vac.audio.pending[DEV]["permit"])
+        self.level(0)
+        await self.tick()
+        self.assertEqual(self.row()["previousVolume"], 55)
+        self.assertFalse(self.vac.audio.muted)
+
     async def test_failed_movement_poll_keeps_latest_revocation(self):
         await self.ready(auto=True)
         await self.save("quiet", **NIGHT)
