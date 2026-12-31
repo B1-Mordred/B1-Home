@@ -59,7 +59,7 @@ class Actions(unittest.IsolatedAsyncioTestCase):
         for i in range(11):
             schedule.add("Elsewhere",dict(rule,kind="Hinweis",due=1015,body=f"Test {i}"))
         self.d.set_policy(self.p,3,dict.fromkeys(authority.TOOLS,3)|{"plan":1})
-        self.assertTrue(all("Planung" in t["suspended"] for t in self.d.state(self.p)["timers"]))
+        self.assertIn("Planung",schedule.issue(self.p,"","Analyse",None))
         for kind in ("Analyse","Projektfrage"):
             with self.assertRaisesRegex(ValueError,"Planung"):
                 schedule.validate(self.p,dict(rule,kind=kind))
@@ -68,7 +68,7 @@ class Actions(unittest.IsolatedAsyncioTestCase):
         await schedule.tick(1100)
         self.assertEqual(count(),10)
         self.grant(3)
-        self.assertTrue(all(not t["suspended"] for t in self.d.state(self.p)["timers"]))
+        self.assertFalse(schedule.issue(self.p,"","Analyse",None))
         await schedule.tick(1200,heavy=False)
         self.assertEqual(count(),11)
         self.assertEqual(self.db.execute("SELECT count(*) FROM timers WHERE due=1000 AND last=0").fetchone()[0],34)
