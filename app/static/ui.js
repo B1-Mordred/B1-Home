@@ -678,8 +678,8 @@ function localMillis(input){
 function noteTime(stamp){
   return new Date(stamp).toLocaleString("de-DE",{dateStyle:"medium",timeStyle:"long"});
 }
-function dueOptions(){
-  const input=$("due"),first=localMillis(input);
+function dueOptions(input=$("due")){
+  const first=localMillis(input);
   if(!Number.isFinite(first))return [];
   // Date uses the earlier offset in a fold. Recheck the later candidate
   // against the same wall clock, including regions with a half-hour change.
@@ -687,13 +687,16 @@ function dueOptions(){
   const second=input.valueAsNumber+offset*60000;
   return second>first&&new Date(second).getTimezoneOffset()===offset?[first,second]:[first];
 }
-function chooseOccurrence(){
-  const times=dueOptions(),select=$("dueOccurrence");
-  $("dueChoice").hidden=select.disabled=times.length!==2;
+function occurrenceChoices(input,select,choice){
+  const times=dueOptions(input);
+  choice.hidden=select.disabled=times.length!==2;
   select.required=!select.disabled;
   select.replaceChildren(new Option("Bitte auswählen",""));
   if(!select.disabled)times.forEach((stamp,i)=>
     select.add(new Option((i?"Zweite":"Erste")+" Uhrzeit · "+noteTime(stamp),String(stamp))));
+}
+function chooseOccurrence(){
+  occurrenceChoices($("due"),$("dueOccurrence"),$("dueChoice"));
 }
 $("due").addEventListener("input",chooseOccurrence);
 $("notes").addEventListener("reset",()=>queueMicrotask(chooseOccurrence));

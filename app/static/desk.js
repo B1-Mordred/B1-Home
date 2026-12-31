@@ -136,6 +136,8 @@
     for(const i of panel.querySelectorAll("details"))i.open=false;
     for(const i of panel.querySelectorAll("select"))i.selectedIndex=0;
     $("startAt").disabled=$("period").disabled=false;
+    $("timerChoice").hidden=$("timerOccurrence").disabled=true;
+    $("timerOccurrence").replaceChildren();
     $("noteChoice").textContent="";
     stationPreview(null);
     withdrawal(false);
@@ -1376,11 +1378,23 @@
                              expected:val("expected")||null});
     await reload();return r.text;
   });
-  $("event").onchange=()=>{$("period").disabled=$("startAt").disabled=!!val("event");};
+  function timerChoices(){
+    $("period").disabled=$("startAt").disabled=!!val("event");
+    if(val("event"))$("timerChoice").hidden=$("timerOccurrence").disabled=true;
+    else occurrenceChoices($("startAt"),$("timerOccurrence"),$("timerChoice"));
+  }
+  $("event").onchange=timerChoices;
+  $("startAt").addEventListener("input",timerChoices);
   bind("addTimer",()=>{
-    const event=val("event"),field=$("startAt"),due=event?1:Math.floor(localMillis(field)/1000);
-    if(!Number.isFinite(due))
+    const event=val("event"),field=$("startAt"),times=event?[1000]:dueOptions(field);
+    if(!times.length)
       throw Object.assign(new Error("Bitte eine gültige lokale Uhrzeit wählen. Zeitumstellung beachten."),{field});
+    const stamp=times.length===1?times[0]:Number(val("timerOccurrence"));
+    if(!times.includes(stamp)){
+      timerChoices();
+      throw Object.assign(new Error("Zeitumstellung · erste oder zweite Uhrzeit wählen."),{field:$("timerOccurrence")});
+    }
+    const due=Math.floor(stamp/1000);
     return change("timer",{kind:val("timerKind"),body:val("timerBody"),due,event,
       period:event?0:Number(val("period")),program:Number(val("timerVersion"))||null});
   });

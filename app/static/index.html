@@ -2298,6 +2298,7 @@
       <label>Auslöser<select id="event"><option value="">Zeitpunkt</option><option>Dateiänderung</option><option>Dienst ausgefallen</option><option>Auftrag beendet</option></select></label>
       <small>Für „Dateiänderung“ unter „Wissen“ den Ordner freigeben. Ohne Index sind diese Regeln ausgesetzt.</small>
       <label>Lokale Zeit<input type="datetime-local" id="startAt"></label>
+      <label id="timerChoice" hidden>Uhrzeit kommt zweimal vor<select id="timerOccurrence" disabled></select></label>
       <label>Intervall<select id="period"><option value="0">Einmalig</option><option value="300">5 Minuten</option><option value="3600">Stündlich</option><option value="86400">24 Stunden</option><option value="604800">7 Tage</option></select></label>
       <label>Aufgabe<select id="timerKind"><option>Hinweis</option><option>Analyse</option><option>Projektfrage</option><option>Python</option></select></label>
       <label>Python-Version<select id="timerVersion"></select></label>

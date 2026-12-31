@@ -126,3 +126,7 @@ Solange die Freigabe fehlt, zeigt die Automatik den Grund an. Die Regel
 bleibt gespeichert. Pro Durchlauf zählen nur tatsächlich übernommene
 Aufträge zum Limit von zehn. Fällige Hinweise anderer Projekte kommen auch
 bei wartenden Analysen an die Reihe.
+
+Bei der Umstellung auf Winterzeit kann eine Uhrzeit zweimal vorkommen.
+Für eine Zeitregel zuerst den ersten oder zweiten Zeitpunkt wählen, dann
+die Vorschau mit der angezeigten UTC-Zeit prüfen.
