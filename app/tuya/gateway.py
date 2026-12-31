@@ -194,9 +194,14 @@ class Gateway:
         return {"devices": list(result.values())[:128]}
 
     def board(self, row):
-        stamp = None
+        stamp = controls = None
+        setting = t.adjustment(row)
         if row["via"] == "zigbee":
-            stamp = [self.bridge.targets[row["id"]][2], self.bridge.account["host"], self.bridge.base]
+            _, props, descriptor = self.bridge.targets[row["id"]]
+            stamp = [descriptor, self.bridge.account["host"], self.bridge.base]
+            controls = zigbee.controls(row, props)
+            if not controls["adjust"]:
+                setting = None
         elif row["via"] == "cloud":
             stamp = [self.cloud["client"], self.cloud["region"]]
         summary = self.summary(row)
@@ -209,7 +214,8 @@ class Gateway:
             gen=summary["via"],
             auth=summary["auth"],
             profile=row["profile"],
-            adjust=t.adjustment(row),
+            adjust=setting,
+            controls=controls,
             fingerprint=c.digest([row, stamp]),
             discovery=discovery,
         )

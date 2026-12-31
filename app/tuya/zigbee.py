@@ -58,6 +58,29 @@ def allowed(props, data, bit):
             raise ValueError()
 
 
+def controls(row, props):
+    """Report writes supported by this inventory separately from readable state."""
+    fields = mapping(row)
+    outputs = fields.get("on", [])
+    if not isinstance(outputs, list):
+        outputs = [outputs]
+    kind = "light" if "brightness" in fields else "switch"
+
+    def writable(prop):
+        try:
+            item = props[prop]
+            allowed(props, {prop: item.get("value_min", 0)}, 2)
+        except ERRORS:
+            return False
+        return True
+
+    return dict(
+        switches=[f"{kind}:{i}" for i, prop in enumerate(outputs) if writable(prop)],
+        brightness=writable(fields["brightness"]) if "brightness" in fields else False,
+        adjust=writable(fields[row["adjust"]]) if row.get("adjust") else False,
+    )
+
+
 # Ratios from the announced wire unit to the public measurement in protocol.py.
 UNITS = {
     "watts": {"W": 1, "kW": 1000},

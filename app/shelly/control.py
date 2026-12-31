@@ -68,6 +68,9 @@ class ChannelController:
                                    room=room, cap=3, switchable=switchable, **unit))
         return result
 
+    def dimmable(self, row):
+        return row["key"].startswith("light:")
+
     def get(self, p, dev):
         (r,) = [r for r in self.rows(p) if r["device"] == dev]
         return r
@@ -167,7 +170,7 @@ class ChannelController:
                 age=int(time.monotonic()-self.samples[p, r["id"], r["key"]][0]) if value else None,
                 energy=energy.state(histories.get(dev, {}), self.h.clock()) if allowed else None,
                 price=dict(rate=histories[dev].get("tariff")) if setup and dev in histories else None,
-                dim=r["key"].startswith("light:"), brightness=value.get("brightness") if value else None,
+                dim=self.dimmable(r), brightness=value.get("brightness") if value else None,
                 rule=rule["label"] if rule else "", auto=self.h.auto(p) >= 3))
         groups = self.h.manual_scenes(p, s) if any(ch["dim"] and ch["allowed"]
             for unit in units.values() for ch in unit["channels"]) else []
@@ -277,7 +280,7 @@ class ChannelController:
             elif verb == "read":
                 c.fields(value, ("device",))
                 return {"text": await self.command(p, r, permit)}
-            elif verb == "dim" and r["key"].startswith("light:"):
+            elif verb == "dim" and self.dimmable(r):
                 c.fields(value, ("device", "brightness", "scene"))
                 brightness = c.integer(value["brightness"], 1, 100)
                 group = None
@@ -423,7 +426,7 @@ class ChannelController:
                 if not r["switchable"]:
                     raise ValueError()
                 if brightness is not None:
-                    if not r["key"].startswith("light:") or not on:
+                    if not self.dimmable(r) or not on:
                         raise ValueError()
                     args["brightness"] = c.integer(brightness, 1, 100)
                 ticket = await rpc.call(self.kind, "prepare", key=r["key"], on=c.flag(on), **args)

@@ -22,6 +22,19 @@ class Tuya(ChannelController):
         self.seen = {}
         self.stamp = None
 
+    def rows(self, p):
+        rows = super().rows(p)
+        for row in rows:
+            controls = row["board"].get("controls")
+            if controls is not None:
+                row["switchable"] = row["switchable"] and row["key"] in controls["switches"]
+        return rows
+
+    def dimmable(self, row):
+        controls = row["board"].get("controls")
+        return (row["switchable"] and super().dimmable(row)
+                and (controls is None or controls["brightness"]))
+
     def current(self):
         return self.seen if self.stamp is not None and 0 <= time.monotonic() - self.stamp < 45 else {}
 

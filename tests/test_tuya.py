@@ -665,6 +665,54 @@ class Driver(unittest.IsolatedAsyncioTestCase):
                     dict(id=self.dev, room="Büro", x=50, y=50, z=0, angle=0, size=10), rooms, devices)
         self.assertFalse(self.writes)
 
+    async def bind_zigbee(self, switch_access, brightness_access):
+        bus = zigbee.Bridge({}, [Z])
+        bus.account = dict(host="192.168.10.12")
+        bus.client = AsyncMock()
+        definition = inventory(switch_access)
+        definition["definition"]["exposes"][0]["features"][1]["access"] = brightness_access
+        bus.receive("zigbee2mqtt/bridge/devices", json.dumps([definition]).encode(), True)
+        bus.receive("zigbee2mqtt/Lampe", b'{"state":"OFF","brightness":127}')
+        key = gateway.validate(Z)
+        self.gateway = gateway.Gateway({})
+        self.gateway.bridge, self.gateway.rows = bus, {key: Z}
+        await self.d.tuya.refresh()
+        await self.confirm(self.d.discovery.request(
+            P, self.s, dict(verb="save", value=dict(id=key, name="Leselicht", room="Büro"))
+        ))
+        await self.confirm(await self.send("pair", key))
+        row, = self.d.tuya.rows(P)
+        allow(self.d, P, "tuya", row, session=self.s, auto=True)
+        return row["device"], self.d.tuya.state(P, self.s)["units"][key]["channels"][0]
+
+    async def test_readonly_light_is_readable_without_switching_or_scheduling(self):
+        dev, channel = await self.bind_zigbee(1, 1)
+        self.assertFalse(channel["switchable"])
+        self.assertFalse(channel["dim"])
+        self.assertIn("50 %", (await self.send("read", dev))["text"])
+        with self.assertRaises(ValueError):
+            await self.send("set", dev, on=True)
+        with self.assertRaises(ValueError):
+            await self.send("rule", dev, mode="daily", at="12:30", on=True)
+        await self.confirm(await self.send("rule", dev, mode="monitor"))
+        self.gateway.bridge.client.publish.assert_not_awaited()
+
+    async def test_switchable_light_can_have_readonly_brightness(self):
+        dev, channel = await self.bind_zigbee(7, 1)
+        self.assertTrue(channel["switchable"])
+        self.assertFalse(channel["dim"])
+        self.assertIn("token", await self.send("set", dev, on=True))
+        with self.assertRaises(ValueError):
+            await self.send("dim", dev, brightness=50)
+        self.gateway.bridge.client.publish.assert_not_awaited()
+
+    async def test_writable_light_retains_dimming(self):
+        dev, channel = await self.bind_zigbee(7, 7)
+        self.assertTrue(channel["switchable"])
+        self.assertTrue(channel["dim"])
+        self.assertIn("token", await self.send("dim", dev, brightness=50))
+        self.gateway.bridge.client.publish.assert_not_awaited()
+
     async def test_daily_rule_once_and_pause(self):
         await self.pair()
         self.d.house.clock = lambda: datetime(2026, 12, 31, 16, 22)
