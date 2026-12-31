@@ -74,6 +74,21 @@ class Comparisons(unittest.TestCase):
         self.assertIn("45 EUR", self.ask("Wie viel spare ich beim ersten Angebot gegenüber dem dritten?"))
         self.assertIn("Treffer", self.ask("Vergleiche das erste mit dem vierten"))
 
+    def test_shipping_label_belongs_to_following_price(self):
+        first,second=self.report["sources"][:2]
+        second["excerpt"]="Teleskop 240 EUR. Versand 7 EUR."
+        for sep in (" ",", ",". "):
+            for label in ("Versandkosten: ","Versandkosten ","Versand kostet ","Versand="):
+                with self.subTest(sep=sep,label=label):
+                    first["excerpt"]=f"Teleskop Preis: 275 EUR{sep}{label}10 EUR."
+                    self.assertIn("Angebot 2 ist 35 EUR günstiger",self.ask("Vergleiche das erste mit dem zweiten Angebot"))
+                    self.assertIn("Angebot 2 ist 38 EUR günstiger",self.ask("Auch mit Versand?"))
+        for desc,expected in (("Versandkosten: 0 EUR.","28"),("10 EUR Versandkosten.","38")):
+            first["excerpt"]="275 EUR. "+desc
+            self.assertIn(f"Angebot 2 ist {expected} EUR günstiger",self.ask("Auch mit Versand?"))
+        first["excerpt"]="275 EUR Versandkosten: 10 EUR und 5 EUR Versand."
+        self.assertNotIn("günstiger",self.ask("Auch mit Versand?"))
+
     def test_shipping_and_ambiguity(self):
         self.ask("Vergleiche das erste mit dem zweiten Angebot")
         self.assertIn("Versand", self.ask("Und wenn ich den Versand einrechne?"))

@@ -13,7 +13,9 @@ LEAD = (r"(?:vergleich[e]?|vergleiche bitte|was ist der unterschied zwischen|wie
 SHIPPING = re.compile(
     r"(?i)\b(?:versandkostenfrei|inklusive[mr]? versand|kostenloser versand|gratisversand|versand (?:gratis|kostenlos))\b"
     r"|\b(?:versand(?:kosten)?(?: betragen| kostet)?\s*[:=]?\s*)(\d{1,3}(?:[.,]\d{1,2})?)\s*(?:Euro\b|EUR\b|€)"
-    r"|(?<![\d.,])(\d{1,3}(?:[.,]\d{1,2})?)\s*(?:Euro\b|EUR\b|€)\s*versand(?:kosten)?\b")
+    r"|(?<![\d.,])(\d{1,3}(?:[.,]\d{1,2})?)\s*(?:Euro\b|EUR\b|€)\s*versand(?:kosten)?\b"
+    # „275 EUR Versandkosten: 10 EUR“ labels the following amount.
+    r"(?!\s*(?:(?:betragen|kostet)\s*)?[:=]?\s*\d)")
 STAMP = re.compile(r"(?i)\b(?:aktualisiert|stand|veröffentlicht|updated|published)(?: am)?\s*[:.]?\s*"
                    r"(?:(20\d\d)-(\d\d)-(\d\d)|(\d{1,2})\.(\d{1,2})\.(20\d\d))\b")
 

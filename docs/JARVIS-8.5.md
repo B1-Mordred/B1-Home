@@ -111,3 +111,7 @@ Zum Vergleich in zwei neuen Gesprächen dieselbe Frage stellen, etwa „Was kann
 ## Reproduzierbare Tests
 
 `./b1 test` prüft die Dialogwege mit lokalen Testdiensten. `./b1 browser-test` prüft unter anderem die Profilfreigaben, die Anzeige und die einmalige Sprachausgabe. Für den Live-Test auf B1 die Antwort auf eine ausdrückliche Suche mit den angezeigten Belegen vergleichen, danach mit derselben Stimme an einem anderen Mikrofon suchen. Bei einer zweiten Person ohne Webrecht muss JARVIS am selben Mikrofon die Suche ablehnen. Die lokale Uhrzeit muss weiterhin erreichbar sein.
+
+Bei zwei Beträgen wie „275 EUR Versandkosten 10 EUR“ rechnet der Vergleich mit
+275 EUR Warenpreis und 10 EUR Versand. „Auch mit Versand?“ vergleicht die
+Gesamtkosten. Bei widersprüchlichen Versandangaben entfällt der Preisvergleich.
