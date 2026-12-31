@@ -433,7 +433,9 @@ window.cinemaUI=(()=>{
   $("cinemaPrev").onclick=safe(()=>browse(Math.max(0,start-36)));
   $("cinemaNext").onclick=safe(()=>browse(start+36));
   setInterval(()=>{if(dialog.open&&project)poll();},3000);
-  return {reset,setup,update(data){
+  // Returning from permissions must not depend on the launching button.
+  // Its previous request may still be finishing a cancelled list page.
+  return {reset,setup,reopen:safe(()=>open()),update(data){
     if((!data&&project)||(data&&(data.project!==project||!!data.setupOnly!==setupOnly)))reset();
     if(!data)return;
     setupOnly=!!data.setupOnly;setupBlock=data.setupBlock||"";

@@ -556,7 +556,7 @@
     if(request!==ctrl||intent!==accessIntent||!panel.open||$("controlAccess").hidden)return;
     if(media?.project!==project||settingsProject!==project)
       return "Aktuellen Projektzugang zur Mediathek prüfen.";
-    if(!media.setup&&!media.choices)$("openCinema").click();
+    if(!media.setup&&!media.choices)window.cinemaUI.reopen();
   });
   bind("deviceList",deviceList);
   bind("deviceAllow",async()=>{

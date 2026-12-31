@@ -384,7 +384,7 @@ async def plex_progress(browser):
                     await page.select_option("#accessPurpose","auto")
                     await page.select_option("#accessPurpose","manual")
                     await page.click("#accessMedia")
-                    await until(page, "cinemaTarget.options.length===2 && !openCinema.hasAttribute('aria-busy')")
+                    await until(page, "cinemaPanel.open && cinemaTarget.options.length===2 && cinemaExtend.hidden")
                     assert await page.input_value("#cinemaTarget")=="browser"
                     assert await page.input_value("#cinemaSource")=="remote"
                     assert not gateway.sessions
@@ -392,7 +392,7 @@ async def plex_progress(browser):
                     await page.click("#deviceGrants button")
                     await until(page, "desk.getAttribute('aria-busy')==='false'")
                     await page.click("#accessMedia")
-                    await until(page, "cinemaTarget.options.length===1 && !openCinema.hasAttribute('aria-busy')")
+                    await until(page, "cinemaPanel.open && cinemaTarget.options.length===1 && cinemaExtend.hidden")
                     assert "Testschirm" not in await page.inner_text("#cinemaPanel")
                     assert not gateway.sessions
                     # Closing during a pending page must not start a third page.
@@ -404,6 +404,28 @@ async def plex_progress(browser):
                     release.set()
                     await until(page, "!cinemaRefresh.hasAttribute('aria-busy')")
                     assert offsets[-2:] == [0, 1]
+                    # Return before the first list page launched through the same
+                    # management button completes. Only that original request is delayed.
+                    hold, resume = asyncio.Event(), asyncio.Event()
+                    async def delayed_list(route):
+                        if route.request.post_data_json["op"]=="list" and not hold.is_set():
+                            hold.set()
+                            await asyncio.wait_for(resume.wait(),12)
+                        await route.continue_()
+                    await page.route("**/api/cinema",delayed_list)
+                    try:
+                        await page.evaluate("openCinema.click()")
+                        await asyncio.wait_for(hold.wait(),8)
+                        await page.click("#cinemaAccess")
+                        await page.wait_for_selector("#accessMedia")
+                        await page.click("#accessMedia")
+                        await until(page, "desk.getAttribute('aria-busy')==='false'")
+                        assert await page.evaluate("cinemaPanel.open && openCinema.hasAttribute('aria-busy')")
+                    finally:
+                        resume.set()
+                        await until(page, "!openCinema.hasAttribute('aria-busy')")
+                        await page.unroute("**/api/cinema",delayed_list)
+                    await page.click("#cinemaClose")
                     # A second tab changed the project before the next status update.
                     # No old selection or draft may reach the new project's list.
                     await page.evaluate("""() => {
@@ -449,7 +471,7 @@ async def plex_progress(browser):
                     await page.click('#confirm button[value="yes"]')
                     await until(page, "desk.getAttribute('aria-busy')==='false'")
                     await page.click("#accessMedia")
-                    await until(page, "cinemaPanel.open && !mediaWizard.open && !openCinema.hasAttribute('aria-busy')")
+                    await until(page, "cinemaPanel.open && !mediaWizard.open && cinemaTarget.options.length>0")
                     assert "Testschirm" in await page.inner_text("#cinemaTarget")
                     await page.click("#cinemaAccess")
                     await page.click("#deviceGrants button")
