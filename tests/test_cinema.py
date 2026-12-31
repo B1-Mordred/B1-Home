@@ -127,17 +127,21 @@ class CameraFree(unittest.IsolatedAsyncioTestCase):
     async def test_user_order_beats_exact_title_but_voice_resolution_keeps_it(self):
         shelf = library.Library({"films": self.nas})
         (row,) = await self.nas.scan()
-        rows = [dict(row, id=str(i), title=f"Alpha {i:02} Test", rating=9, added=90-i)
+        rows = [dict(row, id=str(i), title=f"Alpha {i:02} Test", rating=i%10, added=i)
                 for i in range(37)]
-        rows.append(dict(row, id="37", title="Test", rating=4, added=2))
+        rows.append(dict(row, id="37", title="Test", rating=4, added=12))
         with patch.object(self.nas, "scan", return_value=rows):
             for query in ("Test", "Tes", ""):
-                for order in ("new", "rating", "title"):
+                for order, expected in (
+                    ("new", sorted(rows, key=lambda r: (-r["added"],r["title"]))),
+                    ("rating", sorted(rows, key=lambda r: (-r["rating"],r["title"]))),
+                    ("title", rows),
+                ):
                     args = dict(query=query, order=order)
                     first = await shelf.browse(P, "", args)
                     second = await shelf.browse(P, "", dict(args, start=36))
                     self.assertEqual([r["title"] for r in first["items"] + second["items"]],
-                                     [r["title"] for r in rows])
+                                     [r["title"] for r in expected])
             spoken = await shelf.browse(P, "person", dict(query="Test"))
             self.assertEqual(spoken["items"][0]["title"], "Test")
 
