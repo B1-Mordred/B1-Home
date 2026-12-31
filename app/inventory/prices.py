@@ -31,6 +31,10 @@ def quote(term, count, source):
     evidence = source["title"]+" "+text
     if (not set(key(term).split()).issubset(key(evidence).split()) or
             UNCERTAIN.search(evidence)
+            # Counts below describe the excerpt. A second offer or delivery
+            # condition in the headline would make this calculation ambiguous.
+            or re.search(MONEY,source["title"],re.I)
+            or re.search(r"\b(?:versand\w*|porto)\b",source["title"],re.I)
             or research.SUSPICIOUS.search(evidence)):
         return
     matches, shipping = PRICE.findall(text), DELIVERY.findall(text)

@@ -406,6 +406,9 @@ class Suite(Rig, unittest.IsolatedAsyncioTestCase):
         free=dict(source,excerpt=text+"Versandkostenfrei.")
         self.assertEqual(quote("Schraube M3",4,free)[:2],(8,0))
         good=dict(source,url="https://two.example/item",excerpt=text+"Versand 2 EUR.")
+        for entry,label in ((free,"Versand 6 EUR"),(good,"Versandfrei"),(free,"8 EUR pro Stück"),
+                            (free,"Porto offen"),(good,"Versand ab einem Mindestwert")):
+            self.assertIsNone(quote("Schraube M3",4,dict(entry,title="Schraube M3 · "+label)),label)
         for reason in ("ausverkauft","nicht lieferbar","nicht verfügbar","netto","Stand 01.01.2015"):
             for key in ("title","excerpt"):
                 row=dict(free)
