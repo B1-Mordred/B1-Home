@@ -51,6 +51,21 @@ class Organizer(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):
             appointment(repeat="FREQ=SECONDLY;COUNT=500000")
 
+    def test_all_day_duration_uses_local_dates_across_clock_changes(self):
+        for month in (1,3,7,10):
+            start=datetime(2027,month,1)
+            raw=("BEGIN:VCALENDAR\nVERSION:2.0\nBEGIN:VEVENT\nSUMMARY:Monatsprobe\n"
+                 f"DTSTART;VALUE=DATE:{start:%Y%m%d}\nDTEND;VALUE=DATE:{{}}\nEND:VEVENT\nEND:VCALENDAR")
+            def month_event(days):
+                return pe.calendar(raw.format((start+timedelta(days=days)).strftime("%Y%m%d")).encode())[0]
+            event=month_event(31)
+            self.assertTrue(event["allDay"])
+            with self.assertRaises(ValueError):
+                month_event(32)
+            if month==10:
+                with self.assertRaises(ValueError):
+                    pe.card(dict(event,allDay=False))
+
     async def test_ics_preview_explains_local_defaults_and_omits_contact(self):
         for all_day in (False,True):
             with self.subTest(all_day=all_day):

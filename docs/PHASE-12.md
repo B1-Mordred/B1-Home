@@ -158,3 +158,7 @@ wie die Wochenplanung. Zeiten nach der Frist der Aufgabe zählen dabei nicht.
 Bei alternativen Daten und Tagesabschnitten wie „bis morgen Mittag“ bleibt
 die Frist im Entwurf offen. Bei einem eindeutigen Datum ohne Zeitangabe
 zeigt JARVIS die Voreinstellung 17 Uhr an.
+
+Für Ganztagstermine gilt eine Höchstdauer von 31 Berliner Kalendertagen.
+Das Ende ist der erste freie Tag. Die zusätzliche Stunde im Oktober zählt
+dabei zum selben Tag.

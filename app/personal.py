@@ -95,8 +95,15 @@ def card(data):
     title=clean(data["title"],180)
     due=integer(data.get("due",0))
     end=integer(data.get("end",0)) if kind=="event" else 0
-    if kind=="event" and (not due or end<=due or end-due>31*86400):
-        raise ValueError("Termin und Ende prüfen")
+    if kind=="event":
+        if not due or end<=due:
+            raise ValueError("Termin und Ende prüfen")
+        if data.get("allDay") is True:
+            days=(datetime.fromtimestamp(end,ZONE).date()-datetime.fromtimestamp(due,ZONE).date()).days
+            if days>31:
+                raise ValueError("Ganztagstermine dürfen höchstens 31 Kalendertage umfassen.")
+        elif end-due>31*86400:
+            raise ValueError("Termin und Ende prüfen")
     contact=clean(data.get("contact",""),255,True)
     if kind=="draft" and contact:
         address(contact)
