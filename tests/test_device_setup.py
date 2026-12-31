@@ -317,6 +317,26 @@ class DeviceSetup(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(state["devices"][0]["editable"])
         self.assertEqual([x.args for x in call.await_args_list], [("vacuum", "reservations")] * 2)
 
+    async def test_project_limit_marks_hidden_mqtt_choices_even_with_fresh_global_projection(self):
+        d = self.d.discovery
+        d.enabled = True
+        robot = directory.item("valetudo") | {"profiles": ["Valetudo"]}
+        directory.announce(d, robot)
+        for limit in (0, 1, 2):
+            with self.subTest(limit=limit):
+                self.grant(4, vacuum=limit, nodes=4, home=4)
+                await self.setup_mode()
+                # Discovery may have obtained fresh MQTT data for a different
+                # active project. What is rendered depends on this project.
+                await d.robots()
+                state = d.state(P, setup=self.s)
+                self.assertEqual(state["vacuumStatus"], "setup" if limit < 2 else "ready")
+                choices = [r for r in state["devices"] if r["kind"] == "vacuum"]
+                self.assertEqual(len(choices), int(limit >= 2))
+                result = await self.req("vacuum", "checkPair", source=robot["id"], device=vac.DEV)
+                self.assertIn("Frische", result["text"])
+                self.assertFalse(self.d.vacuum.rows() or self.vacuum.sent)
+
     async def test_unbound_mqtt_exclusion_survives_restart_without_adapter(self):
         d = self.d.discovery
         d.enabled = True

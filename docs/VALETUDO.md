@@ -23,6 +23,8 @@ Beim Verwerfen der Vorschau wird kein Konto angelegt. Schließen nach bestätigt
 
 Bei gesperrter automatischer Anzeige kannst du als bestätigter Besitzer die bekannte Kennung selbst eingeben und die Verbindung prüfen. Zur Projekttrennung merkt sich B1 im verschlüsselten Arbeitsbereich ausschließlich Prüfwerte für die Zuordnung zwischen Fund und Projekt. So bleibt ein angelegter Zugang auch bei einem Start ohne Valetudo reserviert. Nach einer Zugangsänderung am ausgeschalteten Gateway wird dieser Schutz beim nächsten erfolgreichen Abgleich mit dem Gateway aktualisiert. Eine Reservierung erteilt keine Steuerrechte.
 
+Manche Kennungen mit langen Ziffernfolgen bleiben in der Liste ausgeblendet. Trage in diesem Fall die bekannte Kennung selbst ein. Wechselt die Ankündigung zwischen mDNS und SSDP, kann derselbe Roboter unter einer anderen Fundkennung erscheinen. Warte für einen bereits angelegten Zugang auf die ursprüngliche Ankündigung. B1 überträgt die Zuordnung nicht anhand einer gemeinsamen IP-Adresse.
+
 ## Vorbereitung und Start
 
 Vorausgesetzt wird ein installiertes B1-Home mit lokalem Speicher und Arbeitsbereich. Beim Update zuerst den bisherigen Datenstand sichern. In `.env` bei `B1_IOT_ADDRESS` die feste private IPv4-Adresse **des B1** eintragen. Im Geräte-VLAN nur den vorgesehenen Robotern und ggf. dem Melder TCP 8884 zu B1 erlauben. Internetzugriff für diese Geräte am Router sperren. Der Adapter benötigt weder Home Assistant noch den ESP-Broker oder einen Herstellerzugang.

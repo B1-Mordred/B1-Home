@@ -693,7 +693,7 @@ class Directory:
                     result["vacuumStatus"] = "waiting"
                 elif not checked or not 0 <= time.monotonic() - checked <= 25:
                     result["vacuumStatus"] = "unavailable"
-                elif self.fleet_checked is None:
+                elif self.fleet_checked is None or self.level(p, "vacuum") < 2:
                     result["vacuumStatus"] = "setup"
                 else:
                     result["vacuumStatus"] = "ready"

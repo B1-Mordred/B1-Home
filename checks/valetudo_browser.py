@@ -34,6 +34,14 @@ class Browser(baseline.Browser):
         desk.discovery.enabled = desk.vacuum.enabled = True
         desk.discovery.path = Path(self.enterContext(tempfile.TemporaryDirectory())) / "services.json"
         sim = Sim()
+        # A syntactically valid MQTT ID can be unsuitable for display. It
+        # stays usable when typed by the owner, never as an empty option.
+        opaque = "sauger-20261231"
+        sim.g.accounts[opaque] = {"link": secrets.token_hex(16)}
+        sim.g.links[opaque] = sim.g.accounts[opaque]["link"]
+        sim.g.feeds[opaque] = v.Feed()
+        sim.g.feeds[opaque].ingest("$state", b"ready")
+        sim.g.feeds[opaque].ingest(v.STATUS, b"docked")
         desk.vacuum.call = sim.call
         desk.set_policy("Allgemein", 4, dict.fromkeys(authority.TOOLS, 4))
         ids = sorted(device_id("valetudo", n) for n in ("one", "two"))
@@ -66,6 +74,15 @@ class Browser(baseline.Browser):
                 await expect(page.locator("#vacGuide")).to_be_visible()
                 await expect(page.locator("#vacKnown")).to_have_value("")
                 await expect(page.locator("#vacBind")).to_be_disabled()
+                await expect(page.locator("#vacFoundList")).not_to_contain_text(opaque)
+                hidden = page.locator("#vacFoundList li").filter(has_text="manuell eingeben")
+                await expect(hidden).to_have_count(1)
+                await expect(hidden.locator("button")).to_have_count(0)
+                self.assertEqual(await page.locator("#vacChoice option").all_text_contents(),
+                                 ["Kennung auswählen", "flur"])
+                await page.fill("#vacKnown", opaque)
+                await page.click("#vacCheck")
+                await expect(page.locator("#vacBind")).to_be_enabled()
                 self.assertTrue(await page.locator("#vacSetup").evaluate("e => e.scrollWidth <= e.clientWidth+1"))
                 await page.select_option("#vacChoice", "flur")
                 await page.click("#vacCheck")

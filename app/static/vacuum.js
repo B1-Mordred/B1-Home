@@ -147,7 +147,8 @@ window.vacuumUI=({panel,sendAction,confirmAction,bind,options,reload,val,empty,r
     }
     const candidates=announcements.filter(r=>r.kind==="vacuum"&&r.unassigned&&r.online&&r.via==="MQTT"&&
       (!r.source||r.source===guide.id));
-    const list=candidates.some(r=>r.source)?candidates.filter(r=>r.source):candidates;
+    const list=(candidates.some(r=>r.source)?candidates.filter(r=>r.source):candidates)
+      .filter(r=>validId(r.name));
     options("vacChoice",[["","Kennung auswählen"],...list.map(r=>[r.name,r.name])]);
     $("vacChoiceLabel").hidden=!list.length;
     if(checked&&checked!==choice())invalidate();
@@ -158,7 +159,7 @@ window.vacuumUI=({panel,sendAction,confirmAction,bind,options,reload,val,empty,r
   }
   const setupRobot={
     available:r=>!!(model?.enabled&&r.online&&!r.bound&&(
-      r.kind==="valetudo"&&canSetup&&r.editable||r.kind==="vacuum"&&r.unassigned&&!r.source&&model.level>=2)),
+      r.kind==="valetudo"&&canSetup&&r.editable||r.kind==="vacuum"&&r.unassigned&&!r.source&&validId(r.name)&&model.level>=2)),
     open(row){
       if(!this.available(row)||!announcements.some(r=>r.id===row.id))return;
       closeGuide();
@@ -301,7 +302,8 @@ window.vacuumUI=({panel,sendAction,confirmAction,bind,options,reload,val,empty,r
     if(!found)return;
     for(const r of [...lan,...mqtt]){
       const item=element("li"),network=r.kind==="valetudo";
-      const label=network?[r.display||r.title,r.name?r.title:"",r.room].filter(Boolean).join(" · "):r.name;
+      const label=network?[r.display||r.title,r.name?r.title:"",r.room].filter(Boolean).join(" · "):
+        validId(r.name)?r.name:"Kennung ausgeblendet · bitte manuell eingeben";
       item.append(element("strong",label),element("small",network?r.via+" · im LAN erkannt":"MQTT · noch nicht gebunden"));
       if(setupRobot.available(r)){
         const setup=element("button","Einrichten");
