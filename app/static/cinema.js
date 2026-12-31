@@ -368,6 +368,7 @@ window.cinemaUI=(()=>{
     release();dialog.close();grid.replaceChildren();now.replaceChildren();controlsKey="";
     $("cinemaDetails").hidden=true;$("cinemaArt").replaceChildren();
     for(const id of ["cinemaTitle","cinemaMeta","cinemaSynopsis","cinemaCount","cinemaProfiles","cinemaTarget","cinemaDevice","cinemaTrack","cinemaFormat"])$(id).replaceChildren();
+    $("cinemaAccess").hidden=$("cinemaAccessHint").hidden=true;
     $("cinemaForm").reset();$("cinemaSource").replaceChildren();
     $("cinemaRoom").value="";$("cinemaLight").checked=false;
     $("dockCinema").hidden=true;message("");libraryMessage("");
@@ -383,6 +384,8 @@ window.cinemaUI=(()=>{
     const old=data.project===project?$("cinemaTarget").value:"";
     project=data.project;
     targets=data.targets;
+    $("cinemaAccess").hidden=$("work").disabled;
+    $("cinemaAccessHint").hidden=targets.some(t=>t.type!=="browser");
     $("cinemaTarget").replaceChildren(...targets.map(t=>new Option([t.display||t.name,t.room,t.note].filter(Boolean).join(" · "),t.id)));
     if(targets.some(t=>t.id===old))$("cinemaTarget").value=old;
     $("cinemaSource").replaceChildren(new Option("Alle Quellen",""),...data.sources.map(s=>new Option(s.name,s.id)));
@@ -414,6 +417,9 @@ window.cinemaUI=(()=>{
   $("cinemaClose").onclick=()=>dialog.close();
   $("cinemaLight").onchange=()=>{
     if($("cinemaLight").hasAttribute("aria-invalid"))message("");
+  };
+  $("cinemaAccess").onclick=()=>{
+    if(!window.management.media(project))message("Bitte die laufende Aktion beenden und den lokalen Projektzugang prüfen.");
   };
   $("cinemaTarget").onchange=device;
   $("cinemaMode").onchange=()=>formats();

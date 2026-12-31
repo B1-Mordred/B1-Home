@@ -680,6 +680,7 @@
       <section id="controlAccess" hidden aria-labelledby="accessTitle">
         <h4 id="accessTitle">Bedienung und Automatik</h4>
         <button id="deviceList">Gerätefreigaben anzeigen</button>
+        <button id="accessMedia" type="button" hidden>Zurück zur Mediathek</button>
         <div id="deviceChoices" hidden>
           <label id="accessPurposeLabel">Aufgabe
             <select id="accessPurpose"><option value="manual">Gerät bedienen</option><option value="auto">Automatik erlauben</option></select>
@@ -2616,10 +2617,12 @@
   </div>
   <div class="cinemaLine">
     <label>Wiedergabe auf<select id="cinemaTarget"></select></label>
+    <button type="button" id="cinemaAccess" hidden>Fernseher fehlt? Gerätefreigaben prüfen</button>
     <input id="cinemaRoom" aria-label="Raum für Kinolicht" placeholder="Raum für Kinolicht" maxlength="44">
     <label class="cinemaToggle"><input type="checkbox" id="cinemaLight"> Kinolicht</label>
     <div class="cinemaLine" id="cinemaDevice"></div>
   </div>
+  <p id="cinemaAccessHint" hidden>Kopplung und Bibliothekszugriff allein erlauben keine Wiedergabe auf einem Fernseher. Jedes Gerät braucht eine eigene Bedienfreigabe für diesen Browser und das aktuelle Projekt.</p>
   <div id="cinemaNow"></div>
   <form id="cinemaForm" class="cinemaLine">
     <input id="cinemaSearch" type="search" aria-label="Suche" maxlength="150" placeholder="Titel, Schauspieler, Genre, Jahr …">

@@ -56,7 +56,7 @@ window.mediaSetup=(()=>{
     list.append(option("Fernseher & Audio","Lokale Empfänger suchen und Verbindung prüfen",()=>devices(),"devices"),
       option("NAS-Freigabe","Eingebundenen SMB- oder NFS-Ordner auswählen",nas,"nas"),
       option("Plex-Bibliothek","Eigenen oder geteilten Server verbinden",plex,"plex"));
-    body.append(node("p","Für Fernbedienung und Testmedien diesen Browser unter Arbeit → Geräte für das einzelne Gerät freigeben."));
+    body.append(node("p","Für Fernbedienung und Testmedien diesen Browser unter Verwaltung → Nutzer und Rechte → Gerät bedienen für das einzelne Gerät freigeben."));
     body.append(list);
     if(model.entries.length)body.append(node("h3","Meine Verbindungen"));
     for(const entry of model.entries){
@@ -242,6 +242,9 @@ window.mediaSetup=(()=>{
       [...controls.children].slice(-2).forEach(b=>b.dataset.testMedia="");
     }
     body.append(node("p",["Gespeichert",row.room,types[row.type],row.note].filter(Boolean).join(" · ")),controls,line(back(),button("Fertig",()=>dialog.close(),true)));
+    if(!$("work").disabled)controls.append(button("Bedienfreigabe für diesen Browser prüfen",()=>{
+      if(!window.management.media(scope,row.id))say("Lokalen Projektzugang und laufende Aktion prüfen.");
+    }));
     if(pair&&row.type==="samsung")await pairNow();
   }
   function close(){

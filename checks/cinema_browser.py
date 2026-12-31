@@ -255,7 +255,9 @@ async def plex_progress(browser):
                       type="plex", url="https://plex.invalid")
         (root / "zweite").mkdir()
         second = dict(id="zweite", name="Weitere Quelle", project="Allgemein", type="nas")
-        gateway = Gateway({"sources": [source, second]}, None, root, root, True, store=root)
+        tv = dict(id="salon", name="Testschirm", room="Salon", type="samsung",
+                  ip="192.168.10.77", project="Allgemein")
+        gateway = Gateway({"sources": [source, second], "targets":[tv]}, None, root, root, True, store=root)
         plex = gateway.library.providers["remote"]
         plex.SLICE_PAGES = 1
         offsets = []
@@ -362,6 +364,35 @@ async def plex_progress(browser):
                         await until(page, "!dockCinema.hasAttribute('aria-busy')")
                         assert await page.input_value("#cinemaSource") == "remote"
                         assert read.await_args_list[0].args[2]["source"] == "remote"
+                    assert "Testschirm" not in await page.inner_text("#cinemaPanel")
+                    assert await page.is_visible("#cinemaAccessHint")
+                    await page.click("#cinemaAccess")
+                    await page.fill("#deviceCode",secret("login"))
+                    await page.click("#deviceUnlock")
+                    await page.wait_for_selector("#deviceChoices")
+                    label = await page.locator("#accessDevice option", has_text="Testschirm").inner_text()
+                    await page.select_option("#accessDevice",label=label)
+                    assert await page.inner_text("#accessActor option:checked") == "Dieser Browser"
+                    for decision in ("no","yes"):
+                        await page.fill("#accessCode", secret("login"))
+                        await page.click("#deviceAllow")
+                        await page.wait_for_selector('#preview:has-text("Testschirm")')
+                        await page.click(f'#confirm button[value="{decision}"]')
+                        await until(page, "desk.getAttribute('aria-busy')==='false'")
+                        if decision=="no":
+                            assert await page.locator("#deviceGrants button").count()==0
+                    await page.click("#accessMedia")
+                    await until(page, "cinemaTarget.options.length===2 && !openCinema.hasAttribute('aria-busy')")
+                    assert await page.input_value("#cinemaTarget")=="browser"
+                    assert await page.input_value("#cinemaSource")=="remote"
+                    assert not gateway.sessions
+                    await page.click("#cinemaAccess")
+                    await page.click("#deviceGrants button")
+                    await until(page, "desk.getAttribute('aria-busy')==='false'")
+                    await page.click("#accessMedia")
+                    await until(page, "cinemaTarget.options.length===1 && !openCinema.hasAttribute('aria-busy')")
+                    assert "Testschirm" not in await page.inner_text("#cinemaPanel")
+                    assert not gateway.sessions
                     # Closing during a pending page must not start a third page.
                     waiting.clear()
                     release.clear()

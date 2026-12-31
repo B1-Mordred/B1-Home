@@ -306,5 +306,20 @@ window.management=(()=>{
       return window.openDeviceAccess("manual",id);
     });
   }
-  return {scope,update,profile,clearHint,session(ok){discard();$("manageOpen").hidden=!ok;}};
+  function media(project,id=""){
+    if(!active||document.hidden||!context?.desk||context.privateMode||project!==settingsProject||
+       project!==context.project||$("desk").getAttribute("aria-busy")==="true")return false;
+    const mark=++ticket;
+    // Invalidate the optional management return handler before closing either dialog.
+    $("cinemaPanel").close();
+    window.mediaSetup.close();
+    window.goWorkspace("nodes",false,p=>{
+      if(mark!==ticket||project!==p||p!==settingsProject)return;
+      if($("deviceSetup").hidden)return withdrawal(mark);
+      reveal("nodes","deviceSetup",mark);
+      return window.openDeviceAccess("manual",null,{id});
+    });
+    return true;
+  }
+  return {scope,update,profile,media,clearHint,session(ok){discard();$("manageOpen").hidden=!ok;}};
 })();

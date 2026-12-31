@@ -332,10 +332,10 @@
   bind("stationConfirm",()=>decideStation(true));
   bind("stationDeny",()=>decideStation(false));
   let setupTimeout,accessScope=null,accessIntent=null,accessTimer,accessRevision=0;
-  window.openDeviceAccess=(mode,profile=null)=>{
+  window.openDeviceAccess=(mode,profile=null,media=null)=>{
     if(!panel.open||panel.dataset.section!=="nodes"||accessScope||$("deviceSetup").hidden)return;
     clearAccessList();
-    accessIntent=mode?{mode,profile}:null;
+    accessIntent=mode?{mode,profile,media}:null;
     $("deviceSetup").open=true;
     if($("controlAccess").hidden){$("deviceCode").focus();return;}
     if(mode)return ctrl?deviceList():run(deviceList);
@@ -353,7 +353,7 @@
   }
   function clearAccessList(){
     clearTimeout(accessTimer);
-    $("accessUnavailable").hidden=true;
+    $("accessUnavailable").hidden=$("accessMedia").hidden=true;
     accessRevision++;
     $("accessPurpose").onchange=$("accessDuration").onchange=null;
     $("accessState").textContent="";
@@ -427,7 +427,10 @@
     purpose.value=scope?"manual":accessIntent?.mode||"manual";
     $("accessPurposeLabel").hidden=!!scope;
     const profile=accessIntent?.profile;
-    const selected=profile?data.actors.find(a=>a.channel==="voice"&&a.profile===profile):null;
+    const media=scope?null:accessIntent?.media;
+    $("accessMedia").hidden=!media;
+    const selected=profile?data.actors.find(a=>a.channel==="voice"&&a.profile===profile):
+      media?data.actors.find(a=>a.channel==="browser"):null;
     const elapsed=()=>Math.max(0,Date.now()-requestedAt)/1000;
     const expired=g=>g?.expires&&g.expires<=data.serverTime+elapsed();
     const until=g=>g.expires?"bis "+new Date(g.expires*1000).toLocaleString("de-DE"):"bis Widerruf";
@@ -494,10 +497,14 @@
       const actors=data.actors.filter(a=>device?.channels.includes(a.channel)&&a.kinds.includes(device.kind)&&
         (purpose.value==="auto")===automatic(a)&&(!profile||a===selected));
       options("accessActor",[["","Bitte auswählen"],...actors.map(a=>[a.key,a.label])]);
-      $("accessActor").value=device?(scope?.key||selected?.key||""):"";
+      $("accessActor").value=device?(scope?.key||(actors.includes(selected)?selected.key:"")):"";
       selectActor();
     };
     options("accessDevice",[["","Gerät auswählen"],...data.devices.map(d=>[d.key,d.label])]);
+    if(media?.id){
+      const target=data.devices.find(d=>d.kind==="cinema"&&d.device===media.id);
+      $("accessDevice").value=target?.key||"";
+    }
     $("accessActor").onchange=selectActor;
     $("accessDevice").onchange=choose;
     $("accessDuration").onchange=note;
@@ -535,6 +542,7 @@
     $("deviceChoices").hidden=false;
     return data.warning||(data.devices.length?"":"Keine steuerbaren Geräte eingerichtet.");
   }
+  $("accessMedia").onclick=()=>{if(!ctrl&&accessIntent?.media)$("openCinema").click();};
   bind("deviceList",deviceList);
   bind("deviceAllow",async()=>{
     const scope=accessScope;
