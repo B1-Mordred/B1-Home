@@ -144,3 +144,10 @@ Die Datei `.local/connections.json` wird ausschließlich im optionalen Dienst `c
 ## Abnahme auf dem Notebook
 
 Der [Codex-Auftrag](../CODEX.md) beschreibt die lokalen Hardwaretests. `./b1 work-check` erzeugt u. a. DOCX, XLSX, PPTX, PDF, FCStd, STEP, SCAD, STL, Git-Bundle und Patch mit synthetischen Daten. `./b1 browser-test` prüft unter anderem die Vorschau, die Tagesübersicht und die Rücknahme. Die automatisierten Tests verwenden für optionale externe Schreibzugriffe Testdaten und Simulationen. Eine erfolgreiche CI belegt keine GPU-Leistung auf B1.
+
+Die Ansicht „Autonomie und Werkzeuge“ zeigt die aktiven Grenzen auch nach
+Änderungen in einem weiteren Browser. Eigene Entwürfe bleiben im selben
+Projekt beim Aktualisieren erhalten. „Änderungen an Grenzen verwerfen“
+lädt die gespeicherten Werte zurück. Erst die bestätigte Vorschau speichert.
+Beim Schließen fragt JARVIS auch vor dem Verwerfen eines neuen Auftragsziels
+oder der direkt bearbeiteten Ablaufschritte nach.

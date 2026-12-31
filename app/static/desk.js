@@ -2,7 +2,7 @@
 (() => {
   const panel=$("desk"),msg=$("deskMessage"),val=id=>$(id).value;
   let state=null, ctrl=null,epoch=0,original=null,job=null;
-  let submittedGoal="";
+  let submittedGoal="",capDraft=null,policyStale=false;
   const goalDraft=()=>val("goal")||val("criterion")?JSON.stringify([val("goal"),val("criterion")]):"";
   let savedEditor={body:"",path:""},draftCursor=null;
   const row=()=>element("div",undefined,"row");
@@ -94,6 +94,7 @@
     $("deskTitle").textContent=chosen?.textContent||"Projekte";
     navigation.display(chosen);
     views.open(id,state);
+    if(id==="control"&&policyStale&&!ctrl)run(reload);
     apartment.enter(id);
     if(id==="partner"&&state){
       if(modelPath)partner.overview();
@@ -113,7 +114,7 @@
   function reset(){
     renderDeviceSetup(null);
     window.cancelSetting($("editor"));
-    submittedGoal="";
+    submittedGoal="";capDraft=null;policyStale=false;
     savedEditor={body:"",path:""};
     draftCursor=null;
     views.clear();studio.leave();navigation.reset();day.reset();floor.reset();apartment.reset();
@@ -159,7 +160,12 @@
       "partner","overview","dimensions","apps","flows"].includes(id);
     const revoked=(loaded||scoped)&&state.policy.epoch!==s.policyEpoch||
       ["dimensions","partner"].includes(id)&&!s.partner;
-    if(!s.desk||state.project!==s.project||revoked)window.deskReset();
+    if(!s.desk||state.project!==s.project||revoked){window.deskReset();return;}
+    if(state.policy.epoch!==s.policyEpoch||state.policy.level!==s.level){
+      policyStale=true;
+      $("ownerCode").value="";
+      if(id==="control"&&!ctrl)run(reload);
+    }
   };
   panel.onclose=()=>{if(!panel.open&&$("main").dataset.view==="work"){reset();window.consoleUI.returnFromWork();}};
   function cursor(){
@@ -274,7 +280,8 @@
     const s=await (await api("desk",undefined,ctrl?.signal)).json();
     if(mark!==epoch||!active||!panel.open)return;
     if(state&&s.project!==state.project){window.deskReset();return;}
-    state=s;
+    if(state&&state.policy.epoch!==s.policy.epoch)$("ownerCode").value="";
+    state=s;policyStale=false;
     render(s,revisions);
     if(panel.dataset.section==="dimensions")measures.enter(s);
     if(panel.dataset.section==="sources")await notes();
@@ -567,6 +574,7 @@
       return "Verworfen.";
     }
     const out=await sendAction("confirm",{token:preview.token,code});
+    if(op==="policy")capDraft=null;
     if(op==="import")$("sourceFile").value="";
     if(op==="write"){
       clearScreenText();
@@ -685,7 +693,7 @@
     }});
   const eyes=window.visionUI({panel,levels,sendAction,apply:extra.apply,action,bind,options,block,val,empty,show,run,
     project:()=>state?.project,interrupt});
-  window.hasDeskDraft=()=>panel.open&&(editorDirty()||extra.hasDraft()||
+  window.hasDeskDraft=()=>panel.open&&(editorDirty()||extra.hasDraft()||!!capDraft||
     !!goalDraft()&&goalDraft()!==submittedGoal);
   window.openFlow=async data=>{
     if(!active)return;
@@ -710,16 +718,22 @@
     $("limits").textContent="Aktiv · "+levels[s.policy.level]+" · globale Obergrenze "+s.policy.maximum;
     options("projectLevel",levels.map((label,i)=>[i,label]).slice(0,s.policy.maximum+1));
     $("projectLevel").value=String(s.policy.level);
+    if(capDraft?.level!=null)$("projectLevel").value=String(Math.min(s.policy.maximum,capDraft.level));
     const updateLimits=()=>{
+      const tools={};
       const project=Number(val("projectLevel"));
       for(const input of $("caps").querySelectorAll("select")){
         const saved=s.policy.tools[input.dataset.tool],chosen=Number(input.value);
+        if(saved!==chosen)tools[input.dataset.tool]=chosen;
         const active=Math.min(s.policy.level,saved);
         const proposed=Math.min(project,chosen,s.policy.maximum);
         input.nextElementSibling.textContent=s.initiative.stopped?"Notstopp · wirksam 0":
           "Wirksam "+active+((saved!==chosen||project!==s.policy.level)?" · Entwurf "+proposed:"")+
           (chosen>project?" · durch Projekt begrenzt":"");
       }
+      capDraft=project!==s.policy.level||Object.keys(tools).length?
+        {level:project!==s.policy.level?project:null,tools}:null;
+      $("discardCaps").hidden=!capDraft;
     };
     $("projectLevel").onchange=updateLimits;
     for(const [k,v] of Object.entries(s.policy.tools)){
@@ -727,7 +741,7 @@
       input.dataset.tool=k;
       input.onchange=updateLimits;
       for(const [n,name] of levels.entries())input.append(new Option(name,n));
-      input.value=String(v);label.append(input,element("small"));$("caps").append(label);
+      input.value=String(capDraft?.tools[k]??v);label.append(input,element("small"));$("caps").append(label);
     }
     updateLimits();
     for(const m of s.monitors){
@@ -850,13 +864,20 @@
   bind("aiSave",()=>change("modelPolicy",{...modelVersion(),level:Number(val("aiLevel")),
     dialog:val("aiDialog"),voice:val("aiVoice")}));
   bind("aiRetest",()=>change("modelRetest",modelVersion()));
+  $("discardCaps").onclick=()=>{
+    if(!state||ctrl)return;
+    $("ownerCode").value="";
+    $("projectLevel").value=String(state.policy.level);
+    for(const input of $("caps").querySelectorAll("select"))input.value=String(state.policy.tools[input.dataset.tool]);
+    $("projectLevel").dispatchEvent(new Event("change",{bubbles:true}));
+  };
   bind("applyCaps",()=>change("policy",{epoch:state.policy.epoch,level:Number(val("projectLevel")),
     tools:Object.fromEntries([...$("caps").querySelectorAll("select")].map(el=>[el.dataset.tool,Number(el.value)]))}));
   $("panic").onclick=()=>{
     window.pinScope(null);rooms.reset();studio.leave();measures.clear();floor.reset();apartment.reset();
     directory.reset();nodes.refreshPins();house.refreshPins();
     interrupt();
-    run(async()=>{const out=await sendAction("halt");await reload();return out.text;});
+    run(async()=>{const out=await sendAction("halt");capDraft=null;await reload();return out.text;});
   };
   $("allStop").onclick=async()=>{
     if(!active)return;
