@@ -124,6 +124,23 @@ class CameraFree(unittest.IsolatedAsyncioTestCase):
         )
         self.assertNotIn("Sonne.mp4", str(data))
 
+    async def test_user_order_beats_exact_title_but_voice_resolution_keeps_it(self):
+        shelf = library.Library({"films": self.nas})
+        (row,) = await self.nas.scan()
+        rows = [dict(row, id=str(i), title=f"Alpha {i:02} Test", rating=9, added=90-i)
+                for i in range(37)]
+        rows.append(dict(row, id="37", title="Test", rating=4, added=2))
+        with patch.object(self.nas, "scan", return_value=rows):
+            for query in ("Test", "Tes", ""):
+                for order in ("new", "rating", "title"):
+                    args = dict(query=query, order=order)
+                    first = await shelf.browse(P, "", args)
+                    second = await shelf.browse(P, "", dict(args, start=36))
+                    self.assertEqual([r["title"] for r in first["items"] + second["items"]],
+                                     [r["title"] for r in rows])
+            spoken = await shelf.browse(P, "person", dict(query="Test"))
+            self.assertEqual(spoken["items"][0]["title"], "Test")
+
     async def test_source_specific_spoken_search(self):
         shelf = library.Library({"films": self.nas})
         for phrase, count in (

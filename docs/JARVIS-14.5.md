@@ -200,3 +200,7 @@ Pro Quelle einen bekannten Titel suchen, im Browser abspielen, pausieren und ern
 **Stopp** beendet die Sitzung und macht die Stream-Adresse ungültig. Bei ausbleibender Verbindung läuft die Freigabe für laufende Übertragungen nach etwa 15 Sekunden ab. Bereits gepufferte Daten oder eine unabhängig abspielende Plex-App können bei einem Verbindungsabbruch noch weiterlaufen. Gegebenenfalls direkt am TV stoppen.
 
 `./b1 cinema-off` beendet den Mediendienst und deaktiviert den automatischen Start. Nach erneutem Start des bisherigen Profils ist auch die Anzeige aktualisiert. Quellen, Anmeldedaten und Kopplungen bleiben lokal erhalten. Für einen dauerhaften Entzug zusätzlich den Zugang beim Anbieter oder am TV widerrufen und den jeweiligen Eintrag sowie die zugehörige lokale Token- oder Kopplungsdatei entfernen.
+
+Die gewählte Sortierung nach Titel, Bewertung oder Aufnahmezeit gilt auch
+bei einer Suche und über Seitengrenzen hinweg. Die gezielte Sprachsuche
+prüft weiterhin vollständige Titel, bevor sie eine Auswahl vorschlägt.

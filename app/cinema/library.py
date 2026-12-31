@@ -808,9 +808,12 @@ class Library:
                 found.append(row)
         recheck()
         order = data.get("order")
+        # A spoken title lookup needs every exact match before pagination.
+        # The browser explicitly chooses a sort order, even during a search.
+        exact = words(data["query"]) if tokens and not order else ""
         found.sort(
             key=lambda v: (
-                words(v["title"]) != words(data.get("query", "")) if tokens else False,
+                bool(exact) and words(v["title"]) != exact,
                 -v["rating"] if order == "rating" else -v["added"] if order != "title" else 0,
                 v["title"].casefold(),
             )
