@@ -18,17 +18,26 @@ PRICE = re.compile(MONEY + r"\s*(?:(?:je|pro|/)\s*(?:(\d{1,4})\s*)?(?:stück|stk
 DELIVERY = re.compile(r"(?:versand(?:kosten)?|porto)\s*[:+]?\s*"+MONEY, re.I)
 
 
+FREE = re.compile(r"\b(?:versandkostenfrei|versandfrei|kostenloser versand)\b", re.I)
+UNCERTAIN = re.compile(
+    r"\b(?:ab|zzgl\.?\s*mwst|netto|mindestens|mindest\w+|rabatt|ausverkauft|vergriffen|"
+    r"nicht|kein\w*|nur|außer|erst|sofern|falls|ausgenommen|bedingt|mitglied\w*|mitglieder\w*|"
+    r"zuzüglich|versandkostenpflichtig|vorbehaltlich|gegen aufpreis)\b", re.I)
+
+
 def quote(term, count, source):
     """Only unambiguous EUR unit or pack evidence, never turn a missing cost into zero."""
     text = source["excerpt"]
     evidence = source["title"]+" "+text
     if (not set(key(term).split()).issubset(key(evidence).split()) or
-            re.search(r"(?i)\b(?:ab|zzgl mwst|netto|mindestens|mindestmenge|rabatt|ausverkauft|nicht verfügbar)\b",text)
+            UNCERTAIN.search(evidence)
             or research.SUSPICIOUS.search(evidence)):
         return
     matches, shipping = PRICE.findall(text), DELIVERY.findall(text)
-    free = bool(re.search(r"(?i)\b(?:versandkostenfrei|versandfrei|kostenloser versand)\b",text))
-    if (len(matches)!=1 or len(shipping)+free!=1 or len(re.findall(MONEY,text,re.I))!=1+len(shipping)):
+    free = list(FREE.finditer(text))
+    if free and not re.match(r"\s*(?:$|[.!;](?:\s|$))",text[free[0].end():]):
+        return
+    if (len(matches)!=1 or len(shipping)+len(free)!=1 or len(re.findall(MONEY,text,re.I))!=1+len(shipping)):
         return
     value, units = matches[0]
     qty = int(units or 1)

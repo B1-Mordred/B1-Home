@@ -379,6 +379,24 @@ class Suite(Rig, unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):
             prices.targets(self.inv,p,ref)
 
+    def test_delivery_requires_unconditional_evidence_across_title_and_excerpt(self):
+        from app.inventory.prices import compare_offers, quote
+        source=offers()["sources"][0]
+        text="Schraube M3 für 2 EUR pro Stück. "
+        for cost in ("Nicht versandkostenfrei.", "Kein kostenloser Versand.", "Nicht versandfrei.",
+                     "Kostenloser Versand nur für Mitglieder.", "Versandfrei für Mitglieder.",
+                     "Versandfrei ab zehn Stück.", "Versandfrei*", "Versand offen."):
+            self.assertIsNone(quote("Schraube M3",4,dict(source,excerpt=text+cost)),cost)
+        free=dict(source,excerpt=text+"Versandkostenfrei.")
+        self.assertEqual(quote("Schraube M3",4,free)[:2],(8,0))
+        good=dict(source,url="https://two.example/item",excerpt=text+"Versand 2 EUR.")
+        for reason in ("ausverkauft","nicht lieferbar","nicht verfügbar","netto","Stand 01.01.2015"):
+            for key in ("title","excerpt"):
+                row=dict(free)
+                row[key]+=" "+reason
+                selected,_=compare_offers((1,1,4,"Schraube M3",""),[row,good],{})
+                self.assertEqual([x[:2] for x in selected],[(10,2)],(key,reason))
+
     async def test_untrusted_or_incomplete_offers_never_yield_a_total(self):
         from app.inventory import prices
         source=offers()["sources"][0]

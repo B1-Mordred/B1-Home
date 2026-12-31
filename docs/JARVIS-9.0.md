@@ -46,6 +46,8 @@ Die niedrigste einschlägige Stufe gilt. Für Raumterminals ist eine aktive Arbe
 
 Beim Artikel einen allgemeinen Produktbegriff ohne interne Angaben eintragen. Im Zielprojekt ist zusätzlich die ausdrückliche Freigabe dieses Begriffs unter **Projektfreigaben** nötig. Eine Änderung des Suchbegriffs hebt die Freigabe auf.
 
+Für eine Gesamtschätzung prüft JARVIS den Titel und den Auszug auf fehlende Lieferbarkeit, Nettopreise und veraltete Angaben. Nur eindeutig bedingungsloser Gratisversand zählt als null Euro.
+
 Die [Preisrecherche](FREIGABEN.md) verwendet für bis zu drei Stückartikel die öffentlichen Produktbegriffe mit dem Zusatz „Preis Versand“. Eine getippte Anfrage braucht Inventar und Recherche ab 2. Bei Sprachfragen gelten die persönlichen Leserechte ab 3 und der aktive Gesprächskontext. B1 übermittelt nur diese Suchtexte an den vorhandenen Recherchedienst. Mengen, Lagerorte und Seriennummern werden nicht automatisch ergänzt. B1 rechnet Mengen und gegebenenfalls ganze Packungen lokal. Die Schätzung setzt getrennte Bestellungen mit jeweils eigenem Versand voraus. Bei unklarer Zuordnung, fehlendem Versand oder mehrdeutigen Preisen gibt es keinen Gesamtbetrag. Quellen und Angaben vor einem Kauf prüfen.
 
 ## Prüfen

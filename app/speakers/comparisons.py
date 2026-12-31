@@ -58,7 +58,7 @@ def resolve(text):
 def dated(row, today):
     """Do not infer a publication date from a product year or retrieval date."""
     days = set()
-    for iso, month, day, d, m, y in STAMP.findall(row["excerpt"]):
+    for iso, month, day, d, m, y in STAMP.findall(row.get("title","")+" "+row["excerpt"]):
         try:
             days.add(date(int(iso or y), int(month or m), int(day or d)))
         except ValueError:
