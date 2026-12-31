@@ -356,5 +356,5 @@ window.flowUI=({ask,apply,bind,options,action,block,empty,val,show,run,reload})=
     steps=[];dev=null;partPath="";cleanPage();clearDesk();
     empty("flowPath","flowRows","flowOutput","devReturns","partsSource");
   }
-  return {render,reset,load};
+  return {render,reset,load,dirty};
 };

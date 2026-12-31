@@ -745,6 +745,9 @@ async def main():
                             await check_desktop_transfer(page)
                             await page.click('[data-panel="tasks"]')
                             await page.fill("#goal","Berechne 17 * 6")
+                            await page.click("#deskClose")
+                            await page.click('#consent button[value="no"]')
+                            assert await page.input_value("#goal")=="Berechne 17 * 6"
                             await page.click("#runGoal")
                             await page.wait_for_selector('#planDetail:has-text("102")',timeout=12000)
                             await page.click('#deskClose')

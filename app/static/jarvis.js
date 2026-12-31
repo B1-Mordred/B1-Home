@@ -502,7 +502,7 @@ window.jarvisUI=({panel,levels,sendAction,confirmAction,action,bind,options,bloc
     $("sendSearch").textContent="Öffentlich suchen";
     empty("handoffs","agendaText","agendaList","entryParent","actions","appPath","pageLinks","pageFields","entity","appOutput","morningState");
   }
-  const hasDraft=()=>cardDirty||pro.hoursDirty()||!!val("officeBody")&&val("officeBody")!==savedOffice||
+  const hasDraft=()=>cardDirty||!!data&&flow.dirty()||pro.hoursDirty()||!!val("officeBody")&&val("officeBody")!==savedOffice||
     val("newSource")!==sourceText&&val("newSource")!==savedGit;
   return {render,reset,apply,loadSteps:flow.load,hasDraft};
 };

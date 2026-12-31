@@ -10,6 +10,11 @@ async def check_flow_draft(page, front):
     await page.locator("#flows details:has(#addReport) > summary").click()
     before = await editor.get_attribute("aria-describedby")
     current = await editor.input_value()
+    await editor.fill('[{"mode":"virtual"}]')
+    await page.click("#deskClose")
+    await page.click('#consent button[value="no"]')
+    assert await editor.input_value()=='[{"mode":"virtual"}]'
+    await page.click("#discardFlowEdit")
     for text,position in [('x[]',"Zeile 1, Spalte 1"), ('[\n  {"mode":x"virtual"}\n]',"Zeile 2, Spalte 11"),
                           ('[{"mode":"virtual"}',"Zeile 1, Spalte 20")]:
         await editor.fill(text)

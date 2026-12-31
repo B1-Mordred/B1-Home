@@ -2,6 +2,8 @@
 (() => {
   const panel=$("desk"),msg=$("deskMessage"),val=id=>$(id).value;
   let state=null, ctrl=null,epoch=0,original=null,job=null;
+  let submittedGoal="";
+  const goalDraft=()=>val("goal")||val("criterion")?JSON.stringify([val("goal"),val("criterion")]):"";
   let savedEditor={body:"",path:""},draftCursor=null;
   const row=()=>element("div",undefined,"row");
   const block=(parent,title,subtitle)=>{
@@ -111,6 +113,7 @@
   function reset(){
     renderDeviceSetup(null);
     window.cancelSetting($("editor"));
+    submittedGoal="";
     savedEditor={body:"",path:""};
     draftCursor=null;
     views.clear();studio.leave();navigation.reset();day.reset();floor.reset();apartment.reset();
@@ -159,7 +162,7 @@
   panel.onclose=()=>{if(!panel.open&&$("main").dataset.view==="work"){reset();window.consoleUI.returnFromWork();}};
   function cursor(){
     const field=document.activeElement;
-    if(!field?.matches("#editor,#targetFile,#officeBody,#newSource,#agendaEdit input,#agendaEdit textarea")||
+    if(!field?.matches("#editor,#goal,#criterion,#flowJson,#targetFile,#officeBody,#newSource,#agendaEdit input,#agendaEdit textarea")||
         field.selectionStart==null)return null;
     return {field,start:field.selectionStart,end:field.selectionEnd,direction:field.selectionDirection,
       top:field.scrollTop,left:field.scrollLeft,desk:panel.scrollTop,section:sectionVersion};
@@ -680,7 +683,8 @@
     }});
   const eyes=window.visionUI({panel,levels,sendAction,apply:extra.apply,action,bind,options,block,val,empty,show,run,
     project:()=>state?.project,interrupt});
-  window.hasDeskDraft=()=>panel.open&&(editorDirty()||extra.hasDraft());
+  window.hasDeskDraft=()=>panel.open&&(editorDirty()||extra.hasDraft()||
+    !!goalDraft()&&goalDraft()!==submittedGoal);
   window.openFlow=async data=>{
     if(!active)return;
     openDesk();
@@ -1223,9 +1227,11 @@
     }));
   }
   bind("runGoal",async()=>{
+    const draft=goalDraft();
     const r=await sendAction("start",{goal:val("goal"),criterion:val("criterion"),grounded:$("grounded").checked,compare:$("compareValues").checked,
       cap:Number(val("capLevel")),format:val("resultFormat"),auto:$("chooseTool").checked,
       path:val("taskPath"),app:val("taskApp"),program:Number(val("taskProgram"))||null});
+    submittedGoal=draft;
     await reload();await inspect(r.id);return r.text;
   });
   setInterval(()=>{
