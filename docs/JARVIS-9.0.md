@@ -53,3 +53,6 @@ Die [Preisrecherche](FREIGABEN.md) verwendet für bis zu drei Stückartikel die 
 ## Prüfen
 
 `./b1 test` deckt die lokalen Abläufe einschließlich zweier Stimmprofile, konkurrierender Projekte, entzogener Rechte und synthetischer Preisquellen ab. `./b1 browser-test` prüft die Oberfläche einschließlich QR-Auswahl in Chromium. Für die Abnahme auf B1 mit einem Testartikel die echte Kamera, die Stimmprüfung und die Sprachausgabe bei einer Rückfrage prüfen. Im Offlinebetrieb muss die Preisabfrage lokal enden und die Inventarfunktion weiterlaufen.
+
+Die Verbrauchsprognose erfordert Buchungen an mindestens zwei verschiedenen
+Berliner Kalendertagen im zurückliegenden 30-Tage-Fenster.

@@ -56,10 +56,11 @@ def project(inv, p, owner, row, projects):
         return
     now = int(time.time())
     if row["kind"] == "supply":
-        days, total = inv.db.execute("""SELECT COUNT(DISTINCT stamp/86400),SUM(amount)
+        first, last, total = inv.db.execute("""SELECT MIN(stamp),MAX(stamp),SUM(amount)
                FROM inventory_usage WHERE item=? AND stamp BETWEEN ? AND ?""",
                                      (ident, now-30*86400, now)).fetchone()
-        if days >= 2:
+        if (first is not None and datetime.fromtimestamp(first,personal.ZONE).date()
+                != datetime.fromtimestamp(last,personal.ZONE).date()):
             remaining = math.floor(max(0, row["stock"] - reserved)*30/total)
             row.update(usage=total, days=remaining)
             if remaining <= 14:

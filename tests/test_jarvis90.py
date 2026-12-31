@@ -170,6 +170,22 @@ class Suite(Rig, unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):
             self.draft("catalog",**self.meta(publicTerm="mein Passwort"))
 
+    async def test_forecast_uses_local_midnight_in_winter_and_summer(self):
+        from datetime import datetime
+        from app import personal
+        ident=await self.create(minimum=0)
+        self.shared(self.p,ident,"out",4)
+        self.shared(self.p,ident,"out",3)
+        for month in (1,7):
+            def stamp(day,hour):
+                return personal.wall(datetime(2027,month,day,hour,15))
+            for day,hour,expected in ((15,3,False),(14,23,True)):
+                with self.d.db:
+                    self.d.db.execute("UPDATE inventory_usage SET stamp=CASE WHEN amount=4 THEN ? ELSE ? END WHERE item=?",
+                                      (stamp(15,0),stamp(day,hour),ident))
+                with patch("time.time",return_value=stamp(15,18)):
+                    self.assertEqual(self.row().get("days"),4 if expected else None)
+
     async def test_forecast_needs_independent_usage_days_and_wipe_removes_all(self):
         ident=await self.create(minimum=0)
         await self.apply("catalog",**self.meta())
