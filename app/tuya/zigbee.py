@@ -239,6 +239,9 @@ class Bridge:
         stamp, raw = self.samples.get(ident, (-100, {}))
         if data:
             allowed(props, data, 2)
+            # A timeout or interrupted publish leaves the physical state unknown.
+            # A later inspect must never re-stamp the value from before the write.
+            self.samples.pop(ident, None)
             suffix, message = "/set", data
         elif 0 <= time.monotonic() - stamp < 30 and stamp >= 0:
             return readings(row, props, raw)

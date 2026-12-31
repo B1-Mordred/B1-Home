@@ -38,6 +38,22 @@ class Tuya(ChannelController):
     def current(self):
         return self.seen if self.stamp is not None and 0 <= time.monotonic() - self.stamp < 45 else {}
 
+    def update_targets(self, seen):
+        # The Web cache also feeds house rules. Dropping a route must invalidate
+        # its measurements even if it comes back before the next monitor tick.
+        units = {p: self.h.items(p, self.kind) for p in {k[0] for k in self.samples}} if seen else {}
+        for cache, (_, incarnation, _) in list(self.samples.items()):
+            project, ident, channel = cache
+            target = seen.get(ident)
+            unit = units.get(project, {}).get(ident)
+            if unit and unit["incarnation"] == incarnation and target and target["ready"] and target["online"]:
+                board = unit["board"]
+                if (board.get("discovery") or board["fingerprint"]) == target["proof"]:
+                    continue
+            self.samples.pop(cache)
+            self.edges.pop((project, c.digest([ident, channel])), None)
+        self.seen, self.stamp = seen, time.monotonic()
+
     async def refresh(self):
         result = await rpc.call("tuya", "discover")
         rows = result["devices"]
@@ -58,7 +74,7 @@ class Tuya(ChannelController):
                 ready=c.flag(row["ready"]),
                 auth=c.flag(row["auth"]),
             )
-        self.seen, self.stamp = seen, time.monotonic()
+        self.update_targets(seen)
 
     async def discover(self):
         while self.d.discovery.enabled and self.d.adapters.enabled and not self.d.front.remote:
@@ -66,9 +82,11 @@ class Tuya(ChannelController):
                 if Path(rpc.SOCKETS[self.kind]).is_socket() and not self.d.policy.stopped:
                     await self.refresh()
                 else:
-                    self.seen = {}
+                    self.update_targets({})
             except FAIL:
-                pass  # A busy gateway must not block other discovery services.
+                # A busy gateway may miss a poll. Expired hints cannot vouch for a sample.
+                if not self.current():
+                    self.update_targets({})
             await asyncio.sleep(10)
 
     def directory(self, p):

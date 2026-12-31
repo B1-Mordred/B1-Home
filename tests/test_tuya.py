@@ -384,6 +384,47 @@ class Bridge(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(values["pm1:0"], {"temperature": 20, "fault": False})
         self.bus.client.publish.assert_awaited_once()
 
+    async def test_unconfirmed_write_requires_a_fresh_read(self):
+        gw = gateway.Gateway({})
+        self.bus.account = dict(host="192.168.10.12")
+        gw.bridge, gw.rows = self.bus, {gateway.validate(Z): Z}
+        args = dict(id=gateway.validate(Z), board=gw.board(Z), password="")
+        self.bus.receive(self.base, b'{"state":"OFF","brightness":127}')
+        before = await gw.request("inspect", args)
+        self.assertFalse(before["values"]["light:0"]["on"])
+        self.bus.client.publish.assert_not_awaited()
+        ticket = await gw.request("prepare", dict(args, key="light:0", on=True))
+        with patch.object(zigbee.asyncio, "sleep", AsyncMock()), self.assertRaises(ValueError):
+            await gw.request("apply", {"ticket": ticket["ticket"]})
+        self.assertEqual(self.bus.client.publish.await_args.args[0], self.base + "/set")
+
+        async def read(topic, payload, **kw):
+            self.assertEqual(topic, self.base + "/get")
+            self.bus.receive(self.base, b'{"state":"ON","brightness":127}')
+
+        self.bus.client.publish.side_effect = read
+        after = await gw.request("inspect", args)
+        self.assertTrue(after["values"]["light:0"]["on"])
+        self.assertEqual(self.bus.client.publish.await_count, 2)
+
+    async def test_publish_failure_also_discards_previous_state(self):
+        self.bus.receive(self.base, b'{"state":"OFF","brightness":127}')
+        self.bus.client.publish.side_effect = OSError()
+        with self.assertRaises(OSError):
+            await self.bus.transfer(Z, {"state": "ON"})
+        self.assertFalse(self.bus.online(Z["id"]))
+        with self.assertRaises(OSError):
+            await self.bus.transfer(Z, None)
+        self.assertEqual(self.bus.client.publish.await_args.args[0], self.base + "/get")
+
+    async def test_rejected_write_without_publish_keeps_fresh_reading(self):
+        self.put([inventory(access=1)])
+        self.bus.receive(self.base, b'{"state":"OFF","brightness":127}')
+        with self.assertRaises(ValueError):
+            await self.bus.transfer(Z, {"state": "ON"})
+        self.assertFalse((await self.bus.transfer(Z, None))["light:0"]["on"])
+        self.bus.client.publish.assert_not_awaited()
+
     async def test_publish_exact_and_confirm(self):
         async def send(topic, payload, **args):
             self.assertEqual(args, dict(qos=0, retain=False))
@@ -603,6 +644,21 @@ class Driver(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.d.house.items(P, "tuyaRule"))
         self.assertFalse(self.writes)
 
+    async def test_lost_gateway_drops_samples_but_keeps_rules_and_permissions(self):
+        await self.pair()
+        allow(self.d, P, "tuya", self.row, session=self.s, auto=True)
+        await self.confirm(await self.send("rule", self.dev, mode="monitor"))
+        await self.d.tuya.tick(P)
+        self.assertIn(self.dev, self.d.house.sources(P)[1])
+        self.assertIn((P, self.dev), self.d.tuya.edges)
+        self.d.tuya.update_targets({})
+        self.assertNotIn((P, self.dev), self.d.tuya.edges)
+        await self.d.tuya.refresh()
+        self.assertNotIn(self.dev, self.d.house.sources(P)[1])
+        await self.d.tuya.tick(P)
+        self.assertIn(self.dev, self.d.house.sources(P)[1])
+        self.assertFalse(self.writes)
+
     async def test_meter_sources_require_monitor_and_use_catalog_units(self):
         meter = dict(LAMP, profile="meter", fields=dict(volts="20", wh="103"))
         self.gateway = gateway.Gateway(dict(devices=[meter]))
@@ -685,6 +741,42 @@ class Driver(unittest.IsolatedAsyncioTestCase):
         allow(self.d, P, "tuya", row, session=self.s, auto=True)
         return row["device"], self.d.tuya.state(P, self.s)["units"][key]["channels"][0]
 
+    async def test_offline_monitor_cannot_drive_a_scene_from_a_previous_value(self):
+        dev, _ = await self.bind_zigbee(1, 1)
+        await self.confirm(await self.send("rule", dev, mode="monitor"))
+        await self.d.tuya.tick(P)
+        await self.d.tuya.refresh()
+        self.assertEqual(self.d.house.sources(P)[1][dev]["values"]["brightness"], 50)
+        bridge = self.gateway.bridge
+        topic = "zigbee2mqtt/Lampe"
+        bridge.receive(topic + "/availability", b'"offline"')
+        await self.d.tuya.refresh()
+        self.assertFalse(self.d.tuya.current()[gateway.validate(Z)]["ready"])
+        self.assertNotIn(dev, self.d.house.sources(P)[1])
+        self.assertNotIn(gateway.validate(Z), self.d.tuya.summaries(P))
+        bridge.receive(topic + "/availability", b'"online"')
+        await self.d.tuya.refresh()
+        self.assertNotIn(dev, self.d.house.sources(P)[1])
+        bridge.receive(topic, b'{"state":"ON","brightness":254}')
+        await self.send("read", dev)
+        self.assertEqual(self.d.house.sources(P)[1][dev]["values"]["brightness"], 100)
+        bridge.client.publish.assert_not_awaited()
+
+    async def test_route_change_drops_the_old_monitored_measurement(self):
+        await self.pair()
+        allow(self.d, P, "tuya", self.row, session=self.s, auto=True)
+        await self.confirm(await self.send("rule", self.dev, mode="monitor"))
+        await self.d.tuya.tick(P)
+        await self.d.tuya.refresh()
+        self.assertIn(self.dev, self.d.house.sources(P)[1])
+        self.gateway = gateway.Gateway(dict(devices=[dict(LAMP, ip="192.168.10.3")]))
+        # A fresh signal from the other route must not validate the old sample.
+        self.gateway.fresh[ID] = time.monotonic()
+        await self.d.tuya.refresh()
+        self.assertTrue(self.d.tuya.current()[ID]["online"])
+        self.assertNotIn(self.dev, self.d.house.sources(P)[1])
+        self.assertFalse(self.writes)
+
     async def test_readonly_light_is_readable_without_switching_or_scheduling(self):
         dev, channel = await self.bind_zigbee(1, 1)
         self.assertFalse(channel["switchable"])
@@ -760,6 +852,57 @@ class Driver(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.d.tuya.rows(P))
         self.assertFalse(self.d.house.items(P, "tuyaRule"))
         self.assertFalse(self.d.tuya.has_secret(P, ID, self.row))
+
+    async def interrupt_before_apply(self, verb, **params):
+        for label, revoke in (
+            ("project", lambda: self.s.update(project="Other")),
+            ("private", lambda: self.s.update(private=True)),
+            ("stop", lambda: setattr(self.d.policy, "stopped", True)),
+            ("grant", lambda: self.d.rights.forget(P, "tuya", self.row)),
+        ):
+            with self.subTest(interruption=label):
+                self.s.update(private=False, project=P)
+                self.d.policy.stopped = False
+                allow(self.d, P, "tuya", self.row, session=self.s)
+                draft = await self.send(verb, self.dev, **params)
+                self.after = MagicMock(side_effect=revoke)
+                with self.assertRaises(ValueError):
+                    await self.confirm(draft)
+                self.after.assert_called_once_with()
+                self.assertFalse(self.writes)
+                self.assertNotIn(ID, self.d.tuya.busy)
+        self.after = None
+
+    async def test_manual_interruptions_during_prepare(self):
+        await self.pair()
+        await self.interrupt_before_apply("set", on=True)
+
+    async def test_adjust_interruptions_during_prepare(self):
+        self.gateway.rows[ID].update(profile="thermostat", fields={"setpoint": "8"}, adjust="setpoint")
+        self.raw = {"8": 18}
+        await self.d.tuya.refresh()
+        await self.pair()
+        with self.assertRaises(ValueError):
+            await self.send("adjust", self.dev, number=21)
+        await self.interrupt_before_apply("adjust", number=21)
+
+    async def test_daily_rule_checks_interruptions_after_prepare(self):
+        await self.pair()
+        self.d.house.clock = lambda: datetime(2026, 12, 31, 16, 22)
+        for label, revoke in (
+            ("grant", lambda: self.d.rights.forget(P, "tuya", self.row)),
+            ("pause", lambda: self.d.tuya.pause(P)),
+            ("stop", lambda: setattr(self.d.policy, "stopped", True)),
+        ):
+            with self.subTest(interruption=label):
+                self.d.policy.stopped = False
+                allow(self.d, P, "tuya", self.row, session=self.s, auto=True)
+                await self.confirm(await self.send("rule", self.dev, mode="daily", at="16:22", on=True))
+                self.after = MagicMock(side_effect=revoke)
+                await self.d.tuya.tick(P)
+                self.after.assert_called_once_with()
+                self.assertFalse(self.writes)
+                self.assertNotIn(ID, self.d.tuya.busy)
 
     async def test_thermostat_requires_setup_again(self):
         self.gateway.rows[ID].update(profile="thermostat", fields={"setpoint": "8"}, adjust="setpoint")
