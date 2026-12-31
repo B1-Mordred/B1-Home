@@ -63,13 +63,17 @@ window.management=(()=>{
     $("manageTabs").append(tab);
     return tab;
   });
+  const aliases={
+    "!manual":"Gerätefreigabe Gerätefreigaben Bedienfreigabe Fernseher TV Geräte und Räume",
+    "!media":"TV", "@autonomy":"Projektstufe Werkzeuggrenzen"
+  };
   const cards=choices.map(([g,scope,title,description,route])=>{
     const button=actionButton("",()=>visit(route,button));
     const state=element("span",undefined,"manageState");
     button.dataset.route=route;
     button.append(element("small",scope),element("strong",title),element("span",description),state);
     results.append(button);
-    return {button,g,route,state,index:normalize([title,description,scope,groups[g]].join(" "))};
+    return {button,g,route,state,index:normalize([title,description,scope,groups[g],aliases[route]||""].join(" "))};
   });
   function reason(route){
     if(!context)return "Status wird geladen";
@@ -109,9 +113,12 @@ window.management=(()=>{
     $("manageStop").textContent=$("allStop").textContent;
     $("manageProject").disabled=$("knowledge").disabled;
     $("manageProject").textContent=context?.privateMode?"Privatmodus":"Projekt · "+(context?.project||"…");
-    let count=0;
+    let count=0,elsewhere=0;
     for(const {button,g,index,state,route} of cards){
-      button.hidden=!!(group&&group!==g)||!words.every(w=>index.includes(w));
+      const match=words.every(w=>index.includes(w));
+      const outside=group&&group!==g&&!(group===2&&route==="!manual");
+      if(match&&outside)elsewhere++;
+      button.hidden=!!outside||!match;
       if(button.hidden)continue;
       count++;
       button.setAttribute("aria-disabled",String(!!reason(route)));
@@ -119,6 +126,8 @@ window.management=(()=>{
       if(state.textContent!==message)state.textContent=message;
     }
     $("manageEmpty").hidden=!!count;
+    $("manageElsewhere").hidden=!!count||!elsewhere;
+    $("manageElsewhere").textContent="In allen Bereichen suchen · "+elsewhere;
     const info=count+" "+(count===1?"Eintrag":"Einträge")+" · "+(context?.privateMode?
       "Persönliche und projektbezogene Einstellungen ruhen.":"Die Angabe auf jeder Karte zeigt, für wen die Einstellung gilt.");
     if($("manageInfo").textContent!==info)$("manageInfo").textContent=info;
@@ -229,6 +238,7 @@ window.management=(()=>{
   $("manageClose").onclick=()=>box.close();
   $("manageProject").onclick=()=>visit("!library",$("manageProject"));
   $("manageAll").onclick=()=>{clear();search.focus();};
+  $("manageElsewhere").onclick=()=>{group=0;render();search.focus();};
   search.oninput=()=>{$("manageNext").hidden=true;render();};
   search.onkeydown=e=>{
     if(e.key==="Enter"&&!e.isComposing){

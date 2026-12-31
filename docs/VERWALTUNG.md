@@ -6,6 +6,11 @@ Die Verwaltung zeigt zunächst das aktuelle Projekt. **Projekt** oben öffnet di
 
 **‹ Verwaltung** bringt dich von der Zielansicht zur Trefferliste zurück. Beim Schließen der Profilansicht kehrst du zur Verwaltung zurück, sofern der Kontext noch gilt. Bei einem Wechsel von Projekt, Anmeldung oder Berechtigungen prüft JARVIS den neuen Stand. Die Ansichten in der installierten Web-App und im Browser verwenden dieselben Bedienelemente. Ein reines Raumterminal bleibt ein gekoppeltes Endgerät. Seine Verwaltung erfolgt auf B1.
 
+**Gerät bedienen** findest du in **Nutzer und Rechte** und **Geräte und Räume**.
+Suche nach Gerätefreigabe, Bedienfreigabe, TV oder Fernseher. Die Suche nach
+„Projektstufe“ führt zu **Autonomie und Werkzeuge**. Gibt es im gewählten
+Bereich keinen Treffer, behält **In allen Bereichen suchen** den Suchtext.
+
 ## Wege ab der Startseite
 
 Die Zahlen zählen Navigationsschritte bei bestehender Anmeldung, sichtbaren Reitern und dem richtigen Projekt. Eine zusätzliche Gruppenwahl kann beim klassischen Weg nötig sein. Suchen, Scrollen, Eintragen und die Auswahl des konkreten Geräts oder Profils sind jeweils eigene Handlungen.

@@ -193,6 +193,14 @@ class Browser(baseline.Browser):
                         ['management','manageResults'].every(id=>$(id).scrollWidth<=$(id).clientWidth+1)&&
                         $('manageStop').getBoundingClientRect().height>0;
                     }"""), w)
+                await page.click('#manageTabs button:has-text("Geräte und Räume")')
+                for term in ("Gerätefreigabe", "Bedienfreigabe", "Fernseher", "TV", "bedienen"):
+                    await page.fill("#manageSearch", term)
+                    await expect(page.locator('[data-route="!manual"]')).to_be_visible()
+                await page.fill("#manageSearch", "Projektstufe")
+                await page.click("#manageElsewhere")
+                await expect(page.locator("#manageSearch")).to_have_value("Projektstufe")
+                await expect(page.locator('[data-route="@autonomy"]')).to_be_visible()
                 await page.click('#manageTabs button:has-text("Inventar")')
                 await page.fill("#manageSearch", "kein ergebnis hier")
                 await expect(page.locator("#manageEmpty")).to_be_visible()
