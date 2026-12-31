@@ -382,7 +382,7 @@
     $("accessDuration").value="hour";
     $("accessDevice").onchange=$("accessActor").onchange=null;
     $("deviceChoices").hidden=true;
-    empty("deviceGrants","accessActor","accessDevice","accessNote");
+    empty("deviceGrants","accessActor","accessDevice","accessSelection","accessNote");
   }
   async function stationAccess(r){
     if(r.project!==state.project||!r.key||$("deviceSetup").hidden||panel.dataset.section!=="world")
@@ -623,6 +623,7 @@
         device&&$("accessActor").options.length===1?"Gesperrt · Kein passender Zugang. Zugriffsrechte oder Aufgabe prüfen.":
         "Gerät und Zugang auswählen. Eine Freigabe gilt nur für diese Zuordnung.";
       const unchanged=grant&&!grant.expires&&val("accessDuration")==="forever";
+      $("accessSelection").textContent=device?[device.label,actor?.label].filter(Boolean).join(" → "):"";
       $("accessState").textContent=state.project+" · "+message+
         (unchanged?" Bereits dauerhaft gespeichert.":grant&&!expired(grant)?" Speichern ersetzt diese Freigabe und kann bestehende Regeln beenden.":"");
       $("accessState").dataset.blocked=message.startsWith("Gesperrt")?"yes":"no";

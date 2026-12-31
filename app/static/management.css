@@ -49,6 +49,12 @@
 #learnMaster h3{margin:0}
 #learnMaster small{display:block;max-width:65ch;line-height:1.55;margin-bottom:12px}
 #deviceChoices select,#accessPurposeLabel{max-width:100%}
+#deviceChoices .accessFields{display:flex;flex-wrap:wrap;gap:.75rem;align-items:end;margin:12px 0}
+#deviceChoices .accessFields label{flex:1 1 13rem;min-width:0;margin:0}
+#deviceChoices .accessFields label:first-child{flex-basis:16rem}
+#deviceChoices .accessFields select{white-space:nowrap;text-overflow:ellipsis}
+#accessSelection{overflow-wrap:anywhere}
+#accessSelection:empty{display:none}
 #deviceGrants span,#accessState{overflow-wrap:anywhere}
 #accessState[data-blocked=yes]{background:#302118;border-color:#a66b3f}
 @media(max-width:740px){

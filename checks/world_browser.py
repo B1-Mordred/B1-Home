@@ -1191,6 +1191,12 @@ class StationNavigation(voices.Rig, unittest.IsolatedAsyncioTestCase):
                 epoch=w.epoch(self.p), profile="full" if name == "tisch" else "display",
             ))
         untouched = list(stations.configurations(w, self.p))[1]
+        lamp = dict(device="probe", project=self.p, name="Arbeitsleuchte am großen Werktisch", room="Werkstatt",
+                    cap=2, maximum=60, scenes={},
+                    board=dict(mac="0123456789af", pixels=12, rgb=True, white=False, slots=1, effects=2))
+        with desk.db:
+            desk.db.execute("INSERT INTO wled_lights VALUES(?,?,?,?)",
+                            (self.p, lamp["device"], lamp["board"]["mac"], catalog.dump(lamp)))
         errors = []
         async with async_playwright() as pw:
             browser = await pw.chromium.launch(headless=True, executable_path=os.getenv("CHROMIUM"),
@@ -1236,8 +1242,27 @@ class StationNavigation(voices.Rig, unittest.IsolatedAsyncioTestCase):
                     await page.wait_for_selector("#worldStationRights #deviceChoices")
                     self.assertNotIn("wand", await page.inner_text("#deviceGrants"))
                     self.assertEqual(await page.input_value("#deviceCode"), "")
+                    self.assertEqual(await page.input_value("#accessDevice"), "")
+                    self.assertEqual(await page.text_content("#accessSelection"), "")
+                    if width == 1280:
+                        for size in (320, 390, 900, 910, 1024, 1460):
+                            await page.set_viewport_size(dict(width=size, height=910))
+                            self.assertTrue(await page.eval_on_selector("#accessDevice", """s => {
+                                const ctx = document.createElement('canvas').getContext('2d');
+                                const css = getComputedStyle(s);
+                                ctx.font = css.fontSize + ' ' + css.fontFamily;
+                                const text = ctx.measureText(s.selectedOptions[0].textContent).width;
+                                return s.clientWidth >= text + parseFloat(css.paddingLeft) + 24 &&
+                                    s.scrollHeight <= s.clientHeight + 1;
+                            }"""), size)
+                    await page.set_viewport_size(dict(width=width, height=820))
+                    label = f'WLED · {lamp["name"]} (probe)'
+                    await page.select_option("#accessDevice", label=label)
+                    self.assertEqual(await page.inner_text("#accessSelection"), label + " → Terminal · tisch")
+                    self.assertTrue(await page.eval_on_selector("#deviceChoices", "e => e.scrollWidth <= e.clientWidth+1"))
                     await page.click("#worldStationReturn")
                     self.assertFalse(await page.is_visible("#worldStationRights"))
+                    self.assertEqual(await page.text_content("#accessSelection"), "")
                     self.assertIn("tisch", await page.inner_text("#worldStationTitle"))
                     title = "Werkbank " + str(width)
                     await page.fill("#worldStationLabel", title)

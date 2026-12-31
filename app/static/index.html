@@ -712,11 +712,12 @@
             <select id="accessPurpose"><option value="manual">Gerät bedienen</option><option value="auto">Automatik erlauben</option></select>
           </label>
           <p>Persönliche Bedienung gilt unabhängig von KI-Werkzeugstufen. Geräte- und Projektgrenzen bleiben aktiv. Sauger und ESP-Ausgänge erfordern bei direkter Bedienung eine Bestätigung.</p>
-          <div class="row">
+          <div class="accessFields">
             <label>Gerät<select id="accessDevice"></select></label>
             <label>Zugang<select id="accessActor"></select></label>
             <label>Gültigkeit<select id="accessDuration"><option value="hour">Eine Stunde</option><option value="forever">Bis Widerruf</option></select></label>
           </div>
+          <p id="accessSelection"></p>
           <p id="accessState" role="status"></p>
           <div class="row">
             <button type="button" id="accessLimits" hidden>Autonomie prüfen</button>

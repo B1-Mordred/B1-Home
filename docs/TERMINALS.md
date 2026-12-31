@@ -120,13 +120,15 @@ Unter **Terminaleinstellungen** lässt sich das automatische Dimmen abschalten. 
 
 ## Ein Terminal zentral verwalten
 
-Öffne am angemeldeten B1 **Arbeit → Arbeitsplatz → Terminals und Übergabe**. Wähle **Konfigurieren** beim gewünschten Gerät. Die Übersicht enthält auch feste Terminals, die gerade nicht verbunden sind. Vergleiche die feste Terminal-ID, den Raum und das Projekt. Zwei Anzeigen dürfen denselben Anzeigenamen haben. Bei Verlust der Kopplung wechselt die Auswahl nicht auf ein namensgleiches Gerät.
+Öffne am angemeldeten B1 **Projekte → Arbeitsplatz → Terminals und Übergabe**. Wähle **Konfigurieren** beim gewünschten Gerät. Die Übersicht enthält auch feste Terminals, die gerade nicht verbunden sind. Vergleiche die feste Terminal-ID, den Raum und das Projekt. Zwei Anzeigen dürfen denselben Anzeigenamen haben. Bei Verlust der Kopplung wechselt die Auswahl nicht auf ein namensgleiches Gerät.
 
 - **Geräteeinstellungen** ändert Anzeigename, Raum, Anzeigeprofil, Dauer privater Übergaben, Stimmabfrage, Bildvergleich und gemeinsame Nutzung. Wähle **Änderungen prüfen**, lies die Vorschau und bestätige mit dem lokalen Anmeldecode. Es gelten die Voraussetzungen für Festgeräte. Laufende Anzeigen und Übergaben dieses Terminals enden. Bei verändertem Raum, Profil, Sprachzugriff oder gemeinsamer Nutzung den Spracheingang neu freigeben. Die Kopplung bleibt erhalten.
 - **Persönliche Rechte** zeigt das gewählte Terminal und die Stimmprofile im aktuellen Projekt. Wähle dein Profil ausdrücklich aus. Änderungen am Stimmprofil gelten projektweit. Unter den Spracheingängen ist der Anschluss `term/ID` markiert, wenn er verfügbar ist. Die Aktivierung erfordert eine getrennte Freigabe. Mikrofon, Ton und unterstützte lokale Optionen wie Vorlesen oder Nachtansicht stellst du direkt am Terminal ein.
 - **Geräterechte** öffnet die lokale Geräteeinrichtung für das gewählte private Festgerät. Bei Bedarf mit dem Anmeldecode fünf Minuten freigeben. Wähle das zu bedienende Gerät und die Dauer. Prüfe vor dem Speichern die Zuordnung. Vorhandene Freigaben lassen sich einzeln widerrufen. Gemeinsame Anzeigen und reine Anzeigeprofile sind gesperrt. Frühere Rechte können nach der Rückkehr zur Einzelnutzung wieder gelten.
 - **Zurück zum Terminal** erhält die Auswahl. Bei einem Projektwechsel oder Widerruf erlischt die bisherige Auswahl. Das Öffnen eines Links erteilt keine Rechte.
 - **Kopplung widerrufen** betrifft das einzelne Gerät. Für eine andere feste Terminal-ID oder einen Projektwechsel das Gerät neu einbinden. Auf Zeit verbundene Terminals lassen sich trennen und mit den gewünschten Vorgaben neu koppeln.
+
+Bei wenig Platz stehen die Felder für **Gerät**, **Zugang** und **Gültigkeit** untereinander. Unter der Auswahl siehst du den vollständigen Gerätenamen und den gewählten Zugang. Prüfe beides, bevor du die Einzelfreigabe bestätigst. Beim Wechsel zu einem anderen Terminal wählst du das Gerät erneut aus.
 
 ## Windows und Debian
 
