@@ -42,8 +42,8 @@ case "$action" in
   backup-recover|update-backup|update-check|update-compare|update-config|update-list|update-recover)
     exec /bin/sh deploy/checkpoint.sh "$@" ;;
   cinema-plex|cinema-tv|cinema-discover|cinema-nas) exec python3 -IB deploy/cinema.py "$@" ;;
-  cinema-install|cinema-on|cinema-off|cinema-token|cinema-check|valetudo-install|valetudo-test|valetudo-add|valetudo-signal|valetudo-remove|valetudo-off|terminal-flash|world-install|terminals-install|terminals-off|mqtt-add|mqtt-remove|nodes-scan|nodes-install|nodes-wifi|nodes-usb|nodes-detach|nodes-off|speakers-install|voices-install|cameras-install|cameras-test|cameras-on|cameras-off|offline-cameras|install|setup|browser-test|configure|start|offline|stop|status|model-status|dialog-review|login|trust|forget-browsers|chat|ask|doctor|smoke|backup|restore|test|remote-on|remote-off|listener-on|listener-station|listener-off|offline-import|cpu-check|web-check|memory-check|work-check|vision-check|github-on|github-off|links-on|links-off|host|web-reload) ;;
-  *) echo "B1-Home: ./b1 install | setup | cinema-install | cinema-plex ID | cinema-nas ID | cinema-discover | cinema-tv ID | cinema-on | cinema-off | cinema-token ID | cinema-check | valetudo-install | valetudo-add KENNUNG | valetudo-remove KENNUNG | valetudo-signal KENNUNG | valetudo-test | offline-valetudo | offline-devices --valetudo | valetudo-off | configure | start | offline | stop | status | model-status | dialog-review | model-compare {selftest|info|schnell|analyse} [RUNDEN] | model-link | model-add NAME PROFIL GGUF SHA256 | model-remove NAME | terminal-flash PORT PAKET | world-install | terminals-install | terminals-off | offline-terminals | offline-cameras-terminals | offline-devices-terminals | offline-devices-cameras-terminals | nodes-scan | nodes-install | nodes-wifi | offline-devices | offline-devices-cameras | nodes-usb /dev/ttyUSB0 | nodes-detach | nodes-off | web | web-terminals | trust | forget-browsers | login | chat | ask 'Frage' | doctor | smoke | cpu-check | web-check | memory-check | work-check | vision-check | github-on | github-off | links-on | links-off | host ID | web-reload | speakers-install | voices-install | cameras-install | cameras-test | cameras-on | cameras-off | offline-cameras | backup | restore ID | backup-recover ID | update-backup ZIEL | update-check ID | update-compare ID | update-config ID | update-list | update-recover ID | test | browser-test | offline-import | remote-on | remote-off | listener-on | listener-station | listener-off"; exit 0 ;;
+  tuya-install|tuya-on|tuya-off|cinema-install|cinema-on|cinema-off|cinema-token|cinema-check|valetudo-install|valetudo-test|valetudo-add|valetudo-signal|valetudo-remove|valetudo-off|terminal-flash|world-install|terminals-install|terminals-off|mqtt-add|mqtt-remove|nodes-scan|nodes-install|nodes-wifi|nodes-usb|nodes-detach|nodes-off|speakers-install|voices-install|cameras-install|cameras-test|cameras-on|cameras-off|offline-cameras|install|setup|browser-test|configure|start|offline|stop|status|model-status|dialog-review|login|trust|forget-browsers|chat|ask|doctor|smoke|backup|restore|test|remote-on|remote-off|listener-on|listener-station|listener-off|offline-import|cpu-check|web-check|memory-check|work-check|vision-check|github-on|github-off|links-on|links-off|host|web-reload) ;;
+  *) echo "B1-Home: ./b1 install | setup | tuya-install | tuya-on | tuya-off | cinema-install | cinema-plex ID | cinema-nas ID | cinema-discover | cinema-tv ID | cinema-on | cinema-off | cinema-token ID | cinema-check | valetudo-install | valetudo-add KENNUNG | valetudo-remove KENNUNG | valetudo-signal KENNUNG | valetudo-test | offline-valetudo | offline-devices --valetudo | valetudo-off | configure | start | offline | stop | status | model-status | dialog-review | model-compare {selftest|info|schnell|analyse} [RUNDEN] | model-link | model-add NAME PROFIL GGUF SHA256 | model-remove NAME | terminal-flash PORT PAKET | world-install | terminals-install | terminals-off | offline-terminals | offline-cameras-terminals | offline-devices-terminals | offline-devices-cameras-terminals | nodes-scan | nodes-install | nodes-wifi | offline-devices | offline-devices-cameras | nodes-usb /dev/ttyUSB0 | nodes-detach | nodes-off | web | web-terminals | trust | forget-browsers | login | chat | ask 'Frage' | doctor | smoke | cpu-check | web-check | memory-check | work-check | vision-check | github-on | github-off | links-on | links-off | host ID | web-reload | speakers-install | voices-install | cameras-install | cameras-test | cameras-on | cameras-off | offline-cameras | backup | restore ID | backup-recover ID | update-backup ZIEL | update-check ID | update-compare ID | update-config ID | update-list | update-recover ID | test | browser-test | offline-import | remote-on | remote-off | listener-on | listener-station | listener-off"; exit 0 ;;
 esac
 export B1_UID="$(id -u)" B1_GID="$(id -g)"
 export B1_ENDPOINT_MODE=local B1_ALLOW_REMOTE=false
@@ -101,7 +101,7 @@ done
 test ! -L .local/vacuum
 mkdir -p .local/vacuum
 chmod 700 .local/vacuum
-for folder in .local/adapter-targets .local/sensor .local/terminal-downloads .local/terminal-public; do
+for folder in .local/tuya .local/tuya/config .local/tuya/socket .local/tuya/beacons .local/tuya/bluez .local/adapter-targets .local/sensor .local/terminal-downloads .local/terminal-public; do
   test ! -L "$folder"
   mkdir -p "$folder"
   chmod 700 "$folder"
@@ -258,10 +258,39 @@ export B1_ADAPTERS_ENABLED=${B1_ADAPTERS_ENABLED:-true}
 if test "$B1_SKILLS_ENABLED" != true || test "$B1_DISCOVERY_ENABLED" != true; then
   export B1_ADAPTERS_ENABLED=false
 fi
+export B1_TUYA_ONLINE=false
+B1_TUYA_BLE=${B1_TUYA_BLE:-$(read_value B1_TUYA_BLE)}
+export B1_TUYA_BLE=${B1_TUYA_BLE:-false}
+tuya_compose() {
+  docker compose -p b1-tuya -f tuya.yaml "$@"
+}
+tuya_down() {
+  if test -f .local/tuya/active; then
+    tuya_compose --profile '*' down
+    rm -f .local/tuya/active
+  fi
+  rm -f .local/tuya/socket/gateway.sock .local/tuya/beacons/wifi.json .local/tuya/bluez/bus
+}
+tuya_start() {
+  test -f .local/tuya/enabled && test "$B1_ADAPTERS_ENABLED" = true || return 0
+  set -- gateway beacons
+  if test "$B1_TUYA_BLE" = true; then
+    if test -S /run/dbus/system_bus_socket; then set -- "$@" bluez; else export B1_TUYA_BLE=false; fi
+  fi
+  if test "$B1_WEB_ENABLED" = true && { test "$with_web" = true || test "$action" = start; } && test "$(read_value B1_TUYA_CLOUD)" = true; then
+    export B1_TUYA_ONLINE=true
+  fi
+  touch .local/tuya/active
+  if ! tuya_compose up --no-build --pull never --wait --wait-timeout 35 -d "$@"; then
+    tuya_down
+    echo "Tuya nicht bereit. Konfiguration und Image prüfen. B1 startet ohne Tuya." >&2
+  fi
+}
 discovery_compose() {
   docker compose -p b1-discovery -f discovery.yaml "$@"
 }
 discovery_down() {
+  tuya_down
   if test -f .local/discovery.active; then
     discovery_compose down
     rm -f .local/discovery.active
@@ -270,6 +299,7 @@ discovery_down() {
 }
 discovery_start() {
   test "$B1_WORKBENCH_ENABLED" = true && test "$B1_DISCOVERY_ENABLED" = true || return 0
+  tuya_start
   touch .local/discovery.active
   set -- directory
   if test "$B1_ADAPTERS_ENABLED" = true; then set -- directory reader; fi
@@ -745,6 +775,17 @@ PYTOKEN
     cinema_down
     rm -f .local/cinema.enabled
     echo "Mediendienst gestoppt. Bisheriges Startprofil für die geänderte Anzeige neu starten." ;;
+  tuya-install)
+    compose build web
+    tuya_compose build gateway ;;
+  tuya-on)
+    tuya_compose run --rm --no-deps --pull never --entrypoint python gateway -c 'from app.tuya.gateway import Gateway,config; Gateway(config(), cloud=True, ble=True)'
+    touch .local/tuya/enabled
+    echo "Tuya für den nächsten lokalen Start freigegeben." ;;
+  tuya-off)
+    tuya_down
+    rm -f .local/tuya/enabled
+    echo "Tuya-Gateway gestoppt. Bestehende Gerätefreigaben separat widerrufen." ;;
   world-install) compose build web studio ;;
   terminals-install) compose build web studio; terminal_compose build gateway ;;
   terminals-off) touch .local/terminals.disabled; terminal_down ;;

@@ -361,10 +361,10 @@ async def live(d, p, s, params):
         raise ValueError()
     rows = positioned(d, p, current, devices)
     active_lamps = {key(r): r for r in d.wled.rows(p)} if linked else {}
-    power = d.shelly.summaries(p)
+    power = d.shelly.summaries(p) | d.tuya.summaries(p)
     for row in rows:
         k = row["id"]
-        if row["kind"] == "shelly" and k in power:
+        if row["kind"] in ("tuya","shelly") and k in power:
             row["reading"] = power[k]
         if (
             k in linked

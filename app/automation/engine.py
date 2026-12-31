@@ -108,6 +108,7 @@ class Engine:
     def abort(self, p):
         self.changed(p)
         self.d.shelly.abort(p)
+        self.d.tuya.abort(p)
         for group in (
             self.edges,
             self.checks,

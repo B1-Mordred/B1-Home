@@ -10,6 +10,7 @@ from ..wled.voice import label
 from . import profiles
 
 RIGHTS = {
+    "tuya": "tuya",
     "wled": "wled",
     "camera": "scene",
     "media": "cinema",
@@ -23,6 +24,11 @@ ADMIN_ONLY = {"unknown", "neighbor", *(k for k, g in profiles.GROUPS.items() if 
 
 def parse(text):
     phrase = normal(text).removeprefix("bitte ")
+    if phrase.replace("-", " ") in {
+        "suche tuya geräte", "suche smart life geräte", "welche tuya geräte sind online",
+        "welche tuya geräte hast du gefunden", "suche tuya",
+    }:
+        return "tuya"
     if phrase in {
         "suche alle geräte", "suche alle netzwerkgeräte", "suche alle geräte im netzwerk",
         "suche alle geräte im heimnetz", "welche geräte sind im netzwerk",
@@ -174,6 +180,15 @@ def handle(ctx, op):
         return directory.d.adapters.spoken(ctx.project, ctx=ctx)
     rows = visible(ctx, directory)
     online = [r for r in rows if r["online"]]
+    if op == "tuya":
+        if not capabilities.permitted(ctx, "tuya"):
+            raise ValueError()
+        devices = [r for r in rows if r["kind"] == "tuya"]
+        if not devices:
+            return "Im Geräteverzeichnis gibt es noch keine Tuya-Geräte."
+        prompt = question(ctx, directory, devices)
+        return prompt or (f"Tuya hat {len(devices)} Einträge im Geräteverzeichnis. "
+                          f"Für {sum(bool(r['online']) for r in devices)} liegt eine aktuelle Meldung vor.")
     if op in {"all", "robots"}:
         if op == "robots" and not capabilities.permitted(ctx, "vacuum"):
             raise ValueError()

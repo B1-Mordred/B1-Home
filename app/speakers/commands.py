@@ -104,6 +104,8 @@ def _parse(text, previous):
     from ..discovery.voice import parse as directory_intent
     from ..cinema.voice import parse as media_intent
     from ..shelly.voice import parse as shelly_intent
+    from ..tuya.voice import parse as tuya_intent
+    if switch:=tuya_intent(text):return Intent("tuya",3,"home",*switch)
     if switch:=shelly_intent(text):return Intent("shelly",3,"home",*switch)
     if media:=media_intent(text):return Intent("cinema",3,"cinema",*media)
     if operation:=directory_intent(text):
@@ -921,7 +923,7 @@ async def execute(hub,ctx,intent,auto=False,text="",shared=False):
     if intent.name=="cinema":
         from ..cinema.voice import handle
         return await handle(hub,ctx,intent)
-    if intent.name=="shelly":
+    if intent.name in ("shelly","tuya"):
         from ..shelly.voice import handle
         return await handle(hub,ctx,intent)
     if intent.name=="wled":

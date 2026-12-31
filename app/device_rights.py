@@ -13,6 +13,7 @@ from .nodes import catalog as c
 # supported paths. Never authorize by a user-visible name or by a tool level.
 KINDS = {
     "equipment": ("Gerätestatus", 3, {"browser"}),
+    "tuya": ("Tuya", 3, {"browser", "voice", "auto"}),
     "shelly": ("Shelly", 3, {"browser", "voice", "auto"}),
     "wled": ("WLED", 2, {"browser", "terminal", "voice", "auto", "adapt"}),
     "vacuum": ("Sauger", 3, {"browser", "terminal", "voice", "auto"}),
@@ -86,7 +87,7 @@ class Rights:
         if kind == "equipment":
             return ("equipment." + self.key("equipment", p, r["device"]) + "."
                     + self.key("route", p, r["route"], r["driver"], r["name"], r["room"]))
-        if kind == "shelly":
+        if kind in ("tuya", "shelly"):
             binding = [r["device"], r["board"], r["key"], r["channels"], r["name"], r["room"]]
         elif kind == "wled":
             binding = [r["device"], r["board"]]
@@ -287,6 +288,7 @@ class Rights:
         d = self.d
         rows = [("wled", r) for r in d.wled.rows(p)]
         rows += [("equipment", r) for r in d.equipment.rows(p)]
+        rows += [("tuya", r) for r in d.tuya.rows(p)]
         rows += [("shelly", r) for r in d.shelly.rows(p)]
         rows += [("vacuum", r) for r in d.vacuum.rows(p)]
         rows += [("nodes", r) for r in d.nodes.devices(p) if c.zero(r["spec"])]
@@ -370,7 +372,7 @@ class Rights:
                 channels = {"terminal"}
             key = self.binding(p, kind, r)
             dev = r.get("device") or r["id"]
-            title = r["room"] + " · " + dev[:8] if kind in ("shelly", "equipment") else dev
+            title = r["room"] + " · " + dev[:8] if kind in ("shelly", "tuya", "equipment") else dev
             title_kind = "AV-Receiver · Bedienung" if kind=="equipment" and r["driver"] in ("avr","avr-audio") else KINDS[kind][0]
             devices[key] = dict(key=key, kind=kind, device=dev, channels=sorted(channels),
                                 label=title_kind + " · " + r.get("name", dev) + " (" + title + ")")

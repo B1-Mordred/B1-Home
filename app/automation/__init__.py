@@ -339,6 +339,7 @@ class Center(Engine):
                     self.edges.pop((p, name), None)
                 if verb == "pauseAll":
                     self.d.shelly.pause(p)
+                    self.d.tuya.pause(p)
                     self.put(p, "config", "learn", False)
                     self.db.execute(
                         "DELETE FROM house_data WHERE project=? AND kind='history'",

@@ -1,0 +1,49 @@
+# Optional Docker project. Only the passive receiver uses the host network.
+x-service: &base
+  image: b1-home-tuya:1
+  user: "${B1_UID:-1000}:${B1_GID:-1000}"
+  init: true
+  restart: unless-stopped
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  logging: {driver: "none"}
+  mem_limit: 160m
+  pids_limit: 32
+  cpus: 0.5
+  tmpfs: ["/tmp:size=8m,mode=1777,noexec,nosuid"]
+services:
+  gateway:
+    <<: *base
+    build:
+      context: .
+      dockerfile: deploy/Tuyafile
+    environment:
+      B1_TUYA_CLOUD: "${B1_TUYA_ONLINE:-false}"
+      B1_TUYA_BLE: "${B1_TUYA_BLE:-false}"
+      DBUS_SYSTEM_BUS_ADDRESS: unix:path=/bluez/bus
+    volumes:
+      - ./.local/tuya/config:/config:ro
+      - ./.local/tuya/socket:/tuya
+      - ./.local/tuya/beacons:/beacons:ro
+      - ./.local/tuya/bluez:/bluez:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.socket(socket.AF_UNIX).connect('/tuya/gateway.sock')"]
+      interval: 5s
+      timeout: 3s
+      retries: 4
+  beacons:
+    <<: *base
+    command: [app.tuya.beacons]
+    network_mode: host
+    volumes:
+      - ./.local/tuya/beacons:/beacons
+  bluez:
+    <<: *base
+    profiles: [bluetooth]
+    network_mode: none
+    entrypoint: ["/usr/bin/xdg-dbus-proxy"]
+    command: ["unix:path=/run/dbus/system_bus_socket", "/bluez/bus", "--filter", "--talk=org.bluez"]
+    volumes:
+      - /run/dbus/system_bus_socket:/run/dbus/system_bus_socket:ro
+      - ./.local/tuya/bluez:/bluez

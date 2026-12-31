@@ -30,6 +30,7 @@ class Installer(unittest.TestCase):
         self.exe("docker", '''#!/bin/sh
 echo "$@" >> "$TRACE"
 case "$*" in
+  *"tuya.yaml up "*) echo "Tuya egress=$B1_TUYA_ONLINE" >> "$TRACE" ;;
   *"cinema.yaml up "*) echo "Media egress=$B1_PLEX_ONLINE" >> "$TRACE" ;;
 esac
 case "$*" in
@@ -154,6 +155,22 @@ case "$*" in *driver_version*) echo 580.22.1;; *) echo 6144;; esac
         self.assertIn("stop candidates",calls)
         self.env["B1_ANALYSIS_CONTEXT"]="4096"
         self.assertNotIn(" up ",self.invoke("offline",False))
+
+    def test_tuya_separate_activation_and_offline(self):
+        self.invoke("install")
+        self.assertNotIn("tuya.yaml up", self.invoke("offline"))
+        self.assertIn("tuya.yaml build gateway", self.invoke("tuya-install"))
+        self.assertIn("app.tuya.gateway", self.invoke("tuya-on"))
+        self.assertIn("Tuya egress=false", self.invoke("web"))
+        with (self.root/".env").open("a") as out:
+            out.write("\nB1_TUYA_CLOUD=true\n")
+        self.assertIn("Tuya egress=true", self.invoke("web"))
+        calls = self.invoke("offline")
+        self.assertIn("Tuya egress=false", calls)
+        self.assertIn("tuya.yaml up --no-build --pull never", calls)
+        self.assertNotIn("tuya.yaml build", calls)
+        self.assertIn("tuya.yaml --profile * down", self.invoke("tuya-off"))
+        self.assertNotIn("tuya.yaml up", self.invoke("web"))
 
     def test_media_requires_activation_and_plex_never_starts_offline(self):
         self.invoke("install")

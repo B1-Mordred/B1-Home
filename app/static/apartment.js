@@ -328,7 +328,7 @@ window.apartmentUI=({panel,bind,house,gallery})=>{
       const missing=live?(live.level<3?"Ab Stufe 3":"Keine Meldung"):warning?"Unbekannt":"…";
       add(key,key==="humidity"?"Luftfeuchte":title,value||missing,!!value);
     }
-    if(show.devices)for(const d of rows.filter(d=>d.kind==="shelly"&&d.reading))add("plug",d.name,d.reading,true);
+    if(show.devices)for(const d of rows.filter(d=>["shelly","tuya"].includes(d.kind)&&d.reading))add("plug",d.name,d.reading,true);
     if(show.lights)for(const d of rows.filter(d=>d.kind==="wled")){
       const light=d.light;
       add("lamp",d.name,lightReading(light),!!light,light?.brightness?light.rgb:null);

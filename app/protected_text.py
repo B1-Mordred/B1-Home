@@ -3,7 +3,7 @@ import re
 
 
 # Public lookup, images, learning and personal data retain the original rule.
-_COMMON = (r"\b(?:passwo?r[dt]|kennwort|api[ _-]?key|token|secret|pin|otp|tan|"
+_COMMON = (r"\b(?:passwo?r[dt]|kennwort|(?:api|local)[ _-]?key|token|secret|pin|otp|tan|"
            r"wiederherstellungscode|zugangscode|anmeldecode|einmalcode|private[ _-]?key|bearer|"
            r"kundennummer|iban|kreditkarte|cvv|password|verification[ ]code|authenticator|seed[ ]phrase)\b"
            r"|[\w.+-]+\s*@\s*[\w.-]+\.[a-z]{2,}|(?:\d[ -]?){12,}")
@@ -18,7 +18,7 @@ _BANK = re.compile(_PREFIX + r"(?P<number>\d{2})(?=" + _TAIL + ")", re.I)
 CREDENTIAL = re.compile(
     r"\b(?:pin|otp|tan|cvv|iban|token|secret|passwo?r[dt]|kennwort|"
     r"(?:anmelde|einmal|zugangs|sicherheits|verifizierungs|zahlen|vertrauens|tür|tuer|wiederherstellungs)[\W_]*code|"
-    r"geheim[\W_]*(?:zahl|code|wort|nummer)|kontonummer|kundennummer|api[\W_]*key|kreditkarte|"
+    r"geheim[\W_]*(?:zahl|code|wort|nummer)|kontonummer|kundennummer|(?:api|local)[\W_]*key|kreditkarte|"
     r"bearer|private[\W_]*key|verification[\W_]*code|authenticator|seed[\W_]*phrase)(?=\b|\d)", re.I
 )
 # Only a small, separated amount with its unit or an ordinary count. A sequence

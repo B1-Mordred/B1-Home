@@ -10,7 +10,7 @@ import tempfile
 import aiohttp
 from aiohttp import web
 
-SOCKETS = {"equipment": "/sensor/equipment.sock", "shelly": "/sensor/shelly.sock", "sensor": "/sensor/gateway.sock", "wled": "/wled/gateway.sock", "vacuum": "/vacuum/gateway.sock", "bus": "/iot/bus.sock", "build": "/forge65/build.sock", "usb": "/usb65/usb.sock"}
+SOCKETS = {"tuya": "/tuya/gateway.sock", "equipment": "/sensor/equipment.sock", "shelly": "/sensor/shelly.sock", "sensor": "/sensor/gateway.sock", "wled": "/wled/gateway.sock", "vacuum": "/vacuum/gateway.sock", "bus": "/iot/bus.sock", "build": "/forge65/build.sock", "usb": "/usb65/usb.sock"}
 
 
 def save(path, data):
@@ -29,6 +29,8 @@ def save(path, data):
 
 async def call(service, op, **params):
     timeout = {"build": 1800, "flash": 240, "probe": 35, "remove": 20, "enroll": 20}.get(op, 5)
+    if service == "tuya":
+        timeout = 3 if op == "discover" else 19
     async with aiohttp.ClientSession(
         connector=aiohttp.UnixConnector(path=SOCKETS[service]),
         timeout=aiohttp.ClientTimeout(total=timeout),

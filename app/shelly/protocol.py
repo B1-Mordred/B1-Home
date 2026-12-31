@@ -16,7 +16,7 @@ def identity(info, host):
                 suffix=mac[-4:], fingerprint=c.digest([dev, mac, model, info.get("profile")]))
 
 
-NAMES = {"light": "Licht", "switch": "Schalter", "pm1": "Messung", "em": "Zähler", "em1": "Zähler",
+NAMES = {"dp": "Datenpunkte", "light": "Licht", "switch": "Schalter", "pm1": "Messung", "em": "Zähler", "em1": "Zähler",
          "temperature": "Temperatur", "humidity": "Luftfeuchte", "illuminance": "Helligkeit",
          "input": "Kontakt", "devicepower": "Batterie", "cover": "Rollladen"}
 SENSORS = {"temperature": ("tC", "temperature", -80, 100), "humidity": ("rh", "humidity", 0, 100),
@@ -92,6 +92,14 @@ def display(value):
                       ("lux","lx"), ("battery","% Akku"), ("position","% Öffnung")):
         if key in value:
             parts.append(f"{value[key]:g}".replace(".", ",") + " " + unit)
+    for key, unit in (("setpoint","°C Soll"), ("co2","ppm CO₂"), ("pm25","µg/m³ PM2,5")):
+        if key in value:
+            parts.append(f"{value[key]:g} " + unit)
+    for key, name in (("motion", "Bewegung"), ("water", "Wasser")):
+        if key in value:
+            parts.append(name + (" erkannt" if value[key] else " nicht erkannt"))
+    for number, item in value.get("points", {}).items():
+        parts.append(f"DP {number} = {item}")
     if "contact" in value:
         parts.append("Eingang aktiv" if value["contact"] else "Eingang inaktiv")
     if "movement" in value:

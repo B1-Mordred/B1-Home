@@ -76,7 +76,7 @@ def explicit(ctx, intent):
         return intent.arg in {"raumstatus", "gerätestopp", "output"}
     if intent.name == "capabilities":
         return intent.arg in {"", "catalogue"}
-    return intent.name in {"timer", "light", "shelly", "vacuum"}
+    return intent.name in {"timer", "light", "tuya", "shelly", "vacuum"}
 
 
 def follow_up(ctx, text):

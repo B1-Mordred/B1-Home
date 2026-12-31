@@ -504,11 +504,14 @@
       if(ctrl)ctrl.superseded=true;
       info(text,state==="error",null,state==="loading");
     }});
-  const shelly=window.shellyUI({panel,bind,sendAction,confirmAction,reload,val});
+  const channelTools={panel,bind,sendAction,confirmAction,reload,val};
+  const tuya=window.shellyUI(channelTools,"tuya");
+  const shelly=window.shellyUI(channelTools);
   const gallery=window.deviceGallery(panel,{
     bind,save:value=>house.twin(value),
     changed:()=>apartment.refreshLinks(),
     control:(kind,id)=>{
+      if(kind==="tuya"){show("nodes");tuya.open(id);return;}
       if(kind==="shelly"){show("nodes");shelly.open(id);return;}
       const light=kind==="wled", target=$(light?"wledDevice":"vacSelect");
       if(!id||!Array.from(target.options).some(o=>o.value===id))return;
@@ -520,7 +523,7 @@
   });
   const house=window.houseUI({panel,sendAction,confirmAction,bind,action,reload,val,options,gallery});
   const vacuum=window.vacuumUI({panel,sendAction,confirmAction,bind,options,reload,val,empty,run,download});
-  const directory=window.discoveryUI({shelly,panel,sendAction,confirmAction,bind,reload,val,gallery,robots:vacuum.discovered,
+  const directory=window.discoveryUI({shelly,tuya,panel,sendAction,confirmAction,bind,reload,val,gallery,robots:vacuum.discovered,
     changed:()=>{nodes.refreshPins();house.refreshPins();floor.refreshDevices();apartment.refreshDevices();}});
   const wled=window.wledUI({panel,sendAction,confirmAction,bind,options,reload,val,empty});
   const nodes=window.nodeUI({panel,vacuum,sendAction,confirmAction,action,bind,options,block,reload,val,empty,levels,run,gallery});

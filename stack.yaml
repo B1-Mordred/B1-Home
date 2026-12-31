@@ -126,6 +126,7 @@ services:
       - ./.local/cinema/socket:/cinema:ro
       - ./.local/discovery:/discovery:ro
       - ./.local/sensor:/sensor:ro
+      - ./.local/tuya/socket:/tuya:ro
       - ./.local/vacuum:/vacuum:ro
       - ./.local/stations70:/stations70
       - ./.local/terminal-downloads:/terminal-downloads:ro
