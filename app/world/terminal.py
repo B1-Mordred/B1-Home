@@ -274,6 +274,12 @@ class Displays:
         return view, feed
 
     def operating_mode(self, r, view):
+        learning=getattr(self.w.d,"dialog_learning",None)
+        if (learning and r.get("talk") and not r.get("shared") and self.speech_input(r)
+                and learning.system_active(r["p"])):
+            if view and self.w.d.console_signals(r["p"]).get("alarm"):
+                return "alarm"
+            return "learning"
         # A room feed or shared screen alone has no project status permission.
         if not view or r.get("shared"):
             return "normal"
@@ -461,6 +467,14 @@ class Displays:
         acquired = False
         ctx = None
         outcome, route = "identity", "room"
+        learning=getattr(self.w.d,"dialog_learning",None)
+        reply=""
+        def capture_allowed():
+            check(delivered=True)
+            if shared or not r.get("talk") or (captured and version < hub.direct_changes.get((p,person.ident),0)):
+                raise ValueError()
+        captured=False
+        trace=learning.begin_input(p,"terminal",capture_allowed) if learning and not shared else None
         hub.busy = True
         try:
             self.w.d.front.governor.voice()
@@ -489,6 +503,11 @@ class Displays:
                     raise ValueError()
 
             personal_input = self.personal_voice(r, person)
+            if trace:
+                if "context" not in person.rights or person.level<2 or person.review:
+                    trace=None
+                else:
+                    trace.phase["identity"]=trace.elapsed()
             if practice and practice["source"]==source:
                 if r.get("personal_only"):
                     raise ValueError()
@@ -531,6 +550,12 @@ class Displays:
             check()
             if before != hub.sound.epoch or hash(phrase) in hub.last_words:
                 raise ValueError()
+            if trace and not phrase.startswith("antworte privat "):
+                trace.phase["stt"]=trace.elapsed()-trace.phase["identity"]
+                trace.question(text)
+                captured=True
+            else:
+                trace=None
             allowed = {} if view is None else {
                 "arbeitsstand": view["activity"] + " · " + view["title"],
                 "nächster arbeitsschritt": (view["steps"] or ["Kein offener Schritt übergeben."])[0],
@@ -550,7 +575,8 @@ class Displays:
                 hub.last_words[hash(phrase)]=time.monotonic()
                 outcome="answered"
                 label="Bauteilmaße" if drawing["compact"] else "3D-Ansicht"
-                return dict(text=f"Freigegebene {label} · Maße in Millimetern.",drawing=drawing)
+                reply=f"Freigegebene {label} · Maße in Millimetern."
+                return dict(text=reply,drawing=drawing)
             elif phrase in allowed and (not shared or phrase in ("raumstatus","messwerte","wie ist das raumklima")):
                 if "world" not in rights:
                     raise ValueError()
@@ -559,6 +585,8 @@ class Displays:
                 reply = None
                 if personal_input and not target and not recovered:
                     ctx = personal.turn(hub, p, person, source, channel, authorized, version)
+                    if trace:
+                        ctx.dialog_trace=trace
                     ctx.booking = booking
                     ctx.workspace = view is not None
                     ctx.station = r
@@ -570,7 +598,8 @@ class Displays:
                     if not (voice_access(person, view is not None) or self.light_access(r, person)):
                         raise ValueError()
                     reply, report, ctx = await terminal.answer(
-                        self.w, hub, r, person, text, check, before, workspace=view is not None, booking=booking, target=target
+                        self.w, hub, r, person, text, check, before, workspace=view is not None, booking=booking, target=target,
+                        **({"trace":trace} if trace else {})
                     )
                 else:
                     ctx.check()
@@ -627,6 +656,12 @@ class Displays:
             return dict(text=reply, audio=base64.b64encode(data).decode(), **metadata,
                         sources=report["sources"] if report else [])
         finally:
+            if trace and captured:
+                if ctx:
+                    trace.observe("hearing",ctx,transcript,raw,{})
+                    trace.voice(ctx,outcome,False,reply if outcome=="answered" else "")
+                else:
+                    trace.terminal(outcome,reply if outcome=="answered" and reply else "")
             if hasattr(hub, "quality"):
                 hub.quality.add(p, now, outcome, route, route == "follow")
                 if ctx:
@@ -744,11 +779,19 @@ class Displays:
             if isinstance(data, dict) and set(data) == {"action", "text", "revision"} and data["action"] == "command":
                 if not codes.matches(p, r, r["s"], data["revision"]):
                     raise ValueError()
+                def check_command():
+                    if r.get("shared") or not codes.matches(p,r,r["s"],data["revision"]):
+                        raise ValueError()
+                learning=getattr(self.w.d,"dialog_learning",None)
+                trace=learning.begin_input(p,"terminal",check_command,voice=False) if learning else None
                 result = await codes.command(p, r, r["s"], data["text"])
                 state = codes.status(p, r, r["s"])
                 if not state["unlocked"]:
                     raise ValueError()
                 reply = result or {"text": "Kein eindeutiger persönlicher Befehl. Bitte einzeln formulieren."}
+                if trace:
+                    trace.question(data["text"])
+                    trace.terminal("answered" if result else "unclear",reply["text"])
                 return {"text": reply["text"], "remaining": state["remaining"],
                         **({"screen": reply["screen"]} if reply.get("screen") else {})}
             result = await codes.request(p, r, r["s"], data)
@@ -773,6 +816,9 @@ class Displays:
                 r["identity"] = secrets.token_hex(16)
             r["last"] = now
             status = dict(fixed=r.get("fixed", False), profile=r.get("profile", "full"), build=stations.BUILD)
+            learning=getattr(self.w.d,"dialog_learning",None)
+            if learning and r.get("talk") and not r.get("shared") and learning.system_active(p):
+                status["systemLearning"]=True
             if r.get("fixed"):
                 codes = getattr(getattr(self.w.d.front, "speakers", None), "codes", None)
                 if codes and r.get("talk") and not r.get("shared"):

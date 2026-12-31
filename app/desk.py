@@ -146,7 +146,8 @@ class Desk:
         self.pending.pop(p,None)
 
     def projects(self):
-        return [r[0] for r in self.db.execute("""SELECT project FROM shelves UNION SELECT project FROM dialog_runs UNION SELECT project
+        return [r[0] for r in self.db.execute("""SELECT project FROM shelves UNION SELECT project FROM dialog_runs
+           UNION SELECT project FROM dialog_events UNION SELECT project
            FROM model_preferences UNION SELECT project FROM plans UNION SELECT project FROM timers UNION SELECT project FROM programs
            UNION SELECT project FROM docs UNION SELECT project FROM journal UNION SELECT project FROM authority UNION SELECT project FROM cards
            UNION SELECT project FROM morning UNION SELECT project FROM activity UNION SELECT project FROM initiative UNION SELECT project FROM mandates
@@ -558,6 +559,7 @@ class Desk:
         self.policy.change(p,n,tools)
         # Rebind only the existing run, never a browser, a token or a pending action.
         with self.db:
+            self.dialog_learning.policy_changed(p,old)
             if learning:
                 self.db.execute("UPDATE dialog_runs SET epoch=? WHERE project=? AND epoch=? AND active=1",
                                 (old+1,p,old))
@@ -823,6 +825,11 @@ class Desk:
                         effect=reason+" erfordern eine neue Lernfreigabe.\n"+effect
                     effect=("Nur bereits gültige Einstellungen bleiben im bestätigten Umfang erhalten. "
                             "Gesperrte Standortoptionen werden deaktiviert.\n"+effect)
+                if dialog_learning.system_grant(self.db):
+                    effect=effect.replace("Der Lernmodus endet","Der persönliche Lernmodus endet").replace(
+                        "eine neue Lernfreigabe","eine neue persönliche Lernfreigabe")
+                    effect=("Der systemweite Lernmodus bleibt eingeschaltet. Die Erfassung folgt den neuen "
+                            "Projektgrenzen und den zugelassenen Eingängen.\n"+effect)
             labels=", ".join(f"{authority.TOOL_NAMES[k]} {v}" for k,v in limits.items())
             detail=f"Autonomie {n}\n{effect}\nObergrenzen {labels}\nBeim Bestätigen prüft JARVIS den zuvor eingegebenen Anmeldecode."
         elif action in ("share","unshare"):

@@ -58,6 +58,37 @@ class Personal(voices.Rig, unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.d.policy.view(self.p), self.start)
         self.assertFalse(self.up.requests)
 
+    async def test_system_learning_on_private_terminal_with_text_and_speech(self):
+        from app.nodes import catalog
+        bearer = "a" * 36
+        digest = catalog.digest(bearer.encode())
+        self.w.displays.clients[digest] = self.w.displays.clients.pop(self.station)
+        self.w.db.execute("UPDATE world_stations SET digest=? WHERE digest=?", (digest,self.station))
+        await self.enable("calendar")
+        await self.identify()
+        learning = self.d.dialog_learning
+        session = self.front.sessions[self.sid]
+        def action(verb):
+            fields = {"systemVersion":learning.system_version(self.p)} if verb=="systemReport" else {}
+            return learning.request(self.p,session,dict(verb=verb,action="dialogLearning",
+                project=self.p,revision=learning.master(self.p,session)["revision"],confirm=True,code=self.code,**fields))
+        action("systemStart")
+        exchange = self.w.displays.exchange
+        state=await exchange("poll",bearer,{})
+        self.assertTrue(state["systemLearning"])
+        self.assertEqual(state["operatingMode"],"learning")
+        await self.ask("Termine heute")
+        state=await exchange("personal",bearer,dict(action="unlock",pin="6281-4075"))
+        await exchange("personal",bearer,dict(action="command",text="Termine morgen",revision=state["revision"]))
+        report=action("systemReport")
+        self.assertEqual([(r["source"],r["entry"]) for r in report["events"]],
+                         [("text","terminal"),("voice","terminal")])
+        self.assertNotIn("6281",str(report["pairs"]))
+        self.assertEqual(len(report["pairs"]),2)
+        action("systemStop")
+        self.assertNotIn("systemLearning",await exchange("poll",bearer,{}))
+        self.assertFalse(self.up.requests)
+
     async def test_low_workspace_allows_only_explicit_owner_on_private_voice_station(self):
         self.w.displays.revoke(self.p)
         self.d.set_policy(self.p, 4, dict(speakers=4, terminals=2, world=2, memory=2))

@@ -174,6 +174,8 @@ def handle(ctx, session, request):
         if session is None:
             return DENIED
         state = desk.dialog_learning.state(p, session)
+        if state.get("system"):
+            return "Der systemweite Lernmodus lässt sich nur in der Verwaltung mit Anmeldecode ausschalten."
         if not state["projectActive"]:
             return "Der Lernmodus ist bereits aus."
         revision = state["run"]

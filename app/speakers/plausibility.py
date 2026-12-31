@@ -89,11 +89,11 @@ async def tick(desk):
     def valid():
         s=desk.front.sessions.get(sid)
         if (not fields or time.monotonic()-probe.started>120 or not desk.trial_idle() or not s
-                or s.get("private") or s.get("project")!=p or s.get("dialogConsent")!=probe.run
+                or s.get("private") or s.get("project")!=p
                 or s.get("dialogGeneration",0)!=probe.generation or not desk.front.session_valid(s)
                 or not approved(desk,s,sid,p,probe.grant,probe.version)):
             return False
-        state=desk.dialog_learning.state(p,s)
+        state=desk.dialog_learning.capture_state(p,s)
         return state.get("run")==probe.run and all(state.get(k) for k in
                 ("active","joined","shadow","detail","coaching","review","voice"))
     try:

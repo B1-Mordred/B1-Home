@@ -2,7 +2,7 @@
 (() => {
   const panel=$("dialogLearning"), details=$("learningDetails");
   $("learningIndicator").onclick=()=>details.showModal();
-  let scope=null, version=0, selected=null;
+  let scope=null, version=0, selected=null, reportTimer;
   const labels={
     fast:"Kurzroute", analysis:"Analyse", deep:"Ausführlich", extra:"Zusatzmodell", hermes:"Hermes",
     local:"Lokal", fallback:"Ersatzroute", web:"Web", desk:"Arbeitsbereich", auto:"Automatik", follow:"Rückfrage",
@@ -63,8 +63,7 @@
     $("learnCode").value=$("learnExample").value=$("learnError").textContent="";
     $("learnReviewed").checked=false;
     $("learnMark").hidden=true;
-    $("learnReport").replaceChildren();
-    $("learnExamples").replaceChildren();
+    clearReport();
   }
   function close(){version++;panel.open=false;clear();}
   function reset(){
@@ -79,17 +78,28 @@
     if(!s||!active){reset();return;}
     const paused=s.master?.enabled===false;
     if(scope&&(scope.project!==s.project||scope.run!==s.run||scope.joined!==s.joined||
-       scope.master?.revision!==s.master?.revision)){
+       scope.master?.revision!==s.master?.revision||scope.master?.canManage!==s.master?.canManage||
+       scope.systemVersion!==s.systemVersion||scope.system&&scope.active!==s.active)){
       // A late details response must not restore a scope replaced by a status poll.
       version++;details.close();clear();
     }
-    const {project,run,joined}=s;
-    const changed=!scope||scope.project!==project||scope.run!==run||scope.active!==s.active||scope.allowed!==s.allowed;
-    scope={project,run,joined,active:s.active,allowed:s.allowed&&!paused,master:s.master};
+    const {project,run,joined,system=false}=s;
+    const changed=!scope||scope.project!==project||scope.run!==run||scope.active!==s.active||scope.allowed!==s.allowed||scope.system!==system;
+    scope={project,run,joined,system,active:s.active,allowed:s.allowed&&!paused,master:s.master,systemVersion:s.systemVersion};
     $("learnMaster").hidden=!s.master;
     $("learnGlobal").textContent=(paused?"Pausiert für alle Projekte.":"Bereit für freigegebene Projekte.")+
       (s.master?.canManage?"":" Änderungen nur mit örtlicher Einrichtung auf Stufe 4.");
-    $("learnToggle").hidden=!s.master?.canManage;
+    $("learnSystem").hidden=!s.master?.canManage;
+    $("learnSystem").textContent=system?"Lernmodus für ganz B1 ausschalten …":"Lernmodus für ganz B1 starten …";
+    $("learnSystemReport").hidden=!(system&&s.active&&s.master?.canManage);
+    $("learnSystemErase").hidden=!s.master?.canManage||!(system||s.hasSystemData);
+    $("learnToggle").hidden=system||!s.master?.canManage;
+    $("learnPersonalPause").hidden=$("learnPersonalInfo").hidden=!!system;
+    $("learnScope").textContent=system?"Erfassung in diesem Projekt":"Projekt und dieser Browser";
+    $("learnAuth").hidden=!!system&&!s.master?.canManage;
+    $("learningStop").hidden=!!system;
+    if(system)$("learnGlobal").textContent="Systemweit eingeschaltet seit "+time(s.started)+
+      " · bis zum Ausschalten durch einen Administrator. Persönliche Läufe ruhen.";
     $("learnToggle").textContent=paused?"Für ganz B1 fortsetzen …":"Für ganz B1 pausieren …";
     window.consoleUI.learningState(s);
     panel.hidden=false;
@@ -107,9 +117,12 @@
       $("learnState").textContent+=" · Letzte Sprachprüfung durch lokales Zweitmodell · "+
         (names?"plausiblere Variante von "+names:"nicht eindeutig")+" · nur Hinweis";
     }
+    if(system)$("learnState").textContent=project+" · "+(s.active?
+      "Systemweit aktiv · Text, bestätigte Sprache und Detaildiagnose · lokale Auswertung"+wait:
+      "Erfassung hier gesperrt · Privatmodus, Notstopp, Gedächtnis, Planung und Übung prüfen.");
     $("learnVoiceHint").hidden=!s.active||!joined||s.voice;
     $("learnPermanent").hidden=!s.canRemember||s.remembered;
-    $("learnIncompatible").hidden=!s.allowed||!s.active||s.canRemember;
+    $("learnIncompatible").hidden=system||!s.allowed||!s.active||s.canRemember;
     $("learnSaved").hidden=!s.remembered;
     if(s.active||changed){
       selection={duration:s.active?s.duration:Number($("learnDuration").options[0].value)};
@@ -117,9 +130,9 @@
         selection[key]=s.active?Boolean(s[key]):$(id).defaultChecked;
     }
     renderOptions();
-    $("learnOptions").hidden=paused||!s.allowed||(s.active&&!joined);
-    $("learnStart").hidden=paused||!s.allowed||s.active;
-    if(s.active&&joined&&Number.isInteger(s.currentCount)){
+    $("learnOptions").hidden=system||paused||!s.allowed||(s.active&&!joined);
+    $("learnStart").hidden=system||paused||!s.allowed||s.active;
+    if(s.active&&(joined||system)&&Number.isInteger(s.currentCount)){
       $("learnState").textContent+=" · "+s.currentCount+" Beiträge im laufenden Zeitraum";
       if(Number.isInteger(s.currentVoiceCount)){
         $("learnState").textContent+=" · davon "+s.currentVoiceCount+" per Sprache";
@@ -133,12 +146,14 @@
     $("learnErase").hidden=!run;
     $("learnStop").hidden=!(s.projectActive??s.active);
     if(!s.active)details.close();
-    $("learningInfo").textContent=s.active?(s.reminder&&joined?"Tägliche Erinnerung · ":"")+
-      $("learnState").textContent:"";
-    $("learningAck").hidden=!(s.reminder&&joined);
-    if(!joined)clearReport();
+    $("learningInfo").textContent=system?$("learnState").textContent+
+      " Der Lernmodus gilt für alle Nutzer. Gefilterte Dialogtexte und Verarbeitungsschritte werden lokal ausgewertet. Zum Ausschalten Verwaltung öffnen.":
+      s.active?(s.reminder&&joined?"Tägliche Erinnerung · ":"")+$("learnState").textContent:"";
+    $("learningAck").hidden=!(s.reminder&&(joined||system&&s.master?.canManage));
+    if(!joined&&(!system||!s.active||!s.master?.canManage))clearReport();
   }
   function clearReport(){
+    clearTimeout(reportTimer);
     $("learnReport").replaceChildren();
     $("learnExamples").replaceChildren();
     $("learnMark").hidden=true;
@@ -173,7 +188,7 @@
         element("strong","Antwort"),element("p",pair.answer||"Keine Textausgabe"));
       if(r.hints?.length)d.append(element("small","Prüfhinweis · "+r.hints.map(k=>names[k]).join(" · ")));
       if(pair.expected)d.append(element("p","Lernziel · "+pair.expected));
-      if(s.active){
+      if(s.active&&!s.system){
         const issue=element("select"),expected=element("textarea");
         issue.setAttribute("aria-label","Problem bei Dialog "+r.id);
         for(const [key,name] of Object.entries(s.issues))issue.add(new Option(name,key));
@@ -184,17 +199,18 @@
         d.append(issue,expected,actionButton("Lernziel speichern",()=>request("diagnose",{
           event:r.id,issue:issue.value,expected:expected.value.trim()})));
       }
-      d.append(actionButton("Dialogpaar entfernen",()=>request("forgetPair",{event:r.id})));
+      if(!s.system)d.append(actionButton("Dialogpaar entfernen",()=>request("forgetPair",{event:r.id})));
       list.append(d);
     }
     if(s.pairs.length)box.append(list);
   }
   function report(s){
     clearReport();
-    if(!s.joined)return;
+    if(!s.joined&&!s.systemReport)return;
+    if(s.systemReport)reportTimer=setTimeout(clearReport,5*60*1000);
     const summary=s.summary, box=$("learnReport"), samples=$("learnExamples");
     evidence(s,box);
-    box.append(element("h3","Alle gespeicherten Läufe im Projekt"));
+    box.append(element("h3",s.system?"Aktueller systemweiter Lauf im Projekt":"Alle gespeicherten Läufe im Projekt"));
     const bars=element("div",undefined,"outcomes");
     for(const [key,n] of Object.entries(summary.outcomes)){
       const item=element("span",n+" × "+label(key)),bar=element("progress");
@@ -220,7 +236,8 @@
     const marked=new Set(s.examples.map(x=>x.event));
     for(const r of s.events){
       const d=element("details");
-      d.append(element("summary","#"+r.id+" · "+path(r)+" · "+label(r.outcome)+" · "+r.ms+" ms"),
+      const input=({station:"B1-Mikrofon",terminal:"Raumterminal",browser:"Browser",camera:"Kameramikrofon"})[r.entry];
+      d.append(element("summary","#"+r.id+" · "+(input?input+" · ":"")+path(r)+" · "+label(r.outcome)+" · "+r.ms+" ms"),
         element("p",[time(r.stamp),label(r.model),label(r.action),r.status?"HTTP "+r.status:"",
           r.follow?"Rückfrage":"",r.previous?"Mögliche Korrektur zu #"+r.previous:"",
           r.rating===1?"Hilfreich":r.rating===-1?"Verbessern "+r.wish:""].filter(Boolean).join(" · ")));
@@ -228,7 +245,7 @@
         ["Stimmprüfung",r.phase.identity,"ms"],["Erkennung",r.phase.stt,"ms"],
         ["RAM frei",r.load.ram,"MiB"],["CPU",r.load.cpu,"%"],["VRAM frei",r.load.vram,"MiB"],["GPU",r.load.busy,"%"]];
       d.append(element("small",metrics.filter(x=>x[1]!=null).map(x=>x.join(" ")).concat(r.load.gpu||[]).join(" · ")));
-      if(r.markable&&!marked.has(r.id))d.append(actionButton("Beispiel ergänzen",()=>{
+      if(!s.system&&r.markable&&!marked.has(r.id))d.append(actionButton("Beispiel ergänzen",()=>{
         selected=r.id;
         $("learnWhich").textContent="zu #"+r.id;
         $("learnExample").value="";
@@ -252,13 +269,15 @@
     if(verb==="remember"&&savingLearningGrant)return;
     const turn=++version, {project,run}=scope;
     $("learnError").textContent="";
-    if(["start","join","example","erase","remember","master"].includes(verb)){
+    const systemAction=verb.startsWith("system");
+    if(systemAction||["start","join","example","erase","remember","master"].includes(verb)){
       fields.code=$("learnCode").value.trim();
       $("learnCode").value="";
     }
     try{
       const data={action:"dialogLearning",project,verb,...fields};
-      if(verb!=="master")data.run=run;
+      if(["systemReport","systemErase"].includes(verb))data.systemVersion=scope.systemVersion??"";
+      if(verb!=="master"&&!systemAction)data.run=run;
       const response=verb==="remember"
         ?await saveLearningGrant(data,()=>active&&version===turn)
         :await api("desk",data);
@@ -283,7 +302,7 @@
       if(panel.open)report(s);
       // Discard status polls started while the settings change was in flight.
       version++;
-      if(verb==="remember"||verb==="disconnect"||verb==="stop"||verb==="erase")refresh();
+      if(systemAction||verb==="remember"||verb==="disconnect"||verb==="stop"||verb==="erase")refresh();
     }catch(e){
       if(turn!==version)return;
       if(panel.open)$("learnError").textContent=e.message;
@@ -303,6 +322,21 @@
     return true;
   }
   $("learnLimits").onclick=()=>window.goWorkspace("control");
+  async function systemChange(verb,message){
+    const master=scope?.master;
+    if(!master?.canManage)return;
+    if(!$("learnCode").value.trim()){
+      $("learnError").textContent="Bitte zuerst den lokalen Anmeldecode eingeben.";
+      $("learnCode").focus();return;
+    }
+    if(await confirmLearning(message)&&scope?.master?.revision===master.revision)
+      request(verb,{revision:master.revision,confirm:true});
+  }
+  $("learnSystem").onclick=()=>scope?.system?
+    systemChange("systemStop","Systemweiten Lernmodus ausschalten? Erfassung und Auswertung enden auf ganz B1. Persönliche Läufe bleiben pausiert."):
+    systemChange("systemStart","Für alle Projekte und Nutzer bis zum Ausschalten aktivieren? Zugelassene Eingänge erfassen auch ohne persönliche Anmeldung gefilterte Dialoge und Verarbeitungsdetails für die lokale Auswertung. Die bisherige Pause endet. Persönliche Läufe ruhen. Bitte informiere alle Beteiligten.");
+  $("learnSystemReport").onclick=()=>systemChange("systemReport","Gefilterte Dialoge des aktuellen Projekts hier anzeigen? Achte darauf, dass niemand mitliest.");
+  $("learnSystemErase").onclick=()=>systemChange("systemErase","Alle systemweit erfassten Lerndaten im Projekt "+scope.project+" löschen? Der Schalter bleibt unverändert.");
   $("learnToggle").onclick=async()=>{
     const master=scope?.master;
     if(!master?.canManage)return;
@@ -322,14 +356,14 @@
   };
   $("learnDisconnect").onclick=()=>request("disconnect");
   $("learnStop").onclick=$("learningStop").onclick=()=>request("stop");
-  $("learningAck").onclick=()=>request("ack");
+  $("learningAck").onclick=()=>request("ack",scope?.system?{revision:scope.master.revision}:{});
   $("learnRefresh").onclick=()=>{clear();request("status");};
   $("learnSave").onclick=()=>request("example",{text:$("learnExample").value,event:selected,reviewed:$("learnReviewed").checked});
   $("learnErase").onclick=async()=>{
     if(await confirmLearning("Alle lokalen Lerndaten dieses Projekts löschen und die Erfassung beenden?"))request("erase");
   };
   function playback(trace,index,result,synthesisMs,playMs,start,length){
-    if(!trace||!scope?.joined||!active||index>=32)return;
+    if(!trace||!(scope?.joined||scope?.system)||!active||index>=32)return;
     api("desk",{action:"dialogLearning",project:scope.project,verb:"playback",trace,index,result,start,length,
       synthesisMs:Math.round(synthesisMs),playMs:Math.round(playMs)}).catch(()=>{});
   }

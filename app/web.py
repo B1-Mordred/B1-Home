@@ -358,13 +358,15 @@ class Front:
                         """SELECT count(*), count(CASE WHEN json_valid(e.data)
                                    THEN CASE WHEN json_extract(e.data,'$.source')='voice' THEN 1 END END)
                            FROM dialog_events e JOIN dialog_runs r ON r.project=e.project
-                           WHERE r.project=? AND r.run=? AND e.id>r.first_event""",
+                           WHERE r.project=? AND r.run=? AND e.id>r.first_event
+                           AND json_extract(e.data,'$.system') IS NULL""",
                         (session["project"],learning["run"])).fetchone()
                 hint=session.get("speechHint")
                 if hint:
                     from .speakers import plausibility
-                    if (hint[:2]==(learning["run"],session.get("dialogGeneration",0))
-                            and all(learning.get(k) for k in ("active","joined","voice","detail","shadow"))
+                    capture=self.desk.dialog_learning.capture_state(session["project"],session)
+                    if (hint[:2]==(capture["run"],session.get("dialogGeneration",0))
+                            and all(capture.get(k) for k in ("active","joined","voice","detail","shadow"))
                             and plausibility.approved(self.desk,session,req[SID],session["project"],*hint[3:])):
                         learning["speechHint"]=hint[2]
                     else:

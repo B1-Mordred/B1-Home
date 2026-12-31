@@ -2176,15 +2176,29 @@
       <section id="learnMaster" hidden aria-labelledby="learnMasterTitle">
         <h3 id="learnMasterTitle">Ganz B1 · Lernmodus</h3>
         <p id="learnGlobal" role="status"></p>
-        <small>Eine Pause stoppt die Erfassung in allen Projekten. Laufzeiten laufen weiter. Beim Fortsetzen gelten nur noch gültige Einwilligungen. Neue Freigaben erteilst du weiter pro Projekt und Browser.</small>
+        <p>Für alle Nutzer und Projekte, auch nach Abmeldung und Neustart. Zugelassene Eingänge sind
+          der lokale Chat, verifizierte Sprache im Browser und an B1-Mikrofonen sowie private Raumterminals.
+          Informiere alle Beteiligten vor dem Start.</p>
+        <p>Ein Start aktiviert gefilterte Fragen und Antworten, Sprachdiagnose, kurze Beispiele,
+          lokale Auswertung mit Detailverarbeitung und den Vergleich im Leerlauf. Die Daten können
+          persönliche Angaben enthalten. Keine Tonaufnahmen. Nur ein Administrator kann ausschalten.</p>
+        <p id="learnProtection">Privatmodus, Notstopp und fehlende Rechte sperren die betroffene Erfassung.
+          Mikrofone, Werkzeuge, Modellrechte und das persönliche Langzeitgedächtnis bleiben unverändert.</p>
+        <label id="learnAuth">Lokaler Anmeldecode<input id="learnCode" type="password" autocomplete="off"></label>
+        <button id="learnSystem" type="button" hidden></button>
+        <button id="learnSystemReport" type="button" hidden>Projektauswertung mit Code öffnen</button>
+        <button id="learnSystemErase" type="button" hidden>Systemweite Lerndaten dieses Projekts löschen …</button>
+        <small id="learnPersonalPause">Persönliche Läufe können gemeinsam pausiert oder fortgesetzt werden.
+          Die Laufzeiten verstreichen weiterhin.</small>
         <button id="learnToggle" type="button" hidden></button>
         <button id="learnLimits" type="button">Autonomie prüfen</button>
       </section>
-      <h3>Projekt und dieser Browser</h3>
+      <div id="learnError" role="alert"></div>
+      <h3 id="learnScope">Projekt und dieser Browser</h3>
       <p id="learnState" role="status"></p>
       <p id="learnVoiceHint" hidden>Für Sprache in dieser Anmeldung unter Einstellungen → Gedächtnis &amp; Skills
         „Auch Spracheingaben im Browser zum Lernen verwenden“ einschalten. Danach hier erneut freigeben.</p>
-      <p>Nur in diesem Projekt und nach Freigabe je Anmeldung. JARVIS erfasst Antworten und Ausfälle,
+      <p id="learnPersonalInfo">Nur in diesem Projekt und nach Freigabe je Anmeldung. JARVIS erfasst Antworten und Ausfälle,
         Wartezeiten, Modellwege, Werkzeugarten und Korrekturen. Verifizierte Browsersprache braucht das
         Sprachgedächtnis und die persönliche Gesprächsfreigabe. Keine Aufnahmen oder Werkzeuginhalte.</p>
       <div id="learnOptions">
@@ -2214,9 +2228,8 @@
           Der Hinweis kann keine Antwort oder Aktion freigeben.</small>
         <p id="learnSummary" role="status"></p>
       </div>
-      <p>Bis zu 500 Vorgänge je Projekt für höchstens 30 Tage. Stoppen beendet Erfassung und Abruf.
-        Löschen entfernt die Lerndaten des Projekts. Frühere Sicherungen bleiben erhalten.</p>
-      <label id="learnAuth">Lokaler Anmeldecode<input id="learnCode" type="password" autocomplete="off"></label>
+      <p>Bis zu 500 Vorgänge und 100 gefilterte Dialogpaare je Projekt für höchstens 30 Tage.
+        Löschen entfernt die Lerndaten des gewählten Bereichs. Frühere Sicherungen bleiben erhalten.</p>
       <div id="learnPermanent" hidden>
         <p>Nur auf deinem eigenen Gerät. Alle fünf Optionen und das Sprachgedächtnis gelten für diesen Browser
           und dieses Projekt bis zum Abschalten, mit täglicher Erinnerung. Auch nach einer neuen Anmeldung
@@ -2232,13 +2245,12 @@
         <button id="learnDisconnect">Diesen Browser trennen</button>
       </div>
       <div class="row">
-        <button id="learnStart">Lernmodus starten</button>
+        <button id="learnStart">Nur für dieses Projekt starten</button>
         <button id="learnJoin" hidden>Hier freigeben</button>
         <button id="learnStop" hidden>Jetzt stoppen</button>
         <button id="learnRefresh">Neu auswerten</button>
         <button id="learnErase" hidden>Alle Lerndaten löschen …</button>
       </div>
-      <div id="learnError" role="alert"></div>
       <div id="learnReport"></div>
       <div id="learnMark" hidden>
         <label>Geprüftes Textbeispiel <span id="learnWhich"></span>

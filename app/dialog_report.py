@@ -206,7 +206,7 @@ def window(db, now, run, rows, view, since, versions, event):
         if run.get("prior_event") is not None:
             earlier=[dict(json.loads(raw),id=i) for i,raw in db.execute(
                 """SELECT id,data FROM dialog_events WHERE project=? AND id>? AND id<=?
-                AND stamp>? AND stamp<=? ORDER BY id DESC LIMIT 500""",
+                AND stamp>? AND stamp<=? AND json_extract(data,'$.system') IS NULL ORDER BY id DESC LIMIT 500""",
                 (p,run["prior_event"],start,now-30*86400,now))]
         diagnostics=indicators(db,run,earlier+rows) if detailed else None
         result["comparison"]=compare(earlier+rows, versions, diagnostics)

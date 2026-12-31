@@ -73,6 +73,16 @@ def master_state(db):
     return False, ""
 
 
+def system_grant(db):
+    """Only an explicit installation-wide grant names the matching switch revision."""
+    if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='dialog_system'").fetchone():
+        return None
+    row = db.execute("""SELECT revision,started,reminded FROM dialog_system WHERE id=1""").fetchone()
+    if row and type(row[1]) is int and type(row[2]) is int and master_state(db) == (True, row[0]):
+        return dict(revision=row[0], started=row[1], reminded=row[2])
+    return None
+
+
 def eligible(db, now, maximum):
     """One current, independently authorized window per project, newest events first."""
     from . import authority
@@ -82,8 +92,16 @@ def eligible(db, now, maximum):
         return
     if db.execute("SELECT 1 FROM emergency").fetchone():
         return
-    runs = db.execute("""SELECT * FROM dialog_runs WHERE active=1 AND review=1 AND started<=?
-                          AND (duration=0 OR started+duration>?) ORDER BY project""", (now, now))
+    grant = system_grant(db)
+    if grant:
+        if grant["started"] > now:
+            return
+        runs = db.execute("""SELECT project,run,epoch,first_event,1 AS system,1 AS coaching,
+                             1 AS review,NULL AS prior_event FROM dialog_system_windows
+                             WHERE revision=? ORDER BY project""", (grant["revision"],))
+    else:
+        runs = db.execute("""SELECT * FROM dialog_runs WHERE active=1 AND review=1 AND started<=?
+                              AND (duration=0 OR started+duration>?) ORDER BY project""", (now, now))
     names = [c[0] for c in runs.description]
     for values in runs:
         run = dict(zip(names, values))
@@ -98,7 +116,8 @@ def eligible(db, now, maximum):
             continue
         events = [dict(json.loads(raw), id=i) for i, raw in db.execute(
             """SELECT id,data FROM dialog_events WHERE project=? AND id>? AND stamp>? AND stamp<=?
-               ORDER BY id DESC LIMIT 500""", (p, run["first_event"], now-30*86400, now))]
+               AND coalesce(json_extract(data,'$.system'),0)=?
+               ORDER BY id DESC LIMIT 500""", (p, run["first_event"], now-30*86400, now, int(bool(grant))))]
         yield run, events
 
 

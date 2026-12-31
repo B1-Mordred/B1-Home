@@ -1,4 +1,5 @@
 """Opt-in local dialogue diagnostics. No recordings, raw tool data or automatic execution."""
+import hashlib
 import json
 import re
 import secrets
@@ -7,13 +8,17 @@ from time import monotonic
 
 from . import authority, browser_access, memory, public_lookup, storage
 from . import dialog_coach as coach, dialog_runtime, dialog_detail
-from .dialog_insights import ROUTES, master_state, stats
+from .dialog_insights import ROUTES, master_state, stats, system_grant
 
 DAY = 86400
 DURATIONS = (1800, 7200, 28800, DAY, 7*DAY, 0)
 TABLES = ("dialog_runs", "dialog_events", "dialog_examples", "dialog_pairs", "dialog_options", "dialog_traces", "dialog_changes", "dialog_rejections")
 PENDING = ("dialogJobs","dialogPrevious","dialogAudio","dialogShadow","speechHint")
 PROJECT_SCHEMA = """
+CREATE TABLE IF NOT EXISTS dialog_system(id INTEGER PRIMARY KEY CHECK(id=1),
+    revision TEXT NOT NULL, started INTEGER NOT NULL, reminded INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS dialog_system_windows(project TEXT PRIMARY KEY, revision TEXT NOT NULL,
+    run TEXT NOT NULL, epoch INTEGER NOT NULL, first_event INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS dialog_runs(project TEXT PRIMARY KEY, run TEXT, epoch INTEGER,
     started INTEGER, duration INTEGER, active INTEGER, reminded INTEGER, auto_text INTEGER,
     review INTEGER, first_event INTEGER, coaching INTEGER NOT NULL DEFAULT 0, prior_event INTEGER);
@@ -50,7 +55,7 @@ def clean(text, project, secret):
     """Reject the entire sample on a sensitive match, before any shortening."""
     if not isinstance(text,str) or not text.isprintable() or not (value:=memory.safe(text,200)):
         raise ValueError()
-    if (secret and secret in value) or IDENTIFIER.search(value) or re.search(r"\w{25,}",value):
+    if not coach.excerpt(text,secret,200) or IDENTIFIER.search(value) or re.search(r"\w{25,}",value):
         raise ValueError()
     return public_lookup.term(value,project)
 
@@ -60,11 +65,21 @@ def scope(db, p):
         return ()
     row=db.execute("""SELECT run,(SELECT MAX(id) FROM dialog_events WHERE project=?),
         (SELECT MAX(id) FROM dialog_examples WHERE project=?) FROM dialog_runs WHERE project=?""",(p,p,p)).fetchone()
-    return tuple(row) if row else ()
+    result=tuple(row) if row else ()
+    if db.execute("SELECT 1 FROM sqlite_master WHERE name='dialog_system_windows'").fetchone():
+        window=db.execute("""SELECT run,(SELECT MAX(id) FROM dialog_events WHERE project=?)
+                             FROM dialog_system_windows WHERE project=?""",(p,p)).fetchone()
+        if window:
+            result+=tuple(window)
+        elif not result and db.execute("SELECT 1 FROM dialog_events WHERE project=?",(p,)).fetchone():
+            result=("previous",db.execute("SELECT MAX(id) FROM dialog_events WHERE project=?",(p,)).fetchone()[0])
+    return result
 
 
 def wipe(db,p):
     if scope(db,p):
+        if db.execute("SELECT 1 FROM sqlite_master WHERE name='dialog_system_windows'").fetchone():
+            db.execute("DELETE FROM dialog_system_windows WHERE project=?",(p,))
         for table in reversed(TABLES):
             db.execute(f"DELETE FROM {table} WHERE project=?",(p,))
 
@@ -111,7 +126,8 @@ class DialogLearning:
         if (set(a)!={"action","verb","project","revision","enabled","code","confirm"}
                 or a["action"]!="dialogLearning" or type(a["enabled"]) is not bool
                 or a["confirm"] is not True or not isinstance(a["code"],str)
-                or not isinstance(a["revision"],str) or not self.master(p,s)["canManage"]):
+                or not isinstance(a["revision"],str) or not self.master(p,s)["canManage"]
+                or system_grant(self.db)):
             raise ValueError()
         authority.credentials(self.d.front,a["code"])
         with self.db:
@@ -125,6 +141,110 @@ class DialogLearning:
             if "dialogConsent" in session or any(key in session for key in PENDING):
                 self.interrupt(session)
         return dict(project=p,master=self.master(p,s))
+
+    def system_action(self,p,s,a):
+        """Only a confirmed local owner can enable, end or inspect the installation run."""
+        master=self.master(p,s)
+        verb=a["verb"]
+        keys={"action","verb","project","revision","code","confirm"}
+        if verb in ("systemReport","systemErase"):
+            keys.add("systemVersion")
+        if (set(a)!=keys
+                or a["action"]!="dialogLearning" or a["confirm"] is not True
+                or a["verb"] not in ("systemStart","systemStop","systemReport","systemErase")
+                or not isinstance(a["code"],str) or not master["canManage"]
+                or a["revision"]!=master["revision"]):
+            raise ValueError()
+        authority.credentials(self.d.front,a["code"])
+        grant=system_grant(self.db)
+        if "systemVersion" in keys and a["systemVersion"]!=self.system_version(p):
+            raise ValueError()
+        self.prune()
+        if verb=="systemReport":
+            if not grant or not self.allowed(p):
+                raise ValueError()
+            return self.system_report(p,s)
+        if verb=="systemErase":
+            with self.db:
+                self.db.execute("DELETE FROM dialog_system_windows WHERE project=?",(p,))
+                self.db.execute("DELETE FROM dialog_events WHERE project=? AND json_extract(data,'$.system')=1",(p,))
+                self.db.execute("DELETE FROM dialog_rejections WHERE project=? AND run LIKE 'system-%'",(p,))
+            return self.state(p,s,True)
+        enable=verb=="systemStart"
+        if bool(grant)==enable or (enable and not self.d.front.mind.learn):
+            raise ValueError()
+        now=int(time.time())
+        revision=secrets.token_hex(16)
+        with self.db:
+            # A stop also pauses old personal grants. They can never resume as a side effect.
+            if self.db.execute("""UPDATE dialog_master SET enabled=?,revision=?
+                    WHERE id=1 AND revision=?""",(enable,revision,a["revision"])).rowcount!=1:
+                raise ValueError()
+            self.db.execute("DELETE FROM dialog_system_windows")
+            self.db.execute("DELETE FROM dialog_system")
+            if enable:
+                self.db.execute("INSERT INTO dialog_system VALUES(1,?,?,?)",(revision,now,now))
+        for session in self.d.front.sessions.values():
+            self.interrupt(session)
+        return self.state(p,s,True)
+
+    def system_window(self,p,*,create=False):
+        grant=system_grant(self.db)
+        if not grant or not self.allowed(p) or grant["started"]>int(time.time()):
+            return None
+        epoch=self.d.policy.view(p)["epoch"]
+        row=self.db.execute("""SELECT run,first_event FROM dialog_system_windows
+            WHERE project=? AND revision=? AND epoch=?""",(p,grant["revision"],epoch)).fetchone()
+        if not row:
+            if not create:
+                return None
+            row=("system-"+secrets.token_hex(16),self.db.execute(
+                "SELECT coalesce(max(id),0) FROM dialog_events").fetchone()[0])
+            with self.db:
+                self.db.execute("INSERT OR REPLACE INTO dialog_system_windows VALUES(?,?,?,?,?)",
+                                (p,grant["revision"],row[0],epoch,row[1]))
+        return dict(project=p,run=row[0],first_event=row[1],system=True,epoch=epoch,
+                    master=grant,review=True,autoText=True,coaching=True,detail=True,shadow=True)
+
+    def system_active(self,p):
+        grant=system_grant(self.db)
+        return bool(grant and grant["started"]<=int(time.time()) and self.allowed(p))
+
+    def leave_project(self,p,s):
+        if system_grant(self.db) or self.browsers and self.browsers.has_learning(project=p):
+            self.detach(s)
+        else:
+            self.revoke(p)
+
+    def system_version(self,p):
+        """A display change marker, never the internal turn identifier."""
+        window=self.system_window(p)
+        return hashlib.sha256(window["run"].encode()).hexdigest() if window else ""
+
+    def policy_changed(self,p,previous):
+        # Retain this administrator's reporting range only while access is continuous.
+        # Rotate the turn identifier so work begun under obsolete rights cannot finish.
+        if self.system_active(p):
+            self.db.execute("""UPDATE dialog_system_windows SET run=?,epoch=?
+                WHERE project=? AND epoch=? AND revision=(SELECT revision FROM dialog_system WHERE id=1)""",
+                ("system-"+secrets.token_hex(16),self.d.policy.view(p)["epoch"],p,previous))
+        else:
+            self.db.execute("DELETE FROM dialog_system_windows WHERE project=?",(p,))
+
+    def system_report(self,p,s):
+        result=self.state(p,s,True)
+        window=self.system_window(p)
+        rows=[]
+        pairs={}
+        if window:
+            rows=[dict(id=i,stamp=t,**json.loads(raw)) for i,t,raw in self.db.execute(
+                """SELECT id,stamp,data FROM dialog_events WHERE project=? AND id>?
+                   AND json_extract(data,'$.system')=1 ORDER BY id DESC LIMIT 500""",(p,window["first_event"]))]
+            pairs=coach.examples(self.db,window)
+        result.update(count=len(rows),summary=stats(rows),events=rows,examples=[],
+                      pairs=[dict(event=i,**data) for i,data in pairs.items()],
+                      cases=len(coach.cases(rows,pairs)),issues=coach.ISSUES,systemReport=True)
+        return result
 
     @property
     def browsers(self):
@@ -242,6 +362,24 @@ class DialogLearning:
         row=self.current(p)
         allowed=self.allowed(p)
         master=self.master(p,s)
+        grant=system_grant(self.db)
+        if grant:
+            # Collection is independent of permission to read the project history.
+            from .dialog_shadow import blocked
+            active=allowed and grant["started"]<=int(time.time())
+            result=dict(project=p,master=master,system=True,active=active,allowed=allowed,
+                        run="",joined=False,remembered=False,canRemember=False,projectActive=False,
+                        started=grant["started"],duration=0,autoText=True,review=True,coaching=True,
+                        detail=True,shadow=True,voice=active,shadowBlock=blocked(self.d,p) if active else "",
+                        reminder=time.time()-grant["reminded"]>=DAY)
+            if active and master["canManage"]:
+                window=self.system_window(p)
+                result["systemVersion"]=self.system_version(p)
+                result["currentCount"],result["currentVoiceCount"]=self.db.execute(
+                    """SELECT count(*),count(CASE WHEN json_extract(data,'$.source')='voice' THEN 1 END)
+                       FROM dialog_events WHERE project=? AND id>? AND json_extract(data,'$.system')=1""",
+                    (p,window["first_event"])).fetchone() if window else (0,0)
+            return result
         run=row.get("run","")
         project_active=bool(row.get("active"))
         consent=bool(run and allowed and s.get("dialogConsent")==run)
@@ -253,6 +391,9 @@ class DialogLearning:
                     review=bool(row.get("review")),coaching=bool(row.get("coaching")),voice=bool(s.get("voiceMemory")),reminder=bool(active and not row["duration"]
                     and time.time()-row["reminded"]>=DAY))
         result["detail"],result["shadow"] = dialog_detail.options(self.db, row)
+        if master["canManage"]:
+            result["hasSystemData"]=bool(self.db.execute("""SELECT 1 FROM dialog_events
+                WHERE project=? AND json_extract(data,'$.system')=1 LIMIT 1""",(p,)).fetchone())
         result["remembered"]=bool(project_active and consent and s.get("learningSaved"))
         result["canRemember"]=bool(master["enabled"] and self.browsers and allowed
                                    and (not active or self.eligible_run(row)))
@@ -264,9 +405,11 @@ class DialogLearning:
             result["count"]=0
             if joined:
                 events=[dict(id=i,stamp=t,**json.loads(raw)) for i,t,raw in self.db.execute(
-                    "SELECT id,stamp,data FROM dialog_events WHERE project=? ORDER BY id DESC",(p,))]
+                    "SELECT id,stamp,data FROM dialog_events WHERE project=? AND json_extract(data,'$.system') IS NULL ORDER BY id DESC",(p,))]
                 samples=[dict(r) for r in self.db.execute(
-                    "SELECT id,event,text,origin FROM dialog_examples WHERE project=? ORDER BY id DESC",(p,))]
+                    """SELECT x.id,event,text,origin FROM dialog_examples x JOIN dialog_events e ON e.id=x.event
+                       WHERE x.project=? AND e.project=x.project AND json_extract(data,'$.system') IS NULL
+                       ORDER BY x.id DESC""",(p,))]
                 result.update(events=events,examples=samples,count=len(events),summary=stats(events))
                 current = [r for r in events if r["id"] > row["first_event"]]
                 result["currentCount"] = len(current)
@@ -286,6 +429,8 @@ class DialogLearning:
                 or not self.d.front.session_valid(s)):
             raise ValueError()
         verb=a["verb"]
+        if verb in ("systemStart","systemStop","systemReport","systemErase"):
+            return self.system_action(p,s,a)
         if verb=="master":
             return self.change_master(p,s,a)
         if verb=="playback":
@@ -293,7 +438,13 @@ class DialogLearning:
         self.prune()
         st=self.state(p,s)
         if verb=="status":
-            return self.state(p,s,True)
+            return st if st.get("system") else self.state(p,s,True)
+        if st.get("system"):
+            if verb=="ack" and st["reminder"] and st["master"]["canManage"] and a.get("revision")==st["master"]["revision"]:
+                with self.db:
+                    self.db.execute("UPDATE dialog_system SET reminded=? WHERE id=1",(int(time.time()),))
+                return self.state(p,s)
+            raise ValueError()
         if a["run"]!=st["run"] or (not st["run"] and verb not in ("start","remember")):
             raise ValueError()
         if verb in ("start","join","erase","example","remember"):
@@ -320,7 +471,10 @@ class DialogLearning:
                 self.disconnect(s["learningBrowser"],p)
             elif verb=="erase":
                 self.revoke(p)
-                wipe(self.db,p)
+                self.db.execute("DELETE FROM dialog_runs WHERE project=?",(p,))
+                self.db.execute("DELETE FROM dialog_options WHERE project=?",(p,))
+                self.db.execute("DELETE FROM dialog_rejections WHERE project=? AND run NOT LIKE 'system-%'",(p,))
+                self.db.execute("DELETE FROM dialog_events WHERE project=? AND json_extract(data,'$.system') IS NULL",(p,))
             elif not st["master"]["enabled"] or not st["allowed"] or s["busy"]:
                 raise ValueError()
             elif verb=="start":
@@ -360,7 +514,8 @@ class DialogLearning:
                 i = a["event"]
                 row = self.current(p)
                 if (not row["coaching"] or type(i) is not int or i <= row["first_event"]
-                        or not self.db.execute("SELECT 1 FROM dialog_pairs WHERE project=? AND event=?",
+                        or not self.db.execute("""SELECT 1 FROM dialog_pairs q JOIN dialog_events e ON e.id=q.event
+                            WHERE q.project=? AND event=? AND json_extract(e.data,'$.system') IS NULL""",
                                                (p,i)).fetchone()):
                     raise ValueError()
                 record = self.db.execute("SELECT data FROM dialog_events WHERE project=? AND id=?",
@@ -385,13 +540,14 @@ class DialogLearning:
                                 (json.dumps(item,separators=(",",":")),p,i))
             elif verb=="remove":
                 if type(a["example"]) is not int or self.db.execute(
-                        "DELETE FROM dialog_examples WHERE project=? AND id=?",(p,a["example"])).rowcount!=1:
+                        """DELETE FROM dialog_examples WHERE project=? AND id=? AND event IN
+                            (SELECT id FROM dialog_events WHERE json_extract(data,'$.system') IS NULL)""",(p,a["example"])).rowcount!=1:
                     raise ValueError()
             elif verb=="example":
                 if a["reviewed"] is not True or type(a["event"]) is not int:
                     raise ValueError()
                 row=self.db.execute("SELECT data FROM dialog_events WHERE id=? AND project=?",(a["event"],p)).fetchone()
-                if not row or not json.loads(row[0])["markable"]:
+                if not row or json.loads(row[0]).get("system") or not json.loads(row[0])["markable"]:
                     raise ValueError()
                 self.example(p,a["event"],clean(a["text"],p,self.d.front.login_key),"manual")
             else:
@@ -410,11 +566,11 @@ class DialogLearning:
         # The browser can report only bounded measurements for its own recent output.
         key, index, result = a["trace"], a["index"], a["result"]
         times = [a["synthesisMs"],a["playMs"]]
-        st=self.state(p,s)
+        st=self.capture_state(p,s)
         ref=s.get("dialogAudio",{}).get(key)
         if (not st["active"] or not st["joined"] or not st["detail"] or not ref
                 or ref[0]!=st["run"] or monotonic()-ref[2]>600 or not 0<=index<32 or type(index)!=int
-                or ref[3] and not s.get("voiceMemory")
+                or ref[3] and not st["voice"]
                 or result not in ("played","cancelled","tts_error","playback_error")
                 or any(type(t)!=int or not 0<=t<=600000 for t in times)):
             raise ValueError()
@@ -447,11 +603,11 @@ class DialogLearning:
         """Use the authenticated rating. Never copy a correction string from a job."""
         try:
             p=s["project"]
-            run=s.get("dialogConsent")
             event=s.get("dialogJobs",{}).get(job)
-            if not event or not run or not self.d.front.session_valid(s):
+            if not event or not self.d.front.session_valid(s):
                 return
-            state=self.state(p,s)
+            state=self.capture_state(p,s)
+            run=state["run"]
             if not state["active"] or not state["joined"] or event[0]!=run:
                 return
             row=self.db.execute("SELECT data FROM dialog_events WHERE project=? AND id=?",(p,event[1])).fetchone()
@@ -467,12 +623,38 @@ class DialogLearning:
         except ERRORS:
             return
 
+    def capture_state(self,p,s):
+        """Internal check for an existing browser turn. Never return this as a status response."""
+        state=self.state(p,s)
+        if state.get("system") and state["active"] and not s.get("private") and s.get("project")==p:
+            if window:=self.system_window(p):
+                state.update(joined=True,run=window["run"])
+        return state
+
+    def begin_input(self,p,source,check,*,voice=True):
+        """Short-lived diagnostic context for an already authorized non-browser input."""
+        try:
+            if source not in ("station","camera","terminal") or not self.system_active(p):
+                return
+            check()
+            state=self.system_window(p,create=True)
+            if state:
+                return Turn(self,None,dict(project=p,history=[]),state,voice,source,check)
+        except ERRORS:
+            return
+
     def begin(self,sid,voice=False):
         s=self.d.front.sessions.get(sid)
-        if not s or sid=="device" or s.get("private") or not s.get("dialogConsent") or voice and not s["voiceMemory"]:
+        if not s or sid=="device" or s.get("private"):
             return
         try:
             p=s["project"]
+            if system_grant(self.db):
+                if self.d.front.session_valid(s) and (window:=self.system_window(p,create=True)):
+                    return Turn(self,sid,s,window,voice)
+                return
+            if not s.get("dialogConsent") or voice and not s["voiceMemory"]:
+                return
             state=self.state(p,s)
             if state["active"] and state["joined"]:
                 return Turn(self,sid,s,state,voice)
@@ -481,8 +663,10 @@ class DialogLearning:
 
 
 class Turn:
-    def __init__(self,owner,sid,session,state,voice):
+    def __init__(self,owner,sid,session,state,voice,source="browser",check=None):
         self.owner,self.sid,self.session=owner,sid,session
+        self.system=state.get("system",False)
+        self.check_input=check
         self.generation=session.get("dialogGeneration",0)
         self.master_revision=state["master"]["revision"]
         self.p,self.run=state["project"],state["run"]
@@ -500,6 +684,8 @@ class Turn:
         self.phase={}
         self.data=dict(source="voice" if voice else "text",route="local",tool="",action="dialog",
                        model="",correction=False,received=False,complete=False,follow=False,phase=self.phase)
+        if self.system:
+            self.data.update(system=True,entry=source)
         g=owner.d.front.governor.view()
         gpu=g.get("gpu",{})
         self.data["load"]={k:v for k,v in (("ram",g.get("free")),("cpu",g.get("cpu")),
@@ -564,12 +750,7 @@ class Turn:
         if self.detail and reason in ("no_profile","threshold","ambiguous","references","segments",
                                       "short","conflict","empty","replay","level"):
             try:
-                front=self.owner.d.front
-                s=self.session
-                if (front.sessions.get(self.sid) is not s or not front.session_valid(s)
-                        or self.generation!=s.get("dialogGeneration",0)
-                        or s.get("private") or not s.get("voiceMemory") or s.get("project")!=self.p
-                        or s.get("dialogConsent")!=self.run or not self.current()):
+                if not self.current():
                     return
                 with self.owner.db:
                     self.owner.db.execute("""INSERT INTO dialog_rejections VALUES(?,?,?,?,1)
@@ -577,6 +758,11 @@ class Turn:
                         (self.p,self.run,int(time.time())//DAY,reason))
             except ERRORS:
                 return
+
+    def terminal(self,outcome,reply):
+        self.reply=reply
+        self.data.update(route="room",received=bool(reply),complete=bool(reply),action="command")
+        self.finish(outcome)
 
     def voice(self,ctx,outcome,follow,reply=""):
         try:
@@ -634,6 +820,18 @@ class Turn:
             self.example=""
 
     def current(self):
+        front=self.owner.d.front
+        s=self.session
+        if self.check_input:
+            self.check_input()
+        elif (front.sessions.get(self.sid) is not s or not front.session_valid(s)
+              or self.generation!=s.get("dialogGeneration",0) or s["project"]!=self.p or s.get("private")):
+            return False
+        if self.system:
+            window=self.owner.system_window(self.p)
+            return bool(window and window["run"]==self.run and window["master"]["revision"]==self.master_revision)
+        if s.get("dialogConsent")!=self.run or self.data["source"]=="voice" and not s.get("voiceMemory"):
+            return False
         state=self.owner.state(self.p,self.session)
         return (state["active"] and state["joined"] and state["run"]==self.run
                 and state["master"]["revision"]==self.master_revision)
@@ -643,11 +841,6 @@ class Turn:
         d=self.owner.d
         s=self.session
         try:
-            if (d.front.sessions.get(self.sid) is not s or not d.front.session_valid(s)
-                    or self.generation!=s.get("dialogGeneration",0)
-                    or s["project"]!=self.p or s.get("private") or s.get("dialogConsent")!=self.run
-                    or self.data["source"]=="voice" and not s.get("voiceMemory")):
-                return
             if not self.current():
                 return
             item=self.data
@@ -699,7 +892,7 @@ class Turn:
                     s.pop("dialogPrevious",None)
                 useful=(item["correction"] or outcome in ("failed","partial","timeout","unclear","empty")
                         or item["ms"]>4000)
-                if (self.example and useful and not item["tool"] and item["route"] not in ("desk","web")
+                if (self.example and (not self.system or pair) and useful and not item["tool"] and item["route"] not in ("desk","web")
                         and outcome not in ("denied","cancelled")):
                     self.owner.example(self.p,event,self.example,"auto")
                 d.db.execute("""DELETE FROM dialog_events WHERE project=? AND id NOT IN

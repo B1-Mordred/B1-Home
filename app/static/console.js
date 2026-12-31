@@ -19,12 +19,13 @@ window.consoleUI=(()=>{
     window.lightRing.palette(next);
   }
   function learningState(s){
-    const short=!s?.active?"":!s.joined?"Lernmodus pausiert":s.reminder?"Lernmodus · Erinnerung":"Lernmodus aktiv";
+    const short=s?.system?(s.active?"Lernmodus · ganz B1"+(s.reminder?" · Erinnerung":""):"Lernmodus · hier gesperrt"):
+      !s?.active?"":!s.joined?"Lernmodus pausiert":s.reminder?"Lernmodus · Erinnerung":"Lernmodus aktiv";
     const changed=$("learningIndicator").textContent!==short;
     const before=changed&&active?$("wave").getBoundingClientRect():null;
     if(changed)$("learningIndicator").textContent=short;
     $("learningBanner").hidden=!short;
-    learning=!!(s?.active&&s.allowed&&s.joined&&scopeKey===JSON.stringify([s.project,false]));
+    learning=!!(s?.active&&s.allowed&&(s.joined||s.system)&&scopeKey===JSON.stringify([s.project,false]));
     operatingMode();
     if(before)glide(before,300);
   }

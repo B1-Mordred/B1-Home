@@ -5,7 +5,7 @@ import re
 import unicodedata
 
 from . import dialog_insights as insights, dialog_runtime, skills
-from .protected_text import IMAGE_SECRET, DOCUMENT_SECRET
+from .protected_text import CREDENTIAL, IMAGE_SECRET, DOCUMENT_SECRET
 
 ISSUES = {
     "meaning": "Absicht falsch verstanden", "context": "Bezug verloren",
@@ -32,7 +32,8 @@ GUIDES = {
 }
 ALIASES = {"unclear": "facts", "hearing": "speech", "negative": "other", "correction": "context"}
 SECRET = re.compile(r"(?i)\b(?:b1k_|zugangsdaten|passphrase|anmelde[ -]?code|einmal[ -]?code|"
-                    r"bestätige ziel|zugangs[ -]?code|authorization|cookie|kennwort|private key|"
+                    r"bestätige (?:ziel|einstellung)|zugangs[ -]?code|authorization|cookie|kennwort|private key|"
+                    r"kopplungs[ -]?code|freigabe[ -]?code|persönliche[rn]? (?:code|pin)|"
                     r"vertrauenscode|türcode|sicherheitscode|verifizierungscode|pin|otp)\b|"
                     r"b1k_|\b(?:sk-|github_pat_|ghp_|AKIA)[\w-]{4,}|(?:\d[ -]?){6,}|"
                     r"(?:https?|file)://|\x00|[\u202a-\u202e\u2066-\u2069]")
@@ -45,7 +46,7 @@ def excerpt(value, secret, limit):
         return ""
     text = unicodedata.normalize("NFKC", value).strip()
     if (not text or (secret and secret in text) or
-            any(rx.search(text) for rx in (IMAGE_SECRET, DOCUMENT_SECRET, SECRET))):
+            any(rx.search(text) for rx in (CREDENTIAL, IMAGE_SECRET, DOCUMENT_SECRET, SECRET))):
         return ""
     return text if len(text) <= limit else text[:limit-1] + "…"
 
@@ -124,9 +125,10 @@ def trends(before, after):
 
 def examples(db, run):
     return {i: dict(question=q, answer=a, expected=e) for i, q, a, e in db.execute(
-        """SELECT event,question,answer,expected FROM dialog_pairs
-           WHERE project=? AND event>? ORDER BY event DESC LIMIT 100""",
-        (run["project"], run["first_event"]))}
+        """SELECT event,question,answer,expected FROM dialog_pairs q JOIN dialog_events e ON e.id=q.event
+           WHERE q.project=? AND e.project=q.project AND event>?
+           AND coalesce(json_extract(e.data,'$.system'),0)=? ORDER BY event DESC LIMIT 100""",
+        (run["project"], run["first_event"], int(bool(run.get("system")))))}
 
 
 def guide(kind, source):
@@ -214,7 +216,7 @@ def report(db, now, maximum):
         if run.get("prior_event") is not None:
             previous = [dict(json.loads(raw), id=i) for i, raw in db.execute(
                 """SELECT id,data FROM dialog_events WHERE project=? AND id>? AND id<=?
-                   AND stamp>? AND stamp<=? ORDER BY id DESC LIMIT 500""",
+                   AND stamp>? AND stamp<=? AND json_extract(data,'$.system') IS NULL ORDER BY id DESC LIMIT 500""",
                 (run["project"], run["prior_event"], run["first_event"], now-30*86400, now))]
         details.append(dict(turns=len(events), routes=dialog_runtime.by_route(events), cases=cases(events, pairs),
                             spotChecks=spot_checks(events, pairs), comparison=trends(previous, events)))

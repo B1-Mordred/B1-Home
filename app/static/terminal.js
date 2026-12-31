@@ -480,6 +480,7 @@
      if(token!==key||rev!==serial||document.hidden)return;
      delete document.body.dataset.searching; restart=false;retry=after=0;last=performance.now();
      ui.health(result.locked?"Gesperrt":"B1 verbunden");
+     $("systemLearning").hidden=!result.systemLearning;
      const v=result.view,feed=result.feed;
      const controls=!!result.fixed&&result.profile!=="display";
      $("directPanel").hidden=!controls;

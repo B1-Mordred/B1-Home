@@ -60,6 +60,8 @@ MOD = dict(playback="app/static/ui.js", personality="app/character.py", unused_t
 def options(db, run):
     if not run.get("coaching") or not run.get("review"):
         return False, False
+    if run.get("system"):
+        return True, True
     row = db.execute("SELECT detail,shadow FROM dialog_options WHERE project=? AND run=?",
                      (run["project"], run["run"])).fetchone()
     return (bool(row[0]), bool(row[0] and row[1])) if row else (False, False)
@@ -129,6 +131,8 @@ class Detail:
         self.record["catalogue"]={r["tool"]:dict(status=r["status"],level=r["level"]) for r in state}
 
     def route(self, mode, requested):
+        if requested not in ("fast","analysis","auto","web","deep","local"):
+            requested="other"
         self.record.update(initialRoute=mode, requested=requested)
         self.stage("route")
 
@@ -188,7 +192,7 @@ class Detail:
     def memory(self, found, used):
         def sample(row):
             return dict(kind=row.get("typ"), shared="aus" in row,
-                        text=self.text(row.get("aussage"), 260) if "aus" not in row else None)
+                        text=self.text(row.get("aussage"), 260) if "aus" not in row and not self.turn.system else None)
         self.record["memory"] = dict(found=len(found), supplied=[sample(r) for r in used],
                                      discarded=[sample(r) for r in found[len(used):]])
         self.stage("memory")
@@ -216,6 +220,10 @@ class Detail:
         for m in reversed(messages):
             value = m["content"]
             text = self.text(value, min(6000,remaining)) if remaining else None
+            if self.turn.system:
+                # Context may predate this grant or come from another user. Keep only the
+                # current, already filtered prompt and the sizes of other model inputs.
+                text = self.text(self.turn.prompt,1200) if m is messages[-1] and m["role"]=="user" else None
             if (m is messages[-1] and any(entry["shared"] for entry in
                                          self.record.get("memory",{}).get("supplied",[]))):
                 text = None
@@ -225,7 +233,7 @@ class Detail:
                                       "chat_template_kwargs") if k in data}
         self.record["requests"].append(dict(messages=rows[::-1], parameters=params, inputBytes=size,
             historyDropped=len(discarded), dropped=[dict(role=m["role"],bytes=len(m["content"].encode()),
-                text=self.text(m["content"],180)) for m in discarded[-4:]],
+                text=None if self.turn.system else self.text(m["content"],180)) for m in discarded[-4:]],
             budgetBytes=budget, budgetFraction=round(size/budget,4) if budget else None))
 
     def attempt(self, response):

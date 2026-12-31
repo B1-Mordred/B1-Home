@@ -5,7 +5,7 @@ window.management=(()=>{
   const groups=["Alle","System","Geräte und Räume","Inventar","Nutzer und Rechte","Arbeit und Automatik"];
   // Group, scope, label, search text, destination (setting, workspace#anchor or local action).
   const choices=[
-    [1,"Ganz B1 · Projekt","Lernmodus für Dialoge","Erfassung pausieren oder fortsetzen, Datenschutz und Freigabe je Browser.","@learning"],
+    [1,"Ganz B1 · Projekt","Lernmodus für Dialoge","Systemweit starten und beenden, lokale Auswertung und persönliche Freigaben.","@learning"],
     [2,"Gerät","Gerät einrichten","Gerätekonfiguration, Kopplung und Grenzen. Keine Bedienung.", "nodes#deviceSetup"],
     [3,"Projekt","Inventar und Lagerorte","Nach Artikeln, Codes und Lagerorten suchen. Bestände und Buchungen.","inventory#invSearch"],
     [4,"Person","Profile und persönliche Rechte","Nutzerverwaltung, Zugriffsrechte, Stufe, Stimme und direkte Befehle.","@rights"],

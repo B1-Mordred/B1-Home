@@ -69,7 +69,8 @@ async def ask(desk, engine, exclude, system, fields, limit):
 def verified(desk,session,sid,p,grant):
     ident,serial=grant
     hub=desk.front.speakers
-    if (not session.get("voiceMemory") or hub.owner!=sid or hub.project!=p or hub.serial!=serial
+    if (not (session.get("voiceMemory") or desk.dialog_learning.system_active(p))
+            or hub.owner!=sid or hub.project!=p or hub.serial!=serial
             or not hub.valid() or desk.policy.limit(p,"speakers")<4):
         return False
     return any(person.ident==ident and person.level>=4 and {"context","deep"}<=set(person.rights)
@@ -84,17 +85,17 @@ async def tick(desk):
         while queue:
             event = next(iter(queue))
             run, queued, voice = queue.pop(event)
-            if time.monotonic()-queued>3600 or run!=session.get("dialogConsent"):
+            if time.monotonic()-queued>3600:
                 continue
             p = session["project"]
             def valid():
                 if (not desk.trial_idle() or desk.front.sessions.get(sid) is not session or session.get("private")
                         or session.get("dialogShadow") is not queue
-                        or session.get("project")!=p or session.get("dialogConsent")!=run
+                        or session.get("project")!=p
                         or not desk.front.session_valid(session) or blocked(desk,p)):
                     return False
-                state = desk.dialog_learning.state(p,session)
-                return (state["active"] and state["joined"] and state["shadow"]
+                state = desk.dialog_learning.capture_state(p,session)
+                return (state["active"] and state["joined"] and state["run"]==run and state["shadow"]
                         and (not voice or verified(desk,session,sid,p,voice))
                         and desk.db.execute("SELECT 1 FROM dialog_traces WHERE project=? AND event=?",
                                             (p,event)).fetchone() is not None)

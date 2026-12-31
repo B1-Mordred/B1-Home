@@ -307,6 +307,9 @@ async def answer(front, session, request, *, ctx=None, local=False):
         return await models(front, p, ctx), None
     if key == "learning":
         state = front.desk.dialog_learning.state(p, session)
+        if state.get("system"):
+            status="Hier werden gefilterte Dialoge und Verarbeitungsdaten lokal ausgewertet." if state["active"] else "Hier ist die Erfassung gesperrt."
+            return "Der Lernmodus ist auf ganz B1 eingeschaltet. "+status+" Ausschalten kann ihn ein Administrator in der Verwaltung.", None
         status = ("gesperrt" if not state["allowed"] else "global pausiert" if not state["master"]["enabled"] else
                   "ausgeschaltet" if not state["active"] else
                   "im Projekt aktiv, hier pausiert" if not state["joined"] else "hier aktiv")

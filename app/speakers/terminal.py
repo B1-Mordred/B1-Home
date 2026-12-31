@@ -37,7 +37,7 @@ class RoomTurn:
     pending_reply = False
 
 
-async def answer(world, hub, r, person, text, check, before, *, workspace, booking=None, target=None):
+async def answer(world, hub, r, person, text, check, before, *, workspace, booking=None, target=None, trace=None):
     """Called after complete authentication and replay check on every utterance."""
     from ..wled import voice
     text=voice.normalize_percent(text)
@@ -46,6 +46,8 @@ async def answer(world, hub, r, person, text, check, before, *, workspace, booki
     channel = source + "/" + r["identity"]
     rights = person.rights
     ctx = RoomTurn(hub, p, person, source, channel, check, hub.serial, person.ident, person.level, rights, workspace)
+    if trace:
+        ctx.dialog_trace=trace
     phrase = normal(text)
     if not phrase or len(text) > 500 or not text.isprintable() or text.startswith("/"):
         raise ValueError()

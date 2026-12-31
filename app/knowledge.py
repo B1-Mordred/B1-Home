@@ -429,11 +429,11 @@ class Knowledge:
             saved=bool(session.get("learningSaved"))
             if learning and (p!=scope or data["private"]):
                 with self.store.db:
-                    if not data["private"] and learning.browsers and learning.browsers.has_learning(project=scope):
-                        # The previous project keeps its own grants. Never carry them across.
-                        learning.detach(session)
-                    else:
+                    if data["private"]:
+                        self.store.db.execute("DELETE FROM dialog_system_windows WHERE project IN (?,?)",(scope,p))
                         learning.revoke(scope)
+                    else:
+                        learning.leave_project(scope,session)
                     if data["private"] and p!=scope:
                         learning.revoke(p)
                     self.front.desk.world.stop(scope,"Projektwechsel oder Privatsphäre")
@@ -450,6 +450,7 @@ class Knowledge:
             if learning and saved and p==scope and not data["private"] and not data["voiceMemory"]:
                 learning.disconnect(session["learningBrowser"],scope)
             if p!=scope or data["private"]!=session["private"]:
+                session["dialogGeneration"]=session.get("dialogGeneration",0)+1
                 session["pending"]=None
             reset(session)
             if p!=scope or data["private"] or data["voiceMemory"]!=session["voiceMemory"]:

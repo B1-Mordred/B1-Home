@@ -316,13 +316,13 @@ class Optimizer:
         s=trace.session
         if (not trace.detail or not trace.coaching or ctx.short or ctx.overlap
                 or front.sessions.get(ctx.sid) is not s or s.get("private")
-                or not s.get("voiceMemory") or s.get("project")!=ctx.project or trace.p!=ctx.project
-                or s.get("dialogConsent")!=trace.run or s.get("dialogGeneration",0)!=trace.generation):
+                or s.get("project")!=ctx.project or trace.p!=ctx.project
+                or s.get("dialogGeneration",0)!=trace.generation):
             return False
         try:
             if not front.session_valid(s):
                 return False
-            state=front.desk.dialog_learning.state(ctx.project,s)
+            state=front.desk.dialog_learning.capture_state(ctx.project,s)
             return state.get("run")==trace.run and all(state.get(k) for k in
                     ("active","joined","voice","detail","coaching","review"))
         except ERRORS:

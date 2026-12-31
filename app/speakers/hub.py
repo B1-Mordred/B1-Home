@@ -943,6 +943,27 @@ class Speakers:
         brief = ui is not None and ui.pop("_brief", False)
         learning=getattr(self.front.desk,"dialog_learning",None)
         trace=learning.begin(sid,voice=True) if learning and ctx.source=="browser" else None
+        person=None
+        def personal_input():
+            if not stream:
+                return True
+            single=getattr(getattr(stream,"scene",None),"single_person",None)
+            return bool(person and "scene" in person.rights and ctx.source not in person.face_devices
+                and "presence" in getattr(stream,"flags",()) and single and single())
+        if learning and ctx.source!="browser":
+            def input_current():
+                ctx.check()
+                if ctx.source not in self.sources or ctx.private_reply:
+                    raise ValueError()
+                if stream:
+                    if "presence" not in getattr(stream,"flags",()):
+                        raise ValueError()
+                    stream.check("presence")
+                    if (ctx.room_epoch is None or stream.scene.presence_epoch is not ctx.room_epoch
+                            or not stream.scene.single_person()
+                            or ctx.person and (not personal_input() or privacy.shared_room(ctx))):
+                        raise ValueError()
+            trace=learning.begin_input(ctx.project,"camera" if stream else "station",input_current)
         verified=False
         match={}
         response=""
@@ -1060,12 +1081,6 @@ class Speakers:
                 ctx.sample = unit(proof["vector"])
             if person and not person.level:
                 return ""
-            def personal_input():
-                if not stream:
-                    return True
-                single=getattr(getattr(stream,"scene",None),"single_person",None)
-                return bool(person and "scene" in person.rights and ctx.source not in person.face_devices
-                    and "presence" in getattr(stream,"flags",()) and single and single())
             if practice and practice["source"]==ctx.source:
                 if follow or not personal_input() or not person or ctx.short or not self.vault.fresh(person.ident,raw):
                     return ""
@@ -1187,7 +1202,7 @@ class Speakers:
             # Naming prompts and other active conversations can precede command parsing.
             if commands.CREDENTIAL.search(text):
                 raise ValueError()
-            if (trace and ctx.project==trace.p and not ctx.short and not ctx.overlap
+            if (trace and ctx.project==trace.p and not ctx.short and not ctx.overlap and personal_input()
                     and "context" in ctx.rights and effective>=2 and not privacy.shared_room(ctx)
                     and not profiles.normal(text).startswith("antworte privat ")):
                 verified=True
@@ -1215,6 +1230,7 @@ class Speakers:
                 outcome = "transcript"
                 return REPEAT
             if not recovered and not ctx.overlap and not ctx.short and await self.front.rooms.pairing.verify(ctx, text):
+                trace=None
                 outcome = "answered"
                 return "Probe bestätigt. Bitte am B1 weiter."
             if sound_epoch != self.sound.epoch or self.sound.muted():
@@ -1362,7 +1378,7 @@ class Speakers:
                 self.quality.record(ctx.project,ctx.channel,final)
             self.quality.add(ctx.project, started, final, ctx.route, follow)
             self.quality.tool(ctx.project,ctx.intent,final)
-            if trace and verified and self.serial==serial:
+            if trace and verified and self.serial==serial and not ctx.private_reply:
                 if final != "answered":
                     trace.data.pop("previous", None)
                     trace.data.pop("preceding", None)
