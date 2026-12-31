@@ -113,6 +113,17 @@ class Protocol(unittest.TestCase):
             with self.subTest(live=live), patch.object(gateway, "announcements", return_value=hints):
                 self.assertIs(gw.discover()["devices"][0]["online"], live)
 
+    def test_unassigned_ble_mac_never_becomes_a_directory_identity(self):
+        row = dict(via="ble", id="testble01", mac="AA:BB:CC:DD:EE:FF", uuid="testuuid", profile="observe")
+        gw = gateway.Gateway({}, ble=True)
+        gw.ble_seen.add(gateway.c.digest(["tuya-ble", row["mac"]]))
+        self.assertFalse(gw.discover()["devices"])
+        assigned = gateway.Gateway(dict(devices=[row]), ble=True)
+        assigned.ble_seen.add(gateway.identity(row))
+        device, = assigned.discover()["devices"]
+        self.assertTrue(device["online"])
+        self.assertEqual(device["id"], gateway.c.digest(["tuya", row["id"]]))
+
     def test_gateway_validates_the_broker_ca_before_starting(self):
         cfg = dict(zigbee=dict(host="192.168.10.12", user="fixture", password="fixture"), devices=[Z])
         with patch.object(zigbee.ssl, "create_default_context", side_effect=OSError):
@@ -316,6 +327,62 @@ class Bridge(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises((KeyError, ValueError)):
             protocol.changes(dict(Z, profile="observe"), "dp:0", True)
         self.bus.client.publish.assert_not_awaited()
+
+    async def test_offline_blocks_scheduling_until_availability_even_after_inventory(self):
+        self.bus.account = dict(host="192.168.10.12")
+        gw = gateway.Gateway({})
+        gw.bridge, gw.rows = self.bus, {gateway.validate(Z): Z}
+        args = dict(id=gateway.validate(Z), board=gw.board(Z))
+        await gw.request("verify", args)
+        self.bus.receive(self.base + "/availability", b'"offline"')
+        self.put([inventory()])
+        with self.assertRaises((KeyError, ValueError)):
+            await gw.request("verify", args)
+        self.bus.receive(self.base + "/availability", b'"online"')
+        await gw.request("verify", args)
+        self.bus.clear()
+        self.bus.receive(self.base + "/availability", b'"offline"')
+        self.put([inventory()])
+        with self.assertRaises((KeyError, ValueError)):
+            await gw.request("verify", args)
+        self.bus.client.publish.assert_not_awaited()
+
+    async def test_observe_polls_only_readable_switches_and_dimmer_without_cache(self):
+        definition = inventory()
+        definition["definition"]["exposes"].extend([
+            dict(property="state_l1", type="binary", access=5, value_on="ON", value_off="OFF"),
+            dict(property="state_l2", type="binary", access=1, value_on="ON", value_off="OFF"),
+            dict(property="state_l3", type="binary", access=4, value_on="ON", value_off="OFF"),
+        ])
+        self.put([definition])
+
+        async def send(topic, payload, **args):
+            self.assertEqual(topic, self.base + "/get")
+            self.assertEqual(json.loads(payload), {"state": "", "brightness": "", "state_l1": ""})
+            self.bus.receive(self.base, b'{"state":"OFF","brightness":127,"state_l1":"ON"}')
+
+        self.bus.client.publish.side_effect = send
+        values = await self.bus.transfer(dict(Z, profile="observe"), None)
+        self.assertEqual(values["dp:0"]["points"], {"state": False, "brightness": 127, "state_l1": True})
+        self.bus.client.publish.assert_awaited_once()
+
+    async def test_sensor_does_not_query_unreadable_properties(self):
+        definition = inventory()
+        definition["definition"]["exposes"] = [
+            dict(property="temperature", type="numeric", access=5, unit="°C"),
+            dict(property="humidity", type="numeric", access=4, unit="%"),
+        ]
+        self.put([definition])
+
+        async def send(topic, payload, **args):
+            self.assertEqual(topic, self.base + "/get")
+            self.assertEqual(json.loads(payload), {"temperature": ""})
+            self.bus.receive(self.base, b'{"temperature":20,"humidity":50}')
+
+        self.bus.client.publish.side_effect = send
+        values = await self.bus.transfer(dict(Z, profile="sensor"), None)
+        self.assertEqual(values["pm1:0"], {"temperature": 20, "fault": False})
+        self.bus.client.publish.assert_awaited_once()
 
     async def test_publish_exact_and_confirm(self):
         async def send(topic, payload, **args):
@@ -550,6 +617,34 @@ class Driver(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.d.house.sources(P)[1][self.dev]["values"], dict(voltage=230, energy=1.25))
         await self.send("pause", self.dev)
         self.assertNotIn(self.dev, self.d.house.sources(P)[1])
+        self.assertFalse(self.writes)
+
+    async def test_automation_exposes_ampere_once_as_current(self):
+        meter = dict(LAMP, profile="meter", fields=dict(amps="18"), scale=dict(amps=0.001))
+        self.gateway = gateway.Gateway(dict(devices=[meter]))
+        self.raw = {"18": 500}
+        await self.d.tuya.refresh()
+        await self.pair()
+        allow(self.d, P, "tuya", self.row, session=self.s, auto=True)
+        await self.confirm(await self.send("rule", self.dev, mode="monitor"))
+        await self.d.tuya.tick(P)
+        self.assertEqual(self.d.house.sources(P)[1][self.dev]["values"], {"current": 0.5})
+
+    async def test_layout_editor_cannot_assign_a_pose_to_a_measurement(self):
+        from app import apartment
+
+        await self.pair()
+        allow(self.d, P, "tuya", self.row, session=self.s, auto=True)
+        await self.confirm(await self.send("rule", self.dev, mode="monitor"))
+        await self.d.tuya.tick(P)
+        rooms = {"Büro": dict(name="Büro", width=400, depth=350)}
+        with patch.object(self.d.nodes, "rooms", return_value=rooms):
+            _, devices = apartment.layout_sources(self.d.house, P, self.s)
+            placed = apartment.positioned(self.d, P, rooms, devices)
+            self.assertEqual([x["id"] for x in placed if x["kind"] == "tuya"], [ID])
+            with self.assertRaises(ValueError):
+                apartment.prepare_position(self.d.house, P,
+                    dict(id=self.dev, room="Büro", x=50, y=50, z=0, angle=0, size=10), rooms, devices, setup=True)
         self.assertFalse(self.writes)
 
     async def test_monitor_does_not_duplicate_the_placeable_device(self):

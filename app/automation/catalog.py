@@ -9,6 +9,7 @@ from ..nodes import catalog as c
 from ..nodes import telemetry as mqtt
 
 BINARY = {"motion", "playing", "presence", "contact", "opened", "water", "button", "reachable"}
+CHANNEL_METRICS = {"watts": "power", "amps": "current", "volts": "voltage", "wh": "energy"}
 METRICS = {
     **sensor.OUTPUTS,
     "eco2": ("ppm", 0, 50000, "CO₂-Äquivalent"),
@@ -278,10 +279,11 @@ def inventory(h, p, *, manual=False):
             value = driver.sample(p, r)
             if not value or value["fault"]:
                 continue
-            fields = {k: v for k, v in value.items() if k in METRICS}
-            for raw, name in (("watts", "power"), ("amps", "current"), ("volts", "voltage"), ("wh", "energy")):
-                if raw in value:
-                    fields[name] = value[raw] / 1000 if raw == "wh" else value[raw]
+            fields = {}
+            for raw, reading in value.items():
+                name = CHANNEL_METRICS.get(raw, raw)
+                if name in METRICS:
+                    fields[name] = reading / 1000 if raw == "wh" else reading
             if fields:
                 add(dev, driver.kind, r["name"], r["room"], driver.title, 3, True,
                     "Überwachung aktiv", sorted(fields), fields, [r["incarnation"], access.serial, rule["ref"]],

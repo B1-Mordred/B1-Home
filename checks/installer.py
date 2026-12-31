@@ -30,7 +30,9 @@ class Installer(unittest.TestCase):
         self.exe("docker", '''#!/bin/sh
 echo "$@" >> "$TRACE"
 case "$*" in
-  *"tuya.yaml up "*) echo "Tuya egress=$B1_TUYA_ONLINE" >> "$TRACE" ;;
+  *"tuya.yaml up "*)
+    echo "Tuya egress=$B1_TUYA_ONLINE" >> "$TRACE"
+    case "$*" in *" beacons"*) if test -n "$NO_TUYA_PORT"; then exit 1; fi ;; esac ;;
   *"cinema.yaml up "*) echo "Media egress=$B1_PLEX_ONLINE" >> "$TRACE" ;;
   *"valetudo.yaml up "*) echo "Vacuum restart=$B1_VALETUDO_RESTART" >> "$TRACE" ;;
 esac
@@ -168,6 +170,17 @@ case "$*" in *driver_version*) echo 580.22.1;; *) echo 6144;; esac
         self.assertIn("tuya.yaml --profile * down", self.invoke("tuya-off"))
         for path in ("vault/master", "tuya/active", "tuya/enabled"):
             self.assertFalse((root / path).exists())
+
+    def test_unavailable_receiver_preserves_fixed_tuya_gateway(self):
+        self.invoke("install")
+        self.invoke("tuya-on")
+        self.env["NO_TUYA_PORT"] = "1"
+        calls = self.invoke("offline")
+        self.assertIn("tuya.yaml up --no-build --pull never --wait --wait-timeout 35 -d gateway", calls)
+        self.assertIn("tuya.yaml up --no-build --pull never --no-deps -d beacons", calls)
+        self.assertTrue((self.root / ".local/tuya/active").exists())
+        self.assertIn("tuya.yaml --profile * ps -a", self.invoke("status"))
+        self.assertIn("tuya.yaml --profile * down", self.invoke("tuya-off"))
 
     def test_tuya_separate_activation_and_offline(self):
         self.invoke("install")

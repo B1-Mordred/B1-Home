@@ -51,7 +51,7 @@ def layout_sources(house, p, s):
     rows.update(lights)
     devices = {
         k: dict(id=k, kind=r["kind"], name=r["name"], room=r["room"], proof=r["proof"],
-                level=0, online=None)
+                level=0, online=None, measurementChannel=r.get("measurementChannel", False))
         for k, r in rows.items() if r["kind"] not in ("esp", "presence", "vacuum")
     }
     return rooms, devices

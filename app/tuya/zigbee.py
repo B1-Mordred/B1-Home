@@ -96,8 +96,10 @@ def readings(row, props, raw):
             continue
         values[prop] = raw[prop]
     switches = fields.get("on", [])
+    if not isinstance(switches, list):
+        switches = [switches]
     for prop in raw:
-        if not observe and prop not in (switches if isinstance(switches, list) else [switches]):
+        if not observe and prop not in switches:
             continue
         if prop in props and re.fullmatch("state(?:_l[1-8])?", prop):
             item = props[prop]
@@ -124,10 +126,14 @@ class Bridge:
         if not re.fullmatch("[a-zA-Z0-9_-]{1,48}", self.base):
             raise ValueError()
         self.client = None
+        self.offline = set()
+        self.availability = {self.base + "/" + r["name"] + "/availability": key
+                             for key, r in self.rows.items()}
         self.clear()
 
     def clear(self):
-        self.targets, self.samples, self.offline, self.found = {}, {}, set(), set()
+        # Clearing transient inventory cannot undo an explicit offline event.
+        self.targets, self.samples, self.found = {}, {}, set()
         self.generation = object()
 
     def ready(self, ident):
@@ -152,14 +158,16 @@ class Bridge:
                 if key in self.rows and self.rows[key]["name"] == names[key][0]:
                     self.targets[key] = (self.base + "/" + names[key][0], properties(desc), c.digest(desc))
             return
+        if topic in self.availability:
+            key = self.availability[topic]
+            self.samples.pop(key, None)
+            self.offline.add(key)
+            state = decode(payload, 1024)
+            if state == "online" or isinstance(state, dict) and state.get("state") == "online":
+                self.offline.discard(key)
+            return
         for key, (base, _, _) in self.targets.items():
-            if topic == base + "/availability":
-                self.samples.pop(key, None)
-                self.offline.add(key)
-                state = decode(payload, 1024)
-                if state == "online" or isinstance(state, dict) and state.get("state") == "online":
-                    self.offline.discard(key)
-            elif topic == base and not retained and key not in self.offline:
+            if topic == base and not retained and key not in self.offline:
                 self.samples.pop(key, None)
                 raw = decode(payload, 32768)
                 if isinstance(raw, dict):
@@ -213,7 +221,10 @@ class Bridge:
             return readings(row, props, raw)
         else:
             keys = [k for v in mapping(row).values() for k in (v if isinstance(v, list) else [v])]
-            message = {k: "" for k in keys if k in props and props[k].get("access", 0) & 4}
+            if row["profile"] == "observe":
+                keys.extend(k for k in props if k == "brightness" or re.fullmatch("state(?:_l[1-8])?", k))
+            message = {k: "" for k in keys
+                       if k in props and (c.integer(props[k].get("access", 0), 0, 7) & 5) == 5}
             if not message:
                 raise ValueError()
             allowed(props, message, 4)

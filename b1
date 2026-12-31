@@ -273,7 +273,7 @@ tuya_down() {
 }
 tuya_start() {
   test -f .local/tuya/enabled && test "$B1_ADAPTERS_ENABLED" = true || return 0
-  set -- gateway beacons
+  set -- gateway
   if test "$B1_TUYA_BLE" = true; then
     if test -S /run/dbus/system_bus_socket; then set -- "$@" bluez; else export B1_TUYA_BLE=false; fi
   fi
@@ -284,6 +284,8 @@ tuya_start() {
   if ! tuya_compose up --no-build --pull never --wait --wait-timeout 35 -d "$@"; then
     tuya_down
     echo "Tuya nicht bereit. Konfiguration und Image prüfen. B1 startet ohne Tuya." >&2
+  elif ! tuya_compose up --no-build --pull never --no-deps -d beacons; then
+    echo "Tuya-Empfänger nicht gestartet. Feste Zuordnungen bleiben verfügbar." >&2
   fi
 }
 discovery_compose() {
@@ -676,6 +678,7 @@ case "$action" in
   browser-test) docker build -t b1-home-browser:1 -f deploy/Browserfile .; docker run --rm --network none --shm-size=512m b1-home-browser:1 ;;
   model-status) compose exec -T web python -m app.model_status ;;
   status) compose --profile '*' ps -a; df -h .local
+    if test -f .local/tuya/active; then tuya_compose --profile '*' ps -a; fi
     if test -f .local/cinema.active; then cinema_compose ps -a; fi
     if test -f .local/terminals.active; then
       terminal_compose ps -a

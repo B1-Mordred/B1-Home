@@ -179,8 +179,6 @@ class Gateway:
             result.setdefault(
                 key, dict(id=key, via="wifi", profile="observe", ready=can_pair, wizard=can_pair, auth=True)
             )
-        for key in self.ble_seen:
-            result.setdefault(key, dict(id=key, via="ble", profile="observe", ready=False, auth=True))
         if self.bridge:
             for address in sorted(self.bridge.found):
                 key = c.digest(["tuya", address])
@@ -316,9 +314,9 @@ class Gateway:
             try:
                 ads = await BleakScanner.discover(timeout=4, return_adv=True)
                 self.ble_seen = {
-                    known.get(mac, c.digest(["tuya-ble", mac]))
+                    known[mac]
                     for mac, (_, adv) in ads.items()
-                    if SERVICE_UUID in adv.service_data and MANUFACTURER_DATA_ID in adv.manufacturer_data
+                    if mac in known and SERVICE_UUID in adv.service_data and MANUFACTURER_DATA_ID in adv.manufacturer_data
                 }
             except Exception:
                 self.ble_seen = set()
