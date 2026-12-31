@@ -647,7 +647,10 @@
       </details>
       <details><summary>Letzte Aktionen und Hinweise</summary><div id="haEvents"></div></details>
     </details>
-    <p id="accessUnavailable" class="card" role="status" tabindex="-1" hidden>Hier gibt es keine Gerätefreigaben zum Widerrufen. Neue Freigaben erfordern die lokale Einrichtung auf Projektstufe 4.</p>
+    <div id="accessUnavailable" class="card" tabindex="-1" hidden>
+      <p id="accessReason" role="status"></p>
+      <button id="accessCheck" type="button">Autonomie prüfen</button>
+    </div>
     <details id="deviceWithdrawal" hidden>
       <summary>Gerätefreigaben widerrufen</summary>
       <p>Auch bei abgesenkter Stufe kannst du bestehende Rechte entfernen. Zum Anzeigen und für jeden Widerruf den lokalen Anmeldecode eingeben.</p>

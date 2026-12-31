@@ -47,6 +47,10 @@ Alle neuen Wege beginnen in der Kopfzeile. Ein Wechsel zwischen zwei Untermenüs
 
 **Erlaubt** bezieht sich auf die Zuordnung in der abgerufenen Liste. Ein konkreter Befehl prüft sie erneut und berücksichtigt zusätzlich Gerätegrenzen, Identität, Betriebszustand und Notstopp. **Bestätigung nötig** nennt die noch fehlende Entscheidung. **Gesperrt** erklärt beispielsweise eine fehlende Gerätestufe, abgelaufene Berechtigung oder fehlende Automatik. Prüfe nach Änderungen die Liste erneut. Die [Werkzeugstufen](WERKZEUGSTUFEN.md) gelten weiterhin für JARVIS.
 
+Ist die lokale Einrichtung gesperrt, zeigt **Gerät bedienen** die
+wirksame Projektstufe und die globale Grenze. **Autonomie prüfen** öffnet
+die Übersicht. Bereits zugängliche Widerrufe bleiben auch bei Stufe 0 möglich.
+
 ## Lernen verwalten
 
 Wähle **Lernmodus für Dialoge**. Mit Stufe 4 kannst du den Lernmodus für ganz B1 nach Eingabe des lokalen Anmeldecodes starten. Informiere alle Nutzer vor der Bestätigung. Der aktive Lauf gilt auch an freigegebenen Eingängen ohne eigene Browseranmeldung. Die Anzeige nennt gesperrte Erfassung und fehlende Voraussetzungen für den Modellvergleich. Über **Projektauswertung mit Code öffnen** siehst du die gefilterten Daten des aktuell gewählten Projekts.

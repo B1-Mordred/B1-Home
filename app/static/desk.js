@@ -409,7 +409,7 @@
   }
   bind("deviceUnlock",()=>deviceSetup("unlock"));
   bind("deviceLock",()=>deviceSetup("lock"));
-  $("accessLimits").onclick=()=>window.goWorkspace("control");
+  $("accessCheck").onclick=$("accessLimits").onclick=()=>window.goWorkspace("control");
   $("accessProfiles").onclick=()=>openSetting({project:state.project,topic:"rights"});
   const accessLabel=id=>$(id).selectedOptions[0]?.textContent||"";
   async function deviceList(){
@@ -957,6 +957,10 @@
     renderDeviceSetup(s.deviceSetup);
     stationPreview(s.stationRequest);
     withdrawal(s.deviceWithdrawal);
+    $("accessReason").textContent=(s.initiative.stopped?"Notstopp aktiv. ":"")+
+      "Wirksame Projektstufe "+s.policy.level+" · globale Obergrenze "+s.policy.maximum+
+      ". Neue Gerätefreigaben benötigen Projektstufe 4 im lokalen Browser außerhalb des Privatmodus."+
+      (s.deviceWithdrawal?" Bestehende Rechte kannst du hier widerrufen.":"");
     if(panel.dataset.section==="assistance")assistant.enter();
     if(panel.dataset.section==="locations")locations.enter();
     if(panel.dataset.section==="inventory")inventory.enter();

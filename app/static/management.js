@@ -183,7 +183,7 @@ window.management=(()=>{
   }
   function withdrawal(mark){
     const empty=$("deviceWithdrawal").hidden;
-    $("accessUnavailable").hidden=!empty;
+    $("accessUnavailable").hidden=false;
     reveal("nodes",empty?"accessUnavailable":"deviceWithdrawal",mark);
   }
   function visit(route,button){
