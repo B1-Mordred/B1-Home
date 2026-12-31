@@ -88,7 +88,7 @@ window.vacuumUI=({panel,sendAction,confirmAction,bind,options,reload,val,empty,r
     const reason=!r.speakerOnline?"Kein aktueller Gerätestatus.":!offered?
       "Lautstärke fehlt. In Valetudo die optionale MQTT-Funktion für den Lautsprecher prüfen.":
       r.blockers?.volume||(!valid?"Auf aktuelle Lautstärke warten.":"");
-    const direct=reason||(!r.control?"Persönliche Bedienfreigabe und Gerätegrenze ab 3 erforderlich.":"");
+    const direct=reason||(!r.control?deviceAccess.controlHint("den Roboter",r.cap,3):"");
     text("vacSoundState",valid?(v===0?"Stumm":v+" %"):"");
     text("vacVolumeHint",[valid?"Gemeldet · "+v+" %":"",direct].filter(Boolean).join(" · "));
     $("vacSlider").hidden=!valid;
@@ -108,13 +108,14 @@ window.vacuumUI=({panel,sendAction,confirmAction,bind,options,reload,val,empty,r
     const wrong=![from,to].every(Number.isFinite)||from===to;
     text("vacQuietHint",[q?(q.active?"Aktiv":"Gesperrt")+" · "+hhmm(q.start)+"–"+hhmm(q.end):"Aus",
       "Berliner Zeit",q?.muted?"Automatisch stumm":"",
-      !a.canSchedule?"Automatik für diesen Sauger und Stufe 4 für Geräte, Smart Home, Sauger und Regeln erforderlich.":
+      q&&!a.canConfigure?"Zum Beenden brauchen Roboter, Projekt und die Werkzeuge Geräte, Smart Home und Sauger mindestens Stufe 2.":"",
+      !a.canSchedule?"Automatik für diesen Sauger und Stufe 4 für Projekt, Roboter, Geräte, Smart Home, Sauger und Regeln erforderlich.":
       wrong?"Zwei verschiedene Uhrzeiten wählen.":reason].filter(Boolean).join(" · "));
     $("vacQuietSave").disabled=!!reason||!a.canSchedule||wrong;
-    $("vacQuietEnd").disabled=!q||r.level<2;
-    text("vacRelayHint",(a.relay?"Aktiv":"Aus")+(r.level<2?" · Zum Ändern wird Stufe 2 benötigt.":""));
+    $("vacQuietEnd").disabled=!q||!a.canConfigure;
+    text("vacRelayHint",(a.relay?"Aktiv":"Aus")+(!a.canConfigure?" · Zum Ändern brauchen Roboter, Projekt und die Werkzeuge Geräte, Smart Home und Sauger mindestens Stufe 2.":""));
     text("vacRelay",a.relay?"Meldungen beenden":"Störungen melden");
-    $("vacRelay").disabled=r.level<2;
+    $("vacRelay").disabled=!a.canConfigure;
   }
   $("vacVolume").oninput=()=>{volumeDraft=true;if(live)audio(live);};
   for(const id of ["vacQuietFrom","vacQuietTo"])$(id).oninput=()=>{quietDraft=true;if(live)audio(live);};
@@ -368,7 +369,10 @@ window.vacuumUI=({panel,sendAction,confirmAction,bind,options,reload,val,empty,r
     const reasons=new Set();
     function reason(action,level=3){
       if(!r.ready)return "Kein aktueller Gerätestatus.";
-      if(level===3&&!r.control)return "Browser unter Lokale Geräteeinrichtung freigeben. Gerätegrenze ab 3.";
+      if(level===3&&!r.control){
+        if(r.cap<3)return "Dieser Roboter ist nur bis Gerätestufe "+r.cap+" freigegeben. Zum Fahren ist mindestens 3 nötig.";
+        return deviceAccess.controlHint("den Roboter");
+      }
       if(level===1&&!r.level&&!r.control)return "Lesefreigabe fehlt.";
       if(!r.actions.includes(action))return "Diese Funktion wird vom Gerät nicht angeboten.";
       return r.blockers?.[action]??"Aktionsstatus fehlt.";

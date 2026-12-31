@@ -1,3 +1,9 @@
+#deviceAdmin{border-inline-start:3px solid var(--a);margin-block:1rem}
+#deviceAdmin .row{align-items:center;gap:12px;flex-wrap:wrap}
+#deviceAdmin :is(h4,p){margin:.3rem 0 .6rem}
+#deviceAdmin output{color:var(--a);font-variant-numeric:tabular-nums}
+#deviceAdmin input{width:12em;max-width:100%;margin-inline-start:.5em}
+#deviceAdmin label{min-width:0}
 #nodes .nodeStrip,#nodes .nodeScene{display:grid;align-items:center;gap:1.5rem;grid-template-columns:1fr auto;margin:1.1rem 0}
 #nodes .nodeStrip h3{margin:.25rem 0;font-weight:450;font-size:clamp(20px,2.1vw,32px)}
 #nodes .nodeStrip output,#nodeLive strong{color:var(--a);font-variant-numeric:tabular-nums}

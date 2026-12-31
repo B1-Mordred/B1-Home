@@ -25,12 +25,12 @@ def description(scene):
 
 class Center(Engine):
     def can_configure(self, p, s):
-        return bool(s and self.manual_level(p) == 4 and self.d.device_setup(p, s))
+        return bool(s and self.manual_level(p, s) == 4 and self.d.device_setup(p, s))
 
     def state(self, p, *, setup=None):
         result = self._state(p)
         if self.can_configure(p, setup):
-            rooms, lights = catalog.inventory(self, p, manual=True)
+            rooms, lights = catalog.inventory(self, p, manual=True, session=setup)
             result["setup"] = {
                 "lights": [
                     {k: row[k] for k in ("id", "name", "room", "maximum", "rgb", "white", "scenes")}
@@ -38,6 +38,8 @@ class Center(Engine):
                 ],
                 "scenes": list(self.items(p, "scene")),
             }
+            if self.d.device_admin(p, setup):
+                result["setup"]["playable"] = self.manual_scenes(p, setup, devices=lights)
             if not result["level"]:
                 result["colors"] = [name for name in v.COLORS if name != "aus"]
                 result["rooms"] = [
@@ -126,13 +128,14 @@ class Center(Engine):
             "colors": [name for name in v.COLORS if name != "aus"],
         }
 
-    def manual_scenes(self, p, s):
-        if not s or not s.get("deviceBrowser") or self.manual_level(p) < 2:
+    def manual_scenes(self, p, s, *, devices=None):
+        if not s or not s.get("deviceBrowser") or self.manual_level(p, s) < 2:
             return []
         scenes = self.items(p, "scene")
         if not scenes:
             return []
-        _, devices = catalog.inventory(self, p, manual=True)
+        if devices is None:
+            _, devices = catalog.inventory(self, p, manual=True, session=s)
         allowed = []
         for name, scene in scenes.items():
             try:
@@ -189,7 +192,7 @@ class Center(Engine):
                 from ..apartment import layout_sources
                 rooms, devices = layout_sources(self, p, setup)
             else:
-                rooms, devices = catalog.inventory(self, p, manual=True)
+                rooms, devices = catalog.inventory(self, p, manual=True, session=setup)
         else:
             rooms, devices = self.sources(p)
         if verb == "twin":

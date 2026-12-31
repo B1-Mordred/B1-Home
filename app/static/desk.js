@@ -2,7 +2,7 @@
 (() => {
   const panel=$("desk"),msg=$("deskMessage"),val=id=>$(id).value;
   let state=null, ctrl=null,epoch=0,original=null,job=null;
-  let submittedGoal="",capDraft=null,policyStale=false;
+  let submittedGoal="",capDraft=null,policyStale=false,deviceReload=false;
   const goalDraft=()=>val("goal")||val("criterion")?JSON.stringify([val("goal"),val("criterion")]):"";
   let savedEditor={body:"",path:""},draftCursor=null;
   const row=()=>element("div",undefined,"row");
@@ -112,10 +112,14 @@
   }
   $("deskOverview").onclick=()=>{show("overview");$("deskTitle").focus({preventScroll:true});};
   function reset(){
+    $("deviceAdminPin").value=$("systemCode").value="";
+    $("systemUnlock").open=false;
+    $("deviceAdminState").textContent="";
+    $("deviceAdmin").hidden=true;
     window.management?.clearHint();
     renderDeviceSetup(null);
     window.cancelSetting($("editor"));
-    submittedGoal="";capDraft=null;policyStale=false;
+    submittedGoal="";capDraft=null;policyStale=deviceReload=false;
     savedEditor={body:"",path:""};
     draftCursor=null;
     views.clear();studio.leave();navigation.reset();day.reset();floor.reset();apartment.reset();
@@ -268,7 +272,12 @@
           (e.field instanceof HTMLElement&&panel.contains(e.field)&&e.field.getClientRects().length)))
         info(e.name==="AbortError"?"Abgebrochen":e.message,true,e.field||trigger);
     }
-    finally{if(ctrl===token){ctrl=null;updateButtons();}}
+    finally{
+      if(ctrl===token){
+        ctrl=null;updateButtons();
+        if(deviceReload)window.reloadDevicePanels();
+      }
+    }
   }
   function connect(button,fn,priority){
     button.dataset.deskAction=priority?"priority":"normal";
@@ -284,9 +293,13 @@
   async function reload(){
     const mark=epoch;
     const revisions=searches.map(o=>o.revision);
+    const proof=deviceAccess.forRequest("desk");
     const s=await (await api("desk",undefined,ctrl?.signal)).json();
     if(mark!==epoch||!active||!panel.open)return;
     if(state&&s.project!==state.project){window.deskReset();return;}
+    if(proof!==deviceAccess.forRequest("desk")){deviceReload=true;return;}
+    deviceAccess.status(s.deviceAdmin);
+    deviceReload=false;
     if(state&&state.policy.epoch!==s.policy.epoch)$("ownerCode").value="";
     state=s;policyStale=false;
     render(s,revisions);
@@ -389,8 +402,124 @@
     clearStationAccess();
     $("worldStationDevices").focus();
   };
+  window.reloadDevicePanels=()=>{
+    if(!active||!state||!panel.open||document.hidden)return;
+    if(ctrl){deviceReload=true;return;}
+    deviceReload=false;
+    run(reload);
+  };
+  window.onDeviceAccessLost=()=>{
+    if(state?.deviceAdmin?.active){
+      // Drop controls now, even when another view or a modal is on top.
+      // Keep unrelated drafts and let any in-flight save finish normally.
+      if(state.deviceAdmin.system&&panel.dataset.section==="locations")locations.reset();
+      state.deviceAdmin={...state.deviceAdmin,active:false,system:false,seconds:0};
+      state.deviceSetup=null;
+      renderAdmin(state.deviceAdmin);renderDeviceSetup(null);
+      directory.reset();vacuum.reset();nodes.reset();wled.reset();house.reset();
+      rooms.reset();world.leave();floor.reset();apartment.reset();
+      window.reloadDevicePanels();
+    }
+    window.cinemaUI?.adminEnded();
+  };
+  function renderAdmin(admin){
+    const enabled=!!admin?.active;
+    $("deviceAdmin").hidden=!admin;
+    $("deviceAdminPin").value=$("systemCode").value="";
+    $("systemUnlock").hidden=enabled;
+    if(enabled)$("systemUnlock").open=false;
+    $("deviceAdminTitle").textContent=admin?.system?"Systemadministrator":"Geräte als Admin";
+    $("deviceAdminState").textContent=enabled?
+      "Aktiv bis "+new Date(Date.now()+admin.seconds*1000).toLocaleTimeString("de-DE"):
+      admin?.configured?"Persönliche Stufe 4":"Adminzugang gesperrt";
+    $("deviceAdminHint").textContent=admin?.system?
+      "Mit B1-Anmeldecode bestätigt. Du kannst im aktuellen Projekt Geräte einrichten und direkt bedienen. KI und Automatik behalten ihre Grenzen.":
+      enabled?"Die persönliche Freigabe gilt für diesen Tab und dieses Projekt. KI und Automatik behalten ihre Grenzen.":
+      "Mit dem B1-Anmeldecode erhältst du Systemzugang. Alternativ kannst du als bestätigter Admin der Stufe 4 Geräte für 15 Minuten mit deinem persönlichen Code bedienen.";
+    $("deviceAdminProfile").hidden=enabled||!!admin?.configured;
+    $("deviceAdminLabel").hidden=$("deviceAdminUnlock").hidden=enabled||!admin?.configured;
+    $("deviceAdminLock").hidden=!enabled;
+    $("deviceAdminList").hidden=!enabled||!state.discovery?.level;
+    $("deviceSetupTitle").textContent=enabled?"Andere Zugänge und Automatik verwalten":"Lokale Geräteeinrichtung · Stufe 4";
+    $("deviceSetupHint").hidden=enabled;
+    $("deviceSetupRights").textContent=enabled?
+      "Du kannst die Geräte direkt bedienen. Gespeicherte Freigaben gelten zusätzlich für andere Zugänge oder nach Ende des Adminzugangs.":
+      "Einrichten allein erlaubt keine Bedienung. Als Admin kannst du Geräte direkt bedienen. Andere Zugänge und die Automatik einzeln freigeben.";
+  }
+  $("systemUnlock").ontoggle=()=>{
+    if(!$("systemUnlock").open)$("systemCode").value="";
+  };
+  $("systemCode").onkeydown=e=>{
+    if(e.key==="Enter"){e.preventDefault();$("systemConfirm").click();}
+  };
+  bind("systemConfirm",async()=>{
+    const project=state.project,mark=epoch;
+    const code=val("systemCode").trim();
+    $("systemCode").value="";
+    if(!code)throw new Error("Bitte den B1-Anmeldecode eingeben.");
+    const reply=await (await api("personal",{action:"system",project,code},ctrl.signal)).json();
+    if(!panel.open||mark!==epoch||state?.project!==project)return;
+    deviceAccess.accept(reply.deviceAdmin);
+    refresh();
+    await reload();
+    if(mark!==epoch||!state?.deviceAdmin?.system)return;
+    $("deviceAdminList").hidden?$("deviceAdminLock").focus():$("deviceAdminList").focus();
+    return "Systemadministrator aktiv. Die KI-Rechte bleiben unverändert.";
+  });
+  $("deviceAdminProfile").onclick=()=>{
+    if(!state||ctrl)return;
+    const project=state.project,mark=epoch;
+    if($("voiceOpen").hidden){
+      info("Die lokale Profilverwaltung ist nicht verfügbar.",true,$("deviceAdminProfile"));
+      return;
+    }
+    openSetting({project,topic:"deviceCode"});
+    if($("voicePanel").open)$("voicePanel").addEventListener("close",()=>{
+      if(panel.open&&mark===epoch&&state?.project===project&&panel.dataset.section==="nodes"){
+        run(async()=>{
+          await reload();
+          if(mark===epoch&&state?.deviceAdmin?.configured)$("deviceAdminPin").focus();
+        });
+      }
+    },{once:true});
+  };
+  $("deviceAdminPin").onkeydown=e=>{
+    if(e.key==="Enter"){e.preventDefault();$("deviceAdminUnlock").click();}
+  };
+  $("deviceAdminList").onclick=()=>{
+    const directory=$("discoveryPanel");
+    $("discoverySearch").focus({preventScroll:true});
+    directory.scrollIntoView({block:"start"});
+  };
+  bind("deviceAdminUnlock",async()=>{
+    const project=state.project,mark=epoch;
+    const pin=val("deviceAdminPin").trim();
+    $("deviceAdminPin").value="";
+    if(!/^[0-9]{4}[ -]?[0-9]{4}$/.test(pin))
+      throw new Error("Bitte den achtstelligen persönlichen Code eingeben.");
+    let reply;
+    try{reply=await (await api("personal",{action:"devices",project,pin},ctrl.signal)).json();}
+    catch(e){
+      if(e.name==="AbortError"||e.reason==="connectionLost")throw e;
+      throw new Error("Persönlichen Code und Adminprofil prüfen. Nach fünf Fehlversuchen fünf Minuten warten.");
+    }
+    if(!panel.open||mark!==epoch||state?.project!==project)return;
+    deviceAccess.accept(reply.deviceAdmin);
+    refresh();
+    await reload();
+    if(mark!==epoch||!state?.deviceAdmin?.active)return;
+    $("deviceAdminList").hidden?$("deviceAdminLock").focus():$("deviceAdminList").focus();
+    return "Adminzugang aktiv. Du kannst jetzt Geräte einrichten und direkt bedienen.";
+  });
+  async function endAdmin(){
+    try{await deviceAccess.lock();}
+    finally{await reload();}
+    return "Adminzugang beendet.";
+  }
+  bind("deviceAdminLock",endAdmin);
   function renderDeviceSetup(status){
     clearTimeout(setupTimeout);
+    if(state?.deviceAdmin?.active&&!state.deviceAdmin.system&&state.policy.level<4)status=null;
     const seconds=status?.seconds||0;
     if(!status){accessIntent=null;clearStationAccess();}
     clearAccessList();
@@ -398,6 +527,7 @@
     $("deviceSetup").hidden=!status;
     $("setupCodeLabel").hidden=$("deviceUnlock").hidden=seconds>0;
     $("deviceLock").hidden=!seconds;
+    $("deviceLock").textContent=state?.deviceAdmin?.active?"Adminzugang beenden":"Einrichtung beenden";
     $("setupRemaining").textContent=seconds?"Freigegeben bis "+new Date(Date.now()+seconds*1000).toLocaleTimeString("de-DE"):"";
     if(seconds)setupTimeout=setTimeout(()=>{
       renderDeviceSetup({seconds:0});
@@ -415,7 +545,7 @@
     return verb==="unlock"?"Lokale Einrichtung freigegeben.":"Lokale Einrichtung beendet.";
   }
   bind("deviceUnlock",()=>deviceSetup("unlock"));
-  bind("deviceLock",()=>deviceSetup("lock"));
+  bind("deviceLock",()=>state?.deviceAdmin?.active?endAdmin():deviceSetup("lock"));
   $("accessCheck").onclick=$("accessLimits").onclick=()=>window.goWorkspace("control");
   $("accessProfiles").onclick=()=>openSetting({project:state.project,topic:"rights"});
   const accessLabel=id=>$(id).selectedOptions[0]?.textContent||"";
@@ -449,6 +579,10 @@
         "Gesperrt · Zugang nicht verfügbar. Profil oder Terminal prüfen.";
       if(!actor.kinds.includes(device.kind)||!device.channels.includes(actor.channel))
         return "Gesperrt · Persönliches Recht oder geeigneter Zugang fehlt. Profil prüfen.";
+      if(automatic(actor)&&state.policy.level<4&&!grant)
+        return "Gesperrt · Neue Automatikfreigaben benötigen Projektstufe 4.";
+      if(actor.channel==="browser"&&state.deviceAdmin?.active&&!grant)
+        return "Adminzugang aktiv. Eine zusätzliche Browserfreigabe gilt auch ohne persönlichen Code innerhalb der Projektgrenzen.";
       if(device.kind==="tuya"&&device.level<device.minimum)
         return "Gesperrt · Für Tuya die Zuordnung sowie Projekt, Hausautomation, Geräte und Smart Home ab Stufe 3 prüfen.";
       if(device.level<device.minimum)
@@ -481,7 +615,7 @@
       $("accessState").dataset.blocked=message.startsWith("Gesperrt")?"yes":"no";
       $("accessLimits").hidden=!!scope||purpose.value!=="auto"||!message.startsWith("Gesperrt");
       $("accessProfiles").hidden=!!scope||purpose.value==="auto"||$("voiceOpen").hidden;
-      $("deviceAllow").disabled=!device||!actor||!!unchanged;
+      $("deviceAllow").disabled=!device||!actor||!!unchanged||automatic(actor)&&state.policy.level<4;
       $("accessNote").textContent=({
         auto:"Für bestätigte Regeln und Zeitaufträge. Auch Sauger und ESP dürfen dann innerhalb der bestätigten Grenzen ohne Rückfrage arbeiten. Keine Regel wird hier gestartet.",
         adapt:"Nur mit zusätzlicher Automatikfreigabe und Stufe 4. JARVIS darf für diese Leuchte aus bestätigten Beobachtungen selbst Dimmregeln anlegen und ändern.",
@@ -825,12 +959,13 @@
         $("aiRetest").disabled=reasons.length>0;
         $("aiRetestReason").textContent=reasons.length?"Neumessung gesperrt. "+reasons.join(" "):"";
         const inactive=p.planLimit<2;
-        $("aiSave").disabled=s.initiative.stopped||(inactive&&s.policy.level<4);
+        const canConfigure=s.policy.level===4||s.deviceAdmin?.system;
+        $("aiSave").disabled=s.initiative.stopped||(inactive&&!canConfigure);
         $("aiSaveReason").textContent=s.initiative.stopped?"Speichern gesperrt. Der Notstopp ist aktiv.":
           !inactive?"Die bestätigte Auswahl verändert keine Werkzeugrechte.":
-          "Aufträge wirksam auf "+p.planLimit+". "+(s.policy.level===4?
+          "Aufträge wirksam auf "+p.planLimit+". "+(canConfigure?
             "Du kannst die Vorgabe mit Anmeldecode speichern. Aktiv wird sie erst ab Stufe 2.":
-            "Speichern braucht Aufträge ab Stufe 2 oder die wirksame Projektstufe 4.");
+            "Speichern erfordert Systemzugang, Aufträge ab Stufe 2 oder die wirksame Projektstufe 4.");
         const asr=manager.speech,counts=asr?.counts;
         $("aiSpeech").textContent=counts?["Spracherkennung · "+(asr.available.includes("nano")?"Cohere Nano":"Whisper"),
           asr.available.includes("2b")?"Cohere 2B bereit":"","Nano "+counts.nano,"Zweitprüfung "+counts.second,
@@ -979,12 +1114,13 @@
   }
   function render(s,revisions){
     board.render(s);initiative.render(s);
+    renderAdmin(s.deviceAdmin);
     renderDeviceSetup(s.deviceSetup);
     stationPreview(s.stationRequest);
     withdrawal(s.deviceWithdrawal);
     $("accessReason").textContent=(s.initiative.stopped?"Notstopp aktiv. ":"")+
       "Wirksame Projektstufe "+s.policy.level+" · globale Obergrenze "+s.policy.maximum+
-      ". Neue Gerätefreigaben benötigen Projektstufe 4 im lokalen Browser außerhalb des Privatmodus."+
+      ". Wähle „Geräte als Admin“ mit B1-Anmeldecode oder persönlichem Code. Die bisherige Einrichtungsfreigabe erfordert Projektstufe 4." +
       (s.deviceWithdrawal?" Bestehende Rechte kannst du hier widerrufen.":"");
     if(panel.dataset.section==="assistance")assistant.enter();
     if(panel.dataset.section==="locations")locations.enter();
@@ -995,8 +1131,9 @@
     window.consoleUI.project(s);
     $("panic").disabled=$("applyCaps").disabled=s.initiative.stopped;
     rooms.render(s);
+    if(panel.dataset.section==="rooms")rooms.enter();
     eyes.render(s);
-    $("deskProject").textContent="B1  /  "+s.project+"  ·  Stufe "+s.policy.level;
+    $("deskProject").textContent="B1  /  "+s.project+"  ·  "+(s.deviceAdmin?.system?"Systemadministrator · KI-":"")+"Stufe "+s.policy.level;
     renderControl(s);
     extra.render(s);partner.render(s);vacuum.render(s);directory.render(s);nodes.render(s);wled.render(s);house.render(s);
     navigation.project(s.project);floor.render(s);apartment.render(s);

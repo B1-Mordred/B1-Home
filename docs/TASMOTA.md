@@ -18,7 +18,7 @@ docker run --rm -it --pull never --read-only --cap-drop ALL --security-opt no-ne
   --channel PMS5003.PM2.5 --channel PMS5003.PM10
 ```
 
-5. Unter **Arbeit → Geräte → Hausautomation** den Alias dem Raum zuordnen und die Werte kontrollieren. Für aktuelle Messwerte ist Stufe 3 erforderlich. Nach 90 Sekunden ohne neuen Messwert gilt er als veraltet. Ein Gerät mit selteneren Messungen zeigt zwischendurch Lücken. Ein Verbindungsverlust beendet den Empfänger. Zum Beenden Strg+C drücken.
+5. Unter **Projekte → Geräte → Hausautomation** den Alias dem Raum zuordnen und die Werte kontrollieren. Für aktuelle Messwerte ist Stufe 3 erforderlich. Nach 90 Sekunden ohne neuen Messwert gilt er als veraltet. Ein Gerät mit selteneren Messungen zeigt zwischendurch Lücken. Ein Verbindungsverlust beendet den Empfänger. Zum Beenden Strg+C drücken.
 
 ## Wassermelder
 

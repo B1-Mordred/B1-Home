@@ -84,7 +84,8 @@ class Catalogs:
     async def _configure(self, a, args, recheck):
         if (set(args) != {"id", "enabled", "night"} or not isinstance(args["id"], str)
                 or type(args["enabled"]) is not bool or type(args["night"]) is not bool
-                or args["night"] and not args["enabled"] or not a.setup()):
+                or args["night"] and not args["enabled"] or not a.setup()
+                or not self.d.owner_setup_eligible(a.project, a.session)):
             raise ValueError()
         p, sid = a.project, args["id"]
         shown = a.session.get("mediaCatalogs", {}).get(sid)

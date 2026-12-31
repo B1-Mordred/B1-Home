@@ -128,8 +128,11 @@ class Equipment:
     def available(self,p):
         return self.d.adapters.enabled and self.d.discovery.level(p)>=3
 
-    def rows(self,p):
-        if not self.available(p):
+    def rows(self, p, *, admin=None):
+        if admin:
+            if not (self.d.discovery.enabled and self.d.adapters.enabled):
+                return []
+        elif not self.available(p):
             return []
         from ..discovery.directory import read_snapshot
         try:
@@ -146,21 +149,21 @@ class Equipment:
             if "driver" not in item or key not in labels or labels[key][0]!=kind:
                 continue
             tool = "cinema" if item["driver"] in RECEIVERS else "adapters"
-            cap = min(self.d.discovery.level(p,kind), self.d.policy.limit(p,tool))
+            cap = 4 if admin else min(self.d.discovery.level(p,kind), self.d.policy.limit(p,tool))
             if cap>=3:
                 _,name,room = labels[key]
                 result.append(dict(device=key, project=p, name=name, room=room, cap=cap,
                                    driver=item["driver"], route=item["route"]))
         return result
 
-    def get(self,p,device):
-        row, = [r for r in self.rows(p) if r["device"]==device]
+    def get(self, p, device, *, admin=None):
+        row, = [r for r in self.rows(p, admin=admin) if r["device"]==device]
         return row
 
     async def request(self,p,s,a):
         c.fields(a["value"],("device","command") if a["verb"]=="receiver" else ("device",))
         dev = c.token(a["value"]["device"],64)
-        row = self.get(p,dev)
+        row = self.get(p, dev, admin=self.d.device_admin(p, s))
         permit = self.d.rights.browser(p,s,"equipment",row)
         if a["verb"]=="receiver" and row["driver"] in RECEIVERS:
             permit.check(row,4)

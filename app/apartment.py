@@ -41,7 +41,7 @@ def layout_sources(house, p, s):
     """Keep the editor independent of sensor readings and live device access."""
     if not house.can_configure(p, s):
         raise ValueError()
-    rooms, lights = catalog.inventory(house, p, manual=True)
+    rooms, lights = catalog.inventory(house, p, manual=True, session=s)
     _, existing = house.sources(p)
     rows = {k: row for k, row in existing.items() if row["level"] >= 2}
     for row in house.d.discovery.state(p, setup=s)["devices"]:

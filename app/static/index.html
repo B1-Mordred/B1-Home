@@ -595,6 +595,31 @@
   </section>
   <section id="nodes" hidden>
     <div class="nodeStrip"><div><small>B1 &nbsp; / &nbsp; <span data-product>JARVIS</span></small><h3>Wohnung und Geräte</h3></div><output id="nodeLink"></output></div>
+    <section id="deviceAdmin" class="card" hidden aria-labelledby="deviceAdminTitle" tabindex="-1">
+      <div class="row">
+        <h4 id="deviceAdminTitle">Geräte als Admin</h4>
+        <output id="deviceAdminState" role="status"></output>
+      </div>
+      <p id="deviceAdminHint">Mit dem B1-Anmeldecode oder dem persönlichen Code deines Adminprofils kannst du Geräte in diesem Tab bedienen. Die KI erhält keine weiteren Rechte.</p>
+      <div class="row">
+        <label id="deviceAdminLabel">Persönlicher Code
+          <input id="deviceAdminPin" type="password" inputmode="numeric" autocomplete="off" maxlength="9"
+                 placeholder="8 Ziffern" aria-describedby="deviceAdminHint">
+        </label>
+        <button id="deviceAdminUnlock" type="button" class="primary">Als Admin bedienen</button>
+        <button id="deviceAdminProfile" type="button">Persönlichen Code einrichten</button>
+        <button id="deviceAdminList" type="button" hidden>Zum Geräteverzeichnis</button>
+        <button id="deviceAdminLock" type="button" hidden>Adminzugang beenden</button>
+      </div>
+      <details id="systemUnlock" hidden>
+        <summary>Mit B1-Anmeldecode als Systemadministrator anmelden</summary>
+        <div class="row">
+          <label>B1-Anmeldecode<input id="systemCode" type="password" autocomplete="off"></label>
+          <button type="button" id="systemConfirm">Systemadministrator freischalten</button>
+        </div>
+        <small>Nur auf deinem eigenen Gerät. Gilt für diesen Tab bis zum Sperren, Neuladen oder Sitzungsende.</small>
+      </details>
+    </section>
     <details id="house" hidden>
       <summary>Hausautomation <span id="houseCount"></span></summary>
       <div class="haTop"><div><small><span data-product>JARVIS</span> · LOKAL</small><h3>Wohnung im Überblick</h3></div>
@@ -668,9 +693,9 @@
       </div>
     </section>
     <details id="deviceSetup" hidden>
-      <summary>Lokale Geräteeinrichtung · Stufe 4</summary>
-      <p>Für fünf Minuten in diesem Projekt Geräte zuordnen und Grenzen speichern. Bei der Auswahl eines Geräts kann JARVIS dessen Verbindung prüfen. Die Mediathek hat eine eigene Bestätigung.</p>
-      <p>Einrichten erlaubt keine Bedienung. Für jedes Gerät den Browser, das feste Terminal, ein Stimmprofil oder die Automatik einzeln freigeben.</p>
+      <summary id="deviceSetupTitle">Lokale Geräteeinrichtung · Stufe 4</summary>
+      <p id="deviceSetupHint">Für fünf Minuten in diesem Projekt Geräte zuordnen und Grenzen speichern. Bei der Auswahl eines Geräts kann JARVIS dessen Verbindung prüfen. Die Mediathek hat eine eigene Bestätigung.</p>
+      <p id="deviceSetupRights">Einrichten allein erlaubt keine Bedienung. Als Admin kannst du Geräte direkt bedienen. Andere Zugänge und die Automatik einzeln freigeben.</p>
       <div class="row">
         <label id="setupCodeLabel">Lokaler Anmeldecode<input id="deviceCode" type="password" maxlength="64" autocomplete="off"></label>
         <button id="deviceUnlock">Einrichtung freigeben</button>
@@ -2453,6 +2478,7 @@
 <dialog id="management" aria-labelledby="manageTitle">
   <header class="manageBar">
     <div><small>JARVIS</small><h2 id="manageTitle">Verwaltung</h2></div>
+    <button id="manageAdminLock" type="button" hidden>Adminzugang beenden</button>
     <button id="manageStop" type="button" hidden>Notstopp</button>
     <button id="manageClose" type="button" aria-label="Verwaltung schließen">Schließen</button>
   </header>
@@ -2488,7 +2514,8 @@
     <p id="lanLogin">Über den LAN-Proxy bitte mit Code anmelden. Die Browserfreigabe funktioniert dort nur, wenn der Proxy auch den Browsernachweis weitergibt.</p></div>
   <form id="login">
     <label>Anmeldecode<input id="code" type="password" autocomplete="current-password" required></label>
-    <button>Mit Code anmelden →</button><small>Alternativ den Code mit <code>./b1 login</code> im Terminal anzeigen.</small>
+    <button>Mit Code anmelden →</button>
+    <small>Auf dem lokalen B1 öffnet der Code die Verwaltung und Gerätebedienung als Systemadministrator. Nur auf deinem eigenen Gerät verwenden. Code am B1 mit <code>./b1 login</code> anzeigen.</small>
     <p id="autherror" role="alert"></p>
     <details id="terminalDownloads">
       <summary>Terminal herunterladen</summary>
@@ -2507,7 +2534,8 @@
     <button id="personalUnlock" type="button" class="primary" hidden>Entsperren</button>
     <button id="personalLock" type="button" hidden>Jetzt sperren</button>
   </div>
-  <small>Gib den persönlichen Code nur hier ein. Tippe eindeutige Befehle im Chat mit Modellwahl „Automatisch“ selbst ein. Eingefügter Text erhält keine persönliche Freigabe.</small>
+  <small>Stufe 4 ist Admin. Ohne Systemzugang öffnest du mit deinem persönlichen Code auch die Gerätebedienung für 15 Minuten. Einen aktiven Systemzugang sperrst du separat unter Verwaltung.</small>
+  <small>Gib den persönlichen Code nur in den vorgesehenen Feldern ein. Tippe eindeutige Befehle im Chat mit Modellwahl „Automatisch“ selbst ein. Eingefügter Text erhält keine persönliche Freigabe.</small>
   <small>Nach 15 Minuten ohne Eingabe, bei Abmeldung oder Projektwechsel sperrt JARVIS den Zugang.</small>
 </dialog>
 <dialog id="voicePanel" aria-labelledby="voiceTitle">
@@ -2568,7 +2596,7 @@
     <div class="capgrid">
       <label>Name oder Kürzel<input id="voiceName" maxlength="36" autocomplete="off"></label>
       <label>Persönliche Stufe<select id="voiceLevel"></select></label>
-      <label>Rolle<select id="voiceRole"><option value="guest">Gast · bis 2</option><option value="family">Familie · bis 3</option><option value="admin">Administrator · bis 4</option></select></label>
+      <label>Profilgrenze<select id="voiceRole"><option value="guest">Bis Stufe 2</option><option value="family">Bis Stufe 3</option><option value="admin">Bis Stufe 4</option></select></label>
     </div>
     <p>„Gespräch und Rückfragen“ behält drei Antworten für drei Minuten im Arbeitsspeicher. Der längere Verlauf erlaubt zwölf Antworten für zehn Minuten. „Gespräch mitnehmen“ und „Gespräch hier fortsetzen“ benötigen beide Freigaben und dieselbe Stimme. Bei einem Raumterminal ist jede Frage erneut vollständig zu sprechen.</p>
     <p>Die Freigaben gelten für dieses Stimmprofil im gesamten Projekt. Automatische Websuche übermittelt auch ohne Suchbefehl öffentliche Suchbegriffe. Mit dem Recht Websuche ab Stufe 3 ist sie voreingestellt. Du kannst sie im erweiterten Dialog abwählen. Kalender, Aufgaben und Projektwissen können im Raum mitgehört werden.</p>
@@ -2657,6 +2685,7 @@
     <div class="cinemaLine" id="cinemaDevice"></div>
   </div>
   <p id="cinemaAccessHint" hidden>Kopplung und Bibliothekszugriff allein erlauben keine Wiedergabe auf einem Fernseher. Jedes Gerät braucht eine eigene Bedienfreigabe für diesen Browser und das aktuelle Projekt.</p>
+  <p id="cinemaAdminHint" hidden>Wenn nur der Adminzugang die Wiedergabe erlaubt, endet sie mit diesem Zugang. Lass diesen Tab geöffnet.</p>
   <div id="cinemaNow"></div>
   <form id="cinemaForm" class="cinemaLine">
     <input id="cinemaSearch" type="search" aria-label="Suche" maxlength="150" placeholder="Titel, Schauspieler, Genre, Jahr …">
@@ -2680,7 +2709,7 @@
   </section>
   <div id="cinemaGrid"></div>
   <div class="cinemaLine"><button id="cinemaPrev">Zurück</button><output id="cinemaCount"></output><button id="cinemaNext">Weiter</button></div>
-  <details><summary>Einrichtung und Sprachrechte</summary>
+  <details id="cinemaSetupHelp"><summary>Einrichtung und Sprachrechte</summary>
     <p>Über „Gerät oder Quelle hinzufügen“ Fernseher, Lautsprecher und Bibliotheken verwalten. Unter <strong>Stimmen</strong> die Mediathek freigeben. Im Assistenten die gewünschten Profile für Quelle und Wiedergabeziel auswählen.</p>
     <small id="cinemaProfiles"></small>
     <p>„Spiele Interstellar auf dem TV im Wohnzimmer ab“ funktioniert direkt. Für freie Formulierungen unter <strong>Stimmen</strong> zusätzlich die lokale KI für Medienbefehle erlauben. Planung und Modellwahl benötigen mindestens Stufe 3.</p>

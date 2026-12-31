@@ -1,10 +1,10 @@
 # WLED-Licht auf B1
 
-**Die lokale Erkennung ist standardmäßig aktiv.** JARVIS findet WLED-Controller per mDNS. Ein Eintrag mit IP-Adresse ist für diese Geräte überflüssig. Licht ist als unkritisch eingestuft. Berechtigte Personen können ab Stufe 2 direkt schalten. Erkennen und Benennen verändern den Lichtzustand nicht. Für die Bedienung jede Leuchte unter **Arbeit → Geräte** [einzeln freigeben](WERKZEUGSTUFEN.md#bedienung-und-automatik).
+**Die lokale Erkennung ist standardmäßig aktiv.** JARVIS findet WLED-Controller per mDNS. Ein Eintrag mit IP-Adresse ist für diese Geräte überflüssig. Licht ist als unkritisch eingestuft. Berechtigte Personen können ab Stufe 2 direkt schalten. Erkennen und Benennen verändern den Lichtzustand nicht. Für die Bedienung jede Leuchte unter **Projekte → Geräte** [einzeln freigeben](WERKZEUGSTUFEN.md#bedienung-und-automatik).
 
 ## Einrichtung mit niedrigen Werkzeuggrenzen
 
-Unter **Arbeit → Geräte → Lokale Geräteeinrichtung · Stufe 4** kannst du für fünf Minuten die Zuordnung freigeben. Die Vorschau der Kopplung prüft die Verbindung zum ausgewählten Controller. Name, Raum, Helligkeitsgrenze und Gerätestufe einzeln prüfen und die Zuordnung mit dem lokalen Anmeldecode bestätigen. Eine Umbenennung kann die bisherige Gerätegrenze beibehalten, auch wenn WLED inzwischen niedriger eingestellt ist. Der [Überblick zu den Werkzeugstufen](WERKZEUGSTUFEN.md) erläutert, wie sich das auf die Bedienung auswirkt.
+Über **[Geräte als Admin](VERWALTUNG.md#geräte-als-admin)** kannst du die Leuchten direkt einrichten und bedienen. Unter **Projekte → Geräte → Lokale Geräteeinrichtung · Stufe 4** kannst du für fünf Minuten die Zuordnung freigeben. Die Vorschau der Kopplung prüft die Verbindung zum ausgewählten Controller. Name, Raum, Helligkeitsgrenze und Gerätestufe einzeln prüfen und die Zuordnung mit dem lokalen Anmeldecode bestätigen. Eine Umbenennung kann die bisherige Gerätegrenze beibehalten, auch wenn WLED inzwischen niedriger eingestellt ist. Der [Überblick zu den Werkzeugstufen](WERKZEUGSTUFEN.md) erläutert, wie sich das auf die Bedienung auswirkt.
 
 ## Nach dem Update
 
@@ -17,7 +17,7 @@ Unter **Arbeit → Geräte → Lokale Geräteeinrichtung · Stufe 4** kannst du 
    ```
 
    Das Image enthält die Python-Pakete für mDNS. Der Bau kann Paketquellen benötigen. Für ein abgeschottetes System vorher das fertig gebaute Image übertragen. Der Offline-Start lädt keine Pakete oder Images nach.
-3. Das gewünschte Projekt öffnen. Unter **Arbeit → Geräte → WLED** werden neue Geräte nach dem ersten Suchlauf sichtbar. Die Liste zeigt RGB oder RGBW, Pixelzahl, gemeldete Effekte und den Verbindungsstatus. Für eine unverbindliche Kontrolle **Status lesen** oder **Vorschau** wählen.
+3. Das gewünschte Projekt öffnen. Unter **Projekte → Geräte → WLED** werden neue Geräte nach dem ersten Suchlauf sichtbar. Die Liste zeigt RGB oder RGBW, Pixelzahl, gemeldete Effekte und den Verbindungsstatus. Für eine unverbindliche Kontrolle **Status lesen** oder **Vorschau** wählen.
 4. Zum Benennen als verifizierter Administrator „Suche WLED-Leuchten“ sagen. JARVIS nennt die vorläufige Bezeichnung und Pixelzahl und fragt nach Name und Raum. Antworte zum Beispiel mit „Eckleuchte im Wohnzimmer“. In der Oberfläche lassen sich Name und Raum unter **Leuchten und Grenzen → Auswahl ändern** bearbeiten.
 
 ### Welches Projekt erhält die Leuchte?
@@ -67,7 +67,7 @@ Unter **Stimmen → Bearbeiten** ist das eigene Recht **WLED-Licht direkt steuer
 
 ## Mehrere Controller gemeinsam schalten
 
-Unter **Arbeit → Geräte → Hausautomation** lassen sich einzelne Lichtbilder, Farben, Dimmen und Ausschalten in einer [Gruppenszene](JARVIS-13.0.md) kombinieren. „Hey Jarvis, aktiviere die Gruppenszene Kino“ startet sie mit dem persönlichen WLED-Recht.
+Unter **Projekte → Geräte → Hausautomation** lassen sich einzelne Lichtbilder, Farben, Dimmen und Ausschalten in einer [Gruppenszene](JARVIS-13.0.md) kombinieren. „Hey Jarvis, aktiviere die Gruppenszene Kino“ startet sie mit dem persönlichen WLED-Recht.
 
 ## Effekte und Lichtbilder
 
@@ -88,7 +88,7 @@ Warmweiß verwendet den separaten Weißkanal. Die Farbtemperatur bestimmt der St
 | 3 | Einmalig nach 1–180 Minuten ausschalten |
 | 4 | Ein gespeichertes Lichtbild einmalig nach 1–180 Minuten starten, nach Vorschau und Bestätigung mit Anmeldecode |
 
-Manuell gelten die globale Grenze, Projekt, Gerätestufe und persönliche Gerätefreigabe. Für die Automatik zählen zusätzlich die Einzelzulassung der Leuchte für Automatik und die Werkzeuggrenzen für WLED, Geräte und Smart Home. Für Sprache kommen Sprachstufe und Profil hinzu. Zeitaufträge brauchen außerdem die Freigabe für Regeln und aktive Automatisierung. Je Leuchte bleibt höchstens ein Zeitauftrag im Arbeitsspeicher. Ein neuer Zeitauftrag ersetzt den bisherigen. Schalten über JARVIS, Projektwechsel, Privatmodus und Neustart verwerfen offene Aufträge. Wenn du nur das persönliche Browser- oder Stimmrecht entziehst, bleibt ein bereits eingerichteter Ausschalttimer bestehen. Um ihn zu stoppen, brich den Zeitauftrag ab. Bei Fälligkeit prüft JARVIS die ursprüngliche Automatikfreigabe der Leuchte und die Projektversion erneut. Nach einem Widerruf dieser Automatikfreigabe bleibt der alte Auftrag auch bei erneuter Freigabe wirkungslos. Es gibt kein nachträgliches Ausführen verpasster Termine. Manuelle Geräteverwaltung, Änderungen an Grenzen und das Speichern oder Löschen von Lichtbildern erfordern den Anmeldecode. Die erstmalige Namens- und Raumzuordnung per Sprache ist verifizierten Administratoren vorbehalten. Der globale Notstopp verwirft alle Aufträge und versucht, alle gebundenen Leuchten auszuschalten.
+Mit persönlichem Adminzugang gelten für Handbedienung und Gruppenszenen die Zuordnung und Grenzen jeder Leuchte. Für reguläre Einzelrechte gelten die globale Grenze, Projekt, Gerätestufe und persönliche Gerätefreigabe. Für die Automatik zählen zusätzlich die Einzelzulassung der Leuchte für Automatik und die Werkzeuggrenzen für WLED, Geräte und Smart Home. Für Sprache kommen Sprachstufe und Profil hinzu. Zeitaufträge brauchen außerdem die Freigabe für Regeln und aktive Automatisierung. Je Leuchte bleibt höchstens ein Zeitauftrag im Arbeitsspeicher. Ein neuer Zeitauftrag ersetzt den bisherigen. Schalten über JARVIS, Projektwechsel, Privatmodus und Neustart verwerfen offene Aufträge. Wenn du nur das persönliche Browser- oder Stimmrecht entziehst, bleibt ein bereits eingerichteter Ausschalttimer bestehen. Um ihn zu stoppen, brich den Zeitauftrag ab. Bei Fälligkeit prüft JARVIS die ursprüngliche Automatikfreigabe der Leuchte und die Projektversion erneut. Nach einem Widerruf dieser Automatikfreigabe bleibt der alte Auftrag auch bei erneuter Freigabe wirkungslos. Es gibt kein nachträgliches Ausführen verpasster Termine. Manuelle Geräteverwaltung, Änderungen an Grenzen und das Speichern oder Löschen von Lichtbildern erfordern den Anmeldecode. Die erstmalige Namens- und Raumzuordnung per Sprache ist verifizierten Administratoren vorbehalten. Der globale Notstopp verwirft alle Aufträge und versucht, alle gebundenen Leuchten auszuschalten.
 
 ## Netzwerk und Fehlerfälle
 

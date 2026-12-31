@@ -42,6 +42,14 @@ class Displays:
 
     def connection_allowed(self, r, pending):
         p, s = r["p"], r["s"]
+        if pending and r.get("pairing_admin"):
+            # A terminal exchanges its one-use proof outside the browser request.
+            # Only finish this registration while its original grant is still valid.
+            try:
+                r["pairing_admin"].verify(self.w.d, p, s)
+            except (ValueError, KeyError, TypeError):
+                return False
+            return self.w.enabled and r.get("fixed") is True
         if pending and r.get("fixed") and stations.can_configure(self.w, p, s):
             return True
         if not self.w.valid(p, s):
@@ -224,6 +232,8 @@ class Displays:
                 epoch=self.w.epoch(p),
                 identity=secrets.token_hex(16),
             )
+            if a.get("fixed") and (admin := self.w.d.device_admin(p, s)):
+                self.waiting[digest]["pairing_admin"] = admin
             if "request" in a:
                 return dict(text="Anfrage bestätigt. Die Ansicht separat freigeben.")
             return dict(text="Einmalcode · 120 Sekunden gültig", pair=code)
@@ -740,6 +750,7 @@ class Displays:
                 r = self.register_local(data, now)
             else:
                 r = self.waiting.pop(digest)
+                r.pop("pairing_admin", None)
             token = secrets.token_urlsafe(32)
             digest = c.digest(token.encode())
             # A reused terminal ID can never inherit a live microphone selection.

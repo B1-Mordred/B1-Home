@@ -69,7 +69,7 @@ window.locationsUI=({panel,sendAction,confirmAction,bind,options,block,busy})=>{
     if(view.setupOnly){
       clear();
       $("siteConfigure").hidden=false;
-      viewState($("siteStatus"),"Stufe 4 · Mit dem Anmeldecode kannst du das lokale Profil einrichten. Abrufe bleiben gesperrt.","empty");
+      viewState($("siteStatus"),"Mit dem Anmeldecode kannst du das lokale Profil verwalten. Abrufe bleiben gesperrt.","empty");
       return;
     }
     version=view.version;
@@ -174,6 +174,7 @@ window.locationsUI=({panel,sendAction,confirmAction,bind,options,block,busy})=>{
     version=data.version;
     slots([...new Set([...data.slots,slot])]);
     $("siteConfigure").hidden=true;
+    $("siteDelete").hidden=!data.canDelete;
     field("mode").disabled=field("precise").disabled=true;
     field("mode").value="local";
     viewState($("siteStatus"),"Nur auf B1 speichern. Zum Speichern erneut den Anmeldecode eingeben.","empty");

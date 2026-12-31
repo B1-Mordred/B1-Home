@@ -6,7 +6,7 @@ import re
 import secrets
 import time
 
-from .. import authority
+from .. import authority, device_admin
 from . import feeds, geo, queries, outlook
 from .update import Updater
 
@@ -267,8 +267,11 @@ class Locations(Updater):
         return cfg["city"]+" · "+body
 
     def local_editor(self,p,s):
-        return (self.d.policy.limit(p,"location")<2 and self.d.policy.view(p)["level"]==4
-                and self.d.owner_setup_eligible(p,s))
+        return self.d.policy.limit(p,"location")<2 and self.d.manual_setup_eligible(p,s)
+
+    def require_delete(self,p,s,profile):
+        if not (profile and profile["mode"]=="local" and device_admin.system(self.d,p,s)):
+            self.d.policy.require(p,"location",2)
 
     async def request(self,p,s,a):
         slot=slot_name(a["slot"])
@@ -282,7 +285,8 @@ class Locations(Updater):
             guard(self.d.front,a.get("code",""))
             if cfg and cfg["mode"]!="local":
                 raise Problem("Bestehende Abruffreigabe zuerst in den Standortrechten prüfen.")
-            return dict(version=ver,config=cfg,slots=[row[0] for row in self.db.execute(
+            return dict(version=ver,config=cfg,canDelete=bool(cfg and device_admin.system(self.d,p,s)),
+                        slots=[row[0] for row in self.db.execute(
                 "SELECT slot FROM locations WHERE project=? ORDER BY slot",(p,))])
         if a.get("version")!=ver:
             raise Problem("Standort wurde geändert. Bitte neu laden.")
@@ -336,7 +340,7 @@ class Locations(Updater):
                 detail+="\nLokale Projekthinweise aktiviert."
             detail+="\nBisherige Standortdaten und Abrufe ersetzen. Adresse und PLZ bleiben lokal."
         elif verb=="delete" and cfg:
-            self.d.policy.require(p,"location",2)
+            self.require_delete(p,s,cfg)
             new=None
             detail=slot+" · Standort und abgerufene Daten löschen?"
         else:
@@ -348,12 +352,13 @@ class Locations(Updater):
 
     def commit(self,p,s,payload,data):
         slot,ver,raw=payload
-        if self.get(p,slot)[0]!=ver:
+        current,_,existing=self.get(p,slot)
+        if current!=ver:
             raise Problem("Veraltete Vorschau. Bitte neu laden.")
         guard(self.d.front,data.get("code",""))
         cfg=json.loads(raw)
         if cfg is None:
-            self.d.policy.require(p,"location",2)
+            self.require_delete(p,s,existing)
             self.d.require_owner_session(p,s)
             if self.d.initiative.private(p):
                 raise ValueError()

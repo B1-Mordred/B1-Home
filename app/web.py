@@ -7,7 +7,7 @@ import json
 import os
 from pathlib import Path
 import secrets
-from . import terminal_downloads, browser_access, character, storage, public_lookup, model_status
+from . import authority, device_admin, terminal_downloads, browser_access, character, storage, public_lookup, model_status
 from .initiative import WHY
 from .inventory import commands as stock, Problem as StockProblem
 from .world import model as world_model
@@ -152,6 +152,7 @@ class Front:
         if s.get("deviceBrowser") and not hmac.compare_digest(
                 s["deviceBrowser"], self.browsers.controller(request.host, request.cookies.get(browser_access.DEVICE_COOKIE, ""))):
             s.pop("deviceBrowser", None)
+            device_admin.end(s)
             s.pop("deviceGrant", None)
             self.speakers.codes.close(s)
         if self.desk and s.get("learningBrowser"):
@@ -160,6 +161,9 @@ class Front:
                 self.desk.dialog_learning.detach(s)
                 s.pop("learningBrowser", None)
         request[SID] = sid
+        if request.path in device_admin.ROUTES or request.path.startswith("/api/cinema/art/"):
+            with device_admin.select(s, request.headers.get("X-B1-Devices", "")):
+                return await handler(request)
         return await handler(request)
 
     def session_valid(self, session):
@@ -203,9 +207,9 @@ class Front:
         if not hmac.compare_digest(str(value).encode(), self.login_key.encode()):
             self.fails.append(now)
             return fail(401, "Anmeldecode ungültig.")
-        return self.open_session(req)
+        return self.open_session(req, code_login=True)
 
-    def open_session(self, req, browser=None):
+    def open_session(self, req, browser=None, *, code_login=False):
         now = time.monotonic()
         sid = secrets.token_hex(32)
         for k, s in list(self.sessions.items()):
@@ -216,13 +220,22 @@ class Front:
         self.sessions[sid] = self.new_session()
         if browser:
             self.sessions[sid]["browser"] = browser
-        resp = web.json_response({"ok": True})
-        resp.set_cookie("b1home", sid, httponly=True, samesite="Strict", max_age=43200)
+        result = {"ok": True}
         if self.desk and not self.remote:
             token = req.cookies.get(browser_access.DEVICE_COOKIE, "")
             if not self.browsers.controller(req.host, token):
                 token = secrets.token_hex(32)
-            self.sessions[sid]["deviceBrowser"] = self.browsers.controller(req.host, token)
+            session = self.sessions[sid]
+            session["deviceBrowser"] = self.browsers.controller(req.host, token)
+            if code_login and browser is None:
+                try:
+                    result["deviceAdmin"] = device_admin.begin_system(self.desk, session)
+                except ValueError:
+                    # Emergency stop and privacy must not block logging in to manage B1.
+                    pass
+        resp = web.json_response(result, headers={"Cache-Control": "no-store"})
+        resp.set_cookie("b1home", sid, httponly=True, samesite="Strict", max_age=43200)
+        if self.desk and not self.remote:
             resp.set_cookie(browser_access.DEVICE_COOKIE, token, path="/api", max_age=31536000,
                             httponly=True, samesite="Strict")
             self.desk.dialog_learning.resume(self.sessions[sid], req, resp)
@@ -232,6 +245,11 @@ class Front:
         sid = req[SID]
         if self.sessions[sid]["busy"]:
             return fail(409, "Bitte zuerst die Antwort abbrechen.")
+        admin = None
+        if self.desk and req.path == "/api/reset":
+            session = self.sessions[sid]
+            with device_admin.select(session, req.headers.get("X-B1-Devices", "")):
+                admin = device_admin.current(self.desk, session["project"], session)
         self.rooms.revoke(sid=sid)
         self.speakers.lock(sid=sid)
         obj = self.sessions.pop(sid)
@@ -247,6 +265,12 @@ class Front:
             if self.desk and obj.get("learningSaved"):
                 self.sessions[sid]["voiceMemory"] = False
                 self.desk.dialog_learning.restore(self.sessions[sid])
+            if isinstance(admin, device_admin.SystemAdmin):
+                self.sessions[sid]["expiry"] = obj["expiry"]
+                try:
+                    device_admin.new_dialog(self.desk, self.sessions[sid], admin)
+                except ValueError:
+                    pass
         response = web.json_response({"ok": True})
         if req.path == "/api/logout":
             if self.desk and obj.get("learningBrowser"):
@@ -344,6 +368,7 @@ class Front:
                     data["newDevices"] = notice
                 media = self.desk.cinema
                 project = session["project"]
+                data["deviceAdmin"] = device_admin.status(self.desk, project, session)
                 if media.enabled and (self.desk.policy.limit(project,"cinema")>=2 or self.desk.rights.media(project,session)) and not self.desk.initiative.private(project):
                     data["cinema"] = {"project":session["project"],"playing":bool(media.local(session))}
                     if setup:=session.pop("mediaSetupCue",None):
@@ -356,8 +381,7 @@ class Front:
                             cue[1].check()
                             if cue[0]>time.monotonic():data["cinema"]["choices"]=cue[2]
                         except ValueError:pass
-                    if reason:=media.setup_block(session):
-                        data["cinema"]["setupBlock"]=reason
+                    data["cinema"].update(media.setup_info(session))
                 elif media.enabled and self.desk.owner_setup_eligible(project,session):
                     data["cinema"]={"project":project,"setupOnly":True}
                 data["dialogLearning"]=self.desk.dialog_learning.state(session["project"],session)
@@ -411,6 +435,19 @@ class Front:
             if req[SID] == "device" or not self.desk or self.remote:
                 raise ValueError()
             data = await req.json()
+            if data == {"action": "endDevices"}:
+                device_admin.end(session, proof=req.headers.get("X-B1-Devices", ""))
+                return web.json_response({"locked": True}, headers={"Cache-Control": "no-store"})
+            if isinstance(data, dict) and data.get("action") == "system":
+                try:
+                    if (set(data) != {"action", "project", "code"} or not isinstance(data["code"], str)
+                            or data["project"] != session["project"]):
+                        raise ValueError()
+                    authority.credentials(self, data["code"])
+                    grant = device_admin.begin_system(self.desk, session)
+                except ValueError:
+                    return fail(403, "B1-Anmeldecode, Projekt, Privatmodus und Notstopp prüfen.")
+                return web.json_response({"deviceAdmin": grant}, headers={"Cache-Control": "no-store"})
             result = await self.speakers.codes.request(session["project"], session, session, data)
             return web.json_response(result, headers={"Cache-Control": "no-store"})
         except desk.ERRORS:

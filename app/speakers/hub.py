@@ -13,7 +13,7 @@ from contextlib import contextmanager, suppress
 import aiohttp
 from aiohttp import web
 
-from .. import authority, character, storage
+from .. import authority, character, device_admin, storage
 from ..common import fail
 from ..dialogue import NoFinalAnswer
 from ..cameras import speech
@@ -456,6 +456,9 @@ class Speakers:
             p = self.local(sid)
             if data.get("project") != p:
                 raise ValueError()
+            if action in ("list", "speechLevel"):
+                with device_admin.select(self.front.sessions[sid], req.headers.get("X-B1-Devices", "")):
+                    return web.json_response(await self.manage(sid, p, action, data))
             return web.json_response(await self.manage(sid, p, action, data))
         except SpeakerUnavailable:
             return fail(503, "Lokaler Sprecherdienst oder Modell für die Stimmprüfung noch nicht bereit. Später erneut prüfen.")

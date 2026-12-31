@@ -50,7 +50,7 @@ class Engine:
         self.next_check = {}
         self.clock = twin.clock
 
-    def manual_level(self, p):
+    def manual_level(self, p, s=None):
         if (
             not self.enabled
             or self.d.front.remote
@@ -58,6 +58,8 @@ class Engine:
             or self.d.initiative.private(p)
         ):
             return 0
+        if s and self.d.device_admin(p, s):
+            return 4
         return self.d.policy.view(p)["level"]
 
     def level(self, p):
@@ -143,7 +145,7 @@ class Engine:
         if (
             s.get("project") != p
             or s.get("private")
-            or (self.manual_level(p) if manual else self.level(p)) < n
+            or (self.manual_level(p, s) if manual else self.level(p)) < n
             or s.get("expiry", float("inf")) <= time.monotonic()
             or "browser" in s
             and not self.d.front.session_valid(s)
@@ -433,7 +435,7 @@ class Engine:
                 or epoch != self.d.policy.view(p)["epoch"]
             ):
                 raise ValueError()
-            _, devices = catalog.inventory(self, p, manual=rule is None)
+            _, devices = catalog.inventory(self, p, manual=rule is None, session=s if rule is None else None)
             rows = self.resolve(p, scene, devices, need)
             for row in rows:
                 dev = row["device"]

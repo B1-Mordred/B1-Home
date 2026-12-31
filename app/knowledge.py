@@ -8,7 +8,7 @@ import os
 from pathlib import Path
 import re
 import secrets
-from . import storage
+from . import device_admin, storage
 import time
 
 import aiohttp
@@ -137,11 +137,16 @@ async def embed(texts,kind):
     return data
 
 
-def reset(session):
+def reset(session, *, source_change=False):
+    # Switching memory domains clears every conversation-bound capability.
+    # A direct B1 login belongs to the browser session, not the dialogue.
+    if not (source_change and isinstance(session.get("deviceAdmin"), device_admin.SystemAdmin)):
+        device_admin.end(session)
+        session.pop("deviceGrant", None)
+    session.pop("adminPreview", None)
     session.pop("mediaGrant", None)
     session.pop("mediaProfiles", None)
     session.pop("mediaCatalogs", None)
-    session.pop("deviceGrant", None)
     session.pop("personalAccess", None)
     session.pop("personalAttempt", None)
     session.pop("stationRequest", None)
@@ -294,7 +299,7 @@ class Knowledge:
                      (source=="typed" or source=="voice" and session["voiceMemory"]))
         # Do not let private or pasted material flow into a later training trace.
         if session.get("activeSource") not in (None,allowed):
-            reset(session)
+            reset(session, source_change=True)
         session["activeSource"]=allowed
         return allowed
 
@@ -407,12 +412,21 @@ class Knowledge:
             p=memory.project(data["project"])
             if any(type(data.get(k)) is not bool for k in ("private","voiceMemory")):
                 raise ValueError()
+            # Only the actively confirmed tab can carry a B1 login through
+            # its deliberate project selection. Never re-use a project grant.
+            renew = False
+            if ("expected" in data and not data["private"] and not session["private"]
+                    and getattr(self.front, "desk", None) and isinstance(session.get("deviceAdmin"), device_admin.SystemAdmin)):
+                with device_admin.select(session, req.headers.get("X-B1-Devices", "")):
+                    renew = device_admin.system(self.front.desk, scope, session)
             if data["private"]:
                 for state in self.front.sessions.values():
                     if state.get("project") in (scope,p):
                         state.pop("mediaGrant",None)
                         state.pop("mediaProfiles",None)
                         state.pop("mediaCatalogs",None)
+                        device_admin.end(state)
+                        state.pop("personalAttempt",None)
                         state.pop("deviceGrant",None)
                         state.pop("stationRequest",None)
                         if getattr(self.front,"desk",None):
@@ -459,7 +473,13 @@ class Knowledge:
             session.update(project=p,private=data["private"],voiceMemory=voice)
             if learning and p!=scope and not session["private"]:
                 learning.restore(session)
-            return web.json_response(self.status(session))
+            result = self.status(session)
+            if renew:
+                try:
+                    result["deviceAdmin"] = device_admin.begin_system(self.front.desk, session)
+                except ValueError:
+                    pass
+            return web.json_response(result, headers={"Cache-Control": "no-store"})
         if session["private"]:
             return fail(403,"Privates Gespräch.")
         if self.store.policy.limit(scope,"memory")<2:

@@ -111,7 +111,7 @@ window.initiativeUI=({panel,sendAction,confirmAction,action,bind,options,block,r
   bind("initQuiet",()=>pause({minutes:60}),true);
   function render(s){
     state=s.initiative;
-    ownerSetup=!!s.deviceSetup;
+    ownerSetup=!!s.deviceSetup&&(s.policy.level===4||s.deviceAdmin?.system);
     const q=state.config, cap=Math.min(s.policy.level,s.policy.tools.initiative,s.policy.tools.rules);
     $("initMode").textContent=state.stopped?"Globaler Notstopp":!state.available?"Deaktiviert":
       !state.active?"Pausiert":(q.simulate?"Simulation":"Aktivbetrieb")+" · Stufe "+q.cap;

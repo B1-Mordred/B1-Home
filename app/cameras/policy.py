@@ -27,12 +27,20 @@ class Grant:
     quiet: tuple = (22, 7)
     maximum: int = 2
     linger: int = 10
+    admin: object = None
 
 
-def permitted(desk, p, selected, cap):
+MANUAL = frozenset({"video", "listen", "talk", "ptz"})
+
+
+def permitted(desk, p, selected, cap, *, admin=None):
     level = authority.level(cap)
     for flag in selected:
-        desk.policy.require(p, "cameras", config.FLAGS[flag], level)
+        if admin and selected <= MANUAL:
+            if level < config.FLAGS[flag]:
+                raise ValueError()
+        else:
+            desk.policy.require(p, "cameras", config.FLAGS[flag], level)
     if "detect" in selected:
         if not vision.enabled():
             raise ValueError()
@@ -49,14 +57,16 @@ def permitted(desk, p, selected, cap):
         desk.policy.require(p, "rules", config.FLAGS[flag], level)
 
 
-def grant(desk, scope, device, args):
+def grant(desk, scope, device, args, *, admin=None):
     if args["id"] != device["id"]:
         raise ValueError()
     flags = frozenset(config.flags(args["flags"], device["allow"]))
     cap, target = args["cap"], args.get("target", "Person")
     if target not in detect.LABELS:
         raise ValueError()
-    permitted(desk, scope.project, flags, cap)
+    if not flags <= MANUAL:
+        admin = None
+    permitted(desk, scope.project, flags, cap, admin=admin)
     interval = args.get("quiet", [22, 7])
     maximum = args.get("maximum", 2)
     linger = args.get("linger", 10)
@@ -81,6 +91,7 @@ def grant(desk, scope, device, args):
         tuple(interval),
         maximum,
         linger,
+        admin,
     )
 
 

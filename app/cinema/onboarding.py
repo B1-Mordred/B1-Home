@@ -71,14 +71,16 @@ async def browser(service, a, data):
             ) from exc
         s.pop("mediaProfiles", None)
         s.pop("mediaCatalogs", None)
-        s["mediaGrant"] = (p, a.epoch, a.generation, owner, time.monotonic() + 300, secrets.token_urlsafe(24))
-        return {"grant": s["mediaGrant"][-1]}
+        s["mediaGrant"] = (p, a.epoch, a.generation, owner, time.monotonic() + 300,
+                           secrets.token_urlsafe(24), a.admin)
+        return {"grant": s["mediaGrant"][5]}
     grant = s.get("mediaGrant")
     if (
         not grant
         or grant[:4] != (p, a.epoch, a.generation, owner)
         or grant[4] <= time.monotonic()
         or data.get("grant") != grant[5]
+        or grant[6] is not a.admin
     ):
         raise Problem("Einrichtungsfreigabe abgelaufen. Bitte erneut anmelden.")
     if action == "lock":
@@ -101,11 +103,18 @@ async def browser(service, a, data):
         "plexServers",
     ):
         raise ValueError()
+    # A confirmed personal device admin may work on receivers even if
+    # management of libraries and voice permissions is not available.
+    devices_only = a.devices_only()
+    if devices_only and (action in ("plexLogin", "plexServers", "catalog")
+                         or action in ("register", "rights", "remove") and args.get("group") != "targets"
+                         or args.get("clearVoices")):
+        raise ValueError()
     if action == "discover":
         args = {"allowed": allowed(d, p, s if owner else None)}
     if action in ("register", "rights"):
         ids = args.get("voices", [])
-        visible = {v["id"] for v in profiles(d, p)}
+        visible = set() if devices_only else {v["id"] for v in profiles(d, p)}
         if not isinstance(ids, list) or not set(ids) <= visible:
             raise ValueError()
         args["voices"] = sorted(set(ids))
@@ -121,6 +130,8 @@ async def browser(service, a, data):
             raise ValueError()
 
     if action == "catalog":
+        if not d.owner_setup_eligible(p, s):
+            raise ValueError()
         answer = await service.catalogs.configure(a, args, recheck)
         recheck()
         return answer
@@ -168,9 +179,12 @@ async def browser(service, a, data):
                              if row["ref"] in current and row["ref"] in args["allowed"]]
         display.candidates(d, p, s if owner else None, answer["devices"])
     if action == "overview":
-        s["mediaCatalogs"] = service.catalogs.describe(p, answer["entries"], owner)
+        if devices_only:
+            answer = dict(devicesOnly=True, online=False, folders=[],
+                          entries=[r for r in answer["entries"] if r["group"] == "targets"])
+        s["mediaCatalogs"] = service.catalogs.describe(p, answer["entries"], d.owner_setup_eligible(p, s))
         display.configured([row for row in answer["entries"] if row["group"] == "targets"])
-        answer["profiles"] = profiles(d, p)
+        answer["profiles"] = [] if devices_only else profiles(d, p)
         visible = {v["id"] for v in answer["profiles"]}
         s["mediaProfiles"] = frozenset(visible)
         for row in answer["entries"]:
@@ -182,7 +196,7 @@ async def browser(service, a, data):
         targets = (await service._rpc(a, "state"))["targets"]
         recheck()
         available = {r["id"] for r in targets if d.rights.allowed(p, s, "cinema", r)
-                     and d.policy.view(p)["level"] >= 3}
+                     and (a.admin or d.policy.view(p)["level"] >= 3)}
         for entry in answer["entries"]:
             entry["canTest"] = entry["group"] == "targets" and entry["id"] in available
     if action == "register":

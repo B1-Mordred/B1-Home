@@ -51,7 +51,7 @@ def release_source(w, p, name, *, revoking=False):
 
 def can_configure(w, p, s):
     """Only for setup previews, code-confirmed registration and station settings."""
-    return w.enabled and w.d.owner_setup_eligible(p, s)
+    return w.enabled and w.d.device_setup_eligible(p, s)
 
 
 def registration(w, p, a, *, setup=False):
@@ -114,8 +114,8 @@ def reasons(w, p, s, row):
             device = "Gemeinsam genutzte Terminals dürfen keine Geräte bedienen."
         elif row["profile"] == "display":
             device = "Gerätebedienung erfordert ein Voll- oder Kompaktterminal."
-        elif not w.d.owner_setup_eligible(p, s):
-            device = "Gerätefreigaben benötigen eine lokale Anmeldung auf Projektstufe 4."
+        elif not w.d.manual_setup_eligible(p, s):
+            device = "Zusätzliche Gerätefreigaben für Terminals benötigen Projektstufe 4."
     if not voice:
         if row["profile"] == "display":
             voice = "Das Anzeigeprofil unterstützt keine Sprache."

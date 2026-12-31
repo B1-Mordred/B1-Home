@@ -1,6 +1,6 @@
 # JARVIS 13.0 · Hausautomation
 
-Öffne **Arbeit → Geräte → Hausautomation**. Auf dem Grundriss wählst du einen Raum aus. Die Liste zeigt die dortigen Geräte, ihre Funktionen und freigegebene Messwerte. Für einen ersten Test genügen zwei [WLED-Leuchten](WLED.md). Alle Entscheidungen fallen lokal auf B1. Es gibt keine Abhängigkeit von einem externen Modell, einem zweiten Server oder einer Herstellercloud.
+Öffne **Projekte → Geräte → Hausautomation**. Auf dem Grundriss wählst du einen Raum aus. Die Liste zeigt die dortigen Geräte, ihre Funktionen und freigegebene Messwerte. Für einen ersten Test genügen zwei [WLED-Leuchten](WLED.md). Alle Entscheidungen fallen lokal auf B1. Es gibt keine Abhängigkeit von einem externen Modell, einem zweiten Server oder einer Herstellercloud.
 
 ## Update auf B1
 

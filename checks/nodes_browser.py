@@ -10,6 +10,8 @@ import unittest
 from unittest.mock import AsyncMock, patch
 from playwright.async_api import async_playwright, expect
 
+from browser_roles import ordinary_browser
+
 sys.path[:0] = [str(Path(__file__).resolve().parents[1] / f) for f in (".", "tests", "checks")]
 import initiative_browser as baseline
 import test_integration as integration
@@ -797,7 +799,9 @@ class Browser(baseline.Browser):
                 page.set_default_timeout(12000)
                 await page.goto(str(self.site.make_url("/")))
                 await page.fill("#code", code)
-                for selector in ("#login button","#work","#nodesNav","#deviceSetup summary"):
+                await page.click("#login button")
+                await ordinary_browser(page)
+                for selector in ("#work","#nodesNav","#deviceSetup summary"):
                     await page.click(selector)
                 await page.fill("#deviceCode", code)
                 await page.click("#deviceUnlock")
@@ -874,7 +878,9 @@ class Browser(baseline.Browser):
                 page.set_default_timeout(12000)
                 await page.goto(str(self.site.make_url("/")))
                 await page.fill("#code", code)
-                for selector in ("#login button","#work","#nodesNav","#deviceSetup summary"):
+                await page.click("#login button")
+                await ordinary_browser(page)
+                for selector in ("#work","#nodesNav","#deviceSetup summary"):
                     await page.click(selector)
                 await page.fill("#deviceCode", code)
                 await page.click("#deviceUnlock")
@@ -963,7 +969,9 @@ class Browser(baseline.Browser):
                 page.set_default_timeout(12000)
                 await page.goto(str(self.site.make_url("/")))
                 await page.fill("#code", code)
-                for selector in ("#login button","#work","#nodesNav","#deviceSetup summary"):
+                await page.click("#login button")
+                await ordinary_browser(page)
+                for selector in ("#work","#nodesNav","#deviceSetup summary"):
                     await page.click(selector)
                 await page.fill("#deviceCode", code)
                 await page.click("#deviceUnlock")
@@ -1030,6 +1038,7 @@ class Browser(baseline.Browser):
                 await page.goto(str(self.site.make_url("/")))
                 await page.fill("#code", key)
                 await page.click("#login button")
+                await ordinary_browser(page)
                 await page.click("#manageOpen")
                 await page.click('[data-route="nodes#deviceSetup"]')
                 for button in ("#vacPair", "#wledPair"):
@@ -1104,6 +1113,7 @@ class Browser(baseline.Browser):
                 await page.goto(str(self.site.make_url("/")))
                 await page.fill("#code", integration.secret("login"))
                 await page.click("#login button")
+                await ordinary_browser(page)
                 await page.wait_for_selector("#dockCinema:not([hidden])", state="attached")
                 for n, cap in ((4, 2), (4, 0), (3, 2)):
                     self.front.desk.set_policy("Allgemein", n, dict(cinema=cap, home=3, nodes=3))

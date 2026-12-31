@@ -69,7 +69,9 @@ class Hub:
     def validate(self, grant):
         if self.scope(grant.scope.sid) != grant.scope or grant.end <= time.monotonic():
             raise ValueError()
-        policy.permitted(self.desk, grant.scope.project, grant.flags, grant.cap)
+        if grant.admin:
+            grant.admin.verify(self.desk, grant.scope.project, self.front.sessions[grant.scope.sid])
+        policy.permitted(self.desk, grant.scope.project, grant.flags, grant.cap, admin=grant.admin)
         self.voice_access(grant)
 
     def voice_access(self, grant):
@@ -165,12 +167,15 @@ class Hub:
                         labels=detect.LABELS,
                         levels=config.FLAGS,
                         active=len(self.live),
+                        admin=bool(self.desk.device_admin(scope.project, self.front.sessions[sid])),
                     )
                 )
             session = self.front.sessions.get(sid)
 
+            admin = self.desk.device_admin(scope.project, session)
+
             def probe_permission():
-                if not (self.front.sessions.get(sid) is session and self.desk.owner_setup_eligible(scope.project, session)):
+                if not (self.front.sessions.get(sid) is session and self.desk.device_setup_eligible(scope.project, session)):
                     self.desk.policy.require(scope.project, "cameras", 1)
 
             if op == "arm":
@@ -183,7 +188,7 @@ class Hub:
             unlock = self.arms[scope]
             if op == "probe":
                 probe_permission()
-            else:
+            elif not admin:
                 self.desk.policy.require(scope.project, "cameras", 1)
             rows = await request("inventory", scope.project)
             matches = [row for row in rows if row["id"] == data["id"]]
@@ -203,7 +208,11 @@ class Hub:
                     return web.json_response(value)
                 finally:
                     self.probes.pop(task, None)
-            grant = policy.grant(self.desk, scope, matches[0], data)
+            if admin:
+                admin.verify(self.desk, scope.project, session)
+            if self.arms.get(scope) != unlock:
+                raise ValueError()
+            grant = policy.grant(self.desk, scope, matches[0], data, admin=admin)
             self.voice_access(grant)
             self.tickets = {
                 k: (g, t)
@@ -418,6 +427,7 @@ class Stream:
 
     async def inspect(self, question):
         self.check("video")
+        self.hub.desk.policy.require(self.grant.scope.project, "cameras", 1, self.grant.cap)
         self.hub.desk.policy.require(self.grant.scope.project, "vision", 1, self.grant.cap)
         if not vision.enabled() or not self.frame or time.monotonic() - self.frame[0] > 2:
             raise ValueError()

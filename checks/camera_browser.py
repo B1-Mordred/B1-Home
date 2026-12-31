@@ -21,6 +21,20 @@ class Browser(fixture.RoomRig, unittest.IsolatedAsyncioTestCase):
         await super().asyncSetUp()
         os.environ.update(env)
 
+    async def test_camera_live_url_keeps_secure_transport_host_and_port(self):
+        async with async_playwright() as pw:
+            browser = await pw.chromium.launch(headless=True, executable_path=os.getenv("CHROMIUM"),
+                args=["--disable-dev-shm-usage", "--disable-gpu", "--disable-background-networking"])
+            try:
+                page = await browser.new_page()
+                await page.add_script_tag(path=str(Path(__file__).resolve().parents[1] / "app/static/rooms.js"))
+                for web, sock in (("https", "wss"), ("http", "ws")):
+                    for host in ("labor.invalid:8443", "127.0.0.1:8080", "[::1]:9090"):
+                        target = await page.evaluate("u=>roomLiveURL(new URL(u))", f"{web}://{host}/")
+                        self.assertEqual(target, f"{sock}://{host}/api/rooms/live")
+            finally:
+                await browser.close()
+
     async def test_event_limits_before_camera_access(self):
         from app import authority
         from app.cameras import policy
@@ -29,8 +43,8 @@ class Browser(fixture.RoomRig, unittest.IsolatedAsyncioTestCase):
         accepted = []
         grant = policy.grant
 
-        def verify_only(desk, scope, device, args):
-            checked = grant(desk, scope, device, args)
+        def verify_only(desk, scope, device, args, *, admin=None):
+            checked = grant(desk, scope, device, args, admin=admin)
             accepted.append((*checked.quiet, checked.maximum, checked.linger))
             raise ValueError("Teststopp nach der Prüfung und vor der Ticketausgabe")
 

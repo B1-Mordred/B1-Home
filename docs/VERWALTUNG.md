@@ -22,6 +22,7 @@ Die Zahlen zählen Navigationsschritte bei bestehender Anmeldung, sichtbaren Rei
 | Ziel | Bisheriger Einstieg | Über Verwaltung | Bestätigung einer Änderung |
 | --- | --- | --- | --- |
 | Lernen | Projekte → System → Lernmodus für Dialoge (3) | Lernmodus für Dialoge (2) | Für ganz B1 mit Stufe 4, lokalem Code und Bestätigung starten oder ausschalten. |
+| Geräte als Admin | Projekte → Geräte (2) | Geräte als Admin (2) | Direkt nach Codeanmeldung. Alternativ mit persönlichem Adminprofil 15 Minuten in diesem Tab. |
 | Gerät zuordnen | Projekte → Geräte → Lokale Geräteeinrichtung (3) | Gerät einrichten (2) | Ein Code für fünf Minuten. Eine bewusste Kopplung oder Verbindungsprüfung bleibt gesondert. |
 | Lagerort | Projekte → Inventar (2) | Inventar und Lagerorte (2) oder JARVIS → Inventar (2) | Keine Bestätigung für die Suche. Buchungen behalten ihre Prüfung. |
 | Profilrechte | Stimmen → Profil bearbeiten (2) | Profile und persönliche Rechte (2) | Bei mehreren Profilen die gewünschte Person wählen. Änderungen erfordern die bestehende Identitätsprüfung. |
@@ -40,12 +41,35 @@ Alle neuen Wege beginnen in der Kopfzeile. Ein Wechsel zwischen zwei Untermenüs
 - **Nutzer und Rechte** enthält die Stimmprofile, persönlichen Codes, Sprachoptimierung und Stimmprüfung, persönliche Autonomie, Gerätebedienung sowie die Grenzen für Werkzeuge und Automatik.
 - **Arbeit und Automatik** enthält das Kontrollzentrum mit offenen Prüfungen, Regeln, Eigeninitiative, Arbeitsplatz, Tagesplan, Assistenz, Abläufe, Aufträge, Anwendungen, Werkzeuge, Skills, Werkstatt, Maßvergleich, Recherche und Protokoll.
 
+## Geräte als Admin
+
+**Wer den B1-Anmeldecode eingibt, erhält Systemverwaltung.** Gib diesen Code nur Personen, denen du diese Befugnisse anvertrauen willst. Für deinen eigenen Shelly oder Fernseher kannst du die KI auf Stufe 0 lassen. Du brauchst dafür kein Stimmprofil und keine dauerhafte Einzelfreigabe.
+
+1. Melde dich auf deinem eigenen Gerät mit dem **B1-Anmeldecode** an. Prüfe unter **Verwaltung** die Anzeige **Systemadministrator · Sperren** und das ausgewählte Projekt.
+2. Unter **Gerät einrichten** findest du das Geräteverzeichnis. Beim [Shelly](SHELLY.md) wählst du **Einrichten**, vergibst Name und Raum und bestätigst **Kanäle einrichten**. Danach kannst du **Status lesen** oder eine Schaltung prüfen.
+3. Für einen gekoppelten Fernseher wählst du in der Mediathek unter **Wiedergabe auf** das Ziel. Wenn nur der Adminzugang die Wiedergabe erlaubt, endet sie mit der Freigabe. Bereits ausreichende reguläre Abspielrechte bleiben gültig.
+4. Zum Sperren wähle **Systemadministrator · Sperren** oder **Adminzugang beenden**. Das beendet die zusätzliche Freigabe. Wenn jemand anderes den Browser nutzen wird, melde dich vollständig ab. Abmelden widerruft auch die gespeicherten Bedienrechte dieses Browsers.
+
+Der Systemzugang gilt nur im bestätigten Tab und längstens bis zum Ablauf der Anmeldung nach zwölf Stunden. Ein neuer Tab, Neuladen und **Ohne Code verbinden** öffnen ihn nicht. Zur erneuten Bestätigung wähle **Verwaltung → Geräte als Admin → Mit B1-Anmeldecode als Systemadministrator anmelden**. Ein bewusst gewählter Projektwechsel bindet den Zugang neu an das Zielprojekt. Vorschauen und Geräte aus dem vorherigen Projekt werden nicht übernommen. Ein neues Gespräch und eingefügter Text verlängern die Frist nicht.
+
+**Mit persönlichem Profil** kannst du alternativ **Geräte als Admin** öffnen und deinen achtstelligen [persönlichen Code](SPRACHDIALOG.md#persönlicher-code-für-getippte-befehle) eingeben. Dafür brauchst du ein bestätigtes Administratorprofil mit persönlicher Stufe 4. Fehlt der Code, wähle **Persönlichen Code einrichten** und bestätige mit dem B1-Anmeldecode. Dafür brauchst du kein Mikrofon. Die manuelle Gerätefreigabe gilt 15 Minuten im aktuellen Tab und Projekt. Sie erteilt für sich allein keine Rechte zur Verwaltung anderer Zugänge.
+
+| Persönliche Stufe | Rolle |
+| --- | --- |
+| 0 | Gesperrt |
+| 1 | Gast |
+| 2 | Eingeschränkter Benutzer |
+| 3 | Berechtigter Benutzer |
+| 4 | Administrator |
+
+Die **Profilgrenze** bestimmt die höchste auswählbare persönliche Stufe. Die **Projektstufe** begrenzt die KI. Für Geräte gelten weiterhin Geräteschutz, Zugangsdaten, unterstützte Funktionen, Vorschauen und Bestätigungen. Für Livebild und Ton musst du die Kamera zusätzlich freigeben. Geteilte Terminals und persönliche Sprach- und Textbefehle erhalten keine Systemrolle. KI, Lernmodus, automatische Regeln und Aufzeichnungen behalten ihre eigenen Freigaben. **Notstopp** und Privatmodus sperren den Zugang.
+
 ## Ein Gerät einrichten und freigeben
 
-1. **Gerät einrichten** öffnen. Prüfe das Projekt und die wirksame Stufe 4. Die bisherige Bestätigung gilt für fünf Minuten in diesem Projekt. Du kannst die Laufzeit ablesen und die Einrichtung vorzeitig beenden. Hebe für die Einrichtung keine KI-Werkzeuggrenze an.
+1. Öffne als Systemadministrator **Gerät bedienen** oder **Andere Zugänge und Automatik verwalten**. Einzelne Bedienrechte kannst du nach Bestätigung auch bei niedriger Projektstufe zuordnen. Damit werden weder der Projektumfang noch die persönlichen Rechte des ausgewählten Zugangs erhöht. Ohne Systemzugang ist die bisherige lokale Einrichtung auf Projektstufe 4 mit separater fünfminütiger Bestätigung verfügbar.
 2. **Gerätefreigaben anzeigen** wählen. Über **Gerät bedienen** oder **Automatik erlauben** gelangst du direkt hierher. Erst die angeforderte Liste kann die eingerichteten Gerätedienste nach verfügbaren Zielen fragen. Allein das Öffnen der Verwaltung startet keine solche Abfrage.
 3. **Gerät bedienen** für Browser, privates Festterminal oder Stimmprofil wählen. Prüfe Gerät und Zugang, bei gleichen Namen auch den Kennungszusatz. Über **Stimmen → Geräterechte prüfen** öffnest du die Auswahl für ein einzelnes Profil. Ein getippter persönlicher Gerätebefehl erfordert auch die Berechtigung des Endgeräts. Für die Bedienung per Stimme bleibt die Stimmprüfung bestehen.
-4. **Automatik erlauben** ist eine getrennte Entscheidung für dieses Gerät. Die Automatik braucht weiterhin die passenden Werkzeugstufen und eine ausdrücklich eingerichtete Regel. Bei Saugern und ESP-Ausgängen darf eine solche Regel innerhalb ihrer Grenzen ohne weitere Rückfrage laufen. Für die direkte Bedienung bleibt die Einzelbestätigung nötig. Automatische Dimmregeln benötigen eine zusätzliche Freigabe.
+4. **Automatik erlauben** ist eine getrennte Entscheidung für dieses Gerät und benötigt zur Erteilung Projektstufe 4. Die Automatik braucht weiterhin die passenden Werkzeugstufen und eine ausdrücklich eingerichtete Regel. Bei Saugern und ESP-Ausgängen darf eine solche Regel innerhalb ihrer Grenzen ohne weitere Rückfrage laufen. Für die direkte Bedienung bleibt die Einzelbestätigung nötig. Automatische Dimmregeln benötigen eine zusätzliche Freigabe.
 5. Wähle **Eine Stunde** oder **Bis Widerruf**. Die Vorschau nennt Projekt, Zugang, Gerät, Dauer und Wirkung. Erst mit Code und Bestätigung wird die Freigabe gespeichert. Ein erneutes Speichern kann den bisherigen Auftrag ungültig machen. Du kannst bestehende Dauerfreigaben stehen lassen.
 6. Unter **Gespeicherte Rechte** beendet **Widerrufen** die gewählte Zuordnung. Öffne bei einem anderen Browser dessen eigene Anmeldung zur Prüfung. Geräte und Profile bleiben erhalten. Abmelden widerruft die Bedienrechte des betreffenden Browsers.
 

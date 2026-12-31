@@ -73,7 +73,7 @@ Koordinaten. Ohne Verknüpfung gilt das schematische Gerätemodell.
 
 ## Ein Objekt aus dem Plan als Gerätemodell verwenden
 
-1. **Arbeit → Geräte → Geräteverzeichnis** öffnen. Am gewünschten Gerät **3D** wählen.
+1. **Projekte → Geräte → Geräteverzeichnis** öffnen. Am gewünschten Gerät **3D** wählen.
 2. Unter **3D-Modell aus dem Grundriss** eine Vorschau auswählen. Oben stehen
    Vorschläge nach Modellkennung, Name oder Geräteklasse, darunter die übrigen
    Objekte nach Raum. Prüfe bei ähnlichen Geräten Raum, Bezeichnung und Maße.

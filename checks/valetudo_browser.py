@@ -17,6 +17,8 @@ from zipfile import ZipFile
 
 from playwright.async_api import async_playwright, expect
 
+from browser_roles import ordinary_browser
+
 sys.path[:0] = [str(Path(__file__).resolve().parents[1] / f) for f in (".", "tests", "checks")]
 import initiative_browser as baseline
 import test_integration as integration
@@ -65,7 +67,9 @@ class Browser(baseline.Browser):
                 page.set_default_timeout(7000)
                 await page.goto(origin)
                 await page.fill("#code", integration.secret("login"))
-                for selector in ("#login button", "#work", "#nodesNav"):
+                await page.click("#login button")
+                await ordinary_browser(page)
+                for selector in ("#work", "#nodesNav"):
                     await page.click(selector)
                 rows = page.locator("#discoveryList .discoveryRow").filter(has_text="Eureka E20 Evo Plus")
                 await expect(rows).to_have_count(2)
@@ -161,7 +165,9 @@ class Browser(baseline.Browser):
                 page.set_default_timeout(7000)
                 await page.goto(origin)
                 await page.fill("#code", integration.secret("login"))
-                for selector in ("#login button", "#work", "#nodesNav", "#deviceSetup summary"):
+                await page.click("#login button")
+                await ordinary_browser(page)
+                for selector in ("#work", "#nodesNav", "#deviceSetup summary"):
                     await page.click(selector)
                 await page.fill("#deviceCode", integration.secret("login"))
                 await page.click("#deviceUnlock")
@@ -407,6 +413,7 @@ class Browser(baseline.Browser):
                     await page.goto(origin)
                     await page.fill("#code", key)
                     await page.click("#login button")
+                    await ordinary_browser(page)
                     await page.click("#work")
                     await page.click("#nodesNav")
                     await page.fill("#nodeRoom", "Wohnzimmer")
@@ -434,7 +441,10 @@ class Browser(baseline.Browser):
                     await page.click("#vacPair")
                     await confirm("Roboter binden")
                     await page.wait_for_selector('#vacVitals:has-text("90 %")')
-                    await page.locator("#vacNotice").filter(has_text="Browser unter").wait_for()
+                    notice = page.locator("#vacNotice")
+                    await expect(notice).to_contain_text("Geräte als Admin")
+                    await expect(notice).to_contain_text("diesen Browser")
+                    await expect(notice).to_be_visible()
                     self.assertTrue(await page.is_disabled('[data-vac="start"]'))
                     self.assertTrue(await page.is_enabled("#vacStop"))
                     self.assertFalse(sim.sent)

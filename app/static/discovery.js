@@ -30,7 +30,7 @@ window.discoveryUI=({shelly,tuya,panel,sendAction,confirmAction,bind,reload,val,
     if(choice)select.value=choice.digest;
     select.disabled=!choice;
     const remaining=Math.max(0,Math.ceil(((row.retryMs||0)-(performance.now()-labAt))/1000));
-    const mayRead=Boolean(row.saved&&lab.level>=3&&choice&&!remaining);
+    const mayRead=Boolean(row.saved&&(lab.manual||lab.level>=3)&&choice&&!remaining);
     if(remaining)waitTimer=setTimeout(()=>showSensor(),Math.min(1000,Math.max(1,labAt+row.retryMs-performance.now())));
     $("adapterTrial").disabled=!mayRead;
     $("adapterActivate").disabled=!mayRead||!lab.automatic;
@@ -38,7 +38,7 @@ window.discoveryUI=({shelly,tuya,panel,sendAction,confirmAction,bind,reload,val,
     $("adapterPersist").disabled=!mayRead||!lab.background;
     $("adapterStop").hidden=!row.active;
     text("adapterInfo",[remaining?"Nächster Lesetest in "+remaining+" s. Danach erneut bestätigen.":"",row.status,choice&&choice.mapping.join(" · "),
-      !row.saved?"Für einen echten Test zuerst im Verzeichnis benennen.":lab.level<3?"Lesetest ab Stufe 3.":!lab.automatic?"Automatische Messung ab Stufe 4 mit freigegebenen Regeln.":lab.background?"Dauerbetrieb gilt auch nach Abmeldung und Neustart. Die andere Automatik endet mit der Sitzung.":"Freigabe gilt bis zum Ende dieser Sitzung.",
+      !row.saved?"Für einen echten Test zuerst im Verzeichnis benennen.":lab.manual?"Admin · Einmalige Messung mit Bestätigung.":lab.level<3?"Lesetest ab Stufe 3.":!lab.automatic?"Automatische Messung ab Stufe 4 mit freigegebenen Regeln.":lab.background?"Dauerbetrieb gilt auch nach Abmeldung und Neustart. Die andere Automatik endet mit der Sitzung.":"Freigabe gilt bis zum Ende dieser Sitzung.",
       row.active?(row.permanent?"Dauerbetrieb · V":"Sitzung · V")+row.active:""].filter(Boolean).join(" · "));
     text("adapterResult",[row.result,...row.values].filter(Boolean).join(" · "));
   }
@@ -227,7 +227,8 @@ window.discoveryUI=({shelly,tuya,panel,sendAction,confirmAction,bind,reload,val,
         connect.onclick=()=>window.cinemaUI.setup("devices",r.id);
       }
       if(r.editable&&(r.online||r.saved||r.tuyaKnown)){
-        const button=action(r.saved?"Bearbeiten":"Benennen");
+        const direct=model.admin&&(r.kind==="shelly"||r.kind==="tuya");
+        const button=action(r.saved?"Bearbeiten":direct?"Einrichten":"Benennen");
         button.setAttribute("aria-label",button.textContent+" · "+title(r));
         button.setAttribute("aria-pressed",String(r.id===selected));
         button.onclick=()=>{
@@ -284,7 +285,12 @@ window.discoveryUI=({shelly,tuya,panel,sendAction,confirmAction,bind,reload,val,
       return "Verworfen.";
     }
     const out=await sendAction("confirm",{token:preview.token,code});
-    selected="";await reload();return out.text;
+    selected="";await reload();
+    if(verb==="save"&&!row.saved&&scope===project&&model?.admin&&panel.open&&
+       (row.kind==="shelly"||row.kind==="tuya")){
+      (row.kind==="tuya"?tuya:shelly).open(row.id);
+    }
+    return out.text;
   }
   bind("discoverySave",()=>send("save"));
   bind("discoveryForget",()=>send("forget"));

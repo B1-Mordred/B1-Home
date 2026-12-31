@@ -1,12 +1,12 @@
 # JARVIS 12.0 · Lokales Geräteverzeichnis
 
-Öffne **Arbeit → Geräte → Geräteverzeichnis**. JARVIS zeigt den Verbindungsstatus, die Herkunft der Meldung und bekannte Funktionen an. Mit **Neue Funde** kannst du die noch unbenannten Netzwerkdienste auswählen. Die Erkennung startet automatisch mit dem lokalen Arbeitsbereich. Sie benötigt weder einen Cloud-Zugang noch manuelle IP-Einträge oder ein Sprachmodell.
+Öffne **Projekte → Geräte → Geräteverzeichnis**. JARVIS zeigt den Verbindungsstatus, die Herkunft der Meldung und bekannte Funktionen an. Mit **Neue Funde** kannst du die noch unbenannten Netzwerkdienste auswählen. Die Erkennung startet automatisch mit dem lokalen Arbeitsbereich. Sie benötigt weder einen Cloud-Zugang noch manuelle IP-Einträge oder ein Sprachmodell.
 
 ## Einen Saugroboter vor der MQTT-Einrichtung finden
 
 1. Verbinde den Roboter mit dem Heimnetz und lass die Netzwerkankündigung in Valetudo eingeschaltet. B1 muss die lokalen Meldungen empfangen können.
-2. Öffne **Arbeit → Geräte**. Ein aktueller Fund erscheint automatisch im Geräteverzeichnis und im Bereich **Saugroboter**. Das funktioniert auch bei ausgeschaltetem MQTT-Gateway. Ist die Ansicht bereits geöffnet, genügt es, die nächste Suchrunde und die Aktualisierung der Anzeige abzuwarten.
-3. Meldet sich ein Eureka E20 Evo Plus mit Hersteller und Modell per mDNS, zeigt JARVIS den Modellnamen. Über SSDP allein erscheint **Valetudo-Saugroboter**. Wähle im lokalen Projekt auf Stufe 4 am aktuellen Fund [Einrichten](VALETUDO.md#einen-fund-in-jarvis-einrichten). Bei abgeschaltetem Dienst führt **Zum Sauger** zum Hinweis über die Voraussetzungen.
+2. Öffne **Projekte → Geräte**. Bei gesperrtem Verzeichnis öffne zuerst **[Geräte als Admin](VERWALTUNG.md#geräte-als-admin)** oder bestätige die lokale Geräteeinrichtung auf Projektstufe 4. Ein aktueller Fund erscheint automatisch im Geräteverzeichnis und im Bereich **Saugroboter**. Das funktioniert auch bei ausgeschaltetem MQTT-Gateway. Ist die Ansicht bereits geöffnet, genügt es, die nächste Suchrunde und die Aktualisierung der Anzeige abzuwarten.
+3. Meldet sich ein Eureka E20 Evo Plus mit Hersteller und Modell per mDNS, zeigt JARVIS den Modellnamen. Über SSDP allein erscheint **Valetudo-Saugroboter**. Wähle mit freigegebener Einrichtung am aktuellen Fund [Einrichten](VALETUDO.md#einen-fund-in-jarvis-einrichten). Bei abgeschaltetem Dienst führt **Zum Sauger** zum Hinweis über die Voraussetzungen.
 4. Für Karte, Statuswerte und Steuerung folge der [MQTT-Einrichtung](VALETUDO.md#am-roboter). Bei einer aktuellen, noch ungebundenen MQTT-Meldung erscheint die Kennung separat. Prüfe sie und bestätige die Bindung im gewünschten Projekt. Die Auswahl **Gekoppelt** enthält ausschließlich bereits zugeordnete Roboter.
 
 Im Feld **Geräte filtern** kannst du nach Name, Raum, Gerätetyp, Beschreibung und Dienst suchen, etwa **Valetudo**, **Drucker** oder **VNC**. Der Filter ändert nur die Liste im Verzeichnis. Die Anzeige unter **Saugroboter** bleibt davon unabhängig.
@@ -69,9 +69,9 @@ Die Standardmodelle entstehen beim Öffnen direkt im Browser. Der Suchdienst gib
 
 ## Druckerstatus
 
-1. Unter **Arbeit → Geräte** den gefundenen Drucker benennen und einem Raum zuordnen. Suche und lokale Adapter müssen eingeschaltet sein.
-2. In der lokalen Geräteeinrichtung auf Projektstufe 4 unter **Bedienung und Automatik** die Liste laden. **Gerätestatus** für den gewünschten Drucker und **Dieser Browser** auswählen und die Freigabe mit dem B1-Code bestätigen.
-3. Im Geräteverzeichnis **Status lesen** anklicken. Dafür müssen „Geräte und Räume“, „Smart Home“ und „Lokale Sensoradapter“ mindestens Stufe 3 erlauben. Die Werte sind eine einzelne Momentaufnahme. Erst nach fünf Sekunden erneut lesen. Nach einer Änderung der Geräteadresse die Freigabe prüfen und gegebenenfalls neu erteilen.
+1. Unter **Projekte → Geräte** den gefundenen Drucker benennen und einem Raum zuordnen. Suche und lokale Adapter müssen eingeschaltet sein.
+2. Als Admin mit persönlichem Code direkt zu Schritt 3 gehen. Für ein einzelnes Browserrecht in der lokalen Geräteeinrichtung auf Projektstufe 4 unter **Bedienung und Automatik** die Liste laden. **Gerätestatus** für den gewünschten Drucker und **Dieser Browser** auswählen und die Freigabe mit dem B1-Code bestätigen.
+3. Im Geräteverzeichnis **Status lesen** anklicken. Ohne Adminzugang müssen „Geräte und Räume“, „Smart Home“ und „Lokale Sensoradapter“ mindestens Stufe 3 erlauben. Die Werte sind eine einzelne Momentaufnahme. Erst nach fünf Sekunden erneut lesen. Nach einer Änderung der Geräteadresse die Freigabe prüfen und gegebenenfalls neu erteilen.
 
 | Dienst | Angezeigte Werte, soweit gemeldet |
 |---|---|
@@ -85,9 +85,9 @@ Der Adapter fragt nur Zustandswerte ab. Er zeigt weder Dateinamen noch Freitextm
 
 Kompatible Denon- und Marantz-Receiver können über eine eindeutige Modellangabe in der SSDP-Meldung des Mediengeräts oder in AirPlay-Audio erscheinen. Ein manuell gewähltes 3D-Modell aktiviert keine Steuerung. Receiver ohne passende Ankündigung und Geräte mit deaktivierter IP-Steuerung sind damit nicht bedienbar.
 
-- **Einrichten**. Im Geräteverzeichnis benennen, Raum zuordnen und dann in der lokalen Geräteeinrichtung unter **Bedienung und Automatik** gezielt **AV-Receiver · Bedienung** für diesen Browser freigeben. Die Freigabe umfasst Abfragen und die unten beschriebenen bestätigten Bedienbefehle.
-- **Status lesen**. Ab Stufe 3 für „Geräte und Räume“, „Smart Home“ und „Mediathek · Plex und NAS“ zeigt JARVIS die Hauptzone mit Eingang, Stummschaltung und Pegel an. Die Angaben sind Momentaufnahmen.
-- **Bedienen**. Auf Stufe 4 einen einzelnen Schritt lauter oder leiser, Ton an oder aus oder einen Eingang auswählen. **AV-Receiver** öffnet die Vorschau. Erst nach Bestätigung mit dem B1-Code folgt eine erneute Zustandsprüfung. Wenn eine Antwort fehlt, zuerst den Zustand ablesen. Eingänge sind modellabhängig.
+- **Einrichten**. Im Geräteverzeichnis benennen und einen Raum zuordnen. Als Admin kannst du den Receiver direkt bedienen. Andernfalls in der lokalen Geräteeinrichtung unter **Bedienung und Automatik** gezielt **AV-Receiver · Bedienung** für diesen Browser freigeben. Die Freigabe umfasst Abfragen und die unten beschriebenen bestätigten Bedienbefehle.
+- **Status lesen**. JARVIS zeigt die Hauptzone mit Eingang, Stummschaltung und Pegel an. Ohne Adminzugang benötigen „Geräte und Räume“, „Smart Home“ und „Mediathek · Plex und NAS“ dafür mindestens Stufe 3. Die Angaben sind Momentaufnahmen.
+- **Bedienen**. Mit Adminzugang oder regulärer Bedienfreigabe auf Stufe 4 einen einzelnen Schritt lauter oder leiser, Ton an oder aus oder einen Eingang auswählen. **AV-Receiver** öffnet die Vorschau. Erst nach Bestätigung mit dem B1-Code folgt eine erneute Zustandsprüfung. Wenn eine Antwort fehlt, zuerst den Zustand ablesen. Eingänge sind modellabhängig.
 - **Grenzen**. Nur Hauptzone, kein Einschalten und kein Ausschalten. Über −20 dB sind Pegelerhöhung, Quellenwechsel und Aufhebung der Stummschaltung gesperrt. Die Pegelgrenze ist keine Aussage über den Schalldruck. Am Gerät eingestellte Grenzen behalten ihre Wirkung. Bei abweichendem oder unbekanntem Zustand gibt es keinen automatischen Wiederholungsversuch.
 
 Die Verbindung nutzt das lokale [Denon-IP-Protokoll](https://assets.denon.com/documentmaster/de/ip_protocol_avr-xx100.pdf) auf TCP 23 ohne Verschlüsselung oder Geräteanmeldung. Nur im vertrauten LAN einsetzen. Wenn das Modell nur eine Steuerverbindung unterstützt, kann ein anderer Controller den Zugriff blockieren.
@@ -97,7 +97,7 @@ Die Verbindung nutzt das lokale [Denon-IP-Protokoll](https://assets.denon.com/do
 B1 sucht im lokalen Betrieb alle 30 Sekunden nach unterstützten Ankündigungen. Der Dienst arbeitet auch bei geschlossenem Geräteverzeichnis. Sobald JARVIS im Browser angemeldet ist, meldet ein Hinweis oben rechts aktuelle neue Funde mit Anzahl und Gerätetyp. Angezeigt werden nur die im Projekt sichtbaren Geräte. JARVIS zeigt auch neue Zuordnungsanfragen der angeschlossenen Adapter an.
 
 - Während **Arbeit** geöffnet ist, bleibt der Hinweis ausgeblendet. Wenn du den Arbeitsbereich schließt, siehst du noch aktuelle, unbestätigte Funde wieder.
-- **Ansehen** öffnet **Arbeit → Geräte → Neue Funde**. Mit **×** schließt du die Meldung direkt. Beides quittiert genau die angezeigte Gruppe für das aktuelle Projekt. Ungesehene Änderungen bleiben offen.
+- **Ansehen** öffnet **Projekte → Geräte → Neue Funde**. Mit **×** schließt du die Meldung direkt. Beides quittiert genau die angezeigte Gruppe für das aktuelle Projekt. Ungesehene Änderungen bleiben offen.
 - Die letzten 1.024 quittierten Kennungen je Projekt bleiben über einen Neustart hinweg gespeichert. Wiederkehrende Geräte mit gleicher Kennung lösen damit keinen neuen Hinweis aus. Die Auswahl im Verzeichnis bleibt verfügbar. Ein gelöschtes Projektgedächtnis entfernt die Quittierungen.
 - Ein verifizierter Administrator mit passenden Sprachrechten kann bei einer kurzen Auskunft wie „Wie spät ist es?“ einmal einen Hinweis hören. JARVIS liest keine unbestätigten Netzwerknamen vor. Es gibt keine ungefragte Durchsage in anderen Räumen.
 - Für kompatible Fernseher und Lautsprecher öffnet **Einrichten** den [Assistenten der Mediathek](JARVIS-14.5.md). Die Quittierung erteilt keine Steuerrechte und löst keine Kopplung aus.
@@ -184,7 +184,7 @@ Die Suche ist eine lokale Funktion des Hosts. Eine Projektsperre verhindert die 
 
 ## Technische Prüfung
 
-Unter **Arbeit → Geräte** zeigt die Statuszeile, ob die Kamerasuche freigegeben ist, der Kameradienst aktiviert wurde oder die letzte vollständige Suchrunde keinen ONVIF-Videosender gemeldet hat. Eine Dienstmeldung kann auch bei ausgeschaltetem Kameradienst als Hinweis sichtbar sein. Die Erkennung nimmt keine Verbindung zum Stream auf und bewegt die Kamera nicht.
+Unter **Projekte → Geräte** zeigt die Statuszeile, ob die Kamerasuche freigegeben ist, der Kameradienst aktiviert wurde oder die letzte vollständige Suchrunde keinen ONVIF-Videosender gemeldet hat. Eine Dienstmeldung kann auch bei ausgeschaltetem Kameradienst als Hinweis sichtbar sein. Die Erkennung nimmt keine Verbindung zum Stream auf und bewegt die Kamera nicht.
 
 Bei einer Dual-Kamera zählt jede eindeutige ONVIF-Endpunktkennung einmal. Mehrere Dienstadressen desselben Endpunkts sind kein Beleg für weitere Kanäle. Meldet die Kamera einen einzigen Endpunkt, können dennoch mehrere Profile vorhanden sein. Für jeden benötigten Kanal eine eigene Kamera-ID und das zugehörige Profil gemäß [Kameraeinrichtung](PHASE-14.md) hinterlegen und die Rechte gesondert prüfen. Meldungen desselben Endpunkts von mehreren Adressen bleiben gesperrt.
 

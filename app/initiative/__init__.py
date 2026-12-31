@@ -357,7 +357,7 @@ class Initiative(Engine):
         if op == "erase":
             return "Löscht Ziele, Routinen, Bewertungen, Profileinstellungen und Verlauf dieses Projekts. Angelegte Aufgaben und Termine bleiben erhalten."
         if op == "voiceStyle":
-            if not self.d.owner_setup_eligible(p, session) or set(obj) != {"person", "style"}:
+            if not self.d.manual_setup_eligible(p, session) or set(obj) != {"person", "style"}:
                 raise ValueError()
             person = next((v for v in self.people(p) if v["person"] == obj["person"]), None)
             style = cfg.voice(obj["style"])

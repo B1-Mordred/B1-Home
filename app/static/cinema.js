@@ -1,7 +1,7 @@
 "use strict";
 window.cinemaUI=(()=>{
   const dialog=$("cinemaPanel"),grid=$("cinemaGrid"),now=$("cinemaNow"),info=$("cinemaNotice");
-  let project="",setupOnly=false,setupBlock="",version=0,search=0,start=0,picked=null,targets=[],polling=false;
+  let project="",setupOnly=false,devicesOnly=false,setupBlock="",version=0,search=0,start=0,picked=null,targets=[],polling=false;
   // Per document, including a duplicated tab. Never store this in the browser.
   const tab=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,"0")).join("");
   const channel=window.BroadcastChannel?new BroadcastChannel("b1-cinema"):null;
@@ -52,9 +52,12 @@ window.cinemaUI=(()=>{
   }
   const target=()=>targets.find(t=>t.id===$("cinemaTarget").value);
   const call=async(op,data={})=>{
-    const mark=version;
+    const mark=version,scope=project;
     const json=await(await api("cinema",{op,project,tab,...data})).json();
-    if(mark!==version)throw new DOMException("Abgebrochen","AbortError");
+    // Closing device administration clears the picker, but a player with
+    // regular rights can still be waiting for its own acknowledged event.
+    if(mark!==version&&!(op==="event"&&scope===project&&!adminPlayer&&data.id===player.id()))
+      throw new DOMException("Abgebrochen","AbortError");
     return json;
   };
   const safe=fn=>async e=>{
@@ -84,9 +87,9 @@ window.cinemaUI=(()=>{
       return reply;
     }catch(error){if(d.id===player.id())release();throw error;}
   });
-  let lease=null;
+  let lease=null,adminPlayer=false;
   function release(){
-    player.clear();
+    player.clear();adminPlayer=false;
     lease?.controller.abort();lease=null;
   }
   function display(local){
@@ -94,6 +97,7 @@ window.cinemaUI=(()=>{
     if(local.id===player.id()){player.show(local);return;}
     if(lease?.id===local.id)return;
     release();
+    adminPlayer=!!local.adminRequired;
     if(!navigator.locks){player.show(local);return;}
     // A buffered file can still play after HTTP revocation. Serialize native players too.
     const controller=new AbortController(),signal=controller.signal;
@@ -122,8 +126,20 @@ window.cinemaUI=(()=>{
     box.append(make("span",labels[r.kind]));
     if(r.art){
       const cover=make("img");cover.alt="";cover.loading="lazy";
-      cover.src="/api/cinema/art/"+r.source+"/"+r.id;
+      const path="cinema/art/"+r.source+"/"+r.id;
       cover.onerror=()=>cover.remove();box.append(cover);
+      if(!deviceAccess.active())cover.src="/api/"+path;
+      else{
+        // Keep the tab confirmation out of image URLs and the media service.
+        const mark=version;
+        api(path).then(reply=>reply.blob()).then(blob=>{
+          if(mark!==version||!cover.isConnected||!deviceAccess.active())return;
+          if(!/^image\/(jpeg|png|webp)$/.test(blob.type))return cover.remove();
+          const reader=new FileReader();
+          reader.onload=()=>{if(mark===version&&deviceAccess.active())cover.src=reader.result;};
+          reader.readAsDataURL(blob);
+        }).catch(()=>cover.remove());
+      }
     }
     return box;
   }
@@ -361,14 +377,21 @@ window.cinemaUI=(()=>{
     }
     finally{polling=false;if(pendingPoll){pendingPoll=false;poll();}}
   }
-  function reset(){
-    project="";setupOnly=false;setupBlock="";window.mediaSetup.close();$("mediaConnect").hidden=true;
+  function adminEnded(){
+    const keep=!!player.id()&&!adminPlayer;
+    const previous=project;
+    reset(keep);
+    if(keep)project=previous;
+  }
+  function reset(keepPlayer=false){
+    project="";setupOnly=false;devicesOnly=false;setupBlock="";window.mediaSetup.close();$("mediaConnect").hidden=true;
     paused=false;extendButton.hidden=true;
     version++;search++;listing=null;playback++;picked=null;targets=[];start=0;
-    release();dialog.close();grid.replaceChildren();now.replaceChildren();controlsKey="";
+    if(keepPlayer!==true)release();
+    dialog.close();grid.replaceChildren();now.replaceChildren();controlsKey="";
     $("cinemaDetails").hidden=true;$("cinemaArt").replaceChildren();
     for(const id of ["cinemaTitle","cinemaMeta","cinemaSynopsis","cinemaCount","cinemaProfiles","cinemaTarget","cinemaDevice","cinemaTrack","cinemaFormat"])$(id).replaceChildren();
-    $("cinemaAccess").hidden=$("cinemaAccessHint").hidden=true;
+    $("cinemaAccess").hidden=$("cinemaAccessHint").hidden=$("cinemaAdminHint").hidden=true;
     $("cinemaForm").reset();$("cinemaSource").replaceChildren();
     $("cinemaRoom").value="";$("cinemaLight").checked=false;
     $("dockCinema").hidden=true;message("");libraryMessage("");
@@ -386,8 +409,12 @@ window.cinemaUI=(()=>{
     const oldSource=$("cinemaSource").value;
     const old=$("cinemaTarget").value;
     targets=data.targets;
-    $("cinemaAccess").hidden=$("work").disabled;
+    $("cinemaAdminHint").hidden=!deviceAccess.active();
+    $("cinemaAccess").hidden=$("work").disabled||deviceAccess.active();
     $("cinemaAccessHint").hidden=targets.some(t=>t.type!=="browser");
+    $("cinemaAccessHint").textContent=deviceAccess.active()?
+      "Adminzugang aktiv. Kein weiteres Abspielgerät verfügbar. Kopplung, Projekt und Verbindung prüfen.":
+      "Kopplung und Bibliothekszugriff allein erlauben keine Wiedergabe auf einem Fernseher. Wähle „Geräte als Admin“ oder erteile eine eigene Bedienfreigabe für diesen Browser und das aktuelle Projekt.";
     $("cinemaTarget").replaceChildren(...targets.map(t=>new Option([t.display||t.name,t.room,t.note].filter(Boolean).join(" · "),t.id)));
     if(targets.some(t=>t.id===old))$("cinemaTarget").value=old;
     $("cinemaSource").replaceChildren(new Option("Alle Quellen",""),...data.sources.map(s=>new Option(s.name,s.id)));
@@ -400,7 +427,9 @@ window.cinemaUI=(()=>{
     else{
       search++;picked=null;start=0;$("cinemaDetails").hidden=true;
       render({items:[],total:0});
-      message("Keine Quelle im Projekt. Über „Gerät oder Quelle hinzufügen“ eine Bibliothek auswählen.");
+      if(devicesOnly)message("Keine Quelle im Projekt. Du kannst Fernseher und Lautsprecher einrichten. Für eine Bibliothek fehlt die Freigabe zur Quellenverwaltung.");
+      else if(setupBlock)message("Keine Quelle im Projekt. "+setupBlock);
+      else message("Keine Quelle im Projekt. Über „Gerät oder Quelle hinzufügen“ eine Bibliothek auswählen.");
     }
   }
   function setup(kind,ref){
@@ -435,10 +464,13 @@ window.cinemaUI=(()=>{
   setInterval(()=>{if(dialog.open&&project)poll();},3000);
   // Returning from permissions must not depend on the launching button.
   // Its previous request may still be finishing a cancelled list page.
-  return {reset,setup,reopen:safe(()=>open()),update(data){
+  return {reset,adminEnded,setup,reopen:safe(()=>open()),update(data){
     if((!data&&project)||(data&&(data.project!==project||!!data.setupOnly!==setupOnly)))reset();
     if(!data)return;
-    setupOnly=!!data.setupOnly;setupBlock=data.setupBlock||"";
+    setupOnly=!!data.setupOnly;devicesOnly=!!data.devicesOnly;setupBlock=data.setupBlock||"";
+    const label=devicesOnly?"+ Wiedergabegerät hinzufügen":"+ Gerät oder Quelle hinzufügen";
+    if($("mediaConnect").textContent!==label)$("mediaConnect").textContent=$("cinemaSetup").textContent=label;
+    $("cinemaSetupHelp").hidden=devicesOnly;
     project=data.project;$("dockCinema").hidden=false;$("mediaConnect").hidden=false;
     if(setupOnly)return;
     if(data.setup)setup(data.setup);

@@ -162,6 +162,11 @@ class Operations:
                 raise ValueError()
         if q["kind"] in vision.ALL:
             self.vision.check(p,q)
+        if "manualReading" in q:
+            if (q["kind"] not in {"homeStatus", "light"} or q["cap"] < 2
+                    or q.get("state", "read") != "read" or os.getenv("B1_CONNECT_ENABLED") != "true"):
+                raise ValueError()
+            q["manualReading"](p)
         if "controller" in q:
             permit,row=q["controller"]
             if q["kind"]!="light" or permit.project!=p or permit.kind!="ha" or q["cap"]<2:
@@ -210,11 +215,18 @@ class Operations:
         if k in companion.TOOLS:
             tools,n=companion.permissions(a,n)
             if (k=="workHours" and any(self.d.policy.limit(p,t)<2 for t in tools)
-                    and self.d.owner_setup_eligible(p,s) and companion.local_hours(a["settings"])):
+                    and self.d.manual_setup_eligible(p,s) and companion.local_hours(a["settings"])):
                 # Only this preview may store a time window without using calendar or task data.
                 tools=[]
                 extra.update(sensitive=True,settings=dayplan.validate(a["settings"]),
-                             hoursOwner=lambda project:project==p and self.d.owner_setup_eligible(project,s))
+                             hoursOwner=lambda project:project==p and self.d.manual_setup_eligible(project,s))
+        if k == "homeStatus" or k == "light" and a.get("state") == "read":
+            # The connector checks the exact project and its closed list, including
+            # read-only sensors which are never exposed as switchable controls.
+            admin = self.d.device_admin(p, s)
+            if admin:
+                tools = []
+                extra["manualReading"] = lambda project: admin.verify(self.d, project, s)
         if k in ("card","detail","export","purge","deliver"):
             current=personal.get(self.db,p,i,editing=k in ("card","detail")) if i else None
             if k!="card" and not current:
@@ -840,7 +852,10 @@ class Operations:
     async def execute(self,p,q):
         k=q["kind"]
         if k in companion.TOOLS:
-            return await self.companion.execute(p,q)
+            result = await self.companion.execute(p,q)
+            if "manualReading" in q:
+                self.require(p, q)
+            return result
         if k in vision.ALL:
             return await self.vision.perform(p,q,self.vision.execute)
         i=q["id"]

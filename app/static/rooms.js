@@ -1,4 +1,7 @@
 "use strict";
+function roomLiveURL({protocol,host}){
+  return (protocol==="https:"?"wss://":"ws://")+host+"/api/rooms/live";
+}
 window.roomsUI=({panel,levels,options,val,confirmAction,project})=>{
   const labels={video:"Livebild",listen:"Kameramikrofon",talk:"Lautsprecher und Sprechtaste",ptz:"Schwenken, Neigen und Zoom",
     detect:"Objekte erkennen",wake:"Aktivierungswort",identify:"Stimmprofil prüfen",answer:"Im Raum antworten",notify:"Ereignis melden",
@@ -67,7 +70,8 @@ window.roomsUI=({panel,levels,options,val,confirmAction,project})=>{
     const d=inventory.devices.find(r=>r.id===val("roomDevice"));
     const cap=Math.min(policy.level,policy.tools.cameras,Number(val("roomCap")));
     for(const [key,input] of checks){
-      const disabled=!d?.allow.includes(key)||cap<inventory.levels[key]||
+      const manual=inventory.admin&&["video","listen","talk","ptz"].includes(key);
+      const disabled=!d?.allow.includes(key)||(manual?Number(val("roomCap")):cap)<inventory.levels[key]||
         (key==="identify"&&window.voiceUI?.mode()!=="verified")||
         (key==="face"&&policy.tools.speakers<3)||
         (key==="wake"&&(window.voiceUI?.mode()==="locked"||
@@ -118,7 +122,7 @@ window.roomsUI=({panel,levels,options,val,confirmAction,project})=>{
       select();armed(data.armed);
       scene.start(mark);
       if(!data.devices.length){set("roomGrant",false);show("Für dieses Projekt ist keine Kamera eingerichtet.","empty");}
-      else show("Kamerazugriffe auf B1 · "+data.active+" aktiv. "+(policy.level<1?"Nur Inventar auf Stufe 0.":""));
+      else show("Kamerazugriffe auf B1 · "+data.active+" aktiv. "+(data.admin?"Admin · Livezugriff einzeln bestätigen.":policy.level<1?"Nur Inventar auf Stufe 0.":""));
     }catch(e){if(valid(mark))show(e.message,"error");}
   }
   function click(id,fn){
@@ -184,7 +188,7 @@ window.roomsUI=({panel,levels,options,val,confirmAction,project})=>{
     canvas.width=800;canvas.height=450;canvas.hidden=!flags.includes("video");
     canvas.setAttribute("aria-label","Livebild aus "+room);
     const commands=element("div"),objects=element("small","");
-    const ws=new WebSocket("ws://"+location.host+"/api/rooms/live");
+    const ws=new WebSocket(roomLiveURL(location));
     ws.binaryType="arraybuffer";
     let workView=null;
     let active=true, drawing=false, bounding=[], next=0, mic=null, button=null, capture=0, deadline;
@@ -266,9 +270,9 @@ window.roomsUI=({panel,levels,options,val,confirmAction,project})=>{
         }
         commands.append(row);
       }
-      if(flags.includes("video")&&policy.vision&&policy.orders.length&&policy.tools.delegation>=3&&policy.level>=3)
+      if(flags.includes("video")&&policy.vision&&policy.orders.length&&Math.min(policy.tools.delegation,policy.tools.cameras,policy.level,cap)>=3)
         workView=window.workSight.room(commands,policy.orders,flags.includes("ptz")?presets:{},send,live);
-      if(flags.includes("video")&&policy.vision&&policy.tools.vision>=1)
+      if(flags.includes("video")&&policy.vision&&Math.min(policy.level,policy.tools.cameras,policy.tools.vision,cap)>=1)
         inputRow("Einzelbild prüfen",300,question=>{send("inspect",{question});msg.textContent="Lokale Bildanalyse …";});
       if(flags.includes("talk")){
         button=btn("Zum Sprechen halten",()=>{});button.className="roomTalk";

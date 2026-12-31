@@ -163,15 +163,27 @@ class Workshop:
             )
         return result
 
-    def targets(self, p):
-        level = self.level(p)
+    def manual(self, p, s):
+        return bool(s and self.level(p) < 3 and self.can_import(p, s) and self.d.device_admin(p, s))
+
+    async def manual_catalog(self, p, s):
+        # The reader returns only cached, passive announcements. Never read a
+        # sensor merely because the owner opened the directory.
+        if (self.manual(p, s) and not self.io.locked()
+                and (self.updated is None or time.monotonic() - self.updated >= 5)
+                and self.db.execute("SELECT 1 FROM discovery_labels WHERE project=? AND kind='unknown' LIMIT 1",
+                                    (p,)).fetchone()):
+            await self.refresh()
+
+    def targets(self, p, *, manual=None):
+        level = 1 if manual else self.level(p)
         if (
             self.updated is None
             or not 0 <= time.monotonic() - self.updated < 20
             or not level
         ):
             return {}
-        state = self.d.discovery.state(p)
+        state = self.d.discovery.state(p, setup=manual)
         if state["status"] != "ready":
             return {}
         return {
@@ -349,7 +361,11 @@ class Workshop:
                     )
 
     def verify(self, p, ident, grant):
-        if grant.get("permanent") and grant["session"] is None:
+        manual = grant.get("manual")
+        if manual:
+            if grant["monitor"] or grant["permanent"] or not self.manual(p, manual):
+                raise ValueError()
+        elif grant.get("permanent") and grant["session"] is None:
             if (
                 not self.background_allowed(p)
                 or not self.db.execute(
@@ -369,13 +385,13 @@ class Workshop:
             if not any(s is grant["session"] for s in self.d.front.sessions.values()):
                 raise ValueError()
         if (
-            self.level(p) < 3
+            (not manual and self.level(p) < 3)
             or self.marker(p, ident) != grant["epoch"]
             or grant["monitor"]
             and not self.automatic(p)
         ):
             raise ValueError()
-        row, target = self.targets(p)[ident]
+        row, target = self.targets(p, manual=manual)[ident]
         if (
             not row["saved"]
             or c.digest([row, target]) != grant["target"]
@@ -483,7 +499,7 @@ class Workshop:
                     self.level(p) for p in active_projects(self.d.front)
                 ):
                     await self.refresh()
-                else:
+                elif self.updated is None or time.monotonic() - self.updated >= 20:
                     self.catalog = {}
                     self.updated = None
                 self.restore()
@@ -561,7 +577,10 @@ class Workshop:
         }
         if self.can_import(p, setup):
             result["setup"] = True
-        if not level:
+        manual = setup if self.manual(p, setup) else None
+        if manual:
+            result["manual"] = True
+        if not level and not manual:
             return result
         docs = self.documents(p)
         versions = self.versions(p)
@@ -578,7 +597,7 @@ class Workshop:
                     "mapping": v.display(r["plan"]),
                 }
             )
-        for ident, (row, hint) in self.targets(p).items():
+        for ident, (row, hint) in self.targets(p, manual=manual).items():
             key = (p, ident)
             family = hint["family"]
             doc = docs.get(family)
@@ -623,7 +642,7 @@ class Workshop:
                     "room": row["room"],
                     "suffix": hint["suffix"],
                     "saved": row["saved"],
-                    "retryMs": self.wait_ms(p, ident) if row["saved"] and level >= 3 else 0,
+                    "retryMs": self.wait_ms(p, ident) if row["saved"] and (manual or level >= 3) else 0,
                     "model": doc["family"] if doc else "",
                     "versions": [r["digest"] for r in ready],
                     "current": current["digest"] if current else "",
@@ -640,7 +659,8 @@ class Workshop:
         return result
 
     def preview(self, p, s, op, data):
-        if op != "import" or not self.can_import(p, s):
+        manual = s if op == "trial" and self.manual(p, s) else None
+        if not manual and (op != "import" or not self.can_import(p, s)):
             self.d.discovery.check(p, s)
             if self.level(p) < 2:
                 raise ValueError()
@@ -664,11 +684,11 @@ class Workshop:
                 doc,
                 f"Lokale Sensorbeschreibung {doc['family']} · GET {doc['path']}\n{labels}\nNur Entwurf und Simulation. Kein Gerätezugriff.",
             )
-        if op != "trial" or self.level(p) < 3:
+        if op != "trial" or not manual and self.level(p) < 3:
             raise ValueError()
         c.fields(data, ("device", "digest", "monitor", "permanent"))
         ident = c.token(data["device"], 64)
-        row, target = self.targets(p)[ident]
+        row, target = self.targets(p, manual=manual)[ident]
         if (p, ident) in self.inflight or not row["saved"]:
             raise ValueError()
         monitor = c.flag(data["monitor"])
@@ -743,7 +763,8 @@ class Workshop:
     async def commit(self, p, s, saved, auth):
         op, payload, mark = saved
         authority.credentials(self.d.front, auth.get("code", ""))
-        if op != "import" or not self.can_import(p, s):
+        manual = s if op == "trial" and self.manual(p, s) else None
+        if not manual and (op != "import" or not self.can_import(p, s)):
             self.d.discovery.check(p, s)
             if self.level(p) < 2:
                 raise ValueError()
@@ -771,6 +792,9 @@ class Workshop:
             raise ValueError()
         key = (p, payload["device"])
         grant = {**payload, "session": s}
+        if manual:
+            await self.manual_catalog(p, s)
+            grant["manual"] = manual
         self.verify(*key, grant)
         if (
             key in self.inflight
@@ -814,6 +838,11 @@ class Workshop:
                 grant["next"] = time.monotonic() + INTERVAL
                 self.leases[key] = grant
             text = "Messung aktiv" if grant["monitor"] else "Einzeltest bestanden"
+            if manual:
+                # The single reading belongs to this response only. Do not feed
+                # speech, automatic rules or other browser sessions.
+                return {"text": text + " · " + " · ".join(
+                    f"{v.OUTPUTS[k][3]} {n:g} {v.OUTPUTS[k][0]}" for k, n in values.items())}
             self.note(key, grant, text, values)
             self.d.schedule.log(
                 p, "Adapter", text + f" · Version {grant['version']['rev']}"

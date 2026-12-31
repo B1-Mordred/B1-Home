@@ -57,7 +57,7 @@ class Lights:
         (r,) = [row for row in self.rows(p) if row["device"] == v.ident(device)]
         return r
 
-    def level(self, p, r=None, auto=False):
+    def level(self, p, r=None, auto=False, *, session=None):
         if (
             not self.enabled
             or self.d.front.remote
@@ -65,11 +65,13 @@ class Lights:
             or (auto and not self.d.automation)
         ):
             return 0
+        if not auto and session and self.d.device_admin(p, session):
+            return r["cap"] if r else 4
         tools = ("wled", "nodes", "home") + (("rules",) if auto else ())
         return min(self.d.policy.limit(p, t, r["cap"] if r else 4) for t in tools)
 
     def state(self, p, *, setup=None):
-        level = self.level(p)
+        level = self.level(p, session=setup)
         result = {
             "enabled": self.enabled,
             "level": level,
@@ -84,7 +86,7 @@ class Lights:
                     "cap": r["cap"],
                     "maximum": r["maximum"],
                     "scenes": sorted(r["scenes"]),
-                    "level": self.level(p, r),
+                    "level": self.level(p, r, session=setup),
                     "control": self.d.rights.allowed(p, setup, "wled", r),
                     "auto": self.level(p, r, True),
                     "timer": self.expires.get(r["device"]),
@@ -117,7 +119,7 @@ class Lights:
             or s.get("project") != p
             or s.get("private")
             or s.get("expiry", float("inf")) <= time.monotonic()
-            or (not permit or permit.channel == "auto") and self.level(p, r, auto) < n
+            or (not permit or permit.channel == "auto") and self.level(p, r, auto, session=s) < n
             or (r and self.get(p, r["device"]) != r)
         ):
             raise ValueError()
@@ -346,7 +348,7 @@ class Lights:
             )
             if cap > self.level(p) and not manage:
                 # A name or room edit must not silently lower an existing device ceiling.
-                if not (r and cap <= r["cap"] and self.d.owner_setup_eligible(p, s)):
+                if not (r and cap <= r["cap"] and self.d.device_setup_eligible(p, s)):
                     raise ValueError()
             if op == "pair":
                 info = await self.call("wled", "inspect", device=dev)
@@ -385,8 +387,11 @@ class Lights:
             detail += f" · {data['name']} in {minutes} Minuten · " + v.describe(plan)
         else:
             c.fields(data, ("device",))
+        # A local scene edit leaves an active light alone, but invalidate()
+        # also cancels pending operations and timers. Keep those protected.
+        local_edit = op in ("capture", "delete") and self.d.device_admin(p, s)
         if (self.level(p) < 2 or op == "limit" and cap > self.level(p)) and (
-            dev in self.live or dev in self.pending or dev in self.jobs
+            dev in self.live and not local_edit or dev in self.pending or dev in self.jobs
         ):
             raise authority.Denied("Diese Änderung würde das Licht anhalten. Zuerst den Auftrag beenden.")
         if manage:
@@ -408,7 +413,7 @@ class Lights:
             self.check(p, s, 1)
             await self.discovery.refresh()
             self.check(p, s, 1)
-            return self.state(p)
+            return self.state(p, setup=s)
         if op in MANAGE:
             revision = self.d.revision.get(p, 0)
             r, plan, detail = await self.manage(p, s, op, data)

@@ -39,7 +39,7 @@ import time
 import aiohttp
 from aiohttp import web
 from . import authority, agenda, forge, knowledge, memory, planner, programs, reports, resources, shelf, workspace, webreports, operations, personal
-from . import dialog_detail, dialog_learning
+from . import device_admin, dialog_detail, dialog_learning
 from .cameras.situations import ROOM_ALERT
 from .common import fail, send, sse_response
 
@@ -449,9 +449,10 @@ class Desk:
             cameras=bool(getattr(getattr(self.front,"rooms",None),"enabled",False)),
             policy=self.policy.view(p),toolNames=authority.TOOL_NAMES,organizer=self.ops.state(p),visual=self.ops.vision.state(p),
             initiative=self.initiative.state(p),control=self.board.state(p),partner=self.partner.state(p),
+            deviceAdmin=device_admin.status(self,p,session),
             deviceSetup=self.device_setup_status(p,session),
             stationRequest=device_panel.pending(self,p,session),
-            deviceWithdrawal=self.rights.can_withdraw(p,session) if self.policy.view(p)["level"]<4 else False,
+            deviceWithdrawal=self.rights.can_withdraw(p,session) if not self.manual_setup_eligible(p,session) else False,
             nodes=self.nodes.state(p,setup=session),vacuum=self.vacuum.state(p,setup=session),
             wled=self.wled.state(p,setup=session),shelly=self.shelly.state(p,session),tuya=self.tuya.state(p,session),discovery=self.discovery.state(p,setup=session),
             adapters=self.adapters.state(p,setup=session),house=self.house.state(p, setup=session),
@@ -492,24 +493,43 @@ class Desk:
             return False
         return True
 
+    def device_admin(self, p, s):
+        return device_admin.current(self, p, s)
+
+    def manual_setup_eligible(self, p, s):
+        """Local administration only. Background grants still require the project ceiling."""
+        return device_admin.system(self, p, s) or self.owner_setup_eligible(p, s)
+
+    def device_setup_eligible(self, p, s):
+        """Device paths only. Non-device owner actions retain their original ceilings."""
+        return bool(self.device_admin(p, s) or self.owner_setup_eligible(p, s))
+
     def device_setup(self,p,s):
         grant=s.get("deviceGrant") if s else None
-        return bool(grant and grant[:2]==(p,self.policy.view(p)["epoch"])
-                    and grant[2]>time.monotonic() and self.owner_setup_eligible(p,s))
+        if not grant or grant[:2] != (p,self.policy.view(p)["epoch"]) or grant[2] <= time.monotonic():
+            return False
+        admin = s.get("deviceAdmin")
+        if admin and admin.setup is grant:
+            return self.device_admin(p,s) is admin
+        return self.owner_setup_eligible(p,s)
 
     @staticmethod
     def device_limit_note(cap,limit):
         if cap <= limit:
             return ""
-        return (f"\nGerätegrenze {cap} speichern. Wirksam bleibt höchstens Stufe {limit}. "
-                "Höhere Stufen werden erst mit den entsprechenden Werkzeugfreigaben wirksam.")
+        return (f"\nGerätegrenze {cap} speichern. Für KI und Automatik gilt hier höchstens Stufe {limit}. "
+                f"Als bestätigter Admin kannst du das Gerät bis Stufe {cap} von Hand bedienen.")
 
     def device_setup_status(self,p,s):
-        if not self.owner_setup_eligible(p,s):
+        if not self.device_setup_eligible(p,s):
             return None
         return {"seconds":max(0,int(s["deviceGrant"][2]-time.monotonic())) if self.device_setup(p,s) else 0}
 
     def change_device_setup(self,p,s,a):
+        if a["verb"]=="lock" and self.device_admin(p,s):
+            device_admin.end(s)
+            self.discard_device_preview(s)
+            return self.device_setup_status(p,s)
         if not self.owner_setup_eligible(p,s):
             raise authority.Denied("Lokale Einrichtung erfordert ein aktives Projekt auf Stufe 4.")
         if a["verb"]=="unlock":
@@ -517,8 +537,11 @@ class Desk:
                 authority.credentials(self.front,a.get("code",""))
             except ValueError as exc:
                 raise authority.Denied("Lokalen Anmeldecode prüfen.") from exc
+            device_admin.end(s)
             s["deviceGrant"]=(p,self.policy.view(p)["epoch"],time.monotonic()+300)
         elif a["verb"]=="lock":
+            if s.get("deviceAdmin"):
+                raise authority.Denied("Adminzugang im bestätigten Tab beenden.")
             s.pop("deviceGrant",None)
         else:
             raise ValueError()
@@ -527,8 +550,10 @@ class Desk:
 
     @staticmethod
     def discard_device_preview(s):
-        if s.get("deskPending") and s["deskPending"][3] in ("wled","nodes","discovery","vacuum","adapter","location","shelly","tuya","equipment"):
+        pending = s.get("deskPending")
+        if device_admin.device_preview(pending) or pending and pending[3] == "location":
             s.pop("deskPending")
+        s.pop("adminPreview", None)
 
     def retained_settings(self,p,n,tools):
         if self.front.remote or self.initiative.private(p) or not self.policy.pure_increase(p,n,tools):
@@ -788,12 +813,12 @@ class Desk:
 
     def preview(self,p,s,data):
         action=data["action"]
-        self.policy.check(p,action)
+        model_control.check_action(self,p,s,action)
         ident=data.get("id")
         detail=""
         payload={"id":ident}
         if action in ("modelPolicy","modelRetest"):
-            payload,detail=model_control.prepare(self,p,data,data["report"])
+            payload,detail=model_control.prepare(self,p,data,data["report"],session=s)
         elif action=="policy":
             self.require_owner_session(p,s)
             n=data["level"]
@@ -987,6 +1012,9 @@ class Desk:
         if not saved or saved[0]!=p or saved[1]!=data.get("token") or time.monotonic()>saved[2]:
             raise ValueError()
         _,_,_,action,a,_=saved
+        admin_preview = s.pop("adminPreview", None)
+        if admin_preview and admin_preview[0] is saved and self.device_admin(p, s) is not admin_preview[1]:
+            raise authority.Denied("Adminzugang beendet. Bitte erneut prüfen.")
         if saved[5]!=self.revision.get(p,0):
             if action=="inventory":
                 raise inventory.Changed("Inventarstand oder Freigabe geändert. Bitte erneut prüfen.")
@@ -1036,7 +1064,7 @@ class Desk:
             return await self.partner.commit(p,s,a,data)
         ident=a.get("id")
         result={"text":"Erledigt."}
-        self.policy.check(p,action)
+        model_control.check_action(self,p,s,action)
         if action in ("modelPolicy","modelRetest"):
             return await model_control.commit(self,p,s,action,a,data.get("code",""))
         if action=="policy":
@@ -1220,7 +1248,23 @@ class Desk:
         title = "Öffentliche Nachsuche" if option == "autoResearch" else "Automatische Projektsuche"
         return web.json_response(dict(self.search_options(p, s), text=f"{title} für dieses Gespräch {value}."))
 
-    async def dispatch(self,p,s,a):
+    async def dispatch(self, p, s, a):
+        selected = self.device_admin(p, s)
+        previous = s.get("deskPending")
+        reply = await self._dispatch(p, s, a)
+        pending = s.get("deskPending")
+        if pending is not previous and (device_admin.device_preview(pending)
+                                        or isinstance(selected, device_admin.SystemAdmin)
+                                        and device_admin.settings_preview(pending)):
+            s.pop("adminPreview", None)
+            if selected:
+                if self.device_admin(p, s) is not selected:
+                    s.pop("deskPending", None)
+                    raise authority.Denied("Adminzugang beendet. Bitte erneut prüfen.")
+                s["adminPreview"] = (pending, selected)
+        return reply
+
+    async def _dispatch(self,p,s,a):
         op=a["action"]
         ident=a.get("id")
         if op=="stationDecision":
@@ -1295,7 +1339,7 @@ class Desk:
             return {"text":"Bildverarbeitung gestoppt."}
         if op=="operate":
             return await self.ops.request(p,s,a)
-        self.policy.check(p,op)
+        model_control.check_action(self,p,s,op)
         if op in ("modelPolicy","modelRetest"):
             report=await model_control.checked_report(self,p,s,op)
             return self.preview(p,s,dict(a,report=report))
@@ -1424,6 +1468,11 @@ class Desk:
             if req.query.get("house")=="1":
                 return web.json_response({"project":p,"house":self.house.state(p, setup=s)})
             if req.query.get("discovery")=="1":
+                admin = self.device_admin(p,s)
+                if admin:
+                    await self.adapters.manual_catalog(p,s)
+                    if self.device_admin(p,s) is not admin:
+                        return fail(403,"Adminzugang beendet. Bitte erneut prüfen.")
                 return web.json_response({"project":p,"discovery":self.discovery.state(p,setup=s),"shelly":self.shelly.state(p,s),"tuya":self.tuya.state(p,s),"adapters":self.adapters.state(p,setup=s)})
             if req.query.get("wled")=="1":
                 return web.json_response({"project":p,"wled":self.wled.state(p,setup=s)})

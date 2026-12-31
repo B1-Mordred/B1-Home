@@ -55,10 +55,11 @@ window.surveyUI=({bind,options,val,sendAction,save,dev,empty})=>{
   function update(r,rooms){
     const s=r.survey;
     if(!s){clear();return;}
-    floor=rooms;write=r.level>=2;
+    const level=s.level??r.level;
+    floor=rooms;write=level>=2;
     const names=Object.keys(r.rooms).sort(),key=JSON.stringify([r.project,r.device,names]);
     if(key!==scope){scope=key;setup(names,s.settings||{});}
-    const next=JSON.stringify([key,s.revision,r.frame,r.level]);
+    const next=JSON.stringify([key,s.revision,r.frame,level]);
     if(next!==revision){revision=next;invalidate();}
     $("surveyPanel").hidden=false;
     const valid=s.matching&&r.ready&&r.frame&&names.length;
@@ -73,7 +74,7 @@ window.surveyUI=({bind,options,val,sendAction,save,dev,empty})=>{
     $("surveyPause").disabled=!write||!s.tracking;
     $("surveyCapture").disabled=!write||!valid||!s.canCapture;
     $("surveyClear").disabled=!write||!(s.count||s.tracking||!s.matching);
-    $("surveyReport").disabled=!valid;
+    $("surveyReport").disabled=level<1||!valid;
     $("surveyUndo").disabled=!write||!s.undo;
     $("surveyExport").disabled=!write||!floor.length;
     controls();

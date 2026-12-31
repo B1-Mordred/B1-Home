@@ -1,6 +1,7 @@
 "use strict";
 window.voiceUI=(()=>{
-  const panel=$("voicePanel"), roles={guest:"Gast",family:"Familie",admin:"Administrator"};
+  const panel=$("voicePanel");
+  const levels=["Gesperrt","Gast","Eingeschränkter Benutzer","Berechtigter Benutzer","Administrator"];
   const limits={guest:2,family:3,admin:4}, modes={classic:"Klassischer Sprachchat",verified:"Stimmprüfung aktiv",locked:"Sprachzugriff gesperrt"};
   let scope="",mode="classic",remembered=false,revision=0,edit=null,challenge=null,capture=null,available={},terminalRevision="",busyUI=false;
   const inputsBySlot=new Map(), editor=$("voiceEdit");
@@ -129,7 +130,7 @@ window.voiceUI=(()=>{
     const target=$("voiceRights"),select=$("voiceLevel");
     select.replaceChildren();
     for(let i=0;i<=limits[$("voiceRole").value];i++)
-      select.add(new Option(i?"Stufe "+i:"Gesperrt",i));
+      select.add(new Option(i?"Stufe "+i+" · "+levels[i]:levels[0],i));
     select.value=String(Math.min(level,limits[$("voiceRole").value]));
     const reads=element("section"),actions=element("section"),options=element("details");
     reads.append(element("strong","Quellen und Dialog"));
@@ -287,10 +288,10 @@ window.voiceUI=(()=>{
       }
       const action=remove?"widerrufen":person.pin.active?"ändern":"einrichten";
       const message="Persönlichen Code für „"+person.name+"“ im Projekt „"+scope+"“ "+action+"? "+
-        (remove?"Bisherige Entsperrungen verfallen.":"Mit diesem Code lassen sich die freigegebenen Befehle dieses Profils auch tippen. Teile ihn mit niemandem.");
+        (remove?"Bisherige Entsperrungen verfallen.":"Der Code erlaubt die manuelle Bedienung aller Projektgeräte und die freigegebenen persönlichen Textbefehle. Teile ihn mit niemandem.");
       if(!await confirmVoice(message)||!box.isConnected)return;
       try{
-        const pending=authenticated("personalCode",{id:person.id,revision:person.pin.revision,pin,confirm:true});
+        const pending=authenticated("personalCode",{id:person.id,revision:person.pin.revision,pin,confirm:true,devices:true});
         pin="";
         await pending;
         if(!valid(mark))return;
@@ -310,7 +311,7 @@ window.voiceUI=(()=>{
     actions.append(save);
     if(person.pin.active)actions.append(actionButton("Code widerrufen",()=>change(true)));
     box.append(element("summary","Persönlicher Code · "+(person.pin.active?"eingerichtet":"nicht eingerichtet")),
-      element("p","Zum Tippen in Gespräche → Persönliche Befehle. Wähle acht Ziffern in zwei Vierergruppen. Verwende einen anderen Code als für die B1-Anmeldung."),
+      element("p","Nach Anmeldung mit B1-Anmeldecode kannst du Geräte ohne persönliche PIN bedienen. Der optionale persönliche Code gilt für „Geräte als Admin“ und für freigegebene persönliche Textbefehle. Wähle acht Ziffern in zwei Vierergruppen. Verwende einen anderen Code als für die B1-Anmeldung."),
       element("small","Gib zuerst oben den lokalen B1-Anmeldecode ein. Ändern oder Widerrufen beendet die bisherigen Entsperrungen dieses Profils."),
       first.box,again.box,actions);
     box.ontoggle=()=>{if(!box.open)clear();};
@@ -586,7 +587,7 @@ window.voiceUI=(()=>{
     }
     for(const person of state.profiles){
       const box=element("section",undefined,"card"), row=element("div",undefined,"row");
-      box.append(element("strong",person.name+" · "+roles[person.role]+" · Stufe "+person.level));
+      box.append(element("strong",person.name+" · "+levels[person.level]+" · Stufe "+person.level));
       directRights(box,person);
       personalCode(box,person);
       if(!terminal&&!$("work").disabled)row.append(actionButton("Geräterechte prüfen",()=>{
@@ -627,6 +628,21 @@ window.voiceUI=(()=>{
     run(async mark=>{
       const people=await load(mark);
       if(!people||!valid(mark)||challenge||target.project!==scope)return;
+      if(target.topic==="deviceCode"){
+        const codes=$("voicePeople").querySelectorAll(".voicePin");
+        if(!codes.length){
+          notice("Ein geprüftes Adminprofil auf persönlicher Stufe 4 ist erforderlich. Die KI-Stufe bleibt unverändert.");
+          focus($("voicePeople").firstElementChild||$("voiceEditTitle"));
+        }else if(codes.length===1){
+          codes[0].open=true;
+          notice("Gib oben den B1-Anmeldecode ein. Wähle im geöffneten Abschnitt deinen persönlichen Code.");
+          focus(codes[0].querySelector("summary"));
+        }else{
+          notice("Wähle bei deinem Adminprofil den Abschnitt „Persönlicher Code“.");
+          focus(codes[0].querySelector("summary"));
+        }
+        return;
+      }
       if(target.topic==="diagnostics"){
         $("voiceDiagnostics").open=true;
         focus($("voiceDiagnostics").querySelector("summary"));return;
@@ -1070,6 +1086,7 @@ window.voiceUI=(()=>{
     if(!active||openPersonal.hidden||openPersonal.disabled||document.hidden)return;
     const data={action},mark=++personalRevision;
     if(action==="unlock"){
+      if(!deviceAccess.system()){data.action="personalDevices";data.project=scope;}
       data.pin=digits.read();
       digits.clear();
       if(!data.pin){
@@ -1082,6 +1099,7 @@ window.voiceUI=(()=>{
     if(action!=="status")openPersonal.disabled=unlock.disabled=lock.disabled=true;
     $("personalNotice").textContent="";
     try{
+      if(action!=="status"&&!deviceAccess.system())deviceAccess.clear(true);
       const request=api("personal",data);
       delete data.pin;
       const state=await (await request).json();
@@ -1089,6 +1107,11 @@ window.voiceUI=(()=>{
       if(typeof state.unlocked!=="boolean"||action==="unlock"&&!state.unlocked||action==="lock"&&state.unlocked)
         throw new Error();
       if(state.unlocked&&(!state.name||!state.revision))throw new Error();
+      if(action==="unlock"&&data.action==="personalDevices"){
+        deviceAccess.accept(state.deviceAdmin);
+        window.reloadDevicePanels?.();
+      }
+      if(action!=="status")refresh();
       const changed=personalActive&&state.unlocked&&personalBinding!==state.revision;
       if(changed&&action==="status"&&!personal.open){
         personalActive=false;personalRead=false;personalBinding="";

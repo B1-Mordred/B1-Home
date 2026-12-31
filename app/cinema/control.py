@@ -14,7 +14,7 @@ from urllib.parse import urlencode
 import aiohttp
 from aiohttp import web
 
-from .. import authority
+from .. import authority, device_admin
 from ..common import fail
 from . import display, nightly
 from .library import Problem, clean, number, words
@@ -44,6 +44,7 @@ class Access:
     generation: int = 0
     personal: object = None
     typed: object = None
+    admin: object = None
 
     def scope(self):
         d, p, s = self.desk, self.project, self.session
@@ -63,21 +64,34 @@ class Access:
         ):
             raise ValueError()
 
+        if self.admin:
+            self.admin.verify(d, p, s)
+
     def setup(self):
         self.scope()
         d, p, s = self.desk, self.project, self.session
         if self.voice or self.origin is not None or s is d.front.sessions.get("device"):
             raise ValueError()
         d.require_owner_session(p, s)
-        if d.owner_setup_eligible(p, s):
+        if self.admin or d.owner_setup_eligible(p, s):
             return True
         d.policy.require(p, "cinema", 3)
         d.policy.require(p, "home", 3)
         return False
 
+    def devices_only(self):
+        """Keep the browser's setup hints and the assistant's scope in sync."""
+        d, p = self.desk, self.project
+        return bool(self.admin and not d.manual_setup_eligible(p, self.session) and
+                    min(d.policy.limit(p, tool) for tool in ("home", "cinema")) < 3)
+
     def check(self, level=2, lights=False):
         self.scope()
         d, p = self.desk, self.project
+        if self.admin and not lights and not self.voice and self.origin is None:
+            # Interactive use only. Every physical playback target gets its own
+            # fresh permit. The automatic cinema light retains its AI limits.
+            return
         if self.personal and not lights:
             permit, row = self.personal
             permit.check(row, level)
@@ -184,6 +198,7 @@ class Playback:
             warning=self.warning,
             cinema=self.cinema,
             **{k: v for k, v in self.result.items() if k != "key"},
+            **({"adminRequired": True} if self.access.admin else {}),
         )
 
     @property
@@ -289,16 +304,18 @@ class Cinema:
             origin,
             origin["identity"] if origin else "",
             generation=self.generations.get(p, 0),
+            admin=self.d.device_admin(p, s) if not voice and origin is None else None,
         )
 
-    def setup_block(self, session):
+    def setup_info(self, session):
         try:
-            self.access(session).setup()
+            access = self.access(session)
+            access.setup()
+            return dict(devicesOnly=True) if access.devices_only() else {}
         except authority.Denied as exc:
-            return f"{exc} Grenzen unter Arbeit → Autonomie prüfen."
+            return dict(setupBlock=f"{exc} Grenzen unter Arbeit → Autonomie prüfen.")
         except ValueError:
-            return "Für die Einrichtung bitte lokal im aktiven Projekt anmelden."
-        return ""
+            return dict(setupBlock="Für die Einrichtung bitte lokal im aktiven Projekt anmelden.")
 
     async def call(self, a, op, **args):
         if op != "stop":
@@ -357,8 +374,11 @@ class Cinema:
         ]
 
     async def direct_access(self, a, *, remote=False):
-        """A low tool ceiling can be crossed only with a current, real destination."""
+        """Use confirmed local administration or an existing personal destination."""
         needed = 3 if a.voice or remote else 2
+        if a.admin:
+            a.scope()
+            return
         if self.d.policy.limit(a.project, "cinema") >= needed:
             return
         a.scope()
@@ -403,7 +423,7 @@ class Cinema:
                 continue
             t["actions"] = [cmd for cmd in t["actions"] if cmd not in {"pair", "probe"}]
             ref = t.pop("discovery", "")
-            if ref and self.d.discovery.level(p, "media") >= 2:
+            if ref and (a.admin or self.d.discovery.level(p, "media") >= 2):
                 label = self.d.db.execute(
                     """SELECT l.name,l.room,n.note FROM discovery_labels l
                        LEFT JOIN discovery_notes n USING(project,device)
@@ -416,7 +436,7 @@ class Cinema:
         display.configured(permitted)
         data["targets"] = permitted
         if (a.session is not self.d.front.sessions.get("device")
-                and self.d.policy.limit(p, "cinema") >= (3 if a.voice else 2)):
+                and (a.admin or self.d.policy.limit(p, "cinema") >= (3 if a.voice else 2))):
             data["targets"].insert(
                 0,
                 {
@@ -544,6 +564,34 @@ class Cinema:
             raise ValueError()
         return value
 
+    def playback_access(self, a, target):
+        """Keep ordinary playback independent of a shorter administrative window."""
+        browser = target["type"] == "browser"
+        minimum = 3 if target.get("autoWake") else 2
+        if a.admin:
+            a.scope()
+            # No extra device requests. Test the same target under the regular
+            # browser permissions without selecting the administrative grant.
+            with device_admin.select(a.session, ""):
+                regular = self.access(a.session)
+                try:
+                    permit = None if browser else self.permission(regular, target)
+                    if permit:
+                        permit.check(target, minimum)
+                        if self.d.policy.limit(a.project, "cinema") < 2:
+                            regular.personal = (permit, target)
+                    regular.check()
+                except ValueError:
+                    pass
+                else:
+                    return regular, permit
+        permit = None if browser else self.permission(a, target)
+        if permit:
+            permit.check(target, minimum)
+            if a.personal:
+                a.personal = (permit, target)
+        return a, permit
+
     async def start(self, a, data):
         tab = self.tab(data)
         # A stop or takeover during preparation must also invalidate this request.
@@ -564,18 +612,16 @@ class Cinema:
         state = await self.state(a)
         t = {t["id"]: t for t in state["targets"]}[target]
         device = t["type"] not in {"browser", "terminal"}
-        permit = self.permission(a, t) if t["type"] != "browser" else None
-        if permit:
-            permit.check(t, 3 if t.get("autoWake") else 2)
-            if a.personal:
-                a.personal = (permit, t)
+        requester = a.admin
+        a, permit = self.playback_access(a, t)
         r = self.stations(a.project)[t["id"]] if t["type"] == "terminal" else None
         slot = (a.project, t["id"], id(a.session) if t["type"] == "browser" else 0)
         if slot in self.pending:
             raise Problem("Start läuft bereits.")
         self.pending.add(slot)
         try:
-            if old and (old.access.voice != a.voice or old.access.session is not a.session):
+            if old and (old.access.voice != a.voice or old.access.session is not a.session
+                        or old.access.admin and old.access.admin is not requester):
                 raise Problem("Gerät ist bereits belegt.")
             light = data.get("cinema") is True
             if t["type"] == "browser":
@@ -877,7 +923,8 @@ class Cinema:
             views = []
             tab = self.tab(data)
             for v in list(self.active.values()):
-                if v.access.session is s and v.access.project == a.project:
+                if (v.access.session is s and v.access.project == a.project
+                        and (not v.access.admin or v.access.admin is a.admin)):
                     v.verify()
                     view = v.view()
                     if v.target["type"] == "browser":
@@ -891,7 +938,8 @@ class Cinema:
             return {"players": views, "revision": self.revision(a)}
         v = self.active[data["id"]]
         v.verify()
-        if v.access.session is not s or v.access.project != a.project:
+        if (v.access.session is not s or v.access.project != a.project
+                or v.access.admin and v.access.admin is not a.admin):
             raise ValueError()
         if op == "takeover" and v.target["type"] == "browser":
             tab = self.tab(data)

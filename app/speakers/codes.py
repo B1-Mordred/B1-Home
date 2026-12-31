@@ -9,6 +9,8 @@ import re
 import secrets
 import time
 
+from .. import device_admin
+
 
 IDLE = 15 * 60
 
@@ -98,7 +100,15 @@ class Codes:
             with self.db:
                 self.db.execute("DELETE FROM personal_codes WHERE id=?", (ident,))
             return
-        profile(h, p, ident)
+        # The owner may explicitly configure a personal device code even with
+        # speech disabled. Typed commands still need their own live binding.
+        def allowed():
+            if data.get("devices") is True:
+                self.binding(p, session, devices=True)
+            else:
+                profile(h, p, ident)
+
+        allowed()
         normalized = digits(pin)
         if (self.deriving.locked() or normalized == str(h.front.login_key)
                 or len(set(normalized)) == 1 or normalized in {"12345678", "87654321"}):
@@ -106,18 +116,49 @@ class Codes:
         async with self.deriving:
             salt, verifier, matches = await self.derive(p, pin)
             current()
-            profile(h, p, ident)
+            allowed()
             if any(k != ident for k in matches):
                 raise ValueError()
             with self.db:
                 self.db.execute("INSERT OR REPLACE INTO personal_codes VALUES(?,?,?,?)",
                                 (ident, salt, verifier, secrets.token_hex(16)))
 
-    def binding(self, p, owner, station=None):
+    def device_revision(self, p, ident):
+        """Recheck the current authorization without loading voice samples or a PIN."""
+        from . import profiles
+        row = self.db.execute("""SELECT v.role,r.rights,c.revision FROM profiles v
+            JOIN voice_rights r ON v.id=r.id JOIN personal_codes c ON v.id=c.id
+            WHERE v.project=? AND v.id=? AND v.model=? AND length(v.reference)=?""",
+            (p, ident, profiles.MODEL, 3 * profiles.DIM * 4)).fetchone()
+        if not row or row[0] != "admin":
+            raise ValueError()
+        policy = json.loads(row[1])
+        if not isinstance(policy, dict) or policy.get("review") or policy.get("level") != 4:
+            raise ValueError()
+        profiles.stored_policy("Admin", row[0], policy)
+        version = self.h.direct_changes.get((p, ident), 0)
+        return hashlib.sha256(json.dumps([*row, version]).encode()).hexdigest()
+
+    def configured(self, p):
+        """Show the local unlock form only if this project has a usable code."""
+        if not self.h.available or not self.h.vault.protected:
+            return False
+        for ident, in self.db.execute("""SELECT v.id FROM profiles v JOIN personal_codes c ON v.id=c.id
+                                        WHERE v.project=? AND v.role='admin'""", (p,)):
+            try:
+                self.device_revision(p, ident)
+                return True
+            except (KeyError, TypeError, ValueError):
+                continue
+        return False
+
+    def binding(self, p, owner, station=None, *, devices=False):
         h = self.h
         h.front.desk.require_owner_session(p, owner)
         if (not h.available or h.enrollment or not h.vault.protected or h.front.desk.initiative.private(p)
-                or h.front.desk.policy.limit(p, "speakers") != 4):
+                or h.front.desk.policy.stopped or "voice" in owner
+                or devices and (station is not None or owner is h.front.sessions.get("device"))
+                or not devices and h.front.desk.policy.limit(p, "speakers") != 4):
             raise ValueError()
         if station is not None:
             from .personal import private_station
@@ -133,7 +174,7 @@ class Codes:
             endpoint = owner.get("deviceBrowser")
             if not endpoint:
                 raise ValueError()
-        return (p, h.front.desk.policy.view(p)["epoch"], owner["agent_id"], endpoint, h.serial)
+        return (p, h.front.desk.policy.view(p)["epoch"], owner["agent_id"], endpoint, None if devices else h.serial)
 
     def verify(self, p, holder, owner, grant):
         if (not grant or holder.get("personalAccess") is not grant or time.monotonic() >= grant.until
@@ -157,7 +198,9 @@ class Codes:
         try:
             self.binding(p, owner, None if holder is owner else holder)
         except ValueError:
-            self.close(holder)
+            # A speech status poll cannot cancel an in-progress device-only unlock.
+            if holder.get("personalAccess"):
+                self.close(holder)
             return dict(available=False, unlocked=False)
         grant = holder.get("personalAccess")
         if grant:
@@ -176,16 +219,31 @@ class Codes:
         return bool(state["unlocked"] and revision == state["revision"])
 
     async def request(self, p, holder, owner, data):
+        # A text identity is separate from the direct B1 login. Only a
+        # successful replacement of the device grant can change that login.
+        system = isinstance(holder.get("deviceAdmin"), device_admin.SystemAdmin)
         if data == {"action": "lock"}:
+            if not system:
+                device_admin.end(holder)
             self.close(holder)
             return dict(unlocked=False)
         if data == {"action": "status"}:
             return self.status(p, holder, owner)
-        if not isinstance(data, dict) or set(data) != {"action", "pin"} or data["action"] != "unlock":
+        if not isinstance(data, dict):
             raise ValueError()
-        self.close(holder)
+        action = data.get("action")
         station = None if holder is owner else holder
-        binding = self.binding(p, owner, station)
+        devices = action in ("devices", "personalDevices")
+        only = action == "devices"
+        if devices:
+            if station is not None or set(data) != {"action", "project", "pin"} or data["project"] != p:
+                raise ValueError()
+        elif action != "unlock" or set(data) != {"action", "pin"}:
+            raise ValueError()
+        if not system:
+            device_admin.end(holder)
+        self.close(holder)
+        binding = self.binding(p, owner, station, devices=only)
         now = time.monotonic()
         while self.failures and now - self.failures[0] >= 300:
             self.failures.popleft()
@@ -196,14 +254,23 @@ class Codes:
         async with self.deriving:
             _, _, matches = await self.derive(p, data["pin"])
             ident, = matches
-            person = profile(self.h, p, ident)
-            if (holder.get("personalAttempt") != attempt or self.binding(p, owner, station) != binding):
+            if (holder.get("personalAttempt") != attempt
+                    or self.binding(p, owner, station, devices=only) != binding):
                 raise ValueError()
+            until = time.monotonic() + IDLE
+            if not only:
+                person = profile(self.h, p, ident)
+            if devices:
+                admin = device_admin.begin(self, p, owner, ident, self.binding(p, owner, devices=True), until)
+            if not only:
+                holder["personalAccess"] = Access(ident, binding, self.offer(p, person)["revision"],
+                                                  "typed/" + secrets.token_hex(16), until)
             self.failures.pop()
             holder.pop("personalAttempt")
-            holder["personalAccess"] = Access(ident, binding, self.offer(p, person)["revision"],
-                                              "typed/" + secrets.token_hex(16), time.monotonic()+IDLE)
-        return self.status(p, holder, owner)
+        result = {} if only else self.status(p, holder, owner)
+        if devices:
+            result["deviceAdmin"] = admin
+        return result
 
     async def command(self, p, holder, owner, text, *, sid=""):
         from . import personal

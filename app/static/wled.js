@@ -108,7 +108,7 @@ window.wledUI=({panel,sendAction,confirmAction,bind,options,reload,val,empty})=>
     if(num("wledBrightness")>r.maximum)$("wledBrightness").value=r.maximum;
     options("wledScene",r.scenes.map(x=>[x,x]));
     $("wledApply").disabled=!r.control;
-    $("wledApply").title=r.control?"":"Diesen Browser unter Lokale Geräteeinrichtung freigeben.";
+    $("wledApply").title=r.control?"":deviceAccess.controlHint("die Leuchte",r.cap,2);
     $("wledCapture").disabled=r.level<2;
     $("wledSim").disabled=r.level<1;
     $("wledTimer").disabled=!r.control||r.auto<3;

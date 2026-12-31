@@ -139,11 +139,11 @@ window.nodeUI=({panel,vacuum,sendAction,confirmAction,bind,options,reload,val,em
       options("nodeVersion",d.versions.map(m=>[m.version,at(m.stamp)+" · "+m.sha.slice(0,10)+(m.tested?" · geprüft":" · neu")+(d.active===m.version?" · aktiv":"")]));
       $("nodeDisarm").disabled=!d.rule;
       $("nodeProposal").hidden=!Object.keys(d.proposals).length;
-      $("nodeSim").disabled=d.level<1||d.state!=="Bereit";
+      $("nodeSim").disabled=d.level<1&&!d.canSimulate||d.state!=="Bereit";
       $("nodeResume").disabled=!(d.state==="Pausiert"&&d.active&&!d.target);
       const busy=d.state!=="Bereit"||!!d.rule||!!d.command;
       $("nodeSet").disabled=busy||!d.control;
-      $("nodeSet").title=d.control?"":"Diesen Browser unter Lokale Geräteeinrichtung freigeben.";
+      $("nodeSet").title=d.control?"":deviceAccess.controlHint("den Ausgang",d.cap,3);
       $("nodeRule").disabled=busy||d.level<3;
     }
     version();draw();live();

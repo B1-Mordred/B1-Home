@@ -310,7 +310,8 @@ window.companionUI=({ask,apply,bind,options,action,block,empty,val,time,fieldTim
     empty("leadRows","letterResults","letterText","calendarRows","meetingOutput","davChanges","davInfo");
     $("davSection").hidden=$("imapSection").hidden=!data.connect;
     const limits=s.policy.tools;
-    const setup=!!s.deviceSetup&&Math.min(limits.calendar,limits.tasks,limits.rules)<2;
+    const setup=!!s.deviceSetup&&(s.policy.level===4||s.deviceAdmin?.system)&&
+      Math.min(s.policy.level,limits.calendar,limits.tasks,limits.rules)<2;
     setupHours.hidden=!setup;
     for(const id of ["dayWarn","dayRefresh"])
       $(id).disabled=(!s.automation||setup)&&!$(id).checked;

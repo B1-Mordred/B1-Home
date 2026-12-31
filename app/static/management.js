@@ -6,7 +6,8 @@ window.management=(()=>{
   // Group, scope, label, search text, destination (setting, workspace#anchor or local action).
   const choices=[
     [1,"Ganz B1 · Projekt","Lernmodus für Dialoge","Systemweit starten und beenden, lokale Auswertung und persönliche Freigaben.","@learning"],
-    [2,"Gerät","Gerät einrichten","Gerätekonfiguration, Kopplung und Grenzen. Keine Bedienung.", "nodes#deviceSetup"],
+    [2,"Systemadministrator · Persönliche Stufe 4","Geräte als Admin","Mit B1-Anmeldecode direkt bedienen oder persönlichen Code verwenden. Die KI-Rechte bleiben gleich.","nodes#deviceAdmin"],
+    [2,"Gerät","Gerät einrichten","Zuordnung, Kopplung und Gerätegrenzen prüfen.", "nodes#deviceSetup"],
     [3,"Projekt","Inventar und Lagerorte","Nach Artikeln, Codes und Lagerorten suchen. Bestände und Buchungen.","inventory#invSearch"],
     [4,"Person","Profile und persönliche Rechte","Nutzerverwaltung, Zugriffsrechte, Stufe, Stimme und direkte Befehle.","@rights"],
     [4,"Gerät · Person","Gerät bedienen","Browser, Terminal oder Stimmprofil einzeln freigeben und widerrufen.","!manual"],
@@ -88,8 +89,9 @@ window.management=(()=>{
     if(route==="@character")return $("characterPanel").hidden?"Nur im lokalen Betrieb":"";
     if(!context.desk)return "Projektzugriff fehlt · unter Datenschutz prüfen";
     if(route==="@learning"&&!context.learning)return "Lernmodus in diesem Projekt nicht verfügbar";
-    if(["!manual","!auto","nodes#deviceSetup"].includes(route)&&context.level<4)
-      return route==="nodes#deviceSetup"?"Einrichten erfordert Projektstufe 4 · unter Autonomie prüfen":"";
+    if(route==="nodes#deviceAdmin"&&!context.admin)return "Lokalen Zugang und Notstopp prüfen";
+    if(route==="nodes#deviceSetup"&&context.level<4&&!context.admin?.configured&&!context.admin?.active)
+      return "Unter Geräte als Admin den B1-Anmeldecode eingeben oder den persönlichen Code einrichten";
     const nav=document.querySelector('[data-panel="'+route.split("#")[0]+'"]');
     if($("desk").open&&nav?.hidden)return "Im Projekt nicht verfügbar · unter Autonomie prüfen";
     return "";
@@ -100,6 +102,11 @@ window.management=(()=>{
     if(route==="@learning")return context.learning;
     if(route==="@autonomy")return "Projektstufe "+context.level;
     if(route==="!library")return context.privateMode?"Privatmodus aktiv":"Projekt · "+context.project;
+    if(context.admin?.system&&["nodes#deviceAdmin","nodes#deviceSetup","!manual"].includes(route))
+      return "Systemadministrator · direkt bedienen";
+    if(route==="nodes#deviceAdmin"||route==="nodes#deviceSetup"&&context.admin?.configured)
+      return context.admin?.active?"Adminzugang aktiv":context.admin?.configured?"Persönlichen Code oder B1-Anmeldecode eingeben":"B1-Anmeldecode oder persönliches Profil wählen";
+    if(route==="!manual"&&context.admin?.configured)return context.admin.active?"Adminzugang aktiv":"Als Admin direkt bedienen";
     if(["!manual","!auto"].includes(route))
       return context.level<4?"Nur Widerruf · neue Freigaben ab Projektstufe 4":"Lokale Bestätigung erforderlich";
     if(route==="@system")return context.system;
@@ -222,9 +229,11 @@ window.management=(()=>{
     if(blocked){
       $("manageInfo").textContent=blocked;
       const next=$("manageNext");
-      const dest=context?.privateMode||!context?.desk?"!library":"@autonomy";
+      const dest=context?.privateMode||!context?.desk?"!library":
+        route==="nodes#deviceSetup"&&context.admin?"nodes#deviceAdmin":"@autonomy";
       next.hidden=!!reason(dest)||route===dest;
-      next.textContent=dest==="!library"?"Projekte und Datenschutz öffnen":"Autonomie prüfen";
+      next.textContent=dest==="!library"?"Projekte und Datenschutz öffnen":
+        dest==="nodes#deviceAdmin"?"Geräte als Admin":"Autonomie prüfen";
       next.onclick=()=>visit(dest,button);
       if(!next.hidden)next.focus();
       return;
@@ -257,6 +266,16 @@ window.management=(()=>{
     const [section,id]=(access?"nodes#deviceSetup":route).split("#");
     window.goWorkspace(section,false,p=>{
       if(!current()||project!==p)return;
+      const setup=route==="nodes#deviceSetup"||route==="!manual"&&$("deviceSetup").hidden;
+      if(setup&&context.admin?.active&&!$("deviceAdminList").hidden){
+        reveal("nodes","discoverySearch",mark);
+        return;
+      }
+      if(route==="nodes#deviceAdmin"||setup&&
+          context.admin?.configured&&!$("deviceAdmin").hidden&&($("deviceSetup").hidden||!$("deviceAdminLabel").hidden)){
+        reveal("nodes",$("deviceAdminLabel").hidden?"deviceAdmin":"deviceAdminPin",mark);
+        return;
+      }
       if(access&&$("deviceSetup").hidden)return withdrawal(mark);
       if(id)reveal(section,id,mark);
       if(id==="deviceSetup")return window.openDeviceAccess(access?route.slice(1):"");
@@ -285,6 +304,7 @@ window.management=(()=>{
   }
   function update(s){
     if(!context||context.project!==s.memory?.project)return;
+    context.admin=s.deviceAdmin;
     const d=s.dialogLearning;
     context.learning=!d?"":d.system?(d.active?"Systemweit aktiv":"Systemweit an · hier gesperrt"):
       d.master?.enabled===false?"Ganz B1 pausiert":!d.allowed?"Projekt gesperrt · Autonomie prüfen":

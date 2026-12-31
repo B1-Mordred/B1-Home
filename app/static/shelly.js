@@ -85,7 +85,7 @@ window.shellyUI=({panel,bind,sendAction,confirmAction,reload,val},kind="shelly")
     if(changed)el("Level").value=String(r?.brightness||30);
     const energy=can&&r.energy,price=setup&&r?.price;
     el("Energy").hidden=!energy&&!price;el("Price").hidden=!price;
-    el("Usage").textContent=energy?.summary||(price?"Hier kannst du den Strompreis ändern. Verbrauchsdaten benötigen eine eigene Bedienfreigabe.":"");
+    el("Usage").textContent=energy?.summary||(price?"Hier kannst du den Strompreis ändern. Für Verbrauchsdaten brauchst du Bedienrechte.":"");
     if(changed||!price||document.activeElement!==el("Rate"))el("Rate").value=price?.rate==null?"":String(price.rate/10);
     el("Days").replaceChildren(...(energy?.days||[]).map(day=>{
       const li=document.createElement("li");
@@ -103,15 +103,15 @@ window.shellyUI=({panel,bind,sendAction,confirmAction,reload,val},kind="shelly")
       row?"Gen"+row.gen+" · "+row.model:"Gen2 – Gen4";
     el("Message").textContent=[
       !unit.value?"Im Geräteverzeichnis zuerst einen Namen und Raum vergeben.":
-        !row&&!setup?"Lokale Einrichtung freigeben, um die Kanäle zu prüfen.":
+        !row&&!setup?"Zum Prüfen der Kanäle „Geräte als Admin“ oder „Lokale Geräteeinrichtung“ öffnen.":
         tuya&&!row&&!ready?"Am B1-Gateway Gerätekennung, Profil und Verbindung prüfen. Eine Meldung allein erlaubt keine Befehle.":
         tuya&&!row&&target.wizard?"Geräte-ID und Local Key eingeben. Ein Schaltprofil nur bei bestätigter Datenpunktbelegung wählen.":
         tuya&&!row?(target.auth?"Local Key nur hier eingeben. Die Einrichtung prüft die Kanäle ohne Schaltbefehl.":"Kanäle ohne Schaltbefehl prüfen. Zugang am B1-Gateway hinterlegt."):
         !row?"Passwort nur bei aktiviertem Shelly-Geräteschutz eingeben. Die Prüfung schaltet nichts.":
         row.locked&&tuya?"Gerät gesperrt. Local Key in der Geräteeinrichtung eingeben.":
         row.locked?"Gerät gesperrt. Lokale Einrichtung öffnen und Passwort eingeben.":
-        tuya&&state.controlLevel<3?"Für die Bedienung müssen Projekt, Hausautomation, Geräte und Smart Home mindestens Stufe 3 erreichen.":
-        !r?.allowed?"Unter Bedienung und Automatik diesen Browser für den Kanal freigeben.":"",
+        tuya&&state.controlLevel<3?"„Geräte als Admin“ öffnen. Ohne Adminzugang müssen Projekt, Hausautomation, Geräte und Smart Home mindestens Stufe 3 erreichen.":
+        !r?.allowed?deviceAccess.controlHint("den Kanal"):"",
       row?.auth&&setup&&tuya?(row.stored?"Local Key auf B1 gespeichert.":"Kein dauerhaft gespeicherter Schlüssel."):
       row?.auth&&setup?(row.stored?"Passwort auf B1 gespeichert.":"Kein dauerhaft gespeichertes Passwort."):"",
       can&&!r.auto?"Regeln erfordern Stufe 3 für Hausautomation, Geräte, Smart Home und Regeln.":""

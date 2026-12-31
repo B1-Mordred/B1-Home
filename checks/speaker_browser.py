@@ -8,7 +8,9 @@ import unittest
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
-from playwright.async_api import async_playwright
+from playwright.async_api import async_playwright, expect
+
+from browser_roles import ordinary_browser
 
 sys.path[:0] = [str(Path(__file__).resolve().parents[1] / folder) for folder in (".", "tests")]
 import test_speakers as fixture
@@ -16,7 +18,426 @@ import test_cameras
 
 
 class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
+    async def test_direct_device_admin_at_zero_shelly_no_permanent_grants(self):
+        await self.check_shelly(system=False)
+
+    async def test_direct_system_admin_shelly_without_voice_profile(self):
+        await self.check_shelly(system=True)
+
+    async def check_shelly(self, *, system):
+        import time
+        from app.discovery.lan import key
+        from app.nodes import rpc
+        from app.nodes.catalog import digest
+
+        desk, p = self.front.desk, self.p
+        ident = None if system else self.register(rights=[])
+        self.cap(0)
+        policy = desk.policy.view(p)
+        desk.discovery.enabled = desk.adapters.enabled = desk.nodes.enabled = True
+        desk.discovery.path = Path(self.temp.name) / "devices.json"
+        dev = key("shelly", digest("shellyplugmg3-112233445566.local."))
+
+        def announce():
+            rpc.save(desk.discovery.path, dict(at=time.monotonic(), status="ready", items=[
+                dict(kind="shelly", id=dev, via="mDNS", profiles=["Shelly"], visual="plugm")]))
+
+        announce()
+        calls, errors, external = [], [], []
+        real = rpc.call
+
+        async def mock(service, op, **args):
+            if service != "shelly":
+                return await real(service, op, **args)
+            calls.append(op)
+            self.assertEqual(op, "inspect")
+            return dict(board=dict(model="S3PL-30110EU", gen=3, auth=False, fingerprint="f"*64),
+                        values={"switch:0": dict(on=False, fault=False, watts=7.5, wh=1250)})
+
+        self.enterContext(patch.object(rpc, "call", mock))
+        pin = "62814075"
+        if not system:
+            person, = self.h.vault.profiles(p)
+            changed = await self.control("personalCode", id=ident, pin=pin, confirm=True, devices=True,
+                                         revision=self.h.codes.offer(p, person)["revision"])
+            self.assertEqual(changed.status, 200)
+        async with async_playwright() as pw:
+            browser = await pw.chromium.launch(headless=True, executable_path=os.getenv("CHROMIUM"),
+                args=["--disable-dev-shm-usage", "--disable-gpu", "--mute-audio", "--disable-background-networking"])
+            try:
+                context = await browser.new_context(viewport={"width": 390, "height": 844}, reduced_motion="reduce")
+                page = await context.new_page()
+                url = str(self.site.make_url("/"))
+                page.on("pageerror", lambda e: errors.append(type(e).__name__))
+                page.on("request", lambda r: external.append(True)
+                        if r.url.startswith("http") and not r.url.startswith(url) else None)
+                page.set_default_timeout(8500)
+                await page.goto(url)
+                await page.fill("#code", self.code)
+                await page.click("#login button")
+                if not system:
+                    await ordinary_browser(page)
+                await page.wait_for_selector("#allStop")
+                await page.click("#manageOpen")
+                await page.fill("#manageSearch", "Gerät einrichten")
+                route = page.locator('[data-route="nodes#deviceSetup"]')
+                await expect(route).to_have_attribute("aria-disabled", "false")
+                await route.click()
+                if not system:
+                    await expect(page.locator("#deviceAdminPin")).to_be_focused()
+                    self.assertFalse(await page.is_visible("#shOn"))
+                    await page.fill("#deviceAdminPin", pin)
+                    await page.press("#deviceAdminPin", "Enter")
+                await expect(page.locator("#deviceAdminState")).to_contain_text("Aktiv bis")
+                self.assertEqual(await page.input_value("#deviceAdminPin"), "")
+                self.assertTrue(await page.evaluate("()=>deviceAdmin.scrollWidth<=deviceAdmin.clientWidth+1"))
+                self.assertFalse(await page.evaluate("""p=>[location.href,document.body.innerText,
+                    JSON.stringify(localStorage),JSON.stringify(sessionStorage)].some(x=>x.includes(p))""", pin))
+                if system:
+                    await expect(page.locator("#deviceAdminTitle")).to_have_text("Systemadministrator")
+                    self.assertFalse(await page.is_visible("#deviceAdminPin"))
+                else:
+                    await page.click("#deviceAdminList")
+                await expect(page.locator("#discoverySearch")).to_be_focused()
+                announce()
+                await page.click('#discoveryList button:has-text("Einrichten")')
+                await page.fill("#discoveryName", "Tisch")
+                await page.fill("#discoveryRoom", "Labor")
+                await page.click("#discoverySave")
+                await page.fill("#extraCode", self.code)
+                await page.click('#confirm button[value="yes"]')
+                await expect(page.locator("#shPair")).to_be_visible()
+                self.assertFalse(calls)
+                await page.click("#shPair")
+                await expect(page.locator("#preview")).to_contain_text("Kein Schaltbefehl")
+                await page.fill("#extraCode", self.code)
+                await page.click('#confirm button[value="yes"]')
+                await expect(page.locator("#shInfo")).to_contain_text("S3PL-30110EU")
+                await expect(page.locator("#shOn")).to_be_visible()
+                await expect(page.locator("#shOff")).to_be_visible()
+                self.assertEqual(calls, ["inspect"])
+                await page.click("#shRead")
+                await expect(page.locator("#shReading")).to_contain_text("1,25 kWh")
+                self.assertEqual(calls, ["inspect", "inspect"])
+                await page.click("#shOn")
+                await expect(page.locator("#preview")).to_contain_text("Einschalten")
+                await page.click('#confirm button[value="no"]')
+                await expect(page.locator("#confirm")).to_be_hidden()
+                self.assertEqual(calls, ["inspect", "inspect"])
+                other = await context.new_page()
+                other.set_default_timeout(8500)
+                await other.goto(url)
+                await other.wait_for_selector("#allStop")
+                await other.click("#work")
+                await other.click("#nodesNav")
+                await expect(other.locator("#systemUnlock" if system else "#deviceAdminPin")).to_be_visible()
+                self.assertFalse(await other.is_visible("#shOn"))
+                await other.close()
+                await page.click("#deviceAdminLock")
+                await expect(page.locator("#systemUnlock" if system else "#deviceAdminPin")).to_be_visible()
+                await expect(page.locator("#shOn")).to_be_hidden()
+                self.assertTrue(all(not s.get("deviceAdmin") for s in self.front.sessions.values()))
+                self.assertEqual(desk.rights.db.execute("SELECT COUNT(*) FROM device_permissions").fetchone()[0], 0)
+                self.assertEqual(desk.policy.view(p), policy)
+                self.assertFalse(errors or external)
+            finally:
+                await browser.close()
+
+    async def test_set_device_code_from_device_panel_without_enabling_the_speech_tool(self):
+        self.register(rights=[])
+        self.cap(0)
+        policy = self.front.desk.policy.view(self.p)
+        async with async_playwright() as pw:
+            browser = await pw.chromium.launch(headless=True, executable_path=os.getenv("CHROMIUM"),
+                args=["--disable-dev-shm-usage", "--disable-gpu", "--mute-audio", "--disable-background-networking"])
+            try:
+                page = await browser.new_page(viewport={"width": 320, "height": 640}, reduced_motion="reduce")
+                page.set_default_timeout(8500)
+                errors = []
+                page.on("pageerror", lambda e: errors.append(type(e).__name__))
+                await page.goto(str(self.site.make_url("/")))
+                await page.fill("#code", self.code)
+                await page.click("#login button")
+                await ordinary_browser(page)
+                await page.click("#manageOpen")
+                await page.click('[data-route="nodes#deviceAdmin"]')
+                await page.click("#deviceAdminProfile")
+                box = page.locator("#voicePeople .voicePin")
+                await expect(box.locator("summary")).to_be_focused()
+                await page.fill("#voiceCode", self.code)
+                for i, part in enumerate(("0165", "4278", "0165", "4278")):
+                    await box.locator("input").nth(i).fill(part)
+                await box.locator("input").last.press("Enter")
+                await page.click('#consent button[value="yes"]')
+                await expect(page.locator("#voiceNotice")).to_contain_text("Persönlicher Code gespeichert")
+                await page.click("#voiceClose")
+                await expect(page.locator("#deviceAdminPin")).to_be_focused()
+                await page.fill("#deviceAdminPin", "0165 4278")
+                await page.click("#deviceAdminUnlock")
+                await expect(page.locator("#deviceAdminState")).to_contain_text("Aktiv bis")
+                self.assertEqual(await page.input_value("#deviceAdminPin"), "")
+                await page.click("#deskOverview")
+                await page.click("#manageOpen")
+                for width in (320, 360, 390, 600, 1280):
+                    await page.set_viewport_size(dict(width=width, height=800))
+                    await page.wait_for_timeout(120)
+                    visible = await page.evaluate("""() => {
+                        const root=$("management").querySelector(".manageBar").getBoundingClientRect();
+                        return ["manageAdminLock","manageStop","manageClose"].map(id=>{
+                            const r=$(id).getBoundingClientRect();
+                            const hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);
+                            return r.width>0&&r.left>=root.left&&r.right<=root.right+1&&r.top>=root.top&&
+                                r.bottom<=root.bottom+1&&$(id).contains(hit);
+                        })
+                    }""")
+                    self.assertTrue(all(visible), width)
+                await page.click("#manageAdminLock")
+                await expect(page.locator("#manageAdminLock")).to_be_hidden()
+                if await page.is_visible("#manageClose"):
+                    await page.click("#manageClose")
+                if not await page.is_visible("#nodesNav"):
+                    await page.click("#work")
+                await page.click("#nodesNav")
+                await expect(page.locator("#deviceAdminPin")).to_be_visible()
+                self.assertFalse(await page.is_visible("#deviceAdminLock"))
+                await page.fill("#deviceAdminPin", "0165 4278")
+                await page.click("#deviceAdminUnlock")
+                await expect(page.locator("#deviceAdminState")).to_contain_text("Aktiv bis")
+                await page.reload()
+                await page.click("#work")
+                await page.click("#nodesNav")
+                await expect(page.locator("#deviceAdminPin")).to_be_visible()
+                self.assertFalse(await page.is_visible("#deviceAdminLock"))
+                self.assertFalse(errors or self.h.sources or self.up.requests)
+                self.assertEqual(self.front.desk.policy.view(self.p), policy)
+            finally:
+                await browser.close()
+
+    async def test_device_admin_robot_speaker_at_zero_without_recurring_actions(self):
+        import test_valetudo as robot
+
+        desk, p, sim = self.front.desk, self.p, robot.Sim()
+        ident = self.register(rights=[])
+        self.cap(0)
+        policy = desk.policy.view(p)
+        desk.vacuum.enabled, desk.vacuum.call = True, sim.call
+        path = robot.v.COMMANDS["volume"]
+        sim.feed.ingest(path + "/$settable", b"true", True)
+        sim.feed.ingest(path, b"57")
+        pin = "62814075"
+        person, = self.h.vault.profiles(p)
+        changed = await self.control("personalCode", id=ident, pin=pin, confirm=True, devices=True,
+                                     revision=self.h.codes.offer(p, person)["revision"])
+        self.assertEqual(changed.status, 200)
+        async with async_playwright() as pw:
+            browser = await pw.chromium.launch(headless=True, executable_path=os.getenv("CHROMIUM"),
+                args=["--disable-dev-shm-usage", "--disable-gpu", "--mute-audio", "--disable-background-networking"])
+            try:
+                page = await browser.new_page(viewport=dict(width=390, height=844), reduced_motion="reduce")
+                page.set_default_timeout(8000)
+                url = str(self.site.make_url("/"))
+                errors, external = [], []
+                page.on("pageerror", lambda e: errors.append(type(e).__name__))
+                page.on("request", lambda r: external.append(True)
+                        if r.url.startswith("http") and not r.url.startswith(url) else None)
+                await page.goto(url)
+                await page.fill("#code", self.code)
+                await page.click("#login button")
+                await ordinary_browser(page)
+                await page.click("#manageOpen")
+                await page.click('[data-route="nodes#deviceAdmin"]')
+                await page.fill("#deviceAdminPin", pin)
+                await page.press("#deviceAdminPin", "Enter")
+                await expect(page.locator("#deviceAdminState")).to_contain_text("Aktiv bis")
+                await page.fill("#vacId", robot.DEV)
+                await page.select_option("#vacCap", "4")
+                await page.click("#vacPair")
+                await expect(page.locator("#preview")).to_contain_text("Roboter binden")
+                await page.fill("#extraCode", self.code)
+                await page.click('#confirm button[value="yes"]')
+                await expect(page.locator("#vacVitals")).to_contain_text("90 %")
+                await page.click("#vacAudio summary")
+                await expect(page.locator("#vacVolume")).to_have_value("57")
+                await expect(page.locator("#vacMute")).to_be_enabled()
+                await expect(page.locator("#vacQuietSave")).to_be_disabled()
+                await expect(page.locator("#vacRelay")).to_be_disabled()
+                await expect(page.locator("#vacRelayHint")).to_contain_text("Stufe 2")
+                self.assertTrue(await page.evaluate("() => vacAudio.scrollWidth <= vacAudio.clientWidth + 2"))
+                await page.click("#vacMute")
+                await expect(page.locator("#preview")).to_contain_text("57 % → 0 %")
+                await page.keyboard.press("Escape")
+                await expect(page.locator("#confirm")).to_be_hidden()
+                self.assertFalse(sim.sent or errors or external or self.h.sources or self.up.requests)
+                self.assertEqual(desk.policy.view(p), policy)
+            finally:
+                await browser.close()
+
+    async def test_device_admin_tv_from_medialibrary_and_revoke_at_zero(self):
+        await self.check_tv(system=False)
+
+    async def test_direct_system_admin_tv_without_voice_profile(self):
+        await self.check_tv(system=True)
+
+    async def check_tv(self, *, system):
+        from aiohttp import web
+        from app.cinema import gateway
+
+        ident = None if system else self.register(rights=[])
+        self.cap(0)
+        policy = self.front.desk.policy.view(self.p)
+        pin = "62814075"
+        if not system:
+            person, = self.h.vault.profiles(self.p)
+            changed = await self.control("personalCode", id=ident, pin=pin, confirm=True, devices=True,
+                                         revision=self.h.codes.offer(self.p, person)["revision"])
+            self.assertEqual(changed.status, 200)
+        root = Path(self.temp.name)
+        (root / "films").mkdir()
+        (root / "films" / "Test.png").write_bytes(b"synthetic-photo")
+        provider = dict(id="films", name="Testquelle", type="nas", project=self.p, voices=[])
+        target = dict(id="testtv", name="Testschirm", room="Labor", type="samsung",
+                      project=self.p, ip="192.168.10.77")
+        service = gateway.Gateway(dict(sources=[provider], targets=[target], bind="192.168.10.5"),
+                                  None, root, store=root / "pairs")
+        tv = service.targets["testtv"]
+        tv.start = AsyncMock()
+        tv.status = AsyncMock(return_value=("playing", 0))
+        tv.command = AsyncMock(return_value="Test")
+        runner = web.AppRunner(service.app("web"))
+        await runner.setup()
+        self.addAsyncCleanup(runner.cleanup)
+        media = self.front.desk.cinema
+        media.enabled = True
+        media.socket = str(root / "media.sock")
+        await web.UnixSite(runner, media.socket).start()
+        await media.open()
+        self.addAsyncCleanup(media.shutdown)
+        async with async_playwright() as pw:
+            browser = await pw.chromium.launch(headless=True, executable_path=os.getenv("CHROMIUM"),
+                args=["--disable-dev-shm-usage", "--disable-gpu", "--mute-audio", "--disable-background-networking"])
+            try:
+                page = await browser.new_page(viewport=dict(width=390, height=844), reduced_motion="reduce")
+                page.set_default_timeout(6200)
+                url = str(self.site.make_url("/"))
+                errors, external = [], []
+                page.on("pageerror", lambda e: errors.append(type(e).__name__))
+                page.on("request", lambda r: external.append(True)
+                        if r.url.startswith("http") and not r.url.startswith(url) else None)
+                await page.goto(url)
+                await page.fill("#code", self.code)
+                await page.click("#login button")
+                if not system:
+                    await ordinary_browser(page)
+                await page.click("#manageOpen")
+                await page.click('[data-route="nodes#deviceAdmin"]')
+                if not system:
+                    await page.fill("#deviceAdminPin", pin)
+                    await page.press("#deviceAdminPin", "Enter")
+                await expect(page.locator("#deviceAdminState")).to_contain_text("Aktiv bis")
+                await expect(page.locator("#mediaConnect")).to_be_visible()
+                label = "+ Gerät oder Quelle hinzufügen" if system else "+ Wiedergabegerät hinzufügen"
+                await expect(page.locator("#mediaConnect")).to_have_text(label)
+                with patch.dict(service.library.providers, {}, clear=True):
+                    await page.click("#openCinema")
+                    await expect(page.locator("#cinemaNotice")).to_contain_text(
+                        "Bibliothek auswählen" if system else "Freigabe zur Quellenverwaltung")
+                    await expect(page.locator("#cinemaNotice")).to_be_visible()
+                    await expect(page.locator("#cinemaSetup")).to_be_visible()
+                    await expect(page.locator("#cinemaSetup")).to_have_text(label)
+                    self.assertEqual(await page.locator("#cinemaSetupHelp").is_visible(), system)
+                    await page.click("#cinemaClose")
+                await page.click("#openCinema")
+                await expect(page.locator("#cinemaTarget option")).to_have_count(2)
+                await page.select_option("#cinemaTarget", "testtv")
+                await expect(page.locator("#cinemaTarget option:checked")).to_contain_text("Testschirm")
+                await expect(page.locator("#cinemaAdminHint")).to_be_visible()
+                self.assertFalse(await page.is_visible("#cinemaAccess"))
+                await page.click("#cinemaSetup")
+                await page.fill("#mwCode", self.code)
+                await page.press("#mwCode", "Enter")
+                await expect(page.locator('#mwBody [data-kind="testtv"]')).to_be_visible()
+                self.assertEqual(await page.locator('#mwBody [data-kind="nas"],#mwBody [data-kind="plex"]').count(),
+                                 2 if system else 0)
+                await page.click('#mwBody [data-kind="testtv"]')
+                await page.get_by_role("button", name="Verbindungsoptionen").click()
+                await expect(page.locator("#mwBody [data-test-media]")).to_have_count(2)
+                await page.click("#mwClose")
+                tv.start.assert_not_awaited()
+                tv.command.assert_not_awaited()
+                await page.click(".cinemaTile")
+                await page.click("#cinemaPlay")
+                await expect(page.locator("#cinemaNow")).to_contain_text("Testschirm")
+                tv.start.assert_awaited_once()
+                self.assertEqual(len(media.active), 1)
+                player, = media.active.values()
+                self.assertIsNotNone(player.access.admin)
+                await page.click("#cinemaClose")
+                await page.click("#deviceAdminLock")
+                await expect(page.locator("#systemUnlock" if system else "#deviceAdminPin")).to_be_visible()
+                await asyncio.wait_for(asyncio.shield(player.task), timeout=6)
+                self.assertFalse(media.active or service.sessions)
+                self.assertFalse(errors or external)
+                self.assertEqual(self.front.desk.policy.view(self.p), policy)
+                self.assertFalse(self.front.desk.rights.db.execute("SELECT COUNT(*) FROM device_permissions").fetchone()[0])
+            finally:
+                await browser.close()
+
+    async def test_only_admin_dependent_playback_stops_with_pending_player_event(self):
+        self.cap(3)
+        async with async_playwright() as pw:
+            browser = await pw.chromium.launch(headless=True, executable_path=os.getenv("CHROMIUM"),
+                args=["--disable-dev-shm-usage", "--disable-gpu", "--mute-audio", "--disable-background-networking"])
+            try:
+                page = await browser.new_page(reduced_motion="reduce")
+                page.set_default_timeout(6500)
+                errors = []
+                page.on("pageerror", lambda e: errors.append(type(e).__name__))
+                await page.goto(str(self.site.make_url("/")))
+                await page.fill("#code", self.code)
+                await page.click("#login button")
+                await page.wait_for_selector("#allStop")
+                await page.route("**/api/cinema/watch/*", lambda route: route.fulfill(content_type="image/svg+xml",
+                    body='<svg width="2" height="2" xmlns="http://www.w3.org/2000/svg"></svg>'))
+
+                async def answer(route):
+                    op = route.request.post_data_json["op"]
+                    if op == "current":
+                        return await route.fulfill(json={"players": [row], "revision": 0})
+                    self.assertEqual(op, "event")
+                    ready.set()
+                    await release.wait()
+                    await route.fulfill(json={"warning": "Empfang bestätigt"})
+                    delivered.set()
+
+                await page.route("**/api/cinema", answer)
+                for dependent in (True, False):
+                    ready, release, delivered = asyncio.Event(), asyncio.Event(), asyncio.Event()
+                    row = dict(id="temporary" if dependent else "normal", state="playing", position=0,
+                               target=dict(type="browser", name="Browser"), item=dict(title="Test", kind="photo"),
+                               lane="test", owner=True, mode="original", adminRequired=dependent)
+                    await page.evaluate("()=>cinemaUI.update({project:settingsProject,playing:true})")
+                    await asyncio.wait_for(ready.wait(), timeout=6)
+                    await expect(page.locator(".b1Player")).to_be_visible()
+                    await page.evaluate("()=>cinemaUI.adminEnded()")
+                    release.set()
+                    await asyncio.wait_for(delivered.wait(), timeout=6)
+                    await page.wait_for_function("""()=>{
+                        const p=document.querySelector(".b1Player");
+                        return !p.open||p.textContent.includes("Empfang bestätigt");
+                    }""")
+                    self.assertEqual(await page.is_visible(".b1Player"), not dependent)
+                    await page.evaluate("()=>cinemaUI.reset()")
+                self.assertFalse(errors)
+            finally:
+                await browser.close()
+
     async def test_personal_code_setup_unlock_lock_and_revoke(self):
+        await self.check_personal_code(system=False)
+
+    async def test_personal_text_lock_does_not_replace_direct_system_login(self):
+        await self.check_personal_code(system=True)
+
+    async def check_personal_code(self, *, system):
         self.register(rights=["calendar"])
         before = self.front.desk.policy.view(self.p)
         async with async_playwright() as pw:
@@ -30,6 +451,8 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
                 await page.goto(str(self.site.make_url("/")))
                 await page.fill("#code", self.code)
                 await page.click("#login button")
+                if not system:
+                    await ordinary_browser(page)
                 await page.click("#voiceOpen")
                 box = page.locator("#voicePeople .voicePin")
                 await box.locator("summary").click()
@@ -72,6 +495,7 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
                 await page.keyboard.type("4278")
                 await page.keyboard.press("Enter")
                 await page.wait_for_selector("#personalOpen:has-text('aktiv')")
+                self.assertTrue(await page.evaluate("()=>deviceAccess.active()"))
                 self.assertEqual(await page.input_value("#question"), "")
                 self.assertTrue(await entry.evaluate_all("inputs=>inputs.every(i=>!i.value)"))
                 self.assertFalse(await page.evaluate("""()=>[location.href,document.body.innerText,
@@ -79,6 +503,8 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
                 await page.click("#personalOpen")
                 await page.click("#personalLock")
                 await page.wait_for_selector("#personalStatus:has-text('Gesperrt')")
+                self.assertIs(await page.evaluate("()=>deviceAccess.active()"), system)
+                self.assertIs(await page.evaluate("()=>deviceAccess.system()"), system)
                 await page.click("#personalClose")
                 self.assertNotIn("chat", sent)
                 await page.click("#voiceOpen")
@@ -1928,6 +2354,8 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
                 await page.select_option('#voiceLevel', "1")
                 await page.select_option('#voiceRole', "guest")
                 await page.select_option('#voiceLevel', "2")
+                await expect(page.locator("#voiceRole option:checked")).to_have_text("Bis Stufe 2")
+                await expect(page.locator("#voiceLevel option:checked")).to_contain_text("Eingeschränkter Benutzer")
                 self.assertTrue(await light.is_enabled())
                 self.assertFalse(await light.is_checked())
                 await page.select_option('#voiceRole', "family")

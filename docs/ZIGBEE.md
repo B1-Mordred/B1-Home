@@ -28,7 +28,7 @@ docker run --rm -it --pull never --read-only --cap-drop ALL --security-opt no-ne
   --ieee 0x0011223344556677 --alias flur-fenster --b1 192.168.10.9 --b1-ca /certs/b1.crt
 ```
 
-6. Prüfe in **Arbeit → Geräte → Hausautomation** den Eintrag und ordne ihn dem Raum zu. Mit Strg+C endet diese Sitzung. Bei Verbindungsverlust den Empfänger erneut starten. Er speichert die beiden eingegebenen Kennwörter nicht dauerhaft. Der B1-Broker behält die eigene Senderregistrierung im bestehenden geschützten Gerätespeicher.
+6. Prüfe in **Projekte → Geräte → Hausautomation** den Eintrag und ordne ihn dem Raum zu. Mit Strg+C endet diese Sitzung. Bei Verbindungsverlust den Empfänger erneut starten. Er speichert die beiden eingegebenen Kennwörter nicht dauerhaft. Der B1-Broker behält die eigene Senderregistrierung im bestehenden geschützten Gerätespeicher.
 
 ## Freigegebene Messungen
 

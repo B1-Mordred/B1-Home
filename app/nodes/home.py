@@ -286,6 +286,7 @@ class Home:
                         )
                     },
                     level=self.level(p, r),
+                    canSimulate=bool(setup and self.d.device_admin(p, setup) and r["cap"] >= 1),
                     control=self.d.rights.allowed(p, setup, "nodes", r),
                     firmwareLevel=self.level(p, r, "firmware"),
                     flashBusy=bool(self.usb or dev in self.jobs or dev in self.trials or lease or r["rule"]),
@@ -439,6 +440,9 @@ class Home:
         manage = (op in ("room", "dropRoom", "register", "probe")
                   and (self.available(p) or layout and self.d.vacuum.available(p))
                   and self.d.device_setup(p, s))
+        admin = self.available(p) and self.d.device_admin(p, s)
+        if admin and op in {"move", "limit", "forget", "resume", "disarm"}:
+            manage = True
         if op == "set":
             if not permit:
                 raise ValueError()
@@ -523,7 +527,7 @@ class Home:
         if op == "move":
             twin.position(a, rooms[a["room"]])
         elif op == "limit":
-            if authority.level(a["cap"]) > self.level(p):
+            if authority.level(a["cap"]) > self.level(p) and not admin:
                 raise ValueError()
         elif op in ("build", "flash", "rollback"):
             if dev in self.lease or dev in self.trials or r["rule"]:
@@ -550,7 +554,8 @@ class Home:
                         + "\n"
                     )
         elif op == "resume":
-            self.require(p, 2, r)
+            if not admin or r["cap"] < 2:
+                self.require(p, 2, r)
             if r["state"] != "Pausiert" or not r["active"] or r["target"]:
                 raise ValueError()
             if not self.release(r, r["active"])["tested"]:
@@ -606,7 +611,8 @@ class Home:
                 raise ValueError()
             c.fields(v, ("device", "rule"))
             r = self.get(p, v["device"])
-            self.require(p, 1, r)
+            if not self.d.device_admin(p, s) or not self.available(p) or r["cap"] < 1:
+                self.require(p, 1, r)
             rule = twin.rule(r["spec"], v["rule"])
             frame = self.ready(r)
             occ = self.occupancy(p, self.rooms(p)[r["room"]])

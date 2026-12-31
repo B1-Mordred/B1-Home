@@ -95,7 +95,8 @@ class Companion:
             dayplan.validate(settings)
         except (ValueError,TypeError):
             return False
-        if local_hours(settings) and self.d.policy.view(p)["level"]==4:
+        # A confirmed passive time window schedules no reminders or plan runs.
+        if local_hours(settings):
             return True
         tools,n=permissions({"kind":"workHours","settings":settings},2)
         return all(self.d.policy.limit(p,t)>=n for t in tools)

@@ -397,12 +397,12 @@ class Directory:
                     self.pending.pop(p, None)
             await asyncio.sleep(10)
 
-    def adapters(self, p, rows):
+    def adapters(self, p, rows, *, admin=None):
         d = self.d
         if d.cinema.enabled:
             for ref, owner in d.cinema.registered.items():
                 if ref in rows and rows[ref]["kind"] in ("media", "tv"):
-                    if owner != p or d.policy.limit(p, "cinema") < 2:
+                    if owner != p or not admin and d.policy.limit(p, "cinema") < 2:
                         rows.pop(ref)
                     else:
                         row = rows[ref]
@@ -425,7 +425,8 @@ class Directory:
             rows.pop(lan.key("neighbor", c.digest(mac)), None)
             ident = lan.key("esp", mac)
             rows.pop(ident, None)
-            if r["project"] != p or not (cap := d.nodes.level(p, r)):
+            cap = r["cap"] if admin and d.nodes.available(p) else d.nodes.level(p, r)
+            if r["project"] != p or not cap:
                 continue
             live = d.nodes.live.get(r["device"])
             fresh = bool(live and 0 <= time.monotonic() - live["stamp"] <= c.FRESH)
@@ -447,7 +448,8 @@ class Directory:
             )
 
         for r in d.wled.rows(p):
-            if not (cap := d.wled.level(p, r)):
+            cap = r["cap"] if admin and d.wled.enabled else d.wled.level(p, r)
+            if not cap:
                 continue
             board = r["board"]
             ident = lan.key("wled", board["mac"])
@@ -474,7 +476,7 @@ class Directory:
                 managed=True,
                 level=cap,
             )
-        if d.wled.level(p) >= 2:
+        if d.wled.level(p) >= 2 or admin and d.wled.enabled:
             for entry, blocked in d.wled.discovery.unbound():
                 if blocked:
                     continue
@@ -515,7 +517,7 @@ class Directory:
                 level=stations.config["sources"]["device"],
             )
 
-        if d.world.displays.enabled and d.world.level(p, "terminals") >= 3:
+        if d.world.displays.enabled and (admin or d.world.level(p, "terminals") >= 3):
             for r in d.world.displays.state(p):
                 ident = lan.key("terminal", [p, r["name"]])
                 rows[ident] = record(
@@ -543,18 +545,20 @@ class Directory:
                         managed=True,
                     )
 
-        if d.vacuum.level(p):
+        vacuum = 4 if admin and d.vacuum.available(p) else d.vacuum.level(p)
+        if vacuum:
             paired = {r["device"]: r for r in d.vacuum.rows()}
             for dev in sorted(set(self.fleet) | set(paired)):
                 reservation = self.fleet_scopes.get(dev)
                 if reservation and reservation[0] != c.digest(["valetudo", p]):
                     continue
                 r = paired.get(dev)
-                if r and (r["project"] != p or not d.vacuum.level(p, r)):
+                cap = (r["cap"] if admin else d.vacuum.level(p, r)) if r else 0
+                if r and (r["project"] != p or not cap):
                     continue
                 stamp, online, actions = self.fleet.get(dev, (0, False, []))
                 current = dev in self.fleet and 0 <= time.monotonic() - stamp <= 25
-                if not r and (not current or not online or d.vacuum.level(p) < 2):
+                if not r and (not current or not online or vacuum < 2):
                     continue
                 ident = lan.key("vacuum", dev)
                 features = (
@@ -571,7 +575,7 @@ class Directory:
                     features=features,
                     rule="Im Sauger-Adapter gekoppelt" if r else None,
                     managed=True,
-                    level=d.vacuum.level(p, r) if r else 0,
+                    level=cap,
                     unassigned=r is None,
                 )
                 if reservation and not r:
@@ -581,10 +585,11 @@ class Directory:
         # Only the confirmed wizard passes its local session. Keep project exclusions,
         # registered owners and disabled discovery in force even during setup.
         media_only = media_setup is not None
+        admin = self.d.device_admin(p, setup or media_setup) if setup or media_setup else None
         if media_only:
-            cap = 2 if self.enabled and self.d.owner_setup_eligible(p, media_setup) else 0
+            cap = 2 if self.enabled and self.d.device_setup_eligible(p, media_setup) else 0
         else:
-            cap = self.level(p)
+            cap = 4 if self.enabled and admin else self.level(p)
         manage = bool(setup and self.enabled and self.d.device_setup(p, setup))
         if not cap and not manage:
             return {"level": 0, "status": "locked", "devices": []}
@@ -640,7 +645,7 @@ class Directory:
                 row.update(driver=item["driver"], rule="Receiver einzeln freigeben" if item["driver"] in RECEIVERS
                            else "Status einzeln freigeben")
             rows[item["id"]] = row
-        for ident, target in self.d.tuya.directory(p).items():
+        for ident, target in self.d.tuya.directory(p, admin=admin).items():
             if ident in foreign:
                 continue
             row = record("tuya", ident, target["via"], target["online"],
@@ -664,17 +669,21 @@ class Directory:
                 )
             rows[ident].update(name=name, room=room, note=c.device_text(note))
             if kind == "shelly":
-                rows[ident]["rule"] = "Kanäle einzeln freigeben"
+                rows[ident]["rule"] = "Als Admin bedienen" if admin else "Kanäle einzeln freigeben"
             elif kind == "tuya" and not row:
                 rows[ident].update(rule="Zuordnung am Gateway prüfen", online=None)
             if model in visuals.OPTIONS.get(kind, {}) and (manual or not row):
                 rows[ident].update(visual=model, visualManual=bool(manual))
-        self.adapters(p, rows)
+        self.adapters(p, rows, admin=admin)
         output = []
         for r in rows.values():
             if media_only and r["kind"] != "media" and not r.get("receiver"):
                 continue
             limit = 2 if media_only or (manage and not r["managed"]) else self.level(p, r["kind"])
+            if admin and not media_only:
+                limit = 4
+                if r.get("driver") and r["id"] in saved:
+                    r["rule"] = "Als Admin bedienen" if r["driver"] in RECEIVERS else "Als Admin Status lesen"
             if not limit or limit < 2 and not r["managed"] and r["id"] not in saved:
                 continue
             r["editable"] = not r["managed"] and r["kind"] != "neighbor" and limit >= 2
@@ -695,6 +704,8 @@ class Directory:
         )
         result = {"level": cap, "status": status, "devices": output}
         if not media_only:
+            if admin:
+                result["admin"] = True
             if self.d.vacuum.available(p) and (manage or self.level(p, "vacuum") >= 2):
                 # A failed RPC used to look just like an empty fleet. Never disclose
                 # whether an account outside this project's projection exists.

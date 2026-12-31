@@ -49,14 +49,17 @@ window.mediaSetup=(()=>{
     say("Lokale Einrichtung wird geladen …");
     model=await action("overview");
     if(next==="devices")return devices(ref);
-    if(next==="plex")return plex();
-    if(next==="nas")return nas();
-    show("Gerät oder Quelle hinzufügen","Übersicht");
+    if(!model.devicesOnly&&next==="plex")return plex();
+    if(!model.devicesOnly&&next==="nas")return nas();
+    show(model.devicesOnly?"Wiedergabegeräte":"Gerät oder Quelle hinzufügen","Übersicht");
     const list=node("div","","mwGrid");
-    list.append(option("Fernseher & Audio","Lokale Empfänger suchen und Verbindung prüfen",()=>devices(),"devices"),
-      option("NAS-Freigabe","Eingebundenen SMB- oder NFS-Ordner auswählen",nas,"nas"),
+    list.append(option("Fernseher & Audio","Lokale Empfänger suchen und Verbindung prüfen",()=>devices(),"devices"));
+    if(model.devicesOnly)body.append(node("p","Quellen und Sprachfreigaben bleiben unverändert. Dafür gelten die bisherigen Projekt- und Werkzeuggrenzen."));
+    else list.append(option("NAS-Freigabe","Eingebundenen SMB- oder NFS-Ordner auswählen",nas,"nas"),
       option("Plex-Bibliothek","Eigenen oder geteilten Server verbinden",plex,"plex"));
-    body.append(node("p","Für Fernbedienung und Testmedien diesen Browser unter Verwaltung → Nutzer und Rechte → Gerät bedienen für das einzelne Gerät freigeben."));
+    body.append(node("p",deviceAccess.active()?
+      "Adminzugang aktiv. Gekoppelte Mediengeräte kannst du direkt bedienen und testen.":
+      "Für Fernbedienung und Testmedien „Geräte als Admin“ öffnen oder diesen Browser unter Verwaltung → Nutzer und Rechte → Gerät bedienen freigeben."));
     body.append(list);
     if(model.entries.length)body.append(node("h3","Meine Verbindungen"));
     for(const entry of model.entries){
@@ -197,10 +200,12 @@ window.mediaSetup=(()=>{
       profiles.push({id:p.id,input:i});permissions.append(field(p.name,i));
     }
     const clearVoices=checkbox(false);
-    if(row.hiddenVoices||(row.voices?.includes("*")&&!model.profiles.length)){
+    if(model.devicesOnly){
+      form.append(node("p","Nur Geräteeinstellungen. Bestehende Sprachfreigaben bleiben erhalten."));
+    }else if(row.hiddenVoices||(row.voices?.includes("*")&&!model.profiles.length)){
       form.append(node("p","Nicht sichtbare Sprachfreigaben bleiben beim Speichern erhalten."),field("Alle Sprachfreigaben dieses Eintrags entfernen",clearVoices));
     }else if(row.voices?.includes("*"))form.append(node("p","Bislang sind alle berechtigten Profile zugelassen. Beim Speichern gilt nur die neue Auswahl."));
-    form.append(permissions,node("small",model.profiles.length?"Gib das gewünschte Profil sowohl für die Quelle als auch für das Wiedergabeziel frei. Ohne Auswahl bleibt nur die Bedienung über die Oberfläche.":"Für Sprachzugriff zuerst unter Stimmen die Mediathek für ein Profil freigeben."));
+    if(!model.devicesOnly)form.append(permissions,node("small",model.profiles.length?"Gib das gewünschte Profil sowohl für die Quelle als auch für das Wiedergabeziel frei. Ohne Auswahl bleibt nur die Bedienung über die Oberfläche.":"Für Sprachzugriff zuerst unter Stimmen die Mediathek für ein Profil freigeben."));
     form.onsubmit=run(async()=>{
       const values={group:row.group,type:device&&!edit?type.value:row.type,name:name.value.trim(),room:room.value.trim(),
         clearVoices:clearVoices.checked,voices:clearVoices.checked?[]:profiles.filter(v=>v.input.checked).map(v=>v.id),id:row.id,ticket:row.ticket,folder:row.folder};
@@ -242,7 +247,7 @@ window.mediaSetup=(()=>{
       [...controls.children].slice(-2).forEach(b=>b.dataset.testMedia="");
     }
     body.append(node("p",["Gespeichert",row.room,types[row.type],row.note].filter(Boolean).join(" · ")),controls,line(back(),button("Fertig",()=>dialog.close(),true)));
-    if(!$("work").disabled)controls.append(button("Bedienfreigabe für diesen Browser prüfen",()=>{
+    if(!$("work").disabled&&!deviceAccess.active())controls.append(button("Bedienfreigabe für diesen Browser prüfen",()=>{
       if(!window.management.media(scope,row.id))say("Lokalen Projektzugang und laufende Aktion prüfen.");
     }));
     if(pair&&row.type==="samsung")await pairNow();
@@ -268,7 +273,7 @@ window.mediaSetup=(()=>{
     show("Einrichtung freigeben","Lokale Bestätigung");
     const form=node("form"),code=input("mwCode");code.type="password";code.required=true;code.autocomplete="current-password";
     const submit=node("button","Weiter","mwPrimary");submit.type="submit";
-    form.append(node("p","Zum Verwalten der Mediengeräte und Bibliotheken den lokalen B1-Anmeldecode eingeben. Die Freigabe gilt fünf Minuten für dieses Projekt."),field("Anmeldecode",code),line(submit));
+    form.append(node("p","Für die Einrichtung den lokalen B1-Anmeldecode eingeben. Die Freigabe gilt fünf Minuten für dieses Projekt."),field("Anmeldecode",code),line(submit));
     form.onsubmit=run(async()=>{
       const value=code.value;code.value="";
       grant=(await send("setup",{action:"unlock",code:value})).grant;

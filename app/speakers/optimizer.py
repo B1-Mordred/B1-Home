@@ -149,7 +149,7 @@ class Optimizer:
     def setup_revision(self,p,person,session):
         desk=self.hub.front.desk
         if (not session or person.level<2 or "context" not in person.rights
-                or not desk.owner_setup_eligible(p,session)):
+                or not desk.manual_setup_eligible(p,session)):
             return None
         return fingerprint([p,desk.policy.view(p)["epoch"],self.hub.serial,self.version,
                             session.get("agent_id"),person.ident,person.name,person.role,

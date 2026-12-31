@@ -197,9 +197,12 @@ window.houseUI=({panel,sendAction,confirmAction,bind,action,reload,val,options,g
     $("haHalt").hidden=$("haMap").closest(".haLayout").hidden=$("haEditor").parentElement.hidden=
       $("haEvents").parentElement.hidden=!model.level;
     if(!model.level){
-      $("houseCount").textContent="Einrichtung · nur Gruppenszenen speichern";
+      $("houseCount").textContent=model.setup.playable?"Admin · Gruppenszenen speichern und starten":"Einrichtung · nur Gruppenszenen speichern";
       $("haScenes").replaceChildren();
-      for(const name of model.setup.scenes)item("haScenes",name,"Gespeichert");
+      for(const name of model.setup.scenes){
+        const row=item("haScenes",name,"Gespeichert");
+        if(model.setup.playable?.includes(name))row.append(action("Starten",()=>send("play",{name})));
+      }
       composer();
       return;
     }
@@ -208,8 +211,9 @@ window.houseUI=({panel,sendAction,confirmAction,bind,action,reload,val,options,g
     $("haLearning").textContent=model.learning?"Lernen ausschalten und Verlauf löschen":"Lernen einschalten";
     for(const id of ["haScenes","haRules","haSuggestions","haEvents"])$(id).replaceChildren();
     for(const r of model.scenes){
-      const row=item("haScenes",r.name,r.info.split("\n").slice(r.ready?1:0).join("\n"));
-      if(r.ready)row.append(action("Starten",()=>send("play",{name:r.name})));
+      const manual=model.setup?.playable?.includes(r.name);
+      const row=item("haScenes",r.name,manual&&!r.ready?"Als Admin manuell verfügbar":r.info.split("\n").slice(r.ready?1:0).join("\n"));
+      if(manual??r.ready)row.append(action("Starten",()=>send("play",{name:r.name})));
       if(edit)row.append(action("Entfernen",()=>send("deleteScene",{name:r.name})));
     }
     if(!model.scenes.length)$("haScenes").textContent="Noch keine Gruppenszene angelegt.";

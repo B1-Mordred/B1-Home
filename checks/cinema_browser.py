@@ -16,6 +16,8 @@ from aiohttp.test_utils import TestServer
 from PIL import Image
 from playwright.async_api import async_playwright
 
+from browser_roles import ordinary_browser
+
 sys.path[:0] = [".", "tests"]
 from test_integration import secret
 
@@ -297,6 +299,7 @@ async def plex_progress(browser):
                     await page.goto(str(server.make_url("/")))
                     await page.fill("#code", secret("login"))
                     await page.click("#login button")
+                    await ordinary_browser(page)
                     await page.wait_for_selector("#dockCinema:not([hidden])", state="attached")
                     await page.click("#dockToggle")
                     await page.click("#dockCinema")
@@ -653,6 +656,7 @@ async def run():
                         await page.goto(str(server.make_url("/")))
                         await page.fill("#code", secret("login"))
                         await page.click("#login button")
+                        await ordinary_browser(page)
                         await page.wait_for_selector("#dockCinema:not([hidden])", state="attached")
                         await page.wait_for_selector("#deviceNoticeShow")
                         assert "VNC-Server" in await page.inner_text("#deviceNoticeText")

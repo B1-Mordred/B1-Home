@@ -44,6 +44,13 @@ def settings(desk,p,cap=4):
     return data
 
 
+def check_action(desk, p, session, action):
+    """Only allow storing a dormant preference, never model testing or inference."""
+    if action == "modelPolicy" and session and desk.manual_setup_eligible(p, session):
+        return
+    desk.policy.check(p, action)
+
+
 async def checked_report(desk,p,s,action):
     """Both the preview and the confirmation cross an asynchronous status request."""
     front=desk.front
@@ -51,7 +58,7 @@ async def checked_report(desk,p,s,action):
         desk.require_owner_session(p,s)
         if desk.initiative.private(p):
             raise ValueError()
-        desk.policy.check(p,action)
+        check_action(desk,p,s,action)
         return desk.policy.view(p)["epoch"],desk.revision.get(p,0)
     before=scope()
     report=await model_status.query(front)
@@ -60,8 +67,8 @@ async def checked_report(desk,p,s,action):
     return report
 
 
-def prepare(desk,p,data,report):
-    desk.policy.check(p,data["action"])
+def prepare(desk,p,data,report,*,session=None):
+    check_action(desk,p,session,data["action"])
     current=settings(desk,p)
     if (not report.get("enabled") or data["config"]!=report["config"]
             or type(data["version"]) is not int or data["version"]!=current["version"]):
@@ -95,7 +102,7 @@ def prepare(desk,p,data,report):
 async def commit(desk,p,s,action,data,code):
     authority.credentials(desk.front,code)
     report=await checked_report(desk,p,s,action)
-    prepare(desk,p,dict(data,action=action),report)
+    prepare(desk,p,dict(data,action=action),report,session=s)
     if action=="modelRetest":
         await model_status.restart(desk.front)
         return {"text":"Neue Messreihe für den Leerlauf vorgemerkt."}

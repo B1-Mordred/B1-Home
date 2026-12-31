@@ -138,6 +138,10 @@ Die Auswahl steht im lokalen Stimmtresor und übersteht Neustarts und reguläre 
 
 ## Persönlicher Code für getippte Befehle
 
+Nach der direkten Anmeldung mit B1-Anmeldecode hast du bereits Systemzugang. Persönliche Textbefehle entsperrst du bei Bedarf gesondert. **Jetzt sperren** beendet diese Textfreigabe. Die Systemverwaltung kannst du über **Verwaltung → Systemadministrator · Sperren** schließen.
+
+Ohne aktiven Systemzugang gilt der persönliche Code des bestätigten Administratorprofils auch für **[Geräte als Admin](VERWALTUNG.md#geräte-als-admin)**. Über diesen Weg kannst du die Geräte manuell bedienen, auch wenn Sprachbefehle auf Stufe 0 stehen. Das Entsperren der persönlichen Textbefehle im Browser öffnet zugleich den Gerätezugang für 15 Minuten in diesem Tab. Ein Terminal erhält diesen Zugang nicht. **Jetzt sperren** beendet in diesem Fall beides. **Adminzugang beenden** schließt nur die manuelle Gerätebedienung. Für Befehle im Chat und per Stimme gelten weiter Profil- und Eingangsrechte.
+
 1. Im angemeldeten B1-Browser das richtige Projekt und **Stimmen → Stimmprofil → Persönlicher Code** öffnen. Das geprüfte Administratorprofil muss Stufe 4 haben. Der Zugang ist zunächst aus.
 2. Einen eigenen Code aus acht Ziffern in zwei Vierergruppen wählen und wiederholen. Keine einfache Folge, keinen Geburtstag und keinen B1-Anmeldecode verwenden. Den lokalen B1-Anmeldecode nur in das dafür vorgesehene Feld eingeben. **Code einrichten** wählen und die Änderung bestätigen.
 3. Im Chat **Persönliche Befehle** öffnen und den Code in die verdeckten Felder tippen. Im Modus **Automatisch** zum Beispiel „Termine heute“ eingeben. Am zugelassenen privaten Festterminal **Persönliche Befehle** dort separat entsperren und den Befehl in diesem Bereich senden. Codes gehören nie in den Chat oder in eine Sprachaufnahme.

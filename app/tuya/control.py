@@ -89,7 +89,7 @@ class Tuya(ChannelController):
                     self.update_targets({})
             await asyncio.sleep(10)
 
-    def directory(self, p):
+    def directory(self, p, *, admin=None):
         """Show the confirmed profile only for a matching route in this project."""
         current = self.current()
         if not current:
@@ -105,7 +105,7 @@ class Tuya(ChannelController):
                 else:
                     board = units[ident]["board"]
                     if (board.get("discovery") or board["fingerprint"]) == target["proof"]:
-                        rule = "Kanäle einzeln freigeben"
+                        rule = "Als Admin bedienen" if admin else "Kanäle einzeln freigeben"
                         features = PROFILES[board["profile"]]
             result[ident] = dict(via=target["via"], online=True if target["online"] else None,
                                  features=features, rule=rule)
@@ -114,7 +114,7 @@ class Tuya(ChannelController):
     def state(self, p, s):
         result = super().state(p, s)
         if result:
-            result["controlLevel"] = self.h.level(p)
+            result["controlLevel"] = 4 if self.d.device_admin(p, s) else self.h.level(p)
         if result and result["setup"]:
             for ident, unit in self.h.items(p, self.kind).items():
                 if ident in result["units"] and unit["board"].get("adjust"):
@@ -145,7 +145,7 @@ class Tuya(ChannelController):
 
     def check(self, p, r, permit):
         super().check(p, r, permit)
-        if self.h.level(p) < 3:
+        if not permit.admin and self.h.level(p) < 3:
             raise ValueError()
 
     async def validate_rule(self, p, r, permit, value):

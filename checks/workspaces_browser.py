@@ -1,5 +1,6 @@
 """All project workspaces, shortcuts and dialogs in an isolated Chromium session."""
 
+import asyncio
 import os
 import sys
 import unittest
@@ -7,6 +8,8 @@ from pathlib import Path
 from unittest.mock import patch
 
 from playwright.async_api import async_playwright, expect
+
+from browser_roles import ordinary_browser
 
 sys.path[:0] = [str(Path(__file__).resolve().parents[1] / f) for f in (".", "tests", "checks")]
 import initiative_browser as baseline
@@ -163,6 +166,83 @@ class Browser(baseline.Browser):
             finally:
                 await browser.close()
 
+    async def test_code_login_and_project_change_ignore_late_status(self):
+        desk = self.front.desk
+        desk.set_policy("Allgemein", 0, dict.fromkeys(authority.TOOLS, 0))
+        errors = []
+        async with async_playwright() as pw:
+            browser = await pw.chromium.launch(headless=True, executable_path=os.getenv("CHROMIUM"),
+                args=["--disable-dev-shm-usage", "--disable-gpu", "--disable-background-networking"])
+            try:
+                page = await browser.new_page(reduced_motion="reduce", viewport=dict(width=390, height=844))
+                page.set_default_timeout(8500)
+                url = str(self.site.make_url("/"))
+                page.on("pageerror", lambda e: errors.append(type(e).__name__))
+                page.on("request", lambda r: errors.append("external")
+                        if r.url.startswith("http") and not r.url.startswith(url) else None)
+                delayed, release, sent = asyncio.Event(), asyncio.Event(), asyncio.Event()
+
+                async def hold(route):
+                    reply = await route.fetch()
+                    delayed.set()
+                    await release.wait()
+                    try:
+                        await route.fulfill(response=reply)
+                    finally:
+                        sent.set()
+
+                await page.route("**/api/status", hold, times=1)
+                await page.goto(url)
+                await asyncio.wait_for(delayed.wait(), 6)
+                await page.fill("#code", integration.secret("login"))
+                await page.click("#login button")
+                await page.wait_for_selector("#allStop")
+                release.set()
+                await asyncio.wait_for(sent.wait(), 6)
+                await page.evaluate("refresh()")
+                await page.click("#manageOpen")
+                await expect(page.locator("#manageAdminLock")).to_contain_text("Systemadministrator")
+                await page.click('[data-route="!manual"]')
+                await expect(page.locator("#accessDevice")).to_be_visible()
+                await expect(page.locator("#accessPurpose")).to_have_value("manual")
+                await page.click("#manageOpen")
+                await page.click("#manageProject")
+                await page.fill("#scope", "Zweites")
+                delayed.clear()
+                release.clear()
+                sent.clear()
+                await page.route("**/api/knowledge", hold, times=1)
+                try:
+                    await page.click("#settings button")
+                    await asyncio.wait_for(delayed.wait(), 6)
+                    await page.evaluate("refresh()")
+                finally:
+                    release.set()
+                await page.wait_for_function("() => settingsProject==='Zweites' && !$('scope').disabled")
+                await page.click('#library form[method=dialog] button')
+                await page.click("#manageOpen")
+                await page.evaluate("refresh()")
+                await expect(page.locator("#manageProject")).to_contain_text("Zweites")
+                await expect(page.locator("#manageAdminLock")).to_be_visible()
+                await page.click("#manageAdminLock")
+                await expect(page.locator("#manageAdminLock")).to_be_hidden()
+                await page.click('[data-route="nodes#deviceAdmin"]')
+                await page.click("#systemUnlock summary")
+                await page.fill("#systemCode", integration.secret("login"))
+                await page.press("#systemCode", "Enter")
+                await expect(page.locator("#deviceAdminTitle")).to_have_text("Systemadministrator")
+                self.assertEqual(await page.input_value("#systemCode"), "")
+                await page.reload()
+                await page.wait_for_selector("#allStop")
+                await page.click("#manageOpen")
+                await expect(page.locator("#manageAdminLock")).to_be_hidden()
+                self.assertEqual(desk.policy.view("Allgemein")["level"], 0)
+                self.assertEqual(desk.policy.view("Zweites")["level"], 2)
+                self.assertFalse(errors)
+            finally:
+                release.set()
+                await browser.close()
+
     async def test_management(self):
         desk = self.front.desk
         desk.set_policy("Allgemein", 4, dict.fromkeys(authority.TOOLS, 4))
@@ -182,6 +262,7 @@ class Browser(baseline.Browser):
                 code = integration.secret("login")
                 await page.fill("#code", code)
                 await page.click("#login button")
+                await ordinary_browser(page)
                 await page.wait_for_selector("#allStop")
                 await page.click("#manageOpen")
                 await expect(page.locator("#manageSearch")).to_be_focused()
@@ -191,6 +272,8 @@ class Browser(baseline.Browser):
                       const bar=$('topline'), items=[...bar.children].filter(e=>e.getClientRects().length);
                       return items.every(e=>e.getBoundingClientRect().right<=innerWidth+1)&&
                         ['management','manageResults'].every(id=>$(id).scrollWidth<=$(id).clientWidth+1)&&
+                        [...$('manageResults').querySelectorAll('button:not([hidden])')].every(b=>
+                          b.scrollHeight<=b.clientHeight+1&&b.scrollWidth<=b.clientWidth+1)&&
                         $('manageStop').getBoundingClientRect().height>0;
                     }"""), w)
                 for term,route in (("Tuya","nodes#tyPanel"),("Shelly","nodes#shPanel"),

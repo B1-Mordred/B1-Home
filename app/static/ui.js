@@ -12,8 +12,84 @@ function viewState(node,text,state=""){
   node.textContent=text;
 }
 function error(e) { if(e.name!=="AbortError") $("alerts").textContent=e.message; }
+// Per document only. Neither browser storage nor cookie resumption conveys
+// device administration. Background chat, speech and terminal requests never
+// receive the confirmation of the person using this tab.
+const deviceAccess=(()=>{
+  let proof="",project="",system=false,timer;
+  const display=()=>{
+    const name=system?"Systemadministrator":"Geräte-Admin";
+    $("manageAdminLock").hidden=!proof;
+    $("manageAdminLock").textContent=system?"Systemadministrator · Sperren":"Adminzugang beenden";
+    $("manageOpen").toggleAttribute("data-admin",!!proof);
+    $("manageOpen").title=proof?name+" · Verwaltung und Sperren":"Verwaltung";
+  };
+  const clear=(invalidate=false)=>{
+    const wasOpen=!!proof;
+    clearTimeout(timer);
+    proof=project="";
+    system=false;
+    $("deviceAdminPin").value=$("systemCode").value="";
+    display();
+    if(wasOpen){
+      statusRevision++;
+      if(invalidate)window.onDeviceAccessLost?.();
+    }
+  };
+  function accept(grant){
+    if(!active||!grant||!grant.project||grant.project!==settingsProject||!Number.isInteger(grant.seconds)||
+       grant.seconds<1||grant.seconds>(grant.system===true?43200:900)||
+       !/^[a-f0-9]{64}$/.test(grant.proof))throw new Error("Adminzugang erneut prüfen.");
+    clear();
+    statusRevision++;
+    project=grant.project;
+    proof=grant.proof;
+    system=grant.system===true;
+    display();
+    timer=setTimeout(()=>{clear(true);refresh();},grant.seconds*1000);
+  }
+  function status(state){
+    if(proof&&(!state?.active||state.project!==project||!!state.system!==system))clear(true);
+  }
+  function scope(p){
+    if(proof&&p!==project)clear(true);
+  }
+  function forRequest(path,body){
+    return proof&&project===settingsProject&&
+      (/^(status|desk|rooms|cinema)([?]|$)/.test(path)||/^cinema[/]art[/][a-zA-Z0-9_-]+[/][a-zA-Z0-9_-]+$/.test(path)||
+       system&&path==="reset"||
+       system&&path==="knowledge"&&body?.action==="settings"&&!body.private||
+       system&&path==="speakers"&&["list","speechLevel"].includes(body?.action))?proof:"";
+  }
+  function controlHint(target,cap=4,minimum=0){
+    if(cap<minimum)return "Gerätegrenze "+cap+". Zum Bedienen ist mindestens Stufe "+minimum+" nötig.";
+    if(proof)return "Zuordnung und Verbindung des Geräts prüfen.";
+    return "„Geräte als Admin“ öffnen oder diesen Browser für "+target+" freigeben.";
+  }
+  async function lock(){
+    const held=proof;
+    clear(true);
+    try{
+      if(held)await api("personal",{action:"endDevices"},undefined,{"X-B1-Devices":held});
+    }finally{refresh();}
+  }
+  window.addEventListener("pagehide",()=>{
+    const held=proof;
+    clear(true);
+    // Best effort only. The server independently checks expiry and identity.
+    if(held)fetch("/api/personal",{method:"POST",keepalive:true,cache:"no-store",redirect:"error",
+      headers:{"X-B1-Devices":held,"Content-Type":"application/json"},
+      body:JSON.stringify({action:"endDevices"})}).catch(()=>{});
+  });
+  $("manageAdminLock").onclick=()=>lock().catch(error);
+  return {accept,clear,status,scope,lock,forRequest,controlHint,active:()=>!!proof,system:()=>system};
+})();
 async function api(path, body, signal, headers={}) {
+  const session=noteSession;
+  const proof=deviceAccess.forRequest(path,body);
+  if(proof)headers={...headers,"X-B1-Devices":proof};
   const args={signal,cache:"no-store",headers};
+  if(headers["X-B1-Devices"]||path==="login"||path==="personal")args.redirect="error";
   if(body!==undefined) {
     args.method="POST";
     if(body instanceof Int16Array) args.body=body;
@@ -36,9 +112,9 @@ async function api(path, body, signal, headers={}) {
     throw Object.assign(new Error("Verbindung zu B1 unterbrochen. Bitte Verbindung prüfen."),{reason:"connectionLost"});
   }
   if(!r.ok) {
-    if(r.status===401 && active){
+    if(r.status===401&&active&&session===noteSession&&!signal?.aborted){
       signed(false);
-      if(path!=="logout")resumeBrowser().catch(()=>signed(false));
+      if(path!=="logout")resumeBrowser();
     }
     const msg=await r.json().catch(()=>({}));
     const problem=new Error(msg.error?.message || "Lokaler Dienst nicht erreichbar.");
@@ -47,26 +123,47 @@ async function api(path, body, signal, headers={}) {
   }
   return r;
 }
-let pendingBrowser, audioReady=false, wakePhrase="Hey Jarvis",noteSession=0;
+let pendingBrowser, resuming, signingIn=false, audioReady=false, wakePhrase="Hey Jarvis",noteSession=0;
 function wakeBufferLimit(){return wakePhrase.toLowerCase()==="hey jarvis"?10:150;}
 const connectHint="Eigenen Browser einmal am B1 für 30 Tage freigeben.";
-async function resumeBrowser(){
-  const data=await (await api("browser",{action:"resume"})).json();
-  if(data.ok){signed(true);return;}
-  if(data.waiting&&!active){
-    pendingBrowser=setTimeout(()=>resumeBrowser().catch(()=>signed(false)),1800);
-  }else if(!active)signed(false);
+function cancelResume(){
+  clearTimeout(pendingBrowser);
+  resuming?.abort();
+  resuming=null;
+}
+async function resumeBrowser(checkSession=false){
+  if(active||signingIn)return;
+  cancelResume();
+  resuming=new AbortController();
+  const {signal}=resuming;
+  try{
+    if(checkSession){
+      try{
+        await api("status",undefined,signal);
+        if(!signal.aborted)signed(true);
+        return;
+      }catch{if(signal.aborted)return;}
+    }
+    const data=await (await api("browser",{action:"resume"},signal)).json();
+    if(signal.aborted)return;
+    if(data.waiting&&!data.ok)pendingBrowser=setTimeout(()=>resumeBrowser(),1800);
+    else signed(!!data.ok);
+  }catch{if(!signal.aborted)signed(false);}
 }
 $("connectBrowser").onclick=async()=>{
+  if(active||signingIn)return;
+  cancelResume();
+  const session=noteSession;
   $("connectBrowser").disabled=true;
   try{
     const data=await (await api("browser",{action:"request"})).json();
+    if(session!==noteSession||signingIn)return;
     $("connectInfo").textContent="Am B1 ./b1 trust ausführen und nur die Anzeige "+data.label+" bestätigen. Gültig für zwei Minuten.";
     clearTimeout(pendingBrowser);
     await resumeBrowser();
   }catch(e){$("connectInfo").textContent=e.message;$("connectBrowser").disabled=false;}
 };
-function signed(ok) {
+function signed(ok,grant) {
   noteSession++;
   noteSync=noteCheckAt=0;
   noteRetry=false;
@@ -75,26 +172,40 @@ function signed(ok) {
   noteRecovery=null;
   noteMessage("");
   if(!ok&&active)window.clearSearchOptions?.();
-  clearTimeout(pendingBrowser);
+  cancelResume();
   $("connectBrowser").disabled=false;
   $("connectInfo").textContent=connectHint;
   audioReady=false;
   active=ok;
   window.management?.session(ok);
-  if(!ok){window.cinemaUI?.reset();window.deviceNoticeUI?.(null);}
+  if(!ok){deviceAccess.clear();window.cinemaUI?.reset();window.deviceNoticeUI?.(null);}
   if(!ok){settingsProject=null;settingRequest++;window.dialogLearning?.reset();}
   $("main").hidden=$("logout").hidden=!ok;
   if(!ok)$("allStop").hidden=true;
   $("gate").hidden=ok;
   window.consoleUI.session(ok);
-  if(ok){ refresh(); notes(); }
+  if(ok){
+    if(grant?.system===true){
+      settingsProject=grant.project;
+      deviceAccess.accept(grant);
+    }
+    refresh(); notes();
+  }
   else { $("characterPanel").open=false;window.pinScope?.(null);window.voiceUI?.reset();window.deskReset?.();clearLibrary();stop(); closeMic(); $("wake").checked=false;cleanFeed();
     $("welcome").hidden=false; $("entries").replaceChildren(); entries=[]; $("question").value=""; $("notes").reset(); $("alerts").textContent=""; }
 }
 $("login").onsubmit=async e=>{
   e.preventDefault();
-  try{await api("login",{code:$("code").value.trim()});$("autherror").textContent="";signed(true);}
-  catch(err){$("autherror").textContent=err.message;} finally {$("code").value="";}
+  if(active||signingIn)return;
+  cancelResume();
+  signingIn=true;
+  $("connectBrowser").disabled=true;
+  try{
+    const res=await (await api("login",{code:$("code").value.trim()})).json();
+    $("autherror").textContent="";signed(true,res.deviceAdmin);
+  }
+  catch(err){$("autherror").textContent=err.message;}
+  finally {signingIn=false;$("connectBrowser").disabled=false;$("code").value="";}
 };
 $("logout").onclick=async()=>{stop();try{await api("logout",{});signed(false);}catch(e){error(e);}};
 $("reset").onclick=async()=>{stop();try{await api("reset",{});window.clearSearchOptions?.();$("feed").querySelectorAll("article").forEach(i=>i.remove());
@@ -139,7 +250,7 @@ async function saveLearningGrant(data,valid){
   }finally{savingLearningGrant=false;}
 }
 async function refresh(){
-  if(!active||savingLearningGrant)return;
+  if(!active||savingLearningGrant||settingsWrite)return;
   const turn=++statusRevision;
   const pending=api("status");
   statusReads.add(pending);
@@ -157,6 +268,7 @@ async function refresh(){
     for(const node of document.querySelectorAll("[data-product]")){
       if(s.product&&node.textContent!==s.product)node.textContent=s.product;
     }
+    deviceAccess.status(s.deviceAdmin);
     window.cinemaUI?.update(s.cinema);
     window.deviceNoticeUI?.(s.newDevices);
     if(s.memory&&!settingsWrite)showMode(s.memory,true);
@@ -484,7 +596,7 @@ function openSetting(target){
     });
     return;
   }
-  if(["speech","diagnostics","profiles","rights"].includes(target.topic)){
+  if(["speech","diagnostics","profiles","rights","deviceCode"].includes(target.topic)){
     window.voiceUI.showSetting(target,focus);return;
   }
   const work=new Map([["models","power"],["learning","power"],["system","power"],
@@ -1034,7 +1146,7 @@ $("output").onchange=()=>{saveAudioDevice("output",$("output").value);};
 window.addEventListener("pagehide",closeMic);
 document.addEventListener("DOMContentLoaded",()=>{
   devices().catch(()=>{});
-  api("status").then(()=>signed(true)).catch(()=>resumeBrowser().catch(()=>signed(false)));setInterval(refresh,6000);
+  resumeBrowser(true);setInterval(refresh,6000);
 });
 
 // Local owner-only memory controls. Render stored text literally.
@@ -1091,6 +1203,7 @@ function showMode(info,fromStatus=false){
   }
   settingsBase={project,private:privateMode,voiceMemory};
   settingsProject=info.private?null:info.project;
+  deviceAccess.scope(settingsProject);
   $("work").disabled=!info.desk;
   window.consoleUI.scope(info);
   window.pinScope?.(info);
@@ -1299,6 +1412,8 @@ $("settings").onsubmit=async e=>{
     if(!current())return;
     // A reopening while the change is pending must wait for the confirmed scope.
     settingsWrite=turn;
+    statusRevision++;
+    const held=deviceAccess.forRequest("knowledge",{action:"settings",private:privateMode});
     projectInputs(false);
     $("mindcontents").hidden=true;
     viewState($("memoryStatus"),"Übernehme Einstellungen …","loading");
@@ -1306,11 +1421,17 @@ $("settings").onsubmit=async e=>{
     if(settingsWrite!==turn||!active)return;
     settingsWrite=null;
     window.dialogLearning?.reset();
-    window.deskReset?.();cleanFeed();showMode(state);refresh();$("find").value=$("fact").value="";
+    const carry=held&&held===deviceAccess.forRequest("desk")&&state.deviceAdmin?.system===true;
+    window.deskReset?.();cleanFeed();showMode(state);
+    if(carry)deviceAccess.accept(state.deviceAdmin);
+    else if(state.deviceAdmin?.system)api("personal",{action:"endDevices"},undefined,
+      {"X-B1-Devices":state.deviceAdmin.proof}).catch(()=>{});
+    refresh();$("find").value=$("fact").value="";
     if($("library").open)await loadMemory();
   }catch(err){
     if(settingsWrite===turn){
       settingsWrite=null;
+      refresh();
       viewState($("memoryStatus"),"");
       $("mindcontents").hidden=true;
       $("minderror").textContent=err.message+" Bitte schließen und erneut öffnen.";

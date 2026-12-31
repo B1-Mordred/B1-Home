@@ -22,8 +22,8 @@ KINDS = {
     "screen": ("Abspielterminal", 2, {"browser", "voice"}),
     "ha": ("Home Assistant", 2, {"browser", "terminal", "voice"}),
 }
-MISSING = "Persönliche Gerätefreigabe fehlt. Unter Arbeit → Geräte die Bedienung einzeln freigeben."
-AUTOMATIC = "Automatik für dieses Gerät zuerst unter Arbeit → Geräte ausdrücklich freigeben."
+MISSING = "Persönliche Gerätefreigabe fehlt. Unter Projekte → Geräte die Bedienung einzeln freigeben."
+AUTOMATIC = "Automatik für dieses Gerät zuerst unter Projekte → Geräte ausdrücklich freigeben."
 
 
 @dataclass(frozen=True)
@@ -37,6 +37,7 @@ class Permit:
     subject: str
     serial: str
     validate_actor: object
+    admin: object = None
 
     def check(self, row, minimum=0):
         service, p = self.rights, self.project
@@ -44,9 +45,11 @@ class Permit:
         if state["epoch"] != self.epoch or self.key != service.binding(p, self.kind, row):
             raise ValueError()
         self.validate_actor()
-        if (service.serial(p, self.key, self.channel, self.subject) != self.serial
-                or service.level(p, self.kind, row) < max(minimum, KINDS[self.kind][1])):
+        level = service.level(p, self.kind, row, admin=self.admin)
+        if (level < max(minimum, KINDS[self.kind][1]) or
+                self.admin is None and service.serial(p, self.key, self.channel, self.subject) != self.serial):
             raise authority.Denied("Gerätefreigabe abgelaufen, gesperrt oder Gerätegrenze zu niedrig.")
+        return level
 
 
 async def propose_output(hub, ctx, fields):
@@ -103,26 +106,35 @@ class Rights:
             raise ValueError()
         return kind + "." + self.key("device", p, kind, binding, r.get("incarnation", ""))
 
-    def level(self, p, kind, r):
+    def level(self, p, kind, r, *, admin=None):
         d = self.d
         if d.front.remote or d.policy.stopped or d.initiative.private(p):
             return 0
+        ceiling = 4 if admin else d.policy.view(p)["level"]
         if kind == "ha":
-            return d.policy.view(p)["level"] if os.getenv("B1_CONNECT_ENABLED") == "true" else 0
+            return ceiling if os.getenv("B1_CONNECT_ENABLED") == "true" else 0
         if kind in ("cinema", "screen"):
-            return d.policy.view(p)["level"] if d.cinema.enabled else 0
+            return ceiling if d.cinema.enabled else 0
         if r["project"] != p or kind not in KINDS:
             return 0
         driver = getattr(d, kind)
-        if not (driver.enabled if kind == "wled" else driver.available(p)):
-            return 0
-        current = driver.get(p, r["device"])
+        if kind == "equipment" and admin:
+            current = driver.get(p, r["device"], admin=admin)
+        else:
+            if kind in ("shelly", "tuya") and admin:
+                if not driver.local(p):
+                    return 0
+            elif not (driver.enabled if kind == "wled" else driver.available(p)):
+                return 0
+            current = driver.get(p, r["device"])
         if self.binding(p, kind, current) != self.binding(p, kind, r):
             return 0
-        limit = driver.h.level(p) if kind == "tuya" else d.policy.view(p)["level"]
+        limit = driver.h.level(p) if kind == "tuya" and not admin else ceiling
         return min(current["cap"], r["cap"], limit)
 
     def media(self, p, s):
+        if self.d.device_admin(p, s):
+            return self.d.cinema.enabled
         if not s.get("deviceBrowser") or self.d.policy.view(p)["level"] < 2:
             return False
         return bool(self.db.execute("""SELECT 1 FROM device_permissions WHERE scope=? AND
@@ -226,6 +238,19 @@ class Rights:
                 raise authority.Denied(MISSING)
             self.d.require_owner_session(p, s)
 
+        admin = self.d.device_admin(p, s)
+        if admin is not None:
+            if "browser" not in self.channels(kind, r):
+                raise ValueError()
+
+            def current():
+                verify()
+                admin.verify(self.d, p, s)
+
+            permit = Permit(self, p, admin.setup[1], kind, self.binding(p, kind, r), "browser",
+                            self.key("browser", browser), admin.serial, current, admin)
+            permit.check(r)
+            return permit
         return self.permit(p, kind, r, "browser", self.key("browser", browser), verify)
 
     def allowed(self, p, s, kind, r):
@@ -288,7 +313,7 @@ class Rights:
     async def inventory(self, p, s):
         d = self.d
         rows = [("wled", r) for r in d.wled.rows(p)]
-        rows += [("equipment", r) for r in d.equipment.rows(p)]
+        rows += [("equipment", r) for r in d.equipment.rows(p, admin=d.device_admin(p, s))]
         rows += [("tuya", r) for r in d.tuya.rows(p)]
         rows += [("shelly", r) for r in d.shelly.rows(p)]
         rows += [("vacuum", r) for r in d.vacuum.rows(p)]
@@ -352,7 +377,9 @@ class Rights:
             raise ValueError()
         scope = self.scope(p)
         grant = s.get("deviceGrant")
-        if not self.d.device_setup(p, s):
+        # A personal PIN alone cannot delegate. A B1 login may manage individual
+        # manual grants. The automation channels retain their project ceiling.
+        if not self.d.manual_setup_eligible(p, s) or not self.d.device_setup(p, s):
             if verb not in ("withdraw", "revoke") or not self.can_withdraw(p, s):
                 raise authority.Denied("Einrichtung zuerst für dieses Projekt freigeben.")
             authority.credentials(self.d.front, a.get("code", ""))
@@ -377,7 +404,8 @@ class Rights:
         # A supplied selector must never fall back to the full project inventory.
         station = self.station_actor(p, a["station"]) if "station" in a else None
         rows, warning = await self.inventory(p, s)
-        if s.get("deviceGrant") is not grant or not self.d.device_setup(p, s):
+        if (s.get("deviceGrant") is not grant or not self.d.manual_setup_eligible(p, s)
+                or not self.d.device_setup(p, s)):
             raise ValueError()
         if station is not None and self.station_actor(p, a["station"]) != station:
             raise authority.Denied("Terminal geändert. Bitte erneut auswählen.")
@@ -404,6 +432,8 @@ class Rights:
             if a["actor"] not in actors or a["device"] not in devices:
                 raise ValueError()
             actor, device = actors[a["actor"]], devices[a["device"]]
+            if actor["channel"] in {"auto", "adapt"} and not self.d.owner_setup_eligible(p, s):
+                raise authority.Denied("Automatikfreigaben benötigen Projektstufe 4.")
             if (type(a["permanent"]) is not bool or device["kind"] not in actor["kinds"]
                     or actor["channel"] not in device["channels"]):
                 raise ValueError()

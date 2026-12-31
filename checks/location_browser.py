@@ -17,6 +17,46 @@ from app import authority
 class Browser(baseline.Browser):
     test_initiative=None
 
+    async def test_system_admin_local_profile_and_lock_without_location_requests(self):
+        desk = self.front.desk
+        desk.set_policy("Allgemein", 0, dict.fromkeys(authority.TOOLS, 0))
+        desk.locations.pull = AsyncMock(side_effect=AssertionError("external request"))
+        async with async_playwright() as pw:
+            browser = await pw.chromium.launch(headless=True, executable_path=os.getenv("CHROMIUM"),
+                args=["--disable-dev-shm-usage", "--disable-gpu", "--disable-background-networking"])
+            try:
+                page = await browser.new_page(viewport={"width": 390, "height": 800})
+                page.set_default_timeout(7500)
+                await page.goto(str(self.site.make_url("/")))
+                code = integration.secret("login")
+                await page.fill("#code", code)
+                await page.click("#login button")
+                await page.click("#work")
+                await page.click('button[data-panel="locations"]')
+                await expect(page.locator("#siteStatus")).to_contain_text("Abrufe bleiben gesperrt")
+                await expect(page.locator("#siteStatus")).not_to_contain_text("Stufe 4")
+                await page.fill("#siteCode", code)
+                await page.click("#siteConfigure")
+                city = page.locator("#siteForm [name=city]")
+                await city.fill("Beispielstadt")
+                await page.fill("#siteCode", code)
+                await page.click("#siteSave")
+                await expect(page.locator("#siteConfigure")).to_be_visible()
+                await page.fill("#siteCode", code)
+                await page.click("#siteConfigure")
+                await expect(city).to_have_value("Beispielstadt")
+                await expect(page.locator("#siteDelete")).to_be_visible()
+                await page.fill("#siteCode", code)
+                await page.click("#manageOpen")
+                await page.click("#manageAdminLock")
+                await expect(page.locator("#siteForm")).to_be_hidden()
+                await expect(city).to_have_value("")
+                await expect(page.locator("#siteCode")).to_have_value("")
+                await expect(page.locator("#siteDelete")).to_be_hidden()
+                desk.locations.pull.assert_not_called()
+            finally:
+                await browser.close()
+
     async def test_manual_coordinates_have_separate_hit_targets(self):
         desk = self.front.desk
         desk.set_policy("Allgemein", 4, dict.fromkeys(authority.TOOLS, 4))

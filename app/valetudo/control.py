@@ -8,7 +8,7 @@ import ssl
 import time
 from datetime import datetime
 
-from .. import authority, knowledge
+from .. import authority, device_admin, knowledge
 from ..discovery import lan
 from ..nodes import catalog as c
 from ..nodes import rpc, twin
@@ -128,24 +128,25 @@ class Vacuums:
             and not self.d.initiative.private(p)
         )
 
-    def level(self, p, r=None, auto=False, *, permit=None):
+    def level(self, p, r=None, auto=False, *, permit=None, session=None):
         if permit and not auto:
-            permit.check(r, 3)
-            return self.d.rights.level(p, "vacuum", r)
+            return permit.check(r, 3)
         if not self.available(p) or auto and not self.d.automation:
             return 0
+        if not auto and session and self.d.device_admin(p, session):
+            return r["cap"] if r else 4
         tools = ("vacuum", "nodes", "home") + (("rules",) if auto else ())
         return min(self.d.policy.limit(p, t, r["cap"] if r else 4) for t in tools)
 
     def state(self, p, *, setup=None):
-        level = self.level(p)
+        level = self.level(p, session=setup)
         manage = bool(setup and self.available(p) and self.d.device_setup(p, setup))
         return {
             **({"setup": True} if manage else {}),
             "enabled": self.available(p),
             "level": level,
             "devices": [
-                {"device": r["device"], "cap": r["cap"], "level": self.level(p, r),
+                {"device": r["device"], "cap": r["cap"], "level": self.level(p, r, session=setup),
                  "control": self.d.rights.allowed(p, setup, "vacuum", r)} for r in self.rows(p)
                 if level or manage or self.d.rights.allowed(p, setup, "vacuum", r)
             ]
@@ -158,7 +159,7 @@ class Vacuums:
             s.get("project") != p
             or s.get("private")
             or s.get("expiry", float("inf")) <= time.monotonic()
-            or self.level(p, row, permit=permit) < n
+            or self.level(p, row, permit=permit, session=s) < n
         ):
             raise ValueError()
 
@@ -179,7 +180,7 @@ class Vacuums:
 
     def setup_source(self, p, s, ident):
         """A current, visible LAN hint identifies the user's choice, never the MQTT peer."""
-        if not self.available(p) or not self.d.owner_setup_eligible(p, s):
+        if not self.available(p) or not self.d.device_setup_eligible(p, s):
             raise authority.Denied("Für die Einrichtung ein lokales Projekt auf Stufe 4 öffnen.")
         if not self.d.device_setup(p, s):
             raise authority.Denied("Lokale Geräteeinrichtung erneut freigeben.")
@@ -279,7 +280,7 @@ class Vacuums:
         data = {
             "project": p,
             "device": dev,
-            "level": self.level(p, r),
+            "level": self.level(p, r, session=s),
             "canArm": self.level(p, r, True) == 4,
             "cap": r["cap"],
             "ready": False,
@@ -292,11 +293,12 @@ class Vacuums:
         except knowledge.UNAVAILABLE:
             view = {"ready": False}
         self.check(p, s, permit=permit, row=r)
-        if not self.current(r) or not self.level(p, r, permit=permit):
+        if not self.current(r) or not self.level(p, r, permit=permit, session=s):
             raise ValueError()
         job = self.jobs.get(dev)
         rule = self.arms.get(dev)
-        data["survey"] = self.survey.state(r, view)
+        if self.level(p, r):
+            data["survey"] = dict(self.survey.state(r, view), level=self.level(p, r))
         for key in ("basis", "seq", "connection", "continuity", "surveyRun", "surveyRooms",
                     "volumeBasis", "volumeChanges"):
             view.pop(key, None)
@@ -309,7 +311,7 @@ class Vacuums:
         ]
         data.update(view)
         data.update(
-            level=self.level(p, r),
+            level=self.level(p, r, session=s),
             canArm=self.level(p, r, True) == 4,
             # Empty string means the state allows a preview. Rights and arguments
             # remain separate. STOP has its own independent path.
@@ -317,7 +319,8 @@ class Vacuums:
                 key: v.block_reason(key, view) or self.busy_reason(dev, key)
                 for key in v.COMMANDS if key != "stop"
             },
-            audio=self.audio.state(r),
+            # Persistent notifications and schedules keep the regular project limits.
+            audio=dict(self.audio.state(r), canConfigure=self.level(p, r) >= 2),
             rooms=r["rooms"],
             zones=r["zones"],
             events=events,
@@ -370,7 +373,7 @@ class Vacuums:
         if op in ("forget", "disarm"):
             c.fields(value, ("device",))
             return {}
-        if self.level(p, r, permit=permit) < (1 if op == "simulate" else 2):
+        if self.level(p, r, permit=permit, session=setup) < (1 if op == "simulate" else 2):
             raise ValueError()
         if op in ("quiet", "relay"):
             setting, explanation = self.audio.settings(r, op, value, view)
@@ -436,6 +439,7 @@ class Vacuums:
         manage = op in ("pair", "limit", "forget") and self.available(p) and self.d.device_setup(p, s)
         dev = v.ident(value["device"])
         direct = permit if op == "command" else None
+        manual = manage or op in {"link", "area", "unlink", "simulate", "disarm"}
         if not manage:
             self.check(p, s, 1 if op == "simulate" else 2, permit=direct, row=self.get(p, dev) if direct else None)
         marker = self.marker(p)
@@ -468,7 +472,7 @@ class Vacuums:
         else:
             r = self.get(p, dev)
             if op in ("rule", "command", "simulate", "link", "area") or op == "quiet" and value.get("enabled") is True:
-                if not self.level(p, r, permit=direct):
+                if not self.level(p, r, permit=direct, session=s if manual else None):
                     raise ValueError()
                 view = await self.transport(r, "view")
             if not self.current(r):
@@ -489,7 +493,7 @@ class Vacuums:
             raise ValueError()
         if op == "command" and self.level(p, r, permit=direct) < 3 or op == "rule" and self.level(p, r, True) < 4:
             raise ValueError()
-        plan = self.plan(r, op, value, view, setup=s if manage else None, permit=direct)
+        plan = self.plan(r, op, value, view, setup=s if manual else None, permit=direct)
         title = TITLES[plan["command"]["action"]] if op in ("command", "simulate") else TITLES[op]
         detail = f"{p} · {dev}\n{title}\n"
         speaker = plan.get("command", {}).get("action") in ("volume", "restore")
@@ -568,7 +572,12 @@ class Vacuums:
         return detail, c.digest([p, self.marker(p), s["deviceGrant"], source, value])
 
     def notices(self, p, s):
-        return list(self.audio.notices(p, s, now_local()))
+        # Both polling and the last check before speech are automatic deliveries.
+        # Preserve regular browser permissions, excluding a manual tab grant.
+        if not s:
+            return []
+        with device_admin.select(s, ""):
+            return list(self.audio.notices(p, s, now_local()))
 
     async def request(self, p, s, a, *, permit=None):
         op = a["verb"]

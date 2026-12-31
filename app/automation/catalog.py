@@ -83,15 +83,16 @@ def parse_bus(payload):
     return result
 
 
-def inventory(h, p, *, manual=False):
+def inventory(h, p, *, manual=False, session=None):
     d = h.d
     now = time.monotonic()
-    stage = h.manual_level(p) if manual else h.level(p)
+    stage = h.manual_level(p, session) if manual else h.level(p)
+    admin = d.device_admin(p, session) if manual and session else None
     if not stage:
         return {}, {}
     rooms = d.nodes.rooms(p)
     devices = {}
-    directory = d.discovery.state(p)["devices"]
+    directory = d.discovery.state(p, setup=session if admin else None)["devices"]
     areas = list(rooms)
     for record in directory:
         label = record["room"]
@@ -149,7 +150,7 @@ def inventory(h, p, *, manual=False):
             )
     for r in d.wled.rows(p):
         key = lan.key("wled", r["board"]["mac"])
-        cap = d.rights.level(p, "wled", r) if manual else d.wled.level(p, r)
+        cap = d.rights.level(p, "wled", r, admin=admin) if manual else d.wled.level(p, r)
         seen = d.wled.discovery.seen.get(r["board"]["mac"])
         status = (
             bool(seen.get("available") and seen["board"] == r["board"])

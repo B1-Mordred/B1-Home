@@ -42,9 +42,13 @@ class ChannelController:
         self.busy = set()
         self.edges = {}
 
+    def local(self, p):
+        return bool(self.d.discovery.enabled and self.d.adapters.enabled and self.h.enabled
+                    and not self.d.front.remote and not self.d.plan.closing
+                    and not self.d.initiative.private(p) and not self.d.policy.stopped)
+
     def available(self, p):
-        return bool(self.d.discovery.enabled and self.d.adapters.enabled and self.h.manual_level(p) >= 1
-                    and not self.d.policy.stopped)
+        return self.local(p) and self.h.manual_level(p) >= 1
 
     def labels(self, p):
         return {key: (name, room) for key, name, room in self.d.db.execute(
@@ -133,9 +137,9 @@ class ChannelController:
         return (not unit["board"]["auth"] or (p, unit["id"]) in self.credentials
                 or self.has_secret(p, unit["id"], unit))
 
-    def sample(self, p, r):
+    def sample(self, p, r, *, admin=None):
         data = self.samples.get((p, r["id"], r["key"]))
-        if (self.available(p) and data and data[1] == r["incarnation"]
+        if ((self.local(p) if admin else self.available(p)) and data and data[1] == r["incarnation"]
                 and 0 <= time.monotonic() - data[0] <= STALE):
             return data[2]
 
@@ -149,7 +153,8 @@ class ChannelController:
         return {k: " / ".join(lines) for k, lines in result.items()}
 
     def state(self, p, s):
-        if not self.available(p) or not s or s.get("private") or s.get("project") != p:
+        admin = self.d.device_admin(p, s)
+        if not (self.local(p) if admin else self.available(p)) or not s or s.get("private") or s.get("project") != p:
             return {}
         setup = self.d.device_setup(p, s)
         if not setup and self.h.level(p) < 1:
@@ -163,7 +168,7 @@ class ChannelController:
             entry = units.setdefault(r["id"], dict(model=r["board"]["model"], gen=r["board"]["gen"],
                 locked=not self.unlocked(p, r), auth=r["board"]["auth"],
                 stored=setup and self.has_secret(p, r["id"], r), channels=[]))
-            value = self.sample(p, r) if allowed or self.h.level(p) >= 3 else None
+            value = self.sample(p, r, admin=admin) if allowed or self.h.level(p) >= 3 else None
             rule = rules.get(dev)
             entry["channels"].append(dict(device=dev, name=r["name"], switchable=r["switchable"],
                 allowed=allowed, reading=display(value) if value else "", on=value.get("on") if value else None,
@@ -177,7 +182,7 @@ class ChannelController:
         return dict(units=units, setup=setup, groups=groups)
 
     def setup(self, p, s, ident):
-        if not self.available(p) or not self.d.device_setup(p, s):
+        if not self.local(p) or not self.d.device_setup(p, s):
             raise authority.Denied("Lokale Geräteeinrichtung auf Stufe 4 freigeben.")
         return self.labels(p)[ident]
 
@@ -367,7 +372,8 @@ class ChannelController:
                 self.forget_secret(p, dev, unit)
                 if password:
                     self.credentials[p, dev] = password
-            return {"text": f"{self.title} {unit['board']['gen']} · {len(shape)} Kanäle. Bedienung einzeln freigeben."}
+            note = "Als Admin direkt bedienbar." if self.d.device_admin(p, s) else "Bedienung einzeln freigeben."
+            return {"text": f"{self.title} {unit['board']['gen']} · {len(shape)} Kanäle. {note}"}
         if verb == "tariff":
             r, old, rate = prior
             self.setup(p, s, r["id"])
