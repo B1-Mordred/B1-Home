@@ -133,11 +133,11 @@
 #deviceView #dvUnlink{background:none;color:#b2c5d4}
 #dvLibrary button[hidden],#dvControl[hidden],#dvLibrary[hidden],#dvPart[hidden]{display:none}
 .dvDetails{min-width:0}
-#shPanel [hidden],#shPanel[hidden]{display:none}
-#shPanel{margin-block:1rem;padding:clamp(.65rem,2vw,1.15rem);border:1px solid #67e9ff38;border-radius:16px;background:#081d2966}
-#shReading{color:#93f7ff;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;line-height:1.55}
-#shPanel .row{flex-wrap:wrap;gap:.65rem;align-items:end}
-#shPanel label,#shPanel select{max-width:100%;min-width:0}
-#shPanel summary{cursor:pointer;padding-block:.65rem}
-#shPanel p{max-width:78ch;line-height:1.5}
-#shPanel #shOn{background:#115b63;color:white}
+:is(#shPanel,#tyPanel) [hidden],:is(#shPanel,#tyPanel)[hidden]{display:none}
+:is(#shPanel,#tyPanel){margin-block:1rem;padding:clamp(.65rem,2vw,1.15rem);border:1px solid #67e9ff38;border-radius:16px;background:#081d2966}
+:is(#shReading,#tyReading){color:#93f7ff;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;line-height:1.55}
+:is(#shPanel,#tyPanel) .row{flex-wrap:wrap;gap:.65rem;align-items:end}
+:is(#shPanel,#tyPanel) label,:is(#shPanel,#tyPanel) select{max-width:100%;min-width:0}
+:is(#shPanel,#tyPanel) summary{cursor:pointer;padding-block:.65rem}
+:is(#shPanel,#tyPanel) p{max-width:78ch;line-height:1.5}
+:is(#shPanel,#tyPanel) :is(#shOn,#tyOn){background:#115b63;color:white}

@@ -82,9 +82,9 @@ window.deviceGallery=(panel,{bind,save,changed,control})=>{
   function controls(row){
     const button=$("dvControl"),target=library?.control;
     button.hidden=true;button.onclick=null;
-    if(row.kind==="shelly"&&row.saved){
-      button.textContent="Shelly-Steuerung öffnen";
-      button.onclick=()=>{close();control("shelly",row.id);};
+    if(["tuya","shelly"].includes(row.kind)&&row.saved){
+      button.textContent=row.kind==="tuya"?"Tuya-Steuerung öffnen":"Shelly-Steuerung öffnen";
+      button.onclick=()=>{close();control(row.kind,row.id);};
     }else if(target&&["wled","vacuum"].includes(row.kind)){
       button.textContent=row.kind==="wled"?"Lichtsteuerung öffnen":"Saugersteuerung öffnen";
       button.onclick=()=>{close();control(row.kind,target);};

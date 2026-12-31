@@ -68,6 +68,7 @@ def catalogue(scene, rooms):
 
 # A class match is a suggestion, never a binding. Product codes rank above classes.
 HINTS = {
+    "tuya": r"tuya|smart.?life|steckdose|zwischenstecker|smart.?plug|thermostat|rollladen|sensor|lampe",
     "shelly": r"shelly|steckdose|zwischenstecker|steckdosenleiste|smart.?plug",
     "media": r"fernseher|samsung|\btv\b|receiver|\bavr\b|beamer|projektor",
     "tv": r"fernseher|samsung|\btv\b|television",

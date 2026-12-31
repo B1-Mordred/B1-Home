@@ -36,6 +36,7 @@ CREATE TABLE IF NOT EXISTS discovery_vacuum_sources (
 """
 # No arbitrary network text, URL, IP, capability or command enters the desk.
 TYPES = {
+    "tuya": ("Tuya · Smart Life", "Unter Tuya einrichten", ()),
     "esp": ("ESP-Sensor", "Geräteprüfung über den ESP-Adapter", ()),
     "media": ("Mediengerät", "Nur Ankündigungsstatus", ()),
     "camera": ("ONVIF-Kamera", "Kamera separat freigeben", ("cameras", "vision")),
@@ -334,11 +335,11 @@ class Directory:
         rows = [
             r
             for r in state["devices"]
-            if (r["online"] or r["kind"] == "neighbor")
+            if (r["online"] or r["kind"] == "neighbor" or r.get("tuyaKnown"))
             and (r["unassigned"] or not r["managed"])
             and not r["saved"]
             and r["id"] not in ack
-            and (r["unassigned"] or state["status"] == "ready")
+            and (r["unassigned"] or r.get("tuyaKnown") or state["status"] == "ready")
         ]
         ids = sorted(r["id"] for r in rows)
         result = None
@@ -639,6 +640,13 @@ class Directory:
                 row.update(driver=item["driver"], rule="Receiver einzeln freigeben" if item["driver"] in RECEIVERS
                            else "Status einzeln freigeben")
             rows[item["id"]] = row
+        for ident, target in self.d.tuya.directory(p).items():
+            if ident in foreign:
+                continue
+            row = record("tuya", ident, target["via"], target["online"],
+                         features=target["features"], rule=target["rule"])
+            row["tuyaKnown"] = True
+            rows[ident] = row
         saved = set()
         for owner, ident, kind, via, name, room, model, manual, note in self.db.execute(
             """SELECT l.project,l.device,l.kind,l.via,l.name,l.room,v.model,v.manual,n.note
@@ -657,6 +665,8 @@ class Directory:
             rows[ident].update(name=name, room=room, note=c.device_text(note))
             if kind == "shelly":
                 rows[ident]["rule"] = "Kanäle einzeln freigeben"
+            elif kind == "tuya" and not row:
+                rows[ident].update(rule="Zuordnung am Gateway prüfen", online=None)
             if model in visuals.OPTIONS.get(kind, {}) and (manual or not row):
                 rows[ident].update(visual=model, visualManual=bool(manual))
         self.adapters(p, rows)
@@ -718,7 +728,7 @@ class Directory:
 
     def validate(self, p, verb, data, *, setup=None):
         row = self.find(p, data["id"], setup=setup)
-        if verb == "save" and row["online"]:
+        if verb == "save" and (row["online"] or row.get("tuyaKnown")):
             c.fields(data, ("id", "name", "room", "visual", "note"))
             name = c.checked_text(c.label(data["name"]))
             room = c.checked_text(c.label(data["room"]))
@@ -751,9 +761,9 @@ class Directory:
         if row["saved"] and row["kind"] in DRIVERS.values() and (
                 verb == "forget" or (data["name"], data["room"]) != (row["name"], row["room"])):
             note = "Die Freigabe für Gerätestatus oder Receiver wird entfernt."
-        if row["kind"] == "shelly" and row["saved"] and (
+        if row["kind"] in ("tuya", "shelly") and row["saved"] and (
                 verb == "forget" or (data["name"], data["room"]) != (row["name"], row["room"])):
-            note = "Shelly-Kanäle, Regeln und Freigaben werden getrennt."
+            note = row["kind"].capitalize() + "-Kanäle, Regeln und Freigaben werden getrennt."
         return row, f"{row['title']} · {row['id'][:8]} · {detail}. {note}"
 
     def check(self, p, s):
@@ -802,9 +812,9 @@ class Directory:
             if row["saved"] and row["kind"] in DRIVERS.values() and (
                     verb == "forget" or (data["name"], data["room"]) != (row["name"], row["room"])):
                 self.d.rights.forget_equipment(p, row["id"])
-            if row["kind"] == "shelly" and row["saved"] and (
+            if row["kind"] in ("tuya", "shelly") and row["saved"] and (
                     verb == "forget" or (data["name"], data["room"]) != (row["name"], row["room"])):
-                self.d.shelly.remove(p, row["id"])
+                getattr(self.d, row["kind"]).remove(p, row["id"])
             self.db.execute(
                 "DELETE FROM discovery_visuals WHERE device=? AND project=?", (row["id"], p)
             )
@@ -850,8 +860,8 @@ class Directory:
         with self.db:
             self.d.adapters.abort(p, row["id"])
         self.clear(p)
-        if row["kind"] == "shelly":
-            return {"text": "Verzeichnis aktualisiert. Shelly-Kanäle unter Geräte prüfen."}
+        if row["kind"] in ("shelly", "tuya"):
+            return {"text": "Verzeichnis aktualisiert. " + row["kind"].capitalize() + "-Kanäle unter Geräte prüfen."}
         if row["kind"] == "unknown":
             return {"text": "Geräteverzeichnis aktualisiert. Etwaige Sensorfreigaben für dieses Gerät wurden beendet."}
         return {"text": "Geräteverzeichnis aktualisiert. Freigaben unverändert."}

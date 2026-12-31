@@ -1,5 +1,5 @@
 "use strict";
-window.discoveryUI=({shelly,panel,sendAction,confirmAction,bind,reload,val,gallery,robots=()=>{},setupRobot,changed=()=>{}})=>{
+window.discoveryUI=({shelly,tuya,panel,sendAction,confirmAction,bind,reload,val,gallery,robots=()=>{},setupRobot,changed=()=>{}})=>{
   const status={waiting:"Warte auf erste Meldung",ready:"Suche aktiv",partial:"Ein Suchdienst ist ausgefallen",
     interface:"Keine passende LAN-Schnittstelle",error:"Suchdienst prüfen",stale:"Keine aktuelle Netzwerkmeldung"};
   let power=null;
@@ -122,7 +122,7 @@ window.discoveryUI=({shelly,panel,sendAction,confirmAction,bind,reload,val,galle
   }
   function reset(){
     robots([]);
-    power=null;shelly?.reset();resetLab();gallery?.reset();visualChoice();
+    power=null;shelly?.reset();tuya?.reset();resetLab();gallery?.reset();visualChoice();
     scope="";model=null;version++;selected="";
     $("discoveryPanel").hidden=$("discoveryEdit").hidden=true;
     $("discoveryName").value=$("discoveryRoom").value=$("discoveryNote").value="";
@@ -205,9 +205,10 @@ window.discoveryUI=({shelly,panel,sendAction,confirmAction,bind,reload,val,galle
           finally{run.disabled=select.disabled=false;}
         };
       }
-      if(r.kind==="shelly"&&r.saved){
-        action("Shelly").onclick=()=>shelly.open(r.id);
-        const unit=power?.units?.[r.id];
+      if((r.kind==="tuya"||r.kind==="shelly")&&r.saved){
+        const smart=r.kind==="tuya";
+        action(smart?"Tuya":"Shelly").onclick=()=>(smart?tuya:shelly).open(r.id);
+        const unit=power?.[r.kind]?.units?.[r.id];
         if(unit){
           const readings=unit.channels.map(c=>c.reading).filter(Boolean);
           small.textContent=[small.textContent,...readings].join(" · ");
@@ -225,7 +226,7 @@ window.discoveryUI=({shelly,panel,sendAction,confirmAction,bind,reload,val,galle
         const connect=action("Einrichten");
         connect.onclick=()=>window.cinemaUI.setup("devices",r.id);
       }
-      if(r.editable&&(r.online||r.saved)){
+      if(r.editable&&(r.online||r.saved||r.tuyaKnown)){
         const button=action(r.saved?"Bearbeiten":"Benennen");
         button.setAttribute("aria-label",button.textContent+" · "+title(r));
         button.setAttribute("aria-pressed",String(r.id===selected));
@@ -241,7 +242,7 @@ window.discoveryUI=({shelly,panel,sendAction,confirmAction,bind,reload,val,galle
     if(r){
       text("discoverySelected",title(r));
       $("discoveryForget").hidden=!r.saved;
-      $("discoverySave").disabled=!r.online;
+      $("discoverySave").disabled=!r.online&&!r.tuyaKnown;
     }else{
       selected="";visualChoice();text("discoverySelected","");$("discoveryName").value=$("discoveryRoom").value=$("discoveryNote").value="";
     }
@@ -258,7 +259,7 @@ window.discoveryUI=({shelly,panel,sendAction,confirmAction,bind,reload,val,galle
     if(!visible)return;
     scope=s.project;model=s.discovery;version++;
     gallery?.sync(scope,model,s.house);
-    power=s.shelly||null;shelly?.render(s);
+    power={shelly:s.shelly,tuya:s.tuya};shelly?.render(s);tuya?.render(s);
     renderLab(s.adapters);
     $("discoveryPanel").hidden=false;
     const rows=model.devices;
@@ -269,7 +270,7 @@ window.discoveryUI=({shelly,panel,sendAction,confirmAction,bind,reload,val,galle
   }
   async function send(verb){
     const row=current(),project=scope;
-    if(!row||verb==="save"&&!row.online)throw new Error("Gerät erneut auswählen.");
+    if(!row||verb==="save"&&!row.online&&!row.tuyaKnown)throw new Error("Gerät erneut auswählen.");
     const value={id:row.id};
     if(verb==="save")Object.assign(value,{name:val("discoveryName").trim(),room:val("discoveryRoom").trim(),note:val("discoveryNote").trim()});
     if(verb==="save"&&row.visualOptions)value.visual=val("discoveryVisual");
@@ -297,7 +298,7 @@ window.discoveryUI=({shelly,panel,sendAction,confirmAction,bind,reload,val,galle
       const data=await (await api("desk?discovery=1",undefined,AbortSignal.timeout(4000))).json();
       if(mark!==version||!active())return;
       if(scope!==data.project){reset();changed();return;}
-      if(JSON.stringify(data.shelly||null)!==JSON.stringify(power)||JSON.stringify(data.discovery)!==JSON.stringify(model)||JSON.stringify(data.adapters||null)!==JSON.stringify(lab)){
+      if(JSON.stringify({shelly:data.shelly,tuya:data.tuya})!==JSON.stringify(power)||JSON.stringify(data.discovery)!==JSON.stringify(model)||JSON.stringify(data.adapters||null)!==JSON.stringify(lab)){
         render(data);changed();
       }else showStatus();
     }catch{
@@ -307,7 +308,7 @@ window.discoveryUI=({shelly,panel,sendAction,confirmAction,bind,reload,val,galle
         text("discoveryCount","Status unbekannt");
         text("discoverySelected","");$("discoveryName").value=$("discoveryRoom").value=$("discoveryNote").value="";
         $("discoveryList").replaceChildren();selected="";$("discoveryEdit").hidden=true;
-        power=null;shelly?.reset();resetLab();visualChoice();gallery?.reset();changed();model={devices:[],status:"error",level:-1};
+        power=null;shelly?.reset();tuya?.reset();resetLab();visualChoice();gallery?.reset();changed();model={devices:[],status:"error",level:-1};
       }
     }finally{reading=false;}
   },6000);

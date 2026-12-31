@@ -46,6 +46,17 @@ def summary(history, clock, period=""):
     day = clock.date().isoformat()
     days = history.get("days", {})
     tariff = history.get("tariff")
+    if period == "week":
+        monday = (clock.date()-timedelta(days=clock.weekday())).isoformat()
+        week = [v for k,v in days.items() if monday <= k <= day]
+        if not any(v[3] for v in week):
+            return "Für diese Woche fehlen Messpaare innerhalb eines Tages."
+        result = "Diese Woche erfasst " + amount(sum(v[0] for v in week), tariff)
+        if any(v[1] or v[2] for v in week):
+            result += " · Differenzen über Mitternacht ausgeklammert"
+        if any(v[4] or v[5] for v in week):
+            result += " · Zählerwechsel oder Messpausen"
+        return result
     month = [v for k, v in days.items() if k[:7] == day[:7] and k <= day]
     if not month:
         return "Für diesen Monat fehlen Zählerstände."

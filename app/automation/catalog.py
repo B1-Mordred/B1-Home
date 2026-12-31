@@ -259,28 +259,33 @@ def inventory(h, p, *, manual=False):
                 values,
                 [identity, fields],
             )
-    if not manual and stage >= 3 and d.shelly.available(p):
-        monitored = h.items(p, "shellyRule")
-        for r in d.shelly.rows(p):
+    for driver in (d.shelly, d.tuya):
+        if manual or stage < 3 or not driver.available(p):
+            continue
+        monitored = h.items(p, driver.rule_kind)
+        for r in driver.rows(p):
             # A manual read is not consent to use a value for other automations.
             dev = r["device"]
             rule = monitored.get(dev)
             if not rule or rule["mode"] != "monitor":
                 continue
             try:
-                access = d.shelly.check_rule(p, dev, rule)
+                access = driver.check_rule(p, dev, rule)
             except ValueError:
                 continue
-            if not d.shelly.unlocked(p, r):
+            if not driver.unlocked(p, r):
                 continue
-            value = d.shelly.sample(p, r)
+            value = driver.sample(p, r)
             if not value or value["fault"]:
                 continue
-            fields = {("power" if k == "watts" else "current" if k == "amps" else k): v
-                      for k,v in value.items() if k in METRICS or k in ("watts", "amps")}
+            fields = {k: v for k, v in value.items() if k in METRICS}
+            for raw, name in (("watts", "power"), ("amps", "current"), ("volts", "voltage"), ("wh", "energy")):
+                if raw in value:
+                    fields[name] = value[raw] / 1000 if raw == "wh" else value[raw]
             if fields:
-                add(dev, "shelly", r["name"], r["room"], "Shelly", 3, True,
-                    "Überwachung aktiv", sorted(fields), fields, [r["incarnation"], access.serial, rule["ref"]])
+                add(dev, driver.kind, r["name"], r["room"], driver.title, 3, True,
+                    "Überwachung aktiv", sorted(fields), fields, [r["incarnation"], access.serial, rule["ref"]],
+                    measurementChannel=True)
     for r in d.adapters.state(p)["devices"]:
         if not r["saved"]:
             continue

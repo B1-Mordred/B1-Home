@@ -197,7 +197,8 @@ class BoardTests(RepositoryFixture):
         self.assertEqual(board.ready(job), [])
 
     def test_reject_private_paths_and_links(self):
-        for path in ("../app/mod.py", "/tmp/file.py", ".env", "app/keys/file.py", ".git/b1-dev/board.json",
+        for path in ("deploy/Tuyafile.bak", "tuya.local.yaml", ".local/tuya/config/devices.json",
+                     "../app/mod.py", "/tmp/file.py", ".env", "app/keys/file.py", ".git/b1-dev/board.json",
                      "terminals/esp32/src/station.local.h", "terminals/android/key.p12", "terminals/other.cpp"):
             with self.subTest(path=path), self.assertRaises(ValueError):
                 self.plan(path)

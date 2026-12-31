@@ -828,6 +828,94 @@ class Browser(baseline.Browser):
             finally:
                 await browser.close()
 
+    async def test_tuya(self):
+        from app.nodes import rpc
+        from app.tuya import gateway, transports, protocol
+
+        desk, p = self.front.desk, "Allgemein"
+        desk.set_policy(p, 4, dict(nodes=3, home=3, house=3, rules=3))
+        desk.discovery.enabled = desk.adapters.enabled = True
+        desk.discovery.path = Path(self.enterContext(tempfile.TemporaryDirectory())) / "services.json"
+        rpc.save(desk.discovery.path, dict(at=time.monotonic(), status="ready", items=[]))
+        lamp = dict(via="wifi", id="synthetic001", ip="192.168.3.8", version="3.4", profile="light")
+        service = gateway.Gateway({})
+        self.enterContext(patch.object(gateway,"announcements",lambda:{gateway.validate(lamp):dict(lamp,profile="observe")}))
+        raw = {"20": False, "22": 440}
+        writes = []
+        original = rpc.call
+
+        async def mock(name, op, **args):
+            if name != "tuya":
+                return await original(name, op, **args)
+            return await service.request(op, args)
+
+        async def sdk(row, password, data, account):
+            self.assertEqual(password, "synthetic-only!!")
+            if data:
+                writes.append(data)
+                raw.update(data)
+            return protocol.project(row, raw)
+
+        self.enterContext(patch.object(rpc, "call", mock))
+        self.enterContext(patch.object(transports, "execute", sdk))
+        self.enterContext(patch.object(desk.tuya, "current", lambda: desk.tuya.seen))
+        await desk.tuya.refresh()
+        with desk.db:
+            desk.db.execute("INSERT INTO discovery_labels VALUES(?,?,?,?,?,?)",
+                            (p, gateway.validate(lamp), "tuya", "WLAN", "Leselicht", "Büro"))
+        code = integration.secret("login")
+        async with async_playwright() as pw:
+            browser = await pw.chromium.launch(headless=True, executable_path=os.getenv("CHROMIUM"),
+                args=["--disable-dev-shm-usage","--disable-gpu","--disable-background-networking"])
+            try:
+                page = await browser.new_page(viewport={"width":390,"height":844})
+                errors = []
+                page.on("pageerror", lambda e: errors.append(str(e)))
+                page.set_default_timeout(12000)
+                await page.goto(str(self.site.make_url("/")))
+                await page.fill("#code", code)
+                for selector in ("#login button","#work","#nodesNav","#deviceSetup summary"):
+                    await page.click(selector)
+                await page.fill("#deviceCode", code)
+                await page.click("#deviceUnlock")
+                await expect(page.locator("#shPanel")).to_be_hidden()
+                await page.fill("#tyIdentity", lamp["id"])
+                await page.select_option("#tyProfile", "light")
+                await page.fill("#tyPassword", "synthetic-only!!")
+                await page.check("#tyStore")
+                await page.click("#tyPair")
+                await expect(page.locator("#preview")).to_contain_text("Local Key")
+                await expect(page.locator("#tyPassword")).to_have_value("")
+                await page.fill("#extraCode", code)
+                await page.click('#confirm button[value="yes"]')
+                await expect(page.locator("#tyInfo")).to_contain_text("WLAN")
+                await expect(page.locator("#tyOn")).to_be_hidden()
+                await page.click("#deviceList")
+                label = await page.locator("#accessDevice option", has_text="Tuya · Leselicht").inner_text()
+                await page.select_option("#accessDevice", label=label)
+                await page.select_option("#accessActor", label="Dieser Browser")
+                await page.fill("#accessCode", code)
+                await page.click("#deviceAllow")
+                await page.click('#confirm button[value="yes"]')
+                await page.click("#tyRead")
+                await expect(page.locator("#tyReading")).to_contain_text("44 %")
+                row = page.locator("#discoveryList .discoveryRow", has_text="Leselicht")
+                await expect(row).to_contain_text("44 %")
+                await expect(row).to_contain_text("WLAN · Licht")
+                await expect(row).not_to_contain_text("nur lesen")
+                await page.fill("#tyLevel","32")
+                await page.click("#tyDim")
+                await expect(page.locator("#preview")).to_contain_text("32 %")
+                self.assertFalse(writes)
+                await page.fill("#extraCode", code)
+                await page.click('#confirm button[value="yes"]')
+                await expect(page.locator("#tyReading")).to_contain_text("32 %")
+                self.assertEqual(writes, [{"20":True,"22":320}])
+                self.assertTrue(await page.locator("#tyPanel").evaluate("el=>el.scrollWidth<=el.clientWidth+1"))
+                self.assertFalse(errors, errors)
+            finally:
+                await browser.close()
+
     async def test_shelly(self):
         from app.nodes import rpc
         from app.discovery.lan import key as make_id
@@ -893,6 +981,8 @@ class Browser(baseline.Browser):
                 await page.click('#confirm button[value="yes"]')
                 await page.click("#shRead")
                 await expect(page.locator("#shReading")).to_contain_text("1,25 kWh")
+                row = page.locator("#discoveryList .discoveryRow", has_text="Tisch")
+                await expect(row).to_contain_text("1,25 kWh")
                 await expect(page.locator("#shUsage")).to_contain_text("Zweiter Messwert")
                 await expect(page.locator("#shDim")).to_be_hidden()
                 await page.click("#shOn")

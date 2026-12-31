@@ -61,6 +61,8 @@ def prepare_position(house, p, data, rooms, devices, *, setup=False):
     c.fields(data, ("id", "room", "x", "y", "z", "angle", "size", "remove"))
     ident = data["id"]
     row = devices[ident]
+    if row.get("measurementChannel") and not data.get("remove"):
+        raise ValueError()
     if ident in plan_models.active(house, p, rooms, devices):
         raise ValueError()
     room = rooms[data["room"]]
@@ -105,11 +107,17 @@ def positioned(d, p, rooms, devices):
                 }
     out = []
     for ident, row in devices.items():
+        # A monitored channel is a rules source, not a second movable appliance.
+        # Keep any existing explicit placement visible until its owner removes it.
+        if row.get("measurementChannel") and ident not in manual and ident not in twins:
+            continue
         ref = twins.get(ident)
         name = ref["room"] if ref else row["room"]
         if name not in rooms or row["kind"] == "presence":
             continue
         item = {k: row[k] for k in ("id", "name", "kind", "room", "level", "online")}
+        if row.get("measurementChannel"):
+            item["name"] += " · Messkanal"
         if ref:
             item.update(
                 room=name,
@@ -361,10 +369,10 @@ async def live(d, p, s, params):
         raise ValueError()
     rows = positioned(d, p, current, devices)
     active_lamps = {key(r): r for r in d.wled.rows(p)} if linked else {}
-    power = d.shelly.summaries(p)
+    power = d.shelly.summaries(p) | d.tuya.summaries(p)
     for row in rows:
         k = row["id"]
-        if row["kind"] == "shelly" and k in power:
+        if row["kind"] in ("tuya","shelly") and k in power:
             row["reading"] = power[k]
         if (
             k in linked

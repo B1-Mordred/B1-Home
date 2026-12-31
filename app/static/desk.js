@@ -427,13 +427,15 @@
         "Gesperrt · Zugang nicht verfügbar. Profil oder Terminal prüfen.";
       if(!actor.kinds.includes(device.kind)||!device.channels.includes(actor.channel))
         return "Gesperrt · Persönliches Recht oder geeigneter Zugang fehlt. Profil prüfen.";
+      if(device.kind==="tuya"&&device.level<device.minimum)
+        return "Gesperrt · Für Tuya die Zuordnung sowie Projekt, Hausautomation, Geräte und Smart Home ab Stufe 3 prüfen.";
       if(device.level<device.minimum)
         return "Gesperrt · Gerät auf Stufe "+device.level+". Verfügbarkeit und Zuordnung ab Stufe "+device.minimum+" prüfen.";
       if(automatic(actor)){
         const minimum=actor.channel==="adapt"?4:device.autoMinimum;
         if(!data.automation)return "Gesperrt · Automatik ist für B1 ausgeschaltet.";
         if(device.automatic<minimum)return "Gesperrt · Automatik auf Stufe "+device.automatic+
-          ". Unter Autonomie Geräte, Smart Home und Regeln ab Stufe "+minimum+" prüfen.";
+          ". Unter Autonomie "+(device.kind==="tuya"?"Hausautomation, ":"")+"Geräte, Smart Home und Regeln ab Stufe "+minimum+" prüfen.";
         if(actor.channel==="adapt"&&!data.grants.some(g=>g.channel==="auto"&&g.deviceKey===device.key&&!expired(g)))
           return "Gesperrt · Zuerst Automatik für dieses Gerät freigeben.";
       }
@@ -598,11 +600,14 @@
       if(ctrl)ctrl.superseded=true;
       info(text,state==="error",null,state==="loading");
     }});
-  const shelly=window.shellyUI({panel,bind,sendAction,confirmAction,reload,val});
+  const channelTools={panel,bind,sendAction,confirmAction,reload,val};
+  const tuya=window.shellyUI(channelTools,"tuya");
+  const shelly=window.shellyUI(channelTools);
   const gallery=window.deviceGallery(panel,{
     bind,save:value=>house.twin(value),
     changed:()=>apartment.refreshLinks(),
     control:(kind,id)=>{
+      if(kind==="tuya"){show("nodes");tuya.open(id);return;}
       if(kind==="shelly"){show("nodes");shelly.open(id);return;}
       const light=kind==="wled", target=$(light?"wledDevice":"vacSelect");
       if(!id||!Array.from(target.options).some(o=>o.value===id))return;
@@ -614,7 +619,7 @@
   });
   const house=window.houseUI({panel,sendAction,confirmAction,bind,action,reload,val,options,gallery});
   const vacuum=window.vacuumUI({panel,sendAction,confirmAction,bind,options,reload,val,empty,run,download});
-  const directory=window.discoveryUI({shelly,panel,sendAction,confirmAction,bind,reload,val,gallery,robots:vacuum.discovered,
+  const directory=window.discoveryUI({shelly,tuya,panel,sendAction,confirmAction,bind,reload,val,gallery,robots:vacuum.discovered,
     setupRobot:vacuum.setupRobot,
     changed:()=>{nodes.refreshPins();house.refreshPins();floor.refreshDevices();apartment.refreshDevices();}});
   const wled=window.wledUI({panel,sendAction,confirmAction,bind,options,reload,val,empty});

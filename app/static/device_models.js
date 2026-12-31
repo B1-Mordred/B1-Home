@@ -227,6 +227,13 @@ window.deviceModels=(()=>{
       part("LED-Module","light",repeat(12,i=>box(-49.5+i*9,0,5,6,6,2))),
       part("Kontakte","accent",repeat(4,i=>box(-55,-5+i*3,5,2,2,1)))
     ];
+    if(type==="tuya")return [
+      part("Bodenplatte","metal",box(0,0,0,54,54,3)),
+      part("Funkmodul","dark",box(0,0,4,43,42,6),repeat(5,i=>box(-14+7*i,15,10,3,7,1))),
+      part("Gehäuse","alloy",box(0,0,11,56,56,14)),
+      part("Leuchtring","light",tube(0,0,25,26,1)),
+      part("Taster","metal",tube(0,0,26,23,2))
+    ];
     if(type==="shelly")return [
       part("Relaismodul","alloy",box(0,0,0,60,53,23)),
       part("Klemmleiste","metal",box(0,18,14,57,17,13)),
@@ -287,7 +294,7 @@ window.deviceModels=(()=>{
     [cabinet,"storage backup media_library plex mqtt ups"],
     [sound,"voice mic speakers audio"],
     [climate,"appliance meter energy climate charging"],
-    [beacon,"vacuum lighting wled bridge homekit matter thread hue shelly zigbee zwave ha"]
+    [beacon,"vacuum lighting wled bridge homekit matter thread hue shelly tuya zigbee zwave ha"]
   ])for(const k of keys.split(" "))builders[k]=()=>build(k);
   return Object.freeze(builders);
 })();
