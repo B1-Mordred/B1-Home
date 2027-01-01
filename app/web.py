@@ -50,6 +50,7 @@ ASSETS = {"/": "index.html", "/style.css": "style.css", "/ui.js": "ui.js", "/roo
 ASSETS["/terminal.downloads.js"]="terminal.downloads.js"
 ASSETS["/dialog_learning.js"]="dialog_learning.js"
 ASSETS["/management.js"]="management.js"
+ASSETS["/setup_guide.js"]="setup_guide.js"
 ASSETS["/management.css"]="management.css"
 ASSETS["/character.js"] = "character.js"
 for asset in ("apartment.js","apartment.css","apartment_render.js","device_models.js"):

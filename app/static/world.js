@@ -165,7 +165,7 @@ window.worldUI=({panel,sendAction:send,confirmAction,action,bind,options,block,v
       set("Kit",".local/nodes/transfer/"+r.file+"\nPaketcode · "+r.kit+"\n"+r.seconds+" Sekunden gültig");
       kitTimer=setTimeout(()=>set("Kit",""),r.seconds*1000);
     }
-    if(verb==="pair")$w("Fixed").checked=false;
+    if(verb==="pair"){$w("Fixed").checked=false;window.setupGuide.waiting();}
     if(verb==="transfer"){$w("Dialog").checked=false;put("Note","");}
     if(verb==="installed"){set("Kit","");put("Receipt","");$w("Checked").checked=false;}
     if(["remember","correct","finish","forget"].includes(verb)){cancelEdit();put("Value","");set("Found","");forgetImage();}
@@ -487,6 +487,7 @@ window.worldUI=({panel,sendAction:send,confirmAction,action,bind,options,block,v
     $w("StationDevices").disabled=!!r.deviceReason;
     if(r.deviceReason)clearStationAccess();
     if(choose){
+      window.setupGuide.station(r);
       set("StationNotice","");
       $w("StationTitle").focus();reveal("StationPanel");
       for(const b of $w("Clients").querySelectorAll("[aria-pressed]"))b.setAttribute("aria-pressed",String(b.dataset.station===r.key));
@@ -535,6 +536,7 @@ window.worldUI=({panel,sendAction:send,confirmAction,action,bind,options,block,v
       else deselectStation("Diese Kopplung ist nicht mehr verfügbar.");
     }
     stationRows=rows;
+    window.setupGuide.stations(rows);
     for(const r of rows){
       const card=block($w("Clients"),stationLabel(r)+" · "+r.room,[
         r.stale?"Rechte geändert · neu koppeln":r.online?"verbunden":"wartet",

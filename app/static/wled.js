@@ -167,13 +167,17 @@ window.wledUI=({panel,sendAction,confirmAction,bind,options,reload,val,empty})=>
     }
     if(!["view","simulate"].includes(verb)){
       await reload();
-      if(verb==="pair"){$("wledDevice").value=value.device;select();}
+      if(verb==="pair"){
+        $("wledDevice").value=value.device;select();
+        window.setupGuide.paired("wled",value.device);
+      }
+      if(verb==="forget")window.setupGuide.forget("wled");
     }
     if(device()===value.device)text("wledFeedback",out.text);
     return out.text;
   }
   $("wledCount").onchange=sections;
-  $("wledDevice").onchange=select;
+  $("wledDevice").onchange=()=>{window.setupGuide.forget("wled");select();};
   $("wledScene").onchange=scene;
   $("wledMode").onchange=$("wledColor").onchange=mode;
   $("wledChoose").onclick=()=>{

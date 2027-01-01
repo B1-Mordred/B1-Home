@@ -1435,7 +1435,13 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
     async def test_direct_system_admin_shelly_without_voice_profile(self):
         await self.check_shelly(system=True)
 
-    async def check_shelly(self, *, system):
+    async def test_setup_wipes_draft_on_switch_after_saving_name(self):
+        await self.check_shelly(system=True, leave=True)
+
+    async def test_setup_stops_at_changed_shelly_selection_after_save(self):
+        await self.check_shelly(system=True, replace=True)
+
+    async def check_shelly(self, *, system, leave=False, replace=False):
         import time
         from app.discovery.lan import key
         from app.nodes import rpc
@@ -1510,7 +1516,16 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
                 else:
                     await page.click("#deviceAdminList")
                 await expect(page.locator("#discoverySearch")).to_be_focused()
+                await expect(page.locator("#guidePosition")).to_contain_text("1 von 3")
                 announce()
+                await page.click('#discoveryList button:has-text("Einrichten")')
+                await expect(page.locator("#guidePosition")).to_contain_text("2 von 4")
+                for width in (360, 1280, 390):
+                    await page.set_viewport_size({"width":width,"height":844})
+                    self.assertTrue(await page.locator("#setupGuide").evaluate("e=>e.scrollWidth<=e.clientWidth+2"))
+                await page.press("#guideBack","Enter")
+                await expect(page.locator("#guideTitle")).to_be_focused()
+                self.assertFalse(calls)
                 await page.click('#discoveryList button:has-text("Einrichten")')
                 await page.fill("#discoveryName", "Tisch")
                 await page.fill("#discoveryRoom", "Labor")
@@ -1522,13 +1537,53 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
                 await expect(page.locator("#nodeLink")).to_contain_text("ESP · MQTT")
                 await expect(page.locator("#houseCount")).to_contain_text("Automatik Stufe 0")
                 self.assertFalse(calls)
-                await page.click("#shPair")
+                await expect(page.locator("#guidePosition")).to_contain_text("3 von 4")
+                await page.fill("#shPassword", "synthetic")
+                if replace:
+                    # Another client removes this device and saves a different one.
+                    second = key("shelly", digest("shellyplugmg3-112233445599.local."))
+                    with desk.db:
+                        desk.db.execute("DELETE FROM discovery_labels WHERE project=? AND device=?", (p, dev))
+                        desk.db.execute("INSERT INTO discovery_labels VALUES(?,?,?,?,?,?)",
+                                        (p, second, "shelly", "mDNS", "Leiste", "Labor"))
+                    rpc.save(desk.discovery.path, dict(at=time.monotonic(), status="ready", items=[
+                        dict(kind="shelly", id=second, via="mDNS", profiles=["Shelly"], visual="plugm")]))
+                    await expect(page.locator("#shDevice")).to_have_value(second, timeout=13000)
+                    await expect(page.locator("#setupGuide")).to_be_hidden()
+                    await expect(page.locator("#guideReceipt")).to_contain_text("erneut auswählen")
+                    self.assertFalse(await page.input_value("#shPassword"))
+                    self.assertFalse(calls or errors or external)
+                    return
+                if leave:
+                    await page.click('#discoveryList button:has-text("Bearbeiten")')
+                    await expect(page.locator("#setupGuide")).to_be_hidden()
+                    self.assertFalse(await page.input_value("#shPassword"))
+                    await expect(page.locator("#discoveryName")).to_have_value("Tisch")
+                    self.assertFalse(calls or errors or external)
+                    return
+                if system:
+                    await page.press("#guideCancel", "Enter")
+                    await expect(page.locator("#guideReceipt")).to_contain_text("Zuordnung bleibt")
+                    self.assertFalse(calls)
+                else:
+                    await page.fill("#shPassword", "")
+                self.assertFalse(await page.input_value("#shPassword"))
+                await page.press("#shPair", "Enter")
                 await expect(page.locator("#preview")).to_contain_text("Kein Schaltbefehl")
                 await page.fill("#extraCode", self.code if system else pin)
                 await page.click('#confirm button[value="yes"]')
                 await expect(page.locator("#shInfo")).to_contain_text("S3PL-30110EU")
                 await expect(page.locator("#shOn")).to_be_visible()
                 await expect(page.locator("#shOff")).to_be_visible()
+                self.assertEqual(calls, ["inspect"])
+                if not system:
+                    await expect(page.locator("#guideTitle")).to_contain_text("Eingerichtet · Tisch")
+                    await page.locator("#guideLinks").get_by_text("Bedienrechte").click()
+                    await expect(page.locator("#accessDevice")).to_be_focused(timeout=3000)
+                    await expect(page.locator("#accessDevice")).to_be_in_viewport()
+                    await expect(page.locator("#accessDevice option:checked")).to_contain_text("Tisch")
+                    await page.press("#guideCancel", "Enter")
+                await expect(page.locator("#setupGuide")).to_be_hidden()
                 self.assertEqual(calls, ["inspect"])
                 await page.click("#shRead")
                 await expect(page.locator("#shReading")).to_contain_text("1,25 kWh")

@@ -311,6 +311,7 @@ window.management=(()=>{
     const [section,id]=(access?"nodes#deviceSetup":route).split("#");
     window.goWorkspace(section,false,p=>{
       if(!current()||project!==p)return;
+      if(route==="nodes#deviceSetup")window.setupGuide.choose();
       const setup=route==="nodes#deviceSetup"||route==="!manual"&&$("deviceSetup").hidden;
       if(setup&&context.admin?.active&&!$("deviceAdminList").hidden){
         reveal("nodes","discoverySearch",mark);

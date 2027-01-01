@@ -178,7 +178,10 @@ window.vacuumUI=({panel,sendAction,confirmAction,bind,options,reload,val,empty,r
   function updateGuide(){
     if(!guide)return;
     const row=sourceRow();
-    if(!row||!canSetup||!model?.enabled||scope!==guide.project){closeGuide();return;}
+    if(!row||!canSetup||!model?.enabled||scope!==guide.project){
+      if(!announcements.some(r=>r.id===guide.id&&r.bound))window.setupGuide.missing("valetudo",guide.id);
+      closeGuide();return;
+    }
     text("vacSetupTitle",row.display||row.title);
     text("vacSource",[row.via,"aktuell im LAN",row.room,"Fund "+row.id.slice(0,8),scope].filter(Boolean).join(" · "));
     $("vacUnlock").hidden=!!model.setup;
@@ -218,17 +221,18 @@ window.vacuumUI=({panel,sendAction,confirmAction,bind,options,reload,val,empty,r
       r.kind==="valetudo"&&canSetup&&r.editable||r.kind==="vacuum"&&r.unassigned&&!r.source&&validId(r.name)&&model.level>=2)),
     open(row){
       if(!this.available(row)||!announcements.some(r=>r.id===row.id))return;
+      window.setupGuide.reset();
       closeGuide();
       if(row.kind==="vacuum"){
         $("vacPairBox").open=true;$("vacId").value=row.name;$("vacCap").value="2";
-        $("vacId").focus();return;
+        window.setupGuide.found(row,closeGuide);return;
       }
       guide={id:row.id,project:scope};
       $("vacSetup").hidden=false;
-      updateGuide();focusGuide();
+      updateGuide();window.setupGuide.found(row,closeGuide);focusGuide();
     }
   };
-  $("vacSetupClose").onclick=()=>{closeGuide();$("vacPanel").focus();};
+  $("vacSetupClose").onclick=()=>{window.setupGuide.forget("valetudo");closeGuide();$("vacPanel").focus();};
   $("vacUnlockButton").onclick=()=>window.openDeviceAccess();
   function manualChoice(){
     if(guide){guide.manual=true;guide.auto="";}
@@ -293,6 +297,7 @@ window.vacuumUI=({panel,sendAction,confirmAction,bind,options,reload,val,empty,r
     }
     if(mark!==guide||!model?.setup)return;
     $("vacNew").open=false;$("vacNewId").value="";
+    window.setupGuide.registered();
     text("vacReady",out.text);
     await connection(mark,device);
   });
@@ -516,10 +521,14 @@ window.vacuumUI=({panel,sendAction,confirmAction,bind,options,reload,val,empty,r
     if(action==="survey"&&verb==="export"){
       download("B1-Grundriss.sh3d",Uint8Array.from(atob(out.blob),v=>v.charCodeAt(0)));
     }else await reload();
-    if(verb==="pair"){$("vacId").value="";$("vacSelect").value=params.device;select();}
+    if(verb==="pair"){
+      $("vacId").value="";$("vacSelect").value=params.device;select();
+      window.setupGuide.paired("vacuum",params.device,params.source);
+    }
+    if(verb==="forget")window.setupGuide.forget("vacuum");
     return out.text;
   }
-  $("vacSelect").onchange=select;
+  $("vacSelect").onchange=()=>{window.setupGuide.forget("vacuum");select();};
   $("vacStop").onclick=async()=>{
     const project=scope,id=dev();
     try{

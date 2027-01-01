@@ -58,6 +58,7 @@
   const navigation=window.projectNavigation(sections),views=window.workspaceViews(panel);
   const show=(id,modelPath="")=>{
     if(!panel.open)return;
+    if(panel.dataset.section!==id)window.setupGuide.leave();
     if(panel.dataset.section!==id){window.management?.clearHint();sectionVersion++;info("");gallery.close();}
     if(id!=="power")window.dialogLearning?.close();
     if(id!=="tools")clearScreenText();
@@ -121,6 +122,7 @@
     $("stepUp").hidden=true;
   }
   function reset(){
+    window.setupGuide.leave();
     dismissConfirmation();
     $("deviceAdminPin").value=$("systemCode").value="";
     $("systemUnlock").open=false;
@@ -427,10 +429,10 @@
   bind("stationConfirm",()=>decideStation(true));
   bind("stationDeny",()=>decideStation(false));
   let setupTimeout,accessScope=null,accessIntent=null,accessTimer,accessRevision=0;
-  window.openDeviceAccess=(mode,profile=null,media=null)=>{
+  window.openDeviceAccess=(mode,profile=null,media=null,setup=null)=>{
     if(!panel.open||panel.dataset.section!=="nodes"||accessScope||$("deviceSetup").hidden)return;
     clearAccessList();
-    accessIntent=mode?{mode,profile,media}:null;
+    accessIntent=mode?{mode,profile,media,setup}:null;
     $("deviceSetup").open=true;
     if($("controlAccess").hidden){$("deviceCode").focus();return;}
     if(mode)return ctrl?deviceList():run(deviceList);
@@ -575,6 +577,7 @@
         return;
       }
       state.deviceAdmin={...state.deviceAdmin,active:false,system:false,personal:false,seconds:0};
+      window.setupGuide.leave();
       state.deviceSetup=null;
       renderAdmin(state.deviceAdmin);renderDeviceSetup(null);
       directory.reset();vacuum.reset();nodes.reset();wled.reset();house.reset();
@@ -814,6 +817,11 @@
       const target=data.devices.find(d=>d.kind==="cinema"&&d.device===media.id);
       $("accessDevice").value=target?.key||"";
     }
+    const setup=scope?null:accessIntent?.setup;
+    if(setup?.active()){
+      const match=data.devices.filter(d=>d.kind===setup.kind&&d.device===setup.id);
+      if(match.length===1)$("accessDevice").value=match[0].key;
+    }
     $("accessActor").onchange=selectActor;
     $("accessDevice").onchange=choose;
     $("accessDuration").onchange=note;
@@ -849,6 +857,15 @@
     }
     refreshValidity();
     $("deviceChoices").hidden=false;
+    if(setup){
+      delete accessIntent.setup;
+      const focus=document.activeElement;
+      if(setup.active()&&$("deviceSetup").open&&
+          (focus===$("deviceUnlock")||focus===document.body||$("guideLinks").contains(focus))){
+        $("accessDevice").focus();
+        $("accessDevice").scrollIntoView({block:"center"});
+      }
+    }
     return data.warning||(data.devices.length?"":"Keine steuerbaren Geräte eingerichtet.");
   }
   bind("accessMedia",async()=>{
@@ -1325,6 +1342,7 @@
     board.render(s);initiative.render(s);
     renderAdmin(s.deviceAdmin);
     renderDeviceSetup(s.deviceSetup);
+    window.setupGuide.setContext(s);
     stationPreview(s.stationRequest);
     withdrawal(s.deviceWithdrawal);
     $("accessReason").textContent=(s.initiative.stopped?"Notstopp aktiv. ":"")+
@@ -1346,6 +1364,7 @@
     $("deskProject").textContent="B1  /  "+s.project+"  ·  "+(s.deviceAdmin?.system?"Systemadministrator · KI-":"")+"Stufe "+s.policy.level;
     renderControl(s);
     extra.render(s);partner.render(s);vacuum.render(s);directory.render(s);nodes.render(s);wled.render(s);house.render(s);
+    window.setupGuide.rendered();
     navigation.project(s.project);floor.render(s);apartment.render(s);
     if(panel.dataset.section==="partner"&&!$("labOverview").hidden)studio.enter(s);
     else studio.leave();

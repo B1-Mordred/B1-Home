@@ -130,13 +130,15 @@ window.shellyUI=({panel,bind,sendAction,confirmAction,reload,val},kind="shelly")
     if(scope!==s.project)reset();
     scope=s.project;state=s[kind]||{};
     devices=(s.discovery?.devices||[]).filter(r=>r.kind===kind);
-    if(!devices.length||!state.units){reset();return;}
+    if(!devices.length||!state.units){window.setupGuide.deviceSelection(kind,"");reset();return;}
     box.hidden=false;
     const list=devices.filter(r=>r.saved);
     unit.replaceChildren(...list.map(r=>new Option(r.name+" · "+r.room+" · "+r.id.slice(0,8),r.id)));
     if(list.some(r=>r.id===current))unit.value=current;
     if(!list.length)unit.add(new Option("Noch kein Gerät zugeordnet",""));
-    unit.disabled=!list.length;select();
+    unit.disabled=!list.length;
+    if(current&&unit.value!==current)window.setupGuide.deviceSelection(kind,unit.value);
+    select();
   }
   function open(id){
     if(box.hidden)return;
@@ -186,7 +188,14 @@ window.shellyUI=({panel,bind,sendAction,confirmAction,reload,val},kind="shelly")
         return "Verworfen.";
       }
       const result=await sendAction("confirm",{token:before.token,code,...(auth?{password,identity}:{})},current);
-      if(current())await reload();
+      if(current()){
+        await reload();
+        if(verb==="pair"&&selected===unit.value&&entry()){
+          const channels=entry().channels;
+          window.setupGuide.paired(kind,selected,"",channels.length===1?channels[0].device:null);
+        }
+        if(verb==="remove")window.setupGuide.forget(kind);
+      }
       return result.text;
     }
     await reload();return before.text;
@@ -194,9 +203,9 @@ window.shellyUI=({panel,bind,sendAction,confirmAction,reload,val},kind="shelly")
   for(const [id,verb] of Object.entries({Pair:"pair",Unlock:"unlock",Remove:"remove",Delete:"forgetPassword",
       Dim:"dim",Tariff:"tariff",On:"on",Off:"off",Read:"read",Save:"rule",Pause:"pause"}))bind(prefix+id,()=>send(verb));
   if(tuya)bind("tyAdjust",()=>send("adjust"));
-  unit.onchange=select;
+  unit.onchange=()=>{window.setupGuide.forget(kind);select();};
   port.onchange=()=>{el("Mode").value="monitor";show();};
   el("Mode").onchange=show;
   panel.addEventListener("close",reset);
-  return {render,reset,open};
+  return {render,reset,open,wipe};
 };

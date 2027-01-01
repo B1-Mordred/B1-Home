@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from playwright.async_api import async_playwright
+from playwright.async_api import async_playwright, expect
 
 sys.path[:0] = [str(Path(__file__).resolve().parents[1] / f) for f in (".", "tests", "checks")]
 import initiative_browser as baseline
@@ -721,7 +721,11 @@ class Browser(baseline.Browser):
                 await owner.click("#worldStart")
                 await confirm()
                 await owner.wait_for_selector('#worldTitle:has-text("Aktiv · Montage")')
-                await owner.click("#worldTerminals > summary")
+                await owner.click("#nodesNav")
+                await owner.press("#guideStart", "Enter")
+                await owner.get_by_role("button", name="Raumterminal", exact=True).press("Enter")
+                await owner.get_by_role("button", name="Neue Kopplung", exact=True).press("Enter")
+                await expect(owner.locator("#worldStation")).to_be_focused()
                 await owner.fill("#worldStation", "werkbank")
                 await owner.fill("#worldPlace", "Werkstatt")
                 await owner.click("#worldPair")
@@ -1210,13 +1214,15 @@ class StationNavigation(voices.Rig, unittest.IsolatedAsyncioTestCase):
                 await page.add_init_script('localStorage.setItem("b1.voice.wake","off");localStorage.setItem("b1.voice.speak","off");')
                 await page.goto(url)
                 await page.click("#work")
-                await page.click("#worldNav")
-                await page.click("#worldTerminals > summary")
+                await page.click("#nodesNav")
+                await page.click("#guideStart")
+                await page.get_by_role("button", name="Raumterminal", exact=True).click()
                 buttons = page.locator('#worldClients button:has-text("Konfigurieren")')
                 for width in (1280, 360):
                     await page.set_viewport_size({"width":width, "height":820})
                     await buttons.nth(1).click()
                     self.assertEqual(await page.input_value("#worldStationRoom"), "Flur")
+                    await expect(page.locator("#guideTitle")).to_contain_text("Flur")
                     self.assertTrue(await page.is_disabled("#worldStationDevices"))
                     self.assertIn("Voll- oder Kompaktterminal", await page.inner_text("#worldStationAccessHint"))
                     await buttons.first.click()
@@ -1271,6 +1277,7 @@ class StationNavigation(voices.Rig, unittest.IsolatedAsyncioTestCase):
                     await page.fill("#extraCode", self.code)
                     await page.click('#confirm button[value="yes"]')
                     await page.wait_for_selector('#worldStationTitle:has-text("'+title+'")')
+                    self.assertIn(title, await page.inner_text("#guideTitle"))
                     self.assertEqual(list(stations.configurations(w, self.p))[1], untouched)
                 await page.click("#worldStationDevices")
                 await page.wait_for_selector("#worldStationRights #deviceChoices")

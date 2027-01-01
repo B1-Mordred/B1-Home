@@ -8,7 +8,7 @@
   <script defer src="/initiative.js"></script><script defer src="/delegation.js"></script>
   <script defer src="/device_models.js"></script><script defer src="/device_art.js"></script><script defer src="/device_gallery.js"></script>
   <script defer src="/ui.js"></script><script defer src="/character.js"></script><script defer src="/ring.js"></script><script defer src="/model_view.js"></script><script defer src="/console.js"></script><script defer src="/viewer.js"></script><script defer src="/dimensions.js"></script><script defer src="/scenes.js"></script><script defer src="/workspaces.js"></script>
-  <script defer src="/speakers.js"></script><script defer src="/flows.js"></script><script defer src="/companion.js"></script><script defer src="/vision.js"></script><script defer src="/jarvis.js"></script><script defer src="/rooms.js"></script><script defer src="/partner.js"></script><script defer src="/nodes.js"></script><script defer src="/survey.js"></script><script defer src="/shelly.js"></script><script defer src="/discovery.js"></script><script defer src="/house.js"></script><script defer src="/wled.js"></script><script defer src="/vacuum.js"></script><script defer src="/world.js"></script><script defer src="/life.js"></script><script defer src="/inventory.js"></script><script defer src="/locations.js"></script><script defer src="/apartment.js"></script><script defer src="/desk.js"></script><script defer src="/dialog_learning.js"></script>
+  <script defer src="/speakers.js"></script><script defer src="/flows.js"></script><script defer src="/companion.js"></script><script defer src="/vision.js"></script><script defer src="/jarvis.js"></script><script defer src="/rooms.js"></script><script defer src="/partner.js"></script><script defer src="/nodes.js"></script><script defer src="/survey.js"></script><script defer src="/setup_guide.js"></script><script defer src="/shelly.js"></script><script defer src="/discovery.js"></script><script defer src="/house.js"></script><script defer src="/wled.js"></script><script defer src="/vacuum.js"></script><script defer src="/world.js"></script><script defer src="/life.js"></script><script defer src="/inventory.js"></script><script defer src="/locations.js"></script><script defer src="/apartment.js"></script><script defer src="/desk.js"></script><script defer src="/dialog_learning.js"></script>
   <link rel="stylesheet" href="/surfaces.css">
   <link rel="stylesheet" href="/apartment.css">
   <link rel="stylesheet" href="/cinema.css"><script defer src="/player.js"></script><script defer src="/media_setup.js"></script><script defer src="/cinema.js"></script>
@@ -542,7 +542,7 @@
       <details id="worldTerminals">
         <summary>Terminals und Übergabe</summary>
         <p id="worldGateway"></p>
-        <div id="worldClients"></div><small class="emptyHint" role="status">Noch kein Terminal gekoppelt.</small>
+        <div id="worldClients" tabindex="-1"></div><small class="emptyHint" role="status">Noch kein Terminal gekoppelt.</small>
         <section id="worldStationPanel" hidden aria-labelledby="worldStationTitle" class="card">
           <h3 id="worldStationTitle" tabindex="-1"></h3>
           <p id="worldStationState"></p>
@@ -761,6 +761,16 @@
       </section>
     </details>
     <div class="row"><button id="openCinema">Mediathek · Plex und NAS</button><button id="mediaConnect" hidden>+ Gerät oder Quelle hinzufügen</button></div>
+    <button id="guideStart" type="button">Gerät einrichten · Schritt für Schritt</button>
+    <p id="guideReceipt" role="status"></p>
+    <section id="setupGuide" aria-labelledby="guideTitle" hidden>
+      <div class="row"><small id="guidePosition"></small><progress id="guideProgress" aria-labelledby="guidePosition"></progress></div>
+      <h3 id="guideTitle" tabindex="-1"></h3>
+      <p id="guideHint"></p>
+      <div id="guideLinks" class="row"></div>
+      <p id="guideMessage" role="status"></p>
+      <div class="row"><button id="guideBack" type="button">Zurück</button><button id="guideCancel" type="button">Abbrechen</button></div>
+    </section>
     <section id="discoveryPanel" hidden aria-labelledby="discoveryTitle">
       <div class="nodeStrip">
         <div><small>LOKALES NETZ</small><h3 id="discoveryTitle">Geräteverzeichnis</h3></div>

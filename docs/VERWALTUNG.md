@@ -117,3 +117,16 @@ Wähle **Lernmodus für Dialoge**. Als Systemadministrator kannst du den Lernmod
 **Lernmodus für ganz B1 ausschalten** verlangt erneut Code und Bestätigung. Der Schalter bleibt bei Abmeldung, Neustart und geänderten Werkzeuggrenzen gespeichert. Die Einstellungen persönlicher Läufe erweitern sich dadurch nicht.
 
 **Für ganz B1 pausieren** steht bei ausgeschaltetem systemweitem Lauf zur Verfügung und sperrt die weitere Erfassung und die lokale Diagnose in allen Projekten. Laufzeiten verstreichen weiterhin. Du kannst den Projektlauf stoppen, diesen Browser trennen oder Daten löschen. **Für ganz B1 fortsetzen** lässt nur weiter gültige Einwilligungen wieder wirksam werden. Es startet keinen neuen Projektlauf und meldet keinen weiteren Browser an. Die Pause wird lokal gespeichert. Das Update lässt bestehende Projektentscheidungen und persönliche Zustimmungen bestehen. Details zu [Freigaben, Aufbewahrung und Widerruf](LERNMODUS.md).
+
+## Gerät Schritt für Schritt einrichten
+
+Wähle **Verwaltung → Gerät einrichten** oder im Gerätebereich **Gerät einrichten · Schritt für Schritt**. Prüfe das angezeigte Projekt. Der Assistent führt dich in die vorhandenen Formulare. Die Anzeige allein löst keine Kopplung aus.
+
+- **Shelly und Tuya** – Wähle am Fund **Einrichten**. Vergleiche bei ähnlichen Geräten Raum und Kennung, ordne den Namen zu und bestätige die Vorschau. Prüfe anschließend die Kanäle. Erst die bestätigte Einrichtung führt zur Abschlussanzeige.
+- **Valetudo** – Beginne am LAN-Fund oder wähle für eine bekannte Kennung **Sauger mit MQTT-Zugang**. Prüfe am Fund die Verbindung und bestätige die Bindung. [Sauger einrichten und bedienen](VALETUDO.md#einen-fund-in-jarvis-einrichten).
+- **WLED** – Über **WLED-Leuchte** gelangst du direkt zu Kennung, Name, Raum, Gerätestufe und Helligkeitsgrenze.
+- **Raumterminal** – Vergleiche bei **Neue Kopplung** die Geräteanfrage oder gib den Einmalcode am Ziel ein. Eine bestätigte Anfrage allein beweist noch keine Verbindung. Öffne das gekoppelte Terminal über **Konfigurieren**. Dort führen **Persönliche Rechte** und **Geräterechte** zu den passenden Freigaben.
+
+Mit **Zurück** kommst du zur Auswahl. **Abbrechen** beendet die Führung. Bestätigte Zuordnungen bleiben gespeichert. Nach einem Verbindungsfehler prüfe Meldung und Kennung im geöffneten Formular und wiederhole nur den fehlenden Schritt. Ist die Einrichtung gesperrt, öffne zuerst den Zugang. Gib Zugangsdaten bei Bedarf erneut ein. Wenn ein zweiter Browser das gewählte Gerät vor der Kanalprüfung entfernt, endet die Führung. Das Ersatzgerät muss neu ausgewählt werden. Die Führung speichert keine Codes oder Kennwörter. Bei Projektwechsel oder Widerruf erneut im berechtigten Projekt beginnen.
+
+**Gerät prüfen** führt nach einer Kopplung zum gewählten Gerät. Eine zusätzliche Bedienfreigabe für andere Zugänge und die Erlaubnis für automatische Regeln bleiben getrennt. Bestehende Geräte lassen sich auch direkt bearbeiten.

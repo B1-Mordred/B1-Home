@@ -1138,6 +1138,12 @@ class Browser(baseline.Browser):
                 await ordinary_browser(page)
                 await page.click("#manageOpen")
                 await page.click('[data-route="nodes#deviceSetup"]')
+                await expect(page.locator("#guideTitle")).to_be_visible()
+                await page.get_by_role("button", name="WLED-Leuchte", exact=True).click()
+                await expect(page.locator("#guideMessage")).to_contain_text("freigeben")
+                await expect(page.locator("#deviceCode")).to_be_focused(timeout=1500)
+                await page.press("#guideBack", "Enter")
+                await page.get_by_role("button", name="WLED-Leuchte", exact=True).click()
                 for button in ("#vacPair", "#wledPair"):
                     await expect(page.locator(button)).to_be_disabled()
                 await page.fill("#deviceCode", key)
@@ -1145,6 +1151,9 @@ class Browser(baseline.Browser):
                 await expect(page.locator("#deviceLock")).to_be_visible()
                 await expect(page.locator("#deviceCode")).to_have_value("")
                 await expect(page.locator("#nodeWorkspace")).to_be_visible()
+                await expect(page.locator("#guideMessage")).to_be_empty()
+                await expect(page.locator("#wledKey")).to_be_focused()
+                await page.press("#guideCancel", "Enter")
                 for button in ("#vacPair", "#wledPair"):
                     await expect(page.locator(button)).to_be_enabled()
                 await expect(page.locator("#wledApply")).to_be_disabled()
@@ -1177,6 +1186,7 @@ class Browser(baseline.Browser):
                 await page.click("#deviceGrants button")
                 await expect(page.locator("#wledApply")).to_be_disabled()
                 await page.click("#deviceLock")
+                await expect(page.locator("#setupGuide")).to_be_hidden()
                 await expect(page.locator("#deviceUnlock")).to_be_visible()
                 for button in ("#vacPair", "#wledPair"):
                     await expect(page.locator(button)).to_be_disabled()

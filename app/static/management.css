@@ -143,3 +143,18 @@
   #management .manageBar small{display:none}
   #manageInfo{margin-block:1px}
 }
+
+#setupGuide{
+  margin:12px 0;padding:16px;border:1px solid #396373;border-radius:14px;background:#102735;
+  overflow-wrap:anywhere;scroll-margin-block:18px
+}
+#setupGuide h3{margin:.5em 0;font-size:1.15rem}
+#setupGuide p,#guideReceipt{line-height:1.45;margin:.6em 0}
+#setupGuide progress{flex:1;min-width:50px;height:7px;accent-color:var(--a)}
+#setupGuide .row{flex-wrap:wrap;gap:8px}
+#setupGuide button,#guideStart{min-height:44px;max-width:100%;white-space:normal}
+#guidePosition,#guideMessage,#guideReceipt{color:var(--a)}
+#guideReceipt:empty,#guideMessage:empty{display:none}
+#guideLinks{margin-block:12px}
+#guideLinks button:first-child{border-color:var(--a)}
+#setupGuide :focus-visible{outline:2px solid var(--a);outline-offset:3px}

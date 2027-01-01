@@ -120,7 +120,12 @@ window.discoveryUI=({shelly,tuya,panel,sendAction,confirmAction,bind,whenIdle,re
     select.replaceChildren(new Option("Automatisch",""),...options.map(([id,text])=>new Option(text,id)));
     select.value=row?.visualManual?row.visual:"";
   }
+  function clearAdapterGuide(){
+    window.setupGuide.forget("shelly");
+    window.setupGuide.forget("tuya");
+  }
   function reset(){
+    clearAdapterGuide();
     robots([]);
     power=null;shelly?.reset();tuya?.reset();resetLab();gallery?.reset();visualChoice();
     scope="";model=null;version++;selected="";
@@ -208,7 +213,10 @@ window.discoveryUI=({shelly,tuya,panel,sendAction,confirmAction,bind,whenIdle,re
       }
       if((r.kind==="tuya"||r.kind==="shelly")&&r.saved){
         const smart=r.kind==="tuya";
-        action(smart?"Tuya":"Shelly").onclick=()=>(smart?tuya:shelly).open(r.id);
+        action(smart?"Tuya":"Shelly").onclick=()=>{
+          window.setupGuide.reset();
+          (smart?tuya:shelly).open(r.id);
+        };
         const unit=power?.[r.kind]?.units?.[r.id];
         if(unit){
           const readings=unit.channels.map(c=>c.reading).filter(Boolean);
@@ -233,13 +241,22 @@ window.discoveryUI=({shelly,tuya,panel,sendAction,confirmAction,bind,whenIdle,re
         button.setAttribute("aria-label",button.textContent+" · "+title(r));
         button.setAttribute("aria-pressed",String(r.id===selected));
         button.onclick=()=>{
+          window.setupGuide.reset();
           selected=r.id;$("discoveryName").value=r.name;$("discoveryRoom").value=r.room;$("discoveryNote").value=r.note||"";
-          visualChoice(r);show();$("discoveryName").focus();
+          visualChoice(r);show();
+          if(direct&&!r.saved)window.setupGuide.found(r,()=>{
+            if(selected===r.id){selected="";show();}
+          });
+          $("discoveryName").focus();
         };
       }
       list.append(item);
     }
     const r=current();
+    if(selected&&!r){
+      window.setupGuide.missing("shelly",selected);
+      window.setupGuide.missing("tuya",selected);
+    }
     for(const [button,brand] of setupLinks){
       const kind=brand.toLowerCase();
       button.hidden=!model.admin||!model.devices.some(d=>d.kind===kind&&!d.saved&&d.editable&&(d.online||d.tuyaKnown));
@@ -310,13 +327,18 @@ window.discoveryUI=({shelly,tuya,panel,sendAction,confirmAction,bind,whenIdle,re
     selected="";await reload();
     if(verb==="save"&&!row.saved&&scope===project&&model?.admin&&panel.open&&
        (row.kind==="shelly"||row.kind==="tuya")){
-      (row.kind==="tuya"?tuya:shelly).open(row.id);
+      const adapter=row.kind==="tuya"?tuya:shelly;
+      adapter.open(row.id);
+      if(model.devices.some(d=>d.id===row.id&&d.saved))window.setupGuide.mapped(row,adapter.wipe);
     }
     return out.text;
   }
   bind("discoverySave",()=>send("save"));
   bind("discoveryForget",()=>send("forget"));
-  $("discoveryFilter").onchange=()=>{selected="";if(model)show();};
+  $("discoveryFilter").onchange=()=>{
+    if(selected)window.setupGuide.reset();
+    selected="";if(model)show();
+  };
   $("discoverySearch").oninput=$("discoveryFilter").onchange;
   const active=()=>panel.open&&["nodes","rooms"].includes(panel.dataset.section)&&!document.hidden&&!$("confirm").open;
   setInterval(async()=>{
@@ -331,6 +353,7 @@ window.discoveryUI=({shelly,tuya,panel,sendAction,confirmAction,bind,whenIdle,re
       }else showStatus();
     }catch{
       if(mark===version){
+        clearAdapterGuide();
         robots([]);
         text("discoveryStatus","Verzeichnis nicht erreichbar");
         text("discoveryCount","Status unbekannt");
