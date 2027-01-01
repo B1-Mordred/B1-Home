@@ -71,6 +71,32 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
         await page.wait_for_selector(f'#desk[open][data-section="{section}"]')
         await expect(page.locator("#desk")).not_to_have_attribute("aria-busy", "true")
 
+    async def test_new_dialog_explains_personal_admin_end(self):
+        async with self.manual_admin(pin=True, width=390) as (page, _):
+            await page.click("#deskClose")
+            await page.click("#history")
+            button = page.locator("#reset")
+            await expect(button).to_contain_text("Adminzugang endet")
+            self.assertTrue(await button.evaluate(
+                "e => e.getBoundingClientRect().right <= innerWidth && e.scrollWidth <= e.clientWidth + 1"))
+            await button.click()
+            await expect(page.locator("#alerts")).to_contain_text("Verwaltung → Adminzugang")
+            await expect(page.locator("#alerts")).to_be_visible()
+            await expect(button).to_have_text("+ Neues Gespräch")
+            await page.click("#manageOpen")
+            await expect(page.locator("#manageAdminLock")).to_be_hidden()
+
+    async def test_new_dialog_keeps_direct_admin_in_the_same_project(self):
+        async with self.manual_admin() as (page, _):
+            await page.click("#history")
+            await expect(page.locator("#reset")).to_have_text("+ Neues Gespräch")
+            async with page.expect_response(lambda r: r.url.endswith("/api/reset") and r.status == 200):
+                await page.click("#reset")
+            await page.evaluate("refresh()")
+            await expect(page.locator("#alerts")).not_to_contain_text("Adminzugang beendet")
+            await page.click("#manageOpen")
+            await expect(page.locator("#manageAdminLock")).to_be_visible()
+
     async def test_admin_model_and_simulations_at_zero(self):
         await self.check_admin_previews(pin=False)
 

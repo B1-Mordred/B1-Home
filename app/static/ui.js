@@ -25,6 +25,7 @@ const deviceAccess=(()=>{
       if(field?.type==="password")field.value="";
     }
     const name=system?"Systemadministrator":"Adminzugang";
+    $("reset").textContent=personal?"+ Neues Gespräch · Adminzugang endet":"+ Neues Gespräch";
     $("manageAdminLock").hidden=!proof;
     $("manageAdminLock").textContent=system?"Systemadministrator · Sperren":"Adminzugang beenden";
     $("manageOpen").toggleAttribute("data-admin",!!proof);
@@ -233,8 +234,21 @@ $("login").onsubmit=async e=>{
   finally {signingIn=false;$("connectBrowser").disabled=false;$("code").value="";}
 };
 $("logout").onclick=async()=>{stop();try{await api("logout",{});signed(false);}catch(e){error(e);}};
-$("reset").onclick=async()=>{stop();try{await api("reset",{});window.clearSearchOptions?.();$("feed").querySelectorAll("article").forEach(i=>i.remove());
-  cleanFeed();$("alerts").textContent="";refresh();}catch(e){error(e);}};
+$("reset").onclick=async()=>{
+  const session=noteSession,login=deviceAccess.generation(),project=settingsProject;
+  const personal=deviceAccess.personal();
+  const current=()=>active&&session===noteSession&&login===deviceAccess.generation()&&project===settingsProject;
+  stop();
+  try{
+    await api("reset",{});
+    if(!current())return;
+    if(personal&&deviceAccess.personal())deviceAccess.clear(true);
+    window.clearSearchOptions?.();
+    cleanFeed();
+    $("alerts").textContent=personal?"Persönlicher Adminzugang beendet. Unter Verwaltung → Adminzugang erneut bestätigen.":"";
+    refresh();
+  }catch(e){if(current())error(e);}
+};
 
 function showModelSupply(info){
   const states={missing:"fehlt",invalid:"Dateisatz ungültig",failed:"Bereitstellung fehlgeschlagen",
