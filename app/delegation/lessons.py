@@ -4,7 +4,7 @@ import re
 from decimal import Decimal, localcontext
 import statistics
 import time
-from .. import workspace
+from .. import manual, workspace
 from .spec import clean, fields, dump, path
 
 OPS = {"Summe": "sum", "Mittelwert": "mean", "Minimum": "min", "Maximum": "max", "Anzahl": "count"}
@@ -87,7 +87,16 @@ def replay(rows, spec):
     return [(expression(r), format(evaluate(data, r), "f")) for r in spec["steps"]]
 
 
+def check_operator(d, p, s):
+    # The in-memory demonstration belongs to the original administrator tab.
+    # A different tab must neither use it nor discard it on behalf of the owner.
+    operator = s.get("demo55", {}).get("operator")
+    if operator is not None and (s.get("deviceAdmin") is not operator or manual.session(d, p) is not s):
+        raise LessonEnded("Lernfreigabe abgelaufen oder widerrufen. Bitte Rechte prüfen und Lernen neu starten.")
+
+
 def begin(d, p, s, a):
+    check_operator(d, p, s)
     fields(a, ("path", "sheet"))
     name = path(a["path"])
     sheet = clean(a["sheet"], 64)
@@ -97,6 +106,7 @@ def begin(d, p, s, a):
     rows = parts(d, p, name, sha)
     values = grid(rows, sheet)
     s["demo55"] = dict(
+        operator=s["deviceAdmin"] if manual.session(d, p) is s else None,
         project=p,
         epoch=d.policy.view(p)["epoch"],
         index=d.shelf.epoch(p),
@@ -137,6 +147,7 @@ def current(d, p, s):
         s.pop("demo55", None)
         raise LessonEnded(reason) from None
 
+    check_operator(d, p, s)
     t = s.get("demo55")
     if not t or t["project"] != p or t["epoch"] != d.policy.view(p)["epoch"]:
         end("Lernfreigabe abgelaufen oder widerrufen. Bitte Rechte prüfen und Lernen neu starten.")

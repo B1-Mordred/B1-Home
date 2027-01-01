@@ -97,6 +97,51 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
             await page.click("#manageOpen")
             await expect(page.locator("#manageAdminLock")).to_be_visible()
 
+    async def test_table_template_with_admin_code_at_zero(self):
+        await self.check_table_template(pin=False)
+
+    async def test_table_template_with_admin_pin_at_zero(self):
+        await self.check_table_template(pin=True)
+
+    async def check_table_template(self, *, pin):
+        desk = self.front.desk
+        async with self.manual_admin(pin=pin, width=390 if pin else 1280) as (page, code):
+            if pin:
+                await page.click("#deskClose")
+                await expect(page.locator("#desk")).to_be_hidden()
+            desk.shelf.enable(self.p)
+            name = "Probe.xlsx"
+            sha = desk.files._commit(self.p, name, b"Test", None)
+            desk.shelf.add(self.p, name, "synthetic", sha, [
+                ("Blatt Daten · Zeile 1", "B1=10"), ("Blatt Daten · Zeile 2", "B2=15"),
+            ])
+            await self.visit_admin_section(page, "controlCenter")
+            await page.click("#workLearn summary")
+            await page.select_option("#demoFile", name)
+            await page.fill("#demoSheet", "Daten")
+            await page.click("#demoStart")
+            await page.click('#demoCells button:has-text("B1")')
+            await page.click('#demoCells button:has-text("B2")')
+            await page.fill("#demoResult", "25")
+            await page.click("#demoShow")
+            await expect(page.locator("#demoSteps")).to_contain_text("Summe B1:B2")
+            await page.fill("#demoName", "Kontrollsumme")
+            await page.click("#demoSave")
+            await expect(page.locator("#preview")).to_contain_text("Zahlenreihe")
+            self.assertFalse(desk.board.state(self.p)["lessons"])
+            await page.fill("#extraCode", code)
+            await page.click('#confirm button[value="yes"]')
+            await expect(page.locator("#demoSaved")).to_contain_text("Kontrollsumme")
+            await expect(page.locator("#extraCode")).to_have_value("")
+            await expect(page.locator("#demoActive")).to_be_hidden()
+            await page.click("#boardReload")
+            await expect(page.locator("#desk")).not_to_have_attribute("aria-busy", "true")
+            await expect(page.locator("#demoSaved")).to_contain_text("Kontrollsumme")
+            await expect(page.locator("#wCreate")).to_be_disabled()
+            state = desk.board.state(self.p)
+            self.assertEqual(len(state["lessons"]), 1)
+            self.assertFalse(state["orders"])
+
     async def test_admin_model_and_simulations_at_zero(self):
         await self.check_admin_previews(pin=False)
 

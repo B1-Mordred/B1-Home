@@ -344,7 +344,7 @@ class Board(Runner):
         if not self.d.front.mind.learn:
             raise ValueError()
         for t in ("delegation", "memory", "files", "office"):
-            self.d.policy.require(p, t, 2)
+            self.d.policy.manual_require(p, t, 2)
 
     def request(self, p, s, data):
         self.local(p, s)
@@ -359,6 +359,7 @@ class Board(Runner):
             _, text, result = self.build(p, a, int(time.time()), True)
             return dict(text=text, options=result["variants"])
         if op == "end":
+            lessons.check_operator(self.d, p, s)
             s.pop("demo55", None)
             return dict(text="Lernen beendet.")
         if op in ("begin", "show"):

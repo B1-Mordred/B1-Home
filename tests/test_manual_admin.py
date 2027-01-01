@@ -332,6 +332,76 @@ class ManualAccess(voices.Rig, unittest.IsolatedAsyncioTestCase):
         folder.mkdir(parents=True)
         return folder
 
+    def worksheet(self):
+        self.files()
+        self.d.shelf.enable(self.p)
+        name = "Probe.xlsx"
+        sha = self.d.files._commit(self.p, name, b"Test", None)
+        self.d.shelf.add(self.p, name, "synthetic", sha, [
+            ("Blatt Daten · Zeile 1", "B1=10"), ("Blatt Daten · Zeile 2", "B2=15"),
+        ])
+        return dict(action="mission", verb="begin", value=dict(path=name, sheet="Daten"))
+
+    async def test_manual_table_template_at_zero_is_not_an_order(self):
+        begin = self.worksheet()
+        show = dict(action="mission", verb="show", value=dict(instruction="Summe B1:B2", expected="25"))
+        policy = self.d.policy.view(self.p)
+        for pin in (True, False):
+            with self.subTest(personal=pin):
+                await self.sign(pin)
+                self.assertEqual((await self.api(**begin, proof="")).status, 422)
+                self.assertEqual(len((await self.request(**begin))["cells"]), 2)
+                self.assertIn("25", (await self.request(**show))["text"])
+                name = "Probe " + ("A" if pin else "B")
+                preview = await self.request(action="mission", verb="learn", value=dict(name=name))
+                self.assertTrue(preview["sensitive"])
+                self.assertNotIn(name, [row["name"] for row in self.d.board.state(self.p)["lessons"]])
+                await self.request(action="confirm", token=preview["token"], code=self.pin if pin else self.code)
+                state = self.d.board.state(self.p)
+                self.assertIn(name, [row["name"] for row in state["lessons"]])
+                self.assertFalse(state["orders"])
+                self.assertNotIn("demo55", self.s)
+                self.assertEqual(self.d.policy.view(self.p), policy)
+                self.assertEqual(self.d.db.execute("SELECT can_learn(?),can_index(?)", (self.p, self.p)).fetchone()[:], (0, 0))
+                await self.end_devices()
+        self.assertFalse(self.up.requests)
+
+    async def test_table_preview_expires_with_operator_even_with_regular_permissions(self):
+        begin = self.worksheet()
+        self.cap(4)
+        await self.sign(True)
+        await self.request(**begin)
+        show = dict(action="mission", verb="show", value=dict(instruction="Summe B1:B2", expected="25"))
+        for step in (show, begin, dict(action="mission", verb="end")):
+            self.assertEqual((await self.api(**step, proof="")).status, 422)
+        self.assertIn("25", (await self.request(**show))["text"])
+        preview = await self.request(action="mission", verb="learn", value=dict(name="Alt"))
+        await self.end_devices()
+        self.assertNotIn("demo55", self.s)
+        self.assertNotIn("deskPending", self.s)
+        await self.sign(True)
+        self.assertEqual((await self.api(**show)).status, 422)
+        self.assertIn((await self.api(action="confirm", token=preview["token"], code=self.pin)).status, (403, 422))
+        self.assertFalse(self.d.board.state(self.p)["lessons"])
+        await self.request(**begin)
+        await self.request(action="mission", verb="end")
+        self.assertNotIn("demo55", self.s)
+        await self.end_devices()
+        await self.request(**begin, proof="")
+        self.assertIn("25", (await self.request(**show, proof=""))["text"])
+
+    async def test_table_requires_learning_and_local_unstopped_project(self):
+        begin = self.worksheet()
+        await self.sign(False)
+        with patch.object(self.front.mind, "learn", False):
+            self.assertEqual((await self.api(**begin)).status, 422)
+        with patch.dict(self.s, private=True):
+            self.assertEqual((await self.api(**begin)).status, 403)
+        with patch.object(self.d.policy, "stopped", True):
+            self.assertNotEqual((await self.api(**begin)).status, 200)
+        self.assertNotIn("demo55", self.s)
+        self.assertFalse(self.d.board.state(self.p)["lessons"])
+
     async def test_manual_scan_is_not_background_permission_and_discards_late_results(self):
         from app import shelf
         folder = self.files()

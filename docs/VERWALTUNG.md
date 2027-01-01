@@ -98,6 +98,8 @@ die Übersicht. Bereits zugängliche Widerrufe bleiben auch bei Stufe 0 möglich
 
 ## Lernen verwalten
 
+Unter **Kontrollzentrum → Auswertung vormachen** kannst du eine [Tabellenvorlage](JARVIS-5.5.md#drei-weitere-beispiele) für das gewählte Projekt speichern. Bei aktivierter Lernfunktion geht das als Systemadministrator auch auf Stufe 0. Die Vorlage startet keinen Auftrag und schaltet die Erfassung von Dialogen nicht ein.
+
 Wähle **Lernmodus für Dialoge**. Als Systemadministrator kannst du den Lernmodus für ganz B1 unabhängig von der Projektstufe mit dem B1-Anmeldecode oder deiner aktiven Admin-PIN starten. Bei älteren systemweiten Freigaben wähle **Auf alle Projektstufen erweitern**, wenn auch Dialoge auf Stufe 0 erfasst werden sollen. Informiere alle Nutzer vor der Bestätigung. Der aktive Lauf gilt auch an freigegebenen Eingängen ohne eigene Browseranmeldung. Die Anzeige nennt gesperrte Erfassung und fehlende Voraussetzungen für den Modellvergleich. Über **Projektauswertung mit Code öffnen** siehst du die gefilterten Daten des aktuell gewählten Projekts.
 
 **Lernmodus für ganz B1 ausschalten** verlangt erneut Code und Bestätigung. Der Schalter bleibt bei Abmeldung, Neustart und geänderten Werkzeuggrenzen gespeichert. Die Einstellungen persönlicher Läufe erweitern sich dadurch nicht.

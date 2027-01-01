@@ -78,7 +78,7 @@ MODULES = {
         rollback room set simulate status
     """,
     "survey": "apply capture clear export pause report undo",
-    "mission": "abort approve detail dry erase fact forget forgetLesson impact quiet remove report take undo",
+    "mission": "abort approve begin detail dry end erase fact forget forgetLesson impact learn quiet remove report show take undo",
     "initiative": "erase feedback goal remove test voiceStyle why",
     "location": "read refresh save edit delete route",
 }

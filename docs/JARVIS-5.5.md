@@ -56,6 +56,8 @@ Die Prüfung erkennt einfache Maßzeilen mit Bezeichnung, Zahl und Einheit. Bei 
 
 Es gilt jeweils die niedrigste Grenze aus `B1_AUTONOMY_MAX`, Projekt, benötigten Werkzeugen und Auftrag. Für Sprache und Räume gelten zusätzlich die Grenzen der Rolle, des Stimmprofils und der laufenden Gerätefreigabe. Ein höherer Auftrag wird bei unzureichenden Rechten abgelehnt. Texte, Modelle und gelernte Vorlagen können keine Berechtigungen erteilen.
 
+Als [Systemadministrator](VERWALTUNG.md#adminzugang) kannst du bei aktivierter Lernfunktion auch auf Stufe 0 eine **Auswertung vormachen**. Wähle im Kontrollzentrum eine bereits eingelesene XLSX-Datei, gib den Blattnamen ein und prüfe deinen Rechenweg. Erst nach Vorschau und Bestätigung wird die Vorlage im gewählten Projekt gespeichert. Für einen Auftrag mit dieser Vorlage gelten weiterhin die folgenden Stufen.
+
 | Stufe | Zulässige Projektarbeit |
 |---|---|
 | 0 | Keine Auftragsausführung. Stoppen und die manuelle Verwaltung bestehender Daten bleiben möglich. |
@@ -110,7 +112,7 @@ Für die Sichtprüfung mit Kamera **Arbeit → Räume → Projekt am Arbeitsplat
 
 ## Freigabe, Rücknahme und Wiederanlauf
 
-- **Freigabe** · Die Vorschau gilt 90 Sekunden, einmalig für Sitzung, Projekt, aktuellen Stand und Berechtigungen. Der lokale Anmeldecode bestätigt die Aktion. Bei einer geänderten Quelle zuerst den neuen Stand prüfen. Wiederkehrende Aufträge arbeiten ausdrücklich mit den jeweils aktuellen Versionen der ausgewählten Pfade.
+- **Freigabe** · Die Vorschau gilt 90 Sekunden, einmalig für Sitzung, Projekt, aktuellen Stand und Berechtigungen. Bestätige die Aktion mit dem B1-Anmeldecode oder bei persönlichem Adminzugang mit deiner eigenen Admin-PIN. Bei einer geänderten Quelle zuerst den neuen Stand prüfen. Wiederkehrende Aufträge arbeiten ausdrücklich mit den jeweils aktuellen Versionen der ausgewählten Pfade.
 - **Dateien** · Nur neue, eindeutig benannte Dateien unter `Ergebnisse/`. Originale und frühere Ausgaben bleiben erhalten. Vor und nach der Ablage werden Quellen und Freigabe erneut geprüft. Bei einem Fehler wird die Gruppe zurückgerollt. Eine unveränderte Gruppe kann sieben Tage lang nach erneuter Vorschau zurückgenommen werden. Während der Rücknahme sichert B1 die Gruppe vorübergehend im RAM. Ist bereits eine Datei verändert, entfällt die gesamte Rücknahme.
 - **Neustart** · Nur ausdrücklich dafür zugelassene Stufe-4-Aufträge dürfen selbstständig weiterarbeiten. Ein beim Absturz laufender Auftrag pausiert. Bei **Ablage prüfen** nach einer Unterbrechung die im Bericht genannten Pfade kontrollieren. Unklare Ausgaben werden nicht automatisch wiederholt. Eine Datenbankwiederherstellung pausiert Aufträge und entfernt alte Rücknahmerechte.
 - **Datenschutz** · Der verschlüsselte lokale Projektspeicher hält die Aufträge, Vorlagen und Berichte. Das Protokoll behält bis zu 300 Einträge pro Projekt, 60 davon sind direkt sichtbar. **Kontrollzentrum im Projekt leeren** löscht die gespeicherten Auftragsdaten und beendet die Automatik. Die Dateien im Projektordner, manuell exportierte Bilder und bestehende Sicherungen bleiben erhalten. Diese getrennt schützen und sichern. Private Gespräche unterbrechen die Hintergrundarbeit im betroffenen Projekt.

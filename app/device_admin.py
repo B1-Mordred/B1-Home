@@ -96,6 +96,8 @@ def end(session, *, proof=None):
         return
     grant = session.pop("deviceAdmin", None)
     if grant is not None:
+        if session.get("demo55", {}).get("operator") is grant:
+            session.pop("demo55")
         if session.get("deviceGrant") is grant.setup:
             session.pop("deviceGrant", None)
         if session.get("mediaGrant") and session["mediaGrant"][-1] is grant:
