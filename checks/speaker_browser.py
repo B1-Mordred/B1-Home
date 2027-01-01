@@ -82,7 +82,6 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
 
     async def test_unavailable_admin_never_suggests_raising_autonomy(self):
         async with self.manual_admin(width=390) as (page, _):
-            await page.click("#deskClose")
             await page.click("#manageOpen")
             card = page.locator('[data-route="nodes#deviceAdmin"]')
             await expect(card).to_contain_text("Systemadministrator · aktiv")
