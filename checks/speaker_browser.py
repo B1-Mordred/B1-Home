@@ -103,26 +103,66 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
     async def test_table_template_with_admin_pin_at_zero(self):
         await self.check_table_template(pin=True)
 
+    async def prepare_table(self, page):
+        desk = self.front.desk
+        desk.shelf.enable(self.p)
+        name = "Probe.xlsx"
+        sha = desk.files._commit(self.p, name, b"Test", None)
+        desk.shelf.add(self.p, name, "synthetic", sha, [
+            ("Blatt Daten · Zeile 1", "B1=10"), ("Blatt Daten · Zeile 2", "B2=15"),
+        ])
+        await self.visit_admin_section(page, "controlCenter")
+        await page.click("#workLearn summary")
+        await page.select_option("#demoFile", name)
+        await page.fill("#demoSheet", "Daten")
+        await page.click("#demoStart")
+        await page.click('#demoCells button:has-text("B1")')
+        await page.click('#demoCells button:has-text("B2")')
+        await page.fill("#demoResult", "25")
+
+    async def test_table_lock_while_comparison_returns(self):
+        desk = self.front.desk
+        async with self.manual_admin() as (page, _):
+            await self.prepare_table(page)
+            await page.click("#workSetup > summary")
+            await page.fill("#wTitle", "Unabhängiger Entwurf")
+            ready, resume = asyncio.Event(), asyncio.Event()
+
+            async def delay(route):
+                request = route.request
+                if request.method == "POST" and request.post_data_json.get("verb") == "show":
+                    response = await route.fetch()
+                    ready.set()
+                    await asyncio.wait_for(resume.wait(), timeout=12)
+                    await route.fulfill(response=response)
+                else:
+                    await route.continue_()
+
+            await page.route("**/api/desk", delay)
+            try:
+                await page.click("#demoShow")
+                await asyncio.wait_for(ready.wait(), timeout=8)
+                await page.click("#manageOpen")
+                await page.click("#manageAdminLock")
+                await page.wait_for_function("() => !deviceAccess.active()")
+                await expect(page.locator("#demoActive")).to_be_hidden()
+                await expect(page.locator("#demoCells")).to_be_empty()
+            finally:
+                resume.set()
+            await expect(page.locator("#desk")).not_to_have_attribute("aria-busy", "true")
+            await expect(page.locator('#deskMessage[role="alert"]')).to_contain_text("Lernfreigabe")
+            await expect(page.locator("#demoSteps")).to_be_empty()
+            await expect(page.locator("#demoResult")).to_have_value("")
+            await expect(page.locator("#wTitle")).to_have_value("Unabhängiger Entwurf")
+            self.assertFalse(desk.board.state(self.p)["lessons"])
+
     async def check_table_template(self, *, pin):
         desk = self.front.desk
         async with self.manual_admin(pin=pin, width=390 if pin else 1280) as (page, code):
             if pin:
                 await page.click("#deskClose")
                 await expect(page.locator("#desk")).to_be_hidden()
-            desk.shelf.enable(self.p)
-            name = "Probe.xlsx"
-            sha = desk.files._commit(self.p, name, b"Test", None)
-            desk.shelf.add(self.p, name, "synthetic", sha, [
-                ("Blatt Daten · Zeile 1", "B1=10"), ("Blatt Daten · Zeile 2", "B2=15"),
-            ])
-            await self.visit_admin_section(page, "controlCenter")
-            await page.click("#workLearn summary")
-            await page.select_option("#demoFile", name)
-            await page.fill("#demoSheet", "Daten")
-            await page.click("#demoStart")
-            await page.click('#demoCells button:has-text("B1")')
-            await page.click('#demoCells button:has-text("B2")')
-            await page.fill("#demoResult", "25")
+            await self.prepare_table(page)
             await page.click("#demoShow")
             await expect(page.locator("#demoSteps")).to_contain_text("Summe B1:B2")
             await page.fill("#demoName", "Kontrollsumme")

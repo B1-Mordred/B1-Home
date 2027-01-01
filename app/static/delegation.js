@@ -15,9 +15,10 @@ window.boardUI=({panel,sendAction,confirmAction,action,bind,options,block,reload
   const read=(verb,value={})=>sendAction("mission",{verb,value});
   const done=["Abgebrochen","Übernommen","Abgelaufen","Erledigt"];
   let initial=true,selected=null,timer=null,first="",state=null;
-  let orderLimit=0;
+  let orderLimit=0,adminLesson=false;
   const hideReading=()=>{$("wReading").hidden=true;selected=null;empty("wRead","wRelation","wReadingTitle");};
   const endDemo=()=>{
+    adminLesson=false;
     clearTimeout(timer);first="";$("demoActive").hidden=$("demoEnd").hidden=true;$("demoStart").disabled=false;
     $("demoFile").disabled=$("demoSheet").disabled=false;
     empty("demoCells","demoSteps","demoTime");
@@ -135,7 +136,8 @@ window.boardUI=({panel,sendAction,confirmAction,action,bind,options,block,reload
   bind("fAdd",()=>save("fact",{topic:val("fTopic"),kind:val("fKind"),value:val("fValue"),source:val("fSource"),links:lines("fLinks"),reason:val("fReason")}));
   bind("demoStart",async()=>{
     const r=await read("begin",{path:val("demoFile"),sheet:val("demoSheet")});
-    endDemo();$("demoActive").hidden=$("demoEnd").hidden=false;
+    endDemo();adminLesson=deviceAccess.system();
+    $("demoActive").hidden=$("demoEnd").hidden=false;
     $("demoStart").disabled=$("demoSheet").disabled=$("demoFile").disabled=true;
     $("demoTime").textContent="Bis "+stamp(Date.now()/1000+300)+" Uhr";
     for(const [cell,value] of r.cells){
@@ -383,7 +385,12 @@ window.boardUI=({panel,sendAction,confirmAction,action,bind,options,block,reload
     }
     for(const r of b.history)$("wJournal").append(element("p",stamp(r.stamp)+(r.job?" · #"+r.job:"")+" · "+r.detail));
   }
-  return {render,reset};
+  function revokeLesson(){
+    if(!adminLesson)return false;
+    endDemo();
+    return true;
+  }
+  return {render,reset,revokeLesson};
 };
 
 window.workSight={

@@ -167,9 +167,25 @@ class Browser(baseline.Browser):
                     await ended("Lernzeit abgelaufen")
                 await begin(19)
                 await page.fill("#demoResult", "29")
-                desk.set_policy(project, 2, dict(dict.fromkeys(authority.TOOLS, 2), office=1))
-                await page.click("#demoShow")
+                # Revoke as the comparison leaves the browser. A poll can now
+                # close the lesson even before Playwright would reach the button.
+                async def revoke(route):
+                    if route.request.method == "POST" and route.request.post_data_json.get("verb") == "show":
+                        desk.set_policy(project, 2, dict(dict.fromkeys(authority.TOOLS, 2), office=1))
+                    await route.continue_()
+
+                await page.route("**/api/desk", revoke)
+                async with page.expect_response(
+                    lambda r: r.url.endswith("/api/desk") and r.request.method == "POST" and r.status == 422
+                ):
+                    await page.click("#demoShow")
                 await ended("Lernfreigabe", restart=False)
+                await page.evaluate("refresh()")
+                await page.wait_for_function("() => $('desk').getAttribute('aria-busy') !== 'true'")
+                await ended("Lernfreigabe", restart=False)
+                self.assertFalse(await page.evaluate("deviceAccess.active()"))
+                await page.click('#deskNav [data-panel="sources"]')
+                self.assertNotIn("Lernfreigabe", await page.text_content("#deskMessage"))
                 self.assertEqual(len(desk.board.state(project)["lessons"]), 1)
                 self.assertFalse(errors, errors)
             finally:

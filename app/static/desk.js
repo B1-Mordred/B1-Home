@@ -14,8 +14,9 @@
     return card;
   };
   const time=t=>new Date(t*1000).toLocaleString("de-DE");
-  let clearHint=()=>{},sectionVersion=0;
+  let clearHint=()=>{},sectionVersion=0,lessonHint=false;
   function info(s,error=false,control=null,loading=false){
+    lessonHint=error&&control===$("demoStart");
     clearHint();
     clearHint=()=>{};
     if(msg.parentElement!==panel)$("deskSwitch").after(msg);
@@ -262,12 +263,16 @@
     const token=new AbortController();ctrl=token;
     token.feedbackSection=sectionVersion;
     token.refresh=fn===reload;
+    token.lesson=["demoStart","demoShow","demoSave"].includes(trigger?.id);
+    // A background reload after losing the admin role can race with the
+    // lesson response. Keep its notice until the next action or navigation.
+    const retainNotice=token.refresh&&!trigger&&lessonHint;
     token.savingPolicy=trigger===$("applyCaps")||trigger===$("panic");
     updateButtons();
-    info(token.refresh?"Aktualisiere Projekt …":"Wird verarbeitet …",false,null,true);
+    if(!retainNotice)info(token.refresh?"Aktualisiere Projekt …":"Wird verarbeitet …",false,null,true);
     try{
       const answer=await fn();
-      if(ctrl===token&&!token.superseded)info(answer||"");
+      if(ctrl===token&&!token.superseded&&!retainNotice)info(answer||"");
     }catch(e){
       // Validation can open the section containing the field that needs correction.
       if(ctrl===token&&!token.superseded&&(token.feedbackSection===sectionVersion||
@@ -467,6 +472,11 @@
       // Drop completed previews on lock, even if a different tab of the desk is open.
       // Keep the user's own task and milestone inputs.
       empty("wPreview","initTestResult");
+      const revoked=board.revokeLesson();
+      if((revoked||ctrl?.lesson)&&panel.dataset.section==="controlCenter"){
+        if(ctrl?.lesson||ctrl?.refresh)ctrl.superseded=true;
+        info("Lernfreigabe abgelaufen oder widerrufen. Bitte Vorlagen prüfen und Lernen neu starten.",true,$("demoStart"));
+      }
       // Drop controls now, even when another view or a modal is on top.
       // Sensitive administrative views must not survive expiry or a lock.
       // Keep unrelated editor drafts when only the device controls were open.
