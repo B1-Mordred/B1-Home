@@ -130,6 +130,7 @@ window.discoveryUI=({shelly,tuya,panel,sendAction,confirmAction,bind,whenIdle,re
     $("discoverySearch").value="";
     for(const id of ["discoveryList","discoverySelected","discoveryStatus","discoveryCount"])text(id,"");
   }
+  const setupLinks=[[$("shDirectory"),"Shelly"],[$("tyDirectory"),"Tuya"]];
   function show(){
     const filter=val("discoveryFilter"),list=$("discoveryList");
     const terms=val("discoverySearch").trim().toLowerCase().split(/\s+/).filter(Boolean);
@@ -138,7 +139,7 @@ window.discoveryUI=({shelly,tuya,panel,sendAction,confirmAction,bind,whenIdle,re
       if(filter==="online"&&r.online!==true)return false;
       if(filter==="offline"&&r.online===true)return false;
       if(!terms.length)return true;
-      const fields=[title(r),r.title,r.via,r.features,r.note,["valetudo","vacuum"].includes(r.kind)?"Saugroboter":""];
+      const fields=[title(r),r.title,r.kind,r.via,r.features,r.note,["valetudo","vacuum"].includes(r.kind)?"Saugroboter":""];
       const text=fields.join(" ").toLowerCase();
       return terms.every(term=>text.includes(term));
     });
@@ -239,6 +240,11 @@ window.discoveryUI=({shelly,tuya,panel,sendAction,confirmAction,bind,whenIdle,re
       list.append(item);
     }
     const r=current();
+    for(const [button,brand] of setupLinks){
+      const kind=brand.toLowerCase();
+      button.hidden=!model.admin||!model.devices.some(d=>d.kind===kind&&!d.saved&&d.editable&&(d.online||d.tuyaKnown));
+      button.textContent=r?"Zum offenen Entwurf im Geräteverzeichnis":"Im Geräteverzeichnis einrichten";
+    }
     $("discoveryEdit").hidden=!r;
     if(r){
       text("discoverySelected",title(r));
@@ -247,6 +253,22 @@ window.discoveryUI=({shelly,tuya,panel,sendAction,confirmAction,bind,whenIdle,re
     }else{
       selected="";visualChoice();text("discoverySelected","");$("discoveryName").value=$("discoveryRoom").value=$("discoveryNote").value="";
     }
+  }
+  // Both panels use the same editor. Keep a pending name/room draft intact.
+  for(const [button,brand] of setupLinks){
+    button.onclick=()=>{
+      if(button.hidden||!model?.admin||$("discoveryPanel").hidden)return;
+      if(current()){
+        $("discoveryName").focus({preventScroll:true});
+        $("discoveryEdit").scrollIntoView({block:"center"});
+        return;
+      }
+      $("discoverySearch").value=brand;
+      $("discoveryFilter").value="all";
+      show();
+      $("discoverySearch").focus({preventScroll:true});
+      $("discoveryPanel").scrollIntoView({block:"start"});
+    };
   }
   function showStatus(){
     const camera={locked:"ONVIF · Freigabe zur Kamerasuche fehlt",
@@ -265,7 +287,7 @@ window.discoveryUI=({shelly,tuya,panel,sendAction,confirmAction,bind,whenIdle,re
     $("discoveryPanel").hidden=false;
     const rows=model.devices;
     robots(rows,model.vacuumStatus);
-    text("discoveryCount",rows.filter(r=>r.online).length+" von "+rows.length+" online · "+rows.filter(fresh).length+" neu");
+    text("discoveryCount","Insgesamt "+rows.filter(r=>r.online).length+" von "+rows.length+" online · "+rows.filter(fresh).length+" neu");
     showStatus();
     show();
   }

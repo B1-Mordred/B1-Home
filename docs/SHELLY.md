@@ -4,6 +4,8 @@ Unter **Projekte → Geräte** lassen sich kompatible Shelly-Geräte der Generat
 
 ## Erste Steckdose einrichten
 
+Bei einem noch unbenannten Fund kannst du als Administrator auch **Verwaltung → Shelly → Im Geräteverzeichnis einrichten** wählen. Prüfe den passenden Eintrag. Der Sprung in die Liste startet keine Kopplung. Eine angefangene Zuordnung bleibt offen.
+
 1. Die Geräteerkennung, die lokalen Adapter und die Hausautomation auf B1 aktiviert lassen. Den Shelly über seine lokale Weboberfläche ins WLAN aufnehmen. B1 muss die mDNS-Meldung des Shelly und seine lokale HTTP-Schnittstelle erreichen können. Die Cloud und ein Matter-Hub werden für diesen Weg nicht gebraucht.
 2. Mit dem B1-Anmeldecode anmelden und **Verwaltung → Gerät einrichten** wählen. Alternativ **[Adminzugang](VERWALTUNG.md#adminzugang)** mit dem persönlichen Code entsperren. Im **Geräteverzeichnis** am Shelly **Einrichten** wählen. Name und Raum eintragen und die Zuordnung bestätigen. Bei mehreren Geräten eindeutige Namen wie „Leselampe“ und „Drucker“ wählen. Name und Raum allein erteilen keine Rechte.
 3. Bei einem neuen Fund öffnet sich **Shelly · Strom & Energie** direkt. Bei einem bekannten Gerät den Eintrag **Shelly** wählen. Bei aktiviertem Geräteschutz das Shelly-Passwort eintragen. Das Feld sonst leer lassen. Mit **Kanäle einrichten** die Vorschau öffnen und mit dem B1-Code bestätigen. JARVIS prüft die Identität und die vorhandenen Kanäle ohne Schaltbefehl.

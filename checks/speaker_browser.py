@@ -592,6 +592,58 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
             finally:
                 await browser.close()
 
+    async def test_admin_directory_routes_and_draft_without_esp(self):
+        import time
+
+        from app.discovery.lan import key
+        from app.nodes import rpc
+        from app.nodes.catalog import digest
+        from app.tuya import gateway
+
+        desk = self.front.desk
+        desk.discovery.enabled = desk.adapters.enabled = True
+        desk.nodes.enabled = False
+        desk.discovery.path = Path(self.temp.name) / "devices.json"
+        plug = key("shelly", digest("shellyplugmg3-112233445566.local."))
+        rpc.save(desk.discovery.path, dict(at=time.monotonic(), status="ready", items=[
+            dict(kind="shelly", id=plug, via="mDNS", profiles=["Shelly"], visual="plugm")]))
+        lamp = dict(via="wifi", id="synthetic001", ip="192.168.3.8", version="3.4", profile="observe")
+        service = gateway.Gateway({})
+        self.enterContext(patch.object(gateway, "announcements", lambda: {gateway.validate(lamp): lamp}))
+        original = rpc.call
+
+        async def local(name, op, **args):
+            if name == "tuya":
+                return await service.request(op, args)
+            return await original(name, op, **args)
+
+        self.enterContext(patch.object(rpc, "call", local))
+        self.enterContext(patch.object(desk.tuya, "current", lambda: desk.tuya.seen))
+        await desk.tuya.refresh()
+        async with self.manual_admin(pin=True) as (page, _):
+            await expect(page.locator("#projectLevelLabel")).to_have_text("Projektstufe 0")
+            await expect(page.locator("#nodeLink")).to_have_text("ESP inaktiv")
+            await expect(page.locator("#areaGuide")).to_contain_text("2 von 2 online")
+            await expect(page.locator("#houseCount")).to_contain_text("Automatik Stufe 0")
+            for name, prefix in (("Tuya", "ty"), ("Shelly", "sh")):
+                await page.fill("#discoverySearch", "anderer Filter")
+                await page.select_option("#discoveryFilter", "offline")
+                await page.click("#manageOpen")
+                await page.fill("#manageSearch", name)
+                await page.press("#manageSearch", "Enter")
+                await page.click(f"#{prefix}Directory")
+                await expect(page.locator("#discoverySearch")).to_be_focused()
+                await expect(page.locator("#discoveryFilter")).to_have_value("all")
+                await expect(page.locator("#discoveryList .discoveryRow")).to_have_count(1)
+                await expect(page.locator("#discoveryList")).to_contain_text(name)
+            await page.click('#discoveryList button:has-text("Einrichten")')
+            await page.fill("#discoveryName", "Tisch")
+            await page.click("#tyDirectory")
+            await expect(page.locator("#discoveryName")).to_be_focused()
+            await expect(page.locator("#discoveryName")).to_have_value("Tisch")
+            await expect(page.locator("#discoverySearch")).to_have_value("Shelly")
+            self.assertFalse(desk.db.execute("SELECT COUNT(*) FROM discovery_labels").fetchone()[0])
+
     async def test_direct_device_admin_at_zero_shelly_no_permanent_grants(self):
         await self.check_shelly(system=False)
 
@@ -681,6 +733,9 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
                 await page.fill("#extraCode", self.code)
                 await page.click('#confirm button[value="yes"]')
                 await expect(page.locator("#shPair")).to_be_visible()
+                await expect(page.locator("#shDirectory")).to_be_hidden()
+                await expect(page.locator("#nodeLink")).to_contain_text("ESP · MQTT")
+                await expect(page.locator("#houseCount")).to_contain_text("Automatik Stufe 0")
                 self.assertFalse(calls)
                 await page.click("#shPair")
                 await expect(page.locator("#preview")).to_contain_text("Kein Schaltbefehl")

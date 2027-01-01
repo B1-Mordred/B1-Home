@@ -198,7 +198,7 @@ window.consoleUI=(()=>{
     policyEpoch=info.policyEpoch;
     pending=info.approvals;unread=info.unread;notices();
     $("ceiling").disabled=$("todayView").disabled=!info.desk;
-    $("projectLevelLabel").textContent=info.private?"Privat":info.level==null?"Chat":"Stufe "+info.level;
+    $("projectLevelLabel").textContent=info.private?"Privat":info.level==null?"Chat":"Projektstufe "+info.level;
     $("roomView").disabled=!info.desk;
     $("work").title=info.desk?"Projekte öffnen":"Projekte sind in diesem Modus gesperrt";
     $("roomView").title="Räume öffnen";
@@ -210,7 +210,7 @@ window.consoleUI=(()=>{
       window.dialogLearning?.reset();
       refresh();
     }
-    $("projectLevelLabel").textContent="Stufe "+s.policy.level;
+    $("projectLevelLabel").textContent="Projektstufe "+s.policy.level;
     pending=s.initiative.stopped?0:s.control.orders.filter(r=>r.state==="Prüfen"&&r.spec.cap===2).length;
     unread=s.totals.unread;
     projectSignals(s.consoleSignals,s.initiative.stopped);

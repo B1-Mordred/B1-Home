@@ -206,7 +206,10 @@ window.houseUI=({panel,sendAction,confirmAction,bind,action,reload,val,options,g
       composer();
       return;
     }
-    $("houseCount").textContent=model.devices.length+" Geräte · "+model.rules.filter(r=>r.enabled).length+" aktive Regeln · Stufe "+model.level;
+    const devices=model.devices.length,rules=model.rules.filter(r=>r.enabled).length;
+    const mode=s.deviceAdmin?.system?"Admin · manuell":"Bedienung Stufe "+model.level;
+    $("houseCount").textContent=[devices+(devices===1?" Gerät":" Geräte"),rules+(rules===1?" aktive Regel":" aktive Regeln"),
+      mode,"Automatik Stufe "+model.auto].join(" · ");
     $("haPolicy").textContent=model.canLearn?"Lernen aktiv.":"Lernen pausiert oder Gedächtnis nicht freigegeben.";
     $("haLearning").textContent=model.learning?"Lernen ausschalten und Verlauf löschen":"Lernen einschalten";
     $("haLearning").disabled=!model.learning&&!model.canEnableLearning;

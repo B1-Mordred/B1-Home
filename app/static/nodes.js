@@ -152,7 +152,10 @@ window.nodeUI=({panel,vacuum,sendAction,confirmAction,bind,options,reload,val,em
   function live(){
     const d=active(),box=$("nodeLive");
     empty("nodeLive","nodeLog");
-    $("nodeLink").textContent=model.enabled?[(model.online?"MQTT verbunden":"MQTT getrennt"),model.usb?"USB aktiviert":"USB gesperrt","Stufe "+model.level].join("  ·  "):model.floor?"Grundriss · lokal":"Inaktiv";
+    const mode=deviceAccess.system()?"Admin · manuell":"Stufe "+model.level;
+    $("nodeLink").textContent=model.enabled?
+      [model.online?"ESP · MQTT verbunden":"ESP · MQTT getrennt",model.usb?"USB aktiviert":"USB gesperrt",mode].join(" · "):
+      model.floor?"ESP inaktiv · Grundriss lokal":"ESP inaktiv";
     for(const e of model.events)$("nodeLog").append(element("p",at(e.stamp)+" · "+e.text));
     if(!d){box.append(element("p","Raum anlegen, Board prüfen und Komponenten auswählen."));return;}
     box.append(element("strong",d.state+" · "+d.room+" · Stufe "+d.level),element("small",d.device),element("p",d.working||d.note));
@@ -300,7 +303,7 @@ window.nodeUI=({panel,vacuum,sendAction,confirmAction,bind,options,reload,val,em
     try{
       const result=await sendAction("nodes",{verb:"status"});
       if(mark===epoch&&result.project===scope&&panel.dataset.section==="nodes")render(result);
-    }catch{if(mark===epoch)$("nodeLink").textContent="Keine aktuelle Verbindung";}
+    }catch{if(mark===epoch)$("nodeLink").textContent="ESP · Keine aktuelle Verbindung";}
     finally{updating=false;}
   },4000);
   return {render,reset,refreshPins};

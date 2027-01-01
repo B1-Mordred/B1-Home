@@ -135,6 +135,7 @@ window.shellyUI=({panel,bind,sendAction,confirmAction,reload,val},kind="shelly")
     const list=devices.filter(r=>r.saved);
     unit.replaceChildren(...list.map(r=>new Option(r.name+" · "+r.room+" · "+r.id.slice(0,8),r.id)));
     if(list.some(r=>r.id===current))unit.value=current;
+    if(!list.length)unit.add(new Option("Noch kein Gerät zugeordnet",""));
     unit.disabled=!list.length;select();
   }
   function open(id){

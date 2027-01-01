@@ -4,6 +4,8 @@ JARVIS kann kompatible Geräte lokal über WLAN, einen Tuya-Hub, Zigbee2MQTT ode
 
 ## Mit einem WLAN-Gerät beginnen
 
+Sobald ein noch unbenanntes Gerät gemeldet ist, führt **Verwaltung → Tuya → Im Geräteverzeichnis einrichten** im Adminzugang direkt zur Liste. Bei einer offenen Zuordnung kommst du zuerst zu deinem Entwurf zurück. Das Öffnen löst keinen Gerätebefehl aus.
+
 1. Vor dem Update die [B1-Sicherung mit Rückweg](UPDATESICHERUNG.md) durchführen. Auf dem Zielsystem im Projektverzeichnis die Images mit `./b1 tuya-install` vorbereiten. Dafür werden Paketquellen benötigt. Für den Offline-Betrieb die vorbereiteten Images `b1-home-web:3` und `b1-home-tuya:1` verwenden.
 2. Mit `./b1 tuya-on` die lokale Konfiguration prüfen und das Modul für den nächsten Start aktivieren. Dann das bisherige Startprofil verwenden, etwa `./b1 offline`. Bei einem kombinierten Geräteprofil die bisherigen Optionen beibehalten. Geräteverzeichnis, Sensoradapter, Arbeitsbereich und Hausautomation müssen aktiv sein.
 3. Mit dem B1-Anmeldecode anmelden oder **[Verwaltung → Adminzugang](VERWALTUNG.md#adminzugang)** mit dem persönlichen Code öffnen. Unter **Projekte → Geräte → Geräteverzeichnis** nach Tuya filtern. Eine passende WLAN-Meldung erscheint automatisch. Der Fund ist erst ein Hinweis. Bei **Einrichten** oder **Benennen** einen eindeutigen Namen und einen Raum speichern. Eine konfigurierte Verbindung ohne frische Rückmeldung erscheint mit unbekanntem Status.
