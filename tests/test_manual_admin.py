@@ -390,6 +390,59 @@ class ManualAccess(voices.Rig, unittest.IsolatedAsyncioTestCase):
         await self.request(**begin, proof="")
         self.assertIn("25", (await self.request(**show, proof=""))["text"])
 
+    async def test_table_after_pin_timeout_allows_fresh_regular_start(self):
+        begin = self.worksheet()
+        self.cap(2)
+        await self.sign(True)
+        await self.request(**begin)
+        show = dict(action="mission", verb="show", value=dict(instruction="Summe B1:B2", expected="25"))
+        await self.request(**show)
+        # Another tab may not replace an active attempt. Once the PIN times out
+        # the same operator can start again with just the regular project level.
+        self.assertEqual((await self.api(**begin, proof="")).status, 422)
+        with patch("app.device_admin.time") as clock:
+            clock.monotonic.return_value = self.s["deviceAdmin"].setup[2]
+            self.assertEqual((await self.api(**show, proof="")).status, 422)
+            self.assertEqual(len((await self.request(**begin, proof=""))["cells"]), 2)
+            self.assertFalse(self.s["demo55"]["steps"])
+            self.assertIn("25", (await self.request(**show, proof=""))["text"])
+            await self.request(action="mission", verb="end", proof="")
+        self.assertNotIn("demo55", self.s)
+        self.assertFalse(self.d.board.state(self.p)["lessons"])
+
+    async def test_table_pin_timeout_during_sheet_read_discards_unfinished_changes(self):
+        import time
+
+        begin = self.worksheet()
+        self.cap(4)
+        show = dict(action="mission", verb="show", value=dict(instruction="Summe B1:B2", expected="25"))
+        read = self.d.files.read
+        for phase in ("begin", "show", "confirm"):
+            with self.subTest(phase=phase):
+                await self.sign(True)
+                task = begin
+                if phase != "begin":
+                    await self.request(**begin)
+                    task = show
+                if phase == "confirm":
+                    await self.request(**show)
+                    pre = await self.request(action="mission", verb="learn", value=dict(name="Probe"))
+                    task = dict(action="confirm", token=pre["token"], code=self.pin)
+                deadline = self.s["deviceAdmin"].setup[2]
+                with patch("app.device_admin.time", wraps=time) as clock:
+                    def expire(*args):
+                        source = read(*args)
+                        clock.monotonic.return_value = deadline
+                        return source
+
+                    with patch.object(self.d.files, "read", side_effect=expire) as check:
+                        reply = await self.api(**task)
+                    check.assert_called_once()
+                    self.assertEqual(reply.status, 422)
+                    self.assertFalse(self.d.board.state(self.p)["lessons"])
+                    self.assertNotIn("demo55", list(self.s))
+                await self.end_devices()
+
     async def test_table_requires_learning_and_local_unstopped_project(self):
         begin = self.worksheet()
         await self.sign(False)

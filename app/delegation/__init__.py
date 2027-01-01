@@ -266,6 +266,7 @@ class Board(Runner):
             self.teachable(p)
             v = lessons.finalize(self.d, p, s, a)
             proof = lessons.test_spec(json.loads(v[2]))
+            lessons.require_active(self.d, p, s)
             return "\n".join((*v[1:], proof)), v
         fields(a, ("id",))
         i = pe.integer(a["id"], 1)
@@ -468,6 +469,7 @@ class Board(Runner):
                     (*value, now),
                 )
             elif op == "learn":
+                lessons.require_active(self.d, p, s)
                 self.db.execute(
                     "INSERT INTO mandate_lessons(project,name,spec,sample,stamp) VALUES(?,?,?,?,?)",
                     (*value, now),
