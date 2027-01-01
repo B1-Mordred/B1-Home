@@ -680,9 +680,34 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
                 await page.click("#editorToDoc")
                 await expect(page.locator("#officeBody")).to_have_value("Späte Antwort")
                 await page.click("#deskOverview")
-                await page.evaluate("deviceAccess.lock()")
+                await expect(page.locator("#desk")).not_to_have_attribute("aria-busy", "true")
+                self.assertEqual(await page.input_value("#officeTitle"), "Eigener Titel")
+
+                # Lock clears imports immediately. The local draft may return only
+                # after the ordinary project view has been checked again.
+                ready, release = asyncio.Event(), asyncio.Event()
+
+                async def hold_reload(route):
+                    self.assertEqual(route.request.method, "GET")
+                    response = await route.fetch()
+                    self.assertTrue(response.ok)
+                    ready.set()
+                    await release.wait()
+                    await route.fulfill(response=response)
+
+                await page.route("**/api/desk", hold_reload, times=1)
+                try:
+                    await page.evaluate("deviceAccess.lock()")
+                    await asyncio.wait_for(ready.wait(), 5)
+                    self.assertFalse(await page.evaluate("deviceAccess.active()"))
+                    self.assertEqual(await page.input_value("#officeBody"), "")
+                    self.assertEqual(await page.input_value("#officeTitle"), "")
+                finally:
+                    release.set()
+                await expect(page.locator("#deskMessage")).to_contain_text("Entwurf bleibt")
                 self.assertEqual(await page.input_value("#officeTitle"), "Eigener Titel")
                 self.assertEqual(await page.input_value("#officeBody"), "")
+                self.assertFalse(await page.evaluate("deviceAccess.active()"))
 
     async def forget_before_response(self, new_access):
         async with self.manual_admin() as (page, code):
