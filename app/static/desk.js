@@ -362,8 +362,14 @@
     if(mark!==epoch||!panel.open||s.deviceAdmin?.active&&proof!==deviceAccess.forRequest("desk"))return;
     deviceReload=false;
     if(state&&!state.initiative.stopped&&s.initiative.stopped){
+      // A local stop opens the recovery controls. When a metrics refresh
+      // discovers the stop, keep its explanation in the current view.
+      const power=panel.dataset.section==="power";
+      const model=$("aiPanel").querySelector("details");
+      const expanded=power&&model.open;
       reset();
-      show("initiative");
+      show(power?"power":"initiative");
+      if(expanded)model.open=true;
     }else if(state&&state.policy.epoch!==s.policy.epoch){
       if(recheckDrafts())return;
       $("ownerCode").value="";

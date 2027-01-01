@@ -597,6 +597,26 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
             await expect(page.locator("#wCriteria")).to_have_value("Farbe")
             self.assertFalse(desk.board.state(self.p)["orders"])
 
+    async def test_metrics_show_stop_reason_and_clear_office_draft(self):
+        async with self.manual_admin(level=2) as (page, _):
+            await ordinary_browser(page)
+            await self.open_office(page)
+            await page.evaluate("window.goWorkspace('power')")
+            await page.click("#aiPanel summary")
+            reason = page.locator("#aiRetestReason")
+            await expect(reason).to_contain_text("Aufträge auf 2")
+            with patch.object(self.front.desk.policy, "stopped", True):
+                await page.click("#refreshLoad")
+                await expect(reason).to_contain_text("Notstopp")
+                await expect(reason).to_be_visible()
+                for selector in ("#aiRetest", "#applyCaps", "#aiSave"):
+                    await expect(page.locator(selector)).to_be_disabled()
+                await expect(page.locator("#officeTitle")).to_have_value("")
+                await expect(page.locator("#officeBody")).to_have_value("")
+            await page.click("#refreshLoad")
+            await expect(reason).to_contain_text("Aufträge auf 2")
+            await expect(reason).to_be_visible()
+
     async def test_local_stop_also_clears_unsubmitted_forms(self):
         async with self.manual_admin(level=4, change="stop") as (page, _):
             await ordinary_browser(page)
