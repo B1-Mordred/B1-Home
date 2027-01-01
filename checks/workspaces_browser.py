@@ -663,6 +663,8 @@ class Browser(baseline.Browser):
                         desk.files.write("Allgemein", path, "Probe", None)
                     await page.evaluate("window.goWorkspace('tools')")
                     await page.click("#deskReload")
+                    # An empty project's caption may already match before the reload completes.
+                    await expect(page.locator("#desk")).to_have_attribute("aria-busy", "false")
                     await expect(caption).to_have_text(phrase)
                     await page.evaluate("window.goWorkspace('apps')")
                     await expect(caption).to_have_text(app_count)
