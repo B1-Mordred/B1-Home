@@ -156,6 +156,7 @@ class Speakers:
         self.drops = set()
         self.sources = set()
         self.terminal_revision = {}
+        self.input_revision = {}
         self.direct_version = 0
         self.direct_changes = {}
         self.limits = deque(maxlen=32)
@@ -246,10 +247,18 @@ class Speakers:
                  == (self.epoch, profiles.MODEL, True))
         )
 
+    def input_generation(self, project):
+        # A profile can change while the shared input has no owner yet.
+        # Binding only to serial misses those changes. Avoid resetting
+        # active inputs in other projects just to retire pending requests.
+        return self.serial, self.input_revision.setdefault(project, object())
+
     def lock(self, sid=None, project=None, shutdown=False, keep_browser=False):
         def match(user, p):
             return (sid is None or sid == user) and (project is None or project == p)
 
+        if sid is None and project is not None:
+            self.input_revision.pop(project, None)
         # A policy change or a hard stop revokes the choice even between logins.
         if sid is None and not shutdown and not keep_browser:
             if project is not None:
@@ -370,9 +379,11 @@ class Speakers:
                 return fail(409, "Dieser Eingang ist in einem anderen Tab aktiv.")
             async with self.acquiring:
                 if self.owner != sid:
-                    generation, p = self.serial, self.local(sid)
+                    p = self.local(sid)
+                    generation = self.input_generation(p)
                     ready = await self.worker("speaker-ready", b"")
-                    if (ready["model"] != profiles.MODEL or self.serial != generation or self.local(sid) != p
+                    if (ready["model"] != profiles.MODEL or self.input_generation(p) != generation
+                            or self.local(sid) != p
                             or self.browser_mode(sid)[:2] != ("verified", True)):
                         raise ValueError()
                     # Invalidate the previous serial, dialogue, tickets and ephemeral input markers.
@@ -655,7 +666,7 @@ class Speakers:
             self.lock(project=p, keep_browser=True)
         elif action in ("arm", "remember"):
             self.front.desk.policy.require(p, "speakers", 1)
-            generation = self.serial
+            generation = self.input_generation(p)
             epoch = self.front.desk.policy.view(p)["epoch"]
             sources = inputs.validate(data["channels"]) if "channels" in data else inputs.load(self.vault.db, p)
             # A device can be revoked and a new one given the same name while
@@ -676,7 +687,7 @@ class Speakers:
                 ready = False
             if (
                 p != self.local(sid)
-                or self.serial != generation
+                or self.input_generation(p) != generation
                 or (uses_terminals and self.terminal_revision.get(p) != terminal_revision)
                 or epoch != self.front.desk.policy.view(p)["epoch"]
             ):

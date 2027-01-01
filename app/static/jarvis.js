@@ -56,7 +56,11 @@ window.jarvisUI=({panel,levels,sendAction,confirmAction,action,bind,options,bloc
     }
     return out.text;
   }
-  const flow=window.flowUI({ask,apply,bind,options,action,block,empty,val,show,run,reload});
+  let officeLoaded=false;
+  const flow=window.flowUI({ask,apply,bind,options,action,block,empty,val,show,run,reload,
+    officeSource(text){$("officeBody").value=text;officeLoaded=true;}
+  });
+  $("officeBody").addEventListener("input",()=>{if(!val("officeBody"))officeLoaded=false;});
   const saveDownload=out=>download(out.filename,Uint8Array.from(atob(out.data),c=>c.charCodeAt(0)));
   const pro=window.companionUI({ask,apply,bind,options,action,block,empty,val,time,fieldTime,focusEdit,reload});
   const syncType=()=>{
@@ -366,9 +370,9 @@ window.jarvisUI=({panel,levels,sendAction,confirmAction,action,bind,options,bloc
   // document (including its edits) belongs to its original authorization.
   function drafts(){
     const source=!sourceLoaded&&val("newSource")!==savedGit?val("newSource"):"";
-    const office=!!val("officeTitle")||val("officeBody")!==savedOffice;
+    const office=!!val("officeTitle")||!officeLoaded&&val("officeBody")!==savedOffice;
     if(!source&&!office)return null;
-    return {source,office:office?{title:val("officeTitle"),body:val("officeBody"),
+    return {source,office:office?{title:val("officeTitle"),body:officeLoaded?"":val("officeBody"),
       format:val("officeType"),pdf:$("officePDF").checked}:null};
   }
   function restoreDrafts({source,office}){
@@ -381,7 +385,7 @@ window.jarvisUI=({panel,levels,sendAction,confirmAction,action,bind,options,bloc
     }
   }
   function loaded(){
-    return sourceLoaded||!!$("appOutput").textContent||!!$("dynamicText").textContent||
+    return sourceLoaded||officeLoaded||!!$("appOutput").textContent||!!$("dynamicText").textContent||
       !!$("pageFields").childElementCount||!!$("pageLinks").childElementCount;
   }
   function invalidateSource(){
@@ -518,7 +522,7 @@ window.jarvisUI=({panel,levels,sendAction,confirmAction,action,bind,options,bloc
     empty("cardReceipt");
     cardVersion++;
     empty("entryLinks");$("compareCard").hidden=true;
-    invalidateSource();sourceText=savedOffice="";savedGit=null;sourceLoaded=false;
+    invalidateSource();sourceText=savedOffice="";savedGit=null;sourceLoaded=officeLoaded=false;
     $("newSource").value=$("pullPath").value="";
     empty("dynamicText");
     cardDirty=false;

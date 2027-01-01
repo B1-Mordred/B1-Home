@@ -115,7 +115,7 @@ class Stations:
             model=MODEL,
         )
         self.check_policy(grant)
-        serial = h.serial
+        generation = h.input_generation(p)
         observe = data.get("observe", {})
         if not isinstance(observe, dict) or not observe.keys() <= grant["sources"].keys():
             raise ValueError()
@@ -151,7 +151,7 @@ class Stations:
                     self.grant(grant, source, cap, inventory, preflight=True)
         if (await h.worker("speaker-ready", b""))["model"] != MODEL:
             raise ValueError()
-        if h.local(sid) != p or serial != h.serial:
+        if h.local(sid) != p or generation != h.input_generation(p):
             raise ValueError()
         device_admin.recheck(h.front, data)
         self.check_policy(grant)

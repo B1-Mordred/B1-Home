@@ -565,6 +565,70 @@ class ManualAccess(voices.Rig, unittest.IsolatedAsyncioTestCase):
             self.assertIn(result.status, (403, 422))
             self.assertEqual(list(world.lessons(self.p)), [current, earlier])
 
+    async def check_profile_while_waiting(self, action):
+        from app.speakers import profiles
+        self.cap(4)
+        self.d.automation = True
+        self.h.stations.device = "synthetic"
+        await self.sign(False)
+        self.assertIsNone(self.h.project)
+        if action == "stations":
+            data = dict(consent=True, resume=True, sources={"device": 3})
+        else:
+            data = dict(channels=["browser"])
+            if action == "remember":
+                data.update(consent=True)
+
+        async def edit_profile(*args):
+            change = await self.api("speakers", action="update", id=self.ident, code=self.code,
+                                    **dict(voices.fields("guest"), level=0, rights=[]))
+            self.assertEqual(change.status, 200)
+            return {"model": profiles.MODEL}
+
+        with patch.object(self.h, "worker", side_effect=edit_profile) as worker:
+            response = await self.api("speakers", action=action, code=self.code, **data)
+        worker.assert_awaited_once()
+        subject, = self.h.vault.profiles(self.p)
+        self.assertEqual(subject.level, 0)
+        self.assertEqual(response.status, 403)
+        self.assertFalse(self.h.sources or self.h.stations.config)
+        for table in ("voice_browser", "station"):
+            self.assertFalse(self.h.vault.db.execute("SELECT 1 FROM " + table).fetchall())
+
+    async def test_changed_selection_during_browser_choice(self):
+        await self.check_profile_while_waiting("remember")
+
+    async def test_changed_selection_during_voice_activation(self):
+        await self.check_profile_while_waiting("arm")
+
+    async def test_changed_selection_during_station_consent(self):
+        await self.check_profile_while_waiting("stations")
+
+    async def test_admin_can_copy_cad_at_zero_without_overwriting_source_or_enabling_tools(self):
+        import json
+        folder = self.files()
+        self.d.writes = self.d.partner.enabled = True
+        (folder / "Ergebnisse").mkdir()
+        assembly = dict(parts=[dict(name="Lager", shape="box", size=[42, 16, 5])])
+        body = json.dumps(assembly).encode()
+        before = self.d.policy.view(self.p)
+        for pin in (True, False):
+            name = "Lager-A.json" if pin else "Lager-B.json"
+            path = "Ergebnisse/" + name
+            (folder / path).write_bytes(body)
+            await self.sign(pin)
+            draft = dict(action="partner", verb="copyCad", value={"path": path})
+            self.assertIn((await self.api(proof="", **draft)).status, (403, 422))
+            preview = await self.request(**draft)
+            self.assertFalse((folder / name).exists())
+            result = await self.request(action="confirm", token=preview["token"],
+                                        code=self.pin if pin else self.code)
+            self.assertEqual(result["path"], name)
+            self.assertEqual((folder / path).read_bytes(), body)
+            self.assertEqual(json.loads((folder / name).read_bytes())["parts"][0]["name"], "Lager")
+            await self.end_devices()
+        self.assertEqual(self.d.policy.view(self.p), before)
+
     def other_station(self):
         import json
         from app.speakers import profiles, stations

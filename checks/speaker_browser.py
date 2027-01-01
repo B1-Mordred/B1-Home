@@ -64,6 +64,106 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
             finally:
                 await browser.close()
 
+    async def test_transferred_desktop_text_is_cleared_on_lock(self):
+        from app import visioncheck
+
+        async def desktop(job):
+            return dict(image=visioncheck.tile((10,20,30)), texts=dict(editor=job["editor"], notes="Notiz"))
+
+        with patch("app.flows.worker", side_effect=desktop):
+            async with self.manual_admin(pin=True) as (page, _):
+                await page.click('[data-panel="apps"]')
+                for selector in ("details:has(#officeBody)", "#desktopPanel"):
+                    if not await page.locator(selector).evaluate("d=>d.open"):
+                        await page.click(selector+" > summary")
+                await page.fill("#officeTitle", "Eigener Titel")
+                await page.select_option("#appPath", "Farbe.txt")
+                await page.click("#startDesktop")
+                await page.wait_for_selector("#desktopImage:not([hidden])")
+                await page.click("#editorToDoc")
+                await expect(page.locator("#officeBody")).to_have_value("Späte Antwort")
+                await page.click("#deskOverview")
+                await page.evaluate("deviceAccess.lock()")
+                self.assertEqual(await page.input_value("#officeTitle"), "Eigener Titel")
+                self.assertEqual(await page.input_value("#officeBody"), "")
+
+    async def forget_before_response(self, new_access):
+        async with self.manual_admin() as (page, code):
+            await page.click("#prefs")
+            await page.click("#knowledge")
+            await page.wait_for_function('()=>$("scope").value==="Allgemein"&&!$("results").hasAttribute("aria-busy")')
+            await page.click('#mindcontents summary:has-text("Angabe hinzufügen")')
+            await page.fill("#fact", "Holzgriff aus Eiche")
+            await page.click("#factform button")
+            await page.click('#confirm button[value="yes"]')
+            item = page.locator("#results section").filter(has_text="Holzgriff aus Eiche")
+            await item.wait_for()
+            await item.get_by_text("Vergessen", exact=True).click()
+            await page.wait_for_selector("#confirm[open]")
+            ready, release = asyncio.Event(), asyncio.Event()
+
+            async def delay(route):
+                response = await route.fetch()
+                self.assertTrue(response.ok)
+                ready.set()
+                await release.wait()
+                await route.fulfill(response=response)
+
+            await page.route("**/api/knowledge", delay, times=1)
+            await page.evaluate("""()=>{
+                const d=$("confirm"), handler=d.onclose;
+                d.onclose=()=>{window.deletingFact=handler()};
+            }""")
+            try:
+                await page.click('#confirm button[value="yes"]')
+                await asyncio.wait_for(ready.wait(), 5)
+                await page.evaluate("refresh()")
+                self.assertFalse(await page.evaluate("deviceAccess.active()"))
+                if new_access:
+                    await page.evaluate("""async code=>{
+                        const req={action:"system",project:settingsProject,code};
+                        deviceAccess.accept((await (await api("personal",req)).json()).deviceAdmin);
+                        $("alerts").textContent="Neue Anmeldung";
+                    }""", code)
+            finally:
+                release.set()
+            await page.evaluate("()=>window.deletingFact")
+            self.assertEqual(await page.evaluate("deviceAccess.active()"), new_access)
+            if new_access:
+                self.assertEqual(await page.text_content("#alerts"), "Neue Anmeldung")
+            else:
+                self.assertEqual(await item.count(), 0)
+                self.assertIn("bestätigt", await page.text_content("#alerts"))
+
+    async def test_fact_deletion_with_early_status(self):
+        await self.forget_before_response(False)
+
+    async def test_fact_deletion_does_not_close_new_access(self):
+        await self.forget_before_response(True)
+
+    async def test_saved_personal_note_does_not_restore_admin_view_at_zero(self):
+        desk = self.front.desk
+        desk.partner.enabled = True
+        people = [dict(person="a" * 32, name="Testperson")]
+        with patch.object(desk.partner, "people", return_value=people):
+            async with self.manual_admin(pin=True) as (page, pin):
+                await page.click("#partnerNav")
+                await page.click('[data-tab="labMemory"]')
+                await page.select_option("#labPerson", "a" * 32)
+                await expect(page.locator("#labRemember")).to_be_enabled()
+                for field, value in (("Topic", "Testfarbe"), ("Fact", "Blau"), ("Source", "Muster")):
+                    await page.fill("#lab" + field, value)
+                await page.click("#labRemember")
+                await page.fill("#extraCode", pin)
+                await page.click('#confirm button[value="yes"]')
+                await page.wait_for_function("()=>!deviceAccess.active()")
+                await expect(page.locator("#desk")).to_have_attribute("aria-busy", "false")
+                self.assertEqual(await page.input_value("#labPerson"), "")
+                self.assertEqual(await page.input_value("#labFact"), "")
+                self.assertNotIn("Blau", await page.text_content("#labNotes"))
+                self.assertEqual(desk.db.execute(
+                    "SELECT count(*) FROM partner_notes WHERE project=?", (self.p,)).fetchone()[0], 1)
+
     async def test_admin_pin_confirm_and_revoke_system_learning_from_mobile(self):
         async with self.manual_admin(pin=True, width=390) as (page, pin):
             await page.click("#manageOpen")

@@ -16,7 +16,7 @@ function error(e) { if(e.name!=="AbortError") $("alerts").textContent=e.message;
 // device administration. Background chat, speech and terminal requests never
 // receive the confirmation of the person using this tab.
 const deviceAccess=(()=>{
-  let proof="",project="",system=false,personal=false,timer;
+  let proof="",project="",system=false,personal=false,timer,login=0;
   const credential=()=>personal?"Eigene Admin-PIN oder B1-Anmeldecode":"Lokaler Anmeldecode";
   const display=()=>{
     for(const caption of document.querySelectorAll("[data-local-confirm]")){
@@ -30,7 +30,7 @@ const deviceAccess=(()=>{
     $("manageOpen").toggleAttribute("data-admin",!!proof);
     $("manageOpen").title=proof?name+" · Verwaltung und Sperren":"Verwaltung";
   };
-  const clear=(invalidate=false)=>{
+  const clear=(invalidate=false,fromStatus=false)=>{
     const wasOpen=!!proof;
     if(system)window.dialogLearning?.adminEnded();
     clearTimeout(timer);
@@ -50,7 +50,7 @@ const deviceAccess=(()=>{
           $("alerts").textContent="Adminzugang beendet. Bitte die Vorschau erneut öffnen.";
         }
         window.voiceUI?.adminEnded();
-        window.onDeviceAccessLost?.();
+        window.onDeviceAccessLost?.(fromStatus);
       }
     }
   };
@@ -61,6 +61,7 @@ const deviceAccess=(()=>{
     clear();
     statusRevision++;
     project=grant.project;
+    login++;
     proof=grant.proof;
     system=grant.system===true;
     personal=grant.personal===true;
@@ -68,7 +69,7 @@ const deviceAccess=(()=>{
     timer=setTimeout(()=>{clear(true);refresh();},grant.seconds*1000);
   }
   function status(state){
-    if(proof&&(!state?.active||state.project!==project||!!state.system!==system||!!state.personal!==personal))clear(true);
+    if(proof&&(!state?.active||state.project!==project||!!state.system!==system||!!state.personal!==personal))clear(true,true);
   }
   function scope(p){
     if(proof&&p!==project)clear(true);
@@ -104,7 +105,8 @@ const deviceAccess=(()=>{
       body:JSON.stringify({action:"endDevices"})}).catch(()=>{});
   });
   $("manageAdminLock").onclick=()=>lock().catch(error);
-  return {accept,clear,status,scope,lock,forRequest,controlHint,credential,active:()=>!!proof,system:()=>system,personal:()=>personal};
+  return {accept,clear,status,scope,lock,forRequest,controlHint,credential,generation:()=>login,
+    active:()=>!!proof,system:()=>system,personal:()=>personal};
 })();
 async function api(path, body, signal, headers={}) {
   const session=noteSession;
@@ -1269,7 +1271,10 @@ function memoryError(message){
 async function changeMemory(data){
   const view=libraryEpoch,action=++memoryAction,proof=deviceAccess.forRequest("knowledge",data);
   const expected=settingsBase;
-  const valid=()=>active&&$("library").open&&view===libraryEpoch&&action===memoryAction&&proof===deviceAccess.forRequest("knowledge",data);
+  const login=deviceAccess.generation();
+  const current=()=>active&&$("library").open&&view===libraryEpoch&&action===memoryAction&&
+    login===deviceAccess.generation();
+  const valid=()=>current()&&proof===deviceAccess.forRequest("knowledge",data);
   if(!valid()||!expected||$("mindcontents").hidden)return;
   try{
     const preview=await (await api("knowledge",{...data,expected})).json();
@@ -1284,14 +1289,18 @@ async function changeMemory(data){
       if(!valid()||dlg.returnValue!=="yes")return;
       try{
         await api("knowledge",{action:"confirm",token:preview.token,code,expected});
-        if(!valid())return;
-        if(["wipe","forget","forgetSkill","rollback","pause"].includes(data.action)){
+        const cleared=["wipe","forget","forgetSkill","rollback","pause"].includes(data.action);
+        // A status read may already have observed this operation ending the
+        // role. Reload via a fresh GET in the same view only. Never apply
+        // an old response over another login, project or pending action.
+        if(!valid()&&!(cleared&&proof&&current()&&!deviceAccess.active()))return;
+        if(cleared){
           // The confirmed operation has already reset this conversation on
           // the server. Do not bind a new preview to a superseded grant while
           // waiting for the next periodic status update.
           if(data.action==="wipe")window.dialogLearning?.reset();
           if(proof){
-            deviceAccess.clear(true);
+            if(deviceAccess.active())deviceAccess.clear(true);
             $("alerts").textContent="Änderung bestätigt. Adminzugang nach dem Zurücksetzen erneut öffnen.";
           }
           cleanFeed();

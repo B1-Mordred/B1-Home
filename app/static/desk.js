@@ -424,20 +424,23 @@
     deviceReload=false;
     run(reload);
   };
-  function leaveAdminView(){
-    // Only keep a draft typed into an empty editor and unset tool preferences.
+  function leaveAdminView(fromStatus){
+    // After saving a workshop note, only the selected person may be looked
+    // up again, using the freshly authorized list. Never restore old notes.
     // Never carry loaded data, passwords or open confirmations into another view.
     const project=state.project,policy=state.policy.epoch,session=noteSession;
     const draft=!original&&!savedEditor.body&&!savedEditor.path&&editorDirty()?
       {body:val("editor"),path:val("targetFile")}:null;
     const caps=capDraft,applications=extra.drafts();
-    if((!draft&&!caps&&!applications)||!active||project!==settingsProject){window.deskReset();return;}
+    const selection=fromStatus&&panel.dataset.section==="partner"&&partner.savingNote();
+    const login=deviceAccess.generation();
+    if((!draft&&!caps&&!applications&&!selection)||!active||project!==settingsProject){window.deskReset();return;}
     reset();
     show("overview");
     run(async()=>{
       const mark=epoch;
       await reload();
-      if(mark!==epoch||session!==noteSession||project!==settingsProject||
+      if(mark!==epoch||session!==noteSession||project!==settingsProject||login!==deviceAccess.generation()||
           state?.project!==project||state.policy.epoch!==policy||!panel.open)return;
       if(caps){capDraft=caps;renderControl(state);}
       if(draft){
@@ -446,12 +449,19 @@
         editorSize();
       }
       if(applications)extra.restoreDrafts(applications);
+      if(selection){
+        if(!state.deviceAdmin?.active&&state.partner?.available&&!state.policy.stopped&&
+            Math.min(state.policy.level,state.policy.tools.partner??0,state.policy.tools.memory??0)>=1&&
+            await partner.reloadNote(selection.person))
+          return "Adminzugang beendet. Die Angaben wurden mit den aktuellen Rechten neu geladen.";
+        if(!draft&&!caps&&!applications)return "Adminzugang beendet. Bitte die Verwaltung erneut öffnen.";
+      }
       show(draft?"tools":applications?"apps":"control");
       if(!draft&&applications)$(applications.source?"newSource":"officeBody").closest("details").open=true;
       return "Adminzugang beendet. Dein ungespeicherter Entwurf bleibt in diesem Tab.";
     });
   }
-  window.onDeviceAccessLost=()=>{
+  window.onDeviceAccessLost=(fromStatus=false)=>{
     if(state?.deviceAdmin?.active){
       // Drop controls now, even when another view or a modal is on top.
       // Sensitive administrative views must not survive expiry or a lock.
@@ -460,7 +470,7 @@
         $("publicReport").textContent||!$("dynamicImage").hidden||!$("desktopImage").hidden;
       if(loaded||["inventory","assistance","locations","world","life","partner","dimensions",
           "personal","apps","flows","rooms","tools","scripts","investigate"].includes(panel.dataset.section)){
-        leaveAdminView();
+        leaveAdminView(fromStatus);
         window.cinemaUI?.adminEnded();
         return;
       }

@@ -119,6 +119,7 @@ window.partnerUI=({panel,sendAction,confirmAction,action,bind,options,block,relo
   const list=(id,labels)=>options("lab"+id,labels.map(x=>[x,x]));
   const stepCount=rows=>rows.length+(rows.length===1?" Schritt":" Schritte");
   let lab,project,trial,steps,timer,recorded,tab,profile,cadEpoch,cadAllowed,canCopy;
+  let savingNote=null;
   const guide=()=>window.workshopGuide(tab,lab,profile,steps,trial);
   $("labRoot").addEventListener("change",guide);
   const switchTab=(id,notify=true)=>{
@@ -161,6 +162,7 @@ window.partnerUI=({panel,sendAction,confirmAction,action,bind,options,block,relo
     $("labStock").disabled=$("labName").disabled=false;
     clearNoteDraft();$("labRemember").disabled=true;
     set("CadFile","");empty("labCadOptions","labCadHint");$("labCadPicker").hidden=true;
+    savingNote=null;
     stop();invalidate();lab=null;project=null;steps=null;profile=null;switchTab("labOverview",false);
     empty("labEvents","labNotes","labOffers","labVersions","labRows","labCount","labPerson","labShare","labRoot","labSkills",
       "labDriver","labStatus","labHealth","labVariable","labResult","labChoices","labDemonstration");
@@ -179,7 +181,17 @@ window.partnerUI=({panel,sendAction,confirmAction,action,bind,options,block,relo
       if(panel.open)await sendAction("discard");
       return "Verworfen.";
     }
-    const result=await sendAction("confirm",{token:pre.token,code});
+    const choice=verb==="remember"||verb==="forget"?{person:get("Person")}:null;
+    savingNote=choice;
+    try{
+      const result=await sendAction("confirm",{token:pre.token,code});
+      if(choice&&deviceAccess.active())$("alerts").textContent=result.text;
+      return await completed(verb,result);
+    }finally{
+      if(savingNote===choice)savingNote=null;
+    }
+  }
+  async function completed(verb,result){
     if(verb==="copyCad")set("CadFile",result.path);
     if(verb==="learn"||verb==="erase"){
       invalidate();steps=null;empty("labDemonstration","labVariable");
@@ -459,5 +471,17 @@ window.partnerUI=({panel,sendAction,confirmAction,action,bind,options,block,relo
     }
     q.skills.forEach(skill);metrics(q.health);guide();
   }
-  return {render,reset,refreshNotes,overview:()=>switchTab("labOverview",false)};
+  async function reloadNote(person){
+    if(!lab||person&&!lab.people.some(item=>item.person===person))return false;
+    switchTab("labMemory",false);
+    show("partner");
+    if(person){
+      set("Person",person);
+      notes(null);
+      await refreshNotes();
+    }
+    return true;
+  }
+  return {render,reset,refreshNotes,reloadNote,savingNote:()=>tab==="labMemory"?savingNote:null,
+    overview:()=>switchTab("labOverview",false)};
 };

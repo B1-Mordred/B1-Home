@@ -1,5 +1,5 @@
 "use strict";
-window.flowUI=({ask,apply,bind,options,action,block,empty,val,show,run,reload})=>{
+window.flowUI=({ask,apply,bind,options,action,block,empty,val,show,run,reload,officeSource})=>{
   const sample={"parts":[{"name":"Grundplatte","shape":"box","size":[90,80,6],"holes":[{"diameter":6,"radius":29,"count":4,"angle":45}],"cuts":[{"shape":"box","size":[12,10,9],"at":[0,0,-1]}]},{"name":"Klemmring","shape":"cylinder","diameter":40,"height":20,"at":[0,0,6],"holes":[{"diameter":30}]}]};
   const pretty=obj=>JSON.stringify(obj,null,2);
   const title={virtual:"Desktop",interactive:"HTML-Formular",cad:"Konstruktion",document:"Bericht",develop:"Entwicklung",organize:"Sortieren",office:"Bearbeitung"};
@@ -337,7 +337,7 @@ window.flowUI=({ask,apply,bind,options,action,block,empty,val,show,run,reload})=
     if(draft&&draft!==text&&!await window.askSetting($("desktopPanel"),"Office-Entwurf ersetzen?",
         "Den bisherigen Text durch den aktuellen "+(key==="editor"?"Projekttext":"Notiztext")+" aus dem Desktop ersetzen?"))return;
     if(!currentDesktop(source)||val("officeBody")!==draft)return;
-    $("officeBody").value=text;
+    officeSource(text);
     $("officeBody").closest("details").open=true;$("officeBody").focus();
   }
   bind("editorToDoc",()=>transfer("editor"));
