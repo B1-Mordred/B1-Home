@@ -80,6 +80,30 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
         await page.wait_for_selector(f'#desk[open][data-section="{section}"]')
         await expect(page.locator("#desk")).not_to_have_attribute("aria-busy", "true")
 
+    async def test_unavailable_admin_never_suggests_raising_autonomy(self):
+        async with self.manual_admin(width=390) as (page, _):
+            await page.click("#deskClose")
+            await page.click("#manageOpen")
+            card = page.locator('[data-route="nodes#deviceAdmin"]')
+            await expect(card).to_contain_text("Systemadministrator · aktiv")
+            for stopped, remote, hint in ((False, False, "Browserbindung"),
+                                           (False, True, "lokalen B1"),
+                                           (True, False, "Notstopp aktiv"),
+                                           (False, False, "Browserbindung")):
+                await page.evaluate("""opts => {
+                    management.update({memory:{project:settingsProject},deviceAdmin:null,...opts});
+                    document.querySelector('[data-route="nodes#deviceAdmin"]').click();
+                }""", dict(stopped=stopped, remote=remote))
+                await expect(card).to_contain_text(hint)
+                await expect(card).not_to_contain_text("Privat")
+                await expect(page.locator("#manageInfo")).to_contain_text(hint)
+                if stopped:
+                    await expect(page.locator("#manageNext")).to_have_text("System und Dienste prüfen")
+                else:
+                    await expect(page.locator("#manageNext")).to_be_hidden()
+            await page.evaluate("() => refresh()")
+            await expect(card).to_have_attribute("aria-disabled", "false")
+
     async def test_account_menu_admin_and_logout(self):
         async with self.manual_admin() as (page, _):
             toggle = page.locator("#accountToggle")

@@ -89,7 +89,14 @@ window.management=(()=>{
     if(route==="@character")return $("characterPanel").hidden?"Nur im lokalen Betrieb":"";
     if(!context.desk)return "Projektzugriff fehlt · unter Datenschutz prüfen";
     if(route==="@learning"&&!context.learning)return "Lernmodus in diesem Projekt nicht verfügbar";
-    if(route==="nodes#deviceAdmin"&&!context.admin)return "Lokalen Zugang und Notstopp prüfen";
+    if(route==="nodes#deviceAdmin"||route==="nodes#deviceSetup"){
+      if(!context.checked)return "Zugangsstatus wird geladen";
+      if(context.stopped)return "Notstopp aktiv · System und Dienste prüfen";
+      if(context.remote)return "Verwaltung nur am lokalen B1 verfügbar";
+      // No grant details are exposed when another private session is active.
+      if(!context.admin&&(route==="nodes#deviceAdmin"||context.level<4))
+        return "Verwaltung derzeit nicht verfügbar. Erneut auf B1 anmelden. Bei wiederholtem Fehler die Browserbindung am LAN-Proxy prüfen.";
+    }
     if(route==="nodes#deviceSetup"&&context.level<4&&!context.admin?.configured&&!context.admin?.active)
       return "Unter Adminzugang mit B1-Anmeldecode oder persönlicher Admin-PIN anmelden";
     const nav=document.querySelector('[data-panel="'+route.split("#")[0]+'"]');
@@ -255,6 +262,18 @@ window.management=(()=>{
     if(blocked){
       $("manageInfo").textContent=blocked;
       const next=$("manageNext");
+      const admin=route==="nodes#deviceAdmin"||route==="nodes#deviceSetup";
+      if(admin&&(!context?.checked||!context.admin||context.stopped||context.remote)&&context?.desk&&!context.privateMode){
+        next.hidden=true;
+        next.onclick=null;
+        if(context.stopped&&!reason("@system")){
+          next.textContent="System und Dienste prüfen";
+          next.onclick=()=>visit("@system",button);
+          next.hidden=false;
+          next.focus();
+        }
+        return;
+      }
       const dest=context?.privateMode||!context?.desk?"!library":
         route==="nodes#deviceSetup"&&context.admin?"nodes#deviceAdmin":"@autonomy";
       next.hidden=!!reason(dest)||route===dest;
@@ -330,6 +349,11 @@ window.management=(()=>{
   }
   function update(s){
     if(!context||context.project!==s.memory?.project)return;
+    if(context.stopped!==!!s.stopped||context.remote!==!!s.remote||!!context.admin!==!!s.deviceAdmin)
+      $("manageNext").hidden=true;
+    context.checked=true;
+    context.stopped=!!s.stopped;
+    context.remote=!!s.remote;
     context.admin=s.deviceAdmin;
     const d=s.dialogLearning;
     context.learning=!d?"":d.system?(d.active?"Systemweit aktiv":"Systemweit an · hier gesperrt"):
