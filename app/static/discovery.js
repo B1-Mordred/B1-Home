@@ -1,5 +1,5 @@
 "use strict";
-window.discoveryUI=({shelly,tuya,panel,sendAction,confirmAction,bind,reload,val,gallery,robots=()=>{},setupRobot,changed=()=>{}})=>{
+window.discoveryUI=({shelly,tuya,panel,sendAction,confirmAction,bind,whenIdle,reload,val,gallery,robots=()=>{},setupRobot,changed=()=>{}})=>{
   const status={waiting:"Warte auf erste Meldung",ready:"Suche aktiv",partial:"Ein Suchdienst ist ausgefallen",
     interface:"Keine passende LAN-Schnittstelle",error:"Suchdienst prüfen",stale:"Keine aktuelle Netzwerkmeldung"};
   let power=null;
@@ -165,7 +165,7 @@ window.discoveryUI=({shelly,tuya,panel,sendAction,confirmAction,bind,reload,val,
       }
       if(r.driver&&r.saved&&r.online){
         const read=action("Status lesen");
-        read.onclick=async()=>{
+        whenIdle(read,async()=>{
           const mark=version;
           read.disabled=true;
           small.textContent="Lese Gerätestatus …";
@@ -174,7 +174,7 @@ window.discoveryUI=({shelly,tuya,panel,sendAction,confirmAction,bind,reload,val,
             if(mark===version)small.textContent=out.text;
           }catch(e){if(mark===version)small.textContent=e.message;}
           finally{read.disabled=false;}
-        };
+        });
       }
       if(["avr","avr-audio"].includes(r.driver)&&r.online&&r.saved&&model.level>=4){
         const select=document.createElement("select");
@@ -185,7 +185,7 @@ window.discoveryUI=({shelly,tuya,panel,sendAction,confirmAction,bind,reload,val,
         }
         actions.append(select);
         const run=action("AV-Receiver");
-        run.onclick=async()=>{
+        whenIdle(run,async()=>{
           const mark=version,project=scope;
           run.disabled=select.disabled=true;
           try{
@@ -203,7 +203,7 @@ window.discoveryUI=({shelly,tuya,panel,sendAction,confirmAction,bind,reload,val,
             if(mark===version)small.textContent=result.text;
           }catch(e){if(mark===version)small.textContent=e.message;}
           finally{run.disabled=select.disabled=false;}
-        };
+        });
       }
       if((r.kind==="tuya"||r.kind==="shelly")&&r.saved){
         const smart=r.kind==="tuya";

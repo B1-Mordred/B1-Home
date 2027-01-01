@@ -279,6 +279,15 @@
       }
     }
   }
+  // Device requests must wait for an ongoing grant, but must never take the
+  // global lock themselves. Pauses and ending admin access must stay available.
+  function whenIdle(button,fn){
+    button.dataset.deskAction="normal";
+    markBusy(button);
+    button.onclick=()=>{
+      if(!ctrl&&panel.open&&panel.contains(button))return fn();
+    };
+  }
   function connect(button,fn,priority){
     button.dataset.deskAction=priority?"priority":"normal";
     markBusy(button);
@@ -804,7 +813,7 @@
   });
   const house=window.houseUI({panel,sendAction,confirmAction,bind,action,reload,val,options,gallery});
   const vacuum=window.vacuumUI({panel,sendAction,confirmAction,bind,options,reload,val,empty,run,download});
-  const directory=window.discoveryUI({shelly,tuya,panel,sendAction,confirmAction,bind,reload,val,gallery,robots:vacuum.discovered,
+  const directory=window.discoveryUI({shelly,tuya,panel,sendAction,confirmAction,bind,whenIdle,reload,val,gallery,robots:vacuum.discovered,
     setupRobot:vacuum.setupRobot,
     changed:()=>{nodes.refreshPins();house.refreshPins();floor.refreshDevices();apartment.refreshDevices();}});
   const wled=window.wledUI({panel,sendAction,confirmAction,bind,options,reload,val,empty});

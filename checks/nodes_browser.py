@@ -766,12 +766,23 @@ class Browser(baseline.Browser):
     async def test_av_receiver(self):
         await self.check_equipment(True)
 
-    async def check_equipment(self, avr):
+    async def test_printer_status_allows_pause(self):
+        await self.check_equipment(False, interrupt="pause")
+
+    async def test_printer_status_allows_admin_lock(self):
+        await self.check_equipment(False, interrupt="lock")
+
+    async def check_equipment(self, avr, interrupt=None):
         from app.nodes import rpc
         from app.discovery.lan import key
         desk = self.front.desk
         p = "Allgemein"
-        desk.set_policy(p, 4, dict(nodes=4, home=4, cinema=4, adapters=3, house=3, rules=3))
+        desk.set_policy(p, 4, dict(nodes=4, home=4, cinema=4, adapters=3, house=3, rules=3, initiative=4))
+        if interrupt == "pause":
+            from app.initiative.settings import DEFAULT, encode
+            with desk.db:
+                desk.db.execute("INSERT OR REPLACE INTO initiative VALUES(?,1,?,?,0)",
+                                (p, desk.policy.view(p)["epoch"], encode(dict(DEFAULT, simulate=True))))
         desk.discovery.enabled = desk.adapters.enabled = True
         kind, via, title = ("media","SSDP","Heimkino") if avr else ("print3d","mDNS","Werkstattdrucker")
         dev = key(kind, "fake")
@@ -814,6 +825,11 @@ class Browser(baseline.Browser):
                 await page.goto(str(self.site.make_url("/")))
                 await page.fill("#code", code)
                 await page.click("#login button")
+                if interrupt:
+                    await self.check_pending_status(page, title, interrupt)
+                    self.assertEqual(commands, ["status"])
+                    self.assertFalse(errors, errors)
+                    return
                 await ordinary_browser(page)
                 for selector in ("#work","#nodesNav","#deviceSetup summary"):
                     await page.click(selector)
@@ -825,12 +841,35 @@ class Browser(baseline.Browser):
                 await page.select_option("#accessActor", label="Dieser Browser")
                 await page.fill("#accessCode", code)
                 await page.click("#deviceAllow")
-                await page.click('#confirm button[value="yes"]')
-                await page.wait_for_selector("#confirm[open]", state="hidden")
+                await page.wait_for_selector("#confirm[open]")
+                # The grant closes the dialog before the new device list arrives.
+                # Hold that refresh so a fast server cannot hide a lost first click.
+                refreshing = asyncio.Event()
+                resume = asyncio.Event()
+
+                async def hold_refresh(route):
+                    if route.request.method == "GET":
+                        refreshing.set()
+                        await resume.wait()
+                    await route.continue_()
+
+                row = page.locator("#discoveryList .discoveryRow", has_text=title)
+                status = row.get_by_role("button", name="Status lesen")
+                receiver = row.get_by_role("button", name="AV-Receiver", exact=True)
+                await page.route("**/api/desk", hold_refresh)
+                try:
+                    await page.click('#confirm button[value="yes"]')
+                    await asyncio.wait_for(refreshing.wait(), 12)
+                    await expect(status).to_be_disabled()
+                    if avr:
+                        await expect(receiver).to_be_disabled()
+                finally:
+                    resume.set()
+                await expect(page.locator("#desk")).to_have_attribute("aria-busy", "false")
+                await expect(status).to_be_enabled()
                 self.assertEqual(commands, [])
-                row = page.locator("#discoveryList .discoveryRow",has_text=title)
                 if avr:
-                    await row.get_by_role("button", name="AV-Receiver", exact=True).click()
+                    await receiver.click()
                     await expect(page.locator("#preview")).to_contain_text("Stummschalten")
                     self.assertEqual(commands, [])
                     await page.fill("#extraCode", code)
@@ -838,13 +877,52 @@ class Browser(baseline.Browser):
                     await expect(row).to_contain_text("TV · -30 dB · Stumm")
                     self.assertEqual(commands, ["prepare","apply"])
                 else:
-                    await row.get_by_role("button", name="Status lesen").click()
+                    await status.click()
                     await expect(row).to_contain_text("Schicht 82/200")
                     self.assertEqual(commands, ["status"])
                 self.assertTrue(await page.locator("#desk").evaluate("e => e.scrollWidth<=e.clientWidth+1"))
                 self.assertFalse(errors, errors)
             finally:
                 await browser.close()
+
+    async def check_pending_status(self, page, title, interrupt):
+        await page.click("#work")
+        await page.click("#nodesNav")
+        row = page.locator("#discoveryList .discoveryRow", has_text=title)
+        received = asyncio.get_running_loop().create_future()
+        resume = asyncio.Event()
+
+        async def hold_status(route):
+            request = route.request
+            data = request.post_data_json if request.method == "POST" else {}
+            if data.get("action") != "equipment" or data.get("verb") != "status":
+                return await route.continue_()
+            response = await route.fetch()
+            received.set_result(response.status)
+            await resume.wait()
+            await route.fulfill(response=response)
+
+        # Keep the simulated reply in flight until the higher-priority action succeeds.
+        await page.route("**/api/desk", hold_status)
+        try:
+            button = await row.get_by_role("button", name="Status lesen").element_handle()
+            await button.click()
+            self.assertEqual(await asyncio.wait_for(received, 12), 200)
+            if interrupt == "pause":
+                await page.click("#initiativeNav")
+                await page.click("#initQuiet")
+                await expect(page.locator("#initStatus")).to_contain_text("Ruhe bis")
+            else:
+                async with page.expect_response(lambda r: r.url.endswith("/api/personal")
+                                                and r.request.post_data_json == {"action": "endDevices"}) as lock:
+                    await page.click("#deviceAdminLock")
+                self.assertEqual((await lock.value).status, 200)
+                await expect(page.locator("#systemUnlock")).to_be_visible()
+        finally:
+            resume.set()
+        # Wait for the original handler, even if the refresh replaced its row.
+        await page.wait_for_function("b => !b.disabled", arg=button)
+        await expect(row).not_to_contain_text("Schicht 82/200")
 
     async def test_tuya(self):
         from app.nodes import rpc
