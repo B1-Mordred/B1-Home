@@ -188,18 +188,20 @@ window.management=(()=>{
     $("manageHint")?.remove();
   }
   // Focus a lazily populated control once. Never steal focus after another user action.
-  function reveal(section,id,mark){
+  function reveal(section,id,mark,ready=null){
     clearHint();
     const desk=$("desk");
     const current=()=>ticket===mark&&active&&!document.hidden&&desk.open&&desk.dataset.section===section&&
       !document.querySelector("dialog:modal");
     const observer=new MutationObserver(focus);
+    let cancelled=false;
     const stop=()=>{
+      cancelled=true;
       observer.disconnect();
       clearTimeout(timer);
       for(const event of ["pointerdown","keydown"])document.removeEventListener(event,stop,true);
     };
-    const timer=setTimeout(()=>{
+    const timer=ready?null:setTimeout(()=>{
       stop();
       if(!current())return;
       const hint=element("div",undefined,"card");
@@ -216,6 +218,11 @@ window.management=(()=>{
     },prerequisites[id]?900:4000);
     cancelFocus=stop;
     for(const event of ["pointerdown","keydown"])document.addEventListener(event,stop,true);
+    // The device request has its own completion and error handling. A slow list is still valid.
+    if(ready){
+      ready.then(()=>{if(!cancelled)focus();stop();},stop);
+      return;
+    }
     observer.observe(desk,{attributes:true,attributeFilter:["hidden","open","data-section"],subtree:true,childList:true});
     function focus(){
       if(!current()){stop();return;}
@@ -237,7 +244,7 @@ window.management=(()=>{
   }
   function accessPanel(mark,mode,profile=null,media=null){
     const loaded=window.openDeviceAccess(mode,profile,media);
-    if(mode&&!$("controlAccess").hidden)reveal("nodes","accessDevice",mark);
+    if(mode&&!$("controlAccess").hidden)reveal("nodes","accessDevice",mark,loaded);
     else if(!$("deviceCode").closest("[hidden]"))reveal("nodes","deviceCode",mark);
     else reveal("nodes","deviceSetup",mark);
     return loaded;

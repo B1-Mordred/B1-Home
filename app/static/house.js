@@ -145,7 +145,7 @@ window.houseUI=({panel,sendAction,confirmAction,bind,action,reload,val,options,g
       row.append(line);inputs.set(d.id,{mode,color,percent});
     }
     $("haSave").disabled=!rows.length;
-    if(!rows.length)$("haMembers").textContent="Zuerst eine WLED-Leuchte ab Stufe 2 einrichten.";
+    if(!rows.length)$("haMembers").textContent="Zuerst eine WLED-Leuchte mit Gerätegrenze 2 oder höher einrichten.";
   }
   function scene(){
     const members=[];
@@ -207,7 +207,8 @@ window.houseUI=({panel,sendAction,confirmAction,bind,action,reload,val,options,g
       return;
     }
     const devices=model.devices.length,rules=model.rules.filter(r=>r.enabled).length;
-    const mode=s.deviceAdmin?.system?"Admin · manuell":"Bedienung Stufe "+model.level;
+    // The periodic response contains only the project and the current house state.
+    const mode=deviceAccess.system()?"Admin · manuell":"Bedienung Stufe "+model.level;
     $("houseCount").textContent=[devices+(devices===1?" Gerät":" Geräte"),rules+(rules===1?" aktive Regel":" aktive Regeln"),
       mode,"Automatik Stufe "+model.auto].join(" · ");
     $("haPolicy").textContent=model.canLearn?"Lernen aktiv.":"Lernen pausiert oder Gedächtnis nicht freigegeben.";

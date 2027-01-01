@@ -131,6 +131,50 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
             await expect(page.locator("#wDry")).to_be_disabled()
             await expect(page.locator("#initTest")).to_be_disabled()
 
+    async def test_lock_with_3d_preview_open_or_loading(self):
+        import json
+
+        desk = self.front.desk
+        desk.partner.enabled = True
+        content = json.dumps(dict(parts=[dict(name="Lager", shape="box", size=[80, 60, 7])]))
+        async with self.manual_admin() as (page, _):
+            source = Path(desk.files.root) / self.p / "Basis.json"
+            source.write_text(content)
+            other = source.with_name("Variante.json")
+            other.write_text(content.replace("[80,", "[90,"))
+            await self.visit_admin_section(page, "partner")
+            await expect(page.locator("#studioSizes")).to_contain_text("80 mm")
+            arrived, release, done = asyncio.Event(), asyncio.Event(), asyncio.Event()
+
+            async def delay(route):
+                request = route.request
+                if request.method == "POST" and request.post_data_json.get("verb") == "previewModel":
+                    response = await route.fetch()
+                    arrived.set()
+                    try:
+                        await asyncio.wait_for(release.wait(), timeout=12)
+                        await route.fulfill(response=response)
+                    finally:
+                        done.set()
+                else:
+                    await route.continue_()
+
+            await page.route("**/api/desk", delay)
+            await page.select_option("#studioFile", "Variante.json")
+            try:
+                await asyncio.wait_for(arrived.wait(), timeout=8)
+                await expect(page.locator("#studio")).to_be_visible()
+                await page.click("#manageOpen")
+                await page.click("#manageAdminLock")
+                await page.wait_for_function("() => !deviceAccess.active()")
+            finally:
+                release.set()
+            await asyncio.wait_for(done.wait(), timeout=5)
+            await expect(page.locator("#studio")).to_be_hidden()
+            await expect(page.locator("#studioFile")).to_be_empty()
+            await expect(page.locator("#studioSizes")).to_be_empty()
+            self.assertEqual(source.read_text(), content)
+
     async def test_admin_assistance_marks_automation_separately(self):
         desk = self.front.desk
         desk.automation = desk.partner.enabled = desk.world.enabled = True
@@ -457,6 +501,28 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
             await expect(page.locator("#newSource")).to_have_value("Selbst geschriebene Zeile")
             await expect(page.locator("#newSource")).to_be_visible()
 
+    async def test_house_refresh_keeps_manual_and_automatic_status_separate(self):
+        desk = self.front.desk
+        desk.house.enabled = desk.automation = True
+        async with self.manual_admin(pin=True) as (page, _):
+            await page.click("#manageOpen")
+            await page.fill("#manageSearch", "")
+            await page.click('[data-route="nodes#house"]')
+            title = page.locator("#houseCount")
+            await expect(title).to_contain_text("Admin · manuell")
+            await expect(title).to_contain_text("Automatik Stufe 0")
+            before = await title.inner_text()
+            with desk.db:
+                desk.house.event(self.p, "Testmessung aktualisiert")
+            await expect(page.locator("#haEvents")).to_contain_text("Testmessung aktualisiert", timeout=17000)
+            await expect(title).to_have_text(before)
+            await expect(page.locator("#haTest")).to_be_enabled()
+            self.assertEqual(desk.house.auto(self.p), 0)
+            await page.click("#manageOpen")
+            await page.click("#manageAdminLock")
+            await expect(page.locator("#haTest")).to_be_hidden()
+            await expect(title).not_to_contain_text("Admin · manuell")
+
     async def test_house_disabling_learning_does_not_offer_automation_at_zero(self):
         desk = self.front.desk
         desk.house.enabled = True
@@ -591,6 +657,50 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
                 self.assertFalse(await page.evaluate("deviceAccess.active()"))
             finally:
                 await browser.close()
+
+    async def test_device_access_waits_for_slow_list_and_respects_new_focus(self):
+        desk = self.front.desk
+        desk.discovery.enabled = desk.adapters.enabled = True
+        desk.discovery.path = Path(self.temp.name) / "devices.json"
+        async with self.manual_admin(width=390) as (page, _):
+            arrived, release = asyncio.Event(), asyncio.Event()
+
+            async def delay(route):
+                request = route.request
+                if request.method == "POST" and request.post_data_json.get("action") == "deviceRights":
+                    response = await route.fetch()
+                    arrived.set()
+                    await asyncio.wait_for(release.wait(), timeout=20)
+                    await route.fulfill(response=response)
+                else:
+                    await route.continue_()
+
+            await page.route("**/api/desk", delay)
+            for interact in (False, True):
+                arrived.clear()
+                release.clear()
+                await page.click("#manageOpen")
+                await page.fill("#manageSearch", "Gerät bedienen")
+                await page.press("#manageSearch", "Enter")
+                try:
+                    await asyncio.wait_for(arrived.wait(), timeout=8)
+                    if interact:
+                        await page.focus("#discoverySearch")
+                        await page.keyboard.type("Tisch")
+                    else:
+                        # The generic unavailable hint would appear after four seconds.
+                        await page.wait_for_timeout(4500)
+                        await expect(page.locator("#manageHint")).to_have_count(0)
+                finally:
+                    release.set()
+                await expect(page.locator("#accessDevice")).to_be_visible()
+                await expect(page.locator("#desk")).not_to_have_attribute("aria-busy", "true")
+                await expect(page.locator("#manageHint")).to_have_count(0)
+                if interact:
+                    await expect(page.locator("#discoverySearch")).to_be_focused()
+                    await expect(page.locator("#discoverySearch")).to_have_value("Tisch")
+                else:
+                    await expect(page.locator("#accessDevice")).to_be_focused()
 
     async def test_admin_search_exact_titles_and_device_focus(self):
         desk = self.front.desk
@@ -769,7 +879,7 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
                 await page.fill("#discoveryName", "Tisch")
                 await page.fill("#discoveryRoom", "Labor")
                 await page.click("#discoverySave")
-                await page.fill("#extraCode", self.code)
+                await page.fill("#extraCode", self.code if system else pin)
                 await page.click('#confirm button[value="yes"]')
                 await expect(page.locator("#shPair")).to_be_visible()
                 await expect(page.locator("#shDirectory")).to_be_hidden()
@@ -778,7 +888,7 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
                 self.assertFalse(calls)
                 await page.click("#shPair")
                 await expect(page.locator("#preview")).to_contain_text("Kein Schaltbefehl")
-                await page.fill("#extraCode", self.code)
+                await page.fill("#extraCode", self.code if system else pin)
                 await page.click('#confirm button[value="yes"]')
                 await expect(page.locator("#shInfo")).to_contain_text("S3PL-30110EU")
                 await expect(page.locator("#shOn")).to_be_visible()
