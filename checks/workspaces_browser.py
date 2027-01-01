@@ -243,6 +243,81 @@ class Browser(baseline.Browser):
                 release.set()
                 await browser.close()
 
+    async def test_system_learning_at_zero(self):
+        desk = self.front.desk
+        desk.set_policy("Allgemein", 0, dict.fromkeys(authority.TOOLS, 0))
+        limits = desk.policy.view("Allgemein")
+        code = integration.secret("login")
+        async with async_playwright() as pw:
+            browser = await pw.chromium.launch(headless=True, executable_path=os.getenv("CHROMIUM"),
+                args=["--disable-dev-shm-usage", "--disable-gpu", "--disable-background-networking"])
+            try:
+                page = await browser.new_page(reduced_motion="reduce", viewport=dict(width=390, height=844))
+                page.set_default_timeout(8500)
+                await page.goto(str(self.site.make_url("/")))
+                await page.fill("#code", code)
+                await page.click("#login button")
+                await page.click("#manageOpen")
+                await expect(page.locator("#manageAdminLock")).to_contain_text("Systemadministrator")
+                await page.click('[data-route="@learning"]')
+                await expect(page.locator("#learnStart")).to_be_hidden()
+                await expect(page.locator("#learnSystem")).to_be_visible()
+                await expect(page.locator("#learnSystemExpand")).to_be_hidden()
+
+                async def confirm(button, yes=True):
+                    await page.fill("#learnCode", code)
+                    await page.click(button)
+                    if button == "#learnSystemExpand" or not yes:
+                        await expect(page.locator("#consent")).to_contain_text("Werkzeugstufe 0")
+                    await page.click('#consent button[value="' + ("yes" if yes else "no") + '"]')
+                    await expect(page.locator("#learnCode")).to_have_value("")
+
+                await confirm("#learnSystem", False)
+                await expect(page.locator("#learnGlobal")).to_contain_text("Bereit")
+                await confirm("#learnSystem")
+                await expect(page.locator("#learnGlobal")).to_contain_text("alle Projektstufen")
+                await expect(page.locator("#learningIndicator")).to_contain_text("ganz B1")
+                await expect(page.locator("#learnState")).to_contain_text("Systemweit aktiv")
+                self.assertTrue(await page.evaluate("""async () => {
+                    const r=await api("chat",{prompt:"Warum ist der Himmel blau?",source:"typed",skipAutoSearch:true});
+                    await r.text();
+                    return r.ok;
+                }"""))
+                await page.click("#learnRefresh")
+                await expect(page.locator("#learnState")).to_contain_text("1 Beitrag im laufenden Zeitraum")
+                await expect(page.locator("#learnState")).to_contain_text("Browsersprache braucht")
+                await confirm("#learnSystemReport")
+                await expect(page.locator("#learnReport")).to_contain_text("1 Vorgang · 1 Dialogpaar")
+                await expect(page.locator("#learnPairs")).to_contain_text("Warum ist der Himmel blau?")
+                await confirm("#learnSystem")
+                await expect(page.locator("#learnGlobal")).to_contain_text("Pausiert")
+                await expect(page.locator("#learnReport")).to_be_empty()
+
+                # An earlier browser confirmed only the original, level-dependent scope.
+                await page.evaluate("""async code => {
+                    const s=(await (await api("status")).json()).dialogLearning;
+                    await api("desk",{action:"dialogLearning",project:s.project,verb:"systemStart",
+                        code,revision:s.master.revision,confirm:true});
+                    await refresh();
+                }""", code)
+                await expect(page.locator("#learnGlobal")).to_contain_text("bisherige Freigabe")
+                await expect(page.locator("#learnSystemReport")).to_be_hidden()
+                await confirm("#learnSystemExpand", False)
+                await expect(page.locator("#learnState")).to_contain_text("Erfassung hier gesperrt")
+                await confirm("#learnSystemExpand")
+                await expect(page.locator("#learnGlobal")).to_contain_text("alle Projektstufen")
+                await expect(page.locator("#learnSystemExpand")).to_be_hidden()
+                await confirm("#learnSystemReport")
+                await expect(page.locator("#learnReport")).to_contain_text("systemweiter Lauf")
+                await page.click("#manageOpen")
+                await page.click("#manageAdminLock")
+                await expect(page.locator("#learnReport")).to_be_empty()
+                await expect(page.locator("#learnSystemReport")).to_be_hidden()
+                await expect(page.locator("#learnSystem")).to_be_hidden()
+                self.assertEqual(desk.policy.view("Allgemein"), limits)
+            finally:
+                await browser.close()
+
     async def test_management(self):
         desk = self.front.desk
         desk.set_policy("Allgemein", 4, dict.fromkeys(authority.TOOLS, 4))

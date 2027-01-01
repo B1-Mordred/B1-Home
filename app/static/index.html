@@ -2243,16 +2243,19 @@
       <section id="learnMaster" hidden aria-labelledby="learnMasterTitle">
         <h3 id="learnMasterTitle">Ganz B1 · Lernmodus</h3>
         <p id="learnGlobal" role="status"></p>
-        <p>Für alle Nutzer und Projekte, auch nach Abmeldung und Neustart. Zugelassene Eingänge sind
-          der lokale Chat, verifizierte Sprache im Browser und an B1-Mikrofonen sowie private Raumterminals.
-          Informiere alle Beteiligten vor dem Start.</p>
-        <p>Ein Start aktiviert gefilterte Fragen und Antworten, Sprachdiagnose, kurze Beispiele,
-          lokale Auswertung mit Detailverarbeitung und den Vergleich im Leerlauf. Die Daten können
-          persönliche Angaben enthalten. Keine Tonaufnahmen. Nur ein Administrator kann ausschalten.</p>
-        <p id="learnProtection">Privatmodus, Notstopp und fehlende Rechte sperren die betroffene Erfassung.
-          Mikrofone, Werkzeuge, Modellrechte und das persönliche Langzeitgedächtnis bleiben unverändert.</p>
+        <p>Für alle Nutzer auf allen Projektstufen, auch Stufe 0. Der Lernmodus bleibt nach Abmeldung
+          und Neustart aktiv, bis ein Administrator ihn ausschaltet. Informiere vorher alle Beteiligten.</p>
+        <p>JARVIS wertet gefilterte Fragen, Antworten und Verarbeitungsdetails lokal aus. Dazu gehören
+          der lokale Chat, verifizierte Sprache mit Gesprächsrecht und freigegebene private Raumterminals.
+          Texte können persönliche Angaben enthalten. Die Diagnose speichert keine Tonaufnahmen.</p>
+        <p id="learnProtection">Privatmodus, Notstopp und gesperrte Eingänge verhindern die jeweilige Erfassung.
+          Mikrofone, Werkzeug- und Modellrechte sowie das persönliche Langzeitgedächtnis bleiben unverändert.
+          Der Modellvergleich im Leerlauf braucht eigene Rechte.</p>
+        <p id="learnAdminHint" hidden>Zur Verwaltung auf jeder Projektstufe mit dem B1-Anmeldecode
+          als Systemadministrator anmelden. Nach einem Neuladen geht das unter Verwaltung → Geräte als Admin.</p>
         <label id="learnAuth">Lokaler Anmeldecode<input id="learnCode" type="password" autocomplete="off"></label>
         <button id="learnSystem" type="button" hidden></button>
+        <button id="learnSystemExpand" type="button" hidden>Auf alle Projektstufen erweitern …</button>
         <button id="learnSystemReport" type="button" hidden>Projektauswertung mit Code öffnen</button>
         <button id="learnSystemErase" type="button" hidden>Systemweite Lerndaten dieses Projekts löschen …</button>
         <small id="learnPersonalPause">Persönliche Läufe können gemeinsam pausiert oder fortgesetzt werden.

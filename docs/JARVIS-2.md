@@ -40,7 +40,7 @@ Wenn die Projektstufe ab 2 gleich bleibt und du ausschließlich Werkzeuggrenzen 
 
 | Einstellung | Was bei einer reinen Erhöhung erhalten bleibt |
 | --- | --- |
-| [Lernmodus](LERNMODUS.md) | Aktueller Lauf, Restlaufzeit und gültige Browserfreigaben. Steigt die wirksame Grenze für Sprachbefehle oder erreichen Aufträge bei gewählter Schattenbewertung neu Stufe 4, endet der Lernlauf. Die Freigabe ist dann je Browser neu zu bestätigen. |
+| [Persönlicher Lernmodus](LERNMODUS.md) | Aktueller Lauf, Restlaufzeit und gültige Browserfreigaben. Steigt die wirksame Grenze für Sprachbefehle oder erreichen Aufträge bei gewählter Schattenbewertung neu Stufe 4, endet der Lernlauf. Die Freigabe ist dann je Browser neu zu bestätigen. |
 | [Standorte](STANDORT.md) | Jedes gültige Profil behält Abrufmodus, Genauigkeit, Routen und Warnungen. Gesperrte oder veraltete Profile fallen auf lokale Nutzung zurück. |
 | [Arbeitszeiten und Planaktualisierung](PHASE-12.md) | Zeiten und gewählte Optionen. Eine abgewählte automatische Planaktualisierung bleibt aus. Eine gewählte Aktualisierung muss schon vorher für Kalender, Aufgaben, Regeln und Aufträge auf 4 erlaubt gewesen sein. |
 | Morgenroutine | Bisherige Uhrzeit, letzter Lauf und gewählte Funktion. Für automatische Dateien müssen auch die Dateirechte bereits ausgereicht haben. |
@@ -54,6 +54,8 @@ Eine Absenkung, ein Wechsel der Projektstufe, ein Stopp oder eine Änderung mit 
 | 2 · Kontrolliert | Explizit gestartete Werkzeuge, aktiviertes Lernen, bestätigte Zeitpläne und einzeln bestätigte Änderungen. Eine bestätigte Regel gilt für die beschriebenen Wiederholungen. |
 | 3 · Rücknehmbar | Zusätzlich neue geprüfte Berichte im eigenen Projekt bei ausgewähltem Ausgabeformat. Nur im festen Unterordner `Ergebnisse` und mit einmaligem Dateinamen. |
 | 4 · Erweitert | Zusätzlich automatische Wahl der Anwendung und eines eindeutig passenden, ausdrücklich erlaubten Skills für die gewählte Datei. Unterbrochene Aufträge dieser Stufe dürfen nach einem Neustart weiterlaufen. |
+
+Ein ausdrücklich für alle Projektstufen bestätigter [systemweiter Lernmodus](LERNMODUS.md) erfasst zugelassene Dialoge auch nach einem Projektstopp. Privatmodus und Notstopp unterbrechen die Erfassung. Zum Beenden wähle **Verwaltung → Lernmodus für Dialoge → Lernmodus für ganz B1 ausschalten**.
 
 **Projekt stoppen** setzt das aktuelle Projekt auf Stufe 0, entzieht offene Bestätigungen, stoppt die Auftragswarteschlange des Projekts und pausiert Regeln und Beobachtungen. Ein bereits ausgelöster externer Abruf lässt sich nicht zurückholen. Änderungen an den Rechten entwerten frühere Auftragsfreigaben. Lege solche Aufträge bei Bedarf neu an. Zum systemweiten Begrenzen `B1_AUTONOMY_MAX=0` bis `4` in `.env` setzen und `./b1 start` ausführen. Die eigenständigen Schalter für Dateiänderungen, Automatik, Skills, Websuche und GitHub bleiben wirksam.
 

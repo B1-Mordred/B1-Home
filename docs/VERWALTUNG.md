@@ -21,7 +21,7 @@ Die Zahlen zählen Navigationsschritte bei bestehender Anmeldung, sichtbaren Rei
 
 | Ziel | Bisheriger Einstieg | Über Verwaltung | Bestätigung einer Änderung |
 | --- | --- | --- | --- |
-| Lernen | Projekte → System → Lernmodus für Dialoge (3) | Lernmodus für Dialoge (2) | Für ganz B1 mit Stufe 4, lokalem Code und Bestätigung starten oder ausschalten. |
+| Lernen | Projekte → System → Lernmodus für Dialoge (3) | Lernmodus für Dialoge (2) | Als Systemadministrator auf jeder Projektstufe mit lokalem Code und Bestätigung verwalten. |
 | Geräte als Admin | Projekte → Geräte (2) | Geräte als Admin (2) | Direkt nach Codeanmeldung. Alternativ mit persönlichem Adminprofil 15 Minuten in diesem Tab. |
 | Gerät zuordnen | Projekte → Geräte → Lokale Geräteeinrichtung (3) | Gerät einrichten (2) | Ein Code für fünf Minuten. Eine bewusste Kopplung oder Verbindungsprüfung bleibt gesondert. |
 | Lagerort | Projekte → Inventar (2) | Inventar und Lagerorte (2) oder JARVIS → Inventar (2) | Keine Bestätigung für die Suche. Buchungen behalten ihre Prüfung. |
@@ -81,8 +81,8 @@ die Übersicht. Bereits zugängliche Widerrufe bleiben auch bei Stufe 0 möglich
 
 ## Lernen verwalten
 
-Wähle **Lernmodus für Dialoge**. Mit Stufe 4 kannst du den Lernmodus für ganz B1 nach Eingabe des lokalen Anmeldecodes starten. Informiere alle Nutzer vor der Bestätigung. Der aktive Lauf gilt auch an freigegebenen Eingängen ohne eigene Browseranmeldung. Die Anzeige nennt gesperrte Erfassung und fehlende Voraussetzungen für den Modellvergleich. Über **Projektauswertung mit Code öffnen** siehst du die gefilterten Daten des aktuell gewählten Projekts.
+Wähle **Lernmodus für Dialoge**. Als Systemadministrator kannst du den Lernmodus für ganz B1 unabhängig von der Projektstufe mit dem lokalen Anmeldecode starten. Bei älteren systemweiten Freigaben wähle **Auf alle Projektstufen erweitern**, wenn auch Dialoge auf Stufe 0 erfasst werden sollen. Informiere alle Nutzer vor der Bestätigung. Der aktive Lauf gilt auch an freigegebenen Eingängen ohne eigene Browseranmeldung. Die Anzeige nennt gesperrte Erfassung und fehlende Voraussetzungen für den Modellvergleich. Über **Projektauswertung mit Code öffnen** siehst du die gefilterten Daten des aktuell gewählten Projekts.
 
-**Lernmodus für ganz B1 ausschalten** verlangt erneut Stufe 4, Code und Bestätigung. Der Schalter bleibt bei Abmeldung, Neustart und geänderten Werkzeuggrenzen gespeichert. Die Einstellungen persönlicher Läufe erweitern sich dadurch nicht.
+**Lernmodus für ganz B1 ausschalten** verlangt erneut Code und Bestätigung. Der Schalter bleibt bei Abmeldung, Neustart und geänderten Werkzeuggrenzen gespeichert. Die Einstellungen persönlicher Läufe erweitern sich dadurch nicht.
 
 **Für ganz B1 pausieren** steht bei ausgeschaltetem systemweitem Lauf zur Verfügung und sperrt die weitere Erfassung und die lokale Diagnose in allen Projekten. Laufzeiten verstreichen weiterhin. Du kannst den Projektlauf stoppen, diesen Browser trennen oder Daten löschen. **Für ganz B1 fortsetzen** lässt nur weiter gültige Einwilligungen wieder wirksam werden. Es startet keinen neuen Projektlauf und meldet keinen weiteren Browser an. Die Pause wird lokal gespeichert. Das Update lässt bestehende Projektentscheidungen und persönliche Zustimmungen bestehen. Details zu [Freigaben, Aufbewahrung und Widerruf](LERNMODUS.md).

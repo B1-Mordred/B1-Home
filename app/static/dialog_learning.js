@@ -1,6 +1,7 @@
 "use strict";
 (() => {
   const panel=$("dialogLearning"), details=$("learningDetails");
+  const count=(n,one,many)=>n+" "+(n===1?one:many);
   $("learningIndicator").onclick=()=>details.showModal();
   let scope=null, version=0, selected=null, reportTimer;
   const labels={
@@ -87,10 +88,13 @@
     const changed=!scope||scope.project!==project||scope.run!==run||scope.active!==s.active||scope.allowed!==s.allowed||scope.system!==system;
     scope={project,run,joined,system,active:s.active,allowed:s.allowed&&!paused,master:s.master,systemVersion:s.systemVersion};
     $("learnMaster").hidden=!s.master;
-    $("learnGlobal").textContent=(paused?"Pausiert für alle Projekte.":"Bereit für freigegebene Projekte.")+
-      (s.master?.canManage?"":" Änderungen nur mit örtlicher Einrichtung auf Stufe 4.");
+    $("learnGlobal").textContent=paused?"Pausiert für alle Projekte.":"Bereit · systemweiter Lernmodus aus.";
+    $("learnAdminHint").hidden=!!s.master?.canManage;
     $("learnSystem").hidden=!s.master?.canManage;
+    $("learnSystem").disabled=!system&&s.diagnosticsReady===false;
     $("learnSystem").textContent=system?"Lernmodus für ganz B1 ausschalten …":"Lernmodus für ganz B1 starten …";
+    $("learnSystemExpand").hidden=!(s.master?.canManage&&system&&s.allLevelsSince==null);
+    $("learnSystemExpand").disabled=s.diagnosticsReady===false;
     $("learnSystemReport").hidden=!(system&&s.active&&s.master?.canManage);
     $("learnSystemErase").hidden=!s.master?.canManage||!(system||s.hasSystemData);
     $("learnToggle").hidden=system||!s.master?.canManage;
@@ -99,21 +103,27 @@
     $("learnAuth").hidden=!!system&&!s.master?.canManage;
     $("learningStop").hidden=!!system;
     if(system)$("learnGlobal").textContent="Systemweit eingeschaltet seit "+time(s.started)+
-      " · bis zum Ausschalten durch einen Administrator. Persönliche Läufe ruhen.";
+      (s.allLevelsSince==null?" · bisherige Freigabe mit Projektgrenzen.":
+        " · alle Projektstufen einschließlich Stufe 0"+(s.allLevelsSince===s.started?"":" seit "+time(s.allLevelsSince))+".")+
+      " Persönliche Läufe ruhen.";
+    if(s.diagnosticsReady===false)$("learnGlobal").textContent+=
+      " Lokale Diagnose nicht verfügbar. Gedächtnis und Skills prüfen.";
     $("learnToggle").textContent=paused?"Für ganz B1 fortsetzen …":"Für ganz B1 pausieren …";
     window.consoleUI.learningState(s);
     panel.hidden=false;
     const end=s.duration ? "bis "+time(s.started+s.duration) : "bis zum Abschalten";
     const what=s.coaching?"Dialoge für lokalen Codex"+(s.detail?" · Detaildiagnose":"")+(s.shadow?" · Modellvergleich angefordert":""):(s.autoText?"mit Textbeispielen":"nur Messwerte")+(s.review?" · Auswertung an":"");
     const state=paused?(s.projectActive?"Global pausiert · Lauf "+end:"Global pausiert · Projekt aus"):
-      !s.allowed?"Gesperrt · Gedächtnis, Planung und Übung ab Stufe 2 prüfen":!s.active?"Aus":(joined?"Hier aktiv":"Hier pausiert")+" · "+end+" · "+what;
+      !s.allowed?"Persönlicher Lauf gesperrt · Gedächtnis, Aufträge und Lernabläufe ab Stufe 2 prüfen":!s.active?"Aus":(joined?"Hier aktiv":"Hier pausiert")+" · "+end+" · "+what;
     const wait=s.shadowBlock==="level"?" · Modellvergleich wartet auf Stufe 4":
+      s.shadowBlock==="scope"?" · Modellvergleich durch Werkzeuggrenzen gesperrt":
       s.shadowBlock==="automation"?" · Automatik aus":s.shadowQueue!=null?" · Warteschlange "+s.shadowQueue:"";
     $("learnState").textContent=project+" · "+state+(s.active&&!joined?" · Hier mit Code freigeben.":"")+
       (s.active&&joined&&!s.voice?" · Sprachgedächtnis aus":"")+(s.remembered?" · Dauerhaft freigegeben":"")+wait;
     if(system)$("learnState").textContent=project+" · "+(s.active?
-      "Systemweit aktiv · Text, bestätigte Sprache und Detaildiagnose · lokale Auswertung"+wait:
-      "Erfassung hier gesperrt · Privatmodus, Notstopp, Gedächtnis, Planung und Übung prüfen.");
+      "Systemweit aktiv · Text und zugelassene Sprache · lokale Detaildiagnose"+wait:
+      "Erfassung hier gesperrt · Privatmodus, Notstopp und lokale Dienste prüfen."+
+        (s.allLevelsSince==null?" Die bisherige Freigabe beachtet Projekt- und Werkzeugstufen.":""));
     if(s.active&&s.speechHint){
       const decoders={nano:"Cohere Nano","2b":"Cohere 2B",whisper:"Whisper"};
       const names=s.speechHint.map(id=>decoders[id]).join(" und ");
@@ -133,11 +143,13 @@
     $("learnOptions").hidden=system||paused||!s.allowed||(s.active&&!joined);
     $("learnStart").hidden=system||paused||!s.allowed||s.active;
     if(s.active&&(joined||system)&&Number.isInteger(s.currentCount)){
-      $("learnState").textContent+=" · "+s.currentCount+" Beiträge im laufenden Zeitraum";
+      $("learnState").textContent+=" · "+count(s.currentCount,"Beitrag","Beiträge")+" im laufenden Zeitraum";
       if(Number.isInteger(s.currentVoiceCount)){
         $("learnState").textContent+=" · davon "+s.currentVoiceCount+" per Sprache";
       }
-      if(s.voice&&s.voiceBrowser===false){
+      if(system&&s.browserSpeechAllowed===false){
+        $("learnState").textContent+=" · Browsersprache braucht das wirksame Gesprächsrecht ab Stufe 2.";
+      }else if(s.voice&&s.voiceBrowser===false){
         $("learnState").textContent+=" · Browser-Stimmprüfung nicht bereit. Diktat zählt hier nicht.";
       }
       if(!s.currentCount&&s.voice)$("learnState").textContent+=" · Noch keine erfasste Eingabe";
@@ -164,7 +176,8 @@
     const names={missing:"Ausfall",speech:"Erkennung",negative:"Negative Bewertung",unclear:"Unklare Antwort",
       correction:"Mögliche Korrektur",busy:"Belegt",slow:"Langsam",...s.issues};
     box.append(element("h3","Lokale Dialogdiagnose"),
-      element("p",s.currentCount+" Vorgänge · "+s.pairs.length+" Dialogpaare · "+s.cases+" Problemgruppen"),
+      element("p",[count(s.currentCount,"Vorgang","Vorgänge"),count(s.pairs.length,"Dialogpaar","Dialogpaare"),
+        count(s.cases,"Problemgruppe","Problemgruppen")].join(" · ")),
       element("small",s.active?"Der lokale Prüflauf kann diese Fälle jetzt lesen.":"Abruf beendet. Die Paare bleiben bis zur Löschung lokal sichtbar."));
     if(s.comparison?.length){
       const history=element("details");
@@ -218,7 +231,8 @@
       bar.setAttribute("aria-label",label(key));
       item.append(bar);bars.append(item);
     }
-    box.append(element("strong",s.count+" Vorgänge · "+summary.corrected+" mögliche Korrekturen · "+
+    box.append(element("strong",count(s.count,"Vorgang","Vorgänge")+" · "+
+      count(summary.corrected,"mögliche Korrektur","mögliche Korrekturen")+" · "+
       summary.positive+" hilfreich · "+summary.negative+" verbessern"),
       bars,
       element("p","Bis zum ersten Text · "+timing(summary.first)),
@@ -332,9 +346,12 @@
     if(await confirmLearning(message)&&scope?.master?.revision===master.revision)
       request(verb,{revision:master.revision,confirm:true});
   }
+  const allLevels="Auch bei Projekt- und Werkzeugstufe 0 werden gefilterte Dialoge und Verarbeitungsdetails aller Nutzer lokal ausgewertet. Das gilt auch an zugelassenen Eingängen ohne eigene Anmeldung und bis zum Ausschalten. Privatmodus, Notstopp und Eingangsrechte bleiben wirksam. Bitte informiere alle Beteiligten.";
   $("learnSystem").onclick=()=>scope?.system?
     systemChange("systemStop","Systemweiten Lernmodus ausschalten? Erfassung und Auswertung enden auf ganz B1. Persönliche Läufe bleiben pausiert."):
-    systemChange("systemStart","Für alle Projekte und Nutzer bis zum Ausschalten aktivieren? Zugelassene Eingänge erfassen auch ohne persönliche Anmeldung gefilterte Dialoge und Verarbeitungsdetails für die lokale Auswertung. Die bisherige Pause endet. Persönliche Läufe ruhen. Bitte informiere alle Beteiligten.");
+    systemChange("systemStartAll","Für alle Projekte starten? Persönliche Läufe ruhen. "+allLevels);
+  $("learnSystemExpand").onclick=()=>systemChange("systemExpand",
+    "Lauf auf alle Projektstufen erweitern? Bisherige Daten bleiben erhalten. "+allLevels);
   $("learnSystemReport").onclick=()=>systemChange("systemReport","Gefilterte Dialoge des aktuellen Projekts hier anzeigen? Achte darauf, dass niemand mitliest.");
   $("learnSystemErase").onclick=()=>systemChange("systemErase","Alle systemweit erfassten Lerndaten im Projekt "+scope.project+" löschen? Der Schalter bleibt unverändert.");
   $("learnToggle").onclick=async()=>{
@@ -367,5 +384,15 @@
     api("desk",{action:"dialogLearning",project:scope.project,verb:"playback",trace,index,result,start,length,
       synthesisMs:Math.round(synthesisMs),playMs:Math.round(playMs)}).catch(()=>{});
   }
-  window.dialogLearning={reset,close,playback,revision:()=>version,status:(s,v)=>{if(v===version)show(s);}};
+  function adminEnded(){
+    // Clear the code, report and any pending confirmation before the next status response.
+    if(scope?.master?.canManage){
+      version++;
+      clear();
+      scope.master={...scope.master,canManage:false};
+      for(const id of ["learnSystem","learnSystemExpand","learnSystemReport","learnSystemErase","learnToggle"])
+        $(id).hidden=true;
+    }
+  }
+  window.dialogLearning={reset,close,playback,adminEnded,revision:()=>version,status:(s,v)=>{if(v===version)show(s);}};
 })();

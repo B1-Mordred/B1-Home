@@ -27,6 +27,7 @@ const deviceAccess=(()=>{
   const clear=(invalidate=false,fromStatus=false)=>{
     if(!fromStatus)selectionVersion++;
     const wasOpen=!!proof;
+    if(system)window.dialogLearning?.adminEnded();
     clearTimeout(timer);
     proof=project="";
     system=false;

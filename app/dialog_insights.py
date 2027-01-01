@@ -79,14 +79,29 @@ def system_grant(db):
         return None
     row = db.execute("""SELECT revision,started,reminded FROM dialog_system WHERE id=1""").fetchone()
     if row and type(row[1]) is int and type(row[2]) is int and master_state(db) == (True, row[0]):
-        return dict(revision=row[0], started=row[1], reminded=row[2])
+        # Older installations and older clients never confirmed collection at every level.
+        extended = None
+        if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='dialog_system_scope'").fetchone():
+            extended = db.execute("SELECT since FROM dialog_system_scope WHERE id=1 AND revision=?",
+                                  (row[0],)).fetchone()
+        since = extended[0] if extended and type(extended[0]) is int and extended[0] >= row[1] else None
+        return dict(revision=row[0], started=row[1], reminded=row[2], allLevelsSince=since)
     return None
+
+
+def project_allowed(policy, project, grant=None):
+    """Only explicit system diagnostics can be independent of AI autonomy."""
+    if policy.stopped:
+        return False
+    if grant and grant.get("allLevelsSince") is not None:
+        return True
+    return all(policy.limit(project, tool) >= 2 for tool in ("memory", "plan", "practice"))
 
 
 def eligible(db, now, maximum):
     """One current, independently authorized window per project, newest events first."""
     from . import authority
-    if maximum < 2 or not db.execute("SELECT 1 FROM sqlite_master WHERE name='dialog_runs'").fetchone():
+    if not db.execute("SELECT 1 FROM sqlite_master WHERE name='dialog_runs'").fetchone():
         return
     if not master_state(db)[0]:
         return
@@ -94,7 +109,7 @@ def eligible(db, now, maximum):
         return
     grant = system_grant(db)
     if grant:
-        if grant["started"] > now:
+        if (grant["allLevelsSince"] or grant["started"]) > now:
             return
         runs = db.execute("""SELECT project,run,epoch,first_event,1 AS system,1 AS coaching,
                              1 AS review,NULL AS prior_event FROM dialog_system_windows
@@ -111,8 +126,7 @@ def eligible(db, now, maximum):
         policy.stopped = False
         policy.rules = {p: (n, json.loads(tools), e) for n, tools, e in db.execute(
             "SELECT level,tools,epoch FROM authority WHERE project=?", (p,))}
-        if run["epoch"] != policy.view(p)["epoch"] or any(
-                policy.limit(p, t) < 2 for t in ("memory", "plan", "practice")):
+        if run["epoch"] != policy.view(p)["epoch"] or not project_allowed(policy, p, grant):
             continue
         events = [dict(json.loads(raw), id=i) for i, raw in db.execute(
             """SELECT id,data FROM dialog_events WHERE project=? AND id>? AND stamp>? AND stamp<=?
@@ -147,8 +161,6 @@ def local_read(reader, empty):
             ("B1_MEMORY_ENABLED", "B1_SKILLS_ENABLED", "B1_WORKBENCH_ENABLED"))):
         return empty
     limit = authority.level(int(os.getenv("B1_AUTONOMY_MAX", "4")))
-    if limit < 2:
-        return empty
     with closing(storage.sealed("file:/state/memory.sqlite?mode=ro", storage.MASTER, uri=True, timeout=2)) as db:
         db.execute("PRAGMA query_only=ON")
         # Don't return a stale snapshot after a concurrent withdrawal, deletion or expiry.

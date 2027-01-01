@@ -47,6 +47,8 @@
 #manageEmpty{text-align:center}
 #learnMaster,#accessState:not(:empty){border:1px solid #38675f;border-radius:12px;padding:14px;background:#0c282d;margin:.8rem 0}
 #learnMaster h3{margin:0}
+#desk #learnMaster p{white-space:normal}
+#desk #learnMaster button{max-width:100%;white-space:normal;overflow-wrap:anywhere}
 #learnMaster small{display:block;max-width:65ch;line-height:1.55;margin-bottom:12px}
 #deviceChoices select,#accessPurposeLabel{max-width:100%}
 #deviceChoices .accessFields{display:flex;flex-wrap:wrap;gap:.75rem;align-items:end;margin:12px 0}

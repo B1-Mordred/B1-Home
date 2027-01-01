@@ -8,15 +8,18 @@ from time import monotonic
 
 from . import authority, browser_access, memory, public_lookup, storage
 from . import dialog_coach as coach, dialog_runtime, dialog_detail
-from .dialog_insights import ROUTES, master_state, stats, system_grant
+from .dialog_insights import ROUTES, master_state, project_allowed, stats, system_grant
 
 DAY = 86400
 DURATIONS = (1800, 7200, 28800, DAY, 7*DAY, 0)
 TABLES = ("dialog_runs", "dialog_events", "dialog_examples", "dialog_pairs", "dialog_options", "dialog_traces", "dialog_changes", "dialog_rejections")
 PENDING = ("dialogJobs","dialogPrevious","dialogAudio","dialogShadow","speechHint")
+SYSTEM_ACTIONS = {"systemStart", "systemStartAll", "systemExpand", "systemStop", "systemReport", "systemErase"}
 PROJECT_SCHEMA = """
 CREATE TABLE IF NOT EXISTS dialog_system(id INTEGER PRIMARY KEY CHECK(id=1),
     revision TEXT NOT NULL, started INTEGER NOT NULL, reminded INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS dialog_system_scope(id INTEGER PRIMARY KEY CHECK(id=1),
+    revision TEXT NOT NULL, since INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS dialog_system_windows(project TEXT PRIMARY KEY, revision TEXT NOT NULL,
     run TEXT NOT NULL, epoch INTEGER NOT NULL, first_event INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS dialog_runs(project TEXT PRIMARY KEY, run TEXT, epoch INTEGER,
@@ -112,15 +115,15 @@ class DialogLearning:
             self.db.execute("""UPDATE dialog_runs SET active=0
                 WHERE active=1 AND (started>? OR (duration>0 AND started+duration<=?))""",(now,now))
 
-    def allowed(self,p):
+    def allowed(self,p,grant=None):
         return bool(self.d.front.mind.learn and not self.d.front.remote and not self.d.initiative.private(p)
-                    and all(self.d.policy.limit(p,t)>=2 for t in ("memory","plan","practice")))
+                    and project_allowed(self.d.policy,p,grant))
 
     def master(self,p,s):
         # A pause does not change run eligibility, deadlines or browser consent.
         enabled,revision=master_state(self.db)
         return dict(enabled=enabled,revision=revision,
-                    canManage=bool(revision and self.d.owner_setup_eligible(p,s)))
+                    canManage=bool(revision and self.d.manual_setup_eligible(p,s)))
 
     def change_master(self,p,s,a):
         if (set(a)!={"action","verb","project","revision","enabled","code","confirm"}
@@ -151,7 +154,7 @@ class DialogLearning:
             keys.add("systemVersion")
         if (set(a)!=keys
                 or a["action"]!="dialogLearning" or a["confirm"] is not True
-                or a["verb"] not in ("systemStart","systemStop","systemReport","systemErase")
+                or verb not in SYSTEM_ACTIONS
                 or not isinstance(a["code"],str) or not master["canManage"]
                 or a["revision"]!=master["revision"]):
             raise ValueError()
@@ -161,7 +164,7 @@ class DialogLearning:
             raise ValueError()
         self.prune()
         if verb=="systemReport":
-            if not grant or not self.allowed(p):
+            if not self.system_active(p):
                 raise ValueError()
             return self.system_report(p,s)
         if verb=="systemErase":
@@ -170,27 +173,41 @@ class DialogLearning:
                 self.db.execute("DELETE FROM dialog_events WHERE project=? AND json_extract(data,'$.system')=1",(p,))
                 self.db.execute("DELETE FROM dialog_rejections WHERE project=? AND run LIKE 'system-%'",(p,))
             return self.state(p,s,True)
-        enable=verb=="systemStart"
-        if bool(grant)==enable or (enable and not self.d.front.mind.learn):
-            raise ValueError()
+        # The old systemStart confirmation only covered projects eligible for personal learning.
+        starting=verb in ("systemStart","systemStartAll")
+        expand=verb=="systemExpand"
+        enable=starting or expand
         now=int(time.time())
+        if starting != (grant is None) or (enable and not self.d.front.mind.learn):
+            raise ValueError()
+        if expand and (grant["allLevelsSince"] is not None or grant["started"]>now):
+            raise ValueError()
         revision=secrets.token_hex(16)
         with self.db:
             # A stop also pauses old personal grants. They can never resume as a side effect.
             if self.db.execute("""UPDATE dialog_master SET enabled=?,revision=?
                     WHERE id=1 AND revision=?""",(enable,revision,a["revision"])).rowcount!=1:
                 raise ValueError()
-            self.db.execute("DELETE FROM dialog_system_windows")
+            if expand:
+                # Preserve the original reporting ranges. The new revision invalidates pending turns.
+                self.db.execute("UPDATE dialog_system_windows SET revision=? WHERE revision=?",
+                                (revision,grant["revision"]))
+            else:
+                self.db.execute("DELETE FROM dialog_system_windows")
             self.db.execute("DELETE FROM dialog_system")
+            self.db.execute("DELETE FROM dialog_system_scope")
             if enable:
-                self.db.execute("INSERT INTO dialog_system VALUES(1,?,?,?)",(revision,now,now))
+                started=grant["started"] if expand else now
+                self.db.execute("INSERT INTO dialog_system VALUES(1,?,?,?)",(revision,started,now))
+                if expand or verb=="systemStartAll":
+                    self.db.execute("INSERT INTO dialog_system_scope VALUES(1,?,?)",(revision,now))
         for session in self.d.front.sessions.values():
             self.interrupt(session)
         return self.state(p,s,True)
 
     def system_window(self,p,*,create=False):
         grant=system_grant(self.db)
-        if not grant or not self.allowed(p) or grant["started"]>int(time.time()):
+        if not grant or not self.system_active(p,grant):
             return None
         epoch=self.d.policy.view(p)["epoch"]
         row=self.db.execute("""SELECT run,first_event FROM dialog_system_windows
@@ -203,12 +220,16 @@ class DialogLearning:
             with self.db:
                 self.db.execute("INSERT OR REPLACE INTO dialog_system_windows VALUES(?,?,?,?,?)",
                                 (p,grant["revision"],row[0],epoch,row[1]))
+        # A diagnostic grant must never make an additional model call possible.
         return dict(project=p,run=row[0],first_event=row[1],system=True,epoch=epoch,
-                    master=grant,review=True,autoText=True,coaching=True,detail=True,shadow=True)
+                    master=grant,review=True,autoText=True,coaching=True,detail=True,
+                    shadow=project_allowed(self.d.policy,p))
 
-    def system_active(self,p):
-        grant=system_grant(self.db)
-        return bool(grant and grant["started"]<=int(time.time()) and self.allowed(p))
+    def system_active(self,p,grant=None):
+        if grant is None:
+            grant=system_grant(self.db)
+        return bool(grant and (grant["allLevelsSince"] or grant["started"])<=int(time.time())
+                    and self.allowed(p,grant))
 
     def leave_project(self,p,s):
         if system_grant(self.db) or self.browsers and self.browsers.has_learning(project=p):
@@ -360,17 +381,23 @@ class DialogLearning:
 
     def state(self,p,s,details=False):
         row=self.current(p)
-        allowed=self.allowed(p)
         master=self.master(p,s)
         grant=system_grant(self.db)
+        allowed=self.allowed(p,grant)
         if grant:
             # Collection is independent of permission to read the project history.
             from .dialog_shadow import blocked
-            active=allowed and grant["started"]<=int(time.time())
+            active=self.system_active(p,grant)
+            shadow_block=blocked(self.d,p) if active else ""
+            if active and not shadow_block and not project_allowed(self.d.policy,p):
+                shadow_block="scope"
             result=dict(project=p,master=master,system=True,active=active,allowed=allowed,
+                        diagnosticsReady=bool(self.d.front.mind.learn),
+                        allLevelsSince=grant["allLevelsSince"],
+                        browserSpeechAllowed=active and self.d.policy.limit(p,"speakers")>=2,
                         run="",joined=False,remembered=False,canRemember=False,projectActive=False,
                         started=grant["started"],duration=0,autoText=True,review=True,coaching=True,
-                        detail=True,shadow=True,voice=active,shadowBlock=blocked(self.d,p) if active else "",
+                        detail=True,shadow=True,voice=active,shadowBlock=shadow_block,
                         reminder=time.time()-grant["reminded"]>=DAY)
             if active and master["canManage"]:
                 window=self.system_window(p)
@@ -386,6 +413,7 @@ class DialogLearning:
         active=project_active and master["enabled"]
         joined=consent and master["enabled"]
         result=dict(project=p,run=run,master=master,projectActive=project_active,
+                    diagnosticsReady=bool(self.d.front.mind.learn),
                     active=active,joined=joined,allowed=allowed,
                     duration=row.get("duration"),started=row.get("started"),autoText=bool(row.get("auto_text")),
                     review=bool(row.get("review")),coaching=bool(row.get("coaching")),voice=bool(s.get("voiceMemory")),reminder=bool(active and not row["duration"]
@@ -429,7 +457,7 @@ class DialogLearning:
                 or not self.d.front.session_valid(s)):
             raise ValueError()
         verb=a["verb"]
-        if verb in ("systemStart","systemStop","systemReport","systemErase"):
+        if verb in SYSTEM_ACTIONS:
             return self.system_action(p,s,a)
         if verb=="master":
             return self.change_master(p,s,a)
@@ -628,7 +656,7 @@ class DialogLearning:
         state=self.state(p,s)
         if state.get("system") and state["active"] and not s.get("private") and s.get("project")==p:
             if window:=self.system_window(p):
-                state.update(joined=True,run=window["run"])
+                state.update(joined=True,run=window["run"],shadow=window["shadow"])
         return state
 
     def begin_input(self,p,source,check,*,voice=True):

@@ -857,11 +857,14 @@ class Desk:
                         effect=reason+" erfordern eine neue Lernfreigabe.\n"+effect
                     effect=("Nur bereits gültige Einstellungen bleiben im bestätigten Umfang erhalten. "
                             "Gesperrte Standortoptionen werden deaktiviert.\n"+effect)
-                if dialog_learning.system_grant(self.db):
-                    effect=effect.replace("Der Lernmodus endet","Der persönliche Lernmodus endet").replace(
+                if grant:=dialog_learning.system_grant(self.db):
+                    effect=effect.replace("Aktiver Lernmodus","Aktiver persönlicher Lernmodus").replace(
+                        "Der Lernmodus endet","Der persönliche Lernmodus endet").replace(
                         "eine neue Lernfreigabe","eine neue persönliche Lernfreigabe")
-                    effect=("Der systemweite Lernmodus bleibt eingeschaltet. Die Erfassung folgt den neuen "
-                            "Projektgrenzen und den zugelassenen Eingängen.\n"+effect)
+                    scope=("Die Erfassung gilt für alle Projektstufen, auch Stufe 0. Eingangsrechte bleiben wirksam."
+                           if grant["allLevelsSince"] is not None else
+                           "Die Erfassung folgt den neuen Projektgrenzen und den zugelassenen Eingängen.")
+                    effect="Der systemweite Lernmodus bleibt eingeschaltet. "+scope+"\n"+effect
             labels=", ".join(f"{authority.TOOL_NAMES[k]} {v}" for k,v in limits.items())
             detail=f"Autonomie {n}\n{effect}\nObergrenzen {labels}\nBeim Bestätigen prüft JARVIS den zuvor eingegebenen Anmeldecode."
         elif action in ("share","unshare"):
@@ -1354,7 +1357,10 @@ class Desk:
             return {"text":"Globaler Notstopp bereits aktiv."}
         if op=="halt":
             self.set_policy(p,0,self.policy.view(p)["tools"],halt=True)
-            return {"text":"Projekt angehalten. Nur Beobachtung aktiv."}
+            text="Projekt angehalten. Nur Beobachtung aktiv."
+            if self.dialog_learning.system_active(p):
+                text+=" Der systemweite Lernmodus bleibt aktiv. Zum Ausschalten die Verwaltung öffnen."
+            return {"text":text}
         if op=="confirm":
             return await self.confirm(p,s,a)
         if op=="discard":

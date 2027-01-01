@@ -150,7 +150,8 @@ def handle(ctx, session, request):
         if request.topic == "models" and desk.policy.limit(p, "plan", ctx.cap) < 2:
             return "Die Modellwahl braucht mindestens Planungsstufe 2. Nichts geändert."
         if request.topic == "learning" and not desk.dialog_learning.allowed(p):
-            return "Der Lernmodus ist in diesem Projekt gesperrt. Nichts geändert."
+            return ("Der persönliche Lernmodus ist hier gesperrt. Den systemweiten Lernmodus verwaltet "
+                    "ein Systemadministrator mit Anmeldecode. Nichts geändert.")
         if request.topic == "speech" and "context" not in ctx.rights:
             return "Für Sprachoptimierung fehlen die Gesprächsrechte. Nichts geändert."
         hint, ctx.setting = navigation(hub.front, session, request.topic, ctx)

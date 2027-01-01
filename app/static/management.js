@@ -5,7 +5,7 @@ window.management=(()=>{
   const groups=["Alle","System","Geräte und Räume","Inventar","Nutzer und Rechte","Arbeit und Automatik"];
   // Group, scope, label, search text, destination (setting, workspace#anchor or local action).
   const choices=[
-    [1,"Ganz B1 · Projekt","Lernmodus für Dialoge","Systemweit starten und beenden, lokale Auswertung und persönliche Freigaben.","@learning"],
+    [1,"Ganz B1 · Projekt","Lernmodus für Dialoge","Auf allen Projektstufen starten und beenden, lokale Gesprächsauswertung und persönliche Freigaben.","@learning"],
     [2,"Systemadministrator · Persönliche Stufe 4","Geräte als Admin","Mit B1-Anmeldecode direkt bedienen oder persönlichen Code verwenden. Die KI-Rechte bleiben gleich.","nodes#deviceAdmin"],
     [2,"Gerät","Gerät einrichten","Zuordnung, Kopplung und Gerätegrenzen prüfen.", "nodes#deviceSetup"],
     [3,"Projekt","Inventar und Lagerorte","Nach Artikeln, Codes und Lagerorten suchen. Bestände und Buchungen.","inventory#invSearch"],
@@ -307,7 +307,9 @@ window.management=(()=>{
     context.admin=s.deviceAdmin;
     const d=s.dialogLearning;
     context.learning=!d?"":d.system?(d.active?"Systemweit aktiv":"Systemweit an · hier gesperrt"):
-      d.master?.enabled===false?"Ganz B1 pausiert":!d.allowed?"Projekt gesperrt · Autonomie prüfen":
+      d.diagnosticsReady===false?"Gedächtnis und Skills prüfen":
+      d.master?.enabled===false?"Ganz B1 pausiert":!d.allowed?
+        (d.master?.canManage?"Systemweit starten möglich · persönlicher Lauf gesperrt":"Persönlicher Lauf gesperrt"):
       !d.active?"Projekt aus":d.joined?"In diesem Browser aktiv":"Hier fehlt die persönliche Freigabe";
     context.system=s.stopped?"Notstopp aktiv":s.remote?"Externer Hub":"Lokal auf B1";
     context.web=s.webEnabled?(s.search?"Bereit":"Nicht bereit"):"Aus";
