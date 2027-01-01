@@ -684,6 +684,94 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
             finally:
                 await browser.close()
 
+    async def open_manual(self, page):
+        await page.click("#manageOpen")
+        await page.fill("#manageSearch", "Gerät bedienen")
+        await page.click('[data-route="!manual"]')
+
+    async def choose_knowledge(self, page):
+        if await page.locator("#groupSelect").is_visible():
+            await page.locator("#groupSelect").select_option(label="Projektarbeit")
+        else:
+            await page.locator("#projectGroups button", has_text="Projektarbeit").click()
+        await page.click('[data-panel="sources"]')
+        await expect(page.locator("#desk")).to_have_attribute("data-section", "sources")
+
+    async def test_device_list_failure_reaches_its_destination_only(self):
+        desk = self.front.desk
+        desk.discovery.enabled = desk.adapters.enabled = True
+        desk.discovery.path = Path(self.temp.name) / "devices.json"
+        async with self.manual_admin() as (page, _):
+            arrived, release = asyncio.Event(), asyncio.Event()
+            explanation = "Geräteliste konnte nicht geladen werden."
+
+            async def fail(route):
+                request = route.request
+                if request.method == "POST" and request.post_data_json.get("action") == "deviceRights":
+                    self.assertEqual(request.post_data_json["verb"], "list")
+                    arrived.set()
+                    await asyncio.wait_for(release.wait(), timeout=20)
+                    await route.fulfill(status=503, json={"error": {"message": explanation}})
+                else:
+                    await route.continue_()
+
+            await page.route("**/api/desk", fail)
+            for start in ("closed", "open", "switch"):
+                arrived.clear()
+                release.clear()
+                if start == "switch":
+                    await page.click("#deskClose")
+                await self.open_manual(page)
+                await asyncio.wait_for(arrived.wait(), timeout=10)
+                try:
+                    if start == "switch":
+                        await self.choose_knowledge(page)
+                finally:
+                    release.set()
+                await expect(page.locator("#desk")).to_have_attribute("aria-busy", "false")
+                if start == "switch":
+                    await expect(page.locator("#deskMessage")).not_to_contain_text(explanation)
+                    await expect(page.locator('[data-panel="sources"]')).to_be_focused()
+                else:
+                    await expect(page.locator("#deskMessage")).to_contain_text(explanation)
+                    await expect(page.locator("#deskMessage")).to_be_focused()
+                    await expect(page.locator("#accessDevice")).to_be_hidden()
+
+    async def test_slow_first_workspace_load_keeps_the_newer_selection(self):
+        desk = self.front.desk
+        desk.discovery.enabled = desk.adapters.enabled = True
+        desk.discovery.path = Path(self.temp.name) / "devices.json"
+        async with self.manual_admin(width=390) as (page, _):
+            arrived, release = asyncio.Event(), asyncio.Event()
+            lists = []
+
+            async def delay(route):
+                request = route.request
+                if request.method == "GET" and not arrived.is_set():
+                    response = await route.fetch()
+                    arrived.set()
+                    await asyncio.wait_for(release.wait(), timeout=20)
+                    await route.fulfill(response=response)
+                else:
+                    if request.method == "POST" and request.post_data_json.get("action") == "deviceRights":
+                        lists.append(request.post_data_json.get("verb"))
+                    await route.continue_()
+
+            await page.route("**/api/desk", delay)
+            await self.open_manual(page)
+            await asyncio.wait_for(arrived.wait(), timeout=10)
+            try:
+                await self.choose_knowledge(page)
+            finally:
+                release.set()
+            await expect(page.locator("#desk")).to_have_attribute("aria-busy", "false")
+            await expect(page.locator("#desk")).to_have_attribute("data-section", "sources")
+            await expect(page.locator('[data-panel="sources"]')).to_be_focused()
+            self.assertEqual(lists, [])
+            await self.open_manual(page)
+            await expect(page.locator("#accessDevice")).to_be_focused()
+            self.assertEqual(lists, ["list"])
+
     async def test_device_access_waits_for_slow_list_and_respects_new_focus(self):
         desk = self.front.desk
         desk.discovery.enabled = desk.adapters.enabled = True

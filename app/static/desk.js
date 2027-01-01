@@ -259,7 +259,8 @@
   }
   async function run(fn,trigger=null){
     if(ctrl)return;
-    const token=new AbortController(),section=sectionVersion;ctrl=token;
+    const token=new AbortController();ctrl=token;
+    token.feedbackSection=sectionVersion;
     token.refresh=fn===reload;
     token.savingPolicy=trigger===$("applyCaps")||trigger===$("panic");
     updateButtons();
@@ -269,7 +270,7 @@
       if(ctrl===token&&!token.superseded)info(answer||"");
     }catch(e){
       // Validation can open the section containing the field that needs correction.
-      if(ctrl===token&&!token.superseded&&(section===sectionVersion||
+      if(ctrl===token&&!token.superseded&&(token.feedbackSection===sectionVersion||
           (e.field instanceof HTMLElement&&panel.contains(e.field)&&e.field.getClientRects().length)))
         info(e.name==="AbortError"?"Abgebrochen":e.message,true,e.field||trigger);
     }
@@ -898,14 +899,18 @@
     }
     openDesk();
     run(async()=>{
-      const mark=epoch;
+      const mark=epoch,request=ctrl;
+      const current=()=>mark===epoch&&ctrl===request&&panel.open&&request.feedbackSection===sectionVersion;
       const warning=await reload();
-      if(mark!==epoch||!panel.open||!state)return;
+      if(!current()||!state)return;
       if(id!=="overview"&&!sections.some(b=>b.dataset.panel===id&&!b.hidden)){
         show("sources");return "Dieser Bereich ist für das Projekt nicht verfügbar.";
       }
+      // Only a deliberate change to the requested area moves the feedback with it.
       show(id);
+      request.feedbackSection=sectionVersion;
       const hint=await onShown?.(state.project);
+      if(!current())return;
       if(focusQueue){
         const card=$("wOrders").querySelector('[data-approval]')||$("wOrders");
         card.scrollIntoView({block:"center"});
