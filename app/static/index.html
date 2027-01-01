@@ -1019,10 +1019,11 @@
           <p>Vergleiche die Kennung am Roboter. Der Netzwerkfund allein bestätigt die Zuordnung nicht.</p>
           <div class="row">
             <button id="vacCheck">Verbindung prüfen</button>
-            <button id="vacBind" disabled>Auf Stufe 2 binden</button>
+            <button id="vacBind" aria-describedby="vacBindHint" disabled>Auf Stufe 2 binden</button>
           </div>
           <p id="vacCheckResult" role="status"></p>
-          <small>Keine Fahrt, kein Ortungston. Bedienung und Automatik brauchen eigene Freigaben.</small>
+          <small id="vacBindHint">Binden startet keine Fahrt und keinen Ortungston. Zum Fahren brauchst du Gerätestufe 3 und eine Bestätigung.
+            Ohne aktiven Adminzugang brauchst du zusätzlich eine Bedienfreigabe. Automatische Regeln gibst du separat frei.</small>
         </div>
       </section>
       <details id="vacPairBox">
