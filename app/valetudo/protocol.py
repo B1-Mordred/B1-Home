@@ -457,6 +457,10 @@ class Feed:
             "percent": sorted(self.percent),
             "state": status,
             "age": round(now - self.values["state"][0]) if status else None,
+            # Report only the age, never substitute the last state for a fresh one.
+            "staleSeconds": int(now - self.values["state"][0])
+            if self.online and "state" in self.values and now - self.values["state"][0] > FRESH
+            else None,
             "battery": fresh.get("battery"),
             "dock": fresh.get("dock"),
             "error": fresh.get("error", ""),

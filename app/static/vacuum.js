@@ -368,7 +368,9 @@ window.vacuumUI=({panel,sendAction,confirmAction,bind,options,reload,val,empty,r
     if(!r)return;
     const reasons=new Set();
     function reason(action,level=3){
-      if(!r.ready)return "Kein aktueller Gerätestatus.";
+      if(!r.ready)return r.staleSeconds!=null?
+        "Kein aktueller Gerätestatus. Auf eine neue MQTT-Meldung warten. Die Bindung bleibt bestehen.":
+        "Kein aktueller Gerätestatus.";
       if(level===3&&!r.control){
         if(r.cap<3)return "Dieser Roboter ist nur bis Gerätestufe "+r.cap+" freigegeben. Zum Fahren ist mindestens 3 nötig.";
         return deviceAccess.controlHint("den Roboter");
@@ -406,7 +408,10 @@ window.vacuumUI=({panel,sendAction,confirmAction,bind,options,reload,val,empty,r
     survey.update(live,floor);
     audio(live);
     const r=live;
-    text("vacState",r.ready?states[r.state]:r.volume!=null?"Fahrstatus veraltet · Lautsprecher verbunden":"Keine aktuelle Verbindung");
+    const stale=Number.isInteger(r.staleSeconds)&&!r.ready;
+    text("vacState",r.ready?states[r.state]:stale?
+      "Fahrstatus veraltet · letzte Meldung vor "+r.staleSeconds+" s"+(r.volume!=null?" · Lautsprecher verbunden":""):
+      "Keine aktuelle Verbindung");
     text("vacVitals",["Stufe "+r.level,r.battery!=null?"Akku "+r.battery+" %":"Akku –",r.ready?"vor "+r.age+" s":"",locationName()].filter(Boolean).join(" · "));
     const valid=t=>r.ready&&r.frame&&t.frame===r.frame;
     const targets=[["start","Gesamte Wohnung"]];

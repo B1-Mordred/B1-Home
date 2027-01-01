@@ -85,6 +85,27 @@ class Sim:
 
 
 class Protocol(unittest.TestCase):
+    def test_expired_motion_is_not_a_disconnect_or_a_new_state(self):
+        f = v.Feed()
+        f.ingest("$state", b"ready")
+        f.ingest(v.STATUS, b"docked")
+        f.values["state"] = (time.monotonic() - v.FRESH - 2, "docked", 1)
+        f.ingest(v.STATUS, b"cleaning", retained=True)
+        f.ingest(v.BATTERY, b"89")
+        stale = f.view()
+        self.assertGreater(stale["staleSeconds"], v.FRESH)
+        self.assertIsNone(stale["state"])
+        self.assertIsNone(stale["age"])
+        self.assertFalse(stale["ready"])
+        self.assertTrue(v.block_reason("start", stale))
+        f.ingest(v.STATUS, b"docked")
+        self.assertTrue(f.view()["ready"])
+        self.assertIsNone(f.view()["staleSeconds"])
+        f.ingest("$state", b"lost")
+        self.assertIsNone(f.view()["staleSeconds"])
+        f.ingest("$state", b"ready")
+        self.assertFalse(f.view()["ready"])
+
     def test_only_live_telemetry_and_trusted_signal(self):
         f = v.Feed()
         f.ingest("$state", b"ready", True)
