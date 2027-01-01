@@ -13,6 +13,8 @@ from .nodes import catalog, rpc
 LINK = Path("/terminal-link")
 SERVICE = "_b1-jarvis._tcp.local."
 PORT = 8843
+IDLE_TIMEOUT = 110
+WRITE_TIMEOUT = 15
 
 
 def select(adapters, selected="", fixed=""):
@@ -65,10 +67,14 @@ async def advertise(name, ip):
             await asyncio.sleep(15)
 
 
-async def copy(reader, writer):
-    while chunk := await asyncio.wait_for(reader.read(32768), 110):
+async def copy(reader, writer, idle):
+    loop = asyncio.get_running_loop()
+    while chunk := await reader.read(32768):
+        if idle.expired():
+            return
+        idle.reschedule(loop.time() + IDLE_TIMEOUT)
         writer.write(chunk)
-        await asyncio.wait_for(writer.drain(), 15)
+        await asyncio.wait_for(writer.drain(), WRITE_TIMEOUT)
 
 
 async def relay(reader, writer, connections, sock):
@@ -81,8 +87,11 @@ async def relay(reader, writer, connections, sock):
     try:
         upstream, out = await asyncio.wait_for(asyncio.open_unix_connection(sock), 3)
         writers.append(out)
-        tasks = [asyncio.create_task(copy(reader, out)), asyncio.create_task(copy(upstream, writer))]
-        await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+        # A long download can keep the client side silent for its entire duration.
+        async with asyncio.timeout(IDLE_TIMEOUT) as idle:
+            tasks = [asyncio.create_task(copy(reader, out, idle)),
+                     asyncio.create_task(copy(upstream, writer, idle))]
+            await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
     except (OSError, TimeoutError):
         pass
     finally:
