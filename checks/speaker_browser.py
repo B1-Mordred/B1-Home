@@ -19,7 +19,7 @@ import test_cameras
 
 class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
     @asynccontextmanager
-    async def manual_admin(self, *, pin=False, width=1280, level=0):
+    async def manual_admin(self, *, pin=False, width=1280, level=0, change=None):
         self.cap(level)
         desk = self.front.desk
         root = Path(self.temp.name) / "synthetic-projects"
@@ -59,6 +59,14 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
                     await expect(page.locator("#deviceAdminPin")).to_have_value("")
                     await expect(page.locator("#deviceAdminTitle")).to_have_text("Systemadministrator")
                 yield page, code if pin else self.code
+                if change is not None:
+                    self.assertIn(change, ("office", "stop"))
+                    policy["epoch"] += 1
+                    if change == "office":
+                        policy["tools"]["office"] = 1
+                    else:
+                        policy["level"] = 0
+                        self.assertTrue(desk.policy.stopped)
                 self.assertEqual(desk.policy.view(self.p), policy)
                 self.assertFalse(errors)
             finally:
@@ -387,6 +395,105 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
             await expect(pins).to_have_count(1)
             await page.evaluate("deviceAccess.lock()")
             self.assertEqual(await pins.count(), 0)
+
+    async def open_office(self, page):
+        await self.visit_admin_section(page, "apps")
+        await page.click("details:has(#officeBody) > summary")
+        await page.fill("#officeTitle", "Eigener Titel")
+        await page.fill("#officeBody", "Eigener Text")
+
+    async def test_policy_change_while_teaching_keeps_separate_inputs(self):
+        desk = self.front.desk
+        async with self.manual_admin(level=2, change="office") as (page, _):
+            await ordinary_browser(page)
+            await self.prepare_table(page)
+            await page.click("#workSetup > summary")
+            await page.fill("#wTitle", "Eigener Auftrag")
+            await self.open_office(page)
+            await self.visit_admin_section(page, "controlCenter")
+            await expect(page.locator("#demoActive")).to_be_visible()
+            desk.set_policy(self.p, 2, dict(desk.policy.view(self.p)["tools"], office=1))
+            await page.evaluate("refresh()")
+            await expect(page.locator("#deskMessage")).to_contain_text("Lernfreigabe")
+            await expect(page.locator("#demoCells")).to_be_empty()
+            await expect(page.locator("#wTitle")).to_have_value("Eigener Auftrag")
+            await self.visit_admin_section(page, "apps")
+            await expect(page.locator("#officeBody")).to_have_value("Eigener Text")
+            await expect(page.locator("#officeTitle")).to_have_value("Eigener Titel")
+            self.assertFalse(desk.board.state(self.p)["orders"])
+
+    async def test_policy_change_keeps_own_office_text_after_pin(self):
+        desk = self.front.desk
+        async with self.manual_admin(pin=True, level=2, change="office") as (page, _):
+            await self.open_office(page)
+            await page.fill("#productName", "Beispiel")
+            await page.check("#officeAdd")
+            await page.select_option("#appPath", "Farbe.txt")
+            desk.set_policy(self.p, 2, dict(desk.policy.view(self.p)["tools"], office=1))
+            await page.evaluate("refresh()")
+            await expect(page.locator("#deskMessage")).to_contain_text("Entwurf bleibt")
+            await expect(page.locator("#officeTitle")).to_have_value("Eigener Titel")
+            await expect(page.locator("#officeBody")).to_have_value("Eigener Text")
+            await expect(page.locator("#officeAdd")).not_to_be_checked()
+            await expect(page.locator("#productName")).to_have_value("")
+            self.assertFalse(await page.evaluate("deviceAccess.active()"))
+
+    async def test_policy_change_drops_transferred_office_text(self):
+        from app import visioncheck
+
+        async def desktop(job):
+            return dict(image=visioncheck.tile((10,20,30)), texts=dict(editor=job["editor"], notes="Notiz"))
+
+        desk = self.front.desk
+        with patch("app.flows.worker", side_effect=desktop):
+            async with self.manual_admin(level=2, change="office") as (page, _):
+                await self.open_office(page)
+                await page.fill("#officeBody", "")
+                await page.click("#desktopPanel > summary")
+                await page.select_option("#appPath", "Farbe.txt")
+                await page.click("#startDesktop")
+                await page.wait_for_selector("#desktopImage:not([hidden])")
+                await page.click("#editorToDoc")
+                await expect(page.locator("#officeBody")).to_have_value("Späte Antwort")
+                await page.press("#officeBody", "End")
+                await page.press("#officeBody", "x")
+                await expect(page.locator("#officeBody")).to_have_value("Späte Antwortx")
+                desk.set_policy(self.p, 2, dict(desk.policy.view(self.p)["tools"], office=1))
+                await page.evaluate("refresh()")
+                await expect(page.locator("#deskMessage")).to_contain_text("Entwurf bleibt")
+                await expect(page.locator("#officeTitle")).to_have_value("Eigener Titel")
+                await expect(page.locator("#officeBody")).to_have_value("")
+                await expect(page.locator("#desktopImage")).to_be_hidden()
+
+    async def test_emergency_clears_own_office_text(self):
+        desk = self.front.desk
+        async with self.manual_admin(level=2, change="stop") as (page, _):
+            await self.open_office(page)
+            desk.initiative.emergency(self.p)
+            await page.evaluate("refresh()")
+            await expect(page.locator("#allStop")).to_contain_text("Stopp aktiv")
+            await expect(page.locator("#desk")).to_be_hidden()
+            await expect(page.locator("#officeTitle")).to_have_value("")
+            await expect(page.locator("#officeBody")).to_have_value("")
+
+    async def test_private_mode_clears_own_office_text(self):
+        await self.check_office_scope(True)
+
+    async def test_new_project_clears_own_office_text(self):
+        await self.check_office_scope(False)
+
+    async def check_office_scope(self, private):
+        async with self.manual_admin(level=2) as (page, _):
+            await ordinary_browser(page)
+            await self.open_office(page)
+            # Simulate another tab changing this synthetic session.
+            for session in self.front.sessions.values():
+                if session.get("deviceBrowser"):
+                    session.update(private=private, project=self.p if private else "Zweites")
+            await page.evaluate("refresh()")
+            await expect(page.locator("#desk")).to_be_hidden()
+            await expect(page.locator("#officeTitle")).to_have_value("")
+            await expect(page.locator("#officeBody")).to_have_value("")
 
     async def test_transferred_desktop_text_is_cleared_on_lock(self):
         from app import visioncheck

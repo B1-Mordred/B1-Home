@@ -16,6 +16,16 @@ window.boardUI=({panel,sendAction,confirmAction,action,bind,options,block,reload
   const done=["Abgebrochen","Übernommen","Abgelaufen","Erledigt"];
   let initial=true,selected=null,timer=null,first="",state=null;
   let orderLimit=0,adminLesson=false;
+  // Imported titles and suggested steps stay bound to the old permission.
+  // Clearing a field allows a new, independently typed draft.
+  const inherited=new Set();
+  for(const id of ["wTitle","wSteps"])$(id).addEventListener("input",()=>{
+    if(!val(id))inherited.delete(id);
+  });
+  function ownText(){
+    const typed=["wTitle","wCriteria","wSteps"].filter(id=>val(id)&&!inherited.has(id));
+    return typed.length?typed.map(id=>[id,val(id)]):null;
+  }
   const hideReading=()=>{$("wReading").hidden=true;selected=null;empty("wRead","wRelation","wReadingTitle");};
   const endDemo=()=>{
     adminLesson=false;
@@ -25,7 +35,7 @@ window.boardUI=({panel,sendAction,confirmAction,action,bind,options,block,reload
     for(const id of ["demoText","demoResult","demoName"])$(id).value="";
   };
   function reset(){
-    initial=true;state=null;orderLimit=0;endDemo();hideReading();hideEvents();
+    inherited.clear();initial=true;state=null;orderLimit=0;endDemo();hideReading();hideEvents();
     empty("standingCount","standingPlan","standingOrders","standingDraft");
     $("standingText").value=$("standingExample").value="";
     $("standingQuiet").checked=$("standingRestart").checked=false;
@@ -46,7 +56,7 @@ window.boardUI=({panel,sendAction,confirmAction,action,bind,options,block,reload
     const result=await sendAction("confirm",{token:pre.token,code});
     if(verb==="learn"||verb==="erase"||verb==="forget"||verb==="forgetLesson")endDemo();
     if(verb==="create"){
-      $("workSetup").open=false;
+      inherited.clear();$("workSetup").open=false;
       for(const id of ["wTitle","wCriteria","wSteps","wPaths","wVariants","wChanges","wDevice","wTarget","wStart"])$(id).value="";
       $("wKind").value="report";$("wTrigger").value="once";$("wCap").value="2";$("wGoal").value="0";
       $("wSilent").checked=$("wRestart").checked=false;
@@ -102,6 +112,7 @@ window.boardUI=({panel,sendAction,confirmAction,action,bind,options,block,reload
     }
     if(!val("wTitle")){
       $("wTitle").value=state.draft;
+      if(state.draft)inherited.add("wTitle");
       if(state.recipe){$("wKind").value="sheet";$("wLesson").value=String(state.recipe);choices();}
     }
     edit();
@@ -113,7 +124,9 @@ window.boardUI=({panel,sendAction,confirmAction,action,bind,options,block,reload
   bind("wSuggest",async()=>{
     if(val("wSteps").trim())throw new Error("Vorhandene Schritte bleiben erhalten. Für einen neuen Entwurf zuerst leeren.");
     const r=await read("suggest",{title:val("wTitle")});
-    $("wSteps").value=r.steps.join("\n");return r.text;
+    $("wSteps").value=r.steps.join("\n");
+    if(val("wSteps"))inherited.add("wSteps");
+    return r.text;
   });
   bind("wDry",async()=>{
     empty("wPreview");const r=await read("dry",taskValue());
@@ -391,7 +404,7 @@ window.boardUI=({panel,sendAction,confirmAction,action,bind,options,block,reload
     endDemo();
     return true;
   }
-  return {render,reset,revokeLesson};
+  return {render,reset,revokeLesson,ownText};
 };
 
 window.workSight={

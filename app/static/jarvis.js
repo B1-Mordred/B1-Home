@@ -336,7 +336,7 @@ window.jarvisUI=({panel,levels,sendAction,confirmAction,action,bind,options,bloc
     $("instant").checked=false;
     return apply(kind,{...params,auto,name:val("productName")},()=>{
       // Only the confirmed body was saved. Newer edits can still be pending.
-      if(kind==="office")savedOffice=params.body;
+      if(kind==="office"){savedOffice=params.body;savedOfficeTitle=params.title;}
       if(kind==="git")savedGit=params.body;
     });
   };
@@ -364,15 +364,17 @@ window.jarvisUI=({panel,levels,sendAction,confirmAction,action,bind,options,bloc
   });
   bind("makePart",()=>produce("cad",{format:val("cadType"),shape:val("shape"),width:Number(val("cadWidth")),
     depth:Number(val(val("shape")==="ring"?"cadWidth":"cadDepth")),height:Number(val("cadHeight")),hole:Number(val("cadBore"))}));
-  let localSource=null,sourceRevision=0,sourceText="",savedOffice="",savedGit=null;
+  let localSource=null,sourceRevision=0,sourceText="",savedOffice="",savedOfficeTitle="",savedGit=null;
   let sourceLoaded=false;
   // Only restore text entered into an empty buffer in this project. A loaded
   // document (including its edits) belongs to its original authorization.
   function drafts(){
     const source=!sourceLoaded&&val("newSource")!==savedGit?val("newSource"):"";
-    const office=!!val("officeTitle")||!officeLoaded&&val("officeBody")!==savedOffice;
+    const title=val("officeTitle")!==savedOfficeTitle?val("officeTitle"):"";
+    const body=!officeLoaded&&val("officeBody")!==savedOffice?val("officeBody"):"";
+    const office=title||body;
     if(!source&&!office)return null;
-    return {source,office:office?{title:val("officeTitle"),body:officeLoaded?"":val("officeBody"),
+    return {source,office:office?{title,body,
       format:val("officeType"),pdf:$("officePDF").checked}:null};
   }
   function restoreDrafts({source,office}){
@@ -522,7 +524,7 @@ window.jarvisUI=({panel,levels,sendAction,confirmAction,action,bind,options,bloc
     empty("cardReceipt");
     cardVersion++;
     empty("entryLinks");$("compareCard").hidden=true;
-    invalidateSource();sourceText=savedOffice="";savedGit=null;sourceLoaded=officeLoaded=false;
+    invalidateSource();sourceText=savedOffice=savedOfficeTitle="";savedGit=null;sourceLoaded=officeLoaded=false;
     $("newSource").value=$("pullPath").value="";
     empty("dynamicText");
     cardDirty=false;

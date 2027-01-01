@@ -184,7 +184,13 @@
       "partner","overview","dimensions","apps","flows"].includes(id);
     const revoked=(loaded||scoped)&&state.policy.epoch!==s.policyEpoch||
       ["dimensions","partner"].includes(id)&&!s.partner&&!s.deviceAdmin?.system;
-    if(!s.desk||state.project!==s.project||revoked){window.deskReset();return;}
+    if(!s.desk||state.project!==s.project){window.deskReset();return;}
+    if(revoked){
+      if(state.policy.epoch!==s.policyEpoch&&(extra.drafts()?.office||board.ownText()))
+        leaveAdminView(false,true);
+      else window.deskReset();
+      return;
+    }
     if(state.policy.epoch!==s.policyEpoch||state.policy.level!==s.level){
       policyStale=true;
       $("ownerCode").value="";
@@ -458,24 +464,53 @@
     deviceReload=false;
     run(reload);
   };
-  function leaveAdminView(fromStatus){
+  function leaveAdminView(fromStatus,policyChange=false){
     // After saving a workshop note, only the selected person may be looked
     // up again, using the freshly authorized list. Never restore old notes.
     // Never carry loaded data, passwords or open confirmations into another view.
     const project=state.project,policy=state.policy.epoch,session=noteSession;
     const draft=!window.editorFromProject()&&editorDirty()?
       {body:val("editor"),path:val("targetFile")}:null;
-    const caps=capDraft,applications=extra.drafts();
+    const caps=capDraft,applications=extra.drafts(),order=board.ownText();
+    const inBoard=panel.dataset.section==="controlCenter";
+    const lesson=inBoard&&(lessonHint||!$("demoActive").hidden||ctrl?.lesson);
     const selection=fromStatus&&panel.dataset.section==="partner"&&partner.savingNote();
     const login=deviceAccess.generation();
-    if((!draft&&!caps&&!applications&&!selection)||!active||project!==settingsProject){window.deskReset();return;}
+    if((!draft&&!caps&&!applications&&!selection&&!order)||!active||project!==settingsProject){window.deskReset();return;}
+    if(ctrl&&$("confirm").open){
+      $("confirm").close("no");
+      $("preview").textContent=$("extraCode").value="";
+    }
     reset();
     show("overview");
     run(async()=>{
       const mark=epoch;
       await reload();
       if(mark!==epoch||session!==noteSession||project!==settingsProject||login!==deviceAccess.generation()||
-          state?.project!==project||state.policy.epoch!==policy||!panel.open)return;
+          state?.project!==project||!panel.open)return;
+      if(state.initiative.stopped){window.deskReset();return;}
+      if(order){
+        for(const [id,value] of order)$(id).value=value;
+        $("workSetup").open=true;
+      }
+      if(policyChange||state.policy.epoch!==policy){
+        // Recreate only unsaved text from empty local fields. Never restore
+        // old tool limits, selected files, links, passwords or confirmations.
+        const office=applications?.office;
+        if(!office&&!order){window.deskReset();return;}
+        if(office){
+          extra.restoreDrafts({office});
+          $("officeBody").closest("details").open=true;
+        }
+        show(inBoard||!office?"controlCenter":"apps");
+        if(lesson){
+          $("workLearn").open=true;
+          ctrl.superseded=true;
+          info("Lernfreigabe widerrufen. Bitte Lernen neu starten. Dein eigener Entwurf bleibt in diesem Tab.",true,$("demoStart"));
+          return;
+        }
+        return "Rechte geändert. Dein ungespeicherter Entwurf bleibt in diesem Tab.";
+      }
       if(caps){capDraft=caps;renderControl(state);}
       if(draft){
         $("editor").value=draft.body;
@@ -490,7 +525,7 @@
           return "Adminzugang beendet. Die Angaben wurden mit den aktuellen Rechten neu geladen.";
         if(!draft&&!caps&&!applications)return "Adminzugang beendet. Bitte die Verwaltung erneut öffnen.";
       }
-      show(draft?"tools":applications?"apps":"control");
+      show(draft?"tools":applications?"apps":order&&!caps?"controlCenter":"control");
       if(!draft&&applications)$(applications.source?"newSource":"officeBody").closest("details").open=true;
       return "Adminzugang beendet. Dein ungespeicherter Entwurf bleibt in diesem Tab.";
     });

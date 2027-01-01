@@ -58,6 +58,8 @@ Zur ersten Anmeldung am B1 dient der B1-Anmeldecode. Im bereits angemeldeten Bro
 
 Öffne in der **Werkstatt** die 3D-Vorschau eines geeigneten Projektmodells oder wähle es unter **Anwendungen**. Bei freigeschalteten Diensten kannst du auch auf Projektstufe 0 im **Kontrollzentrum** einen eigenen [Auftragsentwurf simulieren](JARVIS-5.5.md#erste-probe-ohne-hardware) und unter **Eigeninitiative** den [Einmaltest](JARVIS-5.0.md#erste-probe) nutzen. Zum Anlegen von Aufträgen und zum Aktivieren regelmäßiger Aktionen brauchst du die zugehörigen KI-Freigaben.
 
+Wenn sich im selben Projekt die Rechte ändern, prüft JARVIS die Ansicht neu. Ein selbst eingegebener, noch ungespeicherter Office-Text und sein Titel bleiben nach erfolgreicher Prüfung in diesem Tab. Im Kontrollzentrum gilt das auch für selbst geschriebene Auftragstitel, Kriterien und Schritte. Geladene Inhalte, eingefügte Vorschläge und offene Bestätigungen werden verworfen. Speichere eigene Texte vor einem Projektwechsel, vor dem Wechsel in den Privatmodus und vor dem Abmelden. Auch ein Notstopp kann offene Entwürfe verwerfen.
+
 ### Geräte als Admin
 
 **Projektstufe** zeigt die Grenze für die KI. In der Hausautomation siehst du die manuelle Bedienung und die wirksame Stufe der Automatik getrennt. Die ESP-Anzeige bezieht sich nur auf die Knoten. Das Geräteverzeichnis zeigt die im Projekt sichtbaren Funde.
