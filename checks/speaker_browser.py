@@ -129,10 +129,26 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
     async def test_table_lock_with_failed_background_refresh(self):
         await self.check_table_lock("show", fail_reload=True)
 
-    async def check_table_lock(self, verb, *, fail_reload=False):
+    async def test_table_lock_after_switching_from_ordinary_access(self):
+        await self.check_table_lock("show", switch=True)
+
+    async def check_table_lock(self, verb, *, fail_reload=False, switch=False):
         desk = self.front.desk
-        async with self.manual_admin() as (page, _):
+        async with self.manual_admin(level=2 if switch else 0) as (page, code):
+            if switch:
+                await ordinary_browser(page)
             await self.prepare_table(page)
+            if switch:
+                await page.click("#manageOpen")
+                await page.fill("#manageSearch", "Geräte als Admin")
+                await page.click('[data-route="nodes#deviceAdmin"]')
+                await page.click("#systemUnlock > summary")
+                await page.fill("#systemCode", code)
+                await page.press("#systemCode", "Enter")
+                await expect(page.locator("#deviceAdminState")).to_contain_text("Aktiv bis")
+                await expect(page.locator("#desk")).not_to_have_attribute("aria-busy", "true")
+                await self.visit_admin_section(page, "controlCenter")
+                await expect(page.locator("#demoActive")).to_be_visible()
             await page.click("#workSetup > summary")
             await page.fill("#wTitle", "Unabhängiger Entwurf")
             await page.fill("#wCriteria", "Farbe")
@@ -181,6 +197,8 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
                 await expect(note).to_contain_text("Aktualisierung fehlgeschlagen")
             await expect(page.locator("#demoSteps")).to_be_empty()
             await expect(page.locator("#demoResult")).to_have_value("")
+            await expect(page.locator("#demoStart")).to_be_enabled()
+            self.assertFalse(any("demo55" in s for s in self.front.sessions.values()))
             await expect(page.locator("#wTitle")).to_have_value("Unabhängiger Entwurf")
             await expect(page.locator("#wPreview")).to_be_empty()
             self.assertFalse(desk.board.state(self.p)["lessons"])

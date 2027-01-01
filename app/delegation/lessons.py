@@ -162,12 +162,16 @@ def require_active(d, p, s):
         s.pop("demo55", None)
         raise LessonEnded(reason) from None
 
-    check_operator(d, p, s)
+    operator = check_operator(d, p, s)
     t = s.get("demo55")
     if not t or t["project"] != p or t["epoch"] != d.policy.view(p)["epoch"]:
         end(REVOKED)
     if t["end"] <= time.monotonic():
         end("Lernzeit abgelaufen. Bitte Lernen neu starten.")
+    # An ordinary attempt can be continued after unlocking this tab. Once a
+    # step uses that role, the same expiry rules apply as for an admin start.
+    if operator is not None:
+        t["operator"] = operator
     return t
 
 

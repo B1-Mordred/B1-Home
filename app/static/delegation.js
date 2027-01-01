@@ -152,6 +152,7 @@ window.boardUI=({panel,sendAction,confirmAction,action,bind,options,block,reload
   });
   bind("demoEnd",async()=>{endDemo();return (await read("end")).text;});
   const lesson=fn=>async()=>{
+    adminLesson=adminLesson||deviceAccess.system();
     try{return await fn();}
     catch(e){
       if(e.reason==="lessonEnded"||e.reason==="contextExpired"){
