@@ -136,7 +136,7 @@
     },
     apps(s){
       const links=details("apps");
-      return ["Anwendungen",s.files.length+" Projektdateien","apps",links.length,links];
+      return ["Anwendungen",s.files.length+(s.files.length===1?" Projektdatei":" Projektdateien"),"apps",links.length,links];
     },
     activity(){
       const events=list("#actions > .card"),undo=events.filter(n=>n.dataset.reversible);

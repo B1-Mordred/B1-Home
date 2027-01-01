@@ -653,13 +653,19 @@ class Browser(baseline.Browser):
                             self.assertEqual(layout, [True, 9, True])
                 desk.files.root = Path(self.temp.name) / "groups"
                 desk.files.root.mkdir()
-                for path, phrase in ((None, "0 Dateien · 0 Gruppen"), ("a.txt", "1 Datei · 1 Gruppe"),
-                                     ("b.txt", "2 Dateien · 1 Gruppe"), ("c.md", "3 Dateien · 2 Gruppen")):
+                for path, phrase, app_count in (
+                    (None, "0 Dateien · 0 Gruppen", "0 Projektdateien"),
+                    ("a.txt", "1 Datei · 1 Gruppe", "1 Projektdatei"),
+                    ("b.txt", "2 Dateien · 1 Gruppe", "2 Projektdateien"),
+                    ("c.md", "3 Dateien · 2 Gruppen", "3 Projektdateien"),
+                ):
                     if path:
                         desk.files.write("Allgemein", path, "Probe", None)
                     await page.evaluate("window.goWorkspace('tools')")
                     await page.click("#deskReload")
                     await expect(caption).to_have_text(phrase)
+                    await page.evaluate("window.goWorkspace('apps')")
+                    await expect(caption).to_have_text(app_count)
                     await page.evaluate("window.goWorkspace('tasks')")
                 await page.evaluate("window.goWorkspace('partner')")
                 await expect(page.locator("#studioStatus[data-state=empty]")).to_be_visible()
